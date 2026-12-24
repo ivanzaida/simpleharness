@@ -1,1 +1,9 @@
-{}
+{
+  "came_back": "Came back",
+  "nothing": "Nothing",
+  "pictures": {
+    "one": "{{count}} picture",
+    "other": "{{count}} pictures"
+  },
+  "sent": "Sent"
+}

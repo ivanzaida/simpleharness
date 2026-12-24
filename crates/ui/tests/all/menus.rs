@@ -16,6 +16,7 @@ use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use lurq::ui::{MenuItem, MenuKeys};
 use simpleharness_ui::controls::{menu_button, quiet};
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Line, Menu, WIDE, WIDTH, choice, item, menu, more, note, search};
 use simpleharness_ui::rows::badge;
 
@@ -724,7 +725,7 @@ impl Pages {
   fn page_of(&self, ctx: &mut Ctx, agent: &str, menu: Menu) -> Menu {
     let (page, has_all) = (self.page.clone(), self.has_all.clone());
     let many = if has_all.get() { 7 } else { 3 };
-    let more = more((!has_all.get()).then_some(4)).id("more");
+    let more = more(&Words::of(ctx), (!has_all.get()).then_some(4)).id("more");
     let menu = menu
       .back(ctx, "back", agent, [], move || {
         if page.get_untracked().is_some() {

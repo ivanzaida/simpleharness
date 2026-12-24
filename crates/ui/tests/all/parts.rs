@@ -17,6 +17,7 @@ use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::Image;
 use simpleharness_ui::chat::{begins, byline, changes_line, to_the_end, your_message};
 use simpleharness_ui::controls::quiet;
+use simpleharness_ui::i18n::{self, Words};
 use simpleharness_ui::notice::{failed, refused, stopped, working};
 use simpleharness_ui::picture::{Attached, Controls, Got, OpenPicture, Picture, Whose};
 use simpleharness_ui::plan::{self, Fold, PlanState, PlanStep, fold};
@@ -83,17 +84,19 @@ fn parts_are_as_large_as_drawn() {
     name: name.to_owned(),
     note: note.map(str::to_owned),
   };
-  let step_of = |words: &str, state| {
-    plan::step(&PlanStep {
-      words: words.to_owned(),
+  let step_of = |words: &Words, step: &str, state| {
+    let step = PlanStep {
+      words: step.to_owned(),
       state,
-    })
+    };
+    plan::step(words, &step)
   };
   let mut screen = Screen::of((656, 1200), move |ctx| {
+    let words = Words::of(ctx);
     let named = |id: &str, part: Element| Row::new().width(656.0).child(part.id(id));
     let row = |id: &str, part: Element| Row::new().child(Column::new().id(id).child(part));
     let again = || [quiet("Try again").on_click(|_| {})];
-    let to_the_end = to_the_end().id("to-the-end").on_click(|_| {}).mount(ctx);
+    let to_the_end = to_the_end(&words).id("to-the-end").on_click(|_| {}).mount(ctx);
     Column::new()
       .spacing(Space::Xs)
       .child(named("short", your_message("Run the tests and review the change.")))
@@ -108,7 +111,7 @@ fn parts_are_as_large_as_drawn() {
       ))
       .child(row(
         "changes-line",
-        changes_line("changes", 2, Lines { added: 23, removed: 1 }, || {}),
+        changes_line(&words, "changes", 2, Lines { added: 23, removed: 1 }, || {}),
       ))
       .child(to_the_end)
       .child(choice("choice", &choice_of("CHANGELOG.md", None), false, true, || {}))
@@ -119,9 +122,12 @@ fn parts_are_as_large_as_drawn() {
         false,
         || {},
       ))
-      .child(named("plan-step", step_of("Run all tests", PlanState::StoppedHere)))
-      .child(fold("fold", Fold::More { hidden: 9 }, || {}))
-      .child(named("no-answer", unanswered(None, None)))
+      .child(named(
+        "plan-step",
+        step_of(&words, "Run all tests", PlanState::StoppedHere),
+      ))
+      .child(fold(&words, "fold", Fold::More { hidden: 9 }, || {}))
+      .child(named("no-answer", unanswered(&words, None, None)))
       .child(named("failed", failed("DeepSeek does not accept the key.", again())))
       .child(named("working", working("Starting it again…")))
       .child(named("stopped", stopped("You stopped Codex here.", again())))
@@ -158,8 +164,9 @@ fn parts_are_as_large_as_drawn() {
 }
 
 fn heading(theme: Theme, project: &'static str) -> Screen {
-  Screen::in_theme(theme, (720, 480), move |_| {
-    let heading = Row::new().width(680.0).child(begins(project).id("heading"));
+  Screen::in_theme(theme, (720, 480), move |ctx| {
+    let words = Words::of(ctx);
+    let heading = Row::new().width(680.0).child(begins(&words, project).id("heading"));
     Column::new().padding(Space::Lg).child(heading).into()
   })
 }
@@ -350,12 +357,13 @@ fn parts_a_time_counts_and_renders_only_itself() {
 #[test]
 fn parts_the_time_to_the_next_attempt_counts_down() {
   let at = now() + 7500;
-  let mut screen = Screen::of((600, 200), move |_| {
+  let mut screen = Screen::of((600, 200), move |ctx| {
+    let words = Words::of(ctx);
     let named = |id: &str, part: Element| Column::new().id(id).child(part);
     Column::new()
-      .child(named("again", unanswered(Some(at), Some((3, Some(10))))))
-      .child(named("endless", unanswered(Some(at - 60_000), Some((3, None)))))
-      .child(named("unknown", unanswered(None, None)))
+      .child(named("again", unanswered(&words, Some(at), Some((3, Some(10))))))
+      .child(named("endless", unanswered(&words, Some(at - 60_000), Some((3, None)))))
+      .child(named("unknown", unanswered(&words, None, None)))
       .into()
   });
   assert_eq!(
@@ -505,15 +513,17 @@ fn parts_the_buttons_of_the_chat_can_be_pressed() {
       quiet(label).id(id).on_click(move |_| does())
     };
     let end = does("end");
+    let words = Words::of(ctx);
     Column::new()
       .child(changes_line(
+        &words,
         "changes",
         1,
         Lines { added: 1, removed: 0 },
         does("changes"),
       ))
-      .child(to_the_end().id("end").on_click(move |_| end()).mount(ctx))
-      .child(fold("earlier", Fold::Earlier { hidden: 10 }, does("earlier")))
+      .child(to_the_end(&words).id("end").on_click(move |_| end()).mount(ctx))
+      .child(fold(&words, "earlier", Fold::Earlier { hidden: 10 }, does("earlier")))
       .child(failed(
         "Codex is signed out.",
         [help("Sign in", "sign-in"), help("Try again", "again")],
@@ -586,9 +596,10 @@ fn parts_of_strangers_hide_nothing() {
       got: Got::There(image(TIMETABLE)),
       on_beside: Arc::new(|| {}),
     };
+    let words = Words::of(ctx);
     Column::new()
-      .child(answers(&[answer, left_out]))
-      .child(plan::step(&asked))
+      .child(answers(&words, &[answer, left_out]))
+      .child(plan::step(&words, &asked))
       .child(byline("Ollama", "qwen\u{202e}3"))
       .child(refused(ctx, "close", "invoice\u{202e}fdp.exe was left out.", || {}))
       .child(attached)
@@ -1348,6 +1359,7 @@ impl Component for Alone {
 fn shares_drawn_from_and_to(picture: Picture) -> ([f32; 2], [f32; 2]) {
   let mut app = App::new();
   theme::install(&mut app);
+  i18n::install(&app, &[]);
   let mut tree = Tree::new();
   tree.resize(900, 600);
   tree.mount_root::<Alone>(&mut app, picture);

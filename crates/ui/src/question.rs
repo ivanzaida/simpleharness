@@ -21,6 +21,7 @@ use simpleharness_link::visible::written_out;
 
 pub use self::round::{End, Round};
 use crate::controls::{focus, growing, icon_button, main, plain};
+use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::rows::cut;
 use crate::signals::set;
@@ -52,11 +53,12 @@ impl Answer {
   }
 }
 
-pub fn answers(answers: &[Answer]) -> Element {
+pub fn answers(words: &Words, answers: &[Answer]) -> Element {
+  let not_answered = words.t("question.not_answered");
   let answers = answers.iter().map(|answer| {
     let (said, shade) = match &answer.said {
       Some(said) => (&**said, Shade::Text),
-      None => ("Not answered", Shade::Soft),
+      None => (&*not_answered, Shade::Soft),
     };
     let says = |text: &str, shade: Shade| {
       Text::new(&written_out(text))
@@ -276,7 +278,7 @@ impl Component for Card {
       .on_key_down(closes)
       .child(self.body(ctx, &question))
       .with_children(refused)
-      .child(self.own_words(&question))
+      .child(self.own_words(&Words::of(ctx), &question))
       .child(ctx.mount::<Height>(HeightProps(self.high.clone())))
   }
 }
@@ -301,7 +303,7 @@ impl Card {
   }
 
   fn body(&self, ctx: &mut Ctx, question: &Question) -> Element {
-    let scrolls = self.scrolls.get();
+    let (texts, scrolls) = (Words::of(ctx), self.scrolls.get());
     let (room, content) = (ctx.element_ref(), ctx.element_ref());
     for part in [&room, &content] {
       let (room, content, scrolls) = (room.clone(), content.clone(), self.scrolls.clone());
@@ -316,7 +318,7 @@ impl Card {
         .child(cut(asked_by, Type::Label))
     });
     let hint = question.takes_several.then(|| {
-      Text::new("Choose all that fit.")
+      Text::new(&texts.t("question.choose_all"))
         .variant(Type::Caption.wrapped())
         .color(Shade::Soft)
     });
@@ -332,7 +334,7 @@ impl Card {
       .spacing(Space::Sm)
       .align_items(Alignment::Start)
       .padding_left(Space::Sm)
-      .padding_right(room_on_top(question.place) + Space::Sm.px())
+      .padding_right(room_on_top(&texts, question.place) + Space::Sm.px())
       .child(mark(
         words::agent_symbol(&question.agent),
         IconSize::Sm,
@@ -366,7 +368,7 @@ impl Card {
         .tab_index(0)
         .focus_visible(|style| style.outline(focus()))
         .describe("a11y_role", "region")
-        .describe("a11y_name", "The question and its answers");
+        .describe("a11y_name", texts.t("question.whole"));
     }
     Element::from(body).id(question.part("body"))
   }
@@ -401,22 +403,23 @@ impl Card {
   }
 
   fn on_top(&self, ctx: &mut Ctx, question: &Question) -> Row {
+    let words = Words::of(ctx);
     let mut button = |symbol, label: &str, name: &str, press: Press, can: bool| {
       let on_press = question.on(press);
-      icon_button(symbol, label)
+      icon_button(symbol, &words.t(label))
         .id(question.part(name))
         .disabled(!can || question.is_busy)
         .on_click(move |_| on_press())
         .mount(ctx)
     };
-    let close = button("x", "Close without an answer", "close", Press::Close, true);
+    let close = button("x", "question.close", "close", Press::Close, true);
     let count = question.place.map(|(at, of)| {
-      let place = Text::new(&says_place(at, of))
+      let place = Text::new(&says_place(&words, at, of))
         .variant(Type::Label)
         .color(Shade::Soft)
         .nowrap();
       let place = Row::new()
-        .width(place_width(at, of))
+        .width(place_width(&words, at, of))
         .justify(Justify::Center)
         .child(place);
       Row::new()
@@ -424,19 +427,13 @@ impl Card {
         .align_items(Alignment::Center)
         .child(button(
           "chevron-left",
-          "The question before",
+          "question.before",
           "before",
           Press::Before,
           at > 1,
         ))
         .child(place)
-        .child(button(
-          "chevron-right",
-          "The next question",
-          "after",
-          Press::After,
-          at < of,
-        ))
+        .child(button("chevron-right", "question.next", "after", Press::After, at < of))
     });
     Row::new()
       .height(height::ROW)
@@ -448,15 +445,15 @@ impl Card {
       .child(close)
   }
 
-  fn own_words(&self, question: &Question) -> Row {
+  fn own_words(&self, words: &Words, question: &Question) -> Row {
     let has_choices = !question.choices.is_empty();
-    let hint = if has_choices {
-      "Or in your own words"
+    let hint = words.t(if has_choices {
+      "question.or_own_words"
     } else {
-      "Your answer"
-    };
-    let field = growing(hint, &question.own_words, OWN_WORDS)
-      .placeholder(hint)
+      "question.own_words"
+    });
+    let field = growing(&hint, &question.own_words, OWN_WORDS)
+      .placeholder(&hint)
       .read_only(question.is_busy)
       .id(question.part("words"));
     let mut place = Column::new().flex(1.0).min_width(0.0);
@@ -476,18 +473,18 @@ fn is_answered(chosen: &[usize], own_words: &str) -> bool {
   !chosen.is_empty() || !own_words.trim().is_empty()
 }
 
-fn says_place(at: usize, of: usize) -> String {
-  format!("{} of {}", words::grouped(at), words::grouped(of))
+fn says_place(words: &Words, at: usize, of: usize) -> Arc<str> {
+  words.t_args("question.place", [("at", words.number(at)), ("of", words.number(of))])
 }
 
-fn place_width(at: usize, of: usize) -> f32 {
-  let digits = words::grouped(at).chars().count() + words::grouped(of).chars().count();
+fn place_width(words: &Words, at: usize, of: usize) -> f32 {
+  let digits = words.number(at).chars().count() + words.number(of).chars().count();
   digits as f32 * DIGIT + OF
 }
 
 /// What stays at the top lies over the question, which must not reach below it.
-fn room_on_top(place: Option<(usize, usize)>) -> f32 {
-  let count = place.map(|(at, of)| 2.0 * height::ROW + place_width(at, of) + Space::Sm.px());
+fn room_on_top(words: &Words, place: Option<(usize, usize)>) -> f32 {
+  let count = place.map(|(at, of)| 2.0 * height::ROW + place_width(words, at, of) + Space::Sm.px());
   height::ROW + count.unwrap_or_default()
 }
 
@@ -502,19 +499,24 @@ impl Component for Buttons {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let question = ctx.props::<Question>().clone();
+    let (words, question) = (Words::of(ctx), ctx.props::<Question>().clone());
     let has_answer = question.own_words.with(|words| is_answered(&question.chosen, words));
     let is_last = question.place.is_none_or(|(at, of)| at >= of);
     let skip = question.place.map(|_| {
       let on_press = question.on(Press::Skip);
-      plain("Skip")
+      plain(&words.t("question.skip"))
         .size(ButtonSize::Sm)
         .id(question.part("skip"))
         .disabled(has_answer || question.is_busy)
         .on_click(move |_| on_press())
     });
     let on_press = question.on(Press::Answer);
-    let answer = main(if is_last { "Answer" } else { "Next" })
+    let says = if is_last {
+      "question.answer"
+    } else {
+      "question.next_one"
+    };
+    let answer = main(&words.t(says))
       .size(ButtonSize::Sm)
       .id(question.part("answer"))
       .loading(question.is_busy)

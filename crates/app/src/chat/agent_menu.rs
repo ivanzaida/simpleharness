@@ -319,7 +319,7 @@ impl Offers {
     let hidden = search.found.len().saturating_sub(shown);
     if hidden > 0 {
       let (has_all_of, query) = (self.has_all_of.clone(), query.to_owned());
-      let more = more(Some(hidden)).id("more-found").key(format!("more {query}"));
+      let more = more(&words, Some(hidden)).id("more-found").key(format!("more {query}"));
       lines.push(more.on_select(move || set(&has_all_of, Some(query.clone()))));
     }
     menu.lines(lines)
