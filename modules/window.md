@@ -368,7 +368,7 @@ how they are used in `examples/` and `tests/`.
 | 63 | 5 | Scrolling with the wheel held down | wheel-held | merged |
 | 64 | 5 | What the second try has found: the settings | tried-settings | planned |
 | 65 | 5 | What the second try has found: the sidebar, the menus and the message box | tried-rest | planned |
-| 66 | 6 | Time and copy under messages | under-messages | planned |
+| 66 | 6 | Time and copy under messages | under-messages | merged |
 | 67 | 6 | The runner goes back in a chat, and begins one from another | goes-back | planned |
 | 68 | 7 | Edit a message, and a new chat from here | edit-and-fork | planned |
 | 69 | 7 | Going back to before a message, with the files | back-with-files | planned |
