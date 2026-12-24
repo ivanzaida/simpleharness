@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use simpleharness::chats::fork;
 use simpleharness::known::OpenChat;
 use simpleharness::place::Place;
 use simpleharness_link::chat::{ChatId, What};
@@ -68,6 +69,18 @@ fn awaits_another(screen: &mut Screen<'_>) -> ChatId {
   let number = shown(screen).number.get_untracked().unwrap();
   assert_eq!(screen.desk.places.now().get_untracked(), Place::Chat(number));
   number
+}
+
+#[track_caller]
+fn tabs_to(screen: &mut Screen<'_>, id: &str) {
+  screen.click("lines");
+  for _ in 0..200 {
+    if screen.focus().as_deref() == Some(id) {
+      return;
+    }
+    screen.key("Tab");
+  }
+  panic!("Tab does not reach `{id}`");
 }
 
 fn said(stage: &Stage, chat: ChatId) -> Vec<String> {
@@ -203,17 +216,29 @@ fn forks_that_are_pressed_twice_make_one_chat() {
 }
 
 #[test]
+fn forks_that_are_pressed_again_while_the_new_chat_comes_make_one() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage);
+  let old = shown(&screen);
+  let held = stage.holds(is_begin);
+  screen.click(&under_the_last_reply(&stage));
+  held.go();
+  stage.settle();
+  assert_ne!(screen.desk.places.now().get_untracked(), Place::Chat(CSV));
+  // Before lurq hands on a press it builds what has changed, so only one that is on its way already finds the old button, and
+  // no click of a test comes at that moment.
+  let reply = number(&stage, |what| matches!(what, What::Begun(_)));
+  fork::forks(&screen.desk, &old, Until::ThroughReply(reply));
+  awaits_another(&mut screen);
+  assert_eq!(begun(&stage).len(), 1);
+}
+
+#[test]
 fn forks_by_keyboard_and_a_second_enter_sends_nothing() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage);
   let fork = under_message(&stage, SECOND);
-  screen.click("lines");
-  for _ in 0..200 {
-    if screen.focus().as_deref() == Some(&fork) {
-      break;
-    }
-    screen.key("Tab");
-  }
+  tabs_to(&mut screen, &fork);
   screen.key("Enter");
   let new = awaits_another(&mut screen);
   screen.key("Enter");
@@ -239,6 +264,9 @@ fn forks_that_are_refused_say_why_in_the_chat() {
   stage.obeys();
   screen.click(&fork);
   awaits_another(&mut screen);
+  screen.open(CSV);
+  screen.settle();
+  assert!(!screen.is_there("refused-close"));
 }
 
 #[test]
@@ -317,13 +345,7 @@ fn forks_name_the_chat_as_it_is_called_now_and_without_a_link_once_it_is_gone() 
   });
   assert_eq!(rendered.get("GoesOn"), None, "{rendered:?}");
 
-  screen.click("lines");
-  for _ in 0..200 {
-    if screen.focus().as_deref() == Some(&link) {
-      break;
-    }
-    screen.key("Tab");
-  }
+  tabs_to(&mut screen, &link);
   screen.key("Enter");
   screen.settle();
   assert_eq!(shown(&screen).number.get_untracked(), Some(CSV));

@@ -19,8 +19,7 @@ use crate::story::Key;
 pub struct GoesOnProps {
   pub key: Key,
   pub from: ChatId,
-  /// As it was called then. By now it can have another name.
-  pub title: String,
+  pub title_then: String,
 }
 
 pub struct GoesOn {
@@ -46,10 +45,10 @@ impl Component for GoesOn {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let GoesOnProps { key, title, .. } = ctx.props::<GoesOnProps>().clone();
+    let GoesOnProps { key, title_then, .. } = ctx.props::<GoesOnProps>().clone();
     let now = self.title_now.get();
     let on_open = now.is_some().then(|| self.on_open.clone());
-    let name = match now.unwrap_or(title) {
+    let name = match now.unwrap_or(title_then) {
       title if title.is_empty() => Words::of(ctx).t("words.new_chat"),
       title => title.into(),
     };

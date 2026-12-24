@@ -3,10 +3,10 @@ use std::time::Duration;
 
 use simpleharness_link::chat::Now;
 use simpleharness_link::turn::FailureKind;
-use simpleharness_ui::signals::{set, until};
+use simpleharness_ui::signals::until;
 
 use crate::chat::attached::queue::{Message, Queue, change};
-use crate::chat::attached::{LeftOut, NoLongerKept};
+use crate::chat::refused::forget_all_refused;
 use crate::desk::Desk;
 use crate::known::{Draft, OpenChat};
 use crate::story::Key;
@@ -44,10 +44,8 @@ pub fn send(desk: &Desk, chat: &OpenChat) {
     return;
   }
   chat.own::<RefusedPicture>(Key::Entry(0)).set(RefusedPicture::default());
-  set(&chat.refused, None);
   // What is left out after this has been read by nobody when the message goes, so it stands there until the next one.
-  set(&chat.own(Key::Entry(0)), LeftOut::default());
-  set(&chat.own(Key::Entry(0)), NoLongerKept::default());
+  forget_all_refused(chat);
   // Also while it only waits, for the project of a new chat may not change any more. It comes first: after `sends` the thread that
   // reads the last picture can let the message go.
   chat.waits();
