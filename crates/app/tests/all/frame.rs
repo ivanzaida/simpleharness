@@ -1018,6 +1018,28 @@ fn frame_closes_a_pane_beside_the_chat_only_from_within() {
 }
 
 #[test]
+fn frame_leads_back_after_a_choice_in_one_of_two_panes() {
+  let stage = Stage::with(scene::world_with(scene::csv_server_runs()));
+  for (row, chosen) in [("helpers", "pane-helper-1"), ("tasks", "pane-task-2")] {
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    let side = screen.desk.side.clone();
+    side.open(CHANGES);
+    side.pin(&CHANGES, true);
+    tabs_to(&mut screen, "title-bar-details");
+    screen.key("Enter");
+    tabs_to(&mut screen, row);
+    screen.key("Enter");
+    tabs_to(&mut screen, chosen);
+    screen.key("Enter");
+    screen.key("Esc");
+    assert_eq!(focus(&mut screen), "title-bar-details", "{row}");
+    assert_eq!(side.panes().get_untracked().len(), 1, "{row}");
+    assert!(side.is_open(&CHANGES), "{row}");
+  }
+}
+
+#[test]
 fn frame_gives_the_focus_back_wherever_a_pane_has_gone_along() {
   let changes = "title-bar-changes";
   let mut world = scene::world();

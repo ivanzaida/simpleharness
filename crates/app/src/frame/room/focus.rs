@@ -208,7 +208,7 @@ impl Focus {
       return;
     };
     let is_led = self.desk.side.led().with_untracked(Option::is_some);
-    if (panes_lie_over || is_led) && now.panes != before.panes {
+    if part != Part::Panes && (panes_lie_over || is_led) && now.panes != before.panes {
       let way_in = match is_led {
         true => self.desk.side.way_in(),
         false => &self.of(Part::Panes).way_in,
