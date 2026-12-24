@@ -15,6 +15,12 @@ use crate::known::connection::{No, another, asking};
 use crate::known::{Inner, Known, OpenChat, lock, remembered};
 use crate::place::Place;
 
+pub fn waits(chat: &OpenChat) {
+  let known = chat.known.upgrade().map(Known);
+  lock(&chat.keeping).waits_on = known.map(|known| known.0.places.now().get_untracked());
+  chat.sending.set(true);
+}
+
 pub fn send(chat: &OpenChat) {
   let (Some(known), Some(with)) = (chat.known.upgrade().map(Known), chat.goes_with()) else {
     return;
@@ -28,16 +34,17 @@ pub fn send(chat: &OpenChat) {
     return;
   }
   let stop = CancellationToken::new();
-  {
+  let waited_on = {
     let mut keeping = lock(&chat.keeping);
     if keeping.sending.is_some() {
       return;
     }
     keeping.sending = Some(stop.clone());
-  }
+    keeping.waits_on.take()
+  };
   chat.sending.set(true);
   set(&chat.refused, None);
-  let page = known.0.places.now().get_untracked();
+  let page = waited_on.unwrap_or_else(|| known.0.places.now().get_untracked());
   let sending = Sending {
     known: Arc::downgrade(&known.0),
     chat: chat.clone(),

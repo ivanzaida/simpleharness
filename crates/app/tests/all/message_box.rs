@@ -22,8 +22,8 @@ use tokio::sync::oneshot;
 
 use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{
-  self, CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, Far, OLLAMA, OPENROUTER, PARSER, PHOTO_SORTER, ROUTES, codex, csv,
-  now,
+  self, CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, Far, OLLAMA, OPENROUTER, PARSER, PHOTO_SORTER, ROUTES,
+  codex, csv, now,
 };
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
@@ -615,6 +615,42 @@ fn message_box_sends_to_the_project_in_which_enter_was_pressed() {
   });
   assert_eq!(begun, [FERRY_TIMES]);
   assert_eq!(said(&stage)[0].1.images.len(), 1);
+}
+
+/// Between Enter and the end of the reading another page is opened.
+fn waits_in_a_new_chat<'s>(stage: &'s Stage, read: Read, to: Place) -> (Screen<'s>, oneshot::Sender<()>) {
+  let mut screen = new_chat(stage);
+  let project = Some(FERRY_TIMES.to_owned());
+  screen.desk.places.go(Place::NewChat { project });
+  screen.settle();
+  let reads = reads_slowly(&screen, 1, read);
+  screen.write("Read the winter timetable");
+  screen.key("Enter");
+  screen.awaits_id(TAKE_BACK);
+  screen.desk.places.go(to);
+  screen.settle();
+  (screen, reads)
+}
+
+fn page(screen: &Screen<'_>) -> Place {
+  screen.desk.places.now().get_untracked()
+}
+
+#[test]
+fn message_box_leads_back_to_the_chat_whose_message_waited() {
+  let stage = Stage::drawn();
+  let read = Read {
+    pictures: vec![scene::attached()],
+    others: Vec::new(),
+  };
+  let (mut screen, reads) = waits_in_a_new_chat(&stage, read, Place::Chat(CSV));
+  drop(reads);
+  screen.until("it is sent", |_| !said(&stage).is_empty());
+  screen.settle();
+  assert_eq!(page(&screen), Place::Chat(CSV));
+  screen.desk.places.back();
+  assert_eq!(page(&screen), Place::Chat(said(&stage)[0].0));
+  screen.awaits("Read the winter timetable");
 }
 
 fn is_open(ask: &Ask) -> bool {
