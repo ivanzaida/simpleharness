@@ -89,7 +89,7 @@ pub fn about(says: &Says) -> f32 {
     | Says::Plan(_)
     | Says::Answers(_)
     | Says::Unanswered(_)
-    | Says::SumsUp
+    | Says::SumsUp { .. }
     | Says::SummedUp { .. }
     | Says::End(_) => ROW,
     Says::GoesOnFrom { .. } => ROW + Space::Sm.px(),
@@ -295,7 +295,7 @@ impl LineRow {
         let unanswered = *unanswered;
         ctx.mount_keyed::<UnansweredLine>("unanswered", UnansweredLineProps { chat, key, unanswered })
       }
-      Says::SumsUp => sums_up(&Words::of(ctx)),
+      Says::SumsUp { since } => sums_up(&Words::of(ctx), *since),
       Says::SummedUp { agent } => summed_up(&Words::of(ctx), agent),
       Says::End(end) => {
         let end = end.clone();

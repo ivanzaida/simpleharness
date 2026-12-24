@@ -266,7 +266,7 @@ pub fn summed_up(words: &Words, agent: &str) -> Element {
       Row::new()
         .height(LINE)
         .align_items(Alignment::Center)
-        .child(icon("minimize-2").size(IconSize::Sm).color(Shade::Soft)),
+        .child(icon("fold-vertical").size(IconSize::Sm).color(Shade::Soft)),
     )
     .child(
       Text::new(&says)

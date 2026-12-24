@@ -35,7 +35,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     plan_steps(&words),
     folds(&words),
     no_answers(ctx),
-    component("step::sums_up").within(COLUMN, "It works", sums_up(&words)),
+    component("step::sums_up").within(COLUMN, "It works", sums_up(&words, Clock::of(ctx).now() - 12_000)),
     failures(),
     component("notice::working").within(
       COLUMN,

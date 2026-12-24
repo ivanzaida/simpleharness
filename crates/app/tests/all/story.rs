@@ -60,7 +60,7 @@ fn says(line: &Line) -> String {
     }
     Says::Answers(answers) => answers_say(answers),
     Says::Unanswered(unanswered) => format!("no answer, next is {} of {:?}", unanswered.attempt, unanswered.of),
-    Says::SumsUp => "sums up".into(),
+    Says::SumsUp { .. } => "sums up".into(),
     Says::SummedUp { agent } => format!("{agent} has summed up"),
     Says::End(end) => format!("{:?} by {}, last: {}", end.how, end.by.account, end.is_last),
     Says::GoesOnFrom { chat, title } => format!("goes on from {chat}, {title}"),
@@ -1672,6 +1672,7 @@ fn story_says_who_has_summed_up_and_while_that_goes_on() {
   chat.step(Step::Context(7_000));
   chat.step(sums_up(SumsUp::Begun));
   assert_eq!(after_the_byline(&chat), ["One.", "sums up"]);
+  assert_eq!(last(&told(&chat)).says, Says::SumsUp { since: chat.at });
 
   let mut in_vain = chat.clone();
   in_vain.step(sums_up(SumsUp::CameToNothing));
