@@ -1,4 +1,7 @@
-use std::sync::Arc;
+use std::any::{Any, TypeId};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use lurq::components::{Row, Text};
@@ -18,11 +21,20 @@ use crate::known::Known;
 
 const PATIENCE: Duration = Duration::from_secs(1);
 
+/// They outlive the pages: one can be left and opened again before the runner has answered.
+#[derive(Default)]
+pub struct Choices(Mutex<HashMap<(TypeId, String), Box<dyn Any + Send + Sync>>>);
+
 pub struct Choice<T> {
   desk: Desk,
-  presses: Arc<Truth<Presses<T>, Stands<T>>>,
-  stands: Signal<Stands<T>>,
+  kept: Arc<Kept<T>>,
   then: Arc<dyn Fn() + Send + Sync>,
+}
+
+struct Kept<T> {
+  presses: Truth<Presses<T>, Stands<T>>,
+  stands: Signal<Stands<T>>,
+  is_refusal_seen: AtomicBool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -42,8 +54,21 @@ struct Wish {
   is_kept: Box<dyn Fn(&Settings) -> bool + Send + Sync>,
 }
 
-impl<T: Clone + PartialEq + Send + Sync + 'static> Choice<T> {
-  pub fn new(desk: &Desk) -> Self {
+impl Choices {
+  fn of<T: Clone + PartialEq + Send + Sync + 'static>(&self, what: String) -> Arc<Kept<T>> {
+    let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let kept = all
+      .entry((TypeId::of::<T>(), what))
+      .or_insert_with(|| Box::new(Arc::new(Kept::<T>::new())));
+    kept
+      .downcast_ref::<Arc<Kept<T>>>()
+      .expect("its type is in the key")
+      .clone()
+  }
+}
+
+impl<T: Clone + PartialEq + Send + Sync + 'static> Kept<T> {
+  fn new() -> Self {
     let stands = Stands {
       chosen: None,
       refused: None,
@@ -54,17 +79,30 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Choice<T> {
     };
     let stands = Signal::new(stands);
     let shown = stands.clone();
-    let presses = Truth::new(
-      presses,
-      |presses| presses.stands.clone(),
-      move |stands| set(&shown, stands),
-    );
     Self {
-      desk: desk.clone(),
-      presses: Arc::new(presses),
+      presses: Truth::new(
+        presses,
+        |presses| presses.stands.clone(),
+        move |stands| set(&shown, stands),
+      ),
       stands,
-      then: Arc::new(|| {}),
+      is_refusal_seen: AtomicBool::new(false),
     }
+  }
+}
+
+impl<T: Clone + PartialEq + Send + Sync + 'static> Choice<T> {
+  pub fn of(desk: &Desk, what: impl Into<String>) -> Self {
+    let own = Self {
+      desk: desk.clone(),
+      kept: desk.choices.of(what.into()),
+      then: Arc::new(|| {}),
+    };
+    // A refusal that a page has shown goes with that page.
+    if own.kept.is_refusal_seen.load(Ordering::Relaxed) {
+      own.forget_the_refusal();
+    }
+    own
   }
 
   /// It runs once the last choice is kept, and not after one that is followed by another or was refused.
@@ -77,7 +115,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Choice<T> {
 
   /// `None` once the settings have it.
   pub fn chosen(&self) -> Option<T> {
-    self.stands.with(|stands| stands.chosen.clone())
+    self.kept.stands.with(|stands| stands.chosen.clone())
   }
 
   pub fn or(&self, kept: T) -> T {
@@ -85,7 +123,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Choice<T> {
   }
 
   pub fn is_busy(&self) -> bool {
-    self.stands.with(|stands| stands.chosen.is_some())
+    self.kept.stands.with(|stands| stands.chosen.is_some())
   }
 
   pub fn refused(&self, words: &Words) -> Option<Text> {
@@ -93,11 +131,13 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Choice<T> {
   }
 
   pub fn why_refused(&self) -> Option<Refusal> {
-    self.stands.with(|stands| stands.refused.clone())
+    let refused = self.kept.stands.with(|stands| stands.refused.clone());
+    self.kept.is_refusal_seen.store(refused.is_some(), Ordering::Relaxed);
+    refused
   }
 
   pub fn forget_the_refusal(&self) {
-    self.presses.change(|presses| presses.stands.refused = None);
+    self.kept.presses.change(|presses| presses.stands.refused = None);
   }
 
   pub fn choose(&self, chosen: T, change: Change, is_kept: impl Fn(&Settings) -> bool + Send + Sync + 'static) {
@@ -107,16 +147,19 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Choice<T> {
       is_kept: Box::new(is_kept),
     };
     let settings = known.settings().get_untracked();
-    let mut next = self.presses.change(|presses| presses.takes(chosen, wish, &settings));
+    let mut next = self
+      .kept
+      .presses
+      .change(|presses| presses.takes(chosen, wish, &settings));
     if next.is_none() {
       return;
     }
-    let (presses, then) = (self.presses.clone(), self.then.clone());
+    let (kept, then) = (self.kept.clone(), self.then.clone());
     self.desk.spawn(async move {
       while let Some(Wish { change, is_kept }) = next {
         let refused = ask_and_wait(&known, &clock, change, is_kept).await.err();
         let was_kept = refused.is_none();
-        next = presses.change(|presses| presses.ends(refused));
+        next = kept.presses.change(|presses| presses.ends(refused));
         if was_kept && next.is_none() {
           then();
         }
@@ -154,8 +197,7 @@ impl<T> Clone for Choice<T> {
   fn clone(&self) -> Self {
     Self {
       desk: self.desk.clone(),
-      presses: self.presses.clone(),
-      stands: self.stands.clone(),
+      kept: self.kept.clone(),
       then: self.then.clone(),
     }
   }

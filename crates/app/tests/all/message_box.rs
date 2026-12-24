@@ -885,7 +885,6 @@ fn message_box_has_the_line_of_the_changes_while_nothing_else_shows_them() {
   side.open(file);
   screen.settle();
   assert!(screen.is_there(CHANGES), "a pane has their place");
-  screen.picture("file-open");
 
   screen.click(CHANGES);
   screen.settle();

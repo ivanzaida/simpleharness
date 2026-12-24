@@ -195,7 +195,7 @@ fn sidebar_scrolls_beside_the_buttons_of_its_rows() {
     let more = button("ellipsis", "More").id("more");
     let more = ProjectRow {
       id: "project".into(),
-      name: "ferry-times".to_owned(),
+      folder: "E:/work/ferry-times".to_owned(),
       folded: None,
       buttons: vec![more.into()],
       on_click: Arc::new(|| {}),
@@ -407,7 +407,7 @@ fn sidebar_cuts_long_names() {
   let mut stage = Stage::of(move |sidebar| {
     let project = ProjectRow {
       id: "project".into(),
-      name: own.clone(),
+      folder: own.clone(),
       folded: Some((1204, Some(Mark::Needs))),
       buttons: Vec::new(),
       on_click: Arc::new(|| {}),
