@@ -73,13 +73,14 @@ impl Component for ServersMenu {
       .iter()
       .flat_map(|server| self.lines(ctx, &chat, server))
       .collect();
-    let (places, keys) = (self.desk.places.clone(), self.desk.keys.clone());
+    let places = self.desk.places.clone();
+    let control = self.desk.keys.presses().control("manage-servers");
     let manage = item(&words.t("under_box.manage_servers"))
       .id("manage-servers")
       .icon("settings-2")
       .opens()
       .on_select(move || {
-        if keys.presses().hears("manage-servers") {
+        if control.hears() {
           places.go(Place::Settings(Page::Servers));
         }
       });
@@ -99,16 +100,16 @@ impl ServersMenu {
     let name = written_out(&server.name);
     let id = format!("switch-server-{}", server.name);
     let turns = {
-      let (desk, turned, chat, server, id) = (
+      let (desk, turned, chat, server) = (
         self.desk.clone(),
         self.turned.clone(),
         chat.clone(),
         server.name.clone(),
-        id.clone(),
       );
+      let control = desk.keys.presses().control(&id);
       let then = self.after_choice.chosen();
       move || {
-        if desk.keys.presses().hears(&id) {
+        if control.hears() {
           turn(&desk, &turned, &chat, &server, !is_on);
           then();
         }
@@ -125,13 +126,10 @@ impl ServersMenu {
     }
     let (words, known) = (Words::of(ctx), self.desk.known.clone());
     let helps = |what: &str, does: fn(&Known, SignInTo)| {
-      let (desk, control, to) = (
-        self.desk.clone(),
-        format!("{what}-{id}"),
-        SignInTo::Server(server.name.clone()),
-      );
+      let (desk, to) = (self.desk.clone(), SignInTo::Server(server.name.clone()));
+      let control = desk.keys.presses().control(&format!("{what}-{id}"));
       move || {
-        if desk.keys.presses().hears(&control) {
+        if control.hears() {
           does(&desk.known, to.clone());
         }
       }

@@ -5,6 +5,7 @@ use simpleharness_link::chat::Now;
 use simpleharness_link::turn::FailureKind;
 use simpleharness_ui::signals::{set, until};
 
+use crate::chat::attached::LeftOut;
 use crate::chat::attached::queue::{Message, Queue, change};
 use crate::desk::Desk;
 use crate::known::OpenChat;
@@ -22,6 +23,21 @@ impl RefusedPicture {
   }
 }
 
+pub fn forget_refused(chat: &OpenChat, picture: &Arc<[u8]>) {
+  let refused = chat.own::<RefusedPicture>(Key::Entry(0));
+  if !refused.with_untracked(|refused| refused.is(picture)) {
+    return;
+  }
+  refused.set(RefusedPicture::default());
+  let is_said = chat.refused.with_untracked(|refused| {
+    let kind = refused.as_ref().map(|refused| &refused.refusal.kind);
+    matches!(kind, Some(FailureKind::Picture(_)))
+  });
+  if is_said {
+    chat.refused.set(None);
+  }
+}
+
 pub fn send(desk: &Desk, chat: &OpenChat) {
   let queue = Queue::of(chat);
   if queue.with_untracked(Queue::message) != Message::Written {
@@ -29,6 +45,8 @@ pub fn send(desk: &Desk, chat: &OpenChat) {
   }
   chat.own::<RefusedPicture>(Key::Entry(0)).set(RefusedPicture::default());
   set(&chat.refused, None);
+  // What is left out after this has been read by nobody when the message goes, so it stands there until the next one.
+  set(&chat.own(Key::Entry(0)), LeftOut::default());
   // Also while it only waits, for the project of a new chat may not change any more. It comes first: after `sends` the thread that
   // reads the last picture can let the message go.
   chat.waits();

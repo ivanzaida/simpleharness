@@ -58,6 +58,7 @@ pub struct Screen {
   size: (u32, u32),
   pressed: Instant,
   moving: Instant,
+  frames_take: Duration,
   wheel: Wheel,
   clipboard: Arc<Clipboard>,
   camera: Option<Camera>,
@@ -85,6 +86,7 @@ impl Screen {
       size,
       pressed: now,
       moving: now,
+      frames_take: Duration::ZERO,
       wheel: Wheel::default(),
       clipboard,
       camera: None,
@@ -141,6 +143,22 @@ impl Screen {
         self.tree.pass_headless(&mut self.app);
       }
     }
+    if !self.frames_take.is_zero() {
+      self.backstage.wait(self.frames_take);
+    }
+    self.backstage.clock.frame_is_over();
+  }
+
+  /// As in a window with much to draw: so much time passes from now on before what a frame brings is on the screen.
+  pub fn frames_take(&mut self, time: Duration) {
+    self.frames_take = time;
+  }
+
+  /// What is pressed in this was pressed so long before, while the window drew and heard nothing.
+  pub fn pressed_before(&mut self, time: Duration, does: impl FnOnce(&mut Self)) {
+    self.backstage.clock.keeps_waiting(time);
+    does(self);
+    self.backstage.clock.keeps_waiting(Duration::ZERO);
   }
 
   /// What is pressed from now on only begins to move, until `after`, `rest` or `wait` lets time pass.
@@ -370,6 +388,10 @@ impl Screen {
 
   pub fn focus(&self) -> Option<String> {
     self.tree.focused_element()?.id().map(str::to_owned)
+  }
+
+  pub fn has_ring(&self) -> bool {
+    self.tree.focus_visible()
   }
 
   pub fn ids(&self, begin: &str) -> Vec<String> {
@@ -654,10 +676,24 @@ impl Screen {
 
   #[track_caller]
   pub fn drop_files(&mut self, id: &str, files: impl IntoIterator<Item = PathBuf>) -> bool {
-    let (x, y) = self.point(id);
+    let at = self.point(id);
+    self.drop_files_at(at, files)
+  }
+
+  pub fn drop_files_at(&mut self, (x, y): (f32, f32), files: impl IntoIterator<Item = PathBuf>) -> bool {
     let taken = self.tree.file_drop(DraggedPaths::from_paths(files), x, y);
     self.turn();
     taken
+  }
+
+  pub fn drag_files_to(&mut self, (x, y): (f32, f32), files: impl IntoIterator<Item = PathBuf>) {
+    self.tree.file_drag_enter(DraggedPaths::from_paths(files), x, y);
+    self.turn();
+  }
+
+  pub fn drag_files_away(&mut self) {
+    self.tree.file_drag_leave();
+    self.turn();
   }
 
   pub fn resize(&mut self, width: u32, height: u32) {

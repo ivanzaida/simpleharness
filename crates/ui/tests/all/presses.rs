@@ -1,4 +1,5 @@
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -14,6 +15,7 @@ use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::reply::Reply;
 use simpleharness_ui::rows::{Mark, ProjectRow, row};
+use simpleharness_ui::screen;
 use simpleharness_ui::step::{Opens, State, Step, Word, step};
 use simpleharness_ui::theme::Space;
 
@@ -234,6 +236,76 @@ fn presses_of_a_double_click_reach_nothing_that_comes_under_the_pointer() {
     screen.wait(DOUBLE);
     assert_eq!(presses(&mut screen), [does], "{id}");
   }
+}
+
+fn unfolds(pressed: &Pressed, is_open: &Signal<bool>) -> Screen {
+  let (pressed, is_open) = (pressed.clone(), is_open.clone());
+  Screen::of((600, 400), move |ctx| {
+    let presses = Keys::of(ctx).presses().clone();
+    let (adds, opens, open) = (pressed.clone(), is_open.clone(), is_open.get());
+    let more = presses.once("more", move || {
+      adds.add("more");
+      opens.set(true);
+    });
+    let more = quiet("Show more").id("more").on_click(more).mount(ctx);
+    let line = |id: &'static str| {
+      let line = quiet(id).id(id).on_click(presses.once(id, pressed.adds(id)));
+      Column::new().key(id).child(line)
+    };
+    let (haiku, opus) = (line("haiku"), open.then(|| line("opus")));
+    Column::new().child(haiku).with_children(opus).child(more).into()
+  })
+}
+
+#[test]
+fn presses_reach_nothing_that_came_while_they_waited_for_a_frame() {
+  let (pressed, is_open) = (Pressed::default(), Signal::new(false));
+  let mut screen = unfolds(&pressed, &is_open);
+  let (x, y) = screen.bounds("more").center();
+  let press = |screen: &mut screen::Screen| screen.click_at(x, y, MouseButton::Left, 1);
+  screen.frames_take(DOUBLE * 2);
+  is_open.set(true);
+  screen.turn();
+  screen.frames_take(Duration::ZERO);
+  assert!(screen.is_there("opus"));
+  screen.pressed_before(DOUBLE, press);
+  assert_eq!(pressed.take(), [""; 0]);
+  screen.pressed_before(DOUBLE, |screen| screen.click("haiku"));
+  assert_eq!(pressed.take(), ["haiku"], "it was there before");
+  press(&mut screen);
+  assert_eq!(pressed.take(), ["opus"], "it is on the screen now");
+}
+
+#[test]
+fn presses_reach_nothing_that_moved_below_them_while_they_waited_for_a_frame() {
+  let (pressed, is_first) = (Pressed::default(), Signal::new(false));
+  let mut screen = Screen::of((600, 400), {
+    let (pressed, is_first) = (pressed.clone(), is_first.clone());
+    move |ctx| {
+      let presses = Keys::of(ctx).presses().clone();
+      let mut line = |id: &'static str| {
+        let (adds, is_first) = (pressed.clone(), is_first.clone());
+        let does = move || {
+          adds.add(id);
+          is_first.set(true);
+        };
+        let line = quiet(id).id(id).on_click(presses.once(id, does)).mount(ctx);
+        Column::new().key(id).child(line)
+      };
+      let (haiku, opus) = (line("haiku"), line("opus"));
+      let lines = if is_first.get() { [opus, haiku] } else { [haiku, opus] };
+      Column::new().with_children(lines).into()
+    }
+  });
+  let (x, y) = screen.bounds("haiku").center();
+  let press = |screen: &mut screen::Screen| screen.click_at(x, y, MouseButton::Left, 1);
+  screen.frames_take(DOUBLE * 2);
+  press(&mut screen);
+  screen.frames_take(Duration::ZERO);
+  screen.pressed_before(DOUBLE / 2, press);
+  assert_eq!(pressed.take(), ["haiku"]);
+  press(&mut screen);
+  assert_eq!(pressed.take(), ["opus"]);
 }
 
 #[test]
