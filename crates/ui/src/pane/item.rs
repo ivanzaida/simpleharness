@@ -28,6 +28,8 @@ pub enum Room {
 pub trait Item: Clone + PartialEq + Send + Sync + 'static {
   type Key: Clone + PartialEq + Display + Send + Sync + 'static;
 
+  const CAN_BE_STOPPED: bool = false;
+
   fn key(&self) -> Self::Key;
 
   fn says(&self, room: Room, words: &Words) -> Says;
@@ -149,6 +151,8 @@ fn moved(words: &Words, from: &str, name: &str, folder: &str, most: usize) -> Ar
 impl Item for Helper {
   type Key = u32;
 
+  const CAN_BE_STOPPED: bool = true;
+
   fn key(&self) -> u32 {
     self.number
   }
@@ -178,6 +182,8 @@ impl Item for Helper {
 
 impl Item for Task {
   type Key = u32;
+
+  const CAN_BE_STOPPED: bool = true;
 
   fn key(&self) -> u32 {
     self.id
