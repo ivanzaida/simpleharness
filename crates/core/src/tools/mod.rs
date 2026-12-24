@@ -15,6 +15,7 @@ pub mod list_files;
 pub mod log;
 pub mod path;
 pub(crate) mod picture;
+pub mod present_plan;
 pub mod read_file;
 pub(crate) mod replacement;
 pub mod search;

@@ -101,6 +101,7 @@ pub enum Says {
   Step(Step),
   Plan(Plan),
   Answers(Answers),
+  ProposedPlan(ProposedPlan),
   Unanswered(Unanswered),
   SumsUp {
     since: u64,
@@ -195,6 +196,28 @@ pub struct Answers {
   pub answers: Arc<[Answer]>,
   pub dropped: bool,
   pub works: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProposedPlan {
+  pub title: String,
+  pub plan: Arc<str>,
+  pub became: Became,
+  pub works: bool,
+}
+
+impl ProposedPlan {
+  pub fn begins_open(&self) -> bool {
+    self.works && self.became == Became::Approved
+  }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Became {
+  Approved,
+  SentBack { different: String },
+  Dropped,
+  Withdrawn(Outcome),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
