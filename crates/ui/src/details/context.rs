@@ -9,6 +9,7 @@ use lurq::layout::Alignment;
 use lurq::node::{CursorIcon, Element};
 
 use crate::controls::{focus, symbol};
+use crate::i18n::Words;
 use crate::pane::in_one_line;
 use crate::rows::{card, row};
 use crate::theme::{Radius, Shade, Space, Type, height};
@@ -60,33 +61,38 @@ impl Component for ContextCard {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let context = ctx.props::<Context>().clone();
-    let is_open = context.is_open.get();
+    let (words, is_open) = (Words::of(ctx), context.is_open.get());
     let agents = context.agents.iter().filter(|_| is_open).map(|held| {
-      let holds = words::short(held.holds);
+      let holds = words.short(held.holds);
       let row = row(&in_one_line(&held.agent))
         .id(format!("context-{}", held.agent))
         .symbol(words::agent_symbol(&held.agent));
       let Some(fits) = held.fits.filter(|fits| *fits > 0) else {
-        return row.note(holds);
+        return row.note(&*holds);
       };
       let full = Full::of(held.holds, fits);
-      let says = format!("{holds} of {} · {}%", words::short(fits), full.percent);
+      let percent = full.percent.to_string().into();
+      let says = words.t_args(
+        "details.context.holds",
+        [("holds", holds), ("fits", words.short(fits)), ("percent", percent)],
+      );
       match full.is_nearly() {
-        true => row.trouble(says),
-        false => row.note(says),
+        true => row.trouble(&*says),
+        false => row.note(&*says),
       }
     });
-    card().child(heading(&context, is_open)).with_children(agents)
+    card().child(heading(&words, &context, is_open)).with_children(agents)
   }
 }
 
 /// `rows::card_heading` has no chevron that points down, and keeps a press on the bar for itself.
-fn heading(context: &Context, is_open: bool) -> components::Button {
+fn heading(words: &Words, context: &Context, is_open: bool) -> components::Button {
   let full = Full::of(context.chosen_agent_holds, context.chosen_agent_fits);
   let (says, fills) = match full.is_nearly() {
     true => (Shade::Attention, Shade::Attention),
     false => (Shade::Soft, Shade::Link),
   };
+  let percent = |key: &str| words.t_args(key, [("percent", full.percent)]);
   let bar = |width: f32, height: Space, shade| {
     Row::new()
       .size(width, height.px())
@@ -99,7 +105,7 @@ fn heading(context: &Context, is_open: bool) -> components::Button {
     .spacing(Space::Sm)
     .align_items(Alignment::Center)
     .child(
-      Text::new(&format!("{}%", full.percent))
+      Text::new(&percent("details.context.percent"))
         .variant(Type::Label)
         .color(says)
         .nowrap(),
@@ -109,7 +115,7 @@ fn heading(context: &Context, is_open: bool) -> components::Button {
   components::Button::empty()
     .id("context")
     .describe("a11y_role", "button")
-    .describe("a11y_name", format!("Context, {}% full", full.percent))
+    .describe("a11y_name", percent("details.context.full"))
     .describe("a11y_expanded", if is_open { "true" } else { "false" })
     .tab_index(0)
     .focus_visible(|style| style.outline(focus()))
@@ -121,7 +127,11 @@ fn heading(context: &Context, is_open: bool) -> components::Button {
     .padding_horizontal(Space::Sm)
     .rounded(Radius::Md)
     .on_click(move |_| opens.set(!is_open))
-    .child(Text::new("Context").variant(Type::Label).nowrap())
+    .child(
+      Text::new(&words.t("details.context.title"))
+        .variant(Type::Label)
+        .nowrap(),
+    )
     .child(symbol(if is_open { "chevron-down" } else { "chevron-right" }).size(IconSize::Xs))
     .child(Row::new().flex(1.0))
     .child(values)

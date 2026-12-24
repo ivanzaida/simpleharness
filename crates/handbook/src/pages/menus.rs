@@ -9,6 +9,7 @@ use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use lurq::ui::{ButtonSize, MenuEntry, MenuItem, MenuKeys};
 use simpleharness_ui::controls::{menu_button, quiet, spinner, tip};
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Line, Menu, WIDTH, choice, item, menu, more, note, search, trouble};
 use simpleharness_ui::rows::badge;
 use simpleharness_ui::signals::set;
@@ -59,7 +60,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     items(ctx),
     component("menu::more").state(
       "Shows what is hidden",
-      opens(ctx, "more-menu", SOME, |menu, shown| {
+      opens(ctx, "more-menu", SOME, |words, menu, shown| {
         let (_, models) = AGENTS[1];
         let has_all = shown.get() == ALL;
         let (many, hidden) = if has_all {
@@ -70,12 +71,12 @@ fn draw(ctx: &mut Ctx) -> Element {
         let turns = shown.clone();
         menu
           .items(models[..many].iter().map(|name| item(name)))
-          .item(more(hidden).on_select(move || turns.set(if has_all { SOME } else { ALL })))
+          .item(more(words, hidden).on_select(move || turns.set(if has_all { SOME } else { ALL })))
       }),
     ),
     component("menu::choice").state(
       "Says what it means",
-      opens(ctx, "mode-menu", "Workspace write", |menu, mode| {
+      opens(ctx, "mode-menu", "Workspace write", |_, menu, mode| {
         MODES.into_iter().fold(menu.width(372.0), |menu, (symbol, name, says)| {
           menu.item(chooses(name, mode, choice(symbol, name, says)))
         })
@@ -88,7 +89,7 @@ fn menus(ctx: &mut Ctx) -> Shown {
   component("menu::menu")
     .state(
       "Opens at its button",
-      opens(ctx, "chat-menu", "Of a chat", |menu, _| {
+      opens(ctx, "chat-menu", "Of a chat", |_, menu, _| {
         menu
           .width(LIST)
           .items([item("Rename"), item("Archive")])
@@ -98,7 +99,7 @@ fn menus(ctx: &mut Ctx) -> Shown {
     )
     .state(
       "Grows for a long name",
-      opens(ctx, "account-menu", "Personal", |menu, account| {
+      opens(ctx, "account-menu", "Personal", |_, menu, account| {
         let northwind = item(NORTHWIND).quiet().detail("back tomorrow at 09:00");
         menu
           .width(240.0)
@@ -116,7 +117,7 @@ fn menus(ctx: &mut Ctx) -> Shown {
     )
     .state(
       "Past the edge of its button, and further from it",
-      opens(ctx, "offset-menu", "Moved", |menu, _| {
+      opens(ctx, "offset-menu", "Moved", |_, menu, _| {
         menu
           .width(LIST)
           .offset(Space::Sm.px(), Space::Md.px())
@@ -125,7 +126,7 @@ fn menus(ctx: &mut Ctx) -> Shown {
     )
     .state(
       "Longer than the window",
-      opens(ctx, "long-menu", "A hundred projects", |menu, _| {
+      opens(ctx, "long-menu", "A hundred projects", |_, menu, _| {
         let projects = (1..=100).map(|number| item(&format!("ferry-times {number}")).icon("folder"));
         menu
           .heading("Projects")
@@ -141,7 +142,7 @@ fn items(ctx: &mut Ctx) -> Shown {
   component("menu::item")
     .state(
       "With its keys",
-      opens(ctx, "allow-menu", "Allow", |menu, _| {
+      opens(ctx, "allow-menu", "Allow", |_, menu, _| {
         menu
           .item(item("Allow once").shortcut("Ctrl+Enter"))
           .item(item("Allow this command in this chat"))
@@ -149,7 +150,7 @@ fn items(ctx: &mut Ctx) -> Shown {
     )
     .state(
       "One that cannot be chosen now says why",
-      opens(ctx, "working-menu", "Of a chat at work", |menu, _| {
+      opens(ctx, "working-menu", "Of a chat at work", |_, menu, _| {
         menu
           .width(LIST)
           .item(item("Rename"))
@@ -160,7 +161,7 @@ fn items(ctx: &mut Ctx) -> Shown {
     )
     .state(
       "With symbols",
-      opens(ctx, "project-menu", "ferry-times", |menu, project| {
+      opens(ctx, "project-menu", "ferry-times", |_, menu, project| {
         menu
           .grows()
           .item(chooses("ferry-times", project, item("ferry-times").icon("folder")))
@@ -172,7 +173,7 @@ fn items(ctx: &mut Ctx) -> Shown {
     )
     .state(
       "With whose account it is",
-      opens(ctx, "lately-menu", "Opus 5.6", |menu, model| {
+      opens(ctx, "lately-menu", "Opus 5.6", |_, menu, model| {
         let of = |agent: &str, name, account: &str| item(name).icon(agent_symbol(agent)).named(account);
         menu
           .width(300.0)
@@ -196,7 +197,7 @@ fn items(ctx: &mut Ctx) -> Shown {
     .state("With switches", ctx.mount::<Servers>(()))
 }
 
-type Fills = fn(Menu, &Signal<&'static str>) -> Menu;
+type Fills = fn(&Words, Menu, &Signal<&'static str>) -> Menu;
 
 /// `fills` is also given what the button says, for a menu in which one of several things is chosen.
 fn opens(ctx: &mut Ctx, id: &'static str, label: &'static str, fills: Fills) -> Element {
@@ -243,7 +244,7 @@ impl Component for Opens {
     let Filled { id, fills, .. } = *ctx.props::<Filled>();
     let button = self.handle.on(menu_button(self.says.get())).id(id);
     let menu = match self.handle.is_open() {
-      true => fills(menu(&self.handle), &self.says),
+      true => fills(&Words::of(ctx), menu(&self.handle), &self.says),
       false => menu(&self.handle),
     };
     Column::new().child(button.mount(ctx)).child(menu)
@@ -515,7 +516,7 @@ impl Models {
       .map(|name| chooses(name, &self.chosen, item(name)))
       .collect();
     if hidden > 0 {
-      let more = more((!is_open).then_some(hidden)).id("models-more");
+      let more = more(&Words::of(ctx), (!is_open).then_some(hidden)).id("models-more");
       lines.push(more.on_select(move || has_all.set(!is_open)));
     }
     let efforts = EFFORTS.map(|effort| chooses(effort, &self.much, item(effort)));

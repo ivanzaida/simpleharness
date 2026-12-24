@@ -89,8 +89,8 @@ impl Item for Placed {
     self.place
   }
 
-  fn says(&self, room: Room) -> Says {
-    self.file.says(room)
+  fn says(&self, room: Room, words: &Words) -> Says {
+    self.file.says(room, words)
   }
 }
 

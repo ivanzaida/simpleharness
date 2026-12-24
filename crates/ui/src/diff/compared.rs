@@ -3,15 +3,12 @@ use std::sync::Arc;
 
 use simpleharness_link::approval::{FileChange, Part};
 use simpleharness_link::changes::Lines;
-use simpleharness_link::{diff, visible};
+use simpleharness_link::diff;
 
-use crate::code::{Item, Line, Place, Sign, parts, text_of};
+use crate::code::{Ends, Item, Line, Note, Place, Sign, parts, text_of};
 use crate::theme::Space;
-use crate::words;
 
 const AROUND: usize = 3;
-
-const MIXED: &str = "mixed";
 
 #[derive(Clone)]
 pub(super) struct Wanted {
@@ -36,7 +33,7 @@ pub(super) struct Compared {
 }
 
 enum Block {
-  Note(String),
+  Note(Note),
   Same(Same),
   /// Only what is not near a change.
   Folded(Same),
@@ -139,7 +136,7 @@ impl Compared {
     };
     for block in &self.blocks {
       match block {
-        Block::Note(text) => items.note(text, false),
+        Block::Note(about) => items.note(about.clone(), false),
         Block::Folded(same) if !opened.has(*same) => {
           items.items.push(Item::Folded(same.before..same.before + same.many));
         }
@@ -166,11 +163,11 @@ struct Items<'c> {
 }
 
 impl Items<'_> {
-  fn note(&mut self, text: &str, is_of_line: bool) {
+  fn note(&mut self, about: Note, is_of_line: bool) {
     self.items.push(Item::Note {
       number: self.notes,
       is_of_line,
-      text: text.into(),
+      about,
     });
     self.notes += 1;
   }
@@ -199,7 +196,7 @@ impl Items<'_> {
       self.items.push(Item::Line(cut));
     }
     if line.len() == raw.len() {
-      self.note("No newline at the end of the file", true);
+      self.note(Note::NoNewlineAtEnd, true);
     }
   }
 }
@@ -274,45 +271,43 @@ fn between(blocks: &mut Vec<Block>, same: Same, comes_after: bool, comes_before:
   blocks.push(Block::Same(piece(first + folded, last)));
 }
 
-fn about(wanted: &Wanted, before: Option<&str>, after: Option<&str>) -> Vec<String> {
+fn about(wanted: &Wanted, before: Option<&str>, after: Option<&str>) -> Vec<Note> {
   let change = &wanted.change;
-  let empty = |text: Option<&str>| if text == Some("") { ", empty" } else { "" };
+  let is_empty = |text: Option<&str>| text == Some("");
   let mut about = Vec::new();
   if let Some(from) = &wanted.moved_from {
-    about.push(format!("Moved from {}", visible::written_out(from)));
+    about.push(Note::MovedFrom(from.clone()));
   }
   match (&change.before, &change.after) {
-    (None, Some(_)) => about.push(format!("New file{}", empty(after))),
-    (Some(_), None) => about.push(format!("Deleted file{}", empty(before))),
+    (None, Some(_)) => about.push(Note::New {
+      is_empty: is_empty(after),
+    }),
+    (Some(_), None) => about.push(Note::Deleted {
+      is_empty: is_empty(before),
+    }),
     _ => {}
   }
   let is_there = change.before.is_some() && change.after.is_some();
   match (left_out(&change.before), left_out(&change.after)) {
-    (Some(before), Some(after)) => about.push(format!(
-      "The text is left out: {} before, {} now",
-      words::size(before),
-      words::size(after)
-    )),
-    (Some(bytes), None) if is_there => {
-      about.push(format!("The text before is left out: {}", words::size(bytes)));
-    }
-    (None, Some(bytes)) if is_there => about.push(format!("The text now is left out: {}", words::size(bytes))),
-    (Some(bytes), None) | (None, Some(bytes)) => about.push(format!("The text is left out: {}", words::size(bytes))),
+    (Some(before), Some(now)) => about.push(Note::BothLeftOut { before, now }),
+    (Some(bytes), None) if is_there => about.push(Note::LeftOutBefore { bytes }),
+    (None, Some(bytes)) if is_there => about.push(Note::LeftOutNow { bytes }),
+    (Some(bytes), None) | (None, Some(bytes)) => about.push(Note::LeftOut { bytes }),
     (None, None) => {}
   }
   if before.is_some() && before == after && wanted.moved_from.is_none() {
-    about.push("Nothing has changed".to_owned());
+    about.push(Note::NothingChanged);
   }
   about
 }
 
 /// Two lines that are the same but for their ends look the same as well.
-fn line_ends(before: &str, after: &str, changes: &[diff::Change]) -> Option<String> {
+fn line_ends(before: &str, after: &str, changes: &[diff::Change]) -> Option<Note> {
   let (was, is) = (ends(before)?, ends(after)?);
   if was != is {
-    return Some(format!("Line ends changed from {was} to {is}"));
+    return Some(Note::OtherLineEnds { was, is });
   }
-  if was != MIXED {
+  if was != Ends::Mixed {
     return None;
   }
   let (before, after): (Vec<&str>, Vec<&str>) = (
@@ -320,8 +315,8 @@ fn line_ends(before: &str, after: &str, changes: &[diff::Change]) -> Option<Stri
     after.split_inclusive('\n').collect(),
   );
   let other = |change: &diff::Change| other_ends(&before[change.before.clone()], &after[change.after.clone()]);
-  let many = changes.iter().map(other).sum();
-  (many > 0).then(|| format!("Line ends changed in {}", words::count(many, "line", "lines")))
+  let lines = changes.iter().map(other).sum();
+  (lines > 0).then_some(Note::OtherLineEndsIn { lines })
 }
 
 /// The last line of a text can have no end, which is said with that line and not counted here.
@@ -338,13 +333,13 @@ fn other_ends(before: &[&str], after: &[&str]) -> usize {
     .count()
 }
 
-fn ends(text: &str) -> Option<&'static str> {
+fn ends(text: &str) -> Option<Ends> {
   let all = text.matches('\n').count();
   let windows = text.matches("\r\n").count();
   match (all, windows) {
     (0, _) => None,
-    (_, 0) => Some("Unix"),
-    _ if all == windows => Some("Windows"),
-    _ => Some(MIXED),
+    (_, 0) => Some(Ends::Unix),
+    _ if all == windows => Some(Ends::Windows),
+    _ => Some(Ends::Mixed),
   }
 }

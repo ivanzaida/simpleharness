@@ -260,16 +260,18 @@ where
 fn drawn<D: Dialog>(ctx: &mut Ctx, shown: &Shown, button: Button, at: &ElementRef) -> Option<Element> {
   let state = shown.states[button as usize];
   let (symbol, name, says) = match button {
-    Button::Sidebar if shown.is_beside_sidebar || shown.is_sidebar_over => ("panel-left", "sidebar", "Hide sidebar"),
-    Button::Sidebar => ("panel-left", "sidebar", "Show sidebar"),
-    Button::Back => ("arrow-left", "back", "Back"),
-    Button::Forward => ("arrow-right", "forward", "Forward"),
-    Button::Changes => ("file-diff", "changes", "Changes"),
-    Button::Details => ("panel-right", "details", "Details"),
+    Button::Sidebar if shown.is_beside_sidebar || shown.is_sidebar_over => {
+      ("panel-left", "sidebar", "title_bar.hide_sidebar")
+    }
+    Button::Sidebar => ("panel-left", "sidebar", "title_bar.show_sidebar"),
+    Button::Back => ("arrow-left", "back", "title_bar.back"),
+    Button::Forward => ("arrow-right", "forward", "title_bar.forward"),
+    Button::Changes => ("file-diff", "changes", "common.changes"),
+    Button::Details => ("panel-right", "details", "title_bar.details"),
   };
   let on_press = shown.on_press.clone();
   (state != State::NotThere).then(|| {
-    let drawn = icon_button(symbol, says)
+    let drawn = icon_button(symbol, &Words::of(ctx).t(says))
       .id(format!("{}-{name}", shown.id))
       .state(ON, state == State::Marked)
       .disabled(state == State::Dimmed)
@@ -351,7 +353,7 @@ impl<D: Dialog> Component for Named<D> {
       .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_NAME))
       .shrink_then(4, ShrinkLimit::MinSize);
     let archived = title.is_archived.then(|| {
-      text("archived", Type::Label, &self.archived)
+      text(&Words::of(ctx).t("title_bar.archived"), Type::Label, &self.archived)
         .color(Shade::Soft)
         .shrink_order(3)
     });

@@ -11,6 +11,7 @@ use lurq::ui::{Dialog, DialogPart};
 pub(crate) use self::sheet::{QUESTION, asks, draw_dialog};
 use crate::controls::{focus, symbol};
 use crate::dialogs::{self, Dialogs, Opened};
+use crate::i18n::Words;
 use crate::rows::meant;
 use crate::theme::{Radius, Shade, Space, Type};
 
@@ -37,6 +38,7 @@ pub fn dialog<D: dialogs::Dialog>(ctx: &mut Ctx, opened: &Opened<D>, title: &str
     .style(DialogPart::Panel, |style| style.max_height(room.min(HIGHEST)))
     .scrollable(true)
     .close_button(true)
+    .close_label(&Words::of(ctx).t("common.close"))
     .dismiss_on_veil(false)
     .on_dismiss(move || dialogs.close(&this))
 }

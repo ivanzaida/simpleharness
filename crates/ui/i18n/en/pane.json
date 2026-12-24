@@ -1,1 +1,18 @@
-{}
+{
+  "failed": "Failed",
+  "file": {
+    "also": "{{before}}, {{after}}",
+    "applied_by": "by {{agent}}",
+    "deleted": "deleted, not applied yet",
+    "deleted_by": "deleted by {{agent}}",
+    "not_applied": "not applied yet",
+    "was": "was {{path}}",
+    "was_in": "was in {{folder}}"
+  },
+  "larger": "Make larger",
+  "pin": "Keep open",
+  "programs_still_run": "Programs still run",
+  "smaller": "Make smaller",
+  "stopped": "Stopped",
+  "unpin": "No longer keep open"
+}
