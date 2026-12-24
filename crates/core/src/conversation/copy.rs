@@ -9,7 +9,7 @@ use simpleharness_link::turn::{Ended, Helped, HelperNews};
 use super::back::Said;
 use super::database::{self, LONGEST_TITLE, beginning, files, insert, json, listed, name_of, raw, sql};
 use super::kind::{self, Kind, names_pictures};
-use super::{ChatError, pieces};
+use super::{ChatError, pieces, turns};
 
 #[derive(Debug)]
 pub struct BegunFrom {
@@ -197,7 +197,7 @@ impl Copied {
     let kept: BTreeSet<_> = files.kept().collect();
     change.execute(texts, params![to, from, json(&kept)?])?;
     change.execute("INSERT INTO chat_files VALUES (?, ?)", params![to, json(&files)?])?;
-    Ok(())
+    turns::copy(change, old, new, self.before, &self.files_in_small_letters)
   }
 }
 

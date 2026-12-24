@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use simpleharness_core::tools::approval::Mode;
 use simpleharness_link::chat::{Entry, Next};
 
@@ -58,7 +60,8 @@ async fn room_forgets_what_its_helpers_did_behind_where_one_goes_back() {
   screen.say(&room, "Two.", CLAUDE).await;
   until(|| !room.works()).await;
   let two = number(&room, "Two.").await;
-  assert_eq!(in_time(room.go_back(two)).await.unwrap(), message("Two."));
+  let went_back = in_time(room.go_back(two, HashSet::new())).await;
+  assert_eq!(went_back.unwrap(), (message("Two."), Vec::new()));
 
   // A new room hears from the chat what this one knows.
   let chat = room.chat().id();

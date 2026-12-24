@@ -49,7 +49,7 @@ pub fn forks(desk: &Desk, chat: &OpenChat, until: Until) {
   });
 }
 
-fn pictures_of(chat: &OpenChat, message: u64) -> usize {
+pub fn pictures_of(chat: &OpenChat, message: u64) -> usize {
   chat.line(Key::Entry(message)).map_or(0, |line| match &line.says {
     Says::You { pictures, .. } => pictures.len(),
     _ => 0,

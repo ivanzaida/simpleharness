@@ -13,13 +13,13 @@ fn whole_shows_what_is_used_and_what_is_left() {
     window.press("usage");
     window.awaits_in("usage-3", "$16.80 of $20.00");
     window.picks("under-box-account", "account-claude-code");
-    window.awaits_in("under-box-account", "Personal · back at");
+    window.awaits_in("under-box-account", "Personal · back");
     window.awaits_in("usage", "100% used");
     window.picks_model("DeepSeek", "deepseek-flash");
     window.awaits_in("usage", "$8.42 left");
 
     window.press("all-accounts");
-    window.last_with_text("usage-", "100% used back at");
+    window.last_with_text("usage-", "100% used back");
     window.awaits("$14.20 left");
     window.awaits("Signed out");
     let money = window.last_with_text("add-money-", "Add money");

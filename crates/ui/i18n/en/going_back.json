@@ -1,0 +1,29 @@
+{
+  "all_comes_back": "This message and all that came after it are gone for good. Its text and its pictures are put back into the message box.",
+  "all_stay": "No file is put back",
+  "commands": "What a command has changed stays as it is.",
+  "deleted": "deleted, comes back",
+  "goes_back_to": "{{path}} goes back to {{before}}",
+  "looks": "Looking at the files",
+  "moved": "moved, goes back",
+  "new": "new, is deleted",
+  "pictures": {
+    "one": "{{count}} picture",
+    "other": "{{count}} pictures"
+  },
+  "pictures_come_back": "This message and all that came after it are gone for good. Its pictures are put back into the message box.",
+  "puts_back": {
+    "one": "Put {{count}} file back as it was",
+    "other": "Put {{count}} files back as they were"
+  },
+  "stays": {
+    "cannot_be_written": "cannot be written, stays as it is",
+    "changed_since": "changed since, stays as it is",
+    "goes_with_another": "goes with another, stays as it is",
+    "may_hold_keys": "may hold keys, stays as it is",
+    "not_kept": "not kept, stays as it is",
+    "out_of_reach": "out of reach, stays as it is",
+    "too_large": "too large, stays as it is"
+  },
+  "text_comes_back": "This message and all that came after it are gone for good. Its text is put back into the message box."
+}

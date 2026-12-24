@@ -4,7 +4,7 @@ use url::Url;
 
 use crate::agent::{AccountUsage, Limit, Model, Standing};
 use crate::approval::{FileChange, Mode};
-use crate::changes::Edited;
+use crate::changes::{Edited, Returning};
 use crate::chat::{ChatId, Listed, Message, Next, Reply as Answer};
 use crate::project::{Folder, Page, Surroundings};
 use crate::runner::Talk;
@@ -134,10 +134,20 @@ pub enum Ask {
     chat: ChatId,
     with: With,
   },
-  /// Refused while something works in the chat, but a command in the background goes on.
+  /// Refused while something works in the chat, but a command in the background goes on. The files stay as they are.
   GoBack {
     chat: ChatId,
     before: u64,
+  },
+  FilesOfGoingBack {
+    chat: ChatId,
+    before: u64,
+  },
+  GoBackWithFiles {
+    chat: ChatId,
+    before: u64,
+    /// By [`Returning::path`]: those of which the person was told that they do not stay. No other is touched.
+    files: Vec<String>,
   },
   BeginFrom {
     chat: ChatId,
@@ -212,6 +222,12 @@ pub enum Reply {
   WentBack(Message),
   /// `None` if it does not wait any more: an agent has got it, or another window has taken it out.
   TookOut(Option<TakenOut>),
+  /// Those that stay come first.
+  FilesOfGoingBack(Vec<Returning>),
+  WentBackWithFiles {
+    message: Message,
+    stay_after_all: Vec<Returning>,
+  },
   BegunFrom {
     chat: Listed,
     left_out: Option<Message>,

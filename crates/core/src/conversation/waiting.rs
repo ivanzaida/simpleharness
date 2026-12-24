@@ -436,7 +436,7 @@ impl Shared {
     Ok(images)
   }
 
-  pub async fn take_out(
+  pub async fn take_out_of_queue(
     &self,
     number: u64,
     gone: impl Future<Output = ()>,

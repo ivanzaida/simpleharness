@@ -414,7 +414,7 @@ async fn conversation_goes_back_only_around_a_message_within_a_turn() {
 
   let sentence = "An agent got this message in the middle of its answer, and that cannot be taken apart. Take the \
                   message that the answer is for, or one behind it.";
-  let instead = chat.say_instead(middle, message("Else"), by("Codex", &agent), |_| ());
+  let instead = chat.say_instead(middle, message("Else"), by("Codex", &agent), None, |_| ());
   let copy = runner.chats.begin_from(chat.id(), Until::BeforeMessage(middle));
   for refused in [
     go_back(&chat, middle).await.map(drop),
