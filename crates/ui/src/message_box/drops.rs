@@ -10,7 +10,7 @@ use crate::signals::set;
 
 type Takes = Arc<dyn Fn(Press) + Send + Sync>;
 
-/// Provided in `create` by what stands around a message box, it has the box take what is dropped there too.
+/// A message box looks for it in its context, and only when it is made: what stands around it provides it in `create`.
 #[derive(Clone)]
 pub struct Drops {
   is_over: Signal<bool>,
