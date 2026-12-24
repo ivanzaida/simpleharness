@@ -181,8 +181,7 @@ impl Scroll {
     Self(area.describe("a11y_role", "region").describe("a11y_name", label))
   }
 
-  /// For a text without room around it, on which the ring would lie.
-  pub fn focus_ring(self, ring: Outline) -> Self {
+  pub fn with_other_focus_ring(self, ring: Outline) -> Self {
     Self(self.0.focus_visible(|style| style.outline(ring)))
   }
 }

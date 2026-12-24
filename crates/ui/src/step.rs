@@ -231,7 +231,7 @@ impl Line {
     let id = format!("{}-result", self.id);
     let text = cut(note(&said, shade));
     (!said.is_empty()).then(|| {
-      whole(ctx, &id, &said, false, text, |text, scrolls| {
+      whole_under_the_pointer(ctx, &id, &said, false, text, |text, scrolls| {
         held(&id, &said, text, scrolls)
       })
     })
@@ -370,12 +370,12 @@ fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word) -> Element {
     return explained.mount(ctx, &id, false, shown);
   }
   let (Word::Link(name), Some(on_link)) = (word, line.on_link.clone()) else {
-    return whole(ctx, &id, says, of == Type::Code, text, |text, scrolls| {
+    return whole_under_the_pointer(ctx, &id, says, of == Type::Code, text, |text, scrolls| {
       held(&id, &shown, text, scrolls)
     });
   };
   let does = Keys::of(ctx).presses().once(&id, move || on_link(at));
-  whole(ctx, &id, says, false, text.color(Shade::Link), |text, _| {
+  whole_under_the_pointer(ctx, &id, says, false, text.color(Shade::Link), |text, _| {
     let (least, order) = gives_way(&shown);
     let link = components::Button::empty()
       .flex_shrink(1.0)
@@ -417,8 +417,7 @@ fn held(id: &str, says: &str, text: Text, is_stop: bool) -> Element {
   held.into()
 }
 
-/// While the pointer rests on what is cut, or on lines that stand as one, it is there whole.
-fn whole(
+fn whole_under_the_pointer(
   ctx: &mut Ctx,
   id: &str,
   says: &str,

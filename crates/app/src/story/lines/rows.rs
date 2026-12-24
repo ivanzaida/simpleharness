@@ -10,8 +10,7 @@ pub enum Kind {
   Hidden,
   /// Has no line and still ends what stands before it: a call that waits.
   Between,
-  /// Has no line, and only two texts are kept apart by it: a plan, which stands elsewhere.
-  Aside,
+  KeepsTextsApart,
   Text,
   Reads,
   Alone,
@@ -23,13 +22,13 @@ impl Kind {
   }
 
   fn has_row(self) -> bool {
-    !matches!(self, Self::Hidden | Self::Aside)
+    !matches!(self, Self::Hidden | Self::KeepsTextsApart)
   }
 
   fn joins_over(self, between: &[Item]) -> bool {
     match self {
       Self::Reads => true,
-      Self::Text => between.iter().all(|item| item.kind != Self::Aside),
+      Self::Text => between.iter().all(|item| item.kind != Self::KeepsTextsApart),
       _ => false,
     }
   }
@@ -175,7 +174,7 @@ impl Rows {
       let before = row.line.take();
       let before = before.as_ref();
       row.line = match row.kind {
-        Kind::Hidden | Kind::Between | Kind::Aside => None,
+        Kind::Hidden | Kind::Between | Kind::KeepsTextsApart => None,
         Kind::Alone => items[row.first()].line.clone(),
         Kind::Text => Some(keep(before, text(row, items))),
         Kind::Reads => Some(keep(before, explored(row, items))),
