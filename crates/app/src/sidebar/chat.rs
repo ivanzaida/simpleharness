@@ -1,9 +1,10 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{ElementRef, Memo, Ref};
+use lurq::core::{ElementRef, Memo, Ref, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::ChatId;
@@ -23,6 +24,21 @@ use crate::place::{NamedAt, Place, Renaming};
 const ALL: Dimension = Dimension::Pct(100.0);
 
 type Stands = (Arc<Shown>, Option<Mark>, Ago);
+
+/// Chats whose rows would lose the focus or a half-written name if they were not built out of view.
+#[derive(Clone)]
+pub struct Held(pub Signal<BTreeSet<ChatId>>);
+
+impl Held {
+  fn hold(&self, chat: ChatId, is_held: bool) {
+    if self.0.with_untracked(|held| held.contains(&chat)) != is_held {
+      self.0.update(|held| match is_held {
+        true => held.extend([chat]),
+        false => held.retain(|held| *held != chat),
+      });
+    }
+  }
+}
 
 pub struct ListedChat {
   stands: Memo<Option<Stands>>,
@@ -61,16 +77,22 @@ impl Component for ListedChat {
       at: NamedAt::Sidebar,
     };
     let here = ctx.use_context::<Here>().expect("the sidebar provides it");
-    let menu = Handle::new(ctx);
+    let is_renamed = ctx.memo(move || renaming.get() == Some(renamed_here));
+    let (menu, row) = (Handle::new(ctx), ElementRef::new());
     let at_point = menu.clone();
+    let held = ctx.use_context::<Held>().expect("the project provides it");
+    ctx.on_effect({
+      let (is_renamed, row) = (is_renamed.clone(), row.clone());
+      move || held.hold(chat, is_renamed.get() || row.focus_visible_within())
+    });
     Self {
       stands,
       is_open: ctx.memo(move || now.with(|now| *now == Place::Chat(chat))),
-      is_renamed: ctx.memo(move || renaming.get() == Some(renamed_here)),
+      is_renamed,
       asked: here.last_ask_for(ctx, chat),
       scrolls_for: ctx.create_ref(0),
       here,
-      row: ElementRef::new(),
+      row,
       menu,
       was_menu_open: ctx.create_ref(false),
       on_click: Arc::new(move || desk.places.go(Place::Chat(chat))),

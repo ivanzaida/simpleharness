@@ -32,8 +32,12 @@ const FEW: Size = Size {
   chats: 0,
   helpers: 0,
 };
-/// More than is built of a chat at once, so that a longer one costs the same to the last node.
-const MORE_THAN_IN_VIEW: Size = Size { entries: 1_000, ..MANY };
+/// More entries and chats than are built at once, so that still more of them cost the same to the last node.
+const MORE_THAN_IN_VIEW: Size = Size {
+  entries: 1_000,
+  chats: 60,
+  ..MANY
+};
 const MANY: Size = Size {
   entries: 5_000,
   chats: 200,
@@ -139,10 +143,13 @@ fn opened(stage: &Stage) -> Screen<'_> {
   screen.open(CSV);
   screen.settle();
   let more = format!("project-{PHOTO_SORTER}-show-more");
-  if screen.is_there(&more) {
+  while screen.is_there(&more) {
+    screen.scroll("sidebar", 100_000.0);
     screen.click(&more);
-    screen.leave();
+    screen.settle();
   }
+  screen.scroll("sidebar", -100_000.0);
+  screen.leave();
   screen
 }
 
@@ -168,8 +175,8 @@ fn both<const N: usize>(costs: [Cost; 2], renders: [(&'static str, usize); N], m
 #[track_caller]
 fn the_same([some, many]: [Cost; 2]) -> Cost {
   assert_eq!(
-    (some.renders, some.nodes_laid_out),
-    (many.renders.clone(), many.nodes_laid_out)
+    (some.renders, some.nodes_laid_out, some.nodes_in_tree),
+    (many.renders.clone(), many.nodes_laid_out, many.nodes_in_tree)
   );
   many
 }
@@ -191,6 +198,15 @@ fn quick_a_letter_renders_nothing() {
   };
   let writes = |_: &Stage, screen: &mut Screen| screen.write("b");
   both(costs([FEW, MANY], &begins, &writes), [], 2);
+}
+
+#[test]
+fn quick_200_chats_are_no_more_to_go_through_than_fit_into_the_sidebar() {
+  let sizes = [Size { chats: 0, ..MANY }, MANY];
+  let moves = |_: &Stage, screen: &mut Screen| screen.hover("message-text");
+  let [none, many] = costs(sizes, &nothing, &moves).map(|cost| cost.nodes_in_tree);
+  // 21 rows of 16.
+  assert!(none > 0 && many <= none + 340, "{none} without them, {many} with them");
 }
 
 #[test]
@@ -256,6 +272,15 @@ fn quick_scrolling_renders_no_more_in_a_long_chat() {
   let scrolls = |_: &Stage, screen: &mut Screen| (0..20).for_each(|_| screen.scroll("lines", -300.0));
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &nothing, &scrolls));
   assert!(cost.renders["LineRow"] <= 30, "{cost:?}");
+}
+
+#[test]
+fn quick_scrolling_the_sidebar_renders_the_rows_that_come() {
+  let scrolls = |_: &Stage, screen: &mut Screen| (0..20).for_each(|_| screen.scroll("sidebar", 100.0));
+  let cost = the_same(costs([Size { chats: 100, ..MANY }, MANY], &nothing, &scrolls));
+  // 2,000 are 63 rows, and it goes on four rows at a time.
+  assert!(cost.renders["ListedChat"] <= 64, "{cost:?}");
+  assert!(cost.renders["ChatsOfProject"] <= 20, "{cost:?}");
 }
 
 #[test]
@@ -329,7 +354,7 @@ fn quick_a_minute_renders_the_chats_whose_age_changes() {
   let mut screen = opened(&stage);
   all_ends(&stage, &mut screen);
   let rows = |screen: &Screen| {
-    let rows = screen.ids("chat-").into_iter().filter(|id| !id.ends_with("-more"));
+    let rows = screen.ids("chat-").into_iter().filter(|id| !id.contains("-more"));
     rows.map(|id| screen.text(&id)).collect::<Vec<_>>()
   };
   let before = rows(&screen);
@@ -338,7 +363,7 @@ fn quick_a_minute_renders_the_chats_whose_age_changes() {
   let changed = before.iter().zip(&after).filter(|(before, after)| before != after);
   let changed = changed.count();
   assert!(
-    before.len() > 200 && (1..10).contains(&changed),
+    before.len() > 20 && (1..10).contains(&changed),
     "{changed} of {after:?}"
   );
   let renders = ["ListedChat", "SidebarRow", "TooltipHost"].map(|name| (name, changed));

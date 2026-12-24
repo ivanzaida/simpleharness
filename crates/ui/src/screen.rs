@@ -668,6 +668,7 @@ pub struct Cost {
   pub renders: BTreeMap<&'static str, usize>,
   pub passes: usize,
   pub nodes_laid_out: u32,
+  pub nodes_in_tree: usize,
 }
 
 #[track_caller]
@@ -688,13 +689,15 @@ pub fn cost<S: DerefMut<Target = Screen>>(own: &mut S, does: impl FnOnce(&mut S)
   does(own);
   own.settle();
   let report = profiler.end(recording.id).expect("it has just begun");
-  let (mut renders, mut passes, mut nodes_laid_out) = (BTreeMap::new(), 0, 0);
+  let (mut renders, mut passes, mut nodes_laid_out, mut nodes_in_tree) = (BTreeMap::new(), 0, 0, 0);
   for sample in &report.samples {
     match &sample.data {
       SampleData::Pass(pass) => {
         assert_eq!(pass.dropped_spans, 0, "more was rendered than can be counted");
         passes += 1;
         nodes_laid_out += pass.component_layouts.iter().map(|own| own.nodes).sum::<u32>();
+        let counters = pass.counters.expect("a recording has them of each pass");
+        nodes_in_tree = nodes_in_tree.max(counters.nodes);
         let rendered = pass.spans.iter().filter(|span| span.phase == Phase::Rebuild);
         for component in rendered.filter_map(|span| span.component) {
           *renders.entry(component).or_default() += 1;
@@ -716,6 +719,7 @@ pub fn cost<S: DerefMut<Target = Screen>>(own: &mut S, does: impl FnOnce(&mut S)
     renders,
     passes,
     nodes_laid_out,
+    nodes_in_tree,
   }
 }
 
