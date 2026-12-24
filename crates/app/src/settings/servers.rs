@@ -42,12 +42,12 @@ impl Component for ServersPage {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let words = Words::of(ctx);
     let add = {
-      let dialogs = self.desk.dialogs.clone();
+      let (dialogs, presses) = (self.desk.dialogs.clone(), self.desk.keys.presses());
       main(&words.t("servers.add"))
         .icon("plus")
         .id("add-server")
         .ref_element(self.lines.adds().clone())
-        .on_click(move |_| dialogs.open(Dialog::Server { server: None }))
+        .on_click(presses.once("add-server", move || dialogs.open(Dialog::Server { server: None })))
     };
     Column::new()
       .width(ALL)

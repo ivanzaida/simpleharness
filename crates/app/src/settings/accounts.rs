@@ -30,21 +30,25 @@ fn on_enter<T: Send + Sync + 'static>(opened: &Opened, own: &Arc<T>, does: impl 
   });
 }
 
-fn cancel(words: &Words, desk: &Desk, opened: &Opened) -> Button {
+fn cancel(id: &str, words: &Words, desk: &Desk, opened: &Opened) -> Button {
   let (dialogs, opened) = (desk.dialogs.clone(), opened.clone());
-  quiet(&words.t("common.cancel")).on_click(move |_| dialogs.close(&opened))
+  let closes = desk.keys.presses().once(id, move || dialogs.close(&opened));
+  quiet(&words.t("common.cancel")).id(id).on_click(closes)
 }
 
-fn sees_pictures(words: &Words, id: &str, sees: &Signal<bool>, is_locked: bool) -> Row {
+fn sees_pictures(words: &Words, id: &'static str, desk: &Desk, sees: &Signal<bool>, is_locked: bool) -> Row {
   let label = words.t("accounts.sees_pictures");
-  let switch = switch(&label).id(id);
+  let (keys, turned) = (desk.keys.clone(), sees.clone());
+  let turns = move |sees| {
+    if !is_locked && keys.presses().hears(id) {
+      turned.set(sees);
+    }
+  };
+  let switch = switch(&label).id(id).on(sees.get()).on_change(turns);
   Row::new()
     .min_height(height::ROW)
     .spacing(Space::Sm)
     .align_items(Alignment::Center)
     .child(Text::new(&label).variant(Type::Label.wrapped()).flex(1.0))
-    .child(match is_locked {
-      true => switch.on(sees.get()),
-      false => switch.bind(sees.clone()),
-    })
+    .child(switch)
 }

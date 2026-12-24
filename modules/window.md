@@ -333,7 +333,7 @@ how they are used in `examples/` and `tests/`.
 | 28 | 3 | Without a runner, and closing | closing | merged |
 | 29 | 4 | Put together, and tried with a real runner | whole | merged |
 | 30 | 4 | The chat as it is drawn | drawn-chat | merged |
-| 31 | 4 | Panes and settings as they are drawn | drawn-rest | planned |
+| 31 | 4 | Panes and settings as they are drawn | drawn-rest | merged |
 | 32 | 5 | Nothing renders for nothing | quick | planned |
 | 33 | 1 | The message box and the row under it | box | merged |
 | 34 | 1 | The row of an approval | approval-row | merged |
@@ -363,6 +363,7 @@ how they are used in `examples/` and `tests/`.
 | 58 | 4 | What the first try has found: the settings | tried-settings | merged |
 | 59 | 4 | What the first try has found: the chat | tried-talk | planned |
 | 60 | 5 | What is left of the small points | small-points | planned |
+| 61 | 5 | The words of a reply as they are written | words-as-written | planned |
 
 ### 1. The connection to the runner
 
@@ -1809,8 +1810,37 @@ how they are used in `examples/` and `tests/`.
   - No test of the core waits for a fixed time and then takes for granted that something has happened: those that 55 has named (`runner/ends.rs`, `runner/projects.rs`, `tasks.rs`, `codex/calls.rs`,
     `sign_in.rs`, `web.rs`) wait for what they want to see, or prove with a fixed time only that something did not happen.
   - `python scripts/dev.py picture handbook` comes to its end on a busy computer: now all pages are one test that says nothing for more than two minutes and is stopped.
+  - The second press of a double click does nothing in the questions whether to delete a chat and whether to close the window: Cancel in `chats/delete.rs` and the buttons of `closing.rs` ask `Presses`
+    as all others do since 31.
   - `AGENTS.md` names `tests/all/whole/` beside `Stage` and `scene`, in one sentence.
 - **Not here.** Faults of lurq; how often something renders (32).
+
+### 61. The words of a reply as they are written
+
+- **Goal.** What Claude Code writes appears word by word, as in its own app and as DeepSeek's words do here. A trial with the real agent has shown (24 December, 11:30): a long reply is there only when
+  it is finished, for up to half a minute there is nothing but "Claude Code is working", and after Stop nothing is left of what it had written. The practising agents write word by word, so no test has
+  seen it.
+- **Files.** `crates/core/src/agent/claude_code.rs` with `claude_code/`, `crates/core/tests/all/claude_code.rs`, a new recording in `crates/core/tests/all/recordings/`; what goes on after a stopped
+  turn, if it needs it: `crates/core/src/conversation/history.rs` and its tests; "Agents" in `PLAN.md`.
+- **Given.** `claude --include-partial-messages` with `-p --output-format stream-json` writes a line `stream_event` for each piece, and after them the whole block as before. `Step::Text` in
+  `crates/link/src/turn.rs`: pieces are joined as they are. `agent/chat.rs`, which does this for DeepSeek. The scripted model in `tests/all/support/model.rs` and in `src/bin/prove/`, against which the
+  real Claude Code runs without an account.
+- **Done when.**
+  - The words of a reply come in pieces while they are written, and the whole text that is kept and shown in the end is letter by letter the same as before: nothing twice, nothing missing, the empty
+    line between two messages, half an emoji at the edge of a piece. A test with a recording of the real program (2.1.312, against the scripted model) shows it, and one with a program that writes no
+    pieces at all.
+  - After Stop the chat keeps what was written until then, also when the window is opened anew. Whoever goes on in this chat, Claude Code itself or another agent, knows these words: a test against the
+    real program and the scripted model shows what the model is told in the next turn. Claude Code's own session may not have half a message.
+  - When a request breaks off in the middle and Claude Code asks again, the beginning does not stand there twice as if it had been said twice. If this needs a step that takes something back, it goes
+    through `link`, the kept chat, the helpers and the window, with a test for each.
+  - Pieces of what Claude Code thinks, of the arguments of a tool and of an agent below it are not shown. "Asks again", limits, refusals, how full the conversation is, and the end of a turn are told
+    as before.
+  - A reply of 3,000 words that comes in pieces of a few letters costs the runner and the window no more than one of DeepSeek does. What the runner writes and sends for it is counted before and after.
+  - A helper does the same in its pane, and what it hands back to the agent that asked is the same as before.
+  - No agent tells the person about the empty folder that it works in: the real Haiku has said "I read it from the ferry-times project, not the empty not-the-project folder". The sentence in
+    `ClaudeCode::folders` asks it to keep that to itself; for Codex the same, if its instructions name one.
+- **Not here.** Codex: `codex exec --json` gives whole messages only, and `codex app-server`, which gives pieces, is experimental and reads the person's own settings. What it would take is told in the
+  report, from its help and its schema, and nothing is built for it.
 
 ## Left out
 

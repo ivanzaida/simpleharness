@@ -112,21 +112,22 @@ impl Component for EditApi {
     let address = Column::new().ref_element(inner.place.clone()).child(address);
     on_enter(&inner.opened, inner, |inner| inner.saves());
     let save = {
-      let inner = inner.clone();
+      let saving = inner.clone();
+      let saves = inner.desk.keys.presses().once("api-save", move || saving.saves());
       main(&words.t("accounts.save"))
         .id("api-save")
         .loading(is_saving)
         .disabled(!is_saving && inner.desk.known.is_away())
-        .on_click(move |_| inner.saves())
+        .on_click(saves)
     };
     let title = words.t_args("accounts.edit_api", [("agent", written_out(&inner.name))]);
     dialog(ctx, &inner.opened, &title)
       .id("edit-api")
       .width(NARROW)
       .child(address)
-      .child(sees_pictures(&words, "api-sees", &inner.sees, is_saving))
+      .child(sees_pictures(&words, "api-sees", &inner.desk, &inner.sees, is_saving))
       .footer(buttons([
-        cancel(&words, &inner.desk, &inner.opened).id("api-cancel"),
+        cancel("api-cancel", &words, &inner.desk, &inner.opened),
         save,
       ]))
   }
