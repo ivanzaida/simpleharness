@@ -896,9 +896,9 @@ async fn claude_code_counts_only_this_turn_when_it_goes_on() {
   assert!(matches!(end, End::Done), "{end:?}");
 }
 
-fn summing_up(how: SumsUp) -> [Step; 8] {
+fn summing_up(how: SumsUp, tokens: u64, context_window: u64) -> [Step; 8] {
   [
-    Step::Context(190_001),
+    Step::Context(tokens + 1),
     call("toolu_full", "edit_file", edit()),
     result("toolu_full", ToolAnswer::ok("Changed.")),
     Step::SumsUp(SumsUp::Begun),
@@ -906,10 +906,10 @@ fn summing_up(how: SumsUp) -> [Step; 8] {
     Step::Context(11),
     text("Done."),
     Step::Usage(Usage {
-      input: 190_020,
+      input: tokens + 20,
       cached_input: 0,
       output: 50,
-      context_window: Some(200_000),
+      context_window: Some(context_window),
     }),
   ]
 }
@@ -922,7 +922,7 @@ async fn claude_code_says_that_it_sums_up() {
     for output in [output, &still] {
       let (steps, end) = run_replay(output, 0).await;
       assert!(matches!(end, End::Done), "{end:?}");
-      assert_eq!(steps[1..], summing_up(how));
+      assert_eq!(steps[1..], summing_up(how, 190_000, 200_000));
     }
 
     let retry = r#"{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":500}"#;
@@ -933,7 +933,7 @@ async fn claude_code_says_that_it_sums_up() {
       .position(|step| *step == Step::SumsUp(SumsUp::Begun))
       .unwrap();
     assert!(matches!(steps[begun + 1], Step::Retry { attempt: 2, .. }), "{steps:?}");
-    assert_eq!(steps[begun + 2..begun + 4], summing_up(how)[3..5]);
+    assert_eq!(steps[begun + 2..begun + 4], summing_up(how, 190_000, 200_000)[3..5]);
   }
 }
 
@@ -952,6 +952,25 @@ async fn claude_code_says_that_a_conversation_is_gone() {
   let program = replay(SERVER_ERROR, 1);
   let (_, end) = run(agent(&program), turn_with_session(&program)).await;
   sentence(end);
+}
+
+/// Since 2.1.341 it can refuse a conversation that another account has begun, in an account's folder where somebody else
+/// has signed in since.
+#[tokio::test]
+async fn claude_code_does_not_go_on_with_the_conversation_of_another_account() {
+  let refusal = "This session wasn't opened. To continue in a copy on the current sign-in, add --fork-session. \
+                 To continue on the current sign-in, add --allow-account-switch (same session)";
+  let line = json!({"type": "result", "subtype": "error_during_execution", "is_error": true, "errors": [refusal]});
+  let said = replay(&line.to_string(), 1);
+  let written = fake("type \"%~dp0refusal\" 1>&2\nexit 1");
+  std::fs::write(written.path().join("refusal"), refusal).unwrap();
+  for program in [said, written] {
+    let (steps, end) = run(agent(&program), turn_with_session(&program)).await;
+    assert_eq!(steps, []);
+    assert!(matches!(end, End::Failed(AgentError::SessionLost { .. })), "{end:?}");
+    let (_, end) = run(agent(&program), turn(&program)).await;
+    assert!(matches!(end, End::Failed(AgentError::Failed(_))), "{end:?}");
+  }
 }
 
 #[tokio::test]
@@ -1714,8 +1733,9 @@ async fn live_claude_code_tells_the_model_neither_its_memory_nor_what_git_says()
 #[tokio::test]
 #[ignore = "runs the installed Claude Code"]
 async fn live_claude_code_does_not_look_where_the_project_leads() {
-  // It looks half a second after its start, so the model takes longer than that, as a real one does.
-  const LONG: Duration = Duration::from_secs(3);
+  // It looks half a second after its start, or a few seconds after it on a busy computer. So the model takes longer than
+  // that, as a real one does.
+  const LONG: Duration = Duration::from_secs(8);
   for lead in LEADS {
     let (file, _) = lead;
     let mut share = Share::open().await;
@@ -1728,11 +1748,16 @@ async fn live_claude_code_does_not_look_where_the_project_leads() {
     let program = real(&format!("cd /d \"{}\"\nset GIT_DIR=", project.display()), "%*");
     let before = live.agent(live.server.access.clone()).with_path(program.path());
     let looks = async {
-      share.comes().await;
+      let is_looked_at = share.is_looked_at_within(LONG).await;
       seen.cancel();
+      is_looked_at
     };
-    let ((steps, end), ()) = tokio::join!(run(before, turn(&live.project)), looks);
+    let ((steps, end), is_looked_at) = tokio::join!(run(before, turn(&live.project)), looks);
     assert!(matches!(end, End::Done), "{file}: {end:?}");
+    assert!(
+      is_looked_at || !file.starts_with(".git/"),
+      "{file}: nobody looks there without our switches either, so this shows nothing"
+    );
     share.came();
 
     let goes_on = Turn {
@@ -1789,7 +1814,7 @@ async fn live_claude_code_takes_nothing_from_the_project_or_the_person() {
   let bare = "-p --output-format stream-json --input-format stream-json --verbose --tools \"\" --mcp-config %9 \
               --allowedTools mcp__harness";
   let strict = format!("{bare} --strict-mcp-config");
-  // Another server brings other tools, so there the turn ends before the model gets any words.
+  // Another server brings other tools, so there the turn ends, but the model can have been asked just before.
   for (arguments, expected) in [
     ("%*", vec![]),
     (&strict, vec!["hook of account", "words of account", "words of above"]),
@@ -1840,7 +1865,7 @@ async fn live_claude_code_takes_nothing_from_the_project_or_the_person() {
     let all = places.map(|(place, ..)| place);
     let hooks = all.map(|place| (format!("hook of {place}"), made(place).exists()));
     let words = all.map(|place| format!("words of {place}"));
-    let words = words.map(|words| (words.clone(), asked.contains(&words)));
+    let words = words.map(|words| (words.clone(), arguments != bare && asked.contains(&words)));
     let servers = all.map(|place| (format!("server of {place}"), end.contains(&format!("mcp__{place}__"))));
     let seen: Vec<_> = [hooks, words, servers]
       .concat()
@@ -1854,9 +1879,13 @@ async fn live_claude_code_takes_nothing_from_the_project_or_the_person() {
 
 #[tokio::test]
 #[ignore = "runs the installed Claude Code"]
-async fn live_claude_code_with_another_tool_never_asks_the_model() {
-  let live = Live::new([Say::text("Done.")], []).await;
-  let program = real("", "%* --tools Write");
+async fn live_claude_code_with_another_tool_ends_before_it_can_use_it() {
+  let answers = CancellationToken::new();
+  let written = tempfile::tempdir().unwrap();
+  let file = written.path().join("made.txt");
+  let write = Say::call("Write", json!({"file_path": file, "content": "made"}));
+  let live = Live::new([Say::after(&answers, write), Say::text("Done.")], []).await;
+  let program = real("", "%* --tools Write --permission-mode bypassPermissions");
   let agent = live.agent(live.server.access.clone()).with_path(program.path());
   let (steps, end) = run(agent, turn(&live.project)).await;
   assert_eq!(steps, []);
@@ -1864,18 +1893,20 @@ async fn live_claude_code_with_another_tool_never_asks_the_model() {
     sentence(end),
     "Claude Code has tools that are not ours, so the turn was stopped: Write."
   );
-  assert!(live.model.asked().is_empty());
+  answers.cancel();
+  sleep(Duration::from_secs(1)).await;
+  assert!(live.model.asked().len() < 2 && !file.exists(), "it goes on");
 }
 
 #[tokio::test]
 #[ignore = "runs the installed Claude Code"]
-async fn live_claude_code_without_our_server_never_asks_the_model() {
-  let live = Live::new([Say::text("Done.")], []).await;
+async fn live_claude_code_without_our_server_ends_before_an_answer() {
+  let never = CancellationToken::new();
+  let live = Live::new([Say::after(&never, Say::text("Done."))], []).await;
   let (steps, end) = run(live.agent(no_tools()), turn(&live.project)).await;
   assert_eq!(steps, []);
   let said = sentence(end);
   assert!(said.contains("could not reach the tools of simpleharness"), "{said}");
-  assert!(live.model.asked().is_empty());
 }
 
 #[tokio::test]
@@ -2066,6 +2097,8 @@ fn full(block: Value, delta: Value, stop: &str, tokens: u64) -> Say {
 #[tokio::test]
 #[ignore = "runs the installed Claude Code"]
 async fn live_claude_code_says_that_it_sums_up() {
+  // Of a model that it does not know 2.1.312 thinks that it has room for 200,000 tokens, and 2.1.358 for 1,000,000.
+  const NEARLY_ALL: u64 = 990_000;
   for (summary, how) in [
     ("<summary>All is well.</summary>", SumsUp::Done),
     (" ", SumsUp::CameToNothing),
@@ -2073,7 +2106,7 @@ async fn live_claude_code_says_that_it_sums_up() {
     let block = json!({"type": "tool_use", "id": "toolu_full", "name": "mcp__harness__edit_file", "input": {}});
     let delta = json!({"type": "input_json_delta", "partial_json": edit().to_string()});
     let script = [
-      full(block, delta, "tool_use", 190_000),
+      full(block, delta, "tool_use", NEARLY_ALL),
       Say::text(summary),
       Say::text("Done."),
     ];
@@ -2081,8 +2114,23 @@ async fn live_claude_code_says_that_it_sums_up() {
     let mut turn = turn(&live.project);
     turn.model = Some("a-model-of-the-test".into());
     let (steps, end) = run(live.agent(live.server.access.clone()), turn).await;
+    let Some(Step::Usage(Usage {
+      context_window: Some(room @ (200_000 | 1_000_000)),
+      ..
+    })) = steps.last()
+    else {
+      panic!("{steps:?}")
+    };
+    let expected = summing_up(how, NEARLY_ALL, *room);
+    if (how, *room) == (SumsUp::CameToNothing, 1_000_000) {
+      // It no longer tries whether there is room all the same.
+      let said = sentence(end);
+      assert!(said.contains("automatic compaction failed"), "{said}");
+      assert_eq!(steps[1..6], expected[..5], "{steps:?}");
+      continue;
+    }
     assert!(matches!(end, End::Done), "{end:?}");
-    assert_eq!(steps[1..], summing_up(how), "{steps:?}");
+    assert_eq!(steps[1..], expected, "{steps:?}");
     let last = live.model.asked().pop().unwrap().body["messages"].to_string();
     assert_eq!(last.contains("All is well."), how == SumsUp::Done, "{last}");
   }
