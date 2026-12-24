@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 use simpleharness::known::{Seen, SignInTo};
-use simpleharness_link::agent::{Limit, Model, Standing};
+use simpleharness_link::agent::{AccountUsage, Limit, Model, Quota, Said as SaidOfUsage, Standing, Unsaid};
 use simpleharness_link::approval::{Decision, Offer};
 use simpleharness_link::chat::{Begun, ChatId, Outcome, Question, Reply as Said};
 use simpleharness_link::messages::{Ask, Refusal, Reply, Until, With};
@@ -11,7 +11,7 @@ use simpleharness_link::server::{Server, ServerState, ServerStatus, ServerTool};
 use simpleharness_link::settings::{Account, AgentKind, Settings, deepseek};
 use simpleharness_link::task::Printed;
 use simpleharness_link::told::Told;
-use simpleharness_link::turn::{FailureKind, Image};
+use simpleharness_link::turn::{Failure, FailureKind, Image};
 use simpleharness_link::visible::seen;
 
 use super::conversation::{Conversation, fits, one_line};
@@ -31,6 +31,9 @@ pub struct World {
   pub servers: Vec<ServerStatus>,
   pub tools: BTreeMap<String, Vec<ServerTool>>,
   pub limits: Vec<Limit>,
+  /// An account that is not in it never says anything.
+  pub quotas: BTreeMap<String, Quota>,
+  pub usage: Vec<AccountUsage>,
   pub chats: Vec<Conversation>,
   pub standings: BTreeMap<String, Result<Standing, Refusal>>,
   pub models: BTreeMap<String, Result<Vec<Model>, Refusal>>,
@@ -282,7 +285,9 @@ impl World {
       | Ask::CancelSignInToServer(_)
       | Ask::SignOutOfServer(_) => unreachable!("the runner does this itself"),
 
-      Ask::Usage { .. } | Ask::GoBack { .. } => unreachable!("no window asks for this yet"),
+      Ask::Usage { account, again } => self.asks_for_usage(account, *again, now),
+
+      Ask::GoBack { .. } => unreachable!("no window asks for this yet"),
     }
     Ok(Reply::Done)
   }
@@ -338,6 +343,43 @@ impl World {
         ..Standing::default()
       })
     })
+  }
+
+  pub fn asks_for_usage(&mut self, id: &str, again: bool, now: u64) {
+    let is_known = self.usage.iter().any(|own| own.account == id && own.unsaid.is_none());
+    if self.settings.account(id).is_none() || (is_known && !again) {
+      return;
+    }
+    let refused = self.standings.get(id).and_then(|standing| standing.clone().err());
+    let quota = self.quotas.get(id).cloned();
+    self.usage_of(id, |own| {
+      (own.said, own.unsaid) = match (refused, quota) {
+        (Some(Refusal { kind, told }), _) => (own.said.take(), Some(Unsaid::Failed(Failure { kind, told }))),
+        (None, Some(quota)) => (Some(SaidOfUsage { at: now, quota }), None),
+        (None, None) => (None, Some(Unsaid::Never)),
+      };
+    });
+  }
+
+  pub fn usage_of(&mut self, id: &str, change: impl FnOnce(&mut AccountUsage)) {
+    let at = self.usage.iter().position(|own| own.account == id);
+    let at = at.unwrap_or_else(|| {
+      self.usage.push(AccountUsage {
+        account: id.to_owned(),
+        ..AccountUsage::default()
+      });
+      self.usage.len() - 1
+    });
+    change(&mut self.usage[at]);
+    let accounts = &self.settings.accounts;
+    self
+      .usage
+      .sort_by_key(|own| accounts.iter().position(|account| account.id == own.account));
+  }
+
+  pub(super) fn forget_what_is_used(&mut self, id: &str) {
+    self.limits.retain(|limit| limit.account != id);
+    self.usage.retain(|own| own.account != id);
   }
 
   fn models_of(&self, id: &str) -> Result<Vec<Model>, Refusal> {
@@ -404,7 +446,10 @@ impl World {
 
   pub(super) fn signs(&mut self, to: &SignInTo, signed_in: bool) {
     match to {
-      SignInTo::Account(id) => self.can_be_used(id, |_| true),
+      SignInTo::Account(id) => {
+        self.can_be_used(id, |_| true);
+        self.usage.retain(|own| own.account != *id);
+      }
       SignInTo::Server(name) => {
         let settings = &self.settings;
         let own = settings.server(name).and_then(sign_in_of);

@@ -6,6 +6,7 @@ pub mod scene;
 pub mod screen;
 pub mod settings;
 pub mod stage;
+pub mod usage;
 pub mod window;
 pub mod world;
 

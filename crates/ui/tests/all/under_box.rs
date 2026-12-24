@@ -4,7 +4,7 @@ use std::time::Duration;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row as Across};
 use lurq::core::Signal;
-use lurq::layout::quad::QuadContent;
+use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::Element;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::settings::Theme;
@@ -237,6 +237,12 @@ fn under_box_says_what_is_wrong_with_an_account_whatever_its_name() {
     _ => None,
   });
   assert_eq!(attention, Some(Shade::Attention.value(Theme::Dark)));
+  let is_symbol = |text: &str| text.chars().all(|char| ('\u{e000}'..='\u{f8ff}').contains(&char));
+  let is_orange_symbol = |quad: &Quad| match &quad.content {
+    QuadContent::Text { text, style, .. } => is_symbol(text) && Some(style.color) == attention,
+    _ => false,
+  };
+  assert!(!quads.iter().any(is_orange_symbol), "only what it says is orange");
   screen.picture("under-box-signed-out");
   let long = "kim.andersen-lindqvist@harbour-office.example".repeat(3);
   row.account.set(Some(long.clone()));

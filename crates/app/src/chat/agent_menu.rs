@@ -169,6 +169,7 @@ struct Offers {
   models: Arc<Models>,
   accounts: Handle,
   _after_choice: AfterChoice,
+  _asks: Effect,
 }
 
 impl Component for Offers {
@@ -188,15 +189,30 @@ impl Component for Offers {
       })
     };
     let models = Models::new(ctx, &desk, &handle, takes.clone());
+    let (page, accounts) = (page(&chat), Handle::new(ctx));
+    let asks = desk.known.asks_for_usage({
+      let (known, handle, accounts, page) = (desk.known.clone(), handle.clone(), accounts.clone(), page.clone());
+      move || match page.get() {
+        _ if !handle.is_open() => Vec::new(),
+        Page::All => {
+          let used = used_last(&known, USED).into_iter();
+          used.map(|(account, ..)| account.id).collect()
+        }
+        Page::Account(id) if accounts.is_open() => known.accounts_of_the_same_agent(&id),
+        Page::Account(id) => vec![id],
+        Page::WithoutAccount(_) => Vec::new(),
+      }
+    });
     Self {
-      page: page(&chat),
+      page,
       takes,
       text: Signal::new(String::new()),
       keys: MenuKeys::new(ElementRef::new()),
       has_all_of: Signal::new(None),
       models: Arc::new(models),
-      accounts: Handle::new(ctx),
+      accounts,
       _after_choice: after_choice,
+      _asks: asks,
       desk,
       chat,
       handle,
@@ -250,7 +266,7 @@ impl Offers {
     used.sort_by_key(|(_, _, with)| now.as_ref() != Some(with));
     for (account, name, with) in used {
       let model = with.model.clone().unwrap_or_default();
-      let limit = known.limit(&account.id, Some(&model));
+      let limit = known.used_up(&account.id, Some(&model));
       let limit = limit.map(|limit| back(&words, &self.desk.clock, &limit));
       let effort = with.effort.as_deref().map(|effort| words.effort(effort));
       let shown = agent_menu::Model {
@@ -424,7 +440,7 @@ impl Offers {
       return menu;
     }
     let lines = agent.accounts.iter().map(|account| {
-      account_line(ctx, &self.desk, account)
+      account_line(ctx, &self.desk, account, None)
         .line
         .id(format!("show-account-{}", account.id))
         .checked(account.id == shown.id)

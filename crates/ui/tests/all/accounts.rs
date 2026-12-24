@@ -205,7 +205,7 @@ fn right(screen: &mut Screen, id: &str) -> f32 {
   bounds.x + bounds.width
 }
 
-fn times_shown_after_resting_at(screen: &mut Screen, (x, y): (f32, f32), text: &str) -> usize {
+pub fn times_shown_after_resting_at(screen: &mut Screen, (x, y): (f32, f32), text: &str) -> usize {
   screen.click_at(x, y, MouseButton::Left, 0);
   screen.wait(REST);
   screen.texts().matches(text).count()

@@ -8,6 +8,7 @@ mod search_with;
 pub mod server_form;
 pub mod servers;
 mod start_with;
+pub mod usage;
 
 use std::sync::Arc;
 
@@ -31,6 +32,7 @@ use crate::settings::agents::AgentsPage;
 use crate::settings::general::GeneralPage;
 use crate::settings::project::{ProjectPage, ProjectPageProps};
 use crate::settings::servers::ServersPage;
+use crate::settings::usage::UsagePage;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const WIDEST: f32 = 800.0;
@@ -84,7 +86,8 @@ fn listed(project: &settings::Project) -> Project {
 fn opened(page: &settings_sidebar::Page) -> Page {
   match page {
     settings_sidebar::Page::General => Page::General,
-    settings_sidebar::Page::Agents | settings_sidebar::Page::Usage => Page::Agents,
+    settings_sidebar::Page::Agents => Page::Agents,
+    settings_sidebar::Page::Usage => Page::Usage,
     settings_sidebar::Page::Servers => Page::Servers,
     settings_sidebar::Page::Project(folder) => Page::Project(folder.to_string()),
   }
@@ -94,6 +97,7 @@ fn shown(page: Page) -> settings_sidebar::Page {
   match page {
     Page::General => settings_sidebar::Page::General,
     Page::Agents => settings_sidebar::Page::Agents,
+    Page::Usage => settings_sidebar::Page::Usage,
     Page::Servers => settings_sidebar::Page::Servers,
     Page::Project(folder) => settings_sidebar::Page::Project(folder.into()),
   }
@@ -142,6 +146,7 @@ impl Component for Settings {
     let (key, page) = match &page {
       Page::General => ("general", ctx.mount_keyed::<GeneralPage>("general", ())),
       Page::Agents => ("agents", ctx.mount_keyed::<AgentsPage>("agents", ())),
+      Page::Usage => ("usage", ctx.mount_keyed::<UsagePage>("usage", ())),
       Page::Servers => ("servers", ctx.mount_keyed::<ServersPage>("servers", ())),
       Page::Project(folder) => {
         let props = ProjectPageProps { folder: folder.clone() };

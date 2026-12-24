@@ -31,6 +31,7 @@ fn card(heading: usize, allowances: Vec<Allowance>, is_open: bool) -> Usage {
   Usage {
     agent: "DeepSeek".into(),
     heading: allowances[heading].clone(),
+    goes_beyond_the_plan: false,
     allowances: allowances.into(),
     is_open: Signal::new(is_open),
     on_press: Arc::new(|_, _| {}),
@@ -160,12 +161,8 @@ fn usage_card_is_orange_where_little_is_left() {
     for (allowances, heading, orange) in [
       (vec![week(46), week(89)], 1, vec![]),
       (vec![week(46), week(90)], 1, vec!["usage", "usage-1"]),
-      (vec![week(100), extra(320, 2000)], 1, vec!["usage", "usage-0"]),
-      (
-        vec![week(100), extra(1850, 2000)],
-        1,
-        vec!["usage", "usage-0", "usage-1"],
-      ),
+      (vec![extra(320, 2000)], 0, vec![]),
+      (vec![extra(1850, 2000)], 0, vec!["usage", "usage-0"]),
       (vec![balance(dollars(100))], 0, vec![]),
       (vec![balance(dollars(99))], 0, vec!["usage", "usage-0"]),
       (vec![balance(money(7_000_000, "CNY"))], 0, vec![]),
@@ -183,6 +180,26 @@ fn usage_card_is_orange_where_little_is_left() {
       paper.hold_still();
       let shades = paper.shades_of(theme);
       assert!(shades.contains(&fills) && !shades.contains(&else_not), "{shades:?}");
+    }
+  }
+}
+
+#[test]
+fn usage_card_is_orange_while_the_work_goes_beyond_the_plan() {
+  let week = resets(WEEK, 100, "2026-03-16 09:00");
+  for theme in both() {
+    for beyond in [extra(320, 2000), Allowance::Credits(Credits::Left(587))] {
+      let mut paper = Paper(shown_in(
+        theme,
+        Usage {
+          goes_beyond_the_plan: true,
+          ..card(1, vec![week.clone(), beyond.clone()], true)
+        },
+      ));
+      paper.hold_still();
+      let is_orange =
+        ["usage", "usage-0", "usage-1"].map(|id| last_ink(&mut paper, id) == rgb(Shade::Attention, theme));
+      assert_eq!(is_orange, [true, true, false], "{beyond:?}");
     }
   }
 }

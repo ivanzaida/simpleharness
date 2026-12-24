@@ -53,7 +53,7 @@ pub fn met(known: &Known, end: &End) -> Option<String> {
 
 fn is_used_up(known: &Known, with: &With) -> bool {
   let model = filled(known, with.clone()).model;
-  known.limit(&with.account, model.as_deref()).is_some()
+  known.used_up(&with.account, model.as_deref()).is_some()
 }
 
 fn free(known: &Known, before: &With) -> Option<With> {
