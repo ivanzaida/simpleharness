@@ -20,6 +20,7 @@ use crate::agent_menu::{GATEWAY, OPUS, gateway, limit, used_last, with};
 use crate::agents::only_claude_is_signed_in;
 use crate::going_back::both_files;
 use crate::message_box::{GONE, LOST, both, has};
+use crate::naming::finds_what_is_drawn;
 use crate::sidebar::{BY_DATE, FARES, with_an_archive};
 use crate::support::conversation::Conversation;
 use crate::support::scene::{
@@ -30,7 +31,7 @@ use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::{Reach, Stage};
 use crate::support::world::World;
 
-const FRAMES_OF_CHAT: [&str; 72] = [
+const FRAMES_OF_CHAT: [&str; 74] = [
   "approval-needed",
   "agent-menu",
   "agent-working",
@@ -102,6 +103,8 @@ const FRAMES_OF_CHAT: [&str; 72] = [
   "remove-project-working",
   "code-in-a-reply",
   "chat-in-the-light-theme",
+  "naming-a-file",
+  "file-named",
   "going-back",
 ];
 
@@ -119,7 +122,7 @@ fn drawn_each_frame_of_the_page_has_a_picture_of_ours() {
   assert!(missing.is_empty(), "nothing shows {missing:?}");
 }
 
-const SHADES_IN_FRAMES: [(&str, Area, Shade); 15] = [
+const SHADES_IN_FRAMES: [(&str, Area, Shade); 16] = [
   ("agent-working", Area::at(628.0, 68.0, 480.0, 58.0), Shade::Raised),
   ("tests-passed", Area::at(839.0, 385.0, 269.0, 37.0), Shade::Raised),
   (
@@ -128,6 +131,7 @@ const SHADES_IN_FRAMES: [(&str, Area, Shade); 15] = [
     Shade::Raised,
   ),
   ("mode-menu", Area::at(545.0, 658.0, 372.0, 198.0), Shade::Raised),
+  ("naming-a-file", Area::at(368.0, 581.0, 400.0, 186.0), Shade::Raised),
   ("mode-menu", Area::at(557.0, 865.0, 14.0, 14.0), Shade::Soft),
   ("account-menu", Area::at(477.0, 865.0, 14.0, 14.0), Shade::Soft),
   ("agent-menu", Area::at(794.0, 514.0, 16.0, 16.0), Shade::Soft),
@@ -627,6 +631,24 @@ fn drawn_a_message_with_pictures() {
   screen.awaits("2 of 2");
   screen.leave();
   looks(&mut screen, "picture-open");
+}
+
+#[test]
+fn drawn_a_message_that_names_a_file() {
+  let stage = Stage::drawn();
+  finds_what_is_drawn(&stage);
+  let mut screen = opened(&stage, CSV);
+  screen.click("message-text");
+  screen.write("Does @csv");
+  screen.awaits_id("message-files");
+  screen.leave();
+  looks(&mut screen, "naming-a-file");
+
+  let stage = stage_with(chats::names_a_file());
+  let mut screen = opened(&stage, CSV);
+  let chat = screen.desk.known.shown().get_untracked();
+  has(&chat, "Skip such a line as well, and test it in @tests/csv_rows.rs", []);
+  looks(&mut screen, "file-named");
 }
 
 #[test]
