@@ -128,6 +128,7 @@ fn entry(name: &str, said: &Value) -> Entry {
       name: word(&said["display_name"]).unwrap_or_else(|| name.into()),
       efforts: efforts.filter(|effort| effort != WITH_HELPERS).collect(),
       context_window: said["context_window"].as_u64(),
+      limited_as: None,
     },
     // Codex takes the first of the two if there are both.
     instructions: word(&said["model_messages"]["instructions_template"]).or_else(|| word(&said["base_instructions"])),

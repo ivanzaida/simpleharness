@@ -263,26 +263,32 @@ impl Known {
   }
 
   pub fn limit(&self, account: &str, model: Option<&str>) -> Option<AtLimit> {
+    self.limits_of(account, model).into_iter().next()
+  }
+
+  /// The one of the whole account comes first, for it counts more than those of its models.
+  pub fn limits_of(&self, account: &str, model: Option<&str>) -> Vec<AtLimit> {
+    let is_over = |until: u64| until <= self.0.clock.by_the_minute();
+    let is_met = |limit: &Limit| {
+      let Some(of) = &limit.model else { return true };
+      let Some(model) = model else { return false };
+      let is_of = |name: &str| name.to_lowercase().contains(&of.to_lowercase());
+      let is_listed_so = |listed: Model| is_of(&listed.name) || listed.limited_as.as_ref() == Some(of);
+      limit.ran_as.iter().any(|ran| ran == model)
+        || is_of(model)
+        || self.listed(account, model).is_some_and(is_listed_so)
+    };
     let limits = self.0.limits.get();
     let own = limits.iter().filter(|limit| limit.account == account);
-    let is_this = |of: &str| {
-      let name = model.and_then(|model| self.listed_name(account, model));
-      let of = of.to_lowercase();
-      [model.map(str::to_owned), name]
-        .into_iter()
-        .flatten()
-        .any(|name| name.to_lowercase().contains(&of))
-    };
-    let is_over = |until: u64| until <= self.0.clock.by_the_minute();
-    let at_limit = own
-      .filter(|limit| !limit.until.is_some_and(is_over))
-      .filter(|limit| limit.model.as_deref().is_none_or(is_this))
-      // The whole account counts more than one of its models.
-      .min_by_key(|limit| limit.model.is_some())?;
-    Some(AtLimit {
-      until: at_limit.until,
-      model: at_limit.model.clone(),
-    })
+    let own = own.filter(|limit| !limit.until.is_some_and(is_over) && is_met(limit));
+    let mut own: Vec<_> = own
+      .map(|limit| AtLimit {
+        until: limit.until,
+        model: limit.model.clone(),
+      })
+      .collect();
+    own.sort_by_key(|limit| limit.model.is_some());
+    own
   }
 
   pub fn mends(&self, account: &str) -> Option<Mend> {
@@ -311,7 +317,10 @@ impl Known {
     let settings = self.0.settings.get();
     let own = settings.account(account);
     match model.or_else(|| own?.model.as_deref()) {
-      Some(model) => Some(self.listed_name(account, model).unwrap_or_else(|| model.to_owned())),
+      Some(model) => {
+        let listed = self.listed(account, model);
+        Some(listed.map_or_else(|| model.to_owned(), |listed| listed.name))
+      }
       None => match self.models(account).get() {
         // The first one is the default.
         Said::Is(models) => models.first().map(|model| model.name.clone()),
@@ -320,12 +329,11 @@ impl Known {
     }
   }
 
-  fn listed_name(&self, account: &str, model: &str) -> Option<String> {
+  fn listed(&self, account: &str, model: &str) -> Option<Model> {
     let Said::Is(models) = self.models(account).get() else {
       return None;
     };
-    let listed = models.iter().find(|listed| listed.id == model)?;
-    Some(listed.name.clone())
+    models.iter().find(|listed| listed.id == model).cloned()
   }
 
   /// Accounts of one agent mostly have the same models, so what was chosen stays until it is known that `account` lacks it.

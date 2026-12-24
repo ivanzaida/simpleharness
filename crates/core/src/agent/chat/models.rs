@@ -99,6 +99,7 @@ impl Maker {
         known.iter().map(|&effort| effort.into()).collect()
       }),
       context_window: window.or(known.map(|known| known.context_window)),
+      limited_as: None,
     })
   }
 }
