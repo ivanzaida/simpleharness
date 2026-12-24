@@ -36,7 +36,7 @@ impl Component for Both {
   fn create(ctx: &mut Ctx) -> Self {
     let elements = [ElementRef::new(), ElementRef::new()];
     let watching = Watching::default();
-    watching.on(&elements, {
+    watching.watches_only(&elements, {
       let (both, Told { sum, held }) = (elements.clone(), ctx.props::<Told>().clone());
       move || {
         let _held = &held;

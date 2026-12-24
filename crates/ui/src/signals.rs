@@ -16,8 +16,7 @@ pub fn set<T: PartialEq + Send + Sync + 'static>(signal: &Signal<T>, value: T) {
 pub struct Watching(Mutex<Vec<RectObserver>>);
 
 impl Watching {
-  /// In the place of those before.
-  pub fn on<'e>(
+  pub fn watches_only<'e>(
     &self,
     elements: impl IntoIterator<Item = &'e ElementRef>,
     measures: impl Fn() + Send + Sync + 'static,

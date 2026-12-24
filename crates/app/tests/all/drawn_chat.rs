@@ -15,6 +15,7 @@ use simpleharness_link::project::{Folder, FolderKind, Surroundings};
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::theme::Shade;
 
+use self::sight::Area;
 use crate::agent_menu::{GATEWAY, OPUS, gateway, limit, used_last, with};
 use crate::agents::only_claude_is_signed_in;
 use crate::message_box::{GONE, LOST, both, has};
@@ -28,8 +29,7 @@ use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::{Reach, Stage};
 use crate::support::world::World;
 
-/// Those of the page `Chat` of the design, by their names.
-const FRAMES: [&str; 68] = [
+const FRAMES_OF_CHAT: [&str; 68] = [
   "approval-needed",
   "agent-menu",
   "agent-working",
@@ -110,35 +110,42 @@ fn drawn_each_frame_of_the_page_has_a_picture_of_ours() {
   let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/all/drawn_chat.rs");
   let tests = fs::read_to_string(tests).unwrap();
   let takes = |name: &str| tests.contains(&format!("looks(&mut screen, \"{name}\")"));
-  let missing: Vec<_> = FRAMES.into_iter().filter(|name| !takes(name)).collect();
+  let missing: Vec<_> = FRAMES_OF_CHAT.into_iter().filter(|name| !takes(name)).collect();
   assert!(missing.is_empty(), "nothing shows {missing:?}");
 }
 
-/// Where something stands in its frame, and its ground or the colour of its symbol.
-const PLACES: [(&str, [f32; 4], Shade); 12] = [
-  ("agent-working", [628.0, 68.0, 480.0, 58.0], Shade::Raised),
-  ("tests-passed", [839.0, 353.0, 269.0, 37.0], Shade::Raised),
-  ("approval-long-command", [862.0, 580.0, 260.0, 96.0], Shade::Raised),
-  ("mode-menu", [545.0, 658.0, 372.0, 198.0], Shade::Raised),
-  ("mode-menu", [557.0, 865.0, 14.0, 14.0], Shade::Soft),
-  ("account-menu", [477.0, 865.0, 14.0, 14.0], Shade::Soft),
-  ("agent-menu", [794.0, 514.0, 16.0, 16.0], Shade::Soft),
-  ("agent-menu-effort", [922.0, 610.0, 160.0, 156.0], Shade::Raised),
-  ("remove-project", [528.0, 324.0, 480.0, 252.0], Shade::Panel),
-  ("remove-project", [552.0, 392.0, 432.0, 36.0], Shade::Raised),
-  ("remove-project-working", [552.0, 367.0, 432.0, 66.0], Shade::Raised),
-  ("runner-not-started", [558.0, 406.0, 680.0, 84.0], Shade::Raised),
+const SHADES_IN_FRAMES: [(&str, Area, Shade); 12] = [
+  ("agent-working", Area::at(628.0, 68.0, 480.0, 58.0), Shade::Raised),
+  ("tests-passed", Area::at(839.0, 353.0, 269.0, 37.0), Shade::Raised),
+  (
+    "approval-long-command",
+    Area::at(862.0, 580.0, 260.0, 96.0),
+    Shade::Raised,
+  ),
+  ("mode-menu", Area::at(545.0, 658.0, 372.0, 198.0), Shade::Raised),
+  ("mode-menu", Area::at(557.0, 865.0, 14.0, 14.0), Shade::Soft),
+  ("account-menu", Area::at(477.0, 865.0, 14.0, 14.0), Shade::Soft),
+  ("agent-menu", Area::at(794.0, 514.0, 16.0, 16.0), Shade::Soft),
+  ("agent-menu-effort", Area::at(922.0, 610.0, 160.0, 156.0), Shade::Raised),
+  ("remove-project", Area::at(528.0, 324.0, 480.0, 252.0), Shade::Panel),
+  ("remove-project", Area::at(552.0, 392.0, 432.0, 36.0), Shade::Raised),
+  (
+    "remove-project-working",
+    Area::at(552.0, 367.0, 432.0, 66.0),
+    Shade::Raised,
+  ),
+  ("runner-not-started", Area::at(558.0, 406.0, 680.0, 84.0), Shade::Raised),
 ];
 
 #[track_caller]
 fn looks(screen: &mut Screen<'_>, name: &str) {
   screen.settle();
   screen.picture(name);
-  for (_, place, shade) in PLACES.iter().filter(|(frame, ..)| *frame == name) {
-    let colours = sight::colours(screen, *place);
+  for (_, area, shade) in SHADES_IN_FRAMES.iter().filter(|(frame, ..)| *frame == name) {
+    let colours = sight::colours(screen, *area);
     assert!(
       colours.contains(&shade.value(Theme::Dark)),
-      "{name}: {shade:?} is not at {place:?}, but {colours:?}"
+      "{name}: {shade:?} is not at {area:?}, but {colours:?}"
     );
   }
   is_whole(screen, name, SIZE);
@@ -175,18 +182,17 @@ fn click(screen: &mut Screen<'_>, id: &str) {
   screen.settle();
 }
 
-/// The one with these words, for a line of a chat is named by a number.
-fn line(screen: &Screen<'_>, begin: &str, says: &str) -> String {
-  let is_whole = |id: &str| id[begin.len()..].parse::<u64>().is_ok();
+fn line_that_says(screen: &Screen<'_>, begin: &str, says: &str) -> String {
+  let is_numbered = |id: &str| id[begin.len()..].parse::<u64>().is_ok();
   let ids = screen.ids(begin);
   let found = ids
     .into_iter()
-    .find(|id| is_whole(id) && screen.text(id).contains(says));
+    .find(|id| is_numbered(id) && screen.text(id).contains(says));
   found.unwrap_or_else(|| panic!("no `{begin}` says “{says}”:\n{}", screen.outline()))
 }
 
 fn open_line(screen: &mut Screen<'_>, begin: &str, says: &str) {
-  let line = line(screen, begin, says);
+  let line = line_that_says(screen, begin, says);
   click(screen, &line);
   screen.leave();
 }
@@ -453,12 +459,11 @@ fn drawn_menus_over_a_chat() {
   looks(&mut screen, "chat-renaming-refused");
 }
 
-/// Claude Code is done, and the next message is written already.
-fn chooses(change: impl Fn(&mut World)) -> Stage {
+fn before_the_review(change: impl Fn(&mut World)) -> Stage {
   let stage = stage_with(csv(Far::Fixed));
   stage.change(|world| {
     for account in [CLAUDE, PERSONAL] {
-      // The search in the design finds only two of this name.
+      // In the design the search for "sonnet" finds only two of an account.
       let models = world.models.get_mut(account).unwrap().as_mut().unwrap();
       models.last_mut().unwrap().name = "Haiku 5".to_owned();
       models.last_mut().unwrap().id = "claude-haiku-5".to_owned();
@@ -497,12 +502,12 @@ fn choosing_with<'s>(stage: &'s Stage, agent: &str, account: &str) -> Screen<'s>
 
 #[test]
 fn drawn_who_answers_is_chosen() {
-  let stage = chooses(|_| {});
+  let stage = before_the_review(|_| {});
   let mut screen = choosing(&stage);
   screen.hover(&format!("used-{CODEX}-gpt-6.3-astra"));
   looks(&mut screen, "agent-menu");
   let button = screen.bounds("agent");
-  let button = sight::colours(&screen, [button.x, button.y, button.width, button.height]);
+  let button = sight::colours(&screen, Area::at(button.x, button.y, button.width, button.height));
   assert_eq!(button, [Shade::Raised2.value(Theme::Dark)], "its menu is open");
   screen.leave();
   screen.write("sonnet");
@@ -528,13 +533,13 @@ fn drawn_who_answers_is_chosen() {
   let mut screen = choosing_with(&stage, "DeepSeek", TEAM);
   looks(&mut screen, "agent-menu-key-refused");
 
-  let stage = chooses(gateway);
+  let stage = before_the_review(gateway);
   let mut screen = choosing_of(&stage, "Northwind gateway");
   screen.write("mistral-large-3");
   looks(&mut screen, "agent-menu-typed-model");
 
   let monday = Some("2026-03-16 09:00");
-  let stage = chooses(|world| world.limits = vec![limit(CLAUDE, Some("Opus"), monday)]);
+  let stage = before_the_review(|world| world.limits = vec![limit(CLAUDE, Some("Opus"), monday)]);
   let mut screen = choosing_of(&stage, "Claude Code");
   screen.hover("model-claude-fable-5-2");
   looks(&mut screen, "agent-menu-model-at-the-limit");
@@ -542,7 +547,7 @@ fn drawn_who_answers_is_chosen() {
 
 #[test]
 fn drawn_the_account_is_changed() {
-  let stage = chooses(|_| {});
+  let stage = before_the_review(|_| {});
   let mut screen = opened(&stage, CSV);
   let chat = screen.desk.known.shown().get_untracked();
   chat.draft.text.set(REVIEW.to_owned());

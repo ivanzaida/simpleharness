@@ -307,7 +307,7 @@ impl Card {
   fn body(&self, ctx: &mut Ctx, question: &Question) -> Element {
     let (texts, scrolls) = (Words::of(ctx), self.scrolls.get());
     let (room, content) = (ctx.element_ref(), ctx.element_ref());
-    self.watching.on([&room, &content], {
+    self.watching.watches_only([&room, &content], {
       let (room, content, scrolls) = (room.clone(), content.clone(), self.scrolls.clone());
       move || set(&scrolls, content.height() > room.height() + 0.5)
     });
