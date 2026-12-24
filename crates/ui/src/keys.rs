@@ -133,6 +133,7 @@ impl Keys {
   pub(crate) fn pressed(&self, event: &MouseEvent, but: &[SignalId]) {
     match event.button {
       MouseButton::Left => self.0.presses.pointer_goes_down(event),
+      MouseButton::Middle => {}
       _ => self.close_menus(but),
     }
   }

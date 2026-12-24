@@ -8,7 +8,7 @@ use simpleharness_link::chat::{Begun, ChatId, Outcome, Question, Reply as Said};
 use simpleharness_link::messages::{Ask, Refusal, Reply, With};
 use simpleharness_link::project::{Folder, FolderKind, Page, Surroundings};
 use simpleharness_link::server::{Server, ServerState, ServerStatus, ServerTool};
-use simpleharness_link::settings::{Account, AgentKind, Settings};
+use simpleharness_link::settings::{Account, AgentKind, Settings, deepseek};
 use simpleharness_link::task::Printed;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{FailureKind, Image};
@@ -295,10 +295,18 @@ impl World {
   fn models_of(&self, id: &str) -> Result<Vec<Model>, Refusal> {
     let account = self.settings.account(id).ok_or_else(|| refusal(NO_ACCOUNT))?;
     let known = self.models.get(id).cloned();
-    known.unwrap_or_else(|| {
+    let mut models = known.unwrap_or_else(|| {
       let others = self.of_the_others(&account.agent, &self.models);
       Ok(others.cloned().unwrap_or_default())
-    })
+    })?;
+    if let AgentKind::Api {
+      name, images: false, ..
+    } = &account.agent
+      && name != deepseek().name()
+    {
+      models.iter_mut().for_each(|model| model.sees_pictures = Some(false));
+    }
+    Ok(models)
   }
 
   fn of_the_others<'a, T>(&self, agent: &AgentKind, all: &'a BTreeMap<String, Result<T, Refusal>>) -> Option<&'a T> {

@@ -113,17 +113,20 @@ impl Component for Over {
     let room = window.logical_height() - FROM_WINDOW_TOP - Space::Section.px() - BESIDE_LINES;
     let highest = room.min(LINES as f32 * STEP).max(STEP);
     let (keys, closes, dismissed) = (self.keys.clone(), on_close.clone(), on_close);
-    let shuts = open.clone();
+    let closes = {
+      let shuts = open.clone();
+      self.keys.presses().once(&search.id, move || {
+        set(&shuts, false);
+        closes();
+      })
+    };
     let beside = Column::new()
       .size(ALL, ALL)
       .align_items(Alignment::Center)
       .padding(Padding::horizontal(Space::Lg).top(top))
       .focusable(false)
       .on_mouse_down(move |event: MouseEvent| keys.pressed(&event, &[]))
-      .on_click(move |_| {
-        set(&shuts, false);
-        closes();
-      })
+      .on_click(closes)
       .child(
         Column::new()
           .width(WIDTH)
@@ -337,6 +340,7 @@ impl Panel {
     let list = VirtualizedList::new_shared(ctx, found.clone())
       .with_scroll_state(self.scroll.clone())
       .scrollbar(bar)
+      .middle_button_autoscroll(true)
       .estimate_height(|_| STEP)
       .on_scroll(scrolled)
       .width(ALL)

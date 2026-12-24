@@ -147,6 +147,16 @@ fn settings_sidebar_scrolls_with_a_hundred_projects() {
 }
 
 #[test]
+fn settings_sidebar_scrolls_with_the_wheel_held_down_and_opens_nothing() {
+  let mut stage = Stage::of(hundred());
+  let general = stage.screen.bounds("side-general");
+  stage.screen.drag_wheel("side-project-2", (0.0, 60.0));
+  assert!(!stage.screen.in_view("side-project-0"));
+  assert_eq!(stage.screen.bounds("side-general"), general);
+  assert_eq!(stage.opened(), []);
+}
+
+#[test]
 fn settings_sidebar_hears_a_press_on_the_whole_of_a_project_beside_the_scroll_bar() {
   let mut stage = Stage::of(hundred().take(20));
   let row = stage.screen.bounds("side-project-0");

@@ -6,7 +6,7 @@ use lurq::app::ctx::{Ctx, Timeout};
 use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
-use lurq::ui::Length;
+use lurq::node::dimension::Dimension;
 use simpleharness_ui::chat::byline;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::code::{self, Stands};
@@ -291,7 +291,7 @@ impl Component for HelpersPane {
         .child(reads)
         .child(writes)
         .child(answer);
-      scroll(said).height(Length::Fill).label(&helper.name).into()
+      scroll(said).height(Dimension::Pct(100.0)).label(&helper.name).into()
     })
   }
 }
@@ -316,6 +316,7 @@ impl Component for TasksPane {
       id,
       command: command.into(),
       agent: "Codex".into(),
+      says: None,
       state,
       has_left_programs: false,
       is_stopping: false,
@@ -329,10 +330,9 @@ impl Component for TasksPane {
     let printed = |text: &str, is_over| {
       Signal::new(Printed {
         pieces: vec![text.into()],
-        before: 0,
         is_there: true,
         is_over,
-        is_gone: false,
+        ..Printed::default()
       })
     };
     Self {

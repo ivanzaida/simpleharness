@@ -45,6 +45,7 @@ pub enum Reach {
   Works,
   Waits,
   Fails(String),
+  Older(String),
 }
 
 impl Stage {

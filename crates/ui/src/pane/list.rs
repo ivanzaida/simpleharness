@@ -9,8 +9,8 @@ use lurq::components::Column;
 use lurq::core::{Ref, Signal};
 use lurq::layout::layout_kind::{Justify, ScrollState};
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
 use lurq::node::padding::Padding;
-use lurq::ui::Length;
 
 pub(crate) use self::listed::Listed;
 pub(crate) use self::places::Places;
@@ -237,7 +237,7 @@ impl<T: Item> Component for ListView<T> {
       .with_children(rows)
       .with_children(more);
     scroll(self.places.watches(rows))
-      .max_height(Length::Fill)
+      .max_height(Dimension::Pct(100.0))
       .scroll_state(self.scroll.clone())
   }
 }
