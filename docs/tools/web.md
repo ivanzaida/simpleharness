@@ -59,15 +59,20 @@ Who searches, for every agent alike:
 2. or else the account that asks, if it is one of Claude Code or Codex;
 3. or else the first one that is signed in, Claude Code before Codex.
 
-One that is signed out, at its limit or not installed is passed over, and the next one does it. The question names the account whose turn it
-is, and the step in the chat the one that did it. If nobody can search, the agent is told so, and that it can still read a page whose address
-it knows. DeepSeek and other APIs have no search of their own and need such an account. Each search is a short turn of
-that program, and counts towards what its account may use.
+One that is signed out, at its limit or not installed is passed over, and so is one that does not say within 10 seconds whether it is
+signed in. The next one does it, and for five minutes the other is asked only if nobody else can. The question names the account whose turn
+it is, and the step in the chat the one that did it, also if it found nothing. If nobody can search, the agent is told so, and that it can
+still read a page whose address it knows. DeepSeek and other APIs have no search of their own and need such an account. Each search is a
+short turn of that program, and counts towards what its account may use.
 
-What you are asked to allow is all that goes out: the words and the sites. The program is started for this one search, in an empty folder,
-with the smallest model of the account and with nothing but its search: no other tool, no MCP server, no file and none of your instructions.
-It is ended as soon as the results are there. The words are handed to it as something to search for. If its model searches for something
-else, or does not search at all, there are no results and the answer says why.
+What you are asked to allow is all that simpleharness sends: the words and the sites. The program is started for this one search, in an
+empty folder, with the smallest model of the account and with nothing but its search: no other tool, no MCP server, no file of the project
+and none of your skills, even if the words name one. Claude Code gets none of your instructions either. Codex does: an `AGENTS.md` or
+`AGENTS.override.md` in the folder of its account, normally `~/.codex`, still reaches the model with every search, as in every turn of Codex,
+and Codex has no setting against it.
+
+The program is ended as soon as the results are there. The words are handed to it as something to search for. If its model searches for
+something else, or does not search at all, there are no results and the answer says why.
 
 The agent gets the number, title and address of each result, and the piece of the page where the search gives one: Codex does, Claude Code
 writes a text about all of them instead, which stands below. Addresses with a user name and others than `http` and `https` are left out.
