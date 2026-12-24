@@ -3,7 +3,9 @@ use std::sync::Arc;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::core::Signal;
+use lurq::layout::Alignment;
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::chat::{begins, byline, changes_line, goes_on_from, to_the_end, your_message};
 use simpleharness_ui::clock::Clock;
@@ -18,6 +20,7 @@ use crate::show::{Shown, all, component, keeps};
 
 pub const PAGE: Page = Page::of("chat", "Chat", draw);
 
+const ALL: Dimension = Dimension::Pct(100.0);
 const COLUMN: f32 = 760.0;
 const BOX: f32 = 680.0;
 const NARROW: f32 = 360.0;
@@ -113,7 +116,7 @@ fn under_message(ctx: &mut Ctx) -> Shown {
     .within(
       COLUMN,
       "Under your message",
-      under("under-message", Under::YourMessage, 3 * MINUTE, vec![message()]),
+      at_the_right(under("under-message", Under::YourMessage, 3 * MINUTE, vec![message()])),
     )
     .within(
       COLUMN,
@@ -128,7 +131,7 @@ fn under_message(ctx: &mut Ctx) -> Shown {
     .within(
       COLUMN,
       "Under pictures alone",
-      under("under-pictures", Under::YourMessage, 5 * HOUR, Vec::new()),
+      at_the_right(under("under-pictures", Under::YourMessage, 5 * HOUR, Vec::new())),
     )
     .within(
       COLUMN,
@@ -138,25 +141,30 @@ fn under_message(ctx: &mut Ctx) -> Shown {
     .within(
       COLUMN,
       "With a further button",
-      under("under-more", Under::YourMessage, MINUTE, vec![edits(None), message()]),
+      at_the_right(under(
+        "under-more",
+        Under::YourMessage,
+        MINUTE,
+        vec![edits(None), message()],
+      )),
     )
     .within(
       COLUMN,
       "With one that cannot be pressed now",
-      under(
+      at_the_right(under(
         "under-not-now",
         Under::YourMessage,
         MINUTE,
         vec![edits(Some("Stop Codex first")), message()],
-      ),
+      )),
     )
     .within(
       COLUMN,
-      "Under an earlier message, with the pointer or the focus on it",
-      UnderMessage {
+      "Not shown until the pointer or the focus is on it",
+      at_the_right(UnderMessage {
         is_shown: false,
-        ..under("under-earlier", Under::YourMessage, 24 * HOUR, vec![message()])
-      },
+        ..under("under-waits", Under::YourMessage, 24 * HOUR, vec![message()])
+      }),
     )
 }
 
@@ -169,12 +177,16 @@ fn sailings() -> String {
   )
 }
 
+fn at_the_right(shows: impl Into<Element>) -> Column {
+  Column::new().width(ALL).align_items(Alignment::End).child(shows)
+}
+
 pub fn message(id: &str, text: &str) -> Element {
   let begins: (Arc<str>, Arc<str>, bool) = (id.into(), text.into(), false);
   keeps(begins, |_, kept| {
     let ((id, text, is_open), kept) = (kept.get(), kept.clone());
     let folds = move || kept.update(|(.., is_open)| *is_open = !*is_open);
-    your_message(&id, &text, is_open, Arc::new(folds))
+    at_the_right(your_message(&id, &text, is_open, Arc::new(folds))).into()
   })
 }
 

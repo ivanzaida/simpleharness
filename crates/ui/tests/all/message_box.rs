@@ -6,7 +6,7 @@ use lurq::app::ctx::Ctx;
 use lurq::app::events::{ClipboardContent, ClipboardImage, ImeEvent, MouseButton};
 use lurq::components::Column;
 use lurq::core::Signal;
-use lurq::node::Element;
+use lurq::node::{CursorIcon, Element};
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::Image;
 use simpleharness_ui::message_box::{MessageBox, Press, State, add_account, agent_picker};
@@ -289,6 +289,64 @@ fn message_box_takes_a_press_on_its_ground() {
   assert_eq!(screen.focus().as_deref(), Some("agent"));
   screen.click_at(3.0, 40.0, MouseButton::Left, 1);
   assert_eq!(screen.focus().as_deref(), Some("message-text"));
+}
+
+#[test]
+fn message_box_shows_the_cursor_of_a_text_only_where_one_writes() {
+  let _alone = alone();
+  let draft = Draft::new("", 2);
+  let mut screen = draft.screen();
+  let (whole, text) = (screen.bounds("message"), screen.bounds("message-text"));
+  let (plus, agent, send) = (
+    screen.bounds("message-attach"),
+    screen.bounds("agent"),
+    screen.bounds("message-send"),
+  );
+  let (first, second) = (screen.bounds("picture-0"), screen.bounds("picture-1"));
+  let middle = whole.center().0;
+  let line = agent.center().1;
+  for (x, y, cursor, place) in [
+    (text.x + 2.0, text.center().1, CursorIcon::Text, "the words"),
+    (whole.x + 3.0, text.center().1, CursorIcon::Text, "the room before them"),
+    (middle, text.y - 2.0, CursorIcon::Text, "the room above them"),
+    (middle, plus.y - 1.0, CursorIcon::Text, "the room below them"),
+    (
+      (plus.x + plus.width + agent.x) / 2.0,
+      line,
+      CursorIcon::Default,
+      "between the controls",
+    ),
+    (
+      (agent.x + agent.width + send.x) / 2.0,
+      line,
+      CursorIcon::Default,
+      "before the last control",
+    ),
+    (
+      middle,
+      whole.y + whole.height - 2.0,
+      CursorIcon::Default,
+      "below the controls",
+    ),
+    (
+      (first.x + first.width + second.x) / 2.0,
+      first.center().1,
+      CursorIcon::Default,
+      "between the pictures",
+    ),
+    (plus.center().0, line, CursorIcon::Pointer, "the plus"),
+    (agent.center().0, line, CursorIcon::Pointer, "who answers"),
+    (send.center().0, line, CursorIcon::Pointer, "what sends"),
+    (first.center().0, first.center().1, CursorIcon::Pointer, "a picture"),
+  ] {
+    screen.hover_at(x, y);
+    assert_eq!(screen.cursor(), cursor, "{place}");
+  }
+
+  draft.pictures.set(Vec::new());
+  screen.settle();
+  screen.hover("message-send");
+  assert_eq!(screen.cursor(), CursorIcon::Default, "there is nothing to send");
 }
 
 #[test]
