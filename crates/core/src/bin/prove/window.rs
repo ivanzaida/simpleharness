@@ -207,6 +207,7 @@ impl Window {
         model: None,
         effort: None,
       },
+      place: None,
     };
     self.ask(ask).await.map(drop)
   }
@@ -259,7 +260,7 @@ impl Window {
   fn take(&mut self, next: Next) -> Result<(), Trouble> {
     let entries = &mut self.view.entries;
     match next {
-      Next::Entries(new) => {
+      Next::Entries(new) | Next::Waiting { entries: new, .. } => {
         for entry in new {
           let last = entries.last().map_or(0, |last| last.number);
           if entry.number <= last {

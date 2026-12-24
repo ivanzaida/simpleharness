@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use serde_json::{Map, Value};
-use tokio::sync::oneshot;
+use tokio::sync::{Notify, oneshot};
 use tokio::time::timeout;
 
 use crate::agent::Steps;
@@ -22,6 +22,7 @@ pub struct Calls {
   tools: Arc<dyn Toolbox>,
   line_wait: Duration,
   single: Mutex<Single>,
+  let_go: Notify,
 }
 
 #[derive(Default)]
@@ -29,6 +30,10 @@ struct Single {
   lines: Vec<ToolCall>,
   calls: Vec<Unknown>,
   in_vain: bool,
+  running: usize,
+  is_held: bool,
+  /// How many programs of this turn are over.
+  over: u32,
 }
 
 struct Unknown {
@@ -42,7 +47,16 @@ impl Calls {
       tools,
       line_wait,
       single: Mutex::default(),
+      let_go: Notify::new(),
     }
+  }
+
+  /// No call begins until this is dropped. `None` if one runs already.
+  pub fn hold(&self) -> Option<Held<'_>> {
+    let mut single = self.single();
+    let is_free = single.running == 0;
+    single.is_held |= is_free;
+    is_free.then_some(Held(self))
   }
 
   /// A call can take its line only after the step was sent, so that the step comes before what the call brings about.
@@ -74,7 +88,25 @@ impl Calls {
     }
   }
 
-  fn id_of(&self, call: &ToolCall) -> (oneshot::Receiver<String>, Duration) {
+  /// `false` if the program that has made the call is no more. Its connection can be there a moment longer.
+  async fn may_begin(&self, over: u32) -> bool {
+    loop {
+      let let_go = self.let_go.notified();
+      {
+        let mut single = self.single();
+        if single.over != over {
+          return false;
+        }
+        if !single.is_held {
+          single.running += 1;
+          return true;
+        }
+      }
+      let_go.await;
+    }
+  }
+
+  fn id_of(&self, call: &ToolCall) -> (oneshot::Receiver<String>, Duration, u32) {
     let (id, known) = oneshot::channel();
     let mut single = self.single();
     match single.lines.iter().position(|line| is_same(line, call)) {
@@ -84,7 +116,8 @@ impl Calls {
       }
       None => single.calls.push(Unknown { call: call.clone(), id }),
     }
-    (known, if single.in_vain { GLANCE } else { self.line_wait })
+    let patience = if single.in_vain { GLANCE } else { self.line_wait };
+    (known, patience, single.over)
   }
 
   fn single(&self) -> MutexGuard<'_, Single> {
@@ -100,15 +133,48 @@ impl Toolbox for Calls {
   fn call<'a>(&'a self, agent: &'a str, mut call: ToolCall) -> BoxFuture<'a, ToolAnswer> {
     Box::pin(async move {
       // Kept until the call is over: a line that comes too late is still that of this one, and not of the next.
-      let (mut id, patience) = self.id_of(&call);
-      if let Ok(Ok(id)) = timeout(patience, &mut id).await {
-        call.id = id;
-      } else {
-        tracing::warn!(tool = call.tool, "Codex has not said which of its steps this call is");
-        self.single().in_vain = true;
+      let (mut id, patience, over) = self.id_of(&call);
+      match timeout(patience, &mut id).await {
+        Ok(Ok(id)) => call.id = id,
+        Ok(Err(_)) => {}
+        Err(_) => {
+          tracing::warn!(tool = call.tool, "Codex has not said which of its steps this call is");
+          self.single().in_vain = true;
+        }
       }
+      if !self.may_begin(over).await {
+        return ToolAnswer::failed("This call was given up before it began.");
+      }
+      let _runs = Runs(self);
       self.tools.call(agent, call).await
     })
+  }
+}
+
+pub struct Held<'a>(&'a Calls);
+
+impl Held<'_> {
+  /// What the program that is over has called is never done.
+  pub fn forget_all(&self) {
+    let mut single = self.0.single();
+    single.over += 1;
+    single.lines.clear();
+    single.calls.clear();
+  }
+}
+
+impl Drop for Held<'_> {
+  fn drop(&mut self) {
+    self.0.single().is_held = false;
+    self.0.let_go.notify_waiters();
+  }
+}
+
+struct Runs<'a>(&'a Calls);
+
+impl Drop for Runs<'_> {
+  fn drop(&mut self) {
+    self.0.single().running -= 1;
   }
 }
 

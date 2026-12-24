@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::approval::{Approval, Decision, Mode};
 use crate::changes::Edited;
+use crate::messages::Refusal;
 use crate::question::{Choice, Picked, Who};
 use crate::turn::{Ended, Helped, Image, Step};
 
@@ -61,6 +62,32 @@ pub struct Message {
   pub images: Vec<Image>,
 }
 
+/// A message that no agent has yet.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Waiting {
+  /// Never given twice in a chat, and no entry has it either.
+  pub number: u64,
+  /// Its beginning, enough for a line. All of it comes with [`Ask::TakeOut`](crate::messages::Ask::TakeOut).
+  pub words: String,
+  pub pictures: Vec<Picture>,
+  /// The same as the [`What::Begun`] of the turn that goes on: then it is for the agent that works.
+  pub by: Begun,
+  pub goes: Goes,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Goes {
+  /// Its turn is being made ready, which can take a few seconds.
+  Now,
+  /// When the calls of the agent that works have their answers. If it makes none any more, it begins the next turn.
+  AfterStep,
+  /// When this agent is done, called by the name that the person knows.
+  AfterTurn(String),
+  /// Never by itself, not even when another turn begins. It has a reason only if its own turn could not begin.
+  NotSent(Option<Refusal>),
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
   /// Each entry counts one, and a piece of text its bytes: what comes after a number is also the rest of a joined text.
@@ -81,6 +108,12 @@ pub enum Next {
   /// After a crash, or when somebody has gone back: what was shown behind this number is to be taken away. A window that
   /// shows none of it is told as well, for it may wait for the number of `Reply::Opened`.
   Back(u64),
+  /// All that waits from now on, in the order in which it goes, and the entries that came until then. Both at once: what an
+  /// agent has just got is an entry here and no longer waits. Each opening is told it once, and then with every change.
+  Waiting {
+    entries: Vec<Entry>,
+    waiting: Vec<Waiting>,
+  },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,6 +127,9 @@ pub struct Picture {
 #[serde(rename_all = "snake_case")]
 pub enum What {
   Said(String),
+  /// Said by the person while the agent worked, and given to it here, in the middle of its turn. So nobody can go back to
+  /// before it.
+  SaidMeanwhile(String),
   /// Without a message before it, it tries the last one again.
   Begun(Begun),
   Step(Step),

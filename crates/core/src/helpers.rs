@@ -245,6 +245,8 @@ impl Helpers {
           self.remember(number, &news);
           tell(&self.news, number, news).await;
         }
+        // A helper has no mail.
+        Some(Event::Took(_)) => {}
         Some(Event::End(end)) => return Ended::from(&end),
         // A turn always ends, unless the runner itself does.
         None => return Ended::Interrupted,

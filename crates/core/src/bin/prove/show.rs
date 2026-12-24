@@ -18,7 +18,7 @@ impl Printer {
       return;
     }
     match &entry.what {
-      What::Said(text) => self.line("", &format!("\n> {}", short(text))),
+      What::Said(text) | What::SaidMeanwhile(text) => self.line("", &format!("\n> {}", short(text))),
       What::Begun(begun) => {
         let model = begun
           .model
