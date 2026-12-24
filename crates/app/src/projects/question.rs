@@ -8,10 +8,11 @@ use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{main, quiet};
 use simpleharness_ui::dialog::{buttons, question, refused, says};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Type;
 use simpleharness_ui::words::split_path;
 
-use super::{choose, is_taken, take, takes_back_the_mode};
+use super::{choose, is_taken, take};
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::place::Opened;
@@ -96,7 +97,7 @@ impl FolderQuestion {
         is_taken(&shows, &folder, trusted_by.as_deref());
         if trusted_by.is_none() {
           // The settings that are known here may not have the project yet, nor that its chats begin with asking.
-          takes_back_the_mode(&shows);
+          set(&shows.known.shown().get_untracked().chosen_mode, None);
         }
       });
     }
