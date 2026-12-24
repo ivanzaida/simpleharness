@@ -114,22 +114,26 @@ impl Component for KeyOf {
     };
     let key = {
       let inner = inner.clone();
-      secret(&label, &inner.key).on_input(move |typed| inner.attempt.hears(typed))
+      secret(&label, &inner.key).on_input(move |typed| inner.attempt.hears(At::Key, typed))
     };
     let key = field(&label, key.id("key"));
-    let (at_key, below) = match &stand {
-      Stand::Wrong(wrong) if wrong.at() == At::Key => (Some(wrong), None),
-      Stand::Wrong(wrong) => (None, Some(wrong)),
-      Stand::Ready | Stand::Going => (None, None),
+    inner.attempt.leads(ctx);
+    let (at_key, below) = match stand.wrong().first() {
+      Some(wrong) if wrong.at() == Some(At::Key) => (Some(wrong), None),
+      wrong => (None, wrong),
     };
-    let key = match at_key {
-      Some(wrong) => key.error(&wrong.says(&words)),
-      None => key.description(&note),
-    };
-    let button = match &stand {
-      Stand::Going => working(main(&words.t("accounts.checking"))),
-      Stand::Wrong(wrong) if wrong.was_asked_of_the_runner() => main(&words.t("common.try_again")),
-      Stand::Ready | Stand::Wrong(_) => main(&title),
+    let key = inner.attempt.placed(
+      At::Key,
+      match at_key {
+        Some(wrong) => key.error(&wrong.says(&words)),
+        None => key.description(&note),
+      },
+    );
+    let was_asked = stand.wrong().iter().any(Wrong::was_asked_of_the_runner);
+    let button = match stand == Stand::Going {
+      true => working(main(&words.t("accounts.checking"))),
+      false if was_asked => main(&words.t("common.try_again")),
+      false => main(&title),
     };
     let saves = {
       let words = words.clone();
@@ -137,11 +141,12 @@ impl Component for KeyOf {
     };
     on_enter(&inner.opened, inner, saves.clone());
     let button = {
-      let inner = inner.clone();
+      let saving = inner.clone();
+      let saves = inner.desk.keys.presses().once("key-save", move || saves(&saving));
       button
         .id("key-save")
         .disabled(stand != Stand::Going && inner.desk.known.is_away())
-        .on_click(move |_| saves(&inner))
+        .on_click(saves)
     };
     dialog(ctx, &inner.opened, &title)
       .id("key-of")
@@ -149,7 +154,7 @@ impl Component for KeyOf {
       .child(key)
       .children(below.map(|wrong| refused(&wrong.says(&words)).id("key-refused")))
       .footer(buttons([
-        cancel(&words, &inner.desk, &inner.opened).id("key-cancel"),
+        cancel("key-cancel", &words, &inner.desk, &inner.opened),
         button,
       ]))
   }
@@ -169,7 +174,7 @@ impl Inner {
     }
     let key = key.with_untracked(|key| key.trim().to_owned());
     if key.is_empty() {
-      attempt.is_wrong(Wrong::KeyMissing);
+      attempt.is_wrong(vec![Wrong::KeyMissing]);
       return;
     }
     let (key, known) = (Typed::new(key), desk.known.clone());

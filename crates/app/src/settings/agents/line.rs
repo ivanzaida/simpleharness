@@ -14,7 +14,6 @@ use simpleharness_ui::controls::Rename;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Menu, item, menu};
 use simpleharness_ui::signals::set;
-use simpleharness_ui::words::effort;
 
 use super::group::OnPress;
 use super::stands::{Stands, press};
@@ -23,6 +22,7 @@ use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::place::Dialog;
 use crate::settings::choice::{Choice, closes_without_a_runner};
+use crate::settings::lines::Lines;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const MENU: f32 = 200.0;
@@ -55,13 +55,15 @@ impl Component for AccountLine {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, id) = (Desk::of(ctx), ctx.props::<AccountLineProps>().account.id.clone());
+    let (models, options) = (Handle::new(ctx), Handle::new(ctx));
+    Lines::of(ctx).are_led_to(&id, [options.button().clone()]);
     let stands = Stands::watched(ctx, &desk, &id);
     let (is_renamed, moves) = (Signal::new(false), Errand::default());
     let names = {
       let is_renamed = is_renamed.clone();
-      Choice::new(&desk).then(move || set(&is_renamed, false))
+      Choice::of(&desk, format!("name-of-{id}")).then(move || set(&is_renamed, false))
     };
-    let begins = Choice::new(&desk);
+    let begins = Choice::of(&desk, format!("begins-with-{id}"));
     let model = {
       let (known, begins, id) = (desk.known.clone(), begins.clone(), id.clone());
       ctx.memo(move || {
@@ -95,7 +97,6 @@ impl Component for AccountLine {
         set(&is_renamed, false);
       })
     };
-    let (models, options) = (Handle::new(ctx), Handle::new(ctx));
     Self {
       stands,
       _close: [&models, &options].map(|menu| closes_without_a_runner(&desk, menu)),
@@ -138,7 +139,7 @@ impl Component for AccountLine {
     let refused = refused.map(says_why);
     let row = AccountRow {
       id: account.id.as_str().into(),
-      name: account.name.clone(),
+      name: self.names.or(account.name.clone()),
       said: Some(stands.said(&account, &self.desk.clock, &words)),
       helps,
       is_busy: false,
@@ -175,9 +176,9 @@ impl AccountLine {
   fn model_and_effort(&self, begins: &With, words: &Words) -> String {
     let model = self.model.get();
     let model = model.unwrap_or_else(|| words.t("agents.default_model").to_string());
-    match begins.effort.as_deref().map(effort) {
+    match begins.effort.as_deref().map(|effort| words.effort(effort)) {
       Some(effort) => words
-        .t_args("agents.model_and_effort", [("model", &*model), ("effort", effort)])
+        .t_args("agents.model_and_effort", [("model", &*model), ("effort", &*effort)])
         .to_string(),
       None => model,
     }

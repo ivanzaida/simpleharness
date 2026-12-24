@@ -663,6 +663,7 @@ fn menus_open_a_second_one_over_them() {
     assert_eq!(second.width, 160.0);
     assert_eq!(second.x + second.width, menu.x + menu.width);
     assert_eq!(second.y + second.height, effort.y - 4.0);
+    assert_eq!(second.y + second.height, bottom(&mut screen, "High") + 4.0);
     assert_eq!(screen.focus().as_deref(), Some("Low"));
     screen.key("Esc");
     assert!(
@@ -761,6 +762,33 @@ fn menus_keep_the_focus_in_their_search() {
   assert_eq!(screen.value("find"), "");
   screen.key("Enter");
   assert_eq!(heard.take(), ["Opus 5.6"], "it begins with the first one again");
+}
+
+#[test]
+fn menus_open_on_the_line_that_is_chosen() {
+  let is_switch = Signal::new(false);
+  let mut screen = opened({
+    let is_switch = is_switch.clone();
+    move |_, menu| {
+      let work = item("Claude Code").id("work").named("Work").checked(false);
+      let team = item("DeepSeek").id("team").named("Team");
+      menu.item(work).item(match is_switch.get() {
+        true => team.switch(true),
+        false => team.checked(true),
+      })
+    }
+  });
+  assert_eq!(screen.focus().as_deref(), Some("team"));
+  for (id, agent, account) in [("work", "Claude Code", "Work"), ("team", "DeepSeek", "Team")] {
+    let heard = ["a11y_name", "a11y_description"].map(|of| screen.said(id, of));
+    assert_eq!(heard, [Some(agent.to_owned()), Some(account.to_owned())]);
+  }
+  screen.key("Esc");
+  is_switch.set(true);
+  screen.settle();
+  screen.click("opens");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("work"), "one that is on is not the one");
 }
 
 #[test]

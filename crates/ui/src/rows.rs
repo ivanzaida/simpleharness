@@ -16,11 +16,13 @@ use lurq::node::{BackgroundColor, CursorIcon, Element, EventHandler, IntoMouseEv
 use lurq::ui::{Button, ButtonSize};
 use simpleharness_link::changes::Lines;
 
-pub(crate) use self::cut::LEAST_OF_A_NAME;
 pub use self::cut::{Cut, cut};
+pub(crate) use self::cut::{LEAST_OF_A_NAME, MOST_IN_A_TIP};
+use self::cut::{Tip, Whole};
 pub use self::sidebar::{ChatRow, ProjectRow, button, sidebar_link};
 use crate::controls::{focus, plain, spinner, symbol};
 use crate::i18n::Words;
+use crate::keys::Keys;
 use crate::theme::{Radius, Shade, Space, Type, height, icon, pointed_in_pane};
 
 const CROSS: f32 = 14.0;
@@ -108,12 +110,13 @@ pub struct Entry {
   name: String,
   is_code: bool,
   detail: Option<String>,
+  whole: Option<Arc<str>>,
   lines: Option<Lines>,
   is_running: bool,
   note: Option<(String, Shade)>,
   mark: Option<Mark>,
   controls: Vec<Element>,
-  has_cross: bool,
+  reaches_into_padding: f32,
   opens: bool,
   is_selected: bool,
   is_tall: bool,
@@ -187,8 +190,13 @@ impl Entry {
   }
 
   pub fn cross(mut self, ctx: &mut Ctx, cross: Button) -> Self {
-    self.has_cross = true;
+    self.reaches_into_padding = (height::ROW - CROSS) / 2.0;
     self.control(cross.size(ButtonSize::Xs).mount(ctx))
+  }
+
+  pub fn help(mut self, help: impl Into<Element>) -> Self {
+    self.reaches_into_padding = Space::Sm.px();
+    self.control(help)
   }
 
   pub fn opens(mut self) -> Self {
@@ -236,6 +244,12 @@ impl From<Entry> for Element {
       _ => Type::Label,
     };
     let named = named(&entry, name);
+    let whole = entry.whole.map(|says| Whole {
+      id: entry.id.clone().unwrap_or_default(),
+      says,
+      name: entry.name.as_str().into(),
+      is_code: entry.is_code,
+    });
     let mut inside: Vec<Element> = Vec::new();
     inside.extend(entry.leading.map(|leading| place([leading]).into()));
     inside.push(named.into());
@@ -294,11 +308,7 @@ impl From<Entry> for Element {
       (_, _, true) => pointed_in_pane().into(),
       _ => Shade::Raised2.into(),
     };
-    let end = match entry.has_cross {
-      // Its symbol ends where other rows end, so what is around the symbol reaches into the padding.
-      true => Space::Sm.px() - (height::ROW - CROSS) / 2.0,
-      false => Space::Sm.px(),
-    };
+    let end = Space::Sm.px() - entry.reaches_into_padding;
     let gap = if entry.is_heading { Space::Xs } else { Space::Sm };
     let ground = entry.is_selected.then_some(Shade::Raised);
     let mut row: Element = match entry.on_click {
@@ -352,6 +362,9 @@ impl From<Entry> for Element {
     if let Some(id) = entry.id {
       row = row.id(id);
     }
+    if let Some(whole) = whole {
+      row = whole.of(row);
+    }
     if let Some(key) = entry.key {
       row = row.key(key);
     }
@@ -360,7 +373,11 @@ impl From<Entry> for Element {
 }
 
 fn named(entry: &Entry, of: Type) -> components::Row {
-  let name = cut(&entry.name, of).name();
+  let tip = match entry.whole {
+    Some(_) => Tip::Never,
+    None => Tip::WhenCut,
+  };
+  let name = cut(&entry.name, of).name().tip(tip);
   let name = if entry.is_quiet { name.color(Shade::Soft) } else { name };
   let detail = entry.detail.as_ref().map(|detail| {
     // In one text with the detail it would stand behind one that is read from right to left.
@@ -376,7 +393,7 @@ fn named(entry: &Entry, of: Type) -> components::Row {
       .flex_shrink(1.0)
       .shrink_order(1)
       .child(dot)
-      .child(cut(detail, Type::Label).detail())
+      .child(cut(detail, Type::Label).detail().tip(tip))
   });
   components::Row::new()
     .spacing(if entry.is_quiet { Space::Sm } else { Space::Xs })
@@ -431,7 +448,7 @@ pub fn help(label: &str) -> Button {
   plain(label).size(ButtonSize::Sm).state("help", true)
 }
 
-pub fn folding(words: &Words, id: &str, open: &Signal<bool>, first: usize, mut rows: Vec<Element>) -> Column {
+pub fn folding(ctx: &mut Ctx, id: &str, open: &Signal<bool>, first: usize, mut rows: Vec<Element>) -> Column {
   let hidden = rows.len().saturating_sub(first);
   let is_open = open.get();
   if !is_open {
@@ -441,10 +458,17 @@ pub fn folding(words: &Words, id: &str, open: &Signal<bool>, first: usize, mut r
   if hidden == 0 {
     return list;
   }
-  list.child(show_more(words, id, (!is_open).then_some(hidden), {
-    let open = open.clone();
-    move || open.set(!is_open)
-  }))
+  let (keys, open, own) = (Keys::of(ctx), open.clone(), id.to_owned());
+  list.child(show_more(
+    &Words::of(ctx),
+    id,
+    (!is_open).then_some(hidden),
+    move || {
+      if keys.presses().hears(&own) {
+        open.set(!is_open);
+      }
+    },
+  ))
 }
 
 pub fn show_more(

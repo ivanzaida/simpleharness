@@ -6,4 +6,20 @@ pub mod scene;
 pub mod screen;
 pub mod settings;
 pub mod stage;
+pub mod window;
 pub mod world;
+
+use std::sync::LazyLock;
+
+use lurq::app::App;
+use simpleharness::start::TEXTS;
+use simpleharness_ui::i18n::{self, Words};
+
+pub fn words() -> &'static Words {
+  static WORDS: LazyLock<Words> = LazyLock::new(|| {
+    let app = App::new();
+    i18n::install(&app, &[TEXTS]);
+    Words::of_app(&app)
+  });
+  &WORDS
+}

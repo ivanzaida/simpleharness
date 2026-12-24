@@ -1,1 +1,9 @@
-{}
+{
+  "dropped": "closed without an answer",
+  "lines": "What was said and done",
+  "lines_of_helper": "What the helper did",
+  "opening": "The chat is being opened",
+  "plan": "Plan",
+  "plan_done": "{{done}} of {{all}} done",
+  "printed": "What {{command}} printed"
+}

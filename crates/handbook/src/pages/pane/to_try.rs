@@ -18,7 +18,6 @@ use simpleharness_ui::pane::{Helper, Item, List, Picked, Pin, Task, halves};
 use simpleharness_ui::reply::{Pressed, Reply};
 use simpleharness_ui::step::{State, Word, step};
 use simpleharness_ui::theme::Space;
-use simpleharness_ui::words::count;
 
 use super::frame::{Frame, Title};
 use super::texts::{BUILDS, Edited, SERVES, STEPS, all_lines, fourteen};
@@ -70,7 +69,7 @@ impl Files {
     let title = Title {
       id,
       title: "Changes".to_owned(),
-      note: count(rows.len(), "file", "files"),
+      note: format!("{} files", rows.len()),
       lines: Some(all_lines(&rows)),
     };
     let list = List {

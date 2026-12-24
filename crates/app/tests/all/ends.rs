@@ -12,11 +12,12 @@ use simpleharness::desk::Desk;
 use simpleharness::known::{OpenChat, SignInTo};
 use simpleharness::place::Dialog;
 use simpleharness::story::Says;
-use simpleharness_link::agent::{Limit, Model};
-use simpleharness_link::chat::{Begun, Question, Reply, What};
+use simpleharness_link::agent::Limit;
+use simpleharness_link::chat::{Begun, Question, Reply};
 use simpleharness_link::messages::{Ask, Refusal, With};
 use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::settings::{Account, Change, Typed};
+use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Step};
 use simpleharness_ui::theme::Space;
@@ -56,6 +57,7 @@ fn page_while<'s>(stage: &'s Stage, size: (u32, u32), is_in_sight: &Signal<bool>
       });
     }
     Column::new()
+      .id("all-lines")
       .padding(Space::Lg)
       .spacing(Space::Sm)
       .with_children(own)
@@ -753,11 +755,7 @@ fn ends_a_limit_names_the_account_and_offers_the_next() {
   );
 
   let limits = |world: &mut World, accounts: &[&str]| {
-    let limits = accounts.iter().map(|account| Limit {
-      account: (*account).to_owned(),
-      model: None,
-      until: Some(time("2026-03-12 16:00")),
-    });
+    let limits = accounts.iter().map(|account| limit(account, None, "2026-03-12 16:00"));
     world.limits = limits.collect();
   };
   stage.change(|world| limits(world, &[PERSONAL, CLAUDE]));
@@ -783,11 +781,7 @@ fn ends_a_limit_names_the_account_and_offers_the_next() {
 #[test]
 fn ends_a_limit_goes_round_the_accounts_of_the_agent() {
   let mut world = scene::world_with(ended(&claude(), at_limit(Some("2026-03-16 09:00"))));
-  world.limits = vec![Limit {
-    account: CLAUDE.to_owned(),
-    model: Some("Opus".to_owned()),
-    until: Some(time("2026-03-16 09:00")),
-  }];
+  world.limits = vec![limit(CLAUDE, Some("Opus"), "2026-03-16 09:00")];
   let stage = Stage::with(world);
   let mut screen = page(&stage, SIZE);
   comes_to(&mut screen, &["Try again with Personal"]);
@@ -821,55 +815,44 @@ fn ends_a_limit_of_the_model_that_an_account_begins_with() {
     .accounts
     .iter_mut()
     .for_each(|account| account.model = None);
-  world.limits = vec![Limit {
-    account: CLAUDE.to_owned(),
-    model: Some("Opus".to_owned()),
-    until: Some(time("2026-03-16 09:00")),
-  }];
+  world.limits = vec![limit(CLAUDE, Some("Opus"), "2026-03-16 09:00")];
   let stage = Stage::with(world);
   let mut screen = page(&stage, SIZE);
   comes_to(&mut screen, &["Try again with Personal"]);
   assert!(screen.shows("is at its limit for Opus until Monday at 09:00."));
 }
 
-fn limits_of(world: &mut World, limits: &[(&str, &str, &str)]) {
-  let limits = limits.iter().map(|(account, model, until)| Limit {
-    account: (*account).to_owned(),
-    model: Some((*model).to_owned()),
+fn limit(account: &str, model: Option<&str>, until: &str) -> Limit {
+  Limit {
+    account: account.to_owned(),
+    model: model.map(str::to_owned),
+    ran_as: Vec::new(),
     until: Some(time(until)),
-  });
-  world.limits = limits.collect();
+  }
 }
 
+const MONDAY: &str = "2026-03-16 09:00";
+
 #[test]
-fn ends_a_limit_is_known_by_its_time_where_the_name_does_not_tell_the_model() {
-  const MONDAY: &str = "2026-03-16 09:00";
-  let listed = |(id, name): (&str, &str)| Model {
-    id: id.to_owned(),
-    name: name.to_owned(),
-    efforts: Vec::new(),
-    context_window: None,
-  };
-  for model in [None, Some("default")] {
+fn ends_a_limit_is_known_where_the_name_does_not_tell_the_model() {
+  const LATER: &str = "2026-03-17 12:00";
+  for (model, listed_as, ran_as) in [
+    (None, Some("Opus"), "opus"),
+    (Some("default"), Some("Opus"), "opus"),
+    (None, None, "default"),
+    (Some("default"), None, "default"),
+  ] {
     let by = Begun {
       model: model.map(str::to_owned),
       effort: None,
       ..claude()
     };
+    let opus = |account: &str, until: &str| Limit {
+      ran_as: vec![ran_as.to_owned()],
+      ..limit(account, Some("Opus"), until)
+    };
     let mut world = scene::world_with(ended(&by, at_limit(Some(MONDAY))));
-    for account in &mut world.settings.accounts {
-      (account.model, account.effort) = (None, None);
-    }
-    for account in [CLAUDE, PERSONAL] {
-      let models = [
-        ("default", "Default (recommended)"),
-        ("opus", "Opus"),
-        ("sonnet", "Sonnet"),
-      ];
-      let models = models.map(listed).to_vec();
-      world.models.insert(account.to_owned(), Ok(models));
-    }
-    limits_of(&mut world, &[(CLAUDE, "Opus", MONDAY)]);
+    scene::takes_default(&mut world, listed_as, vec![opus(CLAUDE, MONDAY)]);
     let stage = Stage::with(world);
     let mut screen = page(&stage, SIZE);
     comes_to(&mut screen, &["Try again with Personal"]);
@@ -892,17 +875,13 @@ fn ends_a_limit_is_known_by_its_time_where_the_name_does_not_tell_the_model() {
       comes_to(&mut screen, &[says]);
     }
 
-    let later = "2026-03-17 12:00";
-    let both = [(CLAUDE, "Opus", MONDAY), (PERSONAL, "Opus", later)];
-    stage.change(|world| limits_of(world, &both));
-    comes_to(&mut screen, &["Try again with Codex"]);
-    let other = [(CLAUDE, "Sonnet", MONDAY), (CLAUDE, "Opus", MONDAY)];
-    stage.change(|world| limits_of(world, &other));
-    comes_to(&mut screen, &["Try again with Personal"]);
-    assert_eq!(says(&screen, &end), format!("{why} Try again with Personal"));
-    stage.change(|world| limits_of(world, &[(CLAUDE, "Opus", later)]));
+    let has = |limits: &[Limit]| stage.change(|world| world.limits = limits.to_vec());
+    has(&[limit(CLAUDE, Some("Sonnet"), MONDAY)]);
     comes_to(&mut screen, &["Try again"]);
-    stage.change(|world| limits_of(world, &both));
+    assert!(!screen.shows("for Sonnet"), "it did not run with that one");
+    has(&[limit(CLAUDE, None, LATER), opus(CLAUDE, MONDAY)]);
+    comes_to(&mut screen, &["Try again with Personal"]);
+    has(&[opus(CLAUDE, MONDAY), opus(PERSONAL, LATER)]);
     comes_to(&mut screen, &["Try again with Codex"]);
     press(&mut screen, "try-again-");
     let asked = tries(&stage);
@@ -913,13 +892,51 @@ fn ends_a_limit_is_known_by_its_time_where_the_name_does_not_tell_the_model() {
 
 #[test]
 fn ends_a_limit_of_one_model_is_not_said_of_another() {
-  let mut world = scene::world_with(ended(&claude(), at_limit(Some("2026-03-16 09:00"))));
-  let monday = "2026-03-16 09:00";
-  limits_of(&mut world, &[(CLAUDE, "Opus", monday), (CLAUDE, "Sonnet", monday)]);
+  let mut world = scene::world_with(ended(&claude(), at_limit(Some(MONDAY))));
+  world.limits = ["Opus", "Sonnet"]
+    .map(|model| limit(CLAUDE, Some(model), MONDAY))
+    .into();
   let stage = Stage::with(world);
   let mut screen = page(&stage, SIZE);
   comes_to(&mut screen, &["Try again with Personal"]);
   assert!(screen.shows("is at its limit for Opus until Monday at 09:00."));
+}
+
+#[test]
+fn ends_a_limit_is_that_of_the_model_which_the_end_names() {
+  let by = Begun {
+    model: None,
+    ..claude()
+  };
+  let how = |told: Told| {
+    let until = Some(time(MONDAY));
+    Ended::Failed(Failure {
+      kind: FailureKind::AtLimit { until },
+      told: told.whole(),
+    })
+  };
+  let both = [scene::opus_is_used_up("default"), limit(CLAUDE, Some("Sonnet"), MONDAY)];
+  let of_opus = told!("agent.model_at_limit", agent = "Claude Code", model = "Opus");
+  let mut world = scene::world_with(ended(&by, how(of_opus)));
+  scene::takes_default(&mut world, None, both.to_vec());
+  let stage = Stage::with(world);
+  let mut screen = page(&stage, SIZE);
+  comes_to(&mut screen, &["Try again with Personal"]);
+  let end = only(&screen, "end-");
+  let why = "The Claude Code account Work is at its limit for Opus until Monday at 09:00.";
+  assert_eq!(says(&screen, &end), format!("{why} Try again with Personal"));
+
+  stage.change(|world| world.limits = both[1..].to_vec());
+  comes_to(&mut screen, &["Try again"]);
+  assert_eq!(says(&screen, &end), format!("{why} Try again"));
+
+  let of_all = told!("agent.at_limit", agent = "Claude Code");
+  let mut world = scene::world_with(ended(&by, how(of_all)));
+  world.limits = both.to_vec();
+  let stage = Stage::with(world);
+  let screen = page(&stage, SIZE);
+  let why = "The Claude Code account Work is at its limit until Monday at 09:00.";
+  assert!(says(&screen, &only(&screen, "end-")).starts_with(why));
 }
 
 #[test]
@@ -1008,7 +1025,7 @@ fn ends_try_again_is_busy_until_the_next_turn_begins() {
 
 fn refused(chat: &OpenChat) -> Option<String> {
   let refused = chat.refused.get_untracked();
-  refused.map(|refusal| refusal.told.sentence)
+  refused.map(|refused| refused.refusal.told.sentence)
 }
 
 #[test]
@@ -1214,21 +1231,22 @@ fn ends_hold_long_and_strange_words() {
   let stage = Stage::with(world);
   let mut screen = page(&stage, (440, 1600));
   screen.until("the next account is offered", |screen| {
-    let again = only(screen, "try-again-");
-    screen.label(&again).starts_with("Try again with Work Zeitplan")
+    let again = ids(screen, "try-again-");
+    let mut labels = again.iter().map(|again| screen.label(again));
+    labels.any(|label| label.starts_with("Try again with Work Zeitplan"))
   });
   for line in ["plan-3".to_owned(), only(&screen, "answers-")] {
     screen.click(&line);
   }
   screen.settle();
   assert!(screen.shows(&whole));
-  let out = screen.sticks_out_of("");
+  let out = screen.sticks_out_of("all-lines");
   assert!(out.is_empty(), "{out:#?}");
   let end = only(&screen, "end-");
   let out = screen.sticks_out_of(&end);
   assert!(out.is_empty(), "{out:#?}");
   let height = screen.bounds(&end).height;
-  assert!(height < 600.0, "there is no room to read the reason: {height}");
+  assert!(height < 300.0, "there is no room to read the reason: {height}");
   screen.picture("ends-long");
 
   let mut world = scene::world_with(ended(&codex(), Ended::Stopped));
@@ -1282,117 +1300,14 @@ fn ends_render_only_with_what_they_show() {
   assert_eq!(of_own(opens), [("PlanLine", 1)]);
 }
 
-fn begins(chat: &mut Conversation, said: &str, by: &Begun) {
-  chat.wait(35);
-  chat.said(said);
-  chat.begins(by);
-}
-
-fn loses_the_last_row(by: &Begun) -> Conversation {
-  let mut chat = csv(Far::Found);
-  for entry in &mut chat.entries {
-    if let What::Begun(own) = &mut entry.what {
-      *own = by.clone();
-    }
-  }
-  scene::changes_the_loop(&mut chat);
-  let steps = [
-    ("Find out why the last row is lost", "completed"),
-    ("Fix it", "completed"),
-    ("Add tests for files with and without a last line end", "in_progress"),
-    ("Run the tests", "pending"),
-  ];
-  let steps = steps.map(|(step, status)| (step.to_owned(), status));
-  chat.uses("p1", "update_plan", plan(&steps), PLAN);
-  chat
-}
-
-fn fixes_that(done: usize) -> Conversation {
-  let mut chat = csv(Far::Passed);
-  begins(&mut chat, "Fix that as well.", &codex());
-  chat.text("That can go several ways, and it changes what your users see.");
-  asks(&mut chat, "q1", picked());
-  chat.text("Thanks. I’ll look at how the import reports errors today, then say what I’d change.");
-  if done == 0 {
-    return chat;
-  }
-  chat.text(
-    "I’d skip blank lines, write each one to import.log with its file and line, and cover your three cases. That touches \
-     four files. Shall I?",
-  );
-  chat.ends(Ended::Done);
-  begins(&mut chat, "Yes, go ahead.", &codex());
-  let steps = [
-    "Skip blank lines",
-    "Write each one to import.log with its file and line",
-    "Add tests for your three cases",
-    "Run the tests for CSV files",
-    "Say in the README where the log is",
-  ];
-  let steps = steps.into_iter().enumerate().map(|(at, step)| {
-    let status = match at {
-      at if at < done => "completed",
-      at if at == done => "in_progress",
-      _ => "pending",
-    };
-    (step.to_owned(), status)
-  });
-  chat.uses("p1", "update_plan", plan(&steps.collect::<Vec<_>>()), PLAN);
-  chat
-}
-
-fn looks(mut chat: Conversation, name: &str, is_there: impl Fn(&mut Screen<'_>) -> bool) {
+#[test]
+fn ends_a_stopped_turn_with_the_name_of_who_was_stopped() {
+  let mut chat = csv(Far::Runs);
+  chat.ends(Ended::Stopped);
   chat.ends_at(now());
   let stage = stage_with(chat);
   let mut screen = page(&stage, (752, 260));
-  screen.until(&format!("{name} is there"), is_there);
+  screen.awaits("You stopped Codex here.");
   screen.settle();
-  screen.picture(name);
-}
-
-#[test]
-fn ends_look_as_drawn() {
-  looks(fixes_that(1), "plan-working", |screen| screen.shows("1 of 5 done"));
-
-  let mut chat = fixes_that(5);
-  chat.text(
-    "Blank lines are skipped now, and import.log says which line of which file it was. The six tests for CSV files pass; \
-     I haven’t run the others.",
-  );
-  chat.ends(Ended::Done);
-  looks(chat, "plan-done", |screen| screen.shows("5 of 5 done"));
-
-  looks(fixes_that(0), "question-answered", |screen| {
-    screen.shows("Not answered")
-  });
-
-  let mut chat = loses_the_last_row(&claude());
-  let at = chat.at + 8_000;
-  chat.step(Step::Retry {
-    attempt: 3,
-    of: Some(10),
-    at,
-  });
-  looks(chat, "model-not-answering", |screen| {
-    screen.shows("Trying again in 8 s")
-  });
-
-  let mut chat = loses_the_last_row(&claude());
-  chat.ends(failed(
-    FailureKind::Other,
-    "Claude Code gave up: API Error: Repeated 529 Overloaded errors.",
-  ));
-  looks(chat, "turn-failed", |screen| screen.shows("gave up"));
-
-  let mut chat = loses_the_last_row(&of(&claude(), PERSONAL));
-  chat.ends(at_limit(Some("2026-03-12 16:00")));
-  looks(chat, "turn-at-the-limit", |screen| screen.shows("Try again with Work"));
-
-  let mut chat = csv(Far::Runs);
-  chat.ends(Ended::Interrupted);
-  looks(chat, "turn-interrupted", |screen| screen.shows("Interrupted"));
-
-  let mut chat = csv(Far::Runs);
-  chat.ends(Ended::Stopped);
-  looks(chat, "turn-stopped", |screen| screen.shows("You stopped Codex here."));
+  screen.picture("turn-stopped");
 }

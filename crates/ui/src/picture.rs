@@ -21,6 +21,8 @@ use simpleharness_link::visible::written_out;
 pub use self::over::{Large, over};
 use crate::controls::{focus, icon_button, spinner, symbol, tip};
 use crate::i18n::Words;
+use crate::keys::Keys;
+use crate::presses::Presses;
 use crate::signals::set;
 use crate::theme::{NOT_NOW, Radius, Shade, Space, Type, icon};
 
@@ -206,7 +208,7 @@ impl Component for InChat {
       Got::There(image) => match self.sharp(image, picture.whose) {
         ImageLoadState::Loading => waits(&words, picture.whose),
         ImageLoadState::Failed(_) => cannot_be_shown(&words),
-        ImageLoadState::Ready(pixels) => Element::from(stands(&picture, pixels)),
+        ImageLoadState::Ready(pixels) => Element::from(stands(&picture, pixels, Keys::of(ctx).presses())),
       },
     };
     shown.id(picture.id)
@@ -228,7 +230,7 @@ impl InChat {
   }
 }
 
-fn stands(picture: &Picture, pixels: ImageData) -> components::Button {
+fn stands(picture: &Picture, pixels: ImageData, presses: &Presses) -> components::Button {
   let place = Place::of(size(&pixels), picture.whose);
   let on_open = picture.on_open.clone();
   framed(pixels, place.fit, place.begins)
@@ -241,7 +243,7 @@ fn stands(picture: &Picture, pixels: ImageData) -> components::Button {
     .tab_index(0)
     .describe("a11y_role", "button")
     .describe("a11y_name", &*written_out(&picture.label))
-    .on_click(move |_| on_open())
+    .on_click(presses.once(&picture.id, move || on_open()))
 }
 
 /// lurq draws the edge of a node below its own picture.

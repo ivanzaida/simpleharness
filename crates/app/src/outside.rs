@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use futures_util::future::BoxFuture;
 use lurq::app::window::WindowHandle;
 use lurq::files::{DroppedFile, FileDialog};
+use simpleharness_ui::i18n::Words;
 use url::Url;
 use windows_sys::Win32::Foundation::RECT;
 use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
@@ -17,7 +18,7 @@ pub trait Outside: Send + Sync + 'static {
 
   fn folder(&self, title: &str, window: &WindowHandle) -> BoxFuture<'static, Option<PathBuf>>;
 
-  fn pictures(&self, window: &WindowHandle) -> BoxFuture<'static, Vec<DroppedFile>>;
+  fn pictures(&self, words: &Words, window: &WindowHandle) -> BoxFuture<'static, Vec<DroppedFile>>;
 
   fn is_on_a_screen(&self, place: &WindowPlace) -> bool;
 }
@@ -37,8 +38,10 @@ impl Outside for System {
     Box::pin(FileDialog::new().title(title).pick_folder(window))
   }
 
-  fn pictures(&self, window: &WindowHandle) -> BoxFuture<'static, Vec<DroppedFile>> {
-    let dialog = FileDialog::new().title("Choose pictures").filter("Pictures", &PICTURES);
+  fn pictures(&self, words: &Words, window: &WindowHandle) -> BoxFuture<'static, Vec<DroppedFile>> {
+    let dialog = FileDialog::new()
+      .title(&words.t("outside.choose_pictures"))
+      .filter(&words.t("outside.pictures"), &PICTURES);
     Box::pin(dialog.multiple(true).pick(window))
   }
 

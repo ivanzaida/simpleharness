@@ -9,8 +9,9 @@ use simpleharness_ui::agent_menu::{trouble, waiting};
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Line, item};
+use simpleharness_ui::words::in_one_line;
 
-use crate::chat::models::choice::{Limits, back, in_one_line};
+use crate::chat::models::choice::back;
 use crate::desk::Desk;
 use crate::known::{Known, Mend, Said, SignInTo, SigningIn};
 
@@ -92,7 +93,7 @@ pub struct AccountLine {
   pub works: bool,
 }
 
-pub fn account_line(ctx: &Ctx, desk: &Desk, limits: &Limits, account: &Account) -> AccountLine {
+pub fn account_line(ctx: &Ctx, desk: &Desk, account: &Account) -> AccountLine {
   let words = Words::of(ctx);
   let line = item(&in_one_line(&account.name));
   if let Some(mend) = mend(&desk.known, &account.id) {
@@ -107,7 +108,7 @@ pub fn account_line(ctx: &Ctx, desk: &Desk, limits: &Limits, account: &Account) 
       works: false,
     };
   }
-  let line = match limits.of_account(&account.id) {
+  let line = match desk.known.limit(&account.id, None) {
     Some(limit) => line.quiet().detail(&back(&words, &desk.clock, &limit)),
     None => line,
   };

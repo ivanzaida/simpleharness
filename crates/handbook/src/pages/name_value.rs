@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use simpleharness_ui::controls::{CODE, field};
 use simpleharness_ui::name_value::{NameAndValue, Pair, Pairs, Press, Secret, Value, line, more};
@@ -113,6 +113,7 @@ fn lists() -> Shown {
       .map(|begins| one(Begins { is_busy, ..begins }))
       .collect(),
     is_busy,
+    adds: ElementRef::new(),
     on_add: Arc::new(|| {}),
   };
   component("name_value::Pairs")
@@ -274,6 +275,8 @@ impl Component for Kept {
       wrong_value: begins.wrong_value.map(str::to_owned),
       is_busy: begins.is_busy,
       takes_focus: false,
+      times_led_to_value: 0,
+      removes: ElementRef::new(),
       on_press: self.on_press.clone(),
     }
   }

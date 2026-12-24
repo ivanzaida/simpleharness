@@ -8,6 +8,7 @@ use simpleharness_link::chat::{Question, Reply, What};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::question::{Choice, Who};
 use simpleharness_link::turn::{Ended, ToolCall};
+use simpleharness_ui::i18n::{self, Texts};
 
 use crate::support::conversation::{Conversation, helper, who};
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far, PARSER};
@@ -281,6 +282,44 @@ fn approvals_have_words_for_everything_that_is_needed() {
     let shown = format!("{asks:?}");
     assert_eq!(says(&mut screen, asks), expected, "{shown}");
   }
+}
+
+#[test]
+fn approvals_lead_to_the_change_wherever_a_language_names_the_files() {
+  const GERMAN: Texts = Texts {
+    language: "de",
+    json_by_file: &[(
+      "approvals",
+      r#"{
+        "edit_files": "{{files}} ändern",
+        "files": { "one": "{{count}} Datei", "other": "{{count}} Dateien" },
+        "list_resources": "{{resources}} auflisten",
+        "resources": "die Ressourcen von {{server}}"
+      }"#,
+    )],
+  };
+  let stage = stage();
+  let mut screen = opened(&stage);
+  i18n::fall_back_on_english(screen.app(), |_| {});
+  i18n::add(screen.app(), &GERMAN);
+  i18n::speak(screen.app(), GERMAN.language);
+  let resources = Need::ServerResource {
+    server: "GitHub".to_owned(),
+    uri: None,
+  };
+  assert_eq!(
+    says(&mut screen, asks("list_mcp_resources", [resources])),
+    "die Ressourcen von GitHub auflisten"
+  );
+
+  let question = asked(&mut screen, edit([file("src/a.rs"), file("src/b.rs")]));
+  screen.desk.side.close(&Pane::Proposed { question });
+  screen.settle();
+  assert_eq!(screen.text("approval-body"), "2 Dateien ändern");
+  assert_eq!(screen.text("approval-link-0"), "2 Dateien");
+  screen.click("approval-link-0");
+  screen.settle();
+  assert!(shows_change(&screen, question));
 }
 
 #[test]
@@ -1023,23 +1062,6 @@ fn approvals_render_only_when_their_own_question_changes() {
   assert_eq!(own, [0; 3], "{all:?}");
 }
 
-fn is_drawn(name: &str, said: &str, answers: &str, approval: Approval) {
-  let mut chat = scene::csv(Far::Passed);
-  chat.wait(20);
-  chat.said(said);
-  chat.begins(&scene::codex());
-  chat.wait(4);
-  chat.text(answers);
-  chat.asks(who("Codex"), Question::Approval(approval));
-  let stage = Stage::with(scene::world_with(ends_now(chat)));
-  let mut screen = opened(&stage);
-  screen.awaits_id("approval");
-  is_seen(&mut screen);
-  screen.click("approval-offers");
-  screen.awaits_id("approval-once");
-  screen.picture(name);
-}
-
 fn ends_now(mut chat: Conversation) -> Conversation {
   chat.ends_at(scene::now());
   chat
@@ -1051,96 +1073,6 @@ fn approvals_stand_as_in_approval_needed() {
   let mut screen = opened(&stage);
   screen.awaits_id("approval");
   assert_eq!(screen.text("approval-body"), "Run cargo test --test csv_rows");
-  screen.picture("approval-needed");
-}
-
-#[test]
-fn approvals_stand_as_in_approval_long_command() {
-  let checks =
-    "cargo fmt --check\n&& cargo clippy --all-targets --all-features -- -D warnings\n&& cargo test --workspace";
-  is_drawn(
-    "approval-long-command",
-    "Check everything before I commit.",
-    "I’ll check formatting, lints and all the tests in one go.",
-    command(checks),
-  );
-}
-
-#[test]
-fn approvals_stand_as_in_approval_other_folder() {
-  let path = r"E:\code\ferry-archive\winter-2019.csv".to_owned();
-  let read = Need::Read {
-    path: path.clone(),
-    outside: true,
-    special: None,
-  };
-  let approval = Approval {
-    offers: vec![Offer::File(path), Offer::Folder(r"E:\code\ferry-archive".to_owned())],
-    ..asks("read_file", [read])
-  };
-  is_drawn(
-    "approval-other-folder",
-    "Compare this winter with 2019.",
-    "The old timetables are in another folder. I’ll read the one from winter 2019 first.",
-    approval,
-  );
-}
-
-#[test]
-fn approvals_stand_as_in_approval_server_tool() {
-  let call = ToolCall {
-    id: "x5".to_owned(),
-    tool: "GitHub__create_issue".to_owned(),
-    arguments: json!({
-      "owner": "example",
-      "repo": "ferry-times",
-      "title": "Import stops at a blank line",
-      "body": "A blank line inside a CSV file goes to parse_row,\nwhich rejects it and stops the whole import.",
-    }),
-  };
-  let Question::Approval(approval) = scene::calls_a_server(call, "GitHub", "create_issue") else {
-    unreachable!("a tool of a server asks for an approval");
-  };
-  is_drawn(
-    "approval-server-tool",
-    "Open a GitHub issue for the blank line.",
-    "I’ll open one in example/ferry-times.",
-    approval,
-  );
-}
-
-#[test]
-fn approvals_stand_as_in_approval_web_page() {
-  let page = Need::Page {
-    url: "https://www.rfc-editor.org/rfc/rfc4180.html".parse().unwrap(),
-  };
-  let approval = Approval {
-    offers: vec![Offer::Site("www.rfc-editor.org".to_owned())],
-    ..asks("web_fetch", [page])
-  };
-  is_drawn(
-    "approval-web-page",
-    "What does the CSV standard say about blank lines?",
-    "The format is written down in RFC 4180. I’ll read it.",
-    approval,
-  );
-}
-
-#[test]
-fn approvals_stand_as_in_approval_web_search() {
-  let search = Need::Search {
-    query: "csv reader blank line inside file site:docs.python.org".to_owned(),
-  };
-  let approval = Approval {
-    offers: vec![Offer::Tool("web_search".to_owned())],
-    ..asks("web_search", [search])
-  };
-  is_drawn(
-    "approval-web-search",
-    "How do other programs treat a blank line?",
-    "I’ll look for what the usual CSV readers do.",
-    approval,
-  );
 }
 
 #[test]
@@ -1151,14 +1083,11 @@ fn approvals_stand_as_in_approval_edit() {
   let mut screen = opened(&stage);
   screen.awaits_id("approval");
   assert!(shows_change(&screen, question));
-  screen.desk.side.shown().set(Some(Proposal {
-    question,
-    lines: Lines { added: 1, removed: 1 },
-    cut: false,
-  }));
+  screen.until("the pane says that the change is seen", |screen| {
+    let shown = screen.desk.side.shown().get_untracked();
+    shown.is_some_and(|shown| shown.question == question)
+  });
   screen.settle();
   assert_eq!(screen.text("approval-body"), "Edit csv.rs +1 −1");
-  is_seen(&mut screen);
   assert_eq!(screen.desk.places.now().get_untracked(), Place::Chat(CSV));
-  screen.picture("approval-edit");
 }

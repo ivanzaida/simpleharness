@@ -1,0 +1,8 @@
+{
+  "runs": {
+    "one": "{{count}} command",
+    "other": "{{count}} commands"
+  },
+  "waits": "waits for you",
+  "works": "working"
+}

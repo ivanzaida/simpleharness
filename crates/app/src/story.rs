@@ -4,6 +4,7 @@ mod helpers;
 mod lines;
 mod plan;
 mod steps;
+mod words;
 
 use std::fmt;
 use std::sync::Arc;
@@ -92,11 +93,18 @@ pub enum Says {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
   pub state: State,
-  pub did: String,
-  pub about: Vec<Word>,
+  pub did: Did,
   pub lines: Option<Lines>,
-  pub result: Option<String>,
+  pub result: Vec<Outcome>,
   pub opens: Opens,
+}
+
+/// Texts are read only when a step is drawn, for it is made in what lurq wakes while nobody can read one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Did {
+  pub key: &'static str,
+  pub key_of_helper: &'static str,
+  pub places: Vec<(&'static str, Word)>,
 }
 
 /// Characters that hide something are written out in it already.
@@ -105,6 +113,23 @@ pub enum Word {
   Plain(String),
   Code(String),
   Link { name: String, opens: Pane },
+  Task { number: String },
+  Text { key: &'static str },
+  Counts(Vec<(&'static str, usize)>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+  Denied,
+  Failed,
+  Stopped,
+  BrokeOff,
+  InBackground,
+  GoesOnInBackground,
+  LeavesRunning,
+  TestsPassed(usize),
+  TestsFailed(usize),
+  Exit { code: i32 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

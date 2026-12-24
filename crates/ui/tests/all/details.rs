@@ -231,6 +231,56 @@ fn details_are_used_with_the_keyboard() {
 }
 
 #[test]
+fn details_move_no_row_while_somebody_is_in_the_card() {
+  let pressed = Pressed::new();
+  let running = State::Running { since: now() };
+  let begin = [1, 2, 3, 4].map(|number| (number, running));
+  let end = [(2, running), (3, running), (4, running), (1, done(MINUTE))];
+  let shown = Signal::new(begin.to_vec());
+  let is_open = Signal::new(false);
+  let mut screen = {
+    let (shown, pressed) = (shown.clone(), pressed.clone());
+    Screen::of((WIDE, 600), move |_| {
+      let all = shown.get().into_iter();
+      let helping = all.clone().map(|(number, state)| helper(number, "a part", state));
+      let running = all.map(|(number, state)| task(number, "npm run dev", state));
+      Column::new()
+        .child(helpers(&pressed, helping.collect(), &is_open))
+        .child(tasks(&pressed, running.collect()))
+        .into()
+    })
+  };
+  let shows = |screen: &mut Screen, now: &[(u32, State)]| {
+    shown.set(now.to_vec());
+    screen.settle();
+  };
+  for (card, heading) in [("helper", "helpers"), ("task", "tasks")] {
+    let id = |number: u32| format!("{card}-{number}");
+    let rows = |screen: &Screen| screen.ids(&format!("{card}-"));
+    let (before, after) = ([1, 2, 3].map(id), [2, 3, 4].map(id));
+
+    shows(&mut screen, &begin);
+    screen.click(heading);
+    while screen.focus() != Some(id(1)) {
+      screen.key("Tab");
+    }
+    shows(&mut screen, &end);
+    assert_eq!(rows(&screen), before);
+    assert_eq!(screen.focus(), Some(id(1)));
+    screen.key("Shift+Tab");
+    screen.settle();
+    assert_eq!(rows(&screen), after, "nobody is in it any more");
+
+    shows(&mut screen, &begin);
+    screen.hover(&id(1));
+    shows(&mut screen, &end);
+    assert_eq!(rows(&screen), before);
+    screen.hover(heading);
+    assert_eq!(rows(&screen), after);
+  }
+}
+
+#[test]
 fn details_name_the_instructions_or_offer_to_add_them() {
   let pressed = Pressed::new();
   let with = |instructions: Option<&[&str]>| Environment {
@@ -283,7 +333,7 @@ fn details_show_all_of_a_long_command() {
   let command = format!("cargo test{} --test arrivals", " --test csv_rows".repeat(240));
   let card = tasks(&Pressed::new(), vec![task(1, &command, done(1000))]);
   let mut screen = alone(card);
-  assert_eq!(says(&screen, "task-1"), "cargo test --test csv_… 1 s");
+  assert_eq!(says(&screen, "task-1"), format!("{}… 1 s", &command[..600]));
   screen.hover("task-1");
   screen.wait(REST);
   screen.wait(REST);
@@ -409,7 +459,7 @@ fn details_say_how_long_and_how_it_ended() {
 #[test]
 fn details_help_a_server() {
   let pressed = Pressed::new();
-  let why = "`npx` could not be started: the network is not reachable.";
+  let why = "There is no folder Is it `here` or `there`.";
   let card = servers(
     &pressed,
     &[
@@ -424,10 +474,7 @@ fn details_help_a_server() {
   assert_eq!(says(&screen, "server-Linear"), "L Linear Cancel");
   assert_eq!(says(&screen, "server-Linear-says"), "Waiting for your browser");
   assert_eq!(says(&screen, "server-Postgres"), "P Postgres Reconnect");
-  assert_eq!(
-    says(&screen, "server-Postgres-says"),
-    "npx could not be started: the network is not reachable."
-  );
+  assert_eq!(says(&screen, "server-Postgres-says"), why);
   assert!(!screen.is_there("server-Figma-says"));
   assert_eq!(says(&screen, "more-servers"), "Show more · 1");
   for (id, press) in [
@@ -438,12 +485,22 @@ fn details_help_a_server() {
     assert_eq!(pressed.take(), [press], "{id}");
   }
   let (row, help) = (screen.bounds("server-Figma"), screen.bounds("sign-in-Figma"));
+  let word = screen.bounds("sign-in-Figma-label");
   assert_eq!(
     row.x + row.width - 8.0,
-    help.x + help.width,
+    word.x + word.width,
     "it ends where a note does"
   );
   assert_eq!(help.height, row.height, "one can hit it");
+  assert_eq!(
+    (word.x - help.x, help.x + help.width - word.x - word.width),
+    (8.0, 8.0),
+    "the ring of the focus does not touch the word"
+  );
+  while screen.focus().as_deref() != Some("sign-in-Figma") {
+    screen.key("Tab");
+  }
+  screen.picture("details-help-in-focus");
 }
 
 #[test]
@@ -589,7 +646,7 @@ fn details_keep_their_measures_with_names_of_any_length() {
   let sign_in = format!("sign-in-{}", "figma".repeat(30));
   assert_eq!(says(&screen, &sign_in), "Sign in");
   let (row, help) = (screen.bounds("project-folder"), screen.bounds(&sign_in));
-  assert_eq!(help.x + help.width, row.x + row.width - 8.0);
+  assert_eq!(help.x + help.width, row.x + row.width);
   assert!(says(&screen, "task-1").ends_with("1 min"));
   screen.picture("details-long-names");
   screen.hover("branch");

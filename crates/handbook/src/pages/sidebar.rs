@@ -103,7 +103,7 @@ static OLD: [Project; 2] = [
     name: "ferry-times",
     chats: &[
       ("Summer timetable of 2024", None, "3w"),
-      ("First try at a map", None, "9w"),
+      ("First try at a map", None, "2mo"),
     ],
   },
   Project {
@@ -356,7 +356,7 @@ impl Component for OfProject {
     }
     let heading = ProjectRow {
       id: format!("{list}-{}", project.name).into(),
-      name: project.name.to_owned(),
+      folder: format!(r"E:\code\{}", project.name),
       folded: is_folded.then_some((project.chats.len(), urgent)),
       buttons,
       on_click: Arc::new(move || set(&folds, !is_folded)),

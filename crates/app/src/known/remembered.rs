@@ -277,7 +277,7 @@ async fn save_now(known: Weak<Inner>) {
   match asked.await {
     Ok(_) => *saved = kept,
     Err(No::Lost(_)) => {}
-    Err(no) => tracing::warn!("what is remembered was not saved: {}", no.refusal().told.sentence),
+    Err(no) => tracing::warn!("what is remembered was not saved: {}", no.refusal().told),
   }
 }
 

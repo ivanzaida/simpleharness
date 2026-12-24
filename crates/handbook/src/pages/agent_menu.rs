@@ -6,8 +6,8 @@ use lurq::core::{ElementRef, Signal};
 use lurq::node::{Element, FocusGroup};
 use lurq::ui::{Button, MenuItem, MenuKeys};
 use simpleharness_ui::agent_menu::{
-  Model, Typing, account_on_top, accounts, accounts_on_top, agents, efforts, model, models, name_field, trouble,
-  typed_effort, waiting,
+  AfterEnter, Model, Typing, account_on_top, accounts, accounts_on_top, agents, efforts, model, models, name_field,
+  trouble, typed_effort, waiting,
 };
 use simpleharness_ui::controls::{menu_button, quiet};
 use simpleharness_ui::menu::{Handle, Line, Menu, item, note};
@@ -253,7 +253,10 @@ impl Component for Effort {
 
 fn line(ctx: &mut Ctx, typing: &Typing, effort: &Signal<Option<String>>) -> MenuItem {
   let saves = effort.clone();
-  typed_effort(ctx, typing, effort.get().as_deref(), move |typed| set(&saves, typed))
+  let effort = effort.get();
+  typed_effort(ctx, typing, effort.as_deref(), AfterEnter::MenuCloses, move |typed| {
+    set(&saves, typed);
+  })
 }
 
 const AGENTS: [&str; 3] = ["Codex", "DeepSeek", "OpenRouter"];
@@ -300,7 +303,9 @@ impl Component for AgentMenu {
           .items(AGENTS.map(|agent| self.leads_to(agent)))
       }
     };
-    let button = self.handle.on(agent_picker("Claude Code", "Opus 5.6 High"));
+    let button = self
+      .handle
+      .on(agent_picker("Claude Code", "Opus 5.6 High", self.handle.is_open()));
     Column::new().child(button.id("agent-menu").mount(ctx)).child(menu)
   }
 }

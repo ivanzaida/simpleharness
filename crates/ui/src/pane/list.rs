@@ -1,21 +1,24 @@
 mod listed;
+mod places;
 
 use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{ElementRef, Ref, Signal};
+use lurq::core::{Ref, Signal};
 use lurq::layout::layout_kind::{Justify, ScrollState};
 use lurq::node::Element;
 use lurq::node::padding::Padding;
 use lurq::ui::Length;
 
 pub(crate) use self::listed::Listed;
+pub(crate) use self::places::Places;
 use super::ALL;
 use super::item::{Item, Room};
 use crate::controls::scroll;
 use crate::i18n::Words;
+use crate::keys::Keys;
 use crate::rows::show_more;
 use crate::signals::set;
 use crate::theme::{Space, height};
@@ -98,40 +101,13 @@ struct ListView<T: Item> {
   is_open: Ref<bool>,
   scroll: ScrollState,
   choice: Ref<Choice<T::Key>>,
-  rows: ElementRef,
-  has_pointer: Signal<bool>,
-  order: Ref<Vec<T::Key>>,
+  places: Places<T::Key>,
   /// What the app has given last. The rows have one that stays the same, or each would render with the list.
   tells: Ref<OnPress<T::Key>>,
   on_press: OnPress<T::Key>,
 }
 
 impl<T: Item> ListView<T> {
-  /// In the place of a row that moved away the next press would meet the "Stop" of another one, and a row that is folded away
-  /// takes the focus with it.
-  fn in_their_places(&self, items: Arc<[T]>) -> Arc<[T]> {
-    let before = self.order.get();
-    if !T::CAN_BE_STOPPED || items.iter().map(Item::key).eq(before.iter().cloned()) {
-      return items;
-    }
-    let shown = match self.is_in_use() {
-      true => {
-        let place = |item: &T| before.iter().position(|key| *key == item.key());
-        let mut kept = items.to_vec();
-        kept.sort_by_cached_key(|item| place(item).unwrap_or(before.len()));
-        kept.into()
-      }
-      false => items,
-    };
-    self.order.set(shown.iter().map(Item::key).collect());
-    shown
-  }
-
-  /// A focus that came with a press of the mouse does not count: it stays on the chosen row for as long as one reads.
-  fn is_in_use(&self) -> bool {
-    self.has_pointer.get() || self.rows.focus_visible_within()
-  }
-
   fn number_of(&self, chosen: Option<&T::Key>) -> u64 {
     self.choice.update(|choice| {
       if choice.of.as_ref() != chosen {
@@ -194,9 +170,7 @@ impl<T: Item> Component for ListView<T> {
         of: None,
         was_scrolled_to: false,
       }),
-      rows: ElementRef::new(),
-      has_pointer: Signal::new(false),
-      order: ctx.create_ref(Vec::new()),
+      places: Places::new(),
       tells,
       on_press,
     }
@@ -210,7 +184,7 @@ impl<T: Item> Component for ListView<T> {
     } = ctx.props::<Shown<T>>().clone();
     self.tells.set(list.on_press);
     let chosen = list.chosen.as_ref();
-    let items = self.in_their_places(list.items);
+    let items = self.places.hold(list.items);
     let at = chosen.and_then(|chosen| items.iter().position(|item| item.key() == *chosen));
     let hidden = match list.is_whole {
       true => 0,
@@ -237,14 +211,15 @@ impl<T: Item> Component for ListView<T> {
       on_press: self.on_press.clone(),
     });
     let more = (hidden > 0).then(|| {
-      let left = self.left.clone();
-      let id = format!("more-{}", list.id);
-      let more = show_more(&Words::of(ctx), &id, (!is_open).then_some(hidden), move || {
+      let (left, keys, id) = (self.left.clone(), Keys::of(ctx), format!("more-{}", list.id));
+      let more = show_more(&Words::of(ctx), &id.clone(), (!is_open).then_some(hidden), move || {
         let next = match is_open {
           true => Left::Folded { choice },
           false => Left::Open,
         };
-        left.set(Some(next));
+        if keys.presses().hears(&id) {
+          left.set(Some(next));
+        }
       });
       // Without a key it is another one after the rows that came before it, and the focus is gone.
       Column::new()
@@ -253,21 +228,16 @@ impl<T: Item> Component for ListView<T> {
         .justify(Justify::Center)
         .child(more)
     });
-    let has_pointer = |is_there| {
-      let has_pointer = self.has_pointer.clone();
-      move || set(&has_pointer, is_there)
-    };
     let rows = Column::new()
       .width(ALL)
       .spacing(Space::Xxs)
       .padding(Padding::horizontal(Space::Sm).bottom(Space::Sm))
       .describe("a11y_role", "list")
       .describe("a11y_name", list.label)
-      .ref_element(self.rows.clone())
-      .on_mouse_enter(has_pointer(true))
-      .on_mouse_leave(has_pointer(false))
       .with_children(rows)
       .with_children(more);
-    scroll(rows).max_height(Length::Fill).scroll_state(self.scroll.clone())
+    scroll(self.places.watches(rows))
+      .max_height(Length::Fill)
+      .scroll_state(self.scroll.clone())
   }
 }

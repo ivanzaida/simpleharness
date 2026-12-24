@@ -146,6 +146,7 @@ impl Component for Chat {
     let below = Column::new()
       .width(ALL)
       .max_width(WIDEST)
+      .flex_shrink(1.0)
       .child(self.asking.holds(asking))
       .child(self.runner.holds(runner))
       .child(self.refused.holds(refused))
@@ -158,6 +159,7 @@ impl Component for Chat {
       );
     let below = Column::new()
       .width(ALL)
+      .flex_shrink(1.0)
       .align_items(Alignment::Center)
       .padding_horizontal(BESIDE)
       .padding_bottom(Space::Sm)

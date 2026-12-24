@@ -7,8 +7,8 @@ use simpleharness_handbook::show::component;
 
 use crate::support::{handbook, listed, turn_to};
 
-const NO_COMPONENTS: [&str; 9] = [
-  "clock", "dialogs", "i18n", "keys", "screen", "signals", "theme", "window", "words",
+const NO_COMPONENTS: [&str; 10] = [
+  "clock", "dialogs", "i18n", "keys", "presses", "screen", "signals", "theme", "window", "words",
 ];
 
 #[test]

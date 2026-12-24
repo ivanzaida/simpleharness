@@ -6,16 +6,14 @@ use lurq::core::Ref;
 use lurq::node::Element;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Refusal, Shown};
-use simpleharness_link::told::Told;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Menu, item, menu, trouble};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
-use simpleharness_ui::words::chat_name;
 
 use crate::desk::Desk;
 use crate::errand::Errand;
-use crate::known::{Busy, Known, OpenChat};
+use crate::known::{Busy, Known, NotDone, OpenChat};
 use crate::place::{Dialog, NamedAt, Place, Renaming};
 
 const WIDTH: f32 = 200.0;
@@ -91,7 +89,7 @@ impl Component for ChatMenu {
         .id("chat-archive")
         .unavailable(&why)
     };
-    let refused = self.errand.refused().map(|refusal| trouble(&refusal.told.sentence));
+    let refused = self.errand.refused().map(|refusal| trouble(&words.told(&refusal.told)));
     let menu = menu
       .item(
         item(&words.t("common.rename"))
@@ -103,7 +101,7 @@ impl Component for ChatMenu {
         put
           .disabled(is_away)
           .keeps_open(true)
-          .on_select(self.puts(shown, handle, words.clone())),
+          .on_select(self.puts(shown, handle)),
       );
     let menu = refused.into_iter().fold(menu, Menu::child);
     menu.separator().item(
@@ -116,12 +114,12 @@ impl Component for ChatMenu {
 }
 
 impl ChatMenu {
-  fn puts(&self, shown: Arc<Shown>, handle: Handle, words: Words) -> impl Fn() + Send + Sync + 'static {
+  fn puts(&self, shown: Arc<Shown>, handle: Handle) -> impl Fn() + Send + Sync + 'static {
     let (desk, errand, before) = (self.desk.clone(), self.errand.clone(), self.before.clone());
     let (chat, away) = (shown.chat.id, !shown.chat.put_away);
     move || {
       before.set(Some(shown.clone()));
-      let elsewhere = Elsewhere::of(&desk, &words, chat);
+      let elsewhere = Elsewhere::of(&desk, chat);
       let (places, asks, handle) = (desk.places.clone(), handle.clone(), handle.clone());
       elsewhere.ask(
         &errand,
@@ -147,16 +145,14 @@ pub(super) fn busy(known: &Known, shown: &Shown) -> Option<Busy> {
 #[derive(Clone)]
 pub(super) struct Elsewhere {
   desk: Desk,
-  words: Words,
   chat: ChatId,
   own: Option<OpenChat>,
 }
 
 impl Elsewhere {
-  pub fn of(desk: &Desk, words: &Words, chat: ChatId) -> Self {
+  pub fn of(desk: &Desk, chat: ChatId) -> Self {
     Self {
       desk: desk.clone(),
-      words: words.clone(),
       chat,
       own: open(&desk.known, chat),
     }
@@ -185,16 +181,16 @@ impl Elsewhere {
   pub fn says(&self, refusal: Refusal) {
     let known = &self.desk.known;
     if let Some(own) = self.own.clone().or_else(|| open(known, self.chat)) {
-      own.refused.set(Some(refusal));
+      own.refused.set(Some(refusal.into()));
       return;
     }
     let Some(shown) = known.chats().with_untracked(|chats| listed(chats, self.chat)) else {
       return;
     };
-    let about = [("chat", chat_name(&shown.chat)), ("why", &refusal.told.sentence)];
-    let told = Told::said(&*self.words.t_args("search.about_another_chat", about));
-    let refusal = Refusal { told, ..refusal };
-    known.shown().get_untracked().refused.set(Some(refusal));
+    known.shown().get_untracked().refused.set(Some(NotDone {
+      refusal,
+      of_another: Some(shown),
+    }));
   }
 }
 

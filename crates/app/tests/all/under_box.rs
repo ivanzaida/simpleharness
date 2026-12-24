@@ -1,3 +1,4 @@
+use simpleharness_ui::presses::DOUBLE;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,11 +20,12 @@ use simpleharness_link::turn::Step;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::message_box::{MessageBox, State, agent_picker};
 use simpleharness_ui::theme::Space;
-use simpleharness_ui::words;
 
 use crate::support::scene::{CSV, FERRY_TIMES, NOTES_SITE, PARSER, PHOTO_SORTER};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
+use crate::support::words;
+use crate::support::world::refusal;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const BEGUN: (u32, u32) = (792, 600);
@@ -32,10 +34,12 @@ const NARROW: (u32, u32) = (352, 600);
 const REST: Duration = Duration::from_millis(600);
 
 const REFUSED: &str = "The settings cannot be written: access is denied.";
+const SECRET: &str = r"E:\secret";
+const HARBOUR: &str = r"E:\code\harbour-map";
 
 fn page(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
   let text = Signal::new(String::new());
-  let agent = Arc::new(|ctx: &mut _| agent_picker("Claude Code", "Opus 5.6 High").mount(ctx));
+  let agent = Arc::new(|ctx: &mut _| agent_picker("Claude Code", "Opus 5.6 High", false).mount(ctx));
   let on_press = Arc::new(|_| {});
   let mut screen = Screen::of(stage, size, move |ctx| {
     let desk = Desk::of(ctx);
@@ -97,7 +101,10 @@ fn is_checked(screen: &mut Screen<'_>, id: &str) -> bool {
 
 fn refused(screen: &Screen<'_>) -> Option<String> {
   let chat = screen.desk.known.shown().get_untracked();
-  chat.refused.get_untracked().map(|refusal| refusal.told.sentence)
+  chat
+    .refused
+    .get_untracked()
+    .map(|refused| refused.refusal.told.sentence)
 }
 
 fn is_switch(ask: &Ask) -> bool {
@@ -249,7 +256,6 @@ fn under_box_lists_projects_with_their_folders() {
     (menu.x, menu.y, menu.width),
     (button.x - 8.0, button.y + button.height + 4.0, 280.0)
   );
-  screen.picture("choosing-a-project");
 }
 
 #[test]
@@ -260,6 +266,39 @@ fn under_box_begins_with_a_project_when_there_is_none() {
   assert_eq!(says(&screen, "under-box-project"), "Add project");
   screen.click("under-box-project");
   assert_eq!(says(&screen, "project-menu"), "Add project");
+}
+
+#[test]
+fn under_box_says_above_the_message_why_a_folder_is_no_project() {
+  let stage = Stage::drawn();
+  let why = "The folder can’t be read: access is denied.";
+  stage.change(|world| world.folders.insert(SECRET.to_owned(), Err(refusal(why))));
+  let mut screen = Screen::on(&stage);
+  screen.settle();
+  let adds = |screen: &mut Screen, folder: &str| {
+    stage.picks(folder);
+    screen.click("under-box-project");
+    screen.click("choose-new-project");
+    screen.settle();
+  };
+  let added = || stage.asked(|ask| matches!(ask, Ask::Change(Change::AddProject(_))).then_some(()));
+
+  adds(&mut screen, SECRET);
+  screen.awaits(why);
+  assert_eq!(refused(&screen).as_deref(), Some(why));
+  assert!(screen.bounds("refused-close").y < screen.bounds("message").y);
+  assert!(added().is_empty());
+
+  stage.refuses(|ask| matches!(ask, Ask::Change(_)), REFUSED);
+  adds(&mut screen, HARBOUR);
+  screen.awaits(REFUSED);
+  assert_eq!(added().len(), 1);
+  assert_eq!(says(&screen, "under-box-project"), "ferry-times");
+
+  stage.obeys();
+  adds(&mut screen, HARBOUR);
+  assert_eq!(screen.desk.places.now().get_untracked(), project(HARBOUR));
+  assert_eq!(says(&screen, "under-box-project"), "harbour-map");
 }
 
 #[test]
@@ -307,7 +346,7 @@ fn under_box_changes_the_mode_of_a_chat_at_once() {
     screen.click("under-box-mode");
     screen.click(&format!("choose-mode-{id}"));
     screen.settle();
-    assert_eq!(says(&screen, "under-box-mode"), words::mode(mode));
+    assert_eq!(says(&screen, "under-box-mode"), *words().mode(mode));
     assert_eq!(modes(&stage).last(), Some(&(PARSER, mode)));
     if mode == Mode::Autopilot {
       screen.picture("under-box-autopilot");
@@ -327,7 +366,7 @@ fn under_box_says_what_each_mode_means() {
     ("autopilot", Mode::Autopilot),
   ] {
     let line = says(&screen, &format!("choose-mode-{id}"));
-    assert_eq!(line, format!("{} {}", words::mode(mode), words::mode_says(mode)));
+    assert_eq!(line, format!("{} {}", words().mode(mode), words().mode_says(mode)));
     assert_eq!(
       is_checked(&mut screen, &format!("choose-mode-{id}")),
       mode == Mode::Write
@@ -338,7 +377,6 @@ fn under_box_says_what_each_mode_means() {
     (menu.x, menu.y + menu.height, menu.width),
     (button.x - 8.0, button.y - 4.0, 372.0)
   );
-  screen.picture("mode-menu");
 }
 
 #[test]
@@ -433,7 +471,6 @@ fn under_box_shows_the_servers_and_their_tools() {
     (menu.x + menu.width, menu.y + menu.height, menu.width),
     (row.x + row.width, row.y - 8.0, 284.0)
   );
-  screen.picture("servers-menu");
 
   screen.click("manage-servers");
   screen.settle();
@@ -568,8 +605,9 @@ fn under_box_signs_in_to_a_server() {
   };
   screen.click("under-box-tools");
   screen.click("switch-server-Figma");
+  screen.click("switch-server-Figma");
   screen.settle();
-  assert_eq!(sign_ins(), ["sign in"]);
+  assert_eq!(sign_ins(), ["sign in"], "a double click is one press");
   assert_eq!(switched(&stage), [], "only the switch itself turns it");
   assert_eq!(says(&screen, "switch-server-Figma"), "Figma Cancel");
 
@@ -585,6 +623,7 @@ fn under_box_signs_in_to_a_server() {
   assert_eq!(sign_ins(), ["sign in", "cancel"]);
   assert_eq!(says(&screen, "switch-server-Figma"), "F Figma Sign in");
 
+  screen.wait(DOUBLE);
   screen.click("switch-server-Figma");
   screen.settle();
   stage.sign_in_fails(&figma(), "Figma did not let you in: `access_denied`.");
@@ -676,7 +715,6 @@ fn under_box_can_be_used_with_the_keys_alone() {
 
   to(&mut screen, "under-box-mode");
   screen.key("Space");
-  screen.key("Down");
   screen.key("Down");
   screen.key("Space");
   screen.settle();

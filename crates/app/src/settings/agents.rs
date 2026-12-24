@@ -8,14 +8,14 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::Memo;
+use lurq::core::{Effect, Memo};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::settings::Change;
-use simpleharness_ui::accounts::{Keyed, card, note};
+use simpleharness_ui::accounts::{Keyed, card};
 use simpleharness_ui::controls::{main, switch};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::page::{heading, section, setting, settings};
+use simpleharness_ui::page::{heading, note, section, setting, settings};
 use simpleharness_ui::theme::Space;
 
 use self::group::{AgentGroup, NoAccount, NoAccountProps};
@@ -25,12 +25,14 @@ use crate::desk::Desk;
 use crate::known::{Agent, Known};
 use crate::place::Dialog;
 use crate::settings::choice::Choice;
+use crate::settings::lines::Lines;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
 pub struct AgentsPage {
   desk: Desk,
   broken: Broken,
+  lines: Lines,
 }
 
 impl Component for AgentsPage {
@@ -41,6 +43,7 @@ impl Component for AgentsPage {
     Answers::provide(ctx);
     Self {
       broken: Broken::found(ctx, &desk),
+      lines: Lines::provide(ctx),
       desk,
     }
   }
@@ -48,11 +51,12 @@ impl Component for AgentsPage {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let words = Words::of(ctx);
     let add = {
-      let dialogs = self.desk.dialogs.clone();
+      let (dialogs, presses) = (self.desk.dialogs.clone(), self.desk.keys.presses());
       main(&words.t("common.add_account"))
         .icon("plus")
         .id("agents-add")
-        .on_click(move |_| dialogs.open(Dialog::AddAccount { agent: None }))
+        .ref_element(self.lines.adds().clone())
+        .on_click(presses.once("agents-add", move || dialogs.open(Dialog::AddAccount { agent: None })))
     };
     Column::new()
       .width(ALL)
@@ -73,15 +77,27 @@ impl Component for AgentsPage {
 
 struct Accounts {
   agents: Memo<Vec<Agent>>,
+  _leads_on: Effect,
 }
 
 impl Component for Accounts {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
-    let known = Desk::of(ctx).known.clone();
+    let desk = Desk::of(ctx);
+    let known = desk.known.clone();
+    let as_listed = move || {
+      let accounts = known.agents().into_iter().flat_map(|agent| agent.accounts);
+      accounts.map(|account| account.id).collect()
+    };
+    let leads_on = Lines::of(ctx).leads_on_after_removal(&desk, as_listed, |dialog| match dialog {
+      Dialog::RemoveAccount { account } => Some(account),
+      _ => None,
+    });
+    let known = desk.known.clone();
     Self {
       agents: ctx.memo(move || known.agents()),
+      _leads_on: leads_on,
     }
   }
 
@@ -139,6 +155,7 @@ impl Component for Note {
 }
 
 struct Delegation {
+  desk: Desk,
   is_on: Memo<bool>,
   turns: Choice<bool>,
 }
@@ -151,7 +168,8 @@ impl Component for Delegation {
     let settings = desk.known.settings().clone();
     Self {
       is_on: ctx.memo(move || settings.with(|settings| settings.general.delegation)),
-      turns: Choice::new(&desk),
+      turns: Choice::of(&desk, "delegation"),
+      desk,
     }
   }
 
@@ -159,14 +177,16 @@ impl Component for Delegation {
     let words = Words::of(ctx);
     let name = words.t("agents.delegation.name");
     let turn = {
-      let turns = self.turns.clone();
+      let (turns, keys) = (self.turns.clone(), self.desk.keys.clone());
       switch(&name)
         .id("delegation")
         .on(self.turns.or(self.is_on.get()))
         .on_change(move |is_on| {
-          turns.choose(is_on, Change::Delegation(is_on), move |settings| {
-            settings.general.delegation == is_on
-          });
+          if keys.presses().hears("delegation") {
+            turns.choose(is_on, Change::Delegation(is_on), move |settings| {
+              settings.general.delegation == is_on
+            });
+          }
         })
     };
     let setting = setting(&name, &words.t("agents.delegation.note"), turn);

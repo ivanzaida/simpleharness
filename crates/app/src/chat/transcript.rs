@@ -15,6 +15,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::Now;
 use simpleharness_ui::controls::spinner;
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::notice;
 use simpleharness_ui::step::State;
 use simpleharness_ui::theme::Space;
@@ -83,7 +84,7 @@ impl Component for Transcript {
     let shown = match of.chat.opening.get() {
       Opening::There => ctx.mount_keyed::<Lines>(&format!("{chat} {helper:?}"), of),
       Opening::Reading => ctx.mount_keyed::<Waits>(&format!("{chat} waits"), ()),
-      Opening::Lost { why } => stands(helper, Space::Xl, notice::failed(&why, [])).into(),
+      Opening::Lost { why } => stands(helper, Space::Xl, notice::failed(&Words::of(ctx).told(&why), [])).into(),
     };
     Column::new().size(ALL, ALL).child(shown)
   }
@@ -113,7 +114,7 @@ impl Component for Waits {
     }
   }
 
-  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let middle = Column::new()
       .size(ALL, ALL)
       .align_items(Alignment::Center)
@@ -124,7 +125,7 @@ impl Component for Waits {
     middle
       .id("chat-waits")
       .describe("a11y_role", "status")
-      .describe("a11y_name", "The chat is being opened")
+      .describe("a11y_name", &*Words::of(ctx).t("transcript.opening"))
       .child(spinner())
   }
 }

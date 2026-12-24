@@ -6,7 +6,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::Memo;
+use lurq::core::{Effect, Memo};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::server::Server;
@@ -20,28 +20,34 @@ use self::line::{ServerLine, ServerLineProps};
 pub use self::remove::{RemoveServer, RemoveServerProps};
 use crate::desk::Desk;
 use crate::place::Dialog;
+use crate::settings::lines::Lines;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
 pub struct ServersPage {
   desk: Desk,
+  lines: Lines,
 }
 
 impl Component for ServersPage {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
-    Self { desk: Desk::of(ctx) }
+    Self {
+      desk: Desk::of(ctx),
+      lines: Lines::provide(ctx),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let words = Words::of(ctx);
     let add = {
-      let dialogs = self.desk.dialogs.clone();
+      let (dialogs, presses) = (self.desk.dialogs.clone(), self.desk.keys.presses());
       main(&words.t("servers.add"))
         .icon("plus")
         .id("add-server")
-        .on_click(move |_| dialogs.open(Dialog::Server { server: None }))
+        .ref_element(self.lines.adds().clone())
+        .on_click(presses.once("add-server", move || dialogs.open(Dialog::Server { server: None })))
     };
     Column::new()
       .width(ALL)
@@ -58,18 +64,32 @@ impl Component for ServersPage {
 
 struct ServersCard {
   names: Memo<Vec<Arc<str>>>,
+  _leads_on: Effect,
 }
 
 impl Component for ServersCard {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
-    let settings = Desk::of(ctx).known.settings().clone();
+    let desk = Desk::of(ctx);
+    let settings = desk.known.settings().clone();
+    let as_listed = move || {
+      let name = |server: &Server| server.name.clone();
+      settings.with(|settings| settings.servers.iter().map(name).collect())
+    };
+    let leads_on = Lines::of(ctx).leads_on_after_removal(&desk, as_listed, |dialog| match dialog {
+      Dialog::RemoveServer { server } => Some(server),
+      _ => None,
+    });
+    let settings = desk.known.settings().clone();
     let names = ctx.memo(move || {
       let names = |server: &Server| server.name.as_str().into();
       settings.with(|settings| settings.servers.iter().map(names).collect())
     });
-    Self { names }
+    Self {
+      names,
+      _leads_on: leads_on,
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {

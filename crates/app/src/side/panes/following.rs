@@ -3,6 +3,7 @@ use std::sync::Arc;
 use lurq::app::ctx::Ctx;
 use lurq::core::Signal;
 use simpleharness_link::messages::{Ask, Refusal, Reply};
+use simpleharness_link::told::Told;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::step::State;
 use tokio::sync::Notify;
@@ -16,7 +17,7 @@ use crate::story::{Line, Opens, Says};
 pub enum Got<T> {
   NotYet,
   Is(T),
-  No(String),
+  No(Told),
 }
 
 pub struct Following<T: Send + Sync + 'static> {
@@ -90,7 +91,7 @@ async fn hear<T: PartialEq + Send + Sync + 'static>(
       desk.clock.gather().await;
       let has_nothing = to.with_untracked(|got| matches!(got, Got::NotYet));
       let is_meant = desk.known.is_there() || (has_nothing && desk.known.is_away());
-      is_meant.then_some(Got::No(refusal.told.sentence))
+      is_meant.then_some(Got::No(refusal.told))
     }
   };
   if let Some(now) = now {

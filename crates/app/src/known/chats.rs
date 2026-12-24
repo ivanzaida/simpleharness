@@ -3,7 +3,7 @@ mod sending;
 mod stand;
 
 pub use list::OfList;
-pub use sending::{send, stop, try_again};
+pub use sending::{send, stop, try_again, waits, waits_no_more};
 pub use stand::OfLook;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -45,6 +45,7 @@ impl Open {
 pub struct Keeping {
   stand: Option<Arc<Truth<Stand, View>>>,
   sending: Option<CancellationToken>,
+  waits_on: Option<Place>,
   is_tried_again: bool,
 }
 
@@ -245,14 +246,14 @@ pub fn were_taken_back(known: &Known, chats: BTreeSet<ChatId>) {
 }
 
 pub fn delete_the_taken_back(known: &Known) {
-  for chat in list(known).change(List::still_to_delete) {
-    delete(known, chat);
-  }
+  delete(known, list(known).change(List::still_to_delete));
 }
 
-fn delete(known: &Known, chat: ChatId) {
-  // The list hears it from the runner.
-  connection::surely(known, Ask::Delete(chat), |_| {});
+fn delete(known: &Known, chats: impl IntoIterator<Item = ChatId>) {
+  for chat in chats {
+    // The list hears it from the runner.
+    connection::surely(known, Ask::Delete(chat), |_| {});
+  }
 }
 
 pub struct Unsent {

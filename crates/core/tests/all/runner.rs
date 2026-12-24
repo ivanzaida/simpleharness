@@ -1,3 +1,4 @@
+mod breaks;
 mod changes;
 mod ends;
 mod limits;
@@ -19,7 +20,7 @@ use serde_json::{Value, json};
 use simpleharness_core::browser;
 use simpleharness_core::keys::Keys;
 use simpleharness_core::tools::web_search::Engine;
-use simpleharness_core::work::room::Agents;
+use simpleharness_core::work::room::{Agents, OfSettings};
 use simpleharness_core::work::{Means, program};
 
 use crate::support::keys::MemoryKeys;
@@ -64,8 +65,11 @@ fn writes(file: &str, content: &str) -> Say {
 #[test]
 #[ignore = "started by other tests"]
 fn runner_helper_that_serves() {
-  let Some((port, _, folder)) = stage::told() else { return };
+  let Some((port, version, folder)) = stage::told() else {
+    return;
+  };
   stage::hold_on_to_the_test(port);
-  let code = program::run(&folder, means(Arc::new(simpleharness_core::work::room::OfSettings)));
+  let means = breaks::means(version, &folder).unwrap_or_else(|| means(Arc::new(OfSettings)));
+  let code = program::run(&folder, means);
   exit(if code == std::process::ExitCode::SUCCESS { 0 } else { 1 });
 }

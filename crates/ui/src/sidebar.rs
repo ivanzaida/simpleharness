@@ -13,6 +13,7 @@ use lurq::ui::{Button, ButtonPart, ButtonSize, Length, ScrollArea, ScrollAreaPar
 
 use crate::controls::{icon_button, scroll};
 use crate::i18n::Words;
+use crate::keys::Keys;
 use crate::menu::Handle;
 use crate::rows::{Entry, Mark, sidebar_link};
 use crate::theme::{Shade, Space, Type, height};
@@ -112,12 +113,11 @@ impl Component for Drawn {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let shown = ctx.props::<Shown>().clone();
     let rows = ctx.children().to_vec();
-    let words = Words::of(ctx);
+    let (words, keys) = (Words::of(ctx), Keys::of(ctx));
     let link = |symbol, label: &str, name: &str, pressed| {
-      let on_press = shown.on_press.clone();
-      sidebar_link(symbol, &words.t(label))
-        .id(format!("{}-{name}", shown.id))
-        .on_click(move |_| on_press(pressed))
+      let (on_press, id) = (shown.on_press.clone(), format!("{}-{name}", shown.id));
+      let presses = keys.presses().once(&id, move || on_press(pressed));
+      sidebar_link(symbol, &words.t(label)).id(id).on_click(presses)
     };
     let has_projects = matches!(shown.shows, Shows::Chats | Shows::Archived { .. });
     let new_chat = link("square-pen", "sidebar.new_chat", "new-chat", Pressed::NewChat)
@@ -183,10 +183,11 @@ impl Drawn {
       let button = place.bounds();
       (button.x - BEFORE_FILTER, button.y + button.height)
     });
-    let on_press = shown.on_press.clone();
+    let (keys, on_press) = (Keys::of(ctx), shown.on_press.clone());
+    let adds = move || on_press(Pressed::AddProject);
     let add = button("plus", "common.add_project", "add")
       .loading(shown.is_adding)
-      .on_click(move |_| on_press(Pressed::AddProject));
+      .on_click(keys.presses().once(&format!("{}-add", shown.id), adds));
     let says = if is_archive {
       "sidebar.archived_chats"
     } else {
@@ -225,10 +226,13 @@ pub(crate) fn way_back(link: Entry) -> Column {
 }
 
 pub(crate) fn scrolls(ctx: &Ctx, area: ScrollArea) -> Column {
-  // Further in it would touch the last letters of the rows, which end at the edge.
+  // The buttons of a row leave free only what is seen of the bar.
+  let bar = ctx.theme().scrollbar().clone();
   let bar = ScrollBarStyle {
+    width: bar.width - 2.0 * bar.thumb_inset,
+    thumb_inset: 0.0,
     edge_inset: Some(0.0),
-    ..ctx.theme().scrollbar().clone()
+    ..bar
   };
   Column::new().width(ALL).flex(1.0).min_height(0.0).child(
     area

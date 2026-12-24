@@ -2,23 +2,21 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::MouseEvent;
 use lurq::core::Memo;
 use lurq::node::Element;
-use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::{AgentKind, Change, deepseek};
 use simpleharness_link::turn::FailureKind;
-use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{main, quiet};
 use simpleharness_ui::dialog::{buttons, question, refused, says};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::rows::{Entry, card, row};
-use simpleharness_ui::words::agent_symbol;
+use simpleharness_ui::words::{agent_symbol, in_one_line};
 
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::{Known, Said};
 use crate::place::Opened;
+use crate::settings::choice::ask_and_wait;
 
 #[derive(Clone, PartialEq)]
 struct Going {
@@ -86,10 +84,6 @@ impl Going {
   }
 }
 
-fn in_one_line(text: &str) -> String {
-  written_out(text).replace(['\n', '\r', '\t'], " ")
-}
-
 #[derive(Clone, PartialEq)]
 pub struct RemoveAccountProps {
   pub opened: Opened,
@@ -135,16 +129,17 @@ impl Component for RemoveAccount {
       let agent = in_one_line(&going.agent);
       says(&words.t_args("agents.remove.api_goes", [("agent", agent)]))
     });
+    let presses = self.desk.keys.presses();
     let remove = quiet(&words.t("common.remove"))
       .id("remove")
       .loading(is_busy)
       .disabled(self.desk.known.is_away())
-      .on_click(self.removes(&account, &opened));
+      .on_click(presses.once("remove", self.removes(&account, &opened)));
     let cancel = {
       let (dialogs, opened) = (self.desk.dialogs.clone(), opened.clone());
       main(&words.t("common.cancel"))
         .id("cancel")
-        .on_click(move |_| dialogs.close(&opened))
+        .on_click(presses.once("cancel", move || dialogs.close(&opened)))
     };
     question(ctx, &opened, &words.t("agents.remove.title"))
       .id("remove-account")
@@ -157,13 +152,20 @@ impl Component for RemoveAccount {
 }
 
 impl RemoveAccount {
-  fn removes(&self, account: &str, opened: &Opened) -> impl Fn(MouseEvent) + Send + Sync + 'static {
+  fn removes(&self, account: &str, opened: &Opened) -> impl Fn() + Send + Sync + use<> {
     let (desk, removes) = (self.desk.clone(), self.removes.clone());
     let (account, opened) = (account.to_owned(), opened.clone());
-    move |_| {
+    move || {
       let (dialogs, opened) = (desk.dialogs.clone(), opened.clone());
-      let change = Change::RemoveAccount(account.clone());
-      removes.ask(&desk, Ask::Change(change), move |_| dialogs.close(&opened));
+      let (known, clock, account) = (desk.known.clone(), desk.clock.clone(), account.clone());
+      let removed = async move {
+        let change = Change::RemoveAccount(account.clone());
+        ask_and_wait(&known, &clock, change, move |settings| {
+          settings.account(&account).is_none()
+        })
+        .await
+      };
+      removes.run(&desk, removed, move |()| dialogs.close(&opened));
     }
   }
 }

@@ -21,7 +21,8 @@ use self::leads::{leads_to, shown};
 use self::pieces::Pieces;
 use self::written::Written;
 use crate::i18n::Words;
-use crate::theme::{Space, text};
+use crate::keys::Keys;
+use crate::theme::text;
 
 type OnPress = Arc<dyn Fn(Pressed) + Send + Sync>;
 
@@ -56,6 +57,7 @@ struct Names {
 
 struct ReplyText {
   app: App,
+  keys: Keys,
   pieces: Mutex<Pieces<MarkdownProps>>,
   names_in_pieces: Mutex<Names>,
   /// What the links ask, for they are not made again with a new one.
@@ -69,6 +71,7 @@ impl Component for ReplyText {
     ctx.provide(KnownColours::default());
     Self {
       app: ctx.app_ref().clone(),
+      keys: Keys::of(ctx),
       pieces: Mutex::default(),
       names_in_pieces: Mutex::default(),
       on_press: Arc::new(Mutex::new(ctx.props::<Reply>().on_press.clone())),
@@ -102,19 +105,20 @@ impl Component for ReplyText {
     Column::new()
       .id(id.clone())
       .width(Dimension::Pct(100.0))
-      .spacing(Space::Md)
+      .spacing(text::APART)
       .with_children(documents.collect::<Vec<_>>())
   }
 }
 
 impl ReplyText {
   fn document(&self, id: &Arc<str>, written: &Written, code: &Arc<str>) -> MarkdownProps {
-    let (app, on_press) = (self.app.clone(), self.on_press.clone());
+    let (app, keys, on_press) = (self.app.clone(), self.keys.clone(), self.on_press.clone());
     MarkdownProps::new(&*written.source)
       .selectable(true)
       .link_presentation(move |link| presented(link, &app))
       .on_link_select(move |link| {
-        if let Some(pressed) = leads_to(link.destination()) {
+        let address = link.destination();
+        if let Some(pressed) = leads_to(address).filter(|_| keys.presses().hears(address)) {
           let on_press = lock(&on_press).clone();
           on_press(pressed);
         }
