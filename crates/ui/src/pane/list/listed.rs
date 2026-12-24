@@ -5,16 +5,22 @@ use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, StreamEmitter};
+use lurq::components::{Column, Text};
+use lurq::core::ElementRef;
 use lurq::node::Element;
+use lurq::node::padding::Padding;
 use lurq::ui::ButtonSize;
+use simpleharness_link::visible::written_out;
 
 use super::Picked;
+use crate::accounts::Becomes;
 use crate::clock::Clock;
 use crate::controls::quiet;
 use crate::pane::item::{Counts, Item, Room, Runs};
-use crate::pane::whole;
+use crate::pane::{ALL, whole};
 use crate::rows::{Entry, row};
 use crate::step::State;
+use crate::theme::{Shade, Space, Type};
 use crate::words;
 
 const SECOND: u64 = 1000;
@@ -26,12 +32,15 @@ pub struct Listed<T: Item> {
   pub id: Arc<str>,
   pub room: Room,
   pub is_chosen: bool,
+  pub can_be_stopped: bool,
+  pub refused: Option<Arc<str>>,
   pub on_press: Arc<dyn Fn(Picked<T::Key>) + Send + Sync>,
 }
 
 impl<T: Item> PartialEq for Listed<T> {
   fn eq(&self, other: &Self) -> bool {
     (&self.item, &self.id, self.room, self.is_chosen) == (&other.item, &other.id, other.room, other.is_chosen)
+      && (self.can_be_stopped, &self.refused) == (other.can_be_stopped, &other.refused)
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
 }
@@ -44,6 +53,8 @@ impl<T: Item> From<Listed<T>> for Element {
 
 struct Line<T> {
   clock: Clock,
+  row: ElementRef,
+  stop: Becomes<()>,
   of: PhantomData<fn() -> T>,
 }
 
@@ -53,6 +64,8 @@ impl<T: Item> Component for Line<T> {
   fn create(ctx: &mut Ctx) -> Self {
     Self {
       clock: Clock::of(ctx),
+      row: ElementRef::new(),
+      stop: Becomes::new(),
       of: PhantomData,
     }
   }
@@ -79,22 +92,48 @@ impl<T: Item> Component for Line<T> {
     if listed.room == Room::Pane {
       entry = entry.in_pane();
     }
+    let mut has_stop = false;
     if let Some(runs) = says.runs {
       entry = self.runs(ctx, entry, runs);
       if listed.room == Room::Pane && matches!(runs.state, State::Running { .. }) {
-        let stop = quiet("Stop").size(ButtonSize::Sm).id(format!("stop-{id}"));
+        let can_be_pressed = listed.can_be_stopped || runs.is_stopping;
+        let stop = quiet("Stop")
+          .size(ButtonSize::Sm)
+          .id(format!("stop-{id}"))
+          .ref_element(self.stop.at.clone())
+          .disabled(!can_be_pressed);
         let on_press = listed.on_press.clone();
         entry = entry.control(match runs.is_stopping {
           true => stop.loading(true),
           false => stop.on_click(move |_| on_press(Picked::Stop(key.clone()))),
         });
+        has_stop = can_be_pressed;
       }
     }
-    match says.whole {
+    self.stop.hands_on_the_focus(ctx, has_stop.then_some(()), &self.row);
+    let entry = match says.whole {
       Some(all) => whole(ctx, &all, says.is_code, entry),
       None => entry.into(),
-    }
+    };
+    Column::new()
+      .width(ALL)
+      .ref_element(self.row.clone())
+      .child(entry)
+      .with_children(listed.refused.as_deref().map(refusal))
   }
+}
+
+fn refusal(why: &str) -> Column {
+  let names_begin = 2.0 * Space::Sm.px() + Space::Lg.px();
+  Column::new()
+    .width(ALL)
+    .padding(Padding::new().left(names_begin).right(Space::Sm).bottom(Space::Xs))
+    .describe("a11y_role", "alert")
+    .child(
+      Text::new(&written_out(why))
+        .variant(Type::Label.wrapped())
+        .color(Shade::Attention),
+    )
 }
 
 impl<T> Line<T> {
