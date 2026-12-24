@@ -216,9 +216,9 @@ mod tests {
       ("crows", "tests/csv_rows.rs"),
       ("two w", "tests/csv-samples/two words.txt"),
       ("harbours", "tests/csv-samples/harbours.csv"),
-      (r"harbours\", r"E:\shared\harbours\"),
+      (r"harbours\", r"E:\shared\harbours/"),
       ("harbours.", "tests/csv-samples/harbours.csv"),
-      (r"shared\harb", r"E:\shared\harbours\"),
+      (r"shared\harb", r"E:\shared\harbours/"),
       ("e:/shared/harbours/2026", TRUSTED[1]),
     ] {
       assert_eq!(found(&OWN, &TRUSTED, letters)[0], first, "{letters}");
