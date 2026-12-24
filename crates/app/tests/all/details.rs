@@ -785,7 +785,11 @@ fn details_hold_what_is_long_and_strange() {
 #[test]
 fn details_look_as_drawn() {
   let stage = Stage::with(scene::world_with(csv_server_runs()));
-  let mut screen = page(&stage);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.settle();
+  let folder = screen.bounds("project-folder");
+  assert_eq!((folder.x, folder.y, folder.width), (1232.0, 88.0, 280.0));
   screen.picture("details");
   screen.click("context");
   screen.picture("context-numbers");
