@@ -57,7 +57,7 @@ fn draw(_: &mut Ctx) -> Element {
     rows(),
     component("servers::card")
       .within(COLUMN, "Four servers", Element::component::<Four>(()))
-      .within(COLUMN, "None yet", card([])),
+      .within(COLUMN, "None yet", card::<ServerRow>([])),
     component("servers::built_in_tools").within(COLUMN, "By when they ask", built_in_tools()),
   ])
 }
@@ -305,6 +305,9 @@ impl Component for Four {
   }
 
   fn render(&self, _: &mut Ctx) -> impl Into<Element> {
-    card(self.servers.iter().map(Kept::row))
+    card(self.servers.iter().map(|server| {
+      let server = server.row();
+      (server.id.clone(), server)
+    }))
   }
 }

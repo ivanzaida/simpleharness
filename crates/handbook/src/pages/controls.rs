@@ -8,8 +8,8 @@ use lurq::core::{ElementRef, Ref, Signal};
 use lurq::node::Element;
 use lurq::ui::ButtonSize;
 use simpleharness_ui::controls::{
-  CODE, ON, Rename, field, focus, growing, icon_button, input, main, menu_button, plain, quiet, scroll, secret,
-  segments, spinner, switch, symbol, tip, working,
+  CODE, ON, Rename, chooser, field, focus, growing, icon_button, input, main, menu_button, plain, quiet, scroll,
+  secret, segments, spinner, switch, symbol, tip, working,
 };
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{Radius, Space, Type};
@@ -36,6 +36,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     plains(),
     workings(),
     menu_buttons(),
+    choosers(),
     switches(),
     segmented(ctx),
     inputs(),
@@ -109,6 +110,15 @@ fn menu_buttons() -> Shown {
     .state("Busy", menu_button("Opus 5.6 High").loading(true))
     .state("Not possible now", menu_button("Opus 5.6 High").disabled(true))
     .within(NARROW, "Too long for its place", menu_button(LONG))
+}
+
+fn choosers() -> Shown {
+  let agent = || chooser("deepseek", "DeepSeek");
+  component("controls::chooser")
+    .within(FIELD, "At rest", agent())
+    .within(WIDE, "In a field", field("Agent", agent()))
+    .within(FIELD, "Not possible now", agent().disabled(true))
+    .within(NARROW, "Too long for its place", chooser("globe", LONG))
 }
 
 fn switches() -> Shown {
