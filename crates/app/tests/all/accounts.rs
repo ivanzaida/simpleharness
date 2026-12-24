@@ -7,6 +7,7 @@ use simpleharness_link::messages::{Ask, Refusal};
 use simpleharness_link::settings::{Account, AgentKind, Change, NewAccount, Typed, deepseek};
 use simpleharness_link::told::{Told, Value};
 use simpleharness_link::turn::FailureKind;
+use simpleharness_ui::presses::DOUBLE;
 
 use crate::support::scene::{CSV, DEEPSEEK, NORTHWIND, OLLAMA, OPENROUTER, TEAM};
 use crate::support::screen::Screen;
@@ -941,6 +942,44 @@ fn accounts_a_key_that_is_refused_has_taken_the_place_of_the_old_one() {
   stage.obeys();
   presses(&mut screen, "key-save");
   screen.until("the dialog has closed", |screen| !is_open(screen));
+}
+
+#[test]
+fn accounts_the_next_key_takes_the_place_of_one_that_is_refused() {
+  const NEXT: &str = "sk-another-one-of-these";
+  let refused = FailureKind::KeyRefused;
+  for (dialog, key, button) in [
+    (add_to("DeepSeek"), "account-key", "account-add"),
+    (add_to("OpenRouter"), "account-key", "account-add"),
+    (key_of(OLLAMA), "key", "key-save"),
+    (key_of(TEAM), "key", "key-save"),
+  ] {
+    let stage = Stage::drawn();
+    new_ones_are(&stage, refused.clone(), "It is refused.");
+    let mut screen = opens(&stage, dialog);
+    if key == "account-key" {
+      types(&mut screen, "account-name", "Freelance");
+    }
+    for account in [OLLAMA, TEAM] {
+      standing_of(&stage, account, refused.clone(), "It is refused.");
+    }
+    types(&mut screen, key, "sk-only-half-of-");
+    screen.key("Enter");
+    screen.awaits("accept this key");
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some(key));
+    screen.picture(&format!("{key}-refused"));
+    screen.paste(ClipboardContent::text(KEY));
+    assert_eq!(screen.value(key), KEY);
+    assert!(!screen.shows("accept this key"));
+
+    screen.wait(DOUBLE);
+    screen.click(button);
+    screen.awaits("accept this key");
+    screen.settle();
+    screen.write(NEXT);
+    assert_eq!(screen.value(key), NEXT);
+  }
 }
 
 #[test]
