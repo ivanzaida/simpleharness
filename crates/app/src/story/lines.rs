@@ -201,7 +201,7 @@ impl Chat {
       }
       News::Quiet => lane.goes_on(),
       News::Silent(unanswered) => lane.waits(number, Says::Unanswered(*unanswered)),
-      News::SumsUp => lane.waits(number, Says::SumsUp),
+      News::SumsUp => lane.waits(number, Says::SumsUp { since: at }),
       News::SummedUp => {
         lane.goes_on();
         lane.has_summed_up(number);

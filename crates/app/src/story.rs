@@ -102,7 +102,9 @@ pub enum Says {
   Plan(Plan),
   Answers(Answers),
   Unanswered(Unanswered),
-  SumsUp,
+  SumsUp {
+    since: u64,
+  },
   SummedUp {
     agent: String,
   },
