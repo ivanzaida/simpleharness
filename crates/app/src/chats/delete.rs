@@ -12,7 +12,7 @@ use simpleharness_ui::controls::{main, quiet};
 use simpleharness_ui::dialog::{buttons, question, refused, says};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::rows::{Entry, card, row};
-use simpleharness_ui::words::split_path;
+use simpleharness_ui::words::{Ago, split_path};
 
 use super::menu::{Elsewhere, busy, listed};
 use crate::closing::with_state;
@@ -109,7 +109,7 @@ impl DeleteChat {
     let row = row(&words.chat_name(chat)).detail(project);
     match busy {
       Some(busy) => with_state(row, busy, words),
-      None => row.note(&*words.ago(chat.changed, self.desk.clock.by_the_minute())),
+      None => row.note(&*words.ago(Ago::of(chat.changed, self.desk.clock.by_the_minute()))),
     }
   }
 

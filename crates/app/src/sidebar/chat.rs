@@ -11,6 +11,7 @@ use simpleharness_link::messages::Shown;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::Handle;
 use simpleharness_ui::rows::{ChatRow, Mark, button};
+use simpleharness_ui::words::Ago;
 
 use super::filed::Files;
 use crate::chats::menu::{ChatMenu, ChatMenuProps};
@@ -20,9 +21,10 @@ use crate::place::{NamedAt, Place, Renaming};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
+type Stands = (Arc<Shown>, Option<Mark>, Ago);
+
 pub struct ListedChat {
-  desk: Desk,
-  stands: Memo<Option<(Arc<Shown>, Option<Mark>)>>,
+  stands: Memo<Option<Stands>>,
   is_open: Memo<bool>,
   is_renamed: Memo<bool>,
   menu: Handle,
@@ -39,11 +41,13 @@ impl Component for ListedChat {
     let chat = *ctx.props::<ChatId>();
     let files = ctx.use_context::<Files>().expect("the sidebar provides them");
     let stands = {
-      let known = desk.known.clone();
+      let (known, clock) = (desk.known.clone(), desk.clock.clone());
       ctx.memo(move || {
+        // Before the chat is looked for: a memo follows only what its first run has read.
+        let now = clock.by_the_minute();
         let shown = files.with(|files| files.chat(chat).cloned())?;
-        let mark = known.mark(&shown);
-        Some((shown, mark))
+        let (mark, ago) = (known.mark(&shown), Ago::of(shown.chat.changed, now));
+        Some((shown, mark, ago))
       })
     };
     let (now, renaming) = (desk.places.now().clone(), desk.places.renaming().clone());
@@ -52,15 +56,14 @@ impl Component for ListedChat {
       at: NamedAt::Sidebar,
     };
     let menu = Handle::new(ctx);
-    let (opens, at_point) = (desk.clone(), menu.clone());
+    let at_point = menu.clone();
     Self {
-      desk,
       stands,
       is_open: ctx.memo(move || now.with(|now| *now == Place::Chat(chat))),
       is_renamed: ctx.memo(move || renaming.get() == Some(here)),
       menu,
       was_menu_open: ctx.create_ref(false),
-      on_click: Arc::new(move || opens.places.go(Place::Chat(chat))),
+      on_click: Arc::new(move || desk.places.go(Place::Chat(chat))),
       on_menu: Arc::new(move |point| at_point.open_at(point)),
     }
   }
@@ -68,7 +71,7 @@ impl Component for ListedChat {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let chat = *ctx.props::<ChatId>();
     let whole = Column::new().width(ALL);
-    let Some((shown, mark)) = self.stands.get() else {
+    let Some((shown, mark, ago)) = self.stands.get() else {
       return whole;
     };
     let (id, is_menu_open) = (format!("chat-{chat}"), self.menu.is_open());
@@ -79,9 +82,7 @@ impl Component for ListedChat {
       id: id.into(),
       name: words.chat_name(&shown.chat).to_string(),
       mark,
-      age: words
-        .ago(shown.chat.changed, self.desk.clock.by_the_minute())
-        .to_string(),
+      age: words.ago(ago).to_string(),
       is_selected: self.is_open.get(),
       menu: Some(self.menu.on(more).mount(ctx)),
       renaming: self
