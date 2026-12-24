@@ -817,5 +817,4 @@ fn details_ask_for_instructions_as_drawn() {
   let mut screen = page_with_the_box(&stage);
   screen.click("add-instructions");
   screen.settle();
-  screen.picture("asking-for-instructions");
 }

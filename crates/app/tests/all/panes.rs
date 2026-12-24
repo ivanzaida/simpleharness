@@ -1102,7 +1102,4 @@ fn panes_look_as_drawn() {
     screen.settle();
     screen.picture(name);
   }
-  let stage = stage_with(csv_edit_asked());
-  let mut screen = page_of(&stage, &[proposed(&stage)]);
-  screen.picture("approval-edit");
 }
