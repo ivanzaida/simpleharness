@@ -332,7 +332,7 @@ how they are used in `examples/` and `tests/`.
 | 27 | 3 | Adding and changing a server | server-form | merged |
 | 28 | 3 | Without a runner, and closing | closing | merged |
 | 29 | 4 | Put together, and tried with a real runner | whole | merged |
-| 30 | 4 | The chat as it is drawn | drawn-chat | planned |
+| 30 | 4 | The chat as it is drawn | drawn-chat | merged |
 | 31 | 4 | Panes and settings as they are drawn | drawn-rest | planned |
 | 32 | 5 | Nothing renders for nothing | quick | planned |
 | 33 | 1 | The message box and the row under it | box | merged |
