@@ -1,9 +1,10 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use simpleharness::place::Pane;
+use simpleharness::start::TEXTS;
 use simpleharness::story::{Answers, Context, Key, Line, Opens, Says, Step as Shown, Story, Told, Word as Holds};
 use simpleharness_link::approval::{Approval, Decision, Need, Offer};
 use simpleharness_link::changes::{Edited, How, Lines};
@@ -89,6 +90,34 @@ fn step_says(step: &Shown) -> String {
   says.extend(changed);
   says.extend(note);
   says.join(" ")
+}
+
+#[test]
+fn story_puts_the_same_into_a_step_that_is_wanted_goes_on_and_is_done() {
+  let (_, steps) = TEXTS.json_by_file.iter().find(|(file, _)| *file == "steps").unwrap();
+  let steps: BTreeMap<String, Value> = serde_json::from_str(steps).unwrap();
+  let places = |step: &Value, form: &str| {
+    let texts = match &step[form] {
+      Value::Object(forms) => forms.values().cloned().collect(),
+      text => vec![text.clone()],
+    };
+    let in_each = texts.iter().map(|text| {
+      let parts = text.as_str().unwrap().split("{{").skip(1);
+      parts.map(|part| part.split_once("}}").unwrap().0.to_owned()).collect()
+    });
+    let in_each: BTreeSet<BTreeSet<String>> = in_each.collect();
+    assert_eq!(in_each.len(), 1, "{form}: {step}");
+    in_each.into_iter().next().unwrap()
+  };
+  for step in steps.values().filter(|step| step.get("did").is_some()) {
+    let expected = places(step, "did");
+    for form in ["wants", "does"].into_iter().filter(|form| step.get(form).is_some()) {
+      assert_eq!(places(step, form), expected, "{form}: {step}");
+    }
+    let mut with_helper = expected;
+    with_helper.insert("helper".to_owned());
+    assert_eq!(places(step, "helper"), with_helper, "{step}");
+  }
 }
 
 fn begun() -> Conversation {
