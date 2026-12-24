@@ -54,7 +54,7 @@
     "keys": "keys can be neither saved nor removed now: {{why}}",
     "empty_value": "A key or a locked value cannot be empty.",
     "no_name": "The name is missing.",
-    "no_folder": "There is no folder `{{folder}}`. Give its whole path.",
+    "no_folder": "There is no folder `{{folder}}`.",
     "no_web_address": "The address has to begin with `https://` or `http://`.",
     "password_in_address": "The address has a name or a password in it. Take it out, and give it as a key or a locked header."
   },
@@ -222,7 +222,15 @@
     "no_browser": "Codex could not sign in: the browser did not open ({{why}}).",
     "not_signed_in": "Codex could not sign in.",
     "not_signed_in_code": "Codex could not sign in (exit code {{code}}).",
-    "not_signed_in_because": "Codex could not sign in: {{why}}"
+    "not_signed_in_because": "Codex could not sign in: {{why}}",
+    "you_refused": "You refused the sign-in to Codex."
+  },
+  "connection": {
+    "nobody_answers": "nobody answers there",
+    "unknown_name": "its name is not known. Check the address, and whether this computer is on the internet",
+    "took_too_long": "it took too long to answer",
+    "not_trusted": "its certificate is not trusted",
+    "broke_off": "the connection broke off"
   },
   "chat_api": {
     "no_default_model": "{{name}} has no default model. Choose one.",
@@ -346,6 +354,7 @@
       "other": "Nobody signed in to {{server}} within {{count}} minutes. Try again."
     },
     "refused": "The sign-in to {{server}} was refused: {{why}}.",
+    "you_refused": "You refused the sign-in to {{server}}.",
     "not_possible": "The sign-in to {{server}} is not possible: {{why}}.",
     "not_reached": "{{server}} cannot be reached: {{why}}.",
     "token_refused": "{{server}} refused: {{why}}.",

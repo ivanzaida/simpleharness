@@ -22,6 +22,7 @@ mod keys;
 mod known;
 mod look;
 mod message_box;
+mod new_chat;
 mod outside;
 mod panes;
 mod place;

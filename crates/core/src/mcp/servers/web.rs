@@ -24,6 +24,7 @@ use super::message;
 use super::values::Hidden;
 use crate::here::past_proxy;
 use crate::mcp::{SignIn, SignInError};
+use crate::reach;
 use crate::secret::Secret;
 
 pub trait Tokens: Send + Sync + 'static {
@@ -88,7 +89,7 @@ pub fn transport(
     .into_iter()
     .map(|(name, value)| header(&name, &value))
     .collect::<Result<HashMap<_, _>, _>>()?;
-  let client = client(server).map_err(|error| told!("server.not_prepared_because", why = innermost(&error)))?;
+  let client = client(server).map_err(|error| told!("server.not_prepared_because", why = reach::why(&error)))?;
   let last = Last::default();
   let web = Web {
     client,
@@ -182,10 +183,13 @@ impl Web {
     match error {
       SignInError::Needed => Ok(()),
       SignInError::Failed(why) => {
-        let why = why.each(&|text| short(&self.hidden.text(text.to_owned())));
-        Err(Refusal::Client(Fault::Busy(why)))
+        Err(Refusal::Client(Fault::Busy(self.harmless(why))))
       }
     }
+  }
+
+  fn harmless(&self, told: Told) -> Told {
+    told.each(&|text| short(&self.hidden.text(text.to_owned())))
   }
 
   fn refusal(&self, error: StreamableHttpError<reqwest::Error>) -> Refusal {
@@ -200,9 +204,12 @@ impl Web {
   fn told(&self, error: StreamableHttpError<reqwest::Error>) -> Refusal {
     let own_sign_in = self.tokens.is_none();
     let status = status(&error);
-    let broke = |error: &dyn Error| {
-      let why = short(&self.hidden.text(innermost(error)));
-      Fault::Broke(told!("server.connection_broke_because", why))
+    let broke = |error: &(dyn Error + 'static)| {
+      let why = self.harmless(reach::why(error));
+      Fault::Broke(match &*why.key {
+        "connection.broke_off" => told!("server.connection_broke"),
+        _ => told!("server.connection_broke_because", why),
+      })
     };
     // The sign-in finds an address and scopes in there, so it gets all of it or nothing.
     let challenge = |challenge: String| match self.hidden.has_key(&challenge) {
@@ -251,7 +258,7 @@ impl Web {
         None if !error.is_connect() => broke(&error),
         None if error.is_timeout() => Fault::Lost(told!("server.silent")),
         None => {
-          let why = short(&self.hidden.text(innermost(&error)));
+          let why = self.harmless(reach::why(&error));
           Fault::Lost(told!("server.not_reached", why))
         }
       },
@@ -324,14 +331,6 @@ fn status(error: &StreamableHttpError<reqwest::Error>) -> Option<u16> {
     StreamableHttpError::UnexpectedServerResponse(said) => said.strip_prefix("HTTP ")?.get(..3)?.parse().ok(),
     _ => None,
   }
-}
-
-fn innermost(error: &dyn Error) -> String {
-  let mut error = error;
-  while let Some(source) = error.source() {
-    error = source;
-  }
-  error.to_string().trim_end_matches('.').to_owned()
 }
 
 impl StreamableHttpClient for Web {

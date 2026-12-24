@@ -1,8 +1,10 @@
 mod question;
 mod remove;
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use lurq::core::Signal;
 use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::project::{Folder, FolderKind};
 use simpleharness_link::settings::Change;
@@ -15,11 +17,30 @@ use crate::known::Known;
 use crate::place::{Dialog, Opened, Place};
 
 pub fn add(desk: &Desk, errand: &Errand) {
-  choose(desk, errand, None, None);
+  choose(desk, errand, Wanted::default(), None);
+}
+
+pub(crate) fn add_for_draft(desk: &Desk, errand: &Errand) {
+  let wanted = Wanted {
+    takes_draft: true,
+    ..Wanted::default()
+  };
+  choose(desk, errand, wanted, None);
 }
 
 pub fn trust(desk: &Desk, project: &str, errand: &Errand) {
-  choose(desk, errand, Some(project.to_owned()), None);
+  let wanted = Wanted {
+    trusted_by: Some(project.to_owned()),
+    ..Wanted::default()
+  };
+  choose(desk, errand, wanted, None);
+}
+
+/// By default the folder becomes a project, and what is written in the new chat stays where it is.
+#[derive(Clone, Default)]
+struct Wanted {
+  trusted_by: Option<String>,
+  takes_draft: bool,
 }
 
 enum Chosen {
@@ -28,9 +49,9 @@ enum Chosen {
   Asks(Folder),
 }
 
-fn choose(desk: &Desk, errand: &Errand, trusted_by: Option<String>, asked: Option<Opened>) {
+fn choose(desk: &Desk, errand: &Errand, wanted: Wanted, asked: Option<Opened>) {
   let choosing = {
-    let (desk, trusted_by) = (desk.clone(), trusted_by.clone());
+    let (desk, trusted_by) = (desk.clone(), wanted.trusted_by.clone());
     async move {
       // Without a title Windows gives its own, in the language that the rest of its dialog has.
       let chosen = desk.outside.folder("", &desk.window).await;
@@ -58,9 +79,13 @@ fn choose(desk: &Desk, errand: &Errand, trusted_by: Option<String>, asked: Optio
       if let Some(asked) = asked {
         shows.dialogs.close(&asked);
       }
-      is_taken(&shows, &folder, trusted_by.as_deref());
+      is_taken(&shows, &folder, &wanted);
     }
-    Chosen::Asks(folder) => shows.dialogs.open(Dialog::Folder { folder, trusted_by }),
+    Chosen::Asks(folder) => shows.dialogs.open(Dialog::Folder {
+      folder,
+      trusted_by: wanted.trusted_by,
+      takes_draft: wanted.takes_draft,
+    }),
   });
 }
 
@@ -78,15 +103,21 @@ async fn take(known: &Known, folder: String, trusted_by: Option<String>) -> Resu
   }
 }
 
-fn is_taken(desk: &Desk, folder: &str, trusted_by: Option<&str>) {
-  if trusted_by.is_none() {
-    fold(desk, folder, false);
+fn is_taken(desk: &Desk, folder: &str, wanted: &Wanted) {
+  if wanted.trusted_by.is_some() {
+    return;
+  }
+  fold(desk, folder, false);
+  if wanted.takes_draft || desk.known.new_written_in().is_none() {
     begin_chat(desk, folder);
   }
 }
 
 pub(crate) fn fold(desk: &Desk, project: &str, folds: bool) {
-  let folded = &desk.known.remembered().folded;
+  fold_in(&desk.known.remembered().folded, project, folds);
+}
+
+pub(crate) fn fold_in(folded: &Signal<Arc<BTreeSet<String>>>, project: &str, folds: bool) {
   if folded.with_untracked(|folded| folded.contains(project)) == folds {
     return;
   }
@@ -99,15 +130,15 @@ pub(crate) fn fold(desk: &Desk, project: &str, folds: bool) {
   });
 }
 
+/// What is written in the new chat goes along.
 pub(crate) fn begin_chat(desk: &Desk, project: &str) {
   let new = Place::NewChat {
     project: Some(project.to_owned()),
   };
+  let has_moved = desk.known.move_new(project);
   let now = desk.places.now().get_untracked();
-  let settings = desk.known.settings().get_untracked();
-  let is_first = settings.projects.first().is_none_or(|first| first.folder == project);
-  // This page shows the first project already, so there would be a step back to the same.
-  if is_first && now == (Place::NewChat { project: None }) {
+  // There is only one new chat, so a step back would lead to the same.
+  if has_moved && matches!(now, Place::NewChat { .. }) {
     desk.places.becomes(&now, &new);
   }
   desk.places.go(new);

@@ -14,7 +14,7 @@ use crate::support::stage::{Reach, SIGN_IN_PAGE, Stage};
 
 const KEY: &str = "sk-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c";
 const STUDIO: &str = "http://192.168.1.20:11434/v1";
-const NO_ANSWER: &str = "Ollama in the studio cannot be reached at http://192.168.1.20:11434/v1: No connection could be made because the target machine actively refused it. (os error 10061).";
+const NO_ANSWER: &str = "Ollama in the studio cannot be reached at http://192.168.1.20:11434/v1: nobody answers there.";
 
 fn opens(stage: &Stage, dialog: Dialog) -> Screen<'_> {
   let mut screen = Screen::on(stage);

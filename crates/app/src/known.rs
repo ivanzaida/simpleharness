@@ -304,6 +304,14 @@ impl Known {
     }
   }
 
+  /// `None` for the only account of its agent, which the name of the agent says already.
+  pub fn name_beside_others(&self, account: &str) -> Option<String> {
+    let settings = self.0.settings.get();
+    let own = settings.account(account)?;
+    let is_other = |other: &Account| other.id != own.id && other.agent.name() == own.agent.name();
+    settings.accounts.iter().any(is_other).then(|| own.name.clone())
+  }
+
   pub fn model_name(&self, account: &str, model: Option<&str>) -> Option<String> {
     let settings = self.0.settings.get();
     let own = settings.account(account);
@@ -317,12 +325,30 @@ impl Known {
     }
   }
 
+  /// What an account does not say, such as one that is signed out, another one of its agent may know.
   fn listed_name(&self, account: &str, model: &str) -> Option<String> {
-    let Said::Is(models) = self.models(account).get() else {
-      return None;
+    let named = |models: &[Model]| {
+      let listed = models.iter().find(|listed| listed.id == model)?;
+      Some(listed.name.clone())
     };
-    let listed = models.iter().find(|listed| listed.id == model)?;
-    Some(listed.name.clone())
+    match self.models(account).get() {
+      Said::Asking => return None,
+      Said::Is(models) => {
+        if let Some(name) = named(&models) {
+          return Some(name);
+        }
+      }
+      Said::Refused(_) => {}
+    }
+    let settings = self.0.settings.get();
+    let agent = settings.account(account)?.agent.name();
+    let others = settings.accounts.iter().filter(|other| other.id != account);
+    others
+      .filter(|other| other.agent.name() == agent)
+      .find_map(|other| match self.models(&other.id).get() {
+        Said::Is(models) => named(&models),
+        Said::Asking | Said::Refused(_) => None,
+      })
   }
 
   /// Accounts of one agent mostly have the same models, so what was chosen stays until it is known that `account` lacks it.
@@ -402,6 +428,16 @@ fn lacks(models: &[Model], with: &With) -> bool {
       !with.effort.as_ref().is_none_or(is_there)
     }
     None => !models.is_empty(),
+  }
+}
+
+impl Known {
+  pub(crate) fn new_written_in(&self) -> Option<String> {
+    chats::new_written_in(self)
+  }
+
+  pub(crate) fn move_new(&self, project: &str) -> bool {
+    chats::move_new(self, project)
   }
 }
 
@@ -531,6 +567,12 @@ impl From<Refusal> for NotDone {
 pub struct Draft {
   pub text: Signal<String>,
   pub pictures: Signal<Arc<[Attached]>>,
+}
+
+impl Draft {
+  fn is_empty(&self) -> bool {
+    self.text.with_untracked(String::is_empty) && self.pictures.with_untracked(|pictures| pictures.is_empty())
+  }
 }
 
 #[derive(Clone, Debug, PartialEq)]

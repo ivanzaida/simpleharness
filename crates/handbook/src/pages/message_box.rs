@@ -344,6 +344,7 @@ impl Component for Tried {
         project: "ferry-times",
         is_new: true,
         account: "Personal",
+        trouble: None,
         mode: Mode::Write,
       })
     });

@@ -1,4 +1,3 @@
-use std::error::Error;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -15,6 +14,7 @@ use super::{Agent, AgentError, Model, Ran, Standing, Steps, Turn};
 use crate::event::{Step, Usage, since_1970};
 use crate::halves;
 use crate::here::past_proxy;
+use crate::reach;
 use crate::secret::Secret;
 use crate::store::{Store, StoreError};
 use crate::tools::{ToolCall, Toolbox};
@@ -235,7 +235,7 @@ impl ChatApi {
       Err(_) => client,
     };
     client.build().map_err(|error| {
-      let why = cause(&error);
+      let why = reach::why(&error);
       self.failed(told!("chat_api.no_connections", name = &self.name, why))
     })
   }
@@ -290,7 +290,7 @@ impl ChatApi {
   }
 
   fn unreachable(&self, error: &reqwest::Error) -> AgentError {
-    let (name, address, why) = (&self.name, &self.base_url, cause(error));
+    let (name, address, why) = (&self.name, &self.base_url, reach::why(error));
     self.failed(told!("chat_api.not_reached", name, address, why))
   }
 
@@ -383,7 +383,7 @@ impl ChatApi {
         Ok(Some(bytes)) => lines.push(&bytes),
         Ok(None) => break,
         Err(error) => {
-          tracing::warn!(provider = self.name, error = cause(&error), "the connection broke off");
+          tracing::warn!(provider = self.name, error = reach::words(&error), "the connection broke off");
           lost = true;
           break;
         }
@@ -594,15 +594,6 @@ fn back_at(headers: &HeaderMap, now: SystemTime) -> Option<SystemTime> {
     SystemTime::UNIX_EPOCH.checked_add(Duration::from_millis(reset))
   };
   after.or_else(reset).filter(|time| *time > now)
-}
-
-/// The error itself only says "error sending request".
-fn cause(error: &reqwest::Error) -> String {
-  let mut deepest: &dyn Error = error;
-  while let Some(source) = deepest.source() {
-    deepest = source;
-  }
-  deepest.to_string().trim_end_matches('.').to_owned()
 }
 
 #[cfg(test)]

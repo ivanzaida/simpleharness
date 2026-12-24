@@ -31,6 +31,7 @@ pub struct ProjectRow {
   pub id: Arc<str>,
   pub name: String,
   pub folded: Option<(usize, Option<Mark>)>,
+  pub is_selected: bool,
   pub buttons: Vec<Element>,
   pub on_click: Arc<dyn Fn() + Send + Sync>,
 }
@@ -46,7 +47,7 @@ impl ProjectRow {
       chats: self.folded.map(|(chats, _)| chats),
       mark: self.folded.and_then(|(_, mark)| mark),
       age: String::new(),
-      is_selected: false,
+      is_selected: self.is_selected,
       has_open_menu: is_open,
       on_click: self.on_click,
       on_menu: None,

@@ -1181,8 +1181,11 @@ fn agent_menu_opens_at_an_account_that_cannot_work() {
     assert_eq!(says(&screen, "account-of-agent"), "Team");
     assert_eq!(goes_with(&screen).unwrap().account, DEEPSEEK, "it is not chosen");
     assert_eq!(screen.focus().as_deref(), Some("back-to-agents"), "{word}");
-    // Esc could go to the tooltip of the button that has the focus.
-    press(&mut screen, "agent");
+    screen.hover("back-to-agents");
+    screen.wait(Duration::from_secs(2));
+    assert!(screen.shows("Back from DeepSeek"), "a tooltip is there");
+    screen.key("Esc");
+    screen.settle();
     assert!(!screen.is_there("agent-menu"), "{word}");
     press(&mut screen, "agent");
     assert!(screen.is_there("search-models"), "it was for that once");
@@ -1482,4 +1485,36 @@ fn agent_menu_renders_only_what_shows_it() {
   let own: Vec<_> = renders.keys().filter(|name| name.contains("agent_menu")).collect();
   assert!(own.is_empty(), "nothing of it is shown: {renders:?}");
   assert!(matches!(screen.desk.known.models(CLAUDE).get_untracked(), Said::Is(_)));
+}
+
+#[test]
+fn agent_menu_opens_where_a_low_window_has_more_room() {
+  for (width, height) in [(720, 480), (640, 480), (1280, 520), (720, 620)] {
+    let stage = Stage::drawn();
+    let mut screen = Screen::on(&stage);
+    screen.resize(width, height);
+    screen.settle();
+    uses(&screen, &used_last());
+    press(&mut screen, "agent");
+    for page in ["", "agent-Claude Code", "agent-OpenRouter"] {
+      if !page.is_empty() {
+        press(&mut screen, page);
+      }
+      let (menu, button) = (screen.bounds("agent-menu"), screen.bounds("agent"));
+      let bar = screen.bounds("title-bar");
+      let of = format!("{page} at {width} x {height}: {menu:?}, {button:?}");
+      let is_above = menu.y + menu.height <= button.y;
+      assert!(is_above || menu.y >= button.y + button.height, "{of}");
+      assert!(menu.y >= bar.y + bar.height && menu.y + menu.height <= height as f32 - 8.0, "{of}");
+      assert_eq!(screen.sticks_out_of("agent-menu"), [""; 0], "{of}");
+      if !page.is_empty() {
+        press(&mut screen, "back-to-agents");
+      }
+    }
+    screen.picture(&format!("agent-menu-low-{width}-{height}"));
+    press(&mut screen, "agent-DeepSeek");
+    screen.key("Esc");
+    screen.settle();
+    assert!(!screen.is_there("agent-menu"));
+  }
 }
