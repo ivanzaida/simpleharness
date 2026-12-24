@@ -1,5 +1,6 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::mem;
 use std::sync::Arc;
 
 use lurq::core::Signal;
@@ -28,11 +29,18 @@ pub struct List {
   /// The runner can tell of a chat before it says that it has begun. Until then every unknown one is kept back.
   beginning: usize,
   unknown: BTreeSet<ChatId>,
+  /// By its project, one whose runner went before it said whether it has begun.
+  lost: Vec<String>,
   new: OpenChat,
   open: HashMap<ChatId, OpenChat>,
   /// The one that was left longest ago comes first.
   left: VecDeque<ChatId>,
   unsent: BTreeMap<ChatId, (String, Arc<[Attached]>)>,
+}
+
+fn is_empty(shown: &Shown) -> bool {
+  let chat = &shown.chat;
+  chat.title.is_empty() && chat.now == Now::Idle && chat.ended.is_none()
 }
 
 pub struct Listing {
@@ -61,6 +69,7 @@ impl List {
       taken_back: BTreeSet::new(),
       beginning: 0,
       unknown: BTreeSet::new(),
+      lost: Vec::new(),
       new,
       open: HashMap::new(),
       left: VecDeque::new(),
@@ -190,16 +199,38 @@ impl List {
     self.beginning += 1;
   }
 
-  pub fn has_begun(&mut self, begun: Option<ChatId>, chat: &OpenChat) {
+  /// What this gives has to be deleted, and so does what `was_lost` and `begins_no_more` give.
+  pub fn has_begun(&mut self, id: ChatId, chat: &OpenChat) -> BTreeSet<ChatId> {
+    self.hidden.insert(id);
+    self.open.insert(id, chat.clone());
+    self.begins_no_more()
+  }
+
+  /// Only once the next runner has told which chats there are.
+  pub fn was_lost(&mut self, project: String) -> BTreeSet<ChatId> {
+    self.lost.push(project);
+    self.begins_no_more()
+  }
+
+  pub fn begins_no_more(&mut self) -> BTreeSet<ChatId> {
     self.beginning -= 1;
-    if let Some(id) = begun {
-      self.hidden.insert(id);
-      self.open.insert(id, chat.clone());
-    }
+    let mut nobodys = BTreeSet::new();
+    // Until then an unknown one can be that of another message.
     if self.beginning == 0 {
-      self.unknown.clear();
+      let mut lost = mem::take(&mut self.lost);
+      nobodys = mem::take(&mut self.unknown);
+      nobodys.retain(|id| {
+        let shown = self
+          .all
+          .get(id)
+          .filter(|shown| !self.hidden.contains(id) && is_empty(shown));
+        let at = shown.and_then(|shown| lost.iter().position(|project| *project == shown.chat.project));
+        at.map(|at| lost.swap_remove(at)).is_some()
+      });
+      self.taken_back.extend(&nobodys);
     }
     self.arrange();
+    nobodys
   }
 
   pub fn begins_another(&mut self, known: &Known) {
@@ -239,11 +270,9 @@ impl List {
 
   /// Another window may have shown it meanwhile. If somebody has written in it there, it stays.
   pub fn still_to_delete(&mut self) -> BTreeSet<ChatId> {
-    let is_empty = |shown: &Arc<Shown>| {
-      let chat = &shown.chat;
-      chat.title.is_empty() && chat.now == Now::Idle && chat.ended.is_none()
-    };
-    self.taken_back.retain(|id| self.all.get(id).is_some_and(is_empty));
+    self
+      .taken_back
+      .retain(|id| self.all.get(id).is_some_and(|shown| is_empty(shown)));
     self.arrange();
     self.taken_back()
   }
