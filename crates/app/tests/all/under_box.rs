@@ -1,3 +1,4 @@
+use simpleharness_ui::presses::DOUBLE;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -470,7 +471,6 @@ fn under_box_shows_the_servers_and_their_tools() {
     (menu.x + menu.width, menu.y + menu.height, menu.width),
     (row.x + row.width, row.y - 8.0, 284.0)
   );
-  screen.picture("servers-menu");
 
   screen.click("manage-servers");
   screen.settle();
@@ -605,8 +605,9 @@ fn under_box_signs_in_to_a_server() {
   };
   screen.click("under-box-tools");
   screen.click("switch-server-Figma");
+  screen.click("switch-server-Figma");
   screen.settle();
-  assert_eq!(sign_ins(), ["sign in"]);
+  assert_eq!(sign_ins(), ["sign in"], "a double click is one press");
   assert_eq!(switched(&stage), [], "only the switch itself turns it");
   assert_eq!(says(&screen, "switch-server-Figma"), "Figma Cancel");
 
@@ -622,6 +623,7 @@ fn under_box_signs_in_to_a_server() {
   assert_eq!(sign_ins(), ["sign in", "cancel"]);
   assert_eq!(says(&screen, "switch-server-Figma"), "F Figma Sign in");
 
+  screen.wait(DOUBLE);
   screen.click("switch-server-Figma");
   screen.settle();
   stage.sign_in_fails(&figma(), "Figma did not let you in: `access_denied`.");

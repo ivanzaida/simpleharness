@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::MouseEvent;
 use lurq::core::Memo;
 use lurq::node::Element;
 use simpleharness_link::settings::{AgentKind, Change, deepseek};
@@ -130,16 +129,17 @@ impl Component for RemoveAccount {
       let agent = in_one_line(&going.agent);
       says(&words.t_args("agents.remove.api_goes", [("agent", agent)]))
     });
+    let presses = self.desk.keys.presses();
     let remove = quiet(&words.t("common.remove"))
       .id("remove")
       .loading(is_busy)
       .disabled(self.desk.known.is_away())
-      .on_click(self.removes(&account, &opened));
+      .on_click(presses.once("remove", self.removes(&account, &opened)));
     let cancel = {
       let (dialogs, opened) = (self.desk.dialogs.clone(), opened.clone());
       main(&words.t("common.cancel"))
         .id("cancel")
-        .on_click(move |_| dialogs.close(&opened))
+        .on_click(presses.once("cancel", move || dialogs.close(&opened)))
     };
     question(ctx, &opened, &words.t("agents.remove.title"))
       .id("remove-account")
@@ -152,10 +152,10 @@ impl Component for RemoveAccount {
 }
 
 impl RemoveAccount {
-  fn removes(&self, account: &str, opened: &Opened) -> impl Fn(MouseEvent) + Send + Sync + 'static {
+  fn removes(&self, account: &str, opened: &Opened) -> impl Fn() + Send + Sync + use<> {
     let (desk, removes) = (self.desk.clone(), self.removes.clone());
     let (account, opened) = (account.to_owned(), opened.clone());
-    move |_| {
+    move || {
       let (dialogs, opened) = (desk.dialogs.clone(), opened.clone());
       let (known, clock, account) = (desk.known.clone(), desk.clock.clone(), account.clone());
       let removed = async move {

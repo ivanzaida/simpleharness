@@ -120,7 +120,7 @@ impl Component for Closing {
     let chats = self.chats.get();
     let waits = chats.first().is_some_and(|first| first.busy == Busy::Waits);
     let rows: Vec<_> = chats.iter().map(|chat| chat.row(&words)).collect();
-    let card = (!rows.is_empty()).then(|| card().child(folding(&words, "closing-more", &self.has_all, AT_FIRST, rows)));
+    let card = (!rows.is_empty()).then(|| card().child(folding(ctx, "closing-more", &self.has_all, AT_FIRST, rows)));
     let stop = {
       let (desk, stopping, opened) = (self.desk.clone(), self.stopping.clone(), opened.clone());
       quiet(&words.t("closing.stop"))

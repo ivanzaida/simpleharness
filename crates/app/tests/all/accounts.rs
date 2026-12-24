@@ -12,9 +12,9 @@ use crate::support::scene::{CSV, DEEPSEEK, NORTHWIND, OLLAMA, OPENROUTER, TEAM};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, SIGN_IN_PAGE, Stage};
 
-const KEY: &str = "sk-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c";
+pub const KEY: &str = "sk-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c";
 const STUDIO: &str = "http://192.168.1.20:11434/v1";
-const NO_ANSWER: &str = "Ollama in the studio cannot be reached at http://192.168.1.20:11434/v1: No connection could be made because the target machine actively refused it. (os error 10061).";
+pub const NO_ANSWER: &str = "Ollama in the studio cannot be reached at http://192.168.1.20:11434/v1: No connection could be made because the target machine actively refused it. (os error 10061).";
 
 fn opens(stage: &Stage, dialog: Dialog) -> Screen<'_> {
   let mut screen = Screen::on(stage);
@@ -27,23 +27,23 @@ fn asks_for(screen: &mut Screen, dialog: Dialog) {
   screen.settle();
 }
 
-fn add_to(agent: &str) -> Dialog {
+pub fn add_to(agent: &str) -> Dialog {
   Dialog::AddAccount {
     agent: Some(agent.to_owned()),
   }
 }
 
-fn key_of(account: &str) -> Dialog {
+pub fn key_of(account: &str) -> Dialog {
   Dialog::Key {
     account: account.to_owned(),
   }
 }
 
-fn edit(api: &str) -> Dialog {
+pub fn edit(api: &str) -> Dialog {
   Dialog::EditApi { name: api.to_owned() }
 }
 
-fn types(screen: &mut Screen, id: &str, text: &str) {
+pub fn types(screen: &mut Screen, id: &str, text: &str) {
   screen.click(id);
   screen.key("Ctrl+A");
   screen.key("Delete");
@@ -69,7 +69,7 @@ fn names(stage: &Stage) -> Vec<String> {
   stage.world(|world| world.settings.accounts.iter().map(name).collect())
 }
 
-fn newest(stage: &Stage) -> Account {
+pub fn newest(stage: &Stage) -> Account {
   let last = stage.world(|world| world.settings.accounts.last().cloned());
   last.expect("it was added")
 }
@@ -108,7 +108,7 @@ fn no(kind: FailureKind, sentence: &str) -> Refusal {
   }
 }
 
-fn new_ones_are(stage: &Stage, kind: FailureKind, sentence: &str) {
+pub fn new_ones_are(stage: &Stage, kind: FailureKind, sentence: &str) {
   let refusal = no(kind, sentence);
   stage.answers(move |ask| is_of_a_new_one(ask).then(|| Err(refusal.clone())));
 }
@@ -130,13 +130,13 @@ fn waits_for_the_browser<'s>(stage: &'s Stage, agent: &str) -> (Screen<'s>, Sign
   (screen, to)
 }
 
-fn has_an_api_filled_in(screen: &mut Screen) {
+pub fn has_an_api_filled_in(screen: &mut Screen) {
   types(screen, "account-name", "Ollama in the studio");
   types(screen, "account-address", STUDIO);
   types(screen, "account-model", "qwen3-coder:30b");
 }
 
-fn drawn_without_ollama() -> Stage {
+pub fn drawn_without_ollama() -> Stage {
   let stage = Stage::drawn();
   stage.change(|world| world.settings.accounts.retain(|account| account.id != OLLAMA));
   stage
@@ -1203,7 +1203,7 @@ fn accounts_dialogs_open_over_a_chat() {
   assert_eq!(changes(&stage).len(), 1);
 }
 
-fn drawn(stage: &Stage, dialog: Dialog) -> Screen<'_> {
+pub fn drawn(stage: &Stage, dialog: Dialog) -> Screen<'_> {
   let mut screen = Screen::on(stage);
   screen.desk.places.go(Place::Settings(Page::Agents));
   asks_for(&mut screen, dialog);
@@ -1211,84 +1211,11 @@ fn drawn(stage: &Stage, dialog: Dialog) -> Screen<'_> {
 }
 
 #[test]
-fn accounts_look_as_drawn_with_a_sign_in() {
-  let stage = Stage::drawn();
-  let mut screen = drawn(&stage, Dialog::AddAccount { agent: None });
-  types(&mut screen, "account-name", "Freelance");
-  screen.picture("add-account");
-
-  let stage = Stage::drawn();
-  let mut screen = drawn(&stage, Dialog::AddAccount { agent: None });
-  types(&mut screen, "account-name", "Freelance");
-  presses(&mut screen, "account-add");
-  screen.picture("add-account-waiting");
-
-  let stage = Stage::drawn();
-  let mut screen = drawn(&stage, Dialog::AddAccount { agent: None });
-  types(&mut screen, "account-name", "Freelance");
-  presses(&mut screen, "account-add");
-  stage.sign_in_fails(
-    &SignInTo::Account(newest(&stage).id),
-    "Claude Code did not finish its sign-in: the page was closed.",
-  );
-  screen.awaits_id("account-refused");
-  screen.picture("add-account-failed");
-}
-
-#[test]
-fn accounts_look_as_drawn_with_a_key() {
+fn accounts_choose_an_agent_from_a_menu_as_wide_as_its_field() {
   let stage = Stage::drawn();
   let mut screen = drawn(&stage, add_to("DeepSeek"));
   presses(&mut screen, "account-agent");
   let bounds = ["account-agent", "account-agents"].map(|id| screen.bounds(id));
   assert_eq!(bounds.map(|bounds| bounds.width), [512.0; 2]);
   assert_eq!(bounds[1].y - bounds[0].y - bounds[0].height, 8.0);
-  screen.hover("add-to-DeepSeek");
-  screen.picture("add-account-choosing-an-agent");
-
-  let stage = Stage::drawn();
-  let mut screen = drawn(&stage, add_to("DeepSeek"));
-  types(&mut screen, "account-name", "Northwind client");
-  types(&mut screen, "account-key", KEY);
-  screen.picture("add-account-with-a-key");
-
-  let stage = Stage::drawn();
-  new_ones_are(
-    &stage,
-    FailureKind::KeyRefused,
-    "DeepSeek does not accept the key (401).",
-  );
-  let mut screen = drawn(&stage, add_to("DeepSeek"));
-  types(&mut screen, "account-name", "Northwind client");
-  types(&mut screen, "account-key", KEY);
-  presses(&mut screen, "account-add");
-  screen.awaits("Is all of it there?");
-  screen.picture("add-account-key-refused");
-
-  let stage = Stage::drawn();
-  let mut screen = drawn(&stage, key_of(TEAM));
-  types(&mut screen, "key", KEY);
-  screen.picture("replace-account-key");
-}
-
-#[test]
-fn accounts_look_as_drawn_with_another_api() {
-  let stage = drawn_without_ollama();
-  let mut screen = drawn(&stage, Dialog::AddApi);
-  has_an_api_filled_in(&mut screen);
-  screen.picture("add-another-api");
-
-  let stage = drawn_without_ollama();
-  new_ones_are(&stage, FailureKind::Other, NO_ANSWER);
-  let mut screen = drawn(&stage, Dialog::AddApi);
-  has_an_api_filled_in(&mut screen);
-  presses(&mut screen, "account-add");
-  screen.awaits(NO_ANSWER);
-  screen.picture("add-another-api-not-reached");
-
-  let stage = Stage::drawn();
-  let mut screen = drawn(&stage, edit("OpenRouter"));
-  presses(&mut screen, "api-sees");
-  types(&mut screen, "api-address", "https://eu.openrouter.ai/api/v1");
-  screen.picture("edit-api");
 }
