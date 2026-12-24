@@ -10,7 +10,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use simpleharness_link::changes::Lines;
-use simpleharness_link::chat::{Begun, Next, Picture, Question};
+use simpleharness_link::chat::{Begun, ChatId, Next, Picture, Question};
 use simpleharness_link::question::Who;
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::{Ended, ToolAnswer};
@@ -103,6 +103,10 @@ pub enum Says {
   Answers(Answers),
   Unanswered(Unanswered),
   End(End),
+  GoesOnFrom {
+    chat: ChatId,
+    title: String,
+  },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -106,7 +106,7 @@ impl Fake {
     std::fs::write(self.file(name), text).unwrap();
   }
 
-  fn agent(&self) -> Codex {
+  pub fn agent(&self) -> Codex {
     self.agent_of(Path::new("C:\\an account"))
   }
 
@@ -120,7 +120,7 @@ impl Fake {
       .with_path(self.folder.path())
   }
 
-  fn arguments(&self) -> Option<String> {
+  pub fn arguments(&self) -> Option<String> {
     std::fs::read_to_string(self.file("arguments.txt")).ok()
   }
 
