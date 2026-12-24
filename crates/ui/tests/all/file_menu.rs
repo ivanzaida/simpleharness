@@ -1,13 +1,17 @@
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex};
 
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
 use lurq::app::events::{ClipboardContent, MouseButton};
 use lurq::components::{Column, Row};
 use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::project::Named;
+use simpleharness_ui::controls::menu_button;
 use simpleharness_ui::file_menu::Names;
+use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::message_box::{MessageBox, Press, State};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Shade;
@@ -27,7 +31,28 @@ struct Writes {
   is_slow: Signal<bool>,
   is_editing: Signal<bool>,
   names_files: Signal<bool>,
+  state: Signal<State>,
   pressed: Arc<Mutex<Vec<Press>>>,
+}
+
+struct Agent {
+  handle: Handle,
+}
+
+impl Component for Agent {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      handle: Handle::new(ctx),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let button = self.handle.on(menu_button("Claude Code")).id("agent").mount(ctx);
+    let agents = menu(&self.handle).id("agents").item(item("Codex").id("codex"));
+    Row::new().child(button).child(agents)
+  }
 }
 
 /// The menu comes a frame after the letter.
@@ -80,6 +105,7 @@ impl Writes {
       is_slow: Signal::new(false),
       is_editing: Signal::new(false),
       names_files: Signal::new(true),
+      state: Signal::new(State::Ready),
       pressed: Arc::default(),
     }
   }
@@ -90,7 +116,7 @@ impl Writes {
       let own = self.clone();
       Arc::new(move |press: Press| own.hears(press))
     };
-    let agent = Arc::new(|_: &mut _| Row::new().into());
+    let agent = Arc::new(|_: &mut _| Element::component_keyed::<Agent>("agent", ()));
     let mut screen = Screen::of((width, height), move |_| {
       let message = MessageBox {
         id: "message".into(),
@@ -99,7 +125,7 @@ impl Writes {
         is_editing: own.is_editing.get(),
         pictures: Arc::default(),
         sees_no_pictures: false,
-        state: State::Ready,
+        state: own.state.get(),
         focus: Signal::new(0),
         names_files: own.names_files.get(),
         names: own.names.clone(),
@@ -470,6 +496,107 @@ fn file_menu_shows_nothing_while_nothing_was_read() {
   set(&writes.names, Some(names("csv.", &FILES)));
   screen.settle();
   assert!(!screen.is_there("message-files"), "an answer that comes too late");
+}
+
+#[test]
+fn file_menu_leaves_alone_what_was_opened_before_its_answer() {
+  let still_reading = Names {
+    is_reading: true,
+    ..names("csv", &FILES)
+  };
+  for answer in [still_reading, names("csv", &FILES), names("csv", &[])] {
+    let writes = Writes::new("", &FILES);
+    writes.is_slow.set(true);
+    let mut screen = writes.screen();
+    screen.write("@csv");
+    screen.click("agent");
+    screen.settle();
+    assert_eq!(
+      writes.looked_for(),
+      [Some("csv".to_owned()), None],
+      "nobody looks any more"
+    );
+    set(&writes.names, Some(answer.clone()));
+    screen.settle();
+    assert!(
+      screen.is_there("agents") && !screen.is_there("message-files"),
+      "{answer:?}"
+    );
+
+    let writes = Writes::new("", &FILES);
+    writes.is_slow.set(true);
+    let mut screen = writes.screen();
+    screen.write("@csv");
+    screen.before_the_next_frame(|screen| {
+      screen.click("agent");
+      set(&writes.names, Some(answer.clone()));
+      screen.hover_at(1.0, 1.0);
+    });
+    screen.settle();
+    assert!(
+      screen.is_there("agents") && !screen.is_there("message-files"),
+      "before the other menu is drawn: {answer:?}"
+    );
+    assert_eq!(writes.looked_for().last(), Some(&None));
+  }
+}
+
+#[test]
+fn file_menu_closes_where_the_box_loses_the_focus() {
+  let writes = Writes::new("", &FILES);
+  let mut screen = writes.screen();
+  screen.write("@csv");
+  assert!(screen.is_there("message-files"));
+  screen.key("Shift+Tab");
+  assert_ne!(screen.focus().as_deref(), Some("message-text"));
+  assert!(!screen.is_there("message-files"));
+  assert_eq!(writes.looked_for(), [Some("csv".to_owned()), None]);
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  assert!(!screen.is_there("message-files"), "nothing was typed");
+  screen.write("_");
+  assert_eq!(rows(&mut screen), ["csv_rows.rs · tests"]);
+}
+
+#[test]
+fn file_menu_stays_for_a_press_in_it_that_is_on_no_row() {
+  let writes = Writes::new("", &FILES);
+  let mut screen = writes.screen();
+  screen.write("@csv");
+  let menu = screen.bounds("message-files");
+  screen.click_at(menu.x + 2.0, menu.y + 2.0, MouseButton::Left, 1);
+  screen.settle();
+  assert_eq!(rows(&mut screen).len(), 5);
+  screen.write("x");
+  let menu = screen.bounds("message-files");
+  screen.click_at(
+    menu.x + menu.width / 2.0,
+    menu.y + menu.height / 2.0,
+    MouseButton::Left,
+    1,
+  );
+  screen.settle();
+  assert!(screen.shows("No file or folder found"));
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+}
+
+#[test]
+fn file_menu_does_not_open_over_a_message_that_is_on_its_way() {
+  let writes = Writes::new("", &FILES);
+  writes.is_slow.set(true);
+  let mut screen = writes.screen();
+  screen.write("@csv");
+  screen.key("Enter");
+  assert!(writes.has_sent());
+  writes.state.set(State::OnItsWay);
+  screen.settle();
+  set(&writes.names, Some(names("csv", &FILES)));
+  screen.settle();
+  assert!(!screen.is_there("message-files"));
+  assert_eq!(writes.looked_for(), [None]);
+  writes.state.set(State::Ready);
+  screen.settle();
+  assert!(!screen.is_there("message-files"), "it was refused");
 }
 
 #[test]

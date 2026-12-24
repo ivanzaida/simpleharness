@@ -251,14 +251,14 @@ fn with_names(ctx: &mut Ctx, message: &Message, names: &[Name], is_whole: bool) 
   let mut from = 0;
   for name in names {
     spans.push(RichTextSpan::new(
-      written_out(&text[from..name.at.start]),
+      written_out(&text[from..name.with_sign.start]),
       plain.clone(),
     ));
     spans.push(match is_folder(name) {
-      true => RichTextSpan::new(written_out(&text[name.at.clone()]), blue.clone()),
+      true => RichTextSpan::new(written_out(&text[name.with_sign.clone()]), blue.clone()),
       false => RichTextSpan::object(object_among(&plain)),
     });
-    from = name.at.end;
+    from = name.with_sign.end;
   }
   spans.push(RichTextSpan::new(written_out(&text[from..]), plain));
   let files = names.iter().filter(|name| !is_folder(name)).enumerate();
@@ -275,7 +275,7 @@ fn is_folder(name: &Name) -> bool {
 
 fn named_file(ctx: &mut Ctx, message: &Message, at: usize, name: &Name, is_whole: bool) -> Element {
   let id = format!("{}-file-{at}", message.id);
-  let whole = written_out(&message.text[name.at.clone()]);
+  let whole = written_out(&message.text[name.with_sign.clone()]);
   let app = ctx.app_ref();
   let wide = |text: &str| app.measure_text(text, &Type::Body.style()).width;
   let short = path_that_fits(&whole, |short| wide(short) <= WIDEST - 2.0 * Space::Md.px());

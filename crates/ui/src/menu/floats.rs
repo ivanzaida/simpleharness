@@ -96,7 +96,12 @@ impl Component for Floats {
     lock(&self.back).clone_from(&menu.back);
     let hides_the_ring = (begins && menu.back.is_some() && menu.keys.is_none()).then(|| self.hides_the_ring());
     // An element cuts off what reaches beyond it, and that is the shadow of the menu.
-    let content = Column::new()
+    let content = match leaves_focus {
+      // Without it a press on what is no line takes the focus from the field.
+      true => Column::new().focusable(false),
+      false => Column::new(),
+    };
+    let content = content
       .overflow_visible()
       .align_items(Alignment::Stretch)
       .ref_element(lock(&self.content).clone())

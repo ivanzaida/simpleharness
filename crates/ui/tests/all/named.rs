@@ -6,14 +6,13 @@ fn paths(text: &str) -> Vec<String> {
 }
 
 fn shown(text: &str) -> Vec<&str> {
-  names_in(text).into_iter().map(|name| &text[name.at]).collect()
+  names_in(text).into_iter().map(|name| &text[name.with_sign]).collect()
 }
 
-/// The caret is where the bar stands.
 fn typed(text: &str) -> Option<(String, String)> {
   let caret = text.find('|').unwrap();
   let text = text.replacen('|', "", 1);
-  word_at(&text, caret).map(|word| (word.letters, text[word.at].to_owned()))
+  word_at(&text, caret).map(|word| (word.letters, text[word.with_sign].to_owned()))
 }
 
 fn word(letters: &str, whole: &str) -> Option<(String, String)> {
@@ -42,7 +41,7 @@ fn names_are_what_looks_like_a_path_behind_the_sign() {
     assert_eq!(shown(text), names, "{text}");
   }
   let name = Name {
-    at: 5..20,
+    with_sign: 5..20,
     path: "two words.csv".to_owned(),
   };
   assert_eq!(names_in("Read @\"two words.csv\"")[0].path, name.path);
