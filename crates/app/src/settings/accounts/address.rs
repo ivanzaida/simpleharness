@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use simpleharness_link::settings::base_of_an_api;
 use simpleharness_ui::i18n::Words;
 use url::{ParseError, Url};
 
@@ -41,5 +42,9 @@ pub fn read(typed: &str) -> Result<Url, Fault> {
   if address.query().is_some() || address.fragment().is_some() {
     return Err(Fault::GoesOn);
   }
-  Ok(address)
+  Ok(base_of_an_api(address))
+}
+
+pub fn written(address: &Url) -> String {
+  address.as_str().trim_end_matches('/').to_owned()
 }

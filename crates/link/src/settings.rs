@@ -111,6 +111,16 @@ pub enum AgentKind {
   },
 }
 
+/// Documentation often gives the address of one question to the API.
+pub fn base_of_an_api(mut address: Url) -> Url {
+  let path = address.path().trim_end_matches('/');
+  let mut ends = ["/chat/completions", "/models"].into_iter();
+  let base = ends.find_map(|end| path.strip_suffix(end)).unwrap_or(path);
+  let base = base.trim_end_matches('/').to_owned();
+  address.set_path(&base);
+  address
+}
+
 impl AgentKind {
   pub fn name(&self) -> &str {
     match self {
