@@ -1,3 +1,117 @@
 {
-  "thousands": ","
+  "ago": {
+    "now": "now",
+    "minutes": {
+      "one": "{{count}}m",
+      "other": "{{count}}m"
+    },
+    "hours": {
+      "one": "{{count}}h",
+      "other": "{{count}}h"
+    },
+    "days": {
+      "one": "{{count}}d",
+      "other": "{{count}}d"
+    },
+    "weeks": {
+      "one": "{{count}}w",
+      "other": "{{count}}w"
+    },
+    "months": {
+      "one": "{{count}}mo",
+      "other": "{{count}}mo"
+    },
+    "years": {
+      "one": "{{count}}y",
+      "other": "{{count}}y"
+    }
+  },
+  "asked_by": "{{helper}}, for {{agent}}",
+  "back": {
+    "today": "back at {{time}}",
+    "tomorrow": "back tomorrow at {{time}}",
+    "monday": "back on Monday at {{time}}",
+    "tuesday": "back on Tuesday at {{time}}",
+    "wednesday": "back on Wednesday at {{time}}",
+    "thursday": "back on Thursday at {{time}}",
+    "friday": "back on Friday at {{time}}",
+    "saturday": "back on Saturday at {{time}}",
+    "sunday": "back on Sunday at {{time}}",
+    "later": "back on {{day}} {{month}} at {{time}}"
+  },
+  "effort": {
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "extra_high": "Extra high",
+    "max": "Max"
+  },
+  "mode": {
+    "read": "Workspace read",
+    "write": "Workspace write",
+    "autopilot": "Autopilot"
+  },
+  "mode_says": {
+    "read": "Reads in the workspace. Asks before anything else.",
+    "write": "Edits there too. Asks before anything else.",
+    "autopilot": "Never asks, not even outside the workspace. Commands aren’t sandboxed."
+  },
+  "months": {
+    "january": "January",
+    "february": "February",
+    "march": "March",
+    "april": "April",
+    "may": "May",
+    "june": "June",
+    "july": "July",
+    "august": "August",
+    "september": "September",
+    "october": "October",
+    "november": "November",
+    "december": "December"
+  },
+  "new_chat": "New chat",
+  "point": ".",
+  "short": {
+    "thousands": "{{number}}k",
+    "millions": "{{number}}M"
+  },
+  "size": {
+    "bytes": {
+      "one": "{{count}} byte",
+      "other": "{{count}} bytes"
+    },
+    "kilobytes": "{{number}} KB",
+    "megabytes": "{{number}} MB",
+    "gigabytes": "{{number}} GB"
+  },
+  "thousands": ",",
+  "took": {
+    "seconds": {
+      "one": "{{count}} s",
+      "other": "{{count}} s"
+    },
+    "minutes": {
+      "one": "{{count}} min",
+      "other": "{{count}} min"
+    },
+    "hours": {
+      "one": "{{count}} h",
+      "other": "{{count}} h"
+    },
+    "minutes_and_seconds": "{{minutes}} {{seconds}}",
+    "hours_and_minutes": "{{hours}} {{minutes}}"
+  },
+  "until": {
+    "today": "until {{time}}",
+    "tomorrow": "until tomorrow at {{time}}",
+    "monday": "until Monday at {{time}}",
+    "tuesday": "until Tuesday at {{time}}",
+    "wednesday": "until Wednesday at {{time}}",
+    "thursday": "until Thursday at {{time}}",
+    "friday": "until Friday at {{time}}",
+    "saturday": "until Saturday at {{time}}",
+    "sunday": "until Sunday at {{time}}",
+    "later": "until {{day}} {{month}} at {{time}}"
+  }
 }
