@@ -12,6 +12,7 @@ use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
+use simpleharness_ui::menu::OnPage;
 use simpleharness_ui::sidebar;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{NOT_NOW, Radius, Shade, Space};
@@ -50,7 +51,8 @@ impl Component for Frame {
     let around = desk.around();
     around.provide(ctx);
     ctx.provide(desk.clone());
-    ctx.provide(Layout::new(&desk));
+    let layout = Layout::new(ctx, &desk);
+    ctx.provide(layout);
     Self {
       around,
       shortcuts: Shortcuts::of(&desk),
@@ -96,14 +98,26 @@ impl Component for Middle {
     let chat = desk.known.shown().get();
     // Before the runner was ever there the sidebar has nothing that could be pressed, and is dimmed by itself.
     let is_off = desk.known.is_away() && view != View::NothingYet;
-    let has_sidebar = layout.has_sidebar();
-    let sidebar = has_sidebar.then(|| {
-      let sidebar = mount_sidebar(ctx, view, is_off);
+    let (has_sidebar, has_details) = (layout.has_sidebar(), layout.has_details());
+    let is_shown = has_sidebar || laid_over == Some(Part::Sidebar);
+    let sidebar = mount_sidebar(ctx, view, is_off, is_shown);
+    let (sidebar, sidebar_over) = beside_or_over(sidebar, has_sidebar);
+    let is_shown = has_details || laid_over == Some(Part::Details);
+    let details = mount_details(ctx, &chat, view, is_off, is_shown);
+    let (details, details_over) = beside_or_over(details, has_details);
+    let sidebar = sidebar.map(|sidebar| {
       Column::new()
         .id("place-of-sidebar")
         .size(sidebar::WIDTH, ALL)
         .flex_shrink(0.0)
         .child(sidebar)
+    });
+    let details = details.map(|details| {
+      Column::new()
+        .id("place-of-details")
+        .size(DETAILS, ALL)
+        .flex_shrink(0.0)
+        .child(details)
     });
     let panel = Row::new()
       .id("page")
@@ -128,31 +142,23 @@ impl Component for Middle {
       }
       View::NewChat | View::Chat => {
         let key = format!("chat-{}", chat.identity);
-        let details = layout.has_details().then(|| {
-          let details = mount_details(ctx, &chat, is_off);
-          Column::new()
-            .id("place-of-details")
-            .size(DETAILS, ALL)
-            .flex_shrink(0.0)
-            .child(details)
-        });
         let chat = ctx.mount_keyed::<Chat>(&key, ChatProps { chat: chat.clone() });
         panel.child(chat).with_children(details)
       }
     };
     let stands = layout.fit().get().panes;
-    let panes = stands.map(|stands| {
-      let panes = ctx.mount_keyed::<Panes>(&format!("panes-{}", chat.identity), PanesProps { chat: chat.clone() });
-      ctx.mount_keyed_with::<PlaceOfPanes>("place-of-panes", stands, vec![panes])
-    });
-    let over = laid_over.map(|part| {
+    // Nobody misses those that come and go while there is no room for them, so nothing renders with them then.
+    let has_panes = desk.side.panes().with_untracked(|panes| !panes.is_empty());
+    let has_hidden = has_panes && view == View::NewChat;
+    let panes = mount_panes(ctx, &chat, stands, has_hidden);
+    let over = laid_over.and_then(|part| {
       let (key, holds) = match part {
-        Part::Details => ("details-over", mount_details(ctx, &chat, is_off)),
-        Part::Sidebar | Part::Panes => ("sidebar-over", mount_sidebar(ctx, view, is_off)),
+        Part::Details => ("details-over", details_over?),
+        Part::Sidebar | Part::Panes => ("sidebar-over", sidebar_over?),
       };
       let has_panes_beside = matches!(stands, Some(Stands::Beside(_)));
       let laid_over = LaidOver { part, has_panes_beside };
-      ctx.mount_keyed_with::<PlaceOver>(key, laid_over, vec![holds])
+      Some(ctx.mount_keyed_with::<PlaceOver>(key, laid_over, vec![holds]))
     });
     let beside = match stands {
       Some(Stands::Beside(width)) => GAP + width + GAP,
@@ -218,20 +224,55 @@ impl Component for LineBelow {
   }
 }
 
-fn mount_sidebar(ctx: &mut Ctx, view: View, is_off: bool) -> Element {
-  match view {
-    View::Settings => ctx.mount_keyed::<SettingsSidebar>("settings-sidebar", ()),
-    _ => {
-      let sidebar = ctx.mount_keyed::<Sidebar>("sidebar", ());
-      dimmed(sidebar, is_off).into()
-    }
+struct ChatsSidebar;
+
+impl Component for ChatsSidebar {
+  type Props = bool;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let is_on_page = Layout::of(ctx).shows_chats();
+    ctx.provide(OnPage(is_on_page));
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let is_off = *ctx.props::<bool>();
+    dimmed(ctx.mount::<Sidebar>(()), is_off)
   }
 }
 
-fn mount_details(ctx: &mut Ctx, chat: &OpenChat, is_off: bool) -> Element {
+/// While it has no place it is kept offstage, as the details and the panes are: what was chosen in it and how far it was
+/// scrolled is as it was once it is back.
+fn mount_sidebar(ctx: &mut Ctx, view: View, is_off: bool, is_shown: bool) -> Option<Element> {
+  let is_settings = view == View::Settings;
+  let chats = ctx.mount_keyed_offstage::<ChatsSidebar>("sidebar", is_off, is_shown && !is_settings);
+  let settings = is_settings.then(|| ctx.mount_keyed_offstage::<SettingsSidebar>("settings-sidebar", (), is_shown));
+  is_shown.then(|| settings.unwrap_or(chats))
+}
+
+fn mount_details(ctx: &mut Ctx, chat: &OpenChat, view: View, is_off: bool, is_shown: bool) -> Option<Element> {
+  if view != View::Chat {
+    return None;
+  }
   let key = format!("details-{}", chat.identity);
-  let details = ctx.mount_keyed::<Details>(&key, DetailsProps { chat: chat.clone() });
-  dimmed(details, is_off).into()
+  let details = ctx.mount_keyed_offstage::<Details>(&key, DetailsProps { chat: chat.clone() }, is_shown);
+  is_shown.then(|| dimmed(details, is_off).into())
+}
+
+fn mount_panes(ctx: &mut Ctx, chat: &OpenChat, stands: Option<Stands>, has_hidden: bool) -> Option<Element> {
+  if stands.is_none() && !has_hidden {
+    return None;
+  }
+  let key = format!("panes-{}", chat.identity);
+  let panes = ctx.mount_keyed_offstage::<Panes>(&key, PanesProps { chat: chat.clone() }, stands.is_some());
+  stands.map(|stands| ctx.mount_keyed_with::<PlaceOfPanes>("place-of-panes", stands, vec![panes]))
+}
+
+fn beside_or_over(part: Option<Element>, has_place: bool) -> (Option<Element>, Option<Element>) {
+  match has_place {
+    true => (part, None),
+    false => (None, part),
+  }
 }
 
 pub fn dimmed(what: Element, is_off: bool) -> Column {

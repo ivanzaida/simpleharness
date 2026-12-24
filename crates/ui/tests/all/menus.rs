@@ -12,11 +12,12 @@ use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Placement};
 use lurq::app::events::{MouseButton, MouseEvent};
 use lurq::components::{Column, Row};
-use lurq::core::{ElementRef, Signal};
+use lurq::core::{ElementRef, Memo, Signal};
 use lurq::node::Element;
 use lurq::ui::{MenuItem, MenuKeys};
 use simpleharness_ui::controls::{menu_button, quiet};
-use simpleharness_ui::menu::{Handle, Line, Menu, WIDE, WIDTH, choice, item, menu, more, note, search};
+use simpleharness_ui::keys::{self, Listening};
+use simpleharness_ui::menu::{Handle, Line, Menu, OnPage, WIDE, WIDTH, choice, item, menu, more, note, search};
 use simpleharness_ui::rows::badge;
 
 use self::sight::Sight;
@@ -843,6 +844,74 @@ fn menus_close_and_give_the_focus_back() {
     assert_eq!(!heard.take().is_empty(), matches!(way, "choice" | "Enter"), "{way}");
     assert_eq!(behind.take(), [""; 0], "{way}");
   }
+}
+
+#[derive(Clone)]
+struct Leaves {
+  is_there: Signal<bool>,
+  menu: Place,
+}
+
+impl PartialEq for Leaves {
+  fn eq(&self, other: &Self) -> bool {
+    self.is_there.id() == other.is_there.id() && self.menu == other.menu
+  }
+}
+
+struct Goes {
+  _listening: Listening,
+}
+
+impl Component for Goes {
+  type Props = Leaves;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let Leaves { is_there, menu } = ctx.props::<Leaves>().clone();
+    ctx.provide(OnPage(Memo::new(move || is_there.get())));
+    let hears = menu.behind.hears("the page");
+    let listening = keys::on_page(ctx, "Ctrl+N", move || {
+      hears();
+      true
+    });
+    Self { _listening: listening }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let place = ctx.props::<Leaves>().menu.clone();
+    ctx.mount::<Opens>(place)
+  }
+}
+
+#[test]
+fn menus_close_when_what_they_stand_in_leaves_the_page() {
+  let (is_there, behind) = (Signal::new(true), Heard::default());
+  let leaves = Leaves {
+    is_there: is_there.clone(),
+    menu: Place {
+      left: 40.0,
+      top: 40.0,
+      fills: Arc::new(|_, menu| menu.item(item("Rename").id("rename"))),
+      behind: behind.clone(),
+    },
+  };
+  let mut screen = Screen::of(SIZE, move |ctx| {
+    ctx.mount_keyed_offstage::<Goes>("goes", leaves.clone(), leaves.is_there.get())
+  });
+  screen.click("opens");
+  screen.settle();
+  screen.key("Ctrl+N");
+  assert!(screen.is_there("rename") && behind.take().is_empty());
+  is_there.set(false);
+  screen.settle();
+  assert!(!screen.is_there("opens") && !screen.is_there("rename"));
+  screen.key("Ctrl+N");
+  assert_eq!(behind.take(), ["the page"], "no menu keeps a key that nobody sees");
+  is_there.set(true);
+  screen.settle();
+  assert!(screen.is_there("opens") && !screen.is_there("rename"));
+  screen.click("opens");
+  screen.settle();
+  assert!(screen.is_there("rename"));
 }
 
 #[test]

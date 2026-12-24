@@ -15,7 +15,7 @@ use simpleharness_ui::keys::Keys;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::screen::{Backstage, Screen};
 use simpleharness_ui::theme::height::TITLE_BAR;
-use simpleharness_ui::title_bar::{Button, State, Title, TitleBar, WindowButton, WindowButtons};
+use simpleharness_ui::title_bar::{Button, Press, State, Title, TitleBar, WindowButton, WindowButtons};
 use simpleharness_ui::window::{Around, chrome, title_bar};
 
 const SIZE: (u32, u32) = (1000, 600);
@@ -36,7 +36,7 @@ type Draws = Arc<dyn Fn(TitleBar<Own>, &Handle) -> TitleBar<Own> + Send + Sync>;
 #[derive(Clone)]
 struct Held {
   around: Around<Own>,
-  pressed: Arc<Mutex<Vec<Button>>>,
+  pressed: Arc<Mutex<Vec<Press>>>,
   of_window: Option<WindowButtons>,
   draws: Draws,
 }
@@ -71,7 +71,7 @@ impl Component for Window {
 
 struct Holds {
   handle: Handle,
-  on_press: Arc<dyn Fn(Button) + Send + Sync>,
+  on_press: Arc<dyn Fn(Press) + Send + Sync>,
 }
 
 impl Component for Holds {
@@ -81,7 +81,7 @@ impl Component for Holds {
     let pressed = ctx.props::<Held>().pressed.clone();
     Self {
       handle: Handle::new(ctx),
-      on_press: Arc::new(move |button| pressed.lock().unwrap().push(button)),
+      on_press: Arc::new(move |press| pressed.lock().unwrap().push(press)),
     }
   }
 
@@ -98,7 +98,7 @@ impl Component for Holds {
 
 struct Stage {
   screen: Screen,
-  pressed: Arc<Mutex<Vec<Button>>>,
+  pressed: Arc<Mutex<Vec<Press>>>,
 }
 
 impl Stage {
@@ -119,7 +119,7 @@ impl Stage {
       dialogs,
       theme: Memo::new(Theme::default),
     };
-    let pressed = Arc::<Mutex<Vec<Button>>>::default();
+    let pressed = Arc::<Mutex<Vec<Press>>>::default();
     let mut screen = Screen::new(&backstage, size);
     screen.show::<Window>(Held {
       around,
@@ -132,6 +132,10 @@ impl Stage {
   }
 
   fn pressed(&self) -> Vec<Button> {
+    self.presses().into_iter().map(|press| press.button).collect()
+  }
+
+  fn presses(&self) -> Vec<Press> {
     std::mem::take(&mut self.pressed.lock().unwrap())
   }
 }
@@ -154,6 +158,44 @@ fn title_bar_says_which_button_was_pressed() {
     let middle = stage.screen.bounds(id).center();
     assert!(!stage.screen.click_drags(middle), "{id} drags the window");
     assert_eq!(stage.pressed(), [button]);
+  }
+}
+
+#[test]
+fn title_bar_says_whether_a_key_has_pressed_a_button() {
+  let mut stage = Stage::of(SIZE, |bar, _| with_all(bar, State::AtRest));
+  for (_, id) in ALL {
+    stage.screen.key("Tab");
+    assert_eq!(stage.screen.focus().as_deref(), Some(id));
+    stage.screen.key("Enter");
+    stage.screen.key("Space");
+    let by_key = stage.presses();
+    assert!(by_key.len() == 2 && by_key.iter().all(|press| press.is_by_key), "{id}");
+    assert!(
+      by_key.iter().all(|press| press.at.focus_signal().get_untracked()),
+      "{id}"
+    );
+  }
+  for (_, id) in ALL {
+    stage.screen.click(id);
+    assert!(stage.presses().iter().all(|press| !press.is_by_key), "{id}");
+  }
+}
+
+#[test]
+fn title_bar_leaves_the_focus_to_a_button_while_others_come_and_go() {
+  let has_all = Signal::new(true);
+  let read = has_all.clone();
+  let mut stage = Stage::of(SIZE, move |bar, handle| match read.get() {
+    true => with_all(bar, State::AtRest).title(Title::of(NAME).menu(handle)),
+    false => bar,
+  });
+  stage.screen.key("Tab");
+  for is_there in [false, true] {
+    has_all.set(is_there);
+    stage.screen.settle();
+    assert_eq!(stage.screen.is_there("title-bar-details"), is_there);
+    assert_eq!(stage.screen.focus().as_deref(), Some("title-bar-sidebar"), "{is_there}");
   }
 }
 

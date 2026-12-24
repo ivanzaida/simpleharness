@@ -1,13 +1,19 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseButton;
 use lurq::app::window::WindowInfo;
+use lurq::components::{Column, Stack};
 use lurq::core::ElementRect;
 use lurq::layout::quad::QuadContent;
-use lurq::node::WindowControl;
+use lurq::node::{Element, WindowControl};
 use serde_json::json;
-use simpleharness::frame::room::{Fit, Panes, Stands, View, fit};
+use simpleharness::desk::Desk;
+use simpleharness::frame::room::over::{LaidOver, PlaceOfPanes, PlaceOver};
+use simpleharness::frame::room::{Fit, Layout, Measure, Panes, Stands, View, fit};
+use simpleharness::frame::title_bar::TitleBar;
 use simpleharness::frame::{dimmed, size};
 use simpleharness::known::{Connection, WindowPlace};
 use simpleharness::place::{Dialog, NamedAt, Page, Pane, Place, Renaming, Side};
@@ -589,6 +595,260 @@ fn frame_lays_the_details_over_a_pane() {
   screen.click("title-bar-sidebar");
   screen.settle();
   assert!(screen.is_there("sidebar-over") && side.large().get_untracked());
+}
+
+#[test]
+fn frame_closes_what_is_laid_over_with_whatever_is_chosen_in_it() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let side = screen.desk.side.clone();
+  side.open(CHANGES);
+  screen.settle();
+  screen.click("title-bar-details");
+  screen.settle();
+  assert!(screen.is_there("details-over"));
+  side.open(CHANGES);
+  screen.settle();
+  assert!(!screen.is_there("details-over"), "the changes are open already");
+  assert!(side.is_open(&CHANGES));
+
+  screen.resize(800, 760);
+  let page = Place::Settings(Page::Servers);
+  screen.desk.places.go(page.clone());
+  screen.settle();
+  screen.click("title-bar-sidebar");
+  screen.settle();
+  assert!(screen.is_there("sidebar-over"));
+  screen.desk.places.go(page);
+  screen.settle();
+  assert!(!screen.is_there("sidebar-over"), "the page is open already");
+}
+
+/// What stands in the parts comes from others, and here it has to be known what can be pressed there.
+struct Parts {
+  layout: Layout,
+}
+
+impl Component for Parts {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    let layout = Layout::new(ctx, &desk);
+    ctx.provide(layout.clone());
+    Self { layout }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let holds = |of: &str| {
+      Column::new()
+        .child(quiet("Off").id(format!("{of}-off")).disabled(true))
+        .child(quiet("First").id(format!("{of}-first")))
+        .child(quiet("Second").id(format!("{of}-second")))
+        .into()
+    };
+    let (measure, bar) = (ctx.mount::<Measure>(()), ctx.mount::<TitleBar>(()));
+    let laid_over = self.layout.laid_over().get().map(|part| {
+      let laid_over = LaidOver {
+        part,
+        has_panes_beside: false,
+      };
+      ctx.mount_keyed_with::<PlaceOver>(&format!("{part:?}"), laid_over, vec![holds("over")])
+    });
+    let panes = self.layout.fit().get().panes;
+    let panes = panes.map(|stands| ctx.mount_keyed_with::<PlaceOfPanes>("panes", stands, vec![holds("panes")]));
+    let page = Stack::new()
+      .size(800.0, 700.0)
+      .ref_element(self.layout.page().clone())
+      .child(quiet("Page").id("on-page"))
+      .with_children(panes)
+      .with_children(laid_over);
+    Column::new().child(measure).child(bar).child(page)
+  }
+}
+
+fn focus(screen: &mut Screen<'_>) -> String {
+  screen.settle();
+  screen.focus().unwrap_or_default()
+}
+
+fn tabs_to(screen: &mut Screen<'_>, id: &str) {
+  for _ in 0..20 {
+    if focus(screen) == id {
+      return;
+    }
+    screen.key("Tab");
+  }
+  panic!("Tab never comes to `{id}`");
+}
+
+fn with_parts<'s>(stage: &'s Stage, place: &Place) -> Screen<'s> {
+  let mut screen = Screen::of(stage, (800, 760), |ctx| ctx.mount::<Parts>(()));
+  match place {
+    Place::Chat(chat) => screen.open(*chat),
+    _ => screen.desk.places.go(place.clone()),
+  }
+  screen.settle();
+  screen
+}
+
+#[test]
+fn frame_leads_the_keyboard_into_what_is_laid_over_and_back() {
+  let stage = Stage::drawn();
+  let button = "title-bar-sidebar";
+  for place in [Place::Chat(CSV), Place::Settings(Page::General)] {
+    let mut screen = with_parts(&stage, &place);
+    let asked = asked_to_write(&screen);
+    tabs_to(&mut screen, button);
+    screen.key("Enter");
+    assert_eq!(focus(&mut screen), "over-first", "{place:?}");
+    screen.key("Tab");
+    assert_eq!(focus(&mut screen), "over-second", "{place:?}");
+    screen.key("Esc");
+    assert_eq!(focus(&mut screen), button, "{place:?}");
+    assert!(!screen.is_there("sidebar-over"), "{place:?}");
+    assert_eq!(asked_to_write(&screen), asked, "{place:?}");
+    screen.key("Enter");
+    screen.settle();
+    screen.desk.places.go(Place::Settings(Page::Servers));
+    assert_eq!(focus(&mut screen), button, "something chosen in it, in {place:?}");
+  }
+}
+
+#[test]
+fn frame_gives_the_focus_back_to_whoever_used_the_mouse() {
+  let stage = Stage::drawn();
+  for (place, goes_to_the_message_box) in [(Place::Chat(CSV), true), (Place::Settings(Page::General), false)] {
+    let mut screen = with_parts(&stage, &place);
+    let asked = asked_to_write(&screen);
+    screen.click("title-bar-sidebar");
+    screen.settle();
+    screen.key("Esc");
+    screen.settle();
+    assert_eq!(asked_to_write(&screen), asked, "the focus was not in it");
+    screen.click("title-bar-sidebar");
+    screen.settle();
+    screen.click("over-second");
+    screen.key("Esc");
+    let focus = focus(&mut screen);
+    assert_eq!(asked_to_write(&screen) > asked, goes_to_the_message_box, "{place:?}");
+    assert_eq!(focus == "title-bar-sidebar", !goes_to_the_message_box, "{place:?}");
+  }
+}
+
+#[test]
+fn frame_leads_the_keyboard_on_to_what_was_chosen() {
+  let stage = Stage::drawn();
+  let mut screen = with_parts(&stage, &Place::Chat(CSV));
+  let side = screen.desk.side.clone();
+  tabs_to(&mut screen, "title-bar-changes");
+  screen.key("Enter");
+  assert_eq!(focus(&mut screen), "panes-first");
+  screen.key("Esc");
+  assert_eq!(focus(&mut screen), "title-bar-changes");
+  assert!(!side.is_open(&CHANGES));
+
+  tabs_to(&mut screen, "title-bar-details");
+  screen.key("Enter");
+  assert_eq!(focus(&mut screen), "over-first");
+  side.open(CHANGES);
+  assert_eq!(focus(&mut screen), "panes-first");
+  screen.key("Esc");
+  assert_eq!(focus(&mut screen), "title-bar-details", "where it all began");
+
+  screen.key("Enter");
+  screen.settle();
+  screen.desk.dialogs.open(Dialog::Closing);
+  assert_ne!(focus(&mut screen), "title-bar-details", "the dialog has it");
+  screen.desk.dialogs.close_all();
+  assert_eq!(focus(&mut screen), "title-bar-details");
+
+  screen.key("Enter");
+  screen.settle();
+  let asked = asked_to_write(&screen);
+  screen.desk.dialogs.open(Dialog::Closing);
+  screen.settle();
+  screen.desk.places.go(Place::Chat(PARSER));
+  screen.desk.dialogs.close_all();
+  assert!(asked_to_write(&screen) > asked);
+  assert_ne!(focus(&mut screen), "title-bar-details", "the message box has it");
+}
+
+#[test]
+fn frame_leaves_the_focus_where_nothing_can_be_pressed() {
+  let stage = Stage::drawn();
+  let mut screen = with_parts(&stage, &Place::Chat(CSV));
+  loses_the_runner(&mut screen);
+  tabs_to(&mut screen, "title-bar-sidebar");
+  screen.key("Enter");
+  assert_eq!(focus(&mut screen), "title-bar-sidebar");
+  assert!(screen.is_there("sidebar-over"));
+  screen.key("Esc");
+  assert_eq!(focus(&mut screen), "title-bar-sidebar");
+  assert!(!screen.is_there("sidebar-over"));
+}
+
+#[test]
+fn frame_has_no_stop_in_lines_that_a_large_pane_covers() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let side = screen.desk.side.clone();
+  let stops_in_lines = |screen: &mut Screen<'_>| {
+    screen.settle();
+    let lines = lines(screen);
+    let mut stops = 0;
+    for _ in 0..60 {
+      screen.key("Tab");
+      stops += usize::from(side.lines().focus_visible_within_signal().get_untracked());
+    }
+    assert!(lines.height > 0.0);
+    stops
+  };
+  assert!(stops_in_lines(&mut screen) > 0);
+  side.open(CHANGES);
+  side.enlarge(true);
+  assert_eq!(stops_in_lines(&mut screen), 0);
+  side.enlarge(false);
+  assert!(stops_in_lines(&mut screen) > 0);
+}
+
+#[test]
+fn frame_keeps_the_sidebar_while_it_has_no_place() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let side = screen.desk.side.clone();
+  let mut stays = |what: &str, does: &dyn Fn(&mut Screen<'_>), comes_back: &dyn Fn(&mut Screen<'_>)| {
+    does(&mut screen);
+    screen.settle();
+    assert!(!screen.is_there("place-of-sidebar"), "{what}");
+    // One that is made anew is rendered.
+    let rendered = screen.renders(|screen| comes_back(screen));
+    assert!(!rendered.contains_key("Sidebar"), "{what}: {rendered:?}");
+    screen.is_there("place-of-sidebar") || screen.is_there("sidebar-over")
+  };
+  let wide = |screen: &mut Screen<'_>| screen.resize(SIZE.0, SIZE.1);
+  let narrow = |screen: &mut Screen<'_>| screen.resize(800, 760);
+  assert!(stays("a narrow window", &narrow, &wide));
+  assert!(stays("laid over", &narrow, &|screen| screen.click("title-bar-sidebar")));
+  assert!(stays("wide again", &|_| {}, &wide));
+  assert!(stays(
+    "closed",
+    &|screen| screen.click("title-bar-sidebar"),
+    &|screen| {
+      screen.click("title-bar-sidebar");
+    }
+  ));
+  let large = |is_large: bool| {
+    let side = side.clone();
+    move |_: &mut Screen<'_>| {
+      side.open(CHANGES);
+      side.enlarge(is_large);
+    }
+  };
+  assert!(stays("a large pane", &large(true), &large(false)));
 }
 
 #[test]

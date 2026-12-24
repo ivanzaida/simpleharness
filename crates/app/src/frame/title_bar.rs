@@ -10,7 +10,7 @@ use simpleharness_link::settings::Project;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::Handle;
-use simpleharness_ui::title_bar::{self, Button, State, Title, WindowButton, WindowButtons};
+use simpleharness_ui::title_bar::{self, Button, Press, State, Title, WindowButton, WindowButtons};
 use simpleharness_ui::words;
 
 use crate::chats::menu::{ChatMenu, ChatMenuProps};
@@ -28,7 +28,7 @@ pub struct TitleBar {
   desk: Desk,
   layout: Layout,
   menu: Handle,
-  on_press: Arc<dyn Fn(Button) + Send + Sync>,
+  on_press: Arc<dyn Fn(Press) + Send + Sync>,
 }
 
 impl Component for TitleBar {
@@ -38,12 +38,16 @@ impl Component for TitleBar {
     let (desk, layout) = (Desk::of(ctx), Layout::of(ctx));
     let on_press = {
       let (desk, layout) = (desk.clone(), layout.clone());
-      Arc::new(move |button| match button {
-        Button::Sidebar => layout.press(Part::Sidebar),
+      Arc::new(move |press: Press| match press.button {
+        Button::Sidebar => layout.press(Part::Sidebar, &press),
         Button::Back => step(&desk, NavigationCommand::Back),
         Button::Forward => step(&desk, NavigationCommand::Forward),
-        Button::Changes => show_changes(&desk),
-        Button::Details => layout.press(Part::Details),
+        Button::Changes => {
+          if show_changes(&desk) {
+            layout.focus().opens(Part::Panes, &press);
+          }
+        }
+        Button::Details => layout.press(Part::Details, &press),
       })
     };
     Self {
@@ -133,19 +137,21 @@ fn within(chat: &OpenChat, title: Title) -> Title {
   }
 }
 
-fn show_changes(desk: &Desk) {
+/// Whether it has opened them, and not closed them.
+fn show_changes(desk: &Desk) -> bool {
   let changes = Pane::Changes { file: None };
   let open = desk.side.panes().get_untracked();
   let proposed = open.iter().find(|open| matches!(open.pane, Pane::Proposed { .. }));
   if proposed.is_none() && !open.iter().any(|open| open.pane.is_like(&changes)) {
     desk.side.open(changes);
-    return;
+    return true;
   }
   // The changes can have been open before those that are proposed took their place, and would come back.
   desk.side.close(&changes);
   if let Some(proposed) = proposed {
     desk.side.close(&proposed.pane);
   }
+  false
 }
 
 /// By themselves, because they render with whatever happens to the window.

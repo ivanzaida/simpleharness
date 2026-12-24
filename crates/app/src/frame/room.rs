@@ -1,3 +1,4 @@
+pub mod focus;
 pub mod over;
 
 use std::sync::{Arc, Mutex, PoisonError};
@@ -10,8 +11,10 @@ use lurq::node::Element;
 use simpleharness_ui::sidebar;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
+use simpleharness_ui::title_bar::Press;
 
 use crate::desk::Desk;
+use crate::frame::room::focus::{Asked, Focus};
 use crate::place::{Place, Room};
 
 pub const DETAILS: f32 = 300.0;
@@ -122,6 +125,7 @@ struct Inner {
   panes: Memo<Panes>,
   fit: Signal<Fit>,
   laid_over: Signal<Option<Part>>,
+  focus: Focus,
   page: ElementRef,
   around_lines: Signal<AroundLines>,
   pressed_in: Mutex<Option<Part>>,
@@ -130,7 +134,7 @@ struct Inner {
 }
 
 impl Layout {
-  pub fn new(desk: &Desk) -> Self {
+  pub fn new(ctx: &Ctx, desk: &Desk) -> Self {
     let side = &desk.side;
     let has_project = {
       let settings = desk.known.settings().clone();
@@ -158,9 +162,10 @@ impl Layout {
     let choosing = {
       let (places, dialogs) = (desk.places.clone(), desk.dialogs.clone());
       let (panes, laid_over) = (side.panes().clone(), laid_over.clone());
+      let opened = side.asks().clone();
       Effect::new(move || {
-        let _ = (places.now().get(), places.message_box().get());
-        let _ = (panes.get(), dialogs.all().get());
+        let _ = (places.now().get(), places.asks().get(), places.message_box().get());
+        let _ = (panes.get(), opened.get(), dialogs.all().get());
         set(&laid_over, None);
       })
     };
@@ -170,6 +175,7 @@ impl Layout {
       panes,
       fit: Signal::new(fit(0.0, View::NothingYet, true, Panes::Closed)),
       laid_over,
+      focus: Focus::new(ctx, desk),
       page,
       around_lines,
       pressed_in: Mutex::new(None),
@@ -207,6 +213,10 @@ impl Layout {
     &self.0.laid_over
   }
 
+  pub fn focus(&self) -> &Focus {
+    &self.0.focus
+  }
+
   pub fn page(&self) -> &ElementRef {
     &self.0.page
   }
@@ -219,7 +229,17 @@ impl Layout {
     self.0.fit.get().details && self.0.desk.side.details().get()
   }
 
-  pub fn press(&self, part: Part) {
+  pub fn shows_chats(&self) -> Memo<bool> {
+    let (fit, laid_over) = (self.0.fit.clone(), self.0.laid_over.clone());
+    let (now, sidebar) = (self.0.desk.places.now().clone(), self.0.desk.side.sidebar().clone());
+    Memo::new(move || {
+      let (has_place, is_wanted, laid_over) = (fit.get().sidebar, sidebar.get(), laid_over.get());
+      let is_settings = now.with(|now| matches!(now, Place::Settings(_)));
+      !is_settings && ((has_place && is_wanted) || laid_over == Some(Part::Sidebar))
+    })
+  }
+
+  pub fn press(&self, part: Part, press: &Press) {
     let (fit, side) = (self.0.fit.get_untracked(), &self.0.desk.side);
     let (has_place, wanted) = match part {
       Part::Sidebar => (fit.sidebar, side.sidebar()),
@@ -232,6 +252,7 @@ impl Layout {
       wanted.update(|wanted| *wanted = !*wanted);
     } else {
       set(&self.0.laid_over, Some(part));
+      self.0.focus.opens(part, press);
     }
   }
 
@@ -247,6 +268,26 @@ impl Layout {
     }
   }
 
+  /// Whoever has opened it with the mouse goes on writing, where there is something to write in. All others get the focus back
+  /// at the button, as it goes.
+  fn leave(&self, part: Part) {
+    let focus = &self.0.focus;
+    let has_message_box = matches!(self.view(), View::NewChat | View::Chat);
+    let writes = has_message_box && focus.is_in(part) && !focus.was_opened_by_key(part);
+    self.close(part);
+    if writes {
+      self.0.desk.places.to_message_box();
+    }
+  }
+
+  fn leaves(&self, part: Part, before: Asked) {
+    self.0.focus.leaves(part, before, self.panes_lie_over());
+  }
+
+  fn panes_lie_over(&self) -> bool {
+    matches!(self.0.fit.get_untracked().panes, Some(Stands::Over { .. }))
+  }
+
   fn is_pressed_in(&self, part: Part) {
     *self.0.pressed_in.lock().unwrap_or_else(PoisonError::into_inner) = Some(part);
   }
@@ -258,11 +299,10 @@ impl Layout {
       let mut pressed_in = self.0.pressed_in.lock().unwrap_or_else(PoisonError::into_inner);
       pressed_in.take()
     };
-    let lie_over = matches!(self.0.fit.get_untracked().panes, Some(Stands::Over { .. }));
     match self.0.laid_over.get_untracked() {
       Some(part) if pressed_in == Some(part) => {}
       Some(part) => self.close(part),
-      None if lie_over && self.0.desk.side.lines().hovered() => self.close(Part::Panes),
+      None if self.panes_lie_over() && self.0.desk.side.lines().hovered() => self.close(Part::Panes),
       None => {}
     }
   }
@@ -277,6 +317,9 @@ impl Layout {
       pane: !matches!(fit.panes, Some(Stands::Over { .. })),
     };
     set(side.room(), room);
+    // Large it covers all of them, and one would press what nobody sees.
+    let are_covered = fit.panes == Some(Stands::Over { is_large: true });
+    side.lines().mutable().set_inert(are_covered);
     let has_place_again = match self.0.laid_over.get_untracked() {
       Some(Part::Sidebar) => fit.sidebar,
       Some(Part::Details) => fit.details,

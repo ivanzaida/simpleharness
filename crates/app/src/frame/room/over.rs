@@ -1,9 +1,6 @@
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::{KeyboardEvent, MouseEvent};
+use lurq::app::events::MouseEvent;
 use lurq::app::theme::{BorderSize, ShadowStyle};
 use lurq::components::{Column, Row};
 use lurq::layout::layout_kind::Justify;
@@ -14,7 +11,7 @@ use simpleharness_ui::keys::{self, Listening};
 use simpleharness_ui::sidebar;
 use simpleharness_ui::theme::{Radius, Shade, Space};
 
-use crate::desk::Desk;
+use crate::frame::room::focus::Asked;
 use crate::frame::room::{AroundLines, DETAILS, GAP, Layout, NARROW_PANES, Part, Stands};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -23,25 +20,24 @@ const BEFORE_CARDS: f32 = Space::Md.px();
 /// One and the same beside the chat and over it, so that what stands in a pane stays as it is while the window gets narrow.
 pub struct PlaceOfPanes {
   layout: Layout,
-  has_focus: Arc<AtomicBool>,
+  before: Asked,
 }
 
 impl Component for PlaceOfPanes {
   type Props = Stands;
 
   fn create(ctx: &mut Ctx) -> Self {
+    let layout = Layout::of(ctx);
     Self {
-      layout: Layout::of(ctx),
-      has_focus: Arc::default(),
+      before: layout.focus().asked(),
+      layout,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let stands = *ctx.props::<Stands>();
     let panes = Column::new().size(ALL, ALL).with_children(ctx.children().to_vec());
-    let place = watched(&self.layout, Part::Panes, &self.has_focus)
-      .id("place-of-panes")
-      .height(ALL);
+    let place = watched(&self.layout, Part::Panes).id("place-of-panes").height(ALL);
     let is_large = match stands {
       Stands::Beside(width) => {
         let place = place.width(width).flex_shrink(0.0).child(panes);
@@ -49,6 +45,7 @@ impl Component for PlaceOfPanes {
       }
       Stands::Over { is_large } => is_large,
     };
+    let place = place.child(self.layout.focus().way_in(Part::Panes));
     let place = match is_large {
       true => {
         let panes = panes.background(Shade::Frame).rounded(Radius::Xl);
@@ -59,12 +56,12 @@ impl Component for PlaceOfPanes {
         over_the_page(place).child(panes)
       }
     };
-    let esc = Esc {
-      part: Part::Panes,
-      has_focus: self.has_focus.clone(),
-    };
-    let place = place.child(ctx.mount_keyed::<Closes>("esc", esc));
+    let place = place.child(ctx.mount_keyed::<Closes>("esc", Part::Panes));
     over_the_lines(&self.layout, place)
+  }
+
+  fn on_unmounted(&self) {
+    self.layout.leaves(Part::Panes, self.before);
   }
 }
 
@@ -76,30 +73,31 @@ pub struct LaidOver {
 
 pub struct PlaceOver {
   layout: Layout,
-  has_focus: Arc<AtomicBool>,
+  part: Part,
+  before: Asked,
 }
 
 impl Component for PlaceOver {
   type Props = LaidOver;
 
   fn create(ctx: &mut Ctx) -> Self {
+    let layout = Layout::of(ctx);
     Self {
-      layout: Layout::of(ctx),
-      has_focus: Arc::default(),
+      part: ctx.props::<LaidOver>().part,
+      before: layout.focus().asked(),
+      layout,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let LaidOver { part, has_panes_beside } = *ctx.props::<LaidOver>();
     let holds = Column::new().size(ALL, ALL).with_children(ctx.children().to_vec());
-    let place = watched(&self.layout, part, &self.has_focus)
+    let place = watched(&self.layout, part)
       .height(ALL)
-      .flex_shrink(0.0);
-    let esc = Esc {
-      part,
-      has_focus: self.has_focus.clone(),
-    };
-    let place = place.child(holds).child(ctx.mount_keyed::<Closes>("esc", esc));
+      .flex_shrink(0.0)
+      .child(self.layout.focus().way_in(part))
+      .child(holds)
+      .child(ctx.mount_keyed::<Closes>("esc", part));
     if part == Part::Sidebar {
       let place = place
         .id("sidebar-over")
@@ -119,6 +117,10 @@ impl Component for PlaceOver {
       true => at_the_right(place).padding_bottom(GAP),
       false => over_the_lines(&self.layout, place),
     }
+  }
+
+  fn on_unmounted(&self) {
+    self.layout.leaves(self.part, self.before);
   }
 }
 
@@ -146,23 +148,11 @@ fn over_the_page(place: Column) -> Column {
     .box_shadow(ShadowStyle::Md)
 }
 
-fn watched(layout: &Layout, part: Part, has_focus: &Arc<AtomicBool>) -> Column {
-  let (layout, has_focus) = (layout.clone(), has_focus.clone());
+fn watched(layout: &Layout, part: Part) -> Column {
+  let own = layout.clone();
   Column::new()
-    .on_mouse_down(move |_: MouseEvent| layout.is_pressed_in(part))
-    .on_key_down(move |event: KeyboardEvent| has_focus.store(event.focus_within, Ordering::Relaxed))
-}
-
-#[derive(Clone)]
-struct Esc {
-  part: Part,
-  has_focus: Arc<AtomicBool>,
-}
-
-impl PartialEq for Esc {
-  fn eq(&self, other: &Self) -> bool {
-    self.part == other.part && Arc::ptr_eq(&self.has_focus, &other.has_focus)
-  }
+    .ref_element(layout.focus().place(part).clone())
+    .on_mouse_down(move |_: MouseEvent| own.is_pressed_in(part))
 }
 
 /// Is there only while something lies over the page, and so asked before all that was there already.
@@ -171,17 +161,12 @@ struct Closes {
 }
 
 impl Component for Closes {
-  type Props = Esc;
+  type Props = Part;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let Esc { part, has_focus } = ctx.props::<Esc>().clone();
-    let (desk, layout) = (Desk::of(ctx), Layout::of(ctx));
+    let (part, layout) = (*ctx.props::<Part>(), Layout::of(ctx));
     let listening = keys::on_page(ctx, "Esc", move || {
-      layout.close(part);
-      // It goes with what it is in, and where it was before nobody knows any more.
-      if has_focus.load(Ordering::Relaxed) {
-        desk.places.to_message_box();
-      }
+      layout.leave(part);
       true
     });
     Self { _listening: listening }

@@ -11,7 +11,7 @@ use simpleharness_ui::dialogs::Own;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Shade;
-use simpleharness_ui::title_bar::{Button, State, Title, TitleBar, WindowButtons};
+use simpleharness_ui::title_bar::{Button, Press, State, Title, TitleBar, WindowButtons};
 
 use crate::pages::Page;
 use crate::show::{Shown, all, component, from_the_start};
@@ -161,7 +161,7 @@ struct Chats {
   is_renaming: Signal<bool>,
   has_sidebar: Signal<bool>,
   marked: Signal<Option<Button>>,
-  on_press: Arc<dyn Fn(Button) + Send + Sync>,
+  on_press: Arc<dyn Fn(Press) + Send + Sync>,
   save: Arc<dyn Fn(String) + Send + Sync>,
   cancel: Arc<dyn Fn() + Send + Sync>,
 }
@@ -182,9 +182,9 @@ impl Component for Chats {
     let has_sidebar = ctx.signal(begins.has_sidebar);
     let marked = ctx.signal(Some(Button::Details));
     let is_renaming = ctx.signal(false);
-    let on_press: Arc<dyn Fn(Button) + Send + Sync> = {
+    let on_press: Arc<dyn Fn(Press) + Send + Sync> = {
       let (open, has_sidebar, marked) = (open.clone(), has_sidebar.clone(), marked.clone());
-      Arc::new(move |button| match button {
+      Arc::new(move |Press { button, .. }| match button {
         Button::Sidebar => has_sidebar.update(|is_open| *is_open = !*is_open),
         Button::Back => open.update(|open| *open += 1),
         Button::Forward => open.update(|open| *open -= 1),
