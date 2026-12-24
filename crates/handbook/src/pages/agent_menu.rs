@@ -300,7 +300,9 @@ impl Component for AgentMenu {
           .items(AGENTS.map(|agent| self.leads_to(agent)))
       }
     };
-    let button = self.handle.on(agent_picker("Claude Code", "Opus 5.6 High"));
+    let button = self
+      .handle
+      .on(agent_picker("Claude Code", "Opus 5.6 High", self.handle.is_open()));
     Column::new().child(button.id("agent-menu").mount(ctx)).child(menu)
   }
 }

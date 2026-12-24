@@ -100,10 +100,16 @@ fn parts_are_as_large_as_drawn() {
     let to_the_end = to_the_end(&words).id("to-the-end").on_click(|_| {}).mount(ctx);
     Column::new()
       .spacing(Space::Xs)
-      .child(named("short", your_message("Run the tests and review the change.")))
+      .child(named(
+        "short",
+        your_message(ctx, "Run the tests and review the change."),
+      ))
       .child(named(
         "long",
-        your_message("The timetable import loses the last row of some CSV files. Find out why, fix it and add tests."),
+        your_message(
+          ctx,
+          "The timetable import loses the last row of some CSV files. Find out why, fix it and add tests.",
+        ),
       ))
       .child(row("byline", byline("Codex", "GPT-6.3-Astra")))
       .child(row(
@@ -225,8 +231,8 @@ fn parts_a_new_chat_begins_with_a_name_of_any_length() {
 #[test]
 fn parts_your_message_stands_at_the_right_and_breaks_a_long_word() {
   let word = "a".repeat(400);
-  let mut screen = Screen::of((800, 600), move |_| {
-    let bubble = |id: &str, text: &str| Column::new().width(800.0).id(id).child(your_message(text));
+  let mut screen = Screen::of((800, 600), move |ctx| {
+    let bubble = |id: &str, text: &str| Column::new().width(800.0).id(id).child(your_message(ctx, text));
     Column::new()
       .child(bubble("short", "Run the tests."))
       .child(bubble("long", &word))

@@ -35,7 +35,7 @@ const REFUSED: &str = "The settings cannot be written: access is denied.";
 
 fn page(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
   let text = Signal::new(String::new());
-  let agent = Arc::new(|ctx: &mut _| agent_picker("Claude Code", "Opus 5.6 High").mount(ctx));
+  let agent = Arc::new(|ctx: &mut _| agent_picker("Claude Code", "Opus 5.6 High", false).mount(ctx));
   let on_press = Arc::new(|_| {});
   let mut screen = Screen::of(stage, size, move |ctx| {
     let desk = Desk::of(ctx);

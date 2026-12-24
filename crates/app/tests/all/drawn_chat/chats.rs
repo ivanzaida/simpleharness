@@ -96,12 +96,15 @@ fn edits(chat: &mut Conversation, path: &str, added: u64, removed: u64) {
 }
 
 fn runs(chat: &mut Conversation, task: u32, command: &str, background: bool) {
-  let call = format!("run-{task}");
-  chat.calls(&call, "run_command", json!({ "command": command }));
+  chat.calls(&format!("run-{task}"), "run_command", json!({ "command": command }));
+  goes(chat, task, command, background);
+}
+
+fn goes(chat: &mut Conversation, task: u32, command: &str, background: bool) {
   chat.runs(Task {
     id: task,
     who: who("Codex"),
-    call,
+    call: format!("run-{task}"),
     command: command.to_owned(),
     shell: "PowerShell".to_owned(),
     folder: FERRY_TIMES.to_owned(),
@@ -193,6 +196,7 @@ pub fn tests_failed() -> Conversation {
     "Formatting and lints are fine, but one test fails: a GTFS file that starts with a byte order mark gives no rows. \
      This change didn’t cause it. Shall I fix it?",
   );
+  holds(&mut chat, 34);
   ended(since(chat, CHECK), Ended::Done)
 }
 
@@ -622,6 +626,6 @@ pub fn fares() -> Conversation {
 
 pub fn is_running(chat: &mut Conversation, commands: u32) {
   for task in 1..=commands {
-    runs(chat, 100 + task, "cargo watch", true);
+    goes(chat, 100 + task, "cargo watch", true);
   }
 }

@@ -1,4 +1,5 @@
 mod chats;
+mod sight;
 
 use std::fs;
 use std::path::Path;
@@ -13,6 +14,7 @@ use simpleharness_link::chat::{ChatId, Now};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::project::{Folder, FolderKind, Surroundings};
 use simpleharness_link::settings::Theme;
+use simpleharness_ui::theme::Shade;
 
 use crate::agent_menu::{GATEWAY, OPUS, gateway, limit, used_last, with};
 use crate::agents::only_claude_is_signed_in;
@@ -20,7 +22,7 @@ use crate::message_box::{GONE, LOST, both, has};
 use crate::sidebar::{BY_DATE, FARES, with_an_archive};
 use crate::support::conversation::Conversation;
 use crate::support::scene::{
-  self, CLAUDE, CSV, DUPLICATES, FERRY_TIMES, Far, LINKS, NORTHWIND, NOTES_SITE, PARSER, PERSONAL, PHOTO_SORTER,
+  self, CLAUDE, CODEX, CSV, DUPLICATES, FERRY_TIMES, Far, LINKS, NORTHWIND, NOTES_SITE, PARSER, PERSONAL, PHOTO_SORTER,
   ROUTES, SEARCH, TEAM, csv, stands, world, world_with,
 };
 use crate::support::screen::{SIZE, Screen};
@@ -113,17 +115,49 @@ fn drawn_each_frame_of_the_page_has_a_picture_of_ours() {
   assert!(missing.is_empty(), "nothing shows {missing:?}");
 }
 
+/// Where something stands in its frame, and its ground or the colour of its symbol.
+const PLACES: [(&str, [f32; 4], Shade); 12] = [
+  ("agent-working", [628.0, 68.0, 480.0, 58.0], Shade::Raised),
+  ("tests-passed", [839.0, 353.0, 269.0, 37.0], Shade::Raised),
+  ("approval-long-command", [862.0, 580.0, 260.0, 96.0], Shade::Raised),
+  ("mode-menu", [545.0, 658.0, 372.0, 198.0], Shade::Raised),
+  ("mode-menu", [557.0, 865.0, 14.0, 14.0], Shade::Soft),
+  ("account-menu", [477.0, 865.0, 14.0, 14.0], Shade::Soft),
+  ("agent-menu", [794.0, 514.0, 16.0, 16.0], Shade::Soft),
+  ("agent-menu-effort", [922.0, 610.0, 160.0, 156.0], Shade::Raised),
+  ("remove-project", [528.0, 324.0, 480.0, 252.0], Shade::Panel),
+  ("remove-project", [552.0, 392.0, 432.0, 36.0], Shade::Raised),
+  ("remove-project-working", [552.0, 367.0, 432.0, 66.0], Shade::Raised),
+  ("runner-not-started", [558.0, 406.0, 680.0, 84.0], Shade::Raised),
+];
+
 #[track_caller]
 fn looks(screen: &mut Screen<'_>, name: &str) {
   screen.settle();
   screen.picture(name);
-  for (width, height) in [(900, 600), (2560, 1440)] {
-    screen.resize(width, height);
+  for (_, place, shade) in PLACES.iter().filter(|(frame, ..)| *frame == name) {
+    let colours = sight::colours(screen, *place);
+    assert!(
+      colours.contains(&shade.value(Theme::Dark)),
+      "{name}: {shade:?} is not at {place:?}, but {colours:?}"
+    );
+  }
+  is_whole(screen, name, SIZE);
+  for size in [(900, 600), (2560, 1440)] {
+    screen.resize(size.0, size.1);
     screen.settle();
-    screen.picture(&format!("{name}-{width}"));
+    let name = format!("{name}-{}", size.0);
+    screen.picture(&name);
+    is_whole(screen, &name, size);
   }
   screen.resize(SIZE.0, SIZE.1);
   screen.settle();
+}
+
+#[track_caller]
+fn is_whole(screen: &Screen<'_>, name: &str, size: (u32, u32)) {
+  let spoilt = sight::spoilt(screen, size);
+  assert!(spoilt.is_empty(), "{name}: {spoilt:#?}");
 }
 
 fn stage_with(chat: Conversation) -> Stage {
@@ -309,6 +343,7 @@ fn is_gone(screen: &mut Screen<'_>) {
 #[test]
 fn drawn_the_runner_stops_or_does_not_start() {
   let stage = stage_with(chats::tests_run());
+  stage.change(|world| world.seen.as_mut().unwrap().chats.remove(&PARSER));
   let mut screen = opened(&stage, CSV);
   stage.reach(Reach::Waits);
   is_gone(&mut screen);
@@ -383,11 +418,11 @@ fn drawn_a_new_chat_and_its_project() {
         chat.listed.project.clone_from(&photos);
       }
     }
-    world.settings.projects[1].folder = photos;
+    world.settings.projects[1].folder.clone_from(&photos);
   });
   let mut screen = new_chat(&stage);
   click(&mut screen, "under-box-project");
-  screen.leave();
+  screen.hover(&format!("choose-project-{photos}"));
   looks(&mut screen, "choosing-a-project");
 
   let stage = Stage::new();
@@ -402,7 +437,7 @@ fn drawn_menus_over_a_chat() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage, CSV);
   click(&mut screen, "under-box-mode");
-  screen.leave();
+  screen.hover("choose-mode-autopilot");
   looks(&mut screen, "mode-menu");
   screen.key("Esc");
   screen.settle();
@@ -422,6 +457,14 @@ fn drawn_menus_over_a_chat() {
 /// Claude Code is done, and the next message is written already.
 fn chooses(change: impl Fn(&mut World)) -> Stage {
   let stage = stage_with(csv(Far::Fixed));
+  stage.change(|world| {
+    for account in [CLAUDE, PERSONAL] {
+      // The search in the design finds only two of this name.
+      let models = world.models.get_mut(account).unwrap().as_mut().unwrap();
+      models.last_mut().unwrap().name = "Haiku 5".to_owned();
+      models.last_mut().unwrap().id = "claude-haiku-5".to_owned();
+    }
+  });
   stage.change(change);
   stage
 }
@@ -457,25 +500,31 @@ fn choosing_with<'s>(stage: &'s Stage, agent: &str, account: &str) -> Screen<'s>
 fn drawn_who_answers_is_chosen() {
   let stage = chooses(|_| {});
   let mut screen = choosing(&stage);
-  screen.leave();
+  screen.hover(&format!("used-{CODEX}-gpt-6.3-astra"));
   looks(&mut screen, "agent-menu");
+  let button = screen.bounds("agent");
+  let button = sight::colours(&screen, [button.x, button.y, button.width, button.height]);
+  assert_eq!(button, [Shade::Raised2.value(Theme::Dark)], "its menu is open");
+  screen.leave();
   screen.write("sonnet");
   looks(&mut screen, "model-search");
 
   let mut screen = choosing_of(&stage, "Codex");
+  screen.hover("model-gpt-6.3-astra");
   looks(&mut screen, "agent-models");
   click(&mut screen, "account-of-agent");
-  screen.leave();
+  screen.hover(&format!("show-account-{NORTHWIND}"));
   looks(&mut screen, "agent-menu-account");
 
   let mut screen = choosing_of(&stage, "Codex");
   click(&mut screen, "effort");
-  screen.leave();
+  screen.hover("effort-high");
   looks(&mut screen, "agent-menu-effort");
 
   let mut screen = choosing_with(&stage, "Codex", NORTHWIND);
   looks(&mut screen, "agent-menu-signed-out");
   let mut screen = choosing_with(&stage, "Claude Code", PERSONAL);
+  screen.hover("model-claude-opus-5-6");
   looks(&mut screen, "agent-menu-at-the-limit");
   let mut screen = choosing_with(&stage, "DeepSeek", TEAM);
   looks(&mut screen, "agent-menu-key-refused");
@@ -488,6 +537,7 @@ fn drawn_who_answers_is_chosen() {
   let monday = Some("2026-03-16 09:00");
   let stage = chooses(|world| world.limits = vec![limit(CLAUDE, Some("Opus"), monday)]);
   let mut screen = choosing_of(&stage, "Claude Code");
+  screen.hover("model-claude-fable-5-2");
   looks(&mut screen, "agent-menu-model-at-the-limit");
 }
 
@@ -500,7 +550,7 @@ fn drawn_the_account_is_changed() {
   chat.chosen.set(Some(with(PERSONAL, OPUS, Some("high"))));
   screen.settle();
   click(&mut screen, "under-box-account");
-  screen.leave();
+  screen.hover(&format!("account-{CLAUDE}"));
   looks(&mut screen, "account-menu");
 }
 
@@ -631,6 +681,6 @@ fn drawn_the_sidebar_with_its_menus() {
   click(&mut screen, "sidebar-filter");
   click(&mut screen, "sidebar-show-archived");
   click(&mut screen, &format!("chat-{BY_DATE}-more"));
-  screen.leave();
+  screen.hover("chat-bring-back");
   looks(&mut screen, "archived-chats");
 }

@@ -236,6 +236,7 @@ impl Settings<'_> {
           .radius(Radius::Md)
       })
       .style(ButtonPart::Label, |label| label.typography(Type::Caption))
+      .style(ButtonPart::Icon, |symbol| symbol.foreground(setting.shade))
       .rules(&ink(setting.shade, menu.is_open()))
       .tooltip_when_cut(true);
     if let Some(symbol) = setting.symbol {
