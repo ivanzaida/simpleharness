@@ -5,7 +5,7 @@ use lurq::components::{Column, Row};
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
-use simpleharness_ui::chat::{byline, changes_line, to_the_end, your_message};
+use simpleharness_ui::chat::{begins, byline, changes_line, to_the_end, your_message};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::step::{Opens, State, Step, Word, step};
 use simpleharness_ui::theme::Space;
@@ -16,12 +16,20 @@ use crate::show::{Shown, all, component, keeps};
 pub const PAGE: Page = Page::of("chat", "Chat", draw);
 
 const COLUMN: f32 = 760.0;
+const BOX: f32 = 680.0;
 const NARROW: f32 = 360.0;
 const DONE: State = State::Done { after: None };
 const CSV: Lines = Lines { added: 1, removed: 1 };
 
 fn draw(ctx: &mut Ctx) -> Element {
   all([
+    component("chat::begins")
+      .within(BOX, "In a project", begins("ferry-times"))
+      .within(
+        BOX,
+        "In one with a long name",
+        begins("northwind-harbour-office-timetable-import-2026"),
+      ),
     component("chat::your_message")
       .within(COLUMN, "Short", your_message("Run the tests and review the change."))
       .within(
