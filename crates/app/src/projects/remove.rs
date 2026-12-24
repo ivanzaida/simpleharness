@@ -109,7 +109,7 @@ impl Component for RemoveProject {
       .id("remove-project")
       .child(self.card(&words, &project, &chats, &busy))
       .child(says(&stays))
-      .children(self.removing.refused().map(|why| refused(&why.sentence)))
+      .children(self.removing.refused().map(|why| refused(&why.told.sentence)))
       .footer(buttons(match is_careful {
         true => [remove, cancel],
         false => [cancel, remove],
