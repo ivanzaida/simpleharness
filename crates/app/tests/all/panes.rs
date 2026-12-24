@@ -1,3 +1,5 @@
+mod at_once;
+
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -6,14 +8,15 @@ use lurq::node::dimension::Dimension;
 use serde_json::{Value, json};
 use simpleharness::chat::asking::{Asking, AskingProps};
 use simpleharness::desk::Desk;
-use simpleharness::place::{Page, Pane, Place, Proposal};
+use simpleharness::place::{Page, Pane, Place, Proposal, Side};
 use simpleharness::side::panes::{Panes, PanesProps};
 use simpleharness_link::approval::{Approval, Decision, FileChange, Need, Part, Special};
 use simpleharness_link::changes::{Edited, How, Lines};
-use simpleharness_link::chat::{Question, Reply as Said};
+use simpleharness_link::chat::{Question, Reply as Said, What};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::project::{self, Contents};
 use simpleharness_link::turn::{Ended, HelperNews, Step, ToolCall};
+use simpleharness_link::visible::name_written_out;
 
 use crate::support::conversation::{Conversation, helper, who};
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far, ROUTES, asked, claude, csv, csv_edit_asked, csv_server_runs};
@@ -124,12 +127,17 @@ fn asks_to_change(changes: Vec<FileChange>, special: &[(&str, Special)]) -> Conv
 }
 
 fn proposes(chat: &mut Conversation, changes: Vec<FileChange>, special: &[(&str, Special)]) {
+  let approval = to_change(changes, special);
+  chat.step(Step::ToolCall(approval.call.clone()));
+  chat.asks(who("Claude Code"), Question::Approval(approval));
+}
+
+fn to_change(changes: Vec<FileChange>, special: &[(&str, Special)]) -> Approval {
   let call = ToolCall {
     id: "p1".to_owned(),
     tool: "apply_patch".to_owned(),
     arguments: Value::Null,
   };
-  chat.step(Step::ToolCall(call.clone()));
   let needs = changes.iter().map(|change| Need::Change {
     path: change.path.clone(),
     outside: false,
@@ -138,13 +146,25 @@ fn proposes(chat: &mut Conversation, changes: Vec<FileChange>, special: &[(&str,
       .find(|(path, _)| *path == change.path)
       .map(|(_, why)| why.clone()),
   });
-  let question = Question::Approval(Approval {
+  Approval {
     call,
     needs: needs.collect(),
     changes,
     offers: Vec::new(),
+  }
+}
+
+fn page_that_asks(stage: &Stage) -> Screen<'_> {
+  let mut screen = Screen::of(stage, SIZE, |ctx| {
+    let chat = Desk::of(ctx).known.shown().get();
+    let asking = ctx.mount::<Asking>(AskingProps { chat: chat.clone() });
+    let panes = Column::new().flex(1.0).min_height(0.0);
+    let panes = panes.child(ctx.mount::<Panes>(PanesProps { chat }));
+    Column::new().size(ALL, ALL).child(panes).child(asking).into()
   });
-  chat.asks(who("Claude Code"), question);
+  screen.open(CSV);
+  screen.settle();
+  screen
 }
 
 fn proposed(stage: &Stage) -> Pane {
@@ -458,7 +478,7 @@ fn panes_show_a_proposed_change_as_one() {
   let stage = stage_with(csv_edit_asked());
   let mut screen = page_of(&stage, &[proposed(&stage)]);
   assert_eq!(
-    says(&screen, "proposed-file-src/import/csv.rs"),
+    says(&screen, "proposed-file-0"),
     "csv.rs · src/import, not applied yet +1 −1"
   );
   assert!(says(&screen, "panes").starts_with("Changes 1 file +1 −1"));
@@ -539,8 +559,35 @@ fn panes_tell_proposals_of_two_chats_apart_by_more_than_their_number() {
     screen.settle();
     let now = shown(&screen).unwrap();
     assert_eq!((now.question, now.lines.added), (first.question, added));
-    assert_eq!(screen.ids("proposed-file-"), [format!("proposed-file-{file}")]);
+    assert_eq!(screen.ids("proposed-file-"), ["proposed-file-0"]);
+    assert!(says(&screen, "proposed-file-0").starts_with(file));
   }
+}
+
+#[test]
+fn panes_are_not_heard_any_more_once_another_one_proposes() {
+  let side = Side::default();
+  let says = |cut| {
+    Some(Proposal {
+      question: 1,
+      lines: Lines { added: 1, removed: 0 },
+      cut,
+    })
+  };
+  let first = side.proposes();
+  first.shows(says(false));
+  assert_eq!(side.shown().get_untracked(), says(false));
+  let second = side.proposes();
+  assert_eq!(side.shown().get_untracked(), None);
+  first.shows(says(false));
+  assert_eq!(side.shown().get_untracked(), None);
+  second.shows(says(true));
+  first.shows(None);
+  first.ends();
+  assert_eq!(side.shown().get_untracked(), says(true));
+  second.ends();
+  second.shows(says(true));
+  assert_eq!(side.shown().get_untracked(), None);
 }
 
 #[test]
@@ -583,26 +630,26 @@ fn panes_show_first_what_has_to_be_looked_at() {
   let rows = screen.ids("proposed-file-");
   assert_eq!(rows.len(), 10, "none of them is hidden");
   assert_eq!(
-    rows[..3],
+    [&rows[0], &rows[1], &rows[2]].map(|row| says(&screen, row)),
     [
-      "proposed-file-package.json",
-      "proposed-file-dist/app.js",
-      "proposed-file-src/file1.rs"
+      "package.json · not applied yet +1",
+      "app.js · dist, not applied yet +2 −1",
+      "file1.rs · src, not applied yet +2 −1"
     ]
   );
-  assert!(is_chosen(&mut screen, "proposed-file-package.json"));
+  assert!(is_chosen(&mut screen, &rows[0]));
   let now = shown(&screen).unwrap();
   let lines = Lines { added: 19, removed: 9 };
   assert!(now.cut && now.lines == lines, "{now:?}");
 
-  screen.click("proposed-file-dist/app.js");
+  screen.click(&rows[1]);
   screen.settle();
   opens_the_cut_line(&mut screen, "proposed-change-whole-added-1");
   assert!(shown(&screen).unwrap().cut, "there is another one");
   opens_the_cut_line(&mut screen, "proposed-change-whole-added-2");
   assert!(!shown(&screen).unwrap().cut);
   assert_eq!(screen.ids("proposed-file-"), rows, "nothing moves under the pointer");
-  screen.click("proposed-file-src/file1.rs");
+  screen.click(&rows[2]);
   screen.settle();
   assert!(!shown(&screen).unwrap().cut, "it stays open");
 }
@@ -624,7 +671,7 @@ fn panes_say_nothing_of_a_proposal_before_all_of_it_is_compared() {
   screen.awaits("Comparing the files");
   assert_eq!(shown(&screen), None);
   drop(go);
-  screen.awaits_id("proposed-file-b.rs");
+  screen.awaits_id("proposed-file-1");
   assert_eq!(shown(&screen).unwrap().lines, Lines { added: 2, removed: 2 });
 }
 
@@ -636,15 +683,7 @@ fn panes_let_a_change_be_allowed_once_each_cut_line_was_opened() {
   };
   let long = change("dist/app.js", None, Some(&"x".repeat(10_000)));
   let stage = stage_with(asks_to_change(vec![too_large, long], &[]));
-  let mut screen = Screen::of(&stage, SIZE, |ctx| {
-    let chat = Desk::of(ctx).known.shown().get();
-    let asking = ctx.mount::<Asking>(AskingProps { chat: chat.clone() });
-    let panes = Column::new().flex(1.0).min_height(0.0);
-    let panes = panes.child(ctx.mount::<Panes>(PanesProps { chat }));
-    Column::new().size(ALL, ALL).child(panes).child(asking).into()
-  });
-  screen.open(CSV);
-  screen.settle();
+  let mut screen = page_that_asks(&stage);
   let allows = |screen: &mut Screen| {
     // The row takes no press at once: it can be meant for what was there before.
     screen.wait(Duration::from_millis(500));
@@ -656,14 +695,87 @@ fn panes_let_a_change_be_allowed_once_each_cut_line_was_opened() {
 
   assert_eq!(
     screen.ids("proposed-file-"),
-    ["proposed-file-dist/app.js", "proposed-file-data/sailings.json"]
+    ["proposed-file-1", "proposed-file-0"],
+    "a cut line has to be opened"
   );
   opens_the_cut_line(&mut screen, "proposed-change-whole-added-1");
-  screen.click("proposed-file-data/sailings.json");
+  screen.click("proposed-file-0");
   screen.settle();
   assert!(screen.shows("12 MB"));
   assert_eq!(shown(&screen).unwrap().lines, Lines { added: 1, removed: 0 });
   assert_eq!(allows(&mut screen), 1);
+}
+
+#[test]
+fn panes_let_each_of_two_files_be_looked_at_whose_paths_read_the_same() {
+  let paths = ["E:\\shared\\a\u{200b}.rs", r"E:\shared\a\u{200B}.rs"];
+  let as_told = paths.map(name_written_out);
+  let (same, apart) = ([paths[1], paths[1]], [&*as_told[0], &*as_told[1]]);
+  for ([one, other], rows) in [
+    (same, [r"a\u{200B}.rs · E:\shared", r"a\u{200B}.rs · E:\shared"]),
+    (apart, [r"a\u{200B}.rs · E:\shared", r"u{200B}.rs · E:\shared\a"]),
+  ] {
+    let long = "x".repeat(10_000);
+    let files = vec![change(one, None, Some("one\n")), change(other, None, Some(&long))];
+    let stage = stage_with(asks_to_change(files, &[]));
+    let mut screen = page_of(&stage, &[proposed(&stage)]);
+    let ids = ["proposed-file-0", "proposed-file-1"];
+    assert_eq!(
+      ids.map(|id| says(&screen, id)),
+      rows.map(|row| format!("{row}, not applied yet +1"))
+    );
+    assert!(is_chosen(&mut screen, ids[1]) && !is_chosen(&mut screen, ids[0]));
+    assert!(shown(&screen).unwrap().cut);
+    opens_the_cut_line(&mut screen, "proposed-change-whole-added-1");
+    assert!(!shown(&screen).unwrap().cut);
+    screen.click(ids[0]);
+    screen.settle();
+    assert!(is_chosen(&mut screen, ids[0]) && !is_chosen(&mut screen, ids[1]));
+    assert!(says(&screen, "proposed-change").contains("one") && !screen.shows("xxx"));
+  }
+}
+
+#[test]
+fn panes_and_the_approval_give_a_proposed_file_its_own_name() {
+  let name = name_written_out("src/csv\u{202e}sr.rs");
+  let stage = stage_with(asks_to_change(vec![change(&name, Some("one\n"), Some("two\n"))], &[]));
+  let mut screen = page_that_asks(&stage);
+  assert_eq!(
+    says(&screen, "proposed-file-0"),
+    r"csv\u{202E}sr.rs · src, not applied yet +1 −1"
+  );
+  assert_eq!(screen.label("proposed-change"), r"src/csv\u{202E}sr.rs");
+  assert_eq!(says(&screen, "approval-body"), r"Edit csv\u{202E}sr.rs +1 −1");
+}
+
+#[test]
+fn panes_give_the_focus_back_when_what_they_propose_is_answered() {
+  let long = change("dist/app.js", None, Some(&"x".repeat(10_000)));
+  let stage = stage_with(asks_to_change(vec![long], &[]));
+  let Pane::Proposed { question } = proposed(&stage) else {
+    unreachable!("it is one")
+  };
+  let mut screen = page_that_asks(&stage);
+  let asked = |screen: &Screen| screen.desk.places.message_box().get_untracked();
+  let before = asked(&screen);
+  opens_the_cut_line(&mut screen, "proposed-change-whole-added-1");
+  assert_eq!(screen.focus().as_deref(), Some("proposed-change"));
+  screen.wait(Duration::from_millis(500));
+  screen.key("Ctrl+Enter");
+  screen.until("it is gone", |screen| !screen.is_there("close-proposed"));
+  screen.settle();
+  assert_eq!(asked(&screen), before + 1);
+  drop(screen);
+
+  let long = change("dist/app.js", None, Some(&"x".repeat(10_000)));
+  let stage = stage_with(asks_to_change(vec![long], &[]));
+  let mut screen = page_that_asks(&stage);
+  let before = asked(&screen);
+  opens_the_cut_line(&mut screen, "proposed-change-whole-added-1");
+  stage.chat(CSV, |chat| chat.add(What::Withdrawn { question }));
+  screen.until("it is gone", |screen| !screen.is_there("close-proposed"));
+  screen.settle();
+  assert_eq!(asked(&screen), before, "what they type may be meant for something else");
 }
 
 #[test]
@@ -837,6 +949,21 @@ fn panes_hold_long_and_strange_names() {
     puts(&stage, name, Contents::Other { bytes: 12 });
     screen.desk.side.open(file(name));
     screen.settle();
+    let hides = screen.texts().contains('\u{202e}');
+    let out = screen.sticks_out_of("panes");
+    assert!(!hides && out.is_empty(), "{name}: {out:#?}");
+  }
+
+  stage.chat(CSV, |chat| {
+    let files = names.map(|name| change(&name_written_out(name), None, Some("one\n")));
+    proposes(chat, files.into(), &[]);
+  });
+  screen.desk.side.open(proposed(&stage));
+  screen.settle();
+  for (at, name) in names.iter().enumerate() {
+    screen.click(&format!("proposed-file-{at}"));
+    screen.settle();
+    assert_eq!(screen.label("proposed-change"), name_written_out(name));
     let hides = screen.texts().contains('\u{202e}');
     let out = screen.sticks_out_of("panes");
     assert!(!hides && out.is_empty(), "{name}: {out:#?}");

@@ -13,7 +13,8 @@ pub enum Mode {
   Autopilot,
 }
 
-/// The runner has put its texts through [`written_out`](crate::visible::written_out), but not those of the files.
+/// The runner has put its texts through [`written_out`](crate::visible::written_out), but not those of the files. A path in it
+/// comes from [`name_written_out`](crate::visible::name_written_out).
 /// It is saved with the chat, so a field that comes later needs a default.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Approval {
