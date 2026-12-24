@@ -318,7 +318,7 @@ how they are used in `examples/` and `tests/`.
 | 13 | 2 | What is said and done | transcript | merged |
 | 14 | 2 | Plans, answers, and how a turn ends | ends | merged |
 | 15 | 2 | Writing a message | message-box | merged |
-| 16 | 2 | Choosing who answers | agent-menu | planned |
+| 16 | 2 | Choosing who answers | agent-menu | merged |
 | 17 | 2 | Project, mode and servers under the message box | under-box | merged |
 | 18 | 2 | Approvals | approvals | merged |
 | 19 | 2 | Questions of an agent | questions | merged |
@@ -357,7 +357,7 @@ how they are used in `examples/` and `tests/`.
 | 52 | 3 | The words of the app | words-app | planned |
 | 53 | 1 | Small faults, once more | left-faults | merged |
 | 54 | 1 | Saved before the runner goes | saved-end | merged |
-| 55 | 1 | Tests that do not mind a busy computer | steady-tests | planned |
+| 55 | 1 | Tests that do not mind a busy computer | steady-tests | merged |
 
 ### 1. The connection to the runner
 
