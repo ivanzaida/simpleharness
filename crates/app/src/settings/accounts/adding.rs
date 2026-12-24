@@ -272,11 +272,15 @@ impl Inner {
       Some(AgentKind::ClaudeCode { .. }) => AgentKind::ClaudeCode { own_folder: true },
       Some(AgentKind::Codex { .. }) => AgentKind::Codex { own_folder: true },
       Some(kind @ AgentKind::Api { .. }) => kind.clone(),
-      None => AgentKind::Api {
-        name: name.to_owned(),
-        address: address::read(&self.address.get_untracked()).map_err(Wrong::Address)?,
-        images: self.sees.get_untracked(),
-      },
+      None => {
+        let address = address::read(&self.address.get_untracked()).map_err(Wrong::Address)?;
+        set(&self.address, address::written(&address));
+        AgentKind::Api {
+          name: name.to_owned(),
+          address,
+          images: self.sees.get_untracked(),
+        }
+      }
     })
   }
 }

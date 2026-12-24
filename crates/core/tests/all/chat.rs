@@ -1950,9 +1950,12 @@ async fn lists(status: u16, body: &str) -> (String, Arc<Mutex<Vec<(String, Strin
 async fn chat_lists_the_models_of_the_api() {
   let models = async |status, body: &str| {
     let (url, asked, _server) = lists(status, body).await;
-    let models = agent(&format!("{url}/v1/"), &Desk::with([])).chat.models().await;
-    assert_eq!(asked.lock().unwrap()[0], ("/v1/models".into(), format!("Bearer {KEY}")));
-    models
+    for end in ["", "/", "/models", "/chat/completions", "/chat/completions/"] {
+      let _ = agent(&format!("{url}/v1{end}"), &Desk::with([])).chat.models().await;
+      let asked = asked.lock().unwrap().pop().unwrap();
+      assert_eq!(asked, ("/v1/models".into(), format!("Bearer {KEY}")), "{end}");
+    }
+    agent(&format!("{url}/v1"), &Desk::with([])).chat.models().await
   };
   let listed = models(200, MODELS).await.unwrap();
   let names: Vec<_> = listed.iter().map(|model| (&*model.id, &*model.name)).collect();

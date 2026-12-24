@@ -777,6 +777,56 @@ fn accounts_an_address_is_looked_at_before_anything_is_asked() {
 }
 
 #[test]
+fn accounts_an_address_is_kept_without_the_end_of_one_question() {
+  let address_of = |stage: &Stage, api: &str| {
+    stage.world(|world| {
+      let mut kinds = world.settings.accounts.iter().map(|account| &account.agent);
+      match kinds.find(|kind| kind.name() == api) {
+        Some(AgentKind::Api { address, .. }) => address.to_string(),
+        _ => panic!("there is no API {api}"),
+      }
+    })
+  };
+  for (typed, kept) in [
+    (
+      "https://openrouter.ai/api/v1/chat/completions",
+      "https://openrouter.ai/api/v1",
+    ),
+    (
+      "https://openrouter.ai/api/v1/chat/completions/",
+      "https://openrouter.ai/api/v1",
+    ),
+    ("https://openrouter.ai/api/v1/models", "https://openrouter.ai/api/v1"),
+    (" https://openrouter.ai/api/v1// ", "https://openrouter.ai/api/v1"),
+    ("https://openrouter.ai/", "https://openrouter.ai"),
+    ("http://models", "http://models"),
+    ("http://chat/completions", "http://chat/completions"),
+  ] {
+    let stage = Stage::drawn();
+    let mut screen = opens(&stage, Dialog::AddApi);
+    types(&mut screen, "account-name", "Together");
+    types(&mut screen, "account-address", typed);
+    types(&mut screen, "account-model", "qwen3-coder:30b");
+    let held = stage.holds(is_of_a_new_one);
+    presses(&mut screen, "account-add");
+    assert_eq!(screen.value("account-address"), kept, "{typed}");
+    held.go();
+    screen.until("the dialog has closed", |screen| !is_open(screen));
+    assert_eq!(address_of(&stage, "Together").trim_end_matches('/'), kept);
+
+    asks_for(&mut screen, edit("Together"));
+    assert_eq!(screen.value("api-address"), kept, "{typed}");
+    types(&mut screen, "api-address", typed);
+    let held = stage.holds(|ask| matches!(ask, Ask::Change(Change::Api { .. })));
+    presses(&mut screen, "api-save");
+    assert_eq!(screen.value("api-address"), kept, "{typed}");
+    held.go();
+    screen.until("the dialog has closed", |screen| !is_open(screen));
+    assert_eq!(address_of(&stage, "Together").trim_end_matches('/'), kept);
+  }
+}
+
+#[test]
 fn accounts_another_site_loses_its_keys_once_it_is_saved() {
   let new = "https://eu.openrouter.ai/api/v1";
   let without = |account: &str| {
