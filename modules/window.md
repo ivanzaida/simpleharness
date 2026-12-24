@@ -2063,7 +2063,8 @@ how they are used in `examples/` and `tests/`.
     button. Without files there is no switch.
   - A file is put back only if it still is as an agent has left it. One that somebody else has changed since, one that is too large, may hold keys or is no longer within reach is in the list with the
     reason and stays as it is. Those come first and do not count in "Put 2 files back as they were"; of many files the last ones are behind "Show more". `components-chat.png` shows it, "Going back
-    with many files". What was new is deleted, what was deleted comes back, what was moved goes back to its place. The end of lines and the encoding are as they were.
+    with many files". Where there is no room, the path is cut first, then the name, never the reason. What was new is deleted, what was deleted comes back, what was moved goes back to its place. The
+    end of lines and the encoding are as they were.
   - All files are looked at once more at the moment of the press. If one cannot be written, the others and the chat are not left half done: either all is as before, or the answer names what could not
     be put back, and the chat has gone back.
   - Then the message's words and pictures stand in the message box. If something else is written there, they come before it, with an empty line between: nothing is lost.
