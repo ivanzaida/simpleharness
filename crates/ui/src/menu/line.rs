@@ -52,7 +52,8 @@ pub trait Line {
   /// For a [`Line::switch`] that needs something else first. A press on the line and Enter do that, a press on the switch and
   /// Space turn it. The words are orange, or [`Line::quiet`] while the name is not. Nothing can stand [`Line::beside`] the name.
   fn helps(self, words: &str, press: impl Fn() + Send + Sync + 'static) -> Self;
-  /// For a [`Line::helps`], to be read in its tip.
+  /// A press on the rest of the line and Enter do nothing.
+  fn turned_only_at_its_switch(self) -> Self;
   fn why(self, says: &str) -> Self;
   /// Where it leads to a page of the same menu, it needs `.keeps_open(true)` too.
   fn opens(self) -> Self;
@@ -88,6 +89,10 @@ impl Line for MenuItem {
   fn helps(self, words: &str, press: impl Fn() + Send + Sync + 'static) -> Self {
     let gives = Element::component::<Gives>(Press(Arc::new(press)));
     self.trouble(words).state(HELPS, true).content(gives)
+  }
+
+  fn turned_only_at_its_switch(self) -> Self {
+    self.state(HELPS, true)
   }
 
   /// lurq gives a renderer nothing that is only for a tip, and a line that helps has no keys of its own.
