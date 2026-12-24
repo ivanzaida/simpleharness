@@ -95,6 +95,7 @@ pub fn step(id: impl Into<Arc<str>>, state: State, did: &str) -> Step {
       lines: None,
       result: None,
       opens: Opens::Nothing,
+      link_in_pane: false,
       on_press: None,
       on_link: None,
     },
@@ -128,6 +129,11 @@ impl Step {
   pub fn opens(mut self, opens: Opens, on_press: Arc<dyn Fn() + Send + Sync>) -> Self {
     self.line.opens = opens;
     self.line.on_press = (opens != Opens::Nothing).then_some(on_press);
+    self
+  }
+
+  pub fn link_in_pane(mut self, is_open: bool) -> Self {
+    self.line.link_in_pane = is_open;
     self
   }
 
@@ -166,6 +172,7 @@ struct Line {
   lines: Option<Lines>,
   result: Option<String>,
   opens: Opens,
+  link_in_pane: bool,
   on_press: Option<Arc<dyn Fn() + Send + Sync>>,
   on_link: Option<Arc<dyn Fn(usize) + Send + Sync>>,
 }
@@ -173,7 +180,8 @@ struct Line {
 impl PartialEq for Line {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, self.state, &self.did, &self.about) == (&other.id, other.state, &other.did, &other.about)
-      && (self.lines, &self.result, self.opens) == (other.lines, &other.result, other.opens)
+      && (self.lines, &self.result) == (other.lines, &other.result)
+      && (self.opens, self.link_in_pane) == (other.opens, other.link_in_pane)
       && is_same(self.on_press.as_ref(), other.on_press.as_ref())
       && is_same(self.on_link.as_ref(), other.on_link.as_ref())
   }
@@ -189,7 +197,7 @@ fn is_same<T: ?Sized>(one: Option<&Arc<T>>, other: Option<&Arc<T>>) -> bool {
 
 impl Line {
   fn is_bright(&self) -> bool {
-    self.opens.is_open() || matches!(self.state, State::Running { .. } | State::Failed { .. })
+    self.opens.is_open() || self.link_in_pane || matches!(self.state, State::Running { .. } | State::Failed { .. })
   }
 
   fn name(&self) -> String {
@@ -223,16 +231,24 @@ impl Line {
     })
   }
 
-  fn mark(&self) -> Option<Element> {
-    let (symbol, size, shade) = match self.opens {
-      Opens::Nothing => return None,
-      Opens::Pane { is_open: true } => ("panel-right", IconSize::Sm, Shade::Text),
-      Opens::Below { is_open: true } => ("chevron-down", IconSize::Xs, Shade::Soft),
-      Opens::Below { is_open: false } | Opens::Pane { is_open: false } => ("chevron-right", IconSize::Xs, Shade::Soft),
+  fn marks(&self) -> impl Iterator<Item = Element> {
+    let (chevron, in_pane) = match self.opens {
+      Opens::Nothing => (None, self.link_in_pane),
+      Opens::Pane { is_open: true } => (None, true),
+      Opens::Below { is_open: true } => (Some("chevron-down"), self.link_in_pane),
+      Opens::Below { is_open: false } | Opens::Pane { is_open: false } => (Some("chevron-right"), self.link_in_pane),
     };
-    let mark = icon(symbol).size(size);
-    // Without a colour of its own it gets brighter with its line, while the pointer is on it.
-    Some(if self.is_bright() { mark.color(shade) } else { mark }.into())
+    let chevron = chevron.map(|chevron| {
+      let chevron = icon(chevron).size(IconSize::Xs);
+      // Without a colour of its own it gets brighter with its line, while the pointer is on it.
+      if self.is_bright() {
+        chevron.color(Shade::Soft)
+      } else {
+        chevron
+      }
+    });
+    let pane = in_pane.then(|| icon("panel-right").size(IconSize::Sm).color(Shade::Text));
+    chevron.into_iter().chain(pane).map(Element::from)
   }
 }
 
@@ -296,7 +312,7 @@ impl Component for StepLine {
     }
     inside.extend(line.lines.filter(|lines| lines.added + lines.removed > 0).map(changed));
     inside.extend(line.note(ctx));
-    inside.extend(line.mark());
+    inside.extend(line.marks());
     let shade = if line.is_bright() { Shade::Text } else { Shade::Soft };
     let Some(on_press) = line.on_press.clone() else {
       return Element::from(
