@@ -213,7 +213,8 @@ pub fn calls(entries: &[Told]) -> Vec<Called<'_>> {
       | Step::Context(_)
       | Step::Usage(_)
       | Step::Session(_)
-      | Step::Retry { .. } => {}
+      | Step::Retry { .. }
+      | Step::SumsUp(_) => {}
     }
   }
   calls
