@@ -12,6 +12,7 @@ use crate::chat::message_box::editing;
 use crate::chats::fork;
 use crate::desk::Desk;
 use crate::known::OpenChat;
+use crate::place::Dialog;
 use crate::story::{Key, Line, Says};
 
 #[derive(Clone)]
@@ -51,6 +52,13 @@ impl Standing {
     }
   }
 
+  fn why_not_now(&self, words: &Words, label: &Arc<str>) -> Option<Arc<str>> {
+    match self.is_away.get() {
+      true => Some(label.clone()),
+      false => self.is_busy.get().then(|| words.t("transcript.stop_first")),
+    }
+  }
+
   pub fn goes_with_the_edited(&self, ctx: &mut Ctx, key: Key) -> Memo<bool> {
     let edited = self.edited.clone();
     ctx.memo(move || edited.get().is_some_and(|edited| number(key) > edited))
@@ -66,6 +74,7 @@ pub struct Acts {
   standing: Standing,
   is_edited: Memo<bool>,
   forks: Arc<dyn Fn() + Send + Sync>,
+  goes_back: Arc<dyn Fn() + Send + Sync>,
   edits: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -84,11 +93,20 @@ impl Acts {
       let (desk, chat) = (desk.clone(), standing.chat.clone());
       Arc::new(move || fork::forks(&desk, &chat, until))
     };
+    let goes_back = {
+      let (desk, chat) = (desk.clone(), standing.chat.clone());
+      Arc::new(move || {
+        if let Some(chat) = chat.number.get_untracked() {
+          desk.dialogs.open(Dialog::GoBack { chat, before: number });
+        }
+      })
+    };
     let chat = standing.chat.clone();
     Self {
       standing,
       is_edited,
       forks,
+      goes_back,
       edits: Arc::new(move || editing::begins_or_ends(&desk, &chat, number)),
     }
   }
@@ -109,6 +127,18 @@ impl Acts {
     })
   }
 
+  pub fn go_back(&self, words: &Words, label_read_out: Option<Arc<str>>) -> Act {
+    let label = words.t("transcript.go_back");
+    Act::Runs(Runs {
+      id: "back",
+      symbol: "rotate-ccw",
+      why_not_now: self.standing.why_not_now(words, &label),
+      label_read_out: label_read_out.unwrap_or_else(|| label.clone()),
+      label,
+      on_press: self.goes_back.clone(),
+    })
+  }
+
   pub fn edit(&self, words: &Words, label_read_out: Option<Arc<str>>) -> Act {
     let standing = &self.standing;
     let is_edited = self.is_edited();
@@ -116,12 +146,9 @@ impl Acts {
       true => (words.t("message_box.stop_editing"), None),
       false => (words.t("transcript.edit"), label_read_out),
     };
-    let why_not_now = if is_edited {
-      standing.chat.sending.get().then(|| label.clone())
-    } else if standing.is_away.get() {
-      Some(label.clone())
-    } else {
-      standing.is_busy.get().then(|| words.t("transcript.stop_first"))
+    let why_not_now = match is_edited {
+      true => standing.chat.sending.get().then(|| label.clone()),
+      false => standing.why_not_now(words, &label),
     };
     Act::Runs(Runs {
       id: "edit",

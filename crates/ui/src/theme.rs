@@ -487,6 +487,7 @@ const SYMBOL: &[(&str, char)] = &[
   ("plug", '\u{e37f}'),
   ("plus", '\u{e13d}'),
   ("refresh-cw", '\u{e145}'),
+  ("rotate-ccw", '\u{e148}'),
   ("search", '\u{e151}'),
   ("settings", '\u{e154}'),
   ("settings-2", '\u{e245}'),
