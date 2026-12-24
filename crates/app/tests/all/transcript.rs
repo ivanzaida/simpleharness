@@ -1390,6 +1390,69 @@ fn transcript_holds_the_end_of_a_text_back_only_while_it_grows() {
 }
 
 #[test]
+fn transcript_reads_a_reply_as_the_model_has_meant_it() {
+  let tools = "Here’s the full tool list for this environment:
+
+**Files & workspace**
+1. `read_file` — read a file, or a part of it
+2. `list_files` — list a folder
+  - its files
+  - the folders in it
+
+**Shell & tasks**
+3. `run_command` — run a command
+4. `task_output` — read what a command printed
+---
+**Not yet:**two of them wait for you.
+Tool | Needs
+---|---
+`web_search` | a search account
+`ask_user` | an answer";
+  let mut chat = empty();
+  chat.said("Which tools do you have?");
+  chat.begins(&scene::deepseek_flash());
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  for word in tools.split_inclusive(' ') {
+    stage.chat(CSV, |chat| chat.text(word));
+    screen.settle();
+  }
+  stage.chat(CSV, |chat| chat.ends(Ended::Done));
+  let answer = reply(&mut screen, "an answer");
+  screen.settle();
+  screen.picture("transcript-as-the-models-write");
+  screen.click("under-2-copy");
+  assert_eq!(screen.copied().as_deref(), Some(tools));
+
+  let shown = screen.bounds(&answer);
+  screen.drag(
+    (shown.x + 1.0, shown.y + 1.0),
+    (shown.x + shown.width - 1.0, shown.y + shown.height - 1.0),
+  );
+  screen.key("Ctrl+C");
+  assert_eq!(
+    screen.copied().as_deref(),
+    Some(
+      "Here’s the full tool list for this environment:
+Files & workspace
+1. read_file — read a file, or a part of it
+2. list_files — list a folder
+- its files
+- the folders in it
+Shell & tasks
+3. run_command — run a command
+4. task_output — read what a command printed
+
+Not yet:two of them wait for you.
+Tool Needs
+web_search a search account
+ask_user an answer"
+    )
+  );
+}
+
+#[test]
 fn transcript_leads_from_a_reply_to_a_page_and_to_a_file() {
   let mut chat = begun("Where?");
   chat.text("[page](https://example.com/a)");
