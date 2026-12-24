@@ -230,23 +230,30 @@ fn under_messages_without_words_there_is_nothing_to_copy() {
 }
 
 #[test]
-fn under_messages_copy_the_words_as_they_were_written() {
-  let mut chat = asked();
+fn under_messages_copy_a_reply_as_it_was_written_and_a_message_as_it_is_shown() {
+  let mut chat = empty();
+  chat.said("Check all 10\u{202f}000 rows.");
+  chat.begins(&scene::codex());
   chat.text("First I look.");
   chat.uses("look", "server__tool", json!({"path": "a"}), "It is done");
-  let written = "\n## Result\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```rust\nfn main() {}\n```\n";
+  let written = "\n## 10\u{202f}000 rows\n\nIt took 5\u{a0}s, a\u{200b}b.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```rust\nfn main() {}\n```\n";
   chat.text(written);
   chat.uses("again", "server__tool", json!({"path": "b"}), "It is done");
   chat.ends(Ended::Done);
   chat.ends_at(scene::now());
   let stage = with(chat);
   let mut screen = opened(&stage);
-  assert_eq!(screen.label("under-2-copy"), "Copy the reply of Codex: ## Result");
+  assert_eq!(
+    screen.label("under-2-copy"),
+    r"Copy the reply of Codex: ## 10\u{202F}000 rows"
+  );
   screen.click("under-2-copy");
   assert_eq!(screen.copied().as_deref(), Some(written));
   screen.wait(Duration::from_secs(2));
   screen.click("under-1-copy");
-  assert_eq!(screen.copied().as_deref(), Some("Check it."));
+  let shown = r"Check all 10\u{202F}000 rows.";
+  assert_eq!(screen.text("message-1"), shown);
+  assert_eq!(screen.copied().as_deref(), Some(shown));
 }
 
 #[test]

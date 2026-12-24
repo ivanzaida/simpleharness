@@ -23,17 +23,16 @@ pub fn copy(id: &str, text: Arc<str>) -> Element {
   let copies = Copies {
     id: id.into(),
     text,
-    under_message: None,
+    label_under_message: None,
   };
   Element::component_keyed::<CopyButton>(copies.id.clone(), copies)
 }
 
-/// `says` is for whoever listens, for whom all the buttons of a chat would copy the same.
-pub(crate) fn copy_under_message(id: Arc<str>, text: Arc<str>, says: Arc<str>) -> Element {
+pub(crate) fn copy_under_message(id: Arc<str>, text: Arc<str>, label_read_out: Arc<str>) -> Element {
   let copies = Copies {
     id,
     text,
-    under_message: Some(says),
+    label_under_message: Some(label_read_out),
   };
   Element::component_keyed::<CopyButton>(copies.id.clone(), copies)
 }
@@ -42,7 +41,7 @@ pub(crate) fn copy_under_message(id: Arc<str>, text: Arc<str>, says: Arc<str>) -
 struct Copies {
   id: Arc<str>,
   text: Arc<str>,
-  under_message: Option<Arc<str>>,
+  label_under_message: Option<Arc<str>>,
 }
 
 struct CopyButton {
@@ -73,7 +72,7 @@ impl Component for CopyButton {
     let Copies {
       id,
       text,
-      under_message,
+      label_under_message,
     } = ctx.props::<Copies>().clone();
     let (words, has_just_copied) = (Words::of(ctx), self.has_copied.get());
     let (symbol, label) = match has_just_copied {
@@ -86,8 +85,8 @@ impl Component for CopyButton {
       set(&has_copied, true);
       forgets.restart();
     });
-    let button = match under_message {
-      Some(says) => button_under_message(symbol, if has_just_copied { &label } else { &says }, &label),
+    let button = match label_under_message {
+      Some(read_out) => button_under_message(symbol, if has_just_copied { &label } else { &read_out }, &label),
       None => icon_button(symbol, &label)
         .style(ButtonPart::Root, |part| part.square(height::PANE_BUTTON))
         .style(ButtonPart::Icon, |part| {

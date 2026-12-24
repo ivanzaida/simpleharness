@@ -25,7 +25,7 @@ const SAYS: &str = "Copy your message: Run the tests.";
 
 fn copies() -> Act {
   Act::Copies {
-    says: SAYS.into(),
+    label_read_out: SAYS.into(),
     text: "Run the\ntests.".into(),
   }
 }
@@ -255,8 +255,8 @@ fn under_message_takes_a_further_button_and_one_that_cannot_be_pressed_now() {
       id: "edit",
       symbol: "pencil",
       label: "Edit and send again".into(),
-      says: "Edit your message: Run the tests.".into(),
-      not_now: refused.get().then(|| "Stop Codex first".into()),
+      label_read_out: "Edit your message: Run the tests.".into(),
+      why_not_now: refused.get().then(|| "Stop Codex first".into()),
       on_press: edits.clone(),
     });
     let row = under("row", Under::YourMessage, now(), vec![edits, copies()]);

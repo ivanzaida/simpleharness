@@ -77,18 +77,18 @@ fn under_message(ctx: &mut Ctx) -> Shown {
     acts,
     is_shown: true,
   };
-  let copies = |says: &str| Act::Copies {
-    says: says.into(),
+  let copies = |label: &str| Act::Copies {
+    label_read_out: label.into(),
     text: "Run the tests and review the change.".into(),
   };
   let message = || copies("Copy your message: Run the tests and review the change.");
-  let edits = |not_now: Option<&str>| {
+  let edits = |why_not_now: Option<&str>| {
     Act::Runs(Runs {
       id: "edit",
       symbol: "pencil",
       label: "Edit and send again".into(),
-      says: "Edit your message: Run the tests and review the change.".into(),
-      not_now: not_now.map(Arc::from),
+      label_read_out: "Edit your message: Run the tests and review the change.".into(),
+      why_not_now: why_not_now.map(Arc::from),
       on_press: Arc::new(|| {}),
     })
   };
