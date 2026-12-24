@@ -2102,7 +2102,8 @@ async fn live_claude_code_knows_the_words_in_which_it_was_stopped() {
   let up_to = async |after: u64, is_it: &dyn Fn(&[Step], bool) -> bool| {
     let (mut watch, mut steps, mut ended, mut last) = (chat.watch(after), Vec::new(), false, after);
     while !is_it(&joined(&steps), ended) {
-      let Next::Entries(entries) = timeout(PATIENCE, watch.next()).await.unwrap().unwrap() else {
+      let next = timeout(PATIENCE, watch.next()).await.unwrap().unwrap();
+      let (Next::Entries(entries) | Next::Waiting { entries, .. }) = next else {
         panic!("something was lost")
       };
       for entry in entries {

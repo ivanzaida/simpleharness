@@ -344,7 +344,7 @@ impl Screen {
         }
       }
       match in_time(self.watch.next()).await.unwrap() {
-        Next::Entries(entries) => self
+        Next::Entries(entries) | Next::Waiting { entries, .. } => self
           .next
           .extend(entries.into_iter().map(|entry| (entry.number, entry.what))),
         Next::Back(_) => panic!("nothing was lost"),

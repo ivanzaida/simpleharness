@@ -221,10 +221,15 @@ impl Work {
         return Ok(Reply::Opened(last));
       }
       Ask::Close { chat, look } => self.windows.close(window, chat, look).await,
-      Ask::Say { chat, message, with } => {
+      Ask::Say {
+        chat, message, with, ..
+      } => {
         says_something(&message)?;
         let say = async |room: &Room, given_up: &CancellationToken| room.say(message, &with, given_up).await;
         self.rooms.begin(chat, say).await?;
+      }
+      Ask::TakeOut { .. } | Ask::PutBack { .. } | Ask::SendNow { .. } => {
+        return Err(refused(told!("chat.working")));
       }
       Ask::SayInstead {
         chat,
@@ -516,6 +521,7 @@ mod tests {
         model: None,
         effort: None,
       },
+      place: None,
     }
   }
 
