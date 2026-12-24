@@ -35,8 +35,8 @@ Everything goes through one script, in a checkout or a worktree alike:
 | `python scripts/dev.py open` | opens the app as a person uses it, with their own agents and chats |
 | `python scripts/dev.py handbook` | opens the handbook: every shared component, to look at and to try |
 
-Dependencies are built once. A new worktree takes them from another checkout in a few seconds and then compiles only our
-own crates. To keep it so:
+Dependencies are built once. A worktree that is new, or needs others after a merge, takes them in a few seconds from a
+checkout in which `warm` has built them, and then compiles only our own crates. To keep it so:
 
 - No `cargo` with `-p`: it picks other features and builds the dependencies a second time.
 - No `cargo clean`, no `CARGO_TARGET_DIR`, no other profile or `RUSTFLAGS`, and no other linker than the one in
