@@ -19,7 +19,7 @@ use crate::controls::quiet;
 use crate::i18n::Words;
 use crate::pane::item::{Counts, Item, Room, Runs};
 use crate::pane::{ALL, whole};
-use crate::rows::{Entry, row};
+use crate::rows::{Entry, noted, row};
 use crate::step::State;
 use crate::theme::{Shade, Space, Type};
 
@@ -52,7 +52,6 @@ impl<T: Item> From<Listed<T>> for Element {
 }
 
 struct Line<T> {
-  clock: Clock,
   row: ElementRef,
   stop: Becomes<()>,
   of: PhantomData<fn() -> T>,
@@ -61,9 +60,8 @@ struct Line<T> {
 impl<T: Item> Component for Line<T> {
   type Props = Listed<T>;
 
-  fn create(ctx: &mut Ctx) -> Self {
+  fn create(_: &mut Ctx) -> Self {
     Self {
-      clock: Clock::of(ctx),
       row: ElementRef::new(),
       stop: Becomes::new(),
       of: PhantomData,
@@ -95,7 +93,7 @@ impl<T: Item> Component for Line<T> {
     }
     let mut has_stop = false;
     if let Some(runs) = says.runs {
-      entry = self.runs(ctx, &words, entry, runs);
+      entry = running(&words, entry, runs);
       if listed.room == Room::Pane && matches!(runs.state, State::Running { .. }) {
         let can_be_pressed = listed.can_be_stopped || runs.is_stopping;
         let stop = quiet(&words.t("common.stop"))
@@ -137,39 +135,66 @@ fn refusal(why: &str) -> Column {
     )
 }
 
-impl<T> Line<T> {
-  fn runs(&self, ctx: &mut Ctx, words: &Words, entry: Entry, runs: Runs) -> Entry {
-    match runs.state {
-      State::Running { .. } if runs.has_left_programs => entry.running(true).note(&*words.t("pane.programs_still_run")),
-      State::Running { since } => {
-        let past = self.counts(ctx, since, runs.counts);
-        entry.running(true).note(&*words.took(past))
-      }
-      State::Failed { .. } => entry.trouble(&*words.t("pane.failed")),
-      State::Stopped { .. } => entry.note(&*words.t("pane.stopped")),
-      State::Done { after: Some(after) } => entry.note(&*words.took(after)),
-      State::Done { after: None } => entry,
+fn running(words: &Words, entry: Entry, runs: Runs) -> Entry {
+  match runs.state {
+    State::Running { .. } if runs.has_left_programs => entry.running(true).note(&*words.t("pane.programs_still_run")),
+    State::Running { since } => {
+      let past = Past {
+        since,
+        counts: runs.counts,
+      };
+      entry.running(true).note_drawn(Element::component::<Counting>(past))
     }
+    State::Failed { .. } => entry.trouble(&*words.t("pane.failed")),
+    State::Stopped { .. } => entry.note(&*words.t("pane.stopped")),
+    State::Done { after: Some(after) } => entry.note(&*words.took(after)),
+    State::Done { after: None } => entry,
   }
+}
 
-  fn counts(&self, ctx: &mut Ctx, since: u64, counts: Counts) -> u64 {
-    let unit = move |past: u64| match counts {
+#[derive(Clone, Copy, PartialEq)]
+struct Past {
+  since: u64,
+  counts: Counts,
+}
+
+impl Past {
+  fn unit(&self, past: u64) -> u64 {
+    match self.counts {
       Counts::Minutes if past >= MINUTE => MINUTE,
       _ => SECOND,
-    };
+    }
+  }
+}
+
+/// By itself, because it renders with each second.
+struct Counting {
+  clock: Clock,
+}
+
+impl Component for Counting {
+  type Props = Past;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self { clock: Clock::of(ctx) }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let counted = *ctx.props::<Past>();
     let clock = self.clock.clone();
-    ctx.stream(since, move |since, told: StreamEmitter<u64, Infallible>| {
+    ctx.stream(counted, move |counted, told: StreamEmitter<u64, Infallible>| {
       let clock = clock.clone();
       async move {
         loop {
-          let past = clock.now().saturating_sub(since);
-          let unit = unit(past);
+          let past = clock.now().saturating_sub(counted.since);
+          let unit = counted.unit(past);
           clock.after(Duration::from_millis(unit - past % unit)).await;
           told.emit(clock.now());
         }
       }
     });
-    let past = self.clock.now().saturating_sub(since);
-    past - past % unit(past)
+    let past = self.clock.now().saturating_sub(counted.since);
+    let took = Words::of(ctx).took(past - past % counted.unit(past));
+    noted(&took, Type::Label, Shade::Soft)
   }
 }
