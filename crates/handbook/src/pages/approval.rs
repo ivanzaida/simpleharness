@@ -8,7 +8,7 @@ use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
-use simpleharness_ui::approval::{About, Approval, Offer, Press, Want};
+use simpleharness_ui::approval::{About, Approval, Listed, Offer, Press, Want};
 use simpleharness_ui::theme::Space;
 
 use crate::pages::Page;
@@ -43,6 +43,7 @@ struct Asks {
   wants: Arc<[Want]>,
   offers: Arc<[Offer]>,
   can_be_allowed: bool,
+  can_be_answered: bool,
   answering: Option<Press>,
   refused: Option<&'static str>,
 }
@@ -54,7 +55,12 @@ impl Asks {
     asks
   }
 
-  fn approval(&self, number: u64, on_press: &Arc<dyn Fn(u64, Press) + Send + Sync>) -> Approval {
+  fn approval(
+    &self,
+    number: u64,
+    on_press: &Arc<dyn Fn(u64, Press) + Send + Sync>,
+    on_lost_focus: &Arc<dyn Fn(u64) + Send + Sync>,
+  ) -> Approval {
     Approval {
       id: self.id.into(),
       number,
@@ -63,9 +69,11 @@ impl Asks {
       wants: self.wants.clone(),
       offers: self.offers.clone(),
       can_be_allowed: self.can_be_allowed,
+      can_be_answered: self.can_be_answered,
       answering: self.answering,
       refused: self.refused.map(str::to_owned),
       on_press: on_press.clone(),
+      on_lost_focus: on_lost_focus.clone(),
     }
   }
 }
@@ -82,6 +90,7 @@ fn asks<const WANTS: usize, const OFFERS: usize>(
     wants: wants.into(),
     offers: offers.into(),
     can_be_allowed: true,
+    can_be_answered: true,
     answering: None,
     refused: None,
   }
@@ -129,12 +138,15 @@ fn command(id: &'static str, command: &str) -> Asks {
 
 const CHECKS: &str = "cargo fmt --check\n&& cargo clippy --all-targets --all-features -- -D warnings\n\
                       && cargo test --workspace";
-const ISSUE: &str = "GitHub create_issue
-  owner  example
-  repo   ferry-times
-  title  Import stops at a blank line
-  body   A blank line inside a CSV file goes to parse_row,
-         which rejects it and stops the whole import.";
+const ISSUE: [(&str, &str); 4] = [
+  ("owner", "example"),
+  ("repo", "ferry-times"),
+  ("title", "Import stops at a blank line"),
+  (
+    "body",
+    "A blank line inside a CSV file goes to parse_row,\nwhich rejects it and stops the whole import.",
+  ),
+];
 const STOPPED: &str = "The runner, which does the work, has stopped.";
 
 fn script(days: usize) -> String {
@@ -172,14 +184,44 @@ fn of_a_helper(id: &'static str) -> Asks {
   })
 }
 
+fn text(text: &str, indent: usize) -> Listed {
+  let text = text.to_owned();
+  Listed::Text { text, indent }
+}
+
 fn server_tool(id: &'static str) -> Asks {
+  let mut list = vec![Listed::Line("GitHub create_issue".to_owned())];
+  for (name, says) in ISSUE {
+    list.push(Listed::Line(format!("  {name}")));
+    list.extend([Listed::Space(7 - name.len()), text(says, 9)]);
+  }
   asks(
     id,
-    [code("Use", ISSUE)],
+    [want("Use", About::List(list))],
     [
       offer("Allow create_issue in this chat"),
       offer("Allow all of GitHub in this chat"),
     ],
+  )
+}
+
+fn keys_to_a_terminal(id: &'static str) -> Asks {
+  let list = vec![
+    Listed::Line("tmux send_keys".to_owned()),
+    Listed::Line("  keys".to_owned()),
+    Listed::Space(4),
+    text("cd build \nrm -rf old\n", 10),
+    Listed::Line("  config".to_owned()),
+    Listed::Space(1),
+    Listed::Mark("as text".to_owned()),
+    Listed::Line(String::new()),
+    Listed::Space(4),
+    text("{\n  \"keep\": 3\n}", 4),
+  ];
+  asks(
+    id,
+    [want("Use", About::List(list))],
+    [offer("Allow send_keys in this chat")],
   )
 }
 
@@ -226,6 +268,10 @@ fn kinds() -> Vec<(&'static str, Asks)> {
       ),
     ),
     ("The tool of a server", server_tool("server-tool")),
+    (
+      "The tool of a server, with what one would not see",
+      keys_to_a_terminal("sent"),
+    ),
     ("A change, which its name opens", edit("edit")),
     (
       "A web page",
@@ -247,6 +293,10 @@ fn kinds() -> Vec<(&'static str, Asks)> {
       edit("not-yet").with(|asks| asks.can_be_allowed = false),
     ),
     (
+      "Without a runner, which takes no answer",
+      command("away", "cargo build").with(|asks| asks.can_be_answered = false),
+    ),
+    (
       "Allowed, and the answer is on its way",
       command("allowing", "cargo build").with(|asks| asks.answering = Some(Press::Allow)),
     ),
@@ -265,6 +315,7 @@ fn kinds() -> Vec<(&'static str, Asks)> {
 struct Kind {
   answering: Signal<Option<Press>>,
   on_press: Arc<dyn Fn(u64, Press) + Send + Sync>,
+  on_lost_focus: Arc<dyn Fn(u64) + Send + Sync>,
 }
 
 impl Component for Kind {
@@ -285,13 +336,18 @@ impl Component for Kind {
         }
       })
     };
-    Self { answering, on_press }
+    Self {
+      answering,
+      on_press,
+      on_lost_focus: Arc::new(|_| {}),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let answering = self.answering.get();
     let asks = ctx.props::<Asks>().clone();
-    asks.with(|asks| asks.answering = answering).approval(0, &self.on_press)
+    let asks = asks.with(|asks| asks.answering = answering);
+    asks.approval(0, &self.on_press, &self.on_lost_focus)
   }
 }
 
@@ -337,6 +393,7 @@ struct Tries {
   all: Arc<[Try]>,
   now: Signal<Now>,
   on_press: Arc<dyn Fn(u64, Press) + Send + Sync>,
+  on_lost_focus: Arc<dyn Fn(u64) + Send + Sync>,
 }
 
 impl Component for Tries {
@@ -386,7 +443,12 @@ impl Component for Tries {
         }
       })
     };
-    Self { all, now, on_press }
+    Self {
+      all,
+      now,
+      on_press,
+      on_lost_focus: Arc::new(|_| {}),
+    }
   }
 
   fn render(&self, _: &mut Ctx) -> impl Into<Element> {
@@ -398,7 +460,7 @@ impl Component for Tries {
     });
     Column::new()
       .spacing(Space::Sm)
-      .child(asks.approval(now.number as u64, &self.on_press))
+      .child(asks.approval(now.number as u64, &self.on_press, &self.on_lost_focus))
       .child(note(&now.says))
   }
 }

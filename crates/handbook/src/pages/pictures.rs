@@ -1,10 +1,14 @@
+use std::cell::RefCell;
 use std::sync::{Arc, LazyLock};
 
+use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Row;
 use lurq::node::Element;
 use simpleharness_link::turn::Image;
-use simpleharness_ui::picture::{Attached, Controls, Got, OpenPicture, Picture, Whose};
+use simpleharness_ui::controls::quiet;
+use simpleharness_ui::dialogs::{Dialogs, Opened, Own};
+use simpleharness_ui::picture::{Attached, Controls, Got, Large, OpenPicture, Picture, Whose, over};
 
 use crate::pages::Page;
 use crate::show::{Shown, all, component};
@@ -30,11 +34,29 @@ fn image(media_type: &str, bytes: &[u8]) -> Image {
   }
 }
 
-fn draw(_: &mut Ctx) -> Element {
-  all([attached(), in_chat(), controls(), opened()])
+fn draw(ctx: &mut Ctx) -> Element {
+  let dialogs = Dialogs::of(ctx);
+  all([
+    attached(&dialogs),
+    in_chat(&dialogs),
+    controls(),
+    opened(),
+    over_the_window(&dialogs),
+  ])
 }
 
-fn attached() -> Shown {
+fn large(label: &str, got: Got) -> Large {
+  Large {
+    label: label.to_owned(),
+    got,
+  }
+}
+
+fn there(image: &LazyLock<Image>) -> Got {
+  Got::There(Image::clone(image))
+}
+
+fn attached(dialogs: &Dialogs<Own>) -> Shown {
   let of = |id: &str, image: &LazyLock<Image>, label: &str| Attached {
     id: id.into(),
     image: Image::clone(image),
@@ -44,17 +66,24 @@ fn attached() -> Shown {
     on_open: Arc::new(|| {}),
     on_remove: Arc::new(|| {}),
   };
+  let mut message = [
+    of("attached-shown", &PAGE_AFTER, "1 of 3 · timetable.png"),
+    of("attached-broken", &BROKEN, "2 of 3 · map.png"),
+    of("attached-refused", &PRINTED, "3 of 3 · timetable.jpg"),
+  ];
+  let all = all_large(&message);
+  for (at, attached) in message.iter_mut().enumerate() {
+    attached.on_open = opens(dialogs, &all, at);
+  }
+  let [shown, broken, refused] = message;
   component("picture::Attached")
-    .state("Shown", of("attached-shown", &PAGE_AFTER, "1 of 3 · timetable.png"))
-    .state(
-      "The window cannot show it",
-      of("attached-broken", &BROKEN, "2 of 3 · map.png"),
-    )
+    .state("Shown", shown)
+    .state("The window cannot show it", broken)
     .state(
       "Refused",
       Attached {
         is_refused: true,
-        ..of("attached-refused", &PRINTED, "3 of 3 · timetable.jpg")
+        ..refused
       },
     )
     .state(
@@ -66,25 +95,33 @@ fn attached() -> Shown {
     )
 }
 
-fn in_chat() -> Shown {
-  let of = |id: &str, whose, got| Picture {
+fn in_chat(dialogs: &Dialogs<Own>) -> Shown {
+  let of = |id: &str, whose, message: &Arc<[Large]>, at: usize| Picture {
     id: id.into(),
-    label: "Picture 1 of 1".to_owned(),
-    got,
+    label: message[at].label.clone(),
+    got: message[at].got.clone(),
     whose,
-    on_open: Arc::new(|| {}),
+    on_open: opens(dialogs, message, at),
   };
-  let there = |image: &LazyLock<Image>| Got::There(Image::clone(image));
+  let tool = [large("1 of 1 · timetable.png", there(&PAGE_AFTER))].into();
+  let waits = [large("1 of 1", Got::NotYet)].into();
+  let yours = [
+    large("1 of 4 · timetable.png", there(&PAGE_AFTER)),
+    large("2 of 4 · timetable.jpg", there(&PRINTED)),
+    large("3 of 4", Got::NotYet),
+    large("4 of 4", Got::Never),
+  ]
+  .into();
   component("picture::Picture")
-    .state("Of a tool", of("picture-tool", Whose::Tool, there(&PAGE_AFTER)))
-    .state("Yours", of("picture-yours", Whose::Yours, there(&PAGE_AFTER)))
-    .state("Yours, upright", of("picture-upright", Whose::Yours, there(&PRINTED)))
-    .state("Yours, on its way", of("picture-waits", Whose::Yours, Got::NotYet))
+    .state("Of a tool", of("picture-tool", Whose::Tool, &tool, 0))
+    .state("Yours", of("picture-yours", Whose::Yours, &yours, 0))
+    .state("Yours, upright", of("picture-upright", Whose::Yours, &yours, 1))
+    .state("Yours, on its way", of("picture-waits", Whose::Yours, &yours, 2))
     .state(
       "Of a tool, on its way",
-      of("picture-tool-waits", Whose::Tool, Got::NotYet),
+      of("picture-tool-waits", Whose::Tool, &waits, 0),
     )
-    .state("One that never came", of("picture-never", Whose::Yours, Got::Never))
+    .state("One that never came", of("picture-never", Whose::Yours, &yours, 3))
 }
 
 fn controls() -> Shown {
@@ -118,4 +155,85 @@ fn opened() -> Shown {
       of("open-large", Got::There(PAGE_AFTER.clone())),
     )
     .within(ROOM.0, "On its way", of("open-waits", Got::NotYet))
+}
+
+fn over_the_window(dialogs: &Dialogs<Own>) -> Shown {
+  let page = || there(&PAGE_AFTER);
+  let press = |id: &str, says: &str, pictures: Vec<Large>, at| {
+    let open = opens(dialogs, &pictures.into(), at);
+    quiet(says).id(id).on_click(move |_| open())
+  };
+  let two = vec![
+    large("1 of 2 · timetable.png", page()),
+    large("2 of 2 · timetable.jpg", there(&PRINTED)),
+  ];
+  let missing = vec![
+    large("1 of 3", Got::NotYet),
+    large("2 of 3", Got::Never),
+    large("3 of 3 · map.png", there(&BROKEN)),
+  ];
+  component("picture::over")
+    .state("The last of two", press("over-two", "Open the last of two", two, 1))
+    .state(
+      "The only one",
+      press(
+        "over-one",
+        "Open the only one",
+        vec![large("1 of 1 · timetable.png", page())],
+        0,
+      ),
+    )
+    .state(
+      "On its way, never came, cannot be shown",
+      press("over-missing", "Open what is not there", missing, 0),
+    )
+}
+
+pub fn all_large(attached: &[Attached]) -> Arc<[Large]> {
+  let large = |attached: &Attached| large(&attached.label, Got::There(attached.image.clone()));
+  attached.iter().map(large).collect()
+}
+
+pub fn opens(dialogs: &Dialogs<Own>, pictures: &Arc<[Large]>, at: usize) -> Arc<dyn Fn() + Send + Sync> {
+  let (dialogs, pictures) = (dialogs.clone(), pictures.clone());
+  Arc::new(move || open(&dialogs, pictures.clone(), at))
+}
+
+pub fn open(dialogs: &Dialogs<Own>, pictures: Arc<[Large]>, at: usize) {
+  OPENED.set((pictures, at));
+  dialogs.open(OVER);
+}
+
+const OVER: Own = Own {
+  name: "picture",
+  draws: |ctx, opened| ctx.mount_keyed::<Over>(&opened.number().to_string(), opened),
+};
+
+thread_local! {
+  /// `Own` draws with a bare function, which can hold no pictures.
+  static OPENED: RefCell<(Arc<[Large]>, usize)> = RefCell::default();
+}
+
+struct Over {
+  pictures: Arc<[Large]>,
+  first: usize,
+  on_shown: Arc<dyn Fn(usize) + Send + Sync>,
+}
+
+impl Component for Over {
+  type Props = Opened<Own>;
+
+  fn create(_: &mut Ctx) -> Self {
+    let (pictures, first) = OPENED.with_borrow(Clone::clone);
+    Self {
+      pictures,
+      first,
+      on_shown: Arc::new(|_| {}),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let opened = ctx.props::<Opened<Own>>();
+    over(opened, self.pictures.clone(), self.first, self.on_shown.clone())
+  }
 }

@@ -29,7 +29,7 @@ pub const WIDE: f32 = 320.0;
 #[derive(Clone)]
 pub struct Handle {
   open: Signal<bool>,
-  button: ElementRef,
+  pub(crate) button: ElementRef,
   at: Signal<Option<(f32, f32)>>,
   keys: Keys,
   stands_in: Arc<Mutex<Vec<SignalId>>>,
