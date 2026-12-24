@@ -5,6 +5,7 @@ use std::time::Duration;
 use lurq::core::Signal;
 use simpleharness_link::agent::{Model, Standing};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
+use simpleharness_link::server::Server;
 use simpleharness_link::settings::{Account, AgentKind, Change, NewAccount, Settings};
 use simpleharness_ui::signals::{Truth, set};
 use tokio::sync::oneshot;
@@ -213,6 +214,11 @@ enum Tried {
   Removed,
 }
 
+struct Changed {
+  accounts: Vec<String>,
+  servers: Vec<String>,
+}
+
 impl Told {
   fn says(&self) -> Arc<Settings> {
     let is_seen = |account: &Account| !self.tried.contains_key(&account.id) && !self.unknown.contains(&account.id);
@@ -224,15 +230,22 @@ impl Told {
     Arc::new(settings)
   }
 
-  fn take_and_find_changed(&mut self, settings: Settings) -> Vec<String> {
+  fn take_and_find_changed(&mut self, settings: Settings) -> Changed {
     let before = |account: &Account| self.settings.account(&account.id);
-    let mut changed = Vec::new();
+    // One that was only switched on or off is still the same.
+    let is_as_before = |server: &Server| {
+      let now = settings.server(&server.name);
+      now.is_some_and(|now| (&now.place, now.timeout) == (&server.place, server.timeout))
+    };
+    let servers = self.settings.servers.iter().filter(|server| !is_as_before(server));
+    let servers = servers.map(|server| server.name.clone()).collect();
+    let mut accounts = Vec::new();
     let mut unknown = Vec::new();
     for account in &settings.accounts {
       match before(account) {
         None => unknown.push(account.id.clone()),
         Some(before) if (&before.key, address(before)) != (&account.key, address(account)) => {
-          changed.push(account.id.clone());
+          accounts.push(account.id.clone());
         }
         Some(_) => {}
       }
@@ -246,7 +259,7 @@ impl Told {
       *how = Tried::Removed;
     }
     self.settings = Arc::new(settings);
-    changed
+    Changed { accounts, servers }
   }
 
   fn has_added(&mut self) {
@@ -273,8 +286,11 @@ fn settings(known: &Known) -> &Truth<Told, Arc<Settings>> {
 
 pub fn told(known: &Known, new: Settings) {
   let changed = settings(known).change(|told| told.take_and_find_changed(new));
-  for account in changed {
+  for account in changed.accounts {
     ask_again(known, &account);
+  }
+  if !changed.servers.is_empty() {
+    forget_why_not(known, &changed.servers);
   }
   remembered::changed(known);
 }
@@ -461,6 +477,12 @@ pub fn sign_in(known: &Known, to: SignInTo) {
       ask_again(&known, id);
     }
   });
+}
+
+fn forget_why_not(known: &Known, servers: &[String]) {
+  let is_of = |own: &SigningIn| matches!(&own.to, SignInTo::Server(name) if servers.contains(name));
+  let stays = |(_, own): &(u64, SigningIn)| own.refused.is_none() || !is_of(own);
+  sign_ins(known).change(|sign_ins| sign_ins.all.retain(stays));
 }
 
 pub fn cancel(known: &Known, to: &SignInTo) {
