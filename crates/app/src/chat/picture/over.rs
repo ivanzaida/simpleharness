@@ -4,7 +4,7 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::{KeyboardEvent, MouseEvent};
 use lurq::components::{Column, Modal, Root};
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
@@ -54,6 +54,7 @@ impl PartialEq for Shown {
 
 struct Over {
   at: Signal<usize>,
+  layer: ElementRef,
   on_before: Arc<dyn Fn() + Send + Sync>,
   on_after: Arc<dyn Fn() + Send + Sync>,
   on_close: Arc<dyn Fn() + Send + Sync>,
@@ -77,11 +78,15 @@ impl Component for Over {
       })
     };
     let dialogs = Dialogs::of(ctx);
+    let layer = ElementRef::new();
+    // On a button Ctrl+Enter, which is meant for the page, would press it.
+    ctx.focus(&layer);
     Self {
       on_before: turns(-1),
       on_after: turns(1),
       on_close: Arc::new(move || dialogs.close(&shown.opened)),
       at,
+      layer,
     }
   }
 
@@ -106,6 +111,8 @@ impl Component for Over {
     let [beside, dismiss] = [(); 2].map(|()| self.on_close.clone());
     let layer = Column::new()
       .id(ID)
+      .ref_element(self.layer.clone())
+      .tab_index(-1)
       .size(ALL, ALL)
       .spacing(Space::Md)
       .align_items(Alignment::Center)
