@@ -363,6 +363,14 @@ fn transcript_marks_the_file_that_its_pane_shows() {
   );
   assert_ne!(screen.text(&read), unmarked);
   assert_eq!(screen.text(&other), others);
+  let line = screen.bounds(&passed);
+  let ring = screen
+    .painted()
+    .into_iter()
+    .find(|quad| quad.border.is_some() && (quad.x, quad.width) == (line.x - 4.0, line.width + 8.0));
+  let ring = ring.expect("it is two wide, and two away from the letters");
+  assert!(ring.clip.x <= ring.x && ring.clip.x + ring.clip.width >= ring.x + ring.width);
+  assert!(ring.clip.y <= ring.y && ring.clip.y + ring.clip.height >= ring.y + ring.height);
   screen.picture("transcript-file-open");
 
   screen.click(&format!("{other}-0"));

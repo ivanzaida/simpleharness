@@ -21,6 +21,7 @@ use crate::theme::{Radius, Shade, Space, Type, icon};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const HIGH: f32 = 20.0;
+const AROUND: f32 = 2.0;
 const SECOND: u64 = 1000;
 
 /// A word with more letters gives way to those with fewer, but never all of its room.
@@ -318,8 +319,8 @@ impl Component for StepLine {
       .rounded(Radius::Sm)
       .foreground(shade)
       .hovered(|style| style.foreground(Shade::Text))
-      // Half outside: within the line it would lie on the first letter, and outside of it what cuts there would hide it.
-      .focus_visible(|style| style.outline(focus().offset(-1.0)))
+      // Within the line it would lie on the first letter. So what is around a step must not cut what stands over its edge.
+      .focus_visible(|style| style.outline(focus().offset(AROUND)))
       .cursor(CursorIcon::Pointer)
       .tab_index(0)
       .stops_inside(true)
