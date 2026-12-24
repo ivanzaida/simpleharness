@@ -14,7 +14,7 @@ use simpleharness_link::approval::Mode;
 use simpleharness_link::tools::{BUILT_IN, BuiltIn};
 use simpleharness_link::visible::written_out;
 
-use crate::accounts::{Becomes, NAMES_BEGIN, Said, in_one_line, lined, refusal};
+use crate::accounts::{Becomes, NAMES_BEGIN, Said, lined, refusal};
 use crate::code::Stands;
 use crate::controls::{focus, quiet, switch, symbol};
 use crate::i18n::Words;
@@ -22,6 +22,7 @@ use crate::output::{Output, Printed};
 use crate::rows::cut;
 use crate::signals::set;
 use crate::theme::{Radius, Shade, Space, Type};
+use crate::words::in_one_line;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const ARROW: f32 = 12.0;
@@ -72,6 +73,9 @@ pub struct ServerRow {
   /// The button of it says so. A switch does not, for one that is dimmed would lose the focus.
   pub busy: Option<Press>,
   pub refused: Option<String>,
+  pub row: ElementRef,
+  /// There only while the row is open.
+  pub removes: ElementRef,
   /// Made once, in `create`: a new one in each `render` would render the row each time.
   pub on_press: Arc<dyn Fn(Press) + Send + Sync>,
 }
@@ -104,12 +108,15 @@ impl From<ServerRow> for Element {
 impl ServerRow {
   fn button(&self, words: &Words, press: Press) -> Element {
     let ((id, label), on_press) = (press.names(), self.on_press.clone());
-    quiet(&words.t(label))
+    let button = quiet(&words.t(label))
       .size(ButtonSize::Sm)
       .id(format!("{id}-{}", self.id))
       .loading(self.busy == Some(press))
-      .on_click(move |_| on_press(press))
-      .into()
+      .on_click(move |_| on_press(press));
+    match press {
+      Press::Remove => button.ref_element(self.removes.clone()).into(),
+      _ => button.into(),
+    }
   }
 }
 
@@ -182,6 +189,7 @@ impl Server {
       .with_children(helps)
       .child(turns);
     let row = components::Button::empty()
+      .ref_element(server.row.clone())
       .width(ALL)
       .spacing(Space::Md)
       .align_items(Alignment::Center)

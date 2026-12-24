@@ -155,7 +155,7 @@ fn handbook_keeps_what_is_chosen_in_a_menu() {
   let mut screen = handbook((1200, 900));
   turn_to(&mut screen, "menus");
   for (menu, was, down, chosen) in [
-    ("mode-menu", "Workspace write", 2, "Autopilot"),
+    ("mode-menu", "Workspace write", 1, "Autopilot"),
     ("project-menu", "ferry-times", 1, "photo-sorter"),
     ("account-menu", "Personal", 1, "Work"),
   ] {
