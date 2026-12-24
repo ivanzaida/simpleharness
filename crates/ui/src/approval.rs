@@ -633,7 +633,7 @@ fn is_space(char: char) -> bool {
   matches!(char, ' ' | '\t')
 }
 
-fn runs_to_the_left(char: char) -> bool {
+pub(crate) fn runs_to_the_left(char: char) -> bool {
   matches!(char,
     '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}' | '\u{10800}'..='\u{10fff}'
     | '\u{1e800}'..='\u{1efff}')
