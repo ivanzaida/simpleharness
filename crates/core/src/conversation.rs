@@ -100,6 +100,17 @@ pub struct Answerer {
   pub tools: Arc<dyn Toolbox>,
 }
 
+impl Answerer {
+  fn begun(&self) -> What {
+    What::Begun(Begun {
+      agent: self.name.clone(),
+      account: self.account.clone(),
+      model: self.model.clone(),
+      effort: self.effort.clone(),
+    })
+  }
+}
+
 /// There may be only one for a database: opening it ends every turn that is open there.
 pub struct Chats {
   store: Arc<Store>,
@@ -309,19 +320,9 @@ impl Chat {
         (None, Some(Outcome::Done)) => return Err(ChatError::NothingToTry),
         (None, Some(_)) => {}
       }
-      let begun = What::Begun(Begun {
-        agent: by.name.clone(),
-        account: by.account.clone(),
-        model: by.model.clone(),
-        effort: by.effort.clone(),
-      });
-      let begun = state.append(begun.into());
+      let begun = state.append(by.begun().into());
       let stop = CancellationToken::new();
-      state.turn = Some(Running {
-        begun,
-        stop: stop.clone(),
-        trouble: None,
-      });
+      state.turn = Some(Running::new(begun, stop.clone()));
       // The keeper is there as long as the chat is not gone.
       let _ = self.orders.send(Order::Begin(Begin { begun, by, stop }));
       Ok(begun)
@@ -337,9 +338,36 @@ impl Chat {
     before: u64,
     forget: impl FnOnce(&Forgotten) + Send + 'static,
   ) -> Result<Message, ChatError> {
+    self.order_back(before, None, Box::new(forget)).await
+  }
+
+  /// Like [`Self::go_back`], but `message` takes the place of the one with the number `of`. Unlike with [`Self::say`] it is
+  /// an error if it cannot be saved, and the chat is as it was.
+  pub async fn say_instead(
+    &self,
+    of: u64,
+    message: Message,
+    by: Answerer,
+    forget: impl FnOnce(&Forgotten) + Send + 'static,
+  ) -> Result<(), ChatError> {
+    let said = New::with(What::Said(message.text), message.images);
+    self.order_back(of, Some((said, by)), Box::new(forget)).await.map(drop)
+  }
+
+  async fn order_back(
+    &self,
+    before: u64,
+    instead: Option<(New, Answerer)>,
+    forget: Box<dyn FnOnce(&Forgotten) + Send>,
+  ) -> Result<Message, ChatError> {
     let (done, answer) = oneshot::channel();
-    let forget = Box::new(forget);
-    let _ = self.orders.send(Order::GoBack(GoBack { before, forget, done }));
+    let back = GoBack {
+      before,
+      instead,
+      forget,
+      done,
+    };
+    let _ = self.orders.send(Order::GoBack(Box::new(back)));
     // Without a keeper the chat is gone.
     answer.await.unwrap_or(Err(ChatError::Gone))
   }

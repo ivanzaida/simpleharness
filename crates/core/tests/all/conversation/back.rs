@@ -29,7 +29,7 @@ pub(super) async fn all(chat: &Chat) -> Vec<Entry> {
 }
 
 /// Every row that belongs to the chat, but for what it has beside its entries.
-fn rows(runner: &Runner, chat: ChatId) -> (Vec<String>, String) {
+pub(super) fn rows(runner: &Runner, chat: ChatId) -> (Vec<String>, String) {
   let look = runner.look();
   let mut find = look
     .prepare("SELECT entry FROM chat_entries WHERE chat = ? ORDER BY number")
@@ -41,7 +41,7 @@ fn rows(runner: &Runner, chat: ChatId) -> (Vec<String>, String) {
   (entries.map(Result::unwrap).collect(), listed)
 }
 
-fn pictures(runner: &Runner) -> Vec<Vec<u8>> {
+pub(super) fn pictures(runner: &Runner) -> Vec<Vec<u8>> {
   let look = runner.look();
   let mut find = look.prepare("SELECT bytes FROM chat_pictures ORDER BY bytes").unwrap();
   let bytes = find.query_map([], |row| row.get(0)).unwrap();

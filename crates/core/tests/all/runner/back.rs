@@ -2,16 +2,17 @@ use std::fs;
 use std::sync::Arc;
 
 use serde_json::json;
+use simpleharness_core::tools::Image;
 use simpleharness_core::work::room::OfSettings;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Message, Now, Outcome, What};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::serve::Service;
-use simpleharness_link::turn::Ended;
+use simpleharness_link::turn::{Ended, FailureKind};
 use tokio_util::sync::CancellationToken;
 
 use super::near::{near, near_in, until};
-use super::screen::{Opened, Screen, is_a_sentence, say};
+use super::screen::{Opened, Screen, is_a_sentence, say, with};
 use super::{means, waits_for, writes};
 use crate::support::model::Say;
 
@@ -33,6 +34,15 @@ fn said(opened: &Opened) -> Vec<u64> {
     .iter()
     .filter(|entry| matches!(entry.what, What::Said(_)));
   said.map(|entry| entry.number).collect()
+}
+
+fn instead(of: u64, chat: ChatId, account: &str, message: Message) -> Ask {
+  Ask::SayInstead {
+    chat,
+    of,
+    message,
+    with: with(account),
+  }
 }
 
 async fn is_quiet(screen: &mut Screen, chat: ChatId) {
@@ -216,5 +226,76 @@ fn runner_goes_back_while_another_window_sends_a_message() {
       assert_eq!(there.open[&chat].told(), one.open[&chat].told());
       is_quiet(&mut there, chat).await;
     }
+  });
+}
+
+#[test]
+fn runner_takes_nothing_out_for_a_message_that_it_refuses() {
+  near(Arc::new(OfSettings), async |near| {
+    let never = CancellationToken::new();
+    let script = [
+      Say::text("One."),
+      Say::text("New."),
+      Say::after(&never, Say::text("Too late.")),
+    ];
+    let (mut one, model, account, project) = near.set_up(script).await;
+    let mut other = Screen::following(near).await;
+    let chat = one.begin(&project, None).await;
+    one.open(chat).await;
+    other.open(chat).await;
+    one.say(chat, &account, "One?").await;
+    one.until_ended(chat, 1).await;
+    is_quiet(&mut one, chat).await;
+    let of = said(&one.open[&chat])[0];
+    let before = one.open[&chat].told();
+
+    let broken = Message {
+      images: vec![Image {
+        media_type: "image/png".into(),
+        bytes: b"no picture".as_slice().into(),
+      }],
+      ..message("Look.")
+    };
+    let refusal = one.refused(instead(of, chat, &account, broken)).await;
+    assert_eq!(refusal.kind, FailureKind::Picture(0));
+    let refusals = [
+      one.refused(instead(of, chat, "nobody", message("1?"))).await,
+      one.refused(instead(of, chat, &account, message(" \u{200b}"))).await,
+      one.refused(instead(of + 1, chat, &account, message("1?"))).await,
+      one.refused(instead(of, 77, &account, message("1?"))).await,
+    ];
+    refusals.iter().for_each(is_a_sentence);
+    let there = late(near, chat).await;
+    assert_eq!(there.open[&chat].told(), before);
+    assert!(one.open[&chat].back.is_empty());
+
+    // Two presses of the same button: the first counts, and the second changes nothing.
+    let ask = instead(of, chat, &account, message("1?"));
+    let (first, second) = tokio::join!(one.ask(ask.clone()), one.ask(ask));
+    let (done, refused) = match first {
+      Ok(_) => (first, second),
+      Err(_) => (second, first),
+    };
+    assert_eq!(done, Ok(Reply::Done));
+    is_a_sentence(&refused.unwrap_err());
+    for screen in [&mut one, &mut other] {
+      let has_new = |screen: &Screen| screen.open[&chat].text() == "New." && screen.open[&chat].ends().len() == 1;
+      screen.until(has_new).await;
+      assert_eq!(screen.open[&chat].back, [0]);
+      assert_eq!(said(&screen.open[&chat]).len(), 1);
+    }
+    let asked = model.asked()[1].body["messages"].to_string();
+    assert!(asked.contains("1?") && !asked.contains("One"), "{asked}");
+
+    is_quiet(&mut one, chat).await;
+    let of = said(&one.open[&chat])[0];
+    one.done(instead(of, chat, &account, message("One more."))).await;
+    let refusal = one.refused(instead(of, chat, &account, message("No."))).await;
+    assert!(
+      refusal.told.sentence.starts_with("An agent is still working"),
+      "{refusal:?}"
+    );
+    one.done(Ask::Stop(chat)).await;
+    one.until(|one| one.open[&chat].ends() == [Ended::Stopped]).await;
   });
 }

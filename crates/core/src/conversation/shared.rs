@@ -75,9 +75,18 @@ struct Back {
   from: u64,
 }
 
+/// The message that takes the place of another, and the turn that begins with it.
+pub(super) struct Instead {
+  pub said: New,
+  pub begun: What,
+  pub stop: CancellationToken,
+}
+
 pub(super) struct WentBack {
   pub message: Message,
   pub helpers: Forgotten,
+  /// The number of [`Instead::begun`].
+  pub begun: Option<u64>,
 }
 
 #[derive(Clone)]
@@ -91,6 +100,16 @@ pub(super) struct Running {
   pub begun: u64,
   pub stop: CancellationToken,
   pub trouble: Option<told::Told>,
+}
+
+impl Running {
+  pub fn new(begun: u64, stop: CancellationToken) -> Self {
+    Self {
+      begun,
+      stop,
+      trouble: None,
+    }
+  }
 }
 
 pub(super) enum Waiting {
@@ -115,6 +134,30 @@ impl New {
     Self {
       what,
       pictures: images.into_iter().map(named).collect(),
+    }
+  }
+}
+
+impl Instead {
+  fn after(self, chat: ChatId, last: u64, at: u64) -> Batch {
+    let (said, begun) = (last + 1, last + 2);
+    let New { what, pictures } = self.said;
+    let entry = |number, what, pictures| Entry {
+      number,
+      at,
+      what,
+      pictures,
+    };
+    let named = pictures.iter().map(|(picture, _)| picture.clone()).collect();
+    Batch {
+      chat,
+      entries: vec![entry(said, what, named), entry(begun, self.begun, Vec::new())],
+      pictures,
+      session: None,
+      open: Some(begun),
+      files: None,
+      texts: Texts::new(),
+      over: Vec::new(),
     }
   }
 }
@@ -315,7 +358,7 @@ impl Shared {
   }
 
   /// Only for the keeper, for whom nobody else adds anything meanwhile. If it is refused, all is as it was.
-  pub async fn go_back(&self, before: u64) -> Result<WentBack, ChatError> {
+  pub async fn go_back(&self, before: u64, instead: Option<Instead>) -> Result<WentBack, ChatError> {
     self.all_saved().await;
     let next = self.change(|state| {
       state.can_begin()?;
@@ -326,12 +369,22 @@ impl Shared {
       Ok(state.last + 1)
     })?;
     let (chat, now) = (self.chat, since_1970());
+    let stop = instead.as_ref().map(|instead| instead.stop.clone());
     let done = self.store.write(move |change| {
       let Some(said) = Said::find(change, chat, before)? else {
         return Ok(None);
       };
       let message = said.load(change, chat)?;
-      Ok(Some((message, back::go_back(change, chat, before, next, now)?)))
+      let left = back::go_back(change, chat, before, next, now)?;
+      let begun = match instead {
+        Some(instead) => {
+          let batch = instead.after(chat, left.last.max(next - 1), now);
+          database::save(change, &batch)?;
+          batch.open
+        }
+        None => None,
+      };
+      Ok(Some((message, left, begun)))
     });
     let done = done.await;
     self.change(|state| {
@@ -339,12 +392,17 @@ impl Shared {
       if state.gone {
         return Err(ChatError::Gone);
       }
-      let (message, left) = done?.ok_or(ChatError::MessageGone)?;
+      let (message, left, begun) = done?.ok_or(ChatError::MessageGone)?;
       state.has_only(&left);
+      if let (Some(begun), Some(stop)) = (begun, stop) {
+        (state.last, state.saved, state.newest) = (begun, begun, begun);
+        state.turn = Some(Running::new(begun, stop));
+      }
       self.list.mark(chat);
       Ok(WentBack {
         message,
         helpers: left.helpers,
+        begun,
       })
     })
   }

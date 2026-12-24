@@ -15,7 +15,7 @@ use super::back::Forgotten;
 use super::changes::{self, COUNTING};
 use super::database::{self, Session};
 use super::history::{self, History};
-use super::shared::{Shared, Waiting};
+use super::shared::{Instead, New, Shared, Waiting};
 use super::{Answerer, ChatError};
 use crate::agent::{self, AgentError, EarlierPicturesInWords};
 use crate::event::{End, Ended, Event, Failure, FailureKind, Step};
@@ -31,11 +31,12 @@ pub(super) struct Begin {
 
 pub(super) enum Order {
   Begin(Begin),
-  GoBack(GoBack),
+  GoBack(Box<GoBack>),
 }
 
 pub(super) struct GoBack {
   pub before: u64,
+  pub instead: Option<(New, Answerer)>,
   pub forget: Box<dyn FnOnce(&Forgotten) + Send>,
   pub done: oneshot::Sender<Result<Message, ChatError>>,
 }
@@ -177,7 +178,7 @@ impl Keeper {
         Some(()) = self.waiting.next(), if !self.waiting.is_empty() => {}
         Some(order) = self.orders.recv() => match order {
           Order::Begin(turn) => self.begin(turn, false).await,
-          Order::GoBack(back) => self.go_back(back).await,
+          Order::GoBack(back) => self.go_back(*back).await,
         }
       }
     }
@@ -254,13 +255,27 @@ impl Keeper {
   }
 
   /// Nothing else is heard until it is done, also when nobody waits for it any more.
-  async fn go_back(&mut self, GoBack { before, forget, done }: GoBack) {
+  async fn go_back(&mut self, back: GoBack) {
     self.catch_up().await;
-    let went_back = self.shared.go_back(before).await.map(|went_back| {
-      forget(&went_back.helpers);
-      went_back.message
-    });
-    let _ = done.send(went_back);
+    let stop = CancellationToken::new();
+    let (instead, by) = match back.instead {
+      Some((said, by)) => {
+        let begun = by.begun();
+        let stop = stop.clone();
+        (Some(Instead { said, begun, stop }), Some(by))
+      }
+      None => (None, None),
+    };
+    match self.shared.go_back(back.before, instead).await {
+      Err(error) => _ = back.done.send(Err(error)),
+      Ok(went_back) => {
+        (back.forget)(&went_back.helpers);
+        let _ = back.done.send(Ok(went_back.message));
+        if let (Some(begun), Some(by)) = (went_back.begun, by) {
+          self.begin(Begin { begun, by, stop }, false).await;
+        }
+      }
+    }
   }
 
   async fn begin(&mut self, given: Begin, anew: bool) {
