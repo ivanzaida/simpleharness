@@ -29,6 +29,8 @@ const WIDEST: f32 = 480.0;
 const BYLINE: f32 = 16.0;
 const LINE: f32 = 20.0;
 
+pub const SOON_REMOVED: f32 = 0.4;
+
 pub const MOST_LINES: u32 = 20;
 pub const FIRST_LINES: u32 = 12;
 
@@ -253,6 +255,49 @@ pub fn changes_line(
     .child(changed(lines))
     .child(icon("chevron-right").size(IconSize::Xs));
   Element::from(line).id(id)
+}
+
+/// Without `on_open` the chat is no longer there, and its name is no link.
+pub fn goes_on_from(ctx: &mut Ctx, id: &str, chat: &str, on_open: Option<Arc<dyn Fn() + Send + Sync>>) -> Element {
+  let (words, chat) = (Words::of(ctx), &*written_out(chat));
+  let says = words.t_parts("chat.goes_on_from").into_iter().map(|part| match &part {
+    Part::Text(text) => Text::new(text.trim())
+      .variant(Type::Label)
+      .color(Shade::Soft)
+      .nowrap()
+      .into(),
+    Part::Place(_) => name(ctx, id, chat, on_open.clone()),
+  });
+  let says: Vec<Element> = says.collect();
+  let line = Row::new()
+    .max_width(ALL)
+    .height(LINE)
+    .spacing(Space::Sm)
+    .align_items(Alignment::Center)
+    .describe("a11y_role", "group")
+    .describe("a11y_name", &*words.t_args("chat.goes_on_from", [("chat", chat)]))
+    .child(icon("split").size(IconSize::Sm).color(Shade::Soft))
+    .with_children(says);
+  Element::from(line).id(id)
+}
+
+fn name(ctx: &mut Ctx, id: &str, chat: &str, on_open: Option<Arc<dyn Fn() + Send + Sync>>) -> Element {
+  let Some(on_open) = on_open else {
+    return cut(chat, Type::Label).color(Shade::Soft).into();
+  };
+  let id = format!("{id}-chat");
+  let link = components::Button::empty()
+    .flex_shrink(1.0)
+    .min_width(0.0)
+    .rounded(Radius::Sm)
+    .focus_visible(|style| style.outline(focus().offset(0.0)))
+    .cursor(CursorIcon::Pointer)
+    .tab_index(0)
+    .describe("a11y_role", "link")
+    .describe("a11y_name", chat)
+    .on_click(Keys::of(ctx).presses().once(&id, move || on_open()))
+    .child(cut(chat, Type::Label).color(Shade::Link));
+  Element::from(link).id(id)
 }
 
 /// The label becomes a tooltip only with `.mount(ctx)`.

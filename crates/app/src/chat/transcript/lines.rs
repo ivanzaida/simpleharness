@@ -13,6 +13,7 @@ use simpleharness_ui::keys::Keys;
 use simpleharness_ui::reply::Pressed;
 use simpleharness_ui::theme::Space;
 
+use super::acts::Standing;
 use super::reading::Reading;
 use super::row::{LineRow, OnPress, RowProps, about};
 use super::under::{BETWEEN_BLOCKS, Part, Pointed, ROW_BELOW, Under};
@@ -206,6 +207,8 @@ impl Component for Lines {
     ctx.provide(reading.clone());
     let pointed = Pointed::new(ctx);
     ctx.provide(pointed);
+    let standing = Standing::new(ctx, &desk, &of);
+    ctx.provide(standing);
     let items = {
       let of = of.clone();
       ctx.memo(move || {
