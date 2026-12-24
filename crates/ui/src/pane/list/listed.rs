@@ -77,7 +77,7 @@ impl<T: Item> Component for Line<T> {
       entry = entry.detail(says.detail);
     }
     if listed.room == Room::Pane {
-      entry = entry.tall();
+      entry = entry.in_pane();
     }
     if let Some(runs) = says.runs {
       entry = self.runs(ctx, entry, runs);
