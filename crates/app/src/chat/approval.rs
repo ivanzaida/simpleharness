@@ -42,6 +42,10 @@ fn answer(chat: &OpenChat, question: u64) -> Signal<Answer> {
   chat.own(Key::Entry(question))
 }
 
+pub fn is_answered(chat: &OpenChat, question: u64) -> bool {
+  answer(chat, question).with_untracked(|answer| answer.press.is_some())
+}
+
 pub fn can_be_compared(question: &Question) -> bool {
   matches!(question, Question::Approval(approval) if words::can_be_compared(approval))
 }
@@ -65,7 +69,7 @@ impl Component for ApprovalRow {
       let places = desk.places.clone();
       Arc::new(move |question| {
         // Of a question that was withdrawn somebody may be about to press a button, and their Enter would send what is written.
-        if answer(&chat, question).with_untracked(|answer| answer.press.is_some()) {
+        if is_answered(&chat, question) {
           places.to_message_box();
         }
       })
