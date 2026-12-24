@@ -58,8 +58,7 @@ impl Component for AgentMenu {
 enum Page {
   #[default]
   All,
-  /// Of an agent without any account.
-  Agent(String),
+  WithoutAccount(String),
   Account(String),
 }
 
@@ -208,7 +207,7 @@ impl Component for Offers {
     let agents = self.desk.known.agents();
     match self.page.get() {
       Page::All => self.all(ctx, menu, &agents),
-      Page::Agent(name) => match agents.iter().find(|agent| agent.kind.name() == name) {
+      Page::WithoutAccount(name) => match agents.iter().find(|agent| agent.kind.name() == name) {
         Some(agent) if agent.accounts.is_empty() => self.without_account(ctx, menu, agent),
         _ => self.all(ctx, menu, &agents),
       },
@@ -245,7 +244,7 @@ impl Offers {
     let mut lines: Vec<MenuEntry> = Vec::new();
     for (account, name, with) in used_last(known, USED) {
       let model = with.model.clone().unwrap_or_default();
-      let limit = limits.of(&account.id, Some(&model));
+      let limit = limits.of_model(&account.id, &model);
       let limit = limit.map(|limit| back(&words, &self.desk.clock, &limit));
       let effort = with.effort.as_deref().map(|effort| words.effort(effort));
       let shown = agent_menu::Model {
@@ -283,7 +282,8 @@ impl Offers {
 
   fn found(&self, ctx: &mut Ctx, menu: Menu, limits: &Limits, query: &str) -> Menu {
     let words = Words::of(ctx);
-    let search = found::search(&self.desk.known, limits, query);
+    let now = self.chat.goes_with().map(|with| filled(&self.desk.known, with));
+    let search = found::search(&self.desk.known, limits, now.as_ref(), query);
     if search.found.is_empty() {
       return menu.child(match search.is_asking {
         true => waiting(&words.t("agent_menu.asking"), []),
@@ -292,7 +292,6 @@ impl Offers {
     }
     let has_all = self.has_all_of.with(|of| of.as_deref() == Some(query));
     let shown = if has_all { search.found.len() } else { FOUND };
-    let now = self.chat.goes_with().map(|with| filled(&self.desk.known, with));
     let mut lines: Vec<MenuItem> = Vec::new();
     for own in search.found.iter().take(shown) {
       let Found {
@@ -358,7 +357,7 @@ impl Offers {
     let first = || agent.accounts.first().map(|account| account.id.clone());
     match now.or_else(used).or_else(first) {
       Some(account) => Page::Account(account),
-      None => Page::Agent(agent.kind.name().to_owned()),
+      None => Page::WithoutAccount(agent.kind.name().to_owned()),
     }
   }
 

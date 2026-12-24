@@ -107,7 +107,7 @@ pub fn account_line(ctx: &Ctx, desk: &Desk, limits: &Limits, account: &Account) 
       works: false,
     };
   }
-  let line = match limits.of(&account.id, None) {
+  let line = match limits.of_account(&account.id) {
     Some(limit) => line.quiet().detail(&back(&words, &desk.clock, &limit)),
     None => line,
   };
