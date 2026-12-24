@@ -536,7 +536,7 @@ impl Lane {
         let is_plan = call.is("update_plan") && call.back.as_ref().is_some_and(|(_, back)| !back.answer.failed);
         if is_plan {
           let plan = self.plan_that_stays(place);
-          return (if plan.is_some() { Kind::Alone } else { Kind::Between }, plan);
+          return (if plan.is_some() { Kind::Alone } else { Kind::Aside }, plan);
         }
         let over = match call.waits() {
           // The question stands below for as long as nobody has answered it.

@@ -1356,6 +1356,37 @@ fn story_the_plan_is_the_last_line_while_its_turn_goes_on() {
 }
 
 #[test]
+fn story_reads_are_one_line_also_over_a_plan_that_is_not_shown_there() {
+  let steps = |now: &str| plan(&[("Look", now), ("Fix", "pending")]);
+  let mut chat = begun();
+  for (id, now) in [("1", "pending"), ("2", "in_progress"), ("3", "completed")] {
+    chat.uses(&format!("l{id}"), "list_files", json!({"path": id}), "");
+    chat.uses(&format!("p{id}"), "update_plan", steps(now), "The user sees the plan.");
+    chat.uses(&format!("s{id}"), "search", json!({"pattern": id}), "");
+  }
+  let now = "plan, works: [x] Look [ ] Fix";
+  assert_eq!(after_the_byline(&chat), ["Explored 3 folders, 3 searches", now]);
+  chat.text("One text.");
+  chat.uses("p4", "update_plan", steps("completed"), "The user sees the plan.");
+  chat.text("Another.");
+  let explored = "Explored 3 folders, 3 searches";
+  assert_eq!(after_the_byline(&chat), [explored, "One text.", "Another.", now]);
+
+  let mut chat = begun();
+  chat.uses("a", "read_file", json!({"path": "a"}), "");
+  chat.uses("p", "update_plan", steps("completed"), "The user sees the plan.");
+  chat.uses("b", "read_file", json!({"path": "b"}), "");
+  assert_eq!(after_the_byline(&chat), ["Explored 2 files", now]);
+  chat.ends(Ended::Done);
+  let over = "plan, over: [x] Look [ ] Fix";
+  assert_eq!(
+    after_the_byline(&chat),
+    ["Explored 1 file", over, "Explored 1 file"],
+    "there the plan stands between them"
+  );
+}
+
+#[test]
 fn story_a_plan_says_where_the_agent_stopped() {
   for (how, stands) in [
     (Ended::Done, "plan, over: [x] Look [ ] Fix"),
