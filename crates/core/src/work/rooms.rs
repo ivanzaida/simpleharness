@@ -8,6 +8,7 @@ use futures_util::future::join_all;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::task::Task;
+use simpleharness_link::told;
 use tokio::sync::{OnceCell, RwLock, RwLockWriteGuard, watch};
 use tokio_util::sync::CancellationToken;
 
@@ -139,9 +140,7 @@ impl Rooms {
     // Before the settings are asked: if the project leaves them after that, `stop_project` finds this place.
     let project = place.project.get_or_init(|| project);
     if self.parts.settings.now().project(project).is_none() {
-      return Err(refused(format!(
-        "The project of this chat was removed: `{project}`. Add the folder again to go on here."
-      )));
+      return Err(refused(told!("project.removed", folder = project)));
     }
     Ok(())
   }

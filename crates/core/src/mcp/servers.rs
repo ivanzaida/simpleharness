@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use rmcp::model::Tool as Told;
 use rmcp::service::ServiceError;
+use simpleharness_link::told;
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, sleep_until, timeout};
@@ -136,7 +137,11 @@ enum Stage {
   Connecting,
   Ready(Arc<Connection>),
   NeedsSignIn,
-  Failed { why: String, output: String, again: bool },
+  Failed {
+    why: told::Told,
+    output: String,
+    again: bool,
+  },
 }
 
 impl Servers {
@@ -294,7 +299,7 @@ impl Shared {
   fn sign_in(&self, name: &str) -> Result<(Arc<Link>, Arc<SignIn>), SignInError> {
     let link = self.link(name);
     let sign_in = link.and_then(|link| Some((link.clone(), link.sign_in.clone()?)));
-    sign_in.ok_or_else(|| SignInError::Failed(format!("`{name}` is no server that one signs in to.")))
+    sign_in.ok_or_else(|| SignInError::Failed(told!("server.has_no_sign_in", name)))
   }
 
   async fn look_for_sign_in(&self, link: &Arc<Link>) -> Option<Duration> {
@@ -487,7 +492,7 @@ impl Link {
           true => "Try again in a moment, or go on without it.",
           false => "Check whether the call has done something before you repeat it, or go on without the server.",
         };
-        let failed = |why: &str| format!("The call to the server `{name}` failed. {why} {advice}");
+        let failed = |why: &told::Told| format!("The call to the server `{name}` failed. {why} {advice}");
         match met(&error) {
           Some(Trouble::NeedsSignIn { challenge }) if is_too_narrow(&error) => {
             // Everything else still works with this sign-in.
@@ -530,7 +535,7 @@ impl Link {
         Ok(Broken {
           trouble: Trouble::Passing(why) | Trouble::Busy(why) | Trouble::Lasting(why),
           ..
-        }) => why,
+        }) => why.sentence,
         _ => "The connection broke.".into(),
       }
     } else {
@@ -564,26 +569,18 @@ fn shown(tool: &Told) -> ServerTool {
   }
 }
 
-fn left_out(missing: Missing) -> Option<String> {
-  let entries = match missing.entries {
-    0 => None,
-    1 => Some("One tool is left out: its name or its arguments contain a locked value.".to_owned()),
-    several => Some(format!(
-      "{several} tools are left out: their names or their arguments contain a locked value."
-    )),
-  };
-  let names = match missing.names {
-    0 => None,
-    1 => Some("One tool is left out: its name has a character that nobody can see.".to_owned()),
-    several => Some(format!(
-      "{several} tools are left out: their names have characters that nobody can see."
-    )),
-  };
-  let pages =
-    "There are more tools. The server's mark for the next page contains a locked value, so the list ends here.";
-  let pages = missing.pages.then(|| pages.to_owned());
-  let sentences: Vec<_> = entries.into_iter().chain(names).chain(pages).collect();
-  (!sentences.is_empty()).then(|| sentences.join(" "))
+fn left_out(missing: Missing) -> Vec<told::Told> {
+  let mut left_out = Vec::new();
+  if missing.entries > 0 {
+    left_out.push(told!("server.tools_with_a_locked_value", count = missing.entries));
+  }
+  if missing.names > 0 {
+    left_out.push(told!("server.tools_with_a_hidden_character", count = missing.names));
+  }
+  if missing.pages {
+    left_out.push(told!("server.more_tools"));
+  }
+  left_out
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -702,7 +699,7 @@ async fn follow(shared: &Shared, link: &Arc<Link>, connection: &Connection) -> E
         Some(Trouble::Lasting(why)) => {
           tracing::warn!(
             server = link.server.name,
-            why,
+            why = why.sentence,
             "an MCP server did not tell its new tools"
           );
         }
@@ -819,7 +816,8 @@ mod tests {
     let mut states = servers.states();
     let signs_in = async {
       servers.set(vec![server("another-made-up-program")]);
-      let failed = |state: &ServerState| matches!(state, ServerState::Failed { why, .. } if why.contains("another-"));
+      let failed =
+        |state: &ServerState| matches!(state, ServerState::Failed { why, .. } if why.sentence.contains("another-"));
       let waits = states.wait_for(|states| failed(&states[0].state));
       timeout(Duration::from_secs(20), waits).await.unwrap().unwrap();
       Ok(())

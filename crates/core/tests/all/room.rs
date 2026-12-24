@@ -574,7 +574,7 @@ async fn room_takes_what_is_set_with_the_next_turn() {
     .unwrap_err();
   assert_eq!(too_early.kind, FailureKind::Other);
   assert_eq!(
-    too_early.sentence,
+    too_early.told.sentence,
     "An agent is still working in this chat. Stop it or wait until it is done."
   );
   go.send(()).unwrap();
@@ -1023,21 +1023,24 @@ async fn room_says_why_it_cannot_be_opened_or_begin() {
   let chat = room.chat().id();
   let nothing = room.try_again(&with(CLAUDE)).await.unwrap_err();
   assert_eq!(
-    nothing.sentence,
+    nothing.told.sentence,
     "Nobody has said anything in this chat yet, so there is nothing to try again."
   );
   let nobody = room
     .say(message("Hello."), &with("nobody"), &CancellationToken::new())
     .await
     .unwrap_err();
-  assert_eq!(nobody.sentence, "This account is no longer there. Take another one.");
+  assert_eq!(
+    nobody.told.sentence,
+    "This account is no longer there. Take another one."
+  );
 
   fs::rename(office.path("app"), office.path("moved")).unwrap();
   let gone = room
     .say(message("Hello."), &with(CLAUDE), &CancellationToken::new())
     .await
     .unwrap_err();
-  assert!(gone.sentence.contains("no longer there") && gone.sentence.contains(&office.project));
+  assert!(gone.told.sentence.contains("no longer there") && gone.told.sentence.contains(&office.project));
   assert!(!room.works());
   drop(room);
   assert_eq!(Room::open(office.parts.clone(), chat).await.err(), Some(gone));
@@ -1048,7 +1051,7 @@ async fn room_says_why_it_cannot_be_opened_or_begin() {
   office.parts.chats.delete(chat).await.unwrap();
   let gone = Room::open(office.parts.clone(), chat).await.err().unwrap();
   assert_eq!(
-    (gone.kind, &*gone.sentence),
+    (gone.kind, &*gone.told.sentence),
     (FailureKind::Other, "This chat is no longer there.")
   );
 }
@@ -1119,7 +1122,7 @@ async fn room_works_with_the_account_as_it_is_set() {
     .unwrap_err();
   assert_eq!(refusal.kind, FailureKind::KeyRefused);
   assert_eq!(
-    refusal.sentence,
+    refusal.told.sentence,
     "The key of Local, Main, is no longer there or is damaged. Type it in again."
   );
 }
