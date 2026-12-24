@@ -1,1 +1,370 @@
+use std::sync::Arc;
 
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::app::theme::IconSize;
+use lurq::components::{Column, Row, Stack, Text};
+use lurq::core::{ElementRef, Ref, Signal};
+use lurq::layout::{Alignment, StackAlignment};
+use lurq::node::Element;
+use lurq::node::dimension::Dimension;
+use lurq::ui::{Button, ButtonPart, ButtonSize, InputPart, PartStyle, Recipe};
+use simpleharness_link::visible::written_out;
+
+use crate::controls::{CODE, edge, field, icon_button, input, quiet, secret};
+use crate::theme::{Radius, Shade, Space, Type, height};
+
+const ALL: Dimension = Dimension::Pct(100.0);
+const NAME: f32 = 236.0;
+const LEAST_NAME: f32 = 96.0;
+const LEAST_VALUE: f32 = 160.0;
+const LOCK: f32 = 14.0;
+/// `controls::secret` draws a lock of its own there, which this button covers.
+const LOCK_FROM_THE_EDGE: f32 = Space::Md.px() - (height::PANE_BUTTON - LOCK) / 2.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pair {
+  Header,
+  Variable,
+}
+
+impl Pair {
+  fn says(self) -> &'static str {
+    match self {
+      Self::Header => "header",
+      Self::Variable => "variable",
+    }
+  }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Value {
+  Open,
+  Locked,
+  Saved,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Press {
+  Lock,
+  /// What was typed is gone by then: whoever has locked it does not expect to see it again.
+  Unlock,
+  Replace,
+  Remove,
+}
+
+/// What is pressed has an id that ends with this one, `lock-header-2` for `header-2`.
+#[derive(Clone)]
+pub struct NameAndValue {
+  pub id: Arc<str>,
+  pub pair: Pair,
+  pub name: Signal<String>,
+  pub typed: Signal<String>,
+  pub value: Value,
+  pub wrong_name: Option<String>,
+  pub wrong_value: Option<String>,
+  pub is_busy: bool,
+  pub takes_focus: bool,
+  /// Made once, in `create`: a new one in each `render` would render the fields each time.
+  pub on_press: Arc<dyn Fn(Press) + Send + Sync>,
+}
+
+impl PartialEq for NameAndValue {
+  fn eq(&self, other: &Self) -> bool {
+    (&self.id, self.pair, self.value) == (&other.id, other.pair, other.value)
+      && (self.name.id(), self.typed.id()) == (other.name.id(), other.typed.id())
+      && (&self.wrong_name, &self.wrong_value) == (&other.wrong_name, &other.wrong_value)
+      && (self.is_busy, self.takes_focus) == (other.is_busy, other.takes_focus)
+      && Arc::ptr_eq(&self.on_press, &other.on_press)
+  }
+}
+
+impl From<NameAndValue> for Element {
+  fn from(pair: NameAndValue) -> Self {
+    Element::component_keyed::<Fields>(pair.id.clone(), pair)
+  }
+}
+
+struct Fields {
+  name: ElementRef,
+}
+
+impl Component for Fields {
+  type Props = NameAndValue;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let name = ElementRef::new();
+    if ctx.props::<NameAndValue>().takes_focus {
+      ctx.focus(&name);
+    }
+    Self { name }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let pair = ctx.props::<NameAndValue>().clone();
+    let what = pair.pair.says();
+    let remove = {
+      let on_press = pair.on_press.clone();
+      let button = icon_button("x", &format!("Remove this {what}")).id(format!("remove-{}", pair.id));
+      held(button, pair.is_busy)
+        .style(ButtonPart::Icon, |part| part.square(IconSize::Sm))
+        .on_click(move |_| on_press(Press::Remove))
+        .mount(ctx)
+    };
+    let name = named(&pair).ref_element(self.name.clone());
+    let value = Row::new()
+      .flex_full(1.0, 0.0, Some(LEAST_VALUE))
+      .child(Element::component::<ValueField>(Shown::of_pair(&pair)));
+    let fields = Row::new()
+      .width(ALL)
+      .spacing(Space::Sm)
+      .align_items(Alignment::Center)
+      .child(name)
+      .child(value)
+      .child(remove);
+    let wrong = [&pair.wrong_name, &pair.wrong_value];
+    let wrong = wrong.into_iter().flatten().map(|why| {
+      Text::new(&written_out(why))
+        .variant(Type::Caption.wrapped())
+        .color(Shade::Attention)
+    });
+    Column::new()
+      .id(&*pair.id)
+      .width(ALL)
+      .spacing(Space::Sm)
+      .describe("a11y_role", "group")
+      .describe("a11y_name", what)
+      .child(fields)
+      .with_children(wrong)
+  }
+}
+
+/// What is pressed has an id that ends with this one, `replace-client-secret` for `client-secret`.
+#[derive(Clone)]
+pub struct Secret {
+  pub id: Arc<str>,
+  pub label: Arc<str>,
+  pub typed: Signal<String>,
+  pub is_saved: bool,
+  pub wrong: Option<String>,
+  pub is_busy: bool,
+  /// Only `Press::Replace` comes. Made once, in `create`: a new one in each `render` would render the field each time.
+  pub on_press: Arc<dyn Fn(Press) + Send + Sync>,
+}
+
+impl From<Secret> for Element {
+  fn from(secret: Secret) -> Self {
+    let value = Element::component_keyed::<ValueField>(secret.id.clone(), Shown::of_secret(&secret));
+    let field = field(&secret.label, value).id(&*secret.id);
+    match &secret.wrong {
+      Some(why) => field.error(&written_out(why)).into(),
+      None => field.into(),
+    }
+  }
+}
+
+#[derive(Clone)]
+struct Shown {
+  id: Arc<str>,
+  label: Arc<str>,
+  hint: &'static str,
+  typed: Signal<String>,
+  value: Value,
+  has_lock: bool,
+  is_wrong: bool,
+  is_busy: bool,
+  on_press: Arc<dyn Fn(Press) + Send + Sync>,
+}
+
+impl PartialEq for Shown {
+  fn eq(&self, other: &Self) -> bool {
+    (&self.id, &self.label, self.hint) == (&other.id, &other.label, other.hint)
+      && (self.typed.id(), self.value, self.has_lock) == (other.typed.id(), other.value, other.has_lock)
+      && (self.is_wrong, self.is_busy) == (other.is_wrong, other.is_busy)
+      && Arc::ptr_eq(&self.on_press, &other.on_press)
+  }
+}
+
+impl Shown {
+  fn of_pair(pair: &NameAndValue) -> Self {
+    Self {
+      id: pair.id.clone(),
+      label: format!("Value of the {}", pair.pair.says()).into(),
+      hint: "Value",
+      typed: pair.typed.clone(),
+      value: pair.value,
+      has_lock: true,
+      is_wrong: pair.wrong_value.is_some(),
+      is_busy: pair.is_busy,
+      on_press: pair.on_press.clone(),
+    }
+  }
+
+  fn of_secret(secret: &Secret) -> Self {
+    Self {
+      id: secret.id.clone(),
+      label: secret.label.clone(),
+      hint: "",
+      typed: secret.typed.clone(),
+      value: if secret.is_saved { Value::Saved } else { Value::Locked },
+      has_lock: false,
+      is_wrong: secret.wrong.is_some(),
+      is_busy: secret.is_busy,
+      on_press: secret.on_press.clone(),
+    }
+  }
+}
+
+struct ValueField {
+  field: ElementRef,
+  was_replaced: Ref<bool>,
+}
+
+impl Component for ValueField {
+  type Props = Shown;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self {
+      field: ElementRef::new(),
+      was_replaced: Ref::new(false),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let shown = ctx.props::<Shown>().clone();
+    if shown.value == Value::Saved {
+      return self.saved(&shown);
+    }
+    if self.was_replaced.get() {
+      self.was_replaced.set(false);
+      ctx.focus(&self.field);
+    }
+    self.typed(ctx, &shown)
+  }
+}
+
+impl ValueField {
+  fn typed(&self, ctx: &mut Ctx, shown: &Shown) -> Element {
+    let is_wrong = shown.is_wrong;
+    let id = format!("value-{}", shown.id);
+    // Each with a key of its own, for a field that stays remembers what was typed into it and gives it back with Ctrl+Z.
+    let field = if shown.value == Value::Open {
+      let field = input(&shown.label, &shown.typed)
+        .state(CODE, true)
+        .placeholder(shown.hint)
+        .invalid(is_wrong)
+        .read_only(shown.is_busy)
+        .style(InputPart::Control, |part| {
+          typed_into(part, is_wrong).padding_end(Space::Md.px() + LOCK + Space::Sm.px())
+        })
+        .id(id);
+      Row::new().key("open").child(field)
+    } else {
+      let field = secret(&shown.label, &shown.typed)
+        .placeholder(shown.hint)
+        .invalid(is_wrong)
+        .read_only(shown.is_busy)
+        .input_rules(&Recipe::new().base(InputPart::Control, |part| typed_into(part, is_wrong)))
+        .id(id);
+      Row::new().key("locked").child(field)
+    };
+    let lock = shown.has_lock.then(|| {
+      Row::new()
+        .padding_right(LOCK_FROM_THE_EDGE)
+        .child(lock(shown).mount(ctx))
+    });
+    Stack::new()
+      .ref_element(self.field.clone())
+      .width(ALL)
+      .stack_align(StackAlignment::CenterEnd)
+      .child(field.width(ALL))
+      .with_children(lock)
+      .into()
+  }
+
+  fn saved(&self, shown: &Shown) -> Element {
+    let shade = if shown.is_wrong { Shade::Attention } else { Shade::Edge };
+    let says = Row::new()
+      .id(format!("saved-{}", shown.id))
+      .flex(1.0)
+      .min_width(0.0)
+      .height(height::FIELD)
+      .align_items(Alignment::Center)
+      .padding_horizontal(Space::Md)
+      .rounded(Radius::Lg)
+      .background(Shade::Frame)
+      .border(edge(shade))
+      .describe("a11y_name", shown.label.clone())
+      .describe("a11y_description", "Saved")
+      .describe("a11y_invalid", if shown.is_wrong { "true" } else { "false" })
+      .child(Text::new("Saved").variant(Type::Code).color(Shade::Soft).nowrap());
+    let replace = {
+      let (was_replaced, on_press) = (self.was_replaced.clone(), shown.on_press.clone());
+      let button = quiet("Replace")
+        .size(ButtonSize::Sm)
+        .id(format!("replace-{}", shown.id));
+      held(button, shown.is_busy).on_click(move |_| {
+        was_replaced.set(true);
+        on_press(Press::Replace);
+      })
+    };
+    Row::new()
+      .width(ALL)
+      .spacing(Space::Sm)
+      .align_items(Alignment::Center)
+      .child(says)
+      .child(replace)
+      .into()
+  }
+}
+
+fn named(pair: &NameAndValue) -> Row {
+  let is_wrong = pair.wrong_name.is_some();
+  let field = input(&format!("Name of the {}", pair.pair.says()), &pair.name)
+    .state(CODE, true)
+    .placeholder("Name")
+    .invalid(is_wrong)
+    .read_only(pair.is_busy)
+    .style(InputPart::Control, |part| typed_into(part, is_wrong))
+    .id(format!("name-{}", pair.id));
+  Row::new()
+    .width(NAME)
+    .min_width(LEAST_NAME)
+    .flex_shrink(1.0)
+    .child(field)
+}
+
+/// While a server is tried nothing can be typed, and the drawing shows that nowhere but on the button of the dialog.
+fn typed_into(part: PartStyle, is_wrong: bool) -> PartStyle {
+  let shade = if is_wrong { Shade::Attention } else { Shade::Edge };
+  part
+    .background(Shade::Frame)
+    .foreground(Shade::Text)
+    .border(edge(shade))
+}
+
+fn held(button: Button, is_busy: bool) -> Button {
+  button
+    .disabled(is_busy)
+    .style(ButtonPart::Root, |part| part.opacity(1.0))
+}
+
+fn lock(shown: &Shown) -> Button {
+  let (symbol, label, press) = match shown.value {
+    Value::Open => ("lock-open", "Lock", Press::Lock),
+    _ => ("lock", "Unlock and empty", Press::Unlock),
+  };
+  let (typed, on_press) = (shown.typed.clone(), shown.on_press.clone());
+  let button = icon_button(symbol, label).id(format!("lock-{}", shown.id));
+  held(button, shown.is_busy)
+    .style(ButtonPart::Root, |part| {
+      part.square(height::PANE_BUTTON).background(Shade::Frame)
+    })
+    .style(ButtonPart::Icon, |part| part.square(IconSize::Sm))
+    .on_click(move |_| {
+      if press == Press::Unlock {
+        typed.set(String::new());
+      }
+      on_press(press);
+    })
+}
