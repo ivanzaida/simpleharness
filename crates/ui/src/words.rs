@@ -74,7 +74,6 @@ const MONTHS: [&str; 12] = [
 /// letter. `written_out` leaves none in what a stranger has said.
 const QUOTE: char = '\0';
 
-/// Two that are equal are said in the same words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ago(Option<(u64, &'static str)>);
 

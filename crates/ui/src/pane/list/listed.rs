@@ -171,7 +171,6 @@ impl Past {
   }
 }
 
-/// By itself, because it renders with each second.
 struct Counting {
   clock: Clock,
 }
