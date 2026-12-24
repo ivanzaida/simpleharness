@@ -845,6 +845,30 @@ fn server_form_says_at_which_field_a_server_on_the_web_has_failed() {
 }
 
 #[test]
+fn server_form_leads_to_a_refused_value_only_once() {
+  let stage = Stage::drawn();
+  let mut screen = tries_sentry(&stage);
+  fails(&stage, "Sentry", unauthorized());
+  screen.awaits("refused this value");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some(AUTHORIZATION));
+
+  clicks(&mut screen, "server-runs-segment");
+  for (key, chosen) in [("Right", "server-runs-segment-2"), ("Left", "server-runs-segment")] {
+    screen.key(key);
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some(chosen));
+  }
+  assert!(screen.is_there(AUTHORIZATION));
+
+  clicks(&mut screen, "server-save");
+  fails(&stage, "Sentry", unauthorized());
+  screen.until("it is refused again", |screen| {
+    screen.focus().as_deref() == Some(AUTHORIZATION)
+  });
+}
+
+#[test]
 fn server_form_keeps_the_focus_when_a_saved_value_is_refused() {
   let stage = with(sentry(vec![locked("Authorization", "server/one")], Some(client())));
   let mut screen = opens(&stage, Some("Sentry"));

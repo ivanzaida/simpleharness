@@ -412,6 +412,10 @@ fn name_value_leads_to_what_changes_the_value() {
       .update(|pair| pair.wrong_value = Some("It is refused.".to_owned()));
     shown.screen.settle();
     assert_eq!(shown.screen.focus().as_deref(), Some("name-header"), "only once");
+    shown.pair.update(|pair| pair.id = "made-anew".into());
+    shown.screen.settle();
+    let again = id.replace("header", "made-anew");
+    assert_ne!(shown.screen.focus(), Some(again), "it was led to before");
   }
 }
 
