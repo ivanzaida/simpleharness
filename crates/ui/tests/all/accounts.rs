@@ -9,7 +9,9 @@ use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::settings::Theme;
-use simpleharness_ui::accounts::{AccountRow, AgentHeading, Help, Said, card, first_start_card, first_start_heading};
+use simpleharness_ui::accounts::{
+  AccountRow, AgentHeading, Help, Keyed, Said, card, first_start_card, first_start_heading,
+};
 use simpleharness_ui::controls::{Rename, main};
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::theme::Shade;
@@ -153,10 +155,10 @@ impl Component for Page {
       .map(|handle| menu(handle).item(item("Rename").id("rename")));
     Column::new()
       .id("all")
-      .child(card([(
-        heading.id.clone(),
-        Column::new().child(heading).with_children(rows),
-      )]))
+      .child(card([Keyed {
+        key: heading.id.clone(),
+        agent: Column::new().child(heading).with_children(rows),
+      }]))
       .with_children(models)
       .with_children(options)
   }
@@ -307,7 +309,10 @@ fn accounts_of_the_first_start_are_a_line_each() {
           &heard,
         ),
       ];
-      let lines = lines.map(|line| (line.id.clone(), line));
+      let lines = lines.map(|agent| Keyed {
+        key: agent.id.clone(),
+        agent,
+      });
       Column::new().id("all").child(first_start_card(lines)).into()
     })
   };

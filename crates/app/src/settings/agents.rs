@@ -1,4 +1,5 @@
 pub mod group;
+pub mod latest;
 pub mod line;
 pub mod remove;
 pub mod stands;
@@ -11,9 +12,8 @@ use lurq::components::Column;
 use lurq::core::Memo;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
-use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::Change;
-use simpleharness_ui::accounts::{card, note};
+use simpleharness_ui::accounts::{Keyed, card, note};
 use simpleharness_ui::controls::{main, switch};
 use simpleharness_ui::dialog::refused;
 use simpleharness_ui::i18n::Words;
@@ -21,10 +21,10 @@ use simpleharness_ui::page::{heading, section, setting, settings};
 use simpleharness_ui::theme::Space;
 
 use self::group::{AgentGroup, NoAccount, NoAccountProps};
+use self::latest::Latest;
 pub use self::remove::{RemoveAccount, RemoveAccountProps};
 use self::stands::{Answers, Broken};
 use crate::desk::Desk;
-use crate::errand::Errand;
 use crate::known::{Agent, Known};
 use crate::place::Dialog;
 
@@ -95,11 +95,11 @@ impl Component for Accounts {
     };
     let agents = agents.into_iter().map(|agent| {
       let key: Arc<str> = agent.kind.name().into();
-      let shown = match agent.accounts.is_empty() {
+      let agent = match agent.accounts.is_empty() {
         true => Element::component_keyed::<NoAccount>(key.clone(), NoAccountProps { agent: agent.kind }),
         false => Element::component_keyed::<AgentGroup>(key.clone(), agent),
       };
-      (key, shown)
+      Keyed { key, agent }
     });
     Column::new()
       .width(ALL)
@@ -141,9 +141,8 @@ impl Component for Note {
 }
 
 struct Delegation {
-  desk: Desk,
   is_on: Memo<bool>,
-  turns: Errand,
+  turns: Latest<bool>,
 }
 
 impl Component for Delegation {
@@ -153,9 +152,8 @@ impl Component for Delegation {
     let desk = Desk::of(ctx);
     let settings = desk.known.settings().clone();
     Self {
-      desk,
       is_on: ctx.memo(move || settings.with(|settings| settings.general.delegation)),
-      turns: Errand::default(),
+      turns: Latest::new(&desk, Change::Delegation, |settings| Some(settings.general.delegation)),
     }
   }
 
@@ -163,11 +161,11 @@ impl Component for Delegation {
     let words = Words::of(ctx);
     let name = words.t("agents.delegation.name");
     let turn = {
-      let (desk, turns) = (self.desk.clone(), self.turns.clone());
+      let turns = self.turns.clone();
       switch(&name)
         .id("delegation")
-        .on(self.is_on.get())
-        .on_change(move |is_on| turns.ask(&desk, Ask::Change(Change::Delegation(is_on)), drop))
+        .on(self.turns.chosen().unwrap_or_else(|| self.is_on.get()))
+        .on_change(move |is_on| turns.choose(is_on))
     };
     let setting = setting(&name, &words.t("agents.delegation.note"), turn);
     let refusal = self.turns.refused().map(|refusal| refused(&refusal.told.sentence));

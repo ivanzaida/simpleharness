@@ -138,6 +138,7 @@ impl Component for RemoveAccount {
     let remove = quiet(&words.t("common.remove"))
       .id("remove")
       .loading(is_busy)
+      .disabled(self.desk.known.is_away())
       .on_click(self.removes(&account, &opened));
     let cancel = {
       let (dialogs, opened) = (self.desk.dialogs.clone(), opened.clone());

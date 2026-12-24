@@ -11,7 +11,7 @@ use simpleharness_ui::i18n::Words;
 use url::Position;
 
 use super::line::{AccountLine, AccountLineProps};
-use super::stands::{Answers, press};
+use super::stands::{Answers, newest, press};
 use crate::desk::Desk;
 use crate::known::Agent;
 use crate::place::Dialog;
@@ -64,11 +64,10 @@ impl Component for AgentGroup {
       .iter()
       .map(|account| self.answers.about(known, &account.id))
       .collect();
-    let is_missing = answers.iter().any(|answer| answer.is_missing());
+    let missing = newest(&answers).filter(|newest| newest.is_missing());
+    let is_missing = missing.is_some();
     let said = match &kind {
-      _ if is_missing && answers.iter().any(|answer| answer.is_asked) => {
-        Some(Said::waits(&*words.t("agents.checking")))
-      }
+      _ if missing.is_some_and(|newest| newest.is_asked) => Some(Said::waits(&*words.t("agents.checking"))),
       _ if is_missing => Some(Said::quiet(&*words.t("agents.not_installed"))),
       AgentKind::Api { address, .. } => Some(Said::quiet(&address[Position::BeforeHost..Position::AfterPort])),
       AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } => {
