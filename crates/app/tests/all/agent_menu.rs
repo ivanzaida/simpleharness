@@ -14,11 +14,11 @@ use simpleharness::desk::Desk;
 use simpleharness::known::{Said, SignInTo};
 use simpleharness::place::{Dialog, Page, Place};
 use simpleharness_link::agent::{Limit, Model};
-use simpleharness_link::chat::{Begun, ChatId};
+use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Refusal, With};
 use simpleharness_link::settings::{Account, AgentKind, Change};
 use simpleharness_link::told::Told;
-use simpleharness_link::turn::{Ended, Failure, FailureKind, Step};
+use simpleharness_link::turn::{FailureKind, Step};
 use simpleharness_ui::controls::menu_button;
 use simpleharness_ui::menu::Handle;
 use simpleharness_ui::message_box::{MessageBox, State};
@@ -190,6 +190,7 @@ fn model(id: &str, name: &str, efforts: &[&str]) -> Model {
     name: name.to_owned(),
     efforts: efforts.iter().map(|effort| (*effort).to_owned()).collect(),
     context_window: None,
+    limited_as: None,
   }
 }
 
@@ -197,6 +198,7 @@ fn limit(account: &str, model: Option<&str>, until: Option<&str>) -> Limit {
   Limit {
     account: account.to_owned(),
     model: model.map(str::to_owned),
+    ran_as: Vec::new(),
     until: until.map(time),
   }
 }
@@ -1027,76 +1029,34 @@ fn agent_menu_says_when_a_model_at_its_limit_is_back() {
 }
 
 #[test]
-fn agent_menu_knows_by_the_turn_which_model_the_agent_takes_by_itself() {
-  let (until, later) = ("2026-03-16 09:00", "2026-03-17 09:00");
-  let ends_at_its_limit = |stage: &Stage, model: Option<&str>, until: &str| {
-    let by = Begun {
-      model: model.map(str::to_owned),
-      effort: None,
-      ..scene::claude()
-    };
-    stage.chat(CSV, |chat| {
-      chat.begins(&by);
-      chat.ends(Ended::Failed(Failure {
-        kind: FailureKind::AtLimit {
-          until: Some(time(until)),
-        },
-        told: Told::said("You've hit your limit."),
-      }));
-    });
-  };
-  for ran_with in [None, Some("default")] {
+fn agent_menu_says_when_the_model_that_the_agent_takes_by_itself_is_back() {
+  let back = "back on Monday at 09:00";
+  for (listed_as, ran_as, is_used_up) in [
+    (Some("Opus"), "opus", true),
+    (Some("Sonnet"), "opus", false),
+    (None, "opus", false),
+    (None, "default", true),
+  ] {
     let stage = Stage::drawn();
-    stage.change(|world| {
-      let models = [
-        ("default", "Default (recommended)"),
-        ("opus", "Opus"),
-        ("sonnet", "Sonnet"),
-      ];
-      let models = models.map(|(id, name)| model(id, name, &[]));
-      world.models.insert(CLAUDE.to_owned(), Ok(models.to_vec()));
-      for account in &mut world.settings.accounts {
-        (account.model, account.effort) = (None, None);
-      }
-      world.limits = vec![limit(CLAUDE, Some("Opus"), Some(until))];
-    });
-    let mut screen = opened(&stage);
-    press(&mut screen, "agent-Claude Code");
-    let back = "back on Monday at 09:00";
-    let before = ["Default (recommended) default".to_owned(), format!("Opus {back}")];
-    assert_eq!(models(&mut screen)[..2], before, "nobody can know it yet");
-    key(&mut screen, "Esc");
-    ends_at_its_limit(&stage, ran_with, until);
-    screen.settle();
+    stage.change(|world| scene::takes_default(world, listed_as, vec![scene::opus_is_used_up(ran_as)]));
+    let default = if is_used_up { back } else { "default" };
+    let expected = [
+      format!("Default (recommended) {default}"),
+      format!("Opus {back}"),
+      "Sonnet".to_owned(),
+    ];
+    let mut screen = page(&stage, BEGUN);
+    let chat = screen.desk.known.shown().get_untracked();
+    assert_eq!(chat.number.get_untracked(), None);
     press(&mut screen, "agent");
     press(&mut screen, "agent-Claude Code");
-    let after = [format!("Default (recommended) {back}"), format!("Opus {back}")];
-    assert_eq!(models(&mut screen)[..2], after, "it ran with {ran_with:?}");
-    assert_eq!(models(&mut screen)[2], "Sonnet");
-
-    let opus = limit(CLAUDE, Some("Opus"), Some(until));
-    let sonnet = limit(CLAUDE, Some("Sonnet"), Some(later));
-    let over = "2026-03-12 09:00";
-    for (ran, until, limits, says_sonnet) in [
-      (Some("opus"), until, vec![opus.clone()], "Sonnet"),
-      (
-        Some("sonnet"),
-        later,
-        vec![opus.clone(), sonnet],
-        "Sonnet back on Tuesday at 09:00",
-      ),
-      (ran_with, over, vec![opus], "Sonnet"),
-    ] {
-      stage.change(|world| world.limits = limits);
-      ends_at_its_limit(&stage, ran, until);
-      screen.settle();
-      assert_eq!(
-        models(&mut screen)[..2],
-        after,
-        "though one with {ran:?} came after it, back {until}"
-      );
-      assert_eq!(models(&mut screen)[2], says_sonnet);
-    }
+    press(&mut screen, "account-of-agent");
+    press(&mut screen, &format!("show-account-{CLAUDE}"));
+    assert_eq!(
+      models(&mut screen),
+      expected,
+      "listed as {listed_as:?}, met by {ran_as}"
+    );
   }
 }
 
@@ -1198,7 +1158,7 @@ fn agent_menu_says_where_the_runner_refuses_it() {
   press(&mut screen, "agent-Claude Code");
   press(&mut screen, "model-claude-opus-5-5");
   let refused = screen.desk.known.shown().get_untracked().refused.get_untracked();
-  assert_eq!(refused.unwrap().told.sentence, why);
+  assert_eq!(refused.unwrap().refusal.told.sentence, why);
   assert_eq!(
     goes_with(&screen).unwrap().model.as_deref(),
     Some("claude-opus-5-5"),

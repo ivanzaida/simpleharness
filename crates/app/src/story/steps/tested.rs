@@ -1,4 +1,4 @@
-use simpleharness_ui::words::grouped;
+use crate::story::Outcome;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tested {
@@ -7,10 +7,10 @@ pub struct Tested {
 }
 
 impl Tested {
-  pub fn words(self) -> String {
+  pub fn outcome(self) -> Outcome {
     match self.failed {
-      0 => format!("{} passed", grouped(self.passed)),
-      failed => format!("{} failed", grouped(failed)),
+      0 => Outcome::TestsPassed(self.passed),
+      failed => Outcome::TestsFailed(failed),
     }
   }
 

@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use simpleharness_link::messages::With;
 use simpleharness_link::settings::Account;
 
-use crate::chat::models::choice::{Limits, filled, names_not_listed, ticked};
+use crate::chat::models::choice::{filled, names_not_listed, ticked};
 use crate::known::{AtLimit, Known, Said};
 
 pub struct Found {
@@ -18,7 +18,7 @@ pub struct Search {
   pub is_asking: bool,
 }
 
-pub fn search(known: &Known, limits: &Limits, now: Option<&With>, query: &str) -> Search {
+pub fn search(known: &Known, now: Option<&With>, query: &str) -> Search {
   let query = query.to_lowercase();
   let words: Vec<&str> = query.split_whitespace().collect();
   let (mut found, mut is_asking) = (Vec::new(), false);
@@ -44,7 +44,7 @@ pub fn search(known: &Known, limits: &Limits, now: Option<&With>, query: &str) -
       let own = listed.chain(beside.iter().map(|name| (name, name)));
       let own = own.filter(|(id, name)| is_meant(&format!("{name} {id} {of}")));
       of_agent.extend(own.map(|(id, name)| Found {
-        limit: limits.of_model(&account.id, id),
+        limit: known.limit(&account.id, Some(id)),
         model: id.clone(),
         name: name.clone(),
         account: account.clone(),

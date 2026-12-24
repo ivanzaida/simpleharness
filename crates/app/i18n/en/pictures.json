@@ -1,0 +1,5 @@
+{
+  "of_several": "Picture {{number}} of {{all}}",
+  "only": "Picture",
+  "with_name": "{{picture}}, {{name}}"
+}

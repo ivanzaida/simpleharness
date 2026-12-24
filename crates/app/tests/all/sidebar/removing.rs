@@ -10,6 +10,7 @@ use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{self, CSV, FERRY_TIMES, LINKS, NOTES_SITE, PARSER, ROUTES, SEARCH, stands};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
+use crate::support::words;
 
 fn asks_to_remove(screen: &mut Screen, folder: &str) {
   screen.settle();
@@ -152,9 +153,9 @@ fn sidebar_says_what_stops_with_a_project() {
   screen.settle();
   let said = says(&screen, "remove-project");
   let expected = [
-    format!("Speed up route search {}", Busy::Waits.words()),
-    format!("Winter timetable parser {}", Busy::Works.words()),
-    format!("Last CSV row missing {}", Busy::Runs(2).words()),
+    format!("Speed up route search {}", Busy::Waits.says(words())),
+    format!("Winter timetable parser {}", Busy::Works.says(words())),
+    format!("Last CSV row missing {}", Busy::Runs(2).says(words())),
     "What runs in these chats is stopped.".to_owned(),
   ];
   assert!(said.contains(&expected.join(" ")), "{said}");

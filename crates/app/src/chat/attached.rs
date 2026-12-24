@@ -28,8 +28,8 @@ pub struct Attaching {
 }
 
 impl Attaching {
-  pub fn chosen(&self) {
-    let (choosing, own) = (self.desk.outside.pictures(&self.desk.window), self.clone());
+  pub fn chosen(&self, words: &Words) {
+    let (choosing, own) = (self.desk.outside.pictures(words, &self.desk.window), self.clone());
     // Not as `desk.spawn` does it: a closing window would wait for a dialog that is open, or for a slow drive.
     self.desk.runtime().spawn(async move {
       let chosen = choosing.await;
@@ -59,7 +59,9 @@ impl Attaching {
   pub fn reads(&self, pictures: usize, read: impl Future<Output = Read> + Send + 'static) {
     let (own, queue) = (self.clone(), Queue::of(&self.chat));
     let number = change(&queue, |queue| queue.joins(pictures));
+    let kept_open = self.chat.keep_open();
     self.desk.runtime().spawn(async move {
+      let _kept_open = kept_open;
       let Read { pictures, others } = read.await;
       until(&queue, move |queue| queue.is_next(number)).await;
       if !pictures.is_empty() {

@@ -377,6 +377,32 @@ async fn claude_code_says_which_model_is_used_up() {
 }
 
 #[tokio::test]
+async fn claude_code_says_what_it_was_asked_for_when_a_model_was_used_up() {
+  let opus = LIMIT.replace("\"five_hour\"", "\"seven_day_opus\"");
+  let went_on = opus.clone();
+  let opus = opus.replace("claude-sonnet-5-5", "claude-opus-5-5");
+  assert!(opus != went_on);
+  for (output, asked, expected) in [
+    (&opus, None, Some("default")),
+    (&opus, Some("default"), Some("default")),
+    (&opus, Some("claude-opus-5-5"), Some("claude-opus-5-5")),
+    // It began with another one, so the limit is not that of the one that was asked for.
+    (&went_on, Some("sonnet"), None),
+  ] {
+    let program = replay(output, 1);
+    let turn = Turn {
+      model: asked.map(Into::into),
+      ..turn(&program)
+    };
+    let (_, end) = run(agent(&program), turn).await;
+    let End::Failed(AgentError::AtLimit { model: Some(model), .. }) = end else {
+      panic!("{asked:?}: {end:?}")
+    };
+    assert_eq!((&*model.name, model.ran_as.as_deref()), ("Opus", expected), "{asked:?}");
+  }
+}
+
+#[tokio::test]
 async fn claude_code_says_that_fable_is_used_up_when_it_was_asked() {
   let (steps, end) = run_replay(FABLE_LIMIT, 1).await;
   assert_eq!(steps, [session()]);
@@ -696,6 +722,9 @@ async fn claude_code_lists_the_models_of_the_account() {
     ]
   );
   assert_eq!(models[1].efforts, ["low", "medium", "high", "xhigh", "max"]);
+  let limited_as = models.iter().map(|model| model.limited_as.as_deref());
+  let expected = [Some("Opus"), Some("Opus"), Some("Fable"), Some("Sonnet"), None];
+  assert_eq!(limited_as.collect::<Vec<_>>(), expected);
 
   let halved = MODELS.replace("\"Fable\"", r#""Fable \ud83d""#);
   let models = agent(&replay(&halved, 0)).models().await.unwrap();
@@ -720,7 +749,8 @@ async fn claude_code_lists_the_models_of_the_account() {
   ] {
     let models = agent(&program).models().await.unwrap();
     assert_eq!(models[0].id, "default");
-    assert!(models.len() > 1);
+    assert_eq!(models[0].limited_as, None, "nobody has said it");
+    assert_eq!(models[1].limited_as.as_deref(), Some("Opus"));
   }
   let error = agent(&tempfile::tempdir().unwrap()).models().await.unwrap_err();
   assert!(

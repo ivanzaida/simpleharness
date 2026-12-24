@@ -38,6 +38,13 @@ fn is_open(screen: &Screen) -> bool {
 }
 
 #[track_caller]
+fn closes(screen: &mut Screen) {
+  // Between two turns the dialog can be closed and still be drawn.
+  screen.until("the dialog is closed", |screen| !screen.is_there("server-form"));
+  assert!(!is_open(screen));
+}
+
+#[track_caller]
 fn says(screen: &Screen, id: &str) -> String {
   let is_symbol = |char: char| ('\u{e000}'..='\u{f8ff}').contains(&char);
   screen.text(id).replace(is_symbol, "").trim().to_owned()
@@ -272,7 +279,7 @@ fn server_form_adds_one_on_the_web_and_closes_when_it_is_connected() {
   screen.wait(10 * SECOND);
   assert!(is_open(&screen));
   stage.change(|world| world.connects("Sentry"));
-  screen.until("the dialog is closed", |screen| !is_open(screen));
+  closes(&mut screen);
   screen.settle();
   assert_eq!(asked(&stage), ["add Sentry"]);
 }
@@ -396,7 +403,7 @@ fn server_form_changes_only_what_was_typed() {
   };
   assert_eq!(form.server, renamed);
   stage.change(|world| world.connects("Errors"));
-  screen.until("the dialog is closed", |screen| !is_open(screen));
+  closes(&mut screen);
   assert_eq!(asked(&stage), ["change Sentry to Errors"]);
 
   let stage = postgres_as_drawn();
@@ -563,7 +570,7 @@ fn server_form_tries_again_what_has_not_changed() {
   );
   assert_eq!(says(&screen, "server-save"), "Connecting");
   stage.change(|world| world.connects("Sentry"));
-  screen.until("the dialog is closed", |screen| !is_open(screen));
+  closes(&mut screen);
 }
 
 #[test]
@@ -676,7 +683,7 @@ fn server_form_takes_news_that_come_after_the_reply() {
   assert!(!screen.shows("refused this value"), "it is from before");
   stage.change(|world| world.connects("Sentry"));
   news.go();
-  screen.until("the dialog is closed", |screen| !is_open(screen));
+  closes(&mut screen);
 }
 
 #[test]
@@ -732,7 +739,7 @@ fn server_form_stops_waiting_with_the_first_failure_and_closes_if_it_works_after
   screen.settle();
   assert!(screen.shows("The server cannot answer now (HTTP 503)."));
   stage.change(|world| world.connects("Sentry"));
-  screen.until("the dialog is closed", |screen| !is_open(screen));
+  closes(&mut screen);
   screen.settle();
   assert_eq!(asked(&stage), ["add Sentry"]);
 }
@@ -911,7 +918,7 @@ fn server_form_opens_the_browser_if_the_server_wants_a_sign_in() {
   types(&mut screen, "server-address", SITE);
   clicks(&mut screen, "server-save");
   stage.change(|world| world.server("Sentry", ServerState::NeedsSignIn));
-  screen.until("the dialog is closed", |screen| !is_open(screen));
+  closes(&mut screen);
   screen.until("the browser is open", |_| stage.shown() == [SIGN_IN_PAGE]);
   assert_eq!(asked(&stage), ["add Sentry", "sign in to Sentry"]);
   assert!(servers(&stage).contains(&"Sentry".to_owned()));
@@ -1028,7 +1035,7 @@ fn server_form_takes_back_why_a_sign_in_has_failed_once_the_server_is_changed() 
   types(&mut screen, "server-name", "Design");
   clicks(&mut screen, "server-save");
   stage.change(|world| world.server("Design", ServerState::NeedsSignIn));
-  screen.until("the dialog is closed", |screen| !is_open(screen));
+  closes(&mut screen);
   screen.awaits("Waiting for your browser");
   assert_eq!(
     screen.desk.known.sign_in_of(&SignInTo::Server("Figma".to_owned())),
@@ -1212,7 +1219,7 @@ fn server_form_finds_out_from_the_next_runner_whether_a_server_was_added() {
     ["add Sentry", "change Sentry to Errors", "change Errors to Errors"]
   );
   stage.change(|world| world.connects("Errors"));
-  screen.until("the dialog is closed", |screen| !is_open(screen));
+  closes(&mut screen);
   screen.settle();
   assert!(servers(&stage).contains(&"Errors".to_owned()));
 }
@@ -1253,7 +1260,7 @@ fn server_form_only_saves_one_that_is_switched_off() {
   assert_eq!(says(&screen, "server-save"), "Save");
   assert!(is_open(&screen));
   reply.go();
-  screen.until("the dialog is closed", |screen| !is_open(screen));
+  closes(&mut screen);
   assert!(!sent(&stage).server.on);
 }
 
