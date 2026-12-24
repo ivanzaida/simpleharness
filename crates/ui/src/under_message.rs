@@ -53,16 +53,14 @@ pub struct UnderMessage {
   pub under: Under,
   /// In milliseconds since 1970.
   pub at: u64,
-  /// From the left to the right.
   pub acts: Vec<Act>,
   /// Tab reaches it all the same, and with the focus in it it shows.
   pub is_shown: bool,
 }
 
-/// What `says` is for whoever listens: also which message it is about, for each of them has the same buttons.
 #[derive(Clone)]
 pub enum Act {
-  Copies { says: Arc<str>, text: Arc<str> },
+  Copies { label_read_out: Arc<str>, text: Arc<str> },
   Runs(Runs),
 }
 
@@ -71,17 +69,17 @@ pub struct Runs {
   pub id: &'static str,
   pub symbol: &'static str,
   pub label: Arc<str>,
-  pub says: Arc<str>,
-  /// Why it cannot be pressed now. The tip says it in the place of the label.
-  pub not_now: Option<Arc<str>>,
+  pub label_read_out: Arc<str>,
+  pub why_not_now: Option<Arc<str>>,
   /// Made once, in `create`: a new one in each `render` would render the button each time.
   pub on_press: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl PartialEq for Runs {
   fn eq(&self, other: &Self) -> bool {
-    (self.id, self.symbol, &self.label, &self.says) == (other.id, other.symbol, &other.label, &other.says)
-      && self.not_now == other.not_now
+    (self.id, self.symbol) == (other.id, other.symbol)
+      && (&self.label, &self.label_read_out) == (&other.label, &other.label_read_out)
+      && self.why_not_now == other.why_not_now
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
 }
@@ -103,7 +101,7 @@ impl From<UnderMessage> for Row {
     let when = Element::component_keyed::<When>(format!("{id}-{at}"), when);
     let has_acts = !acts.is_empty();
     let acts = acts.into_iter().map(|act| match act {
-      Act::Copies { says, text } => copy_under_message(format!("{id}-copy").into(), text, says),
+      Act::Copies { label_read_out, text } => copy_under_message(format!("{id}-copy").into(), text, label_read_out),
       Act::Runs(runs) => {
         let id: Arc<str> = format!("{id}-{}", runs.id).into();
         Element::component_keyed::<RunsButton>(id.clone(), RunsProps { id, runs })
@@ -144,8 +142,8 @@ impl From<UnderMessage> for Element {
   }
 }
 
-pub(crate) fn button_under_message(symbol: &'static str, says: &str, tip_says: &str) -> Button {
-  icon_button(symbol, says)
+pub(crate) fn button_under_message(symbol: &'static str, label_read_out: &str, tip_says: &str) -> Button {
+  icon_button(symbol, label_read_out)
     .style(ButtonPart::Root, |part| {
       part.square(height::PANE_BUTTON).radius(Radius::Md)
     })
@@ -176,9 +174,9 @@ impl Component for RunsButton {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let RunsProps { id, runs } = ctx.props::<RunsProps>().clone();
     let on_press = runs.on_press;
-    let tip_says = runs.not_now.as_ref().unwrap_or(&runs.label);
-    button_under_message(runs.symbol, &runs.says, tip_says)
-      .disabled(runs.not_now.is_some())
+    let tip_says = runs.why_not_now.as_ref().unwrap_or(&runs.label);
+    button_under_message(runs.symbol, &runs.label_read_out, tip_says)
+      .disabled(runs.why_not_now.is_some())
       .on_click(Keys::of(ctx).presses().once(&id, move || on_press()))
       .id(id)
       .mount(ctx)
