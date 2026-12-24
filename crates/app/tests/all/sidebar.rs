@@ -411,6 +411,25 @@ fn sidebar_says_by_itself_how_long_ago_something_happened() {
 }
 
 #[test]
+fn sidebar_never_says_that_a_chat_is_older_than_the_one_below_it() {
+  let mut world = scene::world();
+  world.chats = vec![
+    done(FARES, FERRY_TIMES, "Fares for bicycles", 10_000),
+    done(SUMMER, FERRY_TIMES, "Summer timetable 2026", 50_000),
+  ];
+  let stage = Stage::with(world);
+  let mut screen = alone(&stage);
+  let (above, below) = (chat(FARES), chat(SUMMER));
+  let ages = |screen: &Screen| [&above, &below].map(|id| says(screen, id).rsplit(' ').next().unwrap().to_owned());
+  assert_eq!(ages(&screen), ["now", "now"]);
+  screen.wait(Duration::from_secs(52));
+  screen.click(&format!("{above}-more"));
+  assert_eq!(ages(&screen), ["now", "now"]);
+  screen.wait(Duration::from_secs(8));
+  assert_eq!(ages(&screen), ["1m", "1m"]);
+}
+
+#[test]
 fn sidebar_shows_the_archived_chats_in_place_of_the_others() {
   let stage = Stage::with(with_an_archive());
   let mut screen = alone(&stage);
