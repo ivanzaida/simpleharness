@@ -10,13 +10,13 @@ use lurq::components::{Column, Row, Text};
 use lurq::core::Signal;
 use lurq::images::{decoded_images, wait_for_decoded_images};
 use lurq::layout::Alignment;
-use lurq::layout::quad::QuadContent;
+use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_link::question::{self, ChoiceOption, Picked};
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::Image;
-use simpleharness_ui::chat::{begins, byline, changes_line, to_the_end, your_message};
+use simpleharness_ui::chat::{begins, byline, changes_line, goes_on_from, to_the_end, your_message};
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::dialogs::{Dialogs, Own};
 use simpleharness_ui::explained::Explained;
@@ -31,7 +31,8 @@ use simpleharness_ui::screen::{PATIENCE, now};
 use simpleharness_ui::step::{Opens, State, Word, step, unanswered};
 use simpleharness_ui::theme::{self, Shade, Space};
 
-use crate::drawn::{THEMES, symbols};
+use crate::controls::{Paper, rgb};
+use crate::drawn::{THEMES, inside, symbols};
 use crate::support::Screen;
 
 const DONE: State = State::Done { after: None };
@@ -238,7 +239,7 @@ fn parts_a_new_chat_begins_with_a_name_of_any_length() {
 }
 
 #[test]
-fn parts_your_message_stands_at_the_right_and_breaks_a_long_word() {
+fn parts_your_message_breaks_a_long_word() {
   let word = "a".repeat(400);
   let mut screen = Screen::of((800, 600), move |_| {
     let bubble = |id: &str, text: &str| Column::new().width(800.0).id(id).child(message(text));
@@ -295,15 +296,11 @@ fn parts_your_message_shows_twelve_of_more_than_twenty_lines() {
   screen.key("Ctrl+C");
   let copied = screen.copied().expect("something is copied");
   assert!(copied.starts_with(&whole), "{copied}");
-  screen.click("message-copy");
-  assert_eq!(screen.copied(), Some(whole.clone()));
 
   assert_eq!(screen.text("message-more").trim(), "Show more");
   screen.click("message-more");
   assert_eq!(high(&mut screen), 21.0 * line + AROUND_A_MESSAGE + BELOW_A_LONG_ONE);
   assert_eq!(screen.focus().as_deref(), Some("message-more"));
-  screen.click("message-copy");
-  assert_eq!(screen.copied(), Some(whole));
   assert_eq!(screen.text("message-more").trim(), "Show less");
   screen.click("message-more");
   assert_eq!(high(&mut screen), folded);
@@ -681,12 +678,74 @@ fn parts_a_press_on_what_is_shown_whole_does_not_open_its_line() {
 
 #[test]
 fn parts_a_command_of_several_lines_stands_in_one() {
-  let script = "cd src\n\n  cargo test\n";
-  let mut screen = Screen::of((600, 100), move |_| {
+  let script = "cd src\n\n  cargo test";
+  let mut screen = Screen::of((600, 200), move |_| {
     step("ran", DONE, "Ran").about([code(script)]).into()
   });
   assert_eq!(says(&screen, "ran"), "Ran cd src cargo test");
   assert_eq!(screen.bounds("ran").height, 20.0);
+  assert!(!screen.shows(script));
+  screen.hover("ran");
+  screen.wait(REST);
+  assert!(screen.shows(script), "it is not cut, but two commands look like one");
+}
+
+const SCRIPT: &str = "set -e\n# Only the tests of the import\ncargo test --test csv_rows\n";
+
+#[test]
+fn parts_a_command_of_many_lines_stands_line_by_line_whatever_is_said_of_it() {
+  let script = SCRIPT.repeat(10);
+  let shown = script.trim_end().to_owned();
+  let mut screen = Screen::of((600, 700), move |_| {
+    let ran = |id: &str, word: Word| step(id, DONE, "Ran").about([word]);
+    Column::new()
+      .padding(Space::Xl)
+      .spacing(300.0)
+      .child(ran("silent", code(script.trim_end())))
+      .child(ran("told", explained(&script, "Runs the tests of the import")))
+      .into()
+  });
+  for id in ["silent-0", "told-0"] {
+    screen.key("Tab");
+    screen.wait(REST);
+    assert_eq!(screen.focus().as_deref(), Some(id));
+    assert!(screen.shows(&shown), "{id}: {}", screen.texts());
+    let (room, text) = (
+      screen.bounds(&format!("whole-{id}")),
+      screen.bounds(&format!("whole-{id}-says")),
+    );
+    assert!(
+      room.x + room.width - text.x - text.width >= 10.0,
+      "{text:?} in {room:?}"
+    );
+    screen.key("Tab");
+    screen.wait(REST);
+    screen.picture(&format!("parts-lines-{id}"));
+  }
+}
+
+#[test]
+fn parts_the_ring_stands_around_the_text_of_a_card() {
+  let mut screen = Screen::of((600, 400), move |_| {
+    let ran = step("ran", DONE, "Ran").about([code(&SCRIPT.repeat(10))]);
+    Column::new().padding(Space::Xl).child(ran).into()
+  });
+  screen.hold_still();
+  for _ in 0..2 {
+    screen.key("Tab");
+    screen.wait(REST);
+  }
+  assert_eq!(screen.focus().as_deref(), Some("whole-ran-0"));
+  let text = screen.bounds("whole-ran-0-says");
+  let drawn = screen.drawn();
+  let ring = drawn.rects.iter().find(|rect| rect.stroke[0] == 2.0);
+  let ring = ring.expect("it has the focus");
+  assert!(
+    ring.x + 2.0 < text.x && ring.y + 2.0 < text.y,
+    "{text:?} in {}, {}",
+    ring.x,
+    ring.y
+  );
 }
 
 #[test]
@@ -797,6 +856,45 @@ fn parts_the_buttons_of_the_chat_can_be_pressed() {
   let mut all = ids.map(str::to_owned).to_vec();
   all.sort_unstable();
   assert_eq!(reached, all);
+}
+
+#[test]
+fn parts_say_from_which_chat_one_goes_on() {
+  const LONG: &str = "Last CSV row missing in the timetable of the winter ferries";
+  let pressed = Pressed::default();
+  let opens: Arc<dyn Fn() + Send + Sync> = {
+    let does = pressed.adds("opens");
+    Arc::new(move || does())
+  };
+  let mut screen = Screen::of((400, 200), move |ctx| {
+    let mut from = |id: &str, chat: &str, on_open| goes_on_from(ctx, id, chat, on_open);
+    Column::new()
+      .width(300.0)
+      .spacing(Space::Md)
+      .child(from("there", "Ferry times", Some(opens.clone())))
+      .child(from("gone", "Ferry\u{202e}times", None))
+      .child(from("long", LONG, Some(opens.clone())))
+      .into()
+  });
+  let (line, link) = (screen.bounds("there"), screen.bounds("there-chat"));
+  assert_eq!((line.height, link.height), (20.0, 16.0));
+  let split = symbols(&mut screen, "there")[0];
+  assert_eq!((split.left, split.size), (0.0, 14.0));
+  assert_eq!(split.color, Shade::Soft.value(Theme::Dark));
+  assert_eq!(screen.label("there"), "Goes on from Ferry times");
+  assert_eq!(screen.said("there-chat", "a11y_role").as_deref(), Some("link"));
+  screen.click("there-chat");
+  screen.leave();
+  screen.key("Tab");
+  screen.key("Enter");
+  assert_eq!(pressed.take().len(), 2);
+
+  assert!(!screen.is_there("gone-chat"));
+  assert_eq!(screen.label("gone"), r"Goes on from Ferry\u{202E}times");
+  assert!(screen.sticks_out_of("long").is_empty());
+  screen.hover("long-chat");
+  screen.wait(REST);
+  assert!(screen.shows(LONG), "{}", screen.texts());
 }
 
 #[test]
@@ -940,6 +1038,50 @@ fn parts_the_symbol_of_an_agent_without_a_logo_is_quiet() {
   let agent = symbols.iter().find(|symbol| symbol.size == 14.0).unwrap();
   assert_eq!((agent.left, agent.top), (17.0, 15.0));
   assert_eq!(agent.color, Shade::Soft.value(Theme::Dark));
+}
+
+#[test]
+fn parts_the_chosen_circle_has_a_dot_half_as_wide() {
+  let mut asked = ask((688, 900), |question| question.chosen = vec![1]);
+  let screen = &mut asked.screen;
+  for theme in THEMES {
+    screen.theme.set(theme);
+    screen.settle();
+    let mut dots = Vec::new();
+    for at in 0..3 {
+      let id = format!("question-choice-{at}");
+      let circle = symbols(screen, &id)[0];
+      let shade = if at == 1 { Shade::Text } else { Shade::Soft };
+      assert_eq!((circle.size, circle.color), (16.0, shade.value(theme)), "{at}");
+      for quad in inside(screen, &id) {
+        if let QuadContent::Rect { color, .. } = quad.content
+          && color == Shade::Text.value(theme)
+        {
+          let corner = quad.border_radius.map(|corner| corner.top_left).unwrap_or_default();
+          assert!(corner >= quad.width / 2.0 && quad.width == quad.height, "it is round");
+          dots.push((
+            at,
+            circle.left + circle.size / 2.0,
+            quad.x + quad.width / 2.0,
+            quad.width,
+          ));
+        }
+      }
+    }
+    let [(1, middle_of_circle, middle, width)] = dots[..] else {
+      panic!("{dots:?}");
+    };
+    let circle = 16.0 * 22.0 / 24.0;
+    assert!(
+      (middle - middle_of_circle).abs() < 0.1 && (width - circle / 2.0).abs() < 0.1,
+      "{dots:?}"
+    );
+  }
+  asked.shown.update(|question| question.takes_several = true);
+  asked.screen.settle();
+  let shade = Shade::Text.value(THEMES[1]);
+  let is_dot = |quad: &Quad| matches!(quad.content, QuadContent::Rect { color, .. } if color == shade);
+  assert!(!inside(&mut asked.screen, "question-choice-1").iter().any(is_dot));
 }
 
 #[test]
@@ -1908,4 +2050,60 @@ fn parts_show_where_the_focus_is() {
     asked.screen.key("Tab");
   }
   asked.screen.picture("parts-focus-choice");
+}
+
+#[test]
+fn parts_a_path_in_a_notice_breaks_only_behind_a_folder() {
+  let part_of_a_long_one = r"E:\northwind-ferries-";
+  for path in [
+    r"E:\projects\simpleharness\.agent\worktrees\trial-rest-2\target\gone.",
+    r"E:\northwind-ferries-timetables-2026\winter\checked-by-hand\gone.",
+  ] {
+    let text = format!("The folder of this project is no longer there: {path} Put it back.");
+    let whole: String = text.split_whitespace().collect();
+    let begins = whole.find(path).unwrap();
+    let mut breaks = 0;
+    for width in (260..700).step_by(10) {
+      let says = text.clone();
+      let screen = Screen::of((width, 300), move |ctx| {
+        Element::from(Column::new().child(refused(ctx, "close", &says, || {})))
+      });
+      let mut paper = Paper(screen);
+      paper.hold_still();
+      assert!(paper.shows(&text));
+      let mut lines = BTreeMap::<u32, usize>::new();
+      let ink = rgb(Shade::Attention, Theme::Dark);
+      for (_, y, _) in paper.read().inks.into_iter().filter(|(_, _, other)| *other == ink) {
+        // They begin below the padding, and each of them is 20 high.
+        *lines.entry(((y - 12.0) / 20.0) as u32).or_default() += 1;
+      }
+      assert_eq!(lines.values().sum::<usize>(), whole.len(), "{width}: {lines:?}");
+      let mut before = 0;
+      for letters in lines.values() {
+        before += letters;
+        if (begins + 1..begins + path.len()).contains(&before) {
+          let line_ends = &whole[begins..before];
+          assert!(
+            line_ends.ends_with('\\') || line_ends == part_of_a_long_one,
+            "{width}: {line_ends}"
+          );
+          assert!(before > begins + 3, "{width}: only the drive");
+          breaks += 1;
+        }
+      }
+    }
+    assert!(breaks > 20, "{path}: {breaks}");
+  }
+}
+
+#[test]
+fn parts_a_path_in_a_notice_is_copied_as_it_is() {
+  let text = r"It is gone: E:\code\ferry-times\web. Put it back.";
+  let mut screen = Screen::of((640, 80), move |ctx| {
+    Element::from(Column::new().child(refused(ctx, "close", text, || {})))
+  });
+  screen.settle();
+  screen.drag((12.0, 18.0), (560.0, 18.0));
+  screen.key("Ctrl+C");
+  assert_eq!(screen.copied().as_deref(), Some(text));
 }

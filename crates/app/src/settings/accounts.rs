@@ -38,9 +38,9 @@ fn cancel(id: &str, words: &Words, desk: &Desk, opened: &Opened) -> Button {
 
 fn sees_pictures(words: &Words, id: &'static str, desk: &Desk, sees: &Signal<bool>, is_locked: bool) -> Row {
   let label = words.t("accounts.sees_pictures");
-  let (keys, turned) = (desk.keys.clone(), sees.clone());
+  let (control, turned) = (desk.keys.presses().control(id), sees.clone());
   let turns = move |sees| {
-    if !is_locked && keys.presses().hears(id) {
+    if !is_locked && control.hears() {
       turned.set(sees);
     }
   };

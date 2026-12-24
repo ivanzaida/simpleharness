@@ -16,10 +16,8 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::visible::written_out;
 
 use crate::controls::{focus, icon_button, tip};
-use crate::copy::copy;
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
-use crate::reply::block::BUTTON_EDGE_TO_SYMBOL;
 use crate::rows::{changed, cut};
 use crate::sent::folds;
 use crate::signals::set;
@@ -30,6 +28,8 @@ const ALL: Dimension = Dimension::Pct(100.0);
 const WIDEST: f32 = 480.0;
 const BYLINE: f32 = 16.0;
 const LINE: f32 = 20.0;
+
+pub const SOON_REMOVED: f32 = 0.4;
 
 pub const MOST_LINES: u32 = 20;
 pub const FIRST_LINES: u32 = 12;
@@ -104,7 +104,8 @@ fn shorter(ctx: &Ctx, words: &Words, project: &str, room: f32) -> Option<String>
   Some(format!("{}…", project[..end].trim_end()))
 }
 
-/// `on_fold` has to be made once: with another one the message renders again.
+/// It is only as wide as it needs, and whatever holds it puts it at the right. `on_fold` has to be made once: with another one
+/// the message renders again.
 pub fn your_message(id: &str, text: &str, is_open: bool, on_fold: Arc<dyn Fn() + Send + Sync>) -> Element {
   let message = Message {
     id: id.into(),
@@ -200,20 +201,15 @@ impl Component for YourMessage {
       Row::new()
         .width(ALL)
         .padding_left(Space::Sm)
-        .padding_right(Space::Md.px() - BUTTON_EDGE_TO_SYMBOL)
         .padding_top(Space::Xs)
-        .justify(Justify::SpaceBetween)
         .child(more)
-        .child(copy(&format!("{id}-copy"), text.clone()))
     });
-    let bubble = bubble
-      .flex_shrink(1.0)
+    bubble
       .padding_vertical(Space::Sm)
       .rounded(Radius::Xxl)
       .background(Shade::Raised)
       .child(Column::new().padding_horizontal(Space::Md).child(shown))
-      .with_children(folding);
-    Row::new().width(ALL).justify(Justify::End).child(bubble)
+      .with_children(folding)
   }
 }
 
@@ -259,6 +255,49 @@ pub fn changes_line(
     .child(changed(lines))
     .child(icon("chevron-right").size(IconSize::Xs));
   Element::from(line).id(id)
+}
+
+/// Without `on_open` the chat is no longer there, and its name is no link.
+pub fn goes_on_from(ctx: &mut Ctx, id: &str, chat: &str, on_open: Option<Arc<dyn Fn() + Send + Sync>>) -> Element {
+  let (words, chat) = (Words::of(ctx), &*written_out(chat));
+  let says = words.t_parts("chat.goes_on_from").into_iter().map(|part| match &part {
+    Part::Text(text) => Text::new(text.trim())
+      .variant(Type::Label)
+      .color(Shade::Soft)
+      .nowrap()
+      .into(),
+    Part::Place(_) => name(ctx, id, chat, on_open.clone()),
+  });
+  let says: Vec<Element> = says.collect();
+  let line = Row::new()
+    .max_width(ALL)
+    .height(LINE)
+    .spacing(Space::Sm)
+    .align_items(Alignment::Center)
+    .describe("a11y_role", "group")
+    .describe("a11y_name", &*words.t_args("chat.goes_on_from", [("chat", chat)]))
+    .child(icon("split").size(IconSize::Sm).color(Shade::Soft))
+    .with_children(says);
+  Element::from(line).id(id)
+}
+
+fn name(ctx: &mut Ctx, id: &str, chat: &str, on_open: Option<Arc<dyn Fn() + Send + Sync>>) -> Element {
+  let Some(on_open) = on_open else {
+    return cut(chat, Type::Label).color(Shade::Soft).into();
+  };
+  let id = format!("{id}-chat");
+  let link = components::Button::empty()
+    .flex_shrink(1.0)
+    .min_width(0.0)
+    .rounded(Radius::Sm)
+    .focus_visible(|style| style.outline(focus().offset(0.0)))
+    .cursor(CursorIcon::Pointer)
+    .tab_index(0)
+    .describe("a11y_role", "link")
+    .describe("a11y_name", chat)
+    .on_click(Keys::of(ctx).presses().once(&id, move || on_open()))
+    .child(cut(chat, Type::Label).color(Shade::Link));
+  Element::from(link).id(id)
 }
 
 /// The label becomes a tooltip only with `.mount(ctx)`.

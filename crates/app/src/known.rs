@@ -3,21 +3,23 @@ mod busy;
 mod chats;
 pub(crate) mod connection;
 mod remembered;
+mod usage;
 
 pub use busy::Busy;
+pub use usage::{Room, allowances};
 
 use std::any::{Any, TypeId};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, Weak};
 
-use lurq::core::{Effect, Signal};
+use lurq::core::{Effect, Memo, Signal};
 use serde::{Deserialize, Serialize};
-use simpleharness_link::agent::{Limit, Model, Standing};
+use simpleharness_link::agent::{AccountUsage, Limit, Model, Standing};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{Begun, ChatId, Listed};
-use simpleharness_link::messages::{Ask, Refusal, Reply, Shown, With};
+use simpleharness_link::chat::{Begun, ChatId, Listed, Message};
+use simpleharness_link::messages::{Ask, Refusal, Reply, Shown, Until, With};
 use simpleharness_link::project::Surroundings;
 use simpleharness_link::runner::Runner;
 use simpleharness_link::server::ServerStatus;
@@ -30,6 +32,7 @@ use simpleharness_ui::i18n::Words;
 use tokio::runtime::Handle;
 use tokio_util::task::TaskTracker;
 
+use crate::known::usage::UsedUp;
 use crate::outside::Outside;
 use crate::place::{Place, Places, Side};
 use crate::story::{Asked, Context, Helper, Key, Line};
@@ -49,6 +52,8 @@ struct Inner {
   settings: Signal<Arc<Settings>>,
   servers: Signal<Arc<[ServerStatus]>>,
   limits: Signal<Arc<[Limit]>>,
+  usage: Signal<Arc<[AccountUsage]>>,
+  used_up: Memo<Arc<[UsedUp]>>,
   chats: Signal<Arc<[Arc<Shown>]>>,
   shown: Signal<OpenChat>,
   signing_in: Signal<Arc<[SigningIn]>>,
@@ -87,6 +92,7 @@ impl Known {
     runtime: Handle,
   ) -> Self {
     let settings = Signal::new(Arc::new(Settings::default()));
+    let usage = Signal::new(Arc::default());
     let known = Self(Arc::new_cyclic(|inner| {
       let first = OpenChat::new(inner.clone(), None);
       Inner {
@@ -101,6 +107,8 @@ impl Known {
         settings,
         servers: Signal::new(Arc::default()),
         limits: Signal::new(Arc::default()),
+        used_up: usage::used_up(&usage),
+        usage,
         chats: Signal::new(Arc::default()),
         shown: Signal::new(first.clone()),
         signing_in: Signal::new(Arc::default()),
@@ -158,6 +166,15 @@ impl Known {
 
   pub(crate) fn spawn(&self, what: impl Future<Output = ()> + Send + 'static) {
     self.0.doing.spawn_on(what, &self.0.runtime);
+  }
+
+  pub async fn begin_from(&self, chat: ChatId, until: Until) -> Result<(OpenChat, Option<Message>), Refusal> {
+    chats::begin_from(self, chat, until).await
+  }
+
+  /// By itself only the draft of the chat that is shown is remembered.
+  pub fn has_unsent(&self) {
+    remembered::changed(self);
   }
 
   pub async fn leave(&self) {
@@ -262,13 +279,9 @@ impl Known {
   pub fn limit(&self, account: &str, model: Option<&str>) -> Option<AtLimit> {
     let is_over = |until: u64| until <= self.0.clock.by_the_minute();
     let is_met = |limit: &Limit| {
-      let Some(of) = &limit.model else { return true };
+      let Some(limited_as) = &limit.model else { return true };
       let Some(model) = model else { return false };
-      let is_of = |name: &str| name.to_lowercase().contains(&of.to_lowercase());
-      let is_listed_so = |listed: Model| is_of(&listed.name) || listed.limited_as.as_ref() == Some(of);
-      limit.ran_as.iter().any(|ran| ran == model)
-        || is_of(model)
-        || self.listed(account, model).is_some_and(is_listed_so)
+      limit.ran_as.iter().any(|ran| ran == model) || self.is_limited_as(limited_as, account, model)
     };
     let limits = self.0.limits.get();
     let own = limits.iter().filter(|limit| limit.account == account);
@@ -281,6 +294,12 @@ impl Known {
       until: at_limit.until,
       model: at_limit.model.clone(),
     })
+  }
+
+  fn is_limited_as(&self, limited_as: &str, account: &str, model: &str) -> bool {
+    let has_it = |name: &str| name.to_lowercase().contains(&limited_as.to_lowercase());
+    let is_listed_so = |listed: Model| has_it(&listed.name) || listed.limited_as.as_deref() == Some(limited_as);
+    has_it(model) || self.listed(account, model).is_some_and(is_listed_so)
   }
 
   pub fn mends(&self, account: &str) -> Option<Mend> {
@@ -531,7 +550,9 @@ pub struct OpenParts {
   /// Both are `None` until the person chooses: what the next message goes with, `goes_with` and `mode` say.
   pub chosen: Signal<Option<With>>,
   pub chosen_mode: Signal<Option<Mode>>,
+  /// What stands in the box is `in_box`: while a message is edited, this is what stood there before.
   pub draft: Draft,
+  pub editing: Signal<Option<Arc<Editing>>>,
   pub sending: Signal<bool>,
   pub refused: Signal<Option<NotDone>>,
 
@@ -579,17 +600,62 @@ pub struct Draft {
   pub pictures: Signal<Arc<[Attached]>>,
 }
 
+impl PartialEq for Draft {
+  fn eq(&self, other: &Self) -> bool {
+    self.text.id() == other.text.id()
+  }
+}
+
 impl Draft {
-  fn is_empty(&self) -> bool {
+  pub fn new(text: String, pictures: Arc<[Attached]>) -> Self {
+    Self {
+      text: Signal::new(text),
+      pictures: Signal::new(pictures),
+    }
+  }
+
+  pub fn is_empty(&self) -> bool {
     self.text.with_untracked(String::is_empty) && self.pictures.with_untracked(|pictures| pictures.is_empty())
   }
+
+  pub fn begins_with(&self, text: &str, pictures: &[Attached]) {
+    if !text.trim().is_empty() {
+      self.text.update(|behind| {
+        *behind = match behind.trim().is_empty() {
+          true => text.to_owned(),
+          false => format!("{}\n\n{behind}", text.trim_end()),
+        };
+      });
+    }
+    if !pictures.is_empty() {
+      self
+        .pictures
+        .update(|behind| *behind = pictures.iter().chain(&**behind).cloned().collect());
+    }
+  }
+
+  pub fn begins_with_message(&self, message: Message) {
+    let pictures: Vec<Attached> = message.images.into_iter().map(Attached::from).collect();
+    self.begins_with(&message.text, &pictures);
+  }
+}
+
+pub struct Editing {
+  pub message: u64,
+  pub draft: Draft,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Attached {
   pub image: Image,
-  /// `None` if it was pasted.
+  /// `None` if it was pasted, or comes from a message.
   pub name: Option<String>,
+}
+
+impl From<Image> for Attached {
+  fn from(image: Image) -> Self {
+    Self { image, name: None }
+  }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -636,10 +702,8 @@ impl OpenChat {
       surroundings: Signal::new(None),
       chosen: Signal::new(None),
       chosen_mode: Signal::new(None),
-      draft: Draft {
-        text: Signal::new(String::new()),
-        pictures: Signal::new(Arc::default()),
-      },
+      draft: Draft::new(String::new(), Arc::default()),
+      editing: Signal::new(None),
       sending: Signal::new(false),
       refused: Signal::new(None),
       known,
@@ -647,6 +711,26 @@ impl OpenChat {
       keeping: Mutex::default(),
       own: Mutex::default(),
     }))
+  }
+
+  pub fn in_box(&self) -> Draft {
+    self.editing.with(|editing| self.draft_with(editing.as_deref()))
+  }
+
+  pub fn in_box_untracked(&self) -> Draft {
+    self
+      .editing
+      .with_untracked(|editing| self.draft_with(editing.as_deref()))
+  }
+
+  fn draft_with(&self, editing: Option<&Editing>) -> Draft {
+    editing.map_or(&self.draft, |editing| &editing.draft).clone()
+  }
+
+  pub fn line(&self, key: Key) -> Option<Arc<Line>> {
+    self
+      .lines
+      .with_untracked(|lines| lines.iter().find(|line| line.key == key).cloned())
   }
 
   pub fn goes_with(&self) -> Option<With> {

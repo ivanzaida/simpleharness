@@ -2,6 +2,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use simpleharness_link::agent::AccountUsage;
 use simpleharness_link::chat::{ChatId, Listed};
 use simpleharness_link::messages::{Messages, News, Refusal, Shown};
 use simpleharness_link::serve::{Untold, Window};
@@ -13,7 +14,7 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 
 use super::room::Parts;
 use super::rooms::Commands;
-use crate::conversation::{Chat, ChatError, ListNews, ListWatch};
+use crate::conversation::{Chat, ChatError, ListNews, ListWatch, Watch};
 
 const NEXT_TRY: Duration = Duration::from_secs(1);
 const REMEMBERED: usize = 100;
@@ -119,6 +120,7 @@ impl Windows {
       parts: self.parts.clone(),
       // Before the list is read, so that no change is missed.
       commands: self.commands.clone(),
+      usage: self.parts.usage.follow(),
       told: HashMap::new(),
     };
     let (chats, list) = self.parts.chats.watch().await?;
@@ -136,8 +138,9 @@ impl Windows {
     look: u64,
   ) -> Result<u64, Refusal> {
     let opened = self.parts.chats.chat(chat).await?;
-    let last = opened.newest();
-    let tell = tell_chat(window.clone(), opened, after, look, self.commands.clone());
+    let watch = opened.watch(after);
+    let last = watch.newest_when_made();
+    let tell = tell_chat(window.clone(), opened, watch, look, self.commands.clone());
     locked(&self.seat(window).looks).open(chat, look, tell);
     Ok(last)
   }
@@ -179,6 +182,7 @@ struct Overview {
   window: Window<Messages>,
   parts: Arc<Parts>,
   commands: watch::Receiver<Commands>,
+  usage: watch::Receiver<Vec<AccountUsage>>,
   told: HashMap<ChatId, u32>,
 }
 
@@ -193,6 +197,8 @@ impl Overview {
     let mut limits = self.parts.limits.follow();
     let now = limits.borrow_and_update().clone();
     self.say(News::Limits(now)).await?;
+    let now = self.usage.borrow_and_update().clone();
+    self.say(News::Usage(now)).await?;
     self.told = self.commands.borrow_and_update().running();
     let chats = chats.into_iter().map(|chat| self.shown(chat)).collect();
     self.say(News::Chats(chats)).await?;
@@ -209,6 +215,10 @@ impl Overview {
         Ok(()) = limits.changed() => {
           let now = limits.borrow_and_update().clone();
           self.say(News::Limits(now)).await?;
+        }
+        Ok(()) = self.usage.changed() => {
+          let now = self.usage.borrow_and_update().clone();
+          self.say(News::Usage(now)).await?;
         }
         Ok(()) = self.commands.changed() => self.tell_of_commands().await?,
         changed = list.next() => match changed {
@@ -275,11 +285,10 @@ impl Overview {
 async fn tell_chat(
   window: Window<Messages>,
   chat: Arc<Chat>,
-  after: u64,
+  mut watch: Watch,
   look: u64,
   mut commands: watch::Receiver<Commands>,
 ) -> Result<(), Untold> {
-  let mut watch = chat.watch(after);
   let mut changed = chat.changed_files();
   let chat = chat.id();
   let (mut told, mut told_files) = (None, None);

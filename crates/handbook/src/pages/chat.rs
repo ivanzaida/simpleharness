@@ -3,24 +3,30 @@ use std::sync::Arc;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::core::Signal;
+use lurq::layout::Alignment;
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
 use simpleharness_link::changes::Lines;
-use simpleharness_ui::chat::{begins, byline, changes_line, to_the_end, your_message};
+use simpleharness_ui::chat::{begins, byline, changes_line, goes_on_from, to_the_end, your_message};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::step::{Opens, State, Step, Word, step};
 use simpleharness_ui::theme::Space;
+use simpleharness_ui::under_message::{Act, Runs, Under, UnderMessage};
 
 use crate::pages::Page;
 use crate::show::{Shown, all, component, keeps};
 
 pub const PAGE: Page = Page::of("chat", "Chat", draw);
 
+const ALL: Dimension = Dimension::Pct(100.0);
 const COLUMN: f32 = 760.0;
 const BOX: f32 = 680.0;
 const NARROW: f32 = 360.0;
 const DONE: State = State::Done { after: None };
+const MINUTE: u64 = 60_000;
+const HOUR: u64 = 60 * MINUTE;
 const CSV: Lines = Lines { added: 1, removed: 1 };
 
 fn draw(ctx: &mut Ctx) -> Element {
@@ -48,6 +54,7 @@ fn draw(ctx: &mut Ctx) -> Element {
         ),
       )
       .within(COLUMN, "More than twenty lines", message("message-folded", &sailings())),
+    under_message(ctx),
     component("chat::byline")
       .state("With its model", byline("Codex", "GPT-6.3-Astra"))
       .state("Without", byline("Claude Code", "")),
@@ -57,11 +64,130 @@ fn draw(ctx: &mut Ctx) -> Element {
       "At rest",
       changes_line(&words, "changes", 2, Lines { added: 23, removed: 1 }, || {}),
     ),
+    goes_on(ctx),
     component("chat::to_the_end").state(
       "At rest",
       to_the_end(&words).id("to-the-end").on_click(|_| {}).mount(ctx),
     ),
   ])
+}
+
+fn goes_on(ctx: &mut Ctx) -> Shown {
+  let mut from = |id: &str, chat: &str, is_there: bool| {
+    let on_open = is_there.then(|| Arc::new(|| {}) as Arc<dyn Fn() + Send + Sync>);
+    goes_on_from(ctx, id, chat, on_open)
+  };
+  let long = "Last CSV row missing in the timetable of the winter ferries";
+  component("chat::goes_on_from")
+    .within(COLUMN, "At rest", from("goes-on", "Last CSV row missing", true))
+    .within(
+      COLUMN,
+      "The other chat was deleted",
+      from("goes-on-gone", "Last CSV row missing", false),
+    )
+    .within(NARROW, "In one with a long name", from("goes-on-long", long, true))
+}
+
+fn under_message(ctx: &mut Ctx) -> Shown {
+  let now = Clock::of(ctx).now();
+  let under = |id: &str, under: Under, past: u64, acts: Vec<Act>| UnderMessage {
+    id: id.into(),
+    under,
+    at: now - past,
+    acts,
+    is_shown: true,
+  };
+  let copies = |label: &str| Act::Copies {
+    label_read_out: label.into(),
+    text: "Run the tests and review the change.".into(),
+  };
+  let forks = |label: &str| {
+    Act::Runs(Runs {
+      id: "fork",
+      symbol: "split",
+      label: "New chat from here".into(),
+      label_read_out: label.into(),
+      why_not_now: None,
+      on_press: Arc::new(|| {}),
+    })
+  };
+  let edits = |label: &str, why_not_now: Option<&str>| {
+    Act::Runs(Runs {
+      id: "edit",
+      symbol: "pencil",
+      label: "Edit and send again".into(),
+      label_read_out: label.into(),
+      why_not_now: why_not_now.map(Arc::from),
+      on_press: Arc::new(|| {}),
+    })
+  };
+  let message = |why_not_now: Option<&str>| {
+    vec![
+      forks("New chat from here, before your message: Run the tests and review the change."),
+      edits(
+        "Edit your message and send it again: Run the tests and review the change.",
+        why_not_now,
+      ),
+      copies("Copy your message: Run the tests and review the change."),
+    ]
+  };
+  component("under_message::UnderMessage")
+    .within(
+      COLUMN,
+      "Under your message",
+      at_the_right(under("under-message", Under::YourMessage, 3 * MINUTE, message(None))),
+    )
+    .within(
+      COLUMN,
+      "Under a reply",
+      under(
+        "under-reply",
+        Under::Reply,
+        0,
+        vec![
+          copies("Copy the reply of Codex: Done."),
+          forks("New chat from here, after the reply of Codex: Done."),
+        ],
+      ),
+    )
+    .within(
+      COLUMN,
+      "Under pictures alone",
+      at_the_right(under(
+        "under-pictures",
+        Under::YourMessage,
+        5 * HOUR,
+        vec![forks("New chat from here"), edits("Edit and send again", None)],
+      )),
+    )
+    .within(
+      COLUMN,
+      "Under a reply without words",
+      under(
+        "under-steps",
+        Under::Reply,
+        60 * 24 * HOUR,
+        vec![forks("New chat from here")],
+      ),
+    )
+    .within(
+      COLUMN,
+      "Under your message while an agent works",
+      at_the_right(under(
+        "under-not-now",
+        Under::YourMessage,
+        MINUTE,
+        message(Some("Stop the agent first")),
+      )),
+    )
+    .within(
+      COLUMN,
+      "Not shown until the pointer or the focus is on it",
+      at_the_right(UnderMessage {
+        is_shown: false,
+        ..under("under-waits", Under::YourMessage, 24 * HOUR, message(None))
+      }),
+    )
 }
 
 fn sailings() -> String {
@@ -73,12 +199,16 @@ fn sailings() -> String {
   )
 }
 
+fn at_the_right(shows: impl Into<Element>) -> Column {
+  Column::new().width(ALL).align_items(Alignment::End).child(shows)
+}
+
 pub fn message(id: &str, text: &str) -> Element {
   let begins: (Arc<str>, Arc<str>, bool) = (id.into(), text.into(), false);
   keeps(begins, |_, kept| {
     let ((id, text, is_open), kept) = (kept.get(), kept.clone());
     let folds = move || kept.update(|(.., is_open)| *is_open = !*is_open);
-    your_message(&id, &text, is_open, Arc::new(folds))
+    at_the_right(your_message(&id, &text, is_open, Arc::new(folds))).into()
   })
 }
 

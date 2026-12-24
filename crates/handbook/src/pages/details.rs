@@ -1,4 +1,5 @@
 mod to_try;
+mod usage;
 
 use std::sync::Arc;
 
@@ -37,6 +38,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     environments(),
     changes(),
     contexts(),
+    usage::cards(now),
     helpers(now),
     tasks(now),
     servers(),
@@ -44,7 +46,7 @@ fn draw(ctx: &mut Ctx) -> Element {
 }
 
 fn nothing() -> OnPress {
-  Arc::new(|_| {})
+  Arc::new(|_, _| {})
 }
 
 fn environments() -> Shown {

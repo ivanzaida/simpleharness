@@ -30,6 +30,7 @@ use crate::support::scene::{
 };
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
+use crate::support::usage;
 use crate::support::world::World;
 
 const SIZE: (u32, u32) = (752, 900);
@@ -549,10 +550,10 @@ fn ends_name_the_account_where_the_agent_has_several() {
   };
   assert_eq!(
     says_after(TEAM, true, false),
-    "DeepSeek does not accept the key of the account Team"
+    "DeepSeek doesn’t accept the key of the account Team"
   );
   assert_eq!(says_after(TEAM, false, false), "The DeepSeek account Team has no key");
-  assert_eq!(says_after(TEAM, true, true), "DeepSeek does not accept the key");
+  assert_eq!(says_after(TEAM, true, true), "DeepSeek doesn’t accept the key");
 }
 
 #[test]
@@ -817,6 +818,54 @@ fn ends_a_limit_names_the_account_and_offers_the_next() {
     says(&screen, &end),
     "The Claude Code account Personal was at its limit. Try again"
   );
+}
+
+#[test]
+fn ends_a_limit_offers_no_account_whose_numbers_say_that_it_is_used_up() {
+  let numbers = |percent| {
+    usage::limits([
+      usage::five_hours(percent, "2026-03-12 16:40"),
+      usage::week(71, "2026-03-16 09:00"),
+    ])
+  };
+  let mut world = scene::world_with(ended(&of(&claude(), PERSONAL), at_limit(Some("2026-03-12 16:00"))));
+  world.quotas.insert(CLAUDE.to_owned(), numbers(98));
+  world.asks_for_usage(CLAUDE, true, now());
+  let stage = Stage::with(world);
+  let mut screen = page(&stage, SIZE);
+  comes_to(&mut screen, &["Try again with Work"]);
+  let renders = screen.renders(|screen| {
+    usage::says(&stage, CLAUDE, numbers(99));
+    let known = screen.desk.known.clone();
+    screen.until("it is said", |_| {
+      let said = known.usage_of(CLAUDE).and_then(|own| own.said);
+      said.is_some_and(|said| said.quota == numbers(99))
+    });
+    screen.settle();
+  });
+  assert!(renders.is_empty(), "it is a new number and nothing else: {renders:?}");
+  usage::says(&stage, CLAUDE, numbers(100));
+  comes_to(&mut screen, &["Try again with Codex"]);
+  usage::says(&stage, CLAUDE, usage::with_extra(numbers(100)));
+  comes_to(&mut screen, &["Try again with Work"]);
+}
+
+#[test]
+fn ends_without_money_offer_another_account_though_the_balance_is_known() {
+  let how = Ended::Failed(Failure {
+    kind: FailureKind::AtLimit { until: None },
+    told: told!("agent.out_of_money", agent = "DeepSeek").whole(),
+  });
+  let mut world = scene::world_with(ended(&deepseek_flash(), how));
+  world.limits.push(Limit {
+    until: None,
+    ..limit(DEEPSEEK, None, "2026-03-12 16:00")
+  });
+  world.quotas.insert(DEEPSEEK.to_owned(), usage::money(0));
+  world.asks_for_usage(DEEPSEEK, true, now());
+  let stage = Stage::with(world);
+  let mut screen = page(&stage, SIZE);
+  comes_to(&mut screen, &["Try again with Claude Code"]);
 }
 
 #[test]

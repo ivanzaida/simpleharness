@@ -1,14 +1,17 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use futures_util::future::BoxFuture;
-use simpleharness_core::agent::{Agent, AgentError, Browser, Model, Ran, Standing, Steps, Turn};
+use simpleharness_core::agent::{Agent, AgentError, Browser, Model, Ran, Source, Standing, Steps, Turn};
 use simpleharness_core::event::Step;
 use simpleharness_core::keys::Keys;
 use simpleharness_core::mcp::SignIn;
 use simpleharness_core::process::ProcessError;
 use simpleharness_core::settings::{Account, AgentKind, SettingsError, SettingsStore};
 use simpleharness_core::work::room::Agents;
+use simpleharness_link::agent::Quota;
 use simpleharness_link::told;
+use tokio::time::sleep;
 
 use super::keys::MemoryKeys;
 use super::models;
@@ -16,7 +19,7 @@ use super::place::{Memory, Place};
 use super::scene::{Scene, unique};
 use super::site::Site;
 use super::told::{Told, first_word, repeated};
-use super::words;
+use super::{usage, words};
 
 const WRONG: &str = "wrong";
 
@@ -170,6 +173,22 @@ impl Agent for Actor {
     })
   }
 
+  fn source_of_usage(&self) -> Source {
+    match &self.account.agent {
+      agent if !usage::is_told(agent) => Source::Nobody,
+      AgentKind::Api { .. } => Source::Server,
+      AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } => Source::Program,
+    }
+  }
+
+  fn usage(&self) -> BoxFuture<'_, Result<Option<Quota>, AgentError>> {
+    Box::pin(async {
+      // Long enough to see in the window that it is asked.
+      sleep(Duration::from_secs(1)).await;
+      self.check().map(|()| Some(usage::of(&self.account)))
+    })
+  }
+
   fn models(&self) -> BoxFuture<'_, Result<Vec<Model>, AgentError>> {
     Box::pin(async { self.check().map(|()| models::of(&self.account.agent)) })
   }
@@ -186,7 +205,7 @@ impl Agent for Actor {
         return Err(AgentError::Failed(told!("agent.has_no_sign_in")));
       }
       let server = self.site.account(&self.account.id);
-      let sign_in = SignIn::new(server, None, Arc::new(MemoryKeys::default()));
+      let sign_in = SignIn::new(self.account.agent.name(), server, None, Arc::new(MemoryKeys::default()));
       let done = sign_in.begin(None, &self.browser).await;
       done.map_err(|error| AgentError::Failed(error.told()))?;
       let kept = self.place.sign_in(&self.account.id);

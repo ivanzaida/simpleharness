@@ -302,12 +302,13 @@ impl Call {
   }
 
   fn opens(&self, state: State) -> Opens {
-    let sent = || {
+    let sent_and = |back| {
       Opens::Sent(Sent {
         sent: self.arguments.clone(),
-        back: self.answer(),
+        back,
       })
     };
+    let sent = || sent_and(self.answer());
     match (&*self.tool, state) {
       ("run_command", _) => self.opens_output(state),
       ("delegate", _) if self.handed.is_some() => {
@@ -328,6 +329,7 @@ impl Call {
       ("read_file", State::Done { .. }) => {
         text(&self.arguments, "path").map_or_else(sent, |path| Opens::Pane(Pane::File { path: path.to_owned() }))
       }
+      ("web_fetch" | "web_search", State::Done { .. }) => sent_and(self.answer_without_frame()),
       (_, State::Running { .. }) if !self.takes_time() || self.is("delegate") => Opens::Nothing,
       _ => sent(),
     }
@@ -369,12 +371,12 @@ impl Call {
 
   fn answer_without_advice(&self) -> Option<Arc<ToolAnswer>> {
     let (_, back) = self.back.as_ref()?;
-    let printed = ToolAnswer {
-      text: Ran::printed(&back.answer.text)?.to_owned(),
-      images: Vec::new(),
-      failed: back.answer.failed,
-    };
-    Some(Arc::new(printed))
+    only(Ran::printed(&back.answer.text)?, &back.answer)
+  }
+
+  fn answer_without_frame(&self) -> Option<Arc<ToolAnswer>> {
+    let (_, back) = self.back.as_ref()?;
+    in_frame(&back.answer.text).map_or_else(|| self.answer(), |text| only(text, &back.answer))
   }
 }
 
@@ -414,6 +416,25 @@ impl Stands {
       form: Form::Did,
     }
   }
+}
+
+fn only(text: &str, of: &ToolAnswer) -> Option<Arc<ToolAnswer>> {
+  Some(Arc::new(ToolAnswer {
+    text: text.to_owned(),
+    images: Vec::new(),
+    failed: of.failed,
+  }))
+}
+
+/// The runner puts what comes from the web between two lines with a code that nobody there could know, and tells the agent
+/// around them what to make of it.
+fn in_frame(answer: &str) -> Option<&str> {
+  let (before, rest) = answer.split_once(" begins -----\n")?;
+  let (_, code) = before.rsplit_once("\n\n----- ")?;
+  let (inside, _) = rest.rsplit_once(&format!("\n----- {code} ends -----"))?;
+  before
+    .starts_with(&format!("What stands between the two lines with {code} "))
+    .then_some(inside)
 }
 
 pub fn edited_alone(files: &[Edited]) -> Step {

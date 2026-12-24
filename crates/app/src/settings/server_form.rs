@@ -18,6 +18,7 @@ use simpleharness_ui::controls::{CODE, field, main, quiet, segments, working};
 use simpleharness_ui::dialog::{buttons, dialog, refused, says};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::name_value::{self, NameAndValue, Pair, Press, Secret, Value, line, more};
+use simpleharness_ui::servers::what_it_said;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
 
@@ -215,9 +216,9 @@ impl ServerForm {
       (Runs::Here, words.t("server_form.here")),
     ];
     let form = self.form.clone();
-    let (is_busy, keys) = (shown.is_busy, self.desk.keys.clone());
+    let (is_busy, control) = (shown.is_busy, self.desk.keys.presses().control("server-runs"));
     let on_change = move |chosen: &Runs| {
-      if !is_busy && keys.presses().hears("server-runs") {
+      if !is_busy && control.hears() {
         form.moves(*chosen);
       }
     };
@@ -256,6 +257,12 @@ impl ServerForm {
       Some(&note),
       |command| command.state(CODE, true).id("server-command"),
     );
+    let printed = self.trying.printed.get();
+    let command = Column::new()
+      .key("command")
+      .spacing(Space::Md)
+      .child(command)
+      .with_children(printed.map(|printed| what_it_said(words, "server-printed", printed)));
     let (label, note) = (words.t("server_form.folder"), words.t("server_form.folder_note"));
     let hint = words.t("server_form.folder_hint");
     let folder = shown.line(
@@ -266,7 +273,7 @@ impl ServerForm {
       Some(&note),
       |folder| folder.placeholder(&hint).id("server-folder"),
     );
-    vec![command, folder, self.pairs(shown)]
+    vec![command.into(), folder, self.pairs(shown)]
   }
 
   fn pairs(&self, shown: &Shown) -> Element {
@@ -284,7 +291,8 @@ impl ServerForm {
         words.t("server_form.add_variable"),
       ),
     };
-    let (adds, button, keys) = (pairs.clone(), pairs.adds.clone(), self.desk.keys.clone());
+    let (adds, button) = (pairs.clone(), pairs.adds.clone());
+    let control = self.desk.keys.presses().control(id);
     let all = pairs.all.get();
     let list = name_value::Pairs {
       id: id.into(),
@@ -295,7 +303,7 @@ impl ServerForm {
       is_busy: shown.is_busy,
       adds: button,
       on_add: Arc::new(move || {
-        if keys.presses().hears(id) {
+        if control.hears() {
           adds.add();
         }
       }),
@@ -314,9 +322,9 @@ impl ServerForm {
     let label = words.t("server_form.more");
     let turns = {
       let (shows_more, leads) = (self.shows_more.clone(), self.leads_to_more.clone());
-      let keys = self.desk.keys.clone();
+      let control = self.desk.keys.presses().control("server-more");
       move || {
-        if keys.presses().hears("server-more") {
+        if control.hears() {
           leads.store(!is_open, Ordering::Relaxed);
           shows_more.set(!is_open);
         }

@@ -18,11 +18,11 @@ const HOUR: u64 = 60 * MINUTE;
 const DAY: u64 = 24 * HOUR;
 
 /// In another language a day has another form after "on" than after "until", so it is no place in the text.
-struct Until {
-  today: &'static str,
-  tomorrow: &'static str,
-  from_monday: [&'static str; 7],
-  later: &'static str,
+pub(crate) struct Until {
+  pub today: &'static str,
+  pub tomorrow: &'static str,
+  pub from_monday: [&'static str; 7],
+  pub later: &'static str,
 }
 
 const BACK: Until = Until {
@@ -55,7 +55,7 @@ const UNTIL: Until = Until {
   later: "words.until.later",
 };
 
-const MONTHS: [&str; 12] = [
+pub(crate) const MONTHS: [&str; 12] = [
   "words.months.january",
   "words.months.february",
   "words.months.march",
@@ -74,19 +74,30 @@ const MONTHS: [&str; 12] = [
 /// letter. `written_out` leaves none in what a stranger has said.
 const QUOTE: char = '\0';
 
-impl Words {
-  pub fn ago(&self, at: u64, now: u64) -> Arc<str> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ago(Option<(u64, &'static str)>);
+
+impl Ago {
+  pub fn of(at: u64, now: u64) -> Self {
     let past = now.saturating_sub(at);
-    let (many, unit) = match past {
-      _ if past < MINUTE => return self.t("words.ago.now"),
+    Self(Some(match past {
+      _ if past < MINUTE => return Self(None),
       _ if past < HOUR => (past / MINUTE, "words.ago.minutes"),
       _ if past < DAY => (past / HOUR, "words.ago.hours"),
       _ if past < 7 * DAY => (past / DAY, "words.ago.days"),
       _ if past < 60 * DAY => (past / (7 * DAY), "words.ago.weeks"),
       _ if past < 365 * DAY => (past / (30 * DAY), "words.ago.months"),
       _ => (past / (365 * DAY), "words.ago.years"),
-    };
-    self.t_count(unit, whole(many))
+    }))
+  }
+}
+
+impl Words {
+  pub fn ago(&self, ago: Ago) -> Arc<str> {
+    match ago.0 {
+      None => self.t("words.ago.now"),
+      Some((many, unit)) => self.t_count(unit, whole(many)),
+    }
   }
 
   pub fn took(&self, millis: u64) -> Arc<str> {
@@ -118,7 +129,7 @@ impl Words {
     self.over(&UNTIL, until, now, zone)
   }
 
-  fn over(&self, says: &Until, until: u64, now: u64, zone: &TimeZone) -> Arc<str> {
+  pub(crate) fn over(&self, says: &Until, until: u64, now: u64, zone: &TimeZone) -> Arc<str> {
     let (until, now) = (local(until, zone), local(now, zone));
     let time = until.strftime("%H:%M").to_string();
     let key = match (until.date() - now.date()).get_days() {
@@ -247,11 +258,11 @@ impl Words {
   }
 }
 
-fn whole(number: u64) -> usize {
+pub(crate) fn whole(number: u64) -> usize {
   usize::try_from(number).unwrap_or(usize::MAX)
 }
 
-fn local(millis: u64, zone: &TimeZone) -> ZonedDateTime {
+pub(crate) fn local(millis: u64, zone: &TimeZone) -> ZonedDateTime {
   let millis = i64::try_from(millis).unwrap_or(i64::MAX);
   Timestamp::from_millisecond(millis)
     .unwrap_or(Timestamp::MAX)
@@ -278,6 +289,11 @@ fn rounded(number: u64, unit: u64) -> (u64, u64) {
     (units, tenths) if units < 10 && tenths > 0 => (units, tenths),
     _ => (rounded(unit), 0),
   }
+}
+
+pub fn in_lines(text: &str) -> String {
+  let lines: Vec<_> = text.trim_end().lines().map(written_out).collect();
+  lines.join("\n")
 }
 
 pub fn in_one_line(text: &str) -> String {

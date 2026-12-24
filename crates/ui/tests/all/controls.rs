@@ -4,15 +4,15 @@ use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::{KeyboardEvent, MouseEvent};
+use lurq::app::events::{KeyboardEvent, MouseButton, MouseEvent};
 use lurq::app::theme::MotionDuration;
 use lurq::components::{self, Column, Row, ScrollHorizontal, Text};
 use lurq::core::{ElementRect, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::render_list::GlyphCmd;
-use lurq::node::Element;
 use lurq::node::color::Color;
 use lurq::node::dimension::Dimension;
+use lurq::node::{CursorIcon, Element};
 use lurq::ui::{Button, ButtonSize};
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::{
@@ -134,6 +134,11 @@ impl Paper {
       fades: list.layers.iter().map(|layer| layer.opacity).collect(),
       inks: inks.collect(),
     }
+  }
+
+  pub fn lines(&self) -> Vec<ElementRect> {
+    let rects = self.read().rects.into_iter();
+    rects.filter(|rect| rect.line > 0.0).map(|rect| rect.at).collect()
   }
 
   pub fn shades_of(&self, theme: Theme) -> Vec<Shade> {
@@ -890,6 +895,39 @@ fn controls_fields_begin_where_the_drawing_has_it() {
 }
 
 #[test]
+fn controls_symbol_of_a_field_shows_the_arrow_and_leads_to_the_text() {
+  type Draws = fn(&Signal<String>) -> Element;
+  let search: Draws = |text| input("Search", text).icon("search").id("field").into();
+  let key: Draws = |text| secret("Key", text).id("field").into();
+  for (draws, from_the_end) in [(search, false), (key, true)] {
+    let text = Signal::new("abc".to_owned());
+    let own = text.clone();
+    let mut screen = alone(move || {
+      let other = quiet("Other").id("other");
+      Column::new().width(300.0).child(draws(&own)).child(other)
+    });
+    let bounds = screen.bounds("field");
+    let symbol = match from_the_end {
+      true => bounds.x + bounds.width - 19.0,
+      false => bounds.x + 19.0,
+    };
+    let y = bounds.center().1;
+    screen.hover_at(symbol, y);
+    assert_eq!(screen.cursor(), CursorIcon::Default);
+    screen.hover_at(bounds.center().0, y);
+    assert_eq!(screen.cursor(), CursorIcon::Text);
+
+    screen.click("other");
+    screen.click_at(symbol, y, MouseButton::Left, 1);
+    assert_eq!(screen.focus().as_deref(), Some("field"));
+    screen.drag((symbol, y), (symbol, y + 200.0));
+    assert_eq!(screen.focus().as_deref(), Some("field"), "no click has given it back");
+    screen.write("d");
+    assert_eq!(text.get_untracked().len(), 4);
+  }
+}
+
+#[test]
 fn controls_fields_only_for_reading_can_be_copied_and_not_changed() {
   let text = Signal::new("Sentry".to_owned());
   let own = text.clone();
@@ -1110,6 +1148,44 @@ fn controls_a_refused_name_says_why_below_it() {
       }
     }
   }
+}
+
+#[test]
+fn controls_a_press_on_why_a_name_is_refused_is_heard_by_nothing_else() {
+  let heard = Arc::<Mutex<Vec<&str>>>::default();
+  let hears = {
+    let heard = heard.clone();
+    move |who| {
+      let heard = heard.clone();
+      move |_: MouseEvent| heard.lock().unwrap().push(who)
+    }
+  };
+  let mut screen = alone(move || {
+    let field = Column::new()
+      .on_click(hears("the row that is named"))
+      .on_mouse_down(hears("a press on the row that is named"))
+      .child(rename("Last CSV row missing", Some("The disk is full."), false));
+    let under = components::Button::empty()
+      .id("under")
+      .size(320.0, 100.0)
+      .on_click(hears("what is under it"))
+      .on_mouse_down(hears("a press on what is under it"));
+    Column::new().child(field).child(under)
+  });
+  let under = screen.bounds("under");
+  let beside_its_text = (under.x + 6.0, under.y + 8.0);
+  for note in [beside_its_text, (under.x + 40.0, under.y + 22.0)] {
+    for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+      screen.click_at(note.0, note.1, button, 1);
+      screen.settle();
+      assert_eq!(*heard.lock().unwrap(), [""; 0], "{button:?} at {note:?}");
+    }
+  }
+  screen.click_at(under.x + 6.0, under.y + 80.0, MouseButton::Left, 1);
+  assert_eq!(
+    *heard.lock().unwrap(),
+    ["a press on what is under it", "what is under it"]
+  );
 }
 
 #[test]

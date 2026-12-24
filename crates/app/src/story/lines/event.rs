@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{Begun, Entry, Picture, Reply, What};
+use simpleharness_link::chat::{Begun, ChatId, Entry, Picture, Reply, What};
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, ToolAnswer};
 
 use crate::story::{Asked, Unanswered};
@@ -50,6 +50,10 @@ pub enum News {
     reply: Arc<Reply>,
   },
   Withdrawn(u64),
+  GoesOnFrom {
+    chat: ChatId,
+    title: String,
+  },
 }
 
 pub struct Called {
@@ -106,6 +110,7 @@ impl From<Entry> for Event {
       }
       What::Withdrawn { question } => (None, News::Withdrawn(question)),
       What::Ended(how) => (None, News::Ended(how)),
+      What::GoesOnFrom { chat, title } => (None, News::GoesOnFrom { chat, title }),
     };
     Self {
       number,

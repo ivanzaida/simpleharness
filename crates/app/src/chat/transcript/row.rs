@@ -9,13 +9,17 @@ use lurq::layout::Alignment;
 use lurq::node::Element;
 use simpleharness_link::chat::Begun;
 use simpleharness_link::visible::written_out;
-use simpleharness_ui::chat::{FIRST_LINES, MOST_LINES, byline};
+use simpleharness_ui::chat::{FIRST_LINES, MOST_LINES, SOON_REMOVED, byline};
 use simpleharness_ui::picture::Whose;
 use simpleharness_ui::reply::{Pressed, Reply};
 use simpleharness_ui::theme::Space;
+use simpleharness_ui::under_message::LEFT_OF_WORDS;
 
+use super::acts::Standing;
+use super::goes_on::{GoesOn, GoesOnProps};
 use super::lines::Item;
 use super::reading::Reading;
+use super::under::{Part, Pointed, ROW_BELOW, Under, UnderRow};
 use super::yours::{Yours, YoursProps};
 use super::{ALL, TranscriptProps};
 use crate::chat::answers::{AnswersLine, AnswersLineProps};
@@ -38,20 +42,21 @@ const PICTURES: f32 = 120.0;
 
 pub type OnPress = Arc<dyn Fn(Pressed) + Send + Sync>;
 
-pub fn stands(helper: Option<u32>, above: Space, said: impl Into<Element>) -> Column {
-  let (beside, widest) = match helper {
-    None => (BESIDE, Some(WIDEST)),
-    Some(_) => (Space::Md.px(), None),
-  };
-  // The edge of a step that has the focus stands outside of it.
-  let mut column = Column::new()
-    .width(ALL)
-    .overflow_visible()
-    .padding_top(above)
-    .child(said);
-  if let Some(widest) = widest {
-    column = column.max_width(widest);
+pub fn stands(helper: Option<u32>, above: f32, said: impl Into<Element>) -> Column {
+  around(helper, column(helper, above).child(said))
+}
+
+/// The edge of a step that has the focus stands outside of it.
+fn column(helper: Option<u32>, above: f32) -> Column {
+  let column = Column::new().width(ALL).overflow_visible().padding_top(above);
+  match helper {
+    None => column.max_width(WIDEST),
+    Some(_) => column,
   }
+}
+
+fn around(helper: Option<u32>, column: Column) -> Column {
+  let beside = helper.map_or(BESIDE, |_| Space::Md.px());
   Column::new()
     .width(ALL)
     .overflow_visible()
@@ -67,17 +72,18 @@ pub fn about(says: &Says) -> f32 {
   };
   let rows = |text: &str| lines(text) as f32 * ROW;
   match says {
-    Says::You { text, pictures } => {
+    Says::You { text, pictures, .. } => {
       let pictures = if pictures.is_empty() { 0.0 } else { PICTURES };
       let lines = match lines(text) {
         lines if lines > MOST_LINES as usize => FIRST_LINES as usize + 1,
         lines => lines,
       };
-      pictures + lines as f32 * ROW + 2.0 * Space::Sm.px()
+      pictures + lines as f32 * ROW + 2.0 * Space::Sm.px() + ROW_BELOW
     }
     Says::Task(text) => rows(text) + 2.0 * Space::Md.px(),
     Says::Text(text) => rows(text),
-    Says::Agent(_) | Says::Step(_) | Says::Plan(_) | Says::Answers(_) | Says::Unanswered(_) | Says::End(_) => ROW,
+    Says::Agent { .. } | Says::Step(_) | Says::Plan(_) | Says::Answers(_) | Says::Unanswered(_) | Says::End(_) => ROW,
+    Says::GoesOnFrom { .. } => ROW + Space::Sm.px(),
   }
 }
 
@@ -104,6 +110,9 @@ pub struct LineRow {
   key: Option<Key>,
   reading: Reading,
   element: Arc<ElementRef>,
+  pointed: Pointed,
+  part: Option<Part>,
+  goes_with_the_edited: Option<Memo<bool>>,
 }
 
 impl Component for LineRow {
@@ -123,9 +132,16 @@ impl Component for LineRow {
     }
     let was_at = AtomicUsize::new(match item {
       Item::Line { at, .. } => at,
-      Item::Bottom(_) => 0,
+      Item::Under(_) | Item::Bottom(_) => 0,
     });
+    let standing = Standing::of(ctx);
+    let stands_at = match &item {
+      Item::Under(under) => Some(under.head.key),
+      Item::Line { .. } | Item::Bottom(_) => key,
+    };
+    let goes_with_the_edited = stands_at.map(|key| standing.goes_with_the_edited(ctx, key));
     let line = ctx.memo(move || {
+      key?;
       let lines = of.lines();
       let is_it = |line: &&Arc<Line>| Some(line.key) == key;
       let at = was_at.load(Ordering::Relaxed);
@@ -142,20 +158,56 @@ impl Component for LineRow {
       key,
       reading,
       element,
+      pointed: Pointed::of(ctx),
+      part: item.part(),
+      goes_with_the_edited,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let props = ctx.props::<RowProps>().clone();
-    let above = match props.item {
-      Item::Line { above, .. } => above,
-      Item::Bottom(space) => return Column::new().width(ALL).height(space.px()),
+    let is_dimmed = self.goes_with_the_edited.as_ref().is_some_and(Memo::get);
+    let dims = |row: Column| if is_dimmed { row.opacity(SOON_REMOVED) } else { row };
+    let above = match &props.item {
+      Item::Line { above, .. } => *above,
+      Item::Under(under) => {
+        let row = Column::new()
+          .width(ALL)
+          .max_width(WIDEST + LEFT_OF_WORDS)
+          .padding_top(Space::Sm)
+          .child(ctx.mount_keyed::<UnderRow>("under", under.clone()));
+        let row = Column::new()
+          .width(ALL)
+          .align_items(Alignment::Center)
+          .padding_left(BESIDE - LEFT_OF_WORDS)
+          .padding_right(BESIDE)
+          .child(self.watched(row));
+        return dims(row);
+      }
+      Item::Bottom(height) => return Column::new().width(ALL).height(*height),
     };
     let Some(line) = self.line.get() else {
       return Column::new();
     };
     let said = self.said(ctx, &props, &line);
-    stands(props.of.helper, above, said).ref_element((*self.element).clone())
+    let column = column(props.of.helper, above);
+    let column = match Under::message(&line) {
+      Some(under) => {
+        let under = self.part.map(|_| ctx.mount_keyed::<UnderRow>("under", under));
+        let block = Column::new()
+          .align_items(Alignment::End)
+          .spacing(Space::Sm)
+          .child(said)
+          .with_children(under);
+        column.align_items(Alignment::End).child(self.watched(block))
+      }
+      // The space above a reply is not a part of it, as that between its lines is.
+      None if matches!(line.says, Says::Agent { .. }) => {
+        column.child(self.watched(Column::new().width(ALL).child(said)))
+      }
+      None => self.watched(column.child(said)),
+    };
+    dims(around(props.of.helper, column)).ref_element((*self.element).clone())
   }
 
   fn after_layout(&self) {
@@ -165,13 +217,26 @@ impl Component for LineRow {
       self.reading.measured(key, self.element.height());
     }
   }
+
+  fn on_unmounted(&self) {
+    if let Some(part) = self.part {
+      self.pointed.is_gone(part);
+    }
+  }
 }
 
 impl LineRow {
+  fn watched(&self, column: Column) -> Column {
+    match self.part {
+      Some(part) => self.pointed.watches(column, part),
+      None => column,
+    }
+  }
+
   fn said(&self, ctx: &mut Ctx, props: &RowProps, line: &Arc<Line>) -> Element {
     let (chat, key) = (props.of.chat.clone(), line.key);
     match &line.says {
-      Says::You { text, pictures } => {
+      Says::You { text, pictures, .. } => {
         let pictures = (!pictures.is_empty()).then(|| small(&chat, &format!("message-{key}"), pictures, Whose::Yours));
         // Without words an empty bubble would stand there.
         let message = (!text.is_empty()).then(|| {
@@ -179,13 +244,13 @@ impl LineRow {
           ctx.mount_keyed::<Yours>("yours", YoursProps { chat, key, text })
         });
         Column::new()
-          .width(ALL)
+          .align_items(Alignment::End)
           .spacing(Space::Sm)
           .with_children(pictures)
           .with_children(message)
           .into()
       }
-      Says::Agent(by) => ctx.mount_keyed::<Byline>("agent", BylineProps { by: by.clone() }),
+      Says::Agent { by, .. } => ctx.mount_keyed::<Byline>("agent", BylineProps { by: by.clone() }),
       Says::Task(text) => {
         // It is said once, together with the task.
         let from = chat.helpers.with_untracked(|helpers| {
@@ -224,6 +289,10 @@ impl LineRow {
       Says::End(end) => {
         let end = end.clone();
         ctx.mount_keyed::<EndLine>("end", EndLineProps { chat, key, end })
+      }
+      Says::GoesOnFrom { chat: from, title } => {
+        let (from, title_then) = (*from, title.clone());
+        ctx.mount_keyed::<GoesOn>("goes-on", GoesOnProps { key, from, title_then })
       }
     }
   }

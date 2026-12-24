@@ -10,7 +10,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use simpleharness_link::changes::Lines;
-use simpleharness_link::chat::{Begun, Next, Picture, Question};
+use simpleharness_link::chat::{Begun, ChatId, Next, Picture, Question};
 use simpleharness_link::question::Who;
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::{Ended, ToolAnswer};
@@ -85,8 +85,17 @@ pub struct Line {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Says {
-  You { text: String, pictures: Arc<[Picture]> },
-  Agent(Begun),
+  You {
+    text: String,
+    pictures: Arc<[Picture]>,
+    /// In milliseconds since 1970, like `ended`.
+    at: u64,
+  },
+  Agent {
+    by: Begun,
+    /// `None` while its turn goes on, and also once the runner is gone, for its end is told later.
+    ended: Option<u64>,
+  },
   Task(String),
   Text(String),
   Step(Step),
@@ -94,6 +103,10 @@ pub enum Says {
   Answers(Answers),
   Unanswered(Unanswered),
   End(End),
+  GoesOnFrom {
+    chat: ChatId,
+    title: String,
+  },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -11,6 +11,7 @@ use simpleharness_link::told;
 use simpleharness_link::told::{Told, Value};
 use simpleharness_ui::i18n::{self, Texts, Words};
 use simpleharness_ui::screen::{self, time};
+use simpleharness_ui::words::Ago;
 use simpleharness_ui::{theme, words};
 
 const SECOND: u64 = 1000;
@@ -96,10 +97,10 @@ fn words_how_long_ago_something_was() {
     (365 * DAY, "1y"),
     (800 * DAY, "2y"),
   ] {
-    assert_eq!(&*says.ago(now - past, now), said, "{past}");
+    assert_eq!(&*says.ago(Ago::of(now - past, now)), said, "{past}");
   }
   // The clock of the runner's computer can be ahead of ours.
-  assert_eq!(&*says.ago(now + HOUR, now), "now");
+  assert_eq!(&*says.ago(Ago::of(now + HOUR, now)), "now");
 }
 
 #[test]
@@ -286,7 +287,7 @@ fn words_what_is_called_by_a_name() {
 fn words_of_another_language() {
   let says = ukrainian();
   let (now, zone) = (screen::now(), screen::zone());
-  assert_eq!(&*says.ago(now - 5 * MINUTE, now), "5 хв");
+  assert_eq!(&*says.ago(Ago::of(now - 5 * MINUTE, now)), "5 хв");
   assert_eq!(&*says.took(2 * HOUR + MINUTE), "2 години і 1 хвилина");
   assert_eq!(&*says.took(5 * HOUR + 21 * MINUTE), "5 годин і 21 хвилина");
   let monday = time("2026-03-16 09:00");

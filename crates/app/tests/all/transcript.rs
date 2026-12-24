@@ -5,11 +5,14 @@ use std::time::Duration;
 use lurq::app::ctx::Ctx;
 use lurq::node::Element;
 use serde_json::json;
+use simpleharness::chat::transcript::reading::Reading;
 use simpleharness::chat::transcript::{Transcript, TranscriptProps};
 use simpleharness::known::OpenChat;
 use simpleharness::place::{Dialog, Pane, Place};
+use simpleharness::story::Key;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::{Edited, How, Lines};
+use simpleharness_link::chat::What;
 use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::task::{Printed, Task, TaskState};
 use simpleharness_link::turn::{Ended, Step, ToolAnswer};
@@ -20,6 +23,7 @@ use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
 const TEN_LINES: f32 = 196.0;
+const ROW_AND_REST_BELOW: f32 = 8.0 + 24.0 + 8.0;
 
 fn with(chat: Conversation) -> Stage {
   Stage::with(scene::world_with(chat))
@@ -171,6 +175,23 @@ fn transcript_shows_an_agent_at_work_and_what_its_helper_is_at() {
 }
 
 #[test]
+fn transcript_says_which_chat_this_one_goes_on_from() {
+  let mut chat = ended(begun("Why?"));
+  for title in ["Ferry \u{202e}times", ""] {
+    let title = title.to_owned();
+    chat.add(What::GoesOnFrom { chat: 99, title });
+  }
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits("Goes on from");
+  let lines = screen.ids("goes-on-");
+  let named: Vec<String> = lines.iter().map(|id| screen.label(id)).collect();
+  assert_eq!(named, [r"Goes on from Ferry \u{202E}times", "Goes on from New chat"]);
+  assert!(!screen.texts().contains('\u{202e}'));
+}
+
+#[test]
 fn transcript_has_the_width_of_the_drawing_and_gets_narrower() {
   let stage = with(scene::csv(Far::Passed));
   let mut screen = Screen::on(&stage);
@@ -286,7 +307,7 @@ fn transcript_leaves_a_step_that_is_opened_where_it_is() {
   let output = screen.bounds(&format!("{last}-output"));
   assert_eq!(
     output.y + output.height,
-    end(&mut screen) - 16.0,
+    end(&mut screen) - ROW_AND_REST_BELOW,
     "what is opened is seen"
   );
   assert!(!screen.is_there("lines-end"));
@@ -365,6 +386,10 @@ fn transcript_opens_a_step_with_the_keyboard() {
   let passed = step(&mut screen, "cargo test");
   screen.click("lines");
   assert_eq!(screen.focus().as_deref(), Some("lines"));
+  for button in ["fork", "edit", "copy"] {
+    screen.key("Tab");
+    assert_eq!(screen.focus(), Some(format!("under-1-{button}")));
+  }
   screen.key("Tab");
   assert_eq!(screen.focus(), Some(passed.clone()));
   screen.settle();
@@ -871,7 +896,11 @@ fn transcript_stays_at_the_end_while_more_comes() {
       screen.settle();
       let last = reply(&mut screen, &format!("Answer {more},"));
       let last = screen.bounds(&last);
-      assert_eq!(last.y + last.height, end(&mut screen) - 16.0, "after {more} answers");
+      assert_eq!(
+        last.y + last.height,
+        end(&mut screen) - ROW_AND_REST_BELOW,
+        "after {more} answers"
+      );
     }
   }
   assert!(!screen.is_there("lines-end"));
@@ -881,7 +910,7 @@ fn transcript_stays_at_the_end_while_more_comes() {
   let last = screen.bounds(&last);
   assert_eq!(
     last.y + last.height,
-    end(&mut screen) - 16.0,
+    end(&mut screen) - ROW_AND_REST_BELOW,
     "what an agent asks takes from the lines"
   );
 
@@ -908,7 +937,7 @@ fn transcript_stays_at_the_end_while_more_comes() {
   screen.settle();
   let last = reply(&mut screen, "A long answer.");
   let last = screen.bounds(&last);
-  assert_eq!(last.y + last.height, end(&mut screen) - 16.0);
+  assert_eq!(last.y + last.height, end(&mut screen) - ROW_AND_REST_BELOW);
   assert!(!screen.is_there("lines-end"));
   assert_eq!(screen.focus().as_deref(), Some("lines"));
 }
@@ -1033,6 +1062,44 @@ fn transcript_of_five_thousand_lines_builds_only_those_in_view() {
   assert!(built < 40, "{built} answers are built");
 }
 
+#[test]
+fn transcript_of_five_thousand_lines_opens_at_its_end_and_is_found_again_in_its_middle() {
+  let stage = with(long(1700));
+  let mut screen = Screen::on(&stage);
+  screen.hold_still();
+  screen.open(CSV);
+  let last = reply(&mut screen, "Answer 1700,");
+  let opened = screen.bounds(&last);
+  assert_eq!(opened.y + opened.height, end(&mut screen) - ROW_AND_REST_BELOW);
+  let before = reply(&mut screen, "Answer 1699,");
+  let apart = opened.y - screen.bounds(&before).y;
+  let reading = shown(&screen).own::<Reading>(Key::Entry(0)).get_untracked();
+  let guessed = reading.scrolled().scroll.content_height() / 1700.0;
+  assert!((guessed - apart).abs() < 4.0, "{guessed} for {apart}");
+  screen.settle();
+  assert_eq!(screen.bounds(&last), opened);
+
+  screen.scroll("lines", -100_000.0);
+  screen.settle();
+  screen.click("lines");
+  for _ in 0..5 {
+    screen.key("PageDown");
+    screen.settle();
+  }
+  let seen: Vec<_> = all(&screen, "reply-")
+    .into_iter()
+    .filter(|id| screen.in_view(id))
+    .collect();
+  let stood: Vec<_> = seen.iter().map(|id| screen.bounds(id)).collect();
+  assert!(!stood.is_empty() && screen.is_there("lines-end"));
+  screen.open(ROUTES);
+  screen.settle();
+  screen.open(CSV);
+  screen.settle();
+  let stands: Vec<_> = seen.iter().map(|id| screen.bounds(id)).collect();
+  assert_eq!(stands, stood);
+}
+
 fn tops_and_ends_of_answers(screen: &mut Screen<'_>) -> BTreeMap<usize, (f32, f32)> {
   let mut answers = BTreeMap::new();
   for id in all(screen, "reply-") {
@@ -1140,7 +1207,11 @@ fn transcript_leaves_the_end_and_follows_it_again_with_the_wheel_held_down() {
   }
   let last = reply(&mut screen, "One more line");
   let last = screen.bounds(&last);
-  assert_eq!(last.y + last.height, end(&mut screen) - 16.0, "it is followed again");
+  assert_eq!(
+    last.y + last.height,
+    end(&mut screen) - ROW_AND_REST_BELOW,
+    "it is followed again"
+  );
 }
 
 #[test]
@@ -1323,6 +1394,69 @@ fn transcript_holds_the_end_of_a_text_back_only_while_it_grows() {
 }
 
 #[test]
+fn transcript_reads_a_reply_as_the_model_has_meant_it() {
+  let tools = "Here’s the full tool list for this environment:
+
+**Files & workspace**
+1. `read_file` — read a file, or a part of it
+2. `list_files` — list a folder
+  - its files
+  - the folders in it
+
+**Shell & tasks**
+3. `run_command` — run a command
+4. `task_output` — read what a command printed
+---
+**Not yet:**two of them wait for you.
+Tool | Needs
+---|---
+`web_search` | a search account
+`ask_user` | an answer";
+  let mut chat = empty();
+  chat.said("Which tools do you have?");
+  chat.begins(&scene::deepseek_flash());
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  for word in tools.split_inclusive(' ') {
+    stage.chat(CSV, |chat| chat.text(word));
+    screen.settle();
+  }
+  stage.chat(CSV, |chat| chat.ends(Ended::Done));
+  let answer = reply(&mut screen, "an answer");
+  screen.settle();
+  screen.picture("transcript-as-the-models-write");
+  screen.click("under-2-copy");
+  assert_eq!(screen.copied().as_deref(), Some(tools));
+
+  let shown = screen.bounds(&answer);
+  screen.drag(
+    (shown.x + 1.0, shown.y + 1.0),
+    (shown.x + shown.width - 1.0, shown.y + shown.height - 1.0),
+  );
+  screen.key("Ctrl+C");
+  assert_eq!(
+    screen.copied().as_deref(),
+    Some(
+      "Here’s the full tool list for this environment:
+Files & workspace
+1. read_file — read a file, or a part of it
+2. list_files — list a folder
+- its files
+- the folders in it
+Shell & tasks
+3. run_command — run a command
+4. task_output — read what a command printed
+
+Not yet:two of them wait for you.
+Tool Needs
+web_search a search account
+ask_user an answer"
+    )
+  );
+}
+
+#[test]
 fn transcript_leads_from_a_reply_to_a_page_and_to_a_file() {
   let mut chat = begun("Where?");
   chat.text("[page](https://example.com/a)");
@@ -1353,7 +1487,8 @@ fn transcript_leads_from_a_reply_to_a_page_and_to_a_file() {
 
 #[test]
 fn transcript_folds_a_long_message_and_keeps_what_is_pressed_in_its_place() {
-  let mut chat = long(20);
+  // So many that the message, far below the view, is let go of, although it was pressed.
+  let mut chat = long(80);
   chat.said(&numbered(60));
   chat.begins(&scene::codex());
   chat.text("All of them are there.");
@@ -1572,7 +1707,7 @@ fn transcript_draws_no_bubble_without_words_and_tries_again_for_a_picture() {
   screen.settle();
   let text = reply(&mut screen, "A timetable.");
   let (above, below) = (screen.bounds(&picture), screen.bounds(&text));
-  assert!(below.y - above.y - above.height < 60.0, "there is an empty bubble");
+  assert!(below.y - above.y - above.height < 76.0, "there is an empty bubble");
   stage.obeys();
   screen.wait(Duration::from_secs(1));
   screen.until("the picture is there", |screen| {

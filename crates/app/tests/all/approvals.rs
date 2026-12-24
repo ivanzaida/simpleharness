@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use lurq::app::events::MouseButton;
 use serde_json::{Value, json};
 use simpleharness::place::{Dialog, Pane, Place, Proposal};
 use simpleharness_link::approval::{Approval, Decision, FileChange, Need, Offer, Part, Special};
@@ -16,6 +17,7 @@ use crate::support::scene::{self, CSV, FERRY_TIMES, Far, PARSER};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
 
+const CHANGES: Pane = Pane::Changes { file: None };
 const HALF_A_SECOND: Duration = Duration::from_millis(500);
 
 fn stage() -> Stage {
@@ -145,6 +147,16 @@ fn sends(arguments: Value) -> Approval {
 
 fn is_seen(screen: &mut Screen<'_>) {
   screen.wait(HALF_A_SECOND);
+}
+
+fn tabs_to(screen: &mut Screen<'_>, id: &str) {
+  for _ in 0..100 {
+    if screen.focus().as_deref() == Some(id) {
+      return;
+    }
+    screen.key("Tab");
+  }
+  panic!("Tab never comes to `{id}`");
 }
 
 fn answers(stage: &Stage) -> Vec<(u64, Decision)> {
@@ -662,6 +674,88 @@ fn approvals_show_a_change_again_before_it_can_be_allowed() {
 }
 
 #[test]
+fn approvals_lead_into_the_change_that_they_show_and_back() {
+  let stage = Stage::with(scene::world_with(scene::csv_edit_asked()));
+  for (width, pinned) in [(1440, false), (900, false), (1440, true)] {
+    for opens in ["Enter", "a click", "a double click", "the link"] {
+      let mut screen = Screen::on(&stage);
+      screen.resize(width, 900);
+      screen.open(CSV);
+      let side = screen.desk.side.clone();
+      screen.awaits_id("close-proposed");
+      screen.click("close-proposed");
+      if pinned {
+        side.open(CHANGES);
+        side.pin(&CHANGES, true);
+      }
+      is_seen(&mut screen);
+      let show = screen.bounds("approval-show").center();
+      match opens {
+        "Enter" => {
+          tabs_to(&mut screen, "approval-show");
+          screen.key("Enter");
+        }
+        "a click" => screen.click("approval-show"),
+        "a double click" => {
+          screen.click("approval-show");
+          screen.settle();
+          screen.click_at(show.0, show.1, MouseButton::Left, 2);
+        }
+        _ => screen.click("approval-link-0"),
+      }
+      screen.settle();
+      let case = format!("{opens} at {width}, {pinned}");
+      assert_eq!(screen.focus().as_deref(), Some("enlarge-proposed"), "{case}");
+      screen.key("Esc");
+      screen.settle();
+      assert!(!screen.is_there("close-proposed"), "{case}");
+      assert_eq!(side.is_open(&CHANGES), pinned, "{case}");
+      assert_eq!(screen.focus().as_deref(), Some("approval-link-0"), "{case}");
+    }
+  }
+}
+
+#[test]
+fn approvals_lead_back_after_a_choice_in_another_pane_and_after_the_settings() {
+  for (goes_through, comes_to) in [
+    ("changed-file-src/import/csv.rs", "approval-link-0"),
+    ("settings", "message-text"),
+  ] {
+    let stage = stage();
+    let mut screen = opened(&stage);
+    let side = screen.desk.side.clone();
+    let question = asked(&mut screen, edit([file("src/a.rs")]));
+    is_on_the_screen(&mut screen, question, false);
+    screen.click("close-proposed");
+    side.open(CHANGES);
+    side.pin(&CHANGES, true);
+    is_seen(&mut screen);
+    tabs_to(&mut screen, "approval-show");
+    screen.key("Enter");
+    screen.settle();
+    match goes_through {
+      "settings" => {
+        screen.key("Ctrl+,");
+        screen.settle();
+        assert_eq!(screen.focus().as_deref(), Some("settings-general"));
+        screen.key("Alt+Left");
+        screen.settle();
+        tabs_to(&mut screen, "enlarge-proposed");
+      }
+      file => {
+        tabs_to(&mut screen, file);
+        screen.key("Enter");
+      }
+    }
+    screen.key("Esc");
+    screen.settle();
+    assert!(!screen.is_there("close-proposed"), "{goes_through}");
+    assert!(side.is_open(&CHANGES), "{goes_through}");
+    assert_eq!(screen.focus().as_deref(), Some(comes_to), "{goes_through}");
+  }
+}
+
+#[test]
 fn approvals_open_a_change_only_when_it_is_its_turn() {
   let stage = stage();
   let mut screen = opened(&stage);
@@ -850,23 +944,54 @@ fn approvals_name_the_helper_that_asks() {
   assert_eq!(screen.text("approval-body"), "Run cargo test");
 }
 
+fn makes_a_package(begun: u64) -> Task {
+  Task {
+    id: 7,
+    who: helper("DeepSeek", "Codex", 1),
+    call: "far".to_owned(),
+    command: "npm init".to_owned(),
+    shell: "PowerShell".to_owned(),
+    folder: FERRY_TIMES.to_owned(),
+    description: Some("Makes a package".to_owned()),
+    background: true,
+    begun,
+    state: TaskState::Running,
+  }
+}
+
+fn typed() -> Approval {
+  let need = Need::Input {
+    command: "npm init".to_owned(),
+    text: Part::Whole("yes\n".to_owned()),
+    close: false,
+  };
+  let mut typed = asks("send_to_task", [need]);
+  typed.call.arguments = json!({"task": 7, "text": "yes\n"});
+  typed
+}
+
+#[test]
+fn approvals_say_what_the_agent_says_of_its_command_as_soon_as_that_is_known() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  asked_by(&mut screen, who("Claude Code"), typed());
+  assert!(!screen.is_there("approval-command-0"), "the command is not known yet");
+  let tells = |screen: &mut Screen<'_>, change: &dyn Fn(&mut Conversation)| {
+    screen.renders(|screen| {
+      screen.stage.chat(CSV, change);
+      screen.settle();
+    })
+  };
+  tells(&mut screen, &|chat| chat.runs(makes_a_package(chat.at)));
+  assert!(screen.is_there("approval-command-0"));
+  let renders = tells(&mut screen, &|chat| chat.is_over(7, 0));
+  assert_eq!(renders.get("ApprovalRow"), None, "it says the same: {renders:?}");
+}
+
 #[test]
 fn approvals_say_what_the_agent_says_of_its_command() {
   let stage = stage();
-  stage.chat(CSV, |chat| {
-    chat.runs(Task {
-      id: 7,
-      who: helper("DeepSeek", "Codex", 1),
-      call: "far".to_owned(),
-      command: "npm init".to_owned(),
-      shell: "PowerShell".to_owned(),
-      folder: FERRY_TIMES.to_owned(),
-      description: Some("Makes a package".to_owned()),
-      background: true,
-      begun: chat.at,
-      state: TaskState::Running,
-    });
-  });
+  stage.chat(CSV, |chat| chat.runs(makes_a_package(chat.at)));
   let mut screen = opened(&stage);
   let with = |arguments: Value, approval: Approval| Approval {
     call: ToolCall {
@@ -874,14 +999,6 @@ fn approvals_say_what_the_agent_says_of_its_command() {
       ..approval.call
     },
     ..approval
-  };
-  let typed = || {
-    let need = Need::Input {
-      command: "npm init".to_owned(),
-      text: Part::Whole("yes\n".to_owned()),
-      close: false,
-    };
-    asks("send_to_task", [need])
   };
   let says = |description: Value| json!({ "command": "cargo test", "description": description });
   let long: String = (1..=40).map(|number| format!("echo {number}\n")).collect();
@@ -896,10 +1013,7 @@ fn approvals_say_what_the_agent_says_of_its_command() {
     ),
     (with(says(json!(" ")), command("cargo test")), None),
     (with(says(json!(["Runs"])), command("cargo test")), None),
-    (
-      with(json!({"task": 7, "text": "yes\n"}), typed()),
-      Some("DeepSeek, for Codex: Makes a package"),
-    ),
+    (typed(), Some("DeepSeek, for Codex: Makes a package")),
     (
       with(json!({"task": 8, "text": "yes\n", "description": "Nothing"}), typed()),
       None,
@@ -1056,9 +1170,7 @@ fn approvals_give_the_focus_to_the_message_box() {
 
   let withdraws = asked(&mut screen, command("ls"));
   is_seen(&mut screen);
-  while screen.focus().as_deref() != Some("approval-deny") {
-    screen.key("Tab");
-  }
+  tabs_to(&mut screen, "approval-deny");
   withdrawn(&mut screen, withdraws);
   assert_eq!(wanted(&screen), before + 1, "their Enter would send what is written");
 }

@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use lurq::app::component::Component;
@@ -11,9 +12,10 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::Keys;
 use simpleharness_ui::menu::{Handle, Menu, item, menu};
 use simpleharness_ui::rows::{Mark, ProjectRow, button, sidebar_link};
+use simpleharness_ui::sidebar::Near;
 use simpleharness_ui::theme::Space;
 
-use super::chat::ListedChat;
+use super::chat::{Held, ListedChat};
 use super::filed::{Files, most_urgent};
 use super::here::{Here, Row};
 use crate::desk::Desk;
@@ -23,7 +25,6 @@ use crate::projects;
 const ALL: Dimension = Dimension::Pct(100.0);
 const MENU_WIDTH: f32 = 200.0;
 const FIRST: usize = 10;
-/// Thousands of rows at once would let the window stand still for a moment.
 const MORE: usize = 100;
 
 #[derive(Clone, PartialEq)]
@@ -171,6 +172,7 @@ struct ChatsOfProject {
   chats: Memo<Arc<[ChatId]>>,
   least_with_shown: Memo<usize>,
   most: Signal<usize>,
+  near: Near,
   has_shrunk: Ref<bool>,
   whole: ProjectWithChats,
   more: ElementRef,
@@ -185,13 +187,23 @@ impl Component for ChatsOfProject {
     let here = ctx.use_context::<Here>().expect("the sidebar provides it");
     let chats = ctx.memo(move || files.with(|files| files.in_project(&folder, is_archive)));
     let least_with_shown = {
-      let chats = chats.clone();
+      let (chats, here) = (chats.clone(), here.clone());
       ctx.memo(move || {
         let open = here.row.with(|row| row.as_ref().map(|row| row.chat));
         let at = chats.with(|chats| chats.iter().position(|chat| Some(*chat) == open));
         at.map_or(FIRST, |at| FIRST.max(at + 1))
       })
     };
+    let held = Held(Signal::new(BTreeSet::new()));
+    ctx.provide(held.clone());
+    let near = Near::and(ctx, {
+      let chats = chats.clone();
+      move || {
+        let (open, held) = (here.row.with(|row| row.as_ref().map(|row| row.chat)), held.0.get());
+        let is_held = |chat: &ChatId| Some(*chat) == open || held.contains(chat);
+        chats.with(|chats| (0..chats.len()).filter(|place| is_held(&chats[*place])).collect())
+      }
+    });
     let most = Signal::new(FIRST);
     ctx.on_effect({
       let (least_with_shown, most) = (least_with_shown.clone(), most.clone());
@@ -206,6 +218,7 @@ impl Component for ChatsOfProject {
       chats,
       least_with_shown,
       most,
+      near,
       has_shrunk: Ref::new(false),
       whole: ctx.use_context::<ProjectWithChats>().expect("the project provides it"),
       more: ElementRef::new(),
@@ -241,13 +254,13 @@ impl Component for ChatsOfProject {
           most.set(least_with_shown);
         })
     });
-    let chats = chats
-      .iter()
-      .take(most)
-      .map(|chat| ctx.mount_keyed::<ListedChat>(&chat.to_string(), *chat));
+    let list = self.near.list(chats.len().min(most), |place| {
+      let chat = chats[place];
+      ctx.mount_keyed::<ListedChat>(&chat.to_string(), chat)
+    });
     Column::new()
       .width(ALL)
-      .with_children(chats)
+      .child(list)
       .with_children(more)
       .with_children(less)
   }

@@ -83,6 +83,7 @@
     "not_in_settings": "There is no project `{{folder}}` in the settings.",
     "removed": "The project of this chat was removed: `{{folder}}`. Add the folder again to go on here.",
     "has_folder": "`{{folder}}` is in the project already, so agents can use it anyway.",
+    "is_trusted": "`{{folder}}` is trusted already.",
     "folder_gone": "The folder of this project is no longer there: `{{folder}}`. Put it back, or go on in a chat of another project.",
     "not_opened": "The folder of this project cannot be opened: `{{folder}}`. Windows says: {{why}}."
   },
@@ -111,6 +112,9 @@
     "nothing_said": "nobody has said anything in this chat yet, so there is nothing to try again",
     "answered": "this question no longer waits for an answer",
     "wrong_answer": "this is no answer to that question",
+    "message_gone": "this message is no longer in the chat",
+    "reply_gone": "this reply is no longer in the chat",
+    "reply_goes_on": "this reply still goes on. Stop it or wait until it is done",
     "not_saved": "the chat cannot be saved: {{why}}",
     "stopped_unsaved": "The agent was stopped, because the chat cannot be saved: {{why}}.",
     "not_begun": "The agent could not begin: {{why}}.",
@@ -154,7 +158,7 @@
   },
   "agent": {
     "signed_out": "{{agent}} is signed out. Sign in with `{{command}}`",
-    "key_refused": "{{agent}} does not accept the key",
+    "key_refused": "{{agent}} doesn’t accept the key",
     "at_limit": "{{agent}} is at its limit",
     "model_at_limit": "{{agent}} ({{model}}) is at its limit",
     "out_of_money": "This account of {{agent}} has no money left. Add some, or go on with another one",
@@ -162,6 +166,10 @@
     "has_no_sign_in": "This account has a key and no sign-in.",
     "no_tools": "The tools could not be offered to {{agent}}: {{why}}.",
     "fault": "The agent stopped because of a fault in simpleharness."
+  },
+  "usage": {
+    "not_known": "{{agent}} didn’t say how much of this account is used",
+    "no_answer": "{{agent}} didn’t answer"
   },
   "claude_code": {
     "not_written": "The files for Claude Code could not be written: {{why}}.",
@@ -176,6 +184,7 @@
     "missing": "missing",
     "unknown_account": "Claude Code did not say who is signed in: {{why}}",
     "no_answer": "it did not answer in time.",
+    "too_old_for_usage": "This version of Claude Code is too old to say how much of an account is used. Update it with `claude update`.",
     "nobody_signed_in": "Nobody was signed in to Claude Code. The last it wrote about it: {{words}}",
     "no_browser": "Claude Code could not sign in: the browser did not open ({{why}})."
   },
@@ -258,7 +267,9 @@
     "broke_off": "{{name}} broke its answer off. Try again.",
     "broke_off_because": "{{name}} broke its answer off with an error: {{why}}.",
     "unknown_end": "{{name}} ended its answer for a reason we do not know: {{reason}}.",
-    "lost": "The connection to {{name}} broke off in the middle of the answer. Try again."
+    "lost": "The connection to {{name}} broke off in the middle of the answer. Try again.",
+    "money_not_known": "{{name}} didn’t say how much money is left",
+    "money_not_for_this_key": "{{name}} doesn’t let this key see how much money is left"
   },
   "server": {
     "of_another_version": "Another version of simpleharness has set up a server `{{name}}`. Take another name.",

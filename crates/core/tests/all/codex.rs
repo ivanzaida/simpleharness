@@ -24,6 +24,7 @@ use tokio_util::sync::CancellationToken;
 mod account;
 mod calls;
 mod going_on;
+mod usage;
 
 const TWO_CALLS: &str = include_str!("recordings/codex-0.164.0-two-calls.jsonl");
 const REFUSED: &str = include_str!("recordings/codex-0.164.0-refused.jsonl");
@@ -106,7 +107,7 @@ impl Fake {
     std::fs::write(self.file(name), text).unwrap();
   }
 
-  fn agent(&self) -> Codex {
+  pub fn agent(&self) -> Codex {
     self.agent_of(Path::new("C:\\an account"))
   }
 
@@ -120,7 +121,7 @@ impl Fake {
       .with_path(self.folder.path())
   }
 
-  fn arguments(&self) -> Option<String> {
+  pub fn arguments(&self) -> Option<String> {
     std::fs::read_to_string(self.file("arguments.txt")).ok()
   }
 

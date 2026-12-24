@@ -3,7 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 use simpleharness_link::approval::{Decision, FileChange, Mode};
 use simpleharness_link::changes::{Edited, Lines};
-use simpleharness_link::chat::{Begun, Changed, ChatId, Entry, Listed, Now, Outcome, Picture, Question, Reply, What};
+use simpleharness_link::chat::{
+  Begun, Changed, ChatId, Entry, Listed, Message, Now, Outcome, Picture, Question, Reply, What,
+};
 use simpleharness_link::messages::Shown;
 use simpleharness_link::question::{Choice, Picked, Who};
 use simpleharness_link::task::{Task, TaskState};
@@ -44,7 +46,7 @@ impl Open {
         HelperNews::Ended(_) => _ = self.helpers.remove(helper),
         HelperNews::Step(_) => {}
       },
-      What::Said(_) | What::Step(_) | What::Changed(_) => {}
+      What::Said(_) | What::Step(_) | What::Changed(_) | What::GoesOnFrom { .. } => {}
     }
   }
 
@@ -379,6 +381,56 @@ impl Conversation {
       self.open.take(entry.number, &entry.what);
     }
     self.listed.now = self.open.now();
+  }
+
+  pub(super) fn message(&self, number: u64) -> Option<Message> {
+    let entry = self.entries.iter().find(|entry| entry.number == number)?;
+    let What::Said(text) = &entry.what else {
+      return None;
+    };
+    let images = entry.pictures.iter();
+    Some(Message {
+      text: text.clone(),
+      images: images
+        .filter_map(|picture| self.pictures.get(&picture.name).cloned())
+        .collect(),
+    })
+  }
+
+  pub(super) fn behind_reply(&self, number: u64) -> Option<u64> {
+    let ends = |entry: &&Entry| {
+      entry.number > number && matches!(entry.what, What::Said(_) | What::Begun(_) | What::GoesOnFrom { .. })
+    };
+    let is_over = !self.is_working() || self.entries.iter().any(|entry| ends(&entry));
+    let next = self.entries.iter().find(ends).map(|entry| entry.number);
+    is_over.then(|| next.unwrap_or(self.last() + 1))
+  }
+
+  pub(super) fn copied(&self, id: ChatId, before: u64, title: String, at: u64) -> Self {
+    let mut new = Self::new(id, &self.listed.project, &title, at);
+    new.listed.mode = self.listed.mode;
+    new.pictures.clone_from(&self.pictures);
+    new.files.clone_from(&self.files);
+    let copied = self.entries.iter().filter(|entry| entry.number < before);
+    new.entries = copied.cloned().collect();
+    new.listed.ended = new.entries.iter().rev().find_map(|entry| match &entry.what {
+      What::Ended(how) => Some(Outcome::from(how)),
+      _ => None,
+    });
+    new.forget_after(u64::MAX);
+    if !new.entries.is_empty() {
+      let title = self.listed.title.clone();
+      new.add(What::GoesOnFrom {
+        chat: self.listed.id,
+        title,
+      });
+    }
+    new
+  }
+
+  pub fn goes_back(&mut self, before: u64) {
+    self.base = self.base.max(self.last());
+    self.forget_after(before - 1);
   }
 
   pub(super) fn breaks_off(&mut self, base: u64, now: u64) {

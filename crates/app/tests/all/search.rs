@@ -29,7 +29,7 @@ use simpleharness_ui::rows::{ChatRow, button};
 use simpleharness_ui::sidebar::WIDTH;
 use simpleharness_ui::theme::Shade;
 use simpleharness_ui::title_bar::{Title, TitleBar};
-use simpleharness_ui::words::split_path;
+use simpleharness_ui::words::{Ago, split_path};
 
 use crate::support::conversation::Conversation;
 use crate::support::scene::{
@@ -82,6 +82,7 @@ impl Component for Page {
       id: "message".into(),
       text: Signal::new(String::new()),
       hint: "Ask for a follow-up".to_owned(),
+      is_editing: false,
       pictures: Arc::default(),
       sees_no_pictures: false,
       state: State::Ready,
@@ -174,7 +175,7 @@ impl Component for ChatLine {
       id: format!("chat-{chat}").into(),
       name: words.chat_name(&shown.chat).to_string(),
       mark: self.desk.known.mark(&shown),
-      age: words.ago(shown.chat.changed, now()).to_string(),
+      age: words.ago(Ago::of(shown.chat.changed, now())).to_string(),
       is_selected: self.desk.places.now().get() == Place::Chat(chat),
       menu: Some(more),
       renaming: name_field(&self.desk, chat, at),

@@ -1,6 +1,9 @@
+mod acts;
+mod goes_on;
 mod lines;
 pub mod reading;
 mod row;
+mod under;
 mod yours;
 
 use std::sync::Arc;
@@ -85,7 +88,7 @@ impl Component for Transcript {
     let shown = match of.chat.opening.get() {
       Opening::There => ctx.mount_keyed::<Lines>(&format!("{chat} {helper:?}"), of),
       Opening::Reading => ctx.mount_keyed::<Waits>(&format!("{chat} waits"), ()),
-      Opening::Lost { why } => stands(helper, Space::Xl, notice::failed(&Words::of(ctx).told(&why), [])).into(),
+      Opening::Lost { why } => stands(helper, Space::Xl.px(), notice::failed(&Words::of(ctx).told(&why), [])).into(),
     };
     Column::new().size(ALL, ALL).child(shown)
   }

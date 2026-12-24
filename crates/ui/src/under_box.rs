@@ -90,12 +90,18 @@ impl Component for Line {
     let (project, mode, tools) = (settings.project(ctx), settings.mode(ctx), settings.tools(ctx));
     // The last to be mounted, for what is mounted after something that comes and goes is made anew with it.
     let account = settings.account(ctx);
+    let trouble = row.account_trouble.as_deref().map(|trouble| {
+      let text = ctx.app_ref().measure_text(&behind(trouble), &Type::Caption.style());
+      text.width * ctx.theme().text_scale() + Space::Xs.px()
+    });
+    let least_of_account = LEAST_OF_A_LONG_NAME + trouble.unwrap_or_default();
+    let project = gives_way(0, LEAST_OF_A_LONG_NAME, project);
     let (project, account) = match is_short {
       true => (
-        cut_further(gives_way(0, project)),
-        account.map(|account| cut_further(gives_way(1, account))),
+        cut_further(project),
+        account.map(|account| cut_further(gives_way(1, least_of_account, account))),
       ),
-      false => (gives_way(0, project), account.map(stays)),
+      false => (project, account.map(stays)),
     };
     let begins = Row::new()
       .ref_element(self.begins.clone())
@@ -129,9 +135,10 @@ impl Line {
       .watches_only([&self.room, &self.begins, &self.last], move || {
         let has = room.width();
         let needs = needs.unwrap_or_else(|| {
-          // Only with the project as short as it can be does the last one reach out of its part of the row.
-          let (begins, last) = (begins.bounds(), last.bounds());
-          has + (last.x + last.width) - (begins.x + begins.width)
+          // Only with the project as short as it can be does the last one reach out of its part of the row. Of two that move,
+          // one has moved before the other, so where they stand in the window says nothing.
+          let last = last.bounds();
+          has + last.relative_x + last.width - begins.width()
         });
         let long = (needs > has + 0.5).then(|| TooLong {
           row: row.clone(),
@@ -229,16 +236,15 @@ impl Settings<'_> {
   }
 
   fn with_words(&self, ctx: &mut Ctx, setting: &Setting) -> Element {
+    let of_symbol = setting.trouble.map_or(setting.shade, |_| Shade::Soft);
     let trouble = setting.trouble.map(|trouble| {
-      let trouble = Text::new(&format!("· {trouble}"))
-        .variant(Type::Caption)
-        .color(setting.shade);
+      let trouble = Text::new(&behind(trouble)).variant(Type::Caption).color(setting.shade);
       trouble.nowrap().flex_shrink(0.0)
     });
     let Some(menu) = setting.menu else {
       let symbol = setting
         .symbol
-        .map(|name| icon(name).size(IconSize::Sm).color(setting.shade));
+        .map(|name| icon(name).size(IconSize::Sm).color(of_symbol));
       let shown = Row::new()
         .flex_shrink(1.0)
         .shrink_limit(ShrinkLimit::Content)
@@ -267,7 +273,7 @@ impl Settings<'_> {
           .radius(Radius::Md)
       })
       .style(ButtonPart::Label, |label| label.typography(Type::Caption))
-      .style(ButtonPart::Icon, |symbol| symbol.foreground(setting.shade))
+      .style(ButtonPart::Icon, |symbol| symbol.foreground(of_symbol))
       .rules(&ink(setting.shade, menu.is_open()))
       .tooltip_when_cut(true);
     if let Some(symbol) = setting.symbol {
@@ -296,11 +302,15 @@ impl Settings<'_> {
   }
 }
 
-fn gives_way(order: i32, name: Element) -> Row {
+fn behind(what: &str) -> String {
+  format!("· {what}")
+}
+
+fn gives_way(order: i32, least: f32, name: Element) -> Row {
   Row::new()
     .flex_shrink(1.0)
     .shrink_order(order)
-    .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_LONG_NAME))
+    .shrink_limit(ShrinkLimit::ContentOr(least))
     .child(name)
 }
 
