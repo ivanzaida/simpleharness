@@ -109,6 +109,10 @@ Reading goes on beside it. Keys and tokens are never in the database, only the n
 
 The log of the tool calls stays a text file per chat, which is written before a change is made.
 
+For each turn the database also keeps how every file was before the first change that our tools made to it in that turn, so that
+going back can put it back. It keeps nothing of a file that is likely to hold keys and nothing over 1 MB. All of a chat together
+stays within 64 MB, the oldest go first, and it goes with the chat.
+
 ### Shared tools
 
 Some thirty tools cover what the popular harnesses offer their models. `docs/tools.md` lists them with the comparison, and says what
@@ -353,9 +357,20 @@ What the screens share:
   - The fork begins a new chat and shows it: under a reply with all up to there and an empty box, under a message with all before it
     and the message in the box, not sent yet. Under your first message that is only the box. The files are the same for both chats.
     The new one says where it "Goes on from", and a click on that name opens the other chat, as long as it is there.
-  - While an agent works in the chat or waits for you, its pencils are dimmed: "Stop the agent first". That of the message you are
-    editing already is not, for it ends that. The fork works all the same. A second quick press on either means nothing more, and
-    neither does a second Enter. The pane of a helper has no such rows.
+  - The curved arrow under your message goes back to before it. It asks first: the message and all that came after it are gone for
+    good, and its words and pictures come into the message box, before what you have written there. What you were editing of one of
+    these messages stays in the box as well.
+  - Going back can also put the files back as they were before that message, with a switch in the question that is on. The question
+    names each file with what happens to it. Only a file that still is, letter for letter, as our tools have left it is put back.
+    One that somebody else has changed since stays as it is, and so does one that is too large, may hold keys, is out of reach or
+    was not kept; each has its reason beside it. What was new is deleted, what was deleted comes back, and what was moved goes back
+    to its place. What a command has changed stays, for nobody knows what that was. A file that is as it was before the message
+    already leaves the list of changes, also when none is put back, and when a message is edited.
+  - The files are looked at once more when you press. If one cannot be written, a line above the message box names it. It asks for
+    no approval, not in "Workspace read" either, for it is you who pressed the button.
+  - While an agent works in the chat or waits for you, its arrows and pencils are dimmed: "Stop the agent first". The pencil of the
+    message you are editing already is not, for it ends that. The fork works all the same. A second quick press on any of them means
+    nothing more, and neither does a second Enter. The pane of a helper has no such rows.
   - While you are at its end it follows what comes. Scrolled up, it stays where you read, and a round button above the message box
     leads back to the end.
   - Your pictures stand above your message, a tool's below its line. A step that brought a picture stands alone and is open; its line

@@ -20,6 +20,7 @@ use self::changes::{ChangesLine, ChangesLineProps};
 use crate::chat::agent_menu::{AgentMenu, AgentMenuProps};
 use crate::chat::attached::queue::{Message, Queue};
 use crate::chat::attached::{Attaching, Pictures};
+use crate::chat::going_back::brings_back_the_words;
 use crate::chat::models::choice::listed;
 use crate::desk::Desk;
 use crate::known::{OpenChat, Opening};
@@ -66,6 +67,7 @@ impl Component for MessageBox {
       })
     };
     ctx.on_effect(editing::outlives_its_message(&chat));
+    ctx.on_effect(brings_back_the_words(&desk, &chat));
     Self {
       pictures: Pictures::new(desk.clone(), chat.clone()),
       desk,

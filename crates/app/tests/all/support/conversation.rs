@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 use simpleharness_link::approval::{Decision, FileChange, Mode};
-use simpleharness_link::changes::{Edited, Lines};
+use simpleharness_link::changes::{Edited, Lines, Returning};
 use simpleharness_link::chat::{
   Begun, Changed, ChatId, Entry, Listed, Message, Now, Outcome, Picture, Question, Reply, What,
 };
@@ -21,6 +21,7 @@ pub struct Conversation {
   pub printed: BTreeMap<u32, String>,
   pub pictures: BTreeMap<String, Image>,
   pub changes: Vec<FileChange>,
+  pub returning: Vec<Returning>,
   pub at: u64,
   helper: Option<u32>,
   open: Open,
@@ -81,6 +82,7 @@ impl Conversation {
       printed: BTreeMap::new(),
       pictures: BTreeMap::new(),
       changes: Vec::new(),
+      returning: Vec::new(),
       at,
       helper: None,
       open: Open::default(),

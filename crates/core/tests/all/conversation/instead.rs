@@ -2,7 +2,7 @@ use super::back::{all, answers, go_back, pictures, said, saved};
 use super::*;
 
 async fn say_instead(chat: &Chat, of: u64, message: Message, by: Answerer) -> Result<(), ChatError> {
-  in_time(chat.say_instead(of, message, by, |_| ())).await
+  in_time(chat.say_instead(of, message, by, None, |_| ())).await
 }
 
 #[tokio::test]
