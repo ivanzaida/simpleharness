@@ -1,0 +1,647 @@
+use std::collections::BTreeSet;
+use std::pin::pin;
+use std::sync::Arc;
+
+use futures_util::FutureExt;
+use rusqlite::{Connection, Transaction, params};
+use serde::{Deserialize, Serialize};
+use simpleharness_link::chat::{Begun, ChatId, Entry, Goes, Message, Picture, Waiting, What};
+use simpleharness_link::messages::Refusal;
+
+use super::ChatError;
+use super::database::{json, raw, sql};
+use super::kind::names_pictures;
+use super::shared::{New, Running, Shared, State, named};
+use crate::agent::Meanwhile;
+use crate::tools::Image;
+
+pub(crate) const TABLES: &str = "
+  -- The messages that no agent has yet.
+  CREATE TABLE chat_waiting (
+    chat INTEGER NOT NULL REFERENCES chats ON DELETE CASCADE,
+    number INTEGER NOT NULL,
+    place INTEGER NOT NULL,
+    -- JSON: its words, the names of its pictures, and for whom it is.
+    message TEXT NOT NULL,
+    -- JSON: why its turn could not begin.
+    why TEXT,
+    -- 1 while an agent is about to get it. If that is still so when a runner begins, nobody knows whether it has.
+    given INTEGER NOT NULL,
+    PRIMARY KEY (chat, number)
+  ) STRICT;
+";
+
+pub(super) const MOST: usize = 50;
+const MOST_PLACES_KEPT: usize = 50;
+/// Between two pieces of a text no number may be left out, so an entry never shares its counting with what waits.
+const FIRST: u64 = 1 << 31;
+const SHOWN: usize = 1000;
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct Letter {
+  pub text: String,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub pictures: Vec<Picture>,
+  pub by: Begun,
+}
+
+#[derive(Clone)]
+pub(super) struct Slot {
+  number: u64,
+  letter: Arc<Letter>,
+  /// Then only its place is still here.
+  is_taken_out: bool,
+  is_sent: bool,
+  is_given: bool,
+  why: Option<Refusal>,
+}
+
+#[derive(Clone, Default)]
+pub(super) struct ToSave {
+  version: u64,
+  slots: Vec<Slot>,
+  pub images: Vec<(Picture, Image)>,
+  gone: Vec<(u64, Arc<Letter>)>,
+}
+
+struct Entered {
+  waited_as: u64,
+  entry: u64,
+}
+
+#[derive(Default)]
+pub(super) struct Queue {
+  slots: Vec<Slot>,
+  last: u64,
+  version: u64,
+  saved: u64,
+  /// These two only until they are saved.
+  images: Vec<(Picture, Image)>,
+  gone: Vec<(u64, Arc<Letter>)>,
+  entered: Vec<Entered>,
+}
+
+impl Queue {
+  pub fn new(base: u64, slots: Vec<Slot>) -> Self {
+    Self {
+      slots,
+      last: base + FIRST,
+      ..Self::default()
+    }
+  }
+
+  pub fn clear(&mut self) {
+    *self = Self::default();
+  }
+
+  pub fn version(&self) -> u64 {
+    self.version
+  }
+
+  pub fn is_saved(&self) -> bool {
+    self.saved >= self.version
+  }
+
+  pub fn to_save(&self) -> Option<ToSave> {
+    (!self.is_saved()).then(|| ToSave {
+      version: self.version,
+      slots: self.here().cloned().collect(),
+      images: self.images.clone(),
+      gone: self.gone.clone(),
+    })
+  }
+
+  pub fn was_saved(&mut self, saved: &ToSave) {
+    self.saved = saved.version;
+    self.images.drain(..saved.images.len());
+    self.gone.drain(..saved.gone.len());
+  }
+
+  pub fn picture(&self, name: &str) -> Option<Image> {
+    let found = self.images.iter().find(|(picture, _)| picture.name == name);
+    found.map(|(_, image)| image.clone())
+  }
+
+  fn here(&self) -> impl Iterator<Item = &Slot> {
+    self.slots.iter().filter(|slot| !slot.is_taken_out)
+  }
+
+  fn sent(&self) -> impl Iterator<Item = &Slot> {
+    self.here().filter(|slot| slot.is_sent)
+  }
+
+  fn find(&self, number: u64) -> Option<&Slot> {
+    self.here().find(|slot| slot.number == number)
+  }
+
+  fn has_for(&self, by: &Begun) -> bool {
+    let mut for_it = self.sent().take_while(|slot| slot.letter.by == *by);
+    for_it.any(|slot| !slot.is_given)
+  }
+
+  fn give(&mut self, by: &Begun) -> Vec<(u64, Arc<Letter>)> {
+    let sent = self.slots.iter_mut().filter(|slot| slot.is_sent && !slot.is_taken_out);
+    let for_it = sent.take_while(|slot| slot.letter.by == *by);
+    let given = for_it.filter(|slot| !slot.is_given).map(|slot| {
+      slot.is_given = true;
+      (slot.number, slot.letter.clone())
+    });
+    let given: Vec<_> = given.collect();
+    self.version += u64::from(!given.is_empty());
+    given
+  }
+
+  fn nobody_has(&mut self) -> bool {
+    let given = self.slots.iter_mut().filter(|slot| slot.is_given);
+    let count = given.map(|slot| slot.is_given = false).count();
+    self.version += u64::from(count > 0);
+    count > 0
+  }
+
+  fn is_full(&self) -> bool {
+    self.here().count() >= MOST
+  }
+
+  fn remove(&mut self, number: u64) -> Option<Slot> {
+    let at = self.slots.iter().position(|slot| slot.number == number)?;
+    Some(self.slots.remove(at))
+  }
+
+  fn insert(&mut self, at: usize, slot: Slot) {
+    self.slots.insert(at.min(self.slots.len()), slot);
+    self.version += 1;
+  }
+
+  fn add(&mut self, message: Message, by: Begun, place: Option<u64>) {
+    let taken_out = |slot: &Slot| slot.is_taken_out && Some(slot.number) == place;
+    let at = self.slots.iter().position(taken_out);
+    if let Some(at) = at {
+      self.slots.remove(at);
+    }
+    self.last += 1;
+    let slot = Slot {
+      number: self.last,
+      letter: self.keep(message, by),
+      is_taken_out: false,
+      is_sent: true,
+      is_given: false,
+      why: None,
+    };
+    self.insert(at.unwrap_or(self.slots.len()), slot);
+  }
+
+  fn keep(&mut self, message: Message, by: Begun) -> Arc<Letter> {
+    let images = named(message.images);
+    let pictures = images.iter().map(|(picture, _)| picture.clone()).collect();
+    self.images.extend(images);
+    Arc::new(Letter {
+      text: message.text,
+      pictures,
+      by,
+    })
+  }
+
+  fn take_out(&mut self, number: u64) -> bool {
+    let mut free = self.slots.iter_mut().filter(|slot| !slot.is_given);
+    let Some(slot) = free.find(|slot| slot.number == number) else {
+      return false;
+    };
+    if std::mem::replace(&mut slot.is_taken_out, true) {
+      return false;
+    }
+    self.gone.push((number, slot.letter.clone()));
+    self.version += 1;
+    let places = self.slots.iter().filter(|slot| slot.is_taken_out).count();
+    if places > MOST_PLACES_KEPT
+      && let Some(first) = self.slots.iter().position(|slot| slot.is_taken_out)
+    {
+      self.slots.remove(first);
+    }
+    true
+  }
+
+  /// Without a place of its own, after a new start, it stands where its number says and is not sent.
+  fn put_back(&mut self, number: u64, message: Message, by: Begun) {
+    let at = self.slots.iter().position(|slot| slot.number == number);
+    let (at, is_sent, why) = match at {
+      Some(at) => {
+        let before = self.slots.remove(at);
+        (at, before.is_sent, before.why)
+      }
+      None => {
+        let behind = self.slots.iter().position(|slot| slot.number > number);
+        (behind.unwrap_or(self.slots.len()), false, None)
+      }
+    };
+    let letter = self.keep(message, by);
+    self.insert(
+      at,
+      Slot {
+        number,
+        letter,
+        is_taken_out: false,
+        is_sent,
+        is_given: false,
+        why,
+      },
+    );
+  }
+
+  /// To where it is the next one: `works` is the agent that still gets those in front that are for it.
+  fn send_now(&mut self, number: u64, works: Option<&Begun>) {
+    let Some(mut slot) = self.remove(number) else { return };
+    (slot.is_sent, slot.why) = (true, None);
+    let is_for_another = |by: &Begun| *by != slot.letter.by;
+    let mut at = 0;
+    if let Some(by) = works.filter(|by| is_for_another(by)) {
+      let sent = self.slots.iter().enumerate();
+      let sent = sent.filter(|(_, slot)| slot.is_sent && !slot.is_taken_out);
+      let for_it = sent.take_while(|(_, slot)| slot.letter.by == *by);
+      at = for_it.last().map_or(0, |(at, _)| at + 1);
+    }
+    self.insert(at, slot);
+  }
+
+  fn enter(&mut self, number: u64) -> Option<Arc<Letter>> {
+    self.find(number)?;
+    let slot = self.remove(number)?;
+    self.gone.push((number, slot.letter.clone()));
+    self.version += 1;
+    Some(slot.letter)
+  }
+
+  pub fn next(&self) -> Option<u64> {
+    self.sent().next().map(|slot| slot.number)
+  }
+
+  /// Also of those that were taken out, for they come back as they were.
+  pub fn hold_back(&mut self) -> bool {
+    let some_go = self.sent().next().is_some();
+    self.slots.iter_mut().for_each(|slot| slot.is_sent = false);
+    self.version += u64::from(some_go);
+    some_go
+  }
+
+  pub fn shown(&self, works: Option<&Running>) -> Vec<Waiting> {
+    let after = |by: &Begun| Goes::AfterTurn(by.agent.clone());
+    let mut ahead = works.map(|turn| &turn.by);
+    let mut goes = match works {
+      Some(turn) if turn.takes_messages => Goes::AfterStep,
+      Some(turn) => after(&turn.by),
+      None => Goes::Now,
+    };
+    let shown = |slot: &Slot, goes| Waiting {
+      number: slot.number,
+      words: slot.letter.text.chars().take(SHOWN).collect(),
+      pictures: slot.letter.pictures.clone(),
+      by: slot.letter.by.clone(),
+      goes,
+    };
+    let mut all = Vec::new();
+    for slot in self.here() {
+      if !slot.is_sent {
+        all.push(shown(slot, Goes::NotSent(slot.why.clone())));
+        continue;
+      }
+      let by = &slot.letter.by;
+      if let Some(ahead) = ahead.filter(|ahead| *ahead != by) {
+        goes = after(ahead);
+      }
+      ahead = Some(by);
+      all.push(shown(slot, goes.clone()));
+      if goes == Goes::Now {
+        goes = after(by);
+      }
+    }
+    all
+  }
+
+  pub fn without_entered(&self, before: &[Waiting], up_to: u64) -> Vec<Waiting> {
+    let has_entered = |waiting: &&Waiting| {
+      let mut entered = self.entered.iter();
+      entered.any(|entered| entered.waited_as == waiting.number && entered.entry <= up_to)
+    };
+    before.iter().filter(|waiting| !has_entered(waiting)).cloned().collect()
+  }
+}
+
+impl State {
+  pub fn hold_back(&mut self) {
+    self.follows = false;
+    if self.queue.hold_back() {
+      self.save_queue();
+    }
+  }
+
+  pub fn nobody_has(&mut self) {
+    if self.queue.nobody_has() {
+      self.save_queue();
+    }
+  }
+
+  pub fn has_for(&self, begun: u64) -> bool {
+    let turn = self.turn.as_ref().filter(|turn| turn.begun == begun);
+    turn.is_some_and(|turn| self.queue.has_for(&turn.by))
+  }
+
+  pub fn enter_meanwhile(&mut self, number: u64) {
+    self.enter(number, What::SaidMeanwhile);
+  }
+
+  fn change_queue<T>(&mut self, change: impl FnOnce(&mut Queue) -> T) -> T {
+    let changed = change(&mut self.queue);
+    self.follows &= self.queue.next().is_some();
+    self.save_queue();
+    changed
+  }
+
+  fn enter(&mut self, number: u64, what: fn(String) -> What) -> bool {
+    let Some(letter) = self.queue.enter(number) else {
+      return false;
+    };
+    let entry = self.append(New::saved(what(letter.text.clone()), letter.pictures.clone()));
+    self.queue.entered.push(Entered {
+      waited_as: number,
+      entry,
+    });
+    true
+  }
+
+  pub fn enter_as_next(&mut self, number: u64) -> Result<bool, ChatError> {
+    if !self.follows || self.queue.next() != Some(number) {
+      return Ok(false);
+    }
+    self.can_be_saved()?;
+    self.follows = false;
+    Ok(self.enter(number, What::Said))
+  }
+}
+
+impl Shared {
+  pub async fn wait(&self, message: Message, by: Begun, place: Option<u64>) -> Result<bool, ChatError> {
+    let waits = self.change(|state| {
+      if !state.is_answering() {
+        return Ok(false);
+      }
+      state.can_be_saved()?;
+      if state.queue.is_full() {
+        return Err(ChatError::TooManyWait);
+      }
+      state.change_queue(|queue| queue.add(message, by, place));
+      Ok(true)
+    })?;
+    if waits {
+      self.queue_saved().await;
+    }
+    Ok(waits)
+  }
+
+  /// Whoever gets them has to know that this is saved. A runner that begins after a crash would else send them again.
+  pub async fn give(&self, begun: u64) -> Vec<Meanwhile> {
+    let given = self.change(|state| {
+      let by = state.turn.as_ref().filter(|turn| turn.begun == begun)?.by.clone();
+      let given = state.queue.give(&by);
+      if !given.is_empty() {
+        state.save_queue();
+      }
+      Some(given)
+    });
+    let given = given.unwrap_or_default();
+    if given.is_empty() {
+      return Vec::new();
+    }
+    self.queue_saved().await;
+    let mut all = Vec::new();
+    for (number, letter) in given {
+      match self.images(&letter).await {
+        Ok(images) => all.push(Meanwhile {
+          number,
+          text: letter.text.clone(),
+          images,
+        }),
+        Err(error) => {
+          tracing::error!(%error, chat = self.chat, "the pictures of a message cannot be read");
+          return all;
+        }
+      }
+    }
+    all
+  }
+
+  async fn images(&self, letter: &Letter) -> Result<Vec<Image>, ChatError> {
+    let mut images = Vec::new();
+    for picture in &letter.pictures {
+      images.extend(self.picture(&picture.name).await?);
+    }
+    Ok(images)
+  }
+
+  pub async fn take_out_of_queue(
+    &self,
+    number: u64,
+    gone: impl Future<Output = ()>,
+  ) -> Result<Option<(Message, Begun)>, ChatError> {
+    let mut gone = pin!(gone);
+    loop {
+      let free = |state: &mut State| match state.queue.find(number) {
+        _ if state.gone => Some(Err(ChatError::Gone)),
+        Some(slot) if slot.is_given => None,
+        slot => Some(Ok(slot.map(|slot| slot.letter.clone()))),
+      };
+      let letter = tokio::select! {
+        biased;
+        () = &mut gone => return Ok(None),
+        letter = self.until(free) => letter?,
+      };
+      let Some(letter) = letter else { return Ok(None) };
+      // Before it is taken out, for then nobody keeps them.
+      let images = self.images(&letter).await?;
+      if !self.change(|state| state.change_queue(|queue| queue.take_out(number))) {
+        continue;
+      }
+      self.queue_saved().await;
+      let message = Message {
+        text: letter.text.clone(),
+        images,
+      };
+      let by = letter.by.clone();
+      if gone.as_mut().now_or_never().is_none() {
+        return Ok(Some((message, by)));
+      }
+      self.put_back(number, message, by).await?;
+      return Ok(None);
+    }
+  }
+
+  pub fn taken_out(&self, number: u64) -> Option<Begun> {
+    let state = self.state();
+    let slot = state.queue.slots.iter().find(|slot| slot.number == number)?;
+    Some(slot.letter.by.clone())
+  }
+
+  pub async fn put_back(&self, number: u64, message: Message, by: Begun) -> Result<(), ChatError> {
+    let put = |state: &mut State| -> Result<(), ChatError> {
+      state.can_be_saved()?;
+      if state.queue.find(number).is_some() {
+        return Ok(());
+      }
+      state.change_queue(|queue| queue.put_back(number, message, by));
+      if !state.is_answering() {
+        // Whoever goes back in the chat meanwhile can begin a turn at the same moment.
+        match state.goes_back {
+          true => state.hold_back(),
+          false => state.follows = state.queue.next().is_some(),
+        }
+      }
+      Ok(())
+    };
+    self.change(put)?;
+    self.queue_saved().await;
+    Ok(())
+  }
+
+  pub fn send_now(&self, number: u64) -> Result<bool, ChatError> {
+    self.change(|state| {
+      if state.queue.find(number).is_none_or(|slot| slot.is_given) {
+        return Ok(false);
+      }
+      let is_answering = state.is_answering();
+      if !is_answering {
+        state.can_begin()?;
+      }
+      let works = state.turn.as_ref().map(|turn| turn.by.clone());
+      state.change_queue(|queue| queue.send_now(number, works.as_ref()));
+      state.follows |= !is_answering;
+      Ok(!is_answering)
+    })
+  }
+
+  pub async fn follows(&self) -> bool {
+    let follows = |state: &mut State| (state.gone || state.follows).then_some(!state.gone);
+    self.until(follows).await
+  }
+
+  pub fn next_to_send(&self) -> Option<(u64, Begun)> {
+    let state = self.state();
+    let next = state.queue.sent().next().filter(|_| state.follows)?;
+    Some((next.number, next.letter.by.clone()))
+  }
+
+  /// What stands behind it waited for its turn, and does not go either.
+  pub fn cannot_go(&self, number: u64, why: Refusal) -> bool {
+    self.change(|state| {
+      let is_next = state.follows && state.queue.next() == Some(number);
+      if is_next {
+        state.hold_back();
+        state.change_queue(|queue| {
+          if let Some(slot) = queue.slots.iter_mut().find(|slot| slot.number == number) {
+            slot.why = Some(why);
+          }
+          queue.version += 1;
+        });
+      }
+      is_next
+    })
+  }
+
+  async fn queue_saved(&self) {
+    let version = self.state().queue.version;
+    let kept = |state: &mut State| {
+      let is_over = state.gone || state.queue.saved >= version || state.trouble.is_some();
+      is_over.then_some(())
+    };
+    self.until(kept).await;
+  }
+}
+
+pub(super) fn save(change: &Transaction, chat: ChatId, new: &ToSave) -> rusqlite::Result<()> {
+  let id = sql(chat);
+  for (number, _) in &new.gone {
+    let mut remove = change.prepare_cached("DELETE FROM chat_waiting WHERE chat = ? AND number = ?")?;
+    remove.execute([id, sql(*number)])?;
+  }
+  for (slot, place) in new.slots.iter().zip(1..) {
+    let why = slot.why.as_ref().map(json).transpose()?;
+    let mut move_it =
+      change.prepare_cached("UPDATE chat_waiting SET place = ?, why = ?, given = ? WHERE chat = ? AND number = ?")?;
+    if move_it.execute(params![place, why, slot.is_given, id, sql(slot.number)])? == 0 {
+      let mut add = change.prepare_cached("INSERT INTO chat_waiting VALUES (?, ?, ?, ?, ?, ?)")?;
+      let letter = json(&*slot.letter)?;
+      add.execute(params![id, sql(slot.number), place, letter, why, slot.is_given])?;
+    }
+  }
+  let pictures = new.gone.iter().flat_map(|(_, letter)| &letter.pictures);
+  let names = pictures.map(|picture| picture.name.clone()).collect();
+  remove_pictures_without_a_name(change, chat, names)
+}
+
+/// Those that nothing in the chat names any more.
+pub(super) fn remove_pictures_without_a_name(
+  change: &Transaction,
+  chat: ChatId,
+  mut names: BTreeSet<String>,
+) -> rusqlite::Result<()> {
+  if names.is_empty() {
+    return Ok(());
+  }
+  for slot in find(change, chat)? {
+    slot
+      .letter
+      .pictures
+      .iter()
+      .for_each(|picture| _ = names.remove(&picture.name));
+  }
+  raw(change, chat, 0, |_, entry| {
+    if names_pictures(entry)
+      && let Ok(Entry { pictures, .. }) = serde_json::from_str(entry)
+    {
+      pictures.iter().for_each(|picture| _ = names.remove(&picture.name));
+    }
+    !names.is_empty()
+  })?;
+  for name in &names {
+    change.execute(
+      "DELETE FROM chat_pictures WHERE chat = ? AND name = ?",
+      params![sql(chat), name],
+    )?;
+  }
+  Ok(())
+}
+
+/// Those that an agent was about to get when its runner ended. From here on only the chat has them.
+pub(super) fn take_given(change: &Transaction, chat: ChatId) -> rusqlite::Result<Vec<Letter>> {
+  let mut find = change.prepare("SELECT message FROM chat_waiting WHERE chat = ? AND given ORDER BY place")?;
+  let letters = find.query_map([sql(chat)], |row| {
+    Ok(serde_json::from_str(row.get_ref(0)?.as_str()?).ok())
+  })?;
+  let letters = letters.filter_map(Result::transpose).collect::<Result<_, _>>()?;
+  change.execute("DELETE FROM chat_waiting WHERE chat = ? AND given", [sql(chat)])?;
+  Ok(letters)
+}
+
+/// For whoever begins with them nothing of it is sent: the turn that they waited for has ended with its runner.
+pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Vec<Slot>> {
+  let mut find = look.prepare_cached("SELECT number, message, why FROM chat_waiting WHERE chat = ? ORDER BY place")?;
+  let mut rows = find.query([sql(chat)])?;
+  let mut slots = Vec::new();
+  while let Some(row) = rows.next()? {
+    let number = row.get::<_, i64>(0)?.unsigned_abs();
+    let letter: Letter = match serde_json::from_str(row.get_ref(1)?.as_str()?) {
+      Ok(letter) => letter,
+      Err(error) => {
+        tracing::error!(%error, chat, number, "a message that waits cannot be read");
+        continue;
+      }
+    };
+    let why = row.get_ref(2)?.as_str_or_null()?;
+    slots.push(Slot {
+      number,
+      letter: letter.into(),
+      is_taken_out: false,
+      is_sent: false,
+      is_given: false,
+      why: why.and_then(|why| serde_json::from_str(why).ok()),
+    });
+  }
+  Ok(slots)
+}

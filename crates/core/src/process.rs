@@ -11,6 +11,7 @@ use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, ChildStdout, Command};
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 use tokio_util::task::AbortOnDropHandle;
 use windows_sys::Win32::Foundation::ERROR_DIRECTORY;
@@ -128,7 +129,7 @@ impl Launch {
     self
   }
 
-  /// For a program that ends as soon as nobody can write to it any more. This one has to be ended.
+  /// For a program that ends as soon as nobody can write to it any more. This one has to be ended, or its input closed.
   pub fn keep_input_open(mut self) -> Self {
     self.input_stays_open = true;
     self
@@ -157,7 +158,8 @@ impl Launch {
     let mut stdin = child.stdin().take().expect("stdin was piped above");
     let stdout = child.stdout().take().expect("stdout was piped above");
     let stderr = child.stderr().take().expect("stderr was piped above");
-    let (input, stays_open) = (self.input, self.input_stays_open);
+    let input = self.input;
+    let (more, mut writes) = mpsc::unbounded_channel::<Write>();
     Ok(Running {
       name,
       child,
@@ -166,13 +168,15 @@ impl Launch {
       stage: Stage::Running,
       linger: self.linger,
       errors: AbortOnDropHandle::new(tokio::spawn(end_of(stderr))),
+      more: self.input_stays_open.then_some(more),
       _input: AbortOnDropHandle::new(tokio::spawn(async move {
         // A program that ends without reading everything breaks the pipe. Its exit code says more than this error.
         let _ = stdin.write_all(input.as_bytes()).await;
         let _ = stdin.flush().await;
-        if stays_open {
-          // Until this task is dropped, together with the program.
-          std::future::pending::<()>().await;
+        while let Some(Write { text, written }) = writes.recv().await {
+          if stdin.write_all(text.as_bytes()).await.is_ok() && stdin.flush().await.is_ok() {
+            let _ = written.send(());
+          }
         }
         let _ = stdin.shutdown().await;
       })),
@@ -349,6 +353,11 @@ fn reach_directly(set: Option<String>) -> String {
   }
 }
 
+struct Write {
+  text: String,
+  written: oneshot::Sender<()>,
+}
+
 /// Dropping it ends the program and everything it started.
 pub struct Running {
   name: String,
@@ -359,6 +368,7 @@ pub struct Running {
   stage: Stage,
   linger: Duration,
   errors: AbortOnDropHandle<String>,
+  more: Option<mpsc::UnboundedSender<Write>>,
   _input: AbortOnDropHandle<()>,
 }
 
@@ -429,6 +439,24 @@ impl Running {
     let line = line.strip_suffix(b"\n").unwrap_or(&line);
     let line = line.strip_suffix(b"\r").unwrap_or(line);
     Some(String::from_utf8_lossy(line).into_owned())
+  }
+
+  /// Needs [`Launch::keep_input_open`]. `written` is dropped if the program does not read any more.
+  pub fn write(&self, text: String, written: oneshot::Sender<()>) {
+    if let Some(more) = &self.more {
+      let _ = more.send(Write { text, written });
+    }
+  }
+
+  /// What was written before still goes in.
+  pub fn close_input(&mut self) {
+    self.more = None;
+  }
+
+  /// Without its own end. Once this is over, nothing of it works any more.
+  pub async fn cut_off(mut self) {
+    self.end();
+    let _ = timeout(LINGER, self.child.wait()).await;
   }
 
   /// Lines not read are lost.

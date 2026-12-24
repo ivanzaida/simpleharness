@@ -189,6 +189,7 @@ async fn codex_says_how_full_the_conversation_is_while_it_works() {
         }
         said.push(step);
       }
+      Event::Took(message) => panic!("{message} was given to nobody"),
       Event::End(end) => {
         assert!(matches!(end, End::Done), "{end:?}");
         break;
@@ -484,7 +485,7 @@ async fn codex_takes_an_effort_that_the_model_has() {
   assert!(!arguments.contains("model_reasoning_effort"), "{arguments}");
 }
 
-fn picture(media_type: &str, bytes: &'static [u8]) -> Image {
+pub fn picture(media_type: &str, bytes: &'static [u8]) -> Image {
   Image {
     media_type: media_type.into(),
     bytes: bytes.into(),

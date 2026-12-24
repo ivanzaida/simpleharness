@@ -5,7 +5,9 @@ use std::time::{Duration, SystemTime};
 use rusqlite::Transaction;
 use simpleharness_link::approval::{FileChange, Mode};
 use simpleharness_link::changes::{Edited, Returning};
-use simpleharness_link::chat::{Changed, ChatId, Entry, Message, Now, Outcome, Picture, Reply, What};
+use simpleharness_link::chat::{
+  Begun, Changed, ChatId, Entry, Message, Now, Outcome, Picture, Reply, Waiting as Waits, What,
+};
 use simpleharness_link::messages::Until;
 use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step};
@@ -21,7 +23,8 @@ use super::database::{self, Batch, Ends, Found, Session};
 use super::kind::Kind;
 use super::list::List;
 use super::turns::Turn;
-use super::{ChatError, pieces};
+use super::waiting::Queue;
+use super::{Answerer, ChatError, pieces};
 use crate::question::{Choice, Picked, PlanReply, fits};
 use crate::store::Store;
 use crate::tools::Image;
@@ -69,9 +72,24 @@ pub(super) struct State {
   pub files: Arc<Files>,
   /// Since the last turn began, for a helper goes on after its end.
   this_turn: Turn,
-  goes_back: bool,
+  pub goes_back: bool,
   backs: Vec<Back>,
   pub went_back: u64,
+  pub queue: Queue,
+  /// The next one that waits is about to begin its turn. Until then this counts as one.
+  pub follows: bool,
+}
+
+pub(super) struct ToldOfQueue {
+  at: (u64, Option<u64>, bool),
+  pub waiting: Vec<Waits>,
+}
+
+impl ToldOfQueue {
+  /// Each window is told once, also that nothing waits.
+  pub fn is_news_after(&self, told: Option<&Self>) -> bool {
+    told.is_none_or(|told| told.waiting != self.waiting)
+  }
 }
 
 struct Back {
@@ -82,7 +100,7 @@ struct Back {
 
 pub(super) struct Instead {
   pub said: New,
-  pub begun: What,
+  pub by: Answerer,
   pub stop: CancellationToken,
 }
 
@@ -115,14 +133,18 @@ struct Unsaved {
 
 pub(super) struct Running {
   pub begun: u64,
+  pub by: Begun,
+  pub takes_messages: bool,
   pub stop: CancellationToken,
   pub trouble: Option<told::Told>,
 }
 
 impl Running {
-  pub fn new(begun: u64, stop: CancellationToken) -> Self {
+  pub fn new(begun: u64, by: &Answerer, stop: CancellationToken) -> Self {
     Self {
       begun,
+      by: by.begun(),
+      takes_messages: by.agent.takes_messages(),
       stop,
       trouble: None,
     }
@@ -140,21 +162,33 @@ pub(super) type TellAgent = Box<dyn FnOnce() + Send>;
 
 pub(super) struct New {
   what: What,
-  pictures: Vec<(Picture, Image)>,
+  pictures: Vec<Picture>,
+  /// None if the pictures are saved already.
+  images: Vec<Image>,
+}
+
+pub(super) fn named(images: Vec<Image>) -> Vec<(Picture, Image)> {
+  let named = |image: Image| {
+    let picture = Picture {
+      name: hash(&image.bytes),
+      media_type: image.media_type.clone(),
+    };
+    (picture, image)
+  };
+  images.into_iter().map(named).collect()
 }
 
 impl New {
   pub fn with(what: What, images: Vec<Image>) -> Self {
-    let named = |image: Image| {
-      let picture = Picture {
-        name: hash(&image.bytes),
-        media_type: image.media_type.clone(),
-      };
-      (picture, image)
-    };
+    let (pictures, images) = named(images).into_iter().unzip();
+    Self { what, pictures, images }
+  }
+
+  pub fn saved(what: What, pictures: Vec<Picture>) -> Self {
     Self {
       what,
-      pictures: images.into_iter().map(named).collect(),
+      pictures,
+      images: Vec::new(),
     }
   }
 }
@@ -162,18 +196,18 @@ impl New {
 impl Instead {
   fn after(self, chat: ChatId, last: u64, at: u64) -> Batch {
     let (said, begun) = (last + 1, last + 2);
-    let New { what, pictures } = self.said;
+    let New { what, pictures, images } = self.said;
     let entry = |number, what, pictures| Entry {
       number,
       at,
       what,
       pictures,
     };
-    let named = pictures.iter().map(|(picture, _)| picture.clone()).collect();
+    let begins = entry(begun, What::Begun(self.by.begun()), Vec::new());
     Batch {
       chat,
-      entries: vec![entry(said, what, named), entry(begun, self.begun, Vec::new())],
-      pictures,
+      pictures: pictures.iter().cloned().zip(images).collect(),
+      entries: vec![entry(said, what, pictures), begins],
       session: None,
       open: Some(begun),
       files: None,
@@ -181,6 +215,7 @@ impl Instead {
       turns: Vec::new(),
       over: Vec::new(),
       mode: None,
+      waiting: None,
     }
   }
 }
@@ -201,7 +236,12 @@ impl From<What> for New {
 
 impl Shared {
   pub fn new(chat: ChatId, list: Arc<List>, base: u64, found: Found) -> Self {
-    let Found { ends, outcome, files } = found;
+    let Found {
+      ends,
+      outcome,
+      files,
+      waiting,
+    } = found;
     let Ends { last: saved, newest } = ends;
     let edited = watch::Sender::new(Arc::new(files.shown()));
     Self {
@@ -232,6 +272,8 @@ impl Shared {
         goes_back: false,
         backs: Vec::new(),
         went_back: 0,
+        queue: Queue::new(base, waiting),
+        follows: false,
       }),
       changed: watch::Sender::new(()),
       edited,
@@ -363,9 +405,15 @@ impl Shared {
   }
 
   pub async fn stop(&self) {
-    let begun = self.state().turn.as_ref().map(|turn| {
-      turn.stop.cancel();
-      turn.begun
+    let begun = self.change(|state| {
+      let begun = state.turn.as_ref().map(|turn| {
+        turn.stop.cancel();
+        turn.begun
+      });
+      if begun.is_none() {
+        state.hold_back();
+      }
+      begun
     });
     let over = |state: &mut State| {
       // Another one may begin meanwhile, and that is not waited for.
@@ -421,7 +469,7 @@ impl Shared {
   async fn said(&self, number: u64) -> Result<Said, ChatError> {
     let chat = self.chat;
     let said = self.store.read(move |look| Said::find(look, chat, number));
-    said.await?.ok_or(ChatError::MessageGone)
+    said.await?
   }
 
   /// Only for the keeper, for whom nobody else adds anything meanwhile.
@@ -432,7 +480,9 @@ impl Shared {
       state.goes_back = true;
       Ok::<_, ChatError>(state.last + 1)
     })?;
-    let stop = instead.as_ref().map(|instead| instead.stop.clone());
+    let next = instead
+      .as_ref()
+      .map(|instead| (instead.by.clone(), instead.stop.clone()));
     let done = self.take_out(before, next_free, instead, with).await;
     let went_back = self.change(|state| {
       state.goes_back = false;
@@ -446,10 +496,10 @@ impl Shared {
         put,
       } = done?;
       state.has_only(&left);
-      if let (Some(begun), Some(stop)) = (begun, stop) {
+      if let (Some(begun), Some((by, stop))) = (begun, next) {
         (state.last, state.saved, state.newest) = (begun, begun, begun);
         state.this_turn = Turn::begun(begun);
-        state.turn = Some(Running::new(begun, stop));
+        state.turn = Some(Running::new(begun, &by, stop));
       }
       state.files = Arc::new(put.files);
       self.list.mark(self.chat);
@@ -477,8 +527,9 @@ impl Shared {
     let put = plan.put(self, &files).await?;
     let (chat, now, files) = (self.chat, since_1970(), put.clone());
     let taken_out = self.store.write(move |change| {
-      let Some(said) = Said::find(change, chat, before)? else {
-        return Ok(None);
+      let said = match Said::find(change, chat, before)? {
+        Ok(said) => said,
+        Err(refused) => return Ok(Err(refused)),
       };
       let message = said.load(change, chat)?;
       let left = back::go_back(change, chat, before, next_free, now, &files.places)?;
@@ -492,10 +543,10 @@ impl Shared {
         }
         None => None,
       };
-      Ok(Some((message, left, begun)))
+      Ok(Ok((message, left, begun)))
     });
     let error = match taken_out.await {
-      Ok(Some((message, left, begun))) => {
+      Ok(Ok((message, left, begun))) => {
         return Ok(TakenOut {
           message,
           left,
@@ -503,7 +554,7 @@ impl Shared {
           put,
         });
       }
-      Ok(None) => ChatError::MessageGone,
+      Ok(Err(refused)) => refused,
       Err(error) => error.into(),
     };
     put.take_back(self).await;
@@ -521,6 +572,8 @@ impl Shared {
       state.questions.clear();
       state.helpers.clear();
       state.files = Arc::default();
+      state.queue.clear();
+      state.follows = false;
       if let Some(turn) = &state.turn {
         turn.stop.cancel();
       }
@@ -544,7 +597,7 @@ impl Shared {
   }
 
   async fn save(&self) {
-    let (unsaved, over, last, session, mode, open, files) = {
+    let (unsaved, over, last, session, mode, open, files, waiting) = {
       let mut state = self.state();
       state.save_at = None;
       if state.is_saved() {
@@ -553,7 +606,8 @@ impl Shared {
       let (unsaved, over) = (state.unsaved.clone(), state.over.clone());
       let last = unsaved.last().map_or(state.saved, |last| last.entry.number);
       let (session, mode) = (state.session.take(), state.unsaved_mode.take());
-      (unsaved, over, last, session, mode, state.open(), state.files.clone())
+      let (files, waiting) = (state.files.clone(), state.queue.to_save());
+      (unsaved, over, last, session, mode, state.open(), files, waiting)
     };
     let (count, count_over) = (unsaved.len(), over.len());
     let mut batch = Batch {
@@ -567,6 +621,7 @@ impl Shared {
       turns: Vec::new(),
       over,
       mode,
+      waiting: waiting.clone(),
     };
     for Unsaved {
       entry,
@@ -597,6 +652,7 @@ impl Shared {
       let Err(error) = done else {
         state.unsaved.drain(..count);
         state.over.drain(..count_over);
+        waiting.iter().for_each(|waiting| state.queue.was_saved(waiting));
         state.saved = last;
         state.trouble = None;
         if is_told {
@@ -715,7 +771,7 @@ impl Shared {
 }
 
 impl State {
-  pub fn append(&mut self, New { what, pictures }: New) -> u64 {
+  pub fn append(&mut self, New { what, pictures, images }: New) -> u64 {
     let length = pieces::length(&what);
     if self.gone || length == 0 {
       return self.last;
@@ -736,7 +792,6 @@ impl State {
         HelperNews::Step(_) => {}
       }
     }
-    let (pictures, images) = pictures.into_iter().unzip();
     let entry = Arc::new(Entry {
       number: self.last,
       at: since_1970(),
@@ -760,8 +815,33 @@ impl State {
     self.given_up = false;
   }
 
+  /// All that waits, if it is no longer as it was `told`.
+  pub fn told_of_queue(&self, told: Option<&ToldOfQueue>) -> Option<ToldOfQueue> {
+    let turn = self.turn.as_ref();
+    let at = (self.queue.version(), turn.map(|turn| turn.begun), self.follows);
+    if told.is_some_and(|told| told.at == at) {
+      return None;
+    }
+    let waiting = self.queue.shown(turn);
+    Some(ToldOfQueue { at, waiting })
+  }
+
+  /// For whoever knows the entries only up to this one: the rest of what has changed comes with the others.
+  pub fn without_entered(&self, told: &ToldOfQueue, up_to: u64) -> ToldOfQueue {
+    ToldOfQueue {
+      at: told.at,
+      waiting: self.queue.without_entered(&told.waiting, up_to),
+    }
+  }
+
+  pub fn save_queue(&mut self) {
+    if !self.gone {
+      self.save_in(Duration::ZERO);
+    }
+  }
+
   fn is_saved(&self) -> bool {
-    self.unsaved.is_empty() && self.over.is_empty()
+    self.unsaved.is_empty() && self.over.is_empty() && self.queue.is_saved()
   }
 
   fn forget(&mut self, note: u64) {
@@ -776,10 +856,20 @@ impl State {
     self.helpers.values().copied().chain(turn).min()
   }
 
+  pub fn is_answering(&self) -> bool {
+    self.turn.is_some() || self.follows
+  }
+
   pub fn can_begin(&self) -> Result<(), ChatError> {
+    match self.is_answering() || self.goes_back {
+      true if !self.gone => Err(ChatError::Working),
+      _ => self.can_be_saved(),
+    }
+  }
+
+  pub fn can_be_saved(&self) -> Result<(), ChatError> {
     match &self.trouble {
       _ if self.gone => Err(ChatError::Gone),
-      _ if self.turn.is_some() || self.goes_back => Err(ChatError::Working),
       Some(trouble) => Err(ChatError::NotSaved(trouble.clone())),
       None => Ok(()),
     }
@@ -848,22 +938,23 @@ impl State {
       .unsaved
       .iter()
       .flat_map(|unsaved| unsaved.entry.pictures.iter().zip(&unsaved.images));
-    let (_, image) = images.find(|(picture, _)| picture.name == name)?;
-    Some(image.clone())
+    let found = images.find(|(picture, _)| picture.name == name);
+    let found = found.map(|(_, image)| image.clone());
+    found.or_else(|| self.queue.picture(name))
   }
 
   fn now(&self) -> Now {
     match self.open() {
       _ if self.gone => Now::Idle,
       _ if !self.questions.is_empty() => Now::Waiting,
-      Some(_) => Now::Working,
-      None => Now::Idle,
+      None if !self.follows => Now::Idle,
+      _ => Now::Working,
     }
   }
 
   pub fn works(&self) -> bool {
     let to_save = !self.is_saved() && !self.given_up;
-    !self.gone && (self.open().is_some() || to_save || self.goes_back)
+    !self.gone && (self.open().is_some() || self.follows || to_save || self.goes_back)
   }
 
   pub fn remember(&mut self, session: Session) {
@@ -918,7 +1009,10 @@ impl State {
   }
 
   pub fn end(&mut self, ended: Ended) {
-    let ended = match self.turn.take().and_then(|turn| turn.trouble) {
+    let turn = self.turn.take();
+    let was_stopped = turn.as_ref().is_some_and(|turn| turn.stop.is_cancelled());
+    let goes_on = ended == Ended::Done && !was_stopped;
+    let ended = match turn.and_then(|turn| turn.trouble) {
       Some(trouble) if ended == Ended::Stopped => Ended::Failed(Failure {
         kind: FailureKind::Other,
         told: told!("chat.stopped_unsaved", why = trouble),
@@ -931,6 +1025,11 @@ impl State {
     }
     self.outcome = Some((&ended).into());
     self.ended = self.append(What::Ended(ended).into());
+    self.nobody_has();
+    match goes_on {
+      true => self.follows = self.queue.next().is_some(),
+      false => self.hold_back(),
+    }
   }
 }
 

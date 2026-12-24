@@ -1,0 +1,483 @@
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use futures_util::future::BoxFuture;
+use simpleharness_core::agent::{self, Agent, AgentError, Ran, Standing, Steps, Turn};
+use simpleharness_core::settings::{SettingsError, SettingsStore};
+use simpleharness_core::work::room::Agents;
+use simpleharness_link::chat::{ChatId, Goes, Message, Now, What};
+use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut};
+use simpleharness_link::serve::Service;
+use simpleharness_link::settings::Change;
+use simpleharness_link::told::Told;
+use simpleharness_link::turn::{Ended, FailureKind, Step};
+use tokio::sync::{Semaphore, watch};
+
+use super::means;
+use super::near::{asks, near, near_in, until};
+use super::screen::{Screen, is_a_sentence, say, with};
+
+#[derive(Clone, Copy, PartialEq)]
+enum Is {
+  Good,
+  SignedOut,
+  Unknown,
+  Silent,
+}
+
+struct Desk {
+  goes_on: Semaphore,
+  prompts: Mutex<Vec<String>>,
+  is: watch::Sender<Is>,
+  asked: AtomicUsize,
+  takes: AtomicBool,
+}
+
+struct Seats(Arc<Desk>);
+
+struct Seated(Arc<Desk>);
+
+impl Desk {
+  fn new() -> Arc<Self> {
+    Arc::new(Self {
+      goes_on: Semaphore::new(0),
+      prompts: Mutex::default(),
+      is: watch::Sender::new(Is::Good),
+      asked: AtomicUsize::new(0),
+      takes: AtomicBool::new(false),
+    })
+  }
+
+  /// Of an agent that takes messages, only a step if one waits.
+  fn ends(&self, turns: usize) {
+    self.goes_on.add_permits(turns);
+  }
+
+  fn prompts(&self) -> Vec<String> {
+    self.prompts.lock().unwrap().clone()
+  }
+}
+
+impl Agents for Seats {
+  fn agent<'a>(
+    &'a self,
+    _: &'a SettingsStore,
+    _: &'a str,
+    _: agent::Browser,
+  ) -> BoxFuture<'a, Result<Arc<dyn Agent>, SettingsError>> {
+    let agent: Arc<dyn Agent> = Arc::new(Seated(self.0.clone()));
+    Box::pin(async { Ok(agent) })
+  }
+}
+
+impl Agent for Seated {
+  fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
+    self.0.prompts.lock().unwrap().push(turn.prompt);
+    Box::pin(async move {
+      steps.send(Step::Text("I work.".into())).await;
+      loop {
+        self.0.goes_on.acquire().await.unwrap().forget();
+        let all = match self.takes_messages() {
+          true => steps.mail().waiting().await,
+          false => Vec::new(),
+        };
+        if all.is_empty() {
+          return Ok(Ran::default());
+        }
+        for message in all {
+          steps.took(message.number).await;
+        }
+      }
+    })
+  }
+
+  fn takes_messages(&self) -> bool {
+    self.0.takes.load(Ordering::SeqCst)
+  }
+
+  fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
+    self.0.asked.fetch_add(1, Ordering::SeqCst);
+    let mut is = self.0.is.subscribe();
+    Box::pin(async move {
+      let is = *is.wait_for(|is| *is != Is::Silent).await.unwrap();
+      match is {
+        Is::SignedOut => Err(AgentError::SignedOut {
+          agent: "Scripted",
+          command: "scripted login",
+        }),
+        Is::Unknown => Err(AgentError::Failed(Told::said("Nobody knows."))),
+        Is::Good | Is::Silent => Ok(Standing::default()),
+      }
+    })
+  }
+}
+
+type Row = (String, Goes);
+
+fn rows(screen: &Screen, chat: ChatId) -> Option<Vec<Row>> {
+  let rows = screen.open[&chat].waiting.as_ref()?;
+  Some(rows.iter().map(|row| (row.words.clone(), row.goes.clone())).collect())
+}
+
+async fn until_rows(screen: &mut Screen, chat: ChatId, all: &[(&str, Goes)]) {
+  let all: Vec<Row> = all
+    .iter()
+    .map(|(words, goes)| ((*words).to_owned(), goes.clone()))
+    .collect();
+  screen.until(|screen| rows(screen, chat).as_ref() == Some(&all)).await;
+}
+
+fn number(screen: &Screen, chat: ChatId, words: &str) -> u64 {
+  let mut rows = screen.open[&chat].waiting.iter().flatten();
+  rows.find(|row| row.words == words).unwrap().number
+}
+
+fn said(screen: &Screen, chat: ChatId) -> Vec<&str> {
+  let entries = screen.open[&chat].entries.iter();
+  let said = entries.filter_map(|entry| match &entry.what {
+    What::Said(text) => Some(&**text),
+    _ => None,
+  });
+  said.collect()
+}
+
+fn said_meanwhile(screen: &Screen, chat: ChatId) -> Vec<&str> {
+  let entries = screen.open[&chat].entries.iter();
+  let said = entries.filter_map(|entry| match &entry.what {
+    What::SaidMeanwhile(text) => Some(&**text),
+    _ => None,
+  });
+  said.collect()
+}
+
+fn after_it() -> Goes {
+  Goes::AfterTurn("Scripted".into())
+}
+
+const NOT_SENT: Goes = Goes::NotSent(None);
+
+struct Set {
+  one: Screen,
+  chat: ChatId,
+  account: String,
+  other_account: String,
+  project: String,
+}
+
+async fn set(near: &super::near::Near) -> Set {
+  let mut one = Screen::following(near).await;
+  let account = one.add_account("Main", "http://127.0.0.1:1").await;
+  let other_account = one.add_account("Other", "http://127.0.0.1:1").await;
+  let project = one.add_project(&super::project(&near.folder)).await;
+  let chat = one.begin(&project, None).await;
+  one.open(chat).await;
+  Set {
+    one,
+    chat,
+    account,
+    other_account,
+    project,
+  }
+}
+
+#[test]
+fn runner_begins_the_turns_of_what_waits_one_after_the_other() {
+  let desk = Desk::new();
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one,
+      chat,
+      account,
+      other_account,
+      ..
+    } = set(near).await;
+    let mut other = Screen::following(near).await;
+    other.open(chat).await;
+    one.say(chat, &account, "One").await;
+    one.say(chat, &account, "Two").await;
+    one.say(chat, &other_account, "Three").await;
+    let both = [("Two", after_it()), ("Three", after_it())];
+    for screen in [&mut one, &mut other] {
+      until_rows(screen, chat, &both).await;
+    }
+    desk.is.send_replace(Is::Unknown);
+    desk.ends(1);
+    // Until its turn begins it is asked whether its agent can be used at all.
+    until(|| desk.prompts().len() == 2).await;
+    assert_eq!(desk.asked.load(Ordering::SeqCst), 1);
+    until_rows(&mut one, chat, &[("Three", after_it())]).await;
+    assert_eq!(one.now(chat), Some(Now::Working));
+    let refusal = one
+      .refused(Ask::TryAgain {
+        chat,
+        with: with(&account),
+      })
+      .await;
+    assert!(refusal.told.sentence.starts_with("An agent is still working"));
+    desk.ends(2);
+    for screen in [&mut one, &mut other] {
+      screen.until_ended(chat, 3).await;
+      until_rows(screen, chat, &[]).await;
+      assert_eq!(said(screen, chat), ["One", "Two", "Three"]);
+      assert_eq!(screen.open[&chat].ends(), [Ended::Done, Ended::Done, Ended::Done]);
+    }
+    until(|| !near.work.works()).await;
+  });
+  assert_eq!(desk.prompts().len(), 3);
+}
+
+#[test]
+fn runner_hands_a_message_over_after_a_step_to_the_one_who_works() {
+  let desk = Desk::new();
+  desk.takes.store(true, Ordering::SeqCst);
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one,
+      chat,
+      account,
+      other_account,
+      ..
+    } = set(near).await;
+    let mut other = Screen::following(near).await;
+    other.open(chat).await;
+    one.say(chat, &account, "One").await;
+    one.say(chat, &account, "Two").await;
+    one.say(chat, &other_account, "Three").await;
+    let mut large = say(chat, &account, "Four");
+    if let Ask::Say { with, .. } = &mut large {
+      with.model = Some("large".into());
+    }
+    one.done(large).await;
+    let rows = [("Two", Goes::AfterStep), ("Three", after_it()), ("Four", after_it())];
+    for screen in [&mut one, &mut other] {
+      until_rows(screen, chat, &rows).await;
+    }
+    desk.ends(1);
+    for screen in [&mut one, &mut other] {
+      until_rows(screen, chat, &rows[1..]).await;
+      assert_eq!(said_meanwhile(screen, chat), ["Two"]);
+    }
+    // The next of them ends the turn, and the other two have one each.
+    desk.ends(3);
+    one.until_ended(chat, 3).await;
+    until_rows(&mut one, chat, &[]).await;
+    assert_eq!(said(&one, chat), ["One", "Three", "Four"]);
+    assert_eq!(said_meanwhile(&one, chat), ["Two"]);
+  });
+  assert_eq!(desk.prompts().len(), 3);
+}
+
+#[test]
+fn runner_does_not_send_what_no_agent_can_get() {
+  let desk = Desk::new();
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one,
+      chat,
+      account,
+      other_account,
+      ..
+    } = set(near).await;
+    let refusal = one.refused(say(chat, "nobody", "To whom?")).await;
+    is_a_sentence(&refusal);
+    let gone = refusal;
+
+    one.say(chat, &account, "One").await;
+    one.say(chat, &other_account, "Two").await;
+    one.say(chat, &account, "Three").await;
+    let refusal = one.refused(say(chat, "nobody", "To whom?")).await;
+    assert_eq!(refusal, gone);
+    one.change(Change::RemoveAccount(other_account)).await;
+    desk.ends(1);
+    until_rows(
+      &mut one,
+      chat,
+      &[("Two", Goes::NotSent(Some(gone.clone()))), ("Three", NOT_SENT)],
+    )
+    .await;
+    until(|| !near.work.works()).await;
+    let two = number(&one, chat, "Two");
+    let refusal = one.refused(Ask::SendNow { chat, waiting: two }).await;
+    assert_eq!(refusal, gone);
+
+    desk.is.send_replace(Is::SignedOut);
+    let three = number(&one, chat, "Three");
+    let refusal = one.refused(Ask::SendNow { chat, waiting: three }).await;
+    is_a_sentence(&refusal);
+    assert_eq!(refusal.kind, FailureKind::SignedOut);
+    let both = [
+      ("Three", Goes::NotSent(Some(refusal))),
+      ("Two", Goes::NotSent(Some(gone))),
+    ];
+    until_rows(&mut one, chat, &both).await;
+
+    desk.is.send_replace(Is::Good);
+    one.done(Ask::SendNow { chat, waiting: three }).await;
+    one.done(Ask::SendNow { chat, waiting: three }).await;
+    desk.ends(1);
+    one.until_ended(chat, 2).await;
+    assert_eq!(said(&one, chat), ["One", "Three"]);
+    assert_eq!(one.open[&chat].waiting.as_ref().unwrap().len(), 1);
+  });
+  assert_eq!(desk.prompts().len(), 2);
+}
+
+#[test]
+fn runner_stops_a_message_whose_turn_is_about_to_begin() {
+  let desk = Desk::new();
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one,
+      chat,
+      account,
+      project,
+      ..
+    } = set(near).await;
+    let mut turns = 0;
+    for how in ["stop", "take out", "remove", "delete"] {
+      one.say(chat, &account, "One").await;
+      one.say(chat, &account, "Two").await;
+      until_rows(&mut one, chat, &[("Two", after_it())]).await;
+      desk.is.send_replace(Is::Silent);
+      let asked = desk.asked.load(Ordering::SeqCst);
+      desk.ends(1);
+      until(|| desk.asked.load(Ordering::SeqCst) > asked).await;
+      until_rows(&mut one, chat, &[("Two", Goes::Now)]).await;
+      turns += 1;
+      let two = number(&one, chat, "Two");
+      match how {
+        "stop" => {
+          one.done(Ask::Stop(chat)).await;
+          until_rows(&mut one, chat, &[("Two", NOT_SENT)]).await;
+          assert!(matches!(take_out(&one, chat, two).await, Some(TakenOut { .. })));
+        }
+        "take out" => assert!(take_out(&one, chat, two).await.is_some()),
+        "remove" => {
+          one.change(Change::RemoveProject(project.clone())).await;
+          until_rows(&mut one, chat, &[("Two", NOT_SENT)]).await;
+          one.refused(Ask::SendNow { chat, waiting: two }).await;
+          // The person can still have it and think again.
+          let taken_out = take_out(&one, chat, two).await.unwrap();
+          let back = Ask::PutBack {
+            chat,
+            waiting: two,
+            message: taken_out.message,
+            with: taken_out.with,
+          };
+          one.done(back).await;
+          until_rows(&mut one, chat, &[("Two", NOT_SENT)]).await;
+          assert!(take_out(&one, chat, two).await.is_some());
+          one.change(Change::AddProject(project.clone())).await;
+        }
+        _ => one.done(Ask::Delete(chat)).await,
+      }
+      desk.is.send_replace(Is::Good);
+      until(|| !near.work.works()).await;
+      assert_eq!(desk.prompts().len(), turns, "{how}");
+    }
+  });
+}
+
+async fn take_out(screen: &Screen, chat: ChatId, waiting: u64) -> Option<TakenOut> {
+  match screen.ask(Ask::TakeOut { chat, waiting }).await {
+    Ok(Reply::TookOut(taken_out)) => taken_out,
+    other => panic!("{other:?}"),
+  }
+}
+
+#[test]
+fn runner_gives_a_message_that_waits_to_one_window_and_takes_it_back() {
+  let desk = Desk::new();
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    let mut other = Screen::following(near).await;
+    other.open(chat).await;
+    for words in ["One", "Two", "Three"] {
+      one.say(chat, &account, words).await;
+    }
+    let both = [("Two", after_it()), ("Three", after_it())];
+    until_rows(&mut one, chat, &both).await;
+    let two = number(&one, chat, "Two");
+    let (first, second) = tokio::join!(take_out(&one, chat, two), take_out(&other, chat, two));
+    let taken_out = first.xor(second).expect("one of them has it");
+    assert_eq!(taken_out.message.text, "Two");
+    assert_eq!(taken_out.with.account, account);
+    // What the account had set is told, for that is with whom it goes back.
+    assert_eq!(taken_out.with.model.as_deref(), Some("scripted"));
+    until_rows(&mut other, chat, &both[1..]).await;
+
+    let empty = Ask::PutBack {
+      chat,
+      waiting: two,
+      message: Message {
+        text: " ".into(),
+        images: Vec::new(),
+      },
+      with: taken_out.with.clone(),
+    };
+    is_a_sentence(&other.refused(empty).await);
+    let back = Ask::PutBack {
+      chat,
+      waiting: two,
+      message: taken_out.message,
+      with: taken_out.with,
+    };
+    other.done(back).await;
+    for screen in [&mut one, &mut other] {
+      until_rows(screen, chat, &both).await;
+    }
+
+    take_out(&other, chat, two).await.unwrap();
+    let mut changed = say(chat, &account, "Two, but");
+    if let Ask::Say { place, .. } = &mut changed {
+      *place = Some(two);
+    }
+    other.done(changed).await;
+    for screen in [&mut one, &mut other] {
+      until_rows(screen, chat, &[("Two, but", after_it()), ("Three", after_it())]).await;
+    }
+    until(|| desk.prompts() == ["One"]).await;
+    one.done(Ask::Stop(chat)).await;
+  });
+  assert_eq!(desk.prompts(), ["One"]);
+}
+
+#[test]
+fn runner_that_comes_next_has_what_waits_and_sends_nothing() {
+  let folder = tempfile::tempdir().unwrap();
+  let desk = Desk::new();
+  let mut at = (0, String::new());
+  near_in(folder.path(), means(Arc::new(Seats(desk.clone()))), async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    one.say(chat, &account, "One").await;
+    one.say(chat, &account, "Two").await;
+    until_rows(&mut one, chat, &[("Two", after_it())]).await;
+    at = (chat, account);
+  });
+  let (chat, account) = at;
+  near_in(folder.path(), means(Arc::new(Seats(desk.clone()))), async |near| {
+    let mut one = Screen::following(near).await;
+    one.open(chat).await;
+    until_rows(&mut one, chat, &[("Two", NOT_SENT)]).await;
+    assert!(!near.work.works());
+    desk.ends(1);
+    one.say(chat, &account, "Three").await;
+    one.until_ended(chat, 2).await;
+    until(|| !near.work.works()).await;
+    until_rows(&mut one, chat, &[("Two", NOT_SENT)]).await;
+    let two = number(&one, chat, "Two");
+    desk.ends(1);
+    // Two presses at once are one.
+    let twice = [(); 2].map(|()| asks(&one, Ask::SendNow { chat, waiting: two }));
+    for sent in twice {
+      assert_eq!(sent.reply().await, Ok::<_, Refusal>(Reply::Done));
+    }
+    one.until_ended(chat, 3).await;
+    assert_eq!(said(&one, chat), ["One", "Three", "Two"]);
+    until_rows(&mut one, chat, &[]).await;
+  });
+}
