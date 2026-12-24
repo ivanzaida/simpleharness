@@ -1,7 +1,7 @@
 mod round;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -207,6 +207,14 @@ impl Question {
     move || on_press(press)
   }
 
+  fn turns(&self, press: Press, is_pressed: &Arc<AtomicBool>) -> impl Fn() + Send + Sync + 'static {
+    let (on_press, is_pressed) = (self.on(press), is_pressed.clone());
+    move || {
+      is_pressed.store(true, Ordering::Relaxed);
+      on_press();
+    }
+  }
+
   fn part(&self, name: &str) -> String {
     format!("{}-{name}", self.id)
   }
@@ -221,6 +229,7 @@ struct Card {
   arrows: ElementRef,
   scrolled: ScrollState,
   asked: AtomicUsize,
+  is_pressed: Arc<AtomicBool>,
 }
 
 impl Component for Card {
@@ -240,6 +249,7 @@ impl Component for Card {
       arrows: ElementRef::new(),
       scrolled: ScrollState::new(),
       asked: AtomicUsize::new(asked),
+      is_pressed: Arc::default(),
     }
   }
 
@@ -284,7 +294,7 @@ impl Component for Card {
 }
 
 impl Card {
-  /// Whoever answers with the keyboard goes on with the next question, for the button that they have pressed can be dimmed there.
+  /// The button that was pressed can be dimmed in the next question. Ctrl+Enter from elsewhere leaves the focus there.
   fn goes_on(&self, ctx: &Ctx, question: &Question) {
     let asked = question.own_words.id();
     if self.asked.swap(asked, Ordering::Relaxed) == asked {
@@ -293,8 +303,11 @@ impl Card {
     self.scrolled.set_scroll_pending(0.0, 0.0);
     let is_in = |part: &ElementRef| part.focus_visible_within_signal().get_untracked();
     let can_go_both_ways = question.place.is_some_and(|(at, of)| 1 < at && at < of);
-    if is_in(&self.card) && !(is_in(&self.arrows) && can_go_both_ways) {
-      ctx.focus_visible(self.begins(question));
+    let (is_pressed, begins) = (self.is_pressed.swap(false, Ordering::Relaxed), self.begins(question));
+    match (is_in(&self.card), is_in(&self.arrows) && can_go_both_ways) {
+      (true, false) => ctx.focus_visible(begins),
+      (false, _) if is_pressed => ctx.focus(begins),
+      _ => {}
     }
   }
 
@@ -405,7 +418,7 @@ impl Card {
   fn on_top(&self, ctx: &mut Ctx, question: &Question) -> Row {
     let words = Words::of(ctx);
     let mut button = |symbol, label: &str, name: &str, press: Press, can: bool| {
-      let on_press = question.on(press);
+      let on_press = question.turns(press, &self.is_pressed);
       icon_button(symbol, &words.t(label))
         .id(question.part(name))
         .disabled(!can || question.is_busy)
@@ -465,7 +478,10 @@ impl Card {
       .spacing(Space::Sm)
       .align_items(Alignment::End)
       .child(place.child(field))
-      .child(Element::component::<Buttons>(question.clone()))
+      .child(Element::component::<Buttons>(ButtonsProps {
+        question: question.clone(),
+        is_pressed: self.is_pressed.clone(),
+      }))
   }
 }
 
@@ -488,29 +504,42 @@ fn room_on_top(words: &Words, place: Option<(usize, usize)>) -> f32 {
   height::ROW + count.unwrap_or_default()
 }
 
+#[derive(Clone)]
+struct ButtonsProps {
+  question: Question,
+  is_pressed: Arc<AtomicBool>,
+}
+
+impl PartialEq for ButtonsProps {
+  fn eq(&self, other: &Self) -> bool {
+    self.question == other.question && Arc::ptr_eq(&self.is_pressed, &other.is_pressed)
+  }
+}
+
 /// By themselves, because they render with each letter of one's own words.
 struct Buttons;
 
 impl Component for Buttons {
-  type Props = Question;
+  type Props = ButtonsProps;
 
   fn create(_: &mut Ctx) -> Self {
     Self
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let (words, question) = (Words::of(ctx), ctx.props::<Question>().clone());
+    let words = Words::of(ctx);
+    let ButtonsProps { question, is_pressed } = ctx.props::<ButtonsProps>().clone();
     let has_answer = question.own_words.with(|words| is_answered(&question.chosen, words));
     let is_last = question.place.is_none_or(|(at, of)| at >= of);
     let skip = question.place.map(|_| {
-      let on_press = question.on(Press::Skip);
+      let on_press = question.turns(Press::Skip, &is_pressed);
       plain(&words.t("question.skip"))
         .size(ButtonSize::Sm)
         .id(question.part("skip"))
         .disabled(has_answer || question.is_busy)
         .on_click(move |_| on_press())
     });
-    let on_press = question.on(Press::Answer);
+    let on_press = question.turns(Press::Answer, &is_pressed);
     let says = if is_last {
       "question.answer"
     } else {

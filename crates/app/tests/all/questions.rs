@@ -526,6 +526,49 @@ fn questions_are_answered_with_the_keys_alone() {
 }
 
 #[test]
+fn questions_have_the_focus_after_a_press_that_leads_to_them() {
+  let stage = stage_with(only(blank_lines()));
+  let mut screen = page(&stage, SIZE);
+  let presses = [
+    ("question-skip", "2 of 3", "question-choice-0"),
+    ("question-skip", "3 of 3", "question-words"),
+    ("question-before", "2 of 3", "question-choice-0"),
+    ("question-before", "1 of 3", "question-choice-0"),
+    ("question-after", "2 of 3", "question-choice-0"),
+    ("question-after", "3 of 3", "question-words"),
+  ];
+  for (button, place, focus) in presses {
+    screen.click(button);
+    shows_place(&mut screen, place);
+    assert_eq!(screen.focus().as_deref(), Some(focus), "{button} to {place}");
+  }
+  screen.click("question-before");
+  screen.click("question-before");
+  shows_place(&mut screen, "1 of 3");
+  screen.key("Down");
+  screen.key("Space");
+  assert_eq!(chosen(&mut screen), [1]);
+  screen.click("question-answer");
+  shows_place(&mut screen, "2 of 3");
+  assert_eq!(screen.focus().as_deref(), Some("question-choice-0"));
+}
+
+#[test]
+fn questions_leave_the_focus_on_an_arrow_whose_key_can_be_pressed_again() {
+  let stage = stage_with(only(blank_lines()));
+  let mut screen = page(&stage, SIZE);
+  while screen.focus().as_deref() != Some("question-after") {
+    screen.key("Shift+Tab");
+  }
+  screen.key("Enter");
+  shows_place(&mut screen, "2 of 3");
+  assert_eq!(screen.focus().as_deref(), Some("question-after"));
+  screen.key("Enter");
+  shows_place(&mut screen, "3 of 3");
+  assert_eq!(screen.focus().as_deref(), Some("question-words"));
+}
+
+#[test]
 fn questions_take_no_focus_when_they_come() {
   let mut chat = csv(Far::Passed);
   begins(&mut chat, "Fix that as well.", &codex());
