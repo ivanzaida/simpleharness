@@ -12,7 +12,7 @@ use crate::story::lines::event::{Back, Called};
 use crate::story::lines::rows::{Kind, Rows};
 use crate::story::steps::explored::Looks;
 use crate::story::steps::{Call, Handed, Shown, edited_alone};
-use crate::story::{Asked, End, Key, Line, Says, Step, Unanswered, Word, plan};
+use crate::story::{Asked, End, Key, Line, Says, Step, Word, plan};
 
 #[derive(Default)]
 pub struct Lane {
@@ -25,7 +25,7 @@ pub struct Lane {
   tasks: BTreeSet<usize>,
   ahead: Ahead,
   unsettled: BTreeSet<usize>,
-  silent: Option<usize>,
+  waiting: Option<usize>,
   has_broken_off: bool,
   last_end: Option<usize>,
   touched: BTreeSet<usize>,
@@ -76,7 +76,7 @@ pub enum What {
   Text(String),
   Call(Box<Call>),
   Changed(Vec<Edited>),
-  Silent(Unanswered),
+  Waits(Says),
   Gone,
 }
 
@@ -169,7 +169,7 @@ impl Lane {
     if mem::replace(&mut self.has_broken_off, has_broken_off) != has_broken_off {
       let plan = self.turns.last().and_then(|turn| turn.plan);
       self.touched.extend(&self.unsettled);
-      self.touched.extend(self.silent);
+      self.touched.extend(self.waiting);
       self.touched.extend(plan.map(|plan| plan.last));
     }
   }
@@ -184,19 +184,26 @@ impl Lane {
   }
 
   pub fn goes_on(&mut self) {
-    if let Some(at) = self.silent.take() {
+    if let Some(at) = self.waiting.take() {
       self.items[at].what = What::Gone;
       self.touched.insert(at);
     }
   }
 
-  pub fn falls_silent(&mut self, number: u64, unanswered: Unanswered) {
-    match self.silent {
+  pub fn waits(&mut self, number: u64, says: Says) {
+    match self.waiting {
       Some(at) => {
-        self.items[at].what = What::Silent(unanswered);
+        self.items[at].what = What::Waits(says);
         self.touched.insert(at);
       }
-      None => self.silent = Some(self.push(number, What::Silent(unanswered))),
+      None => self.waiting = Some(self.push(number, What::Waits(says))),
+    }
+  }
+
+  pub fn has_summed_up(&mut self, number: u64) {
+    if let Some(by) = self.by() {
+      let agent = by.agent.clone();
+      self.says(number, Key::Entry(number), Says::SummedUp { agent });
     }
   }
 
@@ -222,7 +229,7 @@ impl Lane {
           self.touched.insert(place);
         }
         What::Says(..) | What::Call(_) => break,
-        What::Changed(_) | What::Silent(_) | What::Gone => {}
+        What::Changed(_) | What::Waits(_) | What::Gone => {}
       }
     }
   }
@@ -526,8 +533,8 @@ impl Lane {
       }
       What::Text(text) if text.chars().all(char::is_whitespace) => (Kind::Hidden, None),
       What::Text(_) => (Kind::Text, None),
-      What::Silent(unanswered) if !self.has_broken_off => (Kind::Alone, line(Says::Unanswered(*unanswered))),
-      What::Silent(_) | What::Gone => (Kind::Hidden, None),
+      What::Waits(says) if !self.has_broken_off => (Kind::Alone, line(says.clone())),
+      What::Waits(_) | What::Gone => (Kind::Hidden, None),
       What::Changed(files) => match self.turn_of(place) {
         Some(turn) if turn.over.is_none() => (Kind::Hidden, None),
         _ => (Kind::Alone, line(Says::Step(edited_alone(files)))),

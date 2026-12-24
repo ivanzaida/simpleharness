@@ -6,7 +6,9 @@ use simpleharness_link::chat::{Entry, Picture, Question, Reply, What};
 use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, ToolCall, take_back};
 
-/// In bytes, some 50,000 tokens. Every model has to have room for that beside its work.
+use crate::agent::{CHAT_BEGINS, Part};
+
+/// In bytes, some 50,000 tokens. An agent whose model has no room for that beside its work shortens it by its parts.
 const MOST_TOLD: usize = 200_000;
 /// What was told can be why a turn failed: it is too long, or has a picture that the API does not take. Told alike, it
 /// would make every later turn fail too, so what was refused this often is shortened.
@@ -27,6 +29,7 @@ const CUT_OFF: &str = "Your last answer was cut off before it was finished.";
 const LAST_OF_IT: &str = "Here is the last that you had said and done in it, in case it is missing in your own \
                           conversation.";
 const NOTHING_YET: &str = "Your last turn ended before you had said or done anything about the user's last message.";
+const LEFT_OUT: &str = "(What came before this is left out, because it is too long.)\n\n";
 const NEW_MESSAGE: &str = "This is the user's new message to you:";
 const NUMBERED: &str = " The pictures are numbered in the order in which you get them with this.";
 const LOOK_AGAIN: &str = "Files may have changed by it, so read them before you rely on them.";
@@ -225,7 +228,7 @@ impl History {
     self.since.push(Item::new(who, text, kind));
   }
 
-  fn earlier_pictures(&mut self) -> Vec<Picture> {
+  fn number_earlier_pictures(&mut self) -> usize {
     let mut room = self.most_pictures;
     for item in self.before.iter_mut().rev() {
       let count = item.pictures.len();
@@ -239,13 +242,13 @@ impl History {
       }
       room = room.saturating_sub(item.pictures.len());
     }
-    let mut pictures = Vec::new();
+    let mut numbers = 0;
     for item in self.before.iter_mut().filter(|item| !item.pictures.is_empty()) {
-      let note = numbered(pictures.len(), item.pictures.len());
+      let note = numbered(numbers, item.pictures.len());
       item.text.push_str(&format!("\n{note}"));
-      pictures.append(&mut item.pictures);
+      numbers += item.pictures.len();
     }
-    pictures
+    numbers
   }
 
   pub fn without_earlier_pictures(&self) -> Option<Self> {
@@ -256,7 +259,7 @@ impl History {
     })
   }
 
-  pub fn told(mut self) -> (String, Vec<Picture>) {
+  pub fn told(mut self) -> Vec<Part<Picture>> {
     let mut room = Room {
       full: MOST_TOLD,
       shortened: MOST_TOLD_SHORTENED,
@@ -271,10 +274,9 @@ impl History {
     }
     // What belongs to the message first, for it is worth more when there is no room for all.
     let cut = [&mut self.since, &mut cut_off, &mut self.before].map(|items| fit(items, &mut room));
-    let mut pictures = self.earlier_pictures();
+    let earlier_pictures = self.number_earlier_pictures();
     let begun = written(&self.since, cut[0]);
     let cut_off = last_of_it(&cut_off, cut[1]);
-    let before = written(&self.before, cut[2]);
     let Some(message) = self.message else {
       let ended = match (self.silent, cut_off.is_empty()) {
         (true, _) => format!("{NOTHING_YET} "),
@@ -289,28 +291,30 @@ impl History {
            for the user's last message, and finish it."
         ),
       };
-      return (prompt, Vec::new());
+      return vec![new(prompt, Vec::new())];
     };
-    let mut prompt = message.text;
-    let mut order = "";
-    if !pictures.is_empty() {
-      order = NUMBERED;
-      if !message.pictures.is_empty() {
-        prompt.push_str(&format!("\n{}", numbered(pictures.len(), message.pictures.len())));
-      }
-    }
-    pictures.extend(message.pictures);
-    if !cut_off.is_empty() && before.is_empty() {
-      prompt = format!("{cut_off}\n\n{NEW_MESSAGE}\n\n{prompt}");
-    }
-    if !before.is_empty() {
+    let mut parts = blocks(&self.before);
+    if let [first, ..] = &mut parts[..] {
       let intro = match (self.is_back, self.others) {
         (false, _) => format!("{NEW_HERE} {LOOK_AGAIN}"),
         (true, true) => format!("{BACK_AGAIN} {LOOK_AGAIN}"),
         (true, false) => AGAIN.into(),
       };
       let gap = if cut_off.is_empty() { "" } else { "\n\n" };
-      prompt = format!("{cut_off}{gap}{intro}{order}\n\n<chat>\n{before}</chat>\n\n{NEW_MESSAGE}\n\n{prompt}");
+      let order = if earlier_pictures == 0 { "" } else { NUMBERED };
+      let left_out = if cut[2] { LEFT_OUT } else { "" };
+      first.text = format!("{cut_off}{gap}{intro}{order}\n\n{CHAT_BEGINS}{left_out}{}", first.text);
+    } else if !cut_off.is_empty() {
+      parts.push(earlier(cut_off));
+    }
+    if let [.., last] = &mut parts[..] {
+      let ends = if self.before.is_empty() { "" } else { "\n</chat>" };
+      last.text.push_str(&format!("{ends}\n\n{NEW_MESSAGE}"));
+    }
+    let mut prompt = message.text;
+    if earlier_pictures > 0 && !message.pictures.is_empty() {
+      let note = numbered(earlier_pictures, message.pictures.len());
+      prompt.push_str(&format!("\n{note}"));
     }
     if !begun.is_empty() {
       prompt.push_str(&format!(
@@ -318,7 +322,24 @@ impl History {
          {LOOK_AGAIN} Finish it."
       ));
     }
-    (prompt, pictures)
+    parts.push(new(prompt, message.pictures));
+    parts
+  }
+}
+
+fn earlier(text: String) -> Part<Picture> {
+  Part {
+    text,
+    images: Vec::new(),
+    is_earlier: true,
+  }
+}
+
+fn new(text: String, images: Vec<Picture>) -> Part<Picture> {
+  Part {
+    text,
+    images,
+    is_earlier: false,
   }
 }
 
@@ -464,21 +485,29 @@ fn fit(items: &mut Vec<Item>, room: &mut Room) -> bool {
 }
 
 fn written(items: &[Item], cut: bool) -> String {
-  let mut text = String::new();
-  if cut {
-    text.push_str("(What came before this is left out, because it is too long.)\n\n");
-  }
-  let mut speaker = None;
-  for item in items {
-    if speaker != Some(&item.who) {
-      let space = if speaker.is_some() { "\n" } else { "" };
-      text.push_str(&format!("{space}[{}]\n", item.who));
-      speaker = Some(&item.who);
+  let blocks = blocks(items);
+  let left_out = if cut { LEFT_OUT } else { "" };
+  let end = if blocks.is_empty() { "" } else { "\n" };
+  format!("{left_out}{}{end}", in_one(&blocks))
+}
+
+fn blocks(items: &[Item]) -> Vec<Part<Picture>> {
+  let of_one = items.chunk_by(|one, next| one.who == next.who);
+  let blocks = of_one.map(|items| {
+    let who = items.first().map(|item| format!("[{}]", item.who));
+    let texts = items.iter().map(|item| item.text.trim_matches('\n').to_owned());
+    let lines: Vec<_> = who.into_iter().chain(texts).collect();
+    Part {
+      images: items.iter().flat_map(|item| item.pictures.clone()).collect(),
+      ..earlier(lines.join("\n"))
     }
-    text.push_str(item.text.trim_matches('\n'));
-    text.push('\n');
-  }
-  text
+  });
+  blocks.collect()
+}
+
+pub(super) fn in_one<I>(parts: &[Part<I>]) -> String {
+  let texts: Vec<_> = parts.iter().map(|part| part.text.as_str()).collect();
+  texts.join("\n\n")
 }
 
 fn used_on(call: &ToolCall) -> String {
@@ -577,7 +606,7 @@ mod tests {
         pictures: Vec::new(),
       });
     }
-    history.told().0
+    in_one(&history.told())
   }
 
   #[test]
@@ -608,7 +637,7 @@ mod tests {
           pictures: Vec::new(),
         });
       }
-      history.told().0
+      in_one(&history.told())
     };
     let retry = Step::Retry {
       attempt: 2,
