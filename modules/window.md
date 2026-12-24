@@ -313,23 +313,23 @@ how they are used in `examples/` and `tests/`.
 | 8 | 1 | What the runner does not say yet | folders | merged |
 | 9 | 1 | Agents to practise with | practice | merged |
 | 10 | 2 | The frame of the window | frame | planned |
-| 11 | 2 | Projects and their chats | sidebar | planned |
-| 12 | 2 | Search, and the menu of a chat | search | planned |
+| 11 | 2 | Projects and their chats | sidebar | merged |
+| 12 | 2 | Search, and the menu of a chat | search | merged |
 | 13 | 2 | What is said and done | transcript | merged |
 | 14 | 2 | Plans, answers, and how a turn ends | ends | merged |
-| 15 | 2 | Writing a message | message-box | planned |
+| 15 | 2 | Writing a message | message-box | merged |
 | 16 | 2 | Choosing who answers | agent-menu | planned |
 | 17 | 2 | Project, mode and servers under the message box | under-box | merged |
 | 18 | 2 | Approvals | approvals | merged |
 | 19 | 2 | Questions of an agent | questions | merged |
 | 20 | 3 | The details beside a chat | details | merged |
 | 21 | 2 | Panes, changes and files | panes | merged |
-| 22 | 3 | Helpers and background tasks | helpers | planned |
+| 22 | 3 | Helpers and background tasks | helpers | merged |
 | 23 | 3 | Settings: general and projects | settings | merged |
-| 24 | 3 | Settings: agents and their accounts | agents | planned |
+| 24 | 3 | Settings: agents and their accounts | agents | merged |
 | 25 | 3 | Adding accounts and APIs | accounts | merged |
 | 26 | 3 | Settings: MCP servers | servers | merged |
-| 27 | 3 | Adding and changing a server | server-form | planned |
+| 27 | 3 | Adding and changing a server | server-form | merged |
 | 28 | 3 | Without a runner, and closing | closing | merged |
 | 29 | 4 | Put together, and tried with a real runner | whole | planned |
 | 30 | 4 | The chat as it is drawn | drawn-chat | planned |
@@ -353,10 +353,10 @@ how they are used in `examples/` and `tests/`.
 | 48 | 1 | What a link says under the pointer | link-hint | merged |
 | 49 | 1 | Words from i18n | i18n | merged |
 | 50 | 1 | What the runner tells, as data | told | merged |
-| 51 | 1 | The words of the components | words-ui | planned |
+| 51 | 1 | The words of the components | words-ui | merged |
 | 52 | 3 | The words of the app | words-app | planned |
 | 53 | 1 | Small faults, once more | left-faults | merged |
-| 54 | 1 | Saved before the runner goes | saved-end | planned |
+| 54 | 1 | Saved before the runner goes | saved-end | merged |
 | 55 | 1 | Tests that do not mind a busy computer | steady-tests | planned |
 
 ### 1. The connection to the runner

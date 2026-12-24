@@ -20,6 +20,7 @@ use self::sides::{Painted, Rest, Sides};
 use crate::clock::Clock;
 use crate::code::{ALL, Beside, Item, Opens, Place, Reading, Stands, copied, list};
 use crate::controls::spinner;
+use crate::i18n::Words;
 use crate::signals::Truth;
 use crate::theme::Space;
 
@@ -194,9 +195,10 @@ impl Component for DiffView {
       let lines = list(ctx, &self.reading, &items, texts.clone(), |list| {
         Stands::InPane.holds(list, 0.0)
       });
-      let region = self
-        .reading
-        .region(Stands::InPane.frame(), &diff.label, move || copied(&items, &*texts));
+      let words = Words::of(ctx);
+      let region = self.reading.region(Stands::InPane.frame(), &diff.label, move || {
+        copied(&words, &items, &*texts)
+      });
       stack = stack.child(region.child(lines).with_children(rest));
     }
     if is_comparing {
@@ -247,7 +249,7 @@ impl Component for Awaited {
     Row::new()
       .id(format!("{}-awaited", ctx.props::<Arc<str>>()))
       .describe("a11y_role", "status")
-      .describe("a11y_name", "Comparing")
+      .describe("a11y_name", Words::of(ctx).t("diff.comparing"))
       .padding(Space::Md)
       .child(spinner())
   }

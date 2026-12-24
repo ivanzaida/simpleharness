@@ -6,13 +6,15 @@ use lurq::components::{Column, Row, Text, TextOverflow};
 use lurq::core::{ElementRef, Ref};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::ShrinkLimit;
+use lurq::layout::text_style::TextAlign;
 use lurq::node::Element;
 use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
-use lurq::ui::ButtonSize;
+use lurq::ui::{Button, ButtonSize};
 use simpleharness_link::visible::written_out;
 
 use crate::controls::{ON, Rename, icon_button, menu_button, plain, quiet, spinner, symbol, tip};
+use crate::i18n::Words;
 use crate::menu::Handle;
 use crate::rows::cut;
 use crate::theme::{Radius, Shade, Space, Type, height};
@@ -31,6 +33,7 @@ const FIELD: f32 = 240.0;
 const LEAST_FIELD: f32 = 120.0;
 const LEAST_REASON: f32 = 140.0;
 const AROUND_THE_SYMBOL: f32 = (height::ROW - SYMBOL) / 2.0;
+const FIRST_NOTE: f32 = 460.0;
 
 pub(crate) fn in_one_line(text: &str) -> String {
   written_out(text).replace(['\n', '\r', '\t'], " ")
@@ -162,21 +165,22 @@ pub enum Help {
 impl Help {
   fn names(self) -> (&'static str, &'static str) {
     match self {
-      Self::HowToInstall => ("how-to-install", "How to install"),
-      Self::SignIn => ("sign-in", "Sign in"),
-      Self::Cancel => ("cancel", "Cancel"),
-      Self::AddAccount => ("add-account", "Add account"),
-      Self::AddKey => ("add-key", "Add key"),
-      Self::ReplaceKey => ("replace-key", "Replace key"),
-      Self::Edit => ("edit", "Edit"),
+      Self::HowToInstall => ("how-to-install", "common.how_to_install"),
+      Self::SignIn => ("sign-in", "common.sign_in"),
+      Self::Cancel => ("cancel", "common.cancel"),
+      Self::AddAccount => ("add-account", "common.add_account"),
+      Self::AddKey => ("add-key", "common.add_key"),
+      Self::ReplaceKey => ("replace-key", "common.replace_key"),
+      Self::Edit => ("edit", "common.edit"),
     }
   }
 
-  fn button(self, of: &str, is_busy: bool, on_press: &OnPress) -> Row {
+  fn button(self, words: &Words, of: &str, is_busy: bool, on_press: &OnPress) -> Row {
     let ((id, label), on_press) = (self.names(), on_press.clone());
+    let label = words.t(label);
     let button = match self {
-      Self::Edit => plain(label),
-      _ => quiet(label),
+      Self::Edit => plain(&label),
+      _ => quiet(&label),
     };
     let button = button
       .size(ButtonSize::Sm)
@@ -231,9 +235,9 @@ impl Component for Heading {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let heading = ctx.props::<AgentHeading>().clone();
     self.helps.hands_on_the_focus(ctx, heading.helps, &self.helps.at);
-    let name = in_one_line(&heading.agent);
+    let (words, name) = (Words::of(ctx), in_one_line(&heading.agent));
     let button = heading.helps.map(|help| {
-      let button = help.button(&heading.id, heading.is_busy, &heading.on_press);
+      let button = help.button(&words, &heading.id, heading.is_busy, &heading.on_press);
       button.ref_element(self.helps.at.clone())
     });
     let line = Row::new()
@@ -323,7 +327,7 @@ impl Component for Account {
     let account = ctx.props::<AccountRow>().clone();
     self.keeps_the_focus(ctx, account.renames.is_some());
     self.helps.hands_on_the_focus(ctx, account.helps, &self.options);
-    let name = in_one_line(&account.name);
+    let (words, name) = (Words::of(ctx), in_one_line(&account.name));
     let refused_name = account.renames.as_ref().and_then(|field| field.refused.clone());
     let begins = match account.renames {
       Some(_) => NAMES_BEGIN - Space::Xs.px(),
@@ -356,7 +360,7 @@ impl Component for Account {
       .child(state);
     if refused_name.is_none() {
       let button = account.helps.map(|help| {
-        let button = help.button(&account.id, account.is_busy, &account.on_press);
+        let button = help.button(&words, &account.id, account.is_busy, &account.on_press);
         button.ref_element(self.helps.at.clone())
       });
       let model = account.model.map(|(model, handle)| {
@@ -375,7 +379,7 @@ impl Component for Account {
       });
       line = line.with_children(button).with_children(model);
     }
-    let options = icon_button("ellipsis", "More").state(ON, account.options.is_open());
+    let options = icon_button("ellipsis", &words.t("accounts.more")).state(ON, account.options.is_open());
     let options = account
       .options
       .on(options)
@@ -450,21 +454,43 @@ pub(crate) fn refusal(why: &str) -> Column {
     .child(sentence(why))
 }
 
-pub fn card(agents: impl IntoIterator<Item = (AgentHeading, Vec<AccountRow>)>) -> Column {
-  lined(agents.into_iter().map(|(heading, accounts)| {
-    let key = heading.id.clone();
-    let group = Column::new()
-      .padding_vertical(Space::Sm)
-      .child(heading)
-      .with_children(accounts);
+pub struct Keyed<Agent> {
+  pub key: Arc<str>,
+  pub agent: Agent,
+}
+
+pub fn card(agents: impl IntoIterator<Item = Keyed<impl Into<Element>>>) -> Column {
+  lined(agents.into_iter().map(|Keyed { key, agent }| {
+    let group = Column::new().padding_vertical(Space::Sm).child(agent);
     (key, group)
   }))
 }
 
-pub fn first_start_card(agents: impl IntoIterator<Item = AgentHeading>) -> Column {
-  lined(agents.into_iter().map(|heading| {
-    let key = heading.id.clone();
-    (key, Column::new().padding_vertical(Space::Xs).child(heading))
+pub fn note(says: &str) -> Text {
+  Text::new(says).variant(Type::Caption.wrapped()).color(Shade::Soft)
+}
+
+pub fn first_start_heading(title: &str, note: &str, button: Button, refused: Option<&str>) -> Column {
+  let note = Text::new(note)
+    .variant(Type::Body.wrapped())
+    .color(Shade::Soft)
+    .text_align(TextAlign::Center)
+    .max_width(FIRST_NOTE);
+  let title = Text::new(title).variant(Type::Heading).text_align(TextAlign::Center);
+  Column::new()
+    .width(ALL)
+    .spacing(Space::Lg)
+    .align_items(Alignment::Center)
+    .child(title)
+    .child(note)
+    .child(button)
+    .with_children(refused.map(|why| sentence(why).text_align(TextAlign::Center)))
+}
+
+pub fn first_start_card(agents: impl IntoIterator<Item = Keyed<impl Into<Element>>>) -> Column {
+  lined(agents.into_iter().map(|Keyed { key, agent }| {
+    let line = Column::new().padding_vertical(Space::Xs).child(agent);
+    (key, line)
   }))
 }
 

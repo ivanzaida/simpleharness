@@ -1,9 +1,11 @@
 use std::mem;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use lurq::components::Column;
 use lurq::core::Signal;
-use simpleharness_ui::name_value::{NameAndValue, Pair, Press, Secret, Value};
+use simpleharness_ui::controls::CODE;
+use simpleharness_ui::name_value::{NameAndValue, Pair, Pairs, Press, Secret, Value, line, more};
 use simpleharness_ui::theme::Shade;
 
 use crate::accounts::ink_below;
@@ -479,4 +481,101 @@ fn name_value_a_secret_without_a_name_fits_where_there_is_little_room() {
       );
     }
   }
+}
+
+#[test]
+fn name_value_stands_in_a_list_that_can_grow() {
+  let (adds, is_busy) = (Arc::new(AtomicUsize::new(0)), Signal::new(false));
+  let shown = Shown::of(Value::Open, "X-Team", "timetables").pair;
+  let mut screen = {
+    let (adds, is_busy) = (adds.clone(), is_busy.clone());
+    Screen::of(DIALOG, move |_| {
+      let adds = adds.clone();
+      Pairs {
+        id: "headers".into(),
+        label: "Headers".into(),
+        add: "Add header".into(),
+        note: "The lock keeps a value.".into(),
+        pairs: vec![shown.get().into()],
+        is_busy: is_busy.get(),
+        on_add: Arc::new(move || {
+          adds.fetch_add(1, Ordering::Relaxed);
+        }),
+      }
+      .into()
+    })
+  };
+  let measures = [
+    ("headers", 0.0, 512.0),
+    ("add-headers", 0.0, 28.0),
+    ("header", 36.0, 36.0),
+  ];
+  for (id, top, side) in measures {
+    let part = screen.bounds(id);
+    let own = if id == "headers" { part.width } else { part.height };
+    assert_eq!((part.y, own), (top, side), "{id}");
+  }
+  let add = screen.bounds("add-headers");
+  assert_eq!(add.x + add.width, 512.0);
+  assert_eq!(screen.said("headers", "a11y_name").as_deref(), Some("Headers"));
+  screen.click("add-headers");
+  screen.key("Enter");
+  assert_eq!(adds.load(Ordering::Relaxed), 2);
+  is_busy.set(true);
+  screen.settle();
+  screen.click("add-headers");
+  assert_eq!(adds.load(Ordering::Relaxed), 2);
+}
+
+#[test]
+fn name_value_says_what_is_behind_more_only_until_it_is_open() {
+  let is_open = Signal::new(false);
+  let mut screen = Screen::of(DIALOG, move |_| {
+    let (shown, opens) = (is_open.get(), is_open.clone());
+    more("more", "More options", "time limit", shown, move || opens.set(!shown))
+  });
+  let row = screen.bounds("more");
+  assert_eq!((row.x, row.width, row.height), (0.0, 512.0, 28.0));
+  for (is_open, says) in [("false", "More options · time limit"), ("true", "More options")] {
+    assert!(screen.text("more").ends_with(says));
+    assert_eq!(screen.said("more", "a11y_expanded").as_deref(), Some(is_open));
+    screen.key("Tab");
+    assert_eq!(screen.focus().as_deref(), Some("more"));
+    screen.key("Enter");
+    screen.settle();
+  }
+  assert!(screen.shows("time limit"));
+  screen.click("more");
+  screen.settle();
+  assert!(!screen.shows("time limit"));
+}
+
+#[test]
+fn name_value_a_line_looks_the_same_but_takes_nothing_while_it_is_tried() {
+  let (text, is_busy) = (Signal::new("uvx mcp-grafana".to_owned()), Signal::new(false));
+  let screen = {
+    let (text, is_busy) = (text.clone(), is_busy.clone());
+    Screen::of(DIALOG, move |_| {
+      let line = line("Command", &text, is_busy.get()).state(CODE, true).id("line");
+      Column::new().id("all").child(line).into()
+    })
+  };
+  let mut paper = Paper(screen);
+  paper.hold_still();
+  for theme in both() {
+    paper.theme.set(theme);
+    for busy in [false, true] {
+      is_busy.set(busy);
+      paper.rest();
+      assert_eq!(paper.edge("line"), Some(Shade::Edge.value(theme)), "{theme:?} {busy}");
+      assert_eq!(paper.ink("line"), rgb(Shade::Text, theme), "{theme:?} {busy}");
+    }
+  }
+  paper.click("line");
+  paper.write("!");
+  assert_eq!(text.get_untracked(), "uvx mcp-grafana");
+  is_busy.set(false);
+  paper.settle();
+  paper.write("!");
+  assert_eq!(text.get_untracked(), "uvx mcp-grafana!");
 }

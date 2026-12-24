@@ -1,1 +1,22 @@
-{}
+{
+  "asks": {
+    "always": "Always ask",
+    "except_in": "Ask except in {{mode}}",
+    "in": "Ask in {{mode}}",
+    "never": "Don’t ask"
+  },
+  "built_in": "Built-in tools",
+  "built_in_tools": {
+    "one": "{{count}} tool, always on",
+    "other": "{{count}} tools, always on"
+  },
+  "none_yet": "No servers yet. A server gives every agent more tools, such as your issues, a database or a browser.",
+  "on": "On",
+  "said": "What the server said",
+  "show_all": {
+    "one": "Show all {{count}} tool",
+    "other": "Show all {{count}} tools"
+  },
+  "sign_out": "Sign out",
+  "what_asks": "This is for the project and its trusted folders. Files anywhere else, reading a file with keys such as .env, and changes in .git, .vscode and the like always ask, except in Autopilot."
+}
