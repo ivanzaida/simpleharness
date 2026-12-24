@@ -1809,6 +1809,8 @@ how they are used in `examples/` and `tests/`.
   - No test of the core waits for a fixed time and then takes for granted that something has happened: those that 55 has named (`runner/ends.rs`, `runner/projects.rs`, `tasks.rs`, `codex/calls.rs`,
     `sign_in.rs`, `web.rs`) wait for what they want to see, or prove with a fixed time only that something did not happen.
   - `python scripts/dev.py picture handbook` comes to its end on a busy computer: now all pages are one test that says nothing for more than two minutes and is stopped.
+  - The second press of a double click does nothing in the questions whether to delete a chat and whether to close the window: Cancel in `chats/delete.rs` and the buttons of `closing.rs` ask `Presses`
+    as all others do since 31.
   - `AGENTS.md` names `tests/all/whole/` beside `Stage` and `scene`, in one sentence.
 - **Not here.** Faults of lurq; how often something renders (32).
 
