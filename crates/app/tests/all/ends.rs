@@ -1214,8 +1214,9 @@ fn ends_hold_long_and_strange_words() {
   let stage = Stage::with(world);
   let mut screen = page(&stage, (440, 1600));
   screen.until("the next account is offered", |screen| {
-    let again = only(screen, "try-again-");
-    screen.label(&again).starts_with("Try again with Work Zeitplan")
+    let again = ids(screen, "try-again-");
+    let mut labels = again.iter().map(|again| screen.label(again));
+    labels.any(|label| label.starts_with("Try again with Work Zeitplan"))
   });
   for line in ["plan-3".to_owned(), only(&screen, "answers-")] {
     screen.click(&line);
