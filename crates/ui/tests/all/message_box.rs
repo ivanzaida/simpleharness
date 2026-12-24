@@ -380,6 +380,34 @@ fn message_box_stops_the_agent_at_work() {
 }
 
 #[test]
+fn message_box_sends_nothing_with_a_second_press_on_stop() {
+  let draft = Draft::new("Then the tests", 0);
+  draft.state.set(State::AgentWorks);
+  let mut screen = draft.screen();
+  let ends = |screen: &mut Screen| {
+    draft.state.set(State::Ready);
+    screen.settle();
+  };
+  screen.click("message-stop");
+  ends(&mut screen);
+  screen.click("message-send");
+  screen.wait(Duration::from_millis(900));
+  screen.click("message-send");
+  assert_eq!(draft.taken(), [Press::Stop]);
+  screen.key("Enter");
+  assert_eq!(draft.taken(), [Press::Send], "with Enter in the box");
+  screen.wait(Duration::from_millis(100));
+  screen.click("message-send");
+  assert_eq!(draft.taken(), [Press::Send], "a second later");
+
+  draft.state.set(State::AgentWorks);
+  screen.settle();
+  ends(&mut screen);
+  screen.click("message-send");
+  assert_eq!(draft.taken(), [], "the agent was done just before Stop was pressed");
+}
+
+#[test]
 fn message_box_is_locked_while_the_message_is_on_its_way() {
   let draft = Draft::new("Where does it get lost?", 2);
   let mut screen = draft.screen();

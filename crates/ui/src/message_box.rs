@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::{ClipboardImage, FileDropEvent, KeyboardEvent, PasteEvent, TextInputEvent};
+use lurq::app::events::{ClipboardImage, FileDropEvent, KeyboardEvent, MouseEvent, PasteEvent, TextInputEvent};
 use lurq::app::theme::IconSize;
 use lurq::components::{Column, Row, ScrollVertical, Text, TextInput, TextOverflow};
 use lurq::core::{ElementRef, Memo, Signal};
@@ -16,6 +16,7 @@ use lurq::node::{CursorIcon, Element};
 use lurq::ui::{Button, ButtonPart, ButtonShape, ButtonSize, ButtonVariant};
 use simpleharness_link::visible::written_out;
 
+use crate::clock::Clock;
 use crate::controls::{edge, icon_button, plain, spinner, symbol, tip};
 use crate::i18n::Words;
 use crate::keys::Keys;
@@ -37,6 +38,8 @@ const NOTE: f32 = 14.0;
 const STOP: f32 = 10.0;
 const STOP_CORNER: f32 = 2.0;
 const LONGEST_AGENT: f32 = 140.0;
+/// The next press can still be meant for the button that was there before.
+const AFTER_STOP: u64 = 1000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum State {
@@ -444,6 +447,9 @@ impl PartialEq for Goes {
 /// By itself, because it changes with the first letter.
 struct Go {
   has_words: Memo<bool>,
+  clock: Clock,
+  was_stop: AtomicBool,
+  stop_has_gone: Arc<AtomicU64>,
 }
 
 impl Component for Go {
@@ -453,6 +459,9 @@ impl Component for Go {
     let text = ctx.props::<Goes>().message.text.clone();
     Self {
       has_words: ctx.memo(move || text.with(|text| says_something(text))),
+      clock: Clock::of(ctx),
+      was_stop: AtomicBool::new(false),
+      stop_has_gone: Arc::default(),
     }
   }
 
@@ -468,8 +477,12 @@ impl Component for Go {
       State::CannotSend | State::NotYet => false,
       State::AgentWorks | State::OnItsWay => true,
     };
-    let sends = matches!(press, Press::Send);
+    let (sends, stops) = (matches!(press, Press::Send), matches!(press, Press::Stop));
+    if self.was_stop.swap(stops, Ordering::Relaxed) && !stops {
+      self.stop_has_gone.store(self.clock.now(), Ordering::Relaxed);
+    }
     let on_press = message.on(press);
+    let (clock, stop_has_gone) = (self.clock.clone(), self.stop_has_gone.clone());
     let button = Button::new(&Words::of(ctx).t(label))
       .variant(ButtonVariant::Primary)
       .size(ButtonSize::Sm)
@@ -478,7 +491,14 @@ impl Component for Go {
       .id(message.part(name))
       .disabled(!can)
       .focuses(&field)
-      .on_click(move |_| on_press());
+      .on_click(move |event: MouseEvent| {
+        // The clock of a computer can be set back.
+        let since = clock.now().checked_sub(stop_has_gone.load(Ordering::Relaxed));
+        let is_meant_for_stop = since.is_some_and(|since| since < AFTER_STOP) && !event.from_keyboard;
+        if !sends || !is_meant_for_stop {
+          on_press();
+        }
+      });
     let button = match sends {
       true => button.icon("arrow-up"),
       // None of the symbols is a filled square. The ground of this one is, and hides its lines.
