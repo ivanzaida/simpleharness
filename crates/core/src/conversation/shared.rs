@@ -85,7 +85,6 @@ pub(super) struct Instead {
   pub stop: CancellationToken,
 }
 
-/// Without a reach all of these files stay as they are.
 pub(super) struct WithFiles {
   pub files: HashSet<String>,
   pub reach: Option<Reach>,
@@ -95,12 +94,12 @@ struct TakenOut {
   message: Message,
   left: Left,
   begun: Option<u64>,
-  put: Option<Put>,
+  put: Put,
 }
 
 pub(super) struct WentBack {
   pub message: Message,
-  pub left: Vec<Returning>,
+  pub stay_after_all: Vec<Returning>,
   pub helpers: Forgotten,
   pub begun: Option<u64>,
 }
@@ -419,12 +418,7 @@ impl Shared {
   }
 
   /// Only for the keeper, for whom nobody else adds anything meanwhile.
-  pub async fn go_back(
-    &self,
-    before: u64,
-    instead: Option<Instead>,
-    with: Option<WithFiles>,
-  ) -> Result<WentBack, ChatError> {
+  pub async fn go_back(&self, before: u64, instead: Option<Instead>, with: WithFiles) -> Result<WentBack, ChatError> {
     self.all_saved().await;
     let next_free = self.change(|state| {
       state.can_go_back()?;
@@ -450,14 +444,11 @@ impl Shared {
         state.this_turn = Turn::begun(begun);
         state.turn = Some(Running::new(begun, stop));
       }
-      let left_files = put.map(|put| {
-        state.files = Arc::new(put.files);
-        put.left
-      });
+      state.files = Arc::new(put.files);
       self.list.mark(self.chat);
       Ok(WentBack {
         message,
-        left: left_files.unwrap_or_default(),
+        stay_after_all: put.stay_after_all,
         helpers: left.helpers,
         begun,
       })
@@ -472,28 +463,20 @@ impl Shared {
     before: u64,
     next_free: u64,
     instead: Option<Instead>,
-    with: Option<WithFiles>,
+    WithFiles { files, reach }: WithFiles,
   ) -> Result<TakenOut, ChatError> {
     self.said(before).await?;
-    let put = match with {
-      Some(WithFiles { files, reach }) => {
-        let plan = returning::plan(self, before, reach).await?;
-        Some(plan.put(self, &files).await?)
-      }
-      None => None,
-    };
+    let plan = returning::plan(self, before, reach).await?;
+    let put = plan.put(self, &files).await?;
     let (chat, now, files) = (self.chat, since_1970(), put.clone());
     let taken_out = self.store.write(move |change| {
       let Some(said) = Said::find(change, chat, before)? else {
         return Ok(None);
       };
       let message = said.load(change, chat)?;
-      let places = files.as_ref().map(|put| put.places.clone()).unwrap_or_default();
-      let left = back::go_back(change, chat, before, next_free, now, &places)?;
-      if let Some(put) = files {
-        database::save_files(change, chat, &put.files, &put.texts)?;
-        database::remove_notes(change, chat, &put.notes)?;
-      }
+      let left = back::go_back(change, chat, before, next_free, now, &files.places)?;
+      database::save_files(change, chat, &files.files, &files.texts)?;
+      database::remove_notes(change, chat, &files.notes)?;
       let begun = match instead {
         Some(instead) => {
           let batch = instead.after(chat, left.ends.last.max(next_free - 1), now);
@@ -516,9 +499,7 @@ impl Shared {
       Ok(None) => ChatError::MessageGone,
       Err(error) => error.into(),
     };
-    if let Some(put) = put {
-      put.take_back(self).await;
-    }
+    put.take_back(self).await;
     Err(error)
   }
 

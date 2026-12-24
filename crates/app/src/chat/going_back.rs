@@ -28,9 +28,8 @@ type Files = Arc<[Returning]>;
 #[derive(Clone, Default, PartialEq)]
 pub struct StayAfterAll(pub Arc<[String]>);
 
-/// A message that may be gone without its words having come back, for the runner went before it had answered.
 #[derive(Clone, Default, PartialEq)]
-struct Unheard(Option<Arc<Line>>);
+struct MayBeGone(Option<Arc<Line>>);
 
 #[derive(Clone, PartialEq)]
 pub struct GoBackProps {
@@ -130,7 +129,7 @@ impl Component for GoBack {
         id: "going-back".into(),
         text: text.as_str().into(),
         pictures: pictures.len(),
-        at: *at,
+        at_in_ms: *at,
         files,
         puts_back: self.puts_back.clone(),
         is_under_way,
@@ -196,14 +195,18 @@ impl Going {
         files,
       },
     };
-    set(&chat.own(Key::Entry(0)), Unheard::default());
-    let (message, left) = match asking(&desk.known, ask).await {
+    set(&chat.own(Key::Entry(0)), MayBeGone::default());
+    let (message, stay_after_all) = match asking(&desk.known, ask).await {
       Ok(Reply::WentBack(message)) => (message, Vec::new()),
-      Ok(Reply::WentBackWithFiles { message, left }) => (message, left),
+      Ok(Reply::WentBackWithFiles {
+        message,
+        stay_after_all,
+      }) => (message, stay_after_all),
       Ok(other) => unreachable!("the runner answers what it is asked and not {other:?}"),
       Err(no) => {
+        // The runner can have gone back and gone itself before it had answered.
         if !matches!(no, No::Refused(_)) {
-          set(&chat.own(Key::Entry(0)), Unheard(message));
+          set(&chat.own(Key::Entry(0)), MayBeGone(message));
         }
         let refusal = no.refusal();
         if !desk.dialogs.all().with_untracked(|all| all.contains(&opened)) {
@@ -214,12 +217,12 @@ impl Going {
     };
     // When a message is taken the box is emptied, and with it what would come into it before that.
     until(&chat.sending, |is_sending| !is_sending).await;
-    if let Some(editing) = chat.editing.get_untracked().filter(|editing| editing.of >= before) {
+    if let Some(editing) = chat.editing.get_untracked().filter(|editing| editing.message >= before) {
       editing::goes_into_the_draft(&chat, &editing);
     }
     chat.draft.begins_with_message(message);
-    let left = left.into_iter().map(|file| file.path);
-    set(&chat.own(Key::Entry(0)), StayAfterAll(left.collect()));
+    let stay_after_all = stay_after_all.into_iter().map(|file| file.path);
+    set(&chat.own(Key::Entry(0)), StayAfterAll(stay_after_all.collect()));
     desk.dialogs.close(&opened);
     if desk.known.shown().get_untracked() == chat {
       desk.places.to_message_box();
@@ -232,30 +235,30 @@ fn message(lines: &[Arc<Line>], number: u64) -> Option<&Arc<Line>> {
   lines.iter().find(|line| line.key == Key::Entry(number))
 }
 
-pub fn brings_back_the_unheard(desk: &Desk, chat: &OpenChat) -> impl Fn() + Send + Sync + use<> {
-  let unheard = chat.own::<Unheard>(Key::Entry(0));
+pub fn brings_back_the_words(desk: &Desk, chat: &OpenChat) -> impl Fn() + Send + Sync + use<> {
+  let may_be_gone = chat.own::<MayBeGone>(Key::Entry(0));
   let attaching = Attaching {
     desk: desk.clone(),
     chat: chat.clone(),
   };
   move || {
     let chat = &attaching.chat;
-    let (Unheard(unheard_of), lines) = (unheard.get(), chat.lines.get());
+    let (MayBeGone(line), lines) = (may_be_gone.get(), chat.lines.get());
     let (is_sending, opening) = (chat.sending.get(), chat.opening.get());
-    let Some(line) = unheard_of.filter(|_| opening == Opening::There) else {
+    let Some(line) = line.filter(|_| opening == Opening::There) else {
       return;
     };
     let is_there = lines.iter().any(|there| there.key == line.key);
     if is_there != is_sending {
       return;
     }
-    set(&unheard, Unheard::default());
+    set(&may_be_gone, MayBeGone::default());
     // One that is there while another message is sent goes with that one, if at all.
     if let Says::You { text, pictures, .. } = &line.says
       && !is_there
     {
       chat.draft.begins_with(text, &[]);
-      attaching.kept(pictures.clone());
+      attaching.kept_with_a_message(pictures);
     }
   }
 }

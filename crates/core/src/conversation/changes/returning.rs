@@ -22,12 +22,10 @@ mod disk;
 struct Line {
   shown: Returning,
   before_and_after: Option<Pair>,
-  /// Without one it stays.
-  group: Option<usize>,
+  returns_in: Option<usize>,
 }
 
-/// Files that have changed places: all of them return, or none does.
-struct Group {
+struct AllOrNone {
   places: BTreeSet<String>,
   changes: Arc<Vec<FileChange>>,
 }
@@ -39,7 +37,7 @@ pub(in crate::conversation) struct Plan {
   texts: Texts,
   as_they_were: BTreeSet<String>,
   lines: Vec<Line>,
-  groups: Vec<Group>,
+  groups: Vec<AllOrNone>,
 }
 
 pub(in crate::conversation) async fn plan(chat: &Shared, before: u64, reach: Option<Reach>) -> Result<Plan, ChatError> {
@@ -73,9 +71,9 @@ impl Plan {
   fn look(&mut self) {
     let disk = Disk::new(self.reach.clone());
     let mut stands = BTreeMap::new();
-    for (place, file) in self.kept.files() {
+    for (place, file) in self.kept.by_small_place() {
       let is_there = |was: &Version| self.texts.contains_key(&was.hash);
-      let is_kept = file.was.as_ref().is_none_or(is_there) && !self.kept.is_unknown(file);
+      let is_kept = file.was.as_ref().is_none_or(is_there) && !self.kept.was_changed_before_kept(file);
       match disk.stand(place, file, is_kept) {
         Stand::AsItWas => _ = self.as_they_were.insert(place.clone()),
         stand => _ = stands.insert(place.clone(), stand),
@@ -89,19 +87,19 @@ impl Plan {
         _ => None,
       };
       let does_return = places.iter().all(|place| stays(place).is_none());
-      let group = does_return.then_some(self.groups.len());
+      let returns_in = does_return.then_some(self.groups.len());
       for place in &places {
-        let Some((from, mut shown, before_and_after)) = files.told_at(place) else {
+        let Some((first_place, mut shown, before_and_after)) = files.told_at(place) else {
           continue;
         };
         if !does_return {
-          let why = stays(place).or_else(|| stays(from));
-          shown.what = Returns::Stays(why.unwrap_or(Stays::WithAnother));
+          let why = stays(place).or_else(|| stays(first_place));
+          shown.what = Returns::Stays(why.unwrap_or(Stays::GoesWithAnother));
         }
         self.lines.push(Line {
           shown,
           before_and_after,
-          group,
+          returns_in,
         });
       }
       if does_return {
@@ -111,27 +109,27 @@ impl Plan {
         let mut changes: Vec<_> = changes.collect();
         // In this order nothing is lost if the runner ends between two of them.
         changes.sort_by_key(|change| change.after.is_none());
-        self.groups.push(Group {
+        self.groups.push(AllOrNone {
           changes: Arc::new(changes),
           places,
         });
       }
     }
-    let unknown = self.kept.unknown().map(|path| Line {
+    let not_kept = self.kept.changed_only_before_kept().map(|path| Line {
       shown: stays(path, Stays::NotKept),
       before_and_after: None,
-      group: None,
+      returns_in: None,
     });
-    self.lines.extend(unknown);
+    self.lines.extend(not_kept);
     self
       .lines
-      .sort_by_key(|line| (line.group.is_some(), small(&line.shown.path)));
+      .sort_by_key(|line| (line.returns_in.is_some(), small(&line.shown.path)));
   }
 
   pub async fn shown(self) -> Vec<Returning> {
     let changes = self.groups.iter().flat_map(|group| group.changes.iter().cloned());
     let changes = Arc::new(changes.collect());
-    let returning = self.lines.iter().filter(|line| line.group.is_some());
+    let returning = self.lines.iter().filter(|line| line.returns_in.is_some());
     let wanted: HashSet<_> = returning.filter_map(|line| line.before_and_after.clone()).collect();
     let counts = COUNTING
       .count(wanted.into_iter().collect(), changes, Texts::new())
@@ -150,18 +148,17 @@ impl Plan {
     shown.collect()
   }
 
-  /// No other file than these is touched, and none that is not as the plan has found it.
   pub async fn put(self, chat: &Shared, wanted: &HashSet<String>) -> Result<Put, ChatError> {
     let mut put = Put {
       places: self.as_they_were.clone(),
       ..Put::default()
     };
     let is_wanted = |line: &&Line| wanted.contains(&line.shown.path);
-    let staying = self.lines.iter().filter(|line| line.group.is_none());
-    put.left = staying.filter(is_wanted).map(|line| line.shown.clone()).collect();
+    let staying = self.lines.iter().filter(|line| line.returns_in.is_none());
+    put.stay_after_all = staying.filter(is_wanted).map(|line| line.shown.clone()).collect();
     let mut changes = Vec::new();
     for (number, group) in self.groups.iter().enumerate() {
-      let lines = self.lines.iter().filter(|line| line.group == Some(number));
+      let lines = self.lines.iter().filter(|line| line.returns_in == Some(number));
       let lines: Vec<_> = lines.collect();
       let why = match lines.iter().all(is_wanted) {
         true => match self.put_group(chat, group, &mut put).await {
@@ -171,7 +168,7 @@ impl Plan {
             return Err(error);
           }
         },
-        false => Some(Stays::WithAnother),
+        false => Some(Stays::GoesWithAnother),
       };
       match why {
         None => {
@@ -179,8 +176,9 @@ impl Plan {
           changes.extend(group.changes.iter().cloned());
         }
         Some(why) => {
-          let left = lines.into_iter().filter(is_wanted);
-          put.left.extend(left.map(|line| stays(&line.shown.path, why)));
+          let stay = lines.into_iter().filter(is_wanted);
+          let stay = stay.map(|line| stays(&line.shown.path, why));
+          put.stay_after_all.extend(stay);
         }
       }
     }
@@ -203,8 +201,11 @@ impl Plan {
     Ok(put)
   }
 
-  async fn put_group(&self, chat: &Shared, group: &Group, put: &mut Put) -> Result<Option<Stays>, ChatError> {
-    let last = group.places.first().and_then(|place| self.kept.files().get(place));
+  async fn put_group(&self, chat: &Shared, group: &AllOrNone, put: &mut Put) -> Result<Option<Stays>, ChatError> {
+    let last = group
+      .places
+      .first()
+      .and_then(|place| self.kept.by_small_place().get(place));
     let who = Who {
       agent: last.map(|last| last.who.agent.clone()).unwrap_or_default(),
       helper_of: None,
@@ -214,11 +215,12 @@ impl Plan {
       Ok(meant) => Arc::new(meant),
       Err(error) => {
         tracing::error!(%error, "no name can be made up");
-        return Ok(Some(Stays::NotWritten));
+        return Ok(Some(Stays::CannotBeWritten));
       }
     };
     let note = chat.add_note(meant.clone()).await?;
     put.notes.push(note);
+    // Refused if a file is by now another than the plan has found.
     if let Err(why) = make(meant.clone()).await {
       tracing::warn!(why, chat = chat.chat, "a file does not go back with its chat");
       return Ok(Some(self.why_not(group).await));
@@ -227,21 +229,21 @@ impl Plan {
     Ok(None)
   }
 
-  async fn why_not(&self, group: &Group) -> Stays {
+  async fn why_not(&self, group: &AllOrNone) -> Stays {
     let (reach, kept, places) = (self.reach.clone(), self.kept.clone(), group.places.clone());
     let look = spawn_blocking(move || {
       let disk = Disk::new(reach);
       let files = places
         .iter()
-        .filter_map(|place| Some((place, kept.files().get(place)?)));
+        .filter_map(|place| Some((place, kept.by_small_place().get(place)?)));
       let mut stays = files.filter_map(|(place, file)| match disk.stand(place, file, true) {
         Stand::Stays(why) => Some(why),
-        Stand::AsItWas => Some(Stays::Changed),
+        Stand::AsItWas => Some(Stays::ChangedSince),
         Stand::Returns { .. } => None,
       });
       stays.next()
     });
-    look.await.ok().flatten().unwrap_or(Stays::NotWritten)
+    look.await.ok().flatten().unwrap_or(Stays::CannotBeWritten)
   }
 }
 
@@ -263,7 +265,7 @@ pub(in crate::conversation) struct Put {
   pub places: BTreeSet<String>,
   pub files: Files,
   pub texts: Texts,
-  pub left: Vec<Returning>,
+  pub stay_after_all: Vec<Returning>,
   done: Vec<(u64, Arc<Meant>)>,
 }
 
@@ -298,7 +300,8 @@ impl<'a> Changing<'a> {
   fn groups(&self) -> Vec<BTreeSet<String>> {
     let mut beside: HashMap<&str, Vec<&str>> = HashMap::new();
     for place in self.places {
-      let from = self.kept.files().get(place).and_then(|file| file.from.as_ref());
+      let file = self.kept.by_small_place().get(place);
+      let from = file.and_then(|file| file.first_place.as_ref());
       if let Some(from) = from.filter(|from| *from != place && self.places.contains(*from)) {
         beside.entry(place).or_default().push(from);
         beside.entry(from).or_default().push(place);
@@ -324,15 +327,14 @@ impl<'a> Changing<'a> {
 
   /// A file that has come over another one does not count: that one is shown with new contents, and this one as deleted.
   fn has_moved_from(&self, place: &str) -> Option<&'a str> {
-    let file = self.kept.files().get(place)?;
-    let from = file.from.as_deref()?;
+    let file = self.kept.by_small_place().get(place)?;
+    let from = file.first_place.as_deref()?;
     let is_free = file.was.is_none() || self.moved_to(place).is_some();
     (is_free && self.moved_to(from) == Some(place)).then_some(from)
   }
 
-  /// With the place at which the file was at first. `None` if it is told at another place.
   fn told_at(&self, place: &'a str) -> Option<(&'a str, Returning, Option<Pair>)> {
-    let file = self.kept.files().get(place)?;
+    let file = self.kept.by_small_place().get(place)?;
     let is_told_elsewhere = self
       .moved_to(place)
       .is_some_and(|now| self.has_moved_from(now).is_some());
@@ -340,9 +342,9 @@ impl<'a> Changing<'a> {
       let is_short = is.bytes <= LARGEST_COUNTED;
       is_short.then(|| [Some(was.hash.clone()), Some(is.hash.clone())])
     };
-    let (from, what, before_and_after) = match (&file.was, &file.is) {
+    let (first_place, what, before_and_after) = match (&file.was, &file.is) {
       (_, Some(is)) if let Some(from) = self.has_moved_from(place) => {
-        let was = self.kept.files().get(from)?.was.as_ref()?;
+        let was = self.kept.by_small_place().get(from)?.was.as_ref()?;
         let path = was.shown.clone();
         (from, Returns::To { path, lines: None }, before_and_after(was, is))
       }
@@ -353,14 +355,14 @@ impl<'a> Changing<'a> {
       (Some(was), Some(is)) => (place, Returns::AsItWas(None), before_and_after(was, is)),
     };
     let path = file.is.as_ref().or(file.was.as_ref())?.shown.clone();
-    Some((from, Returning { path, what }, before_and_after))
+    Some((first_place, Returning { path, what }, before_and_after))
   }
 
   fn change(&self, at: &str, stand: Stand, texts: &Texts) -> Option<FileChange> {
     let Stand::Returns { place, now: before } = stand else {
       return None;
     };
-    let was = self.kept.files().get(at)?.was.as_ref();
+    let was = self.kept.by_small_place().get(at)?.was.as_ref();
     let after = was.and_then(|was| {
       Some(Text {
         whole: texts.get(&was.hash)?.to_string(),
@@ -369,7 +371,7 @@ impl<'a> Changing<'a> {
     });
     let now = self
       .moved_to(at)
-      .and_then(|now| self.kept.files().get(now)?.is.as_ref());
+      .and_then(|now| self.kept.by_small_place().get(now)?.is.as_ref());
     Some(FileChange {
       place,
       before,
@@ -387,14 +389,14 @@ mod tests {
 
   #[track_caller]
   fn knows_what_differs(kept: &Kept, then: &Disk, now: &Disk) {
-    for file in kept.files().values() {
+    for file in kept.by_small_place().values() {
       let place = &file.is.as_ref().or(file.was.as_ref()).unwrap().shown;
-      assert!(!file.by_others);
+      assert!(!file.changed_by_others_between);
       assert!(!differs(place, &file.was, then) && !differs(place, &file.is, now));
     }
     let differ = |place: &&&str| then.get(**place) != now.get(**place);
     let places: BTreeSet<_> = then.keys().chain(now.keys()).filter(differ).collect();
-    assert_eq!(kept.files().len(), places.len(), "{kept:?}");
+    assert_eq!(kept.by_small_place().len(), places.len(), "{kept:?}");
   }
 
   #[test]
@@ -416,10 +418,11 @@ mod tests {
       kept.then(&last);
       knows_what_differs(&kept, &then, &disk);
 
-      let places = kept.files().keys().cloned().collect();
+      let places = kept.by_small_place().keys().cloned();
+      let (undone, places): (BTreeSet<_>, BTreeSet<_>) = places.partition(|_| below(4) == 0);
       let groups = Changing::new(&kept, &places).groups();
       let some = groups.into_iter().filter(|_| below(3) > 0);
-      let some: BTreeSet<String> = some.flatten().collect();
+      let some: BTreeSet<String> = some.flatten().chain(undone).collect();
       let files = files.after(&kept.reversed(&some, &HashMap::new()));
       for place in &some {
         let name = &place[place.len() - 1..];

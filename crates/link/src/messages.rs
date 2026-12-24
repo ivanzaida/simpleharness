@@ -116,7 +116,6 @@ pub enum Ask {
     chat: ChatId,
     before: u64,
   },
-  /// Changes nothing.
   FilesOfGoingBack {
     chat: ChatId,
     before: u64,
@@ -201,8 +200,7 @@ pub enum Reply {
   FilesOfGoingBack(Vec<Returning>),
   WentBackWithFiles {
     message: Message,
-    /// Of the files that were asked for, those that stay after all.
-    left: Vec<Returning>,
+    stay_after_all: Vec<Returning>,
   },
   BegunFrom {
     chat: Listed,

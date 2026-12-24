@@ -98,11 +98,11 @@ impl Attaching {
     });
   }
 
-  /// Of a message that is in the chat already.
-  pub fn kept(&self, pictures: Arc<[Picture]>) {
+  pub fn kept_with_a_message(&self, pictures: &[Picture]) {
     let Some(number) = self.chat.number.get_untracked().filter(|_| !pictures.is_empty()) else {
       return;
     };
+    let pictures = pictures.to_vec();
     let (desk, bytes) = (self.desk.clone(), self.chat.own::<Bytes>(Key::Entry(0)).get_untracked());
     self.reads(pictures.len(), async move {
       let got = pictures

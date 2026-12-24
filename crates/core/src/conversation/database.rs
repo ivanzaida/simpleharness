@@ -581,9 +581,9 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
     }
     let first = last.max(base) + 1;
     let (calls, kept): (Vec<_>, Vec<_>) = calls.into_iter().unzip();
-    for (files, number) in kept.into_iter().zip(first..) {
+    for (files, begun) in kept.into_iter().zip(first..) {
       let texts = texts.clone();
-      turns::save(change, chat, &Turn { number, files, texts })?;
+      turns::save(change, chat, &Turn { begun, files, texts })?;
     }
     let calls = calls.into_iter().map(What::Changed);
     let questions = questions.into_iter().map(|question| What::Withdrawn { question });

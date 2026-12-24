@@ -17,7 +17,6 @@ use crate::tools::text::Text;
 const PATIENCE: Duration = Duration::from_millis(500);
 const PAUSE: Duration = Duration::from_millis(50);
 
-/// No file outside of it is touched.
 #[derive(Clone, Debug)]
 pub struct Reach {
   pub project: PathBuf,
@@ -58,12 +57,12 @@ impl Disk {
     Stand::Stays(match found {
       Ok(Found::AsItWas) => return Stand::AsItWas,
       _ if file.keys || holds_keys(&place.full) => Stays::MayHoldKeys,
-      Err(_) => Stays::NotWritten,
-      Ok(Found::Other) => Stays::Changed,
-      _ if file.by_others => Stays::Changed,
+      Err(_) => Stays::CannotBeWritten,
+      Ok(Found::Other) => Stays::ChangedSince,
+      _ if file.changed_by_others_between => Stays::ChangedSince,
       _ if file.was.as_ref().is_some_and(|was| !was.is_small()) => Stays::TooLarge,
       _ if !is_kept => Stays::NotKept,
-      Ok(Found::AsLeft(Some(_))) if self.patiently(|| open_to_replace(&place.full)).is_err() => Stays::NotWritten,
+      Ok(Found::AsLeft(Some(_))) if self.patiently(|| open_to_replace(&place.full)).is_err() => Stays::CannotBeWritten,
       Ok(Found::AsLeft(text)) => return Stand::Returns { place, now: text },
     })
   }

@@ -212,8 +212,11 @@ impl World {
         ));
       }
       Ask::GoBackWithFiles { chat, before, files } => {
-        let (message, left) = self.goes_back(*chat, *before, files)?;
-        return Ok(Reply::WentBackWithFiles { message, left });
+        let (message, stay_after_all) = self.goes_back(*chat, *before, files)?;
+        return Ok(Reply::WentBackWithFiles {
+          message,
+          stay_after_all,
+        });
       }
       Ask::BeginFrom { chat, until } => {
         let old = self.chat_mut(*chat)?.clone();
@@ -317,12 +320,12 @@ impl World {
     let chat = self.can_go_back(chat, before)?;
     let message = chat.message(before).expect("it was there just now");
     let wanted = chat.returning.drain(..).filter(|file| files.contains(&file.path));
-    let (left, returned): (Vec<_>, Vec<_>) = wanted.partition(Returning::stays);
+    let (stay, returned): (Vec<_>, Vec<_>) = wanted.partition(Returning::stays);
     let is_returned = |path: &str| returned.iter().any(|returned| returned.path == path);
     chat.files.retain(|file| !is_returned(&file.path));
     chat.changes.retain(|change| !is_returned(&change.path));
     chat.goes_back(before);
-    Ok((message, left))
+    Ok((message, stay))
   }
 
   fn next_name(&self, title: &str) -> String {

@@ -77,7 +77,6 @@ pub struct MessageBox {
   /// One for each draft, by which the box knows that it is another one. Whoever has it empties it once the message is taken.
   pub text: Signal<String>,
   pub hint: String,
-  /// What stands in the box is a message of the chat, and goes into its place.
   pub is_editing: bool,
   pub pictures: Arc<[Attached]>,
   pub sees_no_pictures: bool,

@@ -38,7 +38,7 @@ pub(super) enum Order {
 pub(super) struct GoBack {
   pub before: u64,
   pub instead: Option<(New, Answerer)>,
-  pub with: Option<WithFiles>,
+  pub with: WithFiles,
   pub forget: Box<dyn FnOnce(&Forgotten) + Send>,
   pub done: oneshot::Sender<Result<(Message, Vec<Returning>), ChatError>>,
 }
@@ -272,7 +272,7 @@ impl Keeper {
       Err(error) => _ = back.done.send(Err(error)),
       Ok(went_back) => {
         (back.forget)(&went_back.helpers);
-        let _ = back.done.send(Ok((went_back.message, went_back.left)));
+        let _ = back.done.send(Ok((went_back.message, went_back.stay_after_all)));
         if let (Some(begun), Some(by)) = (went_back.begun, by) {
           self.begin(Begin { begun, by, stop }, false).await;
         }

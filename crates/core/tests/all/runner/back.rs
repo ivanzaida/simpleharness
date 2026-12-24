@@ -358,7 +358,7 @@ fn runner_goes_back_with_the_files_of_a_project_that_is_still_in_the_list() {
     let went_back = one.ask(with_files(messages[1], &["one.txt", "two.txt"])).await;
     let expected = Reply::WentBackWithFiles {
       message: message("Write both."),
-      left: vec![returning("two.txt", Returns::Stays(Stays::Changed))],
+      stay_after_all: vec![returning("two.txt", Returns::Stays(Stays::ChangedSince))],
     };
     assert_eq!(went_back, Ok(expected));
     assert_eq!(on_disk("one.txt").unwrap(), "One.");
@@ -392,10 +392,63 @@ fn runner_goes_back_with_the_files_of_a_project_that_is_still_in_the_list() {
     let went_back = one.ask(with_files(messages[0], &["one.txt", "two.txt"])).await;
     let expected = Reply::WentBackWithFiles {
       message: message("Write one."),
-      left: out_of_reach.to_vec(),
+      stay_after_all: out_of_reach.to_vec(),
     };
     assert_eq!(went_back, Ok(expected));
     assert_eq!(on_disk("one.txt").unwrap(), "One.");
+  });
+}
+
+#[test]
+fn runner_takes_out_of_the_list_what_a_person_has_undone_whichever_way_one_goes_back() {
+  let folder = tempfile::tempdir().unwrap();
+  let undoes = |name: &str| fs::remove_file(folder.path().join("ferry-times").join(name)).unwrap();
+  let mut chat = 0;
+  near_in(folder.path(), means(Arc::new(OfSettings)), async |near| {
+    let script = [
+      writes("one.txt", "One."),
+      Say::text("It is written."),
+      Say::text("Nothing."),
+      writes("two.txt", "Two."),
+      Say::text("It is written."),
+      writes("three.txt", "Three."),
+      Say::text("It is written."),
+    ];
+    let (mut one, _model, account, project) = near.set_up(script).await;
+    chat = one.begin(&project, Some(Mode::Autopilot)).await;
+    one.open(chat).await;
+    one.say(chat, &account, "Write one.").await;
+    one.until(|one| files_of(one, chat) == ["one.txt +1 -0"]).await;
+    is_quiet(&mut one, chat).await;
+    undoes("one.txt");
+    let of = said(&one.open[&chat])[0];
+    one.done(instead(of, chat, &account, message("Write nothing."))).await;
+    let has_none = |one: &Screen| files_of(one, chat).is_empty();
+    one
+      .until(|one| has_none(one) && one.open[&chat].text() == "Nothing.")
+      .await;
+    is_quiet(&mut one, chat).await;
+
+    one.say(chat, &account, "Write two.").await;
+    one.until(|one| files_of(one, chat) == ["two.txt +1 -0"]).await;
+    is_quiet(&mut one, chat).await;
+    undoes("two.txt");
+    let before = said(&one.open[&chat])[1];
+    assert_eq!(one.ask(Ask::GoBack { chat, before }).await, went_back("Write two."));
+    one.until(has_none).await;
+
+    one.say(chat, &account, "Write three.").await;
+    one.until(|one| files_of(one, chat) == ["three.txt +1 -0"]).await;
+    is_quiet(&mut one, chat).await;
+  });
+
+  undoes("three.txt");
+  near_in(folder.path(), means(Arc::new(OfSettings)), async |near| {
+    let mut one = late(near, chat).await;
+    one.until(|one| files_of(one, chat) == ["three.txt +1 -0"]).await;
+    let before = said(&one.open[&chat])[1];
+    assert_eq!(one.ask(Ask::GoBack { chat, before }).await, went_back("Write three."));
+    one.until(|one| files_of(one, chat).is_empty()).await;
   });
 }
 

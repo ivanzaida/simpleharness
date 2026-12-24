@@ -27,8 +27,7 @@ pub struct GoingBack {
   pub id: Arc<str>,
   pub text: Arc<str>,
   pub pictures: usize,
-  /// In milliseconds since 1970.
-  pub at: u64,
+  pub at_in_ms: u64,
   /// Those that stay come first. `None` until somebody has looked at them.
   pub files: Option<Arc<[Returning]>>,
   pub puts_back: Signal<bool>,
@@ -37,7 +36,7 @@ pub struct GoingBack {
 
 impl PartialEq for GoingBack {
   fn eq(&self, other: &Self) -> bool {
-    let of = |own: &Self| (own.pictures, own.at, own.puts_back.id(), own.is_under_way);
+    let of = |own: &Self| (own.pictures, own.at_in_ms, own.puts_back.id(), own.is_under_way);
     of(self) == of(other) && (&self.id, &self.text, &self.files) == (&other.id, &other.text, &other.files)
   }
 }
@@ -74,7 +73,7 @@ impl Component for Drawn {
       (false, _) => "going_back.all_comes_back",
       (true, _) => "going_back.pictures_come_back",
     };
-    let message = row(&begins).note(&*since(&words, &clock, going_back.at));
+    let message = row(&begins).note(&*since(&words, &clock, going_back.at_in_ms));
     let files = match &going_back.files {
       None => {
         let looks = row(&words.t("going_back.looks")).leading(spinner());
@@ -145,12 +144,12 @@ fn shown(words: &Words, file: &Returning) -> Entry {
 
 fn stays(why: Stays) -> &'static str {
   match why {
-    Stays::Changed => "going_back.stays.changed",
+    Stays::ChangedSince => "going_back.stays.changed_since",
     Stays::MayHoldKeys => "going_back.stays.may_hold_keys",
     Stays::TooLarge => "going_back.stays.too_large",
     Stays::OutOfReach => "going_back.stays.out_of_reach",
     Stays::NotKept => "going_back.stays.not_kept",
-    Stays::NotWritten => "going_back.stays.not_written",
-    Stays::WithAnother => "going_back.stays.with_another",
+    Stays::CannotBeWritten => "going_back.stays.cannot_be_written",
+    Stays::GoesWithAnother => "going_back.stays.goes_with_another",
   }
 }

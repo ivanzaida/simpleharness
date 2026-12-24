@@ -16,16 +16,15 @@ use crate::drawn::THEMES;
 use crate::support::Screen;
 
 const MINUTE: u64 = 60_000;
-/// As wide as in the question.
-const WIDTH: f32 = 432.0;
+const WIDTH_IN_THE_QUESTION: f32 = 432.0;
 const STAYS: [(Stays, &str); 7] = [
-  (Stays::Changed, "changed since, stays as it is"),
+  (Stays::ChangedSince, "changed since, stays as it is"),
   (Stays::MayHoldKeys, "may hold keys, stays as it is"),
   (Stays::TooLarge, "too large, stays as it is"),
   (Stays::OutOfReach, "out of reach, stays as it is"),
   (Stays::NotKept, "not kept, stays as it is"),
-  (Stays::NotWritten, "cannot be written, stays as it is"),
-  (Stays::WithAnother, "goes with another, stays as it is"),
+  (Stays::CannotBeWritten, "cannot be written, stays as it is"),
+  (Stays::GoesWithAnother, "goes with another, stays as it is"),
 ];
 
 fn returning(path: &str, what: Returns) -> Returning {
@@ -51,7 +50,7 @@ fn asked(text: &str, pictures: usize, files: Option<Vec<Returning>>) -> GoingBac
     id: "back".into(),
     text: text.into(),
     pictures,
-    at: now() - 14 * MINUTE,
+    at_in_ms: now() - 14 * MINUTE,
     files: files.map(Arc::from),
     puts_back: Signal::new(true),
     is_under_way: false,
@@ -96,7 +95,11 @@ fn going_back_says_what_goes_and_what_comes_back() {
     ),
     (" ", 2, "2 pictures", "Its pictures are put back into the message box."),
   ] {
-    let mut screen = shown(Theme::Dark, WIDTH, asked(text, pictures, Some(Vec::new())));
+    let mut screen = shown(
+      Theme::Dark,
+      WIDTH_IN_THE_QUESTION,
+      asked(text, pictures, Some(Vec::new())),
+    );
     let texts = screen.texts();
     assert!(
       texts.contains(begins) && texts.contains("14 minutes ago"),
@@ -117,7 +120,7 @@ fn going_back_names_each_file_with_what_happens_to_it() {
   let mut files = two();
   files.push(returning("new.rs", moved));
   files.push(returning("docs/import.md", Returns::ComesBack));
-  let mut screen = shown(Theme::Dark, WIDTH, asked("Fix it.", 0, Some(files)));
+  let mut screen = shown(Theme::Dark, WIDTH_IN_THE_QUESTION, asked("Fix it.", 0, Some(files)));
   screen.hold_still();
   assert_eq!(screen.label("back-files"), "Put 4 files back as they were");
   let rows = [0, 1, 2, 3].map(|at| says(&screen, &format!("back-{at}")));
@@ -132,7 +135,7 @@ fn going_back_names_each_file_with_what_happens_to_it() {
   screen.wait(Duration::from_secs(1));
   assert!(screen.shows("new.rs goes back to src/old.rs"));
 
-  let mut screen = shown(Theme::Dark, WIDTH, asked("Fix it.", 0, None));
+  let mut screen = shown(Theme::Dark, WIDTH_IN_THE_QUESTION, asked("Fix it.", 0, None));
   assert!(screen.shows("Looking at the files") && !screen.is_there("back-files"));
 }
 
@@ -140,7 +143,7 @@ fn going_back_names_each_file_with_what_happens_to_it() {
 fn going_back_gives_the_reason_for_each_file_that_stays_and_does_not_count_it() {
   let staying = STAYS.map(|(why, _)| returning("src/a.rs", Returns::Stays(why)));
   let alone = asked("Fix it.", 0, Some(staying.to_vec()));
-  let mut screen = shown(Theme::Dark, WIDTH, alone);
+  let mut screen = shown(Theme::Dark, WIDTH_IN_THE_QUESTION, alone);
   assert!(screen.shows("No file is put back") && !screen.is_there("back-files"));
   screen.click("back-more");
   for (at, (_, reason)) in STAYS.into_iter().enumerate() {
@@ -149,7 +152,7 @@ fn going_back_gives_the_reason_for_each_file_that_stays_and_does_not_count_it() 
 
   for theme in THEMES {
     let files = [&staying[..2], &two(), &two()].concat();
-    let mut screen = shown(theme, WIDTH, asked("Fix it.", 0, Some(files)));
+    let mut screen = shown(theme, WIDTH_IN_THE_QUESTION, asked("Fix it.", 0, Some(files)));
     assert_eq!(screen.label("back-files"), "Put 4 files back as they were");
     let [soft, text] = [Shade::Soft, Shade::Text].map(|shade| shade.value(theme));
     assert_eq!(painted(&mut screen, "back-0", "a.rs").1, soft);
@@ -165,9 +168,9 @@ fn going_back_shows_four_files_and_the_others_on_a_press() {
     let files = (0..many).map(|at| returning(&format!("{at}.rs"), Returns::IsDeleted));
     asked("Fix it.", 0, Some(files.collect()))
   };
-  let screen = shown(Theme::Dark, WIDTH, files(4));
+  let screen = shown(Theme::Dark, WIDTH_IN_THE_QUESTION, files(4));
   assert!(!screen.is_there("back-more"));
-  let mut screen = shown(Theme::Dark, WIDTH, files(8));
+  let mut screen = shown(Theme::Dark, WIDTH_IN_THE_QUESTION, files(8));
   assert!(screen.is_there("back-3") && !screen.is_there("back-4"));
   assert_eq!(says(&screen, "back-more"), "Show more · 4");
   screen.click("back-more");
@@ -180,7 +183,7 @@ fn going_back_shows_four_files_and_the_others_on_a_press() {
 fn going_back_dims_the_files_with_the_switch_off() {
   let asked = asked("Fix it.", 0, Some(two()));
   let puts_back = asked.puts_back.clone();
-  let mut screen = shown(Theme::Dark, WIDTH, asked);
+  let mut screen = shown(Theme::Dark, WIDTH_IN_THE_QUESTION, asked);
   screen.hold_still();
   assert_eq!(screen.said("back-files", "a11y_checked").as_deref(), Some("true"));
   assert_eq!(screen.seen("back-0"), 1.0);
@@ -198,7 +201,7 @@ fn going_back_cuts_the_folder_first_then_the_name_and_never_the_reason() {
   let folder = "src/a/folder/with/a/name/that/is/longer/than/the/row";
   let long = "a_name_that_is_longer_than_the_whole_row_and_goes_on_for_a_while.rs";
   let names = ["csv.rs", "a_longer_name_of_it.rs", long];
-  let stays = |name: &&str| returning(&format!("{folder}/{name}"), Returns::Stays(Stays::NotWritten));
+  let stays = |name: &&str| returning(&format!("{folder}/{name}"), Returns::Stays(Stays::CannotBeWritten));
   let files: Vec<_> = names.iter().map(stays).collect();
   let reason = "cannot be written, stays as it is";
   let widths = |width: f32| {
@@ -215,7 +218,7 @@ fn going_back_cuts_the_folder_first_then_the_name_and_never_the_reason() {
     screen.picture(&format!("going-back-{width}-wide"));
     widths
   };
-  let (roomy, narrow) = (widths(1200.0), widths(WIDTH));
+  let (roomy, narrow) = (widths(1200.0), widths(WIDTH_IN_THE_QUESTION));
   assert_eq!(roomy.map(|[_, reason]| reason), narrow.map(|[_, reason]| reason));
   assert_eq!(
     roomy[..2],

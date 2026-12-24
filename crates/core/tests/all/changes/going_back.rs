@@ -57,7 +57,7 @@ impl Runner {
 
 struct WentBack {
   text: String,
-  left: Vec<String>,
+  stay_after_all: Vec<String>,
 }
 
 impl Room {
@@ -89,10 +89,12 @@ impl Room {
 
   async fn goes_back_with(&self, before: u64, files: &[Returning], reach: Reach) -> Result<WentBack, ChatError> {
     let files: HashSet<_> = files.iter().map(|file| file.path.clone()).collect();
-    let went_back = self.chat.go_back_with_files(before, files, Some(reach), |_| ());
-    let (message, left) = in_time(went_back).await?;
-    let (text, left) = (message.text, told(&left));
-    Ok(WentBack { text, left })
+    let went_back = self.chat.go_back(before, files, Some(reach), |_| ());
+    let (message, stay_after_all) = in_time(went_back).await?;
+    Ok(WentBack {
+      text: message.text,
+      stay_after_all: told(&stay_after_all),
+    })
   }
 
   async fn goes_back(&self, runner: &Runner, before: u64) -> Vec<String> {
@@ -101,7 +103,7 @@ impl Room {
     let returning: Vec<_> = returning.cloned().collect();
     let went_back = self.goes_back_with(before, &returning, runner.reach()).await.unwrap();
     assert_eq!(went_back.text, "Tidy up.");
-    assert_eq!(went_back.left, [""; 0]);
+    assert_eq!(went_back.stay_after_all, [""; 0]);
     told(&files)
   }
 }
@@ -217,13 +219,13 @@ async fn going_back_touches_only_what_is_as_an_agent_has_left_it() {
 
   let expected = [
     ".env stays: MayHoldKeys",
-    "a_edited.rs stays: Changed",
-    "b_removed.rs stays: Changed",
-    "c_there_again.rs stays: Changed",
-    "d_in_between.rs stays: Changed",
+    "a_edited.rs stays: ChangedSince",
+    "b_removed.rs stays: ChangedSince",
+    "c_there_again.rs stays: ChangedSince",
+    "d_in_between.rs stays: ChangedSince",
     "e_large.rs stays: TooLarge",
-    "i_folder.rs stays: Changed",
-    "z_moved.rs stays: Changed",
+    "i_folder.rs stays: ChangedSince",
+    "z_moved.rs stays: ChangedSince",
     "h_returns.rs +1 -1",
   ];
   assert_eq!(room.goes_back(&runner, one).await, expected);
@@ -256,7 +258,12 @@ async fn going_back_looks_once_more_when_it_is_done() {
   let files = room.would(one, runner.reach()).await;
   assert_eq!(
     told(&files),
-    ["later.rs stays: Changed", "a.rs +1 -1", "b.rs +1 -1", "held.rs +1 -1"]
+    [
+      "later.rs stays: ChangedSince",
+      "a.rs +1 -1",
+      "b.rs +1 -1",
+      "held.rs +1 -1"
+    ]
   );
   // The person was told that this one stays.
   runner.has(&[("later.rs", "2"), ("a.rs", "3")]);
@@ -267,12 +274,15 @@ async fn going_back_looks_once_more_when_it_is_done() {
     .unwrap();
   let still = room.would(one, runner.reach()).await;
   assert!(
-    told(&still).contains(&"held.rs stays: NotWritten".to_owned()),
+    told(&still).contains(&"held.rs stays: CannotBeWritten".to_owned()),
     "{still:?}"
   );
   let went_back = room.goes_back_with(one, &files[1..], runner.reach()).await.unwrap();
   drop(held);
-  assert_eq!(went_back.left, ["a.rs stays: Changed", "held.rs stays: NotWritten"]);
+  assert_eq!(
+    went_back.stay_after_all,
+    ["a.rs stays: ChangedSince", "held.rs stays: CannotBeWritten"]
+  );
   let expected = [("a.rs", "3"), ("b.rs", "1"), ("held.rs", "2"), ("later.rs", "2")];
   assert_eq!(runner.disk(), disk(expected));
   assert_eq!(room.in_short(), ["~a.rs +1 -1", "~held.rs +1 -1", "~later.rs +1 -1"]);
@@ -369,8 +379,8 @@ async fn going_back_reaches_only_the_project_and_its_trusted_folders() {
   let trusted = || runner.reach_with(&[&outside]);
   let files = room.would(one, trusted()).await;
   assert_eq!(told(&files), [stays("linked/b.rs"), format!("{path} +1 -1")]);
-  let left = room.goes_back_with(one, &files, runner.reach()).await.unwrap().left;
-  assert_eq!(left, nothing);
+  let went_back = room.goes_back_with(one, &files, runner.reach()).await.unwrap();
+  assert_eq!(went_back.stay_after_all, nothing);
   assert_eq!(fs::read_to_string(&file).unwrap(), "2");
   assert_eq!(fs::read_to_string(elsewhere.join("b.rs")).unwrap(), "2");
 }
@@ -430,6 +440,83 @@ async fn going_back_undoes_what_two_agents_have_done_in_three_turns() {
 }
 
 #[tokio::test]
+async fn going_back_takes_out_of_the_list_what_a_person_has_undone_whatever_else_stays() {
+  for (says_instead, another_stays) in [(false, false), (false, true), (true, false), (true, true)] {
+    let runner = Runner::new().await;
+    runner.has(&[("a.rs", "1\n"), ("b.rs", "1\n")]);
+    let room = runner.chat().await;
+    let one = room.message().await;
+    room.reads("a.rs").await;
+    room.writes("a.rs", "2\n").await;
+    let two = room.message().await;
+    room.writes("a.rs", "3\n").await;
+    room.writes("new.rs", "1\n").await;
+    if another_stays {
+      room.reads("b.rs").await;
+      room.writes("b.rs", "2\n").await;
+      runner.has(&[("b.rs", "by a person\n")]);
+    }
+    runner.has(&[("a.rs", "2\n")]);
+    fs::remove_file(runner.path("new.rs")).unwrap();
+    let left = runner.disk();
+
+    let stay = [("~b.rs +1 -1", "b.rs stays: ChangedSince")];
+    let (listed, stays): (Vec<_>, Vec<_>) = stay.into_iter().filter(|_| another_stays).unzip();
+    let goes = async |before: u64| {
+      assert_eq!(told(&room.would(before, runner.reach()).await), stays);
+      match says_instead {
+        true => {
+          let nothing: Work = Box::new(|_, _| Box::pin(async {}));
+          let by = room.by(Arc::new(Does(Mutex::new(Some(nothing)))));
+          let said = room
+            .chat
+            .say_instead(before, tidy_up(), by, Some(runner.reach()), |_| ());
+          in_time(said).await.unwrap();
+          runner.is_saved().await;
+        }
+        false => _ = room.goes_back_with(before, &[], runner.reach()).await.unwrap(),
+      }
+    };
+    goes(two).await;
+    assert_eq!(room.in_short(), [&["~a.rs +1 -1"], &listed[..]].concat());
+    let compared = shown("a.rs", whole("1\n"), whole("2\n"));
+    assert_eq!(room.compared("a.rs").await, compared);
+    assert_eq!(runner.disk(), left);
+
+    runner.has(&[("a.rs", "1\n")]);
+    goes(one).await;
+    assert_eq!(room.in_short(), listed);
+    let kept = usize::from(another_stays) as i64;
+    assert_eq!(runner.count("chat_turns"), kept);
+    assert_eq!(runner.count("chat_texts"), 2 * kept);
+    let chat = room.chat.id();
+    drop(room);
+    let runner = runner.crash().await;
+    let room = runner.room(runner.chats.chat(chat).await.unwrap());
+    assert_eq!(room.in_short(), listed);
+  }
+}
+
+#[tokio::test]
+async fn going_back_tells_of_a_moved_file_as_new_once_there_is_one_where_it_was() {
+  let runner = Runner::new().await;
+  runner.has(&[("a.rs", "1\n")]);
+  let room = runner.chat().await;
+  let one = room.message().await;
+  let two = room.message().await;
+  room.reads("a.rs").await;
+  room.patches("*** Update File: a.rs\n*** Move to: b.rs").await;
+  assert_eq!(room.in_short(), ["~b.rs from a.rs +0 -0"]);
+  runner.has(&[("a.rs", "1\n")]);
+  assert_eq!(told(&room.would(two, runner.reach()).await), ["b.rs goes"]);
+  room.goes_back_with(two, &[], runner.reach()).await.unwrap();
+  assert_eq!(room.in_short(), ["+b.rs +1 -0"]);
+  assert_eq!(room.goes_back(&runner, one).await, ["b.rs goes"]);
+  assert_eq!(room.in_short(), [""; 0]);
+  assert_eq!(runner.disk(), disk([("a.rs", "1\n")]));
+}
+
+#[tokio::test]
 async fn going_back_without_the_files_still_knows_them_later() {
   let runner = Runner::new().await;
   runner.has(&[("a.rs", "1"), ("b.rs", "1")]);
@@ -442,7 +529,7 @@ async fn going_back_without_the_files_still_knows_them_later() {
   room.writes("a.rs", "4").await;
   room.reads("b.rs").await;
   room.writes("b.rs", "2").await;
-  in_time(room.chat.go_back(two, |_| ())).await.unwrap();
+  room.goes_back_with(two, &[], runner.reach()).await.unwrap();
   assert_eq!(room.in_short(), ["~a.rs +1 -1", "~b.rs +1 -1"]);
 
   let chat = room.chat.id();
@@ -505,7 +592,7 @@ async fn going_back_says_what_was_changed_before_anything_was_kept() {
     room.writes(path, "2").await;
   }
   runner.is_saved().await;
-  let older = "DELETE FROM chat_turns; UPDATE chats SET kept_after = (SELECT max(number) FROM chat_entries);";
+  let older = "DELETE FROM chat_turns; UPDATE chats SET turns_kept_after = (SELECT max(number) FROM chat_entries);";
   runner.look().execute_batch(older).unwrap();
   let two = room.message().await;
   room.writes("a.rs", "3").await;
@@ -513,7 +600,7 @@ async fn going_back_says_what_was_changed_before_anything_was_kept() {
   room.writes("c.rs", "2").await;
   let expected = ["a.rs +1 -1", "c.rs +1 -1"];
   assert_eq!(told(&room.would(two, runner.reach()).await), expected);
-  in_time(room.chat.go_back(two, |_| ())).await.unwrap();
+  room.goes_back_with(two, &[], runner.reach()).await.unwrap();
   let three = room.message().await;
   room.reads("c.rs").await;
   room.writes("c.rs", "3").await;
@@ -535,7 +622,7 @@ async fn going_back_waits_for_nobody_that_works() {
   assert!(matches!(asked, Err(ChatError::Working)));
   let files = [Returning {
     path: "a.rs".into(),
-    what: Returns::Stays(Stays::Changed),
+    what: Returns::Stays(Stays::ChangedSince),
   }];
   let refused = room.goes_back_with(one, &files, runner.reach()).await;
   assert!(matches!(refused, Err(ChatError::Working)));

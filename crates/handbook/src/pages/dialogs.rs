@@ -102,13 +102,13 @@ fn two() -> Vec<Returning> {
 
 fn staying() -> Vec<Returning> {
   [
-    ("src/import/ics.rs", Stays::Changed),
+    ("src/import/ics.rs", Stays::ChangedSince),
     ("config/harbour-office.pem", Stays::MayHoldKeys),
     ("data/sailings-of-the-last-ten-years.csv", Stays::TooLarge),
     ("../shared/ports.rs", Stays::OutOfReach),
     ("src/import/gtfs.rs", Stays::NotKept),
-    ("target/ferry.lock", Stays::NotWritten),
-    ("src/import/dates.rs", Stays::WithAnother),
+    ("target/ferry.lock", Stays::CannotBeWritten),
+    ("src/import/dates.rs", Stays::GoesWithAnother),
   ]
   .map(|(path, why)| returning(path, Returns::Stays(why)))
   .into()
@@ -191,7 +191,7 @@ impl Component for Asks {
       id: id.into(),
       text: text.into(),
       pictures,
-      at: self.at,
+      at_in_ms: self.at,
       files,
       puts_back: self.puts_back.clone(),
       is_under_way: false,
