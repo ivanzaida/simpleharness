@@ -180,6 +180,12 @@ impl Files {
       .find(|file| file.now().is_some_and(|now| now.shown == path))
   }
 
+  pub fn ever_named(mut self, in_small_letters: &HashSet<String>) -> Self {
+    let is_named = |version: &Version| in_small_letters.contains(&version.shown.to_lowercase());
+    self.0.retain(|file| file.versions().any(is_named));
+    self
+  }
+
   /// Beside a text that is too large the other one is kept as well, for the file can be smaller again.
   pub fn kept(&self) -> impl Iterator<Item = &str> {
     let files = self.0.iter().filter(|file| !file.keys);

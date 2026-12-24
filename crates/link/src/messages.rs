@@ -92,10 +92,26 @@ pub enum Ask {
     message: Message,
     with: With,
   },
+  /// Not a field of [`Ask::Say`]: a runner that does not know it would pass over it and only add the message.
+  SayInstead {
+    chat: ChatId,
+    of: u64,
+    message: Message,
+    with: With,
+  },
   /// Refused if there is no message, or if the last one has its answer.
   TryAgain {
     chat: ChatId,
     with: With,
+  },
+  /// Refused while something works in the chat, but a command in the background goes on.
+  GoBack {
+    chat: ChatId,
+    before: u64,
+  },
+  BeginFrom {
+    chat: ChatId,
+    until: Until,
   },
   /// Counts from the next call of a tool on.
   Mode {
@@ -135,6 +151,14 @@ pub enum Ask {
   StopAll,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Until {
+  BeforeMessage(u64),
+  /// Any number in the reply will do. Refused while the reply goes on.
+  ThroughReply(u64),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct With {
   pub account: String,
@@ -154,6 +178,11 @@ pub enum Reply {
   Standing(Standing),
   Models(Vec<Model>),
   Begun(ChatId),
+  WentBack(Message),
+  BegunFrom {
+    chat: Listed,
+    left_out: Option<Message>,
+  },
   /// The number of the last entry at this moment, 0 if there is none: with it the window has all that was there.
   Opened(u64),
   /// `None` if the command is no longer in the list.
