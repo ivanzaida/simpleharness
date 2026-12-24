@@ -12,6 +12,7 @@ use lurq::ui::{Button, ButtonPart, ButtonSize, Input, InputPart, PartStyle, Reci
 use simpleharness_link::visible::written_out;
 
 use crate::controls::{CODE, edge, field, focus, icon_button, input, plain, quiet, secret, symbol};
+use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::presses::Presses;
 use crate::theme::{Radius, Shade, Space, Type, height};
@@ -31,10 +32,31 @@ pub enum Pair {
 }
 
 impl Pair {
-  fn says(self) -> &'static str {
+  fn title(self) -> &'static str {
     match self {
-      Self::Header => "header",
-      Self::Variable => "variable",
+      Self::Header => "name_value.header.title",
+      Self::Variable => "name_value.variable.title",
+    }
+  }
+
+  fn name(self) -> &'static str {
+    match self {
+      Self::Header => "name_value.header.name",
+      Self::Variable => "name_value.variable.name",
+    }
+  }
+
+  fn value(self) -> &'static str {
+    match self {
+      Self::Header => "name_value.header.value",
+      Self::Variable => "name_value.variable.value",
+    }
+  }
+
+  fn remove(self) -> &'static str {
+    match self {
+      Self::Header => "name_value.header.remove",
+      Self::Variable => "name_value.variable.remove",
     }
   }
 }
@@ -190,20 +212,20 @@ impl Component for Fields {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let pair = ctx.props::<NameAndValue>().clone();
-    let what = pair.pair.says();
+    let words = Words::of(ctx);
     let remove = {
       let (on_press, id) = (pair.on_press.clone(), format!("remove-{}", pair.id));
       let removes = Keys::of(ctx).presses().once(&id, move || on_press(Press::Remove));
-      let button = icon_button("x", &format!("Remove this {what}")).id(id);
+      let button = icon_button("x", &words.t(pair.pair.remove())).id(id);
       held(button, pair.is_busy)
         .style(ButtonPart::Icon, |part| part.square(IconSize::Sm))
         .on_click(removes)
         .mount(ctx)
     };
-    let name = named(&pair).ref_element(self.name.clone());
+    let name = named(&words, &pair).ref_element(self.name.clone());
     let value = Row::new()
       .flex_full(1.0, 0.0, Some(LEAST_VALUE))
-      .child(Element::component::<ValueField>(Shown::of_pair(&pair)));
+      .child(Element::component::<ValueField>(Shown::of_pair(&words, &pair)));
     let fields = Row::new()
       .width(ALL)
       .spacing(Space::Sm)
@@ -222,7 +244,7 @@ impl Component for Fields {
       .width(ALL)
       .spacing(Space::Sm)
       .describe("a11y_role", "group")
-      .describe("a11y_name", what)
+      .describe("a11y_name", words.t(pair.pair.title()))
       .child(fields)
       .with_children(wrong)
   }
@@ -256,7 +278,7 @@ impl From<Secret> for Element {
 struct Shown {
   id: Arc<str>,
   label: Arc<str>,
-  hint: &'static str,
+  hint: Arc<str>,
   typed: Signal<String>,
   value: Value,
   has_lock: bool,
@@ -267,7 +289,7 @@ struct Shown {
 
 impl PartialEq for Shown {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, &self.label, self.hint) == (&other.id, &other.label, other.hint)
+    (&self.id, &self.label, &self.hint) == (&other.id, &other.label, &other.hint)
       && (self.typed.id(), self.value, self.has_lock) == (other.typed.id(), other.value, other.has_lock)
       && (self.is_wrong, self.is_busy) == (other.is_wrong, other.is_busy)
       && Arc::ptr_eq(&self.on_press, &other.on_press)
@@ -275,11 +297,11 @@ impl PartialEq for Shown {
 }
 
 impl Shown {
-  fn of_pair(pair: &NameAndValue) -> Self {
+  fn of_pair(words: &Words, pair: &NameAndValue) -> Self {
     Self {
       id: pair.id.clone(),
-      label: format!("Value of the {}", pair.pair.says()).into(),
-      hint: "Value",
+      label: words.t(pair.pair.value()),
+      hint: words.t("name_value.value"),
       typed: pair.typed.clone(),
       value: pair.value,
       has_lock: true,
@@ -293,7 +315,7 @@ impl Shown {
     Self {
       id: secret.id.clone(),
       label: secret.label.clone(),
-      hint: "",
+      hint: Arc::default(),
       typed: secret.typed.clone(),
       value: if secret.is_saved { Value::Saved } else { Value::Locked },
       has_lock: false,
@@ -322,7 +344,7 @@ impl Component for ValueField {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let shown = ctx.props::<Shown>().clone();
     if shown.value == Value::Saved {
-      return self.saved(&shown, Keys::of(ctx).presses());
+      return self.saved(&Words::of(ctx), &shown, Keys::of(ctx).presses());
     }
     if self.was_replaced.get() {
       self.was_replaced.set(false);
@@ -340,7 +362,7 @@ impl ValueField {
     let field = if shown.value == Value::Open {
       let field = input(&shown.label, &shown.typed)
         .state(CODE, true)
-        .placeholder(shown.hint)
+        .placeholder(&shown.hint)
         .invalid(is_wrong)
         .read_only(shown.is_busy)
         .style(InputPart::Control, |part| {
@@ -350,7 +372,7 @@ impl ValueField {
       Row::new().key("open").child(field)
     } else {
       let field = secret(&shown.label, &shown.typed)
-        .placeholder(shown.hint)
+        .placeholder(&shown.hint)
         .invalid(is_wrong)
         .read_only(shown.is_busy)
         .input_rules(&Recipe::new().base(InputPart::Control, |part| typed_into(part, is_wrong)))
@@ -360,7 +382,7 @@ impl ValueField {
     let lock = shown.has_lock.then(|| {
       Row::new()
         .padding_right(LOCK_FROM_THE_EDGE)
-        .child(lock(shown, Keys::of(ctx).presses()).mount(ctx))
+        .child(lock(&Words::of(ctx), shown, Keys::of(ctx).presses()).mount(ctx))
     });
     Stack::new()
       .ref_element(self.field.clone())
@@ -371,7 +393,8 @@ impl ValueField {
       .into()
   }
 
-  fn saved(&self, shown: &Shown, presses: &Presses) -> Element {
+  fn saved(&self, words: &Words, shown: &Shown, presses: &Presses) -> Element {
+    let saved = words.t("name_value.saved");
     let shade = if shown.is_wrong { Shade::Attention } else { Shade::Edge };
     let says = Row::new()
       .id(format!("saved-{}", shown.id))
@@ -384,13 +407,13 @@ impl ValueField {
       .background(Shade::Frame)
       .border(edge(shade))
       .describe("a11y_name", shown.label.clone())
-      .describe("a11y_description", "Saved")
+      .describe("a11y_description", saved.clone())
       .describe("a11y_invalid", if shown.is_wrong { "true" } else { "false" })
-      .child(Text::new("Saved").variant(Type::Code).color(Shade::Soft).nowrap());
+      .child(Text::new(&saved).variant(Type::Code).color(Shade::Soft).nowrap());
     let replace = {
       let (was_replaced, on_press) = (self.was_replaced.clone(), shown.on_press.clone());
       let id = format!("replace-{}", shown.id);
-      let button = quiet("Replace").size(ButtonSize::Sm).id(&*id);
+      let button = quiet(&words.t("name_value.replace")).size(ButtonSize::Sm).id(&*id);
       held(button, shown.is_busy).on_click(presses.once(&id, move || {
         was_replaced.set(true);
         on_press(Press::Replace);
@@ -406,11 +429,11 @@ impl ValueField {
   }
 }
 
-fn named(pair: &NameAndValue) -> Row {
+fn named(words: &Words, pair: &NameAndValue) -> Row {
   let is_wrong = pair.wrong_name.is_some();
-  let field = input(&format!("Name of the {}", pair.pair.says()), &pair.name)
+  let field = input(&words.t(pair.pair.name()), &pair.name)
     .state(CODE, true)
-    .placeholder("Name")
+    .placeholder(&words.t("common.name"))
     .invalid(is_wrong)
     .read_only(pair.is_busy)
     .style(InputPart::Control, |part| typed_into(part, is_wrong))
@@ -437,13 +460,13 @@ fn held(button: Button, is_busy: bool) -> Button {
     .style(ButtonPart::Root, |part| part.opacity(1.0))
 }
 
-fn lock(shown: &Shown, presses: &Presses) -> Button {
+fn lock(words: &Words, shown: &Shown, presses: &Presses) -> Button {
   let (symbol, label, press) = match shown.value {
-    Value::Open => ("lock-open", "Lock", Press::Lock),
-    _ => ("lock", "Unlock and empty", Press::Unlock),
+    Value::Open => ("lock-open", "name_value.lock", Press::Lock),
+    _ => ("lock", "name_value.unlock", Press::Unlock),
   };
   let (typed, on_press) = (shown.typed.clone(), shown.on_press.clone());
-  let button = icon_button(symbol, label).id(format!("lock-{}", shown.id));
+  let button = icon_button(symbol, &words.t(label)).id(format!("lock-{}", shown.id));
   // One after the other they would empty the field that was to be locked.
   let control = format!("{press:?}-{}", shown.id);
   held(button, shown.is_busy)

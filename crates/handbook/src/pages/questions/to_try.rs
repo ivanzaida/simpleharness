@@ -10,6 +10,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::question::{Choice, ChoiceOption, Picked};
 use simpleharness_ui::controls::{focus, quiet};
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::{self, Listening};
 use simpleharness_ui::question::{Answer, End, Press, Question, Round, answers};
 use simpleharness_ui::step::{Opens, State, Word, step};
@@ -217,7 +218,7 @@ impl Component for ToTry {
   }
 }
 
-fn line(_: &mut Ctx, asked: &Signal<Asked>) -> Element {
+fn line(ctx: &mut Ctx, asked: &Signal<Asked>) -> Element {
   let folds = {
     let asked = asked.clone();
     Arc::new(move || asked.update(|asked| asked.is_open = !asked.is_open))
@@ -232,7 +233,7 @@ fn line(_: &mut Ctx, asked: &Signal<Asked>) -> Element {
     .result(is_closed.then(|| "closed without an answer".to_owned()))
     .opens(Opens::Below { is_open }, folds);
   match is_open {
-    true => line.below(answers(&said)).into(),
+    true => line.below(answers(&Words::of(ctx), &said)).into(),
     false => line.into(),
   }
 }

@@ -7,6 +7,7 @@ use simpleharness_link::visible::written_out;
 
 use super::servers::helps;
 use super::{OnPress, Press};
+use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::pane::{from_the_left, in_one_line};
 use crate::rows::{card, card_heading, row};
@@ -48,7 +49,7 @@ impl Component for EnvironmentCard {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let environment = ctx.props::<Environment>().clone();
-    let keys = Keys::of(ctx);
+    let (words, keys) = (Words::of(ctx), Keys::of(ctx));
     let once = |id: &str, press: Press| {
       let on_press = environment.on_press.clone();
       keys.presses().once(id, move || on_press(press.clone()))
@@ -62,7 +63,7 @@ impl Component for EnvironmentCard {
       folder = folder.detail(in_one_line(parent));
     }
     let trusted = (environment.trusted > 0).then(|| {
-      let says = words::count(environment.trusted, "trusted folder", "trusted folders");
+      let says = words.t_count("details.trusted_folders", environment.trusted);
       row(&says)
         .id("trusted-folders")
         .symbol("folders")
@@ -70,11 +71,13 @@ impl Component for EnvironmentCard {
     });
     let branch = environment.branch.as_deref();
     let branch = branch.map(|branch| row(&in_one_line(branch)).id("branch").symbol("git-branch"));
-    let instructions = row("Instructions").id("instructions").symbol("sticky-note");
+    let instructions = row(&words.t("details.instructions"))
+      .id("instructions")
+      .symbol("sticky-note");
     let instructions = match environment.instructions.as_deref() {
       None => instructions,
       Some([]) => {
-        let add = helps("Add", Shade::Soft)
+        let add = helps(&words.t("details.add_instructions"), Shade::Soft)
           .id("add-instructions")
           .on_click(once("add-instructions", Press::AddInstructions));
         instructions.control(add)
@@ -90,13 +93,16 @@ impl Component for EnvironmentCard {
             .chain(others)
             .map(|path| written_out(path))
             .collect();
-          let detail = format!("{}, {} more", in_one_line(name), words::grouped(others.len()));
-          instructions.detail(from_the_left(detail)).whole(all.join("\n"))
+          let first = [("first", in_one_line(name))];
+          let detail = words.t_count_args("details.more_instructions", others.len(), first);
+          instructions
+            .detail(from_the_left(detail.to_string()))
+            .whole(all.join("\n"))
         }
       }
     };
     card()
-      .child(card_heading("Environment"))
+      .child(card_heading(&words.t("details.environment")))
       .child(folder)
       .with_children(trusted)
       .with_children(branch)

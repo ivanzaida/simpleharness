@@ -17,13 +17,13 @@ use simpleharness_link::visible::written_out;
 use crate::accounts::{Becomes, NAMES_BEGIN, Said, in_one_line, lined, refusal};
 use crate::code::Stands;
 use crate::controls::{focus, quiet, switch, symbol};
+use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::output::{Output, Printed};
 use crate::presses::Presses;
 use crate::rows::cut;
 use crate::signals::set;
 use crate::theme::{Radius, Shade, Space, Type};
-use crate::words;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const ARROW: f32 = 12.0;
@@ -49,13 +49,13 @@ pub enum Press {
 impl Press {
   fn names(self) -> (&'static str, &'static str) {
     match self {
-      Self::Switch(_) => ("switch", "On"),
-      Self::SignIn => ("sign-in", "Sign in"),
-      Self::Cancel => ("cancel", "Cancel"),
-      Self::Reconnect => ("reconnect", "Reconnect"),
-      Self::SignOut => ("sign-out", "Sign out"),
-      Self::Edit => ("edit", "Edit"),
-      Self::Remove => ("remove", "Remove"),
+      Self::Switch(_) => ("switch", "servers.on"),
+      Self::SignIn => ("sign-in", "common.sign_in"),
+      Self::Cancel => ("cancel", "common.cancel"),
+      Self::Reconnect => ("reconnect", "common.reconnect"),
+      Self::SignOut => ("sign-out", "servers.sign_out"),
+      Self::Edit => ("edit", "common.edit"),
+      Self::Remove => ("remove", "common.remove"),
     }
   }
 }
@@ -104,10 +104,10 @@ impl From<ServerRow> for Element {
 }
 
 impl ServerRow {
-  fn button(&self, presses: &Presses, press: Press) -> Element {
+  fn button(&self, words: &Words, presses: &Presses, press: Press) -> Element {
     let ((name, label), on_press) = (press.names(), self.on_press.clone());
     let id = format!("{name}-{}", self.id);
-    quiet(label)
+    quiet(&words.t(label))
       .size(ButtonSize::Sm)
       .id(&*id)
       .loading(self.busy == Some(press))
@@ -139,27 +139,27 @@ impl Component for Server {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let server = ctx.props::<ServerRow>().clone();
+    let (words, server) = (Words::of(ctx), ctx.props::<ServerRow>().clone());
     self.helps.hands_on_the_focus(ctx, server.helps, &self.controls);
     let presses = Keys::of(ctx).presses().clone();
     let is_open = self.is_open.get();
-    let details = is_open.then(|| self.details(&server, &presses));
+    let details = is_open.then(|| self.details(&words, &server, &presses));
     Column::new()
       .width(ALL)
-      .child(self.row(&server, &presses, is_open))
+      .child(self.row(&words, &server, &presses, is_open))
       .with_children(server.refused.as_deref().map(refusal))
       .with_children(details)
   }
 }
 
 impl Server {
-  fn row(&self, server: &ServerRow, presses: &Presses, is_open: bool) -> Element {
+  fn row(&self, words: &Words, server: &ServerRow, presses: &Presses, is_open: bool) -> Element {
     let name = in_one_line(&server.name);
     let folds = {
       let is_open = self.is_open.clone();
       presses.once(&server.id, move || is_open.update(|is_open| *is_open = !*is_open))
     };
-    let words = Column::new()
+    let named = Column::new()
       .flex_full(1.0, 0.0, Some(LEAST_NAME))
       .align_items(Alignment::Start)
       .spacing(Space::Xxs)
@@ -177,7 +177,7 @@ impl Server {
     // lurq tells the row of a press on what is in it.
     let helps = server.helps.map(|press| {
       let button = Row::new().ref_element(self.helps.at.clone());
-      button.child(server.button(presses, press))
+      button.child(server.button(words, presses, press))
     });
     let controls = Row::new()
       .ref_element(self.controls.clone())
@@ -203,13 +203,13 @@ impl Server {
       .describe("a11y_expanded", if is_open { "true" } else { "false" })
       .on_click(folds)
       .child(arrow(is_open))
-      .child(words)
+      .child(named)
       .with_children(server.said.as_ref().map(Said::shown))
       .child(controls);
     Element::from(row).id(server.id.clone())
   }
 
-  fn details(&self, server: &ServerRow, presses: &Presses) -> Element {
+  fn details(&self, words: &Words, server: &ServerRow, presses: &Presses) -> Element {
     let details = &server.details;
     let trouble = details.trouble.as_deref().map(|why| {
       Text::new(&written_out(why))
@@ -218,7 +218,7 @@ impl Server {
     });
     let output = (!details.printed.is_empty()).then(|| Output {
       id: format!("printed-{}", server.id).into(),
-      label: "What the server said".into(),
+      label: words.t("servers.said"),
       has_heading: true,
       printed: self.printed(&details.printed),
       stands: Stands::InChat,
@@ -238,8 +238,8 @@ impl Server {
     });
     let shows = hides.then(|| {
       let label = match shows_all {
-        true => "Show less".to_owned(),
-        false => format!("Show all {} tools", words::grouped(details.tools.len())),
+        true => words.t("common.show_less"),
+        false => words.t_count("servers.show_all", details.tools.len()),
       };
       let (shows_all, id) = (self.shows_all.clone(), format!("tools-{}", server.id));
       quiet(&label)
@@ -258,7 +258,12 @@ impl Server {
       .wrap()
       .spacing(Space::Sm)
       .with_children(shows)
-      .with_children(helps.into_iter().flatten().map(|press| server.button(presses, press)));
+      .with_children(
+        helps
+          .into_iter()
+          .flatten()
+          .map(|press| server.button(words, presses, press)),
+      );
     let gap = if tools.is_some() { Space::Lg } else { Space::Md };
     Column::new()
       .width(ALL)
@@ -348,31 +353,30 @@ fn columns_in(width: f32) -> usize {
 }
 
 /// The first of each pair is the key of the second: a [`ServerRow`], or what makes one of news that only it reads.
-pub fn card<Line: Into<Element>>(servers: impl IntoIterator<Item = (Arc<str>, Line)>) -> Column {
+pub fn card<Line: Into<Element>>(words: &Words, servers: impl IntoIterator<Item = (Arc<str>, Line)>) -> Column {
   let mut servers = servers.into_iter().peekable();
   if servers.peek().is_some() {
     return lined(servers.map(|(key, server)| (key, Column::new().child(server))));
   }
-  let empty = "No servers yet. A server gives every agent more tools, such as your issues, a database or a browser.";
+  let empty = words.t("servers.none_yet");
   Column::new()
     .width(ALL)
     .padding(Space::Lg)
     .rounded(Radius::Xl)
     .background(Shade::Raised)
-    .child(Text::new(empty).variant(Type::Label.wrapped()).color(Shade::Soft))
+    .child(Text::new(&empty).variant(Type::Label.wrapped()).color(Shade::Soft))
 }
 
-pub fn built_in_tools() -> Column {
-  let many = format!("{}, always on", words::count(BUILT_IN.len(), "tool", "tools"));
+pub fn built_in_tools(words: &Words) -> Column {
+  let many = words.t_count("servers.built_in_tools", BUILT_IN.len());
   let heading = Row::new()
     .width(ALL)
     .spacing(Space::Sm)
     .align_items(Alignment::Center)
-    .child(Text::new("Built-in tools").variant(Type::Strong).flex(1.0))
+    .child(Text::new(&words.t("servers.built_in")).variant(Type::Strong).flex(1.0))
     .child(Text::new(&many).variant(Type::Label).color(Shade::Soft).nowrap());
   let groups = BUILT_IN.chunk_by(|one, next| one.asks_up_to == next.asks_up_to);
-  let note = "This is for the project and its trusted folders. Files anywhere else, reading a file with keys such as .env, \
-              and changes in .git, .vscode and the like always ask, except in Autopilot.";
+  let note = words.t("servers.what_asks");
   Column::new()
     .width(ALL)
     .spacing(Space::Sm)
@@ -381,16 +385,17 @@ pub fn built_in_tools() -> Column {
     .rounded(Radius::Xl)
     .background(Shade::Raised)
     .child(heading)
-    .with_children(groups.map(group))
-    .child(Text::new(note).variant(Type::Caption.wrapped()).color(Shade::Soft))
+    .with_children(groups.map(|tools| group(words, tools)))
+    .child(Text::new(&note).variant(Type::Caption.wrapped()).color(Shade::Soft))
 }
 
-fn group(tools: &[BuiltIn]) -> Row {
+fn group(words: &Words, tools: &[BuiltIn]) -> Row {
+  let in_mode = |key: &str, mode: Mode| words.t_args(key, [("mode", words.mode(mode))]);
   let asks = match tools.first().and_then(|tool| tool.asks_up_to) {
-    None => "Don’t ask".to_owned(),
-    Some(Mode::Read) => format!("Ask in {}", words::mode(Mode::Read)),
-    Some(Mode::Write) => format!("Ask except in {}", words::mode(Mode::Autopilot)),
-    Some(Mode::Autopilot) => "Always ask".to_owned(),
+    None => words.t("servers.asks.never"),
+    Some(Mode::Read) => in_mode("servers.asks.in", Mode::Read),
+    Some(Mode::Write) => in_mode("servers.asks.except_in", Mode::Autopilot),
+    Some(Mode::Autopilot) => words.t("servers.asks.always"),
   };
   let names: Vec<&str> = tools.iter().map(|tool| tool.name).collect();
   let rule = Column::new()

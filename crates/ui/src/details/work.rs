@@ -8,6 +8,7 @@ use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 
 use super::{OnPress, Press, folding};
+use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::pane::{Helper, Item, Listed, Picked, Room, Task};
 use crate::rows::{card, card_heading};
@@ -41,7 +42,7 @@ impl Component for ChangesCard {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Changes { lines, on_press } = ctx.props::<Changes>().clone();
-    let heading = card_heading("Changes")
+    let heading = card_heading(&Words::of(ctx).t("common.changes"))
       .id("changes")
       .lines(Some(lines))
       .opens()
@@ -91,7 +92,8 @@ impl Component for HelpersCard {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let card = ctx.props::<Helpers>().clone();
-    let heading = ("Helpers", "helpers", Press::Helpers);
+    let words = Words::of(ctx);
+    let heading = (&*words.t("common.helpers"), "helpers", Press::Helpers);
     self
       .picks
       .card(ctx, heading, "helper", &card.helpers, &card.is_open, card.on_press)
@@ -132,7 +134,8 @@ impl Component for TasksCard {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let card = ctx.props::<Tasks>().clone();
-    let heading = ("Background tasks", "tasks", Press::Tasks);
+    let words = Words::of(ctx);
+    let heading = (&*words.t("details.tasks"), "tasks", Press::Tasks);
     self
       .picks
       .card(ctx, heading, "task", &card.tasks, &card.is_open, card.on_press)
