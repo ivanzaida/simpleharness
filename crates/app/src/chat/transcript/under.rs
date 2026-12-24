@@ -42,15 +42,23 @@ impl Under {
 
 pub struct UnderRow {
   is_pointed: Memo<bool>,
+  is_drawn: Signal<bool>,
+  drawn: Timeout,
 }
 
 impl Component for UnderRow {
   type Props = Under;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let of = ctx.props::<Under>().head.key;
+    let (of, is_drawn) = (ctx.props::<Under>().head.key, Signal::new(false));
+    let drawn = {
+      let is_drawn = is_drawn.clone();
+      ctx.create_timeout(Duration::ZERO, move || set(&is_drawn, true))
+    };
     Self {
       is_pointed: Pointed::of(ctx).is_on(ctx, of),
+      is_drawn,
+      drawn,
     }
   }
 
@@ -85,7 +93,14 @@ impl Component for UnderRow {
       under,
       at: of.at,
       acts: copies.into_iter().collect(),
-      is_shown: self.is_pointed.get(),
+      // lurq shows at once what an element has in the frame it comes in, and one can come under the pointer.
+      is_shown: self.is_pointed.get() && self.is_drawn.get(),
+    }
+  }
+
+  fn after_layout(&self) {
+    if !self.is_drawn.get_untracked() {
+      self.drawn.start();
     }
   }
 }
@@ -98,7 +113,6 @@ fn begins(text: &str) -> String {
   }
 }
 
-/// One line of a message or a reply, or the row under a reply.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Part {
   pub of: Key,

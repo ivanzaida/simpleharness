@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use lurq::app::theme::MotionDuration;
+use lurq::core::ElementRect;
 use serde_json::json;
 use simpleharness::chat::transcript::{Transcript, TranscriptProps};
 use simpleharness_link::told::Told;
@@ -160,8 +161,7 @@ fn shows(screen: &mut Screen<'_>, (x, y): (f32, f32), row: Option<&String>) {
   assert_eq!(seen(screen), Vec::from_iter(row.cloned()), "at {x}, {y}");
 }
 
-/// The message that a row belongs to.
-fn above(row: &str) -> String {
+fn message_of(row: &str) -> String {
   row.replace("under-", "message-")
 }
 
@@ -198,7 +198,7 @@ fn under_messages_one_shows_with_the_pointer_in_its_message_or_reply_and_not_bes
   let mut screen = opened(&stage);
   let rows = rows(&screen);
   let first = screen.ids("reply-").remove(0);
-  let [message, row, words] = [&above(&rows[0]), &rows[0], &first].map(|id| screen.bounds(id));
+  let [message, row, words] = [&message_of(&rows[0]), &rows[0], &first].map(|id| screen.bounds(id));
   let (left, right, ends) = (message.x, message.x + message.width, message.y + message.height);
   assert!(row.x > left + 100.0, "the row is narrower than the message");
   for y in [message.y + 2.0, ends - 1.0, ends + 1.0, ends + ROW - 1.0] {
@@ -239,14 +239,14 @@ fn under_messages_a_message_is_as_wide_as_the_widest_of_its_words_its_pictures_a
   let mut screen = opened(&stage);
   let rows = rows(&screen);
 
-  let (words, row) = (screen.bounds(&above(&rows[0])), screen.bounds(&rows[0]));
+  let (words, row) = (screen.bounds(&message_of(&rows[0])), screen.bounds(&rows[0]));
   assert!(row.x < words.x - 20.0, "the row is the wider one");
   for y in [words.center().1, row.center().1] {
     shows(&mut screen, (row.x + 2.0, y), Some(&rows[0]));
     shows(&mut screen, (row.x - 2.0, y), None);
   }
 
-  let words = above(&rows[2]);
+  let words = message_of(&rows[2]);
   let (picture, words, row) = (
     screen.bounds(&format!("{words}-picture-1")),
     screen.bounds(&words),
@@ -266,7 +266,7 @@ fn under_messages_a_row_fades_and_stays_while_the_pointer_goes_to_its_buttons() 
   let mut screen = opened(&stage);
   let whole = screen.lasts(MotionDuration::Base);
   for row in rows(&screen).into_iter().take(2) {
-    let (copy, words) = (screen.bounds(&format!("{row}-copy")).center(), above(&row));
+    let (copy, words) = (screen.bounds(&format!("{row}-copy")).center(), message_of(&row));
     let (x, y) = match screen.is_there(&words) {
       true => screen.bounds(&words).center(),
       false => (copy.0 + 100.0, copy.1 - 150.0),
@@ -297,6 +297,36 @@ fn under_messages_a_row_fades_and_stays_while_the_pointer_goes_to_its_buttons() 
 }
 
 #[test]
+fn under_messages_a_row_that_comes_under_the_pointer_fades_in() {
+  let on_the_words = |words: ElementRect| words.center();
+  let where_the_row_comes = |words: ElementRect| (words.x + 200.0, words.y + words.height + ROW / 2.0);
+  for (rests, name) in [
+    (on_the_words as fn(ElementRect) -> (f32, f32), "on the words"),
+    (where_the_row_comes, "where the row comes"),
+  ] {
+    let mut chat = asked();
+    chat.text("All is well.");
+    let stage = with(chat);
+    let mut screen = opened(&stage);
+    let words = screen.ids("reply-").remove(0);
+    let (x, y) = rests(screen.bounds(&words));
+    screen.hover_at(x, y);
+    screen.rest();
+
+    stage.chat(CSV, |chat| chat.ends(Ended::Done));
+    screen.awaits_id("under-2");
+    screen.settle();
+    assert_eq!(screen.seen("under-2"), 0.0, "{name}");
+    let whole = screen.lasts(MotionDuration::Base);
+    screen.after(whole / 2);
+    let half = screen.seen("under-2");
+    assert!(0.0 < half && half < 1.0, "{name}: {half}");
+    screen.after(whole / 2);
+    assert_eq!(screen.seen("under-2"), 1.0, "{name}");
+  }
+}
+
+#[test]
 fn under_messages_a_row_that_is_scrolled_away_and_back_waits_for_the_pointer_again() {
   let mut chat = empty();
   // So many that what is above the view is let go of, although it was pressed.
@@ -321,11 +351,11 @@ fn under_messages_a_row_that_is_scrolled_away_and_back_waits_for_the_pointer_aga
   let nothing = bottom(&mut screen, "lines") - 16.0;
   let rows = rows(&screen);
   let row = rows.iter().find(|row| {
-    let message = above(row);
+    let message = message_of(row);
     screen.is_there(&message) && screen.bounds(&message).center().1 > nothing
   });
   let row = row.expect("some below the view are built");
-  let message = above(row);
+  let message = message_of(row);
   let by = screen.bounds(&message).center().1 - nothing;
   screen.scroll("lines", by);
   screen.rest();
