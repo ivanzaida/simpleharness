@@ -140,6 +140,11 @@ fn lists(now: u64) -> Shown {
   let took = |seconds: u64| State::Done {
     after: Some(seconds * SECOND),
   };
+  let two = vec![
+    helper(1, "tests", "DeepSeek", runs(48)),
+    helper(7, "arrivals", "Codex", runs(12)),
+  ];
+  let refused = Arc::from([(1, Arc::from("The background program has not answered in time"))]);
   let helpers = vec![
     helper(1, "tests", "DeepSeek", runs(48)),
     helper(2, "review", "Codex", runs(125)),
@@ -176,6 +181,16 @@ fn lists(now: u64) -> Shown {
       high(300.0, list("later", "Changed files", files(), 11)),
     )
     .within(PANE, "Helpers", list("a-helper", "Helpers", helpers, 0))
+    .within(
+      PANE,
+      "One was not stopped",
+      list("refused", "Helpers", two.clone(), 0).stops(true, refused),
+    )
+    .within(
+      PANE,
+      "Nothing can be stopped while the background program is away",
+      list("away", "Helpers", two, 0).stops(false, Arc::default()),
+    )
     .within(PANE, "Commands", list("a-task", "Commands", tasks, 0))
     .within(
       PANE,

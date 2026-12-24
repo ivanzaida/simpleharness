@@ -8,7 +8,7 @@ is merged before the next wave begins; only waves 2 and 3 are one run.
 
 | Wave | Tasks | Begins when |
 |---|---|---|
-| 1 | 1 to 9, 33 to 51, 53 and 54: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7, 36 to 50 and 53 all of 1 to 7, 51 also 38 to 50, and 54 also 50 |
+| 1 | 1 to 9, 33 to 51 and 53 to 55: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7, 36 to 50 and 53 all of 1 to 7, 51 also 38 to 50, and 54 and 55 also 50 |
 | 2 | 10 to 19 and 21: the chat with its sidebar, and the pane for changes | wave 1 is merged; the user said yes to the drawings on 2026-12-23, and they are in this branch |
 | 3 | 20, 22 to 28 and 52: details, the other panes, settings, closing, the words of the app | there is room beside wave 2, for it needs nothing of that but empty places that are there; 52 needs 13, 14, 17 to 19 and 50, and the first commit of 51 |
 | 4 | 29 to 31: the whole | wave 3 is merged |
@@ -314,7 +314,7 @@ how they are used in `examples/` and `tests/`.
 | 9 | 1 | Agents to practise with | practice | merged |
 | 10 | 2 | The frame of the window | frame | planned |
 | 11 | 2 | Projects and their chats | sidebar | planned |
-| 12 | 2 | Search, and the menu of a chat | search | planned |
+| 12 | 2 | Search, and the menu of a chat | search | merged |
 | 13 | 2 | What is said and done | transcript | merged |
 | 14 | 2 | Plans, answers, and how a turn ends | ends | merged |
 | 15 | 2 | Writing a message | message-box | planned |
@@ -324,7 +324,7 @@ how they are used in `examples/` and `tests/`.
 | 19 | 2 | Questions of an agent | questions | merged |
 | 20 | 3 | The details beside a chat | details | merged |
 | 21 | 2 | Panes, changes and files | panes | merged |
-| 22 | 3 | Helpers and background tasks | helpers | planned |
+| 22 | 3 | Helpers and background tasks | helpers | merged |
 | 23 | 3 | Settings: general and projects | settings | merged |
 | 24 | 3 | Settings: agents and their accounts | agents | planned |
 | 25 | 3 | Adding accounts and APIs | accounts | merged |
@@ -356,7 +356,8 @@ how they are used in `examples/` and `tests/`.
 | 51 | 1 | The words of the components | words-ui | planned |
 | 52 | 3 | The words of the app | words-app | planned |
 | 53 | 1 | Small faults, once more | left-faults | merged |
-| 54 | 1 | Saved before the runner goes | saved-end | planned |
+| 54 | 1 | Saved before the runner goes | saved-end | merged |
+| 55 | 1 | Tests that do not mind a busy computer | steady-tests | planned |
 
 ### 1. The connection to the runner
 
@@ -1634,6 +1635,23 @@ how they are used in `examples/` and `tests/`.
   - `python scripts/dev.py picture handbook_pages` writes all pages on a busy computer too. Today one test writes them all, at three to four seconds a page, and is stopped after two minutes for having
     said nothing.
 - **Not here.** What is said and how it looks.
+
+
+### 55. Tests that do not mind a busy computer
+
+- **Goal.** A whole test fails only because of what it tests, also while all cores compute.
+- **Files.** The tests in `crates/core/src/store.rs`; `crates/core/src/agent/claude_code/sign_in.rs`; `crates/core/src/tools/read_file/pdf.rs` and `pdf/`; the tests beside them. At the same time task
+  54 changes `conversation/`, `work/room.rs` and `scripts/dev.py`.
+- **Given.** Each of these three tests has failed once on 2026-12-24 while others built, and passes alone. `store_is_never_locked_for_ten_chats_at_once`: nothing waits until the other program holds
+  its first lock and each reader has read once, so all ten chats can be done before. `claude_code_says_which_version_it_is`: `GRACE` gives `claude --version` one second more than the answer about the
+  account. `read_survives_a_pdf_that_ends_its_reader`: the 30 s of `LONGEST` also count the start of the program that reads.
+- **Done when.**
+  - Each of the three passes a hundred times while all cores compute, together with the tests beside it.
+  - What a person sees stays as it is: an account does not wait long for a version that never comes, a PDF that never ends is given up after as much reading as today, and a reader that does not even
+    start is given up as well.
+  - The other tests of the core are read for the same mistake, a number of seconds within which something else has to have happened. What is found is mended where it takes a few lines, and named in
+    the report where it does not.
+- **Not here.** What tools and agents do.
 
 
 ## Left out
