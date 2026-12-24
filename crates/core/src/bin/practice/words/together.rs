@@ -3,7 +3,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::commands::ALL_PASS;
-use super::files::glance;
+use super::files::{self, glance};
 use crate::scene::Scene;
 
 const PLAN: [&str; 10] = [
@@ -90,6 +90,44 @@ pub async fn plan(scene: &mut Scene<'_>) {
   scene
     .say("All ten steps are done. No file was changed: this was only the plan.")
     .await;
+}
+
+pub async fn propose(scene: &mut Scene<'_>) {
+  if !scene.has("present_plan") {
+    let why = "I am a helper, and a plan is shown only by the one who works for you.";
+    return scene.say(why).await;
+  }
+  scene
+    .say("I look at it first, and then I show you what I would do.")
+    .await;
+  glance(scene, 0).await;
+  let mut plan =
+    "A file without a line end behind its last row loses that row: the loop in `src/import/csv.rs` only keeps \
+                  lines that end with one.\n\n\
+                  1. Let the loop go on until nothing more comes.\n\
+                  2. Add `tests/csv_rows.rs` with three tests: a line end at the end, none, and only a header.\n\n\
+                  Two files change. What can be read today gives the same rows as before."
+      .to_owned();
+  loop {
+    let shown = json!({"title": "Keep the last row of a file", "plan": plan});
+    let Some(answer) = scene.try_to("present_plan", shown).await else {
+      return;
+    };
+    let Some(different) = different(&answer) else {
+      break;
+    };
+    plan += "\n\nNew in it is what you wanted to be different:\n\n";
+    plan.extend(different.lines().map(|line| format!("> {line}\n")));
+    scene.say("I have changed the plan.").await;
+  }
+  files::edit(scene).await;
+}
+
+/// The words stand between two paragraphs that are for the agent.
+fn different(answer: &str) -> Option<&str> {
+  let (before, rest) = answer.split_once("\n\n")?;
+  let (words, _) = rest.rsplit_once("\n\n")?;
+  before.contains("not approved").then_some(words)
 }
 
 pub async fn delegate(scene: &mut Scene<'_>) {
