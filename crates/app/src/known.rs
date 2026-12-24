@@ -432,9 +432,9 @@ impl Known {
     all.iter().find(|signing_in| signing_in.to == *to).cloned()
   }
 
-  /// How many times it went well. What is no longer in `signing_in` can also have been cancelled.
-  pub fn signed_in(&self, to: &SignInTo) -> Signal<u64> {
-    accounts::signed_in(self, to)
+  /// What is no longer in `signing_in` can also have been cancelled.
+  pub fn times_signed_in(&self, to: &SignInTo) -> Signal<u64> {
+    accounts::times_signed_in(self, to)
   }
 
   pub fn sign_in(&self, to: SignInTo) {
