@@ -289,8 +289,8 @@ how they are used in `examples/` and `tests/`.
   `.mount(ctx)`.
 - An `Element` is not `Sync`. A closure that has to be, such as the one that draws an entry of a `VirtualizedList`, declares a component: `Element::component::<C>(props)`.
 - A `Text` ignores its padding: it needs a `Row` or a `Column` around it. That is a fault of lurq.
-- What scrolls needs a height, `controls::scroll(..).height(Length::Fill)`: without one it is as high as what is in it, and nothing scrolls. If nothing in it is a stop of Tab, it needs `.label(..)`
-  too, or no key ever scrolls it.
+- What scrolls needs a height, `controls::scroll(..).height(Dimension::Pct(100.0))`: without one it is as high as what is in it, and nothing scrolls. If nothing in it is a stop of Tab, it needs
+  `.label(..)` too, or no key ever scrolls it.
 - A text is cut with `TextOverflow::{Elipsis, ElipsisStart, ElipsisMiddle}`, spelled so. `ui::rows::cut` does it, with the whole text while the pointer rests on it.
 - A signal tells its readers of every write, also of one that changes nothing. News of the runner come from another thread, so a picture can be drawn between two writes: what must never be seen apart
   is one signal.
@@ -334,7 +334,7 @@ how they are used in `examples/` and `tests/`.
 | 29 | 4 | Put together, and tried with a real runner | whole | merged |
 | 30 | 4 | The chat as it is drawn | drawn-chat | merged |
 | 31 | 4 | Panes and settings as they are drawn | drawn-rest | merged |
-| 32 | 5 | Nothing renders for nothing | quick | planned |
+| 32 | 5 | Nothing renders for nothing | quick | merged |
 | 33 | 1 | The message box and the row under it | box | merged |
 | 34 | 1 | The row of an approval | approval-row | merged |
 | 35 | 1 | Several questions on one card | question-round | merged |
@@ -365,9 +365,16 @@ how they are used in `examples/` and `tests/`.
 | 60 | 5 | What is left of the small points | small-points | merged |
 | 61 | 5 | The words of a reply as they are written | words-as-written | merged |
 | 62 | 5 | What the plan promises | promises | merged |
-| 63 | 5 | Scrolling with the wheel held down | wheel-held | planned |
+| 63 | 5 | Scrolling with the wheel held down | wheel-held | merged |
 | 64 | 5 | What the second try has found: the settings | tried-settings | planned |
 | 65 | 5 | What the second try has found: the sidebar, the menus and the message box | tried-rest | planned |
+| 66 | 6 | Time and copy under messages | under-messages | planned |
+| 67 | 6 | The runner goes back in a chat, and begins one from another | goes-back | planned |
+| 68 | 7 | Edit a message, and a new chat from here | edit-and-fork | planned |
+| 69 | 7 | Going back to before a message, with the files | back-with-files | planned |
+| 70 | 6 | What the second try has found: writing, choosing and answering | tried-writing | planned |
+| 71 | 6 | What the second try has found: steps, panes and times | tried-steps | planned |
+| 72 | 6 | Replies as the models write them | as-models-write | planned |
 
 ### 1. The connection to the runner
 
@@ -1963,6 +1970,182 @@ how they are used in `examples/` and `tests/`.
   - In a window of 720 by 480 the sidebar that is laid over the page shows the open chat each time it opens, also after another chat was opened or the window was made smaller meanwhile. The tester saw
     it once at an old place: if that cannot be brought about, a test for these cases is enough.
 - **Not here.** The pages and dialogs of the settings (64). Scrolling with the wheel held down (63). What a second try of the chat will find.
+
+### 66. Time and copy under messages
+
+- **Goal.** The person said on 24 December, with two pictures of the Claude Code desktop app: "we are missing actions and timestamps below user and agent messages". Under each message of theirs and
+  under each reply a quiet row says when it was, and copies the words. The row has room for what tasks 68 and 69 add to it.
+- **Files.** `ui`: a new `under_message.rs` with its texts, `chat.rs`, `clock.rs`, `copy.rs`, `theme.rs` (symbols), the pages of the handbook for a chat. App: `chat/transcript/` (`yours.rs`, `row.rs`,
+  `lines.rs`, `reading.rs`), `story.rs`, `story/lines.rs` with `story/lines/`. The tests beside them, also `quick.rs`.
+- **Given.** Frames, as pictures in `E:/projects/simpleharness/target/frames/`: `components-chat.png` ("Under your message and under a reply"), `tests-passed.png`,
+  `earlier-message-under-the-pointer.png`, `components-controls.png` ("Tip"). Each entry has its time already, `Entry::at`; nothing changes in the runner. `Clock::by_the_minute` ticks, and
+  `Clock::zone` knows the zone. `copy.rs` has the button that says for two seconds that it has copied.
+- **Done when.**
+  - Under a message of the person, at the right: when it was sent, then copy. Under a reply, at the left: copy, then when the reply ended. The order of the buttons is that of the drawing, and those
+    that nothing stands behind yet are not there.
+  - The row of a reply stands below the last line of its turn, whatever that line is, and only once the turn has ended, however it ended. Copy takes the last text of the turn, as the agent wrote it. A
+    turn without words, or a message of pictures alone, has the time and no copy.
+  - The row of the last message and of the last reply is always there. An earlier one shows while the pointer is anywhere on that message or reply or on the row itself, and while the focus is in it.
+    Tab reaches its buttons.
+  - The row stands in the space between two messages that is there anyway: nothing moves when it comes or goes, and the distances stay as they are. Below the last line of a chat there is room for it.
+  - The time: "just now" for less than a minute, then "1 minute ago", "3 minutes ago", "1 hour ago", "5 hours ago", "1 day ago", up to "6 days ago"; from then on the date, "17 December", with the year
+    if it is another one. The tip over it says the day and the time of day in full. It goes on by itself, by the minute.
+  - Whoever listens to the window instead of seeing it hears what each button does and to which message it belongs.
+  - A long message of the person had a copy button of its own since task 59: the row takes its place.
+  - The pane of a helper has no such rows.
+  - The tests that count renderings (`quick.rs`) say that a minute that passes, a word that comes in and a pointer that moves over the chat render nothing but the rows that change.
+  - `PLAN.md` says it, under "Chat".
+- **Not here.** Edit, going back and a new chat from here: tasks 67 to 69. Pinning a message, reading it aloud and a side chat.
+
+### 67. The runner goes back in a chat, and begins one from another
+
+- **Goal.** What stands behind "edit", "go back" and "new chat from here" under a message. An agent that goes on afterwards knows only what is still in the chat.
+- **Files.** `link`: `messages.rs`, `chat.rs`. `core`: `conversation.rs` with `conversation/` but for `changes.rs`, `work.rs` with `work/`, the program of the runner, `bin/practice/`. The app only
+  where a new entry or answer has to be known so that it builds, and `story/lines/`. The tests beside them.
+- **Given.** The transcript is ours: an agent that has no session of its own in a chat is told the chat as text (`conversation/history.rs`), and a session that turned out to be gone is kept as `NULL`
+  with the turn in which that was seen. The window takes back what stands behind a number when it hears `Next::Back`, which came only after a crash until now. No number of an entry is ever given
+  twice. `Ask::Say` begins a turn. What the command lines of Claude Code and Codex can do is not enough: the one has no documented way to go on from the middle of a session, the other copies only
+  whole ones. So all agents are told the chat as text.
+- **Done when.**
+  - `Say` can take the place of a message: it names the number of an entry `Said`, and this message and all that came after it go out of the chat as the new one comes in, in one step. If the new
+    message is refused, for a picture say, nothing has gone.
+  - One can go back without saying anything: the message with that number and all after it go, and the answer brings back its words and pictures. A chat of which nothing is left stays, empty and with
+    its name.
+  - Both are refused in plain words while a turn runs, a question waits or a helper works, and if the number is not that of a message that is still there. A command in the background goes on and stays
+    in the list of tasks.
+  - After that every window that has the chat open shows it so, one that opens it later as well, and after a restart of the runner it is still so. The mark and the time of the chat in the list are
+    those of the turn that is the last now.
+  - An agent whose last turn began behind that point loses its session, for it would remember what is gone; one that has worked only before it keeps it. The next turn tells the first what is still in
+    the chat and nothing else, pictures included. A test with the scripted Claude Code, Codex and API agents holds the words against it.
+  - The changed files of the chat stay as they are, and so does its list of changes: the files are as they were changed. (Putting them back is task 69.)
+  - A new chat begins from another one, up to and with a given entry: a message of the person is asked for as "all before it", a reply as "all up to its end". It is in the same project, with the same
+    mode, a name with the next free number, "Last CSV row missing 2" (the name is cut first if it is too long), the entries with their times, the pictures they name, and of the list of changes the
+    files that these entries tell of. No agent has a session in it. The two chats have nothing to do with each other from then on: one can be deleted, renamed or gone back in without the other.
+  - It begins with an entry that says which chat it goes on from, at the end of what was copied. If a reply of the other chat still goes on, all before that turn can be copied.
+  - A chat of 20,000 entries is copied, and gone back in, in less than half a second, and the runner answers others meanwhile.
+  - A window or a runner of the version before this one is not misled: what it does not know is refused in words, as now.
+  - The practice runner can do all of it, for the tests of the whole.
+- **Not here.** The buttons (68) and the files (69).
+
+### 68. Edit a message, and a new chat from here
+
+- **Goal.** The pencil and the fork in the row under messages do what they show.
+- **Files.** `ui`: `under_message.rs`, `message_box.rs`, `chat.rs` with their texts, the handbook. App: `chat/message_box.rs` with `chat/message_box/`, `chat/attached.rs` with `chat/attached/`,
+  `chat/transcript/`, `known/chats/sending.rs`, `known/chats.rs`, `story/lines/`, `chats.rs`. The tests beside them, one of the whole among them.
+- **Given.** Task 66 has the row, task 67 what the runner does. Frames, as pictures in `E:/projects/simpleharness/target/frames/`: `earlier-message-under-the-pointer.png`, `editing-a-message.png`,
+  `new-chat-from-a-reply.png`, `components-chat.png` ("An earlier message being edited", "Where a chat goes on from another one").
+- **Done when.**
+  - The pencil puts the words and pictures of that message into the message box, with the focus at their end. The box says that a message is being edited, what goes when it is sent and that files stay
+    as they are. The message stands as it is in the chat, and all after it stand dimmed.
+  - Sending puts the new message in the place of the old one and begins the turn, with the agent, model and account that are chosen in the box at that moment. If the runner refuses it, everything is
+    as before, the words are still in the box and the reason stands above it.
+  - Esc in the box, the cross in it, and a second press on the pencil end it: nothing in the chat has changed, and what stood in the box before is there again. Whoever goes to another chat and comes
+    back finds it as it was. After a restart of the window the box has its old draft.
+  - The fork opens a new chat at once and shows it. Under a reply it holds everything up to there, with an empty box. Under a message it holds everything before it, and the message stands in the box,
+    ready to be changed and sent. Under the first message this is a new chat that has only the box filled.
+  - The new chat says at the end of what was copied which chat it goes on from; a click on the name opens that one. If it is gone by then, the name is no link.
+  - While an agent works in the chat, its edit buttons are dimmed and their tip says that the agent has to be stopped first; the fork works for everything before that turn. The same holds in a chat
+    that waits for an answer.
+  - Both work by keyboard. Pressing twice in a row does not make two chats.
+  - Nothing of this is there in the pane of a helper.
+  - `PLAN.md` says it, under "Chat".
+- **Not here.** Going back with the files: task 69.
+
+### 69. Going back to before a message, with the files
+
+- **Goal.** The curved arrow under a message takes the chat back to before it and, if the person wants, puts the files back as they were then.
+- **Files.** `link`: `messages.rs`, `changes.rs`. `core`: `conversation/changes.rs` with `conversation/changes/`, `conversation/database.rs`, `conversation/shared.rs`, `conversation.rs`, `work.rs`,
+  `tools/change.rs`. `ui`: a new `going_back.rs` with its texts, `under_message.rs`, the handbook. App: a new `chat/going_back.rs`, `chat/transcript/`. The tests beside them, one of the whole among
+  them.
+- **Given.** Task 67 takes the chat back. The frame is `E:/projects/simpleharness/target/frames/going-back.png`. The runner knows of each file that an agent changed with our tools how it was before
+  the chat and how it is, `chat_files` and `chat_texts`; how it was in between it does not keep yet. What a command changes nobody knows.
+- **Done when.**
+  - From now on the runner keeps, for each turn, how every file was before the first change that our tools made to it in that turn: its text, or that it was not there. What holds now for kept texts
+    holds here too: nothing of a file that is likely to hold keys, nothing over 1 MB. All of a chat together stays within 64 MB, the oldest go first. It goes with the chat.
+  - The arrow asks first, in the dialog of the drawing: the message and when it was, what goes out of the chat, a switch for the files, on, and each file with what happens to it. "Cancel" is the white
+    button. Without files there is no switch.
+  - A file is put back only if it still is as an agent has left it. One that somebody else has changed since, one that is too large, may hold keys or is no longer within reach is in the list with the
+    reason and stays as it is. Those come first and do not count in "Put 2 files back as they were"; of many files the last ones are behind "Show more". `components-chat.png` shows it, "Going back
+    with many files". Where there is no room, the path is cut first, then the name, never the reason. What was new is deleted, what was deleted comes back, what was moved goes back to its place. The
+    end of lines and the encoding are as they were.
+  - All files are looked at once more at the moment of the press. If one cannot be written, the others and the chat are not left half done: either all is as before, or the answer names what could not
+    be put back, and the chat has gone back.
+  - Then the message's words and pictures stand in the message box. If something else is written there, they come before it, with an empty line between: nothing is lost.
+  - The list of changes of the chat, the panes and the lines of the steps that remain agree with the files afterwards.
+  - While something works in the chat the arrow is dimmed like the pencil. It works by keyboard.
+  - It never touches a file outside the project and its trusted folders, and in "Workspace read" it puts files back all the same: the person has pressed the button, not an agent.
+  - `PLAN.md` says it, also that changes made by commands stay.
+- **Not here.** Taking a step back back again. Files that other programs changed.
+
+### 70. What the second try has found: writing, choosing and answering
+
+- **Goal.** What a tester found on 24 December at 1702ab1 when they wrote messages, chose models and answered questions, is mended, each with a test that fails without it.
+- **Files.** `ui`: `presses.rs`, `keys.rs`, `menu.rs` with `menu/`, `agent_menu.rs`, `message_box.rs`, `question.rs`, `picture.rs`, `clock.rs`. App: `chat.rs`, `chat/message_box.rs` with
+  `chat/message_box/`, `chat/attached.rs` with `chat/attached/`, `chat/refused.rs`, `chat/agent_menu.rs`, `chat/account_menu.rs`, `chat/question.rs`. Their texts and the tests beside them.
+- **Given.** The tester's pictures and notes: `C:/Users/lurkm/AppData/Local/Temp/claude/s/919021017059/scratchpad/try2-chat/`. `Presses` (`crates/ui/src/presses.rs`) keeps the second press of a double
+  click from what has just come into the place of the first. It goes by the time at which the window hears a press, not by the time at which it was made.
+- **Done when.**
+  - A double click on "Show more" in a long list of models only shows more. Now: the frame that makes 300 lines takes 0.3 seconds, the second press waits behind it, is taken for a new one and chooses
+    the model that has just come under the pointer: the chat goes to another agent unasked. In the end no press reaches a line, a button or a row that was not yet on the screen when it was made,
+    however long a frame takes. This holds for all that stands on `Presses`.
+  - A press on Send is heard as soon as the button looks as if it were. Now it is deaf for a second whenever Stop has gone, also when the agent has ended by itself and nobody has pressed anything. In
+    the end: after a press on Stop it stays a second, for the next press can still be meant for Stop; when the agent has ended by itself it is as long as a double click. In both cases the button is
+    dimmed for as long.
+  - A double click on Send does not stop the turn it has begun: that stays as it is.
+  - Several questions: with Ctrl+Enter the next one comes and the focus is in it, where one writes or chooses, also if the answer before was chosen with the pointer. Now nothing has the focus and what
+    is typed is lost.
+  - Esc in the message box closes or stops what it closes or stops now. If there is nothing, the focus stays in the box, and the draft too.
+  - What is said above the box about a picture goes with that picture when it is removed, and with the message when it is sent. Now "notes-not-a-picture.txt was left out" still stands there after
+    three messages.
+  - Pictures can be dropped anywhere on the chat, and on the page of a new chat. The box shows that it takes them as it does now.
+  - Whoever chooses a signed-out account with the pointer sees no ring in the settings that open. The ring is for the keyboard, everywhere.
+  - The dot in the chosen circle of a question is half as wide as the circle, so that one sees it at a glance, dark and light.
+- **Not here.** Tooltips that come though the pointer stands still: a fault of lurq. Editing an earlier message: task 68.
+
+### 71. What the second try has found: steps, panes and times
+
+- **Goal.** What a tester found on 24 December at 1702ab1 in the steps of an agent, in the panes and after the runner had ended, and what was left over from tasks 55 to 62, is mended, each with a test
+  that fails without it.
+- **Files.** `ui`: `explained.rs`, `step.rs`, `details.rs`, `accounts.rs`. App: `story/steps.rs` with `story/steps/`, `chat/step.rs` with `chat/step/`, `chat/approval.rs`, `side.rs` with `side/`,
+  `frame/room.rs` with `frame/room/`. `core`: the start of a runner in `conversation/database.rs`, `work.rs`, the tool that reads pages. `scripts/dev.py`. Their texts and the tests beside them.
+- **Given.** The tester's pictures and notes: `C:/Users/lurkm/AppData/Local/Temp/claude/s/919021017059/scratchpad/try2-chat/`, above all `s-262-kb-card-end.png` and `035-planned.png`.
+- **Done when.**
+  - The card over a long command shows it as it is, line by line, whether the agent has said something about it or not. Now thirty lines run together into one paragraph, and what stands behind a `#`
+    looks like a comment. The ring stands around the text and not on it, and no letter is under the scroll bar.
+  - Whoever opens a pane from the details with Enter has the focus in the pane, and Esc closes it and gives the focus back to where it was. Now the pane opens, the details go, nothing has the focus
+    and Esc does nothing. The same after "Show the change" in an approval, also with a double click.
+  - Steps that only read are one line, "Explored 2 folders, 8 searches", also if the agent has changed its plan between them, for that is not shown there. Now ten such lines stand below each other.
+  - "Wrote csv_rows.rs" leads to the change as "Edited csv.rs" does, and looks like it.
+  - The step of a page that was read shows what stands on the page, and not what is written around it for the agent.
+  - What broke off because its runner ended has ended when it was last heard of: a helper that had worked for a second does not say "broke off, 11 s" after the restart, and the end of such a turn does
+    not have the time of the restart, for the row under a reply shows it (task 66).
+  - An approval for `send_to_task` shows the words of the agent at once. `chat/approval.rs` reads `chat.tasks` without following it, and the question can come before the task.
+  - What a window is refused because an agent is not installed or signed out is no line in the log of the runner: it is no fault, and it hides what is.
+  - `python scripts/dev.py ui` begins a new session by itself when the window has forgotten the old one after some minutes and answers with 404.
+  - The heading of the first start has the type `Large`, as drawn (`first_start_heading` in `accounts.rs`), if it does not yet.
+- **Not here.** Words that were on the screen and not yet saved when a runner was killed: they are gone, less than a second of them, and that stays.
+
+### 72. Replies as the models write them
+
+- **Goal.** A reply looks as the model meant it, also where strict Markdown reads it in another way. Found by the person on 24 December: DeepSeek had listed its tools under bold headings and counted
+  on from group to group. The first group was a list, all others ran together into one paragraph each.
+- **Files.** `ui`: `reply.rs` with `reply/`, above all `reply/written.rs` and `reply/unfinished.rs`; tests `replies.rs`. Handbook: `pages/replies.rs`. App: only a test and a picture, in `tests/all/`.
+- **Given.** `written` changes the text before lurq reads it, by the places that `pulldown-cmark` gives, and does so already for pictures, tags and formulas. Two rules of Markdown are behind the
+  fault: a list can begin right below a line of text only if its first number is 1, and a single line break is a space. Neither lurq nor `pulldown-cmark` has a switch for them.
+- **Done when.**
+  - A line that begins with a number of one to three digits, a `.` or `)`, and a space begins a list, also right below a line of text, and counts on from that number: `**Shell**`, then `7. ...`, `8.
+    ...` in the next lines. The same in a quote and in an item of a list. A year at the beginning of a line begins none.
+  - A single line break in a reply is a line break, in paragraphs, quotes and items. Agents write for a terminal, where it is one.
+  - A line of dashes right below a text is a line across. It makes no heading of that text.
+  - A table right below a line of text is a table, also one without `|` at the ends of its lines.
+  - Points and numbers that are indented by two spaces or more below a numbered item belong to it, also below the tenth and later ones, where Markdown asks for four.
+  - `**Note:**text` is bold and shows no stars. `**/*.rs`, `2**8` and names with `_` stay as they are written.
+  - Blocks of code, code in a line and addresses are not touched by any of this.
+  - While the words come in, nothing jumps: a line is a list as soon as its number and the space are there, and in the end the reply looks as if it had come at once, wherever it was cut. The test that
+    cuts a reply at every place has the new forms in its texts.
+  - The button that copies a reply gives what the model wrote. What was marked and copied has the line breaks that one sees.
+  - The page of the handbook has a reply with all of these forms.
+- **Not here.** Formulas: they stay as they are written. Files and web pages in the panes: they show their source.
 
 ## Left out
 

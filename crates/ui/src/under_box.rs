@@ -132,9 +132,10 @@ impl Line {
       .watches_only([&self.room, &self.begins, &self.last], move || {
         let has = room.width();
         let needs = needs.unwrap_or_else(|| {
-          // Only with both names as short as they can be does the last one reach out of its part of the row.
-          let (begins, last) = (begins.bounds(), last.bounds());
-          has + (last.x + last.width) - (begins.x + begins.width)
+          // Only with both names as short as they can be does the last one reach out of its part of the row. Of two that move,
+          // one has moved before the other, so where they stand in the window says nothing.
+          let last = last.bounds();
+          has + last.relative_x + last.width - begins.width()
         });
         let long = (needs > has + 0.5).then(|| TooLong {
           row: row.clone(),

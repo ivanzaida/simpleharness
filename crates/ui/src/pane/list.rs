@@ -10,7 +10,6 @@ use lurq::core::{Ref, Signal};
 use lurq::layout::layout_kind::{Justify, ScrollState};
 use lurq::node::Element;
 use lurq::node::padding::Padding;
-use lurq::ui::Length;
 
 pub(crate) use self::listed::Listed;
 pub(crate) use self::places::Places;
@@ -239,7 +238,7 @@ impl<T: Item> Component for ListView<T> {
       .with_children(rows)
       .with_children(more);
     let rows = scroll(self.places.watches(rows))
-      .max_height(Length::Fill)
+      .max_height(ALL)
       .scroll_state(self.scroll.clone());
     Column::new()
       .width(ALL)

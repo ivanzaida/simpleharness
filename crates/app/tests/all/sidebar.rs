@@ -1,9 +1,11 @@
 mod folders;
 mod here;
+mod near;
 mod onward;
 mod pictures;
 mod removing;
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -108,6 +110,22 @@ fn rows(screen: &Screen) -> Vec<String> {
   let mut rows = screen.ids("");
   rows.retain(|id| (id.starts_with("project-") || id.starts_with("chat-")) && !is_control(id));
   rows
+}
+
+/// What is far out of view is not built.
+fn rows_to_the_end(screen: &mut Screen) -> BTreeSet<String> {
+  screen.scroll("sidebar", -100_000.0);
+  let (mut all, first) = (BTreeSet::new(), rows(screen).swap_remove(0));
+  loop {
+    all.extend(rows(screen));
+    let before = screen.bounds(&first);
+    screen.scroll("sidebar", 300.0);
+    if screen.bounds(&first) == before {
+      break;
+    }
+  }
+  screen.scroll("sidebar", -100_000.0);
+  all
 }
 
 fn page(screen: &Screen) -> Place {
@@ -250,7 +268,7 @@ fn sidebar_shows_ten_chats_of_a_project_and_the_older_ones_behind_a_link() {
   let mut screen = alone(&stage);
   let more = format!("{}-show-more", project(PHOTO_SORTER));
   // "Read HEIC photo dates" is as old as the first of the many.
-  assert_eq!(rows(&screen).len(), 3 + 3 + 10 + 10);
+  assert_eq!(rows_to_the_end(&mut screen).len(), 3 + 3 + 10 + 10);
   assert_eq!(says(&screen, &more), "Show more · 113");
   assert!(screen.is_there(&chat(HEIC)) && !screen.is_there(&chat(DUPLICATES)));
   assert!(!screen.is_there(&format!("{}-show-more", project(NOTES_SITE))));
@@ -258,15 +276,45 @@ fn sidebar_shows_ten_chats_of_a_project_and_the_older_ones_behind_a_link() {
   screen.click(&more);
   screen.settle();
   assert_eq!(says(&screen, &more), "Show more · 13");
+  screen.scroll("sidebar", 100_000.0);
   screen.click(&more);
   screen.settle();
-  assert!(!screen.is_there(&more) && screen.is_there(&chat(DUPLICATES)) && screen.is_there("chat-1120"));
+  let all = rows_to_the_end(&mut screen);
+  assert_eq!(all.len(), 3 + 3 + 123 + 10);
+  assert!(!screen.is_there(&more) && all.contains(&chat(DUPLICATES)) && all.contains("chat-1120"));
 
   for _ in 0..2 {
     screen.click(&project(PHOTO_SORTER));
     screen.settle();
   }
   assert_eq!(says(&screen, &more), "Show more · 113");
+}
+
+#[test]
+fn sidebar_scrolls_with_the_wheel_held_down_and_opens_no_chat() {
+  let mut world = scene::world();
+  world.chats.extend(many(FERRY_TIMES, 60));
+  let stage = Stage::with(world);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let folder = project(FERRY_TIMES);
+  screen.click(&format!("{folder}-show-more"));
+  screen.settle();
+  let (row, top) = (screen.bounds(&chat(ROUTES)), screen.bounds(&folder).y);
+  screen.drag_wheel(&chat(ROUTES), (0.0, 60.0));
+  assert!(!screen.is_there(&chat(ROUTES)));
+  assert!(
+    screen.bounds(&folder).y < top - 200.0,
+    "it goes on without the row that was pressed"
+  );
+  screen.press_wheel_at(row.center().0, row.center().1);
+  screen.pull(0.0, -200.0);
+  for _ in 0..10 {
+    screen.turn();
+  }
+  screen.release_wheel();
+  assert_eq!(screen.bounds(&chat(ROUTES)), row);
+  assert_eq!(page(&screen), Place::Chat(CSV));
 }
 
 #[test]

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -42,11 +43,15 @@ fn ended(mut chat: Conversation) -> Conversation {
 }
 
 fn long(turns: usize) -> Conversation {
+  long_with(turns, |_| "which is said in one line.".to_owned())
+}
+
+fn long_with(turns: usize, says: impl Fn(usize) -> String) -> Conversation {
   let mut chat = empty();
   for turn in 1..=turns {
     chat.said(&format!("Question {turn}"));
     chat.begins(&scene::codex());
-    chat.text(&format!("Answer {turn}, which is said in one line."));
+    chat.text(&format!("Answer {turn}, {}", says(turn)));
     chat.ends(Ended::Done);
   }
   chat.ends_at(scene::now());
@@ -1026,6 +1031,246 @@ fn transcript_of_five_thousand_lines_builds_only_those_in_view() {
   reply(&mut screen, "Answer 1,");
   let built = all(&screen, "reply-").len();
   assert!(built < 40, "{built} answers are built");
+}
+
+fn tops_and_ends_of_answers(screen: &mut Screen<'_>) -> BTreeMap<usize, (f32, f32)> {
+  let mut answers = BTreeMap::new();
+  for id in all(screen, "reply-") {
+    let text = screen.text(&id);
+    let number = text.trim_start_matches("Answer ").split(',').next().unwrap();
+    let bounds = screen.bounds(&id);
+    answers.insert(number.parse().unwrap(), (bounds.y, bounds.y + bounds.height));
+  }
+  answers
+}
+
+#[test]
+fn transcript_goes_through_thousands_of_lines_with_the_wheel_held_down() {
+  let stage = with(long_with(600, |turn| "which goes on. ".repeat(turn * 7 % 60)));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  reply(&mut screen, "Answer 600");
+  screen.settle();
+  screen.hold_still();
+  let view = screen.bounds("lines");
+  let mut before = tops_and_ends_of_answers(&mut screen);
+  let apart = before[&600].0 - before[&599].1;
+  let goes = |screen: &mut Screen<'_>, before: &mut BTreeMap<usize, (f32, f32)>, up: bool, millis: u64| {
+    screen.after(Duration::from_millis(millis));
+    let now = tops_and_ends_of_answers(screen);
+    assert!(now.len() < 60, "{} answers are built", now.len());
+    let places: Vec<_> = now.values().copied().collect();
+    let has_gap = places.windows(2).any(|two| (two[1].0 - two[0].1 - apart).abs() > 1.0);
+    let begins = now.contains_key(&1) || places[0].0 <= view.y + apart;
+    let ends = now.contains_key(&600) || places[places.len() - 1].1 >= view.y + view.height - apart;
+    assert!(!has_gap && begins && ends, "{now:?} in {view:?}");
+    // How high an answer is that comes into view was only estimated before, and wrong by less than a line.
+    let farthest = 12.0 * millis as f32 + 21.0;
+    let mut moved = 0.0;
+    for (number, is) in &now {
+      let Some(was) = before.get(number) else { continue };
+      moved = if up { is.0 - was.0 } else { was.0 - is.0 };
+      assert!((-0.5..=farthest).contains(&moved), "{number} has moved by {moved}");
+    }
+    *before = now;
+    moved
+  };
+  let (middle, top, bottom) = (view.center().0, view.y + 10.0, view.y + view.height - 10.0);
+  for (up, from, until) in [(true, bottom, 1), (false, top, 600)] {
+    screen.press_wheel_at(middle, from);
+    for far in [20.0, 60.0, 200.0] {
+      screen.pull(0.0, if up { -far } else { far });
+      for _ in 0..10 {
+        goes(&mut screen, &mut before, up, 16);
+      }
+    }
+    screen.pull(0.0, if up { top - bottom } else { bottom - top });
+    for _ in 0..40 {
+      goes(&mut screen, &mut before, up, 16);
+    }
+    let fastest = goes(&mut screen, &mut before, up, 16);
+    assert!(fastest > 150.0, "{fastest}");
+    let mut frames = 0;
+    while goes(&mut screen, &mut before, up, 50) > 0.0 {
+      frames += 1;
+      assert!(frames < 500, "{until} does not come: {before:?}");
+    }
+    assert!(before.contains_key(&until), "{before:?}");
+    assert_eq!(screen.is_there("lines-end"), up);
+    screen.release_wheel();
+  }
+}
+
+#[test]
+fn transcript_leaves_the_end_and_follows_it_again_with_the_wheel_held_down() {
+  let mut chat = long(40);
+  chat.said("Go on.");
+  chat.begins(&scene::codex());
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.settle();
+  let writes = |screen: &mut Screen<'_>| {
+    stage.chat(CSV, |chat| chat.text("One more line is said.\n\n"));
+    screen.settle();
+  };
+  writes(&mut screen);
+  assert!(!screen.is_there("lines-end"));
+  screen.press_wheel("lines");
+  screen.pull(0.0, -60.0);
+  for _ in 0..5 {
+    writes(&mut screen);
+  }
+  assert!(screen.is_there("lines-end"));
+  screen.pull(0.0, 0.0);
+  let seen = all(&screen, "reply-").into_iter().find(|id| screen.in_view(id));
+  let seen = seen.expect("an answer is in view");
+  let stood = screen.bounds(&seen);
+  writes(&mut screen);
+  screen.release_wheel();
+  writes(&mut screen);
+  assert_eq!(screen.bounds(&seen), stood, "it stays where one reads");
+
+  screen.press_wheel("lines");
+  screen.pull(0.0, 200.0);
+  screen.until("the end is reached", |screen| !screen.is_there("lines-end"));
+  screen.release_wheel();
+  for _ in 0..3 {
+    writes(&mut screen);
+  }
+  let last = reply(&mut screen, "One more line");
+  let last = screen.bounds(&last);
+  assert_eq!(last.y + last.height, end(&mut screen) - 16.0, "it is followed again");
+}
+
+#[test]
+fn transcript_leaves_the_wheel_to_a_box_that_can_go_up_or_down() {
+  let mut chat = long(40);
+  chat.said("Check it, then write the rows.");
+  chat.begins(&scene::codex());
+  for (task, command, printed) in [
+    (1, "cargo fmt", "all is well\n".to_owned()),
+    (2, "cargo test", numbered(200)),
+  ] {
+    runs(&mut chat, task, command);
+    chat.prints(task, &printed);
+    over(&mut chat, task, 1);
+  }
+  let rows: String = (1..=200).map(|row| format!("row {row};\n")).collect();
+  chat.calls("w1", "write_file", json!({"path": "src/rows.rs", "content": rows}));
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let short = format!("{}-output", step(&mut screen, "cargo fmt"));
+  let output = format!("{}-output", step(&mut screen, "cargo test"));
+  let file = format!("{}-file", step(&mut screen, "Writing rows.rs"));
+  screen.awaits("line 200.");
+  screen.awaits("row 1;");
+  screen.settle();
+  let stands = screen.bounds(&output);
+  screen.drag_wheel(&output, (0.0, -200.0));
+  assert!(!screen.shows("line 200.") && screen.shows("row 1;"));
+  screen.drag_wheel(&file, (0.0, 200.0));
+  assert!(!screen.shows("row 1;"));
+  assert_eq!(screen.bounds(&output), stands, "the chat stays where it is");
+  assert!(!screen.is_there("lines-end"));
+
+  screen.drag_wheel(&short, (0.0, -60.0));
+  assert!(screen.bounds(&output).y > stands.y, "a short one scrolls the chat");
+  assert!(screen.is_there("lines-end"));
+}
+
+#[test]
+fn transcript_does_nothing_but_scroll_when_the_wheel_is_pressed() {
+  let mut chat = long(40);
+  chat.said("Check it.");
+  chat.begins(&scene::codex());
+  runs(&mut chat, 1, "cargo test");
+  chat.prints(1, "all is well\n");
+  over(&mut chat, 1, 0);
+  chat.text("The tests pass.");
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let changes = Pane::Changes { file: None };
+  screen.desk.side.open(changes.clone());
+  let passed = step(&mut screen, "cargo test");
+  let answer = reply(&mut screen, "Answer 40,");
+  screen.settle();
+  let last = screen.bounds(&answer);
+  screen.drag(
+    (last.x + 1.0, last.y + 10.0),
+    (last.x + last.width - 1.0, last.y + 10.0),
+  );
+  let focused = screen.focus();
+  for id in [&passed, "message-attach", "title-bar-changes", "sidebar-settings"] {
+    screen.press_wheel(id);
+    screen.release_wheel();
+    screen.settle();
+  }
+  assert_eq!(screen.said(&passed, "a11y_expanded").as_deref(), Some("false"));
+  screen.press_wheel(&passed);
+  screen.pull(0.0, -60.0);
+  screen.settle();
+  assert!(screen.is_there("lines-end") && screen.is_pulled());
+  screen.key("Esc");
+  screen.settle();
+  assert!(!screen.is_pulled() && screen.desk.side.is_open(&changes));
+  screen.release_wheel();
+  assert_eq!(screen.said(&passed, "a11y_expanded").as_deref(), Some("false"));
+  assert_eq!(screen.focus(), focused);
+  assert_eq!(screen.desk.places.now().get_untracked(), Place::Chat(CSV));
+  screen.key("Ctrl+C");
+  assert_eq!(
+    screen.copied().as_deref(),
+    Some("Answer 40, which is said in one line.")
+  );
+
+  screen.click("message-text");
+  screen.write("And now?");
+  screen.right_click(&format!("chat-{CSV}"));
+  screen.settle();
+  let focused = screen.focus();
+  screen.press_wheel("lines");
+  screen.pull(0.0, -60.0);
+  screen.settle();
+  screen.key("Esc");
+  screen.release_wheel();
+  screen.settle();
+  assert!(screen.is_there("chat-menu"), "neither the wheel nor Esc has closed it");
+  assert_eq!(screen.focus(), focused);
+  let asked = stage.asked(|ask| matches!(ask, Ask::Say { .. } | Ask::Stop(_)).then_some(()));
+  assert!(asked.is_empty());
+  screen.key("Esc");
+  screen.settle();
+  assert!(!screen.is_there("chat-menu"));
+}
+
+#[test]
+fn transcript_keeps_a_selection_while_the_wheel_is_held_down() {
+  let stage = with(long(60));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let answer = reply(&mut screen, "Answer 60");
+  screen.settle();
+  let last = screen.bounds(&answer);
+  screen.drag(
+    (last.x + 1.0, last.y + 10.0),
+    (last.x + last.width - 1.0, last.y + 10.0),
+  );
+  screen.press_wheel("lines");
+  screen.pull(0.0, -100.0);
+  for _ in 0..40 {
+    screen.turn();
+  }
+  screen.release_wheel();
+  screen.settle();
+  assert!(!screen.in_view(&answer));
+  screen.key("Ctrl+C");
+  assert_eq!(
+    screen.copied().as_deref(),
+    Some("Answer 60, which is said in one line.")
+  );
 }
 
 #[test]

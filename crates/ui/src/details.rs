@@ -11,7 +11,6 @@ use lurq::components::Column;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::node::padding::Padding;
-use lurq::ui::Length;
 
 pub use self::context::{Context, Held};
 pub use self::environment::Environment;
@@ -73,6 +72,6 @@ impl Component for Drawn {
       .size(ALL, ALL)
       .max_width(WIDTH)
       .ref_element(self.beside.frame())
-      .child(scroll(cards).height(Length::Fill))
+      .child(scroll(cards).height(ALL))
   }
 }

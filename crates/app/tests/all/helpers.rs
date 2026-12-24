@@ -728,6 +728,51 @@ fn helpers_scroll_their_list_and_what_is_below_by_themselves() {
 }
 
 #[test]
+fn helpers_and_tasks_scroll_with_the_wheel_held_down() {
+  let mut chat = with_helpers((1..=20).map(|number| (number, "tests", None)));
+  chat.as_helper(1, |chat| {
+    for number in 1..=60 {
+      chat.uses(
+        &format!("s{number}"),
+        "search",
+        json!({"pattern": "row"}),
+        "src/error.rs",
+      );
+      chat.text(&format!("This is thought number {number}."));
+    }
+  });
+  for number in 1..=40 {
+    chat.runs(task(number, SERVER, TaskState::Running));
+  }
+  let printed: String = (1..=500).map(|line| format!("line {line}.\n")).collect();
+  chat.prints(1, &printed);
+  let stage = stage_with(chat);
+
+  let mut screen = page(&stage, helpers(None));
+  screen.click("more-pane-helper");
+  screen.awaits("This is thought number 60.");
+  screen.settle();
+  let first = screen.bounds("pane-helper-1").y;
+  screen.drag_wheel("pane-helper-3", (0.0, 60.0));
+  assert!(screen.bounds("pane-helper-1").y < first);
+  assert!(is_chosen(&mut screen, "pane-helper-1"));
+  assert!(!screen.is_there("lines-of-1-end"));
+  screen.drag_wheel("lines-of-1", (0.0, -100.0));
+  assert!(screen.is_there("lines-of-1-end"));
+
+  let mut screen = page(&stage, tasks(Some(1)));
+  screen.click("more-pane-task");
+  screen.awaits("line 500.");
+  screen.settle();
+  let first = screen.bounds("pane-task-1").y;
+  screen.drag_wheel("pane-task-3", (0.0, 60.0));
+  assert!(screen.bounds("pane-task-1").y < first && is_chosen(&mut screen, "pane-task-1"));
+  assert!(screen.shows("line 500."));
+  screen.drag_wheel("output-of-task-1", (0.0, -200.0));
+  assert!(!screen.shows("line 500."));
+}
+
+#[test]
 fn helpers_render_only_what_changed() {
   let mut chat = with_helpers([(1, "tests", None), (2, "review", None)]);
   chat.runs(task(3, SERVER, TaskState::Running));

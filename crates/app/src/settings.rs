@@ -17,7 +17,6 @@ use lurq::core::Memo;
 use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
-use lurq::ui::Length;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::settings;
 use simpleharness_link::visible::written_out;
@@ -168,7 +167,7 @@ impl Component for Settings {
       .opacity(if is_away { NOT_NOW } else { 1.0 })
       .child(page);
     // With a key of its own each page begins at its top.
-    let scrolls = scroll(content).key(key).height(Length::Fill);
+    let scrolls = scroll(content).key(key).height(ALL);
     Column::new().flex(1.0).min_width(0.0).height(ALL).child(scrolls)
   }
 }
