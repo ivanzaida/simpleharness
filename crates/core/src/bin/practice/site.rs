@@ -19,6 +19,7 @@ pub use servers::{FIGMA, GITHUB};
 
 /// Nobody has these names on the web (RFC 2606), and the browser finds our site under every name.
 pub const TIMETABLE: &str = "http://ferries.example/timetable";
+pub const TICKETS: &str = "http://ferries.example/tickets";
 pub const ABOUT_CSV: &str = "http://formats.example/csv";
 
 #[derive(Clone)]
@@ -38,6 +39,7 @@ impl Site {
     let address = Url::parse(&format!("http://{}/", listener.local_addr()?)).map_err(io::Error::other)?;
     let router = Router::new()
       .route("/timetable", get(timetable))
+      .route("/tickets", get(tickets))
       .route("/csv", get(about_csv))
       .route("/github", any(servers::github))
       .merge(sign_in::routes(&address))
@@ -124,6 +126,13 @@ async fn timetable() -> Response {
      <p>The same as a file: <a href='/csv'>what a timetable looks like as CSV</a>.</p>"
   );
   page("Winter timetable", &body)
+}
+
+async fn tickets() -> Response {
+  let body = "<p>A single trip costs 4.50.</p><p><label>Name <input id=who></label> <label>Route <select id=route>\
+              <option>A1<option>A2<option>B1</select></label> <button id=book>Book</button></p><p id=said></p><script>\
+              book.onclick = () => { said.textContent = `Booked: ${route.value} for ${who.value}`; };</script>";
+  page("Tickets", body)
 }
 
 async fn about_csv() -> Response {

@@ -39,7 +39,7 @@ use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const WORDS: [&str; 20] = [
+const WORDS: [&str; 21] = [
   "read",
   "edit",
   "command",
@@ -52,6 +52,7 @@ const WORDS: [&str; 20] = [
   "plan",
   "delegate",
   "page",
+  "browser",
   "search",
   "server",
   "broken",
@@ -940,6 +941,45 @@ async fn practice_reads_its_own_web() {
   );
   let page = chatting.answer_of("web_fetch");
   assert!(!page.failed && page.text.contains("The last line"), "{page:?}");
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn practice_uses_a_page_that_stays_open() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  let needs = chatting.say_and_allow("browser").await;
+  let [Need::Open { url, script }] = &needs[..] else {
+    panic!("{needs:?}")
+  };
+  assert_eq!(url.as_str(), "http://ferries.example/tickets");
+  assert!(
+    matches!(script, Part::Whole(script) if script.contains("page.look()")),
+    "{script:?}"
+  );
+  let calls = chatting.calls();
+  let [(_, looked), (_, booked)] = &calls[..] else {
+    panic!("{calls:?}")
+  };
+  assert!(looked.text.contains(" text field \"Name\" empty] "), "{looked:?}");
+  assert!(
+    !booked.failed && booked.text.contains("begins -----\nBooked: B1 for Ada\n\n[Image 1: "),
+    "{booked:?}"
+  );
+
+  assert_eq!(chatting.say_and_allow("browser").await, [], "the page is at that site still");
+  assert!(!chatting.answer_of("browser").failed);
+
+  let mut other = practice.chat(None).await;
+  other.say("browser").await;
+  let question = other.screen.until_asked(other.chat).await;
+  other.deny(question).await;
+  assert_eq!(other.end().await, Ended::Done);
+  let said = other.text();
+  assert!(
+    said.contains("That did not go: ") && said.contains("The user said no to this call."),
+    "{said}"
+  );
 }
 
 #[tokio::test]

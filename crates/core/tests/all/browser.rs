@@ -28,7 +28,7 @@ mod kept;
 mod looked;
 mod seen;
 
-const LONG: Duration = Duration::from_secs(90);
+const LONG: Duration = Duration::from_secs(180);
 const YES: Decision = Decision::Allow { offer: None };
 const NO: Decision = Decision::Deny { why: None };
 

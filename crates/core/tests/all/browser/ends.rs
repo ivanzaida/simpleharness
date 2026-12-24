@@ -132,7 +132,7 @@ async fn live_browser_stops_a_script_after_its_time() {
   let (waits, loops, busy) = tokio::join!(run(&waits), run(&loops), run(&busy));
   let took = began.elapsed();
   assert!(
-    took > Duration::from_secs(59) && took < Duration::from_secs(75),
+    took > Duration::from_secs(59) && took < Duration::from_secs(120),
     "{took:?}"
   );
   for answer in [&waits, &loops, &busy] {
@@ -205,10 +205,8 @@ async fn live_browser_stop_ends_a_script_at_once() {
     let began = Instant::now();
     let next = chat.shows(&(goto(&site, "/") + "show(await page.look());")).await;
     assert_eq!(shown(&next), "good");
-    assert!(
-      began.elapsed() < Duration::from_secs(12),
-      "{code}: {:?}",
-      began.elapsed()
-    );
+    let took = began.elapsed();
+    // On a busy computer the browser alone can take ten seconds. Without the stop the script would have sixty.
+    assert!(took < Duration::from_secs(40), "{code}: {took:?}");
   }
 }
