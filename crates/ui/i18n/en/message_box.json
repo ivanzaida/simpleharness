@@ -1,0 +1,11 @@
+{
+  "attach": "Attach pictures",
+  "cannot_see": "This model can’t see pictures",
+  "message": "Message",
+  "preparing": {
+    "one": "Preparing {{count}} picture",
+    "other": "Preparing {{count}} pictures"
+  },
+  "send": "Send",
+  "take_back": "Take the message back"
+}
