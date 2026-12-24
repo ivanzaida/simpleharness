@@ -12,7 +12,6 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::output::Output;
 use simpleharness_ui::pane::{List, Picked, Task, halves, nothing};
 use simpleharness_ui::step::State;
-use simpleharness_ui::words::asked_by;
 
 use super::stops::{Rows, Stops, Work, chosen, place, stop};
 use crate::desk::Desk;
@@ -27,14 +26,14 @@ pub struct TasksProps {
 }
 
 #[derive(Clone, PartialEq)]
-struct Shown {
-  rows: Rows<Task>,
-  begun: Arc<[(u32, u64)]>,
+struct Row {
+  task: Arc<task::Task>,
+  is_stopping: bool,
 }
 
 pub struct Tasks {
   desk: Desk,
-  shown: Memo<Shown>,
+  rows: Memo<Rows<Row>>,
   first: Ref<Option<u32>>,
   /// A runner that has begun anew counts from 1 again, so the number alone does not tell whose output it is. It stays when
   /// the task is gone, and with it what is printed.
@@ -47,9 +46,9 @@ impl Component for Tasks {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, chat) = (Desk::of(ctx), ctx.props::<TasksProps>().chat.clone());
-    let shown = {
+    let rows = {
       let (tasks, stops) = (chat.tasks.clone(), Stops::of(&chat));
-      ctx.memo(move || stops.with(|stops| tasks.with(|tasks| shown(tasks, stops))))
+      ctx.memo(move || stops.with(|stops| tasks.with(|tasks| rows(tasks, stops))))
     };
     let on_press = {
       let desk = desk.clone();
@@ -65,7 +64,7 @@ impl Component for Tasks {
     };
     Self {
       desk,
-      shown,
+      rows,
       first: ctx.create_ref(None),
       follows: ctx.create_ref(None),
       on_press: Arc::new(on_press),
@@ -75,16 +74,16 @@ impl Component for Tasks {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let TasksProps { chat, task } = ctx.props::<TasksProps>().clone();
     let words = Words::of(ctx);
-    let Shown { rows, begun } = self.shown.get();
-    let is_read = chat.opening.get() == Opening::There;
-    let chosen = chosen(&self.first, task, &rows.shown);
+    let (rows, is_read) = (self.rows.get(), chat.opening.get() == Opening::There);
+    let chosen = chosen(&self.first, task, rows.shown.first().map(|row| row.task.id));
     let Some((task, chat)) = chosen.zip(chat.number.get()) else {
       return match is_read {
         true => nothing(&words.t("helpers.no_tasks")),
         false => Column::new().into(),
       };
     };
-    let now = begun.iter().find(|(id, _)| *id == task).copied();
+    let now = rows.shown.iter().find(|row| row.task.id == task);
+    let now = now.map(|row| (task, row.task.begun));
     let before = || self.follows.get().filter(|(id, _)| *id == task);
     let Some(follows) = now.or_else(before).or(is_read.then_some((task, 0))) else {
       return Column::new().into();
@@ -99,36 +98,48 @@ impl Component for Tasks {
     let list = List {
       id: "task".into(),
       label: words.t("helpers.commands"),
-      items: rows.shown,
+      items: rows.shown.iter().map(|row| row.says(&words)).collect(),
       chosen: Some(task),
       is_whole: false,
       on_press: self.on_press.clone(),
     };
-    halves(list.stops(!self.desk.known.is_away(), rows.refused), Some(below))
+    halves(
+      list.stops(!self.desk.known.is_away(), rows.says_why(&words)),
+      Some(below),
+    )
   }
 }
 
-fn shown(tasks: &[Arc<task::Task>], stops: &Stops) -> Shown {
+fn rows(tasks: &[Arc<task::Task>], stops: &Stops) -> Rows<Row> {
   let mut tasks: Vec<_> = tasks.iter().filter(|task| task.background).collect();
   tasks.sort_by_key(|task| place(state(task)));
   let refused = tasks.iter().filter_map(|task| {
     let why = stops.refused(Work::Task(task.id), state(task))?;
     Some((task.id, why))
   });
-  let rows = tasks.iter().map(|task| Task {
-    id: task.id,
-    command: task.command.as_str().into(),
-    agent: asked_by(&task.who).unwrap_or_else(|| task.who.agent.clone()).into(),
-    state: state(task),
-    has_left_programs: matches!(task.state, TaskState::LeftRunning { .. }),
+  let shown = tasks.iter().map(|task| Row {
+    task: Arc::clone(task),
     is_stopping: stops.is_on_its_way(Work::Task(task.id), state(task)),
   });
-  Shown {
-    begun: tasks.iter().map(|task| (task.id, task.begun)).collect(),
-    rows: Rows {
-      refused: refused.collect(),
-      shown: rows.collect(),
-    },
+  Rows {
+    refused: refused.collect(),
+    shown: shown.collect(),
+  }
+}
+
+impl Row {
+  fn says(&self, words: &Words) -> Task {
+    let Self { task, is_stopping } = self;
+    Task {
+      id: task.id,
+      command: task.command.as_str().into(),
+      agent: words
+        .asked_by(&task.who)
+        .unwrap_or_else(|| task.who.agent.as_str().into()),
+      state: state(task),
+      has_left_programs: matches!(task.state, TaskState::LeftRunning { .. }),
+      is_stopping: *is_stopping,
+    }
   }
 }
 

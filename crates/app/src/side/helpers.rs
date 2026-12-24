@@ -67,7 +67,7 @@ impl Component for Helpers {
       true => nothing(&words.t(text)),
       false => Column::new().into(),
     };
-    let Some(number) = chosen(&self.first, helper, &rows.shown) else {
+    let Some(number) = chosen(&self.first, helper, rows.shown.first().map(|row| row.number)) else {
       return says("helpers.no_helpers");
     };
     let below = match rows.shown.iter().any(|row| row.number == number) {
@@ -80,6 +80,7 @@ impl Component for Helpers {
     if rows.shown.is_empty() {
       return below;
     }
+    let why = rows.says_why(&words);
     let list = List {
       id: "helper".into(),
       label: words.t("helpers.helpers"),
@@ -88,7 +89,7 @@ impl Component for Helpers {
       is_whole: false,
       on_press: self.on_press.clone(),
     };
-    halves(list.stops(!self.desk.known.is_away(), rows.refused), Some(below))
+    halves(list.stops(!self.desk.known.is_away(), why), Some(below))
   }
 }
 

@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use lurq::core::{Ref, Signal};
 use simpleharness_link::messages::Ask;
-use simpleharness_ui::pane::{Item, Refused};
+use simpleharness_link::told::Told;
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::pane::Refused;
 use simpleharness_ui::step::State;
 
 use crate::desk::Desk;
@@ -20,7 +22,7 @@ pub enum Work {
 struct Stop {
   /// A helper can be given more to do, and a runner that has begun anew counts its tasks from 1 again.
   since: u64,
-  refused: Option<Arc<str>>,
+  refused: Option<Told>,
 }
 
 /// One that the runner has taken stays, for the news that the work is over can come later.
@@ -43,7 +45,7 @@ impl Stops {
     self.stop(work, state).is_some_and(|stop| stop.refused.is_none())
   }
 
-  pub fn refused(&self, work: Work, state: State) -> Option<Arc<str>> {
+  pub fn refused(&self, work: Work, state: State) -> Option<Told> {
     self.stop(work, state)?.refused.clone()
   }
 }
@@ -69,7 +71,7 @@ pub fn stop(desk: &Desk, chat: &OpenChat, work: Work, state: State) {
   let known = desk.known.clone();
   desk.spawn(async move {
     if let Err(refusal) = known.ask(ask).await {
-      says(Some(refusal.told.sentence.into()));
+      says(Some(refusal.told));
     }
   });
 }
@@ -77,7 +79,14 @@ pub fn stop(desk: &Desk, chat: &OpenChat, work: Work, state: State) {
 #[derive(Clone, PartialEq)]
 pub struct Rows<T> {
   pub shown: Arc<[T]>,
-  pub refused: Refused<u32>,
+  pub refused: Arc<[(u32, Told)]>,
+}
+
+impl<T> Rows<T> {
+  pub fn says_why(&self, words: &Words) -> Refused<u32> {
+    let refused = self.refused.iter();
+    refused.map(|(number, told)| (*number, words.told(told))).collect()
+  }
 }
 
 pub fn place(state: State) -> u8 {
@@ -89,12 +98,12 @@ pub fn place(state: State) -> u8 {
 }
 
 /// While nobody has chosen, the one that was shown first stays, wherever it stands by now and also if it is gone.
-pub fn chosen<T: Item<Key = u32>>(first: &Ref<Option<u32>>, wanted: Option<u32>, rows: &[T]) -> Option<u32> {
+pub fn chosen(first: &Ref<Option<u32>>, wanted: Option<u32>, now_first: Option<u32>) -> Option<u32> {
   if wanted.is_some() {
     first.set(None);
     return wanted;
   }
-  let shown = first.get().or_else(|| rows.first().map(Item::key));
+  let shown = first.get().or(now_first);
   first.set(shown);
   shown
 }
