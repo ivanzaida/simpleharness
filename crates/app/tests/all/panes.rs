@@ -301,17 +301,16 @@ fn panes_say_how_many_helpers_and_commands_run() {
   let stage = stage_with(csv(Far::Delegated));
   let (helpers, tasks) = (Pane::Helpers { helper: None }, Pane::Tasks { task: None });
   let screen = page_of(&stage, std::slice::from_ref(&helpers));
-  assert_eq!(says(&screen, "panes"), "Helpers 1 running");
+  assert!(says(&screen, "panes").starts_with("Helpers 1 running tests"));
   drop(screen);
 
   let stage = stage_with(csv_server_runs());
   let mut screen = page_of(&stage, &[helpers]);
-  assert_eq!(says(&screen, "panes"), "Helpers 1 finished");
+  assert!(says(&screen, "panes").starts_with("Helpers 1 finished tests"));
   screen.desk.side.open(tasks);
   screen.settle();
-  assert_eq!(
-    says(&screen, "panes"),
-    "Background tasks 1 running",
+  assert!(
+    says(&screen, "panes").starts_with("Background tasks 1 running cargo run"),
     "the tests ran in front"
   );
   screen.click("pin-tasks");
@@ -319,7 +318,10 @@ fn panes_say_how_many_helpers_and_commands_run() {
   screen.awaits("1 finished");
   screen.open(ROUTES);
   screen.settle();
-  assert_eq!(says(&screen, "panes"), "Background tasks");
+  assert_eq!(
+    says(&screen, "panes"),
+    "Background tasks Nothing runs in the background"
+  );
 }
 
 #[test]
