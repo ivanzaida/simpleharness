@@ -37,5 +37,6 @@ mod stage;
 mod story;
 mod transcript;
 mod under_box;
+mod under_messages;
 mod who;
 mod whole;
