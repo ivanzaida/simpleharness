@@ -3,9 +3,10 @@
 
 use serde::Deserialize;
 use serde_json::json;
+use simpleharness_link::told;
 use tokio::time::timeout;
 
-use super::{PATIENCE, because, shortened};
+use super::{PATIENCE, Why, shortened, why};
 use crate::agent::{AgentError, Browser, ToolAccess};
 use crate::process::Launch;
 
@@ -31,11 +32,11 @@ pub async fn sign_in(launch: Launch, browser: &Browser) -> Result<(), AgentError
     } else {
       timeout(PATIENCE, running.next_line())
         .await
-        .map_err(|_| AgentError::Failed("Codex did not begin to sign in. Try again.".into()))?
+        .map_err(|_| AgentError::Failed(told!("codex.sign_in_not_begun")))?
     };
     let Some(line) = line? else {
       let exit = running.finish().await;
-      return Err(failed(because(&exit, None)));
+      return Err(failed(why(&exit, None)));
     };
     let Ok(message) = serde_json::from_str::<Message>(&line) else {
       // Not the line itself: it can hold an address that is good for signing in.
@@ -47,7 +48,7 @@ pub async fn sign_in(launch: Launch, browser: &Browser) -> Result<(), AgentError
         id: Some(_),
         error: Some(error),
         ..
-      } => return Err(failed(format!(": {}", shortened(&error.message)))),
+      } => return Err(failed(Why::Said(shortened(&error.message)))),
       Message {
         id: Some(SIGN_IN),
         result: Some(Started {
@@ -57,7 +58,7 @@ pub async fn sign_in(launch: Launch, browser: &Browser) -> Result<(), AgentError
       } if !is_shown => {
         is_shown = true;
         let shown = browser.show(address).await;
-        shown.map_err(|error| failed(format!(": the browser did not open ({error}).")))?;
+        shown.map_err(|error| AgentError::Failed(told!("codex.no_browser", why = &error)))?;
       }
       // The account is saved by now, and the app server would go on for ever.
       Message {
@@ -67,9 +68,7 @@ pub async fn sign_in(launch: Launch, browser: &Browser) -> Result<(), AgentError
       } if method == "account/login/completed" => {
         return match outcome {
           Outcome { success: true, .. } => Ok(()),
-          Outcome { error, .. } => Err(failed(
-            error.map_or_else(|| ".".into(), |why| format!(": {}", shortened(&why))),
-          )),
+          Outcome { error, .. } => Err(failed(error.map_or(Why::Unknown, |why| Why::Said(shortened(&why))))),
         };
       }
       _ => {}
@@ -77,8 +76,12 @@ pub async fn sign_in(launch: Launch, browser: &Browser) -> Result<(), AgentError
   }
 }
 
-fn failed(why: String) -> AgentError {
-  AgentError::Failed(format!("Codex could not sign in{why}"))
+fn failed(why: Why) -> AgentError {
+  AgentError::Failed(match why {
+    Why::Said(why) => told!("codex.not_signed_in_because", why),
+    Why::Code(code) => told!("codex.not_signed_in_code", code),
+    Why::Unknown => told!("codex.not_signed_in"),
+  })
 }
 
 #[derive(Deserialize)]

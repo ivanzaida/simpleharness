@@ -4,8 +4,9 @@ use base64::Engine;
 use base64::prelude::BASE64_URL_SAFE_NO_PAD;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use simpleharness_link::told;
 
-use super::{SIGNED_OUT, because};
+use super::{SIGNED_OUT, Why, why};
 use crate::agent::{AgentError, Standing};
 use crate::process::Exit;
 
@@ -34,10 +35,11 @@ impl Login {
     match exit.code {
       // Codex ends like this only where it has found an account.
       Some(0) => Ok(Self::Other),
-      _ => Err(AgentError::Failed(format!(
-        "Codex did not say whether it is signed in{}",
-        because(exit, None)
-      ))),
+      _ => Err(AgentError::Failed(match why(exit, None) {
+        Why::Said(why) => told!("codex.unknown_account_because", why),
+        Why::Code(code) => told!("codex.unknown_account_code", code),
+        Why::Unknown => told!("codex.unknown_account"),
+      })),
     }
   }
 

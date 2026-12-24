@@ -1,6 +1,7 @@
 use std::io;
 use std::path::PathBuf;
 
+use simpleharness_link::told;
 use tempfile::TempDir;
 
 use crate::agent::{AgentError, Turns};
@@ -30,8 +31,7 @@ impl Files {
       }
       Ok(folder)
     };
-    let folder =
-      write().map_err(|error| AgentError::Failed(format!("The files for Codex could not be saved: {error}.")))?;
+    let folder = write().map_err(|error| AgentError::Failed(told!("codex.not_written", why = &error)))?;
     let within = folder.path().file_name().unwrap_or_default().to_string_lossy();
     let pictures = names.iter().map(|name| format!("{within}/{name}")).collect();
     Ok(Self { folder, pictures })
@@ -70,8 +70,6 @@ fn ending(media_type: &str) -> Result<&'static str, AgentError> {
     "image/jpeg" => Ok("jpg"),
     "image/gif" => Ok("gif"),
     "image/webp" => Ok("webp"),
-    other => Err(AgentError::Failed(format!(
-      "Codex cannot look at a picture of the kind `{other}`. It takes PNG, JPEG, GIF and WebP."
-    ))),
+    kind => Err(AgentError::Failed(told!("codex.picture_kind", kind))),
   }
 }

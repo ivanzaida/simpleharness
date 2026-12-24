@@ -22,6 +22,7 @@ use simpleharness_link::messages::{Ask, Messages, News, Reply, Shown, With};
 use simpleharness_link::server::{Server, ServerPlace, ServerState, ServerStatus};
 use simpleharness_link::settings::{AgentKind, Change, NewAccount, Project, ServerForm, Theme, Typed};
 use simpleharness_link::task::{Task, TaskState};
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Image, Step, ToolCall};
 use simpleharness_link::window::Link as RunnerLink;
 use simpleharness_ui::controls::{input, quiet, scroll};
@@ -112,7 +113,7 @@ fn stage_answers_what_a_test_has_laid_down() {
   let is_rename = |ask: &Ask| renamed(ask).is_some();
   stage.refuses(is_rename, "This name is too long.");
   let refused = stage.block_on(desk.known.ask(rename("X"))).unwrap_err();
-  assert_eq!(refused.sentence, "This name is too long.");
+  assert_eq!(refused.told.sentence, "This name is too long.");
   stage.answers(move |ask| is_rename(ask).then_some(Ok(Reply::Changed(None))));
   assert_eq!(stage.block_on(desk.known.ask(rename("X"))), Ok(Reply::Changed(None)));
   stage.obeys();
@@ -161,7 +162,11 @@ fn stage_loses_its_runner_and_finds_it_again() {
   stage.crash();
   stage.until("it is gone", || matches!(connection(), Connection::Gone { .. }));
   let refused = stage.block_on(desk.known.ask(rename("X"))).unwrap_err();
-  assert!(refused.sentence.contains("is not there"), "{}", refused.sentence);
+  assert!(
+    refused.told.sentence.contains("is not there"),
+    "{}",
+    refused.told.sentence
+  );
 
   stage.change(|world| world.settings.general.theme = Theme::Light);
   stage.reach(Reach::Works);
@@ -206,7 +211,7 @@ fn stage_signs_in_in_the_browser() {
     let signing_in = desk.known.sign_in_of(&server);
     signing_in.is_some_and(|it| {
       it.refused
-        .is_some_and(|why| why.sentence == "Figma did not let you in.")
+        .is_some_and(|why| why.told.sentence == "Figma did not let you in.")
     })
   });
 }
@@ -682,14 +687,14 @@ impl<'a> Line<'a> {
   }
 
   fn refused(&self, ask: Ask) -> String {
-    self.answer(ask).unwrap_err().sentence
+    self.answer(ask).unwrap_err().told.sentence
   }
 }
 
 fn short(note: &Note) -> String {
   let news = match note {
     Note::Answer(Ok(_)) => return "answer".to_owned(),
-    Note::Answer(Err(refusal)) => return format!("refused: {}", refusal.sentence),
+    Note::Answer(Err(refusal)) => return format!("refused: {}", refusal.told.sentence),
     Note::NoAnswer => return "no answer".to_owned(),
     Note::News(news) => news,
   };
@@ -1138,7 +1143,7 @@ fn stage_refuses_what_a_chat_cannot_do() {
   );
   let failure = Failure {
     kind: FailureKind::Other,
-    sentence: "It broke off.".to_owned(),
+    told: Told::said("It broke off."),
   };
   stage.chat(CHAT, |chat| {
     chat.said("Once more.");
@@ -1171,7 +1176,7 @@ fn stage_refuses_what_is_no_picture() {
   let refusal = says(vec![scene::picture(), broken]).unwrap_err();
   assert_eq!(refusal.kind, FailureKind::Picture(1));
   assert_eq!(
-    refusal.sentence,
+    refusal.told.sentence,
     "Picture 2 of 2 cannot be sent: it is broken, or neither PNG, JPEG, GIF nor WebP. Nothing of the message was taken. \
      Send it again without this picture, or with another copy of it."
   );

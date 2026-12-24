@@ -13,6 +13,7 @@ use lurq::node::padding::Padding;
 
 use self::reader::{Item, Page, Reader};
 use crate::code::{ALL, Reading, Stands};
+use crate::controls::scrolled::NEAR;
 use crate::copy::copy;
 use crate::reply::block::heading;
 use crate::theme::{Shade, Space, Type};
@@ -20,9 +21,6 @@ use crate::theme::{Shade, Space, Type};
 const LINE: f32 = 18.0;
 
 const HIGH: f32 = 10.0 * LINE + 2.0 * Space::Sm.px();
-
-/// So near to its end counts for lurq as there.
-const NEAR: f32 = 2.0;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Printed {
