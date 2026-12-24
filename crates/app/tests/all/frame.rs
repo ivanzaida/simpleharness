@@ -11,6 +11,7 @@ use simpleharness::frame::room::{Fit, Panes, Stands, View, fit};
 use simpleharness::frame::{dimmed, size};
 use simpleharness::known::{Connection, WindowPlace};
 use simpleharness::place::{Dialog, NamedAt, Page, Pane, Place, Renaming, Room};
+use simpleharness_link::chat::Now;
 use simpleharness_link::settings::{Project, Theme};
 use simpleharness_ui::controls::quiet;
 
@@ -408,7 +409,8 @@ fn frame_lays_a_pane_over_the_lines_and_nothing_else() {
   });
   screen.key("Esc");
   screen.settle();
-  assert!(side.panes().get_untracked().is_empty(), "all that lie there go at once");
+  let left = side.panes().get_untracked();
+  assert!(left.is_empty(), "all that lie there go at once: {left:?}");
 
   screen.resize(SIZE.0, SIZE.1);
   side.open(CHANGES);
@@ -423,7 +425,7 @@ fn frame_gives_no_press_to_what_is_covered() {
   let stage = Stage::drawn();
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
-  screen.resize(900, 760);
+  screen.resize(800, 760);
   screen.click("title-bar-sidebar");
   screen.settle();
   let lines = screen.desk.side.lines().clone();
@@ -743,6 +745,37 @@ fn frame_dims_what_needs_the_runner() {
   screen.click("title-bar-sidebar");
   screen.settle();
   assert!(!screen.is_there("place-of-sidebar"), "the window itself still works");
+}
+
+#[test]
+fn frame_says_below_the_settings_that_the_runner_is_gone() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  for goes_to in [Place::Settings(Page::General), Place::Settings(Page::Servers)] {
+    screen.desk.places.go(goes_to);
+    screen.settle();
+    assert_eq!(screen.bounds("line-below").height, 0.0);
+  }
+  loses_the_runner(&mut screen);
+  let (line, page) = (screen.bounds("line-below"), screen.bounds("page"));
+  assert!(line.height > 0.0 && screen.shows("Starting it again"));
+  assert_eq!(line.width, 800.0);
+  assert_eq!(line.y + line.height, page.y + page.height - 12.0);
+
+  let stage = Stage::new();
+  let mut screen = Screen::on(&stage);
+  loses_the_runner(&mut screen);
+  assert!(screen.shows("Starting it again"), "also where there is no project yet");
+}
+
+#[test]
+fn frame_asks_before_it_closes_what_is_at_work() {
+  let stage = Stage::drawn();
+  stage.chat(PARSER, |chat| scene::stands(chat, Now::Working, None));
+  let mut screen = Screen::on(&stage);
+  screen.click("title-bar-close");
+  screen.settle();
+  assert!(has_dialog(&screen, &Dialog::Closing));
 }
 
 #[test]
