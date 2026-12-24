@@ -9,10 +9,10 @@ use simpleharness::chat::end::{EndLine, EndLineProps};
 use simpleharness::chat::plan::{PlanLine, PlanLineProps};
 use simpleharness::chat::unanswered::{UnansweredLine, UnansweredLineProps};
 use simpleharness::desk::Desk;
-use simpleharness::known::SignInTo;
+use simpleharness::known::{OpenChat, SignInTo};
 use simpleharness::place::Dialog;
 use simpleharness::story::Says;
-use simpleharness_link::agent::Limit;
+use simpleharness_link::agent::{Limit, Model};
 use simpleharness_link::chat::{Begun, Question, Reply, What};
 use simpleharness_link::messages::{Ask, Refusal, With};
 use simpleharness_link::question::{Choice, Picked};
@@ -117,13 +117,18 @@ fn plan(steps: &[(String, &str)]) -> serde_json::Value {
   json!({"plan": steps.collect::<Vec<_>>()})
 }
 
-/// `x` is done, `>` at work, `-` to come.
+const DONE: char = 'x';
+const AT_WORK: char = '>';
+const TO_COME: char = '-';
+const STOPPED: char = '?';
+
 fn drawn(states: &str) -> serde_json::Value {
   let steps = states.chars().enumerate().map(|(at, state)| {
     let status = match state {
-      'x' => "completed",
-      '>' => "in_progress",
-      _ => "pending",
+      DONE => "completed",
+      AT_WORK => "in_progress",
+      TO_COME => "pending",
+      other => panic!("no agent says that a step is `{other}`"),
     };
     (format!("Step {:02}", at + 1), status)
   });
@@ -144,13 +149,12 @@ fn steps(screen: &mut Screen<'_>) -> Vec<usize> {
   steps.map(Result::unwrap).collect()
 }
 
-/// By the letters of the symbols, in the way of `drawn`, and `?` where the agent stopped.
 fn marks(screen: &Screen<'_>) -> String {
   let symbols = [
-    ('\u{e06c}', 'x'),
-    ('\u{e10a}', '>'),
-    ('\u{e076}', '-'),
-    ('\u{e4b0}', '?'),
+    ('\u{e06c}', DONE),
+    ('\u{e10a}', AT_WORK),
+    ('\u{e076}', TO_COME),
+    ('\u{e4b0}', STOPPED),
   ];
   let texts = screen.outline();
   let marks = symbols.map(|(symbol, mark)| (format!("Text {:?}", symbol.to_string()), mark));
@@ -584,27 +588,108 @@ fn ends_sign_in_begins_at_once() {
 }
 
 #[test]
+fn ends_sign_in_stays_although_the_program_counts_as_signed_in() {
+  let stage = stage_with(ended(&codex(), signed_out()));
+  let is_in_sight = Signal::new(true);
+  let mut screen = page_while(&stage, SIZE, &is_in_sight);
+  let not_mended = ["Sign in", "Try again"];
+  comes_to(&mut screen, &not_mended);
+
+  press(&mut screen, "sign-in-");
+  comes_to(&mut screen, &["Waiting for your browser", "Cancel", "Try again"]);
+  press(&mut screen, "cancel-sign-in-");
+  comes_to(&mut screen, &not_mended);
+  screen.desk.known.ask_again(CODEX);
+  comes_to(&mut screen, &not_mended);
+
+  is_in_sight.set(false);
+  screen.settle();
+  let to = SignInTo::Account(CODEX.to_owned());
+  screen.desk.known.sign_in(to.clone());
+  is_in_sight.set(true);
+  comes_to(&mut screen, &["Waiting for your browser", "Cancel", "Try again"]);
+  is_in_sight.set(false);
+  screen.settle();
+  stage.signs_in(&to);
+  screen.settle();
+  is_in_sight.set(true);
+  comes_to(&mut screen, &["Try again"]);
+
+  let stage = stage_with(ended(&codex(), signed_out()));
+  let is_in_sight = Signal::new(false);
+  let mut screen = page_while(&stage, SIZE, &is_in_sight);
+  screen.desk.known.sign_in(to.clone());
+  is_in_sight.set(true);
+  comes_to(&mut screen, &["Waiting for your browser", "Cancel", "Try again"]);
+  stage.signs_in(&to);
+  comes_to(&mut screen, &["Try again"]);
+}
+
+fn key_refused(account: &str) -> Conversation {
+  let refused = failed(FailureKind::KeyRefused, "It does not accept the key.");
+  ended(&of(&deepseek_flash(), account), refused)
+}
+
+fn gets_a_key(screen: &Screen<'_>, account: &str) {
+  let (account, key) = (account.to_owned(), Some(Typed::new("sk-123")));
+  let changed = screen.desk.known.ask(Ask::Change(Change::AccountKey { account, key }));
+  screen.stage.block_on(changed).unwrap();
+}
+
+#[test]
+fn ends_a_key_that_only_the_turn_calls_wrong_can_be_replaced() {
+  for (account, label) in [(DEEPSEEK, "Replace key"), (OLLAMA, "Add key")] {
+    let stage = stage_with(key_refused(account));
+    let is_in_sight = Signal::new(true);
+    let mut screen = page_while(&stage, SIZE, &is_in_sight);
+    comes_to(&mut screen, &[label, "Try again"]);
+    screen.desk.known.ask_again(account);
+    comes_to(&mut screen, &[label, "Try again"]);
+
+    is_in_sight.set(false);
+    screen.settle();
+    gets_a_key(&screen, account);
+    is_in_sight.set(true);
+    comes_to(&mut screen, &["Try again"]);
+  }
+}
+
+#[test]
+fn ends_an_api_that_is_reached_again_has_not_accepted_the_key() {
+  let mut world = scene::world_with(key_refused(DEEPSEEK));
+  does_not_work(&mut world, DEEPSEEK, FailureKind::Other);
+  let stage = Stage::with(world);
+  let mut screen = page(&stage, SIZE);
+  comes_to(&mut screen, &["Replace key", "Try again"]);
+  stage.change(|world| world.standings.remove(DEEPSEEK));
+  screen.desk.known.ask_again(DEEPSEEK);
+  comes_to(&mut screen, &["Replace key", "Try again"]);
+
+  stage.change(|world| does_not_work(world, DEEPSEEK, FailureKind::KeyRefused));
+  screen.desk.known.ask_again(DEEPSEEK);
+  comes_to(&mut screen, &["Replace key", "Try again"]);
+  stage.change(|world| world.standings.remove(DEEPSEEK));
+  screen.desk.known.ask_again(DEEPSEEK);
+  comes_to(&mut screen, &["Try again"]);
+}
+
+#[test]
 fn ends_a_key_is_replaced_or_added_in_its_dialog() {
-  let refused = || failed(FailureKind::KeyRefused, "DeepSeek does not accept the key.");
   for (account, label, begin) in [(TEAM, "Replace key", "replace-key-"), (OLLAMA, "Add key", "add-key-")] {
-    let mut world = scene::world_with(ended(&of(&deepseek_flash(), account), refused()));
+    let mut world = scene::world_with(key_refused(account));
     does_not_work(&mut world, account, FailureKind::KeyRefused);
     let stage = Stage::with(world);
     let mut screen = page(&stage, SIZE);
     comes_to(&mut screen, &[label, "Try again"]);
     press(&mut screen, begin);
     let open = screen.desk.dialogs.all().get_untracked();
-    let account = account.to_owned();
     assert_eq!(
       open[0].dialog(),
       &Dialog::Key {
-        account: account.clone()
+        account: account.to_owned()
       }
     );
-
-    let key = Some(Typed::new("sk-123"));
-    let changed = screen.desk.known.ask(Ask::Change(Change::AccountKey { account, key }));
-    stage.block_on(changed).unwrap();
+    gets_a_key(&screen, account);
     comes_to(&mut screen, &["Try again"]);
   }
 }
@@ -612,13 +697,18 @@ fn ends_a_key_is_replaced_or_added_in_its_dialog() {
 #[test]
 fn ends_how_to_install_is_a_page() {
   let missing = failed(FailureKind::NotInstalled, "Codex is not installed.");
-  let mut world = scene::world_with(ended(&codex(), missing));
+  let chat = ended(&codex(), missing);
+  let mut world = scene::world_with(chat.clone());
   does_not_work(&mut world, CODEX, FailureKind::NotInstalled);
   let stage = Stage::with(world);
   let mut screen = page(&stage, SIZE);
   comes_to(&mut screen, &["How to install", "Try again"]);
   press(&mut screen, "how-to-install-");
   assert_eq!(stage.shown(), ["https://developers.openai.com/codex/cli"]);
+
+  let stage = stage_with(chat);
+  let mut screen = page(&stage, SIZE);
+  comes_to(&mut screen, &["Try again"]);
 }
 
 #[test]
@@ -741,6 +831,96 @@ fn ends_a_limit_of_the_model_that_an_account_begins_with() {
   assert!(screen.shows("is at its limit for Opus until Monday at 09:00."));
 }
 
+fn limits_of(world: &mut World, limits: &[(&str, &str, &str)]) {
+  let limits = limits.iter().map(|(account, model, until)| Limit {
+    account: (*account).to_owned(),
+    model: Some((*model).to_owned()),
+    until: Some(time(until)),
+  });
+  world.limits = limits.collect();
+}
+
+#[test]
+fn ends_a_limit_is_known_by_its_time_where_the_name_does_not_tell_the_model() {
+  const MONDAY: &str = "2026-03-16 09:00";
+  let listed = |(id, name): (&str, &str)| Model {
+    id: id.to_owned(),
+    name: name.to_owned(),
+    efforts: Vec::new(),
+    context_window: None,
+  };
+  for model in [None, Some("default")] {
+    let by = Begun {
+      model: model.map(str::to_owned),
+      effort: None,
+      ..claude()
+    };
+    let mut world = scene::world_with(ended(&by, at_limit(Some(MONDAY))));
+    for account in &mut world.settings.accounts {
+      (account.model, account.effort) = (None, None);
+    }
+    for account in [CLAUDE, PERSONAL] {
+      let models = [
+        ("default", "Default (recommended)"),
+        ("opus", "Opus"),
+        ("sonnet", "Sonnet"),
+      ];
+      let models = models.map(listed).to_vec();
+      world.models.insert(account.to_owned(), Ok(models));
+    }
+    limits_of(&mut world, &[(CLAUDE, "Opus", MONDAY)]);
+    let stage = Stage::with(world);
+    let mut screen = page(&stage, SIZE);
+    comes_to(&mut screen, &["Try again with Personal"]);
+    let end = only(&screen, "end-");
+    let why = "The Claude Code account Work is at its limit for Opus until Monday at 09:00.";
+    assert_eq!(says(&screen, &end), format!("{why} Try again with Personal"));
+
+    let chat = screen.desk.known.shown().get_untracked();
+    let with = |model: &str| With {
+      account: CLAUDE.to_owned(),
+      model: Some(model.to_owned()),
+      effort: None,
+    };
+    for (model, says) in [
+      ("sonnet", "Try again"),
+      ("opus", "Try again with Personal"),
+      ("default", "Try again with Personal"),
+    ] {
+      chat.chosen.set(Some(with(model)));
+      comes_to(&mut screen, &[says]);
+    }
+
+    let later = "2026-03-17 12:00";
+    let both = [(CLAUDE, "Opus", MONDAY), (PERSONAL, "Opus", later)];
+    stage.change(|world| limits_of(world, &both));
+    comes_to(&mut screen, &["Try again with Codex"]);
+    let other = [(CLAUDE, "Sonnet", MONDAY), (CLAUDE, "Opus", MONDAY)];
+    stage.change(|world| limits_of(world, &other));
+    comes_to(&mut screen, &["Try again with Personal"]);
+    assert_eq!(says(&screen, &end), format!("{why} Try again with Personal"));
+    stage.change(|world| limits_of(world, &[(CLAUDE, "Opus", later)]));
+    comes_to(&mut screen, &["Try again"]);
+    stage.change(|world| limits_of(world, &both));
+    comes_to(&mut screen, &["Try again with Codex"]);
+    press(&mut screen, "try-again-");
+    let asked = tries(&stage);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].account, CODEX);
+  }
+}
+
+#[test]
+fn ends_a_limit_of_one_model_is_not_said_of_another() {
+  let mut world = scene::world_with(ended(&claude(), at_limit(Some("2026-03-16 09:00"))));
+  let monday = "2026-03-16 09:00";
+  limits_of(&mut world, &[(CLAUDE, "Opus", monday), (CLAUDE, "Sonnet", monday)]);
+  let stage = Stage::with(world);
+  let mut screen = page(&stage, SIZE);
+  comes_to(&mut screen, &["Try again with Personal"]);
+  assert!(screen.shows("is at its limit for Opus until Monday at 09:00."));
+}
+
 #[test]
 fn ends_only_what_works_is_offered() {
   let mut world = scene::world_with(ended(&of(&claude(), PERSONAL), at_limit(Some("2026-03-12 16:00"))));
@@ -825,6 +1005,40 @@ fn ends_try_again_is_busy_until_the_next_turn_begins() {
   assert!(!is_busy(&mut screen, "try-again-"), "the next end begins anew");
 }
 
+fn refused(chat: &OpenChat) -> Option<String> {
+  let refused = chat.refused.get_untracked();
+  refused.map(|refusal| refusal.sentence)
+}
+
+#[test]
+fn ends_a_try_that_a_runner_has_lost_can_be_tried_again() {
+  for hears_of_the_turn in [true, false] {
+    let stage = stage_with(ended(&codex(), Ended::Stopped));
+    let mut screen = page(&stage, SIZE);
+    let chat = screen.desk.known.shown().get_untracked();
+    let end = only(&screen, "end-");
+    let number = end["end-".len()..].parse().unwrap();
+    let silent = (!hears_of_the_turn).then(|| stage.holds_news());
+    press(&mut screen, "try-again-");
+    if hears_of_the_turn {
+      comes_to(&mut screen, &[]);
+    } else {
+      assert!(is_busy(&mut screen, "try-again-"));
+    }
+
+    stage.crash_losing(CSV, number);
+    drop(silent);
+    comes_to(&mut screen, &["Try again"]);
+    screen.until("the button can be pressed", |screen| !is_busy(screen, "try-again-"));
+    assert_eq!(only(&screen, "end-"), end);
+    assert_eq!(refused(&chat), None, "it was answered");
+    screen.until("the runner is back", |screen| screen.desk.known.is_there());
+    press(&mut screen, "try-again-");
+    comes_to(&mut screen, &[]);
+    assert_eq!(tries(&stage).len(), 2);
+  }
+}
+
 #[test]
 fn ends_a_refused_try_can_be_tried_again() {
   let stage = stage_with(ended(&codex(), Ended::Stopped));
@@ -832,10 +1046,6 @@ fn ends_a_refused_try_can_be_tried_again() {
   let is_in_sight = Signal::new(true);
   let mut screen = page_while(&stage, SIZE, &is_in_sight);
   let chat = screen.desk.known.shown().get_untracked();
-  let refused = |chat: &simpleharness::known::OpenChat| {
-    let refused = chat.refused.get_untracked();
-    refused.map(|refusal| refusal.sentence)
-  };
   press(&mut screen, "try-again-");
   assert_eq!(refused(&chat).as_deref(), Some("Codex is busy."));
   assert!(!is_busy(&mut screen, "try-again-"));
