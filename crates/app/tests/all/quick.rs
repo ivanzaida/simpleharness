@@ -16,6 +16,15 @@ use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::Stage;
 use crate::support::world::World;
 
+const HEARS_THE_WINDOW: [(&str, usize); 7] = [
+  ("Frame", 1),
+  ("Front", 1),
+  ("Holds", 1),
+  ("Keep", 1),
+  ("Measure", 1),
+  ("Corners", 1),
+  ("ButtonsOfWindow", 1),
+];
 const SERVER: u32 = 1;
 const TESTS: u32 = 2;
 const SECOND: Duration = Duration::from_secs(1);
@@ -470,8 +479,7 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
 #[test]
 fn quick_a_narrower_window_renders_only_what_the_room_changes() {
   let a_little = |_: &Stage, screen: &mut Screen| screen.resize(SIZE.0 - 10, SIZE.1);
-  let renders = ["Frame", "Front", "Holds", "Keep", "Measure", "ButtonsOfWindow"].map(|name| (name, 1));
-  both(costs([FEW, MANY], &nothing, &a_little), renders, 2, 190);
+  both(costs([FEW, MANY], &nothing, &a_little), HEARS_THE_WINDOW, 2, 190);
 
   let much = |_: &Stage, screen: &mut Screen| {
     screen.resize(1000, SIZE.1);
@@ -482,6 +490,22 @@ fn quick_a_narrower_window_renders_only_what_the_room_changes() {
   assert_eq!(few.renders, many.renders);
   assert!(many.renders.values().sum::<usize>() <= 30, "{many:?}");
   at_most(&many, 5, 320);
+}
+
+#[test]
+fn quick_the_line_around_the_window_renders_only_when_its_corners_change() {
+  let moves = |_: &Stage, screen: &mut Screen| screen.move_to(20, 30);
+  both(costs([FEW, MANY], &nothing, &moves), HEARS_THE_WINDOW, 2, 190);
+
+  let goes_beside_another = |stage: &Stage, screen: &mut Screen| {
+    stage.stands_beside_another(true);
+    screen.move_to(20, 30);
+  };
+  for cost in costs([FEW, MANY], &nothing, &goes_beside_another) {
+    assert_eq!(cost.renders.get("LineAround"), Some(&1), "{cost:?}");
+    assert_eq!(cost.renders.len(), HEARS_THE_WINDOW.len() + 1, "{cost:?}");
+    at_most(&cost, 3, 190);
+  }
 }
 
 #[test]
