@@ -216,9 +216,9 @@ impl ServerForm {
       (Runs::Here, words.t("server_form.here")),
     ];
     let form = self.form.clone();
-    let (is_busy, keys) = (shown.is_busy, self.desk.keys.clone());
+    let (is_busy, control) = (shown.is_busy, self.desk.keys.presses().control("server-runs"));
     let on_change = move |chosen: &Runs| {
-      if !is_busy && keys.presses().hears("server-runs") {
+      if !is_busy && control.hears() {
         form.moves(*chosen);
       }
     };
@@ -291,7 +291,8 @@ impl ServerForm {
         words.t("server_form.add_variable"),
       ),
     };
-    let (adds, button, keys) = (pairs.clone(), pairs.adds.clone(), self.desk.keys.clone());
+    let (adds, button) = (pairs.clone(), pairs.adds.clone());
+    let control = self.desk.keys.presses().control(id);
     let all = pairs.all.get();
     let list = name_value::Pairs {
       id: id.into(),
@@ -302,7 +303,7 @@ impl ServerForm {
       is_busy: shown.is_busy,
       adds: button,
       on_add: Arc::new(move || {
-        if keys.presses().hears(id) {
+        if control.hears() {
           adds.add();
         }
       }),
@@ -321,9 +322,9 @@ impl ServerForm {
     let label = words.t("server_form.more");
     let turns = {
       let (shows_more, leads) = (self.shows_more.clone(), self.leads_to_more.clone());
-      let keys = self.desk.keys.clone();
+      let control = self.desk.keys.presses().control("server-more");
       move || {
-        if keys.presses().hears("server-more") {
+        if control.hears() {
           leads.store(!is_open, Ordering::Relaxed);
           shows_more.set(!is_open);
         }
