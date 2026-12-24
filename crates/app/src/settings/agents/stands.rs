@@ -169,7 +169,7 @@ impl Stands {
     let known = &desk.known;
     // All are read before anything is decided, the time as well: a memo follows only what its first run has read.
     desk.clock.by_the_minute();
-    let limit = known.limit(account, None);
+    let limit = known.used_up(account, None);
     let helps = answers.what_helps(known, account);
     let signing_in = known.sign_in_of(&SignInTo::Account(account.to_owned()));
     let refused = signing_in.and_then(|own| own.refused);

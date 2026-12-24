@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, Weak};
 
-use lurq::core::{Effect, Signal};
+use lurq::core::{Effect, Memo, Signal};
 use serde::{Deserialize, Serialize};
 use simpleharness_link::agent::{AccountUsage, Limit, Model, Standing};
 use simpleharness_link::approval::Mode;
@@ -32,6 +32,7 @@ use simpleharness_ui::i18n::Words;
 use tokio::runtime::Handle;
 use tokio_util::task::TaskTracker;
 
+use crate::known::usage::UsedUp;
 use crate::outside::Outside;
 use crate::place::{Place, Places, Side};
 use crate::story::{Asked, Context, Helper, Key, Line};
@@ -52,6 +53,7 @@ struct Inner {
   servers: Signal<Arc<[ServerStatus]>>,
   limits: Signal<Arc<[Limit]>>,
   usage: Signal<Arc<[AccountUsage]>>,
+  used_up: Memo<Arc<[UsedUp]>>,
   chats: Signal<Arc<[Arc<Shown>]>>,
   shown: Signal<OpenChat>,
   signing_in: Signal<Arc<[SigningIn]>>,
@@ -90,6 +92,7 @@ impl Known {
     runtime: Handle,
   ) -> Self {
     let settings = Signal::new(Arc::new(Settings::default()));
+    let usage = Signal::new(Arc::default());
     let known = Self(Arc::new_cyclic(|inner| {
       let first = OpenChat::new(inner.clone(), None);
       Inner {
@@ -104,7 +107,8 @@ impl Known {
         settings,
         servers: Signal::new(Arc::default()),
         limits: Signal::new(Arc::default()),
-        usage: Signal::new(Arc::default()),
+        used_up: usage::used_up(&usage),
+        usage,
         chats: Signal::new(Arc::default()),
         shown: Signal::new(first.clone()),
         signing_in: Signal::new(Arc::default()),
@@ -275,9 +279,9 @@ impl Known {
   pub fn limit(&self, account: &str, model: Option<&str>) -> Option<AtLimit> {
     let is_over = |until: u64| until <= self.0.clock.by_the_minute();
     let is_met = |limit: &Limit| {
-      let Some(of) = &limit.model else { return true };
+      let Some(limited_as) = &limit.model else { return true };
       let Some(model) = model else { return false };
-      limit.ran_as.iter().any(|ran| ran == model) || self.is_called(account, model, of)
+      limit.ran_as.iter().any(|ran| ran == model) || self.is_limited_as(limited_as, account, model)
     };
     let limits = self.0.limits.get();
     let own = limits.iter().filter(|limit| limit.account == account);
@@ -292,11 +296,10 @@ impl Known {
     })
   }
 
-  /// `of` is what the agent calls the models that have a limit in common.
-  fn is_called(&self, account: &str, model: &str, of: &str) -> bool {
-    let is_of = |name: &str| name.to_lowercase().contains(&of.to_lowercase());
-    let is_listed_so = |listed: Model| is_of(&listed.name) || listed.limited_as.as_deref() == Some(of);
-    is_of(model) || self.listed(account, model).is_some_and(is_listed_so)
+  fn is_limited_as(&self, limited_as: &str, account: &str, model: &str) -> bool {
+    let has_it = |name: &str| name.to_lowercase().contains(&limited_as.to_lowercase());
+    let is_listed_so = |listed: Model| has_it(&listed.name) || listed.limited_as.as_deref() == Some(limited_as);
+    has_it(model) || self.listed(account, model).is_some_and(is_listed_so)
   }
 
   pub fn mends(&self, account: &str) -> Option<Mend> {

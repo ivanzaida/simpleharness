@@ -3,12 +3,13 @@ use std::time::Duration;
 use simpleharness_link::agent::Quota;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::Change;
+use simpleharness_ui::theme::Shade;
 
-use super::{before_the_review, goes_on_with, opened, rows, text_of};
+use super::{before_the_review, goes_on_with, is_written_in, opened, rows, text_of};
 use crate::support::scene::{self, CLAUDE, CODEX, DEEPSEEK, LINKS, OLLAMA, PERSONAL};
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
-use crate::support::usage::{self, extra, five_hours, limits, money, says, told_with, week, week_of};
+use crate::support::usage::{self, all_told_with, five_hours, limits, money, says, week, week_of, with_extra};
 
 #[test]
 fn usage_of_a_chat_is_that_of_the_account_and_the_model_in_the_message_box() {
@@ -17,7 +18,7 @@ fn usage_of_a_chat_is_that_of_the_account_and_the_model_in_the_message_box() {
     week_of("Opus", 85, "2026-03-16 09:00"),
     week_of("Sonnet", 12, "2026-03-16 09:00"),
   ]);
-  let stage = Stage::with(told_with(CLAUDE, quota));
+  let stage = Stage::with(all_told_with(CLAUDE, quota));
   let mut screen = opened(&stage);
   assert_eq!(text_of(&screen, "usage"), "Usage Week, Opus · 85% used");
   assert_eq!(rows(&screen, "usage"), [""; 0]);
@@ -70,8 +71,21 @@ fn usage_of_a_chat_has_a_card_only_while_something_is_known() {
 }
 
 #[test]
+fn usage_of_a_chat_is_orange_with_extra_usage_only_once_the_plan_is_used_up() {
+  let stage = Stage::with(all_told_with(CLAUDE, with_extra(Quota::default())));
+  let mut screen = opened(&stage);
+  assert_eq!(text_of(&screen, "usage"), "Usage Extra usage · $16.80 left");
+  assert!(!is_written_in(&mut screen, "usage", Shade::Attention));
+  assert_eq!(text_of(&screen, "under-box-account"), "Work");
+  says(&stage, CLAUDE, with_extra(limits([week(100, "2026-03-16 09:00")])));
+  screen.awaits("Work · $16.80 left");
+  assert_eq!(text_of(&screen, "usage"), "Usage Extra usage · $16.80 left");
+  assert!(is_written_in(&mut screen, "usage", Shade::Attention));
+}
+
+#[test]
 fn usage_of_a_chat_goes_with_its_account() {
-  let stage = Stage::with(usage::told());
+  let stage = Stage::with(usage::all_told());
   let mut screen = opened(&stage);
   goes_on_with(&mut screen, DEEPSEEK, None);
   assert_eq!(text_of(&screen, "usage"), "Usage $8.42 left");
@@ -88,7 +102,7 @@ fn usage_of_a_chat_goes_with_its_account() {
 
 #[test]
 fn usage_that_is_new_renders_only_the_card() {
-  let stage = Stage::with(usage::told());
+  let stage = Stage::with(usage::all_told());
   let mut screen = opened(&stage);
   let mut renders = |account: &str, quota: Quota| {
     let rendered = screen.renders(|screen| {
@@ -111,7 +125,7 @@ fn usage_that_is_new_renders_only_the_card() {
 #[test]
 fn usage_of_a_chat_is_gone_once_its_limits_have_reset() {
   let quota = limits([five_hours(95, "2026-03-12 14:21"), week(62, "2026-03-12 14:23")]);
-  let stage = Stage::with(told_with(CLAUDE, quota));
+  let stage = Stage::with(all_told_with(CLAUDE, quota));
   let mut screen = opened(&stage);
   assert_eq!(text_of(&screen, "usage"), "Usage 5 hours · 95% used");
   screen.wait(Duration::from_secs(60));
@@ -123,10 +137,10 @@ fn usage_of_a_chat_is_gone_once_its_limits_have_reset() {
 #[test]
 fn usage_of_a_chat_stands_where_it_is_drawn() {
   let nearly = limits([five_hours(46, "2026-03-12 16:40"), week(92, "2026-03-16 09:00")]);
-  let beyond = Quota {
-    extra: extra(320, Some(2000)),
-    ..limits([five_hours(100, "2026-03-12 16:40"), week(71, "2026-03-16 09:00")])
-  };
+  let beyond = with_extra(limits([
+    five_hours(100, "2026-03-12 16:40"),
+    week(71, "2026-03-16 09:00"),
+  ]));
   for (name, account, quota) in [
     ("usage-numbers", CLAUDE, None),
     ("usage-numbers-of-money", DEEPSEEK, None),
@@ -135,7 +149,7 @@ fn usage_of_a_chat_stands_where_it_is_drawn() {
     ("usage-going-on-with-money", CLAUDE, Some(beyond)),
     ("usage-little-money", DEEPSEEK, Some(money(42))),
   ] {
-    let world = quota.map_or_else(usage::told, |quota| told_with(account, quota));
+    let world = quota.map_or_else(usage::all_told, |quota| all_told_with(account, quota));
     let stage = Stage::with(before_the_review(world));
     let mut screen = opened(&stage);
     goes_on_with(&mut screen, account, None);

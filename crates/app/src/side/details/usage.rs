@@ -10,7 +10,7 @@ use simpleharness_ui::usage::Allowance;
 
 use super::{CardProps, Kept, card_if_any};
 use crate::desk::Desk;
-use crate::known::{Known, OpenChat, allowances};
+use crate::known::{Known, OpenChat, Room, allowances};
 
 pub struct UsageOfChat {
   says: Signal<Option<Says>>,
@@ -21,6 +21,7 @@ pub struct UsageOfChat {
 struct Says {
   agent: String,
   counts: Allowance,
+  goes_beyond_the_plan: bool,
   all: Arc<[Allowance]>,
 }
 
@@ -48,6 +49,7 @@ impl Component for UsageOfChat {
     card_if_any(self.says.get().map(|says| details::Usage {
       agent: says.agent,
       heading: says.counts,
+      goes_beyond_the_plan: says.goes_beyond_the_plan,
       allowances: says.all,
       is_open: self.is_open.clone(),
       on_press,
@@ -59,11 +61,12 @@ fn of_chosen(known: &Known, chat: &OpenChat) -> Option<Says> {
   let with = chat.goes_with()?;
   let settings = known.settings().get();
   let account = settings.account(&with.account)?;
-  let counts = known.room(&account.id, known.model_of(&with).as_deref())?.counts()?;
+  let room = known.room(&account.id, known.model_of(&with).as_deref())?;
   let said = known.usage_of(&account.id)?.said?;
   Some(Says {
     agent: account.agent.name().to_owned(),
-    counts,
+    goes_beyond_the_plan: matches!(room, Room::BeyondThePlan(_)),
+    counts: room.counts()?,
     all: allowances(&said.quota),
   })
 }

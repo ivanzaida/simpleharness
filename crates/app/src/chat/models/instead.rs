@@ -10,11 +10,12 @@ use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Line, item};
+use simpleharness_ui::usage::Allowance;
 use simpleharness_ui::words::in_one_line;
 
 use crate::chat::models::choice::back;
 use crate::desk::Desk;
-use crate::known::{Known, Mend, Room, Said, SignInTo, SigningIn};
+use crate::known::{AtLimit, Known, Mend, Room, Said, SignInTo, SigningIn};
 
 /// A list alone proves nothing: Claude Code gives one while it is signed out, and many an API whatever its key is.
 fn mend(known: &Known, account: &str) -> Option<Mend> {
@@ -112,12 +113,17 @@ pub struct AccountLine {
 
 pub fn how_much(words: &Words, clock: &Clock, room: &Room) -> Arc<str> {
   match room {
+    // Who has run out of money is at a limit without an end, and how much there is says more.
+    Room::UsedUp {
+      limit: AtLimit { until: None, .. },
+      counts: Some(money @ Allowance::Balance(balance)),
+    } if balance.left.is_little() => words.used_or_left(money),
     Room::UsedUp { limit, .. } => back(words, clock, limit),
-    Room::Beyond(allowance) | Room::Within(allowance) => words.used_or_left(allowance),
+    Room::BeyondThePlan(allowance) | Room::Within(allowance) => words.used_or_left(allowance),
   }
 }
 
-/// `model` is the one that a chat goes on with there. Without it only what holds for the whole account is said.
+/// Without a model only what holds for the whole account is said.
 pub fn account_line(ctx: &Ctx, desk: &Desk, account: &Account, model: Option<&str>) -> AccountLine {
   let words = Words::of(ctx);
   let line = item(&in_one_line(&account.name));

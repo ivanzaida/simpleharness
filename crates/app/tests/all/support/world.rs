@@ -31,7 +31,7 @@ pub struct World {
   pub servers: Vec<ServerStatus>,
   pub tools: BTreeMap<String, Vec<ServerTool>>,
   pub limits: Vec<Limit>,
-  /// Told as soon as somebody asks. An account that is not in it never says anything.
+  /// An account that is not in it never says anything.
   pub quotas: BTreeMap<String, Quota>,
   pub usage: Vec<AccountUsage>,
   pub chats: Vec<Conversation>,

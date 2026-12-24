@@ -7,6 +7,7 @@ use simpleharness_link::messages::{Ask, Refusal};
 use simpleharness_link::settings::{Account, AgentKind, Change};
 use simpleharness_link::turn::FailureKind;
 use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::words::in_one_line;
 
 use super::rows;
 use crate::agents::{fails, not_installed, signed_out, stands};
@@ -37,7 +38,6 @@ fn dialog(screen: &Screen<'_>) -> Option<Dialog> {
   open.last().map(|opened| opened.dialog().clone())
 }
 
-/// What was said before stays.
 fn fails_now(world: &mut World, account: &str, refusal: Refusal) {
   stands(world, account, Err(refusal));
   world.asks_for_usage(account, true, scene::now());
@@ -55,7 +55,7 @@ fn all() -> Vec<(String, bool)> {
 
 #[test]
 fn usage_page_has_all_accounts_in_the_order_of_the_agents() {
-  let stage = Stage::with(usage::told());
+  let stage = Stage::with(usage::all_told());
   let mut screen = on(&stage);
   for (account, expected) in [
     (
@@ -104,7 +104,7 @@ fn usage_page_has_all_accounts_in_the_order_of_the_agents() {
 
 #[test]
 fn usage_page_does_what_the_page_of_the_agents_does() {
-  let stage = Stage::with(usage::told());
+  let stage = Stage::with(usage::all_told());
   let mut screen = on(&stage);
   screen.click(&format!("replace-key-{}", row(TEAM)));
   let account = TEAM.to_owned();
@@ -122,7 +122,7 @@ fn usage_page_does_what_the_page_of_the_agents_does() {
   screen.click(&format!("cancel-{}", row(NORTHWIND)));
   screen.awaits_id(&sign_in);
 
-  let mut world = usage::told();
+  let mut world = usage::all_told();
   has_never_said(&mut world, CLAUDE, not_installed());
   let no_key = world.settings.accounts.iter_mut().find(|own| own.id == TEAM);
   no_key.unwrap().key = None;
@@ -138,7 +138,7 @@ fn usage_page_does_what_the_page_of_the_agents_does() {
 
 #[test]
 fn usage_page_leads_to_where_money_is_added() {
-  let mut world = usage::told();
+  let mut world = usage::all_told();
   let own = AgentKind::Api {
     name: "Gateway".to_owned(),
     address: "https://gateway.example/v1".parse().unwrap(),
@@ -181,7 +181,7 @@ fn usage_page_keeps_the_numbers_from_before() {
     ),
     (signed_out(), "Signed out", Some("sign-in")),
   ] {
-    let mut world = usage::told();
+    let mut world = usage::all_told();
     fails_now(&mut world, CODEX, refusal);
     let stage = Stage::with(world);
     let screen = on(&stage);
@@ -221,7 +221,7 @@ fn usage_page_asks_for_all_accounts_once() {
 
 #[test]
 fn usage_page_refreshes_all_accounts() {
-  let stage = Stage::with(usage::told());
+  let stage = Stage::with(usage::all_told());
   let mut screen = on(&stage);
   stage.forget_asked();
   screen.click("refresh-usage");
@@ -246,7 +246,7 @@ fn usage_page_refreshes_all_accounts() {
 
 #[test]
 fn usage_page_does_not_refresh_while_the_runner_is_gone() {
-  let stage = Stage::with(usage::told());
+  let stage = Stage::with(usage::all_told());
   let mut screen = on(&stage);
   is_asked(&stage, CLAUDE, true);
   screen.settle();
@@ -281,7 +281,7 @@ fn usage_page_shows_an_answer_that_comes_after_it_was_left() {
 
 #[test]
 fn usage_page_follows_an_account_that_signs_out_and_one_that_is_removed() {
-  let stage = Stage::with(usage::told());
+  let stage = Stage::with(usage::all_told());
   let mut screen = on(&stage);
   stage.change(|world| {
     has_never_said(world, CODEX, signed_out());
@@ -334,7 +334,7 @@ fn usage_page_without_an_account_leads_to_the_agents() {
 
 #[test]
 fn usage_page_begins_to_follow_with_the_first_account() {
-  let mut world = usage::told();
+  let mut world = usage::all_told();
   let accounts = std::mem::take(&mut world.settings.accounts);
   let stage = Stage::with(world);
   let mut screen = on(&stage);
@@ -347,7 +347,7 @@ fn usage_page_begins_to_follow_with_the_first_account() {
 
 #[test]
 fn usage_page_says_when_the_oldest_number_was_said() {
-  let mut world = usage::told();
+  let mut world = usage::all_told();
   world.usage_of(OPENROUTER, |own| {
     own.said.as_mut().unwrap().at -= 57 * 60_000;
   });
@@ -359,6 +359,7 @@ fn usage_page_says_when_the_oldest_number_was_said() {
     (60 * 22, "Updated 23 hours ago."),
     (60, "Updated 1 day ago."),
     (60 * 24, "Updated 2 days ago."),
+    (60 * 24 * 5, "Updated on 12 March."),
   ] {
     screen.wait(passes * MINUTE);
     screen.awaits(expected);
@@ -367,7 +368,7 @@ fn usage_page_says_when_the_oldest_number_was_said() {
 
 #[test]
 fn usage_page_has_a_hundred_accounts_and_renders_only_the_one_that_is_new() {
-  let mut world = usage::told();
+  let mut world = usage::all_told();
   for number in 0..100 {
     let id = format!("account-{number}");
     let account = Account {
@@ -393,7 +394,7 @@ fn usage_page_has_a_hundred_accounts_and_renders_only_the_one_that_is_new() {
 
 #[test]
 fn usage_page_has_the_reason_of_a_sign_in_that_failed() {
-  let stage = Stage::with(usage::told());
+  let stage = Stage::with(usage::all_told());
   let mut screen = on(&stage);
   let to = SignInTo::Account(NORTHWIND.to_owned());
   screen.click(&format!("sign-in-{}", row(NORTHWIND)));
@@ -418,7 +419,7 @@ fn usage_page_has_the_reason_of_a_sign_in_that_failed() {
 fn usage_page_has_what_no_button_mends_in_the_words_of_the_runner() {
   let told = "OpenRouter cannot be reached.";
   let unreached = fails(FailureKind::Other, told);
-  let mut world = usage::told();
+  let mut world = usage::all_told();
   has_never_said(&mut world, OPENROUTER, unreached);
   let stage = Stage::with(world);
   let screen = on(&stage);
@@ -427,14 +428,40 @@ fn usage_page_has_what_no_button_mends_in_the_words_of_the_runner() {
 
 #[test]
 fn usage_page_stands_where_it_is_drawn() {
-  let stage = Stage::with(usage::told());
+  let stage = Stage::with(usage::all_told());
   let mut screen = on(&stage);
   screen.picture("settings-usage");
 }
 
 #[test]
+fn usage_page_writes_out_what_hides_in_the_name_of_an_api() {
+  let name = "Studio\u{202e}\u{200b}";
+  let mut world = usage::all_told();
+  let own = world.settings.accounts.iter_mut().find(|own| own.id == OLLAMA).unwrap();
+  own.agent = AgentKind::Api {
+    name: name.to_owned(),
+    address: "http://127.0.0.1:9/v1".parse().unwrap(),
+    images: false,
+  };
+  let stage = Stage::with(world);
+  let mut screen = on(&stage);
+  assert!(screen.shows(&format!("{} doesn’t say what is left.", in_one_line(name))));
+  assert!(!screen.texts().contains('\u{202e}'));
+}
+
+#[test]
+fn usage_used_up_is_said_on_the_page_of_the_agents_too() {
+  let mut world = usage::all_told();
+  world.limits.clear();
+  let stage = Stage::with(world);
+  let mut screen = on(&stage);
+  screen.desk.places.go(Place::Settings(Page::Agents));
+  screen.awaits("Reached its limit, back at 16:00");
+}
+
+#[test]
 fn usage_page_says_nothing_of_apis_that_all_say_nothing() {
-  let mut world = usage::told();
+  let mut world = usage::all_told();
   world.settings.accounts.retain(|account| account.id == OLLAMA);
   let stage = Stage::with(world);
   let mut screen = on(&stage);

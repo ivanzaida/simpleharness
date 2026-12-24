@@ -2,12 +2,14 @@ use std::time::Duration;
 
 use simpleharness::place::{Page, Place};
 use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::theme::Shade;
 
-use super::{before_the_review, goes_on_with, opened, text_of};
+use super::{before_the_review, goes_on_with, is_written_in, opened, text_of};
+use crate::agent_menu::with;
 use crate::support::scene::{self, CLAUDE, CODEX, CSV, DEEPSEEK, NORTHWIND, PERSONAL, TEAM};
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
-use crate::support::usage::{self, asked, at_limit, limits, once, told_with, week, week_of};
+use crate::support::usage::{self, all_told_with, asked, five_hours, limits, once, says, week, week_of};
 
 fn press(screen: &mut Screen<'_>, id: &str) {
   // The lines of two pages can lie in the same place.
@@ -28,7 +30,7 @@ fn lines(screen: &mut Screen<'_>, begin: &str) -> Vec<String> {
 
 #[test]
 fn usage_of_each_account_stands_in_the_menu_under_the_message_box() {
-  let stage = Stage::with(usage::told());
+  let stage = Stage::with(usage::all_told());
   let mut screen = opened(&stage);
   press(&mut screen, "under-box-account");
   assert_eq!(
@@ -51,7 +53,7 @@ fn usage_of_each_account_stands_in_the_menu_under_the_message_box() {
 #[test]
 fn usage_in_the_menu_is_that_of_the_model_that_the_chat_goes_on_with() {
   let quota = limits([week(71, "2026-03-16 09:00"), week_of("Opus", 100, "2026-03-18 01:00")]);
-  let mut world = told_with(CLAUDE, quota);
+  let mut world = all_told_with(CLAUDE, quota);
   world.limits.clear();
   let personal = limits([week(12, "2026-03-16 09:00"), week_of("Opus", 34, "2026-03-16 09:00")]);
   world.quotas.insert(PERSONAL.to_owned(), personal);
@@ -81,7 +83,7 @@ fn usage_in_the_menu_is_that_of_the_model_that_the_chat_goes_on_with() {
 
 #[test]
 fn usage_of_each_account_stands_at_the_top_of_the_agent_menu() {
-  let stage = Stage::with(usage::told());
+  let stage = Stage::with(usage::all_told());
   let mut screen = opened(&stage);
   for (agent, expected) in [
     ("Claude Code", ["Personal back at 16:00", "Work 71% used"]),
@@ -131,16 +133,92 @@ fn usage_is_asked_when_something_of_it_is_about_to_be_shown() {
 
   stage.forget_asked();
   press(&mut screen, "agent");
+  assert_eq!(asked(&stage), [], "no model was used before");
   press(&mut screen, "agent-Codex");
-  assert_eq!(asked(&stage), [], "the menu of its accounts is not open yet");
+  assert_eq!(
+    asked(&stage),
+    once(&[CODEX]),
+    "the menu of its accounts is not open yet"
+  );
   press(&mut screen, "account-of-agent");
   assert_eq!(asked(&stage), once(&[CODEX, NORTHWIND]));
+  screen.key("Esc");
+  screen.key("Esc");
+  screen.settle();
+
+  stage.forget_asked();
+  let used = [
+    with(CLAUDE, "claude-opus-5-6", None),
+    with(CLAUDE, "claude-sonnet-5-6", None),
+    with(DEEPSEEK, "deepseek-flash", None),
+  ];
+  screen.desk.known.remembered().used.set(used.into());
+  screen.settle();
+  assert_eq!(asked(&stage), [], "the menu is closed");
+  press(&mut screen, "agent");
+  assert_eq!(asked(&stage), once(&[CLAUDE, DEEPSEEK]));
+}
+
+#[test]
+fn usage_says_which_models_are_used_up_though_no_turn_was_refused() {
+  const WEDNESDAY: &str = "back on Wednesday at 01:00";
+  let of_opus = || week_of("Opus", 100, "2026-03-18 01:00");
+  let mut world = all_told_with(PERSONAL, limits([week(62, "2026-03-18 01:00"), of_opus()]));
+  world.limits.clear();
+  let stage = Stage::with(world);
+  let mut screen = opened(&stage);
+  let used = [
+    with(PERSONAL, "claude-opus-5-6", None),
+    with(PERSONAL, "claude-sonnet-5-6", None),
+    with(CLAUDE, "claude-opus-5-6", None),
+  ];
+  screen.desk.known.remembered().used.set(used.into());
+  goes_on_with(&mut screen, PERSONAL, None);
+  assert_eq!(text_of(&screen, "under-box-account"), format!("Personal · {WEDNESDAY}"));
+
+  press(&mut screen, "agent");
+  let says_when = |lines: Vec<String>| -> Vec<bool> { lines.iter().map(|line| line.contains(WEDNESDAY)).collect() };
+  assert_eq!(says_when(lines(&mut screen, "used-")), [true, false, false]);
+  screen.write("claude opus 5.6");
+  screen.settle();
+  assert_eq!(
+    says_when(lines(&mut screen, "found-")),
+    [false, true],
+    "what is free comes first"
+  );
+  screen.key("Esc");
+  screen.settle();
+
+  press(&mut screen, "agent");
+  press(&mut screen, "agent-Claude Code");
+  let expected = [
+    format!("Opus 5.6 {WEDNESDAY}"),
+    format!("Opus 5.5 {WEDNESDAY}"),
+    "Fable 5.2".to_owned(),
+  ];
+  assert_eq!(lines(&mut screen, "model-")[..3], expected);
+  assert!(!is_written_in(&mut screen, "model-claude-opus-5-6", Shade::Text));
+  assert!(is_written_in(&mut screen, "model-claude-fable-5-2", Shade::Text));
+  assert!(!screen.shows("Reached its limit"));
+
+  says(
+    &stage,
+    PERSONAL,
+    limits([five_hours(100, "2026-03-12 16:40"), of_opus()]),
+  );
+  screen.awaits("Reached its limit, back at 16:40");
+  assert_eq!(
+    lines(&mut screen, "model-")[..3],
+    expected,
+    "the time of the account stands only above them"
+  );
+  assert!(!is_written_in(&mut screen, "model-claude-fable-5-2", Shade::Text));
 }
 
 #[test]
 fn usage_in_the_menus_stands_where_it_is_drawn() {
   let of_opus = limits([week(62, "2026-03-18 01:00"), week_of("Opus", 100, "2026-03-18 01:00")]);
-  let stage = Stage::with(before_the_review(usage::told()));
+  let stage = Stage::with(before_the_review(usage::all_told()));
   let mut screen = opened(&stage);
   goes_on_with(&mut screen, PERSONAL, None);
   press(&mut screen, "under-box-account");
@@ -154,8 +232,8 @@ fn usage_in_the_menus_stands_where_it_is_drawn() {
   screen.settle();
   screen.picture("usage-with-money");
 
-  let mut world = before_the_review(told_with(PERSONAL, of_opus));
-  world.limits = vec![at_limit(PERSONAL, Some("Opus"), Some("2026-03-18 01:00"))];
+  let mut world = before_the_review(all_told_with(PERSONAL, of_opus));
+  world.limits.clear();
   let stage = Stage::with(world);
   let mut screen = opened(&stage);
   goes_on_with(&mut screen, PERSONAL, None);
