@@ -611,7 +611,7 @@ fn story_a_command_says_how_it_ended() {
   };
   let mut chat = finished(0, 74, "Fine.");
   let step = last_step(&chat);
-  assert_eq!(step_says(&step), "Ran `cd x cargo test` (1 min 14 s)");
+  assert_eq!(step_says(&step), "Ran `cd x\n  cargo test` (1 min 14 s)");
   let answer = |text: &str, failed: bool| {
     Some(Arc::new(ToolAnswer {
       text: text.to_owned(),
@@ -628,13 +628,13 @@ fn story_a_command_says_how_it_ended() {
   // Another runner knows none of the commands of before, and gives their numbers once more.
   chat.tasks.clear();
   let step = last_step(&chat);
-  assert_eq!(step_says(&step), "Ran `cd x cargo test` (1 min 14 s)");
+  assert_eq!(step_says(&step), "Ran `cd x\n  cargo test` (1 min 14 s)");
   assert_eq!(step.opens, opens(0));
 
   let failing = last_step(&finished(101, 4, "error: no such file"));
   assert_eq!(
     step_says(&failing),
-    "failed: Ran `cd x cargo test` (exit code 101, 4 s)"
+    "failed: Ran `cd x\n  cargo test` (exit code 101, 4 s)"
   );
 
   let mut stopped = begun();
@@ -1214,6 +1214,11 @@ fn story_keeps_what_an_agent_says_of_its_command_with_the_command() {
     chat.calls("b", "run_command", without);
     assert_eq!(explains(&last_step(&chat)), None, "{description}");
   }
+  chat.calls("b2", "run_command", json!({"command": format!("{lines}\n")}));
+  assert_eq!(
+    step_says(&last_step(&chat)),
+    "running: Running `cd src\n\n  ls\\u{202E}`"
+  );
   let background = json!({"command": "npm start", "description": "Starts it", "run_in_background": true});
   chat.uses("c", "run_command", background, "It runs in the background, as task 3.");
   chat.runs(Task {
