@@ -109,7 +109,7 @@ impl Component for TitleBar {
         };
         let field = (desk.places.renaming().get() == Some(here)).then(|| {
           let props = NameFieldProps { chat: id, at: here.at };
-          ctx.mount_keyed::<NameField>(&format!("field-{id}"), props)
+          Element::component_keyed::<NameField>(format!("field-{id}"), props)
         });
         let menu = ChatMenuProps {
           chat: id,
