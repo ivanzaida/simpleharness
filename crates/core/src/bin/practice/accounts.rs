@@ -186,7 +186,7 @@ impl Agent for Actor {
         return Err(AgentError::Failed(told!("agent.has_no_sign_in")));
       }
       let server = self.site.account(&self.account.id);
-      let sign_in = SignIn::new(server, None, Arc::new(MemoryKeys::default()));
+      let sign_in = SignIn::new(self.account.agent.name(), server, None, Arc::new(MemoryKeys::default()));
       let done = sign_in.begin(None, &self.browser).await;
       done.map_err(|error| AgentError::Failed(error.told()))?;
       let kept = self.place.sign_in(&self.account.id);

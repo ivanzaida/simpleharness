@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::ctx::Ctx;
-use lurq::app::events::TextInputEvent;
+use lurq::app::events::{EditCommand, TextInputEvent};
 use lurq::components::Column;
 use lurq::core::{ElementRef, Signal};
 use lurq::ui::Field;
@@ -81,6 +81,10 @@ impl Wrong {
       | Self::NotSignedIn { .. }
       | Self::Refused { .. } => None,
     }
+  }
+
+  fn is_a_refused_key(&self) -> bool {
+    matches!(self, Self::KeyRefused { .. } | Self::KeyRefusedAndOldOneGone { .. })
   }
 
   pub fn was_asked_of_the_runner(&self) -> bool {
@@ -201,10 +205,18 @@ impl Attempt {
     if self.led.swap(failed, Ordering::Relaxed) == failed {
       return;
     }
-    if let Some(at) = self.stand.with_untracked(|stand| stand.wrong().first()?.at()) {
+    let first = self.stand.with_untracked(|stand| {
+      let wrong = stand.wrong().first()?;
+      Some((wrong.at()?, wrong.is_a_refused_key()))
+    });
+    if let Some((at, is_a_refused_key)) = first {
       let place = &self.places[at as usize];
       ctx.scroll_into_view(place);
       ctx.focus(place);
+      if is_a_refused_key {
+        // It is run once the focus is there.
+        ctx.edit(EditCommand::SelectAll);
+      }
     }
   }
 
