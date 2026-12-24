@@ -168,6 +168,7 @@ impl Work {
         let models = while_there(window, async { Ok(agent.models().await?) });
         return models.await.map(Reply::Models);
       }
+      Ask::Usage { account, .. } => drop(self.agent(&account, no_browser()).await?),
       Ask::SignIn(account) => {
         let sign_in = async |way: Way| Ok(self.agent(&account, way.browser()).await?.sign_in().await?);
         self.sign_ins.run(To::Account(account.clone()), window, sign_in).await?;

@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::turn::Failure;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Standing {
   pub name: Option<String>,
@@ -36,3 +38,92 @@ pub struct Model {
   #[serde(default)]
   pub sees_pictures: Option<bool>,
 }
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AccountUsage {
+  pub account: String,
+  /// It stays when it cannot be said again. `None` until somebody has said something.
+  pub said: Option<Said>,
+  pub is_asked: bool,
+  /// Why the last time that somebody asked brought nothing.
+  pub unsaid: Option<Unsaid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Said {
+  /// In milliseconds since 1970.
+  pub at: u64,
+  pub quota: Quota,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unsaid {
+  /// This account does not say it at all, so asking again brings nothing either.
+  Never,
+  Failed(Failure),
+}
+
+/// What is missing in it is not known, and not nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Quota {
+  /// Those of the whole account come before those of one model, and a shorter one before a longer one.
+  pub limits: Vec<UsedLimit>,
+  /// `None` also if it is off.
+  pub extra: Option<ExtraUsage>,
+  /// One for each currency.
+  pub money: Vec<Money>,
+  /// `None` also if the account has none to use up.
+  pub credits: Option<Credits>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsedLimit {
+  /// From one reset to the next.
+  #[serde(default)]
+  pub minutes: Option<u64>,
+  /// `None` if it holds for the whole account. Else a name as in [`Limit::model`].
+  #[serde(default)]
+  pub model: Option<String>,
+  /// Rounded down, so it is 100 only if nothing is left, and never more.
+  pub percent: u8,
+  /// In milliseconds since 1970. If it has passed, `percent` is that of the time before.
+  #[serde(default)]
+  pub resets: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtraUsage {
+  /// In its three letters, `USD`.
+  pub currency: String,
+  pub spent: Amount,
+  #[serde(default)]
+  pub of: Option<Amount>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Money {
+  /// In its three letters, `USD`.
+  pub currency: String,
+  /// Less than nothing if the account owes something.
+  pub left: Amount,
+  /// What of `left` the person has paid in, and what the maker has given.
+  #[serde(default)]
+  pub paid_in: Option<Amount>,
+  #[serde(default)]
+  pub given: Option<Amount>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Credits {
+  Left(Amount),
+  Unlimited,
+}
+
+/// In millionths, for makers count in less than a cent: 1.50 is 1,500,000.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Amount(pub i64);
