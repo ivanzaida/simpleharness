@@ -74,19 +74,31 @@ const MONTHS: [&str; 12] = [
 /// letter. `written_out` leaves none in what a stranger has said.
 const QUOTE: char = '\0';
 
-impl Words {
-  pub fn ago(&self, at: u64, now: u64) -> Arc<str> {
+/// Two that are equal are said in the same words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ago(Option<(u64, &'static str)>);
+
+impl Ago {
+  pub fn of(at: u64, now: u64) -> Self {
     let past = now.saturating_sub(at);
-    let (many, unit) = match past {
-      _ if past < MINUTE => return self.t("words.ago.now"),
+    Self(Some(match past {
+      _ if past < MINUTE => return Self(None),
       _ if past < HOUR => (past / MINUTE, "words.ago.minutes"),
       _ if past < DAY => (past / HOUR, "words.ago.hours"),
       _ if past < 7 * DAY => (past / DAY, "words.ago.days"),
       _ if past < 60 * DAY => (past / (7 * DAY), "words.ago.weeks"),
       _ if past < 365 * DAY => (past / (30 * DAY), "words.ago.months"),
       _ => (past / (365 * DAY), "words.ago.years"),
-    };
-    self.t_count(unit, whole(many))
+    }))
+  }
+}
+
+impl Words {
+  pub fn ago(&self, ago: Ago) -> Arc<str> {
+    match ago.0 {
+      None => self.t("words.ago.now"),
+      Some((many, unit)) => self.t_count(unit, whole(many)),
+    }
   }
 
   pub fn took(&self, millis: u64) -> Arc<str> {
