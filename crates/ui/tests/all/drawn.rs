@@ -166,7 +166,7 @@ fn drawn_what_holds_a_text_is_as_high_as_drawn() {
       field("Address", input("Address", &text).id("field")).into(),
       Column::new()
         .id("notice")
-        .child(failed("DeepSeek does not accept the key.", again))
+        .child(failed(ctx, "DeepSeek does not accept the key.", again))
         .into(),
       Column::new()
         .id("answers")

@@ -841,6 +841,17 @@ fn ends_nothing_can_be_tried_without_an_account() {
   press(&mut screen, "try-again-");
   assert_eq!(tries(&stage), []);
   assert!(!is_busy(&mut screen, "try-again-"));
+  let try_again = only(&screen, "try-again-");
+  screen.hover(&try_again);
+  screen.wait(Duration::from_millis(600));
+  assert!(screen.shows("Add an account first"));
+
+  stage.change(|world| world.settings.accounts = scene::world().settings.accounts);
+  screen.settle();
+  screen.leave();
+  screen.hover(&try_again);
+  screen.wait(Duration::from_millis(600));
+  assert!(!screen.shows("Add an account first"));
 }
 
 #[test]
