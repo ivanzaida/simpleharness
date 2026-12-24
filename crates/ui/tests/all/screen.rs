@@ -4,8 +4,9 @@ use std::time::Duration;
 use lurq::app::theme::MotionDuration;
 use lurq::components::{Column, Row, Text};
 use lurq::core::Signal;
-use lurq::node::Element;
+use lurq::layout::Alignment;
 use lurq::node::dimension::Dimension;
+use lurq::node::{CursorIcon, Element};
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::{icon_button, plain, scroll};
 use simpleharness_ui::rows::row;
@@ -48,6 +49,51 @@ fn screen_scrolls_to_what_is_pressed() {
     screen.click(&format!("row-{number}"));
     assert_eq!(pressed.get_untracked(), number);
   }
+}
+
+#[test]
+fn screen_says_what_can_be_pressed_and_what_the_pointer_shows_there() {
+  let mut screen = Screen::of((400, 300), |_| {
+    let forgets = Row::new().on_click(|_| {}).child(Text::new("Forgets its cursor"));
+    let hidden = Column::new().child(Row::new().height(60.0)).child(plain("Cut off"));
+    let opens = Row::new()
+      .width(300.0)
+      .height(40.0)
+      .cursor(CursorIcon::Pointer)
+      .on_click(|_| {})
+      .describe("a11y_name", "Opens")
+      .child(plain("In it"));
+    Column::new()
+      .align_items(Alignment::Start)
+      .child(plain("Works"))
+      .child(plain("Not now").disabled(true))
+      .child(plain("Waits").loading(true))
+      .child(forgets)
+      .child(opens)
+      .child(scroll(hidden).width(200.0).height(40.0))
+      .child(Text::new("Says something"))
+      .into()
+  });
+  let controls = screen.controls();
+  let found = controls.iter().map(|control| {
+    let pointed = screen.points_at(control);
+    let shows: Vec<_> = pointed.iter().map(|at| (at.cursor, at.is_disabled)).collect();
+    (control.name.as_str(), control.is_unavailable, shows)
+  });
+  let found: Vec<_> = found.collect();
+  let (hand, arrow) = (CursorIcon::Pointer, CursorIcon::Default);
+  assert_eq!(
+    found,
+    [
+      ("Works", false, vec![(hand, false); 3]),
+      ("Not now", false, vec![(arrow, true); 3]),
+      ("Waits", true, vec![(arrow, false); 3]),
+      ("Forgets its cursor", false, vec![(arrow, false); 3]),
+      ("Opens", false, vec![(hand, false); 2]),
+      ("In it", false, vec![(hand, false); 3]),
+      ("Cut off", false, vec![]),
+    ]
+  );
 }
 
 #[test]
