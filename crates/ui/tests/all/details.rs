@@ -445,6 +445,33 @@ fn details_help_a_server() {
 }
 
 #[test]
+fn details_keep_the_focus_while_a_server_is_helped() {
+  let pressed = Pressed::new();
+  let state = Signal::new(ServerState::NeedsSignIn { why: None });
+  let mut screen = {
+    let state = state.clone();
+    Screen::of((WIDE, 600), move |_| {
+      let servers = servers(&pressed, &[("GitHub", ServerState::Works), ("Figma", state.get())]);
+      Column::new().child(servers).into()
+    })
+  };
+  while screen.focus().as_deref() != Some("sign-in-Figma") {
+    screen.key("Tab");
+  }
+  for (now, focus) in [
+    (ServerState::WaitsForBrowser, "cancel-Figma"),
+    (ServerState::Failed { why: None }, "reconnect-Figma"),
+    (ServerState::Connects, "server-Figma"),
+    (ServerState::Failed { why: None }, "server-Figma"),
+    (ServerState::Works, "server-Figma"),
+  ] {
+    state.set(now.clone());
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some(focus), "{now:?}");
+  }
+}
+
+#[test]
 fn details_render_only_the_card_that_changed() {
   let pressed = Pressed::new();
   let (added, is_open) = (Signal::new(1), Signal::new(false));
