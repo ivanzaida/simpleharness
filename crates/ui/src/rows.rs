@@ -293,6 +293,7 @@ impl From<Entry> for Element {
       let controls = components::Row::new()
         .spacing(Space::Xs)
         .align_items(Alignment::Center)
+        .cursor(CursorIcon::Default)
         .on_click(|event: MouseEvent| event.stop_propagation())
         .with_children(entry.controls);
       values.push(controls.into());
@@ -344,7 +345,7 @@ impl From<Entry> for Element {
           .cursor(CursorIcon::Pointer)
           .hovered(move |style| style.background(pointed))
           .disabled(entry.is_disabled)
-          .disabled_style(Style::new().opacity(crate::theme::NOT_NOW))
+          .disabled_style(Style::new().opacity(crate::theme::NOT_NOW).cursor(CursorIcon::Default))
           .on_click(on_click);
         if let Some(element) = entry.element {
           row = row.ref_element(element);

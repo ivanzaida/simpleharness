@@ -1,6 +1,7 @@
 mod backstage;
 mod camera;
 mod pen;
+mod pointer;
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -37,6 +38,7 @@ pub use self::backstage::{Backstage, PATIENCE, now, time, zone};
 use self::camera::Camera;
 pub use self::camera::png;
 use self::pen::Pen;
+pub use self::pointer::{Control, Pointed};
 use crate::dialogs::Dialog;
 use crate::i18n;
 use crate::keys::Stroke;
