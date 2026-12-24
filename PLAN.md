@@ -4,7 +4,7 @@ Status: plan and design approved on 2026-12-22. Step 1 was built the same day: C
 real account, repaired a file through our tools and could not write any other way. Step 2 was finished on 2026-12-23: all that
 works without the window. With real accounts each of the three used all twenty-one tools, handed work to another one while no window
 was there, and went on where another had been. The screens that the window still lacked were drawn and approved the same day.
-Next is step 3, the window.
+Next is step 3, the window. On 2026-12-24 you agreed to what the first version has: steps 4 and 5 are that.
 
 ## Goal
 
@@ -42,6 +42,8 @@ You pick the agent for each message, and any agent can hand a subtask to another
 | Window and runner | They talk only through messages (IPC), and the runner is abstract, so that one on another computer, over SSH for example, can follow without rewriting the app | you |
 | Closing the window on purpose while something runs | It asks: keep working, or stop everything | you |
 | A whole drive or your own user folder as a project | It asks first and advises you to take another folder; used anyway, its new chats start with Workspace read | you |
+| First version | Free and open source. What still belongs to it are steps 3 to 5, the rest waits | you |
+| Its licence | MIT, as lurq has it. Nothing that we build on stands against it | proposed |
 | Way of working | Three loops: design, single change, module; parallel work in separate worktrees | you |
 
 ## Architecture
@@ -78,9 +80,9 @@ without the other.
   If the start takes longer than a second, the window says so above the message box and dims what needs the runner; you can go on
   writing. If the runner cannot be started, the reason stands there with "Try again", and what you wrote stays. When the app opens
   there is no message box yet, so both stand alone in the middle of the window.
-- **Closing on purpose:** with nothing running, the runner ends too. Otherwise the window lists the chats that wait for you, then those
-  in which an agent works, then those with only a command, and asks: close and keep working, or stop everything and close. The cross
-  leaves the window open. With no window and nothing left to do, the runner ends by itself.
+- **Closing on purpose:** with nothing running, the runner ends too. Otherwise the window lists the chats that wait for you, then
+  those in which an agent works, then those with only a command, and asks: close and keep working, or stop everything and close. The
+  cross leaves the window open. With no window and nothing left to do, the runner ends by itself.
 - **A PDF is read by a program of its own**, `simpleharness-pdf.exe`. It is shipped beside the runner, which starts it for each PDF:
   one can be made so that its reader crashes or fills the memory, and that must not happen to the runner.
 - **One runner** for each person and data folder, however many windows there are. The pipe is open to that person's account only.
@@ -94,8 +96,8 @@ would be the same program there, started by `ssh`, whose input and output carry 
 - The window treats a path as a text from the runner and never opens it. A picture you attach is sent as its bytes.
 - A key typed in the window goes to the runner once, and never back.
 - What the browser has to show is an address that the runner sends and the window opens.
-- What only Windows can do stays in few places of the core: starting programs, replacing files, resolving paths, keeping keys. A runner
-  on Linux needs those written once more, and nothing in the window.
+- What only Windows can do stays in few places of the core: starting programs, replacing files, resolving paths, keeping keys. A
+  runner on Linux needs those written once more, and nothing in the window.
 
 Runners on other computers are not in the first version.
 
@@ -469,13 +471,14 @@ tool of step 4 will use the same one.
    shape should help.
 4. **DeepSeek's thinking mode with tools** has rules of its own for what is sent back. They are built after its documentation, and
    the real model used every tool in one turn of some thirty calls; a task of hours has not been tried.
-5. **Search engines do not want automated browsers, so `web_search` cannot be relied on.** Tried on 2026-12-22: Google answered the first
-   ordinary search of the day and refused all five that came through the finished tool, with the page that wants to know whether a
-   person is there. Bing answered with results about something else, and DuckDuckGo, Brave, Startpage, Mojeek and Ecosia refused or
-   showed a robot check. Google's `robots.txt` excludes its search pages too. We do not disguise the browser and do not get around such
-   a check: `web_search` then says so. Reading a page is not affected. What could stand behind `web_search` instead is open: the search
-   that Claude Code and Codex have themselves, with the account that is signed in, or a search service with a key. The first was tried
-   once with each on 2026-12-22 and gave real results. They stand in the stream of both, so no model has to repeat them.
+5. **Search engines do not want automated browsers, so `web_search` cannot be relied on.** Tried on 2026-12-22: Google answered the
+   first ordinary search of the day and refused all five that came through the finished tool, with the page that wants to know whether
+   a person is there. Bing answered with results about something else, and DuckDuckGo, Brave, Startpage, Mojeek and Ecosia refused or
+   showed a robot check. Google's `robots.txt` excludes its search pages too. We do not disguise the browser and do not get around
+   such a check: `web_search` then says so. Reading a page is not affected. What could stand behind `web_search` instead is open: the
+   search that Claude Code and Codex have themselves, with the account that is signed in, or a search service with a key. The first
+   was tried once with each on 2026-12-22 and gave real results. They stand in the stream of both, so no model has to repeat them. It
+   is what the first version gets, see step 4.
 6. CLI flags change between releases, so each agent gets a test that replays recorded output.
 
 ## How we build it
@@ -519,9 +522,33 @@ Each step is one module or more.
    What the window has to know of the runner stands in `modules/finish-core.md` under "For step 3". The runner itself gets three
    things more: it says when a folder is a whole drive or your user folder, and whether you are signed in to a server, and it stops
    what runs in the chats of a project that you remove.
-4. **Add the other ten tools.** Done when each has been used by all three agents in a real task. With them come the instructions that
-   an MCP server gives for its tools: no agent sees those yet.
-5. **Harden.** Stop kills the whole process tree, ending the runner ends every background task, clear errors for a missing CLI, login or key, replay tests.
+4. **Add what everyday use still lacks.** Done when each of these has been used by all three agents in a real task. What one sees of
+   them is drawn first.
+   - **A message while an agent works.** It waits above the message box, where you can still change it or take it back, and the agent
+     gets it before its next step. One that cannot take it in the middle gets it when its turn has ended.
+   - **A notice of Windows** when an agent is done, has a question or waits for your yes, and you do not have that chat before you. A
+     click on it opens the chat. It comes from the runner, so also when the window is closed.
+   - **`@` in the message box** finds a file or folder of the project and of its trusted folders and puts its path into the message.
+   - **A long chat goes on.** Claude Code and Codex shorten theirs by themselves. For DeepSeek and the other APIs we do it: before the
+     model's limit is reached, it sums up the older part for itself. You still see all of the chat, and a line says where it was
+     shortened. Until then such a turn ends with an error.
+   - **A plan first.** With `present_plan` an agent shows what it wants to do and waits for your yes. In "Workspace read" that yes
+     also lets it begin to write.
+   - **`browser`.** Agents open pages, click, type and take screenshots, with the browser that reads pages for them already. It has
+     none of your sign-ins.
+   - **`web_search`** through the search that Claude Code and Codex have themselves, with an account that is signed in, for risk 5.
+     DeepSeek and the others search with it too.
+   - The instructions that an MCP server gives for its tools: no agent sees those yet.
+5. **Release it.** Done when somebody who has never seen it installs it on a PC with nothing on it, and works with it.
+   - A release build, an installer that needs no administrator, and updates that the app finds itself and installs when you say so.
+   - It has been tried on a PC without Claude Code, Codex, Git or anything else of ours, and says clearly what is missing.
+   - Every new version of Claude Code and Codex is tried with our tests as soon as it is out, for each can stop us (risks 1 and 6).
+     The app says so when it meets one that it was not tried with.
+   - Stop ends the whole tree of programs, and the end of the runner every background task.
+   - What Anthropic and OpenAI ask of a program that starts theirs, looked up on 2026-12-24: theirs is not changed, the person signs
+     in with their own page, every way to sign in that Claude Code has stays open, and nothing is charged for it. Neither their names
+     nor their logos may be part of our name or logo. Showing their logos beside their agents needs their permission.
+   - A readme, the licence, and the licences of all that we build on.
 
 ## Not in the first version
 
@@ -530,6 +557,9 @@ A task list pane (the plan is shown in the chat), a terminal you type in, a pane
 A search in what was said in your chats: it finds them by their name and project only.
 
 Runners on other computers. The window is built for them, see "Window and runner".
+
+Eight tools: `edit_notebook`, `code_info`, `generate_image`, `worktree`, `run_script`, `remember`, `goal` and `schedule`, see
+`docs/tools.md`. Extensions with a window of their own, and control of other programs on your screen.
 
 Workflows: several agents work on one task as a script tells them, as in Claude Code. They are drawn on the page `Workflows` of
 `designs/harness.pen` and described in `docs/workflows.md`. Each task is a workflow of its own with its own progress, also when two
@@ -542,10 +572,10 @@ Parallel comparison, a sandbox for commands.
 
 ## Needed from you
 
-**What stands behind `web_search`.** Google does not let a program search (risk 5), so an agent that wants to is told that it cannot,
-and only pages whose address it knows are left. There are three ways:
+For step 5, and not before:
 
-- The search that Claude Code or Codex have themselves, with the account that is signed in. This is what we propose: no key, a little
-  of that plan is used, and DeepSeek can search with it too.
-- A search service with a key of yours.
-- It stays as it is.
+- **The makers' logos.** Without the permission of Anthropic, OpenAI and DeepSeek the released app shows signs of our own beside the
+  agents.
+- **Where it is published**, and under whose name.
+- **A signature.** Windows warns of a program that nobody has signed. What a certificate costs, and what there is for open source, is
+  looked up before you are asked.

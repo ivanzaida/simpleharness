@@ -15,7 +15,7 @@ use simpleharness_ui::signals::{set, until};
 use tokio::task::spawn_blocking;
 
 use self::queue::{Queue, change};
-use crate::chat::message_box::sent::{RefusedPicture, goes};
+use crate::chat::message_box::sent::{RefusedPicture, forget_refused, goes};
 use crate::chat::picture::bytes::{Bytes, look_up};
 use crate::desk::Desk;
 use crate::known::{Attached, Draft, OpenChat};
@@ -284,9 +284,10 @@ impl Pictures {
       })
     };
     let on_remove = {
-      let pictures = pictures.clone();
+      let (chat, pictures, bytes) = (self.chat.clone(), pictures.clone(), bytes.clone());
       Arc::new(move || {
         pictures.update(|all| *all = all.iter().filter(|one| !is_this(one)).cloned().collect());
+        forget_refused(&chat, &bytes);
       })
     };
     One {
