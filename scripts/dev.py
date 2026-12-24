@@ -46,6 +46,7 @@ WAITING_TESTS = "crates/core/tests/all/main.rs"
 WAITING_AT_ONCE = 16
 COMPUTING_AT_ONCE = max(2, os.cpu_count() // 2)
 DEPS_KEY = "deps.key"
+OF_DEPENDENCIES = (".d", ".rmeta", ".rlib", ".lib", ".exp", ".pdb", ".dll")
 
 
 def git(*args, cwd=None):
@@ -82,7 +83,8 @@ def checkouts():
 
 
 def is_ours(name):
-    return re.match(rf"(lib)?{OWN}[-_.]", name) is not None
+    """The tests of each crate are a program `all`."""
+    return re.match(rf"(lib)?{OWN}[-_.]|all-[0-9a-f]{{16}}\.", name) is not None
 
 
 def share(pairs, link):
@@ -127,10 +129,8 @@ def copy_dependencies(source, to):
     # First: a record exists only once what it records is complete, so a build in the other checkout hands over no half file.
     records = files_under(source / ".fingerprint", to / ".fingerprint")
     share(records, link=False)
-    built = files_under(source / "deps", to / "deps", deeper=False)  # a folder in it is rustc's, and gone in a moment
-    # Only a test of ours is an .exe here, and that is no dependency.
-    tests = {Path(path).stem for path, _ in built if path.endswith(".exe")}
-    built = [pair for pair in built if Path(pair[0]).stem not in tests]
+    # What else is in it, folders too, belongs to a build that goes on there, and can be gone before it is copied.
+    built = [pair for pair in files_under(source / "deps", to / "deps", deeper=False) if pair[0].endswith(OF_DEPENDENCIES)]
     outputs = files_under(source / "build", to / "build")
     share([pair for pair in built if pair[0].endswith(".d")], link=False)
     built = [pair for pair in built if not pair[0].endswith(".d")]
@@ -176,6 +176,8 @@ def take_dependencies(replaces):
     key, stamp = deps_key(ROOT), TARGET / DEPS_KEY
     if has_right_ones(ROOT, key):
         return
+    if stamp.exists():
+        stamp.write_text("")  # cargo can build over what it was written for. Removing it fails while somebody reads it
     others = [path for path in checkouts() if path != ROOT and (path / "target/debug/deps").exists()]
     right = next((path for path in others if has_right_ones(path, key)), None)
     if (DEBUG / "deps").exists() and not (right and replaces):
@@ -197,10 +199,14 @@ def take_dependencies(replaces):
     except OSError as error:
         print(f"seed: nothing could be taken from {source}: {error}")
         return
+    if not DEBUG.exists():
+        print(f"seed: something keeps the dependencies from being moved to target/debug, so cargo builds all of them. They lie in target/{spare.name} until the next command, with what was there before")
+        return
     if not is_free:
         print("seed: something runs or builds in target/debug, so all of it stays, and cargo builds the dependencies that do not fit; `stop` closes the window")
         return
-    stamp.write_text(key if right else "")  # it is not removed, for that fails while somebody reads it
+    if right:
+        stamp.write_text(key)
     print(f"seed: dependencies taken from {source} in {time.time() - began:.1f} s")
 
 
@@ -219,7 +225,7 @@ def seed(replaces=True):
         take_dependencies(replaces)
         seeded = [open(DEBUG / ".cargo-lock", "a")] if DEBUG.exists() else []
         # Also of one that was stopped. What is left when this program ends, the next one removes.
-        if replaced := list(TARGET.glob("debug.*")):
+        if DEBUG.exists() and (replaced := list(TARGET.glob("debug.*"))):
             start(lambda: [remove(each) for each in replaced])
 
 
