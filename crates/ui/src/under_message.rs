@@ -86,7 +86,7 @@ impl PartialEq for Runs {
   }
 }
 
-impl From<UnderMessage> for Element {
+impl From<UnderMessage> for Row {
   fn from(row: UnderMessage) -> Self {
     let UnderMessage {
       id,
@@ -135,7 +135,12 @@ impl From<UnderMessage> for Element {
       .interaction_group(true)
       .justify(at)
       .child(inside)
-      .into()
+  }
+}
+
+impl From<UnderMessage> for Element {
+  fn from(row: UnderMessage) -> Self {
+    Row::from(row).into()
   }
 }
 
@@ -207,10 +212,11 @@ impl Component for When {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let (id, words) = (ctx.props::<WhenProps>().id.clone(), Words::of(ctx));
     let says = Text::new(&words.since(self.since.get()))
+      .id(id)
       .variant(Type::Caption)
       .color(Shade::Soft)
       .nowrap();
-    below(&words.in_full(self.at, &self.clock.zone())).mount(ctx, Row::new().id(id).child(says))
+    below(&words.in_full(self.at, &self.clock.zone())).mount(ctx, says)
   }
 }
 

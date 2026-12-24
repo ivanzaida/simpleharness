@@ -2,9 +2,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lurq::app::ctx::{Ctx, Timeout};
-use lurq::components::Column;
+use lurq::components::{Column, Row};
 use lurq::core::{Memo, Signal};
-use lurq::node::Element;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::signals::set;
@@ -27,7 +26,7 @@ impl Under {
     format!("under-{}", self.head.key)
   }
 
-  pub fn shown(&self, words: &Words, is_pointed: bool) -> Element {
+  pub fn shown(&self, words: &Words, is_pointed: bool) -> Row {
     let text = self.words.as_ref().and_then(|line| match &line.says {
       Says::You { text, .. } | Says::Text(text) => Some(written_out(text)),
       _ => None,
