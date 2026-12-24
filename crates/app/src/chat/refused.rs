@@ -74,7 +74,11 @@ impl Component for Refused {
 
 fn left_out(words: &Words, names: &[String]) -> Arc<str> {
   let (named, others) = names.split_at(names.len().min(NAMED));
-  let named = named.join(", ");
+  let named = named.iter().cloned().reduce(|names, next| {
+    let both = words.t_args("message_box.names", [("names", names), ("next", next)]);
+    both.to_string()
+  });
+  let named = named.unwrap_or_default();
   match others.len() {
     0 => words.t_count_args("message_box.left_out", names.len(), [("names", named)]),
     more => words.t_count_args("message_box.more_left_out", more, [("names", named)]),
