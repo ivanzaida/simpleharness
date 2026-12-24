@@ -335,6 +335,19 @@ What the screens share:
     last text of the reply as the agent wrote it. No row is always there: it fades in while the pointer is on its message or reply,
     or on the row itself, or the focus is in the row, and fades out after that. In the empty space beside your message it does not
     show. It stands in the space between the two, so nothing moves.
+  - The pencil in the row of a message puts its words and pictures back into the message box, which says so and what goes when it is
+    sent: all that came after it stands dimmed until then, and its row stays. The files stay as they are. Sending puts the new
+    message in the place of the old one, and whom you have chosen in the box answers it. Esc in the box, its cross and a second
+    press on the pencil end it: nothing has changed, and what stood in the box before is there again. It waits when you go to
+    another chat, but not for the next start of the window, which knows only what stood in the box before. If another window goes
+    back behind the message, its words come before what stood there. A line above the box says how many of the pictures are no
+    longer kept.
+  - The fork begins a new chat and shows it: under a reply with all up to there and an empty box, under a message with all before it
+    and the message in the box, not sent yet. Under your first message that is only the box. The files are the same for both chats.
+    The new one says where it "Goes on from", and a click on that name opens the other chat, as long as it is there.
+  - While an agent works in the chat or waits for you, its pencils are dimmed: "Stop the agent first". That of the message you are
+    editing already is not, for it ends that. The fork works all the same. A second quick press on either means nothing more, and
+    neither does a second Enter. The pane of a helper has no such rows.
   - While you are at its end it follows what comes. Scrolled up, it stays where you read, and a round button above the message box
     leads back to the end.
   - Your pictures stand above your message, a tool's below its line. A step that brought a picture stands alone and is open; its line

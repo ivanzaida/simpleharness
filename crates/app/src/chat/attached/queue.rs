@@ -2,20 +2,22 @@ use std::collections::VecDeque;
 
 use lurq::core::Signal;
 
-use crate::known::OpenChat;
+use crate::known::{Draft, OpenChat};
 use crate::story::Key;
 
-/// All that is attached is read at the same time, but comes into the draft in the order in which it was attached.
+/// All that is attached is read at the same time, but comes into its draft in the order in which it was attached.
 #[derive(Default)]
 pub struct Queue {
   next: u64,
   read: VecDeque<Reading>,
   message: Message,
+  sent: Option<Draft>,
 }
 
 struct Reading {
   number: u64,
   pictures: usize,
+  draft: Draft,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -35,32 +37,54 @@ impl Queue {
     chat.own(Key::Entry(0))
   }
 
-  pub fn joins(&mut self, pictures: usize) -> u64 {
+  pub fn joins(&mut self, pictures: usize, draft: Draft) -> u64 {
     self.next += 1;
     self.read.push_back(Reading {
       number: self.next,
       pictures,
+      draft,
     });
     self.next
   }
 
+  /// `None` if nobody wants it any more.
+  pub fn draft_of(&self, number: u64) -> Option<Draft> {
+    let own = self.read.iter().find(|reading| reading.number == number);
+    own.map(|own| own.draft.clone())
+  }
+
   pub fn is_next(&self, number: u64) -> bool {
-    self.message != Message::OnItsWay && self.read.front().is_some_and(|first| first.number == number)
+    let Some(draft) = self.draft_of(number) else {
+      return true;
+    };
+    let first = self.read.iter().find(|reading| reading.draft == draft);
+    self.message != Message::OnItsWay && first.is_some_and(|first| first.number == number)
   }
 
   /// Tells whether the message goes now, and so does `sends`.
-  pub fn leaves(&mut self) -> bool {
-    self.read.pop_front();
+  pub fn leaves(&mut self, number: u64) -> bool {
+    self.read.retain(|reading| reading.number != number);
     self.goes()
   }
 
-  pub fn sends(&mut self) -> bool {
+  pub fn forgets(&mut self, draft: &Draft) {
+    self.read.retain(|reading| reading.draft != *draft);
+  }
+
+  pub fn moves(&mut self, from: &Draft, to: &Draft) {
+    let own = self.read.iter_mut().filter(|reading| reading.draft == *from);
+    own.for_each(|reading| reading.draft = to.clone());
+  }
+
+  pub fn sends(&mut self, draft: Draft) -> bool {
     self.message = Message::Waits;
+    self.sent = Some(draft);
     self.goes()
   }
 
   fn goes(&mut self) -> bool {
-    let goes = self.message == Message::Waits && self.read.is_empty();
+    let is_awaited = |reading: &Reading| Some(&reading.draft) == self.sent.as_ref();
+    let goes = self.message == Message::Waits && !self.read.iter().any(is_awaited);
     if goes {
       self.message = Message::OnItsWay;
     }
@@ -85,10 +109,11 @@ impl Queue {
   }
 
   /// Without those of the next message.
-  pub fn awaited(&self) -> usize {
+  pub fn awaited(&self, draft: &Draft) -> usize {
+    let own = self.read.iter().filter(|reading| reading.draft == *draft);
     match self.message {
       Message::OnItsWay => 0,
-      _ => self.read.iter().map(|reading| reading.pictures).sum(),
+      _ => own.map(|reading| reading.pictures).sum(),
     }
   }
 }
