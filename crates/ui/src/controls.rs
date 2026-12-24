@@ -13,7 +13,7 @@ use lurq::layout::scrollbar::ScrollBarStyle;
 use lurq::layout::text_style::TextStyle;
 use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
-use lurq::node::{Element, Outline};
+use lurq::node::{CursorIcon, Element, Outline};
 use lurq::ui::{
   Button, ButtonSize, ButtonVariant, Field, FieldControl, Icon, Input, InputPart, InputSize, PasswordInput, Recipe,
   SegmentedControl, Switch, Textarea, Tooltip,
@@ -305,6 +305,7 @@ impl Component for RenameField {
       .controller(self.field.clone())
       .select_on_focus(true)
       .text_style(text)
+      .cursor(CursorIcon::Text)
       .width(ALL)
       .height(height::PANE_BUTTON)
       .padding_horizontal(Space::Xs)

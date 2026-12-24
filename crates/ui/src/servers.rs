@@ -190,6 +190,7 @@ impl Server {
       .ref_element(self.controls.clone())
       .spacing(Space::Md)
       .align_items(Alignment::Center)
+      .cursor(CursorIcon::Default)
       .on_click(|event: MouseEvent| event.stop_propagation())
       .with_children(helps)
       .child(turns);
