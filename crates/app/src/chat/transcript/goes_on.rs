@@ -2,12 +2,15 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
+use lurq::components::Column;
 use lurq::core::Memo;
 use lurq::node::Element;
 use simpleharness_link::chat::ChatId;
 use simpleharness_ui::chat::goes_on_from;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::theme::Space;
 
+use super::ALL;
 use crate::desk::Desk;
 use crate::place::Place;
 use crate::story::Key;
@@ -50,6 +53,7 @@ impl Component for GoesOn {
       title if title.is_empty() => Words::of(ctx).t("words.new_chat"),
       title => title.into(),
     };
-    goes_on_from(ctx, &format!("goes-on-{key}"), &name, on_open)
+    let line = goes_on_from(ctx, &format!("goes-on-{key}"), &name, on_open);
+    Column::new().width(ALL).padding_top(Space::Sm).child(line)
   }
 }

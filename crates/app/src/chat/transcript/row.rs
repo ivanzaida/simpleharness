@@ -82,13 +82,8 @@ pub fn about(says: &Says) -> f32 {
     }
     Says::Task(text) => rows(text) + 2.0 * Space::Md.px(),
     Says::Text(text) => rows(text),
-    Says::Agent { .. }
-    | Says::Step(_)
-    | Says::Plan(_)
-    | Says::Answers(_)
-    | Says::Unanswered(_)
-    | Says::End(_)
-    | Says::GoesOnFrom { .. } => ROW,
+    Says::Agent { .. } | Says::Step(_) | Says::Plan(_) | Says::Answers(_) | Says::Unanswered(_) | Says::End(_) => ROW,
+    Says::GoesOnFrom { .. } => ROW + Space::Sm.px(),
   }
 }
 
