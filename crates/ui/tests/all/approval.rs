@@ -5,7 +5,7 @@ use lurq::app::events::MouseEvent;
 use lurq::components::Column;
 use lurq::core::Signal;
 use simpleharness_link::changes::Lines;
-use simpleharness_ui::approval::{About, Approval, Listed, Offer, Press, Want};
+use simpleharness_ui::approval::{About, Approval, Listed, Offer, Press, Want, When};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
 
@@ -109,7 +109,7 @@ fn row(size: (u32, u32), wants: impl Into<Arc<[Want]>>) -> Shown {
     asked_by: None,
     wants: wants.into(),
     offers: [offer("Allow this command in this chat")].into(),
-    can_be_allowed: true,
+    can_be_allowed: When::Now,
     can_be_answered: true,
     answering: None,
     refused: None,
@@ -547,13 +547,13 @@ fn approval_leaves_the_focus_on_its_button_for_the_next_one() {
   shown.change(|asks| asks.answering = Some(Press::Allow));
   assert_eq!(shown.screen.focus().as_deref(), Some("asks-allow"));
   shown.change(|asks| {
-    (asks.answering, asks.can_be_allowed) = (None, false);
+    (asks.answering, asks.can_be_allowed) = (None, When::NotYet);
     (asks.number, asks.wants) = (2, [edit("csv.rs")].into());
   });
   assert_eq!(shown.screen.focus().as_deref(), Some("asks-allow"));
   shown.is_seen();
   shown.takes(|screen| screen.key("Enter"), &[]);
-  shown.change(|asks| asks.can_be_allowed = true);
+  shown.change(|asks| asks.can_be_allowed = When::Now);
   shown.is_seen();
   shown.takes(|screen| screen.key("Enter"), &[(2, Press::Allow)]);
 }
@@ -590,7 +590,7 @@ fn approval_leaves_the_focus_where_it_is_when_the_answer_is_refused() {
   refused(&mut shown);
   shown.takes(|screen| screen.key("Enter"), &[]);
   assert!(shown.screen.is_there("asks-once"));
-  shown.change(|asks| asks.can_be_allowed = false);
+  shown.change(|asks| asks.can_be_allowed = When::NotYet);
   assert!(
     !shown.screen.is_there("asks-once"),
     "nothing in it can be taken any more"
@@ -601,7 +601,7 @@ fn approval_leaves_the_focus_where_it_is_when_the_answer_is_refused() {
 #[test]
 fn approval_leaves_the_focus_alone_when_a_dimmed_button_is_pressed() {
   let mut shown = row((760, 900), [edit("csv.rs")]);
-  shown.change(|asks| asks.can_be_allowed = false);
+  shown.change(|asks| asks.can_be_allowed = When::NotYet);
   shown.is_seen();
   shown.screen.click("other");
   for part in ["asks-allow", "asks-offers"] {
@@ -772,7 +772,7 @@ fn approval_is_not_allowed_with_a_press_that_began_before() {
         asked_by: None,
         wants: [code("Run", "ls")].into(),
         offers: Arc::new([]),
-        can_be_allowed: true,
+        can_be_allowed: When::Now,
         can_be_answered: true,
         answering: None,
         refused: None,
@@ -802,17 +802,74 @@ fn approval_is_not_allowed_with_a_press_that_began_before() {
 #[test]
 fn approval_waits_until_it_can_be_allowed() {
   let mut shown = row((760, 900), [edit("csv.rs")]);
-  shown.change(|asks| asks.can_be_allowed = false);
+  shown.change(|asks| asks.can_be_allowed = When::NotYet);
   shown.is_seen();
   shown.takes(|screen| screen.click("asks-allow"), &[]);
   shown.takes(|screen| screen.click("asks-offers"), &[]);
   assert!(!shown.screen.is_there("asks-once"));
   shown.takes(|screen| screen.key("Ctrl+Enter"), &[]);
   shown.takes(|screen| screen.click("asks-deny"), &[(1, Press::Deny)]);
-  shown.change(|asks| asks.can_be_allowed = true);
+  shown.change(|asks| asks.can_be_allowed = When::Now);
   shown.takes(|screen| screen.click("asks-allow"), &[]);
   shown.is_seen();
   shown.takes(|screen| screen.click("asks-allow"), &[(1, Press::Allow)]);
+}
+
+#[test]
+fn approval_leads_to_a_change_that_has_to_be_seen_first() {
+  let mut shown = row((760, 900), [code("Run", "ls"), edit("csv.rs"), edit("rows.rs")]);
+  let opens = [(1, Press::Link { want: 1 })];
+  shown.change(|asks| asks.can_be_allowed = When::OnceSeen);
+  shown.is_seen();
+  assert_eq!(
+    shown.screen.text("asks-body"),
+    "Run ls Edit csv.rs Show the change Edit rows.rs"
+  );
+  shown.screen.picture("approval-unseen");
+  shown.takes(|screen| screen.click("asks-allow"), &[]);
+  shown.takes(|screen| screen.click("asks-offers"), &[]);
+  assert!(!shown.screen.is_there("asks-once"));
+  shown.takes(|screen| screen.key("Ctrl+Enter"), &opens);
+  shown.takes(|screen| screen.click("asks-show"), &opens);
+
+  shown.change(|asks| asks.can_be_allowed = When::NotYet);
+  assert!(!shown.screen.is_there("asks-show"));
+  assert_eq!(shown.screen.focus().as_deref(), Some("asks-link-1"));
+  shown.takes(|screen| screen.key("Ctrl+Enter"), &[]);
+  shown.change(|asks| asks.can_be_allowed = When::Now);
+  shown.takes(|screen| screen.key("Ctrl+Enter"), &[]);
+  shown.takes(|screen| screen.click("asks-allow"), &[]);
+  shown.is_seen();
+  shown.takes(|screen| screen.key("Ctrl+Enter"), &[(1, Press::Allow)]);
+
+  shown.change(|asks| (asks.can_be_allowed, asks.answering) = (When::OnceSeen, Some(Press::Allow)));
+  shown.takes(|screen| screen.key("Ctrl+Enter"), &[]);
+}
+
+#[test]
+fn approval_says_why_a_change_cannot_be_allowed_before_it_is_seen() {
+  const LOOK_FIRST: &str = "Look at the change before you allow it";
+  let mut shown = row((760, 900), [edit("csv.rs")]);
+  let rests_on = |shown: &mut Shown, part: &str| {
+    shown.screen.hover("other");
+    shown.screen.wait(Duration::from_secs(1));
+    shown.screen.hover(part);
+    shown.screen.wait(Duration::from_secs(1));
+    [LOOK_FIRST, "What else to allow"].map(|says| shown.screen.shows(says))
+  };
+  assert_eq!(rests_on(&mut shown, "asks-allow"), [false, false]);
+  assert_eq!(rests_on(&mut shown, "asks-offers"), [false, true]);
+  shown.change(|asks| asks.can_be_allowed = When::OnceSeen);
+  for part in ["asks-allow", "asks-offers"] {
+    assert_eq!(rests_on(&mut shown, part), [true, false], "{part}");
+  }
+  shown.screen.picture("approval-unseen-tip");
+  shown.screen.hover("other");
+  while shown.screen.focus().as_deref() != Some("asks-allow") {
+    shown.screen.key("Tab");
+  }
+  shown.screen.wait(Duration::from_secs(1));
+  assert!(shown.screen.shows(LOOK_FIRST));
 }
 
 #[test]

@@ -117,7 +117,8 @@ fn withdrawn(screen: &mut Screen<'_>, question: u64) {
 }
 
 fn says(screen: &mut Screen<'_>, approval: Approval) -> String {
-  marked(screen, approval).replace("[]", "").replace("  Enter", " Enter")
+  let says = marked(screen, approval).replace(" Show the change", "");
+  says.replace("[]", "").replace("  Enter", " Enter")
 }
 
 /// With `[]` where something stands in the text, such as the Enter. What it says follows after the text.
@@ -315,7 +316,7 @@ fn approvals_lead_to_the_change_wherever_a_language_names_the_files() {
   let question = asked(&mut screen, edit([file("src/a.rs"), file("src/b.rs")]));
   screen.desk.side.close(&Pane::Proposed { question });
   screen.settle();
-  assert_eq!(screen.text("approval-body"), "2 Dateien ändern");
+  assert_eq!(screen.text("approval-body"), "2 Dateien ändern Show the change");
   assert_eq!(screen.text("approval-link-0"), "2 Dateien");
   screen.click("approval-link-0");
   screen.settle();
@@ -631,6 +632,41 @@ fn approvals_open_the_change_again_with_its_question() {
 }
 
 #[test]
+fn approvals_show_a_change_again_before_it_can_be_allowed() {
+  let stage = Stage::with(scene::world_with(scene::csv_edit_asked()));
+  let mut screen = opened(&stage);
+  let is_compared = |screen: &Screen<'_>| screen.desk.side.shown().get_untracked().is_some();
+  screen.until("the change is compared", |screen| is_compared(screen));
+  assert_eq!(screen.text("approval-body"), "Edit csv.rs +1 −1");
+  for opens in ["the button", "Ctrl+Enter"] {
+    is_seen(&mut screen);
+    screen.click("close-proposed");
+    screen.settle();
+    assert_eq!(screen.text("approval-body"), "Edit csv.rs Show the change");
+    is_seen(&mut screen);
+    match opens {
+      "the button" => screen.click("approval-show"),
+      _ => screen.key(opens),
+    }
+    screen.key("Ctrl+Enter");
+    screen.until("the change is compared again", |screen| is_compared(screen));
+    assert!(screen.is_there("close-proposed"), "{opens}");
+    assert_eq!(screen.text("approval-body"), "Edit csv.rs +1 −1");
+    screen.key("Ctrl+Enter");
+    screen.click("approval-allow");
+    screen.settle();
+    assert_eq!(answers(&stage), [], "{opens}");
+  }
+  is_seen(&mut screen);
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  let [(_, answer)] = &answers(&stage)[..] else {
+    panic!("it is allowed once")
+  };
+  assert_eq!(*answer, ONCE);
+}
+
+#[test]
 fn approvals_open_a_change_only_when_it_is_its_turn() {
   let stage = stage();
   let mut screen = opened(&stage);
@@ -709,10 +745,7 @@ fn approvals_offer_what_the_runner_offers() {
       assert!(screen.text("approval-once").starts_with("Allow once"));
       assert_eq!(screen.shows("Commands aren’t sandboxed."), is_command);
       assert_eq!(screen.shows(still_asks), changes_files);
-      assert_eq!(
-        screen.shows("A patch adds, changes, moves and deletes files."),
-        patches
-      );
+      assert_eq!(screen.shows("A patch adds, changes, moves and deletes files."), patches);
       let shown = (0..).map(|at| format!("approval-offer-{at}"));
       let shown = shown.take_while(|offer| screen.is_there(offer));
       let shown: Vec<_> = shown.map(|offer| screen.text(&offer)).collect();

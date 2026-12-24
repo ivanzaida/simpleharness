@@ -19,7 +19,9 @@ use simpleharness_link::turn::{Ended, HelperNews, Step, ToolCall};
 use simpleharness_link::visible::name_written_out;
 
 use crate::support::conversation::{Conversation, helper, who};
-use crate::support::scene::{self, CSV, FERRY_TIMES, Far, PHOTO_SORTER, ROUTES, asked, claude, csv, csv_edit_asked, csv_server_runs};
+use crate::support::scene::{
+  self, CSV, FERRY_TIMES, Far, PHOTO_SORTER, ROUTES, asked, claude, csv, csv_edit_asked, csv_server_runs,
+};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
 
