@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::MouseEvent;
 use lurq::components::{Column, Row, Text};
 use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
@@ -16,6 +15,7 @@ use super::{ALL, FIRST, OnPress, Press};
 use crate::accounts::Becomes;
 use crate::controls::focus;
 use crate::i18n::Words;
+use crate::keys::Keys;
 use crate::pane::in_one_line;
 use crate::rows::{badge, card, card_heading, folding, help, row};
 use crate::theme::{Shade, Space, Type};
@@ -80,14 +80,15 @@ impl Component for ServersCard {
     let rows = rows
       .map(|row| Element::component_keyed::<ServerRow>(row.server.name.clone(), row))
       .collect();
-    let words = Words::of(ctx);
+    let (words, keys) = (Words::of(ctx), Keys::of(ctx));
+    let opens = keys.presses().once("servers", move || on_press(Press::Servers));
     let heading = card_heading(&words.t("common.mcp_servers"))
       .id("servers")
       .opens()
-      .on_click(move |_| on_press(Press::Servers));
+      .on_click(opens);
     card()
       .child(heading)
-      .child(folding(&words, "more-servers", &is_open, FIRST, rows))
+      .child(folding(ctx, "more-servers", &is_open, FIRST, rows))
   }
 }
 
@@ -126,35 +127,37 @@ impl Component for ServerRow {
     self.helps.hands_on_the_focus(ctx, now, &self.row);
     let marked = |button: Button| Row::new().ref_element(self.helps.at.clone()).child(button);
     let name = &server.name;
-    let presses = |press: Press| {
+    let keys = Keys::of(ctx);
+    let once = |id: String, press: Press| {
       let on_press = on_press.clone();
-      move |_: MouseEvent| on_press(press.clone())
+      keys.presses().once(&id, move || on_press(press.clone()))
     };
+    let id = |what: &str| format!("{what}-{name}");
     let shown = in_one_line(name);
     let line = row(&shown)
-      .id(format!("server-{name}"))
+      .id(id("server"))
       .leading(badge(&shown))
-      .on_click(presses(Press::Servers));
+      .on_click(once(id("server"), Press::Servers));
     let (line, says) = match &server.state {
       ServerState::Works => (line, None),
       ServerState::Connects => (line.running(true), None),
       ServerState::NeedsSignIn { why } => {
         let sign_in = helps(&words.t("common.sign_in"), Shade::Attention)
-          .id(format!("sign-in-{name}"))
-          .on_click(presses(Press::SignIn(name.clone())));
+          .id(id("sign-in"))
+          .on_click(once(id("sign-in"), Press::SignIn(name.clone())));
         (line.help(marked(sign_in)), why.clone())
       }
       ServerState::WaitsForBrowser => {
         let cancel = helps(&words.t("common.cancel"), Shade::Soft)
-          .id(format!("cancel-{name}"))
-          .on_click(presses(Press::Cancel(name.clone())));
+          .id(id("cancel"))
+          .on_click(once(id("cancel"), Press::Cancel(name.clone())));
         let says = words.t("common.waiting_for_browser");
         (line.running(true).help(marked(cancel)), Some(says))
       }
       ServerState::Failed { why } => {
         let reconnect = helps(&words.t("common.reconnect"), Shade::Attention)
-          .id(format!("reconnect-{name}"))
-          .on_click(presses(Press::Reconnect(name.clone())));
+          .id(id("reconnect"))
+          .on_click(once(id("reconnect"), Press::Reconnect(name.clone())));
         (line.help(marked(reconnect)), why.clone())
       }
     };

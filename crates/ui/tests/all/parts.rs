@@ -18,7 +18,9 @@ use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::Image;
 use simpleharness_ui::chat::{begins, byline, changes_line, to_the_end, your_message};
 use simpleharness_ui::controls::quiet;
+use simpleharness_ui::dialogs::{Dialogs, Own};
 use simpleharness_ui::i18n::{self, Words};
+use simpleharness_ui::keys::Keys;
 use simpleharness_ui::notice::{failed, refused, stopped, working};
 use simpleharness_ui::picture::{Attached, Controls, Got, OpenPicture, Picture, Whose};
 use simpleharness_ui::plan::{self, Fold, PlanState, PlanStep, fold};
@@ -1490,7 +1492,8 @@ struct Alone;
 impl Component for Alone {
   type Props = Picture;
 
-  fn create(_: &mut Ctx) -> Self {
+  fn create(ctx: &mut Ctx) -> Self {
+    ctx.provide(Keys::new(Dialogs::<Own>::default(), Signal::new(true)));
     Self
   }
 

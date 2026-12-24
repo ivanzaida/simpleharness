@@ -33,6 +33,7 @@ impl<D: Dialog> Around<D> {
   /// with whatever happens to the window.
   pub fn provide(&self, ctx: &mut Ctx) {
     let window = ctx.window();
+    self.keys.presses().go_by(&self.clock);
     ctx.provide(self.clock.clone());
     ctx.provide(self.keys.clone());
     ctx.provide(self.dialogs.clone());

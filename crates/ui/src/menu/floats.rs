@@ -5,9 +5,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Placement};
 use lurq::app::events::{KeyboardEvent, MouseButton, MouseEvent};
-use lurq::components::{Column, Popup};
+use lurq::components::{Column, Popup, Row};
 use lurq::core::{ElementRef, RectObserver, Signal};
 use lurq::layout::Alignment;
+use lurq::node::dimension::Dimension;
 use lurq::node::{Element, FocusGroup, HitTestBehavior};
 use lurq::ui::{self, MenuEntry, MenuPart, SubmenuOpen};
 
@@ -17,6 +18,7 @@ use crate::menu::Line;
 use crate::signals::set;
 use crate::theme::{Space, height};
 
+const ALL: Dimension = Dimension::Pct(100.0);
 const GAP: f32 = Space::Xs.px();
 const MARGIN: f32 = Space::Sm.px();
 const SEPARATOR: f32 = 2.0 * Space::Xs.px() + DIVIDER;
@@ -220,6 +222,7 @@ impl Menu {
         },
         Part::Opens(item, second) => {
           takes += height::ROW;
+          second.handle.stands_in(self.handle.and_around());
           let second = second.over(room);
           line(item.quiet().submenu(second).into())
         }
@@ -256,7 +259,7 @@ impl Menu {
   }
 
   fn over(self, room: f32) -> ui::Menu {
-    let button = &self.handle.button;
+    let (handle, button) = (self.handle.clone(), &self.handle.button);
     let room = match button.is_attached() {
       true => beside(button, GAP, room + 2.0 * MARGIN),
       false => room,
@@ -269,6 +272,13 @@ impl Menu {
       // lurq moves it by what lies between the line and the edge of the menu that the line is in.
       .offset(0.0)
       .cross_offset(Space::Sm)
+      // lurq gives a second menu no handler of its own. Lying over its lines this hears each press on them, and so do they.
+      .child(
+        Row::new()
+          .absolute_position(0.0, 0.0)
+          .size(ALL, ALL)
+          .on_mouse_down(move |event: MouseEvent| handle.keys.pressed(&event, &handle.and_around())),
+      )
   }
 }
 
