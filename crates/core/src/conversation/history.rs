@@ -154,6 +154,7 @@ impl History {
           ..Item::new(PERSON.into(), text, Kind::Words)
         });
       }
+      What::SaidMeanwhile(text) => self.push(PERSON.into(), text, Kind::Words),
       What::Begun(begun) => {
         self.is_own_turn = begun.agent == self.name && begun.account == self.account;
         self.others |= !self.is_own_turn;

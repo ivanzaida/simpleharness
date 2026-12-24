@@ -61,7 +61,9 @@ fn shown(screen: &Screen<'_>) -> OpenChat {
 
 fn said(stage: &Stage) -> Vec<(ChatId, Message, With)> {
   stage.asked(|ask| match ask {
-    Ask::Say { chat, message, with } => Some((*chat, message.clone(), with.clone())),
+    Ask::Say {
+      chat, message, with, ..
+    } => Some((*chat, message.clone(), with.clone())),
     _ => None,
   })
 }

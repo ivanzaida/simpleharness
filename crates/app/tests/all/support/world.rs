@@ -169,7 +169,9 @@ impl World {
         self.chats.retain(|other| other.listed.id != *chat);
       }
 
-      Ask::Say { chat, message, with } => {
+      Ask::Say {
+        chat, message, with, ..
+      } => {
         if seen(&message.text).all(char::is_whitespace) && message.images.is_empty() {
           return refused("There is nothing in this message. Write something or add a picture.");
         }
@@ -245,7 +247,13 @@ impl World {
       | Ask::CancelSignInToServer(_)
       | Ask::SignOutOfServer(_) => unreachable!("the runner does this itself"),
 
-      Ask::Usage { .. } | Ask::SayInstead { .. } | Ask::GoBack { .. } | Ask::BeginFrom { .. } => {
+      Ask::Usage { .. }
+      | Ask::TakeOut { .. }
+      | Ask::PutBack { .. }
+      | Ask::SendNow { .. }
+      | Ask::SayInstead { .. }
+      | Ask::GoBack { .. }
+      | Ask::BeginFrom { .. } => {
         unreachable!("no window asks for this yet")
       }
     }

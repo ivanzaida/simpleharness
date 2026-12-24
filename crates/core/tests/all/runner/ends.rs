@@ -475,6 +475,7 @@ fn runner_takes_a_picture_and_gives_it_back() {
         images,
       },
       with: with(&account),
+      place: None,
     };
     for nothing in ["", " \n\t "] {
       is_a_sentence(&screen.refused(sent(nothing, Vec::new())).await);
