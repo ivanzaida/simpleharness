@@ -334,7 +334,7 @@ async fn conversation_goes_back_several_times_and_everybody_ends_with_the_same()
     while has != left {
       match in_time(watch.next()).await.unwrap() {
         Next::Back(to) => has.retain(|entry| entry.number <= to),
-        Next::Entries(entries) => has.extend(entries),
+        Next::Entries(entries) | Next::Waiting { entries, .. } => has.extend(entries),
       }
     }
   }

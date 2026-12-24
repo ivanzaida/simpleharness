@@ -40,6 +40,7 @@ fn shows(chat: ChatId, account: &str, text: &str, images: Vec<Image>) -> Ask {
       images,
     },
     with: with(account),
+    place: None,
   }
 }
 
