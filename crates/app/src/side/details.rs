@@ -1,25 +1,140 @@
+mod context;
+mod environment;
+mod servers;
+mod work;
+
+use std::sync::Arc;
+
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
+use lurq::core::Signal;
 use lurq::node::Element;
+use simpleharness_ui::details::{OnPress, Press, column};
+use simpleharness_ui::i18n::Words;
 
-use crate::known::OpenChat;
+use self::context::ContextOfChat;
+use self::environment::EnvironmentOfChat;
+use self::servers::{HelpedServers, ServersOfChat};
+use self::work::{ChangesOfChat, HelpersOfChat, TasksOfChat};
+use crate::desk::Desk;
+use crate::known::{OpenChat, SignInTo};
+use crate::place::{Page, Pane, Place};
+use crate::story::Key;
 
 #[derive(Clone, PartialEq)]
 pub struct DetailsProps {
   pub chat: OpenChat,
 }
 
-pub struct Details;
+pub struct Details {
+  on_press: OnPress,
+}
 
 impl Component for Details {
   type Props = DetailsProps;
 
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    let (desk, words) = (Desk::of(ctx), Words::of(ctx));
+    let chat = ctx.props::<DetailsProps>().chat.clone();
+    Self {
+      on_press: Arc::new(move |press| does(&desk, &words, &chat, press)),
+    }
   }
 
-  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new()
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let card = CardProps {
+      chat: ctx.props::<DetailsProps>().chat.clone(),
+      on_press: self.on_press.clone(),
+    };
+    column([
+      ctx.mount_keyed::<EnvironmentOfChat>("environment", card.clone()),
+      ctx.mount_keyed::<ChangesOfChat>("changes", card.clone()),
+      ctx.mount_keyed::<ContextOfChat>("context", card.clone()),
+      ctx.mount_keyed::<HelpersOfChat>("helpers", card.clone()),
+      ctx.mount_keyed::<TasksOfChat>("tasks", card.clone()),
+      ctx.mount_keyed::<ServersOfChat>("servers", card),
+    ])
+  }
+}
+
+#[derive(Clone)]
+pub struct CardProps {
+  chat: OpenChat,
+  on_press: OnPress,
+}
+
+impl PartialEq for CardProps {
+  fn eq(&self, other: &Self) -> bool {
+    self.chat == other.chat && Arc::ptr_eq(&self.on_press, &other.on_press)
+  }
+}
+
+/// lurq leaves neither room nor a gap for what is placed over a column.
+fn no_card() -> Element {
+  Column::new().absolute_position(0.0, 0.0).into()
+}
+
+fn card_if_any(card: Option<impl Into<Element>>) -> Element {
+  card.map_or_else(no_card, Into::into)
+}
+
+/// A pane takes the place of the cards, and after it they are to be as they were.
+#[derive(Clone)]
+struct Kept {
+  shows_all_agents: Signal<bool>,
+  shows_all_helpers: Signal<bool>,
+  shows_all_tasks: Signal<bool>,
+  shows_all_servers: Signal<bool>,
+  helped: HelpedServers,
+}
+
+impl Default for Kept {
+  fn default() -> Self {
+    let folded = || Signal::new(false);
+    Self {
+      shows_all_agents: folded(),
+      shows_all_helpers: folded(),
+      shows_all_tasks: folded(),
+      shows_all_servers: folded(),
+      helped: HelpedServers::default(),
+    }
+  }
+}
+
+impl Kept {
+  fn with(chat: &OpenChat) -> Self {
+    chat.own::<Self>(Key::Entry(0)).get_untracked()
+  }
+}
+
+fn does(desk: &Desk, words: &Words, chat: &OpenChat, press: Press) {
+  match press {
+    Press::Project => {
+      let settings = desk.known.settings().get_untracked();
+      let folder = chat.project.get_untracked();
+      // It can have been removed since, and then it has no page.
+      if let Some(folder) = folder.filter(|folder| settings.project(folder).is_some()) {
+        desk.places.go(Place::Settings(Page::Project(folder)));
+      }
+    }
+    Press::Instructions => {
+      let around = chat.surroundings.get_untracked();
+      if let Some(path) = around.and_then(|around| around.instructions.first().cloned()) {
+        desk.side.open(Pane::File { path });
+      }
+    }
+    Press::AddInstructions => {
+      environment::asks_for_instructions(desk, chat, words.t("details.request_for_instructions"));
+    }
+    Press::Changes => desk.side.open(Pane::Changes { file: None }),
+    Press::Helpers => desk.side.open(Pane::Helpers { helper: None }),
+    Press::Helper(number) => desk.side.open(Pane::Helpers { helper: Some(number) }),
+    Press::Tasks => desk.side.open(Pane::Tasks { task: None }),
+    Press::Task(id) => desk.side.open(Pane::Tasks { task: Some(id) }),
+    Press::Servers => desk.places.go(Place::Settings(Page::Servers)),
+    Press::SignIn(name) => Kept::with(chat).helped.signs_in(desk, &name),
+    Press::Reconnect(name) => Kept::with(chat).helped.reconnects(desk, name),
+    Press::Cancel(name) => desk.known.cancel(&SignInTo::Server(name.to_string())),
   }
 }
