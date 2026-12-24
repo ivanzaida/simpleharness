@@ -4,7 +4,7 @@ mod works;
 use std::sync::Arc;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::Ctx;
+use lurq::app::ctx::{Ctx, FocusHandle};
 use lurq::components::Column;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
@@ -15,6 +15,7 @@ use simpleharness_ui::theme::Space;
 pub use self::following::{Following, Got};
 use self::works::Works;
 use crate::desk::Desk;
+use crate::frame::room::focus::way_in;
 use crate::known::OpenChat;
 use crate::place::{OpenPane, Pane};
 use crate::side::changes::{Changes, Proposed};
@@ -29,19 +30,23 @@ pub struct PanesProps {
 
 pub struct Panes {
   desk: Desk,
+  focus: FocusHandle,
 }
 
 impl Component for Panes {
   type Props = PanesProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    Self { desk: Desk::of(ctx) }
+    Self {
+      desk: Desk::of(ctx),
+      focus: ctx.focus_handle(),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let chat = ctx.props::<PanesProps>().chat.clone();
     let side = &self.desk.side;
-    let (panes, is_large) = (side.panes().get(), side.large().get());
+    let (panes, is_large, led) = (side.panes().get(), side.large().get(), side.led().get());
     let panes = panes.iter().map(|open| {
       let props = OnePaneProps {
         chat: chat.clone(),
@@ -58,11 +63,13 @@ impl Component for Panes {
         Pane::Helpers { .. } => ctx.mount_keyed::<Works>("helpers", props),
         Pane::Tasks { .. } => ctx.mount_keyed::<Works>("tasks", props),
       };
+      let is_led_into = led.as_ref().is_some_and(|led| led.into.is_like(&open.pane));
       Column::new()
         .key(named(&open.pane))
         .width(ALL)
         .flex(1.0)
         .min_height(0.0)
+        .with_children(is_led_into.then(|| way_in(side.way_in(), &self.focus)))
         .child(pane)
     });
     // In a row it takes only its share, and leaves the rest to the chat.
