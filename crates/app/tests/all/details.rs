@@ -1,6 +1,8 @@
+use simpleharness_ui::presses::DOUBLE;
 use std::sync::Arc;
 use std::time::Duration;
 
+use lurq::app::events::MouseButton;
 use lurq::components::{Column, Row};
 use lurq::node::Element;
 use simpleharness::desk::Desk;
@@ -598,9 +600,14 @@ fn details_sign_in_to_a_server() {
   assert_eq!(screen.desk.places.now().get_untracked(), Place::Chat(CSV));
 
   screen.click("cancel-Figma");
+  screen.settle();
+  assert!(screen.is_there("cancel-Figma"), "a double click is one press");
+  screen.wait(DOUBLE);
+  screen.click("cancel-Figma");
   screen.awaits_id("sign-in-Figma");
   assert!(!screen.is_there("server-Figma-says"));
 
+  screen.wait(DOUBLE);
   screen.click("sign-in-Figma");
   screen.awaits_id("cancel-Figma");
   stage.sign_in_fails(&figma, "`Figma` did not let you in.");
@@ -636,9 +643,17 @@ fn details_reconnect_a_server() {
   );
 
   let held = stage.holds(is_reconnect);
+  let (x, y) = screen.bounds("reconnect-Postgres").center();
   screen.click("reconnect-Postgres");
   screen.until("it is on its way", |screen| !screen.is_there("reconnect-Postgres"));
   assert_eq!(says(&screen, "server-Postgres"), "P Postgres");
+  screen.click_at(x, y, MouseButton::Left, 1);
+  screen.settle();
+  assert_eq!(
+    screen.desk.places.now().get_untracked(),
+    Place::Chat(CSV),
+    "a double click is one press"
+  );
   held.go();
   screen.settle();
   assert!(!screen.is_there("reconnect-Postgres"), "it connects");

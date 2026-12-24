@@ -10,6 +10,7 @@ use simpleharness_ui::code::{self, Stands};
 use simpleharness_ui::pane::{
   File, Heading, Helper, Item, List, Pane, Picked, Pin, Press, Task, halves, nothing, pane,
 };
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::screen::now;
 use simpleharness_ui::step::State;
 
@@ -354,6 +355,7 @@ fn pane_list_moves_no_row_while_somebody_is_in_it() {
     ["row-1", "row-2", "row-3"],
     "what is new comes last"
   );
+  screen.wait(DOUBLE);
   presses(&mut screen, at);
   assert_eq!(
     take(&taken),

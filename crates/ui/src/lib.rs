@@ -22,6 +22,7 @@ pub mod page;
 pub mod pane;
 pub mod picture;
 pub mod plan;
+pub mod presses;
 pub mod question;
 pub mod reply;
 pub mod rows;

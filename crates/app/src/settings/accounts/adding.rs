@@ -150,7 +150,7 @@ impl Adding {
       .children(form.fields())
       .children(form.says())
       .footer(buttons([
-        cancel(&words, &inner.desk, &inner.opened).id("account-cancel"),
+        cancel("account-cancel", &words, &inner.desk, &inner.opened),
         form.button(),
       ]))
   }
@@ -347,7 +347,13 @@ impl Form<'_> {
         fields.extend((!is_ours(kind)).then(|| self.model().into()));
       }
       None => {
-        let sees = sees_pictures(self.words, "account-sees", &self.inner.sees, self.is_going);
+        let sees = sees_pictures(
+          self.words,
+          "account-sees",
+          &self.inner.desk,
+          &self.inner.sees,
+          self.is_going,
+        );
         fields.push(self.address().into());
         fields.push(self.key(true).into());
         fields.push(self.model().into());
@@ -436,9 +442,15 @@ impl Form<'_> {
       (false, _, false) => main(&words.t("common.add_account")),
     };
     let (inner, words) = (self.inner.clone(), words.clone());
+    let adds = self
+      .inner
+      .desk
+      .keys
+      .presses()
+      .once("account-add", move || inner.adds(&words));
     button
       .id("account-add")
-      .disabled(!self.is_going && inner.desk.known.is_away())
-      .on_click(move |_| inner.adds(&words))
+      .disabled(!self.is_going && self.inner.desk.known.is_away())
+      .on_click(adds)
   }
 }

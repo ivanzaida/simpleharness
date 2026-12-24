@@ -7,9 +7,10 @@ use lurq::core::{Ref, Signal};
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 
-use super::{FIRST, OnPress, Press};
+use super::{OnPress, Press, folding};
+use crate::keys::Keys;
 use crate::pane::{Helper, Item, Listed, Picked, Room, Task};
-use crate::rows::{card, card_heading, folding};
+use crate::rows::{card, card_heading};
 
 #[derive(Clone)]
 pub struct Changes {
@@ -44,7 +45,11 @@ impl Component for ChangesCard {
       .id("changes")
       .lines(Some(lines))
       .opens()
-      .on_click(move |_| on_press(Press::Changes));
+      .on_click(
+        Keys::of(ctx)
+          .presses()
+          .once("changes", move || on_press(Press::Changes)),
+      );
     card().child(heading)
   }
 }
@@ -89,7 +94,7 @@ impl Component for HelpersCard {
     let heading = ("Helpers", "helpers", Press::Helpers);
     self
       .picks
-      .card(heading, "helper", &card.helpers, &card.is_open, card.on_press)
+      .card(ctx, heading, "helper", &card.helpers, &card.is_open, card.on_press)
   }
 }
 
@@ -130,7 +135,7 @@ impl Component for TasksCard {
     let heading = ("Background tasks", "tasks", Press::Tasks);
     self
       .picks
-      .card(heading, "task", &card.tasks, &card.is_open, card.on_press)
+      .card(ctx, heading, "task", &card.tasks, &card.is_open, card.on_press)
   }
 }
 
@@ -156,6 +161,7 @@ impl Picks {
 
   fn card<T: Item<Key = u32>>(
     &self,
+    ctx: &mut Ctx,
     (title, id, opens): (&str, &str, Press),
     each: &str,
     items: &[T],
@@ -175,12 +181,10 @@ impl Picks {
     let heading = card_heading(title)
       .id(id)
       .opens()
-      .on_click(move |_| on_press(opens.clone()));
-    card().child(heading).child(folding(
-      &format!("more-{id}"),
-      is_open,
-      FIRST,
-      rows.map(Element::from).collect(),
-    ))
+      .on_click(Keys::of(ctx).presses().once(id, move || on_press(opens.clone())));
+    let rows = rows.map(Element::from).collect();
+    card()
+      .child(heading)
+      .child(folding(ctx, format!("more-{id}"), is_open, rows))
   }
 }

@@ -10,6 +10,7 @@ use simpleharness_link::changes::Lines;
 
 use super::{ALL, in_one_line};
 use crate::controls::{ON, icon_button};
+use crate::keys::Keys;
 use crate::rows::{changed, cut};
 use crate::theme::{Shade, Space, Type, height};
 
@@ -75,19 +76,20 @@ impl Component for HeadingView {
     let lines = heading
       .lines
       .map(|lines| Row::new().flex_shrink(0.0).child(changed(lines)));
+    let keys = Keys::of(ctx);
     let mut button = |press: Press, symbol, label, is_on: bool, is_off: bool| {
       let does = match press {
         Press::Pin => "pin",
         Press::Enlarge => "enlarge",
         Press::Close => "close",
       };
-      let on_press = heading.on_press.clone();
+      let (on_press, id) = (heading.on_press.clone(), format!("{does}-{}", heading.id));
       icon_button(symbol, label)
         .size(ButtonSize::Xs)
         .state(ON, is_on)
         .disabled(is_off)
-        .on_click(move |_| on_press(press))
-        .id(format!("{does}-{}", heading.id))
+        .on_click(keys.presses().once(&id, move || on_press(press)))
+        .id(id)
         .mount(ctx)
     };
     let pin = match heading.pin {

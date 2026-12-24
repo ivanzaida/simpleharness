@@ -1,3 +1,4 @@
+use simpleharness_ui::presses::DOUBLE;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -456,10 +457,18 @@ fn agents_wait_for_the_browser_and_are_asked_afterwards() {
   assert!(!screen.is_there(&format!("model-{row}")));
   screen.click(&format!("cancel-{row}"));
   screen.settle();
+  assert!(
+    !says(&mut screen, row).contains("Signed out"),
+    "a double click is one press"
+  );
+  screen.wait(DOUBLE);
+  screen.click(&format!("cancel-{row}"));
+  screen.settle();
   assert!(says(&mut screen, row).contains("Signed out"));
   let cancelled = stage.asked(|ask| matches!(ask, Ask::CancelSignIn(_)).then_some(()));
   assert_eq!(cancelled.len(), 1);
 
+  screen.wait(DOUBLE);
   screen.click(&format!("sign-in-{row}"));
   screen.awaits("Waiting for your browser");
   stage.sign_in_fails(&to, "The browser was closed before anybody had signed in.");
@@ -953,6 +962,7 @@ fn agents_can_do_nothing_on_the_first_page_without_a_runner() {
   screen.picture("first-start-without-a-runner");
 
   has_the_runner_again(&mut screen);
+  screen.wait(DOUBLE);
   screen.click("add-key-agent-DeepSeek");
   assert_eq!(dialog(&screen), Some(Dialog::DeepSeekKey));
 }

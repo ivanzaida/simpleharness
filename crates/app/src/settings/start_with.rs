@@ -85,10 +85,10 @@ impl StartWith {
     let begins = self.begins.get();
     let title = words.t("general.start_with");
     if begins.accounts.is_empty() {
-      let places = self.desk.places.clone();
+      let (places, presses) = (self.desk.places.clone(), self.desk.keys.presses());
       let add = quiet(&words.t("common.add_account"))
         .id("add-account")
-        .on_click(move |_| places.go(Place::Settings(Page::Agents)));
+        .on_click(presses.once("add-account", move || places.go(Place::Settings(Page::Agents))));
       return setting(&title, &words.t("general.no_account"), add);
     }
     let general = begins.general.as_deref();

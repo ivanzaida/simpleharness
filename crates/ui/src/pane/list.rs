@@ -15,6 +15,7 @@ pub(crate) use self::listed::Listed;
 use super::ALL;
 use super::item::{Item, Room};
 use crate::controls::scroll;
+use crate::keys::Keys;
 use crate::rows::show_more;
 use crate::signals::set;
 use crate::theme::{Space, height};
@@ -236,13 +237,15 @@ impl<T: Item> Component for ListView<T> {
       on_press: self.on_press.clone(),
     });
     let more = (hidden > 0).then(|| {
-      let left = self.left.clone();
-      let more = show_more(&format!("more-{}", list.id), (!is_open).then_some(hidden), move || {
+      let (left, keys, id) = (self.left.clone(), Keys::of(ctx), format!("more-{}", list.id));
+      let more = show_more(&id.clone(), (!is_open).then_some(hidden), move || {
         let next = match is_open {
           true => Left::Folded { choice },
           false => Left::Open,
         };
-        left.set(Some(next));
+        if keys.presses().hears(&id) {
+          left.set(Some(next));
+        }
       });
       // Without a key it is another one after the rows that came before it, and the focus is gone.
       Column::new()

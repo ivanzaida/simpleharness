@@ -2,6 +2,7 @@ use simpleharness::place::{Page, Place};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::{Account, AgentKind, Change, Project, Theme};
+use simpleharness_ui::presses::DOUBLE;
 
 use crate::support::scene::{CLAUDE, CODEX, CSV, FERRY_TIMES, NOTES_SITE, PHOTO_SORTER};
 use crate::support::screen::Screen;
@@ -390,6 +391,7 @@ fn general_trusted_folder_goes_at_once() {
   assert_eq!(trusted(), [BY_HAND]);
 
   stage.obeys();
+  screen.wait(DOUBLE);
   screen.click(&format!("remove-folder-{BY_HAND}"));
   screen.settle();
   assert!(!screen.shows(BY_HAND) && !screen.shows(REFUSED));

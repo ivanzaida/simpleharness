@@ -14,6 +14,7 @@ use lurq::ui::{Button, ButtonSize};
 use simpleharness_link::visible::written_out;
 
 use crate::controls::{ON, Rename, icon_button, menu_button, plain, quiet, spinner, symbol, tip};
+use crate::keys::Keys;
 use crate::menu::Handle;
 use crate::rows::cut;
 use crate::theme::{Radius, Shade, Space, Type, height};
@@ -174,17 +175,18 @@ impl Help {
     }
   }
 
-  fn button(self, of: &str, is_busy: bool, on_press: &OnPress) -> Row {
-    let ((id, label), on_press) = (self.names(), on_press.clone());
+  fn button(self, ctx: &mut Ctx, of: &str, is_busy: bool, on_press: &OnPress) -> Row {
+    let ((name, label), on_press) = (self.names(), on_press.clone());
+    let id = format!("{name}-{of}");
     let button = match self {
       Self::Edit => plain(label),
       _ => quiet(label),
     };
     let button = button
       .size(ButtonSize::Sm)
-      .id(format!("{id}-{of}"))
+      .id(&*id)
       .loading(is_busy)
-      .on_click(move |_| on_press(self));
+      .on_click(Keys::of(ctx).presses().once(&id, move || on_press(self)));
     // In a line without room lurq cuts the words of a button along with the names.
     Row::new().flex_shrink(0.0).child(button)
   }
@@ -235,7 +237,7 @@ impl Component for Heading {
     self.helps.hands_on_the_focus(ctx, heading.helps, &self.helps.at);
     let name = in_one_line(&heading.agent);
     let button = heading.helps.map(|help| {
-      let button = help.button(&heading.id, heading.is_busy, &heading.on_press);
+      let button = help.button(ctx, &heading.id, heading.is_busy, &heading.on_press);
       button.ref_element(self.helps.at.clone())
     });
     let line = Row::new()
@@ -358,7 +360,7 @@ impl Component for Account {
       .child(state);
     if refused_name.is_none() {
       let button = account.helps.map(|help| {
-        let button = help.button(&account.id, account.is_busy, &account.on_press);
+        let button = help.button(ctx, &account.id, account.is_busy, &account.on_press);
         button.ref_element(self.helps.at.clone())
       });
       let model = account.model.map(|(model, handle)| {

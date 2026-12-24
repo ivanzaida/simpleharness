@@ -1,3 +1,4 @@
+use simpleharness_ui::presses::DOUBLE;
 use std::time::Duration;
 
 use lurq::app::ctx::Ctx;
@@ -281,11 +282,16 @@ fn servers_wait_for_the_browser_and_can_be_cancelled() {
   screen.picture("settings-mcp-servers-signing-in");
   screen.click("cancel-server-figma");
   screen.settle();
+  assert!(screen.is_there("cancel-server-figma"), "a double click is one press");
+  screen.wait(DOUBLE);
+  screen.click("cancel-server-figma");
+  screen.settle();
   let cancelled = |ask: &Ask| matches!(ask, Ask::CancelSignInToServer(server) if server == FIGMA).then_some(());
   assert_eq!(stage.asked(cancelled).len(), 1);
   assert!(row(&mut screen, "server-figma").contains("Not signed in"));
   assert!(!screen.shows("The sign-in was cancelled."));
 
+  screen.wait(DOUBLE);
   screen.click("sign-in-server-figma");
   screen.settle();
   let why = "The sign-in at mcp.figma.com took longer than five minutes.";
