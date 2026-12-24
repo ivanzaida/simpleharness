@@ -4,6 +4,7 @@ use jiff::civil::Date;
 
 use crate::tools::approval::Mode;
 use crate::tools::path::plain;
+use crate::tools::present_plan;
 
 pub(crate) mod project;
 
@@ -121,6 +122,9 @@ fn tools(about: &About) -> String {
   let advice = ADVICE.iter().filter(|(tools, _)| tools.iter().all(has));
   let mut lines = vec!["- Make calls that do not depend on each other at the same time.".to_owned()];
   lines.extend(advice.map(|(_, said)| format!("- {said}")));
+  if has(&present_plan::NAME) {
+    lines.push(format!("- {}", present_plan::told::advice(about.mode)));
+  }
   let except = if has(&"find_tools") {
     ", except what `find_tools` finds"
   } else {

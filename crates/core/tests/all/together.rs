@@ -12,7 +12,7 @@ use simpleharness_core::agent::{Agent, AgentError, Ran, Steps, Turn};
 use simpleharness_core::event::Step;
 use simpleharness_core::helpers::{Equipment, Helped, Helpers, Past, Staff};
 use simpleharness_core::instructions::{self, About};
-use simpleharness_core::question::{Picked, Question, Questions, Who};
+use simpleharness_core::question::{Picked, PlanReply, Question, Questions, Who};
 use simpleharness_core::skills;
 use simpleharness_core::tasks::Tasks;
 use simpleharness_core::tools::apply_patch::ApplyPatch;
@@ -24,6 +24,7 @@ use simpleharness_core::tools::delegate::Delegate;
 use simpleharness_core::tools::find_tools::Finding;
 use simpleharness_core::tools::list_files::ListFiles;
 use simpleharness_core::tools::log::{Decided, Record, ToolLog};
+use simpleharness_core::tools::present_plan::PresentPlan;
 use simpleharness_core::tools::search::Search;
 use simpleharness_core::tools::skill::Skill;
 use simpleharness_core::tools::tool::{Act, Call, Plan, Shelf, Tool};
@@ -107,7 +108,8 @@ impl Chat {
       Arc::new(SendToTask(tasks.clone())),
       Arc::new(ListTasks(tasks.clone())),
       Arc::new(StopTask(tasks)),
-      Arc::new(AskUser::new(asks)),
+      Arc::new(AskUser::new(asks.clone())),
+      Arc::new(PresentPlan::new(asks, desk.clone())),
       Arc::new(UpdatePlan),
       skill.clone(),
       Arc::new(Rare),
@@ -211,6 +213,7 @@ impl Chat {
             labels: vec!["This".into()],
             words: None,
           }]),
+          Question::Plan(asked) => asked.answer(PlanReply::Start { allow_edits: false }),
         }
       }
     };
@@ -360,6 +363,7 @@ async fn together_the_tools_ask_as_the_table_says() {
         ),
         NEVER,
       ),
+      (("present_plan", json!({"title": "Look", "plan": "At all."})), NEVER),
       (
         ("update_plan", json!({"plan": [{"step": "Look", "status": "pending"}]})),
         NEVER,

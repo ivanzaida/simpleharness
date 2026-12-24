@@ -7,6 +7,7 @@ mod limits;
 mod naming;
 mod near;
 mod pictures;
+mod plans;
 mod programs;
 mod project;
 mod projects;

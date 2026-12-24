@@ -42,7 +42,7 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 84 | 1 | What an MCP server says about its tools | server-instructions | planned |
 | 85 | 2 | Messages that wait for the agent: the runner | waiting-runner | planned |
 | 86 | 3 | Messages that wait for the agent: the window | waiting-window | planned |
-| 87 | 3 | A plan first | plan-first | planned |
+| 87 | 3 | A plan first | plan-first | merged |
 | 88 | 3 | Windows tells you | notices | planned |
 | 89 | 3 | `@` names a file | at-files | planned |
 | 91 | 3 | The new Codex and Claude Code, and models with their versions | model-names | planned |

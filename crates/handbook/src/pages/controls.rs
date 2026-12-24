@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::Ctx;
+use lurq::app::ctx::{Ctx, Placement};
 use lurq::app::events::KeyboardEvent;
 use lurq::components::{self, Column, Text};
 use lurq::core::{ElementRef, Ref, Signal};
@@ -9,8 +9,9 @@ use lurq::node::{CursorIcon, Element};
 use lurq::ui::ButtonSize;
 use simpleharness_ui::controls::{
   CODE, ON, Rename, chooser, field, focus, growing, icon_button, input, main, menu_button, plain, quiet, scroll,
-  secret, segments, spinner, switch, symbol, tip, working,
+  secret, segments, spinner, split_button, switch, symbol, tip, working,
 };
+use simpleharness_ui::menu::{self, Handle, item, menu};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{Radius, Space, Type};
 
@@ -33,6 +34,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     icon_buttons(ctx),
     quiets(),
     mains(),
+    splits(),
     plains(),
     workings(),
     menu_buttons(),
@@ -85,6 +87,70 @@ fn mains() -> Shown {
     .state("With a symbol", main("Add server").icon("plus"))
     .state("Busy", main("Add server").loading(true))
     .state("Not possible now", main("Add server").disabled(true))
+}
+
+fn splits() -> Shown {
+  let of = |id: &'static str, label: &'static str, has_arrow, is_off, is_busy| {
+    Element::component_keyed::<Splits>(
+      id,
+      Split {
+        id,
+        label,
+        has_arrow,
+        is_off,
+        is_busy,
+      },
+    )
+  };
+  component("controls::split_button")
+    .state("At rest", of("split", "Start and allow edits", true, false, false))
+    .state("Without an arrow", of("split-alone", "Start", false, false, false))
+    .state("Busy", of("split-busy", "Start and allow edits", true, true, true))
+    .state(
+      "Not possible now",
+      of("split-off", "Start and allow edits", true, true, false),
+    )
+}
+
+#[derive(Clone, PartialEq)]
+struct Split {
+  id: &'static str,
+  label: &'static str,
+  has_arrow: bool,
+  is_off: bool,
+  is_busy: bool,
+}
+
+struct Splits {
+  menu: Handle,
+}
+
+impl Component for Splits {
+  type Props = Split;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self { menu: Handle::new(ctx) }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let split = ctx.props::<Split>().clone();
+    let mut button =
+      split_button(split.label, |button| button.id(split.id).loading(split.is_busy)).dimmed(split.is_off);
+    if split.has_arrow {
+      button = button.arrow(
+        &self.menu,
+        "Other ways to start",
+        move || !split.is_off,
+        |arrow| arrow.id(format!("{}-arrow", split.id)),
+      );
+    }
+    let ways = menu(&self.menu)
+      .placement(Placement::TopEnd)
+      .item(item(split.label))
+      .item(item("Start and ask before each edit"))
+      .child(menu::note("Allowing edits sets Workspace write."));
+    Column::new().child(button.mount(ctx)).child(ways)
+  }
 }
 
 fn plains() -> Shown {
