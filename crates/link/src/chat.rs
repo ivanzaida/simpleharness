@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::approval::{Approval, Decision, Mode};
 use crate::changes::Edited;
-use crate::question::{Choice, Picked, Who};
+use crate::question::{Choice, Picked, PlanReply, ProposedPlan, Who};
 use crate::turn::{Ended, Helped, Image, Step};
 
 /// The one of a deleted chat is not given to another.
@@ -142,6 +142,7 @@ pub struct Begun {
 pub enum Question {
   Approval(Approval),
   Choices(Vec<Choice>),
+  Plan(ProposedPlan),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,6 +151,7 @@ pub enum Reply {
   Decision(Decision),
   /// One for each choice, in their order.
   Picked(Vec<Picked>),
+  Plan(PlanReply),
   /// Closed without an answer. It means no.
   Dropped,
 }

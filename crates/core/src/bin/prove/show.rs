@@ -1,6 +1,7 @@
 use simpleharness_core::tools::log::Record;
 use simpleharness_link::approval::{Decision, Need, Special};
 use simpleharness_link::chat::{Entry, Question, Reply as Answer, What};
+use simpleharness_link::question::PlanReply;
 use simpleharness_link::turn::{Ended, HelperNews, Step};
 
 const HELPER: &str = "  | ";
@@ -129,6 +130,7 @@ fn asked(question: &Question) -> String {
       let questions: Vec<_> = choices.iter().map(|choice| short(&choice.question)).collect();
       questions.join(" ")
     }
+    Question::Plan(plan) => format!("shows a plan: {}", plan.title),
   }
 }
 
@@ -171,6 +173,8 @@ fn answered(reply: &Answer) -> String {
       });
       picked.collect::<Vec<_>>().join("; ")
     }
+    Answer::Plan(PlanReply::Start { .. }) => "approved".into(),
+    Answer::Plan(PlanReply::SendBack(words)) => format!("sent back: {}", short(words)),
     Answer::Dropped => "closed without an answer".into(),
   }
 }

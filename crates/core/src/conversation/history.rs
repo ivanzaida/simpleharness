@@ -3,8 +3,10 @@ use std::collections::HashMap;
 use serde_json::Value;
 use simpleharness_link::approval::Decision;
 use simpleharness_link::chat::{Entry, Picture, Question, Reply, What};
-use simpleharness_link::question::{Choice, Picked};
+use simpleharness_link::question::{Choice, Picked, PlanReply, ProposedPlan};
 use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, ToolCall, take_back};
+
+use crate::tools::present_plan;
 
 /// In bytes, some 50,000 tokens. Every model has to have room for that beside its work.
 const MOST_TOLD: usize = 200_000;
@@ -54,7 +56,7 @@ pub(super) struct History {
   lost: u64,
   /// `None` is a helper of its own, which it knows about.
   helpers: HashMap<u32, Option<String>>,
-  questions: HashMap<u64, Vec<Choice>>,
+  questions: HashMap<u64, Question>,
   most_pictures: usize,
 }
 
@@ -177,15 +179,17 @@ impl History {
         HelperNews::Ended(_) => {}
       },
       What::Asked { question, .. } => {
-        if let Question::Choices(choices) = question {
-          self.questions.insert(entry.number, choices);
-        }
+        self.questions.insert(entry.number, question);
       }
       What::Answered { question, reply } => {
-        let words = match reply {
-          Reply::Picked(picked) => picks(&self.questions.remove(&question).unwrap_or_default(), &picked),
-          Reply::Decision(Decision::Deny { why: Some(why) }) => format!("(said no to a call: {why})"),
-          Reply::Decision(_) | Reply::Dropped => return,
+        let words = match (self.questions.remove(&question), reply) {
+          (Some(Question::Choices(choices)), Reply::Picked(picked)) => picks(&choices, &picked),
+          (Some(Question::Plan(plan)), Reply::Plan(reply)) => about_plan(&plan, &reply),
+          (Some(Question::Plan(plan)), Reply::Dropped) => {
+            format!("(closed the plan \"{}\" without an answer)", plan.title)
+          }
+          (_, Reply::Decision(Decision::Deny { why: Some(why) })) => format!("(said no to a call: {why})"),
+          _ => return,
         };
         self.push(PERSON.into(), words, Kind::Words);
       }
@@ -486,7 +490,13 @@ fn used_on(call: &ToolCall) -> String {
     "path", "command", "pattern", "query", "url", "uri", "agent", "server", "name", "task",
   ];
   let arguments = &call.arguments;
-  let mut on: Vec<&str> = TELLING.iter().filter_map(|name| arguments[*name].as_str()).collect();
+  // The plan itself is told together with what the person has said to it.
+  let telling = if call.tool == present_plan::NAME {
+    &["title"]
+  } else {
+    &TELLING[..]
+  };
+  let mut on: Vec<&str> = telling.iter().filter_map(|name| arguments[*name].as_str()).collect();
   if let Some(patch) = arguments["patch"].as_str() {
     // `*** Update File: src/main.rs`
     let files = patch.lines().filter_map(|line| line.strip_prefix("*** "));
@@ -518,6 +528,15 @@ fn picks(choices: &[Choice], picked: &[Picked]) -> String {
     format!("(was asked \"{}\": {answer})", choice.question)
   });
   lines.collect::<Vec<_>>().join("\n")
+}
+
+fn about_plan(ProposedPlan { title, plan }: &ProposedPlan, reply: &PlanReply) -> String {
+  match reply {
+    PlanReply::Start { .. } => format!("(approved the plan \"{title}\". This is the plan:)\n\n{plan}"),
+    PlanReply::SendBack(words) => format!(
+      "(did not approve the plan \"{title}\". What should be different: {words})\n\n(This is the plan:)\n\n{plan}"
+    ),
+  }
 }
 
 #[cfg(test)]

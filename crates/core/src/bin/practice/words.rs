@@ -10,7 +10,7 @@ mod files;
 mod together;
 mod web;
 
-pub const WORDS: [(&str, &str); 19] = [
+pub const WORDS: [(&str, &str); 20] = [
   (
     "read",
     "looks through the project and reads some files, a picture too if there is one",
@@ -27,6 +27,10 @@ pub const WORDS: [(&str, &str); 19] = [
   ("question", "asks you one question"),
   ("questions", "asks you three, one of them with several answers"),
   ("plan", "works along a plan of ten steps"),
+  (
+    "propose",
+    "shows you a plan, changes it as you say, and carries it out after your yes",
+  ),
   ("delegate", "gives a task to another agent, which runs a command"),
   ("page", "reads a page of the web"),
   ("search", "searches the web and reads what it found"),
@@ -54,6 +58,7 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
     "question" => together::question(scene).await,
     "questions" => together::questions(scene).await,
     "plan" => together::plan(scene).await,
+    "propose" => together::propose(scene).await,
     "delegate" => together::delegate(scene).await,
     "page" => web::page(scene).await,
     "search" => web::search(scene).await,
