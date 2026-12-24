@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use lurq::components::Column;
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use simpleharness_ui::controls::CODE;
 use simpleharness_ui::name_value::{NameAndValue, Pair, Pairs, Press, Secret, Value, line, more};
 use simpleharness_ui::theme::Shade;
@@ -41,6 +41,7 @@ impl Shown {
       is_busy: false,
       takes_focus: false,
       times_led_to_value: 0,
+      removes: ElementRef::new(),
       on_press: Arc::new(|_| {}),
     });
     let on_press: Arc<dyn Fn(Press) + Send + Sync> = {
@@ -527,6 +528,7 @@ fn name_value_stands_in_a_list_that_can_grow() {
         note: "The lock keeps a value.".into(),
         pairs: vec![shown.get().into()],
         is_busy: is_busy.get(),
+        adds: ElementRef::new(),
         on_add: Arc::new(move || {
           adds.fetch_add(1, Ordering::Relaxed);
         }),

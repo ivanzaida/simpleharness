@@ -331,7 +331,7 @@ how they are used in `examples/` and `tests/`.
 | 26 | 3 | Settings: MCP servers | servers | merged |
 | 27 | 3 | Adding and changing a server | server-form | merged |
 | 28 | 3 | Without a runner, and closing | closing | merged |
-| 29 | 4 | Put together, and tried with a real runner | whole | planned |
+| 29 | 4 | Put together, and tried with a real runner | whole | merged |
 | 30 | 4 | The chat as it is drawn | drawn-chat | planned |
 | 31 | 4 | Panes and settings as they are drawn | drawn-rest | planned |
 | 32 | 5 | Nothing renders for nothing | quick | planned |
@@ -360,7 +360,7 @@ how they are used in `examples/` and `tests/`.
 | 55 | 1 | Tests that do not mind a busy computer | steady-tests | merged |
 | 56 | 4 | What the reviews have left | last-faults | merged |
 | 57 | 4 | What the first try has found: new chats, sidebar, sentences | tried-chats | planned |
-| 58 | 4 | What the first try has found: the settings | tried-settings | planned |
+| 58 | 4 | What the first try has found: the settings | tried-settings | merged |
 | 59 | 4 | What the first try has found: the chat | tried-talk | planned |
 
 ### 1. The connection to the runner

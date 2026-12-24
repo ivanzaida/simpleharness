@@ -154,6 +154,7 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
     end.push(part.text(&keys.join(" ")).part(&part).nowrap().flex_shrink(0.0).into());
   }
   let is_on = line.checked == Some(true);
+  let is_chosen = is_on && !has_switch;
   let mut turns = has_switch.then(|| {
     let switch = switch(&line.label).on(is_on).focusable(false);
     let switch = Row::new()
@@ -165,7 +166,7 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
   if helps.is_none() {
     end.extend(turns.take());
   }
-  if is_on && !has_switch {
+  if is_chosen {
     end.push(icon("check").size(IconSize::Sm).color(Shade::Text).into());
   }
   let chevron = match line.has_submenu() {
@@ -189,6 +190,9 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
   if let Some(typed) = typed {
     root = root.describe("a11y_description", typed);
   }
+  if let Some(detail) = &line.detail {
+    root = root.describe("a11y_description", detail.clone());
+  }
   let root = match (is_still, is_typed) {
     // It can still be given the focus, but the pointer finds only the field in it.
     (true, true) => root.hit_test(HitTestBehavior::ContentOnly),
@@ -199,6 +203,7 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
     Some(helps) => helped(root, parts, helps).with_children(turns),
     None => root.with_children(parts),
   };
+  let root = root.autofocus(is_chosen);
   match line.submenu() {
     Some(second) => lurq::components::Column::new()
       .align_items(Alignment::Stretch)

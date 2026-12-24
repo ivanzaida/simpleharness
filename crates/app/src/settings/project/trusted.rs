@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, FocusHandle};
+use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row};
-use lurq::core::Memo;
+use lurq::core::{ElementRef, Memo};
 use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::ui::ButtonSize;
@@ -21,6 +21,7 @@ use crate::errand::Errand;
 use crate::projects;
 use crate::settings::ALL;
 use crate::settings::choice::{Choice, refused};
+use crate::settings::lines::Lines;
 
 #[derive(Clone, PartialEq)]
 pub struct TrustedProps {
@@ -31,6 +32,7 @@ pub struct Trusted {
   desk: Desk,
   folders: Memo<Arc<[String]>>,
   adding: Errand,
+  lines: Lines,
 }
 
 impl Component for Trusted {
@@ -51,6 +53,7 @@ impl Component for Trusted {
         })
       }),
       adding: Errand::default(),
+      lines: Lines::provide(ctx),
     }
   }
 
@@ -67,6 +70,7 @@ impl Component for Trusted {
       let adds = move || projects::trust(&desk, &project, &adding);
       add
         .id("add-folder")
+        .ref_element(self.lines.adds().clone())
         .on_click(self.desk.keys.presses().once("add-folder", adds))
     };
     let folders = self.folders.get();
@@ -106,19 +110,22 @@ struct FolderProps {
 struct Folder {
   desk: Desk,
   is_left_out: Choice<bool>,
-  focus: FocusHandle,
+  lines: Lines,
+  removes: ElementRef,
 }
 
 impl Component for Folder {
   type Props = FolderProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let desk = Desk::of(ctx);
+    let (desk, lines, removes) = (Desk::of(ctx), Lines::of(ctx), ElementRef::new());
     let FolderProps { project, folder } = ctx.props::<FolderProps>();
+    lines.are_led_to(folder, [removes.clone()]);
     Self {
       is_left_out: Choice::of(&desk, format!("trusts-{folder}-of-{project}")),
-      focus: ctx.focus_handle(),
       desk,
+      lines,
+      removes,
     }
   }
 
@@ -131,8 +138,13 @@ impl Component for Folder {
     let shown = row(&written_out(&folder)).symbol("folder").tall();
     let id = format!("remove-folder-{folder}");
     let leaves_out = {
-      let (is_left_out, focus) = (self.is_left_out.clone(), self.focus.clone());
+      let (settings, lines) = (self.desk.known.settings().clone(), self.lines.clone());
+      let is_left_out = self.is_left_out.clone();
       move || {
+        settings.with_untracked(|settings| {
+          let trusted = settings.project(&project).map_or(&[][..], |project| &project.trusted);
+          lines.leads_to_next(trusted.iter().skip_while(|other| **other != folder).skip(1));
+        });
         let (project, folder) = (project.clone(), folder.clone());
         let change = Change::Distrust {
           project: project.clone(),
@@ -142,11 +154,11 @@ impl Component for Folder {
           let project = settings.project(&project);
           project.is_none_or(|project| !project.trusted.contains(&folder))
         });
-        focus.focus_onward();
       }
     };
     let cross = icon_button("x", &words.t("common.remove"))
       .id(&*id)
+      .ref_element(self.removes.clone())
       .on_click(self.desk.keys.presses().once(&id, leaves_out));
     let why = self.is_left_out.refused(&words).map(|why| {
       Row::new()

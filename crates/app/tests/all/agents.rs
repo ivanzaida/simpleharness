@@ -878,9 +878,60 @@ fn agents_ask_before_an_account_is_removed() {
   screen.settle();
   assert!(!screen.is_there("remove-account") && !screen.is_there(CLAUDE));
   assert_eq!(begins(&screen).as_deref(), Some(PERSONAL));
-  screen.key("Tab");
-  let focus = screen.focus().unwrap();
-  assert_ne!(focus, "agents-add", "it goes on from there and not from the top");
+  assert_eq!(screen.focus(), Some(format!("options-{CODEX}")));
+}
+
+#[test]
+fn agents_give_the_focus_to_the_next_account_once_one_is_removed() {
+  let stage = as_drawn();
+  let mut screen = on(&stage);
+  let accounts = |screen: &Screen| {
+    let accounts = screen.desk.known.agents().into_iter().flat_map(|agent| agent.accounts);
+    accounts.map(|account| account.id).collect::<Vec<_>>()
+  };
+  let removes = |screen: &mut Screen, account: &str| {
+    opens_the_menu(screen, account);
+    screen.click(&format!("remove-{account}"));
+    screen.settle();
+    screen.click("remove");
+    let what = format!("{account} is gone");
+    screen.until(&what, |screen| !screen.is_there(account) && dialog(screen).is_none());
+    screen.settle();
+  };
+  let before = accounts(&screen);
+  removes(&mut screen, &before[1]);
+  assert_eq!(
+    screen.focus(),
+    Some(format!("options-{}", before[2])),
+    "though it is that of another agent"
+  );
+
+  opens_the_menu(&mut screen, &before[2]);
+  screen.click(&format!("remove-{}", before[2]));
+  screen.settle();
+  stage.change(|world| world.settings.accounts.retain(|account| account.id != before[2]));
+  screen.until("the question has closed", |screen| dialog(screen).is_none());
+  screen.settle();
+  assert_eq!(
+    screen.focus(),
+    Some(format!("options-{}", before[3])),
+    "another window has removed it"
+  );
+
+  screen.click(&format!("options-{}", before[0]));
+  screen.key("Esc");
+  screen.settle();
+  stage.change(|world| world.settings.accounts.retain(|account| account.id != before[3]));
+  screen.settle();
+  assert_eq!(
+    screen.focus(),
+    Some(format!("options-{}", before[0])),
+    "nobody has asked for that"
+  );
+
+  let last = accounts(&screen).last().cloned().unwrap();
+  removes(&mut screen, &last);
+  assert_eq!(screen.focus().as_deref(), Some("agents-add"));
 }
 
 #[test]

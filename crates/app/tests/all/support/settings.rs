@@ -383,8 +383,11 @@ fn is_same_receiver(old: &ServerPlace, new: &ServerPlace) -> bool {
 }
 
 fn check(server: &Server) -> Result<(), Refusal> {
-  if server.timeout.is_zero() {
+  if server.timeout < *Server::TIMEOUTS.start() {
     return refused("A call to a server needs some time. Give it a second at least.");
+  }
+  if server.timeout > *Server::TIMEOUTS.end() {
+    return refused("A call to a server can take 24 hours at most.");
   }
   let fields = match &server.place {
     ServerPlace::Web { url, headers, client } => {

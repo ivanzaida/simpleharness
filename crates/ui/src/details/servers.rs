@@ -13,6 +13,7 @@ use simpleharness_link::visible::written_out;
 
 use super::{ALL, FIRST, OnPress, Press};
 use crate::accounts::Becomes;
+use crate::controls::focus;
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::pane::in_one_line;
@@ -144,20 +145,20 @@ impl Component for ServerRow {
         let sign_in = helps(&words.t("common.sign_in"), Shade::Attention)
           .id(id("sign-in"))
           .on_click(once(id("sign-in"), Press::SignIn(name.clone())));
-        (line.control(marked(sign_in)), why.clone())
+        (line.help(marked(sign_in)), why.clone())
       }
       ServerState::WaitsForBrowser => {
         let cancel = helps(&words.t("common.cancel"), Shade::Soft)
           .id(id("cancel"))
           .on_click(once(id("cancel"), Press::Cancel(name.clone())));
         let says = words.t("common.waiting_for_browser");
-        (line.running(true).control(marked(cancel)), Some(says))
+        (line.running(true).help(marked(cancel)), Some(says))
       }
       ServerState::Failed { why } => {
         let reconnect = helps(&words.t("common.reconnect"), Shade::Attention)
           .id(id("reconnect"))
           .on_click(once(id("reconnect"), Press::Reconnect(name.clone())));
-        (line.control(marked(reconnect)), why.clone())
+        (line.help(marked(reconnect)), why.clone())
       }
     };
     let below = says.filter(|says| !says.is_empty()).map(|says| {
@@ -184,15 +185,15 @@ impl Component for ServerRow {
   }
 }
 
-/// The words end where the notes of the other rows do, so there is no room for a ground under the pointer.
 pub(super) fn helps(label: &str, shade: Shade) -> Button {
   const NOTHING: Color = Color::new(0, 0, 0, 0);
   let words = Recipe::new()
-    .base(ButtonPart::Root, |style| style.padding_x(0.0).foreground(shade))
+    .base(ButtonPart::Root, |style| style.foreground(shade))
     .base(ButtonPart::Label, |style| style.typography(Type::Label))
     .hovered(ButtonPart::Root, |style| {
       style.background(NOTHING).foreground(Shade::Text)
     })
-    .pressed(ButtonPart::Root, |style| style.veil(NOTHING));
+    .pressed(ButtonPart::Root, |style| style.veil(NOTHING))
+    .focus_visible(ButtonPart::Root, |style| style.outline(focus()));
   help(label).rules(&words)
 }

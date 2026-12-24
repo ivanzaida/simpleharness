@@ -10,7 +10,6 @@ use simpleharness_ui::dialog;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::page::{heading, note, section, setting, settings};
-use simpleharness_ui::rows::card;
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::words::mode_symbol;
 
@@ -108,11 +107,7 @@ impl Component for Modes {
         chooses,
       )
     });
-    let modes = card()
-      .describe("a11y_role", "radiogroup")
-      .describe("a11y_name", &*title)
-      .with_children(modes);
-    section(&title, None, modes)
+    section(&title, None, dialog::choices(&title, modes))
       .with_children(self.choice.refused(&words))
       .child(note(&words.t("general.workspace")))
   }

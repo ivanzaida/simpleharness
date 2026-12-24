@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::Ctx;
-use lurq::core::{Memo, Signal};
+use lurq::app::ctx::{Ctx, FocusHandle};
+use lurq::components::Column;
+use lurq::core::{ElementRef, Memo, Signal};
 use lurq::node::Element;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::{Account, AgentKind, Change, Settings};
@@ -34,6 +35,8 @@ struct Inner {
   address: Signal<String>,
   sees: Signal<bool>,
   loses_keys: Memo<usize>,
+  place: ElementRef,
+  focus: FocusHandle,
   fault: Signal<Option<Fault>>,
   /// It goes on without its dialog: else the keys could be gone and the address still the old one.
   saving: Errand,
@@ -77,6 +80,8 @@ impl Component for EditApi {
       address,
       sees,
       loses_keys,
+      place: ElementRef::new(),
+      focus: ctx.focus_handle(),
       fault: Signal::new(None),
       saving: Errand::default(),
     }))
@@ -104,6 +109,7 @@ impl Component for EditApi {
       (None, 0) => address,
       (None, many) => address.description(&words.t_count("accounts.another_site", many)),
     };
+    let address = Column::new().ref_element(inner.place.clone()).child(address);
     on_enter(&inner.opened, inner, |inner| inner.saves());
     let save = {
       let saving = inner.clone();
@@ -140,7 +146,10 @@ impl Inner {
     }
     let address = match address::read(&self.address.get_untracked()) {
       Ok(address) => address,
-      Err(fault) => return set(&self.fault, Some(fault)),
+      Err(fault) => {
+        set(&self.fault, Some(fault));
+        return self.focus.focus(&self.place);
+      }
     };
     let settings = known.settings().get_untracked();
     let without = lose_their_keys(&settings, &self.name, &address).map(|account| Change::AccountKey {
@@ -153,9 +162,11 @@ impl Inner {
       address,
       images: self.sees.get_untracked(),
     });
+    let (focus, place) = (self.focus.clone(), self.place.clone());
     let saves = async move {
       for change in changes {
-        known.ask(Ask::Change(change)).await?;
+        let changed = known.ask(Ask::Change(change)).await;
+        changed.inspect_err(|_| focus.focus(&place))?;
       }
       Ok(())
     };

@@ -21,8 +21,8 @@ use crate::runner::{Runner, RunnerError, Talk, Way};
 use crate::serve::{self, Host, Parting, Service, confirm_end};
 use crate::told;
 use crate::told::Told;
-pub use pipe::{Pipe, PipeError};
-use pipe::{Reached, address, reach};
+pub use pipe::{Pipe, PipeError, address};
+use pipe::{Reached, reach};
 use start::{Started, start};
 
 const PATIENCE: Duration = Duration::from_secs(30);

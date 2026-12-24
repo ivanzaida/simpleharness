@@ -2,17 +2,17 @@ mod sheet;
 
 use lurq::app::ctx::Ctx;
 use lurq::app::theme::IconSize;
-use lurq::components::{Row, Text};
+use lurq::components::{Column, Row, Text};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
-use lurq::node::Element;
+use lurq::node::{Element, FocusGroup};
 use lurq::ui::{Dialog, DialogPart};
 
 pub(crate) use self::sheet::{QUESTION, asks, draw_dialog};
 use crate::controls::{focus, symbol};
 use crate::dialogs::{self, Dialogs, Opened};
 use crate::i18n::Words;
-use crate::rows::meant;
+use crate::rows::{card, meant};
 use crate::theme::{Radius, Shade, Space, Type};
 
 pub const WIDTH: f32 = 560.0;
@@ -69,6 +69,14 @@ pub fn refused(why: &str) -> Text {
   Text::new(why).variant(Type::Label.wrapped()).color(Shade::Attention)
 }
 
+pub fn choices(label: &str, choices: impl IntoIterator<Item = Element>) -> Column {
+  card()
+    .focus_group(FocusGroup::both().one_stop(true))
+    .describe("a11y_role", "radiogroup")
+    .describe("a11y_name", label)
+    .with_children(choices)
+}
+
 pub fn choice(
   id: &str,
   symbol_name: &'static str,
@@ -83,6 +91,7 @@ pub fn choice(
     .padding(Space::Sm)
     .rounded(Radius::Md)
     .tab_index(0)
+    .focus_entry(is_chosen)
     .hovered(|style| style.background(Shade::Raised2))
     .focus_visible(|style| style.outline(focus()))
     .describe("a11y_role", "radio")

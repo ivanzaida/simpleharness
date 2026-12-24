@@ -22,6 +22,7 @@ use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::place::Dialog;
 use crate::settings::choice::{Choice, closes_without_a_runner};
+use crate::settings::lines::Lines;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const MENU: f32 = 200.0;
@@ -54,6 +55,8 @@ impl Component for AccountLine {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, id) = (Desk::of(ctx), ctx.props::<AccountLineProps>().account.id.clone());
+    let (models, options) = (Handle::new(ctx), Handle::new(ctx));
+    Lines::of(ctx).are_led_to(&id, [options.button().clone()]);
     let stands = Stands::watched(ctx, &desk, &id);
     let (is_renamed, moves) = (Signal::new(false), Errand::default());
     let names = {
@@ -94,7 +97,6 @@ impl Component for AccountLine {
         set(&is_renamed, false);
       })
     };
-    let (models, options) = (Handle::new(ctx), Handle::new(ctx));
     Self {
       stands,
       _close: [&models, &options].map(|menu| closes_without_a_runner(&desk, menu)),
