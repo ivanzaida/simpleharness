@@ -14,6 +14,7 @@ use simpleharness_link::approval::Mode;
 use simpleharness_link::visible::written_out;
 
 use crate::controls::{icon_button, plain, tip};
+use crate::i18n::Words;
 use crate::menu::Handle;
 use crate::rows::cut;
 use crate::signals::set;
@@ -188,10 +189,11 @@ impl Settings<'_> {
   }
 
   fn tools(&self, ctx: &mut Ctx) -> Element {
+    let says = Words::of(ctx).t_count("under_box.tools_on", self.row.tools_on);
     let setting = Setting {
       name: "tools",
       symbol: None,
-      says: &words::count(self.row.tools_on, "tool on", "tools on"),
+      says: &says,
       shade: Shade::Soft,
       menu: self.row.tools_menu.as_ref(),
     };

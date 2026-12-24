@@ -2,4 +2,11 @@ allow-unwrap-in-tests = true
 allow-dbg-in-tests = false
 disallowed-methods = [
   { path = "lurq::ui::Icon::new", reason = "a name that the theme does not know leaves an empty place without a word: take `simpleharness_ui::theme::icon`" },
+  { path = "lurq::app::App::i18n", reason = "a key that nobody knows is shown without a word: take `simpleharness_ui::i18n`" },
+  { path = "lurq::app::App::set_locale", reason = "it changes only the words of lurq: take `simpleharness_ui::i18n::speak`" },
+  { path = "lurq::app::ctx::Ctx::i18n", reason = "a key that nobody knows is shown without a word: take `simpleharness_ui::i18n::Words`" },
+  { path = "lurq::app::ctx::Ctx::t", reason = "a key that nobody knows is shown without a word: take `simpleharness_ui::i18n::Words`" },
+  { path = "lurq::app::ctx::Ctx::t_args", reason = "a key that nobody knows is shown without a word: take `simpleharness_ui::i18n::Words`" },
+  { path = "lurq::app::ctx::Ctx::t_ns", reason = "a key that nobody knows is shown without a word: take `simpleharness_ui::i18n::Words`" },
+  { path = "lurq::app::ctx::Ctx::t_ns_args", reason = "a key that nobody knows is shown without a word: take `simpleharness_ui::i18n::Words`" },
 ]
