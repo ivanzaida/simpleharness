@@ -5,6 +5,7 @@ use futures_util::future::BoxFuture;
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue, RETRY_AFTER};
 use reqwest::{Client, RequestBuilder, Response, StatusCode, redirect};
 use serde_json::{Value, json};
+use simpleharness_link::settings::base_of_an_api;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tokio::time::sleep;
@@ -66,7 +67,8 @@ impl From<AgentError> for Refusal {
 
 impl ChatApi {
   pub fn new(name: &str, base_url: &str, key: Secret) -> Self {
-    let base_url = base_url.trim_end_matches('/');
+    let base = Url::parse(base_url).map(|url| base_of_an_api(url).to_string());
+    let base_url = base.as_deref().unwrap_or(base_url).trim_end_matches('/');
     Self {
       name: name.into(),
       base_url: base_url.into(),
