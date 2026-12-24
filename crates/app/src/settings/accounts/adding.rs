@@ -20,7 +20,7 @@ use simpleharness_ui::words::agent_symbol;
 
 use super::attempt::{At, Attempt, Stand, Wrong, add_with_key, add_with_sign_in};
 use super::{address, cancel, on_enter, sees_pictures};
-use crate::chat::models::instead::looks_again;
+use crate::chat::models::instead::all_look_again;
 use crate::desk::Desk;
 use crate::known::Agent;
 use crate::place::Opened;
@@ -138,10 +138,7 @@ impl Adding {
   }
 
   fn looks_for_programs(&self) {
-    let known = &self.0.desk.known;
-    for account in &known.settings().get_untracked().accounts {
-      looks_again(known, &account.id);
-    }
+    all_look_again(&self.0.desk.known);
   }
 
   fn draw(&self, ctx: &mut Ctx) -> ui::Dialog {

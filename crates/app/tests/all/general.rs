@@ -592,6 +592,40 @@ fn general_menu_of_the_accounts_says_which_cannot_work_now() {
 }
 
 #[test]
+fn general_menu_of_the_accounts_looks_again_for_what_was_not_installed() {
+  for settings in [Page::General, of(FERRY_TIMES)] {
+    let stage = Stage::drawn();
+    stage.change(|world| {
+      all_work(world);
+      stands(world, CODEX, Err(not_installed()));
+    });
+    let mut screen = page(&stage, settings);
+    let line = format!("start-with-{CODEX}");
+    screen.click("start-with");
+    screen.awaits("Not installed");
+    screen.settle();
+    assert_eq!(screen.said(&line, "a11y_description").as_deref(), Some("Not installed"));
+    screen.key("Esc");
+    screen.settle();
+    assert!(!screen.is_there(&line));
+
+    stage.change(all_work);
+    stage.forget_asked();
+    screen.click("start-with");
+    screen.until("it was found", |screen| {
+      screen.said(&line, "a11y_description").as_deref() == Some("Work")
+    });
+    screen.settle();
+    assert!(!screen.shows("Not installed"));
+    let looked_for = stage.asked(|ask| match ask {
+      Ask::Standing(account) => Some(account.clone()),
+      _ => None,
+    });
+    assert_eq!(looked_for, [CODEX], "the others work");
+  }
+}
+
+#[test]
 fn general_trusted_folder_is_there_once_it_was_picked() {
   const HARBOUR: &str = r"E:\code\harbour-map";
   let stage = Stage::drawn();
