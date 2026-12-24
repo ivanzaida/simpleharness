@@ -14,15 +14,17 @@ use serde_json::Value;
 use simpleharness_link::agent::Quota;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
+use tokio::task::{JoinHandle, spawn_blocking};
 use tokio::time::{Instant, sleep, timeout};
 
 use super::search::{Found, Query, SearchError};
 use super::{
-  Agent, AgentError, Browser, Endpoint, Meanwhile, Model, Ran, Source, Standing, Steps, ToolAccess, Turn, Turns, served,
+  Agent, AgentError, Browser, Endpoint, LastLook, Meanwhile, Model, Ran, Source, Standing, Steps, ToolAccess, Turn,
+  Turns, Unsettled, served,
 };
 use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
-use crate::process::{self, Exit, Launch};
+use crate::process::{self, Exit, Launch, Running};
 use crate::tools::{Image, ToolAnswer, ToolCall};
 use account::Login;
 use calls::Calls;
@@ -208,13 +210,14 @@ impl Codex {
       context_window: entry.model.context_window,
       ..Reader::default()
     };
-    let mut written = Written {
+    let written = Written {
       home: self.home(),
       session: None,
       message: turn.prompt.clone(),
       told: record.as_ref().and_then(|record| record.context),
       told_summaries: record.as_ref().map_or(0, |record| record.summaries),
       record,
+      look: None,
       answers_at_last_call: None,
     };
     let calls = Arc::new(Calls::of(turn.tools, self.line_wait));
@@ -222,16 +225,29 @@ impl Codex {
     // Declared before the program, so that it goes after the program has ended.
     let (access, _server) = served(&self.access, &turn, "Codex").await?;
     let launch = self.answer(&program, &files, &access, &entry.model.id, &turn);
-    let mut running = launch.start()?;
+    let mut work = steps.guard(Work {
+      running: launch.start()?,
+      written,
+      given: Vec::new(),
+    });
+    let Work {
+      running,
+      written,
+      given,
+    } = &mut *work;
     // Kept back until the message of this turn is in the conversation. No line says when that is.
     let mut named = None;
-    let mut given = Vec::new();
     let mut pause = FIRST_LOOK;
     while reader.end.is_none() {
       let mut said = tokio::select! {
         biased;
         line = running.next_line() => match line? {
-          Some(line) => reader.read(&line)?,
+          Some(line) => {
+            if !given.is_empty() {
+              pause = FIRST_LOOK;
+            }
+            reader.read(&line)?
+          }
           None => break,
         },
         () = sleep(pause), if named.is_some() || !given.is_empty() => {
@@ -252,16 +268,16 @@ impl Codex {
       let is_answered = said.iter().any(|step| !matches!(step, Step::Retry { .. }));
       if written.has_message() || is_answered {
         send(named.take(), &steps).await;
-        took(&mut given, &steps).await;
+        steps.took_all(given).await;
       }
       if named.is_none() && written.session.is_some() {
         send(written.news(), &steps).await;
       }
       for step in said {
         if matches!(step, Step::ToolCall(_))
-          && written.begins_step()
+          && written.model_has_all_answers()
           && reader.open.len() == 1
-          && let Some((held, messages)) = meanwhile(&calls, &mut written, &steps).await
+          && let Some((held, messages)) = meanwhile(&calls, written, &steps).await
         {
           let (prompt, images) = together(&messages);
           // First, for Codex takes not every kind of picture. These messages then begin a turn that can say so.
@@ -274,8 +290,8 @@ impl Codex {
             reader = reader.of_the_next_program(written.session.clone());
             (turn.prompt, turn.session, files) = (prompt, written.session.clone(), more);
             let launch = self.answer(&program, &files, &access, &entry.model.id, &turn);
-            running = launch.start()?;
-            given = messages.iter().map(|message| message.number).collect();
+            *running = launch.start()?;
+            *given = messages.iter().map(|message| message.number).collect();
             pause = FIRST_LOOK;
             break;
           }
@@ -287,7 +303,7 @@ impl Codex {
     written.look().await;
     send(named, &steps).await;
     if written.has_message() {
-      took(&mut given, &steps).await;
+      steps.took_all(given).await;
     }
     send(written.news(), &steps).await;
     if written.record.is_none() {
@@ -602,9 +618,7 @@ impl Agent for Codex {
   }
 }
 
-/// `codex exec` takes no message once it works. So before the model's next call is made, the program is ended, and another
-/// one goes on with the conversation and the message. A script that has made calls already is not cut off: its model
-/// would never hear what came of them.
+/// A script that has made calls already is not cut off, for its model would never hear what came of them.
 async fn meanwhile<'a>(
   calls: &'a Calls,
   written: &mut Written,
@@ -633,9 +647,26 @@ fn together(messages: &[Meanwhile]) -> (String, Vec<Image>) {
   (prompt, images.collect())
 }
 
-async fn took(given: &mut Vec<u64>, steps: &Steps) {
-  for message in given.drain(..) {
-    steps.took(message).await;
+struct Work {
+  running: Running,
+  written: Written,
+  given: Vec<u64>,
+}
+
+impl Unsettled for Work {
+  fn settle(mut self) -> Option<LastLook> {
+    if self.given.is_empty() {
+      return None;
+    }
+    self.running.end();
+    Some(Box::pin(async move {
+      self.running.cut_off().await;
+      self.written.look().await;
+      match self.written.has_message() {
+        true => self.given,
+        false => Vec::new(),
+      }
+    }))
   }
 }
 
@@ -645,6 +676,8 @@ struct Written {
   message: String,
   /// The file of a new conversation need not be there when its first line comes.
   record: Option<Record>,
+  /// Has the record as long as it goes on.
+  look: Option<JoinHandle<Option<Record>>>,
   told: Option<u64>,
   told_summaries: u64,
   answers_at_last_call: Option<u64>,
@@ -652,17 +685,26 @@ struct Written {
 
 impl Written {
   async fn look(&mut self) {
+    // The one before was dropped halfway, and may have come too early.
+    self.end_look().await;
     let (record, home, message) = (self.record.take(), self.home.clone(), self.message.clone());
     let session = self.session.clone();
-    self.record = blocking(move || {
+    self.look = Some(spawn_blocking(move || {
       let Some(mut record) = record else {
         return Record::open(&home?, &session?, Some(&message));
       };
       // What cannot be read now is there the next time.
       let _ = record.read_on();
       Some(record)
-    })
-    .await;
+    }));
+    self.end_look().await;
+  }
+
+  async fn end_look(&mut self) {
+    if let Some(look) = &mut self.look {
+      self.record = look.await.expect(DONE);
+      self.look = None;
+    }
   }
 
   /// Only here does Codex say that it has summed something up, and not before it is done.
@@ -688,8 +730,7 @@ impl Written {
     }
   }
 
-  /// Whether the model has heard of all calls before the one that was told of just now.
-  fn begins_step(&mut self) -> bool {
+  fn model_has_all_answers(&mut self) -> bool {
     let answers = self.record.as_ref().map(|record| record.answers);
     let before = mem::replace(&mut self.answers_at_last_call, answers);
     answers.is_some() && before != answers
@@ -714,9 +755,10 @@ async fn send(said: impl IntoIterator<Item = Step>, steps: &Steps) {
   }
 }
 
+const DONE: &str = "what is done here neither panics nor is cancelled";
+
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
-  let done = tokio::task::spawn_blocking(work).await;
-  done.expect("what is done here neither panics nor is cancelled")
+  spawn_blocking(work).await.expect(DONE)
 }
 
 const SIGNED_OUT: AgentError = AgentError::SignedOut {

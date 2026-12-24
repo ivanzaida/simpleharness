@@ -220,7 +220,7 @@ impl ChatApi {
         self.run_calls(&mut talk.session, &*turn.tools, steps).await?;
         for Meanwhile { number, text, images } in steps.mail().waiting().await {
           talk.session.messages.push(Message::Person { text, images });
-          talk.session.untaken.push(number);
+          talk.session.untaken_mail.push(number);
         }
       }
     }
@@ -550,9 +550,12 @@ impl ChatApi {
     steps: &Steps,
   ) -> Result<(), Refusal> {
     let name = &self.name;
+    // Until the model answers, the API can refuse them. Its thinking and its calls are an answer as well.
+    if !session.coming.is_empty() {
+      steps.took_all(&mut session.untaken_mail).await;
+    }
     match read {
       Ok(Some(text)) => {
-        took(session, steps).await;
         session.save_coming().await.map_err(|error| self.not_saved(&error))?;
         self.tell_session(session, steps).await;
         if !session.is_aside {
@@ -602,7 +605,8 @@ impl ChatApi {
 
   async fn take_coming(&self, session: &mut Session, steps: &Steps) -> Result<Vec<Call>, AgentError> {
     let usage = session.coming.usage.clone();
-    took(session, steps).await;
+    // Before the conversation is saved with them, for what nobody was told of is given a second time.
+    steps.took_all(&mut session.untaken_mail).await;
     let calls = session.take_coming().await.map_err(|error| self.not_saved(&error))?;
     self.tell_session(session, steps).await;
     // Behind the name of the conversation, which has to be the first thing that a turn tells of it.
@@ -658,14 +662,6 @@ impl ChatApi {
         None => text,
       }
     }))
-  }
-}
-
-/// Until the model answers, the API can refuse them. And whoever stops the turn before they are saved finds them in the chat.
-async fn took(session: &mut Session, steps: &Steps) {
-  while let Some(message) = session.untaken.first() {
-    steps.took(*message).await;
-    session.untaken.remove(0);
   }
 }
 

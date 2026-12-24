@@ -3,7 +3,7 @@ use simpleharness_core::event::SumsUp;
 
 use super::shortening::{LISTED, SUMMARY, Small, WISH, reads, said};
 use super::*;
-use crate::support::letters::{Hold, Letterbox, Told, to_the_end};
+use crate::support::letters::{Hold, Letterbox, Told, is_full, to_the_end};
 
 async fn finish(chat: ChatApi, hold: &Arc<Hold>, letters: &Letterbox, id: Option<&str>) -> (Vec<Told>, End) {
   let turn = turn("Fix it.", hold.clone(), id);
@@ -125,15 +125,7 @@ async fn chat_keeps_no_messages_as_long_as_one_of_them_is_not_told_of() {
   let turn_of = |prompt, id: Option<&str>| turn(prompt, hold.clone(), id);
   let chat = Arc::new(kept.api(&model.url));
   let mut events = start_with_mail(chat, turn_of("Fix it.", None), letters.mail(), stop.clone());
-  let is_full = async {
-    // Nobody hears it, so it stands still in the middle of them.
-    while events.len() < events.max_capacity() {
-      tokio::task::yield_now().await;
-    }
-  };
-  timeout(Duration::from_secs(60), is_full)
-    .await
-    .expect("it is full in time");
+  is_full(&events).await;
   stop.cancel();
   let (told, end) = to_the_end(&mut events).await;
   assert!(matches!(end, End::Stopped), "{end:?}");
@@ -145,6 +137,47 @@ async fn chat_keeps_no_messages_as_long_as_one_of_them_is_not_told_of() {
   assert!(matches!(end, End::Done), "{end:?}");
   let asked = model.asked().pop().unwrap().body.to_string();
   assert!(asked.contains("held") && !asked.contains("Also the tests."), "{asked}");
+}
+
+#[tokio::test]
+async fn chat_has_a_message_as_soon_as_the_model_begins_to_answer() {
+  let call = |arguments: &str| {
+    let function = json!({"name": "hold", "arguments": arguments});
+    json!({"tool_calls": [{"index": 0, "id": "call_1", "function": function}]})
+  };
+  for begins in [json!({"reasoning_content": "Well"}), call("{\"text\": \"a")] {
+    let kept = Kept::new();
+    let model = Slow::start([
+      Come::Whole(chunk(call("{}"), Some("tool_calls"))),
+      Come::Held(chunk(begins, None)),
+      Come::Whole(chunk(json!({"content": "Both."}), Some("stop"))),
+    ])
+    .await;
+    let (hold, letters, stop) = (Hold::new(), Letterbox::default(), CancellationToken::new());
+    letters.put(7, "Also the tests.", Vec::new());
+    hold.let_go();
+    let turn_of = |prompt, id: Option<&str>| turn(prompt, hold.clone(), id);
+    let chat = Arc::new(kept.api(&model.url));
+    let mut events = start_with_mail(chat, turn_of("Fix it.", None), letters.mail(), stop.clone());
+    let mut told = Vec::new();
+    loop {
+      match next(&mut events).await {
+        Event::Took(7) => break,
+        Event::Step(step) => told.push(Told::Step(step)),
+        event => panic!("{event:?}"),
+      }
+    }
+    stop.cancel();
+    let (rest, end) = to_the_end(&mut events).await;
+    assert!(matches!(end, End::Stopped) && rest.is_empty(), "{rest:?}, {end:?}");
+
+    // It is not in the conversation, so the chat has to tell it again.
+    let id = names(&told);
+    let (_, end) = super::finish(kept.api(&model.url), turn_of("Go on.", Some(&id))).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    let asked = Value::from(model.messages(2)).to_string();
+    assert!(asked.contains("held") && !asked.contains("Also the tests."), "{asked}");
+  }
 }
 
 #[tokio::test]

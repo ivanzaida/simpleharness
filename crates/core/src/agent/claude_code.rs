@@ -19,12 +19,12 @@ use tempfile::TempDir;
 
 use super::search::{Found, Query, SearchError};
 use super::{
-  Agent, AgentError, Browser, Endpoint, Meanwhile, Model, Ran, Source, Standing, Steps, ToolAccess, Turn, Turns,
-  UsedUpModel, served,
+  Agent, AgentError, Browser, Endpoint, LastLook, Meanwhile, Model, Ran, Source, Standing, Steps, ToolAccess, Turn,
+  Turns, Unsettled, UsedUpModel, served,
 };
 use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
-use crate::process::{Launch, ProcessError, find, find_in};
+use crate::process::{Launch, ProcessError, Running, find, find_in};
 use crate::tools::path::plain;
 use crate::tools::{Image, ToolAnswer, ToolCall};
 use coming::{Coming, Streamed};
@@ -115,11 +115,14 @@ impl ClaudeCode {
 
     let is_going_on = turn.session.is_some();
     let asked = turn.model.clone().unwrap_or_else(|| models::DEFAULT.into());
-    let mut running = self.launch(turn, &access, &folder).await?.start()?;
-    let mut transcript = Transcript {
-      is_going_on,
-      ..Transcript::default()
-    };
+    let mut work = steps.guard(Work {
+      running: self.launch(turn, &access, &folder).await?.start()?,
+      transcript: Transcript {
+        is_going_on,
+        ..Transcript::default()
+      },
+    });
+    let Work { running, transcript } = &mut *work;
     loop {
       let line = tokio::select! {
         biased;
@@ -139,8 +142,8 @@ impl ClaudeCode {
             post.sees(&step);
             steps.send(step).await;
           }
+          steps.took_all(&mut transcript.taken).await;
         }
-        Said::Took(message) => steps.took(message).await,
         Said::Limit(limit) => steps.renew(limit),
         Said::End { steps: said, failure } => {
           for step in said {
@@ -153,7 +156,7 @@ impl ClaudeCode {
               running.finish().await;
             }
             // With what it has not taken it would now begin another turn.
-            false => running.cut_off().await,
+            false => _ = running.cut_off().await,
           }
           return match failure {
             None => Ok(Ran {
@@ -277,6 +280,27 @@ impl ClaudeCode {
       },
       (Failure::Other(text), _) => AgentError::Failed(told!("claude_code.gave_up", why = text)),
     }
+  }
+}
+
+struct Work {
+  running: Running,
+  transcript: Transcript,
+}
+
+impl Unsettled for Work {
+  fn settle(mut self) -> Option<LastLook> {
+    if self.transcript.handed.is_empty() && self.transcript.taken.is_empty() {
+      return None;
+    }
+    self.running.end();
+    Some(Box::pin(async move {
+      for line in self.running.cut_off().await {
+        // Whatever else is wrong with it, the turn is over.
+        let _ = self.transcript.read(&line);
+      }
+      self.transcript.taken
+    }))
   }
 }
 
@@ -432,8 +456,8 @@ struct Transcript {
   limits: Value,
   failure: Option<Failure>,
   is_going_on: bool,
-  /// By its own number, as long as it has not said that it takes it.
-  handed: Vec<(String, u64)>,
+  handed: HashMap<Uuid, u64>,
+  taken: Vec<u64>,
   is_summing_up: bool,
 }
 
@@ -444,9 +468,10 @@ struct BegunMessage {
   tokens: Option<u64>,
 }
 
+type Uuid = String;
+
 enum Said {
   Steps(Vec<Step>),
-  Took(u64),
   Limit(UsedLimit),
   End { steps: Vec<Step>, failure: Option<Failure> },
 }
@@ -478,10 +503,12 @@ impl Transcript {
       (Some("system"), Some("status" | "compact_boundary")) => Vec::from_iter(self.sums_up(&line)),
       (Some("stream_event"), _) => self.piece(&line, written)?,
       (Some("assistant"), _) => self.assistant(needed(line)?)?,
-      (Some("user"), _) if line["isReplay"] == true => match self.took(&line) {
-        Some(message) => return Ok(Said::Took(message)),
-        None => Vec::new(),
-      },
+      (Some("user"), _) if line["isReplay"] == true => {
+        // The message that the turn began with comes back as well, with a number that is not ours.
+        let handed = line["uuid"].as_str().and_then(|own| self.handed.remove(own));
+        self.taken.extend(handed);
+        Vec::new()
+      }
       (Some("user"), _) => self.user(needed(line)?),
       (Some("result"), _) => return self.end(needed(line)?),
       (Some("rate_limit_event"), _) => {
@@ -503,15 +530,8 @@ impl Transcript {
     let mut line = message(text, images);
     let own = self::number()?;
     line["uuid"] = own.as_str().into();
-    self.handed.push((own, *number));
+    self.handed.insert(own, *number);
     Ok(line)
-  }
-
-  /// `None` for the message that the turn began with.
-  fn took(&mut self, line: &Value) -> Option<u64> {
-    let own = line["uuid"].as_str()?;
-    let at = self.handed.iter().position(|(handed, _)| handed == own)?;
-    Some(self.handed.remove(at).1)
   }
 
   /// Claude Code says which tools it has 20 to 50 ms before it asks the model. Ending it here is in time.

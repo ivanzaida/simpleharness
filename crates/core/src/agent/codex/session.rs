@@ -27,8 +27,7 @@ pub struct Record {
   /// The calls of a script count as one.
   pub answers: u64,
   open: HashSet<String>,
-  /// Whether `spent` has the request that the last of the open calls came with.
-  is_counted: bool,
+  spent_has_the_last_call: bool,
   awaited: Option<String>,
   has_begun: bool,
 }
@@ -44,7 +43,7 @@ impl Record {
       summaries: 0,
       answers: 0,
       open: HashSet::new(),
-      is_counted: false,
+      spent_has_the_last_call: false,
       awaited: awaited.map(Into::into),
       has_begun: awaited.is_some(),
     };
@@ -60,7 +59,7 @@ impl Record {
   }
 
   pub fn has_counted_the_call(&self) -> bool {
-    !self.open.is_empty() && self.is_counted
+    !self.open.is_empty() && self.spent_has_the_last_call
   }
 
   pub fn has_message(&self) -> bool {
@@ -111,7 +110,7 @@ impl Record {
         self.open.remove(call);
       } else if kind.ends_with("_call") {
         self.open.insert(call.into());
-        self.is_counted = false;
+        self.spent_has_the_last_call = false;
       }
     }
     let counted = &payload["info"];
@@ -119,7 +118,7 @@ impl Record {
       && let Ok(total) = Tokens::deserialize(&counted["total_token_usage"])
     {
       self.spent = total;
-      self.is_counted = true;
+      self.spent_has_the_last_call = true;
       self.context = context(counted).or(self.context);
     }
   }

@@ -1,8 +1,9 @@
 use std::io;
+use std::ops::{Deref, DerefMut};
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
@@ -11,6 +12,7 @@ use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tokio::sync::mpsc;
 use tokio::task::spawn_blocking;
+use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
@@ -33,6 +35,9 @@ pub use claude_code::ClaudeCode;
 pub use codex::Codex;
 pub use simpleharness_link::agent::{Model, Standing};
 pub(crate) use turns::Turns;
+
+/// Whoever has pressed Stop waits for it.
+const LONGEST_LAST_LOOK: Duration = Duration::from_secs(6);
 
 pub trait Agent: Send + Sync + 'static {
   /// Dropping the future stops the turn. Whatever it started, a program or a request, has to end with it.
@@ -291,6 +296,7 @@ pub struct Steps {
   events: mpsc::Sender<Event>,
   renewed: Option<Box<Renewed>>,
   mail: Mail,
+  last_looks: mpsc::UnboundedSender<LastLook>,
 }
 
 type Renewed = dyn Fn(UsedLimit) + Send + Sync;
@@ -309,6 +315,21 @@ impl Steps {
     let _ = self.events.send(Event::Took(message)).await;
   }
 
+  /// Each of `messages` is still there until it was told, for this can be dropped halfway.
+  async fn took_all(&self, messages: &mut Vec<u64>) {
+    while let Some(message) = messages.first() {
+      self.took(*message).await;
+      messages.remove(0);
+    }
+  }
+
+  fn guard<T: Unsettled>(&self, work: T) -> Guarded<T> {
+    Guarded {
+      work: Some(work),
+      last_looks: self.last_looks.clone(),
+    }
+  }
+
   /// No step, for it belongs to the account and not to the conversation.
   pub fn renew(&self, limit: UsedLimit) {
     if let Some(renewed) = &self.renewed {
@@ -320,6 +341,45 @@ impl Steps {
     Self {
       renewed: Some(Box::new(renewed)),
       ..self
+    }
+  }
+}
+
+/// Gives the messages that the agent has and that were not told yet.
+type LastLook = BoxFuture<'static, Vec<u64>>;
+
+/// An agent can be dropped after a message was on its way to a program, and before anybody has seen that it arrived.
+trait Unsettled: Send + 'static {
+  /// What runs is told to end before this comes back. `None` if no message is on its way.
+  fn settle(self) -> Option<LastLook>;
+}
+
+/// If it is dropped, the turn ends only after the last look.
+struct Guarded<T: Unsettled> {
+  work: Option<T>,
+  last_looks: mpsc::UnboundedSender<LastLook>,
+}
+
+const UNTIL_DROPPED: &str = "it is taken out only when this is dropped";
+
+impl<T: Unsettled> Deref for Guarded<T> {
+  type Target = T;
+
+  fn deref(&self) -> &T {
+    self.work.as_ref().expect(UNTIL_DROPPED)
+  }
+}
+
+impl<T: Unsettled> DerefMut for Guarded<T> {
+  fn deref_mut(&mut self) -> &mut T {
+    self.work.as_mut().expect(UNTIL_DROPPED)
+  }
+}
+
+impl<T: Unsettled> Drop for Guarded<T> {
+  fn drop(&mut self) {
+    if let Some(look) = self.work.take().and_then(T::settle) {
+      let _ = self.last_looks.send(look);
     }
   }
 }
@@ -336,10 +396,12 @@ pub fn start_with_mail(
   stop: CancellationToken,
 ) -> mpsc::Receiver<Event> {
   let (events, received) = mpsc::channel(64);
+  let (last_looks, mut to_look) = mpsc::unbounded_channel();
   let steps = Steps {
     events: events.clone(),
     renewed: None,
     mail,
+    last_looks,
   };
   tokio::spawn(async move {
     // The agent is called, run and dropped in here, so that a panic in any of the three is caught.
@@ -357,6 +419,12 @@ pub fn start_with_mail(
       .await
       .unwrap_or_else(|_| Some(End::Failed(AgentError::Failed(told!("agent.fault")))));
     if let Some(end) = end {
+      while let Ok(look) = to_look.try_recv() {
+        let look = timeout(LONGEST_LAST_LOOK, AssertUnwindSafe(look).catch_unwind());
+        for message in look.await.ok().and_then(Result::ok).unwrap_or_default() {
+          let _ = events.send(Event::Took(message)).await;
+        }
+      }
       let _ = events.send(Event::End(end)).await;
     }
   });
