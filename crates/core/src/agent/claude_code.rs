@@ -19,7 +19,7 @@ use tempfile::TempDir;
 use super::{
   Agent, AgentError, Browser, Endpoint, Model, Ran, Standing, Steps, ToolAccess, Turn, Turns, UsedUpModel, served,
 };
-use crate::event::{Step, Usage, since_1970};
+use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
 use crate::process::{Launch, ProcessError, find, find_in};
 use crate::tools::path::plain;
@@ -348,6 +348,7 @@ struct Transcript {
   limits: Value,
   failure: Option<Failure>,
   is_going_on: bool,
+  is_summing_up: bool,
 }
 
 #[derive(Default)]
@@ -382,6 +383,7 @@ impl Transcript {
     let steps = match (line["type"].as_str(), line["subtype"].as_str()) {
       (Some("system"), Some("init")) => self.begin(needed(line)?)?,
       (Some("system"), Some("api_retry")) => Vec::from_iter(retry(&line)),
+      (Some("system"), Some("status" | "compact_boundary")) => Vec::from_iter(self.sums_up(&line)),
       (Some("stream_event"), _) => self.piece(&line, written)?,
       (Some("assistant"), _) => self.assistant(needed(line)?)?,
       (Some("user"), _) => self.user(needed(line)?),
@@ -428,6 +430,21 @@ impl Transcript {
       .model
       .as_deref()
       .ok_or_else(|| AgentError::Failed(told!("claude_code.unknown_tools")))
+  }
+
+  /// While Claude Code writes a summary it says so again every 30 seconds.
+  fn sums_up(&mut self, line: &Value) -> Option<Step> {
+    let how = if line["subtype"] == "compact_boundary" {
+      SumsUp::Done
+    } else if line["status"] == "compacting" && !self.is_summing_up {
+      SumsUp::Begun
+    } else if line["compact_result"] == "failed" {
+      SumsUp::CameToNothing
+    } else {
+      return None;
+    };
+    self.is_summing_up = how == SumsUp::Begun;
+    Some(Step::SumsUp(how))
   }
 
   /// All of it comes whole as well, so what is not understood here is no error.

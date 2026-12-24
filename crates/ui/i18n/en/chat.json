@@ -4,5 +4,6 @@
     "one": "{{count}} file changed",
     "other": "{{count}} files changed"
   },
+  "summed_up": "{{agent}} has summed up the older part of this chat for itself",
   "to_the_end": "To the end"
 }

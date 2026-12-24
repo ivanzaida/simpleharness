@@ -469,6 +469,17 @@ pub fn unanswered(words: &Words, again: Option<u64>, attempt: Option<(u32, Optio
     .into()
 }
 
+pub fn sums_up(words: &Words) -> Element {
+  Row::new()
+    .height(HIGH)
+    .max_width(ALL)
+    .spacing(Space::Sm)
+    .align_items(Alignment::Center)
+    .child(works())
+    .child(cut(verb(&words.t("step.sums_up"))))
+    .into()
+}
+
 #[derive(Clone, PartialEq)]
 enum Counts {
   Up { since: u64, behind: Option<String> },

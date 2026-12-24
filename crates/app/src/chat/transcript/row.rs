@@ -9,11 +9,12 @@ use lurq::layout::Alignment;
 use lurq::node::Element;
 use simpleharness_link::chat::Begun;
 use simpleharness_link::visible::written_out;
-use simpleharness_ui::chat::{FIRST_LINES, MOST_LINES, byline};
+use simpleharness_ui::chat::{FIRST_LINES, MOST_LINES, byline, summed_up};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::picture::Whose;
 use simpleharness_ui::reply::{Pressed, Reply};
 use simpleharness_ui::rows::cut;
+use simpleharness_ui::step::sums_up;
 use simpleharness_ui::theme::{Shade, Space, Type};
 use simpleharness_ui::under_message::LEFT_OF_WORDS;
 
@@ -87,6 +88,8 @@ pub fn about(says: &Says) -> f32 {
     | Says::Plan(_)
     | Says::Answers(_)
     | Says::Unanswered(_)
+    | Says::SumsUp
+    | Says::SummedUp { .. }
     | Says::End(_)
     | Says::GoesOnFrom { .. } => ROW,
   }
@@ -280,6 +283,8 @@ impl LineRow {
         let unanswered = *unanswered;
         ctx.mount_keyed::<UnansweredLine>("unanswered", UnansweredLineProps { chat, key, unanswered })
       }
+      Says::SumsUp => sums_up(&Words::of(ctx)),
+      Says::SummedUp { agent } => summed_up(&Words::of(ctx), agent),
       Says::End(end) => {
         let end = end.clone();
         ctx.mount_keyed::<EndLine>("end", EndLineProps { chat, key, end })

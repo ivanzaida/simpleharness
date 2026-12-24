@@ -13,7 +13,9 @@ use simpleharness_link::chat::{Begun, Entry, Next, Question, Reply, What};
 use simpleharness_link::question::{Choice, ChoiceOption, Picked, Who};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told;
-use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step, ToolAnswer, ToolCall, Usage};
+use simpleharness_link::turn::{
+  Ended, Failure, FailureKind, Helped, HelperNews, Step, SumsUp, ToolAnswer, ToolCall, Usage,
+};
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::{self, Texts, Words};
 use simpleharness_ui::plan::PlanState;
@@ -58,6 +60,8 @@ fn says(line: &Line) -> String {
     }
     Says::Answers(answers) => answers_say(answers),
     Says::Unanswered(unanswered) => format!("no answer, next is {} of {:?}", unanswered.attempt, unanswered.of),
+    Says::SumsUp => "sums up".into(),
+    Says::SummedUp { agent } => format!("{agent} has summed up"),
     Says::End(end) => format!("{:?} by {}, last: {}", end.how, end.by.account, end.is_last),
     Says::GoesOnFrom { chat, title } => format!("goes on from {chat}, {title}"),
   }
@@ -1661,6 +1665,47 @@ fn story_a_model_that_keeps_silent_does_so_until_the_next_step() {
 }
 
 #[test]
+fn story_says_who_has_summed_up_and_while_that_goes_on() {
+  let sums_up = |how| Step::SumsUp(how);
+  let mut chat = begun();
+  chat.text("One.");
+  chat.step(Step::Context(7_000));
+  chat.step(sums_up(SumsUp::Begun));
+  assert_eq!(after_the_byline(&chat), ["One.", "sums up"]);
+
+  let mut in_vain = chat.clone();
+  in_vain.step(sums_up(SumsUp::CameToNothing));
+  assert_eq!(after_the_byline(&in_vain), ["One."]);
+  for ended in [Ended::Stopped, Ended::Interrupted] {
+    let mut chat = chat.clone();
+    chat.ends(ended);
+    assert!(!after_the_byline(&chat).contains(&"sums up".to_owned()));
+  }
+
+  chat.step(sums_up(SumsUp::Done));
+  assert_eq!(after_the_byline(&chat), ["One.", "Codex has summed up"]);
+  chat.step(Step::Context(1_900));
+  chat.text("Two.");
+  assert_eq!(after_the_byline(&chat), ["One.", "Codex has summed up", "Two."]);
+  assert_eq!(told(&chat).context[0].holds, 1_900);
+  // Codex says it only when it is done.
+  chat.step(sums_up(SumsUp::Done));
+  chat.ends(Ended::Done);
+  let all = after_the_byline(&chat);
+  assert_eq!(all[..4], ["One.", "Codex has summed up", "Two.", "Codex has summed up"]);
+
+  chat.begins(&claude());
+  hands(&mut chat, 1, "d", "docs");
+  let before = lines(&chat);
+  chat.as_helper(1, |chat| {
+    chat.step(sums_up(SumsUp::Begun));
+    chat.step(sums_up(SumsUp::Done));
+  });
+  assert_eq!(lines(&chat), before);
+  assert!(read(&told(&chat).helpers[0].lines).contains(&"DeepSeek has summed up".to_owned()));
+}
+
+#[test]
 fn story_the_context_of_each_agent() {
   let usage = |fits: Option<u64>| {
     Step::Usage(Usage {
@@ -2051,6 +2096,8 @@ fn everything() -> Conversation {
     of: None,
     at: chat.at,
   });
+  chat.step(Step::SumsUp(SumsUp::Begun));
+  chat.step(Step::SumsUp(SumsUp::Done));
   let steps = plan(&[("Löse es", "completed"), ("Teste", "pending")]);
   chat.uses("p2", "update_plan", steps, "The user sees the plan.");
   chat.ends(Ended::Stopped);

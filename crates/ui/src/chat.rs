@@ -255,6 +255,26 @@ pub fn changes_line(
   Element::from(line).id(id)
 }
 
+pub fn summed_up(words: &Words, agent: &str) -> Element {
+  let says = words.t_args("chat.summed_up", [("agent", &*written_out(agent))]);
+  Row::new()
+    .max_width(ALL)
+    .spacing(Space::Sm)
+    .child(
+      Row::new()
+        .height(LINE)
+        .align_items(Alignment::Center)
+        .child(icon("minimize-2").size(IconSize::Sm).color(Shade::Soft)),
+    )
+    .child(
+      Text::new(&says)
+        .variant(Type::Label.wrapped())
+        .color(Shade::Soft)
+        .flex_shrink(1.0),
+    )
+    .into()
+}
+
 /// The label becomes a tooltip only with `.mount(ctx)`.
 pub fn to_the_end(words: &Words) -> Button {
   icon_button("arrow-down", &words.t("chat.to_the_end"))

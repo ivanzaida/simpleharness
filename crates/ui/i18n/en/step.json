@@ -3,6 +3,7 @@
   "attempt_of": "attempt {{attempt}} of {{all}}",
   "no_answer": "No answer yet",
   "result_and_time": "{{result}}, {{time}}",
+  "sums_up": "Summing up the older part of this chat",
   "trying_again": "Trying again",
   "trying_again_in": "Trying again in {{time}}"
 }
