@@ -1,0 +1,115 @@
+use std::sync::Arc;
+
+use lurq::app::ctx::Ctx;
+use lurq::node::Element;
+use lurq::ui::{Button, MenuItem};
+use simpleharness_link::agent::Model;
+use simpleharness_link::settings::Account;
+use simpleharness_ui::agent_menu::{trouble, waiting};
+use simpleharness_ui::controls::quiet;
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::menu::{Handle, Line, item};
+
+use crate::chat::models::choice::{Limits, back, in_one_line};
+use crate::desk::Desk;
+use crate::known::{Known, Mend, Said, SignInTo, SigningIn};
+
+/// A list alone proves nothing: Claude Code gives one while it is signed out, and many an API whatever its key is.
+fn mend(known: &Known, account: &str) -> Option<Mend> {
+  known.mends(account).or_else(|| match known.models(account).get() {
+    Said::Refused(refusal) => known.mend(account, &refusal.kind),
+    Said::Asking | Said::Is(_) => None,
+  })
+}
+
+/// What is not installed is looked for each time: it is installed outside the app, and nobody tells it.
+pub fn looks_again(known: &Known, account: &str) {
+  if mend(known, account) == Some(Mend::Install) {
+    known.ask_again(account);
+  }
+}
+
+pub fn models_or(ctx: &Ctx, desk: &Desk, menu: &Handle, account: &Account) -> Result<Arc<[Model]>, Element> {
+  let (known, words) = (&desk.known, Words::of(ctx));
+  let is_away = known.is_away();
+  let to = SignInTo::Account(account.id.clone());
+  let signing_in = known.sign_in_of(&to);
+  if let Some(SigningIn { refused: None, .. }) = signing_in {
+    let cancels = known.clone();
+    let cancel = quiet(&words.t("common.cancel"))
+      .id("cancel-sign-in")
+      .disabled(is_away)
+      .on_click(move |_| cancels.cancel(&to));
+    return Err(waiting(&words.t("common.waiting_for_browser"), [cancel]));
+  }
+  if let Some(mend) = mend(known, &account.id) {
+    let agent = in_one_line(account.agent.name());
+    let refused = signing_in.and_then(|signing_in| signing_in.refused);
+    let why = match (mend, refused) {
+      (Mend::SignIn, Some(refusal)) => words.told(&refusal.told),
+      (Mend::SignIn, None) => words.t("agent_menu.signed_out"),
+      (Mend::ReplaceKey, _) => words.t_args("agent_menu.key_refused", [("agent", agent)]),
+      (Mend::AddKey, _) => words.t("agent_menu.no_key"),
+      (Mend::Install, _) => words.t_args("agent_menu.not_installed", [("agent", agent)]),
+    };
+    return Err(trouble(&why, [helps(&words, desk, menu, account, mend)]));
+  }
+  match known.models(&account.id).get() {
+    Said::Is(models) => Ok(models),
+    Said::Asking => Err(waiting(&words.t("agent_menu.asking"), [])),
+    Said::Refused(refusal) => {
+      let (known, id) = (known.clone(), account.id.clone());
+      let again = quiet(&words.t("common.try_again"))
+        .id("ask-again")
+        .disabled(is_away)
+        .on_click(move |_| known.ask_again(&id));
+      Err(trouble(&words.told(&refusal.told), [again]))
+    }
+  }
+}
+
+fn helps(words: &Words, desk: &Desk, menu: &Handle, account: &Account, mend: Mend) -> Button {
+  let (id, label) = match mend {
+    Mend::SignIn => ("sign-in", words.t("common.sign_in")),
+    Mend::ReplaceKey => ("replace-key", words.t("common.replace_key")),
+    Mend::AddKey => ("add-key", words.t("common.add_key")),
+    Mend::Install => ("how-to-install", words.t("common.how_to_install")),
+  };
+  let (helps, menu, account) = (desk.clone(), menu.clone(), account.id.clone());
+  quiet(&label)
+    .id(id)
+    .disabled(desk.known.is_away() && mend != Mend::Install)
+    .on_click(move |_| {
+      if matches!(mend, Mend::ReplaceKey | Mend::AddKey) {
+        menu.close();
+      }
+      helps.help(&account, mend);
+    })
+}
+
+pub struct AccountLine {
+  pub line: MenuItem,
+  pub works: bool,
+}
+
+pub fn account_line(ctx: &Ctx, desk: &Desk, limits: &Limits, account: &Account) -> AccountLine {
+  let words = Words::of(ctx);
+  let line = item(&in_one_line(&account.name));
+  if let Some(mend) = mend(&desk.known, &account.id) {
+    let says = match mend {
+      Mend::SignIn => words.t("agent_menu.account.signed_out"),
+      Mend::ReplaceKey => words.t("agent_menu.account.key_refused"),
+      Mend::AddKey => words.t("agent_menu.account.no_key"),
+      Mend::Install => words.t("agent_menu.account.not_installed"),
+    };
+    return AccountLine {
+      line: line.trouble(&says),
+      works: false,
+    };
+  }
+  let line = match limits.of(&account.id, None) {
+    Some(limit) => line.quiet().detail(&back(&words, &desk.clock, &limit)),
+    None => line,
+  };
+  AccountLine { line, works: true }
+}
