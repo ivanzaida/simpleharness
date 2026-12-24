@@ -73,8 +73,7 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
   memo or an effect: `t("approval.deny")`, `t_args` with values, `t_count` with a number and the forms of a word for it, `t_parts`
   where a part is drawn in its own way. A text is a whole sentence and is not put together. In the code stays what is for a log,
   a panic, a model or a test, ids, what somebody else has said, and the labels of the handbook. The test `i18n` finds the rest.
-  Files that still have texts are in `crates/ui/src/i18n/check/lists.rs`; no other comes there but those of a task that began
-  before, once it is merged.
+  What only looks like a text to it stands in `crates/ui/src/i18n/check/lists.rs`.
 - The tests of these three open no window. `screen.rs` of `ui` is a screen that nobody sees, which can be clicked, read and
   photographed. For the app `tests/all/support/` has besides a runner that a test plays itself (`Stage`) and the world of the
   drawings (`scene`).

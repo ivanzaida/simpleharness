@@ -3,10 +3,9 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use simpleharness_ui::step::State;
-use simpleharness_ui::words::count;
 
 use crate::story::steps::words::text;
-use crate::story::{Line, Opens, Step, Word};
+use crate::story::{Did, Line, Opens, Outcome, Step, Word};
 
 pub enum Looks {
   At(String),
@@ -40,7 +39,7 @@ pub struct Explored {
   folders: HashMap<String, usize>,
   searches: usize,
   running: BTreeMap<usize, u64>,
-  stopped: BTreeMap<usize, Option<String>>,
+  stopped: BTreeMap<usize, Vec<Outcome>>,
 }
 
 impl Explored {
@@ -86,24 +85,26 @@ impl Explored {
   }
 
   pub fn step(&self, inside: Arc<[Arc<Line>]>) -> Step {
-    let many = [
-      (self.files.len(), "file", "files"),
-      (self.folders.len(), "folder", "folders"),
-      (self.searches, "search", "searches"),
+    let mut counts = vec![
+      ("steps.counts.files", self.files.len()),
+      ("steps.counts.folders", self.folders.len()),
+      ("steps.counts.searches", self.searches),
     ];
-    let many = many.into_iter().filter(|(many, ..)| *many > 0);
-    let many: Vec<String> = many.map(|(many, one, more)| count(many, one, more)).collect();
+    counts.retain(|(_, many)| *many > 0);
     let runs = self.running.values().next();
     let stopped = self.stopped.values().next_back();
-    let (state, did, result) = match (runs, stopped) {
-      (Some(since), _) => (State::Running { since: *since }, "Exploring", None),
-      (None, Some(how)) => (State::Stopped { after: None }, "Explored", how.clone()),
-      (None, None) => (State::Done { after: None }, "Explored", None),
+    let (state, key, result) = match (runs, stopped) {
+      (Some(since), _) => (State::Running { since: *since }, "steps.explore.does", Vec::new()),
+      (None, Some(how)) => (State::Stopped { after: None }, "steps.explore.did", how.clone()),
+      (None, None) => (State::Done { after: None }, "steps.explore.did", Vec::new()),
     };
     Step {
       state,
-      did: did.to_owned(),
-      about: vec![Word::Plain(many.join(", "))],
+      did: Did {
+        key,
+        key_of_helper: "steps.explore.helper",
+        places: vec![("what", Word::Counts(counts))],
+      },
       lines: None,
       result,
       opens: Opens::Steps(inside),

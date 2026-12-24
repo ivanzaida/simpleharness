@@ -18,8 +18,8 @@ use crate::story::lines::event::{Back, Called};
 use crate::story::steps::explored::Looks;
 use crate::story::steps::ran::{How, Ran};
 use crate::story::steps::tested::Tested;
-use crate::story::steps::words::{one_line, text, words};
-use crate::story::{Opens, Says, Step};
+use crate::story::steps::words::{Form, did, one_line, text};
+use crate::story::{Opens, Outcome, Says, Step};
 
 /// The runner counts its commands from 1: it has none with this number, so the answer of the call is shown.
 const FORGOTTEN: u32 = 0;
@@ -60,15 +60,8 @@ pub enum Shown {
 
 struct Stands {
   state: State,
-  result: Option<String>,
+  result: Vec<Outcome>,
   form: Form,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Form {
-  Wants,
-  Does,
-  Did,
 }
 
 impl Call {
@@ -161,19 +154,12 @@ impl Call {
   fn step(&self, stands: Stands) -> Step {
     let Stands { state, result, form } = stands;
     let is_done = matches!(state, State::Done { .. }) && form == Form::Did;
-    let (verb, about) = words(self, is_done);
-    let did = match form {
-      Form::Wants => verb.wants,
-      Form::Does => verb.does,
-      Form::Did => verb.did,
-    };
     let lines = match &self.handed {
       Some(handed) => handed.changed,
       None => sum(self.changes.iter().map(|file| file.lines)),
     };
     Step {
-      did: did.to_owned(),
-      about,
+      did: did(self, form, is_done),
       lines,
       result,
       opens: if form == Form::Wants {
@@ -191,7 +177,7 @@ impl Call {
     if self.permit.is_denied {
       return Stands {
         state: State::Done { after: None },
-        result: Some("denied".to_owned()),
+        result: vec![Outcome::Denied],
         form: Form::Wants,
       };
     }
@@ -243,14 +229,14 @@ impl Call {
         Some(at.saturating_sub(task.begun))
       }
     });
-    let in_background = |words: &str| Stands {
-      result: Some(words.to_owned()),
+    let in_background = |outcome: Outcome| Stands {
+      result: vec![outcome],
       ..Stands::done(None)
     };
     let (Some((at, back)), Some(answer)) = (&self.back, &self.ran) else {
       return match over {
         None => Stands::running(since),
-        Some(_) if self.is_in_background() => in_background("in the background"),
+        Some(_) if self.is_in_background() => in_background(Outcome::InBackground),
         Some(_) => Stands::stopped(ran, over),
       };
     };
@@ -263,23 +249,23 @@ impl Call {
     };
     let after = after.or_else(|| Some(at.saturating_sub(since)));
     match answer.how {
-      How::Began { .. } => in_background("in the background"),
-      How::WentOn { .. } => in_background("goes on in the background"),
+      How::Began { .. } => in_background(Outcome::InBackground),
+      How::WentOn { .. } => in_background(Outcome::GoesOnInBackground),
       How::Stopped => Stands::stopped(after, None),
       How::Ended { code, left_running } => {
         let tested = answer.tested;
         let tests_failed = tested.is_some_and(|tested| tested.failed > 0);
         // After tests that have passed something else in the same line has failed, and they alone would not say so.
-        let exit = (code != 0 && !tests_failed).then(|| format!("exit code {code}"));
-        let left = left_running.map(|_| "something goes on in the background".to_owned());
-        let result: Vec<String> = [tested.map(Tested::words), exit, left].into_iter().flatten().collect();
+        let exit = (code != 0 && !tests_failed).then_some(Outcome::Exit { code });
+        let left = left_running.map(|_| Outcome::LeavesRunning);
+        let result = [tested.map(Tested::outcome), exit, left];
         let stands = if code == 0 && !tests_failed {
           Stands::done(after)
         } else {
           Stands::failed(after)
         };
         Stands {
-          result: (!result.is_empty()).then(|| result.join(", ")),
+          result: result.into_iter().flatten().collect(),
           ..stands
         }
       }
@@ -374,7 +360,7 @@ impl Stands {
   fn running(since: u64) -> Self {
     Self {
       state: State::Running { since },
-      result: None,
+      result: Vec::new(),
       form: Form::Does,
     }
   }
@@ -382,7 +368,7 @@ impl Stands {
   fn done(after: Option<u64>) -> Self {
     Self {
       state: State::Done { after },
-      result: None,
+      result: Vec::new(),
       form: Form::Did,
     }
   }
@@ -390,19 +376,19 @@ impl Stands {
   fn failed(after: Option<u64>) -> Self {
     Self {
       state: State::Failed { after },
-      result: Some("failed".to_owned()),
+      result: vec![Outcome::Failed],
       form: Form::Did,
     }
   }
 
   fn stopped(after: Option<u64>, over: Option<&Ended>) -> Self {
     let how = match over {
-      None | Some(Ended::Stopped | Ended::Done) => "stopped",
-      Some(Ended::Interrupted | Ended::Failed(_)) => "broke off",
+      None | Some(Ended::Stopped | Ended::Done) => Outcome::Stopped,
+      Some(Ended::Interrupted | Ended::Failed(_)) => Outcome::BrokeOff,
     };
     Self {
       state: State::Stopped { after },
-      result: Some(how.to_owned()),
+      result: vec![how],
       form: Form::Did,
     }
   }
