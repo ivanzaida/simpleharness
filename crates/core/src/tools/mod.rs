@@ -16,7 +16,7 @@ pub mod log;
 pub mod path;
 pub(crate) mod picture;
 pub mod read_file;
-mod replacement;
+pub(crate) mod replacement;
 pub mod search;
 pub mod skill;
 pub mod text;

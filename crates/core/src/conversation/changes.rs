@@ -14,12 +14,15 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::task::spawn_blocking;
 use tokio::time::timeout;
 
+use self::kept::Kept;
 use super::shared::Shared;
 use crate::tools::change::FileChange;
 use crate::tools::path::{Place, holds_keys};
 use crate::tools::text::Text;
 
+pub(super) mod kept;
 pub(super) mod notes;
+pub(super) mod returning;
 
 const LARGEST_KEPT: u64 = 1024 * 1024;
 const LARGEST_COUNTED: u64 = 8 * LARGEST_KEPT;
@@ -354,6 +357,8 @@ pub(super) struct Told {
   pub edited: Vec<Edited>,
   pub files: Files,
   pub texts: Texts,
+  pub kept: Kept,
+  pub before: Texts,
 }
 
 struct Uncounted {
@@ -393,13 +398,9 @@ impl Uncounted {
     all.filter(|file| file.lines == Count::Open)
   }
 
-  fn counted(mut self, counts: &HashMap<Pair, Count>, texts: Texts) -> Told {
+  fn counted(mut self, counts: &HashMap<Pair, Count>) -> (Vec<Edited>, Files) {
     self.fill_in(counts);
-    Told {
-      edited: self.call.iter().filter_map(File::shown).collect(),
-      files: self.files,
-      texts,
-    }
+    (self.call.iter().filter_map(File::shown).collect(), self.files)
   }
 }
 
@@ -419,16 +420,40 @@ pub(super) async fn told(
   who: &Who,
   changes: Arc<Vec<FileChange>>,
 ) -> Told {
-  let told = Uncounted::new(files, done(who, &steps(files, &changes)));
-  let wanted = pairs(told.open());
+  let steps = steps(files, &changes);
+  let kept = Kept::of(who, &steps);
+  let uncounted = Uncounted::new(files, done(who, &steps));
   let written = by_hash(&changes);
+  let text = |hash: &str| Some((hash.to_owned(), Arc::from(*written.get(hash)?)));
+  let before = kept.hashes().into_iter().filter_map(text).collect();
+  let (edited, listed, texts) = counted(chat, counting, files, uncounted, &changes, Texts::new()).await;
+  Told {
+    edited,
+    files: listed,
+    texts,
+    kept,
+    before,
+  }
+}
+
+async fn counted(
+  chat: &Shared,
+  counting: &'static Counting,
+  before: &Files,
+  uncounted: Uncounted,
+  changes: &Arc<Vec<FileChange>>,
+  known: Texts,
+) -> (Vec<Edited>, Files, Texts) {
+  let wanted = pairs(uncounted.open());
+  let mut written = by_hash(changes);
+  written.extend(known.iter().map(|(hash, text)| (&**hash, &**text)));
   let sides = wanted.iter().flatten().flatten();
   let missing = sides
     .filter(|hash| !written.contains_key(hash.as_str()))
     .cloned()
     .collect();
-  let before: HashSet<_> = files.kept().collect();
-  let new = told.files.kept().filter(|hash| !before.contains(hash));
+  let before: HashSet<_> = before.kept().collect();
+  let new = uncounted.files.kept().filter(|hash| !before.contains(hash));
   let texts = new
     .filter_map(|hash| Some((hash.to_owned(), Arc::from(*written.get(hash)?))))
     .collect();
@@ -436,8 +461,10 @@ pub(super) async fn told(
     tracing::error!(%error, chat = chat.chat, "what files were before cannot be read");
     Texts::new()
   });
-  let counts = counting.count(wanted, changes, kept).await;
-  told.counted(&counts, texts)
+  let known = known.into_iter().chain(kept).collect();
+  let counts = counting.count(wanted, changes.clone(), known).await;
+  let (edited, files) = uncounted.counted(&counts);
+  (edited, files, texts)
 }
 
 fn by_hash(changes: &[FileChange]) -> HashMap<&str, &str> {
@@ -891,7 +918,7 @@ mod tests {
     assert_eq!(chat.call(writes("b", "1", "2")).await, ["a +1 -1", "b +1 -1"]);
   }
 
-  fn random() -> impl FnMut(usize) -> usize {
+  pub(super) fn random() -> impl FnMut(usize) -> usize {
     let mut random = 88_172_645_463_325_252_u64;
     move |end| {
       random ^= random << 13;
@@ -928,60 +955,72 @@ mod tests {
     }
   }
 
+  const PLACES: [&str; 5] = ["a", "b", "c", "d", "e"];
+
+  pub(super) type Disk = BTreeMap<&'static str, &'static str>;
+
+  pub(super) fn first() -> Disk {
+    BTreeMap::from([("a", "1"), ("b", "2"), ("c", "3")])
+  }
+
+  pub(super) fn any_call(below: &mut impl FnMut(usize) -> usize, disk: &mut Disk) -> Vec<FileChange> {
+    let (place, text) = (PLACES[below(5)], ["1", "2", "3", "4"][below(4)]);
+    match (disk.get(place).copied(), below(3)) {
+      (None, _) => {
+        disk.insert(place, text);
+        makes(place, text)
+      }
+      (Some(before), 1) => {
+        disk.remove(place);
+        deletes(place, before)
+      }
+      (Some(before), what) => {
+        let to = PLACES[below(5)];
+        if what == 0 || to == place {
+          disk.insert(place, text);
+          return writes(place, before, text);
+        }
+        disk.remove(place);
+        moves(place, to, before, text, disk.insert(to, text))
+      }
+    }
+  }
+
+  pub(super) fn differs(place: &str, version: &Option<Version>, disk: &Disk) -> bool {
+    let there = disk.get(place).map(|text| Text::new((*text).into()).hash);
+    version.as_ref().map(|version| &version.hash) != there.as_ref()
+  }
+
+  #[track_caller]
+  pub(super) fn tell_what_differs(files: &Files, first: &Disk, disk: &Disk) {
+    let mut told = BTreeSet::new();
+    for file in &files.0 {
+      assert!(!file.is_as_it_was());
+      if let Some(was) = &file.was {
+        assert!(!differs(&was.shown, &file.was, first));
+        told.insert(was.shown.clone());
+      }
+      assert!(!differs(&file.now().unwrap().shown, &file.is, disk));
+      told.extend(file.is.iter().map(|is| is.shown.clone()));
+    }
+    for place in PLACES {
+      assert!(
+        told.contains(place) || first.get(place) == disk.get(place),
+        "{place} {files:?}"
+      );
+    }
+    have_paths_of_their_own(files);
+  }
+
   #[test]
   fn changes_tell_what_differs_whatever_happens() {
     let mut below = random();
-    const PLACES: [&str; 5] = ["a", "b", "c", "d", "e"];
     for _ in 0..3000 {
-      let first = BTreeMap::from([("a", "1"), ("b", "2"), ("c", "3")]);
-      let (mut disk, mut files) = (first.clone(), Files::default());
+      let (mut disk, mut files) = (first(), Files::default());
       for _ in 0..12 {
-        let (place, text) = (PLACES[below(5)], ["1", "2", "3", "4"][below(4)]);
-        let call = match (disk.get(place).copied(), below(3)) {
-          (None, _) => {
-            disk.insert(place, text);
-            makes(place, text)
-          }
-          (Some(before), 0) => {
-            disk.insert(place, text);
-            writes(place, before, text)
-          }
-          (Some(before), 1) => {
-            disk.remove(place);
-            deletes(place, before)
-          }
-          (Some(before), _) => {
-            let to = PLACES[below(5)];
-            if to == place {
-              continue;
-            }
-            disk.remove(place);
-            moves(place, to, before, text, disk.insert(to, text))
-          }
-        };
+        let call = any_call(&mut below, &mut disk);
         files = files.after(&done(&who("Codex"), &steps(&files, &call)));
-
-        let hash = |text: &str| Text::new(text.into()).hash;
-        let mut told = BTreeSet::new();
-        for file in &files.0 {
-          assert!(!file.is_as_it_was());
-          if let Some(was) = &file.was {
-            assert_eq!(Some(&was.hash), first.get(&*was.shown).map(|text| hash(text)).as_ref());
-            told.insert(was.shown.clone());
-          }
-          match &file.is {
-            Some(is) => assert_eq!(Some(&is.hash), disk.get(&*is.shown).map(|text| hash(text)).as_ref()),
-            None => assert!(!disk.contains_key(&*file.now().unwrap().shown)),
-          }
-          told.extend(file.is.iter().map(|is| is.shown.clone()));
-        }
-        for place in PLACES {
-          assert!(
-            told.contains(place) || first.get(place) == disk.get(place),
-            "{place} {files:?}"
-          );
-        }
-        have_paths_of_their_own(&files);
+        tell_what_differs(&files, &first(), &disk);
       }
     }
   }
