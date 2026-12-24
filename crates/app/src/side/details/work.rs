@@ -114,7 +114,7 @@ impl Component for TasksOfChat {
   }
 }
 
-fn place(state: State) -> u8 {
+pub(in crate::side) fn place(state: State) -> u8 {
   match state {
     State::Running { .. } => 0,
     State::Failed { .. } => 1,
@@ -122,7 +122,7 @@ fn place(state: State) -> u8 {
   }
 }
 
-fn of_helper(helper: &story::Helper) -> Helper {
+pub(in crate::side) fn of_helper(helper: &story::Helper) -> Helper {
   Helper {
     number: helper.number,
     name: helper.name.as_str().into(),
@@ -133,7 +133,7 @@ fn of_helper(helper: &story::Helper) -> Helper {
   }
 }
 
-fn of_task(task: &task::Task) -> Task {
+pub(in crate::side) fn of_task(task: &task::Task) -> Task {
   let after = |at: u64| Some(at.saturating_sub(task.begun));
   let state = match task.state {
     TaskState::Running | TaskState::LeftRunning { .. } => State::Running { since: task.begun },
