@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::answer::Few;
 use super::ignored::Ignored;
-use crate::tools::path::{MOST_LEVELS, Place, levels, plain, shortened};
+use crate::tools::path::{MOST_LEVELS, Place, Workspace, levels, plain, shortened};
 use crate::tools::tool::Call;
 
 pub struct Start {
@@ -54,13 +54,19 @@ impl Missed {
 
 impl Start {
   pub fn find(call: &Call, path: Option<&str>, include_ignored: bool) -> Result<Self, String> {
-    let place = call.workspace.find(path.unwrap_or("."))?;
-    let top = call.workspace.around(&place.full).unwrap_or_else(|| place.full.clone());
+    let (workspace, path) = (call.workspace, path.unwrap_or("."));
+    Self::of(workspace, path, workspace.trusted(), include_ignored)
+  }
+
+  /// `trusted` can have more folders than the workspace: nobody looks at one before a link leads there.
+  pub fn of(workspace: &Workspace, path: &str, trusted: Vec<PathBuf>, include_ignored: bool) -> Result<Self, String> {
+    let place = workspace.find(path)?;
+    let top = workspace.around(&place.full).unwrap_or_else(|| place.full.clone());
     Ok(Self {
-      data: call.workspace.data_below(&place.full).map(Path::to_owned),
+      data: workspace.data_below(&place.full).map(Path::to_owned),
       place,
       top,
-      trusted: call.workspace.trusted(),
+      trusted,
       include_ignored,
     })
   }
@@ -349,7 +355,6 @@ fn brackets(text: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::tools::path::Workspace;
 
   fn start(folder: &Path) -> Start {
     let place = Workspace::open(folder, &[], None).unwrap().find(".").unwrap();

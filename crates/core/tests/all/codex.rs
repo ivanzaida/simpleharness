@@ -1217,14 +1217,20 @@ async fn live_codex_tells_the_model_nothing_from_files_by_itself() {
     home.join("history.jsonl"),
     "{\"session_id\":\"x\",\"ts\":1,\"text\":\"from-the-files\"}\n",
   );
-  for file in ["AGENTS.md", "AGENTS.override.md", "README.md", "notes.txt"] {
+  for file in [
+    "AGENTS.md",
+    "AGENTS.override.md",
+    "README.md",
+    "notes.txt",
+    "two words.txt",
+  ] {
     put(project.join(file), "from-the-files");
   }
   let ran = repository(&project);
 
   let full = project.join("notes.txt").display().to_string();
   for (number, beginning) in beginnings.into_iter().enumerate() {
-    let prompt = format!("{beginning} look at @notes.txt, @{full} and [it]({full}).");
+    let prompt = format!("{beginning} look at @notes.txt, @\"two words.txt\", @./, @{full} and [it]({full}).");
     let turn = Turn {
       prompt: prompt.clone(),
       ..turn(&project)
