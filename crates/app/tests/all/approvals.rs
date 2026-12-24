@@ -149,6 +149,16 @@ fn is_seen(screen: &mut Screen<'_>) {
   screen.wait(HALF_A_SECOND);
 }
 
+fn tabs_to(screen: &mut Screen<'_>, id: &str) {
+  for _ in 0..100 {
+    if screen.focus().as_deref() == Some(id) {
+      return;
+    }
+    screen.key("Tab");
+  }
+  panic!("Tab never comes to `{id}`");
+}
+
 fn answers(stage: &Stage) -> Vec<(u64, Decision)> {
   let answers = stage.asked(|ask| match ask {
     Ask::Answer {
@@ -682,9 +692,7 @@ fn approvals_lead_into_the_change_that_they_show_and_back() {
       let show = screen.bounds("approval-show").center();
       match opens {
         "Enter" => {
-          while screen.focus().as_deref() != Some("approval-show") {
-            screen.key("Tab");
-          }
+          tabs_to(&mut screen, "approval-show");
           screen.key("Enter");
         }
         "a click" => screen.click("approval-show"),
@@ -704,6 +712,46 @@ fn approvals_lead_into_the_change_that_they_show_and_back() {
       assert_eq!(side.is_open(&CHANGES), pinned, "{case}");
       assert_eq!(screen.focus().as_deref(), Some("approval-link-0"), "{case}");
     }
+  }
+}
+
+#[test]
+fn approvals_lead_back_after_a_choice_in_another_pane_and_after_the_settings() {
+  for (goes_through, comes_to) in [
+    ("changed-file-src/import/csv.rs", "approval-link-0"),
+    ("settings", "message-text"),
+  ] {
+    let stage = stage();
+    let mut screen = opened(&stage);
+    let side = screen.desk.side.clone();
+    let question = asked(&mut screen, edit([file("src/a.rs")]));
+    is_on_the_screen(&mut screen, question, false);
+    screen.click("close-proposed");
+    side.open(CHANGES);
+    side.pin(&CHANGES, true);
+    is_seen(&mut screen);
+    tabs_to(&mut screen, "approval-show");
+    screen.key("Enter");
+    screen.settle();
+    match goes_through {
+      "settings" => {
+        screen.key("Ctrl+,");
+        screen.settle();
+        assert_eq!(screen.focus().as_deref(), Some("settings-general"));
+        screen.key("Alt+Left");
+        screen.settle();
+        tabs_to(&mut screen, "enlarge-proposed");
+      }
+      file => {
+        tabs_to(&mut screen, file);
+        screen.key("Enter");
+      }
+    }
+    screen.key("Esc");
+    screen.settle();
+    assert!(!screen.is_there("close-proposed"), "{goes_through}");
+    assert!(side.is_open(&CHANGES), "{goes_through}");
+    assert_eq!(screen.focus().as_deref(), Some(comes_to), "{goes_through}");
   }
 }
 
@@ -1122,9 +1170,7 @@ fn approvals_give_the_focus_to_the_message_box() {
 
   let withdraws = asked(&mut screen, command("ls"));
   is_seen(&mut screen);
-  while screen.focus().as_deref() != Some("approval-deny") {
-    screen.key("Tab");
-  }
+  tabs_to(&mut screen, "approval-deny");
   withdrawn(&mut screen, withdraws);
   assert_eq!(wanted(&screen), before + 1, "their Enter would send what is written");
 }

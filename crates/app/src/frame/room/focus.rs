@@ -4,14 +4,14 @@ use std::time::Duration;
 
 use lurq::app::ctx::{Ctx, FocusHandle};
 use lurq::components::Row;
-use lurq::core::{Effect, ElementRef};
+use lurq::core::{Effect, ElementRef, Signal};
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::title_bar::{Button, Press};
 
 use crate::desk::Desk;
-use crate::frame::room::Part;
+use crate::frame::room::{Fit, Part};
 use crate::frame::shortcuts::can_act;
-use crate::place::{Led, Place};
+use crate::place::{Led, Place, Places};
 
 /// What lies over the page comes after all of it for Tab, so whoever opens it with the keyboard is led into it, and back.
 pub struct Focus {
@@ -61,8 +61,7 @@ impl Over {
 #[derive(Clone)]
 pub struct OpenedBy {
   at: ElementRef,
-  /// `None` for what stands on the page.
-  pub button: Option<Button>,
+  pub button_of_title_bar: Option<Button>,
   is_by_key: bool,
 }
 
@@ -70,7 +69,7 @@ impl From<&Press> for OpenedBy {
   fn from(press: &Press) -> Self {
     Self {
       at: press.at.clone(),
-      button: Some(press.button),
+      button_of_title_bar: Some(press.button),
       is_by_key: press.is_by_key,
     }
   }
@@ -80,7 +79,7 @@ impl From<Led> for OpenedBy {
   fn from(led: Led) -> Self {
     Self {
       at: led.back_to,
-      button: None,
+      button_of_title_bar: None,
       is_by_key: true,
     }
   }
@@ -108,7 +107,7 @@ impl Asked {
 }
 
 impl Focus {
-  pub fn new(ctx: &Ctx, desk: &Desk) -> Self {
+  pub fn new(ctx: &Ctx, desk: &Desk, fit: &Signal<Fit>) -> Self {
     let (handle, owed) = (ctx.focus_handle(), Arc::<Mutex<Option<Owed>>>::default());
     let pays = {
       let (dialogs, message_box) = (desk.dialogs.all().clone(), desk.places.message_box().clone());
@@ -128,14 +127,13 @@ impl Focus {
       let (places, keys) = (desk.places.clone(), desk.keys.clone());
       Effect::new(move || {
         let has_asked = places.asks().get() > 0;
-        let is_settings = places.now().with_untracked(|now| matches!(now, Place::Settings(_)));
-        if has_asked && is_settings && keys.were_pressed_last() {
+        if has_asked && shows_settings(&places) && keys.were_pressed_last() {
           places.to_entry();
         }
       })
     };
     let (over, led_at) = (std::array::from_fn(|_| Over::new(desk)), Arc::default());
-    let leads = leads_into_panes(desk, &handle, &over, &led_at);
+    let leads = leads_into_panes(desk, fit, &handle, &over, &led_at);
     Self {
       desk: desk.clone(),
       handle,
@@ -201,13 +199,22 @@ impl Focus {
 
   /// To be called while what goes is still in the tree.
   pub fn leaves(&self, part: Part, panes_lie_over: bool) {
-    let opened_by = lock(&self.of(part).opened_by).take();
-    let is_in = self.of(part).had_the_focus.swap(false, Ordering::Relaxed) || self.is_in(part);
-    let (before, now) = (*lock(&self.of(part).as_the_focus_came), Asked::now(&self.desk));
-    let Some(opened_by) = opened_by.filter(|_| is_in && now.message_box == before.message_box) else {
+    let (own, led) = (self.of(part), self.desk.side.led().get_untracked());
+    let is_in = own.had_the_focus.swap(false, Ordering::Relaxed) || self.is_in(part);
+    let is_for_settings = shows_settings(&self.desk.places);
+    let is_from_details = led.as_ref().is_some_and(Led::is_from_details);
+    // The details are kept while the settings are open. An approval is built anew after them, and has another link then.
+    if is_for_settings && part == Part::Panes && is_from_details {
+      return;
+    }
+    let opened_by = lock(&own.opened_by).take();
+    // The settings have only the button of the sidebar, and what is asked for here would take the focus from their entry.
+    let is_way_there = !is_for_settings || part == Part::Sidebar;
+    let (before, now) = (*lock(&own.as_the_focus_came), Asked::now(&self.desk));
+    let Some(opened_by) = opened_by.filter(|_| is_in && is_way_there && now.message_box == before.message_box) else {
       return;
     };
-    let is_led = self.desk.side.led().with_untracked(Option::is_some);
+    let is_led = led.is_some();
     if part != Part::Panes && (panes_lie_over || is_led) && now.panes != before.panes {
       let way_in = match is_led {
         true => self.desk.side.way_in(),
@@ -241,11 +248,22 @@ pub fn way_in(at: &ElementRef, handle: &FocusHandle) -> Row {
     .on_focus(move || handle.focus_onward())
 }
 
-fn leads_into_panes(desk: &Desk, handle: &FocusHandle, over: &[Over; 3], led_at: &Arc<Mutex<Option<u64>>>) -> Effect {
-  let (desk, handle, led_at) = (desk.clone(), handle.clone(), led_at.clone());
+fn shows_settings(places: &Places) -> bool {
+  places.now().with_untracked(|now| matches!(now, Place::Settings(_)))
+}
+
+fn leads_into_panes(
+  desk: &Desk,
+  fit: &Signal<Fit>,
+  handle: &FocusHandle,
+  over: &[Over; 3],
+  led_at: &Arc<Mutex<Option<u64>>>,
+) -> Effect {
+  let (desk, fit, handle, led_at) = (desk.clone(), fit.clone(), handle.clone(), led_at.clone());
   let opened_by = over[Part::Panes as usize].opened_by.clone();
   Effect::new(move || {
     let side = &desk.side;
+    let are_on_page = || fit.with_untracked(|fit| fit.panes.is_some());
     match side.led().get() {
       Some(led) => {
         *lock(&opened_by) = Some(led.into());
@@ -253,7 +271,7 @@ fn leads_into_panes(desk: &Desk, handle: &FocusHandle, over: &[Over; 3], led_at:
         handle.focus(side.way_in());
       }
       // With the last pane the focus goes back only once that has left the page.
-      None if side.panes().with_untracked(|panes| panes.is_empty()) => {}
+      None if are_on_page() && side.panes().with_untracked(|panes| panes.is_empty()) => {}
       None => *lock(&opened_by) = None,
     }
   })

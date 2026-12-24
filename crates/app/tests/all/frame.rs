@@ -22,6 +22,7 @@ use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::{Reach, Stage};
 
 const CHANGES: Pane = Pane::Changes { file: None };
+const HELPERS: Pane = Pane::Helpers { helper: None };
 const NARROW: (u32, u32) = (1180, 760);
 const OF_WINDOW: [(&str, WindowControl); 3] = [
   ("title-bar-minimize", WindowControl::Minimize),
@@ -851,6 +852,16 @@ fn tabs_to(screen: &mut Screen<'_>, id: &str) {
   panic!("Tab never comes to `{id}`");
 }
 
+fn tabs_into(screen: &mut Screen<'_>, place: &str) {
+  for _ in 0..100 {
+    if has_focus_in(screen, place) {
+      return;
+    }
+    screen.key("Tab");
+  }
+  panic!("Tab never comes into `{place}`");
+}
+
 fn too_narrow<'s>(stage: &'s Stage, place: &Place) -> Screen<'s> {
   let mut screen = Screen::on(stage);
   screen.resize(800, 760);
@@ -1009,9 +1020,7 @@ fn frame_closes_a_pane_beside_the_chat_only_from_within() {
   screen.settle();
   screen.desk.side.open(CHANGES);
   screen.settle();
-  while !has_focus_in(&mut screen, "place-of-panes") {
-    screen.key("Tab");
-  }
+  tabs_into(&mut screen, "place-of-panes");
   screen.key("Esc");
   screen.settle();
   assert!(screen.desk.side.is_open(&CHANGES), "nobody was led into it");
@@ -1040,6 +1049,93 @@ fn frame_leads_back_after_a_choice_in_one_of_two_panes() {
 }
 
 #[test]
+fn frame_leads_to_the_message_box_where_the_details_have_no_place_any_more() {
+  let stage = Stage::drawn();
+  for has_other in [false, true] {
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    let side = screen.desk.side.clone();
+    tabs_to(&mut screen, "helpers");
+    screen.key("Enter");
+    assert!(has_focus_in(&mut screen, "place-of-panes"));
+    match has_other {
+      true => {
+        side.pin(&HELPERS, true);
+        side.open(CHANGES);
+      }
+      false => screen.resize(800, 760),
+    }
+    screen.settle();
+    screen.key("Esc");
+    assert_eq!(focus(&mut screen), "message-text", "{has_other}");
+    assert!(!side.is_open(&HELPERS), "{has_other}");
+    assert_eq!(side.is_open(&CHANGES), has_other);
+  }
+}
+
+#[test]
+fn frame_leaves_the_focus_to_the_settings_and_leads_back_after_them() {
+  let stage = Stage::with(scene::world_with(scene::csv_server_runs()));
+  let entry = "settings-general";
+  for has_chosen in [false, true] {
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    tabs_to(&mut screen, "tasks");
+    screen.key("Enter");
+    if has_chosen {
+      tabs_to(&mut screen, "pane-task-2");
+      screen.key("Enter");
+    }
+    screen.key("Ctrl+,");
+    assert_eq!(focus(&mut screen), entry, "{has_chosen}");
+    screen.key("Alt+Left");
+    assert_eq!(focus(&mut screen), "message-text", "{has_chosen}");
+    tabs_into(&mut screen, "place-of-panes");
+    screen.key("Esc");
+    assert_eq!(focus(&mut screen), "tasks", "{has_chosen}");
+    assert!(!screen.is_there("place-of-panes"), "{has_chosen}");
+  }
+
+  for (goes, comes_to) in [("Ctrl+,", entry), ("servers", "settings-servers")] {
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    screen.desk.side.open(CHANGES);
+    tabs_to(&mut screen, "title-bar-details");
+    screen.key("Enter");
+    match goes {
+      "servers" => {
+        tabs_to(&mut screen, goes);
+        screen.key("Enter");
+      }
+      _ => {
+        assert!(has_focus_in(&mut screen, "details-over"));
+        screen.key(goes);
+      }
+    }
+    assert_eq!(focus(&mut screen), comes_to, "from over a pane");
+  }
+}
+
+#[test]
+fn frame_forgets_who_was_led_into_a_pane_that_goes_behind_the_settings() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  tabs_to(&mut screen, "changes");
+  screen.key("Enter");
+  assert!(has_focus_in(&mut screen, "place-of-panes"));
+  screen.key("Ctrl+,");
+  screen.settle();
+  screen.open(PARSER);
+  screen.resize(900, 760);
+  screen.desk.side.open(CHANGES);
+  tabs_into(&mut screen, "place-of-panes");
+  screen.key("Esc");
+  assert_eq!(focus(&mut screen), "message-text", "that row is in another chat");
+  assert!(!screen.desk.side.is_open(&CHANGES));
+}
+
+#[test]
 fn frame_gives_the_focus_back_wherever_a_pane_has_gone_along() {
   let changes = "title-bar-changes";
   let mut world = scene::world();
@@ -1050,13 +1146,7 @@ fn frame_gives_the_focus_back_wherever_a_pane_has_gone_along() {
   let leaves = |screen: &mut Screen<'_>| {
     screen.settle();
     assert_eq!(focus(screen), "message-text");
-    for _ in 0..100 {
-      screen.key("Tab");
-      if has_focus_in(screen, "place-of-panes") {
-        break;
-      }
-    }
-    assert!(has_focus_in(screen, "place-of-panes"));
+    tabs_into(screen, "place-of-panes");
     screen.key("Esc");
     screen.settle();
     assert!(!screen.is_there("place-of-panes"));
