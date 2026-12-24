@@ -156,6 +156,22 @@ impl Room {
     self.chat.try_again(by).await.map_err(of_chat)
   }
 
+  /// If it is refused, nothing has gone.
+  pub async fn say_instead(
+    &self,
+    of: u64,
+    mut message: Message,
+    with: &With,
+    given_up: &CancellationToken,
+  ) -> Result<(), Refusal> {
+    let _one_at_a_time = self.begin().await?;
+    self.settles().await?;
+    message.images = pictures::fit(message.images, given_up).await?;
+    let by = self.answerer(with).await?;
+    let said = self.chat.say_instead(of, message, by, self.forget());
+    said.await.map_err(of_chat)
+  }
+
   pub async fn go_back(&self, before: u64) -> Result<Message, Refusal> {
     let _one_at_a_time = self.begin().await?;
     self.settles().await?;

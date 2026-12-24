@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use futures_util::future::BoxFuture;
-use simpleharness_link::chat::ChatId;
+use simpleharness_link::chat::{ChatId, Message};
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply};
 use simpleharness_link::serve::{Service, Window};
 use simpleharness_link::settings::Change;
@@ -203,11 +203,20 @@ impl Work {
       }
       Ask::Close { chat, look } => self.windows.close(window, chat, look).await,
       Ask::Say { chat, message, with } => {
-        if seen(&message.text).all(char::is_whitespace) && message.images.is_empty() {
-          return Err(refused(told!("chat.empty_message")));
-        }
+        says_something(&message)?;
         let say = async |room: &Room, given_up: &CancellationToken| room.say(message, &with, given_up).await;
         self.rooms.begin(chat, say).await?;
+      }
+      Ask::SayInstead {
+        chat,
+        of,
+        message,
+        with,
+      } => {
+        says_something(&message)?;
+        let say_instead =
+          async |room: &Room, given_up: &CancellationToken| room.say_instead(of, message, &with, given_up).await;
+        self.rooms.begin(chat, say_instead).await?;
       }
       Ask::TryAgain { chat, with } => {
         let try_again = async |room: &Room, _: &CancellationToken| room.try_again(&with).await;
@@ -220,7 +229,7 @@ impl Work {
         };
         return self.rooms.alone(chat, go_back).await.map(Reply::WentBack);
       }
-      Ask::SayInstead { .. } | Ask::BeginFrom { .. } => {
+      Ask::BeginFrom { .. } => {
         return Err(refused(Told::said("This runner cannot do that yet.")));
       }
       // Always through the room: one that is made at this moment could still have the old mode.
@@ -391,6 +400,13 @@ async fn while_there<T>(
   tokio::select! {
     done = work => done,
     () = window.gone() => Err(refused(told!("runner.window_gone"))),
+  }
+}
+
+fn says_something(message: &Message) -> Result<(), Refusal> {
+  match seen(&message.text).all(char::is_whitespace) && message.images.is_empty() {
+    true => Err(refused(told!("chat.empty_message"))),
+    false => Ok(()),
   }
 }
 
