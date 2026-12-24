@@ -19,6 +19,7 @@ pub(super) const STILL_WITH_TEXTS: &[&str] = &[
   "app/src/story/steps/tested.rs",
   "app/src/story/steps/words.rs",
   "ui/src/accounts.rs",
+  "ui/src/agent_menu.rs",
   "ui/src/chat.rs",
   "ui/src/code.rs",
   "ui/src/code/lines.rs",
@@ -55,18 +56,7 @@ pub(super) const STILL_WITH_TEXTS: &[&str] = &[
 ];
 
 /// Without `.rs` it is the file and all that is in the folder of the same name.
-pub(super) const OF_TASKS_NOT_YET_MERGED: &[(u8, &[&str])] = &[
-  (
-    17,
-    &[
-      "app/src/chat/mode_menu",
-      "app/src/chat/project_menu",
-      "app/src/chat/servers_menu",
-      "app/src/chat/under_box",
-    ],
-  ),
-  (42, &["ui/src/agent_menu"]),
-];
+pub(super) const OF_TASKS_NOT_YET_MERGED: &[(u8, &[&str])] = &[];
 
 pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ("app/src/chat/approval.rs", &["approval"]),
