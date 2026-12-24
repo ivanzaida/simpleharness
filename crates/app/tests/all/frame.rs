@@ -645,7 +645,7 @@ fn frame_has_the_bar_of_the_sidebar_between_the_rows_and_the_page() {
     let ends = settings.x + settings.width;
     assert_eq!(sidebar.x + sidebar.width, ends + 8.0, "{width}");
     let quads = screen.painted();
-    let bar = quads.iter().find(|quad| (quad.x, quad.width) == (ends + 2.0, 4.0));
+    let bar = quads.iter().find(|quad| (quad.x, quad.width) == (ends + 4.0, 4.0));
     let (x, y) = bar.map(|bar| (bar.x + 2.0, bar.y + 10.0)).expect("the bar is there");
     screen.picture(&format!("frame-sidebar-scrolls-{width}"));
     assert!(!screen.in_view(&last));
