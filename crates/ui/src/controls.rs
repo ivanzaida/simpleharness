@@ -141,7 +141,6 @@ pub fn scroll(content: impl Into<Element>) -> Scroll {
   Scroll(ScrollVertical::new(content).middle_button_autoscroll(true))
 }
 
-/// In place of lurq's `ScrollArea`, which cannot be told to scroll with the wheel held down.
 pub struct Scroll(ScrollVertical);
 
 impl Scroll {
