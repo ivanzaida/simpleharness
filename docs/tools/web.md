@@ -2,30 +2,11 @@
 
 Part of [the built-in tools](../tools.md).
 
-Both tools use one browser without a window: the installed Microsoft Edge, or else Google Chrome. It starts with the first call, serves all
-chats, and ends after five minutes without one, or with the runner. Its profile is new and empty and is removed afterwards, so it has none
-of your sign-ins or cookies, and each call begins without what the one before left. Four pages can be open at once; further calls wait.
-
-It says what it is: a browser without a window that a program drives. Some sites refuse that, and the answer then says so. Nothing is done to
-get around it.
+`web_search` is done by Claude Code or Codex, with an account that is signed in there. `web_fetch` opens a page in a browser without a window.
 
 Both ask you first, except in Autopilot. What comes back stands between two lines with a random code and is named as coming from
 outside, so that an agent does not take what a page says for your words. That makes it less likely, not impossible. Addresses that a page
 names stand there too, and of one with more than 2,000 letters only the host.
-
-simpleharness drives the browser through a pipe that nobody else on this computer can open, not through a port.
-
-### What the browser sends by itself
-
-Seen with Edge 159 on 2026-12-22, with pages of this computer only. Chrome was not looked at.
-
-| | |
-|---|---|
-| updates, its start page, news and suggestions | it tries; simpleharness lets none of it out |
-| SmartScreen, which asks Microsoft about pages that are opened | switched off |
-| a question to `www.bing.com` in the name of a page, probably about shopping | no switch stops it, so simpleharness does. A page with something from there in it is shown without that |
-| a search for screens in the local network | switched off |
-| **an encrypted connection to a server of Microsoft 365** | **not stopped.** Edge makes it past everything it is told to use. What it sends is not known; most likely it looks up the Microsoft account of Windows. It was there in every run, whatever was read |
 
 ## `web_fetch`
 
@@ -72,14 +53,49 @@ pictures may have 16 MB.
 | `count` | number, optional | how many results, up to 10, which it is if left out |
 | `sites` | list of texts, optional | only results from these hosts, such as `docs.rs`, at most 10 |
 
-It opens the first page of results of Google, in English, and gives the title, the address and the summary of each. What you are asked to allow is
-all that goes out, the sites included. If Google asks about cookies, it is told no.
+Who searches, for every agent alike:
 
-Google often gives its results only as links through itself. The answer then shows below the link where it leads, as Google writes it, and
-`web_fetch` answers such a link with the real address.
+1. the account chosen in the settings, under General, Web search;
+2. or else the account that asks, if it is one of Claude Code or Codex;
+3. or else the first one that is signed in, Claude Code before Codex.
 
-There is one search at a time over all chats, with two seconds between them. No results, a page that looks different than expected and a
-refusal are three different answers. After a refusal no other search engine is asked; pages whose address is known can still be read.
+One that is signed out, at its limit or not installed is passed over, and the next one does it. The question names the account whose turn it
+is, and the step in the chat the one that did it. If nobody can search, the agent is told so, and that it can still read a page whose address
+it knows. DeepSeek and other APIs have no search of their own and need such an account. A search counts towards the plan of the account.
+
+What you are asked to allow is all that goes out: the words and the sites. The program is started for this one search, in an empty folder,
+with the smallest model of the account and with nothing but its search: no other tool, no MCP server, no file and none of your instructions.
+It is ended as soon as the results are there. The words are handed to it as something to search for. If its model searches for something
+else, or does not search at all, there are no results and the answer says why.
+
+The agent gets the number, title and address of each result, and the piece of the page where the search gives one: Codex does, Claude Code
+writes a text about all of them instead, which stands below. Addresses with a user name and others than `http` and `https` are left out.
+So is what comes from other hosts than those in `sites`, and the answer says how many that were.
+
+Two searches run at a time over all chats, further ones wait. A search ends after 60 seconds, and at once when the chat is stopped.
+
+## The browser
+
+The installed Microsoft Edge, or else Google Chrome. It starts with the first call of `web_fetch`, serves all chats, and ends after five
+minutes without one, or with the runner. Its profile is new and empty and is removed afterwards, so it has none of your sign-ins or cookies,
+and each call begins without what the one before left. Four pages can be open at once; further calls wait.
+
+It says what it is: a browser without a window that a program drives. Some sites refuse that, and the answer then says so. Nothing is done to
+get around it.
+
+simpleharness drives the browser through a pipe that nobody else on this computer can open, not through a port.
+
+### What the browser sends by itself
+
+Seen with Edge 159 on 2026-12-22, with pages of this computer only. Chrome was not looked at.
+
+| | |
+|---|---|
+| updates, its start page, news and suggestions | it tries; simpleharness lets none of it out |
+| SmartScreen, which asks Microsoft about pages that are opened | switched off |
+| a question to `www.bing.com` in the name of a page, probably about shopping | no switch stops it, so simpleharness does. A page with something from there in it is shown without that |
+| a search for screens in the local network | switched off |
+| **an encrypted connection to a server of Microsoft 365** | **not stopped.** Edge makes it past everything it is told to use. What it sends is not known; most likely it looks up the Microsoft account of Windows. It was there in every run, whatever was read |
 
 ## What does not work
 
