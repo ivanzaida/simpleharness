@@ -58,6 +58,11 @@ impl Desk {
     &self.workspace
   }
 
+  /// A call that was given up while it changed files goes on to its end.
+  pub(crate) async fn unchanging(&self) {
+    drop(self.changing.lock().await);
+  }
+
   async fn ask(&self, who: &Who, request: &Request) -> Result<(), String> {
     match self.approval.ask(who, request).await? {
       Some(Grant::Folder(folder)) => self.workspace.trust(folder),
@@ -103,6 +108,10 @@ impl Door {
       helper,
       known: Mutex::default(),
     }))
+  }
+
+  pub(crate) fn forget_what_was_read(&self) {
+    self.0.known().clear();
   }
 }
 

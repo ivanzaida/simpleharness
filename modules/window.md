@@ -369,13 +369,13 @@ how they are used in `examples/` and `tests/`.
 | 64 | 5 | What the second try has found: the settings | tried-settings | merged |
 | 65 | 5 | What the second try has found: the sidebar, the menus and the message box | tried-rest | planned |
 | 66 | 6 | Time and copy under messages | under-messages | merged |
-| 67 | 6 | The runner goes back in a chat, and begins one from another | goes-back | planned |
+| 67 | 6 | The runner goes back in a chat, and begins one from another | goes-back | merged |
 | 68 | 7 | Edit a message, and a new chat from here | edit-and-fork | planned |
 | 69 | 7 | Going back to before a message, with the files | back-with-files | planned |
 | 70 | 6 | What the second try has found: writing, choosing and answering | tried-writing | planned |
 | 71 | 6 | What the second try has found: steps, panes and times | tried-steps | planned |
 | 72 | 6 | Replies as the models write them | as-models-write | planned |
-| 73 | 6 | The line around the window goes round its corners | round-corners | planned |
+| 73 | 6 | The line around the window goes round its corners | round-corners | merged |
 | 74 | 6 | The row under a message shows only under the pointer, and fades | row-on-hover | planned |
 | 75 | 6 | Every control shows the hand, and the message box the text cursor only where one writes | right-cursor | planned |
 
@@ -2161,12 +2161,13 @@ how they are used in `examples/` and `tests/`.
   - The line goes around the window in one piece, through all four corners, in the colour and width it has now, dark and light, in the app and in the handbook.
   - It follows the rounding of Windows at every scale: nothing of the line is cut off, and nothing of the window stands outside of it.
   - A window that fills the screen has no line, as those of other programs.
-  - Where Windows does not round, the corners of the line are square as well: beside another window (snapped), and on Windows 10.
+  - Where Windows does not round, the corners of the line in the app are square as well: beside another window (snapped), and on Windows 10.
   - It is drawn over the title bar, the page and what dims them, and takes no press: the outermost pixels still resize the window, and in a window that fills the screen the button to close still hears
     the very corner.
   - It renders only when the window's size or state changes: `quick` holds that.
   - The fault is in `docs/lurq-faults.md`, with a small example, for lurq is the user's.
-- **Not here.** Another shadow or another radius of the window.
+- **Not here.** Another shadow or another radius of the window. Square corners in the handbook: it asks Windows nothing, and a second copy of these calls costs more than the fault. So beside another
+  window and on Windows 10 its line stays round, and a bit of the title bar's and the page's ground stands outside of it in the corners.
 
 ### 74. The row under a message shows only under the pointer, and fades
 

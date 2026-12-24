@@ -28,6 +28,12 @@ use tokio::time::timeout;
 
 use crate::support::NoTools;
 
+mod back;
+mod copy;
+mod instead;
+mod long;
+mod told;
+
 const PROJECT: &str = r"C:\code\app";
 
 type Work = BoxFuture<'static, Result<(), AgentError>>;
