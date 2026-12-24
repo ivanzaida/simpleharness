@@ -88,7 +88,27 @@ impl<'a> Scene<'a> {
     self.used.output += tokens(&asked);
     self.tokens += TOKENS_OF_A_CALL + tokens(&asked) + tokens(&answer.text);
     self.tell_tokens().await;
+    self.hear().await;
     answer
+  }
+
+  async fn hear(&mut self) {
+    for message in self.steps.mail().waiting().await {
+      self.steps.took(message.number).await;
+      self.spoke = false;
+      self.tokens += tokens(&message.text);
+      let quoted: String = message.text.lines().map(|line| format!("> {line}\n")).collect();
+      let pictures = match message.images.len() {
+        0 => String::new(),
+        1 => " There was a picture with it.".into(),
+        count => format!(" There were {count} pictures with it."),
+      };
+      self
+        .say(&format!(
+          "You wrote this while I worked:\n\n{quoted}\nI go on.{pictures}"
+        ))
+        .await;
+    }
   }
 
   pub async fn try_to(&mut self, tool: &str, arguments: Value) -> Option<String> {

@@ -1,6 +1,7 @@
 //! `conversation/history.rs` puts this text together for a model. The sentences and marks here are taken from there.
 
 const CHAT: (&str, &str) = ("<chat>\n", "</chat>\n\nThis is the user's new message to you:\n\n");
+const BEHIND_CUT_OFF: &str = "</cut-off>\n\nThis is the user's new message to you:\n\n";
 const BEGUN: &str = "\n\n<begun>\n";
 const NO_MESSAGE: [&str; 2] = [
   "Your last answer was cut off before it was finished.",
@@ -21,16 +22,20 @@ pub struct Told<'a> {
 
 impl<'a> Told<'a> {
   pub fn of(prompt: &'a str) -> Self {
-    if NO_MESSAGE.iter().any(|begins| prompt.starts_with(begins)) {
-      return Self {
-        before: None,
-        message: None,
-        is_begun: true,
-      };
-    }
     let chat = prompt.split_once(CHAT.0);
     let chat = chat.and_then(|(_, chat)| chat.split_once(CHAT.1));
-    let (before, rest) = chat.map_or((None, prompt), |(before, rest)| (Some(before.trim_end()), rest));
+    let (before, rest) = match (chat, prompt.split_once(BEHIND_CUT_OFF)) {
+      (Some((before, rest)), _) => (Some(before.trim_end()), rest),
+      (None, Some((_, rest))) => (None, rest),
+      (None, None) if NO_MESSAGE.iter().any(|begins| prompt.starts_with(begins)) => {
+        return Self {
+          before: None,
+          message: None,
+          is_begun: true,
+        };
+      }
+      (None, None) => (None, prompt),
+    };
     let begun = rest.split_once(BEGUN);
     Self {
       before,
@@ -88,6 +93,10 @@ mod tests {
     assert_eq!(Told::of(whole), expected);
     let cut_off = Told::of("Your last answer was cut off before it was finished. Go on where you stopped.");
     assert_eq!((cut_off.message, cut_off.is_begun), (None, true));
+    let new = "Your last answer was cut off before it was finished. Here is the last of it.\n\n<cut-off>\n[User]\nAnd \
+               b.\n</cut-off>\n\nThis is the user's new message to you:\n\nread";
+    let new = Told::of(new);
+    assert_eq!((new.before, new.message, new.is_begun), (None, Some("read"), false));
   }
 
   #[test]

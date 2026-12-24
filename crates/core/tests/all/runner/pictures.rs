@@ -40,6 +40,7 @@ fn shows(chat: ChatId, account: &str, text: &str, images: Vec<Image>) -> Ask {
       images,
     },
     with: with(account),
+    place: None,
   }
 }
 
@@ -179,21 +180,20 @@ fn runner_does_everything_else_while_it_looks_at_pictures() {
 fn runner_takes_no_message_before_one_whose_pictures_it_looks_at() {
   near(Arc::new(OfSettings), async |near| {
     let go = CancellationToken::new();
-    let script = [Say::after(&go, Say::text("I see it."))];
+    let script = [Say::after(&go, Say::text("I see it.")), Say::text("Yes?")];
     let (mut screen, _model, account, project) = near.set_up(script).await;
     let chat = screen.begin(&project, None).await;
     screen.open(chat).await;
     let first = asks(&screen, shows(chat, &account, "Look.", vec![blank(3000, 3000)]));
     until(|| near.work.works()).await;
-    let second = screen.refused(say(chat, &account, "And?")).await;
-    assert!(second.told.sentence.contains("still working"), "{second:?}");
+    screen.say(chat, &account, "And?").await;
     assert_eq!(first.reply().await, Ok(Reply::Done));
     go.cancel();
-    screen.until_ended(chat, 1).await;
+    screen.until_ended(chat, 2).await;
     let said = screen.open[&chat].entries.iter().filter_map(|entry| match &entry.what {
       What::Said(text) => Some(&**text),
       _ => None,
     });
-    assert_eq!(said.collect::<Vec<_>>(), ["Look."]);
+    assert_eq!(said.collect::<Vec<_>>(), ["Look.", "And?"]);
   });
 }

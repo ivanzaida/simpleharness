@@ -15,6 +15,7 @@ mod screen;
 #[allow(dead_code)]
 mod stage;
 mod usage;
+mod waiting;
 
 use std::path::{Path, PathBuf};
 use std::process::exit;

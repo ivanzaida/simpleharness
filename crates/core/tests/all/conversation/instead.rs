@@ -124,7 +124,7 @@ async fn conversation_takes_nothing_out_for_a_message_that_is_not_taken() {
     assert_eq!(saved(&runner, id), kept);
   }
   assert!(runner.chats.working().is_empty());
-  assert!(window.watch.next().now_or_never().is_none());
+  assert!(says_no_more(&mut window.watch));
   go_back(&chat, said(&one)).await.unwrap();
   assert_eq!(agent.turns().len(), 2);
 }

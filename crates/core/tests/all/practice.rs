@@ -11,7 +11,7 @@ use jiff::Timestamp;
 use serde_json::Value;
 use simpleharness_link::agent::{AccountUsage, Amount, Credits, Unsaid};
 use simpleharness_link::approval::{Decision, Mode, Need, Offer, Part};
-use simpleharness_link::chat::{ChatId, Message, Now, Question, Reply as Answer, What};
+use simpleharness_link::chat::{ChatId, Goes, Message, Now, Question, Reply as Answer, What};
 use simpleharness_link::local::Local;
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, Until};
 use simpleharness_link::project::FolderKind;
@@ -627,6 +627,71 @@ async fn practice_says_what_it_can_do() {
   });
   assert_eq!(usage.unwrap().context_window, Some(1_000_000));
   assert!(since.iter().any(|what| matches!(what, What::Step(Step::Context(1..)))));
+}
+
+#[tokio::test]
+async fn practice_takes_a_message_after_a_step() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  let (chat, account) = (chatting.chat, chatting.account.clone());
+  let goes = |screen: &Screen| -> Vec<Goes> {
+    let rows = screen.open[&chat].waiting.iter().flatten();
+    rows.map(|row| row.goes.clone()).collect()
+  };
+  chatting.say("slow").await;
+  chatting.screen.say(chat, &account, "And quickly.").await;
+  chatting.screen.until(|screen| goes(screen) == [Goes::AfterStep]).await;
+  // It writes for half a minute and calls nothing.
+  chatting.screen.done(Ask::Stop(chat)).await;
+  assert_eq!(chatting.end().await, Ended::Stopped);
+  chatting
+    .screen
+    .until(|screen| goes(screen) == [Goes::NotSent(None)])
+    .await;
+
+  chatting.say("plan").await;
+  chatting.screen.say(chat, &account, "Leave out the README.").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  let since = chatting.since();
+  let said = What::SaidMeanwhile("Leave out the README.".into());
+  let at = since.iter().position(|what| *what == said).unwrap();
+  assert!(
+    matches!(since[at - 2], What::Step(Step::ToolResult { .. })),
+    "{:?}",
+    since[at - 2]
+  );
+  let text = chatting.text();
+  assert!(text.contains("> Leave out the README.\n"), "{text}");
+  assert_eq!(goes(&chatting.screen), [Goes::NotSent(None)]);
+}
+
+#[tokio::test]
+async fn practice_takes_a_message_only_once_its_question_is_answered() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  let (chat, account) = (chatting.chat, chatting.account.clone());
+  chatting.screen.done(Ask::Mode { chat, mode: Mode::Read }).await;
+  chatting.say("edit").await;
+  let question = chatting.screen.until_asked(chat).await;
+  chatting.screen.say(chat, &account, "Leave out the README.").await;
+  let waits = |screen: &Screen| {
+    let rows = screen.open[&chat].waiting.iter().flatten();
+    rows.map(|row| row.goes.clone()).eq([Goes::AfterStep])
+  };
+  chatting.screen.until(waits).await;
+  assert_eq!(chatting.open().asked(), [question]);
+  chatting.deny(question).await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  let since = chatting.since();
+  let at = |is_it: fn(&What) -> bool| since.iter().position(is_it).unwrap();
+  let answered = at(|what| matches!(what, What::Answered { .. }));
+  let said = at(|what| matches!(what, What::SaidMeanwhile(_)));
+  assert!(answered < said, "{since:?}");
+  assert!(
+    since[answered..said]
+      .iter()
+      .any(|what| matches!(what, What::Step(Step::ToolResult { .. })))
+  );
 }
 
 #[tokio::test]

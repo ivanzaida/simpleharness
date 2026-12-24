@@ -1,5 +1,6 @@
 //! The files are `sessions/2026/12/22/rollout-<time>-<id>.jsonl` in Codex's folder.
 
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -23,7 +24,13 @@ pub struct Record {
   pub spent: Tokens,
   pub context: Option<u64>,
   pub summaries: u64,
+  /// The calls of a script count as one.
+  pub answers: u64,
+  open: HashSet<String>,
+  /// Whether `spent` has the request that the last of the open calls came with.
+  is_counted: bool,
   awaited: Option<String>,
+  has_begun: bool,
 }
 
 impl Record {
@@ -35,7 +42,11 @@ impl Record {
       spent: Tokens::default(),
       context: None,
       summaries: 0,
+      answers: 0,
+      open: HashSet::new(),
+      is_counted: false,
       awaited: awaited.map(Into::into),
+      has_begun: awaited.is_some(),
     };
     record.read_on().ok()?;
     Some(record)
@@ -44,6 +55,12 @@ impl Record {
   /// The same words from an earlier turn do not count, so what is there has to be read before.
   pub fn awaits(&mut self, message: &str) {
     self.awaited = Some(message.into());
+    self.has_begun = true;
+    self.open.clear();
+  }
+
+  pub fn has_counted_the_call(&self) -> bool {
+    !self.open.is_empty() && self.is_counted
   }
 
   pub fn has_message(&self) -> bool {
@@ -69,6 +86,7 @@ impl Record {
         .iter()
         .any(|kind| line.contains(kind))
         || self.awaited.is_some() && line.contains("\"user\"")
+        || self.has_begun && line.contains("\"call_id\"")
     };
     let line = str::from_utf8(&self.line).ok().filter(|line| is_wanted(line));
     let Some(line) = line.and_then(|line| serde_json::from_str::<Value>(line).ok()) else {
@@ -86,11 +104,22 @@ impl Record {
         .awaited
         .take_if(|awaited| texts.any(|text| text.trim() == awaited.trim()));
     }
+    let kind = payload["type"].as_str().unwrap_or_default();
+    if let Some(call) = payload["call_id"].as_str().filter(|_| line["type"] == "response_item") {
+      if kind.ends_with("_output") {
+        self.answers += 1;
+        self.open.remove(call);
+      } else if kind.ends_with("_call") {
+        self.open.insert(call.into());
+        self.is_counted = false;
+      }
+    }
     let counted = &payload["info"];
     if payload["type"] == "token_count"
       && let Ok(total) = Tokens::deserialize(&counted["total_token_usage"])
     {
       self.spent = total;
+      self.is_counted = true;
       self.context = context(counted).or(self.context);
     }
   }
