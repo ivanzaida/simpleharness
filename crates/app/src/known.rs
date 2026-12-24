@@ -164,7 +164,7 @@ impl Known {
     chats::begin_from(self, chat, until).await
   }
 
-  /// The text of a chat that is not shown was changed, which nobody would notice.
+  /// By itself only the draft of the chat that is shown is remembered.
   pub fn has_unsent(&self) {
     remembered::changed(self);
   }
@@ -608,7 +608,6 @@ impl Draft {
     self.text.with_untracked(String::is_empty) && self.pictures.with_untracked(|pictures| pictures.is_empty())
   }
 
-  /// What stands there already comes behind it, so that nothing is lost.
   pub fn begins_with(&self, text: &str, pictures: &[Attached]) {
     if !text.trim().is_empty() {
       self.text.update(|behind| {
@@ -632,8 +631,7 @@ impl Draft {
 }
 
 pub struct Editing {
-  /// The number of the message, which stays in the chat until another one is sent in its place.
-  pub of: u64,
+  pub message: u64,
   pub draft: Draft,
 }
 

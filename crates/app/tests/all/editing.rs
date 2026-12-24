@@ -1,13 +1,18 @@
+use std::future::ready;
 use std::time::Duration;
 
-use simpleharness::known::OpenChat;
+use simpleharness::chat::attached::{Attaching, Read};
+use simpleharness::known::{Attached, OpenChat};
 use simpleharness::place::Place;
 use simpleharness_link::chat::{ChatId, Message, What};
 use simpleharness_link::messages::{Ask, With};
-use simpleharness_link::turn::Ended;
+use simpleharness_link::settings::Theme;
+use simpleharness_link::turn::{Ended, Image};
 use simpleharness_ui::chat::SOON_REMOVED;
 use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::theme::Shade;
 
+use crate::message_box::edge;
 use crate::support::conversation::Conversation;
 use crate::support::scene::{self, CLAUDE, CSV, FERRY_TIMES, Far, NOTES_SITE, ROUTES};
 use crate::support::screen::Screen;
@@ -83,19 +88,21 @@ fn pictures(screen: &Screen<'_>) -> usize {
   ids.filter(|id| !id.ends_with("-remove")).count()
 }
 
-/// The least of all that is drawn in it. What is drawn alone has it in its colour, and all else in a layer.
+/// What is drawn alone has it in its colour, and all else in a layer.
 #[track_caller]
-fn opacity(screen: &mut Screen<'_>, id: &str) -> f32 {
+fn least_opacity(screen: &mut Screen<'_>, id: &str) -> f32 {
   let (at, list) = (screen.bounds(id), screen.drawn());
   let is_in = |x: f32, y: f32| x >= at.x && x < at.x + at.width && y >= at.y && y < at.y + at.height;
-  let of = |order: usize| {
+  let of_layers = |order: usize| {
     let layers = list.layers.iter();
     let around = layers.filter(|layer| (layer.start_order..layer.end_order).contains(&order));
     around.map(|layer| layer.opacity).product::<f32>()
   };
   let glyphs = list.glyphs.iter();
   let own = glyphs.filter(|glyph| is_in(glyph.x + glyph.width / 2.0, glyph.y + glyph.height / 2.0));
-  let least = own.map(|glyph| of(glyph.order) * glyph.color[3]).reduce(f32::min);
+  let least = own
+    .map(|glyph| of_layers(glyph.order) * glyph.color[3])
+    .reduce(f32::min);
   least.unwrap_or_else(|| panic!("nothing of `{id}` is drawn"))
 }
 
@@ -108,7 +115,7 @@ fn is_as_before(screen: &mut Screen<'_>, stage: &Stage) {
   assert_eq!(said(stage), [FIRST, SECOND]);
   assert!(instead(stage).is_empty());
   let last = screen.ids("reply-").pop().unwrap();
-  assert!(opacity(screen, &last) > 0.99);
+  assert!(least_opacity(screen, &last) > 0.99);
 }
 
 #[test]
@@ -129,7 +136,7 @@ fn editing_puts_a_message_into_the_box_and_dims_what_came_after_it() {
   assert_eq!(screen.value(TEXT), format!("{SECOND} Twice."), "it goes on at the end");
 
   let own = message(&stage, SECOND);
-  assert!(opacity(&mut screen, &format!("message-{own}")) > 0.99);
+  assert!(least_opacity(&mut screen, &format!("message-{own}")) > 0.99);
   let (steps, replies) = (screen.ids("step-"), screen.ids("reply-"));
   let is_after = |id: &&String| {
     let number: String = id.split('-').nth(1).unwrap().to_owned();
@@ -139,7 +146,7 @@ fn editing_puts_a_message_into_the_box_and_dims_what_came_after_it() {
   let after: Vec<&String> = all.iter().filter(is_after).collect();
   assert!(after.len() > 3 && after.len() < all.len());
   for id in &all {
-    let drawn = opacity(&mut screen, id);
+    let drawn = least_opacity(&mut screen, id);
     match after.contains(&id) {
       true => assert!((drawn - SOON_REMOVED).abs() < 0.01, "{id} is at {drawn}"),
       false => assert!(drawn > 0.99, "{id} is at {drawn}"),
@@ -249,9 +256,15 @@ fn editing_ends_with_the_new_message_in_the_place_of_the_old_one() {
   assert!(screen.is_there("message-take-back"));
   assert!(screen.is_there(BANNER), "nothing is taken yet");
   screen.key("Escape");
-  screen.click(CROSS);
-  screen.settle();
-  assert!(screen.is_there(BANNER), "it is on its way");
+  let pencil = pencil(&stage, SECOND);
+  for button in [CROSS, &pencil] {
+    screen.click(button);
+    screen.settle();
+    assert!(screen.is_there(BANNER), "it is on its way");
+    let own = screen.controls().into_iter().find(|control| control.id == button);
+    let pointed = screen.points_at(&own.unwrap());
+    assert!(pointed.iter().any(|at| at.is_disabled), "`{button}` is not dimmed");
+  }
   held.go();
   screen.awaits_id("message-stop");
   screen.settle();
@@ -299,6 +312,73 @@ fn editing_that_is_refused_leaves_the_words_in_the_box_and_says_why() {
   screen.settle();
   assert_eq!(said(&stage), [FIRST, &format!("{SECOND} All.")]);
   assert_eq!(screen.value(TEXT), DRAFT);
+}
+
+fn broken() -> Attached {
+  Attached::from(Image {
+    media_type: "image/jpeg".to_owned(),
+    bytes: b"this is no picture".to_vec().into(),
+  })
+}
+
+fn attaches(screen: &Screen<'_>, picture: Attached) {
+  let pictures = shown(screen).in_box_untracked().pictures;
+  pictures.update(|before| *before = before.iter().cloned().chain([picture]).collect());
+}
+
+fn leaves_out(screen: &mut Screen<'_>, name: &str) {
+  let attaching = Attaching {
+    desk: screen.desk.clone(),
+    chat: shown(screen),
+  };
+  let read = Read {
+    others: vec![name.to_owned()],
+    ..Read::default()
+  };
+  attaching.reads(1, ready(read));
+  screen.awaits_id("left-out-close");
+}
+
+#[test]
+fn editing_that_is_broken_off_takes_along_what_was_refused_of_it() {
+  for how in ["Escape", CROSS, "pencil"] {
+    let stage = Stage::with(scene::world_with(with_pictures()));
+    let mut screen = opened(&stage);
+    screen.write(DRAFT);
+    edits(&mut screen, SECOND);
+    screen.until("its pictures are there", |screen| pictures(screen) == 3);
+    attaches(&screen, broken());
+    screen.key("Enter");
+    screen.awaits("Picture 4 of 4 cannot be sent");
+    leaves_out(&mut screen, "notes.txt");
+    match how {
+      "Escape" => screen.key("Escape"),
+      "pencil" => screen.click(&pencil(&stage, SECOND)),
+      cross => screen.click(cross),
+    }
+    screen.settle();
+    assert!(!screen.is_there(BANNER), "after {how}");
+    assert_eq!(screen.value(TEXT), DRAFT);
+    assert!(!screen.is_there("refused-close") && !screen.is_there("left-out-close"));
+  }
+}
+
+#[test]
+fn editing_begins_without_what_was_refused_of_the_draft_and_its_picture_stays_marked() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage);
+  screen.write(DRAFT);
+  attaches(&screen, broken());
+  screen.key("Enter");
+  screen.awaits("The picture cannot be sent");
+  leaves_out(&mut screen, "notes.txt");
+  edits(&mut screen, SECOND);
+  assert!(!screen.is_there("refused-close") && !screen.is_there("left-out-close"));
+  screen.key("Escape");
+  screen.settle();
+  assert_eq!(screen.value(TEXT), DRAFT);
+  let picture = screen.ids("message-picture-").remove(0);
+  assert_eq!(edge(&mut screen, &picture), Shade::Attention.value(Theme::Dark));
 }
 
 #[test]
@@ -491,6 +571,34 @@ fn editing_is_not_begun_while_an_agent_works_and_what_is_edited_waits() {
   let mut screen = opened(&waits);
   assert!(screen.is_there("approval"));
   has_dimmed_pencils(&waits, &mut screen);
+}
+
+#[test]
+fn editing_is_ended_by_its_pencil_while_an_agent_works_and_while_the_runner_is_away() {
+  for is_away in [false, true] {
+    let stage = Stage::drawn();
+    let mut screen = opened(&stage);
+    screen.write(DRAFT);
+    edits(&mut screen, SECOND);
+    if is_away {
+      stage.reach(Reach::Fails("access is denied".to_owned()));
+      stage.crash();
+      screen.until("the runner is gone", |screen| screen.desk.known.is_away());
+    } else {
+      stage.chat(CSV, |chat| chat.begins(&scene::codex()));
+      screen.awaits_id("message-stop");
+    }
+    screen.settle();
+    let pencil = pencil(&stage, SECOND);
+    screen.leave();
+    screen.hover(&pencil);
+    screen.wait(REST);
+    assert!(screen.shows("Stop editing") && !screen.shows("Stop the agent first"));
+    screen.click(&pencil);
+    screen.settle();
+    assert!(!screen.is_there(BANNER), "is away: {is_away}");
+    assert_eq!(screen.value(TEXT), DRAFT);
+  }
 }
 
 #[track_caller]

@@ -101,22 +101,41 @@ fn under_message(ctx: &mut Ctx) -> Shown {
     label_read_out: label.into(),
     text: "Run the tests and review the change.".into(),
   };
-  let message = || copies("Copy your message: Run the tests and review the change.");
-  let edits = |why_not_now: Option<&str>| {
+  let forks = |label: &str| {
+    Act::Runs(Runs {
+      id: "fork",
+      symbol: "split",
+      label: "New chat from here".into(),
+      label_read_out: label.into(),
+      why_not_now: None,
+      on_press: Arc::new(|| {}),
+    })
+  };
+  let edits = |label: &str, why_not_now: Option<&str>| {
     Act::Runs(Runs {
       id: "edit",
       symbol: "pencil",
       label: "Edit and send again".into(),
-      label_read_out: "Edit your message: Run the tests and review the change.".into(),
+      label_read_out: label.into(),
       why_not_now: why_not_now.map(Arc::from),
       on_press: Arc::new(|| {}),
     })
+  };
+  let message = |why_not_now: Option<&str>| {
+    vec![
+      forks("New chat from here, before your message: Run the tests and review the change."),
+      edits(
+        "Edit your message and send it again: Run the tests and review the change.",
+        why_not_now,
+      ),
+      copies("Copy your message: Run the tests and review the change."),
+    ]
   };
   component("under_message::UnderMessage")
     .within(
       COLUMN,
       "Under your message",
-      at_the_right(under("under-message", Under::YourMessage, 3 * MINUTE, vec![message()])),
+      at_the_right(under("under-message", Under::YourMessage, 3 * MINUTE, message(None))),
     )
     .within(
       COLUMN,
@@ -125,37 +144,40 @@ fn under_message(ctx: &mut Ctx) -> Shown {
         "under-reply",
         Under::Reply,
         0,
-        vec![copies("Copy the reply of Codex: Done.")],
+        vec![
+          copies("Copy the reply of Codex: Done."),
+          forks("New chat from here, after the reply of Codex: Done."),
+        ],
       ),
     )
     .within(
       COLUMN,
       "Under pictures alone",
-      at_the_right(under("under-pictures", Under::YourMessage, 5 * HOUR, Vec::new())),
-    )
-    .within(
-      COLUMN,
-      "Under a reply without words",
-      under("under-steps", Under::Reply, 60 * 24 * HOUR, Vec::new()),
-    )
-    .within(
-      COLUMN,
-      "With a further button",
       at_the_right(under(
-        "under-more",
+        "under-pictures",
         Under::YourMessage,
-        MINUTE,
-        vec![edits(None), message()],
+        5 * HOUR,
+        vec![forks("New chat from here"), edits("Edit and send again", None)],
       )),
     )
     .within(
       COLUMN,
-      "With one that cannot be pressed now",
+      "Under a reply without words",
+      under(
+        "under-steps",
+        Under::Reply,
+        60 * 24 * HOUR,
+        vec![forks("New chat from here")],
+      ),
+    )
+    .within(
+      COLUMN,
+      "Under your message while an agent works",
       at_the_right(under(
         "under-not-now",
         Under::YourMessage,
         MINUTE,
-        vec![edits(Some("Stop Codex first")), message()],
+        message(Some("Stop the agent first")),
       )),
     )
     .within(
@@ -163,7 +185,7 @@ fn under_message(ctx: &mut Ctx) -> Shown {
       "Not shown until the pointer or the focus is on it",
       at_the_right(UnderMessage {
         is_shown: false,
-        ..under("under-waits", Under::YourMessage, 24 * HOUR, vec![message()])
+        ..under("under-waits", Under::YourMessage, 24 * HOUR, message(None))
       }),
     )
 }

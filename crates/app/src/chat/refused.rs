@@ -17,6 +17,12 @@ use crate::story::Key;
 
 const NAMED: usize = 3;
 
+pub fn forget_all_refused(chat: &OpenChat) {
+  set(&chat.refused, None);
+  set(&chat.own(Key::Entry(0)), LeftOut::default());
+  set(&chat.own(Key::Entry(0)), NoLongerKept::default());
+}
+
 #[derive(Clone, PartialEq)]
 pub struct RefusedProps {
   pub chat: OpenChat,

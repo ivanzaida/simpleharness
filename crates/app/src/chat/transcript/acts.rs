@@ -14,7 +14,6 @@ use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::story::{Key, Line, Says};
 
-/// For all rows at once: what goes on in the chat renders a row only if it says something else then.
 #[derive(Clone)]
 pub struct Standing {
   chat: OpenChat,
@@ -46,7 +45,7 @@ impl Standing {
       is_busy: ctx.memo(is_busy),
       is_away: ctx.memo(move || known.is_away()),
       edited: ctx.memo(move || {
-        let edited = editing.with(|editing| editing.as_ref().map(|editing| editing.of));
+        let edited = editing.with(|editing| editing.as_ref().map(|editing| editing.message));
         edited.filter(|_| !is_of_helper)
       }),
     }
@@ -111,19 +110,23 @@ impl Acts {
   }
 
   pub fn edit(&self, words: &Words, label_read_out: Option<Arc<str>>) -> Act {
-    let (is_busy, is_away) = (self.standing.is_busy.get(), self.standing.is_away.get());
-    let (label, label_read_out) = match self.is_edited() {
+    let standing = &self.standing;
+    let is_edited = self.is_edited();
+    let (label, label_read_out) = match is_edited {
       true => (words.t("message_box.stop_editing"), None),
       false => (words.t("transcript.edit"), label_read_out),
+    };
+    let why_not_now = if is_edited {
+      standing.chat.sending.get().then(|| label.clone())
+    } else if standing.is_away.get() {
+      Some(label.clone())
+    } else {
+      standing.is_busy.get().then(|| words.t("transcript.stop_first"))
     };
     Act::Runs(Runs {
       id: "edit",
       symbol: "pencil",
-      why_not_now: match (is_away, is_busy) {
-        (true, _) => Some(label.clone()),
-        (false, true) => Some(words.t("transcript.stop_first")),
-        (false, false) => None,
-      },
+      why_not_now,
       label_read_out: label_read_out.unwrap_or_else(|| label.clone()),
       label,
       on_press: self.edits.clone(),

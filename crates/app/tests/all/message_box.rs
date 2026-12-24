@@ -561,7 +561,7 @@ fn message_box_opens_a_picture_and_takes_one_away() {
 }
 
 #[track_caller]
-fn edge(screen: &mut Screen<'_>, id: &str) -> Color {
+pub fn edge(screen: &mut Screen<'_>, id: &str) -> Color {
   let place = screen.bounds(id);
   let quads = screen.painted();
   let is_there = |quad: &&Quad| (quad.x, quad.y, quad.width) == (place.x, place.y, place.width);

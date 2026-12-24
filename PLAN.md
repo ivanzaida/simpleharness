@@ -336,8 +336,9 @@ What the screens share:
   - The fork begins a new chat and shows it: under a reply with all up to there and an empty box, under a message with all before it
     and the message in the box, not sent yet. Under your first message that is only the box. The files are the same for both chats.
     The new one says where it "Goes on from", and a click on that name opens the other chat, as long as it is there.
-  - While an agent works in the chat or waits for you, its pencils are dimmed: "Stop the agent first". The fork works all the same.
-    A second quick press on either means nothing more, and neither does a second Enter. The pane of a helper has no such rows.
+  - While an agent works in the chat or waits for you, its pencils are dimmed: "Stop the agent first". That of the message you are
+    editing already is not, for it ends that. The fork works all the same. A second quick press on either means nothing more, and
+    neither does a second Enter. The pane of a helper has no such rows.
   - While you are at its end it follows what comes. Scrolled up, it stays where you read, and a round button above the message box
     leads back to the end.
   - Your pictures stand above your message, a tool's below its line. A step that brought a picture stands alone and is open; its line

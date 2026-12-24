@@ -291,8 +291,8 @@ impl LineRow {
         ctx.mount_keyed::<EndLine>("end", EndLineProps { chat, key, end })
       }
       Says::GoesOnFrom { chat: from, title } => {
-        let (from, title) = (*from, title.clone());
-        ctx.mount_keyed::<GoesOn>("goes-on", GoesOnProps { key, from, title })
+        let (from, title_then) = (*from, title.clone());
+        ctx.mount_keyed::<GoesOn>("goes-on", GoesOnProps { key, from, title_then })
       }
     }
   }
