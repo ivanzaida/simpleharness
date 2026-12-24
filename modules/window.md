@@ -376,7 +376,7 @@ how they are used in `examples/` and `tests/`.
 | 69 | 7 | Going back to before a message, with the files | back-with-files | planned |
 | 70 | 6 | What the second try has found: writing, choosing and answering | tried-writing | merged |
 | 71 | 6 | What the second try has found: steps, panes and times | tried-steps | merged |
-| 72 | 6 | Replies as the models write them | as-models-write | planned |
+| 72 | 6 | Replies as the models write them | as-models-write | merged |
 | 73 | 6 | The line around the window goes round its corners | round-corners | merged |
 | 74 | 6 | The row under a message shows only under the pointer, and fades | row-on-hover | merged |
 | 75 | 6 | Every control shows the hand, and the message box the text cursor only where one writes | right-cursor | merged |
