@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
+use std::pin::pin;
 use std::sync::Arc;
 
+use futures_util::FutureExt;
 use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
 use simpleharness_link::chat::{Begun, ChatId, Entry, Goes, Message, Picture, Waiting, What};
@@ -434,26 +436,40 @@ impl Shared {
     Ok(images)
   }
 
-  pub async fn take_out(&self, number: u64) -> Result<Option<(Message, Begun)>, ChatError> {
+  pub async fn take_out(
+    &self,
+    number: u64,
+    gone: impl Future<Output = ()>,
+  ) -> Result<Option<(Message, Begun)>, ChatError> {
+    let mut gone = pin!(gone);
     loop {
       let free = |state: &mut State| match state.queue.find(number) {
         _ if state.gone => Some(Err(ChatError::Gone)),
         Some(slot) if slot.is_given => None,
         slot => Some(Ok(slot.map(|slot| slot.letter.clone()))),
       };
-      let Some(letter) = self.until(free).await? else {
-        return Ok(None);
+      let letter = tokio::select! {
+        biased;
+        () = &mut gone => return Ok(None),
+        letter = self.until(free) => letter?,
       };
+      let Some(letter) = letter else { return Ok(None) };
       // Before it is taken out, for then nobody keeps them.
       let images = self.images(&letter).await?;
-      if self.change(|state| state.change_queue(|queue| queue.take_out(number))) {
-        self.queue_saved().await;
-        let message = Message {
-          text: letter.text.clone(),
-          images,
-        };
-        return Ok(Some((message, letter.by.clone())));
+      if !self.change(|state| state.change_queue(|queue| queue.take_out(number))) {
+        continue;
       }
+      self.queue_saved().await;
+      let message = Message {
+        text: letter.text.clone(),
+        images,
+      };
+      let by = letter.by.clone();
+      if gone.as_mut().now_or_never().is_none() {
+        return Ok(Some((message, by)));
+      }
+      self.put_back(number, message, by).await?;
+      return Ok(None);
     }
   }
 

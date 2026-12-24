@@ -154,7 +154,15 @@ async fn process_hears_what_is_written_later_until_its_input_is_closed() {
 
   let mut over = powershell("exit").keep_input_open().start().unwrap();
   assert_eq!(next(&mut over).await, None);
-  assert!(write(&over, "two\n").await.is_err());
+  let refused = async {
+    // Its output ends a moment before it.
+    while write(&over, "two\n").await.is_ok() {
+      tokio::task::yield_now().await;
+    }
+  };
+  timeout(Duration::from_secs(30), refused)
+    .await
+    .expect("it is over in time");
 }
 
 #[tokio::test]

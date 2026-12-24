@@ -584,7 +584,7 @@ async fn room_takes_what_is_set_with_the_next_turn() {
     .unwrap();
   let waits = screen.waiting().await;
   assert_eq!(waits[0].by.model.as_deref(), Some("large"));
-  room.chat().take_out(waits[0].number).await.unwrap().unwrap();
+  room.chat().take_out(waits[0].number, pending()).await.unwrap().unwrap();
   let too_early = room.try_again(&with(CLAUDE)).await.unwrap_err();
   assert_eq!(too_early.kind, FailureKind::Other);
   assert_eq!(
