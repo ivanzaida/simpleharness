@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::{Column, Row};
+use lurq::components::Column;
 use lurq::core::{ElementRef, Memo};
 use lurq::layout::Alignment;
 use lurq::node::Element;
@@ -15,11 +15,11 @@ use simpleharness_ui::picture::Whose;
 use simpleharness_ui::reply::{Pressed, Reply};
 use simpleharness_ui::rows::cut;
 use simpleharness_ui::theme::{Shade, Space, Type};
-use simpleharness_ui::under_message::LEFT_OF_WORDS;
+use simpleharness_ui::under_message::{HIGH, LEFT_OF_WORDS};
 
 use super::lines::Item;
 use super::reading::Reading;
-use super::under::Pointed;
+use super::under::{Part, Pointed, Under, UnderRow};
 use super::yours::{Yours, YoursProps};
 use super::{ALL, TranscriptProps};
 use crate::chat::answers::{AnswersLine, AnswersLineProps};
@@ -43,34 +43,29 @@ const PICTURES: f32 = 120.0;
 pub type OnPress = Arc<dyn Fn(Pressed) + Send + Sync>;
 
 pub fn stands(helper: Option<u32>, above: Option<Space>, said: impl Into<Element>) -> Column {
-  let (beside, widest) = match helper {
-    None => (BESIDE, Some(WIDEST)),
-    Some(_) => (Space::Md.px(), None),
-  };
-  // The edge of a step that has the focus stands outside of it.
-  let mut column = Column::new()
+  around(helper, column(helper, above).child(said))
+}
+
+/// The edge of a step that has the focus stands outside of it.
+fn column(helper: Option<u32>, above: Option<Space>) -> Column {
+  let column = Column::new()
     .width(ALL)
     .overflow_visible()
-    .padding_top(above.map_or(0.0, Space::px))
-    .child(said);
-  if let Some(widest) = widest {
-    column = column.max_width(widest);
+    .padding_top(above.map_or(0.0, Space::px));
+  match helper {
+    None => column.max_width(WIDEST),
+    Some(_) => column,
   }
+}
+
+fn around(helper: Option<u32>, column: Column) -> Column {
+  let beside = helper.map_or(BESIDE, |_| Space::Md.px());
   Column::new()
     .width(ALL)
     .overflow_visible()
     .align_items(Alignment::Center)
     .padding_horizontal(beside)
     .child(column)
-}
-
-fn stands_under(row: Row) -> Column {
-  Column::new()
-    .width(ALL)
-    .align_items(Alignment::Center)
-    .padding_left(BESIDE - LEFT_OF_WORDS)
-    .padding_right(BESIDE)
-    .child(row.max_width(WIDEST + LEFT_OF_WORDS))
 }
 
 pub fn about(says: &Says) -> f32 {
@@ -86,7 +81,7 @@ pub fn about(says: &Says) -> f32 {
         lines if lines > MOST_LINES as usize => FIRST_LINES as usize + 1,
         lines => lines,
       };
-      pictures + lines as f32 * ROW + 2.0 * Space::Sm.px()
+      pictures + lines as f32 * ROW + 2.0 * Space::Sm.px() + HIGH
     }
     Says::Task(text) => rows(text) + 2.0 * Space::Md.px(),
     Says::Text(text) => rows(text),
@@ -124,7 +119,7 @@ pub struct LineRow {
   reading: Reading,
   element: Arc<ElementRef>,
   pointed: Pointed,
-  is_pointed: Option<Memo<bool>>,
+  part: Option<Part>,
 }
 
 impl Component for LineRow {
@@ -146,13 +141,6 @@ impl Component for LineRow {
       Item::Line { at, .. } => at,
       Item::Under(_) | Item::Bottom(_) => 0,
     });
-    let pointed = ctx
-      .use_context::<Pointed>()
-      .expect("the lines provide what the pointer is on");
-    let is_pointed = match &item {
-      Item::Under(under) => Some(pointed.is_on(ctx, under.head.key)),
-      Item::Line { .. } | Item::Bottom(_) => None,
-    };
     let line = ctx.memo(move || {
       key?;
       let lines = of.lines();
@@ -171,19 +159,26 @@ impl Component for LineRow {
       key,
       reading,
       element,
-      pointed,
-      is_pointed,
+      pointed: Pointed::of(ctx),
+      part: item.part(),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let props = ctx.props::<RowProps>().clone();
-    let (above, head) = match &props.item {
-      Item::Line { above, head, .. } => (*above, *head),
+    let above = match &props.item {
+      Item::Line { above, .. } => *above,
       Item::Under(under) => {
-        let is_pointed = self.is_pointed.as_ref().is_some_and(Memo::get);
-        let row = stands_under(under.shown(&Words::of(ctx), is_pointed));
-        return self.pointed.watches(row, under.head.key);
+        let row = Column::new()
+          .width(ALL)
+          .max_width(WIDEST + LEFT_OF_WORDS)
+          .child(ctx.mount_keyed::<UnderRow>("under", under.clone()));
+        return Column::new()
+          .width(ALL)
+          .align_items(Alignment::Center)
+          .padding_left(BESIDE - LEFT_OF_WORDS)
+          .padding_right(BESIDE)
+          .child(self.watched(row));
       }
       Item::Bottom(height) => return Column::new().width(ALL).height(*height),
     };
@@ -191,11 +186,19 @@ impl Component for LineRow {
       return Column::new();
     };
     let said = self.said(ctx, &props, &line);
-    let row = stands(props.of.helper, above, said).ref_element((*self.element).clone());
-    match head {
-      Some(head) => self.pointed.watches(row, head),
-      None => row,
-    }
+    let column = column(props.of.helper, above);
+    let column = match Under::message(&line) {
+      Some(under) => {
+        let under = self.part.map(|_| ctx.mount_keyed::<UnderRow>("under", under));
+        let block = Column::new()
+          .align_items(Alignment::End)
+          .child(said)
+          .with_children(under);
+        column.align_items(Alignment::End).child(self.watched(block))
+      }
+      None => self.watched(column.child(said)),
+    };
+    around(props.of.helper, column).ref_element((*self.element).clone())
   }
 
   fn after_layout(&self) {
@@ -205,9 +208,22 @@ impl Component for LineRow {
       self.reading.measured(key, self.element.height());
     }
   }
+
+  fn on_unmounted(&self) {
+    if let Some(part) = self.part {
+      self.pointed.is_gone(part);
+    }
+  }
 }
 
 impl LineRow {
+  fn watched(&self, column: Column) -> Column {
+    match self.part {
+      Some(part) => self.pointed.watches(column, part),
+      None => column,
+    }
+  }
+
   fn said(&self, ctx: &mut Ctx, props: &RowProps, line: &Arc<Line>) -> Element {
     let (chat, key) = (props.of.chat.clone(), line.key);
     match &line.says {
@@ -219,7 +235,7 @@ impl LineRow {
           ctx.mount_keyed::<Yours>("yours", YoursProps { chat, key, text })
         });
         Column::new()
-          .width(ALL)
+          .align_items(Alignment::End)
           .spacing(Space::Sm)
           .with_children(pictures)
           .with_children(message)
