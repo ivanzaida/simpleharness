@@ -27,7 +27,7 @@ use crate::keys::{Listening, on_page};
 use crate::menu::{self, Handle, Line, Menu, item, note};
 use crate::question::{Height, HeightProps};
 use crate::rows::changed;
-use crate::signals::set;
+use crate::signals::{Watching, set};
 use crate::theme::{NOT_NOW, Radius, Shade, Space, Type, height, icon};
 use crate::words;
 
@@ -265,6 +265,7 @@ struct Asking {
   high: Signal<f32>,
   scrolls: Signal<bool>,
   unseen: Signal<Unseen>,
+  watching: Watching,
   scrolled: ScrollState,
 }
 
@@ -302,6 +303,7 @@ impl Component for Asking {
       high: ctx.signal(window.info().logical_height()),
       scrolls: ctx.signal(false),
       unseen: Signal::new(Unseen::default()),
+      watching: Watching::default(),
       scrolled: ScrollState::new(),
     }
   }
@@ -405,15 +407,15 @@ impl Asking {
       .child(Row::new().width(ALL).ref_element(end.clone()));
     let texts: Arc<[Placed]> = texts.all.into();
     // lurq tells one element after the other where it is, and where the texts are is known only once it tells the end.
-    for part in [&room, &end] {
+    self.watching.on([&room, &end], {
       let (guard, scrolls, unseen) = (self.guard.clone(), self.scrolls.clone(), self.unseen.clone());
-      let (room, content, texts) = (room.clone(), content.clone(), texts.clone());
-      part.observe_rect_before_paint(move |_| {
+      let (room, content) = (room.clone(), content.clone());
+      move || {
         guard.is_laid_out();
         set(&scrolls, content.height() > room.height() + 0.5);
         set(&unseen, Unseen::of(&texts, room.bounds()));
-      });
-    }
+      }
+    });
     // The bar for scrolling stands in what is free at the right.
     let content = Row::new()
       .ref_element(content)
