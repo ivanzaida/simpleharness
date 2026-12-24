@@ -70,6 +70,7 @@ impl Component for NewChats {
 }
 
 struct Modes {
+  desk: Desk,
   kept: Memo<Mode>,
   choice: Choice<Mode>,
 }
@@ -83,6 +84,7 @@ impl Component for Modes {
     Self {
       kept: ctx.memo(move || settings.with(|settings| settings.general.mode)),
       choice: Choice::new(&desk),
+      desk,
     }
   }
 
@@ -91,8 +93,12 @@ impl Component for Modes {
     let chosen = self.choice.or(self.kept.get());
     let title = words.t("general.mode_for_new_chats");
     let modes = MODES.map(|this| {
-      let choice = self.choice.clone();
-      let chooses = move || choice.choose(this, Change::Mode(this), move |settings| settings.general.mode == this);
+      let (keys, choice) = (self.desk.keys.clone(), self.choice.clone());
+      let chooses = move || {
+        if keys.presses().hears(id_of(this)) {
+          choice.choose(this, Change::Mode(this), move |settings| settings.general.mode == this);
+        }
+      };
       dialog::choice(
         id_of(this),
         mode_symbol(this),

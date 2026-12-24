@@ -121,9 +121,10 @@ impl Component for ServerForm {
     };
     let runs = self.runs(ctx, &shown);
     let stays = self.edits.is_some() && stands == Stands::Failed && self.is_as_saved.get();
+    let presses = self.desk.keys.presses();
     let buttons = buttons([
       self.leaves(&opened, stays, &words),
-      self.goes_on(stands, &words).on_click(move |_| send()),
+      self.goes_on(stands, &words).on_click(presses.once("server-save", send)),
     ]);
     dialog(ctx, &opened, &title)
       .id("server-form")
@@ -201,9 +202,9 @@ impl ServerForm {
       (Runs::Here, words.t("server_form.here")),
     ];
     let form = self.form.clone();
-    let is_busy = shown.is_busy;
+    let (is_busy, keys) = (shown.is_busy, self.desk.keys.clone());
     let on_change = move |chosen: &Runs| {
-      if !is_busy {
+      if !is_busy && keys.presses().hears("server-runs") {
         form.moves(*chosen);
       }
     };
@@ -270,7 +271,7 @@ impl ServerForm {
         words.t("server_form.add_variable"),
       ),
     };
-    let adds = pairs.clone();
+    let (adds, keys) = (pairs.clone(), self.desk.keys.clone());
     let all = pairs.all.get();
     let list = name_value::Pairs {
       id: id.into(),
@@ -279,7 +280,11 @@ impl ServerForm {
       note: words.t_args("server_form.lock_note", [("example", OF_THE_ENVIRONMENT)]),
       pairs: all.iter().map(|one| shown.pair(pairs.pair, one)).collect(),
       is_busy: shown.is_busy,
-      on_add: Arc::new(move || adds.add()),
+      on_add: Arc::new(move || {
+        if keys.presses().hears(id) {
+          adds.add();
+        }
+      }),
     };
     Column::new().key(id).child(list).into()
   }
@@ -292,10 +297,12 @@ impl ServerForm {
       Runs::Here => words.t("server_form.more_here"),
     };
     let is_open = self.shows_more.get();
-    let turns = self.shows_more.clone();
+    let (turns, keys) = (self.shows_more.clone(), self.desk.keys.clone());
     let label = words.t("server_form.more");
     let mut options = vec![more("server-more", &label, &behind, is_open, move || {
-      turns.set(!is_open);
+      if keys.presses().hears("server-more") {
+        turns.set(!is_open);
+      }
     })];
     if !is_open {
       return options;
@@ -366,10 +373,11 @@ impl ServerForm {
       true => words.t("common.close"),
       false => words.t("common.cancel"),
     };
-    let (desk, opened) = (self.desk.clone(), opened.clone());
+    let (dialogs, opened) = (self.desk.dialogs.clone(), opened.clone());
+    let presses = self.desk.keys.presses();
     quiet(&label)
       .id("server-cancel")
-      .on_click(move |_| desk.dialogs.close(&opened))
+      .on_click(presses.once("server-cancel", move || dialogs.close(&opened)))
   }
 
   fn goes_on(&self, stands: Stands, words: &Words) -> Button {

@@ -14,6 +14,7 @@ use simpleharness_ui::accounts::{
 };
 use simpleharness_ui::controls::{Rename, main};
 use simpleharness_ui::menu::{Handle, item, menu};
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::theme::Shade;
 
 use crate::controls::{Paper, both, rgb};
@@ -364,6 +365,7 @@ fn accounts_say_what_is_pressed_and_nothing_while_they_are_busy() {
     shown.accounts[0].update(|account| (account.helps, account.is_busy) = (Some(help), false));
     screen.settle();
     let id = format!("{id}-work");
+    screen.wait(DOUBLE);
     screen.click(&id);
     assert_eq!(shown.heard.take(), [format!("{help:?} of work")]);
     shown.accounts[0].update(|account| account.is_busy = true);

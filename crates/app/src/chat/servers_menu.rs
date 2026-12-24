@@ -22,7 +22,7 @@ use simpleharness_ui::under_box::{Opens, ring, servers_menu};
 use simpleharness_ui::words::grouped;
 
 use crate::desk::Desk;
-use crate::known::{OpenChat, SignInTo};
+use crate::known::{Known, OpenChat, SignInTo};
 use crate::place::{Page, Place};
 
 const UNTIL_TOLD: Duration = Duration::from_secs(1);
@@ -69,12 +69,16 @@ impl Component for ServersMenu {
       .iter()
       .flat_map(|server| self.lines(ctx, &chat, server))
       .collect();
-    let places = self.desk.places.clone();
+    let (places, keys) = (self.desk.places.clone(), self.desk.keys.clone());
     let manage = item(&words.t("under_box.manage_servers"))
       .id("manage-servers")
       .icon("settings-2")
       .opens()
-      .on_select(move || places.go(Place::Settings(Page::Servers)));
+      .on_select(move || {
+        if keys.presses().hears("manage-servers") {
+          places.go(Place::Settings(Page::Servers));
+        }
+      });
     let menu = menu.child(built_in);
     let menu = match lines.is_empty() {
       true => menu,
@@ -89,17 +93,23 @@ impl ServersMenu {
     let is_on = self.turned.with(|turned| turned.get(&server.name).copied());
     let is_on = is_on.unwrap_or(server.on);
     let name = written_out(&server.name);
+    let id = format!("switch-server-{}", server.name);
     let turns = {
-      let (desk, turned, chat, server) = (
+      let (desk, turned, chat, server, id) = (
         self.desk.clone(),
         self.turned.clone(),
         chat.clone(),
         server.name.clone(),
+        id.clone(),
       );
-      move || turn(&desk, &turned, &chat, &server, !is_on)
+      move || {
+        if desk.keys.presses().hears(&id) {
+          turn(&desk, &turned, &chat, &server, !is_on);
+        }
+      }
     };
     let line = item(&name)
-      .id(format!("switch-server-{}", server.name))
+      .id(&*id)
       .key(server.name.as_str())
       .leading(badge(&name))
       .switch(is_on)
@@ -108,6 +118,18 @@ impl ServersMenu {
       return vec![line.into()];
     }
     let (words, known) = (Words::of(ctx), self.desk.known.clone());
+    let helps = |what: &str, does: fn(&Known, SignInTo)| {
+      let (desk, control, to) = (
+        self.desk.clone(),
+        format!("{what}-{id}"),
+        SignInTo::Server(server.name.clone()),
+      );
+      move || {
+        if desk.keys.presses().hears(&control) {
+          does(&desk.known, to.clone());
+        }
+      }
+    };
     let to = SignInTo::Server(server.name.clone());
     let signing_in = known.sign_in_of(&to);
     if signing_in
@@ -118,7 +140,8 @@ impl ServersMenu {
         .key(server.name.as_str())
         .mount(ctx, ring());
       let cancel = words.t("common.cancel");
-      let line = line.leading(ring).helps(&cancel, move || known.cancel(&to)).quiet();
+      let cancels = helps("cancel", |known, to| known.cancel(&to));
+      let line = line.leading(ring).helps(&cancel, cancels).quiet();
       return vec![line.into()];
     }
     let servers = known.servers().get();
@@ -130,7 +153,7 @@ impl ServersMenu {
       Some(ServerState::Failed { .. }) => vec![line.trouble(&words.t("under_box.cannot_connect")).into()],
       Some(ServerState::NeedsSignIn) => {
         let sign_in = words.t("common.sign_in");
-        let line = line.helps(&sign_in, move || known.sign_in(to.clone()));
+        let line = line.helps(&sign_in, helps("sign-in", |known, to| known.sign_in(to)));
         let refused = signing_in.and_then(|signing_in| signing_in.refused);
         let refused = refused.map(|refusal| MenuEntry::Element(trouble(&refusal.told.sentence)));
         once(line.into()).chain(refused).collect()

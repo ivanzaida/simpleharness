@@ -64,13 +64,14 @@ impl Component for ProjectPage {
     }
     let remove = {
       let (dialogs, project) = (self.desk.dialogs.clone(), folder.clone());
+      let removes = move || {
+        dialogs.open(Dialog::RemoveProject {
+          project: project.clone(),
+        });
+      };
       quiet(&words.t("common.remove"))
         .id("remove-from-list")
-        .on_click(move |_| {
-          dialogs.open(Dialog::RemoveProject {
-            project: project.clone(),
-          })
-        })
+        .on_click(self.desk.keys.presses().once("remove-from-list", removes))
     };
     let remove = setting(
       &words.t("general.remove_project"),

@@ -16,6 +16,7 @@ use super::Picked;
 use crate::accounts::Becomes;
 use crate::clock::Clock;
 use crate::controls::quiet;
+use crate::keys::Keys;
 use crate::pane::ALL;
 use crate::pane::item::{Counts, Item, Room, Runs};
 use crate::rows::{Entry, row};
@@ -53,6 +54,7 @@ impl<T: Item> From<Listed<T>> for Element {
 
 struct Line<T> {
   clock: Clock,
+  keys: Keys,
   row: ElementRef,
   stop: Becomes<()>,
   of: PhantomData<fn() -> T>,
@@ -64,6 +66,7 @@ impl<T: Item> Component for Line<T> {
   fn create(ctx: &mut Ctx) -> Self {
     Self {
       clock: Clock::of(ctx),
+      keys: Keys::of(ctx),
       row: ElementRef::new(),
       stop: Becomes::new(),
       of: PhantomData,
@@ -81,7 +84,8 @@ impl<T: Item> Component for Line<T> {
       .selected(listed.is_chosen)
       .on_click({
         let (key, on_press) = (key.clone(), listed.on_press.clone());
-        move |_| on_press(Picked::Chosen(key.clone()))
+        let presses = self.keys.presses();
+        presses.once(&id, move || on_press(Picked::Chosen(key.clone())))
       });
     if says.is_code {
       entry = entry.code();
@@ -102,10 +106,11 @@ impl<T: Item> Component for Line<T> {
           .id(format!("stop-{id}"))
           .ref_element(self.stop.at.clone())
           .disabled(!can_be_pressed);
-        let on_press = listed.on_press.clone();
+        let (on_press, presses) = (listed.on_press.clone(), self.keys.presses());
+        let stops = presses.once(&format!("stop-{id}"), move || on_press(Picked::Stop(key.clone())));
         entry = entry.control(match runs.is_stopping {
           true => stop.loading(true),
-          false => stop.on_click(move |_| on_press(Picked::Stop(key.clone()))),
+          false => stop.on_click(stops),
         });
         has_stop = can_be_pressed;
       }

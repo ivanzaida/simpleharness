@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::MouseEvent;
 use lurq::core::Memo;
 use lurq::node::Element;
 use simpleharness_link::messages::Ask;
@@ -134,16 +133,17 @@ impl Component for RemoveServer {
     let going = self.going.get();
     let shown = going.as_ref().map(|going| card().child(going.row(&server, &words)));
     let what_goes = going.as_ref().map(|going| says(&going.what_goes(&words)));
+    let presses = self.desk.keys.presses();
     let remove = quiet(&words.t("common.remove"))
       .id("remove")
       .loading(is_busy)
-      .on_click(self.removes(&server, &opened));
+      .on_click(presses.once("remove", self.removes(&server, &opened)));
     let cancel = {
       let (dialogs, opened) = (self.desk.dialogs.clone(), opened.clone());
       main(&words.t("common.cancel"))
         .id("cancel")
         .disabled(is_busy)
-        .on_click(move |_| dialogs.close(&opened))
+        .on_click(presses.once("cancel", move || dialogs.close(&opened)))
     };
     question(ctx, &opened, &words.t("servers.remove.title"))
       .id("remove-server")
@@ -155,10 +155,10 @@ impl Component for RemoveServer {
 }
 
 impl RemoveServer {
-  fn removes(&self, server: &str, opened: &Opened) -> impl Fn(MouseEvent) + Send + Sync + 'static {
+  fn removes(&self, server: &str, opened: &Opened) -> impl Fn() + Send + Sync + use<> {
     let (desk, removes) = (self.desk.clone(), self.removes.clone());
     let (server, opened) = (server.to_owned(), opened.clone());
-    move |_| {
+    move || {
       let (own, to) = (desk.clone(), SignInTo::Server(server.clone()));
       let opened = opened.clone();
       removes.ask(&desk, Ask::Change(Change::RemoveServer(server.clone())), move |_| {

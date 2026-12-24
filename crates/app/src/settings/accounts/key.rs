@@ -137,11 +137,12 @@ impl Component for KeyOf {
     };
     on_enter(&inner.opened, inner, saves.clone());
     let button = {
-      let inner = inner.clone();
+      let saving = inner.clone();
+      let saves = inner.desk.keys.presses().once("key-save", move || saves(&saving));
       button
         .id("key-save")
         .disabled(stand != Stand::Going && inner.desk.known.is_away())
-        .on_click(move |_| saves(&inner))
+        .on_click(saves)
     };
     dialog(ctx, &inner.opened, &title)
       .id("key-of")
@@ -149,7 +150,7 @@ impl Component for KeyOf {
       .child(key)
       .children(below.map(|wrong| refused(&wrong.says(&words)).id("key-refused")))
       .footer(buttons([
-        cancel(&words, &inner.desk, &inner.opened).id("key-cancel"),
+        cancel("key-cancel", &words, &inner.desk, &inner.opened),
         button,
       ]))
   }

@@ -2,12 +2,12 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::MouseEvent;
 use lurq::node::Element;
 use simpleharness_link::visible::written_out;
 
 use super::servers::helps;
 use super::{OnPress, Press};
+use crate::keys::Keys;
 use crate::pane::{from_the_left, in_one_line};
 use crate::rows::{card, card_heading, row};
 use crate::theme::Shade;
@@ -48,15 +48,16 @@ impl Component for EnvironmentCard {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let environment = ctx.props::<Environment>().clone();
-    let presses = |press: Press| {
+    let keys = Keys::of(ctx);
+    let once = |id: &str, press: Press| {
       let on_press = environment.on_press.clone();
-      move |_: MouseEvent| on_press(press.clone())
+      keys.presses().once(id, move || on_press(press.clone()))
     };
     let (name, parent) = words::split_path(&environment.folder);
     let mut folder = row(&in_one_line(name))
       .id("project-folder")
       .symbol("folder")
-      .on_click(presses(Press::Project));
+      .on_click(once("project-folder", Press::Project));
     if !parent.is_empty() {
       folder = folder.detail(in_one_line(parent));
     }
@@ -65,7 +66,7 @@ impl Component for EnvironmentCard {
       row(&says)
         .id("trusted-folders")
         .symbol("folders")
-        .on_click(presses(Press::Project))
+        .on_click(once("trusted-folders", Press::Project))
     });
     let branch = environment.branch.as_deref();
     let branch = branch.map(|branch| row(&in_one_line(branch)).id("branch").symbol("git-branch"));
@@ -75,12 +76,12 @@ impl Component for EnvironmentCard {
       Some([]) => {
         let add = helps("Add", Shade::Soft)
           .id("add-instructions")
-          .on_click(presses(Press::AddInstructions));
+          .on_click(once("add-instructions", Press::AddInstructions));
         instructions.control(add)
       }
       Some([first, others @ ..]) => {
         let (name, _) = words::split_path(first);
-        let instructions = instructions.on_click(presses(Press::Instructions));
+        let instructions = instructions.on_click(once("instructions", Press::Instructions));
         if others.is_empty() {
           instructions.detail(in_one_line(name))
         } else {
