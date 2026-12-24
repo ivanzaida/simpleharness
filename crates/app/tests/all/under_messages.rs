@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use lurq::app::theme::MotionDuration;
+use lurq::core::ElementRect;
 use serde_json::json;
 use simpleharness::chat::transcript::{Transcript, TranscriptProps};
 use simpleharness_link::chat::What;
@@ -13,6 +15,8 @@ use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
 const ROW: f32 = 24.0;
+const GAP: f32 = 8.0;
+const BETWEEN: f32 = GAP + ROW + GAP;
 const REST: Duration = Duration::from_secs(1);
 const MINUTE: Duration = Duration::from_secs(60);
 
@@ -79,7 +83,7 @@ fn under_messages_a_reply_has_its_row_below_its_last_line_once_it_has_ended() {
     screen.awaits_id("under-2");
     screen.settle();
     let last = screen.ids(ends_with).remove(0);
-    assert_eq!(screen.bounds("under-2").y, bottom(&mut screen, &last), "{how:?}");
+    assert_eq!(screen.bounds("under-2").y, bottom(&mut screen, &last) + GAP, "{how:?}");
     if how == Ended::Done {
       assert_eq!(screen.bounds(&words), stood, "nothing moves for it");
     }
@@ -109,7 +113,7 @@ fn under_messages_what_was_copied_ends_above_where_it_says_from_which_chat() {
   assert_eq!(rows(&screen), ["under-1", "under-2"]);
   let words = screen.ids("reply-").remove(0);
   let row = screen.bounds("under-2");
-  assert_eq!(row.y, bottom(&mut screen, &words));
+  assert_eq!(row.y, bottom(&mut screen, &words) + GAP);
   assert!(screen.shows("Goes on from Ferry times"));
 
   stage.chat(CSV, |chat| {
@@ -121,6 +125,43 @@ fn under_messages_what_was_copied_ends_above_where_it_says_from_which_chat() {
   });
   assert_eq!(rows(&screen).len(), 3);
   assert_eq!(screen.bounds("under-2"), row);
+}
+
+#[test]
+fn under_messages_blocks_are_as_far_apart_without_a_row_between_them() {
+  let mut chat = asked();
+  chat.text("I look at it.");
+  chat.said("Look at both.");
+  let stage = with(chat);
+  let mut screen = opened(&stage);
+  let (words, rows) = (screen.ids("reply-").remove(0), rows(&screen));
+  assert_eq!(rows.len(), 2, "it works still");
+  let next = message_of(&rows[1]);
+  let stood = screen.bounds(&next);
+  assert_eq!(stood.y, bottom(&mut screen, &words) + BETWEEN);
+  stage.chat(CSV, |chat| chat.ends(Ended::Done));
+  screen.awaits_id("under-2");
+  screen.settle();
+  assert_eq!(screen.bounds("under-2").y, bottom(&mut screen, &words) + GAP);
+  assert_eq!(screen.bounds(&next), stood, "nothing moves for it");
+
+  let [with_a_row, without] = [true, false].map(|has_ended| {
+    let mut chat = asked();
+    chat.text("I look at it.");
+    if has_ended {
+      chat.ends(Ended::Done);
+    }
+    let title = "Ferry times".into();
+    chat.add(What::GoesOnFrom { chat: 7, title });
+    chat.said("And now?");
+    let stage = with(chat);
+    let mut screen = opened(&stage);
+    assert_eq!(screen.is_there("under-2"), has_ended);
+    let (words, next) = (screen.ids("reply-").remove(0), screen.ids("message-").remove(1));
+    screen.bounds(&next).y - bottom(&mut screen, &words)
+  });
+  assert!(with_a_row > 2.0 * BETWEEN, "{with_a_row}");
+  assert_eq!(without, with_a_row);
 }
 
 #[test]
@@ -143,12 +184,16 @@ fn under_messages_stand_in_the_space_that_is_there_anyway() {
     .unwrap()
     .clone();
 
-  assert_eq!(screen.bounds(&rows[0]).y, bottom(&mut screen, &words[0]));
-  assert_eq!(screen.bounds(&rows[1]).y, bottom(&mut screen, &fixed));
-  assert_eq!(screen.bounds(&words[1]).y, bottom(&mut screen, &rows[1]));
-  assert_eq!(screen.bounds(&rows[2]).y, bottom(&mut screen, &words[1]));
-  assert_eq!(screen.bounds(&explored).y, bottom(&mut screen, &rows[2]) + 16.0 + 8.0);
-  assert_eq!(screen.bounds(&rows[3]).y, bottom(&mut screen, &last));
+  assert_eq!(screen.bounds(&words[0]).y, screen.bounds("lines").y + 24.0);
+  assert_eq!(screen.bounds(&rows[0]).y, bottom(&mut screen, &words[0]) + GAP);
+  assert_eq!(screen.bounds(&rows[1]).y, bottom(&mut screen, &fixed) + GAP);
+  assert_eq!(screen.bounds(&words[1]).y, bottom(&mut screen, &rows[1]) + GAP);
+  assert_eq!(screen.bounds(&rows[2]).y, bottom(&mut screen, &words[1]) + GAP);
+  assert_eq!(
+    screen.bounds(&explored).y,
+    bottom(&mut screen, &rows[2]) + GAP + 16.0 + 8.0
+  );
+  assert_eq!(screen.bounds(&rows[3]).y, bottom(&mut screen, &last) + GAP);
   for row in &rows {
     assert_eq!(screen.bounds(row).height, ROW);
   }
@@ -163,81 +208,260 @@ fn under_messages_stand_in_the_space_that_is_there_anyway() {
   };
   let stood = all(&mut screen);
   screen.hover(&words[0]);
-  screen.settle();
-  assert!(screen.is_seen(&rows[0]));
-  assert_eq!(all(&mut screen), stood);
+  let quarter = screen.lasts(MotionDuration::Base) / 4;
+  for _ in 0..4 {
+    screen.after(quarter);
+    assert_eq!(all(&mut screen), stood);
+  }
+  assert_eq!(screen.seen(&rows[0]), 1.0);
+}
+
+fn seen(screen: &mut Screen<'_>) -> Vec<String> {
+  // Those above and below the view have other letters in their place.
+  let (begins, ends) = (screen.bounds("lines").y, bottom(screen, "lines"));
+  let mut rows = rows(screen);
+  rows.retain(|row| screen.bounds(row).y >= begins && bottom(screen, row) <= ends && screen.is_seen(row));
+  rows
+}
+
+#[track_caller]
+fn shows(screen: &mut Screen<'_>, (x, y): (f32, f32), row: Option<&String>) {
+  screen.hover_at(x, y);
+  screen.rest();
+  assert_eq!(seen(screen), Vec::from_iter(row.cloned()), "at {x}, {y}");
+}
+
+fn message_of(row: &str) -> String {
+  row.replace("under-", "message-")
 }
 
 #[test]
-fn under_messages_an_earlier_one_shows_with_the_pointer_on_its_message_or_reply_or_with_the_focus() {
+fn under_messages_none_shows_before_the_pointer_or_the_focus_comes() {
+  let stage = with(scene::csv(Far::Passed));
+  let mut screen = opened(&stage);
+  screen.click("lines");
+  screen.leave();
+  screen.rest();
+  assert_eq!(seen(&mut screen), [""; 0]);
+  for row in rows(&screen) {
+    let copy = format!("{row}-copy");
+    assert!(screen.label(&copy).starts_with("Copy "));
+    for _ in 0..30 {
+      if screen.focus().as_ref() == Some(&copy) {
+        break;
+      }
+      screen.key("Tab");
+    }
+    screen.rest();
+    assert_eq!(seen(&mut screen), [row]);
+  }
+  screen.key("Enter");
+  assert!(screen.copied().is_some());
+  screen.key("Tab");
+  screen.rest();
+  assert_eq!(seen(&mut screen), [""; 0]);
+}
+
+#[test]
+fn under_messages_one_shows_with_the_pointer_in_its_message_or_reply_and_not_beside_it() {
   let stage = with(scene::csv(Far::Passed));
   let mut screen = opened(&stage);
   let rows = rows(&screen);
-  let seen = |screen: &mut Screen<'_>| -> Vec<bool> { rows.iter().map(|row| screen.is_seen(row)).collect() };
-  let last = [false, false, true, true];
-  screen.leave();
-  screen.settle();
-  assert_eq!(seen(&mut screen), last);
-
-  let message = screen.ids("message-").remove(0);
-  let message = screen.bounds(&message);
-  for (x, y) in [
-    message.center(),
-    (400.0, message.y + 5.0),
-    (400.0, message.y + message.height + 12.0),
+  let first = screen.ids("reply-").remove(0);
+  let [message, row, words] = [&message_of(&rows[0]), &rows[0], &first].map(|id| screen.bounds(id));
+  let (left, right, ends) = (message.x, message.x + message.width, message.y + message.height);
+  assert!(row.x > left + 100.0, "the row is narrower than the message");
+  let row_ends = ends + GAP + ROW;
+  for y in [
+    message.y + 2.0,
+    ends - 1.0,
+    ends + 1.0,
+    ends + GAP - 1.0,
+    row_ends - 1.0,
   ] {
-    screen.hover_at(x, y);
-    screen.settle();
-    assert_eq!(seen(&mut screen), [true, false, true, true], "at {x}, {y}");
+    shows(&mut screen, (left + 2.0, y), Some(&rows[0]));
+    shows(&mut screen, (right - 2.0, y), Some(&rows[0]));
+    shows(&mut screen, (left - 2.0, y), None);
+    shows(&mut screen, (right + 2.0, y), None);
   }
-  let reply: Vec<_> = [screen.ids("step-"), screen.ids("reply-")].concat();
-  let begins = screen.bounds(&rows[0]).y + ROW;
-  let ends = screen.bounds(&rows[1]).y;
-  let mut lines: Vec<_> = reply.iter().map(|id| screen.bounds(id)).collect();
-  lines.retain(|line| line.y >= begins && line.y < ends);
-  assert!(lines.len() > 3);
-  for line in lines {
-    screen.hover_at(line.x + 4.0, line.center().1);
-    screen.settle();
-    assert_eq!(seen(&mut screen), [false, true, true, true], "at {}", line.y);
-  }
-  screen.hover_at(700.0, begins + 4.0);
-  screen.settle();
-  assert_eq!(seen(&mut screen), [false, true, true, true], "at its name");
-  screen.hover("message");
-  screen.settle();
-  assert_eq!(seen(&mut screen), last);
 
-  screen.click("lines");
-  screen.leave();
-  screen.settle();
-  assert_eq!(seen(&mut screen), last);
-  screen.key("Tab");
-  assert_eq!(screen.focus(), Some(format!("{}-copy", rows[0])));
-  screen.settle();
-  assert_eq!(seen(&mut screen), [true, false, true, true]);
-  screen.key("Enter");
-  let copied = screen.copied().expect("it is copied");
-  assert!(copied.starts_with("The timetable import loses"), "{copied}");
-  screen.key("Tab");
-  screen.settle();
-  assert_eq!(seen(&mut screen), last);
+  assert_eq!(right, words.x + 720.0);
+  let (left, right) = (words.x, words.x + 720.0);
+  let (begins, ends) = (ends + BETWEEN, bottom(&mut screen, &rows[1]));
+  for below in [row_ends, ends] {
+    for y in [below + 1.0, below + GAP - 1.0] {
+      shows(&mut screen, (left + 2.0, y), None);
+      shows(&mut screen, (right - 2.0, y), None);
+    }
+  }
+  let mut y = begins + 1.0;
+  while y < ends {
+    shows(&mut screen, (left + 2.0, y), Some(&rows[1]));
+    shows(&mut screen, (right - 2.0, y), Some(&rows[1]));
+    y += 7.0;
+  }
+  shows(&mut screen, (left - 10.0, begins + 30.0), None);
+  shows(&mut screen, (right + 2.0, begins + 30.0), None);
+  let below = screen.bounds("message").center();
+  shows(&mut screen, below, None);
 }
 
 #[test]
-fn under_messages_only_the_last_reply_that_goes_on_has_none_and_the_one_before_is_an_earlier_one() {
-  let mut chat = scene::csv(Far::Passed);
+fn under_messages_a_message_is_as_wide_as_the_widest_of_its_words_its_pictures_and_its_row() {
+  let mut chat = empty();
+  chat.said("Hi.");
+  chat.begins(&scene::codex());
+  chat.text("Hello.");
+  chat.ends(Ended::Done);
+  chat.said_with("And this?", &[scene::picture(), scene::photo()]);
+  chat.begins(&scene::codex());
+  chat.text("A ferry.");
+  chat.ends(Ended::Done);
+  chat.ends_at(scene::now());
+  let stage = with(chat);
+  let mut screen = opened(&stage);
+  let rows = rows(&screen);
+
+  let (words, row) = (screen.bounds(&message_of(&rows[0])), screen.bounds(&rows[0]));
+  assert!(row.x < words.x - 20.0, "the row is the wider one");
+  for y in [words.center().1, row.center().1] {
+    shows(&mut screen, (row.x + 2.0, y), Some(&rows[0]));
+    shows(&mut screen, (row.x - 2.0, y), None);
+  }
+
+  let words = message_of(&rows[2]);
+  let (picture, words, row) = (
+    screen.bounds(&format!("{words}-picture-1")),
+    screen.bounds(&words),
+    screen.bounds(&rows[2]),
+  );
+  assert!(picture.x < words.x.min(row.x) - 20.0, "the pictures are the widest");
+  assert_eq!(words.y, picture.y + picture.height + 8.0);
+  for y in [
+    picture.center().1,
+    words.y - 4.0,
+    words.center().1,
+    row.y - 4.0,
+    row.center().1,
+  ] {
+    shows(&mut screen, (picture.x + 2.0, y), Some(&rows[2]));
+    shows(&mut screen, (picture.x - 2.0, y), None);
+  }
+}
+
+#[test]
+fn under_messages_a_row_fades_and_stays_while_the_pointer_goes_to_its_buttons() {
+  let stage = with(scene::csv(Far::Passed));
+  let mut screen = opened(&stage);
+  let whole = screen.lasts(MotionDuration::Base);
+  for row in rows(&screen).into_iter().take(2) {
+    let (copy, words) = (screen.bounds(&format!("{row}-copy")).center(), message_of(&row));
+    let (x, y) = match screen.is_there(&words) {
+      true => screen.bounds(&words).center(),
+      false => (copy.0 + 100.0, copy.1 - 150.0),
+    };
+    let seen_after = |screen: &mut Screen<'_>, time| {
+      screen.after(time);
+      screen.seen(&row)
+    };
+    screen.hover_at(x, y);
+    assert_eq!(seen_after(&mut screen, Duration::ZERO), 0.0);
+    let half = seen_after(&mut screen, whole / 2);
+    assert!(0.0 < half && half < 1.0, "{half}");
+    screen.leave();
+    let left = seen_after(&mut screen, whole / 8);
+    assert!(0.0 < left && left < half, "from {half} to {left}");
+    screen.hover_at(x, y);
+    assert!((seen_after(&mut screen, Duration::ZERO) - left).abs() < 0.01);
+    assert_eq!(seen_after(&mut screen, whole), 1.0);
+    let steps = ((copy.1 - y) / 3.0).ceil();
+    for step in 0..=steps as usize {
+      let far = step as f32 / steps;
+      screen.hover_at(x + (copy.0 - x) * far, y + (copy.1 - y) * far);
+      assert_eq!(seen_after(&mut screen, whole / 8), 1.0, "after {far} of the way");
+    }
+    screen.leave();
+    assert_eq!(seen_after(&mut screen, whole), 0.0);
+  }
+}
+
+#[test]
+fn under_messages_a_row_that_comes_under_the_pointer_fades_in() {
+  let on_the_words = |words: ElementRect| words.center();
+  let where_the_row_comes = |words: ElementRect| (words.x + 200.0, words.y + words.height + GAP + ROW / 2.0);
+  for (rests, name) in [
+    (on_the_words as fn(ElementRect) -> (f32, f32), "on the words"),
+    (where_the_row_comes, "where the row comes"),
+  ] {
+    let mut chat = asked();
+    chat.text("All is well.");
+    let stage = with(chat);
+    let mut screen = opened(&stage);
+    let words = screen.ids("reply-").remove(0);
+    let (x, y) = rests(screen.bounds(&words));
+    screen.hover_at(x, y);
+    screen.rest();
+
+    stage.chat(CSV, |chat| chat.ends(Ended::Done));
+    screen.awaits_id("under-2");
+    screen.settle();
+    assert_eq!(screen.seen("under-2"), 0.0, "{name}");
+    let whole = screen.lasts(MotionDuration::Base);
+    screen.after(whole / 2);
+    let half = screen.seen("under-2");
+    assert!(0.0 < half && half < 1.0, "{name}: {half}");
+    screen.after(whole / 2);
+    assert_eq!(screen.seen("under-2"), 1.0, "{name}");
+  }
+}
+
+#[test]
+fn under_messages_a_row_that_is_scrolled_away_and_back_waits_for_the_pointer_again() {
+  let mut chat = empty();
+  // So many that what is above the view is let go of, although it was pressed.
+  for number in 1..=100 {
+    chat.said(&format!("Question {number}"));
+    chat.begins(&scene::codex());
+    chat.text(&format!("Answer {number}"));
+    chat.ends(Ended::Done);
+  }
   chat.said("Go on.");
   chat.begins(&scene::codex());
   chat.text("I go on.");
   let stage = with(chat);
   let mut screen = opened(&stage);
+  screen.click("lines");
   screen.leave();
-  screen.settle();
+  screen.key("Home");
+  screen.rest();
+  assert_eq!(seen(&mut screen), [""; 0]);
+
+  // Below the last line nothing takes the pointer, and there it is when the message is gone from under it.
+  let nothing = bottom(&mut screen, "lines") - 16.0;
   let rows = rows(&screen);
-  let seen: Vec<_> = rows.iter().filter(|row| screen.is_seen(row)).collect();
-  assert_eq!(seen, [rows.last().unwrap()]);
-  assert_eq!(screen.label(&format!("{}-copy", seen[0])), "Copy your message: Go on.");
+  let row = rows.iter().find(|row| {
+    let message = message_of(row);
+    screen.is_there(&message) && screen.bounds(&message).center().1 > nothing
+  });
+  let row = row.expect("some below the view are built");
+  let message = message_of(row);
+  let by = screen.bounds(&message).center().1 - nothing;
+  screen.scroll("lines", by);
+  screen.rest();
+  let (x, _) = screen.bounds(&message).center();
+  screen.hover_at(x, nothing);
+  screen.rest();
+  screen.key("End");
+  screen.rest();
+  assert!(!screen.is_there(&message));
+  assert_eq!(seen(&mut screen), [""; 0]);
+  screen.leave();
+  screen.key("Home");
+  while bottom(&mut screen, row) > nothing {
+    screen.key("Down");
+    screen.rest();
+  }
+  assert_eq!(seen(&mut screen), [""; 0]);
 }
 
 #[test]
@@ -353,17 +577,26 @@ fn under_messages_have_their_pictures() {
   failing.text("I go on.");
   let working = failing.clone();
   failing.ends(failed());
-  for (chat, name) in [
-    (scene::csv(Far::Passed), "earlier"),
-    (working, "working"),
-    (failing, "failed"),
-  ] {
+  let message = |screen: &Screen<'_>| Some(format!("{}-copy", rows(screen)[0]));
+  let reply = |screen: &Screen<'_>| screen.ids("reply-").into_iter().next();
+  let last_reply = |screen: &Screen<'_>| screen.ids("reply-").pop();
+  type On = fn(&Screen<'_>) -> Option<String>;
+  let pictures: [(Conversation, On, &str); 6] = [
+    (scene::csv(Far::Passed), |_| None, "without-a-pointer"),
+    (scene::csv(Far::Passed), message, "on-a-message"),
+    (scene::csv(Far::Passed), reply, "on-a-reply"),
+    (scene::csv(Far::Passed), last_reply, "on-the-last-reply"),
+    (working, message, "working"),
+    (failing, last_reply, "failed"),
+  ];
+  for (chat, on, name) in pictures {
     let stage = with(chat);
     let mut screen = Screen::on(&stage);
     screen.open(CSV);
     screen.settle();
-    let earlier = format!("{}-copy", rows(&screen)[0]);
-    screen.hover(&earlier);
+    if let Some(on) = on(&screen) {
+      screen.hover(&on);
+    }
     screen.wait(REST);
     screen.picture(&format!("under-messages-{name}"));
   }

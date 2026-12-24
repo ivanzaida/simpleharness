@@ -13,7 +13,7 @@ use lurq::images::{ImageData, ImageKey, ImageLoadState, ImageSizeCap, ImageSourc
 use lurq::layout::layout_kind::{Justify, ScrollState};
 use lurq::layout::{Alignment, StackAlignment};
 use lurq::node::dimension::Dimension;
-use lurq::node::{BackgroundSize, CursorIcon, Element};
+use lurq::node::{BackgroundSize, CursorIcon, Element, Style};
 use lurq::ui::ButtonPart;
 use simpleharness_link::turn::Image;
 use simpleharness_link::visible::written_out;
@@ -356,6 +356,7 @@ impl Component for InBox {
       .cursor(CursorIcon::Pointer)
       .tab_index(0)
       .disabled(attached.is_being_prepared)
+      .disabled_style(Style::new().cursor(CursorIcon::Default))
       .describe("a11y_role", "button")
       .describe("a11y_name", &*label)
       .on_click(move |_| on_open());
