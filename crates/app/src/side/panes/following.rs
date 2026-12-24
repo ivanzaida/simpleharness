@@ -90,7 +90,7 @@ async fn hear<T: PartialEq + Send + Sync + 'static>(
       desk.clock.gather().await;
       let has_nothing = to.with_untracked(|got| matches!(got, Got::NotYet));
       let is_meant = desk.known.is_there() || (has_nothing && desk.known.is_away());
-      is_meant.then_some(Got::No(refusal.sentence))
+      is_meant.then_some(Got::No(refusal.told.sentence))
     }
   };
   if let Some(now) = now {
