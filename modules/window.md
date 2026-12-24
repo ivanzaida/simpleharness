@@ -343,7 +343,7 @@ how they are used in `examples/` and `tests/`.
 | 40 | 1 | As it is drawn | as-drawn | merged |
 | 41 | 1 | Title bar, sidebars and search | bars | merged |
 | 42 | 1 | The last parts of a chat | last-parts | planned |
-| 43 | 1 | Details and panes | details-parts | planned |
+| 43 | 1 | Details and panes | details-parts | merged |
 | 44 | 1 | Accounts, servers, names and values | settings-parts | merged |
 | 45 | 1 | What two screens share | shared | merged |
 | 46 | 1 | A picture over the window | picture-over | planned |
