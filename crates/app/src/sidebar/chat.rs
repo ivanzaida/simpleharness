@@ -1,0 +1,101 @@
+use std::sync::Arc;
+
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::components::Column;
+use lurq::core::{Memo, Ref};
+use lurq::node::Element;
+use lurq::node::dimension::Dimension;
+use simpleharness_link::chat::ChatId;
+use simpleharness_link::messages::Shown;
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::menu::Handle;
+use simpleharness_ui::rows::{ChatRow, Mark, button};
+
+use super::filed::Files;
+use crate::chats::menu::{ChatMenu, ChatMenuProps};
+use crate::chats::rename::{NameField, NameFieldProps};
+use crate::desk::Desk;
+use crate::place::{NamedAt, Place, Renaming};
+
+const ALL: Dimension = Dimension::Pct(100.0);
+
+pub struct ListedChat {
+  desk: Desk,
+  stands: Memo<Option<(Arc<Shown>, Option<Mark>)>>,
+  is_open: Memo<bool>,
+  is_renamed: Memo<bool>,
+  menu: Handle,
+  was_menu_open: Ref<bool>,
+  on_click: Arc<dyn Fn() + Send + Sync>,
+  on_menu: Arc<dyn Fn((f32, f32)) + Send + Sync>,
+}
+
+impl Component for ListedChat {
+  type Props = ChatId;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    let chat = *ctx.props::<ChatId>();
+    let files = ctx.use_context::<Files>().expect("the sidebar provides them");
+    let stands = {
+      let known = desk.known.clone();
+      ctx.memo(move || {
+        let shown = files.with(|files| files.chat(chat).cloned())?;
+        let mark = known.mark(&shown);
+        Some((shown, mark))
+      })
+    };
+    let (now, renaming) = (desk.places.now().clone(), desk.places.renaming().clone());
+    let here = Renaming {
+      chat,
+      at: NamedAt::Sidebar,
+    };
+    let menu = Handle::new(ctx);
+    let (opens, at_point) = (desk.clone(), menu.clone());
+    Self {
+      desk,
+      stands,
+      is_open: ctx.memo(move || now.with(|now| *now == Place::Chat(chat))),
+      is_renamed: ctx.memo(move || renaming.get() == Some(here)),
+      menu,
+      was_menu_open: ctx.create_ref(false),
+      on_click: Arc::new(move || opens.places.go(Place::Chat(chat))),
+      on_menu: Arc::new(move |point| at_point.open_at(point)),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let chat = *ctx.props::<ChatId>();
+    let whole = Column::new().width(ALL);
+    let Some((shown, mark)) = self.stands.get() else {
+      return whole;
+    };
+    let (id, is_menu_open) = (format!("chat-{chat}"), self.menu.is_open());
+    let words = Words::of(ctx);
+    let more = button("ellipsis", &words.t("sidebar.more")).id(format!("{id}-more"));
+    let at = NamedAt::Sidebar;
+    let row = ChatRow {
+      id: id.into(),
+      name: words.chat_name(&shown.chat).to_string(),
+      mark,
+      age: words
+        .ago(shown.chat.changed, self.desk.clock.by_the_minute())
+        .to_string(),
+      is_selected: self.is_open.get(),
+      menu: Some(self.menu.on(more).mount(ctx)),
+      renaming: self
+        .is_renamed
+        .get()
+        .then(|| ctx.mount_keyed::<NameField>("name", NameFieldProps { chat, at })),
+      on_click: self.on_click.clone(),
+      on_menu: self.on_menu.clone(),
+    };
+    self.was_menu_open.update(|was_open| *was_open |= is_menu_open);
+    let menu = self.was_menu_open.get().then(|| {
+      let handle = self.menu.clone();
+      ctx.mount_keyed::<ChatMenu>("menu", ChatMenuProps { chat, handle, at })
+    });
+    whole.child(row.with_open_menu(is_menu_open)).with_children(menu)
+  }
+}
