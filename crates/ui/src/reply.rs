@@ -21,7 +21,7 @@ use self::leads::{leads_to, shown};
 use self::pieces::Pieces;
 use self::written::Written;
 use crate::i18n::Words;
-use crate::theme::{Space, text};
+use crate::theme::text;
 
 type OnPress = Arc<dyn Fn(Pressed) + Send + Sync>;
 
@@ -102,7 +102,7 @@ impl Component for ReplyText {
     Column::new()
       .id(id.clone())
       .width(Dimension::Pct(100.0))
-      .spacing(Space::Md)
+      .spacing(text::APART)
       .with_children(documents.collect::<Vec<_>>())
   }
 }

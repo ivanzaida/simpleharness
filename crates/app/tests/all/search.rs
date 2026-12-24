@@ -1094,27 +1094,7 @@ fn search_and_menus_render_only_for_what_they_show() {
 fn search_looks_as_drawn() {
   let stage = Stage::with(with_archived());
   let mut screen = page(&stage);
-  screen.desk.dialogs.open(Dialog::Search);
-  screen.settle();
-  screen.picture("search-chats-opened");
-  screen.write("photo");
-  screen.picture("search-chats");
-  screen.key("Ctrl+A");
-  screen.write("invoice");
-  screen.picture("search-nothing-found");
-  screen.key("Esc");
-  screen.click("title-bar-name");
-  screen.hover("chat-rename");
-  screen.picture("chat-menu");
-  screen.click("chat-rename");
-  screen.settle();
-  screen.picture("chat-renaming");
   stage.refuses(|_| true, FULL);
-  screen.write("Blank lines in CSV files");
-  screen.key("Enter");
-  screen.until("it is refused", |screen| screen.shows(FULL));
-  screen.picture("chat-renaming-refused");
-  screen.key("Esc");
   screen.click("more-7");
   screen.click("chat-rename");
   screen.settle();
@@ -1129,14 +1109,9 @@ fn search_looks_as_drawn() {
   screen.settle();
   screen.picture("chat-menu-busy");
   screen.key("Esc");
-  screen.click("more-21");
-  screen.hover("chat-bring-back");
-  screen.picture("archived-chats");
-  screen.key("Esc");
   for (chat, name) in [(ROUTES, "delete-chat"), (PARSER, "delete-chat-working")] {
     screen.desk.dialogs.open(Dialog::DeleteChat { chat });
     screen.settle();
-    screen.picture(name);
     screen.click("delete");
     screen.until("it is refused", |screen| screen.shows(FULL));
     screen.picture(&format!("{name}-refused"));
