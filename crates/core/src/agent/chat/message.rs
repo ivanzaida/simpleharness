@@ -196,7 +196,11 @@ impl Message {
 
 impl From<Part> for Message {
   fn from(part: Part) -> Self {
-    let Part { text, images, is_earlier } = part;
+    let Part {
+      text,
+      images,
+      is_earlier,
+    } = part;
     match is_earlier {
       true => Self::Told { text, images },
       false => Self::Person { text, images },
