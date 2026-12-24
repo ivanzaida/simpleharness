@@ -701,8 +701,27 @@ async fn sign_in_ends_when_the_person_says_no() {
   let (done, page) = signing_in(&sign_in, None, browse).await;
   assert_eq!(
     sentence(done),
-    "The sign-in to 127.0.0.1 was refused: You pressed <b>No</b>."
+    "You refused the sign-in to 127.0.0.1. Its page says: You pressed <b>No</b>."
   );
+  for (code, why, says) in [
+    ("access_denied", None, "You refused the sign-in to 127.0.0.1."),
+    ("access_denied", Some(" "), "You refused the sign-in to 127.0.0.1."),
+    (
+      "server_error",
+      None,
+      "The sign-in to 127.0.0.1 was refused: server_error.",
+    ),
+    (
+      "server_error",
+      Some("Come back later."),
+      "The sign-in to 127.0.0.1 was refused: Come back later.",
+    ),
+  ] {
+    let why = why.map(|why| ("error_description", why.to_owned()));
+    world.script().answer = [("error", code.to_owned())].into_iter().chain(why).collect();
+    let (done, _) = signing_in(&sign_in, None, browse).await;
+    assert_eq!(sentence(done), says, "{code}");
+  }
   let (_, page) = page.unwrap();
   assert!(page.contains("You are not signed in"), "{page}");
   assert!(!page.contains("<b>"), "nothing of what came is in it: {page}");

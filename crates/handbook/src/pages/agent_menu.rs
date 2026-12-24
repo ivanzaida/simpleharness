@@ -26,7 +26,8 @@ const PART: f32 = 300.0 + Space::Sm.px();
 const NORTHWIND: &str = "Northwind client of the harbour office";
 const SIGNED_OUT: &str = "This account is signed out.";
 const KEY_REFUSED: &str = "DeepSeek doesn’t accept the key of this account.";
-const NOT_REACHED: &str = "Ollama in the studio cannot be reached at http://192.168.1.20:11434/v1: No connection could be made because the target machine actively refused it. (os error 10061).";
+const NOT_REACHED: &str =
+  "Ollama in the studio cannot be reached at http://192.168.1.20:11434/v1: nobody answers there.";
 const NOT_ANSWERED: &str = "Northwind gateway answered with 502 Bad Gateway: <html><head><title>502 Bad Gateway</title></head><body><h1>The server returned an invalid or incomplete response.</h1><p>The request to https://models.northwind.example/v1/models was passed on to three servers of the harbour office, and none of them answered within 60 seconds. If you are the owner of this website, check that the servers are running, that the firewall lets the gateway through, and that its certificate has not run out. If you are a visitor, wait a few minutes and try again.</p><p>Request 8f3a1c77e2d94b06, at 2026-12-24T09:41:07Z, from 192.168.1.44, by simpleharness/1.4.0.</p></body></html>";
 const NOT_LISTED: &str = "This API doesn’t list its models. Type a name as its provider writes it.";
 const BROWSER: &str = "Waiting for your browser";

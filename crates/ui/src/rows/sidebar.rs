@@ -9,11 +9,15 @@ use lurq::layout::Alignment;
 use lurq::layout::stack_alignment::StackAlignment;
 use lurq::node::{CursorIcon, Element, Style};
 use lurq::ui::{Button, ButtonPart};
+use simpleharness_link::visible::written_out;
 
+use super::cut::Tip;
 use super::{Entry, Mark, cut, place, row};
-use crate::controls::{focus, icon_button, symbol};
+use crate::controls::{focus, icon_button, symbol, tip};
 use crate::i18n::Words;
+use crate::keys::Keys;
 use crate::theme::{Radius, Shade, Space, Type, height};
+use crate::words::split_path;
 
 pub fn sidebar_link(symbol_name: &'static str, label: &str) -> Entry {
   Entry {
@@ -29,8 +33,9 @@ pub fn button(symbol_name: &'static str, label: &str) -> Button {
 
 pub struct ProjectRow {
   pub id: Arc<str>,
-  pub name: String,
+  pub folder: String,
   pub folded: Option<(usize, Option<Mark>)>,
+  pub is_selected: bool,
   pub buttons: Vec<Element>,
   pub on_click: Arc<dyn Fn() + Send + Sync>,
 }
@@ -39,14 +44,15 @@ impl ProjectRow {
   pub fn with_open_menu(self, is_open: bool) -> Element {
     let shown = Shown {
       id: self.id,
-      name: self.name.into(),
+      name: written_out(split_path(&self.folder).0).into(),
+      folder: Some(written_out(&self.folder).into()),
       sign: Sign::Folder {
         is_folded: self.folded.is_some(),
       },
       chats: self.folded.map(|(chats, _)| chats),
       mark: self.folded.and_then(|(_, mark)| mark),
       age: String::new(),
-      is_selected: false,
+      is_selected: self.is_selected,
       has_open_menu: is_open,
       on_click: self.on_click,
       on_menu: None,
@@ -88,6 +94,7 @@ impl ChatRow {
     let shown = Shown {
       id: self.id,
       name: self.name.into(),
+      folder: None,
       sign: Sign::Mark(self.mark),
       chats: None,
       mark: None,
@@ -111,6 +118,7 @@ impl From<ChatRow> for Element {
 struct Shown {
   id: Arc<str>,
   name: Arc<str>,
+  folder: Option<Arc<str>>,
   sign: Sign,
   chats: Option<usize>,
   mark: Option<Mark>,
@@ -137,7 +145,8 @@ impl PartialEq for Shown {
     };
     on_menu
       && Arc::ptr_eq(&self.on_click, &other.on_click)
-      && (&self.id, &self.name, self.sign, &self.age) == (&other.id, &other.name, other.sign, &other.age)
+      && (&self.id, &self.name, &self.folder) == (&other.id, &other.name, &other.folder)
+      && (self.sign, &self.age) == (other.sign, &other.age)
       && (self.chats, self.mark) == (other.chats, other.mark)
       && (self.is_selected, self.has_open_menu) == (other.is_selected, other.has_open_menu)
   }
@@ -219,6 +228,20 @@ impl Component for SidebarRow {
       true => (Some(Shade::Raised), Shade::Raised),
       false => (is_lit.then_some(Shade::Panel), Shade::Panel),
     };
+    let name = |has: Tip| {
+      Row::new()
+        .flex(1.0)
+        .min_width(0.0)
+        .spacing(Space::Sm)
+        .align_items(Alignment::Center)
+        .child(cut(&shown.name, of).tip(has))
+        .with_children(chats)
+    };
+    let name = match &shown.folder {
+      // Two projects can have the same name.
+      Some(folder) => tip(folder).mount(ctx, name(Tip::Never)),
+      None => name(Tip::WhenCut).into(),
+    };
     let on_click = shown.on_click.clone();
     let mut row = components::Button::empty()
       .describe("a11y_role", "button")
@@ -236,11 +259,9 @@ impl Component for SidebarRow {
       .rounded(Radius::Lg)
       .cursor(CursorIcon::Pointer)
       .hovered(move |style| style.background(pointed))
-      .on_click(move |_| on_click())
+      .on_click(Keys::of(ctx).presses().once(&shown.id, move || on_click()))
       .child(sign)
-      .child(cut(&shown.name, of))
-      .with_children(chats)
-      .child(Row::new().flex(1.0))
+      .child(name)
       .child(Stack::with(StackAlignment::CenterEnd, end))
       .id(shown.id);
     if let Some(ground) = ground {
@@ -248,6 +269,9 @@ impl Component for SidebarRow {
     }
     if shown.is_selected {
       row = row.describe("a11y_selected", "true");
+    }
+    if let Some(folder) = shown.folder {
+      row = row.describe("a11y_description", folder);
     }
     if let Sign::Folder { is_folded } = shown.sign {
       row = row.describe("a11y_expanded", if is_folded { "false" } else { "true" });

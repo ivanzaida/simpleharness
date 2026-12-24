@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::MouseEvent;
 use lurq::app::theme::IconSize;
 use lurq::components::{Button, Column, Row, Text, VirtualizedList};
 use lurq::layout::Alignment;
@@ -17,6 +16,7 @@ use super::painted::{painted, shown};
 use super::{ALL, Reading};
 use crate::controls::focus;
 use crate::i18n::Words;
+use crate::keys::Keys;
 use crate::theme::{Shade, Space, Type, height, icon};
 
 /// In characters. A longer line would take the window too long to break into lines.
@@ -244,6 +244,7 @@ impl Drawn {
 }
 
 struct CodeLine {
+  keys: Keys,
   reading: Reading,
   opens: Option<Opens>,
 }
@@ -253,6 +254,7 @@ impl Component for CodeLine {
 
   fn create(ctx: &mut Ctx) -> Self {
     Self {
+      keys: Keys::of(ctx),
       reading: Reading::of(ctx),
       opens: ctx.use_context::<Opens>(),
     }
@@ -346,12 +348,12 @@ impl CodeLine {
     };
     let press = {
       let (opens, reading, place) = (self.opens.clone(), self.reading.clone(), place.clone());
-      move |_: MouseEvent| {
+      self.keys.presses().once(&id, move || {
         if let Some(Opens(opens)) = &opens {
           opens(&place);
           reading.take_focus();
         }
-      }
+      })
     };
     Button::empty()
       .id(id)

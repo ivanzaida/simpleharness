@@ -140,6 +140,7 @@ pub enum Opens {
     /// For when the runner has the output no longer.
     answer: Option<Arc<ToolAnswer>>,
   },
+  NotKept,
   Pictures(Arc<[Picture]>),
   Sent(Sent),
   Steps(Arc<[Arc<Line>]>),

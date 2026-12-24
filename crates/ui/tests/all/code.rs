@@ -14,9 +14,11 @@ use simpleharness_link::approval::{FileChange, Part};
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::code::{File, Stands};
+use simpleharness_ui::dialogs::{Dialogs, Own};
 use simpleharness_ui::diff::{Diff, Shown};
 use simpleharness_ui::i18n;
-use simpleharness_ui::output::{Output, Printed};
+use simpleharness_ui::keys::Keys;
+use simpleharness_ui::output::{Output, Printed, in_place_of_output};
 use simpleharness_ui::screen::{Backstage, now, zone};
 use simpleharness_ui::theme;
 
@@ -524,6 +526,7 @@ impl Component for Drawn {
 
   fn create(ctx: &mut Ctx) -> Self {
     ctx.provide(Clock::standing(now(), zone()));
+    ctx.provide(Keys::new(Dialogs::<Own>::default(), Signal::new(true)));
     Self
   }
 
@@ -745,6 +748,22 @@ fn code_output_grows_and_stays_at_its_end() {
   push("very last\n");
   screen.settle();
   assert!(screen.shows("very last"));
+}
+
+#[test]
+fn code_in_place_of_an_output_takes_the_rows_that_it_needs() {
+  let says = "It no longer runs, and what it printed is not kept.";
+  for (width, rows) in [(720, 1.0), (240, 2.0)] {
+    let mut screen = Screen::of((width, 200), move |_| in_place_of_output("instead", says));
+    screen.settle();
+    let whole = screen.bounds("instead");
+    assert!(screen.shows(says));
+    assert_eq!((whole.x, whole.width), (0.0, width as f32));
+    let rows_fit = (rows * 14.0..rows * 20.0).contains(&(whole.height - 18.0));
+    assert!(rows_fit, "{} high at {width}", whole.height);
+    assert_eq!(screen.sticks_out_of("instead"), [""; 0]);
+    screen.picture(&format!("code-in-place-of-an-output-{width}"));
+  }
 }
 
 #[test]

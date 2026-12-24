@@ -12,10 +12,10 @@ use lurq::core::{Effect, Memo};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::settings::Change;
-use simpleharness_ui::accounts::{Keyed, card, note};
+use simpleharness_ui::accounts::{Keyed, card};
 use simpleharness_ui::controls::{main, switch};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::page::{heading, section, setting, settings};
+use simpleharness_ui::page::{heading, note, section, setting, settings};
 use simpleharness_ui::theme::Space;
 
 use self::group::{AgentGroup, NoAccount, NoAccountProps};
@@ -51,12 +51,12 @@ impl Component for AgentsPage {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let words = Words::of(ctx);
     let add = {
-      let dialogs = self.desk.dialogs.clone();
+      let (dialogs, presses) = (self.desk.dialogs.clone(), self.desk.keys.presses());
       main(&words.t("common.add_account"))
         .icon("plus")
         .id("agents-add")
         .ref_element(self.lines.adds().clone())
-        .on_click(move |_| dialogs.open(Dialog::AddAccount { agent: None }))
+        .on_click(presses.once("agents-add", move || dialogs.open(Dialog::AddAccount { agent: None })))
     };
     Column::new()
       .width(ALL)
@@ -155,6 +155,7 @@ impl Component for Note {
 }
 
 struct Delegation {
+  desk: Desk,
   is_on: Memo<bool>,
   turns: Choice<bool>,
 }
@@ -167,7 +168,8 @@ impl Component for Delegation {
     let settings = desk.known.settings().clone();
     Self {
       is_on: ctx.memo(move || settings.with(|settings| settings.general.delegation)),
-      turns: Choice::new(&desk),
+      turns: Choice::of(&desk, "delegation"),
+      desk,
     }
   }
 
@@ -175,14 +177,16 @@ impl Component for Delegation {
     let words = Words::of(ctx);
     let name = words.t("agents.delegation.name");
     let turn = {
-      let turns = self.turns.clone();
+      let (turns, keys) = (self.turns.clone(), self.desk.keys.clone());
       switch(&name)
         .id("delegation")
         .on(self.turns.or(self.is_on.get()))
         .on_change(move |is_on| {
-          turns.choose(is_on, Change::Delegation(is_on), move |settings| {
-            settings.general.delegation == is_on
-          });
+          if keys.presses().hears("delegation") {
+            turns.choose(is_on, Change::Delegation(is_on), move |settings| {
+              settings.general.delegation == is_on
+            });
+          }
         })
     };
     let setting = setting(&name, &words.t("agents.delegation.note"), turn);

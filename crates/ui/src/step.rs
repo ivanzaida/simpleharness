@@ -16,6 +16,7 @@ use simpleharness_link::changes::Lines;
 use crate::clock::Clock;
 use crate::controls::{focus, scroll, tip};
 use crate::i18n::Words;
+use crate::keys::Keys;
 use crate::rows::changed;
 use crate::theme::{Radius, Shade, Space, Type, icon};
 
@@ -325,7 +326,7 @@ impl Component for StepLine {
       .stops_inside(true)
       .describe("a11y_role", "button")
       .describe("a11y_name", line.name())
-      .on_click(move |_| on_press())
+      .on_click(Keys::of(ctx).presses().once(&line.id, move || on_press()))
       .with_children(inside);
     if let Opens::Below { is_open } = line.opens {
       row = row.describe("a11y_expanded", if is_open { "true" } else { "false" });
@@ -351,6 +352,7 @@ fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word) -> Element {
       held(&id, &shown, text, scrolls)
     });
   };
+  let does = Keys::of(ctx).presses().once(&id, move || on_link(at));
   whole(ctx, &id, says, false, text.color(Shade::Link), |text, _| {
     let (least, order) = gives_way(&shown);
     let link = components::Button::empty()
@@ -366,7 +368,7 @@ fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word) -> Element {
       .on_click(move |event: MouseEvent| {
         // lurq tells the line of a press on what is in it.
         event.stop_propagation();
-        on_link(at);
+        does(event);
       })
       .child(text);
     Element::from(link).id(&*id)

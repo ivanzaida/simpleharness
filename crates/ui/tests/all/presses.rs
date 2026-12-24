@@ -3,13 +3,19 @@ use std::sync::{Arc, Mutex};
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseButton;
-use lurq::components::Column;
+use lurq::components::{self, Column};
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_ui::controls::{Rename, icon_button, quiet};
+use simpleharness_ui::copy::copy;
 use simpleharness_ui::dialog::choice;
+use simpleharness_ui::keys::Keys;
 use simpleharness_ui::menu::{Handle, item, menu};
+use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::reply::Reply;
 use simpleharness_ui::rows::{Mark, ProjectRow, row};
+use simpleharness_ui::step::{Opens, State, Step, Word, step};
+use simpleharness_ui::theme::Space;
 
 use crate::support::Screen;
 
@@ -44,8 +50,9 @@ fn rows(pressed: &Pressed) -> Screen {
     let new = icon_button("plus", "New chat").id("new").on_click(move |_| new());
     let project = ProjectRow {
       id: "project".into(),
-      name: "ferry-times".to_owned(),
+      folder: "ferry-times".to_owned(),
       folded: Some((3, Some(Mark::Works))),
+      is_selected: false,
       buttons: vec![new.mount(ctx)],
       on_click: Arc::new(project),
     };
@@ -109,6 +116,137 @@ fn presses_by_a_held_key_happen_once() {
   }
 }
 
+fn swaps(pressed: &Pressed) -> Screen {
+  let (pressed, is_waiting) = (pressed.clone(), Signal::new(false));
+  Screen::of((600, 400), move |ctx| {
+    let presses = Keys::of(ctx).presses().clone();
+    let (adds, turns, waits) = (pressed.clone(), is_waiting.clone(), is_waiting.get());
+    let (control, says) = if waits {
+      ("cancel", "Cancel")
+    } else {
+      ("sign-in", "Sign in")
+    };
+    let does = move || {
+      adds.add(control);
+      turns.set(!waits);
+    };
+    let more = presses.once("more", pressed.adds("more"));
+    Column::new()
+      .spacing(Space::Xl)
+      .child(quiet(says).id("help").on_click(presses.once(control, does)).mount(ctx))
+      .child(quiet("Show more").id("more").on_click(more).mount(ctx))
+      .into()
+  })
+}
+
+#[test]
+fn presses_of_a_double_click_do_not_reach_what_the_first_one_has_brought() {
+  let pressed = Pressed::default();
+  let mut screen = swaps(&pressed);
+  screen.click("help");
+  screen.wait(DOUBLE / 2);
+  screen.click("help");
+  assert_eq!(pressed.take(), ["sign-in"]);
+  screen.wait(DOUBLE / 2);
+  screen.click("help");
+  assert_eq!(
+    pressed.take(),
+    ["cancel"],
+    "the press that was lost begins no new pause"
+  );
+
+  screen.click("more");
+  screen.click("more");
+  assert_eq!(pressed.take(), ["more", "more"], "it is still the same control");
+}
+
+fn project(pressed: &Pressed) -> Element {
+  let project = ProjectRow {
+    id: "project".into(),
+    folder: "ferry-times".to_owned(),
+    folded: None,
+    is_selected: false,
+    buttons: Vec::new(),
+    on_click: Arc::new(pressed.adds("project")),
+  };
+  project.into()
+}
+
+fn ran(pressed: &Pressed) -> Step {
+  let link = pressed.adds("link");
+  step("step", State::Done { after: None }, "Read")
+    .about([Word::Link("src/import/csv.rs".to_owned())])
+    .opens(Opens::Below { is_open: false }, Arc::new(pressed.adds("step")))
+    .on_link(Arc::new(move |_| link()))
+}
+
+fn reply(pressed: &Pressed) -> Element {
+  let page = pressed.adds("page");
+  let reply = Reply {
+    id: "reply".into(),
+    text: "[here](https://example.org)".into(),
+    grows: false,
+    on_press: Arc::new(move |_| page()),
+  };
+  reply.into()
+}
+
+#[test]
+fn presses_of_a_double_click_reach_nothing_that_comes_under_the_pointer() {
+  const AT_THE_LEFT: f32 = 5.0;
+  type Draws = fn(&Pressed) -> Element;
+  let all: [(&str, &str, Draws); 5] = [
+    ("project", "project", project),
+    ("step", "step", |pressed| ran(pressed).about([]).into()),
+    ("step-0", "link", |pressed| ran(pressed).into()),
+    ("reply", "page", reply),
+    ("copy", "cargo test", |_| copy("copy", "cargo test".into())),
+  ];
+  for (id, does, draws) in all {
+    let (pressed, is_there) = (Pressed::default(), Signal::new(true));
+    let mut screen = Screen::of((600, 400), {
+      let (pressed, is_there) = (pressed.clone(), is_there.clone());
+      move |ctx| {
+        let brings = {
+          let is_there = is_there.clone();
+          Keys::of(ctx).presses().once("brings", move || is_there.set(true))
+        };
+        match is_there.get() {
+          true => Column::new().child(draws(&pressed)).into(),
+          false => components::Button::empty().size(600.0, 400.0).on_click(brings).into(),
+        }
+      }
+    });
+    let place = screen.bounds(id);
+    let (x, y) = (place.x + AT_THE_LEFT, place.center().1);
+    is_there.set(false);
+    screen.settle();
+    let presses = |screen: &mut Screen| {
+      screen.click_at(x, y, MouseButton::Left, 1);
+      screen.settle();
+      let heard = pressed.take().into_iter().chain(screen.copied());
+      heard.collect::<Vec<_>>()
+    };
+    assert_eq!(presses(&mut screen), [""; 0], "{id}");
+    screen.wait(DOUBLE / 2);
+    assert!(screen.is_there(id));
+    assert_eq!(presses(&mut screen), [""; 0], "{id}");
+    screen.wait(DOUBLE);
+    assert_eq!(presses(&mut screen), [does], "{id}");
+  }
+}
+
+#[test]
+fn presses_of_a_key_are_heard_right_after_the_pointer() {
+  let pressed = Pressed::default();
+  let mut screen = swaps(&pressed);
+  screen.click("help");
+  assert_eq!(screen.focus().as_deref(), Some("help"));
+  screen.key("Enter");
+  screen.key("Space");
+  assert_eq!(pressed.take(), ["sign-in", "cancel", "sign-in"]);
+}
+
 struct Tools {
   menu: Handle,
 }
@@ -135,6 +273,59 @@ struct PressedProps(Pressed);
 impl PartialEq for PressedProps {
   fn eq(&self, other: &Self) -> bool {
     Arc::ptr_eq(&self.0.0, &other.0.0)
+  }
+}
+
+struct Efforts {
+  menu: Handle,
+  second: Handle,
+}
+
+impl Component for Efforts {
+  type Props = PressedProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      menu: Handle::new(ctx),
+      second: Handle::new(ctx),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let pressed = ctx.props::<PressedProps>().0.clone();
+    let line = |name: &'static str| item(name).id(name).on_select(pressed.adds(name));
+    let second = menu(&self.second).items(["Low", "High"].map(line));
+    let menu = menu(&self.menu)
+      .items(["Opus", "Sonnet"].map(line))
+      .opens(item("Effort").id("effort"), second);
+    let page = Keys::of(ctx).presses().once("page", pressed.adds("page"));
+    Column::new()
+      .child(self.menu.on(quiet("Models")).id("models").mount(ctx))
+      .child(components::Button::empty().size(600.0, 360.0).on_click(page))
+      .child(menu)
+  }
+}
+
+#[test]
+fn presses_of_a_double_click_on_a_line_do_not_reach_what_was_below_its_menu() {
+  let pressed = Pressed::default();
+  let props = PressedProps(pressed.clone());
+  let mut screen = Screen::of((600, 400), move |ctx| ctx.mount::<Efforts>(props.clone()));
+  for (line, opens) in [("Sonnet", None), ("High", Some("effort"))] {
+    screen.click("models");
+    opens.into_iter().for_each(|id| screen.click(id));
+    screen.settle();
+    let (x, y) = screen.bounds(line).center();
+    let mut presses = |pause| {
+      screen.wait(pause);
+      screen.click_at(x, y, MouseButton::Left, 1);
+      screen.settle();
+      pressed.take()
+    };
+    assert_eq!(presses(DOUBLE), [line]);
+    assert_eq!(presses(DOUBLE / 2), [""; 0], "after {line}");
+    assert_eq!(presses(DOUBLE), ["page"], "after {line}");
+    screen.wait(DOUBLE);
   }
 }
 

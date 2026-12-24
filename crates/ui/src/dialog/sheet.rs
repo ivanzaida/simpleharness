@@ -34,11 +34,11 @@ pub(crate) fn draw_dialog(mut view: DialogView) -> Element {
     .part(&view.part(DialogPart::Header))
     .with_children(view.text())
     .with_children(view.close_button.then(|| {
-      let close = view.dismisser();
-      icon_button("x", &view.close_label)
-        .id("dialog-close")
-        .disabled(!view.dismiss_on_escape)
-        .on_click(move |_| close())
+      Element::component::<Cross>(Closes {
+        label: view.close_label.clone(),
+        can_be_closed: view.dismiss_on_escape,
+        close: Arc::new(view.dismisser()),
+      })
     }));
   let body = Column::new()
     .width(ALL)
@@ -68,6 +68,42 @@ pub(crate) fn draw_dialog(mut view: DialogView) -> Element {
     return panel.into();
   }
   view.modal(Element::component_with::<Ground>((), vec![panel.into()]))
+}
+
+#[derive(Clone)]
+struct Closes {
+  label: Arc<str>,
+  can_be_closed: bool,
+  close: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl PartialEq for Closes {
+  fn eq(&self, other: &Self) -> bool {
+    (&self.label, self.can_be_closed) == (&other.label, other.can_be_closed) && Arc::ptr_eq(&self.close, &other.close)
+  }
+}
+
+struct Cross;
+
+impl Component for Cross {
+  type Props = Closes;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    const ID: &str = "dialog-close";
+    let Closes {
+      label,
+      can_be_closed,
+      close,
+    } = ctx.props::<Closes>().clone();
+    icon_button("x", &label)
+      .id(ID)
+      .disabled(!can_be_closed)
+      .on_click(Keys::of(ctx).presses().once(ID, move || close()))
+  }
 }
 
 struct Ground {

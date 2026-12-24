@@ -1,3 +1,4 @@
+use simpleharness_ui::presses::DOUBLE;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,7 +12,7 @@ use simpleharness::known::SignInTo;
 use simpleharness::place::{Leads, Page, Place};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Now};
-use simpleharness_link::messages::Ask;
+use simpleharness_link::messages::{Ask, With};
 use simpleharness_link::server::{Server, ServerState, ServerStatus};
 use simpleharness_link::settings::{Change, Project};
 use simpleharness_link::told::Told;
@@ -20,7 +21,7 @@ use simpleharness_ui::controls::quiet;
 use simpleharness_ui::message_box::{MessageBox, State, agent_picker};
 use simpleharness_ui::theme::Space;
 
-use crate::support::scene::{CSV, FERRY_TIMES, NOTES_SITE, PARSER, PHOTO_SORTER};
+use crate::support::scene::{CLAUDE, CSV, FERRY_TIMES, NORTHWIND, NOTES_SITE, PARSER, PHOTO_SORTER, TEAM};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
 use crate::support::words;
@@ -170,6 +171,39 @@ fn under_box_says_what_the_next_message_goes_with() {
   let with = now.goes_with().unwrap();
   let name = stage.world(|world| world.settings.account(&with.account).unwrap().name.clone());
   assert_eq!(says(&screen, "under-box-account"), name);
+}
+
+#[test]
+fn under_box_says_before_anything_is_sent_that_an_account_cannot_work() {
+  for (account, says_so, leads_to) in [
+    (NORTHWIND, "Northwind client · Signed out", "sign-in"),
+    (TEAM, "Team · Key refused", "replace-key"),
+  ] {
+    let stage = Stage::drawn();
+    stage.change(|world| world.settings.general.start_with = Some(account.to_owned()));
+    let mut screen = Screen::on(&stage);
+    screen.settle();
+    assert_eq!(says(&screen, "under-box-account"), says_so);
+    screen.picture(&format!("under-box-{leads_to}-before-sending"));
+
+    screen.click("under-box-account");
+    screen.settle();
+    screen.click(&format!("account-{account}"));
+    screen.settle();
+    assert!(!screen.is_there("account-menu"));
+    assert!(screen.is_there("agent-menu") && screen.is_there(leads_to), "{account}");
+    screen.key("Esc");
+    screen.settle();
+
+    let chat = screen.desk.known.shown().get_untracked();
+    chat.chosen.set(Some(With {
+      account: CLAUDE.to_owned(),
+      model: None,
+      effort: None,
+    }));
+    screen.settle();
+    assert_eq!(says(&screen, "under-box-account"), "Work");
+  }
 }
 
 #[test]
@@ -470,7 +504,6 @@ fn under_box_shows_the_servers_and_their_tools() {
     (menu.x + menu.width, menu.y + menu.height, menu.width),
     (row.x + row.width, row.y - 8.0, 284.0)
   );
-  screen.picture("servers-menu");
 
   screen.click("manage-servers");
   screen.settle();
@@ -605,8 +638,9 @@ fn under_box_signs_in_to_a_server() {
   };
   screen.click("under-box-tools");
   screen.click("switch-server-Figma");
+  screen.click("switch-server-Figma");
   screen.settle();
-  assert_eq!(sign_ins(), ["sign in"]);
+  assert_eq!(sign_ins(), ["sign in"], "a double click is one press");
   assert_eq!(switched(&stage), [], "only the switch itself turns it");
   assert_eq!(says(&screen, "switch-server-Figma"), "Figma Cancel");
 
@@ -622,6 +656,7 @@ fn under_box_signs_in_to_a_server() {
   assert_eq!(sign_ins(), ["sign in", "cancel"]);
   assert_eq!(says(&screen, "switch-server-Figma"), "F Figma Sign in");
 
+  screen.wait(DOUBLE);
   screen.click("switch-server-Figma");
   screen.settle();
   stage.sign_in_fails(&figma(), "Figma did not let you in: `access_denied`.");
