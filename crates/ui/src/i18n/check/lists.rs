@@ -26,6 +26,18 @@ pub(super) const OF_TASKS_NOT_YET_MERGED: &[(u8, &[&str])] = &[(52, &["ui/src/wo
 pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ("app/src/chat/approval.rs", &["approval"]),
   (
+    "app/src/frame/shortcuts.rs",
+    &[
+      "Ctrl+N",
+      "Ctrl+K",
+      "Ctrl+,",
+      "Alt+Left",
+      "Alt+Right",
+      "BrowserBack",
+      "BrowserForward",
+    ],
+  ),
+  (
     "app/src/story/steps/words.rs",
     &["*** Delete File: ", "*** Update File: ", "*** Add File: "],
   ),
