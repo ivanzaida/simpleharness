@@ -10,12 +10,15 @@ use std::time::{Duration, SystemTime};
 use futures_util::future::BoxFuture;
 use serde::Deserialize;
 use serde_json::Value;
+use simpleharness_link::agent::Quota;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tokio::time::{sleep, timeout};
 
 use super::search::{Found, Query, SearchError};
-use super::{Agent, AgentError, Browser, Endpoint, Model, Ran, Standing, Steps, ToolAccess, Turn, Turns, served};
+use super::{
+  Agent, AgentError, Browser, Endpoint, Model, Ran, Source, Standing, Steps, ToolAccess, Turn, Turns, served,
+};
 use crate::event::{Step, Usage, since_1970};
 use crate::halves;
 use crate::process::{self, Exit, Launch};
@@ -27,6 +30,7 @@ use files::Files;
 use session::Record;
 
 mod account;
+mod app_server;
 mod calls;
 mod catalogue;
 mod files;
@@ -35,6 +39,7 @@ mod limit;
 mod search;
 mod session;
 mod sign_in;
+mod usage;
 
 /// Nobody has looked at what an older one can write with by itself.
 const OLDEST: (u32, u32, u32) = (0, 164, 0);
@@ -113,6 +118,7 @@ pub struct Codex {
   endpoint: Option<Endpoint>,
   path: Option<OsString>,
   line_wait: Duration,
+  usage_wait: Duration,
   browser: Browser,
 }
 
@@ -125,6 +131,7 @@ impl Codex {
       endpoint: None,
       path: None,
       line_wait: calls::LINE_WAIT,
+      usage_wait: PATIENCE,
       browser: Browser::nowhere(),
     }
   }
@@ -146,6 +153,11 @@ impl Codex {
 
   pub fn with_line_wait(mut self, wait: Duration) -> Self {
     self.line_wait = wait;
+    self
+  }
+
+  pub fn with_usage_wait(mut self, wait: Duration) -> Self {
+    self.usage_wait = wait;
     self
   }
 
@@ -369,14 +381,13 @@ impl Codex {
       let made = blocking(move || std::fs::create_dir_all(home)).await;
       made.map_err(|error| AgentError::Failed(told!("codex.no_folder", why = &error)))?;
     }
-    let launch = self
-      .launch(&program, &env::temp_dir())
-      .arg("app-server")
-      .args(switches())
-      .args(settings(
-        [ACCOUNT_IN_THE_FILE, "analytics.enabled=false"].map(str::to_owned),
-      ));
-    sign_in::sign_in(launch, &self.browser).await
+    sign_in::sign_in(self.app_server(&program), &self.browser).await
+  }
+
+  fn app_server(&self, program: &Path) -> Launch {
+    let fixed = [ACCOUNT_IN_THE_FILE, "analytics.enabled=false"].map(str::to_owned);
+    let launch = self.launch(program, &env::temp_dir()).arg("app-server");
+    launch.args(switches()).args(settings(fixed))
   }
 
   async fn ask(
@@ -500,8 +511,7 @@ impl Codex {
       tracing::info!(message, "Codex is at its limit");
       return limit;
     }
-    let signed_out = message.contains("401 Unauthorized") || message.contains("sign in again");
-    if signed_out && self.endpoint.is_none() {
+    if says_signed_out(message) && self.endpoint.is_none() {
       return SIGNED_OUT;
     }
     let inner = halves::read::<Value>(message).ok();
@@ -529,6 +539,17 @@ impl Agent for Codex {
 
   fn models(&self) -> BoxFuture<'_, Result<Vec<Model>, AgentError>> {
     Box::pin(self.list_models())
+  }
+
+  fn source_of_usage(&self) -> Source {
+    match self.endpoint {
+      Some(_) => Source::Nobody,
+      None => Source::Program,
+    }
+  }
+
+  fn usage(&self) -> BoxFuture<'_, Result<Option<Quota>, AgentError>> {
+    Box::pin(self.asked_for_usage())
   }
 
   fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
@@ -591,6 +612,10 @@ const SIGNED_OUT: AgentError = AgentError::SignedOut {
   // Without the setting, somebody whose own settings name the keyring would sign in there and still be signed out here.
   command: "codex login -c cli_auth_credentials_store=file",
 };
+
+fn says_signed_out(message: &str) -> bool {
+  message.contains("401 Unauthorized") || message.contains("sign in again")
+}
 
 fn lost() -> AgentError {
   AgentError::SessionLost { agent: "Codex".into() }

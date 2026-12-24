@@ -1,15 +1,18 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use simpleharness_core::agent::search::{Found, Query, SearchError};
-use simpleharness_core::agent::{Agent, AgentError, Browser, Model, Ran, Standing, Steps, Turn};
+use simpleharness_core::agent::{Agent, AgentError, Browser, Model, Ran, Source, Standing, Steps, Turn};
 use simpleharness_core::event::Step;
 use simpleharness_core::keys::Keys;
 use simpleharness_core::mcp::SignIn;
 use simpleharness_core::process::ProcessError;
 use simpleharness_core::settings::{Account, AgentKind, SettingsError, SettingsStore};
 use simpleharness_core::work::room::Agents;
+use simpleharness_link::agent::Quota;
 use simpleharness_link::told;
+use tokio::time::sleep;
 
 use super::keys::MemoryKeys;
 use super::models;
@@ -17,7 +20,7 @@ use super::place::{Memory, Place};
 use super::scene::{Scene, unique};
 use super::site::{self, Site};
 use super::told::{Told, first_word, repeated};
-use super::words;
+use super::{usage, words};
 
 const WRONG: &str = "wrong";
 
@@ -168,6 +171,22 @@ impl Agent for Actor {
         plan: Some(plan.into()),
         version: Some(version.into()),
       })
+    })
+  }
+
+  fn source_of_usage(&self) -> Source {
+    match &self.account.agent {
+      agent if !usage::is_told(agent) => Source::Nobody,
+      AgentKind::Api { .. } => Source::Server,
+      AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } => Source::Program,
+    }
+  }
+
+  fn usage(&self) -> BoxFuture<'_, Result<Option<Quota>, AgentError>> {
+    Box::pin(async {
+      // Long enough to see in the window that it is asked.
+      sleep(Duration::from_secs(1)).await;
+      self.check().map(|()| Some(usage::of(&self.account)))
     })
   }
 

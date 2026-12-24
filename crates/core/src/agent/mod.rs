@@ -6,6 +6,7 @@ use std::time::SystemTime;
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
+use simpleharness_link::agent::{Quota, UsedLimit};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tokio::sync::mpsc;
@@ -25,6 +26,7 @@ mod claude_code;
 mod codex;
 pub mod search;
 mod turns;
+mod usage;
 
 pub use chat::ChatApi;
 pub use claude_code::ClaudeCode;
@@ -44,6 +46,15 @@ pub trait Agent: Send + Sync + 'static {
   /// Whether [`Agent::standing`] fails if the balance is used up. Only then a good one means that some is left.
   fn standing_knows_the_balance(&self) -> bool {
     false
+  }
+
+  fn source_of_usage(&self) -> Source {
+    Source::Nobody
+  }
+
+  /// It asks no model, costs nothing and ends by itself. `None` if the account does not say it at all.
+  fn usage(&self) -> BoxFuture<'_, Result<Option<Quota>, AgentError>> {
+    Box::pin(async { Ok(None) })
   }
 
   /// The default comes first. Empty if they cannot be found out.
@@ -71,6 +82,13 @@ pub trait Agent: Send + Sync + 'static {
   fn keeps_what_was_cut_off(&self) -> bool {
     true
   }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+  Nobody,
+  Server,
+  Program,
 }
 
 #[derive(Clone)]
@@ -215,17 +233,40 @@ pub struct UsedUpModel {
   pub ran_as: Option<String>,
 }
 
-pub struct Steps(mpsc::Sender<Event>);
+pub struct Steps {
+  events: mpsc::Sender<Event>,
+  renewed: Option<Box<Renewed>>,
+}
+
+type Renewed = dyn Fn(UsedLimit) + Send + Sync;
 
 impl Steps {
   pub async fn send(&self, step: Step) {
-    let _ = self.0.send(Event::Step(step)).await;
+    let _ = self.events.send(Event::Step(step)).await;
+  }
+
+  /// No step, for it belongs to the account and not to the conversation.
+  pub fn renew(&self, limit: UsedLimit) {
+    if let Some(renewed) = &self.renewed {
+      renewed(limit);
+    }
+  }
+
+  pub fn renewing(self, renewed: impl Fn(UsedLimit) + Send + Sync + 'static) -> Self {
+    Self {
+      renewed: Some(Box::new(renewed)),
+      ..self
+    }
   }
 }
 
 /// The last event is the end, whatever happens. Dropping the receiver stops the turn too.
 pub fn start(agent: Arc<dyn Agent>, turn: Turn, stop: CancellationToken) -> mpsc::Receiver<Event> {
   let (events, received) = mpsc::channel(64);
+  let steps = Steps {
+    events: events.clone(),
+    renewed: None,
+  };
   tokio::spawn(async move {
     // The agent is called, run and dropped in here, so that a panic in any of the three is caught.
     let work = async {
@@ -234,7 +275,7 @@ pub fn start(agent: Arc<dyn Agent>, turn: Turn, stop: CancellationToken) -> mpsc
         biased;
         () = stop.cancelled() => Some(End::Stopped),
         () = events.closed() => None,
-        done = agent.run(turn, Steps(events.clone())) => Some(done.map_or_else(End::Failed, |_| End::Done)),
+        done = agent.run(turn, steps) => Some(done.map_or_else(End::Failed, |_| End::Done)),
       }
     };
     let end = AssertUnwindSafe(work)
