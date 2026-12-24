@@ -1,9 +1,20 @@
+mod again;
+
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::Column;
+use lurq::core::{ElementRef, Ref};
 use lurq::node::Element;
+use lurq::ui::Button;
+use simpleharness_link::chat::Begun;
+use simpleharness_link::messages::With;
+use simpleharness_link::turn::{Ended, Failure, FailureKind};
+use simpleharness_link::visible::written_out;
+use simpleharness_ui::controls::{quiet, working};
+use simpleharness_ui::{notice, words};
 
-use crate::known::OpenChat;
+use crate::chat::end::again::{IsTried, label, limit, next, tries};
+use crate::desk::Desk;
+use crate::known::{Mend, OpenChat, Said, SignInTo};
 use crate::story::{End, Key};
 
 #[derive(Clone, PartialEq)]
@@ -13,16 +24,211 @@ pub struct EndLineProps {
   pub end: End,
 }
 
-pub struct EndLine;
+pub struct EndLine {
+  desk: Desk,
+  /// Once the browser is done, the account is asked how it stands, and "Sign in" would be back until it has answered.
+  has_waited: Ref<bool>,
+  mended_by: Ref<MendedBy>,
+  mend: ElementRef,
+  cancel: ElementRef,
+  again: ElementRef,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum MendedBy {
+  Nothing,
+  Help(Mend),
+  Browser,
+}
 
 impl Component for EndLine {
   type Props = EndLineProps;
 
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      desk: Desk::of(ctx),
+      has_waited: Ref::new(false),
+      mended_by: Ref::new(MendedBy::Nothing),
+      mend: ElementRef::new(),
+      cancel: ElementRef::new(),
+      again: ElementRef::new(),
+    }
   }
 
-  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new()
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let props = ctx.props::<EndLineProps>().clone();
+    let EndLineProps { key, end, .. } = &props;
+    let by = &end.by;
+    let mended_by = if end.is_last {
+      self.mended_by(end)
+    } else {
+      MendedBy::Nothing
+    };
+    self.keeps_the_focus(ctx, end.is_last, mended_by);
+    let mut helps = Vec::new();
+    if end.is_last {
+      helps.extend(self.mends(by, *key, mended_by));
+      helps.push(self.tries_again(&props));
+    }
+    let why = match &end.how {
+      Ended::Done => unreachable!("a turn that is done has no line for its end"),
+      Ended::Stopped => {
+        let what = format!("You stopped {} here.", written_out(&by.agent));
+        return notice::stopped(&what, helps).id(format!("end-{key}"));
+      }
+      Ended::Interrupted => "Interrupted: the runner, which does the work, stopped.".to_owned(),
+      Ended::Failed(failure) => self.why(by, failure),
+    };
+    let refused = match mended_by {
+      MendedBy::Help(Mend::SignIn) => self.desk.known.sign_in_of(&signs_in(by)),
+      _ => None,
+    };
+    let why = match refused.and_then(|signing_in| signing_in.refused) {
+      Some(refusal) => format!("{why} {}", refusal.sentence),
+      None => why,
+    };
+    notice::failed(&why, helps).id(format!("end-{key}"))
+  }
+}
+
+impl EndLine {
+  fn why(&self, by: &Begun, failure: &Failure) -> String {
+    let says = match failure.kind {
+      FailureKind::SignedOut => Some(format!("{} is signed out.", by.agent)),
+      FailureKind::AtLimit { until: Some(until) } => self.at_limit(by, until),
+      _ => None,
+    };
+    says.unwrap_or_else(|| words::sentence(&failure.sentence))
+  }
+
+  fn at_limit(&self, by: &Begun, until: u64) -> Option<String> {
+    let (known, clock) = (&self.desk.known, &self.desk.clock);
+    let name = known
+      .settings()
+      .with(|settings| Some(settings.account(&by.account)?.name.clone()))?;
+    let account = format!("The {} account {name}", by.agent);
+    // Read by the minute only while it can still change what is said.
+    if until <= clock.now() {
+      return Some(format!("{account} was at its limit."));
+    }
+    let now = clock.by_the_minute();
+    let with = With {
+      account: by.account.clone(),
+      model: by.model.clone(),
+      effort: None,
+    };
+    // The turn itself does not say which model is used up. A limit with another end is not the one that ended it.
+    let of_model = limit(known, &with)
+      .filter(|limit| limit.until == Some(until))
+      .and_then(|limit| limit.model)
+      .map(|model| format!(" for {model}"));
+    let until = words::until(until, now, &clock.zone());
+    Some(format!(
+      "{account} is at its limit{} {until}.",
+      of_model.unwrap_or_default()
+    ))
+  }
+
+  fn mended_by(&self, end: &End) -> MendedBy {
+    let (known, by) = (&self.desk.known, &end.by);
+    let Ended::Failed(failure) = &end.how else {
+      return MendedBy::Nothing;
+    };
+    let is_there = known
+      .settings()
+      .with(|settings| settings.account(&by.account).is_some());
+    let Some(mend) = known.mend(&by.account, &failure.kind).filter(|_| is_there) else {
+      return MendedBy::Nothing;
+    };
+    let waits = mend == Mend::SignIn
+      && known
+        .sign_in_of(&signs_in(by))
+        .is_some_and(|signing_in| signing_in.refused.is_none());
+    if waits {
+      self.has_waited.set(true);
+      return MendedBy::Browser;
+    }
+    match known.standing(&by.account).get() {
+      Said::Is(_) => MendedBy::Nothing,
+      Said::Asking if self.has_waited.get() => MendedBy::Nothing,
+      Said::Asking | Said::Refused(_) => MendedBy::Help(mend),
+    }
+  }
+
+  fn mends(&self, by: &Begun, key: Key, mended_by: MendedBy) -> Vec<Button> {
+    let is_away = self.desk.known.is_away();
+    let desk = self.desk.clone();
+    match mended_by {
+      MendedBy::Nothing => Vec::new(),
+      MendedBy::Help(mend) => {
+        let account = by.account.clone();
+        let help = quiet(mend.label())
+          .id(format!("{}-{key}", id(mend)))
+          .ref_element(self.mend.clone())
+          .disabled(is_away && mend != Mend::Install)
+          .on_click(move |_| desk.help(&account, mend));
+        vec![help]
+      }
+      MendedBy::Browser => {
+        let to = signs_in(by);
+        let waits = working(quiet("Waiting for your browser"))
+          .id(format!("waiting-for-browser-{key}"))
+          .ref_element(self.mend.clone());
+        let cancel = quiet("Cancel")
+          .id(format!("cancel-sign-in-{key}"))
+          .ref_element(self.cancel.clone())
+          .disabled(is_away)
+          .on_click(move |_| desk.known.cancel(&to));
+        vec![waits, cancel]
+      }
+    }
+  }
+
+  fn tries_again(&self, props: &EndLineProps) -> Button {
+    let EndLineProps { chat, key, end } = props.clone();
+    let known = &self.desk.known;
+    let with = next(known, &chat, &end);
+    let says = with.as_ref().and_then(|with| label(known, with, &end.by));
+    let button = quiet(says.as_deref().unwrap_or("Try again"))
+      .id(format!("try-again-{key}"))
+      .ref_element(self.again.clone())
+      .tooltip_when_cut(true)
+      .loading(chat.own::<IsTried>(key).with(|IsTried(is_tried)| *is_tried))
+      .disabled(with.is_none() || known.is_away());
+    match with {
+      Some(with) => button.on_click(move |_| tries(&chat, key, &with)),
+      None => button,
+    }
+  }
+
+  /// lurq drops the focus together with the button that had it.
+  fn keeps_the_focus(&self, ctx: &Ctx, is_last: bool, mended_by: MendedBy) {
+    let has_focus = |button: &ElementRef| button.focus_signal().get_untracked();
+    let was_mending = has_focus(&self.mend) || has_focus(&self.cancel);
+    let has_changed = self.mended_by.get() != mended_by;
+    self.mended_by.set(mended_by);
+    if !is_last {
+      if was_mending || has_focus(&self.again) {
+        self.desk.places.to_message_box();
+      }
+    } else if was_mending && has_changed {
+      ctx.focus(match mended_by {
+        MendedBy::Nothing => &self.again,
+        MendedBy::Help(_) | MendedBy::Browser => &self.mend,
+      });
+    }
+  }
+}
+
+fn signs_in(by: &Begun) -> SignInTo {
+  SignInTo::Account(by.account.clone())
+}
+
+fn id(mend: Mend) -> &'static str {
+  match mend {
+    Mend::SignIn => "sign-in",
+    Mend::ReplaceKey => "replace-key",
+    Mend::AddKey => "add-key",
+    Mend::Install => "how-to-install",
   }
 }

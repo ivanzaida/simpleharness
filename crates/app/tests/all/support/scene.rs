@@ -626,7 +626,7 @@ pub fn csv(until: Far) -> Conversation {
   chat
 }
 
-fn changes_the_loop(chat: &mut Conversation) {
+pub fn changes_the_loop(chat: &mut Conversation) {
   chat.calls("c3", "edit_file", loop_edit());
   chat.edits("c3", loop_edited());
   chat.changes.push(loop_change());
