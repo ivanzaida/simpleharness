@@ -83,7 +83,7 @@ impl Component for Modes {
     let settings = desk.known.settings().clone();
     Self {
       kept: ctx.memo(move || settings.with(|settings| settings.general.mode)),
-      choice: Choice::new(&desk),
+      choice: Choice::of(&desk, "mode"),
       desk,
     }
   }
@@ -133,7 +133,7 @@ impl Component for Look {
     let (settings, menu) = (desk.known.settings().clone(), Handle::new(ctx));
     Self {
       kept: ctx.memo(move || settings.with(|settings| settings.general.theme)),
-      choice: Choice::new(&desk),
+      choice: Choice::of(&desk, "theme"),
       _closes: closes_without_a_runner(&desk, &menu),
       menu,
     }

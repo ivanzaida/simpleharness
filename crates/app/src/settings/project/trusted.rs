@@ -114,8 +114,9 @@ impl Component for Folder {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
+    let FolderProps { project, folder } = ctx.props::<FolderProps>();
     Self {
-      is_left_out: Choice::new(&desk),
+      is_left_out: Choice::of(&desk, format!("{folder} of {project}")),
       focus: ctx.focus_handle(),
       desk,
     }

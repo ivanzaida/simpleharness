@@ -113,6 +113,7 @@ impl Component for NewChats {
     let desk = Desk::of(ctx);
     let project = ctx.props::<NewChatsProps>().project.clone();
     let (all, menu) = (desk.known.settings().clone(), Handle::new(ctx));
+    let choice = Choice::of(&desk, format!("mode of {project}"));
     Self {
       start_with: StartWith::new(ctx, &desk, Some(project.clone())),
       modes: ctx.memo(move || {
@@ -121,7 +122,7 @@ impl Component for NewChats {
           own: settings.project(&project).and_then(|project| project.mode),
         })
       }),
-      choice: Choice::new(&desk),
+      choice,
       _closes: closes_without_a_runner(&desk, &menu),
       menu,
     }

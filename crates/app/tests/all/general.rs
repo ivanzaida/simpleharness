@@ -262,6 +262,43 @@ fn general_shows_what_was_chosen_until_the_settings_have_it() {
 }
 
 #[test]
+fn general_choice_is_still_there_when_the_page_is_opened_again() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, Page::General);
+  let goes = |screen: &mut Screen, page: Page| {
+    screen.desk.places.go(Place::Settings(page));
+    screen.settle();
+  };
+  let mode = || stage.world(|world| world.settings.general.mode);
+  let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
+  screen.click("mode-autopilot");
+  goes(&mut screen, Page::Agents);
+  goes(&mut screen, Page::General);
+  assert_eq!(mode(), Mode::Write);
+  assert!(is_marked(&mut screen, "mode-autopilot"));
+  screen.click("mode-read");
+  screen.settle();
+  assert!(is_marked(&mut screen, "mode-read"));
+  held.go();
+  screen.until("the runner has the last one", |_| mode() == Mode::Read);
+  screen.settle();
+  assert!(is_marked(&mut screen, "mode-read"));
+
+  let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
+  stage.refuses(|ask| matches!(ask, Ask::Change(_)), REFUSED);
+  screen.click("mode-autopilot");
+  goes(&mut screen, Page::Agents);
+  held.go();
+  screen.settle();
+  goes(&mut screen, Page::General);
+  assert!(screen.shows(REFUSED), "nobody has read it yet");
+  assert!(is_marked(&mut screen, "mode-read"));
+  goes(&mut screen, Page::Agents);
+  goes(&mut screen, Page::General);
+  assert!(!screen.shows(REFUSED));
+}
+
+#[test]
 fn general_takes_back_what_is_refused_and_says_why() {
   let stage = Stage::drawn();
   stage.refuses(|ask| matches!(ask, Ask::Change(_)), REFUSED);
