@@ -8,7 +8,7 @@ use serde_json::json;
 use tempfile::TempDir;
 use tokio::sync::{Notify, Semaphore, watch};
 use tokio::task::spawn_blocking;
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{sleep, timeout};
 use tokio_util::sync::{CancellationToken, DropGuard};
 use tokio_util::task::TaskTracker;
 use url::Url;
@@ -88,8 +88,6 @@ pub struct Browser {
   started: Mutex<Option<Started>>,
   minding: TaskTracker,
   places: Arc<Semaphore>,
-  /// Held for the whole of a search, so that there is only one at a time.
-  pub(crate) searched: tokio::sync::Mutex<Option<Instant>>,
   over: CancellationToken,
   _over: DropGuard,
 }
@@ -152,7 +150,6 @@ impl Browser {
       started: Mutex::default(),
       minding: TaskTracker::new(),
       places: Arc::new(Semaphore::new(PAGES_AT_ONCE)),
-      searched: tokio::sync::Mutex::default(),
       over: over.clone(),
       _over: over.drop_guard(),
     })
@@ -168,8 +165,8 @@ impl Browser {
     self.minding.wait().await;
   }
 
-  /// The page may go to other addresses of its host, and to no other host but `also`.
-  pub async fn open(&self, address: &Url, also: Option<&str>) -> Result<(Page, Arrived), PageError> {
+  /// The page may go to other addresses of its host, and to no other host.
+  pub async fn open(&self, address: &Url) -> Result<(Page, Arrived), PageError> {
     let net = &self.options.net;
     let way = page::way(address, net.as_deref()).await?;
     let mut again = false;
@@ -180,7 +177,7 @@ impl Browser {
       let gate = Gate::open(Some(way.clone()), net.clone()).await;
       let gate = gate.map_err(|error| BrowserError::Gate(error.to_string()))?;
       let devtools = lease.devtools().clone();
-      let page = Page::open(lease, place, gate, address, also, self.options.loading);
+      let page = Page::open(lease, place, gate, address, self.options.loading);
       let page = timeout(self.options.starting, page).await.unwrap_or_else(|_| {
         // It runs and does not answer. Every other call would wait for it too.
         devtools.end();
@@ -547,7 +544,7 @@ mod tests {
     *browser.started.lock().unwrap() = Some(started);
 
     let address = Url::parse("http://127.0.0.1:1/").unwrap();
-    let calls = (0..=PAGES_AT_ONCE).map(|_| browser.open(&address, None));
+    let calls = (0..=PAGES_AT_ONCE).map(|_| browser.open(&address));
     let answers = timeout(Duration::from_secs(20), futures_util::future::join_all(calls)).await;
     for answer in answers.expect("nobody waits for ever") {
       let error = answer.err().unwrap();
@@ -583,7 +580,7 @@ mod tests {
       crash(&browser.lease().await.unwrap()).await;
       asked
     };
-    let (opened, _asked) = tokio::join!(browser.open(&address, None), asked);
+    let (opened, _asked) = tokio::join!(browser.open(&address), asked);
     let error = opened.err().unwrap().to_string();
     assert!(error.contains("Call the tool again"), "{error}");
     browser.lease().await.unwrap();
