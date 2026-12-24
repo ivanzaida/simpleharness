@@ -1,9 +1,10 @@
 use lurq::app::events::MouseButton;
 use simpleharness::place::{Dialog, Page, Place};
 use simpleharness_link::approval::Mode;
-use simpleharness_link::messages::Ask;
+use simpleharness_link::messages::{Ask, Refusal};
 use simpleharness_link::project::{Folder, FolderKind};
 use simpleharness_link::settings::{Account, AgentKind, Change, Project, Theme};
+use simpleharness_link::told;
 use simpleharness_link::turn::FailureKind;
 use simpleharness_ui::presses::DOUBLE;
 
@@ -642,6 +643,53 @@ fn general_trusted_folder_is_there_once_it_was_picked() {
   screen.click("folder-another");
   screen.settle();
   assert!(screen.is_there("folder-question") && screen.shows(once_more));
+}
+
+#[test]
+fn general_page_of_a_project_says_that_its_folder_is_gone_until_it_is_back() {
+  let stage = Stage::drawn();
+  let gone = Refusal {
+    kind: FailureKind::Other,
+    told: told!("project.folder_gone", folder = FERRY_TIMES),
+  };
+  let says = gone.told.to_string().replace('`', "");
+  let is_look = |ask: &Ask| matches!(ask, Ask::Surroundings(project) if project == FERRY_TIMES);
+  stage.answers(move |ask| is_look(ask).then(|| Err(gone.clone())));
+  let mut screen = page(&stage, of(FERRY_TIMES));
+  screen.awaits(&says);
+  screen.settle();
+  assert!(screen.shows(DATA) && screen.shows(BY_HAND));
+  assert_eq!(screen.sticks_out_of("settings-page"), [""; 0]);
+  screen.picture("settings-project-folder-gone");
+  screen.click(&format!("remove-folder-{DATA}"));
+  screen.until("the runner has it", |_| {
+    stage.world(|world| world.settings.project(FERRY_TIMES).unwrap().trusted == [BY_HAND])
+  });
+  screen.settle();
+  assert!(!screen.shows(DATA) && screen.shows(&says));
+
+  screen.click("remove-from-list");
+  screen.settle();
+  screen.key("Esc");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("remove-from-list"));
+  let in_front = screen.desk.places.in_front().clone();
+  in_front.set(false);
+  let held = stage.holds(is_look);
+  in_front.set(true);
+  screen.settle();
+  assert!(screen.shows(&says), "it stays until there is an answer");
+  held.go();
+  stage.obeys();
+  in_front.set(false);
+  in_front.set(true);
+  screen.until("it is back", |screen| !screen.shows(&says));
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("remove-from-list"));
+
+  screen.desk.places.go(Place::Settings(of(PHOTO_SORTER)));
+  screen.settle();
+  assert!(!screen.shows("no longer there"));
 }
 
 #[test]
