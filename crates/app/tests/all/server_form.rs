@@ -839,6 +839,7 @@ fn server_form_says_at_which_field_a_server_on_the_web_has_failed() {
     fails(&stage, "Sentry", why);
     screen.awaits(says);
     assert_eq!(are_wrong(&mut screen), ids, "{key}");
+    assert_eq!(screen.focus().as_deref(), Some(ids[0]), "{key}");
     assert_eq!(screen.texts().matches(says).count(), 1, "{key}");
   }
 }

@@ -40,6 +40,7 @@ impl Shown {
       wrong_value: None,
       is_busy: false,
       takes_focus: false,
+      leads_to_value: 0,
       on_press: Arc::new(|_| {}),
     });
     let on_press: Arc<dyn Fn(Press) + Send + Sync> = {
@@ -388,6 +389,30 @@ fn name_value_that_was_just_added_takes_the_focus() {
   assert_eq!(screen.focus().as_deref(), Some("name-header"));
   screen.write("X-Team");
   assert_eq!(screen.value("name-header"), "X-Team");
+}
+
+#[test]
+fn name_value_leads_to_what_changes_the_value() {
+  for (value, id) in [
+    (Value::Open, "value-header"),
+    (Value::Locked, "value-header"),
+    (Value::Saved, "replace-header"),
+  ] {
+    let mut shown = Shown::of(value, "X-Team", "timetables");
+    shown.pair.update(|pair| pair.is_busy = true);
+    shown.screen.settle();
+    shown
+      .pair
+      .update(|pair| (pair.is_busy, pair.leads_to_value) = (false, 1));
+    shown.screen.settle();
+    assert_eq!(shown.screen.focus().as_deref(), Some(id), "{value:?}");
+    shown.screen.key("Shift+Tab");
+    shown
+      .pair
+      .update(|pair| pair.wrong_value = Some("It is refused.".to_owned()));
+    shown.screen.settle();
+    assert_eq!(shown.screen.focus().as_deref(), Some("name-header"), "only once");
+  }
 }
 
 #[test]

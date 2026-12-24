@@ -89,6 +89,8 @@ pub struct NameAndValue {
   pub wrong_value: Option<String>,
   pub is_busy: bool,
   pub takes_focus: bool,
+  /// With each higher number the value takes the focus once more: its field, or "Replace" while it is saved.
+  pub leads_to_value: usize,
   /// Made once, in `create`: a new one in each `render` would render the fields each time.
   pub on_press: Arc<dyn Fn(Press) + Send + Sync>,
 }
@@ -99,6 +101,7 @@ impl PartialEq for NameAndValue {
       && (self.name.id(), self.typed.id()) == (other.name.id(), other.typed.id())
       && (&self.wrong_name, &self.wrong_value) == (&other.wrong_name, &other.wrong_value)
       && (self.is_busy, self.takes_focus) == (other.is_busy, other.takes_focus)
+      && self.leads_to_value == other.leads_to_value
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
 }
@@ -284,6 +287,7 @@ struct Shown {
   has_lock: bool,
   is_wrong: bool,
   is_busy: bool,
+  leads: usize,
   on_press: Arc<dyn Fn(Press) + Send + Sync>,
 }
 
@@ -291,7 +295,7 @@ impl PartialEq for Shown {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, &self.label, &self.hint) == (&other.id, &other.label, &other.hint)
       && (self.typed.id(), self.value, self.has_lock) == (other.typed.id(), other.value, other.has_lock)
-      && (self.is_wrong, self.is_busy) == (other.is_wrong, other.is_busy)
+      && (self.is_wrong, self.is_busy, self.leads) == (other.is_wrong, other.is_busy, other.leads)
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
 }
@@ -307,6 +311,7 @@ impl Shown {
       has_lock: true,
       is_wrong: pair.wrong_value.is_some(),
       is_busy: pair.is_busy,
+      leads: pair.leads_to_value,
       on_press: pair.on_press.clone(),
     }
   }
@@ -321,6 +326,7 @@ impl Shown {
       has_lock: false,
       is_wrong: secret.wrong.is_some(),
       is_busy: secret.is_busy,
+      leads: 0,
       on_press: secret.on_press.clone(),
     }
   }
@@ -328,7 +334,9 @@ impl Shown {
 
 struct ValueField {
   field: ElementRef,
+  replace: ElementRef,
   was_replaced: Ref<bool>,
+  led: Ref<usize>,
 }
 
 impl Component for ValueField {
@@ -337,16 +345,23 @@ impl Component for ValueField {
   fn create(_: &mut Ctx) -> Self {
     Self {
       field: ElementRef::new(),
+      replace: ElementRef::new(),
       was_replaced: Ref::new(false),
+      led: Ref::new(0),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let shown = ctx.props::<Shown>().clone();
+    let leads = shown.leads > self.led.get();
+    self.led.set(shown.leads);
     if shown.value == Value::Saved {
+      if leads {
+        ctx.focus(&self.replace);
+      }
       return self.saved(&Words::of(ctx), &shown, Keys::of(ctx).presses());
     }
-    if self.was_replaced.get() {
+    if self.was_replaced.get() || leads {
       self.was_replaced.set(false);
       ctx.focus(&self.field);
     }
@@ -424,7 +439,7 @@ impl ValueField {
       .spacing(Space::Sm)
       .align_items(Alignment::Center)
       .child(says)
-      .child(replace)
+      .child(Row::new().ref_element(self.replace.clone()).child(replace))
       .into()
   }
 }
