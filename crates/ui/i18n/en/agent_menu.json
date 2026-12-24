@@ -1,5 +1,6 @@
 {
   "default": "Default",
   "effort": "Effort",
+  "of_account": "{{account}}, {{back}}",
   "why": "Why it does not work"
 }
