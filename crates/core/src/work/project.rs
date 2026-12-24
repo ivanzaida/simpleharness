@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::project::{Contents, Page, Surroundings};
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 use windows_sys::Win32::Foundation::{ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION};
@@ -64,7 +66,7 @@ pub async fn page(parts: &Parts, project: String, path: String) -> Result<Page, 
 async fn known(parts: &Parts, project: &str) -> Result<Vec<PathBuf>, Refusal> {
   let settings = parts.settings.now();
   if settings.project(project).is_none() && parts.chats.list(project).await?.is_empty() {
-    return Err(refused(format!("There is no project `{}`.", shortened(project))));
+    return Err(refused(told!("project.unknown", folder = shortened(project))));
   }
   Ok(trusted(&settings, project))
 }
@@ -155,44 +157,35 @@ struct Wanted<'a> {
 impl Read for Wanted<'_> {
   fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
     match self.stop.is_cancelled() {
-      true => Err(io::Error::other("nobody waits for it any more")),
+      true => Err(io::Error::other(told!("file.given_up"))),
       false => self.file.read(into),
     }
   }
 }
 
-fn cannot_be_found(path: &str, why: NoPlace) -> String {
-  let path = shortened(path);
+fn cannot_be_found(path: &str, why: NoPlace) -> Told {
+  let file = shortened(path);
   match why {
-    NoPlace::OnTheNetwork => format!(
-      "`{path}` is on a network share outside this project. Windows would send your sign-in to that server as soon as \
-       anybody looked, so nobody has. If you know the share, add the folder to the project's trusted folders."
-    ),
-    NoPlace::FromADrive => {
-      format!("Nobody can tell which file `{path}` is: that depends on the current folder of the drive.")
-    }
-    NoPlace::AStream => format!("`{path}` names a stream inside a file, and only whole files can be shown."),
-    NoPlace::ADevice => format!("`{path}` is the name of a device of Windows and not of a file."),
-    NoPlace::ABadLink => format!("`{path}` goes through a link that cannot be followed."),
-    NoPlace::TooDeep => format!(
-      "`{path}` leads deeper than {MOST_LEVELS} folders below the drive, and nothing from so far down is shown."
-    ),
+    NoPlace::OnTheNetwork => told!("file.on_the_network", file),
+    NoPlace::FromADrive => told!("file.from_a_drive", file),
+    NoPlace::AStream => told!("file.a_stream", file),
+    NoPlace::ADevice => told!("file.a_device", file),
+    NoPlace::ABadLink => told!("file.a_bad_link", file),
+    NoPlace::TooDeep => told!("file.too_deep", file, count = MOST_LEVELS),
   }
 }
 
-fn cannot_be_read(place: &Place, error: &io::Error) -> String {
-  let shown = shortened(&place.shown);
+fn cannot_be_read(place: &Place, error: &io::Error) -> Told {
+  let file = shortened(&place.shown);
   // Windows says of a folder that access to it is denied.
   if place.full.is_dir() {
-    return format!("`{shown}` is a folder, and only files can be shown.");
+    return told!("file.a_folder", file);
   }
   match (error.raw_os_error().map(|code| code as u32), error.kind()) {
-    (Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION), _) => {
-      format!("Another program has `{shown}` open and lets nobody else read it. Close it there, or try again later.")
-    }
-    (_, io::ErrorKind::NotFound) => format!("`{shown}` is not there. It may have been moved, renamed or deleted."),
-    (_, io::ErrorKind::PermissionDenied) => format!("Windows does not let you read `{shown}`."),
-    _ => format!("`{shown}` cannot be read: {error}."),
+    (Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION), _) => told!("file.in_use", file),
+    (_, io::ErrorKind::NotFound) => told!("file.gone", file),
+    (_, io::ErrorKind::PermissionDenied) => told!("file.denied", file),
+    _ => told!("file.not_read", file, why = error),
   }
 }
 

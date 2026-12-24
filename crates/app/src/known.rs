@@ -153,9 +153,9 @@ impl Known {
 
   pub async fn ask(&self, ask: Ask) -> Result<Reply, Refusal> {
     let answer = connection::ask(self, ask).await;
-    answer.map_err(|Refusal { kind, sentence }| Refusal {
-      kind,
-      sentence: words::sentence(&sentence),
+    answer.map_err(|mut refusal| {
+      refusal.told.sentence = words::sentence(&refusal.told.sentence);
+      refusal
     })
   }
 

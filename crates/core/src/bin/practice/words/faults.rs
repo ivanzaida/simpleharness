@@ -2,6 +2,7 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::json;
 use simpleharness_core::agent::AgentError;
+use simpleharness_link::told::Told;
 
 use super::files::glance;
 use crate::scene::Scene;
@@ -22,7 +23,7 @@ async fn begin(scene: &mut Scene<'_>) {
 pub async fn broken(scene: &mut Scene<'_>) -> Result<(), AgentError> {
   begin(scene).await;
   let why = format!("{} gave up: API Error: Repeated 529 Overloaded errors.", scene.name);
-  Err(AgentError::Failed(why))
+  Err(AgentError::Failed(Told::said(why)))
 }
 
 pub async fn limit(scene: &mut Scene<'_>) -> Result<(), AgentError> {
@@ -40,10 +41,8 @@ pub async fn silent(scene: &mut Scene<'_>) -> Result<(), AgentError> {
   for (attempt, seconds) in (2..).zip(WAITS) {
     scene.wait_for_answer(attempt, of, Duration::from_secs(seconds)).await;
   }
-  Err(AgentError::Failed(format!(
-    "{} gave up: its model has not answered {of} times.",
-    scene.name
-  )))
+  let why = format!("{} gave up: its model has not answered {of} times.", scene.name);
+  Err(AgentError::Failed(Told::said(why)))
 }
 
 pub async fn slow(scene: &mut Scene<'_>) {

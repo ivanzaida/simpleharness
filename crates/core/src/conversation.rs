@@ -6,6 +6,8 @@ use rusqlite::Transaction;
 use simpleharness_link::approval::{FileChange, Mode};
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Outcome, Reply, What};
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::Helped;
 use tokio::sync::{mpsc, watch as latest};
 use tokio_util::sync::CancellationToken;
@@ -38,22 +40,37 @@ pub use watch::Watch;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ChatError {
-  #[error("this chat is no longer there")]
+  #[error("{}", self.told())]
   Gone,
-  #[error("an agent is still working in this chat. Stop it or wait until it is done")]
+  #[error("{}", self.told())]
   Working,
-  #[error("the last message has its answer, so there is nothing to try again")]
+  #[error("{}", self.told())]
   NothingToTry,
-  #[error("nobody has said anything in this chat yet, so there is nothing to try again")]
+  #[error("{}", self.told())]
   NothingSaid,
-  #[error("this question no longer waits for an answer")]
+  #[error("{}", self.told())]
   Answered,
-  #[error("this is no answer to that question")]
+  #[error("{}", self.told())]
   WrongAnswer,
-  #[error("the chat cannot be saved: {0}")]
-  NotSaved(String),
+  #[error("{}", self.told())]
+  NotSaved(Told),
   #[error(transparent)]
   Store(#[from] StoreError),
+}
+
+impl ChatError {
+  pub fn told(&self) -> Told {
+    match self {
+      Self::Gone => told!("chat.gone"),
+      Self::Working => told!("chat.working"),
+      Self::NothingToTry => told!("chat.nothing_to_try"),
+      Self::NothingSaid => told!("chat.nothing_said"),
+      Self::Answered => told!("chat.answered"),
+      Self::WrongAnswer => told!("chat.wrong_answer"),
+      Self::NotSaved(why) => told!("chat.not_saved", why),
+      Self::Store(error) => error.told(),
+    }
+  }
 }
 
 #[derive(Clone)]

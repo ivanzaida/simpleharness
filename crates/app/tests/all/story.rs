@@ -10,6 +10,7 @@ use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Begun, Entry, Next, Question, Reply, What};
 use simpleharness_link::question::{Choice, ChoiceOption, Picked, Who};
 use simpleharness_link::task::{Task, TaskState};
+use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step, ToolAnswer, ToolCall, Usage};
 use simpleharness_ui::plan::PlanState;
 use simpleharness_ui::sent::Sent;
@@ -163,7 +164,7 @@ fn choice(question: &str, labels: &[&str]) -> Choice {
 fn failed(kind: FailureKind) -> Ended {
   Ended::Failed(Failure {
     kind,
-    sentence: "It broke.".to_owned(),
+    told: told::Told::said("It broke."),
   })
 }
 

@@ -19,6 +19,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::runner::{Runner, RunnerError, Talk, Way};
 use crate::serve::{self, Host, Parting, Service, confirm_end};
+use crate::told;
+use crate::told::Told;
 pub use pipe::{Pipe, PipeError};
 use pipe::{Reached, address, reach};
 use start::{Started, start};
@@ -50,11 +52,12 @@ impl Local {
     self
   }
 
-  async fn connect(&self) -> Result<Way, String> {
+  async fn connect(&self) -> Result<Way, Told> {
     let folder = self.folder.clone();
-    let address = aside(move || address(&folder))
-      .await
-      .map_err(|error| format!("its folder {} cannot be used: {error}", self.folder.display()))?;
+    let address = aside(move || address(&folder)).await.map_err(|error| {
+      let folder = self.folder.display().to_string();
+      told!("runner.folder", folder, why = &error)
+    })?;
     let deadline = Instant::now() + PATIENCE;
     let mut starts = 0;
     let mut started: Option<Started> = None;
@@ -73,11 +76,9 @@ impl Local {
           Some(None) => {}
           Some(Some(0)) if starts == STARTS => {
             // Windows keeps the place for a window that hangs and holds on to a runner that is gone.
-            return Err(
-              "it ended at once. If another window of simpleharness no longer answers, close that one".into(),
-            );
+            return Err(told!("runner.ended"));
           }
-          Some(Some(code @ 1..)) => return Err(format!("it ended at once with code {code}")),
+          Some(Some(code @ 1..)) => return Err(told!("runner.ended_with", code = code.to_string())),
           _ => {
             started = Some(self.start().await?);
             starts += 1;
@@ -86,10 +87,10 @@ impl Local {
       }
       sleep(PAUSE).await;
     }
-    Err(format!("it was not ready after {} seconds", PATIENCE.as_secs()))
+    Err(told!("runner.not_ready", count = PATIENCE.as_secs()))
   }
 
-  async fn start(&self) -> Result<Started, String> {
+  async fn start(&self) -> Result<Started, Told> {
     let program = self.program.clone();
     let mut arguments = self.arguments.clone();
     let folder = self.folder.clone();
@@ -99,9 +100,10 @@ impl Local {
       arguments.push(folder.clone().into());
       start(&program, &arguments, &folder)
     });
-    started
-      .await
-      .map_err(|error| format!("{}: {error}", self.program.display()))
+    started.await.map_err(|error| {
+      let program = self.program.display().to_string();
+      told!("runner.program", program, why = &error)
+    })
   }
 }
 
@@ -157,13 +159,13 @@ pub async fn serve<S: Service>(pipe: &mut Pipe, service: Arc<S>) {
 }
 
 /// Returns once the windows that are there know it, so that the next one starts a new runner.
-pub async fn refuse<T: Talk>(pipe: &mut Pipe, why: &str) {
+pub async fn refuse<T: Talk>(pipe: &mut Pipe, why: &Told) {
   let mut windows = JoinSet::new();
   let deadline = Instant::now() + pipe.linger;
   loop {
     tokio::select! {
       window = pipe.next() => {
-        let why = why.to_owned();
+        let why = why.clone();
         windows.spawn(async move {
           let (mut incoming, mut outgoing) = tokio::io::split(window);
           serve::refuse::<T>(&mut incoming, &mut outgoing, &why).await;
