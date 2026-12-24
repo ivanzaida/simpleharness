@@ -30,7 +30,12 @@ fn draw(ctx: &mut Ctx) -> Element {
       finds("search-nothing", "harbour master", Of::Some),
     )
     .within(WIDTH, "Long names", finds("search-long", "", Of::Long))
-    .within(WIDTH, "No other chats yet", finds("search-none", "", Of::Nothing));
+    .within(WIDTH, "No other chats yet", finds("search-none", "", Of::Nothing))
+    .within(
+      WIDTH,
+      "Nothing can be opened",
+      finds("search-disabled", "winter", Of::Disabled),
+    );
   let over = component("search::over").state("Over the window, with 5,000 chats", ctx.mount::<Opens>(()));
   all([over, boxes])
 }
@@ -93,12 +98,13 @@ enum Of {
   Long,
   Nothing,
   Many,
+  Disabled,
 }
 
 impl Of {
   fn chats(self) -> Vec<Found> {
     let chats: &[Chat] = match self {
-      Self::Some => &SOME,
+      Self::Some | Self::Disabled => &SOME,
       Self::Long => &LONG,
       Self::Nothing => &[],
       Self::Many => return (0..MANY).map(numbered).collect(),
@@ -160,6 +166,7 @@ impl Component for Finds {
         id: id.into(),
         found: finds_in(&text, all),
         text,
+        are_chats_disabled: of == Of::Disabled,
         on_open: Arc::new(on_open),
       },
       opened,
@@ -205,6 +212,7 @@ impl Component for Opens {
         id: "search-over".into(),
         found: finds_in(&text, all),
         text,
+        are_chats_disabled: false,
         on_open: Arc::new(on_open),
       },
       open,
