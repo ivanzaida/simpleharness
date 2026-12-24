@@ -44,7 +44,7 @@ impl Open {
         HelperNews::Ended(_) => _ = self.helpers.remove(helper),
         HelperNews::Step(_) => {}
       },
-      What::Said(_) | What::Step(_) | What::Changed(_) => {}
+      What::Said(_) | What::Step(_) | What::Changed(_) | What::GoesOnFrom { .. } => {}
     }
   }
 

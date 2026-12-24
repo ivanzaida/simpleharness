@@ -213,6 +213,9 @@ impl Work {
         let try_again = async |room: &Room, _: &CancellationToken| room.try_again(&with).await;
         self.rooms.begin(chat, try_again).await?;
       }
+      Ask::SayInstead { .. } | Ask::GoBack { .. } | Ask::BeginFrom { .. } => {
+        return Err(refused(Told::said("This runner cannot do that yet.")));
+      }
       // Always through the room: one that is made at this moment could still have the old mode.
       Ask::Mode { chat, mode } => {
         let set_mode = async |room: &Room, _: &CancellationToken| room.set_mode(mode).await;

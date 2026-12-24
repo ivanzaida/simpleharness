@@ -59,6 +59,7 @@ fn says(line: &Line) -> String {
     Says::Answers(answers) => answers_say(answers),
     Says::Unanswered(unanswered) => format!("no answer, next is {} of {:?}", unanswered.attempt, unanswered.of),
     Says::End(end) => format!("{:?} by {}, last: {}", end.how, end.by.account, end.is_last),
+    Says::GoesOnFrom { chat, title } => format!("goes on from {chat}, {title}"),
   }
 }
 
@@ -1012,6 +1013,31 @@ fn story_has_the_words_again_when_their_taking_back_was_lost() {
   assert_eq!(read(&story.told().lines)[2..], ["Whole."]);
   story.take(Next::Back(half));
   assert_eq!(read(&story.told().lines)[2..], ["Half"]);
+}
+
+#[test]
+fn story_says_where_a_chat_goes_on_from_another_one_and_forgets_it_when_one_goes_back() {
+  let mut chat = begun();
+  chat.text("One.");
+  chat.ends(Ended::Done);
+  let last = chat.last();
+  let from = What::GoesOnFrom {
+    chat: 7,
+    title: "Ferry times".into(),
+  };
+  let number = chat.add(from);
+  chat.said("Two?");
+  let mut story = Story::default();
+  story.take(Next::Entries(chat.entries.clone()));
+  let told = story.told();
+  assert_eq!(
+    read(&told.lines)[2..],
+    ["One.", "goes on from 7, Ferry times", "> Two?"]
+  );
+  assert_eq!(told.lines[3].key, Key::Entry(number));
+
+  story.take(Next::Back(last));
+  assert_eq!(read(&story.told().lines)[2..], ["One."]);
 }
 
 #[test]
