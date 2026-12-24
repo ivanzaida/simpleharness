@@ -9,6 +9,7 @@ use simpleharness::place::Place;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Now, Outcome};
 use simpleharness_link::messages::{Ask, With};
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 
 use super::{Writes, closes, comes_back, hidden_window, is_there, listed, new_chat, open, page, said};
@@ -143,7 +144,7 @@ fn known_takes_back_a_chat_whose_message_is_refused() {
   chat.send();
   is_a_new_chat_again(&stage, &desk, &chat, 1);
   let refused = chat.refused.get_untracked().unwrap();
-  assert_eq!(refused.sentence, "The picture cannot be sent.");
+  assert_eq!(refused.told.sentence, "The picture cannot be sent.");
   assert_eq!(writes.take(), 0, "it was never among the others");
 
   stage.obeys();
@@ -231,7 +232,7 @@ fn known_keeps_a_chat_whose_runner_has_not_answered() {
   assert!(listed(&desk, FIRST).is_some());
   assert_eq!(chat.draft.text.get_untracked(), "Read the times");
   let refused = chat.refused.get_untracked().unwrap();
-  assert_eq!(refused.sentence, "The runner, which does the work, has stopped.");
+  assert_eq!(refused.told.sentence, "The runner, which does the work, has stopped.");
   assert_eq!(stage.asked(did).len(), 2, "nothing is said twice");
 }
 
@@ -320,7 +321,7 @@ fn known_loses_nothing_if_another_new_chat_is_written_meanwhile() {
   assert!(listed(&desk, FIRST).is_some());
   assert!(open(&stage, &desk, FIRST) == chat);
   is_as_written(&chat, 0);
-  assert_eq!(chat.refused.get_untracked().unwrap().sentence, "No.");
+  assert_eq!(chat.refused.get_untracked().unwrap().told.sentence, "No.");
 }
 
 #[test]
@@ -364,7 +365,7 @@ fn known_brings_an_archived_chat_back_before_anybody_works_in_it() {
     chat.begins(&codex());
     chat.ends(Ended::Failed(Failure {
       kind: FailureKind::Other,
-      sentence: "It failed.".to_owned(),
+      told: Told::said("It failed."),
     }));
     chat.listed.put_away = true;
   });

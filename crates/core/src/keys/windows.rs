@@ -6,6 +6,8 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::ptr;
 use std::slice;
 
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use windows_sys::Win32::Foundation::{ERROR_NOT_FOUND, WAIT_ABANDONED, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows_sys::Win32::Security::Credentials::{
   CRED_MAX_CREDENTIAL_BLOB_SIZE, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW,
@@ -59,11 +61,11 @@ impl Keys for WindowsKeys {
     if let Some((mark, count)) = split(&first.comment) {
       for number in 2..=count {
         let part = read_entry(&part(&target, mark, number))?;
-        value.extend(part.ok_or_else(|| damaged("a part of it is missing"))?.value);
+        value.extend(part.ok_or_else(|| damaged(told!("keys.part_missing")))?.value);
       }
     }
     // The error of `from_utf8` would hold the value.
-    let value = String::from_utf8(value).map_err(|_| damaged("it is not text"))?;
+    let value = String::from_utf8(value).map_err(|_| damaged(told!("keys.not_text")))?;
     Ok(Some(Secret::new(value)))
   }
 
@@ -264,13 +266,14 @@ unsafe fn text(text: *const u16) -> String {
   String::from_utf16_lossy(units)
 }
 
-fn damaged(how: &str) -> io::Error {
-  let what = format!("what Windows Credential Manager has under this name cannot be used: {how}");
-  io::Error::new(io::ErrorKind::InvalidData, what)
+fn damaged(how: Told) -> io::Error {
+  io::Error::new(io::ErrorKind::InvalidData, how)
 }
 
 #[cfg(test)]
 mod tests {
+  use simpleharness_link::told::Value;
+
   use super::*;
 
   struct Place(WindowsKeys);
@@ -393,6 +396,20 @@ mod tests {
     assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     place.0.remove("a").unwrap();
     assert_eq!(place.names(), Vec::<String>::new());
+  }
+
+  #[test]
+  fn settings_say_with_a_key_that_a_value_is_damaged() {
+    let beginning = "what Windows Credential Manager has under this name cannot be used:";
+    for (how, end) in [
+      (told!("keys.part_missing"), "a part of it is missing"),
+      (told!("keys.not_text"), "it is not text"),
+    ] {
+      let error = damaged(how.clone());
+      assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+      assert_eq!(error.to_string(), format!("{beginning} {end}"));
+      assert_eq!(Value::from(&error), Value::Told(how));
+    }
   }
 
   #[test]
