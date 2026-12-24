@@ -196,6 +196,13 @@ impl<D: Dialog> Dialogs<D> {
     self.topmost().is_some()
   }
 
+  pub fn has(&self, dialog: &D) -> bool {
+    self
+      .0
+      .all
+      .with_untracked(|open| open.iter().any(|opened| opened.dialog == *dialog))
+  }
+
   pub(crate) fn topmost(&self) -> Option<Entered> {
     self
       .0

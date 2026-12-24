@@ -213,3 +213,48 @@ fn sidebar_leaves_the_focus_in_the_message_box_when_a_chat_goes_by_mouse() {
     }
   }
 }
+
+#[test]
+fn sidebar_over_the_page_leads_nowhere_after_a_question_has_closed_it() {
+  const OPEN: ChatId = 1060;
+  type Opens = fn(&mut Screen);
+  let ways: [(Opens, &str); 2] = [
+    (|screen| screen.key("Enter"), "sidebar-new-chat"),
+    (|screen| screen.click("title-bar-sidebar"), "title-bar-sidebar"),
+  ];
+  for (opens, first) in ways {
+    let stage = Stage::with(of_one_project(100));
+    let mut screen = Screen::on(&stage);
+    screen.resize(720, 480);
+    screen.open(OPEN);
+    screen.settle();
+    goes_to(&mut screen, "title-bar-sidebar");
+    for is_deleted in [false, true] {
+      screen.key("Enter");
+      screen.settle();
+      screen.scroll("sidebar", -100_000.0);
+      match is_deleted {
+        true => does(&mut screen, 1002, "chat-delete"),
+        false => {
+          goes_to(&mut screen, &format!("{}-more", chat(1002)));
+          screen.key("Enter");
+          screen.settle();
+          screen.key("End");
+          screen.key("Enter");
+          screen.settle();
+          assert!(screen.is_there("delete-chat"));
+          screen.key("Esc");
+          screen.settle();
+        }
+      }
+      assert!(!screen.is_there("sidebar"));
+      assert_eq!(screen.focus().as_deref(), Some("title-bar-sidebar"), "{is_deleted}");
+    }
+
+    opens(&mut screen);
+    screen.settle();
+    assert!(!screen.is_there(&chat(1002)));
+    assert_eq!(screen.focus().as_deref(), Some(first));
+    assert!(screen.in_view(&chat(OPEN)), "{first}");
+  }
+}

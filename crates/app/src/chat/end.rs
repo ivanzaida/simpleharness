@@ -313,8 +313,7 @@ fn forget_if_closed(desk: &Desk, asks_for_key_of: &Ref<Option<String>>) {
 fn has_closed(desk: &Desk, asks_for_key_of: &Ref<Option<String>>) -> bool {
   asks_for_key_of.get().is_some_and(|account| {
     let asks = Dialog::Key { account };
-    let all = desk.dialogs.all();
-    !all.with_untracked(|all| all.iter().any(|opened| *opened.dialog() == asks))
+    !desk.dialogs.has(&asks)
   })
 }
 
