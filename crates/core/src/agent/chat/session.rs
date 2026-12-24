@@ -9,6 +9,7 @@ use rusqlite::{Transaction, params};
 use super::both_ways;
 use super::message::{Message, UNANSWERED};
 use super::stream::{Call, Reply};
+use crate::agent::CHAT_BEGINS;
 use crate::halves;
 use crate::store::{Store, StoreError};
 use crate::tools::ToolAnswer;
@@ -159,6 +160,10 @@ impl Session {
   pub async fn shorten(&mut self, place: usize, summary: Message, at_once: bool) -> Result<(), StoreError> {
     let saved = self.unsaved.saturating_sub(place);
     self.ids_summed_up = self.call_ids();
+    let (older, newest) = self.messages.split_at_mut(place);
+    if let ([.., Message::Told { .. }], [Message::Told { text, .. }, ..]) = (older, newest) {
+      text.insert_str(0, CHAT_BEGINS);
+    }
     self.messages.splice(..place, [summary]);
     for message in &mut self.messages {
       // They count what is no longer there.

@@ -98,7 +98,7 @@ pub struct Turn {
   /// `None` if no picture of an earlier message is among `images`.
   pub in_words: Option<EarlierPicturesInWords>,
   /// `prompt` and `images` once more, for an agent that has to shorten what it is told. In `prompt` an empty line stands
-  /// between two of them. None at all if that is only the new message.
+  /// between two of them. Can be empty if there is only the new message.
   pub parts: Vec<Part>,
 }
 
@@ -106,9 +106,11 @@ pub struct Turn {
 pub struct Part<I = Image> {
   pub text: String,
   pub images: Vec<I>,
-  /// It is of what was said before, and not of the new message.
-  pub is_told: bool,
+  pub is_earlier: bool,
 }
+
+/// Stands in the first of the earlier parts, and has to come before the next one if that is taken away.
+pub const CHAT_BEGINS: &str = "<chat>\n";
 
 #[derive(Clone)]
 pub struct EarlierPicturesInWords {
