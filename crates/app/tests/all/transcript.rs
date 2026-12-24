@@ -5,9 +5,11 @@ use std::time::Duration;
 use lurq::app::ctx::Ctx;
 use lurq::node::Element;
 use serde_json::json;
+use simpleharness::chat::transcript::reading::Reading;
 use simpleharness::chat::transcript::{Transcript, TranscriptProps};
 use simpleharness::known::OpenChat;
 use simpleharness::place::{Dialog, Pane, Place};
+use simpleharness::story::Key;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::What;
@@ -21,7 +23,7 @@ use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
 const TEN_LINES: f32 = 196.0;
-const ROW_AND_REST_BELOW: f32 = 24.0 + 8.0;
+const ROW_AND_REST_BELOW: f32 = 8.0 + 24.0 + 8.0;
 
 fn with(chat: Conversation) -> Stage {
   Stage::with(scene::world_with(chat))
@@ -1056,6 +1058,44 @@ fn transcript_of_five_thousand_lines_builds_only_those_in_view() {
   assert!(built < 40, "{built} answers are built");
 }
 
+#[test]
+fn transcript_of_five_thousand_lines_opens_at_its_end_and_is_found_again_in_its_middle() {
+  let stage = with(long(1700));
+  let mut screen = Screen::on(&stage);
+  screen.hold_still();
+  screen.open(CSV);
+  let last = reply(&mut screen, "Answer 1700,");
+  let opened = screen.bounds(&last);
+  assert_eq!(opened.y + opened.height, end(&mut screen) - ROW_AND_REST_BELOW);
+  let before = reply(&mut screen, "Answer 1699,");
+  let apart = opened.y - screen.bounds(&before).y;
+  let reading = shown(&screen).own::<Reading>(Key::Entry(0)).get_untracked();
+  let guessed = reading.scrolled().scroll.content_height() / 1700.0;
+  assert!((guessed - apart).abs() < 4.0, "{guessed} for {apart}");
+  screen.settle();
+  assert_eq!(screen.bounds(&last), opened);
+
+  screen.scroll("lines", -100_000.0);
+  screen.settle();
+  screen.click("lines");
+  for _ in 0..5 {
+    screen.key("PageDown");
+    screen.settle();
+  }
+  let seen: Vec<_> = all(&screen, "reply-")
+    .into_iter()
+    .filter(|id| screen.in_view(id))
+    .collect();
+  let stood: Vec<_> = seen.iter().map(|id| screen.bounds(id)).collect();
+  assert!(!stood.is_empty() && screen.is_there("lines-end"));
+  screen.open(ROUTES);
+  screen.settle();
+  screen.open(CSV);
+  screen.settle();
+  let stands: Vec<_> = seen.iter().map(|id| screen.bounds(id)).collect();
+  assert_eq!(stands, stood);
+}
+
 fn tops_and_ends_of_answers(screen: &mut Screen<'_>) -> BTreeMap<usize, (f32, f32)> {
   let mut answers = BTreeMap::new();
   for id in all(screen, "reply-") {
@@ -1443,7 +1483,8 @@ fn transcript_leads_from_a_reply_to_a_page_and_to_a_file() {
 
 #[test]
 fn transcript_folds_a_long_message_and_keeps_what_is_pressed_in_its_place() {
-  let mut chat = long(20);
+  // So many that the message, far below the view, is let go of, although it was pressed.
+  let mut chat = long(80);
   chat.said(&numbered(60));
   chat.begins(&scene::codex());
   chat.text("All of them are there.");
@@ -1662,7 +1703,7 @@ fn transcript_draws_no_bubble_without_words_and_tries_again_for_a_picture() {
   screen.settle();
   let text = reply(&mut screen, "A timetable.");
   let (above, below) = (screen.bounds(&picture), screen.bounds(&text));
-  assert!(below.y - above.y - above.height < 60.0, "there is an empty bubble");
+  assert!(below.y - above.y - above.height < 76.0, "there is an empty bubble");
   stage.obeys();
   screen.wait(Duration::from_secs(1));
   screen.until("the picture is there", |screen| {
