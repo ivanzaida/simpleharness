@@ -1,4 +1,4 @@
-mod bytes;
+pub(super) mod bytes;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
