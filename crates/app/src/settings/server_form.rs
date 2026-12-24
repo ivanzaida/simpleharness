@@ -1,9 +1,32 @@
+mod failed;
+mod form;
+mod pairs;
+mod trying;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::Column;
+use lurq::components::{Column, Row};
+use lurq::core::{Effect, ElementRef, Signal};
 use lurq::node::Element;
+use lurq::ui::{Button, Input};
+use simpleharness_link::visible::written_out;
+use simpleharness_ui::controls::{CODE, field, main, quiet, segments, working};
+use simpleharness_ui::dialog::{buttons, dialog, refused, says};
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::name_value::{self, NameAndValue, Pair, Press, Secret, Value, line, more};
+use simpleharness_ui::signals::set;
+use simpleharness_ui::theme::Space;
 
+use self::form::{At, Form, Runs, Wrong};
+use self::pairs::One;
+use self::trying::{Stands, Trying};
+use crate::desk::Desk;
 use crate::place::Opened;
+
+const OF_THE_ENVIRONMENT: &str = "${NAME}";
 
 #[derive(Clone, PartialEq)]
 pub struct ServerFormProps {
@@ -11,16 +34,397 @@ pub struct ServerFormProps {
   pub server: Option<String>,
 }
 
-pub struct ServerForm;
+pub struct ServerForm {
+  desk: Desk,
+  form: Arc<Form>,
+  trying: Arc<Trying>,
+  edits: Option<String>,
+  told: Signal<Vec<At>>,
+  wrong: Signal<Vec<Wrong>>,
+  shows_more: Signal<bool>,
+  led: AtomicUsize,
+  on_secret: Arc<dyn Fn(Press) + Send + Sync>,
+  _checks: Effect,
+}
 
 impl Component for ServerForm {
   type Props = ServerFormProps;
 
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    let ServerFormProps { opened, server } = ctx.props::<ServerFormProps>().clone();
+    let settings = desk.known.settings().clone();
+    let server = server.and_then(|name| settings.with_untracked(|settings| settings.server(&name).cloned()));
+    let focus = ctx.focus_handle();
+    let on_removed: Arc<dyn Fn() + Send + Sync> = Arc::new(move || focus.focus_onward());
+    let form = Arc::new(Form::begin(server.as_ref(), &Words::of(ctx), &on_removed));
+    let edits = server.as_ref().map(|server| server.name.clone());
+    let trying = Trying::new(desk.clone(), opened, form.clone(), server);
+    let (told, wrong) = (Signal::new(Vec::new()), Signal::new(Vec::new()));
+    // Not a memo: that follows only what its first run has read, and headers come later.
+    let checks = {
+      let (form, trying) = (form.clone(), trying.clone());
+      let (told, wrong) = (told.clone(), wrong.clone());
+      Effect::new(move || {
+        let saved = trying.saved.get();
+        let read = form.read(&settings.get(), saved.as_deref());
+        let told = told.get();
+        let mut all = read.err().unwrap_or_default();
+        all.retain(|wrong| wrong.fault.is_told_at_once() || told.contains(&wrong.at));
+        for failure in &*trying.failures.get() {
+          if form.text_at(&failure.wrong.at) == failure.text {
+            all.push(failure.wrong.clone());
+          }
+        }
+        set(&wrong, all);
+      })
+    };
+    Self {
+      desk,
+      on_secret: Arc::new(form.client_secret.turns()),
+      form,
+      trying,
+      edits,
+      told,
+      wrong,
+      shows_more: Signal::new(false),
+      led: AtomicUsize::new(0),
+      _checks: checks,
+    }
   }
 
-  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new().id("server-form")
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let opened = ctx.props::<ServerFormProps>().opened.clone();
+    let words = Words::of(ctx);
+    let stands = self.trying.stands.get();
+    let shown = Shown {
+      wrong: self.wrong.get(),
+      is_busy: stands.is_busy(),
+      words: words.clone(),
+    };
+    self.leads(ctx, &shown.wrong);
+    let send = self.sends();
+    opened.on_enter(send.clone());
+    let title = match &self.edits {
+      Some(name) => words.t_args("server_form.edit", [("name", written_out(name))]),
+      None => words.t("server_form.add"),
+    };
+    let form = &self.form;
+    let own = match form.runs.get() {
+      Runs::OnTheWeb => self.on_the_web(&shown),
+      Runs::Here => self.here(&shown),
+    };
+    let runs = self.runs(ctx, &shown);
+    dialog(ctx, &opened, &title)
+      .id("server-form")
+      .child(shown.line(
+        At::Name,
+        &form.places.name,
+        &words.t("common.name"),
+        &form.name,
+        None,
+        |name| name.id("server-name"),
+      ))
+      .child(runs)
+      .children(own)
+      .children(self.options(&shown))
+      .children(self.says(&shown, stands))
+      .footer(buttons([
+        self.leaves(&opened, stands, &words),
+        self.goes_on(stands, &words).on_click(move |_| send()),
+      ]))
   }
+
+  fn on_unmounted(&self) {
+    self.trying.give_up();
+  }
+}
+
+impl ServerForm {
+  fn sends(&self) -> impl Fn() + Clone + Send + Sync + use<> {
+    let (desk, form, trying) = (self.desk.clone(), self.form.clone(), self.trying.clone());
+    let (told, shows_more) = (self.told.clone(), self.shows_more.clone());
+    let edits = self.edits.is_some();
+    move || {
+      let stands = trying.stands.get_untracked();
+      if stands.is_busy() {
+        return;
+      }
+      let settings = desk.known.settings().get_untracked();
+      let saved = trying.saved.get_untracked();
+      match form.read(&settings, saved.as_deref()) {
+        Err(wrong) => {
+          if wrong.iter().any(|wrong| wrong.at.is_more()) {
+            set(&shows_more, true);
+          }
+          told.set(wrong.into_iter().map(|wrong| wrong.at).collect());
+          trying.lead();
+        }
+        Ok(read) => {
+          told.set(Vec::new());
+          let is_same = read.typed.is_empty() && saved.as_deref() == Some(&read.server);
+          match edits && is_same && stands == Stands::Begun {
+            true => trying.ends(),
+            false => trying.send(read),
+          }
+        }
+      }
+    }
+  }
+
+  fn leads(&self, ctx: &mut Ctx, wrong: &[Wrong]) {
+    let leads = self.trying.leads.get();
+    if self.led.swap(leads, Ordering::Relaxed) == leads {
+      return;
+    }
+    let Some(at) = wrong.first().map(|wrong| &wrong.at) else {
+      return;
+    };
+    if let Some(place) = self.form.place_of(at) {
+      ctx.scroll_into_view(&place);
+      if !matches!(at, At::ValueOf(_) | At::Nowhere) {
+        ctx.focus(&place);
+      }
+    }
+  }
+
+  fn runs(&self, ctx: &mut Ctx, shown: &Shown) -> Element {
+    let words = &shown.words;
+    let label = words.t("server_form.runs");
+    let places = [
+      (Runs::OnTheWeb, words.t("server_form.on_the_web")),
+      (Runs::Here, words.t("server_form.here")),
+    ];
+    let runs = self.form.runs.clone();
+    let is_busy = shown.is_busy;
+    let on_change = move |chosen: &Runs| {
+      if !is_busy {
+        set(&runs, *chosen);
+      }
+    };
+    let control = segments(ctx, &label, self.form.runs.get(), places, on_change, |places| {
+      places.id("server-runs")
+    });
+    field(&label, control).into()
+  }
+
+  fn on_the_web(&self, shown: &Shown) -> Vec<Element> {
+    let (form, words) = (&self.form, &shown.words);
+    let note = match self.edits {
+      Some(_) => words.t("server_form.address_note_edit"),
+      None => words.t("server_form.address_note"),
+    };
+    let label = words.t("server_form.address");
+    let address = shown.line(
+      At::Address,
+      &form.places.address,
+      &label,
+      &form.address,
+      Some(&note),
+      |address| address.state(CODE, true).id("server-address"),
+    );
+    vec![address, self.pairs(shown)]
+  }
+
+  fn here(&self, shown: &Shown) -> Vec<Element> {
+    let (form, words) = (&self.form, &shown.words);
+    let (label, note) = (words.t("server_form.command"), words.t("server_form.command_note"));
+    let command = shown.line(
+      At::Command,
+      &form.places.command,
+      &label,
+      &form.command,
+      Some(&note),
+      |command| command.state(CODE, true).id("server-command"),
+    );
+    let (label, note) = (words.t("server_form.folder"), words.t("server_form.folder_note"));
+    let hint = words.t("server_form.folder_hint");
+    let folder = shown.line(
+      At::Folder,
+      &form.places.folder,
+      &label,
+      &form.folder,
+      Some(&note),
+      |folder| folder.placeholder(&hint).id("server-folder"),
+    );
+    vec![command, folder, self.pairs(shown)]
+  }
+
+  fn pairs(&self, shown: &Shown) -> Element {
+    let words = &shown.words;
+    let pairs = self.form.pairs();
+    let (id, label, add) = match pairs.pair {
+      Pair::Header => (
+        "headers",
+        words.t("server_form.headers"),
+        words.t("server_form.add_header"),
+      ),
+      Pair::Variable => (
+        "variables",
+        words.t("server_form.variables"),
+        words.t("server_form.add_variable"),
+      ),
+    };
+    let adds = pairs.clone();
+    let all = pairs.all.get();
+    let list = name_value::Pairs {
+      id: id.into(),
+      label,
+      add,
+      note: words.t_args("server_form.lock_note", [("example", OF_THE_ENVIRONMENT)]),
+      pairs: all.iter().map(|one| shown.pair(pairs.pair, one)).collect(),
+      is_busy: shown.is_busy,
+      on_add: Arc::new(move || adds.add()),
+    };
+    Column::new().key(id).child(list).into()
+  }
+
+  fn options(&self, shown: &Shown) -> Vec<Element> {
+    let (form, words) = (&self.form, &shown.words);
+    let runs = form.runs.get();
+    let behind = match runs {
+      Runs::OnTheWeb => words.t("server_form.more_on_the_web"),
+      Runs::Here => words.t("server_form.more_here"),
+    };
+    let is_open = self.shows_more.get();
+    let turns = self.shows_more.clone();
+    let label = words.t("server_form.more");
+    let mut options = vec![more("server-more", &label, &behind, is_open, move || {
+      turns.set(!is_open);
+    })];
+    if !is_open {
+      return options;
+    }
+    if runs == Runs::OnTheWeb {
+      let label = words.t("server_form.client_id");
+      let id = shown.line(
+        At::ClientId,
+        &form.places.client_id,
+        &label,
+        &form.client_id,
+        None,
+        |id| id.state(CODE, true).id("server-client-id"),
+      );
+      let secret = Secret {
+        id: "client-secret".into(),
+        label: words.t("server_form.client_secret"),
+        typed: form.client_secret.typed.clone(),
+        is_saved: form.client_secret.value.get() == Value::Saved,
+        wrong: shown.says(&At::ClientSecret),
+        is_busy: shown.is_busy,
+        on_press: self.on_secret.clone(),
+      };
+      let client = Row::new()
+        .key("client")
+        .spacing(Space::Lg)
+        .child(half(id))
+        .child(half(placed("client-secret", &form.places.client_secret, secret)));
+      let label = words.t("server_form.scopes");
+      let scopes = line(&label, &form.scopes, shown.is_busy)
+        .state(CODE, true)
+        .id("server-scopes");
+      let scopes = field(&label, scopes).description(&words.t("server_form.scopes_note"));
+      options.push(client.into());
+      options.push(Column::new().key("scopes").child(scopes).into());
+    }
+    let label = words.t("server_form.time");
+    options.push(
+      shown.line(At::Time, &form.places.time, &label, &form.time.text, None, |time| {
+        time.id("server-time")
+      }),
+    );
+    options
+  }
+
+  fn says(&self, shown: &Shown, stands: Stands) -> Option<Element> {
+    if let Some(refusal) = shown.says(&At::Nowhere) {
+      return Some(placed("nowhere", &self.form.places.nowhere, refused(&refusal)));
+    }
+    let server = self.trying.saved.get();
+    let server = server.filter(|_| self.edits.is_some() && stands == Stands::Failed)?;
+    let name = written_out(&server.name);
+    let stays = shown.words.t_args("server_form.stays", [("name", name)]);
+    Some(Column::new().key("stays").id("server-stays").child(says(&stays)).into())
+  }
+
+  fn leaves(&self, opened: &Opened, stands: Stands, words: &Words) -> Button {
+    // What was changed stays so, and there is nothing left to cancel.
+    let label = match self.edits.is_some() && stands == Stands::Failed {
+      true => words.t("common.close"),
+      false => words.t("common.cancel"),
+    };
+    let (desk, opened) = (self.desk.clone(), opened.clone());
+    quiet(&label)
+      .id("server-cancel")
+      .on_click(move |_| desk.dialogs.close(&opened))
+  }
+
+  fn goes_on(&self, stands: Stands, words: &Words) -> Button {
+    let begins = || match self.edits {
+      Some(_) => words.t("server_form.save"),
+      None => words.t("server_form.add"),
+    };
+    let button = match stands {
+      Stands::Begun => main(&begins()),
+      Stands::Saving => main(&begins()).loading(true),
+      Stands::Connecting => working(main(&words.t("server_form.connecting"))),
+      Stands::Failed => main(&words.t("common.try_again")),
+    };
+    button.id("server-save")
+  }
+}
+
+struct Shown {
+  wrong: Vec<Wrong>,
+  is_busy: bool,
+  words: Words,
+}
+
+impl Shown {
+  fn says(&self, at: &At) -> Option<String> {
+    let wrong = self.wrong.iter().find(|wrong| wrong.at == *at)?;
+    Some(wrong.fault.says(&self.words).to_string())
+  }
+
+  fn line(
+    &self,
+    at: At,
+    place: &ElementRef,
+    label: &str,
+    text: &Signal<String>,
+    note: Option<&str>,
+    sets: impl FnOnce(Input) -> Input,
+  ) -> Element {
+    let field = field(label, sets(line(label, text, self.is_busy)));
+    let field = match (self.says(&at), note) {
+      (Some(why), _) => field.error(&why),
+      (None, Some(note)) => field.description(note),
+      (None, None) => field,
+    };
+    placed(&format!("{at:?}"), place, field)
+  }
+
+  fn pair(&self, pair: Pair, one: &One) -> Element {
+    let row = NameAndValue {
+      id: one.id.clone(),
+      pair,
+      name: one.name.clone(),
+      typed: one.locked.typed.clone(),
+      value: one.locked.value.get(),
+      wrong_name: self.says(&At::NameOf(one.id.clone())),
+      wrong_value: self.says(&At::ValueOf(one.id.clone())),
+      is_busy: self.is_busy,
+      takes_focus: one.is_new,
+      on_press: one.on_press.clone(),
+    };
+    placed(&one.id, &one.place, row)
+  }
+}
+
+fn placed(key: &str, place: &ElementRef, what: impl Into<Element>) -> Element {
+  Column::new().key(key).ref_element(place.clone()).child(what).into()
+}
+
+fn half(what: Element) -> Column {
+  Column::new().flex_full(1.0, 1.0, Some(0.0)).child(what)
 }
