@@ -1,4 +1,5 @@
 {
+  "about_another_chat": "About “{{chat}}”: {{why}}",
   "delete": {
     "agent_stops": "The agent in it is stopped, and all that was said is gone for good. The files it changed stay as they are.",
     "all_is_gone": "All that was said in it is gone for good. The files it changed stay as they are.",

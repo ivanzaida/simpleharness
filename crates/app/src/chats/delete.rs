@@ -3,7 +3,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseEvent;
-use lurq::core::Memo;
+use lurq::core::{Memo, Ref};
 use lurq::node::Element;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Shown};
@@ -14,7 +14,7 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::rows::{Entry, Mark, card, row};
 use simpleharness_ui::words;
 
-use super::menu::listed;
+use super::menu::{Elsewhere, busy, listed};
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::Busy;
@@ -30,6 +30,7 @@ pub struct DeleteChat {
   desk: Desk,
   shown: Memo<Option<Arc<Shown>>>,
   errand: Errand,
+  before: Ref<Option<Arc<Shown>>>,
 }
 
 impl Component for DeleteChat {
@@ -53,14 +54,21 @@ impl Component for DeleteChat {
       desk,
       shown,
       errand: Errand::default(),
+      before: ctx.create_ref(None),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let DeleteChatProps { opened, chat } = ctx.props::<DeleteChatProps>().clone();
     let words = Words::of(ctx);
-    let shown = self.shown.get();
-    let what_goes = match shown.as_deref().and_then(Busy::of) {
+    let (is_deleting, is_away) = (self.errand.is_busy(), self.desk.known.is_away());
+    // What runs in it is stopped before the runner answers, and the question would change under the eyes of the person.
+    let shown = match is_deleting {
+      true => self.before.get(),
+      false => self.shown.get(),
+    };
+    let busy = shown.as_deref().and_then(|shown| busy(&self.desk.known, shown));
+    let what_goes = match busy {
       None => words.t("search.delete.all_is_gone"),
       Some(Busy::Waits | Busy::Works) => words.t("search.delete.agent_stops"),
       Some(Busy::Runs(commands)) => {
@@ -68,12 +76,13 @@ impl Component for DeleteChat {
         words.t_count("search.delete.command_stops", commands)
       }
     };
-    let chat_row = shown.map(|shown| card().child(self.row(&shown)));
-    let is_refused = self.errand.refused().map(|refusal| refused(&refusal.sentence));
+    let chat_row = shown.as_deref().map(|shown| card().child(self.row(shown, busy)));
+    let is_refused = self.errand.refused().map(|refusal| refused(&refusal.told.sentence));
     let delete = quiet(&words.t("common.delete"))
       .id("delete")
-      .loading(self.errand.is_busy())
-      .on_click(self.deletes(chat, opened.clone()));
+      .loading(is_deleting)
+      .disabled(is_away)
+      .on_click(self.deletes(chat, shown, opened.clone(), words.clone()));
     let cancel = {
       let (dialogs, opened) = (self.desk.dialogs.clone(), opened.clone());
       move || dialogs.close(&opened)
@@ -91,11 +100,11 @@ impl Component for DeleteChat {
 }
 
 impl DeleteChat {
-  fn row(&self, shown: &Shown) -> Entry {
+  fn row(&self, shown: &Shown, busy: Option<Busy>) -> Entry {
     let chat = &shown.chat;
     let project = written_out(words::split_path(&chat.project).0);
     let row = row(words::chat_name(chat)).detail(project);
-    let Some(busy) = Busy::of(shown) else {
+    let Some(busy) = busy else {
       return row.note(words::ago(chat.changed, self.desk.clock.by_the_minute()));
     };
     match busy {
@@ -105,12 +114,24 @@ impl DeleteChat {
     }
   }
 
-  fn deletes(&self, chat: ChatId, opened: Opened) -> impl Fn(MouseEvent) + Send + Sync + 'static {
-    let (desk, errand) = (self.desk.clone(), self.errand.clone());
+  fn deletes(
+    &self,
+    chat: ChatId,
+    shown: Option<Arc<Shown>>,
+    opened: Opened,
+    words: Words,
+  ) -> impl Fn(MouseEvent) + Send + Sync + 'static {
+    let (desk, errand, before) = (self.desk.clone(), self.errand.clone(), self.before.clone());
     move |_| {
-      let (places, dialogs, opened) = (desk.places.clone(), desk.dialogs.clone(), opened.clone());
-      errand.ask(&desk, Ask::Delete(chat), move |_| {
-        dialogs.close(&opened);
+      before.set(shown.clone());
+      let elsewhere = Elsewhere::of(&desk, &words, chat);
+      let (places, dialogs, asks) = (desk.places.clone(), desk.dialogs.clone(), opened.clone());
+      let is_seen = {
+        let (all, opened) = (desk.dialogs.all().clone(), opened.clone());
+        move || all.with_untracked(|all| all.contains(&opened))
+      };
+      elsewhere.ask(&errand, Ask::Delete(chat), is_seen, move || {
+        dialogs.close(&asks);
         places.forget(|place| *place == Place::Chat(chat));
       });
     }

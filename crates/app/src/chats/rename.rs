@@ -1,5 +1,5 @@
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::mem;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use lurq::app::component::Component;
@@ -14,7 +14,7 @@ use simpleharness_ui::controls::Rename;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::{signals, words};
 
-use super::menu::listed;
+use super::menu::{Elsewhere, listed};
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::Known;
@@ -52,6 +52,7 @@ struct Naming {
   save: Arc<dyn Fn(String) + Send + Sync>,
   cancel: Arc<dyn Fn() + Send + Sync>,
   end: End,
+  elsewhere: Elsewhere,
 }
 
 impl Component for Naming {
@@ -65,20 +66,33 @@ impl Component for Naming {
       places: desk.places.clone(),
       renaming,
       field: field.clone(),
-      is_over: Arc::default(),
+      stand: Arc::default(),
     };
+    let elsewhere = Elsewhere::of(&desk, &Words::of(ctx), renaming.chat);
     let name = name_of(&desk.known, renaming.chat).unwrap_or_default();
     let save: Arc<dyn Fn(String) + Send + Sync> = {
       let (errand, end, before) = (errand.clone(), end.clone(), name.clone());
+      let elsewhere = elsewhere.clone();
       Arc::new(move |title| {
-        let is_done = renames(&desk, renaming.chat, before.clone(), title);
+        end.forgets_the_refusal();
+        let renamed = renames(&desk, renaming.chat, before.clone(), title);
+        let (field, elsewhere) = (end.clone(), elsewhere.clone());
+        let is_done = async move {
+          let is_done = renamed.await;
+          if let Err(refusal) = &is_done
+            && !field.takes(refusal)
+          {
+            elsewhere.says(refusal.clone());
+          }
+          is_done
+        };
         let end = end.clone();
-        errand.run(&desk, is_done, move |()| end.comes());
+        errand.run(&desk, is_done, move |()| drop(end.comes()));
       })
     };
     let cancel: Arc<dyn Fn() + Send + Sync> = {
       let end = end.clone();
-      Arc::new(move || end.comes())
+      Arc::new(move || drop(end.comes()))
     };
     Self {
       errand,
@@ -87,6 +101,7 @@ impl Component for Naming {
       save,
       cancel,
       end,
+      elsewhere,
     }
   }
 
@@ -95,7 +110,7 @@ impl Component for Naming {
       NamedAt::TitleBar => IN_TITLE_BAR,
       NamedAt::Sidebar => IN_SIDEBAR,
     };
-    let refused = self.errand.refused().map(|refusal| refusal.sentence.into());
+    let refused = self.errand.refused().map(|refusal| refusal.told.sentence.into());
     let rename = Rename {
       id: "chat-name".into(),
       label: Words::of(ctx).t("search.name_of_the_chat"),
@@ -114,7 +129,10 @@ impl Component for Naming {
   }
 
   fn on_unmounted(&self) {
-    self.end.comes();
+    // A press on another chat leaves the field as it goes down. What is refused before it comes up nobody has read.
+    if let Some(refusal) = self.end.comes() {
+      self.elsewhere.says(refusal);
+    }
   }
 }
 
@@ -124,14 +142,46 @@ struct End {
   places: Places,
   renaming: Renaming,
   field: ElementRef,
-  is_over: Arc<AtomicBool>,
+  stand: Arc<Mutex<Stand>>,
+}
+
+#[derive(Default)]
+enum Stand {
+  #[default]
+  Open,
+  Refused(Refusal),
+  Over,
 }
 
 impl End {
-  fn comes(&self) {
-    if self.is_over.swap(true, Ordering::Relaxed) {
-      return;
+  fn stand(&self) -> MutexGuard<'_, Stand> {
+    self.stand.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
+  fn forgets_the_refusal(&self) {
+    let mut stand = self.stand();
+    if matches!(*stand, Stand::Refused(_)) {
+      *stand = Stand::Open;
     }
+  }
+
+  /// `false` if the field is gone.
+  fn takes(&self, refusal: &Refusal) -> bool {
+    let mut stand = self.stand();
+    if matches!(*stand, Stand::Over) {
+      return false;
+    }
+    *stand = Stand::Refused(refusal.clone());
+    true
+  }
+
+  fn comes(&self) -> Option<Refusal> {
+    let before = mem::replace(&mut *self.stand(), Stand::Over);
+    let refused = match before {
+      Stand::Open => None,
+      Stand::Refused(refusal) => Some(refusal),
+      Stand::Over => return None,
+    };
     let has_focus = self.field.focus_visible_within_signal().get_untracked();
     let named = self.places.renaming();
     if named.get_untracked() == Some(self.renaming) {
@@ -140,6 +190,7 @@ impl End {
     if has_focus {
       self.places.to_message_box();
     }
+    refused
   }
 }
 
