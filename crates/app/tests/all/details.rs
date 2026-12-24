@@ -570,9 +570,11 @@ fn details_ask_for_instructions_after_the_message_that_is_on_its_way() {
     chat.draft.text.set("Fix the footer.".to_owned());
     chat.send();
     screen.settle();
-    screen.click("add-instructions");
-    screen.settle();
-    assert_eq!(chat.draft.text.get_untracked(), "Fix the footer.");
+    for _ in 0..2 {
+      screen.click("add-instructions");
+      screen.settle();
+      assert_eq!(chat.draft.text.get_untracked(), "Fix the footer.");
+    }
     held.go();
     let expected = match is_taken {
       true => REQUEST.to_owned(),
