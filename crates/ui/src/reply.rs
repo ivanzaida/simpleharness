@@ -6,6 +6,7 @@ mod written;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use lurq::app::App;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::theme::{MarkdownInlineStyle, MarkdownLinkState};
@@ -45,6 +46,7 @@ impl From<Reply> for Element {
 }
 
 struct ReplyText {
+  app: App,
   pieces: Mutex<Pieces<MarkdownProps>>,
   /// What the links ask, for they are not made again with a new one.
   on_press: Arc<Mutex<OnPress>>,
@@ -55,6 +57,7 @@ impl Component for ReplyText {
 
   fn create(ctx: &mut Ctx) -> Self {
     Self {
+      app: ctx.app_ref().clone(),
       pieces: Mutex::default(),
       on_press: Arc::new(Mutex::new(ctx.props::<Reply>().on_press.clone())),
     }
@@ -84,10 +87,10 @@ impl Component for ReplyText {
 
 impl ReplyText {
   fn document(&self, id: &Arc<str>, written: &Written) -> MarkdownProps {
-    let on_press = self.on_press.clone();
+    let (app, on_press) = (self.app.clone(), self.on_press.clone());
     MarkdownProps::new(&*written.source)
       .selectable(true)
-      .link_presentation(presented)
+      .link_presentation(move |link| presented(link, &app))
       .on_link_select(move |link| {
         if let Some(pressed) = leads_to(link.destination()) {
           let on_press = lock(&on_press).clone();
@@ -98,9 +101,9 @@ impl ReplyText {
   }
 }
 
-fn presented(link: &MarkdownLink) -> MarkdownLinkPresentation {
+fn presented(link: &MarkdownLink, app: &App) -> MarkdownLinkPresentation {
   let address = link.destination();
-  let link = MarkdownLinkPresentation::link().tooltip(shown(address));
+  let link = MarkdownLinkPresentation::link().tooltip(shown(address, app));
   match leads_to(address) {
     Some(_) => link.style(text::link()),
     None => link
