@@ -127,6 +127,10 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
     },
     What::Withdrawn { question },
     What::Ended(Ended::Interrupted),
+    What::GoesOnFrom {
+      chat: 3,
+      title: "Last CSV row missing".into(),
+    },
   ];
   for what in kinds {
     let entry = entry(what);
