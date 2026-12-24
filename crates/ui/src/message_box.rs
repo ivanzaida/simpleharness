@@ -602,7 +602,7 @@ impl Component for Go {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Goes { message, field } = ctx.props::<Goes>().clone();
-    let has_something = self.has_words.get() || !message.pictures.is_empty();
+    let has_something = !message.pictures.is_empty() || self.has_words.get();
     let last = match message.agent_works {
       true if !has_something => Last::Stop,
       false if message.is_locked() => Last::TakeBack,
@@ -612,7 +612,7 @@ impl Component for Go {
     let stops_beside = message.agent_works && sends;
     let has_turned = self.was_square.swap(!sends, Ordering::Relaxed) == sends;
     if has_turned {
-      self.turns(sends);
+      self.turns(sends, message.agent_works);
     }
     // An Enter that is meant for the square must not send. And lurq takes the focus from what is dimmed.
     if has_turned && sends && has_focus(&self.button) {
@@ -679,13 +679,15 @@ fn with_a_square(button: Button, shade: Shade) -> Button {
 }
 
 impl Go {
-  fn turns(&self, sends: bool) {
+  fn turns(&self, sends: bool, agent_works: bool) {
     let is_square_pressed = self.is_square_pressed.swap(false, Ordering::Relaxed);
     self.after_a_press.cancel();
     self.after_its_end.cancel();
     match is_square_pressed {
       _ if !sends => {}
       true => self.after_a_press.start(),
+      // Somebody has begun to write, so nobody aims at the Stop that was here.
+      false if agent_works => {}
       false => self.after_its_end.start(),
     }
   }
