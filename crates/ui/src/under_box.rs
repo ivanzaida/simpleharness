@@ -26,7 +26,7 @@ const ALL: Dimension = Dimension::Pct(100.0);
 /// Two of it are what the narrowest row has for its names.
 const LEAST_OF_A_LONG_NAME: f32 = 116.0;
 
-const MODES: f32 = 372.0;
+pub const MODES: f32 = 372.0;
 const SERVERS: f32 = 284.0;
 
 /// The menus stand beside the row, with whoever shows it. What has none cannot be chosen, and has no arrow.
