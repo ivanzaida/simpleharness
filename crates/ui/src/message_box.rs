@@ -72,7 +72,6 @@ pub enum Press {
   /// Folders and what is no picture as well.
   Files(Vec<PathBuf>),
   StopsEditing,
-  /// What stands behind an `@`, each time that it is another, and `None` once nobody looks for a file any more.
   LooksFor(Option<Arc<str>>),
 }
 
@@ -90,7 +89,7 @@ pub struct MessageBox {
   pub focus: Signal<u64>,
   /// Without a project there is no file to name.
   pub names_files: bool,
-  /// What was found for the last [`Press::LooksFor`], and `None` until something was. Made once, as `on_press`.
+  /// Made once, as `on_press`.
   pub names: Signal<Option<Names>>,
   /// What it reads renders it alone. Made once, in `create`, as `on_press`: a new one in each `render` would render the box each
   /// time.
@@ -128,6 +127,10 @@ impl MessageBox {
 
   fn is_locked(&self) -> bool {
     self.state == State::OnItsWay
+  }
+
+  fn can_name_files(&self) -> bool {
+    self.names_files && !self.is_locked()
   }
 
   fn above_content(&self) -> f32 {
@@ -221,7 +224,7 @@ impl Component for Whole {
       .child(self.words(ctx, &message, &name))
       .child(self.controls(ctx, &message))
       .child(Element::component_keyed::<Asked>(message.focus.id().to_string(), asks))
-      .child(self.naming.menu(&message.text));
+      .with_children(message.can_name_files().then(|| self.naming.menu(&message.text)));
     match self.has_drops_around {
       true => whole,
       false => self.drops.on(whole),
@@ -336,7 +339,8 @@ impl Whole {
       color: look.palette_color(shade),
       ..look.typography_style(Type::Body.wrapped())
     };
-    let (edited, moved, names_files) = (self.naming.clone(), self.naming.clone(), message.names_files);
+    let (edited, moved, left) = (self.naming.clone(), self.naming.clone(), self.naming.clone());
+    let can_name_files = message.can_name_files();
     let field = TextInput::new(message.text.clone())
       .multiline()
       .rows(1, MOST_LINES)
@@ -354,11 +358,12 @@ impl Whole {
       .on_input(move |event: TextInputEvent| {
         if is_locked || is_other_enter(&event.keyboard) {
           event.prevent_default();
-        } else if names_files {
+        } else if can_name_files {
           edited.hears_edit(&event);
         }
       })
-      .on_caret(move |caret: &CaretInfo| moved.hears_caret(caret));
+      .on_caret(move |caret: &CaretInfo| moved.hears_caret(caret))
+      .on_blur(move || left.ends());
     let field = match is_locked {
       true => field,
       false => field.tokens_with(names_in_blue),

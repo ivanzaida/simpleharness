@@ -32,15 +32,13 @@ pub(super) struct Naming {
 struct Looks {
   goes_on: Option<GoesOn>,
   text: Option<Signal<String>>,
-  /// Esc closes the menu until another `@` is typed.
   is_dismissed: bool,
 }
 
 struct GoesOn {
   word: Word,
   is_shown: bool,
-  /// Enter came before the answer to the last letters.
-  takes_first: bool,
+  enter_waits: bool,
 }
 
 impl PartialEq for Naming {
@@ -124,7 +122,11 @@ impl Naming {
   fn looks_for(&self, word: Option<Word>, begins: bool) {
     let mut looks = self.looks();
     let before = looks.goes_on.as_ref();
-    let same = before.filter(|before| word.as_ref().is_some_and(|word| word.at.start == before.word.at.start));
+    let same = before.filter(|before| {
+      word
+        .as_ref()
+        .is_some_and(|word| word.with_sign.start == before.word.with_sign.start)
+    });
     let Some(word) = word.filter(|_| begins || same.is_some()) else {
       drop(looks);
       return self.ends();
@@ -133,7 +135,7 @@ impl Naming {
     let letters = word.letters.as_str().into();
     looks.goes_on = Some(GoesOn {
       is_shown: before.is_some_and(|before| before.is_shown),
-      takes_first: is_asked && before.is_some_and(|before| before.takes_first),
+      enter_waits: is_asked && before.is_some_and(|before| before.enter_waits),
       word,
     });
     drop(looks);
@@ -150,22 +152,23 @@ impl Naming {
     // While more is read, nothing found means nothing yet.
     let is_shown = names.is_some_and(|names| !names.files.is_empty() || !names.is_reading);
     let was_shown = std::mem::replace(&mut goes_on.is_shown, is_shown);
-    let takes_first = goes_on.takes_first && names.is_some_and(|names| *names.letters == *goes_on.word.letters);
+    let takes_first = goes_on.enter_waits && names.is_some_and(|names| *names.letters == *goes_on.word.letters);
     drop(looks);
     match names.and_then(|names| names.files.first()) {
       Some(first) if takes_first => self.takes(first),
       _ if !is_shown => self.handle.close(),
-      _ if !was_shown => self.handle.open(),
-      _ => {}
+      _ if was_shown => {}
+      // Opened in the same moment, it has not taken the focus yet, and this one would close it.
+      _ if self.handle.is_another_open() => self.ends(),
+      _ => self.handle.open(),
     }
   }
 
   pub fn hears_key(&self, event: &KeyboardEvent) {
     let is_plain = !(event.shift || event.ctrl || event.alt || event.meta);
     let is_free = !event.composing && !event.default_prevented();
-    let is_in_field = || self.keys.field().focus_signal().get_untracked();
     let shown = self.looks().goes_on.as_ref().map(|goes_on| goes_on.is_shown);
-    let Some(is_shown) = shown.filter(|_| is_plain && is_free && is_in_field()) else {
+    let Some(is_shown) = shown.filter(|_| is_plain && is_free) else {
       return;
     };
     match &*event.key {
@@ -192,7 +195,7 @@ impl Naming {
       let mut looks = self.looks();
       let Some(goes_on) = &mut looks.goes_on else { return };
       if *names.letters != *goes_on.word.letters {
-        goes_on.takes_first = true;
+        goes_on.enter_waits = true;
         return;
       }
     }
@@ -209,18 +212,19 @@ impl Naming {
       return;
     };
     let text = text.get_untracked();
-    let Some(Word { at, .. }) = word_at(&text, selection.caret) else {
+    let Some(Word { with_sign, .. }) = word_at(&text, selection.caret) else {
       return;
     };
-    let has_space = text[at.end..].starts_with(' ');
-    if self.field.select(at.start, at.end + usize::from(has_space)).is_ok() {
+    let has_space = text[with_sign.end..].starts_with(' ');
+    let end = with_sign.end + usize::from(has_space);
+    if self.field.select(with_sign.start, end).is_ok() {
       let name = written(&named.path, named.is_folder);
       // An input method that still composes keeps the field to itself.
       let _ = self.field.replace_selection(&format!("{name} "));
     }
   }
 
-  fn ends(&self) {
+  pub fn ends(&self) {
     let was_looking = self.looks().goes_on.take().is_some();
     self.handle.close();
     if was_looking {
@@ -283,6 +287,8 @@ impl Component for Files {
 pub(super) fn names_in_blue(text: &str) -> InputTokens {
   let blue = InputTokenStyle::new(Shade::Link, Color::new(0, 0, 0, 0));
   let names = names_in(text).into_iter();
-  let names = names.map(|name| InputToken::new(name.at, blue.clone())).collect();
+  let names = names
+    .map(|name| InputToken::new(name.with_sign, blue.clone()))
+    .collect();
   InputTokens::new(text, names).expect("names follow one another, each within its line")
 }

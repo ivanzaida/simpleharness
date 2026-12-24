@@ -5,19 +5,17 @@ const QUOTE: char = '"';
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Name {
-  /// From the `@` on, quotes included.
-  pub at: Range<usize>,
+  pub with_sign: Range<usize>,
   pub path: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Word {
-  /// From the `@` on, quotes included.
-  pub at: Range<usize>,
+  pub with_sign: Range<usize>,
   pub letters: String,
 }
 
-/// The window cannot know which files there are, so what looks like a path is one: it has a slash or an ending, or is in quotes.
+/// The window cannot know which files there are, so what looks like a path is one.
 pub fn names_in(text: &str) -> Vec<Name> {
   let mut names = Vec::new();
   let mut from = 0;
@@ -25,7 +23,7 @@ pub fn names_in(text: &str) -> Vec<Name> {
     from = at + 1;
     let name = match quoted(text, at) {
       Some(Quoted::Closed(inside)) => Name {
-        at: at..inside.end + 1,
+        with_sign: at..inside.end + 1,
         path: text[inside].to_owned(),
       },
       Some(Quoted::Open) => continue,
@@ -35,22 +33,21 @@ pub fn names_in(text: &str) -> Vec<Name> {
           continue;
         }
         Name {
-          at: at..at + 1 + path.len(),
+          with_sign: at..at + 1 + path.len(),
           path: path.to_owned(),
         }
       }
     };
-    from = name.at.end;
+    from = name.with_sign.end;
     names.push(name);
   }
   names
 }
 
-/// With what stands behind the caret of it.
 pub fn word_at(text: &str, caret: usize) -> Option<Word> {
   let mut from = text.get(..caret)?.rfind('\n').map_or(0, |end| end + 1);
   let word = |at: usize, letters: Range<usize>, end: usize| Word {
-    at: at..end,
+    with_sign: at..end,
     letters: text[letters].to_owned(),
   };
   let mut open = None;
@@ -82,7 +79,6 @@ pub fn word_at(text: &str, caret: usize) -> Option<Word> {
   open
 }
 
-/// So that [`names_in`] finds it again as it is.
 pub fn written(path: &str, is_folder: bool) -> String {
   let mut path = path.to_owned();
   if is_folder && !path.ends_with(['/', '\\']) {
@@ -92,7 +88,7 @@ pub fn written(path: &str, is_folder: bool) -> String {
   let below_here = format!("{AT}./{path}");
   let is_found = |written: &str, path: &str| {
     let names = names_in(written);
-    matches!(&names[..], [name] if name.at == (0..written.len()) && name.path == path)
+    matches!(&names[..], [name] if name.with_sign == (0..written.len()) && name.path == path)
   };
   if is_found(&plain, &path) {
     plain

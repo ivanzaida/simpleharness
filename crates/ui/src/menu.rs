@@ -82,6 +82,10 @@ impl Handle {
     self.open.get()
   }
 
+  pub(crate) fn is_another_open(&self) -> bool {
+    !self.open.get_untracked() && self.keys.has_menu()
+  }
+
   pub fn was_closed_with_esc(&self) -> bool {
     self.with_esc.load(Ordering::Relaxed)
   }
@@ -272,7 +276,7 @@ impl Menu {
     self
   }
 
-  /// [`Self::keeps_focus`] for a field that is not in the menu. A press beside the menu closes it and goes on to what is there.
+  /// A press beside the menu closes it and goes on to what is there.
   pub fn leaves_focus(mut self, keys: &MenuKeys) -> Self {
     self.leaves_focus = true;
     self.keeps_focus(keys)

@@ -17,11 +17,9 @@ const LEAST_OF_A_FOLDER: f32 = 120.0;
 pub struct Names {
   pub letters: Arc<str>,
   pub files: Arc<[Named]>,
-  /// For the same letters there can still come others.
   pub is_reading: bool,
 }
 
-/// For the field of `keys`, which keeps the focus. It hangs above the element of `handle.button()`.
 pub fn file_menu(
   ctx: &mut Ctx,
   id: &str,
