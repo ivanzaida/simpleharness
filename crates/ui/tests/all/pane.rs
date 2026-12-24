@@ -6,7 +6,9 @@ use lurq::components::{Column, Row};
 use lurq::core::Signal;
 use simpleharness_link::changes::{How, Lines};
 use simpleharness_ui::code::{self, Stands};
-use simpleharness_ui::pane::{File, Heading, Helper, Item, List, Picked, Pin, Press, Task, pane};
+use simpleharness_ui::pane::{
+  File, Heading, Helper, Item, List, Pane, Picked, Pin, Press, Task, halves, nothing, pane,
+};
 use simpleharness_ui::screen::now;
 use simpleharness_ui::step::State;
 
@@ -648,4 +650,51 @@ fn pane_list_follows_a_command_by_the_minute() {
   rendered(&renders, &[]);
   screen.wait(Duration::from_secs(10));
   assert_eq!(says(&screen, "row-1"), "cargo run -- serve · Codex 4 min Stop");
+}
+
+#[test]
+fn pane_looks_the_same_if_a_component_brings_its_list() {
+  fn looks(draws: impl Fn(List<File>, Row) -> Pane + Send + Sync + 'static, ids: &[&str]) -> Vec<(f32, f32, f32, f32)> {
+    let items = files(14);
+    let mut screen = Screen::of((WIDE, 600), move |_| {
+      let below = Row::new().id("below").height(4000.0);
+      draws(list(items.clone(), Some("src/file1.rs".into())), below).into()
+    });
+    screen.click("more-row");
+    screen.settle();
+    let mut painted: Vec<_> = screen
+      .painted()
+      .iter()
+      .map(|quad| (quad.x, quad.y, quad.width, quad.height))
+      .collect();
+    painted.extend(ids.iter().map(|id| {
+      let bounds = screen.bounds(id);
+      (bounds.x, bounds.y, bounds.width, bounds.height)
+    }));
+    painted
+  }
+  let top = || pane(heading(Arc::new(|_| {})));
+  let ids = ["close-changes", "row-src/file1.rs", "more-row", "below"];
+  assert_eq!(
+    looks(move |list, below| top().holds(halves(list, Some(below.into()))), &ids),
+    looks(move |list, below| top().list(list).below(below), &ids)
+  );
+  assert_eq!(
+    looks(move |list, _| top().holds(halves(list, None)), &ids[..3]),
+    looks(move |list, _| top().list(list), &ids[..3])
+  );
+}
+
+#[test]
+fn pane_says_what_is_there_in_place_of_a_file() {
+  let name = "departures_and_arrivals_".repeat(10);
+  let mut screen = Screen::of((300, 400), move |_| {
+    let says = nothing(&format!("{name}.sqlite is as it was again"));
+    pane(heading(Arc::new(|_| {})))
+      .below(Column::new().id("says").child(says))
+      .into()
+  });
+  assert!(screen.shows("as it was again"));
+  let out = screen.sticks_out_of("says");
+  assert!(out.is_empty(), "{out:#?}");
 }
