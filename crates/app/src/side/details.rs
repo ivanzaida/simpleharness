@@ -138,7 +138,7 @@ fn does(desk: &Desk, words: &Words, chat: &OpenChat, press: Press, at: &ElementR
       environment::asks_for_instructions(desk, chat, words.t("details.request_for_instructions"));
     }
     Press::Changes => opens(Pane::Changes { file: None }),
-    Press::Usage => desk.places.go(Place::Settings(Page::Agents)),
+    Press::Usage => desk.places.go(Place::Settings(Page::Usage)),
     Press::Helpers => opens(Pane::Helpers { helper: None }),
     Press::Helper(number) => opens(Pane::Helpers { helper: Some(number) }),
     Press::Tasks => opens(Pane::Tasks { task: None }),
