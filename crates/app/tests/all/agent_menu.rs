@@ -208,7 +208,6 @@ fn refusal(kind: FailureKind, sentence: &str) -> Refusal {
   }
 }
 
-/// An API whose list is empty, which is how the runner says that it gives none.
 fn gateway(world: &mut World) {
   let api = AgentKind::Api {
     name: "Northwind gateway".to_owned(),
@@ -223,6 +222,7 @@ fn gateway(world: &mut World) {
     model: Some("mistral-medium-3.5".to_owned()),
     effort: None,
   });
+  // So the runner says that an API lists none.
   world.models.insert(GATEWAY.to_owned(), Ok(Vec::new()));
 }
 
@@ -523,6 +523,36 @@ fn agent_menu_finds_every_model_of_every_account() {
   key(&mut screen, "Enter");
   assert_eq!(goes_with(&screen), Some(with(CLAUDE, "claude-opus-5-5", Some("high"))));
   assert!(!screen.is_there("agent-menu"));
+}
+
+#[test]
+fn agent_menu_finds_the_names_that_stand_in_no_list() {
+  let stage = Stage::drawn();
+  stage.change(gateway);
+  let mut screen = begun(&stage);
+  goes_on(&mut screen, with(CLAUDE, "claude-next", None));
+  let typed = [(GATEWAY.to_owned(), vec!["qwen3-coder:480b".to_owned()])];
+  screen.desk.known.remembered().typed.set(Arc::new(typed.into()));
+  press(&mut screen, "agent");
+  let own = [
+    format!("found-{GATEWAY}-mistral-medium-3.5"),
+    format!("found-{GATEWAY}-qwen3-coder:480b"),
+  ];
+  write(&mut screen, "gateway");
+  assert_eq!(ids(&mut screen, "found-"), own);
+  screen.key("Shift+Home");
+  write(&mut screen, "claude-next");
+  assert_eq!(
+    checked(&mut screen, "found-"),
+    [format!("found-{CLAUDE}-claude-next")],
+    "the list has lost it since it was chosen"
+  );
+  screen.key("Shift+Home");
+  write(&mut screen, "mistral medium");
+  assert_eq!(ids(&mut screen, "found-"), own[..1]);
+  assert_eq!(says(&screen, &own[0]), "mistral-medium-3.5 Main");
+  key(&mut screen, "Enter");
+  assert_eq!(goes_with(&screen), Some(with(GATEWAY, "mistral-medium-3.5", None)));
 }
 
 #[test]
@@ -998,13 +1028,24 @@ fn agent_menu_says_when_a_model_at_its_limit_is_back() {
 
 #[test]
 fn agent_menu_knows_by_the_turn_which_model_the_agent_takes_by_itself() {
-  let until = "2026-03-16 09:00";
-  for ran_with in [None, Some("default")] {
+  let (until, later) = ("2026-03-16 09:00", "2026-03-17 09:00");
+  let ends_at_its_limit = |stage: &Stage, model: Option<&str>, until: &str| {
     let by = Begun {
-      model: ran_with.map(str::to_owned),
+      model: model.map(str::to_owned),
       effort: None,
       ..scene::claude()
     };
+    stage.chat(CSV, |chat| {
+      chat.begins(&by);
+      chat.ends(Ended::Failed(Failure {
+        kind: FailureKind::AtLimit {
+          until: Some(time(until)),
+        },
+        told: Told::said("You've hit your limit."),
+      }));
+    });
+  };
+  for ran_with in [None, Some("default")] {
     let stage = Stage::drawn();
     stage.change(|world| {
       let models = [
@@ -1025,21 +1066,37 @@ fn agent_menu_knows_by_the_turn_which_model_the_agent_takes_by_itself() {
     let before = ["Default (recommended) default".to_owned(), format!("Opus {back}")];
     assert_eq!(models(&mut screen)[..2], before, "nobody can know it yet");
     key(&mut screen, "Esc");
-    stage.chat(CSV, |chat| {
-      chat.begins(&by);
-      chat.ends(Ended::Failed(Failure {
-        kind: FailureKind::AtLimit {
-          until: Some(time(until)),
-        },
-        told: Told::said("You've hit your Opus limit."),
-      }));
-    });
+    ends_at_its_limit(&stage, ran_with, until);
     screen.settle();
     press(&mut screen, "agent");
     press(&mut screen, "agent-Claude Code");
     let after = [format!("Default (recommended) {back}"), format!("Opus {back}")];
     assert_eq!(models(&mut screen)[..2], after, "it ran with {ran_with:?}");
     assert_eq!(models(&mut screen)[2], "Sonnet");
+
+    let opus = limit(CLAUDE, Some("Opus"), Some(until));
+    let sonnet = limit(CLAUDE, Some("Sonnet"), Some(later));
+    let over = "2026-03-12 09:00";
+    for (ran, until, limits, says_sonnet) in [
+      (Some("opus"), until, vec![opus.clone()], "Sonnet"),
+      (
+        Some("sonnet"),
+        later,
+        vec![opus.clone(), sonnet],
+        "Sonnet back on Tuesday at 09:00",
+      ),
+      (ran_with, over, vec![opus], "Sonnet"),
+    ] {
+      stage.change(|world| world.limits = limits);
+      ends_at_its_limit(&stage, ran, until);
+      screen.settle();
+      assert_eq!(
+        models(&mut screen)[..2],
+        after,
+        "though one with {ran:?} came after it, back {until}"
+      );
+      assert_eq!(models(&mut screen)[2], says_sonnet);
+    }
   }
 }
 

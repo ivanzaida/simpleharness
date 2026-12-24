@@ -72,8 +72,8 @@ pub fn accounts(handle: &Handle, opens: Opens) -> Menu {
     .offset(Space::Sm.px(), Space::Xs.px())
 }
 
-/// The button of [`accounts_on_top`]. Down leads from it to the [`name_field`] with the same `keys`, if that is there: a menu
-/// that keeps the focus in a field moves it nowhere by itself.
+/// Down leads from it to the [`name_field`] with the same `keys`, if that is there: a menu that keeps the focus in a field
+/// moves it nowhere by itself.
 pub fn account_on_top(ctx: &mut Ctx, id: &str, name: &str, handle: &Handle, keys: &MenuKeys) -> Element {
   let (field, moves) = (keys.field().clone(), ctx.focus_handle());
   let button = menu_button(&in_one_line(name)).size(ButtonSize::Xs).id(id);
@@ -472,8 +472,7 @@ fn of_a_line(look: &Theme, shade: Shade) -> TextStyle {
   }
 }
 
-/// In place of a search, where an API does not list its models. The menu needs `.keeps_focus(keys)` with the same `keys`. What was
-/// typed is gone when the menu opens again.
+/// The menu needs `.keeps_focus(keys)` with the same `keys`. What was typed is gone when the menu opens again.
 pub fn name_field(label: &str, name: &Signal<String>, keys: &MenuKeys) -> NameField {
   NameField {
     id: None,

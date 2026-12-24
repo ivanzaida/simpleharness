@@ -30,7 +30,7 @@ pub fn default_model(known: &Known, account: &Account) -> Option<String> {
   account.model.clone().or_else(|| first(known, &account.id))
 }
 
-/// With what the runner takes where nothing is said. The effort of an account is only for the model of the account.
+/// The effort of an account is only for the model of the account.
 pub fn filled(known: &Known, with: With) -> With {
   let settings = known.settings().get();
   match settings.account(&with.account) {
@@ -51,6 +51,23 @@ pub fn ticked(known: &Known, chosen: Option<&With>, account: &Account) -> With {
     effort: None,
   };
   filled(known, own.unwrap_or_else(begins))
+}
+
+/// An API that lists no models has only names that somebody has typed, and what was chosen can have left the list since then.
+pub fn names_not_listed(known: &Known, account: &Account, models: &[Model], ticked: Option<&str>) -> Vec<String> {
+  let typed = known.remembered().typed.get();
+  let (default, typed) = match models.is_empty() {
+    true => (account.model.as_deref(), typed.get(&account.id)),
+    false => (None, None),
+  };
+  let typed = typed.into_iter().flatten().map(String::as_str);
+  let mut names: Vec<String> = Vec::new();
+  for name in default.into_iter().chain(ticked).chain(typed) {
+    if !names.iter().any(|own| own == name) && !models.iter().any(|model| model.id == name) {
+      names.push(name.to_owned());
+    }
+  }
+  names
 }
 
 pub fn has_typed_efforts(account: &Account) -> bool {
@@ -117,25 +134,27 @@ impl<'k> Limits<'k> {
     }
   }
 
-  /// Without a model that of the whole account.
-  pub fn of(&self, account: &str, model: Option<&str>) -> Option<AtLimit> {
-    self
-      .known
-      .limit(account, model)
-      .or_else(|| self.of_the_first(account, model?))
+  pub fn of_account(&self, account: &str) -> Option<AtLimit> {
+    self.known.limit(account, None)
+  }
+
+  pub fn of_model(&self, account: &str, model: &str) -> Option<AtLimit> {
+    let named = self.known.limit(account, Some(model));
+    named.or_else(|| self.of_the_first(account, model))
   }
 
   fn of_the_first(&self, account: &str, model: &str) -> Option<AtLimit> {
-    let is_first = |other: &str| first(self.known, account).as_deref() == Some(other);
-    let ran = self.ended.iter().find(|ran| ran.account == account)?;
-    if !(is_first(model) && ran.model.as_deref().is_none_or(is_first)) {
-      return None;
-    }
+    let first = first(self.known, account).filter(|first| first == model)?;
+    let has_run = |ran: &&Ran| ran.account == account && ran.model.as_ref().is_none_or(|own| *own == first);
     let limits = self.known.limits().get();
-    let met = limits
-      .iter()
-      .find(|limit| limit.account == account && limit.until == ran.until)?;
-    self.known.limit(account, met.model.as_deref())
+    let met = |ran: &Ran| {
+      let met = limits
+        .iter()
+        .find(|limit| limit.account == account && limit.until == ran.until)?;
+      self.known.limit(account, met.model.as_deref())
+    };
+    // The one that was met last can be over first, such as that of the whole account.
+    self.ended.iter().filter(has_run).find_map(met)
   }
 }
 

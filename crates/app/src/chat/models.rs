@@ -18,7 +18,7 @@ use simpleharness_ui::menu::{Handle, Line, Menu, item, more, note, trouble};
 use simpleharness_ui::signals::set;
 
 use crate::chat::models::choice::{
-  Limits, back, default_model, efforts, has_typed_efforts, in_one_line, ticked, with_model,
+  Limits, back, default_model, efforts, has_typed_efforts, in_one_line, names_not_listed, ticked, with_model,
 };
 use crate::chat::models::instead::models_or;
 use crate::desk::Desk;
@@ -115,7 +115,6 @@ impl Component for ModelMenu {
 
 pub type Takes = Arc<dyn Fn(With) + Send + Sync>;
 
-/// Made once for each menu, in `create`.
 pub struct Models {
   desk: Desk,
   menu: Handle,
@@ -182,7 +181,7 @@ impl Models {
       Err(instead) => return menu.child(instead),
     };
     let limits = Limits::new(known, self.chat.as_ref());
-    let limit = limits.of(&account.id, None);
+    let limit = limits.of_account(&account.id);
     let shown = Shown {
       account,
       models: &models,
@@ -260,7 +259,7 @@ impl Models {
       .id(format!("model-{id}"))
       .checked(shown.ticked.model.as_deref() == Some(id))
       .on_select(move || takes(with.clone()));
-    let limit = shown.limits.of(&shown.account.id, Some(id));
+    let limit = shown.limits.of_model(&shown.account.id, id);
     let line = if limit.is_some() { line.quiet() } else { line };
     match limit.filter(|_| !shown.is_used_up) {
       Some(limit) => line.detail(&back(words, &self.desk.clock, &limit)),
@@ -311,14 +310,9 @@ impl Models {
     let typed = (!name.is_empty()).then_some(name);
     let given = self.effort_of_name.get().filter(|_| typed.is_some());
     let effort = given.unwrap_or_else(|| shown.ticked.effort.clone());
-    let before = self.desk.known.remembered().typed.get();
-    let before = before.get(&shown.account.id).into_iter().flatten();
-    let mut names: Vec<&String> = Vec::new();
-    for name in shown.default.iter().chain(&shown.ticked.model).chain(before) {
-      if !names.contains(&name) && Some(name) != typed.as_ref() {
-        names.push(name);
-      }
-    }
+    let ticked = shown.ticked.model.as_deref();
+    let mut names = names_not_listed(&self.desk.known, shown.account, shown.models, ticked);
+    names.retain(|name| Some(name) != typed.as_ref());
     let as_typed = typed.as_ref().map(|name| {
       let (known, takes) = (self.desk.known.clone(), self.takes.clone());
       let with = With {
@@ -336,7 +330,7 @@ impl Models {
         })
     });
     let has_typed = as_typed.is_some();
-    let others = names.into_iter().map(|name| {
+    let others = names.iter().map(|name| {
       let line = self.line(&words, shown, name, name);
       if has_typed { line.checked(false) } else { line }
     });
