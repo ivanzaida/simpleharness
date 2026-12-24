@@ -328,7 +328,7 @@ how they are used in `examples/` and `tests/`.
 | 23 | 3 | Settings: general and projects | settings | planned |
 | 24 | 3 | Settings: agents and their accounts | agents | planned |
 | 25 | 3 | Adding accounts and APIs | accounts | planned |
-| 26 | 3 | Settings: MCP servers | servers | planned |
+| 26 | 3 | Settings: MCP servers | servers | merged |
 | 27 | 3 | Adding and changing a server | server-form | planned |
 | 28 | 3 | Without a runner, and closing | closing | merged |
 | 29 | 4 | Put together, and tried with a real runner | whole | planned |
