@@ -97,9 +97,14 @@ impl Component for UnderRow {
       _ => {
         let label = || [("begins", &begins)];
         let forks = has_words.then(|| words.t_args("transcript.new_chat_before_message", label()));
+        let goes_back = has_words.then(|| words.t_args("transcript.go_back_before", label()));
         let edits = has_words.then(|| words.t_args("transcript.edit_message", label()));
         let copies = copies(words.t_args("transcript.copy_message", label()));
-        let row = [self.acts.fork(&words, forks), self.acts.edit(&words, edits)];
+        let row = [
+          self.acts.fork(&words, forks),
+          self.acts.go_back(&words, goes_back),
+          self.acts.edit(&words, edits),
+        ];
         (
           under_message::Under::YourMessage,
           row.into_iter().chain(copies).collect(),
