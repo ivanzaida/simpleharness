@@ -63,10 +63,10 @@ pub fn icon_button(symbol: &'static str, label: &str) -> Button {
     .icon_only(true)
 }
 
-/// For the end of a row in a list, where a tip above it would lie over the button of the row there. The label becomes a
-/// tooltip only with `.mount(ctx)`.
 pub fn icon_button_in_list(symbol: &'static str, label: &str) -> Button {
-  icon_button(symbol, label).tooltip(tip(label).placement(Placement::Right))
+  // Above the button it would lie over that of the row there.
+  let beside = tip(label).placement(Placement::Right);
+  icon_button(symbol, label).tooltip(beside)
 }
 
 pub fn menu_button(value: &str) -> Button {
