@@ -339,7 +339,7 @@ how they are used in `examples/` and `tests/`.
 | 36 | 1 | Symbols from one place | symbols | merged |
 | 37 | 1 | One screen for what moves | test-screens | merged |
 | 38 | 1 | Order, selection and large numbers | small-faults | merged |
-| 39 | 1 | Quicker checks and tests | quick-tests | planned |
+| 39 | 1 | Quicker checks and tests | quick-tests | merged |
 | 40 | 1 | As it is drawn | as-drawn | merged |
 | 41 | 1 | Title bar, sidebars and search | bars | merged |
 | 42 | 1 | The last parts of a chat | last-parts | planned |
