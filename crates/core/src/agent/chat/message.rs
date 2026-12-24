@@ -21,7 +21,6 @@ pub enum Message {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     images: Vec<Image>,
   },
-  /// A piece of what was said in the chat before this conversation began.
   Told {
     text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -197,8 +196,8 @@ impl Message {
 
 impl From<Part> for Message {
   fn from(part: Part) -> Self {
-    let Part { text, images, is_told } = part;
-    match is_told {
+    let Part { text, images, is_earlier } = part;
+    match is_earlier {
       true => Self::Told { text, images },
       false => Self::Person { text, images },
     }
@@ -229,13 +228,8 @@ pub fn written(instructions: &str, messages: &[Message], sees: bool) -> Vec<Valu
           .iter()
           .map(|said| format!("{SAID_LAST}\n\n<message>\n{said}\n</message>\n\n"));
         let said: String = said.collect();
-        // The line that began it is in the part that was summed up.
-        let begins = match messages.get(1) {
-          Some(Message::Told { .. }) => "\n\n<chat>",
-          _ => "",
-        };
         parts.push(text_part(&format!(
-          "{SUMMED_UP}\n\n<summary>\n{text}\n</summary>\n\n{said}{GO_ON}{begins}"
+          "{SUMMED_UP}\n\n<summary>\n{text}\n</summary>\n\n{said}{GO_ON}"
         )));
       }
       Message::Model {

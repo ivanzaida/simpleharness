@@ -1814,7 +1814,7 @@ async fn chat_leaves_out_earlier_pictures_it_was_told_of_if_the_api_refuses_them
       told("Look.\n(with picture 1)", vec![picture()]),
       told("I see.", vec![]),
       Part {
-        is_told: false,
+        is_earlier: false,
         ..told("And now?", vec![picture(); own])
       },
     ],
@@ -1842,7 +1842,7 @@ fn told(text: &str, images: Vec<Image>) -> Part {
   Part {
     text: text.into(),
     images,
-    is_told: true,
+    is_earlier: true,
   }
 }
 

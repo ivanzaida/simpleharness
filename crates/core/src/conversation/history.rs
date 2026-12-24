@@ -6,7 +6,7 @@ use simpleharness_link::chat::{Entry, Picture, Question, Reply, What};
 use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, ToolCall, take_back};
 
-use crate::agent::Part;
+use crate::agent::{CHAT_BEGINS, Part};
 
 /// In bytes, some 50,000 tokens. An agent whose model has no room for that beside its work shortens it by its parts.
 const MOST_TOLD: usize = 200_000;
@@ -303,7 +303,7 @@ impl History {
       let gap = if cut_off.is_empty() { "" } else { "\n\n" };
       let order = if earlier_pictures == 0 { "" } else { NUMBERED };
       let left_out = if cut[2] { LEFT_OUT } else { "" };
-      first.text = format!("{cut_off}{gap}{intro}{order}\n\n<chat>\n{left_out}{}", first.text);
+      first.text = format!("{cut_off}{gap}{intro}{order}\n\n{CHAT_BEGINS}{left_out}{}", first.text);
     } else if !cut_off.is_empty() {
       parts.push(earlier(cut_off));
     }
@@ -331,7 +331,7 @@ fn earlier(text: String) -> Part<Picture> {
   Part {
     text,
     images: Vec::new(),
-    is_told: true,
+    is_earlier: true,
   }
 }
 
@@ -339,7 +339,7 @@ fn new(text: String, images: Vec<Picture>) -> Part<Picture> {
   Part {
     text,
     images,
-    is_told: false,
+    is_earlier: false,
   }
 }
 

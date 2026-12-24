@@ -1059,7 +1059,7 @@ fn told_of_a_chat(first: usize, second: usize) -> Turn {
         vec![],
       ),
       Part {
-        is_told: false,
+        is_earlier: false,
         ..told("Three?", vec![])
       },
     ],
@@ -1086,7 +1086,7 @@ async fn chat_sums_up_what_it_was_told_of_the_chat_before() {
   let asked = small.asked();
   let now = asked[1].messages();
   let now = now[0]["content"].as_str().unwrap();
-  let (summary, newest) = now.split_once("\n\n<chat>\n\n").unwrap();
+  let (summary, newest) = now.split_once("\n\n<chat>\n").unwrap();
   assert!(
     summary.contains(SUMMARY) && !summary.contains("First answer."),
     "{summary}"
@@ -1100,6 +1100,17 @@ async fn chat_sums_up_what_it_was_told_of_the_chat_before() {
   let go_on = turn("Go on.", Desk::with([]), Some(&session(&steps[2..])));
   finish(kept.api_of_next_runner(&small.url), go_on).await;
   assert_eq!(small.asked()[2].messages()[0]["content"], now);
+
+  let (small, id) = two_turns(&kept, vec![said(SUMMARY), said("Third answer.")]).await;
+  let others_went_on = Turn {
+    session: Some(id),
+    ..told_of_a_chat(300, 300)
+  };
+  let (_, end) = finish(kept.api(&small.url), others_went_on).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let now = small.asked().last().unwrap().text();
+  assert!(now.contains(SUMMARY) && now.contains("Here is what was said."), "{now}");
+  assert_eq!(now.matches("<chat>").count(), 1, "{now}");
 }
 
 #[tokio::test]
