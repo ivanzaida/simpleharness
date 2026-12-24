@@ -13,6 +13,8 @@ use simpleharness_link::agent::Limit;
 use simpleharness_link::chat::{ChatId, Message};
 use simpleharness_link::messages::{Ask, Reply, With};
 use simpleharness_link::settings::{Change, Typed};
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Step};
 use tokio::sync::Notify;
 
@@ -141,7 +143,7 @@ impl Agent for Account {
 }
 
 fn broken_off() -> AgentError {
-  AgentError::Failed("The connection broke off.".into())
+  AgentError::Failed(Told::said("The connection broke off."))
 }
 
 fn no_money() -> AgentError {
@@ -492,7 +494,7 @@ fn runner_takes_an_account_without_money_for_one_at_its_limit() {
     let ended = ground.turn(CODEX, Some("small"), Does::HasNoMoney).await;
     let failure = Failure {
       kind: FailureKind::AtLimit { until: None },
-      sentence: "This account of The agent has no money left. Add some, or go on with another one.".into(),
+      told: told!("agent.out_of_money", agent = "The agent").whole(),
     };
     assert_eq!(ended, Ended::Failed(failure));
     ground.are(&[(CODEX, None)]).await;

@@ -1,4 +1,5 @@
 use simpleharness_link::messages::Refusal;
+use simpleharness_link::told;
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 
@@ -11,31 +12,25 @@ use crate::tools::{Image, picture};
 pub async fn fit(images: Vec<Image>, given_up: &CancellationToken) -> Result<Vec<Image>, Refusal> {
   let stop = given_up.child_token();
   let _guard = stop.clone().drop_guard();
-  let count = images.len();
-  let mut fitting = Vec::with_capacity(count);
+  let all = images.len();
+  let mut fitting = Vec::with_capacity(all);
   for (at, image) in images.into_iter().enumerate() {
     let stop = stop.clone();
     let seen = spawn_blocking(move || picture::see(&image.bytes, &stop));
     let seen = tokio::select! {
       biased;
-      () = given_up.cancelled() => return Err(refused(
-        "The message was stopped before it was in the chat. Send it again if you want an answer.",
-      )),
+      () = given_up.cancelled() => return Err(refused(told!("chat.message_stopped"))),
       seen = seen => seen,
     };
     match seen {
       Ok(Ok(seen)) => fitting.push(seen.image),
       Ok(Err(problem)) => {
-        let which = match count {
-          1 => "The picture".into(),
-          _ => format!("Picture {} of {count}", at + 1),
-        };
         return Err(Refusal {
           kind: FailureKind::Picture(at),
-          sentence: format!(
-            "{which} cannot be sent: {problem}. Nothing of the message was taken. Send it again without this picture, or \
-             with another copy of it."
-          ),
+          told: match all {
+            1 => told!("chat.picture_not_sent", why = problem),
+            _ => told!("chat.one_picture_not_sent", number = at + 1, all, why = problem),
+          },
         });
       }
       Err(error) => {
@@ -121,7 +116,7 @@ mod tests {
     ] {
       let refusal = in_time(fit(images, &given_up)).await.unwrap_err();
       assert_eq!(refusal.kind, FailureKind::Picture(which));
-      assert!(refusal.sentence.starts_with(said), "{refusal:?}");
+      assert!(refusal.told.sentence.starts_with(said), "{refusal:?}");
     }
   }
 
@@ -133,7 +128,7 @@ mod tests {
     assert!(poll!(&mut fitting).is_pending());
     given_up.cancel();
     let refusal = in_time(fitting).await.unwrap_err();
-    assert!(refusal.sentence.contains("was stopped"), "{refusal:?}");
+    assert!(refusal.told.sentence.contains("was stopped"), "{refusal:?}");
     assert_eq!(refusal.kind, FailureKind::Other);
     drop(room);
   }

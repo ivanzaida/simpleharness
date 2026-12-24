@@ -6,6 +6,7 @@ use simpleharness_link::chat::{Entry, Next, What};
 use simpleharness_link::messages::Reply;
 use simpleharness_link::project::Surroundings;
 use simpleharness_link::task::Task;
+use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::words;
@@ -18,7 +19,7 @@ pub enum OfLook {
   Next(Next),
   Tasks(Vec<Task>),
   Files(Vec<Edited>),
-  Lost(String),
+  Lost(told::Told),
 }
 
 pub struct Stand {
@@ -158,7 +159,7 @@ impl Stand {
       Err(no) => {
         self.look = None;
         self.view.opening = Opening::Lost {
-          why: no.refusal().sentence,
+          why: no.refusal().told.sentence,
         };
         false
       }
@@ -186,7 +187,7 @@ impl Stand {
           self.catch_up();
           self.look = None;
           self.view.opening = Opening::Lost {
-            why: words::sentence(&why),
+            why: words::sentence(&why.sentence),
           };
           return Some(happened);
         }

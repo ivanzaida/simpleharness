@@ -156,7 +156,7 @@ fn steps_of_two_tools() -> Vec<Step> {
 
 fn sentence(end: End) -> String {
   match end {
-    End::Failed(AgentError::Failed(sentence)) => sentence,
+    End::Failed(AgentError::Failed(told)) => told.sentence,
     other => panic!("not a failure with a sentence: {other:?}"),
   }
 }

@@ -305,8 +305,8 @@ impl Helpers {
         "The user stopped helper {number} (`{agent}`) before it was done. {did} Do not give the task away again by \
          yourself; ask the user how to go on.{go_on}"
       )),
-      Ended::Failed(Failure { kind, sentence }) => {
-        let sentence = sentence.trim_end_matches('.');
+      Ended::Failed(Failure { kind, told }) => {
+        let sentence = told.sentence.trim_end_matches('.');
         let instead = self.instead_of(agent);
         let what_now = match kind {
           FailureKind::NotInstalled | FailureKind::SignedOut | FailureKind::KeyRefused => {

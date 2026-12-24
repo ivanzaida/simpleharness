@@ -6,6 +6,8 @@ use std::time::SystemTime;
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use tokio::sync::mpsc;
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
@@ -49,7 +51,7 @@ pub trait Agent: Send + Sync + 'static {
 
   /// Dropping the future cancels it.
   fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
-    Box::pin(async { Err(AgentError::Failed("This account has a key and no sign-in.".into())) })
+    Box::pin(async { Err(AgentError::Failed(told!("agent.has_no_sign_in"))) })
   }
 
   /// Not needed where the model calls our own names rightly, as that of Codex does.
@@ -100,14 +102,14 @@ impl Browser {
   }
 
   pub fn nowhere() -> Self {
-    Self::new(|_| Err(io::Error::other("there is no window to show the page in")))
+    Self::new(|_| Err(io::Error::other(told!("browser.no_window"))))
   }
 
   /// Windows would open anything it is given, a program as well. `http://localhost` is refused too, for the browser may
   /// be on another computer than we are.
   pub async fn show(&self, page: String) -> io::Result<()> {
     if !page.starts_with("https://") {
-      return Err(io::Error::other("only addresses that begin with `https://` are opened"));
+      return Err(io::Error::other(told!("browser.not_https")));
     }
     self.open(page).await
   }
@@ -115,7 +117,7 @@ impl Browser {
   /// A server on this computer may have its sign-in over plain HTTP. The caller has to make sure that it is one.
   pub(crate) async fn show_for_server(&self, page: &Url) -> io::Result<()> {
     if !matches!(page.scheme(), "https" | "http") {
-      return Err(io::Error::other("only pages on the web are opened"));
+      return Err(io::Error::other(told!("browser.no_page")));
     }
     self.open(page.to_string()).await
   }
@@ -124,7 +126,7 @@ impl Browser {
     let show = self.0.clone();
     let shown = spawn_blocking(move || show(&page)).await;
     // Without what it said when it broke, for that can have the address in it.
-    shown.unwrap_or_else(|_| Err(io::Error::other("simpleharness has a fault there")))
+    shown.unwrap_or_else(|_| Err(io::Error::other(told!("browser.fault"))))
   }
 }
 
@@ -139,23 +141,41 @@ pub struct Endpoint {
 pub enum AgentError {
   #[error(transparent)]
   Process(#[from] ProcessError),
-  #[error("{agent} is signed out. Sign in with `{command}`")]
+  #[error("{}", self.told())]
   SignedOut { agent: &'static str, command: &'static str },
-  #[error("{provider} does not accept the key")]
+  #[error("{}", self.told())]
   KeyRefused { provider: String },
-  #[error("{} is at its limit", with_model(agent, model.as_ref()))]
+  #[error("{}", self.told())]
   AtLimit {
     agent: String,
     model: Option<UsedUpModel>,
     until: Option<SystemTime>,
   },
-  #[error("This account of {agent} has no money left. Add some, or go on with another one")]
+  #[error("{}", self.told())]
   OutOfMoney { agent: String },
-  #[error("{agent} no longer has this conversation")]
+  #[error("{}", self.told())]
   SessionLost { agent: String },
-  /// A whole sentence for the person.
   #[error("{0}")]
-  Failed(String),
+  Failed(Told),
+}
+
+impl AgentError {
+  pub fn told(&self) -> Told {
+    match self {
+      Self::Process(error) => error.told(),
+      Self::SignedOut { agent, command } => told!("agent.signed_out", agent = *agent, command = *command),
+      Self::KeyRefused { provider } => told!("agent.key_refused", agent = provider),
+      Self::AtLimit { agent, model: None, .. } => told!("agent.at_limit", agent),
+      Self::AtLimit {
+        agent,
+        model: Some(model),
+        ..
+      } => told!("agent.model_at_limit", agent, model = &model.name),
+      Self::OutOfMoney { agent } => told!("agent.out_of_money", agent),
+      Self::SessionLost { agent } => told!("agent.session_lost", agent),
+      Self::Failed(told) => told.clone(),
+    }
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -164,10 +184,6 @@ pub struct UsedUpModel {
   pub name: String,
   /// What [`Ran::model`] says after a turn with it, where that can be something else than the name.
   pub ran_as: Option<String>,
-}
-
-fn with_model(agent: &str, model: Option<&UsedUpModel>) -> String {
-  model.map_or_else(|| agent.into(), |model| format!("{agent} ({})", model.name))
 }
 
 pub struct Steps(mpsc::Sender<Event>);
@@ -192,10 +208,10 @@ pub fn start(agent: Arc<dyn Agent>, turn: Turn, stop: CancellationToken) -> mpsc
         done = agent.run(turn, Steps(events.clone())) => Some(done.map_or_else(End::Failed, |_| End::Done)),
       }
     };
-    let end = AssertUnwindSafe(work).catch_unwind().await.unwrap_or_else(|_| {
-      let fault = "The agent stopped because of a fault in simpleharness.";
-      Some(End::Failed(AgentError::Failed(fault.into())))
-    });
+    let end = AssertUnwindSafe(work)
+      .catch_unwind()
+      .await
+      .unwrap_or_else(|_| Some(End::Failed(AgentError::Failed(told!("agent.fault")))));
     if let Some(end) = end {
       let _ = events.send(Event::End(end)).await;
     }
@@ -213,7 +229,6 @@ async fn served(
     return Ok((access.clone(), None));
   }
   let server = ToolServer::start(turn.tools.clone(), name).await;
-  let server =
-    server.map_err(|error| AgentError::Failed(format!("The tools could not be offered to {name}: {error}.")))?;
+  let server = server.map_err(|error| AgentError::Failed(told!("agent.no_tools", agent = name, why = &error)))?;
   Ok((server.access().clone(), Some(server)))
 }
