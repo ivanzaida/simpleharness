@@ -34,8 +34,7 @@ enum With {
   Nothing,
   ItsKey,
   ItsSignIn,
-  /// It uses the one that the agent has outside the app.
-  NoSignIn,
+  NothingOfTheAgent,
 }
 
 impl Going {
@@ -56,7 +55,7 @@ impl Going {
         AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } if is_signed_out => With::Nothing,
         AgentKind::ClaudeCode { own_folder } | AgentKind::Codex { own_folder } => match own_folder {
           true => With::ItsSignIn,
-          false => With::NoSignIn,
+          false => With::NothingOfTheAgent,
         },
       },
       takes_the_api: is_only && matches!(account.agent, AgentKind::Api { .. }) && agent != deepseek().name(),
@@ -82,7 +81,7 @@ impl Going {
       With::Nothing => words.t("agents.remove.nothing_goes"),
       With::ItsKey => words.t("agents.remove.key_goes"),
       With::ItsSignIn => words.t("agents.remove.sign_in_goes"),
-      With::NoSignIn => words.t_args("agents.remove.own_sign_in_stays", [("agent", &self.agent)]),
+      With::NothingOfTheAgent => words.t_args("agents.remove.own_sign_in_stays", [("agent", &self.agent)]),
     }
   }
 }
