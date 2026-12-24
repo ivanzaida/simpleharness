@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{ElementRef, Signal};
+use lurq::core::{ElementRef, Memo, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::code::{File, Stands};
@@ -37,6 +37,8 @@ pub struct StepLine {
   desk: Desk,
   line: Arc<Mutex<Arc<Line>>>,
   fold: Signal<Fold>,
+  /// Of the pane that the step opens now. A memo sees no props, so for another pane it is another one.
+  is_shown: Mutex<Option<(Pane, Memo<bool>)>>,
   element: ElementRef,
   on_press: Arc<dyn Fn() + Send + Sync>,
   on_link: Arc<dyn Fn(usize) + Send + Sync>,
@@ -96,6 +98,7 @@ impl Component for StepLine {
       desk,
       line,
       fold,
+      is_shown: Mutex::default(),
       element,
       on_press,
       on_link,
@@ -112,7 +115,7 @@ impl Component for StepLine {
     let is_open = is_open(self.fold.get(), said);
     let opens = match &said.opens {
       Opens::Nothing => drawn::Opens::Nothing,
-      Opens::Pane(pane) => match (pane, self.desk.side.shows(pane)) {
+      Opens::Pane(pane) => match (pane, self.is_shown(pane)) {
         // The name of the file leads there.
         (Pane::File { .. }, false) => drawn::Opens::Nothing,
         (_, is_open) => drawn::Opens::Pane { is_open },
@@ -148,6 +151,17 @@ impl Component for StepLine {
       .ref_element(self.element.clone())
       .child(shown)
       .with_children(helper)
+  }
+}
+
+impl StepLine {
+  fn is_shown(&self, pane: &Pane) -> bool {
+    let mut own = self.is_shown.lock().unwrap_or_else(PoisonError::into_inner);
+    if own.as_ref().is_none_or(|(of, _)| of != pane) {
+      let (side, of) = (self.desk.side.clone(), pane.clone());
+      *own = Some((pane.clone(), Memo::new(move || side.shows(&of))));
+    }
+    own.as_ref().is_some_and(|(_, is_shown)| is_shown.get())
   }
 }
 
