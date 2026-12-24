@@ -40,7 +40,7 @@ struct Chat {
 impl SoFar {
   pub fn take(&mut self, next: Next) {
     match next {
-      Next::Entries(entries) => {
+      Next::Entries(entries) | Next::Waiting { entries, .. } => {
         for entry in entries {
           self.add(entry);
         }

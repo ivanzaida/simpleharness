@@ -30,9 +30,12 @@ use crate::support::NoTools;
 
 mod back;
 mod copy;
+mod each;
 mod instead;
 mod long;
+mod meanwhile;
 mod told;
+mod waiting;
 
 const PROJECT: &str = r"C:\code\app";
 
@@ -43,22 +46,28 @@ struct Script {
   parts: Mutex<VecDeque<Part>>,
   turns: Mutex<Vec<Turn>>,
   forgets: bool,
+  takes: bool,
 }
 
 impl Script {
   fn new(parts: impl IntoIterator<Item = Part>) -> Arc<Self> {
-    Self::with(parts, false)
+    Self::with(parts, false, false)
   }
 
   fn forgetful(parts: impl IntoIterator<Item = Part>) -> Arc<Self> {
-    Self::with(parts, true)
+    Self::with(parts, true, false)
   }
 
-  fn with(parts: impl IntoIterator<Item = Part>, forgets: bool) -> Arc<Self> {
+  fn taking(parts: impl IntoIterator<Item = Part>) -> Arc<Self> {
+    Self::with(parts, false, true)
+  }
+
+  fn with(parts: impl IntoIterator<Item = Part>, forgets: bool, takes: bool) -> Arc<Self> {
     Arc::new(Self {
       parts: Mutex::new(parts.into_iter().collect()),
       turns: Mutex::default(),
       forgets,
+      takes,
     })
   }
 
@@ -81,6 +90,10 @@ impl Agent for Script {
     let part = self.parts.lock().unwrap().pop_front().expect("the script is over");
     let work = part(steps);
     Box::pin(async { work.await.map(|()| Ran::default()) })
+  }
+
+  fn takes_messages(&self) -> bool {
+    self.takes
   }
 
   fn keeps_what_was_cut_off(&self) -> bool {
@@ -268,16 +281,32 @@ async fn in_time<T>(work: impl Future<Output = T>) -> T {
 }
 
 async fn next(watch: &mut Watch) -> Vec<Entry> {
-  match in_time(watch.next()).await.unwrap() {
-    Next::Entries(entries) => entries,
-    Next::Back(number) => panic!("everything after {number} was lost"),
+  loop {
+    match in_time(watch.next()).await.unwrap() {
+      Next::Waiting { entries, .. } if entries.is_empty() => {}
+      Next::Entries(entries) | Next::Waiting { entries, .. } => return entries,
+      Next::Back(number) => panic!("everything after {number} was lost"),
+    }
+  }
+}
+
+/// Each watch says once what waits, also that it is nothing.
+fn says_no_more(watch: &mut Watch) -> bool {
+  loop {
+    match watch.next().now_or_never() {
+      Some(Ok(Next::Waiting { entries, .. })) if entries.is_empty() => {}
+      said => return said.is_none(),
+    }
   }
 }
 
 async fn back(watch: &mut Watch) -> u64 {
-  match in_time(watch.next()).await.unwrap() {
-    Next::Entries(entries) => panic!("nothing was lost, but there is {entries:?}"),
-    Next::Back(number) => number,
+  loop {
+    match in_time(watch.next()).await.unwrap() {
+      Next::Waiting { entries, .. } if entries.is_empty() => {}
+      Next::Entries(entries) | Next::Waiting { entries, .. } => panic!("nothing was lost, but there is {entries:?}"),
+      Next::Back(number) => return number,
+    }
   }
 }
 

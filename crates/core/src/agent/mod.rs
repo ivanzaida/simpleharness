@@ -70,6 +70,12 @@ pub trait Agent: Send + Sync + 'static {
     tool.into()
   }
 
+  /// Whether it asks [`Steps::mail`] after its calls. Of all others, what a person writes meanwhile waits for the end of the
+  /// turn.
+  fn takes_messages(&self) -> bool {
+    false
+  }
+
   /// If not, the next turn tells it all since the last [`Step::Context`], which then has to come at the beginning of each of
   /// its messages.
   fn keeps_what_was_cut_off(&self) -> bool {
@@ -226,9 +232,47 @@ pub struct UsedUpModel {
   pub ran_as: Option<String>,
 }
 
+/// What a person has written while the agent works.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Meanwhile {
+  pub number: u64,
+  pub text: String,
+  pub images: Vec<Image>,
+}
+
+pub trait Letters: Send + Sync + 'static {
+  fn is_empty(&self) -> bool;
+
+  /// Those that it has not given yet.
+  fn give(&self) -> BoxFuture<'_, Vec<Meanwhile>>;
+}
+
+#[derive(Clone, Default)]
+pub struct Mail(Option<Arc<dyn Letters>>);
+
+impl Mail {
+  pub fn new(letters: impl Letters) -> Self {
+    Self(Some(Arc::new(letters)))
+  }
+
+  pub fn is_empty(&self) -> bool {
+    self.0.as_ref().is_none_or(|letters| letters.is_empty())
+  }
+
+  /// Gives nothing a second time in the same turn. What [`Steps::took`] does not name before the turn is over goes to
+  /// whoever works next.
+  pub async fn waiting(&self) -> Vec<Meanwhile> {
+    match &self.0 {
+      Some(letters) => letters.give().await,
+      None => Vec::new(),
+    }
+  }
+}
+
 pub struct Steps {
   events: mpsc::Sender<Event>,
   renewed: Option<Box<Renewed>>,
+  mail: Mail,
 }
 
 type Renewed = dyn Fn(UsedLimit) + Send + Sync;
@@ -236,6 +280,15 @@ type Renewed = dyn Fn(UsedLimit) + Send + Sync;
 impl Steps {
   pub async fn send(&self, step: Step) {
     let _ = self.events.send(Event::Step(step)).await;
+  }
+
+  pub fn mail(&self) -> &Mail {
+    &self.mail
+  }
+
+  /// It then stands in the chat behind all steps that were sent before this.
+  pub async fn took(&self, message: u64) {
+    let _ = self.events.send(Event::Took(message)).await;
   }
 
   /// No step, for it belongs to the account and not to the conversation.
@@ -255,10 +308,20 @@ impl Steps {
 
 /// The last event is the end, whatever happens. Dropping the receiver stops the turn too.
 pub fn start(agent: Arc<dyn Agent>, turn: Turn, stop: CancellationToken) -> mpsc::Receiver<Event> {
+  start_with_mail(agent, turn, Mail::default(), stop)
+}
+
+pub fn start_with_mail(
+  agent: Arc<dyn Agent>,
+  turn: Turn,
+  mail: Mail,
+  stop: CancellationToken,
+) -> mpsc::Receiver<Event> {
   let (events, received) = mpsc::channel(64);
   let steps = Steps {
     events: events.clone(),
     renewed: None,
+    mail,
   };
   tokio::spawn(async move {
     // The agent is called, run and dropped in here, so that a panic in any of the three is caught.

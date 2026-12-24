@@ -94,10 +94,33 @@ pub enum Ask {
   },
   /// Answered when the message is saved, and also when it cannot be: then it is in the chat, and its turn fails.
   /// Looking at its pictures first can take seconds. Of a message that is refused nothing is in the chat.
+  /// While an agent works it waits, and is told as [`Waiting`](crate::chat::Waiting). Too many are refused.
   Say {
     chat: ChatId,
     message: Message,
     with: With,
+    /// The number of one that was taken out: if this one has to wait, it does so where that one did.
+    #[serde(default)]
+    place: Option<u64>,
+  },
+  /// Of a message that waits. Then nobody else gets it. If an agent is just getting it, the answer comes once that is sure.
+  TakeOut {
+    chat: ChatId,
+    waiting: u64,
+  },
+  /// Gives back what was taken out, to its place and as it was. Not sent is what was not sent before, or was stopped
+  /// meanwhile with all that waits.
+  PutBack {
+    chat: ChatId,
+    waiting: u64,
+    message: Message,
+    with: With,
+  },
+  /// If an agent works, one for it comes to the front, and one for another is the next after this turn. Otherwise its turn
+  /// begins at once, and this is refused like [`Ask::Say`]. Nothing happens if it does not wait any more.
+  SendNow {
+    chat: ChatId,
+    waiting: u64,
   },
   /// Not a field of [`Ask::Say`]: a runner that does not know it would pass over it and only add the message.
   SayInstead {
@@ -130,7 +153,8 @@ pub enum Ask {
     question: u64,
     reply: Answer,
   },
-  /// Also stops what a message that is just being taken would begin. Commands in the background go on.
+  /// Also stops what a message that is just being taken would begin. Commands in the background go on, and what waits is not
+  /// sent.
   Stop(ChatId),
   StopHelper {
     chat: ChatId,
@@ -186,6 +210,8 @@ pub enum Reply {
   Models(Vec<Model>),
   Begun(ChatId),
   WentBack(Message),
+  /// `None` if it does not wait any more: an agent has got it, or another window has taken it out.
+  TookOut(Option<TakenOut>),
   BegunFrom {
     chat: Listed,
     left_out: Option<Message>,
@@ -201,6 +227,12 @@ pub enum Reply {
   Surroundings(Surroundings),
   File(Page),
   Remembered(Option<Value>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TakenOut {
+  pub message: Message,
+  pub with: With,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -81,6 +81,7 @@ impl From<Entry> for Event {
         let pictures = pictures.into();
         (None, News::Said { text, pictures })
       }
+      What::SaidMeanwhile(_) => (None, News::Quiet),
       What::Begun(by) => (None, News::Begun(by)),
       What::Step(step) => (None, of_step(step, pictures)),
       What::Helped(Helped { helper, what }) => {

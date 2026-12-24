@@ -245,6 +245,10 @@ impl Agent for Watched {
     self.agent.usage()
   }
 
+  fn takes_messages(&self) -> bool {
+    self.agent.takes_messages()
+  }
+
   fn keeps_what_was_cut_off(&self) -> bool {
     self.agent.keeps_what_was_cut_off()
   }

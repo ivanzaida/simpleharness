@@ -92,7 +92,7 @@ async fn conversation_goes_back_before_a_message() {
     if seen > point {
       assert_eq!(back(&mut late).await, point, "{seen}");
     }
-    assert!(late.next().now_or_never().is_none(), "{seen}");
+    assert!(says_no_more(&mut late), "{seen}");
   }
   let ended = |chat: &Listed| (chat.changed, chat.ended, chat.now, chat.title.clone());
   let expected = (
@@ -219,7 +219,7 @@ async fn conversation_that_cannot_go_back_stays_as_it_is() {
   assert!(matches!(refused, Err(ChatError::Store(_))), "{refused:?}");
   runner.take_all_again();
   assert_eq!(saved(&runner, id), kept);
-  assert!(window.watch.next().now_or_never().is_none());
+  assert!(says_no_more(&mut window.watch));
   assert_eq!(all(&window.chat).await, [one.clone(), two].concat());
 
   let three = window.ask("Three?", by("Codex", &agent)).await;
@@ -279,10 +279,10 @@ async fn conversation_says_twice_that_it_went_back_to_who_was_told_nothing_yet()
   let [middle, whole, behind, beginning] = &mut watches;
   for watch in [middle, whole] {
     assert_eq!((back(watch).await, back(watch).await), (point, point));
-    assert!(watch.next().now_or_never().is_none());
+    assert!(says_no_more(watch));
   }
   assert_eq!(back(behind).await, point);
-  assert!(behind.next().now_or_never().is_none());
+  assert!(says_no_more(behind));
   assert_eq!(back(beginning).await, point);
   assert_eq!(next(beginning).await, one[1..]);
 }
@@ -334,7 +334,7 @@ async fn conversation_goes_back_several_times_and_everybody_ends_with_the_same()
     while has != left {
       match in_time(watch.next()).await.unwrap() {
         Next::Back(to) => has.retain(|entry| entry.number <= to),
-        Next::Entries(entries) => has.extend(entries),
+        Next::Entries(entries) | Next::Waiting { entries, .. } => has.extend(entries),
       }
     }
   }
