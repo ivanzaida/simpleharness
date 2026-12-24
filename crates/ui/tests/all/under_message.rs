@@ -229,7 +229,6 @@ fn waits(is_shown: &Signal<bool>) -> Screen {
 
 type Does = Box<dyn Fn(&mut Screen)>;
 
-/// What shows a row, and what lets it go again.
 fn ways(is_shown: &Signal<bool>) -> [(&'static str, Does, Does); 3] {
   let sets = |to: bool| -> Does {
     let is_shown = is_shown.clone();
