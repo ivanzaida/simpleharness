@@ -641,6 +641,20 @@ fn accounts_another_site_loses_its_keys_once_it_is_saved() {
 }
 
 #[test]
+fn accounts_an_address_is_saved_whole_also_without_its_dialog() {
+  let stage = Stage::drawn();
+  let mut screen = opens(&stage, edit("OpenRouter"));
+  types(&mut screen, "api-address", "https://eu.openrouter.ai/api/v1");
+  let held = stage.holds_replies(|ask| matches!(ask, Ask::Change(Change::AccountKey { .. })));
+  screen.click("api-save");
+  screen.until("the key is removed", |_| changes(&stage).len() == 1);
+  screen.key("Esc");
+  assert!(!is_open(&screen));
+  held.go();
+  screen.until("the address is saved", |_| changes(&stage).len() == 2);
+}
+
+#[test]
 fn accounts_an_address_without_keys_says_nothing_of_them() {
   let stage = Stage::drawn();
   let mut screen = opens(&stage, edit("Ollama in the studio"));
