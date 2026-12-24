@@ -24,6 +24,7 @@ use simpleharness_ui::words;
 use crate::support::scene::{CSV, FERRY_TIMES, NOTES_SITE, PARSER, PHOTO_SORTER};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
+use crate::support::world::refusal;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const BEGUN: (u32, u32) = (792, 600);
@@ -32,6 +33,8 @@ const NARROW: (u32, u32) = (352, 600);
 const REST: Duration = Duration::from_millis(600);
 
 const REFUSED: &str = "The settings cannot be written: access is denied.";
+const SECRET: &str = r"E:\secret";
+const HARBOUR: &str = r"E:\code\harbour-map";
 
 fn page(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
   let text = Signal::new(String::new());
@@ -260,6 +263,39 @@ fn under_box_begins_with_a_project_when_there_is_none() {
   assert_eq!(says(&screen, "under-box-project"), "Add project");
   screen.click("under-box-project");
   assert_eq!(says(&screen, "project-menu"), "Add project");
+}
+
+#[test]
+fn under_box_says_above_the_message_why_a_folder_is_no_project() {
+  let stage = Stage::drawn();
+  let why = "The folder can’t be read: access is denied.";
+  stage.change(|world| world.folders.insert(SECRET.to_owned(), Err(refusal(why))));
+  let mut screen = Screen::on(&stage);
+  screen.settle();
+  let adds = |screen: &mut Screen, folder: &str| {
+    stage.picks(folder);
+    screen.click("under-box-project");
+    screen.click("choose-new-project");
+    screen.settle();
+  };
+  let added = || stage.asked(|ask| matches!(ask, Ask::Change(Change::AddProject(_))).then_some(()));
+
+  adds(&mut screen, SECRET);
+  screen.awaits(why);
+  assert_eq!(refused(&screen).as_deref(), Some(why));
+  assert!(screen.bounds("refused-close").y < screen.bounds("message").y);
+  assert!(added().is_empty());
+
+  stage.refuses(|ask| matches!(ask, Ask::Change(_)), REFUSED);
+  adds(&mut screen, HARBOUR);
+  screen.awaits(REFUSED);
+  assert_eq!(added().len(), 1);
+  assert_eq!(says(&screen, "under-box-project"), "ferry-times");
+
+  stage.obeys();
+  adds(&mut screen, HARBOUR);
+  assert_eq!(screen.desk.places.now().get_untracked(), project(HARBOUR));
+  assert_eq!(says(&screen, "under-box-project"), "harbour-map");
 }
 
 #[test]
