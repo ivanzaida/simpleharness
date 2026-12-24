@@ -23,8 +23,8 @@ const LEAST: f32 = 96.0;
 /// A button can name an account, whose name is as long as a person likes, and the reason still has to be read.
 const READABLE: f32 = 240.0;
 const LEAST_OF_A_HELP: f32 = 120.0;
-/// In letters. Of a longer one `READABLE` has no room for all of it.
-const LONGEST_FOLDER: usize = 30;
+/// In letters. For more of them `READABLE` has no room.
+const LONGEST_PIECE: usize = 30;
 
 /// Of the buttons it decides only how they look.
 pub fn failed(why: &str, helps: impl IntoIterator<Item = Button>) -> Element {
@@ -179,14 +179,12 @@ fn parts(text: &str) -> Vec<Part<'_>> {
   let mut plain = 0;
   let mut begins = 0;
   for word in text.split_inclusive(char::is_whitespace) {
-    let path = word.trim_end();
-    let mut from = 0;
-    for folder in folders(path) {
-      if folder.chars().count() <= LONGEST_FOLDER {
-        parts.extend([part(&text[plain..begins + from], false), part(folder, true)]);
-        plain = begins + from + folder.len();
-      }
-      from += folder.len();
+    let pieces = folders(word.trim_end()).into_iter().flat_map(pieces);
+    let mut from = begins;
+    for piece in pieces {
+      parts.extend([part(&text[plain..from], false), part(piece, true)]);
+      from += piece.len();
+      plain = from;
     }
     begins += word.len();
   }
@@ -216,13 +214,26 @@ fn folders(path: &str) -> Vec<&str> {
   folders
 }
 
+fn pieces(mut folder: &str) -> Vec<&str> {
+  let mut pieces = Vec::new();
+  while let Some((most, _)) = folder.char_indices().nth(LONGEST_PIECE) {
+    let behind_a_hyphen = folder[..most].rfind('-').map(|hyphen| hyphen + 1);
+    let (piece, rest) = folder.split_at(behind_a_hyphen.unwrap_or(most));
+    pieces.push(piece);
+    folder = rest;
+  }
+  pieces.push(folder);
+  pieces
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
 
   #[test]
-  fn notice_keeps_each_folder_of_a_path_whole() {
-    let long = "a".repeat(LONGEST_FOLDER);
+  fn notice_keeps_each_folder_of_a_path_whole_or_in_long_pieces() {
+    let long = "a".repeat(LONGEST_PIECE);
+    let begins = format!(r"E:\{}", &long[3..]);
     for (text, whole) in [
       (
         r"It is gone: E:\code\ferry-times\web. Put it back.",
@@ -233,7 +244,15 @@ mod tests {
       (r"E:\ is gone", &[r"E:\"]),
       (r"E:\a\rm\u{202E}x\b", &[r"E:\a\", r"rm\u{202E}x\", "b"]),
       ("https://example.com/a-b, and/or", &[]),
-      (&format!(r"E:\{long}\b"), &["b"]),
+      (&format!(r"E:\{long}\b"), &[&begins, r"aaa\", "b"]),
+      (
+        r"E:\northwind-ferries-timetables-2026\b",
+        &[r"E:\northwind-ferries-", r"timetables-2026\", "b"],
+      ),
+      (
+        &format!(r"\\harbour\{}", "\u{e9}".repeat(LONGEST_PIECE + 1)),
+        &[r"\\harbour\", &"\u{e9}".repeat(LONGEST_PIECE), "\u{e9}"],
+      ),
     ] {
       let parts = parts(text);
       let shown: String = parts.iter().map(|part| part.text).collect();
