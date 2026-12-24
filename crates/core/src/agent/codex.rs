@@ -3,6 +3,7 @@
 
 use std::env;
 use std::ffi::OsString;
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -15,7 +16,7 @@ use simpleharness_link::told::Told;
 use tokio::time::{sleep, timeout};
 
 use super::{Agent, AgentError, Browser, Endpoint, Model, Ran, Standing, Steps, ToolAccess, Turn, Turns, served};
-use crate::event::{Step, Usage, since_1970};
+use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
 use crate::process::{self, Exit, Launch};
 use crate::tools::{ToolAnswer, ToolCall};
@@ -196,6 +197,7 @@ impl Codex {
       session: None,
       message: turn.prompt.clone(),
       told: record.as_ref().and_then(|record| record.context),
+      told_summaries: record.as_ref().map_or(0, |record| record.summaries),
       record,
     };
     let calls = Arc::new(Calls::of(turn.tools, self.line_wait));
@@ -536,6 +538,7 @@ struct Written {
   /// The file of a new conversation need not be there when its first line comes.
   record: Option<Record>,
   told: Option<u64>,
+  told_summaries: u64,
 }
 
 impl Written {
@@ -553,10 +556,16 @@ impl Written {
     .await;
   }
 
-  fn news(&mut self) -> Option<Step> {
-    let context = self.record.as_ref()?.context?;
-    let is_new = self.told.replace(context) != Some(context);
-    is_new.then_some(Step::Context(context))
+  /// Only here does Codex say that it has summed something up, and not before it is done.
+  fn news(&mut self) -> Vec<Step> {
+    let Some(record) = &self.record else {
+      return Vec::new();
+    };
+    let is_summed_up = mem::replace(&mut self.told_summaries, record.summaries) < record.summaries;
+    let context = record.context.filter(|context| self.told != Some(*context));
+    self.told = context.or(self.told);
+    let summed_up = is_summed_up.then_some(Step::SumsUp(SumsUp::Done));
+    summed_up.into_iter().chain(context.map(Step::Context)).collect()
   }
 
   fn has_message(&self) -> bool {
@@ -564,8 +573,8 @@ impl Written {
   }
 }
 
-async fn send(step: Option<Step>, steps: &Steps) {
-  if let Some(step) = step {
+async fn send(said: impl IntoIterator<Item = Step>, steps: &Steps) {
+  for step in said {
     steps.send(step).await;
   }
 }

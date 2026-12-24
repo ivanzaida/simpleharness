@@ -16,7 +16,7 @@ use simpleharness_ui::keys::Stroke;
 use simpleharness_ui::notice::{failed, refused, stopped, working};
 use simpleharness_ui::plan::{self, Fold, PlanState, PlanStep, fold};
 use simpleharness_ui::question::{Answer, Choice, Press, Question, Round, answers, choice};
-use simpleharness_ui::step::unanswered;
+use simpleharness_ui::step::{sums_up, unanswered};
 
 use self::to_try::{ToTry, asks, questions};
 use crate::pages::Page;
@@ -35,6 +35,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     plan_steps(&words),
     folds(&words),
     no_answers(ctx),
+    component("step::sums_up").within(COLUMN, "It works", sums_up(&words)),
     failures(),
     component("notice::working").within(
       COLUMN,
