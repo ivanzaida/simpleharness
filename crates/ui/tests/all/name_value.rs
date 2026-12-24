@@ -610,3 +610,36 @@ fn name_value_a_line_looks_the_same_but_takes_nothing_while_it_is_tried() {
   paper.write("!");
   assert_eq!(text.get_untracked(), "uvx mcp-grafana!");
 }
+
+#[test]
+fn name_value_says_which_header_its_cross_removes() {
+  let mut shown = Shown::of(Value::Open, "", "");
+  let screen = &mut shown.screen;
+  assert_eq!(screen.label("remove-header"), "Remove this header");
+  screen.click("name-header");
+  screen.write("Authorization");
+  screen.settle();
+  assert_eq!(screen.label("remove-header"), "Remove Authorization");
+}
+
+#[test]
+fn name_value_the_ring_around_more_leaves_its_arrow_room() {
+  let screen = Screen::of(DIALOG, move |_| {
+    let more = more("more", "More options", "time limit", false, || {});
+    Column::new().padding(24.0).child(more).into()
+  });
+  let mut paper = Paper(screen);
+  paper.hold_still();
+  paper.click("more");
+  paper.rest();
+  assert!(paper.lines().is_empty(), "nobody has used a key");
+  paper.key("Shift+Tab");
+  paper.key("Tab");
+  paper.rest();
+  let ring = paper.lines()[0];
+  let arrow = paper.read().inks.iter().map(|ink| ink.0).fold(f32::MAX, f32::min);
+  assert!((24.0..32.0).contains(&arrow), "{arrow}");
+  assert!(ring.x + 6.0 < arrow, "{ring:?} touches the arrow at {arrow}");
+  let button = paper.bounds("more");
+  assert_eq!((ring.y, ring.height), (button.y, button.height), "a list would cut it");
+}

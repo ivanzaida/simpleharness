@@ -3,14 +3,14 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row, Text, TextOverflow};
-use lurq::core::{ElementRef, Ref};
+use lurq::core::{ElementRef, Ref, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::ShrinkLimit;
 use lurq::layout::text_style::TextAlign;
 use lurq::node::Element;
 use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
-use lurq::ui::{Button, ButtonSize};
+use lurq::ui::{Button, ButtonSize, Styled};
 use simpleharness_link::visible::written_out;
 
 use crate::controls::{ON, Rename, icon_button, menu_button, plain, quiet, spinner, symbol, tip};
@@ -142,8 +142,10 @@ impl<T: Copy + PartialEq> Becomes<T> {
     let next = if now.is_some() { &self.at } else { else_to };
     let last = self.last.get();
     self.last.set(now);
-    if last.is_some() && last != now && self.at.focus_visible_within_signal().get_untracked() {
-      ctx.focus_visible(next);
+    // What the pointer has pressed shows no focus, and lurq tells only the button itself that it has it.
+    let has_focus = [self.at.focus_signal(), self.at.focus_visible_within_signal()];
+    if last.is_some() && last != now && has_focus.iter().any(Signal::get_untracked) {
+      ctx.focus(next);
     }
   }
 }
@@ -160,21 +162,23 @@ pub enum Help {
 }
 
 impl Help {
-  fn names(self) -> (&'static str, &'static str) {
-    match self {
-      Self::HowToInstall => ("how-to-install", "common.how_to_install"),
-      Self::SignIn => ("sign-in", "common.sign_in"),
-      Self::Cancel => ("cancel", "common.cancel"),
-      Self::AddAccount => ("add-account", "common.add_account"),
-      Self::AddKey => ("add-key", "common.add_key"),
-      Self::ReplaceKey => ("replace-key", "common.replace_key"),
-      Self::Edit => ("edit", "common.edit"),
-    }
+  fn names(self) -> Names {
+    let (id, label, whose) = match self {
+      Self::HowToInstall => ("how-to-install", "common.how_to_install", "common.of.how_to_install"),
+      Self::SignIn => ("sign-in", "common.sign_in", "common.of.sign_in"),
+      Self::Cancel => ("cancel", "common.cancel", "common.of.cancel"),
+      Self::AddAccount => ("add-account", "common.add_account", "common.of.add_account"),
+      Self::AddKey => ("add-key", "common.add_key", "common.of.add_key"),
+      Self::ReplaceKey => ("replace-key", "common.replace_key", "common.of.replace_key"),
+      Self::Edit => ("edit", "common.edit", "common.of.edit"),
+    };
+    Names { id, label, whose }
   }
 
-  fn button(self, ctx: &mut Ctx, of: &str, is_busy: bool, on_press: &OnPress) -> Row {
-    let ((name, label), on_press) = (self.names(), on_press.clone());
-    let (id, label) = (format!("{name}-{of}"), Words::of(ctx).t(label));
+  fn button(self, ctx: &mut Ctx, of: &Of, is_busy: bool, at: &ElementRef, on_press: &OnPress) -> Row {
+    let (words, on_press) = (Words::of(ctx), on_press.clone());
+    let Names { id, label, whose } = self.names();
+    let (id, label) = (format!("{id}-{}", of.id), words.t(label));
     let button = match self {
       Self::Edit => plain(&label),
       _ => quiet(&label),
@@ -182,11 +186,24 @@ impl Help {
     let button = button
       .size(ButtonSize::Sm)
       .id(&*id)
+      .ref_element(at.clone())
+      .describe("a11y_name", words.t_args(whose, [("name", &*of.name)]))
       .loading(is_busy)
       .on_click(Keys::of(ctx).presses().once(&id, move || on_press(self)));
     // In a line without room lurq cuts the words of a button along with the names.
     Row::new().flex_shrink(0.0).child(button)
   }
+}
+
+struct Names {
+  id: &'static str,
+  label: &'static str,
+  whose: &'static str,
+}
+
+struct Of<'o> {
+  id: &'o str,
+  name: Arc<str>,
 }
 
 type OnPress = Arc<dyn Fn(Help) + Send + Sync>;
@@ -233,10 +250,13 @@ impl Component for Heading {
     let heading = ctx.props::<AgentHeading>().clone();
     self.helps.hands_on_the_focus(ctx, heading.helps, &self.helps.at);
     let name = in_one_line(&heading.agent);
-    let button = heading.helps.map(|help| {
-      let button = help.button(ctx, &heading.id, heading.is_busy, &heading.on_press);
-      button.ref_element(self.helps.at.clone())
-    });
+    let of = Of {
+      id: &heading.id,
+      name: name.as_str().into(),
+    };
+    let button = heading
+      .helps
+      .map(|help| help.button(ctx, &of, heading.is_busy, &self.helps.at, &heading.on_press));
     let line = Row::new()
       .width(ALL)
       .height(height::FIELD)
@@ -271,6 +291,7 @@ impl Component for Heading {
 #[derive(Clone)]
 pub struct AccountRow {
   pub id: Arc<str>,
+  pub agent: String,
   pub name: String,
   pub said: Option<Said>,
   pub helps: Option<Help>,
@@ -286,7 +307,7 @@ pub struct AccountRow {
 
 impl PartialEq for AccountRow {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, &self.name, &self.said) == (&other.id, &other.name, &other.said)
+    (&self.id, &self.agent, &self.name, &self.said) == (&other.id, &other.agent, &other.name, &other.said)
       && (self.helps, self.is_busy, &self.refused) == (other.helps, other.is_busy, &other.refused)
       && self.model == other.model
       && self.options == other.options
@@ -325,6 +346,11 @@ impl Component for Account {
     self.keeps_the_focus(ctx, account.renames.is_some());
     self.helps.hands_on_the_focus(ctx, account.helps, &self.options);
     let (words, name) = (Words::of(ctx), in_one_line(&account.name));
+    let whole = [("agent", in_one_line(&account.agent)), ("account", name.clone())];
+    let of = Of {
+      id: &account.id,
+      name: words.t_args("common.account_of_agent", whole),
+    };
     let refused_name = account.renames.as_ref().and_then(|field| field.refused.clone());
     let begins = match account.renames {
       Some(_) => NAMES_BEGIN - Space::Xs.px(),
@@ -365,10 +391,9 @@ impl Component for Account {
       .child(named)
       .child(state);
     if refused_name.is_none() {
-      let button = account.helps.map(|help| {
-        let button = help.button(ctx, &account.id, account.is_busy, &account.on_press);
-        button.ref_element(self.helps.at.clone())
-      });
+      let button = account
+        .helps
+        .map(|help| help.button(ctx, &of, account.is_busy, &self.helps.at, &account.on_press));
       let model = account.model.map(|(model, handle)| {
         let button = handle.on(menu_button(&in_one_line(&model)));
         let button = button
@@ -385,7 +410,9 @@ impl Component for Account {
       });
       line = line.with_children(button).with_children(model);
     }
-    let options = icon_button("ellipsis", &words.t("accounts.more")).state(ON, account.options.is_open());
+    let options = icon_button("ellipsis", &words.t("accounts.more"))
+      .describe("a11y_name", words.t_args("common.of.more", [("name", &*of.name)]))
+      .state(ON, account.options.is_open());
     let options = account
       .options
       .on(options)

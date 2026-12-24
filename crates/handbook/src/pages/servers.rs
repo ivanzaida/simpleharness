@@ -6,7 +6,8 @@ use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use simpleharness_ui::accounts::Said;
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::servers::{Press, ServerDetails, ServerRow, built_in_tools, card};
+use simpleharness_ui::output::Printed;
+use simpleharness_ui::servers::{Press, ServerDetails, ServerRow, built_in_tools, card, what_it_said};
 use simpleharness_ui::theme::Shade;
 
 use crate::pages::Page;
@@ -15,6 +16,7 @@ use crate::show::{Shown, all, component};
 pub const PAGE: Page = Page::of("servers", "Servers", draw);
 
 const COLUMN: f32 = 800.0;
+const DIALOG: f32 = 512.0;
 
 const GITHUB: [&str; 18] = [
   "create_issue",
@@ -60,6 +62,11 @@ fn draw(ctx: &mut Ctx) -> Element {
     component("servers::card")
       .within(COLUMN, "Four servers", Element::component::<Four>(()))
       .within(COLUMN, "None yet", card::<ServerRow>(&words, [])),
+    component("servers::what_it_said").within(
+      DIALOG,
+      "Below the command of a server that ended",
+      what_it_said(&words, "what-it-said", Printed::whole(PRINTED)),
+    ),
     component("servers::built_in_tools").within(COLUMN, "By when they ask", built_in_tools(&words)),
   ])
 }

@@ -135,6 +135,7 @@ impl Component for Page {
       });
       AccountRow {
         id: given.id.into(),
+        agent: heading.agent.clone(),
         name: given.name,
         said: given.said,
         helps: given.helps,
@@ -606,6 +607,26 @@ fn accounts_are_gone_through_with_the_keyboard() {
 }
 
 #[test]
+fn accounts_keep_the_focus_of_the_pointer_as_well() {
+  let out = Given {
+    helps: Some(Help::SignIn),
+    ..given("client", "Northwind client", Said::trouble("Signed out"))
+  };
+  let mut shown = shown(SETTINGS, [out]);
+  let screen = &mut shown.screen;
+  screen.click("sign-in-client");
+  for (helps, focus) in [
+    (Some(Help::Cancel), "cancel-client"),
+    (Some(Help::SignIn), "sign-in-client"),
+    (None, "options-client"),
+  ] {
+    shown.accounts[0].update(|account| account.helps = helps);
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some(focus));
+  }
+}
+
+#[test]
 fn accounts_render_alone_when_they_change() {
   let mut shown = shown(
     SETTINGS,
@@ -713,4 +734,54 @@ fn accounts_write_out_what_a_stranger_hides_in_a_name() {
   let screen = &mut shown.screen;
   assert_eq!(screen.texts().matches("Main\\u{202E}yek of ada").count(), 2);
   assert_eq!(screen.bounds("main").height, 36.0);
+}
+
+#[test]
+fn accounts_buttons_name_whose_they_are_and_look_as_before() {
+  for (help, id, spoken, seen) in [
+    (Help::SignIn, "sign-in", "Sign in to Claude Code, Work", "Sign in"),
+    (
+      Help::Cancel,
+      "cancel",
+      "Cancel the sign-in to Claude Code, Work",
+      "Cancel",
+    ),
+    (
+      Help::ReplaceKey,
+      "replace-key",
+      "Replace key of Claude Code, Work",
+      "Replace key",
+    ),
+  ] {
+    let work = Given {
+      helps: Some(help),
+      ..given("work", "Work", Said::trouble("Signed out"))
+    };
+    let mut shown = shown(SETTINGS, [work]);
+    let (screen, id) = (&mut shown.screen, format!("{id}-work"));
+    assert_eq!((&*screen.label(&id), &*screen.text(&id)), (spoken, seen));
+    shown.accounts[0].update(|account| account.is_busy = true);
+    shown.screen.settle();
+    assert_eq!(shown.screen.label(&id), spoken);
+  }
+  let heard = Heard::default();
+  let heading = heading(
+    "api",
+    "OpenRouter",
+    Said::quiet("openrouter.ai"),
+    Some(Help::Edit),
+    &heard,
+  );
+  let work = given("work", "Work", Said::quiet("Team plan"));
+  let mut shown = with_heading(SETTINGS, heading, heard, [work]);
+  let screen = &mut shown.screen;
+  assert_eq!(
+    (&*screen.label("edit-api"), &*screen.text("edit-api")),
+    ("Edit OpenRouter", "Edit")
+  );
+  assert_eq!(screen.label("options-work"), "More for OpenRouter, Work");
+  let more = screen.bounds("options-work");
+  let middle = (more.x + more.width / 2.0, more.y + more.height / 2.0);
+  assert_eq!(times_shown_after_resting_at(screen, middle, "More"), 1);
+  assert!(!screen.shows("More for"));
 }

@@ -94,6 +94,7 @@ impl Component for Middle {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Self { desk, layout } = self;
+    layout.focus().enters(ctx);
     let (view, laid_over) = (layout.view(), layout.laid_over().get());
     let chat = desk.known.shown().get();
     // Before the runner was ever there the sidebar has nothing that could be pressed, and is dimmed by itself.
