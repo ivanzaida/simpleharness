@@ -4,8 +4,7 @@ const FIRST: ChatId = 1000;
 const ALL: ChatId = 120;
 const LAST: ChatId = FIRST + ALL - 1;
 
-/// All in one project, and all shown.
-fn with_all(stage: &Stage) -> Screen<'_> {
+fn with_all_shown(stage: &Stage) -> Screen<'_> {
   let mut screen = Screen::on(stage);
   screen.settle();
   let more = format!("{}-show-more", project(FERRY_TIMES));
@@ -37,7 +36,7 @@ fn scrolls_away(screen: &mut Screen) {
 #[test]
 fn sidebar_builds_no_rows_that_are_far_out_of_view() {
   let stage = only_many();
-  let mut screen = with_all(&stage);
+  let mut screen = with_all_shown(&stage);
   let height = |screen: &mut Screen| screen.bounds(&chat(LAST)).y - screen.bounds(&chat(FIRST)).y;
   assert_eq!(height(&mut screen), 32.0 * (ALL - 1) as f32);
   for _ in 0..2 {
@@ -51,7 +50,7 @@ fn sidebar_builds_no_rows_that_are_far_out_of_view() {
 #[test]
 fn sidebar_keeps_a_half_written_name_out_of_view() {
   let stage = only_many();
-  let mut screen = with_all(&stage);
+  let mut screen = with_all_shown(&stage);
   let third = chat(FIRST + 2);
   screen.right_click(&third);
   screen.settle();
@@ -72,7 +71,7 @@ fn sidebar_keeps_a_half_written_name_out_of_view() {
 #[test]
 fn sidebar_goes_on_with_tab_from_a_row_out_of_view() {
   let stage = only_many();
-  let mut screen = with_all(&stage);
+  let mut screen = with_all_shown(&stage);
   screen.click("sidebar-add");
   screen.key("Tab");
   assert_eq!(screen.focus(), Some(project(FERRY_TIMES)));
