@@ -27,6 +27,7 @@ fn draw(ctx: &mut Ctx) -> Element {
   let mut stands = |id, open: settings_sidebar::Page, names: Vec<String>, are_pages_disabled| {
     let projects = names.into_iter().map(|name| Project {
       folder: format!(r"E:\code\{name}").into(),
+      above: (id == "settings-same").then(|| "client-a".to_owned()),
       name,
     });
     let props = Begins {
@@ -51,6 +52,15 @@ fn draw(ctx: &mut Ctx) -> Element {
     .state(
       "Long names",
       stands("settings-long", settings_sidebar::Page::Agents, named(LONG), false),
+    )
+    .state(
+      "Projects with the names of others",
+      stands(
+        "settings-same",
+        general.clone(),
+        named([SOME[0], LONG[0], LONG[1]]),
+        false,
+      ),
     )
     .state(
       "No projects yet",

@@ -451,6 +451,37 @@ fn pane_list_shows_six_and_then_all() {
 }
 
 #[test]
+fn pane_list_hears_a_press_on_the_whole_of_each_row_beside_its_bar() {
+  let (taken, on_press) = keeps::<Picked<u32>>();
+  let helpers: Vec<_> = (1..=40)
+    .map(|number| helper(number, State::Running { since: now() }))
+    .collect();
+  let mut screen = in_a_pane(600, move || List {
+    on_press: on_press.clone(),
+    is_whole: true,
+    ..list(helpers.clone(), None)
+  });
+  let bar = screen.bar_beside("row-1");
+  for from_edge in [0.5, 2.0, 4.0, 6.0] {
+    for (id, expected) in [("row-1", Picked::Chosen(1)), ("stop-row-1", Picked::Stop(1))] {
+      let place = screen.bounds(id);
+      screen.click_at(
+        place.x + place.width - from_edge,
+        place.center().1,
+        MouseButton::Left,
+        1,
+      );
+      screen.wait(DOUBLE);
+      assert_eq!(take(&taken), [expected], "{from_edge} from the edge of {id}");
+    }
+  }
+  screen.picture("pane-list-bar");
+  screen.drag((bar.x + 2.0, bar.y + 10.0), (bar.x + 2.0, 600.0));
+  screen.settle();
+  assert!(screen.in_view("row-40") && !screen.in_view("row-1"));
+}
+
+#[test]
 fn pane_list_is_open_where_the_chosen_one_would_be_hidden() {
   let chosen = Signal::new(Arc::<str>::from("src/file31.rs"));
   let mut screen = {
@@ -658,6 +689,50 @@ fn stays_under_the_pointer(screen: &mut Screen, row: &str, whole: &str) {
   // It fades out, and nothing but what the pointer comes to asks for a frame here.
   screen.hover("close-changes");
   assert!(!screen.shows(whole), "{row}");
+}
+
+#[test]
+fn pane_list_lays_no_tip_over_the_row_that_is_pressed_next() {
+  const PLACE: f32 = 600.0;
+  let deep = |number: usize| format!("src/{}file{number}.rs", "timetables/of/the/harbour/".repeat(4));
+  let long = |number: usize| format!("src/{}{number}.rs", "timetables_of_the_harbour_office_".repeat(3));
+  for path in [&deep as &dyn Fn(usize) -> String, &long] {
+    let (taken, on_press) = keeps();
+    let files: Arc<[File]> = (0..4).map(|number| file(&path(number))).collect();
+    let mut screen = Screen::of((PLACE as u32 + WIDE, 600), move |_| {
+      let list = List {
+        on_press: on_press.clone(),
+        ..list(files.clone(), None)
+      };
+      let pane = pane(heading(Arc::new(|_| {}))).list(list);
+      let pane = Column::new().size(WIDE as f32, 600.0).child(pane);
+      Row::new()
+        .child(Row::new().width(PLACE).flex_shrink(0.0))
+        .child(pane)
+        .into()
+    });
+    for (from, to) in (1..4).flat_map(|at| [(at - 1, at), (at, at - 1)]) {
+      screen.leave();
+      screen.wait(REST);
+      let row = screen.bounds(&format!("row-{}", path(from)));
+      screen.hover_at(row.x + 60.0, row.center().1);
+      screen.wait(REST);
+      let tip = screen.painted().last().map(|tip| tip.x + tip.width).unwrap();
+      assert!(tip <= PLACE, "{tip} for {}", path(from));
+      if (from, to) == (1, 2) {
+        screen.picture(&format!(
+          "pane-tip-{}",
+          if path(0) == deep(0) { "whole" } else { "cut" }
+        ));
+      }
+      screen.click(&format!("row-{}", path(to)));
+      let taken = take(&taken);
+      let [Picked::Chosen(chosen)] = &taken[..] else {
+        panic!("{}", taken.len())
+      };
+      assert_eq!(**chosen, *path(to));
+    }
+  }
 }
 
 #[test]

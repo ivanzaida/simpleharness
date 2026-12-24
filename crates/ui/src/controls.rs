@@ -1,9 +1,10 @@
+mod beside;
 pub mod scrolled;
 
 use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::component::Component;
-use lurq::app::ctx::Ctx;
+use lurq::app::ctx::{Ctx, Placement};
 use lurq::app::events::KeyboardEvent;
 use lurq::app::theme::{BorderSize, IconSize, ShadowStyle};
 use lurq::components::{Column, Popup, ScrollVertical, Text, TextInput, TextInputController};
@@ -19,6 +20,8 @@ use lurq::ui::{
   SegmentedControl, Switch, Textarea, Tooltip,
 };
 
+pub use self::beside::tipped;
+pub(crate) use self::beside::{Beside, Room, Tipped, tip_beside};
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -27,6 +30,8 @@ pub const ON: &str = "on";
 pub const CODE: &str = "code";
 pub(crate) const MENU: &str = "menu";
 pub(crate) const CHOOSER: &str = "chooser";
+pub(crate) const TIP: f32 = 320.0;
+const BESIDE_A_BAR: f32 = 4.0;
 
 pub fn main(label: &str) -> Button {
   Button::new(label).variant(ButtonVariant::Primary).size(ButtonSize::Md)
@@ -56,6 +61,12 @@ pub fn icon_button(symbol: &'static str, label: &str) -> Button {
     .size(ButtonSize::Sm)
     .icon(symbol)
     .icon_only(true)
+}
+
+/// For the end of a row in a list, where a tip above it would lie over the button of the row there. The label becomes a
+/// tooltip only with `.mount(ctx)`.
+pub fn icon_button_in_list(symbol: &'static str, label: &str) -> Button {
+  icon_button(symbol, label).tooltip(tip(label).placement(Placement::Right))
 }
 
 pub fn menu_button(value: &str) -> Button {
@@ -168,7 +179,17 @@ impl Scroll {
     Self(self.0.with_scroll_state(state))
   }
 
-  pub fn scrollbar(self, bar: ScrollBarStyle) -> Self {
+  /// lurq gives the bar each press within four pixels of its track, and not of its thumb. As wide as the thumb and so far to
+  /// the edge, the track leaves the rows beside the gap all of theirs.
+  pub(crate) fn bar_in(self, ctx: &Ctx, gap: Space) -> Self {
+    let bar = ctx.theme().scrollbar().clone();
+    let width = bar.width - 2.0 * bar.thumb_inset;
+    let bar = ScrollBarStyle {
+      width,
+      thumb_inset: 0.0,
+      edge_inset: Some(gap.px() - width - BESIDE_A_BAR),
+      ..bar
+    };
     Self(self.0.scrollbar(bar))
   }
 

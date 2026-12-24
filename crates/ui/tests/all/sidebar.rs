@@ -5,9 +5,10 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseButton;
 use lurq::components::{Column, Text};
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::Element;
+use simpleharness_ui::controls::icon_button;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::rows::{ChatRow, Mark, ProjectRow, button};
 use simpleharness_ui::sidebar::{Near, Pressed, Shows, Sidebar, WIDTH};
@@ -63,6 +64,7 @@ impl Component for Holds {
       id: "side".into(),
       shows: Shows::Chats,
       is_new_chat: false,
+      new_chat: ElementRef::new(),
       filter: self.filter.clone(),
       is_adding: false,
       refused: None,
@@ -242,9 +244,15 @@ fn sidebar_scrolls_beside_its_rows_and_hears_a_press_on_the_whole_of_each() {
       let project = ProjectRow {
         id: "project".into(),
         folder: "E:/work/ferry-times".to_owned(),
+        above: None,
         folded: None,
         is_selected: false,
-        buttons: vec![button("ellipsis", "More").id("more").on_click(move |_| more()).into()],
+        buttons: vec![
+          icon_button("ellipsis", "More")
+            .id("more")
+            .on_click(move |_| more())
+            .into(),
+        ],
         on_click: Arc::new(says("project")),
       };
       let first = ChatRow {
@@ -259,22 +267,10 @@ fn sidebar_scrolls_beside_its_rows_and_hears_a_press_on_the_whole_of_each() {
     }
   });
   let screen = &mut stage.screen;
-  screen.hover("project");
-  screen.settle();
   let row = screen.bounds("project");
-  // lurq gives the bar no press before it was drawn.
-  let quads = screen.painted();
-  let is_bar = |quad: &&Quad| quad.width == 4.0 && quad.y >= row.y && quad.height > 20.0;
-  let bars: Vec<_> = quads
-    .iter()
-    .filter(is_bar)
-    .map(|quad| (quad.x, quad.y, quad.height))
-    .collect();
   assert_eq!((row.x, row.x + row.width), (8.0, WIDTH - 8.0));
-  let &[(bar, top, height)] = &bars[..] else {
-    panic!("{bars:?}")
-  };
-  assert_eq!(bar, WIDTH - 4.0);
+  let bar = screen.bar_beside("project");
+  assert_eq!(bar.x, WIDTH - 4.0);
 
   for (id, from_edge) in [
     ("project", 1.0),
@@ -287,15 +283,139 @@ fn sidebar_scrolls_beside_its_rows_and_hears_a_press_on_the_whole_of_each() {
   ] {
     let place = screen.bounds(id);
     let middle = place.y + place.height / 2.0;
-    assert!((top..top + height).contains(&middle), "{id} is beside the bar");
+    assert!((bar.y..bar.y + bar.height).contains(&middle), "{id} is beside the bar");
     screen.click_at(place.x + place.width - from_edge, middle, MouseButton::Left, 1);
     screen.settle();
     let heard = std::mem::take(&mut *presses.lock().unwrap());
     assert_eq!(heard, [id], "{from_edge} from its edge");
   }
-  screen.drag((bar + 2.0, top + 10.0), (bar + 2.0, HEIGHT));
+  screen.drag((bar.x + 2.0, bar.y + 10.0), (bar.x + 2.0, HEIGHT));
   screen.settle();
   assert!(screen.in_view("chat-29") && !screen.in_view("project"));
+}
+
+type Presses = Arc<Mutex<Vec<String>>>;
+
+#[derive(Clone)]
+struct RowProps {
+  number: usize,
+  presses: Presses,
+}
+
+impl PartialEq for RowProps {
+  fn eq(&self, other: &Self) -> bool {
+    self.number == other.number
+  }
+}
+
+struct NamedRow;
+
+impl NamedRow {
+  fn is_project(number: usize) -> bool {
+    number.is_multiple_of(3)
+  }
+
+  fn id(number: usize) -> String {
+    let what = if Self::is_project(number) { "project" } else { "chat" };
+    format!("{what}-{number}")
+  }
+
+  fn whole(number: usize) -> String {
+    match Self::is_project(number) {
+      true => format!("E:/work/of-the-harbour-office/number-{number}"),
+      false => format!("The timetables {number} of all the winters before this one"),
+    }
+  }
+}
+
+impl Component for NamedRow {
+  type Props = RowProps;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let RowProps { number, presses } = ctx.props::<RowProps>().clone();
+    let says = |what: String| {
+      let presses = presses.clone();
+      move || presses.lock().unwrap().push(what.clone())
+    };
+    let (id, more) = (Self::id(number), format!("more-{number}"));
+    let shows_more = says(more.clone());
+    let more = button(ctx, "ellipsis", "More")
+      .id(more)
+      .on_click(move |_| shows_more())
+      .mount(ctx);
+    match Self::is_project(number) {
+      true => Element::from(ProjectRow {
+        id: id.as_str().into(),
+        folder: Self::whole(number),
+        above: None,
+        folded: None,
+        is_selected: false,
+        buttons: vec![more],
+        on_click: Arc::new(says(id)),
+      }),
+      false => Element::from(ChatRow {
+        menu: Some(more),
+        on_click: Arc::new(says(id)),
+        ..chat_row(number, &Self::whole(number))
+      }),
+    }
+  }
+}
+
+#[test]
+fn sidebar_lays_no_tip_over_what_is_pressed_next() {
+  const ROWS: usize = 6;
+  let presses = Presses::default();
+  let mut stage = Stage::of({
+    let presses = presses.clone();
+    move |sidebar| {
+      let row = |number: usize| {
+        let presses = presses.clone();
+        Element::component_keyed::<NamedRow>(number.to_string(), RowProps { number, presses })
+      };
+      Sidebar {
+        rows: (0..ROWS).map(row).collect(),
+        ..sidebar
+      }
+    }
+  });
+  let mut goes = |rests_on: &str, says: &str, next: &str| {
+    let screen = &mut stage.screen;
+    screen.leave();
+    screen.wait(REST);
+    let place = screen.bounds(rests_on);
+    let before = screen.texts().matches(says).count();
+    screen.hover_at(place.x + place.width.min(80.0) / 2.0, place.y + place.height / 2.0);
+    screen.wait(REST);
+    assert_eq!(
+      screen.texts().matches(says).count(),
+      before + 1,
+      "{rests_on} says {says}"
+    );
+    if next.ends_with("-0") {
+      screen.picture(&format!("sidebar-tip-{rests_on}"));
+    }
+    screen.click(next);
+    screen.settle();
+    let mut heard = std::mem::take(&mut *presses.lock().unwrap());
+    heard.extend(stage.pressed().iter().map(|pressed| format!("{pressed:?}")));
+    let next = LINKS
+      .iter()
+      .find(|(_, id)| *id == next)
+      .map_or(next.to_owned(), |(of, _)| format!("{of:?}"));
+    assert_eq!(heard, [next], "after {rests_on}");
+  };
+  for (from, to) in (1..ROWS).flat_map(|at| [(at - 1, at), (at, at - 1)]) {
+    goes(&NamedRow::id(from), &NamedRow::whole(from), &NamedRow::id(to));
+    goes(&format!("more-{from}"), "More", &format!("more-{to}"));
+  }
+  goes("side-add", "Add project", "side-search");
+  goes("side-filter", "Filter chats", "project-0");
+  goes("project-0", &NamedRow::whole(0), "side-add");
 }
 
 #[test]
@@ -490,6 +610,7 @@ fn sidebar_cuts_long_names() {
     let project = ProjectRow {
       id: "project".into(),
       folder: own.clone(),
+      above: None,
       folded: Some((1204, Some(Mark::Needs))),
       is_selected: false,
       buttons: Vec::new(),
@@ -526,6 +647,7 @@ fn sidebar_marks_a_folded_project_as_it_does_a_chat() {
     let project = |id: &str, is_selected| ProjectRow {
       id: id.into(),
       folder: r"E:\code\photo-sorter".to_owned(),
+      above: None,
       folded: Some((2, None)),
       is_selected,
       buttons: Vec::new(),
