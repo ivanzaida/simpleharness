@@ -350,7 +350,7 @@ how they are used in `examples/` and `tests/`.
 | 47 | 1 | Code in the colours of its language | code-colours | planned |
 | 48 | 1 | What a link says under the pointer | link-hint | merged |
 | 49 | 1 | Words from i18n | i18n | merged |
-| 50 | 1 | What the runner tells, as data | told | planned |
+| 50 | 1 | What the runner tells, as data | told | merged |
 | 51 | 1 | The words of the components | words-ui | planned |
 | 52 | 3 | The words of the app | words-app | planned |
 | 53 | 1 | Small faults, once more | left-faults | planned |
