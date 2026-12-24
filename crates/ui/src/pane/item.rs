@@ -4,19 +4,15 @@ use std::sync::Arc;
 use simpleharness_link::changes::{How, Lines};
 use simpleharness_link::visible::written_out;
 
+use crate::rows::MOST_IN_A_TIP;
 use crate::step::State;
 use crate::words;
 
 /// Counted in a pane as wide as it is drawn. A wider one shows no more.
 const LETTERS_BESIDE_LINES: usize = 52;
-const LETTERS_BESIDE_STOP: usize = 32;
-const LETTERS_IN_A_CARD: usize = 22;
 const LEAST_OF_A_FOLDER: usize = 16;
 
 const LEFT_TO_RIGHT: char = '\u{200e}';
-
-/// A tooltip with more letters than this is higher than most windows.
-pub(super) const MOST_IN_A_TIP: usize = 600;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Room {
@@ -40,7 +36,7 @@ pub struct Says {
   pub(super) name: String,
   pub(super) is_code: bool,
   pub(super) detail: String,
-  /// Only of what is shortened in `name` or `detail` already: a text that is only cut has a tip by itself.
+  /// Only of what is shortened in `name` or `detail` already: a text that only the row cuts has a tip by itself.
   pub(super) whole: Option<String>,
   pub(super) lines: Option<Lines>,
   pub(super) runs: Option<Runs>,
@@ -158,7 +154,7 @@ impl Item for Helper {
       Room::Pane => format!("{}, for {}", self.agent, self.works_for),
       Room::Card => self.agent.to_string(),
     };
-    let (name, whole) = named(&self.name, room);
+    let (name, whole) = named(&self.name);
     Says {
       symbol: words::agent_symbol(&self.agent),
       name,
@@ -190,7 +186,7 @@ impl Item for Task {
       Room::Pane => in_one_line(&self.agent),
       Room::Card => String::new(),
     };
-    let (name, whole) = named(&self.command, room);
+    let (name, whole) = named(&self.command);
     Says {
       symbol: "square-terminal",
       name,
@@ -208,21 +204,13 @@ impl Item for Task {
   }
 }
 
-fn named(text: &str, room: Room) -> (String, Option<String>) {
+fn named(text: &str) -> (String, Option<String>) {
   let line = joined(text);
   if line.chars().count() <= MOST_IN_A_TIP {
     return (written_out(&line).into_owned(), None);
   }
-  // It is cut here and not by the row, whose tip would stand beside the whole.
-  let short = begin(
-    &line,
-    match room {
-      Room::Pane => LETTERS_BESIDE_STOP,
-      Room::Card => LETTERS_IN_A_CARD,
-    },
-  );
   let lines: Vec<_> = text.trim_end().lines().map(written_out).collect();
-  (short, Some(lines.join("\n")))
+  (begin(&line, MOST_IN_A_TIP), Some(lines.join("\n")))
 }
 
 pub fn in_one_line(text: &str) -> String {

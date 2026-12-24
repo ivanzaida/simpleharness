@@ -8,7 +8,7 @@ use simpleharness_link::visible::written_out;
 
 use super::servers::helps;
 use super::{OnPress, Press};
-use crate::pane::{from_the_left, in_one_line, whole};
+use crate::pane::{from_the_left, in_one_line};
 use crate::rows::{card, card_heading, row};
 use crate::theme::Shade;
 use crate::words;
@@ -71,18 +71,18 @@ impl Component for EnvironmentCard {
     let branch = branch.map(|branch| row(&in_one_line(branch)).id("branch").symbol("git-branch"));
     let instructions = row("Instructions").id("instructions").symbol("sticky-note");
     let instructions = match environment.instructions.as_deref() {
-      None => instructions.into(),
+      None => instructions,
       Some([]) => {
         let add = helps("Add", Shade::Soft)
           .id("add-instructions")
           .on_click(presses(Press::AddInstructions));
-        instructions.control(add).into()
+        instructions.control(add)
       }
       Some([first, others @ ..]) => {
         let (name, _) = words::split_path(first);
         let instructions = instructions.on_click(presses(Press::Instructions));
         if others.is_empty() {
-          instructions.detail(in_one_line(name)).into()
+          instructions.detail(in_one_line(name))
         } else {
           let all: Vec<_> = [first]
             .into_iter()
@@ -90,7 +90,7 @@ impl Component for EnvironmentCard {
             .map(|path| written_out(path))
             .collect();
           let detail = format!("{}, {} more", in_one_line(name), words::grouped(others.len()));
-          whole(ctx, &all.join("\n"), false, instructions.detail(from_the_left(detail)))
+          instructions.detail(from_the_left(detail)).whole(all.join("\n"))
         }
       }
     };

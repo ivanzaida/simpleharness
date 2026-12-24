@@ -16,8 +16,8 @@ use super::Picked;
 use crate::accounts::Becomes;
 use crate::clock::Clock;
 use crate::controls::quiet;
+use crate::pane::ALL;
 use crate::pane::item::{Counts, Item, Room, Runs};
-use crate::pane::{ALL, whole};
 use crate::rows::{Entry, row};
 use crate::step::State;
 use crate::theme::{Shade, Space, Type};
@@ -111,10 +111,9 @@ impl<T: Item> Component for Line<T> {
       }
     }
     self.stop.hands_on_the_focus(ctx, has_stop.then_some(()), &self.row);
-    let entry = match says.whole {
-      Some(all) => whole(ctx, &all, says.is_code, entry),
-      None => entry.into(),
-    };
+    if let Some(all) = says.whole {
+      entry = entry.whole(all);
+    }
     Column::new()
       .width(ALL)
       .ref_element(self.row.clone())

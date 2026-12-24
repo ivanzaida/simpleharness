@@ -671,13 +671,46 @@ fn pane_list_shows_all_of_a_long_command() {
   };
   let tasks = [task(1, " \\\n  --test arrivals"), task(2, " \\\n  --test departures")];
   let mut screen = in_a_pane(800, move || list(tasks.clone(), None));
+  let first = &begins[..600];
   for (row, ends) in [("row-1", "\\\n  --test arrivals"), ("row-2", "\\\n  --test departures")] {
-    assert_eq!(
-      says(&screen, row),
-      "cargo test --workspace --test cs… · Codex 1 min Stop"
-    );
+    assert_eq!(says(&screen, row), format!("{first}… · Codex 1 min Stop"));
     stays_under_the_pointer(&mut screen, row, ends);
   }
+  let shown = |screen: &mut Screen| screen.texts().matches(first).count();
+  assert_eq!(shown(&mut screen), 2);
+  screen.hover("row-1");
+  screen.wait(REST);
+  screen.wait(REST);
+  assert_eq!(shown(&mut screen), 3, "the name has a tip of its own beside the whole");
+}
+
+#[test]
+fn pane_list_shows_the_end_of_a_long_command_by_the_keyboard() {
+  let task = Task {
+    id: 1,
+    command: "cargo test --test csv_rows\n".repeat(250).into(),
+    agent: "Codex".into(),
+    state: State::Done { after: Some(1000) },
+    has_left_programs: false,
+    is_stopping: false,
+  };
+  let mut screen = in_a_pane(800, move || list([task.clone()], None));
+  while screen.focus().as_deref() != Some("row-1") {
+    screen.key("Tab");
+  }
+  screen.wait(REST);
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("whole-row-1"));
+  let (room, text) = (screen.bounds("whole-row-1"), screen.bounds("whole-row-1-says"));
+  assert!(text.height > 4.0 * room.height);
+  assert_eq!(text.y, room.y);
+  screen.key("End");
+  screen.wait(REST);
+  let text = screen.bounds("whole-row-1-says");
+  assert!((text.y + text.height - room.y - room.height).abs() < 0.5);
+  screen.key("Tab");
+  screen.wait(REST);
+  assert!(!screen.is_there("whole-row-1"));
 }
 
 #[test]

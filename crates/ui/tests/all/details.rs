@@ -283,7 +283,7 @@ fn details_show_all_of_a_long_command() {
   let command = format!("cargo test{} --test arrivals", " --test csv_rows".repeat(240));
   let card = tasks(&Pressed::new(), vec![task(1, &command, done(1000))]);
   let mut screen = alone(card);
-  assert_eq!(says(&screen, "task-1"), "cargo test --test csv_… 1 s");
+  assert_eq!(says(&screen, "task-1"), format!("{}… 1 s", &command[..600]));
   screen.hover("task-1");
   screen.wait(REST);
   screen.wait(REST);
