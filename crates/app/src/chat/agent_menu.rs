@@ -391,10 +391,10 @@ impl Offers {
     let helps = quiet(&label)
       .id(id)
       .disabled(self.desk.known.is_away())
-      .on_click(move |_| {
+      .on_click(self.desk.keys.presses().once(id, move || {
         handle.close();
         dialogs.open(dialog.clone());
-      });
+      }));
     menu
       .back(ctx, "back-to-agents", &shown, [], self.goes(Page::All))
       .child(trouble(&words.t_args(why, [("agent", shown.clone())]), [helps]))
