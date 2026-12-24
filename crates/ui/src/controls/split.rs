@@ -45,7 +45,6 @@ impl SplitButton {
     self
   }
 
-  /// `can_open` is asked at each press.
   pub fn arrow(
     mut self,
     menu: &Handle,
