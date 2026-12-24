@@ -27,9 +27,8 @@ pub fn told(by: &str, query: &Query, shown: &str, found: Found, count: usize) ->
     _ => format!("\n\n[{elsewhere} results from other sites were left out.]"),
   };
   if hits.is_empty() {
-    return Ok(format!(
-      "{by} found nothing for `{shown}`. Try fewer or other words, or leave out `sites`.{left_out}"
-    ));
+    let nothing = from_outside(by, &format!("Nothing was found for `{shown}`."))?;
+    return Ok(nothing + "\n\n[Try fewer or other words, or leave out `sites`.]" + &left_out);
   }
   let mut list = Vec::new();
   for (number, (address, hit)) in (1..).zip(hits.iter().take(count)) {
@@ -160,9 +159,9 @@ mod tests {
       bad.iter().map(|address| hit("Bad", address, "")).collect(),
       "Words.",
     );
-    assert_eq!(
-      answer,
-      "Codex, Work found nothing for `pipes`. Try fewer or other words, or leave out `sites`."
+    let expected = (
+      "Nothing was found for `pipes`.",
+      "\n\n[Try fewer or other words, or leave out `sites`.]",
     );
   }
 
@@ -191,7 +190,7 @@ mod tests {
 
     let none = all(&sites, hits(&["https://lib.rs/"]), "");
     assert!(
-      none.ends_with("leave out `sites`.\n\n[1 result from another site was left out.]"),
+      none.ends_with("leave out `sites`.]\n\n[1 result from another site was left out.]"),
       "{none}"
     );
     let kept = all(&["docs.rs"], hits(&["https://docs.rs/a"]), "All of it.");
