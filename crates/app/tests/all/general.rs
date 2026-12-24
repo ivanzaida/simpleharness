@@ -4,11 +4,16 @@ use simpleharness_link::approval::Mode;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::project::{Folder, FolderKind};
 use simpleharness_link::settings::{Account, AgentKind, Change, Project, Theme};
+use simpleharness_link::turn::FailureKind;
 use simpleharness_ui::presses::DOUBLE;
 
-use crate::support::scene::{CLAUDE, CODEX, CSV, FERRY_TIMES, PHOTO_SORTER};
+use crate::agents::{fails, not_installed, signed_out, stands};
+use crate::support::scene::{
+  CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, NORTHWIND, OLLAMA, OPENROUTER, PERSONAL, PHOTO_SORTER,
+};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
+use crate::support::world::World;
 
 const DATA: &str = r"E:\code\ferry-data";
 const BY_HAND: &str = r"E:\shared\customers\northwind-ferries\timetables\winter-2026\checked-by-hand";
@@ -41,6 +46,11 @@ fn says(screen: &Screen, id: &str) -> String {
   let is_symbol = |letter: &char| ('\u{e000}'..='\u{f8ff}').contains(letter);
   let text: String = screen.text(id).chars().filter(|letter| !is_symbol(letter)).collect();
   text.trim().to_owned()
+}
+
+fn all_work(world: &mut World) {
+  world.standings.retain(|_, standing| standing.is_ok());
+  world.models.retain(|_, models| models.is_ok());
 }
 
 fn picks(screen: &mut Screen, menu: &str, line: &str) {
@@ -408,6 +418,7 @@ fn general_project_says_what_same_as_general_is_now() {
 #[test]
 fn general_menu_has_every_account_of_every_agent() {
   let stage = Stage::drawn();
+  stage.change(all_work);
   for settings in [Page::General, of(PHOTO_SORTER)] {
     let mut screen = page(&stage, settings.clone());
     screen.click("start-with");
@@ -518,6 +529,7 @@ fn general_mode_is_chosen_by_a_press_and_not_by_an_arrow_key() {
 #[test]
 fn general_menu_of_the_accounts_opens_on_the_chosen_one() {
   let stage = Stage::drawn();
+  stage.change(all_work);
   let last = stage.world(|world| world.settings.accounts.last().unwrap().clone());
   stage.change(|world| world.settings.general.start_with = Some(last.id.clone()));
   let mut screen = page(&stage, Page::General);
@@ -530,6 +542,50 @@ fn general_menu_of_the_accounts_opens_on_the_chosen_one() {
     let heard = ["a11y_name", "a11y_description"].map(|of| screen.said(&line, of).unwrap());
     assert_eq!(heard, [account.agent.name(), &*account.name]);
   }
+}
+
+#[test]
+fn general_menu_of_the_accounts_says_which_cannot_work_now() {
+  let stage = Stage::drawn();
+  let key_refused = || fails(FailureKind::KeyRefused, "The key is not accepted.");
+  stage.change(|world| {
+    stands(world, PERSONAL, Err(signed_out()));
+    stands(world, NORTHWIND, Err(not_installed()));
+    stands(world, DEEPSEEK, Err(key_refused()));
+    stands(world, OLLAMA, Err(key_refused()));
+    stands(world, OPENROUTER, Err(fails(FailureKind::Other, "It is not reached.")));
+    assert!(world.settings.account(OLLAMA).unwrap().key.is_none());
+  });
+  for settings in [Page::General, of(FERRY_TIMES)] {
+    let mut screen = page(&stage, settings.clone());
+    screen.click("start-with");
+    screen.awaits("Not installed");
+    screen.settle();
+    for (account, name, says) in [
+      (PERSONAL, "Claude Code, Personal", "Signed out"),
+      (NORTHWIND, "Codex, Northwind client", "Not installed"),
+      (DEEPSEEK, "DeepSeek, Main", "Key refused"),
+      (OLLAMA, "Ollama in the studio, Main", "No key"),
+      (CLAUDE, "Claude Code", "Work"),
+      (OPENROUTER, "OpenRouter", "Main"),
+    ] {
+      let line = format!("start-with-{account}");
+      let heard = ["a11y_name", "a11y_description"].map(|of| screen.said(&line, of).unwrap());
+      assert_eq!(heard, [name, says]);
+    }
+    let name = match settings {
+      Page::General => "settings-general-start-with-troubles",
+      _ => "settings-project-start-with-troubles",
+    };
+    screen.picture(name);
+    screen.click(&format!("start-with-{PERSONAL}"));
+    screen.settle();
+    assert_eq!(says(&screen, "start-with"), "Claude Code, Personal");
+  }
+  let settings = stage.world(|world| world.settings.clone());
+  assert_eq!(settings.general.start_with.as_deref(), Some(PERSONAL));
+  let project = settings.project(FERRY_TIMES).unwrap();
+  assert_eq!(project.start_with.as_deref(), Some(PERSONAL));
 }
 
 #[test]

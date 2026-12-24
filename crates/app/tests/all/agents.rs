@@ -52,7 +52,7 @@ fn page(ctx: &mut Ctx) -> Element {
   Column::new().id("agents-page").child(page).into()
 }
 
-fn fails(kind: FailureKind, sentence: &str) -> Refusal {
+pub fn fails(kind: FailureKind, sentence: &str) -> Refusal {
   Refusal {
     kind,
     ..refusal(sentence)
