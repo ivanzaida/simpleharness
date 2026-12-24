@@ -17,7 +17,9 @@ use simpleharness_link::settings::{Account, AgentKind, Change, Project, deepseek
 use simpleharness_link::turn::FailureKind;
 use url::Url;
 
-use crate::support::scene::{CLAUDE, CODEX, DEEPSEEK, FERRY_TIMES, NORTHWIND, OLLAMA, OPENROUTER, PERSONAL, TEAM, now};
+use crate::support::scene::{
+  self, CLAUDE, CODEX, DEEPSEEK, FERRY_TIMES, NORTHWIND, OLLAMA, OPENROUTER, PERSONAL, TEAM, now,
+};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, SIGN_IN_PAGE, Stage};
 use crate::support::world::{World, refusal};
@@ -239,6 +241,7 @@ fn agents_say_as_much_of_a_limit_as_is_known() {
   let limit = |account: &str, model: Option<&str>, until| Limit {
     account: account.to_owned(),
     model: model.map(str::to_owned),
+    ran_as: Vec::new(),
     until,
   };
   stage.change(|world| {
@@ -757,6 +760,21 @@ fn agents_show_a_model_at_once_that_was_chosen_in_the_menu() {
   screen.settle();
   assert_eq!(chosen(&mut screen, CLAUDE), "Sonnet 5.6 Low");
   assert_eq!(chosen(&mut screen, PERSONAL), "Opus 5.6 High");
+}
+
+#[test]
+fn agents_show_that_what_claude_code_takes_by_itself_is_used_up() {
+  let stage = Stage::drawn();
+  stage.change(|world| scene::takes_default(world, Some("Opus"), vec![scene::opus_is_used_up("opus")]));
+  let mut screen = on(&stage);
+  for (account, detail) in [(CLAUDE, "back on Monday at 09:00"), (PERSONAL, "default")] {
+    screen.click(&format!("model-{account}"));
+    screen.settle();
+    let line = says(&mut screen, "model-default");
+    assert!(line.contains(&format!("(recommended) {detail}")), "{line}");
+    screen.key("Escape");
+    screen.settle();
+  }
 }
 
 #[test]

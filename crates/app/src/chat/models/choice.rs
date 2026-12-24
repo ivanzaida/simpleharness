@@ -3,13 +3,11 @@ use std::sync::Arc;
 use simpleharness_link::agent::Model;
 use simpleharness_link::messages::With;
 use simpleharness_link::settings::{Account, AgentKind, deepseek};
-use simpleharness_link::turn::{Ended, Failure, FailureKind};
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
 
-use crate::known::{AtLimit, Known, OpenChat, Said};
-use crate::story::Says;
+use crate::known::{AtLimit, Known, Said};
 
 pub fn in_one_line(name: &str) -> String {
   written_out(name).replace(['\n', '\r', '\t'], " ")
@@ -22,7 +20,7 @@ fn listed(known: &Known, account: &str) -> Option<Arc<[Model]>> {
   }
 }
 
-fn first(known: &Known, account: &str) -> Option<String> {
+pub fn first(known: &Known, account: &str) -> Option<String> {
   listed(known, account)?.first().map(|model| model.id.clone())
 }
 
@@ -91,70 +89,6 @@ pub fn with_model(known: &Known, account: &Account, before: &With, model: &str) 
     account: account.id.clone(),
     model: Some(model.to_owned()),
     effort: before.effort.clone().filter(is_known),
-  }
-}
-
-/// What Claude Code takes by itself is "Default" in its list and "Opus" in the limit. That they are the same tells the end of
-/// a turn, for the runner makes both of one error.
-pub struct Limits<'k> {
-  known: &'k Known,
-  ended: Vec<Ran>,
-}
-
-struct Ran {
-  account: String,
-  model: Option<String>,
-  until: Option<u64>,
-}
-
-impl<'k> Limits<'k> {
-  pub fn new(known: &'k Known, chat: Option<&OpenChat>) -> Self {
-    let ran = |says: &Says| match says {
-      Says::End(end) => match &end.how {
-        Ended::Failed(Failure {
-          kind: FailureKind::AtLimit { until },
-          ..
-        }) => Some(Ran {
-          account: end.by.account.clone(),
-          model: end.by.model.clone(),
-          until: *until,
-        }),
-        _ => None,
-      },
-      _ => None,
-    };
-    // Untracked, for an agent at work changes the lines with every word. A limit comes with news of its own.
-    let ended = chat.map(|chat| {
-      let lines = chat.lines.get_untracked();
-      lines.iter().rev().filter_map(|line| ran(&line.says)).collect()
-    });
-    Self {
-      known,
-      ended: ended.unwrap_or_default(),
-    }
-  }
-
-  pub fn of_account(&self, account: &str) -> Option<AtLimit> {
-    self.known.limit(account, None)
-  }
-
-  pub fn of_model(&self, account: &str, model: &str) -> Option<AtLimit> {
-    let named = self.known.limit(account, Some(model));
-    named.or_else(|| self.of_the_first(account, model))
-  }
-
-  fn of_the_first(&self, account: &str, model: &str) -> Option<AtLimit> {
-    let first = first(self.known, account).filter(|first| first == model)?;
-    let has_run = |ran: &&Ran| ran.account == account && ran.model.as_ref().is_none_or(|own| *own == first);
-    let limits = self.known.limits().get();
-    let met = |ran: &Ran| {
-      let met = limits
-        .iter()
-        .find(|limit| limit.account == account && limit.until == ran.until)?;
-      self.known.limit(account, met.model.as_deref())
-    };
-    // The one that was met last can be over first, such as that of the whole account.
-    self.ended.iter().filter(has_run).find_map(met)
   }
 }
 

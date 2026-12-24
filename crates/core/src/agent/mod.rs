@@ -182,7 +182,7 @@ impl AgentError {
 pub struct UsedUpModel {
   /// As the agent says it, such as `Opus`. That is not always what a turn takes.
   pub name: String,
-  /// What [`Ran::model`] says after a turn with it, where that can be something else than the name.
+  /// The [`Model::id`] that has met it. `None` if that need not be the one that the turn asked for.
   pub ran_as: Option<String>,
 }
 

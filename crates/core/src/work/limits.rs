@@ -69,9 +69,6 @@ impl Limits {
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Noted {
   limit: Limit,
-  /// As [`Ran::model`] calls the models that have met it, for the limit can have another name.
-  #[serde(default)]
-  ran_as: Vec<String>,
   #[serde(skip, default = "Instant::now")]
   at: Instant,
 }
@@ -79,7 +76,7 @@ struct Noted {
 impl Noted {
   fn is_disproved_by(&self, ran: &Ran) -> bool {
     let Some(name) = &self.limit.model else { return true };
-    let is_it = |model: &String| model.eq_ignore_ascii_case(name) || self.ran_as.contains(model);
+    let is_it = |model: &String| model.eq_ignore_ascii_case(name) || self.limit.ran_as.contains(model);
     ran.model.as_ref().is_some_and(is_it)
   }
 }
@@ -115,7 +112,7 @@ impl List {
   }
 
   /// The newest word counts, also if it has no time and the one before had.
-  fn reached(&self, limit: Limit, ran_as: Option<String>, begun: Instant) {
+  fn reached(&self, mut limit: Limit, begun: Instant) {
     let at = Instant::now();
     self.change(|noted| {
       let renewed = self.renewed.lock().unwrap_or_else(PoisonError::into_inner);
@@ -123,15 +120,14 @@ impl List {
         return;
       }
       let is_same = |other: &Noted| other.limit.account == limit.account && other.limit.model == limit.model;
-      let before = noted.iter().position(is_same).map(|before| noted.remove(before));
-      // One limit can be that of several models, and each of them can show that it is over.
-      let mut known = before.map(|before| before.ran_as).unwrap_or_default();
-      known.extend(ran_as.filter(|model| !known.contains(model)));
-      noted.push(Noted {
-        limit,
-        ran_as: known,
-        at,
-      });
+      if let Some(before) = noted.iter().position(is_same) {
+        // One limit can be that of several models, and each of them can show that it is over.
+        let mut ran_as = noted.remove(before).limit.ran_as;
+        limit.ran_as.retain(|model| !ran_as.contains(model));
+        ran_as.append(&mut limit.ran_as);
+        limit.ran_as = ran_as;
+      }
+      noted.push(Noted { limit, at });
     });
   }
 
@@ -199,10 +195,10 @@ impl Watched {
     let limit = Limit {
       account: self.account.clone(),
       model: model.map(|model| model.name.clone()),
+      ran_as: model.and_then(|model| model.ran_as.clone()).into_iter().collect(),
       until: until.and_then(since_1970),
     };
-    let ran_as = model.and_then(|model| model.ran_as.clone());
-    self.list.reached(limit, ran_as, begun);
+    self.list.reached(limit, begun);
   }
 }
 
