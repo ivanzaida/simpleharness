@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
+use lurq::app::events::MouseButton;
 use simpleharness::closing;
 use simpleharness::desk::Desk;
 use simpleharness::known::Connection;
@@ -12,6 +13,7 @@ use simpleharness_link::chat::{ChatId, Now, Outcome};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::runner::{Runner, RunnerError, Way};
 use simpleharness_link::task::{Task, TaskState};
+use simpleharness_ui::presses::DOUBLE;
 
 use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{CSV, DUPLICATES, FERRY_TIMES, HEIC, LINKS, PARSER, ROUTES, SEARCH, stands};
@@ -236,6 +238,34 @@ fn closing_leaves_everything_running_if_told_so() {
 }
 
 #[test]
+fn closing_hears_nothing_of_the_double_click_that_led_to_it() {
+  for button in ["closing-stop", "closing-keep"] {
+    let (stage, window) = (busy(), Window::new());
+    let mut screen = asks(&stage, &window);
+    let (x, y) = screen.bounds(button).center();
+    let press = |screen: &mut Screen| {
+      screen.click_at(x, y, MouseButton::Left, 1);
+      screen.settle();
+    };
+    screen.key("Esc");
+    screen.settle();
+    assert!(!is_open(&screen.desk));
+    press(&mut screen);
+    closing::ask(&screen.desk);
+    screen.settle();
+    window.asked();
+    screen.wait(DOUBLE / 2);
+    press(&mut screen);
+    assert!(is_open(&screen.desk));
+    assert_eq!((window.asked(), stops(&stage)), (0, 0), "{button}");
+
+    screen.wait(DOUBLE);
+    press(&mut screen);
+    screen.until("it is closed", |_| window.asked() == 1);
+  }
+}
+
+#[test]
 fn closing_waits_until_everything_has_stopped() {
   let (stage, window) = (busy(), Window::new());
   let mut screen = asks(&stage, &window);
@@ -336,7 +366,7 @@ fn closing_line_says_why_the_runner_does_not_start() {
   draft.set("Do the tests also cover an empty file?".to_owned());
   goes(&stage, &mut screen, Reach::Fails(MISSING.to_owned()));
   screen.awaits(NOT_STARTED);
-  assert!(screen.shows(MISSING));
+  assert!(screen.shows(&format!("{NOT_STARTED}\n{MISSING}")));
 
   let to_the_box = screen.desk.places.message_box().get_untracked();
   stage.reach(Reach::Waits);
@@ -391,7 +421,7 @@ fn closing_page_says_that_the_runner_starts_and_why_it_does_not() {
   );
   stage.reach(Reach::Fails(denied.clone()));
   screen.awaits(NOT_STARTED);
-  assert!(screen.shows(&denied) && !screen.shows(STARTS));
+  assert!(screen.shows(&format!("{NOT_STARTED}\n{denied}")) && !screen.shows(STARTS));
 
   stage.reach(Reach::Works);
   screen.click("runner-try-again");

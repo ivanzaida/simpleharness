@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
-use futures_util::future::{BoxFuture, join_all};
+use futures_util::future::{BoxFuture, FutureExt, join_all};
 use futures_util::stream::{self, StreamExt};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
@@ -27,6 +27,7 @@ use simpleharness_link::turn::{Ended, FailureKind};
 use tokio::io::{DuplexStream, duplex};
 use tokio::runtime::Runtime;
 use tokio::sync::{Notify, mpsc};
+use tokio::task::unconstrained;
 use tokio::time::sleep;
 use tokio_util::task::AbortOnDropHandle;
 use url::Url;
@@ -211,8 +212,15 @@ impl Asked {
 
 pub fn asks(screen: &Screen, ask: Ask) -> Asked {
   let link = screen.link.clone();
-  let asked = tokio::spawn(async move { soon(link.ask(ask)).await.unwrap() });
-  Asked(AbortOnDropHandle::new(asked))
+  let mut asked = Box::pin(async move { soon(link.ask(ask)).await.unwrap() });
+  // With this it is on its way, so that it comes before what its window asks after it.
+  let at_once = unconstrained(asked.as_mut()).now_or_never();
+  Asked(AbortOnDropHandle::new(tokio::spawn(async move {
+    match at_once {
+      Some(reply) => reply,
+      None => asked.await,
+    }
+  })))
 }
 
 pub const PAGE: &str = "https://sign-in.example/one";

@@ -44,6 +44,7 @@ impl Begin {
     shared.saved(self.begun).await?;
     let (chat, begun) = (shared.chat, self.begun);
     let (agent, account) = (self.by.name.clone(), self.by.account.clone());
+    let keeps = self.by.agent.keeps_what_was_cut_off();
     let known = shared.store.read(move |look| {
       let (session, last, lost) = match database::session(look, chat, &agent, &account)? {
         _ if anew => (None, None, begun),
@@ -51,7 +52,7 @@ impl Begin {
         Some(Session { name, turn, .. }) => (name, Some(turn), 0),
         None => (None, None, 0),
       };
-      let mut history = History::of(&agent, &account, last, lost);
+      let mut history = History::of(&agent, &account, last, lost, keeps);
       database::between(look, chat, last.unwrap_or(0), begun, |entry| history.add(entry))?;
       let (prompt, pictures) = history.told();
       let images = pictures

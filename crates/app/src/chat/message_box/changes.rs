@@ -48,9 +48,11 @@ impl Component for ChangesLine {
     });
     let desk = self.desk.clone();
     let line = changes_line(&Words::of(ctx), "changes-line", files.len(), lines, move || {
-      desk.side.open(Pane::Changes { file: None });
-      // The line is gone then.
-      desk.places.to_message_box();
+      if desk.keys.presses().hears("changes-line") {
+        desk.side.open(Pane::Changes { file: None });
+        // The line is gone then.
+        desk.places.to_message_box();
+      }
     });
     Column::new()
       .width(Dimension::Pct(100.0))

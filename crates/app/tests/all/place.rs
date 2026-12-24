@@ -273,6 +273,69 @@ fn place_of_a_pane_is_large_until_the_last_one_is_closed() {
 }
 
 #[test]
+fn place_of_a_pinned_file_is_in_its_project() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let side = desk.side.clone();
+  let file = |path: &str| Pane::File { path: path.to_owned() };
+  let (csv, readme) = (file("src/import/csv.rs"), file("README.md"));
+  let new_in = |project: &str| Place::NewChat {
+    project: Some(project.to_owned()),
+  };
+  let shown_in = |place: Place| {
+    desk.places.go(place);
+    panes(&side)
+  };
+
+  assert_eq!(shown_in(Place::Chat(CSV)), []);
+  side.open(csv.clone());
+  side.pin(&csv, true);
+  side.open(HELPERS);
+  assert_eq!(shown_in(Place::Chat(PARSER)), std::slice::from_ref(&csv));
+  assert_eq!(shown_in(new_in(FERRY_TIMES)), std::slice::from_ref(&csv));
+  assert_eq!(shown_in(new_in(PHOTO_SORTER)), [], "the same page, in another project");
+  assert_eq!(shown_in(Place::Chat(HEIC)), []);
+  side.open(readme.clone());
+  side.pin(&readme, true);
+  side.open(CHANGES);
+  side.pin(&CHANGES, true);
+  assert_eq!(shown_in(Place::Chat(PARSER)), [CHANGES, csv.clone()]);
+  assert_eq!(shown_in(Place::Settings(Page::General)), [CHANGES, csv.clone()]);
+  assert_eq!(shown_in(Place::Chat(HEIC)), [CHANGES, readme.clone()]);
+  assert_eq!(side.pinned().len(), 1, "after the next start no file is open");
+
+  desk.places.go(Place::Chat(CSV));
+  assert_eq!(panes(&side), [CHANGES, csv.clone()]);
+  side.pin(&csv, false);
+  assert_eq!(shown_in(Place::Chat(PARSER)), [CHANGES], "it is no longer pinned");
+  assert_eq!(shown_in(Place::Chat(CSV)), [CHANGES, csv]);
+  assert_eq!(shown_in(new_in(PHOTO_SORTER)), [CHANGES, readme]);
+}
+
+#[test]
+fn place_of_a_pinned_file_waits_until_there_is_room() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let side = desk.side.clone();
+  let csv = Pane::File {
+    path: "src/import/csv.rs".to_owned(),
+  };
+  desk.places.go(Place::Chat(CSV));
+  side.open(csv.clone());
+  side.pin(&csv, true);
+  desk.places.go(Place::Chat(HEIC));
+  for pane in [CHANGES, HELPERS] {
+    side.open(pane.clone());
+    side.pin(&pane, true);
+  }
+  desk.places.go(Place::Chat(CSV));
+  assert_eq!(panes(&side), [CHANGES, HELPERS]);
+  side.close(&CHANGES);
+  desk.places.go(Place::Chat(PARSER));
+  assert_eq!(panes(&side), [HELPERS, csv]);
+}
+
+#[test]
 fn place_is_changed_by_its_readers() {
   let dialogs = Dialogs::default();
   let reads = dialogs.clone();

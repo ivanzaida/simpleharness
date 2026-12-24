@@ -10,6 +10,7 @@ use lurq::node::Element;
 use simpleharness_link::turn::Image;
 use simpleharness_ui::message_box::{MessageBox, Press, State, add_account, agent_picker};
 use simpleharness_ui::picture::Attached;
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::theme::Space;
 
 use crate::controls::Paper;
@@ -382,6 +383,58 @@ fn message_box_stops_the_agent_at_work() {
   screen.click("message-stop");
   assert_eq!(draft.taken(), [Press::Stop]);
   assert_eq!(screen.focus().as_deref(), Some("message-text"));
+}
+
+#[test]
+fn message_box_sends_nothing_with_a_second_press_on_stop() {
+  for (state, square, press) in [
+    (State::AgentWorks, "message-stop", Press::Stop),
+    (State::OnItsWay, "message-take-back", Press::TakeBack),
+  ] {
+    let draft = Draft::new("Then the tests", 0);
+    let mut screen = draft.screen();
+    let turns = |screen: &mut Screen, state: State| {
+      draft.state.set(state);
+      screen.settle();
+    };
+    turns(&mut screen, state);
+    screen.click(square);
+    turns(&mut screen, State::Ready);
+    screen.click("message-send");
+    screen.wait(Duration::from_millis(900));
+    screen.click("message-send");
+    assert_eq!(draft.taken(), [press]);
+    screen.key("Enter");
+    assert_eq!(draft.taken(), [Press::Send], "with Enter in the box, after {square}");
+    screen.wait(Duration::from_millis(100));
+    screen.click("message-send");
+    assert_eq!(draft.taken(), [Press::Send], "a second after {square}");
+
+    turns(&mut screen, state);
+    turns(&mut screen, State::Ready);
+    screen.wait(DOUBLE);
+    screen.click("message-send");
+    assert_eq!(draft.taken(), [], "{square} had gone just before it was pressed");
+  }
+}
+
+#[test]
+fn message_box_stops_nothing_with_a_second_press_on_send() {
+  for (state, square, press) in [
+    (State::AgentWorks, "message-stop", Press::Stop),
+    (State::OnItsWay, "message-take-back", Press::TakeBack),
+  ] {
+    let draft = Draft::new("Then the tests", 0);
+    let mut screen = draft.screen();
+    screen.click("message-send");
+    draft.state.set(state);
+    screen.settle();
+    screen.click(square);
+    assert_eq!(draft.taken(), [Press::Send]);
+    screen.wait(DOUBLE);
+    screen.click(square);
+    assert_eq!(draft.taken(), [press]);
+  }
 }
 
 #[test]

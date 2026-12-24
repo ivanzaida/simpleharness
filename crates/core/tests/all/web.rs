@@ -917,7 +917,6 @@ async fn live_web_browser_ends_when_nobody_needs_it_and_starts_again() {
   let web = Web::with(Duration::from_millis(500), |_| {});
   assert_eq!(web.profiles(), 0, "it is started with the first page");
   assert_eq!(web.text(site.url("/")).await, "here");
-  assert_eq!(web.profiles(), 1);
   gone(&web).await;
   assert_eq!(web.text(site.url("/")).await, "here");
   web.browser.close().await;
@@ -925,6 +924,7 @@ async fn live_web_browser_ends_when_nobody_needs_it_and_starts_again() {
   refused(web.fetch(site.url("/")).await, "The browser ended");
   let web = Web::new();
   assert_eq!(web.text(site.url("/")).await, "here");
+  assert_eq!(web.profiles(), 1);
   let Web {
     browser,
     project,

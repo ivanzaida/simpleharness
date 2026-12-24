@@ -131,9 +131,8 @@ impl Whole {
     match folder.kind {
       FolderKind::Drive if folder.path.starts_with(r"\\") => Self::Share,
       FolderKind::Drive => Self::Drive,
-      // The runner does not tell the person's own folder from one around it. Right below a drive is `C:\Users`.
-      _ if !split_path(&folder.path).1.contains(['\\', '/']) => Self::AroundOwnFolder,
-      _ => Self::OwnFolder,
+      FolderKind::AroundHome => Self::AroundOwnFolder,
+      FolderKind::Home | FolderKind::Ordinary => Self::OwnFolder,
     }
   }
 }

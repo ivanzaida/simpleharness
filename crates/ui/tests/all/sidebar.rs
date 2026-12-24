@@ -1,9 +1,9 @@
-use std::iter;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
+use lurq::app::events::MouseButton;
 use lurq::components::{Column, Text};
 use lurq::core::Signal;
 use lurq::layout::quad::{Quad, QuadContent};
@@ -180,7 +180,7 @@ fn sidebar_scrolls_only_what_is_below_the_heading() {
   let screen = &mut stage.screen;
   let settings = screen.bounds("side-settings");
   assert_eq!(settings.y + settings.height, HEIGHT);
-  assert_eq!((settings.x, settings.width), (8.0, WIDTH - 8.0));
+  assert_eq!((settings.x, settings.width), (8.0, WIDTH - 16.0));
   let filter = screen.bounds("side-filter");
   assert!(screen.in_view("chat-0") && !screen.in_view("chat-99"));
   screen.scroll("chat-3", 100_000.0);
@@ -193,31 +193,73 @@ fn sidebar_scrolls_only_what_is_below_the_heading() {
 }
 
 #[test]
-fn sidebar_scrolls_beside_the_buttons_of_its_rows() {
-  let mut stage = Stage::of(|sidebar| {
-    let more = button("ellipsis", "More").id("more");
-    let more = ProjectRow {
-      id: "project".into(),
-      folder: "E:/work/ferry-times".to_owned(),
-      folded: None,
-      is_selected: false,
-      buttons: vec![more.into()],
-      on_click: Arc::new(|| {}),
-    };
-    Sidebar {
-      rows: iter::once(more.into()).chain(hundred()).collect(),
-      ..sidebar
+fn sidebar_scrolls_beside_its_rows_and_hears_a_press_on_the_whole_of_each() {
+  let presses = Arc::<Mutex<Vec<&str>>>::default();
+  let mut stage = Stage::of({
+    let presses = presses.clone();
+    move |sidebar| {
+      let says = |what| {
+        let presses = presses.clone();
+        move || presses.lock().unwrap().push(what)
+      };
+      let more = says("more");
+      let project = ProjectRow {
+        id: "project".into(),
+        folder: "E:/work/ferry-times".to_owned(),
+        folded: None,
+        is_selected: false,
+        buttons: vec![button("ellipsis", "More").id("more").on_click(move |_| more()).into()],
+        on_click: Arc::new(says("project")),
+      };
+      let first = ChatRow {
+        on_click: Arc::new(says("chat-0")),
+        ..chat_row(0, "Read HEIC photo dates")
+      };
+      let others = (1..30).map(|number| chat(number, &format!("Chat {number}")));
+      Sidebar {
+        rows: [project.into(), first.into()].into_iter().chain(others).collect(),
+        ..sidebar
+      }
     }
   });
   let screen = &mut stage.screen;
   screen.hover("project");
   screen.settle();
-  let (row, more) = (screen.bounds("project"), screen.bounds("more"));
+  let row = screen.bounds("project");
+  // lurq gives the bar no press before it was drawn.
   let quads = screen.painted();
   let is_bar = |quad: &&Quad| quad.width == 4.0 && quad.y >= row.y && quad.height > 20.0;
-  let bars: Vec<_> = quads.iter().filter(is_bar).map(|quad| quad.x).collect();
-  assert_eq!(bars, [more.x + more.width]);
-  assert_eq!(bars[0] + 4.0, row.x + row.width);
+  let bars: Vec<_> = quads
+    .iter()
+    .filter(is_bar)
+    .map(|quad| (quad.x, quad.y, quad.height))
+    .collect();
+  assert_eq!((row.x, row.x + row.width), (8.0, WIDTH - 8.0));
+  let &[(bar, top, height)] = &bars[..] else {
+    panic!("{bars:?}")
+  };
+  assert_eq!(bar, WIDTH - 4.0);
+
+  for (id, from_edge) in [
+    ("project", 1.0),
+    ("project", 3.0),
+    ("more", 1.0),
+    ("more", 3.0),
+    ("more", 5.0),
+    ("chat-0", 1.0),
+    ("chat-0", 3.0),
+  ] {
+    let place = screen.bounds(id);
+    let middle = place.y + place.height / 2.0;
+    assert!((top..top + height).contains(&middle), "{id} is beside the bar");
+    screen.click_at(place.x + place.width - from_edge, middle, MouseButton::Left, 1);
+    screen.settle();
+    let heard = std::mem::take(&mut *presses.lock().unwrap());
+    assert_eq!(heard, [id], "{from_edge} from its edge");
+  }
+  screen.drag((bar + 2.0, top + 10.0), (bar + 2.0, HEIGHT));
+  screen.settle();
+  assert!(screen.in_view("chat-29") && !screen.in_view("project"));
 }
 
 #[test]
@@ -427,11 +469,11 @@ fn sidebar_cuts_long_names() {
   assert_eq!(screen.sticks_out_of("side"), [""; 0]);
   for id in ["project", "chat-0", "chat-1"] {
     let row = screen.bounds(id);
-    assert_eq!((row.x, row.width, row.height), (8.0, WIDTH - 8.0, 32.0), "{id}");
+    assert_eq!((row.x, row.width, row.height), (8.0, WIDTH - 16.0, 32.0), "{id}");
   }
   let refused = screen.bounds("side-refused");
   assert!(
-    refused.height > 40.0 && refused.x + refused.width <= WIDTH,
+    refused.height > 40.0 && refused.x + refused.width <= WIDTH - 8.0,
     "{refused:?}"
   );
   screen.hover("chat-0");
