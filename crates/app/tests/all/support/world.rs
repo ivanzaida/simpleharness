@@ -4,7 +4,8 @@ use serde_json::Value;
 use simpleharness::known::{Seen, SignInTo};
 use simpleharness_link::agent::{AccountUsage, Limit, Model, Quota, Said as SaidOfUsage, Standing, Unsaid};
 use simpleharness_link::approval::{Decision, Offer};
-use simpleharness_link::chat::{Begun, ChatId, Outcome, Question, Reply as Said};
+use simpleharness_link::changes::Returning;
+use simpleharness_link::chat::{Begun, ChatId, Message, Outcome, Question, Reply as Said};
 use simpleharness_link::messages::{Ask, Refusal, Reply, Until, With};
 use simpleharness_link::project::{Folder, FolderKind, Found, Page, Surroundings};
 use simpleharness_link::server::{Server, ServerState, ServerStatus, ServerTool};
@@ -21,6 +22,7 @@ pub type Answer = Result<Reply, Refusal>;
 
 pub(super) const NO_ACCOUNT: &str = "This account is no longer there.";
 pub const MESSAGE_GONE: &str = "This message is no longer in the chat.";
+const WORKING: &str = "An agent is still working in this chat. Stop it or wait until it is done.";
 
 const LARGEST_PRINTED: usize = 64 * 1024;
 const MOST_REMEMBERED: usize = 64 * 1024;
@@ -209,6 +211,22 @@ impl World {
         chat.said_with(&message.text, &message.images);
         chat.begins(&by);
       }
+      Ask::GoBack { chat, before } => {
+        let (message, _) = self.goes_back(*chat, *before, &[])?;
+        return Ok(Reply::WentBack(message));
+      }
+      Ask::FilesOfGoingBack { chat, before } => {
+        return Ok(Reply::FilesOfGoingBack(
+          self.can_go_back(*chat, *before)?.returning.clone(),
+        ));
+      }
+      Ask::GoBackWithFiles { chat, before, files } => {
+        let (message, stay_after_all) = self.goes_back(*chat, *before, files)?;
+        return Ok(Reply::WentBackWithFiles {
+          message,
+          stay_after_all,
+        });
+      }
       Ask::BeginFrom { chat, until } => {
         let old = self.chat_mut(*chat)?.clone();
         let (before, left_out) = match until {
@@ -292,10 +310,31 @@ impl World {
       | Ask::SignOutOfServer(_) => unreachable!("the runner does this itself"),
 
       Ask::Usage { account, again } => self.asks_for_usage(account, *again, now),
-
-      Ask::GoBack { .. } => unreachable!("no window asks for this yet"),
     }
     Ok(Reply::Done)
+  }
+
+  fn can_go_back(&mut self, chat: ChatId, before: u64) -> Result<&mut Conversation, Refusal> {
+    let chat = self.chat_mut(chat)?;
+    if chat.is_working() {
+      return refused(WORKING);
+    }
+    match chat.message(before) {
+      Some(_) => Ok(chat),
+      None => refused(MESSAGE_GONE),
+    }
+  }
+
+  fn goes_back(&mut self, chat: ChatId, before: u64, files: &[String]) -> Result<(Message, Vec<Returning>), Refusal> {
+    let chat = self.can_go_back(chat, before)?;
+    let message = chat.message(before).expect("it was there just now");
+    let wanted = chat.returning.drain(..).filter(|file| files.contains(&file.path));
+    let (stay, returned): (Vec<_>, Vec<_>) = wanted.partition(Returning::stays);
+    let is_returned = |path: &str| returned.iter().any(|returned| returned.path == path);
+    chat.files.retain(|file| !is_returned(&file.path));
+    chat.changes.retain(|change| !is_returned(&change.path));
+    chat.goes_back(before);
+    Ok((message, stay))
   }
 
   fn next_name(&self, title: &str) -> String {
@@ -521,7 +560,7 @@ impl World {
       ));
     }
     match is_working {
-      true => refused("An agent is still working in this chat. Stop it or wait until it is done."),
+      true => refused(WORKING),
       false => Ok(()),
     }
   }

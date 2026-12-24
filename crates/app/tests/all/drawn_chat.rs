@@ -18,6 +18,7 @@ use simpleharness_ui::theme::Shade;
 use self::sight::Area;
 use crate::agent_menu::{GATEWAY, OPUS, gateway, limit, used_last, with};
 use crate::agents::only_claude_is_signed_in;
+use crate::going_back::both_files;
 use crate::message_box::{GONE, LOST, both, has};
 use crate::naming::finds_what_is_drawn;
 use crate::sidebar::{BY_DATE, FARES, with_an_archive};
@@ -30,7 +31,7 @@ use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::{Reach, Stage};
 use crate::support::world::World;
 
-const FRAMES_OF_CHAT: [&str; 70] = [
+const FRAMES_OF_CHAT: [&str; 71] = [
   "approval-needed",
   "agent-menu",
   "agent-working",
@@ -101,6 +102,7 @@ const FRAMES_OF_CHAT: [&str; 70] = [
   "chat-in-the-light-theme",
   "naming-a-file",
   "file-named",
+  "going-back",
 ];
 
 const REVIEW: &str = "Run the tests and review the change.";
@@ -117,7 +119,7 @@ fn drawn_each_frame_of_the_page_has_a_picture_of_ours() {
   assert!(missing.is_empty(), "nothing shows {missing:?}");
 }
 
-const SHADES_IN_FRAMES: [(&str, Area, Shade); 13] = [
+const SHADES_IN_FRAMES: [(&str, Area, Shade); 16] = [
   ("agent-working", Area::at(628.0, 68.0, 480.0, 58.0), Shade::Raised),
   ("tests-passed", Area::at(839.0, 385.0, 269.0, 37.0), Shade::Raised),
   (
@@ -139,6 +141,9 @@ const SHADES_IN_FRAMES: [(&str, Area, Shade); 13] = [
     Shade::Raised,
   ),
   ("runner-not-started", Area::at(558.0, 406.0, 680.0, 84.0), Shade::Raised),
+  ("going-back", Area::at(528.0, 262.0, 480.0, 376.0), Shade::Panel),
+  ("going-back", Area::at(552.0, 330.0, 432.0, 36.0), Shade::Raised),
+  ("going-back", Area::at(552.0, 438.0, 432.0, 92.0), Shade::Raised),
 ];
 
 #[track_caller]
@@ -662,6 +667,18 @@ fn drawn_the_search() {
   screen.key("Ctrl+A");
   screen.write("blank line");
   looks(&mut screen, "search-nothing-found");
+}
+
+#[test]
+fn drawn_going_back() {
+  let mut chat = csv(Far::Passed);
+  chat.returning = both_files();
+  let stage = stage_with(chat);
+  let mut screen = opened(&stage, CSV);
+  stage.wait(Duration::from_secs(12 * 60));
+  click(&mut screen, "under-1-back");
+  screen.leave();
+  looks(&mut screen, "going-back");
 }
 
 #[test]
