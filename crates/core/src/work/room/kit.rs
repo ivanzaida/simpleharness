@@ -45,7 +45,7 @@ use crate::tools::{Desk, EditFile, ReadFile, Setup};
 const PATIENCE: Duration = Duration::from_secs(10);
 const PAUSE: Duration = Duration::from_millis(20);
 
-/// `delegate` is not among them, for helpers have these too.
+/// Without `delegate` and `present_plan`, for helpers have these too.
 fn tools(parts: &Parts, questions: Questions, tasks: &Tasks, shells: Shells, skill: &Arc<Skill>) -> Vec<Arc<dyn Tool>> {
   vec![
     Arc::new(ReadFile),
@@ -129,9 +129,9 @@ impl Kit {
     self.parts.chats.clone()
   }
 
-  pub fn shelves(&self, delegate: Option<Arc<dyn Shelf>>) -> Vec<Arc<dyn Shelf>> {
+  pub fn shelves(&self, not_for_helpers: Option<Arc<dyn Shelf>>) -> Vec<Arc<dyn Shelf>> {
     let mut shelves = vec![self.tools.clone()];
-    shelves.extend(delegate);
+    shelves.extend(not_for_helpers);
     shelves.push(self.parts.servers.clone());
     shelves.push(Arc::new(Finding::new(shelves.clone())));
     shelves

@@ -360,6 +360,7 @@ impl Lane {
         }
         self.notes_question(asked.number, own);
       }
+      Question::Plan(_) => {}
     }
   }
 

@@ -370,6 +370,12 @@ fn tools() -> Vec<ToolSays> {
     ("stop_task", json!({"task": 7}), "Stopping task 7", "Stopped task 7"),
     ("ask_user", questions, "Asking 2 questions", "Asked 2 questions"),
     (
+      "present_plan",
+      json!({"title": "Skip blank lines", "plan": "1. Skip them."}),
+      "Showing a plan",
+      "Showed a plan",
+    ),
+    (
       "update_plan",
       json!({"plan": []}),
       "Updating the plan",
