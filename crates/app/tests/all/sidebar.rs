@@ -1,4 +1,5 @@
 mod folders;
+mod here;
 mod pictures;
 mod removing;
 
@@ -96,7 +97,7 @@ fn chat(id: ChatId) -> String {
 }
 
 fn rows(screen: &Screen) -> Vec<String> {
-  let is_control = |id: &str| ["-more", "-new-chat", "-icon"].iter().any(|end| id.ends_with(end));
+  let is_control = |id: &str| ["-more", "-less", "-new-chat", "-icon"].iter().any(|end| id.ends_with(end));
   let mut rows = screen.ids("");
   rows.retain(|id| (id.starts_with("project-") || id.starts_with("chat-")) && !is_control(id));
   rows
