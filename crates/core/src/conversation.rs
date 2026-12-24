@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use rusqlite::Transaction;
 use simpleharness_link::approval::{FileChange, Mode};
@@ -10,6 +11,7 @@ use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::Helped;
 use tokio::sync::{mpsc, watch as latest};
+use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
@@ -37,6 +39,10 @@ pub(crate) use database::TABLES;
 pub(crate) use database::beginning;
 pub use list::{ListNews, ListWatch};
 pub use watch::Watch;
+
+/// Longer than the lines of a change may be counted, for the chat hears of no helper meanwhile. Shorter than the runner
+/// is given to close, or it would be cut off here.
+const LATE_HELPER: Duration = Duration::from_secs(7);
 
 #[derive(Debug, thiserror::Error)]
 pub enum ChatError {
@@ -322,9 +328,24 @@ impl Chat {
     Ok(())
   }
 
-  /// Comes back when the end of the turn is saved.
+  /// Comes back when the end of the turn is saved or cannot be, also of one that has ended just before.
   pub async fn stop(&self) {
     self.shared.stop().await;
+  }
+
+  /// For when the turn is stopped and its helper has done its last: what that one said can still be on its way here.
+  pub async fn all_saved(&self) {
+    let heard = async {
+      // Every place is free only once the keeper has taken out all of it.
+      drop(self.helped.reserve_many(self.helped.max_capacity()).await);
+      // It may still have the last of it in its hands, and that is an end.
+      self.shared.helpers_ended().await;
+    };
+    if timeout(LATE_HELPER, heard).await.is_err() {
+      tracing::warn!(chat = self.id(), "the end of a helper does not come");
+      self.shared.end_helpers();
+    }
+    self.shared.all_saved().await;
   }
 
   pub fn answer(&self, question: u64, reply: Reply) -> Result<(), ChatError> {

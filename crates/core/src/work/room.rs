@@ -102,8 +102,9 @@ impl Room {
     let chat = parts.chats.chat(chat).await.map_err(of_chat)?;
     let kit = Kit::open(parts, listed, chat.questions(), chat.changes()).await?;
     kit.keep_folders();
-    // A turn that the room before this one has left may still be writing down its end.
+    // A turn that the room before this one has left may still be writing down its end, and so may its helper.
     chat.stop().await;
+    chat.all_saved().await;
     // Somebody may have changed the mode in there at the last moment.
     let mode = kit.chats().mode(chat.id()).await.map_err(of_chat)?;
     kit.desk.approval().set_mode(mode);
@@ -221,6 +222,7 @@ impl Room {
     self.helpers.idle().await;
     let tasks = self.running();
     join_all(tasks.iter().map(|task| self.tasks().stop(*task))).await;
+    self.chat.all_saved().await;
     self.kit.keep_new_folders().await;
   }
 

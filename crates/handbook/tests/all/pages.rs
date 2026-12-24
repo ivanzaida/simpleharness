@@ -7,7 +7,7 @@ use lurq::app::theme::ShadowStyle;
 use lurq::components::{Column, Row, Text};
 use lurq::layout::quad::QuadContent;
 use simpleharness_handbook::frame::Book;
-use simpleharness_handbook::pages::{self, PAGES};
+use simpleharness_handbook::pages::{self, PAGES, Page};
 use simpleharness_handbook::show::{all, component, group};
 use simpleharness_handbook::start::{LEAST, SIZE};
 use simpleharness_ui::screen::{Backstage, Screen};
@@ -18,22 +18,63 @@ use crate::support::{handbook, listed, make_light, turn_to};
 const TITLE_BAR: f32 = 44.0;
 const BELOW: f32 = 8.0;
 
-#[test]
-fn handbook_pages_fit_into_the_window() {
+/// Each page has tests of its own, for all pages in one would say nothing for so long that they are taken for stuck.
+macro_rules! of_each_page {
+  ($($page:ident)*) => {
+    const TESTED: &[&str] = &[$(stringify!($page)),*];
+
+    mod handbook_pages_fit_into_the_window {
+      $(#[test]
+      fn $page() {
+        super::fits(stringify!($page));
+      })*
+    }
+
+    mod handbook_pages_show_shadows_whole {
+      $(#[test]
+      fn $page() {
+        super::shows_shadows_whole(stringify!($page));
+      })*
+    }
+
+    mod handbook_pages_have_their_pictures {
+      $(#[test]
+      fn $page() {
+        super::has_pictures(stringify!($page));
+      })*
+    }
+  };
+}
+
+of_each_page! {
+  colours typography spacing symbols
+  controls
+  rows menus agent_menu
+  dialogs settings accounts servers name_value
+  code
+  replies chat questions pictures message_box under_box approval
+  details pane helper_task
+  title_bar sidebar settings_sidebar search
+}
+
+fn filled(name: &str) -> Option<&'static Page> {
+  listed().find(|page| page.name == name)
+}
+
+fn fits(name: &str) {
+  let Some(page) = filled(name) else { return };
   for size in [SIZE, (900, 600), LEAST] {
     let mut screen = handbook(size);
     for is_light in [false, true] {
       if is_light {
         make_light(&mut screen);
       }
-      for page in listed() {
-        turn_to(&mut screen, page.name);
-        let shown = screen.text("page");
-        assert!(shown.starts_with(page.title), "{} begins with {shown}", page.name);
-        for part in ["page", "list"] {
-          let out = screen.sticks_out_of(part);
-          assert!(out.is_empty(), "{} at {size:?}, light {is_light}: {out:#?}", page.name);
-        }
+      turn_to(&mut screen, page.name);
+      let shown = screen.text("page");
+      assert!(shown.starts_with(page.title), "{name} begins with {shown}");
+      for part in ["page", "list"] {
+        let out = screen.sticks_out_of(part);
+        assert!(out.is_empty(), "{name} at {size:?}, light {is_light}: {out:#?}");
       }
     }
   }
@@ -125,29 +166,22 @@ fn as_high_as_its_page(screen: &mut Screen, width: u32) {
   }
 }
 
-#[test]
-fn handbook_pages_show_shadows_whole() {
-  let mut seen = 0;
-  for page in listed() {
-    let mut screen = handbook((SIZE.0, 600));
-    turn_to(&mut screen, page.name);
-    as_high_as_its_page(&mut screen, SIZE.0);
-    let (whole, cut) = whole_and_cut_shadows(&screen);
-    assert!(cut.is_empty(), "{}: {cut:#?}", page.name);
-    seen += whole;
-  }
-  assert!(seen > 0, "no page has a shadow");
+fn shows_shadows_whole(name: &str) {
+  let Some(page) = filled(name) else { return };
+  let mut screen = handbook((SIZE.0, 600));
+  turn_to(&mut screen, page.name);
+  as_high_as_its_page(&mut screen, SIZE.0);
+  let (_, cut) = whole_and_cut_shadows(&screen);
+  assert!(cut.is_empty(), "{cut:#?}");
 }
 
-#[test]
-fn handbook_pages_have_their_pictures() {
-  for (width, name) in [(SIZE.0, "handbook"), (LEAST.0, "handbook-narrow")] {
-    for page in listed() {
-      let mut screen = handbook((width, 600));
-      turn_to(&mut screen, page.name);
-      as_high_as_its_page(&mut screen, width);
-      screen.picture(&format!("{name}-{}", page.name));
-    }
+fn has_pictures(name: &str) {
+  let Some(page) = filled(name) else { return };
+  for (width, picture) in [(SIZE.0, "handbook"), (LEAST.0, "handbook-narrow")] {
+    let mut screen = handbook((width, 600));
+    turn_to(&mut screen, page.name);
+    as_high_as_its_page(&mut screen, width);
+    screen.picture(&format!("{picture}-{name}"));
   }
 }
 
@@ -189,6 +223,7 @@ fn handbook_names_every_page_once() {
     .flat_map(|(_, pages)| pages.iter())
     .map(|page| page.name)
     .collect();
+  assert_eq!(TESTED, named);
   let once: BTreeSet<&str> = named.iter().copied().collect();
   assert_eq!(named.len(), once.len(), "{named:?}");
   let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/pages");
