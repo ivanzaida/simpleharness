@@ -1,0 +1,63 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use lurq::core::Memo;
+use simpleharness_link::chat::ChatId;
+use simpleharness_link::messages::Shown;
+use simpleharness_link::settings::Settings;
+use simpleharness_ui::rows::Mark;
+
+use crate::known::Known;
+
+pub type Files = Memo<Arc<Filed>>;
+
+#[derive(Debug, PartialEq)]
+pub struct Filed {
+  pub projects: Vec<OfProject>,
+  chats: HashMap<ChatId, Arc<Shown>>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct OfProject {
+  pub folder: String,
+  pub chats: Arc<[ChatId]>,
+  pub archived: Arc<[ChatId]>,
+}
+
+impl Filed {
+  pub fn of(settings: &Settings, chats: &[Arc<Shown>]) -> Self {
+    let mut own: HashMap<&str, [Vec<ChatId>; 2]> = HashMap::new();
+    for Shown { chat, .. } in chats.iter().map(|shown| &**shown) {
+      own.entry(&chat.project).or_default()[usize::from(chat.put_away)].push(chat.id);
+    }
+    let projects = settings.projects.iter().map(|project| {
+      let [chats, archived] = own.remove(&*project.folder).unwrap_or_default();
+      OfProject {
+        folder: project.folder.clone(),
+        chats: chats.into(),
+        archived: archived.into(),
+      }
+    });
+    Self {
+      projects: projects.collect(),
+      chats: chats.iter().map(|shown| (shown.chat.id, shown.clone())).collect(),
+    }
+  }
+
+  pub fn chat(&self, id: ChatId) -> Option<&Arc<Shown>> {
+    self.chats.get(&id)
+  }
+
+  pub fn in_project(&self, folder: &str, is_archive: bool) -> Arc<[ChatId]> {
+    let own = self.projects.iter().find(|own| own.folder == folder);
+    let own = own.map(|own| if is_archive { &own.archived } else { &own.chats });
+    own.cloned().unwrap_or_default()
+  }
+}
+
+pub fn most_urgent<'c>(known: &Known, chats: impl Iterator<Item = &'c Arc<Shown>>) -> Option<Mark> {
+  // A memo follows only what its first run has read, and that may have had no chat to ask `mark` about.
+  known.is_away();
+  known.remembered().seen.with(|_| ());
+  chats.filter_map(|shown| known.mark(shown)).min()
+}

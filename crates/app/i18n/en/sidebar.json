@@ -1,1 +1,55 @@
-{}
+{
+  "archived_chats": "Archived chats",
+  "chats": "Chats",
+  "choose_another": "Choose another folder",
+  "more": "More",
+  "new_chat": "New chat",
+  "project_settings": "Project settings",
+  "remove_from_list": "Remove from the list",
+  "remove": {
+    "heading": "Remove this project from the list?",
+    "no_chats": "no chats",
+    "chats": {
+      "one": "{{count}} chat",
+      "other": "{{count}} chats"
+    },
+    "only_archived": {
+      "one": "{{count}} archived chat",
+      "other": "{{count}} archived chats"
+    },
+    "chats_and_archived": {
+      "one": "{{count}} chat and {{archived}} archived",
+      "other": "{{count}} chats and {{archived}} archived"
+    },
+    "stays": "The folder and all files in it stay as they are. The chats are kept too, and are back when you add the folder again. Its trusted folders and what its new chats start with are forgotten.",
+    "stops_agent": "The agent at work is stopped.",
+    "stops_all": "What runs in these chats is stopped.",
+    "stops_commands": {
+      "one": "The command is stopped.",
+      "other": "The commands are stopped."
+    },
+    "stop_and_remove": "Stop and remove"
+  },
+  "trust": {
+    "anyway": "Trust it anyway",
+    "anyway_says": "The mode of the project stays as it is. In Workspace write agents also change files there without asking.",
+    "around_own_folder": "Trust a folder with your whole user folder in it?",
+    "drive": "Trust the whole drive {{drive}}?",
+    "drive_says": "Agents read the files in a trusted folder without asking. Here that is every folder on the drive, your other projects too. Better choose the folder that they need.",
+    "own_folder": "Trust your whole user folder?",
+    "own_folder_says": "Agents read the files in a trusted folder without asking. Here that is also your documents, your pictures and what your programs have saved. Better choose the folder that they need.",
+    "share": "Trust the whole share?",
+    "share_says": "Agents read the files in a trusted folder without asking. Here that is every folder on the share, your other projects too. Better choose the folder that they need."
+  },
+  "use": {
+    "anyway": "Use it anyway",
+    "anyway_says": "If you use it anyway, new chats in it start with Workspace read, so that every change asks.",
+    "around_own_folder": "Use a folder with your whole user folder in it as a project?",
+    "drive": "Use the whole drive {{drive}} as a project?",
+    "drive_says": "Agents read the files in a project without asking. Here that is every folder on the drive, your other projects too. Better choose the folder of what you work on.",
+    "own_folder": "Use your whole user folder as a project?",
+    "own_folder_says": "Agents read the files in a project without asking. Here that is also your documents, your pictures and what your programs have saved. Better choose the folder of what you work on.",
+    "share": "Use the whole share as a project?",
+    "share_says": "Agents read the files in a project without asking. Here that is every folder on the share, your other projects too. Better choose the folder of what you work on."
+  }
+}
