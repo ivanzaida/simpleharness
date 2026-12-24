@@ -420,8 +420,8 @@ impl Offers {
     }
     let limits = Limits::new(&self.desk.known, Some(&self.chat));
     let lines = agent.accounts.iter().map(|account| {
-      let (line, _) = account_line(ctx, &self.desk, &limits, account);
-      line
+      account_line(ctx, &self.desk, &limits, account)
+        .line
         .id(format!("show-account-{}", account.id))
         .checked(account.id == shown.id)
         .on_select(self.goes(Page::Account(account.id.clone())))

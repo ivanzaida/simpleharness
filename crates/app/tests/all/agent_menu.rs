@@ -977,11 +977,17 @@ fn agent_menu_says_when_an_account_at_its_limit_is_back() {
 #[test]
 fn agent_menu_says_when_a_model_at_its_limit_is_back() {
   let stage = Stage::drawn();
-  stage.change(|world| world.limits = vec![limit(CLAUDE, Some("Opus 5.6"), Some("2026-03-16 09:00"))]);
+  stage.change(|world| world.limits = vec![limit(CLAUDE, Some("Opus"), Some("2026-03-16 09:00"))]);
   let mut screen = opened(&stage);
   press(&mut screen, "agent-Claude Code");
   screen.picture("agent-menu-model-at-the-limit");
-  assert_eq!(models(&mut screen)[0], "Opus 5.6 back on Monday at 09:00");
+  let shown = models(&mut screen);
+  let expected = [
+    "Opus 5.6 back on Monday at 09:00",
+    "Opus 5.5 back on Monday at 09:00",
+    "Fable 5.2",
+  ];
+  assert_eq!(shown[..3], expected);
   assert!(!screen.shows("Reached its limit"));
   press(&mut screen, "account-of-agent");
   assert_eq!(lines(&mut screen, "show-account-"), ["Personal", "Work"]);

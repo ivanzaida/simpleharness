@@ -12,9 +12,7 @@ use lurq::layout::layout_kind::{Justify, ScrollState, ShrinkLimit};
 use lurq::layout::text_style::TextStyle;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
-use lurq::ui::{
-  Button, ButtonSize, ButtonVariant, MenuItem, MenuItemPart, MenuItemState, MenuKeys, Recipe, Selector, current_theme,
-};
+use lurq::ui::{Button, ButtonSize, ButtonVariant, MenuItem, MenuItemPart, MenuItemState, MenuKeys, Recipe, Selector};
 use simpleharness_link::visible::written_out;
 
 use crate::accounts::in_one_line;
@@ -41,7 +39,6 @@ const ACCOUNTS_ON_TOP: f32 = 220.0;
 const EFFORTS: f32 = 160.0;
 const TICK: f32 = 14.0;
 
-/// It hangs over the message box from the button inside of it.
 pub fn agents(handle: &Handle) -> Menu {
   menu(handle)
     .width(AGENTS)
@@ -64,7 +61,6 @@ pub fn accounts_on_top(handle: &Handle) -> Menu {
     .placement(Placement::BottomEnd)
 }
 
-/// It hangs from the row under the message box.
 pub fn accounts(handle: &Handle, opens: Opens) -> Menu {
   let placement = match opens {
     Opens::Above => Placement::TopStart,
@@ -103,7 +99,6 @@ pub struct Model<'a> {
   pub name: &'a str,
   pub effort: Option<&'a str>,
   pub account: &'a str,
-  /// When the account has it again, if it is used up.
   pub back: Option<&'a str>,
 }
 
@@ -373,7 +368,7 @@ pub fn typed_effort(
           event.prevent_default();
         }
       })
-      .child(field(typing, moves, effort, save));
+      .child(field(ctx, typing, moves, effort, save));
     return line.rules(&while_typing()).content(content);
   }
   let typing = typing.clone();
@@ -399,6 +394,7 @@ fn while_typing() -> Recipe {
 }
 
 fn field(
+  ctx: &Ctx,
   typing: &Typing,
   moves: FocusHandle,
   effort: String,
@@ -438,10 +434,8 @@ fn field(
       }
     }
   };
-  let style = {
-    let look = current_theme();
-    move |shade| of_a_line(&look, shade)
-  };
+  let look = ctx.theme();
+  let style = |shade| of_a_line(look, shade);
   TextInput::new(typing.text.clone())
     .single_line()
     .controller(typing.field.clone())
