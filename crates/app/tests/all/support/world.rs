@@ -4,8 +4,9 @@ use serde_json::Value;
 use simpleharness::known::{Seen, SignInTo};
 use simpleharness_link::agent::{Limit, Model, Standing};
 use simpleharness_link::approval::{Decision, Offer};
-use simpleharness_link::chat::{Begun, ChatId, Outcome, Question, Reply as Said};
-use simpleharness_link::messages::{Ask, Refusal, Reply, With};
+use simpleharness_link::changes::{Returning, Returns};
+use simpleharness_link::chat::{Begun, ChatId, Message, Outcome, Question, Reply as Said};
+use simpleharness_link::messages::{Ask, Refusal, Reply, Until, With};
 use simpleharness_link::project::{Folder, FolderKind, Page, Surroundings};
 use simpleharness_link::server::{Server, ServerState, ServerStatus, ServerTool};
 use simpleharness_link::settings::{Account, AgentKind, Settings, deepseek};
@@ -20,6 +21,8 @@ use super::settings::sign_in_of;
 pub type Answer = Result<Reply, Refusal>;
 
 pub(super) const NO_ACCOUNT: &str = "This account is no longer there.";
+pub const MESSAGE_GONE: &str = "This message is no longer in the chat.";
+const WORKING: &str = "An agent is still working in this chat. Stop it or wait until it is done.";
 
 const LARGEST_PRINTED: usize = 64 * 1024;
 const MOST_REMEMBERED: usize = 64 * 1024;
@@ -181,6 +184,53 @@ impl World {
         chat.said_with(&message.text, &message.images);
         chat.begins(&by);
       }
+      Ask::SayInstead {
+        chat,
+        of,
+        message,
+        with,
+      } => {
+        self.is_free(*chat)?;
+        can_be_sent(&message.images)?;
+        let by = self.begun(with)?;
+        let chat = self.chat_mut(*chat)?;
+        if chat.message(*of).is_none() {
+          return refused(MESSAGE_GONE);
+        }
+        chat.at = now;
+        chat.goes_back(*of);
+        chat.said_with(&message.text, &message.images);
+        chat.begins(&by);
+      }
+      Ask::GoBack { chat, before } => {
+        let (message, _) = self.goes_back(*chat, *before, &[])?;
+        return Ok(Reply::WentBack(message));
+      }
+      Ask::FilesOfGoingBack { chat, before } => {
+        return Ok(Reply::FilesOfGoingBack(self.can_go_back(*chat, *before)?.returning.clone()));
+      }
+      Ask::GoBackWithFiles { chat, before, files } => {
+        let (message, left) = self.goes_back(*chat, *before, files)?;
+        return Ok(Reply::WentBackWithFiles { message, left });
+      }
+      Ask::BeginFrom { chat, until } => {
+        let old = self.chat_mut(*chat)?.clone();
+        let (before, left_out) = match until {
+          Until::BeforeMessage(number) => (Some(*number), old.message(*number)),
+          Until::ThroughReply(number) => (old.behind_reply(*number), None),
+        };
+        let has_all = left_out.is_some() || matches!(until, Until::ThroughReply(_));
+        let Some(before) = before.filter(|_| has_all) else {
+          return refused(MESSAGE_GONE);
+        };
+        self.has_project(&old.listed.project)?;
+        self.remembers_the_numbers();
+        self.given.chats += 1;
+        let new = old.copied(self.given.chats, before, self.next_name(&old.listed.title), now);
+        let chat = new.listed.clone();
+        self.chats.push(new);
+        return Ok(Reply::BegunFrom { chat, left_out });
+      }
       Ask::TryAgain { chat, with } => {
         self.is_free(*chat)?;
         let by = self.begun(with)?;
@@ -244,16 +294,45 @@ impl World {
       | Ask::SignInToServer(_)
       | Ask::CancelSignInToServer(_)
       | Ask::SignOutOfServer(_) => unreachable!("the runner does this itself"),
-
-      Ask::SayInstead { .. }
-      | Ask::GoBack { .. }
-      | Ask::FilesOfGoingBack { .. }
-      | Ask::GoBackWithFiles { .. }
-      | Ask::BeginFrom { .. } => {
-        unreachable!("no window asks for this yet")
-      }
     }
     Ok(Reply::Done)
+  }
+
+  fn can_go_back(&mut self, chat: ChatId, before: u64) -> Result<&mut Conversation, Refusal> {
+    let chat = self.chat_mut(chat)?;
+    if chat.is_working() {
+      return refused(WORKING);
+    }
+    match chat.message(before) {
+      Some(_) => Ok(chat),
+      None => refused(MESSAGE_GONE),
+    }
+  }
+
+  fn goes_back(
+    &mut self,
+    chat: ChatId,
+    before: u64,
+    files: &[String],
+  ) -> Result<(Message, Vec<Returning>), Refusal> {
+    let chat = self.can_go_back(chat, before)?;
+    let message = chat.message(before).expect("it was there just now");
+    let wanted = chat.returning.drain(..).filter(|file| files.contains(&file.path));
+    let (left, returned): (Vec<_>, Vec<_>) = wanted.partition(|file| matches!(file.what, Returns::Stays(_)));
+    chat
+      .files
+      .retain(|file| !returned.iter().any(|returned| returned.path == file.path));
+    chat.goes_back(before);
+    Ok((message, left))
+  }
+
+  fn next_name(&self, title: &str) -> String {
+    let is_taken = |name: &String| self.chats.iter().any(|chat| chat.listed.title == *name);
+    let mut names = (2..).map(|number| format!("{title} {number}"));
+    let name = names
+      .find(|name| !is_taken(name))
+      .expect("there are always more numbers");
+    if title.is_empty() { String::new() } else { name }
   }
 
   pub(super) fn remembers_the_numbers(&mut self) {
@@ -430,7 +509,7 @@ impl World {
       ));
     }
     match is_working {
-      true => refused("An agent is still working in this chat. Stop it or wait until it is done."),
+      true => refused(WORKING),
       false => Ok(()),
     }
   }
