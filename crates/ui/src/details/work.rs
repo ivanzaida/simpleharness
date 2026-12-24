@@ -41,7 +41,7 @@ impl Component for ChangesCard {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Changes { lines, on_press } = ctx.props::<Changes>().clone();
-    let heading = card_heading(&Words::of(ctx).t("details.changes"))
+    let heading = card_heading(&Words::of(ctx).t("common.changes"))
       .id("changes")
       .lines(Some(lines))
       .opens()
@@ -88,7 +88,7 @@ impl Component for HelpersCard {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let card = ctx.props::<Helpers>().clone();
     let words = Words::of(ctx);
-    let heading = (&*words.t("details.helpers"), "helpers", Press::Helpers);
+    let heading = (&*words.t("common.helpers"), "helpers", Press::Helpers);
     self
       .picks
       .card(&words, heading, "helper", &card.helpers, &card.is_open, card.on_press)

@@ -1,6 +1,5 @@
 {
   "add_instructions": "Add",
-  "changes": "Changes",
   "context": {
     "full": "Context, {{percent}}% full",
     "holds": "{{holds}} of {{fits}} · {{percent}}%",
@@ -8,13 +7,11 @@
     "title": "Context"
   },
   "environment": "Environment",
-  "helpers": "Helpers",
   "instructions": "Instructions",
   "more_instructions": {
     "one": "{{first}}, {{count}} more",
     "other": "{{first}}, {{count}} more"
   },
-  "servers": "MCP servers",
   "tasks": "Background tasks",
   "trusted_folders": {
     "one": "{{count}} trusted folder",
