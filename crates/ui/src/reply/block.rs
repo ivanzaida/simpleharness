@@ -16,7 +16,7 @@ use crate::copy::copy;
 use crate::rows::cut;
 use crate::theme::{Shade, Space, Type, height};
 
-const BUTTON_EDGE_TO_SYMBOL: f32 = (height::PANE_BUTTON - 14.0) / 2.0;
+pub(crate) const BUTTON_EDGE_TO_SYMBOL: f32 = (height::PANE_BUTTON - 14.0) / 2.0;
 
 /// Not as high as its button, for the design has only the symbol there.
 pub(crate) fn heading(says: &str, copy: Option<Element>, beside: Space) -> Row {

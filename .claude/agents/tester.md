@@ -37,7 +37,11 @@ see working.
 
 `run` gives the window a real runner with real tools, questions, tasks and chats, in which only the agents are made up. It
 opens with the project `target/practice/ferry-times`, a git repository. What you do is kept for the next `run`; `run fresh`
-removes all of it first, and begins without a project. Look at `target/practice/data/runner.log` if the runner is at fault.
+removes all of it first, and begins without a project: that folder is there, untouched, to be added by hand. Look at
+`target/practice/data/runner.log` if the runner is at fault.
+
+`run` ends the runner of the last window. To see what has happened after "Close and keep working", open the next one with
+`run again`: it takes the runner that is still there, and says so if none is.
 
 The first word of a message says what the agent does, in every chat and with every account:
 

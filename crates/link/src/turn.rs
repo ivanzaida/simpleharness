@@ -13,6 +13,9 @@ pub enum Step {
   /// Pieces are joined as they are, so an agent that says two whole messages without a tool call between them begins
   /// the second one with an empty line.
   Text(String),
+  /// In bytes from the end of the text: the request broke off there, and the model says it anew. Between the text and this
+  /// there can be answers to calls, but no call.
+  TakenBack(u64),
   /// The name is ours, `read_file`, whatever the agent calls it.
   ToolCall(ToolCall),
   ToolResult {
@@ -33,6 +36,13 @@ pub enum Step {
     /// In milliseconds since 1970. If the agent does not say it, this is when it said that it tries again.
     at: u64,
   },
+}
+
+pub fn take_back(text: &mut String, still_to_take: &mut u64) {
+  let all = text.len();
+  let some = usize::try_from(*still_to_take).unwrap_or(usize::MAX).min(all);
+  text.truncate(text.floor_char_boundary(all - some));
+  *still_to_take -= some as u64;
 }
 
 /// All requests of the turn added up.

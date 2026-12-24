@@ -7,7 +7,7 @@ use lurq::core::Effect;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-use simpleharness_link::chat::{ChatId, Listed};
+use simpleharness_link::chat::{ChatId, Listed, Now};
 use simpleharness_link::messages::{Ask, With};
 use simpleharness_ui::signals::set;
 use tokio::sync::Notify;
@@ -289,11 +289,16 @@ async fn save_now(known: Weak<Inner>) {
 
 pub fn sees(known: &Known, chat: &Listed) {
   let seen = &known.0.remembered.seen;
-  let is_older = |seen: &Arc<Seen>| seen.chats.get(&chat.id).is_none_or(|seen| *seen < chat.changed);
+  // A turn that breaks off with its runner leaves `changed` as it was, and nobody has seen that end yet.
+  let so_far = match chat.now {
+    Now::Idle => chat.changed,
+    Now::Working | Now::Waiting => chat.changed.saturating_sub(1),
+  };
+  let is_older = |seen: &Arc<Seen>| seen.chats.get(&chat.id).is_none_or(|seen| *seen < so_far);
   if seen.with_untracked(is_older) {
     seen.update(|seen| {
       let own = Arc::make_mut(seen).chats.entry(chat.id).or_default();
-      *own = chat.changed.max(*own);
+      *own = so_far.max(*own);
     });
   }
 }

@@ -186,8 +186,11 @@ Each agent takes a message and returns one common stream of events: text, tool c
   `--setting-sources ""`, `--disable-slash-commands`, allowing only `mcp__harness`. Its own reading of files that a message names,
   of its memory and of `git status` is switched off by variables. It works in an empty folder in the runner's data folder, because
   it counts the files where it works and runs git there, and both follow a project's `.git` to wherever that leads. No setting turns
-  that off. It is the same folder for every turn, because its model is told of it; our instructions say which one is the project. It
-  reports the size of its model's context, for the Context card. Continues with `--resume`.
+  that off. It is the same folder for every turn, because its model is told of it; our instructions say which one is the project,
+  and that you need not hear of the other. It reports the size of its model's context, for the Context card. Continues with
+  `--resume`. Its words come as they are written, by `--include-partial-messages`, and then once more as a whole text, which is
+  what counts. When a request breaks off in the middle, it asks its model again and says everything anew. The words from before
+  are then taken back by a step of their own, in the window as in the kept chat.
 - **Codex**: `codex exec --json` with `--strict-config`, `--ignore-user-config` and `--ignore-rules`. Its shell, sub-agents and
   other tools are off by `--disable`, its patch tool by our copy of its model list (`model_catalog_json`). A read-only sandbox
   is the second barrier; Codex would tell its model that nothing can be written, so that note is off too. It works in an empty
@@ -241,6 +244,9 @@ Models and effort levels differ per account. Claude Code, Codex and DeepSeek all
 
 We keep our own transcript. When you switch, the new agent receives the messages it missed as text. Each CLI also keeps
 its own session, so returning to an agent continues where it was.
+
+After a turn that was stopped or failed, the chat keeps what was written until then. Claude Code's own session has a message only
+once that is over. So with your next message it is told the last that it had said and done, and so is a helper that goes on.
 
 ### Delegation
 

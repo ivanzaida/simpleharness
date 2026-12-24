@@ -10,12 +10,13 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use simpleharness_link::chat::Begun;
 use simpleharness_link::told;
+use simpleharness_link::turn::take_back;
 pub use simpleharness_link::turn::{Helped, HelperNews};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::{self, Agent, Turn};
-use crate::conversation::beginning;
+use crate::conversation::{CutOff, beginning};
 use crate::event::{Ended, Event, Failure, FailureKind, Step};
 use crate::tools::delegate::NAME;
 use crate::tools::tool::{Answer, Shelf};
@@ -54,10 +55,15 @@ pub struct Helpers {
   known: Mutex<BTreeMap<u32, Helper>>,
 }
 
+/// It has to hear all that the helpers of a chat have ever sent, or a number would be given twice.
+#[derive(Default)]
+pub struct Past(BTreeMap<u32, Helper>);
+
 struct Helper {
   agent: String,
   name: String,
   session: Option<String>,
+  cut_off: CutOff,
   /// `None` also for one that worked before the runner was started.
   tools: Option<Arc<Watched>>,
   stop: CancellationToken,
@@ -77,32 +83,13 @@ struct Entered {
   number: u32,
   name: String,
   session: Option<String>,
+  cut_off: CutOff,
   tools: Arc<Watched>,
 }
 
 impl Helpers {
   /// `news` has to be received also after the turn: the end of a helper stopped with it can come a moment later.
-  /// Without all that was sent there before the runner was started, as `past`, a number would be given twice.
-  pub fn new<'a>(
-    desk: Arc<Desk>,
-    staff: Arc<dyn Staff>,
-    news: mpsc::Sender<Helped>,
-    past: impl IntoIterator<Item = &'a Helped>,
-  ) -> Self {
-    let mut known = BTreeMap::new();
-    for Helped { helper, what } in past {
-      match what {
-        HelperNews::Begun { by, name, .. } => {
-          known.entry(*helper).or_insert_with(|| Helper::new(&by.agent, name));
-        }
-        HelperNews::Step(Step::Session(session)) => {
-          if let Some(helper) = known.get_mut(helper) {
-            helper.session = Some(session.clone());
-          }
-        }
-        HelperNews::Step(_) | HelperNews::Ended(_) => {}
-      }
-    }
+  pub fn new(desk: Arc<Desk>, staff: Arc<dyn Staff>, news: mpsc::Sender<Helped>, Past(known): Past) -> Self {
     Self {
       desk,
       staff,
@@ -201,6 +188,7 @@ impl Helpers {
       number,
       name,
       session,
+      cut_off,
       tools,
     } = self.enter(&order, shelves, stop.clone());
     let begun = HelperNews::Begun {
@@ -216,8 +204,12 @@ impl Helpers {
     };
     tell(&self.news, number, begun).await;
 
+    let prompt = match agent.keeps_what_was_cut_off() {
+      true => order.task,
+      false => cut_off.told_before(order.task),
+    };
     let turn = Turn {
-      prompt: order.task,
+      prompt,
       images: Vec::new(),
       instructions,
       workspace: order.workspace,
@@ -230,6 +222,7 @@ impl Helpers {
     let mut said = Said::default();
     let work = self.hear(number, agent::start(agent, turn, stop), &mut said);
     let ended = to_its_end(&self.news, number, work).await;
+    self.remember(number, &HelperNews::Ended(ended.clone()));
     self.answer(number, &order.agent, ended, &said, &tools.did())
   }
 
@@ -238,10 +231,9 @@ impl Helpers {
       match events.recv().await {
         Some(Event::Step(step)) => {
           said.hear(&step);
-          if let Step::Session(session) = &step {
-            self.remember(number, session);
-          }
-          tell(&self.news, number, HelperNews::Step(find_tools::shown(step))).await;
+          let news = HelperNews::Step(find_tools::shown(step));
+          self.remember(number, &news);
+          tell(&self.news, number, news).await;
         }
         Some(Event::End(end)) => return Ended::from(&end),
         // A turn always ends, unless the runner itself does.
@@ -270,13 +262,14 @@ impl Helpers {
       number,
       name: helper.name.clone(),
       session: helper.session.clone(),
+      cut_off: helper.cut_off.clone(),
       tools,
     }
   }
 
-  fn remember(&self, number: u32, session: &str) {
+  fn remember(&self, number: u32, news: &HelperNews) {
     if let Some(helper) = self.known().get_mut(&number) {
-      helper.session = Some(session.into());
+      helper.hear(news);
     }
   }
 
@@ -362,14 +355,34 @@ async fn to_its_end(news: &mpsc::Sender<Helped>, helper: u32, work: impl Future<
   ended
 }
 
+impl Past {
+  pub fn hear(&mut self, Helped { helper, what }: &Helped) {
+    if let HelperNews::Begun { by, name, .. } = what {
+      self.0.entry(*helper).or_insert_with(|| Helper::new(&by.agent, name));
+    } else if let Some(helper) = self.0.get_mut(helper) {
+      helper.hear(what);
+    }
+  }
+}
+
 impl Helper {
   fn new(agent: &str, name: &str) -> Self {
     Self {
       agent: agent.into(),
       name: name.into(),
       session: None,
+      cut_off: CutOff::default(),
       tools: None,
       stop: CancellationToken::new(),
+    }
+  }
+
+  fn hear(&mut self, news: &HelperNews) {
+    match news {
+      HelperNews::Step(Step::Session(session)) => self.session = Some(session.clone()),
+      HelperNews::Step(step) => self.cut_off.hear(&self.agent, step),
+      HelperNews::Ended(Ended::Done) => self.cut_off = CutOff::default(),
+      HelperNews::Begun { .. } | HelperNews::Ended(_) => {}
     }
   }
 }
@@ -390,6 +403,7 @@ impl Said {
     );
     match step {
       Step::Text(piece) => self.last.push_str(piece),
+      Step::TakenBack(bytes) => take_back(&mut self.last, &mut { *bytes }),
       Step::ToolCall(_) => {
         let said = mem::take(&mut self.last);
         if !said.trim().is_empty() {

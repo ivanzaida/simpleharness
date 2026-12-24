@@ -11,8 +11,9 @@ use simpleharness::desk::Desk;
 use simpleharness::known::SignInTo;
 use simpleharness::place::{Leads, Page, Place};
 use simpleharness_link::approval::Mode;
-use simpleharness_link::chat::{ChatId, Now};
+use simpleharness_link::chat::{ChatId, Now, Question};
 use simpleharness_link::messages::{Ask, With};
+use simpleharness_link::question::Choice;
 use simpleharness_link::server::{Server, ServerState, ServerStatus};
 use simpleharness_link::settings::{Change, Project};
 use simpleharness_link::told::Told;
@@ -21,7 +22,10 @@ use simpleharness_ui::controls::quiet;
 use simpleharness_ui::message_box::{MessageBox, State, agent_picker};
 use simpleharness_ui::theme::Space;
 
-use crate::support::scene::{CLAUDE, CSV, FERRY_TIMES, NORTHWIND, NOTES_SITE, PARSER, PHOTO_SORTER, TEAM};
+use crate::support::conversation::who;
+use crate::support::scene::{
+  CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, NORTHWIND, NOTES_SITE, PARSER, PHOTO_SORTER, TEAM, codex,
+};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
 use crate::support::words;
@@ -33,6 +37,7 @@ const NEW: (u32, u32) = (712, 600);
 const NARROW: (u32, u32) = (352, 600);
 const REST: Duration = Duration::from_millis(600);
 
+const TEXT: &str = "message-text";
 const REFUSED: &str = "The settings cannot be written: access is denied.";
 const SECRET: &str = r"E:\secret";
 const HARBOUR: &str = r"E:\code\harbour-map";
@@ -744,7 +749,7 @@ fn under_box_can_be_used_with_the_keys_alone() {
   screen.key("Enter");
   screen.settle();
   assert_eq!(says(&screen, "under-box-project"), "photo-sorter");
-  assert_eq!(screen.focus().as_deref(), Some("under-box-project"));
+  assert_eq!(screen.focus().as_deref(), Some(TEXT));
 
   to(&mut screen, "under-box-mode");
   screen.key("Space");
@@ -763,6 +768,133 @@ fn under_box_can_be_used_with_the_keys_alone() {
   screen.settle();
   assert!(!screen.is_there("manage-servers"));
   assert_eq!(screen.focus().as_deref(), Some("under-box-tools"));
+}
+
+#[test]
+fn under_box_lets_one_write_at_once_after_a_choice() {
+  let stage = Stage::drawn();
+  for (is_new, button, line) in [
+    (true, "under-box-project", format!("choose-project-{PHOTO_SORTER}")),
+    (true, "under-box-project", format!("choose-project-{FERRY_TIMES}")),
+    (true, "under-box-mode", "choose-mode-autopilot".to_owned()),
+    (false, "under-box-mode", "choose-mode-read".to_owned()),
+    (false, "under-box-mode", "choose-mode-write".to_owned()),
+    (false, "under-box-account", format!("account-{CODEX}")),
+  ] {
+    let mut screen = if is_new { page(&stage, NEW) } else { begun(&stage) };
+    screen.click("elsewhere");
+    screen.click(button);
+    screen.click(&line);
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some(TEXT), "{line}");
+
+    screen.click(button);
+    screen.key("Esc");
+    screen.settle();
+    assert!(!screen.is_there(&line));
+    assert_eq!(screen.focus().as_deref(), Some(button));
+  }
+}
+
+#[test]
+fn under_box_lets_one_write_once_its_servers_are_closed() {
+  let stage = Stage::drawn();
+  let mut screen = begun(&stage);
+  let opens = |screen: &mut Screen<'_>| {
+    screen.click("elsewhere");
+    screen.click("under-box-tools");
+  };
+  let closes = |screen: &mut Screen<'_>| {
+    screen.click("elsewhere");
+    screen.settle();
+    assert!(!screen.is_there("manage-servers"));
+    screen.focus()
+  };
+  opens(&mut screen);
+  screen.click("switch-server-GitHub");
+  screen.settle();
+  assert!(screen.is_there("manage-servers"), "one can turn more than one");
+  assert_eq!(closes(&mut screen).as_deref(), Some(TEXT));
+  opens(&mut screen);
+  assert_eq!(closes(&mut screen).as_deref(), Some("elsewhere"), "nothing was turned");
+  opens(&mut screen);
+  screen.click("switch-server-GitHub");
+  screen.key("Esc");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("under-box-tools"));
+}
+
+#[test]
+fn under_box_leaves_the_focus_with_a_question() {
+  let stage = Stage::drawn();
+  stage.chat(CSV, |chat| {
+    let choice = Choice {
+      question: "What should the log file be called?".to_owned(),
+      options: Vec::new(),
+      several: false,
+    };
+    chat.said("Go on.");
+    chat.begins(&codex());
+    chat.asks(who("Codex"), Question::Choices(vec![choice]));
+  });
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.settle();
+  let chooses = |screen: &mut Screen<'_>, button: &str, line: &str| {
+    screen.click(button);
+    screen.click(line);
+    screen.settle();
+    screen.focus()
+  };
+  screen.click("question-words");
+  let words = screen.focus();
+  assert_ne!(words.as_deref(), Some(TEXT));
+  assert_eq!(chooses(&mut screen, "under-box-mode", "choose-mode-read"), words);
+  let used = With {
+    account: DEEPSEEK.to_owned(),
+    model: Some("deepseek-flash".to_owned()),
+    effort: None,
+  };
+  screen.desk.known.remembered().used.set([used].into());
+  let line = format!("used-{DEEPSEEK}-deepseek-flash");
+  assert_eq!(chooses(&mut screen, "agent", &line), words);
+}
+
+#[test]
+fn under_box_opens_its_menus_on_the_line_that_is_ticked() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, NEW);
+  screen.click("under-box-mode");
+  assert_eq!(screen.focus().as_deref(), Some("choose-mode-write"));
+  screen.key("Up");
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(says(&screen, "under-box-mode"), "Workspace read");
+  screen.click("under-box-project");
+  screen.click(&format!("choose-project-{NOTES_SITE}"));
+  screen.settle();
+  screen.click("under-box-project");
+  assert_eq!(screen.focus(), Some(format!("choose-project-{NOTES_SITE}")));
+}
+
+#[test]
+fn under_box_brings_the_ticked_line_into_view() {
+  let stage = Stage::drawn();
+  many(&stage, "harbour-office");
+  let mut screen = page(&stage, NEW);
+  let last = stage.world(|world| world.settings.projects.last().unwrap().folder.clone());
+  let now = screen.desk.places.now().get_untracked();
+  screen.desk.places.becomes(&now, &project(&last));
+  screen.settle();
+  screen.click("under-box-project");
+  screen.settle();
+  let line = format!("choose-project-{last}");
+  assert_eq!(screen.focus().as_ref(), Some(&line));
+  let (line, menu) = (screen.bounds(&line), screen.bounds("project-menu"));
+  assert!(
+    menu.y <= line.y && line.y + line.height <= menu.y + menu.height,
+    "{line:?} in {menu:?}"
+  );
 }
 
 fn many(stage: &Stage, long: &str) {

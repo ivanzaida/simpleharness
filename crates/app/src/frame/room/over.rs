@@ -34,9 +34,11 @@ impl Component for PlaceOfPanes {
     let stands = *ctx.props::<Stands>();
     let panes = Column::new().size(ALL, ALL).with_children(ctx.children().to_vec());
     let place = watched(&self.layout, Part::Panes).id("place-of-panes").height(ALL);
+    let closes = self.layout.panes_hear_esc();
+    let closes = closes.then(|| ctx.mount_keyed::<Closes>("esc", Part::Panes));
     let is_large = match stands {
       Stands::Beside(width) => {
-        let place = place.width(width).flex_shrink(0.0).child(panes);
+        let place = place.width(width).flex_shrink(0.0).child(panes).with_children(closes);
         return at_the_right(place).padding_bottom(GAP);
       }
       Stands::Over { is_large } => is_large,
@@ -52,8 +54,7 @@ impl Component for PlaceOfPanes {
         over_the_page(place).child(panes)
       }
     };
-    let place = place.child(ctx.mount_keyed::<Closes>("esc", Part::Panes));
-    over_the_lines(&self.layout, place)
+    over_the_lines(&self.layout, place.with_children(closes))
   }
 
   fn on_unmounted(&self) {
@@ -148,7 +149,7 @@ fn watched(layout: &Layout, part: Part) -> Column {
     .on_mouse_down(move |_: MouseEvent| own.is_pressed_in(part))
 }
 
-/// Is there only while something lies over the page, and so asked before all that was there already.
+/// Is there only while it can close something, and so asked before all that was there already.
 struct Closes {
   _listening: Listening,
 }

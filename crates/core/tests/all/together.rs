@@ -10,7 +10,7 @@ use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use simpleharness_core::agent::{Agent, AgentError, Ran, Steps, Turn};
 use simpleharness_core::event::Step;
-use simpleharness_core::helpers::{Equipment, Helped, Helpers, Staff};
+use simpleharness_core::helpers::{Equipment, Helped, Helpers, Past, Staff};
 use simpleharness_core::instructions::{self, About};
 use simpleharness_core::question::{Picked, Question, Questions, Who};
 use simpleharness_core::skills;
@@ -119,7 +119,7 @@ impl Chat {
         codex: codex.clone(),
         tools: tools.clone(),
       };
-      Helpers::new(desk.clone(), Arc::new(office), sender, &[])
+      Helpers::new(desk.clone(), Arc::new(office), sender, Past::default())
     });
     let shelf: Arc<dyn Shelf> = Arc::new(tools);
     let finding = Finding::new(vec![shelf.clone()]);
