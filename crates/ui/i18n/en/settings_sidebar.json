@@ -1,1 +1,7 @@
-{}
+{
+  "agents": "Agents",
+  "back": "Back to chats",
+  "general": "General",
+  "projects": "Projects",
+  "settings": "Settings"
+}
