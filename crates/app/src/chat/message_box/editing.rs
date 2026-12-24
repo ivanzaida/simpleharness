@@ -35,7 +35,7 @@ fn begins(desk: &Desk, chat: &OpenChat, of: u64) {
     desk: desk.clone(),
     chat: chat.clone(),
   };
-  attaching.kept(pictures);
+  attaching.kept_with_a_message(pictures);
   is_put(desk, chat);
   desk.places.to_message_box();
 }

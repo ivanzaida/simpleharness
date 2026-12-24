@@ -131,6 +131,7 @@ fn items(lines: &[Arc<Line>]) -> Vec<Item> {
     let above = match items.last() {
       None => Space::Xl.px(),
       Some(item) if is_block && !item.has_its_row() => BETWEEN_BLOCKS,
+      Some(_) if matches!(line.says, Says::GoesOnFrom { .. }) => Space::Lg.px(),
       Some(_) => Space::Sm.px(),
     };
     match (&line.says, reply.as_mut()) {

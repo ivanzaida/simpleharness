@@ -98,8 +98,7 @@ impl Attaching {
     });
   }
 
-  /// Of a message that is in the chat already.
-  pub fn kept(&self, pictures: &[Picture]) {
+  pub fn kept_with_a_message(&self, pictures: &[Picture]) {
     let Some(number) = self.chat.number.get_untracked().filter(|_| !pictures.is_empty()) else {
       return;
     };

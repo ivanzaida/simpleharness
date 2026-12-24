@@ -146,6 +146,7 @@ fn whole_begins_a_chat_from_another() {
     window.awaits("three new tests");
     window.press("chat-2");
     window.awaits_id(&line);
+    window.wait(DOUBLE);
     window.says("hello");
     window.awaits("The first word of your message says what I do.");
     window.awaits_the_end();
