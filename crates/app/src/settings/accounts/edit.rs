@@ -97,7 +97,7 @@ impl Component for EditApi {
         })
     };
     let address = field(&label, typed.id("api-address"));
-    let refused = inner.saving.refused().map(|refusal| refusal.told.sentence.into());
+    let refused = inner.saving.refused().map(|refusal| words.told(&refusal.told));
     let wrong: Option<Arc<str>> = inner.fault.get().map(|fault| fault.says(&words)).or(refused);
     let address = match (wrong, inner.loses_keys.get()) {
       (Some(wrong), _) => address.error(&wrong),

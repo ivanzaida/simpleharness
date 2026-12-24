@@ -157,7 +157,6 @@ impl Adding {
 }
 
 impl Inner {
-  /// `None` for another API.
   fn agent<'a>(&self, agents: &'a [Agent]) -> Option<&'a Agent> {
     match self.choice.get() {
       Choice::AnotherApi => None,
@@ -432,7 +431,7 @@ impl Form<'_> {
     let button = match (self.is_going, self.wrong, self.has_sign_in()) {
       (true, _, true) => working(main(&words.t("common.waiting_for_browser"))),
       (true, _, false) => working(main(&words.t("accounts.checking"))),
-      (false, Some(wrong), _) if wrong.was_tried() => main(&words.t("common.try_again")),
+      (false, Some(wrong), _) if wrong.was_asked_of_the_runner() => main(&words.t("common.try_again")),
       (false, _, true) => main(&words.t("common.sign_in")),
       (false, _, false) => main(&words.t("common.add_account")),
     };

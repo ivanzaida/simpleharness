@@ -477,6 +477,65 @@ fn accounts_a_name_that_the_runner_refuses_is_said_at_the_name() {
 }
 
 #[test]
+fn accounts_what_the_runner_refuses_is_said_in_the_words_of_the_window() {
+  let refuses = || {
+    let refusal = Refusal {
+      kind: FailureKind::Other,
+      told: Told {
+        sentence: "Only for the log.".to_owned(),
+        ..Told::new("account.gone", [])
+      },
+    };
+    let stage = Stage::drawn();
+    stage.answers(move |ask| {
+      matches!(ask, Ask::Standing(_) | Ask::Change(Change::Api { .. })).then(|| Err(refusal.clone()))
+    });
+    stage
+  };
+  let stage = refuses();
+  let (mut screen, to) = waits_for_the_browser(&stage, "Codex");
+  stage.signs_in(&to);
+  screen.awaits("The sign-in didn’t finish, so no account was added. This account is no longer there.");
+
+  let (name, key) = (("account-name", "Freelance"), ("account-key", KEY));
+  let dialogs = [
+    (
+      add_to("OpenRouter"),
+      vec![name, key],
+      "account-add",
+      "This account is no longer there.",
+    ),
+    (
+      key_of(TEAM),
+      vec![("key", KEY)],
+      "key-save",
+      "The new key has taken the place of the old one, but it could not be tried. This account is no longer there.",
+    ),
+    (
+      key_of(OLLAMA),
+      vec![("key", KEY)],
+      "key-save",
+      "The key is saved, but it could not be tried. This account is no longer there.",
+    ),
+    (
+      edit("OpenRouter"),
+      vec![],
+      "api-save",
+      "This account is no longer there.",
+    ),
+  ];
+  for (dialog, typed, button, says) in dialogs {
+    let stage = refuses();
+    let mut screen = opens(&stage, dialog);
+    for (field, text) in typed {
+      types(&mut screen, field, text);
+    }
+    presses(&mut screen, button);
+    screen.awaits(says);
+  }
+}
+
+#[test]
 fn accounts_an_api_needs_a_model_and_begins_with_that_of_its_first() {
   let stage = Stage::drawn();
   let mut screen = opens(&stage, add_to("OpenRouter"));

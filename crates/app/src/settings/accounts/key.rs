@@ -128,7 +128,7 @@ impl Component for KeyOf {
     };
     let button = match &stand {
       Stand::Going => working(main(&words.t("accounts.checking"))),
-      Stand::Wrong(wrong) if wrong.was_tried() => main(&words.t("common.try_again")),
+      Stand::Wrong(wrong) if wrong.was_asked_of_the_runner() => main(&words.t("common.try_again")),
       Stand::Ready | Stand::Wrong(_) => main(&title),
     };
     let saves = {
