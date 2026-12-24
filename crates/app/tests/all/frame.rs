@@ -549,6 +549,54 @@ fn frame_makes_a_pane_as_wide_as_the_window() {
 }
 
 #[test]
+fn frame_makes_a_large_pane_small_with_esc_before_it_closes_it() {
+  let file = Pane::File {
+    path: "src/error.rs".to_owned(),
+  };
+  let stage = Stage::drawn();
+  for width in [SIZE.0, 900] {
+    let mut screen = Screen::on(&stage);
+    screen.resize(width, 760);
+    screen.open(CSV);
+    let side = screen.desk.side.clone();
+    let esc = |screen: &mut Screen<'_>| {
+      screen.key("Esc");
+      screen.settle();
+      (side.large().get_untracked(), side.panes().get_untracked().len())
+    };
+    side.open(file.clone());
+    side.pin(&file, true);
+    side.open(CHANGES);
+    side.enlarge(true);
+    screen.settle();
+    assert_eq!(esc(&mut screen), (false, 2), "{width}");
+    assert!(screen.is_there("place-of-panes"));
+    assert_eq!(esc(&mut screen), (false, 0), "{width}");
+  }
+
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let side = screen.desk.side.clone();
+  side.open(CHANGES);
+  side.enlarge(true);
+  screen.settle();
+  screen.key("Esc");
+  screen.settle();
+  screen.click("message-text");
+  screen.key("Esc");
+  assert!(side.is_open(&CHANGES), "one was done with it");
+
+  screen.desk.places.go(Place::NewChat { project: None });
+  side.open(CHANGES);
+  side.enlarge(true);
+  screen.settle();
+  assert!(screen.is_there("place-of-panes"));
+  screen.key("Esc");
+  screen.settle();
+  assert!(!side.large().get_untracked() && side.is_open(&CHANGES));
+}
+
+#[test]
 fn frame_opens_and_closes_the_sidebar_and_the_details() {
   let stage = Stage::drawn();
   let mut screen = Screen::on(&stage);

@@ -5,6 +5,7 @@ use simpleharness_ui::agent_menu;
 use simpleharness_ui::menu::Handle;
 use simpleharness_ui::under_box::Opens;
 
+use crate::chat::after_choice::AfterChoice;
 use crate::chat::agent_menu::{manage_accounts, open_at};
 use crate::chat::models::instead::{AccountLine, account_line};
 use crate::desk::Desk;
@@ -19,13 +20,19 @@ pub struct AccountMenuProps {
 
 pub struct AccountMenu {
   desk: Desk,
+  after_choice: AfterChoice,
 }
 
 impl Component for AccountMenu {
   type Props = AccountMenuProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    Self { desk: Desk::of(ctx) }
+    let desk = Desk::of(ctx);
+    let AccountMenuProps { chat, handle } = ctx.props::<AccountMenuProps>();
+    Self {
+      after_choice: AfterChoice::new(&desk, chat, handle),
+      desk,
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -49,11 +56,15 @@ impl Component for AccountMenu {
     let lines = agent.accounts.iter().map(|account| {
       let AccountLine { line, works } = account_line(ctx, &self.desk, account);
       let (known, chat, id) = (known.clone(), chat.clone(), account.id.clone());
+      let then = self.after_choice.chosen();
       line
         .id(format!("account-{id}"))
         .checked(is_now(&id))
         .on_select(move || match works {
-          true => choose(&known, &chat, &id),
+          true => {
+            choose(&known, &chat, &id);
+            then();
+          }
           false => open_at(&known, &chat, &id),
         })
     });
