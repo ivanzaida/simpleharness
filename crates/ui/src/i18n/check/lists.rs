@@ -4,6 +4,18 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ("app/src/chat/transcript.rs", &["{chat} waits"]),
   ("app/src/chat/transcript/lines.rs", &["bottom", "lines"]),
   (
+    "app/src/frame/shortcuts.rs",
+    &[
+      "Ctrl+N",
+      "Ctrl+K",
+      "Ctrl+,",
+      "Alt+Left",
+      "Alt+Right",
+      "BrowserBack",
+      "BrowserForward",
+    ],
+  ),
+  (
     "app/src/story/steps/words.rs",
     &["*** Delete File: ", "*** Update File: ", "*** Add File: "],
   ),
