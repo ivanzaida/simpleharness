@@ -5,7 +5,7 @@ pub mod title_bar;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::MouseEvent;
+use lurq::app::events::{MouseButton, MouseEvent};
 use lurq::components::{Column, Row, Stack};
 use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
@@ -178,7 +178,11 @@ impl Component for Middle {
       .flex(1.0)
       .min_height(0.0)
       .ref_element(layout.page().clone())
-      .on_mouse_down(move |_: MouseEvent| pressed.is_pressed())
+      .on_mouse_down(move |event: MouseEvent| {
+        if event.button != MouseButton::Middle {
+          pressed.is_pressed();
+        }
+      })
       .on_click(move |event: MouseEvent| {
         if !event.from_keyboard {
           clicked.is_clicked();

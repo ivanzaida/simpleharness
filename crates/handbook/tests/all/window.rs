@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use lurq::app::events::MouseButton;
+use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::WindowControl;
 use simpleharness_handbook::pages::Page;
 use simpleharness_ui::presses::DOUBLE;
@@ -47,6 +48,24 @@ fn handbook_scrolls_with_the_keyboard() {
   screen.key("End");
   assert!(screen.in_view("lines"));
   tab_to(&mut screen, "lines");
+}
+
+#[test]
+fn handbook_scrolls_with_the_wheel_held_down() {
+  let mut screen = handbook((1200, 900));
+  turn_to(&mut screen, "controls");
+  screen.hover("lines");
+  let first = |screen: &Screen| {
+    let is_first = |quad: &&Quad| matches!(&quad.content, QuadContent::Text { text, .. } if text == "Line 1");
+    screen.painted().iter().find(is_first).map(|line| line.y)
+  };
+  let (box_of_them, stood) = (screen.bounds("lines"), first(&screen));
+  assert!(stood.is_some());
+  screen.drag_wheel("lines", (0.0, 60.0));
+  assert_ne!(first(&screen), stood);
+  assert_eq!(screen.bounds("lines"), box_of_them, "the page stays where it is");
+  screen.drag_wheel("scrolls", (0.0, -100.0));
+  assert!(screen.bounds("lines").y > box_of_them.y);
 }
 
 #[test]

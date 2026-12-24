@@ -408,6 +408,8 @@ What the screens share:
 - Narrow window: the details column goes first, then the sidebar closes to its button in the title bar, then a pane lies
   over the chat instead of beside it. The buttons in the title bar bring sidebar and details back for a moment: where one has no
   place it lies over the page at its side, until you have chosen something in it or press beside it.
+- Wheel: hold it down and move the pointer away, and what is under it scrolls that way, faster the farther you are, until you let go
+  or press Esc. Only dialogs, menus and text fields do not.
 
 | Card | Shows | A click opens |
 |---|---|---|

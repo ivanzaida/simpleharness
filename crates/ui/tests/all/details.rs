@@ -411,6 +411,19 @@ fn details_show_three_of_a_hundred_and_then_all() {
 }
 
 #[test]
+fn details_scroll_with_the_wheel_held_down_and_open_nothing() {
+  let pressed = Pressed::new();
+  let hundred = (1..=100).map(|number| helper(number, &format!("route {number}"), done(1000)));
+  let card = helpers(&pressed, hundred.collect(), &Signal::new(true));
+  let mut screen = Screen::of((WIDE, 600), move |_| column([card.clone()]));
+  screen.drag_wheel("helper-3", (0.0, 60.0));
+  assert!(!screen.in_view("helper-1"));
+  screen.drag_wheel("helper-20", (0.0, -200.0));
+  assert!(screen.in_view("helper-1"));
+  assert!(pressed.take().is_empty());
+}
+
+#[test]
 fn details_say_how_long_and_how_it_ended() {
   let (pressed, begun) = (Pressed::new(), now());
   let states = vec![

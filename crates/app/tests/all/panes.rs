@@ -457,6 +457,39 @@ fn panes_scroll_the_list_and_what_is_below_it_alone() {
 }
 
 #[test]
+fn panes_scroll_with_the_wheel_held_down_and_open_nothing() {
+  let mut chat = many(100);
+  let lines: String = (1..=500).map(|line| format!("line {line}\n")).collect();
+  chat.changes[0] = change("src/file1.rs", None, Some(&lines));
+  let stage = stage_with(chat);
+  puts(&stage, "src/long.rs", text(&lines));
+  let mut screen = page_of(&stage, &[changes(None)]);
+  screen.click("more-changed-file");
+  screen.leave();
+  let row = screen.bounds("changed-file-src/file1.rs");
+  screen.drag_wheel("changed-file-src/file3.rs", (0.0, 60.0));
+  let scrolled = screen.bounds("changed-file-src/file1.rs");
+  assert!(scrolled.y < row.y && screen.shows("line 1 "));
+  screen.press_wheel("chosen-change");
+  screen.pull(0.0, 150.0);
+  for _ in 0..10 {
+    screen.turn();
+  }
+  screen.key("Esc");
+  screen.release_wheel();
+  screen.settle();
+  assert!(!screen.shows("line 1 "));
+  assert_eq!(screen.bounds("changed-file-src/file1.rs"), scrolled);
+  assert!(is_chosen(&mut screen, "changed-file-src/file1.rs"));
+
+  screen.desk.side.open(file("src/long.rs"));
+  screen.awaits("line 1 ");
+  screen.settle();
+  screen.drag_wheel("file-text", (0.0, 150.0));
+  assert!(!screen.shows("line 1 "));
+}
+
+#[test]
 fn panes_say_of_each_file_who_changed_it_and_how() {
   let mut chat = csv(Far::Delegated);
   let moved = Edited {

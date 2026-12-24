@@ -337,6 +337,7 @@ impl Panel {
     let list = VirtualizedList::new_shared(ctx, found.clone())
       .with_scroll_state(self.scroll.clone())
       .scrollbar(bar)
+      .middle_button_autoscroll(true)
       .estimate_height(|_| STEP)
       .on_scroll(scrolled)
       .width(ALL)
