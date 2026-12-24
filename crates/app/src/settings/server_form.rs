@@ -4,6 +4,7 @@ mod pairs;
 mod trying;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -43,6 +44,7 @@ pub struct ServerForm {
   wrong: Signal<Vec<Wrong>>,
   is_as_saved: Signal<bool>,
   shows_more: Signal<bool>,
+  leads_to_more: Arc<AtomicBool>,
   led: Ref<Led>,
   on_secret: Arc<dyn Fn(Press) + Send + Sync>,
   _checks: Effect,
@@ -56,9 +58,7 @@ impl Component for ServerForm {
     let ServerFormProps { opened, server } = ctx.props::<ServerFormProps>().clone();
     let settings = desk.known.settings().clone();
     let server = server.and_then(|name| settings.with_untracked(|settings| settings.server(&name).cloned()));
-    let focus = ctx.focus_handle();
-    let on_removed: Arc<dyn Fn() + Send + Sync> = Arc::new(move || focus.focus_onward());
-    let form = Arc::new(Form::begin(server.as_ref(), &Words::of(ctx), &on_removed));
+    let form = Arc::new(Form::begin(server.as_ref(), &Words::of(ctx), &ctx.focus_handle()));
     let edits = server.as_ref().map(|server| server.name.clone());
     let trying = Trying::new(desk.clone(), opened, form.clone(), server);
     let (told, wrong) = (Signal::new(Vec::new()), Signal::new(Vec::new()));
@@ -92,6 +92,7 @@ impl Component for ServerForm {
       wrong,
       is_as_saved,
       shows_more: Signal::new(false),
+      leads_to_more: Arc::default(),
       led: Ref::new(Led::default()),
       _checks: checks,
     }
@@ -109,6 +110,7 @@ impl Component for ServerForm {
       is_busy: stands.is_busy(),
       words: words.clone(),
     };
+    self.shows_what_opened(ctx);
     let send = self.sends();
     opened.on_enter(send.clone());
     let title = match &self.edits {
@@ -198,6 +200,13 @@ impl ServerForm {
     self.led.set(Led { times: leads, to_value });
   }
 
+  /// The dialog ends with what has opened, so there is more above it wherever there is room.
+  fn shows_what_opened(&self, ctx: &mut Ctx) {
+    if self.leads_to_more.swap(false, Ordering::Relaxed) {
+      ctx.scroll_into_view_start(&self.form.places.more);
+    }
+  }
+
   fn runs(&self, ctx: &mut Ctx, shown: &Shown) -> Element {
     let words = &shown.words;
     let label = words.t("server_form.runs");
@@ -275,7 +284,7 @@ impl ServerForm {
         words.t("server_form.add_variable"),
       ),
     };
-    let (adds, keys) = (pairs.clone(), self.desk.keys.clone());
+    let (adds, button, keys) = (pairs.clone(), pairs.adds.clone(), self.desk.keys.clone());
     let all = pairs.all.get();
     let list = name_value::Pairs {
       id: id.into(),
@@ -284,6 +293,7 @@ impl ServerForm {
       note: words.t_args("server_form.lock_note", [("example", OF_THE_ENVIRONMENT)]),
       pairs: all.iter().map(|one| shown.pair(pairs.pair, one)).collect(),
       is_busy: shown.is_busy,
+      adds: button,
       on_add: Arc::new(move || {
         if keys.presses().hears(id) {
           adds.add();
@@ -301,13 +311,19 @@ impl ServerForm {
       Runs::Here => words.t("server_form.more_here"),
     };
     let is_open = self.shows_more.get();
-    let (turns, keys) = (self.shows_more.clone(), self.desk.keys.clone());
     let label = words.t("server_form.more");
-    let mut options = vec![more("server-more", &label, &behind, is_open, move || {
-      if keys.presses().hears("server-more") {
-        turns.set(!is_open);
+    let turns = {
+      let (shows_more, leads) = (self.shows_more.clone(), self.leads_to_more.clone());
+      let keys = self.desk.keys.clone();
+      move || {
+        if keys.presses().hears("server-more") {
+          leads.store(!is_open, Ordering::Relaxed);
+          shows_more.set(!is_open);
+        }
       }
-    })];
+    };
+    let turns = more("server-more", &label, &behind, is_open, turns);
+    let mut options = vec![placed("more", &form.places.more, turns)];
     if !is_open {
       return options;
     }
@@ -455,6 +471,7 @@ impl Shown {
         true => self.led.times,
         false => 0,
       },
+      removes: one.removes.clone(),
       on_press: one.on_press.clone(),
     };
     placed(&one.id, &one.place, row)

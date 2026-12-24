@@ -486,6 +486,96 @@ fn accounts_a_name_is_looked_at_before_anything_is_asked() {
 }
 
 #[test]
+fn accounts_say_all_that_is_wrong_at_once_and_lead_to_the_first() {
+  const NAME: &str = "The name is missing.";
+  const ADDRESS: &str = "The address is missing.";
+  const KEY_MISSING: &str = "The key is missing.";
+  const MODEL: &str = "The model is missing.";
+  let wrong = |screen: &mut Screen| {
+    let fields = ["account-name", "account-address", "account-key", "account-model"];
+    let is_wrong = |id: &&str| screen.is_there(id) && screen.said(id, "a11y_invalid").as_deref() == Some("true");
+    fields.into_iter().filter(is_wrong).collect::<Vec<_>>()
+  };
+  let stage = drawn_without_ollama();
+  let mut screen = opens(&stage, Dialog::AddApi);
+  screen.click("account-model");
+  screen.key("Enter");
+  screen.settle();
+  for says in [NAME, ADDRESS, MODEL] {
+    assert!(screen.shows(says), "{says}");
+  }
+  assert!(!screen.shows(KEY_MISSING), "not every API wants one");
+  assert_eq!(wrong(&mut screen), ["account-name", "account-address", "account-model"]);
+  assert_eq!(screen.focus().as_deref(), Some("account-name"));
+  screen.picture("add-another-api-all-missing");
+
+  screen.write("OpenRouter");
+  screen.settle();
+  assert_eq!(wrong(&mut screen), ["account-address", "account-model"]);
+  screen.key("Enter");
+  screen.settle();
+  assert!(screen.shows("There is an agent OpenRouter already. Take another name."));
+  assert_eq!(wrong(&mut screen), ["account-name", "account-address", "account-model"]);
+  types(&mut screen, "account-name", "Ollama in the studio");
+  for _ in 0..2 {
+    screen.click("account-model");
+    screen.key("Enter");
+    screen.settle();
+    assert_eq!(wrong(&mut screen), ["account-address", "account-model"]);
+    assert_eq!(
+      screen.focus().as_deref(),
+      Some("account-address"),
+      "also when the same is wrong again"
+    );
+  }
+
+  chooses(&mut screen, "add-to-DeepSeek");
+  assert_eq!(wrong(&mut screen), [""; 0]);
+  types(&mut screen, "account-name", "team");
+  screen.key("Enter");
+  screen.settle();
+  assert!(screen.shows("DeepSeek has an account team already. Take another name, to tell them apart."));
+  assert!(screen.shows(KEY_MISSING));
+  assert_eq!(wrong(&mut screen), ["account-name", "account-key"]);
+  assert_eq!(screen.focus().as_deref(), Some("account-name"));
+
+  let mut screen = opens(&stage, key_of(TEAM));
+  screen.key("Tab");
+  presses(&mut screen, "key-save");
+  assert!(screen.shows(KEY_MISSING));
+  assert_eq!(screen.focus().as_deref(), Some("key"));
+
+  let mut screen = opens(&stage, edit("OpenRouter"));
+  types(&mut screen, "api-address", "openrouter.ai");
+  presses(&mut screen, "api-save");
+  assert!(screen.shows("The address has to begin with https:// or http://."));
+  assert_eq!(screen.focus().as_deref(), Some("api-address"));
+  assert_eq!((added(&stage).len(), changes(&stage).len()), (0, 0));
+}
+
+#[test]
+fn accounts_lead_to_the_field_that_the_runner_refuses() {
+  let stage = Stage::drawn();
+  new_ones_are(&stage, FailureKind::KeyRefused, "The key is not accepted (401).");
+  let mut screen = opens(&stage, add_to("DeepSeek"));
+  types(&mut screen, "account-key", KEY);
+  types(&mut screen, "account-name", "Freelance");
+  presses(&mut screen, "account-add");
+  screen.awaits("Is all of it there?");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("account-key"));
+
+  let mut screen = opens(&stage, edit("OpenRouter"));
+  types(&mut screen, "api-address", "https://eu.openrouter.ai/api/v1");
+  let why = "This cannot be saved: the disk is full.";
+  stage.refuses(|ask| matches!(ask, Ask::Change(_)), why);
+  presses(&mut screen, "api-save");
+  screen.awaits(why);
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("api-address"));
+}
+
+#[test]
 fn accounts_a_name_that_the_runner_refuses_is_said_at_the_name() {
   let stage = Stage::drawn();
   let mut screen = opens(&stage, add_to("DeepSeek"));

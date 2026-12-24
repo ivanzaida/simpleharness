@@ -10,12 +10,14 @@ use lurq::node::dimension::Dimension;
 use lurq::ui::Button;
 use simpleharness_link::messages::{Ask, Refusal};
 use simpleharness_link::settings::{Change, Settings};
+use simpleharness_ui::clock::Clock;
 use simpleharness_ui::dialog;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Menu};
 use simpleharness_ui::signals::{Truth, set, until};
 
 use crate::desk::Desk;
+use crate::known::Known;
 
 const PATIENCE: Duration = Duration::from_secs(1);
 
@@ -155,14 +157,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Choice<T> {
     let (kept, then) = (self.kept.clone(), self.then.clone());
     self.desk.spawn(async move {
       while let Some(Wish { change, is_kept }) = next {
-        let refused = known.ask(Ask::Change(change)).await.err();
-        if refused.is_none() {
-          // The settings do not come with the answer, and until they are there the old ones would be shown again.
-          tokio::select! {
-            () = until(known.settings(), move |settings| is_kept(settings)) => {}
-            () = clock.after(PATIENCE) => {}
-          }
-        }
+        let refused = ask_and_wait(&known, &clock, change, is_kept).await.err();
         let was_kept = refused.is_none();
         next = kept.presses.change(|presses| presses.ends(refused));
         if was_kept && next.is_none() {
@@ -206,6 +201,21 @@ impl<T> Clone for Choice<T> {
       then: self.then.clone(),
     }
   }
+}
+
+/// The settings do not come with the answer, and until they are there the old ones would be shown again.
+pub async fn ask_and_wait(
+  known: &Known,
+  clock: &Clock,
+  change: Change,
+  is_kept: impl Fn(&Settings) -> bool + Send + Sync + 'static,
+) -> Result<(), Refusal> {
+  known.ask(Ask::Change(change)).await?;
+  tokio::select! {
+    () = until(known.settings(), move |settings| is_kept(settings)) => {}
+    () = clock.after(PATIENCE) => {}
+  }
+  Ok(())
 }
 
 pub fn refused(words: &Words, refusal: Option<Refusal>) -> Option<Text> {

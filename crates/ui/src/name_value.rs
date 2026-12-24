@@ -90,6 +90,7 @@ pub struct NameAndValue {
   pub is_busy: bool,
   pub takes_focus: bool,
   pub times_led_to_value: usize,
+  pub removes: ElementRef,
   /// Made once, in `create`: a new one in each `render` would render the fields each time.
   pub on_press: Arc<dyn Fn(Press) + Send + Sync>,
 }
@@ -118,6 +119,7 @@ pub struct Pairs {
   pub note: Arc<str>,
   pub pairs: Vec<Element>,
   pub is_busy: bool,
+  pub adds: ElementRef,
   pub on_add: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -127,7 +129,8 @@ impl From<Pairs> for Element {
     let add = plain(&pairs.add)
       .icon("plus")
       .size(ButtonSize::Sm)
-      .id(format!("add-{}", pairs.id));
+      .id(format!("add-{}", pairs.id))
+      .ref_element(pairs.adds);
     let add = held(add, pairs.is_busy).on_click(move |_| on_add());
     let heading = Row::new()
       .spacing(Space::Sm)
@@ -220,6 +223,7 @@ impl Component for Fields {
       let removes = Keys::of(ctx).presses().once(&id, move || on_press(Press::Remove));
       let button = icon_button("x", &words.t(pair.pair.remove())).id(id);
       held(button, pair.is_busy)
+        .ref_element(pair.removes.clone())
         .style(ButtonPart::Icon, |part| part.square(IconSize::Sm))
         .on_click(removes)
         .mount(ctx)

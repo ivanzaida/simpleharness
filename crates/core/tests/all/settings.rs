@@ -520,11 +520,19 @@ async fn settings_refuse_what_does_not_fit() {
     .await;
   let nameless = web("Other", &[("", Value::Open("x".into()))], "");
   desk.refused(server(nameless), "no name").await;
-  let hasty = Server {
-    timeout: Duration::ZERO,
-    ..web("Other", &[], "")
-  };
-  desk.refused(server(hasty), "some time").await;
+  let day = Duration::from_hours(24);
+  let times = [
+    (Duration::ZERO, "a second at least"),
+    (Duration::from_millis(999), "a second at least"),
+    (day + Duration::from_secs(1), "24 hours at most"),
+  ];
+  for (timeout, because) in times {
+    let timed = Server {
+      timeout,
+      ..web("Other", &[], "")
+    };
+    desk.refused(server(timed), because).await;
+  }
   let empty = Server {
     place: ServerPlace::Program {
       command: " ".into(),

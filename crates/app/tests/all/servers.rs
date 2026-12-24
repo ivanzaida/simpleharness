@@ -245,6 +245,40 @@ fn servers_that_failed_say_why_and_whether_they_are_tried_again() {
 }
 
 #[test]
+fn servers_say_why_they_failed_until_it_is_known_how_the_next_try_goes() {
+  let stage = Stage::drawn();
+  let why = "The program has ended with the exit code 1.";
+  fails(&stage, POSTGRES, why, PRINTED, true);
+  let mut screen = on(&stage);
+  screen.click("server-postgres");
+  screen.settle();
+  let now = |state: ServerState| stage.change(|world| world.server(POSTGRES, state));
+  for _ in 0..2 {
+    now(ServerState::Connecting);
+    screen.settle();
+    assert!(row(&mut screen, "server-postgres").contains("Connecting"));
+    assert!(screen.shows(why) && !screen.shows("It is tried again by itself."));
+    screen.click("printed-server-postgres-copy");
+    assert_eq!(screen.copied().as_deref(), Some(PRINTED));
+  }
+  screen.picture("settings-mcp-servers-tried-again");
+  let other = "The server does not answer.";
+  fails(&stage, POSTGRES, other, "", false);
+  screen.settle();
+  assert!(screen.shows(other) && !screen.shows(why));
+  assert!(!screen.is_there("printed-server-postgres-copy"));
+
+  now(ServerState::Connecting);
+  screen.settle();
+  assert!(screen.shows(other));
+  stage.change(|world| world.connects(POSTGRES));
+  screen.settle();
+  now(ServerState::Connecting);
+  screen.settle();
+  assert!(!screen.shows(other), "it has worked since");
+}
+
+#[test]
 fn servers_say_which_tools_are_left_out_and_why() {
   let stage = Stage::drawn();
   let reasons = [
@@ -455,12 +489,45 @@ fn servers_are_removed_after_a_question() {
   screen.settle();
   assert!(dialog(&screen).is_none() && !screen.is_there("server-github"));
   assert_eq!(stage.world(|world| world.settings.servers.len()), 3);
-  screen.key("Tab");
-  let focus = screen.focus().unwrap();
-  assert!(
-    focus.starts_with("server-"),
-    "it goes on from there and not from the top: {focus}"
-  );
+  let next = stage.world(|world| world.settings.servers[0].name.to_lowercase());
+  assert_eq!(screen.focus(), Some(format!("server-{next}")));
+}
+
+#[test]
+fn servers_give_the_focus_to_the_next_one_once_one_is_removed() {
+  let stage = Stage::drawn();
+  let mut screen = on(&stage);
+  let servers: Vec<_> = stage.world(|world| {
+    let servers = world.settings.servers.iter();
+    servers.map(|server| server.name.to_lowercase()).collect()
+  });
+  let opens = |screen: &mut Screen, server: &str| {
+    screen.click(&format!("server-{server}"));
+    screen.settle();
+  };
+  let removes = |screen: &mut Screen, server: &str| {
+    screen.click(&format!("remove-server-{server}"));
+    screen.settle();
+    screen.click("remove");
+    screen.until("it is gone", |screen| {
+      !screen.is_there(&format!("server-{server}")) && dialog(screen).is_none()
+    });
+    screen.settle();
+  };
+  opens(&mut screen, &servers[1]);
+  opens(&mut screen, &servers[0]);
+  removes(&mut screen, &servers[0]);
+  assert_eq!(screen.focus(), Some(format!("remove-server-{}", servers[1])));
+  screen.key("Enter");
+  screen.settle();
+  screen.click("remove");
+  screen.until("the question has closed", |screen| dialog(screen).is_none());
+  screen.settle();
+  assert_eq!(screen.focus(), Some(format!("server-{}", servers[2])), "it is closed");
+  let last = servers.last().unwrap();
+  opens(&mut screen, last);
+  removes(&mut screen, last);
+  assert_eq!(screen.focus().as_deref(), Some("add-server"));
 }
 
 #[test]

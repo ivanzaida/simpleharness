@@ -9,8 +9,8 @@ use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::Element;
 use lurq::ui::{Button, ButtonSize, MenuKeys};
 use simpleharness_ui::agent_menu::{
-  self, Typing, account_on_top, accounts, accounts_on_top, agents, efforts, models, name_field, trouble, typed_effort,
-  waiting,
+  self, AfterEnter, Typing, account_on_top, accounts, accounts_on_top, agents, efforts, models, name_field, trouble,
+  typed_effort, waiting,
 };
 use simpleharness_ui::controls::{menu_button, quiet};
 use simpleharness_ui::menu::{Handle, Menu, item, menu, note, search};
@@ -265,6 +265,7 @@ struct Begins {
   models: Vec<String>,
   effort: Option<&'static str>,
   is_searched: bool,
+  after_enter: AfterEnter,
   heard: Heard,
 }
 
@@ -321,7 +322,8 @@ impl Component for Model {
         effort.set(typed);
       }
     };
-    let effort = typed_effort(ctx, &self.typing, self.effort.get().as_deref(), save);
+    let (effort, after_enter) = (self.effort.get(), ctx.props::<Begins>().after_enter);
+    let effort = typed_effort(ctx, &self.typing, effort.as_deref(), after_enter, save);
     let menu = menu.lines(models).child(note(NOT_LISTED)).separator().item(effort);
     above_the_box(ctx, &self.handle, menu)
   }
@@ -332,13 +334,17 @@ fn model(effort: Option<&'static str>, is_searched: bool) -> (Screen, Heard) {
 }
 
 fn model_of(models: Vec<String>, effort: Option<&'static str>, is_searched: bool) -> (Screen, Heard) {
-  let heard = Heard::default();
-  let begins = Begins {
+  opened(Begins {
     models,
     effort,
     is_searched,
-    heard: heard.clone(),
-  };
+    after_enter: AfterEnter::MenuStays,
+    heard: Heard::default(),
+  })
+}
+
+fn opened(begins: Begins) -> (Screen, Heard) {
+  let heard = begins.heard.clone();
   let mut screen = Screen::of(WINDOW, move |ctx| ctx.mount::<Model>(begins.clone()));
   screen.click("opens");
   screen.settle();
@@ -648,6 +654,32 @@ fn agent_menu_leads_to_the_effort_with_the_keys_alone() {
 }
 
 #[test]
+fn agent_menu_closes_with_an_effort_that_is_taken_with_enter() {
+  for is_searched in [false, true] {
+    let (mut screen, heard) = opened(Begins {
+      models: MODELS.map(str::to_owned).to_vec(),
+      effort: Some("low"),
+      is_searched,
+      after_enter: AfterEnter::MenuCloses,
+      heard: Heard::default(),
+    });
+    for (typed, saved) in [("high", Some("high")), ("high", None)] {
+      screen.click("effort");
+      screen.write(typed);
+      screen.key("Enter");
+      screen.settle();
+      assert!(!screen.is_there("menu"), "{typed} is taken");
+      assert_eq!(screen.focus().as_deref(), Some("opens"));
+      assert_eq!(take(&heard), Vec::from_iter(saved.map(|saved| Some(saved.to_owned()))));
+      screen.click("opens");
+      screen.settle();
+      assert_eq!(effort(&screen), "Effort high");
+      assert!(!screen.is_there("effort-field"));
+    }
+  }
+}
+
+#[test]
 fn agent_menu_leaves_the_keys_of_a_word_being_composed_alone() {
   let (mut screen, heard) = model(None, false);
   screen.click("effort");
@@ -802,7 +834,7 @@ impl Component for Named {
       .separator()
       .lines(MODELS.map(|name| item(name).id(name)))
       .separator()
-      .item(typed_effort(ctx, &self.typing, None, |_| {}));
+      .item(typed_effort(ctx, &self.typing, None, AfterEnter::MenuStays, |_| {}));
     above_the_box(ctx, &self.handle, menu)
   }
 }

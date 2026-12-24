@@ -4,14 +4,13 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::core::Memo;
 use lurq::node::Element;
-use simpleharness_link::messages::Ask;
 use simpleharness_link::server::{Server, ServerPlace, ServerState, Value};
 use simpleharness_link::settings::Change;
-use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{main, quiet};
 use simpleharness_ui::dialog::{buttons, question, refused, says};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::rows::{Entry, badge, card, row};
+use simpleharness_ui::words::in_one_line;
 use url::{Position, Url};
 
 use crate::command_line;
@@ -19,6 +18,7 @@ use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::{Known, SignInTo};
 use crate::place::Opened;
+use crate::settings::choice::ask_and_wait;
 
 #[derive(Clone, PartialEq)]
 struct Going {
@@ -86,10 +86,6 @@ fn locked(server: &Server) -> usize {
   let is_locked = |value: &Value| matches!(value, Value::Locked(_));
   let fields = fields.iter().filter(|field| is_locked(&field.value)).count();
   fields + usize::from(client.is_some_and(|client| client.secret.is_some()))
-}
-
-fn in_one_line(text: &str) -> String {
-  written_out(text).replace(['\n', '\r', '\t'], " ")
 }
 
 #[derive(Clone, PartialEq)]
@@ -160,8 +156,16 @@ impl RemoveServer {
     let (server, opened) = (server.to_owned(), opened.clone());
     move || {
       let (own, to) = (desk.clone(), SignInTo::Server(server.clone()));
-      let opened = opened.clone();
-      removes.ask(&desk, Ask::Change(Change::RemoveServer(server.clone())), move |_| {
+      let (opened, server) = (opened.clone(), server.clone());
+      let (known, clock) = (desk.known.clone(), desk.clock.clone());
+      let removed = async move {
+        let change = Change::RemoveServer(server.clone());
+        ask_and_wait(&known, &clock, change, move |settings| {
+          settings.server(&server).is_none()
+        })
+        .await
+      };
+      removes.run(&desk, removed, move |()| {
         // Else the next server of this name would begin with what went wrong with this one's sign-in.
         own.known.cancel(&to);
         own.dialogs.close(&opened);
