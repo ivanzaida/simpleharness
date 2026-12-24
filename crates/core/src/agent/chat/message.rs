@@ -1,8 +1,11 @@
+use std::iter;
+
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::shortening::Weight;
 use super::stream::Call;
 use crate::agent::EarlierPicturesInWords;
 use crate::tools::Image;
@@ -25,6 +28,8 @@ pub enum Message {
     reasoning: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     calls: Vec<Call>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tokens_so_far: Option<u64>,
   },
   /// There has to be one for each call, directly after the message with the calls.
   Tool {
@@ -32,6 +37,13 @@ pub enum Message {
     text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     images: Vec<Image>,
+  },
+  /// Only ever the first message.
+  Summary {
+    text: String,
+    /// `None` if a message after this has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_said: Option<String>,
   },
 }
 
@@ -44,6 +56,12 @@ pub struct LeaveOut {
   texts_over: Option<usize>,
 }
 
+const BYTES_OF_ITS_ROLE_AND_MARKS: u64 = 20;
+const SUMMED_UP: &str = "The older part of this conversation is no longer here, for there was no more room for it. You have \
+                         summed it up for yourself, and this is your summary:";
+const SAID_LAST: &str = "This is the user's last message in that part, word for word:";
+const GO_ON: &str = "What follows here was said and done after that, and you have it as it was. Go on from there without a \
+                     word about the summary. Read a file again before you rely on what it says there.";
 const LEFT_OUT: &str = "[The call was made, but the model's API refused what it gave, so that is left out here. It can \
                         be too long. Ask for less at once, such as a part of a file, or go on without it.]";
 
@@ -83,7 +101,7 @@ impl LeaveOut {
     }
     for message in new {
       match message {
-        Message::Person { .. } => {}
+        Message::Person { .. } | Message::Summary { .. } => {}
         // vLLM 0.10 reads the arguments, and cannot take the request if they are no JSON.
         Message::Model { calls, .. } => {
           let is_json = |call: &&mut Call| serde_json::from_str::<Value>(&call.arguments).is_ok();
@@ -105,6 +123,31 @@ impl LeaveOut {
 }
 
 impl Message {
+  pub fn weight(&self, sees: bool) -> Weight {
+    let (texts, images) = match self {
+      Self::Person { text, images } => (vec![text.as_str()], &images[..]),
+      Self::Model {
+        text, reasoning, calls, ..
+      } => {
+        let calls = calls.iter().flat_map(|call| [&call.id, &call.tool, &call.arguments]);
+        let texts = iter::once(text).chain(reasoning).chain(calls);
+        (texts.map(String::as_str).collect(), &[][..])
+      }
+      Self::Tool { call, text, images } => (vec![call.as_str(), text], &images[..]),
+      Self::Summary { text, last_said } => {
+        let said = last_said.as_deref().unwrap_or_default();
+        (vec![SUMMED_UP, text, said, GO_ON], &[][..])
+      }
+    };
+    let mut weight = Weight::of(&texts);
+    weight.bytes += BYTES_OF_ITS_ROLE_AND_MARKS;
+    match sees {
+      true => weight.pictures = images.len() as u64,
+      false => weight.bytes += images.iter().map(|image| unseen(image).len() as u64).sum::<u64>(),
+    }
+    weight
+  }
+
   fn leave_out_pictures(&mut self) {
     let (text, images, instead) = match self {
       Self::Person { text, images } => (text, images, "Ask for a smaller one if you need it."),
@@ -113,7 +156,7 @@ impl Message {
         images,
         "Make a smaller copy and look at that, or go on without it.",
       ),
-      Self::Model { .. } => return,
+      Self::Model { .. } | Self::Summary { .. } => return,
     };
     for image in images.drain(..) {
       if !text.is_empty() {
@@ -146,7 +189,18 @@ pub fn written(instructions: &str, messages: &[Message], sees: bool) -> Vec<Valu
           false => text_part(&unseen(image)),
         }));
       }
-      Message::Model { text, reasoning, calls } => {
+      Message::Summary { text, last_said } => {
+        let said = last_said
+          .iter()
+          .map(|said| format!("{SAID_LAST}\n\n<message>\n{said}\n</message>\n\n"));
+        let said: String = said.collect();
+        parts.push(text_part(&format!(
+          "{SUMMED_UP}\n\n<summary>\n{text}\n</summary>\n\n{said}{GO_ON}"
+        )));
+      }
+      Message::Model {
+        text, reasoning, calls, ..
+      } => {
         written.extend(person(std::mem::take(&mut parts)));
         let content = Some(text).filter(|text| !text.is_empty());
         let mut message = json!({"role": "assistant", "content": content});
