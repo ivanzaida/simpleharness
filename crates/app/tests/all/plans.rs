@@ -294,6 +294,7 @@ fn plans_whose_answer_does_not_arrive_say_so_and_can_be_answered_again() {
   screen.awaits("The disk with chats.db is full.");
   assert_eq!(screen.value("proposed-plan-different"), "Leave them");
 
+  stage.obeys();
   let (is_lost, held) = (Arc::new(AtomicBool::new(false)), stage.holds(is_answer));
   let loses = is_lost.clone();
   stage.answers(move |ask| {
