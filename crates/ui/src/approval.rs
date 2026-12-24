@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, FocusHandle, Placement};
@@ -16,33 +15,30 @@ use lurq::layout::quad::RichTextSpan;
 use lurq::layout::text_style::TextStyle;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
-use lurq::ui::{Button, ButtonPart, ButtonSize};
+use lurq::ui::{Button, ButtonSize};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::visible::written_out;
 
 use crate::clock::Clock;
-use crate::controls::{focus, main, plain, tip};
+use crate::controls::{dimmed_if, focus, plain, split_button, tip};
 use crate::explained::Explained;
 use crate::i18n::Words;
 use crate::keys::{Listening, on_page};
 use crate::menu::{self, Handle, Line, Menu, item, note};
 use crate::question::{Height, HeightProps};
 use crate::rows::changed;
+use crate::sight::Sight;
 use crate::signals::{Watching, set};
-use crate::theme::{NOT_NOW, Radius, Shade, Space, Type, height, icon};
+use crate::theme::{Radius, Shade, Space, Type, height, icon};
 use crate::words;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const MARK: f32 = 14.0;
-const ARROW: f32 = 24.0;
-const BETWEEN: (f32, f32) = (1.0, 16.0);
 const MENU: f32 = 260.0;
 const OVER_THE_BUTTONS: f32 = 19.0;
 
 const LEAST_BESIDE_THE_NAME: f32 = 240.0;
 const LEAST_BESIDE_THE_VERB: f32 = 160.0;
-
-const TO_SEE_IT: Duration = Duration::from_millis(500);
 
 /// Fewer can be an indentation.
 const MANY_SPACES: usize = 17;
@@ -178,19 +174,12 @@ impl Approval {
   }
 }
 
-/// A press can have been meant for what was there before.
 #[derive(Clone)]
-struct Guard {
-  clock: Clock,
-  seen: Arc<Mutex<Seen>>,
-}
+struct Guard(Arc<Mutex<Seen>>);
 
 struct Seen {
   approval: Approval,
-  look: u64,
-  since: u64,
-  is_laid_out: bool,
-  pressed_at_look: Option<u64>,
+  sight: Sight,
   end: ElementRef,
 }
 
@@ -198,62 +187,35 @@ impl Guard {
   fn new(clock: Clock, approval: Approval) -> Self {
     let seen = Seen {
       approval,
-      look: 0,
-      since: clock.now(),
-      is_laid_out: false,
-      pressed_at_look: None,
+      sight: Sight::new(clock),
       end: ElementRef::new(),
     };
-    Self {
-      clock,
-      seen: Arc::new(Mutex::new(seen)),
-    }
+    Self(Arc::new(Mutex::new(seen)))
   }
 
   fn seen(&self) -> MutexGuard<'_, Seen> {
-    self.seen.lock().unwrap_or_else(PoisonError::into_inner)
+    self.0.lock().unwrap_or_else(PoisonError::into_inner)
   }
 
   fn has_changed_to(&self, approval: &Approval) -> bool {
-    let now = self.clock.now();
     let mut seen = self.seen();
     let can_now = approval.waits_for_nothing() && !seen.approval.waits_for_nothing();
     let is_new = can_now || !seen.approval.asks_the_same(approval);
     seen.approval = approval.clone();
     if is_new {
-      seen.look += 1;
-      seen.since = now;
-      seen.is_laid_out = false;
+      seen.sight.is_another();
       seen.end = ElementRef::new();
     }
     is_new
   }
 
-  /// The time counts from here, for a very long text takes some to be laid out.
-  fn is_laid_out(&self) {
-    let now = self.clock.now();
-    let mut seen = self.seen();
-    if !seen.is_laid_out {
-      seen.is_laid_out = true;
-      seen.since = now;
-    }
-  }
-
-  fn is_seen(&self, seen: &Seen) -> bool {
-    let passed = self.clock.now().checked_sub(seen.since);
-    // The clock of a computer can be set back.
-    passed.is_none_or(|passed| Duration::from_millis(passed) >= TO_SEE_IT)
-  }
-
   fn goes_down(&self) {
-    let mut seen = self.seen();
-    seen.pressed_at_look = self.is_seen(&seen).then_some(seen.look);
+    self.seen().sight.goes_down();
   }
 
   fn click(&self, press: Press, event: &MouseEvent) {
     let mut seen = self.seen();
-    let pressed = seen.pressed_at_look.take();
-    if event.from_keyboard || pressed == Some(seen.look) {
+    if seen.sight.is_meant(event) {
       self.tell(seen, press, None);
     }
   }
@@ -282,7 +244,7 @@ impl Guard {
   fn tell(&self, seen: MutexGuard<'_, Seen>, press: Press, link: Option<&ElementRef>) {
     let approval = &seen.approval;
     let can_come_at_once = matches!(press, Press::Link { .. });
-    if !(approval.takes(press) && (can_come_at_once || self.is_seen(&seen))) {
+    if !(approval.takes(press) && (can_come_at_once || seen.sight.is_seen())) {
       return;
     }
     let (number, on_press) = (approval.number, approval.on_press.clone());
@@ -448,7 +410,7 @@ impl Asking {
       let (guard, scrolls, unseen) = (self.guard.clone(), self.scrolls.clone(), self.unseen.clone());
       let (room, content) = (room.clone(), content.clone());
       move || {
-        guard.is_laid_out();
+        guard.seen().sight.is_laid_out();
         set(&scrolls, content.height() > room.height() + 0.5);
         set(&unseen, Unseen::of(&texts, room.bounds()));
       }
@@ -579,45 +541,35 @@ impl Asking {
       .id(approval.part("deny"))
       .ref_element(self.stop(ctx))
       .loading(denies);
-    let allow = main(&words.t("approval.allow"))
-      .size(ButtonSize::Sm)
-      .id(approval.part("allow"))
-      .ref_element(self.stop(ctx))
-      .loading(allows)
-      .style(ButtonPart::Root, |style| {
-        style.opacity(1.0).corners(Radius::Lg, 0.0, 0.0, Radius::Lg)
-      });
-    let opens = {
-      let guard = self.guard.clone();
-      move |event: MouseEvent| {
-        if !guard.takes(Press::Allow) {
-          event.stop_immediate_propagation();
-        }
-      }
-    };
-    let arrow = self
-      .menu
-      .on(main(&words.t("approval.what_else")).on_click(opens))
-      .size(ButtonSize::Sm)
-      .icon("chevron-down")
-      .icon_only(true)
-      .tooltip(tip(&words.t("approval.what_else")).disabled(look_first))
-      .id(approval.part("offers"))
-      .style(ButtonPart::Root, |style| {
-        style.width(ARROW).corners(0.0, Radius::Lg, Radius::Lg, 0.0)
-      })
-      .style(ButtonPart::Icon, |style| style.square(IconSize::Xs))
-      .mount(ctx);
-    let (width, height) = BETWEEN;
-    let allow = Row::new()
-      .align_items(Alignment::Center)
-      .rounded(Radius::Lg)
-      .background(Shade::Strong)
-      .child(self.meant(allow, Press::Allow))
-      .child(Row::new().size(width, height).background(Shade::OnStrongLine))
-      .child(arrow);
+    let (stop, down, click, opens) = (
+      self.stop(ctx),
+      self.guard.clone(),
+      self.guard.clone(),
+      self.guard.clone(),
+    );
+    let what_else = words.t("approval.what_else");
+    let allow = split_button(&words.t("approval.allow"), |button| {
+      button
+        .id(approval.part("allow"))
+        .ref_element(stop)
+        .loading(allows)
+        .on_click(move |event: MouseEvent| click.click(Press::Allow, &event))
+    })
+    .on_mouse_down(move |_| down.goes_down())
+    .arrow(
+      &self.menu,
+      &what_else,
+      move || opens.takes(Press::Allow),
+      |arrow| {
+        arrow
+          .id(approval.part("offers"))
+          .tooltip(tip(&what_else).disabled(look_first))
+      },
+    )
+    .dimmed(!approval.takes(Press::Allow))
+    .mount(ctx);
     // Around what is dimmed, for that hears no pointer.
-    let allow = Row::new().child(dimmed_if(!approval.takes(Press::Allow), allow));
+    let allow = Row::new().child(allow);
     let allow = tip(&words.t("approval.look_first"))
       .disabled(!look_first)
       .mount(ctx, allow);
@@ -688,17 +640,6 @@ impl Asking {
       }
     }
     menu
-  }
-}
-
-/// Not disabled: lurq takes the focus from such a button, and here it stays for when it can be pressed again.
-fn dimmed_if(is_dimmed: bool, row: Row) -> Row {
-  match is_dimmed {
-    true => row
-      .opacity(NOT_NOW)
-      .pointer_events_none()
-      .describe("a11y_disabled", "true"),
-    false => row,
   }
 }
 

@@ -493,7 +493,7 @@ pub(super) fn fits(question: &Question, reply: &Reply) -> bool {
     (Question::Approval(asked), Reply::Decision(Decision::Allow { offer: Some(offer) })) => {
       asked.offers.get(*offer).is_some()
     }
-    (Question::Approval(_), Reply::Decision(_)) => true,
+    (Question::Approval(_), Reply::Decision(_)) | (Question::Plan(_), Reply::Plan(_)) => true,
     (Question::Choices(choices), Reply::Picked(picked)) => {
       picked.len() == choices.len()
         && choices

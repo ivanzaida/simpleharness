@@ -8,7 +8,7 @@ use simpleharness_core::tools::log::{Change, Record, hash};
 use simpleharness_link::chat::{Entry as Told, What};
 use simpleharness_link::turn::{Ended, HelperNews, Step, ToolAnswer};
 
-pub const OURS: [&str; 19] = [
+pub const OURS: [&str; 20] = [
   "apply_patch",
   "ask_user",
   "delegate",
@@ -16,6 +16,7 @@ pub const OURS: [&str; 19] = [
   "list_files",
   "list_mcp_resources",
   "list_tasks",
+  "present_plan",
   "read_file",
   "read_mcp_resource",
   "run_command",
