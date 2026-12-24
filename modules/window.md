@@ -376,6 +376,7 @@ how they are used in `examples/` and `tests/`.
 | 71 | 6 | What the second try has found: steps, panes and times | tried-steps | planned |
 | 72 | 6 | Replies as the models write them | as-models-write | planned |
 | 73 | 6 | The line around the window goes round its corners | round-corners | planned |
+| 74 | 6 | The row under a message shows only under the pointer, and fades | row-on-hover | planned |
 
 ### 1. The connection to the runner
 
@@ -1986,8 +1987,8 @@ how they are used in `examples/` and `tests/`.
     that nothing stands behind yet are not there.
   - The row of a reply stands below the last line of its turn, whatever that line is, and only once the turn has ended, however it ended. Copy takes the last text of the turn, as the agent wrote it. A
     turn without words, or a message of pictures alone, has the time and no copy.
-  - The row of the last message and of the last reply is always there. An earlier one shows while the pointer is anywhere on that message or reply or on the row itself, and while the focus is in it.
-    Tab reaches its buttons.
+  - (Changed by task 74.) The row of the last message and of the last reply is always there. An earlier one shows while the pointer is anywhere on that message or reply or on the row itself, and while
+    the focus is in it. Tab reaches its buttons.
   - The row stands in the space between two messages that is there anyway: nothing moves when it comes or goes, and the distances stay as they are. Below the last line of a chat there is room for it.
   - The time: "just now" for less than a minute, then "1 minute ago", "3 minutes ago", "1 hour ago", "5 hours ago", "1 day ago", up to "6 days ago"; from then on the date, "17 December", with the year
     if it is another one. The tip over it says the day and the time of day in full. It goes on by itself, by the minute.
@@ -2165,6 +2166,30 @@ how they are used in `examples/` and `tests/`.
   - It renders only when the window's size or state changes: `quick` holds that.
   - The fault is in `docs/lurq-faults.md`, with a small example, for lurq is the user's.
 - **Not here.** Another shadow or another radius of the window.
+
+### 74. The row under a message shows only under the pointer, and fades
+
+- **Goal.** The person said on 24 December, after they had tried task 66: "actions and timestamp should only show when I hover over the component that combines actions + timestamp and a message with
+  appear/disappear anim like in claude code".
+- **Files.** `ui`: `under_message.rs`, its tests, the page of the handbook for a chat. App: `chat/transcript/under.rs`, `chat/transcript/lines.rs`, `chat/transcript/row.rs`, tests `under_messages.rs`,
+  `quick.rs`, `quick/`. `PLAN.md`, under "Chat".
+- **Given.** Now the rows of the last message and of the last reply are always there (`Under::stays`), and any other one shows while the pointer is somewhere on the lines of its message or reply, over
+  the whole width of the chat. It is there or not, without a way between. lurq moves the opacity of an element by itself (`.transition(..)`), and menus have their times from `theme/menus.rs`.
+- **Done when.**
+  - No row is always there, that of the last message and of the last reply neither.
+  - A message and its row are one block, and the row shows while the pointer is in that block. For a message of the person the block is as wide as the wider of the bubble and the row, and has the
+    pictures above the bubble in it: in the empty space beside a bubble nothing shows. For a reply it is the width of the text, from the line with the agent's name down to the row, with all steps and
+    the spaces between them.
+  - From the message one gets to the buttons without the row going, and from one line of a reply to the next without a flicker.
+  - It fades in and fades out, each in 160 milliseconds, the time in which a menu opens. If the pointer comes back while it fades out, it comes back from where it is. Where the person has switched
+    animations off in Windows, it is there and gone at once.
+  - With the focus in it, it shows as well, and Tab reaches its buttons. Whoever listens to the window finds them at any time.
+  - Nothing moves: the row stands in the space that is there anyway, and below the last line there is room for it.
+  - The fade renders nothing. A pointer that goes over a long chat, or a chat that is scrolled under it, renders only the rows that come and go.
+  - `quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it` failed once in the run of all tests, with one `LineRow` more in one of the two chats that it compares, and passes alone. Find out
+    which row that is, and make the test say what it means without failing on a busy computer.
+  - `PLAN.md` says when the row shows.
+- **Not here.** The drawings: they are changed at the same time. The other buttons: tasks 68 and 69.
 
 ## Left out
 
