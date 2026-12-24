@@ -1366,6 +1366,9 @@ Tool | Needs
   let answer = reply(&mut screen, "an answer");
   screen.settle();
   screen.picture("transcript-as-the-models-write");
+  screen.click("under-2-copy");
+  assert_eq!(screen.copied().as_deref(), Some(tools));
+
   let shown = screen.bounds(&answer);
   screen.drag(
     (shown.x + 1.0, shown.y + 1.0),
