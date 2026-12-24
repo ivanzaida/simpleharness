@@ -30,6 +30,7 @@ use crate::store::Store;
 use crate::tasks::Outputs;
 use crate::tools::web_search::WebSearch;
 use limits::Limits;
+use notices::windows::WindowsNotices;
 use notices::{Notices, Notifier};
 use refusal::refused;
 use room::kit;
@@ -80,7 +81,7 @@ impl Means {
       browser: browser::Options::default(),
       searchers: None,
       usage_not_twice_within: usage::NOT_TWICE_WITHIN,
-      notifier: Arc::new(notices::Nobody),
+      notifier: Arc::new(WindowsNotices),
     }
   }
 }
