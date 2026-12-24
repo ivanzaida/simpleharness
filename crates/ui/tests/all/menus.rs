@@ -768,6 +768,46 @@ fn menus_keep_the_focus_in_their_search() {
 }
 
 #[test]
+fn menus_hear_nothing_of_enter_where_their_search_finds_nothing() {
+  let (text, keys) = (Signal::new(String::new()), MenuKeys::new(ElementRef::new()));
+  let heard = Heard::default();
+  let (types, takes) = (text.clone(), heard.hears("taken"));
+  let mut screen = opened(move |_, menu| {
+    let menu = menu
+      .keeps_focus(&keys)
+      .child(search("Search models", &types, &keys).id("find"));
+    match types.get().as_str() {
+      "" | "opus" => menu.item(item("Opus 5.6").on_select(takes.clone())),
+      _ => menu.child(note("No model found")),
+    }
+  });
+  for enter in ["Enter", "Shift+Enter", "Ctrl+Enter"] {
+    screen.write("zzz");
+    screen.key(enter);
+    screen.key(enter);
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("find"), "{enter}");
+    for left in ["zz", "z", ""] {
+      screen.key("Backspace");
+      assert_eq!(text.get_untracked(), left, "{enter}");
+    }
+  }
+  assert_eq!(heard.take(), Vec::<String>::new());
+  screen.write("opus");
+  screen.key("Enter");
+  assert_eq!(heard.take(), ["taken"]);
+  screen.settle();
+  screen.key("Enter");
+  screen.settle();
+  screen.write("zzz");
+  screen.key("Enter");
+  screen.key("Esc");
+  screen.settle();
+  assert!(!screen.is_there("menu"));
+  assert_eq!(screen.focus().as_deref(), Some("opens"));
+}
+
+#[test]
 fn menus_open_on_the_line_that_is_chosen() {
   let is_switch = Signal::new(false);
   let mut screen = opened({
