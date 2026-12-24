@@ -5,7 +5,7 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseButton;
 use lurq::components::{Column, Text};
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::Element;
 use simpleharness_ui::controls::icon_button;
@@ -64,6 +64,7 @@ impl Component for Holds {
       id: "side".into(),
       shows: Shows::Chats,
       is_new_chat: false,
+      new_chat: ElementRef::new(),
       filter: self.filter.clone(),
       is_adding: false,
       refused: None,

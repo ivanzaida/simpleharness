@@ -23,9 +23,14 @@ pub struct Row {
 pub struct Here {
   pub row: Memo<Option<Arc<Row>>>,
   pub folded_in_archive: Signal<Arc<BTreeSet<String>>>,
-  asked: Signal<Option<(ChatId, u64)>>,
-  answered: Ref<u64>,
+  asked: Asked,
   on_page: Option<Memo<bool>>,
+}
+
+#[derive(Clone)]
+pub struct Asked {
+  last: Signal<Option<(ChatId, u64)>>,
+  answered: Ref<u64>,
 }
 
 struct Before {
@@ -53,8 +58,7 @@ impl Here {
     let here = Self {
       row,
       folded_in_archive: Signal::new(Arc::default()),
-      asked: Signal::new(None),
-      answered: Ref::new(0),
+      asked: Asked::default(),
       on_page: ctx.use_context::<OnPage>().map(|OnPage(is_on_page)| is_on_page),
     };
     let (shows, desk, is_archive) = (here.clone(), desk.clone(), is_archive.clone());
@@ -92,27 +96,50 @@ impl Here {
           false => fold(&desk, &row.project, false),
         }
       }
-      shows.asked.update(|asked| {
-        let before = asked.map_or(0, |(_, number)| number);
-        *asked = Some((row.chat, before + 1));
-      });
+      shows.asked.asks_for(row.chat);
     });
     here
   }
 
-  pub fn last_ask_for(&self, ctx: &mut Ctx, chat: ChatId) -> Memo<u64> {
-    let asked = self.asked.clone();
-    ctx.memo(move || asked.with(|asked| asked.filter(|(of, _)| *of == chat).map_or(0, |(_, number)| number)))
+  pub fn asked(&self) -> &Asked {
+    &self.asked
+  }
+
+  pub fn is_news(&self, asked: u64) -> bool {
+    let is_on_page = || self.on_page.as_ref().is_none_or(Memo::get);
+    self.asked.is_news(asked) && is_on_page()
+  }
+}
+
+impl Default for Asked {
+  fn default() -> Self {
+    Self {
+      last: Signal::new(None),
+      answered: Ref::new(0),
+    }
+  }
+}
+
+impl Asked {
+  pub fn asks_for(&self, chat: ChatId) {
+    self.last.update(|last| {
+      let before = last.map_or(0, |(_, number)| number);
+      *last = Some((chat, before + 1));
+    });
+  }
+
+  pub fn last_for(&self, ctx: &mut Ctx, chat: ChatId) -> Memo<u64> {
+    let last = self.last.clone();
+    ctx.memo(move || last.with(|last| last.filter(|(of, _)| *of == chat).map_or(0, |(_, number)| number)))
   }
 
   /// A row can come into the tree again long after it was asked for.
   pub fn is_news(&self, asked: u64) -> bool {
-    let is_on_page = || self.on_page.as_ref().is_none_or(Memo::get);
-    asked > self.answered.get() && is_on_page()
+    asked > self.answered.get()
   }
 
   pub fn answers(&self, asked: u64) {
-    if asked > self.answered.get() {
+    if self.is_news(asked) {
       self.answered.set(asked);
     }
   }

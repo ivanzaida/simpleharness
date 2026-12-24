@@ -82,6 +82,10 @@ impl Handle {
     self.open.get()
   }
 
+  pub fn is_open_untracked(&self) -> bool {
+    self.open.get_untracked()
+  }
+
   pub fn was_closed_with_esc(&self) -> bool {
     self.with_esc.load(Ordering::Relaxed)
   }

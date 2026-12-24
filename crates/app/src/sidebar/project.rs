@@ -16,13 +16,14 @@ use simpleharness_ui::theme::Space;
 use super::chat::ListedChat;
 use super::filed::{Files, most_urgent};
 use super::here::{Here, Row};
+use super::onward::Onward;
 use crate::desk::Desk;
 use crate::place::{Dialog, Page, Place};
 use crate::projects;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const MENU_WIDTH: f32 = 200.0;
-const FIRST: usize = 10;
+pub(super) const FIRST: usize = 10;
 /// Thousands of rows at once would let the window stand still for a moment.
 const MORE: usize = 100;
 
@@ -172,6 +173,7 @@ struct ChatsOfProject {
   least_with_shown: Memo<usize>,
   most: Signal<usize>,
   has_shrunk: Ref<bool>,
+  onward: Onward,
   whole: ProjectWithChats,
   more: ElementRef,
 }
@@ -207,6 +209,7 @@ impl Component for ChatsOfProject {
       least_with_shown,
       most,
       has_shrunk: Ref::new(false),
+      onward: ctx.use_context::<Onward>().expect("the sidebar provides it"),
       whole: ctx.use_context::<ProjectWithChats>().expect("the project provides it"),
       more: ElementRef::new(),
     }
@@ -223,13 +226,16 @@ impl Component for ChatsOfProject {
     }
     let hidden = chats.len().saturating_sub(most);
     let more = (hidden > 0).then(|| {
-      let most = self.most.clone();
+      let (shown, onward, first_new) = (self.most.clone(), self.onward.clone(), chats[most]);
       sidebar_link("chevron-down", &words.t("common.show_more"))
         .detail(&*words.number(hidden))
         .id(format!("project-{folder}-show-more"))
         .key("more")
         .ref_element(self.more.clone())
-        .on_click(move |_| most.update(|most| *most += MORE))
+        .on_click(move |_| {
+          onward.leads_to(first_new);
+          shown.update(|most| *most += MORE);
+        })
     });
     let less = (chats.len().min(most) > least_with_shown).then(|| {
       let (most, has_shrunk) = (self.most.clone(), self.has_shrunk.clone());

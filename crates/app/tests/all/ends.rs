@@ -739,6 +739,50 @@ fn ends_a_key_is_replaced_or_added_in_its_dialog() {
 }
 
 #[test]
+fn ends_a_replaced_key_leads_to_the_message_box() {
+  for news_first in [false, true] {
+    let mut world = scene::world_with(key_refused(TEAM));
+    does_not_work(&mut world, TEAM, FailureKind::KeyRefused);
+    let stage = Stage::with(world);
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    screen.settle();
+    comes_to(&mut screen, &["Replace key", "Try again"]);
+    let replace = only(&screen, "replace-key-");
+    let goes_to_it = |screen: &mut Screen<'_>| {
+      while screen.focus().as_deref() != Some(&*replace) {
+        screen.key("Shift+Tab");
+      }
+    };
+    goes_to_it(&mut screen);
+    screen.key("Enter");
+    screen.settle();
+    screen.key("Escape");
+    screen.settle();
+    assert_eq!(screen.focus().as_ref(), Some(&replace), "it was not replaced");
+
+    screen.key("Enter");
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("key"));
+    if news_first {
+      gets_a_key(&screen, TEAM);
+      screen.until("the account works", |screen| !screen.is_there(&replace));
+      assert_eq!(screen.focus().as_deref(), Some("key"));
+      screen.desk.dialogs.close_all();
+    } else {
+      stage.change(|world| world.standings.remove(TEAM));
+      screen.write("sk-123");
+      screen.key("Enter");
+    }
+    screen.until("it is replaced", |screen| {
+      !screen.is_there("key") && !screen.is_there(&replace)
+    });
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("message-text"), "{news_first}");
+  }
+}
+
+#[test]
 fn ends_how_to_install_is_a_page() {
   let missing = failed(FailureKind::NotInstalled, "Codex is not installed.");
   let chat = ended(&codex(), missing);
