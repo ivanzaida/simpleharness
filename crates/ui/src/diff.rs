@@ -1,4 +1,5 @@
 mod compared;
+mod sides;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,8 +16,9 @@ use tokio::sync::Mutex;
 use tokio::task::spawn_blocking;
 
 use self::compared::{Compared, Opened, Wanted};
+use self::sides::{Painted, Rest, Sides};
 use crate::clock::Clock;
-use crate::code::{ALL, Item, Opens, Place, Reading, Stands, copied, list};
+use crate::code::{ALL, Beside, Item, Opens, Place, Reading, Stands, copied, list};
 use crate::controls::spinner;
 use crate::signals::Truth;
 use crate::theme::Space;
@@ -74,12 +76,14 @@ pub struct Shown {
 #[derive(Default)]
 struct Kept {
   compared: Option<Arc<Compared>>,
+  sides: Arc<Sides>,
   opened: Opened,
 }
 
 #[derive(Clone)]
 struct Seen {
   compared: Arc<Compared>,
+  sides: Arc<Sides>,
   items: Arc<Vec<Item>>,
   has_cut: bool,
 }
@@ -116,12 +120,22 @@ impl Shown {
   }
 
   fn show(&self, compared: Compared) {
+    let sides = Sides::of(&compared, self.seen.get_untracked().as_ref());
     self.kept.change(|kept| {
       let before = kept.compared.as_ref();
       if !before.is_some_and(|before| before.is_of(&compared.wanted)) {
         kept.opened = Opened::default();
       }
       kept.compared = Some(Arc::new(compared));
+      kept.sides = Arc::new(sides);
+    });
+  }
+
+  fn colour(&self, compared: &Arc<Compared>, sides: Sides) {
+    self.kept.change(|kept| {
+      if kept.compared.as_ref().is_some_and(|kept| Arc::ptr_eq(kept, compared)) {
+        kept.sides = Arc::new(sides);
+      }
     });
   }
 
@@ -136,6 +150,7 @@ impl Seen {
     let (items, has_cut) = compared.items(&kept.opened);
     Some(Self {
       compared,
+      sides: kept.sides.clone(),
       items: Arc::new(items),
       has_cut,
     })
@@ -170,14 +185,19 @@ impl Component for DiffView {
     let is_comparing = comparing.state().with(|state| state.is_pending());
     let seen = diff.shown.seen.get().filter(|seen| seen.compared.is_of(&wanted));
     let mut stack = Stack::new().size(ALL, ALL).stack_align(StackAlignment::TopEnd);
-    if let Some(Seen { compared, items, .. }) = seen {
-      let lines = list(ctx, &self.reading, &items, compared.clone(), |list| {
+    if let Some(seen) = seen {
+      let rest = Rest::of(&seen, &diff.shown).map(|rest| Element::component_keyed::<Beside<Rest>>("colours", rest));
+      let Seen {
+        compared, sides, items, ..
+      } = seen;
+      let texts = Arc::new(Painted { compared, sides });
+      let lines = list(ctx, &self.reading, &items, texts.clone(), |list| {
         Stands::InPane.holds(list, 0.0)
       });
       let region = self
         .reading
-        .region(Stands::InPane.frame(), &diff.label, move || copied(&items, &*compared));
-      stack = stack.child(region.child(lines));
+        .region(Stands::InPane.frame(), &diff.label, move || copied(&items, &*texts));
+      stack = stack.child(region.child(lines).with_children(rest));
     }
     if is_comparing {
       stack = stack.child(Element::component_keyed::<Awaited>("awaited", diff.id));
