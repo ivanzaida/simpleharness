@@ -1,0 +1,445 @@
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::app::events::TextInputEvent;
+use lurq::components::Column;
+use lurq::core::Signal;
+use lurq::node::Element;
+use lurq::ui::{self, Field};
+use simpleharness_link::settings::{AgentKind, NewAccount, Typed, deepseek};
+use simpleharness_link::visible::written_out;
+use simpleharness_ui::controls::{CODE, chooser, field, input, main, secret, symbol, working};
+use simpleharness_ui::dialog::{WIDTH, buttons, dialog, refused, says};
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::menu::{self, item, menu};
+use simpleharness_ui::signals::set;
+use simpleharness_ui::theme::Space;
+use simpleharness_ui::words::agent_symbol;
+
+use super::attempt::{At, Attempt, Stand, Wrong, add_with_key, add_with_sign_in};
+use super::{address, cancel, on_enter, sees_pictures};
+use crate::desk::Desk;
+use crate::known::Agent;
+use crate::place::Opened;
+
+const NO_AGENT: &str = "globe";
+
+#[derive(Clone, PartialEq)]
+pub struct AddAccountProps {
+  pub opened: Opened,
+  pub agent: Option<String>,
+}
+
+pub struct AddAccount(Adding);
+
+impl Component for AddAccount {
+  type Props = AddAccountProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let AddAccountProps { opened, agent } = ctx.props::<AddAccountProps>().clone();
+    let choice = Choice::Agent(agent.unwrap_or_default());
+    Self(Adding::new(ctx, opened, choice))
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    self.0.draw(ctx).id("add-account")
+  }
+}
+
+#[derive(Clone, PartialEq)]
+pub struct AddApiProps {
+  pub opened: Opened,
+}
+
+pub struct AddApi(Adding);
+
+impl Component for AddApi {
+  type Props = AddApiProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let opened = ctx.props::<AddApiProps>().opened.clone();
+    Self(Adding::new(ctx, opened, Choice::AnotherApi))
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    self.0.draw(ctx).id("add-api")
+  }
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Choice {
+  /// One that is not there, or not any more, is the first one.
+  Agent(String),
+  AnotherApi,
+}
+
+/// Each agent has its own, for a key is only sent to the site it was typed in for.
+#[derive(Clone)]
+struct Own {
+  key: Signal<String>,
+  model: Signal<String>,
+}
+
+struct Adding(Arc<Inner>);
+
+struct Inner {
+  desk: Desk,
+  opened: Opened,
+  menu: menu::Handle,
+  choice: Signal<Choice>,
+  name: Signal<String>,
+  address: Signal<String>,
+  sees: Signal<bool>,
+  own: Mutex<HashMap<Choice, Own>>,
+  attempt: Attempt,
+}
+
+/// The runner knows a model only for ours, and only ours is known to need a key.
+fn is_ours(kind: &AgentKind) -> bool {
+  kind.name() == deepseek().name()
+}
+
+fn is_same_name(one: &str, other: &str) -> bool {
+  one.to_lowercase() == other.to_lowercase()
+}
+
+fn typed(text: &Signal<String>) -> String {
+  text.with_untracked(|text| text.trim().to_owned())
+}
+
+impl Adding {
+  fn new(ctx: &mut Ctx, opened: Opened, choice: Choice) -> Self {
+    Self(Arc::new(Inner {
+      desk: Desk::of(ctx),
+      opened,
+      menu: menu::Handle::new(ctx),
+      choice: Signal::new(choice),
+      name: Signal::new(String::new()),
+      address: Signal::new(String::new()),
+      sees: Signal::new(false),
+      own: Mutex::default(),
+      attempt: Attempt::default(),
+    }))
+  }
+
+  fn draw(&self, ctx: &mut Ctx) -> ui::Dialog {
+    let Self(inner) = self;
+    let words = Words::of(ctx);
+    let agents = inner.desk.known.agents();
+    let agent = inner.agent(&agents);
+    let stand = inner.attempt.stand();
+    let form = Form {
+      inner,
+      words: &words,
+      agents: &agents,
+      agent,
+      wrong: match &stand {
+        Stand::Wrong(wrong) => Some(wrong),
+        Stand::Ready | Stand::Going => None,
+      },
+      is_going: stand == Stand::Going,
+    };
+    on_enter(&inner.opened, inner, {
+      let words = words.clone();
+      move |inner| inner.adds(&words)
+    });
+    dialog(ctx, &inner.opened, &words.t("common.add_account"))
+      .child(form.agent())
+      .children(form.fields())
+      .children(form.says())
+      .footer(buttons([
+        cancel(&words, &inner.desk, &inner.opened).id("account-cancel"),
+        form.button(),
+      ]))
+  }
+}
+
+impl Inner {
+  /// `None` for another API.
+  fn agent<'a>(&self, agents: &'a [Agent]) -> Option<&'a Agent> {
+    match self.choice.get() {
+      Choice::AnotherApi => None,
+      Choice::Agent(name) => {
+        let chosen = agents.iter().find(|agent| agent.kind.name() == name);
+        chosen.or(agents.first())
+      }
+    }
+  }
+
+  fn own(&self, agent: Option<&Agent>) -> Own {
+    let of = agent.map_or(Choice::AnotherApi, |agent| Choice::Agent(agent.kind.name().to_owned()));
+    let mut own = self.own.lock().unwrap_or_else(PoisonError::into_inner);
+    let first = || agent?.accounts.first()?.model.clone();
+    let new = || Own {
+      key: Signal::new(String::new()),
+      model: Signal::new(first().unwrap_or_default()),
+    };
+    own.entry(of).or_insert_with(new).clone()
+  }
+
+  fn chooses(&self, choice: Choice) {
+    set(&self.choice, choice);
+    self.attempt.forget();
+  }
+
+  fn adds(&self, words: &Words) {
+    let known = &self.desk.known;
+    if self.attempt.is_going() || known.is_away() {
+      return;
+    }
+    let account = match self.account(words) {
+      Ok(account) => account,
+      Err(wrong) => return self.attempt.is_wrong(wrong),
+    };
+    let known = known.clone();
+    let adds = async move {
+      match account.agent {
+        AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } => add_with_sign_in(known, account).await,
+        AgentKind::Api { .. } => add_with_key(known, account).await,
+      }
+    };
+    self
+      .attempt
+      .begin(&self.desk, &self.opened, adds, |trying| trying.keep());
+  }
+
+  fn account(&self, words: &Words) -> Result<NewAccount, Wrong> {
+    let agents = self.desk.known.agents();
+    let agent = self.agent(&agents);
+    let name = typed(&self.name);
+    if name.is_empty() {
+      return Err(Wrong::NameMissing);
+    }
+    let of_account = |agent: AgentKind| NewAccount {
+      name: name.clone(),
+      agent,
+      key: None,
+      model: None,
+      effort: None,
+    };
+    match agent {
+      Some(Agent { kind, accounts }) => {
+        if accounts.iter().any(|own| is_same_name(&own.name, &name)) {
+          let agent = kind.name().to_owned();
+          return Err(Wrong::AccountThere { agent, name });
+        }
+        Ok(match kind {
+          // The kind that is there already is that of the sign-in on this computer, which only one account can use.
+          AgentKind::ClaudeCode { .. } => of_account(AgentKind::ClaudeCode { own_folder: true }),
+          AgentKind::Codex { .. } => of_account(AgentKind::Codex { own_folder: true }),
+          AgentKind::Api { .. } => self.with_key(agent, of_account(kind.clone()))?,
+        })
+      }
+      None => {
+        if agents.iter().any(|agent| is_same_name(agent.kind.name(), &name)) {
+          return Err(Wrong::AgentThere { name });
+        }
+        let kind = AgentKind::Api {
+          name: name.clone(),
+          address: address::read(&self.address.get_untracked()).map_err(Wrong::Address)?,
+          images: self.sees.get_untracked(),
+        };
+        let account = NewAccount {
+          name: words.t("accounts.main").to_string(),
+          ..of_account(kind)
+        };
+        self.with_key(None, account)
+      }
+    }
+  }
+
+  fn with_key(&self, agent: Option<&Agent>, account: NewAccount) -> Result<NewAccount, Wrong> {
+    let own = self.own(agent);
+    let (key, model) = (typed(&own.key), typed(&own.model));
+    match is_ours(&account.agent) {
+      true if key.is_empty() => return Err(Wrong::KeyMissing),
+      false if model.is_empty() => return Err(Wrong::ModelMissing),
+      _ => {}
+    }
+    let first = agent.and_then(|agent| agent.accounts.first());
+    // An effort is for a model.
+    let first = first.filter(|first| first.model.as_ref() == Some(&model));
+    Ok(NewAccount {
+      key: (!key.is_empty()).then(|| Typed::new(key)),
+      effort: first.and_then(|first| first.effort.clone()),
+      model: (!model.is_empty()).then_some(model),
+      ..account
+    })
+  }
+}
+
+struct Form<'f> {
+  inner: &'f Arc<Inner>,
+  words: &'f Words,
+  agents: &'f [Agent],
+  agent: Option<&'f Agent>,
+  wrong: Option<&'f Wrong>,
+  is_going: bool,
+}
+
+impl Form<'_> {
+  fn hears(&self) -> impl Fn(&TextInputEvent) + Send + Sync + 'static {
+    let inner = self.inner.clone();
+    move |typed| inner.attempt.hears(typed)
+  }
+
+  fn with_note(&self, field: Field, at: At, note: Option<Arc<str>>) -> Field {
+    let wrong = self.wrong.filter(|wrong| wrong.at() == at);
+    match (wrong, note) {
+      (Some(wrong), _) => field.error(&wrong.says(self.words)),
+      (None, Some(note)) => field.description(&note),
+      (None, None) => field,
+    }
+  }
+
+  fn agent(&self) -> Column {
+    let (words, handle) = (self.words, &self.inner.menu);
+    let another = words.t("accounts.another_api");
+    let (logo, name) = match self.agent {
+      Some(agent) => (agent_symbol(agent.kind.name()), agent.kind.name()),
+      None => (NO_AGENT, &*another),
+    };
+    let chosen = chooser(logo, &written_out(name)).id("account-agent");
+    let chosen = match self.is_going {
+      true => chosen,
+      false => handle.on(chosen),
+    };
+    let field = field(&words.t("accounts.agent"), chosen);
+    let field = match self.agent {
+      Some(_) => field,
+      None => field.description(&words.t("accounts.another_api_note")),
+    };
+    let chooses = |choice: Choice| {
+      let inner = self.inner.clone();
+      move || inner.chooses(choice.clone())
+    };
+    let agents = self.agents.iter().map(|agent| {
+      let name = agent.kind.name();
+      item(&written_out(name))
+        .id(format!("add-to-{name}"))
+        .leading(symbol(agent_symbol(name)))
+        .checked(self.agent == Some(agent))
+        .on_select(chooses(Choice::Agent(name.to_owned())))
+    });
+    let menu = menu(handle)
+      .id("account-agents")
+      .width(WIDTH - 2.0 * Space::Xl.px())
+      .offset(0.0, Space::Sm.px())
+      .items(agents)
+      .separator()
+      .item(
+        item(&another)
+          .id("add-another-api")
+          .leading(symbol("plus"))
+          .checked(self.agent.is_none())
+          .on_select(chooses(Choice::AnotherApi)),
+      );
+    Column::new().child(field).child(menu)
+  }
+
+  fn fields(&self) -> Vec<Element> {
+    let mut fields = vec![self.name().into()];
+    match self.agent.map(|agent| &agent.kind) {
+      Some(AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. }) => {}
+      Some(kind @ AgentKind::Api { .. }) => {
+        fields.push(self.key(!is_ours(kind)).into());
+        fields.extend((!is_ours(kind)).then(|| self.model().into()));
+      }
+      None => {
+        let sees = sees_pictures(self.words, "account-sees", &self.inner.sees, self.is_going);
+        fields.push(self.address().into());
+        fields.push(self.key(true).into());
+        fields.push(self.model().into());
+        fields.push(sees.key("sees").into());
+      }
+    }
+    fields
+  }
+
+  fn name(&self) -> Field {
+    let words = self.words;
+    let label = words.t("common.name");
+    let name = input(&label, &self.inner.name).on_input(self.hears());
+    let note = match self.agent {
+      Some(_) => words.t("accounts.name_note"),
+      None => words.t("accounts.api_name_note"),
+    };
+    self.with_note(field(&label, name.id("account-name")), At::Name, Some(note))
+  }
+
+  fn address(&self) -> Field {
+    let label = self.words.t("accounts.address");
+    let address = input(&label, &self.inner.address)
+      .state(CODE, true)
+      .on_input(self.hears())
+      .id("account-address");
+    self.with_note(field(&label, address).key("address"), At::Address, None)
+  }
+
+  /// lurq's field remembers what was typed into it, so that of another agent is another field.
+  fn of_agent(&self, what: &str) -> String {
+    let agent = self.agent.map_or("", |agent| agent.kind.name());
+    format!("{what}-{agent}")
+  }
+
+  fn key(&self, is_optional: bool) -> Field {
+    let words = self.words;
+    let label = words.t("accounts.key");
+    let key = secret(&label, &self.inner.own(self.agent).key).on_input(self.hears());
+    let mut field = field(&label, key.id("account-key")).key(self.of_agent("key"));
+    if is_optional {
+      field = field.optional_text(&words.t("accounts.optional"));
+    }
+    self.with_note(field, At::Key, Some(words.t("accounts.key_note")))
+  }
+
+  fn model(&self) -> Field {
+    let words = self.words;
+    let label = words.t("accounts.model");
+    let model = input(&label, &self.inner.own(self.agent).model).on_input(self.hears());
+    let field = field(&label, model.id("account-model")).key(self.of_agent("model"));
+    self.with_note(field, At::Model, Some(words.t("accounts.model_note")))
+  }
+
+  fn has_sign_in(&self) -> bool {
+    let kind = self.agent.map(|agent| &agent.kind);
+    matches!(kind, Some(AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. }))
+  }
+
+  fn says(&self) -> Option<Element> {
+    let words = self.words;
+    let has_place = |wrong: &Wrong| match wrong.at() {
+      At::Buttons => false,
+      At::Address => self.agent.is_none(),
+      At::Name | At::Key | At::Model => true,
+    };
+    if let Some(wrong) = self.wrong.filter(|wrong| !has_place(wrong)) {
+      let says = refused(&wrong.says(words)).id("account-refused");
+      return Some(says.into());
+    }
+    let agent = self.agent.filter(|_| self.has_sign_in())?;
+    let text = match self.is_going {
+      true => words.t("accounts.waits"),
+      false => words.t_args("accounts.signs_in", [("agent", agent.kind.name())]),
+    };
+    Some(says(&text).into())
+  }
+
+  fn button(&self) -> ui::Button {
+    let words = self.words;
+    let button = match (self.is_going, self.wrong, self.has_sign_in()) {
+      (true, _, true) => working(main(&words.t("common.waiting_for_browser"))),
+      (true, _, false) => working(main(&words.t("accounts.checking"))),
+      (false, Some(wrong), _) if wrong.was_tried() => main(&words.t("common.try_again")),
+      (false, _, true) => main(&words.t("common.sign_in")),
+      (false, _, false) => main(&words.t("common.add_account")),
+    };
+    let (inner, words) = (self.inner.clone(), words.clone());
+    button
+      .id("account-add")
+      .disabled(!self.is_going && inner.desk.known.is_away())
+      .on_click(move |_| inner.adds(&words))
+  }
+}
