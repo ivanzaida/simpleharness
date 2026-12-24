@@ -298,7 +298,7 @@ impl Screen {
       },
       News::Lost { chat, look, why } => {
         if let Some(open) = still_open(&mut self.open, chat, look) {
-          open.lost = Some(why);
+          open.lost = Some(why.sentence);
         }
       }
       News::Show(page) => self.pages.push(page),
@@ -351,7 +351,7 @@ pub fn with(account: &str) -> With {
 
 #[track_caller]
 pub fn is_a_sentence(refusal: &Refusal) {
-  let text = &refusal.sentence;
+  let text = &refusal.told.sentence;
   let begins = text.chars().next().is_some_and(|first| !first.is_lowercase());
   assert!(begins && text.ends_with(['.', '!', '?']), "{text}");
 }

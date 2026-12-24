@@ -3,7 +3,6 @@
 
 use std::env;
 use std::ffi::OsString;
-use std::fmt::Display;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -11,6 +10,8 @@ use std::time::{Duration, SystemTime};
 use futures_util::future::BoxFuture;
 use serde::Deserialize;
 use serde_json::Value;
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use tokio::time::{sleep, timeout};
 
 use super::{Agent, AgentError, Browser, Endpoint, Model, Ran, Standing, Steps, ToolAccess, Turn, Turns, served};
@@ -152,10 +153,8 @@ impl Codex {
     let (catalogue, login) = self.prepare(&program).await?;
     let entry = catalogue.choose(&turn, self.with_key(&login))?;
     let Some(own) = &entry.instructions else {
-      return Err(AgentError::Failed(format!(
-        "Codex's list does not say what `{}` is told, so the turn did not begin.",
-        entry.model.id
-      )));
+      let model = &entry.model.id;
+      return Err(AgentError::Failed(told!("codex.no_instructions", model)));
     };
     let instructions = match turn.instructions.trim() {
       "" => own.clone(),
@@ -282,13 +281,14 @@ impl Codex {
     }
     let (features, exit) = features?;
     if exit.code != Some(0) {
-      return Err(AgentError::Failed(format!(
-        "Codex did not say which of its features are on{}",
-        because(&exit, None)
-      )));
+      return Err(AgentError::Failed(match why(&exit, None) {
+        Why::Said(why) => told!("codex.unknown_features_because", why),
+        Why::Code(code) => told!("codex.unknown_features_code", code),
+        Why::Unknown => told!("codex.unknown_features"),
+      }));
     }
     if let Some(feature) = WRITING.into_iter().find(|feature| !is_off(&features, feature)) {
-      return Err(not_kept_from_writing(format_args!("`{feature}` does not turn off")));
+      return Err(not_kept_from_writing(told!("codex.stays_on", feature)));
     }
     Ok((models?, login))
   }
@@ -309,10 +309,11 @@ impl Codex {
     arguments.extend(settings(account.into_iter().chain(self.provider())));
     let (models, exit) = self.ask(program, arguments).await?;
     if exit.code != Some(0) {
-      return Err(AgentError::Failed(format!(
-        "Codex did not give its list of models{}",
-        because(&exit, None)
-      )));
+      return Err(AgentError::Failed(match why(&exit, None) {
+        Why::Said(why) => told!("codex.no_list_because", why),
+        Why::Code(code) => told!("codex.no_list_code", code),
+        Why::Unknown => told!("codex.no_list"),
+      }));
     }
     Catalogue::read(&models)
   }
@@ -349,14 +350,14 @@ impl Codex {
 
   async fn sign_in_to_chatgpt(&self) -> Result<(), AgentError> {
     if self.endpoint.is_some() {
-      return Err(AgentError::Failed("This account has a key and no sign-in.".into()));
+      return Err(AgentError::Failed(told!("agent.has_no_sign_in")));
     }
     let program = self.program()?;
     is_new_enough(self.ask(&program, ["--version"]).await?)?;
     if let Some(home) = self.codex_home.clone() {
       // Codex does not make it, and stops without it.
       let made = blocking(move || std::fs::create_dir_all(home)).await;
-      made.map_err(|error| AgentError::Failed(format!("The folder for the account could not be made: {error}.")))?;
+      made.map_err(|error| AgentError::Failed(told!("codex.no_folder", why = &error)))?;
     }
     let launch = self
       .launch(&program, &env::temp_dir())
@@ -386,7 +387,7 @@ impl Codex {
     };
     timeout(PATIENCE, answer)
       .await
-      .unwrap_or_else(|_| Err(AgentError::Failed("Codex did not answer. Try again.".into())))
+      .unwrap_or_else(|_| Err(AgentError::Failed(told!("codex.no_answer"))))
   }
 
   fn exec(&self, program: &Path, files: &Files, access: &ToolAccess, model: &str, turn: Turn) -> Launch {
@@ -499,7 +500,7 @@ impl Codex {
     if goes_on && message.contains("encrypted content") && message.contains("could not be verified") {
       return lost();
     }
-    AgentError::Failed(format!("Codex did not finish: {}", shortened(message)))
+    AgentError::Failed(told!("codex.not_finished", why = shortened(message)))
   }
 }
 
@@ -579,35 +580,27 @@ fn lost() -> AgentError {
 
 fn is_new_enough((version, exit): (String, Exit)) -> Result<(), AgentError> {
   let Some(version) = number(&version) else {
-    return Err(AgentError::Failed(format!(
-      "Codex did not say its version{}",
-      because(&exit, None)
-    )));
+    return Err(AgentError::Failed(match why(&exit, None) {
+      Why::Said(why) => told!("codex.unknown_version_because", why),
+      Why::Code(code) => told!("codex.unknown_version_code", code),
+      Why::Unknown => told!("codex.unknown_version"),
+    }));
   };
   if version < OLDEST {
     let written = |(major, minor, patch)| format!("{major}.{minor}.{patch}");
-    return Err(AgentError::Failed(format!(
-      "Codex {} is too old: simpleharness needs {} or newer. Update it with `codex update`.",
-      written(version),
-      written(OLDEST)
-    )));
+    let (version, oldest) = (written(version), written(OLDEST));
+    return Err(AgentError::Failed(told!("codex.too_old", version, oldest)));
   }
   Ok(())
 }
 
-fn not_kept_from_writing(why: impl Display) -> AgentError {
-  AgentError::Failed(format!(
-    "Codex cannot be kept from writing by itself, so the turn did not begin: {why}."
-  ))
+fn not_kept_from_writing(why: Told) -> AgentError {
+  AgentError::Failed(told!("codex.can_write", why))
 }
 
 fn broken_off(exit: &Exit, trouble: Option<&str>) -> AgentError {
   if exit.errors.contains("required MCP servers failed to initialize") {
-    return AgentError::Failed(
-      "Codex could not connect to simpleharness's tools, so the turn did not begin. If there is a `.env` in Codex's \
-       folder (usually `~/.codex`), see whether it sets a proxy."
-        .into(),
-    );
+    return AgentError::Failed(told!("codex.no_tools"));
   }
   let gone = [
     "no rollout found for thread id",
@@ -618,21 +611,25 @@ fn broken_off(exit: &Exit, trouble: Option<&str>) -> AgentError {
     return lost();
   }
   if exit.errors.contains("already has an active writer") {
-    return AgentError::Failed("Another Codex is at work in this conversation. Wait until it is done.".into());
+    return AgentError::Failed(told!("codex.busy"));
   }
   if let Some((_, why)) = exit.errors.split_once("Error loading config.toml: ") {
-    return AgentError::Failed(format!(
-      "Codex does not take the settings simpleharness gives it, so the turn did not begin: {}",
-      shortened(why)
-    ));
+    return AgentError::Failed(told!("codex.settings_refused", why = shortened(why)));
   }
-  AgentError::Failed(format!(
-    "Codex ended in the middle of the turn{}",
-    because(exit, trouble)
-  ))
+  AgentError::Failed(match why(exit, trouble) {
+    Why::Said(why) => told!("codex.ended_because", why),
+    Why::Code(code) => told!("codex.ended_code", code),
+    Why::Unknown => told!("codex.ended"),
+  })
 }
 
-fn because(exit: &Exit, trouble: Option<&str>) -> String {
+enum Why {
+  Said(String),
+  Code(String),
+  Unknown,
+}
+
+fn why(exit: &Exit, trouble: Option<&str>) -> Why {
   // The lines before are warnings, which come with every start.
   let said = exit.errors.rsplit_once("\nError").map(|(_, said)| said);
   let said = said.or_else(|| exit.errors.strip_prefix("Error"));
@@ -640,9 +637,9 @@ fn because(exit: &Exit, trouble: Option<&str>) -> String {
     said.map(|said| said.trim_start_matches([':', ' '])).or(trouble),
     exit.code,
   ) {
-    (Some(why), _) => format!(": {}", shortened(why)),
-    (None, Some(code)) => format!(" (exit code {code})."),
-    (None, None) => ".".into(),
+    (Some(why), _) => Why::Said(shortened(why)),
+    (None, Some(code)) => Why::Code(code.to_string()),
+    (None, None) => Why::Unknown,
   }
 }
 
@@ -790,11 +787,8 @@ impl Reader {
     }
     let kind = [&value["type"], &value["item"]["type"]].map(|kind| kind.as_str().unwrap_or_default().to_owned());
     let line = serde_json::from_value(value).map_err(|error| {
-      AgentError::Failed(format!(
-        "Codex reports `{}` in a way simpleharness does not know: {}.",
-        kind.join(" "),
-        shortened(&error.to_string())
-      ))
+      let (event, why) = (kind.join(" "), shortened(&error.to_string()));
+      AgentError::Failed(told!("codex.not_understood", event, why))
     })?;
     if !matches!(line, Line::Trouble { .. }) {
       self.repeats = 0;
@@ -810,10 +804,8 @@ impl Reader {
       // By now the conversation is on the disk, also if Codex is ended the next moment.
       Line::Begun => steps.extend(self.named.take().map(Step::Session)),
       Line::Started { item } | Line::Completed { item } if is_own(&item) => {
-        return Err(AgentError::Failed(format!(
-          "Codex used a tool that is not simpleharness's (`{}`), so the turn was stopped.",
-          name(&item).unwrap_or(&kind[1])
-        )));
+        let tool = name(&item).unwrap_or(&kind[1]);
+        return Err(AgentError::Failed(told!("codex.other_tool", tool)));
       }
       Line::Started {
         item: Item::McpToolCall(call),

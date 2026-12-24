@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use simpleharness_link::project::Folder;
+use simpleharness_link::told;
 
 use super::{SettingsError, blocking, refused};
 use crate::tools::path::{kind_of, plain};
@@ -15,7 +16,7 @@ pub(crate) async fn find(folder: String) -> Result<Folder, SettingsError> {
         path: plain(&found),
         kind: kind_of(&found),
       }),
-      None => refused(format!("There is no folder `{folder}`. Give its whole path.")),
+      None => refused(told!("settings.no_folder", folder)),
     }
   };
   blocking(find).await

@@ -7,6 +7,8 @@ use std::ptr;
 use std::time::Duration;
 
 use process_wrap::tokio::{ChildWrapper, CommandWrap, CreationFlags, JobObject, KillOnDrop};
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, ChildStdout, Command};
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
@@ -27,20 +29,30 @@ const LINGER: Duration = Duration::from_secs(5);
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProcessError {
-  #[error("{program} is not installed, or not in the PATH")]
+  #[error("{}", self.told())]
   NotFound { program: String },
-  #[error("{program} did not start: {source}")]
+  #[error("{}", self.told())]
   Start { program: String, source: io::Error },
-  #[error(
-    "Windows starts no program in a folder whose path has more than {longest} characters, and this one has {length}. \
-     Take a folder further up",
-    longest = LONGEST_FOLDER
-  )]
+  #[error("{}", self.told())]
   FolderTooDeep { length: usize },
-  #[error("reading from {program} failed: {source}")]
+  #[error("{}", self.told())]
   Read { program: String, source: io::Error },
-  #[error("{program} wrote a line that is too long")]
+  #[error("{}", self.told())]
   LineTooLong { program: String },
+}
+
+impl ProcessError {
+  pub fn told(&self) -> Told {
+    match self {
+      Self::NotFound { program } => told!("program.not_installed", program),
+      Self::Start { program, source } => told!("program.not_started", program, why = source),
+      Self::FolderTooDeep { length } => {
+        told!("program.folder_too_deep", count = LONGEST_FOLDER, length = *length)
+      }
+      Self::Read { program, source } => told!("program.not_read", program, why = source),
+      Self::LineTooLong { program } => told!("program.line_too_long", program),
+    }
+  }
 }
 
 pub fn find(program: &str) -> Result<PathBuf, ProcessError> {

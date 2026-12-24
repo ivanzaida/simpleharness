@@ -19,6 +19,7 @@ use simpleharness_core::tools::text::Text;
 use simpleharness_core::tools::tool::{Act, Call, Plan, Shelf, Tool};
 use simpleharness_core::tools::{Desk, Door, EditFile, ReadFile, Setup, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 use simpleharness_link::chat::Begun;
+use simpleharness_link::told::Told;
 use tempfile::TempDir;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
@@ -546,7 +547,7 @@ async fn delegate_gives_a_helper_a_short_name_for_the_person() {
 
 #[tokio::test]
 async fn delegate_refuses_what_cannot_be_given() {
-  let chat = Chat::new([scene(|_, _| async { Err(AgentError::Failed("It broke.".into())) })]);
+  let chat = Chat::new([scene(|_, _| async { Err(AgentError::Failed(Told::said("It broke."))) })]);
   let give = |arguments| chat.give(arguments);
   refused(
     give(json!({"agent": "Gemini", "task": "x"})).await,
@@ -782,13 +783,13 @@ async fn delegate_says_when_a_helper_may_not_remember_the_task() {
                        with `helper` 1 and all of the task.";
   let mut chat = Chat::new([
     says("s1", "Done."),
-    scene(|_, _| async { Err(AgentError::Failed("The connection broke.".into())) }),
+    scene(|_, _| async { Err(AgentError::Failed(Told::said("The connection broke."))) }),
     scene(|_, steps| async move {
       // Some agents name it again each time, before they ask the model.
       steps.send(Step::Session("s1".into())).await;
       std::future::pending().await
     }),
-    fails(AgentError::Failed("It broke.".into())),
+    fails(AgentError::Failed(Told::said("It broke."))),
     scene(|_, _| async { Ok(()) }),
   ]);
   succeeds(chat.give(to_codex("One.")).await);
@@ -820,7 +821,7 @@ async fn delegate_says_what_can_be_done_when_a_helper_fails() {
   };
   let cases = [
     (
-      AgentError::Failed("The connection broke.".into()),
+      AgentError::Failed(Told::said("The connection broke.")),
       "failed: The connection broke. It changed no files.",
     ),
     (AgentError::Process(missing), "Only the user can put that right."),

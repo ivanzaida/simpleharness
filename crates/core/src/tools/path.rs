@@ -14,6 +14,7 @@ use std::{ptr, slice};
 
 use simpleharness_link::approval::Special;
 use simpleharness_link::project::FolderKind;
+use simpleharness_link::told;
 use tokio::sync::watch;
 use windows_sys::Win32::Storage::FileSystem::{
   BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_NAME_NORMALIZED,
@@ -432,7 +433,7 @@ pub fn open(place: &Place) -> io::Result<File> {
   let file = File::open(&place.full)?;
   match final_path(&file)? == place.full {
     true => Ok(file),
-    false => Err(io::Error::other("the path to it now leads somewhere else")),
+    false => Err(io::Error::other(told!("file.leads_elsewhere"))),
   }
 }
 
