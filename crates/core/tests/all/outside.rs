@@ -1,9 +1,11 @@
 use std::fs;
 use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use simpleharness_core::agent::AgentError;
 use simpleharness_core::browser::{Browser, Net, Options};
 use simpleharness_core::mcp::{ListMcpResources, ReadMcpResource, Server, ServerState, Servers};
 use simpleharness_core::question::{Question, Questions};
@@ -24,7 +26,7 @@ use crate::servers::stand_in::{Script, Web, tool};
 use crate::support::keys::MemoryKeys;
 use crate::support::no_chat;
 use crate::support::project::{call, refused, succeeds};
-use crate::support::searchers::Stage;
+use crate::support::searchers::{Stage, found};
 use crate::web::Site;
 
 const YES: Decision = Decision::Allow { offer: None };
@@ -99,6 +101,10 @@ struct Chat {
 impl Chat {
   async fn new(mode: Mode, browser: &Arc<Browser>, servers: Vec<Server>) -> Self {
     let searches = Stage::that_finds("https://docs.rs/tokio");
+    Self::that_searches(mode, browser, servers, searches).await
+  }
+
+  async fn that_searches(mode: Mode, browser: &Arc<Browser>, servers: Vec<Server>, searches: Arc<Stage>) -> Self {
     let folder = tempfile::tempdir().unwrap();
     let (asks, questions) = Questions::new();
     let desk = Desk::open(Setup {
@@ -406,6 +412,47 @@ async fn outside_what_is_allowed_for_a_server_ends_when_it_is_set_up_otherwise()
     chat.runs(call.0, call.1).await;
     chat = Chat::new(Mode::Write, &Browser::with(Options::default()), vec![one.server("web")]).await;
   }
+}
+
+#[tokio::test]
+async fn outside_a_yes_to_a_search_is_also_for_the_account_that_takes_over() {
+  const FIRST: &str = "Claude Code, Work";
+  let is_signed_out = Arc::new(AtomicBool::new(false));
+  let stage = Stage::new(&[FIRST, "Codex, Main"], async |_, _| {
+    Ok(found(&["https://docs.rs/tokio"]))
+  });
+  let stage = stage.not_ready({
+    let is_signed_out = is_signed_out.clone();
+    move |name| {
+      let is_gone = name == FIRST && is_signed_out.load(Ordering::SeqCst);
+      is_gone.then_some(AgentError::SignedOut {
+        agent: "Claude Code",
+        command: "claude auth login",
+      })
+    }
+  });
+  let browser = Browser::with(Options::default());
+  let mut chat = Chat::that_searches(Mode::Write, &browser, Vec::new(), Arc::new(stage)).await;
+  let Chat { door, questions, .. } = &mut chat;
+  let mut work = door.call("DeepSeek", call("web_search", json!({"query": "pipes"})));
+  let question = tokio::select! {
+    answer = &mut work => panic!("{answer:?}"),
+    question = questions.recv() => question,
+  };
+  let Some(Question::Approval(asked)) = question else {
+    panic!("no approval but {question:?}")
+  };
+  let shown = Need::Search {
+    query: "pipes".into(),
+    with: Some(FIRST.into()),
+  };
+  assert_eq!(asked.what.shown().needs, [shown]);
+  is_signed_out.store(true, Ordering::SeqCst);
+  let yes = asked.what.decided(YES).unwrap();
+  asked.answer(yes);
+  let answer = succeeds(timeout(LONG, work).await.expect("an answer"));
+  assert!(answer.contains("comes from Codex, Main and"), "{answer}");
+  assert_eq!(chat.decided(), Some(Decided::Person));
 }
 
 #[tokio::test]
