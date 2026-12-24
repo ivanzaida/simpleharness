@@ -559,6 +559,11 @@ impl Screen {
     self.turn();
   }
 
+  pub fn move_to(&mut self, x: i32, y: i32) {
+    self.tree.set_window_position(x, y);
+    self.turn();
+  }
+
   #[track_caller]
   pub fn renders(&mut self, does: impl FnOnce(&mut Self)) -> BTreeMap<&'static str, usize> {
     renders(&mut &mut *self, |screen| does(screen))
