@@ -385,6 +385,48 @@ fn agent_menu_takes_an_effort_and_what_the_agent_takes_by_itself() {
 }
 
 #[test]
+fn agent_menu_lets_one_write_at_once_after_a_choice() {
+  let stage = Stage::drawn();
+  let mut screen = begun(&stage);
+  uses(&screen, &used_last());
+  let elsewhere = |screen: &mut Screen<'_>| {
+    press(screen, "under-box-tools");
+    key(screen, "Esc");
+    assert_eq!(screen.focus().as_deref(), Some("under-box-tools"));
+    press(screen, "agent");
+  };
+  for steps in [
+    &["used-codex-work-gpt-6.3-astra"][..],
+    &["agent-Claude Code", "model-claude-fable-5-2"],
+    &["agent-Claude Code", "effort", "effort-low"],
+  ] {
+    elsewhere(&mut screen);
+    for step in steps {
+      press(&mut screen, step);
+    }
+    assert!(!screen.is_there("agent-menu"));
+    assert_eq!(screen.focus().as_deref(), Some("message-text"), "{steps:?}");
+  }
+  elsewhere(&mut screen);
+  key(&mut screen, "Esc");
+  assert!(!screen.is_there("agent-menu"));
+  assert_eq!(screen.focus().as_deref(), Some("agent"));
+}
+
+#[test]
+fn agent_menu_begins_on_the_line_that_is_ticked() {
+  let stage = Stage::drawn();
+  let mut screen = begun(&stage);
+  uses(&screen, &used_last());
+  let third = used_last()[2].clone();
+  goes_on(&mut screen, third.clone());
+  press(&mut screen, "agent");
+  assert_eq!(checked(&mut screen, "used-"), ids(&mut screen, "used-")[..1]);
+  key(&mut screen, "Enter");
+  assert_eq!(goes_with(&screen), Some(third));
+}
+
+#[test]
 fn agent_menu_leaves_an_effort_that_the_new_model_does_not_know() {
   let stage = Stage::drawn();
   stage.change(|world| {
@@ -1268,10 +1310,12 @@ fn agent_menu_is_used_with_the_keys_alone() {
   assert_eq!(goes_with(&screen).unwrap().account, CLAUDE);
   assert_ne!(goes_with(&screen).unwrap().effort.as_deref(), Some("high"));
 
-  key(&mut screen, "Enter");
-  assert!(screen.is_there("agent-menu"), "the button has the focus again");
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  press(&mut screen, "agent");
   key(&mut screen, "Esc");
   assert!(!screen.is_there("agent-menu"));
+  key(&mut screen, "Enter");
+  assert!(screen.is_there("agent-menu"), "the button has the focus again");
 }
 
 #[test]

@@ -1,4 +1,5 @@
 use std::mem;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use lurq::app::component::Component;
@@ -10,7 +11,7 @@ use lurq::layout::Alignment;
 use lurq::node::{Element, FocusGroup, HitTestBehavior};
 use lurq::ui::{self, MenuEntry, MenuPart, SubmenuOpen};
 
-use super::{DIVIDER, Does, Handle, KEYED, Menu, Offset, Part, STILL, WIDE};
+use super::{BEGINS, DIVIDER, Does, Handle, KEYED, Menu, Offset, Part, STILL, WIDE};
 use crate::keys::{Keys, SignalId};
 use crate::menu::Line;
 use crate::signals::set;
@@ -68,12 +69,17 @@ impl Component for Floats {
     });
     if !handle.open.get() {
       // lurq forgets which line the keys were on when it draws the menu closed, and only then.
-      let _ = Element::from(menu.within(0.0, &self.elements));
+      let _ = Element::from(menu.within(0.0, &self.elements, false));
       *lock(&self.shown_before) = None;
       *lock(&self.watched) = None;
+      // Opened from elsewhere, it leads back there, which lurq does.
+      if handle.was_closed_with_esc() && handle.is_pressed.swap(false, Ordering::Relaxed) {
+        ctx.focus(&handle.button);
+      }
       return popup(&handle, placement, offset, Column::new());
     }
     let before = lock(&self.shown_before).replace(menu.page.clone());
+    let begins = before.is_none();
     if before.is_some_and(|before| before != menu.page) {
       // Asked with the old one, lurq gives the focus to what is still there of the page before.
       let content = ElementRef::new();
@@ -97,7 +103,13 @@ impl Component for Floats {
       })
       .on_key_down({
         let (back, keys) = (menu.back.clone(), self.keys.clone());
+        let handle = handle.clone();
         move |event: KeyboardEvent| {
+          // The keys of a search have closed the menu by now, and else lurq does it after this.
+          let closes = !event.default_prevented() || !handle.open.get_untracked();
+          if event.key == "Escape" && event.focus_within && closes && !keys.is_held() {
+            handle.with_esc.store(true, Ordering::Relaxed);
+          }
           let is_plain = !(event.shift || event.ctrl || event.alt || event.meta);
           let is_for_page = event.focus_within && !event.text_input_focused && !event.default_prevented();
           if let Some(back) = &back
@@ -115,7 +127,7 @@ impl Component for Floats {
       });
     let room = self.room(ctx, &handle, offset.away);
     let content = content
-      .child(menu.within(room, &self.elements))
+      .child(menu.within(room, &self.elements, begins))
       // Without a key it would be another one whenever the page mounts more or less than the one before.
       .child(Element::component_keyed::<GoesBackWhenClosed>("goes-back", Back(self.back.clone())));
     popup(&handle, placement, offset, content)
@@ -166,7 +178,7 @@ fn beside(button: &ElementRef, away: f32, window: f32) -> f32 {
 }
 
 impl Menu {
-  fn within(self, room: f32, measured: &Heights) -> ui::Menu {
+  fn within(self, room: f32, measured: &Heights, begins: bool) -> ui::Menu {
     let is_open = self.handle.open.get();
     let (width, grows) = (self.width, self.grows);
     let mut drawn = ui::Menu::new(self.handle.open.clone(), self.handle.button.clone())
@@ -188,8 +200,12 @@ impl Menu {
     let is_keyed = self.keys.is_some();
     // Unless a search keeps it, lurq moves the focus with the pointer, out of a field as well.
     let is_still = self.handle.is_typed_in.get() && !is_keyed;
+    let begins = begins && !is_keyed;
     let line = |entry: MenuEntry| match entry {
-      MenuEntry::Item(item) => MenuEntry::Item(item.state(KEYED, is_keyed).state(STILL, is_still)),
+      MenuEntry::Item(item) => {
+        let item = item.state(KEYED, is_keyed).state(STILL, is_still);
+        MenuEntry::Item(item.state(BEGINS, begins))
+      }
       entry => entry,
     };
     let parts = with_lines(self.parts);
@@ -247,7 +263,7 @@ impl Menu {
     };
     let placement = self.placement.unwrap_or(Placement::TopEnd);
     self
-      .within(room, &Heights::new())
+      .within(room, &Heights::new(), false)
       .inline(false)
       .placement(placement)
       // lurq moves it by what lies between the line and the edge of the menu that the line is in.

@@ -5,6 +5,7 @@ use lurq::app::ctx::Ctx;
 use lurq::app::events::{KeyboardEvent, MouseEvent};
 use lurq::app::theme::IconSize;
 use lurq::components::{Button, Row, Text};
+use lurq::core::ElementRef;
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{Justify, ShrinkLimit};
 use lurq::node::{Element, HitTestBehavior};
@@ -24,11 +25,12 @@ pub(crate) const KEYED: &str = "keyed";
 pub(crate) const HELPS: &str = "helps";
 pub(crate) const STILL: &str = "still";
 pub(crate) const TYPED: &str = "typed";
+pub(crate) const BEGINS: &str = "begins";
 const OPENS: &str = "opens";
 const NAMED: &str = "named";
 /// A renderer is not told of a state, but it can ask for the part that is
 /// styled only in it.
-pub(crate) const TOLD: [&str; 8] = [CHOICE, SWITCH, MORE, OPENS, NAMED, HELPS, STILL, TYPED];
+pub(crate) const TOLD: [&str; 9] = [CHOICE, SWITCH, MORE, OPENS, NAMED, HELPS, STILL, TYPED, BEGINS];
 
 /// `.detail(..)` is said at the end of a line, and so is why it is `.unavailable(..)`. Neither is ever cut.
 pub trait Line {
@@ -91,7 +93,7 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
   }
   let is = |state: &str| line.recipe.has(told(state));
   let (is_choice, has_switch, is_more, opens) = (is(CHOICE), is(SWITCH), is(MORE), is(OPENS));
-  let (is_still, is_typed) = (is(STILL), is(TYPED));
+  let (is_still, is_typed, begins) = (is(STILL), is(TYPED), is(BEGINS));
   let typed = if is_typed { line.detail.take() } else { None };
   let helps = (is(HELPS) && !line.disabled).then(Given::default);
   if let Some(helps) = &helps {
@@ -186,6 +188,15 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
     parts.push(end.into());
   }
   let mut root = line.root().align_items(across).justify(Justify::SpaceBetween);
+  if is_on && !has_switch {
+    root = root.autofocus(true);
+    // lurq gives it the focus as the menu opens, and leaves it out of view where the lines before it fill the menu.
+    if begins {
+      let own = ElementRef::new();
+      root = root.ref_element(own.clone());
+      parts.push(Element::component_keyed::<Begins>("begins", BeginsAt(own)));
+    }
+  }
   if let Some(typed) = typed {
     root = root.describe("a11y_description", typed);
   }
@@ -206,6 +217,30 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
       .child(second)
       .into(),
     None => root.into(),
+  }
+}
+
+#[derive(Clone)]
+struct BeginsAt(ElementRef);
+
+impl PartialEq for BeginsAt {
+  fn eq(&self, other: &Self) -> bool {
+    self.0.focus_signal().id() == other.0.focus_signal().id()
+  }
+}
+
+struct Begins;
+
+impl Component for Begins {
+  type Props = BeginsAt;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    ctx.scroll_into_view(&ctx.props::<BeginsAt>().0);
+    Self
+  }
+
+  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
+    Row::new().absolute_position(0.0, 0.0)
   }
 }
 
