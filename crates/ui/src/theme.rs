@@ -465,6 +465,7 @@ const SYMBOL: &[(&str, char)] = &[
   ("file-code", '\u{e0c3}'),
   ("file-diff", '\u{e317}'),
   ("file-text", '\u{e0cc}'),
+  ("fold-vertical", '\u{e43c}'),
   ("folder", '\u{e0d7}'),
   ("folders", '\u{e33f}'),
   ("gauge", '\u{e1bf}'),

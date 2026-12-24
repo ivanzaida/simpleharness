@@ -16,7 +16,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::question::{self, ChoiceOption, Picked};
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::Image;
-use simpleharness_ui::chat::{begins, byline, changes_line, goes_on_from, to_the_end, your_message};
+use simpleharness_ui::chat::{begins, byline, changes_line, goes_on_from, summed_up, to_the_end, your_message};
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::dialogs::{Dialogs, Own};
 use simpleharness_ui::explained::Explained;
@@ -28,7 +28,7 @@ use simpleharness_ui::plan::{self, Fold, PlanState, PlanStep, fold};
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::question::{Answer, Choice, End, Press, Question, Round, answers, choice};
 use simpleharness_ui::screen::{PATIENCE, now};
-use simpleharness_ui::step::{Opens, State, Word, step, unanswered};
+use simpleharness_ui::step::{Opens, State, Word, step, sums_up, unanswered};
 use simpleharness_ui::theme::{self, Shade, Space};
 
 use crate::coloured::painted_in;
@@ -135,6 +135,8 @@ fn parts_are_as_large_as_drawn() {
       ))
       .child(fold(&words, "fold", Fold::More { hidden: 9 }, || {}))
       .child(named("no-answer", unanswered(&words, None, None)))
+      .child(named("sums-up", sums_up(&words, now())))
+      .child(named("summed-up", summed_up(&words, "DeepSeek")))
       .child(named("failed", failed("DeepSeek does not accept the key.", again())))
       .child(named("working", working("Starting it again…")))
       .child(named("stopped", stopped("You stopped Codex here.", again())))
@@ -158,6 +160,8 @@ fn parts_are_as_large_as_drawn() {
     ("plan-step", 24.0),
     ("fold", 28.0),
     ("no-answer", 20.0),
+    ("sums-up", 20.0),
+    ("summed-up", 20.0),
     ("failed", 44.0),
     ("working", 44.0),
     ("stopped", 28.0),
@@ -528,6 +532,21 @@ fn parts_a_time_counts_and_renders_only_itself() {
   screen.wait(Duration::from_secs(69));
   assert_eq!(says(&screen, "running"), "Ran cargo test 3 passed, 1 min 14 s");
   assert_eq!(says(&screen, "done"), "Ran cargo test 3 passed, 4 s");
+}
+
+#[test]
+fn parts_a_summary_says_how_long_it_takes_with_little_room_too() {
+  let since = now() - 4000;
+  let mut screen = Screen::of((220, 100), move |ctx| {
+    let line = sums_up(&Words::of(ctx), since);
+    Column::new().id("line").width(220.0).child(line).into()
+  });
+  assert_eq!(says(&screen, "line"), "Summing up the older part of this chat 4 s");
+  let out = screen.sticks_out_of("line");
+  assert!(out.is_empty(), "{out:#?}");
+  let renders = screen.renders(|screen| screen.wait(Duration::from_secs(1)));
+  assert_eq!(says(&screen, "line"), "Summing up the older part of this chat 5 s");
+  rendered(&renders, &[("Counting", 1)]);
 }
 
 #[test]
