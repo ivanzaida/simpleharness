@@ -25,7 +25,7 @@ use self::written::Written;
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::presses::Control;
-use crate::theme::text;
+use crate::theme::{Space, text};
 
 type OnPress = Arc<dyn Fn(Pressed) + Send + Sync>;
 
@@ -48,8 +48,24 @@ impl PartialEq for Reply {
 
 impl From<Reply> for Element {
   fn from(reply: Reply) -> Self {
-    Element::component_keyed::<ReplyText>(reply.id.clone(), reply)
+    drawn(reply, false)
   }
+}
+
+impl Reply {
+  pub(crate) fn small(self) -> Element {
+    drawn(self, true)
+  }
+}
+
+fn drawn(reply: Reply, is_small: bool) -> Element {
+  Element::component_keyed::<ReplyText>(reply.id.clone(), Drawn { reply, is_small })
+}
+
+#[derive(Clone, PartialEq)]
+struct Drawn {
+  reply: Reply,
+  is_small: bool,
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -68,7 +84,7 @@ struct ReplyText {
 }
 
 impl Component for ReplyText {
-  type Props = Reply;
+  type Props = Drawn;
 
   fn create(ctx: &mut Ctx) -> Self {
     ctx.provide(KnownColours::default());
@@ -77,17 +93,18 @@ impl Component for ReplyText {
       keys: Keys::of(ctx),
       pieces: Mutex::default(),
       names_in_pieces: Mutex::default(),
-      on_press: Arc::new(Mutex::new(ctx.props::<Reply>().on_press.clone())),
+      on_press: Arc::new(Mutex::new(ctx.props::<Drawn>().reply.on_press.clone())),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Drawn { reply, is_small } = ctx.props::<Drawn>().clone();
     let Reply {
       id,
       text,
       grows,
       on_press,
-    } = ctx.props::<Reply>().clone();
+    } = reply;
     *lock(&self.on_press) = on_press;
     let words = Words::of(ctx);
     let names = Names {
@@ -99,7 +116,7 @@ impl Component for ReplyText {
       *pieces = Pieces::default();
     }
     pieces.follow(&text, grows, &names.unnamed_picture, |written| {
-      self.document(&id, written, &names.code)
+      self.document(&id, written, &names.code).state(text::SMALL, is_small)
     });
     // A piece stays where it is, so that its number is its name.
     let documents = pieces
@@ -108,7 +125,7 @@ impl Component for ReplyText {
     Column::new()
       .id(id.clone())
       .width(Dimension::Pct(100.0))
-      .spacing(text::APART)
+      .spacing(if is_small { Space::Xs } else { text::APART })
       .with_children(documents.collect::<Vec<_>>())
   }
 }

@@ -15,7 +15,7 @@ use simpleharness_link::chat::{ChatId, Message, Now, Question, Reply as Answer, 
 use simpleharness_link::local::Local;
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, Until};
 use simpleharness_link::project::FolderKind;
-use simpleharness_link::question::{Choice, Picked};
+use simpleharness_link::question::{Choice, Picked, PlanReply, ProposedPlan};
 use simpleharness_link::runner::RunnerError;
 use simpleharness_link::server::{Server, ServerPlace, ServerState};
 use simpleharness_link::settings::{AgentKind, Change, NewAccount, ServerForm, Settings, Typed, deepseek};
@@ -39,7 +39,7 @@ use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const WORDS: [&str; 20] = [
+const WORDS: [&str; 21] = [
   "read",
   "edit",
   "command",
@@ -50,6 +50,7 @@ const WORDS: [&str; 20] = [
   "question",
   "questions",
   "plan",
+  "propose",
   "delegate",
   "page",
   "search",
@@ -818,6 +819,55 @@ async fn practice_works_along_a_plan() {
     assert_eq!((plan.len(), count("completed")), (10, done));
     assert_eq!(count("in_progress"), usize::from(done < 10));
   }
+}
+
+#[tokio::test]
+async fn practice_shows_a_plan_until_it_is_approved_and_carries_it_out() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Read)).await;
+  let chat = chatting.chat;
+  let shown = |screen: &Screen| -> Option<(u64, ProposedPlan)> {
+    let entry = screen.open[&chat].entries.last()?;
+    match &entry.what {
+      What::Asked {
+        question: Question::Plan(plan),
+        ..
+      } => Some((entry.number, plan.clone())),
+      _ => None,
+    }
+  };
+  let before = fs::read_to_string(chatting.project.join("src/import/csv.rs")).unwrap();
+  chatting.say("propose").await;
+  chatting.screen.until(|screen| shown(screen).is_some()).await;
+  let (question, _) = shown(&chatting.screen).unwrap();
+  chatting.answer(question, Answer::Dropped).await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  assert_eq!(chatting.read("src/import/csv.rs"), before, "nobody has said yes");
+
+  chatting.say("propose a fix").await;
+  chatting.screen.until(|screen| shown(screen).is_some()).await;
+  let (first, plan) = shown(&chatting.screen).unwrap();
+  assert!(!plan.plan.contains("LIGHTHOUSE-LOG"));
+  let different = "Name the LIGHTHOUSE-LOG.\n\nAnd nothing else.".to_owned();
+  chatting
+    .answer(first, Answer::Plan(PlanReply::SendBack { different }))
+    .await;
+  let is_second = |screen: &Screen| shown(screen).is_some_and(|(question, _)| question != first);
+  chatting.screen.until(is_second).await;
+  let (second, plan) = shown(&chatting.screen).unwrap();
+  assert!(
+    plan
+      .plan
+      .ends_with("> Name the LIGHTHOUSE-LOG.\n> \n> And nothing else."),
+    "{plan:?}"
+  );
+  let yes = Answer::Plan(PlanReply::Start { allow_edits: true });
+  chatting.answer(second, yes).await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  assert_eq!(chatting.open().asked(), [0; 0], "no edit is asked for");
+  let tools = chatting.tools();
+  assert!(tools.ends_with(&["edit_file".into(), "write_file".into()]), "{tools:?}");
+  assert_ne!(chatting.read("src/import/csv.rs"), before);
 }
 
 #[tokio::test]
