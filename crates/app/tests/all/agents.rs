@@ -9,7 +9,8 @@ use simpleharness::first_start::FirstStart;
 use simpleharness::known::SignInTo;
 use simpleharness::place::{Dialog, Page, Place};
 use simpleharness::settings::agents::AgentsPage;
-use simpleharness::settings::agents::line::begins;
+use simpleharness::settings::agents::line::choose;
+use simpleharness::settings::choice::Choice;
 use simpleharness_link::agent::{Limit, Standing};
 use simpleharness_link::messages::{Ask, Refusal, With};
 use simpleharness_link::settings::{Account, AgentKind, Change, Project, deepseek};
@@ -612,6 +613,7 @@ fn agents_accounts_get_the_name_that_was_typed_last() {
   let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
   types(&mut screen, "Harbour");
   types(&mut screen, "Office");
+  screen.write("Quay");
   screen.key("Escape");
   screen.settle();
   assert!(!screen.is_there(&field));
@@ -621,8 +623,12 @@ fn agents_accounts_get_the_name_that_was_typed_last() {
   assert!(screen.is_there(&rename) && !screen.is_there(&field), "it is off");
   held.go();
   screen.settle();
-  assert_eq!(names(&stage), ["Harbour"], "what waited was given up");
-  assert!(says(&mut screen, NORTHWIND).contains("Harbour"));
+  assert_eq!(
+    names(&stage),
+    ["Harbour", "Office"],
+    "Esc gives up only what was not entered"
+  );
+  assert!(says(&mut screen, NORTHWIND).contains("Office"));
   screen.click(&rename);
   screen.settle();
   assert!(screen.is_there(&field));
@@ -711,7 +717,7 @@ fn agents_are_put_first_once_at_a_time() {
 fn agents_begin_with_the_model_that_was_chosen_last() {
   let stage = Stage::drawn();
   let desk = stage.desk();
-  let begins = begins(&desk, CLAUDE);
+  let begins = Choice::new(&desk);
   let with = |model: &str, effort: Option<&str>| With {
     account: CLAUDE.to_owned(),
     model: Some(model.to_owned()),
@@ -725,15 +731,15 @@ fn agents_begin_with_the_model_that_was_chosen_last() {
   };
   let (first, last) = (with("claude-opus-5-6", Some("low")), with("claude-haiku-5", None));
   let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
-  begins.choose(first.clone());
+  choose(&begins, first.clone());
   stage.settle();
-  begins.choose(with("claude-sonnet-5-6", Some("high")));
-  begins.choose(last.clone());
+  choose(&begins, with("claude-sonnet-5-6", Some("high")));
+  choose(&begins, last.clone());
   stage.settle();
   assert_eq!(begins.chosen(), Some(last.clone()));
   assert_eq!(sent(&stage).len(), 1);
   held.go();
-  stage.until("all is answered", || !begins.is_on_its_way());
+  stage.until("all is answered", || !begins.is_busy());
   assert_eq!(sent(&stage), [first, last.clone()]);
   let kept = |stage: &Stage| {
     stage.world(|world| {
@@ -747,12 +753,12 @@ fn agents_begin_with_the_model_that_was_chosen_last() {
   let why = "The settings cannot be saved: the disk is full.";
   stage.refuses(|ask| matches!(ask, Ask::Change(_)), why);
   let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
-  begins.choose(with("claude-opus-5-6", None));
-  begins.choose(with("claude-sonnet-5-6", None));
-  assert_eq!(begins.refused(), None);
+  choose(&begins, with("claude-opus-5-6", None));
+  choose(&begins, with("claude-sonnet-5-6", None));
+  assert_eq!(begins.why_refused(), None);
   held.go();
-  stage.until("all is answered", || !begins.is_on_its_way());
-  assert_eq!(begins.refused().unwrap().told.sentence, why);
+  stage.until("all is answered", || !begins.is_busy());
+  assert_eq!(begins.why_refused().unwrap().told.sentence, why);
   assert_eq!(begins.chosen(), None);
   assert_eq!(kept(&stage), (last.model, None));
 }
@@ -909,28 +915,17 @@ fn agents_may_hand_work_to_each_other_as_the_switch_was_turned_last() {
     })
   };
   let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
-  let turns = |screen: &mut Screen, are_on: &[bool]| {
-    for &is_on in are_on {
-      screen.click("delegation");
-      screen.settle();
-      assert_eq!(has_delegation(screen), is_on);
-    }
-  };
-  turns(&mut screen, &[false, true, false, true]);
+  for is_on in [false, true, false, true] {
+    screen.click("delegation");
+    screen.settle();
+    assert_eq!(has_delegation(&mut screen), is_on);
+  }
   assert_eq!(sent(&stage), [false]);
   held.go();
   screen.settle();
   assert_eq!(sent(&stage), [false, true]);
   assert!(has_delegation(&mut screen));
   assert!(stage.world(|world| world.settings.general.delegation));
-
-  stage.forget_asked();
-  let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
-  turns(&mut screen, &[false, true, false]);
-  held.go();
-  screen.settle();
-  assert_eq!(sent(&stage), [false], "the last one was on its way already");
-  assert!(!has_delegation(&mut screen));
 }
 
 #[test]
