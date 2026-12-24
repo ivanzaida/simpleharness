@@ -7,11 +7,12 @@ use std::time::{Duration, SystemTime};
 
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
-use simpleharness_core::agent::{Agent, AgentError, Ran, Steps, Turn, start};
-use simpleharness_core::event::{End, Ended, Event, FailureKind, Step};
+use simpleharness_core::agent::{Agent, AgentError, ChatApi, Ran, Steps, Turn, start};
+use simpleharness_core::event::{End, Ended, Event, FailureKind, Step, SumsUp};
 use simpleharness_core::helpers::{Equipment, Helped, HelperNews, Helpers, Past, Staff};
 use simpleharness_core::process::ProcessError;
 use simpleharness_core::question::{Choice, Picked, Question, Questions};
+use simpleharness_core::secret::Secret;
 use simpleharness_core::tools::approval::{Mode, Need};
 use simpleharness_core::tools::change::FileChange;
 use simpleharness_core::tools::delegate::Delegate;
@@ -26,6 +27,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
+use crate::chat::shortening::{LISTED, MODEL, SUMMARY, Small, WISH, reads, said};
 use crate::support::no_chat;
 use crate::support::project::{call, edit, refused, succeeds};
 
@@ -492,6 +494,37 @@ async fn delegate_lets_a_helper_go_on_in_its_own_conversation() {
   succeeds(chat.give(go_on(1, "Do you still know?")).await);
   assert_eq!(chat.turn(0).session.as_deref(), Some("s2"));
   assert!(succeeds(chat.give(to_codex("One more.")).await).starts_with("Helper 3 "));
+}
+
+#[tokio::test]
+async fn delegate_gives_a_task_to_a_helper_that_sums_up() {
+  let paths = ["a", "b", "c", "d"].map(|name| format!("{name}.txt"));
+  let answers = paths.iter().map(|path| reads(path));
+  let small = Small::start(LISTED, answers.chain([said(SUMMARY), said("All four are read.")])).await;
+  let api = ChatApi::new("DeepSeek", &small.url, Secret::new("a-key"));
+  let mut chat = Chat::new([scene(|turn, steps| async move {
+    let turn = Turn {
+      model: Some(MODEL.into()),
+      ..turn
+    };
+    api.run(turn, steps).await.map(|_| ())
+  })]);
+  for path in &paths {
+    let text = format!("This is {path}.\n").repeat(5_600 / 20);
+    fs::write(chat.folder.path().join("app").join(path), text).unwrap();
+  }
+  let answer = succeeds(chat.give(to_codex(WISH)).await);
+  assert!(
+    answer.starts_with("Helper 1 ") && answer.ends_with("It says:\n\nAll four are read."),
+    "{answer}"
+  );
+  let told = chat.told().into_iter().filter_map(|news| match news.what {
+    HelperNews::Step(Step::SumsUp(how)) => Some(how),
+    _ => None,
+  });
+  assert_eq!(told.collect::<Vec<_>>(), [SumsUp::Begun, SumsUp::Done]);
+  let last = small.asked().pop().unwrap().text();
+  assert!(last.contains(SUMMARY) && last.contains(WISH), "{last}");
 }
 
 #[tokio::test]

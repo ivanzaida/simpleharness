@@ -32,6 +32,7 @@ mod back;
 mod copy;
 mod instead;
 mod long;
+mod shortened;
 mod told;
 
 const PROJECT: &str = r"C:\code\app";
