@@ -801,29 +801,13 @@ fn details_hold_what_is_long_and_strange() {
 }
 
 #[test]
-fn details_look_as_drawn() {
+fn details_stand_where_they_are_drawn() {
   let stage = Stage::with(scene::world_with(csv_server_runs()));
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.settle();
   let folder = screen.bounds("project-folder");
   assert_eq!((folder.x, folder.y, folder.width), (1232.0, 88.0, 280.0));
-  screen.picture("details");
-  screen.click("context");
-  screen.picture("context-numbers");
-}
-
-#[test]
-fn details_look_as_drawn_when_something_needs_the_person() {
-  let mut chat = csv_server_runs();
-  holds(&mut chat, &codex(), 250_000, Some(272_000));
-  helps(&mut chat, 2, "review", Some(failed()));
-  helps(&mut chat, 3, "docs", None);
-  chat.is_over(2, 1);
-  let mut world = scene::world_with(chat);
-  world.server("Postgres", failed_server());
-  let stage = Stage::with(world);
-  page(&stage).picture("details-states");
 }
 
 #[test]

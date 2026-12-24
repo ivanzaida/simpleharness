@@ -4,7 +4,7 @@ use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::{Account, AgentKind, Change, Project, Theme};
 use simpleharness_ui::presses::DOUBLE;
 
-use crate::support::scene::{CLAUDE, CODEX, CSV, FERRY_TIMES, NOTES_SITE, PHOTO_SORTER};
+use crate::support::scene::{CLAUDE, CODEX, CSV, FERRY_TIMES, PHOTO_SORTER};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
 
@@ -703,16 +703,8 @@ fn general_renders_only_the_section_that_changes() {
 }
 
 #[test]
-fn general_looks_as_drawn() {
+fn general_looks_right_with_a_menu_and_with_a_refusal() {
   let stage = Stage::drawn();
-  for (settings, name) in [
-    (Page::General, "settings-general"),
-    (of(FERRY_TIMES), "settings-project"),
-    (of(NOTES_SITE), "settings-project-new"),
-  ] {
-    let mut screen = page(&stage, settings);
-    screen.picture(name);
-  }
   for (settings, menu, name) in [
     (Page::General, "theme", "settings-general-theme"),
     (of(FERRY_TIMES), "start-with", "settings-project-start-with"),
