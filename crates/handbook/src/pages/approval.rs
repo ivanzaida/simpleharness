@@ -8,7 +8,7 @@ use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
-use simpleharness_ui::approval::{About, Approval, Offer, Press, Want};
+use simpleharness_ui::approval::{About, Approval, Listed, Offer, Press, Want};
 use simpleharness_ui::theme::Space;
 
 use crate::pages::Page;
@@ -138,12 +138,15 @@ fn command(id: &'static str, command: &str) -> Asks {
 
 const CHECKS: &str = "cargo fmt --check\n&& cargo clippy --all-targets --all-features -- -D warnings\n\
                       && cargo test --workspace";
-const ISSUE: &str = "GitHub create_issue
-  owner  example
-  repo   ferry-times
-  title  Import stops at a blank line
-  body   A blank line inside a CSV file goes to parse_row,
-         which rejects it and stops the whole import.";
+const ISSUE: [(&str, &str); 4] = [
+  ("owner", "example"),
+  ("repo", "ferry-times"),
+  ("title", "Import stops at a blank line"),
+  (
+    "body",
+    "A blank line inside a CSV file goes to parse_row,\nwhich rejects it and stops the whole import.",
+  ),
+];
 const STOPPED: &str = "The runner, which does the work, has stopped.";
 
 fn script(days: usize) -> String {
@@ -181,14 +184,44 @@ fn of_a_helper(id: &'static str) -> Asks {
   })
 }
 
+fn text(text: &str, indent: usize) -> Listed {
+  let text = text.to_owned();
+  Listed::Text { text, indent }
+}
+
 fn server_tool(id: &'static str) -> Asks {
+  let mut list = vec![Listed::Line("GitHub create_issue".to_owned())];
+  for (name, says) in ISSUE {
+    list.push(Listed::Line(format!("  {name}")));
+    list.extend([Listed::Space(7 - name.len()), text(says, 9)]);
+  }
   asks(
     id,
-    [code("Use", ISSUE)],
+    [want("Use", About::List(list))],
     [
       offer("Allow create_issue in this chat"),
       offer("Allow all of GitHub in this chat"),
     ],
+  )
+}
+
+fn keys_to_a_terminal(id: &'static str) -> Asks {
+  let list = vec![
+    Listed::Line("tmux send_keys".to_owned()),
+    Listed::Line("  keys".to_owned()),
+    Listed::Space(4),
+    text("cd build \nrm -rf old\n", 10),
+    Listed::Line("  config".to_owned()),
+    Listed::Space(1),
+    Listed::Mark("as text".to_owned()),
+    Listed::Line(String::new()),
+    Listed::Space(4),
+    text("{\n  \"keep\": 3\n}", 4),
+  ];
+  asks(
+    id,
+    [want("Use", About::List(list))],
+    [offer("Allow send_keys in this chat")],
   )
 }
 
@@ -235,6 +268,10 @@ fn kinds() -> Vec<(&'static str, Asks)> {
       ),
     ),
     ("The tool of a server", server_tool("server-tool")),
+    (
+      "The tool of a server, with what one would not see",
+      keys_to_a_terminal("sent"),
+    ),
     ("A change, which its name opens", edit("edit")),
     (
       "A web page",

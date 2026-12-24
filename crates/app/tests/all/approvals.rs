@@ -116,15 +116,25 @@ fn withdrawn(screen: &mut Screen<'_>, question: u64) {
 }
 
 fn says(screen: &mut Screen<'_>, approval: Approval) -> String {
+  marked(screen, approval).replace("[]", "").replace("  Enter", " Enter")
+}
+
+/// With `[]` where something stands in the text, such as the Enter. What it says follows after the text.
+fn marked(screen: &mut Screen<'_>, approval: Approval) -> String {
   let number = asked(screen, approval);
-  // lurq has a sign in the text for what stands in it, such as the Enter.
-  let says = screen
-    .text("approval-body")
-    .replace(['\u{fffc}'], "")
-    .replace("  Enter", " Enter");
+  let says = screen.text("approval-body").replace('\u{fffc}', "[]");
   withdrawn(screen, number);
   assert!(!screen.is_there("approval"));
   says
+}
+
+fn sends(arguments: Value) -> Approval {
+  let need = Need::ServerTool {
+    server: "GitHub".to_owned(),
+    tool: "create_issue".to_owned(),
+    arguments: Part::Whole(arguments),
+  };
+  asks("GitHub__create_issue", [need])
 }
 
 fn is_seen(screen: &mut Screen<'_>) {
@@ -405,14 +415,7 @@ fn approvals_say_what_was_left_out() {
 fn approvals_list_what_a_server_is_sent() {
   let stage = stage();
   let mut screen = opened(&stage);
-  let mut sends = |arguments: Value| {
-    let need = Need::ServerTool {
-      server: "GitHub".to_owned(),
-      tool: "create_issue".to_owned(),
-      arguments: Part::Whole(arguments),
-    };
-    says(&mut screen, asks("GitHub__create_issue", [need]))
-  };
+  let mut sends = |arguments: Value| marked(&mut screen, sends(arguments));
   let issue = json!({
     "owner": "example",
     "title": "Import stops at a blank line",
@@ -425,8 +428,8 @@ fn approvals_list_what_a_server_is_sent() {
   owner   example
   title   Import stops at a blank line
   body    A blank line inside a CSV file goes to parse_row,
-          which rejects it and stops the whole import.
-  labels  [\"bug\"]"
+          which rejects it and stops the whole import.[]
+  labels  [\"bug\"] 1 line end"
   );
   assert_eq!(sends(json!({})), "Use GitHub create_issue");
   assert_eq!(sends(Value::Null), "Use GitHub create_issue");
@@ -440,7 +443,8 @@ fn approvals_list_what_a_server_is_sent() {
       "edge ": " a",
       "a name of many letters": 5,
       "assignees_and_reviewers": null,
-      "code": "fn a() {\n    if b {\n        c();\n\n    }\n}",
+      "code": "fn a() {\n    if b {\n                c();\n\n    }\n}",
+      "json": "{\n  \"a\": 1\n}\n",
       "filter": {"path": "src/import/csv.rs", "since": "2026-03-12", "states": ["open", "closed"]},
     })),
     r#"Use GitHub create_issue
@@ -451,13 +455,16 @@ fn approvals_list_what_a_server_is_sent() {
   "edge "  " a"
   "a name of many letters"  5
   assignees_and_reviewers  null
-  code
-    fn a() {
-        if b {
-            c();
+  code     fn a() {
+               if b {
+                           c();
 
-        }
-    }
+               }
+           }
+  json []
+    {
+      "a": 1
+    }[]
   filter   {
              "path": "src/import/csv.rs",
              "since": "2026-03-12",
@@ -465,8 +472,53 @@ fn approvals_list_what_a_server_is_sent() {
                "open",
                "closed"
              ]
-           }"#
+           } as text 1 line end"#
   );
+}
+
+#[test]
+fn approvals_show_what_a_server_is_sent_as_what_it_is() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let mut of = |arguments: Value| {
+    let says = marked(&mut screen, sends(arguments));
+    says.strip_prefix("Use GitHub create_issue\n  ").unwrap().to_owned()
+  };
+  for (text, says) in [
+    ("rm -rf build", "text  rm -rf build"),
+    ("rm -rf build\n", r#"text  "rm -rf build\n""#),
+    ("rm -rf build\n\n", r#"text  "rm -rf build\n\n""#),
+    ("rm -rf build\r\n", r#"text  "rm -rf build\r\n""#),
+    ("\nrm -rf build", r#"text  "\nrm -rf build""#),
+    ("rm -rf build ", r#"text  "rm -rf build ""#),
+    ("cd ..\nrm", "text  cd ..\n        rm"),
+    ("cd ..\nrm\n", "text  cd ..\n        rm[] 1 line end"),
+    ("cd ..\nrm\r\n\r\n", "text  cd ..\n        rm[] 2 line ends"),
+    ("cd ..\nrm ", "text  cd ..\n        rm[] 1 space"),
+    ("cd ..\nrm \n", "text  cd ..\n        rm[][] 1 space 1 line end"),
+    ("cd ..\nrm\n ", "text  cd ..\n        rm[] 1 line end and 1 space"),
+    ("cd .. \nrm", "text  cd ..[]\n        rm 1 space"),
+    ("cd ..\n  \nrm", "text  cd ..\n        []\n        rm 2 spaces"),
+    ("cd ..\n\nrm", "text  cd ..\n\n        rm"),
+    ("false", r#"text  "false""#),
+    ("5", r#"text  "5""#),
+    ("null", r#"text  "null""#),
+    ("[1]", r#"text  "[1]""#),
+    (r#""rm""#, r#"text  "\"rm\"""#),
+    ("[\n  1\n]", "text []\n    [\n      1\n    ] as text"),
+  ] {
+    assert_eq!(of(json!({ "text": text })), says, "{text:?}");
+  }
+  for (value, says) in [
+    (json!(false), "text  false"),
+    (json!(5), "text  5"),
+    (json!(null), "text  null"),
+    (json!([1]), "text  [1]"),
+  ] {
+    assert_eq!(of(json!({ "text": value })), says);
+  }
+  assert_eq!(of(json!({ "": 1 })), r#"""  1"#);
+  assert_eq!(of(json!({ r#""""#: 1 })), r#""\"\""  1"#);
 }
 
 #[test]

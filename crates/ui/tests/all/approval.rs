@@ -5,7 +5,7 @@ use lurq::app::events::MouseEvent;
 use lurq::components::Column;
 use lurq::core::Signal;
 use simpleharness_link::changes::Lines;
-use simpleharness_ui::approval::{About, Approval, Offer, Press, Want};
+use simpleharness_ui::approval::{About, Approval, Listed, Offer, Press, Want};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
 
@@ -326,9 +326,13 @@ fn approval_gives_many_spaces_and_lines_as_their_number() {
     (format!("a{}b", "\t".repeat(30)), "30 tabs"),
     (format!("a{}\t", " ".repeat(30)), "30 spaces and 1 tab"),
     (format!("a{}b", "\n".repeat(13)), "12 empty lines"),
-    (format!("a{}b", "  \t\r\n".repeat(4)), "3 empty lines"),
+    (format!("a\n{}b", "  \t\r\n".repeat(4)), "4 empty lines"),
     (format!("a{}", "\n".repeat(5)), "4 empty lines"),
     (format!("a\n{}\nb", " ".repeat(40)), "40 spaces"),
+    // A space behind it makes a command of its own out of the next line.
+    ("echo \\ \nrm -rf ~".to_owned(), "1 space"),
+    ("a\n\t\nb".to_owned(), "1 tab"),
+    ("a ".to_owned(), "1 space"),
   ] {
     let shown = hidden(&text);
     assert!(shown.ends_with(&format!(" {says}")), "{shown:?}");
@@ -373,6 +377,46 @@ fn approval_shows_the_enter_at_the_end_of_what_is_typed() {
   assert_eq!(typed("y\n\n"), "y\n\u{fffc} Enter");
   let long = typed("y\n\n\n\n\n");
   assert!(long.ends_with("3 empty lines Enter"), "{long}");
+}
+
+#[test]
+fn approval_lists_texts_with_all_that_is_in_them() {
+  let listed = |text: &str| {
+    let list = vec![
+      Listed::Line("Git".to_owned()),
+      Listed::Line("  body".to_owned()),
+      Listed::Space(20),
+      Listed::Text {
+        text: text.to_owned(),
+        indent: 28,
+      },
+      Listed::Line("  draft".to_owned()),
+      Listed::Space(1),
+      Listed::Mark("as text".to_owned()),
+    ];
+    let shown = row((760, 900), [want("Use", About::List(list))]);
+    let says = shown.screen.text("asks-body");
+    let says = says.strip_prefix("Use Git\n  body                    ").unwrap();
+    says.replace("\n                            ", "\n>").to_owned()
+  };
+  for (text, says) in [
+    ("a\nb", "a\n>b\n  draft \u{fffc} as text"),
+    ("a\n\n  b", "a\n\n>  b\n  draft \u{fffc} as text"),
+    ("a\nb\n", "a\n>b\u{fffc}\n  draft \u{fffc} 1 line end as text"),
+    (
+      "a\r\nb\r\n \t\r\n",
+      "a\n>b\u{fffc}\n  draft \u{fffc} 2 line ends and 1 space and 1 tab as text",
+    ),
+    ("a\nb\r", "a\n>b\\u{D}\n  draft \u{fffc} as text"),
+    ("a\n\n\n\nb", "a\n>\u{fffc}\n>b\n  draft \u{fffc} 3 empty lines as text"),
+    (
+      "a\n                    b",
+      "a\n>\u{fffc}b\n  draft \u{fffc} 20 spaces as text",
+    ),
+    ("\n", "\u{fffc}\n  draft \u{fffc} 1 line end as text"),
+  ] {
+    assert_eq!(listed(text), says, "{text:?}");
+  }
 }
 
 #[test]
