@@ -18,7 +18,7 @@ use simpleharness_ui::i18n::{self, ENGLISH, Part, TEXTS, Texts, Words};
 use simpleharness_ui::message_box::{MessageBox, Press, State};
 use simpleharness_ui::output::{Output, Printed};
 use simpleharness_ui::reply::{Pressed, Reply};
-use simpleharness_ui::rows::{Mark, changed};
+use simpleharness_ui::rows::changed;
 
 use crate::support::Screen;
 
@@ -84,7 +84,6 @@ const UKRAINIAN: Texts = Texts {
     ),
     ("output", r#"{ "not_kept": "Попередні {{size}} не збережено" }"#),
     ("reply", r#"{ "code": "Код", "picture": "Зображення" }"#),
-    ("rows", r#"{ "new": "Нове" }"#),
     (
       "words",
       r#"{ "size": { "kilobytes": "{{number}} КБ" }, "thousands": "\u00a0" }"#,
@@ -329,7 +328,6 @@ fn i18n_says_anew_what_was_worked_out_before() {
       removed: 0,
     };
     Column::new()
-      .child(Mark::New)
       .child(changed(lines))
       .child(diff)
       .child(output("short", &short))
@@ -362,12 +360,10 @@ fn i18n_says_anew_what_was_worked_out_before() {
     for says in says {
       assert!(screen.shows(says), "{says}");
     }
-    let [mark, other, left_out] = match language {
-      ENGLISH => ["New", "Нове", " … 3 more characters"],
-      _ => ["Нове", "New", " … ще 3 символи"],
+    let left_out = match language {
+      ENGLISH => " … 3 more characters",
+      _ => " … ще 3 символи",
     };
-    let outline = screen.outline();
-    assert!(outline.contains(mark) && !outline.contains(other), "{outline}");
     screen.click("long");
     screen.key("Ctrl+A");
     screen.key("Ctrl+C");

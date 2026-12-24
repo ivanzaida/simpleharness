@@ -123,6 +123,11 @@ fn keys_do_nothing_behind_what_lies_over_the_window() {
     screen.settle();
     stage.forget_asked();
     for key in OF_THE_PAGE {
+      // Ctrl+Enter presses the button that has the focus, and in a question that one closes it.
+      if !desk.dialogs.is_open() {
+        desk.dialogs.open(dialog.clone());
+        screen.settle();
+      }
       screen.key(key);
     }
     screen.settle();
