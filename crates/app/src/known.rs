@@ -638,6 +638,8 @@ impl OpenChat {
 #[derive(Clone)]
 pub struct Remembered {
   pub is_read: Signal<bool>,
+  /// Before that the window stands where the system has put it, and `window` is not to be written.
+  pub is_placed: Signal<bool>,
   pub window: Signal<Option<WindowPlace>>,
   pub seen: Signal<Arc<Seen>>,
   pub folded: Signal<Arc<BTreeSet<String>>>,
@@ -649,6 +651,7 @@ impl Default for Remembered {
   fn default() -> Self {
     Self {
       is_read: Signal::new(false),
+      is_placed: Signal::new(false),
       window: Signal::new(None),
       seen: Signal::new(Arc::default()),
       folded: Signal::new(Arc::default()),

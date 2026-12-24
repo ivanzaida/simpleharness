@@ -1,1 +1,311 @@
+pub mod over;
 
+use std::sync::{Arc, Mutex, PoisonError};
+
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::components::Column;
+use lurq::core::{Effect, ElementRef, Memo, RectObserver, Signal};
+use lurq::node::Element;
+use simpleharness_ui::sidebar;
+use simpleharness_ui::signals::set;
+use simpleharness_ui::theme::Space;
+
+use crate::desk::Desk;
+use crate::place::{Place, Room};
+
+pub const DETAILS: f32 = 300.0;
+pub const GAP: f32 = Space::Sm.px();
+const CHAT: f32 = 560.0;
+const PANES: f32 = 520.0;
+const NARROW_PANES: f32 = 480.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum View {
+  NothingYet,
+  Settings,
+  NoProject,
+  NewChat,
+  Chat,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Panes {
+  Closed,
+  Open,
+  Large,
+}
+
+/// What has a place in the window. The sidebar and the details can have one and be closed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fit {
+  pub sidebar: bool,
+  pub details: bool,
+  pub panes: Option<Stands>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Stands {
+  Beside(f32),
+  Over { is_large: bool },
+}
+
+pub fn fit(window: f32, view: View, has_sidebar: bool, panes: Panes) -> Fit {
+  let alone = window - 2.0 * GAP;
+  let beside_sidebar = alone - sidebar::WIDTH;
+  let has_room = |panel: f32, beside: f32| panel - beside >= CHAT;
+  let without_panes = {
+    let sidebar = has_room(beside_sidebar, 0.0);
+    let panel = if has_sidebar && sidebar { beside_sidebar } else { alone };
+    Fit {
+      sidebar,
+      details: view == View::Chat && has_room(panel, DETAILS),
+      panes: None,
+    }
+  };
+  let large = |stands| Fit {
+    sidebar: false,
+    details: false,
+    panes: Some(stands),
+  };
+  match (view, panes) {
+    (View::NothingYet | View::Settings | View::NoProject, _) | (_, Panes::Closed) => without_panes,
+    (View::Chat, Panes::Large) => large(Stands::Over { is_large: true }),
+    (View::NewChat, Panes::Large) => match alone - GAP - CHAT {
+      rest if rest >= NARROW_PANES => large(Stands::Beside(rest)),
+      _ => without_panes,
+    },
+    (_, Panes::Open) => {
+      let sidebar = has_room(beside_sidebar, GAP + PANES);
+      let is_whole = if has_sidebar {
+        sidebar
+      } else {
+        has_room(alone, GAP + PANES)
+      };
+      let stands = if is_whole {
+        Stands::Beside(PANES)
+      } else if has_room(alone, GAP + NARROW_PANES) {
+        Stands::Beside(NARROW_PANES)
+      } else if view == View::Chat {
+        Stands::Over { is_large: false }
+      } else {
+        return without_panes;
+      };
+      Fit {
+        sidebar,
+        details: false,
+        panes: Some(stands),
+      }
+    }
+  }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+  Sidebar,
+  Details,
+  Panes,
+}
+
+/// What of the page is above the lines of the chat, and what below.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Spots {
+  above: f32,
+  below: f32,
+}
+
+#[derive(Clone)]
+pub struct Layout(Arc<Inner>);
+
+struct Inner {
+  desk: Desk,
+  has_project: Memo<bool>,
+  panes: Memo<Panes>,
+  fit: Signal<Fit>,
+  laid_over: Signal<Option<Part>>,
+  page: ElementRef,
+  spots: Signal<Spots>,
+  pressed_in: Mutex<Option<Part>>,
+  _measuring: [RectObserver; 2],
+  _choosing: Effect,
+}
+
+impl Layout {
+  pub fn new(desk: &Desk) -> Self {
+    let side = &desk.side;
+    let has_project = {
+      let settings = desk.known.settings().clone();
+      Memo::new(move || settings.with(|settings| !settings.projects.is_empty()))
+    };
+    let panes = {
+      let (panes, large) = (side.panes().clone(), side.large().clone());
+      Memo::new(move || match (panes.with(|panes| panes.is_empty()), large.get()) {
+        (true, _) => Panes::Closed,
+        (false, false) => Panes::Open,
+        (false, true) => Panes::Large,
+      })
+    };
+    let (page, spots) = (ElementRef::new(), Signal::new(Spots::default()));
+    let measuring = [&page, side.lines()].map(|watched| {
+      let (page, lines, spots) = (page.clone(), side.lines().clone(), spots.clone());
+      watched.add_rect_observer_before_paint(move |_| {
+        let (page, lines) = (page.bounds(), lines.bounds());
+        let above = (lines.y - page.y).max(0.0);
+        let below = (page.height - above - lines.height).max(0.0);
+        set(&spots, Spots { above, below });
+      })
+    });
+    let laid_over = Signal::new(None);
+    let choosing = {
+      let (places, dialogs) = (desk.places.clone(), desk.dialogs.clone());
+      let (panes, laid_over) = (side.panes().clone(), laid_over.clone());
+      Effect::new(move || {
+        let _ = (places.now().get(), places.message_box().get());
+        let _ = (panes.get(), dialogs.all().get());
+        set(&laid_over, None);
+      })
+    };
+    Self(Arc::new(Inner {
+      desk: desk.clone(),
+      has_project,
+      panes,
+      fit: Signal::new(fit(0.0, View::NothingYet, true, Panes::Closed)),
+      laid_over,
+      page,
+      spots,
+      pressed_in: Mutex::new(None),
+      _measuring: measuring,
+      _choosing: choosing,
+    }))
+  }
+
+  pub fn of(ctx: &mut Ctx) -> Self {
+    ctx
+      .use_context::<Self>()
+      .expect("the outermost component provides the layout")
+  }
+
+  pub fn view(&self) -> View {
+    let desk = &self.0.desk;
+    if !desk.known.has_begun().get() {
+      View::NothingYet
+    } else if desk.places.now().with(|place| matches!(place, Place::Settings(_))) {
+      View::Settings
+    } else if !self.0.has_project.get() {
+      View::NoProject
+    } else if desk.known.shown().get().number.get().is_none() {
+      View::NewChat
+    } else {
+      View::Chat
+    }
+  }
+
+  pub fn fit(&self) -> &Signal<Fit> {
+    &self.0.fit
+  }
+
+  pub fn laid_over(&self) -> &Signal<Option<Part>> {
+    &self.0.laid_over
+  }
+
+  pub fn page(&self) -> &ElementRef {
+    &self.0.page
+  }
+
+  pub fn has_sidebar(&self) -> bool {
+    self.0.fit.get().sidebar && self.0.desk.side.sidebar().get()
+  }
+
+  pub fn has_details(&self) -> bool {
+    self.0.fit.get().details && self.0.desk.side.details().get()
+  }
+
+  /// What lies over the page for a moment changes nothing of what the person wants to have beside it.
+  pub fn press(&self, part: Part) {
+    let (fit, side) = (self.0.fit.get_untracked(), &self.0.desk.side);
+    let (has_place, wanted) = match part {
+      Part::Sidebar => (fit.sidebar, side.sidebar()),
+      Part::Details => (fit.details, side.details()),
+      Part::Panes => return,
+    };
+    if self.0.laid_over.get_untracked() == Some(part) {
+      set(&self.0.laid_over, None);
+    } else if has_place {
+      wanted.update(|wanted| *wanted = !*wanted);
+    } else {
+      set(&self.0.laid_over, Some(part));
+    }
+  }
+
+  pub fn close(&self, part: Part) {
+    let side = &self.0.desk.side;
+    match part {
+      Part::Panes => {
+        for open in side.panes().get_untracked().iter() {
+          side.close(&open.pane);
+        }
+      }
+      Part::Sidebar | Part::Details => set(&self.0.laid_over, None),
+    }
+  }
+
+  fn is_pressed_in(&self, part: Part) {
+    *self.0.pressed_in.lock().unwrap_or_else(PoisonError::into_inner) = Some(part);
+  }
+
+  /// Has to hear of a press after what it was in. A menu that something laid over has opened lies beside it on the screen, and
+  /// is still in it.
+  pub fn is_pressed(&self) {
+    let pressed_in = {
+      let mut pressed_in = self.0.pressed_in.lock().unwrap_or_else(PoisonError::into_inner);
+      pressed_in.take()
+    };
+    let lie_over = matches!(self.0.fit.get_untracked().panes, Some(Stands::Over { .. }));
+    match self.0.laid_over.get_untracked() {
+      Some(part) if pressed_in == Some(part) => {}
+      Some(part) => self.close(part),
+      None if lie_over && self.0.desk.side.lines().hovered() => self.close(Part::Panes),
+      None => {}
+    }
+  }
+
+  fn measure(&self, window: f32) {
+    let side = &self.0.desk.side;
+    let fit = fit(window, self.view(), side.sidebar().get(), self.0.panes.get());
+    set(&self.0.fit, fit);
+    let room = Room {
+      sidebar: fit.sidebar,
+      details: fit.details,
+      pane: !matches!(fit.panes, Some(Stands::Over { .. })),
+    };
+    set(side.room(), room);
+    let has_place_again = match self.0.laid_over.get_untracked() {
+      Some(Part::Sidebar) => fit.sidebar,
+      Some(Part::Details) => fit.details,
+      Some(Part::Panes) | None => false,
+    };
+    if has_place_again {
+      set(&self.0.laid_over, None);
+    }
+  }
+}
+
+/// By itself, because it renders with whatever happens to the window.
+pub struct Measure {
+  layout: Layout,
+}
+
+impl Component for Measure {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      layout: Layout::of(ctx),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    self.layout.measure(ctx.window().info().logical_width());
+    Column::new()
+  }
+}
