@@ -53,7 +53,7 @@ impl Component for PlannedLine {
     let done = State::Done { after: None };
     let (state, became, different) = match &plan.became {
       Became::Approved => (done, words.t("transcript.approved"), None),
-      Became::SentBack(different) => (done, words.t("transcript.sent_back"), Some(&**different)),
+      Became::SentBack { different } => (done, words.t("transcript.sent_back"), Some(&**different)),
       Became::Dropped => (done, words.t("transcript.dropped"), None),
       Became::Withdrawn(how) => (State::Stopped { after: None }, how.says(&words), None),
     };

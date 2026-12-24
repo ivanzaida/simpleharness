@@ -78,7 +78,7 @@ fn answers_say(answers: &Answers) -> String {
 fn plan_says(plan: &ShownPlan) -> String {
   let became = match &plan.became {
     Became::Approved => "approved".to_owned(),
-    Became::SentBack(words) => format!("sent back with {words:?}"),
+    Became::SentBack { different } => format!("sent back with {different:?}"),
     Became::Dropped => "closed".to_owned(),
     Became::Withdrawn(how) => how.says(words()).to_string(),
   };
@@ -1648,8 +1648,8 @@ fn story_plans_and_what_became_of_them() {
   assert_eq!((shown.lines.len(), shown.asked.len()), (2, 1));
   assert_eq!(shown.asked[0].question, Question::Plan(proposed("Skip them", "Do it.")));
 
-  let words = "Leave the tests.";
-  chat.answered(first, Reply::Plan(PlanReply::SendBack(words.to_owned())));
+  let different = "Leave the tests.".to_owned();
+  chat.answered(first, Reply::Plan(PlanReply::SendBack { different }));
   let says_so = r#"planned Skip them, sent back with "Leave the tests.", works: Do it."#;
   let shown = told(&chat);
   assert_eq!(

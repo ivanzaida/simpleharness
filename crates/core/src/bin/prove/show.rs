@@ -174,7 +174,7 @@ fn answered(reply: &Answer) -> String {
       picked.collect::<Vec<_>>().join("; ")
     }
     Answer::Plan(PlanReply::Start { .. }) => "approved".into(),
-    Answer::Plan(PlanReply::SendBack(words)) => format!("sent back: {}", short(words)),
+    Answer::Plan(PlanReply::SendBack { different }) => format!("sent back: {}", short(different)),
     Answer::Dropped => "closed without an answer".into(),
   }
 }

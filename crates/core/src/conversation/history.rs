@@ -3,10 +3,10 @@ use std::collections::HashMap;
 use serde_json::Value;
 use simpleharness_link::approval::Decision;
 use simpleharness_link::chat::{Entry, Picture, Question, Reply, What};
-use simpleharness_link::question::{Choice, Picked, PlanReply, ProposedPlan};
+use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, ToolCall, take_back};
 
-use crate::tools::present_plan;
+use crate::tools::present_plan::{self, told::retold};
 
 /// In bytes, some 50,000 tokens. Every model has to have room for that beside its work.
 const MOST_TOLD: usize = 200_000;
@@ -184,10 +184,8 @@ impl History {
       What::Answered { question, reply } => {
         let words = match (self.questions.remove(&question), reply) {
           (Some(Question::Choices(choices)), Reply::Picked(picked)) => picks(&choices, &picked),
-          (Some(Question::Plan(plan)), Reply::Plan(reply)) => about_plan(&plan, &reply),
-          (Some(Question::Plan(plan)), Reply::Dropped) => {
-            format!("(closed the plan \"{}\" without an answer)", plan.title)
-          }
+          (Some(Question::Plan(plan)), Reply::Plan(reply)) => retold(&plan, Some(&reply)),
+          (Some(Question::Plan(plan)), Reply::Dropped) => retold(&plan, None),
           (_, Reply::Decision(Decision::Deny { why: Some(why) })) => format!("(said no to a call: {why})"),
           _ => return,
         };
@@ -528,15 +526,6 @@ fn picks(choices: &[Choice], picked: &[Picked]) -> String {
     format!("(was asked \"{}\": {answer})", choice.question)
   });
   lines.collect::<Vec<_>>().join("\n")
-}
-
-fn about_plan(ProposedPlan { title, plan }: &ProposedPlan, reply: &PlanReply) -> String {
-  match reply {
-    PlanReply::Start { .. } => format!("(approved the plan \"{title}\". This is the plan:)\n\n{plan}"),
-    PlanReply::SendBack(words) => format!(
-      "(did not approve the plan \"{title}\". What should be different: {words})\n\n(This is the plan:)\n\n{plan}"
-    ),
-  }
 }
 
 #[cfg(test)]

@@ -466,7 +466,7 @@ pub fn plan_to_approve() -> Conversation {
 pub fn plan_started() -> Conversation {
   let mut chat = plans_nightly();
   let different = "Leave both tests as they are, and tell me first how many rows of last week we lost.".to_owned();
-  chat.answered(scene::asked(&chat), Reply::Plan(PlanReply::SendBack(different)));
+  chat.answered(scene::asked(&chat), Reply::Plan(PlanReply::SendBack { different }));
   chat.gives("plan-1", "The user has not approved the plan.");
   let days = [9, 10, 11, 12, 13, 14].map(|day| format!("data/2026-03-{day:02}.csv"));
   reads(&mut chat, &days.each_ref().map(String::as_str));

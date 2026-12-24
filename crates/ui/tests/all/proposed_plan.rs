@@ -1,3 +1,4 @@
+use std::slice;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -19,8 +20,10 @@ const PLAN: &str =
 const ALLOWS: Press = Press::Answer(PlanReply::Start { allow_edits: true });
 const ASKS: Press = Press::Answer(PlanReply::Start { allow_edits: false });
 
-fn sends_back(words: &str) -> Press {
-  Press::Answer(PlanReply::SendBack(words.to_owned()))
+fn sends_back(different: &str) -> Press {
+  Press::Answer(PlanReply::SendBack {
+    different: different.to_owned(),
+  })
 }
 
 type Said<T> = Arc<Mutex<Vec<T>>>;
@@ -156,7 +159,7 @@ fn proposed_plan_says_on_its_button_what_it_does() {
       says == "Start and allow edits",
       "{says}"
     );
-    shown.takes(|screen| screen.click("plan-answer"), &[press.clone()]);
+    shown.takes(|screen| screen.click("plan-answer"), slice::from_ref(&press));
     shown.takes(|screen| screen.key("Ctrl+Enter"), &[press]);
   }
 }

@@ -438,7 +438,7 @@ fn ends_questions_that_were_closed_say_so() {
   assert_eq!(says(&screen, &line), "Asked 3 questions closed without an answer");
 }
 
-fn plans(chat: &mut Conversation, call: &str, reply: impl Into<Option<Reply>>) {
+fn shows_a_plan(chat: &mut Conversation, call: &str, reply: impl Into<Option<Reply>>) {
   let plan = ProposedPlan {
     title: "Skip blank lines".to_owned(),
     plan: "Both imports use one reader.\n\n1. Move it.\n2. Look at [the tests](tests/nightly.rs).".to_owned(),
@@ -454,7 +454,7 @@ fn plans(chat: &mut Conversation, call: &str, reply: impl Into<Option<Reply>>) {
 #[test]
 fn ends_an_approved_plan_is_open_as_long_as_the_turn_goes_on() {
   let mut chat = begun(&codex());
-  plans(&mut chat, "p1", Reply::Plan(PlanReply::Start { allow_edits: true }));
+  shows_a_plan(&mut chat, "p1", Reply::Plan(PlanReply::Start { allow_edits: true }));
   chat.ends_at(now());
   let stage = stage_with(chat);
   let mut screen = page(&stage, SIZE);
@@ -486,9 +486,10 @@ fn ends_an_approved_plan_is_open_as_long_as_the_turn_goes_on() {
 
 #[test]
 fn ends_a_plan_that_was_sent_back_has_the_words_under_it() {
-  let different = "Leave the tests.\nAnd ask me first.";
+  let words = "Leave the tests.\nAnd ask me first.";
+  let different = words.to_owned();
   let mut chat = begun(&codex());
-  plans(&mut chat, "p1", Reply::Plan(PlanReply::SendBack(different.to_owned())));
+  shows_a_plan(&mut chat, "p1", Reply::Plan(PlanReply::SendBack { different }));
   chat.ends_at(now());
   let stage = stage_with(chat);
   let mut screen = page(&stage, SIZE);
@@ -497,16 +498,16 @@ fn ends_a_plan_that_was_sent_back_has_the_words_under_it() {
   assert!(!screen.shows("Leave the tests."), "it is folded");
   screen.click(&line);
   let texts = screen.texts();
-  let (plan, words) = (texts.find("Both imports"), texts.find(different));
-  assert!(plan.is_some() && plan < words, "{texts}");
+  let (plan, different) = (texts.find("Both imports"), texts.find(words));
+  assert!(plan.is_some() && plan < different, "{texts}");
   screen.picture("ends-plan-sent-back");
 }
 
 #[test]
 fn ends_a_plan_without_an_answer_says_why() {
   let mut chat = begun(&codex());
-  plans(&mut chat, "p1", Reply::Dropped);
-  plans(&mut chat, "p2", None);
+  shows_a_plan(&mut chat, "p1", Reply::Dropped);
+  shows_a_plan(&mut chat, "p2", None);
   chat.ends(Ended::Stopped);
   chat.ends_at(now());
   let stage = stage_with(chat);

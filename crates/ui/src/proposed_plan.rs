@@ -30,8 +30,7 @@ use crate::words;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const MARK: f32 = 16.0;
-/// Where the words of the heading begin. At the right there is as much.
-const TEXT: f32 = 32.0;
+const BESIDE_THE_PLAN: f32 = 32.0;
 const MENU: f32 = 300.0;
 const OWN_WORDS: usize = 6;
 
@@ -47,9 +46,7 @@ pub struct ProposedPlan {
   pub agent: String,
   pub title: String,
   pub plan: Arc<str>,
-  /// The agent has to ask before each edit until then, and a yes can change that.
   pub can_allow_edits: bool,
-  /// What should be different, in the words of the person.
   pub different: Signal<String>,
   pub can_be_answered: bool,
   pub answering: Option<Press>,
@@ -95,7 +92,7 @@ impl ProposedPlan {
       true => PlanReply::Start {
         allow_edits: self.can_allow_edits,
       },
-      false => PlanReply::SendBack(different),
+      false => PlanReply::SendBack { different },
     }
   }
 
@@ -326,7 +323,7 @@ impl Card {
     let content = Column::new()
       .ref_element(content)
       .width(ALL)
-      .padding_horizontal(TEXT)
+      .padding_horizontal(BESIDE_THE_PLAN)
       .padding_top(Space::Xs)
       .padding_bottom(Space::Md)
       .child(text);
@@ -460,7 +457,6 @@ fn ways_to_start(words: &Words, plan: &ProposedPlan, guard: &Guard, handle: &Han
     .child(note(&words.t("proposed_plan.allowing_sets")))
 }
 
-/// What a step shows below it. `different` is what the person has said to it.
 pub fn opened(
   words: &Words,
   id: &str,

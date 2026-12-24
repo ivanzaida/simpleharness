@@ -31,17 +31,17 @@ impl Component for Asking {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let chat = ctx.props::<AskingProps>().chat.clone();
-    let asks = oldest(&chat).and_then(|asked| match asked.question {
+    let asks = oldest(&chat).map(|asked| match asked.question {
       // The next one takes the place of this one, so the focus stays where it is.
-      Question::Approval(_) => Some(ctx.mount_keyed::<ApprovalRow>("approval", ApprovalRowProps { chat, asked })),
+      Question::Approval(_) => ctx.mount_keyed::<ApprovalRow>("approval", ApprovalRowProps { chat, asked }),
       Question::Choices(_) => {
         let key = format!("question-{}", asked.number);
-        Some(ctx.mount_keyed::<QuestionCard>(&key, QuestionCardProps { chat, asked }))
+        ctx.mount_keyed::<QuestionCard>(&key, QuestionCardProps { chat, asked })
       }
       Question::Plan(_) => {
         // Questions of two chats can have the same number.
         let key = format!("plan-{}-{}", chat.identity, asked.number);
-        Some(ctx.mount_keyed::<PlanCard>(&key, PlanCardProps { chat, asked }))
+        ctx.mount_keyed::<PlanCard>(&key, PlanCardProps { chat, asked })
       }
     });
     Column::new().width(Dimension::Pct(100.0)).with_children(asks)

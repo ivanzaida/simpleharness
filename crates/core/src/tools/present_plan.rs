@@ -12,13 +12,12 @@ use crate::question::{PlanReply, ProposedPlan, Questions};
 
 pub(crate) const NAME: &str = "present_plan";
 
-/// In characters.
-const LONGEST_TITLE: usize = 200;
-/// In bytes.
-const LARGEST_PLAN: usize = 32 * 1024;
+const MOST_CHARACTERS_OF_TITLE: usize = 200;
+const MOST_BYTES_OF_PLAN: usize = 32 * 1024;
 
-/// All that a model reads about plans.
 pub(crate) mod told {
+  use super::{MOST_BYTES_OF_PLAN, MOST_CHARACTERS_OF_TITLE};
+  use crate::question::{PlanReply, ProposedPlan};
   use crate::tools::approval::Mode;
 
   const FIRST: &str = "Before you change anything, a file or something else, look at what it depends on, show a plan \
@@ -56,9 +55,9 @@ pub(crate) mod told {
     format!("{APPROVED} {may}")
   }
 
-  pub fn sent_back(words: &str) -> String {
+  pub fn sent_back(different: &str) -> String {
     format!(
-      "The user has not approved the plan. This is what should be different:\n\n{words}\n\nChange the plan and show the \
+      "The user has not approved the plan. This is what should be different:\n\n{different}\n\nChange the plan and show the \
        whole of it again. Until they say yes, change nothing else."
     )
   }
@@ -67,6 +66,32 @@ pub(crate) mod told {
                             not show the same plan again. End your turn and leave it to them how to go on.";
   pub const ANOTHER: &str = "The user has not answered your last plan yet, and sees only one at a time. Wait for that \
                              answer before you show another one.";
+
+  pub const NO_TITLE: &str = "`title` is empty. Say in one line what the plan is for.";
+  pub const NO_PLAN: &str = "`plan` is empty. Say in it what you want to do.";
+
+  pub fn long_title(characters: usize) -> String {
+    format!(
+      "`title` has {characters} characters, and {MOST_CHARACTERS_OF_TITLE} is the most. The rest belongs into `plan`."
+    )
+  }
+
+  pub fn long_plan(bytes: usize) -> String {
+    format!(
+      "`plan` has {bytes} bytes, and {MOST_BYTES_OF_PLAN} is the most. Say what will be different, and not every line of it."
+    )
+  }
+
+  /// It stands below `[User]`, so it does not say who has done it.
+  pub fn retold(ProposedPlan { title, plan }: &ProposedPlan, reply: Option<&PlanReply>) -> String {
+    match reply {
+      Some(PlanReply::Start { .. }) => format!("(approved the plan \"{title}\". This is the plan:)\n\n{plan}"),
+      Some(PlanReply::SendBack { different }) => format!(
+        "(did not approve the plan \"{title}\". What should be different: {different})\n\n(This is the plan:)\n\n{plan}"
+      ),
+      None => format!("(closed the plan \"{title}\" without an answer)"),
+    }
+  }
 }
 
 #[derive(Deserialize)]
@@ -76,7 +101,6 @@ struct Arguments {
   plan: String,
 }
 
-/// There is one in each chat. Its helpers do not have it.
 pub struct PresentPlan {
   questions: Questions,
   desk: Arc<Desk>,
@@ -120,7 +144,7 @@ impl Tool for PresentPlan {
         let _the_only_one = open.try_lock().map_err(|_| told::ANOTHER)?;
         match questions.present(&who, proposed).await {
           Some(PlanReply::Start { .. }) => Ok(told::approved(desk.approval().mode()).into()),
-          Some(PlanReply::SendBack(words)) => Ok(told::sent_back(words.trim()).into()),
+          Some(PlanReply::SendBack { different }) => Ok(told::sent_back(different.trim()).into()),
           None => Err(told::CLOSED.into()),
         }
       }),
@@ -132,22 +156,17 @@ fn proposed(Arguments { title, plan }: Arguments) -> Result<ProposedPlan, String
   let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
   let plan = plan.trim_matches('\n').trim_end();
   if title.is_empty() {
-    return Err("`title` is empty. Say in one line what the plan is for.".into());
+    return Err(told::NO_TITLE.into());
   }
-  let length = title.chars().count();
-  if length > LONGEST_TITLE {
-    return Err(format!(
-      "`title` has {length} characters, and {LONGEST_TITLE} is the most. The rest belongs into `plan`."
-    ));
+  let characters = title.chars().count();
+  if characters > MOST_CHARACTERS_OF_TITLE {
+    return Err(told::long_title(characters));
   }
   if plan.trim().is_empty() {
-    return Err("`plan` is empty. Say in it what you want to do.".into());
+    return Err(told::NO_PLAN.into());
   }
-  if plan.len() > LARGEST_PLAN {
-    return Err(format!(
-      "`plan` has {} bytes, and {LARGEST_PLAN} is the most. Say what will be different, and not every line of it.",
-      plan.len()
-    ));
+  if plan.len() > MOST_BYTES_OF_PLAN {
+    return Err(told::long_plan(plan.len()));
   }
   Ok(ProposedPlan {
     title: written_out(&title).into_owned(),

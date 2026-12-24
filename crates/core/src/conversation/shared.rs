@@ -54,8 +54,7 @@ pub(super) struct State {
   /// The notes of calls that are over. They go with the same save as what the calls did.
   over: Vec<u64>,
   session: Option<Session>,
-  /// Saved together with the answer that has changed it.
-  mode: Option<Mode>,
+  unsaved_mode: Option<Mode>,
   save_at: Option<Instant>,
   pub trouble: Option<told::Told>,
   stay_until: Instant,
@@ -199,7 +198,7 @@ impl Shared {
         unsaved: Vec::new(),
         over: Vec::new(),
         session: None,
-        mode: None,
+        unsaved_mode: None,
         save_at: None,
         trouble: None,
         stay_until: Instant::now(),
@@ -430,7 +429,7 @@ impl Shared {
       state.unsaved.clear();
       state.over.clear();
       state.session = None;
-      state.mode = None;
+      state.unsaved_mode = None;
       state.save_at = None;
       state.questions.clear();
       state.helpers.clear();
@@ -466,7 +465,7 @@ impl Shared {
       }
       let (unsaved, over) = (state.unsaved.clone(), state.over.clone());
       let last = unsaved.last().map_or(state.saved, |last| last.entry.number);
-      let (session, mode) = (state.session.take(), state.mode.take());
+      let (session, mode) = (state.session.take(), state.unsaved_mode.take());
       (unsaved, over, last, session, mode, state.open(), state.files.clone())
     };
     let (count, count_over) = (unsaved.len(), over.len());
@@ -783,7 +782,7 @@ impl State {
         Some(request.decided(decision.clone()).ok_or(ChatError::WrongAnswer)?)
       }
       (Waiting::Choices(choices, _), Reply::Picked(picked)) if fits(picked, choices) => None,
-      (Waiting::Plan(_), Reply::Plan(PlanReply::SendBack(words))) if words.trim().is_empty() => {
+      (Waiting::Plan(_), Reply::Plan(PlanReply::SendBack { different })) if different.trim().is_empty() => {
         return Err(ChatError::WrongAnswer);
       }
       (Waiting::Plan(_), Reply::Plan(_)) => None,
@@ -807,7 +806,7 @@ impl State {
   }
 
   pub fn save_mode(&mut self, mode: Option<Mode>) {
-    self.mode = mode;
+    self.unsaved_mode = mode;
   }
 
   pub fn end(&mut self, ended: Ended) {

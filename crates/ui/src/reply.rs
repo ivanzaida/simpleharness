@@ -53,7 +53,6 @@ impl From<Reply> for Element {
 }
 
 impl Reply {
-  /// For what stands below a step.
   pub(crate) fn small(self) -> Element {
     drawn(self, true)
   }

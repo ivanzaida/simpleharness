@@ -299,7 +299,7 @@ fn says(press: Option<Press>) -> String {
     Some(Press::Answer(PlanReply::Start { allow_edits: false })) => {
       "The agent may begin, and the mode of the chat stays.".to_owned()
     }
-    Some(Press::Answer(PlanReply::SendBack(different))) => format!("Sent back with “{different}”."),
+    Some(Press::Answer(PlanReply::SendBack { different })) => format!("Sent back with “{different}”."),
     Some(Press::Close) | None => "Closed without an answer.".to_owned(),
   }
 }

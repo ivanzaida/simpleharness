@@ -34,7 +34,6 @@ pub struct Picked {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProposedPlan {
   pub title: String,
-  /// In Markdown.
   pub plan: String,
 }
 
@@ -43,7 +42,10 @@ pub struct ProposedPlan {
 pub enum PlanReply {
   /// `allow_edits` sets a chat in [`Mode::Read`](crate::approval::Mode::Read) to `Write`. In any other mode it changes
   /// nothing.
-  Start { allow_edits: bool },
-  /// With what should be different.
-  SendBack(String),
+  Start {
+    allow_edits: bool,
+  },
+  SendBack {
+    different: String,
+  },
 }
