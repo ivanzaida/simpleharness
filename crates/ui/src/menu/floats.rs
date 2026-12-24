@@ -3,14 +3,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Placement};
-use lurq::app::events::{KeyboardEvent, MouseEvent};
+use lurq::app::events::{KeyboardEvent, MouseButton, MouseEvent};
 use lurq::components::{Column, Popup};
 use lurq::core::{ElementRef, RectObserver, Signal};
 use lurq::layout::Alignment;
-use lurq::node::{Element, HitTestBehavior};
+use lurq::node::{Element, FocusGroup, HitTestBehavior};
 use lurq::ui::{self, MenuEntry, MenuPart, SubmenuOpen};
 
-use super::{DIVIDER, Does, Handle, KEYED, Menu, Offset, Part, WIDE};
+use super::{DIVIDER, Does, Handle, KEYED, Menu, Offset, Part, STILL, WIDE};
 use crate::keys::{Keys, SignalId};
 use crate::menu::Line;
 use crate::signals::set;
@@ -88,7 +88,12 @@ impl Component for Floats {
       .ref_element(lock(&self.content).clone())
       .on_mouse_down({
         let handle = handle.clone();
-        move |event: MouseEvent| handle.keys.pressed(&event, &handle.and_around())
+        move |event: MouseEvent| {
+          handle.keys.pressed(&event, &handle.and_around());
+          if event.button == MouseButton::Left {
+            set(&handle.is_typed_in, false);
+          }
+        }
       })
       .on_key_down({
         let (back, keys) = (menu.back.clone(), self.keys.clone());
@@ -181,8 +186,10 @@ impl Menu {
       return drawn;
     }
     let is_keyed = self.keys.is_some();
+    // Unless a search keeps it, lurq moves the focus with the pointer, out of a field as well.
+    let is_still = self.handle.is_typed_in.get() && !is_keyed;
     let line = |entry: MenuEntry| match entry {
-      MenuEntry::Item(item) => MenuEntry::Item(item.state(KEYED, is_keyed)),
+      MenuEntry::Item(item) => MenuEntry::Item(item.state(KEYED, is_keyed).state(STILL, is_still)),
       entry => entry,
     };
     let parts = with_lines(self.parts);
@@ -203,10 +210,14 @@ impl Menu {
         Part::Stays(entry) | Part::Entry(entry) => match entry {
           MenuEntry::Element(element) => {
             elements += 1;
-            let held = Column::new()
+            let mut held = Column::new()
               .align_items(Alignment::Stretch)
               .ref_element(measured.at(elements - 1))
               .child(element);
+            if is_still {
+              // The pointer never takes the focus into such a group from outside of it.
+              held = held.focus_group(FocusGroup::none().follow_pointer(true));
+            }
             MenuEntry::Element(held.into())
           }
           entry => {

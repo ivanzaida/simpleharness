@@ -12,9 +12,9 @@ use lurq::node::Element;
 use lurq::ui::{Button, MenuEntry, MenuItem, MenuKeys};
 
 pub use self::field::Search;
-use self::line::MORE;
-pub(crate) use self::line::{CHOICE, HELPS, KEYED, TOLD, draw_line, told};
+pub(crate) use self::line::{CHOICE, HELPS, KEYED, TOLD, TYPED, draw_line, told};
 pub use self::line::{Line, QUIET, TROUBLE};
+use self::line::{MORE, STILL};
 use crate::controls::{icon_button, symbol};
 use crate::keys::{Covering, Keys, SignalId};
 use crate::rows::{cut, meant};
@@ -29,6 +29,7 @@ pub const WIDE: f32 = 320.0;
 #[derive(Clone)]
 pub struct Handle {
   open: Signal<bool>,
+  pub(crate) is_typed_in: Signal<bool>,
   button: ElementRef,
   at: Signal<Option<(f32, f32)>>,
   keys: Keys,
@@ -48,6 +49,7 @@ impl Handle {
     let covers = keys.covers(open.clone());
     Self {
       open,
+      is_typed_in: Signal::new(false),
       button: ElementRef::new(),
       at: Signal::new(None),
       keys,
