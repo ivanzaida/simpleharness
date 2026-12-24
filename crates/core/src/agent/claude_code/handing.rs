@@ -20,7 +20,7 @@ const AHEAD: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
 struct Calls {
-  /// Those that Claude Code has told of. It can make them one after the other.
+  /// Claude Code tells of all that a step has, and can make them one after the other.
   open: HashSet<String>,
   /// Its lines can come after our answer.
   over: HashSet<String>,

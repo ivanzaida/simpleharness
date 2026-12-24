@@ -8,6 +8,7 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use rusqlite::Connection;
 use serde_json::Value;
+use simpleharness_core::agent::search::{Found, Hit, Query, SearchError};
 use simpleharness_core::agent::{self, Agent, AgentError, Ran, Steps, Turn};
 use simpleharness_core::browser::{Browser, Options};
 use simpleharness_core::conversation::{Chat, Chats, Watch};
@@ -18,10 +19,11 @@ use simpleharness_core::store::Store;
 use simpleharness_core::tasks::Outputs;
 use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::log::Record;
-use simpleharness_core::tools::web_search::Engine;
+use simpleharness_core::tools::web_search::WebSearch;
 use simpleharness_core::tools::{ToolAnswer, ToolCall};
 use simpleharness_core::work::limits::Limits;
 use simpleharness_core::work::room::{Agents, Parts, Room};
+use simpleharness_core::work::searching::Searching;
 use simpleharness_core::work::usage::{NOT_TWICE_WITHIN, Usage};
 use simpleharness_link::approval::{Approval, Decision, Offer};
 use simpleharness_link::chat::{ChatId, Message, Next, Question, Reply, Waiting, What};
@@ -182,6 +184,20 @@ impl Agent for Player {
     Box::pin(async { work.await.map(|()| Ran::default()) })
   }
 
+  fn search<'a>(&'a self, query: &'a Query) -> BoxFuture<'a, Result<Found, SearchError>> {
+    let hit = Hit {
+      title: format!("{} for {}", query.words, self.account),
+      address: "https://ferries.example/".into(),
+      piece: String::new(),
+    };
+    Box::pin(async {
+      Ok(Found {
+        hits: vec![hit],
+        said: String::new(),
+      })
+    })
+  }
+
   fn tool_name(&self, tool: &str) -> String {
     match &*self.account {
       CLAUDE => format!("mcp__harness__{tool}"),
@@ -226,23 +242,19 @@ impl Office {
       program: Some(path("no browser.exe")),
       ..Options::default()
     };
-    let engine = Engine {
-      name: "The engine of the test".into(),
-      address: "http://127.0.0.1:9/search".parse().unwrap(),
-      asks_first: None,
-      nothing: Vec::new(),
-    };
+    let limits = Arc::new(Limits::open(store.clone(), settings.clone()).await.unwrap());
+    let usage = Usage::open(store.clone(), settings.clone(), agents.clone(), NOT_TWICE_WITHIN);
+    let usage = Arc::new(usage.await.unwrap());
+    let searching = Searching::new(settings.clone(), agents.clone(), limits.clone(), usage.clone());
     let parts = Parts {
-      limits: Limits::open(store.clone(), settings.clone()).await.unwrap(),
-      usage: Usage::open(store.clone(), settings.clone(), agents.clone(), NOT_TWICE_WITHIN)
-        .await
-        .unwrap(),
+      limits,
+      usage,
       chats: Arc::new(Chats::open(store).await.unwrap()),
       settings,
       agents,
       servers: Arc::new(Servers::new(keys.clone())),
       browser: Browser::with(options),
-      engine,
+      search: Arc::new(WebSearch::new(Arc::new(searching))),
       data: folder.path().join("data"),
       logs: path("logs"),
       home: Some(path("home")),

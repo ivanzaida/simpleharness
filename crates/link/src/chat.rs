@@ -62,7 +62,6 @@ pub struct Message {
   pub images: Vec<Image>,
 }
 
-/// A message that no agent has yet.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Waiting {
   /// Never given twice in a chat, and no entry has it either.

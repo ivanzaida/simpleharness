@@ -16,7 +16,7 @@ use simpleharness_core::tools::ToolDefinition;
 use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::log::ToolLog;
 use simpleharness_core::work::room::{Agents, OfSettings, Room};
-use simpleharness_link::approval::{Need, Offer};
+use simpleharness_link::approval::{Decision, Need, Offer};
 use simpleharness_link::chat::{Now, Question, Reply, What};
 use simpleharness_link::messages::With;
 use simpleharness_link::question::{Picked, Who};
@@ -64,7 +64,7 @@ fn helped(seen: &[What]) -> Vec<Helped> {
   news.collect()
 }
 
-/// Of a browser there is none here, and that is what the two tools for the web say.
+/// Of a browser there is none here, and that is what `web_fetch` says.
 #[tokio::test]
 async fn room_has_every_tool() {
   let office = Office::new(&[("app/a.txt", "one\n"), ("app/.agents/skills/greet/SKILL.md", SKILL)]).await;
@@ -118,16 +118,13 @@ async fn room_has_every_tool() {
       ),
       ("find_tools", json!({"query": "note 7"}), "notes__note_7"),
       ("call_tool", json!({"name": "notes__note_7", "arguments": {}}), "note_7"),
+      ("web_search", json!({"query": "ferries"}), "ferries for claude-code"),
     ] {
       let said = succeeds(stage.uses(tool, arguments).await);
       assert!(said.contains(answer), "{tool}: {said}");
     }
-    for (tool, arguments) in [
-      ("web_search", json!({"query": "ferries"})),
-      ("web_fetch", json!({"url": "https://example.com/"})),
-    ] {
-      refused(stage.uses(tool, arguments).await, "There is no browser");
-    }
+    let page = json!({"url": "https://example.com/"});
+    refused(stage.uses("web_fetch", page).await, "There is no browser");
   };
   office.cast.plays(CLAUDE, scene(play));
 
@@ -1289,4 +1286,53 @@ async fn room_works_with_the_account_as_it_is_set() {
     refusal.told.sentence,
     "The key of Local, Main, is no longer there or is damaged. Type it in again."
   );
+}
+
+#[tokio::test]
+async fn room_searches_the_web_with_the_account_of_whoever_asks() {
+  let office = Office::new(&[]).await;
+  let room = office.room(Mode::Write).await;
+  let mut screen = Screen::of(&room);
+  let searches = || {
+    scene(async |stage: Stage| {
+      stage.step(Step::Session("a session".into())).await;
+      let answer = stage.uses("web_search", json!({"query": "ferries"})).await;
+      stage.step(Step::Text(succeeds(answer))).await;
+    })
+  };
+  let mut asked = async |room: &Room, plays: Vec<(&str, Scene)>, account: &str, name: &str| {
+    for (account, scene) in plays {
+      office.cast.plays(account, scene);
+    }
+    room
+      .say(message("Go."), &with(account), None, &CancellationToken::new())
+      .await
+      .unwrap();
+    let (number, approval) = screen.approval().await;
+    let expected = Need::Search {
+      query: "ferries".into(),
+      with: Some(name.into()),
+    };
+    assert_eq!(approval.needs, [expected]);
+    let yes = Decision::Allow { offer: None };
+    room.chat().answer(number, Reply::Decision(yes)).unwrap();
+    format!("{:?}", screen.done().await)
+  };
+  let hands_on = scene(async |stage: Stage| {
+    let task = json!({"agent": "Claude Code", "task": "Search."});
+    succeeds(stage.uses("delegate", task).await);
+  });
+  for (plays, account, name, does_it) in [
+    (vec![(CLAUDE, searches())], CLAUDE, "Claude Code, Main", CLAUDE),
+    (vec![(CODEX, searches())], CODEX, "Codex, Main", CODEX),
+    (
+      vec![(CODEX, hands_on), (CLAUDE, searches())],
+      CODEX,
+      "Claude Code, Main",
+      CLAUDE,
+    ),
+  ] {
+    let seen = asked(&room, plays, account, name).await;
+    assert!(seen.contains(&format!("ferries for {does_it}")), "{seen}");
+  }
 }

@@ -32,8 +32,7 @@ struct Single {
   in_vain: bool,
   running: usize,
   is_held: bool,
-  /// How many programs of this turn are over.
-  over: u32,
+  programs_over: u32,
 }
 
 struct Unknown {
@@ -89,12 +88,12 @@ impl Calls {
   }
 
   /// `false` if the program that has made the call is no more. Its connection can be there a moment longer.
-  async fn may_begin(&self, over: u32) -> bool {
+  async fn may_begin(&self, programs_over: u32) -> bool {
     loop {
       let let_go = self.let_go.notified();
       {
         let mut single = self.single();
-        if single.over != over {
+        if single.programs_over != programs_over {
           return false;
         }
         if !single.is_held {
@@ -117,7 +116,7 @@ impl Calls {
       None => single.calls.push(Unknown { call: call.clone(), id }),
     }
     let patience = if single.in_vain { GLANCE } else { self.line_wait };
-    (known, patience, single.over)
+    (known, patience, single.programs_over)
   }
 
   fn single(&self) -> MutexGuard<'_, Single> {
@@ -133,7 +132,7 @@ impl Toolbox for Calls {
   fn call<'a>(&'a self, agent: &'a str, mut call: ToolCall) -> BoxFuture<'a, ToolAnswer> {
     Box::pin(async move {
       // Kept until the call is over: a line that comes too late is still that of this one, and not of the next.
-      let (mut id, patience, over) = self.id_of(&call);
+      let (mut id, patience, programs_over) = self.id_of(&call);
       match timeout(patience, &mut id).await {
         Ok(Ok(id)) => call.id = id,
         Ok(Err(_)) => {}
@@ -142,7 +141,7 @@ impl Toolbox for Calls {
           self.single().in_vain = true;
         }
       }
-      if !self.may_begin(over).await {
+      if !self.may_begin(programs_over).await {
         return ToolAnswer::failed("This call was given up before it began.");
       }
       let _runs = Runs(self);
@@ -157,7 +156,7 @@ impl Held<'_> {
   /// What the program that is over has called is never done.
   pub fn forget_all(&self) {
     let mut single = self.0.single();
-    single.over += 1;
+    single.programs_over += 1;
     single.lines.clear();
     single.calls.clear();
   }

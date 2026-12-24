@@ -372,6 +372,8 @@ mod tests {
         arguments: &Value::Null,
         workspace: &workspace,
         known: &|_| known.map(str::to_owned),
+        account: None,
+        given_up: &tokio_util::sync::CancellationToken::new(),
       };
       Text::open_if_there(&call, place)
     };

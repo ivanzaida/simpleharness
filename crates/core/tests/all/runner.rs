@@ -23,13 +23,13 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use simpleharness_core::browser;
 use simpleharness_core::keys::Keys;
-use simpleharness_core::tools::web_search::Engine;
 use simpleharness_core::work::room::{Agents, OfSettings};
 use simpleharness_core::work::usage::NOT_TWICE_WITHIN;
 use simpleharness_core::work::{Means, program};
 
 use crate::support::keys::MemoryKeys;
 use crate::support::model::Say;
+use crate::support::searchers::Stage;
 
 fn means(agents: Arc<dyn Agents>) -> Means {
   means_with(agents, Arc::new(MemoryKeys::default()))
@@ -44,7 +44,8 @@ fn means_with(agents: Arc<dyn Agents>, keys: Arc<dyn Keys>) -> Means {
       program: Some("no-browser-in-this-test".into()),
       ..browser::Options::default()
     },
-    engine: Engine::google(),
+    // The accounts in the settings of these tests are those of the person.
+    searchers: Some(Stage::that_finds("https://ferries.example/")),
     usage_not_twice_within: NOT_TWICE_WITHIN,
   }
 }

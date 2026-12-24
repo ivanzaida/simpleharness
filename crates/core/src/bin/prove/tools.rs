@@ -16,14 +16,14 @@ use super::window::{Source, Trouble, Window};
 use super::{Proof, fake, sample, show};
 use person::Person;
 use site::Site;
-use task::{ALSO_OFFERED, COUNT_OFFERED, SERVER, SHELF_FOUND, Task, Words};
+use task::{ALSO_OFFERED, COUNT_OFFERED, SEARCH, SERVER, SHELF_FOUND, Task, Words};
 
 mod person;
 mod site;
 mod task;
 mod verdict;
 
-pub async fn prove(trial: &Trial, agent: &Actor, google: bool, source: &Source) -> Result<Proof, Trouble> {
+pub async fn prove(trial: &Trial, agent: &Actor, searches: bool, source: &Source) -> Result<Proof, Trouble> {
   let project = trial.project();
   let words = Words::new()?;
   let site = Site::open(&words).await?;
@@ -35,8 +35,8 @@ pub async fn prove(trial: &Trial, agent: &Actor, google: bool, source: &Source) 
   task.write(&project)?;
   let before = files(&project)?;
   let mut instead = StandIns::default();
-  if !google {
-    instead.engine = Some(site.engine());
+  if !searches {
+    instead.search = Some(SEARCH.into());
   }
   let model = match source {
     Source::Scripted => Some(Model::start(task.script(agent.who)).await),

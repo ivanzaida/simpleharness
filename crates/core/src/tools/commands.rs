@@ -580,6 +580,8 @@ mod tests {
         arguments: &arguments,
         workspace: &workspace,
         known: &|_| None,
+        account: None,
+        given_up: &tokio_util::sync::CancellationToken::new(),
       };
       tool.plan(&call).map(|plan| plan.needs)
     };
