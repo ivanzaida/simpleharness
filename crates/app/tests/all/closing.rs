@@ -336,7 +336,7 @@ fn closing_line_says_why_the_runner_does_not_start() {
   draft.set("Do the tests also cover an empty file?".to_owned());
   goes(&stage, &mut screen, Reach::Fails(MISSING.to_owned()));
   screen.awaits(NOT_STARTED);
-  assert!(screen.shows(MISSING));
+  assert!(screen.shows(&format!("{NOT_STARTED}\n{MISSING}")));
 
   let to_the_box = screen.desk.places.message_box().get_untracked();
   stage.reach(Reach::Waits);
@@ -391,7 +391,7 @@ fn closing_page_says_that_the_runner_starts_and_why_it_does_not() {
   );
   stage.reach(Reach::Fails(denied.clone()));
   screen.awaits(NOT_STARTED);
-  assert!(screen.shows(&denied) && !screen.shows(STARTS));
+  assert!(screen.shows(&format!("{NOT_STARTED}\n{denied}")) && !screen.shows(STARTS));
 
   stage.reach(Reach::Works);
   screen.click("runner-try-again");
