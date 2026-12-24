@@ -515,13 +515,15 @@ pub enum Opening {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NotDone {
   pub refusal: Refusal,
-  /// Another chat than the one that says it.
-  pub about: Option<Arc<Shown>>,
+  pub of_another: Option<Arc<Shown>>,
 }
 
 impl From<Refusal> for NotDone {
   fn from(refusal: Refusal) -> Self {
-    Self { refusal, about: None }
+    Self {
+      refusal,
+      of_another: None,
+    }
   }
 }
 

@@ -189,7 +189,7 @@ impl Elsewhere {
     };
     known.shown().get_untracked().refused.set(Some(NotDone {
       refusal,
-      about: Some(shown),
+      of_another: Some(shown),
     }));
   }
 }
