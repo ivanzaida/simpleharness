@@ -23,7 +23,7 @@ use crate::settings::{Settings, SettingsError, SettingsStore};
 use crate::tasks::{Outputs, Tasks};
 use crate::tools::delegate::Delegate;
 use crate::tools::tool::{Shelf, Tool};
-use crate::tools::web_search::Engine;
+use crate::tools::web_search::WebSearch;
 use crate::tools::{Door, Toolbox};
 use crate::work::limits::Limits;
 use crate::work::usage::Usage;
@@ -65,11 +65,12 @@ pub struct Parts {
   pub chats: Arc<Chats>,
   pub settings: Arc<SettingsStore>,
   pub agents: Arc<dyn Agents>,
-  pub limits: Limits,
-  pub usage: Usage,
+  pub limits: Arc<Limits>,
+  pub usage: Arc<Usage>,
   pub servers: Arc<Servers>,
   pub browser: Arc<Browser>,
-  pub engine: Engine,
+  /// One for all rooms, for its searches wait for each other.
+  pub search: Arc<WebSearch>,
   pub data: PathBuf,
   pub logs: PathBuf,
   pub home: Option<PathBuf>,
@@ -312,12 +313,12 @@ impl Room {
     Ok(Answerer {
       agent,
       name,
+      tools: Arc::new(self.door.used_by(&account)),
       account,
       model,
       effort,
       instructions,
       workspace: self.kit.project.clone().into(),
-      tools: self.door.clone(),
     })
   }
 

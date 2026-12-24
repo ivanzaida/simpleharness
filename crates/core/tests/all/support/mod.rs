@@ -7,6 +7,7 @@ pub mod mcp;
 pub mod model;
 pub mod program;
 pub mod project;
+pub mod searchers;
 pub mod share;
 
 use std::env;

@@ -10,6 +10,7 @@ use tokio::time::sleep;
 use tokio_util::task::AbortOnDropHandle;
 
 use super::remembered;
+use crate::agent::search::{Found, Query, SearchError};
 use crate::agent::{Agent, AgentError, Model, Ran, Source, Standing, Steps, Turn};
 use crate::event::since_1970;
 use crate::settings::SettingsStore;
@@ -263,6 +264,21 @@ impl Agent for Watched {
       // Nobody says whether it is the same person as before. If it is, the next turn meets the limit again.
       self.list.renew(&self.account);
       Ok(())
+    })
+  }
+
+  fn search<'a>(&'a self, query: &'a Query) -> BoxFuture<'a, Result<Found, SearchError>> {
+    Box::pin(async move {
+      let begun = Instant::now();
+      let found = self.agent.search(query).await;
+      match &found {
+        Ok(_) => self
+          .list
+          .went_well(&self.account, begun, |noted| noted.is_disproved_by(&Ran::default())),
+        Err(SearchError::Unable(error)) => self.failed(error, begun),
+        Err(SearchError::Failed(_)) => {}
+      }
+      found
     })
   }
 

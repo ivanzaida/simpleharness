@@ -23,7 +23,7 @@ pub struct Record {
   line: Vec<u8>,
   pub spent: Tokens,
   pub context: Option<u64>,
-  /// How many calls of this turn the model has an answer to. The calls of a script count as one.
+  /// The calls of a script count as one.
   pub answers: u64,
   open: HashSet<String>,
   /// Whether `spent` has the request that the last of the open calls came with.

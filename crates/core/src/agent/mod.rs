@@ -19,10 +19,12 @@ use crate::process::ProcessError;
 use crate::secret::Secret;
 use crate::server::ToolServer;
 use crate::tools::{Image, Toolbox};
+use search::{Found, Query, SearchError};
 
 pub(crate) mod chat;
 mod claude_code;
 mod codex;
+pub mod search;
 mod turns;
 mod usage;
 
@@ -63,6 +65,11 @@ pub trait Agent: Send + Sync + 'static {
   /// Dropping the future cancels it.
   fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
     Box::pin(async { Err(AgentError::Failed(told!("agent.has_no_sign_in"))) })
+  }
+
+  /// Dropping the future stops it, like a turn.
+  fn search<'a>(&'a self, _: &'a Query) -> BoxFuture<'a, Result<Found, SearchError>> {
+    Box::pin(async { Err(AgentError::Failed(told!("agent.cannot_search")).into()) })
   }
 
   /// Not needed where the model calls our own names rightly, as that of Codex does.
@@ -232,7 +239,6 @@ pub struct UsedUpModel {
   pub ran_as: Option<String>,
 }
 
-/// What a person has written while the agent works.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Meanwhile {
   pub number: u64,
@@ -243,7 +249,6 @@ pub struct Meanwhile {
 pub trait Letters: Send + Sync + 'static {
   fn is_empty(&self) -> bool;
 
-  /// Those that it has not given yet.
   fn give(&self) -> BoxFuture<'_, Vec<Meanwhile>>;
 }
 

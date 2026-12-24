@@ -26,6 +26,7 @@ mod calls;
 mod going_on;
 mod meanwhile;
 pub mod played;
+mod search;
 mod usage;
 
 const TWO_CALLS: &str = include_str!("recordings/codex-0.164.0-two-calls.jsonl");

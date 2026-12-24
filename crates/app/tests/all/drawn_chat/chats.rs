@@ -284,7 +284,10 @@ pub fn asks_for_a_search() -> Conversation {
     "How do other programs treat a blank line?",
     "I’ll look for what the usual CSV readers do.",
     call("web_search", json!({ "query": query })),
-    Need::Search { query },
+    Need::Search {
+      query,
+      with: Some("Codex, Work".to_owned()),
+    },
     vec![Offer::Tool("web_search".to_owned())],
   )
 }

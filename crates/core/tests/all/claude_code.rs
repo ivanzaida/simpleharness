@@ -31,6 +31,7 @@ use tokio_util::sync::CancellationToken;
 
 mod meanwhile;
 pub mod played;
+mod search;
 mod usage;
 
 const TWO_TOOLS: &str = include_str!("recordings/claude-2.1.312-two-tools.jsonl");
