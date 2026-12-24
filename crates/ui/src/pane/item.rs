@@ -27,7 +27,7 @@ pub enum Room {
 pub trait Item: Clone + PartialEq + Send + Sync + 'static {
   type Key: Clone + PartialEq + Display + Send + Sync + 'static;
 
-  const CAN_BE_STOPPED: bool;
+  const CAN_BE_STOPPED: bool = false;
 
   fn key(&self) -> Self::Key;
 
@@ -93,8 +93,6 @@ pub struct Task {
 
 impl Item for File {
   type Key = Arc<str>;
-
-  const CAN_BE_STOPPED: bool = false;
 
   fn key(&self) -> Arc<str> {
     self.path.clone()
