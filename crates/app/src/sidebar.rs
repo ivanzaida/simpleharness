@@ -37,6 +37,7 @@ pub struct Sidebar {
   stands: Memo<Stands>,
   is_new_chat: Memo<bool>,
   new_chat: ElementRef,
+  onward: Onward,
   on_press: Arc<dyn Fn(Pressed) + Send + Sync>,
 }
 
@@ -70,9 +71,9 @@ impl Component for Sidebar {
     });
     let here = Here::follow(ctx, &desk, &files, &is_archive);
     let new_chat = ElementRef::new();
-    let onward = Onward::follow(ctx, &desk, &files, &here, &is_archive, &new_chat);
+    let onward = Onward::new(ctx, &desk, &files, &here, &is_archive, &new_chat);
     ctx.provide(here);
-    ctx.provide(onward);
+    ctx.provide(onward.clone());
     let stands = {
       let (known, is_archive) = (desk.known.clone(), is_archive.clone());
       ctx.memo(move || {
@@ -136,6 +137,7 @@ impl Component for Sidebar {
       stands,
       is_new_chat,
       new_chat,
+      onward,
       on_press,
     }
   }
@@ -172,5 +174,9 @@ impl Component for Sidebar {
       .item(choice("sidebar.chats", "sidebar-show-chats", false))
       .item(choice("sidebar.archived_chats", "sidebar-show-archived", true));
     Column::new().size(WIDTH, ALL).child(shown).child(filter)
+  }
+
+  fn after_layout(&self) {
+    self.onward.after_layout();
   }
 }
