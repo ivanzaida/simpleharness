@@ -6,6 +6,7 @@ use simpleharness_link::messages::Ask;
 
 use crate::support::scene::CSV;
 use crate::support::stage::Stage;
+use crate::support::words;
 
 #[derive(Clone, Default)]
 struct Pressed(Arc<Mutex<Vec<String>>>);
@@ -39,7 +40,7 @@ impl States {
     let noted = Arc::new(Mutex::new(Vec::new()));
     let (errand, notes) = (errand.clone(), noted.clone());
     let watching = Effect::new(move || {
-      let refused = errand.refused().map(|refusal| refusal.told.sentence);
+      let refused = errand.refused().map(|refusal| words().told(&refusal.told).to_string());
       notes.lock().unwrap().push((errand.is_busy(), refused));
     });
     Self {

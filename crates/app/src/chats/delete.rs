@@ -12,7 +12,7 @@ use simpleharness_ui::controls::{main, quiet};
 use simpleharness_ui::dialog::{buttons, question, refused, says};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::rows::{Entry, card, row};
-use simpleharness_ui::words;
+use simpleharness_ui::words::split_path;
 
 use super::menu::{Elsewhere, busy, listed};
 use crate::closing::with_state;
@@ -77,8 +77,10 @@ impl Component for DeleteChat {
         words.t_count("search.delete.command_stops", commands)
       }
     };
-    let chat_row = shown.as_deref().map(|shown| card().child(self.row(shown, busy)));
-    let is_refused = self.errand.refused().map(|refusal| refused(&refusal.told.sentence));
+    let chat_row = shown
+      .as_deref()
+      .map(|shown| card().child(self.row(&words, shown, busy)));
+    let is_refused = self.errand.refused().map(|refusal| refused(&words.told(&refusal.told)));
     let delete = quiet(&words.t("common.delete"))
       .id("delete")
       .loading(is_deleting)
@@ -101,13 +103,13 @@ impl Component for DeleteChat {
 }
 
 impl DeleteChat {
-  fn row(&self, shown: &Shown, busy: Option<Busy>) -> Entry {
+  fn row(&self, words: &Words, shown: &Shown, busy: Option<Busy>) -> Entry {
     let chat = &shown.chat;
-    let project = written_out(words::split_path(&chat.project).0);
-    let row = row(words::chat_name(chat)).detail(project);
+    let project = written_out(split_path(&chat.project).0);
+    let row = row(&words.chat_name(chat)).detail(project);
     match busy {
-      Some(busy) => with_state(row, busy),
-      None => row.note(words::ago(chat.changed, self.desk.clock.by_the_minute())),
+      Some(busy) => with_state(row, busy, words),
+      None => row.note(&*words.ago(chat.changed, self.desk.clock.by_the_minute())),
     }
   }
 

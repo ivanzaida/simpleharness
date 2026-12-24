@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use self::lists::{LOOK_LIKE_TEXTS, OF_TASKS_NOT_YET_MERGED, STILL_WITH_TEXTS};
+use self::lists::LOOK_LIKE_TEXTS;
 use self::source::{Found, Key};
 use super::{COUNT, ENGLISH, Part, Texts, form, parts, places};
 
@@ -15,7 +15,6 @@ pub type Files = BTreeMap<String, String>;
 
 #[derive(Default)]
 pub struct Crate {
-  pub name: String,
   pub texts_by_language: BTreeMap<String, Files>,
   pub english_of_others: Files,
   pub code_by_path: Files,
@@ -31,7 +30,6 @@ impl Crate {
     let languages = entries(&folder.join(name).join("i18n"));
     let of_language = |language: String| (language.clone(), jsons(folder, name, &language));
     let read = Self {
-      name: name.to_owned(),
       texts_by_language: languages.map(of_language).collect(),
       english_of_others: match name {
         "ui" => Files::new(),
@@ -81,19 +79,13 @@ impl Crate {
     for source in self.code_of_others_by_path.values() {
       used.extend(Found::in_source(source, &files).keys.iter().map(|key| key.key));
     }
-    // A word that several need is there before the first of them, or each would add it by itself.
-    let can_wait = |key: &str| key.starts_with("common.");
-    let unused = own.keys().filter(|key| !used.contains(key.as_str()) && !can_wait(key));
+    let unused = own.keys().filter(|key| !used.contains(key.as_str()));
     faults.extend(unused.map(|key| format!("nobody uses the text `{key}`")));
     let twice = own.keys().filter(|key| borrowed.contains_key(*key));
     faults.extend(twice.map(|key| format!("`ui` has a text `{key}` as well")));
     for (language, texts) in &self.texts_by_language {
       faults.extend(in_language(language, &known(texts), &own));
     }
-    let gone = STILL_WITH_TEXTS
-      .iter()
-      .filter(|file| file.starts_with(&format!("{}/", self.name)) && !self.code_by_path.contains_key(**file));
-    faults.extend(gone.map(|file| no_longer(file)));
     faults
   }
 }
@@ -198,32 +190,13 @@ impl Key<'_> {
   }
 }
 
-fn no_longer(file: &str) -> String {
-  format!("{file} has no text for a person any more and leaves the list `STILL_WITH_TEXTS`")
-}
-
 fn in_the_code(file: &str, texts: &[(usize, &str)]) -> Vec<String> {
   let for_nobody = LOOK_LIKE_TEXTS.iter().filter(|(other, _)| *other == file);
   let for_nobody: Vec<&str> = for_nobody.flat_map(|(_, texts)| *texts).copied().collect();
-  let mut texts = texts.iter().filter(|(_, text)| !for_nobody.contains(text)).peekable();
-  if STILL_WITH_TEXTS.contains(&file) {
-    return match texts.peek() {
-      Some(_) => Vec::new(),
-      None => vec![no_longer(file)],
-    };
-  }
-  let mut begun = OF_TASKS_NOT_YET_MERGED.iter().flat_map(|(_, files)| *files);
-  if begun.any(|begun| is_or_is_in(file, begun)) {
-    return Vec::new();
-  }
+  let texts = texts.iter().filter(|(_, text)| !for_nobody.contains(text));
   texts
     .map(|(line, text)| format!("{file}:{line}: “{text}” stands in the code and belongs into `i18n`"))
     .collect()
-}
-
-fn is_or_is_in(file: &str, listed: &str) -> bool {
-  let rest = file.strip_prefix(listed);
-  rest.is_some_and(|rest| ["", ".rs"].contains(&rest) || rest.starts_with('/'))
 }
 
 fn in_language(language: &str, texts: &BTreeMap<String, Text>, english: &BTreeMap<String, Text>) -> Vec<String> {

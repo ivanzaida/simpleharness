@@ -175,7 +175,7 @@ impl Component for Change {
         let file = written_out(split_path(&path).0);
         nothing(&Words::of(ctx).t_args("panes.as_it_was", [("file", &*file)]))
       }
-      Got::No(why) => nothing(&why),
+      Got::No(why) => nothing(&Words::of(ctx).told(&why)),
     }
   }
 }

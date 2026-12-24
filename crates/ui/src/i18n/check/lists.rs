@@ -1,30 +1,8 @@
-pub(super) const STILL_WITH_TEXTS: &[&str] = &[
-  "app/src/chat/answers.rs",
-  "app/src/chat/approval/words.rs",
-  "app/src/chat/end.rs",
-  "app/src/chat/end/again.rs",
-  "app/src/chat/picture.rs",
-  "app/src/chat/plan.rs",
-  "app/src/chat/step.rs",
-  "app/src/chat/step/helper.rs",
-  "app/src/chat/transcript.rs",
-  "app/src/chat/transcript/lines.rs",
-  "app/src/command_line.rs",
-  "app/src/known.rs",
-  "app/src/known/busy.rs",
-  "app/src/known/connection.rs",
-  "app/src/outside.rs",
-  "app/src/story/steps.rs",
-  "app/src/story/steps/explored.rs",
-  "app/src/story/steps/tested.rs",
-  "app/src/story/steps/words.rs",
-];
-
-/// Without `.rs` it is the file and all that is in the folder of the same name.
-pub(super) const OF_TASKS_NOT_YET_MERGED: &[(u8, &[&str])] = &[(52, &["ui/src/words"])];
-
 pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ("app/src/chat/approval.rs", &["approval"]),
+  ("app/src/chat/approval/words.rs", &["PowerShell"]),
+  ("app/src/chat/transcript.rs", &["{chat} waits"]),
+  ("app/src/chat/transcript/lines.rs", &["bottom", "lines"]),
   (
     "app/src/story/steps/words.rs",
     &["*** Delete File: ", "*** Update File: ", "*** Add File: "],

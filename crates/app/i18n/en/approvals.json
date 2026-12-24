@@ -1,1 +1,54 @@
-{}
+{
+  "a_text": "a text",
+  "among_them": "Among them {{file}}",
+  "and_close_input": "and then close its input",
+  "as_text": "as text",
+  "because": {
+    "git_folder": "git can run what is in {{folder}}",
+    "git_project": "git can run what is in the project",
+    "keys": "likely to hold keys",
+    "outside": "outside the workspace",
+    "runs": "other programs run or obey it",
+    "runs_from": "other programs run or obey what is in {{folder}}"
+  },
+  "close_input": "Close the input of {{command}}",
+  "cut": "a line is cut",
+  "delete": "Delete {{file}}",
+  "delete_files": {
+    "one": "Delete {{count}} file",
+    "other": "Delete {{count}} files"
+  },
+  "edit": "Edit {{file}}",
+  "edit_files": {
+    "one": "Edit {{count}} file",
+    "other": "Edit {{count}} files"
+  },
+  "in_folder": "in {{folder}}",
+  "list": "List {{file}}",
+  "list_resources": "List the resources of {{server}}",
+  "offer": {
+    "command": "Allow this command in this chat",
+    "file": "Allow this file in this chat",
+    "folder": "Trust this folder",
+    "not_sandboxed": "Commands aren’t sandboxed.",
+    "server": "Allow all of {{server}} in this chat",
+    "site": "Allow this site in this chat",
+    "tool": "Allow {{tool}} in this chat",
+    "web_searches": "Allow web searches in this chat"
+  },
+  "read": "Read {{file}}",
+  "read_from": "Read {{resource}} from {{server}}",
+  "run": "Run {{command}}",
+  "search": "Search {{file}}",
+  "search_web": "Search the web for {{query}}",
+  "sizes": "{{before}} before, {{after}} after",
+  "start": "Start {{command}} in the background",
+  "type": "Type {{text}} into {{command}}",
+  "use": "Use {{tool}}",
+  "with_shell": "with {{shell}}",
+  "write": "Write {{file}}",
+  "write_files": {
+    "one": "Write {{count}} file",
+    "other": "Write {{count}} files"
+  }
+}

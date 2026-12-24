@@ -10,7 +10,6 @@ use simpleharness_link::turn::FailureKind;
 use simpleharness_ui::accounts::{Help, Said};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::words::back;
 
 use crate::desk::Desk;
 use crate::known::{self, AtLimit, Known, Mend, SignInTo};
@@ -225,7 +224,7 @@ impl Stands {
 fn at_limit(limit: &AtLimit, plan: Option<&str>, clock: &Clock, words: &Words) -> Arc<str> {
   let back = limit
     .until
-    .map(|until| back(until, clock.by_the_minute(), &clock.zone()));
+    .map(|until| words.back(until, clock.by_the_minute(), &clock.zone()));
   match (plan, back.as_deref()) {
     (Some(plan), Some(back)) => words.t_args("agents.plan_at_limit_until", [("plan", plan), ("back", back)]),
     (Some(plan), None) => words.t_args("agents.plan_at_limit", [("plan", plan)]),

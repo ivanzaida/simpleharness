@@ -6,12 +6,13 @@ use lurq::node::Element;
 use lurq::ui::MenuItem;
 use simpleharness_link::approval::Mode;
 use simpleharness_ui::controls::{menu_button, tip};
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Line, Menu, WIDTH, choice, item, menu};
 use simpleharness_ui::rows::{badge, row};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{Shade, Space};
 use simpleharness_ui::under_box::{self, Opens, SettingsRow, mode_menu, project_menu, servers_menu};
-use simpleharness_ui::words;
+use simpleharness_ui::words::mode_symbol;
 
 use crate::pages::Page;
 use crate::show::{all, component};
@@ -120,10 +121,10 @@ fn projects(_: &mut Ctx, handle: &Handle) -> Menu {
     .item(item("Add project").icon("plus"))
 }
 
-fn modes(_: &mut Ctx, handle: &Handle) -> Menu {
-  let lines = MODES.map(|mode| {
-    choice(words::mode_symbol(mode), words::mode(mode), words::mode_says(mode)).checked(mode == Mode::Write)
-  });
+fn modes(ctx: &mut Ctx, handle: &Handle) -> Menu {
+  let words = Words::of(ctx);
+  let lines =
+    MODES.map(|mode| choice(mode_symbol(mode), &words.mode(mode), &words.mode_says(mode)).checked(mode == Mode::Write));
   mode_menu(handle, Opens::Below).items(lines)
 }
 
@@ -262,17 +263,17 @@ impl Component for Tried {
       .child(row)
       .child(holds(project, &format!("{id}-project"), projects))
       .child(holds(account, &format!("{id}-account"), accounts))
-      .child(holds(mode, &format!("{id}-mode"), self.modes()))
+      .child(holds(mode, &format!("{id}-mode"), self.modes(&Words::of(ctx))))
       .child(holds(tools, &format!("{id}-tools"), self.switches(&on)))
   }
 }
 
 impl Tried {
-  fn modes(&self) -> Vec<MenuItem> {
+  fn modes(&self, words: &Words) -> Vec<MenuItem> {
     let now = self.mode.get();
     let modes = MODES.map(|mode| {
       let chosen = self.mode.clone();
-      choice(words::mode_symbol(mode), words::mode(mode), words::mode_says(mode))
+      choice(mode_symbol(mode), &words.mode(mode), &words.mode_says(mode))
         .checked(mode == now)
         .on_select(move || set(&chosen, mode))
     });

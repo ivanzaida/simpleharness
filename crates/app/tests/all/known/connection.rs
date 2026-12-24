@@ -9,6 +9,7 @@ use url::Url;
 use super::{Writes, comes_back, connection, follow, hidden_window, is_there, open, opened, said};
 use crate::support::scene::{CSV, HEIC, NORTHWIND, ROUTES};
 use crate::support::stage::{Reach, Stage};
+use crate::support::words;
 
 const SECOND: Duration = Duration::from_secs(1);
 
@@ -197,10 +198,15 @@ fn known_is_gone_if_the_runner_cannot_be_started_and_tries_once_more_when_told()
   let stage = Stage::drawn();
   stage.reach(Reach::Fails("`runner.exe`: access is denied".to_owned()));
   let desk = stage.desk_of(hidden_window());
-  let gone = Connection::Gone {
-    why: "The runner, which does the work, can’t be started: runner.exe: access is denied".to_owned(),
+  stage.until("it is gone", || matches!(connection(&desk), Connection::Gone { .. }));
+  let gone = connection(&desk);
+  let Connection::Gone { why } = &gone else {
+    unreachable!()
   };
-  stage.until("it is gone", || connection(&desk) == gone);
+  assert_eq!(
+    &*words().told(why),
+    "The runner, which does the work, can’t be started: runner.exe: access is denied"
+  );
   desk.known.try_again();
   stage.until("it has been tried", || connection(&desk) == gone);
   stage.settle();

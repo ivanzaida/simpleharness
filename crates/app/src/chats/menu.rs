@@ -11,7 +11,6 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Menu, item, menu, trouble};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
-use simpleharness_ui::words::chat_name;
 
 use crate::desk::Desk;
 use crate::errand::Errand;
@@ -91,7 +90,7 @@ impl Component for ChatMenu {
         .id("chat-archive")
         .unavailable(&why)
     };
-    let refused = self.errand.refused().map(|refusal| trouble(&refusal.told.sentence));
+    let refused = self.errand.refused().map(|refusal| trouble(&words.told(&refusal.told)));
     let menu = menu
       .item(
         item(&words.t("common.rename"))
@@ -191,8 +190,12 @@ impl Elsewhere {
     let Some(shown) = known.chats().with_untracked(|chats| listed(chats, self.chat)) else {
       return;
     };
-    let about = [("chat", chat_name(&shown.chat)), ("why", &refusal.told.sentence)];
-    let told = Told::said(&*self.words.t_args("search.about_another_chat", about));
+    let words = &self.words;
+    let about = [
+      ("chat", words.chat_name(&shown.chat)),
+      ("why", words.told(&refusal.told)),
+    ];
+    let told = Told::said(&*words.t_args("search.about_another_chat", about));
     let refusal = Refusal { told, ..refusal };
     known.shown().get_untracked().refused.set(Some(refusal));
   }

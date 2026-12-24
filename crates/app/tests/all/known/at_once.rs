@@ -19,6 +19,7 @@ use simpleharness_link::runner::{Runner, RunnerError, Way};
 use simpleharness_link::serve::{Service, Window, serve_one};
 use simpleharness_link::settings::{Account, Change, NewAccount, Settings, deepseek};
 use simpleharness_ui::clock::Clock;
+use simpleharness_ui::i18n::Words;
 use tokio::runtime::{Builder, Handle};
 use tokio::task::yield_now;
 use url::Url;
@@ -154,7 +155,7 @@ impl Outside for Played {
     Box::pin(async { None })
   }
 
-  fn pictures(&self, _: &WindowHandle) -> BoxFuture<'static, Vec<DroppedFile>> {
+  fn pictures(&self, _: &Words, _: &WindowHandle) -> BoxFuture<'static, Vec<DroppedFile>> {
     Box::pin(async { Vec::new() })
   }
 

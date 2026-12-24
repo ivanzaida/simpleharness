@@ -12,12 +12,11 @@ use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Refusal};
 use simpleharness_ui::controls::Rename;
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::{signals, words};
+use simpleharness_ui::signals;
 
 use super::menu::{Elsewhere, listed};
 use crate::desk::Desk;
 use crate::errand::Errand;
-use crate::known::Known;
 use crate::place::{NamedAt, Places, Renaming};
 
 const IN_TITLE_BAR: f32 = 320.0;
@@ -68,10 +67,13 @@ impl Component for Naming {
       field: field.clone(),
       stand: Arc::default(),
     };
-    let elsewhere = Elsewhere::of(&desk, &Words::of(ctx), renaming.chat);
-    let name = name_of(&desk.known, renaming.chat).unwrap_or_default();
+    let words = Words::of(ctx);
+    let elsewhere = Elsewhere::of(&desk, &words, renaming.chat);
+    let shown = desk.known.chats().with_untracked(|chats| listed(chats, renaming.chat));
+    let name = shown.as_ref().map(|shown| words.chat_name(&shown.chat));
+    let title: Arc<str> = shown.map_or_else(Arc::default, |shown| shown.chat.title.as_str().into());
     let save: Arc<dyn Fn(String) + Send + Sync> = {
-      let (errand, end, before) = (errand.clone(), end.clone(), name.clone());
+      let (errand, end, before) = (errand.clone(), end.clone(), title);
       let elsewhere = elsewhere.clone();
       Arc::new(move |title| {
         end.forgets_the_refusal();
@@ -96,7 +98,7 @@ impl Component for Naming {
     };
     Self {
       errand,
-      name,
+      name: name.unwrap_or_default(),
       field,
       save,
       cancel,
@@ -110,10 +112,11 @@ impl Component for Naming {
       NamedAt::TitleBar => IN_TITLE_BAR,
       NamedAt::Sidebar => IN_SIDEBAR,
     };
-    let refused = self.errand.refused().map(|refusal| refusal.told.sentence.into());
+    let words = Words::of(ctx);
+    let refused = self.errand.refused().map(|refusal| words.told(&refusal.told));
     let rename = Rename {
       id: "chat-name".into(),
-      label: Words::of(ctx).t("search.name_of_the_chat"),
+      label: words.t("search.name_of_the_chat"),
       name: self.name.clone(),
       width,
       refused,
@@ -194,11 +197,6 @@ impl End {
   }
 }
 
-fn name_of(known: &Known, chat: ChatId) -> Option<Arc<str>> {
-  let shown = known.chats().with_untracked(|chats| listed(chats, chat))?;
-  Some(words::chat_name(&shown.chat).into())
-}
-
 /// The news of the new name come after the answer. Without them the old one would stand there once more for a moment. If the
 /// runner makes the old name of what was typed, there are none.
 fn renames(
@@ -211,7 +209,7 @@ fn renames(
   async move {
     known.ask(Ask::Rename { chat, title }).await?;
     let is_told = signals::until(known.chats(), move |chats| {
-      listed(chats, chat).is_none_or(|shown| words::chat_name(&shown.chat) != &*before)
+      listed(chats, chat).is_none_or(|shown| *shown.chat.title != *before)
     });
     tokio::select! {
       () = is_told => {}

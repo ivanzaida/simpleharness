@@ -52,7 +52,7 @@ impl Component for Refused {
     let words = Words::of(ctx);
     let refused = chat.refused.get().map(|refusal| NoticeProps {
       id: "refused-close",
-      says: refusal.told.sentence.into(),
+      says: words.told(&refusal.told),
       on_close: self.close.clone(),
     });
     let LeftOut(names) = chat.own(Key::Entry(0)).get();
