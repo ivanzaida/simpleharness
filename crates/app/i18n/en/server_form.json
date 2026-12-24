@@ -34,6 +34,7 @@
   "variables": "Environment variables",
   "wrong": {
     "empty_locked": "Type the value. Only an open one can be empty.",
+    "empty_secret": "Type the new secret, or take out the client ID and the scopes as well.",
     "forbidden": "{{site}} refused this value (403 Forbidden).",
     "gone": "Type it again: the value that was saved is gone.",
     "header_name": "The name of a header has only letters, digits and a few signs such as “-”, and no spaces.",

@@ -9,7 +9,7 @@ use simpleharness_link::told;
 use simpleharness_link::told::Told;
 
 use crate::support::screen::Screen;
-use crate::support::stage::{SIGN_IN_PAGE, Stage};
+use crate::support::stage::{Reach, SIGN_IN_PAGE, Stage};
 
 const TOKEN: &str = "a-token-that-is-no-key";
 const OTHER: &str = "one-more-of-these";
@@ -114,8 +114,20 @@ fn fails(stage: &Stage, server: &str, why: Told) {
   stage.change(|world| world.server(server, failed));
 }
 
-fn refused(header: &str) -> Told {
-  told!("server.refused_with_header", code = "401", header)
+/// As the runner says it of Sentry with the two headers that are drawn: it names all of them.
+fn unauthorized() -> Told {
+  refused(&["Authorization", "X-Sentry-Org"])
+}
+
+fn refused(headers: &[&str]) -> Told {
+  match headers {
+    &[header] => told!("server.refused_with_header", code = "401", header),
+    several => told!(
+      "server.refused_with_headers",
+      code = "401",
+      headers = several.join("`, `")
+    ),
+  }
 }
 
 fn asked(stage: &Stage) -> Vec<String> {
@@ -334,7 +346,17 @@ fn server_form_keeps_what_was_typed_when_the_server_runs_elsewhere() {
   assert_eq!(screen.value("name-header-1"), "Authorization");
   assert_eq!(screen.value("value-header-2"), "ferry-times");
   assert!(!screen.is_there("server-command"));
-  clicks(&mut screen, "server-runs-segment-2");
+  assert_eq!(screen.focus().as_deref(), Some("server-runs-segment"));
+  for (key, chosen, last) in [
+    ("Right", "server-runs-segment-2", "name-variable-2"),
+    ("Left", "server-runs-segment", "name-header-2"),
+    ("Right", "server-runs-segment-2", "name-variable-2"),
+  ] {
+    screen.key(key);
+    screen.settle();
+    assert!(screen.is_there(last));
+    assert_eq!(screen.focus().as_deref(), Some(chosen), "the headers and variables are not new");
+  }
   assert_eq!(screen.value("server-command"), "uvx mcp-grafana");
   assert_eq!(screen.value("value-variable-2"), "http://localhost:3000");
   clicks(&mut screen, "server-save");
@@ -497,7 +519,7 @@ fn server_form_wants_locked_values_again_after_a_move() {
 fn server_form_tries_again_with_the_server_that_is_there_already() {
   let stage = Stage::drawn();
   let mut screen = tries_sentry(&stage);
-  fails(&stage, "Sentry", refused("Authorization"));
+  fails(&stage, "Sentry", unauthorized());
   screen.awaits("mcp.sentry.dev refused this value (401 Unauthorized).");
   assert_eq!(says(&screen, "server-save"), "Try again");
   assert_eq!(screen.said(AUTHORIZATION, "a11y_invalid").as_deref(), Some("true"));
@@ -511,7 +533,7 @@ fn server_form_tries_again_with_the_server_that_is_there_already() {
     values(&sent(&stage))[0],
     pair("Authorization", &format!("typed {OTHER}"))
   );
-  fails(&stage, "Errors", refused("Authorization"));
+  fails(&stage, "Errors", unauthorized());
   screen.awaits("mcp.sentry.dev refused this value (401 Unauthorized).");
   clicks(&mut screen, "server-save");
   assert_eq!(asked(&stage).last().unwrap(), "change Errors to Errors");
@@ -554,7 +576,7 @@ fn server_form_removes_what_was_only_tried_however_it_is_closed() {
 
     let stage = Stage::drawn();
     let mut screen = tries_sentry(&stage);
-    fails(&stage, "Sentry", refused("Authorization"));
+    fails(&stage, "Sentry", unauthorized());
     screen.awaits("refused this value");
     closes(&mut screen);
     screen.settle();
@@ -582,7 +604,7 @@ fn server_form_removes_it_by_its_last_name() {
   for is_refused in [false, true] {
     let stage = Stage::drawn();
     let mut screen = tries_sentry(&stage);
-    fails(&stage, "Sentry", refused("Authorization"));
+    fails(&stage, "Sentry", unauthorized());
     screen.awaits("refused this value");
     types(&mut screen, "server-name", "Errors");
     let held = stage.holds(|ask| matches!(ask, Ask::Change(Change::ChangeServer { .. })));
@@ -639,7 +661,7 @@ fn server_form_takes_news_that_come_after_the_reply() {
   clicks(&mut screen, "server-save");
   screen.wait(5 * SECOND);
   assert_eq!(says(&screen, "server-save"), "Connecting");
-  fails(&stage, "Sentry", refused("Authorization"));
+  fails(&stage, "Sentry", unauthorized());
   news.go();
   screen.awaits("refused this value");
 
@@ -657,7 +679,7 @@ fn server_form_takes_news_that_come_after_the_reply() {
 fn server_form_takes_what_is_there_if_nothing_changes_for_a_second() {
   let stage = Stage::drawn();
   let mut screen = tries_sentry(&stage);
-  fails(&stage, "Sentry", refused("Authorization"));
+  fails(&stage, "Sentry", unauthorized());
   screen.awaits("refused this value");
   stage.answers(|ask| {
     let is_tried = matches!(ask, Ask::Change(Change::ChangeServer { .. }) | Ask::Reconnect(_));
@@ -713,76 +735,102 @@ fn server_form_stops_waiting_with_the_first_failure_and_closes_if_it_works_after
 
 #[test]
 fn server_form_says_at_which_field_a_server_on_the_web_has_failed() {
-  let said = |what: Told| told!("server.and_says", what, said = "`Authorization` is no header of mine.");
-  let forbidden = told!("server.refused_with_header", code = "403", header = "authorization");
-  let both = told!(
-    "server.refused_with_headers",
-    code = "401",
-    headers = "Authorization`, `X-Sentry-Org"
-  );
+  const KEY: (&str, &str, bool) = ("Authorization", TOKEN, true);
+  const ORG: (&str, &str, bool) = ("X-Sentry-Org", "ferry-times", false);
+  const TEAM: (&str, &str, bool) = ("X-Team", "timetables", false);
+  const GATEWAY: (&str, &str, bool) = ("X-Gateway-Key", OTHER, true);
   const UNAUTHORIZED: &str = "mcp.sentry.dev refused this value (401 Unauthorized).";
-  for (why, ids, says) in [
-    (refused("Authorization"), &[AUTHORIZATION][..], UNAUTHORIZED),
-    (said(refused("X-Sentry-Org")), &["value-header-2"], UNAUTHORIZED),
+  let said = |what: Told| told!("server.and_says", what, said = "`Authorization` is no header of mine.");
+  for (headers, why, ids, says) in [
+    (&[KEY][..], refused(&["Authorization"]), &[AUTHORIZATION][..], UNAUTHORIZED),
+    (&[KEY, ORG], unauthorized(), &[AUTHORIZATION], UNAUTHORIZED),
+    (&[KEY, ORG], said(unauthorized()), &[AUTHORIZATION], UNAUTHORIZED),
     (
-      forbidden,
+      &[GATEWAY, ("authorization", "Bearer 1", false)],
+      refused(&["X-Gateway-Key", "authorization"]),
+      &["value-header-2"],
+      UNAUTHORIZED,
+    ),
+    (
+      &[TEAM, GATEWAY],
+      refused(&["X-Team", "X-Gateway-Key"]),
+      &["value-header-2"],
+      UNAUTHORIZED,
+    ),
+    (
+      &[TEAM, ORG],
+      refused(&["X-Team", "X-Sentry-Org"]),
+      &["server-address"],
+      "The server refused the connection (HTTP 401). Check the headers X-Team, X-Sentry-Org.",
+    ),
+    (
+      &[KEY],
+      told!("server.refused_with_header", code = "403", header = "Authorization"),
       &[AUTHORIZATION],
       "mcp.sentry.dev refused this value (403 Forbidden).",
     ),
-    (both, &[AUTHORIZATION, "value-header-2"], UNAUTHORIZED),
     (
+      &[KEY, ORG],
       told!("server.header_needs", name = "X-Sentry-Org", needed = "SENTRY_ORG"),
       &["value-header-2"],
       "The header X-Sentry-Org needs the variable SENTRY_ORG, which is not set.",
     ),
     (
+      &[KEY, ORG],
       told!("server.header_gone", name = "Authorization"),
       &[AUTHORIZATION],
       "The locked value of the header Authorization is gone. Set it again.",
     ),
     (
+      &[KEY, ORG],
       told!("server.reserved_header", header = "x-sentry-org"),
       &["name-header-2"],
       "The header x-sentry-org belongs to MCP itself and cannot be set. Take it out.",
     ),
     (
+      &[KEY, ORG],
       told!("server.no_header_name", header = "X-Sentry-Org"),
       &["name-header-2"],
       "X-Sentry-Org cannot be the name of a header. Correct it.",
     ),
     (
+      &[KEY, ORG],
       told!("server.no_header_value", header = "Authorization"),
       &[AUTHORIZATION],
       "The value of the header Authorization has a character that no header can have. Set it again.",
     ),
     (
+      &[KEY, ORG],
       told!("server.nothing_there", code = "404"),
       &["server-address"],
       "The server has nothing at this address (HTTP 404). Check it.",
     ),
     (
+      &[KEY, ORG],
       said(told!("server.request_refused", code = "500")),
       &["server-address"],
       "The server refused the request (HTTP 500). It says: Authorization is no header of mine.",
     ),
     (
-      told!("server.refused_without_key", code = "401"),
+      &[],
+      told!("server.refused_without_key", code = "403"),
       &["server-address"],
-      "The server refused the connection (HTTP 401). It wants a sign-in or a key.",
-    ),
-    (
-      refused("X-Of-Nobody"),
-      &["server-address"],
-      "The server refused the connection (HTTP 401). Check the header X-Of-Nobody.",
+      "The server refused the connection (HTTP 403). It wants a sign-in or a key.",
     ),
   ] {
     let stage = Stage::drawn();
-    let mut screen = tries_sentry(&stage);
+    let mut screen = opens(&stage, None);
+    types(&mut screen, "server-name", "Sentry");
+    types(&mut screen, "server-address", SITE);
+    for (at, (name, value, is_locked)) in headers.iter().enumerate() {
+      adds(&mut screen, &format!("header-{}", at + 1), name, value, *is_locked);
+    }
+    clicks(&mut screen, "server-save");
     let key = why.key.clone();
     fails(&stage, "Sentry", why);
     screen.awaits(says);
     assert_eq!(are_wrong(&mut screen), ids, "{key}");
-    assert_eq!(screen.texts().matches(says).count(), ids.len(), "{key}");
+    assert_eq!(screen.texts().matches(says).count(), 1, "{key}");
   }
 }
 
@@ -896,6 +944,289 @@ fn server_form_leaves_a_changed_server_changed_if_it_does_not_connect() {
   );
   let time = stage.world(|world| world.settings.server("Postgres").unwrap().timeout);
   assert_eq!(time, 5 * SECOND);
+}
+
+#[test]
+fn server_form_says_that_changes_are_saved_only_of_those_that_are() {
+  const STAYS: &str = "Your changes are saved, but Sentry doesn’t connect.";
+  let stage = with(sentry(vec![locked("Authorization", "server/one")], None));
+  let mut screen = opens(&stage, Some("Sentry"));
+  clicks(&mut screen, "replace-header-1");
+  screen.write(TOKEN);
+  clicks(&mut screen, "server-save");
+  fails(&stage, "Sentry", refused(&["Authorization"]));
+  screen.awaits(STAYS);
+  assert_eq!(says(&screen, "server-cancel"), "Close");
+  for (field, other) in [
+    ("server-address", "https://mcp.sentry.dev/another"),
+    ("server-address", ""),
+    ("server-name", "Errors"),
+    (AUTHORIZATION, OTHER),
+  ] {
+    let before = screen.value(field);
+    types(&mut screen, field, other);
+    assert!(!screen.shows("Your changes are saved"), "{field}");
+    assert_eq!(says(&screen, "server-cancel"), "Cancel", "{field}");
+    types(&mut screen, field, &before);
+    assert!(screen.shows(STAYS), "{field}");
+    assert_eq!(says(&screen, "server-cancel"), "Close", "{field}");
+  }
+  types(&mut screen, AUTHORIZATION, OTHER);
+  clicks(&mut screen, "server-save");
+  fails(&stage, "Sentry", refused(&["Authorization"]));
+  screen.awaits(STAYS);
+  assert_eq!(asked(&stage), ["change Sentry to Sentry", "change Sentry to Sentry"]);
+}
+
+fn signs_in_to_figma_in_vain(screen: &mut Screen, why: &str) {
+  screen.click("sign-in-server-figma");
+  screen.settle();
+  screen.stage.sign_in_fails(&SignInTo::Server("Figma".to_owned()), why);
+  if !screen.is_there("edit-server-figma") {
+    screen.click("server-figma");
+  }
+  screen.awaits(why);
+}
+
+#[test]
+fn server_form_takes_back_why_a_sign_in_has_failed_once_the_server_is_changed() {
+  const WHY: &str = "Figma does not know this client.";
+  let figma = || Some("Figma".to_owned());
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.desk.places.go(Place::Settings(Page::Servers));
+  screen.awaits_id("add-server");
+  signs_in_to_figma_in_vain(&mut screen, WHY);
+  let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
+  screen.desk.dialogs.open(Dialog::Server { server: figma() });
+  screen.settle();
+  clicks(&mut screen, "server-more");
+  types(&mut screen, "server-time", "90");
+  screen.click("server-save");
+  screen.until("it is asked for", |_| !asked(&stage).is_empty());
+  screen.key("Esc");
+  screen.settle();
+  assert!(screen.shows(WHY), "nothing is changed yet");
+  held.go();
+  screen.until("it is changed", |screen| !screen.shows(WHY));
+  stage.change(|world| world.server("Figma", ServerState::NeedsSignIn));
+  screen.awaits_id("sign-in-server-figma");
+  assert!(!screen.shows(WHY));
+
+  signs_in_to_figma_in_vain(&mut screen, WHY);
+  screen.desk.dialogs.open(Dialog::Server { server: figma() });
+  screen.settle();
+  types(&mut screen, "server-name", "Design");
+  clicks(&mut screen, "server-save");
+  stage.change(|world| world.server("Design", ServerState::NeedsSignIn));
+  screen.until("the dialog is closed", |screen| !is_open(screen));
+  screen.awaits("Waiting for your browser");
+  assert_eq!(screen.desk.known.sign_in_of(&SignInTo::Server("Figma".to_owned())), None);
+}
+
+#[test]
+fn server_form_ends_a_sign_in_that_was_under_way() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.desk.places.go(Place::Settings(Page::Servers));
+  screen.awaits_id("add-server");
+  screen.click("sign-in-server-figma");
+  screen.awaits("Waiting for your browser");
+  screen.click("server-figma");
+  let server = Some("Figma".to_owned());
+  screen.desk.dialogs.open(Dialog::Server { server });
+  screen.settle();
+  clicks(&mut screen, "server-more");
+  types(&mut screen, "server-time", "90");
+  clicks(&mut screen, "server-save");
+  assert!(!screen.shows("Waiting for your browser"));
+  screen.key("Esc");
+  stage.change(|world| world.server("Figma", ServerState::NeedsSignIn));
+  screen.awaits_id("sign-in-server-figma");
+  assert!(!screen.shows("The sign-in was cancelled."));
+}
+
+fn takes_the_runner_away(screen: &mut Screen) {
+  screen.stage.reach(Reach::Fails("It is not there.".to_owned()));
+  screen.stage.crash();
+  screen.until("the runner is away", |screen| screen.desk.known.is_away());
+  screen.settle();
+}
+
+fn brings_a_runner(screen: &mut Screen) {
+  screen.stage.reach(Reach::Works);
+  screen.desk.known.try_again();
+  screen.until("a runner is there", |screen| screen.desk.known.is_there());
+  screen.settle();
+}
+
+#[test]
+fn server_form_asks_nothing_of_a_runner_that_is_not_there() {
+  let begins: fn(&mut Screen) = |_| {};
+  let fails_first: fn(&mut Screen) = |screen| {
+    clicks(screen, "server-save");
+    fails(screen.stage, "Sentry", told!("server.no_program", program = "uvx"));
+    screen.awaits("There is no program uvx.");
+  };
+  for (server, does, button) in [
+    (None, begins, "Add server"),
+    (Some("Postgres"), begins, "Save"),
+    (Some("Postgres"), fails_first, "Try again"),
+  ] {
+    let stage = Stage::drawn();
+    let mut screen = opens(&stage, server);
+    if server.is_none() {
+      types(&mut screen, "server-address", SITE);
+    }
+    types(&mut screen, "server-name", "Sentry");
+    does(&mut screen);
+    takes_the_runner_away(&mut screen);
+    stage.forget_asked();
+    assert_eq!(says(&screen, "server-save"), button);
+    screen.click("server-name");
+    screen.key("Enter");
+    screen.click("server-save");
+    screen.settle();
+    assert_ne!(screen.focus().as_deref(), Some("server-save"), "{button} is dimmed");
+    assert!(!screen.shows("is not there"), "{button}");
+    assert_eq!(asked(&stage), [""; 0], "{button}");
+    brings_a_runner(&mut screen);
+    stage.forget_asked();
+    clicks(&mut screen, "server-save");
+    assert!(!asked(&stage).is_empty(), "{button}");
+    assert_eq!(says(&screen, "server-save"), "Connecting", "{button}");
+  }
+}
+
+#[test]
+fn server_form_removes_what_was_only_tried_once_there_is_a_runner_again() {
+  let adding = |ask: &Ask| matches!(ask, Ask::Change(Change::AddServer(_)));
+  let has_sentry = |stage: &Stage| servers(stage).contains(&"Sentry".to_owned());
+
+  let stage = Stage::drawn();
+  let mut screen = tries_sentry(&stage);
+  takes_the_runner_away(&mut screen);
+  assert_eq!(says(&screen, "server-save"), "Connecting");
+  screen.click("server-cancel");
+  screen.settle();
+  assert!(!is_open(&screen) && has_sentry(&stage));
+  brings_a_runner(&mut screen);
+  screen.until("it is removed", |_| !has_sentry(&stage));
+
+  for closes_first in [true, false] {
+    let stage = Stage::drawn();
+    let mut screen = opens(&stage, None);
+    fills_in_sentry(&mut screen);
+    let _held = stage.holds_replies(adding);
+    screen.click("server-save");
+    screen.until("it is added", |_| has_sentry(&stage));
+    if closes_first {
+      screen.key("Esc");
+      screen.turn();
+    }
+    takes_the_runner_away(&mut screen);
+    if !closes_first {
+      screen.awaits("The runner, which does the work, has stopped.");
+      screen.key("Esc");
+    }
+    screen.settle();
+    assert!(!is_open(&screen) && has_sentry(&stage));
+    brings_a_runner(&mut screen);
+    screen.until("it is removed", |_| !has_sentry(&stage));
+  }
+}
+
+#[test]
+fn server_form_never_removes_a_server_that_was_there_before() {
+  for is_heard in [true, false] {
+    let stage = Stage::drawn();
+    let mut screen = opens(&stage, Some("Postgres"));
+    types(&mut screen, "server-name", "Tables");
+    let changes = |ask: &Ask| matches!(ask, Ask::Change(_));
+    let _held = match is_heard {
+      true => stage.holds_replies(changes),
+      false => stage.holds(changes),
+    };
+    screen.click("server-save");
+    screen.until("it is asked for", |_| !asked(&stage).is_empty());
+    let name = if is_heard { "Tables" } else { "Postgres" };
+    screen.until("it has its name", |_| servers(&stage).contains(&name.to_owned()));
+    takes_the_runner_away(&mut screen);
+    screen.awaits("The runner, which does the work, has stopped.");
+    screen.key("Esc");
+    brings_a_runner(&mut screen);
+    assert_eq!(asked(&stage), ["change Postgres to Tables"]);
+    assert!(servers(&stage).contains(&name.to_owned()));
+  }
+}
+
+#[test]
+fn server_form_finds_out_from_the_next_runner_whether_a_server_was_added() {
+  let changes = |ask: &Ask| matches!(ask, Ask::Change(_));
+  let stage = Stage::drawn();
+  let mut screen = opens(&stage, None);
+  fills_in_sentry(&mut screen);
+  let held = stage.holds_replies(changes);
+  screen.click("server-save");
+  screen.until("it is added", |_| servers(&stage).contains(&"Sentry".to_owned()));
+  stage.reach(Reach::Waits);
+  stage.crash();
+  screen.until("it has gone", |screen| !screen.desk.known.is_there());
+  held.go();
+  screen.settle();
+  assert_eq!(says(&screen, "server-save"), "Connecting");
+  assert!(!screen.shows("has stopped"));
+  stage.reach(Reach::Works);
+  screen.until("the next runner is there", |screen| screen.desk.known.is_there());
+  screen.settle();
+  fails(&stage, "Sentry", unauthorized());
+  screen.awaits("refused this value");
+
+  types(&mut screen, "server-name", "Errors");
+  let held = stage.holds_replies(changes);
+  screen.click("server-save");
+  screen.until("it is changed", |_| servers(&stage).contains(&"Errors".to_owned()));
+  takes_the_runner_away(&mut screen);
+  held.go();
+  screen.awaits("The runner, which does the work, has stopped.");
+  assert_eq!(says(&screen, "server-save"), "Try again");
+  brings_a_runner(&mut screen);
+  screen.until("it goes on", |screen| says(screen, "server-save") == "Connecting");
+  fails(&stage, "Errors", unauthorized());
+  screen.awaits("refused this value");
+  clicks(&mut screen, "server-save");
+  assert_eq!(
+    asked(&stage),
+    ["add Sentry", "change Sentry to Errors", "change Errors to Errors"]
+  );
+  stage.change(|world| world.connects("Errors"));
+  screen.until("the dialog is closed", |screen| !is_open(screen));
+  screen.settle();
+  assert!(servers(&stage).contains(&"Errors".to_owned()));
+}
+
+#[test]
+fn server_form_says_that_the_runner_has_stopped_if_the_next_one_knows_nothing() {
+  const STOPPED: &str = "The runner, which does the work, has stopped.";
+  let stage = Stage::drawn();
+  let mut screen = opens(&stage, None);
+  fills_in_sentry(&mut screen);
+  let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
+  screen.click("server-save");
+  screen.until("it is asked for", |_| !asked(&stage).is_empty());
+  stage.crash();
+  held.go();
+  screen.awaits(STOPPED);
+  screen.until("a runner is there", |screen| screen.desk.known.is_there());
+  screen.settle();
+  assert_eq!(says(&screen, "server-save"), "Add server");
+  assert!(!servers(&stage).contains(&"Sentry".to_owned()));
+  clicks(&mut screen, "server-save");
+  assert!(!screen.shows(STOPPED));
+  assert_eq!(asked(&stage), ["add Sentry", "add Sentry"]);
+  screen.key("Esc");
+  screen.settle();
+  assert_eq!(asked(&stage).last().unwrap(), "remove Sentry");
 }
 
 #[test]
@@ -1135,10 +1466,40 @@ fn server_form_takes_a_client_out_again() {
 }
 
 #[test]
+fn server_form_does_not_drop_a_client_secret_without_a_word() {
+  const EMPTY: &str = "Type the new secret, or take out the client ID and the scopes as well.";
+  let stage = with(sentry(Vec::new(), Some(client())));
+  let mut screen = opens(&stage, Some("Sentry"));
+  clicks(&mut screen, "server-more");
+  clicks(&mut screen, "replace-client-secret");
+  types(&mut screen, "server-scopes", "tickets:read");
+  assert!(!screen.shows(EMPTY));
+  clicks(&mut screen, "server-save");
+  assert!(screen.shows(EMPTY));
+  assert_eq!(are_wrong(&mut screen), ["value-client-secret"]);
+  assert_eq!(asked(&stage), [""; 0]);
+  types(&mut screen, "value-client-secret", TOKEN);
+  assert!(!screen.shows(EMPTY));
+  clicks(&mut screen, "server-save");
+  assert_eq!(sent(&stage).typed.len(), 1);
+
+  let public = Client {
+    secret: None,
+    ..client()
+  };
+  let stage = with(sentry(Vec::new(), Some(public)));
+  let mut screen = opens(&stage, Some("Sentry"));
+  clicks(&mut screen, "server-more");
+  types(&mut screen, "server-scopes", "tickets:read");
+  clicks(&mut screen, "server-save");
+  assert_eq!(asked(&stage), ["change Sentry to Sentry"], "it never had one");
+}
+
+#[test]
 fn server_form_never_shows_a_locked_value_and_keeps_it_until_it_closes() {
   let stage = Stage::drawn();
   let mut screen = tries_sentry(&stage);
-  fails(&stage, "Sentry", refused("Authorization"));
+  fails(&stage, "Sentry", unauthorized());
   screen.awaits("refused this value");
   assert_eq!(screen.value(AUTHORIZATION), TOKEN);
   clicks(&mut screen, AUTHORIZATION);
@@ -1294,7 +1655,7 @@ fn server_form_is_that_of_the_drawing() {
   clicks(&mut screen, "server-save");
   screen.leave();
   screen.picture("add-server-connecting");
-  fails(&stage, "Sentry", refused("Authorization"));
+  fails(&stage, "Sentry", unauthorized());
   screen.awaits("refused this value");
   screen.leave();
   screen.picture("add-server-refused");

@@ -8,6 +8,7 @@ use simpleharness_link::settings::{ServerForm, Settings, Typed};
 use simpleharness_link::told::Told;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::name_value::{Pair, Value};
+use simpleharness_ui::signals::set;
 use simpleharness_ui::words::grouped;
 use url::{ParseError, Url};
 
@@ -59,6 +60,7 @@ pub enum Fault {
   WrongPairName(Pair),
   Twice(Pair),
   EmptyLocked,
+  EmptySecret,
   WrongLetters,
   SavedForSite(String),
   SavedForCommand,
@@ -90,6 +92,7 @@ impl Fault {
       Self::Twice(Pair::Header) => words.t("server_form.wrong.header_twice"),
       Self::Twice(Pair::Variable) => words.t("server_form.wrong.variable_twice"),
       Self::EmptyLocked => words.t("server_form.wrong.empty_locked"),
+      Self::EmptySecret => words.t("server_form.wrong.empty_secret"),
       Self::WrongLetters => words.t("server_form.wrong.letters"),
       Self::SavedForSite(site) => words.t_args("server_form.wrong.saved_for_site", [("site", site)]),
       Self::SavedForCommand => words.t("server_form.wrong.saved_for_command"),
@@ -187,6 +190,12 @@ impl Form {
       }
     }
     form
+  }
+
+  pub fn moves(&self, runs: Runs) {
+    self.headers.are_known();
+    self.variables.are_known();
+    set(&self.runs, runs);
   }
 
   pub fn pairs(&self) -> &Arc<Pairs> {
@@ -310,6 +319,9 @@ impl Form {
         reading.finds(At::ClientId, Fault::NoClientId);
       }
       return None;
+    }
+    if self.client_secret.is_emptied() {
+      reading.finds(At::ClientSecret, Fault::EmptySecret);
     }
     Some(Client { id, secret, scopes })
   }

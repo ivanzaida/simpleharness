@@ -1,7 +1,7 @@
 mod accounts;
 mod busy;
 mod chats;
-mod connection;
+pub(crate) mod connection;
 mod remembered;
 
 pub use busy::Busy;

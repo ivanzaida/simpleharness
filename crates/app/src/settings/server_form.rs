@@ -42,6 +42,7 @@ pub struct ServerForm {
   edits: Option<String>,
   told: Signal<Vec<At>>,
   wrong: Signal<Vec<Wrong>>,
+  is_as_saved: Signal<bool>,
   shows_more: Signal<bool>,
   led: AtomicUsize,
   on_secret: Arc<dyn Fn(Press) + Send + Sync>,
@@ -62,13 +63,15 @@ impl Component for ServerForm {
     let edits = server.as_ref().map(|server| server.name.clone());
     let trying = Trying::new(desk.clone(), opened, form.clone(), server);
     let (told, wrong) = (Signal::new(Vec::new()), Signal::new(Vec::new()));
+    let is_as_saved = Signal::new(false);
     // Not a memo: that follows only what its first run has read, and headers come later.
     let checks = {
       let (form, trying) = (form.clone(), trying.clone());
-      let (told, wrong) = (told.clone(), wrong.clone());
+      let (told, wrong, is_as_saved) = (told.clone(), wrong.clone(), is_as_saved.clone());
       Effect::new(move || {
         let saved = trying.saved.get();
-        let read = form.read(&settings.get(), saved.as_deref());
+        let read = form.read(&settings.get(), saved.as_ref().map(|saved| &saved.server));
+        set(&is_as_saved, read.as_ref().is_ok_and(|read| trying.has(read)));
         let told = told.get();
         let mut all = read.err().unwrap_or_default();
         all.retain(|wrong| wrong.fault.is_told_at_once() || told.contains(&wrong.at));
@@ -88,6 +91,7 @@ impl Component for ServerForm {
       edits,
       told,
       wrong,
+      is_as_saved,
       shows_more: Signal::new(false),
       led: AtomicUsize::new(0),
       _checks: checks,
@@ -116,8 +120,9 @@ impl Component for ServerForm {
       Runs::Here => self.here(&shown),
     };
     let runs = self.runs(ctx, &shown);
+    let stays = self.edits.is_some() && stands == Stands::Failed && self.is_as_saved.get();
     let buttons = buttons([
-      self.leaves(&opened, stands, &words),
+      self.leaves(&opened, stays, &words),
       self.goes_on(stands, &words).on_click(move |_| send()),
     ]);
     dialog(ctx, &opened, &title)
@@ -133,7 +138,7 @@ impl Component for ServerForm {
       .child(runs)
       .children(own)
       .children(self.options(&shown))
-      .footer(self.footer(&shown, stands, buttons))
+      .footer(self.footer(&shown, stays, buttons))
   }
 
   fn on_unmounted(&self) {
@@ -148,12 +153,12 @@ impl ServerForm {
     let edits = self.edits.is_some();
     move || {
       let stands = trying.stands.get_untracked();
-      if stands.is_busy() {
+      if stands.is_busy() || desk.known.is_away() {
         return;
       }
       let settings = desk.known.settings().get_untracked();
       let saved = trying.saved.get_untracked();
-      match form.read(&settings, saved.as_deref()) {
+      match form.read(&settings, saved.as_ref().map(|saved| &saved.server)) {
         Err(wrong) => {
           if wrong.iter().any(|wrong| wrong.at.is_more()) {
             set(&shows_more, true);
@@ -163,8 +168,7 @@ impl ServerForm {
         }
         Ok(read) => {
           told.set(Vec::new());
-          let is_same = read.typed.is_empty() && saved.as_deref() == Some(&read.server);
-          match edits && is_same && stands == Stands::Begun {
+          match edits && trying.has(&read) && stands == Stands::Begun {
             true => trying.ends(),
             false => trying.send(read),
           }
@@ -196,11 +200,11 @@ impl ServerForm {
       (Runs::OnTheWeb, words.t("server_form.on_the_web")),
       (Runs::Here, words.t("server_form.here")),
     ];
-    let runs = self.form.runs.clone();
+    let form = self.form.clone();
     let is_busy = shown.is_busy;
     let on_change = move |chosen: &Runs| {
       if !is_busy {
-        set(&runs, *chosen);
+        form.moves(*chosen);
       }
     };
     let control = segments(ctx, &label, self.form.runs.get(), places, on_change, |places| {
@@ -338,28 +342,27 @@ impl ServerForm {
   }
 
   /// What it says belongs to no field, and above the buttons it is seen however far the fields are scrolled.
-  fn footer(&self, shown: &Shown, stands: Stands, buttons: Row) -> Column {
+  fn footer(&self, shown: &Shown, stays: bool, buttons: Row) -> Column {
     Column::new()
       .width(Dimension::Pct(100.0))
       .spacing(Space::Lg)
-      .with_children(self.says(shown, stands))
+      .with_children(self.says(shown, stays))
       .child(buttons.width(Dimension::Pct(100.0)))
   }
 
-  fn says(&self, shown: &Shown, stands: Stands) -> Option<Element> {
+  fn says(&self, shown: &Shown, stays: bool) -> Option<Element> {
     if let Some(refusal) = shown.says(&At::Nowhere) {
       return Some(refused(&refusal).id("server-refused").into());
     }
-    let server = self.trying.saved.get();
-    let server = server.filter(|_| self.edits.is_some() && stands == Stands::Failed)?;
-    let name = written_out(&server.name);
+    let saved = self.trying.saved.get().filter(|_| stays)?;
+    let name = written_out(&saved.server.name);
     let stays = shown.words.t_args("server_form.stays", [("name", name)]);
     Some(says(&stays).id("server-stays").into())
   }
 
-  fn leaves(&self, opened: &Opened, stands: Stands, words: &Words) -> Button {
+  fn leaves(&self, opened: &Opened, stays: bool, words: &Words) -> Button {
     // What was changed stays so, and there is nothing left to cancel.
-    let label = match self.edits.is_some() && stands == Stands::Failed {
+    let label = match stays {
       true => words.t("common.close"),
       false => words.t("common.cancel"),
     };
@@ -380,7 +383,9 @@ impl ServerForm {
       Stands::Connecting => working(main(&words.t("server_form.connecting"))),
       Stands::Failed => main(&words.t("common.try_again")),
     };
-    button.id("server-save")
+    button
+      .id("server-save")
+      .disabled(!stands.is_busy() && self.desk.known.is_away())
   }
 }
 
@@ -424,7 +429,7 @@ impl Shown {
       wrong_name: self.says(&At::NameOf(one.id.clone())),
       wrong_value: self.says(&At::ValueOf(one.id.clone())),
       is_busy: self.is_busy,
-      takes_focus: one.is_new,
+      takes_focus: one.is_new.get(),
       on_press: one.on_press.clone(),
     };
     placed(&one.id, &one.place, row)
