@@ -19,7 +19,7 @@ use simpleharness_link::turn::{Ended, HelperNews, Step, ToolCall};
 use simpleharness_link::visible::name_written_out;
 
 use crate::support::conversation::{Conversation, helper, who};
-use crate::support::scene::{self, CSV, FERRY_TIMES, Far, ROUTES, asked, claude, csv, csv_edit_asked, csv_server_runs};
+use crate::support::scene::{self, CSV, FERRY_TIMES, Far, PHOTO_SORTER, ROUTES, asked, claude, csv, csv_edit_asked, csv_server_runs};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
 
@@ -266,6 +266,27 @@ fn panes_take_the_place_of_the_last_one_or_go_below_a_pinned_one() {
   assert!(screen.is_there("close-file") && !screen.is_there("close-changes"));
   screen.click("close-file");
   assert_eq!(screen.bounds("close-tasks").y, 8.0);
+}
+
+#[test]
+fn panes_read_a_pinned_file_anew_in_another_project() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  let new_in = |project: &str| Place::NewChat {
+    project: Some(project.to_owned()),
+  };
+  let reads_in = |screen: &mut Screen<'_>, project: &str, says: &str| {
+    puts(&stage, "README.md", text(says));
+    screen.desk.places.go(new_in(project));
+    if !screen.desk.side.is_open(&file("README.md")) {
+      screen.desk.side.open(file("README.md"));
+      screen.desk.side.pin(&file("README.md"), true);
+    }
+    screen.until(says, |screen| screen.shows(says));
+  };
+  reads_in(&mut screen, FERRY_TIMES, "Boats");
+  reads_in(&mut screen, PHOTO_SORTER, "Photos");
+  reads_in(&mut screen, FERRY_TIMES, "Boats again");
 }
 
 #[test]
