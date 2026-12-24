@@ -35,7 +35,6 @@ pub(super) struct Floats {
   keys: Keys,
   is_in_menu: bool,
   content: Mutex<ElementRef>,
-  elements: Heights,
   moved: Signal<f32>,
   watched: Mutex<Option<RectObserver>>,
   shown_before: Mutex<Option<Page>>,
@@ -57,7 +56,6 @@ impl Component for Floats {
       keys: Keys::of(ctx),
       is_in_menu,
       content: Mutex::default(),
-      elements: Heights::new(),
       moved: Signal::new(0.0),
       watched: Mutex::default(),
       shown_before: Mutex::default(),
@@ -69,6 +67,7 @@ impl Component for Floats {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let menu = ctx.props::<Menu>().clone();
     let handle = menu.handle.clone();
+    let heights = handle.heights.get_or_init(Heights::new);
     let placement = menu.placement.unwrap_or(Placement::BottomStart);
     let offset = menu.offset.unwrap_or(Offset {
       // One over another menu is flush with its edge, which is beside the button by what the menu has around its lines.
@@ -77,7 +76,7 @@ impl Component for Floats {
     });
     if !handle.open.get() {
       // lurq forgets which line the keys were on when it draws the menu closed, and only then.
-      let _ = Element::from(menu.within(0.0, Free::NOTHING, &self.elements, false));
+      let _ = Element::from(menu.within(0.0, Free::NOTHING, heights, false));
       *lock(&self.shown_before) = None;
       *lock(&self.watched) = None;
       // Opened from elsewhere, it leads back there, which lurq does.
@@ -135,7 +134,7 @@ impl Component for Floats {
       .align_items(Alignment::Stretch)
       .overflow_visible()
       .ref_element(self.beside.frame())
-      .child(menu.within(room, free, &self.elements, begins));
+      .child(menu.within(room, free, heights, begins));
     let content = content
       .child(lines)
       // Without a key it would be another one whenever the page mounts more or less than the one before.
@@ -323,7 +322,7 @@ impl Menu {
     };
     let placement = self.placement.unwrap_or(Placement::TopEnd);
     self
-      .within(room, free, &Heights::new(), false)
+      .within(room, free, handle.heights.get_or_init(Heights::new), false)
       .inline(false)
       .placement(placement)
       // lurq moves it by what lies between the line and the edge of the menu that the line is in.
@@ -421,7 +420,7 @@ fn is_more(height: f32, room: f32) -> bool {
   height > room + 0.5
 }
 
-struct Heights {
+pub(super) struct Heights {
   lines: Lines,
   elements: Mutex<Vec<ElementRef>>,
   heights: Arc<Mutex<Vec<f32>>>,

@@ -3,7 +3,7 @@ mod floats;
 mod line;
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use lurq::app::ctx::{Ctx, Placement};
 use lurq::app::events::MouseEvent;
@@ -14,6 +14,7 @@ use lurq::node::Element;
 use lurq::ui::{Button, MenuEntry, MenuItem, MenuKeys};
 
 pub use self::field::Search;
+use self::floats::Heights;
 pub(crate) use self::line::{BEGINS, CHOICE, HELPS, KEYED, TOLD, TYPED, draw_line, told};
 pub use self::line::{Line, QUIET, TROUBLE};
 use self::line::{MORE, STILL};
@@ -42,6 +43,7 @@ pub struct Handle {
   with_esc: Arc<AtomicBool>,
   keys: Keys,
   stands_in: Arc<Mutex<Vec<SignalId>>>,
+  heights: Arc<OnceLock<Heights>>,
   _covers: Arc<Covering>,
   _leaves: Option<Arc<Effect>>,
 }
@@ -73,6 +75,7 @@ impl Handle {
       with_esc: Arc::default(),
       keys,
       stands_in: Arc::default(),
+      heights: Arc::default(),
       _covers: Arc::new(covers),
       _leaves: leaves,
     }
