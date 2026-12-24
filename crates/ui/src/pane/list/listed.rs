@@ -118,7 +118,7 @@ impl<T: Item> Component for Line<T> {
     }
     self.stop.hands_on_the_focus(ctx, has_stop.then_some(()), &self.row);
     if let Some(all) = says.whole {
-      entry = entry.whole(all);
+      entry = entry.whole(all).said(says.said);
     }
     Column::new()
       .width(ALL)

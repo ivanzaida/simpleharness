@@ -78,19 +78,25 @@ impl Maker {
     self == Self::DeepSeek
   }
 
-  pub fn models(self, body: &Value) -> Vec<Model> {
+  pub fn models(self, body: &Value, unknown_ones_see: bool) -> Vec<Model> {
     let listed = body["data"].as_array().into_iter().flatten();
-    let mut models: Vec<_> = listed.filter_map(|listed| self.listed(listed)).collect();
+    let mut models: Vec<_> = listed
+      .filter_map(|listed| self.listed(listed, unknown_ones_see))
+      .collect();
     models.sort_by_key(|model| Some(model.id.as_str()) != self.default_model());
     models
   }
 
-  fn listed(self, listed: &Value) -> Option<Model> {
+  fn listed(self, listed: &Value, unknown_ones_see: bool) -> Option<Model> {
     let id = listed["id"].as_str()?;
     let known = self.model(id);
     let efforts = listed["effort"]["supported_levels"].as_array();
     let efforts = efforts.map(|efforts| efforts.iter().filter_map(Value::as_str).map(Into::into).collect());
     let window = listed["context_window"].as_u64().or(listed["context_length"].as_u64());
+    // OpenRouter has them one step further down.
+    let kinds = [&listed["input_modalities"], &listed["architecture"]["input_modalities"]];
+    let kinds = kinds.into_iter().find_map(Value::as_array);
+    let said = || kinds.map(|kinds| kinds.iter().any(|kind| kind == "image"));
     Some(Model {
       id: id.into(),
       name: listed["name"].as_str().unwrap_or(id).into(),
@@ -100,6 +106,11 @@ impl Maker {
       }),
       context_window: window.or(known.map(|known| known.context_window)),
       limited_as: None,
+      sees_pictures: match known {
+        Some(known) => Some(known.sees),
+        None if !unknown_ones_see => Some(false),
+        None => said(),
+      },
     })
   }
 }
@@ -131,6 +142,39 @@ mod tests {
   }
 
   #[test]
+  fn chat_knows_which_models_see_pictures() {
+    let kinds = |id: &str, kinds: &[&str]| json!({"id": id, "input_modalities": kinds});
+    let body = json!({"data": [
+      kinds("blind", &["text"]), kinds("sees", &["text", "image"]), {"id": "silent"},
+      {"id": "far-down", "architecture": {"input_modalities": ["image", "text"], "modality": "text+image->text"}},
+      {"id": "odd", "input_modalities": "image"},
+      kinds("deepseek-flash", &["text"]), kinds("deepseek-v4-pro", &["text", "image"]),
+    ]});
+    let sees = |maker: Maker, sees| -> Vec<_> {
+      let models = maker.models(&body, sees).into_iter();
+      models.map(|model| (model.id, model.sees_pictures)).collect()
+    };
+    let named =
+      |models: &[(&str, Option<bool>)]| -> Vec<_> { models.iter().map(|&(id, sees)| (id.to_owned(), sees)).collect() };
+    let others = [
+      ("blind", Some(false)),
+      ("sees", Some(true)),
+      ("silent", None),
+      ("far-down", Some(true)),
+      ("odd", None),
+    ];
+    let deepseek = [("deepseek-flash", Some(true)), ("deepseek-v4-pro", Some(false))];
+    assert_eq!(sees(Maker::Other, true)[..5], named(&others));
+    assert!(sees(Maker::Other, false).iter().all(|(_, sees)| *sees == Some(false)));
+    // The runner sends these what the documentation says, so the list does not count.
+    for on in [true, false] {
+      let models = sees(Maker::DeepSeek, on);
+      let known = models.into_iter().filter(|(id, _)| id.starts_with("deepseek"));
+      assert_eq!(known.collect::<Vec<_>>(), named(&deepseek));
+    }
+  }
+
+  #[test]
   fn chat_checks_a_key_where_it_is_looked_at() {
     let balance = "https://api.deepseek.com/user/balance";
     for base_url in ["https://api.deepseek.com", "https://api.deepseek.com/v1"] {
@@ -144,7 +188,7 @@ mod tests {
   #[test]
   fn chat_knows_the_models_of_deepseek_from_its_documentation() {
     let body = json!({"object": "list", "data": [{"id": "deepseek-v4-pro"}, {"id": "new"}, {"id": "deepseek-flash"}]});
-    let models = Maker::DeepSeek.models(&body);
+    let models = Maker::DeepSeek.models(&body, true);
     let ids: Vec<_> = models.iter().map(|model| model.id.as_str()).collect();
     assert_eq!(ids, ["deepseek-flash", "deepseek-v4-pro", "new"]);
     for model in &models[..2] {
@@ -152,6 +196,6 @@ mod tests {
       assert_eq!(model.context_window, Some(1_048_576));
     }
     assert_eq!((&models[2].efforts[..], models[2].context_window), (&[][..], None));
-    assert_eq!(Maker::Other.models(&body)[0].context_window, None);
+    assert_eq!(Maker::Other.models(&body, true)[0].context_window, None);
   }
 }

@@ -295,6 +295,7 @@ fn task(id: u32, command: &str, state: State) -> Task {
     id,
     command: command.into(),
     agent: "Codex".into(),
+    says: None,
     state,
     has_left_programs: false,
     is_stopping: false,
@@ -325,7 +326,10 @@ fn tasks(now: u64) -> Shown {
       .into()
     })
   };
-  let serve = |state| task(1, "cargo run -- serve", state);
+  let serve = |state| Task {
+    says: Some("Starts the server with the timetables".into()),
+    ..task(1, "cargo run -- serve", state)
+  };
   let has_left = Task {
     has_left_programs: true,
     ..task(2, "npm run dev &", State::Running { since: now })

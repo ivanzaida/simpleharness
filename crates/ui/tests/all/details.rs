@@ -93,6 +93,7 @@ fn task(id: u32, command: &str, state: State) -> Task {
     id,
     command: command.into(),
     agent: "Codex".into(),
+    says: None,
     state,
     has_left_programs: false,
     is_stopping: false,

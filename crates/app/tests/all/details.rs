@@ -173,7 +173,8 @@ fn cards_rendered(screen: &mut Screen<'_>, change: impl FnOnce(&Stage)) -> Vec<&
   });
   let names = renders.into_keys();
   names
-    .filter(|name| name.ends_with("Card") || *name == "Details")
+    // `Card` alone is what a row shows under the pointer.
+    .filter(|name| name.ends_with("Card") && *name != "Card" || *name == "Details")
     .collect()
 }
 

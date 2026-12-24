@@ -158,7 +158,7 @@ impl Codex {
     }
     let program = self.program()?;
     let (catalogue, login) = self.prepare(&program).await?;
-    let entry = catalogue.choose(&turn, self.with_key(&login))?;
+    let entry = catalogue.choose(&mut turn, self.with_key(&login))?;
     let Some(own) = &entry.instructions else {
       let model = &entry.model.id;
       return Err(AgentError::Failed(told!("codex.no_instructions", model)));
