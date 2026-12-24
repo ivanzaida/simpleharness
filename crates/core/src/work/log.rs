@@ -1,5 +1,6 @@
 //! The log may be shown to somebody else, so only what is known to be harmless goes into it: the fixed words of our own
-//! events, numbers, and an error up to the first thing that could be a name or somebody's words.
+//! events, numbers, an error up to the first thing that could be a name or somebody's words, and what the person calls
+//! the server or the API that was not reached.
 
 use std::fmt::{Debug, Write as _};
 use std::fs::{self, File, OpenOptions};
@@ -142,7 +143,7 @@ impl Line {
     match field.name() {
       // Always the first one. Another field of this name is what somebody else said.
       "message" if field.index() == 0 => self.message = harmless(&format!("{value:?}")),
-      "error" => self.put(field, &harmless(&format!("{value:?}"))),
+      "error" | "who" => self.put(field, &harmless(&format!("{value:?}"))),
       name if OURS.contains(&name) => self.put(field, &format!("{value:?}")),
       _ => {}
     }
@@ -233,6 +234,7 @@ mod tests {
   use tracing::subscriber::with_default;
 
   use super::*;
+  use crate::reach;
 
   #[test]
   fn runner_log_keeps_of_an_error_only_what_is_harmless() {
@@ -291,6 +293,29 @@ mod tests {
         format!("INFO {target}: in it done=true share=0.5"),
       ]
     );
+  }
+
+  #[test]
+  fn runner_log_names_who_was_not_reached_without_an_address() {
+    let folder = tempfile::tempdir().unwrap();
+    let log = Log::open(folder.path(), MOST).unwrap();
+    with_default(log, || {
+      let error = io::Error::from(io::ErrorKind::ConnectionRefused);
+      for who in [
+        "Ollama in the studio",
+        "Mine https://api.example/a-key",
+        "api.example?key=a-key",
+      ] {
+        reach::why(who, &error);
+      }
+    });
+    let text = fs::read_to_string(folder.path().join(FILE)).unwrap();
+    let named = text.lines().map(|line| {
+      let (_, named) = line.split_once("a server or an API was not reached ").unwrap();
+      named.split_once(" error=").unwrap().0
+    });
+    let named: Vec<_> = named.collect();
+    assert_eq!(named, ["who=Ollama in the studio", "who=Mine \u{2026}", "who=\u{2026}"]);
   }
 
   #[test]

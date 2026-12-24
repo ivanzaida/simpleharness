@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use lurq::app::events::MouseButton;
 use lurq::components::Column;
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use simpleharness_ui::settings_sidebar::{Page, Project, SettingsSidebar};
 use simpleharness_ui::sidebar::WIDTH;
 
@@ -36,6 +36,7 @@ impl Stage {
       open: Page::General,
       projects: projects.into_iter().collect(),
       are_pages_disabled: false,
+      open_entry: ElementRef::new(),
       on_open: Arc::new(move |page| opens.lock().unwrap().push(Some(page.clone()))),
       on_back: Arc::new(move || goes_back.lock().unwrap().push(None)),
     };

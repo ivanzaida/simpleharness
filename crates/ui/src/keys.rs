@@ -91,6 +91,7 @@ struct Inner {
 struct Way {
   down: HashSet<String>,
   is_held: bool,
+  were_last: bool,
   has_menu: bool,
   dialog: Option<u64>,
 }
@@ -131,6 +132,7 @@ impl Keys {
   /// lurq closes a menu only for a left press beside it. One in a menu or a dialog is heard there alone, so each of them asks for
   /// this as well. Of a press of another button on a control that is off lurq tells nobody, and the menu stays open.
   pub(crate) fn pressed(&self, event: &MouseEvent, but: &[SignalId]) {
+    lock(&self.0.way).were_last = false;
     match event.button {
       MouseButton::Left => self.0.presses.pointer_goes_down(event),
       MouseButton::Middle => {}
@@ -142,6 +144,10 @@ impl Keys {
   /// lurq's controls and [`on_page`] know that; a handler of one's own has to ask here.
   pub fn is_held(&self) -> bool {
     lock(&self.0.way).is_held
+  }
+
+  pub fn were_pressed_last(&self) -> bool {
+    lock(&self.0.way).were_last
   }
 
   pub fn covers(&self, open: Signal<bool>) -> Covering {
@@ -182,6 +188,7 @@ impl Keys {
       let mut way = lock(&self.0.way);
       let was_down = !way.down.insert(place(event));
       way.is_held = was_down || is_made_up;
+      way.were_last = true;
       way.has_menu = has_menu;
       way.dialog = dialog.as_ref().map(Entered::number);
       way.is_held
