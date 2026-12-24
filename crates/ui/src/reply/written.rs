@@ -85,10 +85,11 @@ pub struct Code {
   pub text: String,
 }
 
-pub(crate) fn written(source: &str, defined: &AddressesByName, codes_before: usize) -> Written {
+/// `picture` stands for a picture of which nothing is said.
+pub(crate) fn written(source: &str, defined: &AddressesByName, codes_before: usize, picture: &str) -> Written {
   let mut text = source.to_owned();
   for _ in 0..ROUNDS {
-    let mut round = Round::of(&text, defined);
+    let mut round = Round::of(&text, defined, picture);
     round.read();
     let next = round.names() + &round.edits.made(&text);
     // Whatever was changed can have made something else of the text around it.
@@ -117,6 +118,7 @@ pub(crate) fn written(source: &str, defined: &AddressesByName, codes_before: usi
 struct Round<'a> {
   source: &'a str,
   defined: &'a AddressesByName,
+  picture: &'a str,
   edits: Edits,
   fences: Edits,
   lacks: Vec<String>,
@@ -132,10 +134,11 @@ struct Words {
 }
 
 impl<'a> Round<'a> {
-  fn of(source: &'a str, defined: &'a AddressesByName) -> Self {
+  fn of(source: &'a str, defined: &'a AddressesByName, picture: &'a str) -> Self {
     Self {
       source,
       defined,
+      picture,
       edits: Edits::default(),
       fences: Edits::default(),
       lacks: Vec::new(),
@@ -168,7 +171,7 @@ impl<'a> Round<'a> {
       let words_end = mem::replace(&mut read_until, if is_start { range.start } else { range.end });
       if let Some(words) = &mut picture {
         if words.ends_with(&event) {
-          self.edits.put(words.range.clone(), words.shown());
+          self.edits.put(words.range.clone(), words.shown_or(self.picture));
           picture = None;
         }
         continue;
@@ -379,9 +382,9 @@ impl Words {
     false
   }
 
-  fn shown(&self) -> String {
+  fn shown_or(&self, picture: &str) -> String {
     match self.text.trim() {
-      "" => "Picture".to_owned(),
+      "" => escaped(picture),
       words => escaped(&words.replace('\n', " ")),
     }
   }

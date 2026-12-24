@@ -474,7 +474,7 @@ impl Asking {
     let beside = want.beside.iter().map(|beside| says(words, beside, Shade::Soft).into());
     let lines = want.lines.map(|lines| in_line(changed(lines)).into());
     let left_out = want.left_out_bytes.map(|bytes| {
-      let left_out = words.t_args("approval.left_out", [("size", words::size(bytes))]);
+      let left_out = words.t_args("approval.left_out", [("size", words.size(bytes))]);
       says(words, &left_out, Shade::Attention).into()
     });
     let beside = beside.chain(lines).chain(left_out);

@@ -3,6 +3,7 @@ mod sidebar;
 
 use std::sync::Arc;
 
+use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::{MouseButton, MouseEvent};
 use lurq::app::theme::{BorderSize, IconSize};
@@ -19,8 +20,8 @@ pub(crate) use self::cut::LEAST_OF_A_NAME;
 pub use self::cut::{Cut, cut};
 pub use self::sidebar::{ChatRow, ProjectRow, button, sidebar_link};
 use crate::controls::{focus, plain, spinner, symbol};
+use crate::i18n::Words;
 use crate::theme::{Radius, Shade, Space, Type, height, icon, pointed_in_pane};
-use crate::words;
 
 const CROSS: f32 = 14.0;
 
@@ -32,14 +33,35 @@ pub enum Mark {
   New,
 }
 
+impl Mark {
+  pub(crate) fn drawn(self, words: &Words) -> components::Row {
+    let (row, says) = match self {
+      Self::Works => (components::Row::new().child(spinner()), "rows.works"),
+      Self::Needs => (dot(Shade::Attention), "rows.needs_you"),
+      Self::New => (dot(Shade::Link), "rows.new"),
+    };
+    row.describe("a11y_name", words.t(says))
+  }
+}
+
 impl From<Mark> for Element {
   fn from(mark: Mark) -> Self {
-    let (row, says) = match mark {
-      Mark::Works => (components::Row::new().child(spinner()), "Works"),
-      Mark::Needs => (dot(Shade::Attention), "Needs you"),
-      Mark::New => (dot(Shade::Link), "New"),
-    };
-    row.describe("a11y_name", says).into()
+    // Without a key it would take the place of what is mounted behind it when it comes.
+    Element::component_keyed::<Marked>("mark", mark)
+  }
+}
+
+struct Marked;
+
+impl Component for Marked {
+  type Props = Mark;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    ctx.props::<Mark>().drawn(&Words::of(ctx))
   }
 }
 
@@ -367,23 +389,37 @@ fn arrow(name: &'static str) -> Element {
 }
 
 pub fn changed(lines: Lines) -> Element {
-  let many = |sign: &str, many: u64, shade: Shade| {
-    let many = usize::try_from(many).unwrap_or(usize::MAX);
-    let text = format!("{sign}{}", words::grouped(many));
-    (many > 0).then(|| Text::new(&text).variant(Type::Label).color(shade).nowrap())
-  };
-  components::Row::new()
-    .spacing(Space::Sm)
-    .with_children(many("+", lines.added, Shade::Added))
-    .with_children(many("−", lines.removed, Shade::Removed))
-    .into()
+  Element::component_keyed::<Changed>("changed", lines)
+}
+
+struct Changed;
+
+impl Component for Changed {
+  type Props = Lines;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let (words, lines) = (Words::of(ctx), *ctx.props::<Lines>());
+    let many = |sign: &str, many: u64, shade: Shade| {
+      let many = usize::try_from(many).unwrap_or(usize::MAX);
+      let text = format!("{sign}{}", words.number(many));
+      (many > 0).then(|| Text::new(&text).variant(Type::Label).color(shade).nowrap())
+    };
+    components::Row::new()
+      .spacing(Space::Sm)
+      .with_children(many("+", lines.added, Shade::Added))
+      .with_children(many("−", lines.removed, Shade::Removed))
+  }
 }
 
 pub fn help(label: &str) -> Button {
   plain(label).size(ButtonSize::Sm).state("help", true)
 }
 
-pub fn folding(id: &str, open: &Signal<bool>, first: usize, mut rows: Vec<Element>) -> Column {
+pub fn folding(words: &Words, id: &str, open: &Signal<bool>, first: usize, mut rows: Vec<Element>) -> Column {
   let hidden = rows.len().saturating_sub(first);
   let is_open = open.get();
   if !is_open {
@@ -393,16 +429,23 @@ pub fn folding(id: &str, open: &Signal<bool>, first: usize, mut rows: Vec<Elemen
   if hidden == 0 {
     return list;
   }
-  list.child(show_more(id, (!is_open).then_some(hidden), {
+  list.child(show_more(words, id, (!is_open).then_some(hidden), {
     let open = open.clone();
     move || open.set(!is_open)
   }))
 }
 
-pub fn show_more(id: &str, hidden: Option<usize>, on_click: impl Fn() + Send + Sync + 'static) -> Element {
+pub fn show_more(
+  words: &Words,
+  id: &str,
+  hidden: Option<usize>,
+  on_click: impl Fn() + Send + Sync + 'static,
+) -> Element {
   let row = match hidden {
-    Some(hidden) => row("Show more").symbol("chevron-down").detail(words::grouped(hidden)),
-    None => row("Show less").symbol("chevron-up"),
+    Some(hidden) => row(&words.t("common.show_more"))
+      .symbol("chevron-down")
+      .detail(words.number(hidden)),
+    None => row(&words.t("common.show_less")).symbol("chevron-up"),
   };
   let row = Entry { is_quiet: true, ..row };
   row.id(id).on_click(move |_| on_click()).into()

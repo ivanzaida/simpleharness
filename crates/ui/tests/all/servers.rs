@@ -7,6 +7,7 @@ use lurq::components::Column;
 use lurq::core::Signal;
 use simpleharness_link::tools::BUILT_IN;
 use simpleharness_ui::accounts::Said;
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::servers::{Press, ServerDetails, ServerRow, built_in_tools, card};
 use simpleharness_ui::theme::Shade;
 
@@ -37,9 +38,9 @@ impl Shown {
     });
     let servers: Arc<[Signal<ServerRow>]> = servers.collect();
     let shown = servers.clone();
-    let mut screen = Screen::of(size, move |_| {
+    let mut screen = Screen::of(size, move |ctx| {
       let servers = shown.iter().map(Signal::get);
-      Column::new().id("all").child(card(servers)).into()
+      Column::new().id("all").child(card(&Words::of(ctx), servers)).into()
     });
     screen.settle();
     Self {
@@ -418,7 +419,10 @@ fn servers_write_out_what_a_stranger_hides() {
 
 #[test]
 fn servers_built_in_tools_stand_by_when_they_ask() {
-  let screen = Screen::of(SETTINGS, |_| Column::new().id("all").child(built_in_tools()).into());
+  let screen = Screen::of(SETTINGS, |ctx| {
+    let tools = built_in_tools(&Words::of(ctx));
+    Column::new().id("all").child(tools).into()
+  });
   let shown = screen.text("all");
   assert!(shown.contains("21 tools, always on"));
   let groups = ["Don’t ask", "Ask in Workspace read", "Ask except in Autopilot"];

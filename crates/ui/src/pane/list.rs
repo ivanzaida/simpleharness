@@ -15,6 +15,7 @@ pub(crate) use self::listed::Listed;
 use super::ALL;
 use super::item::{Item, Room};
 use crate::controls::scroll;
+use crate::i18n::Words;
 use crate::rows::show_more;
 use crate::signals::set;
 use crate::theme::{Space, height};
@@ -175,7 +176,8 @@ impl<T: Item> Component for ListView<T> {
     });
     let more = (hidden > 0).then(|| {
       let left = self.left.clone();
-      let more = show_more(&format!("more-{}", list.id), (!is_open).then_some(hidden), move || {
+      let id = format!("more-{}", list.id);
+      let more = show_more(&Words::of(ctx), &id, (!is_open).then_some(hidden), move || {
         let next = match is_open {
           true => Left::Folded { choice },
           false => Left::Open,

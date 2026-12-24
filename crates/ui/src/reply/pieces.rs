@@ -40,7 +40,7 @@ impl<S> Pieces<S> {
     pieces.filter_map(|(number, piece)| Some((number, piece.shown.as_ref()?)))
   }
 
-  pub fn follow(&mut self, text: &str, grows: bool, show: impl Fn(&Written) -> S) {
+  pub fn follow(&mut self, text: &str, grows: bool, picture: &str, show: impl Fn(&Written) -> S) {
     let text = with_plain_ends(text);
     if self.last.is_some() && self.is_whole != grows && *text == self.text {
       return;
@@ -55,7 +55,7 @@ impl<S> Pieces<S> {
     let mut add = |source: Range<usize>, shown: &str| {
       let own = AddressesByName::of(shown);
       defined.add(&own);
-      let written = written(shown, &defined, codes_before);
+      let written = written(shown, &defined, codes_before, picture);
       codes_before += written.codes.len();
       Piece {
         source,
@@ -82,7 +82,7 @@ impl<S> Pieces<S> {
     self.last = Some(add(from..text.len(), &rest));
     self.text = text.into_owned();
     self.is_whole = !grows;
-    self.name_what_was_lacking(&show);
+    self.name_what_was_lacking(picture, &show);
   }
 
   fn defined(&self) -> AddressesByName {
@@ -94,7 +94,7 @@ impl<S> Pieces<S> {
   }
 
   /// The address of a name can stand further below than the link.
-  fn name_what_was_lacking(&mut self, show: impl Fn(&Written) -> S) {
+  fn name_what_was_lacking(&mut self, picture: &str, show: impl Fn(&Written) -> S) {
     let mut defined = self.defined();
     if let Some(last) = &self.last {
       defined.add(&last.defined);
@@ -102,7 +102,7 @@ impl<S> Pieces<S> {
     for piece in &mut self.cut {
       if piece.written.names_without_address.iter().any(|name| defined.has(name)) {
         let source = &self.text[piece.source.clone()];
-        piece.written = written(source, &defined, piece.written.codes_before);
+        piece.written = written(source, &defined, piece.written.codes_before, picture);
         piece.shown = shows(&piece.written).then(|| show(&piece.written));
       }
     }

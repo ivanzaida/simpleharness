@@ -16,6 +16,7 @@ use lurq::node::{CursorIcon, Element};
 use lurq::ui::current_theme;
 
 use crate::controls::symbol;
+use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::rows::{Cut, LEAST_OF_A_NAME, Mark, cut};
 use crate::signals::set;
@@ -25,8 +26,6 @@ use crate::title_bar::LEAST_OF_A_PROJECT;
 pub const WIDTH: f32 = 560.0;
 
 const ALL: Dimension = Dimension::Pct(100.0);
-const LABEL: &str = "Search chats";
-const NOTHING_FOUND: &str = "No chat or project has these words in its name. What was said in chats isn’t searched.";
 const FROM_WINDOW_TOP: f32 = 112.0;
 const LINES: usize = 10;
 const STEP: f32 = height::LINE + Space::Xxs.px();
@@ -172,16 +171,17 @@ impl Component for Panel {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Within { search, highest } = ctx.props::<Within>().clone();
+    let words = Words::of(ctx);
     let found = search.found.get();
     let at = place_of(&found, self.chosen.get().as_deref());
     self.keeps_in_view(&found, at, highest);
     let below = match found.get(at) {
       Some(chosen) => self.list(ctx, &search, &found, chosen.id.clone(), highest),
-      None => says_nothing(if search.text.get().trim().is_empty() {
-        "No other chats yet"
+      None => says_nothing(&words.t(if search.text.get().trim().is_empty() {
+        "search.no_other_chats"
       } else {
-        NOTHING_FOUND
-      }),
+        "search.nothing_found"
+      })),
     };
     let divider = Column::new()
       .width(ALL)
@@ -191,7 +191,7 @@ impl Component for Panel {
     Column::new()
       .id(search.id.clone())
       .describe("a11y_role", "dialog")
-      .describe("a11y_name", LABEL)
+      .describe("a11y_name", words.t("search.chats"))
       .width(WIDTH)
       .max_width(ALL)
       .spacing(Space::Xxs)
@@ -204,7 +204,7 @@ impl Component for Panel {
       // Without it a press on what is no field takes the focus from the one that is.
       .focusable(false)
       .on_click(|event: MouseEvent| event.stop_propagation())
-      .child(self.field(&search, found.get(at)))
+      .child(self.field(&words, &search, found.get(at)))
       .child(divider)
       .child(below)
   }
@@ -226,7 +226,8 @@ impl Panel {
     }
   }
 
-  fn field(&self, search: &Search, chosen: Option<&Found>) -> Row {
+  fn field(&self, words: &Words, search: &Search, chosen: Option<&Found>) -> Row {
+    let label = words.t("search.chats");
     let look = current_theme();
     let of = |shade: Shade| TextStyle {
       color: look.palette_color(shade),
@@ -244,13 +245,13 @@ impl Panel {
     let mut field = TextInput::new(search.text.clone())
       .single_line()
       .text_style(of(Shade::Text))
-      .placeholder(LABEL)
+      .placeholder(&label)
       .placeholder_style(of(Shade::Soft))
       .width(ALL)
       .height(height::LINE)
       .tab_index(0)
       .describe("a11y_role", "combobox")
-      .describe("a11y_name", LABEL)
+      .describe("a11y_name", label)
       .describe("a11y_expanded", "true")
       .describe("a11y_autocomplete", "list")
       .on_key_down(self.on_key(search))
@@ -430,16 +431,17 @@ impl Component for Line {
     let (entered, moved) = (chooses.clone(), chooses);
     let rests = is_at_rest.clone();
     let id = found.id.clone();
-    let age = match (found.is_archived, &*found.age) {
-      (false, age) => age.to_owned(),
-      (true, "") => "archived".to_owned(),
-      (true, age) => format!("archived, {age}"),
+    let words = Words::of(ctx);
+    let age: Arc<str> = match (found.is_archived, &*found.age) {
+      (false, age) => age.into(),
+      (true, "") => words.t("search.archived"),
+      (true, age) => words.t_args("search.archived_since", [("age", age)]),
     };
     let mark = Row::new()
       .size(Space::Lg.px(), Space::Lg.px())
       .align_items(Alignment::Center)
       .justify(Justify::Center)
-      .with_children(found.mark);
+      .with_children(found.mark.map(|mark| mark.drawn(&words)));
     let named = Row::new()
       .spacing(Space::Xs)
       .align_items(Alignment::Center)

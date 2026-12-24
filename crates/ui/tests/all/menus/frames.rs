@@ -9,6 +9,7 @@ use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::{field, input, main, menu_button, plain, quiet};
 use simpleharness_ui::dialog::{buttons, dialog, question, says};
 use simpleharness_ui::dialogs::{Dialogs, Opened, Own};
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Line, Menu, choice, item, menu, more, search};
 use simpleharness_ui::rows::{Mark, badge, card, folding, row};
 use simpleharness_ui::theme::{Radius, Shade};
@@ -358,7 +359,13 @@ impl Sheet {
         .leading(Mark::Works)
         .note("working"),
     ];
-    let chats = folding("more", &self.is_open, 3, chats.map(Element::from).into());
+    let chats = folding(
+      &Words::of(ctx),
+      "more",
+      &self.is_open,
+      3,
+      chats.map(Element::from).into(),
+    );
     question(ctx, opened, "Keep working without the window?")
       .child(card().child(chats))
       .child(says("A question waits until you open simpleharness again."))

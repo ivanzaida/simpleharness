@@ -13,6 +13,7 @@ use lurq::ui::ButtonSize;
 use simpleharness_link::visible::written_out;
 
 use crate::controls::{ON, Rename, icon_button, menu_button, plain, quiet, spinner, symbol, tip};
+use crate::i18n::Words;
 use crate::menu::Handle;
 use crate::rows::cut;
 use crate::theme::{Radius, Shade, Space, Type, height};
@@ -162,21 +163,22 @@ pub enum Help {
 impl Help {
   fn names(self) -> (&'static str, &'static str) {
     match self {
-      Self::HowToInstall => ("how-to-install", "How to install"),
-      Self::SignIn => ("sign-in", "Sign in"),
-      Self::Cancel => ("cancel", "Cancel"),
-      Self::AddAccount => ("add-account", "Add account"),
-      Self::AddKey => ("add-key", "Add key"),
-      Self::ReplaceKey => ("replace-key", "Replace key"),
-      Self::Edit => ("edit", "Edit"),
+      Self::HowToInstall => ("how-to-install", "common.how_to_install"),
+      Self::SignIn => ("sign-in", "common.sign_in"),
+      Self::Cancel => ("cancel", "common.cancel"),
+      Self::AddAccount => ("add-account", "common.add_account"),
+      Self::AddKey => ("add-key", "common.add_key"),
+      Self::ReplaceKey => ("replace-key", "common.replace_key"),
+      Self::Edit => ("edit", "common.edit"),
     }
   }
 
-  fn button(self, of: &str, is_busy: bool, on_press: &OnPress) -> Row {
+  fn button(self, words: &Words, of: &str, is_busy: bool, on_press: &OnPress) -> Row {
     let ((id, label), on_press) = (self.names(), on_press.clone());
+    let label = words.t(label);
     let button = match self {
-      Self::Edit => plain(label),
-      _ => quiet(label),
+      Self::Edit => plain(&label),
+      _ => quiet(&label),
     };
     let button = button
       .size(ButtonSize::Sm)
@@ -231,9 +233,9 @@ impl Component for Heading {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let heading = ctx.props::<AgentHeading>().clone();
     self.helps.hands_on_the_focus(ctx, heading.helps, &self.helps.at);
-    let name = in_one_line(&heading.agent);
+    let (words, name) = (Words::of(ctx), in_one_line(&heading.agent));
     let button = heading.helps.map(|help| {
-      let button = help.button(&heading.id, heading.is_busy, &heading.on_press);
+      let button = help.button(&words, &heading.id, heading.is_busy, &heading.on_press);
       button.ref_element(self.helps.at.clone())
     });
     let line = Row::new()
@@ -323,7 +325,7 @@ impl Component for Account {
     let account = ctx.props::<AccountRow>().clone();
     self.keeps_the_focus(ctx, account.renames.is_some());
     self.helps.hands_on_the_focus(ctx, account.helps, &self.options);
-    let name = in_one_line(&account.name);
+    let (words, name) = (Words::of(ctx), in_one_line(&account.name));
     let refused_name = account.renames.as_ref().and_then(|field| field.refused.clone());
     let begins = match account.renames {
       Some(_) => NAMES_BEGIN - Space::Xs.px(),
@@ -356,7 +358,7 @@ impl Component for Account {
       .child(state);
     if refused_name.is_none() {
       let button = account.helps.map(|help| {
-        let button = help.button(&account.id, account.is_busy, &account.on_press);
+        let button = help.button(&words, &account.id, account.is_busy, &account.on_press);
         button.ref_element(self.helps.at.clone())
       });
       let model = account.model.map(|(model, handle)| {
@@ -375,7 +377,7 @@ impl Component for Account {
       });
       line = line.with_children(button).with_children(model);
     }
-    let options = icon_button("ellipsis", "More").state(ON, account.options.is_open());
+    let options = icon_button("ellipsis", &words.t("accounts.more")).state(ON, account.options.is_open());
     let options = account
       .options
       .on(options)

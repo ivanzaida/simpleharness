@@ -11,6 +11,7 @@ use lurq::node::padding::Padding;
 use lurq::ui::{Button, ButtonPart, Recipe};
 
 use super::{ALL, FIRST, OnPress, Press};
+use crate::i18n::Words;
 use crate::pane::in_one_line;
 use crate::rows::{badge, card, card_heading, folding, help, row};
 use crate::theme::{Shade, Space, Type};
@@ -68,18 +69,19 @@ impl Component for ServersCard {
       is_open,
       on_press,
     } = ctx.props::<Servers>().clone();
-    let rows = servers.iter().map(|server| shown(server, &on_press)).collect();
-    let heading = card_heading("MCP servers")
+    let words = Words::of(ctx);
+    let rows = servers.iter().map(|server| shown(&words, server, &on_press)).collect();
+    let heading = card_heading(&words.t("details.servers"))
       .id("servers")
       .opens()
       .on_click(move |_| on_press(Press::Servers));
     card()
       .child(heading)
-      .child(folding("more-servers", &is_open, FIRST, rows))
+      .child(folding(&words, "more-servers", &is_open, FIRST, rows))
   }
 }
 
-fn shown(server: &Server, on_press: &OnPress) -> Element {
+fn shown(words: &Words, server: &Server, on_press: &OnPress) -> Element {
   let name = &server.name;
   let presses = |press: Press| {
     let on_press = on_press.clone();
@@ -94,20 +96,20 @@ fn shown(server: &Server, on_press: &OnPress) -> Element {
     ServerState::Works => (line, None),
     ServerState::Connects => (line.running(true), None),
     ServerState::NeedsSignIn { why } => {
-      let sign_in = helps("Sign in", Shade::Attention)
+      let sign_in = helps(&words.t("common.sign_in"), Shade::Attention)
         .id(format!("sign-in-{name}"))
         .on_click(presses(Press::SignIn(name.clone())));
       (line.control(sign_in), why.as_deref().map(words::sentence))
     }
     ServerState::WaitsForBrowser => {
-      let cancel = helps("Cancel", Shade::Soft)
+      let cancel = helps(&words.t("common.cancel"), Shade::Soft)
         .id(format!("cancel-{name}"))
         .on_click(presses(Press::Cancel(name.clone())));
-      let says = "Waiting for your browser".to_owned();
+      let says = words.t("common.waiting_for_browser").to_string();
       (line.running(true).control(cancel), Some(says))
     }
     ServerState::Failed { why } => {
-      let reconnect = helps("Reconnect", Shade::Attention)
+      let reconnect = helps(&words.t("common.reconnect"), Shade::Attention)
         .id(format!("reconnect-{name}"))
         .on_click(presses(Press::Reconnect(name.clone())));
       (line.control(reconnect), why.as_deref().map(words::sentence))
