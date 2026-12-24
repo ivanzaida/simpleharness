@@ -564,6 +564,7 @@ async fn conversation_keeps_a_picture_once_and_beside_the_list() {
   assert_eq!(chat.picture(&said[0].name).await.unwrap(), Some(cat));
   assert_eq!(chat.picture("another").await.unwrap(), None);
 
+  runner.is_quiet().await;
   let count = |sql: &str| -> u32 { runner.look().query_row(sql, [], |row| row.get(0)).unwrap() };
   assert_eq!(count("SELECT count(*) FROM chat_pictures"), 2);
   // `YSBjYXQs` is what the cat begins with in base64.
@@ -917,6 +918,7 @@ async fn conversation_keeps_the_order_in_which_a_tool_was_sent_what_it_was() {
   window.ask("Go.", by("Codex", &agent)).await;
   let id = window.chat.id();
   drop(window);
+  runner.is_quiet().await;
 
   let saved_while_names_were_sorted = r#"{"labels":[],"title":"Old"}"#;
   let sort = "UPDATE chat_entries SET entry = replace(entry, ?, ?)";
@@ -2258,6 +2260,8 @@ async fn conversation_list_says_how_the_last_turn_of_each_chat_ended() {
       })
       .await;
 
+    // The list says that it is over before that is saved.
+    runner.is_quiet().await;
     runner.refuse(r#""ended""#);
     window.chat.say(message("Again."), by("Codex", &agent)).await.unwrap();
     sidebar.see(id, |chat| chat.now == Now::Working).await;
