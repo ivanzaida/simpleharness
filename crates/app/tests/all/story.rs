@@ -6,11 +6,14 @@ use lurq::app::App;
 use serde_json::{Value, json};
 use simpleharness::place::Pane;
 use simpleharness::start::TEXTS;
-use simpleharness::story::{Answers, Context, Key, Line, Opens, Says, Step as Shown, Story, Told, Word as Holds};
+use simpleharness::story::{
+  Answers, Became, Context, Key, Line, Opens, ProposedPlan as ShownPlan, Says, Step as Shown, Story, Told,
+  Word as Holds,
+};
 use simpleharness_link::approval::{Approval, Decision, Need, Offer};
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Begun, Entry, Next, Question, Reply, What};
-use simpleharness_link::question::{Choice, ChoiceOption, Picked, Who};
+use simpleharness_link::question::{Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step, ToolAnswer, ToolCall, Usage};
@@ -57,6 +60,7 @@ fn says(line: &Line) -> String {
       format!("plan, {works}: {}", steps.collect::<Vec<_>>().join(" "))
     }
     Says::Answers(answers) => answers_say(answers),
+    Says::ProposedPlan(plan) => plan_says(plan),
     Says::Unanswered(unanswered) => format!("no answer, next is {} of {:?}", unanswered.attempt, unanswered.of),
     Says::End(end) => format!("{:?} by {}, last: {}", end.how, end.by.account, end.is_last),
     Says::GoesOnFrom { chat, title } => format!("goes on from {chat}, {title}"),
@@ -69,6 +73,17 @@ fn answers_say(answers: &Answers) -> String {
   let how = if answers.dropped { "closed" } else { "answered" };
   let works = if answers.works { "works" } else { "over" };
   format!("{how}, {works}: {}", all.collect::<Vec<_>>().join(" | "))
+}
+
+fn plan_says(plan: &ShownPlan) -> String {
+  let became = match &plan.became {
+    Became::Approved => "approved".to_owned(),
+    Became::SentBack(words) => format!("sent back with {words:?}"),
+    Became::Dropped => "closed".to_owned(),
+    Became::Withdrawn(how) => how.says(words()).to_string(),
+  };
+  let works = if plan.works { "works" } else { "over" };
+  format!("planned {}, {became}, {works}: {}", plan.title, plan.plan)
 }
 
 fn step_says(step: &Shown) -> String {
@@ -1609,6 +1624,132 @@ fn story_questions_that_were_withdrawn_have_not_failed() {
   }
 }
 
+fn proposed(title: &str, plan: &str) -> ProposedPlan {
+  ProposedPlan {
+    title: title.to_owned(),
+    plan: plan.to_owned(),
+  }
+}
+
+fn shows(chat: &mut Conversation, call: &str, title: &str) -> u64 {
+  let plan = proposed(title, "Do it.");
+  chat.calls(call, "present_plan", json!(plan));
+  chat.asks(who("Codex"), Question::Plan(plan))
+}
+
+const APPROVED: Reply = Reply::Plan(PlanReply::Start { allow_edits: false });
+
+#[test]
+fn story_plans_and_what_became_of_them() {
+  let mut chat = begun();
+  let first = shows(&mut chat, "p1", "Skip them");
+  let called = chat.entries[chat.entries.len() - 2].number;
+  let shown = told(&chat);
+  assert_eq!((shown.lines.len(), shown.asked.len()), (2, 1));
+  assert_eq!(shown.asked[0].question, Question::Plan(proposed("Skip them", "Do it.")));
+
+  let words = "Leave the tests.";
+  chat.answered(first, Reply::Plan(PlanReply::SendBack(words.to_owned())));
+  let says_so = r#"planned Skip them, sent back with "Leave the tests.", works: Do it."#;
+  let shown = told(&chat);
+  assert_eq!(
+    (says(last(&shown)), last(&shown).key),
+    (says_so.to_owned(), Key::Entry(called))
+  );
+  assert!(shown.asked.is_empty());
+  chat.gives("p1", "The user has not approved the plan.");
+  assert_eq!(lines(&chat).last().unwrap(), says_so);
+
+  let second = shows(&mut chat, "p2", "Skip some");
+  chat.answered(second, APPROVED);
+  chat.gives("p2", "The user approved the plan.");
+  let third = shows(&mut chat, "p3", "Skip more");
+  chat.answered(third, Reply::Dropped);
+  chat.fails("p3", "The user closed the plan without an answer.");
+  let said = |works: &str| {
+    [
+      format!(r#"planned Skip them, sent back with "Leave the tests.", {works}: Do it."#),
+      format!("planned Skip some, approved, {works}: Do it."),
+      format!("planned Skip more, closed, {works}: Do it."),
+    ]
+  };
+  assert_eq!(after_the_byline(&chat), said("works"));
+
+  chat.ends(Ended::Done);
+  assert_eq!(after_the_byline(&chat), said("over"));
+  let mut retold = chat.clone();
+  retold.add(What::GoesOnFrom {
+    chat: 7,
+    title: "The same".to_owned(),
+  });
+  retold.said("Go on");
+  retold.begins(&claude());
+  let now = told(&retold);
+  let before = told(&chat);
+  assert_eq!(now.lines[..before.lines.len()], before.lines[..]);
+}
+
+#[test]
+fn story_a_plan_that_was_withdrawn_says_that_it_was_stopped() {
+  let mut chat = begun();
+  let question = shows(&mut chat, "p", "Skip them");
+  let mut lost = Story::default();
+  lost.take(Next::Entries(chat.entries.clone()));
+  lost.breaks_off(Some(chat.at));
+  assert_eq!(lost.told().lines.len(), 2, "it still stands below");
+
+  chat.add(What::Withdrawn { question });
+  let stopped = |works: &str| format!("planned Skip them, stopped, {works}: Do it.");
+  assert_eq!(after_the_byline(&chat), [stopped("works")]);
+  let mut broken = chat.clone();
+  broken.ends(Ended::Interrupted);
+  assert_eq!(
+    after_the_byline(&broken)[0],
+    "planned Skip them, broke off, over: Do it."
+  );
+  chat.fails("p", "Nobody has answered.");
+  assert_eq!(after_the_byline(&chat), [stopped("works")]);
+  chat.ends(Ended::Stopped);
+  assert_eq!(after_the_byline(&chat)[0], stopped("over"));
+}
+
+#[test]
+fn story_a_plan_belongs_to_the_call_that_shows_it() {
+  let mut early = begun();
+  let plan = proposed("Skip them", "Do it.");
+  let question = early.asks(who("Codex"), Question::Plan(plan.clone()));
+  let choices = early.asks(who("Codex"), Question::Choices(vec![choice("Which?", &["a"])]));
+  assert!(after_the_byline(&early).is_empty());
+  early.calls("q", "ask_user", json!({"questions": [{}]}));
+  early.calls("p", "present_plan", json!(plan));
+  assert!(after_the_byline(&early).is_empty(), "both stand below");
+  early.answered(question, APPROVED);
+  early.answered(choices, Reply::Dropped);
+  assert_eq!(
+    after_the_byline(&early),
+    ["closed, works: Which? -", "planned Skip them, approved, works: Do it."]
+  );
+
+  let mut both = begun();
+  both.calls("p1", "present_plan", json!({"title": "One", "plan": "First."}));
+  both.calls(
+    "p2",
+    "present_plan",
+    json!({"title": "Two", "plan": "\nSecond\u{202e}.\n"}),
+  );
+  let question = both.asks(who("Codex"), Question::Plan(proposed("Two", r"Second\u{202E}.")));
+  both.fails("p1", "The user has not answered your last plan yet.");
+  both.answered(question, APPROVED);
+  both.gives("p2", "The user approved the plan.");
+  assert_eq!(
+    after_the_byline(&both),
+    [
+      "failed: Showed a plan (failed)",
+      r"planned Two, approved, works: Second\u{202E}."
+    ]
+  );
+}
+
 #[test]
 fn story_a_turn_that_broke_off_can_be_tried_again_once() {
   let limit = failed(FailureKind::AtLimit { until: Some(9) });
@@ -2037,6 +2178,9 @@ fn everything() -> Conversation {
   let question = chat.asks(who("Claude Code"), Question::Choices(vec![choice("Which?", &["a"])]));
   chat.answered(question, Reply::Dropped);
   chat.fails("q", "Closed.");
+  let question = shows(&mut chat, "pp", "Löse es so");
+  chat.answered(question, APPROVED);
+  chat.gives("pp", "The user approved the plan.");
   chat.calls(
     "d",
     "delegate",

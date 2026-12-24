@@ -3,10 +3,11 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 use simpleharness::known::{Seen, SignInTo};
 use simpleharness_link::agent::{Limit, Model, Standing};
-use simpleharness_link::approval::{Decision, Offer};
+use simpleharness_link::approval::{Decision, Mode, Offer};
 use simpleharness_link::chat::{Begun, ChatId, Outcome, Question, Reply as Said};
 use simpleharness_link::messages::{Ask, Refusal, Reply, Until, With};
 use simpleharness_link::project::{Folder, FolderKind, Page, Surroundings};
+use simpleharness_link::question::PlanReply;
 use simpleharness_link::server::{Server, ServerState, ServerStatus, ServerTool};
 use simpleharness_link::settings::{Account, AgentKind, Settings, deepseek};
 use simpleharness_link::task::Printed;
@@ -244,6 +245,11 @@ impl World {
         let trusted = trusted(asked, reply);
         chat.at = now;
         chat.answered(*question, reply.clone());
+        if let Said::Plan(PlanReply::Start { allow_edits: true }) = reply
+          && chat.listed.mode == Mode::Read
+        {
+          chat.listed.mode = Mode::Write;
+        }
         let project = chat.listed.project.clone();
         let projects = self.settings.projects.iter_mut();
         for project in projects.filter(|own| own.folder == project) {

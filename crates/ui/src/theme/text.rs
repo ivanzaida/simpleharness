@@ -15,6 +15,7 @@ use crate::reply::block;
 
 const NOTHING: Color = Color::new(0, 0, 0, 0);
 pub const APART: Space = Space::Sm;
+pub const SMALL: &str = "small";
 
 /// lurq draws a document with the parts of its editor.
 pub fn look(look: &mut ThemeDefinition) {
@@ -27,7 +28,7 @@ pub fn look(look: &mut ThemeDefinition) {
 fn document(rules: Recipe) -> Recipe {
   let line = || Border::inside(BorderSize::Sm, Shade::Line);
   let heading = |of: Type| move |part: PartStyle| part.typography(of.wrapped()).padding_top(Space::Xs);
-  rules
+  let rules = rules
     .base(Part::Content, |part| {
       part
         .typography(Type::Body.wrapped())
@@ -71,6 +72,20 @@ fn document(rules: Recipe) -> Recipe {
       part.font_family(FontFamily::Sans).padding_y(Space::Sm)
     })
     .base(Part::TableStripe, |part| part.background(NOTHING))
+    .state(SMALL, Part::Content, |part| {
+      part.typography(Type::Label.wrapped()).gap(Space::Xs)
+    })
+    .state(SMALL, Part::Heading1, |part| part.typography(Type::Strong.wrapped()));
+  let others = [
+    Part::Heading2,
+    Part::Heading3,
+    Part::Heading4,
+    Part::Heading5,
+    Part::Heading6,
+  ];
+  others.into_iter().fold(rules, |rules, heading| {
+    rules.state(SMALL, heading, |part| part.typography(Type::Name.wrapped()))
+  })
 }
 
 fn marks(marks: &mut ThemeTextMarks) {

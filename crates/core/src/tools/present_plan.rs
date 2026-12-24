@@ -18,8 +18,21 @@ const LONGEST_TITLE: usize = 200;
 const LARGEST_PLAN: usize = 32 * 1024;
 
 /// All that a model reads about plans.
-mod told {
+pub(crate) mod told {
   use crate::tools::approval::Mode;
+
+  const FIRST: &str = "Before you change anything, a file or something else, look at what it depends on, show a plan \
+                       with `present_plan` and wait for the yes. An answer to a question needs no plan, and what the \
+                       user has approved needs no second one.";
+  const IF_ASKED: &str = "If the user asks for a plan, show it with `present_plan`, and change nothing before they say \
+                          yes. Otherwise begin without one.";
+
+  pub fn advice(mode: Mode) -> &'static str {
+    match mode {
+      Mode::Read => FIRST,
+      Mode::Write | Mode::Autopilot => IF_ASKED,
+    }
+  }
 
   pub const TOOL: &str = "Shows the user a plan and waits for their answer, however long that takes. First look at all \
                           that it depends on. Then say what will be different afterwards, in which files, and how you \
