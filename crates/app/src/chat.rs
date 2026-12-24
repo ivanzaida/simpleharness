@@ -29,6 +29,7 @@ use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
+use simpleharness_ui::message_box::Drops;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
 
@@ -108,6 +109,7 @@ impl Component for Gap {
 
 pub struct Chat {
   desk: Desk,
+  drops: Drops,
   asking: Part,
   runner: Part,
   refused: Part,
@@ -117,8 +119,11 @@ impl Component for Chat {
   type Props = ChatProps;
 
   fn create(ctx: &mut Ctx) -> Self {
+    let drops = Drops::default();
+    ctx.provide(drops.clone());
     Self {
       desk: Desk::of(ctx),
+      drops,
       asking: Part::new(),
       runner: Part::new(),
       refused: Part::new(),
@@ -127,7 +132,7 @@ impl Component for Chat {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let chat = ctx.props::<ChatProps>().chat.clone();
-    let page = Column::new().flex(1.0).min_width(0.0);
+    let page = self.drops.on(Column::new().flex(1.0).min_width(0.0));
     if chat.number.get().is_none() {
       return page.child(ctx.mount_keyed::<NewChat>("new", NewChatProps { chat }));
     }

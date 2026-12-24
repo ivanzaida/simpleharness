@@ -506,13 +506,13 @@ pub fn folding(ctx: &mut Ctx, id: &str, open: &Signal<bool>, first: usize, mut r
   if hidden == 0 {
     return list;
   }
-  let (keys, open, own) = (Keys::of(ctx), open.clone(), id.to_owned());
+  let (control, open) = (Keys::of(ctx).presses().control(id), open.clone());
   list.child(show_more(
     &Words::of(ctx),
     id,
     (!is_open).then_some(hidden),
     move || {
-      if keys.presses().hears(&own) {
+      if control.hears() {
         open.set(!is_open);
       }
     },

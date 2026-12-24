@@ -320,24 +320,28 @@ fn going_back_says_why_it_was_refused_and_changes_nothing() {
 
 #[test]
 fn going_back_names_the_files_that_stay_after_all() {
-  let stage = with(both_files());
-  let mut screen = asks_before(&stage, FIRST);
-  stage.chat(CSV, |chat| {
-    for file in &mut chat.returning {
-      file.what = Returns::Stays(Stays::NotWritten);
+  for ends in ["its cross", "the next message"] {
+    let stage = with(both_files());
+    let mut screen = asks_before(&stage, FIRST);
+    stage.chat(CSV, |chat| {
+      for file in &mut chat.returning {
+        file.what = Returns::Stays(Stays::NotWritten);
+      }
+    });
+    screen.click("go-back");
+    screen.awaits_id("stay-close");
+    screen.settle();
+    assert!(screen.shows(&format!(
+      "{CSV_RS}, {ROWS_RS} could not be put back and stay as they are."
+    )));
+    assert_eq!(screen.value(TEXT), FIRST);
+    assert_eq!(shown(&screen).files.get_untracked().len(), 2);
+    match ends {
+      "its cross" => screen.click("stay-close"),
+      _ => screen.key("Enter"),
     }
-  });
-  screen.click("go-back");
-  screen.awaits_id("stay-close");
-  screen.settle();
-  assert!(screen.shows(&format!(
-    "{CSV_RS}, {ROWS_RS} could not be put back and stay as they are."
-  )));
-  assert_eq!(screen.value(TEXT), FIRST);
-  assert_eq!(shown(&screen).files.get_untracked().len(), 2);
-  screen.click("stay-close");
-  screen.settle();
-  assert!(!screen.shows("could not be put back"));
+    screen.until(ends, |screen| !screen.is_there("stay-close"));
+  }
 }
 
 #[test]
