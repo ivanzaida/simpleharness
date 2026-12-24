@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use lurq::app::theme::MotionDuration;
 use serde_json::json;
 use simpleharness_link::turn::Ended;
 
@@ -12,10 +13,11 @@ use crate::under_messages::rows;
 
 const MINUTE: Duration = Duration::from_secs(60);
 
-const OF_THE_CHAT: [&str; 11] = [
+const OF_THE_CHAT: [&str; 12] = [
   "Transcript",
   "Lines",
   "LineRow",
+  "UnderRow",
   "Yours",
   "YourMessage",
   "Byline",
@@ -87,21 +89,35 @@ fn quick_a_word_renders_nothing_under_the_messages() {
 fn quick_a_pointer_over_the_chat_renders_only_the_rows_that_come_and_go() {
   let stage = Stage::with(scene::world_with(chat(0)));
   let mut screen = opened(&stage);
+  screen.hold_still();
   let rows = rows(&screen);
   let (message, reply) = (screen.bounds(&rows[2]), screen.bounds(&rows[3]));
-  screen.hover_at(message.x + 200.0, message.y + message.height + 4.0);
-  screen.settle();
+  let (x, below) = (reply.x + 200.0, message.y + message.height);
+  screen.hover_at(x, below + 4.0);
+  screen.rest();
   let renders = screen.renders(|screen| {
-    let mut y = message.y + message.height + 4.0;
+    let mut y = below + 4.0;
     while y < reply.y + reply.height {
-      screen.hover_at(message.x + 200.0, y);
+      screen.hover_at(x, y);
       y += 3.0;
     }
   });
   assert!(renders.is_empty(), "it stays on one reply: {renders:?}");
 
-  let renders = screen.renders(|screen| screen.hover_at(message.x + 200.0, message.y + 4.0));
-  assert_eq!(of_the_chat(renders.clone()), ["LineRow"], "{renders:?}");
-  let renders = screen.renders(|screen| screen.leave());
-  assert_eq!(of_the_chat(renders.clone()), ["LineRow"], "{renders:?}");
+  let on_message = (message.x + 4.0, message.y + 4.0);
+  let beside_it = (x, message.y + 4.0);
+  for to in [Some(on_message), Some(beside_it), Some((x, below + 4.0)), None] {
+    let renders = screen.renders(|screen| match to {
+      Some((x, y)) => screen.hover_at(x, y),
+      None => screen.leave(),
+    });
+    assert_eq!(renders, [("UnderRow", 1)].into(), "{to:?}");
+    let fades = screen.renders(|screen| {
+      let whole = screen.lasts(MotionDuration::Base);
+      for _ in 0..4 {
+        screen.after(whole / 4);
+      }
+    });
+    assert!(fades.is_empty(), "{fades:?}");
+  }
 }
