@@ -504,7 +504,7 @@ pub struct OpenParts {
   pub refused: Signal<Option<NotDone>>,
 
   known: Weak<Inner>,
-  held: Arc<()>,
+  kept_open: Arc<()>,
   keeping: Mutex<chats::Keeping>,
   own: Mutex<HashMap<(TypeId, Key), Box<dyn Any + Send + Sync>>>,
 }
@@ -595,7 +595,7 @@ impl OpenChat {
       sending: Signal::new(false),
       refused: Signal::new(None),
       known,
-      held: Arc::default(),
+      kept_open: Arc::default(),
       keeping: Mutex::default(),
       own: Mutex::default(),
     }))
@@ -646,9 +646,9 @@ impl OpenChat {
     chats::stop(self);
   }
 
-  /// As long as this is kept the chat is not forgotten, however many others are opened.
-  pub fn hold(&self) -> Arc<()> {
-    self.held.clone()
+  #[must_use]
+  pub fn keep_open(&self) -> Arc<()> {
+    self.kept_open.clone()
   }
 
   pub fn try_again(&self) {
