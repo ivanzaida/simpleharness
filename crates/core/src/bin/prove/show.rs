@@ -111,7 +111,7 @@ impl Printer {
 fn over(ended: &Ended) -> String {
   match ended {
     Ended::Done => "--- done".into(),
-    Ended::Failed(failure) => format!("--- failed: {}", failure.sentence),
+    Ended::Failed(failure) => format!("--- failed: {}", failure.told.sentence),
     Ended::Stopped => "--- stopped".into(),
     Ended::Interrupted => "--- interrupted".into(),
   }

@@ -5,12 +5,12 @@ use std::time::Duration;
 use simpleharness_link::chat::{ChatId, Listed};
 use simpleharness_link::messages::{Messages, News, Refusal, Shown};
 use simpleharness_link::serve::{Untold, Window};
+use simpleharness_link::told;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::sleep;
 use tokio_util::sync::{CancellationToken, DropGuard};
 
-use super::refusal::sentence;
 use super::room::Parts;
 use super::rooms::Commands;
 use crate::conversation::{Chat, ChatError, ListNews, ListWatch};
@@ -312,13 +312,13 @@ async fn tell_chat(
     let news = match next {
       Ok(next) => News::Next { chat, look, next },
       Err(error) => {
-        let why = sentence(&error);
+        let why = error.told().whole();
         return window.tell_at_its_pace(&News::Lost { chat, look, why }).await;
       }
     };
     match window.tell_at_its_pace(&news).await {
       Err(Untold::NotSent(error)) => {
-        let why = format!("What comes next in this chat cannot be sent: {error}.");
+        let why = told!("chat.next_not_sent", why = error.told());
         return window.tell_at_its_pace(&News::Lost { chat, look, why }).await;
       }
       told => told?,

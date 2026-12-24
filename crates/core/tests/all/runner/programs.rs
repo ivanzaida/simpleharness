@@ -301,7 +301,10 @@ async fn runner_program_says_why_it_cannot_begin() {
   let RunnerError::NotStarted { why, .. } = &error else {
     panic!("{error}")
   };
-  assert!(why.contains("simpleharness.db") && why.ends_with('.'), "{why}");
+  assert!(
+    why.sentence.contains("simpleharness.db") && why.sentence.ends_with('.'),
+    "{why}"
+  );
   drop(soon(claim(&folder)).await);
   let log = std::fs::read_to_string(folder.join("runner.log")).unwrap();
   assert!(log.contains("the runner cannot work"), "{log}");

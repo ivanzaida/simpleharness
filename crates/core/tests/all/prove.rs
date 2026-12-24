@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime};
 use serde_json::{Value, json};
 use simpleharness_core::tools::log::{Change, Record, hash};
 use simpleharness_link::chat::{Begun, Entry as Told, What};
+use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step, ToolAnswer, ToolCall};
 
 #[path = "../../src/bin/prove/arguments.rs"]
@@ -274,7 +275,7 @@ fn prove_doubts_a_reader_that_is_not_repaired() {
 fn prove_doubts_a_turn_that_did_not_come_to_its_end() {
   let failure = Failure {
     kind: FailureKind::Other,
-    sentence: "Codex broke off.".into(),
+    told: told::Told::said("Codex broke off."),
   };
   let mut run = Run::good();
   for (end, about) in [

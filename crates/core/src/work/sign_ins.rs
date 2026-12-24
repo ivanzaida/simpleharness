@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use simpleharness_link::messages::{Messages, News, Refusal};
 use simpleharness_link::serve::Window;
+use simpleharness_link::told;
 
 use tokio_util::sync::CancellationToken;
 use url::{Host, Url};
@@ -63,11 +64,12 @@ pub struct Way {
 impl Way {
   /// The window would open anything it is given, a program as well.
   fn show(&self, address: &str) -> io::Result<()> {
-    let page = page(address).ok_or_else(|| io::Error::other("the address for it is no page on the web"))?;
+    let page = page(address).ok_or_else(|| io::Error::other(told!("browser.no_page_for_sign_in")))?;
     if self.over.is_cancelled() {
-      return Err(io::Error::other("the sign-in is over"));
+      return Err(io::Error::other(told!("sign_in.over")));
     }
-    self.window.tell(&News::Show(page)).map_err(io::Error::other)
+    let told = self.window.tell(&News::Show(page));
+    told.map_err(|error| io::Error::other(error.told()))
   }
 
   pub fn browser(self) -> Browser {
@@ -101,9 +103,7 @@ impl SignIns {
     let before = {
       let mut places = locked(&self.0);
       if places.closed.contains(&to) {
-        return Err(refused(
-          "This is just being changed or removed. Try again when that is done.",
-        ));
+        return Err(refused(told!("sign_in.closed")));
       }
       places.open.insert(to.clone(), open.clone())
     };
@@ -117,8 +117,8 @@ impl SignIns {
     // Whatever wins, `select!` has dropped the sign-in before this goes on, and with it the program that it started.
     let done = tokio::select! {
       biased;
-      () = open.stop.cancelled() => Err(refused("The sign-in was cancelled.")),
-      () = window.gone() => Err(refused("The window that wanted to sign in is gone.")),
+      () = open.stop.cancelled() => Err(refused(told!("sign_in.cancelled"))),
+      () = window.gone() => Err(refused(told!("sign_in.window_gone"))),
       done = sign_in(way) => done,
     };
     let all = &mut locked(&self.0).open;
