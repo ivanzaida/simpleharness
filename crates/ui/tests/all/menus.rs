@@ -764,6 +764,33 @@ fn menus_keep_the_focus_in_their_search() {
 }
 
 #[test]
+fn menus_open_on_the_line_that_is_chosen() {
+  let is_switch = Signal::new(false);
+  let mut screen = opened({
+    let is_switch = is_switch.clone();
+    move |_, menu| {
+      let work = item("Claude Code").id("work").named("Work").checked(false);
+      let team = item("DeepSeek").id("team").named("Team");
+      menu.item(work).item(match is_switch.get() {
+        true => team.switch(true),
+        false => team.checked(true),
+      })
+    }
+  });
+  assert_eq!(screen.focus().as_deref(), Some("team"));
+  for (id, agent, account) in [("work", "Claude Code", "Work"), ("team", "DeepSeek", "Team")] {
+    let heard = ["a11y_name", "a11y_description"].map(|of| screen.said(id, of));
+    assert_eq!(heard, [Some(agent.to_owned()), Some(account.to_owned())]);
+  }
+  screen.key("Esc");
+  is_switch.set(true);
+  screen.settle();
+  screen.click("opens");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("work"), "one that is on is not the one");
+}
+
+#[test]
 fn menus_open_a_page_in_their_place_and_lead_back() {
   let pages = Pages::new();
   let page = pages.page.clone();

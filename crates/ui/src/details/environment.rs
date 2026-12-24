@@ -80,7 +80,7 @@ impl Component for EnvironmentCard {
         let add = helps(&words.t("details.add_instructions"), Shade::Soft)
           .id("add-instructions")
           .on_click(presses(Press::AddInstructions));
-        instructions.control(add).into()
+        instructions.help(add).into()
       }
       Some([first, others @ ..]) => {
         let (name, _) = words::split_path(first);

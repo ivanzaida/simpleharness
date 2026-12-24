@@ -113,7 +113,7 @@ pub struct Entry {
   note: Option<(String, Shade)>,
   mark: Option<Mark>,
   controls: Vec<Element>,
-  has_cross: bool,
+  reaches_into_padding: f32,
   opens: bool,
   is_selected: bool,
   is_tall: bool,
@@ -187,8 +187,13 @@ impl Entry {
   }
 
   pub fn cross(mut self, ctx: &mut Ctx, cross: Button) -> Self {
-    self.has_cross = true;
+    self.reaches_into_padding = (height::ROW - CROSS) / 2.0;
     self.control(cross.size(ButtonSize::Xs).mount(ctx))
+  }
+
+  pub fn help(mut self, help: impl Into<Element>) -> Self {
+    self.reaches_into_padding = Space::Sm.px();
+    self.control(help)
   }
 
   pub fn opens(mut self) -> Self {
@@ -294,11 +299,7 @@ impl From<Entry> for Element {
       (_, _, true) => pointed_in_pane().into(),
       _ => Shade::Raised2.into(),
     };
-    let end = match entry.has_cross {
-      // Its symbol ends where other rows end, so what is around the symbol reaches into the padding.
-      true => Space::Sm.px() - (height::ROW - CROSS) / 2.0,
-      false => Space::Sm.px(),
-    };
+    let end = Space::Sm.px() - entry.reaches_into_padding;
     let gap = if entry.is_heading { Space::Xs } else { Space::Sm };
     let ground = entry.is_selected.then_some(Shade::Raised);
     let mut row: Element = match entry.on_click {

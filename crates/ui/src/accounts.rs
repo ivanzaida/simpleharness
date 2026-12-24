@@ -18,7 +18,7 @@ use crate::i18n::Words;
 use crate::menu::Handle;
 use crate::rows::cut;
 use crate::theme::{Radius, Shade, Space, Type, height};
-use crate::words;
+use crate::words::{self, in_one_line};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const SYMBOL: f32 = 16.0;
@@ -34,10 +34,6 @@ const LEAST_FIELD: f32 = 120.0;
 const LEAST_REASON: f32 = 140.0;
 const AROUND_THE_SYMBOL: f32 = (height::ROW - SYMBOL) / 2.0;
 const FIRST_NOTE: f32 = 460.0;
-
-pub(crate) fn in_one_line(text: &str) -> String {
-  written_out(text).replace(['\n', '\r', '\t'], " ")
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Said {
