@@ -17,6 +17,7 @@ use simpleharness_link::chat::{Begun, Question, Reply, What};
 use simpleharness_link::messages::{Ask, Refusal, With};
 use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::settings::{Account, Change, Typed};
+use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Step};
 use simpleharness_ui::theme::Space;
@@ -829,9 +830,10 @@ fn limit(account: &str, model: Option<&str>, until: &str) -> Limit {
   }
 }
 
+const MONDAY: &str = "2026-03-16 09:00";
+
 #[test]
 fn ends_a_limit_is_known_where_the_name_does_not_tell_the_model() {
-  const MONDAY: &str = "2026-03-16 09:00";
   const LATER: &str = "2026-03-17 12:00";
   for (model, listed_as, ran_as) in [
     (None, Some("Opus"), "opus"),
@@ -878,7 +880,6 @@ fn ends_a_limit_is_known_where_the_name_does_not_tell_the_model() {
     assert!(!screen.shows("for Sonnet"), "it did not run with that one");
     has(&[limit(CLAUDE, None, LATER), opus(CLAUDE, MONDAY)]);
     comes_to(&mut screen, &["Try again with Personal"]);
-    assert_eq!(says(&screen, &end), format!("{why} Try again with Personal"));
     has(&[opus(CLAUDE, MONDAY), opus(PERSONAL, LATER)]);
     comes_to(&mut screen, &["Try again with Codex"]);
     press(&mut screen, "try-again-");
@@ -890,15 +891,51 @@ fn ends_a_limit_is_known_where_the_name_does_not_tell_the_model() {
 
 #[test]
 fn ends_a_limit_of_one_model_is_not_said_of_another() {
-  let mut world = scene::world_with(ended(&claude(), at_limit(Some("2026-03-16 09:00"))));
-  let monday = "2026-03-16 09:00";
+  let mut world = scene::world_with(ended(&claude(), at_limit(Some(MONDAY))));
   world.limits = ["Opus", "Sonnet"]
-    .map(|model| limit(CLAUDE, Some(model), monday))
+    .map(|model| limit(CLAUDE, Some(model), MONDAY))
     .into();
   let stage = Stage::with(world);
   let mut screen = page(&stage, SIZE);
   comes_to(&mut screen, &["Try again with Personal"]);
   assert!(screen.shows("is at its limit for Opus until Monday at 09:00."));
+}
+
+#[test]
+fn ends_a_limit_is_that_of_the_model_which_the_end_names() {
+  let by = Begun {
+    model: None,
+    ..claude()
+  };
+  let how = |told: Told| {
+    let until = Some(time(MONDAY));
+    Ended::Failed(Failure {
+      kind: FailureKind::AtLimit { until },
+      told: told.whole(),
+    })
+  };
+  let both = [scene::opus_is_used_up("default"), limit(CLAUDE, Some("Sonnet"), MONDAY)];
+  let of_opus = told!("agent.model_at_limit", agent = "Claude Code", model = "Opus");
+  let mut world = scene::world_with(ended(&by, how(of_opus)));
+  scene::takes_default(&mut world, None, both.to_vec());
+  let stage = Stage::with(world);
+  let mut screen = page(&stage, SIZE);
+  comes_to(&mut screen, &["Try again with Personal"]);
+  let end = only(&screen, "end-");
+  let why = "The Claude Code account Work is at its limit for Opus until Monday at 09:00.";
+  assert_eq!(says(&screen, &end), format!("{why} Try again with Personal"));
+
+  stage.change(|world| world.limits = both[1..].to_vec());
+  comes_to(&mut screen, &["Try again"]);
+  assert_eq!(says(&screen, &end), format!("{why} Try again"));
+
+  let of_all = told!("agent.at_limit", agent = "Claude Code");
+  let mut world = scene::world_with(ended(&by, how(of_all)));
+  world.limits = both.to_vec();
+  let stage = Stage::with(world);
+  let screen = page(&stage, SIZE);
+  let why = "The Claude Code account Work is at its limit until Monday at 09:00.";
+  assert!(says(&screen, &only(&screen, "end-")).starts_with(why));
 }
 
 #[test]
@@ -987,7 +1024,7 @@ fn ends_try_again_is_busy_until_the_next_turn_begins() {
 
 fn refused(chat: &OpenChat) -> Option<String> {
   let refused = chat.refused.get_untracked();
-  refused.map(|refusal| refusal.told.sentence)
+  refused.map(|refused| refused.refusal.told.sentence)
 }
 
 #[test]

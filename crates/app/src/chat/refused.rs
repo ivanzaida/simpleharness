@@ -12,7 +12,7 @@ use simpleharness_ui::theme::Space;
 
 use crate::chat::attached::LeftOut;
 use crate::desk::Desk;
-use crate::known::OpenChat;
+use crate::known::{NotDone, OpenChat};
 use crate::story::Key;
 
 const NAMED: usize = 3;
@@ -50,9 +50,9 @@ impl Component for Refused {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let chat = ctx.props::<RefusedProps>().chat.clone();
     let words = Words::of(ctx);
-    let refused = chat.refused.get().map(|refusal| NoticeProps {
+    let refused = chat.refused.get().map(|refused| NoticeProps {
       id: "refused-close",
-      says: refusal.told.sentence.into(),
+      says: why(&words, &refused),
       on_close: self.close.clone(),
     });
     let LeftOut(names) = chat.own(Key::Entry(0)).get();
@@ -69,6 +69,17 @@ impl Component for Refused {
       .width(Dimension::Pct(100.0))
       .spacing(Space::Sm)
       .with_children(notices)
+  }
+}
+
+fn why(words: &Words, NotDone { refusal, of_another }: &NotDone) -> Arc<str> {
+  let why = words.told(&refusal.told);
+  match of_another {
+    None => why,
+    Some(other) => words.t_args(
+      "search.about_another_chat",
+      [("chat", words.chat_name(&other.chat)), ("why", why)],
+    ),
   }
 }
 

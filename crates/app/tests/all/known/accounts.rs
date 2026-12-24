@@ -16,6 +16,7 @@ use url::Url;
 use super::{Writes, closes, comes_back, hidden_window, is_there};
 use crate::support::scene::{CLAUDE, DEEPSEEK, NORTHWIND};
 use crate::support::stage::Stage;
+use crate::support::words;
 
 fn standing_of(account: &'static str) -> impl Fn(&Ask) -> Option<()> {
   move |ask| matches!(ask, Ask::Standing(id) if id == account).then_some(())
@@ -184,7 +185,7 @@ fn known_has_what_the_browser_is_waited_for_and_nothing_of_it_afterwards() {
     stage.sign_in_fails(&to, "`Figma` did not let you in.");
     stage.until("it says so", || {
       let refused = known.sign_in_of(&to).and_then(|own| own.refused);
-      refused.is_some_and(|refused| refused.told.sentence == "Figma did not let you in.")
+      refused.is_some_and(|refused| *words().told(&refused.told) == *"Figma did not let you in.")
     });
     let before = stage.asked(did).len();
     known.cancel(&to);

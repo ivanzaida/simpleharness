@@ -3,10 +3,11 @@ use lurq::app::ctx::Ctx;
 use lurq::node::Element;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::messages::Ask;
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, choice};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::under_box::{Opens, mode_menu};
-use simpleharness_ui::words;
+use simpleharness_ui::words::mode_symbol;
 
 use crate::desk::Desk;
 use crate::errand::Errand;
@@ -46,9 +47,10 @@ impl Component for ModeMenu {
       ("write", Mode::Write),
       ("autopilot", Mode::Autopilot),
     ];
+    let words = Words::of(ctx);
     let lines = modes.map(|(id, mode)| {
       let (desk, changes, chat) = (self.desk.clone(), self.changes.clone(), chat.clone());
-      choice(words::mode_symbol(mode), words::mode(mode), words::mode_says(mode))
+      choice(mode_symbol(mode), &words.mode(mode), &words.mode_says(mode))
         .id(format!("choose-mode-{id}"))
         .checked(mode == now)
         .disabled(is_busy)
@@ -67,7 +69,7 @@ fn choose(desk: &Desk, changes: &Errand, chat: &OpenChat, mode: Mode) {
   let ask = Ask::Mode { chat: number, mode };
   let asks = async move {
     if let Err(refusal) = known.ask(ask).await {
-      refused.set(Some(refusal));
+      refused.set(Some(refusal.into()));
     }
     Ok(())
   };

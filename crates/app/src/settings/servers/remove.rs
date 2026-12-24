@@ -149,7 +149,7 @@ impl Component for RemoveServer {
       .id("remove-server")
       .children(shown)
       .children(what_goes)
-      .children(refusal.map(|refusal| refused(&refusal.told.sentence)))
+      .children(refusal.map(|refusal| refused(&words.told(&refusal.told))))
       .footer(buttons([remove, cancel]))
   }
 }

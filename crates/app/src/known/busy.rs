@@ -1,7 +1,9 @@
+use std::sync::Arc;
+
 use simpleharness_link::chat::{Now, Outcome};
 use simpleharness_link::messages::Shown;
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::rows::Mark;
-use simpleharness_ui::words;
 
 use crate::known::{Connection, Known};
 
@@ -46,13 +48,13 @@ impl Busy {
     }
   }
 
-  pub fn words(self) -> String {
+  pub fn says(self, words: &Words) -> Arc<str> {
     match self {
-      Self::Waits => "waits for you".to_owned(),
-      Self::Works => "working".to_owned(),
+      Self::Waits => words.t("busy.waits"),
+      Self::Works => words.t("busy.works"),
       Self::Runs(commands) => {
         let commands = usize::try_from(commands).unwrap_or(usize::MAX);
-        words::count(commands, "command", "commands")
+        words.t_count("busy.runs", commands)
       }
     }
   }

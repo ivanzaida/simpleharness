@@ -1,40 +1,112 @@
-use std::iter::once;
-
 use serde_json::Value;
 use simpleharness_link::changes::How;
 use simpleharness_link::visible::written_out;
-use simpleharness_ui::words::{count, short_path, split_path};
+use simpleharness_ui::words::{short_path, split_path};
 
 use crate::place::Pane;
-use crate::story::Word;
 use crate::story::steps::Call;
+use crate::story::{Did, Word};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Form {
+  Wants,
+  Does,
+  Did,
+}
 
 #[derive(Clone, Copy)]
-pub struct Verb {
-  pub wants: &'static str,
-  pub does: &'static str,
-  pub did: &'static str,
+struct Texts {
+  wants: &'static str,
+  does: &'static str,
+  did: &'static str,
+  helper: &'static str,
 }
 
-const fn verb(wants: &'static str, does: &'static str, did: &'static str) -> Verb {
-  Verb { wants, does, did }
+macro_rules! texts {
+  ($($name:ident: $wants:literal, $does:literal, $did:literal, $helper:literal;)+) => {
+    $(const $name: Texts = Texts { wants: $wants, does: $does, did: $did, helper: $helper };)+
+  };
 }
 
-const READ: Verb = verb("Read", "Reading", "Read");
-const LIST: Verb = verb("List", "Listing", "Listed");
-const SEARCH: Verb = verb("Search", "Searching", "Searched");
-const WRITE: Verb = verb("Write", "Writing", "Wrote");
-const EDIT: Verb = verb("Edit", "Editing", "Edited");
-const DELETE: Verb = verb("Delete", "Deleting", "Deleted");
-const RUN: Verb = verb("Run", "Running", "Ran");
-const START: Verb = verb("Start", "Starting", "Started");
-const STOP: Verb = verb("Stop", "Stopping", "Stopped");
-const SEND: Verb = verb("Send", "Sending", "Sent");
-const CLOSE: Verb = verb("Close", "Closing", "Closed");
-const ASK: Verb = verb("Ask", "Asking", "Asked");
-const UPDATE: Verb = verb("Update", "Updating", "Updated");
-const DELEGATE: Verb = verb("Delegate", "Delegating", "Delegated");
-const USE: Verb = verb("Use", "Using", "Used");
+texts! {
+  ASK: "steps.ask.wants", "steps.ask.does", "steps.ask.did", "steps.ask.helper";
+  ASK_SEVERAL: "steps.ask_several.wants", "steps.ask_several.does", "steps.ask_several.did", "steps.ask_several.helper";
+  CLOSE_INPUT: "steps.close_input.wants", "steps.close_input.does", "steps.close_input.did", "steps.close_input.helper";
+  DELEGATE: "steps.delegate.wants", "steps.delegate.does", "steps.delegate.did", "steps.delegate.helper";
+  DELETE_FILE: "steps.delete_file.wants", "steps.delete_file.does", "steps.delete_file.did", "steps.delete_file.helper";
+  DELETE_FILES:
+    "steps.delete_files.wants", "steps.delete_files.does", "steps.delete_files.did", "steps.delete_files.helper";
+  EDIT_FILE: "steps.edit_file.wants", "steps.edit_file.does", "steps.edit_file.did", "steps.edit_file.helper";
+  EDIT_FILES: "steps.edit_files.wants", "steps.edit_files.does", "steps.edit_files.did", "steps.edit_files.helper";
+  LIST_FILES: "steps.list_files.wants", "steps.list_files.does", "steps.list_files.did", "steps.list_files.helper";
+  LIST_FOLDER: "steps.list_folder.wants", "steps.list_folder.does", "steps.list_folder.did", "steps.list_folder.helper";
+  LIST_MATCHES:
+    "steps.list_matches.wants", "steps.list_matches.does", "steps.list_matches.did", "steps.list_matches.helper";
+  LIST_MATCHES_IN:
+    "steps.list_matches_in.wants", "steps.list_matches_in.does",
+    "steps.list_matches_in.did", "steps.list_matches_in.helper";
+  LIST_RESOURCES:
+    "steps.list_resources.wants", "steps.list_resources.does",
+    "steps.list_resources.did", "steps.list_resources.helper";
+  LIST_TASKS: "steps.list_tasks.wants", "steps.list_tasks.does", "steps.list_tasks.did", "steps.list_tasks.helper";
+  READ_FILE: "steps.read_file.wants", "steps.read_file.does", "steps.read_file.did", "steps.read_file.helper";
+  READ_OUTPUT: "steps.read_output.wants", "steps.read_output.does", "steps.read_output.did", "steps.read_output.helper";
+  READ_PAGE: "steps.read_page.wants", "steps.read_page.does", "steps.read_page.did", "steps.read_page.helper";
+  READ_RESOURCE:
+    "steps.read_resource.wants", "steps.read_resource.does", "steps.read_resource.did", "steps.read_resource.helper";
+  READ_RESOURCE_FROM:
+    "steps.read_resource_from.wants", "steps.read_resource_from.does",
+    "steps.read_resource_from.did", "steps.read_resource_from.helper";
+  READ_SKILL: "steps.read_skill.wants", "steps.read_skill.does", "steps.read_skill.did", "steps.read_skill.helper";
+  RUN: "steps.run.wants", "steps.run.does", "steps.run.did", "steps.run.helper";
+  SEARCH: "steps.search.wants", "steps.search.does", "steps.search.did", "steps.search.helper";
+  SEARCH_IN: "steps.search_in.wants", "steps.search_in.does", "steps.search_in.did", "steps.search_in.helper";
+  SEARCH_TOOLS:
+    "steps.search_tools.wants", "steps.search_tools.does", "steps.search_tools.did", "steps.search_tools.helper";
+  SEARCH_WEB: "steps.search_web.wants", "steps.search_web.does", "steps.search_web.did", "steps.search_web.helper";
+  SEND: "steps.send.wants", "steps.send.does", "steps.send.did", "steps.send.helper";
+  SEND_ENTER: "steps.send_enter.wants", "steps.send_enter.does", "steps.send_enter.did", "steps.send_enter.helper";
+  START: "steps.start.wants", "steps.start.does", "steps.start.did", "steps.start.helper";
+  STOP: "steps.stop.wants", "steps.stop.does", "steps.stop.did", "steps.stop.helper";
+  UPDATE_PLAN: "steps.update_plan.wants", "steps.update_plan.does", "steps.update_plan.did", "steps.update_plan.helper";
+  USE: "steps.use.wants", "steps.use.does", "steps.use.did", "steps.use.helper";
+  WRITE_FILE: "steps.write_file.wants", "steps.write_file.does", "steps.write_file.did", "steps.write_file.helper";
+}
+
+struct Says {
+  texts: Texts,
+  places: Vec<(&'static str, Word)>,
+}
+
+impl Texts {
+  fn with<const PLACES: usize>(self, places: [(&'static str, Word); PLACES]) -> Says {
+    Says {
+      texts: self,
+      places: places.into(),
+    }
+  }
+}
+
+impl Says {
+  fn in_form(self, form: Form) -> Did {
+    let Self { texts, places } = self;
+    Did {
+      key: match form {
+        Form::Wants => texts.wants,
+        Form::Does => texts.does,
+        Form::Did => texts.did,
+      },
+      key_of_helper: texts.helper,
+      places,
+    }
+  }
+}
+
+impl Did {
+  pub fn asked(questions: usize) -> Self {
+    several_questions(questions).in_form(Form::Did)
+  }
+}
 
 pub fn text<'a>(arguments: &'a Value, name: &str) -> Option<&'a str> {
   let text = arguments.get(name)?.as_str()?;
@@ -47,94 +119,103 @@ pub fn one_line(text: &str) -> String {
   written_out(&lines.join(" ")).into_owned()
 }
 
-fn plain(text: impl Into<String>) -> Word {
-  Word::Plain(text.into())
-}
-
 fn code(text: &str) -> Word {
   Word::Code(one_line(text))
+}
+
+fn code_or(given: Option<&str>, key: &'static str) -> Word {
+  given.map_or(Word::Text { key }, code)
+}
+
+fn code_or_nothing(given: Option<&str>) -> Word {
+  given.map_or_else(|| Word::Plain(String::new()), code)
 }
 
 fn name(path: &str) -> String {
   one_line(split_path(path).0)
 }
 
+pub fn did(call: &Call, form: Form, is_done: bool) -> Did {
+  says(call, is_done).in_form(form)
+}
+
 /// Files are links only once they can be looked at.
-pub fn words(call: &Call, is_done: bool) -> (Verb, Vec<Word>) {
+fn says(call: &Call, is_done: bool) -> Says {
   let given = |name: &str| text(&call.arguments, name);
-  let task = || match (&call.aims, call.arguments.get("task")) {
-    (Some(command), _) => code(command),
-    (None, Some(Value::Number(task))) => plain(format!("task {task}")),
-    (None, _) => plain("a task"),
-  };
   match &*call.tool {
-    "read_file" => (READ, vec![file(given("path"), is_done)]),
-    "list_files" => {
-      let folder = folder(call);
-      let words = match (given("pattern"), folder) {
-        (Some(pattern), folder) => once(code(pattern)).chain(folder.map(inside)).collect(),
-        (None, Some(folder)) => vec![plain(folder)],
-        (None, None) => vec![plain("the files")],
-      };
-      (LIST, words)
-    }
+    "read_file" => READ_FILE.with([("file", file(given("path"), is_done))]),
+    "list_files" => match (given("pattern").map(code), folder(call)) {
+      (Some(pattern), Some(folder)) => LIST_MATCHES_IN.with([("pattern", pattern), ("folder", folder)]),
+      (Some(pattern), None) => LIST_MATCHES.with([("pattern", pattern)]),
+      (None, Some(folder)) => LIST_FOLDER.with([("folder", folder)]),
+      (None, None) => LIST_FILES.with([]),
+    },
     "search" => {
-      let pattern = given("pattern").map_or_else(|| plain("something"), code);
-      let words = [plain("for"), pattern].into_iter();
-      (SEARCH, words.chain(folder(call).map(inside)).collect())
+      let pattern = ("pattern", code_or(given("pattern"), "steps.what.pattern"));
+      match folder(call) {
+        Some(folder) => SEARCH_IN.with([pattern, ("folder", folder)]),
+        None => SEARCH.with([pattern]),
+      }
     }
-    "write_file" => (
-      WRITE,
-      vec![plain(given("path").map_or_else(|| "a file".to_owned(), name))],
-    ),
+    "write_file" => WRITE_FILE.with([("file", file(given("path"), false))]),
     "edit_file" | "apply_patch" => edited(call),
     "run_command" => {
-      let verb = if call.starts() { START } else { RUN };
-      (verb, vec![given("command").map_or_else(|| plain("a command"), code)])
+      let texts = if call.starts() { START } else { RUN };
+      texts.with([("command", code_or(given("command"), "steps.what.command"))])
     }
-    "task_output" => (READ, vec![plain("the output of"), task()]),
-    "list_tasks" => (LIST, vec![plain("the tasks")]),
-    "stop_task" => (STOP, vec![task()]),
+    "task_output" => READ_OUTPUT.with([("task", task(call))]),
+    "list_tasks" => LIST_TASKS.with([]),
+    "stop_task" => STOP.with([("task", task(call))]),
     "send_to_task" => match given("text") {
-      Some(text) => (SEND, vec![code(text), plain("to"), task()]),
-      None if call.arguments.get("close_input") == Some(&Value::Bool(true)) => {
-        (CLOSE, vec![plain("the input of"), task()])
-      }
-      None => (SEND, vec![plain("Enter to"), task()]),
+      Some(text) => SEND.with([("text", code(text)), ("task", task(call))]),
+      None if call.arguments.get("close_input") == Some(&Value::Bool(true)) => CLOSE_INPUT.with([("task", task(call))]),
+      None => SEND_ENTER.with([("task", task(call))]),
     },
     "ask_user" => {
       let given = call.arguments.get("questions").and_then(Value::as_array);
       let many = call.asking.as_ref().map(|asking| asking.many());
       let many = many.or(given.map(Vec::len)).filter(|many| *many > 0);
-      let questions = many.map_or_else(|| "a question".to_owned(), |many| count(many, "question", "questions"));
-      (ASK, vec![plain(questions)])
+      many.map_or_else(|| ASK.with([]), several_questions)
     }
-    "update_plan" => (UPDATE, vec![plain("the plan")]),
-    "skill" => {
-      let skill = given("skill").map(code);
-      (READ, once(plain("the skill")).chain(skill).collect())
-    }
-    "delegate" => (DELEGATE, vec![plain(handed(call))]),
-    "find_tools" => (
-      SEARCH,
-      once(plain("the tools for")).chain(given("query").map(code)).collect(),
-    ),
-    "web_search" => (
-      SEARCH,
-      once(plain("the web for")).chain(given("query").map(code)).collect(),
-    ),
-    "web_fetch" => (READ, vec![given("url").map_or_else(|| plain("a page"), code)]),
+    "update_plan" => UPDATE_PLAN.with([]),
+    "skill" => READ_SKILL.with([("skill", code_or_nothing(given("skill")))]),
+    "delegate" => handed(call),
+    "find_tools" => SEARCH_TOOLS.with([("query", code_or_nothing(given("query")))]),
+    "web_search" => SEARCH_WEB.with([("query", code_or_nothing(given("query")))]),
+    "web_fetch" => READ_PAGE.with([("page", code_or(given("url"), "steps.what.page"))]),
     "list_mcp_resources" => {
-      let servers = given("server").map_or_else(|| "all servers".to_owned(), one_line);
-      (LIST, vec![plain(format!("the resources of {servers}"))])
+      let all = Word::Text {
+        key: "steps.what.all_servers",
+      };
+      LIST_RESOURCES.with([("server", given("server").map_or(all, one_word))])
     }
     "read_mcp_resource" => {
-      let resource = given("uri").map_or_else(|| plain("a resource"), code);
-      let server = given("server").map(|server| plain(format!("from {}", one_line(server))));
-      (READ, once(resource).chain(server).collect())
+      let resource = ("resource", code_or(given("uri"), "steps.what.resource"));
+      match given("server") {
+        Some(server) => READ_RESOURCE_FROM.with([resource, ("server", one_word(server))]),
+        None => READ_RESOURCE.with([resource]),
+      }
     }
-    "call_tool" => (USE, vec![used(call, given("name").unwrap_or("call_tool"))]),
-    tool => (USE, vec![used(call, tool)]),
+    "call_tool" => USE.with([("tool", used(call, given("name").unwrap_or("call_tool")))]),
+    tool => USE.with([("tool", used(call, tool))]),
+  }
+}
+
+fn several_questions(many: usize) -> Says {
+  ASK_SEVERAL.with([("questions", Word::Counts(vec![("steps.counts.questions", many)]))])
+}
+
+fn one_word(text: &str) -> Word {
+  Word::Plain(one_line(text))
+}
+
+fn task(call: &Call) -> Word {
+  match (&call.aims, call.arguments.get("task")) {
+    (Some(command), _) => code(command),
+    (None, Some(Value::Number(number))) => Word::Task {
+      number: number.to_string(),
+    },
+    (None, _) => Word::Text { key: "steps.what.task" },
   }
 }
 
@@ -148,13 +229,9 @@ fn used(call: &Call, tool: &str) -> Word {
   }
 }
 
-fn folder(call: &Call) -> Option<String> {
+fn folder(call: &Call) -> Option<Word> {
   let path = text(&call.arguments, "path").filter(|path| !matches!(*path, "." | "./" | ".\\"));
-  path.map(|path| short_path(&one_line(path), 60))
-}
-
-fn inside(folder: String) -> Word {
-  plain(format!("in {folder}"))
+  path.map(|path| Word::Plain(short_path(&one_line(path), 60)))
 }
 
 fn file(path: Option<&str>, is_link: bool) -> Word {
@@ -163,50 +240,48 @@ fn file(path: Option<&str>, is_link: bool) -> Word {
       name: name(path),
       opens: Pane::File { path: path.to_owned() },
     },
-    Some(path) => plain(name(path)),
-    None => plain("a file"),
+    Some(path) => Word::Plain(name(path)),
+    None => Word::Text { key: "steps.what.file" },
   }
 }
 
-fn handed(call: &Call) -> String {
+fn handed(call: &Call) -> Says {
   let given = |name: &str| text(&call.arguments, name).map(one_line);
   let (work, agent) = match &call.handed {
     Some(handed) => (Some(handed.name.clone()), Some(handed.agent.clone())),
     None => (given("name"), given("agent")),
   };
-  let work = work.unwrap_or_else(|| "a task".to_owned());
-  match agent {
-    Some(agent) => format!("{work} to {agent}"),
-    None => format!("{work} to a helper"),
-  }
+  let or = |given: Option<String>, key| given.map_or(Word::Text { key }, Word::Plain);
+  DELEGATE.with([
+    ("work", or(work, "steps.what.task")),
+    ("agent", or(agent, "steps.what.helper")),
+  ])
 }
 
-fn edited(call: &Call) -> (Verb, Vec<Word>) {
-  let (deletes, words) = match &*call.changes {
+fn edited(call: &Call) -> Says {
+  let wanted = wanted(call);
+  let (many, are_deleted) = match &*call.changes {
     [] => {
-      let files = wanted(call);
-      let words = match &*files {
-        [] => plain("a file"),
-        [(path, _)] => plain(name(path)),
-        files => plain(count(files.len(), "file", "files")),
-      };
-      (!files.is_empty() && files.iter().all(|(_, deletes)| *deletes), words)
+      let are_deleted = wanted.iter().all(|(_, deletes)| *deletes);
+      (wanted.len(), are_deleted && !wanted.is_empty())
     }
-    [file] => {
-      let link = Word::Link {
-        name: name(&file.path),
-        opens: Pane::Changes {
-          file: Some(file.path.clone()),
-        },
-      };
-      (file.how == How::Deleted, link)
-    }
-    files => {
-      let words = plain(count(files.len(), "file", "files"));
-      (files.iter().all(|file| file.how == How::Deleted), words)
-    }
+    files => (files.len(), files.iter().all(|file| file.how == How::Deleted)),
   };
-  (if deletes { DELETE } else { EDIT }, vec![words])
+  if many > 1 {
+    let texts = if are_deleted { DELETE_FILES } else { EDIT_FILES };
+    return texts.with([("files", Word::Counts(vec![("steps.counts.files", many)]))]);
+  }
+  let file = match call.changes.first() {
+    Some(file) => Word::Link {
+      name: name(&file.path),
+      opens: Pane::Changes {
+        file: Some(file.path.clone()),
+      },
+    },
+    None => file(wanted.first().map(|(path, _)| *path), false),
+  };
+  let texts = if are_deleted { DELETE_FILE } else { EDIT_FILE };
+  texts.with([("file", file)])
 }
 
 fn wanted(call: &Call) -> Vec<(&str, bool)> {

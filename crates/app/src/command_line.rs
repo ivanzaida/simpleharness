@@ -2,7 +2,6 @@ use std::borrow::Cow;
 use std::iter::{once, repeat_n};
 use std::mem;
 
-const NOT_CLOSED: &str = "A quote is not closed.";
 const BETWEEN: [char; 2] = [' ', '\t'];
 
 pub fn written(command: &str, arguments: &[String]) -> String {
@@ -35,7 +34,10 @@ fn quoted(argument: &str) -> Cow<'_, str> {
   quoted.into()
 }
 
-pub fn taken_apart(line: &str) -> Result<(String, Vec<String>), &'static str> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QuoteNotClosed;
+
+pub fn taken_apart(line: &str) -> Result<(String, Vec<String>), QuoteNotClosed> {
   let mut parts = Vec::new();
   let mut rest = line.trim_start_matches(BETWEEN);
   while !rest.is_empty() {
@@ -47,7 +49,7 @@ pub fn taken_apart(line: &str) -> Result<(String, Vec<String>), &'static str> {
   Ok((parts.next().unwrap_or_default(), parts.collect()))
 }
 
-fn take<'a>(line: &'a str, argument: &mut String) -> Result<&'a str, &'static str> {
+fn take<'a>(line: &'a str, argument: &mut String) -> Result<&'a str, QuoteNotClosed> {
   let mut rest = line;
   let mut is_quoted = false;
   // Windows programs take `'` for a letter, as in `C:\Users\O'Brien`. A README has it as a quote, but only in these places.
@@ -86,7 +88,7 @@ fn take<'a>(line: &'a str, argument: &mut String) -> Result<&'a str, &'static st
       }
       // As in the shells that such a line is written for, everything up to the next `'` stands for itself.
       '\'' if could_quote && !is_quoted => {
-        let (inside, after) = after.split_once('\'').ok_or(NOT_CLOSED)?;
+        let (inside, after) = after.split_once('\'').ok_or(QuoteNotClosed)?;
         argument.push_str(inside);
         after
       }
@@ -97,5 +99,5 @@ fn take<'a>(line: &'a str, argument: &mut String) -> Result<&'a str, &'static st
       }
     };
   }
-  if is_quoted { Err(NOT_CLOSED) } else { Ok(rest) }
+  if is_quoted { Err(QuoteNotClosed) } else { Ok(rest) }
 }
