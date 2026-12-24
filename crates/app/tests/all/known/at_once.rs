@@ -65,6 +65,7 @@ impl Played {
     let limit = |account: u64| Limit {
       account: account.to_string(),
       model: None,
+      ran_as: Vec::new(),
       until: None,
     };
     self.tell(News::Limits(vec![limit(before)]));
