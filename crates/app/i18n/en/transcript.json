@@ -1,9 +1,12 @@
 {
+  "approved": "approved",
   "copy_message": "Copy your message: {{begins}}",
   "copy_reply": "Copy the reply of {{agent}}: {{begins}}",
   "dropped": "closed without an answer",
   "edit": "Edit and send again",
   "edit_message": "Edit your message and send it again: {{begins}}",
+  "go_back": "Go back to before this message",
+  "go_back_before": "Go back to before your message: {{begins}}",
   "lines": "What was said and done",
   "lines_of_helper": "What the helper did",
   "new_chat": "New chat from here",
@@ -13,6 +16,8 @@
   "opening": "The chat is being opened",
   "plan": "Plan",
   "plan_done": "{{done}} of {{all}} done",
+  "planned": "Planned {{title}}",
   "printed": "What {{command}} printed",
+  "sent_back": "sent back",
   "stop_first": "Stop the agent first"
 }

@@ -13,7 +13,8 @@ use tokio::sync::mpsc::unbounded_channel;
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
-use super::{Count, Counting, Files, Step, Texts, Told, Uncounted, Version, by_hash, done, pairs, steps};
+use super::kept::Kept;
+use super::{Count, Counting, Files, Step, Texts, Uncounted, Version, by_hash, done, pairs, steps};
 use crate::conversation::database;
 use crate::store::{Store, StoreError};
 use crate::tools::change::{Meant, patiently};
@@ -98,7 +99,7 @@ impl Left {
 
 #[derive(Debug, Default)]
 pub(in crate::conversation) struct Settled {
-  pub calls: Vec<Changed>,
+  pub calls: Vec<(Changed, Kept)>,
   pub files: Files,
   pub texts: Texts,
 }
@@ -158,7 +159,7 @@ pub(in crate::conversation) async fn settle(
       if !steps.is_empty() {
         let uncounted = Uncounted::new(&files, done(&note.who, &steps));
         files = uncounted.files.clone();
-        calls.push((left, &note.call, uncounted));
+        calls.push((left, &note.call, Kept::of(&note.who, &steps), uncounted));
       }
     }
   }
@@ -182,14 +183,15 @@ pub(in crate::conversation) async fn settle(
   counts.retain(|_, count| *count != Count::TooLong);
 
   let mut settled: HashMap<ChatId, Settled> = HashMap::new();
-  for (left, call, uncounted) in calls {
-    let Told { edited, files, texts } = uncounted.counted(&counts, left.texts.clone());
+  for (left, call, kept, uncounted) in calls {
+    let (edited, files) = uncounted.counted(&counts);
     let settled = settled.entry(left.chat).or_default();
-    settled.calls.push(Changed {
+    let call = Changed {
       call: call.clone(),
       files: edited,
-    });
-    (settled.files, settled.texts) = (files, texts);
+    };
+    settled.calls.push((call, kept));
+    (settled.files, settled.texts) = (files, left.texts.clone());
   }
   Ok(settled)
 }
@@ -357,7 +359,7 @@ mod tests {
     let known: Vec<_> = settled.files.0.iter().map(|file| file.lines).collect();
     let one = Count::Known(Lines { added: 1, removed: 1 });
     assert_eq!(known, [Count::Open, one]);
-    assert_eq!(settled.calls[0].files.len(), 2);
+    assert_eq!(settled.calls[0].0.files.len(), 2);
   }
 
   #[tokio::test]

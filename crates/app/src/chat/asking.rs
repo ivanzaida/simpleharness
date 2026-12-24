@@ -9,6 +9,7 @@ use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::Question;
 
 use crate::chat::approval::{ApprovalRow, ApprovalRowProps, can_be_compared};
+use crate::chat::proposed_plan::{PlanCard, PlanCardProps};
 use crate::chat::question::{QuestionCard, QuestionCardProps};
 use crate::known::{Known, OpenChat};
 use crate::place::{Pane, Side};
@@ -36,6 +37,11 @@ impl Component for Asking {
       Question::Choices(_) => {
         let key = format!("question-{}", asked.number);
         ctx.mount_keyed::<QuestionCard>(&key, QuestionCardProps { chat, asked })
+      }
+      Question::Plan(_) => {
+        // Questions of two chats can have the same number.
+        let key = format!("plan-{}-{}", chat.identity, asked.number);
+        ctx.mount_keyed::<PlanCard>(&key, PlanCardProps { chat, asked })
       }
     });
     Column::new().width(Dimension::Pct(100.0)).with_children(asks)

@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
+use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{ChatId, Message};
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply};
 use simpleharness_link::serve::{Service, Window};
@@ -20,7 +21,7 @@ use tokio_util::sync::CancellationToken;
 use crate::agent::search::Searchers;
 use crate::agent::{self, Agent, Turns};
 use crate::browser::{self, Browser};
-use crate::conversation::{BegunFrom, Chats};
+use crate::conversation::{BegunFrom, Chats, Reach};
 use crate::keys::Keys;
 use crate::keys::windows::WindowsKeys;
 use crate::mcp::Servers;
@@ -29,7 +30,9 @@ use crate::store::Store;
 use crate::tasks::Outputs;
 use crate::tools::web_search::WebSearch;
 use limits::Limits;
+use project::Lists;
 use refusal::refused;
+use room::kit;
 use room::{Agents, OfSettings, Parts, Room};
 use rooms::Rooms;
 use searching::Searching;
@@ -139,6 +142,7 @@ impl Work {
       logs,
       home,
       outputs: Outputs::default(),
+      lists: Lists::default(),
     });
     let rooms = Rooms::new(parts.clone());
     let work = Self {
@@ -157,6 +161,7 @@ impl Work {
   /// end.
   pub async fn close(&self) {
     self.windows.leave_all();
+    self.parts.lists.forget();
     self.parts.servers.set(Vec::new());
     // First, so that none of the turns that end now is followed by an ask.
     self.parts.usage.close().await;
@@ -248,11 +253,21 @@ impl Work {
         self.rooms.begin(chat, try_again).await?;
       }
       Ask::GoBack { chat, before } => {
-        let go_back = async |room: Option<&Room>| match room {
-          Some(room) => room.go_back(before).await,
-          None => Ok(chats.chat(chat).await?.go_back(before, |_| ()).await?),
-        };
-        return self.rooms.alone(chat, go_back).await.map(Reply::WentBack);
+        let went_back = self.go_back(chat, before, Vec::new()).await;
+        return went_back.map(|(message, _)| Reply::WentBack(message));
+      }
+      Ask::FilesOfGoingBack { chat, before } => {
+        let reach = self.reach(chat).await?;
+        let chat = chats.chat(chat).await?;
+        let files = while_there(window, async { Ok(chat.files_of_going_back(before, reach).await?) });
+        return files.await.map(Reply::FilesOfGoingBack);
+      }
+      Ask::GoBackWithFiles { chat, before, files } => {
+        let (message, stay_after_all) = self.go_back(chat, before, files).await?;
+        return Ok(Reply::WentBackWithFiles {
+          message,
+          stay_after_all,
+        });
       }
       Ask::BeginFrom { chat, until } => {
         let project = chats.listed(chat).await?.project;
@@ -267,7 +282,10 @@ impl Work {
         let set_mode = async |room: &Room, _: &CancellationToken| room.set_mode(mode).await;
         self.rooms.enter(chat, set_mode).await?;
       }
-      Ask::Answer { chat, question, reply } => chats.chat(chat).await?.answer(question, reply)?,
+      Ask::Answer { chat, question, reply } => match self.rooms.there(chat) {
+        Some(room) => room.answer(question, reply).await?,
+        None => chats.chat(chat).await?.answer(question, reply)?,
+      },
       Ask::Stop(chat) => {
         self.rooms.stop(chat).await;
         // For a chat that is not there this is refused.
@@ -314,6 +332,18 @@ impl Work {
         let page = while_there(window, project::page(&self.parts, project, path));
         return page.await.map(Reply::File);
       }
+      Ask::Find {
+        project,
+        letters,
+        changed,
+        reads_again,
+      } => {
+        let found = while_there(
+          window,
+          project::find(&self.parts, project, letters, changed, reads_again),
+        );
+        return found.await.map(Reply::Found);
+      }
 
       Ask::Remember(value) => {
         let json = value.to_string();
@@ -334,6 +364,24 @@ impl Work {
 
   async fn agent(&self, account: &str, browser: agent::Browser) -> Result<Arc<dyn Agent>, Refusal> {
     Ok(self.parts.agent(account, browser).await?)
+  }
+
+  async fn go_back(&self, chat: ChatId, before: u64, files: Vec<String>) -> Result<(Message, Vec<Returning>), Refusal> {
+    let files = files.into_iter().collect();
+    let go_back = async |room: Option<&Room>| match room {
+      Some(room) => room.go_back(before, files).await,
+      None => {
+        let reach = self.reach(chat).await?;
+        let chat = self.parts.chats.chat(chat).await?;
+        Ok(chat.go_back(before, files, reach, |_| ()).await?)
+      }
+    };
+    self.rooms.alone(chat, go_back).await
+  }
+
+  async fn reach(&self, chat: ChatId) -> Result<Option<Reach>, Refusal> {
+    let project = self.parts.chats.listed(chat).await?.project;
+    Ok(kit::reach(&self.parts, &project))
   }
 
   async fn change(&self, change: Change) -> Result<Option<String>, Refusal> {

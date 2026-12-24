@@ -57,6 +57,27 @@ impl Meant {
     })
   }
 
+  /// With the same names beside the files, so that the note of the one is good for the other as well.
+  pub fn reversed(&self) -> Self {
+    let went_to = |place: &Path| {
+      let mut files = self.files.iter();
+      let new = files.find(|file| file.moved_from.as_deref() == Some(place))?;
+      Some(new.place.full.clone())
+    };
+    let files = self.files.iter().map(|file| FileChange {
+      place: file.place.clone(),
+      before: file.after.clone(),
+      after: file.before.clone(),
+      moved_from: went_to(&file.place.full),
+    });
+    Self {
+      who: self.who.clone(),
+      call: self.call.clone(),
+      files: Arc::new(files.collect()),
+      code: self.code,
+    }
+  }
+
   /// When the call is over none of these is there, unless Windows did not let us remove or rename it.
   pub fn beside(&self) -> impl Iterator<Item = PathBuf> {
     (0..self.files.len()).flat_map(|number| self.names(number))
@@ -166,7 +187,7 @@ impl Ready {
     Self::of(&noted.what)
   }
 
-  fn of(what: &Meant) -> Result<Self, String> {
+  pub fn of(what: &Meant) -> Result<Self, String> {
     let changes = &*what.files;
     let mut ready = Self {
       files: Vec::with_capacity(changes.len()),

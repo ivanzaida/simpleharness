@@ -5,6 +5,7 @@ use std::sync::Arc;
 use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
 use futures_util::stream::FuturesUnordered;
+use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{self as shown, Message, Picture, What};
 use simpleharness_link::told;
 use simpleharness_link::turn::{Helped, HelperNews};
@@ -15,7 +16,7 @@ use super::back::Forgotten;
 use super::changes::{self, COUNTING};
 use super::database::{self, Session};
 use super::history::{self, History};
-use super::shared::{Instead, New, Shared, Waiting};
+use super::shared::{Instead, New, Shared, Waiting, WithFiles};
 use super::{Answerer, ChatError};
 use crate::agent::{self, AgentError, EarlierPicturesInWords, Part};
 use crate::event::{End, Ended, Event, Failure, FailureKind, Step};
@@ -37,8 +38,9 @@ pub(super) enum Order {
 pub(super) struct GoBack {
   pub before: u64,
   pub instead: Option<(New, Answerer)>,
+  pub with: WithFiles,
   pub forget: Box<dyn FnOnce(&Forgotten) + Send>,
-  pub done: oneshot::Sender<Result<Message, ChatError>>,
+  pub done: oneshot::Sender<Result<(Message, Vec<Returning>), ChatError>>,
 }
 
 impl Begin {
@@ -278,11 +280,11 @@ impl Keeper {
       }
       None => (None, None),
     };
-    match self.shared.go_back(back.before, instead).await {
+    match self.shared.go_back(back.before, instead, back.with).await {
       Err(error) => _ = back.done.send(Err(error)),
       Ok(went_back) => {
         (back.forget)(&went_back.helpers);
-        let _ = back.done.send(Ok(went_back.message));
+        let _ = back.done.send(Ok((went_back.message, went_back.stay_after_all)));
         if let (Some(begun), Some(by)) = (went_back.begun, by) {
           self.begin(Begin { begun, by, stop }, false).await;
         }
@@ -406,6 +408,10 @@ impl Keeper {
         let choices = asked.what.clone();
         let shown = shown::Question::Choices(choices.clone());
         self.wait(asked, shown, |answer| Waiting::Choices(choices, answer));
+      }
+      Question::Plan(asked) => {
+        let shown = shown::Question::Plan(asked.what.clone());
+        self.wait(asked, shown, Waiting::Plan);
       }
     }
   }

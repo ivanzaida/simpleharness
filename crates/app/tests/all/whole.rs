@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod back;
 mod browser;
 mod computer;
 mod ends;
@@ -45,16 +46,14 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     let mut found = window.match_indices(name);
     found.any(|(at, _)| !window[at + name.len()..].starts_with(|next: char| next.is_ascii_alphanumeric()))
   };
-  // The button for it is task 69, which takes it out of here.
-  let not_yet = ["GoBack"];
-  for (file, name, count, unused) in [
-    ("messages.rs", "Ask", 36, &not_yet[..]),
-    ("messages.rs", "News", 12, &[]),
-    ("settings.rs", "Change", 22, &[]),
+  for (file, name, count) in [
+    ("messages.rs", "Ask", 39),
+    ("messages.rs", "News", 12),
+    ("settings.rs", "Change", 22),
   ] {
     let mut all = variants(file, name);
     assert_eq!(all.len(), count, "{all:?}");
     all.retain(|variant| !is_used(&format!("{name}::{variant}")));
-    assert_eq!(all, unused, "of `{name}`");
+    assert!(all.is_empty(), "of `{name}`: {all:?}");
   }
 }

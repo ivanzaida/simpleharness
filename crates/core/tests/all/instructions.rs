@@ -144,6 +144,8 @@ fn instructions_say_where_and_how() {
   for part in [
     &format!("`{}`, the folder of the project", place.shown("repo/packages/app")),
     &format!("part of the workspace: `{}`", place.shown("elsewhere")),
+    "`@` before a path names a file or a folder of the workspace: `@src/main.rs`",
+    "`@\"two words.csv\"`",
     "Windows 11",
     "PowerShell 5.1, unless you choose Git Bash",
     "2026-12-22",
@@ -188,6 +190,7 @@ fn instructions_name_the_tools_as_the_agent_calls_them() {
     "edit_file",
     "run_command",
     "ask_user",
+    "present_plan",
     "update_plan",
     "skill",
     "find_tools",
@@ -212,7 +215,7 @@ fn instructions_name_the_tools_as_the_agent_calls_them() {
     let named = format!("`{tool}`");
     // Some of them stand in the advice as well.
     let times = match tool.as_str() {
-      "search" | "ask_user" | "update_plan" | "skill" | "find_tools" => 2,
+      "search" | "ask_user" | "present_plan" | "update_plan" | "skill" | "find_tools" => 2,
       _ => 1,
     };
     assert_eq!(ours.matches(&named).count(), times, "{named}: {ours}");
@@ -246,6 +249,31 @@ fn instructions_follow_the_mode_and_tell_a_helper_what_it_is() {
   assert!(told(Mode::Autopilot, false).contains("runs at once"));
   assert!(!told(Mode::Autopilot, false).contains("helper"));
   assert!(told(Mode::Autopilot, true).contains("only your last message"));
+}
+
+#[test]
+fn instructions_ask_for_a_plan_before_a_change_only_in_workspace_read() {
+  let place = Place::new(&[]);
+  let folder = place.path("repo/packages/app");
+  let told = |mode, tools: &[String]| {
+    instructions::write(&About {
+      mode,
+      tools,
+      ..about(&folder)
+    })
+  };
+  let (with, without) = (
+    ["read_file", "present_plan"].map(String::from),
+    ["read_file".to_owned()],
+  );
+  let first = "Before you change anything";
+  for (mode, comes_first) in [(Mode::Read, true), (Mode::Write, false), (Mode::Autopilot, false)] {
+    let with = told(mode, &with);
+    assert_eq!(with.contains(first), comes_first, "{with}");
+    assert_eq!(with.contains("If the user asks for a plan"), !comes_first, "{with}");
+    let without = told(mode, &without);
+    assert!(!without.contains("plan"), "{without}");
+  }
 }
 
 #[test]
