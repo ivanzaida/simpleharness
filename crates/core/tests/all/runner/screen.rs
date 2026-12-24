@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use simpleharness_link::agent::Limit;
+use simpleharness_link::agent::{AccountUsage, Limit};
 use simpleharness_link::approval::{Decision, Mode};
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{ChatId, Entry, Message, Next, Now, Question, Reply as Answer, What};
@@ -28,6 +28,7 @@ pub struct Screen {
   pub settings: Option<Settings>,
   pub servers: Option<Vec<ServerStatus>>,
   pub limits: Option<Vec<Limit>>,
+  pub usage: Option<Vec<AccountUsage>>,
   pub chats: Option<BTreeMap<ChatId, Shown>>,
   pub open: BTreeMap<ChatId, Opened>,
   looks: u64,
@@ -107,6 +108,7 @@ impl Screen {
       settings: None,
       servers: None,
       limits: None,
+      usage: None,
       chats: None,
       open: BTreeMap::new(),
       looks: 0,
@@ -260,6 +262,7 @@ impl Screen {
       News::Settings(settings) => self.settings = Some(settings),
       News::Servers(servers) => self.servers = Some(servers),
       News::Limits(limits) => self.limits = Some(limits),
+      News::Usage(usage) => self.usage = Some(usage),
       News::Chats(chats) => {
         let chats = chats.into_iter().map(|shown| (shown.chat.id, shown)).collect();
         self.chats = Some(chats);
