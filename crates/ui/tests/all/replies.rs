@@ -121,10 +121,13 @@ Set $HOME, then run `$HOME/bin/x`, for **$5** or **$9**.
 ![A map](https://example.com/map.png) and Vec<String> is all.
 ";
 
-const AS_THE_MODELS_WRITE: &str = "It reads the file *once*:
+const AS_THE_MODELS_WRITE: &str = "It reads the *file
+once*, line by line:
 1. open `a.csv`
+which is there
 2. read
    7) and count
+   it
 
 **Shell**
 3. `run`
@@ -221,7 +224,7 @@ fn replies_begin_a_list_with_a_number() {
     ),
     ("Text\n7. a\n8. b", "Text\n7. a\n8. b"),
     ("Text\n1. a\n2. b", "Text\n1. a\n2. b"),
-    ("**1. a\n7. b**", "1. a 7. b"),
+    ("**1. a\n7. b**", "1. a\n7. b"),
     ("a\\\n7. b", "a\n7. b"),
     ("Text\n7) a\n8) b", "Text\n7. a\n8. b"),
     ("Text  \n120. a", "Text\n120. a"),
@@ -231,11 +234,11 @@ fn replies_begin_a_list_with_a_number() {
     ("- Text\n  7. a\n  8. b\n- c", "- Text\n7. a\n8. b\n- c"),
     ("1. Text\n   7. a\n2. b", "1. Text\n7. a\n2. b"),
     ("1. > Text\n   > 7. a", "Text\n7. a"),
-    ("It was in\n2024. Then", "It was in 2024. Then"),
+    ("It was in\n2024. Then", "It was in\n2024. Then"),
     ("2024. A good year", "2024. A good year"),
-    ("1. It was in\n2024. Then", "1. It was in 2024. Then"),
+    ("1. It was in\n2024. Then", "1. It was in\n2024. Then"),
     ("999. a\n1000. b", "999. a\n1000. b"),
-    ("Version\n1.5 and\n3.", "Version 1.5 and 3."),
+    ("Version\n1.5 and\n3.", "Version\n1.5 and\n3."),
     ("`a\n3. b`", "a 3. b"),
     ("```\na\n3. b\n```", "a\n3. b"),
     ("[a\n3. b](https://a.example)", "a 3. b"),
@@ -265,9 +268,9 @@ fn replies_keep_what_is_indented_with_the_number_above_it() {
     ("10. a\n   - b\n   - c\n11. d", "10. a\n- b\n- c\n11. d"),
     ("10. a\n  - b\n    - c\n  - d\n11. e", "10. a\n- b\n- c\n- d\n11. e"),
     ("10. a\n   1. b\n   2. c\n11. d", "10. a\n11. b\n12. c\n13. d"),
-    ("100. a\n\t- b\n101. c", "100. a - b\n101. c"),
+    ("100. a\n\t- b\n101. c", "100. a\n- b\n101. c"),
     ("1. a\n\n  - b\n\n2. c", "1. a\n- b\n2. c"),
-    ("1. a\n        - b\n        - c\n2. d", "1. a - b - c\n2. d"),
+    ("1. a\n        - b\n        - c\n2. d", "1. a\n- b\n- c\n2. d"),
     ("1. a\n  1. b\n    1. c\n  2. d\n2. e", "1. a\n2. b\n1. c\n3. d\n4. e"),
     ("> 1. a\n>   - b\n> 2. c", "1. a\n- b\n2. c"),
     ("- 1. a\n    - b\n- c", "1. a\n- b\n- c"),
@@ -285,17 +288,17 @@ fn replies_keep_what_is_indented_with_the_number_above_it() {
 #[test]
 fn replies_break_a_line_where_it_was_broken() {
   are_read(&[
-    ("a\nb\nc\n\nd", "a b c\nd"),
+    ("a\nb\nc\n\nd", "a\nb\nc\nd"),
     ("a  \nb\\\nc", "a\nb\nc"),
-    ("> a\n> b\nc", "a b c"),
-    ("- a\n  b\nc\n- d", "- a b c\n- d"),
-    ("**a\nb** *c\nd*", "a b c d"),
+    ("> a\n> b\nc", "a\nb\nc"),
+    ("- a\n  b\nc\n- d", "- a\nb\nc\n- d"),
+    ("**a\nb** *c\nd*", "a\nb c\nd"),
     ("`a\nb`", "a b"),
     ("```\na\nb\n```", "a\nb"),
     ("[a\nb](https://a.example)", "a b"),
     (
       "<https://a.example/x>\nhttps://a.example/y\nz",
-      "https://a.example/x https://a.example/y z",
+      "https://a.example/x\nhttps://a.example/y\nz",
     ),
   ]);
 }
@@ -304,7 +307,7 @@ fn replies_break_a_line_where_it_was_broken() {
 fn replies_draw_a_line_across_for_dashes() {
   are_read(&[
     ("Text\n---\nmore", "Text\nmore"),
-    ("a\nb\n-----\nmore", "a b\nmore"),
+    ("a\nb\n-----\nmore", "a\nb\nmore"),
     ("a\n--\nmore", "a\nmore"),
     ("a\n-", "a"),
     ("> a\n> ---\n> b", "a\nb"),
@@ -318,17 +321,17 @@ fn replies_draw_a_line_across_for_dashes() {
 fn replies_read_a_table_below_a_line_of_text() {
   are_read(&[
     ("Text\n| a | b |\n|---|---|\n| c | d |", "Text\na b\nc d"),
-    ("Text\na | b\n---|---\nc | d", "Text a | b ---|--- c | d"),
+    ("Text\na | b\n---|---\nc | d", "Text\na | b\n---|---\nc | d"),
     (
       "Text\na | b\n:-- | --:\nc | d\n\nend",
-      "Text a | b :-- | --: c | d\nend",
+      "Text\na | b\n:-- | --:\nc | d\nend",
     ),
-    ("Text\n    a | b\n    ---|---\n    c | d", "Text a | b ---|--- c | d"),
-    ("> Text\n> a | b\n> ---|---\n> c | d", "Text a | b ---|--- c | d"),
-    ("- Text\n  a | b\n  ---|---\n  c | d", "- Text a | b ---|--- c | d"),
+    ("Text\n    a | b\n    ---|---\n    c | d", "Text\na | b\n---|---\nc | d"),
+    ("> Text\n> a | b\n> ---|---\n> c | d", "Text\na | b\n---|---\nc | d"),
+    ("- Text\n  a | b\n  ---|---\n  c | d", "- Text\na | b\n---|---\nc | d"),
     ("a | b\n---|---\nc | d", "a b\nc d"),
-    ("Text\na | b\nc | d", "Text a | b c | d"),
-    ("Text\na | b | c\n---|---\nd", "Text a | b | c ---|--- d"),
+    ("Text\na | b\nc | d", "Text\na | b\nc | d"),
+    ("Text\na | b | c\n---|---\nd", "Text\na | b | c\n---|---\nd"),
     ("```\nText\na | b\n---|---\n```", "Text\na | b\n---|---"),
   ]);
 }

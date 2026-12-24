@@ -21,13 +21,17 @@ pub(crate) struct Meant<'a> {
 pub(crate) fn meant(source: &str, grows: bool) -> Meant<'_> {
   let mut text = Cow::Borrowed(source);
   let mut begins_in_source: Vec<_> = begins_of_lines(source).collect();
-  for _ in 0..READINGS {
+  for left in (0..READINGS).rev() {
     let Reading {
       parted_from_above: parted,
       mut changes,
+      mut last_changes,
       ..
     } = Reading::of(&text, grows);
-    if changes.is_empty() {
+    if changes.is_empty() || left == 0 {
+      if !last_changes.is_empty() {
+        text = Cow::Owned(last_changes.made(&text));
+      }
       break;
     }
     if !parted.is_empty() {
@@ -99,7 +103,9 @@ struct Reading<'a> {
   is_parted: bool,
   parted_from_above: Vec<usize>,
   changes: Edits,
-  before_open_code: Option<[usize; 2]>,
+  /// These change nothing that would have to be read again.
+  last_changes: Edits,
+  before_open_code: Option<[usize; 3]>,
 }
 
 impl<'a> Reading<'a> {
@@ -139,7 +145,12 @@ impl<'a> Reading<'a> {
         self.end_words(range.end);
         self.around.pop();
       }
-      Event::SoftBreak | Event::HardBreak => self.line_break = Some(range),
+      Event::SoftBreak | Event::HardBreak => {
+        if matches!(event, Event::SoftBreak) {
+          self.last_changes.put(range.start..range.start, "  ");
+        }
+        self.line_break = Some(range);
+      }
       Event::Rule => self.end_words(range.start),
       _ => self.words(event, range),
     }
@@ -158,11 +169,12 @@ impl<'a> Reading<'a> {
   }
 
   fn end_words(&mut self, end: usize) {
-    if let Some([parted, changes]) = self.before_open_code.take()
+    if let Some([parted, changes, last_changes]) = self.before_open_code.take()
       && self.can_go_on(end)
     {
       self.parted_from_above.truncate(parted);
       self.changes.truncate(changes);
+      self.last_changes.truncate(last_changes);
     }
     self.line_break = None;
     self.moves = None;
@@ -281,7 +293,11 @@ impl<'a> Reading<'a> {
   fn text(&mut self, range: &Range<usize>) {
     let is_code = self.source[range.clone()].bytes().all(|byte| byte == b'`');
     if is_code && !is_escaped(self.source, range.start) {
-      let made = [self.parted_from_above.len(), self.changes.len()];
+      let made = [
+        self.parted_from_above.len(),
+        self.changes.len(),
+        self.last_changes.len(),
+      ];
       self.before_open_code.get_or_insert(made);
     }
   }
