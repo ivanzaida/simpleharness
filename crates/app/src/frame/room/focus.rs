@@ -8,6 +8,7 @@ use simpleharness_ui::title_bar::{Button, Press};
 use crate::desk::Desk;
 use crate::frame::room::Part;
 use crate::frame::shortcuts::can_act;
+use crate::place::Place;
 
 /// What lies over the page comes after all of it for Tab, so whoever opens it with the keyboard is led into it, and back.
 pub struct Focus {
@@ -16,6 +17,7 @@ pub struct Focus {
   over: [Over; 3],
   owed: Arc<Mutex<Option<Owed>>>,
   _pays: Effect,
+  _enters: [Effect; 2],
 }
 
 struct Over {
@@ -86,12 +88,32 @@ impl Focus {
         }
       })
     };
+    let is_asked = {
+      let (places, handle) = (desk.places.clone(), handle.clone());
+      Effect::new(move || {
+        if places.asks_for_entry().get() > 0 {
+          handle.focus(places.entry_of_settings());
+        }
+      })
+    };
+    // What was pressed to open a page of the settings mostly goes with what was there before.
+    let is_opened = {
+      let (places, keys, handle) = (desk.places.clone(), desk.keys.clone(), handle.clone());
+      Effect::new(move || {
+        let has_asked = places.asks().get() > 0;
+        let is_settings = places.now().with_untracked(|now| matches!(now, Place::Settings(_)));
+        if has_asked && is_settings && keys.were_pressed_last() {
+          handle.focus(places.entry_of_settings());
+        }
+      })
+    };
     Self {
       desk: desk.clone(),
       handle,
       over: std::array::from_fn(|_| Over::new(desk)),
       owed,
       _pays: pays,
+      _enters: [is_asked, is_opened],
     }
   }
 

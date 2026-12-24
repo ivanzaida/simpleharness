@@ -12,6 +12,7 @@ use simpleharness_ui::menu::{Handle, Line, Menu, item, menu};
 use simpleharness_ui::page::setting;
 use simpleharness_ui::words::agent_symbol;
 
+use crate::chat::models::instead::trouble_of;
 use crate::desk::Desk;
 use crate::place::{Page, Place};
 use crate::settings::choice::{Choice, closes_without_a_runner, with_menu};
@@ -41,7 +42,10 @@ struct Named {
 
 impl Named {
   fn says(&self, words: &Words) -> Arc<str> {
-    words.t_args("general.account", [("agent", &self.agent), ("account", &self.name)])
+    words.t_args(
+      "common.account_of_agent",
+      [("agent", &self.agent), ("account", &self.name)],
+    )
   }
 }
 
@@ -135,9 +139,13 @@ impl StartWith {
       }
     };
     menu.lines(begins.accounts.iter().map(|account| {
-      let line = item(&account.agent)
+      let line = match trouble_of(words, &self.desk.known, &account.id) {
+        // The trouble stands where the name does otherwise.
+        Some(trouble) => item(&account.says(words)).trouble(&trouble),
+        None => item(&account.agent).named(&account.name),
+      };
+      let line = line
         .leading(symbol(agent_symbol(&account.agent)))
-        .named(&account.name)
         .checked(chosen == Some(&account.id));
       self
         .chooses(line, Some(account.id.clone()))
