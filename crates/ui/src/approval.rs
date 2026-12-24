@@ -408,7 +408,7 @@ impl Asking {
       .child(Row::new().width(ALL).ref_element(end.clone()));
     let texts: Arc<[Placed]> = texts.all.into();
     // lurq tells one element after the other where it is, and where the texts are is known only once it tells the end.
-    self.watching.on([&room, &end], {
+    self.watching.watches_only([&room, &end], {
       let (guard, scrolls, unseen) = (self.guard.clone(), self.scrolls.clone(), self.unseen.clone());
       let (room, content) = (room.clone(), content.clone());
       move || {

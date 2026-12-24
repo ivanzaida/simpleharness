@@ -33,8 +33,7 @@ pub fn since(mut chat: Conversation, said: &str) -> Conversation {
   chat
 }
 
-/// Of Codex, in percent.
-fn holds(chat: &mut Conversation, percent: u64) {
+fn codex_holds_percent(chat: &mut Conversation, percent: u64) {
   chat.step(Step::Context(272_000 * percent / 100));
   chat.step(Step::Usage(Usage {
     context_window: Some(272_000),
@@ -141,17 +140,17 @@ pub fn reviewed() -> Conversation {
   since(csv(Far::Passed), REVIEW)
 }
 
-/// With 34 percent, though Codex has only begun: the design says so.
 pub fn asked_to_run() -> Conversation {
   let mut chat = csv(Far::Asked);
-  holds(&mut chat, 34);
+  // As in the design, though Codex has only begun.
+  codex_holds_percent(&mut chat, 34);
   chat
 }
 
 pub fn tests_run() -> Conversation {
   let mut chat = since(csv(Far::Asked), REVIEW);
   chat.answered(scene::asked(&chat), Reply::Decision(Decision::Allow { offer: None }));
-  holds(&mut chat, 34);
+  codex_holds_percent(&mut chat, 34);
   chat.runs(Task {
     id: 1,
     who: who("Codex"),
@@ -196,7 +195,7 @@ pub fn tests_failed() -> Conversation {
     "Formatting and lints are fine, but one test fails: a GTFS file that starts with a byte order mark gives no rows. \
      This change didn’t cause it. Shall I fix it?",
   );
-  holds(&mut chat, 34);
+  codex_holds_percent(&mut chat, 34);
   ended(since(chat, CHECK), Ended::Done)
 }
 
@@ -376,7 +375,7 @@ pub fn plan_at_work() -> Conversation {
   let mut chat = begins_to_fix(csv(Far::Passed));
   chat.prints(2, "    Checking ferry-times v0.4.0\n");
   chat.wait(3);
-  holds(&mut chat, 38);
+  codex_holds_percent(&mut chat, 38);
   at_once(since(chat, FIX))
 }
 
@@ -394,7 +393,7 @@ fn fixes(chat: Conversation) -> Conversation {
     "Blank lines are skipped now, and import.log says which line of which file it was. The six tests for CSV files pass; \
      I haven’t run the others.",
   );
-  holds(&mut chat, 44);
+  codex_holds_percent(&mut chat, 44);
   chat.ends(Ended::Done);
   chat
 }
@@ -415,13 +414,13 @@ fn goes_nightly() -> Conversation {
 
 pub fn works_nightly() -> Conversation {
   let mut chat = goes_nightly();
-  holds(&mut chat, 46);
+  codex_holds_percent(&mut chat, 46);
   at_once(chat)
 }
 
 pub fn asks_long() -> Conversation {
   let mut chat = goes_nightly();
-  holds(&mut chat, 47);
+  codex_holds_percent(&mut chat, 47);
   wants_to_know(&mut chat, [nightly()]);
   at_once(chat)
 }
@@ -530,7 +529,7 @@ pub fn shows_a_picture() -> Conversation {
   chat.text(
     "The 19:05 is on the page now. Nothing builds the page after an import, so this can happen again. Shall I add that?",
   );
-  holds(&mut chat, 41);
+  codex_holds_percent(&mut chat, 41);
   ended(since(chat, said), Ended::Done)
 }
 
@@ -565,7 +564,7 @@ cargo run --example departures
 
 If the first line isn’t the header, or a row can’t be read, read_rows stops there and says what is wrong."#,
   );
-  holds(&mut chat, 34);
+  codex_holds_percent(&mut chat, 34);
   ended(chat, Ended::Done)
 }
 
@@ -617,7 +616,7 @@ pub fn fares() -> Conversation {
     "The fare for a bicycle stands beside every sailing of the two big ferries now. The small ones don’t take bicycles, \
      so there it says nothing.",
   );
-  holds(&mut chat, 12);
+  codex_holds_percent(&mut chat, 12);
   chat.ends(Ended::Done);
   chat.ends_at(now() - 3 * WEEK);
   chat.listed.put_away = true;

@@ -229,7 +229,7 @@ impl Component for Why {
   fn create(ctx: &mut Ctx) -> Self {
     let (scrolls, room, says) = (ctx.signal(false), ElementRef::new(), ElementRef::new());
     let watching = Watching::default();
-    watching.on([&room, &says], {
+    watching.watches_only([&room, &says], {
       let (scrolls, room, says) = (scrolls.clone(), room.clone(), says.clone());
       move || set(&scrolls, says.height() > room.height() + 0.5)
     });

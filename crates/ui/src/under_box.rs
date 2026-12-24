@@ -120,15 +120,17 @@ impl Line {
   fn measure(&self, row: &SettingsRow, needs: Option<f32>) {
     let (row, too_long) = (row.clone(), self.too_long.clone());
     let (room, begins, ends) = (self.room.clone(), self.begins.clone(), self.ends.clone());
-    self.watching.on([&self.room, &self.begins, &self.ends], move || {
-      let has = room.width();
-      let needs = needs.unwrap_or_else(|| begins.width() + ends.width() + 3.0 * Space::Sm.px());
-      let long = (needs > has).then(|| TooLong {
-        row: row.clone(),
-        needs,
+    self
+      .watching
+      .watches_only([&self.room, &self.begins, &self.ends], move || {
+        let has = room.width();
+        let needs = needs.unwrap_or_else(|| begins.width() + ends.width() + 3.0 * Space::Sm.px());
+        let long = (needs > has).then(|| TooLong {
+          row: row.clone(),
+          needs,
+        });
+        set(&too_long, long);
       });
-      set(&too_long, long);
-    });
   }
 }
 
