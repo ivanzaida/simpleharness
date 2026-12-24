@@ -17,7 +17,7 @@ use crate::controls::{icon_button, plain, spinner, tip};
 use crate::i18n::Words;
 use crate::menu::{Handle, Menu, WIDTH, item, menu};
 use crate::rows::{LEAST_OF_A_NAME, cut};
-use crate::signals::set;
+use crate::signals::{Watching, set};
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
 use crate::words;
 
@@ -55,6 +55,7 @@ struct Line {
   begins: ElementRef,
   ends: ElementRef,
   too_long: Signal<Option<TooLong>>,
+  watching: Watching,
 }
 
 #[derive(Clone, PartialEq)]
@@ -72,6 +73,7 @@ impl Component for Line {
       begins: ElementRef::new(),
       ends: ElementRef::new(),
       too_long: ctx.signal(None),
+      watching: Watching::default(),
     }
   }
 
@@ -118,7 +120,7 @@ impl Line {
   fn measure(&self, row: &SettingsRow, needs: Option<f32>) {
     let (row, too_long) = (row.clone(), self.too_long.clone());
     let (room, begins, ends) = (self.room.clone(), self.begins.clone(), self.ends.clone());
-    let measures = move || {
+    self.watching.on([&self.room, &self.begins, &self.ends], move || {
       let has = room.width();
       let needs = needs.unwrap_or_else(|| begins.width() + ends.width() + 3.0 * Space::Sm.px());
       let long = (needs > has).then(|| TooLong {
@@ -126,11 +128,7 @@ impl Line {
         needs,
       });
       set(&too_long, long);
-    };
-    for part in [&self.room, &self.begins, &self.ends] {
-      let measures = measures.clone();
-      part.observe_rect_before_paint(move |_| measures());
-    }
+    });
   }
 }
 
@@ -238,6 +236,7 @@ impl Settings<'_> {
           .radius(Radius::Md)
       })
       .style(ButtonPart::Label, |label| label.typography(Type::Caption))
+      .style(ButtonPart::Icon, |symbol| symbol.foreground(setting.shade))
       .rules(&ink(setting.shade, menu.is_open()))
       .tooltip_when_cut(true);
     if let Some(symbol) = setting.symbol {

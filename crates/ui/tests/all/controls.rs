@@ -1101,6 +1101,14 @@ fn controls_a_letter_in_a_name_renders_nothing() {
 }
 
 #[test]
+fn controls_a_name_that_is_written_follows_the_theme() {
+  let mut paper = Paper::of(Theme::Dark, || rename("Last CSV row missing", None, false));
+  paper.write("Read the winter timetable");
+  paper.follows_the_theme();
+  assert_eq!(paper.value("name"), "Read the winter timetable");
+}
+
+#[test]
 fn controls_a_long_name_scrolls_in_its_field() {
   let long = "Read the winter timetable ".repeat(8);
   let mut screen = alone(move || {

@@ -19,7 +19,7 @@ use crate::controls::{edge, edge_in_focus, focus, menu_button, spinner};
 use crate::i18n::{Part, Words};
 use crate::menu::{CHOICE, Handle, Line, Menu, TYPED, item, menu};
 use crate::rows::cut;
-use crate::signals::set;
+use crate::signals::{Watching, set};
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
 use crate::under_box::Opens;
 use crate::words::{agent_symbol, in_one_line};
@@ -217,6 +217,7 @@ fn in_place_of_the_models(
 
 struct Why {
   scrolls: Signal<bool>,
+  _watching: Watching,
   room: ElementRef,
   says: ElementRef,
   scrolled: ScrollState,
@@ -227,12 +228,14 @@ impl Component for Why {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (scrolls, room, says) = (ctx.signal(false), ElementRef::new(), ElementRef::new());
-    for part in [&room, &says] {
+    let watching = Watching::default();
+    watching.on([&room, &says], {
       let (scrolls, room, says) = (scrolls.clone(), room.clone(), says.clone());
-      part.observe_rect_before_paint(move |_| set(&scrolls, says.height() > room.height() + 0.5));
-    }
+      move || set(&scrolls, says.height() > room.height() + 0.5)
+    });
     Self {
       scrolls,
+      _watching: watching,
       room,
       says,
       scrolled: ScrollState::new(),
