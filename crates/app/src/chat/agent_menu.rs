@@ -19,6 +19,7 @@ use simpleharness_ui::message_box::agent_picker;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::words::{agent_symbol, in_one_line};
 
+use crate::chat::after_choice::AfterChoice;
 use crate::chat::agent_menu::begins::Begins;
 use crate::chat::agent_menu::found::{Found, used_last};
 use crate::chat::models::choice::{back, filled, ticked, with_model};
@@ -167,6 +168,7 @@ struct Offers {
   has_all_of: Signal<Option<String>>,
   models: Arc<Models>,
   accounts: Handle,
+  _after_choice: AfterChoice,
 }
 
 impl Component for Offers {
@@ -175,11 +177,14 @@ impl Component for Offers {
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
     let OffersProps { chat, handle } = ctx.props::<OffersProps>().clone();
+    let after_choice = AfterChoice::new(&desk, &chat, &handle);
     let takes: Takes = {
-      let (chosen, begins) = (chat.chosen.clone(), Begins::new(&desk, &chat.refused));
+      let (chosen, begins) = (chat.chosen.clone(), Begins::new(&desk, &chat));
+      let then = after_choice.chosen();
       Arc::new(move |with: With| {
         chosen.set(Some(with.clone()));
         begins.with(with);
+        then();
       })
     };
     let models = Models::new(ctx, &desk, &handle, takes.clone());
@@ -191,6 +196,7 @@ impl Component for Offers {
       has_all_of: Signal::new(None),
       models: Arc::new(models),
       accounts: Handle::new(ctx),
+      _after_choice: after_choice,
       desk,
       chat,
       handle,
@@ -239,7 +245,10 @@ impl Offers {
     }
     let now = self.chat.goes_with().map(|with| filled(known, with));
     let mut lines: Vec<MenuEntry> = Vec::new();
-    for (account, name, with) in used_last(known, USED) {
+    let mut used = used_last(known, USED);
+    // The keys of a menu with a search begin at its first line, wherever the ticked one is.
+    used.sort_by_key(|(_, _, with)| now.as_ref() != Some(with));
+    for (account, name, with) in used {
       let model = with.model.clone().unwrap_or_default();
       let limit = known.limit(&account.id, Some(&model));
       let limit = limit.map(|limit| back(&words, &self.desk.clock, &limit));
@@ -382,10 +391,10 @@ impl Offers {
     let helps = quiet(&label)
       .id(id)
       .disabled(self.desk.known.is_away())
-      .on_click(move |_| {
+      .on_click(self.desk.keys.presses().once(id, move || {
         handle.close();
         dialogs.open(dialog.clone());
-      });
+      }));
     menu
       .back(ctx, "back-to-agents", &shown, [], self.goes(Page::All))
       .child(trouble(&words.t_args(why, [("agent", shown.clone())]), [helps]))

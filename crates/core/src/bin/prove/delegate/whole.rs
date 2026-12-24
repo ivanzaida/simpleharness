@@ -4,7 +4,7 @@ use std::mem;
 use serde_json::Value;
 use simpleharness_core::tools::log::Record;
 use simpleharness_link::chat::{Entry, What};
-use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, ToolAnswer, ToolCall};
+use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, ToolAnswer, ToolCall, take_back};
 
 use super::super::model::Say;
 use super::super::verdict::{self, Evidence};
@@ -156,7 +156,9 @@ fn calls(entries: &[Entry]) -> (Vec<Call<'_>>, Vec<String>) {
         open.remove(&helper);
         false
       }
-      Doing::Step(Step::Text(_) | Step::Context(_) | Step::Retry { .. }) | Doing::Begins(_) => false,
+      Doing::Step(Step::Text(_) | Step::TakenBack(_) | Step::Context(_) | Step::Retry { .. }) | Doing::Begins(_) => {
+        false
+      }
     };
     if twice {
       doubts.push(format!(
@@ -242,6 +244,7 @@ pub fn parts(entries: &[Entry]) -> Vec<Part<'_>> {
     match (what, part.acts.last_mut()) {
       (Doing::Step(Step::Text(more)), Some(Act::Text(text))) => text.push_str(more),
       (Doing::Step(Step::Text(text)), _) => part.acts.push(Act::Text(text.clone())),
+      (Doing::Step(Step::TakenBack(bytes)), _) => part.takes_back(*bytes),
       (Doing::Step(Step::ToolCall(_)), _) => part.acts.push(Act::Call),
       (Doing::Step(Step::ToolResult { .. }), _) => part.acts.push(Act::Answer),
       (Doing::Ends(ended), _) => part.is_done = *ended == Ended::Done,
@@ -252,6 +255,17 @@ pub fn parts(entries: &[Entry]) -> Vec<Part<'_>> {
 }
 
 impl Part<'_> {
+  fn takes_back(&mut self, mut bytes: u64) {
+    for act in self.acts.iter_mut().rev().take_while(|act| **act != Act::Call) {
+      if let Act::Text(text) = act {
+        take_back(text, &mut bytes);
+      }
+    }
+    self
+      .acts
+      .retain(|act| !matches!(act, Act::Text(text) if text.is_empty()));
+  }
+
   fn ends_with_words(&self) -> bool {
     matches!(self.acts.last(), Some(Act::Text(text)) if !text.trim().is_empty())
   }

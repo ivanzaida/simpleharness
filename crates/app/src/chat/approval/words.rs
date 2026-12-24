@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 use simpleharness_link::approval::{Approval, FileChange, Need, Offer as Offered, Part, Special};
 use simpleharness_link::visible::{name_read_back, name_written_out};
 use simpleharness_ui::approval::{About, Listed, Offer, Want};
@@ -85,21 +85,35 @@ pub fn offers(words: &Words, approval: &Approval) -> Vec<Offer> {
     let says = match offered {
       Offered::Command(_) => words.t("approvals.offer.command"),
       Offered::File(_) => words.t("approvals.offer.file"),
-      Offered::Tool(tool) if tool == "web_search" => words.t("approvals.offer.web_searches"),
-      Offered::Tool(tool) | Offered::ServerTool { tool, .. } => words.t_args("approvals.offer.tool", [("tool", tool)]),
+      Offered::Tool(tool) => match &**tool {
+        "edit_file" => words.t("approvals.offer.edits"),
+        "write_file" => words.t("approvals.offer.whole_files"),
+        "apply_patch" => words.t("approvals.offer.patches"),
+        "web_search" => words.t("approvals.offer.web_searches"),
+        _ => words.t_args("approvals.offer.tool", [("tool", tool)]),
+      },
+      Offered::ServerTool { tool, .. } => words.t_args("approvals.offer.tool", [("tool", tool)]),
       Offered::Server(server) => words.t_args("approvals.offer.server", [("server", server)]),
       Offered::Site(_) => words.t("approvals.offer.site"),
       Offered::Folder(_) => words.t("approvals.offer.folder"),
     };
-    let (detail, note) = match offered {
-      Offered::Folder(folder) => (Some(last_name(folder)), None),
-      Offered::Command(_) => (None, Some(words.t("approvals.offer.not_sandboxed").to_string())),
-      _ => (None, None),
+    let detail = match offered {
+      Offered::Folder(folder) => Some(last_name(folder)),
+      _ => None,
+    };
+    let note = match offered {
+      Offered::Command(_) => Some("approvals.offer.not_sandboxed"),
+      Offered::Tool(tool) => match &**tool {
+        "edit_file" | "write_file" => Some("approvals.offer.still_asks"),
+        "apply_patch" => Some("approvals.offer.patches_still_ask"),
+        _ => None,
+      },
+      _ => None,
     };
     Offer {
       says: says.to_string(),
       detail,
-      note,
+      note: note.map(|key| words.t(key).to_string()),
     }
   });
   offers.collect()
@@ -332,41 +346,33 @@ fn bytes_left_out(change: &FileChange) -> Option<u64> {
   left_out.reduce(u64::saturating_add)
 }
 
-const LONGEST_NAME: usize = 12;
 const LONG: usize = 60;
 
-fn used(words: &Words, name: String, arguments: &Value) -> About {
-  let mut all = vec![Listed::Line(name)];
-  match arguments {
-    Value::Null => {}
-    Value::Object(fields) => list(words, fields, &mut all),
-    other => {
-      let (text, indent) = (data(other), 2);
-      all.extend([Listed::Line(String::new()), Listed::Space(indent)]);
-      all.push(Listed::Text { text, indent });
-    }
-  }
-  About::List(all)
+fn used(words: &Words, tool: String, arguments: &Value) -> About {
+  let sent = match arguments {
+    Value::Null => Vec::new(),
+    Value::Object(fields) => fields.iter().map(|(name, value)| listed(words, name, value)).collect(),
+    other => vec![Listed {
+      name: String::new(),
+      text: data(other),
+      mark: None,
+    }],
+  };
+  About::ToolWith { tool, sent }
 }
 
-fn list(words: &Words, fields: &Map<String, Value>, all: &mut Vec<Listed>) {
-  let names: Vec<String> = fields.keys().map(|name| name_of(name)).collect();
-  let length = |name: &String| name.chars().count();
-  let short = names.iter().map(length).filter(|length| *length <= LONGEST_NAME);
-  let wide = short.max().unwrap_or_default();
-  for (name, value) in names.iter().zip(fields.values()) {
-    all.push(Listed::Line(format!("  {name}")));
-    let (beside, below) = (wide.saturating_sub(length(name)) + 2, 2 + wide + 2);
-    let (text, before, indent) = match value {
-      Value::String(text) if has_lines(text) && reads_as_data(text) => {
-        let as_text = Listed::Mark(words.t("approvals.as_text").to_string());
-        all.extend([Listed::Space(1), as_text, Listed::Line(String::new())]);
-        (text.clone(), 4, 4)
-      }
-      Value::String(text) if has_lines(text) || is_plain(text) => (text.clone(), beside, below),
-      _ => (data(value), beside, below),
-    };
-    all.extend([Listed::Space(before), Listed::Text { text, indent }]);
+fn listed(words: &Words, name: &str, value: &Value) -> Listed {
+  let (text, mark) = match value {
+    Value::String(text) if has_lines(text) && reads_as_data(text) => {
+      (text.clone(), Some(words.t("approvals.as_text").to_string()))
+    }
+    Value::String(text) if has_lines(text) || is_plain(text) => (text.clone(), None),
+    _ => (data(value), None),
+  };
+  Listed {
+    name: name_of(name),
+    text,
+    mark,
   }
 }
 

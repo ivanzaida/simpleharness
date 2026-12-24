@@ -22,6 +22,7 @@ use crate::desk::Desk;
 use crate::place::{NamedAt, Place, Renaming};
 
 const ALL: Dimension = Dimension::Pct(100.0);
+const MINUTE: u64 = 60_000;
 
 type Stands = (Arc<Shown>, Option<Mark>, Ago);
 
@@ -66,6 +67,8 @@ impl Component for ListedChat {
       ctx.memo(move || {
         // Before the chat is looked for: a memo follows only what its first run has read.
         let now = clock.by_the_minute();
+        // A row that changes within a minute would else be older than the others, which say what was so when it began.
+        let now = now - now % MINUTE;
         let shown = files.with(|files| files.chat(chat).cloned())?;
         let (mark, ago) = (known.mark(&shown), Ago::of(shown.chat.changed, now));
         Some((shown, mark, ago))

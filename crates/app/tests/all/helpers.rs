@@ -356,16 +356,14 @@ fn helpers_can_not_be_stopped_without_a_runner() {
   while screen.focus().as_deref() != Some("stop-pane-helper-1") {
     screen.key("Tab");
   }
+  stage.forget_asked();
   loses_the_runner(&mut screen);
   assert_eq!(screen.focus().as_deref(), Some("pane-helper-1"));
-  screen.key("Tab");
-  assert_eq!(
-    screen.focus().as_deref(),
-    Some("pane-helper-2"),
-    "its button takes no focus"
-  );
-  stage.forget_asked();
-  screen.click("stop-pane-helper-1");
+  assert_eq!(screen.ids("stop-"), [""; 0]);
+  let row = "review · DeepSeek, for Claude Code Stopped";
+  assert_eq!(says(&screen, "pane-helper-2"), row);
+  screen.wait(SECOND);
+  assert_eq!(says(&screen, "pane-helper-2"), row, "no seconds go on");
   screen.click("pane-helper-2");
   assert!(is_chosen(&mut screen, "pane-helper-2"), "one can still look");
   finds_the_runner(&mut screen);

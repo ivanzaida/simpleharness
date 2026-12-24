@@ -8,6 +8,7 @@ use lurq::core::{Ref, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::keys::Keys;
 use simpleharness_ui::plan::{self, Fold as Row, PlanState, PlanStep};
 use simpleharness_ui::step::{Opens, State, step};
 
@@ -52,7 +53,7 @@ impl Component for PlanLine {
     .result(Some(done.to_string()))
     .opens(Opens::Below { is_open }, self.folding.on_press());
     match is_open {
-      true => line.below(steps(&Words::of(ctx), &chat, key, &plan)),
+      true => line.below(steps(&words, &Keys::of(ctx), &chat, key, &plan)),
       false => line,
     }
   }
@@ -64,7 +65,7 @@ struct Unfolded {
   later: bool,
 }
 
-fn steps(words: &Words, chat: &OpenChat, key: Key, plan: &Plan) -> Column {
+fn steps(words: &Words, keys: &Keys, chat: &OpenChat, key: Key, plan: &Plan) -> Column {
   let all = plan.steps.len();
   let near = match plan.works && all > MOST {
     true => around_the_one_at_work(&plan.steps),
@@ -77,10 +78,12 @@ fn steps(words: &Words, chat: &OpenChat, key: Key, plan: &Plan) -> Column {
   let shown = (from..to).map(|at| plan::step(words, &plan.steps[at]).key(format!("step-{at}")));
 
   let folds = |name: &str, hidden: Row, is_unfolded: bool, turns: fn(&mut Unfolded)| {
-    let unfolded = unfolded.clone();
+    let (keys, unfolded, control) = (keys.clone(), unfolded.clone(), format!("plan-{key}-{name}"));
     let row = if is_unfolded { Row::Less } else { hidden };
-    plan::fold(words, &format!("plan-{key}-{name}"), row, move || {
-      unfolded.update(turns)
+    plan::fold(words, &control.clone(), row, move || {
+      if keys.presses().hears(&control) {
+        unfolded.update(turns);
+      }
     })
     .key(name)
   };

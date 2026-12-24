@@ -121,19 +121,20 @@ impl Component for Closing {
     let waits = chats.first().is_some_and(|first| first.busy == Busy::Waits);
     let rows: Vec<_> = chats.iter().map(|chat| chat.row(&words)).collect();
     let card = (!rows.is_empty()).then(|| card().child(folding(ctx, "closing-more", &self.has_all, AT_FIRST, rows)));
+    let presses = self.desk.keys.presses();
     let stop = {
       let (desk, stopping, opened) = (self.desk.clone(), self.stopping.clone(), opened.clone());
       quiet(&words.t("closing.stop"))
         .id("closing-stop")
         .loading(is_stopping)
-        .on_click(move |_| stop_all_and_close(&desk, &stopping, &opened))
+        .on_click(presses.once("closing-stop", move || stop_all_and_close(&desk, &stopping, &opened)))
     };
     let keep = {
       let desk = self.desk.clone();
       main(&words.t("closing.keep"))
         .id("closing-keep")
         .disabled(is_stopping)
-        .on_click(move |_| close(&desk))
+        .on_click(presses.once("closing-keep", move || close(&desk)))
     };
     question(ctx, &opened, &words.t("closing.title"))
       .id("closing")

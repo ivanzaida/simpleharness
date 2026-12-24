@@ -271,7 +271,7 @@ fn quick_another_chat_renders_no_more_if_it_is_long() {
   at_most(&cost, 5, 700);
   assert_eq!(cost.renders["ListedChat"], 2, "{cost:?}");
   assert!(cost.renders["LineRow"] <= 30, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 270, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 280, "{cost:?}");
 }
 
 #[test]
@@ -327,9 +327,9 @@ fn quick_a_search_among_300_models_renders_the_menu() {
     screen.write("o");
     assert_eq!(screen.ids("found-").len(), 100);
   };
-  // Kinds of components, not how many render: a `TooltipHost` and a `Drawn` do in each of the 50 lines.
-  let renders = [("Offers", 1), ("Floats", 1), ("TooltipHost", 1), ("Drawn", 1)];
-  both(costs([FEW, MANY], &opens, &writes), renders, 2, 1_567);
+  // Kinds of components, not how many render: the last three do in each of the 50 lines.
+  let renders = ["Offers", "Floats", "TooltipHost", "Drawn", "HearsFirst"].map(|name| (name, 1));
+  both(costs([FEW, MANY], &opens, &writes), renders, 2, 1_775);
 }
 
 #[test]
@@ -408,9 +408,11 @@ fn quick_a_menu_renders_alone() {
     ("Floats", 1),
     ("GoesBackWhenClosed", 1),
     ("Line", 1),
+    ("HearsFirst", 1),
+    ("Begins", 1),
     ("TooltipHost", 1),
   ];
-  both(costs([FEW, MANY], &nothing, &opens), renders, 8, 140);
+  both(costs([FEW, MANY], &nothing, &opens), renders, 8, 170);
   let closes = |_: &Stage, screen: &mut Screen| screen.key("Esc");
   let renders = [("ModeMenu", 1), ("Floats", 1), ("Line", 1), ("TooltipHost", 2)];
   both(costs([FEW, MANY], &opens, &closes), renders, 6, 18);

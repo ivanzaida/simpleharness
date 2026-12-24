@@ -4,8 +4,9 @@ use std::time::Duration;
 use lurq::app::events::MouseEvent;
 use lurq::components::Column;
 use lurq::core::Signal;
+use lurq::layout::quad::{Quad, QuadContent};
 use simpleharness_link::changes::Lines;
-use simpleharness_ui::approval::{About, Approval, Listed, Offer, Press, Want};
+use simpleharness_ui::approval::{About, Approval, Listed, Offer, Press, Want, When};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
 
@@ -109,7 +110,7 @@ fn row(size: (u32, u32), wants: impl Into<Arc<[Want]>>) -> Shown {
     asked_by: None,
     wants: wants.into(),
     offers: [offer("Allow this command in this chat")].into(),
-    can_be_allowed: true,
+    can_be_allowed: When::Now,
     can_be_answered: true,
     answering: None,
     refused: None,
@@ -138,6 +139,16 @@ fn row(size: (u32, u32), wants: impl Into<Arc<[Want]>>) -> Shown {
 
 const CHECKS: &str = "cargo fmt --check\n&& cargo clippy --all-targets --all-features -- -D warnings\n\
                       && cargo test --workspace";
+
+const LINE: f32 = 18.0;
+
+fn said_by(quad: &Quad) -> Option<String> {
+  match &quad.content {
+    QuadContent::Text { text, .. } => Some(text.to_string()),
+    QuadContent::RichText { spans, .. } => Some(spans.iter().map(|span| &*span.text).collect()),
+    _ => None,
+  }
+}
 
 fn numbered(lines: usize) -> String {
   (1..=lines).map(|at| format!("echo {at}\n")).collect()
@@ -380,44 +391,96 @@ fn approval_shows_the_enter_at_the_end_of_what_is_typed() {
   assert!(long.ends_with("3 empty lines Enter"), "{long}");
 }
 
+fn listed(name: &str, text: &str) -> Listed {
+  Listed {
+    name: name.to_owned(),
+    text: text.to_owned(),
+    mark: None,
+  }
+}
+
+fn sends(all: impl Into<Vec<Listed>>) -> Want {
+  let (tool, sent) = ("GitHub create_issue".to_owned(), all.into());
+  want("Use", About::ToolWith { tool, sent })
+}
+
 #[test]
 fn approval_lists_texts_with_all_that_is_in_them() {
-  let listed = |text: &str| {
-    let list = vec![
-      Listed::Line("Git".to_owned()),
-      Listed::Line("  body".to_owned()),
-      Listed::Space(20),
-      Listed::Text {
-        text: text.to_owned(),
-        indent: 28,
-      },
-      Listed::Line("  draft".to_owned()),
-      Listed::Space(1),
-      Listed::Mark("as text".to_owned()),
-    ];
-    let shown = row((760, 900), [want("Use", About::List(list))]);
-    let says = shown.screen.text("asks-body");
-    let says = says.strip_prefix("Use Git\n  body                    ").unwrap();
-    says.replace("\n                            ", "\n>").to_owned()
-  };
   for (text, says) in [
-    ("a\nb", "a\n>b\n  draft \u{fffc} as text"),
-    ("a\n\n  b", "a\n\n>  b\n  draft \u{fffc} as text"),
-    ("a\nb\n", "a\n>b\u{fffc}\n  draft \u{fffc} 1 line end as text"),
+    ("a\nb", "a\nb"),
+    ("a\n\n  b", "a\n\n  b"),
+    ("a\nb\n", "a\nb\u{fffc} 1 line end"),
     (
       "a\r\nb\r\n \t\r\n",
-      "a\n>b\u{fffc}\u{fffc}\n  draft \u{fffc} 2 line ends 1 space and 1 tab as text",
+      "a\nb\u{fffc}\u{fffc} 2 line ends 1 space and 1 tab",
     ),
-    ("a\nb\r", "a\n>b\\u{D}\n  draft \u{fffc} as text"),
-    ("a\n\n\n\nb", "a\n>\u{fffc}\n>b\n  draft \u{fffc} 3 empty lines as text"),
-    (
-      "a\n                    b",
-      "a\n>\u{fffc}b\n  draft \u{fffc} 20 spaces as text",
-    ),
-    ("\n", "\u{fffc}\n  draft \u{fffc} 1 line end as text"),
+    ("a\nb\r", "a\nb\\u{D}"),
+    ("a\n\n\n\nb", "a\n\u{fffc}\nb 3 empty lines"),
+    ("a\n                    b", "a\n\u{fffc}b 20 spaces"),
+    ("\n", "\u{fffc} 1 line end"),
   ] {
-    assert_eq!(listed(text), says, "{text:?}");
+    let shown = row((760, 900), [sends([listed("body", text)])]);
+    let shows = shown.screen.text("asks-body");
+    assert_eq!(shows, format!("Use GitHub create_issue body {says}"), "{text:?}");
   }
+  let as_text = Listed {
+    mark: Some("as text".to_owned()),
+    ..listed("config", "5")
+  };
+  let shown = row((760, 900), [sends([as_text])]);
+  assert_eq!(
+    shown.screen.text("asks-body"),
+    "Use GitHub create_issue config \u{fffc} as text 5"
+  );
+}
+
+#[test]
+fn approval_goes_on_with_a_long_text_under_its_beginning() {
+  let long = "one two three four five six ".repeat(12);
+  let long = long.trim();
+  let name = "a_name_that_is_longer_than_the_others_by_far";
+  let as_text = Listed {
+    mark: Some("as text".to_owned()),
+    ..listed("data", long)
+  };
+  let mut shown = row(
+    (560, 2400),
+    [sends([
+      listed("title", "Rows"),
+      listed("body", long),
+      listed(name, long),
+      as_text,
+      listed("", long),
+    ])],
+  );
+  let quads = shown.screen.painted();
+  let of = |says: &str| -> Vec<&Quad> {
+    let quads = quads.iter().filter(|quad| said_by(quad).as_deref() == Some(says));
+    quads.collect()
+  };
+  let at = |says: &str| of(says)[0].x;
+  let letter = (at("title") - at("GitHub create_issue")) / 2.0;
+  let begins = at("Rows");
+  assert_eq!(
+    ((begins - at("title")) / letter).round(),
+    7.0,
+    "five of the name and two"
+  );
+  let [body, beside_name, below, nameless] = of(long)[..] else {
+    panic!("each is one text")
+  };
+  assert_eq!(body.x, begins);
+  let ends = shown.screen.bounds("asks-deny").x;
+  for text in [body, beside_name, below, nameless] {
+    assert!(text.height > 2.0 * LINE && text.x + text.width <= ends, "at {}", text.y);
+  }
+  let own = of(name)[0];
+  assert!(beside_name.x >= own.x + own.width + 2.0 * letter - 0.5);
+  assert_eq!(beside_name.y, own.y);
+  assert_eq!(((below.x - at("title")) / letter).round(), 2.0);
+  assert_eq!(nameless.x, at("title"));
+  assert_eq!(shown.screen.sticks_out_of("asks"), [""; 0]);
+  shown.screen.picture("approval-long-value");
 }
 
 #[test]
@@ -547,13 +610,13 @@ fn approval_leaves_the_focus_on_its_button_for_the_next_one() {
   shown.change(|asks| asks.answering = Some(Press::Allow));
   assert_eq!(shown.screen.focus().as_deref(), Some("asks-allow"));
   shown.change(|asks| {
-    (asks.answering, asks.can_be_allowed) = (None, false);
+    (asks.answering, asks.can_be_allowed) = (None, When::NotYet);
     (asks.number, asks.wants) = (2, [edit("csv.rs")].into());
   });
   assert_eq!(shown.screen.focus().as_deref(), Some("asks-allow"));
   shown.is_seen();
   shown.takes(|screen| screen.key("Enter"), &[]);
-  shown.change(|asks| asks.can_be_allowed = true);
+  shown.change(|asks| asks.can_be_allowed = When::Now);
   shown.is_seen();
   shown.takes(|screen| screen.key("Enter"), &[(2, Press::Allow)]);
 }
@@ -590,7 +653,7 @@ fn approval_leaves_the_focus_where_it_is_when_the_answer_is_refused() {
   refused(&mut shown);
   shown.takes(|screen| screen.key("Enter"), &[]);
   assert!(shown.screen.is_there("asks-once"));
-  shown.change(|asks| asks.can_be_allowed = false);
+  shown.change(|asks| asks.can_be_allowed = When::NotYet);
   assert!(
     !shown.screen.is_there("asks-once"),
     "nothing in it can be taken any more"
@@ -601,7 +664,7 @@ fn approval_leaves_the_focus_where_it_is_when_the_answer_is_refused() {
 #[test]
 fn approval_leaves_the_focus_alone_when_a_dimmed_button_is_pressed() {
   let mut shown = row((760, 900), [edit("csv.rs")]);
-  shown.change(|asks| asks.can_be_allowed = false);
+  shown.change(|asks| asks.can_be_allowed = When::NotYet);
   shown.is_seen();
   shown.screen.click("other");
   for part in ["asks-allow", "asks-offers"] {
@@ -772,7 +835,7 @@ fn approval_is_not_allowed_with_a_press_that_began_before() {
         asked_by: None,
         wants: [code("Run", "ls")].into(),
         offers: Arc::new([]),
-        can_be_allowed: true,
+        can_be_allowed: When::Now,
         can_be_answered: true,
         answering: None,
         refused: None,
@@ -802,17 +865,74 @@ fn approval_is_not_allowed_with_a_press_that_began_before() {
 #[test]
 fn approval_waits_until_it_can_be_allowed() {
   let mut shown = row((760, 900), [edit("csv.rs")]);
-  shown.change(|asks| asks.can_be_allowed = false);
+  shown.change(|asks| asks.can_be_allowed = When::NotYet);
   shown.is_seen();
   shown.takes(|screen| screen.click("asks-allow"), &[]);
   shown.takes(|screen| screen.click("asks-offers"), &[]);
   assert!(!shown.screen.is_there("asks-once"));
   shown.takes(|screen| screen.key("Ctrl+Enter"), &[]);
   shown.takes(|screen| screen.click("asks-deny"), &[(1, Press::Deny)]);
-  shown.change(|asks| asks.can_be_allowed = true);
+  shown.change(|asks| asks.can_be_allowed = When::Now);
   shown.takes(|screen| screen.click("asks-allow"), &[]);
   shown.is_seen();
   shown.takes(|screen| screen.click("asks-allow"), &[(1, Press::Allow)]);
+}
+
+#[test]
+fn approval_leads_to_a_change_that_has_to_be_seen_first() {
+  let mut shown = row((760, 900), [code("Run", "ls"), edit("csv.rs"), edit("rows.rs")]);
+  let opens = [(1, Press::Link { want: 1 })];
+  shown.change(|asks| asks.can_be_allowed = When::OnceSeenAgain);
+  shown.is_seen();
+  assert_eq!(
+    shown.screen.text("asks-body"),
+    "Run ls Edit csv.rs Show the change Edit rows.rs"
+  );
+  shown.screen.picture("approval-unseen");
+  shown.takes(|screen| screen.click("asks-allow"), &[]);
+  shown.takes(|screen| screen.click("asks-offers"), &[]);
+  assert!(!shown.screen.is_there("asks-once"));
+  shown.takes(|screen| screen.key("Ctrl+Enter"), &opens);
+  shown.takes(|screen| screen.click("asks-show"), &opens);
+
+  shown.change(|asks| asks.can_be_allowed = When::NotYet);
+  assert!(!shown.screen.is_there("asks-show"));
+  assert_eq!(shown.screen.focus().as_deref(), Some("asks-link-1"));
+  shown.takes(|screen| screen.key("Ctrl+Enter"), &[]);
+  shown.change(|asks| asks.can_be_allowed = When::Now);
+  shown.takes(|screen| screen.key("Ctrl+Enter"), &[]);
+  shown.takes(|screen| screen.click("asks-allow"), &[]);
+  shown.is_seen();
+  shown.takes(|screen| screen.key("Ctrl+Enter"), &[(1, Press::Allow)]);
+
+  shown.change(|asks| (asks.can_be_allowed, asks.answering) = (When::OnceSeenAgain, Some(Press::Allow)));
+  shown.takes(|screen| screen.key("Ctrl+Enter"), &[]);
+}
+
+#[test]
+fn approval_says_why_a_change_cannot_be_allowed_before_it_is_seen() {
+  const LOOK_FIRST: &str = "Look at the change before you allow it";
+  let mut shown = row((760, 900), [edit("csv.rs")]);
+  let rests_on = |shown: &mut Shown, part: &str| {
+    shown.screen.hover("other");
+    shown.screen.wait(Duration::from_secs(1));
+    shown.screen.hover(part);
+    shown.screen.wait(Duration::from_secs(1));
+    [LOOK_FIRST, "What else to allow"].map(|says| shown.screen.shows(says))
+  };
+  assert_eq!(rests_on(&mut shown, "asks-allow"), [false, false]);
+  assert_eq!(rests_on(&mut shown, "asks-offers"), [false, true]);
+  shown.change(|asks| asks.can_be_allowed = When::OnceSeenAgain);
+  for part in ["asks-allow", "asks-offers"] {
+    assert_eq!(rests_on(&mut shown, part), [true, false], "{part}");
+  }
+  shown.screen.picture("approval-unseen-tip");
+  shown.screen.hover("other");
+  while shown.screen.focus().as_deref() != Some("asks-allow") {
+    shown.screen.key("Tab");
+  }
+  shown.screen.wait(Duration::from_secs(1));
+  assert!(shown.screen.shows(LOOK_FIRST));
 }
 
 #[test]

@@ -56,6 +56,14 @@ impl SoFar {
     self.tell();
   }
 
+  pub fn breaks_off(&mut self, at: Option<u64>) {
+    self.chat.lane.breaks_off(at.is_some());
+    for helping in self.chat.helpers.values_mut() {
+      helping.breaks_off(at);
+    }
+    self.tell();
+  }
+
   pub fn last(&self) -> u64 {
     self.last
   }
@@ -160,6 +168,10 @@ impl Chat {
       News::Text(text) => {
         lane.goes_on();
         lane.text(event.first(), text);
+      }
+      News::TakenBack(bytes) => {
+        lane.goes_on();
+        lane.takes_back(*bytes);
       }
       News::Called(called) => {
         lane.goes_on();

@@ -228,7 +228,7 @@ impl<D: Dialog> Component for Bar<D> {
       .child(
         Row::new()
           .width(match shown.is_beside_sidebar {
-            true => sidebar::WIDTH,
+            true => sidebar::WIDTH - Space::Sm.px(),
             false => WITHOUT_SIDEBAR,
           })
           .align_items(Alignment::Center)

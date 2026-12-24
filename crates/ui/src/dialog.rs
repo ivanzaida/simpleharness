@@ -17,7 +17,9 @@ use crate::theme::{Radius, Shade, Space, Type};
 
 pub const WIDTH: f32 = 560.0;
 pub const NARROW: f32 = 480.0;
-const HIGHEST: f32 = 700.0;
+const FROM_EDGE: f32 = 100.0;
+/// In a low window it comes nearer to the edge before it gets lower than this.
+const HIGH: f32 = 700.0;
 
 /// The focus begins in the first control between heading and buttons, and where there is none on the last of its [`buttons`].
 /// What Enter does is said with `opened.on_enter(..)`: lurq's `on_confirm` takes the key from a menu in the dialog, and hears
@@ -29,13 +31,15 @@ pub fn dialog<D: dialogs::Dialog>(ctx: &mut Ctx, opened: &Opened<D>, title: &str
   let this = opened.clone();
   let window = ctx.window();
   let bar = window.title_bar_inset();
+  let high = window.logical_height();
   // As much is left free below as the bar takes above, so that it stands in the middle of the window.
-  let room = window.logical_height() - 2.0 * (bar + Space::Section.px());
+  let room = high - 2.0 * (bar + Space::Section.px());
+  let highest = room.min(HIGH.max(high - 2.0 * FROM_EDGE));
   Dialog::new(opened.open().clone())
     .title(title)
     .width(WIDTH)
     .style(DialogPart::Veil, |style| style.padding_bottom(bar))
-    .style(DialogPart::Panel, |style| style.max_height(room.min(HIGHEST)))
+    .style(DialogPart::Panel, |style| style.max_height(highest))
     .scrollable(true)
     .close_button(true)
     .close_label(&Words::of(ctx).t("common.close"))
