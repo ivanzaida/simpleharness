@@ -42,7 +42,7 @@ pub struct Cut {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Tip {
+pub(crate) enum Tip {
   WhenCut,
   Never,
 }
@@ -76,7 +76,7 @@ impl Cut {
     self.color(Shade::Soft)
   }
 
-  pub(super) fn tip(mut self, tip: Tip) -> Self {
+  pub(crate) fn tip(mut self, tip: Tip) -> Self {
     self.tip = tip;
     self
   }

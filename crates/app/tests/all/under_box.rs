@@ -665,17 +665,72 @@ fn under_box_turns_a_switch_back_that_the_runner_refuses() {
   assert_eq!(refused(&screen), None);
 }
 
+fn is_reconnect(ask: &Ask) -> bool {
+  matches!(ask, Ask::Reconnect(_))
+}
+
+fn reconnected(stage: &Stage) -> usize {
+  stage.asked(|ask| is_reconnect(ask).then_some(())).len()
+}
+
 #[test]
-fn under_box_says_which_server_cannot_be_connected() {
+fn under_box_connects_a_server_anew_and_leaves_its_switch() {
   let stage = Stage::drawn();
   let mut screen = begun(&stage);
   screen.click("under-box-tools");
   stage.change(|world| world.server("Postgres", failed()));
   screen.settle();
-  assert_eq!(says(&screen, "switch-server-Postgres"), "P Postgres Can’t connect");
-  screen.click("switch-server-Postgres");
+  let (line, figma) = ("switch-server-Postgres", "switch-server-Figma");
+  assert_eq!(says(&screen, line), "P Postgres Reconnect");
+  let ends = |screen: &mut Screen<'_>, id: &str| {
+    let words = screen.bounds(&format!("{id}-detail"));
+    words.x + words.width
+  };
+  assert_eq!(ends(&mut screen, line), ends(&mut screen, figma));
+  screen.leave();
+  screen.wait(REST);
+  screen.hover(line);
+  screen.wait(REST);
+  assert!(screen.shows("The connection was refused."));
+  screen.picture("under-box-reconnect");
+  screen.leave();
+
+  let held = stage.holds(is_reconnect);
+  screen.click(line);
+  screen.click(line);
   screen.settle();
-  assert_eq!(says(&screen, "switch-server-Postgres"), "P Postgres");
+  assert_eq!(reconnected(&stage), 1, "a double click is one press");
+  assert_eq!(
+    says(&screen, line),
+    "Postgres",
+    "the ring stands in place of its letter"
+  );
+  assert_eq!(switched(&stage), []);
+  assert!(is_checked(&mut screen, line));
+  held.go();
+  screen.settle();
+  let failed_again = ServerState::Failed {
+    why: Told::said("It ended at once."),
+    output: String::new(),
+    again: true,
+  };
+  stage.change(|world| world.server("Postgres", failed_again));
+  screen.settle();
+  assert_eq!(says(&screen, line), "P Postgres Reconnect");
+
+  screen.wait(DOUBLE);
+  stage.refuses(is_reconnect, REFUSED);
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(reconnected(&stage), 2);
+  assert_eq!(refused(&screen).as_deref(), Some(REFUSED));
+  assert_eq!(says(&screen, line), "P Postgres Reconnect");
+
+  stage.obeys();
+  press_the_switch(&mut screen, "Postgres");
+  assert_eq!(switched(&stage), [("Postgres".to_owned(), false)]);
+  assert_eq!(says(&screen, line), "P Postgres");
+  assert_eq!(reconnected(&stage), 2);
 }
 
 #[test]

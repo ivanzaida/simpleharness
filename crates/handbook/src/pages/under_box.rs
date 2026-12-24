@@ -144,7 +144,9 @@ fn servers(_: &mut Ctx, handle: &Handle) -> Menu {
     .lines([
       server("GitHub").beside("· 12"),
       server("Postgres").leading(under_box::ring()),
-      server("Playwright").trouble("Can’t connect"),
+      server("Playwright")
+        .helps("Reconnect", || {})
+        .why("The server ended before it had answered."),
       server("Figma").helps("Sign in", || {}),
       server("Linear").leading(waits).helps("Cancel", || {}).quiet(),
       item("Sentry").leading(badge("Sentry")).switch(false),
