@@ -9,6 +9,7 @@ use simpleharness::desk::Desk;
 use simpleharness::known::{Said, SignInTo};
 use simpleharness_link::agent::Standing;
 use simpleharness_link::messages::{Ask, Reply};
+use simpleharness_link::server::Server;
 use simpleharness_link::settings::{Account, AgentKind, Change, NewAccount, deepseek};
 use url::Url;
 
@@ -197,6 +198,49 @@ fn known_has_what_the_browser_is_waited_for_and_nothing_of_it_afterwards() {
     stage.settle();
     let again = usize::from(matches!(to, SignInTo::Account(_)));
     assert_eq!(asked(&stage, NORTHWIND).0, asked_before + again);
+  }
+}
+
+#[test]
+fn known_forgets_why_a_sign_in_failed_once_another_window_has_changed_the_server() {
+  type Way = fn(&mut Vec<Server>, usize);
+  let ways: [(Way, bool); 5] = [
+    (|servers, at| servers[at].on = false, true),
+    (|servers, at| servers[at].timeout += Duration::from_secs(1), false),
+    (|servers, at| servers[at].name = "Drawings".to_owned(), false),
+    (|servers, at| _ = servers.remove(at), false),
+    (|servers, at| servers[at].place = servers[0].place.clone(), false),
+  ];
+  for (number, (changes, is_kept)) in ways.into_iter().enumerate() {
+    let stage = Stage::drawn();
+    let desk = stage.desk();
+    let known = &desk.known;
+    let server = |name: &str| SignInTo::Server(name.to_owned());
+    let account = SignInTo::Account(NORTHWIND.to_owned());
+    for to in [server("Figma"), account.clone()] {
+      known.sign_in(to.clone());
+      stage.until("the browser shows the page", || !stage.shown().is_empty());
+      stage.sign_in_fails(&to, "It did not let you in.");
+    }
+    let waits = || {
+      known
+        .signing_in()
+        .get_untracked()
+        .iter()
+        .any(|own| own.refused.is_none())
+    };
+    stage.until("it says so", || !waits());
+
+    stage.change(|world| {
+      let servers = &mut world.settings.servers;
+      let figma = servers.iter().position(|server| server.name == "Figma").unwrap();
+      changes(servers, figma);
+    });
+    let now = stage.world(|world| world.settings.clone());
+    stage.until("the window knows it", || *known.settings().get_untracked() == now);
+    stage.settle();
+    assert_eq!(known.sign_in_of(&server("Figma")).is_some(), is_kept, "{number}");
+    assert!(known.sign_in_of(&account).is_some());
   }
 }
 
