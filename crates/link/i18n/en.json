@@ -9,11 +9,13 @@
     "ended": "it ended at once. If another window of simpleharness no longer answers, close that one",
     "ended_with": "it ended at once with code {{code}}",
     "not_ready": {
+      "one": "it was not ready after {{count}} second",
       "other": "it was not ready after {{count}} seconds"
     },
     "foreign": "a program of somebody else has taken its place on this computer",
     "lost": "the connection to {{name}} is lost: {{why}}",
     "silent": {
+      "one": "it has not answered for {{count}} second",
       "other": "it has not answered for {{count}} seconds"
     },
     "closed": "it was closed",
@@ -52,6 +54,10 @@
     "no_web_address": "The address has to begin with `https://` or `http://`.",
     "password_in_address": "The address has a name or a password in it. Take it out, and give it as a key or a locked header."
   },
+  "keys": {
+    "part_missing": "what Windows Credential Manager has under this name cannot be used: a part of it is missing",
+    "not_text": "what Windows Credential Manager has under this name cannot be used: it is not text"
+  },
   "account": {
     "gone": "This account is no longer there.",
     "gone_take_another": "This account is no longer there. Take another one.",
@@ -83,12 +89,14 @@
     "a_bad_link": "`{{file}}` goes through a link that cannot be followed.",
     "a_folder": "`{{file}}` is a folder, and only files can be shown.",
     "too_deep": {
+      "one": "`{{file}}` leads deeper than {{count}} folder below the drive, and nothing from so far down is shown.",
       "other": "`{{file}}` leads deeper than {{count}} folders below the drive, and nothing from so far down is shown."
     },
     "in_use": "Another program has `{{file}}` open and lets nobody else read it. Close it there, or try again later.",
     "gone": "`{{file}}` is not there. It may have been moved, renamed or deleted.",
     "denied": "Windows does not let you read `{{file}}`.",
     "not_read": "`{{file}}` cannot be read: {{why}}.",
+    "leads_elsewhere": "the path to it now leads somewhere else",
     "given_up": "nobody waits for it any more"
   },
   "chat": {
@@ -126,6 +134,7 @@
     "not_installed": "{{program}} is not installed, or not in the PATH",
     "not_started": "{{program}} did not start: {{why}}",
     "folder_too_deep": {
+      "one": "Windows starts no program in a folder whose path has more than {{count}} character, and this one has {{length}}. Take a folder further up",
       "other": "Windows starts no program in a folder whose path has more than {{count}} characters, and this one has {{length}}. Take a folder further up"
     },
     "not_read": "reading from {{program}} failed: {{why}}",
@@ -222,6 +231,7 @@
     "refused_because": "{{name}} refused the request ({{status}}): {{why}}.",
     "too_long": "The conversation has become too long for this model of {{name}}. Say less at once, begin a new chat, or go on with a model that holds more.",
     "too_many_requests": {
+      "one": "{{name}} was stopped after {{count}} request for one message, so as not to spend money without an end. It goes on if you write that it should.",
       "other": "{{name}} was stopped after {{count}} requests for one message, so as not to spend money without an end. It goes on if you write that it should."
     },
     "not_saved": "The conversation with {{name}} cannot be saved: {{why}}.",

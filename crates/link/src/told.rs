@@ -29,8 +29,6 @@ pub enum Value {
   Told(Told),
 }
 
-/// `told!("codex.too_old", version, oldest = OLDEST)` is the text `codex.too_old` of `i18n/en.json` with what belongs in its
-/// places. With a `count` the text has forms, and the number chooses among them.
 #[macro_export]
 macro_rules! told {
   (@value $name:ident) => {
@@ -99,8 +97,7 @@ fn english(key: &str, values: &BTreeMap<String, Value>) -> Option<&'static str> 
     Some(Value::Number(1)) => "one",
     _ => "other",
   };
-  let forms = || text.get(form).or_else(|| text.get("other"))?.as_str();
-  text.as_str().or_else(forms)
+  text.as_str().or_else(|| text.get(form)?.as_str())
 }
 
 /// What stands in a value is never taken for a place.
@@ -126,7 +123,6 @@ impl fmt::Display for Told {
   }
 }
 
-/// So an [`io::Error`] can carry one through code that knows only that.
 impl std::error::Error for Told {}
 
 impl fmt::Display for Value {

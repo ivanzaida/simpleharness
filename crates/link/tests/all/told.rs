@@ -8,46 +8,80 @@ use simpleharness_link::told;
 use simpleharness_link::told::{ENGLISH, Told, Value};
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 
-const FORMS: [&str; 4] = ["one", "few", "many", "other"];
+const FORMS: [&str; 5] = ["one", "two", "few", "many", "other"];
+const NEEDED: [&str; 2] = ["one", "other"];
 
 type Places = BTreeSet<String>;
 
-struct Text {
-  places: Places,
-  has_other: bool,
+enum Text<'t> {
+  Whole(&'t str),
+  Forms(BTreeMap<&'t str, &'t str>),
 }
 
-fn texts(within: &str, of: &Json, found: &mut BTreeMap<String, Text>) {
-  let named = |place: &str| place.trim().to_owned();
-  let places = |text: &Json| -> Vec<String> {
-    let pieces = text.as_str().unwrap_or_default().split("{{").skip(1);
-    pieces
-      .map(|piece| named(piece.split_once("}}").map_or(piece, |(name, _)| name)))
-      .collect()
+fn texts<'t>(within: &str, of: &'t Json, found: &mut BTreeMap<String, Text<'t>>) {
+  let text = |text: &'t Json| {
+    text
+      .as_str()
+      .unwrap_or_else(|| panic!("`{within}` has {text} for a text"))
   };
-  let Some(fields) = of.as_object() else {
-    let text = Text {
-      places: places(of).into_iter().collect(),
-      has_other: true,
-    };
-    found.insert(within.to_owned(), text);
-    return;
-  };
-  if !fields.is_empty() && fields.keys().all(|name| FORMS.contains(&&**name)) {
-    let text = Text {
-      places: fields.values().flat_map(places).chain(["count".to_owned()]).collect(),
-      has_other: fields.contains_key("other"),
-    };
-    found.insert(within.to_owned(), text);
-    return;
+  match of {
+    Json::Object(fields) if !fields.is_empty() && fields.keys().all(|name| FORMS.contains(&&**name)) => {
+      let forms = fields.iter().map(|(form, of)| (form.as_str(), text(of))).collect();
+      found.insert(within.to_owned(), Text::Forms(forms));
+    }
+    Json::Object(fields) => {
+      for (name, of) in fields {
+        let within = if within.is_empty() {
+          name.clone()
+        } else {
+          format!("{within}.{name}")
+        };
+        texts(&within, of, found);
+      }
+    }
+    of => drop(found.insert(within.to_owned(), Text::Whole(text(of)))),
   }
-  for (name, of) in fields {
-    let within = if within.is_empty() {
-      name.clone()
-    } else {
-      format!("{within}.{name}")
-    };
-    texts(&within, of, found);
+}
+
+fn places(text: &str) -> Result<Places, String> {
+  let mut places = Places::new();
+  let mut others = String::new();
+  let mut rest = text;
+  while let Some((before, after)) = rest.split_once("{{")
+    && let Some((name, after)) = after.split_once("}}")
+  {
+    others += before;
+    places.insert(name.to_owned());
+    rest = after;
+  }
+  others += rest;
+  match others.contains(['{', '}']) {
+    true => Err(format!("has a brace that belongs to no place: {text}")),
+    false => Ok(places),
+  }
+}
+
+impl Text<'_> {
+  fn all(&self) -> Vec<&str> {
+    match self {
+      Self::Whole(text) => vec![text],
+      Self::Forms(forms) => forms.values().copied().collect(),
+    }
+  }
+
+  fn fault(&self, given: &Places) -> Option<String> {
+    let has_forms = matches!(self, Self::Forms(_));
+    match (has_forms, given.contains("count")) {
+      (true, false) => return Some("needs a `count`".to_owned()),
+      (false, true) => return Some("has no forms for a `count`".to_owned()),
+      _ => {}
+    }
+    self.all().into_iter().find_map(|text| {
+      let mut there = places(text).ok()?;
+      // A form can say its number in a word.
+      there.extend(has_forms.then(|| "count".to_owned()));
+      (there != *given).then(|| format!("has places for {there:?} and gets {given:?}: {text}"))
+    })
   }
 }
 
@@ -57,7 +91,6 @@ struct Said {
   places: Places,
 }
 
-/// The rest of the text goes only as far as the bracket that closes the macro.
 fn arguments(rest: &str) -> Vec<String> {
   let (mut found, mut depth, mut quoted, mut escaped) = (vec![String::new()], 0, false, false);
   for letter in rest.chars() {
@@ -112,21 +145,23 @@ fn faults(file: &Json, said: &[Said]) -> Vec<String> {
   texts("", file, &mut texts_of);
   let mut faults = Vec::new();
   for Said { place, key, places } in said {
-    match texts_of.get(key) {
-      None => faults.push(format!("{place}: there is no text `{key}`")),
-      Some(text) if text.places != *places => faults.push(format!(
-        "{place}: `{key}` has places for {:?} and gets {places:?}",
-        text.places
-      )),
-      Some(_) => {}
-    }
+    let fault = match texts_of.get(key) {
+      None => Some("is not there".to_owned()),
+      Some(text) => text.fault(places),
+    };
+    faults.extend(fault.map(|fault| format!("{place}: `{key}` {fault}")));
   }
   for (key, text) in &texts_of {
-    if !text.has_other {
-      faults.push(format!("`{key}` has no form `other`"));
+    let mut fails = |what: String| faults.push(format!("`{key}` {what}"));
+    if let Text::Forms(forms) = text
+      && !forms.keys().eq(&NEEDED)
+    {
+      fails(format!("has the forms {:?} and needs {NEEDED:?}", forms.keys()));
     }
+    let broken = text.all().into_iter().filter_map(|text| places(text).err());
+    broken.for_each(&mut fails);
     if !said.iter().any(|said| said.key == *key) {
-      faults.push(format!("nobody says `{key}`"));
+      fails("is said by nobody".to_owned());
     }
   }
   faults
@@ -165,9 +200,13 @@ fn told_text_that_is_missing_or_wrong_is_found() {
   let file = json!({
     "a": {
       "right": "{{one}} and {{two}}",
-      "counted": {"one": "a day", "other": "{{count}} days"},
+      "spaced": "{{ one }}",
+      "open": "{one}}",
+      "counted": {"one": "a day in {{where}}", "other": "{{count}} days in {{where}}"},
+      "lost": {"one": "a day", "other": "{{count}} days in {{where}}"},
       "idle": "Nobody says this.",
-      "without": {"one": "one", "few": "few"},
+      "without": {"other": "{{count}} days"},
+      "more": {"one": "a day", "few": "{{count}} days", "other": "{{count}} days"},
     }
   });
   let code = r#"
@@ -175,21 +214,31 @@ fn told_text_that_is_missing_or_wrong_is_found() {
     // told!("a.idle");
     told!(
       "a.counted",
-      count = 1
+      count = 1, where
     );
     told!("a.right", one);
-    told!("a.counted");
+    told!("a.right", one, two, count);
+    told!("a.counted", where);
+    told!("a.lost", count, where);
+    told!("a.spaced", one);
+    told!("a.open");
     told!("a.without", count);
+    told!("a.more", count);
     told!("a.gone");
   "#;
   assert_eq!(
     faults(&file, &said("code.rs", code)),
     [
-      "code.rs:8: `a.right` has places for {\"one\", \"two\"} and gets {\"one\"}",
-      "code.rs:9: `a.counted` has places for {\"count\"} and gets {}",
-      "code.rs:11: there is no text `a.gone`",
-      "nobody says `a.idle`",
-      "`a.without` has no form `other`",
+      "code.rs:8: `a.right` has places for {\"one\", \"two\"} and gets {\"one\"}: {{one}} and {{two}}",
+      "code.rs:9: `a.right` has no forms for a `count`",
+      "code.rs:10: `a.counted` needs a `count`",
+      "code.rs:11: `a.lost` has places for {\"count\"} and gets {\"count\", \"where\"}: a day",
+      "code.rs:12: `a.spaced` has places for {\" one \"} and gets {\"one\"}: {{ one }}",
+      "code.rs:16: `a.gone` is not there",
+      "`a.idle` is said by nobody",
+      "`a.more` has the forms [\"few\", \"one\", \"other\"] and needs [\"one\", \"other\"]",
+      "`a.open` has a brace that belongs to no place: {one}}",
+      "`a.without` has the forms [\"other\"] and needs [\"one\", \"other\"]",
     ]
   );
 }
