@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::future::pending;
 use std::pin::pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -35,6 +36,7 @@ const MOST_AT_ONCE: usize = 50_000;
 pub struct Line {
   here: Mutex<Option<Here>>,
   last_there: watch::Sender<u64>,
+  lost_at: AtomicU64,
   again: Arc<Notify>,
   over: CancellationToken,
   carrying: Mutex<Option<AbortOnDropHandle<()>>>,
@@ -181,6 +183,10 @@ pub fn number(known: &Known) -> Option<u64> {
     .map(|here| here.number)
 }
 
+pub fn lost_at(known: &Known) -> Option<u64> {
+  known.is_away().then(|| known.0.line.lost_at.load(Ordering::Relaxed))
+}
+
 pub fn not_there() -> Refusal {
   refusal(told!("runner.not_there"))
 }
@@ -249,6 +255,7 @@ async fn carry(known: Weak<Inner>, runner: Arc<dyn Runner>) {
         listen(&known, heard, &clock).await;
         runs.end(clock.now());
         let known = window(&known).await;
+        known.0.line.lost_at.store(clock.now(), Ordering::Relaxed);
         lose(&known);
         set(&known.0.connection, Connection::Starting);
       }

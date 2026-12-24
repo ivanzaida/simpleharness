@@ -261,7 +261,19 @@ pub fn rules(known: &Known) -> Vec<Effect> {
       }
     })
   };
-  vec![sees, looks_around]
+  let breaks_off = {
+    let known = Arc::downgrade(&known.0);
+    Effect::new(move || {
+      let Some(known) = known.upgrade().map(Known) else {
+        return;
+      };
+      let (chat, lost_at) = (known.0.shown.get(), connection::lost_at(&known));
+      if let Some(at) = lost_at {
+        stand(&chat).change(|stand| stand.breaks_off(at));
+      }
+    })
+  };
+  vec![sees, looks_around, breaks_off]
 }
 
 pub fn taken_back(known: &Known) -> BTreeSet<ChatId> {
