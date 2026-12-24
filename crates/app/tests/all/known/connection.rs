@@ -165,8 +165,7 @@ fn known_says_only_after_a_second_that_the_runner_is_started_again() {
   assert_eq!(connection(&desk), Connection::There);
 }
 
-/// Steps, helpers and commands of the chat that go on, and what they have come to.
-fn goes_on(chat: &OpenChat) -> (usize, Option<State>, Option<TaskState>) {
+fn steps_helper_and_task(chat: &OpenChat) -> (usize, Option<State>, Option<TaskState>) {
   let runs = |line: &&Arc<Line>| matches!(&line.says, Says::Step(step) if matches!(step.state, State::Running { .. }));
   let steps = chat.lines.get_untracked().iter().filter(runs).count();
   let helper = chat.helpers.get_untracked().last().map(|helper| helper.state);
@@ -193,7 +192,7 @@ fn known_breaks_off_what_goes_on_while_the_runner_is_away() {
   });
   let desk = stage.desk();
   let chat = open(&stage, &desk, CSV);
-  let before = goes_on(&chat);
+  let before = steps_helper_and_task(&chat);
   assert!(
     matches!(before, (1, Some(State::Running { .. }), Some(TaskState::Running))),
     "{before:?}"
@@ -203,10 +202,10 @@ fn known_breaks_off_what_goes_on_while_the_runner_is_away() {
   stage.cut();
   stage.until("it has gone", || connection(&desk) == Connection::Starting);
   stage.settle();
-  assert_eq!(goes_on(&chat), before, "it can be back at once");
+  assert_eq!(steps_helper_and_task(&chat), before, "it can be back at once");
   stage.wait(SECOND);
   stage.until("a second is over", || connection(&desk) == Connection::Again);
-  let broken = goes_on(&chat);
+  let broken = steps_helper_and_task(&chat);
   let (0, Some(State::Stopped { after: Some(_) }), Some(TaskState::Stopped { at })) = broken else {
     panic!("{broken:?}");
   };
@@ -215,18 +214,22 @@ fn known_breaks_off_what_goes_on_while_the_runner_is_away() {
   go(&stage, &desk, ROUTES);
   stage.wait(SECOND);
   let chat = go(&stage, &desk, CSV);
-  assert_eq!(goes_on(&chat), broken, "it has ended when the runner was lost");
+  assert_eq!(
+    steps_helper_and_task(&chat),
+    broken,
+    "it has ended when the runner was lost"
+  );
 
   stage.reach(Reach::Works);
   is_there(&stage, &desk);
-  stage.until("the runner still does it", || goes_on(&chat) == before);
+  stage.until("the runner still does it", || steps_helper_and_task(&chat) == before);
 }
 
 #[test]
 fn known_breaks_off_what_went_on_in_a_chat_that_is_shown_later() {
   let stage = Stage::with(world_with(csv(Far::Delegated)));
   let desk = stage.desk();
-  let before = goes_on(&open(&stage, &desk, CSV));
+  let before = steps_helper_and_task(&open(&stage, &desk, CSV));
   assert_eq!(before.0, 1);
   open(&stage, &desk, ROUTES);
   stage.reach(Reach::Waits);
@@ -236,7 +239,10 @@ fn known_breaks_off_what_went_on_in_a_chat_that_is_shown_later() {
   stage.wait(SECOND);
   stage.until("a second is over", || connection(&desk) == Connection::Again);
   let chat = go(&stage, &desk, CSV);
-  assert!(matches!(goes_on(&chat), (0, Some(State::Stopped { .. }), None)));
+  assert!(matches!(
+    steps_helper_and_task(&chat),
+    (0, Some(State::Stopped { .. }), None)
+  ));
 }
 
 #[test]

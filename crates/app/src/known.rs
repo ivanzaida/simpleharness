@@ -676,7 +676,6 @@ impl OpenChat {
     })
   }
 
-  /// What was refused is no longer said once another one is taken.
   pub fn chose(&self, choosing: Choosing, taken: Result<(), Refusal>) {
     match taken {
       Err(refusal) => self.refused.set(Some(NotDone {
