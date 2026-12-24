@@ -382,7 +382,7 @@ how they are used in `examples/` and `tests/`.
 | 75 | 6 | Every control shows the hand, and the message box the text cursor only where one writes | right-cursor | merged |
 | 77 | 7 | The runner knows how much of an account is used | usage-asked | merged |
 | 78 | 7 | The card, the rows and the menu lines of usage | usage-parts | merged |
-| 79 | 8 | Usage in the window | usage-shown | planned |
+| 79 | 8 | Usage in the window | usage-shown | merged |
 | 80 | 7 | More room between a message and its row | row-gap | merged |
 
 ### 1. The connection to the runner

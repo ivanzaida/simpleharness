@@ -23,7 +23,7 @@ use crate::chat::models::choice::{
 };
 use crate::chat::models::instead::models_or;
 use crate::desk::Desk;
-use crate::known::Known;
+use crate::known::{AtLimit, Known};
 
 const FIRST: usize = 5;
 /// More of them take longer to draw than one takes to type the next letter.
@@ -151,7 +151,7 @@ struct Shown<'a> {
   models: &'a [Model],
   ticked: With,
   default: Option<String>,
-  is_used_up: bool,
+  used_up: Option<AtLimit>,
 }
 
 impl Models {
@@ -207,20 +207,19 @@ impl Models {
       Ok(models) => models,
       Err(instead) => return menu.child(instead),
     };
-    let limit = known.limit(&account.id, None);
     let shown = Shown {
       account,
       models: &models,
       ticked: ticked(known, chosen, account),
       default: default_model(known, account),
-      is_used_up: limit.is_some(),
+      used_up: known.used_up(&account.id, None),
     };
-    let menu = match limit {
+    let menu = match &shown.used_up {
       Some(limit) => {
         let words = Words::of(ctx);
         let says = match limit.until {
           Some(_) => {
-            let back = back(&words, &self.desk.clock, &limit);
+            let back = back(&words, &self.desk.clock, limit);
             words.t_args("agent_menu.used_up_until", [("back", back)])
           }
           None => words.t("agent_menu.used_up"),
@@ -307,7 +306,7 @@ impl Models {
     if found.is_empty() {
       return menu.child(note(&words.t("agent_menu.no_model")));
     }
-    found.sort_by_key(|(id, _)| self.desk.known.limit(account, Some(id)).is_some());
+    found.sort_by_key(|(id, _)| self.desk.known.used_up(account, Some(id)).is_some());
     let whole = AllOf {
       account: account.clone(),
       query,
@@ -337,9 +336,11 @@ impl Models {
       .id(format!("model-{id}"))
       .checked(shown.ticked.model.as_deref() == Some(id))
       .on_select(move || takes(with.clone()));
-    let limit = self.desk.known.limit(&shown.account.id, Some(id));
+    let limit = self.desk.known.used_up(&shown.account.id, Some(id));
     let line = if limit.is_some() { line.quiet() } else { line };
-    match limit.filter(|_| !shown.is_used_up) {
+    // When the whole account is back stands above the list.
+    let is_later = |own: &AtLimit| shown.used_up.as_ref().is_none_or(|all| own.until > all.until);
+    match limit.filter(is_later) {
       Some(limit) => line.detail(&back(words, &self.desk.clock, &limit)),
       None if shown.default.as_deref() == Some(id) => line.detail(&words.t("agent_menu.default_model")),
       None => line,

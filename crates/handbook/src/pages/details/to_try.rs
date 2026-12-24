@@ -135,6 +135,7 @@ impl Component for ToTry {
       Usage {
         agent: "Claude Code".into(),
         heading: self.usage[1].clone(),
+        goes_beyond_the_plan: false,
         allowances: self.usage.clone(),
         is_open: usage,
         on_press: on_press(),

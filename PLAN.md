@@ -243,9 +243,12 @@ Each agent can have several accounts, such as personal and work.
   the share used and when it resets, extra usage, credits, and the money left. Claude Code is asked with its own `/usage`, Codex
   through its app server, DeepSeek and OpenRouter where they tell the balance. No model is started for it and nothing is
   spent; a reset that Codex has on offer is never taken. Any other API is not asked, and the windows are told so.
-  - A window asks when it is about to show it. An answer from before will do for five minutes with Claude Code and Codex and for one
-    with an API, unless one of its limits has reset since. By itself the runner asks only after a turn, for the account of that
-    turn, while a window is there. No account is asked twice within 20 seconds, and at most two programs run for it at a time.
+  - A window asks when it is about to show it: for the account of the open chat, for those of a menu that opens, and for all of them
+    on the page "Usage". Those of the agent menu are the accounts of the models used last, then the one whose models it shows. A
+    search asks nobody. It asks for nothing while it is not in front.
+  - An answer from before will do for five minutes with Claude Code and Codex and for one with an API, unless one of its limits has
+    reset since. By itself the runner asks only after a turn, for the account of that turn, while a window is there. No account is
+    asked twice within 20 seconds, and at most two programs run for it at a time.
   - What cannot be said gives a sentence. What was known stays with its time, also after a new start. An account that was signed in
     anew or got another key has nothing from before.
 - Changing account works like changing agent: the new one receives the messages it missed.
@@ -329,8 +332,13 @@ What the screens share:
   Removing a project in which nothing runs loses nothing, so there "Remove" is white. A chat in such a question has its state beside
   it: "waits for you", "working" or "1 command". If the runner refuses, the question stays open with the reason in orange. "Stop"
   stops at once, without a question.
-- Settings: takes the place of the chat, with its own sidebar: General, Agents, MCP servers, then one page per project
+- Settings: takes the place of the chat, with its own sidebar: General, Agents, Usage, MCP servers, then one page per project
   with its trusted folders and what its new chats start with.
+  - "Usage" has the agents and accounts in the order of the page "Agents": each limit with a bar and when it resets, extra usage,
+    credits and the money left. What keeps an account from telling it stands in its place with the button that helps, as on
+    "Agents". Numbers from before stay above it. "Add money" opens the page of DeepSeek or OpenRouter in the browser.
+  - "Refresh" asks all of them again. Below the list stands when the oldest of its numbers was said, and which APIs say nothing;
+    those are not in the list. Without an account the page leads to "Agents".
 - Chat: one reading column. Your messages sit in a bubble, replies are plain text under the agent's name, and tool calls
   and delegated work are single quiet lines that open for details.
   - Under each of your messages, and under each reply once it has ended, a quiet row says when that was: "3 minutes ago", and
@@ -375,11 +383,18 @@ What the screens share:
     refused picture has an orange edge. Here as everywhere the runner says what happened and i18n has the sentence for it, without
     backticks around a path or a name.
   - The project can be chosen in a new chat only, from your projects or as a new folder. After that it has no arrow.
-  - The menu of the account lists those of the chosen agent. One at its limit says when it is back, or only "at its limit" if that is
-    not known, and can still be chosen. One that cannot work says so in orange, "Signed out", "Key refused", "No key" or "Not
-    installed", and leads to its page in the agent menu, where it can be helped.
+  - The menu of the account lists those of the chosen agent, each with how much is used or left in grey, "71% used" or "$8.42 left".
+    One at its limit says when it is back instead, or only "at its limit" if that is not known, and can still be chosen. If its
+    money has run out, it says how much there is. One that cannot work says so in orange, "Signed out", "Key refused", "No key" or
+    "Not installed", and leads to its page in the agent menu, where it can be helped.
+  - The account under the box says in orange when it gets short: from 90 percent on "Work · 92% used", with little money "Main ·
+    $0.42 left", at its limit when it is back. If only the numbers say that the plan is used up, and extra usage or credits are
+    left, the work goes on with those, and it says how much there is: "Work · $16.80 left". Once a turn was refused all the same,
+    they do not help, and it says when it is back. Only the limits count that hold for the chosen model.
 - Agent menu: one narrow list with a search, the models you used last, then the agents. Picking an agent shows its models
   in the same small space, with the account at the top and effort at the bottom. Search covers every model and account.
+  - The menu of the account at the top says the same of each account as the one under the message box. No model is chosen there yet,
+    so only the limits of the whole account count.
   - One model is ticked, and the effort is that of this model. A click on a model or an effort takes it and closes the menu. Another
     account at the top only shows its models until then. The efforts we know are written Low, Medium, High, Extra high and Max, all
     others as they are.
@@ -389,7 +404,8 @@ What the screens share:
   - If an account cannot say which models it has, the reason stands in their place with what helps: "Sign in", "Replace key",
     "Add key", "How to install" or "Try again".
   - At a limit the time stands above the models, which are grey then; if only one model is used up, it stands beside that one. You
-    can choose them all the same.
+    can choose them all the same. Here, in the search and under "Try again" it is the same whether a turn has met the limit or only
+    the numbers say so.
 - A menu has the width it is drawn with. Those that list accounts or projects grow for a long line, to 320 at most. A long name is
   cut, a time never. A menu is as tall as the window has room for; then its lines scroll, while its heading, its search and a last
   line of its own, such as "Add project", "Manage accounts" or "Effort", stay in view.
@@ -449,6 +465,7 @@ What the screens share:
 | Environment | folder, trusted folders, git branch, instructions (`AGENTS.md`) | the project's settings, or the file |
 | Changes | lines added and removed in this chat | the changes pane |
 | Context | how full the context is of the agent in the message box, orange when it is nearly full | the numbers for each agent, in the card itself |
+| Usage | how much is used of the account in the message box, or how much money is left, orange when it gets short | all its limits, extra usage, credits and money, in the card itself; a line there leads to Usage in Settings |
 | Helpers | subtasks handed to another agent, with their time | the helpers pane |
 | Background tasks | commands running in the background, with their time | the background tasks pane |
 | MCP servers | the servers that are on, and "Sign in" or "Reconnect" when one needs it | MCP servers in Settings |
@@ -456,6 +473,10 @@ What the screens share:
 Context needs how much an agent's conversation holds, and how much its model takes. All of them tell the first while they work.
 Codex and DeepSeek tell the second in their list of models, Claude Code only at the end of its first turn. Until both are known the
 card is left out.
+
+Usage shows in its heading the fullest of the limits that hold for the chosen model, and what is left of extra usage or credits, in
+orange, once the work goes on with them. If nothing is known of the plan, extra usage stands there in grey. The card is there as long
+as something is known of the account, so not for an API that does not say it.
 
 | Pane | Opened from | Shows |
 |---|---|---|

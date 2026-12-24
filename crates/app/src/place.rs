@@ -26,6 +26,7 @@ pub enum Place {
 pub enum Page {
   General,
   Agents,
+  Usage,
   Servers,
   /// By its folder.
   Project(String),
