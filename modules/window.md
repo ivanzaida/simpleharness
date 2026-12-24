@@ -354,13 +354,14 @@ how they are used in `examples/` and `tests/`.
 | 49 | 1 | Words from i18n | i18n | merged |
 | 50 | 1 | What the runner tells, as data | told | merged |
 | 51 | 1 | The words of the components | words-ui | merged |
-| 52 | 3 | The words of the app | words-app | planned |
+| 52 | 3 | The words of the app | words-app | merged |
 | 53 | 1 | Small faults, once more | left-faults | merged |
 | 54 | 1 | Saved before the runner goes | saved-end | merged |
 | 55 | 1 | Tests that do not mind a busy computer | steady-tests | merged |
 | 56 | 4 | What the reviews have left | last-faults | planned |
 | 57 | 4 | What the first try has found: new chats, sidebar, sentences | tried-chats | planned |
 | 58 | 4 | What the first try has found: the settings | tried-settings | planned |
+| 59 | 4 | What the first try has found: the chat | tried-talk | planned |
 
 ### 1. The connection to the runner
 
@@ -1744,6 +1745,42 @@ how they are used in `examples/` and `tests/`.
   - `in_one_line` stands once and not four times (`settings/agents/remove.rs`, `settings/servers/remove.rs`, `chat/models/choice.rs`, `ui/src/accounts.rs`). An empty `SIMPLEHARNESS_PICTURES` counts as
     none.
 - **Not here.** What 57 mends; the look of the frames (31).
+
+### 59. What the first try has found: the chat
+
+- **Goal.** A second tester has tried the chat and all that happens in it with a real runner. What was wrong is mended, each with a test that fails without it.
+- **Files.** In `crates/ui/src` `message_box.rs`, `approval.rs`, `question.rs`, `step.rs`, `chat.rs`, `menu.rs`, `presses.rs` (task 31); in `crates/app/src` `chat/` without `chat/new.rs`,
+  `side/file.rs`, `side/panes.rs`, `side/panes/`, `known/busy.rs`, what of a chat was seen in `known/remembered.rs`, the times in `sidebar/`; `scripts/dev.py`. The tests beside them.
+- **Given.** `PLAN.md`, "Window"; `Stage` and `scene` in the tests of the app; the runner to practise with, whose words are in `.claude/agents/tester.md`. The pictures of the tester are in
+  `E:/projects/simpleharness/.claude/worktrees/trial-chat/target/shots/`, named below.
+- **Done when.**
+  - Whoever presses Stop twice stops and sends nothing. Now Send takes the place of Stop at once, and the second press sends the draft (`124-two-presses.small.png`). For a second after Stop has gone
+    Send hears no press of the pointer; Enter in the box is heard as always.
+  - A chat that waited for an approval or an answer when its runner ended has the orange dot in the sidebar until somebody has looked at it, as one has that was working (`104-marks-before.png`,
+    `104-marks-after.png`). Now its dot goes and nothing tells that its work stands still.
+  - An edit that asks and whose pane was closed says what to do: in the place of its numbers stands "Show the change", which opens the pane again, the tip of the dim "Allow" says that the change has
+    to be seen first, and Ctrl+Enter opens the pane instead of doing nothing (`16-ctrl-enter-after-close.small.png`, `132-narrow-edit-esc.small.png`). No press or key that has opened the pane allows
+    as well, also not a second one right after it.
+  - A double click on "Show more" in the agent menu chooses no model (`76-double.small.png`). The same holds for every line that comes to lie under the pointer because a menu or a list has just grown:
+    `Presses` of task 31 is for that.
+  - After an agent, a model, an effort, an account, a mode, a project or a server was chosen in a menu of the message box or of the row under it, the message box has the focus, so that one can write
+    at once (`77-autopilot-new.small.png`); in a chat that asks, it goes where it was before. Esc gives it back to the button. These menus open on the line that is ticked and not on the first one.
+  - "Next" and the arrows between several questions put the focus into the next question also when they were pressed with the pointer, as Enter does (`47-questions-3.small.png`).
+  - In the approval of a server's tool a long value goes on under itself and not under the name of the tool (`54-server-asks-2.small.png`; the frame Approval Server Tool).
+  - "Allow edit_file in this chat" says what it allows in words for a person, and they are exactly true, for each of our own tools that can be offered (`13-offers.png`; `offers` in
+    `chat/approval/words.rs`). The tools of a server keep their names.
+  - The ring of the focus around the line of a step does not touch its first letter (`127-step-ring.png`).
+  - A picture in the pane of a file has the distance to the edges that a text has, and the step that opened it is marked as any other (`08-picture-name-click.small.png`).
+  - Esc makes an enlarged pane small again, and only the next one closes it, a pinned pane as well (`87-enlarged.small.png`, `87-after-esc.small.png`). A pinned file stays in the other chats of the
+    same project; a chat of another project does not show it, and has it again when one comes back.
+  - A step that is opened at the end of a chat scrolls so far that what it opened is seen, and its own line stays in view (`29-stopped-open.small.png`).
+  - A message of one's own of more than twenty lines shows its first twelve and "Show more", then "Show less"; what is copied is always the whole.
+  - The times in the sidebar go on together: a chat above never shows an older time than one below it.
+  - A tooltip only comes when the pointer was moved onto its place, and not when a pane or a step opens under it (`161-light-helper.small.png`). If that is lurq's own, it is a fault to report and
+    stays.
+  - `python scripts/dev.py run fresh` leaves the folder of the project to practise on the disk, without adding it, so that it can be added. `run again` opens a window onto the runner that is still
+    there from the last one, which `run` ends, to see what happened after "Close and keep working". Both stand in `AGENTS.md` and in `.claude/agents/tester.md`.
+- **Not here.** New chats, the row under the box for a signed-out account, where the agent menu opens, the step of an old background command (57); the settings (58).
 
 ## Left out
 

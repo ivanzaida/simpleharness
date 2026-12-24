@@ -19,11 +19,11 @@ use simpleharness_link::turn::Step;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::message_box::{MessageBox, State, agent_picker};
 use simpleharness_ui::theme::Space;
-use simpleharness_ui::words;
 
 use crate::support::scene::{CSV, FERRY_TIMES, NOTES_SITE, PARSER, PHOTO_SORTER};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
+use crate::support::words;
 use crate::support::world::refusal;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -100,7 +100,10 @@ fn is_checked(screen: &mut Screen<'_>, id: &str) -> bool {
 
 fn refused(screen: &Screen<'_>) -> Option<String> {
   let chat = screen.desk.known.shown().get_untracked();
-  chat.refused.get_untracked().map(|refusal| refusal.told.sentence)
+  chat
+    .refused
+    .get_untracked()
+    .map(|refused| refused.refusal.told.sentence)
 }
 
 fn is_switch(ask: &Ask) -> bool {
@@ -343,7 +346,7 @@ fn under_box_changes_the_mode_of_a_chat_at_once() {
     screen.click("under-box-mode");
     screen.click(&format!("choose-mode-{id}"));
     screen.settle();
-    assert_eq!(says(&screen, "under-box-mode"), words::mode(mode));
+    assert_eq!(says(&screen, "under-box-mode"), *words().mode(mode));
     assert_eq!(modes(&stage).last(), Some(&(PARSER, mode)));
     if mode == Mode::Autopilot {
       screen.picture("under-box-autopilot");
@@ -363,7 +366,7 @@ fn under_box_says_what_each_mode_means() {
     ("autopilot", Mode::Autopilot),
   ] {
     let line = says(&screen, &format!("choose-mode-{id}"));
-    assert_eq!(line, format!("{} {}", words::mode(mode), words::mode_says(mode)));
+    assert_eq!(line, format!("{} {}", words().mode(mode), words().mode_says(mode)));
     assert_eq!(
       is_checked(&mut screen, &format!("choose-mode-{id}")),
       mode == Mode::Write

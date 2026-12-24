@@ -6,6 +6,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::approval::Mode;
 use simpleharness_ui::controls::symbol;
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::rows::Mark;
 use simpleharness_ui::theme::{self, Shade, Space, Type};
 use simpleharness_ui::words;
@@ -18,7 +19,8 @@ pub const PAGE: Page = Page::of("symbols", "Symbols", draw);
 const COLUMN: f32 = 214.0;
 const NAMED: f32 = 170.0;
 
-fn draw(_: &mut Ctx) -> Element {
+fn draw(ctx: &mut Ctx) -> Element {
+  let says = Words::of(ctx);
   let agents = [
     ("Claude Code", "Claude Code"),
     ("Codex", "Codex"),
@@ -31,9 +33,9 @@ fn draw(_: &mut Ctx) -> Element {
     match mode {
       Mode::Autopilot => said(
         symbol.color(Shade::Attention),
-        words_of(words::mode(mode)).color(Shade::Attention),
+        words_of(&says.mode(mode)).color(Shade::Attention),
       ),
-      _ => meaning(symbol, words::mode(mode)),
+      _ => meaning(symbol, &says.mode(mode)),
     }
   });
   let parts = [

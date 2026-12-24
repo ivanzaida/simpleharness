@@ -411,7 +411,7 @@ fn message_box_names_what_it_leaves_out_until_that_is_closed() {
   assert!(!screen.shows("\u{202e}"), "it would turn the name around");
   assert_eq!(screen.sticks_out_of("page"), [] as [&str; 0]);
 
-  shown(&screen).refused.set(Some(refusal("The disk is full.")));
+  shown(&screen).refused.set(Some(refusal("The disk is full.").into()));
   screen.awaits("The disk is full.");
   screen.click("left-out-close");
   screen.settle();
@@ -938,7 +938,7 @@ fn message_box_of_a_new_chat_gives_way_in_the_least_window() {
   let mut screen = new_chat(&stage);
   let many = (0..30).map(|_| scene::attached());
   has(&shown(&screen), &"One more line\n".repeat(30), many);
-  shown(&screen).refused.set(Some(refusal(GONE)));
+  shown(&screen).refused.set(Some(refusal(GONE).into()));
   screen.resize(720, 480);
   screen.settle();
   let (page, send) = (screen.bounds("page"), screen.bounds(SEND));

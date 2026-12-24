@@ -28,8 +28,8 @@ pub struct Attaching {
 }
 
 impl Attaching {
-  pub fn chosen(&self) {
-    let (choosing, own) = (self.desk.outside.pictures(&self.desk.window), self.clone());
+  pub fn chosen(&self, words: &Words) {
+    let (choosing, own) = (self.desk.outside.pictures(words, &self.desk.window), self.clone());
     // Not as `desk.spawn` does it: a closing window would wait for a dialog that is open, or for a slow drive.
     self.desk.runtime().spawn(async move {
       let chosen = choosing.await;

@@ -28,16 +28,7 @@ const FOR_NOBODY: [&str; 24] = [
 ];
 
 /// One word in small letters is most often a name in the code. Here it is a text.
-const SHOWN_BY: [&str; 8] = [
-  "count",
-  "format!",
-  "item",
-  "main",
-  "plain",
-  "tip",
-  "Text::new",
-  "words::count",
-];
+const SHOWN_BY: [&str; 6] = ["format!", "item", "main", "plain", "tip", "Text::new"];
 const SHOWN_ONCE_IT_IS: [&str; 3] = ["into", "to_owned", "to_string"];
 
 const READ_ALOUD: [&str; 5] = [

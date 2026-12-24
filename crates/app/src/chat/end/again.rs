@@ -1,6 +1,7 @@
 use lurq::core::Effect;
 use simpleharness_link::chat::Begun;
 use simpleharness_link::messages::With;
+use simpleharness_link::told::Value;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::signals::set;
@@ -26,17 +27,33 @@ pub fn next(known: &Known, chat: &OpenChat, end: &End) -> Option<With> {
   Some(shown)
 }
 
+/// The model that is used up, by the name that the limits have for it: what Claude Code takes by itself is "Default" in its
+/// list and "Opus" in the limit.
+pub fn met(known: &Known, end: &End) -> Option<String> {
+  let Ended::Failed(Failure {
+    kind: FailureKind::AtLimit { .. },
+    told,
+  }) = &end.how
+  else {
+    return None;
+  };
+  match told.key.as_str() {
+    "agent.model_at_limit" => match told.values.get("model")? {
+      Value::Text(model) => Some(model.clone()),
+      Value::Number(_) | Value::Told(_) => None,
+    },
+    // It was saved before there were keys.
+    "" => {
+      let model = end.by.model.clone().or_else(|| first(known, &end.by.account));
+      known.limit(&end.by.account, model.as_deref())?.model
+    }
+    _ => None,
+  }
+}
+
 fn is_used_up(known: &Known, with: &With) -> bool {
   let model = filled(known, with.clone()).model;
   known.limit(&with.account, model.as_deref()).is_some()
-}
-
-/// For which model the account is used up, if not for all.
-pub fn met(known: &Known, by: &Begun, until: u64) -> Option<String> {
-  let model = by.model.clone().or_else(|| first(known, &by.account));
-  // The whole account can be used up as well, until another time.
-  let limits = known.limits_of(&by.account, model.as_deref());
-  limits.into_iter().find(|limit| limit.until == Some(until))?.model
 }
 
 fn free(known: &Known, before: &With) -> Option<With> {
@@ -58,7 +75,7 @@ fn free(known: &Known, before: &With) -> Option<With> {
   })
 }
 
-pub fn label(known: &Known, with: &With, before: &Begun) -> Option<String> {
+pub fn other(known: &Known, with: &With, before: &Begun) -> Option<String> {
   if with.account == before.account {
     return None;
   }
@@ -66,7 +83,7 @@ pub fn label(known: &Known, with: &With, before: &Begun) -> Option<String> {
   let account = settings.account(&with.account)?;
   let agent = account.agent.name();
   let other = if agent == before.agent { &account.name } else { agent };
-  Some(format!("Try again with {}", written_out(other)))
+  Some(written_out(other).into_owned())
 }
 
 #[derive(Default, PartialEq)]

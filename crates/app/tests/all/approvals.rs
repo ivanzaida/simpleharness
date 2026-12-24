@@ -8,6 +8,7 @@ use simpleharness_link::chat::{Question, Reply, What};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::question::{Choice, Who};
 use simpleharness_link::turn::{Ended, ToolCall};
+use simpleharness_ui::i18n::{self, Texts};
 
 use crate::support::conversation::{Conversation, helper, who};
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far, PARSER};
@@ -281,6 +282,44 @@ fn approvals_have_words_for_everything_that_is_needed() {
     let shown = format!("{asks:?}");
     assert_eq!(says(&mut screen, asks), expected, "{shown}");
   }
+}
+
+#[test]
+fn approvals_lead_to_the_change_wherever_a_language_names_the_files() {
+  const GERMAN: Texts = Texts {
+    language: "de",
+    json_by_file: &[(
+      "approvals",
+      r#"{
+        "edit_files": "{{files}} ändern",
+        "files": { "one": "{{count}} Datei", "other": "{{count}} Dateien" },
+        "list_resources": "{{resources}} auflisten",
+        "resources": "die Ressourcen von {{server}}"
+      }"#,
+    )],
+  };
+  let stage = stage();
+  let mut screen = opened(&stage);
+  i18n::fall_back_on_english(screen.app(), |_| {});
+  i18n::add(screen.app(), &GERMAN);
+  i18n::speak(screen.app(), GERMAN.language);
+  let resources = Need::ServerResource {
+    server: "GitHub".to_owned(),
+    uri: None,
+  };
+  assert_eq!(
+    says(&mut screen, asks("list_mcp_resources", [resources])),
+    "die Ressourcen von GitHub auflisten"
+  );
+
+  let question = asked(&mut screen, edit([file("src/a.rs"), file("src/b.rs")]));
+  screen.desk.side.close(&Pane::Proposed { question });
+  screen.settle();
+  assert_eq!(screen.text("approval-body"), "2 Dateien ändern");
+  assert_eq!(screen.text("approval-link-0"), "2 Dateien");
+  screen.click("approval-link-0");
+  screen.settle();
+  assert!(shows_change(&screen, question));
 }
 
 #[test]

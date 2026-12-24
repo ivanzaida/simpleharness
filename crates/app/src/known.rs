@@ -23,9 +23,10 @@ use simpleharness_link::runner::Runner;
 use simpleharness_link::server::ServerStatus;
 use simpleharness_link::settings::{Account, AgentKind, NewAccount, Settings, deepseek};
 use simpleharness_link::task::Task;
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::{FailureKind, Image};
 use simpleharness_ui::clock::Clock;
-use simpleharness_ui::words;
+use simpleharness_ui::i18n::Words;
 use tokio::runtime::Handle;
 use tokio_util::task::TaskTracker;
 
@@ -65,7 +66,7 @@ pub enum Connection {
   /// For more than a second already: before that it is `Starting`, also after the runner was lost.
   Again,
   Gone {
-    why: String,
+    why: Told,
   },
 }
 
@@ -152,11 +153,7 @@ impl Known {
   }
 
   pub async fn ask(&self, ask: Ask) -> Result<Reply, Refusal> {
-    let answer = connection::ask(self, ask).await;
-    answer.map_err(|mut refusal| {
-      refusal.told.sentence = words::sentence(&refusal.told.sentence);
-      refusal
-    })
+    connection::ask(self, ask).await
   }
 
   pub(crate) fn spawn(&self, what: impl Future<Output = ()> + Send + 'static) {
@@ -220,13 +217,13 @@ pub enum Mend {
 }
 
 impl Mend {
-  pub fn label(self) -> &'static str {
-    match self {
-      Self::SignIn => "Sign in",
-      Self::ReplaceKey => "Replace key",
-      Self::AddKey => "Add key",
-      Self::Install => "How to install",
-    }
+  pub fn label(self, words: &Words) -> Arc<str> {
+    words.t(match self {
+      Self::SignIn => "common.sign_in",
+      Self::ReplaceKey => "common.replace_key",
+      Self::AddKey => "common.add_key",
+      Self::Install => "common.how_to_install",
+    })
   }
 }
 
@@ -263,11 +260,6 @@ impl Known {
   }
 
   pub fn limit(&self, account: &str, model: Option<&str>) -> Option<AtLimit> {
-    self.limits_of(account, model).into_iter().next()
-  }
-
-  /// The one of the whole account comes first, for it counts more than those of its models.
-  pub fn limits_of(&self, account: &str, model: Option<&str>) -> Vec<AtLimit> {
     let is_over = |until: u64| until <= self.0.clock.by_the_minute();
     let is_met = |limit: &Limit| {
       let Some(of) = &limit.model else { return true };
@@ -280,15 +272,15 @@ impl Known {
     };
     let limits = self.0.limits.get();
     let own = limits.iter().filter(|limit| limit.account == account);
-    let own = own.filter(|limit| !limit.until.is_some_and(is_over) && is_met(limit));
-    let mut own: Vec<_> = own
-      .map(|limit| AtLimit {
-        until: limit.until,
-        model: limit.model.clone(),
-      })
-      .collect();
-    own.sort_by_key(|limit| limit.model.is_some());
-    own
+    let at_limit = own
+      .filter(|limit| !limit.until.is_some_and(is_over))
+      .filter(|limit| is_met(limit))
+      // The whole account counts more than one of its models.
+      .min_by_key(|limit| limit.model.is_some())?;
+    Some(AtLimit {
+      until: at_limit.until,
+      model: at_limit.model.clone(),
+    })
   }
 
   pub fn mends(&self, account: &str) -> Option<Mend> {
@@ -440,9 +432,9 @@ impl Known {
     all.iter().find(|signing_in| signing_in.to == *to).cloned()
   }
 
-  /// How many times it went well. What is no longer in `signing_in` can also have been cancelled.
-  pub fn signed_in(&self, to: &SignInTo) -> Signal<u64> {
-    accounts::signed_in(self, to)
+  /// What is no longer in `signing_in` can also have been cancelled.
+  pub fn times_signed_in(&self, to: &SignInTo) -> Signal<u64> {
+    accounts::times_signed_in(self, to)
   }
 
   pub fn sign_in(&self, to: SignInTo) {
@@ -509,7 +501,7 @@ pub struct OpenParts {
   pub chosen_mode: Signal<Option<Mode>>,
   pub draft: Draft,
   pub sending: Signal<bool>,
-  pub refused: Signal<Option<Refusal>>,
+  pub refused: Signal<Option<NotDone>>,
 
   known: Weak<Inner>,
   held: Arc<()>,
@@ -521,7 +513,22 @@ pub struct OpenParts {
 pub enum Opening {
   Reading,
   There,
-  Lost { why: String },
+  Lost { why: Told },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotDone {
+  pub refusal: Refusal,
+  pub of_another: Option<Arc<Shown>>,
+}
+
+impl From<Refusal> for NotDone {
+  fn from(refusal: Refusal) -> Self {
+    Self {
+      refusal,
+      of_another: None,
+    }
+  }
 }
 
 #[derive(Clone)]

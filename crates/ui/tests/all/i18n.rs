@@ -410,7 +410,7 @@ fn i18n_check_finds_what_a_person_would_read_in_the_code() {
         _ => format!("{quote} s"),
       };
       let more = count(3, "ferry late", r#"ferries "late""#);
-      let many = (words::count(more, "ferry", "ferries"), count(more, "one", "all"));
+      let many = (Text::new("ferry"), tip(more, "ferries"), item("one", "all"));
       on_page(ctx, "Ctrl+N", move || {
         desk.say("There is no ferry yet");
         true
@@ -436,7 +436,6 @@ fn i18n_check_finds_what_a_person_would_read_in_the_code() {
     const LAST: &str = "Können";
   "##;
   let demo = Crate {
-    name: "demo".to_owned(),
     code_by_path: files([("demo/src/ferry.rs", source)]),
     ..Crate::default()
   };
@@ -468,7 +467,6 @@ fn i18n_check_finds_what_a_person_would_read_in_the_code() {
 #[test]
 fn i18n_check_finds_keys_and_texts_that_do_not_belong_together() {
   let demo = Crate {
-    name: "demo".to_owned(),
     texts_by_language: [
       (
         ENGLISH.to_owned(),
@@ -532,6 +530,7 @@ fn i18n_check_finds_keys_and_texts_that_do_not_belong_together() {
     "demo/src/ferry.rs:5: there is no text `harbour.name`",
     "demo/src/ferry.rs:6: the key `ferries.{name}` is put together, so that nobody can tell what is used",
     "demo/src/ferry.rs:7: the text `common.stop` is read in a memo or an effect, which would wait for ever",
+    "nobody uses the text `common.cancel`",
     "nobody uses the text `ferries.nobody`",
     "`ui` has a text `ferries.twice` as well",
     "the text `ferries.Loud` in `en` has a key that is not in small letters",
