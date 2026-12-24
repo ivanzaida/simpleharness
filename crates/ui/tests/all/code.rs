@@ -414,6 +414,45 @@ fn code_stays_where_somebody_reads() {
 }
 
 #[test]
+fn code_scrolls_with_the_wheel_held_down() {
+  let shows = Shows::of(change(
+    whole(&numbered(5000)),
+    whole(&numbered(5000).replace("line", "row")),
+  ));
+  let file = Screen::of(PANE, file(&numbered(5000), 0, Stands::InPane));
+  for (mut screen, id) in [(file, "file"), (shows.screen(), "change")] {
+    screen.settle();
+    let begins = screen.text(id);
+    assert!(begins.contains("line 1 "), "{begins}");
+    screen.drag_wheel(id, (0.0, 200.0));
+    let read = screen.text(id);
+    assert!(read.contains("line 100 ") && !read.contains("line 1 "), "{read}");
+    assert!(read.matches("line ").count() < 100, "{read}");
+    screen.drag_wheel(id, (0.0, -300.0));
+    assert_eq!(screen.text(id), begins);
+  }
+}
+
+#[test]
+fn code_output_is_left_and_followed_with_the_wheel_held_down() {
+  let shown = Signal::new(printed(&numbered(400)));
+  let mut screen = Screen::of((720, 640), output(&shown, Stands::InChat));
+  screen.settle();
+  screen.drag_wheel("output", (0.0, -200.0));
+  let read = screen.text("output");
+  assert!(!read.contains("line 400"));
+  let push = |text: &str| shown.update(|printed| printed.pieces.push(text.into()));
+  push("more\n");
+  screen.settle();
+  assert_eq!(screen.text("output"), read, "somebody reads there");
+  screen.drag_wheel("output", (0.0, 300.0));
+  assert!(screen.shows("more"));
+  push("last\n");
+  screen.settle();
+  assert!(screen.shows("last"), "it follows again");
+}
+
+#[test]
 fn code_cuts_a_line_that_is_too_long() {
   let line = "é".repeat(500_000);
   let after = whole(&format!("{line}\nend\n"));

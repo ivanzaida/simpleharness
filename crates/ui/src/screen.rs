@@ -43,6 +43,12 @@ use crate::window::Around;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
+#[derive(Default)]
+struct Wheel {
+  pressed_at: (f32, f32),
+  is_at: (f32, f32),
+}
+
 pub struct Screen {
   backstage: Arc<Backstage>,
   app: App,
@@ -50,6 +56,7 @@ pub struct Screen {
   size: (u32, u32),
   pressed: Instant,
   moving: Instant,
+  wheel: Wheel,
   clipboard: Arc<Clipboard>,
   camera: Option<Camera>,
   pen: Option<Pen>,
@@ -76,6 +83,7 @@ impl Screen {
       size,
       pressed: now,
       moving: now,
+      wheel: Wheel::default(),
       clipboard,
       camera: None,
       pen: None,
@@ -497,6 +505,50 @@ impl Screen {
     self.tree.mouse_move(x, y);
     self.tree.scroll(x, y, 0.0, -down, ScrollPhase::Scroll);
     self.turn();
+  }
+
+  #[track_caller]
+  pub fn press_wheel(&mut self, id: &str) {
+    let (x, y) = self.bounds(id).center();
+    self.press_wheel_at(x, y);
+  }
+
+  pub fn press_wheel_at(&mut self, x: f32, y: f32) {
+    self.click_at(x, y, MouseButton::Middle, 0);
+    self.tree.mouse_down(x, y, MouseButton::Middle);
+    self.wheel = Wheel {
+      pressed_at: (x, y),
+      is_at: (x, y),
+    };
+    self.turn();
+  }
+
+  /// Counted from where the wheel was pressed, not from where the pointer is.
+  pub fn pull(&mut self, right: f32, down: f32) {
+    let (x, y) = self.wheel.pressed_at;
+    self.wheel.is_at = (x + right, y + down);
+    self.tree.mouse_move(x + right, y + down);
+    self.turn();
+  }
+
+  pub fn release_wheel(&mut self) {
+    let (x, y) = self.wheel.is_at;
+    self.tree.mouse_up(x, y, MouseButton::Middle);
+    self.turn();
+  }
+
+  #[track_caller]
+  pub fn drag_wheel(&mut self, id: &str, (right, down): (f32, f32)) {
+    self.press_wheel(id);
+    self.pull(right, down);
+    for _ in 0..10 {
+      self.turn();
+    }
+    self.release_wheel();
+  }
+
+  pub fn is_pulled(&self) -> bool {
+    self.tree.is_autoscrolling()
   }
 
   pub fn write(&mut self, text: &str) {
