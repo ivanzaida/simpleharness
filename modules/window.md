@@ -318,7 +318,7 @@ how they are used in `examples/` and `tests/`.
 | 15 | 2 | Writing a message | message-box | planned |
 | 16 | 2 | Choosing who answers | agent-menu | planned |
 | 17 | 2 | Project, mode and servers under the message box | under-box | planned |
-| 18 | 2 | Approvals | approvals | planned |
+| 18 | 2 | Approvals | approvals | merged |
 | 19 | 2 | Questions of an agent | questions | merged |
 | 20 | 3 | The details beside a chat | details | planned |
 | 21 | 2 | Panes, changes and files | panes | planned |
