@@ -122,6 +122,9 @@ fn says(screen: &mut Screen<'_>, approval: Approval) -> String {
 /// With `[]` where something stands in the text, such as the Enter. What it says follows after the text.
 fn marked(screen: &mut Screen<'_>, approval: Approval) -> String {
   let number = asked(screen, approval);
+  // Beside the change the text would say its lines as well.
+  screen.desk.side.close(&Pane::Proposed { question: number });
+  screen.settle();
   let says = screen.text("approval-body").replace('\u{fffc}', "[]");
   withdrawn(screen, number);
   assert!(!screen.is_there("approval"));
@@ -535,6 +538,9 @@ fn approvals_open_a_change_by_itself_and_wait_until_it_is_seen() {
     screen.settle();
     answers(&stage)
   };
+  // As while the files are being compared.
+  screen.desk.side.shown().set(None);
+  screen.settle();
   assert_eq!(screen.text("approval-body"), "Edit 14 files");
   assert_eq!(tries(&mut screen), []);
   is_on_the_screen(&mut screen, question + 1, false);
@@ -738,7 +744,11 @@ fn approvals_draw_the_page_once_with_a_change_that_is_there_already() {
   let renders = screen.renders(|screen| screen.open(CSV));
   assert!(shows_change(&screen, question));
   assert_eq!(renders.get("Panes"), Some(&1), "{renders:?}");
-  assert_eq!(renders.get("ApprovalRow"), Some(&1), "{renders:?}");
+  assert_eq!(
+    renders.get("ApprovalRow"),
+    Some(&2),
+    "again once its lines are known: {renders:?}"
+  );
 }
 
 #[test]
@@ -930,7 +940,7 @@ fn approvals_can_be_answered_with_the_keyboard() {
   is_on_the_screen(&mut screen, question, false);
   is_seen(&mut screen);
   let mut stops = Vec::new();
-  for _ in 0..40 {
+  for _ in 0..200 {
     screen.key("Tab");
     stops.extend(screen.focus().filter(|stop| stop.starts_with("approval")));
     if stops.len() == 4 {

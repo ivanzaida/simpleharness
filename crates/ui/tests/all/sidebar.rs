@@ -9,7 +9,9 @@ use lurq::node::Element;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::rows::{ChatRow, Mark, ProjectRow};
 use simpleharness_ui::sidebar::{Pressed, Shows, Sidebar, WIDTH};
+use simpleharness_ui::signals::set;
 
+use crate::controls::Paper;
 use crate::support::Screen;
 
 const HEIGHT: f32 = 480.0;
@@ -127,6 +129,41 @@ fn sidebar_says_what_was_pressed() {
   assert!(stage.screen.text("side-new-chat").contains("Ctrl N"));
   assert!(stage.screen.text("side-search").contains("Ctrl K"));
   assert!(!stage.screen.is_there("side-back"));
+}
+
+#[test]
+fn sidebar_is_as_far_down_as_it_was_once_it_is_back() {
+  let (has_place, is_over) = (Signal::new(true), Signal::new(false));
+  let held = Held {
+    pressed: Arc::default(),
+    draws: Arc::new(|sidebar| Sidebar {
+      rows: hundred(),
+      ..sidebar
+    }),
+  };
+  let (beside, over) = (has_place.clone(), is_over.clone());
+  let mut screen = Screen::of(SIZE, move |ctx| {
+    let (beside, over) = (beside.get(), over.get());
+    let sidebar = ctx.mount_keyed_offstage::<Holds>("sidebar", held.clone(), beside || over);
+    let place = Column::new().id(if over { "over" } else { "beside" });
+    match over {
+      true => Column::new().child(place.child(sidebar)).into(),
+      false => place.child(sidebar).into(),
+    }
+  });
+  screen.settle();
+  screen.scroll("chat-3", 400.0);
+  screen.settle();
+  let stood = screen.bounds("chat-20").y;
+  for (beside, over) in [(false, false), (false, true), (false, false), (true, false)] {
+    set(&has_place, beside);
+    set(&is_over, over);
+    screen.settle();
+    assert_eq!(screen.is_there("chat-20"), beside || over);
+    if beside || over {
+      assert_eq!(screen.bounds("chat-20").y, stood);
+    }
+  }
 }
 
 #[test]
@@ -397,4 +434,13 @@ fn sidebar_works_with_the_keys_alone() {
   );
   stage.screen.key("Enter");
   assert_eq!(stage.pressed(), [Pressed::Settings]);
+}
+
+#[test]
+fn sidebar_follows_the_theme() {
+  let stage = Stage::of(|sidebar| Sidebar {
+    rows: hundred(),
+    ..sidebar
+  });
+  Paper(stage.screen).follows_the_theme();
 }

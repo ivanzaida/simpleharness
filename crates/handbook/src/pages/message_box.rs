@@ -16,7 +16,7 @@ use simpleharness_link::turn::Image;
 use simpleharness_ui::chat::{byline, your_message};
 use simpleharness_ui::dialogs::{Dialogs, Own};
 use simpleharness_ui::menu::{Handle, item, menu};
-use simpleharness_ui::message_box::{MessageBox, Press, State, agent_picker};
+use simpleharness_ui::message_box::{MessageBox, Press, State, add_account, agent_picker};
 use simpleharness_ui::notice::{refused, stopped};
 use simpleharness_ui::picture::{Attached, Got, Picture, Whose};
 use simpleharness_ui::signals::set;
@@ -68,7 +68,7 @@ fn image(media_type: &str, bytes: impl Into<Arc<[u8]>>) -> Image {
 }
 
 fn draw(ctx: &mut Ctx) -> Element {
-  all([boxes(), pickers(ctx)])
+  all([boxes(), pickers(ctx), without_accounts(ctx)])
 }
 
 fn boxes() -> Shown {
@@ -77,6 +77,7 @@ fn boxes() -> Shown {
     text: "",
     pictures: 0,
     is_last_refused: false,
+    is_last_awaited: false,
     agent: 0,
     state: State::Ready,
     has_row: true,
@@ -99,6 +100,14 @@ fn boxes() -> Shown {
       tried(Begins {
         state: State::OnItsWay,
         ..of("message-prepared", lost, 2)
+      }),
+    )
+    .within(
+      COLUMN,
+      "While one is still being read",
+      tried(Begins {
+        is_last_awaited: true,
+        ..of("message-awaited", lost, 2)
       }),
     )
     .within(
@@ -138,6 +147,14 @@ fn boxes() -> Shown {
       tried(Begins {
         state: State::CannotSend,
         ..of("message-cannot-send", "Add the night bus.", 0)
+      }),
+    )
+    .within(
+      COLUMN,
+      "While it is not known yet who would take it",
+      tried(Begins {
+        state: State::NotYet,
+        ..of("message-not-yet", "Add the night bus.", 0)
       }),
     )
     .within(
@@ -186,6 +203,11 @@ fn pickers(ctx: &mut Ctx) -> Shown {
     )
 }
 
+fn without_accounts(ctx: &mut Ctx) -> Shown {
+  let add = add_account(ctx).id("add-account").on_click(|_| {});
+  component("message_box::add_account").state("In place of the agent, without any account", add.mount(ctx))
+}
+
 fn tried(begins: Begins) -> Element {
   Element::component_keyed::<Tried>(begins.id, begins)
 }
@@ -196,6 +218,7 @@ struct Begins {
   text: &'static str,
   pictures: usize,
   is_last_refused: bool,
+  is_last_awaited: bool,
   agent: usize,
   state: State,
   has_row: bool,
@@ -260,6 +283,14 @@ impl Component for Tried {
       chat.held.update(|held| {
         if let Some(last) = held.last_mut() {
           last.attached.is_refused = true;
+        }
+      });
+    }
+    if begins.is_last_awaited {
+      chat.held.update(|held| {
+        if let Some(last) = held.last_mut() {
+          last.attached.is_being_prepared = true;
+          last.attached.image.bytes = Arc::default();
         }
       });
     }

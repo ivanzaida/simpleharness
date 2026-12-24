@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::ctx::{Ctx, Placement};
 use lurq::components::{Column, Row, Text};
-use lurq::core::{ElementRef, Signal};
+use lurq::core::{Effect, ElementRef, Memo, Signal};
 use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::ui::{Button, MenuEntry, MenuItem, MenuKeys};
@@ -16,15 +16,19 @@ pub(crate) use self::line::{CHOICE, HELPS, KEYED, TOLD, TYPED, draw_line, told};
 pub use self::line::{Line, QUIET, TROUBLE};
 use self::line::{MORE, STILL};
 use crate::controls::{icon_button, symbol};
+use crate::i18n::Words;
 use crate::keys::{Covering, Keys, SignalId};
 use crate::rows::{cut, meant};
 use crate::signals::set;
 use crate::theme::{Shade, Space, Type, height};
-use crate::words;
 
 pub const WIDTH: f32 = 280.0;
 pub(crate) const DIVIDER: f32 = 1.0;
 pub const WIDE: f32 = 320.0;
+
+/// A menu in what lurq keeps offstage would stay open there, and keep all keys to itself although nobody sees it.
+#[derive(Clone)]
+pub struct OnPage(pub Memo<bool>);
 
 #[derive(Clone)]
 pub struct Handle {
@@ -35,6 +39,7 @@ pub struct Handle {
   keys: Keys,
   stands_in: Arc<Mutex<Vec<SignalId>>>,
   _covers: Arc<Covering>,
+  _leaves: Option<Arc<Effect>>,
 }
 
 impl PartialEq for Handle {
@@ -47,6 +52,14 @@ impl Handle {
   pub fn new(ctx: &mut Ctx) -> Self {
     let (open, keys) = (Signal::new(false), Keys::of(ctx));
     let covers = keys.covers(open.clone());
+    let leaves = ctx.use_context::<OnPage>().map(|OnPage(is_on_page)| {
+      let open = open.clone();
+      Arc::new(Effect::new(move || {
+        if !is_on_page.get() {
+          set(&open, false);
+        }
+      }))
+    });
     Self {
       open,
       is_typed_in: Signal::new(false),
@@ -55,6 +68,7 @@ impl Handle {
       keys,
       stands_in: Arc::default(),
       _covers: Arc::new(covers),
+      _leaves: leaves,
     }
   }
 
@@ -249,9 +263,8 @@ impl Menu {
   ) -> Self {
     let back: Does = Arc::new(back);
     let goes = back.clone();
-    let button = icon_button("chevron-left", &format!("Back from {name}"))
-      .id(id)
-      .on_click(move |_| goes());
+    let label = Words::of(ctx).t_args("menu.back", [("name", name)]);
+    let button = icon_button("chevron-left", &label).id(id).on_click(move |_| goes());
     let line = Row::new()
       .height(height::ROW)
       .spacing(Space::Xs)
@@ -286,12 +299,12 @@ pub fn choice(symbol_name: &'static str, name: &str, says: &str) -> MenuItem {
 }
 
 /// With how many are hidden, or `None` once all are there. It leaves the menu open.
-pub fn more(hidden: Option<usize>) -> MenuItem {
+pub fn more(words: &Words, hidden: Option<usize>) -> MenuItem {
   let item = match hidden {
-    Some(hidden) => item("Show more")
+    Some(hidden) => item(&words.t("common.show_more"))
       .icon("chevron-down")
-      .beside(&format!("· {}", words::grouped(hidden))),
-    None => item("Show less").icon("chevron-up"),
+      .beside(&format!("· {}", words.number(hidden))),
+    None => item(&words.t("common.show_less")).icon("chevron-up"),
   };
   item.key("more").quiet().state(MORE, true).keeps_open(true)
 }

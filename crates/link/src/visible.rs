@@ -27,6 +27,36 @@ pub fn written_out(text: &str) -> Cow<'_, str> {
   Cow::Owned(shown)
 }
 
+/// For what has to stay another one than all others, such as a path: what looks like a written out character already is told
+/// from one.
+pub fn name_written_out(name: &str) -> String {
+  written_out(&name.replace(r"\u{", r"\u{5C}u{")).into_owned()
+}
+
+/// The name before [`name_written_out`]. Only of that one it can be told where a folder ends, for a backslash also begins what
+/// is written out.
+pub fn name_read_back(shown: &str) -> String {
+  let mut parts = shown.split(r"\u{");
+  let mut name = parts.next().unwrap_or_default().to_owned();
+  for part in parts {
+    let read = part.split_once('}').and_then(|(code, rest)| {
+      let code = u32::from_str_radix(code, 16).ok()?;
+      Some((char::from_u32(code)?, rest))
+    });
+    match read {
+      Some((char, rest)) => {
+        name.push(char);
+        name.push_str(rest);
+      }
+      None => {
+        name.push_str(r"\u{");
+        name.push_str(part);
+      }
+    }
+  }
+  name
+}
+
 /// Whoever cuts the text after this has to look at it again: at the end can now stand what joined two characters.
 pub fn seen(text: &str) -> impl Iterator<Item = char> {
   looked_at(text).filter_map(|(_, char, hides)| (!hides).then_some(char))
@@ -195,6 +225,29 @@ mod tests {
       assert_eq!(shown, name);
       assert!(seen(name).eq(name.chars()), "{name}");
     }
+  }
+
+  #[test]
+  fn visible_names_stay_apart_and_can_be_read_back() {
+    let names = [
+      "src/csv\u{202e}sr.rs",
+      "E:\\shared\\a\u{200b}.rs",
+      r"E:\shared\a\u{200B}.rs",
+      r"E:\shared\a\u{5C}u{200B}.rs",
+      "E:\\shared\\\u{200b}\\\u{202e}\\u{5C}",
+      r"\\server\u{\u{}\u{110000}\u",
+      "\u{65b0}\u{3057}\u{3044}\u{3000}\u{30d5}.txt",
+      "",
+    ];
+    let shown = names.map(name_written_out);
+    for (at, (name, own)) in names.iter().zip(&shown).enumerate() {
+      assert_eq!(name_read_back(own), *name);
+      assert_eq!(written_out(own), *own, "nothing hides in it");
+      assert!(!shown[..at].contains(own), "{own}");
+    }
+    assert_eq!(shown[1], r"E:\shared\a\u{200B}.rs");
+    assert_eq!(shown[2], r"E:\shared\a\u{5C}u{200B}.rs");
+    assert_eq!(name_read_back(r"C:\users\u{me}\u{"), r"C:\users\u{me}\u{");
   }
 
   #[test]

@@ -1,1 +1,8 @@
-{}
+{
+  "attempt": "attempt {{attempt}}",
+  "attempt_of": "attempt {{attempt}} of {{all}}",
+  "no_answer": "No answer yet",
+  "result_and_time": "{{result}}, {{time}}",
+  "trying_again": "Trying again",
+  "trying_again_in": "Trying again in {{time}}"
+}

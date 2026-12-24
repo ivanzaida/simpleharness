@@ -3,9 +3,11 @@ use std::sync::Arc;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row};
 use lurq::core::Signal;
+use lurq::layout::quad::QuadContent;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::controls::symbol;
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::page::{heading, section, setting, settings};
 use simpleharness_ui::rows::{
   ChatRow, Mark, ProjectRow, button, card, card_heading, cut, folding, row, show_more, sidebar_link,
@@ -71,7 +73,7 @@ fn menus_rows_are_as_high_as_they_are_drawn() {
     vec![
       row("csv.rs").id("row").into(),
       row("csv.rs").tall().id("tall").into(),
-      show_more("more", Some(4), || {}),
+      show_more(&Words::of(ctx), "more", Some(4), || {}),
       card_heading("Changes").opens().id("heading").into(),
       sidebar_link("square-pen", "New chat").id("link").into(),
       project("project", "ferry-times", &heard, ctx).into(),
@@ -169,13 +171,34 @@ fn menus_rows_cut_the_name_before_the_folder_but_leave_something_of_it() {
 }
 
 #[test]
+fn menus_rows_have_a_dot_between_the_name_and_the_detail_whichever_way_they_are_read() {
+  let hebrew = ("קישורים שבורים", "מפת-הנמל");
+  for (name, detail) in [
+    ("csv.rs", "src/import"),
+    ("csv.rs", hebrew.1),
+    (hebrew.0, "src/import"),
+    hebrew,
+  ] {
+    let screen = drawn(move |_| vec![row(name).detail(detail).into()]);
+    let texts = screen.painted().into_iter().filter_map(|quad| match quad.content {
+      QuadContent::Text { text, .. } => Some((quad.x, text)),
+      _ => None,
+    });
+    let mut texts: Vec<_> = texts.collect();
+    texts.sort_by(|one, other| one.0.total_cmp(&other.0));
+    let says: Vec<_> = texts.iter().map(|(_, text)| &**text).collect();
+    assert_eq!(says, [name, "·", detail]);
+  }
+}
+
+#[test]
 fn menus_rows_fold_what_is_more_than_the_first_few() {
   let is_open = Signal::new(false);
   let mut screen = drawn({
     let is_open = is_open.clone();
-    move |_| {
+    move |ctx| {
       let rows = (0..100).map(|number| row(&format!("File {number}")).id(format!("file-{number}")).into());
-      vec![folding("fold", &is_open, 3, rows.collect()).into()]
+      vec![folding(&Words::of(ctx), "fold", &is_open, 3, rows.collect()).into()]
     }
   });
   assert!(screen.is_there("file-2") && !screen.is_there("file-3"));
@@ -191,7 +214,10 @@ fn menus_rows_fold_what_is_more_than_the_first_few() {
   assert!(!screen.is_there("file-3"));
 
   is_open.set(true);
-  let mut short = drawn(move |_| vec![folding("fold", &is_open, 3, vec![row("One").into()]).into()]);
+  let mut short = drawn(move |ctx| {
+    let words = Words::of(ctx);
+    vec![folding(&words, "fold", &is_open, 3, vec![row("One").into()]).into()]
+  });
   assert!(!short.shows("Show"), "there is nothing to fold");
 }
 

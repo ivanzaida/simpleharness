@@ -1,1 +1,11 @@
-{}
+{
+  "archived": "archived",
+  "back": "Back",
+  "details": "Details",
+  "forward": "Forward",
+  "hide_sidebar": "Hide sidebar",
+  "maximize": "Maximize",
+  "minimize": "Minimize",
+  "restore": "Restore",
+  "show_sidebar": "Show sidebar"
+}

@@ -9,6 +9,7 @@ use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::{field, input, main, menu_button, plain, quiet};
 use simpleharness_ui::dialog::{buttons, dialog, question, says};
 use simpleharness_ui::dialogs::{Dialogs, Opened, Own};
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Line, Menu, choice, item, menu, more, search};
 use simpleharness_ui::rows::{Mark, badge, card, folding, row};
 use simpleharness_ui::theme::{Radius, Shade};
@@ -25,7 +26,7 @@ fn drawn(name: &str, at: (f32, f32), fills: impl Fn(&mut Ctx, Menu) -> Menu + Se
   let (mut screen, _) = opens_at(at, WINDOW, fills);
   screen.click("opens");
   screen.settle();
-  screen.picture(name);
+  screen.picture(&format!("{name}-part"));
   assert_eq!(screen.sticks_out_of("menu"), [""; 0], "{name}");
   screen
 }
@@ -195,7 +196,7 @@ impl Component for Accounts {
         models
           .map(|model| item(model).id(model))
           .into_iter()
-          .chain([more(Some(4))]),
+          .chain([more(&Words::of(ctx), Some(4))]),
       )
       .separator()
       .opens(
@@ -222,12 +223,12 @@ fn menus_open_from_a_button_that_stands_in_a_menu() {
   assert_eq!(ground(&mut screen, "account"), Some(of_account));
   screen.click("effort");
   screen.settle();
-  screen.picture("agent-menu-effort");
+  screen.picture("agent-menu-effort-part");
   screen.key("Esc");
   screen.settle();
   screen.click("account");
   screen.settle();
-  screen.picture("agent-menu-account");
+  screen.picture("agent-menu-account-part");
   let (menu, back, account) = (screen.bounds("menu"), screen.bounds("back"), screen.bounds("account"));
   assert_eq!((back.x - menu.x, back.y - menu.y), (4.0, 4.0));
   assert_eq!((back.width, back.height), (28.0, 28.0));
@@ -358,7 +359,13 @@ impl Sheet {
         .leading(Mark::Works)
         .note("working"),
     ];
-    let chats = folding("more", &self.is_open, 3, chats.map(Element::from).into());
+    let chats = folding(
+      &Words::of(ctx),
+      "more",
+      &self.is_open,
+      3,
+      chats.map(Element::from).into(),
+    );
     question(ctx, opened, "Keep working without the window?")
       .child(card().child(chats))
       .child(says("A question waits until you open simpleharness again."))
@@ -398,7 +405,7 @@ fn menus_look_like_the_dialogs_that_are_drawn() {
     let mut screen = Screen::of((1000, 700), move |ctx| ctx.mount::<Asks>(name));
     screen.click("asks");
     screen.settle();
-    screen.picture(frame);
+    screen.picture(&format!("{frame}-part"));
     assert_eq!(screen.sticks_out_of("dialog"), [""; 0], "{frame}");
   }
 }

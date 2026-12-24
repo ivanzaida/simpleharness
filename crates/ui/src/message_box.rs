@@ -13,7 +13,7 @@ use lurq::layout::layout_kind::{ScrollState, ShrinkLimit};
 use lurq::layout::text_style::TextStyle;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
-use lurq::ui::{Button, ButtonPart, ButtonShape, ButtonSize, ButtonVariant, current_theme};
+use lurq::ui::{Button, ButtonPart, ButtonShape, ButtonSize, ButtonVariant};
 use simpleharness_link::visible::written_out;
 
 use crate::controls::{edge, icon_button, plain, spinner, symbol, tip};
@@ -43,6 +43,8 @@ pub enum State {
   #[default]
   Ready,
   CannotSend,
+  /// For a moment only, so the plus does not dim as with `CannotSend`.
+  NotYet,
   AgentWorks,
   OnItsWay,
 }
@@ -105,6 +107,10 @@ impl MessageBox {
   fn is_locked(&self) -> bool {
     self.state == State::OnItsWay
   }
+
+  fn can_attach(&self) -> bool {
+    !matches!(self.state, State::OnItsWay | State::CannotSend)
+  }
 }
 
 fn says_something(text: &str) -> bool {
@@ -162,7 +168,7 @@ impl Component for Whole {
       .describe("a11y_role", "group")
       .describe("a11y_name", name.clone())
       .with_children(self.pictures(&message))
-      .child(self.words(&message, &name))
+      .child(self.words(ctx, &message, &name))
       .child(self.controls(ctx, &message))
       .child(Element::component_keyed::<Asked>(message.focus.id().to_string(), asks));
     if !message.is_locked() {
@@ -221,9 +227,9 @@ impl Whole {
     Some(above)
   }
 
-  fn words(&self, message: &MessageBox, name: &Arc<str>) -> Column {
+  fn words(&self, ctx: &Ctx, message: &MessageBox, name: &Arc<str>) -> Column {
     let is_locked = message.is_locked();
-    let look = current_theme();
+    let look = ctx.theme();
     let ink = |shade: Shade| TextStyle {
       color: look.palette_color(shade),
       ..look.typography_style(Type::Body.wrapped())
@@ -278,7 +284,7 @@ impl Whole {
     let attach = message.on(Press::Attach);
     let plus = icon_button("plus", &Words::of(ctx).t("message_box.attach"))
       .id(message.part("attach"))
-      .disabled(message.is_locked())
+      .disabled(!message.can_attach())
       .focuses(&self.field)
       .on_click(move |_| attach())
       .mount(ctx);
@@ -453,13 +459,13 @@ impl Component for Go {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Goes { message, field } = ctx.props::<Goes>().clone();
     let (name, label, press) = match message.state {
-      State::Ready | State::CannotSend => ("send", "message_box.send", Press::Send),
+      State::Ready | State::CannotSend | State::NotYet => ("send", "message_box.send", Press::Send),
       State::AgentWorks => ("stop", "common.stop", Press::Stop),
       State::OnItsWay => ("take-back", "message_box.take_back", Press::TakeBack),
     };
     let can = match message.state {
       State::Ready => !message.pictures.is_empty() || self.has_words.get(),
-      State::CannotSend => false,
+      State::CannotSend | State::NotYet => false,
       State::AgentWorks | State::OnItsWay => true,
     };
     let sends = matches!(press, Press::Send);
@@ -482,6 +488,10 @@ impl Component for Go {
     };
     button.mount(ctx)
   }
+}
+
+pub fn add_account(ctx: &Ctx) -> Button {
+  plain(&Words::of(ctx).t("message_box.add_account")).size(ButtonSize::Sm)
 }
 
 /// What is cut becomes a tooltip only with `.mount(ctx)`.

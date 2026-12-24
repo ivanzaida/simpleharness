@@ -9,8 +9,10 @@ use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::settings::Theme;
-use simpleharness_ui::accounts::{AccountRow, AgentHeading, Help, Said, card, first_start_card};
-use simpleharness_ui::controls::Rename;
+use simpleharness_ui::accounts::{
+  AccountRow, AgentHeading, Help, Keyed, Said, card, first_start_card, first_start_heading,
+};
+use simpleharness_ui::controls::{Rename, main};
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::theme::Shade;
 
@@ -153,7 +155,10 @@ impl Component for Page {
       .map(|handle| menu(handle).item(item("Rename").id("rename")));
     Column::new()
       .id("all")
-      .child(card([(heading, rows)]))
+      .child(card([Keyed {
+        key: heading.id.clone(),
+        agent: Column::new().child(heading).with_children(rows),
+      }]))
       .with_children(models)
       .with_children(options)
   }
@@ -304,6 +309,10 @@ fn accounts_of_the_first_start_are_a_line_each() {
           &heard,
         ),
       ];
+      let lines = lines.map(|agent| Keyed {
+        key: agent.id.clone(),
+        agent,
+      });
       Column::new().id("all").child(first_start_card(lines)).into()
     })
   };
@@ -314,6 +323,28 @@ fn accounts_of_the_first_start_are_a_line_each() {
   screen.click("sign-in-codex");
   screen.click("add-key-deepseek");
   assert_eq!(heard.take(), ["SignIn of codex", "AddKey of deepseek"]);
+}
+
+#[test]
+fn accounts_begin_with_a_project_in_the_middle_and_why_it_was_refused() {
+  let why = format!("E:\\{} cannot be opened: Access is denied.", "a-long-folder".repeat(12));
+  let mut screen = {
+    let why = why.clone();
+    Screen::of((300, 400), move |_| {
+      let button = main("Add project").id("add");
+      let heading = first_start_heading("Add a project to begin", "A project is a folder.", button, Some(&why));
+      heading.id("heading").into()
+    })
+  };
+  let button = screen.bounds("add");
+  assert_eq!(button.x + button.width / 2.0, 150.0);
+  let heading = screen.bounds("heading");
+  assert!(
+    heading.height > button.y + button.height,
+    "the reason is below the button"
+  );
+  assert!(screen.text("heading").contains(&why));
+  assert_eq!(screen.sticks_out_of("heading"), [""; 0]);
 }
 
 #[test]

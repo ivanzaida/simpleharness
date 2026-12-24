@@ -20,9 +20,9 @@ use simpleharness_link::visible::written_out;
 
 pub use self::over::{Large, over};
 use crate::controls::{focus, icon_button, spinner, symbol, tip};
+use crate::i18n::Words;
 use crate::signals::set;
 use crate::theme::{NOT_NOW, Radius, Shade, Space, Type, icon};
-use crate::words;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -33,7 +33,6 @@ const LARGEST: u32 = 4096;
 /// Wider than this many times its height it is cut at its right.
 const WIDEST: f32 = 6.0;
 const LOWEST: f32 = 56.0;
-const CANNOT: &str = "This picture can’t be shown";
 
 const ARROW_SCROLLS: f32 = 40.0;
 
@@ -200,13 +199,13 @@ impl Component for InChat {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let picture = ctx.props::<Picture>().clone();
+    let (words, picture) = (Words::of(ctx), ctx.props::<Picture>().clone());
     let shown = match &picture.got {
-      Got::NotYet => waits(picture.whose),
-      Got::Never => cannot_be_shown(),
+      Got::NotYet => waits(&words, picture.whose),
+      Got::Never => cannot_be_shown(&words),
       Got::There(image) => match self.sharp(image, picture.whose) {
-        ImageLoadState::Loading => waits(picture.whose),
-        ImageLoadState::Failed(_) => cannot_be_shown(),
+        ImageLoadState::Loading => waits(&words, picture.whose),
+        ImageLoadState::Failed(_) => cannot_be_shown(&words),
         ImageLoadState::Ready(pixels) => Element::from(stands(&picture, pixels)),
       },
     };
@@ -272,18 +271,19 @@ fn empty(width: f32, height: f32) -> Row {
     .border_inside(1.0, Shade::Line)
 }
 
-fn waits(whose: Whose) -> Element {
+fn waits(words: &Words, whose: Whose) -> Element {
   let high = whose.high();
   empty(high * 4.0 / 3.0, high)
-    .describe("a11y_name", "The picture is on its way")
+    .describe("a11y_name", words.t("picture.on_its_way"))
     .child(spinner().size(IconSize::Md))
     .into()
 }
 
-fn cannot_be_shown() -> Element {
+fn cannot_be_shown(words: &Words) -> Element {
+  let says = words.t("picture.cannot_be_shown");
   empty(240.0, LOWEST)
     .child(symbol("image-off"))
-    .child(Text::new(CANNOT).variant(Type::Label).color(Shade::Soft).nowrap())
+    .child(Text::new(&says).variant(Type::Label).color(Shade::Soft).nowrap())
     .into()
 }
 
@@ -331,7 +331,7 @@ impl Component for InBox {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let attached = ctx.props::<Attached>().clone();
+    let (words, attached) = (Words::of(ctx), ctx.props::<Attached>().clone());
     let label = written_out(&attached.label);
     // Of one that is twice as wide as it is high the middle is still sharp.
     let side = 2 * SHARP * ATTACHED as u32;
@@ -357,9 +357,16 @@ impl Component for InBox {
       .describe("a11y_role", "button")
       .describe("a11y_name", &*label)
       .on_click(move |_| on_open());
-    small = match self.pixels.of(&attached.image, ImageSizeCap::new(side, side)) {
+    // What is still being read has no bytes yet, and is not broken for that.
+    let pixels = match attached.is_being_prepared && attached.image.bytes.is_empty() {
+      true => ImageLoadState::Loading,
+      false => self.pixels.of(&attached.image, ImageSizeCap::new(side, side)),
+    };
+    small = match pixels {
       ImageLoadState::Loading => small,
-      ImageLoadState::Failed(_) => small.child(symbol("image-off")).describe("a11y_description", CANNOT),
+      ImageLoadState::Failed(_) => small
+        .child(symbol("image-off"))
+        .describe("a11y_description", words.t("picture.cannot_be_shown")),
       ImageLoadState::Ready(pixels) => small.background_image(pixels).background_cover(),
     };
     let small = Element::from(small).id(attached.id.clone());
@@ -377,7 +384,7 @@ impl Component for InBox {
         .cursor(CursorIcon::Pointer)
         .tab_index(0)
         .describe("a11y_role", "button")
-        .describe("a11y_name", format!("Remove {label}"))
+        .describe("a11y_name", words.t_args("picture.remove", [("picture", &label)]))
         .on_click(move |_| on_remove())
         .child(icon("x").size(IconSize::Xs).color(Shade::Text));
       Element::from(cross).id(format!("{}-remove", attached.id))
@@ -434,7 +441,7 @@ impl Component for Over {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let picture = ctx.props::<OpenPicture>().clone();
+    let (words, picture) = (Words::of(ctx), ctx.props::<OpenPicture>().clone());
     let room = ctx.element_ref();
     room.observe_rect_before_paint({
       let room = self.room.clone();
@@ -443,11 +450,11 @@ impl Component for Over {
     let taken = |event: MouseEvent| event.stop_propagation();
     let aside = |shown: Element| Element::from(Row::new().on_click(taken).child(shown));
     let shown = match &picture.got {
-      Got::NotYet => aside(waits(Whose::Tool)),
-      Got::Never => aside(cannot_be_shown()),
+      Got::NotYet => aside(waits(&words, Whose::Tool)),
+      Got::Never => aside(cannot_be_shown(&words)),
       Got::There(image) => match self.pixels.of(image, ImageSizeCap::new(LARGEST, LARGEST)) {
-        ImageLoadState::Loading => aside(waits(Whose::Tool)),
-        ImageLoadState::Failed(_) => aside(cannot_be_shown()),
+        ImageLoadState::Loading => aside(waits(&words, Whose::Tool)),
+        ImageLoadState::Failed(_) => aside(cannot_be_shown(&words)),
         ImageLoadState::Ready(pixels) => self.shown(ctx, &picture, pixels),
       },
     };
@@ -502,11 +509,11 @@ impl Over {
         .describe("a11y_role", "button")
         .describe(
           "a11y_description",
-          if is_in_own_size {
-            "Shows all of it"
+          Words::of(ctx).t(if is_in_own_size {
+            "picture.whole"
           } else {
-            "Shows it in its own size"
-          },
+            "picture.in_own_size"
+          }),
         )
         .on_click(move |event: MouseEvent| {
           event.stop_propagation();
@@ -609,9 +616,10 @@ impl Component for Leads {
       on_after,
       on_close,
     } = ctx.props::<Controls>().clone();
-    let widest = widest_place(ctx.app_ref(), of);
+    let words = Words::of(ctx);
+    let widest = widest_place(&words, ctx.app_ref(), of);
     let mut button = |symbol, label: &str, name: &str, can: bool, does: Arc<dyn Fn() + Send + Sync>| {
-      icon_button(symbol, label)
+      icon_button(symbol, &words.t(label))
         .id(format!("{whole}-{name}"))
         .style(ButtonPart::Icon, |part| part.foreground(Shade::Text))
         .disabled(!can)
@@ -620,19 +628,13 @@ impl Component for Leads {
     };
     let mut inside: Vec<Element> = Vec::new();
     if of > 1 {
-      let place = Text::new(&place(at, of)).variant(Type::Label).nowrap();
+      let place = Text::new(&place(&words, at, of)).variant(Type::Label).nowrap();
       let place = Row::new().min_width(widest).justify(Justify::Center).child(place);
-      inside.push(button(
-        "chevron-left",
-        "The picture before",
-        "before",
-        at > 1,
-        on_before,
-      ));
+      inside.push(button("chevron-left", "picture.before", "before", at > 1, on_before));
       inside.push(place.into());
-      inside.push(button("chevron-right", "The next picture", "after", at < of, on_after));
+      inside.push(button("chevron-right", "picture.next", "after", at < of, on_after));
     }
-    inside.push(button("x", "Close", "close", true, on_close));
+    inside.push(button("x", "common.close", "close", true, on_close));
     Row::new()
       .spacing(Space::Xxs)
       .align_items(Alignment::Center)
@@ -644,13 +646,13 @@ impl Component for Leads {
   }
 }
 
-fn place(at: usize, of: usize) -> String {
-  format!("{} of {}", words::grouped(at), words::grouped(of))
+fn place(words: &Words, at: usize, of: usize) -> Arc<str> {
+  words.t_args("picture.place", [("at", words.number(at)), ("of", words.number(of))])
 }
 
 /// If each were as wide as it is, the arrows would move under the pointer from one picture to the next.
-fn widest_place(app: &App, of: usize) -> f32 {
+fn widest_place(words: &Words, app: &App, of: usize) -> f32 {
   let style = Type::Label.style();
-  let widths = (1..=of).map(|at| app.measure_text(&place(at, of), &style).width);
+  let widths = (1..=of).map(|at| app.measure_text(&place(words, at, of), &style).width);
   widths.fold(0.0, f32::max)
 }

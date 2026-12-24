@@ -9,7 +9,7 @@ use base64::prelude::BASE64_STANDARD;
 use pdf_extract::{ConvertToFmt, Document, Object, PlainTextOutput, output_doc_page};
 
 use super::Said;
-use crate::process::{Limit, limit_this_program};
+use crate::process::{Limit, leave_no_crash_report, limit_this_program};
 use crate::tools::read_file::MOST_BYTES;
 
 /// The largest file we take needs about half of it.
@@ -18,8 +18,10 @@ const MOST_MEMORY: usize = 1024 * 1024 * 1024;
 const STACK: usize = 32 * 1024 * 1024;
 
 pub fn serve() {
+  leave_no_crash_report();
   // What broke may be a piece of the document, and it is nobody's to see.
   panic::set_hook(Box::new(|_| {}));
+  say(&Said::Started);
   let first = env::args().nth(1).and_then(|first| first.parse().ok()).unwrap_or(1);
   if let Err(error) = limit_this_program(Limit::Memory(MOST_MEMORY)) {
     return say(&Said::Refused(format!("its memory cannot be limited ({error})")));

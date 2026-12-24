@@ -1,1 +1,8 @@
-{}
+{
+  "begins": "What should we work on in {{project}}?",
+  "changes": {
+    "one": "{{count}} file changed",
+    "other": "{{count}} files changed"
+  },
+  "to_the_end": "To the end"
+}
