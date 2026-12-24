@@ -1,18 +1,145 @@
+mod chat;
+mod filed;
+mod project;
+
+use std::sync::Arc;
+
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
+use lurq::core::{Memo, Signal};
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::menu::{Handle, item, menu};
+use simpleharness_ui::sidebar::{self, Pressed, Shows, WIDTH};
+use simpleharness_ui::signals::set;
 
-pub struct Sidebar;
+use self::filed::{Filed, Files, most_urgent};
+use self::project::{ListedProject, ProjectProps};
+use crate::desk::Desk;
+use crate::errand::Errand;
+use crate::place::{Dialog, Page, Place};
+use crate::projects;
+
+const ALL: Dimension = Dimension::Pct(100.0);
+const FILTER_WIDTH: f32 = 200.0;
+
+pub struct Sidebar {
+  filter: Handle,
+  is_archive: Signal<bool>,
+  adding: Errand,
+  stands: Memo<Stands>,
+  is_new_chat: Memo<bool>,
+  on_press: Arc<dyn Fn(Pressed) + Send + Sync>,
+}
+
+#[derive(Clone, PartialEq)]
+struct Stands {
+  shows: Shows,
+  projects: Vec<String>,
+}
 
 impl Component for Sidebar {
   type Props = ();
 
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    let (settings, chats) = (desk.known.settings().clone(), desk.known.chats().clone());
+    let files: Files =
+      ctx.memo(move || settings.with(|settings| chats.with(|chats| Arc::new(Filed::of(settings, chats)))));
+    ctx.provide(files.clone());
+    let is_archive = Signal::new(false);
+    let stands = {
+      let (known, is_archive) = (desk.known.clone(), is_archive.clone());
+      ctx.memo(move || {
+        let (has_begun, is_archive) = (known.has_begun().get(), is_archive.get());
+        files.with(|files| {
+          let chats = files.projects.iter().flat_map(|own| &*own.chats);
+          let out_of_sight = chats.filter(|_| is_archive).filter_map(|id| files.chat(*id));
+          let mark_of_chats = most_urgent(&known, out_of_sight);
+          let shows = match is_archive {
+            _ if !has_begun => Shows::NothingKnown,
+            _ if files.projects.is_empty() => Shows::NoProjects,
+            true => Shows::Archived { mark_of_chats },
+            false => Shows::Chats,
+          };
+          let shown = files
+            .projects
+            .iter()
+            .filter(|own| !is_archive || !own.archived.is_empty());
+          Stands {
+            shows,
+            projects: shown.map(|own| own.folder.clone()).collect(),
+          }
+        })
+      })
+    };
+    let is_new_chat = {
+      let (now, settings) = (desk.places.now().clone(), desk.known.settings().clone());
+      ctx.memo(move || {
+        let has_projects = settings.with(|settings| !settings.projects.is_empty());
+        now.with(|now| matches!(now, Place::NewChat { .. })) && has_projects
+      })
+    };
+    let adding = Errand::default();
+    let on_press = {
+      let (is_archive, adding) = (is_archive.clone(), adding.clone());
+      Arc::new(move |pressed| {
+        adding.forget();
+        match pressed {
+          Pressed::NewChat => desk.new_chat(),
+          Pressed::Search => desk.dialogs.open(Dialog::Search),
+          Pressed::AddProject => {
+            // The new project has nothing in the archive, so nobody would see it there.
+            set(&is_archive, false);
+            projects::add(&desk, &adding);
+          }
+          Pressed::BackToChats => set(&is_archive, false),
+          Pressed::Settings => desk.places.go(Place::Settings(Page::General)),
+        }
+      })
+    };
+    Self {
+      filter: Handle::new(ctx),
+      is_archive,
+      adding,
+      stands,
+      is_new_chat,
+      on_press,
+    }
   }
 
-  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new()
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let words = Words::of(ctx);
+    let Stands { shows, projects } = self.stands.get();
+    let is_archive = matches!(shows, Shows::Archived { .. });
+    let rows = projects.into_iter().map(|folder| {
+      let key = format!("{folder}-{is_archive}");
+      Element::component_keyed::<ListedProject>(key, ProjectProps { folder, is_archive })
+    });
+    let shown = sidebar::Sidebar {
+      id: Arc::from("sidebar"),
+      shows,
+      is_new_chat: self.is_new_chat.get(),
+      filter: self.filter.clone(),
+      is_adding: self.adding.is_busy(),
+      refused: self.adding.refused().map(|refusal| refusal.told.sentence.into()),
+      rows: rows.collect(),
+      on_press: self.on_press.clone(),
+    };
+    let choice = |label: &str, id: &str, archive: bool| {
+      let chosen = self.is_archive.clone();
+      item(&words.t(label))
+        .id(id)
+        .checked(is_archive == archive)
+        .on_select(move || set(&chosen, archive))
+    };
+    let filter = menu(&self.filter)
+      .id("sidebar-filter-menu")
+      .width(FILTER_WIDTH)
+      .item(choice("sidebar.chats", "sidebar-show-chats", false))
+      .item(choice("sidebar.archived_chats", "sidebar-show-archived", true));
+    Column::new().size(WIDTH, ALL).child(shown).child(filter)
   }
 }
