@@ -562,7 +562,7 @@ impl Here {
       }
     };
     let (chat, has_pictures) = match ask {
-      Ask::Say { chat, message, .. } => (*chat, !message.images.is_empty()),
+      Ask::Say { chat, message, .. } | Ask::SayInstead { chat, message, .. } => (*chat, !message.images.is_empty()),
       Ask::TryAgain { chat, .. } => (*chat, false),
       _ => {
         gone.await;
@@ -689,7 +689,7 @@ impl Here {
       }
 
       // The real runner answers these when it is saved. By then it has told an open chat, but often not yet the list.
-      Ask::Say { .. } | Ask::TryAgain { .. } | Ask::Stop(_) | Ask::StopAll => {
+      Ask::Say { .. } | Ask::SayInstead { .. } | Ask::TryAgain { .. } | Ask::Stop(_) | Ask::StopAll => {
         let _nobody = match &ask {
           Ask::Stop(id) => self.lets_nobody_begin(life, |chat| chat.listed.id == *id).await?,
           Ask::StopAll => self.lets_nobody_begin(life, |_| true).await?,

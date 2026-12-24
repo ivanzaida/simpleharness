@@ -93,3 +93,7 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
 `Foundations`; shared parts are on `Components`, and the screens use them by reference. In `crates/ui` each variable is a role
 in one lurq theme and each component a lurq component of the same name. `designs/harness.pen` cannot be merged, so it is
 changed by one session at a time, in the main checkout, never on a task's or a module's branch.
+
+The user forbids copies of it: `designs/harness.pen` is the only `.pen` file that is ever open in Pencil. No agent clones it,
+saves it under another name or opens another version of it, not even for a review, a check, a comparison or a backup. Look, draw
+and review in the file itself. While a reviewer looks at it, nobody changes it. What it was before is in git.

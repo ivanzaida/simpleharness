@@ -16,7 +16,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::question::{self, ChoiceOption, Picked};
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::Image;
-use simpleharness_ui::chat::{begins, byline, changes_line, to_the_end, your_message};
+use simpleharness_ui::chat::{begins, byline, changes_line, goes_on_from, to_the_end, your_message};
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::dialogs::{Dialogs, Own};
 use simpleharness_ui::explained::Explained;
@@ -864,6 +864,45 @@ fn parts_the_buttons_of_the_chat_can_be_pressed() {
   let mut all = ids.map(str::to_owned).to_vec();
   all.sort_unstable();
   assert_eq!(reached, all);
+}
+
+#[test]
+fn parts_say_from_which_chat_one_goes_on() {
+  const LONG: &str = "Last CSV row missing in the timetable of the winter ferries";
+  let pressed = Pressed::default();
+  let opens: Arc<dyn Fn() + Send + Sync> = {
+    let does = pressed.adds("opens");
+    Arc::new(move || does())
+  };
+  let mut screen = Screen::of((400, 200), move |ctx| {
+    let mut from = |id: &str, chat: &str, on_open| goes_on_from(ctx, id, chat, on_open);
+    Column::new()
+      .width(300.0)
+      .spacing(Space::Md)
+      .child(from("there", "Ferry times", Some(opens.clone())))
+      .child(from("gone", "Ferry\u{202e}times", None))
+      .child(from("long", LONG, Some(opens.clone())))
+      .into()
+  });
+  let (line, link) = (screen.bounds("there"), screen.bounds("there-chat"));
+  assert_eq!((line.height, link.height), (20.0, 16.0));
+  let split = symbols(&mut screen, "there")[0];
+  assert_eq!((split.left, split.size), (0.0, 14.0));
+  assert_eq!(split.color, Shade::Soft.value(Theme::Dark));
+  assert_eq!(screen.label("there"), "Goes on from Ferry times");
+  assert_eq!(screen.said("there-chat", "a11y_role").as_deref(), Some("link"));
+  screen.click("there-chat");
+  screen.leave();
+  screen.key("Tab");
+  screen.key("Enter");
+  assert_eq!(pressed.take().len(), 2);
+
+  assert!(!screen.is_there("gone-chat"));
+  assert_eq!(screen.label("gone"), r"Goes on from Ferry\u{202E}times");
+  assert!(screen.sticks_out_of("long").is_empty());
+  screen.hover("long-chat");
+  screen.wait(REST);
+  assert!(screen.shows(LONG), "{}", screen.texts());
 }
 
 #[test]

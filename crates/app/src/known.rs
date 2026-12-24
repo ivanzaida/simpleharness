@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize};
 use simpleharness_link::agent::{Limit, Model, Standing};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{Begun, ChatId, Listed};
-use simpleharness_link::messages::{Ask, Refusal, Reply, Shown, With};
+use simpleharness_link::chat::{Begun, ChatId, Listed, Message};
+use simpleharness_link::messages::{Ask, Refusal, Reply, Shown, Until, With};
 use simpleharness_link::project::Surroundings;
 use simpleharness_link::runner::Runner;
 use simpleharness_link::server::ServerStatus;
@@ -158,6 +158,15 @@ impl Known {
 
   pub(crate) fn spawn(&self, what: impl Future<Output = ()> + Send + 'static) {
     self.0.doing.spawn_on(what, &self.0.runtime);
+  }
+
+  pub async fn begin_from(&self, chat: ChatId, until: Until) -> Result<(OpenChat, Option<Message>), Refusal> {
+    chats::begin_from(self, chat, until).await
+  }
+
+  /// By itself only the draft of the chat that is shown is remembered.
+  pub fn has_unsent(&self) {
+    remembered::changed(self);
   }
 
   pub async fn leave(&self) {
@@ -535,7 +544,9 @@ pub struct OpenParts {
   /// Both are `None` until the person chooses: what the next message goes with, `goes_with` and `mode` say.
   pub chosen: Signal<Option<With>>,
   pub chosen_mode: Signal<Option<Mode>>,
+  /// What stands in the box is `in_box`: while a message is edited, this is what stood there before.
   pub draft: Draft,
+  pub editing: Signal<Option<Arc<Editing>>>,
   pub sending: Signal<bool>,
   pub refused: Signal<Option<NotDone>>,
 
@@ -583,17 +594,62 @@ pub struct Draft {
   pub pictures: Signal<Arc<[Attached]>>,
 }
 
+impl PartialEq for Draft {
+  fn eq(&self, other: &Self) -> bool {
+    self.text.id() == other.text.id()
+  }
+}
+
 impl Draft {
-  fn is_empty(&self) -> bool {
+  pub fn new(text: String, pictures: Arc<[Attached]>) -> Self {
+    Self {
+      text: Signal::new(text),
+      pictures: Signal::new(pictures),
+    }
+  }
+
+  pub fn is_empty(&self) -> bool {
     self.text.with_untracked(String::is_empty) && self.pictures.with_untracked(|pictures| pictures.is_empty())
   }
+
+  pub fn begins_with(&self, text: &str, pictures: &[Attached]) {
+    if !text.trim().is_empty() {
+      self.text.update(|behind| {
+        *behind = match behind.trim().is_empty() {
+          true => text.to_owned(),
+          false => format!("{}\n\n{behind}", text.trim_end()),
+        };
+      });
+    }
+    if !pictures.is_empty() {
+      self
+        .pictures
+        .update(|behind| *behind = pictures.iter().chain(&**behind).cloned().collect());
+    }
+  }
+
+  pub fn begins_with_message(&self, message: Message) {
+    let pictures: Vec<Attached> = message.images.into_iter().map(Attached::from).collect();
+    self.begins_with(&message.text, &pictures);
+  }
+}
+
+pub struct Editing {
+  pub message: u64,
+  pub draft: Draft,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Attached {
   pub image: Image,
-  /// `None` if it was pasted.
+  /// `None` if it was pasted, or comes from a message.
   pub name: Option<String>,
+}
+
+impl From<Image> for Attached {
+  fn from(image: Image) -> Self {
+    Self { image, name: None }
+  }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -640,10 +696,8 @@ impl OpenChat {
       surroundings: Signal::new(None),
       chosen: Signal::new(None),
       chosen_mode: Signal::new(None),
-      draft: Draft {
-        text: Signal::new(String::new()),
-        pictures: Signal::new(Arc::default()),
-      },
+      draft: Draft::new(String::new(), Arc::default()),
+      editing: Signal::new(None),
       sending: Signal::new(false),
       refused: Signal::new(None),
       known,
@@ -651,6 +705,26 @@ impl OpenChat {
       keeping: Mutex::default(),
       own: Mutex::default(),
     }))
+  }
+
+  pub fn in_box(&self) -> Draft {
+    self.editing.with(|editing| self.draft_with(editing.as_deref()))
+  }
+
+  pub fn in_box_untracked(&self) -> Draft {
+    self
+      .editing
+      .with_untracked(|editing| self.draft_with(editing.as_deref()))
+  }
+
+  fn draft_with(&self, editing: Option<&Editing>) -> Draft {
+    editing.map_or(&self.draft, |editing| &editing.draft).clone()
+  }
+
+  pub fn line(&self, key: Key) -> Option<Arc<Line>> {
+    self
+      .lines
+      .with_untracked(|lines| lines.iter().find(|line| line.key == key).cloned())
   }
 
   pub fn goes_with(&self) -> Option<With> {
