@@ -38,7 +38,6 @@ use crate::tools::skill::Skill;
 use crate::tools::tool::{Shelf, Tool};
 use crate::tools::update_plan::UpdatePlan;
 use crate::tools::web_fetch::WebFetch;
-use crate::tools::web_search::WebSearch;
 use crate::tools::write_file::WriteFile;
 use crate::tools::{Desk, EditFile, ReadFile, Setup};
 
@@ -59,7 +58,7 @@ fn tools(parts: &Parts, questions: Questions, tasks: &Tasks, shells: Shells, ski
     Arc::new(SendToTask(tasks.clone())),
     Arc::new(ListTasks(tasks.clone())),
     Arc::new(StopTask(tasks.clone())),
-    Arc::new(WebSearch::with(parts.browser.clone(), parts.engine.clone())),
+    parts.search.clone(),
     Arc::new(WebFetch::new(parts.browser.clone())),
     Arc::new(AskUser::new(questions)),
     Arc::new(UpdatePlan),

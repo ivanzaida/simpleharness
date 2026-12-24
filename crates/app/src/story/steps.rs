@@ -59,6 +59,11 @@ pub enum Shown {
   Alone(Says),
 }
 
+struct Framed<'a> {
+  from: &'a str,
+  text: &'a str,
+}
+
 struct Stands {
   state: State,
   result: Vec<Outcome>,
@@ -376,7 +381,12 @@ impl Call {
 
   fn answer_without_frame(&self) -> Option<Arc<ToolAnswer>> {
     let (_, back) = self.back.as_ref()?;
-    in_frame(&back.answer.text).map_or_else(|| self.answer(), |text| only(text, &back.answer))
+    in_frame(&back.answer.text).map_or_else(|| self.answer(), |framed| only(framed.text, &back.answer))
+  }
+
+  pub fn answered_by(&self) -> Option<&str> {
+    let (_, back) = self.back.as_ref()?;
+    in_frame(&back.answer.text).map(|framed| framed.from)
   }
 }
 
@@ -428,13 +438,13 @@ fn only(text: &str, of: &ToolAnswer) -> Option<Arc<ToolAnswer>> {
 
 /// The runner puts what comes from the web between two lines with a code that nobody there could know, and tells the agent
 /// around them what to make of it.
-fn in_frame(answer: &str) -> Option<&str> {
+fn in_frame(answer: &str) -> Option<Framed<'_>> {
   let (before, rest) = answer.split_once(" begins -----\n")?;
   let (_, code) = before.rsplit_once("\n\n----- ")?;
-  let (inside, _) = rest.rsplit_once(&format!("\n----- {code} ends -----"))?;
-  before
-    .starts_with(&format!("What stands between the two lines with {code} "))
-    .then_some(inside)
+  let (text, _) = rest.rsplit_once(&format!("\n----- {code} ends -----"))?;
+  let before = before.strip_prefix(&format!("What stands between the two lines with {code} comes from "))?;
+  let (from, _) = before.split_once(" and not from the user.")?;
+  Some(Framed { from, text })
 }
 
 pub fn edited_alone(files: &[Edited]) -> Step {

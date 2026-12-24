@@ -391,24 +391,6 @@ fn prove_doubts_files_that_are_not_as_they_should_be() {
 }
 
 #[test]
-fn prove_says_when_the_search_engine_refuses_a_program() {
-  let mut run = Run::good();
-  let search = run.answers.iter_mut().find(|(tool, _)| *tool == "web_search").unwrap();
-  search.1 = ToolAnswer::failed("`Google` refused this search: it does not want searches by programs.");
-  let about = ["whether a person is there", "does not show whether `web_search` works"];
-  run.is_doubted_for(&about);
-  let place = run.answers.iter().position(|(tool, _)| *tool == "web_search").unwrap();
-  let no = (
-    "web_search",
-    ToolAnswer::failed("I allow only the search for something else."),
-  );
-  run.answers.insert(place + 1, no.clone());
-  run.is_doubted_for(&about);
-  run.answers.insert(place, no);
-  run.is_doubted_for(&about);
-}
-
-#[test]
 fn prove_doubts_a_tool_that_is_offered_too_late() {
   let offered = |missing: &[&str]| Offered {
     names: Vec::new(),
@@ -469,7 +451,10 @@ fn page(url: &str) -> Need {
 }
 
 fn search(query: &str) -> Need {
-  Need::Search { query: query.into() }
+  Need::Search {
+    query: query.into(),
+    with: Some("Claude Code, Work".into()),
+  }
 }
 
 fn server_tool(server: &str, tool: &str) -> Need {
@@ -650,7 +635,7 @@ fn is_proven(agent: &str, name: &str, offered: &str) {
     said.contains(&format!("\nproven: {name} itself used all 19 ")),
     "{said}"
   );
-  assert!(said.contains("\nThe search engine was a page of this proof."), "{said}");
+  assert!(said.contains("\nWhat the search found was made up."), "{said}");
   let list = said.split(&format!("--- tools {name} was offered\n")).nth(1).unwrap();
   assert!(list.lines().next().unwrap().contains(offered), "{list}");
 }
