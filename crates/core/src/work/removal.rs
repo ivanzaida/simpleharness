@@ -5,12 +5,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use rusqlite::params;
-use simpleharness_link::chat::{ChatId, Entry, What};
-use simpleharness_link::turn::{Helped, HelperNews, Step};
+use simpleharness_link::chat::{ChatId, Entry};
 use tokio::task::spawn_blocking;
 use tokio::time::sleep;
 
+use crate::conversation::{forget, session};
 use crate::store::{Store, StoreError};
 
 /// A log that is open cannot be removed, and whoever works with it lets go of it in a moment.
@@ -28,26 +27,13 @@ pub async fn forget_sessions(store: &Arc<Store>, chat: ChatId) -> Result<(), Sto
     let mut rows = find.query([chat as i64])?;
     while let Some(row) = rows.next()? {
       let entry = serde_json::from_str::<Entry>(row.get_ref(0)?.as_str()?);
-      let named = entry.ok().and_then(|entry| session(entry.what));
-      // Ours are numbers, and those of the others are not.
-      if let Some(session) = named.and_then(|name| name.parse::<i64>().ok()) {
-        change.execute("DELETE FROM api_session WHERE id = ?", params![session])?;
+      if let Some(session) = entry.ok().and_then(|entry| session(entry.what)) {
+        forget(change, &session)?;
       }
     }
     Ok(())
   });
   forget.await
-}
-
-fn session(what: What) -> Option<String> {
-  match what {
-    What::Step(Step::Session(name))
-    | What::Helped(Helped {
-      what: HelperNews::Step(Step::Session(name)),
-      ..
-    }) => Some(name),
-    _ => None,
-  }
 }
 
 /// What cannot be removed now, [`sweep`] removes with the next start.
