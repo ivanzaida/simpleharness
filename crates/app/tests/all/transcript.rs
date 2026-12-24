@@ -781,7 +781,6 @@ fn transcript_puts_the_way_back_over_the_lines() {
   assert!(screen.in_view(&last) && !screen.is_there("lines-end"));
   screen.scroll("lines", -140.0);
   screen.awaits_id("lines-end");
-  screen.settle();
 }
 
 #[test]
@@ -1169,7 +1168,6 @@ fn transcript_of_tests_that_passed() {
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   let ran = step(&mut screen, "3 passed, 6 s");
-  screen.settle();
   screen.click(&ran);
   screen.awaits("test result: ok");
 }

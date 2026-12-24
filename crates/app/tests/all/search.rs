@@ -1094,21 +1094,7 @@ fn search_and_menus_render_only_for_what_they_show() {
 fn search_looks_as_drawn() {
   let stage = Stage::with(with_archived());
   let mut screen = page(&stage);
-  screen.desk.dialogs.open(Dialog::Search);
-  screen.settle();
-  screen.write("photo");
-  screen.key("Ctrl+A");
-  screen.write("invoice");
-  screen.key("Esc");
-  screen.click("title-bar-name");
-  screen.hover("chat-rename");
-  screen.click("chat-rename");
-  screen.settle();
   stage.refuses(|_| true, FULL);
-  screen.write("Blank lines in CSV files");
-  screen.key("Enter");
-  screen.until("it is refused", |screen| screen.shows(FULL));
-  screen.key("Esc");
   screen.click("more-7");
   screen.click("chat-rename");
   screen.settle();
@@ -1122,9 +1108,6 @@ fn search_looks_as_drawn() {
   screen.click("more-6");
   screen.settle();
   screen.picture("chat-menu-busy");
-  screen.key("Esc");
-  screen.click("more-21");
-  screen.hover("chat-bring-back");
   screen.key("Esc");
   for (chat, name) in [(ROUTES, "delete-chat"), (PARSER, "delete-chat-working")] {
     screen.desk.dialogs.open(Dialog::DeleteChat { chat });

@@ -875,5 +875,4 @@ fn questions_look_as_drawn() {
   screen.click("question-choice-0");
   screen.settle();
   assert_eq!(screen.bounds("question").height, 450.0);
-  screen.leave();
 }
