@@ -1,5 +1,4 @@
 mod bytes;
-mod over;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -12,12 +11,11 @@ use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::Picture;
-use simpleharness_ui::picture::{self as drawn, Got, Whose};
+use simpleharness_ui::picture::{self as drawn, Got, Large, Whose, over};
 use simpleharness_ui::theme::Space;
 use tokio_util::task::AbortOnDropHandle;
 
 use self::bytes::{Bytes, look_up};
-use self::over::{Large, over};
 use crate::desk::Desk;
 use crate::known::{Attached, OpenChat};
 use crate::place::{Dialog, Opened, Seen};
