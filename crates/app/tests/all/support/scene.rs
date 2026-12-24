@@ -414,6 +414,7 @@ fn models() -> BTreeMap<String, Result<Vec<Model>, Refusal>> {
     efforts: efforts.iter().map(|effort| (*effort).to_owned()).collect(),
     context_window: window,
     limited_as: None,
+    sees_pictures: None,
   };
   // Claude Code says how much fits into a model only when it has worked with it.
   let claude: Vec<Model> = [
@@ -445,8 +446,14 @@ fn models() -> BTreeMap<String, Result<Vec<Model>, Refusal>> {
   .map(|(id, name)| model(id, name, &["low", "medium", "high", "xhigh"], Some(272_000)))
   .collect();
   let deepseek = vec![
-    model("deepseek-flash", "deepseek-flash", &[], Some(1_000_000)),
-    model("deepseek-v4-pro", "deepseek-v4-pro", &["high", "max"], Some(1_000_000)),
+    Model {
+      sees_pictures: Some(true),
+      ..model("deepseek-flash", "deepseek-flash", &[], Some(1_000_000))
+    },
+    Model {
+      sees_pictures: Some(false),
+      ..model("deepseek-v4-pro", "deepseek-v4-pro", &["high", "max"], Some(1_000_000))
+    },
   ];
   let openrouter: Vec<Model> = [
     "anthropic/claude-sonnet-5.6",
@@ -487,6 +494,7 @@ pub fn takes_default(world: &mut World, limited_as: Option<&str>, limits: Vec<Li
     efforts: Vec::new(),
     context_window: None,
     limited_as: limited_as.map(str::to_owned),
+    sees_pictures: None,
   };
   let models = [
     ("default", "Default (recommended)", limited_as),

@@ -272,6 +272,9 @@ impl Window {
     self.until(&format!("something of `{begin}` says “{text}”"), |own| {
       let mut ids = own.ids(begin);
       ids.retain(|id| !id.ends_with("-label") && own.text(id).contains(text));
+      // A word of a step has an id as well, and a command can hold what is looked for.
+      let all = ids.clone();
+      ids.retain(|id| !all.iter().any(|outer| id.starts_with(&format!("{outer}-"))));
       found = ids.pop();
       found.is_some()
     });

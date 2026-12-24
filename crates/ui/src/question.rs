@@ -392,6 +392,7 @@ impl Card {
     let mut body = ScrollVertical::new(content)
       .with_scroll_state(self.scrolled.clone())
       .scrollbars_clear_of_sticky(true)
+      .middle_button_autoscroll(true)
       .ref_element(room)
       .width(ALL)
       .min_height(height::ROW)

@@ -12,7 +12,7 @@ use lurq::core::Signal;
 use lurq::layout::quad::{Quad, QuadContent};
 use lurq::layout::render_list::{GlyphCmd, RectCmd};
 use lurq::node::Element;
-use lurq::ui::Length;
+use lurq::node::dimension::Dimension;
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::{Image, ToolAnswer};
 use simpleharness_ui::controls::{quiet, scroll, tip};
@@ -575,7 +575,7 @@ fn called(of: Sent) -> (Screen, Signal<Sent>) {
   let of = Signal::new(of);
   let screen = Screen::of(SIZE, {
     let of = of.clone();
-    move |_| scroll(sent("call", of.get())).height(Length::Fill).into()
+    move |_| scroll(sent("call", of.get())).height(Dimension::Pct(100.0)).into()
   });
   (screen, of)
 }
@@ -1059,4 +1059,48 @@ fn replies_and_all_other_hints_keep_to_their_width() {
       );
     }
   }
+}
+
+#[test]
+fn replies_have_links_from_which_the_wheel_does_nothing() {
+  let pressed: Arc<Mutex<Vec<String>>> = Arc::default();
+  let text = format!(
+    "[docs](docs/tools.md)\n\n```sh\nls\n```\n\n{}",
+    "Read it.\n\n".repeat(80)
+  );
+  let mut screen = Screen::of((800, 400), {
+    let (text, pressed) = (Arc::<str>::from(text), pressed.clone());
+    let on_press: Arc<dyn Fn(Pressed) + Send + Sync> = Arc::new(move |on| {
+      if let Pressed::File(path) = on {
+        pressed.lock().unwrap().push(path.to_string());
+      }
+    });
+    move |_| {
+      let reply = Reply {
+        id: "reply".into(),
+        text: text.clone(),
+        grows: false,
+        on_press: on_press.clone(),
+      };
+      scroll(reply).height(Dimension::Pct(100.0)).into()
+    }
+  });
+  screen.settle();
+  let stood = screen.bounds("reply");
+  screen.press_wheel_at(10.0, 10.0);
+  screen.pull(0.0, 100.0);
+  assert!(!screen.is_pulled(), "the link has the press for itself");
+  screen.release_wheel();
+  screen.click_at(10.0, 10.0, MouseButton::Middle, 1);
+  assert_eq!(pressed.lock().unwrap().as_slice(), [""; 0]);
+  assert_eq!(screen.bounds("reply"), stood);
+  screen.click_at(10.0, 10.0, MouseButton::Left, 1);
+  assert_eq!(pressed.lock().unwrap().as_slice(), ["docs/tools.md"]);
+
+  let code = screen.bounds("reply-code-0-copy");
+  screen.press_wheel_at(code.x - 100.0, code.y + code.height);
+  screen.pull(0.0, 100.0);
+  screen.turn();
+  assert!(screen.bounds("reply").y < stood.y, "code goes with the reply");
+  screen.release_wheel();
 }

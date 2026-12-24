@@ -32,4 +32,7 @@ pub struct Model {
   /// `None` if the agent has not said it: the model can have a limit of its own all the same.
   #[serde(default)]
   pub limited_as: Option<String>,
+  /// `None` if nobody knows.
+  #[serde(default)]
+  pub sees_pictures: Option<bool>,
 }

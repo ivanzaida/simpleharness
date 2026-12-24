@@ -12,6 +12,7 @@ use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::dialogs::{Dialogs, Own};
 use simpleharness_ui::keys::Keys;
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::rows::Mark;
 use simpleharness_ui::screen::{Backstage, Screen};
 use simpleharness_ui::search::{Found, Search, WIDTH, over};
@@ -340,6 +341,27 @@ fn search_chooses_one_in_view_when_it_is_scrolled() {
 }
 
 #[test]
+fn search_scrolls_with_the_wheel_held_down_and_opens_nothing() {
+  let mut stage = Stage::opened(SIZE, numbered(5000));
+  stage.screen.drag_wheel("search-3", (0.0, 100.0));
+  let chosen = stage.chosen();
+  assert!(chosen.parse::<usize>().unwrap() > 10, "{chosen}");
+  assert!(stage.screen.in_view(&format!("search-{chosen}")));
+  assert!(stage.lines().len() < 30);
+
+  stage.screen.press_wheel(&format!("search-{chosen}"));
+  stage.screen.pull(0.0, -60.0);
+  stage.screen.key("Esc");
+  assert!(!stage.screen.is_pulled());
+  stage.screen.release_wheel();
+  stage.screen.click_at(40.0, 600.0, MouseButton::Middle, 1);
+  stage.screen.settle();
+  assert!(stage.open.get_untracked(), "only the scrolling has ended");
+  assert_eq!(stage.screen.focus().as_deref(), Some("search-field"));
+  assert_eq!(stage.heard(), [""; 0]);
+}
+
+#[test]
 fn search_leaves_the_pointer_out_of_it_while_the_keys_go() {
   let mut stage = Stage::opened(SIZE, numbered(100));
   stage.screen.hover("search-9");
@@ -471,6 +493,26 @@ fn search_is_closed_by_esc_and_by_a_press_beside_it() {
   stage.screen.click_at(40.0, 600.0, MouseButton::Left, 1);
   stage.screen.settle();
   assert!(!stage.open.get_untracked() && !stage.screen.is_there("search"));
+  assert_eq!(stage.heard(), ["closed"]);
+}
+
+#[test]
+fn search_stays_open_when_the_second_press_of_a_double_click_falls_beside_it() {
+  let mut stage = Stage::opened(SIZE, some());
+  stage.screen.key("Esc");
+  stage.screen.settle();
+  assert_eq!(stage.heard(), ["closed"]);
+  let button = stage.screen.bounds("opens");
+  let (x, y) = (button.x + button.width / 2.0, button.y + button.height / 2.0);
+  stage.screen.click_at(x, y, MouseButton::Left, 1);
+  stage.screen.wait(DOUBLE / 2);
+  stage.screen.click_at(x, y, MouseButton::Left, 1);
+  stage.screen.settle();
+  assert!(stage.open.get_untracked() && stage.screen.is_there("search"));
+  assert!(stage.heard().is_empty());
+  stage.screen.wait(DOUBLE);
+  stage.screen.click_at(x, y, MouseButton::Left, 1);
+  assert!(!stage.open.get_untracked());
   assert_eq!(stage.heard(), ["closed"]);
 }
 
