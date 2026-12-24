@@ -14,7 +14,7 @@ pub use self::heading::{Heading, Pin, Press};
 pub use self::item::{File, Helper, Item, Room, Says, Task};
 pub(crate) use self::item::{from_the_left, in_one_line};
 pub(crate) use self::list::Listed;
-pub use self::list::{List, Picked};
+pub use self::list::{List, Picked, WhyNotStopped};
 pub(crate) use self::whole::whole;
 use crate::theme::{Radius, Shade, Space, Type};
 
