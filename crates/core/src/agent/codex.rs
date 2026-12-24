@@ -687,7 +687,7 @@ fn broken_off(exit: &Exit, trouble: Option<&str>) -> AgentError {
   if exit.errors.contains("already has an active writer") {
     return AgentError::Failed(told!("codex.busy"));
   }
-  if let Some((_, why)) = exit.errors.split_once("Error loading config.toml: ") {
+  if let Some(why) = refused(&exit.errors) {
     return AgentError::Failed(told!("codex.settings_refused", why = shortened(why)));
   }
   AgentError::Failed(match why(exit, trouble) {
@@ -695,6 +695,20 @@ fn broken_off(exit: &Exit, trouble: Option<&str>) -> AgentError {
     Why::Code(code) => told!("codex.ended_code", code),
     Why::Unknown => told!("codex.ended"),
   })
+}
+
+/// Of a setting that it does not know 0.164.0 says the first of these, and 0.180.0 the second.
+fn refused(errors: &str) -> Option<&str> {
+  let beginnings = [
+    "Error loading config.toml: ",
+    "Error: unknown configuration field",
+    "Error: Unknown feature flag",
+    "error: unexpected argument",
+  ];
+  let said = beginnings.iter().find_map(|beginning| errors.find(beginning));
+  let (_, why) = errors[said?..].split_once(": ")?;
+  // After an empty line comes how Codex is to be used.
+  why.split("\n\n").next()
 }
 
 enum Why {
