@@ -42,11 +42,10 @@ impl Component for PlaceOfPanes {
     let place = watched(&self.layout, Part::Panes, &self.has_focus)
       .id("place-of-panes")
       .height(ALL);
-    let layer = layer().justify(Justify::End);
     let is_large = match stands {
       Stands::Beside(width) => {
         let place = place.width(width).flex_shrink(0.0).child(panes);
-        return layer.padding_bottom(GAP).child(place);
+        return at_the_right(place).padding_bottom(GAP);
       }
       Stands::Over { is_large } => is_large,
     };
@@ -65,7 +64,7 @@ impl Component for PlaceOfPanes {
       has_focus: self.has_focus.clone(),
     };
     let place = place.child(ctx.mount_keyed::<Closes>("esc", esc));
-    over_the_lines(&self.layout, layer).child(place)
+    over_the_lines(&self.layout, place)
   }
 }
 
@@ -108,32 +107,36 @@ impl Component for PlaceOver {
         .background(Shade::Frame)
         .border_right(Border::inside(BorderSize::Sm, Shade::Edge))
         .box_shadow(ShadowStyle::Md);
-      return layer().padding(0.0).child(place);
+      return layer().child(place);
     }
     let place = place
       .id("details-over")
       .width(BEFORE_CARDS + DETAILS)
       .padding_left(BEFORE_CARDS)
       .background(Shade::Panel);
-    let layer = layer().justify(Justify::End);
-    let layer = match has_panes_beside {
-      true => layer.padding_bottom(GAP),
-      false => over_the_lines(&self.layout, layer),
-    };
-    layer.child(over_the_page(place))
+    let place = over_the_page(place);
+    match has_panes_beside {
+      true => at_the_right(place).padding_bottom(GAP),
+      false => over_the_lines(&self.layout, place),
+    }
   }
 }
 
 fn layer() -> Row {
-  Row::new()
-    .size(ALL, ALL)
-    .padding_horizontal(GAP)
-    .hit_test(HitTestBehavior::ContentOnly)
+  Row::new().size(ALL, ALL).hit_test(HitTestBehavior::ContentOnly)
 }
 
-fn over_the_lines(layout: &Layout, layer: Row) -> Row {
+fn at_the_right(place: Column) -> Row {
+  layer().padding_horizontal(GAP).justify(Justify::End).child(place)
+}
+
+/// The shadow ends with the lines, for it is cut where the inner layer does.
+fn over_the_lines(layout: &Layout, place: Column) -> Row {
   let AroundLines { above, below } = layout.0.around_lines.get();
-  layer.padding_top(above).padding_bottom(below)
+  layer()
+    .padding_top(above)
+    .padding_bottom(below)
+    .child(at_the_right(place))
 }
 
 fn over_the_page(place: Column) -> Column {

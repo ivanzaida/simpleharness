@@ -865,9 +865,8 @@ fn frame_is_drawn_as_in_the_design() {
   screen.picture("settings-general");
 
   screen.open(CSV);
-  loses_the_runner(&mut screen);
   screen.leave();
-  screen.settle();
+  loses_the_runner(&mut screen);
   screen.picture("runner-starting-again");
 
   let stage = Stage::drawn();
