@@ -16,9 +16,10 @@ use simpleharness_ui::message_box::{self as drawn, Press, State, add_account};
 
 use self::changes::{ChangesLine, ChangesLineProps};
 use crate::chat::agent_menu::{AgentMenu, AgentMenuProps};
+use crate::chat::attached::queue::{Message, Queue};
 use crate::chat::attached::{Attaching, Pictures};
 use crate::desk::Desk;
-use crate::known::{OpenChat, Said};
+use crate::known::{OpenChat, Opening, Said};
 use crate::place::{Page, Place};
 
 const ID: &str = "message";
@@ -53,7 +54,7 @@ impl Component for MessageBox {
       };
       Arc::new(move |press| match press {
         Press::Send => sent::send(&attaching.desk, &attaching.chat),
-        Press::Stop | Press::TakeBack => attaching.chat.stop(),
+        Press::Stop | Press::TakeBack => sent::stop(&attaching.chat),
         Press::Attach => attaching.chosen(),
         Press::Pasted(picture) => attaching.pasted(picture),
         Press::Files(files) => attaching.files(files),
@@ -75,7 +76,7 @@ impl Component for MessageBox {
       id: ID.into(),
       text: chat.draft.text.clone(),
       hint: self.hint(&words, state).to_string(),
-      sees_no_pictures: !pictures.is_empty() && self.sees_no_pictures(),
+      sees_no_pictures: !pictures.is_empty() && state != State::NotYet && self.sees_no_pictures(),
       pictures,
       state,
       focus: self.desk.places.message_box().clone(),
@@ -96,17 +97,29 @@ impl MessageBox {
     let chat = &self.chat;
     let has_asked = || chat.asked.with(|asked| !asked.is_empty());
     let works = |listed: &Arc<Shown>| listed.chat.now != Now::Idle;
-    if chat.sending.get() {
+    let message = Queue::of(chat).with(Queue::message);
+    if chat.sending.get() || message == Message::OnItsWay {
       State::OnItsWay
     } else if self.desk.known.is_away() {
       State::CannotSend
-    } else if has_asked() || chat.listed.get().as_ref().is_some_and(works) || sent::begins_to_work(chat) {
+    } else if has_asked() || chat.listed.get().as_ref().is_some_and(works) || message == Message::Taken {
       State::AgentWorks
     } else if chat.goes_with().is_none() {
       State::CannotSend
-    } else {
+    } else if self.is_known_who_answers() {
       State::Ready
+    } else if chat.opening.get() == Opening::Reading {
+      State::NotYet
+    } else {
+      State::CannotSend
     }
+  }
+
+  /// Until the chat has been read, `goes_with` names the account that its project begins with, whoever has answered last.
+  fn is_known_who_answers(&self) -> bool {
+    let chat = &self.chat;
+    let (is_chosen, has_answered) = (chat.chosen.with(Option::is_some), chat.answers.with(Option::is_some));
+    is_chosen || has_answered || chat.opening.get() == Opening::There
   }
 
   fn hint(&self, words: &Words, state: State) -> Arc<str> {
