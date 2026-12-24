@@ -59,9 +59,9 @@ impl Component for ChangesLine {
   }
 }
 
-/// By the details, or by the pane with the changes, in which a proposed one stands as well.
 fn is_said_beside(side: &Side) -> bool {
   let (is_wanted, has_room, panes) = (side.details().get(), side.room().get().details, side.panes().get());
+  // A proposed change stands in the same pane.
   let is_open = |open: &OpenPane| matches!(open.pane, Pane::Changes { .. } | Pane::Proposed { .. });
   (is_wanted && has_room && panes.is_empty()) || panes.iter().any(is_open)
 }
