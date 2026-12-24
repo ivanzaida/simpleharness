@@ -645,8 +645,10 @@ struct WithSecond {
   heard: Heard,
 }
 
+const EFFORTS: [&str; 3] = ["Low", "Medium", "High"];
+
 #[derive(Clone)]
-struct Said(Heard, f32);
+struct Said(Heard, f32, usize);
 
 impl PartialEq for Said {
   fn eq(&self, other: &Self) -> bool {
@@ -666,8 +668,12 @@ impl Component for WithSecond {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let efforts = ["Low", "Medium", "High"].map(|effort| item(effort).id(effort).on_select(self.heard.hears(effort)));
-    let second = menu(&self.second).id("second").width(160.0).items(efforts);
+    let efforts = EFFORTS.map(|effort| item(effort).id(effort).on_select(self.heard.hears(effort)));
+    let more = (0..ctx.props::<Said>().2).map(|at| item(&format!("More {at}")).id(format!("more-{at}")));
+    let second = menu(&self.second)
+      .id("second")
+      .width(160.0)
+      .items(efforts.into_iter().chain(more));
     let menu = menu(&self.handle)
       .id("menu")
       .width(300.0)
@@ -684,7 +690,7 @@ impl Component for WithSecond {
 #[test]
 fn menus_open_a_second_one_over_them() {
   let heard = Heard::default();
-  let said = Said(heard.clone(), 20.0);
+  let said = Said(heard.clone(), 20.0, 0);
   let mut screen = Screen::of(SIZE, move |ctx| ctx.mount::<WithSecond>(said.clone()));
   for by_key in [false, true] {
     screen.click("opens");
@@ -716,6 +722,24 @@ fn menus_open_a_second_one_over_them() {
     screen.settle();
     assert_eq!(screen.focus().as_deref(), Some("opens"));
   }
+}
+
+#[test]
+fn menus_leave_room_beside_the_bar_of_a_second_one() {
+  let said = Said(Heard::default(), 20.0, 40);
+  let mut screen = Screen::of(SIZE, move |ctx| ctx.mount::<WithSecond>(said.clone()));
+  screen.click("opens");
+  let renders = screen.renders(|screen| {
+    screen.click("effort");
+    screen.settle();
+  });
+  assert!(renders["Floats"] <= 2, "{renders:?}");
+  let bar = screen.bar_beside("Low");
+  assert!(right(&mut screen, "Low") <= bar.x - 4.0);
+  screen.key("Esc");
+  screen.key("Enter");
+  screen.settle();
+  assert!(right(&mut screen, "Low") <= bar.x - 4.0);
 }
 
 struct Pages {
