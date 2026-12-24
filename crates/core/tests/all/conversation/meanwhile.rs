@@ -1,10 +1,13 @@
+use std::future::{pending, poll_fn};
 use std::pin::pin;
+use std::task::Poll;
 
 use futures_util::poll;
 use simpleharness_core::agent::Meanwhile;
 use simpleharness_link::chat::Goes;
 use simpleharness_link::messages::Until;
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 use super::back::{all, answers, go_back, number, pictures, said};
 use super::waiting::{Shown, after, begins_next, begun_by, waits};
@@ -155,9 +158,14 @@ async fn conversation_message_that_was_given_belongs_to_the_agent_until_its_turn
   assert_eq!(words(&given), ["1", "2"]);
   // Whoever wants one back hears it only when it is sure who has it.
   let numbers = ["1", "2"].map(|words| shown.number(words));
-  let mut first = pin!(chat.take_out(numbers[0]));
-  let mut second = pin!(chat.take_out(numbers[1]));
+  let mut first = pin!(chat.take_out(numbers[0], pending()));
+  let mut second = pin!(chat.take_out(numbers[1], pending()));
   assert!(poll!(&mut first).is_pending() && poll!(&mut second).is_pending());
+  let gone = CancellationToken::new();
+  let mut of_nobody = pin!(chat.take_out(numbers[1], gone.cancelled()));
+  assert!(poll!(&mut of_nobody).is_pending());
+  gone.cancel();
+  assert_eq!(in_time(of_nobody).await.unwrap(), None);
   assert!(!chat.send_now(numbers[1]).unwrap());
   waits(&chat, "3", "Codex").await;
   assert!(!chat.send_now(numbers[1]).unwrap());
@@ -210,6 +218,30 @@ async fn conversation_message_is_given_again_when_the_agent_has_lost_its_convers
 }
 
 #[tokio::test]
+async fn conversation_message_stays_where_it_waits_if_whoever_takes_it_out_is_gone() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::taking([hangs(vec![])]);
+  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  for words in ["1", "2"] {
+    waits(&chat, words, "Codex").await;
+  }
+  let both = [("1", Goes::AfterStep), ("2", Goes::AfterStep)];
+  shown.until_waiting(&both).await;
+  let mut looks = 0;
+  let goes_meanwhile = poll_fn(|_| {
+    looks += 1;
+    if looks > 1 { Poll::Ready(()) } else { Poll::Pending }
+  });
+  let first = shown.number("1");
+  assert_eq!(in_time(chat.take_out(first, goes_meanwhile)).await.unwrap(), None);
+  let mut shown = Shown::of(&chat);
+  shown.until_waiting(&both).await;
+  assert_eq!(shown.number("1"), first);
+}
+
+#[tokio::test]
 async fn conversation_message_goes_to_the_agent_or_back_to_the_person() {
   let runner = Runner::new().await;
   let chat = runner.chat().await;
@@ -224,9 +256,9 @@ async fn conversation_message_goes_to_the_agent_or_back_to_the_person() {
     shown.until(|shown| shown.words() == [&*words]).await;
     let number = shown.number(&words);
     let (got, taken_out) = match round % 2 {
-      0 => tokio::join!(plays.takes(), in_time(chat.take_out(number))),
+      0 => tokio::join!(plays.takes(), in_time(chat.take_out(number, pending()))),
       _ => {
-        let (taken_out, got) = tokio::join!(in_time(chat.take_out(number)), plays.takes());
+        let (taken_out, got) = tokio::join!(in_time(chat.take_out(number, pending())), plays.takes());
         (got, taken_out)
       }
     };
@@ -258,7 +290,7 @@ async fn conversation_message_that_the_agent_has_when_it_is_stopped_is_said() {
   ];
   assert_eq!(story(&shown.entries), expected.concat());
   assert_eq!(
-    in_time(chat.take_out(given[1].number)).await.unwrap(),
+    in_time(chat.take_out(given[1].number, pending())).await.unwrap(),
     Some((message("2"), begun_by("Codex")))
   );
   chat.try_again(by("Codex", &agent)).await.unwrap();

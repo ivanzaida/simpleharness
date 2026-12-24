@@ -238,7 +238,7 @@ impl Work {
         self.rooms.begin(chat, say).await?;
       }
       Ask::TakeOut { chat, waiting } => {
-        let taken_out = chats.chat(chat).await?.take_out(waiting).await?;
+        let taken_out = chats.chat(chat).await?.take_out(waiting, window.gone()).await?;
         return Ok(Reply::TookOut(taken_out.map(|(message, by)| TakenOut {
           message,
           with: With {

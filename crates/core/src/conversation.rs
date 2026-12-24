@@ -371,9 +371,14 @@ impl Chat {
     self.shared.wait(message, by, place).await
   }
 
-  /// `None` if it does not wait any more. While an agent is about to get it, this waits until that is sure.
-  pub async fn take_out(&self, waiting: u64) -> Result<Option<(Message, Begun)>, ChatError> {
-    self.shared.take_out(waiting).await
+  /// `None` if it does not wait any more. While an agent is about to get it, this waits until that is sure. When `gone` is
+  /// over, nobody is there to have it, and it stays where it waits.
+  pub async fn take_out(
+    &self,
+    waiting: u64,
+    gone: impl Future<Output = ()>,
+  ) -> Result<Option<(Message, Begun)>, ChatError> {
+    self.shared.take_out(waiting, gone).await
   }
 
   pub fn taken_out(&self, waiting: u64) -> Option<Begun> {

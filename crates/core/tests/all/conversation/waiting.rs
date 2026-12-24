@@ -1,3 +1,5 @@
+use std::future::pending;
+
 use simpleharness_link::chat::{Goes, Picture, Waiting};
 use simpleharness_link::messages::{Refusal, Until};
 use tokio_util::sync::CancellationToken;
@@ -247,12 +249,12 @@ async fn conversation_message_is_taken_out_once_and_comes_back_to_its_place() {
   shown.until_waiting(&rows(&["1", "2", "3"])).await;
   let second = shown.number("2");
 
-  let (one, other) = tokio::join!(chat.take_out(second), chat.take_out(second));
+  let (one, other) = tokio::join!(chat.take_out(second, pending()), chat.take_out(second, pending()));
   let taken: Vec<_> = [one, other].into_iter().filter_map(|taken| taken.unwrap()).collect();
   assert_eq!(taken, [(shows.clone(), begun_by("Codex"))]);
   shown.until_waiting(&rows(&["1", "3"])).await;
   assert_eq!(pictures(&runner), Vec::<Vec<u8>>::new());
-  assert_eq!(chat.take_out(4711).await.unwrap(), None);
+  assert_eq!(chat.take_out(4711, pending()).await.unwrap(), None);
 
   assert_eq!(chat.taken_out(second), Some(begun_by("Codex")));
   for _ in 0..2 {
@@ -261,7 +263,7 @@ async fn conversation_message_is_taken_out_once_and_comes_back_to_its_place() {
   shown.until_waiting(&rows(&["1", "2", "3"])).await;
   assert_eq!((shown.number("2"), pictures(&runner).len()), (second, 2));
 
-  chat.take_out(second).await.unwrap().unwrap();
+  chat.take_out(second, pending()).await.unwrap().unwrap();
   let changed = chat.wait(message("2, but"), begun_by("Codex"), Some(second)).await;
   assert!(changed.unwrap());
   shown.until_waiting(&rows(&["1", "2, but", "3"])).await;
@@ -286,7 +288,7 @@ async fn conversation_message_that_is_given_back_after_the_turn_goes_as_it_would
     .await;
   let numbers = ["1", "2"].map(|words| shown.number(words));
   for number in numbers {
-    chat.take_out(number).await.unwrap().unwrap();
+    chat.take_out(number, pending()).await.unwrap().unwrap();
   }
   go.cancel();
   shown.until_ended(1).await;
@@ -445,7 +447,7 @@ async fn conversation_sends_nothing_by_itself_after_a_turn_that_did_not_end_well
     shown.until_waiting(&both).await;
     runner.is_quiet().await;
 
-    chat.take_out(before[0]).await.unwrap().unwrap();
+    chat.take_out(before[0], pending()).await.unwrap().unwrap();
     chat.put_back(before[0], message("1"), begun_by("Codex")).await.unwrap();
     shown.until(|shown| shown.words() == ["1", "2"]).await;
   }
@@ -470,7 +472,7 @@ async fn conversation_has_room_for_fifty_that_wait() {
   let mut shown = Shown::of(&chat);
   shown.until(|shown| shown.words().len() == 50).await;
   let first = shown.number("message 1");
-  chat.take_out(first).await.unwrap().unwrap();
+  chat.take_out(first, pending()).await.unwrap().unwrap();
   assert!(chat.wait(numbered(51), begun_by("Codex"), None).await.unwrap());
   // Whoever gives one back has nowhere else to go with it.
   chat.put_back(first, numbered(1), begun_by("Codex")).await.unwrap();
@@ -515,7 +517,7 @@ async fn conversation_goes_back_and_is_copied_beside_what_waits() {
   assert_eq!(pictures(&runner), [b"red"]);
   assert_eq!(said(&all(&chat).await), 1);
   shown.until_waiting(&[("Three?", NOT_SENT)]).await;
-  let taken = chat.take_out(shown.number("Three?")).await.unwrap().unwrap();
+  let taken = chat.take_out(shown.number("Three?"), pending()).await.unwrap().unwrap();
   assert_eq!(taken.0, with("Three?", b"red"));
   assert_eq!(pictures(&runner), Vec::<Vec<u8>>::new());
 }
@@ -532,7 +534,7 @@ async fn conversation_that_is_deleted_takes_with_it_what_waits() {
   runner.chats.delete(chat.id()).await.unwrap();
   assert!(!in_time(chat.follows()).await);
   let first = shown.number("1");
-  assert!(matches!(chat.take_out(first).await, Err(ChatError::Gone)));
+  assert!(matches!(chat.take_out(first, pending()).await, Err(ChatError::Gone)));
   let refused = chat.put_back(first, message("1"), begun_by("Codex")).await;
   assert!(matches!(refused, Err(ChatError::Gone)));
   let left: i64 = runner
