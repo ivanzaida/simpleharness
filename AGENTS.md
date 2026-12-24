@@ -76,7 +76,7 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
   What only looks like a text to it stands in `crates/ui/src/i18n/check/lists.rs`.
 - The tests of these three open no window. `screen.rs` of `ui` is a screen that nobody sees, which can be clicked, read and
   photographed. For the app `tests/all/support/` has besides a runner that a test plays itself (`Stage`) and the world of the
-  drawings (`scene`).
+  drawings (`scene`), and the tests in `tests/all/whole/` have the app work with the real runner to practise with.
 - lurq's source is in cargo's registry, `registry/src/*/lurq-<version>/`, with examples and tests. Read it rather than
   guess. A fault in lurq is reported to the user, not worked around.
 - With `SIMPLEHARNESS_DRIVEN=1` the app and the handbook call `Tree::enable_mcp` and start without taking the focus. `dev.py run` sets
