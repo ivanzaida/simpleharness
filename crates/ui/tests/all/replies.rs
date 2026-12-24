@@ -222,19 +222,6 @@ fn are_read(forms: &[(&str, &str)]) {
       others.push(format!("{written:?}\n  {copied:?}\n  {read:?}"));
     }
   }
-  {
-    use std::io::Write;
-    writeln!(
-      std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open("C:/Users/lurkm/AppData/Local/Temp/claude/s/919021017059/scratchpad/task-72/read.txt")
-        .unwrap(),
-      "{}",
-      others.join("\n")
-    )
-    .unwrap();
-  }
   assert!(others.is_empty(), "written, read, expected:\n{}", others.join("\n"));
 }
 
