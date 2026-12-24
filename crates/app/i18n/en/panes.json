@@ -1,1 +1,23 @@
-{}
+{
+  "as_it_was": "{{file}} is as it was again",
+  "background_tasks": "Background tasks",
+  "cannot_be_shown": "{{file}} can’t be shown as text or as a picture. It is {{size}} large.",
+  "changed_files": "Changed files",
+  "changes": "Changes",
+  "comparing": "Comparing the files",
+  "files": {
+    "one": "{{count}} file",
+    "other": "{{count}} files"
+  },
+  "finished": {
+    "one": "{{count}} finished",
+    "other": "{{count}} finished"
+  },
+  "helpers": "Helpers",
+  "no_changes": "No changes yet",
+  "proposed_files": "Files that would change",
+  "running": {
+    "one": "{{count}} running",
+    "other": "{{count}} running"
+  }
+}
