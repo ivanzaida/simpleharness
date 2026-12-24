@@ -1,1 +1,492 @@
+mod under_messages;
 
+use std::time::Duration;
+
+use serde_json::json;
+use simpleharness::place::Pane;
+use simpleharness_link::agent::{Limit, Model};
+use simpleharness_link::chat::ChatId;
+use simpleharness_link::task::{Task, TaskState};
+use simpleharness_link::turn::{Ended, HelperNews};
+use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::screen::Cost;
+
+use crate::support::conversation::{Conversation, who};
+use crate::support::scene::{self, CLAUDE, CSV, FERRY_TIMES, OPENROUTER, PARSER, PHOTO_SORTER, ROUTES};
+use crate::support::screen::{SIZE, Screen};
+use crate::support::stage::Stage;
+use crate::support::world::World;
+
+const SERVER: u32 = 1;
+const TESTS: u32 = 2;
+const SECOND: Duration = Duration::from_secs(1);
+const MINUTE: Duration = Duration::from_secs(60);
+const HOUR: u64 = 60 * 60_000;
+
+#[derive(Clone, Copy)]
+struct Size {
+  entries: usize,
+  chats: usize,
+  helpers: u32,
+}
+
+const FEW: Size = Size {
+  entries: 10,
+  chats: 0,
+  helpers: 0,
+};
+/// More entries and chats than are built at once, so that still more of them cost the same to the last node.
+const MORE_THAN_IN_VIEW: Size = Size {
+  entries: 1_000,
+  chats: 60,
+  ..MANY
+};
+const MANY: Size = Size {
+  entries: 5_000,
+  chats: 200,
+  helpers: 3,
+};
+
+fn runs(chat: &mut Conversation, task: u32, command: &str, background: bool) {
+  let call = format!("call-{task}");
+  chat.calls(
+    &call,
+    "run_command",
+    json!({ "command": command, "background": background }),
+  );
+  chat.runs(Task {
+    id: task,
+    who: who("Codex"),
+    call: call.clone(),
+    command: command.to_owned(),
+    shell: "PowerShell".to_owned(),
+    folder: FERRY_TIMES.to_owned(),
+    description: None,
+    background,
+    begun: chat.at,
+    state: TaskState::Running,
+  });
+  if background {
+    chat.gives(&call, "Started.");
+  }
+}
+
+fn at_work(entries: usize, helpers: u32) -> Conversation {
+  let mut chat = Conversation::new(CSV, FERRY_TIMES, "Last CSV row missing", 0);
+  while chat.entries.len() < entries {
+    chat.said("And this?");
+    chat.begins(&scene::codex());
+    chat.text("I look at it.");
+    let number = chat.entries.len();
+    for tool in ["read_file", "server__tool"] {
+      chat.uses(
+        &format!("{tool}-{number}"),
+        tool,
+        json!({"path": "src/import/csv.rs"}),
+        "text",
+      );
+    }
+    chat.text("That was all.");
+    chat.ends(Ended::Done);
+  }
+  chat.said("Go on.");
+  chat.begins(&scene::codex());
+  for number in 1..=helpers {
+    let (call, name) = (format!("helper-{number}"), format!("helper {number}"));
+    chat.calls(&call, "delegate", json!({ "name": name }));
+    let begun = HelperNews::Begun {
+      by: scene::deepseek_flash(),
+      name,
+      task: "Look at the parser.".to_owned(),
+      call,
+    };
+    chat.helps(number, begun);
+  }
+  scene::changes_the_loop(&mut chat);
+  runs(&mut chat, SERVER, "cargo run -- serve", true);
+  chat.prints(SERVER, "Listening\n");
+  chat.uses("asked", "server__tool", json!({"path": "a"}), "It is done");
+  runs(&mut chat, TESTS, "cargo test", false);
+  chat.prints(TESTS, "Compiling\n");
+  chat.text("It begins");
+  chat.ends_at(scene::now());
+  chat
+}
+
+fn world(
+  Size {
+    entries,
+    chats,
+    helpers,
+  }: Size,
+) -> World {
+  let mut world = scene::world_with(at_work(entries, helpers));
+  world.chats.extend((0..chats).map(|number| {
+    let at = scene::now() - 3 * HOUR - number as u64 * 60_000;
+    let mut chat = Conversation::new(100 + number as ChatId, PHOTO_SORTER, &format!("Chat {number}"), at);
+    chat.said("Do it");
+    chat.begins(&scene::claude());
+    chat.ends(Ended::Done);
+    chat.ends_at(at);
+    chat
+  }));
+  let models = (1..=300).map(|number| Model {
+    id: format!("maker/model-{number}"),
+    name: format!("maker/model-{number}"),
+    efforts: Vec::new(),
+    context_window: None,
+    sees_pictures: None,
+    limited_as: None,
+  });
+  world.models.insert(OPENROUTER.to_owned(), Ok(models.collect()));
+  world
+}
+
+fn opened(stage: &Stage) -> Screen<'_> {
+  let mut screen = Screen::on(stage);
+  screen.open(CSV);
+  screen.settle();
+  let more = format!("project-{PHOTO_SORTER}-show-more");
+  while screen.is_there(&more) {
+    screen.scroll("sidebar", 100_000.0);
+    screen.click(&more);
+    screen.settle();
+  }
+  screen.scroll("sidebar", -100_000.0);
+  screen.leave();
+  screen
+}
+
+type Does<'d> = &'d dyn Fn(&Stage, &mut Screen);
+
+fn costs(sizes: [Size; 2], before: Does, does: Does) -> [Cost; 2] {
+  sizes.map(|size| {
+    let stage = Stage::with(world(size));
+    let mut screen = opened(&stage);
+    before(&stage, &mut screen);
+    screen.cost(|screen| does(&stage, screen))
+  })
+}
+
+#[track_caller]
+fn both<const N: usize>(costs: [Cost; 2], renders: [(&'static str, usize); N], most_passes: usize, most_laid_out: u32) {
+  for cost in costs {
+    assert_eq!(cost.renders, renders.into());
+    at_most(&cost, most_passes, most_laid_out);
+  }
+}
+
+#[track_caller]
+fn at_most(cost: &Cost, passes: usize, laid_out: u32) {
+  assert!(cost.passes <= passes && cost.nodes_laid_out <= laid_out, "{cost:?}");
+}
+
+#[track_caller]
+fn the_same([some, many]: [Cost; 2]) -> Cost {
+  assert_eq!(
+    (some.renders, some.nodes_laid_out, some.nodes_in_tree),
+    (many.renders.clone(), many.nodes_laid_out, many.nodes_in_tree)
+  );
+  many
+}
+
+fn nothing(_: &Stage, _: &mut Screen) {}
+
+fn press_step(screen: &mut Screen, says: &str) {
+  let steps = screen.ids("step-").into_iter();
+  let step = steps.filter(|id| screen.text(id).contains(says)).last();
+  let step = step.unwrap_or_else(|| panic!("no step says {says}: {}", screen.outline()));
+  screen.click(&step);
+}
+
+#[test]
+fn quick_a_letter_renders_nothing() {
+  let begins = |_: &Stage, screen: &mut Screen| {
+    screen.click("message-text");
+    screen.write("a");
+  };
+  let writes = |_: &Stage, screen: &mut Screen| screen.write("b");
+  both(costs([FEW, MANY], &begins, &writes), [], 2, 8);
+}
+
+#[test]
+fn quick_200_chats_are_no_more_to_go_through_than_fit_into_the_sidebar() {
+  let sizes = [Size { chats: 0, ..MANY }, MANY];
+  let moves = |_: &Stage, screen: &mut Screen| screen.hover("message-text");
+  let [none, many] = costs(sizes, &nothing, &moves).map(|cost| cost.nodes_in_tree);
+  // 21 rows of 16.
+  assert!(none > 0 && many <= none + 340, "{none} without them, {many} with them");
+}
+
+#[test]
+fn quick_a_piece_of_a_reply_renders_that_reply() {
+  let writes = |stage: &Stage, _: &mut Screen| stage.chat(CSV, |chat| chat.text(" and goes on"));
+  // lurq renders a `Markdown` twice for each new text.
+  let renders = [("LineRow", 1), ("ReplyText", 1), ("Markdown", 2)];
+  both(costs([FEW, MANY], &nothing, &writes), renders, 5, 12);
+}
+
+#[test]
+fn quick_a_piece_that_nobody_sees_draws_nothing() {
+  let costs = costs([MORE_THAN_IN_VIEW, MANY], &nothing, &|stage, _| {
+    stage.chat(CSV, |chat| chat.as_helper(1, |chat| chat.text("I look at it.")));
+    stage.chat(PARSER, |chat| chat.text("The summer timetable is a table."));
+  });
+  both(costs, [], 0, 0);
+}
+
+#[test]
+fn quick_a_command_that_prints_renders_its_step() {
+  let prints = |stage: &Stage, screen: &mut Screen| {
+    stage.chat(CSV, |chat| chat.prints(TESTS, "running 3 tests\n"));
+    screen.settle();
+  };
+  let opens = |stage: &Stage, screen: &mut Screen| {
+    press_step(screen, "cargo test");
+    // After a press the list renders once more by itself.
+    prints(stage, screen);
+  };
+  let renders = [
+    ("LineRow", 1),
+    ("StepLine", 1),
+    ("Printing", 1),
+    ("OutputView", 2),
+    ("Lines", 1),
+    ("VirtualizedMountList", 3),
+  ];
+  both(costs([FEW, MANY], &opens, &prints), renders, 6, 60);
+}
+
+#[test]
+fn quick_a_step_that_opens_renders_no_more_in_a_long_chat() {
+  let opens = |_: &Stage, screen: &mut Screen| press_step(screen, "server tool");
+  let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens));
+  at_most(&cost, 10, 220);
+  // Its own and those that are built beside the view from then on.
+  assert!(cost.renders["LineRow"] <= 10, "{cost:?}");
+  assert_eq!(cost.renders["Lines"], 1, "{cost:?}");
+}
+
+#[test]
+fn quick_another_chat_renders_no_more_if_it_is_long() {
+  let leaves = |_: &Stage, screen: &mut Screen| screen.open(ROUTES);
+  let opens = |_: &Stage, screen: &mut Screen| screen.open(CSV);
+  let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &leaves, &opens));
+  at_most(&cost, 5, 770);
+  assert_eq!(cost.renders["ListedChat"], 2, "{cost:?}");
+  assert!(cost.renders["LineRow"] <= 38, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 320, "{cost:?}");
+}
+
+#[test]
+fn quick_scrolling_renders_no_more_in_a_long_chat() {
+  let scrolls = |_: &Stage, screen: &mut Screen| (0..20).for_each(|_| screen.scroll("lines", -300.0));
+  let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &nothing, &scrolls));
+  at_most(&cost, 25, 2_800);
+  // Each time the pointer comes from one reply to another, and the rows under both of them change.
+  assert!(cost.renders["LineRow"] <= 64, "{cost:?}");
+}
+
+#[test]
+fn quick_scrolling_the_sidebar_renders_the_rows_that_come() {
+  let scrolls = |_: &Stage, screen: &mut Screen| (0..20).for_each(|_| screen.scroll("sidebar", 100.0));
+  let cost = the_same(costs([Size { chats: 100, ..MANY }, MANY], &nothing, &scrolls));
+  at_most(&cost, 25, 1_600);
+  // 2,000 are 63 rows, and it goes on four rows at a time.
+  assert!(cost.renders["ListedChat"] <= 64, "{cost:?}");
+  assert!(cost.renders["ChatsOfProject"] <= 20, "{cost:?}");
+}
+
+#[test]
+fn quick_the_pointer_over_the_sidebar_renders_nothing() {
+  let rests = |_: &Stage, screen: &mut Screen| screen.hover(&format!("chat-{PARSER}"));
+  let moves = |_: &Stage, screen: &mut Screen| {
+    screen.hover(&format!("chat-{ROUTES}"));
+    screen.hover(&format!("project-{PHOTO_SORTER}"));
+  };
+  both(costs([FEW, MANY], &rests, &moves), [], 8, 8);
+}
+
+#[test]
+fn quick_a_second_renders_what_counts_it() {
+  let waits = |_: &Stage, screen: &mut Screen| screen.wait(SECOND);
+  for cost in costs([FEW, MANY], &nothing, &waits) {
+    // On a busy computer not all that count hear of the second in time for the same frame.
+    assert!(cost.renders.keys().eq(&["Counting"]), "{cost:?}");
+    assert!(cost.renders["Counting"] <= 5, "{cost:?}");
+    at_most(&cost, 5, 190);
+  }
+}
+
+#[test]
+fn quick_a_search_among_300_models_renders_the_menu() {
+  let opens = |_: &Stage, screen: &mut Screen| {
+    screen.click("agent");
+    // Over the menu the pointer would take the keys to its own line.
+    screen.leave();
+    screen.write("m");
+    screen.settle();
+    assert_eq!(screen.ids("found-").len(), 100);
+  };
+  let writes = |_: &Stage, screen: &mut Screen| {
+    screen.write("o");
+    assert_eq!(screen.ids("found-").len(), 100);
+  };
+  // Kinds of components, not how many render: the last three do in each of the 50 lines.
+  let renders = ["Offers", "Floats", "TooltipHost", "Drawn", "HearsFirst"].map(|name| (name, 1));
+  both(costs([FEW, MANY], &opens, &writes), renders, 2, 1_775);
+}
+
+#[test]
+fn quick_a_new_chat_in_the_sidebar_renders_its_own_row() {
+  let begins = |stage: &Stage, _: &mut Screen| {
+    stage.change(|world| {
+      let mut chat = Conversation::new(90, FERRY_TIMES, "Something new", scene::now());
+      chat.said("Do it");
+      chat.begins(&scene::claude());
+      world.chats.push(chat);
+    });
+  };
+  let renders = [
+    ("ChatsOfProject", 1),
+    ("ListedChat", 1),
+    ("SidebarRow", 1),
+    ("TooltipHost", 2),
+    ("Drawn", 1),
+  ];
+  both(costs([FEW, MANY], &nothing, &begins), renders, 5, 70);
+}
+
+fn all_ends(stage: &Stage, screen: &mut Screen) {
+  stage.chat(CSV, |chat| {
+    chat.is_over(SERVER, 0);
+    chat.is_over(TESTS, 0);
+    chat.ends(Ended::Done);
+  });
+  stage.chat(PARSER, |chat| chat.ends(Ended::Done));
+  screen.settle();
+  // Until then Send is dimmed.
+  screen.wait(DOUBLE);
+}
+
+#[test]
+fn quick_a_minute_renders_the_chats_whose_age_changes() {
+  let stage = Stage::with(world(MANY));
+  let mut screen = opened(&stage);
+  all_ends(&stage, &mut screen);
+  let rows = |screen: &Screen| {
+    let rows = screen.ids("chat-").into_iter().filter(|id| !id.contains("-more"));
+    rows.map(|id| screen.text(&id)).collect::<Vec<_>>()
+  };
+  let times = |screen: &Screen| {
+    let times = screen.ids("under-").into_iter().filter(|id| id.ends_with("-when"));
+    times.map(|id| screen.text(&id)).collect::<Vec<_>>()
+  };
+  let times_before = times(&screen);
+  let before = rows(&screen);
+  let cost = screen.cost(|screen| screen.wait(MINUTE));
+  let after = rows(&screen);
+  let changed = before.iter().zip(&after).filter(|(before, after)| before != after);
+  let changed = changed.count();
+  assert!(
+    before.len() > 20 && (1..10).contains(&changed),
+    "{changed} of {after:?}"
+  );
+  let passed = times_before
+    .iter()
+    .zip(times(&screen))
+    .filter(|(before, after)| *before != after);
+  let passed = passed.count();
+  assert!(passed > 0, "{times_before:?}");
+  let renders = [
+    ("ListedChat", changed),
+    ("SidebarRow", changed),
+    ("TooltipHost", changed + passed),
+    ("When", passed),
+  ];
+  assert_eq!(cost.renders, renders.into());
+  at_most(&cost, 5, 70);
+}
+
+#[test]
+fn quick_a_ring_turns_without_a_render_and_at_rest_nothing_is_drawn() {
+  let stage = Stage::with(world(MANY));
+  let mut screen = opened(&stage);
+  screen.hold_still();
+  let mut drawn = 0;
+  let cost = screen.cost(|screen| drawn = screen.draws_in(SECOND));
+  assert!(cost.renders.keys().eq(&["Counting"]), "{cost:?}");
+  assert!(cost.renders["Counting"] <= 5 && cost.nodes_laid_out <= 260, "{cost:?}");
+  assert!((20..=63).contains(&drawn), "{drawn}");
+  all_ends(&stage, &mut screen);
+  screen.rest();
+  assert_eq!(screen.draws_in(SECOND), 0);
+}
+
+#[test]
+fn quick_a_menu_renders_alone() {
+  let opens = |_: &Stage, screen: &mut Screen| screen.click("under-box-mode");
+  let renders = [
+    ("ModeMenu", 1),
+    ("Floats", 1),
+    ("GoesBackWhenClosed", 1),
+    ("Line", 1),
+    ("HearsFirst", 1),
+    ("Begins", 1),
+    ("TooltipHost", 1),
+  ];
+  both(costs([FEW, MANY], &nothing, &opens), renders, 8, 170);
+  let closes = |_: &Stage, screen: &mut Screen| screen.key("Esc");
+  let renders = [("ModeMenu", 1), ("Floats", 1), ("Line", 1), ("TooltipHost", 2)];
+  both(costs([FEW, MANY], &opens, &closes), renders, 6, 18);
+}
+
+#[test]
+fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
+  let opens = |_: &Stage, screen: &mut Screen| screen.desk.side.open(Pane::Helpers { helper: Some(1) });
+  let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens));
+  at_most(&cost, 5, 490);
+  // `StepLine` is there twice, in the app and in `ui`.
+  assert_eq!(cost.renders["StepLine"], 2, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 90, "{cost:?}");
+
+  let opens = |_: &Stage, screen: &mut Screen| screen.click("title-bar-changes");
+  for cost in costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens) {
+    let of_the_chat = ["Transcript", "Lines", "LineRow", "StepLine", "MessageBox"];
+    let rendered = of_the_chat.into_iter().find(|name| cost.renders.contains_key(name));
+    assert_eq!(rendered, None, "{cost:?}");
+    at_most(&cost, 8, 550);
+  }
+}
+
+#[test]
+fn quick_a_narrower_window_renders_only_what_the_room_changes() {
+  let a_little = |_: &Stage, screen: &mut Screen| screen.resize(SIZE.0 - 10, SIZE.1);
+  let renders = ["Frame", "Front", "Holds", "Keep", "Measure", "ButtonsOfWindow"].map(|name| (name, 1));
+  both(costs([FEW, MANY], &nothing, &a_little), renders, 2, 190);
+
+  let much = |_: &Stage, screen: &mut Screen| {
+    screen.resize(1000, SIZE.1);
+    screen.settle();
+    assert!(!screen.is_there("place-of-details"));
+  };
+  let [few, many] = costs([FEW, MANY], &nothing, &much);
+  assert_eq!(few.renders, many.renders);
+  assert!(many.renders.values().sum::<usize>() <= 30, "{many:?}");
+  at_most(&many, 5, 320);
+}
+
+#[test]
+fn quick_the_limits_of_an_account_draw_nothing() {
+  let come = |stage: &Stage, _: &mut Screen| {
+    stage.change(|world| {
+      world.limits.push(Limit {
+        account: CLAUDE.to_owned(),
+        model: None,
+        ran_as: Vec::new(),
+        until: Some(scene::now() + 5 * HOUR),
+      });
+    });
+  };
+  both(costs([FEW, MANY], &nothing, &come), [], 0, 0);
+}

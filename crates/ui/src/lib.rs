@@ -39,5 +39,6 @@ pub mod step;
 pub mod theme;
 pub mod title_bar;
 pub mod under_box;
+pub mod under_message;
 pub mod window;
 pub mod words;

@@ -295,15 +295,11 @@ fn parts_your_message_shows_twelve_of_more_than_twenty_lines() {
   screen.key("Ctrl+C");
   let copied = screen.copied().expect("something is copied");
   assert!(copied.starts_with(&whole), "{copied}");
-  screen.click("message-copy");
-  assert_eq!(screen.copied(), Some(whole.clone()));
 
   assert_eq!(screen.text("message-more").trim(), "Show more");
   screen.click("message-more");
   assert_eq!(high(&mut screen), 21.0 * line + AROUND_A_MESSAGE + BELOW_A_LONG_ONE);
   assert_eq!(screen.focus().as_deref(), Some("message-more"));
-  screen.click("message-copy");
-  assert_eq!(screen.copied(), Some(whole));
   assert_eq!(screen.text("message-more").trim(), "Show less");
   screen.click("message-more");
   assert_eq!(high(&mut screen), folded);

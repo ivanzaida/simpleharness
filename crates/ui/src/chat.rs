@@ -16,10 +16,8 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::visible::written_out;
 
 use crate::controls::{focus, icon_button, tip};
-use crate::copy::copy;
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
-use crate::reply::block::BUTTON_EDGE_TO_SYMBOL;
 use crate::rows::{changed, cut};
 use crate::sent::folds;
 use crate::signals::set;
@@ -200,11 +198,8 @@ impl Component for YourMessage {
       Row::new()
         .width(ALL)
         .padding_left(Space::Sm)
-        .padding_right(Space::Md.px() - BUTTON_EDGE_TO_SYMBOL)
         .padding_top(Space::Xs)
-        .justify(Justify::SpaceBetween)
         .child(more)
-        .child(copy(&format!("{id}-copy"), text.clone()))
     });
     let bubble = bubble
       .flex_shrink(1.0)
