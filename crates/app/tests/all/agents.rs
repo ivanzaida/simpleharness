@@ -367,6 +367,60 @@ fn agents_that_are_not_installed_have_no_accounts_but_a_way_to_get_them() {
 }
 
 #[test]
+fn agents_that_are_not_installed_get_no_account_until_they_are() {
+  let stage = Stage::drawn();
+  stage.change(|world| {
+    for account in [PERSONAL, CLAUDE] {
+      stands(world, account, Err(not_installed()));
+    }
+  });
+  let mut screen = on(&stage);
+  let claude = says(&mut screen, "agent-Claude Code");
+  assert!(claude.contains("Not installed") && screen.is_there("how-to-install-agent-Claude Code"));
+
+  screen.click("agents-add");
+  screen.settle();
+  assert_eq!(
+    screen.text("account-agent-label"),
+    "Codex",
+    "the first that is installed"
+  );
+  screen.click("account-agent");
+  screen.settle();
+  let (claude, codex) = ("add-to-Claude Code", "add-to-Codex");
+  let says_beside = |screen: &mut Screen, id: &str| screen.said(id, "a11y_description");
+  assert_eq!(says_beside(&mut screen, claude).as_deref(), Some("Not installed"));
+  assert_eq!(says_beside(&mut screen, codex), None);
+  screen.picture("add-account-not-installed");
+  screen.click(claude);
+  screen.settle();
+  assert_eq!(screen.text("account-agent-label"), "Codex");
+  screen.key("Esc");
+  screen.key("Esc");
+  screen.settle();
+  assert!(!screen.is_there("add-account"));
+
+  stage.change(|world| {
+    for account in [PERSONAL, CLAUDE] {
+      stands(world, account, Ok(works(None, Some("Max"))));
+    }
+  });
+  screen.wait(DOUBLE);
+  screen.desk.places.go(Place::NewChat { project: None });
+  screen.settle();
+  screen.desk.dialogs.open(Dialog::AddAccount { agent: None });
+  screen.settle();
+  assert_eq!(
+    screen.text("account-agent-label"),
+    "Claude Code",
+    "it is looked for each time"
+  );
+  screen.click("account-agent");
+  screen.settle();
+  assert_eq!(says_beside(&mut screen, claude), None);
+}
+
+#[test]
 fn agents_that_were_installed_show_what_has_answered_while_a_slow_account_is_asked() {
   let stage = Stage::drawn();
   stage.change(|world| {
