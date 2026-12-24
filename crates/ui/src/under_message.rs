@@ -27,8 +27,7 @@ pub const HIGH: f32 = height::PANE_BUTTON;
 /// holds the row begins there.
 pub const LEFT_OF_WORDS: f32 = BUTTON_EDGE_TO_SYMBOL;
 
-/// As long as a menu takes to open.
-const FADES: Duration = Duration::from_millis(160);
+const AS_A_MENU_OPENS: Duration = Duration::from_millis(160);
 
 const MINUTE: u64 = 60_000;
 const HOUR: u64 = 60 * MINUTE;
@@ -119,7 +118,7 @@ impl From<UnderMessage> for Element {
       .interaction_group(true)
       .opacity(if is_shown { 1.0 } else { 0.0 })
       .within_style(Style::new().opacity(1.0))
-      .transition(Transition::opacity().duration(FADES));
+      .transition(Transition::opacity().duration(AS_A_MENU_OPENS));
     let row = match under {
       Under::YourMessage => {
         let right = if has_acts { Space::Xs.px() } else { 0.0 };
