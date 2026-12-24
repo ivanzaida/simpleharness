@@ -359,7 +359,7 @@ how they are used in `examples/` and `tests/`.
 | 54 | 1 | Saved before the runner goes | saved-end | merged |
 | 55 | 1 | Tests that do not mind a busy computer | steady-tests | merged |
 | 56 | 4 | What the reviews have left | last-faults | merged |
-| 57 | 4 | What the first try has found: new chats, sidebar, sentences | tried-chats | planned |
+| 57 | 4 | What the first try has found: new chats, sidebar, sentences | tried-chats | merged |
 | 58 | 4 | What the first try has found: the settings | tried-settings | merged |
 | 59 | 4 | What the first try has found: the chat | tried-talk | planned |
 | 60 | 5 | What is left of the small points | small-points | planned |
