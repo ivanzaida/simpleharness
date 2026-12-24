@@ -186,7 +186,7 @@ async fn room_says_which_argument_of_a_tool_is_wrong() {
   let room = office.room(Mode::Autopilot).await;
   let play = async |stage: Stage| {
     let tools = stage.turn.tools.definitions();
-    assert_eq!(tools.len(), 21);
+    assert_eq!(tools.len(), 22);
     for tool in tools {
       let unknown = stage.uses(&tool.name, json!({"made_up": 1})).await;
       refused(unknown, "The arguments are wrong: unknown field `made_up`, ");
@@ -271,7 +271,7 @@ impl<F: Fn() -> ClaudeCode + Send + Sync + 'static> Agents for Real<F> {
 
 /// In the words of others a tool can stand without what it needs in front.
 fn have_whole_names(told: &str, tools: &[ToolDefinition]) {
-  assert_eq!(tools.len(), 21);
+  assert_eq!(tools.len(), 22);
   let named_whole = "`mcp__harness__read_file`, not `read_file`";
   // What is found on demand is not in Claude Code's own list, so nothing stands in front of it, and our door would not
   // know it by a whole name.

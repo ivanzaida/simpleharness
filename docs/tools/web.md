@@ -159,8 +159,10 @@ and for both tools.
 
 - An address of this computer, `localhost` or `127.0.0.1`, does not ask in "Workspace write", for it is mostly what the agent builds. In
   "Workspace read" it does.
-- If a page leads to another site, by a link, a form or by itself, that is asked too. What a page only loads from elsewhere is not. If it
-  happens while no script runs, it is stopped, and the next answer says so.
+- If a page leads to another site, by a link, a form or by itself, that is asked too. If it happens while no script runs, it is stopped,
+  and the next answer says so.
+- What a page only loads from elsewhere is not asked. So once a page of this computer is open, its scripts, and what the agent runs in it,
+  can also send something out into the web without a question.
 - A page from the web that leads to this computer asks in "Workspace write" too, and it cannot send a form there.
 - A yes holds for the script, and after it for as long as the page stays at that site. After a no the script gets an error that says so, and
   the same site is not asked about again in it.

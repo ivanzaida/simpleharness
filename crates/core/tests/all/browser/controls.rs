@@ -216,7 +216,7 @@ async fn live_browser_presses_only_what_was_meant() {
   let chat = Chat::new(Mode::Write);
   let code = goto(&site, "/")
     + "await page.click('#save'); show(await page.evaluate(() => log.join()));
-       await page.click('#goes', { timeout: 500 }).catch((error) => show(error.message));
+       await page.click('#goes', { timeout: 3000 }).catch((error) => show(error.message));
        show(await page.evaluate(() => log.join()));";
   let answer = chat.shows(&code).await;
   let shown = shown(&answer);
@@ -225,6 +225,30 @@ async fn live_browser_presses_only_what_was_meant() {
     "{shown}"
   );
   assert!(shown.ends_with("\n\nsave"), "{shown}");
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn live_browser_goes_on_after_a_press_that_opens_something_of_the_browser_itself() {
+  let page = "<title>Lists</title><select id=list><option>Red<option>Blue</select><input type=color id=colour>
+    <input type=file id=file><button onclick='print()'>Print</button>
+    <button onclick=\"said.textContent = 'pressed'\">Go</button><p id=said></p>";
+  let site = Site::of(&[("/", page)]).await;
+  let chat = Chat::new(Mode::Write);
+  for opens in ["#list", "#colour", "#file", "text=Print"] {
+    let code = goto(&site, "/")
+      + &format!("await page.click('{opens}'); await page.click('text=Go'); show(await page.look('#said'));");
+    let answer = chat.shows(&code).await;
+    assert_eq!(shown(&answer), "pressed", "{opens}");
+    let told = answer.contains("The page wanted to have a file chosen in a dialog.");
+    assert_eq!(told, opens == "#file", "{opens}: {answer}");
+  }
+  let option = chat.fails("await page.click('text=Blue');").await;
+  assert!(option.contains("is chosen with `page.selectOption`."), "{option}");
+  assert!(
+    option.contains("select called \"list\" = \"Red\", of \"Red\", \"Blue\""),
+    "{option}"
+  );
 }
 
 #[tokio::test]

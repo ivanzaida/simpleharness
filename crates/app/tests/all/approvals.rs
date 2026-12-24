@@ -503,12 +503,10 @@ fn approvals_show_the_script_that_opens_a_site() {
   screen.picture("approval-browser");
   screen.click("approval-offers");
   screen.awaits_id("approval-offer-0");
-  assert!(screen.text("approval-offer-0").contains("ferries.example"));
-  screen.key("Escape");
+  assert_eq!(screen.text("approval-offer-0"), "Allow this site in this chat");
+  screen.click("approval-offer-0");
   screen.settle();
-  screen.click("approval-allow");
-  screen.settle();
-  assert_eq!(answers(&stage), [(number, ONCE)]);
+  assert_eq!(answers(&stage), [(number, Decision::Allow { offer: Some(0) })]);
 }
 
 #[test]

@@ -427,7 +427,7 @@ impl Tab {
       let mut seen = view.seen.subscribe();
       let now = {
         let seen = seen.borrow_and_update();
-        (seen.address.clone(), seen.shown)
+        (seen.address.clone(), seen.documents_shown)
       };
       if at.as_ref() != Some(&now) {
         return Ok(now);
@@ -494,7 +494,7 @@ impl Tab {
       }
       Picture::Page => Some(self.inside("size()").await?),
       Picture::Of(target) => {
-        let frame = format!("frame({})", self.meant(target));
+        let frame = format!("placeOnPage({})", self.meant(target));
         Some(self.patiently(host, Self::until(host, None), &frame).await?)
       }
     };

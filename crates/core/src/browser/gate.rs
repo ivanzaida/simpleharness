@@ -245,7 +245,6 @@ impl Gate {
     self.rules.failures().clear();
   }
 
-  /// What was loaded so far no longer counts.
   pub fn begin_anew(&self) {
     self.rules.loaded.store(0, Ordering::Relaxed);
   }
