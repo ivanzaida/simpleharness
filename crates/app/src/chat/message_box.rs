@@ -48,6 +48,7 @@ impl Component for MessageBox {
       Arc::new(move |ctx: &mut Ctx| who_answers(ctx, &desk, &chat))
     };
     let on_press = {
+      let words = Words::of(ctx);
       let attaching = Attaching {
         desk: desk.clone(),
         chat: chat.clone(),
@@ -55,7 +56,7 @@ impl Component for MessageBox {
       Arc::new(move |press| match press {
         Press::Send => sent::send(&attaching.desk, &attaching.chat),
         Press::Stop | Press::TakeBack => sent::stop(&attaching.chat),
-        Press::Attach => attaching.chosen(),
+        Press::Attach => attaching.chosen(&words),
         Press::Pasted(picture) => attaching.pasted(picture),
         Press::Files(files) => attaching.files(files),
       })

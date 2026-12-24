@@ -414,7 +414,7 @@ fn servers() -> Shown {
             "Postgres",
             Failed {
               why: Some(
-                "`npx` could not be started: the network is not reachable, and the package is not on this computer."
+                "npx could not be started: the network is not reachable, and the package is not on this computer."
                   .into(),
               ),
             },

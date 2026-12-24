@@ -84,7 +84,7 @@ impl Sending {
         if !was_refused || !self.takes_back(&known) {
           self.shows_it(&known);
         }
-        set(&chat.refused, no.map(No::refusal));
+        set(&chat.refused, no.map(|no| no.refusal().into()));
       }
     }
     // Whoever stops it from here on stops the turn.
@@ -224,7 +224,7 @@ pub fn stop(chat: &OpenChat) {
   let (stopped, chat) = (asking(&known, Ask::Stop(id)), chat.clone());
   known.spawn(async move {
     if let Err(no) = stopped.await {
-      chat.refused.set(Some(no.refusal()));
+      chat.refused.set(Some(no.refusal().into()));
     }
   });
 }
@@ -260,7 +260,7 @@ pub fn try_again(chat: &OpenChat) {
     lock(&chat.keeping).is_tried_again = false;
     match (tried, window.upgrade().map(Known)) {
       (Ok(_), Some(known)) => remembered::uses(&known, with),
-      (Err(Some(no)), _) => chat.refused.set(Some(no.refusal())),
+      (Err(Some(no)), _) => chat.refused.set(Some(no.refusal().into())),
       _ => {}
     }
   });

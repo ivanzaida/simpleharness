@@ -53,7 +53,7 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
     until(&chat.sending, |is_sending| !is_sending).await;
     let kind = chat
       .refused
-      .with_untracked(|refusal| Some(refusal.as_ref()?.kind.clone()));
+      .with_untracked(|refused| Some(refused.as_ref()?.refusal.kind.clone()));
     if let Some(FailureKind::Picture(at)) = kind {
       let refused = pictures.get(at).map(|picture| picture.image.bytes.clone());
       chat.own(Key::Entry(0)).set(RefusedPicture(refused));
