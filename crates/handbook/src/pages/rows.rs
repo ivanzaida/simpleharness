@@ -218,20 +218,28 @@ fn cards() -> Shown {
 
 #[derive(Clone, PartialEq)]
 struct Project {
-  name: &'static str,
+  folder: &'static str,
   mark: Option<Mark>,
   is_folded: bool,
 }
 
 fn projects() -> Shown {
-  let project = |name, mark, is_folded| {
-    let project = Project { name, mark, is_folded };
+  let project = |folder, mark, is_folded| {
+    let project = Project {
+      folder,
+      mark,
+      is_folded,
+    };
     keeps(project, |ctx, kept| {
       let folds = kept.clone();
-      let Project { name, mark, is_folded } = kept.get();
+      let Project {
+        folder,
+        mark,
+        is_folded,
+      } = kept.get();
       ProjectRow {
-        id: name.into(),
-        name: name.to_owned(),
+        id: folder.into(),
+        folder: folder.to_owned(),
         folded: is_folded.then_some((2, mark)),
         buttons: vec![
           button("ellipsis", "More").mount(ctx),
@@ -244,17 +252,17 @@ fn projects() -> Shown {
   };
   component("rows::ProjectRow")
     .on(Shade::Frame)
-    .within(SIDEBAR, "Open", project("ferry-times", None, false))
-    .within(SIDEBAR, "Folded", project("photo-sorter", None, true))
+    .within(SIDEBAR, "Open", project(r"E:\code\ferry-times", None, false))
+    .within(SIDEBAR, "Folded", project(r"E:\code\photo-sorter", None, true))
     .within(
       SIDEBAR,
       "A long name",
-      project("timetables-of-the-harbour-office", None, false),
+      project(r"E:\code\timetables-of-the-harbour-office", None, false),
     )
     .within(
       SIDEBAR,
       "Folded, with a chat that is done",
-      project("notes-site", Some(Mark::New), true),
+      project(r"E:\code\notes-site", Some(Mark::New), true),
     )
 }
 
