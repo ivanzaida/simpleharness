@@ -207,7 +207,7 @@ impl Component for Middle {
       .ref_element(layout.page().clone())
       .on_mouse_down(move |event: MouseEvent| {
         if event.button != MouseButton::Middle {
-          pressed.is_pressed();
+          pressed.is_pressed((event.x, event.y));
         }
       })
       .on_click(move |event: MouseEvent| {
@@ -286,9 +286,11 @@ fn mount_sidebar(ctx: &mut Ctx, view: View, is_off: bool, is_shown: bool) -> Opt
 }
 
 fn mount_details(ctx: &mut Ctx, chat: &OpenChat, view: View, is_off: bool, is_shown: bool) -> Option<Element> {
-  if view != View::Chat {
+  let is_kept_for_later = view == View::Settings && chat.number.get().is_some();
+  if view != View::Chat && !is_kept_for_later {
     return None;
   }
+  let is_shown = is_shown && view == View::Chat;
   let key = format!("details-{}", chat.identity);
   let details = ctx.mount_keyed_offstage::<Details>(&key, DetailsProps { chat: chat.clone() }, is_shown);
   is_shown.then(|| dimmed(details, is_off).into())
