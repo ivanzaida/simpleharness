@@ -43,6 +43,13 @@ macro_rules! of_each_page {
         super::has_pictures(stringify!($page));
       })*
     }
+
+    mod handbook_pages_show_what_can_be_pressed {
+      $(#[test]
+      fn $page() {
+        crate::cursors::show_what_can_be_pressed(stringify!($page));
+      })*
+    }
   };
 }
 
@@ -156,7 +163,7 @@ fn handbook_cuts_no_shadow_of_a_component() {
   assert_eq!(whole_and_cut_shadows(&screen), (12, Vec::new()));
 }
 
-fn as_high_as_its_page(screen: &mut Screen, width: u32) {
+pub fn as_high_as_its_page(screen: &mut Screen, width: u32) {
   // A long question takes half of the window, so its page grows with it.
   for _ in 0..2 {
     let list = screen.bounds("list").height;
