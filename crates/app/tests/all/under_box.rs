@@ -1,4 +1,3 @@
-use simpleharness_ui::presses::DOUBLE;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,6 +19,7 @@ use simpleharness_link::told::Told;
 use simpleharness_link::turn::Step;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::message_box::{MessageBox, State, agent_picker};
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::theme::Space;
 
 use crate::support::conversation::who;
@@ -295,6 +295,37 @@ fn under_box_lists_projects_with_their_folders() {
     (menu.x, menu.y, menu.width),
     (button.x - 8.0, button.y + button.height + 4.0, 280.0)
   );
+}
+
+#[test]
+fn under_box_takes_the_next_project_while_the_tip_of_the_last_one_shows() {
+  let stage = Stage::drawn();
+  let folder = |at: usize| format!(r"D:\of-the-harbour-office-with-all-winters\timetables\number-{at}");
+  stage.change(|world| {
+    for (at, project) in world.settings.projects.iter_mut().enumerate() {
+      project.folder = folder(at);
+    }
+  });
+  for size in [NEW, (420, 600)] {
+    let mut screen = page(&stage, size);
+    for (from, to) in [(0, 1), (1, 2), (2, 1), (1, 0)] {
+      screen.click("under-box-project");
+      screen.leave();
+      screen.wait(REST);
+      let line = screen.bounds(&format!("choose-project-{}", folder(from)));
+      screen.hover_at(line.x + 140.0, line.center().1);
+      screen.wait(REST);
+      let said = screen.texts().matches("with-all-winters").count();
+      assert!(said > 3, "{from} says nothing");
+      screen.click(&format!("choose-project-{}", folder(to)));
+      screen.settle();
+      assert_eq!(
+        screen.desk.places.now().get_untracked(),
+        project(&folder(to)),
+        "{size:?}: after {from}"
+      );
+    }
+  }
 }
 
 #[test]
@@ -635,17 +666,127 @@ fn under_box_turns_a_switch_back_that_the_runner_refuses() {
   assert_eq!(refused(&screen), None);
 }
 
+fn is_reconnect(ask: &Ask) -> bool {
+  matches!(ask, Ask::Reconnect(_))
+}
+
+fn reconnected(stage: &Stage) -> usize {
+  stage.asked(|ask| is_reconnect(ask).then_some(())).len()
+}
+
 #[test]
-fn under_box_says_which_server_cannot_be_connected() {
+fn under_box_connects_a_server_anew_and_leaves_its_switch() {
   let stage = Stage::drawn();
   let mut screen = begun(&stage);
   screen.click("under-box-tools");
   stage.change(|world| world.server("Postgres", failed()));
   screen.settle();
-  assert_eq!(says(&screen, "switch-server-Postgres"), "P Postgres Can’t connect");
-  screen.click("switch-server-Postgres");
+  let (line, figma) = ("switch-server-Postgres", "switch-server-Figma");
+  assert_eq!(says(&screen, line), "P Postgres Reconnect");
+  let ends = |screen: &mut Screen<'_>, id: &str| {
+    let words = screen.bounds(&format!("{id}-detail"));
+    words.x + words.width
+  };
+  assert_eq!(ends(&mut screen, line), ends(&mut screen, figma));
+  screen.leave();
+  screen.wait(REST);
+  screen.hover(line);
+  screen.wait(REST);
+  assert!(screen.shows("The connection was refused."));
+  screen.picture("under-box-reconnect");
+  screen.leave();
+
+  let held = stage.holds(is_reconnect);
+  screen.click(line);
+  screen.click(line);
   screen.settle();
-  assert_eq!(says(&screen, "switch-server-Postgres"), "P Postgres");
+  assert_eq!(reconnected(&stage), 1, "a double click is one press");
+  assert_eq!(
+    says(&screen, line),
+    "Postgres",
+    "the ring stands in place of its letter"
+  );
+  assert_eq!(switched(&stage), []);
+  assert!(is_checked(&mut screen, line));
+  held.go();
+  screen.settle();
+  let failed_again = ServerState::Failed {
+    why: Told::said("It ended at once."),
+    output: String::new(),
+    again: true,
+  };
+  stage.change(|world| world.server("Postgres", failed_again));
+  screen.settle();
+  assert_eq!(says(&screen, line), "P Postgres Reconnect");
+
+  screen.wait(DOUBLE);
+  stage.refuses(is_reconnect, REFUSED);
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(reconnected(&stage), 2);
+  assert_eq!(refused(&screen).as_deref(), Some(REFUSED));
+  assert_eq!(says(&screen, line), "P Postgres Reconnect");
+
+  stage.obeys();
+  press_the_switch(&mut screen, "Postgres");
+  assert_eq!(switched(&stage), [("Postgres".to_owned(), false)]);
+  assert_eq!(says(&screen, line), "P Postgres");
+  assert_eq!(reconnected(&stage), 2);
+}
+
+#[test]
+fn under_box_leaves_a_server_on_that_is_pressed_again_while_it_connects() {
+  let stage = Stage::drawn();
+  let mut screen = begun(&stage);
+  stage.change(|world| world.server("Postgres", failed()));
+  screen.settle();
+  screen.click("under-box-tools");
+  let line = "switch-server-Postgres";
+  while screen.focus().as_deref() != Some(line) {
+    screen.key("Down");
+  }
+  let held = stage.holds(is_reconnect);
+  screen.key("Enter");
+  screen.settle();
+  let presses_again = |screen: &mut Screen<'_>, when: &str| {
+    for with_enter in [true, false] {
+      screen.wait(DOUBLE);
+      match with_enter {
+        true => screen.key("Enter"),
+        false => screen.click(line),
+      }
+      screen.settle();
+      assert_eq!(switched(&stage), [], "{when}, with Enter: {with_enter}");
+      assert!(is_checked(screen, line));
+      assert_eq!(says(screen, line), "Postgres");
+    }
+  };
+  presses_again(&mut screen, "before the answer");
+  held.go();
+  screen.settle();
+  presses_again(&mut screen, "after the answer");
+  screen.wait(Duration::from_secs(2));
+  presses_again(&mut screen, "while it takes long");
+  screen.picture("under-box-reconnecting");
+  assert_eq!(reconnected(&stage), 1);
+
+  screen.key("Space");
+  screen.settle();
+  assert_eq!(switched(&stage), [("Postgres".to_owned(), false)]);
+  screen.wait(DOUBLE);
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(
+    switched(&stage).len(),
+    2,
+    "a server that is off is turned by its whole line"
+  );
+  stage.change(|world| world.connects("Postgres"));
+  screen.settle();
+  screen.wait(DOUBLE);
+  screen.click(line);
+  screen.settle();
+  assert_eq!(switched(&stage).len(), 3, "and so is one that works");
 }
 
 #[test]

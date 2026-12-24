@@ -1,16 +1,17 @@
 use std::sync::Arc;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, Placement};
-use lurq::components::{Row, Text, TextOverflow};
-use lurq::core::ElementRef;
+use lurq::app::ctx::{CollisionStrategy, Ctx, Placement};
+use lurq::components::{Column, Row, Text, TextOverflow};
+use lurq::core::{ElementRef, Signal};
 use lurq::layout::layout_kind::ShrinkLimit;
 use lurq::node::Element;
 use lurq::ui::{HoverCard, HoverCardPart, Length};
 
 use super::Entry;
-use crate::controls::{edge, tip};
+use crate::controls::{Beside, Outside, Room, edge, tip_beside};
 use crate::explained;
+use crate::signals::{Watching, set};
 use crate::theme::{Radius, Shade, Space, Type};
 
 pub(crate) const LEAST_OF_A_NAME: f32 = 80.0;
@@ -18,12 +19,15 @@ pub(crate) const LEAST_OF_A_NAME: f32 = 80.0;
 pub(crate) const MOST_IN_A_TIP: usize = 600;
 /// A path of 250 letters then takes three lines.
 const WIDEST_WHOLE: f32 = 480.0;
+/// With as much of a long command as is shown at once, and with all that is said of it.
+const HIGHEST_WHOLE: f32 = 400.0;
 
 pub fn cut(text: &str, of: Type) -> Cut {
   Cut {
     text: text.into(),
     of,
     shade: None,
+    cuts: TextOverflow::Elipsis,
     gives: Gives::Alone,
     tip: Tip::WhenCut,
   }
@@ -35,12 +39,13 @@ pub struct Cut {
   text: Arc<str>,
   of: Type,
   shade: Option<Shade>,
+  cuts: TextOverflow,
   gives: Gives,
   tip: Tip,
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Tip {
+pub(crate) enum Tip {
   WhenCut,
   Never,
 }
@@ -58,6 +63,11 @@ impl Cut {
     self
   }
 
+  pub(crate) fn keeps_its_end(mut self) -> Self {
+    self.cuts = TextOverflow::ElipsisStart;
+    self
+  }
+
   /// It gives way first, but not to nothing, or a long folder would take the room of the file's name.
   pub(crate) fn name(mut self) -> Self {
     self.gives = Gives::First;
@@ -69,7 +79,7 @@ impl Cut {
     self.color(Shade::Soft)
   }
 
-  pub(super) fn tip(mut self, tip: Tip) -> Self {
+  pub(crate) fn tip(mut self, tip: Tip) -> Self {
     self.tip = tip;
     self
   }
@@ -99,7 +109,7 @@ impl Component for Drawn {
     let mut text = Text::new(&cut.text)
       .variant(cut.of)
       .nowrap()
-      .text_overflow(TextOverflow::Elipsis)
+      .text_overflow(cut.cuts)
       .min_width(0.0)
       .flex_shrink(1.0)
       .ref_element(self.text.clone());
@@ -116,7 +126,7 @@ impl Component for Drawn {
       Gives::Second => row.shrink_order(1),
     };
     match cut.tip {
-      Tip::WhenCut => tip(&cut.text).when_cut(&self.text).mount(ctx, row),
+      Tip::WhenCut => tip_beside(ctx, &cut.text).when_cut(&self.text).mount(ctx, row),
       Tip::Never => row.into(),
     }
   }
@@ -150,13 +160,60 @@ impl Whole {
   }
 }
 
-struct Card;
+struct Card {
+  row: ElementRef,
+  beside: Option<Beside>,
+  outside: Signal<Outside>,
+  measures: Arc<dyn Fn() + Send + Sync>,
+  _watching: Watching,
+}
 
 impl Component for Card {
   type Props = Whole;
 
-  fn create(_: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    let (row, beside) = (ElementRef::new(), Beside::of(ctx));
+    let outside = Signal::new(Outside {
+      is_below: true,
+      away: 0.0,
+      room: 0.0,
+    });
+    let measures: Arc<dyn Fn() + Send + Sync> = {
+      let (row, beside, outside) = (row.clone(), beside.clone(), outside.clone());
+      Arc::new(move || {
+        if let Some(beside) = &beside {
+          set(&outside, beside.outside(row.bounds()));
+        }
+      })
+    };
+    let has_focus = row.focus_visible_within_signal();
+    ctx.on_effect({
+      let (measures, has_focus) = (measures.clone(), has_focus.clone());
+      move || {
+        if has_focus.get() {
+          measures();
+        }
+      }
+    });
+    let watching = Watching::default();
+    if let Some(beside) = &beside {
+      watching.watches_only([&row, &beside.frame()], {
+        let (row, measures) = (row.clone(), measures.clone());
+        // Each row of a list that is scrolled would render, though only this one can have its card.
+        move || {
+          if row.hovered() || has_focus.get_untracked() {
+            measures();
+          }
+        }
+      });
+    }
+    Self {
+      row,
+      beside,
+      outside,
+      measures,
+      _watching: watching,
+    }
   }
 
   /// A `tip` around a row does not stay: lurq puts it away for that of a text in the row, even if that one shows nothing
@@ -173,16 +230,41 @@ impl Component for Card {
     let over = said
       .as_ref()
       .map(|said| Text::new(said).variant(Type::Caption.wrapped()));
-    let card = HoverCard::new().label(&says).placement(Placement::BottomStart);
+    let card = HoverCard::new().label(&says);
+    let (card, widest, can_be_reached) = match self.beside.as_ref().map(Beside::room) {
+      Some(Room::Beside { widest }) => (card.placement(Placement::Right), widest, true),
+      Some(Room::Below) | None => {
+        let outside = self.outside.get();
+        let card = card
+          .placement(match outside.is_below {
+            true => Placement::BottomStart,
+            false => Placement::TopStart,
+          })
+          .offset(outside.away + Space::Sm.px())
+          .collision(CollisionStrategy::Clamp);
+        // Else one could not press what lies between them, or under a card that lurq had to move into the window.
+        let is_next_to_it = outside.away <= Space::Sm.px() && outside.room >= HIGHEST_WHOLE;
+        (card, WIDEST_WHOLE, is_next_to_it)
+      }
+    };
+    let measured = |card: Element| {
+      let measures = self.measures.clone();
+      Column::new()
+        .ref_element(self.row.clone())
+        .on_mouse_enter(move || measures())
+        .child(card)
+    };
     if explained::scrolls(&says) {
-      return card
+      let card = card
+        .pass_through(!can_be_reached)
         .style(HoverCardPart::Panel, |style| {
-          style.width(Length::Auto).max_width(WIDEST_WHOLE)
+          style.width(Length::Auto).max_width(widest)
         })
         .style(HoverCardPart::Text, |style| style.gap(Space::Md))
         .children(over)
         .child(explained::all(&id, &name, &says, is_code))
         .mount(ctx, row);
+      return measured(card);
     }
     // By itself a card takes all the width it may have, whatever is in it.
     let of = if is_code { Type::Code } else { Type::Caption };
@@ -191,8 +273,8 @@ impl Component for Card {
     let text = said.iter().fold(text, |text, said| {
       text.max(app.measure_text(said, &Type::Caption.style()).width)
     });
-    let width = (text.ceil() + 1.0 + 2.0 * Space::Sm.px()).min(WIDEST_WHOLE);
-    card
+    let width = (text.ceil() + 1.0 + 2.0 * Space::Sm.px()).min(widest);
+    let card = card
       .pass_through(true)
       .style(HoverCardPart::Panel, |style| {
         style
@@ -205,6 +287,7 @@ impl Component for Card {
       })
       .children(over)
       .child(Text::new(&says).variant(of.wrapped()))
-      .mount(ctx, row)
+      .mount(ctx, row);
+    measured(card)
   }
 }

@@ -53,6 +53,7 @@ pub enum State {
   #[default]
   Ready,
   CannotSend,
+  NoAccount,
   /// For a moment only, so the plus does not dim as with `CannotSend`.
   NotYet,
   AgentWorks,
@@ -62,6 +63,7 @@ pub enum State {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Press {
   Send,
+  SendWithoutAccount,
   Stop,
   TakeBack,
   Attach,
@@ -129,7 +131,7 @@ impl MessageBox {
   }
 
   fn can_attach(&self) -> bool {
-    !matches!(self.state, State::OnItsWay | State::CannotSend)
+    !matches!(self.state, State::OnItsWay | State::CannotSend | State::NoAccount)
   }
 }
 
@@ -351,8 +353,13 @@ impl Whole {
   }
 
   fn sends(&self, message: &MessageBox) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
-    let (keys, text, send) = (self.keys.clone(), message.text.clone(), message.on(Press::Send));
-    let (is_ready, has_pictures) = (message.state == State::Ready, !message.pictures.is_empty());
+    let (keys, text, has_pictures) = (self.keys.clone(), message.text.clone(), !message.pictures.is_empty());
+    let enters = match message.state {
+      State::Ready => Some(Press::Send),
+      State::NoAccount => Some(Press::SendWithoutAccount),
+      State::CannotSend | State::NotYet | State::AgentWorks | State::OnItsWay => None,
+    };
+    let enters = enters.map(|press| message.on(press));
     move |event: KeyboardEvent| {
       let is_plain = !(event.shift || event.ctrl || event.alt || event.meta);
       if event.key != "Enter" || !is_plain || !event.focus_within || event.composing {
@@ -360,8 +367,8 @@ impl Whole {
       }
       event.stop_propagation();
       event.prevent_default();
-      if is_ready && !keys.is_held() && (has_pictures || text.with_untracked(|text| says_something(text))) {
-        send();
+      if !keys.is_held() && (has_pictures || text.with_untracked(|text| says_something(text))) {
+        enters.iter().for_each(|enters| enters());
       }
     }
   }
@@ -572,13 +579,13 @@ impl Component for Go {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Goes { message, field } = ctx.props::<Goes>().clone();
     let (name, label, press) = match message.state {
-      State::Ready | State::CannotSend | State::NotYet => ("send", "message_box.send", Press::Send),
+      State::Ready | State::CannotSend | State::NoAccount | State::NotYet => ("send", "message_box.send", Press::Send),
       State::AgentWorks => ("stop", "common.stop", Press::Stop),
       State::OnItsWay => ("take-back", "message_box.take_back", Press::TakeBack),
     };
     let can = match message.state {
       State::Ready => !message.pictures.is_empty() || self.has_words.get(),
-      State::CannotSend | State::NotYet => false,
+      State::CannotSend | State::NoAccount | State::NotYet => false,
       State::AgentWorks | State::OnItsWay => true,
     };
     let sends = matches!(press, Press::Send);
@@ -589,7 +596,8 @@ impl Component for Go {
     let (id, on_press) = (message.part(name), message.on(press));
     let control = self.keys.presses().control(&id);
     let is_square_pressed = self.is_square_pressed.clone();
-    let button = Button::new(&Words::of(ctx).t(label))
+    let words = Words::of(ctx);
+    let button = Button::new(&words.t(label))
       .variant(ButtonVariant::Primary)
       .size(ButtonSize::Sm)
       .shape(ButtonShape::Pill)
@@ -610,6 +618,10 @@ impl Component for Go {
       false => button.icon("square").style(ButtonPart::Icon, |mark| {
         mark.square(STOP).radius(STOP_CORNER).background(Shade::OnStrong)
       }),
+    };
+    let button = match message.state {
+      State::NoAccount => button.tooltip(tip(&words.t("common.add_account_first"))),
+      _ => button,
     };
     button.mount(ctx)
   }
@@ -634,8 +646,12 @@ impl Go {
   }
 }
 
-pub fn add_account(ctx: &Ctx) -> Button {
-  plain(&Words::of(ctx).t("message_box.add_account")).size(ButtonSize::Sm)
+pub fn add_account(ctx: &Ctx, is_needed: bool) -> Button {
+  let add = plain(&Words::of(ctx).t("message_box.add_account")).size(ButtonSize::Sm);
+  match is_needed {
+    true => add.style(ButtonPart::Label, |label| label.foreground(Shade::Attention)),
+    false => add,
+  }
 }
 
 /// What is cut becomes a tooltip only with `.mount(ctx)`.

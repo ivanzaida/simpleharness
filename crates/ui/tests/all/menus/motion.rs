@@ -65,7 +65,7 @@ impl Component for Menus {
 
 fn menus() -> (Sight, Heard) {
   let heard = Heard::default();
-  let said = Said(heard.clone(), 0.0);
+  let said = Said(heard.clone(), 0.0, 0);
   (Sight::of(move |ctx| ctx.mount::<Menus>(said.clone())), heard)
 }
 
