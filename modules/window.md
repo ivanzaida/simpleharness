@@ -365,7 +365,7 @@ how they are used in `examples/` and `tests/`.
 | 60 | 5 | What is left of the small points | small-points | merged |
 | 61 | 5 | The words of a reply as they are written | words-as-written | merged |
 | 62 | 5 | What the plan promises | promises | merged |
-| 63 | 5 | Scrolling with the wheel held down | wheel-held | planned |
+| 63 | 5 | Scrolling with the wheel held down | wheel-held | merged |
 | 64 | 5 | What the second try has found: the settings | tried-settings | planned |
 | 65 | 5 | What the second try has found: the sidebar, the menus and the message box | tried-rest | planned |
 | 66 | 6 | Time and copy under messages | under-messages | planned |
