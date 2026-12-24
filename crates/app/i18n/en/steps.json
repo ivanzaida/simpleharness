@@ -6,28 +6,34 @@
     "helper": "{{helper}} is asking a question"
   },
   "ask_several": {
-    "wants": {
-      "one": "Ask {{count}} question",
-      "other": "Ask {{count}} questions"
-    },
-    "does": {
-      "one": "Asking {{count}} question",
-      "other": "Asking {{count}} questions"
-    },
-    "did": {
-      "one": "Asked {{count}} question",
-      "other": "Asked {{count}} questions"
-    },
-    "helper": {
-      "one": "{{helper}} is asking {{count}} question",
-      "other": "{{helper}} is asking {{count}} questions"
-    }
+    "wants": "Ask {{questions}}",
+    "does": "Asking {{questions}}",
+    "did": "Asked {{questions}}",
+    "helper": "{{helper}} is asking {{questions}}"
   },
   "close_input": {
     "wants": "Close the input of {{task}}",
     "does": "Closing the input of {{task}}",
     "did": "Closed the input of {{task}}",
     "helper": "{{helper}} is closing the input of {{task}}"
+  },
+  "counts": {
+    "files": {
+      "one": "{{count}} file",
+      "other": "{{count}} files"
+    },
+    "folders": {
+      "one": "{{count}} folder",
+      "other": "{{count}} folders"
+    },
+    "questions": {
+      "one": "{{count}} question",
+      "other": "{{count}} questions"
+    },
+    "searches": {
+      "one": "{{count}} search",
+      "other": "{{count}} searches"
+    }
   },
   "delegate": {
     "wants": "Delegate {{work}} to {{agent}}",
@@ -42,22 +48,10 @@
     "helper": "{{helper}} is deleting {{file}}"
   },
   "delete_files": {
-    "wants": {
-      "one": "Delete {{count}} file",
-      "other": "Delete {{count}} files"
-    },
-    "does": {
-      "one": "Deleting {{count}} file",
-      "other": "Deleting {{count}} files"
-    },
-    "did": {
-      "one": "Deleted {{count}} file",
-      "other": "Deleted {{count}} files"
-    },
-    "helper": {
-      "one": "{{helper}} is deleting {{count}} file",
-      "other": "{{helper}} is deleting {{count}} files"
-    }
+    "wants": "Delete {{files}}",
+    "does": "Deleting {{files}}",
+    "did": "Deleted {{files}}",
+    "helper": "{{helper}} is deleting {{files}}"
   },
   "edit_file": {
     "wants": "Edit {{file}}",
@@ -66,41 +60,15 @@
     "helper": "{{helper}} is editing {{file}}"
   },
   "edit_files": {
-    "wants": {
-      "one": "Edit {{count}} file",
-      "other": "Edit {{count}} files"
-    },
-    "does": {
-      "one": "Editing {{count}} file",
-      "other": "Editing {{count}} files"
-    },
-    "did": {
-      "one": "Edited {{count}} file",
-      "other": "Edited {{count}} files"
-    },
-    "helper": {
-      "one": "{{helper}} is editing {{count}} file",
-      "other": "{{helper}} is editing {{count}} files"
-    }
+    "wants": "Edit {{files}}",
+    "does": "Editing {{files}}",
+    "did": "Edited {{files}}",
+    "helper": "{{helper}} is editing {{files}}"
   },
   "explore": {
     "does": "Exploring {{what}}",
     "did": "Explored {{what}}",
     "helper": "{{helper}} is exploring {{what}}"
-  },
-  "explored": {
-    "files": {
-      "one": "{{count}} file",
-      "other": "{{count}} files"
-    },
-    "folders": {
-      "one": "{{count}} folder",
-      "other": "{{count}} folders"
-    },
-    "searches": {
-      "one": "{{count}} search",
-      "other": "{{count}} searches"
-    }
   },
   "list_files": {
     "wants": "List the files",

@@ -9,10 +9,7 @@ use crate::story::{Did, Outcome, Step, Word};
 impl Did {
   /// The first word stands out from the others.
   pub fn says(&self, words: &Words) -> (String, Vec<Drawn>) {
-    let mut parts = match self.many {
-      Some(many) => vec![Part::Text(words.t_count(self.key, many).to_string())],
-      None => words.t_parts(self.key),
-    };
+    let mut parts = words.t_parts(self.key);
     let mut first = String::new();
     if let Some(Part::Text(text)) = parts.first_mut() {
       let (word, rest) = text.split_once(' ').unwrap_or((text, ""));
@@ -22,14 +19,7 @@ impl Did {
   }
 
   pub fn says_of_helper(&self, helper: &str, words: &Words) -> Vec<Drawn> {
-    let parts = match self.many {
-      Some(many) => {
-        let text = words.t_count_args(self.key_of_helper, many, [("helper", helper)]);
-        vec![Part::Text(text.to_string())]
-      }
-      None => words.t_parts(self.key_of_helper),
-    };
-    self.drawn(words, parts, Some(helper))
+    self.drawn(words, words.t_parts(self.key_of_helper), Some(helper))
   }
 
   pub fn link(&self) -> Option<&Pane> {

@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use lurq::app::App;
 use serde_json::{Value, json};
 use simpleharness::place::Pane;
 use simpleharness::start::TEXTS;
@@ -13,6 +14,7 @@ use simpleharness_link::question::{Choice, ChoiceOption, Picked, Who};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step, ToolAnswer, ToolCall, Usage};
+use simpleharness_ui::i18n::{self, Texts, Words};
 use simpleharness_ui::plan::PlanState;
 use simpleharness_ui::sent::Sent;
 use simpleharness_ui::step::{State, Word};
@@ -96,18 +98,9 @@ fn step_says(step: &Shown) -> String {
 fn story_puts_the_same_into_a_step_that_is_wanted_goes_on_and_is_done() {
   let (_, steps) = TEXTS.json_by_file.iter().find(|(file, _)| *file == "steps").unwrap();
   let steps: BTreeMap<String, Value> = serde_json::from_str(steps).unwrap();
-  let places = |step: &Value, form: &str| {
-    let texts = match &step[form] {
-      Value::Object(forms) => forms.values().cloned().collect(),
-      text => vec![text.clone()],
-    };
-    let in_each = texts.iter().map(|text| {
-      let parts = text.as_str().unwrap().split("{{").skip(1);
-      parts.map(|part| part.split_once("}}").unwrap().0.to_owned()).collect()
-    });
-    let in_each: BTreeSet<BTreeSet<String>> = in_each.collect();
-    assert_eq!(in_each.len(), 1, "{form}: {step}");
-    in_each.into_iter().next().unwrap()
+  let places = |step: &Value, form: &str| -> BTreeSet<String> {
+    let parts = step[form].as_str().unwrap().split("{{").skip(1);
+    parts.map(|part| part.split_once("}}").unwrap().0.to_owned()).collect()
   };
   for step in steps.values().filter(|step| step.get("did").is_some()) {
     let expected = places(step, "did");
@@ -117,6 +110,32 @@ fn story_puts_the_same_into_a_step_that_is_wanted_goes_on_and_is_done() {
     let mut with_helper = expected;
     with_helper.insert("helper".to_owned());
     assert_eq!(places(step, "helper"), with_helper, "{step}");
+  }
+}
+
+#[test]
+fn story_keeps_a_number_with_what_it_counts_in_every_language() {
+  const GERMAN: Texts = Texts {
+    language: "de",
+    json_by_file: &[(
+      "steps",
+      r#"{
+        "counts": { "files": { "one": "{{count}} Datei", "other": "{{count}} Dateien" } },
+        "edit_files": { "did": "{{files}} geändert" }
+      }"#,
+    )],
+  };
+  let app = App::new();
+  i18n::install(&app, &[TEXTS, GERMAN]);
+  i18n::fall_back_on_english(&app, |_| {});
+  let mut chat = begun();
+  let patch = "*** Begin Patch\n*** Update File: a.rs\n*** Update File: b.rs\n*** End Patch";
+  chat.uses("a", "apply_patch", json!({"patch": patch}), "Done.");
+  let step = last_step(&chat);
+  for (language, did, about) in [("en", "Edited", "2 files"), ("de", "", "2 Dateien geändert")] {
+    i18n::speak(&app, language);
+    let says = step.did.says(&Words::of_app(&app));
+    assert_eq!(says, (did.to_owned(), vec![Word::Plain(about.to_owned())]));
   }
 }
 

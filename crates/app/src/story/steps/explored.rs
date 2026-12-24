@@ -86,9 +86,9 @@ impl Explored {
 
   pub fn step(&self, inside: Arc<[Arc<Line>]>) -> Step {
     let mut counts = vec![
-      ("steps.explored.files", self.files.len()),
-      ("steps.explored.folders", self.folders.len()),
-      ("steps.explored.searches", self.searches),
+      ("steps.counts.files", self.files.len()),
+      ("steps.counts.folders", self.folders.len()),
+      ("steps.counts.searches", self.searches),
     ];
     counts.retain(|(_, many)| *many > 0);
     let runs = self.running.values().next();
@@ -103,7 +103,6 @@ impl Explored {
       did: Did {
         key,
         key_of_helper: "steps.explore.helper",
-        many: None,
         places: vec![("what", Word::Counts(counts))],
       },
       lines: None,

@@ -104,7 +104,6 @@ pub struct Step {
 pub struct Did {
   pub key: &'static str,
   pub key_of_helper: &'static str,
-  pub many: Option<usize>,
   pub places: Vec<(&'static str, Word)>,
 }
 

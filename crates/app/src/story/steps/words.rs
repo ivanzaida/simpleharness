@@ -75,7 +75,6 @@ texts! {
 
 struct Says {
   texts: Texts,
-  many: Option<usize>,
   places: Vec<(&'static str, Word)>,
 }
 
@@ -83,23 +82,14 @@ impl Texts {
   fn with<const PLACES: usize>(self, places: [(&'static str, Word); PLACES]) -> Says {
     Says {
       texts: self,
-      many: None,
       places: places.into(),
-    }
-  }
-
-  fn of_many(self, many: usize) -> Says {
-    Says {
-      texts: self,
-      many: Some(many),
-      places: Vec::new(),
     }
   }
 }
 
 impl Says {
   fn in_form(self, form: Form) -> Did {
-    let Self { texts, many, places } = self;
+    let Self { texts, places } = self;
     Did {
       key: match form {
         Form::Wants => texts.wants,
@@ -107,7 +97,6 @@ impl Says {
         Form::Did => texts.did,
       },
       key_of_helper: texts.helper,
-      many,
       places,
     }
   }
@@ -115,7 +104,7 @@ impl Says {
 
 impl Did {
   pub fn asked(questions: usize) -> Self {
-    ASK_SEVERAL.of_many(questions).in_form(Form::Did)
+    several_questions(questions).in_form(Form::Did)
   }
 }
 
@@ -186,7 +175,7 @@ fn says(call: &Call, is_done: bool) -> Says {
       let given = call.arguments.get("questions").and_then(Value::as_array);
       let many = call.asking.as_ref().map(|asking| asking.many());
       let many = many.or(given.map(Vec::len)).filter(|many| *many > 0);
-      many.map_or_else(|| ASK.with([]), |many| ASK_SEVERAL.of_many(many))
+      many.map_or_else(|| ASK.with([]), several_questions)
     }
     "update_plan" => UPDATE_PLAN.with([]),
     "skill" => READ_SKILL.with([("skill", code_or_nothing(given("skill")))]),
@@ -210,6 +199,10 @@ fn says(call: &Call, is_done: bool) -> Says {
     "call_tool" => USE.with([("tool", used(call, given("name").unwrap_or("call_tool")))]),
     tool => USE.with([("tool", used(call, tool))]),
   }
+}
+
+fn several_questions(many: usize) -> Says {
+  ASK_SEVERAL.with([("questions", Word::Counts(vec![("steps.counts.questions", many)]))])
 }
 
 fn one_word(text: &str) -> Word {
@@ -276,7 +269,7 @@ fn edited(call: &Call) -> Says {
   };
   if many > 1 {
     let texts = if are_deleted { DELETE_FILES } else { EDIT_FILES };
-    return texts.of_many(many);
+    return texts.with([("files", Word::Counts(vec![("steps.counts.files", many)]))]);
   }
   let file = match call.changes.first() {
     Some(file) => Word::Link {
