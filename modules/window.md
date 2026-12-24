@@ -16,12 +16,13 @@ is merged before the next wave begins; only waves 2 and 3 are one run.
 
 Whoever builds or reviews a task reads all down to the table, and then its own section. A task needs the ground and wave 1, from wave 4 on all that is before it, and nothing that is built at the same
 time. Each wave is one run of `/build-module` with the numbers of its tasks. Waves 2 and 3 are two runs. The first is the conversation, 13, 18, 19, 14 and 17, and began before the rest of wave 1 was
-done. The second takes the others, in two parts: 21, 10, 11, 20, 12 and 28 begin once 40, 41, 43 to 45 and 49 are merged, and 15, 16, 24, 25, 26, 27, 23 and 22 once 42 is merged as well. At most ten
-agents work at once, and what is approved is merged at once, so that a task that begins later begins with it. The handbook and `ui` are a feature of their own for the user and are in `master` since
-2026-12-23; after each wave all that is merged and tested here goes there as well. Between two waves whoever runs the module writes all pictures anew with `python scripts/dev.py picture` and looks at
-them: in the first wave a menu is drawn before its buttons have their look. Before wave 2 they also compare the frames that the tasks name with those in the design, and the tasks with what `PLAN.md`
-says by then. Tasks 36 to 40 mend what the reviews of the first tasks and a comparison with the design have found. Tasks 41 to 47 build ahead what the screens need: the components that were still
-empty, what two screens share, the large view of a picture, and the colours of code. Tasks 49 to 52 take every text that a person reads out of the code: the person has asked for that on 2026-12-24.
+done. The second takes the others, in three parts: 21, 10, 11, 20, 12 and 28 begin once 40, 41, 43 to 45 and 49 are merged, 26, 23, 22, 27, 25 and 24 as soon as 18, 28, 39 and 46 are as well, and 15
+and 16 once 42 is. At most ten agents work at once, and what is approved is merged at once, so that a task that begins later begins with it. The handbook and `ui` are a feature of their own for the
+user and are in `master` since 2026-12-23; after each wave all that is merged and tested here goes there as well. Between two waves whoever runs the module writes all pictures anew with `python
+scripts/dev.py picture` and looks at them: in the first wave a menu is drawn before its buttons have their look. Before wave 2 they also compare the frames that the tasks name with those in the
+design, and the tasks with what `PLAN.md` says by then. Tasks 36 to 40 mend what the reviews of the first tasks and a comparison with the design have found. Tasks 41 to 47 build ahead what the screens
+need: the components that were still empty, what two screens share, the large view of a picture, and the colours of code. Tasks 49 to 52 take every text that a person reads out of the code: the person
+has asked for that on 2026-12-24.
 
 ## Done when
 
