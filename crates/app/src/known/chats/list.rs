@@ -4,7 +4,7 @@ use std::mem;
 use std::sync::Arc;
 
 use lurq::core::Signal;
-use simpleharness_link::chat::{ChatId, Now};
+use simpleharness_link::chat::{ChatId, Listed, Now};
 use simpleharness_link::messages::Shown;
 use simpleharness_ui::signals::set;
 
@@ -236,6 +236,24 @@ impl List {
     }
     self.arrange();
     nobodys
+  }
+
+  /// As one that was left: the person can be elsewhere by now.
+  pub fn has_begun_from(&mut self, begun: Listed, known: &Known) -> OpenChat {
+    let id = begun.id;
+    // What the runner has told of it meanwhile is newer.
+    if !self.all.contains_key(&id) {
+      self.put(Shown {
+        chat: begun,
+        commands: 0,
+      });
+    }
+    self.unknown.remove(&id);
+    self.arrange();
+    if !self.open.contains_key(&id) {
+      self.left.push_back(id);
+    }
+    self.chat(id, known)
   }
 
   pub fn begins_another(&mut self, known: &Known) {

@@ -17,7 +17,7 @@ use simpleharness_link::agent::{Limit, Model, Standing};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Listed, Message};
-use simpleharness_link::messages::{Ask, Refusal, Reply, Shown, With};
+use simpleharness_link::messages::{Ask, Refusal, Reply, Shown, Until, With};
 use simpleharness_link::project::Surroundings;
 use simpleharness_link::runner::Runner;
 use simpleharness_link::server::ServerStatus;
@@ -158,6 +158,15 @@ impl Known {
 
   pub(crate) fn spawn(&self, what: impl Future<Output = ()> + Send + 'static) {
     self.0.doing.spawn_on(what, &self.0.runtime);
+  }
+
+  pub async fn begin_from(&self, chat: ChatId, until: Until) -> Result<(OpenChat, Option<Message>), Refusal> {
+    chats::begin_from(self, chat, until).await
+  }
+
+  /// The text of a chat that is not shown was changed, which nobody would notice.
+  pub fn has_unsent(&self) {
+    remembered::changed(self);
   }
 
   pub async fn leave(&self) {
@@ -708,6 +717,12 @@ impl OpenChat {
 
   fn draft_with(&self, editing: Option<&Editing>) -> Draft {
     editing.map_or(&self.draft, |editing| &editing.draft).clone()
+  }
+
+  pub fn line(&self, key: Key) -> Option<Arc<Line>> {
+    self
+      .lines
+      .with_untracked(|lines| lines.iter().find(|line| line.key == key).cloned())
   }
 
   pub fn goes_with(&self) -> Option<With> {

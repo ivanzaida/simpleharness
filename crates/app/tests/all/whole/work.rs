@@ -1,5 +1,7 @@
 use std::fs;
 
+use simpleharness_ui::presses::DOUBLE;
+
 use super::computer::Computer;
 use super::hands::with_both_hands;
 use super::window::Window;
@@ -78,6 +80,99 @@ fn whole_goes_on_with_another_agent() {
       "{knows}"
     );
     assert_eq!(window.text("agent-label"), "deepseek-flash");
+  });
+}
+
+#[test]
+fn whole_edits_a_message_which_another_agent_then_answers() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    window.says("read what is there");
+    window.awaits("The rest looks alike.");
+    window.awaits_the_end();
+    window.says("command");
+    window.denies();
+    window.awaits("The user said no to this call.");
+    window.awaits_the_end();
+    window.types("message-text", "And the harbours");
+
+    let pencil = window.last_under("edit");
+    window.press(&pencil);
+    window.awaits_in("message-editing", "Files stay as they are.");
+    assert_eq!(window.value("message-text"), "command");
+    window.key("Escape");
+    window.awaits_that_it_is_gone("message-editing");
+    assert_eq!(window.value("message-text"), "And the harbours");
+    window.wait(DOUBLE);
+    window.press(&pencil);
+    window.awaits_id("message-editing");
+    window.picks_model("DeepSeek", "deepseek-flash");
+    window.types("message-text", "edit the import");
+    window.wait(DOUBLE);
+    window.key("Enter");
+    window.awaits("three new tests");
+    window.awaits_the_end();
+    assert!(!window.is_there("message-editing") && !window.shows("The user said no to this call."));
+    assert_eq!(window.value("message-text"), "And the harbours");
+    let knows = window.last_with_text("reply-", "I know what was said here while I was away:");
+    let knows = window.text(&knows);
+    assert!(
+      knows.contains("The rest looks alike.") && !knows.contains("command"),
+      "{knows}"
+    );
+  });
+}
+
+#[test]
+fn whole_begins_a_chat_from_another() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    window.says("read what is there");
+    window.awaits("The rest looks alike.");
+    window.awaits_the_end();
+    window.says("edit the import");
+    window.awaits("three new tests");
+    window.awaits_the_end();
+
+    let fork = window.last_under("fork");
+    window.press(&fork);
+    window.awaits_id("chat-2");
+    let line = window.last_with_text("goes-on-", "read what is there");
+    assert!(window.shows("three new tests") && window.value("message-text").is_empty());
+    window.press(&format!("{line}-chat"));
+    window.awaits_that_it_is_gone(&line);
+    window.awaits("three new tests");
+    window.press("chat-2");
+    window.awaits_id(&line);
+    window.says("hello");
+    window.awaits("The first word of your message says what I do.");
+    window.awaits_the_end();
+    window.press("chat-1");
+    window.awaits("three new tests");
+    assert!(!window.shows("The first word of your message"));
+
+    let fork = window.last_under("edit").replace("edit", "fork");
+    window.press(&fork);
+    window.awaits_id("chat-3");
+    let line = window.last_with_text("goes-on-", "read what is there");
+    assert!(window.shows("The rest looks alike.") && !window.shows("three new tests"));
+    assert_eq!(window.value("message-text"), "edit the import");
+    window.wait(DOUBLE);
+    window.key("Enter");
+    window.awaits("practice.md");
+    window.awaits_the_end();
+
+    window.press("chat-1");
+    window.awaits("three new tests");
+    window.picks("title-bar-name", "chat-delete");
+    window.awaits_id("delete-chat");
+    window.press("delete");
+    window.awaits_that_it_is_gone("chat-1");
+    window.press("chat-3");
+    window.awaits_id(&line);
+    assert!(!window.is_there(&format!("{line}-chat")), "it leads nowhere any more");
   });
 }
 

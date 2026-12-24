@@ -1,5 +1,6 @@
 mod changes;
 pub mod editing;
+pub mod just_put;
 pub mod sent;
 
 use std::sync::Arc;
@@ -55,6 +56,7 @@ impl Component for MessageBox {
         chat: chat.clone(),
       };
       Arc::new(move |press| match press {
+        Press::Send if just_put::is_just_put(&attaching.desk, &attaching.chat) => {}
         Press::Send => sent::send(&attaching.desk, &attaching.chat),
         Press::Stop | Press::TakeBack => sent::stop(&attaching.chat),
         Press::Attach => attaching.chosen(&words),

@@ -9,14 +9,15 @@ use lurq::layout::Alignment;
 use lurq::node::Element;
 use simpleharness_link::chat::Begun;
 use simpleharness_link::visible::written_out;
-use simpleharness_ui::chat::{FIRST_LINES, MOST_LINES, byline};
+use simpleharness_ui::chat::{FIRST_LINES, MOST_LINES, SOON_REMOVED, byline};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::picture::Whose;
 use simpleharness_ui::reply::{Pressed, Reply};
-use simpleharness_ui::rows::cut;
-use simpleharness_ui::theme::{Shade, Space, Type};
+use simpleharness_ui::theme::Space;
 use simpleharness_ui::under_message::LEFT_OF_WORDS;
 
+use super::acts::{Acts, Standing};
+use super::goes_on::{GoesOn, GoesOnProps};
 use super::lines::Item;
 use super::reading::Reading;
 use super::under::Pointed;
@@ -125,6 +126,8 @@ pub struct LineRow {
   element: Arc<ElementRef>,
   pointed: Pointed,
   is_pointed: Option<Memo<bool>>,
+  goes_with_the_edited: Option<Memo<bool>>,
+  acts: Option<Acts>,
 }
 
 impl Component for LineRow {
@@ -149,10 +152,22 @@ impl Component for LineRow {
     let pointed = ctx
       .use_context::<Pointed>()
       .expect("the lines provide what the pointer is on");
-    let is_pointed = match &item {
-      Item::Under(under) => Some(pointed.is_on(ctx, under.head.key)),
-      Item::Line { .. } | Item::Bottom(_) => None,
+    let standing = ctx
+      .use_context::<Standing>()
+      .expect("the lines provide how the chat stands");
+    let (is_pointed, acts) = match &item {
+      Item::Under(under) => {
+        let (key, says) = (under.head.key, &under.head.says);
+        let acts = Acts::new(ctx, standing.clone(), &of.chat, key, says);
+        (Some(pointed.is_on(ctx, key)), Some(acts))
+      }
+      Item::Line { .. } | Item::Bottom(_) => (None, None),
     };
+    let stands_at = match &item {
+      Item::Under(under) => Some(under.head.key),
+      Item::Line { .. } | Item::Bottom(_) => key,
+    };
+    let goes_with_the_edited = stands_at.map(|key| standing.goes_with_the_edited(ctx, key));
     let line = ctx.memo(move || {
       key?;
       let lines = of.lines();
@@ -173,25 +188,30 @@ impl Component for LineRow {
       element,
       pointed,
       is_pointed,
+      goes_with_the_edited,
+      acts,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let props = ctx.props::<RowProps>().clone();
-    let (above, head) = match &props.item {
-      Item::Line { above, head, .. } => (*above, *head),
-      Item::Under(under) => {
+    let is_dimmed = self.goes_with_the_edited.as_ref().is_some_and(Memo::get);
+    let dims = |row: Column| if is_dimmed { row.opacity(SOON_REMOVED) } else { row };
+    let (above, head) = match (&props.item, &self.acts) {
+      (Item::Line { above, head, .. }, _) => (*above, *head),
+      (Item::Under(under), Some(acts)) => {
         let is_pointed = self.is_pointed.as_ref().is_some_and(Memo::get);
-        let row = stands_under(under.shown(&Words::of(ctx), is_pointed));
-        return self.pointed.watches(row, under.head.key);
+        let row = stands_under(under.shown(&Words::of(ctx), is_pointed, acts));
+        return self.pointed.watches(dims(row), under.head.key);
       }
-      Item::Bottom(height) => return Column::new().width(ALL).height(*height),
+      (Item::Under(_), None) => unreachable!("a row keeps its name, and by it what it is"),
+      (Item::Bottom(height), _) => return Column::new().width(ALL).height(*height),
     };
     let Some(line) = self.line.get() else {
       return Column::new();
     };
     let said = self.said(ctx, &props, &line);
-    let row = stands(props.of.helper, above, said).ref_element((*self.element).clone());
+    let row = dims(stands(props.of.helper, above, said)).ref_element((*self.element).clone());
     match head {
       Some(head) => self.pointed.watches(row, head),
       None => row,
@@ -265,14 +285,9 @@ impl LineRow {
         let end = end.clone();
         ctx.mount_keyed::<EndLine>("end", EndLineProps { chat, key, end })
       }
-      Says::GoesOnFrom { title, .. } => {
-        let words = Words::of(ctx);
-        let name = match title.as_str() {
-          "" => words.t("words.new_chat"),
-          title => written_out(title).into(),
-        };
-        let says = words.t_args("transcript.goes_on_from", [("chat", &name)]);
-        cut(&says, Type::Body).color(Shade::Soft).into()
+      Says::GoesOnFrom { chat: from, title } => {
+        let (from, title) = (*from, title.clone());
+        ctx.mount_keyed::<GoesOn>("goes-on", GoesOnProps { key, from, title })
       }
     }
   }
