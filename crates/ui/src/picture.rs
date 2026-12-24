@@ -540,6 +540,7 @@ impl Over {
       .child(shown);
     ScrollBoth::new(content)
       .with_scroll_state(self.scrolled.clone())
+      .middle_button_autoscroll(true)
       .size(ALL, ALL)
       .into()
   }

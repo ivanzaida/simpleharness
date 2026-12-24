@@ -5,10 +5,10 @@ use lurq::app::ctx::{Ctx, Placement};
 use lurq::components::{Column, Text};
 use lurq::layout::text_style::FontWeight;
 use lurq::node::Element;
-use lurq::ui::{FontFamily, HoverCard, ScrollArea, TooltipPart};
+use lurq::ui::{FontFamily, HoverCard, TooltipPart};
 use simpleharness_link::visible::written_out;
 
-use crate::controls::{scroll, tip};
+use crate::controls::{Scroll, scroll, tip};
 use crate::i18n::Words;
 use crate::pane::{begin, from_the_left, joined};
 use crate::theme::{Shade, Space, Type};
@@ -94,7 +94,7 @@ pub(crate) fn said(words: &Words, agent: &str, says: &str) -> Arc<str> {
   from_the_left(said.to_string()).into()
 }
 
-pub(crate) fn all(id: &str, says: &str, is_code: bool) -> ScrollArea {
+pub(crate) fn all(id: &str, says: &str, is_code: bool) -> Scroll {
   let of = if is_code { Type::Code } else { Type::Label };
   let all = Text::new(says).variant(of.wrapped()).selectable(true);
   scroll(all.id(format!("whole-{id}-says")))
@@ -103,7 +103,7 @@ pub(crate) fn all(id: &str, says: &str, is_code: bool) -> ScrollArea {
     .max_height(HIGHEST)
 }
 
-pub(crate) fn card(said: Option<&str>, says: &str, all: ScrollArea) -> HoverCard {
+pub(crate) fn card(said: Option<&str>, says: &str, all: Scroll) -> HoverCard {
   let card = HoverCard::new()
     .label(says)
     .width(WIDEST)

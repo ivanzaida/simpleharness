@@ -8,7 +8,6 @@ use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
-use lurq::ui::Length;
 use simpleharness_link::settings::Account;
 use simpleharness_ui::accounts::{AgentHeading, Keyed, first_start_card, first_start_heading};
 use simpleharness_ui::controls::{main, scroll};
@@ -63,7 +62,7 @@ impl Component for FirstStart {
       .size(ALL, ALL)
       .justify(Justify::Center)
       .padding_bottom(Space::Sm)
-      .child(scroll(content).max_height(Length::Fill))
+      .child(scroll(content).max_height(ALL))
   }
 
   fn on_mounted(&self) {

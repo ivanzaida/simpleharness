@@ -206,6 +206,11 @@ fn title_bar_closes_the_search_and_goes_on() {
   screen.settle();
   assert!(screen.is_there("search"));
   let details = screen.bounds("details").center();
+  for (x, y) in [details, (300.0, TITLE_BAR / 2.0)] {
+    screen.click_at(x, y, MouseButton::Middle, 1);
+    screen.settle();
+    assert!(screen.is_there("search"), "the wheel is pressed to scroll");
+  }
   assert!(!screen.click_drags(details));
   assert!(!screen.is_there("search"));
   assert!(screen.shows("Pressed 1"), "what it was for is done as well");

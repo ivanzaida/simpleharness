@@ -1,17 +1,18 @@
 use std::ops::{Deref, DerefMut};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::MouseEvent;
+use lurq::app::events::{KeyboardEvent, MouseEvent};
 use lurq::app::theme::MotionDuration;
-use lurq::components::{self, Column, Row, Text};
+use lurq::components::{self, Column, Row, ScrollHorizontal, Text};
 use lurq::core::{ElementRect, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::render_list::GlyphCmd;
 use lurq::node::Element;
 use lurq::node::color::Color;
+use lurq::node::dimension::Dimension;
 use lurq::ui::{Button, ButtonSize};
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::{
@@ -23,6 +24,7 @@ use simpleharness_ui::theme::{Radius, Shade, Type};
 use crate::support::Screen;
 
 const SIZE: (u32, u32) = (900, 600);
+const ALL: Dimension = Dimension::Pct(100.0);
 
 fn shown(control: impl Into<Element>) -> Element {
   Column::new()
@@ -208,7 +210,12 @@ impl Paper {
 
   #[track_caller]
   fn ring(&mut self, id: &str) -> Option<Color> {
-    let painted = self.painted(id, 2.0);
+    self.ring_beyond(id, 2.0)
+  }
+
+  #[track_caller]
+  fn ring_beyond(&mut self, id: &str, wider_by: f32) -> Option<Color> {
+    let painted = self.painted(id, wider_by);
     painted.iter().find(|rect| rect.line == 2.0).map(|rect| rect.line_color)
   }
 
@@ -1184,6 +1191,158 @@ fn controls_scroll_with_the_bar_of_the_drawing() {
     paper.hover_at(x, y);
     paper.rest();
     assert_eq!(bar(&paper).fill, Shade::Soft.value(theme));
+  }
+}
+
+fn lines(begin: &str, many: usize) -> Column {
+  let lines = (1..=many).map(|number| {
+    Text::new(&format!("{begin} {number}"))
+      .nowrap()
+      .id(format!("{begin}-{number}"))
+  });
+  Column::new().with_children(lines)
+}
+
+#[test]
+fn controls_scroll_with_the_wheel_held_down() {
+  let mut screen = alone(|| scroll(lines("line", 1000)).height(200.0).width(300.0).id("lines"));
+  let stood = screen.bounds("line-1").y;
+  let is_at = |screen: &mut Screen| stood - screen.bounds("line-1").y;
+  let goes = |screen: &mut Screen, down: f32| {
+    screen.pull(0.0, down);
+    let before = is_at(screen);
+    for _ in 0..4 {
+      screen.turn();
+    }
+    is_at(screen) - before
+  };
+  screen.press_wheel("lines");
+  assert_eq!(goes(&mut screen, 8.0), 0.0, "so near it stays");
+  let (slow, fast, farther) = (
+    goes(&mut screen, 40.0),
+    goes(&mut screen, 120.0),
+    goes(&mut screen, 390.0),
+  );
+  assert!(
+    0.0 < slow && 2.0 * slow < fast && 2.0 * fast < farther,
+    "{slow}, {fast}, {farther}"
+  );
+  let back = goes(&mut screen, -40.0);
+  assert!((back + slow).abs() <= 2.0, "up as fast as down: {back} and {slow}");
+  screen.release_wheel();
+  assert!(!screen.is_pulled());
+  let read = is_at(&mut screen);
+  screen.hover_at(100.0, 500.0);
+  screen.settle();
+  assert_eq!(is_at(&mut screen), read, "the release has ended it");
+}
+
+#[test]
+fn controls_a_box_within_another_takes_the_wheel_if_it_can_go_up_or_down() {
+  let mut screen = alone(|| {
+    let outer = Column::new()
+      .width(ALL)
+      .child(scroll(lines("long", 40)).height(100.0).id("scrolls"))
+      .child(scroll(lines("short", 2)).height(60.0).id("fits"))
+      .child(
+        ScrollHorizontal::new(Row::new().width(900.0).height(40.0))
+          .width(ALL)
+          .height(40.0)
+          .id("sideways"),
+      )
+      .child(lines("line", 100));
+    scroll(outer).width(300.0).height(260.0).id("all")
+  });
+  let mut goes = |over: &str| {
+    let of = ["long-1", "line-1"];
+    let before = of.map(|id| screen.bounds(id).y);
+    screen.drag_wheel(over, (0.0, 60.0));
+    let after = of.map(|id| screen.bounds(id).y);
+    let outer = before[1] - after[1];
+    screen.scroll("all", -100_000.0);
+    screen.settle();
+    (before[0] - after[0] - outer > 1.0, outer > 1.0)
+  };
+  assert_eq!(goes("scrolls"), (true, false));
+  assert_eq!(goes("fits"), (false, true), "it has nothing to scroll");
+  assert_eq!(goes("sideways"), (false, true), "it goes only sideways");
+}
+
+#[test]
+fn controls_scroll_only_with_the_wheel_held_down() {
+  let (heard, text) = (
+    Arc::<Mutex<Vec<&str>>>::default(),
+    Signal::new("Read the timetable".to_owned()),
+  );
+  let mut screen = alone({
+    let (heard, text) = (heard.clone(), text.clone());
+    move || {
+      let says = |what| {
+        let heard = heard.clone();
+        move || heard.lock().unwrap().push(what)
+      };
+      let (pressed, key) = (says("pressed"), says("key"));
+      Column::new()
+        .on_key_down(move |_: KeyboardEvent| key())
+        .child(input("Name", &text).id("name"))
+        .child(
+          scroll(
+            Column::new()
+              .child(quiet("Press").id("press").on_click(move |_| pressed()))
+              .child(lines("line", 100)),
+          )
+          .width(300.0)
+          .height(200.0)
+          .label("Lines")
+          .id("lines"),
+        )
+    }
+  });
+  screen.click("name");
+  screen.key("Ctrl+A");
+  heard.lock().unwrap().clear();
+  screen.press_wheel("press");
+  screen.release_wheel();
+  screen.drag_wheel("press", (0.0, 60.0));
+  let stands = screen.bounds("line-1").y;
+  screen.press_wheel("lines");
+  screen.pull(0.0, 60.0);
+  assert!(screen.is_pulled());
+  screen.key("Esc");
+  let read = screen.bounds("line-1").y;
+  assert!(!screen.is_pulled() && read < stands);
+  screen.pull(0.0, 90.0);
+  screen.settle();
+  assert_eq!(screen.bounds("line-1").y, read, "Esc has ended it");
+  screen.release_wheel();
+  assert_eq!(heard.lock().unwrap().as_slice(), [""; 0]);
+  assert_eq!(screen.focus().as_deref(), Some("name"));
+  screen.write("Winter");
+  assert_eq!(text.get_untracked(), "Winter", "all of it was still selected");
+  screen.key("Esc");
+  assert_eq!(heard.lock().unwrap().last(), Some(&"key"));
+}
+
+#[test]
+fn controls_scroll_only_a_box_with_a_label_with_the_keys() {
+  for theme in both() {
+    let mut paper = Paper::of(theme, || {
+      Column::new()
+        .width(300.0)
+        .child(scroll(lines("silent", 40)).height(100.0).id("silent"))
+        .child(scroll(lines("line", 40)).label("Lines").height(100.0).id("lines"))
+    });
+    assert_eq!(paper.said("silent", "a11y_name"), None);
+    assert_eq!(paper.said("lines", "a11y_role").as_deref(), Some("region"));
+    assert_eq!(paper.said("lines", "a11y_name").as_deref(), Some("Lines"));
+    paper.key("Tab");
+    assert_eq!(paper.focus().as_deref(), Some("lines"));
+    assert_eq!(paper.ring_beyond("lines", 0.0), Some(Shade::Focus.value(theme)));
+    let (silent, stood) = (paper.bounds("silent-1").y, paper.bounds("line-1").y);
+    paper.key("PageDown");
+    paper.rest();
+    assert!(paper.bounds("line-1").y < stood);
+    assert_eq!(paper.bounds("silent-1").y, silent);
   }
 }
 
