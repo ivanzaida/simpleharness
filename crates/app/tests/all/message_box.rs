@@ -22,7 +22,7 @@ use tokio::sync::oneshot;
 
 use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{
-  self, CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, Far, OLLAMA, OPENROUTER, PARSER, PHOTO_SORTER, ROUTES,
+  self, CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, Far, NOTES_SITE, OLLAMA, OPENROUTER, PARSER, PHOTO_SORTER, ROUTES,
   codex, csv, now,
 };
 use crate::support::screen::Screen;
@@ -651,6 +651,37 @@ fn message_box_leads_back_to_the_chat_whose_message_waited() {
   screen.desk.places.back();
   assert_eq!(page(&screen), Place::Chat(said(&stage)[0].0));
   screen.awaits("Read the winter timetable");
+}
+
+#[test]
+fn message_box_leaves_the_page_its_project_when_the_message_that_waited_is_not_sent() {
+  let of = |project: &str| Place::NewChat {
+    project: Some(project.to_owned()),
+  };
+  for is_taken_back in [true, false] {
+    let stage = Stage::drawn();
+    let read = Read {
+      pictures: Vec::new(),
+      others: vec!["map.png".to_owned()],
+    };
+    let (mut screen, reads) = waits_in_a_new_chat(&stage, read, of(PHOTO_SORTER));
+    match is_taken_back {
+      true => screen.click(TAKE_BACK),
+      false => {
+        // Then nothing is left of the message.
+        shown(&screen).draft.text.set(String::new());
+        drop(reads);
+      }
+    }
+    screen.awaits_id(SEND);
+    screen.awaits("What should we work on in photo-sorter?");
+    assert_eq!(shown(&screen).project.get_untracked().as_deref(), Some(PHOTO_SORTER));
+    screen.click("under-box-project");
+    screen.awaits_id("project-menu");
+    screen.click(&format!("choose-project-{NOTES_SITE}"));
+    screen.awaits("What should we work on in notes-site?");
+    assert_eq!(page(&screen), of(NOTES_SITE));
+  }
 }
 
 fn is_open(ask: &Ask) -> bool {

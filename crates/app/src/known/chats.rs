@@ -3,7 +3,7 @@ mod sending;
 mod stand;
 
 pub use list::OfList;
-pub use sending::{send, stop, try_again, waits};
+pub use sending::{send, stop, try_again, waits, waits_no_more};
 pub use stand::OfLook;
 
 use std::collections::{BTreeMap, BTreeSet};

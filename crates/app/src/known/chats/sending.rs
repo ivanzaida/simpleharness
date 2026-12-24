@@ -21,6 +21,15 @@ pub fn waits(chat: &OpenChat) {
   chat.sending.set(true);
 }
 
+pub fn waits_no_more(chat: &OpenChat) {
+  lock(&chat.keeping).waits_on = None;
+  chat.sending.set(false);
+  // Meanwhile a page of another project can have been opened, and it has left this chat in its own.
+  if let Some(known) = chat.known.upgrade().map(Known) {
+    show_again(&known);
+  }
+}
+
 pub fn send(chat: &OpenChat) {
   let (Some(known), Some(with)) = (chat.known.upgrade().map(Known), chat.goes_with()) else {
     return;

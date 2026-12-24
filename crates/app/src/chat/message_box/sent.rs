@@ -44,7 +44,7 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
   // What it has waited for can have been no picture, and its account can have gone meanwhile.
   if is_empty || chat.goes_with().is_none() {
     change(&queue, |queue| queue.becomes(Message::Written));
-    chat.sending.set(false);
+    chat.waits_no_more();
     return;
   }
   chat.send();
@@ -74,7 +74,7 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
 
 pub fn stop(chat: &OpenChat) {
   if change(&Queue::of(chat), Queue::takes_back) {
-    chat.sending.set(false);
+    chat.waits_no_more();
   } else {
     chat.stop();
   }
