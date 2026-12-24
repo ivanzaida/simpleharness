@@ -59,6 +59,14 @@ impl Say {
     }
   }
 
+  pub fn json(status: u16, answer: Value) -> Self {
+    Self::Raw {
+      status,
+      headers: vec![("content-type", "application/json".into())],
+      pieces: vec![answer.to_string().into_bytes()],
+    }
+  }
+
   pub fn after(go: &CancellationToken, say: Self) -> Self {
     Self::After(go.clone(), Box::new(say))
   }
@@ -217,6 +225,8 @@ enum Api {
   Responses,
   Messages,
   Chat,
+  /// Where Codex itself searches. It takes only [`Say::json`].
+  Search,
 }
 
 impl Api {
@@ -225,6 +235,7 @@ impl Api {
       ("/responses", Self::Responses),
       ("/messages", Self::Messages),
       ("/chat/completions", Self::Chat),
+      ("/alpha/search", Self::Search),
     ]
     .into_iter()
     .find_map(|(end, api)| path.ends_with(end).then_some(api))
@@ -235,6 +246,7 @@ impl Api {
       Self::Responses => responses(number, say),
       Self::Messages => messages(number, model, say),
       Self::Chat => chat(number, model, say),
+      Self::Search => panic!("a search has no {say:?}"),
     }
   }
 }
@@ -253,10 +265,11 @@ fn responses(number: usize, say: Say) -> Vec<Value> {
     Say::Call { tool, arguments } => {
       // Codex splits `mcp__harness__read_file`: the server is the namespace. A tool of the person's servers has one
       // more `__` in its name.
-      let (namespace, name) = match tool.match_indices("__").nth(1) {
+      let own = tool.split_once('.');
+      let (namespace, name) = own.unwrap_or_else(|| match tool.match_indices("__").nth(1) {
         Some((end, _)) => (&tool[..end], &tool[end + 2..]),
         None => ("functions", &*tool),
-      };
+      });
       json!({
         "type": "function_call", "id": id, "call_id": call, "namespace": namespace, "name": name,
         "arguments": arguments.to_string(), "status": "completed",

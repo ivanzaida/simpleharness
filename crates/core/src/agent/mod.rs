@@ -18,6 +18,7 @@ use crate::process::ProcessError;
 use crate::secret::Secret;
 use crate::server::ToolServer;
 use crate::tools::{Image, Toolbox};
+use search::{Found, Query, SearchError};
 
 pub(crate) mod chat;
 mod claude_code;
@@ -53,6 +54,11 @@ pub trait Agent: Send + Sync + 'static {
   /// Dropping the future cancels it.
   fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
     Box::pin(async { Err(AgentError::Failed(told!("agent.has_no_sign_in"))) })
+  }
+
+  /// Searches the web with the account. Dropping the future stops it, like a turn.
+  fn search<'a>(&'a self, _: &'a Query) -> BoxFuture<'a, Result<Found, SearchError>> {
+    Box::pin(async { Err(AgentError::Failed(told!("agent.cannot_search")).into()) })
   }
 
   /// Not needed where the model calls our own names rightly, as that of Codex does.
