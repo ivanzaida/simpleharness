@@ -14,7 +14,7 @@ use lurq::node::dimension::Dimension;
 use simpleharness::chats::menu::{ChatMenu, ChatMenuProps};
 use simpleharness::chats::rename::{NameField, NameFieldProps};
 use simpleharness::desk::Desk;
-use simpleharness::known::Seen;
+use simpleharness::known::{OpenChat, Seen};
 use simpleharness::place::{Dialog, NamedAt, Page as Settings, Pane, Place, Renaming};
 use simpleharness_link::chat::{ChatId, Now, Outcome};
 use simpleharness_link::messages::{Ask, Shown};
@@ -260,6 +260,23 @@ fn deleted(stage: &Stage) -> Vec<ChatId> {
   })
 }
 
+fn refused(chat: &OpenChat) -> Option<String> {
+  let refusal = chat.refused.get_untracked()?;
+  Some(refusal.told.sentence)
+}
+
+fn loses_its_runner(screen: &mut Screen) {
+  screen.stage.reach(Reach::Fails("It is gone.".to_owned()));
+  screen.stage.crash();
+  screen.until("the window knows", |screen| screen.desk.known.is_away());
+}
+
+fn finds_a_runner(screen: &mut Screen) {
+  screen.stage.reach(Reach::Works);
+  screen.desk.known.try_again();
+  screen.until("the runner is there", |screen| screen.desk.known.is_there());
+}
+
 fn is_rename(ask: &Ask) -> bool {
   matches!(ask, Ask::Rename { .. })
 }
@@ -477,6 +494,23 @@ fn search_shows_what_each_letter_finds_at_once() {
   assert_eq!(found(&screen), [5_999]);
 }
 
+#[test]
+fn search_opens_no_chat_without_a_runner() {
+  let stage = Stage::drawn();
+  let mut screen = searching(&stage, "photo");
+  loses_its_runner(&mut screen);
+  screen.click("search-chats-3");
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(place(&screen), Place::Chat(CSV));
+  screen.write(" dates");
+  assert_eq!(found(&screen), [HEIC]);
+  finds_a_runner(&mut screen);
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(place(&screen), Place::Chat(HEIC));
+}
+
 type Does = fn(&mut Screen);
 
 const OPENS: [(NamedAt, Does); 3] = [
@@ -659,6 +693,118 @@ fn search_is_done_naming_when_another_chat_is_opened() {
 }
 
 #[test]
+fn search_says_in_the_chat_why_a_name_was_refused_after_it_was_left() {
+  let stage = Stage::drawn();
+  stage.refuses(is_rename, FULL);
+  let mut screen = page(&stage);
+  for is_told_before in [false, true] {
+    let csv = screen.desk.known.shown().get_untracked();
+    screen.click("title-bar-name");
+    screen.click("chat-rename");
+    screen.settle();
+    screen.write("Rows");
+    if is_told_before {
+      screen.hold_down("chat-6");
+      screen.until("the field says it for a moment", |screen| screen.shows(FULL));
+      assert_eq!(refused(&csv), None);
+    }
+    screen.click("chat-6");
+    screen.until("the chat says why", |_| refused(&csv).is_some());
+    assert_eq!(refused(&csv).as_deref(), Some(FULL));
+    let parser = screen.desk.known.shown().get_untracked();
+    assert_eq!((place(&screen), refused(&parser)), (Place::Chat(PARSER), None));
+    screen.open(CSV);
+    assert!(screen.desk.known.shown().get_untracked() == csv, "there it is read");
+    csv.refused.set(None);
+  }
+}
+
+#[test]
+fn search_does_not_say_again_what_was_read_below_the_field() {
+  let stage = Stage::drawn();
+  stage.refuses(is_rename, FULL);
+  let mut screen = page(&stage);
+  let csv = screen.desk.known.shown().get_untracked();
+  screen.click("title-bar-name");
+  screen.click("chat-rename");
+  screen.settle();
+  screen.write("Rows");
+  screen.key("Enter");
+  screen.until("it is refused", |screen| screen.shows(FULL));
+  stage.obeys();
+  let held = stage.holds(is_rename);
+  screen.write("Rows and lines");
+  screen.key("Enter");
+  screen.until("it is asked again", |_| renamed(&stage).len() == 2);
+  screen.click("chat-6");
+  screen.settle();
+  held.go();
+  screen.until("it is named", |screen| screen.text("chat-7").contains("Rows and lines"));
+  assert_eq!(refused(&csv), None, "the second try went well");
+
+  screen.open(CSV);
+  stage.refuses(is_rename, FULL);
+  screen.click("title-bar-name");
+  screen.click("chat-rename");
+  screen.settle();
+  screen.write("Lines");
+  screen.key("Enter");
+  screen.until("it is refused", |screen| screen.shows(FULL));
+  screen.key("Esc");
+  screen.settle();
+  assert_eq!(refused(&csv), None);
+}
+
+#[test]
+fn search_says_of_which_chat_it_is_refused_where_another_one_is_open() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage);
+  let csv = screen.desk.known.shown().get_untracked();
+  let about = format!("About “Speed up route search”: {FULL}");
+  stage.refuses(|ask| is_rename(ask) || is_put_away(ask) || is_delete(ask), FULL);
+  let asks: [Does; 3] = [
+    |screen| {
+      screen.click("chat-rename");
+      screen.settle();
+      screen.write("Routes");
+      screen.key("Enter");
+      let renaming = screen.desk.places.renaming().clone();
+      renaming.set(None);
+    },
+    |screen| {
+      screen.click("chat-archive");
+      screen.key("Esc");
+    },
+    |screen| {
+      screen.click("chat-delete");
+      screen.settle();
+      screen.click("delete");
+      screen.key("Esc");
+    },
+  ];
+  for asks in asks {
+    let held = stage.holds(|ask| is_rename(ask) || is_put_away(ask) || is_delete(ask));
+    screen.click("more-5");
+    asks(&mut screen);
+    screen.settle();
+    assert!(!screen.is_there("chat-menu") && !screen.is_there("chat-name") && !screen.is_there("delete-chat"));
+    assert_eq!(refused(&csv), None);
+    held.go();
+    screen.until("the open chat says it", |_| refused(&csv).is_some());
+    assert_eq!(refused(&csv).as_deref(), Some(&*about));
+    csv.refused.set(None);
+  }
+
+  let held = stage.holds(is_put_away);
+  screen.click("title-bar-name");
+  screen.click("chat-archive");
+  screen.key("Esc");
+  held.go();
+  screen.until("the chat says it", |_| refused(&csv).is_some());
+  assert_eq!(refused(&csv).as_deref(), Some(FULL), "of itself it need not say which");
+}
+
+#[test]
 fn search_puts_a_chat_away_and_brings_it_back() {
   let stage = Stage::drawn();
   let mut screen = page(&stage);
@@ -687,6 +833,29 @@ fn search_puts_a_chat_away_and_brings_it_back() {
   assert_eq!(put_away(&stage), [(CSV, true), (CSV, false)]);
   assert_eq!(place(&screen), Place::Chat(ROUTES));
   assert!(!screen.is_there("chat-menu"));
+}
+
+#[test]
+fn search_menu_stays_as_it_was_until_the_runner_has_answered() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage);
+  for (id, away, list, says) in [
+    ("chat-archive", true, "archive", "Rename Archive Delete"),
+    ("chat-bring-back", false, "sidebar", "Rename Bring back Delete"),
+  ] {
+    screen.click("title-bar-name");
+    screen.settle();
+    let held = stage.holds_replies(is_put_away);
+    screen.click(id);
+    screen.until("the news are there", |screen| listed(screen, list).contains(&CSV));
+    screen.settle();
+    assert_eq!(screen.text("chat-menu"), says);
+    held.go();
+    screen.until("it is answered", |screen| {
+      !screen.is_there("chat-menu") && (place(screen) == Place::Chat(CSV)) != away
+    });
+    screen.open(CSV);
+  }
 }
 
 #[test]
@@ -734,9 +903,7 @@ fn search_menu_can_do_nothing_without_a_runner() {
   let mut screen = page(&stage);
   screen.click("title-bar-name");
   screen.settle();
-  stage.reach(Reach::Fails("It is gone.".to_owned()));
-  stage.crash();
-  screen.until("the window knows", |screen| screen.desk.known.is_away());
+  loses_its_runner(&mut screen);
   for id in ["chat-rename", "chat-archive", "chat-delete"] {
     screen.click(id);
     screen.settle();
@@ -844,6 +1011,48 @@ fn search_says_in_the_question_why_a_chat_cannot_be_deleted() {
   stage.obeys();
   screen.click("delete");
   screen.until("it is deleted", |screen| !screen.is_there("delete-chat"));
+}
+
+#[test]
+fn search_deletes_nothing_without_a_runner() {
+  let stage = Stage::drawn();
+  let mut screen = asks_to_delete(&stage, PARSER);
+  assert!(screen.shows("The agent in it is stopped"));
+  loses_its_runner(&mut screen);
+  screen.click("delete");
+  screen.settle();
+  assert!(deleted(&stage).is_empty());
+  assert_eq!(
+    words(&screen, "delete-chat"),
+    "Delete this chat? Winter timetable parser · ferry-times 4m All that was said in it is gone for good. The files it changed \
+     stay as they are. Delete Cancel"
+  );
+  finds_a_runner(&mut screen);
+  screen.click("delete");
+  screen.until("it is deleted", |screen| !screen.is_there("delete-chat"));
+  assert_eq!(deleted(&stage), [PARSER]);
+}
+
+#[test]
+fn search_question_stays_as_it_was_until_the_runner_has_answered() {
+  let stage = Stage::drawn();
+  let mut screen = asks_to_delete(&stage, PARSER);
+  let before = words(&screen, "delete-chat");
+  let held = stage.holds(is_delete);
+  stage.refuses(is_delete, FULL);
+  screen.click("delete");
+  stage.chat(PARSER, |chat| stands(chat, Now::Idle, Some(Outcome::Stopped)));
+  screen.until("the news are there", |screen| {
+    let chats = screen.desk.known.chats().get_untracked();
+    chats
+      .iter()
+      .any(|shown| shown.chat.id == PARSER && shown.chat.now == Now::Idle)
+  });
+  screen.settle();
+  assert_eq!(words(&screen, "delete-chat"), before);
+  held.go();
+  screen.until("it is refused", |screen| screen.shows(FULL));
+  assert!(screen.shows("All that was said in it is gone for good.") && !screen.shows("The agent in it"));
 }
 
 #[test]

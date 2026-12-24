@@ -19,7 +19,7 @@ use crate::controls::symbol;
 use crate::keys::Keys;
 use crate::rows::{Cut, LEAST_OF_A_NAME, Mark, cut};
 use crate::signals::set;
-use crate::theme::{Radius, Shade, Space, Type, height};
+use crate::theme::{NOT_NOW, Radius, Shade, Space, Type, height};
 use crate::title_bar::LEAST_OF_A_PROJECT;
 
 pub const WIDTH: f32 = 560.0;
@@ -52,6 +52,7 @@ pub struct Search {
   /// It reads `text` and all that it searches. Whoever types quickly and presses Enter opens the chat that stands first by then,
   /// even if it was not drawn yet.
   pub found: Memo<Arc<Vec<Found>>>,
+  pub are_chats_disabled: bool,
   /// Made once, in `create`.
   pub on_open: Arc<dyn Fn(&str) + Send + Sync>,
 }
@@ -59,6 +60,7 @@ pub struct Search {
 impl PartialEq for Search {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, self.text.id(), self.found.id()) == (&other.id, other.text.id(), other.found.id())
+      && self.are_chats_disabled == other.are_chats_disabled
       && Arc::ptr_eq(&self.on_open, &other.on_open)
   }
 }
@@ -272,7 +274,12 @@ impl Panel {
   fn on_key(&self, search: &Search) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
     let (keys, chosen, scroll) = (self.keys.clone(), self.chosen.clone(), self.scroll.clone());
     let is_at_rest = self.is_at_rest.clone();
-    let Search { found, on_open, .. } = search.clone();
+    let Search {
+      found,
+      on_open,
+      are_chats_disabled,
+      ..
+    } = search.clone();
     move |event: KeyboardEvent| {
       let is_plain = !(event.shift || event.ctrl || event.alt || event.meta);
       if !event.focus_within || event.composing || !is_plain {
@@ -289,7 +296,7 @@ impl Panel {
         "Enter" => {
           event.stop_propagation();
           event.prevent_default();
-          if let Some(chosen) = found.get(at).filter(|_| !keys.is_held()) {
+          if let Some(chosen) = found.get(at).filter(|_| !are_chats_disabled && !keys.is_held()) {
             on_open(&chosen.id);
           }
           return;
@@ -346,6 +353,12 @@ impl Panel {
     Column::new()
       .id(format!("{}-found", search.id))
       .describe("a11y_role", "listbox")
+      .describe(
+        "a11y_disabled",
+        if search.are_chats_disabled { "true" } else { "false" },
+      )
+      .inert(search.are_chats_disabled)
+      .opacity(if search.are_chats_disabled { NOT_NOW } else { 1.0 })
       .width(ALL)
       .align_items(Alignment::Stretch)
       .child(list)

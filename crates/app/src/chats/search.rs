@@ -19,6 +19,7 @@ pub struct SearchProps {
 }
 
 pub struct Search {
+  desk: Desk,
   search: search::Search,
   close: Arc<dyn Fn() + Send + Sync>,
 }
@@ -48,14 +49,19 @@ impl Component for Search {
       id: "search-chats".into(),
       text,
       found,
+      are_chats_disabled: false,
       on_open,
     };
-    Self { search, close }
+    Self { desk, search, close }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let opened = ctx.props::<SearchProps>().opened.clone();
-    search::over(self.search.clone(), opened.open(), self.close.clone())
+    let search = search::Search {
+      are_chats_disabled: self.desk.known.is_away(),
+      ..self.search.clone()
+    };
+    search::over(search, opened.open(), self.close.clone())
   }
 }
 
