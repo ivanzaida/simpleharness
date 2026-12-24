@@ -176,7 +176,7 @@ impl Component for Offers {
     let desk = Desk::of(ctx);
     let OffersProps { chat, handle } = ctx.props::<OffersProps>().clone();
     let takes: Takes = {
-      let (chosen, begins) = (chat.chosen.clone(), Begins::new(&desk, &chat.refused));
+      let (chosen, begins) = (chat.chosen.clone(), Begins::new(&desk, &chat));
       Arc::new(move |with: With| {
         chosen.set(Some(with.clone()));
         begins.with(with);

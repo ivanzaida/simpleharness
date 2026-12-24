@@ -1,18 +1,17 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use lurq::core::Signal;
 use simpleharness_link::messages::{Ask, With};
 use simpleharness_link::settings::Change;
 
 use crate::desk::Desk;
-use crate::known::NotDone;
+use crate::known::{Choosing, OpenChat};
 
 /// It tells one choice after the other, or the runner could hear the last one first.
 #[derive(Clone)]
 pub struct Begins {
   desk: Desk,
-  refused: Signal<Option<NotDone>>,
+  chat: OpenChat,
   waiting: Arc<Mutex<Waiting>>,
 }
 
@@ -23,10 +22,10 @@ struct Waiting {
 }
 
 impl Begins {
-  pub fn new(desk: &Desk, refused: &Signal<Option<NotDone>>) -> Self {
+  pub fn new(desk: &Desk, chat: &OpenChat) -> Self {
     Self {
       desk: desk.clone(),
-      refused: refused.clone(),
+      chat: chat.clone(),
       waiting: Arc::default(),
     }
   }
@@ -44,9 +43,8 @@ impl Begins {
     self.desk.spawn(async move {
       while let Some(With { account, model, effort }) = begins.next() {
         let change = Change::AccountModel { account, model, effort };
-        if let Err(refusal) = begins.desk.known.ask(Ask::Change(change)).await {
-          begins.refused.set(Some(refusal.into()));
-        }
+        let taken = begins.desk.known.ask(Ask::Change(change)).await;
+        begins.chat.chose(Choosing::Agent, taken.map(|_| ()));
       }
     });
   }

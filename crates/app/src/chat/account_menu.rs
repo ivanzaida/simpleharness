@@ -8,7 +8,7 @@ use simpleharness_ui::under_box::Opens;
 use crate::chat::agent_menu::{manage_accounts, open_at};
 use crate::chat::models::instead::{AccountLine, account_line};
 use crate::desk::Desk;
-use crate::known::{Known, OpenChat};
+use crate::known::{Choosing, Known, OpenChat};
 use crate::place::{Page, Place};
 
 #[derive(Clone, PartialEq)]
@@ -68,5 +68,6 @@ fn choose(known: &Known, chat: &OpenChat, account: &str) {
     && with.account != account
   {
     chat.chosen.set(Some(known.with_account(&with, account)));
+    chat.chose(Choosing::Agent, Ok(()));
   }
 }

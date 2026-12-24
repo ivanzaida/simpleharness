@@ -11,7 +11,7 @@ use simpleharness_ui::words::mode_symbol;
 
 use crate::desk::Desk;
 use crate::errand::Errand;
-use crate::known::OpenChat;
+use crate::known::{Choosing, OpenChat};
 
 #[derive(Clone, PartialEq)]
 pub struct ModeMenuProps {
@@ -65,12 +65,11 @@ fn choose(desk: &Desk, changes: &Errand, chat: &OpenChat, mode: Mode) {
     set(&chat.chosen_mode, Some(mode));
     return;
   };
-  let (known, refused) = (desk.known.clone(), chat.refused.clone());
+  let (known, chat) = (desk.known.clone(), chat.clone());
   let ask = Ask::Mode { chat: number, mode };
   let asks = async move {
-    if let Err(refusal) = known.ask(ask).await {
-      refused.set(Some(refusal.into()));
-    }
+    let taken = known.ask(ask).await;
+    chat.chose(Choosing::Mode, taken.map(|_| ()));
     Ok(())
   };
   changes.run(desk, asks, |()| {});

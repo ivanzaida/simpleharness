@@ -17,7 +17,7 @@ use simpleharness_ui::signals::{Truth, set};
 use tokio_util::sync::CancellationToken;
 
 use crate::known::connection::{self, asking};
-use crate::known::{Known, OpenChat, accounts, lock, remembered};
+use crate::known::{Choosing, Known, OpenChat, accounts, lock, remembered};
 use crate::place::Place;
 use list::{List, Listing};
 use stand::{BrokeOff, Stand, View};
@@ -151,6 +151,7 @@ pub fn move_new(known: &Known, project: &str) -> bool {
     true => goes_into(&chat, project.to_owned()),
     false => lock(&chat.keeping).moves_to = Some(project.to_owned()),
   }
+  chat.chose(Choosing::Folder, Ok(()));
   is_free
 }
 
