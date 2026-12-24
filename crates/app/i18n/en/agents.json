@@ -1,1 +1,46 @@
-{}
+{
+  "at_limit": "Reached its limit",
+  "at_limit_until": "Reached its limit, {{back}}",
+  "checking": "Checking",
+  "default_model": "Default model",
+  "delegation": {
+    "name": "Let agents hand work to each other",
+    "note": "A helper works in the mode of the chat that started it.",
+    "title": "Working together"
+  },
+  "first_account_helps": "A helper uses its agent’s first account.",
+  "first_start": {
+    "add_project": "Add project",
+    "agents": "Your agents",
+    "note": "A project is a folder on this computer. Agents read and change the files in it, and ask you before they run a command there.",
+    "title": "Add a project to begin"
+  },
+  "key_refused": "{{agent}} doesn’t accept the key",
+  "key_saved": "Key saved",
+  "model_and_effort": "{{model}} {{effort}}",
+  "model_on_the_right": "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account.",
+  "name_of_the_account": "Name of the account",
+  "no_account": "No account",
+  "no_key": "No key",
+  "no_key_yet": "No key yet",
+  "not_installed": "Not installed",
+  "note": "Add as many accounts as you like. All agents share the same tools and read AGENTS.md.",
+  "plan": "{{plan}} plan",
+  "plan_at_limit": "{{plan}} plan. Reached its limit",
+  "plan_at_limit_until": "{{plan}} plan. Reached its limit, {{back}}",
+  "put_first": "Put first",
+  "remove": {
+    "api_goes": "It is the only account of {{agent}}, so {{agent}} is removed too.",
+    "key_goes": "Its key is deleted from this computer. Chats that used it stay, and can go on with another account.",
+    "nothing_goes": "Chats that used it stay, and can go on with another account.",
+    "own_sign_in_stays": "{{agent}} itself stays signed in on this computer. Chats that used it stay, and can go on with another account.",
+    "sign_in_goes": "Its sign-in is deleted from this computer. Chats that used it stay, and can go on with another account.",
+    "title": "Remove this account?"
+  },
+  "remove_account": "Remove account",
+  "signed_in": "Signed in",
+  "signed_in_with_chatgpt": "Signed in with ChatGPT",
+  "signed_out": "Signed out",
+  "title": "Agents",
+  "version": "version {{version}}"
+}
