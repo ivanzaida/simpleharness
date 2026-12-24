@@ -8,7 +8,7 @@ use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{main, quiet};
 use simpleharness_ui::dialog::{buttons, question, refused, says};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::rows::{Mark, card, folding, row};
+use simpleharness_ui::rows::{Entry, Mark, card, folding, row};
 use simpleharness_ui::words;
 
 use crate::desk::Desk;
@@ -76,13 +76,17 @@ fn busy_chats(known: &Known) -> Vec<BusyChat> {
 
 impl BusyChat {
   fn row(&self) -> Element {
-    let (row, says) = (row(&self.name).detail(self.project.as_str()), self.busy.words());
-    let row = match self.busy {
-      Busy::Waits => row.leading(Mark::Needs).trouble(says),
-      Busy::Works => row.leading(Mark::Works).note(says),
-      Busy::Runs(_) => row.symbol("square-terminal").note(says),
-    };
-    row.key(self.id.to_string()).into()
+    let row = row(&self.name).detail(self.project.as_str()).key(self.id.to_string());
+    with_state(row, self.busy).into()
+  }
+}
+
+pub(crate) fn with_state(row: Entry, busy: Busy) -> Entry {
+  let says = busy.words();
+  match busy {
+    Busy::Waits => row.leading(Mark::Needs).trouble(says),
+    Busy::Works => row.leading(Mark::Works).note(says),
+    Busy::Runs(_) => row.symbol("square-terminal").note(says),
   }
 }
 
