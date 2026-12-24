@@ -1,39 +1,155 @@
+use std::sync::{Mutex, PoisonError};
+
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
+use lurq::core::{ElementRef, Memo};
+use lurq::layout::Alignment;
+use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
+use simpleharness_ui::controls::quiet;
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::notice::{failed, working};
+use simpleharness_ui::theme::Space;
 
-use crate::known::OpenChat;
+use crate::desk::Desk;
+use crate::known::{Connection, OpenChat};
+
+const ALL: Dimension = Dimension::Pct(100.0);
+const WIDEST: f32 = 680.0;
+
+#[derive(Clone, PartialEq)]
+enum Stands {
+  Well,
+  Starts,
+  Failed { why: String, is_tried_again: bool },
+}
+
+fn stands(ctx: &mut Ctx, desk: &Desk) -> Memo<Stands> {
+  let connection = desk.known.connection().clone();
+  // For the first second a new try is only `Starting`. The reason stays meanwhile, or it would flicker with every press.
+  let failure = Mutex::new(None::<String>);
+  ctx.memo(move || {
+    let mut failure = failure.lock().unwrap_or_else(PoisonError::into_inner);
+    let (stands, why) = match (connection.get(), failure.take()) {
+      (Connection::Gone { why }, _) => (failed_for(&why, false), Some(why)),
+      (Connection::Starting, Some(why)) => (failed_for(&why, true), Some(why)),
+      (Connection::Again, _) => (Stands::Starts, None),
+      (Connection::Starting | Connection::There, _) => (Stands::Well, None),
+    };
+    *failure = why;
+    stands
+  })
+}
+
+fn failed_for(why: &str, is_tried_again: bool) -> Stands {
+  Stands::Failed {
+    why: why.to_owned(),
+    is_tried_again,
+  }
+}
+
+fn notice(ctx: &mut Ctx, stands: Stands, starts: &str) -> Option<Element> {
+  match stands {
+    Stands::Well => None,
+    Stands::Starts => Some(working(&Words::of(ctx).t(starts))),
+    Stands::Failed { why, is_tried_again } => {
+      Some(ctx.mount_keyed::<Failed>("failed", FailedProps { why, is_tried_again }))
+    }
+  }
+}
 
 #[derive(Clone, PartialEq)]
 pub struct RunnerLineProps {
   pub chat: OpenChat,
 }
 
-pub struct RunnerLine;
+pub struct RunnerLine {
+  stands: Memo<Stands>,
+}
 
 impl Component for RunnerLine {
   type Props = RunnerLineProps;
 
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    Self {
+      stands: stands(ctx, &desk),
+    }
   }
 
-  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     Column::new()
+      .width(ALL)
+      .with_children(notice(ctx, self.stands.get(), "closing.runner_again"))
   }
 }
 
-pub struct RunnerPage;
+pub struct RunnerPage {
+  stands: Memo<Stands>,
+}
 
 impl Component for RunnerPage {
   type Props = ();
 
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    Self {
+      stands: stands(ctx, &desk),
+    }
   }
 
-  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let notice = notice(ctx, self.stands.get(), "closing.runner_starting");
+    let middle = Column::new().width(ALL).max_width(WIDEST).with_children(notice);
     Column::new()
+      .size(ALL, ALL)
+      .align_items(Alignment::Center)
+      .justify(Justify::Center)
+      .padding_horizontal(Space::Section)
+      .padding_bottom(Space::Section)
+      .child(middle)
+  }
+}
+
+#[derive(Clone, PartialEq)]
+struct FailedProps {
+  why: String,
+  is_tried_again: bool,
+}
+
+struct Failed {
+  desk: Desk,
+  button: ElementRef,
+}
+
+impl Component for Failed {
+  type Props = FailedProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      desk: Desk::of(ctx),
+      button: ElementRef::new(),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let FailedProps { why, is_tried_again } = ctx.props::<FailedProps>().clone();
+    let desk = self.desk.clone();
+    let again = quiet(&Words::of(ctx).t("common.try_again"))
+      .id("runner-try-again")
+      .ref_element(self.button.clone())
+      .loading(is_tried_again)
+      .on_click(move |_| desk.known.try_again());
+    failed(&why, [again])
+  }
+
+  fn on_unmounted(&self) {
+    let is_gone = |connection: &Connection| matches!(connection, Connection::Gone { .. });
+    let is_over = !self.desk.known.connection().with_untracked(is_gone);
+    if is_over && self.button.focus_signal().get_untracked() {
+      self.desk.places.to_message_box();
+    }
   }
 }
