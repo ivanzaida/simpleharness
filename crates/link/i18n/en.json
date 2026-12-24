@@ -113,6 +113,7 @@
     "answered": "this question no longer waits for an answer",
     "wrong_answer": "this is no answer to that question",
     "message_gone": "this message is no longer in the chat",
+    "said_meanwhile": "an agent got this message in the middle of its answer, and that cannot be taken apart. Take the message that the answer is for, or one behind it",
     "reply_gone": "this reply is no longer in the chat",
     "reply_goes_on": "this reply still goes on. Stop it or wait until it is done",
     "too_many_wait": {

@@ -71,6 +71,8 @@ pub enum ChatError {
   #[error("{}", self.told())]
   MessageGone,
   #[error("{}", self.told())]
+  SaidMeanwhile,
+  #[error("{}", self.told())]
   ReplyGone,
   #[error("{}", self.told())]
   ReplyGoesOn,
@@ -92,6 +94,7 @@ impl ChatError {
       Self::Answered => told!("chat.answered"),
       Self::WrongAnswer => told!("chat.wrong_answer"),
       Self::MessageGone => told!("chat.message_gone"),
+      Self::SaidMeanwhile => told!("chat.said_meanwhile"),
       Self::ReplyGone => told!("chat.reply_gone"),
       Self::ReplyGoesOn => told!("chat.reply_goes_on"),
       Self::TooManyWait => told!("chat.too_many_wait", count = waiting::MOST),
@@ -357,7 +360,7 @@ impl Chat {
   fn begin_turn(&self, state: &mut State, by: Answerer) -> u64 {
     let begun = state.append(What::Begun(by.begun()).into());
     let stop = CancellationToken::new();
-    state.turn = Some(Running::new(begun, by.begun(), stop.clone()));
+    state.turn = Some(Running::new(begun, &by, stop.clone()));
     // The keeper is there as long as the chat is not gone.
     let _ = self.orders.send(Order::Begin(Begin { begun, by, stop }));
     begun
@@ -368,7 +371,7 @@ impl Chat {
     self.shared.wait(message, by, place).await
   }
 
-  /// `None` if it does not wait any more.
+  /// `None` if it does not wait any more, or an agent is about to get it.
   pub async fn take_out(&self, waiting: u64) -> Result<Option<(Message, Begun)>, ChatError> {
     self.shared.take_out(waiting).await
   }

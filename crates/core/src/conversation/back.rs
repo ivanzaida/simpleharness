@@ -4,6 +4,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use simpleharness_link::chat::{Begun, ChatId, Entry, Message, Outcome, Picture, What};
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step};
 
+use super::ChatError;
 use super::database::{Ends, ends, insert, name_of, picture, raw, sql};
 use super::kind::{self, Kind, names_pictures};
 use super::waiting::remove_pictures_without_a_name;
@@ -20,7 +21,7 @@ pub(super) struct Said {
 }
 
 impl Said {
-  pub fn find(look: &Connection, chat: ChatId, number: u64) -> rusqlite::Result<Option<Self>> {
+  pub fn find(look: &Connection, chat: ChatId, number: u64) -> rusqlite::Result<Result<Self, ChatError>> {
     let find = "SELECT entry FROM chat_entries WHERE chat = ? AND number = ?";
     let found = look.query_row(find, [sql(chat), sql(number)], |row| {
       Ok(serde_json::from_str::<Entry>(row.get_ref(0)?.as_str()?).ok())
@@ -30,8 +31,12 @@ impl Said {
         what: What::Said(text),
         pictures,
         ..
-      }) => Some(Self { text, pictures }),
-      _ => None,
+      }) => Ok(Self { text, pictures }),
+      Some(Entry {
+        what: What::SaidMeanwhile(_),
+        ..
+      }) => Err(ChatError::SaidMeanwhile),
+      _ => Err(ChatError::MessageGone),
     })
   }
 
