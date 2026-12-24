@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{Entry, Next, What};
+use simpleharness_link::chat::{Entry, Goes, Next, Waiting, What};
 use simpleharness_link::messages::Reply;
 use simpleharness_link::project::Surroundings;
 use simpleharness_link::task::{Task, TaskState};
@@ -25,6 +25,7 @@ pub struct Stand {
   story: Story,
   tasks: Arc<[Arc<Task>]>,
   files: Arc<[Arc<Edited>]>,
+  waiting: Arc<[Arc<Waiting>]>,
   look: Option<Look>,
   works: Works,
   told_end: u64,
@@ -83,6 +84,7 @@ pub struct View {
   told: Told,
   tasks: Arc<[Arc<Task>]>,
   files: Arc<[Arc<Edited>]>,
+  waiting: Arc<[Arc<Waiting>]>,
   around: Option<Arc<Surroundings>>,
 }
 
@@ -93,6 +95,7 @@ impl View {
       told: Told::default(),
       tasks: Arc::default(),
       files: Arc::default(),
+      waiting: Arc::default(),
       around: None,
     }
   }
@@ -104,6 +107,8 @@ impl View {
     set(&chat.helpers, told.helpers);
     set(&chat.context, told.context);
     set(&chat.answers, told.answers);
+    // Right after the lines, for one that an agent has got goes over to those.
+    set(&chat.waiting, self.waiting);
     set(&chat.tasks, self.tasks);
     set(&chat.files, self.files);
     set(&chat.surroundings, self.around);
@@ -128,6 +133,7 @@ impl Stand {
       story: Story::default(),
       tasks: Arc::default(),
       files: Arc::default(),
+      waiting: Arc::default(),
       look: None,
       works: Works::default(),
       told_end: 0,
@@ -172,6 +178,15 @@ impl Stand {
       }),
     });
     self.view.tasks = tasks.collect();
+    let not_sent = self.waiting.iter().map(|waiting| match waiting.goes {
+      Goes::NotSent(_) => waiting.clone(),
+      Goes::Now | Goes::AfterStep | Goes::AfterTurn(_) => Arc::new(Waiting {
+        goes: Goes::NotSent(None),
+        ..Waiting::clone(waiting)
+      }),
+    });
+    self.waiting = not_sent.collect();
+    self.view.waiting = self.waiting.clone();
   }
 
   pub fn leave(&mut self) -> Option<u64> {
@@ -209,6 +224,9 @@ impl Stand {
             Next::Back(to) => self.works.last_end = self.works.last_end.min(*to),
           }
           self.look.as_mut()?.hears(&next);
+          if let Next::Waiting { waiting, .. } = &next {
+            self.waiting = as_before(&self.waiting, waiting.clone());
+          }
           self.story.take(next);
         }
         OfLook::Tasks(tasks) => {
@@ -239,6 +257,7 @@ impl Stand {
     self.view.told = self.story.told();
     self.view.tasks = self.tasks.clone();
     self.view.files = self.files.clone();
+    self.view.waiting = self.waiting.clone();
     let has_ended = self.works.last_end > until.max(self.told_end);
     self.told_end = self.told_end.max(self.works.last_end);
     has_ended

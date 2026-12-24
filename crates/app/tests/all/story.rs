@@ -41,6 +41,11 @@ fn read(lines: &[Arc<Line>]) -> Vec<String> {
 
 fn says(line: &Line) -> String {
   match &line.says {
+    Says::You {
+      text,
+      is_meanwhile: true,
+      ..
+    } => format!(">> {text}"),
     Says::You { text, .. } => format!("> {text}"),
     Says::Agent { by, .. } => format!("@{}", by.agent),
     Says::Task(task) => format!("task: {task}"),
@@ -310,6 +315,70 @@ fn story_says_when_a_message_was_sent_and_when_a_turn_has_ended() {
   chat.begins(&codex());
   known.extend([Some(chat.at), None]);
   assert_eq!(times(&told(&chat)), known, "the end of the one before was lost");
+}
+
+fn meanwhile(chat: &mut Conversation, text: &str) {
+  chat.add(What::SaidMeanwhile(text.to_owned()));
+}
+
+#[test]
+fn story_names_the_agent_again_below_a_message_that_it_got_while_it_worked() {
+  let mut chat = begun();
+  chat.text("I look.");
+  chat.uses("a", "read_file", json!({"path": "a.rs"}), "1\t");
+  meanwhile(&mut chat, "Look at b.rs, too.");
+  assert_eq!(
+    lines(&chat).split_off(2),
+    ["I look.", "Explored 1 file", ">> Look at b.rs, too.", "@Codex"]
+  );
+  chat.uses("b", "read_file", json!({"path": "b.rs"}), "1\t");
+  meanwhile(&mut chat, "And this.");
+  meanwhile(&mut chat, "And that.");
+  chat.wait(9);
+  chat.text("All is well.");
+  let before = told(&chat);
+  chat.ends(Ended::Done);
+  let after = told(&chat);
+  assert_eq!(
+    read(&after.lines).split_off(4),
+    [
+      ">> Look at b.rs, too.",
+      "@Codex",
+      "Explored 1 file",
+      ">> And this.",
+      ">> And that.",
+      "@Codex",
+      "All is well."
+    ]
+  );
+  let (begun, end) = (Some(1_000_000), Some(chat.at));
+  let said = Some(1_001_000);
+  let first = [begun, None, said, None, said, said];
+  assert_eq!(times(&before), [&first[..], &[None]].concat());
+  assert_eq!(times(&after), [&first[..], &[end]].concat(), "only the last part has the end");
+  let keys: HashSet<Key> = after.lines.iter().map(|line| line.key).collect();
+  assert_eq!(keys.len(), after.lines.len());
+}
+
+#[test]
+fn story_has_no_name_above_nothing() {
+  let mut chat = begun();
+  let mut story = Story::default();
+  story.take(Next::Entries(chat.entries.clone()));
+  assert_eq!(read(&story.told().lines), ["> Go", "@Codex"]);
+  let known = chat.entries.len();
+  chat.text(" \n");
+  meanwhile(&mut chat, "Wait.");
+  story.take(Next::Entries(chat.entries[known..].to_vec()));
+  assert_eq!(read(&story.told().lines), ["> Go", ">> Wait.", "@Codex"]);
+  assert_eq!(read(&story.told().lines), lines(&chat));
+  let place = chat.last();
+  chat.text("I wait.");
+  chat.ends(Ended::Done);
+  story.take(Next::Entries(chat.entries[known + 2..].to_vec()));
+  assert_eq!(read(&story.told().lines), ["> Go", ">> Wait.", "@Codex", "I wait."]);
+  story.take(Next::Back(place - 1));
+  assert_eq!(read(&story.told().lines), ["> Go", "@Codex"]);
 }
 
 #[test]

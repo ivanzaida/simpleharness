@@ -164,7 +164,22 @@ impl Chat {
       return;
     };
     match &event.news {
-      News::Said { text, pictures } => lane.said(number, at, text.clone(), pictures.clone()),
+      News::Said {
+        text,
+        pictures,
+        is_meanwhile,
+      } => {
+        let says = Says::You {
+          text: text.clone(),
+          pictures: pictures.clone(),
+          at,
+          is_meanwhile: *is_meanwhile,
+        };
+        match is_meanwhile {
+          true => lane.said_meanwhile(number, says),
+          false => lane.said(number, says),
+        }
+      }
       News::Text(text) => {
         lane.goes_on();
         lane.text(event.first(), text);

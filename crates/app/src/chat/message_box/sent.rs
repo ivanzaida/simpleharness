@@ -40,7 +40,7 @@ pub fn forget_refused(chat: &OpenChat, picture: &Arc<[u8]>) {
 
 pub fn send(desk: &Desk, chat: &OpenChat) {
   let queue = Queue::of(chat);
-  if queue.with_untracked(Queue::message) != Message::Written {
+  if !matches!(queue.with_untracked(Queue::message), Message::Written | Message::Taken) {
     return;
   }
   chat.own::<RefusedPicture>(Key::Entry(0)).set(RefusedPicture::default());
@@ -77,11 +77,15 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
       let refused = pictures.get(at).map(|picture| picture.image.bytes.clone());
       chat.own(Key::Entry(0)).set(RefusedPicture(refused));
     }
-    if is_taken(&chat, &draft) {
-      change(&queue, |queue| {
-        queue.moves(&draft, &chat.draft);
+    let is_taken = is_taken(&chat, &draft);
+    change(&queue, |queue| match is_taken {
+      true => {
+        queue.moves(&draft, &chat.in_box_untracked());
         queue.becomes(Message::Taken);
-      });
+      }
+      false => queue.becomes(Message::Written),
+    });
+    if is_taken {
       let works = until(&chat.listed, |listed| {
         listed.as_ref().is_some_and(|listed| listed.chat.now != Now::Idle)
       });
@@ -89,15 +93,17 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
         () = works => {}
         () = clock.after(AT_MOST) => {}
       }
+      change(&queue, Queue::is_settled);
     }
-    change(&queue, |queue| queue.becomes(Message::Written));
   });
 }
 
 pub fn stop(chat: &OpenChat) {
-  if change(&Queue::of(chat), Queue::takes_back) {
+  let has_waited = change(&Queue::of(chat), Queue::takes_back);
+  if has_waited {
     chat.waits_no_more();
-  } else {
+  }
+  if !has_waited || chat.is_at_work() {
     chat.stop();
   }
 }

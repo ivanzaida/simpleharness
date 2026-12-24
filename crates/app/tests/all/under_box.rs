@@ -59,10 +59,11 @@ fn page(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
         "Ask for a follow-up"
       }
       .to_owned(),
-      is_editing: false,
+      edits: None,
       pictures: Arc::default(),
       sees_no_pictures: false,
       state: State::Ready,
+      agent_works: false,
       focus: desk.places.message_box().clone(),
       agent: agent.clone(),
       on_press: on_press.clone(),

@@ -150,6 +150,11 @@ impl List {
     }
   }
 
+  pub fn changing(&self) -> Vec<OpenChat> {
+    let is_changing = |chat: &&OpenChat| chat.editing.with_untracked(Option::is_some);
+    self.open.values().filter(is_changing).cloned().collect()
+  }
+
   pub fn gone(&self, news: &[OfList]) -> BTreeSet<ChatId> {
     let mut gone = BTreeSet::new();
     for news in news {
