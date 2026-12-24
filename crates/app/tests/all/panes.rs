@@ -3,6 +3,7 @@ mod at_once;
 use std::sync::mpsc;
 use std::time::Duration;
 
+use lurq::app::events::MouseButton;
 use lurq::components::{Column, Text};
 use lurq::node::dimension::Dimension;
 use serde_json::{Value, json};
@@ -15,12 +16,13 @@ use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Question, Reply as Said, What};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::project::{self, Contents};
-use simpleharness_link::turn::{Ended, HelperNews, Step, ToolCall};
+use simpleharness_link::turn::{Step, ToolCall};
 use simpleharness_link::visible::name_written_out;
+use simpleharness_ui::presses::DOUBLE;
 
 use crate::support::conversation::{Conversation, helper, who};
 use crate::support::scene::{
-  self, CSV, FERRY_TIMES, Far, PHOTO_SORTER, ROUTES, asked, claude, csv, csv_edit_asked, csv_server_runs,
+  self, CSV, FERRY_TIMES, Far, PHOTO_SORTER, ROUTES, asked, csv, csv_edit_asked, csv_server_runs,
 };
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
@@ -29,7 +31,7 @@ const SIZE: (u32, u32) = (520, 848);
 const NARROW: (u32, u32) = (480, 708);
 const ALL: Dimension = Dimension::Pct(100.0);
 
-const CSV_RS: &str = "src/import/csv.rs";
+pub const CSV_RS: &str = "src/import/csv.rs";
 const CSV_ROWS: &str = "tests/csv_rows.rs";
 
 fn page(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
@@ -63,7 +65,7 @@ fn changes(file: Option<&str>) -> Pane {
   }
 }
 
-fn file(path: &str) -> Pane {
+pub fn file(path: &str) -> Pane {
   Pane::File { path: path.to_owned() }
 }
 
@@ -82,7 +84,7 @@ fn whole(text: &str) -> Option<Part<String>> {
   Some(Part::Whole(text.to_owned()))
 }
 
-fn change(path: &str, before: Option<&str>, after: Option<&str>) -> FileChange {
+pub fn change(path: &str, before: Option<&str>, after: Option<&str>) -> FileChange {
   FileChange {
     path: path.to_owned(),
     before: before.and_then(whole),
@@ -90,7 +92,7 @@ fn change(path: &str, before: Option<&str>, after: Option<&str>) -> FileChange {
   }
 }
 
-fn edited(path: &str, added: u64, removed: u64) -> Edited {
+pub fn edited(path: &str, added: u64, removed: u64) -> Edited {
   Edited {
     path: path.to_owned(),
     from: None,
@@ -100,7 +102,7 @@ fn edited(path: &str, added: u64, removed: u64) -> Edited {
   }
 }
 
-fn edits(chat: &mut Conversation, files: Vec<Edited>) {
+pub fn edits(chat: &mut Conversation, files: Vec<Edited>) {
   for (at, edited) in files.into_iter().enumerate() {
     let call = format!("edit-{at}");
     chat.calls(&call, "edit_file", json!({"path": edited.path}));
@@ -248,6 +250,64 @@ fn panes_have_a_pin_a_size_and_a_cross() {
   screen.click("close-changes");
   assert!(side.panes().get_untracked().is_empty() && !screen.is_there("close-changes"));
   assert_eq!(screen.desk.places.message_box().get_untracked(), asked + 1);
+}
+
+#[test]
+fn panes_that_a_double_click_opens_unfold_nothing() {
+  let mut chat = csv(Far::Passed);
+  edits(&mut chat, vec![edited("src/import/mod.rs", 1, 1)]);
+  let stage = stage_with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.settle();
+  let (x, y) = screen.bounds("changes").center();
+  screen.click("changes");
+  screen.wait(DOUBLE / 2);
+  let lines = screen.ids("").into_iter().find(|id| id.contains("-unfold-"));
+  let lines = lines.expect("the pane has lines that are folded");
+  let row = screen.bounds(&lines);
+  assert!((row.x..row.x + row.width).contains(&x) && (row.y..row.y + row.height).contains(&y));
+  screen.click_at(x, y, MouseButton::Left, 1);
+  screen.settle();
+  assert!(screen.is_there(&lines));
+
+  screen.wait(DOUBLE);
+  screen.click_at(x, y, MouseButton::Left, 1);
+  screen.settle();
+  assert!(!screen.is_there(&lines));
+}
+
+#[test]
+fn panes_and_chats_do_not_open_for_a_double_click_that_closes_a_picture() {
+  let mut chat = csv(Far::Passed);
+  chat.said_with("It looks like this.", &[scene::picture_of(300, 200, [248, 249, 252])]);
+  let stage = stage_with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let is_picture = |id: &String| id.ends_with("-picture-1");
+  screen.until("the picture is there", |screen| {
+    let picture = screen.ids("message-").into_iter().find(is_picture);
+    picture.is_some_and(|picture| screen.said(&picture, "a11y_role").as_deref() == Some("button"))
+  });
+  let picture = screen.ids("message-").into_iter().find(is_picture).unwrap();
+  for beneath in ["changes", "sidebar-new-chat"] {
+    screen.settle();
+    let (x, y) = screen.bounds(beneath).center();
+    screen.click(&picture);
+    screen.settle();
+    assert!(screen.is_there("picture-over"), "over {beneath}");
+    screen.click_at(x, y, MouseButton::Left, 1);
+    assert!(!screen.is_there("picture-over"), "over {beneath}");
+    screen.wait(DOUBLE / 2);
+    screen.click_at(x, y, MouseButton::Left, 1);
+    screen.settle();
+    let panes = screen.desk.side.panes().get_untracked();
+    let place = screen.desk.places.now().get_untracked();
+    assert_eq!((panes.len(), place), (0, Place::Chat(CSV)), "by {beneath}");
+    screen.wait(DOUBLE);
+  }
+  screen.click("changes");
+  assert!(!screen.desk.side.panes().get_untracked().is_empty());
 }
 
 #[test]
@@ -671,6 +731,7 @@ fn panes_show_first_what_has_to_be_looked_at() {
   screen.settle();
   opens_the_cut_line(&mut screen, "proposed-change-whole-added-1");
   assert!(shown(&screen).unwrap().cut, "there is another one");
+  screen.wait(DOUBLE);
   opens_the_cut_line(&mut screen, "proposed-change-whole-added-2");
   assert!(!shown(&screen).unwrap().cut);
   assert_eq!(screen.ids("proposed-file-"), rows, "nothing moves under the pointer");
@@ -1047,86 +1108,4 @@ fn panes_render_only_what_changed() {
     screen.settle();
   });
   assert!(!rendered.contains_key("Changes"), "{rendered:?}");
-}
-
-fn importer() -> FileChange {
-  let folded = |many: usize| "// What the drawing folds\n".repeat(many);
-  let before = format!(
-    "{}pub struct Row {{\n    pub route: String,\n    pub leaves: Time,\n}}\n\nconst HEADER: &str = \"route,leaves\";\n\n/// \
-     Refuses a file whose first line isn't the header.\nfn check_header(line: &str) -> Result<(), ImportError> \
-     {{\n{}fn parse_row(line: &str) -> Result<Row, ImportError> {{\n    let mut fields = line.split(',');\n    let route = \
-     fields.next().unwrap_or_default().to_string();\n    Ok(Row {{ route, leaves: next_time(&mut fields, \"leaves\")? \
-     }})\n}}\n",
-    folded(9),
-    folded(37)
-  );
-  let after = before
-    .replace("leaves: Time,\n", "leaves: Time,\n    pub arrives: Time,\n")
-    .replace("route,leaves\"", "route,leaves,arrives\"")
-    .replace(
-      "\"leaves\")? })",
-      "\"leaves\")?, arrives: next_time(&mut fields, \"arrives\")? })",
-    );
-  change(CSV_RS, Some(&before), Some(&after))
-}
-
-fn arrival_times() -> Conversation {
-  let mut chat = Conversation::new(CSV, FERRY_TIMES, "Add arrival times", 0);
-  chat.said("Add the arrival time to every importer.");
-  chat.begins(&claude());
-  chat.changes.push(importer());
-  let mut files = vec![
-    edited(CSV_RS, 3, 2),
-    edited("src/import/gtfs.rs", 64, 20),
-    edited("src/import/operators/north_harbours.rs", 45, 31),
-    edited("src/import/mod.rs", 18, 6),
-    edited("src/search/routes.rs", 22, 9),
-    edited(CSV_ROWS, 57, 0),
-  ];
-  let others = [("json", 90, 12), ("xml", 60, 10), ("mail", 21, 4), ("sheets", 14, 2)];
-  files.extend(others.map(|(name, added, removed)| edited(&format!("src/import/{name}.rs"), added, removed)));
-  files.extend(["baltic", "west_coast", "islands", "lakes"].map(|name| {
-    let is_last = name == "lakes";
-    edited(
-      &format!("src/import/operators/{name}.rs"),
-      if is_last { 6 } else { 4 },
-      0,
-    )
-  }));
-  edits(&mut chat, files);
-  chat.ends(Ended::Done);
-  chat.ends_at(scene::now());
-  chat
-}
-
-#[test]
-fn panes_look_as_drawn() {
-  let mut runs = csv(Far::Delegated);
-  runs.helps(1, HelperNews::Step(Step::Text("I’ll go on.".to_owned())));
-  for (name, chat, pane, size) in [
-    ("changes-open", csv(Far::Passed), changes(None), SIZE),
-    ("changes-many-files", arrival_times(), changes(None), SIZE),
-    ("changes-open-narrow", csv(Far::Passed), changes(None), NARROW),
-    ("file-open", csv(Far::Passed), file(CSV_RS), SIZE),
-    ("helper-open", runs, Pane::Helpers { helper: None }, SIZE),
-    (
-      "helper-finished",
-      csv(Far::Passed),
-      Pane::Helpers { helper: None },
-      SIZE,
-    ),
-    (
-      "background-tasks-open",
-      csv_server_runs(),
-      Pane::Tasks { task: None },
-      SIZE,
-    ),
-  ] {
-    let stage = stage_with(chat);
-    let mut screen = page(&stage, size);
-    screen.open(CSV);
-    screen.desk.side.open(pane);
-    screen.settle();
-    screen.picture(name);
-  }
 }

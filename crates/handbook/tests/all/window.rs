@@ -169,13 +169,14 @@ fn handbook_keeps_what_is_chosen_in_a_menu() {
 
 #[test]
 fn handbook_opens_what_is_folded() {
+  let folded = r"E:\code\photo-sorter";
   let mut screen = handbook((1200, 900));
   turn_to(&mut screen, "rows");
-  assert!(screen.text("photo-sorter").contains("· 2"));
-  screen.click("photo-sorter");
-  assert!(!screen.text("photo-sorter").contains("· 2"));
-  screen.click("photo-sorter");
-  assert!(screen.text("photo-sorter").contains("· 2"));
+  assert!(screen.text(folded).contains("· 2"));
+  screen.click(folded);
+  assert!(!screen.text(folded).contains("· 2"));
+  screen.click(folded);
+  assert!(screen.text(folded).contains("· 2"));
 }
 
 #[test]

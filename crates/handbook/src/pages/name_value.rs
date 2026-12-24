@@ -275,6 +275,7 @@ impl Component for Kept {
       wrong_value: begins.wrong_value.map(str::to_owned),
       is_busy: begins.is_busy,
       takes_focus: false,
+      times_led_to_value: 0,
       removes: ElementRef::new(),
       on_press: self.on_press.clone(),
     }

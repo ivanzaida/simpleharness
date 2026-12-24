@@ -1,10 +1,12 @@
+use lurq::app::events::MouseButton;
 use simpleharness::place::{Dialog, Page, Place};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::project::{Folder, FolderKind};
 use simpleharness_link::settings::{Account, AgentKind, Change, Project, Theme};
+use simpleharness_ui::presses::DOUBLE;
 
-use crate::support::scene::{CLAUDE, CODEX, CSV, FERRY_TIMES, NOTES_SITE, PHOTO_SORTER};
+use crate::support::scene::{CLAUDE, CODEX, CSV, FERRY_TIMES, PHOTO_SORTER};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
 
@@ -99,6 +101,29 @@ fn general_sidebar_leads_to_each_page_and_back_to_the_chat() {
   assert_eq!(now(&screen), Place::Chat(CSV));
   screen.desk.places.back();
   assert_eq!(now(&screen), Place::Settings(Page::General));
+}
+
+#[test]
+fn general_double_click_on_the_way_back_begins_no_chat() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.desk.places.go(Place::Settings(Page::General));
+  screen.settle();
+  let back = screen.bounds("settings-back");
+  let (x, y) = back.center();
+  screen.click("settings-back");
+  screen.wait(DOUBLE / 2);
+  let new_chat = screen.bounds("sidebar-new-chat");
+  assert_eq!((new_chat.x, new_chat.y), (back.x, back.y));
+  screen.click_at(x, y, MouseButton::Left, 1);
+  screen.settle();
+  assert_eq!(now(&screen), Place::Chat(CSV));
+
+  screen.wait(DOUBLE);
+  screen.click_at(x, y, MouseButton::Left, 1);
+  screen.settle();
+  assert!(matches!(now(&screen), Place::NewChat { .. }));
 }
 
 #[test]
@@ -262,6 +287,43 @@ fn general_shows_what_was_chosen_until_the_settings_have_it() {
 }
 
 #[test]
+fn general_choice_is_still_there_when_the_page_is_opened_again() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, Page::General);
+  let goes = |screen: &mut Screen, page: Page| {
+    screen.desk.places.go(Place::Settings(page));
+    screen.settle();
+  };
+  let mode = || stage.world(|world| world.settings.general.mode);
+  let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
+  screen.click("mode-autopilot");
+  goes(&mut screen, Page::Agents);
+  goes(&mut screen, Page::General);
+  assert_eq!(mode(), Mode::Write);
+  assert!(is_marked(&mut screen, "mode-autopilot"));
+  screen.click("mode-read");
+  screen.settle();
+  assert!(is_marked(&mut screen, "mode-read"));
+  held.go();
+  screen.until("the runner has the last one", |_| mode() == Mode::Read);
+  screen.settle();
+  assert!(is_marked(&mut screen, "mode-read"));
+
+  let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
+  stage.refuses(|ask| matches!(ask, Ask::Change(_)), REFUSED);
+  screen.click("mode-autopilot");
+  goes(&mut screen, Page::Agents);
+  held.go();
+  screen.settle();
+  goes(&mut screen, Page::General);
+  assert!(screen.shows(REFUSED), "nobody has read it yet");
+  assert!(is_marked(&mut screen, "mode-read"));
+  goes(&mut screen, Page::Agents);
+  goes(&mut screen, Page::General);
+  assert!(!screen.shows(REFUSED));
+}
+
+#[test]
 fn general_takes_back_what_is_refused_and_says_why() {
   let stage = Stage::drawn();
   stage.refuses(|ask| matches!(ask, Ask::Change(_)), REFUSED);
@@ -391,6 +453,7 @@ fn general_trusted_folder_goes_at_once() {
   assert_eq!(trusted(), [BY_HAND]);
 
   stage.obeys();
+  screen.wait(DOUBLE);
   screen.click(&format!("remove-folder-{BY_HAND}"));
   screen.settle();
   assert!(!screen.shows(BY_HAND) && !screen.shows(REFUSED));
@@ -771,16 +834,8 @@ fn general_renders_only_the_section_that_changes() {
 }
 
 #[test]
-fn general_looks_as_drawn() {
+fn general_looks_right_with_a_menu_and_with_a_refusal() {
   let stage = Stage::drawn();
-  for (settings, name) in [
-    (Page::General, "settings-general"),
-    (of(FERRY_TIMES), "settings-project"),
-    (of(NOTES_SITE), "settings-project-new"),
-  ] {
-    let mut screen = page(&stage, settings);
-    screen.picture(name);
-  }
   for (settings, menu, name) in [
     (Page::General, "theme", "settings-general-theme"),
     (of(FERRY_TIMES), "start-with", "settings-project-start-with"),

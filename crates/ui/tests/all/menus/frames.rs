@@ -362,13 +362,7 @@ impl Sheet {
         .leading(Mark::Works)
         .note("working"),
     ];
-    let chats = folding(
-      &Words::of(ctx),
-      "more",
-      &self.is_open,
-      3,
-      chats.map(Element::from).into(),
-    );
+    let chats = folding(ctx, "more", &self.is_open, 3, chats.map(Element::from).into());
     question(ctx, opened, "Keep working without the window?")
       .child(card().child(chats))
       .child(says("A question waits until you open simpleharness again."))

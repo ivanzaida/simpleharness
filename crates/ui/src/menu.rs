@@ -92,18 +92,21 @@ impl Handle {
 
   pub fn on(&self, button: Button) -> Button {
     let handle = self.clone();
+    let turns = move || match handle.open.get_untracked() {
+      true => handle.close(),
+      false => {
+        handle.open();
+        handle.is_pressed.store(true, Ordering::Relaxed);
+      }
+    };
+    let presses = self.keys.presses();
+    let turns = presses.once(&format!("menu-{}", self.open.id()), turns);
     button
       .ref_element(self.button.clone())
       .on_click(move |event: MouseEvent| {
         // Without this the button would take the focus, and the menu could not give it back to where it was.
         event.prevent_default();
-        match handle.open.get_untracked() {
-          true => handle.close(),
-          false => {
-            handle.open();
-            handle.is_pressed.store(true, Ordering::Relaxed);
-          }
-        }
+        turns(event);
       })
   }
 
