@@ -159,7 +159,7 @@ impl Component for FirstAccount {
       said: Some(stands.said(account, &self.desk.clock, &words)),
       helps: stands.helps,
       is_busy: false,
-      refused: stands.refused,
+      refused: stands.sign_in_refused,
       on_press: self.on_press.clone(),
     }
   }

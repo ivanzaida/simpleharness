@@ -142,7 +142,7 @@ impl Component for AccountLine {
         save: self.save.clone(),
         cancel: self.cancel.clone(),
       }),
-      refused: refused.or(name.filter(|_| !is_renamed)).or(stands.refused),
+      refused: refused.or(name.filter(|_| !is_renamed)).or(stands.sign_in_refused),
       on_press: self.on_press.clone(),
     };
     Column::new()

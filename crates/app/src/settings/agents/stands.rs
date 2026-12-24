@@ -127,8 +127,7 @@ pub struct Stands {
   now: Now,
   limit: Option<AtLimit>,
   pub helps: Option<Help>,
-  /// Why the last sign-in came to nothing.
-  pub refused: Option<String>,
+  pub sign_in_refused: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -163,7 +162,7 @@ impl Stands {
       },
       limit,
       helps,
-      refused: refused
+      sign_in_refused: refused
         .filter(|_| helps == Some(Help::SignIn))
         .map(|refusal| refusal.told.sentence),
     }
