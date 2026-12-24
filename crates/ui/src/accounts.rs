@@ -452,10 +452,13 @@ pub(crate) fn refusal(why: &str) -> Column {
     .child(sentence(why))
 }
 
-/// The first of each pair is the key of the second: an [`AgentHeading`] with its [`AccountRow`]s below it, or what makes them
-/// of news that only it reads.
-pub fn card<Agent: Into<Element>>(agents: impl IntoIterator<Item = (Arc<str>, Agent)>) -> Column {
-  lined(agents.into_iter().map(|(key, agent)| {
+pub struct Keyed<Agent> {
+  pub key: Arc<str>,
+  pub agent: Agent,
+}
+
+pub fn card(agents: impl IntoIterator<Item = Keyed<impl Into<Element>>>) -> Column {
+  lined(agents.into_iter().map(|Keyed { key, agent }| {
     let group = Column::new().padding_vertical(Space::Sm).child(agent);
     (key, group)
   }))
@@ -482,9 +485,8 @@ pub fn first_start_heading(title: &str, note: &str, button: Button, refused: Opt
     .with_children(refused.map(|why| sentence(why).text_align(TextAlign::Center)))
 }
 
-/// Of pairs like those of [`card`], each with an [`AgentHeading`] alone.
-pub fn first_start_card<Agent: Into<Element>>(agents: impl IntoIterator<Item = (Arc<str>, Agent)>) -> Column {
-  lined(agents.into_iter().map(|(key, agent)| {
+pub fn first_start_card(agents: impl IntoIterator<Item = Keyed<impl Into<Element>>>) -> Column {
+  lined(agents.into_iter().map(|Keyed { key, agent }| {
     let line = Column::new().padding_vertical(Space::Xs).child(agent);
     (key, line)
   }))

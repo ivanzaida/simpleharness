@@ -1,3 +1,5 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use lurq::app::ctx::Ctx;
@@ -7,15 +9,16 @@ use simpleharness::first_start::FirstStart;
 use simpleharness::known::SignInTo;
 use simpleharness::place::{Dialog, Page, Place};
 use simpleharness::settings::agents::AgentsPage;
+use simpleharness::settings::agents::line::begins;
 use simpleharness_link::agent::{Limit, Standing};
-use simpleharness_link::messages::{Ask, Refusal};
+use simpleharness_link::messages::{Ask, Refusal, With};
 use simpleharness_link::settings::{Account, AgentKind, Change, Project, deepseek};
 use simpleharness_link::turn::FailureKind;
 use url::Url;
 
 use crate::support::scene::{CLAUDE, CODEX, DEEPSEEK, FERRY_TIMES, NORTHWIND, OLLAMA, OPENROUTER, PERSONAL, TEAM, now};
 use crate::support::screen::Screen;
-use crate::support::stage::{SIGN_IN_PAGE, Stage};
+use crate::support::stage::{Reach, SIGN_IN_PAGE, Stage};
 use crate::support::world::{World, refusal};
 
 const REST: Duration = Duration::from_secs(1);
@@ -102,6 +105,31 @@ fn standings_asked(stage: &Stage) -> Vec<String> {
   });
   asked.sort();
   asked
+}
+
+fn changes<T>(stage: &Stage, take: impl Fn(&Change) -> Option<T>) -> Vec<T> {
+  stage.asked(|ask| match ask {
+    Ask::Change(change) => take(change),
+    _ => None,
+  })
+}
+
+fn loses_the_runner(screen: &mut Screen) {
+  screen.stage.reach(Reach::Fails("access is denied".to_owned()));
+  screen.stage.crash();
+  screen.until("the runner is gone", |screen| screen.desk.known.is_away());
+  screen.settle();
+}
+
+fn has_the_runner_again(screen: &mut Screen) {
+  screen.stage.reach(Reach::Works);
+  screen.desk.known.try_again();
+  screen.until("the runner is back", |screen| !screen.desk.known.is_away());
+  screen.settle();
+}
+
+fn has_delegation(screen: &mut Screen) -> bool {
+  screen.said("delegation", "a11y_checked").as_deref() == Some("true")
 }
 
 fn says(screen: &mut Screen, id: &str) -> String {
@@ -331,6 +359,62 @@ fn agents_that_are_not_installed_have_no_accounts_but_a_way_to_get_them() {
 }
 
 #[test]
+fn agents_that_were_installed_show_what_has_answered_while_a_slow_account_is_asked() {
+  let stage = Stage::drawn();
+  stage.change(|world| {
+    stands(world, PERSONAL, Err(not_installed()));
+    stands(world, CLAUDE, Err(not_installed()));
+  });
+  let mut screen = on(&stage);
+  let install = "how-to-install-agent-Claude Code";
+  assert!(screen.is_there(install) && !screen.is_there(PERSONAL) && !screen.is_there(CLAUDE));
+
+  stage.change(|world| {
+    stands(world, PERSONAL, Ok(works(None, Some("Max"))));
+    stands(world, CLAUDE, Ok(works(None, Some("Team"))));
+  });
+  let slow = stage.holds(|ask| matches!(ask, Ask::Standing(account) if account == CLAUDE));
+  let in_front = screen.desk.places.in_front().clone();
+  in_front.set(false);
+  in_front.set(true);
+  screen.awaits_id(PERSONAL);
+  screen.settle();
+  assert!(says(&mut screen, PERSONAL).contains("Max plan"));
+  let asked = says(&mut screen, CLAUDE);
+  assert!(
+    asked.contains("Checking") && !asked.contains("How to install"),
+    "{asked}"
+  );
+  assert!(!screen.is_there(install));
+  slow.go();
+  screen.settle();
+  assert!(says(&mut screen, CLAUDE).contains("Team plan"));
+}
+
+#[test]
+fn agents_go_by_the_newest_answer_when_a_program_was_removed() {
+  let stage = Stage::drawn();
+  stage.change(|world| stands(world, PERSONAL, Err(signed_out())));
+  let mut screen = on(&stage);
+  assert!(says(&mut screen, CLAUDE).contains("Team plan"));
+  let in_front = screen.desk.places.in_front().clone();
+  let looks_again = |screen: &mut Screen| {
+    in_front.set(false);
+    in_front.set(true);
+    screen.settle();
+  };
+  stage.change(|world| stands(world, PERSONAL, Err(not_installed())));
+  looks_again(&mut screen);
+  assert!(says(&mut screen, "agent-Claude Code").contains("Not installed"));
+  assert!(!screen.is_there(PERSONAL) && !screen.is_there(CLAUDE));
+
+  stage.change(|world| stands(world, PERSONAL, Err(signed_out())));
+  looks_again(&mut screen);
+  assert!(says(&mut screen, PERSONAL).contains("Signed out"));
+  assert!(says(&mut screen, CLAUDE).contains("Team plan"));
+}
+
+#[test]
 fn agents_without_an_account_can_get_one() {
   let stage = Stage::drawn();
   stage.change(|world| world.settings.accounts.clear());
@@ -488,6 +572,63 @@ fn agents_accounts_are_renamed_in_their_row() {
 }
 
 #[test]
+fn agents_accounts_get_the_name_that_was_typed_last() {
+  let stage = Stage::drawn();
+  let mut screen = on(&stage);
+  let (field, rename) = (format!("name-{NORTHWIND}"), format!("rename-{NORTHWIND}"));
+  let names = |stage: &Stage| {
+    changes(stage, |change| match change {
+      Change::RenameAccount { name, .. } => Some(name.clone()),
+      _ => None,
+    })
+  };
+  let types = |screen: &mut Screen, name: &str| {
+    screen.key("Ctrl+a");
+    screen.write(name);
+    screen.key("Enter");
+    screen.settle();
+  };
+  opens_the_menu(&mut screen, NORTHWIND);
+  screen.click(&rename);
+  screen.settle();
+  let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
+  for name in ["Harbour", "Office", "Northwind client"] {
+    types(&mut screen, name);
+  }
+  assert_eq!(names(&stage), ["Harbour"]);
+  held.go();
+  screen.until("the last one is there", |screen| !screen.is_there(&field));
+  assert_eq!(
+    names(&stage),
+    ["Harbour", "Northwind client"],
+    "the old name is one as well"
+  );
+  assert!(says(&mut screen, NORTHWIND).contains("Northwind client"));
+
+  opens_the_menu(&mut screen, NORTHWIND);
+  screen.click(&rename);
+  screen.settle();
+  stage.forget_asked();
+  let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
+  types(&mut screen, "Harbour");
+  types(&mut screen, "Office");
+  screen.key("Escape");
+  screen.settle();
+  assert!(!screen.is_there(&field));
+  opens_the_menu(&mut screen, NORTHWIND);
+  screen.click(&rename);
+  screen.settle();
+  assert!(screen.is_there(&rename) && !screen.is_there(&field), "it is off");
+  held.go();
+  screen.settle();
+  assert_eq!(names(&stage), ["Harbour"], "what waited was given up");
+  assert!(says(&mut screen, NORTHWIND).contains("Harbour"));
+  screen.click(&rename);
+  screen.settle();
+  assert!(screen.is_there(&field));
+}
+
+#[test]
 fn agents_accounts_have_a_menu_for_all_that_is_done_with_them() {
   let stage = as_drawn();
   let mut screen = on(&stage);
@@ -542,6 +683,78 @@ fn agents_say_in_the_row_what_the_runner_refuses() {
   screen.settle();
   assert!(!screen.shows(why));
   assert!(screen.bounds(CLAUDE).y < screen.bounds(PERSONAL).y);
+}
+
+#[test]
+fn agents_are_put_first_once_at_a_time() {
+  let stage = Stage::drawn();
+  let mut screen = on(&stage);
+  let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
+  let put_first = format!("put-first-{CLAUDE}");
+  for is_off in [false, true] {
+    opens_the_menu(&mut screen, CLAUDE);
+    screen.click(&put_first);
+    screen.settle();
+    assert_eq!(
+      screen.is_there(&put_first),
+      is_off,
+      "only one that is off leaves the menu open"
+    );
+  }
+  assert_eq!(changes(&stage, |_| Some(())).len(), 1);
+  held.go();
+  screen.settle();
+  assert!(screen.bounds(CLAUDE).y < screen.bounds(PERSONAL).y);
+}
+
+#[test]
+fn agents_begin_with_the_model_that_was_chosen_last() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let begins = begins(&desk, CLAUDE);
+  let with = |model: &str, effort: Option<&str>| With {
+    account: CLAUDE.to_owned(),
+    model: Some(model.to_owned()),
+    effort: effort.map(str::to_owned),
+  };
+  let sent = |stage: &Stage| {
+    changes(stage, |change| match change.clone() {
+      Change::AccountModel { account, model, effort } => Some(With { account, model, effort }),
+      _ => None,
+    })
+  };
+  let (first, last) = (with("claude-opus-5-6", Some("low")), with("claude-haiku-5", None));
+  let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
+  begins.choose(first.clone());
+  stage.settle();
+  begins.choose(with("claude-sonnet-5-6", Some("high")));
+  begins.choose(last.clone());
+  stage.settle();
+  assert_eq!(begins.chosen(), Some(last.clone()));
+  assert_eq!(sent(&stage).len(), 1);
+  held.go();
+  stage.until("all is answered", || !begins.is_on_its_way());
+  assert_eq!(sent(&stage), [first, last.clone()]);
+  let kept = |stage: &Stage| {
+    stage.world(|world| {
+      let account = world.settings.account(CLAUDE).unwrap();
+      (account.model.clone(), account.effort.clone())
+    })
+  };
+  assert_eq!(kept(&stage), (last.model.clone(), None));
+  assert_eq!(begins.chosen(), None);
+
+  let why = "The settings cannot be saved: the disk is full.";
+  stage.refuses(|ask| matches!(ask, Ask::Change(_)), why);
+  let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
+  begins.choose(with("claude-opus-5-6", None));
+  begins.choose(with("claude-sonnet-5-6", None));
+  assert_eq!(begins.refused(), None);
+  held.go();
+  stage.until("all is answered", || !begins.is_on_its_way());
+  assert_eq!(begins.refused().unwrap().told.sentence, why);
+  assert_eq!(begins.chosen(), None);
+  assert_eq!(kept(&stage), (last.model, None));
 }
 
 #[test]
@@ -673,17 +886,138 @@ fn agents_that_a_person_has_added_can_be_changed_and_go_with_their_last_account(
 fn agents_may_hand_work_to_each_other() {
   let stage = Stage::drawn();
   let mut screen = on(&stage);
-  let is_on = |screen: &mut Screen| screen.said("delegation", "a11y_checked").as_deref() == Some("true");
-  assert!(is_on(&mut screen));
+  assert!(has_delegation(&mut screen));
   screen.click("delegation");
   screen.settle();
-  assert!(!is_on(&mut screen));
+  assert!(!has_delegation(&mut screen));
   assert!(!stage.world(|world| world.settings.general.delegation));
   let why = "The settings cannot be saved: the disk is full.";
   stage.refuses(|ask| matches!(ask, Ask::Change(Change::Delegation(_))), why);
   screen.click("delegation");
   screen.awaits(why);
-  assert!(!is_on(&mut screen));
+  assert!(!has_delegation(&mut screen));
+}
+
+#[test]
+fn agents_may_hand_work_to_each_other_as_the_switch_was_turned_last() {
+  let stage = Stage::drawn();
+  let mut screen = on(&stage);
+  let sent = |stage: &Stage| {
+    changes(stage, |change| match change {
+      Change::Delegation(is_on) => Some(*is_on),
+      _ => None,
+    })
+  };
+  let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
+  let turns = |screen: &mut Screen, are_on: &[bool]| {
+    for &is_on in are_on {
+      screen.click("delegation");
+      screen.settle();
+      assert_eq!(has_delegation(screen), is_on);
+    }
+  };
+  turns(&mut screen, &[false, true, false, true]);
+  assert_eq!(sent(&stage), [false]);
+  held.go();
+  screen.settle();
+  assert_eq!(sent(&stage), [false, true]);
+  assert!(has_delegation(&mut screen));
+  assert!(stage.world(|world| world.settings.general.delegation));
+
+  stage.forget_asked();
+  let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
+  turns(&mut screen, &[false, true, false]);
+  held.go();
+  screen.settle();
+  assert_eq!(sent(&stage), [false], "the last one was on its way already");
+  assert!(!has_delegation(&mut screen));
+}
+
+#[test]
+fn agents_can_do_nothing_on_the_first_page_without_a_runner() {
+  let stage = Stage::new();
+  stage.change(|world| stands(world, "codex", Err(signed_out())));
+  let mut screen = first(&stage);
+  let renders = screen.renders(loses_the_runner);
+  for name in ["AddsProject", "YourAgents", "FirstAccount"] {
+    assert_eq!(renders.get(name), None, "{renders:?}");
+  }
+  let buttons = ["first-project", "sign-in-agent-Codex", "add-key-agent-DeepSeek"];
+  for button in buttons {
+    screen.click(button);
+    screen.settle();
+    assert_ne!(screen.focus().as_deref(), Some(button));
+  }
+  assert_eq!(dialog(&screen), None);
+  assert!(screen.shows("Signed out"));
+  for _ in 0..8 {
+    screen.key("Tab");
+    let focus = screen.focus().unwrap_or_default();
+    assert!(!buttons.contains(&&*focus), "{focus}");
+  }
+  screen.picture("first-start-without-a-runner");
+
+  has_the_runner_again(&mut screen);
+  screen.click("add-key-agent-DeepSeek");
+  assert_eq!(dialog(&screen), Some(Dialog::DeepSeekKey));
+}
+
+#[test]
+fn agents_have_no_open_menu_without_a_runner() {
+  let stage = Stage::drawn();
+  let mut screen = on(&stage);
+  // The menu of the models has nothing in it until task 16 is there, but a key does not reach the page while it is open.
+  let heard = Arc::new(AtomicUsize::new(0));
+  let _listening = {
+    let heard = heard.clone();
+    screen.desk.keys.listen("F9", move || {
+      heard.fetch_add(1, Ordering::Relaxed);
+      true
+    })
+  };
+  let reaches_the_page = |screen: &mut Screen| {
+    let before = heard.load(Ordering::Relaxed);
+    screen.key("F9");
+    heard.load(Ordering::Relaxed) > before
+  };
+  for button in [format!("model-{CLAUDE}"), format!("options-{CLAUDE}")] {
+    assert!(reaches_the_page(&mut screen));
+    screen.click(&button);
+    screen.settle();
+    assert!(!reaches_the_page(&mut screen), "{button}");
+    loses_the_runner(&mut screen);
+    assert!(reaches_the_page(&mut screen), "{button}");
+    assert!(!screen.is_there(&format!("rename-{CLAUDE}")));
+    has_the_runner_again(&mut screen);
+  }
+}
+
+#[test]
+fn agents_keep_their_accounts_without_a_runner() {
+  let stage = Stage::drawn();
+  let mut screen = on(&stage);
+  screen.desk.dialogs.open(Dialog::RemoveAccount {
+    account: CLAUDE.to_owned(),
+  });
+  screen.settle();
+  loses_the_runner(&mut screen);
+  screen.click("remove");
+  screen.settle();
+  assert_eq!(changes(&stage, |_| Some(())), []);
+  assert!(screen.is_there("remove-account") && !screen.shows("is not there"));
+  screen.picture("remove-account-without-a-runner");
+  screen.click("cancel");
+  screen.settle();
+  assert!(!screen.is_there("remove-account"));
+
+  has_the_runner_again(&mut screen);
+  screen.desk.dialogs.open(Dialog::RemoveAccount {
+    account: CLAUDE.to_owned(),
+  });
+  screen.settle();
+  screen.click("remove");
+  screen.settle();
+  assert!(!screen.is_there("remove-account") && !screen.is_there(CLAUDE));
 }
 
 #[test]

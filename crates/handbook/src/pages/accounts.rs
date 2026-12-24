@@ -8,7 +8,7 @@ use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::accounts::{
-  AccountRow, AgentHeading, Help, Said, card, first_start_card, first_start_heading, note,
+  AccountRow, AgentHeading, Help, Keyed, Said, card, first_start_card, first_start_heading, note,
 };
 use simpleharness_ui::controls::{Rename, main};
 use simpleharness_ui::menu::{Handle, Menu, item, menu};
@@ -478,7 +478,10 @@ impl Component for Every {
     let rows = self.agents.iter().map(|(heading, accounts)| {
       let accounts = accounts.iter().map(Kept::row);
       let agent = Column::new().child(heading.clone()).with_children(accounts);
-      (heading.id.clone(), agent)
+      Keyed {
+        key: heading.id.clone(),
+        agent,
+      }
     });
     let menus = self.agents.iter().flat_map(|(_, accounts)| accounts);
     Column::new()
@@ -529,6 +532,9 @@ impl Component for FirstStart {
       line("first-codex", "Codex", &self.codex, codex_press),
       line("first-deepseek", "DeepSeek", &self.deepseek, deepseek_press),
     ];
-    first_start_card(lines.map(|line| (line.id.clone(), line)))
+    first_start_card(lines.map(|agent| Keyed {
+      key: agent.id.clone(),
+      agent,
+    }))
   }
 }

@@ -10,11 +10,11 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::ui::Length;
 use simpleharness_link::settings::Account;
-use simpleharness_ui::accounts::{AgentHeading, first_start_card, first_start_heading};
+use simpleharness_ui::accounts::{AgentHeading, Keyed, first_start_card, first_start_heading};
 use simpleharness_ui::controls::{main, scroll};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::page::section;
-use simpleharness_ui::theme::Space;
+use simpleharness_ui::theme::{NOT_NOW, Space};
 
 use crate::desk::Desk;
 use crate::errand::Errand;
@@ -27,6 +27,7 @@ const ALL: Dimension = Dimension::Pct(100.0);
 const WIDEST: f32 = 560.0;
 
 pub struct FirstStart {
+  desk: Desk,
   broken: Broken,
 }
 
@@ -38,10 +39,12 @@ impl Component for FirstStart {
     Answers::provide(ctx);
     Self {
       broken: Broken::found(ctx, &desk),
+      desk,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let is_away = self.desk.known.is_away();
     let middle = Column::new()
       .width(ALL)
       .max_width(WIDEST)
@@ -53,6 +56,8 @@ impl Component for FirstStart {
       .align_items(Alignment::Center)
       .padding_horizontal(Space::Section)
       .padding_bottom(Space::Section)
+      .inert(is_away)
+      .opacity(if is_away { NOT_NOW } else { 1.0 })
       .child(middle);
     Column::new()
       .size(ALL, ALL)
@@ -118,11 +123,11 @@ impl Component for YourAgents {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let lines = self.agents.get().into_iter().map(|Agent { kind, accounts }| {
       let key: Arc<str> = kind.name().into();
-      let line = match accounts.into_iter().next() {
+      let agent = match accounts.into_iter().next() {
         Some(first) => Element::component_keyed::<FirstAccount>(first.id.clone(), first),
         None => Element::component_keyed::<NoAccount>(key.clone(), NoAccountProps { agent: kind }),
       };
-      (key, line)
+      Keyed { key, agent }
     });
     let words = Words::of(ctx);
     section(&words.t("agents.first_start.agents"), None, first_start_card(lines))

@@ -15,15 +15,24 @@ use simpleharness_ui::words::back;
 use crate::desk::Desk;
 use crate::known::{self, AtLimit, Known, Mend, SignInTo};
 
-/// The last answer of every account. While one is asked again it still counts, or a button would go and come back each time
-/// that the window comes to the front.
 #[derive(Clone)]
-pub struct Answers(Arc<Mutex<HashMap<String, Answer>>>);
+pub struct Answers(Arc<Mutex<Heard>>);
+
+#[derive(Default)]
+struct Heard {
+  accounts: HashMap<String, Answered>,
+  answers: u64,
+}
 
 type Answer = Result<Standing, Refusal>;
 
+#[derive(Clone, Default)]
 pub struct Answered {
+  /// While it is asked again this one still counts, or a button would go and come back each time that the window comes to the
+  /// front.
   last: Option<Answer>,
+  /// 0 for what was known before the page was there: nobody can say which of those came first.
+  number: u64,
   pub is_asked: bool,
 }
 
@@ -44,20 +53,21 @@ impl Answers {
       known::Said::Is(standing) => Some(Ok(standing)),
       known::Said::Refused(refusal) => Some(Err(refusal)),
     };
-    let mut last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut heard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let Heard { accounts, answers } = &mut *heard;
+    let own = accounts.entry(account.to_owned()).or_default();
     match answer {
       Some(answer) => {
-        last.insert(account.to_owned(), answer.clone());
-        Answered {
-          last: Some(answer),
-          is_asked: false,
+        if own.is_asked || own.last.as_ref().is_some_and(|last| *last != answer) {
+          *answers += 1;
+          own.number = *answers;
         }
+        own.last = Some(answer);
+        own.is_asked = false;
       }
-      None => Answered {
-        last: last.get(account).cloned(),
-        is_asked: true,
-      },
+      None => own.is_asked = true,
     }
+    own.clone()
   }
 
   pub fn what_helps(&self, known: &Known, account: &str) -> Option<Help> {
@@ -74,6 +84,12 @@ impl Answers {
       Mend::Install => Help::HowToInstall,
     })
   }
+}
+
+/// An account that works is not asked again, so an older answer says nothing about a program that came or went since.
+pub fn newest(of_an_agent: &[Answered]) -> Option<&Answered> {
+  let answered = of_an_agent.iter().filter(|account| account.last.is_some());
+  answered.max_by_key(|account| (account.number, account.is_missing()))
 }
 
 impl Answered {
@@ -166,6 +182,10 @@ impl Stands {
         .filter(|_| helps == Some(Help::SignIn))
         .map(|refusal| refusal.told.sentence),
     }
+  }
+
+  pub fn is_asked(&self) -> bool {
+    self.now == Now::IsAsked
   }
 
   pub fn said(&self, account: &Account, clock: &Clock, words: &Words) -> Said {
