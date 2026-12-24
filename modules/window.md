@@ -362,7 +362,7 @@ how they are used in `examples/` and `tests/`.
 | 57 | 4 | What the first try has found: new chats, sidebar, sentences | tried-chats | merged |
 | 58 | 4 | What the first try has found: the settings | tried-settings | merged |
 | 59 | 4 | What the first try has found: the chat | tried-talk | merged |
-| 60 | 5 | What is left of the small points | small-points | planned |
+| 60 | 5 | What is left of the small points | small-points | merged |
 | 61 | 5 | The words of a reply as they are written | words-as-written | merged |
 | 62 | 5 | What the plan promises | promises | planned |
 
