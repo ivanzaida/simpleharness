@@ -37,9 +37,13 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 82 | 1 | Searching the web with Claude Code or Codex | search-by-agents | planned |
 | 83 | 1 | A browser for the agents | agents-browser | planned |
 | 84 | 1 | What an MCP server says about its tools | server-instructions | planned |
+| 85 | 2 | Messages that wait for the agent: the runner | waiting-runner | planned |
+| 86 | 3 | Messages that wait for the agent: the window | waiting-window | planned |
+| 87 | 3 | A plan first | plan-first | planned |
+| 88 | 3 | Windows tells you | notices | planned |
+| 89 | 3 | `@` names a file | at-files | planned |
 
-Wave 1 needs no drawing but a line or two that the window has already. The others are written once their drawings are approved: a message while an agent works, a plan first, a notice of Windows and
-`@` in the message box.
+Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
 ### 81. Long chats go on with DeepSeek and other APIs
 
@@ -165,5 +169,145 @@ Wave 1 needs no drawing but a line or two that the window has already. The other
   - Where the tools of a server are found through `find_tools` only, its words are told all the same, with that sentence: its tools are found with `find_tools`.
   - Tests: each of these, and the three agents each get it, in the test server that says something and in one that says nothing.
 - **Not here.** Showing the words in the window. Asking the person about them.
+
+### 85. Messages that wait for the agent: the runner
+
+- **Goal.** A message that is sent while an agent works waits. It reaches that agent after its current step, in the same turn, and stands in the chat where the agent got it. One for another agent, or
+  with another account, model or effort, begins a turn of its own afterwards. Today `Say` is refused during a turn, with `chat.working`.
+- **Files.** `link/src/messages.rs` and `chat.rs`; `crates/core/src/conversation.rs` with a new `conversation/waiting.rs`, and `shared.rs`, `keeper.rs`, `history.rs`, `back.rs`, `copy.rs`,
+  `database.rs` there; `work/room.rs`; `agent/mod.rs`, `claude_code.rs`, `codex.rs`, `chat.rs` with their folders; `server.rs` and `tools/door.rs` where a call is held back; the agents that practise.
+- **Given.** All of this was tried on 24 December 2026, with the installed programs and their smallest models. The scripts and what came back lie in the scratchpad that the note of the run names.
+  - Claude Code 2.1.312, folder `steer-trial/`: its input is `stream-json` already. A second line `{"type":"user",...}` is taken right after the next answer of a tool, in the same turn, with one
+    `result` at the end. With `--replay-user-messages` it comes back with `"isReplay":true` at the moment at which it is taken. If no call follows any more, Claude Code begins a second turn by itself
+    after the `result`.
+  - Codex 0.164.0, folder `steer-codex/`: `codex exec` takes no second message. What works: when its next call of a tool comes, and before that runs, the program is ended and goes on with `codex exec
+    ... resume <thread> -`, the message as its prompt. It has all answers up to there, decides anew about the call that was not run, and takes 2 to 4 seconds longer.
+  - What does not work: handing the message over with the answer of a tool. Told how such a message looks, the smallest model also obeyed a forged one that stood in a file. So no agent is ever told
+    that words of the person can come with the answer of a tool.
+  - DeepSeek and the other APIs: our own loop puts the message behind the answers of the tools, before the next request.
+- **First commit.** What is new in `link`, with a runner that still refuses. Task 86 begins from it, so it comes early and is thought through to the end.
+- **Done when.**
+  - The runner keeps what waits in a chat, saved when `Say` is answered, pictures included. It tells every window that has the chat open: the number of each, its words, its pictures, with whom, and
+    when it goes: after the step of the agent that works, after the turn of an agent, whose name is told, or "not sent". 50 at most; the next one is refused with a sentence.
+  - They go in the order in which they were sent. All at the front that are for the agent that works, with the same account, model and effort, go together after its step. What stands behind one for
+    another agent waits for that one's turn. An ask lets one go now, also one that is not sent: for the agent that works it comes to the front, for another one it is the next after this turn, and if
+    nothing works it begins its turn at once.
+  - After the step means: when all calls that run have their answers, and before the model is asked again. A question or an approval is answered first. If no call follows any more, the message begins
+    the next turn as soon as this one is done.
+  - In the chat it is an entry of a new kind, where the agent got it. An agent that joins later and has the chat retold reads it there as a message of the person. To go back to before it, to say
+    something else in its place and to begin a chat before it are refused with a sentence, for it stands in the middle of a turn. All of that works with the messages before and after it as today.
+  - An ask takes one out of the list and gives back all of it, or says that the agent has it already. `Say` can name the place that a changed one gets.
+  - If the turn ends by Stop, with an error, at a limit or with the runner, what waits is "not sent", also for the runner that comes next. Nothing of it goes by itself any more, not even when another
+    turn begins, until the person sends it. If the turn of a waiting one cannot begin, for its account is gone or signed out, it is "not sent" as well, and the reason is told as for a message that is
+    refused.
+  - No message is given twice and none is lost: not if the program ends while it takes one, not if the turn ends in the same moment, not if the runner is killed between the giving and the saving. A
+    test for each, with each of the three agents.
+  - Claude Code: the line is written while the answer of a call is still held back, so that it is taken right after it. What has not come back when the turn ends counts as not taken, and a second turn
+    that Claude Code would begin by itself does not happen.
+  - Codex: for the chat it stays one turn. Its usage is added up, its session is the one that goes on, and the call that was not run is not shown. If it cannot be taken up again, the turn ends with
+    that error and the message is "not sent".
+  - The agents that practise take messages as well, one that calls tools for some seconds and one that only writes, so that the window can be tried with `dev.py run`.
+- **Not here.** The window. A message to a helper. Breaking off an answer that is being written.
+
+### 86. Messages that wait for the agent: the window
+
+- **Goal.** What one sends while an agent works stands above the message box until the agent has it. Until then it can be changed and removed, and after a stop it can be sent.
+- **Files.** `crates/ui`: a new `waiting.rs` with its page in the handbook, `message_box.rs`. `crates/app`: a new `chat/waiting.rs`, `chat/message_box/`, `chat/transcript/`, `story/`. Their texts, and
+  `PLAN.md`.
+- **Given.** What the runner says: task 85, whose first commit has it. The frames `messages-waiting`, `messages-waiting-and-approval`, `message-taken`, `messages-not-sent`, `item-waiting-messages` and
+  `item-message-box`.
+- **Done when.**
+  - Rows in one card stand above the box, and above an approval, a question or a plan, which stay right above the box: the symbol of the agent, the words on one line and cut with "…", when it goes, a
+    pencil and a cross. If it has pictures, their number stands behind the words, or alone. More than three and a half rows scroll, and the newest is in view.
+  - When it goes is "after this step", "when Claude Code is done" or "not sent". An arrow that sends it now stands in a row that is not sent, and in one for the agent at work that waits behind one for
+    another agent.
+  - While an agent works one types, attaches and sends as always, with Enter too. Stop stays beside Send as soon as something is in the box; with an empty box there is only Stop, as today.
+  - The pencil takes the message out of its row and into the box, with its pictures, its agent, model and account. Above the words stands "Changing a message that waits. It isn't sent until you are
+    done." with a cross. What had been in the box before is kept and comes back once the message is sent, or given up with the cross or Esc; given up, it goes back to its place as it was. The Up key
+    in an empty box does the same with the last one, if one waits.
+  - In the chat the message stands where the agent got it, and the agent's name stands again above what comes after it. Under it are only the time and "Copy".
+  - If the agent got the message before the pencil or the cross reached the runner, the row goes, the message stands in the chat, and what was in the box stays.
+  - Two windows show the same rows; so does a chat that is opened again and one after a new runner. A message is never shown both in its row and in the chat, and never in neither.
+  - Nothing moves under the pointer: a row that goes away does not put another cross under a second press.
+  - By keyboard, in a narrow window and in the light theme as well. Tests with the runner that a test plays, and one with the real runner to practise with: two messages, one changed, one removed, a
+    stop, one sent after it.
+  - `PLAN.md` says it, by the text that the note of the run names.
+- **Not here.** Changing their order by dragging.
+
+### 87. A plan first
+
+- **Goal.** An agent shows what it wants to do and waits for the yes, with the tool `present_plan`. The person says yes, or what should be different, and the agent changes the plan and shows it again.
+- **Files.** A new `crates/core/src/tools/present_plan.rs`, `work/room/kit.rs`, `instructions.rs`, `question.rs`, `conversation/` where an answer changes the mode; `link/src/chat.rs`; `crates/ui`: a
+  new `proposed_plan.rs` with its page in the handbook, and the button with the arrow taken out of `approval.rs`, for both have it; `crates/app`: `chat/asking.rs`, a new `chat/proposed_plan.rs`,
+  `story/steps/`; `docs/tools/questions.md`, `docs/tools.md`, `PLAN.md`; the agents that practise.
+- **Given.** The frames `plan-to-approve`, `plan-start-choices`, `plan-started`, `item-plan-to-approve`. `ask_user` is the nearest that there is: `Questions`, `Question`, `Reply`, the guard against a
+  press that was meant for something else, and Ctrl+Enter.
+- **Done when.**
+  - `present_plan` takes a `title` of one line and the `plan` in Markdown, and waits for as long as the person takes. It refuses an empty one, a title of more than 200 characters and a plan of more
+    than 32 KB. Only one is open at a time in a chat; a second call at the same time is refused with a sentence. A helper does not have the tool.
+  - The agent reads what became of it: approved, and whether it may edit now or each edit is asked for; what should be different, in the words of the person, with the request to change the plan and
+    show it again; or closed without an answer, which is no yes.
+  - In "Workspace read" the instructions tell an agent to look first and to show a plan before it changes anything. In the other modes it does so when the person asks for a plan. No built-in plan mode
+    of Claude Code or Codex is switched on for it.
+  - The card stands in the place of an approval: the symbol of the agent, "Plan", the title, a cross; the plan as a reply shows Markdown; a field "Or say what should be different"; the button. In
+    "Workspace read" it says "Start and allow edits" and sets the chat to "Workspace write", and its arrow has "Start and ask before each edit" with a line that says what the first one does. In the
+    other modes it says "Start" and has no arrow. With words in the field it says "Send back", and the arrow is gone.
+  - The new mode is saved in one go with the answer, before the agent reads it. If the window that answered is not the only one, all show it.
+  - The card takes half the window at most. Then the plan scrolls, and title, field and button stay in view. Ctrl+Enter presses the button, Esc and the cross close the card. No button that allows
+    something has the focus by itself, and a press that comes right after the card does not count, as with an approval.
+  - In the chat there is the step "Planned" with the title and "approved", "sent back" or "closed without an answer". The approved one is open as long as the turn goes on. Opened, it shows the plan,
+    and under it what the person wrote, if it was sent back. It reads the same after a restart, and in a chat that was retold.
+  - Stop takes the card away, and the step says so.
+  - Tests: each of these; the three agents get the tool; one whole task with the runner to practise with: a plan, a remark, the changed plan, a yes, an edit without a question.
+- **Not here.** Editing the text of a plan. Keeping plans in files.
+
+### 88. Windows tells you
+
+- **Goal.** A notice of Windows says that an agent is done, has a question or needs a yes, when the person has something else before them. A click on it opens that chat.
+- **Files.** New files in `crates/core/src/work/` for what is told and when, and one for Windows itself; `General` in `link/src/settings.rs`, one ask in `link/src/messages.rs`, the words in
+  `link/i18n/en.json`; `crates/app`: `main.rs` and a new file for the address, `desk.rs`, `settings/general.rs` with its text; `scripts/dev.py` where the app is opened; `PLAN.md`.
+- **Given.** The frames `windows-notices`, `item-windows-notice`, `settings-notifications-menu`. What was read about notices is in the file that the note of the run names; nothing of it was tried. The
+  runner sends the notice, for the window can be closed. The crate `windows` is in it already; its features `UI_Notifications` and `Data_Xml_Dom` are switched on in the workspace before the task
+  begins.
+- **Done when.**
+  - A notice has three texts: what happened, "Claude Code is done", "Codex has a question", "DeepSeek needs your yes", "Codex has a plan" or "Claude Code stopped"; the title of the chat and its
+    project; and the first words of the answer, the question, what is asked for, the title of the plan or the reason. Of an answer they are plain words, without Markdown, 200 characters at most.
+  - None comes about the chat that the person has before them: the window tells the runner which chat it shows, and that it shows none as soon as it is minimized or another program is in front. None
+    comes for a turn that the person stopped, for a helper, for a command in the background and while a message that waits begins the next turn at once.
+  - A chat has one notice at most; a newer one takes its place. It goes away once the chat is seen, the question is answered in any window, or the chat is deleted.
+  - Under "General" the row "Notify me" has "When an agent is done or needs me", "Only when an agent needs me" and "Never".
+  - A click opens the address `simpleharness://chat/<number>`. The program that Windows starts for it hands it to the window that is open, which comes to the front with that chat, and ends; if none is
+    open, it becomes the window. An address can open a chat and nothing else, whatever stands in it; one that is not there any more opens the window as it was.
+  - The name, the symbol and the address are written into the registry of the person when the app opens, each with the path of this program, and again when that has moved. Nothing asks for an
+    administrator. The app that practises writes nothing there and shows no notice.
+  - If Windows refuses, since the person has switched notices off or for another reason, that is one line in the log and nothing else.
+  - Windows itself stands behind a trait of a few functions. The tests play it, and no test shows a real notice or writes into the registry. One small program under `crates/core/examples/` or a word
+    of `dev.py` shows a real one, for a trial by hand.
+- **Not here.** Buttons in a notice. Sounds of our own. Other systems. What the installer does for it.
+
+### 89. `@` names a file
+
+- **Goal.** After `@` in the message box a few letters find a file or a folder of the project, while one types. What was chosen stands in blue in the message, and the agent knows which file is meant.
+- **Files.** One ask in `link/src/messages.rs`; `crates/core/src/work/project.rs` with a new file for the search, next to what `tools/list_files` has; `instructions.rs`; `crates/ui`: a new
+  `file_menu.rs` with its page in the handbook, `message_box.rs`, `sent.rs`; `crates/app`: a new `chat/naming.rs`, `chat/message_box/`; their texts, `PLAN.md`.
+- **Given.** The frames `naming-a-file`, `file-named`, `item-naming-a-file`. The text field of lurq has what is needed: `on_caret`, `replace_selection`, and `tokens_with` with `InputTokenStyle` for
+  the colour (`components/text_input.rs`, `text_input_controller.rs`). The crate `ignore` is in the workspace.
+- **Done when.**
+  - The menu opens above the box when `@` stands at the beginning or after a space or a bracket, and has eight rows at most: the symbol of the kind, the name, its folder. The best match comes first:
+    names that begin with the letters, then names that have them, then paths that have them in this order. Capitals do not matter, `/` and `\` are the same, and `@import/cs` finds `src/import/csv.rs`.
+    With nothing typed yet it has what was changed in this chat and then what lies at the top.
+  - It finds files and folders of the project and of its trusted folders, those with the whole path. What the ignore files leave out and what `list_files` never shows is not in it. A path that is too
+    long for the row loses its middle.
+  - In a project of 50,000 files the answer to a letter is there within 50 ms once the files were read, and the first letters get what was read so far. The runner reads them again when a menu opens
+    and they are older than a few seconds, off the thread that answers, and forgets them when nobody has asked for a while. An answer that comes after a newer question is passed over.
+  - The arrows move, Enter, Tab and a click take the row, Esc closes the menu until the next `@`. While the menu is open Enter does not send. The word under the caret is replaced by the path and a
+    space; a path with a space in it stands in quotes, `@"two words.csv"`. "No file or folder found" stands there when nothing fits.
+  - What was chosen is blue in the box and in the sent message, there with a click that opens the file in its pane, as a file in a reply does. A name typed by hand is blue as well if it is a path that
+    way; `@anna` and an address of a mail are not.
+  - All three agents get the words as they stand, and the instructions say what `@` before a path means. No program reads the file by itself, past our tools and their rules: find out what Claude Code
+    and Codex do with `@` in a message, with the model that our tests play, and if one of them does read it, it is given the words in a way in which it does not.
+  - Copying, editing and taking back a message keep it. Undo in the box takes the whole choice back at once.
+  - Tests: each of these, the time with a made project of 50,000 files, and one with the real runner to practise with.
+- **Not here.** Lines of a file, such as `@csv.rs:10`. Symbols of the code. Attaching the content.
 
 ## Left out
