@@ -298,7 +298,7 @@ impl Keeper {
       {
         continue;
       }
-      let sign_in = SignIn::new(url.clone(), client.cloned(), self.outside.keys.clone());
+      let sign_in = SignIn::new(name, url.clone(), client.cloned(), self.outside.keys.clone());
       // How long that may take is up to it: only it knows whether the tokens are gone already.
       if let Err(error) = sign_in.sign_out().await {
         return refused(told!("server.keeps_sign_in", name, why = error.told()));

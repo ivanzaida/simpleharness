@@ -139,6 +139,17 @@ fn handbook_closes_a_dialog_as_the_app_does() {
 }
 
 #[test]
+fn handbook_has_one_line_around_it() {
+  let screen = handbook((1200, 900));
+  let mut lines = screen.painted();
+  lines.retain(|quad| quad.border.is_some() && (quad.width, quad.height) == (1200.0, 900.0));
+  let corners = lines
+    .iter()
+    .map(|line| line.border_radius.map(|corner| corner.top_left));
+  assert_eq!(corners.collect::<Vec<_>>(), [Some(8.0)]);
+}
+
+#[test]
 fn handbook_dims_its_title_bar_with_the_page() {
   let mut screen = handbook((1200, 900));
   turn_to(&mut screen, "dialogs");

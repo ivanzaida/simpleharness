@@ -75,9 +75,9 @@ impl SignInError {
 
 impl SignIn {
   /// A client that the person registered themselves has to allow `http://127.0.0.1/callback` with any port.
-  pub fn new(server: Url, client: Option<Client>, keys: Arc<dyn Keys>) -> Self {
+  pub fn new(name: &str, server: Url, client: Option<Client>, keys: Arc<dyn Keys>) -> Self {
     Self {
-      place: Place::new(&server, client.as_ref(), keys),
+      place: Place::new(name, &server, client.as_ref(), keys),
       server,
       client,
       longest_wait: LONGEST_WAIT,
@@ -330,7 +330,7 @@ impl SignIn {
     code: Code<'_>,
     scopes: Vec<String>,
   ) -> Result<(), SignInError> {
-    let granted = match provider.exchange(own.as_ref(), code).await {
+    let granted = match provider.exchange(self.place.who(), own.as_ref(), code).await {
       Ok(granted) => granted,
       Err(Trouble::Refused(why) | Trouble::Failed(why)) => return Err(failed(why)),
     };
@@ -346,10 +346,14 @@ impl SignIn {
     let server = host(&self.server);
     failed(match error {
       AuthError::DiscoveryRequestFailed { url, source } => {
-        let (asked, why) = (host(&url), reach::why(&*source));
+        let (asked, why) = (host(&url), reach::why(self.place.who(), &*source));
         told!("sign_in.not_asked", asked, server, why)
       }
-      AuthError::HttpError(error) => told!("sign_in.not_reached", server, why = reach::why(&error)),
+      AuthError::HttpError(error) => told!(
+        "sign_in.not_reached",
+        server,
+        why = reach::why(self.place.who(), &error)
+      ),
       AuthError::RegistrationFailed(why) => told!("sign_in.not_registered", server, why),
       AuthError::AuthorizationServersUnavailable {
         authorization_servers, ..
@@ -421,7 +425,7 @@ async fn renew(place: Place) -> Result<Secret, SignInError> {
   }
   let refresh = old.refresh.as_deref().ok_or(SignInError::Needed)?;
   let own = place.client_secret().await?;
-  let new = match kept.provider.renew(own.as_ref(), refresh).await {
+  let new = match kept.provider.renew(place.who(), own.as_ref(), refresh).await {
     Ok(granted) => Some(place.tokens(granted, Some(refresh))),
     Err(trouble) => {
       let (Trouble::Refused(why) | Trouble::Failed(why)) = &trouble;
@@ -456,7 +460,7 @@ async fn take_back(place: &Place, provider: &Provider, tokens: &Tokens, longest:
   let told = async {
     let own = place.client_secret().await;
     let own = own.map_err(|error| Trouble::Failed(error.told()))?;
-    provider.revoke(own.as_ref(), tokens).await
+    provider.revoke(place.who(), own.as_ref(), tokens).await
   };
   let told = timeout(longest, told).await;
   let told = told.unwrap_or_else(|_| Err(Trouble::Failed(told!("sign_in.took_too_long"))));

@@ -16,7 +16,7 @@ use simpleharness_ui::menu::OnPage;
 use simpleharness_ui::sidebar;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{NOT_NOW, Radius, Shade, Space};
-use simpleharness_ui::window::{Around, chrome, title_bar};
+use simpleharness_ui::window::{Around, Edge, chrome, title_bar};
 
 use crate::chat::{Chat, ChatProps};
 use crate::desk::Desk;
@@ -64,16 +64,42 @@ impl Component for Frame {
     let title_bar =
       title_bar::<Dialog>(Element::component::<TitleBar>(())).trailing(Element::component::<ButtonsOfWindow>(()));
     let page = |ctx: &mut Ctx| {
-      let (measure, keep) = (ctx.mount::<Measure>(()), ctx.mount::<Keep>(()));
+      let (measure, keep, corners) = (
+        ctx.mount::<Measure>(()),
+        ctx.mount::<Keep>(()),
+        ctx.mount::<Corners>(()),
+      );
       let middle = ctx.mount::<Middle>(());
-      let page = Column::new().size(ALL, ALL).child(measure).child(keep).child(middle);
-      page.into()
+      let page = Column::new().size(ALL, ALL).child(measure).child(keep).child(corners);
+      page.child(middle).into()
     };
     let window = self
       .around
       .window(ctx, chrome(title_bar), page)
       .background(Shade::Frame);
     self.shortcuts.on(&self.desk, window)
+  }
+}
+
+/// By itself, because it renders with whatever happens to the window.
+struct Corners {
+  desk: Desk,
+  edge: Edge,
+}
+
+impl Component for Corners {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      desk: Desk::of(ctx),
+      edge: Edge::of(ctx),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    self.edge.set_rounded(self.desk.outside.rounds(&ctx.window()));
+    Column::new()
   }
 }
 
@@ -94,6 +120,7 @@ impl Component for Middle {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Self { desk, layout } = self;
+    layout.focus().enters(ctx);
     let (view, laid_over) = (layout.view(), layout.laid_over().get());
     let chat = desk.known.shown().get();
     // Before the runner was ever there the sidebar has nothing that could be pressed, and is dimmed by itself.

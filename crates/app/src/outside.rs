@@ -1,12 +1,17 @@
+use std::ffi::c_void;
+use std::num::NonZeroIsize;
 use std::path::PathBuf;
 
 use futures_util::future::BoxFuture;
 use lurq::app::window::WindowHandle;
 use lurq::files::{DroppedFile, FileDialog};
+use lurq::raw_window_handle::RawWindowHandle;
 use simpleharness_ui::i18n::Words;
 use url::Url;
-use windows_sys::Win32::Foundation::RECT;
+use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
+use windows_sys::Win32::UI::WindowsAndMessaging::IsWindowArranged;
+use windows_sys::core::HRESULT;
 
 use crate::known::WindowPlace;
 
@@ -21,6 +26,8 @@ pub trait Outside: Send + Sync + 'static {
   fn pictures(&self, words: &Words, window: &WindowHandle) -> BoxFuture<'static, Vec<DroppedFile>>;
 
   fn is_on_a_screen(&self, place: &WindowPlace) -> bool;
+
+  fn rounds(&self, window: &WindowHandle) -> bool;
 }
 
 const TOP: i32 = 32;
@@ -59,4 +66,31 @@ impl Outside for System {
     let screen = unsafe { MonitorFromRect(&raw const top, MONITOR_DEFAULTTONULL) };
     !screen.is_null()
   }
+
+  fn rounds(&self, window: &WindowHandle) -> bool {
+    match window.raw_window_handle() {
+      Some(RawWindowHandle::Win32(window)) => is_rounded(window.hwnd),
+      // It is not made yet.
+      _ => true,
+    }
+  }
+}
+
+const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+
+#[link(name = "dwmapi")]
+unsafe extern "system" {
+  fn DwmGetWindowAttribute(window: HWND, attribute: u32, value: *mut c_void, size: u32) -> HRESULT;
+}
+
+pub fn is_rounded(window: NonZeroIsize) -> bool {
+  let (window, mut wish) = (window.get() as HWND, 0_u32);
+  // SAFETY: Windows writes one `u32`, for which there is room, and answers for a window that is gone with an error.
+  let (answer, is_beside_another) = unsafe {
+    let (value, size) = ((&raw mut wish).cast(), size_of::<u32>() as u32);
+    let answer = DwmGetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, value, size);
+    (answer, IsWindowArranged(window) != 0)
+  };
+  // Windows 10 rounds no window and does not know what is asked here.
+  answer >= 0 && !is_beside_another
 }

@@ -191,6 +191,35 @@ fn frame_goes_on_saying_why_a_name_is_refused_when_the_focus_leaves() {
 }
 
 #[test]
+fn frame_a_press_on_why_a_name_is_refused_opens_and_drags_nothing() {
+  let stage = Stage::drawn();
+  stage.refuses(|ask| matches!(ask, Ask::Rename { .. }), "The disk is full.");
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let renaming = screen.desk.places.renaming().clone();
+  for at in [NamedAt::TitleBar, NamedAt::Sidebar] {
+    renaming.set(Some(Renaming { chat: CSV, at }));
+    screen.settle();
+    screen.write("Rows");
+    screen.key("Enter");
+    screen.until("it is refused", |screen| screen.shows("The disk is full."));
+    let field = screen.bounds("chat-name");
+    // Beside its text, where the title bar or another chat lies under it.
+    let note = (field.x + 30.0, field.y + field.height + 6.0);
+    assert!(!screen.click_drags(note), "{at:?}");
+    for button in [MouseButton::Left, MouseButton::Right] {
+      screen.click_at(note.0, note.1, button, 1);
+      screen.settle();
+      assert_eq!(now(&screen), Place::Chat(CSV), "{at:?}, {button:?}");
+      assert!(!screen.is_there("chat-rename"), "{at:?}, {button:?}");
+      assert!(screen.shows("The disk is full."), "{at:?}, {button:?}");
+    }
+    renaming.set(None);
+    screen.settle();
+  }
+}
+
+#[test]
 fn frame_marks_the_buttons_of_what_is_on_the_screen() {
   let (changes, details) = ("title-bar-changes", "title-bar-details");
   let stage = Stage::with(scene::world_with(scene::csv_edit_asked()));
@@ -1204,6 +1233,25 @@ fn frame_comes_back_where_it_was() {
   stage.change(|world| world.remembered = Some(json!({ "window": window(9000) })));
   let screen = Screen::on(&stage);
   assert_eq!(size::last(&screen.desk), None, "that screen is no longer there");
+}
+
+#[test]
+fn frame_has_square_corners_beside_another_window() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  let line = |screen: &Screen<'_>| {
+    let mut lines = screen.painted();
+    lines.retain(|quad| quad.border.is_some() && (quad.width, quad.height) == (SIZE.0 as f32, SIZE.1 as f32));
+    assert_eq!(lines.len(), 1);
+    lines[0].border_radius.map_or(0.0, |radius| radius.top_left)
+  };
+  assert_eq!(line(&screen), 8.0);
+  for (is_beside, x, corner) in [(true, 10, 0.0), (false, 40, 8.0)] {
+    stage.stands_beside_another(is_beside);
+    screen.move_to(x, 0);
+    screen.settle();
+    assert_eq!(line(&screen), corner);
+  }
 }
 
 #[test]
