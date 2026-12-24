@@ -196,7 +196,7 @@ impl Component for Accounts {
         models
           .map(|model| item(model).id(model))
           .into_iter()
-          .chain([more(Some(4))]),
+          .chain([more(&Words::of(ctx), Some(4))]),
       )
       .separator()
       .opens(

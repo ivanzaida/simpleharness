@@ -15,7 +15,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::question::{self, ChoiceOption, Picked};
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::Image;
-use simpleharness_ui::chat::{byline, changes_line, to_the_end, your_message};
+use simpleharness_ui::chat::{begins, byline, changes_line, to_the_end, your_message};
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::i18n::{self, Words};
 use simpleharness_ui::notice::{failed, refused, stopped, working};
@@ -96,7 +96,7 @@ fn parts_are_as_large_as_drawn() {
     let named = |id: &str, part: Element| Row::new().width(656.0).child(part.id(id));
     let row = |id: &str, part: Element| Row::new().child(Column::new().id(id).child(part));
     let again = || [quiet("Try again").on_click(|_| {})];
-    let to_the_end = to_the_end().id("to-the-end").on_click(|_| {}).mount(ctx);
+    let to_the_end = to_the_end(&words).id("to-the-end").on_click(|_| {}).mount(ctx);
     Column::new()
       .spacing(Space::Xs)
       .child(named("short", your_message("Run the tests and review the change.")))
@@ -111,7 +111,7 @@ fn parts_are_as_large_as_drawn() {
       ))
       .child(row(
         "changes-line",
-        changes_line("changes", 2, Lines { added: 23, removed: 1 }, || {}),
+        changes_line(&words, "changes", 2, Lines { added: 23, removed: 1 }, || {}),
       ))
       .child(to_the_end)
       .child(choice("choice", &choice_of("CHANGELOG.md", None), false, true, || {}))
@@ -161,6 +161,64 @@ fn parts_are_as_large_as_drawn() {
   assert_eq!(sizes["to-the-end"].0, 32.0);
   assert_eq!(sizes["failed"].0, 656.0);
   assert!(sizes["stopped"].0 < 300.0);
+}
+
+fn heading(theme: Theme, project: &'static str) -> Screen {
+  Screen::in_theme(theme, (720, 480), move |ctx| {
+    let words = Words::of(ctx);
+    let heading = Row::new().width(680.0).child(begins(&words, project).id("heading"));
+    Column::new().padding(Space::Lg).child(heading).into()
+  })
+}
+
+#[track_caller]
+fn left_and_right(screen: &Screen) -> (f32, f32) {
+  let quads = screen.painted();
+  let words = quads
+    .iter()
+    .find(|quad| matches!(quad.content, QuadContent::Text { .. }));
+  let words = words.expect("the heading is painted");
+  (words.x, words.x + words.width)
+}
+
+#[test]
+fn parts_a_new_chat_begins_with_a_question() {
+  for theme in THEMES {
+    let mut screen = heading(theme, "ferry-times");
+    let bounds = screen.bounds("heading");
+    assert_eq!((bounds.width, bounds.height), (680.0, 27.0));
+    let says = "What should we work on in ferry-times?";
+    assert_eq!(
+      (screen.text("heading"), screen.label("heading")),
+      (says.into(), says.into())
+    );
+    let (left, right) = left_and_right(&screen);
+    assert!((right - left - 419.0).abs() <= 1.0, "it is {} wide", right - left);
+    let aside = (left + right) / 2.0 - bounds.center().0;
+    assert!(aside.abs() <= 1.0, "it is {aside} beside the middle");
+    if theme == Theme::Dark {
+      screen.picture("parts-new-chat");
+    }
+  }
+}
+
+#[test]
+fn parts_a_new_chat_begins_with_a_name_of_any_length() {
+  let long = "ferry-times-of-the-harbour-office-".repeat(8);
+  let strange = "مواعيد العبارات \u{202e}gnol\nof the harbour office and of all that it has ever had to do with";
+  for (name, project) in [("long", &*long.leak()), ("strange", strange)] {
+    let mut screen = heading(Theme::Dark, project);
+    assert_eq!(screen.bounds("heading").height, 27.0, "it stands in one line");
+    assert_eq!(screen.sticks_out_of("heading"), [""; 0]);
+    let (left, right) = left_and_right(&screen);
+    assert!(left >= 16.0 && right <= 696.5, "from {left} to {right}");
+    let whole = screen.label("heading");
+    assert!(whole.ends_with('?') && !whole.contains('\u{202e}'), "{whole}");
+    screen.hover_at(360.0, 30.0);
+    screen.wait(REST);
+    assert_eq!(times(&mut screen, &whole), 2, "it is whole under the pointer");
+    screen.picture(&format!("parts-new-chat-{name}"));
+  }
 }
 
 #[test]
@@ -455,20 +513,17 @@ fn parts_the_buttons_of_the_chat_can_be_pressed() {
       quiet(label).id(id).on_click(move |_| does())
     };
     let end = does("end");
+    let words = Words::of(ctx);
     Column::new()
       .child(changes_line(
+        &words,
         "changes",
         1,
         Lines { added: 1, removed: 0 },
         does("changes"),
       ))
-      .child(to_the_end().id("end").on_click(move |_| end()).mount(ctx))
-      .child(fold(
-        &Words::of(ctx),
-        "earlier",
-        Fold::Earlier { hidden: 10 },
-        does("earlier"),
-      ))
+      .child(to_the_end(&words).id("end").on_click(move |_| end()).mount(ctx))
+      .child(fold(&words, "earlier", Fold::Earlier { hidden: 10 }, does("earlier")))
       .child(failed(
         "Codex is signed out.",
         [help("Sign in", "sign-in"), help("Try again", "again")],
