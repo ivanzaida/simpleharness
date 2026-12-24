@@ -360,7 +360,7 @@ how they are used in `examples/` and `tests/`.
 | 55 | 1 | Tests that do not mind a busy computer | steady-tests | merged |
 | 56 | 4 | What the reviews have left | last-faults | merged |
 | 57 | 4 | What the first try has found: new chats, sidebar, sentences | tried-chats | planned |
-| 58 | 4 | What the first try has found: the settings | tried-settings | planned |
+| 58 | 4 | What the first try has found: the settings | tried-settings | merged |
 | 59 | 4 | What the first try has found: the chat | tried-talk | planned |
 
 ### 1. The connection to the runner

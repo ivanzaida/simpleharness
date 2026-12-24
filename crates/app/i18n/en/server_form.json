@@ -55,6 +55,7 @@
     "saved_for_command": "Type it again: it was saved for another command or folder.",
     "saved_for_site": "Type it again: it was saved for {{site}}.",
     "taken_name": "There is a server {{name}} already. Take another name.",
+    "too_much_time": "A call can take 24 hours at most. That is 86,400 seconds.",
     "unauthorized": "{{site}} refused this value (401 Unauthorized).",
     "unreadable": "This is no address. One looks like https://example.com/mcp.",
     "variable_name": "The name of a variable has no “=” in it.",

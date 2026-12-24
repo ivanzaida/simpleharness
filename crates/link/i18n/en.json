@@ -260,6 +260,7 @@
     "value_gone": "A locked value is no longer there. Type it in again.",
     "values_of_another": "The locked values were typed in for another address or command, and would now go to this one. Type them in again.",
     "no_time": "A call to a server needs some time. Give it a second at least.",
+    "too_much_time": "A call to a server can take 24 hours at most.",
     "no_client": "The client ID is missing.",
     "no_command": "The command is missing.",
     "no_field_name": "A header or variable has no name.",

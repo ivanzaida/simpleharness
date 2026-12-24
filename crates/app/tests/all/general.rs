@@ -397,7 +397,76 @@ fn general_trusted_folder_goes_at_once() {
   assert!(screen.shows("No trusted folders yet."));
   assert_eq!(screen.bounds("trusted-folders").width, 800.0);
   assert!(!screen.shows("Agents treat these like"));
+  assert_eq!(screen.focus().as_deref(), Some("add-folder"));
+}
+
+#[test]
+fn general_mode_is_chosen_by_a_press_and_not_by_an_arrow_key() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, Page::General);
+  assert!(is_marked(&mut screen, "mode-write"));
+  screen.click("start-with");
+  screen.key("Esc");
+  screen.settle();
   assert_eq!(screen.focus().as_deref(), Some("start-with"));
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("mode-write"));
+  screen.key("Down");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("mode-autopilot"));
+  assert!(asked(&stage).is_empty() && is_marked(&mut screen, "mode-write"));
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("theme"));
+  screen.key("Shift+Tab");
+  assert_eq!(screen.focus().as_deref(), Some("mode-write"));
+  for (arrow, press, mode) in [
+    ("Down", "Space", "mode-autopilot"),
+    ("Down", "Enter", "mode-read"),
+    ("Up", "Enter", "mode-autopilot"),
+  ] {
+    screen.key(arrow);
+    assert_eq!(screen.focus().as_deref(), Some(mode));
+    screen.key(press);
+    screen.settle();
+    assert!(is_marked(&mut screen, mode), "{mode}");
+  }
+  let role = screen.said("mode-write", "a11y_role");
+  assert_eq!(role.as_deref(), Some("radio"));
+
+  stage.change(|world| {
+    let mut projects = world.settings.projects.iter_mut();
+    let project = projects.find(|project| project.folder == FERRY_TIMES).unwrap();
+    project.mode = Some(Mode::Write);
+  });
+  let mut screen = page(&stage, of(FERRY_TIMES));
+  screen.click("mode");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("mode-write"));
+  let before = asked(&stage);
+  screen.key("Down");
+  screen.key("Esc");
+  screen.settle();
+  assert_eq!(
+    (asked(&stage), says(&screen, "mode")),
+    (before, "Workspace write".to_owned())
+  );
+}
+
+#[test]
+fn general_menu_of_the_accounts_opens_on_the_chosen_one() {
+  let stage = Stage::drawn();
+  let last = stage.world(|world| world.settings.accounts.last().unwrap().clone());
+  stage.change(|world| world.settings.general.start_with = Some(last.id.clone()));
+  let mut screen = page(&stage, Page::General);
+  screen.click("start-with");
+  screen.settle();
+  let line = format!("start-with-{}", last.id);
+  assert_eq!(screen.focus().as_deref(), Some(&*line));
+  for account in stage.world(|world| world.settings.accounts.clone()) {
+    let line = format!("start-with-{}", account.id);
+    let heard = ["a11y_name", "a11y_description"].map(|of| screen.said(&line, of).unwrap());
+    assert_eq!(heard, [account.agent.name(), &*account.name]);
+  }
 }
 
 #[test]
