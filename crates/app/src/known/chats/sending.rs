@@ -12,7 +12,7 @@ use super::{delete, list, show_again, stand};
 use crate::known::chats::list::List;
 use crate::known::chats::stand::Stand;
 use crate::known::connection::{No, another, asking};
-use crate::known::{Inner, Known, OpenChat, lock, remembered};
+use crate::known::{Editing, Inner, Known, OpenChat, lock, remembered};
 use crate::place::Place;
 
 pub fn waits(chat: &OpenChat) {
@@ -34,9 +34,11 @@ pub fn send(chat: &OpenChat) {
   let (Some(known), Some(with)) = (chat.known.upgrade().map(Known), chat.goes_with()) else {
     return;
   };
-  let pictures = chat.draft.pictures.get_untracked();
+  let editing = chat.editing.get_untracked();
+  let draft = chat.draft_with(editing.as_deref());
+  let pictures = draft.pictures.get_untracked();
   let message = Message {
-    text: chat.draft.text.get_untracked(),
+    text: draft.text.get_untracked(),
     images: pictures.iter().map(|picture| picture.image.clone()).collect(),
   };
   if message.text.trim().is_empty() && message.images.is_empty() {
@@ -57,6 +59,7 @@ pub fn send(chat: &OpenChat) {
   let sending = Sending {
     known: Arc::downgrade(&known.0),
     chat: chat.clone(),
+    editing,
     page_before: Some(page).filter(|page| matches!(page, Place::NewChat { .. })),
     stop,
     has_stopped: false,
@@ -68,6 +71,7 @@ pub fn send(chat: &OpenChat) {
 struct Sending {
   known: Weak<Inner>,
   chat: OpenChat,
+  editing: Option<Arc<Editing>>,
   page_before: Option<Place>,
   stop: CancellationToken,
   has_stopped: bool,
@@ -91,8 +95,13 @@ impl Sending {
     let is_taken = said.is_ok();
     match said {
       Ok(()) => {
-        set(&chat.draft.text, String::new());
-        set(&chat.draft.pictures, Arc::default());
+        match &self.editing {
+          Some(_) => chat.editing.set(None),
+          None => {
+            set(&chat.draft.text, String::new());
+            set(&chat.draft.pictures, Arc::default());
+          }
+        }
         remembered::uses(&known, with);
         self.shows_it(&known);
       }
@@ -129,16 +138,21 @@ impl Sending {
     if self.stop.is_cancelled() {
       return Err(None);
     }
-    let said = asking(
-      &self.known()?,
-      Ask::Say {
+    let ask = match &self.editing {
+      Some(editing) => Ask::SayInstead {
+        chat: id,
+        of: editing.message,
+        message,
+        with,
+      },
+      None => Ask::Say {
         chat: id,
         message,
         with,
         place: None,
       },
-    );
-    let mut said = pin!(said);
+    };
+    let mut said = pin!(asking(&self.known()?, ask));
     let answer = tokio::select! {
       biased;
       answer = &mut said => answer,

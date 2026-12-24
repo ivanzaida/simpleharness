@@ -44,17 +44,9 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     let mut found = window.match_indices(name);
     found.any(|(at, _)| !window[at + name.len()..].starts_with(|next: char| next.is_ascii_alphanumeric()))
   };
-  // The buttons for the last three are task 68, those for messages that wait are task 86, and the first is task 79. They
-  // take them out of here.
-  let not_yet = [
-    "Usage",
-    "TakeOut",
-    "PutBack",
-    "SendNow",
-    "SayInstead",
-    "GoBack",
-    "BeginFrom",
-  ];
+  // Task 79 has the first, task 69 the button for the last, and those for messages that wait are task 86. They take them
+  // out of here.
+  let not_yet = ["Usage", "TakeOut", "PutBack", "SendNow", "GoBack"];
   for (file, name, count, unused) in [
     ("messages.rs", "Ask", 39, &not_yet[..]),
     ("messages.rs", "News", 12, &[]),

@@ -319,7 +319,7 @@ fn under_message_takes_a_further_button_and_one_that_cannot_be_pressed_now() {
       symbol: "pencil",
       label: "Edit and send again".into(),
       label_read_out: "Edit your message: Run the tests.".into(),
-      why_not_now: refused.get().then(|| "Stop Codex first".into()),
+      why_not_now: refused.get().then(|| "Stop the agent first".into()),
       on_press: edits.clone(),
     });
     let row = under("row", Under::YourMessage, now(), vec![edits, copies()]);
@@ -340,7 +340,7 @@ fn under_message_takes_a_further_button_and_one_that_cannot_be_pressed_now() {
   assert_eq!(symbols(&mut screen, "row-edit")[0].opacity, NOT_NOW);
   screen.hover("row-edit");
   screen.wait(REST);
-  assert!(screen.shows("Stop Codex first") && !screen.shows("Edit and send again"));
+  assert!(screen.shows("Stop the agent first") && !screen.shows("Edit and send again"));
   let (x, y) = edit.center();
   screen.click_at(x, y, lurq::app::events::MouseButton::Left, 1);
   assert_eq!(pressed.load(Ordering::Relaxed), 1);

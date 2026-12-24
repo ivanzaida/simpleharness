@@ -11,8 +11,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use lurq::core::{Effect, Signal};
-use simpleharness_link::chat::ChatId;
-use simpleharness_link::messages::{Ask, Reply};
+use simpleharness_link::chat::{ChatId, Message};
+use simpleharness_link::messages::{Ask, Refusal, Reply, Until};
 use simpleharness_ui::signals::{Truth, set};
 use tokio_util::sync::CancellationToken;
 
@@ -278,6 +278,14 @@ pub fn rules(known: &Known) -> Vec<Effect> {
     })
   };
   vec![sees, looks_around, breaks_off]
+}
+
+pub async fn begin_from(known: &Known, from: ChatId, until: Until) -> Result<(OpenChat, Option<Message>), Refusal> {
+  let (chat, left_out) = match connection::ask(known, Ask::BeginFrom { chat: from, until }).await? {
+    Reply::BegunFrom { chat, left_out } => (chat, left_out),
+    other => unreachable!("the runner answers what it is asked and not {other:?}"),
+  };
+  Ok((list(known).change(|list| list.has_begun_from(chat, known)), left_out))
 }
 
 pub fn taken_back(known: &Known) -> BTreeSet<ChatId> {
