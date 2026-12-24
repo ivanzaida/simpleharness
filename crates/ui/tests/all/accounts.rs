@@ -287,6 +287,31 @@ fn accounts_have_the_measures_of_the_drawing() {
 }
 
 #[test]
+fn accounts_give_up_the_empty_room_beside_a_name_before_anything_is_cut() {
+  let model = "Opus 5.6 High";
+  let account = |id, name| Given {
+    model: Some(model.to_owned()),
+    ..given(id, name, limited())
+  };
+  let accounts = || [account("personal", "Personal"), account("client", "Northwind client")];
+  let wide = shown(SETTINGS, accounts()).screen.bounds("model-personal").width;
+  let mut shown = shown((576, 400), accounts());
+  let screen = &mut shown.screen;
+  assert_eq!(screen.bounds("model-personal").width, wide);
+  let line = screen.bounds("personal");
+  let at = (180.0, line.y + line.height / 2.0);
+  let limit = "Max plan. Reached its limit, back at 16:00";
+  assert_eq!(
+    times_shown_after_resting_at(screen, at, limit),
+    2,
+    "no tooltip says it again"
+  );
+  let line = screen.bounds("client");
+  let at = (60.0, line.y + line.height / 2.0);
+  assert_eq!(times_shown_after_resting_at(screen, at, "Northwind client"), 1);
+}
+
+#[test]
 fn accounts_of_the_first_start_are_a_line_each() {
   let heard = Heard::default();
   let mut screen = {
