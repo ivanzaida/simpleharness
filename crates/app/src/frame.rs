@@ -7,12 +7,14 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseEvent;
 use lurq::components::{Column, Row, Stack};
+use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::sidebar;
-use simpleharness_ui::theme::{NOT_NOW, Radius, Shade};
+use simpleharness_ui::signals::set;
+use simpleharness_ui::theme::{NOT_NOW, Radius, Shade, Space};
 use simpleharness_ui::window::{Around, chrome, title_bar};
 
 use crate::chat::{Chat, ChatProps};
@@ -32,6 +34,7 @@ use crate::side::panes::{Panes, PanesProps};
 use crate::sidebar::Sidebar;
 
 const ALL: Dimension = Dimension::Pct(100.0);
+const WIDEST_PAGE: f32 = 800.0;
 
 pub struct Frame {
   desk: Desk,
@@ -120,7 +123,7 @@ impl Component for Middle {
           _ => ctx.mount_keyed::<FirstStart>("first-start", ()),
         };
         let page = Row::new().width(ALL).flex(1.0).min_height(0.0).child(page);
-        let line = ctx.mount_keyed::<RunnerLine>("runner-line", RunnerLineProps { chat: chat.clone() });
+        let line = ctx.mount_keyed::<LineBelow>("runner-line", RunnerLineProps { chat: chat.clone() });
         panel.child(Column::new().size(ALL, ALL).child(page).child(line))
       }
       View::NewChat | View::Chat => {
@@ -174,6 +177,44 @@ impl Component for Middle {
       .child(page)
       .with_children(panes)
       .with_children(over)
+  }
+}
+
+/// `RunnerLine` comes and goes and does not say so, and without it there is to be no gap.
+struct LineBelow {
+  line: ElementRef,
+  is_there: Signal<bool>,
+}
+
+impl Component for LineBelow {
+  type Props = RunnerLineProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let (line, is_there) = (ElementRef::new(), ctx.signal(false));
+    line.observe_rect_before_paint({
+      let is_there = is_there.clone();
+      move |rect| set(&is_there, rect.height > 0.0)
+    });
+    Self { line, is_there }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let props = ctx.props::<RunnerLineProps>().clone();
+    let line = Column::new()
+      .id("line-below")
+      .width(ALL)
+      .max_width(WIDEST_PAGE)
+      .ref_element(self.line.clone())
+      .child(ctx.mount::<RunnerLine>(props));
+    let below = Column::new()
+      .width(ALL)
+      .align_items(Alignment::Center)
+      .padding_horizontal(Space::Xl)
+      .child(line);
+    match self.is_there.get() {
+      true => below.padding_bottom(Space::Md),
+      false => below,
+    }
   }
 }
 
