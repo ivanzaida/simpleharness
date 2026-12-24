@@ -139,6 +139,11 @@ impl Call {
     }
   }
 
+  pub fn waits(&self) -> bool {
+    let is_asked = !self.permit.open().is_empty() || self.asking.as_ref().is_some_and(Asking::is_open);
+    self.back.is_none() && is_asked
+  }
+
   fn has_pictures(&self) -> bool {
     self.back.as_ref().is_some_and(|(_, back)| !back.pictures.is_empty())
   }

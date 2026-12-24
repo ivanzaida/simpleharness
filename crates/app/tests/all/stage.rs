@@ -134,6 +134,25 @@ fn stage_answers_what_a_test_has_laid_down() {
 }
 
 #[test]
+fn stage_is_there_after_an_ask_that_it_does_not_answer() {
+  let stage = Stage::drawn();
+  let line = Line::to(&stage);
+  let before = stage.world(|world| world.chat(CSV).unwrap().listed.title.clone());
+  let title = || stage.world(|world| world.chat(CSV).unwrap().listed.title.clone());
+  let is_renamed = |ask: &Ask| renamed(ask).is_some();
+  stage.breaks(is_renamed);
+  assert_eq!(line.asks(rename("One")), ["no answer"]);
+  assert_eq!(title(), before);
+  stage.obeys();
+  stage.breaks_once_done(is_renamed);
+  assert_eq!(line.asks(rename("Two")), ["no answer"]);
+  assert_eq!(title(), "Two");
+  stage.obeys();
+  assert_eq!(line.asks(rename("Three")), ["answer"]);
+  assert_eq!(title(), "Three");
+}
+
+#[test]
 fn stage_plays_an_agent() {
   let stage = Stage::drawn();
   let desk = stage.desk();

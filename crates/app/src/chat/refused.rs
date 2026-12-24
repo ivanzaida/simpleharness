@@ -72,7 +72,12 @@ impl Component for Refused {
   }
 }
 
-fn why(words: &Words, NotDone { refusal, of_another }: &NotDone) -> Arc<str> {
+fn why(
+  words: &Words,
+  NotDone {
+    refusal, of_another, ..
+  }: &NotDone,
+) -> Arc<str> {
   let why = words.told(&refusal.told);
   match of_another {
     None => why,

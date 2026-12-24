@@ -1,7 +1,7 @@
 {
   "runner": {
     "not_there": "The runner, which does the work, is not there.",
-    "cannot_start": "The runner, which does the work, can’t be started: {{why}}",
+    "cannot_start": "The runner, which does the work, can’t be started:\n{{why}}",
     "has_stopped": "The runner, which does the work, has stopped.",
     "keeps_stopping": "The runner, which does the work, has stopped three times within a few seconds.",
     "not_started": "{{name}} could not be started: {{why}}",

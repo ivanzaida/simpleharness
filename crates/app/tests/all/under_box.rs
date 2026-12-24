@@ -337,6 +337,14 @@ fn under_box_says_above_the_message_why_a_folder_is_no_project() {
   adds(&mut screen, HARBOUR);
   assert_eq!(screen.desk.places.now().get_untracked(), project(HARBOUR));
   assert_eq!(says(&screen, "under-box-project"), "harbour-map");
+  assert_eq!(refused(&screen), None, "another one was taken");
+
+  adds(&mut screen, SECRET);
+  screen.awaits(why);
+  screen.click("under-box-project");
+  screen.click(&format!("choose-project-{FERRY_TIMES}"));
+  screen.settle();
+  assert!(!screen.is_there("refused-close"));
 }
 
 #[test]
@@ -432,6 +440,7 @@ fn under_box_keeps_the_mode_that_the_runner_does_not_change() {
   screen.click("choose-mode-autopilot");
   screen.settle();
   assert_eq!(says(&screen, "under-box-mode"), "Autopilot");
+  assert_eq!(refused(&screen), None);
 }
 
 #[test]
@@ -612,9 +621,17 @@ fn under_box_turns_a_switch_back_that_the_runner_refuses() {
   assert_eq!(refused(&screen).as_deref(), Some(REFUSED));
   assert_eq!(says(&screen, "under-box-tools"), "45 tools on");
   stage.obeys();
+  screen.key("Esc");
+  screen.click("under-box-mode");
+  screen.click("choose-mode-autopilot");
+  screen.settle();
+  assert_eq!(says(&screen, "under-box-mode"), "Autopilot");
+  assert_eq!(refused(&screen).as_deref(), Some(REFUSED), "it was no mode");
+  screen.click("under-box-tools");
   screen.click("switch-server-GitHub");
   screen.settle();
   assert!(!is_checked(&mut screen, "switch-server-GitHub"));
+  assert_eq!(refused(&screen), None);
 }
 
 #[test]

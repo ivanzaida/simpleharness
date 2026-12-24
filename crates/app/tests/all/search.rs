@@ -24,6 +24,7 @@ use simpleharness_ui::controls::quiet;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::Handle;
 use simpleharness_ui::message_box::{MessageBox, State};
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::rows::{ChatRow, button};
 use simpleharness_ui::sidebar::WIDTH;
 use simpleharness_ui::theme::Shade;
@@ -1004,6 +1005,34 @@ fn search_deletes_the_open_chat_and_goes_back() {
   assert_eq!(place(&screen), Place::Chat(ROUTES));
   assert!(!listed(&screen, "sidebar").contains(&CSV));
   assert_eq!(screen.focus().as_deref(), Some("message-text"));
+}
+
+#[test]
+fn search_hears_in_the_question_nothing_of_the_double_click_that_led_to_it() {
+  for button in ["delete", "cancel"] {
+    let stage = Stage::drawn();
+    let mut screen = asks_to_delete(&stage, CSV);
+    let (x, y) = screen.bounds(button).center();
+    let press = |screen: &mut Screen| {
+      screen.click_at(x, y, MouseButton::Left, 1);
+      screen.settle();
+    };
+    screen.key("Esc");
+    screen.settle();
+    assert!(!screen.is_there("delete-chat"));
+    screen.wait(DOUBLE);
+    press(&mut screen);
+    screen.desk.dialogs.open(Dialog::DeleteChat { chat: CSV });
+    screen.settle();
+    screen.wait(DOUBLE / 2);
+    press(&mut screen);
+    assert!(screen.is_there("delete-chat"), "{button}");
+    assert_eq!(deleted(&stage), [0; 0], "{button}");
+
+    screen.wait(DOUBLE);
+    press(&mut screen);
+    screen.until("it is closed", |screen| !screen.is_there("delete-chat"));
+  }
 }
 
 #[test]

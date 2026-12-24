@@ -17,7 +17,7 @@ use simpleharness_ui::signals::{Truth, set};
 use tokio_util::sync::CancellationToken;
 
 use crate::known::connection::{self, asking};
-use crate::known::{Known, OpenChat, accounts, lock, remembered};
+use crate::known::{Choosing, Known, OpenChat, accounts, lock, remembered};
 use crate::place::Place;
 use list::{List, Listing};
 use stand::{BrokeOff, Stand, View};
@@ -154,6 +154,7 @@ pub fn move_new(known: &Known, project: &str) -> bool {
     true => goes_into(&chat, project.to_owned()),
     false => lock(&chat.keeping).moves_to = Some(project.to_owned()),
   }
+  chat.chose(Choosing::Folder, Ok(()));
   is_free
 }
 
@@ -264,7 +265,19 @@ pub fn rules(known: &Known) -> Vec<Effect> {
       }
     })
   };
-  vec![sees, looks_around]
+  let breaks_off = {
+    let known = Arc::downgrade(&known.0);
+    Effect::new(move || {
+      let Some(known) = known.upgrade().map(Known) else {
+        return;
+      };
+      let (chat, lost_at) = (known.0.shown.get(), connection::lost_at(&known));
+      if let Some(at) = lost_at {
+        stand(&chat).change(|stand| stand.breaks_off(at));
+      }
+    })
+  };
+  vec![sees, looks_around, breaks_off]
 }
 
 pub fn taken_back(known: &Known) -> BTreeSet<ChatId> {
