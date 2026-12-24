@@ -356,6 +356,7 @@ fn words_a_long_path_loses_its_middle() {
 
 #[test]
 fn words_of_the_runner_lose_their_backticks() {
+  let says = english();
   for (said, shown) in [
     (
       "There is no API `OpenRouter` any more.",
@@ -377,8 +378,7 @@ fn words_of_the_runner_lose_their_backticks() {
     ("", ""),
     ("`exe.\u{202e}txt`", r"exe.\u{202E}txt"),
   ] {
-    assert_eq!(words::sentence(said), shown);
-    assert_eq!(words::sentence(shown), shown, "a second time changes nothing");
+    assert_eq!(&*says.told(&Told::said(said)), shown);
   }
 }
 
@@ -422,7 +422,7 @@ fn words_of_the_runner_read_as_its_sentences() {
       let around = told!("chat.not_begun", why = &told);
       let begins_with_it = told!("server.and_says", what = &told, said = name);
       for told in [told.clone().whole(), told, around, begins_with_it.whole()] {
-        assert_eq!(*says.told(&told), words::sentence(&told.sentence), "{told:?}");
+        assert_eq!(says.told(&told), says.told(&Told::said(&told.sentence)), "{told:?}");
       }
     }
   }
