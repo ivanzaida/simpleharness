@@ -1,4 +1,6 @@
 mod changes;
+pub mod editing;
+pub mod just_put;
 pub mod sent;
 
 use std::sync::Arc;
@@ -57,6 +59,7 @@ impl Component for MessageBox {
         chat: chat.clone(),
       };
       Arc::new(move |press| match press {
+        Press::Send if just_put::is_just_put(&attaching.desk, &attaching.chat) => {}
         Press::Send => sent::send(&attaching.desk, &attaching.chat),
         Press::SendWithoutAccount => {
           set(&add.is_needed, true);
@@ -66,8 +69,10 @@ impl Component for MessageBox {
         Press::Attach => attaching.chosen(&words),
         Press::Pasted(picture) => attaching.pasted(picture),
         Press::Files(files) => attaching.files(files),
+        Press::StopsEditing => editing::ends(&attaching.desk, &attaching.chat),
       })
     };
+    ctx.on_effect(editing::outlives_its_message(&chat));
     Self {
       pictures: Pictures::new(desk.clone(), chat.clone()),
       desk,
@@ -79,10 +84,12 @@ impl Component for MessageBox {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let (chat, words, state) = (&self.chat, Words::of(ctx), self.state());
-    let pictures = self.pictures.drawn(&words);
+    let draft = chat.in_box();
+    let pictures = self.pictures.drawn(&words, &draft);
     let message = drawn::MessageBox {
       id: ID.into(),
-      text: chat.draft.text.clone(),
+      is_editing: draft != chat.draft,
+      text: draft.text,
       hint: self.hint(&words, state).to_string(),
       sees_no_pictures: !pictures.is_empty() && state != State::NotYet && self.sees_no_pictures(),
       pictures,

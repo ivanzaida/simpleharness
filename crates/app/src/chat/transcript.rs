@@ -1,3 +1,5 @@
+mod acts;
+mod goes_on;
 mod lines;
 pub mod reading;
 mod row;

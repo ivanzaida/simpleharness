@@ -82,6 +82,7 @@ impl Component for Page {
       id: "message".into(),
       text: Signal::new(String::new()),
       hint: "Ask for a follow-up".to_owned(),
+      is_editing: false,
       pictures: Arc::default(),
       sees_no_pictures: false,
       state: State::Ready,

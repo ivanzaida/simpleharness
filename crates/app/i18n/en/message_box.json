@@ -12,6 +12,10 @@
   },
   "named_picture": "{{number}} of {{all}} · {{name}}",
   "names": "{{names}}, {{next}}",
+  "no_longer_kept": {
+    "one": "{{count}} picture of this message was left out, because it is no longer kept.",
+    "other": "{{count}} pictures of this message were left out, because they are no longer kept."
+  },
   "picture": "{{number}} of {{all}}",
   "waits": "{{agent}} waits for your answer",
   "works": "{{agent}} is working"
