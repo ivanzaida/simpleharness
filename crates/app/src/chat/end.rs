@@ -110,9 +110,7 @@ impl EndLine {
       return Some(format!("{account} was at its limit."));
     }
     let now = clock.by_the_minute();
-    let of_model = met(known, end)
-      .and_then(|limit| limit.model)
-      .map(|model| format!(" for {model}"));
+    let of_model = met(known, end).map(|model| format!(" for {model}"));
     let until = words::until(until, now, &clock.zone());
     Some(format!(
       "{account} is at its limit{} {until}.",
