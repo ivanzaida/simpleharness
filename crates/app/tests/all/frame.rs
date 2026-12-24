@@ -223,6 +223,9 @@ fn frame_moves_the_window_wherever_no_button_is() {
   ] {
     let middle = screen.bounds(id).center();
     assert!(!screen.click_drags(middle), "{id}");
+    // The menu of the chat, once it is open, would take the next press.
+    screen.key("Esc");
+    screen.settle();
   }
   let name = at(&mut screen, "title-bar-name").unwrap();
   for dialog in [None, Some(Dialog::Closing)] {
