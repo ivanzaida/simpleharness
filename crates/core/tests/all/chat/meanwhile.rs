@@ -1,5 +1,7 @@
 use simpleharness_core::agent::start_with_mail;
+use simpleharness_core::event::SumsUp;
 
+use super::shortening::{LISTED, SUMMARY, Small, WISH, reads, said};
 use super::*;
 use crate::support::letters::{Hold, Letterbox, Told, to_the_end};
 
@@ -166,4 +168,67 @@ async fn chat_has_no_message_that_the_api_did_not_answer() {
   let (_, end) = super::finish(kept.api(&model.url), turn("Go on.", hold, Some(&id))).await;
   assert!(matches!(end, End::Done), "{end:?}");
   assert!(!model.asked()[2].body.to_string().contains("Also the tests."));
+}
+
+struct WritesAtTheLastCall {
+  desk: Arc<Desk>,
+  letters: Letterbox,
+}
+
+impl Toolbox for WritesAtTheLastCall {
+  fn definitions(&self) -> Vec<ToolDefinition> {
+    self.desk.definitions()
+  }
+
+  fn call<'a>(&'a self, agent: &'a str, call: ToolCall) -> BoxFuture<'a, ToolAnswer> {
+    Box::pin(async move {
+      let answer = self.desk.call(agent, call).await;
+      if self.desk.answers.lock().unwrap().is_empty() {
+        self.letters.put(7, "Also the tests.", Vec::new());
+      }
+      answer
+    })
+  }
+}
+
+#[tokio::test]
+async fn chat_keeps_a_message_word_for_word_when_it_has_to_sum_up_before_it() {
+  let paths = ["src/a.rs", "src/b.rs", "src/c.rs", "src/d.rs"];
+  let answers = paths.map(reads).into_iter().chain([said(SUMMARY), said("Both.")]);
+  let small = Small::start(LISTED, answers).await;
+  let letters = Letterbox::default();
+  let tools = WritesAtTheLastCall {
+    desk: Desk::with(paths.map(|path| ToolAnswer::ok(format!("{path} has a line.\n").repeat(300)))),
+    letters: letters.clone(),
+  };
+  let chat = agent(&small.url, &Desk::with([])).chat;
+  let turn = turn(WISH, Arc::new(tools), None);
+  let mut events = start_with_mail(Arc::new(chat), turn, letters.mail(), CancellationToken::new());
+  let (told, end) = to_the_end(&mut events).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let is_after = |told: &&Told| {
+    !matches!(
+      told,
+      Told::Step(Step::ToolCall(_) | Step::ToolResult { .. } | Step::Context(_))
+    )
+  };
+  let behind: Vec<_> = told.into_iter().filter(|told| is_after(&told)).collect();
+  let expected = [
+    Told::Step(Step::SumsUp(SumsUp::Begun)),
+    Told::Step(Step::SumsUp(SumsUp::Done)),
+    Told::Took(7),
+    Told::Step(Step::Text("Both.".into())),
+  ];
+  assert_eq!(behind[..4], expected);
+
+  let asked = small.asked();
+  assert_eq!(asked.len(), 6);
+  assert!(!asked[4].text().contains("Also the tests."));
+  let messages = asked[5].body["messages"].as_array().unwrap();
+  accepted(messages);
+  let last = messages.last().unwrap()["content"].as_str().unwrap();
+  assert!(
+    last.contains(SUMMARY) && last.ends_with("\n\nAlso the tests."),
+    "{last}"
+  );
 }

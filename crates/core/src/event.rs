@@ -1,6 +1,6 @@
 use std::time::SystemTime;
 
-pub use simpleharness_link::turn::{Ended, Failure, FailureKind, Step, Usage};
+pub use simpleharness_link::turn::{Ended, Failure, FailureKind, Step, SumsUp, Usage};
 
 use crate::agent::AgentError;
 use crate::process::ProcessError;

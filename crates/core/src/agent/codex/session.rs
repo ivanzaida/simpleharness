@@ -23,6 +23,7 @@ pub struct Record {
   line: Vec<u8>,
   pub spent: Tokens,
   pub context: Option<u64>,
+  pub summaries: u64,
   /// The calls of a script count as one.
   pub answers: u64,
   open: HashSet<String>,
@@ -40,6 +41,7 @@ impl Record {
       line: Vec::new(),
       spent: Tokens::default(),
       context: None,
+      summaries: 0,
       answers: 0,
       open: HashSet::new(),
       is_counted: false,
@@ -80,7 +82,9 @@ impl Record {
   fn take_line(&mut self) {
     // Most lines are something else, and some of those are long.
     let is_wanted = |line: &str| {
-      line.contains("\"token_count\"")
+      ["\"token_count\"", "\"compacted\""]
+        .iter()
+        .any(|kind| line.contains(kind))
         || self.awaited.is_some() && line.contains("\"user\"")
         || self.has_begun && line.contains("\"call_id\"")
     };
@@ -88,6 +92,9 @@ impl Record {
     let Some(line) = line.and_then(|line| serde_json::from_str::<Value>(line).ok()) else {
       return;
     };
+    if line["type"] == "compacted" {
+      self.summaries += 1;
+    }
     let payload = &line["payload"];
     // What the person has for every project comes as a message of the user as well.
     if payload["type"] == "message" && payload["role"] == "user" {

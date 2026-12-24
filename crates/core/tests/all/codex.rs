@@ -12,7 +12,7 @@ use crate::support::passes_with;
 use crate::support::share::{LEADS, Share};
 use serde_json::{Value, json};
 use simpleharness_core::agent::{AgentError, Codex, EarlierPicturesInWords, Endpoint, ToolAccess, Turn, start};
-use simpleharness_core::event::{End, Event, Step, Usage};
+use simpleharness_core::event::{End, Event, Step, SumsUp, Usage};
 use simpleharness_core::process::{ProcessError, find};
 use simpleharness_core::secret::Secret;
 use simpleharness_core::tools::{ToolAnswer, ToolCall};

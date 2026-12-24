@@ -16,7 +16,7 @@ use axum::response::{IntoResponse, Redirect};
 use futures_util::future::BoxFuture;
 use futures_util::stream::{self, StreamExt};
 use serde_json::{Value, json};
-use simpleharness_core::agent::{Agent, AgentError, ChatApi, EarlierPicturesInWords, Standing, Turn, start};
+use simpleharness_core::agent::{Agent, AgentError, ChatApi, Part, Standing, Turn, start};
 use simpleharness_core::event::{End, Ended, Event, Failure, FailureKind, Step, Usage};
 use simpleharness_core::secret::Secret;
 use simpleharness_core::store::Store;
@@ -31,6 +31,7 @@ use tracing::field::{Field, Visit};
 use tracing::{Metadata, Subscriber, span};
 
 mod meanwhile;
+pub mod shortening;
 
 /// Written by hand after the documentation, not recorded.
 const TOOLS: &str = include_str!("recordings/chat-deepseek-tools.txt");
@@ -1795,7 +1796,7 @@ async fn chat_leaves_out_older_pictures_if_the_api_refuses_them() {
 }
 
 #[tokio::test]
-async fn chat_tells_of_earlier_pictures_in_words_if_the_api_refuses_them() {
+async fn chat_leaves_out_earlier_pictures_it_was_told_of_if_the_api_refuses_them() {
   let kept = Kept::new();
   let no_pictures = || {
     refusal(
@@ -1812,12 +1813,15 @@ async fn chat_tells_of_earlier_pictures_in_words_if_the_api_refuses_them() {
   ];
   let model = Model::start(answers).await;
   let show = |own: usize| Turn {
-    images: vec![picture(); 1 + own],
-    in_words: Some(EarlierPicturesInWords {
-      prompt: "In words.".into(),
-      images: vec![picture(); own],
-    }),
-    ..turn("With pictures.", Desk::with([]), None)
+    parts: vec![
+      told("Look.\n(with picture 1)", vec![picture()]),
+      told("I see.", vec![]),
+      Part {
+        is_earlier: false,
+        ..told("And now?", vec![picture(); own])
+      },
+    ],
+    ..turn("", Desk::with([]), None)
   };
   let api = || kept.api(&model.url).with_sight(true);
   let (steps, end) = finish(api(), show(0)).await;
@@ -1831,8 +1835,18 @@ async fn chat_tells_of_earlier_pictures_in_words_if_the_api_refuses_them() {
     .map(|sent| json!(sent).to_string().matches("data:image").count())
     .collect();
   assert_eq!(pictures, [1, 0, 2, 1, 0]);
-  assert_eq!(sent[1][..], [user("In words.")]);
-  assert_eq!(sent[4][0], user("In words."));
+  let in_words = "Look.\n(with picture 1)\n\n[There was an image here, image/png, but the model's API refused it. It can be \
+                  too large, or one too many. Ask for a smaller one if you need it.]\n\nI see.\n\nAnd now?";
+  assert_eq!(sent[1][..], [user(in_words)]);
+  assert_eq!(sent[4][0], user(in_words));
+}
+
+fn told(text: &str, images: Vec<Image>) -> Part {
+  Part {
+    text: text.into(),
+    images,
+    is_earlier: true,
+  }
 }
 
 #[tokio::test]
@@ -2203,6 +2217,20 @@ async fn chat_says_when_the_conversation_is_too_long() {
     refusal(
       400,
       &error(json!({"code": 400, "metadata": {"error_type": "context_length_exceeded"}})),
+    ),
+    refusal(
+      400,
+      &error(json!(
+        "This model's maximum prompt length is 131072 but the request contains 144310 tokens."
+      )),
+    ),
+    refusal(
+      400,
+      &error(json!({"message": "prompt is too long: 209183 tokens > 200000 maximum"})),
+    ),
+    refusal(
+      400,
+      &error(json!({"message": "The input token count (1196265) exceeds the maximum number of tokens allowed."})),
     ),
     refusal(413, "<html></html>"),
     refusal(200, &deepseek),

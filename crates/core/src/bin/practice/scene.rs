@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
 use simpleharness_core::agent::{Steps, Turn};
-use simpleharness_core::event::{Step, Usage};
+use simpleharness_core::event::{Step, SumsUp, Usage};
 use simpleharness_core::tools::{ToolAnswer, ToolCall, Toolbox};
 use tokio::time::sleep;
 
@@ -155,6 +155,16 @@ impl<'a> Scene<'a> {
     };
     self.steps.send(retry).await;
     sleep(wait).await;
+  }
+
+  pub async fn sum_up(&mut self, time: Duration) {
+    self.tokens = self.window / 10 * 9;
+    self.tell_tokens().await;
+    self.steps.send(Step::SumsUp(SumsUp::Begun)).await;
+    sleep(time).await;
+    self.steps.send(Step::SumsUp(SumsUp::Done)).await;
+    self.used.input += self.tokens;
+    self.tokens = self.window / 5;
   }
 
   async fn tell_tokens(&mut self) {

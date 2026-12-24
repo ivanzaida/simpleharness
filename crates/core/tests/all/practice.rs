@@ -20,7 +20,7 @@ use simpleharness_link::runner::RunnerError;
 use simpleharness_link::server::{Server, ServerPlace, ServerState};
 use simpleharness_link::settings::{AgentKind, Change, NewAccount, ServerForm, Settings, Typed, deepseek};
 use simpleharness_link::task::TaskState;
-use simpleharness_link::turn::{Ended, Failure, FailureKind, HelperNews, Step, ToolAnswer, ToolCall};
+use simpleharness_link::turn::{Ended, Failure, FailureKind, HelperNews, Step, SumsUp, ToolAnswer, ToolCall};
 use simpleharness_link::window::Link;
 use tempfile::TempDir;
 use tokio::task::spawn_blocking;
@@ -39,7 +39,7 @@ use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const WORDS: [&str; 19] = [
+const WORDS: [&str; 20] = [
   "read",
   "edit",
   "command",
@@ -58,6 +58,7 @@ const WORDS: [&str; 19] = [
   "limit",
   "silent",
   "slow",
+  "full",
   "much",
 ];
 
@@ -1167,6 +1168,25 @@ async fn practice_answers_slowly() {
   }
   chatting.screen.done(Ask::Stop(chat)).await;
   assert_eq!(chatting.end().await, Ended::Stopped);
+}
+
+#[tokio::test]
+async fn practice_sums_up_what_is_too_much() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  chatting.say("full").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  let since = chatting.since();
+  let place = |wanted: SumsUp| since.iter().position(|what| *what == What::Step(Step::SumsUp(wanted)));
+  let (begun, done) = (place(SumsUp::Begun).unwrap(), place(SumsUp::Done).unwrap());
+  let holds = |entries: &[What]| {
+    let holds = entries.iter().rev().find_map(|what| match what {
+      What::Step(Step::Context(tokens)) => Some(*tokens),
+      _ => None,
+    });
+    holds.unwrap()
+  };
+  assert!(begun < done && holds(&since) < holds(&since[..begun]) / 2, "{since:?}");
 }
 
 #[tokio::test]
