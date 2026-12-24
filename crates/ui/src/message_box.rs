@@ -105,6 +105,10 @@ impl MessageBox {
   fn is_locked(&self) -> bool {
     self.state == State::OnItsWay
   }
+
+  fn can_attach(&self) -> bool {
+    !matches!(self.state, State::OnItsWay | State::CannotSend)
+  }
 }
 
 fn says_something(text: &str) -> bool {
@@ -278,7 +282,7 @@ impl Whole {
     let attach = message.on(Press::Attach);
     let plus = icon_button("plus", &Words::of(ctx).t("message_box.attach"))
       .id(message.part("attach"))
-      .disabled(message.is_locked())
+      .disabled(!message.can_attach())
       .focuses(&self.field)
       .on_click(move |_| attach())
       .mount(ctx);
@@ -482,6 +486,10 @@ impl Component for Go {
     };
     button.mount(ctx)
   }
+}
+
+pub fn add_account(ctx: &Ctx) -> Button {
+  plain(&Words::of(ctx).t("message_box.add_account")).size(ButtonSize::Sm)
 }
 
 /// What is cut becomes a tooltip only with `.mount(ctx)`.

@@ -1,1 +1,759 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
 
+use lurq::app::events::{ClipboardContent, ClipboardImage};
+use lurq::layout::quad::Quad;
+use lurq::node::color::Color;
+use serde_json::json;
+use simpleharness::chat::attached::Attaching;
+use simpleharness::known::{Attached, OpenChat};
+use simpleharness::place::{Dialog, Page, Pane, Place, Room, Seen};
+use simpleharness_link::changes::Lines;
+use simpleharness_link::chat::{ChatId, Message, Question};
+use simpleharness_link::messages::{Ask, With};
+use simpleharness_link::question::{Choice, ChoiceOption};
+use simpleharness_link::settings::{AgentKind, Theme};
+use simpleharness_link::turn::{Ended, Image};
+use simpleharness_ui::theme::Shade;
+use tempfile::TempDir;
+
+use crate::support::conversation::{Conversation, who};
+use crate::support::scene::{
+  self, CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, Far, OLLAMA, OPENROUTER, PARSER, ROUTES, codex, csv, now,
+};
+use crate::support::screen::Screen;
+use crate::support::stage::{Reach, Stage};
+use crate::support::world::{World, refusal};
+
+const TEXT: &str = "message-text";
+const SEND: &str = "message-send";
+const STOP: &str = "message-stop";
+const TAKE_BACK: &str = "message-take-back";
+const NOTE: &str = "message-note";
+const CHANGES: &str = "changes-line";
+
+const LOST: &str =
+  "The page still ends at 17:20, but the printed timetable has a ferry at 19:05. Where does it get lost?";
+const GONE: &str = "The folder of this project is no longer there: `E:\\code\\ferry-times`. Put it back, or go on in a chat of another project.";
+
+fn opened(stage: &Stage, chat: ChatId) -> Screen<'_> {
+  let mut screen = Screen::on(stage);
+  screen.open(chat);
+  screen.settle();
+  screen
+}
+
+fn new_chat(stage: &Stage) -> Screen<'_> {
+  let mut screen = Screen::on(stage);
+  screen.awaits_id(TEXT);
+  screen.settle();
+  screen
+}
+
+fn shown(screen: &Screen<'_>) -> OpenChat {
+  screen.desk.known.shown().get_untracked()
+}
+
+fn said(stage: &Stage) -> Vec<(ChatId, Message, With)> {
+  stage.asked(|ask| match ask {
+    Ask::Say { chat, message, with } => Some((*chat, message.clone(), with.clone())),
+    _ => None,
+  })
+}
+
+fn is_say(ask: &Ask) -> bool {
+  matches!(ask, Ask::Say { .. })
+}
+
+fn stops(stage: &Stage) -> Vec<ChatId> {
+  stage.asked(|ask| match ask {
+    Ask::Stop(chat) => Some(*chat),
+    _ => None,
+  })
+}
+
+/// The hint is drawn only while the field is empty.
+fn hint(screen: &mut Screen<'_>) -> String {
+  screen.settle();
+  screen.text(TEXT).trim().to_owned()
+}
+
+fn drawn(name: &str) -> PathBuf {
+  let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../designs/pictures");
+  folder.join(name)
+}
+
+fn attached(name: &str, media_type: &str, bytes: Vec<u8>) -> Attached {
+  Attached {
+    image: Image {
+      media_type: media_type.to_owned(),
+      bytes: bytes.into(),
+    },
+    name: Some(name.to_owned()),
+  }
+}
+
+fn both() -> [Attached; 2] {
+  let read = |name| fs::read(drawn(name)).unwrap();
+  [
+    attached("timetable.png", "image/png", read("timetable-page-after.png")),
+    attached("timetable.jpg", "image/jpeg", read("timetable-printed.jpg")),
+  ]
+}
+
+fn has(chat: &OpenChat, text: &str, pictures: impl IntoIterator<Item = Attached>) {
+  chat.draft.text.set(text.to_owned());
+  chat.draft.pictures.set(pictures.into_iter().collect());
+}
+
+fn names(chat: &OpenChat) -> Vec<Option<String>> {
+  let pictures = chat.draft.pictures.get_untracked();
+  pictures.iter().map(|picture| picture.name.clone()).collect()
+}
+
+fn pictures(screen: &Screen<'_>) -> Vec<String> {
+  let ids = screen.ids("message-picture-");
+  ids.into_iter().filter(|id| !id.ends_with("-remove")).collect()
+}
+
+fn pixels() -> ClipboardImage {
+  ClipboardImage::from_rgba(2, 1, vec![255; 8]).unwrap()
+}
+
+fn files(all: &[(&str, &[u8])]) -> (TempDir, Vec<PathBuf>) {
+  let folder = tempfile::tempdir().unwrap();
+  let paths = all.iter().map(|(name, bytes)| {
+    let path = folder.path().join(name);
+    fs::write(&path, bytes).unwrap();
+    path
+  });
+  let paths = paths.collect();
+  (folder, paths)
+}
+
+#[test]
+fn message_box_keeps_the_message_until_it_is_taken_and_sends_it_once() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  assert_eq!(screen.focus().as_deref(), Some(TEXT));
+  assert_eq!(hint(&mut screen), "Ask for a follow-up");
+  screen.key("Enter");
+  screen.click(SEND);
+  screen.write("Fix that");
+  screen.key("Shift+Enter");
+  screen.key("Ctrl+Enter");
+  screen.write("as well.");
+  let held = stage.holds(is_say);
+  screen.key("Enter");
+  screen.settle();
+  assert!(screen.is_there(TAKE_BACK));
+  screen.write(" Now");
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(screen.value(TEXT), "Fix that\nas well.");
+  assert_eq!(screen.said(TEXT, "a11y_readonly").as_deref(), Some("true"));
+
+  held.go();
+  screen.until("the agent works", |screen| {
+    assert!(!screen.is_there(SEND), "between the two it cannot be sent once more");
+    screen.is_there(STOP)
+  });
+  assert_eq!(hint(&mut screen), "Codex is working");
+  let said = said(&stage);
+  let [(chat, message, with)] = &said[..] else {
+    panic!("it was sent {} times", said.len());
+  };
+  assert_eq!(
+    (*chat, &*message.text, &*with.account),
+    (CSV, "Fix that\nas well.", CODEX)
+  );
+}
+
+#[test]
+fn message_box_gives_the_message_back_while_its_pictures_are_prepared() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  has(&shown(&screen), LOST, both());
+  let held = stage.holds(is_say);
+  screen.settle();
+  screen.key("Enter");
+  screen.awaits("Preparing 2 pictures");
+  screen.settle();
+  screen.picture("pictures-being-prepared");
+
+  screen.click(TAKE_BACK);
+  held.go();
+  screen.awaits_id(SEND);
+  screen.settle();
+  assert!(!screen.is_there("refused-close"), "the person wanted it so");
+  assert_eq!(screen.value(TEXT), LOST);
+  assert_eq!(pictures(&screen).len(), 2);
+  for picture in pictures(&screen) {
+    screen.click(&format!("{picture}-remove"));
+    screen.settle();
+  }
+  shown(&screen).draft.text.set(String::new());
+  assert_eq!(hint(&mut screen), "Ask for a follow-up");
+}
+
+#[test]
+fn message_box_says_why_a_message_was_refused_and_sends_it_once_more() {
+  let stage = Stage::drawn();
+  stage.refuses(is_say, GONE);
+  let mut screen = opened(&stage, CSV);
+  screen.write("Do the tests also cover an empty file?");
+  screen.key("Enter");
+  let why = "The folder of this project is no longer there: E:\\code\\ferry-times. Put it back, or go on in a chat of \
+             another project.";
+  screen.awaits(why);
+  screen.settle();
+  screen.picture("refused-in-a-chat");
+  let (notice, message) = (screen.bounds("refused-close"), screen.bounds("message"));
+  assert!(notice.y + notice.height < message.y);
+
+  screen.click("refused-close");
+  screen.settle();
+  assert!(!screen.shows(why));
+  assert_eq!(screen.focus().as_deref(), Some(TEXT));
+  screen.write(" Or one line?");
+  screen.key("Enter");
+  screen.awaits(why);
+  stage.obeys();
+  screen.key("Enter");
+  screen.awaits_id(STOP);
+  assert!(!screen.shows(why));
+  let last = said(&stage).pop().unwrap();
+  assert_eq!(last.1.text, "Do the tests also cover an empty file? Or one line?");
+}
+
+#[test]
+fn message_box_leaves_no_empty_chat_behind_when_the_first_message_is_refused() {
+  let stage = Stage::drawn();
+  stage.refuses(is_say, GONE);
+  let mut screen = new_chat(&stage);
+  let chats = stage.world(|world| world.chats.len());
+  assert_eq!(hint(&mut screen), "Describe a task");
+  screen.write("Read the winter timetable");
+  screen.key("Enter");
+  screen.awaits("is no longer there");
+  screen.settle();
+  assert_eq!(stage.world(|world| world.chats.len()), chats);
+  assert!(screen.shows("What should we work on in ferry-times?"));
+  assert_eq!(screen.value(TEXT), "Read the winter timetable");
+  let (notice, message) = (screen.bounds("refused-close"), screen.bounds("message"));
+  assert!(notice.y + notice.height < message.y);
+
+  stage.obeys();
+  screen.click(TEXT);
+  screen.key("Enter");
+  screen.awaits_id("lines");
+  screen.awaits_id(STOP);
+  assert_eq!(hint(&mut screen), "Claude Code is working");
+  assert_eq!(screen.focus().as_deref(), Some(TEXT));
+  assert_eq!(stage.world(|world| world.chats.len()), chats + 1);
+}
+
+fn where_to() -> Question {
+  let options = [
+    ("CHANGELOG.md", "Every fix since 1.4 is listed there."),
+    ("The release page on GitHub", "The draft for 1.5 has no text yet."),
+    ("Both", "The same two sentences in each."),
+  ];
+  let options = options.map(|(label, description)| ChoiceOption {
+    label: label.to_owned(),
+    description: description.to_owned(),
+  });
+  let choice = Choice {
+    question: "Where should the fix be mentioned?".to_owned(),
+    options: options.into(),
+    several: false,
+  };
+  Question::Choices(vec![choice])
+}
+
+fn release_notes() -> Conversation {
+  let mut chat = csv(Far::Passed);
+  chat.wait(60);
+  chat.said("Put the fix into the release notes as well.");
+  chat.begins(&codex());
+  chat.uses("e1", "read_file", json!({"path": "CHANGELOG.md"}), "1\t# 1.5\n");
+  chat.uses("e2", "read_file", json!({"path": "README.md"}), "1\tferries\n");
+  let search = json!({"pattern": "1.5", "path": "."});
+  chat.uses("e3", "search", search, "README.md\n12:1.5\n");
+  chat.wait(8);
+  chat.text("There are two places for that.");
+  chat.calls("q", "ask_user", json!({"questions": []}));
+  chat.asks(who("Codex"), where_to());
+  chat.ends_at(now());
+  chat
+}
+
+#[test]
+fn message_box_says_who_is_at_work_and_stops_them() {
+  let of = [
+    (
+      csv(Far::Delegated),
+      "Claude Code is working",
+      "message-box-agent-working",
+    ),
+    (
+      csv(Far::Asked),
+      "Codex waits for your answer",
+      "message-box-approval-needed",
+    ),
+    (release_notes(), "Answer the question above", "message-box-question"),
+  ];
+  for (chat, says, name) in of {
+    let stage = Stage::with(scene::world_with(chat));
+    let mut screen = opened(&stage, CSV);
+    shown(&screen).chosen.set(Some(With {
+      account: DEEPSEEK.to_owned(),
+      model: None,
+      effort: None,
+    }));
+    assert_eq!(hint(&mut screen), says, "whoever is chosen for the next message");
+    screen.leave();
+    screen.picture(name);
+    screen.click(TEXT);
+    screen.write("Then");
+    screen.key("Enter");
+    screen.write(" the rest");
+    screen.settle();
+    assert_eq!((screen.value(TEXT), said(&stage)), ("Then the rest".to_owned(), vec![]));
+    screen.click(STOP);
+    screen.awaits_id(SEND);
+    assert_eq!(stops(&stage), [CSV]);
+    assert_eq!(screen.value(TEXT), "Then the rest");
+  }
+}
+
+#[test]
+fn message_box_takes_pictures_however_they_come() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  let chat = shown(&screen);
+  let (_folder, dropped) = files(&[
+    ("a.GIF", b"GIF89a"),
+    ("notes.txt", b"ferries"),
+    ("b.webp", b"RIFF"),
+    ("c.JPEG", b"\xff\xd8\xff"),
+  ]);
+  stage.picks_pictures([drawn("timetable-page-after.png")]);
+  screen.click("message-attach");
+  screen.until("the chosen one is there", |screen| pictures(screen).len() == 1);
+  screen.paste(ClipboardContent::image(pixels()));
+  screen.until("the pasted one is there", |screen| pictures(screen).len() == 2);
+  assert!(screen.drop_files("message", dropped));
+  screen.until("the dropped ones are there", |screen| pictures(screen).len() == 5);
+  screen.awaits("notes.txt was left out. Only pictures can be sent: PNG, JPEG, GIF and WebP.");
+
+  let all = chat.draft.pictures.get_untracked();
+  let kinds = all.iter().map(|picture| &*picture.image.media_type);
+  let expected = ["image/png", "image/png", "image/gif", "image/webp", "image/jpeg"];
+  assert_eq!(kinds.collect::<Vec<_>>(), expected);
+  assert!(all[1].image.bytes.starts_with(b"\x89PNG"));
+  let ids = pictures(&screen);
+  let labels = ids.iter().map(|id| screen.label(id)).collect::<Vec<_>>();
+  let expected = [
+    "1 of 5 · timetable-page-after.png",
+    "2 of 5",
+    "3 of 5 · a.GIF",
+    "4 of 5 · b.webp",
+    "5 of 5 · c.JPEG",
+  ];
+  assert_eq!(labels, expected);
+}
+
+#[test]
+fn message_box_names_what_it_leaves_out_until_that_is_closed() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  let path = |name: &str| PathBuf::from("E:/nowhere").join(name);
+  screen.drop_files("message", [path("timetable.pdf")]);
+  screen.awaits("timetable.pdf was left out. Only pictures can be sent: PNG, JPEG, GIF and WebP.");
+  screen.drop_files("message", [drawn("timetable-printed.jpg")]);
+  screen.until("the picture is there", |screen| pictures(screen).len() == 1);
+  assert!(screen.shows("timetable.pdf was left out."));
+
+  screen.drop_files("message", [path("a.txt"), drawn(""), path("c.png")]);
+  screen.awaits("a.txt, pictures, c.png were left out. Only");
+  screen.drop_files("message", ["a.txt", "b.txt", "c.txt", "d.txt"].map(path));
+  screen.awaits("a.txt, b.txt, c.txt and 1 other were left out. Only");
+  screen.drop_files("message", (0..1203).map(|at| path(&format!("{at}.txt"))));
+  screen.awaits("0.txt, 1.txt, 2.txt and 1,200 others were left out. Only");
+
+  let strange = format!("{}\u{202e}gnp.exe", "very".repeat(50));
+  screen.drop_files("message", [path(&strange)]);
+  screen.awaits("veryvery");
+  screen.settle();
+  assert!(!screen.shows("\u{202e}"), "it would turn the name around");
+  assert_eq!(screen.sticks_out_of("page"), [] as [&str; 0]);
+
+  shown(&screen).refused.set(Some(refusal("The disk is full.")));
+  screen.awaits("The disk is full.");
+  screen.click("left-out-close");
+  screen.settle();
+  assert!(!screen.shows("left out"));
+  assert!(screen.shows("The disk is full."));
+  assert_eq!(screen.focus().as_deref(), Some(TEXT));
+  assert_eq!(pictures(&screen).len(), 1);
+}
+
+#[test]
+fn message_box_opens_a_picture_and_takes_one_away() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  let chat = shown(&screen);
+  has(&chat, LOST, both());
+  screen.settle();
+  screen.picture("pictures-attached");
+  let ids = pictures(&screen);
+  screen.hover(&ids[1]);
+  screen.wait(Duration::from_secs(1));
+  assert!(screen.shows("2 of 2 · timetable.jpg"));
+
+  screen.click(&ids[1]);
+  screen.settle();
+  let open = screen.desk.dialogs.all().get_untracked();
+  let Some(Dialog::Picture { pictures: seen, at: 1 }) = open.last().map(|open| open.dialog()) else {
+    panic!("the second one is not open");
+  };
+  let all = chat.draft.pictures.get_untracked();
+  let expected: Arc<[Seen]> = all.iter().cloned().map(Seen::Attached).collect();
+  assert_eq!(*seen, expected);
+  screen.key("Esc");
+  screen.settle();
+
+  screen.click(&format!("{}-remove", ids[0]));
+  screen.settle();
+  assert_eq!(names(&chat), [Some("timetable.jpg".to_owned())]);
+  assert_eq!(pictures(&screen), [ids[1].clone()], "it is still the same one");
+  assert_eq!(screen.label(&ids[1]), "1 of 1 · timetable.jpg");
+}
+
+#[track_caller]
+fn edge(screen: &mut Screen<'_>, id: &str) -> Color {
+  let place = screen.bounds(id);
+  let quads = screen.painted();
+  let is_there = |quad: &&Quad| (quad.x, quad.y, quad.width) == (place.x, place.y, place.width);
+  let edge = quads
+    .iter()
+    .filter(is_there)
+    .find_map(|quad| Some(quad.border?.top?.color));
+  edge.expect("each picture has an edge")
+}
+
+#[test]
+fn message_box_marks_the_picture_that_was_refused() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  let [page, _] = both();
+  let broken = attached("timetable.jpg", "image/jpeg", b"this is no picture".to_vec());
+  has(&shown(&screen), LOST, [page, broken]);
+  screen.settle();
+  let ids = pictures(&screen);
+  let orange = Shade::Attention.value(Theme::Dark);
+  assert_ne!(edge(&mut screen, &ids[1]), orange);
+  screen.key("Enter");
+  let why = "Picture 2 of 2 cannot be sent: it is broken, or neither PNG, JPEG, GIF nor WebP.";
+  screen.awaits(why);
+  screen.settle();
+  screen.picture("picture-refused");
+  let is_orange = |screen: &mut Screen<'_>, id: &str| edge(screen, id) == orange;
+  assert!(!is_orange(&mut screen, &ids[0]) && is_orange(&mut screen, &ids[1]));
+  screen.click("refused-close");
+  screen.settle();
+  assert!(!screen.shows(why));
+  assert!(is_orange(&mut screen, &ids[1]), "it is still the one to take away");
+
+  screen.click(&format!("{}-remove", ids[1]));
+  screen.settle();
+  screen.click(TEXT);
+  screen.key("Enter");
+  screen.awaits_id(STOP);
+  assert_eq!(said(&stage).pop().unwrap().1.images.len(), 1);
+}
+
+#[test]
+fn message_box_keeps_the_pictures_that_come_too_late_for_a_message() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  let chat = shown(&screen);
+  let held = stage.holds(is_say);
+  screen.write("Look");
+  screen.key("Enter");
+  let attaching = Attaching {
+    desk: screen.desk.clone(),
+    chat: chat.clone(),
+  };
+  attaching.files(vec![drawn("timetable-printed.jpg")]);
+  screen.wait(Duration::from_secs(1));
+  assert_eq!(names(&chat), [], "it would be lost with the taken message");
+  held.go();
+  screen.until("the picture is there", |screen| pictures(screen).len() == 1);
+  let (_, message, _) = said(&stage).remove(0);
+  assert_eq!((&*message.text, message.images.len()), ("Look", 0));
+}
+
+#[test]
+fn message_box_says_that_a_model_sees_no_pictures_only_where_that_is_known() {
+  let mut world = scene::world();
+  for account in &mut world.settings.accounts {
+    if account.id == OPENROUTER
+      && let AgentKind::Api { images, .. } = &mut account.agent
+    {
+      *images = true;
+    }
+  }
+  let stage = Stage::with(world);
+  let mut screen = opened(&stage, CSV);
+  let chat = shown(&screen);
+  let sees_none = "This model can’t see pictures";
+  let of = [
+    (CODEX, None, false),
+    (CLAUDE, None, false),
+    (OLLAMA, None, true),
+    (OPENROUTER, None, false),
+    (DEEPSEEK, None, false),
+    (DEEPSEEK, Some("deepseek-v4-pro"), true),
+    (DEEPSEEK, Some("deepseek-flash"), false),
+  ];
+  for (account, model, is_known) in of {
+    has(&chat, "What is wrong on this page?", [scene::attached()]);
+    chat.chosen.set(Some(With {
+      account: account.to_owned(),
+      model: model.map(str::to_owned),
+      effort: None,
+    }));
+    screen.settle();
+    assert_eq!(screen.is_there(NOTE), is_known, "{account} {model:?}");
+    assert_eq!(screen.shows(sees_none), is_known, "{account} {model:?}");
+    has(&chat, "", []);
+    screen.settle();
+    assert!(!screen.is_there(NOTE), "there is none to see");
+  }
+}
+
+#[test]
+fn message_box_keeps_what_was_not_sent() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  screen.write("Later: the night bus");
+  has(&shown(&screen), "Later: the night bus", [scene::attached()]);
+  screen.open(ROUTES);
+  screen.settle();
+  assert_eq!((screen.value(TEXT), pictures(&screen).len()), (String::new(), 0));
+  screen.click(TEXT);
+  screen.write("Is it faster now?");
+  screen.open(CSV);
+  screen.settle();
+  assert_eq!(
+    (screen.value(TEXT), pictures(&screen).len()),
+    ("Later: the night bus".to_owned(), 1)
+  );
+  screen.wait(Duration::from_secs(1));
+  drop(screen);
+
+  let mut screen = opened(&stage, ROUTES);
+  assert_eq!(screen.value(TEXT), "Is it faster now?");
+  screen.open(CSV);
+  screen.settle();
+  assert_eq!(screen.value(TEXT), "Later: the night bus");
+}
+
+#[test]
+fn message_box_has_the_line_of_the_changes_while_nothing_else_shows_them() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  let side = screen.desk.side.clone();
+  assert!(!screen.is_there(CHANGES), "the details say it");
+  side.details().set(false);
+  screen.settle();
+  let files = shown(&screen).files.get_untracked();
+  let lines = files.iter().filter_map(|file| file.lines);
+  let (added, removed) = lines.fold(
+    (0, 0),
+    |(added, removed),
+     Lines {
+       added: more,
+       removed: less,
+     }| { (added + more, removed + less) },
+  );
+  assert_eq!((files.len(), added, removed), (2, 23, 1));
+  let says = screen.text(CHANGES);
+  assert!(
+    ["2 files changed", "+23", "−1"].iter().all(|part| says.contains(part)),
+    "{says}"
+  );
+  let (line, message) = (screen.bounds(CHANGES), screen.bounds("message"));
+  assert_eq!((line.height, line.y + line.height + 8.0), (20.0, message.y));
+
+  let proposed = Pane::Proposed { question: 7 };
+  side.open(proposed.clone());
+  screen.settle();
+  assert!(!screen.is_there(CHANGES), "that is the same pane");
+  side.close(&proposed);
+  screen.settle();
+  assert!(screen.is_there(CHANGES));
+
+  side.details().set(true);
+  screen.settle();
+  assert!(!screen.is_there(CHANGES));
+  side.room().set(Room {
+    details: false,
+    ..Room::default()
+  });
+  screen.settle();
+  assert!(screen.is_there(CHANGES), "there is no room for the details");
+  side.room().set(Room::default());
+  let file = Pane::File {
+    path: "src/import/csv.rs".to_owned(),
+  };
+  side.open(file);
+  screen.settle();
+  assert!(screen.is_there(CHANGES), "a pane has their place");
+  screen.picture("file-open");
+
+  screen.click(CHANGES);
+  screen.settle();
+  assert!(side.shows(&Pane::Changes { file: None }));
+  assert!(!screen.is_there(CHANGES));
+  assert_eq!(screen.focus().as_deref(), Some(TEXT));
+}
+
+#[test]
+fn message_box_of_a_new_chat_stands_in_the_middle() {
+  let stage = Stage::drawn();
+  let mut screen = new_chat(&stage);
+  let (page, message) = (screen.bounds("page"), screen.bounds("message"));
+  assert_eq!(message.width, 680.0);
+  let middle = |x: f32, width: f32| x + width / 2.0;
+  assert_eq!(middle(message.x, message.width), middle(page.x, page.width));
+  assert!(screen.shows("What should we work on in ferry-times?"));
+  assert!(!screen.is_there(CHANGES));
+  screen.picture("new-chat");
+
+  stage.reach(Reach::Waits);
+  stage.crash();
+  screen.until("the runner has gone", |screen| !screen.desk.known.is_there());
+  screen.wait(Duration::from_secs(1));
+  assert!(screen.shows("Starting it again"));
+  screen.click(TEXT);
+  screen.write("Read the winter timetable");
+  screen.key("Enter");
+  screen.click(SEND);
+  screen.settle();
+  assert_eq!(
+    (screen.value(TEXT), said(&stage)),
+    ("Read the winter timetable".to_owned(), vec![])
+  );
+  stage.reach(Reach::Works);
+  screen.until("the runner is there", |screen| screen.desk.known.is_there());
+  screen.settle();
+  screen.key("Enter");
+  screen.awaits_id(STOP);
+}
+
+#[test]
+fn message_box_of_a_new_chat_gives_way_in_the_least_window() {
+  let stage = Stage::drawn();
+  let mut screen = new_chat(&stage);
+  let many = (0..30).map(|_| scene::attached());
+  has(&shown(&screen), &"One more line\n".repeat(30), many);
+  shown(&screen).refused.set(Some(refusal(GONE)));
+  screen.resize(720, 480);
+  screen.settle();
+  let (page, send) = (screen.bounds("page"), screen.bounds(SEND));
+  assert!(send.y + send.height < page.y + page.height, "{send:?} in {page:?}");
+  assert!(screen.bounds("refused-close").y > page.y);
+}
+
+#[test]
+fn message_box_cannot_send_while_the_runner_starts_again() {
+  let stage = Stage::with(scene::world_with(csv(Far::Runs)));
+  let mut screen = opened(&stage, CSV);
+  assert_eq!(hint(&mut screen), "Codex is working");
+  stage.reach(Reach::Waits);
+  stage.crash();
+  screen.until("the runner has gone", |screen| !screen.desk.known.is_there());
+  screen.wait(Duration::from_secs(1));
+  assert_eq!(hint(&mut screen), "Ask for a follow-up");
+  assert!(!screen.is_there(STOP), "nobody works any more");
+  screen.leave();
+  screen.picture("message-box-runner-starting-again");
+
+  screen.click(TEXT);
+  screen.write("Go on");
+  screen.key("Enter");
+  screen.click(SEND);
+  screen.settle();
+  assert_eq!((screen.value(TEXT), said(&stage)), ("Go on".to_owned(), vec![]));
+}
+
+#[test]
+fn message_box_leads_to_the_settings_without_any_account() {
+  let mut world = scene::world();
+  world.settings.accounts.clear();
+  world.settings.general.start_with = None;
+  let stage = Stage::with(world);
+  let mut screen = opened(&stage, CSV);
+  assert_eq!(screen.text("message-add-account"), "Add an account");
+  screen.click(TEXT);
+  screen.write("Anybody there?");
+  screen.key("Enter");
+  screen.click(SEND);
+  screen.settle();
+  assert_eq!(
+    (screen.value(TEXT), said(&stage)),
+    ("Anybody there?".to_owned(), vec![])
+  );
+  screen.click("message-add-account");
+  screen.settle();
+  let place = screen.desk.places.now().get_untracked();
+  assert_eq!(place, Place::Settings(Page::Agents));
+}
+
+#[test]
+fn message_box_can_stop_an_agent_whose_account_is_gone() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, PARSER);
+  stage.change(|world: &mut World| world.settings.accounts.clear());
+  screen.awaits_id("message-add-account");
+  screen.click(STOP);
+  screen.awaits_id(SEND);
+  assert_eq!(stops(&stage), [PARSER]);
+}
+
+#[test]
+fn message_box_renders_alone_while_one_writes() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  screen.write("a");
+  screen.settle();
+  let renders = screen.renders(|screen| screen.write("b"));
+  assert_eq!(renders, [].into(), "{renders:?}");
+}
+
+#[test]
+fn message_box_stands_still_while_an_agent_writes() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, PARSER);
+  let renders = screen.renders(|screen| {
+    screen
+      .stage
+      .chat(PARSER, |chat| chat.text("The summer timetable is a table."))
+  });
+  assert!(!renders.contains_key("MessageBox"), "{renders:?}");
+}
+
+#[test]
+fn message_box_asks_for_a_follow_up_once_the_turn_is_over() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, PARSER);
+  stage.chat(PARSER, |chat| chat.ends(Ended::Done));
+  screen.awaits_id(SEND);
+  assert_eq!(hint(&mut screen), "Ask for a follow-up");
+  assert_eq!(shown(&screen).project.get_untracked().as_deref(), Some(FERRY_TIMES));
+}
