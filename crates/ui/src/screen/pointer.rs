@@ -12,7 +12,7 @@ use super::Screen;
 
 const ACROSS: [f32; 3] = [0.5, 0.05, 0.95];
 
-/// Whatever hears a click, also if it only keeps the click from what is around it.
+/// Also one that hears a click only to keep it from what is around it.
 #[derive(Clone, Debug)]
 pub struct Control {
   pub role: String,
@@ -58,7 +58,7 @@ impl Screen {
     controls
   }
 
-  /// At several places of it. One that belongs to another control in it, is cut off or lies under something is left out.
+  /// Without the places that belong to another control in it, are cut off or lie under something.
   pub fn points_at(&mut self, control: &Control) -> Vec<Pointed> {
     let Some(whole) = self.part(control.element).map(|element| element.bounds()) else {
       return Vec::new();

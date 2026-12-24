@@ -285,7 +285,7 @@ fn leads_to(text: &ElementRef, symbol: Row) -> Row {
     .cursor(CursorIcon::Default)
     .focuses(text)
     // Or the text would lose the focus until the button is let go.
-    .on_mouse_down(|event: MouseEvent| event.prevent_default())
+    .focusable(false)
 }
 
 fn locked(view: PasswordInputView) -> Element {
