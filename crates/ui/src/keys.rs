@@ -129,8 +129,7 @@ impl Keys {
   }
 
   /// lurq closes a menu only for a left press beside it. One in a menu or a dialog is heard there alone, so each of them asks for
-  /// this as well. Of a press of another button on a control that is off lurq tells nobody, and the menu stays open. The wheel
-  /// is pressed to scroll and closes nothing.
+  /// this as well. Of a press of another button on a control that is off lurq tells nobody, and the menu stays open.
   pub(crate) fn pressed(&self, event: &MouseEvent, but: &[SignalId]) {
     match event.button {
       MouseButton::Left => self.0.presses.pointer_goes_down(event),

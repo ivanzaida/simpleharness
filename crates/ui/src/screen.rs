@@ -507,8 +507,6 @@ impl Screen {
     self.turn();
   }
 
-  /// The wheel stays down until `release_wheel`, and each frame scrolls meanwhile, if the pointer is far enough from where it
-  /// was pressed.
   #[track_caller]
   pub fn press_wheel(&mut self, id: &str) {
     let (x, y) = self.bounds(id).center();
@@ -539,7 +537,6 @@ impl Screen {
     self.turn();
   }
 
-  /// Scrolls for half a second.
   #[track_caller]
   pub fn drag_wheel(&mut self, id: &str, (right, down): (f32, f32)) {
     self.press_wheel(id);
