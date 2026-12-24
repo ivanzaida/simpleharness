@@ -5,7 +5,6 @@ pub const MOST: usize = 8;
 #[derive(Debug)]
 pub struct Listed {
   path: Box<str>,
-  /// In small letters, with `/` between the names and behind that of a folder.
   folded: Box<str>,
   name: usize,
   is_folder: bool,
@@ -72,16 +71,16 @@ enum Fits {
   PathHasInOrder,
 }
 
-/// The project's own list is the first of `lists`. Of what fits alike it comes first, and then the shorter name.
-pub fn find(lists: &[&[Listed]], letters: &str) -> Vec<Named> {
+pub fn find(own_and_trusted: &[&[Listed]], letters: &str) -> Vec<Named> {
   let letters = folded(letters);
   let letters = letters.strip_prefix("./").unwrap_or(&letters);
   let mut best = Best::new();
-  for (at, list) in lists.iter().enumerate() {
+  for (at, list) in own_and_trusted.iter().enumerate() {
+    let is_trusted = at > 0;
     for listed in *list {
       if let Some(fits) = fits(listed, letters) {
         let length = listed.folded.len();
-        best.add((fits, at > 0, length - listed.name, length, &*listed.path), listed);
+        best.add((fits, is_trusted, length - listed.name, length, &*listed.path), listed);
       }
     }
   }
@@ -120,13 +119,15 @@ fn has_in_order(text: &str, letters: &str) -> bool {
   at == wanted.len() && (letters.is_ascii() || letters.chars().all(|letter| text.any(|other| other == letter)))
 }
 
-/// While the lists are not `whole`, what they do not have yet is taken from `changed` all the same.
-pub fn at_first(lists: &[&[Listed]], changed: &[String], whole: bool) -> Vec<Named> {
+pub fn at_first(own_and_trusted: &[&[Listed]], changed: &[String], all_were_read: bool) -> Vec<Named> {
   let is_listed = |path: &String| {
-    let mut all = lists.iter().flat_map(|list| *list);
+    let mut all = own_and_trusted.iter().flat_map(|list| *list);
     all.any(|listed| *listed.path == **path)
   };
-  let changed = changed.iter().take(MOST).filter(|path| !whole || is_listed(path));
+  let changed = changed
+    .iter()
+    .take(MOST)
+    .filter(|path| !all_were_read || is_listed(path));
   let mut first: Vec<Named> = Vec::new();
   for path in changed {
     first.push(Named {
@@ -135,7 +136,8 @@ pub fn at_first(lists: &[&[Listed]], changed: &[String], whole: bool) -> Vec<Nam
     });
   }
   let mut top = Best::new();
-  for listed in lists.first().copied().unwrap_or_default() {
+  let own = own_and_trusted.first().copied().unwrap_or_default();
+  for listed in own {
     let is_there = || first.iter().any(|named| *named.path == *listed.path);
     if listed.name == 0 && !is_there() {
       let is_hidden = listed.path.starts_with('.');
@@ -151,7 +153,6 @@ pub fn at_first(lists: &[&[Listed]], changed: &[String], whole: bool) -> Vec<Nam
 mod tests {
   use super::*;
 
-  /// A folder ends with `/`.
   fn list(paths: &[&str]) -> Vec<Listed> {
     let listed = paths.iter().map(|path| match path.strip_suffix(['/', '\\']) {
       Some(folder) => Listed::new(folder.into(), true),
@@ -276,9 +277,9 @@ mod tests {
     let own = list(&[&OWN[..], &[".gitignore", ".github/", "docs/", "a.txt"]].concat());
     let trusted = list(&TRUSTED);
     let lists: [&[Listed]; 2] = [&own, &trusted];
-    let first = |changed: &[&str], whole| {
+    let first = |changed: &[&str], all_were_read| {
       let changed: Vec<String> = changed.iter().map(|path| (*path).to_owned()).collect();
-      shown(at_first(&lists, &changed, whole))
+      shown(at_first(&lists, &changed, all_were_read))
     };
     let top = ["docs/", "src/", "tests/", "a.txt", "Cargo.toml", "README.md"];
     assert_eq!(first(&[], true), [&top[..], &[".github/", ".gitignore"]].concat());

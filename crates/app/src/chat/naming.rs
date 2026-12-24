@@ -75,13 +75,13 @@ struct Asks {
 
 impl Asks {
   async fn until_all_is_read(self, begins: bool) {
-    let (mut again, mut pause) = (begins, FIRST_PAUSE);
+    let (mut reads_again, mut pause) = (begins, FIRST_PAUSE);
     loop {
       let ask = Ask::Find {
         project: self.project.clone(),
         letters: self.letters.to_string(),
         changed: self.changed.clone(),
-        again,
+        reads_again,
       };
       let Ok(Reply::Found(found)) = self.desk.known.ask(ask).await else {
         return self.is_answered(None);
@@ -96,7 +96,7 @@ impl Asks {
         return;
       }
       self.desk.clock.after(pause).await;
-      (again, pause) = (false, (pause * 2).min(LONGEST_PAUSE));
+      (reads_again, pause) = (false, (pause * 2).min(LONGEST_PAUSE));
     }
   }
 

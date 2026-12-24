@@ -37,9 +37,7 @@ pub struct Named {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Found {
-  /// The best match first.
   pub files: Vec<Named>,
-  /// Asked again, the answer can be another one.
   pub is_reading: bool,
 }
 

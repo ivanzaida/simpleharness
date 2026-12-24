@@ -59,14 +59,13 @@ pub enum Ask {
     path: String,
   },
 
-  /// Files and folders of the project and of its trusted folders. Answered from what was read so far.
   Find {
     project: String,
     /// Without any, `changed` comes first and then what lies at the top of the project.
     letters: String,
     changed: Vec<String>,
-    /// What was read some seconds ago is then read again, and the answer comes all the same.
-    again: bool,
+    /// The answer does not wait for that.
+    reads_again: bool,
   },
 
   /// Takes the place of all that was there.

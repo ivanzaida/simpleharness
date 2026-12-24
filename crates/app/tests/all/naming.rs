@@ -25,7 +25,6 @@ const DRAWN: [&str; 6] = [
   r"E:\shared\customers\northwind-ferries\timetables\winter-2026\checked-by-hand\winter-2026.csv",
 ];
 
-/// Folders end with a slash.
 fn named(files: &[&str]) -> Vec<Named> {
   let named = files.iter().map(|path| Named {
     path: path.trim_end_matches('/').to_owned(),
@@ -36,7 +35,7 @@ fn named(files: &[&str]) -> Vec<Named> {
 
 fn finds(stage: &Stage, letters: &str, files: &[&str], is_reading: bool) {
   let files = named(files);
-  stage.change(|world| world.found.insert(letters.to_owned(), Found { files, is_reading }));
+  stage.change(|world| world.found_for.insert(letters.to_owned(), Found { files, is_reading }));
 }
 
 pub fn finds_what_is_drawn(stage: &Stage) {
@@ -60,11 +59,11 @@ fn asked(stage: &Stage) -> Vec<(String, bool)> {
     Ask::Find {
       project,
       letters,
-      again,
+      reads_again,
       ..
     } => {
       assert_eq!(project, FERRY_TIMES);
-      Some((letters.clone(), *again))
+      Some((letters.clone(), *reads_again))
     }
     _ => None,
   });
@@ -76,8 +75,8 @@ fn is_find(letters: &'static str) -> impl Fn(&Ask) -> bool + Send + Sync + 'stat
   move |ask| matches!(ask, Ask::Find { letters: asked, .. } if asked == letters)
 }
 
-fn asks(letters: &str, again: bool) -> (String, bool) {
-  (letters.to_owned(), again)
+fn asks(letters: &str, reads_again: bool) -> (String, bool) {
+  (letters.to_owned(), reads_again)
 }
 
 fn said(stage: &Stage) -> Vec<Message> {
@@ -154,6 +153,30 @@ fn naming_asks_on_while_the_runner_reads() {
   stage.forget_asked();
   screen.wait(Duration::from_secs(60));
   assert_eq!(asked(&stage), [], "nobody looks any more");
+}
+
+#[test]
+fn naming_ends_once_something_else_is_opened() {
+  type Opens = fn(&mut Screen<'_>);
+  let opens: [(&str, Opens); 2] = [
+    ("agent-menu", |screen| screen.click("agent")),
+    ("search-chats", |screen| screen.key("Ctrl+K")),
+  ];
+  for (opened_id, open) in opens {
+    let stage = Stage::drawn();
+    finds(&stage, "csv", &[], true);
+    let mut screen = opened(&stage);
+    screen.write("@csv");
+    screen.settle();
+    open(&mut screen);
+    screen.awaits_id(opened_id);
+    stage.forget_asked();
+    finds_what_is_drawn(&stage);
+    screen.wait(Duration::from_secs(60));
+    screen.settle();
+    assert_eq!(asked(&stage), [], "{opened_id}");
+    assert!(screen.is_there(opened_id) && !screen.is_there(MENU), "{opened_id}");
+  }
 }
 
 #[test]
