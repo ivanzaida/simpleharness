@@ -412,8 +412,8 @@ What the screens share:
   - The menu of the account at the top says the same of each account as the one under the message box. No model is chosen there yet,
     so only the limits of the whole account count.
   - One model is ticked, and the effort is that of this model. A click on a model or an effort takes it and closes the menu. Another
-    account at the top only shows its models until then. The efforts we know are written Low, Medium, High, Extra high and Max, all
-    others as they are.
+    account at the top only shows its models until then. The efforts we know are written Low, Medium, High, Extra high, Max and
+    Persistent, all others as they are.
   - An API that lists no models has a field for the name in place of the search. Below it stand what you type, the model its chats
     start with, and those you typed before. What you type has the tick at once, so its effort can be given too before Enter or a
     click takes both. If the models of an API you added name no efforts, you type the effort as well, or leave it.
