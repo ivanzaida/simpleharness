@@ -58,6 +58,7 @@ fn runner_takes_nothing_of_a_message_with_a_broken_picture() {
     is_a_sentence(&refusal);
     assert!(
       refusal
+        .told
         .sentence
         .starts_with("Picture 2 of 2 cannot be sent: it is broken, or neither PNG"),
       "{refusal:?}"
@@ -87,7 +88,7 @@ fn runner_takes_a_message_that_nobody_can_see_only_with_a_picture() {
       let refusal = screen.refused(say(chat, &account, text)).await;
       is_a_sentence(&refusal);
       assert!(
-        refusal.sentence.starts_with("There is nothing in this message."),
+        refusal.told.sentence.starts_with("There is nothing in this message."),
         "{refusal:?}"
       );
     }
@@ -158,7 +159,7 @@ fn runner_does_everything_else_while_it_looks_at_pictures() {
     screen.done(Ask::Stop(chat)).await;
     let refusal = looks.reply().await.unwrap_err();
     is_a_sentence(&refusal);
-    assert!(refusal.sentence.contains("was stopped before"), "{refusal:?}");
+    assert!(refusal.told.sentence.contains("was stopped before"), "{refusal:?}");
     assert_eq!(screen.open[&chat].entries, []);
 
     let looks = shows(chat, &account, "Look.", many());
@@ -185,7 +186,7 @@ fn runner_takes_no_message_before_one_whose_pictures_it_looks_at() {
     let first = asks(&screen, shows(chat, &account, "Look.", vec![blank(3000, 3000)]));
     until(|| near.work.works()).await;
     let second = screen.refused(say(chat, &account, "And?")).await;
-    assert!(second.sentence.contains("still working"), "{second:?}");
+    assert!(second.told.sentence.contains("still working"), "{second:?}");
     assert_eq!(first.reply().await, Ok(Reply::Done));
     go.cancel();
     screen.until_ended(chat, 1).await;

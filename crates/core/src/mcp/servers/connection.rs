@@ -12,6 +12,8 @@ use rmcp::service::{
 };
 use rmcp::transport::streamable_http_client::StreamableHttpError;
 use rmcp::transport::{DynamicTransportError, Transport};
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use tokio::sync::{Notify, SetOnce};
 use tokio::time::{sleep, timeout};
 use tokio_util::task::AbortOnDropHandle;
@@ -19,7 +21,7 @@ use tokio_util::task::AbortOnDropHandle;
 use super::message::Missing;
 use super::program::{self, Guard, Launch};
 use super::tool;
-use super::values::{self, Hidden};
+use super::values::{self, Hidden, Kind};
 use super::web::{self, Fault, Refusal, Tokens};
 use crate::keys::Keys;
 use crate::mcp::{Server, ServerPlace, SignIn};
@@ -30,11 +32,11 @@ const LONGEST_GOODBYE: Duration = Duration::from_secs(8);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Trouble {
-  Passing(String),
+  Passing(Told),
   /// Unlike with `Passing` the server is there, and what it does already goes on.
-  Busy(String),
+  Busy(Told),
   /// The server is not tried again until somebody asks for it, so this is not for what may pass.
-  Lasting(String),
+  Lasting(Told),
   NeedsSignIn {
     challenge: Option<String>,
   },
@@ -174,9 +176,9 @@ async fn greet(
       return Ok((connection, tools));
     }
     Ok(Err(error)) => error,
-    Err(_) => Unwelcome::Trouble(Trouble::Passing(format!(
-      "The server did not answer within {}.",
-      spoken(means.limit)
+    Err(_) => Unwelcome::Trouble(Trouble::Passing(told!(
+      "server.no_answer",
+      count = means.limit.as_secs()
     ))),
   };
   // Nothing holds the pipe any more, so the program ends or is ended.
@@ -189,7 +191,7 @@ async fn greet(
   Err(match trouble {
     Unwelcome::Trouble(trouble) => Broken { trouble, output }.into(),
     Unwelcome::Gone => {
-      let broke_off = || Trouble::Passing("The server broke off the connection.".into());
+      let broke_off = || Trouble::Passing(told!("server.broke_off"));
       let trouble = ended.or(last).unwrap_or_else(broke_off);
       Broken { trouble, output }.into()
     }
@@ -208,12 +210,12 @@ enum Begun {
   Web(rmcp::transport::StreamableHttpClientTransport<web::Web>, web::Last),
 }
 
-async fn prepare(server: &Arc<Server>, means: &Means, changed: Arc<Notify>) -> Result<Begun, String> {
+async fn prepare(server: &Arc<Server>, means: &Means, changed: Arc<Notify>) -> Result<Begun, Told> {
   let (server, keys, hidden) = (server.clone(), means.keys.clone(), means.hidden.clone());
   let tokens = means.sign_in.clone().map(|sign_in| sign_in as Arc<dyn Tokens>);
   let prepare = move || match &server.place {
     ServerPlace::Web { url, headers, .. } => {
-      let headers = values::fill("header", headers, &*keys, &hidden)?;
+      let headers = values::fill(Kind::Header, headers, &*keys, &hidden)?;
       web::transport(url, headers, tokens, hidden, changed).map(|(web, last)| Begun::Web(web, last))
     }
     ServerPlace::Program {
@@ -226,7 +228,7 @@ async fn prepare(server: &Arc<Server>, means: &Means, changed: Arc<Notify>) -> R
         command,
         arguments,
         folder: folder.as_deref(),
-        environment: values::fill("variable", environment, &*keys, &hidden)?,
+        environment: values::fill(Kind::Variable, environment, &*keys, &hidden)?,
       };
       program::start(launch, hidden).map(|(pipe, guard)| Begun::Program(pipe, guard))
     }
@@ -234,13 +236,13 @@ async fn prepare(server: &Arc<Server>, means: &Means, changed: Arc<Notify>) -> R
   // Were this dropped halfway, the program would be dropped with it, and end.
   tokio::task::spawn_blocking(prepare)
     .await
-    .unwrap_or_else(|_| Err("The connection could not be prepared.".into()))
+    .unwrap_or_else(|_| Err(told!("server.not_prepared")))
 }
 
 enum Unwelcome {
   Trouble(Trouble),
   Gone,
-  Greeting(String),
+  Greeting(Told),
 }
 
 async fn greeted<T: Transport<RoleClient> + 'static>(
@@ -251,38 +253,32 @@ async fn greeted<T: Transport<RoleClient> + 'static>(
   let service = serve_client_with_lifecycle(ear, transport, lifecycle)
     .await
     .map_err(|error| match error {
-      ClientInitializeError::JsonRpcError(error) => Unwelcome::Greeting(format!(
-        "The server refused the connection: {}",
-        sentence(&short(&error.message))
-      )),
-      ClientInitializeError::NoCompatibleProtocolVersion { .. } => {
-        Unwelcome::Greeting("The server speaks a version of MCP that simpleharness does not know.".into())
+      ClientInitializeError::JsonRpcError(error) => {
+        let why = sentence(&short(&error.message));
+        Unwelcome::Greeting(told!("server.greeting_refused", why))
       }
+      ClientInitializeError::NoCompatibleProtocolVersion { .. } => Unwelcome::Greeting(told!("server.other_version")),
       ClientInitializeError::ConnectionClosed(_) => Unwelcome::Gone,
       ClientInitializeError::TransportError { error, .. } => met(&error).map_or(Unwelcome::Gone, Unwelcome::Trouble),
-      _ => Unwelcome::Trouble(Trouble::Lasting(
-        "The server answered the greeting with something that is not MCP.".into(),
-      )),
+      _ => Unwelcome::Trouble(Trouble::Lasting(told!("server.greeting_not_mcp"))),
     })?;
   // rmcp would give an expired answer once more when the server is gone.
   service.set_response_cache_config(ClientCacheConfig::disabled()).await;
   let tools = tools(&service).await.map_err(|error| match error {
     ServiceError::TransportClosed => Unwelcome::Gone,
     ServiceError::TransportSend(error) => met(&error).map_or(Unwelcome::Gone, Unwelcome::Trouble),
-    ServiceError::McpError(error) => Unwelcome::Trouble(Trouble::Lasting(format!(
-      "The server did not tell its tools: {}",
-      sentence(&short(&error.message))
-    ))),
-    _ => Unwelcome::Trouble(Trouble::Lasting(
-      "The server told its tools in a way that is not MCP.".into(),
-    )),
+    ServiceError::McpError(error) => {
+      let why = sentence(&short(&error.message));
+      Unwelcome::Trouble(Trouble::Lasting(told!("server.tools_not_told", why)))
+    }
+    _ => Unwelcome::Trouble(Trouble::Lasting(told!("server.tools_not_mcp"))),
   })?;
   Ok((service, tools))
 }
 
 /// `None` if the error says nothing: it comes from a program, or rmcp has hung up before.
 pub fn met(error: &DynamicTransportError) -> Option<Trouble> {
-  let broke = || Trouble::Passing("The connection to the server broke.".into());
+  let broke = || Trouble::Passing(told!("server.connection_broke"));
   match error.error.downcast_ref::<Refusal>()? {
     StreamableHttpError::TransportChannelClosed => None,
     refusal => Some(understood(refusal).unwrap_or_else(broke)),
@@ -493,7 +489,7 @@ impl<T: Transport<RoleClient>> Transport<RoleClient> for Line<T> {
 
 impl<T> Drop for Line<T> {
   fn drop(&mut self) {
-    let broken = Trouble::Passing("The connection to the server broke.".into());
+    let broken = Trouble::Passing(told!("server.connection_broke"));
     let _ = self.over.set(broken.into());
   }
 }

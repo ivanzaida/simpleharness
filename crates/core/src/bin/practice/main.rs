@@ -11,6 +11,7 @@ use simpleharness_core::browser::Options;
 use simpleharness_core::work::{Means, program};
 use simpleharness_link::local::{self, Pipe};
 use simpleharness_link::messages::Messages;
+use simpleharness_link::told::Told;
 use tokio::runtime::Runtime;
 
 mod accounts;
@@ -108,7 +109,7 @@ fn tell_the_window(folder: &Path, why: &str) {
   let Ok(runtime) = Runtime::new() else { return };
   runtime.block_on(async {
     if let Ok(mut pipe) = Pipe::claim(folder).await {
-      local::refuse::<Messages>(&mut pipe, why).await;
+      local::refuse::<Messages>(&mut pipe, &Told::said(why)).await;
     }
   });
 }

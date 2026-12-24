@@ -8,6 +8,8 @@ use image::codecs::jpeg::JpegEncoder;
 use image::imageops::{self, FilterType};
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, ImageResult, Limits, RgbaImage};
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use tokio::runtime::Handle;
 use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio_util::sync::CancellationToken;
@@ -30,8 +32,6 @@ const MOST_ON_A_SIDE: u32 = 65_535;
 const MOST_IMAGES: usize = 20;
 /// Of all in one answer: every further request of the chat carries them again.
 const MOST_IMAGE_BYTES: usize = 8 * 1024 * 1024;
-
-const GIVEN_UP: &str = "the call was given up";
 
 pub struct Seen {
   pub image: Image,
@@ -73,7 +73,7 @@ impl Album {
     self.has_left_out.then(|| left_out(what))
   }
 
-  pub fn take(&mut self, what: &str, seen: Result<Seen, String>) -> String {
+  pub fn take(&mut self, what: &str, seen: Result<Seen, Told>) -> String {
     self.tried += 1;
     match seen {
       Ok(seen) if !fit_together(self.images.iter().chain([&seen.image])) => {
@@ -108,39 +108,36 @@ fn format(beginning: &[u8]) -> Option<ImageFormat> {
 
 /// It needs a thread of tokio's that may block: it takes seconds, and may wait for others. A stop ends it soon, but not
 /// while it unpacks, for `image` cannot tell its decoders to stop.
-pub fn see(bytes: &[u8], stop: &CancellationToken) -> Result<Seen, String> {
-  let format = format(bytes).ok_or("it is broken, or neither PNG, JPEG, GIF nor WebP")?;
+pub fn see(bytes: &[u8], stop: &CancellationToken) -> Result<Seen, Told> {
+  let format = format(bytes).ok_or_else(|| told!("picture.other_format"))?;
   let head = Head::of(format, bytes)?;
   let (width, height) = (head.width, head.height);
   // The decoder of GIF does not mind, but the models do.
   if width.min(height) == 0 {
-    return Err("it is broken (it has no pixels)".into());
+    return Err(told!("picture.no_pixels"));
   }
   if width.max(height) > MOST_ON_A_SIDE {
-    return Err(format!(
-      "it has {width} x {height} pixels, and no side may have more than {MOST_ON_A_SIDE}"
-    ));
+    let (width, height, most) = (width.to_string(), height.to_string(), MOST_ON_A_SIDE.to_string());
+    return Err(told!("picture.too_wide", width, height, most));
   }
   if head.picture + head.beside > LARGEST_UNPACKED {
-    return Err(format!(
-      "it has {width} x {height} pixels, and to unpack it takes more than {} MB of memory",
-      LARGEST_UNPACKED >> 20
-    ));
+    let (width, height, most) = (width.to_string(), height.to_string(), LARGEST_UNPACKED >> 20);
+    return Err(told!("picture.too_large", width, height, most));
   }
   // Until here nothing is in memory but the file, however long this has to wait.
-  let _room = room(share(&head), stop).ok_or(GIVEN_UP)?;
+  let _room = room(share(&head), stop).ok_or_else(|| told!("picture.given_up"))?;
   let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
   let mut limits = Limits::default();
   limits.max_alloc = Some(head.limit);
   reader.limits(limits);
   let mut decoder = reader.into_decoder().map_err(broken)?;
   if decoder.dimensions() != (width, height) || decoder.total_bytes() > head.picture {
-    return Err("it is broken (it says two sizes)".into());
+    return Err(told!("picture.two_sizes"));
   }
   let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
   let mut image = DynamicImage::from_decoder(decoder).map_err(broken)?;
   if stop.is_cancelled() {
-    return Err(GIVEN_UP.into());
+    return Err(told!("picture.given_up"));
   }
 
   image.apply_orientation(orientation);
@@ -172,7 +169,7 @@ pub fn see(bytes: &[u8], stop: &CancellationToken) -> Result<Seen, String> {
   let (format, bytes) = match is_fine && bytes.len() <= LARGEST_IMAGE {
     true => (format, bytes.into()),
     false => {
-      let packed = pack(image, format).map_err(|error| format!("it cannot be packed again ({error})"))?;
+      let packed = pack(image, format).map_err(|error| told!("picture.not_packed", why = error.to_string()))?;
       (packed.0, packed.1.into())
     }
   };
@@ -295,6 +292,7 @@ mod tests {
   use image::codecs::png::PngEncoder;
   use image::codecs::webp::WebPEncoder;
   use image::{DynamicImage, ExtendedColorType, Frame, ImageEncoder, ImageFormat, ImageReader, Rgb, RgbImage};
+  use simpleharness_link::told;
   use tokio::runtime;
   use tokio::task::spawn_blocking;
   use tokio::time::timeout;
@@ -302,15 +300,15 @@ mod tests {
 
   use super::memory::most_during;
   use super::{
-    Album, END_OF_JPEG, GIVEN_UP, Head, LARGEST_UNPACKED, MOST_IMAGES, MOST_ON_A_SIDE, Seen, all_room, between, fit,
-    format, is_one, rough, share,
+    Album, END_OF_JPEG, Head, LARGEST_UNPACKED, MOST_IMAGES, MOST_ON_A_SIDE, Seen, all_room, between, fit, format,
+    is_one, rough, share,
   };
   use crate::tools::Image;
 
   fn see(bytes: &[u8]) -> Result<Seen, String> {
     let runtime = runtime::Builder::new_current_thread().build().unwrap();
     let _inside = runtime.enter();
-    super::see(bytes, &CancellationToken::new())
+    super::see(bytes, &CancellationToken::new()).map_err(|problem| problem.sentence)
   }
 
   fn packed(image: &RgbImage, format: ImageFormat) -> Vec<u8> {
@@ -595,7 +593,7 @@ mod tests {
       ),
     ] {
       let (seen, most) = most_during(|| super::see(&bytes, &stop));
-      assert_eq!(seen.err().unwrap(), GIVEN_UP);
+      assert_eq!(seen.err().unwrap().sentence, "the call was given up");
       assert!(most < 100_000, "{most} bytes");
     }
   }
@@ -655,7 +653,7 @@ mod tests {
     given_up.cancel();
     let soon = Duration::from_secs(20);
     let gave_up = timeout(soon, gives_up).await.unwrap().unwrap();
-    assert_eq!(gave_up.unwrap_err(), GIVEN_UP);
+    assert_eq!(gave_up.unwrap_err().sentence, "the call was given up");
     drop(all);
     let seen = timeout(soon, waits).await.unwrap().unwrap();
     assert_eq!(seen.unwrap(), "a JPEG image of 40 x 40 pixels");
@@ -666,7 +664,7 @@ mod tests {
     let mut album = Album::default();
     for _ in 0..MOST_IMAGES {
       assert!(album.leaves_out("An image").is_none());
-      album.take("An image", Err("it is broken".into()));
+      album.take("An image", Err(told!("picture.no_head")));
     }
     assert!(album.images.is_empty() && album.leaves_out("An image").is_some());
 
