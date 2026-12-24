@@ -1256,6 +1256,84 @@ fn story_a_plan_says_where_the_agent_stopped() {
 }
 
 #[test]
+fn story_breaks_off_what_goes_on_until_there_is_a_runner_again() {
+  let mut chat = begun();
+  let steps = plan(&[("Look", "completed"), ("Fix", "in_progress")]);
+  chat.uses("p", "update_plan", steps, "The user sees the plan.");
+  chat.calls(
+    "a",
+    "delegate",
+    json!({"agent": "DeepSeek", "name": "docs", "task": "Do it"}),
+  );
+  hands(&mut chat, 1, "a", "docs");
+  chat.as_helper(1, |chat| chat.calls("h", "read_file", json!({"path": "a.md"})));
+  chat.calls("c", "run_command", json!({"command": "cargo test"}));
+  chat.runs(command(&chat, 1, "c", "cargo test"));
+  chat.wait(4);
+  let mut story = Story::default();
+  story.take(Next::Entries(chat.entries.clone()));
+  story.tasks(&chat.tasks);
+  let before = story.told();
+  assert_eq!(
+    read(&before.lines)[2..],
+    [
+      "running: Delegating docs to DeepSeek",
+      "running: Running `cargo test`",
+      "plan, works: [x] Look [>] Fix"
+    ]
+  );
+
+  story.breaks_off(Some(chat.at));
+  let broken = story.told();
+  assert_eq!(
+    read(&broken.lines)[2..],
+    [
+      "stopped: Delegated docs to DeepSeek (broke off)",
+      "stopped: Ran `cargo test` (broke off)",
+      "plan, over: [x] Look [-] Fix"
+    ]
+  );
+  assert_eq!(broken.helpers[0].state, State::Stopped { after: Some(4000) });
+  assert_eq!(
+    read(&broken.helpers[0].lines).last().unwrap(),
+    "stopped: Explored 1 file (broke off)"
+  );
+  let keys = |told: &Told| told.lines.iter().map(|line| line.key).collect::<Vec<_>>();
+  assert_eq!(keys(&broken), keys(&before));
+
+  story.breaks_off(None);
+  assert_eq!(story.told(), before);
+}
+
+#[test]
+fn story_that_broke_off_still_has_its_questions_and_waits_for_no_answer_of_an_agent() {
+  let mut chat = begun();
+  let run = call("r", "run_command", json!({"command": "deploy"}));
+  chat.step(Step::ToolCall(run.clone()));
+  chat.asks(who("Codex"), runs(run, "deploy", false));
+  chat.calls("q", "ask_user", json!({"questions": [{}]}));
+  chat.asks(who("Codex"), Question::Choices(vec![choice("Which?", &[])]));
+  let mut story = Story::default();
+  story.take(Next::Entries(chat.entries.clone()));
+  let before = story.told();
+  assert_eq!((before.lines.len(), before.asked.len()), (2, 2));
+  story.breaks_off(Some(chat.at));
+  assert_eq!(story.told(), before, "they stand below and not among the lines");
+
+  let mut chat = begun();
+  chat.step(Step::Retry {
+    attempt: 2,
+    of: None,
+    at: 5,
+  });
+  let mut story = Story::default();
+  story.take(Next::Entries(chat.entries.clone()));
+  assert_eq!(read(&story.told().lines)[2..], ["no answer, next is 2 of None"]);
+  story.breaks_off(Some(chat.at));
+  assert_eq!(story.told().lines.len(), 2);
+}
+
+#[test]
 fn story_questions_and_their_answers() {
   let mut chat = begun();
   let choices = vec![

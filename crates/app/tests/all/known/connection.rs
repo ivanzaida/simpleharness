@@ -1,13 +1,17 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use simpleharness::known::{Connection, SignInTo};
+use simpleharness::known::{Connection, OpenChat, SignInTo};
+use simpleharness::story::{Line, Says};
 use simpleharness_link::messages::{Ask, News, Reply};
 use simpleharness_link::settings::Theme;
+use simpleharness_link::task::{Task, TaskState};
+use simpleharness_ui::step::State;
 use url::Url;
 
-use super::{Writes, comes_back, connection, follow, hidden_window, is_there, open, opened, said};
-use crate::support::scene::{CSV, HEIC, NORTHWIND, ROUTES};
+use super::{Writes, comes_back, connection, follow, go, hidden_window, is_there, open, opened, said};
+use crate::support::conversation::who;
+use crate::support::scene::{CSV, FERRY_TIMES, Far, HEIC, NORTHWIND, ROUTES, csv, now, world_with};
 use crate::support::stage::{Reach, Stage};
 use crate::support::words;
 
@@ -161,6 +165,86 @@ fn known_says_only_after_a_second_that_the_runner_is_started_again() {
   assert_eq!(connection(&desk), Connection::There);
 }
 
+fn steps_helper_and_task(chat: &OpenChat) -> (usize, Option<State>, Option<TaskState>) {
+  let runs = |line: &&Arc<Line>| matches!(&line.says, Says::Step(step) if matches!(step.state, State::Running { .. }));
+  let steps = chat.lines.get_untracked().iter().filter(runs).count();
+  let helper = chat.helpers.get_untracked().last().map(|helper| helper.state);
+  let task = chat.tasks.get_untracked().last().map(|task| task.state.clone());
+  (steps, helper, task)
+}
+
+#[test]
+fn known_breaks_off_what_goes_on_while_the_runner_is_away() {
+  let stage = Stage::with(world_with(csv(Far::Delegated)));
+  stage.chat(CSV, |chat| {
+    chat.runs(Task {
+      id: 7,
+      who: who("Claude Code"),
+      call: "serve".to_owned(),
+      command: "npm run dev".to_owned(),
+      shell: "PowerShell".to_owned(),
+      folder: FERRY_TIMES.to_owned(),
+      description: None,
+      background: true,
+      begun: now() - 60_000,
+      state: TaskState::Running,
+    });
+  });
+  let desk = stage.desk();
+  let chat = open(&stage, &desk, CSV);
+  let before = steps_helper_and_task(&chat);
+  assert!(
+    matches!(before, (1, Some(State::Running { .. }), Some(TaskState::Running))),
+    "{before:?}"
+  );
+
+  stage.reach(Reach::Waits);
+  stage.cut();
+  stage.until("it has gone", || connection(&desk) == Connection::Starting);
+  stage.settle();
+  assert_eq!(steps_helper_and_task(&chat), before, "it can be back at once");
+  stage.wait(SECOND);
+  stage.until("a second is over", || connection(&desk) == Connection::Again);
+  let broken = steps_helper_and_task(&chat);
+  let (0, Some(State::Stopped { after: Some(_) }), Some(TaskState::Stopped { at })) = broken else {
+    panic!("{broken:?}");
+  };
+  assert_eq!(at, now());
+
+  go(&stage, &desk, ROUTES);
+  stage.wait(SECOND);
+  let chat = go(&stage, &desk, CSV);
+  assert_eq!(
+    steps_helper_and_task(&chat),
+    broken,
+    "it has ended when the runner was lost"
+  );
+
+  stage.reach(Reach::Works);
+  is_there(&stage, &desk);
+  stage.until("the runner still does it", || steps_helper_and_task(&chat) == before);
+}
+
+#[test]
+fn known_breaks_off_what_went_on_in_a_chat_that_is_shown_later() {
+  let stage = Stage::with(world_with(csv(Far::Delegated)));
+  let desk = stage.desk();
+  let before = steps_helper_and_task(&open(&stage, &desk, CSV));
+  assert_eq!(before.0, 1);
+  open(&stage, &desk, ROUTES);
+  stage.reach(Reach::Waits);
+  stage.cut();
+  stage.until("it has gone", || connection(&desk) == Connection::Starting);
+  stage.settle();
+  stage.wait(SECOND);
+  stage.until("a second is over", || connection(&desk) == Connection::Again);
+  let chat = go(&stage, &desk, CSV);
+  assert!(matches!(
+    steps_helper_and_task(&chat),
+    (0, Some(State::Stopped { .. }), None)
+  ));
+}
+
 #[test]
 fn known_still_says_it_if_the_runner_goes_once_more_before_it_has_told_the_chats() {
   let stage = Stage::drawn();
@@ -205,7 +289,7 @@ fn known_is_gone_if_the_runner_cannot_be_started_and_tries_once_more_when_told()
   };
   assert_eq!(
     &*words().told(why),
-    "The runner, which does the work, can’t be started: runner.exe: access is denied"
+    "The runner, which does the work, can’t be started:\nrunner.exe: access is denied"
   );
   desk.known.try_again();
   stage.until("it has been tried", || connection(&desk) == gone);

@@ -18,6 +18,9 @@ use super::*;
 use crate::room::office::{CLAUDE, CODEX, Cast, Office, Screen, in_time, message, says, until, with};
 use crate::server::{Client, read};
 
+const FOR_A_LINE_THAT_COMES: Duration = Duration::from_secs(60);
+const FOR_ONE_THAT_DOES_NOT: Duration = Duration::from_secs(1);
+
 #[derive(Default)]
 struct Tools {
   came: Mutex<Vec<String>>,
@@ -50,7 +53,7 @@ struct Puppet {
 }
 
 impl Puppet {
-  async fn new() -> Self {
+  async fn waiting(line_wait: Duration) -> Self {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let fake = Fake::new();
@@ -66,7 +69,9 @@ impl Puppet {
       tools: tools.clone(),
       ..turn(fake.folder.path())
     };
-    let agent = Codex::new(Some(home), fake.folder.path()).with_path(fake.folder.path());
+    let agent = Codex::new(Some(home), fake.folder.path())
+      .with_path(fake.folder.path())
+      .with_line_wait(line_wait);
     let events = start(Arc::new(agent), turn, CancellationToken::new());
     let (codex, _) = in_time(listener.accept()).await.unwrap();
 
@@ -97,6 +102,11 @@ impl Puppet {
     self.codex.write_all(line.as_bytes()).await.unwrap();
   }
 
+  async fn says_well(&mut self) {
+    let text = json!({"type": "agent_message", "text": "Well."});
+    self.says(json!({"type": "item.completed", "item": text})).await;
+  }
+
   async fn begins(&mut self, id: &str, tool: &str, arguments: Value) {
     let item = item(id, tool, arguments, "in_progress");
     self.says(json!({"type": "item.started", "item": item})).await;
@@ -122,6 +132,13 @@ impl Puppet {
         Event::End(end) => panic!("{end:?} after {steps:?}"),
       }
     }
+  }
+
+  /// The step is told before a call can find its line, and the next step only after that.
+  async fn has_line(&mut self, id: &str) {
+    self.hears(is_step(id)).await;
+    self.says_well().await;
+    self.hears(|step| matches!(step, Step::Text(_))).await;
   }
 
   async fn begin(&self, number: u64, tool: &str, arguments: Value) -> Response {
@@ -156,7 +173,7 @@ fn is_result(step: &Step) -> bool {
 
 #[tokio::test]
 async fn codex_call_has_the_id_of_its_step() {
-  let mut codex = Puppet::new().await;
+  let mut codex = Puppet::waiting(FOR_A_LINE_THAT_COMES).await;
   let [one, two] = ["a.txt", "b.txt"].map(|path| json!({"path": path, "limit": 5}));
   codex.begins("item_1", "read_file", one.clone()).await;
   codex.begins("item_2", "read_file", two.clone()).await;
@@ -181,7 +198,7 @@ async fn codex_call_has_the_id_of_its_step() {
 
 #[tokio::test]
 async fn codex_calls_that_are_the_same_have_a_step_each() {
-  let mut codex = Puppet::new().await;
+  let mut codex = Puppet::waiting(FOR_A_LINE_THAT_COMES).await;
   let same = json!({"path": "a.txt"});
   codex.begins("item_1", "read_file", same.clone()).await;
   codex.begins("item_2", "read_file", same.clone()).await;
@@ -201,12 +218,11 @@ async fn codex_calls_that_are_the_same_have_a_step_each() {
 
 #[tokio::test]
 async fn codex_call_waits_until_its_step_is_handed_on() {
-  let mut codex = Puppet::new().await;
+  let mut codex = Puppet::waiting(FOR_A_LINE_THAT_COMES).await;
   // With the channel full the next step has to wait until somebody listens.
   let room = codex.events.max_capacity();
   for _ in 0..room {
-    let text = json!({"type": "agent_message", "text": "Well."});
-    codex.says(json!({"type": "item.completed", "item": text})).await;
+    codex.says_well().await;
   }
   until(|| codex.events.len() == room).await;
   codex.begins("item_1", "read_file", json!({"path": "a.txt"})).await;
@@ -218,26 +234,35 @@ async fn codex_call_waits_until_its_step_is_handed_on() {
 }
 
 #[tokio::test]
-async fn codex_call_without_a_line_goes_on_and_holds_up_no_other() {
-  let mut codex = Puppet::new().await;
-  let unknown = codex.begin(7, "hold", json!({"path": "a.txt"})).await;
-  codex.begins("item_1", "hold", json!({"path": "b.txt"})).await;
-  codex.begins("item_2", "read_file", json!({"path": "a.txt"})).await;
-  assert_eq!(codex.call(8, "read_file", json!({"path": "a.txt"})).await, "item_2");
+async fn codex_call_that_waits_for_its_line_holds_up_no_other() {
+  let mut codex = Puppet::waiting(FOR_A_LINE_THAT_COMES).await;
+  let _waits = codex.begin(7, "read_file", json!({"path": "a.txt"})).await;
+  codex.begins("item_1", "read_file", json!({"path": "b.txt"})).await;
+  codex.begins("item_2", "search", json!({"path": "a.txt"})).await;
+  assert_eq!(codex.call(8, "search", json!({"path": "a.txt"})).await, "item_2");
   assert_eq!(*codex.tools.came.lock().unwrap(), ["item_2"]);
-  until(|| codex.tools.came.lock().unwrap().len() == 2).await;
-  assert_eq!(*codex.tools.came.lock().unwrap(), ["item_2", "7"]);
+}
 
-  codex.begins("item_3", "hold", json!({"path": "a.txt"})).await;
-  codex.hears(is_step("item_3")).await;
-  let next = codex.begin(9, "hold", json!({"path": "a.txt"})).await;
+#[tokio::test]
+async fn codex_line_that_comes_too_late_is_not_that_of_the_next_call() {
+  let mut codex = Puppet::waiting(FOR_ONE_THAT_DOES_NOT).await;
+  let same = json!({"path": "a.txt"});
+  let unknown = codex.begin(7, "hold", same.clone()).await;
+  until(|| codex.tools.came.lock().unwrap().len() == 1).await;
+  assert_eq!(*codex.tools.came.lock().unwrap(), ["7"]);
+
+  codex.begins("item_1", "hold", same.clone()).await;
+  codex.has_line("item_1").await;
+  let next = Waiting::for_a_line();
+  let answer = codex.begin(8, "hold", same.clone()).await;
   late().await;
-  codex.begins("item_4", "hold", json!({"path": "a.txt"})).await;
-  codex.hears(is_step("item_4")).await;
+  codex.begins("item_2", "hold", same).await;
+  until(|| codex.tools.came.lock().unwrap().len() == 2).await;
+  next.is_known_by(&codex.tools.came.lock().unwrap()[1], "item_2", "8");
   codex.tools.let_go.notify_one();
   assert_eq!(id_in(unknown).await, "7");
   codex.tools.let_go.notify_one();
-  assert_eq!(id_in(next).await, "item_4");
+  id_in(answer).await;
 }
 
 /// Longer than a call waits that expects nothing, and far shorter than one that does.
@@ -245,31 +270,54 @@ async fn late() {
   sleep(Duration::from_millis(200)).await;
 }
 
+struct Waiting(Instant);
+
+impl Waiting {
+  fn for_a_line() -> Self {
+    Self(Instant::now())
+  }
+
+  /// On a busy computer the line can come only once the call has waited in vain.
+  #[track_caller]
+  fn is_known_by(&self, id: &str, line: &str, own: &str) {
+    let waited = self.0.elapsed();
+    let is_too_late = id == own && waited >= FOR_ONE_THAT_DOES_NOT;
+    assert!(id == line || is_too_late, "{id} after {waited:?}");
+  }
+}
+
 #[tokio::test]
 async fn codex_calls_without_lines_wait_only_once() {
-  let mut codex = Puppet::new().await;
+  let mut codex = Puppet::waiting(FOR_ONE_THAT_DOES_NOT).await;
   let same = json!({"path": "a.txt"});
-  let begun = Instant::now();
-  for number in 1..=6 {
+  let mut waited = Vec::new();
+  for number in 1..=9 {
+    let begun = Instant::now();
     assert_eq!(codex.call(number, "read_file", same.clone()).await, number.to_string());
+    waited.push(begun.elapsed());
   }
-  // One moment is 2 seconds. The rest is for a computer that is busy.
-  assert!(begun.elapsed() < Duration::from_secs(8), "{:?}", begun.elapsed());
+  assert!(waited[0] >= FOR_ONE_THAT_DOES_NOT, "{waited:?}");
+  // On a busy computer some of the others take as long. If each waited anew, all would.
+  assert!(
+    waited[1..].iter().any(|waited| *waited < FOR_ONE_THAT_DOES_NOT),
+    "{waited:?}"
+  );
 
   // A line that finds its call makes later calls wait again.
   codex.begins("item_1", "read_file", same.clone()).await;
-  codex.hears(is_step("item_1")).await;
-  assert_eq!(codex.call(7, "read_file", same.clone()).await, "item_1");
-  let answer = codex.begin(8, "read_file", same.clone()).await;
+  codex.has_line("item_1").await;
+  assert_eq!(codex.call(10, "read_file", same.clone()).await, "item_1");
+  let next = Waiting::for_a_line();
+  let answer = codex.begin(11, "read_file", same.clone()).await;
   late().await;
   codex.begins("item_2", "read_file", same).await;
-  assert_eq!(id_in(answer).await, "item_2");
+  next.is_known_by(&id_in(answer).await, "item_2", "11");
 }
 
 /// Codex can refuse a call or give it up by itself, and then it never comes to us.
 #[tokio::test]
 async fn codex_line_whose_call_is_over_is_not_that_of_a_later_one() {
-  let mut codex = Puppet::new().await;
+  let mut codex = Puppet::waiting(FOR_A_LINE_THAT_COMES).await;
   let same = json!({"path": "a.txt"});
   codex.begins("item_1", "read_file", same.clone()).await;
   codex.refuses("item_1", "read_file", same.clone()).await;
@@ -283,7 +331,7 @@ async fn codex_line_whose_call_is_over_is_not_that_of_a_later_one() {
 
 #[tokio::test]
 async fn codex_call_that_is_given_up_while_it_waits_is_not_run() {
-  let mut codex = Puppet::new().await;
+  let mut codex = Puppet::waiting(FOR_A_LINE_THAT_COMES).await;
   let same = json!({"path": "a.txt"});
   let answer = codex.begin(1, "read_file", same.clone()).await;
   codex

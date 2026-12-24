@@ -1235,13 +1235,26 @@ fn agent_menu_says_where_the_runner_refuses_it() {
   let mut screen = opened(&stage);
   press(&mut screen, "agent-Claude Code");
   press(&mut screen, "model-claude-opus-5-5");
-  let refused = screen.desk.known.shown().get_untracked().refused.get_untracked();
-  assert_eq!(refused.unwrap().refusal.told.sentence, why);
+  let refused = |screen: &Screen| screen.desk.known.shown().get_untracked().refused.get_untracked();
+  assert_eq!(refused(&screen).unwrap().refusal.told.sentence, why);
   assert_eq!(
     goes_with(&screen).unwrap().model.as_deref(),
     Some("claude-opus-5-5"),
     "it counts for this chat"
   );
+  press(&mut screen, "under-box-account");
+  press(&mut screen, &format!("account-{PERSONAL}"));
+  assert_eq!(refused(&screen), None, "another account is chosen");
+
+  press(&mut screen, "agent");
+  press(&mut screen, "agent-Claude Code");
+  press(&mut screen, "model-claude-opus-5-5");
+  assert!(refused(&screen).is_some());
+  stage.obeys();
+  press(&mut screen, "agent");
+  press(&mut screen, "agent-Claude Code");
+  press(&mut screen, "model-claude-haiku-5-5");
+  assert_eq!(refused(&screen), None, "another model is taken");
 }
 
 #[test]

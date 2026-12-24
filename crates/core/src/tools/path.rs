@@ -507,9 +507,10 @@ fn kind_beside(folder: &Path, home: Option<&Path>) -> FolderKind {
   let home = home.canonicalize().unwrap_or_else(|_| home.into());
   let (name, own) = (plain(folder).to_lowercase(), Identity::of(folder));
   let is_it = |above: &Path| plain(above).to_lowercase() == name || own.is_some() && Identity::of(above) == own;
-  match home.ancestors().any(is_it) {
-    true => FolderKind::Home,
-    false => FolderKind::Ordinary,
+  match home.ancestors().position(is_it) {
+    Some(0) => FolderKind::Home,
+    Some(_) => FolderKind::AroundHome,
+    None => FolderKind::Ordinary,
   }
 }
 
@@ -772,9 +773,10 @@ mod tests {
     // What Windows has for it does not have to be as the disk spells it.
     for home in [text, &text.to_uppercase(), &plain(&home), link.to_str().unwrap()] {
       let kind = |folder: &Path| kind_beside(folder, Some(Path::new(home)));
-      for folder in top.join("Users").join("me").ancestors() {
+      for (above, folder) in top.join("Users").join("me").ancestors().enumerate() {
         let expected = match folder.parent() {
-          Some(_) => FolderKind::Home,
+          Some(_) if above == 0 => FolderKind::Home,
+          Some(_) => FolderKind::AroundHome,
           None => FolderKind::Drive,
         };
         assert_eq!(kind(folder), expected, "{} with {home}", folder.display());
@@ -787,7 +789,10 @@ mod tests {
     assert_eq!(kind_beside(share, Some(&home)), FolderKind::Drive);
     // Where somebody's own folder is not there today, or nobody knows of one.
     let gone = |folder: &str| kind_beside(&top.join(folder), Some(&top.join(r"Gone\me")));
-    assert_eq!([gone("gone"), gone("Users")], [FolderKind::Home, FolderKind::Ordinary]);
+    assert_eq!(
+      ["gone\\me", "gone", "Users"].map(gone),
+      [FolderKind::Home, FolderKind::AroundHome, FolderKind::Ordinary]
+    );
     assert_eq!(kind_beside(&home.join("films"), None), FolderKind::Home);
   }
 
@@ -810,7 +815,7 @@ mod tests {
       );
       let kind = |folder: &Path| kind_beside(folder, Some(&home));
       assert_eq!(kind(&there), FolderKind::Home);
-      assert_eq!(kind(there.parent().unwrap()), FolderKind::Home);
+      assert_eq!(kind(there.parent().unwrap()), FolderKind::AroundHome);
       assert_eq!(kind(&there.join("films")), FolderKind::Ordinary);
       assert_eq!(kind(there.ancestors().last().unwrap()), FolderKind::Drive);
     }

@@ -15,6 +15,7 @@ pub struct Helping {
   by: Begun,
   works_for: String,
   changed: Option<Lines>,
+  broke_off: Option<u64>,
   told: Option<Arc<Helper>>,
 }
 
@@ -42,6 +43,7 @@ impl Helping {
       by: by.clone(),
       works_for: String::new(),
       changed: None,
+      broke_off: None,
       told: None,
     }
   }
@@ -83,6 +85,11 @@ impl Helping {
     self.now.over = Some((at, how.clone()));
   }
 
+  pub fn breaks_off(&mut self, at: Option<u64>) {
+    self.lane.breaks_off(at.is_some());
+    self.broke_off = at;
+  }
+
   pub fn remember(&mut self, before: &Self) {
     self.lane.remember(&before.lane);
     self.told.clone_from(&before.told);
@@ -90,7 +97,8 @@ impl Helping {
 
   pub fn told(&mut self) -> Arc<Helper> {
     self.lane.settle();
-    let state = match &self.now.over {
+    let over = self.now.over.as_ref().map(|(at, how)| (*at, how));
+    let state = match over.or(self.broke_off.map(|at| (at, &Ended::Interrupted))) {
       None => State::Running { since: self.now.since },
       Some((at, how)) => {
         let after = Some(at.saturating_sub(self.now.since));
