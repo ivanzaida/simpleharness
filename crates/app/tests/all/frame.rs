@@ -1,1 +1,1262 @@
+use std::collections::BTreeMap;
+use std::time::Duration;
 
+use lurq::app::events::MouseButton;
+use lurq::app::window::WindowInfo;
+use lurq::core::ElementRect;
+use lurq::layout::quad::QuadContent;
+use lurq::node::WindowControl;
+use serde_json::json;
+use simpleharness::frame::room::{Fit, Panes, Stands, View, fit};
+use simpleharness::frame::{dimmed, size};
+use simpleharness::known::{Connection, WindowPlace};
+use simpleharness::place::{Dialog, NamedAt, Page, Pane, Place, Renaming, Side};
+use simpleharness_link::chat::Now;
+use simpleharness_link::settings::{Project, Theme};
+use simpleharness_ui::controls::quiet;
+
+use crate::support::conversation::Conversation;
+use crate::support::scene::{self, CSV, FERRY_TIMES, HEIC, PARSER, ROUTES};
+use crate::support::screen::{SIZE, Screen};
+use crate::support::stage::{Reach, Stage};
+
+const CHANGES: Pane = Pane::Changes { file: None };
+const NARROW: (u32, u32) = (1180, 760);
+const OF_WINDOW: [(&str, WindowControl); 3] = [
+  ("title-bar-minimize", WindowControl::Minimize),
+  ("title-bar-maximize", WindowControl::Maximize),
+  ("title-bar-close", WindowControl::Close),
+];
+
+fn at(screen: &mut Screen<'_>, id: &str) -> Option<(f32, f32)> {
+  screen.is_there(id).then(|| {
+    let bounds = screen.bounds(id);
+    (bounds.x, bounds.x + bounds.width)
+  })
+}
+
+fn lines(screen: &Screen<'_>) -> ElementRect {
+  screen.desk.side.lines().bounds()
+}
+
+fn is_marked(screen: &mut Screen<'_>, id: &str) -> bool {
+  screen.leave();
+  screen.settle();
+  let bounds = screen.bounds(id);
+  screen.painted().iter().any(|quad| {
+    let is_this = (quad.x, quad.y, quad.width, quad.height) == (bounds.x, bounds.y, bounds.width, bounds.height);
+    is_this && matches!(quad.content, QuadContent::Rect { color, .. } if color.a() > 0)
+  })
+}
+
+fn now(screen: &Screen<'_>) -> Place {
+  screen.desk.places.now().get_untracked()
+}
+
+fn asked_to_write(screen: &Screen<'_>) -> u64 {
+  screen.desk.places.message_box().get_untracked()
+}
+
+fn has_dialog(screen: &Screen<'_>, dialog: &Dialog) -> bool {
+  let open = screen.desk.dialogs.all().get_untracked();
+  open.iter().any(|opened| opened.dialog() == dialog)
+}
+
+fn loses_the_runner(screen: &mut Screen<'_>) {
+  screen.stage.reach(Reach::Waits);
+  screen.stage.crash();
+  let connection = screen.desk.known.connection().clone();
+  screen.until("the runner has gone", |_| {
+    connection.get_untracked() == Connection::Starting
+  });
+  screen.settle();
+  screen.wait(Duration::from_secs(1));
+  screen.until("the runner is away", |screen| screen.desk.known.is_away());
+  screen.settle();
+}
+
+fn in_ferry_times() -> Place {
+  Place::NewChat {
+    project: Some(FERRY_TIMES.to_owned()),
+  }
+}
+
+#[test]
+fn frame_says_in_the_title_bar_what_is_shown() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  let bar = screen.text("title-bar");
+  assert!(bar.contains("ferry-times") && bar.contains("New chat"), "{bar}");
+  assert_eq!(screen.ids("title-bar-name"), [""; 0], "a new chat has no menu");
+  assert_eq!(screen.ids("title-bar-changes"), [""; 0]);
+  assert_eq!(screen.ids("title-bar-details"), [""; 0]);
+
+  screen.open(CSV);
+  assert_eq!(
+    screen.label("title-bar-name"),
+    "ferry-times · Last CSV row missing",
+    "all of it is one button"
+  );
+  assert!(!screen.text("title-bar").contains("archived"));
+  stage.chat(CSV, |chat| chat.listed.put_away = true);
+  screen.until("it is archived", |screen| screen.text("title-bar").contains("archived"));
+
+  screen.desk.places.go(Place::Settings(Page::Servers));
+  screen.settle();
+  let bar = screen.text("title-bar");
+  assert!(bar.contains("Settings") && !bar.contains("ferry-times"), "{bar}");
+  assert_eq!(screen.ids("title-bar-changes"), [""; 0]);
+
+  let stage = Stage::new();
+  let mut screen = Screen::on(&stage);
+  assert!(screen.shows("simpleharness"));
+  assert!(!screen.is_there("title-bar-name") && !screen.is_there("title-bar-details"));
+}
+
+#[test]
+fn frame_writes_out_what_hides_in_the_name_of_a_folder() {
+  let folder = "E:\\code\\ferry\u{202e}semit";
+  let mut world = scene::world();
+  world.settings.projects.push(Project {
+    folder: folder.to_owned(),
+    ..Project::default()
+  });
+  world.chats.push(Conversation::new(40, folder, "Dates", 0));
+  let stage = Stage::with(world);
+  let mut screen = Screen::on(&stage);
+  screen.open(40);
+  let label = screen.label("title-bar-name");
+  assert!(label.ends_with("· Dates") && !label.contains('\u{202e}'), "{label:?}");
+}
+
+#[test]
+fn frame_gives_a_long_name_the_room_there_is() {
+  let long = "Winter timetable of the northern line ".repeat(6);
+  let stage = Stage::drawn();
+  stage.chat(CSV, |chat| chat.listed.title = long.clone());
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.resize(720, 480);
+  screen.settle();
+  assert_eq!(screen.sticks_out_of("title-bar"), [""; 0]);
+  let name = at(&mut screen, "title-bar-name").unwrap();
+  let changes = at(&mut screen, "title-bar-changes").unwrap();
+  assert!(name.1 <= changes.0, "{name:?} {changes:?}");
+}
+
+#[test]
+fn frame_opens_the_menu_and_the_field_at_the_name() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let renaming = screen.desk.places.renaming().clone();
+  let named = |chat, at| Some(Renaming { chat, at });
+  for elsewhere in [named(CSV, NamedAt::Sidebar), named(PARSER, NamedAt::TitleBar)] {
+    renaming.set(elsewhere);
+    screen.settle();
+    assert!(screen.is_there("title-bar-name"), "{elsewhere:?}");
+  }
+  renaming.set(named(CSV, NamedAt::TitleBar));
+  screen.settle();
+  assert!(!screen.is_there("title-bar-name") && screen.shows("ferry-times"));
+  renaming.set(None);
+  screen.settle();
+  assert!(screen.is_there("title-bar-name"));
+}
+
+#[test]
+fn frame_marks_the_buttons_of_what_is_on_the_screen() {
+  let (changes, details) = ("title-bar-changes", "title-bar-details");
+  let stage = Stage::with(scene::world_with(scene::csv_edit_asked()));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let side = screen.desk.side.clone();
+  let proposes = |side: &Side| {
+    let panes = side.panes().get_untracked();
+    panes.iter().any(|open| matches!(open.pane, Pane::Proposed { .. }))
+  };
+  screen.until("the change is beside the chat", |_| proposes(&side));
+  assert!(!is_marked(&mut screen, "title-bar-sidebar"));
+  assert!(is_marked(&mut screen, changes));
+  assert!(!is_marked(&mut screen, details), "the pane has their place");
+  screen.click(changes);
+  screen.settle();
+  assert!(side.panes().get_untracked().is_empty());
+  assert!(is_marked(&mut screen, details) && !is_marked(&mut screen, changes));
+  screen.click(changes);
+  assert!(!side.is_open(&CHANGES), "the chat has changed nothing yet");
+
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let side = screen.desk.side.clone();
+  screen.click(changes);
+  screen.settle();
+  assert!(side.is_open(&CHANGES) && is_marked(&mut screen, changes));
+  side.open(Pane::Proposed { question: 1 });
+  screen.click(changes);
+  screen.settle();
+  assert!(
+    side.panes().get_untracked().is_empty(),
+    "nothing comes back in its place"
+  );
+}
+
+#[test]
+fn frame_moves_the_window_wherever_no_button_is() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(PARSER);
+  screen.open(CSV);
+  for id in [
+    "title-bar-sidebar",
+    "title-bar-name",
+    "title-bar-changes",
+    "title-bar-details",
+    "title-bar-back",
+  ] {
+    let middle = screen.bounds(id).center();
+    assert!(!screen.click_drags(middle), "{id}");
+    // The menu of the chat, once it is open, would take the next press.
+    screen.key("Esc");
+    screen.settle();
+  }
+  let name = at(&mut screen, "title-bar-name").unwrap();
+  for dialog in [None, Some(Dialog::Closing)] {
+    if let Some(dialog) = dialog.clone() {
+      screen.desk.dialogs.open(dialog);
+      screen.settle();
+    }
+    assert!(screen.click_drags((name.1 + 40.0, 22.0)), "{dialog:?}");
+    assert!(screen.click_drags((SIZE.0 as f32 / 2.0, 1.0)), "{dialog:?}");
+    for (id, control) in OF_WINDOW {
+      let (x, y) = screen.bounds(id).center();
+      assert_eq!(screen.window_button(x, y), Some(control), "{dialog:?}");
+      if control != WindowControl::Close {
+        assert!(!screen.click_drags((x, y)), "{id} {dialog:?}");
+      }
+    }
+  }
+  assert!(has_dialog(&screen, &Dialog::Closing), "no press there closes it");
+}
+
+#[test]
+fn frame_goes_back_and_forward_by_every_way() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  for chat in [CSV, PARSER, ROUTES] {
+    screen.open(chat);
+  }
+  let chat = Place::Chat;
+  screen.click("title-bar-forward");
+  assert_eq!(now(&screen), chat(ROUTES), "it leads nowhere");
+  let beside = |screen: &mut Screen<'_>, button| screen.click_at(700.0, 400.0, button, 1);
+  for (back, forward) in [
+    (
+      Box::new(|screen: &mut Screen<'_>| screen.click("title-bar-back")) as Box<dyn Fn(&mut Screen<'_>)>,
+      Box::new(|screen: &mut Screen<'_>| screen.click("title-bar-forward")) as Box<dyn Fn(&mut Screen<'_>)>,
+    ),
+    (
+      Box::new(|screen| screen.key("Alt+Left")),
+      Box::new(|screen| screen.key("Alt+Right")),
+    ),
+    (
+      Box::new(|screen| screen.key("BrowserBack")),
+      Box::new(|screen| screen.key("BrowserForward")),
+    ),
+    (
+      Box::new(move |screen| beside(screen, MouseButton::Back)),
+      Box::new(move |screen| beside(screen, MouseButton::Forward)),
+    ),
+  ] {
+    let asked = asked_to_write(&screen);
+    back(&mut screen);
+    assert_eq!(now(&screen), chat(PARSER), "one step, not two");
+    assert!(asked_to_write(&screen) > asked, "one can write there at once");
+    forward(&mut screen);
+    assert_eq!(now(&screen), chat(ROUTES));
+  }
+  screen.hold("Alt+Left", 3);
+  assert_eq!(now(&screen), chat(PARSER), "a key that is held is one press");
+
+  screen.desk.dialogs.open(Dialog::Search);
+  screen.settle();
+  screen.key("Alt+Left");
+  beside(&mut screen, MouseButton::Back);
+  assert_eq!(now(&screen), chat(PARSER), "behind a dialog");
+  screen.desk.dialogs.close_all();
+  screen.settle();
+  loses_the_runner(&mut screen);
+  screen.key("Alt+Left");
+  beside(&mut screen, MouseButton::Back);
+  screen.click("title-bar-back");
+  assert_eq!(now(&screen), chat(PARSER), "without a runner");
+}
+
+#[test]
+fn frame_lets_everything_go_in_its_order() {
+  let beside = |width| Some(Stands::Beside(width));
+  let over = Some(Stands::Over { is_large: false });
+  let large = Some(Stands::Over { is_large: true });
+  let chat = |window, has_sidebar, panes| {
+    let Fit {
+      sidebar,
+      details,
+      panes,
+    } = fit(window, View::Chat, has_sidebar, panes);
+    (sidebar, details, panes)
+  };
+  for (window, has_sidebar, panes, fits) in [
+    (1136.0, true, Panes::Closed, (true, true, None)),
+    (1135.0, true, Panes::Closed, (true, false, None)),
+    (836.0, true, Panes::Closed, (true, false, None)),
+    (835.0, true, Panes::Closed, (false, false, None)),
+    (876.0, false, Panes::Closed, (true, true, None)),
+    (875.0, false, Panes::Closed, (true, false, None)),
+    (1364.0, true, Panes::Open, (true, false, beside(520.0))),
+    (1363.0, true, Panes::Open, (false, false, beside(480.0))),
+    (1104.0, false, Panes::Open, (false, false, beside(520.0))),
+    (1103.0, false, Panes::Open, (false, false, beside(480.0))),
+    (1064.0, true, Panes::Open, (false, false, beside(480.0))),
+    (1063.0, true, Panes::Open, (false, false, over)),
+    (2560.0, true, Panes::Large, (false, false, large)),
+    (600.0, true, Panes::Large, (false, false, large)),
+  ] {
+    assert_eq!(
+      chat(window, has_sidebar, panes),
+      fits,
+      "{window} {has_sidebar} {panes:?}"
+    );
+  }
+  let new = |window, panes| fit(window, View::NewChat, true, panes);
+  assert_eq!(new(1064.0, Panes::Open).panes, beside(480.0));
+  assert_eq!(new(1063.0, Panes::Open), new(1063.0, Panes::Closed));
+  assert_eq!(new(1536.0, Panes::Large).panes, beside(952.0));
+  assert_eq!(new(1063.0, Panes::Large), new(1063.0, Panes::Closed));
+  assert!(
+    !new(2560.0, Panes::Closed).details,
+    "a chat that has not begun has none"
+  );
+  for view in [View::NothingYet, View::Settings, View::NoProject] {
+    let fits = fit(836.0, view, true, Panes::Large);
+    assert_eq!((fits.sidebar, fits.panes), (true, None), "{view:?}");
+  }
+}
+
+#[test]
+fn frame_gives_the_chat_its_room_and_gives_back_the_rest() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let side = screen.desk.side.clone();
+  for (width, page, sidebar, details, panes) in [
+    (1536, (268.0, 1528.0), true, true, None),
+    (1136, (268.0, 1128.0), true, true, None),
+    (1100, (268.0, 1092.0), true, false, None),
+    (800, (8.0, 792.0), false, false, None),
+    (500, (8.0, 492.0), false, false, None),
+    (1536, (268.0, 1528.0), true, true, None),
+    (1536, (268.0, 1000.0), true, false, Some((1008.0, 1528.0))),
+    (1180, (8.0, 684.0), false, false, Some((692.0, 1172.0))),
+    (900, (8.0, 892.0), false, false, Some((412.0, 892.0))),
+    (1536, (268.0, 1000.0), true, false, Some((1008.0, 1528.0))),
+  ] {
+    match panes {
+      Some(_) => side.open(CHANGES),
+      None => side.close(&CHANGES),
+    }
+    screen.resize(width, 760);
+    screen.settle();
+    assert_eq!(at(&mut screen, "page"), Some(page), "{width}");
+    let whole = sidebar.then_some((0.0, 260.0));
+    assert_eq!(at(&mut screen, "place-of-sidebar"), whole, "{width}");
+    let whole = details.then_some((page.1 - 300.0, page.1));
+    assert_eq!(at(&mut screen, "place-of-details"), whole, "{width}");
+    assert_eq!(at(&mut screen, "place-of-panes"), panes, "{width}");
+    let room = side.room().get_untracked();
+    let pane = width != 900;
+    assert_eq!(
+      (room.sidebar, room.details, room.pane),
+      (sidebar, details, pane),
+      "{width}"
+    );
+  }
+  assert!(side.sidebar().get_untracked() && side.details().get_untracked());
+}
+
+#[test]
+fn frame_lays_a_pane_over_the_lines_and_nothing_else() {
+  let stage = Stage::with(scene::world_with(scene::csv_edit_asked()));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.resize(900, 760);
+  let side = screen.desk.side.clone();
+  let opens = |screen: &mut Screen<'_>| {
+    side.open(CHANGES);
+    screen.settle();
+    let (pane, lines) = (screen.bounds("place-of-panes"), lines(screen));
+    assert_eq!((pane.y, pane.height), (lines.y, lines.height));
+    assert_eq!(pane.x + pane.width, lines.x + lines.width);
+    lines
+  };
+  let lines = opens(&mut screen);
+  screen.picture("frame-pane-over");
+  let middle = screen.bounds("place-of-panes").center();
+  screen.click_at(middle.0, middle.1, MouseButton::Left, 1);
+  screen.click_at(600.0, 22.0, MouseButton::Left, 1);
+  screen.settle();
+  assert!(side.is_open(&CHANGES), "neither in it nor in the title bar");
+  screen.click_at(lines.x + 20.0, lines.y + 20.0, MouseButton::Left, 1);
+  screen.settle();
+  assert!(!side.is_open(&CHANGES) && !screen.is_there("place-of-panes"));
+  assert_eq!(at(&mut screen, "place-of-sidebar"), Some((0.0, 260.0)));
+  assert_eq!(now(&screen), Place::Chat(CSV), "nothing in the sidebar was pressed");
+
+  opens(&mut screen);
+  side.pin(&CHANGES, true);
+  side.open(Pane::File {
+    path: "src/error.rs".to_owned(),
+  });
+  screen.settle();
+  assert_eq!(side.panes().get_untracked().len(), 2);
+  screen.key("Esc");
+  screen.settle();
+  assert!(side.panes().get_untracked().is_empty());
+
+  screen.resize(SIZE.0, SIZE.1);
+  side.open(CHANGES);
+  screen.settle();
+  screen.click_at(600.0, 200.0, MouseButton::Left, 1);
+  screen.key("Esc");
+  assert!(side.is_open(&CHANGES), "beside the chat it is in nobody's way");
+}
+
+#[test]
+fn frame_keeps_the_pane_that_a_press_on_the_lines_opens() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let side = screen.desk.side.clone();
+  let file = |path: &str| Pane::Changes {
+    file: Some(path.to_owned()),
+  };
+  let steps = [
+    ("Edited", file("src/import/csv.rs")),
+    ("DeepSeek", Pane::Helpers { helper: Some(1) }),
+  ];
+  for (width, pane_begins) in [(900, 412.0), (800, 312.0)] {
+    screen.resize(width, 1200);
+    for (says, opens) in &steps {
+      side.open(file("tests/csv_rows.rs"));
+      screen.settle();
+      assert_eq!(
+        at(&mut screen, "place-of-panes").map(|(begins, _)| begins),
+        Some(pane_begins)
+      );
+      let step = screen
+        .ids("step-")
+        .into_iter()
+        .find(|id| screen.text(id).contains(says));
+      let step = screen.bounds(&step.unwrap());
+      let press = (step.x + 6.0, step.center().1);
+      for _ in 0..2 {
+        screen.click_at(press.0, press.1, MouseButton::Left, 1);
+        screen.settle();
+        assert!(
+          side.shows(opens) && screen.is_there("place-of-panes"),
+          "{width}: {opens:?}"
+        );
+      }
+      let lines = lines(&screen);
+      screen.click_at(lines.x + 4.0, step.center().1, MouseButton::Left, 1);
+      screen.settle();
+      assert!(side.panes().get_untracked().is_empty(), "{width}: beside the step");
+    }
+  }
+}
+
+#[test]
+fn frame_gives_no_press_to_what_is_covered() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.resize(800, 760);
+  screen.click("title-bar-sidebar");
+  screen.settle();
+  let lines = screen.desk.side.lines().clone();
+  let (x, y) = screen.bounds("sidebar-over").center();
+  screen.hover_at(x, y);
+  assert!(!lines.hovered(), "they lie below the sidebar");
+  screen.key("Esc");
+  screen.settle();
+  screen.hover_at(x, y);
+  assert!(lines.hovered());
+  screen.desk.side.open(CHANGES);
+  screen.settle();
+  let (x, y) = screen.bounds("place-of-panes").center();
+  screen.hover_at(x, y);
+  assert!(!lines.hovered(), "they lie below the pane");
+}
+
+#[test]
+fn frame_makes_a_pane_as_wide_as_the_window() {
+  let stage = Stage::with(scene::world_with(scene::csv_edit_asked()));
+  let mut screen = Screen::on(&stage);
+  let side = screen.desk.side.clone();
+  side.open(CHANGES);
+  side.enlarge(true);
+  screen.settle();
+  assert_eq!(at(&mut screen, "page"), Some((8.0, 568.0)));
+  assert_eq!(at(&mut screen, "place-of-panes"), Some((576.0, 1528.0)));
+
+  screen.open(CSV);
+  side.open(CHANGES);
+  side.enlarge(true);
+  screen.settle();
+  assert!(!screen.is_there("place-of-sidebar") && !screen.is_there("place-of-details"));
+  let (pane, lines) = (screen.bounds("place-of-panes"), lines(&screen));
+  assert_eq!((pane.x, pane.width), (8.0, SIZE.0 as f32 - 16.0));
+  assert_eq!((pane.y, pane.height), (lines.y, lines.height));
+  side.enlarge(false);
+  screen.settle();
+  assert!(screen.is_there("place-of-sidebar") && screen.is_there("place-of-panes"));
+}
+
+#[test]
+fn frame_opens_and_closes_the_sidebar_and_the_details() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let side = screen.desk.side.clone();
+  for (button, place, wanted) in [
+    ("title-bar-sidebar", "place-of-sidebar", side.sidebar()),
+    ("title-bar-details", "place-of-details", side.details()),
+  ] {
+    screen.click(button);
+    screen.settle();
+    assert!(!screen.is_there(place) && !wanted.get_untracked(), "{button}");
+    screen.click(button);
+    screen.settle();
+    assert!(screen.is_there(place) && wanted.get_untracked(), "{button}");
+  }
+}
+
+#[test]
+fn frame_lays_over_the_page_what_has_no_place_beside_it() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let side = screen.desk.side.clone();
+  screen.resize(800, 760);
+  screen.settle();
+  for (button, over) in [
+    ("title-bar-sidebar", "sidebar-over"),
+    ("title-bar-details", "details-over"),
+  ] {
+    let opens = |screen: &mut Screen<'_>| {
+      screen.click(button);
+      screen.settle();
+      assert!(screen.is_there(over), "{over}");
+      assert_eq!(at(screen, "page"), Some((8.0, 792.0)), "it moves nothing");
+      screen.bounds(over)
+    };
+    let bounds = opens(&mut screen);
+    // Beside whatever can be pressed there.
+    screen.click_at(bounds.x + 3.0, bounds.center().1, MouseButton::Left, 1);
+    screen.settle();
+    assert!(screen.is_there(over), "{over}: a press in it");
+    screen.click(button);
+    screen.settle();
+    assert!(!screen.is_there(over), "{over}: the button again");
+    opens(&mut screen);
+    screen.key("Esc");
+    screen.settle();
+    assert!(!screen.is_there(over), "{over}: Esc");
+    opens(&mut screen);
+    screen.click_at(400.0, 400.0, MouseButton::Left, 1);
+    screen.settle();
+    assert!(!screen.is_there(over), "{over}: a press beside it");
+    opens(&mut screen);
+    screen.desk.places.go(now(&screen));
+    screen.settle();
+    assert!(!screen.is_there(over), "{over}: something chosen in it");
+  }
+  assert!(side.sidebar().get_untracked() && side.details().get_untracked());
+
+  screen.click("title-bar-sidebar");
+  screen.settle();
+  assert_eq!(screen.label("title-bar-sidebar"), "Hide sidebar");
+  screen.picture("frame-sidebar-over");
+  let sidebar = screen.bounds("sidebar-over");
+  assert_eq!((sidebar.x, sidebar.y, sidebar.width), (0.0, 44.0, 260.0));
+  screen.click("title-bar-details");
+  screen.settle();
+  assert!(!screen.is_there("sidebar-over"), "one at a time");
+  assert!(is_marked(&mut screen, "title-bar-details"));
+  screen.picture("frame-details-over");
+  let (details, lines) = (screen.bounds("details-over"), lines(&screen));
+  assert_eq!((details.x + details.width, details.width), (792.0, 312.0));
+  assert_eq!((details.y, details.height), (lines.y, lines.height));
+  screen.resize(SIZE.0, SIZE.1);
+  screen.settle();
+  assert!(!screen.is_there("details-over") && screen.is_there("place-of-details"));
+}
+
+#[test]
+fn frame_lays_the_details_over_a_pane() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let side = screen.desk.side.clone();
+  side.open(CHANGES);
+  screen.settle();
+  screen.click("title-bar-details");
+  screen.settle();
+  let (details, pane) = (screen.bounds("details-over"), screen.bounds("place-of-panes"));
+  assert_eq!((details.y, details.height), (pane.y, pane.height));
+  assert_eq!(details.x + details.width, pane.x + pane.width);
+  screen.key("Esc");
+  screen.settle();
+  assert!(!screen.is_there("details-over") && side.is_open(&CHANGES));
+
+  screen.resize(900, 760);
+  screen.click("title-bar-details");
+  screen.settle();
+  assert!(screen.is_there("details-over") && screen.is_there("place-of-panes"));
+  screen.key("Esc");
+  screen.settle();
+  assert!(
+    !screen.is_there("details-over") && side.is_open(&CHANGES),
+    "one after the other"
+  );
+  screen.key("Esc");
+  screen.settle();
+  assert!(!side.is_open(&CHANGES));
+
+  screen.resize(SIZE.0, SIZE.1);
+  side.open(CHANGES);
+  side.enlarge(true);
+  screen.settle();
+  screen.click("title-bar-sidebar");
+  screen.settle();
+  assert!(screen.is_there("sidebar-over") && side.large().get_untracked());
+}
+
+#[test]
+fn frame_closes_what_is_laid_over_with_whatever_is_chosen_in_it() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let side = screen.desk.side.clone();
+  side.open(CHANGES);
+  screen.settle();
+  screen.click("title-bar-details");
+  screen.settle();
+  assert!(screen.is_there("details-over"));
+  side.open(CHANGES);
+  screen.settle();
+  assert!(!screen.is_there("details-over"), "the changes are open already");
+  assert!(side.is_open(&CHANGES));
+
+  screen.resize(800, 760);
+  let page = Place::Settings(Page::Servers);
+  screen.desk.places.go(page.clone());
+  screen.settle();
+  screen.click("title-bar-sidebar");
+  screen.settle();
+  assert!(screen.is_there("sidebar-over"));
+  screen.desk.places.go(page);
+  screen.settle();
+  assert!(!screen.is_there("sidebar-over"), "the page is open already");
+}
+
+fn focus(screen: &mut Screen<'_>) -> String {
+  screen.settle();
+  screen.focus().unwrap_or_default()
+}
+
+fn has_focus_in(screen: &mut Screen<'_>, place: &str) -> bool {
+  let stop = focus(screen);
+  let (stop, place) = (screen.bounds(&stop), screen.bounds(place));
+  stop.x >= place.x && stop.y >= place.y && stop.y + stop.height <= place.y + place.height
+}
+
+fn tabs_to(screen: &mut Screen<'_>, id: &str) {
+  for _ in 0..100 {
+    if focus(screen) == id {
+      return;
+    }
+    screen.key("Tab");
+  }
+  panic!("Tab never comes to `{id}`");
+}
+
+fn too_narrow<'s>(stage: &'s Stage, place: &Place) -> Screen<'s> {
+  let mut screen = Screen::on(stage);
+  screen.resize(800, 760);
+  match place {
+    Place::Chat(chat) => screen.open(*chat),
+    _ => screen.desk.places.go(place.clone()),
+  }
+  screen.settle();
+  screen
+}
+
+#[test]
+fn frame_leads_the_keyboard_into_what_is_laid_over_and_back() {
+  let stage = Stage::drawn();
+  let button = "title-bar-sidebar";
+  for (place, first, second) in [
+    (Place::Chat(CSV), "sidebar-new-chat", "sidebar-search"),
+    (Place::Settings(Page::General), "settings-back", "settings-general"),
+  ] {
+    let mut screen = too_narrow(&stage, &place);
+    let asked = asked_to_write(&screen);
+    tabs_to(&mut screen, button);
+    screen.key("Enter");
+    assert_eq!(focus(&mut screen), first);
+    screen.key("Tab");
+    assert_eq!(focus(&mut screen), second);
+    screen.key("Esc");
+    assert_eq!(focus(&mut screen), button, "{place:?}");
+    assert!(!screen.is_there("sidebar-over"), "{place:?}");
+    assert_eq!(asked_to_write(&screen), asked, "{place:?}");
+    screen.key("Enter");
+    screen.settle();
+    screen.desk.places.go(Place::Settings(Page::Servers));
+    assert_eq!(focus(&mut screen), button, "something chosen in it, in {place:?}");
+  }
+
+  let stage = Stage::new();
+  let mut screen = too_narrow(&stage, &Place::NewChat { project: None });
+  tabs_to(&mut screen, button);
+  screen.key("Enter");
+  assert_eq!(
+    focus(&mut screen),
+    "sidebar-add",
+    "without a project what is before it is off"
+  );
+}
+
+#[test]
+fn frame_gives_the_focus_back_to_whoever_used_the_mouse() {
+  let stage = Stage::drawn();
+  let mut screen = too_narrow(&stage, &Place::Chat(CSV));
+  let asked = asked_to_write(&screen);
+  screen.click("title-bar-sidebar");
+  screen.settle();
+  screen.key("Esc");
+  screen.settle();
+  assert_eq!(asked_to_write(&screen), asked, "the focus was not in it");
+  screen.click("title-bar-sidebar");
+  screen.settle();
+  screen.click(&format!("project-{FERRY_TIMES}"));
+  screen.key("Esc");
+  assert_eq!(focus(&mut screen), "message-text");
+  assert!(asked_to_write(&screen) > asked);
+
+  let mut screen = too_narrow(&stage, &Place::Settings(Page::General));
+  screen.click("title-bar-sidebar");
+  tabs_to(&mut screen, "settings-back");
+  screen.key("Esc");
+  assert_eq!(focus(&mut screen), "title-bar-sidebar", "there is nothing to write in");
+}
+
+#[test]
+fn frame_leads_the_keyboard_on_to_what_was_chosen() {
+  let stage = Stage::drawn();
+  let mut screen = too_narrow(&stage, &Place::Chat(CSV));
+  tabs_to(&mut screen, "title-bar-changes");
+  screen.key("Enter");
+  assert!(has_focus_in(&mut screen, "place-of-panes"));
+  screen.key("Esc");
+  assert_eq!(focus(&mut screen), "title-bar-changes");
+  assert!(!screen.desk.side.is_open(&CHANGES));
+
+  tabs_to(&mut screen, "title-bar-details");
+  screen.key("Enter");
+  assert!(has_focus_in(&mut screen, "details-over"));
+  tabs_to(&mut screen, "changes");
+  screen.key("Enter");
+  assert!(has_focus_in(&mut screen, "place-of-panes"));
+  assert!(!screen.is_there("details-over") && screen.desk.side.is_open(&CHANGES));
+  screen.key("Esc");
+  assert_eq!(focus(&mut screen), "title-bar-details", "where it all began");
+  assert!(!screen.is_there("place-of-panes"));
+
+  screen.key("Enter");
+  screen.settle();
+  screen.desk.dialogs.open(Dialog::Closing);
+  assert_ne!(focus(&mut screen), "title-bar-details", "the dialog has it");
+  screen.desk.dialogs.close_all();
+  assert_eq!(focus(&mut screen), "title-bar-details");
+
+  screen.key("Enter");
+  screen.settle();
+  screen.desk.dialogs.open(Dialog::Closing);
+  screen.settle();
+  screen.desk.places.go(Place::Chat(PARSER));
+  screen.desk.dialogs.close_all();
+  assert_eq!(focus(&mut screen), "message-text");
+}
+
+#[test]
+fn frame_gives_the_focus_back_wherever_a_pane_has_gone_along() {
+  let changes = "title-bar-changes";
+  let mut world = scene::world();
+  let mut other = Conversation::new(300, FERRY_TIMES, "Night boats", 0);
+  scene::changes_the_loop(&mut other);
+  world.chats.push(other);
+  let stage = Stage::with(world);
+  let leaves = |screen: &mut Screen<'_>| {
+    screen.settle();
+    assert_eq!(focus(screen), "message-text");
+    for _ in 0..100 {
+      screen.key("Tab");
+      if has_focus_in(screen, "place-of-panes") {
+        break;
+      }
+    }
+    assert!(has_focus_in(screen, "place-of-panes"));
+    screen.key("Esc");
+    screen.settle();
+    assert!(!screen.is_there("place-of-panes"));
+    focus(screen)
+  };
+  for (goes_to, comes_to) in [(None, changes), (Some(300), changes), (Some(HEIC), "message-text")] {
+    let mut screen = Screen::on(&stage);
+    screen.resize(900, 760);
+    screen.open(CSV);
+    tabs_to(&mut screen, changes);
+    screen.key("Enter");
+    assert!(has_focus_in(&mut screen, "place-of-panes"));
+    screen.desk.side.pin(&CHANGES, true);
+    match goes_to {
+      Some(chat) => screen.open(chat),
+      None => screen.desk.places.to_message_box(),
+    }
+    assert_eq!(leaves(&mut screen), comes_to, "{goes_to:?}");
+  }
+}
+
+#[test]
+fn frame_leaves_the_focus_where_nothing_can_be_pressed() {
+  let stage = Stage::drawn();
+  let mut screen = too_narrow(&stage, &Place::Chat(CSV));
+  loses_the_runner(&mut screen);
+  tabs_to(&mut screen, "title-bar-sidebar");
+  screen.key("Enter");
+  assert_eq!(focus(&mut screen), "title-bar-sidebar");
+  assert!(screen.is_there("sidebar-over"));
+  screen.key("Esc");
+  assert_eq!(focus(&mut screen), "title-bar-sidebar");
+  assert!(!screen.is_there("sidebar-over"));
+}
+
+#[test]
+fn frame_has_no_stop_in_lines_that_a_large_pane_covers() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let side = screen.desk.side.clone();
+  let stops_in_lines = |screen: &mut Screen<'_>| {
+    screen.settle();
+    let lines = lines(screen);
+    let mut stops = 0;
+    for _ in 0..60 {
+      screen.key("Tab");
+      stops += usize::from(side.lines().focus_visible_within_signal().get_untracked());
+    }
+    assert!(lines.height > 0.0);
+    stops
+  };
+  assert!(stops_in_lines(&mut screen) > 0);
+  side.open(CHANGES);
+  side.enlarge(true);
+  assert_eq!(stops_in_lines(&mut screen), 0);
+  side.enlarge(false);
+  assert!(stops_in_lines(&mut screen) > 0);
+}
+
+#[test]
+fn frame_leaves_the_sidebar_as_the_person_had_it() {
+  let mut world = scene::world();
+  let archived = (300..309).map(|id| {
+    let mut chat = Conversation::new(id, FERRY_TIMES, &format!("Chat {id}"), id);
+    chat.listed.put_away = true;
+    chat
+  });
+  world.chats.extend(archived);
+  let stage = Stage::with(world);
+  let mut screen = Screen::on(&stage);
+  screen.resize(SIZE.0, 480);
+  screen.open(CSV);
+  screen.click("sidebar-filter");
+  screen.settle();
+  screen.click("sidebar-show-archived");
+  screen.settle();
+  let at_the_top = screen.bounds("chat-304").y;
+  screen.scroll("chat-304", 50.0);
+  screen.settle();
+  let stood = screen.bounds("chat-304");
+  assert!(stood.y < at_the_top);
+  let stands = |screen: &mut Screen<'_>, what: &str| {
+    screen.settle();
+    assert!(screen.is_there("sidebar-back"), "{what}: it shows the archive");
+    assert_eq!(screen.bounds("chat-304"), stood, "{what}");
+  };
+
+  screen.resize(800, 480);
+  screen.settle();
+  assert!(!screen.is_there("sidebar-back"));
+  screen.click("title-bar-sidebar");
+  stands(&mut screen, "laid over the page");
+  screen.key("Esc");
+  screen.settle();
+  screen.click("title-bar-sidebar");
+  stands(&mut screen, "laid over it again");
+  screen.resize(SIZE.0, 480);
+  stands(&mut screen, "wide again");
+  screen.desk.side.open(CHANGES);
+  screen.desk.side.enlarge(true);
+  screen.settle();
+  assert!(!screen.is_there("sidebar-back"));
+  screen.desk.side.enlarge(false);
+  stands(&mut screen, "after a large pane");
+  screen.desk.places.go(Place::Settings(Page::General));
+  screen.settle();
+  assert!(!screen.is_there("sidebar-back"));
+  screen.open(CSV);
+  stands(&mut screen, "after the settings");
+
+  screen.click("sidebar-filter");
+  screen.settle();
+  assert!(screen.is_there("sidebar-show-chats"));
+  screen.resize(800, 480);
+  screen.settle();
+  assert!(!screen.is_there("sidebar-show-chats"));
+  screen.key("Ctrl+K");
+  assert!(has_dialog(&screen, &Dialog::Search), "the menu went with the sidebar");
+}
+
+#[test]
+fn frame_has_keys_for_a_new_chat_the_search_and_the_settings() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let asked = asked_to_write(&screen);
+  screen.key("Ctrl+N");
+  assert_eq!(now(&screen), in_ferry_times());
+  assert!(asked_to_write(&screen) > asked);
+  screen.open(HEIC);
+  screen.key("Ctrl+K");
+  screen.settle();
+  assert!(has_dialog(&screen, &Dialog::Search));
+  screen.key("Ctrl+N");
+  screen.key("Ctrl+,");
+  assert_eq!(now(&screen), Place::Chat(HEIC), "behind a dialog");
+  screen.desk.dialogs.close_all();
+  screen.settle();
+  screen.key("Ctrl+,");
+  assert_eq!(now(&screen), Place::Settings(Page::General));
+  screen.desk.places.go(Place::Settings(Page::Servers));
+  screen.key("Ctrl+,");
+  assert_eq!(now(&screen), Place::Settings(Page::Servers), "one is there already");
+
+  screen.open(CSV);
+  loses_the_runner(&mut screen);
+  for key in ["Ctrl+N", "Ctrl+K", "Ctrl+,"] {
+    screen.key(key);
+  }
+  screen.settle();
+  assert_eq!(now(&screen), Place::Chat(CSV), "without a runner");
+  assert!(!has_dialog(&screen, &Dialog::Search));
+}
+
+#[test]
+fn frame_has_no_chats_without_a_project() {
+  let stage = Stage::new();
+  let mut screen = Screen::on(&stage);
+  let begins = now(&screen);
+  screen.key("Ctrl+N");
+  screen.key("Ctrl+K");
+  screen.settle();
+  assert_eq!(now(&screen), begins);
+  assert!(!has_dialog(&screen, &Dialog::Search));
+  screen.key("Ctrl+,");
+  assert_eq!(now(&screen), Place::Settings(Page::General));
+}
+
+#[test]
+fn frame_changes_its_look_at_once() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  assert!(!screen.is_light());
+  stage.change(|world| world.settings.general.theme = Theme::Light);
+  screen.until("it is light", |screen| screen.is_light());
+}
+
+#[test]
+fn frame_keeps_its_place() {
+  let info = {
+    let stage = Stage::drawn();
+    stage.desk().window.info()
+  };
+  let info = WindowInfo {
+    x: 100,
+    y: 50,
+    resolved_width: 1200.0,
+    resolved_height: 800.0,
+    ..info
+  };
+  let small = WindowPlace {
+    x: 100,
+    y: 50,
+    width: 1200,
+    height: 800,
+    is_maximized: false,
+  };
+  assert_eq!(size::place(&info, None), Some(small));
+  let mut large = info;
+  (large.x, large.y, large.is_maximized) = (-8, -8, true);
+  (large.resolved_width, large.resolved_height) = (2576.0, 1408.0);
+  let kept = size::place(&large, Some(small));
+  assert_eq!(
+    kept,
+    Some(WindowPlace {
+      is_maximized: true,
+      ..small
+    }),
+    "as it is when it gets small"
+  );
+  let mut away = info;
+  away.is_minimized = true;
+  assert_eq!(size::place(&away, Some(small)), None);
+  let mut full = info;
+  full.is_full_screen = true;
+  assert_eq!(size::place(&full, Some(small)), None);
+  (away.is_minimized, away.resolved_width) = (false, 0.0);
+  assert_eq!(size::place(&away, Some(small)), None);
+}
+
+#[test]
+fn frame_comes_back_where_it_was() {
+  let window = |x: i32| json!({ "x": x, "y": 60, "width": 1200, "height": 800, "is_maximized": true });
+  let stage = Stage::drawn();
+  stage.change(|world| world.remembered = Some(json!({ "sidebar": false, "window": window(40) })));
+  let mut screen = Screen::on(&stage);
+  assert!(!screen.is_there("place-of-sidebar"));
+  assert_eq!(at(&mut screen, "page"), Some((8.0, 1528.0)));
+  let place = size::last(&screen.desk).unwrap();
+  assert_eq!((place.x, place.y, place.width, place.height), (40, 60, 1200, 800));
+  assert!(place.is_maximized);
+
+  let kept = screen.desk.known.remembered().window.clone();
+  screen.move_to(300, 200);
+  assert_eq!(kept.get_untracked(), Some(place), "nobody has put it there");
+  size::restore(&screen.desk);
+  screen.settle();
+  assert_eq!(kept.get_untracked(), Some(place), "it is still on its way");
+  screen.move_to(500, 90);
+  screen.resize(1400, 900);
+  let now = WindowPlace {
+    x: 500,
+    y: 90,
+    width: 1400,
+    height: 900,
+    is_maximized: false,
+  };
+  assert_eq!(kept.get_untracked(), Some(now));
+  screen.move_to(-32000, -32000);
+  assert_eq!(kept.get_untracked(), Some(now), "it is on no screen there");
+
+  stage.change(|world| world.remembered = Some(json!({ "window": window(9000) })));
+  let screen = Screen::on(&stage);
+  assert_eq!(size::last(&screen.desk), None, "that screen is no longer there");
+}
+
+#[test]
+fn frame_dims_what_needs_the_runner() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::of(&stage, (300, 200), |_| {
+    dimmed(quiet("Rename").id("off").into(), true).into()
+  });
+  let middle = screen.bounds("off").center();
+  screen.click_at(middle.0, middle.1, MouseButton::Left, 1);
+  screen.key("Tab");
+  assert_eq!(screen.focus(), None);
+
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  loses_the_runner(&mut screen);
+  assert!(screen.is_there("place-of-sidebar") && screen.is_there("place-of-details"));
+  assert!(
+    screen.shows("Last CSV row missing") && !screen.is_there("title-bar-name"),
+    "it has no menu now"
+  );
+  screen.click("title-bar-changes");
+  assert!(!screen.desk.side.is_open(&CHANGES));
+  screen.click("title-bar-sidebar");
+  screen.settle();
+  assert!(!screen.is_there("place-of-sidebar"), "the window itself still works");
+}
+
+#[test]
+fn frame_says_below_the_settings_that_the_runner_is_gone() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  for goes_to in [Place::Settings(Page::General), Place::Settings(Page::Servers)] {
+    screen.desk.places.go(goes_to);
+    screen.settle();
+    assert_eq!(screen.bounds("line-below").height, 0.0);
+  }
+  loses_the_runner(&mut screen);
+  let (line, page) = (screen.bounds("line-below"), screen.bounds("page"));
+  assert!(line.height > 0.0 && screen.shows("Starting it again"));
+  screen.picture("frame-settings-without-a-runner");
+  assert_eq!(line.width, 800.0);
+  assert_eq!(line.y + line.height, page.y + page.height - 12.0);
+
+  let stage = Stage::new();
+  let mut screen = Screen::on(&stage);
+  loses_the_runner(&mut screen);
+  assert!(screen.shows("Starting it again"), "also where there is no project yet");
+}
+
+#[test]
+fn frame_asks_before_it_closes_what_is_at_work() {
+  let stage = Stage::drawn();
+  stage.chat(PARSER, |chat| scene::stands(chat, Now::Working, None));
+  let mut screen = Screen::on(&stage);
+  screen.click("title-bar-close");
+  screen.settle();
+  assert!(has_dialog(&screen, &Dialog::Closing));
+}
+
+#[test]
+fn frame_waits_for_the_first_runner() {
+  let stage = Stage::drawn();
+  stage.reach(Reach::Fails("access is denied".to_owned()));
+  let mut screen = Screen::on(&stage);
+  screen.settle();
+  assert!(screen.is_there("page") && screen.is_there("place-of-sidebar"));
+  for id in ["title-bar-name", "title-bar-changes", "title-bar-details"] {
+    assert!(!screen.is_there(id), "{id}");
+  }
+  let place = now(&screen);
+  for key in ["Ctrl+N", "Ctrl+K", "Ctrl+,", "Alt+Left"] {
+    screen.key(key);
+  }
+  assert_eq!(now(&screen), place);
+  assert!(!has_dialog(&screen, &Dialog::Search));
+  stage.reach(Reach::Works);
+  screen.desk.known.try_again();
+  screen.until("the chats are there", |screen| screen.shows("New chat"));
+}
+
+#[test]
+fn frame_renders_no_more_than_what_changed() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  // `Frame` always does: lurq's chrome reads the window in the render that holds it.
+  let parts = ["Middle", "TitleBar", "Chat", "Details", "Sidebar"];
+  let of = |rendered: BTreeMap<&'static str, usize>| {
+    let parts = parts.into_iter().filter(|part| rendered.contains_key(part));
+    parts.collect::<Vec<_>>()
+  };
+  let rendered = screen.renders(|screen| screen.move_to(20, 30));
+  assert_eq!(of(rendered), [""; 0], "the window is moved");
+  let rendered = screen.renders(|screen| screen.resize(SIZE.0 - 10, SIZE.1));
+  assert_eq!(of(rendered), [""; 0], "the window is a little smaller");
+  let rendered = screen.renders(|screen| screen.click("title-bar-details"));
+  // Without the details the changes are a line over the message box.
+  assert_eq!(of(rendered), ["Middle", "TitleBar", "Chat"]);
+  let rendered = screen.renders(|screen| screen.click("title-bar-sidebar"));
+  assert_eq!(of(rendered), ["Middle", "TitleBar"]);
+  let used = screen.desk.known.remembered().used.clone();
+  assert_eq!(of(screen.renders(|_| used.set([].into()))), [""; 0]);
+}
+
+#[test]
+fn frame_is_drawn_as_in_the_design() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.picture("new-chat");
+  assert_eq!(at(&mut screen, "page"), Some((268.0, 1528.0)));
+
+  screen.open(CSV);
+  screen.settle();
+  screen.picture("details");
+  assert_eq!(at(&mut screen, "place-of-details"), Some((1228.0, 1528.0)));
+
+  screen.desk.places.renaming().set(Some(Renaming {
+    chat: CSV,
+    at: NamedAt::TitleBar,
+  }));
+  screen.settle();
+  screen.picture("chat-renaming");
+  screen.desk.places.renaming().set(None);
+
+  screen.click("title-bar-changes");
+  screen.settle();
+  screen.picture("changes-open");
+  assert_eq!(at(&mut screen, "place-of-panes"), Some((1008.0, 1528.0)));
+  screen.resize(NARROW.0, NARROW.1);
+  screen.settle();
+  screen.picture("changes-open-narrow");
+  assert_eq!(at(&mut screen, "place-of-panes"), Some((692.0, 1172.0)));
+  screen.resize(SIZE.0, SIZE.1);
+  screen.click("title-bar-changes");
+
+  screen.desk.places.go(Place::Settings(Page::General));
+  screen.settle();
+  screen.picture("settings-general");
+
+  screen.open(CSV);
+  screen.leave();
+  loses_the_runner(&mut screen);
+  screen.picture("runner-starting-again");
+
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.click("title-bar-name");
+  screen.settle();
+  screen.picture("chat-menu");
+}
+
+#[test]
+fn frame_is_drawn_with_an_archived_chat_and_with_a_question() {
+  let stage = Stage::drawn();
+  stage.chat(HEIC, |chat| chat.listed.put_away = true);
+  let mut screen = Screen::on(&stage);
+  screen.open(HEIC);
+  screen.settle();
+  screen.picture("archived-chats");
+  assert!(screen.shows("archived"));
+
+  let stage = Stage::with(scene::world_with(scene::csv_edit_asked()));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.settle();
+  screen.picture("approval-edit");
+  assert_eq!(at(&mut screen, "place-of-panes"), Some((1008.0, 1528.0)));
+}
+
+#[test]
+fn frame_is_drawn_without_projects_and_without_a_runner() {
+  let stage = Stage::new();
+  let mut screen = Screen::on(&stage);
+  screen.settle();
+  screen.picture("first-start");
+  assert_eq!(at(&mut screen, "page"), Some((268.0, 1528.0)));
+
+  let stage = Stage::drawn();
+  stage.reach(Reach::Fails("access is denied".to_owned()));
+  let mut screen = Screen::on(&stage);
+  screen.until("the runner is not there", |screen| screen.desk.known.is_away());
+  screen.settle();
+  screen.picture("runner-not-started");
+  assert_eq!(at(&mut screen, "page"), Some((268.0, 1528.0)));
+}

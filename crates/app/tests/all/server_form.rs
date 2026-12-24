@@ -1066,7 +1066,7 @@ fn server_form_ends_a_sign_in_that_was_under_way() {
 }
 
 fn takes_the_runner_away(screen: &mut Screen) {
-  screen.stage.reach(Reach::Fails("It is not there.".to_owned()));
+  screen.stage.reach(Reach::Fails("Access is denied.".to_owned()));
   screen.stage.crash();
   screen.until("the runner is away", |screen| screen.desk.known.is_away());
   screen.settle();
