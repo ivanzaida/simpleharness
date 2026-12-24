@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::{Column, Text};
+use lurq::components::Column;
 use lurq::core::Memo;
 use lurq::layout::Alignment;
 use lurq::node::Element;
@@ -22,7 +22,7 @@ use simpleharness_link::settings;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::scroll;
 use simpleharness_ui::settings_sidebar::{self, Project};
-use simpleharness_ui::theme::{NOT_NOW, Shade, Space, Type};
+use simpleharness_ui::theme::{NOT_NOW, Space};
 
 use crate::desk::Desk;
 use crate::place::{Page, Place};
@@ -164,8 +164,4 @@ impl Component for Settings {
     let scrolls = scroll(content).key(key).height(Length::Fill);
     Column::new().flex(1.0).min_width(0.0).height(ALL).child(scrolls)
   }
-}
-
-fn below_a_card(note: &str) -> Text {
-  Text::new(note).variant(Type::Caption.wrapped()).color(Shade::Soft)
 }
