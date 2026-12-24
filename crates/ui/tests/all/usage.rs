@@ -1,0 +1,223 @@
+use simpleharness_ui::screen::{self, time};
+use simpleharness_ui::usage::{Allowance, Balance, Credits, ExtraUsage, Limit, Money};
+
+use crate::words::english;
+
+const MINUTE: u64 = 60_000;
+const DAY: u64 = 24 * 60 * MINUTE;
+
+fn limit(minutes: u64, percent_used: u64) -> Limit {
+  Limit {
+    minutes,
+    only_for: None,
+    percent_used: Some(percent_used),
+    resets_at: None,
+  }
+}
+
+fn money(millionths: i64, currency_code: &str) -> Money {
+  Money {
+    millionths,
+    currency_code: currency_code.into(),
+  }
+}
+
+fn balance(left: Money) -> Allowance {
+  Allowance::Balance(Balance {
+    left,
+    paid_in: None,
+    given: None,
+  })
+}
+
+#[test]
+fn usage_says_when_a_limit_resets() {
+  // A Thursday.
+  let (now, zone, says) = (screen::now(), screen::zone(), english());
+  for (at, whole, short) in [
+    ("2026-03-12 16:40", "resets at 16:40", "resets at 16:40"),
+    ("2026-03-12 23:59", "resets at 23:59", "resets at 23:59"),
+    (
+      "2026-03-13 00:00",
+      "resets tomorrow at 00:00",
+      "resets tomorrow at 00:00",
+    ),
+    (
+      "2026-03-13 09:00",
+      "resets tomorrow at 09:00",
+      "resets tomorrow at 09:00",
+    ),
+    ("2026-03-14 09:00", "resets on Saturday at 09:00", "resets Sat at 09:00"),
+    ("2026-03-15 13:30", "resets on Sunday at 13:30", "resets Sun at 13:30"),
+    ("2026-03-16 09:00", "resets on Monday at 09:00", "resets Mon at 09:00"),
+    ("2026-03-17 09:00", "resets on Tuesday at 09:00", "resets Tue at 09:00"),
+    (
+      "2026-03-18 01:00",
+      "resets on Wednesday at 01:00",
+      "resets Wed at 01:00",
+    ),
+    (
+      "2026-03-19 09:00",
+      "resets on 19 March at 09:00",
+      "resets 19 Mar at 09:00",
+    ),
+    (
+      "2026-03-21 09:00",
+      "resets on 21 March at 09:00",
+      "resets 21 Mar at 09:00",
+    ),
+    (
+      "2027-01-04 09:00",
+      "resets on 4 January at 09:00",
+      "resets 4 Jan at 09:00",
+    ),
+  ] {
+    let at = time(at);
+    assert_eq!(&*says.resets(at, now, &zone), whole);
+    assert_eq!(&*says.resets_short(at, now, &zone), short);
+  }
+  for past in [0, MINUTE, 3 * DAY, now] {
+    assert_eq!(&*says.resets(now - past, now, &zone), "has reset since", "{past}");
+    assert_eq!(&*says.resets_short(now - past, now, &zone), "has reset since", "{past}");
+  }
+}
+
+#[test]
+fn usage_names_every_day_and_month_in_its_short_form() {
+  // A Thursday.
+  let (now, zone, says) = (screen::now(), screen::zone(), english());
+  for days in 2..370 {
+    let at = now + days * DAY;
+    let day = jiff::Timestamp::from_millisecond(at as i64).unwrap();
+    let day = day.to_zoned_datetime(zone.clone());
+    let (whole, short) = match days < 7 {
+      true => ("on %A at %H:%M", "%a at %H:%M"),
+      false => ("on %-d %B at %H:%M", "%-d %b at %H:%M"),
+    };
+    assert_eq!(*says.resets(at, now, &zone), format!("resets {}", day.strftime(whole)));
+    assert_eq!(
+      *says.resets_short(at, now, &zone),
+      format!("resets {}", day.strftime(short))
+    );
+  }
+}
+
+#[test]
+fn usage_calls_a_limit_by_its_length() {
+  let says = english();
+  for (minutes, name) in [
+    (0, "0 minutes"),
+    (1, "1 minute"),
+    (90, "90 minutes"),
+    (60, "1 hour"),
+    (300, "5 hours"),
+    (24 * 60, "Day"),
+    (3 * 24 * 60, "3 days"),
+    (7 * 24 * 60, "Week"),
+    (28 * 24 * 60, "Month"),
+    (30 * 24 * 60, "Month"),
+    (31 * 24 * 60, "Month"),
+    (365 * 24 * 60, "365 days"),
+  ] {
+    let limit = limit(minutes, 0);
+    assert_eq!(&*says.allowance(&Allowance::Limit(limit.clone())), name);
+    let of_model = Allowance::Limit(Limit {
+      only_for: Some("Fable".into()),
+      ..limit
+    });
+    assert_eq!(*says.allowance(&of_model), format!("{name}, Fable"));
+  }
+  let strange = Allowance::Limit(Limit {
+    only_for: Some("Fa\u{202e}ble\nand more".into()),
+    ..limit(300, 0)
+  });
+  let name = says.allowance(&strange);
+  assert!(!name.contains(['\n', '\u{202e}']), "{name}");
+}
+
+#[test]
+fn usage_says_how_much_is_used_or_left() {
+  let says = english();
+  let of_limit = |percent_used| {
+    let limit = Limit {
+      percent_used,
+      ..limit(300, 0)
+    };
+    says.used_or_left(&Allowance::Limit(limit))
+  };
+  for (percent, said) in [
+    (Some(0), "0% used"),
+    (Some(46), "46% used"),
+    (Some(99), "99% used"),
+    (Some(100), "100% used"),
+    (Some(130), "100% used"),
+    (None, "not known"),
+  ] {
+    assert_eq!(&*of_limit(percent), said);
+  }
+  let extra = |spent, of: Option<i64>| {
+    let extra = ExtraUsage {
+      spent: money(spent, "USD"),
+      of: of.map(|of| money(of, "USD")),
+    };
+    says.used_or_left(&Allowance::ExtraUsage(extra))
+  };
+  assert_eq!(&*extra(3_200_000, Some(20_000_000)), "$16.80 left");
+  assert_eq!(&*extra(20_000_000, Some(20_000_000)), "$0.00 left");
+  assert_eq!(&*extra(21_500_000, Some(20_000_000)), "−$1.50 left");
+  assert_eq!(&*extra(3_200_000, None), "$3.20 spent");
+  assert_eq!(&*says.used_or_left(&balance(money(8_420_000, "USD"))), "$8.42 left");
+  for (credits, said) in [
+    (Credits::Left(0), "0 left"),
+    (Credits::Left(587), "587 left"),
+    (Credits::Left(12_500), "12,500 left"),
+    (Credits::Unlimited, "unlimited"),
+  ] {
+    assert_eq!(&*says.used_or_left(&Allowance::Credits(credits)), said);
+  }
+}
+
+#[test]
+fn usage_of_money_is_never_said_to_be_more_than_it_is() {
+  let says = english();
+  for (millionths, currency, said) in [
+    (8_420_000, "USD", "$8.42 left"),
+    (8_429_999, "USD", "$8.42 left"),
+    (56_100_000, "CNY", "¥56.10 left"),
+    (56_100_000, "cny", "¥56.10 left"),
+    (8_420_000, "EUR", "8.42 EUR left"),
+    (8_420_000, "", "8.42 left"),
+    (0, "USD", "$0.00 left"),
+    (1, "USD", "less than $0.01 left"),
+    (9_999, "USD", "less than $0.01 left"),
+    (9_999, "GBP", "less than 0.01 GBP left"),
+    (10_000, "USD", "$0.01 left"),
+    (-300_000, "USD", "−$0.30 left"),
+    (-1, "USD", "−$0.01 left"),
+    (999_990_000, "USD", "$999.99 left"),
+    (1_204_500_000, "USD", "$1,204.50 left"),
+    (i64::MAX, "USD", "$9,223,372,036,854.77 left"),
+    (i64::MIN, "USD", "−$9,223,372,036,854.78 left"),
+  ] {
+    assert_eq!(&*says.money_left(&money(millionths, currency)), said, "{millionths}");
+  }
+}
+
+#[test]
+fn usage_from_before_says_when_it_was() {
+  // A Thursday.
+  let (now, zone, says) = (screen::now(), screen::zone(), english());
+  for (at, said) in [
+    ("2026-03-12 14:10", "This is from 14:10."),
+    ("2026-03-11 23:59", "This is from yesterday at 23:59."),
+    ("2026-03-10 09:00", "This is from 10 March at 09:00."),
+    ("2025-12-24 09:00", "This is from 24 December at 09:00."),
+  ] {
+    for why in ["Claude Code didn’t answer", "Claude Code didn’t answer.\n"] {
+      assert_eq!(
+        *says.not_answered(why, time(at), now, &zone),
+        format!("Claude Code didn’t answer. {said}")
+      );
+    }
+  }
+}

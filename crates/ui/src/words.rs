@@ -18,11 +18,12 @@ const HOUR: u64 = 60 * MINUTE;
 const DAY: u64 = 24 * HOUR;
 
 /// In another language a day has another form after "on" than after "until", so it is no place in the text.
-struct Until {
-  today: &'static str,
-  tomorrow: &'static str,
-  from_monday: [&'static str; 7],
-  later: &'static str,
+pub(crate) struct Until {
+  pub today: &'static str,
+  pub tomorrow: &'static str,
+  pub from_monday: [&'static str; 7],
+  pub later: &'static str,
+  pub months: [&'static str; 12],
 }
 
 const BACK: Until = Until {
@@ -38,6 +39,7 @@ const BACK: Until = Until {
     "words.back.sunday",
   ],
   later: "words.back.later",
+  months: MONTHS,
 };
 
 const UNTIL: Until = Until {
@@ -53,6 +55,7 @@ const UNTIL: Until = Until {
     "words.until.sunday",
   ],
   later: "words.until.later",
+  months: MONTHS,
 };
 
 pub(crate) const MONTHS: [&str; 12] = [
@@ -129,7 +132,7 @@ impl Words {
     self.over(&UNTIL, until, now, zone)
   }
 
-  fn over(&self, says: &Until, until: u64, now: u64, zone: &TimeZone) -> Arc<str> {
+  pub(crate) fn over(&self, says: &Until, until: u64, now: u64, zone: &TimeZone) -> Arc<str> {
     let (until, now) = (local(until, zone), local(now, zone));
     let time = until.strftime("%H:%M").to_string();
     let key = match (until.date() - now.date()).get_days() {
@@ -138,7 +141,7 @@ impl Words {
       // In a week it is the same day again, which would be taken for today.
       2..=6 => says.from_monday[until.weekday().to_monday_zero_offset() as usize],
       _ => {
-        let month = self.t(MONTHS[until.month() as usize - 1]);
+        let month = self.t(says.months[until.month() as usize - 1]);
         let day = until.day().to_string();
         return self.t_args(says.later, [("day", &*day), ("month", &*month), ("time", &*time)]);
       }
