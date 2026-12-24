@@ -647,6 +647,7 @@ fn approvals_offer_what_the_runner_offers() {
   let mut screen = opened(&stage);
   let named = str::to_owned;
   let archive = r"E:\code\ferry-archive";
+  let still_asks = "Still asks for files outside the workspace, likely to hold keys or run by other programs.";
   for (offers, expected) in [
     (vec![], vec![]),
     (
@@ -659,17 +660,28 @@ fn approvals_offer_what_the_runner_offers() {
     ),
     (
       vec![Offer::File(named("a.rs")), Offer::Tool(named("edit_file"))],
-      vec!["Allow this file in this chat", "Allow edit_file in this chat"],
+      vec![
+        "Allow this file in this chat",
+        "Allow changing parts of files in this chat",
+      ],
+    ),
+    (
+      vec![Offer::Tool(named("write_file"))],
+      vec!["Allow writing whole files in this chat"],
+    ),
+    (
+      vec![Offer::Tool(named("apply_patch"))],
+      vec!["Allow patches in this chat"],
     ),
     (
       vec![
         Offer::ServerTool {
           server: named("GitHub"),
-          tool: named("create_issue"),
+          tool: named("edit_file"),
         },
         Offer::Server(named("GitHub")),
       ],
-      vec!["Allow create_issue in this chat", "Allow all of GitHub in this chat"],
+      vec!["Allow edit_file in this chat", "Allow all of GitHub in this chat"],
     ),
     (
       vec![Offer::Site(named("www.rfc-editor.org"))],
@@ -681,6 +693,10 @@ fn approvals_offer_what_the_runner_offers() {
     ),
   ] {
     let is_command = matches!(&*offers, [Offer::Command(_)]);
+    let changes_files = offers
+      .iter()
+      .any(|offer| matches!(offer, Offer::Tool(tool) if tool != "web_search"));
+    let patches = offers.contains(&Offer::Tool(named("apply_patch")));
     let approval = Approval {
       offers,
       ..command("ls")
@@ -692,6 +708,11 @@ fn approvals_offer_what_the_runner_offers() {
       screen.settle();
       assert!(screen.text("approval-once").starts_with("Allow once"));
       assert_eq!(screen.shows("Commands aren’t sandboxed."), is_command);
+      assert_eq!(screen.shows(still_asks), changes_files);
+      assert_eq!(
+        screen.shows("A patch adds, changes, moves and deletes files."),
+        patches
+      );
       let shown = (0..).map(|at| format!("approval-offer-{at}"));
       let shown = shown.take_while(|offer| screen.is_there(offer));
       let shown: Vec<_> = shown.map(|offer| screen.text(&offer)).collect();
