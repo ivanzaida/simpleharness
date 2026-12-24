@@ -12,9 +12,11 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::Keys;
 use simpleharness_ui::reply::Pressed;
 use simpleharness_ui::theme::Space;
+use simpleharness_ui::under_message::HIGH;
 
 use super::reading::Reading;
 use super::row::{LineRow, OnPress, RowProps, about};
+use super::under::{Pointed, Under};
 use super::{ALL, TranscriptProps};
 use crate::desk::Desk;
 use crate::place::Pane;
@@ -22,36 +24,47 @@ use crate::story::{Key, Line, Says};
 
 #[derive(Clone)]
 pub enum Item {
-  Line { line: Arc<Line>, at: usize, above: Space },
-  Bottom(Space),
+  Line {
+    line: Arc<Line>,
+    at: usize,
+    above: Option<Space>,
+    head: Option<Key>,
+  },
+  Under(Under),
+  Bottom(f32),
 }
 
 impl Item {
   pub fn key(&self) -> Option<Key> {
     match self {
       Self::Line { line, .. } => Some(line.key),
-      Self::Bottom(_) => None,
+      Self::Under(_) | Self::Bottom(_) => None,
+    }
+  }
+
+  fn stands(&self) -> Option<(Key, Option<Space>, Option<Key>)> {
+    match self {
+      Self::Line { line, above, head, .. } => Some((line.key, *above, *head)),
+      Self::Under(_) | Self::Bottom(_) => None,
     }
   }
 
   fn name(&self) -> String {
-    self.key().map_or_else(|| "bottom".to_owned(), |key| key.to_string())
+    match self {
+      Self::Line { line, .. } => line.key.to_string(),
+      Self::Under(under) => under.id(),
+      Self::Bottom(_) => "bottom".to_owned(),
+    }
   }
 
   fn height(&self, reading: &Reading) -> f32 {
     match self {
-      Self::Bottom(space) => space.px(),
       Self::Line { line, above, .. } => {
         let known = reading.height(line.key);
-        known.unwrap_or_else(|| above.px() + about(&line.says))
+        known.unwrap_or_else(|| above.map_or(0.0, Space::px) + about(&line.says))
       }
-    }
-  }
-
-  fn space(&self) -> Space {
-    match self {
-      Self::Line { above, .. } => *above,
-      Self::Bottom(space) => *space,
+      Self::Under(_) => HIGH,
+      Self::Bottom(height) => *height,
     }
   }
 }
@@ -59,26 +72,102 @@ impl Item {
 /// A row finds its line by itself, so that a further piece of a text is no other list.
 impl PartialEq for Item {
   fn eq(&self, other: &Self) -> bool {
-    (self.key(), self.space()) == (other.key(), other.space())
+    match (self, other) {
+      (Self::Under(one), Self::Under(two)) => one == two,
+      (Self::Bottom(one), Self::Bottom(two)) => one == two,
+      (Self::Line { .. }, Self::Line { .. }) => self.stands() == other.stands(),
+      _ => false,
+    }
   }
 }
 
-fn items(lines: &[Arc<Line>], is_helper: bool) -> Vec<Item> {
-  let (first, bottom) = if is_helper {
-    (Space::Md, Space::Md)
-  } else {
-    (Space::Xl, Space::Lg)
-  };
+fn items_of_helper(lines: &[Arc<Line>]) -> Vec<Item> {
   let rows = lines.iter().enumerate().map(|(at, line)| Item::Line {
     line: line.clone(),
     at,
-    above: match &line.says {
-      _ if at == 0 => first,
-      Says::You { .. } | Says::Agent(_) | Says::Task(_) => first,
+    above: Some(match &line.says {
+      _ if at == 0 => Space::Md,
+      Says::You { .. } | Says::Agent { .. } | Says::Task(_) => Space::Md,
       _ => Space::Sm,
-    },
+    }),
+    head: None,
   });
-  rows.chain([Item::Bottom(bottom)]).collect()
+  rows.chain([Item::Bottom(Space::Md.px())]).collect()
+}
+
+/// The row under a message or a reply fills the space that is there anyway, and below the last line there is room for it
+/// while its turn goes on, so that nothing has to move when it comes.
+fn items(lines: &[Arc<Line>]) -> Vec<Item> {
+  let last = |is_it: fn(&Says) -> bool| lines.iter().rfind(|line| is_it(&line.says)).map(|line| line.key);
+  let last_message = last(|says| matches!(says, Says::You { .. }));
+  let last_reply = last(|says| matches!(says, Says::Agent { .. }));
+  let mut items = Vec::with_capacity(lines.len() + 1);
+  let mut reply: Option<Reply> = None;
+  for (at, line) in lines.iter().enumerate() {
+    let begins = matches!(line.says, Says::You { .. } | Says::Agent { .. });
+    if begins {
+      items.extend(reply.take().and_then(|reply| reply.under(last_reply)));
+    }
+    let above = match items.last() {
+      Some(Item::Under(_)) => None,
+      Some(_) if !begins => Some(Space::Sm),
+      _ => Some(Space::Xl),
+    };
+    match (&line.says, reply.as_mut()) {
+      (Says::Agent { .. }, _) => {
+        reply = Some(Reply {
+          byline: line,
+          words: None,
+        });
+      }
+      (Says::Text(_), Some(reply)) => reply.words = Some(line),
+      _ => {}
+    }
+    let head = match &reply {
+      Some(reply) => Some(reply.byline.key),
+      None => begins.then_some(line.key),
+    };
+    items.push(Item::Line {
+      line: line.clone(),
+      at,
+      above,
+      head,
+    });
+    if let Says::You { text, at, .. } = &line.says {
+      items.push(Item::Under(Under {
+        head: line.clone(),
+        words: (!text.is_empty()).then(|| line.clone()),
+        at: *at,
+        stays: last_message == Some(line.key),
+      }));
+    }
+  }
+  items.extend(reply.and_then(|reply| reply.under(last_reply)));
+  let room = match items.last() {
+    Some(Item::Under(_)) => 0.0,
+    _ => HIGH,
+  };
+  items.push(Item::Bottom(room + Space::Sm.px()));
+  items
+}
+
+struct Reply<'l> {
+  byline: &'l Arc<Line>,
+  words: Option<&'l Arc<Line>>,
+}
+
+impl Reply<'_> {
+  fn under(&self, last: Option<Key>) -> Option<Item> {
+    let Says::Agent { ended, .. } = self.byline.says else {
+      return None;
+    };
+    Some(Item::Under(Under {
+      head: self.byline.clone(),
+      words: self.words.cloned(),
+      at: ended?,
+      stays: last == Some(self.byline.key),
+    }))
+  }
 }
 
 /// Behind the last text only the plan can stand while the text goes on.
@@ -105,9 +194,17 @@ impl Component for Lines {
     let reading = of.chat.own::<Reading>(whose).get_untracked();
     reading.comes_back();
     ctx.provide(reading.clone());
+    let pointed = Pointed::new(ctx);
+    ctx.provide(pointed);
     let items = {
       let of = of.clone();
-      ctx.memo(move || Arc::new(items(&of.lines(), of.helper.is_some())))
+      ctx.memo(move || {
+        let lines = of.lines();
+        Arc::new(match of.helper {
+          None => items(&lines),
+          Some(_) => items_of_helper(&lines),
+        })
+      })
     };
     let growing = {
       let of = of.clone();
@@ -150,7 +247,7 @@ impl Component for Lines {
     let estimated = self.reading.clone();
     let row = RowProps {
       of: self.of.clone(),
-      item: Item::Bottom(Space::Sm),
+      item: Item::Bottom(0.0),
       reading: self.reading.clone(),
       growing: self.growing.clone(),
       on_press: self.on_press.clone(),

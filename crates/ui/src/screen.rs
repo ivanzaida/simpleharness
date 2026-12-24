@@ -158,6 +158,21 @@ impl Screen {
     self.pen().drawn()
   }
 
+  /// What waits for the pointer or the focus is there before that, and only its letters are not drawn.
+  #[track_caller]
+  pub fn is_seen(&mut self, id: &str) -> bool {
+    let (bounds, list) = (self.bounds(id), self.drawn());
+    list.glyphs.iter().any(|glyph| {
+      let (x, y) = (glyph.x + glyph.width / 2.0, glyph.y + glyph.height / 2.0);
+      let is_in = (bounds.x..bounds.x + bounds.width).contains(&x) && (bounds.y..bounds.y + bounds.height).contains(&y);
+      let mut around = list
+        .layers
+        .iter()
+        .filter(|layer| (layer.start_order..layer.end_order).contains(&glyph.order));
+      is_in && glyph.color[3] > 0.0 && around.all(|layer| layer.is_visible())
+    })
+  }
+
   /// For what moves alone. What waits for its time, such as a tip, comes with `wait`.
   #[track_caller]
   pub fn after(&mut self, time: Duration) {

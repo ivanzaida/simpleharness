@@ -1,0 +1,26 @@
+{
+  "days": {
+    "one": "{{count}} day ago",
+    "other": "{{count}} days ago"
+  },
+  "hours": {
+    "one": "{{count}} hour ago",
+    "other": "{{count}} hours ago"
+  },
+  "in_full": {
+    "monday": "Monday, {{day}} {{month}} {{year}}, {{time}}",
+    "tuesday": "Tuesday, {{day}} {{month}} {{year}}, {{time}}",
+    "wednesday": "Wednesday, {{day}} {{month}} {{year}}, {{time}}",
+    "thursday": "Thursday, {{day}} {{month}} {{year}}, {{time}}",
+    "friday": "Friday, {{day}} {{month}} {{year}}, {{time}}",
+    "saturday": "Saturday, {{day}} {{month}} {{year}}, {{time}}",
+    "sunday": "Sunday, {{day}} {{month}} {{year}}, {{time}}"
+  },
+  "just_now": "just now",
+  "minutes": {
+    "one": "{{count}} minute ago",
+    "other": "{{count}} minutes ago"
+  },
+  "of_another_year": "{{day}} {{month}} {{year}}",
+  "of_this_year": "{{day}} {{month}}"
+}

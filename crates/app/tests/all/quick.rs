@@ -1,3 +1,5 @@
+mod under_messages;
+
 use std::time::Duration;
 
 use serde_json::json;
@@ -269,18 +271,19 @@ fn quick_another_chat_renders_no_more_if_it_is_long() {
   let leaves = |_: &Stage, screen: &mut Screen| screen.open(ROUTES);
   let opens = |_: &Stage, screen: &mut Screen| screen.open(CSV);
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &leaves, &opens));
-  at_most(&cost, 5, 700);
+  at_most(&cost, 5, 770);
   assert_eq!(cost.renders["ListedChat"], 2, "{cost:?}");
-  assert!(cost.renders["LineRow"] <= 30, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 280, "{cost:?}");
+  assert!(cost.renders["LineRow"] <= 38, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 320, "{cost:?}");
 }
 
 #[test]
 fn quick_scrolling_renders_no_more_in_a_long_chat() {
   let scrolls = |_: &Stage, screen: &mut Screen| (0..20).for_each(|_| screen.scroll("lines", -300.0));
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &nothing, &scrolls));
-  at_most(&cost, 25, 2_100);
-  assert!(cost.renders["LineRow"] <= 30, "{cost:?}");
+  at_most(&cost, 25, 2_800);
+  // Each time the pointer comes from one reply to another, and the rows under both of them change.
+  assert!(cost.renders["LineRow"] <= 64, "{cost:?}");
 }
 
 #[test]
@@ -372,6 +375,11 @@ fn quick_a_minute_renders_the_chats_whose_age_changes() {
     let rows = screen.ids("chat-").into_iter().filter(|id| !id.contains("-more"));
     rows.map(|id| screen.text(&id)).collect::<Vec<_>>()
   };
+  let times = |screen: &Screen| {
+    let times = screen.ids("under-").into_iter().filter(|id| id.ends_with("-when"));
+    times.map(|id| screen.text(&id)).collect::<Vec<_>>()
+  };
+  let times_before = times(&screen);
   let before = rows(&screen);
   let cost = screen.cost(|screen| screen.wait(MINUTE));
   let after = rows(&screen);
@@ -381,9 +389,20 @@ fn quick_a_minute_renders_the_chats_whose_age_changes() {
     before.len() > 20 && (1..10).contains(&changed),
     "{changed} of {after:?}"
   );
-  let renders = ["ListedChat", "SidebarRow", "TooltipHost"].map(|name| (name, changed));
+  let passed = times_before
+    .iter()
+    .zip(times(&screen))
+    .filter(|(before, after)| *before != after);
+  let passed = passed.count();
+  assert!(passed > 0, "{times_before:?}");
+  let renders = [
+    ("ListedChat", changed),
+    ("SidebarRow", changed),
+    ("TooltipHost", changed + passed),
+    ("When", passed),
+  ];
   assert_eq!(cost.renders, renders.into());
-  at_most(&cost, 5, 30);
+  at_most(&cost, 5, 70);
 }
 
 #[test]
@@ -423,7 +442,7 @@ fn quick_a_menu_renders_alone() {
 fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
   let opens = |_: &Stage, screen: &mut Screen| screen.desk.side.open(Pane::Helpers { helper: Some(1) });
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens));
-  at_most(&cost, 5, 450);
+  at_most(&cost, 5, 490);
   // `StepLine` is there twice, in the app and in `ui`.
   assert_eq!(cost.renders["StepLine"], 2, "{cost:?}");
   assert!(cost.renders.values().sum::<usize>() <= 90, "{cost:?}");
@@ -441,7 +460,7 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
 fn quick_a_narrower_window_renders_only_what_the_room_changes() {
   let a_little = |_: &Stage, screen: &mut Screen| screen.resize(SIZE.0 - 10, SIZE.1);
   let renders = ["Frame", "Front", "Holds", "Keep", "Measure", "ButtonsOfWindow"].map(|name| (name, 1));
-  both(costs([FEW, MANY], &nothing, &a_little), renders, 2, 170);
+  both(costs([FEW, MANY], &nothing, &a_little), renders, 2, 190);
 
   let much = |_: &Stage, screen: &mut Screen| {
     screen.resize(1000, SIZE.1);
@@ -451,7 +470,7 @@ fn quick_a_narrower_window_renders_only_what_the_room_changes() {
   let [few, many] = costs([FEW, MANY], &nothing, &much);
   assert_eq!(few.renders, many.renders);
   assert!(many.renders.values().sum::<usize>() <= 30, "{many:?}");
-  at_most(&many, 5, 300);
+  at_most(&many, 5, 320);
 }
 
 #[test]
