@@ -134,6 +134,22 @@ fn going_back_asks_first_and_puts_the_words_into_the_box() {
 }
 
 #[test]
+fn going_back_takes_a_double_click_for_one() {
+  let stage = with(both_files());
+  let mut screen = opened(&stage);
+  let arrow = arrow(&screen, SECOND);
+  screen.double_click(&arrow);
+  screen.settle();
+  assert!(screen.is_there(ASKS) && gone(&stage).is_empty());
+  screen.wait(Duration::from_secs(1));
+  screen.double_click("go-back");
+  screen.until("the question is closed", |screen| !screen.is_there(ASKS));
+  screen.settle();
+  assert_eq!(gone(&stage).len(), 1);
+  assert_eq!(screen.value(TEXT), SECOND);
+}
+
+#[test]
 fn going_back_asks_only_for_the_files_that_are_to_go_back() {
   let stays = returning("README.md", Returns::Stays(Stays::Changed));
   let mixed = [&[stays.clone()][..], &both_files()].concat();
