@@ -16,7 +16,7 @@ use simpleharness_ui::dialog::{buttons, question, refused, says};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::rows::{card, folding, row};
 use simpleharness_ui::theme::Space;
-use simpleharness_ui::words::{chat_name, split_path};
+use simpleharness_ui::words::split_path;
 
 use super::fold;
 use crate::closing::with_state;
@@ -110,7 +110,7 @@ impl Component for RemoveProject {
       .id("remove-project")
       .child(self.card(&words, &project, &chats, &busy))
       .child(says(&stays))
-      .children(self.removing.refused().map(|why| refused(&why.told.sentence)))
+      .children(self.removing.refused().map(|why| refused(&words.told(&why.told))))
       .footer(buttons(match is_careful {
         true => [remove, cancel],
         false => [cancel, remove],
@@ -127,10 +127,10 @@ impl RemoveProject {
       false => heading.detail(&*written_out(folder)),
     };
     let busy = busy.iter().map(|(busy, shown)| {
-      let row = row(chat_name(&shown.chat)).key(shown.chat.id.to_string());
+      let row = row(&words.chat_name(&shown.chat)).key(shown.chat.id.to_string());
       Element::from(with_state(row, *busy))
     });
-    let busy = folding("remove-project-more", &self.has_all, FIRST, busy.collect());
+    let busy = folding(words, "remove-project-more", &self.has_all, FIRST, busy.collect());
     card()
       .spacing(Space::Xxs)
       .child(heading)
