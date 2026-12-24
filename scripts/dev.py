@@ -19,6 +19,7 @@ import base64
 import concurrent.futures
 import contextlib
 import hashlib
+import itertools
 import json
 import msvcrt
 import os
@@ -40,6 +41,10 @@ OWN = "simpleharness"  # every package of ours starts with this; their build res
 MOST_LINES = 80
 SILENCE = 120  # seconds
 BUILDS_AT_ONCE = 3  # one takes every core and up to 2 GB; more at once would only slow each other and the person down
+# These wait for other programs most of the time: sixteen at once take five cores, and the others get what is left of a turn.
+WAITING_TESTS = "crates/core/tests/all/main.rs"
+WAITING_AT_ONCE = 16
+COMPUTING_AT_ONCE = max(2, os.cpu_count() // 2)
 DEPS_KEY = "deps.key"
 
 
@@ -108,8 +113,8 @@ def files_under(source, to):
 
 
 def seed():
-    """Compiled files are hard links, for neither cargo nor rustc writes into one in place. Cargo's records and rustc's lists
-    of sources (`.d`) are copies, because those are written in place."""
+    """Compiled files are hard links, for neither cargo nor rustc nor the linker in `.cargo/config.toml` writes into one in
+    place. Cargo's records and rustc's lists of sources (`.d`) are copies, because those are written in place."""
     to = TARGET / "debug"
     if to.exists():
         return
@@ -132,7 +137,7 @@ def seed():
     records = files_under(source / ".fingerprint", partial / ".fingerprint")
     share(records, link=False)
     built = files_under(source / "deps", partial / "deps")
-    # Only a test of ours is an .exe here. The linker does write into that in place, so sharing it would change it there too.
+    # Only a test of ours is an .exe here, and that is no dependency.
     tests = {Path(path).stem for path, _ in built if path.endswith(".exe")}
     built = [pair for pair in built if Path(pair[0]).stem not in tests]
     outputs = files_under(source / "build", partial / "build")
@@ -179,22 +184,32 @@ def remove(folder):
     shutil.rmtree(folder, onexc=again)
 
 
+def own_folder(runs):
+    """An earlier run can have had the same number, and something may still have a file of it open."""
+    for more in itertools.count():
+        folder = runs / f"{os.getpid()}-{more}"
+        mine = open(f"{folder}.lock", "w")
+        while not is_locked(mine):  # another run looks at this moment whether anybody holds it
+            time.sleep(0.1)
+        remove(folder)
+        with contextlib.suppress(FileExistsError):
+            folder.mkdir()
+            return folder, mine
+        mine.close()
+
+
 @contextlib.contextmanager
 def temporary_folder():
     """A test cannot always remove its own: something may still have a file open, or it was stopped. What a run could not
     remove, the next one does. A run that still goes on has its file locked."""
     runs = Path(tempfile.gettempdir()) / f"{OWN}-tests"
     runs.mkdir(exist_ok=True)
-    folder = runs / str(os.getpid())
-    with open(f"{folder}.lock", "w") as mine:
-        while not is_locked(mine):  # another run looks at this moment whether anybody holds it
-            time.sleep(0.1)
+    folder, mine = own_folder(runs)
+    with mine:
         for lock in runs.glob("*.lock"):
             with contextlib.suppress(OSError), open(lock, "r+") as other:
                 if lock.stem != folder.name and is_locked(other):
                     remove(lock.with_suffix(""))
-        remove(folder)  # of an earlier run that had the same number
-        folder.mkdir()
         try:
             yield {"TEMP": str(folder), "TMP": str(folder)}
         finally:
@@ -205,57 +220,116 @@ def temporary_folder():
                 lock.unlink()
 
 
-def heard(args, env):
-    running = subprocess.Popen(["cargo", *args], cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
-    said, last = [], time.time()
+class Tests:
+    def __init__(self, built, filters, env):
+        self.name = Path(built["target"]["src_path"]).relative_to(ROOT).as_posix()
+        self.program, self.filters = Path(built["executable"]), filters
+        self.how = {"cwd": Path(built["manifest_path"]).parent, "env": env, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True, "encoding": "utf-8", "errors": "replace"}
+        self.waits = self.name == WAITING_TESTS
+        self.at_once = WAITING_AT_ONCE if self.waits else COMPUTING_AT_ONCE
+        self.left = self.running = self.last = None
+        self.said, self.is_over, self.is_stuck = [], False, False
 
-    def listen():
-        nonlocal last
-        for line in running.stdout:
-            said.append(line.rstrip())
-            last = time.time()
+    def may_have_one(self):
+        """Every part of a test's name stands in one of the sources, which rustc lists in a file beside the program."""
+        if not self.filters or any(each.startswith("-") for each in self.filters):
+            return True
+        listed = self.program.with_suffix(".d").read_text(encoding="utf-8").splitlines()
+        sources = [ROOT / line[:-1].replace("\\ ", " ") for line in listed if line.endswith(".rs:")]
+        text = "\n".join(source.read_text(encoding="utf-8") for source in sources)
+        return any(all(part in text for part in each.split("::")) for each in self.filters)
 
-    listening = threading.Thread(target=listen, daemon=True)
-    listening.start()
-    while listening.is_alive():
-        listening.join(1)
-        # Once the first test runs, nothing is built any more.
-        if time.time() - last > SILENCE and any(line.startswith("running ") for line in said):
-            say_where_it_stands(running.pid, said)
-            subprocess.run(["taskkill", "/PID", str(running.pid), "/T", "/F"], capture_output=True)
-            listening.join(10)
-            return 1, []
-    return running.wait(), said
+    def count(self):
+        try:
+            listed = subprocess.run([self.program, "--list", *self.filters], **self.how)
+            self.left = len(re.findall(r": test$", listed.stdout, re.M))
+        except OSError:  # it cannot be started, and `run` says why
+            self.left = 0
+
+    def run(self):
+        own = [] if any(each.startswith("--test-threads") for each in self.filters) else [f"--test-threads={self.at_once}"]
+        try:
+            self.last = time.time()
+            self.running = subprocess.Popen([self.program, *own, *self.filters], **self.how)
+            for line in self.running.stdout:
+                self.said.append(line.rstrip())
+                self.last = time.time()
+                self.left -= re.match(r"test \S+.* \.\.\. ", line) is not None
+            self.running.wait()
+        except OSError as error:
+            self.said.append(f"It cannot be started: {error}")
+        self.is_over = True
+
+    def stops_if_stuck(self):
+        """Also when it has ended itself, and something that it has started holds on to its output."""
+        if self.is_over or not self.running or time.time() - self.last < SILENCE:
+            return
+        late = {line.split()[1] for line in self.said if "has been running for over" in line}
+        ended = {line.split()[1] for line in self.said if re.match(r"test \S+ \.\.\. ", line)}
+        print(f"test: nothing has happened for {SILENCE} s in {self.name}. These do not end: {', '.join(sorted(late - ended)) or 'nobody says which'}")
+        for number, program in [(self.running.pid, self.program.name), *stacks.below(self.running.pid)]:
+            if self.running.poll() is None and re.match(r"\w+-[0-9a-f]{16}\.exe$", program):
+                print(f"Its threads that are not idle, in {program}:\n" + "\n".join(stacks.stacks(number)))
+        subprocess.run(["taskkill", "/PID", str(self.running.pid), "/T", "/F"], capture_output=True)
+        self.is_over = self.is_stuck = True
+
+    def passed(self):
+        return sum(int(count) for count in re.findall(r"^test result: \w+\. (\d+) passed", "\n".join(self.said), re.M))
+
+    def failed(self):
+        """A test can also end its whole program, even with 0, and then nothing is said of the others."""
+        return self.is_stuck or not self.running or self.running.returncode != 0 or not any(line.startswith("test result: ok") for line in self.said)
 
 
-def say_where_it_stands(cargo, said):
-    late = {line.split()[1] for line in said if "has been running for over" in line}
-    ended = {line.split()[1] for line in said if re.match(r"test \S+ \.\.\. ", line)}
-    print(f"test: nothing has happened for {SILENCE} s. These do not end: {', '.join(sorted(late - ended)) or 'nobody says which'}")
-    for number, program in stacks.below(cargo):
-        if re.match(r"\w+-[0-9a-f]{16}\.exe$", program):
-            print(f"Its threads that are not idle, in {program}:\n" + "\n".join(stacks.stacks(number)))
+def start(what):
+    threading.Thread(target=what, daemon=True).start()
 
 
-def cargo(name, *args, variables=None):
+def run_tests(programs):
+    # All at once, for Windows looks through a new program before it starts it, and that can take ten seconds.
+    for each in programs:
+        start(each.count)
+    waiting = list(programs)
+    while not all(each.is_over for each in programs):
+        # The tests of a program that has few of them are long. The many short ones fill up what these leave.
+        for each in sorted((each for each in waiting if each.left is not None), key=lambda each: each.left):
+            computing = sum(min(other.left, other.at_once) for other in programs if not other.waits and not other.is_over and other not in waiting)
+            if each.waits or computing <= COMPUTING_AT_ONCE // 2:
+                waiting.remove(each)
+                start(each.run)
+        for each in programs:
+            each.stops_if_stuck()
+        time.sleep(0.05)
+
+
+def show(said, most, dull=r"$"):
+    useful = [line for line in said if line.strip() and not re.match(dull, line)]
+    print("\n".join(useful[:most]))
+    if len(useful) > most:
+        print(f"... {len(useful) - most} more lines")
+
+
+def took(began, waited):
+    return f"{time.time() - began:.1f} s" + (f" after waiting {waited:.0f} s for other builds" if waited > 2 else "")
+
+
+def build(name, *args, began, waited):
+    done = subprocess.run(["cargo", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    said = done.stderr.splitlines()
+    if done.returncode:
+        show(said, MOST_LINES, r"\s*(Compiling|Checking|Finished|Running|Locking|Blocking) ")
+        print(f"{name}: failed after {took(began, waited)}")
+        sys.exit(1)
+    outside = [line for line in said if re.match(r"\s*(Compiling|Checking) ", line) and OWN not in line]
+    return done.stdout, f", built {len(outside)} dependencies" if outside else ""
+
+
+def cargo(name, *args):
     seed()
     with turn() as waited:
         began = time.time()
-        code, said = heard(args, {**os.environ, **(variables or {})})
-        took = f"{time.time() - began:.1f} s" + (f" after waiting {waited:.0f} s for other builds" if waited > 2 else "")
-    said = [line for line in said if line.strip()]
-    outside = [line for line in said if re.match(r"\s*(Compiling|Checking) ", line) and OWN not in line]
-    if code:
-        useful = [line for line in said if not re.match(r"\s*(Compiling|Checking|Finished|Running|Locking|Blocking) |test .* \.\.\. (ok|ignored.*)$|running \d+ tests?$|test result: ok", line)]
-        print("\n".join(useful[:MOST_LINES]))
-        if len(useful) > MOST_LINES:
-            print(f"... {len(useful) - MOST_LINES} more lines")
-        print(f"{name}: failed after {took}")
-        sys.exit(1)
-    results = [int(count) for count in re.findall(r"test result: ok\. (\d+) passed", "\n".join(said))]
-    passed = sum(results)
-    print(f"{name}: ok, {took}" + (f", {passed} passed" if results else "") + (f", built {len(outside)} dependencies" if outside else ""))
-    return passed
+        _, built = build(name, *args, began=began, waited=waited)
+        print(f"{name}: ok, {took(began, waited)}{built}")
 
 
 def check():
@@ -264,11 +338,27 @@ def check():
 
 
 def test(*filters, variables=None):
-    # The window has 8 MB of stack, and so has a test that builds a page of it: without optimization 2 MB are not enough.
-    variables = {"RUST_MIN_STACK": str(8 << 20), **(variables or {})}
+    seed()
     # Always the whole workspace: with `-p`, cargo picks other features and builds the dependencies a second time.
-    with temporary_folder() as folders:
-        passed = cargo("test", "test", "--workspace", "--lib", "--bins", "--tests", "--no-fail-fast", "--", *filters, variables=variables | folders)
+    parts = ["--workspace", "--lib", "--bins", "--tests"]
+    with temporary_folder() as folders, turn() as waited:
+        began = time.time()
+        said, built = build("test", "test", *parts, "--no-run", "--message-format=json-render-diagnostics", began=began, waited=waited)
+        # The window has 8 MB of stack, and so has a test that builds a page of it: without optimization 2 MB are not enough.
+        env = {**os.environ, "RUST_MIN_STACK": str(8 << 20), **(variables or {}), **folders}
+        made = [each for each in map(json.loads, said.splitlines()) if each.get("executable") and each["profile"]["test"]]
+        programs = [each for each in (Tests(each, filters, env) for each in made) if each.may_have_one()]
+        run_tests(programs)
+        failed = [each for each in programs if each.failed()]
+        passed = sum(each.passed() for each in programs)
+        for each in failed:
+            code = each.running.returncode if each.running and not each.is_stuck else 101
+            print(f"In {each.name}" + (f", which has ended with {code if code < 256 else hex(code)}:" if code != 101 else ":"))
+            show(each.said, MOST_LINES // len(failed), r"test .* \.\.\. (ok|ignored.*)$|running \d+ tests?$|test result: ok")
+        if failed:
+            print(f"test: failed after {took(began, waited)}, {passed} passed")
+            sys.exit(1)
+        print(f"test: ok, {took(began, waited)}, {passed} passed{built}")
     if filters and not passed:
         sys.exit(f"test: no test has {' or '.join(filters)} in its name")
 
