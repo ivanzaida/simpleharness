@@ -493,7 +493,7 @@ Every pane with more than one thing in it works the same way: pick on top, see i
 `web_search` is the search that Claude Code and Codex have themselves, for every agent, with an account that is signed in. Which
 one does it can be chosen in the settings. `web_fetch` uses a headless Chromium: the Edge that comes with Windows, or Chrome. It
 starts when it is first needed, has a new empty profile without your sign-ins and cookies, and ends when it has had nothing to do
-for a while. The `browser` tool of step 4 will use the same one.
+for a while. The `browser` tool uses the same one, and its pages stay open between two calls of a chat.
 
 ## Known limits and risks
 

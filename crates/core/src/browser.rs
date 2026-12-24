@@ -15,15 +15,22 @@ use url::Url;
 
 use crate::process::{Launch, Running};
 
+mod clock;
+mod context;
 mod devtools;
 mod gate;
 mod page;
 mod pipe;
+mod script;
+mod tab;
 
+pub use clock::Clock;
 use devtools::{CallError, Devtools};
 use gate::Gate;
 pub use gate::Net;
 pub use page::{Arrived, File as WebFile, Page, PageError, Snapshot};
+pub use script::{NewProblem, Said, Script, Wrong};
+pub use tab::{Button, Choice, Click, Fault, Held, Host, Picture, Pressed, Source, Tab, Target};
 
 const PAGES_AT_ONCE: usize = 4;
 const LOADING: Duration = Duration::from_secs(30);
@@ -32,6 +39,8 @@ const STARTING: Duration = Duration::from_secs(20);
 const PROFILE: &str = "simpleharness-browser-";
 const TEMP: &str = "temp";
 const LEFT_OVER: Duration = Duration::from_secs(10 * 60);
+/// For each page and for each part of the browser. A page that wants more breaks, and nothing else does.
+const MEMORY_OF_EACH: usize = 2 << 30;
 
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum BrowserError {
@@ -94,7 +103,7 @@ pub struct Browser {
 
 struct Live {
   devtools: Arc<Devtools>,
-  _nowhere: Gate,
+  nowhere: Gate,
   used: Mutex<Used>,
   changed: Notify,
 }
@@ -178,12 +187,7 @@ impl Browser {
       let gate = gate.map_err(|error| BrowserError::Gate(error.to_string()))?;
       let devtools = lease.devtools().clone();
       let page = Page::open(lease, place, gate, address, self.options.loading);
-      let page = timeout(self.options.starting, page).await.unwrap_or_else(|_| {
-        // It runs and does not answer. Every other call would wait for it too.
-        devtools.end();
-        Err(BrowserError::Gone.into())
-      });
-      match page {
+      match self.answers(&devtools, page).await {
         Err(PageError::Browser(BrowserError::Gone)) if !again => again = true,
         page => {
           let page = page?;
@@ -192,6 +196,18 @@ impl Browser {
         }
       }
     }
+  }
+
+  /// One that runs and does not answer is ended. Every other call would wait for it too.
+  async fn answers<T, E: From<BrowserError>>(
+    &self,
+    devtools: &Devtools,
+    call: impl Future<Output = Result<T, E>>,
+  ) -> Result<T, E> {
+    timeout(self.options.starting, call).await.unwrap_or_else(|_| {
+      devtools.end();
+      Err(BrowserError::Gone.into())
+    })
   }
 
   /// The start is a task of its own: whoever stops waiting for it leaves nothing half done behind.
@@ -269,7 +285,7 @@ async fn run(options: Options, over: CancellationToken, tell: watch::Sender<Opti
     Ok((running, devtools, nowhere)) => {
       let live = Arc::new(Live {
         devtools: Arc::new(devtools),
-        _nowhere: nowhere,
+        nowhere,
         used: Mutex::default(),
         changed: Notify::new(),
       });
@@ -297,6 +313,7 @@ async fn start(
     .env("TMP", &temp)
     // Windows sets it for some programs. Edge then starts itself a second time without it, and that one has no pipes.
     .hide_env("__COMPAT_LAYER")
+    .memory_of_each(MEMORY_OF_EACH)
     .args(theirs.arguments())
     .args(arguments(profile, nowhere.port()));
   let running = theirs.lend(|| launch.start()).map_err(|error| fault(&error))?;
@@ -536,7 +553,7 @@ mod tests {
     let ((to, _hears), (_says, from)) = (tokio::io::duplex(1024), tokio::io::duplex(1024));
     let live = Arc::new(Live {
       devtools: Arc::new(Devtools::on(to, from)),
-      _nowhere: Gate::open(None, None).await.unwrap(),
+      nowhere: Gate::open(None, None).await.unwrap(),
       used: Mutex::default(),
       changed: Notify::new(),
     });

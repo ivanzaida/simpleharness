@@ -23,7 +23,7 @@ pub enum CallError {
   Gone,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Event {
   pub method: String,
   pub params: Value,
@@ -45,7 +45,8 @@ enum Order {
     answer: oneshot::Sender<Result<Value, CallError>>,
   },
   Listen {
-    session: String,
+    /// `None` for what the browser tells of itself, which many may hear.
+    session: Option<String>,
     to: mpsc::UnboundedSender<Event>,
   },
 }
@@ -86,11 +87,16 @@ impl Devtools {
   }
 
   pub fn listen(&self, session: &str) -> mpsc::UnboundedReceiver<Event> {
+    self.hear(Some(session.into()))
+  }
+
+  pub fn listen_to_the_browser(&self) -> mpsc::UnboundedReceiver<Event> {
+    self.hear(None)
+  }
+
+  fn hear(&self, session: Option<String>) -> mpsc::UnboundedReceiver<Event> {
     let (to, events) = mpsc::unbounded_channel();
-    let _ = self.orders.send(Order::Listen {
-      session: session.into(),
-      to,
-    });
+    let _ = self.orders.send(Order::Listen { session, to });
     events
   }
 
@@ -185,6 +191,7 @@ async fn serve(
   };
   let mut waiting = HashMap::<u64, (&'static str, oneshot::Sender<_>)>::new();
   let mut listening = HashMap::<String, mpsc::UnboundedSender<Event>>::new();
+  let mut to_the_browser = Vec::<mpsc::UnboundedSender<Event>>::new();
   let mut last = 0u64;
   loop {
     tokio::select! {
@@ -192,7 +199,11 @@ async fn serve(
         None => return,
         Some(Order::Listen { session, to }) => {
           listening.retain(|_, to| !to.is_closed());
-          listening.insert(session, to);
+          to_the_browser.retain(|to| !to.is_closed());
+          match session {
+            Some(session) => drop(listening.insert(session, to)),
+            None => to_the_browser.push(to),
+          }
         }
         Some(Order::Call { session, method, params, answer }) => {
           last += 1;
@@ -232,10 +243,16 @@ async fn serve(
             Some(fault) => Err(CallError::Refused { method, message: fault.message }),
             None => Ok(said.result.unwrap_or_default()),
           });
-        } else if let (Some(method), Some(session)) = (said.method, said.session_id)
-          && let Some(to) = listening.get(&session)
-        {
-          let _ = to.send(Event { method, params: said.params });
+        } else if let Some(method) = said.method {
+          let event = Event { method, params: said.params };
+          match said.session_id {
+            Some(session) => {
+              if let Some(to) = listening.get(&session) {
+                let _ = to.send(event);
+              }
+            }
+            None => to_the_browser.retain(|to| to.send(event.clone()).is_ok()),
+          }
         }
       }
     }
@@ -275,6 +292,7 @@ mod tests {
     let first = devtools.call(None, "Browser.getVersion", json!({}));
     let second = devtools.call(Some("S"), "Page.enable", json!({"a": 1}));
     let mut events = devtools.listen("S");
+    let mut all = [(); 2].map(|()| devtools.listen_to_the_browser());
     assert_eq!(
       heard(&mut browser).await,
       json!({"id": 1, "method": "Browser.getVersion", "params": {}})
@@ -302,6 +320,10 @@ mod tests {
       (event.method.as_str(), &event.params["n"]),
       ("Page.loadEventFired", &json!(2))
     );
+    for all in &mut all {
+      assert_eq!(all.recv().await.unwrap().method, "Target.targetCreated");
+      assert!(all.try_recv().is_err());
+    }
   }
 
   #[tokio::test]
