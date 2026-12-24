@@ -163,6 +163,10 @@ impl Outside for Played {
   fn is_on_a_screen(&self, _: &WindowPlace) -> bool {
     false
   }
+
+  fn rounds(&self, _: &WindowHandle) -> bool {
+    true
+  }
 }
 
 const PATIENCE: Duration = Duration::from_secs(20);

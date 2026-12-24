@@ -835,7 +835,7 @@ impl<D: Dialog> Component for Part<D> {
       .title_bar(ChromeTitleBar::new().height(0.0).draw(|_, _| Element::new()))
       .border(ChromeBorderPolicy::Hidden)
       .resize_handles(ResizeHandlePolicy::Disabled);
-    self.around.window(ctx, chrome, |ctx| {
+    self.around.layers(ctx, chrome, false, |ctx| {
       Column::new()
         .size(ALL, ALL)
         .background(Shade::Panel)
