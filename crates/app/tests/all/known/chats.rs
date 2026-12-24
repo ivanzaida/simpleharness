@@ -4,6 +4,7 @@ use simpleharness::known::Opening;
 use simpleharness::place::{Page, Place};
 use simpleharness_link::chat::{ChatId, Entry, Next, What};
 use simpleharness_link::messages::{Ask, News};
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 
 use super::{Writes, go, new_chat, open, opened, said};
@@ -62,7 +63,7 @@ fn known_chat_passes_over_what_an_earlier_look_brings() {
   stage.tells(&News::Lost {
     chat: ROUTES,
     look: first,
-    why: "of before".to_owned(),
+    why: Told::said("of before"),
   });
   stage.settle();
   assert_eq!(
@@ -90,7 +91,7 @@ fn known_chat_that_cannot_be_read_says_why_and_is_opened_again() {
   assert_eq!(before.len(), 1);
 
   let (_, _, look) = *stage.asked(opened).last().unwrap();
-  let why = "The disk `D` is full.".to_owned();
+  let why = Told::said("The disk `D` is full.");
   stage.tells(&News::Lost {
     chat: ROUTES,
     look,
@@ -307,7 +308,7 @@ fn known_chat_asks_again_for_an_account_that_broke_a_turn_off() {
       chat.begins(&codex());
       chat.ends(Ended::Failed(Failure {
         kind,
-        sentence: "It failed.".to_owned(),
+        told: Told::said("It failed."),
       }));
     });
   };

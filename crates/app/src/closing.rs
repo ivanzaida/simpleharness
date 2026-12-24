@@ -138,7 +138,7 @@ impl Component for Closing {
       .id("closing")
       .children(card)
       .children(waits.then(|| says(&words.t("closing.waits"))))
-      .children(refusal.map(|refusal| refused(&refusal.sentence)))
+      .children(refusal.map(|refusal| refused(&refusal.told.sentence)))
       .footer(buttons([stop, keep]))
   }
 }

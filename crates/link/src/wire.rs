@@ -3,8 +3,12 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::time::timeout;
+
+use crate::told;
+use crate::told::Told;
 
 pub const LONGEST: usize = 64 * MB;
 const MB: usize = 1024 * 1024;
@@ -15,16 +19,28 @@ const PIECE: usize = 64 * 1024;
 /// None of them quotes the message: it can hold a key.
 #[derive(Debug, thiserror::Error)]
 pub enum WireError {
-  #[error("a message of {} MB is too long, {} are the most", size.div_ceil(MB), LONGEST / MB)]
+  #[error("{}", self.told())]
   TooLong { size: usize },
-  #[error("a message cannot be written as JSON")]
+  #[error("{}", self.told())]
   NotJson,
-  #[error("a message is not understood from byte {place} on")]
+  #[error("{}", self.told())]
   NotUnderstood { place: usize },
-  #[error("it has closed the connection")]
+  #[error("{}", self.told())]
   Closed,
   #[error(transparent)]
   Way(#[from] io::Error),
+}
+
+impl WireError {
+  pub fn told(&self) -> Told {
+    match self {
+      Self::TooLong { size } => told!("wire.too_long", size = size.div_ceil(MB), most = LONGEST / MB),
+      Self::NotJson => told!("wire.not_json"),
+      Self::NotUnderstood { place } => told!("wire.not_understood", place = place.to_string()),
+      Self::Closed => told!("wire.closed"),
+      Self::Way(error) => Told::said(error.to_string()),
+    }
+  }
 }
 
 pub(crate) fn pack(message: &impl Serialize) -> Result<Vec<u8>, WireError> {
@@ -90,6 +106,9 @@ pub(crate) struct Hello {
   /// Only a runner says this, and then nothing more.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub cannot_start: Option<String>,
+  /// The same as a [`Told`], which only a window of the same version reads. Another one passes it over.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub told: Option<Value>,
 }
 
 impl Hello {
@@ -97,6 +116,7 @@ impl Hello {
     Self {
       version: version.into(),
       cannot_start: None,
+      told: None,
     }
   }
 }
@@ -129,7 +149,7 @@ pub(crate) enum FromWindow<A> {
 #[serde(rename_all = "snake_case")]
 pub(crate) enum FromRunner<R, N> {
   Reply { id: u64, reply: R },
-  Unanswered { id: u64, why: String },
+  Unanswered { id: u64, why: Told },
   News(N),
 }
 

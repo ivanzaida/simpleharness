@@ -561,7 +561,7 @@ fn runner_tells_the_person_why_a_file_is_not_shown() {
     ] {
       let refusal = looking.refused(path).await;
       is_a_sentence(&refusal);
-      let said = refusal.sentence;
+      let said = refusal.told.sentence;
       assert!(said.len() < 500, "{said}");
       assert!(said.contains(because), "{path:?}: {said}");
       // These words are for a model and not for the person.
@@ -598,8 +598,8 @@ fn runner_looks_only_at_projects_that_it_knows() {
       ] {
         let refusal = screen.refused(ask).await;
         is_a_sentence(&refusal);
-        assert!(refusal.sentence.starts_with("There is no project"), "{refusal:?}");
-        assert!(refusal.sentence.len() < 500);
+        assert!(refusal.told.sentence.starts_with("There is no project"), "{refusal:?}");
+        assert!(refusal.told.sentence.len() < 500);
       }
     }
 
@@ -612,13 +612,14 @@ fn runner_looks_only_at_projects_that_it_knows() {
     for ask in [Ask::Surroundings(project.clone()), looking.file("a.txt")] {
       let refusal = screen.refused(ask).await;
       is_a_sentence(&refusal);
-      assert!(refusal.sentence.contains("is no longer there"), "{refusal:?}");
+      assert!(refusal.told.sentence.contains("is no longer there"), "{refusal:?}");
     }
     screen.done(Ask::Delete(chat)).await;
     assert!(
       looking
         .refused("a.txt")
         .await
+        .told
         .sentence
         .starts_with("There is no project")
     );
