@@ -1,5 +1,8 @@
+mod over;
+
 use std::sync::{Arc, Mutex, PoisonError};
 
+use lurq::app::App;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::{KeyboardEvent, MouseEvent};
@@ -15,6 +18,7 @@ use lurq::ui::ButtonPart;
 use simpleharness_link::turn::Image;
 use simpleharness_link::visible::written_out;
 
+pub use self::over::{Large, over};
 use crate::controls::{focus, icon_button, spinner, symbol, tip};
 use crate::signals::set;
 use crate::theme::{NOT_NOW, Radius, Shade, Space, Type, icon};
@@ -465,8 +469,11 @@ impl Over {
     let share = (room.0 / own.0).min(room.1 / own.1).min(1.0);
     let is_too_large = share < 1.0;
     let is_in_own_size = is_too_large && self.is_in_own_size.get();
-    let share = if is_in_own_size { 1.0 } else { share };
-    let (width, height) = (own.0 * share, own.1 * share);
+    let (width, height) = match is_in_own_size {
+      true => own,
+      // The room divided and multiplied again can be a hair more than the room, and that would get a scroll bar.
+      false => ((own.0 * share).min(room.0), (own.1 * share).min(room.1)),
+    };
     let drawn = ctx.element_ref();
     let mut shown = framed(pixels, BackgroundSize::Stretch, (0.5, 0.5))
       .ref_element(drawn.clone())
@@ -515,9 +522,7 @@ impl Over {
         .on_click(|event: MouseEvent| event.stop_propagation())
     };
     let shown = Element::from(shown).id(format!("{}-pixels", picture.id));
-    if !is_in_own_size {
-      return shown;
-    }
+    // Also around one that is whole: one that a press moves to another parent does not get the focus.
     let content = Row::new()
       .min_width(room.0)
       .min_height(room.1)
@@ -604,6 +609,7 @@ impl Component for Leads {
       on_after,
       on_close,
     } = ctx.props::<Controls>().clone();
+    let widest = widest_place(ctx.app_ref(), of);
     let mut button = |symbol, label: &str, name: &str, can: bool, does: Arc<dyn Fn() + Send + Sync>| {
       icon_button(symbol, label)
         .id(format!("{whole}-{name}"))
@@ -614,8 +620,8 @@ impl Component for Leads {
     };
     let mut inside: Vec<Element> = Vec::new();
     if of > 1 {
-      let place = format!("{} of {}", words::grouped(at), words::grouped(of));
-      let place = Text::new(&place).variant(Type::Label).nowrap();
+      let place = Text::new(&place(at, of)).variant(Type::Label).nowrap();
+      let place = Row::new().min_width(widest).justify(Justify::Center).child(place);
       inside.push(button(
         "chevron-left",
         "The picture before",
@@ -636,4 +642,15 @@ impl Component for Leads {
       .border_inside(1.0, Shade::Line)
       .with_children(inside)
   }
+}
+
+fn place(at: usize, of: usize) -> String {
+  format!("{} of {}", words::grouped(at), words::grouped(of))
+}
+
+/// If each were as wide as it is, the arrows would move under the pointer from one picture to the next.
+fn widest_place(app: &App, of: usize) -> f32 {
+  let style = Type::Label.style();
+  let widths = (1..=of).map(|at| app.measure_text(&place(at, of), &style).width);
+  widths.fold(0.0, f32::max)
 }
