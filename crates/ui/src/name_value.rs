@@ -8,7 +8,7 @@ use lurq::core::{ElementRef, Ref, Signal};
 use lurq::layout::{Alignment, StackAlignment};
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
-use lurq::ui::{Button, ButtonPart, ButtonSize, Input, InputPart, PartStyle, Recipe};
+use lurq::ui::{Button, ButtonPart, ButtonSize, Input, InputPart, PartStyle, Recipe, Styled};
 use simpleharness_link::visible::written_out;
 
 use crate::controls::{
@@ -18,12 +18,15 @@ use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::presses::Presses;
 use crate::theme::{Radius, Shade, Space, Type, height};
+use crate::words::in_one_line;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const NAME: f32 = 236.0;
 const LEAST_NAME: f32 = 96.0;
 const LEAST_VALUE: f32 = 160.0;
 const LOCK: f32 = 14.0;
+const RING: f32 = 2.0;
+const BESIDE_THE_RING: f32 = 2.0;
 /// `controls::secret` draws a lock of its own there, which this button covers.
 const LOCK_FROM_THE_EDGE: f32 = Space::Md.px() - (height::PANE_BUTTON - LOCK) / 2.0;
 
@@ -163,35 +166,85 @@ pub fn more(
   is_open: bool,
   on_click: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-  let arrow = if is_open { "chevron-down" } else { "chevron-right" };
-  let behind = (!is_open).then(|| {
-    Text::new(&format!("· {behind}"))
-      .variant(Type::Label)
-      .color(Shade::Soft)
-      .nowrap()
-  });
-  let says = Row::new()
-    .spacing(Space::Xs)
-    .align_items(Alignment::Center)
-    .child(Text::new(label).variant(Type::Label).nowrap())
-    .with_children(behind);
-  components::Button::empty()
-    .id(id)
-    .describe("a11y_role", "button")
-    .describe("a11y_name", label)
-    .describe("a11y_expanded", if is_open { "true" } else { "false" })
-    .tab_index(0)
-    .focus_visible(|style| style.outline(focus()))
-    .cursor(CursorIcon::Pointer)
-    .width(ALL)
-    .height(height::ROW)
-    .spacing(Space::Sm)
-    .align_items(Alignment::Center)
-    .rounded(Radius::Md)
-    .on_click(move |_| on_click())
-    .child(symbol(arrow))
-    .child(says)
-    .into()
+  let shown = Behind {
+    id: id.into(),
+    label: label.into(),
+    behind: (!is_open).then(|| behind.into()),
+    on_click: Arc::new(on_click),
+  };
+  Element::component_keyed::<More>(id, shown)
+}
+
+#[derive(Clone)]
+struct Behind {
+  id: Arc<str>,
+  label: Arc<str>,
+  /// `None` once it is open.
+  behind: Option<Arc<str>>,
+  on_click: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl PartialEq for Behind {
+  fn eq(&self, other: &Self) -> bool {
+    (&self.id, &self.label, &self.behind) == (&other.id, &other.label, &other.behind)
+      && Arc::ptr_eq(&self.on_click, &other.on_click)
+  }
+}
+
+struct More {
+  button: ElementRef,
+}
+
+impl Component for More {
+  type Props = Behind;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self {
+      button: ElementRef::new(),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let shown = ctx.props::<Behind>().clone();
+    let is_open = shown.behind.is_none();
+    let behind = shown.behind.map(|behind| {
+      Text::new(&format!("· {behind}"))
+        .variant(Type::Label)
+        .color(Shade::Soft)
+        .nowrap()
+    });
+    let says = Row::new()
+      .spacing(Space::Xs)
+      .align_items(Alignment::Center)
+      .child(Text::new(&shown.label).variant(Type::Label).nowrap())
+      .with_children(behind);
+    let mut inside = Row::new()
+      .height(height::ROW - 2.0 * (RING + BESIDE_THE_RING))
+      .padding_right(Space::Xs)
+      .spacing(Space::Sm)
+      .align_items(Alignment::Center)
+      .rounded(Radius::Md)
+      .child(symbol(if is_open { "chevron-down" } else { "chevron-right" }))
+      .child(says);
+    if self.button.focus_visible() {
+      // Before the arrow it goes over the edge of the fields, above and below it stays in the button.
+      inside = inside.outline(focus().offset(BESIDE_THE_RING));
+    }
+    let on_click = shown.on_click;
+    let button = components::Button::empty()
+      .ref_element(self.button.clone())
+      .describe("a11y_role", "button")
+      .describe("a11y_name", shown.label)
+      .describe("a11y_expanded", if is_open { "true" } else { "false" })
+      .tab_index(0)
+      .cursor(CursorIcon::Pointer)
+      .width(ALL)
+      .height(height::ROW)
+      .align_items(Alignment::Center)
+      .on_click(move |_| on_click())
+      .child(inside);
+    Element::from(button).id(shown.id)
+  }
 }
 
 pub fn line(label: &str, text: &Signal<String>, is_busy: bool) -> Input {
@@ -220,16 +273,6 @@ impl Component for Fields {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let pair = ctx.props::<NameAndValue>().clone();
     let words = Words::of(ctx);
-    let remove = {
-      let (on_press, id) = (pair.on_press.clone(), format!("remove-{}", pair.id));
-      let removes = Keys::of(ctx).presses().once(&id, move || on_press(Press::Remove));
-      let button = icon_button_in_list("x", &words.t(pair.pair.remove())).id(id);
-      held(button, pair.is_busy)
-        .ref_element(pair.removes.clone())
-        .style(ButtonPart::Icon, |part| part.square(IconSize::Sm))
-        .on_click(removes)
-        .mount(ctx)
-    };
     let name = named(&words, &pair).ref_element(self.name.clone());
     let value = Row::new()
       .flex_full(1.0, 0.0, Some(LEAST_VALUE))
@@ -240,7 +283,7 @@ impl Component for Fields {
       .align_items(Alignment::Center)
       .child(name)
       .child(value)
-      .child(remove);
+      .child(Element::component::<Cross>(pair.clone()));
     let wrong = [&pair.wrong_name, &pair.wrong_value];
     let wrong = wrong.into_iter().flatten().map(|why| {
       Text::new(&written_out(why))
@@ -255,6 +298,35 @@ impl Component for Fields {
       .describe("a11y_name", words.t(pair.pair.title()))
       .child(fields)
       .with_children(wrong)
+  }
+}
+
+struct Cross;
+
+impl Component for Cross {
+  type Props = NameAndValue;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let pair = ctx.props::<NameAndValue>().clone();
+    let words = Words::of(ctx);
+    let (on_press, id) = (pair.on_press.clone(), format!("remove-{}", pair.id));
+    let removes = Keys::of(ctx).presses().once(&id, move || on_press(Press::Remove));
+    let label = words.t(pair.pair.remove());
+    let name = pair.name.get();
+    let whose = match name.trim() {
+      "" => label.clone(),
+      name => words.t_args("common.of.remove", [("name", in_one_line(name))]),
+    };
+    held(icon_button_in_list("x", &label).id(id), pair.is_busy)
+      .describe("a11y_name", whose)
+      .ref_element(pair.removes.clone())
+      .style(ButtonPart::Icon, |part| part.square(IconSize::Sm))
+      .on_click(removes)
+      .mount(ctx)
   }
 }
 

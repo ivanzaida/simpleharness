@@ -40,6 +40,7 @@ pub struct SettingsSidebar {
   pub open: Page,
   pub projects: Arc<[Project]>,
   pub are_pages_disabled: bool,
+  pub open_entry: ElementRef,
   /// Made once, in `create`, as the other one.
   pub on_open: Arc<dyn Fn(&Page) + Send + Sync>,
   pub on_back: Arc<dyn Fn() + Send + Sync>,
@@ -62,7 +63,6 @@ impl From<SettingsSidebar> for Element {
 
 struct Drawn {
   beside: Beside,
-  open: ElementRef,
   shown: Mutex<Option<Page>>,
 }
 
@@ -72,7 +72,6 @@ impl Component for Drawn {
   fn create(ctx: &mut Ctx) -> Self {
     Self {
       beside: Beside::provide(ctx),
-      open: ElementRef::new(),
       shown: Mutex::default(),
     }
   }
@@ -86,7 +85,7 @@ impl Component for Drawn {
       .replace(shown.open.clone());
     if before.as_ref() != Some(&shown.open) {
       // The page of a project is also opened from elsewhere, and its row can be the last of many.
-      ctx.scroll_into_view(&self.open);
+      ctx.scroll_into_view(&shown.open_entry);
     }
     let words = Words::of(ctx);
     let link = |symbol, label: &str, above: Option<&str>, id: String, page: Page| {
@@ -103,7 +102,7 @@ impl Component for Drawn {
       };
       let row = Column::new().width(ALL).child(Element::component::<Link>(props));
       match is_open {
-        true => row.ref_element(self.open.clone()),
+        true => row.ref_element(shown.open_entry.clone()),
         false => row,
       }
     };

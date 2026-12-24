@@ -1,22 +1,28 @@
 mod trusted;
 
+use std::sync::{Mutex, PoisonError};
+
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Placement};
 use lurq::components::{Column, Row};
-use lurq::core::{Effect, Memo};
+use lurq::core::{Effect, Memo, Signal};
 use lurq::node::Element;
-use lurq::ui::MenuItem;
+use lurq::ui::{MenuItem, Styled};
 use simpleharness_link::approval::Mode;
+use simpleharness_link::messages::{Ask, Refusal};
 use simpleharness_link::settings::{Change, Project};
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{menu_button, quiet};
 use simpleharness_ui::dialog::says;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{self, Handle, Menu, item};
+use simpleharness_ui::notice;
 use simpleharness_ui::page::{heading, section, setting, settings};
+use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::under_box;
 use simpleharness_ui::words::mode_symbol;
+use tokio_util::task::AbortOnDropHandle;
 
 use self::trusted::{Trusted, TrustedProps};
 use crate::desk::Desk;
@@ -33,6 +39,7 @@ pub struct ProjectPageProps {
 pub struct ProjectPage {
   desk: Desk,
   is_there: Memo<bool>,
+  why_not_opened: Signal<Option<Refusal>>,
 }
 
 impl Component for ProjectPage {
@@ -42,9 +49,12 @@ impl Component for ProjectPage {
     let desk = Desk::of(ctx);
     let folder = ctx.props::<ProjectPageProps>().folder.clone();
     let settings = desk.known.settings().clone();
+    let why_not_opened = Signal::new(None);
+    ctx.on_effect(looks_for(&desk, &folder, &why_not_opened));
     Self {
       desk,
       is_there: ctx.memo(move || settings.with(|settings| settings.project(&folder).is_some())),
+      why_not_opened,
     }
   }
 
@@ -55,10 +65,10 @@ impl Component for ProjectPage {
       folder: folder.clone(),
       ..Project::default()
     };
-    let page =
-      Column::new()
-        .spacing(Space::Xl)
-        .child(heading(&written_out(project.name()), &written_out(&folder), None));
+    let name = written_out(project.name());
+    let page = Column::new()
+      .spacing(Space::Xl)
+      .child(heading(&name, &written_out(&folder), None));
     if !self.is_there.get() {
       return page.child(says(&words.t("general.no_project")));
     }
@@ -71,6 +81,7 @@ impl Component for ProjectPage {
       };
       quiet(&words.t("common.remove"))
         .id("remove-from-list")
+        .describe("a11y_name", words.t_args("common.of.remove", [("name", &name)]))
         .on_click(self.desk.keys.presses().once("remove-from-list", removes))
     };
     let remove = setting(
@@ -78,12 +89,37 @@ impl Component for ProjectPage {
       &words.t("general.remove_project_says"),
       remove,
     );
+    let why = self.why_not_opened.get();
     page
+      .with_children(why.map(|why| notice::failed(ctx, &words.told(&why.told), [])))
       .child(ctx.mount::<Trusted>(TrustedProps {
         project: folder.clone(),
       }))
       .child(ctx.mount::<NewChats>(NewChatsProps { project: folder }))
-      .child(settings([remove]))
+      .child(settings([remove]).key("remove"))
+  }
+}
+
+/// Again whenever the window comes to the front, for the folder is put back outside the app.
+fn looks_for(desk: &Desk, folder: &str, why: &Signal<Option<Refusal>>) -> impl Fn() + Send + Sync + 'static {
+  let (desk, folder, why) = (desk.clone(), folder.to_owned(), why.clone());
+  let looking = Mutex::new(None);
+  move || {
+    let (is_in_front, has_a_runner) = (desk.places.in_front().get(), desk.known.is_there());
+    if !(is_in_front && has_a_runner) {
+      return;
+    }
+    let (known, ask, why) = (desk.known.clone(), Ask::Surroundings(folder.clone()), why.clone());
+    let looks = desk.runtime().spawn(async move {
+      match known.ask(ask).await {
+        Ok(_) => set(&why, None),
+        Err(refusal) if ["project.folder_gone", "project.not_opened"].contains(&&*refusal.told.key) => {
+          set(&why, Some(refusal));
+        }
+        Err(_) => {}
+      }
+    });
+    *looking.lock().unwrap_or_else(PoisonError::into_inner) = Some(AbortOnDropHandle::new(looks));
   }
 }
 
