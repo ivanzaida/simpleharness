@@ -350,9 +350,9 @@ impl Component for OfProject {
     let (is_folded, has_all) = (self.is_folded.get(), self.has_all.get());
     let urgent = project.chats.iter().filter_map(|(_, mark, _)| *mark).min();
     let folds = self.is_folded.clone();
-    let mut buttons = vec![button("ellipsis", "More").mount(ctx)];
+    let mut buttons = vec![button(ctx, "ellipsis", "More").mount(ctx)];
     if !is_archive {
-      buttons.push(button("square-pen", "New chat").mount(ctx));
+      buttons.push(button(ctx, "square-pen", "New chat").mount(ctx));
     }
     let heading = ProjectRow {
       id: format!("{list}-{}", project.name).into(),
@@ -377,7 +377,7 @@ impl Component for OfProject {
           mark: *mark,
           age: (*age).to_owned(),
           is_selected: open.get() == Some(*name),
-          menu: Some(button("ellipsis", "More").mount(ctx)),
+          menu: Some(button(ctx, "ellipsis", "More").mount(ctx)),
           renaming: None,
           on_click: Arc::new(move || set(&opens, Some(*name))),
           on_menu: Arc::new(|_| {}),

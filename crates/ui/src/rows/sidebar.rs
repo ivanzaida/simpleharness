@@ -13,7 +13,7 @@ use simpleharness_link::visible::written_out;
 
 use super::cut::Tip;
 use super::{Entry, Mark, cut, place, row};
-use crate::controls::{focus, icon_button, symbol, tip};
+use crate::controls::{focus, icon_button, symbol, tip_beside};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::theme::{Radius, Shade, Space, Type, height};
@@ -27,8 +27,10 @@ pub fn sidebar_link(symbol_name: &'static str, label: &str) -> Entry {
 }
 
 /// Its label becomes a tooltip only with `.mount(ctx)`.
-pub fn button(symbol_name: &'static str, label: &str) -> Button {
-  icon_button(symbol_name, label).style(ButtonPart::Root, |style| style.square(height::PANE_BUTTON))
+pub fn button(ctx: &mut Ctx, symbol_name: &'static str, label: &str) -> Button {
+  icon_button(symbol_name, label)
+    .tooltip(tip_beside(ctx, label))
+    .style(ButtonPart::Root, |style| style.square(height::PANE_BUTTON))
 }
 
 pub struct ProjectRow {
@@ -239,7 +241,7 @@ impl Component for SidebarRow {
     };
     let name = match &shown.folder {
       // Two projects can have the same name.
-      Some(folder) => tip(folder).mount(ctx, name(Tip::Never)),
+      Some(folder) => tip_beside(ctx, folder).mount(ctx, name(Tip::Never)),
       None => name(Tip::WhenCut).into(),
     };
     let on_click = shown.on_click.clone();

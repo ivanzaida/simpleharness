@@ -89,7 +89,7 @@ impl Component for ListedChat {
     }
     let (id, is_menu_open) = (format!("chat-{chat}"), self.menu.is_open());
     let words = Words::of(ctx);
-    let more = button("ellipsis", &words.t("sidebar.more")).id(format!("{id}-more"));
+    let more = button(ctx, "ellipsis", &words.t("sidebar.more")).id(format!("{id}-more"));
     // A row that renders within a minute would else say more than the others, which say what was so when it began.
     let now = self.desk.clock.by_the_minute();
     let now = now - now % MINUTE;

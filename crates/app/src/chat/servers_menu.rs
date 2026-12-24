@@ -13,7 +13,7 @@ use simpleharness_link::server::{Server, ServerState};
 use simpleharness_link::settings::{Change, Settings};
 use simpleharness_link::tools::BUILT_IN;
 use simpleharness_link::visible::written_out;
-use simpleharness_ui::controls::tip;
+use simpleharness_ui::controls::tipped;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Line, item, trouble};
 use simpleharness_ui::rows::{badge, row};
@@ -142,9 +142,7 @@ impl ServersMenu {
       .as_ref()
       .is_some_and(|signing_in| signing_in.refused.is_none())
     {
-      let ring = tip(&words.t("common.waiting_for_browser"))
-        .key(server.name.as_str())
-        .mount(ctx, ring());
+      let ring = tipped(&words.t("common.waiting_for_browser"), ring());
       let cancel = words.t("common.cancel");
       let cancels = helps("cancel", |known, to| known.cancel(&to));
       let line = line.leading(ring).helps(&cancel, cancels).quiet();

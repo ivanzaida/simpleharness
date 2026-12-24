@@ -3,7 +3,7 @@ use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::ui::ButtonSize;
-use simpleharness_ui::controls::{icon_button, main, menu_button, quiet, switch};
+use simpleharness_ui::controls::{icon_button_in_list, main, menu_button, quiet, switch};
 use simpleharness_ui::page::{heading, note, section, setting, settings};
 use simpleharness_ui::rows::{card, row};
 use simpleharness_ui::theme::Shade;
@@ -33,7 +33,7 @@ fn sections(ctx: &mut Ctx) -> Shown {
     r"E:\shared\customers\northwind-ferries\timetables\winter-2026\checked-by-hand",
   ];
   let folders = folders.map(|path| {
-    let remove = icon_button("x", "Remove");
+    let remove = icon_button_in_list("x", "Remove");
     row(path).symbol("folder").tall().cross(ctx, remove)
   });
   let add = quiet("Add folder").icon("plus").size(ButtonSize::Sm);

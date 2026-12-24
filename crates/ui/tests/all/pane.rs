@@ -660,6 +660,50 @@ fn stays_under_the_pointer(screen: &mut Screen, row: &str, whole: &str) {
 }
 
 #[test]
+fn pane_list_lays_no_tip_over_the_row_that_is_pressed_next() {
+  const PLACE: f32 = 600.0;
+  let deep = |number: usize| format!("src/{}file{number}.rs", "timetables/of/the/harbour/".repeat(4));
+  let long = |number: usize| format!("src/{}{number}.rs", "timetables_of_the_harbour_office_".repeat(3));
+  for path in [&deep as &dyn Fn(usize) -> String, &long] {
+    let (taken, on_press) = keeps();
+    let files: Arc<[File]> = (0..4).map(|number| file(&path(number))).collect();
+    let mut screen = Screen::of((PLACE as u32 + WIDE, 600), move |_| {
+      let list = List {
+        on_press: on_press.clone(),
+        ..list(files.clone(), None)
+      };
+      let pane = pane(heading(Arc::new(|_| {}))).list(list);
+      let pane = Column::new().size(WIDE as f32, 600.0).child(pane);
+      Row::new()
+        .child(Row::new().width(PLACE).flex_shrink(0.0))
+        .child(pane)
+        .into()
+    });
+    for (from, to) in (1..4).flat_map(|at| [(at - 1, at), (at, at - 1)]) {
+      screen.leave();
+      screen.wait(REST);
+      let row = screen.bounds(&format!("row-{}", path(from)));
+      screen.hover_at(row.x + 60.0, row.center().1);
+      screen.wait(REST);
+      let tip = screen.painted().last().map(|tip| tip.x + tip.width).unwrap();
+      assert!(tip <= PLACE, "{tip} for {}", path(from));
+      if (from, to) == (1, 2) {
+        screen.picture(&format!(
+          "pane-tip-{}",
+          if path(0) == deep(0) { "whole" } else { "cut" }
+        ));
+      }
+      screen.click(&format!("row-{}", path(to)));
+      let taken = take(&taken);
+      let [Picked::Chosen(chosen)] = &taken[..] else {
+        panic!("{}", taken.len())
+      };
+      assert_eq!(**chosen, *path(to));
+    }
+  }
+}
+
+#[test]
 fn pane_list_shows_all_of_a_long_command() {
   let begins = format!("cargo test --workspace{}", " --test csv_rows".repeat(240));
   assert!(begins.len() > 3800);

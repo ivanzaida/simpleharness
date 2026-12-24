@@ -13,7 +13,7 @@ use lurq::node::{Element, HitTestBehavior};
 use lurq::ui::{MenuItem, MenuItemPart, MenuItemView};
 
 use super::Does;
-use crate::controls::switch;
+use crate::controls::{Tipped, switch};
 use crate::keys::Keys;
 use crate::rows::{LEAST_OF_A_NAME, cut};
 use crate::theme::{Shade, Space, Type, has_symbol, icon};
@@ -104,6 +104,8 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
     let gives = line.content.take().into_iter().collect();
     line.content = Some(Element::component_with::<Takes>(helps.clone(), gives));
   }
+  let says = (line.content.is_none()).then(|| Tipped::of(&line.label));
+  let says = says.and_then(|says| line.label_ref.as_ref().map(|label| says.when_cut(label)));
   let across = if is_choice { Alignment::Start } else { Alignment::Center };
   let mut start = Row::new().spacing(Space::Sm).align_items(across);
   start = match is_choice {
@@ -226,9 +228,13 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
     .with_children(hears)
     .child(root)
     .with_children(line.submenu());
-  match id {
-    Some(id) => whole.key(id).into(),
+  let whole = match says {
+    Some(says) => says.on(whole),
     None => whole.into(),
+  };
+  match id {
+    Some(id) => whole.key(id),
+    None => whole,
   }
 }
 

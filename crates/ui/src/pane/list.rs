@@ -16,7 +16,7 @@ pub(crate) use self::listed::Listed;
 pub(crate) use self::places::Places;
 use super::ALL;
 use super::item::{Item, Room};
-use crate::controls::scroll;
+use crate::controls::{Beside, scroll};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::rows::show_more;
@@ -97,6 +97,7 @@ struct Choice<K> {
 }
 
 struct ListView<T: Item> {
+  beside: Beside,
   left: Signal<Option<Left>>,
   is_open: Ref<bool>,
   scroll: ScrollState,
@@ -162,6 +163,7 @@ impl<T: Item> Component for ListView<T> {
       })
     };
     Self {
+      beside: Beside::provide(ctx),
       left,
       is_open,
       scroll: ScrollState::new(),
@@ -236,8 +238,13 @@ impl<T: Item> Component for ListView<T> {
       .describe("a11y_name", list.label)
       .with_children(rows)
       .with_children(more);
-    scroll(self.places.watches(rows))
+    let rows = scroll(self.places.watches(rows))
       .max_height(Length::Fill)
-      .scroll_state(self.scroll.clone())
+      .scroll_state(self.scroll.clone());
+    Column::new()
+      .width(ALL)
+      .max_height(ALL)
+      .ref_element(self.beside.frame())
+      .child(rows)
   }
 }

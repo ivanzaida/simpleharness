@@ -9,7 +9,7 @@ use lurq::node::Element;
 use lurq::ui::ButtonSize;
 use simpleharness_link::settings::Change;
 use simpleharness_link::visible::written_out;
-use simpleharness_ui::controls::{icon_button, quiet, working};
+use simpleharness_ui::controls::{icon_button_in_list, quiet, working};
 use simpleharness_ui::dialog::says;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::page::{note, section};
@@ -156,7 +156,7 @@ impl Component for Folder {
         });
       }
     };
-    let cross = icon_button("x", &words.t("common.remove"))
+    let cross = icon_button_in_list("x", &words.t("common.remove"))
       .id(&*id)
       .ref_element(self.removes.clone())
       .on_click(self.desk.keys.presses().once(&id, leaves_out));

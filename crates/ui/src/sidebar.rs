@@ -11,7 +11,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::ui::{Button, ButtonPart, ButtonSize, Length, ScrollArea, ScrollAreaPart};
 
-use crate::controls::{icon_button, scroll};
+use crate::controls::{Beside, icon_button, scroll};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::menu::Handle;
@@ -96,6 +96,7 @@ impl PartialEq for Shown {
 }
 
 struct Drawn {
+  beside: Beside,
   filter: ElementRef,
   chats: ScrollState,
   archived: ScrollState,
@@ -104,8 +105,9 @@ struct Drawn {
 impl Component for Drawn {
   type Props = Shown;
 
-  fn create(_: &mut Ctx) -> Self {
+  fn create(ctx: &mut Ctx) -> Self {
     Self {
+      beside: Beside::provide(ctx),
       filter: ElementRef::new(),
       chats: ScrollState::new(),
       archived: ScrollState::new(),
@@ -158,6 +160,7 @@ impl Component for Drawn {
     // With the same key lurq goes on with the state that stood here before, whichever it is given.
     let below = scroll(below).key(view).scroll_state(scrolled.clone());
     column(&shown.id)
+      .ref_element(self.beside.frame())
       .child(new_chat)
       .child(search)
       .with_children(heading)
@@ -171,7 +174,9 @@ impl Drawn {
   fn heading(&self, ctx: &mut Ctx, words: &Words, shown: &Shown) -> Row {
     let is_archive = matches!(shown.shows, Shows::Archived { .. });
     let button = |symbol, label: &str, name: &str| {
-      icon_button(symbol, &words.t(label))
+      let label = words.t(label);
+      icon_button(symbol, &label)
+        .tooltip(self.beside.tip(&label))
         .id(format!("{}-{name}", shown.id))
         .size(ButtonSize::Xs)
         .style(ButtonPart::Root, |style| style.square(HEADING_BUTTON))

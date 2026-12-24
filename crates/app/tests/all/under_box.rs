@@ -297,6 +297,37 @@ fn under_box_lists_projects_with_their_folders() {
 }
 
 #[test]
+fn under_box_takes_the_next_project_while_the_tip_of_the_last_one_shows() {
+  let stage = Stage::drawn();
+  let folder = |at: usize| format!(r"D:\of-the-harbour-office-with-all-winters\timetables\number-{at}");
+  stage.change(|world| {
+    for (at, project) in world.settings.projects.iter_mut().enumerate() {
+      project.folder = folder(at);
+    }
+  });
+  for size in [NEW, (420, 600)] {
+    let mut screen = page(&stage, size);
+    for (from, to) in [(0, 1), (1, 2), (2, 1), (1, 0)] {
+      screen.click("under-box-project");
+      screen.leave();
+      screen.wait(REST);
+      let line = screen.bounds(&format!("choose-project-{}", folder(from)));
+      screen.hover_at(line.x + 140.0, line.center().1);
+      screen.wait(REST);
+      let said = screen.texts().matches("with-all-winters").count();
+      assert!(said > 3, "{from} says nothing");
+      screen.click(&format!("choose-project-{}", folder(to)));
+      screen.settle();
+      assert_eq!(
+        screen.desk.places.now().get_untracked(),
+        project(&folder(to)),
+        "{size:?}: after {from}"
+      );
+    }
+  }
+}
+
+#[test]
 fn under_box_begins_with_a_project_when_there_is_none() {
   let stage = Stage::drawn();
   stage.change(|world| world.settings.projects.clear());

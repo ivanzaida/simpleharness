@@ -9,7 +9,7 @@ use lurq::node::Element;
 use lurq::ui::{HoverCard, HoverCardPart, Length};
 
 use super::Entry;
-use crate::controls::{edge, scroll, tip};
+use crate::controls::{Beside, Room, edge, scroll, tip_beside};
 use crate::theme::{Radius, Shade, Space, Type};
 
 pub(crate) const LEAST_OF_A_NAME: f32 = 80.0;
@@ -116,7 +116,7 @@ impl Component for Drawn {
       Gives::Second => row.shrink_order(1),
     };
     match cut.tip {
-      Tip::WhenCut => tip(&cut.text).when_cut(&self.text).mount(ctx, row),
+      Tip::WhenCut => tip_beside(ctx, &cut.text).when_cut(&self.text).mount(ctx, row),
       Tip::Never => row.into(),
     }
   }
@@ -162,14 +162,18 @@ impl Component for Card {
       is_code,
     } = ctx.props::<Whole>().clone();
     let row = ctx.children().to_vec().pop().unwrap_or_default();
-    let card = HoverCard::new().label(&says).placement(Placement::BottomStart);
+    let (placement, widest) = match Beside::of(ctx).map(|beside| beside.room()) {
+      Some(Room::Beside { widest }) => (Placement::Right, widest),
+      Some(Room::Below) | None => (Placement::BottomStart, WIDEST_WHOLE),
+    };
+    let card = HoverCard::new().label(&says).placement(placement);
     if says.chars().count() > MOST_IN_A_TIP {
       let of = if is_code { Type::Code } else { Type::Label };
       let text = Text::new(&says).variant(of.wrapped()).selectable(true);
       let text = text.id(format!("whole-{id}-says"));
       return card
         .style(HoverCardPart::Panel, |style| {
-          style.width(Length::Auto).max_width(WIDEST_WHOLE)
+          style.width(Length::Auto).max_width(widest)
         })
         .child(
           scroll(text)
@@ -181,7 +185,7 @@ impl Component for Card {
     }
     // By itself a card takes all the width it may have, whatever is in it.
     let text = ctx.app_ref().measure_text(&says, &Type::Caption.style()).width.ceil();
-    let width = (text + 1.0 + 2.0 * Space::Sm.px()).min(WIDEST_WHOLE);
+    let width = (text + 1.0 + 2.0 * Space::Sm.px()).min(widest);
     card
       .pass_through(true)
       .style(HoverCardPart::Panel, |style| {

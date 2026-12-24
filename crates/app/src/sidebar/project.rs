@@ -99,12 +99,12 @@ impl Component for ListedProject {
     let props = ctx.props::<ProjectProps>().clone();
     let id = format!("project-{}", props.folder);
     let (folded, is_menu_open) = (self.folded.get(), self.menu.is_open());
-    let more = button("ellipsis", &words.t("sidebar.more")).id(format!("{id}-more"));
+    let more = button(ctx, "ellipsis", &words.t("sidebar.more")).id(format!("{id}-more"));
     let mut buttons = vec![self.menu.on(more).mount(ctx)];
     if !props.is_archive {
       let (keys, id) = (Keys::of(ctx), format!("{id}-new-chat"));
       let begins = keys.presses().once(&id, self.new_chat(&props.folder));
-      let new_chat = button("square-pen", &words.t("sidebar.new_chat"))
+      let new_chat = button(ctx, "square-pen", &words.t("sidebar.new_chat"))
         .id(id)
         .on_click(begins);
       buttons.push(new_chat.mount(ctx));
