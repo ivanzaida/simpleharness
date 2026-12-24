@@ -1,8 +1,13 @@
+use std::sync::Arc;
+
+use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::theme::IconSize;
 use lurq::components::{Column, Row, Text};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{Justify, ShrinkLimit};
+use lurq::layout::quad::RichTextSpan;
+use lurq::layout::text_style::TextStyle;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::ui::{Button, ButtonSize, ButtonVariant};
@@ -18,6 +23,8 @@ const LEAST: f32 = 96.0;
 /// A button can name an account, whose name is as long as a person likes, and the reason still has to be read.
 const READABLE: f32 = 240.0;
 const LEAST_OF_A_HELP: f32 = 120.0;
+/// In letters. Of a longer one `READABLE` has no room for all of it.
+const LONGEST_FOLDER: usize = 30;
 
 /// Of the buttons it decides only how they look.
 pub fn failed(why: &str, helps: impl IntoIterator<Item = Button>) -> Element {
@@ -97,14 +104,146 @@ fn card(role: &'static str) -> Row {
 }
 
 fn says(text: &str, shade: Shade) -> Column {
+  let text = written_out(text);
+  let shown = match text.contains('\\') {
+    true => Element::component::<WithPaths>(Said {
+      text: (&*text).into(),
+      shade,
+    }),
+    false => line(&text, shade).selectable(true).into(),
+  };
   Column::new()
     .flex_full(1.0, 1.0, None)
     .min_width(LEAST)
     .padding_vertical(Space::Xs)
-    .child(
-      Text::new(&written_out(text))
-        .variant(Type::Label.wrapped())
-        .color(shade)
-        .selectable(true),
-    )
+    .child(shown)
+}
+
+fn line(text: &str, shade: Shade) -> Text {
+  Text::new(text).variant(Type::Label.wrapped()).color(shade)
+}
+
+#[derive(Clone, PartialEq)]
+struct Said {
+  text: Arc<str>,
+  shade: Shade,
+}
+
+/// lurq breaks a path behind the colon of its drive and behind a hyphen, but behind no folder. An object stays whole, and a
+/// line may end behind it.
+struct WithPaths;
+
+impl Component for WithPaths {
+  type Props = Said;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Said { text, shade } = ctx.props::<Said>().clone();
+    let look = ctx.theme();
+    let style = TextStyle {
+      color: look.palette_color(shade),
+      ..look.typography_style(Type::Label.wrapped())
+    };
+    // The sign that lurq puts there for an object comes from another font, which would move the letters beside it.
+    let object = TextStyle {
+      font_size: 1.0,
+      line_height: style.line_height * style.font_size,
+      ..style.clone()
+    };
+    let parts = parts(&text);
+    let folders = parts.iter().filter(|part| part.is_whole);
+    let folders = folders.map(|part| line(part.text, shade).nowrap().copy_text(part.text));
+    let spans = parts.iter().map(|part| match part.is_whole {
+      true => RichTextSpan::object(object.clone()),
+      false => RichTextSpan::new(part.text, style.clone()),
+    });
+    Text::rich(spans)
+      .objects(folders)
+      .selectable(true)
+      .describe("a11y_name", text.clone())
+  }
+}
+
+#[derive(Debug, PartialEq)]
+struct Part<'t> {
+  text: &'t str,
+  is_whole: bool,
+}
+
+fn parts(text: &str) -> Vec<Part<'_>> {
+  let mut parts = Vec::new();
+  let part = |text, is_whole| Part { text, is_whole };
+  let mut plain = 0;
+  let mut begins = 0;
+  for word in text.split_inclusive(char::is_whitespace) {
+    let path = word.trim_end();
+    let mut from = 0;
+    for folder in folders(path) {
+      if folder.chars().count() <= LONGEST_FOLDER {
+        parts.extend([part(&text[plain..begins + from], false), part(folder, true)]);
+        plain = begins + from + folder.len();
+      }
+      from += folder.len();
+    }
+    begins += word.len();
+  }
+  parts.push(part(&text[plain..], false));
+  parts.retain(|part| !part.text.is_empty());
+  parts
+}
+
+/// The drive goes with its first folder, and `\u{202E}`, which stands for a character that cannot be seen, is no folder.
+fn folders(path: &str) -> Vec<&str> {
+  if !path.contains('\\') {
+    return Vec::new();
+  }
+  let mut folders = Vec::new();
+  let mut from = 0;
+  for (at, _) in path.match_indices('\\') {
+    let (folder, rest) = (&path[from..=at], &path[at + 1..]);
+    let has_name = folder.contains(|char| char != '\\') && !folder.ends_with(":\\");
+    if has_name && !rest.starts_with("u{") {
+      folders.push(folder);
+      from = at + 1;
+    }
+  }
+  if from < path.len() {
+    folders.push(&path[from..]);
+  }
+  folders
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn notice_keeps_each_folder_of_a_path_whole() {
+    let long = "a".repeat(LONGEST_FOLDER);
+    for (text, whole) in [
+      (
+        r"It is gone: E:\code\ferry-times\web. Put it back.",
+        &[r"E:\code\", r"ferry-times\", "web."][..],
+      ),
+      (r"\\harbour\plans\2027 is gone", &[r"\\harbour\", r"plans\", "2027"]),
+      (r"E:\my code\a", &[r"E:\my", r"code\", "a"]),
+      (r"E:\ is gone", &[r"E:\"]),
+      (r"E:\a\rm\u{202E}x\b", &[r"E:\a\", r"rm\u{202E}x\", "b"]),
+      ("https://example.com/a-b, and/or", &[]),
+      (&format!(r"E:\{long}\b"), &["b"]),
+    ] {
+      let parts = parts(text);
+      let shown: String = parts.iter().map(|part| part.text).collect();
+      assert_eq!(shown, text);
+      let found: Vec<_> = parts
+        .iter()
+        .filter(|part| part.is_whole)
+        .map(|part| part.text)
+        .collect();
+      assert_eq!(found, whole, "{text}");
+    }
+  }
 }

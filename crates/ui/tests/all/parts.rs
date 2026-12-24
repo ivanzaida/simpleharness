@@ -30,6 +30,7 @@ use simpleharness_ui::screen::{PATIENCE, now};
 use simpleharness_ui::step::{Opens, State, Word, step, unanswered};
 use simpleharness_ui::theme::{self, Shade, Space};
 
+use crate::controls::{Paper, rgb};
 use crate::drawn::{THEMES, symbols};
 use crate::support::Screen;
 
@@ -1801,4 +1802,51 @@ fn parts_show_where_the_focus_is() {
     asked.screen.key("Tab");
   }
   asked.screen.picture("parts-focus-choice");
+}
+
+#[test]
+fn parts_a_path_in_a_notice_breaks_only_behind_a_folder() {
+  let path = r"E:\projects\simpleharness\.agent\worktrees\trial-rest-2\target\gone.";
+  let text = format!("The folder of this project is no longer there: {path} Put it back.");
+  let whole: String = text.split_whitespace().collect();
+  let begins = whole.find(path).unwrap();
+  let mut breaks = 0;
+  for width in (260..700).step_by(10) {
+    let says = text.clone();
+    let screen = Screen::of((width, 300), move |ctx| {
+      Element::from(Column::new().child(refused(ctx, "close", &says, || {})))
+    });
+    let mut paper = Paper(screen);
+    paper.hold_still();
+    assert!(paper.shows(&text));
+    let mut lines = BTreeMap::<u32, usize>::new();
+    let ink = rgb(Shade::Attention, Theme::Dark);
+    for (_, y, _) in paper.read().inks.into_iter().filter(|(_, _, other)| *other == ink) {
+      // They begin below the padding, and each of them is 20 high.
+      *lines.entry(((y - 12.0) / 20.0) as u32).or_default() += 1;
+    }
+    assert_eq!(lines.values().sum::<usize>(), whole.len(), "{width}: {lines:?}");
+    let mut before = 0;
+    for letters in lines.values() {
+      before += letters;
+      if (begins + 1..begins + path.len()).contains(&before) {
+        assert!(whole[..before].ends_with('\\'), "{width}: {}", &whole[begins..before]);
+        assert!(before > begins + 3, "{width}: only the drive");
+        breaks += 1;
+      }
+    }
+  }
+  assert!(breaks > 20, "{breaks}");
+}
+
+#[test]
+fn parts_a_path_in_a_notice_is_copied_as_it_is() {
+  let text = r"It is gone: E:\code\ferry-times\web. Put it back.";
+  let mut screen = Screen::of((640, 80), move |ctx| {
+    Element::from(Column::new().child(refused(ctx, "close", text, || {})))
+  });
+  screen.settle();
+  screen.drag((12.0, 18.0), (560.0, 18.0));
+  screen.key("Ctrl+C");
+  assert_eq!(screen.copied().as_deref(), Some(text));
 }
