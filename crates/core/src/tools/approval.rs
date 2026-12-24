@@ -68,6 +68,14 @@ impl Need {
     }
   }
 
+  /// The question about a search says that another account may take over.
+  pub(super) fn is_allowed_with(&self, shown: &Self) -> bool {
+    match (self, shown) {
+      (Self::Search { query, .. }, Self::Search { query: shown, .. }) => query == shown,
+      _ => self == shown,
+    }
+  }
+
   /// Typing into a command is never granted: whoever could type anything would no longer be asked about anything.
   fn grants(&self, tool: &str) -> Vec<Grant> {
     let tool = || Grant::Tool(tool.into());

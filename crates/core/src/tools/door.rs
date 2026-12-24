@@ -289,8 +289,12 @@ impl Visit {
     needs.extend(changes.iter().map(|change| Need::Change(change.place.clone())));
     about.keys.extend(with_keys(&needs));
     let changes = Arc::new(changes);
+    let is_all_allowed = |shown: &[Need]| {
+      let mut each = needs.iter().zip(shown);
+      needs.len() == shown.len() && each.all(|(need, shown)| need.is_allowed_with(shown))
+    };
     about.decided = match allowed {
-      Some(shown) if shown.needs == needs && shown.changes == changes => Some(Decided::Person),
+      Some(shown) if is_all_allowed(&shown.needs) && shown.changes == changes => Some(Decided::Person),
       Some(_) => {
         let refusal = "What this call would do has changed while the user was asked about it. Nothing was done; call the \
                        tool again.";
