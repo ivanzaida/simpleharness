@@ -8,7 +8,9 @@ use lurq::node::Element;
 use simpleharness_ui::chat::your_message;
 
 use super::reading::Reading;
+use crate::desk::Desk;
 use crate::known::{Fold, OpenChat};
+use crate::place::Pane;
 use crate::story::Key;
 
 #[derive(Clone, PartialEq)]
@@ -22,6 +24,7 @@ pub struct Yours {
   fold: Signal<Fold>,
   element: ElementRef,
   on_fold: Arc<dyn Fn() + Send + Sync>,
+  on_file: Arc<dyn Fn(&str) + Send + Sync>,
 }
 
 impl Component for Yours {
@@ -43,13 +46,20 @@ impl Component for Yours {
         fold.set(if was_open { Fold::Folded } else { Fold::Open });
       })
     };
-    Self { fold, element, on_fold }
+    let desk = Desk::of(ctx);
+    Self {
+      fold,
+      element,
+      on_fold,
+      on_file: Arc::new(move |path| desk.side.open(Pane::File { path: path.to_owned() })),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let YoursProps { key, text, .. } = ctx.props::<YoursProps>().clone();
     let is_open = self.fold.get() == Fold::Open;
-    let message = your_message(&format!("message-{key}"), &text, is_open, self.on_fold.clone());
+    let (on_fold, on_file) = (self.on_fold.clone(), self.on_file.clone());
+    let message = your_message(&format!("message-{key}"), &text, is_open, on_fold, on_file);
     Column::new().ref_element(self.element.clone()).child(message)
   }
 }
