@@ -2,10 +2,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lurq::app::ctx::Ctx;
+use lurq::components::{Column, Row as Across};
 use lurq::core::Signal;
+use lurq::node::Element;
 use simpleharness_link::approval::Mode;
-use simpleharness_ui::menu::Handle;
-use simpleharness_ui::under_box::SettingsRow;
+use simpleharness_ui::controls::quiet;
+use simpleharness_ui::menu::{Handle, Menu, choice, item};
+use simpleharness_ui::rows::badge;
+use simpleharness_ui::under_box::{Opens, SettingsRow, mode_menu, project, project_menu, ring, servers_menu};
+use simpleharness_ui::words;
 
 use crate::support::Screen;
 
@@ -290,4 +295,89 @@ fn under_box_writes_out_what_a_stranger_hides() {
   row.account.set(Some("Per\u{200b}sonal".to_owned()));
   let screen = row.screen(WIDTH);
   assert!(!screen.text("row").contains(['\u{202e}', '\u{200b}']));
+}
+
+type Makes = fn(&Handle, Opens) -> Menu;
+
+fn hangs(makes: Makes, opens: Opens, fills: impl Fn(Menu) -> Menu + Send + Sync + 'static) -> Screen {
+  let kept: Mutex<Option<Handle>> = Mutex::default();
+  let mut screen = Screen::of((700, 600), move |ctx| {
+    let handle = kept.lock().unwrap().get_or_insert_with(|| Handle::new(ctx)).clone();
+    let button = handle.on(quiet("Opens it")).id("button").mount(ctx);
+    let menu = fills(makes(&handle, opens)).id("menu");
+    let button = Across::new().child(button).child(menu);
+    Column::new()
+      .padding_top(280.0)
+      .padding_start(300.0)
+      .child(button)
+      .into()
+  });
+  screen.click("button");
+  screen.settle();
+  screen
+}
+
+#[test]
+fn under_box_hangs_its_menus_where_they_are_drawn() {
+  let line = |menu: Menu| menu.item(item("ferry-times"));
+  for (makes, width, away, is_at_the_end) in [
+    (project_menu as Makes, 280.0, 4.0, false),
+    (mode_menu, 372.0, 4.0, false),
+    (servers_menu, 284.0, 8.0, true),
+  ] {
+    for opens in [Opens::Above, Opens::Below] {
+      let mut screen = hangs(makes, opens, line);
+      let (button, menu) = (screen.bounds("button"), screen.bounds("menu"));
+      assert_eq!(menu.width, width);
+      match is_at_the_end {
+        true => assert_eq!(menu.x + menu.width, button.x + button.width + 8.0),
+        false => assert_eq!(menu.x, button.x - 8.0),
+      }
+      match opens {
+        Opens::Above => assert_eq!(menu.y + menu.height, button.y - away),
+        Opens::Below => assert_eq!(menu.y, button.y + button.height + away),
+      }
+    }
+  }
+}
+
+#[test]
+fn under_box_lays_out_the_modes_as_drawn() {
+  let mut screen = hangs(mode_menu, Opens::Above, |menu| {
+    let modes = [Mode::Read, Mode::Write, Mode::Autopilot];
+    menu.items(modes.map(|mode| choice(words::mode_symbol(mode), words::mode(mode), words::mode_says(mode))))
+  });
+  about(screen.bounds("menu").height, 198.0, "the menu");
+}
+
+#[test]
+fn under_box_cuts_the_folder_of_a_project_after_its_name() {
+  let deep = r"E:\shared\customers\northwind-ferries\timetables\winter-2026\checked-by-hand";
+  let long = "harbour-office-".repeat(14);
+  for (name, folder) in [
+    ("ferry-times", r"E:\code"),
+    ("D:", ""),
+    ("ferry-times", deep),
+    (&*long, deep),
+    ("مواعيد-العبارات", deep),
+  ] {
+    let (name, folder) = (name.to_owned(), folder.to_owned());
+    let mut screen = hangs(project_menu, Opens::Below, move |menu| {
+      menu.item(project(&name, &folder).checked(true))
+    });
+    let out = screen.sticks_out_of("menu");
+    assert!(out.is_empty(), "{out:#?}");
+    let menu = screen.bounds("menu");
+    assert!((280.0..=320.0).contains(&menu.width), "{menu:?}");
+  }
+}
+
+#[test]
+fn under_box_has_a_ring_as_large_as_a_letter() {
+  let mut screen = Screen::of((200, 100), |_| {
+    let ring = Element::from(ring()).id("ring");
+    Across::new().child(ring).child(badge("GitHub").id("letter")).into()
+  });
+  let (ring, letter) = (screen.bounds("ring"), screen.bounds("letter"));
+  assert_eq!((ring.width, ring.height), (letter.width, letter.height));
 }
