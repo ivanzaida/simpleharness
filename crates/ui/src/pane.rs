@@ -14,7 +14,7 @@ pub use self::heading::{Heading, Pin, Press};
 pub use self::item::{File, Helper, Item, Task};
 pub(crate) use self::item::{Room, from_the_left, in_one_line};
 pub(crate) use self::list::Listed;
-pub use self::list::{List, Picked, Refused};
+pub use self::list::{List, Picked, WhyNotStopped};
 pub(crate) use self::whole::whole;
 use crate::theme::{Radius, Shade, Space, Type};
 
@@ -57,7 +57,6 @@ impl Pane {
     self.below(nothing(says))
   }
 
-  /// In place of the other two, for a component that gives both as `halves`.
   pub fn holds(mut self, rest: impl Into<Element>) -> Self {
     self.rest = Some(rest.into());
     self
