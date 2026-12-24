@@ -322,7 +322,7 @@ how they are used in `examples/` and `tests/`.
 | 17 | 2 | Project, mode and servers under the message box | under-box | merged |
 | 18 | 2 | Approvals | approvals | merged |
 | 19 | 2 | Questions of an agent | questions | merged |
-| 20 | 3 | The details beside a chat | details | planned |
+| 20 | 3 | The details beside a chat | details | merged |
 | 21 | 2 | Panes, changes and files | panes | planned |
 | 22 | 3 | Helpers and background tasks | helpers | planned |
 | 23 | 3 | Settings: general and projects | settings | planned |
@@ -355,7 +355,7 @@ how they are used in `examples/` and `tests/`.
 | 50 | 1 | What the runner tells, as data | told | merged |
 | 51 | 1 | The words of the components | words-ui | planned |
 | 52 | 3 | The words of the app | words-app | planned |
-| 53 | 1 | Small faults, once more | left-faults | planned |
+| 53 | 1 | Small faults, once more | left-faults | merged |
 | 54 | 1 | Saved before the runner goes | saved-end | planned |
 
 ### 1. The connection to the runner
