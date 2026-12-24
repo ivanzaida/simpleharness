@@ -11,7 +11,7 @@ use lurq::ui::Button;
 use simpleharness_link::chat::Begun;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 use simpleharness_link::visible::written_out;
-use simpleharness_ui::controls::{quiet, working};
+use simpleharness_ui::controls::{quiet, tip, working};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::notice;
 
@@ -89,7 +89,7 @@ impl Component for EndLine {
       Ended::Done => unreachable!("a turn that is done has no line for its end"),
       Ended::Stopped => {
         let what = words.t_args("ends.stopped", [("agent", written_out(&by.agent))]);
-        return notice::stopped(&what, helps).id(format!("end-{key}"));
+        return notice::stopped(ctx, &what, helps).id(format!("end-{key}"));
       }
       Ended::Interrupted => words.t("ends.interrupted"),
       Ended::Failed(failure) => self.why(&words, end, failure),
@@ -102,7 +102,7 @@ impl Component for EndLine {
       Some(refusal) => format!("{why} {}", words.told(&refusal.told)).into(),
       None => why,
     };
-    notice::failed(&why, helps).id(format!("end-{key}"))
+    notice::failed(ctx, &why, helps).id(format!("end-{key}"))
   }
 }
 
@@ -259,6 +259,7 @@ impl EndLine {
         let again = move || tries(&known, &chat, key, &with);
         button.on_click(self.desk.keys.presses().once(&control, again))
       }
+      None if known.has_no_account() => button.tooltip(tip(&words.t("common.add_account_first"))),
       None => button,
     }
   }

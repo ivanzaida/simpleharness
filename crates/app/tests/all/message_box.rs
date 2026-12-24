@@ -1111,17 +1111,21 @@ fn message_box_leads_to_the_settings_without_any_account() {
   assert_eq!(screen.text("message-add-account"), "Add an account");
   screen.click(TEXT);
   screen.write("Anybody there?");
-  screen.key("Enter");
+  screen.hold("Enter", 5);
+  assert_eq!(screen.focus().as_deref(), Some("message-add-account"));
+  assert_eq!(page(&screen), Place::Chat(CSV), "a held one opens nothing");
+  screen.leave();
+  screen.picture("message-box-needs-an-account");
   screen.click(SEND);
   screen.settle();
   assert_eq!(
     (screen.value(TEXT), said(&stage)),
     ("Anybody there?".to_owned(), vec![])
   );
-  screen.click("message-add-account");
+  screen.key("Enter");
+  screen.key("Enter");
   screen.settle();
-  let place = screen.desk.places.now().get_untracked();
-  assert_eq!(place, Place::Settings(Page::Agents));
+  assert_eq!(page(&screen), Place::Settings(Page::Agents));
 }
 
 #[test]

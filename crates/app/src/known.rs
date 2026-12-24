@@ -171,6 +171,10 @@ impl Known {
     &self.0.settings
   }
 
+  pub fn has_no_account(&self) -> bool {
+    self.0.settings.with(|settings| settings.accounts.is_empty())
+  }
+
   pub fn servers(&self) -> &Signal<Arc<[ServerStatus]>> {
     &self.0.servers
   }

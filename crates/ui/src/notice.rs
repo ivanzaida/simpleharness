@@ -20,7 +20,7 @@ const READABLE: f32 = 240.0;
 const LEAST_OF_A_HELP: f32 = 120.0;
 
 /// Of the buttons it decides only how they look.
-pub fn failed(why: &str, helps: impl IntoIterator<Item = Button>) -> Element {
+pub fn failed(ctx: &mut Ctx, why: &str, helps: impl IntoIterator<Item = Button>) -> Element {
   let helps = helps
     .into_iter()
     .map(|help| help.variant(ButtonVariant::Secondary).size(ButtonSize::Sm))
@@ -28,7 +28,7 @@ pub fn failed(why: &str, helps: impl IntoIterator<Item = Button>) -> Element {
       Row::new()
         .flex_shrink(1.0)
         .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_HELP))
-        .child(help)
+        .child(help.mount(ctx))
     });
   let helps = Row::new()
     .flex_shrink(1.0)
@@ -54,10 +54,10 @@ pub fn working(what: &str) -> Element {
   card("status").child(ring).child(says(what, Shade::Text)).into()
 }
 
-pub fn stopped(what: &str, helps: impl IntoIterator<Item = Button>) -> Element {
+pub fn stopped(ctx: &mut Ctx, what: &str, helps: impl IntoIterator<Item = Button>) -> Element {
   let helps = helps
     .into_iter()
-    .map(|help| help.variant(ButtonVariant::Ghost).size(ButtonSize::Sm));
+    .map(|help| help.variant(ButtonVariant::Ghost).size(ButtonSize::Sm).mount(ctx));
   Row::new()
     .max_width(ALL)
     .spacing(Space::Sm)
