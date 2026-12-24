@@ -19,7 +19,7 @@ use lurq::ui::{
 };
 
 use super::{NOT_NOW, Radius, Shade, Space, Type, has_symbol, height, icon};
-use crate::controls::{CODE, MENU, ON, edge, edge_in_focus};
+use crate::controls::{CHOOSER, CODE, MENU, ON, edge, edge_in_focus};
 
 const NOTHING: Color = Color::new(0, 0, 0, 0);
 
@@ -98,11 +98,24 @@ fn buttons(rules: Recipe) -> Recipe {
     .state(MENU, Label, |s| s.typography(Type::Label))
     .state(MENU, Icon, |s| s.square(CHEVRON).foreground(Shade::Soft))
     .state(MENU, Spinner, |s| s.square(CHEVRON).foreground(Shade::Soft))
+    .state(CHOOSER, Root, |s| {
+      s.padding_x(Space::Md)
+        .background(Shade::Frame)
+        .border(edge(Shade::Edge))
+    })
+    .state(CHOOSER, Label, |s| s.typography(Type::Label))
+    .state(CHOOSER, Icon, |s| s.square(SYMBOL).foreground(Shade::Soft))
     .state(ButtonState::Loading, Root, |s| s.opacity(1.0))
     .when(busy(ButtonVariant::Primary), Root, |s| s.opacity(NOT_NOW))
     .state(ButtonState::Disabled, Root, |s| s.opacity(OpacityLevel::Disabled))
     .when(Selector::new().state(ButtonState::Loading).pressed(), Root, |s| {
       s.veil(NOTHING)
+    })
+    .when(Selector::new().state(CHOOSER).hovered(), Root, |s| {
+      s.background(Shade::Frame).veil(PaletteColor::StateHover)
+    })
+    .when(Selector::new().state(CHOOSER).focus_visible(), Root, |s| {
+      s.outline(edge_in_focus(Shade::Focus))
     })
     .when(busy(ButtonVariant::Primary).hovered(), Root, |s| {
       s.background(Shade::Strong)

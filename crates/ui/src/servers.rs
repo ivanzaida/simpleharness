@@ -342,13 +342,11 @@ fn columns_in(width: f32) -> usize {
   (2..=MOST_COLUMNS).rev().find(|columns| fit(*columns)).unwrap_or(1)
 }
 
-pub fn card(words: &Words, servers: impl IntoIterator<Item = ServerRow>) -> Column {
-  let servers: Vec<ServerRow> = servers.into_iter().collect();
-  if !servers.is_empty() {
-    return lined(servers.into_iter().map(|server| {
-      let key = server.id.clone();
-      (key, Column::new().child(server))
-    }));
+/// The first of each pair is the key of the second: a [`ServerRow`], or what makes one of news that only it reads.
+pub fn card<Line: Into<Element>>(words: &Words, servers: impl IntoIterator<Item = (Arc<str>, Line)>) -> Column {
+  let mut servers = servers.into_iter().peekable();
+  if servers.peek().is_some() {
+    return lined(servers.map(|(key, server)| (key, Column::new().child(server))));
   }
   let empty = words.t("servers.none_yet");
   Column::new()

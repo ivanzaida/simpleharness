@@ -39,7 +39,10 @@ impl Shown {
     let servers: Arc<[Signal<ServerRow>]> = servers.collect();
     let shown = servers.clone();
     let mut screen = Screen::of(size, move |ctx| {
-      let servers = shown.iter().map(Signal::get);
+      let servers = shown.iter().map(|server| {
+        let server = server.get();
+        (server.id.clone(), server)
+      });
       Column::new().id("all").child(card(&Words::of(ctx), servers)).into()
     });
     screen.settle();
