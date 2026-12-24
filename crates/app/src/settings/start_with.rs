@@ -106,11 +106,7 @@ impl StartWith {
     };
     let button = self.menu.on(menu_button(&button)).id("start-with");
     let menu = self.menu(words, &begins, chosen.as_deref());
-    setting(
-      &title,
-      note.as_deref().unwrap_or(""),
-      with_menu(button, menu),
-    )
+    setting(&title, note.as_deref().unwrap_or(""), with_menu(button, menu))
   }
 
   fn menu(&self, words: &Words, begins: &Begins, chosen: Option<&str>) -> Menu {

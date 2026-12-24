@@ -62,7 +62,7 @@ impl Component for SettingsSidebar {
       Place::NewChat { .. } | Place::Chat(_) => settings_sidebar::Page::General,
     };
     settings_sidebar::SettingsSidebar {
-      id: "settings".into(),
+      id: Arc::from("settings"),
       open,
       projects: self.projects.get(),
       are_pages_disabled: self.desk.known.is_away(),
@@ -136,13 +136,14 @@ impl Component for Settings {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let (key, page) = match ctx.props::<SettingsProps>().page.clone() {
-      Page::General => ("general".to_owned(), ctx.mount_keyed::<GeneralPage>("general", ())),
-      Page::Agents => ("agents".to_owned(), ctx.mount_keyed::<AgentsPage>("agents", ())),
-      Page::Servers => ("servers".to_owned(), ctx.mount_keyed::<ServersPage>("servers", ())),
+    let SettingsProps { page } = ctx.props::<SettingsProps>().clone();
+    let (key, page) = match &page {
+      Page::General => ("general", ctx.mount_keyed::<GeneralPage>("general", ())),
+      Page::Agents => ("agents", ctx.mount_keyed::<AgentsPage>("agents", ())),
+      Page::Servers => ("servers", ctx.mount_keyed::<ServersPage>("servers", ())),
       Page::Project(folder) => {
-        let page = ctx.mount_keyed::<ProjectPage>(&folder, ProjectPageProps { folder: folder.clone() });
-        (folder, page)
+        let props = ProjectPageProps { folder: folder.clone() };
+        (folder.as_str(), ctx.mount_keyed::<ProjectPage>(folder, props))
       }
     };
     let is_away = self.desk.known.is_away();
