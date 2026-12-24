@@ -85,8 +85,17 @@ pub struct Line {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Says {
-  You { text: String, pictures: Arc<[Picture]> },
-  Agent(Begun),
+  You {
+    text: String,
+    pictures: Arc<[Picture]>,
+    /// In milliseconds since 1970, like `ended`.
+    at: u64,
+  },
+  Agent {
+    by: Begun,
+    /// `None` while its turn goes on, and also once the runner is gone, for its end is told later.
+    ended: Option<u64>,
+  },
   Task(String),
   Text(String),
   Step(Step),
