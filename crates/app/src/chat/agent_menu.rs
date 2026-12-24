@@ -138,7 +138,7 @@ impl Component for Picker {
         .to_string(),
       (model, _) => model.unwrap_or_default(),
     };
-    let button = agent_picker(account.agent.name(), &says)
+    let button = agent_picker(account.agent.name(), &says, self.handle.is_open())
       .id("agent")
       .disabled(known.is_away());
     let offers = OffersProps {

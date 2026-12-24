@@ -36,6 +36,7 @@ const MARK: f32 = 14.0;
 const ARROW: f32 = 24.0;
 const BETWEEN: (f32, f32) = (1.0, 16.0);
 const MENU: f32 = 260.0;
+const OVER_THE_BUTTONS: f32 = 19.0;
 
 const LEAST_BESIDE_THE_NAME: f32 = 240.0;
 const LEAST_BESIDE_THE_VERB: f32 = 160.0;
@@ -594,7 +595,7 @@ impl Asking {
       .width(MENU)
       .grows()
       .placement(Placement::TopEnd)
-      .offset(Space::Xxs.px(), Space::Sm.px() + Space::Md.px())
+      .offset(Space::Xxs.px(), OVER_THE_BUTTONS)
       .item(once);
     for (at, offer) in approval.offers.iter().enumerate() {
       let (once, this) = (presses(Press::Allow), presses(Press::Offer(at)));

@@ -182,7 +182,7 @@ static LONG: LazyLock<String> = LazyLock::new(|| {
 
 fn pickers(ctx: &mut Ctx) -> Shown {
   let mut of = |id: &'static str, agent, model| {
-    let picker = agent_picker(agent, model).id(id).on_click(|_| {});
+    let picker = agent_picker(agent, model, false).id(id).on_click(|_| {});
     Row::new().max_width(ALL).child(picker.mount(ctx))
   };
   component("message_box::agent_picker")
@@ -356,7 +356,7 @@ impl Component for Tried {
     Column::new()
       .width(ALL)
       .spacing(Space::Lg)
-      .with_children(said.iter().flat_map(shown))
+      .with_children(said.iter().flat_map(|said| shown(ctx, said)))
       .child(writes)
   }
 }
@@ -375,7 +375,7 @@ fn picks(chat: &Chat, handle: Handle) -> Arc<dyn Fn(&mut Ctx) -> Element + Send 
         .checked(at == now)
         .on_select(move || set(&chosen, at))
     });
-    let picker = handle.on(agent_picker(agent, model)).id(id.clone());
+    let picker = handle.on(agent_picker(agent, model, handle.is_open())).id(id.clone());
     let agents = menu(&handle)
       .id(format!("{id}-menu"))
       .width(300.0)
@@ -398,7 +398,7 @@ fn labelled(held: &[Held]) -> Arc<[Attached]> {
   labelled.collect()
 }
 
-fn shown(said: &Said) -> Vec<Element> {
+fn shown(ctx: &Ctx, said: &Said) -> Vec<Element> {
   match said {
     Said::Yours { text, pictures } => {
       let has_text = !text.trim().is_empty();
@@ -413,7 +413,7 @@ fn shown(said: &Said) -> Vec<Element> {
       });
       pictures
         .into_iter()
-        .chain(has_text.then(|| your_message(text)))
+        .chain(has_text.then(|| your_message(ctx, text)))
         .collect()
     }
     Said::Answered { agent } => {
