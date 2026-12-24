@@ -57,8 +57,8 @@ struct Part {
 }
 
 impl Part {
-  fn new(ctx: &mut Ctx) -> Self {
-    let (element, is_there) = (ElementRef::new(), ctx.signal(false));
+  fn new() -> Self {
+    let (element, is_there) = (ElementRef::new(), Signal::new(false));
     element.observe_rect_before_paint({
       let is_there = is_there.clone();
       move |rect| set(&is_there, rect.height > 0.0)
@@ -67,9 +67,40 @@ impl Part {
   }
 
   fn holds(&self, part: Element) -> Column {
-    let below = if self.is_there.get() { Space::Sm.px() } else { 0.0 };
-    let part = Column::new().width(ALL).ref_element(self.element.clone()).child(part);
-    Column::new().width(ALL).padding_bottom(below).child(part)
+    let gap = GapProps {
+      is_there: self.is_there.clone(),
+    };
+    Column::new()
+      .width(ALL)
+      .child(Column::new().width(ALL).ref_element(self.element.clone()).child(part))
+      .child(Element::component::<Gap>(gap))
+  }
+}
+
+#[derive(Clone)]
+struct GapProps {
+  is_there: Signal<bool>,
+}
+
+impl PartialEq for GapProps {
+  fn eq(&self, other: &Self) -> bool {
+    self.is_there.id() == other.is_there.id()
+  }
+}
+
+/// Beside what is measured: whatever stands around that would render it a second time.
+struct Gap;
+
+impl Component for Gap {
+  type Props = GapProps;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let is_there = ctx.props::<GapProps>().is_there.get();
+    Column::new().height(if is_there { Space::Sm.px() } else { 0.0 })
   }
 }
 
@@ -86,9 +117,9 @@ impl Component for Chat {
   fn create(ctx: &mut Ctx) -> Self {
     Self {
       desk: Desk::of(ctx),
-      asking: Part::new(ctx),
-      runner: Part::new(ctx),
-      refused: Part::new(ctx),
+      asking: Part::new(),
+      runner: Part::new(),
+      refused: Part::new(),
     }
   }
 
