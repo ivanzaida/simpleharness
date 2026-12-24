@@ -258,20 +258,6 @@ fn local(millis: u64, zone: &TimeZone) -> ZonedDateTime {
     .to_zoned_datetime(zone.clone())
 }
 
-pub fn ago(at: u64, now: u64) -> String {
-  let past = now.saturating_sub(at);
-  let (many, unit) = match past {
-    _ if past < MINUTE => return "now".to_owned(),
-    _ if past < HOUR => (past / MINUTE, "m"),
-    _ if past < DAY => (past / HOUR, "h"),
-    _ if past < 7 * DAY => (past / DAY, "d"),
-    _ if past < 30 * DAY => (past / (7 * DAY), "w"),
-    _ if past < 365 * DAY => (past / (30 * DAY), "mo"),
-    _ => (past / (365 * DAY), "y"),
-  };
-  format!("{many}{unit}")
-}
-
 pub fn took(millis: u64) -> String {
   let seconds = (millis / SECOND).max(1);
   match (seconds / 3600, seconds / 60 % 60, seconds % 60) {
@@ -281,48 +267,6 @@ pub fn took(millis: u64) -> String {
     (hours, 0, _) => format!("{hours} h"),
     (hours, minutes, _) => format!("{hours} h {minutes} min"),
   }
-}
-
-pub fn back(until: u64, now: u64, zone: &TimeZone) -> String {
-  match day(until, now, zone) {
-    (Day::Today, time) => format!("back at {time}"),
-    (Day::Tomorrow, time) => format!("back tomorrow at {time}"),
-    (Day::Later(day), time) => format!("back on {day} at {time}"),
-  }
-}
-
-pub fn until(until: u64, now: u64, zone: &TimeZone) -> String {
-  match day(until, now, zone) {
-    (Day::Today, time) => format!("until {time}"),
-    (Day::Tomorrow, time) => format!("until tomorrow at {time}"),
-    (Day::Later(day), time) => format!("until {day} at {time}"),
-  }
-}
-
-enum Day {
-  Today,
-  Tomorrow,
-  Later(String),
-}
-
-fn day(at: u64, now: u64, zone: &TimeZone) -> (Day, String) {
-  let (at, now) = (local(at, zone), local(now, zone));
-  let time = at.strftime("%H:%M").to_string();
-  let days = (at.date() - now.date()).get_days();
-  let day = match days {
-    ..=0 => Day::Today,
-    1 => Day::Tomorrow,
-    // In a week it is the same day again, which would be taken for today.
-    2..=6 => Day::Later(at.strftime("%A").to_string()),
-    _ => Day::Later(at.strftime("%-d %B").to_string()),
-  };
-  (day, time)
-}
-
-/// `None` for the agent of the chat itself.
-pub fn asked_by(who: &Who) -> Option<String> {
-  let of = who.helper_of.as_ref()?;
-  Some(format!("{}, for {of}", who.agent))
 }
 
 pub fn count(many: usize, one: &str, more: &str) -> String {
@@ -396,17 +340,6 @@ pub fn how_to_install(agent: &AgentKind) -> Option<&'static str> {
   }
 }
 
-pub fn effort(effort: &str) -> &str {
-  match effort {
-    "low" => "Low",
-    "medium" => "Medium",
-    "high" => "High",
-    "xhigh" => "Extra high",
-    "max" => "Max",
-    other => other,
-  }
-}
-
 pub fn mode_symbol(mode: Mode) -> &'static str {
   match mode {
     Mode::Read => "eye",
@@ -420,14 +353,6 @@ pub fn mode(mode: Mode) -> &'static str {
     Mode::Read => "Workspace read",
     Mode::Write => "Workspace write",
     Mode::Autopilot => "Autopilot",
-  }
-}
-
-pub fn mode_says(mode: Mode) -> &'static str {
-  match mode {
-    Mode::Read => "Reads in the workspace. Asks before anything else.",
-    Mode::Write => "Edits there too. Asks before anything else.",
-    Mode::Autopilot => "Never asks, not even outside the workspace. Commands aren’t sandboxed.",
   }
 }
 
@@ -513,8 +438,4 @@ fn quoted(text: &str) -> Option<(&str, &str, &str)> {
     let end = ends.find(|end| *end > 0 && !goes_on(inside[end + 1..].chars().next()))?;
     Some((&text[..begin], &inside[..end], &inside[end + 1..]))
   })
-}
-
-pub fn chat_name(chat: &Listed) -> &str {
-  if chat.title.is_empty() { "New chat" } else { &chat.title }
 }

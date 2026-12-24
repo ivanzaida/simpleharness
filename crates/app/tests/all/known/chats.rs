@@ -11,6 +11,7 @@ use super::{Writes, go, new_chat, open, opened, said};
 use crate::support::conversation::Conversation;
 use crate::support::scene::{self, CODEX, FERRY_TIMES, HEIC, PHOTO_SORTER, ROUTES, attached, codex};
 use crate::support::stage::Stage;
+use crate::support::words;
 
 fn entry(number: u64, text: &str) -> Next {
   Next::Entries(vec![Entry {
@@ -80,10 +81,11 @@ fn known_chat_that_cannot_be_read_says_why_and_is_opened_again() {
   let desk = stage.desk();
   stage.refuses(|ask| opened(ask).is_some(), "The chat `5` cannot be read.");
   let chat = go(&stage, &desk, ROUTES);
-  let lost = |why: &str| Opening::Lost { why: why.to_owned() };
-  stage.until("it says so", || {
-    chat.opening.get_untracked() == lost("The chat 5 cannot be read.")
-  });
+  let says = |why: &str| match chat.opening.get_untracked() {
+    Opening::Lost { why: told } => *words().told(&told) == *why,
+    _ => false,
+  };
+  stage.until("it says so", || says("The chat 5 cannot be read."));
   stage.obeys();
   open(&stage, &desk, HEIC);
   open(&stage, &desk, ROUTES);
@@ -97,9 +99,7 @@ fn known_chat_that_cannot_be_read_says_why_and_is_opened_again() {
     look,
     why,
   });
-  stage.until("it says so again", || {
-    chat.opening.get_untracked() == lost("The disk D is full.")
-  });
+  stage.until("it says so again", || says("The disk D is full."));
   assert_eq!(said(&chat), before);
   open(&stage, &desk, HEIC);
   open(&stage, &desk, ROUTES);

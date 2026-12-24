@@ -7,9 +7,9 @@ use lurq::components::Column;
 use lurq::core::{Ref, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::plan::{self, Fold as Row, PlanState, PlanStep};
 use simpleharness_ui::step::{Opens, State, step};
-use simpleharness_ui::words::grouped;
 
 use crate::known::{Fold, OpenChat};
 use crate::story::{Key, Plan};
@@ -41,9 +41,16 @@ impl Component for PlanLine {
     let PlanLineProps { chat, key, plan } = ctx.props::<PlanLineProps>().clone();
     let is_open = self.folding.is_open(&chat, key, plan.works);
     let done = plan.steps.iter().filter(|step| step.state == PlanState::Done).count();
-    let line = step(format!("plan-{key}"), State::Done { after: None }, "Plan")
-      .result(Some(format!("{} of {} done", grouped(done), grouped(plan.steps.len()))))
-      .opens(Opens::Below { is_open }, self.folding.on_press());
+    let words = Words::of(ctx);
+    let (done, all) = (words.number(done), words.number(plan.steps.len()));
+    let done = words.t_args("transcript.plan_done", [("done", done), ("all", all)]);
+    let line = step(
+      format!("plan-{key}"),
+      State::Done { after: None },
+      &words.t("transcript.plan"),
+    )
+    .result(Some(done.to_string()))
+    .opens(Opens::Below { is_open }, self.folding.on_press());
     match is_open {
       true => line.below(steps(&chat, key, &plan)),
       false => line,

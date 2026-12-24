@@ -1,6 +1,8 @@
 mod again;
 mod mended;
 
+use std::sync::Arc;
+
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::core::{ElementRef, Ref};
@@ -10,9 +12,10 @@ use simpleharness_link::chat::Begun;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{quiet, working};
-use simpleharness_ui::{notice, words};
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::notice;
 
-use crate::chat::end::again::{IsTried, label, met, next, tries};
+use crate::chat::end::again::{IsTried, met, next, other, tries};
 use crate::chat::end::mended::is_mended;
 use crate::desk::Desk;
 use crate::known::{Mend, OpenChat, SignInTo};
@@ -63,26 +66,27 @@ impl Component for EndLine {
       MendedBy::Nothing
     };
     self.keeps_the_focus(ctx, end.is_last, mended_by);
+    let words = Words::of(ctx);
     let mut helps = Vec::new();
     if end.is_last {
-      helps.extend(self.mends(by, *key, mended_by));
-      helps.push(self.tries_again(&props));
+      helps.extend(self.mends(&words, by, *key, mended_by));
+      helps.push(self.tries_again(&words, &props));
     }
     let why = match &end.how {
       Ended::Done => unreachable!("a turn that is done has no line for its end"),
       Ended::Stopped => {
-        let what = format!("You stopped {} here.", written_out(&by.agent));
+        let what = words.t_args("ends.stopped", [("agent", written_out(&by.agent))]);
         return notice::stopped(&what, helps).id(format!("end-{key}"));
       }
-      Ended::Interrupted => "Interrupted: the runner, which does the work, stopped.".to_owned(),
-      Ended::Failed(failure) => self.why(end, failure),
+      Ended::Interrupted => words.t("ends.interrupted"),
+      Ended::Failed(failure) => self.why(&words, end, failure),
     };
     let refused = match mended_by {
       MendedBy::Help(Mend::SignIn) => self.desk.known.sign_in_of(&signs_in(by)),
       _ => None,
     };
     let why = match refused.and_then(|signing_in| signing_in.refused) {
-      Some(refusal) => format!("{why} {}", refusal.told.sentence),
+      Some(refusal) => format!("{why} {}", words.told(&refusal.told)).into(),
       None => why,
     };
     notice::failed(&why, helps).id(format!("end-{key}"))
@@ -90,32 +94,32 @@ impl Component for EndLine {
 }
 
 impl EndLine {
-  fn why(&self, end: &End, failure: &Failure) -> String {
+  fn why(&self, words: &Words, end: &End, failure: &Failure) -> Arc<str> {
     let says = match failure.kind {
-      FailureKind::SignedOut => Some(format!("{} is signed out.", end.by.agent)),
-      FailureKind::AtLimit { until: Some(until) } => self.at_limit(end, until),
+      FailureKind::SignedOut => Some(words.t_args("ends.signed_out", [("agent", &end.by.agent)])),
+      FailureKind::AtLimit { until: Some(until) } => self.at_limit(words, end, until),
       _ => None,
     };
-    says.unwrap_or_else(|| words::sentence(&failure.told.sentence))
+    says.unwrap_or_else(|| words.told(&failure.told))
   }
 
-  fn at_limit(&self, end: &End, until: u64) -> Option<String> {
+  fn at_limit(&self, words: &Words, end: &End, until: u64) -> Option<Arc<str>> {
     let (known, clock, by) = (&self.desk.known, &self.desk.clock, &end.by);
     let name = known
       .settings()
       .with(|settings| Some(settings.account(&by.account)?.name.clone()))?;
-    let account = format!("The {} account {name}", by.agent);
+    let (agent, account) = (("agent", by.agent.as_str()), ("account", name.as_str()));
     // Read by the minute only while it can still change what is said.
     if until <= clock.now() {
-      return Some(format!("{account} was at its limit."));
+      return Some(words.t_args("ends.was_at_limit", [agent, account]));
     }
     let now = clock.by_the_minute();
-    let of_model = met(known, end).map(|model| format!(" for {model}"));
-    let until = words::until(until, now, &clock.zone());
-    Some(format!(
-      "{account} is at its limit{} {until}.",
-      of_model.unwrap_or_default()
-    ))
+    let until = words.until(until, now, &clock.zone());
+    let until = ("until", &*until);
+    Some(match met(known, end) {
+      Some(model) => words.t_args("ends.model_at_limit", [agent, account, ("model", &model), until]),
+      None => words.t_args("ends.at_limit", [agent, account, until]),
+    })
   }
 
   fn mended_by(&self, props: &EndLineProps) -> MendedBy {
@@ -143,14 +147,14 @@ impl EndLine {
     }
   }
 
-  fn mends(&self, by: &Begun, key: Key, mended_by: MendedBy) -> Vec<Button> {
+  fn mends(&self, words: &Words, by: &Begun, key: Key, mended_by: MendedBy) -> Vec<Button> {
     let is_away = self.desk.known.is_away();
     let desk = self.desk.clone();
     match mended_by {
       MendedBy::Nothing => Vec::new(),
       MendedBy::Help(mend) => {
         let account = by.account.clone();
-        let help = quiet(mend.label())
+        let help = quiet(&mend.label(words))
           .id(format!("{}-{key}", id(mend)))
           .ref_element(self.mend.clone())
           .disabled(is_away && mend != Mend::Install)
@@ -159,10 +163,10 @@ impl EndLine {
       }
       MendedBy::Browser => {
         let to = signs_in(by);
-        let waits = working(quiet("Waiting for your browser"))
+        let waits = working(quiet(&words.t("common.waiting_for_browser")))
           .id(format!("waiting-for-browser-{key}"))
           .ref_element(self.mend.clone());
-        let cancel = quiet("Cancel")
+        let cancel = quiet(&words.t("common.cancel"))
           .id(format!("cancel-sign-in-{key}"))
           .ref_element(self.cancel.clone())
           .disabled(is_away)
@@ -172,12 +176,16 @@ impl EndLine {
     }
   }
 
-  fn tries_again(&self, props: &EndLineProps) -> Button {
+  fn tries_again(&self, words: &Words, props: &EndLineProps) -> Button {
     let EndLineProps { chat, key, end } = props.clone();
     let known = self.desk.known.clone();
     let with = next(&known, &chat, &end);
-    let says = with.as_ref().and_then(|with| label(&known, with, &end.by));
-    let button = quiet(says.as_deref().unwrap_or("Try again"))
+    let other = with.as_ref().and_then(|with| other(&known, with, &end.by));
+    let says = match other {
+      Some(other) => words.t_args("ends.try_again_with", [("other", other)]),
+      None => words.t("common.try_again"),
+    };
+    let button = quiet(&says)
       .id(format!("try-again-{key}"))
       .ref_element(self.again.clone())
       .tooltip_when_cut(true)

@@ -6,10 +6,11 @@ use simpleharness::known::{Busy, Connection, Known, Seen};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{Listed, Now, Outcome};
 use simpleharness_link::messages::Shown;
+use simpleharness_link::told::Told;
 use simpleharness_ui::rows::Mark;
-use simpleharness_ui::words;
 
 use crate::support::stage::Stage;
+use crate::support::words;
 
 const CHANGED: u64 = 1_000;
 
@@ -38,7 +39,7 @@ fn looked_at(known: &Known, at: u64) {
 }
 
 fn away() -> [Connection; 2] {
-  let why = "It can’t be started.".to_owned();
+  let why = Told::said("It can’t be started.");
   [Connection::Again, Connection::Gone { why }]
 }
 
@@ -139,7 +140,7 @@ fn busy_says_the_most_urgent() {
     (Now::Idle, 3, Busy::Runs(3), "3 commands"),
   ] {
     let found = Busy::of(&shown(now, Some(Outcome::Done), commands)).unwrap();
-    assert_eq!((found, &*found.words()), (busy, said));
+    assert_eq!((found, &*found.says(words())), (busy, said));
   }
   assert_eq!(Busy::of(&shown(Now::Idle, Some(Outcome::Failed), 0)), None);
 
@@ -151,7 +152,7 @@ fn busy_says_the_most_urgent() {
 #[test]
 fn busy_or_not_a_chat_has_a_name() {
   let mut chat = shown(Now::Idle, None, 0).chat;
-  assert_eq!(words::chat_name(&chat), "New chat");
+  assert_eq!(&*words().chat_name(&chat), "New chat");
   chat.title = "Last CSV row missing".to_owned();
-  assert_eq!(words::chat_name(&chat), "Last CSV row missing");
+  assert_eq!(&*words().chat_name(&chat), "Last CSV row missing");
 }

@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use self::lists::{LOOK_LIKE_TEXTS, OF_TASKS_NOT_YET_MERGED, STILL_WITH_TEXTS};
+use self::lists::{LOOK_LIKE_TEXTS, STILL_WITH_TEXTS};
 use self::source::{Found, Key};
 use super::{COUNT, ENGLISH, Part, Texts, form, parts, places};
 
@@ -212,18 +212,9 @@ fn in_the_code(file: &str, texts: &[(usize, &str)]) -> Vec<String> {
       None => vec![no_longer(file)],
     };
   }
-  let mut begun = OF_TASKS_NOT_YET_MERGED.iter().flat_map(|(_, files)| *files);
-  if begun.any(|begun| is_or_is_in(file, begun)) {
-    return Vec::new();
-  }
   texts
     .map(|(line, text)| format!("{file}:{line}: “{text}” stands in the code and belongs into `i18n`"))
     .collect()
-}
-
-fn is_or_is_in(file: &str, listed: &str) -> bool {
-  let rest = file.strip_prefix(listed);
-  rest.is_some_and(|rest| ["", ".rs"].contains(&rest) || rest.starts_with('/'))
 }
 
 fn in_language(language: &str, texts: &BTreeMap<String, Text>, english: &BTreeMap<String, Text>) -> Vec<String> {
