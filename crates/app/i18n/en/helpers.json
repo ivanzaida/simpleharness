@@ -1,1 +1,8 @@
-{}
+{
+  "commands": "Commands",
+  "gone": "This helper is no longer there",
+  "helpers": "Helpers",
+  "no_helpers": "No helpers yet",
+  "no_tasks": "Nothing runs in the background",
+  "output": "Output"
+}
