@@ -53,9 +53,7 @@ impl Helping {
     let task = Says::Task(order.task.to_owned());
     self.lane.says(number, Key::Entry(number), task);
     // Both come from one entry, and no step has its number.
-    self
-      .lane
-      .says(number, Key::Several(number), Says::Agent(order.by.clone()));
+    self.lane.answers(number, Key::Several(number), order.by);
     self.now = Handed {
       helper: self.now.helper,
       time: self.now.time + 1,
@@ -81,7 +79,7 @@ impl Helping {
   }
 
   pub fn ends(&mut self, number: u64, at: u64, how: &Ended) {
-    self.lane.ends(number, how, false);
+    self.lane.ends(number, at, how, false);
     self.now.over = Some((at, how.clone()));
   }
 

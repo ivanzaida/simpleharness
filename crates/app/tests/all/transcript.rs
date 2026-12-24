@@ -20,6 +20,8 @@ use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
 const TEN_LINES: f32 = 196.0;
+/// The row under a reply, or the room for it, and what is left below that.
+const BELOW: f32 = 24.0 + 8.0;
 
 fn with(chat: Conversation) -> Stage {
   Stage::with(scene::world_with(chat))
@@ -286,7 +288,7 @@ fn transcript_leaves_a_step_that_is_opened_where_it_is() {
   let output = screen.bounds(&format!("{last}-output"));
   assert_eq!(
     output.y + output.height,
-    end(&mut screen) - 16.0,
+    end(&mut screen) - BELOW,
     "what is opened is seen"
   );
   assert!(!screen.is_there("lines-end"));
@@ -365,6 +367,8 @@ fn transcript_opens_a_step_with_the_keyboard() {
   let passed = step(&mut screen, "cargo test");
   screen.click("lines");
   assert_eq!(screen.focus().as_deref(), Some("lines"));
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("under-1-copy"));
   screen.key("Tab");
   assert_eq!(screen.focus(), Some(passed.clone()));
   screen.settle();
@@ -871,7 +875,7 @@ fn transcript_stays_at_the_end_while_more_comes() {
       screen.settle();
       let last = reply(&mut screen, &format!("Answer {more},"));
       let last = screen.bounds(&last);
-      assert_eq!(last.y + last.height, end(&mut screen) - 16.0, "after {more} answers");
+      assert_eq!(last.y + last.height, end(&mut screen) - BELOW, "after {more} answers");
     }
   }
   assert!(!screen.is_there("lines-end"));
@@ -881,7 +885,7 @@ fn transcript_stays_at_the_end_while_more_comes() {
   let last = screen.bounds(&last);
   assert_eq!(
     last.y + last.height,
-    end(&mut screen) - 16.0,
+    end(&mut screen) - BELOW,
     "what an agent asks takes from the lines"
   );
 
@@ -908,7 +912,7 @@ fn transcript_stays_at_the_end_while_more_comes() {
   screen.settle();
   let last = reply(&mut screen, "A long answer.");
   let last = screen.bounds(&last);
-  assert_eq!(last.y + last.height, end(&mut screen) - 16.0);
+  assert_eq!(last.y + last.height, end(&mut screen) - BELOW);
   assert!(!screen.is_there("lines-end"));
   assert_eq!(screen.focus().as_deref(), Some("lines"));
 }
@@ -1140,7 +1144,7 @@ fn transcript_leaves_the_end_and_follows_it_again_with_the_wheel_held_down() {
   }
   let last = reply(&mut screen, "One more line");
   let last = screen.bounds(&last);
-  assert_eq!(last.y + last.height, end(&mut screen) - 16.0, "it is followed again");
+  assert_eq!(last.y + last.height, end(&mut screen) - BELOW, "it is followed again");
 }
 
 #[test]

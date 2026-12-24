@@ -37,8 +37,14 @@ pub struct Lane {
 struct Turn {
   by: Begun,
   at: u64,
-  over: Option<Ended>,
+  over: Option<Over>,
+  byline: Option<usize>,
   plan: Option<Planned>,
+}
+
+struct Over {
+  at: u64,
+  how: Ended,
 }
 
 /// The line has the key of the first one, so that it stays the same line.
@@ -104,29 +110,41 @@ impl Lane {
     self.push(number, What::Says(key, says));
   }
 
-  pub fn said(&mut self, number: u64, text: String, pictures: Arc<[Picture]>) {
+  pub fn said(&mut self, number: u64, at: u64, text: String, pictures: Arc<[Picture]>) {
     self.cannot_be_tried();
-    self.says(number, Key::Entry(number), Says::You { text, pictures });
+    self.says(number, Key::Entry(number), Says::You { text, pictures, at });
+  }
+
+  pub fn answers(&mut self, number: u64, key: Key, by: &Begun) {
+    let (by, ended) = (by.clone(), None);
+    let place = self.push(number, What::Says(key, Says::Agent { by, ended }));
+    if let Some(turn) = self.turns.last_mut() {
+      turn.byline = Some(place);
+    }
   }
 
   pub fn begins(&mut self, by: &Begun, at: u64) {
     self.cannot_be_tried();
     // Its end was lost.
     if self.turns.last().is_some_and(|turn| turn.over.is_none()) {
-      self.close(Ended::Interrupted);
+      self.close(Over {
+        at,
+        how: Ended::Interrupted,
+      });
     }
     self.ahead = Ahead::default();
     self.turns.push(Turn {
       by: by.clone(),
       at,
       over: None,
+      byline: None,
       plan: None,
     });
   }
 
-  pub fn ends(&mut self, number: u64, how: &Ended, can_be_tried: bool) {
+  pub fn ends(&mut self, number: u64, at: u64, how: &Ended, can_be_tried: bool) {
     self.goes_on();
-    self.close(how.clone());
+    self.close(Over { at, how: how.clone() });
     if let (false, Some(by)) = (*how == Ended::Done, self.by()) {
       let end = End {
         how: how.clone(),
@@ -138,9 +156,10 @@ impl Lane {
     }
   }
 
-  fn close(&mut self, how: Ended) {
+  fn close(&mut self, over: Over) {
     if let Some(turn) = self.turns.last_mut() {
-      turn.over = Some(how);
+      turn.over = Some(over);
+      self.touched.extend(turn.byline);
       self.touched.extend(turn.plan.map(|plan| plan.last));
     }
     self.touched.append(&mut self.unsettled);
@@ -440,7 +459,7 @@ impl Lane {
   }
 
   fn over(&self, place: usize) -> Option<&Ended> {
-    self.turn_of(place)?.over.as_ref()
+    self.turn_of(place)?.over.as_ref().map(|over| &over.how)
   }
 
   fn over_or_broken_off(&self, place: usize) -> Option<&Ended> {
@@ -499,7 +518,10 @@ impl Lane {
     let line = |says: Says| Some(Line { key, says });
     match &item.what {
       What::Says(key, says) => {
-        let says = says.clone();
+        let mut says = says.clone();
+        if let Says::Agent { ended, .. } = &mut says {
+          *ended = self.turn_of(place).and_then(|turn| Some(turn.over.as_ref()?.at));
+        }
         (Kind::Alone, Some(Line { key: *key, says }))
       }
       What::Text(text) if text.chars().all(char::is_whitespace) => (Kind::Hidden, None),
