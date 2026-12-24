@@ -101,7 +101,7 @@ fn general_sidebar_leads_to_each_page_and_back_to_the_chat() {
 
   screen.desk.places.back();
   screen.settle();
-  assert!(screen.is_there("remove-from-list"));
+  assert_eq!(screen.label("remove-from-list"), "Remove photo-sorter");
   assert!(is_marked(&mut screen, &photos));
   screen.desk.places.forward();
   screen.settle();
@@ -449,7 +449,9 @@ fn general_trusted_folder_goes_at_once() {
   let stage = Stage::drawn();
   let mut screen = page(&stage, of(FERRY_TIMES));
   let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
-  screen.click(&format!("remove-folder-{DATA}"));
+  let cross = format!("remove-folder-{DATA}");
+  assert_eq!(screen.label(&cross), format!("Remove {DATA}"));
+  screen.click(&cross);
   screen.settle();
   assert!(!screen.shows(DATA) && screen.shows(BY_HAND));
   assert_eq!(screen.focus(), Some(format!("remove-folder-{BY_HAND}")));

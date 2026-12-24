@@ -562,3 +562,25 @@ fn servers_none_are_said_too() {
   let high = screen.bounds("all").height;
   assert!((high - 52.0).abs() < 1.0, "{high}");
 }
+
+#[test]
+fn servers_buttons_name_whose_they_are_and_look_as_before() {
+  let mut shown = Shown::of(SETTINGS, [github(), postgres(), figma()]);
+  for server in ["github", "postgres"] {
+    shown.screen.click(server);
+  }
+  shown.screen.settle();
+  for (id, spoken, seen) in [
+    ("edit-github", "Edit GitHub", "Edit"),
+    ("reconnect-github", "Reconnect GitHub", "Reconnect"),
+    ("sign-out-github", "Sign out of GitHub", "Sign out"),
+    ("remove-postgres", "Remove Postgres", "Remove"),
+    ("reconnect-postgres", "Reconnect Postgres", "Reconnect"),
+    ("sign-in-figma", "Sign in to Figma", "Sign in"),
+  ] {
+    assert_eq!((&*shown.screen.label(id), &*shown.screen.text(id)), (spoken, seen));
+  }
+  assert_eq!(shown.screen.label("switch-figma"), "Figma");
+  shown.change(1, |server| server.busy = Some(Press::Reconnect));
+  assert_eq!(shown.screen.label("reconnect-postgres"), "Reconnect Postgres");
+}

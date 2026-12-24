@@ -218,6 +218,13 @@ fn agents_stand_with_their_accounts_and_what_the_runner_says_of_them() {
   assert!(screen.shows("The menu on the right is the model a chat with that account starts with."));
   assert!(under_the_pointer_at(&mut screen, PERSONAL).contains("personal@example.com"));
   assert!(under_the_pointer_at(&mut screen, CLAUDE).contains("work@example.com"));
+  for (id, spoken) in [
+    (format!("options-{CODEX}"), "More for Codex, Work"),
+    (format!("options-{CLAUDE}"), "More for Claude Code, Work"),
+    (format!("sign-in-{NORTHWIND}"), "Sign in to Codex, Northwind client"),
+  ] {
+    assert_eq!(screen.label(&id), spoken);
+  }
 }
 
 #[test]

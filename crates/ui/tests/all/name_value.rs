@@ -610,3 +610,14 @@ fn name_value_a_line_looks_the_same_but_takes_nothing_while_it_is_tried() {
   paper.write("!");
   assert_eq!(text.get_untracked(), "uvx mcp-grafana!");
 }
+
+#[test]
+fn name_value_says_which_header_its_cross_removes() {
+  let mut shown = Shown::of(Value::Open, "", "");
+  let screen = &mut shown.screen;
+  assert_eq!(screen.label("remove-header"), "Remove this header");
+  screen.click("name-header");
+  screen.write("Authorization");
+  screen.settle();
+  assert_eq!(screen.label("remove-header"), "Remove Authorization");
+}
