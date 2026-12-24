@@ -1,18 +1,20 @@
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, Placement};
+use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseEvent;
 use lurq::components::Column;
 use lurq::core::{ElementRef, Signal};
 use lurq::node::{Element, FocusGroup};
-use lurq::ui::{Button, ButtonSize, MenuItem, MenuKeys};
+use lurq::ui::{Button, MenuItem, MenuKeys};
 use simpleharness_ui::agent_menu::{
-  Model, Typing, accounts, accounts_on_top, agents, efforts, model, models, name_field, trouble, typed_effort, waiting,
+  Model, Typing, account_on_top, accounts, accounts_on_top, agents, efforts, model, models, name_field, trouble,
+  typed_effort, waiting,
 };
 use simpleharness_ui::controls::{menu_button, quiet};
 use simpleharness_ui::menu::{Handle, Line, Menu, item, note};
 use simpleharness_ui::message_box::agent_picker;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{Shade, Space};
+use simpleharness_ui::under_box::Opens;
 use simpleharness_ui::words::agent_symbol;
 
 use crate::pages::Page;
@@ -43,7 +45,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     component("agent_menu::accounts").state(
       "Under the message box",
       opens(ctx, "accounts", "Personal", |handle| {
-        some_accounts(accounts(handle, Placement::BottomStart))
+        some_accounts(accounts(handle, Opens::Below))
       }),
     ),
     component("agent_menu::accounts_on_top").state(
@@ -52,6 +54,7 @@ fn draw(ctx: &mut Ctx) -> Element {
         some_accounts(accounts_on_top(handle))
       }),
     ),
+    component("agent_menu::account_on_top").state("In the heading of such a page", ctx.mount::<OnTop>(())),
     component("agent_menu::efforts").state(
       "Of a model that names its own",
       opens(ctx, "efforts", "Medium", |handle| {
@@ -138,7 +141,7 @@ fn some_accounts(menu: Menu) -> Menu {
 type Fills = fn(&Handle) -> Menu;
 
 fn opens(ctx: &mut Ctx, id: &'static str, label: &'static str, fills: Fills) -> Element {
-  ctx.mount_keyed::<Opens>(id, Filled { id, label, fills })
+  ctx.mount_keyed::<ByItself>(id, Filled { id, label, fills })
 }
 
 #[derive(Clone, Copy)]
@@ -154,11 +157,11 @@ impl PartialEq for Filled {
   }
 }
 
-struct Opens {
+struct ByItself {
   handle: Handle,
 }
 
-impl Component for Opens {
+impl Component for ByItself {
   type Props = Filled;
 
   fn create(ctx: &mut Ctx) -> Self {
@@ -171,6 +174,29 @@ impl Component for Opens {
     let Filled { id, label, fills } = *ctx.props::<Filled>();
     let button = self.handle.on(menu_button(label)).id(format!("opens-{id}"));
     Column::new().child(button.mount(ctx)).child(fills(&self.handle))
+  }
+}
+
+struct OnTop {
+  handle: Handle,
+  keys: MenuKeys,
+}
+
+impl Component for OnTop {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      handle: Handle::new(ctx),
+      keys: MenuKeys::new(ElementRef::new()),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let button = account_on_top(ctx, "account-on-top", "Personal", &self.handle, &self.keys);
+    Column::new()
+      .child(button)
+      .child(some_accounts(accounts_on_top(&self.handle)))
   }
 }
 
@@ -319,11 +345,7 @@ impl Component for NotListed {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let chosen = self.chosen.get();
-    let account = self
-      .account
-      .on(menu_button("Main").size(ButtonSize::Xs))
-      .id("not-listed-account")
-      .mount(ctx);
+    let account = account_on_top(ctx, "not-listed-account", "Main", &self.account, &self.keys);
     let field = name_field("Name of the model", &self.name, &self.keys).below(&self.account);
     let typed = self.name.get();
     let chooses = |name: &str| {

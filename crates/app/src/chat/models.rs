@@ -12,14 +12,14 @@ use lurq::ui::{MenuItem, MenuKeys};
 use simpleharness_link::agent::Model;
 use simpleharness_link::messages::With;
 use simpleharness_link::settings::Account;
-use simpleharness_link::visible::written_out;
 use simpleharness_ui::agent_menu::{self, Typing, name_field, typed_effort};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Line, Menu, item, more, note, trouble};
 use simpleharness_ui::signals::set;
-use simpleharness_ui::words;
 
-use crate::chat::models::choice::{Limits, back, default_model, efforts, has_typed_efforts, ticked, with_model};
+use crate::chat::models::choice::{
+  Limits, back, default_model, efforts, has_typed_efforts, in_one_line, ticked, with_model,
+};
 use crate::chat::models::instead::models_or;
 use crate::desk::Desk;
 use crate::known::{Known, OpenChat};
@@ -115,7 +115,7 @@ impl Component for ModelMenu {
 
 pub type Takes = Arc<dyn Fn(With) + Send + Sync>;
 
-/// The models of one account in a menu, with their efforts. Made once for each menu, in `create`.
+/// Made once for each menu, in `create`.
 pub struct Models {
   desk: Desk,
   menu: Handle,
@@ -158,16 +158,14 @@ impl Models {
     }
   }
 
-  /// Another page begins as if nobody had been there.
   pub fn forget(&self) {
     self.visit.fetch_add(1, Ordering::Relaxed);
     set(&self.all_of, None);
     set(&self.effort_of_name, None);
   }
 
-  /// It is there only on the page of an API that does not list its models.
-  pub fn name_field(&self) -> &ElementRef {
-    self.keys.field()
+  pub fn keys(&self) -> &MenuKeys {
+    &self.keys
   }
 
   pub fn put(
@@ -258,7 +256,7 @@ impl Models {
       self.takes.clone(),
       with_model(&self.desk.known, shown.account, &shown.ticked, id),
     );
-    let line = item(&written_out(name))
+    let line = item(&in_one_line(name))
       .id(format!("model-{id}"))
       .checked(shown.ticked.model.as_deref() == Some(id))
       .on_select(move || takes(with.clone()));
@@ -273,7 +271,7 @@ impl Models {
 
   fn choice_of_efforts(&self, words: &Words, menu: Menu, ticked: &With, efforts: &[String]) -> Menu {
     let says = |effort: Option<&String>| match effort {
-      Some(effort) => written_out(words::effort(effort)).into_owned(),
+      Some(effort) => in_one_line(&words.effort(effort)),
       None => words.t("agent_menu.default_effort").to_string(),
     };
     let choice = |effort: Option<&String>| {
@@ -328,7 +326,7 @@ impl Models {
         model: Some(name.clone()),
         effort: effort.clone(),
       };
-      item(&written_out(name))
+      item(&in_one_line(name))
         .id("model-as-typed")
         .detail(&words.t("agent_menu.as_typed"))
         .checked(true)

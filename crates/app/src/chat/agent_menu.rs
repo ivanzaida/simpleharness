@@ -5,25 +5,23 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::KeyboardEvent;
-use lurq::components::{Column, Row};
+use lurq::components::Column;
 use lurq::core::{Effect, ElementRef, Signal};
 use lurq::node::Element;
-use lurq::ui::{ButtonSize, MenuEntry, MenuItem, MenuKeys};
+use lurq::ui::{MenuEntry, MenuItem, MenuKeys};
 use simpleharness_link::messages::With;
 use simpleharness_link::settings::{Account, deepseek};
-use simpleharness_link::visible::written_out;
 use simpleharness_ui::agent_menu::{self, trouble, waiting};
-use simpleharness_ui::controls::{menu_button, quiet};
+use simpleharness_ui::controls::quiet;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Line, Menu, item, more, note, search};
 use simpleharness_ui::message_box::agent_picker;
 use simpleharness_ui::signals::set;
-use simpleharness_ui::words::{self, agent_symbol};
+use simpleharness_ui::words::agent_symbol;
 
 use crate::chat::agent_menu::begins::Begins;
 use crate::chat::agent_menu::found::{Found, used_last};
-use crate::chat::models::choice::{Limits, back, filled, ticked, with_model};
+use crate::chat::models::choice::{Limits, back, filled, in_one_line, ticked, with_model};
 use crate::chat::models::instead::{account_line, looks_again};
 use crate::chat::models::{Models, Takes};
 use crate::desk::Desk;
@@ -60,13 +58,11 @@ impl Component for AgentMenu {
 enum Page {
   #[default]
   All,
-  /// By its name, for it has no account.
+  /// Of an agent without any account.
   Agent(String),
-  /// By its id.
   Account(String),
 }
 
-/// For whoever else opens the menu.
 #[derive(Default)]
 struct TheMenu(Option<Handle>);
 
@@ -133,13 +129,14 @@ impl Component for Picker {
       return Column::new();
     };
     let model = known.model_name(&account.id, with.model.as_deref());
+    let words = Words::of(ctx);
     let says = match (model, &with.effort) {
-      (Some(model), Some(effort)) => {
-        let effort = words::effort(effort).to_owned();
-        Words::of(ctx)
-          .t_args("agent_menu.chosen", [("model", model), ("effort", effort)])
-          .to_string()
-      }
+      (Some(model), Some(effort)) => words
+        .t_args(
+          "agent_menu.chosen",
+          [("model", &*model), ("effort", &*words.effort(effort))],
+        )
+        .to_string(),
       (model, _) => model.unwrap_or_default(),
     };
     let button = agent_picker(account.agent.name(), &says)
@@ -212,8 +209,8 @@ impl Component for Offers {
     match self.page.get() {
       Page::All => self.all(ctx, menu, &agents),
       Page::Agent(name) => match agents.iter().find(|agent| agent.kind.name() == name) {
-        Some(agent) => self.without_account(ctx, menu, agent),
-        None => self.all(ctx, menu, &agents),
+        Some(agent) if agent.accounts.is_empty() => self.without_account(ctx, menu, agent),
+        _ => self.all(ctx, menu, &agents),
       },
       Page::Account(id) => {
         let own = agents.iter().find_map(|agent| {
@@ -250,10 +247,11 @@ impl Offers {
       let model = with.model.clone().unwrap_or_default();
       let limit = limits.of(&account.id, Some(&model));
       let limit = limit.map(|limit| back(&words, &self.desk.clock, &limit));
+      let effort = with.effort.as_deref().map(|effort| words.effort(effort));
       let shown = agent_menu::Model {
         agent: account.agent.name(),
         name: &name,
-        effort: with.effort.as_deref().map(words::effort),
+        effort: effort.as_deref(),
         account: &account.name,
         back: limit.as_deref(),
       };
@@ -271,7 +269,7 @@ impl Offers {
       let name = agent.kind.name();
       let id = format!("agent-{name}");
       let goes = self.goes(self.first_page(agent));
-      item(&written_out(name))
+      item(&in_one_line(name))
         .id(&*id)
         .key(&*id)
         .icon(agent_symbol(name))
@@ -294,7 +292,7 @@ impl Offers {
     }
     let has_all = self.has_all_of.with(|of| of.as_deref() == Some(query));
     let shown = if has_all { search.found.len() } else { FOUND };
-    let now = self.chat.goes_with();
+    let now = self.chat.goes_with().map(|with| filled(&self.desk.known, with));
     let mut lines: Vec<MenuItem> = Vec::new();
     for own in search.found.iter().take(shown) {
       let Found {
@@ -309,9 +307,13 @@ impl Offers {
         back: limit.as_deref(),
       };
       let id = format!("found-{}-{model}", account.id);
-      // By this key the keys stay on their line when another account has told its models, and begin anew with each letter.
-      let line = agent_menu::model(ctx, line).key(format!("{id} {query}")).id(id);
       let before = ticked(&self.desk.known, now.as_ref(), account);
+      let is_now = now.as_ref() == Some(&before) && before.model.as_ref() == Some(model);
+      // By this key the keys stay on their line when another account has told its models, and begin anew with each letter.
+      let line = agent_menu::model(ctx, line)
+        .key(format!("{id} {query}"))
+        .id(id)
+        .checked(is_now);
       lines.push(self.taking(line, account, &before, model));
     }
     let hidden = search.found.len().saturating_sub(shown);
@@ -363,7 +365,7 @@ impl Offers {
   fn without_account(&self, ctx: &mut Ctx, menu: Menu, agent: &Agent) -> Menu {
     let words = Words::of(ctx);
     let name = agent.kind.name();
-    let shown = written_out(name).into_owned();
+    let shown = in_one_line(name);
     let (why, id, label, dialog) = match name == deepseek().name() {
       true => (
         "agent_menu.no_key_yet",
@@ -394,9 +396,10 @@ impl Offers {
   }
 
   fn of_account(&self, ctx: &mut Ctx, menu: Menu, agent: &Agent, account: &Account) -> Menu {
-    let button = self.account_button(ctx, account);
+    let keys = self.models.keys();
+    let button = agent_menu::account_on_top(ctx, "account-of-agent", &account.name, &self.accounts, keys);
     let accounts = self.other_accounts(ctx, agent, account);
-    let name = written_out(agent.kind.name()).into_owned();
+    let name = in_one_line(agent.kind.name());
     let menu = menu.back(
       ctx,
       "back-to-agents",
@@ -408,24 +411,6 @@ impl Offers {
     self
       .models
       .put(ctx, menu, account, chosen.as_ref(), Some(&self.accounts))
-  }
-
-  fn account_button(&self, ctx: &mut Ctx, account: &Account) -> Element {
-    let (field, moves) = (self.models.name_field().clone(), ctx.focus_handle());
-    let button = menu_button(&written_out(&account.name))
-      .size(ButtonSize::Xs)
-      .id("account-of-agent");
-    Row::new()
-      .child(self.accounts.on(button).mount(ctx))
-      // The menu of an API without a list keeps the focus in its field and moves it nowhere by itself.
-      .on_key_down(move |event: KeyboardEvent| {
-        if event.focus_within && event.key == "ArrowDown" && field.is_attached() {
-          event.stop_propagation();
-          event.prevent_default();
-          moves.focus(&field);
-        }
-      })
-      .into()
   }
 
   fn other_accounts(&self, ctx: &mut Ctx, agent: &Agent, shown: &Account) -> Menu {

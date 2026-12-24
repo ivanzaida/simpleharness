@@ -5,13 +5,12 @@ use lurq::node::Element;
 use lurq::ui::{Button, MenuItem};
 use simpleharness_link::agent::Model;
 use simpleharness_link::settings::Account;
-use simpleharness_link::visible::written_out;
 use simpleharness_ui::agent_menu::{trouble, waiting};
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Line, item};
 
-use crate::chat::models::choice::{Limits, back};
+use crate::chat::models::choice::{Limits, back, in_one_line};
 use crate::desk::Desk;
 use crate::known::{Known, Mend, Said, SignInTo, SigningIn};
 
@@ -44,7 +43,7 @@ pub fn models_or(ctx: &Ctx, desk: &Desk, menu: &Handle, account: &Account) -> Re
     return Err(waiting(&words.t("common.waiting_for_browser"), [cancel]));
   }
   if let Some(mend) = mend(known, &account.id) {
-    let agent = written_out(account.agent.name()).into_owned();
+    let agent = in_one_line(account.agent.name());
     let refused = signing_in.and_then(|signing_in| signing_in.refused);
     let why = match (mend, refused) {
       (Mend::SignIn, Some(refusal)) => refusal.told.sentence.into(),
@@ -91,7 +90,7 @@ fn helps(words: &Words, desk: &Desk, menu: &Handle, account: &Account, mend: Men
 /// With whether it can be used.
 pub fn account_line(ctx: &Ctx, desk: &Desk, limits: &Limits, account: &Account) -> (MenuItem, bool) {
   let words = Words::of(ctx);
-  let line = item(&written_out(&account.name));
+  let line = item(&in_one_line(&account.name));
   if let Some(mend) = mend(&desk.known, &account.id) {
     let says = match mend {
       Mend::SignIn => words.t("agent_menu.account.signed_out"),

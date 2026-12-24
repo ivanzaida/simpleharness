@@ -4,12 +4,16 @@ use simpleharness_link::agent::Model;
 use simpleharness_link::messages::With;
 use simpleharness_link::settings::{Account, AgentKind, deepseek};
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
+use simpleharness_link::visible::written_out;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::words;
 
 use crate::known::{AtLimit, Known, OpenChat, Said};
 use crate::story::Says;
+
+pub fn in_one_line(name: &str) -> String {
+  written_out(name).replace(['\n', '\r', '\t'], " ")
+}
 
 fn listed(known: &Known, account: &str) -> Option<Arc<[Model]>> {
   match known.models(account).get() {
@@ -73,8 +77,8 @@ pub fn with_model(known: &Known, account: &Account, before: &With, model: &str) 
   }
 }
 
-/// Not by the name alone: what Claude Code takes by itself is "Default" in its list and "Opus" in the limit. Which one it was
-/// tells the end of a turn, for the runner makes it and the limit of one error.
+/// What Claude Code takes by itself is "Default" in its list and "Opus" in the limit. That they are the same tells the end of
+/// a turn, for the runner makes both of one error.
 pub struct Limits<'k> {
   known: &'k Known,
   ended: Vec<Ran>,
@@ -135,9 +139,9 @@ impl<'k> Limits<'k> {
   }
 }
 
-pub fn back(words: &Words, clock: &Clock, limit: &AtLimit) -> String {
+pub fn back(words: &Words, clock: &Clock, limit: &AtLimit) -> Arc<str> {
   match limit.until {
-    Some(until) => words::back(until, clock.by_the_minute(), &clock.zone()),
-    None => words.t("agent_menu.at_its_limit").to_string(),
+    Some(until) => words.back(until, clock.by_the_minute(), &clock.zone()),
+    None => words.t("agent_menu.at_its_limit"),
   }
 }

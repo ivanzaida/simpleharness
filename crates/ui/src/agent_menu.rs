@@ -17,12 +17,14 @@ use lurq::ui::{
 };
 use simpleharness_link::visible::written_out;
 
-use crate::controls::{edge, edge_in_focus, focus, spinner};
+use crate::accounts::in_one_line;
+use crate::controls::{edge, edge_in_focus, focus, menu_button, spinner};
 use crate::i18n::{Part, Words};
 use crate::menu::{CHOICE, Handle, Line, Menu, TYPED, item, menu};
-use crate::rows::{LEAST_OF_A_NAME, cut};
+use crate::rows::cut;
 use crate::signals::set;
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
+use crate::under_box::Opens;
 use crate::words::agent_symbol;
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -63,7 +65,11 @@ pub fn accounts_on_top(handle: &Handle) -> Menu {
 }
 
 /// It hangs from the row under the message box.
-pub fn accounts(handle: &Handle, placement: Placement) -> Menu {
+pub fn accounts(handle: &Handle, opens: Opens) -> Menu {
+  let placement = match opens {
+    Opens::Above => Placement::TopStart,
+    Opens::Below => Placement::BottomStart,
+  };
   menu(handle)
     .width(ACCOUNTS)
     .grows()
@@ -71,7 +77,26 @@ pub fn accounts(handle: &Handle, placement: Placement) -> Menu {
     .offset(Space::Sm.px(), Space::Xs.px())
 }
 
-/// One among those of other accounts and agents.
+/// The button of [`accounts_on_top`]. Down leads from it to the [`name_field`] with the same `keys`, if that is there: a menu
+/// that keeps the focus in a field moves it nowhere by itself.
+pub fn account_on_top(ctx: &mut Ctx, id: &str, name: &str, handle: &Handle, keys: &MenuKeys) -> Element {
+  let (field, moves) = (keys.field().clone(), ctx.focus_handle());
+  let button = menu_button(&in_one_line(name)).size(ButtonSize::Xs).id(id);
+  Row::new()
+    .min_width(0.0)
+    .flex_shrink(1.0)
+    .shrink_limit(ShrinkLimit::Content)
+    .child(handle.on(button).mount(ctx))
+    .on_key_down(move |event: KeyboardEvent| {
+      if event.focus_within && event.key == "ArrowDown" && field.is_attached() {
+        event.stop_propagation();
+        event.prevent_default();
+        moves.focus(&field);
+      }
+    })
+    .into()
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Model<'a> {
   pub agent: &'a str,
@@ -90,66 +115,57 @@ pub fn model(ctx: &Ctx, model: Model) -> MenuItem {
     account,
     back,
   } = model;
-  let (name, account) = (written_out(name), written_out(account));
-  let effort = effort.map(written_out);
-  let line = item(&name);
+  let part = || Row::new().max_width(ALL).height(TICK).align_items(Alignment::Center);
+  let name = in_one_line(name);
+  let named = Row::new()
+    .min_width(0.0)
+    .flex_shrink(1.0)
+    .spacing(Space::Xs)
+    .align_items(Alignment::Center)
+    .child(cut(&name, Type::Label).name())
+    .with_children(effort.map(|effort| cut(&in_one_line(effort), Type::Label).name().color(Shade::Soft)));
+  let named = part()
+    .spacing(Space::Sm)
+    .child(icon(agent_symbol(agent)).size(IconSize::Md).color(Shade::Soft))
+    .child(named);
+  // A time is never cut, and with a day in it there is often no room left beside it.
+  let content = Row::new()
+    .wrap()
+    .width(ALL)
+    .spacing(Space::Sm)
+    .justify(Justify::End)
+    .child(named.flex_full(1.0, 0.0, None))
+    .child(part().with_children(whose(ctx, &in_one_line(account), back)));
+  // Of a choice alone the content is all that the line shows, and its tick is level with its top.
+  let line = item(&name)
+    .state(CHOICE, true)
+    .style(MenuItemPart::Root, |root| root.padding_y((height::ROW - TICK) / 2.0))
+    .content(content);
+  if back.is_some() { line.quiet() } else { line }
+}
+
+fn whose(ctx: &Ctx, account: &str, back: Option<&str>) -> Vec<Element> {
+  let account = cut(account, Type::Label).color(Shade::Soft);
   let Some(back) = back else {
-    let line = line.icon(agent_symbol(agent)).named(&account);
-    return match effort {
-      Some(effort) => line.beside(&effort),
-      None => line,
-    };
+    return vec![account.into()];
   };
-  let gives_way = || {
-    Row::new()
-      .min_width(0.0)
-      .flex_shrink(1.0)
-      .align_items(Alignment::Center)
-  };
-  let small = |says: &str| {
-    Text::new(says)
+  let mut around = [String::new(), String::new()];
+  let mut side = 0;
+  for part in Words::of(ctx).t_parts("agent_menu.of_account") {
+    match part {
+      Part::Place(name) if name == "account" => side = 1,
+      Part::Place(_) => around[side].push_str(back),
+      Part::Text(text) => around[side].push_str(&text),
+    }
+  }
+  let [before, after] = around.map(|text| {
+    Text::new(&text)
       .variant(Type::Label)
       .color(Shade::Soft)
       .nowrap()
       .flex_shrink(0.0)
-  };
-  let begins = gives_way()
-    .shrink_limit(ShrinkLimit::Content)
-    .shrink_order(1)
-    .shrink_then(3, ShrinkLimit::MinSize)
-    .spacing(Space::Xs)
-    .child(cut(&name, Type::Label).name())
-    .with_children(effort.map(|effort| small(&effort)));
-  let (mut before, mut after, mut has_account) = (String::new(), String::new(), false);
-  for part in Words::of(ctx).t_parts("agent_menu.of_account") {
-    match part {
-      Part::Place(name) if name == "account" => has_account = true,
-      Part::Place(_) if has_account => after.push_str(back),
-      Part::Place(_) => before.push_str(back),
-      Part::Text(text) if has_account => after.push_str(&text),
-      Part::Text(text) => before.push_str(&text),
-    }
-  }
-  let ends = gives_way()
-    .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_NAME))
-    .shrink_then(2, ShrinkLimit::Content)
-    .child(small(&before))
-    .child(cut(&account, Type::Label).color(Shade::Soft))
-    .child(small(&after));
-  let content = Row::new()
-    .width(ALL)
-    .height(TICK)
-    .spacing(Space::Sm)
-    .align_items(Alignment::Center)
-    .child(icon(agent_symbol(agent)).size(IconSize::Md).color(Shade::Soft))
-    .child(begins.flex_full(1.0, 1.0, None))
-    .child(ends);
-  // Of a choice alone the content is all that the line shows, and its tick is level with its top.
-  line
-    .quiet()
-    .state(CHOICE, true)
-    .style(MenuItemPart::Root, |root| root.padding_y((height::ROW - TICK) / 2.0))
-    .content(content)
+  });
+  vec![before.into(), account.into(), after.into()]
 }
 
 /// Of the buttons it decides only how they look.
@@ -322,7 +338,7 @@ pub fn typed_effort(
   effort: Option<&str>,
   save: impl Fn(Option<String>) + Send + Sync + 'static,
 ) -> MenuItem {
-  let says = written_out(effort.unwrap_or(DEFAULT)).replace('\n', " ");
+  let says = in_one_line(effort.unwrap_or(DEFAULT));
   // With the effort in the name, a menu with a search would begin at its first line again as soon as one is saved.
   let line = item("Effort")
     .detail(&says)
