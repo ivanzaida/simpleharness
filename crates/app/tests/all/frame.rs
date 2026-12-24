@@ -91,7 +91,8 @@ fn in_ferry_times() -> Place {
 fn frame_says_in_the_title_bar_what_is_shown() {
   let stage = Stage::drawn();
   let mut screen = Screen::on(&stage);
-  assert!(screen.shows("ferry-times") && screen.shows("New chat"));
+  let bar = screen.text("title-bar");
+  assert!(bar.contains("ferry-times") && bar.contains("New chat"), "{bar}");
   assert_eq!(screen.ids("title-bar-name"), [""; 0], "a new chat has no menu");
   assert_eq!(screen.ids("title-bar-changes"), [""; 0]);
   assert_eq!(screen.ids("title-bar-details"), [""; 0]);
@@ -102,13 +103,14 @@ fn frame_says_in_the_title_bar_what_is_shown() {
     "ferry-times · Last CSV row missing",
     "all of it is one button"
   );
-  assert!(!screen.shows("archived"));
+  assert!(!screen.text("title-bar").contains("archived"));
   stage.chat(CSV, |chat| chat.listed.put_away = true);
-  screen.until("it is archived", |screen| screen.shows("archived"));
+  screen.until("it is archived", |screen| screen.text("title-bar").contains("archived"));
 
   screen.desk.places.go(Place::Settings(Page::Servers));
   screen.settle();
-  assert!(screen.shows("Settings") && !screen.shows("ferry-times"));
+  let bar = screen.text("title-bar");
+  assert!(bar.contains("Settings") && !bar.contains("ferry-times"), "{bar}");
   assert_eq!(screen.ids("title-bar-changes"), [""; 0]);
 
   let stage = Stage::new();
@@ -516,8 +518,8 @@ fn frame_lays_over_the_page_what_has_no_place_beside_it() {
       screen.bounds(over)
     };
     let bounds = opens(&mut screen);
-    let (x, y) = bounds.center();
-    screen.click_at(x, y, MouseButton::Left, 1);
+    // Beside whatever can be pressed there.
+    screen.click_at(bounds.x + 3.0, bounds.center().1, MouseButton::Left, 1);
     screen.settle();
     assert!(screen.is_there(over), "{over}: a press in it");
     screen.click(button);
@@ -773,6 +775,29 @@ fn frame_leads_the_keyboard_on_to_what_was_chosen() {
   screen.desk.dialogs.close_all();
   assert!(asked_to_write(&screen) > asked);
   assert_ne!(focus(&mut screen), "title-bar-details", "the message box has it");
+}
+
+#[test]
+fn frame_leads_the_keyboard_from_the_details_to_the_changes_and_back() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.resize(800, 760);
+  screen.open(CSV);
+  let is_in = |screen: &mut Screen<'_>, place: &str| {
+    let stop = focus(screen);
+    let (stop, place) = (screen.bounds(&stop), screen.bounds(place));
+    stop.x >= place.x && stop.y >= place.y && stop.y + stop.height <= place.y + place.height
+  };
+  tabs_to(&mut screen, "title-bar-details");
+  screen.key("Enter");
+  assert!(is_in(&mut screen, "details-over"));
+  tabs_to(&mut screen, "changes");
+  screen.key("Enter");
+  assert!(is_in(&mut screen, "place-of-panes"));
+  assert!(!screen.is_there("details-over") && screen.desk.side.is_open(&CHANGES));
+  screen.key("Esc");
+  assert_eq!(focus(&mut screen), "title-bar-details");
+  assert!(!screen.is_there("place-of-panes"));
 }
 
 #[test]

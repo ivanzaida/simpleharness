@@ -51,7 +51,6 @@ pub enum State {
 pub struct Press {
   pub button: Button,
   pub is_by_key: bool,
-  /// For whoever gives the focus back later.
   pub at: ElementRef,
 }
 
