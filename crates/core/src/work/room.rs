@@ -6,8 +6,9 @@ use std::time::Duration;
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, join_all};
 use simpleharness_link::approval::Mode;
-use simpleharness_link::chat::{ChatId, Message};
+use simpleharness_link::chat::{ChatId, Message, Reply};
 use simpleharness_link::messages::{Refusal, With};
+use simpleharness_link::question::PlanReply;
 use simpleharness_link::told;
 use tokio::sync::{Mutex, MutexGuard};
 use tokio::time::timeout;
@@ -21,6 +22,7 @@ use crate::mcp::Servers;
 use crate::settings::{SettingsError, SettingsStore};
 use crate::tasks::{Outputs, Tasks};
 use crate::tools::delegate::Delegate;
+use crate::tools::present_plan::PresentPlan;
 use crate::tools::tool::{Shelf, Tool};
 use crate::tools::web_search::Engine;
 use crate::tools::{Door, Toolbox};
@@ -88,23 +90,25 @@ pub struct Room {
   helpers: Arc<Helpers>,
   /// Nothing on its shelves may hold the helpers, nor they it: neither would ever go.
   door: Arc<Door>,
-  delegating: Arc<Delegating>,
+  not_for_helpers: Arc<NotForHelpers>,
   /// Held while a turn is made ready, until the chat has it.
   beginning: Mutex<()>,
   mode: Arc<Mutex<()>>,
 }
 
-struct Delegating {
+struct NotForHelpers {
+  present_plan: Arc<dyn Tool>,
   delegate: Arc<dyn Tool>,
-  on: AtomicBool,
+  delegates: AtomicBool,
 }
 
-impl Shelf for Delegating {
+impl Shelf for NotForHelpers {
   fn tools(&self) -> Vec<Arc<dyn Tool>> {
-    match self.on.load(Ordering::Relaxed) {
-      true => vec![self.delegate.clone()],
-      false => Vec::new(),
+    let mut tools = vec![self.present_plan.clone()];
+    if self.delegates.load(Ordering::Relaxed) {
+      tools.push(self.delegate.clone());
     }
+    tools
   }
 }
 
@@ -123,15 +127,16 @@ impl Room {
     kit.desk.approval().set_mode(mode);
     let past = chat.past_helpers(Past::hear).await.map_err(of_chat)?;
     let helpers = Arc::new(Helpers::new(kit.desk.clone(), kit.clone(), chat.helped(), past));
-    let delegating = Arc::new(Delegating {
+    let not_for_helpers = Arc::new(NotForHelpers {
+      present_plan: Arc::new(PresentPlan::new(chat.questions(), kit.desk.clone())),
       delegate: Arc::new(Delegate(Arc::downgrade(&helpers))),
-      on: AtomicBool::new(false),
+      delegates: AtomicBool::new(false),
     });
     Ok(Arc::new(Self {
       chat,
       helpers,
-      door: Arc::new(Door::new(kit.desk.clone(), kit.shelves(Some(delegating.clone())))),
-      delegating,
+      door: Arc::new(Door::new(kit.desk.clone(), kit.shelves(Some(not_for_helpers.clone())))),
+      not_for_helpers,
       beginning: Mutex::default(),
       mode: Arc::default(),
       kit,
@@ -230,7 +235,8 @@ impl Room {
     };
 
     self.kit.renew().await?;
-    self.delegating.on.store(settings.general.delegation, Ordering::Relaxed);
+    let delegates = &self.not_for_helpers.delegates;
+    delegates.store(settings.general.delegation, Ordering::Relaxed);
     let offered = self.door.definitions().into_iter().map(|tool| tool.name).collect();
     let instructions = self.kit.instructions(agent.clone(), offered, false).await?;
     Ok(Answerer {
@@ -264,6 +270,30 @@ impl Room {
     });
     match set.await {
       Ok(set) => set.map_err(of_chat),
+      Err(_) => Err(fault()),
+    }
+  }
+
+  /// The yes to a plan can set the mode, and an agent that hears it goes on at once.
+  pub async fn answer(&self, question: u64, reply: Reply) -> Result<(), Refusal> {
+    if !matches!(reply, Reply::Plan(PlanReply::Start { allow_edits: true })) {
+      return self.chat.answer(question, reply).map_err(of_chat);
+    }
+    let (chat, desk, alone) = (self.chat.clone(), self.kit.desk.clone(), self.mode.clone());
+    let answer = tokio::spawn(async move {
+      let _alone = alone.lock().await;
+      let approval = desk.approval();
+      match approval.mode() {
+        Mode::Read => {
+          let set = || approval.set_mode(Mode::Write);
+          chat.answer_and_set_mode(question, reply, Mode::Write, set).await
+        }
+        // Somebody has allowed as much already, or more, and that stays.
+        Mode::Write | Mode::Autopilot => chat.answer(question, reply),
+      }
+    });
+    match answer.await {
+      Ok(answered) => answered.map_err(of_chat),
       Err(_) => Err(fault()),
     }
   }

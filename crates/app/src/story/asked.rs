@@ -70,7 +70,7 @@ impl Asking {
   pub fn many(&self) -> usize {
     match &self.asked.question {
       Question::Choices(choices) => choices.len(),
-      Question::Approval(_) => 0,
+      Question::Approval(_) | Question::Plan(_) => 0,
     }
   }
 
