@@ -71,8 +71,8 @@ pub fn wants(words: &Words, approval: &Approval, project: Option<&str>, shown: O
           [("server", server.as_str())],
         ),
         None => {
-          let all = words.t_args("approvals.list_resources", [("server", server)]);
-          first_word_and(&all, About::Words)
+          let all = words.t_args("approvals.resources", [("server", server)]);
+          want(words, "approvals.list_resources", About::Words(all.to_string()), [])
         }
       }),
     }
@@ -136,17 +136,6 @@ fn want<const OTHERS: usize>(words: &Words, key: &str, about: About, others: [(&
 
 fn code(words: &Words, key: &str, code: &str) -> Want {
   want(words, key, About::Code(code.to_owned()), [])
-}
-
-fn first_word_and(says: &str, about: impl Fn(String) -> About) -> Want {
-  let (verb, rest) = says.split_once(' ').unwrap_or((says, ""));
-  Want {
-    verb: verb.to_owned(),
-    about: about(rest.to_owned()),
-    beside: Vec::new(),
-    lines: None,
-    left_out_bytes: None,
-  }
 }
 
 trait With: Sized {
@@ -254,7 +243,8 @@ impl<'a> Files<'a> {
     } else {
       Change::Edits
     };
-    let mut all = first_word_and(&words.t_count(change.key_of_many(), self.0.len()), about).beside(cut);
+    let files = about(words.t_count("approvals.files", self.0.len()).to_string());
+    let mut all = want(words, change.key_of_many(), files, []).beside(cut);
     all.lines = lines;
     wants.push(all);
     for file in &self.0 {

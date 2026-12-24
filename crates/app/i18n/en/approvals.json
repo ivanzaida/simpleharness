@@ -14,18 +14,16 @@
   "close_input": "Close the input of {{command}}",
   "cut": "a line is cut",
   "delete": "Delete {{file}}",
-  "delete_files": {
-    "one": "Delete {{count}} file",
-    "other": "Delete {{count}} files"
-  },
+  "delete_files": "Delete {{files}}",
   "edit": "Edit {{file}}",
-  "edit_files": {
-    "one": "Edit {{count}} file",
-    "other": "Edit {{count}} files"
+  "edit_files": "Edit {{files}}",
+  "files": {
+    "one": "{{count}} file",
+    "other": "{{count}} files"
   },
   "in_folder": "in {{folder}}",
   "list": "List {{file}}",
-  "list_resources": "List the resources of {{server}}",
+  "list_resources": "List {{resources}}",
   "offer": {
     "command": "Allow this command in this chat",
     "file": "Allow this file in this chat",
@@ -38,6 +36,7 @@
   },
   "read": "Read {{file}}",
   "read_from": "Read {{resource}} from {{server}}",
+  "resources": "the resources of {{server}}",
   "run": "Run {{command}}",
   "search": "Search {{file}}",
   "search_web": "Search the web for {{query}}",
@@ -47,8 +46,5 @@
   "use": "Use {{tool}}",
   "with_shell": "with {{shell}}",
   "write": "Write {{file}}",
-  "write_files": {
-    "one": "Write {{count}} file",
-    "other": "Write {{count}} files"
-  }
+  "write_files": "Write {{files}}"
 }
