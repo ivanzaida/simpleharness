@@ -121,25 +121,40 @@ Set $HOME, then run `$HOME/bin/x`, for **$5** or **$9**.
 ![A map](https://example.com/map.png) and Vec<String> is all.
 ";
 
+const AS_THE_MODELS_WRITE: &str = "It reads the file *once*:
+1. open `a.csv`
+2. read
+   7) and count
+
+**Shell**
+3. `run`
+
+> It was in
+> 2024. Then
+> 10. it ended.
+";
+
 #[test]
 fn replies_grow_without_a_jump() {
-  let mut shown = growing("", true);
-  let mut before = (String::new(), 0.0);
   let mut jumps = Vec::new();
-  for (at, _) in GROWS.char_indices().skip(1) {
-    shown.text.set((GROWS[..at].to_owned(), true));
-    shown.screen.turn();
-    let height = shown.screen.bounds("reply").height;
-    let words: String = shown.all_copied().split_whitespace().collect();
-    if !words.starts_with(&before.0) || height < before.1 {
-      jumps.push(format!(
-        "{:?}\n  {:?} {}\n  {words:?} {height}",
-        &GROWS[..at],
-        before.0,
-        before.1
-      ));
+  for text in [GROWS, AS_THE_MODELS_WRITE] {
+    let mut shown = growing("", true);
+    let mut before = (String::new(), 0.0);
+    for (at, _) in text.char_indices().skip(1) {
+      shown.text.set((text[..at].to_owned(), true));
+      shown.screen.turn();
+      let height = shown.screen.bounds("reply").height;
+      let words: String = shown.all_copied().split_whitespace().collect();
+      if !words.starts_with(&before.0) || height < before.1 {
+        jumps.push(format!(
+          "{:?}\n  {:?} {}\n  {words:?} {height}",
+          &text[..at],
+          before.0,
+          before.1
+        ));
+      }
+      before = (words, height);
     }
-    before = (words, height);
   }
   assert!(jumps.is_empty(), "{}", jumps.join("\n"));
 }
@@ -169,8 +184,7 @@ A map and Vec<String> is all.";
   assert_eq!(shown.all_copied(), whole);
 }
 
-/// The first is what DeepSeek wrote of its tools.
-const TOOLS: &str = "Here's the full tool list:
+const TOOLS_AS_DEEPSEEK_WROTE_THEM: &str = "Here's the full tool list:
 
 **Files & workspace**
 1. `read_file` — read a file.
@@ -202,28 +216,44 @@ fn are_read(forms: &[(&str, &str)]) {
 fn replies_begin_a_list_with_a_number() {
   are_read(&[
     (
-      TOOLS,
-      "Here's the full tool list:\nFiles & workspace\n1. read_file — read a file.\n2. list_files — list a folder.\nShell & tasks 3. run_command — run a command. 4. task_output — read what a command printed.\nWeb 5. web_search — search the web.",
+      TOOLS_AS_DEEPSEEK_WROTE_THEM,
+      "Here's the full tool list:\nFiles & workspace\n1. read_file — read a file.\n2. list_files — list a folder.\nShell & tasks\n3. run_command — run a command.\n4. task_output — read what a command printed.\nWeb\n5. web_search — search the web.",
     ),
-    ("Text\n7. a\n8. b", "Text 7. a 8. b"),
+    ("Text\n7. a\n8. b", "Text\n7. a\n8. b"),
     ("Text\n1. a\n2. b", "Text\n1. a\n2. b"),
-    ("Text\n7) a\n8) b", "Text 7) a 8) b"),
+    ("**1. a\n7. b**", "1. a 7. b"),
+    ("a\\\n7. b", "a\n7. b"),
+    ("Text\n7) a\n8) b", "Text\n7. a\n8. b"),
     ("Text  \n120. a", "Text\n120. a"),
-    ("Text\n    7. a\n    8. b", "Text 7. a 8. b"),
-    ("> Text\n> 7. a\n> 8. b\n\nend", "Text 7. a 8. b\nend"),
+    ("Text\n    7. a\n    8. b", "Text\n7. a\n8. b"),
+    ("> Text\n> 7. a\n> 8. b\n\nend", "Text\n7. a\n8. b\nend"),
     ("> [!NOTE]\n> 7. a", "7. a"),
-    ("- Text\n  7. a\n  8. b\n- c", "- Text 7. a 8. b\n- c"),
-    ("1. Text\n   7. a\n2. b", "1. Text 7. a\n2. b"),
-    ("1. > Text\n   > 7. a\n2. b", "Text 7. a\n1. b"),
+    ("- Text\n  7. a\n  8. b\n- c", "- Text\n7. a\n8. b\n- c"),
+    ("1. Text\n   7. a\n2. b", "1. Text\n7. a\n2. b"),
+    ("1. > Text\n   > 7. a", "Text\n7. a"),
     ("It was in\n2024. Then", "It was in 2024. Then"),
     ("2024. A good year", "2024. A good year"),
-    ("1. It was in\n2024. Then", "1. It was in\n2. Then"),
+    ("1. It was in\n2024. Then", "1. It was in 2024. Then"),
     ("999. a\n1000. b", "999. a\n1000. b"),
     ("Version\n1.5 and\n3.", "Version 1.5 and 3."),
     ("`a\n3. b`", "a 3. b"),
     ("```\na\n3. b\n```", "a\n3. b"),
     ("[a\n3. b](https://a.example)", "a 3. b"),
   ]);
+}
+
+#[test]
+fn replies_never_show_the_number_of_a_line_as_words() {
+  let mut shown = growing("", true);
+  let text = "Text\n12. `read_file`";
+  for at in 1..=text.len() {
+    shown.write(&text[..at], true);
+    let copied = shown.all_copied();
+    assert!(
+      "Text".starts_with(&copied) || copied.starts_with("Text\n12. r"),
+      "{copied:?}"
+    );
+  }
 }
 
 #[test]
@@ -238,7 +268,7 @@ fn replies_keep_what_is_indented_with_the_number_above_it() {
     ("100. a\n\t- b\n101. c", "100. a - b\n101. c"),
     ("1. a\n\n  - b\n\n2. c", "1. a\n- b\n2. c"),
     ("1. a\n        - b\n        - c\n2. d", "1. a - b - c\n2. d"),
-    ("1. a\n  1. b\n    1. c\n  2. d\n2. e", "1. a\n2. b 1. c\n3. d\n4. e"),
+    ("1. a\n  1. b\n    1. c\n  2. d\n2. e", "1. a\n2. b\n1. c\n3. d\n4. e"),
     ("> 1. a\n>   - b\n> 2. c", "1. a\n- b\n2. c"),
     ("- 1. a\n    - b\n- c", "1. a\n- b\n- c"),
     ("1. a\n - b", "1. a\n- b"),
@@ -656,7 +686,7 @@ fn replies_open_no_file_for_a_picture() {
 fn long(times: usize) -> String {
   let part = "Some **bold** words about `code`, [docs] and a note[^1], which are long enough to go on in a second row \
               of the chat.\n\n- a list\n- of two\n\n```rust\nlet x = 1;\n\nlet y = 2;\n```\n\n| A | B |\n|---|---|\n\
-              | 1 | https://docs.rs |\n\n";
+              | 1 | https://docs.rs |\n\nIt finds:\n3. one row\n4. another\n\n";
   part.repeat(times) + "[docs]: https://docs.rs/x\n\n[^1]: What the note says.\n"
 }
 
@@ -675,6 +705,7 @@ fn replies_are_the_same_at_once_and_piece_by_piece() {
   let whole = shown.all_copied();
   assert_eq!(grown.all_copied(), whole);
   assert_eq!(whole.matches("Some bold words about code, docs and a note").count(), 40);
+  assert_eq!(whole.matches("It finds:\n3. one row\n4. another").count(), 40);
   assert_eq!(whole.matches("What the note says.").count(), 1);
   assert_eq!(grown.screen.ids("reply-code-39"), shown.screen.ids("reply-code-39"));
   shown.screen.key("Tab");
