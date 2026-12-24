@@ -8,6 +8,7 @@ use serde_json::json;
 use simpleharness_core::agent::{self, Agent, AgentError, Ran, Source, Standing, Steps, Turn};
 use simpleharness_core::settings::{SettingsError, SettingsStore};
 use simpleharness_core::tools::ToolCall;
+use simpleharness_core::work::Means;
 use simpleharness_core::work::room::Agents;
 use simpleharness_link::agent::{AccountUsage, Quota, Unsaid, UsedLimit};
 use simpleharness_link::messages::Ask;
@@ -23,6 +24,7 @@ use super::{means, project};
 const CLAUDE: &str = "claude-code";
 const CODEX: &str = "codex";
 const WEEK: u64 = 7 * 24 * 60;
+const A_MOMENT: Duration = Duration::from_millis(500);
 
 type Said = Result<Option<Quota>, &'static str>;
 type Work = Box<dyn FnOnce(Turn, Steps) -> BoxFuture<'static, Result<Ran, AgentError>> + Send>;
@@ -54,6 +56,17 @@ impl Makers {
   fn asked(&self, account: &str) -> usize {
     let all = self.all();
     all.asked.iter().filter(|(asked, _)| asked == account).count()
+  }
+
+  fn waited_before_the_last_ask(&self, account: &str) -> bool {
+    let all = self.all();
+    let asked = all.asked.iter().filter(|(asked, _)| asked == account);
+    let asked: Vec<_> = asked.map(|(_, at)| *at).collect();
+    let [.., before, last] = asked[..] else {
+      panic!("{:?}", all.asked)
+    };
+    // Each was asked a little before it is seen here.
+    last - before > A_MOMENT / 2
   }
 
   fn is_waiting(&self, account: &str) -> bool {
@@ -411,18 +424,25 @@ fn runner_asks_after_a_turn_only_if_a_window_wants_to_hear_it() {
   });
 }
 
+fn near_that_asks_again_after_a_moment(makers: &Makers, test: impl AsyncFnOnce(&Near)) {
+  let folder = tempfile::tempdir().unwrap();
+  let means = Means {
+    usage_not_twice_within: A_MOMENT,
+    ..means(Arc::new(makers.clone()))
+  };
+  near_in(folder.path(), means, test);
+}
+
 #[test]
 fn runner_waits_after_a_turn_until_it_may_ask_again() {
   let makers = Makers::default();
-  near(Arc::new(makers.clone()), async |near| {
+  near_that_asks_again_after_a_moment(&makers, async |near| {
     let mut screen = Screen::following(near).await;
     learns(&mut screen, &makers, CLAUDE, 46).await;
-    let since = makers.all().asked[0].1;
     takes_a_turn(near, &mut screen, CLAUDE).await;
-    screen.until(|screen| is_asked(screen, CLAUDE)).await;
-    assert!(since.elapsed() > Duration::from_secs(19));
     makers.answers(CLAUDE, used(47)).await;
     screen.until(|screen| percent(screen, CLAUDE) == Some(47)).await;
+    assert!(makers.waited_before_the_last_ask(CLAUDE));
     assert_eq!(makers.asked(CLAUDE), 2);
   });
 }
@@ -530,6 +550,53 @@ fn runner_does_not_ask_while_somebody_signs_in() {
     assert_eq!(of(&screen, CODEX).unwrap().said, None);
     makers.answers(CODEX, used(5)).await;
     screen.until(|screen| percent(screen, CODEX) == Some(5)).await;
+  });
+}
+
+async fn begins_to_sign_in_and_fails(screen: &Screen, makers: &Makers, account: &str) {
+  let (refused, ()) = tokio::join!(screen.ask(Ask::SignIn(account.into())), makers.signs_in(false));
+  refused.unwrap_err();
+}
+
+#[test]
+fn runner_answers_an_ask_that_was_ended_by_a_change_that_came_to_nothing() {
+  let makers = Makers::default();
+  near_that_asks_again_after_a_moment(&makers, async |near| {
+    let mut screen = Screen::following(near).await;
+    let api = screen.add_account("Main", "http://127.0.0.1:9").await;
+    makers.is(&api, Source::Server);
+    for (account, again) in [(CLAUDE, false), (CODEX, true), (&api, false)] {
+      screen.done(usage(account, again)).await;
+      until(|| makers.is_waiting(account)).await;
+    }
+
+    for account in [CLAUDE, CODEX] {
+      begins_to_sign_in_and_fails(&screen, &makers, account).await;
+    }
+    let nothing = Change::AccountKey {
+      account: api.clone(),
+      key: Some(Typed::new("")),
+    };
+    is_a_sentence(&screen.refused(Ask::Change(nothing)).await);
+    for (account, share) in [(CLAUDE, 46), (CODEX, 61), (&api, 7)] {
+      makers.answers(account, used(share)).await;
+      screen.until(|screen| percent(screen, account) == Some(share)).await;
+      assert!(makers.waited_before_the_last_ask(account), "{account}");
+    }
+  });
+}
+
+#[test]
+fn runner_says_that_it_asks_while_it_waits_to_ask_again() {
+  let makers = Makers::default();
+  near(Arc::new(makers.clone()), async |near| {
+    let screen = Screen::following(near).await;
+    screen.done(usage(CLAUDE, false)).await;
+    until(|| makers.is_waiting(CLAUDE)).await;
+    begins_to_sign_in_and_fails(&screen, &makers, CLAUDE).await;
+    let mut other = Screen::following(near).await;
+    other.until(|screen| is_asked(screen, CLAUDE)).await;
+    assert_eq!((makers.asked(CLAUDE), makers.all().running.len()), (1, 0));
   });
 }
 
