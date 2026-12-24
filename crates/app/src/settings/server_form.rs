@@ -358,7 +358,8 @@ impl ServerForm {
       .width(Dimension::Pct(100.0))
       .spacing(Space::Lg)
       .with_children(self.says(shown, stays))
-      .child(buttons.width(Dimension::Pct(100.0)))
+      // With a key: a line that comes above them would else take their place, and the focus would be lost.
+      .child(buttons.key("buttons").width(Dimension::Pct(100.0)))
   }
 
   fn says(&self, shown: &Shown, stays: bool) -> Option<Element> {
