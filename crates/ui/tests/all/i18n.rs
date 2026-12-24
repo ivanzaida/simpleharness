@@ -290,10 +290,10 @@ fn i18n_says_anew_what_was_worked_out_before() {
     before: Some(Side::Whole("one\n".to_owned())),
     after: Some(Side::Whole("one\r\n".to_owned())),
   });
-  let printed = |text: &str, before: u64| {
+  let printed = |text: &str, bytes_before: u64| {
     Signal::new(Printed {
       pieces: vec![text.into()],
-      before,
+      bytes_before,
       is_there: true,
       is_over: true,
       ..Printed::default()

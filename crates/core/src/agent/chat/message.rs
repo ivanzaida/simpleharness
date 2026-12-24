@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::stream::Call;
-use crate::agent::InWords;
+use crate::agent::EarlierPicturesInWords;
 use crate::tools::Image;
 
 pub const UNANSWERED: &str = "The turn ended before this call was answered. It may have been done, in part or not at \
@@ -65,7 +65,7 @@ impl LeaveOut {
   }
 
   /// A model that sees nothing was sent no picture, so none is left out for it: the next one may see.
-  pub fn of(self, messages: &[Message], sees: bool, in_words: Option<&InWords>) -> Vec<Message> {
+  pub fn of(self, messages: &[Message], sees: bool, in_words: Option<&EarlierPicturesInWords>) -> Vec<Message> {
     let mut messages = messages.to_vec();
     let answered = |message: &Message| matches!(message, Message::Model { .. });
     let last = messages.iter().rposition(answered).unwrap_or(0);
