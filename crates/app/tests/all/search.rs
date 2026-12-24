@@ -697,15 +697,15 @@ fn search_says_in_the_chat_why_a_name_was_refused_after_it_was_left() {
   let stage = Stage::drawn();
   stage.refuses(is_rename, FULL);
   let mut screen = page(&stage);
-  for is_told_before in [false, true] {
+  for is_read in [false, true] {
     let csv = screen.desk.known.shown().get_untracked();
     screen.click("title-bar-name");
     screen.click("chat-rename");
     screen.settle();
     screen.write("Rows");
-    if is_told_before {
-      screen.hold_down("chat-6");
-      screen.until("the field says it for a moment", |screen| screen.shows(FULL));
+    if is_read {
+      screen.key("Enter");
+      screen.until("the field says it", |screen| screen.shows(FULL));
       assert_eq!(refused(&csv), None);
     }
     screen.click("chat-6");
@@ -1135,4 +1135,12 @@ fn search_looks_as_drawn() {
     screen.desk.dialogs.close_all();
     screen.settle();
   }
+  screen.desk.dialogs.open(Dialog::DeleteChat { chat: PARSER });
+  loses_its_runner(&mut screen);
+  screen.settle();
+  screen.picture("delete-chat-without-a-runner");
+  screen.desk.dialogs.open(Dialog::Search);
+  screen.settle();
+  screen.write("photo");
+  screen.picture("search-chats-without-a-runner");
 }
