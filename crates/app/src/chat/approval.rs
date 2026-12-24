@@ -5,13 +5,13 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use simpleharness_link::approval::Decision;
 use simpleharness_link::chat::{Question, Reply};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::told::Told;
-use simpleharness_ui::approval::{self, Press, When};
+use simpleharness_ui::approval::{self, OnPress, Press, When};
 use simpleharness_ui::i18n::Words;
 
 use crate::desk::Desk;
@@ -52,7 +52,7 @@ pub fn can_be_compared(question: &Question) -> bool {
 
 pub struct ApprovalRow {
   desk: Desk,
-  on_press: Arc<dyn Fn(u64, Press) + Send + Sync>,
+  on_press: OnPress,
   on_lost_focus: Arc<dyn Fn(u64) + Send + Sync>,
 }
 
@@ -63,7 +63,7 @@ impl Component for ApprovalRow {
     let (desk, chat) = (Desk::of(ctx), ctx.props::<ApprovalRowProps>().chat.clone());
     let on_press = {
       let (desk, chat) = (desk.clone(), chat.clone());
-      Arc::new(move |question, press| pressed(&desk, &chat, question, press))
+      Arc::new(move |question, press, link: Option<&ElementRef>| pressed(&desk, &chat, question, press, link))
     };
     let on_lost_focus = {
       let places = desk.places.clone();
@@ -119,11 +119,14 @@ impl Component for ApprovalRow {
   }
 }
 
-fn pressed(desk: &Desk, chat: &OpenChat, question: u64, press: Press) {
+fn pressed(desk: &Desk, chat: &OpenChat, question: u64, press: Press, link: Option<&ElementRef>) {
   let decision = match press {
     Press::Link { .. } => {
-      desk.side.open(Pane::Proposed { question });
-      return;
+      let pane = Pane::Proposed { question };
+      return match link {
+        Some(link) => desk.side.lead_into(pane, link),
+        None => desk.side.open(pane),
+      };
     }
     Press::Allow => Decision::Allow { offer: None },
     Press::Offer(at) => Decision::Allow { offer: Some(at) },

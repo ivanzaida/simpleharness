@@ -163,10 +163,7 @@ impl Component for Closes {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (part, layout) = (*ctx.props::<Part>(), Layout::of(ctx));
-    let listening = keys::on_page(ctx, "Esc", move || {
-      layout.leave(part);
-      true
-    });
+    let listening = keys::on_page(ctx, "Esc", move || layout.leave(part));
     Self { _listening: listening }
   }
 

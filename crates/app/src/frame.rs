@@ -180,7 +180,7 @@ impl Component for Middle {
       .ref_element(layout.page().clone())
       .on_mouse_down(move |event: MouseEvent| {
         if event.button != MouseButton::Middle {
-          pressed.is_pressed();
+          pressed.is_pressed((event.x, event.y));
         }
       })
       .on_click(move |event: MouseEvent| {

@@ -110,6 +110,9 @@ pub struct Offer {
   pub note: Option<String>,
 }
 
+/// Is given the number of the one that was on the screen, and the link that was pressed. For Ctrl+Enter there is none.
+pub type OnPress = Arc<dyn Fn(u64, Press, Option<&ElementRef>) + Send + Sync>;
+
 #[derive(Clone)]
 pub struct Approval {
   /// The next one in the same place keeps it, so that the focus stays on its button.
@@ -124,9 +127,8 @@ pub struct Approval {
   pub can_be_answered: bool,
   pub answering: Option<Press>,
   pub refused: Option<String>,
-  /// Is given the number of the one that was on the screen. Made once, in `create`: a new one in each `render` would render
-  /// the row each time.
-  pub on_press: Arc<dyn Fn(u64, Press) + Send + Sync>,
+  /// Made once, in `create`: a new one in each `render` would render the row each time.
+  pub on_press: OnPress,
   /// The row has gone and the focus was in it, so that nothing has it now. Made once as well.
   pub on_lost_focus: Arc<dyn Fn(u64) + Send + Sync>,
 }
@@ -253,12 +255,16 @@ impl Guard {
     let mut seen = self.seen();
     let pressed = seen.pressed_at_look.take();
     if event.from_keyboard || pressed == Some(seen.look) {
-      self.tell(seen, press);
+      self.tell(seen, press, None);
     }
   }
 
   fn press(&self, press: Press) {
-    self.tell(self.seen(), press);
+    self.tell(self.seen(), press, None);
+  }
+
+  fn press_link(&self, want: usize, link: &ElementRef) {
+    self.tell(self.seen(), Press::Link { want }, Some(link));
   }
 
   fn ctrl_enter(&self) {
@@ -267,14 +273,14 @@ impl Guard {
       .approval
       .shows_first()
       .filter(|_| seen.approval.answering.is_none());
-    self.tell(seen, shows.map_or(Press::Allow, |want| Press::Link { want }));
+    self.tell(seen, shows.map_or(Press::Allow, |want| Press::Link { want }), None);
   }
 
   fn takes(&self, press: Press) -> bool {
     self.seen().approval.takes(press)
   }
 
-  fn tell(&self, seen: MutexGuard<'_, Seen>, press: Press) {
+  fn tell(&self, seen: MutexGuard<'_, Seen>, press: Press, link: Option<&ElementRef>) {
     let approval = &seen.approval;
     let can_come_at_once = matches!(press, Press::Link { .. });
     if !(approval.takes(press) && (can_come_at_once || self.is_seen(&seen))) {
@@ -282,7 +288,7 @@ impl Guard {
     }
     let (number, on_press) = (approval.number, approval.on_press.clone());
     drop(seen);
-    on_press(number, press);
+    on_press(number, press, link);
   }
 }
 
@@ -501,10 +507,10 @@ impl Asking {
         (spelled(&look, &text, Type::Label, Shade::Text).into(), Type::Label)
       }
       About::Link(name) => {
-        let (guard, press) = (self.guard.clone(), Press::Link { want: at });
-        let own = self.stop(texts.ctx);
+        let (guard, own) = (self.guard.clone(), self.stop(texts.ctx));
+        let pressed = own.clone();
         let link = leads(&own, name)
-          .on_click(move |_| guard.press(press))
+          .on_click(move |_| guard.press_link(at, &pressed))
           .child(says(&look, words, name, Shade::Link).flex_shrink(1.0));
         if approval.shows_first() == Some(at) {
           let (guard, moves) = (self.guard.clone(), self.focus.clone());
@@ -516,7 +522,7 @@ impl Asking {
                 true => moves.focus_visible(&own),
                 false => moves.focus(&own),
               }
-              guard.press(press);
+              guard.press_link(at, &own);
             })
             .child(says(&look, words, &label, Shade::Attention));
           shows = Some(Element::from(show).id(approval.part("show")));
