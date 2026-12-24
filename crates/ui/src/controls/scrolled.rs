@@ -65,6 +65,7 @@ impl Scrolled {
       .with_scroll_state(self.scroll.clone())
       .scrollbar(bar)
       .overscan_px(self.beside.get())
+      .middle_button_autoscroll(true)
       // It is told before a wheel's turn moves anything.
       .on_scroll(move |event: ScrollEvent| turned.goes_to(turned.scroll.scroll_target().1 - event.delta_y))
   }

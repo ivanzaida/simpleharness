@@ -500,6 +500,64 @@ assert_eq!(states.each_ref().map(|state| state.scroll_y()), [0.0, 40.0]); // tod
 
 Mend: keep the old state only where the new node has one that lurq made itself.
 
+### A slow pull with the wheel held down does not leave the end of a list that sticks to it
+
+Where the content sticks to its end (`set_sticks_to_end`), `middle_button_autoscroll` moves nothing as long as a step is
+no longer than 2 pixels: 27 pixels from the mark with 60 frames a second, 45 with 144. The turn of a wheel leaves the end
+however small it is.
+
+Where: `ScrollState::update_layout_with_container` in `src/layout/layout_kind.rs:1558-1566` puts an offset within 2 pixels
+of the end back to it. A wheel's scroll is let go by `wheel_y.is_none()`, that of `step_autoscroll`
+(`src/app/runtime/autoscroll.rs:386`) is not.
+
+```rust
+let state = ScrollState::new();
+state.set_sticks_to_end(true);
+state.scroll_to_bottom_pending();
+let scrolls = state.clone();
+let mut window = Window::of(200, 200, move |_| {
+  let lines = ScrollVertical::new(Column::new().width(150.0).height(1000.0));
+  let lines = lines.with_scroll_state(scrolls.clone()).middle_button_autoscroll(true);
+  lines.width(200.0).height(200.0).into()
+});
+window.tree.mouse_down(80.0, 100.0, MouseButton::Middle);
+window.tree.mouse_move(80.0, 80.0);
+for _ in 0..60 {
+  window.now += Duration::from_millis(16);
+  window.tree.set_animation_clock(Some(window.now));
+  window.tree.pass_headless(&mut window.app);
+}
+assert!(state.scroll_y() < 750.0); // today 800, the end
+```
+
+Mend: while an autoscroll moves the container away from its end, do not hold it there.
+
+### The Esc that ends a scroll with the wheel is heard after all when it is held
+
+The first press of Esc ends the scroll and nothing else, as it should. If the key stays down, the system repeats it, and
+from the second time on it reaches the program, which cannot know that it is the same press and closes a dialog with it.
+
+Where: `dispatch_key_down` in `src/app/runtime.rs:5178` returns for the first press alone and does not remember that the
+key is down.
+
+```rust
+let heard = Arc::new(AtomicUsize::new(0));
+let hears = heard.clone();
+let mut window = Window::of(200, 200, move |_| {
+  let hears = hears.clone();
+  let lines = ScrollVertical::new(Column::new().width(150.0).height(1000.0)).middle_button_autoscroll(true);
+  let page = Column::new().child(lines.width(200.0).height(200.0));
+  page.on_key_down(move |_: KeyboardEvent| _ = hears.fetch_add(1, Ordering::Relaxed)).into()
+});
+window.tree.mouse_down(80.0, 100.0, MouseButton::Middle);
+for _ in 0..3 {
+  window.tree.key_down("Escape".into(), "Escape".into(), false, false, false);
+}
+assert_eq!(heard.load(Ordering::Relaxed), 0); // today 2
+```
+
+Mend: swallow the key until it is released, as `swallowed_press` does with the button.
+
 ### A tooltip that shows nothing hides the one around it
 
 A row has a tooltip, and a name in it has one with `when_cut`. As the pointer rests on a name that is not cut, the row's
@@ -827,6 +885,35 @@ assert_eq!(window.said("send", "a11y_description").as_deref(), Some("Sends it no
 
 Mend: describe the button by its second line, and a `describe` as on other elements.
 
+### Much that scrolls cannot be told to scroll with the wheel held down
+
+`middle_button_autoscroll` is on `ScrollVertical`, `ScrollHorizontal`, `ScrollBoth` and `VirtualizedList` alone.
+`ui::ScrollArea` does not have it, and a renderer of a program's own cannot add it, for a `ScrollAreaView` keeps its
+`ScrollState` for itself. Nor is there a way to switch it on in what lurq scrolls itself: the body of a dialog, a drawer
+and a sheet, a menu, a listbox, the command palette and a text field of several lines.
+
+Where: `src/ui/scroll_area.rs:133` and `:361`; `src/ui/dialog.rs:980`, `src/ui/drawer.rs:394`, `src/ui/sheet.rs:750`,
+`src/ui/menu.rs:1110`, `src/ui/listbox.rs:712` and `src/ui/command_palette.rs:1086` make a `ScrollVertical` without it.
+
+```rust
+let mut window = Window::of(200, 200, |_| {
+  ui::ScrollArea::new().height(200.0).child(Column::new().width(150.0).height(1000.0)).into()
+});
+window.tree.mouse_down(80.0, 100.0, MouseButton::Middle);
+assert!(window.tree.is_autoscrolling()); // today false
+```
+
+Mend: the same method on `ScrollArea`, and one switch for a whole `Tree` or in the theme.
+
+### The mark of a scroll with the wheel takes no color of the theme
+
+Where the wheel was pressed stands a white disc with a grey dot, in a dark window as well.
+
+Where: `push_autoscroll_mark` in `src/app/runtime/autoscroll.rs:442` has its colors and sizes written out. By reading
+alone.
+
+Mend: a style in the theme, as `ScrollBarStyle` is one.
+
 ### `on_click` cannot tell the second click of a double click from a single one
 
 Both clicks of a double click come as the same event. `on_dblclick` helps, but it holds back every single click until
@@ -889,7 +976,7 @@ use std::time::{Duration, Instant};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Modal};
-use lurq::app::events::{MouseButton, MouseEvent, ScrollPhase, TextInputEvent};
+use lurq::app::events::{KeyboardEvent, MouseButton, MouseEvent, ScrollPhase, TextInputEvent};
 use lurq::app::i18n::I18n;
 use lurq::app::runtime::ClipboardWriter;
 use lurq::app::theme::{PaletteColor, SpacingSize, Theme};

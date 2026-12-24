@@ -53,7 +53,7 @@ fn known_asks_once_for_an_account_when_somebody_wants_to_see_it() {
 }
 
 #[test]
-fn known_asks_again_for_an_account_with_another_key_or_address() {
+fn known_asks_again_for_an_account_whose_key_or_api_has_changed() {
   let stage = Stage::drawn();
   let desk = stage.desk();
   for account in [CLAUDE, DEEPSEEK] {
@@ -71,13 +71,17 @@ fn known_asks_again_for_an_account_with_another_key_or_address() {
   assert_eq!(change(|account| account.name = "Another".to_owned()), (1, 1));
   assert_eq!(change(|account| account.key = Some("another".to_owned())), (2, 2));
   let moved = change(|account| {
-    account.agent = AgentKind::Api {
-      name: "DeepSeek".to_owned(),
-      address: Url::parse("https://example.com").unwrap(),
-      images: false,
-    };
+    if let AgentKind::Api { address, .. } = &mut account.agent {
+      *address = Url::parse("https://example.com").unwrap();
+    }
   });
   assert_eq!(moved, (3, 3));
+  let sees = change(|account| {
+    if let AgentKind::Api { images, .. } = &mut account.agent {
+      *images = true;
+    }
+  });
+  assert_eq!(sees, (4, 4));
   assert_eq!(asked(&stage, CLAUDE), (1, 1));
 }
 

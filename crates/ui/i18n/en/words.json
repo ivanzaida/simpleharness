@@ -1,4 +1,5 @@
 {
+  "agent_says": "{{agent}}: {{words}}",
   "ago": {
     "now": "now",
     "minutes": {

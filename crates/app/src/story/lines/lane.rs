@@ -12,7 +12,7 @@ use crate::story::lines::event::{Back, Called};
 use crate::story::lines::rows::{Kind, Rows};
 use crate::story::steps::explored::Looks;
 use crate::story::steps::{Call, Handed, Shown, edited_alone};
-use crate::story::{Asked, End, Key, Line, Says, Step, Unanswered, plan};
+use crate::story::{Asked, End, Key, Line, Says, Step, Unanswered, Word, plan};
 
 #[derive(Default)]
 pub struct Lane {
@@ -208,9 +208,10 @@ impl Lane {
     }
   }
 
-  pub fn calls(&mut self, number: u64, at: u64, called: &Called, aims: Option<String>) {
+  pub fn calls(&mut self, number: u64, at: u64, called: &Called, aims: Option<Word>) {
     let mut call = Call::new(called, at);
     call.aims = aims;
+    call.agent = self.by().map(|by| by.agent.clone()).unwrap_or_default();
     let place = self.items.len();
     if let Some(permit) = self.ahead.permits.remove(&called.id) {
       self
@@ -243,7 +244,7 @@ impl Lane {
     }
   }
 
-  pub fn came_back(&mut self, id: &str, at: u64, back: Back) -> Option<(u32, String)> {
+  pub fn came_back(&mut self, id: &str, at: u64, back: Back) -> Option<(u32, Word)> {
     let place = self.last_with(id)?;
     let turn = self.items[place].turn;
     let call = self.call_mut(place).filter(|call| call.back.is_none())?;

@@ -16,7 +16,7 @@ use axum::response::{IntoResponse, Redirect};
 use futures_util::future::BoxFuture;
 use futures_util::stream::{self, StreamExt};
 use serde_json::{Value, json};
-use simpleharness_core::agent::{Agent, AgentError, ChatApi, Standing, Turn, start};
+use simpleharness_core::agent::{Agent, AgentError, ChatApi, EarlierPicturesInWords, Standing, Turn, start};
 use simpleharness_core::event::{End, Ended, Event, Failure, FailureKind, Step, Usage};
 use simpleharness_core::secret::Secret;
 use simpleharness_core::store::Store;
@@ -1791,6 +1791,47 @@ async fn chat_leaves_out_older_pictures_if_the_api_refuses_them() {
 }
 
 #[tokio::test]
+async fn chat_tells_of_earlier_pictures_in_words_if_the_api_refuses_them() {
+  let kept = Kept::new();
+  let no_pictures = || {
+    refusal(
+      404,
+      r#"{"error": {"message": "No endpoints found that support image input"}}"#,
+    )
+  };
+  let answers = [
+    no_pictures(),
+    Say::text("Gone on."),
+    no_pictures(),
+    no_pictures(),
+    Say::text("And on."),
+  ];
+  let model = Model::start(answers).await;
+  let show = |own: usize| Turn {
+    images: vec![picture(); 1 + own],
+    in_words: Some(EarlierPicturesInWords {
+      prompt: "In words.".into(),
+      images: vec![picture(); own],
+    }),
+    ..turn("With pictures.", Desk::with([]), None)
+  };
+  let api = || kept.api(&model.url).with_sight(true);
+  let (steps, end) = finish(api(), show(0)).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  failure(finish(api(), show(1)).await.1);
+  finish(api(), turn("Go on.", Desk::with([]), Some(&session(&steps)))).await;
+
+  let sent = sent(&model);
+  let pictures: Vec<_> = sent
+    .iter()
+    .map(|sent| json!(sent).to_string().matches("data:image").count())
+    .collect();
+  assert_eq!(pictures, [1, 0, 2, 1, 0]);
+  assert_eq!(sent[1][..], [user("In words.")]);
+  assert_eq!(sent[4][0], user("In words."));
+}
+
+#[tokio::test]
 async fn chat_keeps_a_picture_that_the_model_was_only_told_of() {
   let kept = Kept::new();
   let long = "All of it. ".repeat(500);
@@ -1964,11 +2005,13 @@ async fn chat_lists_the_models_of_the_api() {
   let models = async |status, body: &str| {
     let (url, asked, _server) = lists(status, body).await;
     for end in ["", "/", "/models", "/chat/completions", "/chat/completions/"] {
-      let _ = agent(&format!("{url}/v1{end}"), &Desk::with([])).chat.models().await;
+      let api = agent(&format!("{url}/v1{end}"), &Desk::with([])).chat;
+      let _ = api.with_sight(true).models().await;
       let asked = asked.lock().unwrap().pop().unwrap();
       assert_eq!(asked, ("/v1/models".into(), format!("Bearer {KEY}")), "{end}");
     }
-    agent(&format!("{url}/v1"), &Desk::with([])).chat.models().await
+    let api = agent(&format!("{url}/v1"), &Desk::with([])).chat;
+    api.with_sight(true).models().await
   };
   let listed = models(200, MODELS).await.unwrap();
   let names: Vec<_> = listed.iter().map(|model| (&*model.id, &*model.name)).collect();
@@ -1978,6 +2021,10 @@ async fn chat_lists_the_models_of_the_api() {
       ("deepseek-flash", "DeepSeek-V4.1-Flash"),
       ("deepseek-v4-pro", "DeepSeek-V4-Pro")
     ]
+  );
+  assert_eq!(
+    [&listed[0], &listed[1]].map(|model| model.sees_pictures),
+    [Some(true), Some(false)]
   );
   for model in &listed {
     assert_eq!(model.efforts, ["low", "high", "max"]);

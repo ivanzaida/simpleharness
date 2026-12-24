@@ -214,6 +214,7 @@ impl Whole {
       .with_children(pictures);
     let scrolls = ScrollVertical::new(rows)
       .with_scroll_state(self.scrolled.clone())
+      .middle_button_autoscroll(true)
       .width(ALL)
       .max_height(MOST_ROWS * PICTURE + (MOST_ROWS - 1.0) * Space::Sm.px());
     let has_focus = |is_in| {
