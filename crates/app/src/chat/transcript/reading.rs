@@ -6,9 +6,11 @@ use lurq::components::VirtualizedList;
 use lurq::core::{ElementRef, Signal};
 use simpleharness_ui::controls::scrolled::{NEAR, Scrolled};
 use simpleharness_ui::signals::set;
-use simpleharness_ui::theme::Space;
 
 use crate::story::Key;
+
+/// Within so much above the end of the view lies the button that leads to the end.
+const BUTTON: f32 = 52.0;
 
 #[derive(Clone)]
 pub struct Reading(Arc<Inner>);
@@ -23,7 +25,13 @@ struct Kept {
   heights: HashMap<Key, f32>,
   y: f32,
   is_at_end: bool,
-  opens: Option<ElementRef>,
+  opened: Option<Opened>,
+}
+
+#[derive(Clone)]
+struct Opened {
+  step: ElementRef,
+  height: f32,
 }
 
 impl PartialEq for Reading {
@@ -44,7 +52,7 @@ impl Default for Reading {
         heights: HashMap::new(),
         y: 0.0,
         is_at_end: true,
-        opens: None,
+        opened: None,
       }),
     }))
   }
@@ -82,35 +90,37 @@ impl Reading {
   }
 
   pub fn comes_back(&self) {
-    self.lock().opens = None;
+    self.lock().opened = None;
     self.scrolled().forgets();
     self.scrolled().scroll.set_sticks_to_end(true);
   }
 
   /// What is opened at the end would push its own line away from under the pointer. So nothing moves then but what has to,
-  /// for it to be seen.
+  /// for it to be seen. An output or a picture can come some time after it was opened, and is seen as well.
   pub fn opens(&self, step: &ElementRef) {
     let scroll = &self.scrolled().scroll;
     scroll.set_sticks_to_end(false);
     // lurq also stays where it was asked to go, until it is asked for something else.
     scroll.set_scroll_pending(0.0, scroll.scroll_y());
-    self.lock().opens = Some(step.clone());
+    let mut kept = self.lock();
+    kept.y = scroll.scroll_y();
+    kept.opened = Some(Opened {
+      step: step.clone(),
+      height: step.height(),
+    });
   }
 
   /// lurq itself does not stay at the end if all has fitted before.
   pub fn settle(&self) {
     self.scrolled().after_layout();
     let scroll = &self.scrolled().scroll;
-    let opens = self.lock().opens.take();
-    if let Some(step) = &opens {
-      self.reveal(step);
-    }
+    let has_revealed = self.follows_what_was_opened();
     let (y, goes_to) = (scroll.scroll_y(), scroll.scroll_target().1);
     let left = scroll.content_height() - scroll.viewport_height() - y;
     let (is_at_end, is_left_behind) = {
       let mut kept = self.lock();
       let goes_up = goes_to.min(y) < kept.y - NEAR / 2.0;
-      let is_left_behind = opens.is_none() && kept.is_at_end && left > NEAR && !goes_up;
+      let is_left_behind = !has_revealed && kept.is_at_end && left > NEAR && !goes_up;
       kept.y = y;
       kept.is_at_end = left <= NEAR || is_left_behind;
       (kept.is_at_end, is_left_behind)
@@ -121,11 +131,38 @@ impl Reading {
     set(&self.0.is_away, !is_at_end);
   }
 
+  /// Until somebody scrolls or folds it again.
+  fn follows_what_was_opened(&self) -> bool {
+    let scroll = &self.scrolled().scroll;
+    let mut kept = self.lock();
+    let Some(Opened { step, height: was }) = kept.opened.clone() else {
+      return false;
+    };
+    let height = step.height();
+    let moved = |y: f32| (y - kept.y).abs() > NEAR / 2.0;
+    let has_moved = moved(scroll.scroll_y()) || moved(scroll.scroll_target().1);
+    if has_moved || height < was || !step.is_attached() {
+      kept.opened = None;
+      drop(kept);
+      scroll.set_sticks_to_end(true);
+      return false;
+    }
+    kept.opened = Some(Opened {
+      step: step.clone(),
+      height,
+    });
+    drop(kept);
+    let has_grown = height > was;
+    if has_grown {
+      self.reveal(&step);
+    }
+    has_grown
+  }
+
   fn reveal(&self, step: &ElementRef) {
     let Scrolled { scroll, region, .. } = self.scrolled();
-    scroll.set_sticks_to_end(true);
     let (step, view) = (step.bounds(), region.bounds());
-    let below = step.y + step.height + Space::Lg.px() - view.y - view.height;
+    let below = step.y + step.height + BUTTON - view.y - view.height;
     let by = below.min(step.y - view.y);
     if by > 0.0 {
       scroll.set_scroll(0.0, scroll.scroll_y() + by);
