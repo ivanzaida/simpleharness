@@ -90,7 +90,10 @@ impl Component for Line {
     // The last to be mounted, for what is mounted after something that comes and goes is made anew with it.
     let account = settings.account(ctx);
     let (project, account) = match is_short {
-      true => (cut_further(gives_way(0, project)), account.map(|account| cut_further(gives_way(1, account)))),
+      true => (
+        cut_further(gives_way(0, project)),
+        account.map(|account| cut_further(gives_way(1, account))),
+      ),
       false => (gives_way(0, project), account.map(stays)),
     };
     let begins = Row::new()

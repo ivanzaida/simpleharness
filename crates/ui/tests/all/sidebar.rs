@@ -429,7 +429,11 @@ fn sidebar_marks_a_folded_project_as_it_does_a_chat() {
       ..chat_row(0, "Read HEIC photo dates")
     };
     Sidebar {
-      rows: vec![project("here", true).into(), project("there", false).into(), open.into()],
+      rows: vec![
+        project("here", true).into(),
+        project("there", false).into(),
+        open.into(),
+      ],
       ..sidebar
     }
   });

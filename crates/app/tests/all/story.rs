@@ -886,7 +886,11 @@ fn story_a_command_can_leave_something_running() {
     step_says(&failing),
     "failed: Ran `npm run dev &` (exit code 1, something goes on in the background, 3 s)"
   );
-  let Opens::Output { task: 5, answer: Some(kept) } = &failing.opens else {
+  let Opens::Output {
+    task: 5,
+    answer: Some(kept),
+  } = &failing.opens
+  else {
     panic!("{:?}", failing.opens);
   };
   assert_eq!(kept.text, "The port is taken.", "without what is said to the agent");

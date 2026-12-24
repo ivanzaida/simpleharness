@@ -1,6 +1,6 @@
 use lurq::app::events::ClipboardContent;
 use serde::Serialize;
-use serde_json::Value as Json;
+use serde_json::{Value as Json, json};
 use simpleharness::known::SignInTo;
 use simpleharness::place::{Dialog, Page, Place};
 use simpleharness_link::messages::{Ask, Refusal};
@@ -369,6 +369,41 @@ fn accounts_that_are_being_tried_go_with_their_dialog() {
 }
 
 #[test]
+fn accounts_that_are_being_tried_go_with_the_window() {
+  for by_key in [false, true] {
+    let stage = Stage::drawn();
+    let before = names(&stage);
+    let held = by_key.then(|| stage.holds(is_of_a_new_one));
+    let screen = match by_key {
+      false => waits_for_the_browser(&stage, "Codex").0,
+      true => {
+        let mut screen = opens(&stage, add_to("DeepSeek"));
+        types(&mut screen, "account-name", "Freelance");
+        types(&mut screen, "account-key", KEY);
+        screen.click("account-add");
+        screen.awaits("Checking");
+        screen
+      }
+    };
+    let id = newest(&stage).id;
+    let desk = screen.desk.clone();
+    drop(screen);
+    stage.block_on(desk.known.leave());
+    drop(desk);
+    let left = stage.world(|world| world.remembered.clone()).unwrap();
+    assert!(names(&stage) == before || left["tried"] == json!([id]), "{left}");
+
+    let mut next = Screen::on(&stage);
+    next.until("it is removed", |_| names(&stage) == before);
+    // Nobody hears the answer any more in a program that has ended.
+    drop(held);
+    next.desk.places.go(Place::Settings(Page::Agents));
+    next.settle();
+    assert!(!next.shows("Freelance"));
+  }
+}
+
+#[test]
 fn accounts_another_api_changes_the_fields_there_and_back() {
   let stage = Stage::drawn();
   let mut screen = opens(&stage, Dialog::AddAccount { agent: None });
@@ -448,6 +483,96 @@ fn accounts_a_name_is_looked_at_before_anything_is_asked() {
     assert!(screen.shows(&says), "{name}");
   }
   assert_eq!(added(&stage).len(), 0);
+}
+
+#[test]
+fn accounts_say_all_that_is_wrong_at_once_and_lead_to_the_first() {
+  const NAME: &str = "The name is missing.";
+  const ADDRESS: &str = "The address is missing.";
+  const KEY_MISSING: &str = "The key is missing.";
+  const MODEL: &str = "The model is missing.";
+  let wrong = |screen: &mut Screen| {
+    let fields = ["account-name", "account-address", "account-key", "account-model"];
+    let is_wrong = |id: &&str| screen.is_there(id) && screen.said(id, "a11y_invalid").as_deref() == Some("true");
+    fields.into_iter().filter(is_wrong).collect::<Vec<_>>()
+  };
+  let stage = drawn_without_ollama();
+  let mut screen = opens(&stage, Dialog::AddApi);
+  screen.click("account-model");
+  screen.key("Enter");
+  screen.settle();
+  for says in [NAME, ADDRESS, MODEL] {
+    assert!(screen.shows(says), "{says}");
+  }
+  assert!(!screen.shows(KEY_MISSING), "not every API wants one");
+  assert_eq!(wrong(&mut screen), ["account-name", "account-address", "account-model"]);
+  assert_eq!(screen.focus().as_deref(), Some("account-name"));
+  screen.picture("add-another-api-all-missing");
+
+  screen.write("OpenRouter");
+  screen.settle();
+  assert_eq!(wrong(&mut screen), ["account-address", "account-model"]);
+  screen.key("Enter");
+  screen.settle();
+  assert!(screen.shows("There is an agent OpenRouter already. Take another name."));
+  assert_eq!(wrong(&mut screen), ["account-name", "account-address", "account-model"]);
+  types(&mut screen, "account-name", "Ollama in the studio");
+  for _ in 0..2 {
+    screen.click("account-model");
+    screen.key("Enter");
+    screen.settle();
+    assert_eq!(wrong(&mut screen), ["account-address", "account-model"]);
+    assert_eq!(
+      screen.focus().as_deref(),
+      Some("account-address"),
+      "also when the same is wrong again"
+    );
+  }
+
+  chooses(&mut screen, "add-to-DeepSeek");
+  assert_eq!(wrong(&mut screen), [""; 0]);
+  types(&mut screen, "account-name", "team");
+  screen.key("Enter");
+  screen.settle();
+  assert!(screen.shows("DeepSeek has an account team already. Take another name, to tell them apart."));
+  assert!(screen.shows(KEY_MISSING));
+  assert_eq!(wrong(&mut screen), ["account-name", "account-key"]);
+  assert_eq!(screen.focus().as_deref(), Some("account-name"));
+
+  let mut screen = opens(&stage, key_of(TEAM));
+  screen.key("Tab");
+  presses(&mut screen, "key-save");
+  assert!(screen.shows(KEY_MISSING));
+  assert_eq!(screen.focus().as_deref(), Some("key"));
+
+  let mut screen = opens(&stage, edit("OpenRouter"));
+  types(&mut screen, "api-address", "openrouter.ai");
+  presses(&mut screen, "api-save");
+  assert!(screen.shows("The address has to begin with https:// or http://."));
+  assert_eq!(screen.focus().as_deref(), Some("api-address"));
+  assert_eq!((added(&stage).len(), changes(&stage).len()), (0, 0));
+}
+
+#[test]
+fn accounts_lead_to_the_field_that_the_runner_refuses() {
+  let stage = Stage::drawn();
+  new_ones_are(&stage, FailureKind::KeyRefused, "The key is not accepted (401).");
+  let mut screen = opens(&stage, add_to("DeepSeek"));
+  types(&mut screen, "account-key", KEY);
+  types(&mut screen, "account-name", "Freelance");
+  presses(&mut screen, "account-add");
+  screen.awaits("Is all of it there?");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("account-key"));
+
+  let mut screen = opens(&stage, edit("OpenRouter"));
+  types(&mut screen, "api-address", "https://eu.openrouter.ai/api/v1");
+  let why = "This cannot be saved: the disk is full.";
+  stage.refuses(|ask| matches!(ask, Ask::Change(_)), why);
+  presses(&mut screen, "api-save");
+  screen.awaits(why);
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("api-address"));
 }
 
 #[test]

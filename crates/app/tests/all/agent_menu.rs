@@ -14,11 +14,11 @@ use simpleharness::desk::Desk;
 use simpleharness::known::{Said, SignInTo};
 use simpleharness::place::{Dialog, Page, Place};
 use simpleharness_link::agent::{Limit, Model};
-use simpleharness_link::chat::{Begun, ChatId};
+use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Refusal, With};
 use simpleharness_link::settings::{Account, AgentKind, Change};
 use simpleharness_link::told::Told;
-use simpleharness_link::turn::{Ended, Failure, FailureKind, Step};
+use simpleharness_link::turn::{FailureKind, Step};
 use simpleharness_ui::controls::menu_button;
 use simpleharness_ui::menu::Handle;
 use simpleharness_ui::message_box::{MessageBox, State};
@@ -190,6 +190,7 @@ fn model(id: &str, name: &str, efforts: &[&str]) -> Model {
     name: name.to_owned(),
     efforts: efforts.iter().map(|effort| (*effort).to_owned()).collect(),
     context_window: None,
+    limited_as: None,
   }
 }
 
@@ -197,6 +198,7 @@ fn limit(account: &str, model: Option<&str>, until: Option<&str>) -> Limit {
   Limit {
     account: account.to_owned(),
     model: model.map(str::to_owned),
+    ran_as: Vec::new(),
     until: until.map(time),
   }
 }
@@ -626,7 +628,9 @@ fn agent_menu_has_a_typed_effort_for_every_api_that_was_added() {
   write(&mut screen, "low");
   key(&mut screen, "Enter");
   let sonnet = "anthropic/claude-sonnet-5.6";
-  assert!(screen.is_there("agent-menu"), "one can go on to the model");
+  assert!(!screen.is_there("agent-menu"));
+  press(&mut screen, "agent");
+  press(&mut screen, "agent-OpenRouter");
   press(&mut screen, "more-models");
   assert_eq!(goes_with(&screen), Some(with(OPENROUTER, sonnet, Some("low"))));
   assert_eq!(says(&screen, "effort"), "Effort low");
@@ -1027,76 +1031,34 @@ fn agent_menu_says_when_a_model_at_its_limit_is_back() {
 }
 
 #[test]
-fn agent_menu_knows_by_the_turn_which_model_the_agent_takes_by_itself() {
-  let (until, later) = ("2026-03-16 09:00", "2026-03-17 09:00");
-  let ends_at_its_limit = |stage: &Stage, model: Option<&str>, until: &str| {
-    let by = Begun {
-      model: model.map(str::to_owned),
-      effort: None,
-      ..scene::claude()
-    };
-    stage.chat(CSV, |chat| {
-      chat.begins(&by);
-      chat.ends(Ended::Failed(Failure {
-        kind: FailureKind::AtLimit {
-          until: Some(time(until)),
-        },
-        told: Told::said("You've hit your limit."),
-      }));
-    });
-  };
-  for ran_with in [None, Some("default")] {
+fn agent_menu_says_when_the_model_that_the_agent_takes_by_itself_is_back() {
+  let back = "back on Monday at 09:00";
+  for (listed_as, ran_as, is_used_up) in [
+    (Some("Opus"), "opus", true),
+    (Some("Sonnet"), "opus", false),
+    (None, "opus", false),
+    (None, "default", true),
+  ] {
     let stage = Stage::drawn();
-    stage.change(|world| {
-      let models = [
-        ("default", "Default (recommended)"),
-        ("opus", "Opus"),
-        ("sonnet", "Sonnet"),
-      ];
-      let models = models.map(|(id, name)| model(id, name, &[]));
-      world.models.insert(CLAUDE.to_owned(), Ok(models.to_vec()));
-      for account in &mut world.settings.accounts {
-        (account.model, account.effort) = (None, None);
-      }
-      world.limits = vec![limit(CLAUDE, Some("Opus"), Some(until))];
-    });
-    let mut screen = opened(&stage);
-    press(&mut screen, "agent-Claude Code");
-    let back = "back on Monday at 09:00";
-    let before = ["Default (recommended) default".to_owned(), format!("Opus {back}")];
-    assert_eq!(models(&mut screen)[..2], before, "nobody can know it yet");
-    key(&mut screen, "Esc");
-    ends_at_its_limit(&stage, ran_with, until);
-    screen.settle();
+    stage.change(|world| scene::takes_default(world, listed_as, vec![scene::opus_is_used_up(ran_as)]));
+    let default = if is_used_up { back } else { "default" };
+    let expected = [
+      format!("Default (recommended) {default}"),
+      format!("Opus {back}"),
+      "Sonnet".to_owned(),
+    ];
+    let mut screen = page(&stage, BEGUN);
+    let chat = screen.desk.known.shown().get_untracked();
+    assert_eq!(chat.number.get_untracked(), None);
     press(&mut screen, "agent");
     press(&mut screen, "agent-Claude Code");
-    let after = [format!("Default (recommended) {back}"), format!("Opus {back}")];
-    assert_eq!(models(&mut screen)[..2], after, "it ran with {ran_with:?}");
-    assert_eq!(models(&mut screen)[2], "Sonnet");
-
-    let opus = limit(CLAUDE, Some("Opus"), Some(until));
-    let sonnet = limit(CLAUDE, Some("Sonnet"), Some(later));
-    let over = "2026-03-12 09:00";
-    for (ran, until, limits, says_sonnet) in [
-      (Some("opus"), until, vec![opus.clone()], "Sonnet"),
-      (
-        Some("sonnet"),
-        later,
-        vec![opus.clone(), sonnet],
-        "Sonnet back on Tuesday at 09:00",
-      ),
-      (ran_with, over, vec![opus], "Sonnet"),
-    ] {
-      stage.change(|world| world.limits = limits);
-      ends_at_its_limit(&stage, ran, until);
-      screen.settle();
-      assert_eq!(
-        models(&mut screen)[..2],
-        after,
-        "though one with {ran:?} came after it, back {until}"
-      );
-      assert_eq!(models(&mut screen)[2], says_sonnet);
-    }
+    press(&mut screen, "account-of-agent");
+    press(&mut screen, &format!("show-account-{CLAUDE}"));
+    assert_eq!(
+      models(&mut screen),
+      expected,
+      "listed as {listed_as:?}, met by {ran_as}"
+    );
   }
 }
 
@@ -1428,6 +1390,61 @@ fn agent_menu_of_the_settings_has_the_models_of_one_account() {
 }
 
 #[test]
+fn agent_menu_of_the_settings_finds_a_model_by_what_one_types() {
+  let stage = Stage::drawn();
+  stage.change(hundreds);
+  let (mut screen, heard) = of_its_own(&stage, with(OPENROUTER, "maker/model-7", None));
+  assert_eq!(screen.focus().as_deref(), Some("search-models"));
+  assert_eq!(models(&mut screen).len(), 6, "the first five and the chosen one");
+  screen.picture("agent-menu-of-the-settings-search");
+  key(&mut screen, "Down");
+  key(&mut screen, "Down");
+  write(&mut screen, "29 Model");
+  assert_eq!(screen.value("search-models"), "29 Model");
+  let found =
+    ["29", "129", "229", "290", "291", "292", "293", "294", "295", "296"].map(|number| format!("maker/model-{number}"));
+  assert_eq!(models(&mut screen)[..10], found);
+  screen.picture("agent-menu-of-the-settings-found");
+  key(&mut screen, "Enter");
+  assert!(!screen.is_there("model-menu"));
+  assert_eq!(*heard.lock().unwrap(), [with(OPENROUTER, "maker/model-29", None)]);
+
+  press(&mut screen, "opens");
+  assert_eq!(screen.value("search-models"), "");
+  write(&mut screen, "maker");
+  assert_eq!(models(&mut screen).len(), 50);
+  press(&mut screen, "more-found");
+  assert_eq!(models(&mut screen).len(), 300);
+  write(&mut screen, "s");
+  assert!(models(&mut screen).is_empty() && screen.shows("No model found"));
+}
+
+#[test]
+fn agent_menu_of_the_settings_has_a_search_only_where_it_hides_models() {
+  let stage = Stage::drawn();
+  let number = |number| model(&format!("model-{number}"), &format!("Model {number}"), &[]);
+  let lists = |stage: &Stage, many| {
+    stage.change(|world| {
+      let models = (1..=many).map(number);
+      world.models.insert(OPENROUTER.to_owned(), Ok(models.collect()));
+    });
+  };
+  for (many, has_search) in [(5, false), (6, true)] {
+    lists(&stage, many);
+    let (screen, _) = of_its_own(&stage, with(OPENROUTER, "model-1", None));
+    assert_eq!(screen.is_there("search-models"), has_search, "{many}");
+  }
+
+  let held = stage.holds(|ask| matches!(ask, Ask::Models(_)));
+  let (mut screen, _) = of_its_own(&stage, with(OPENROUTER, "model-1", None));
+  assert!(!screen.is_there("search-models"));
+  held.go();
+  screen.awaits_id("search-models");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("search-models"));
+}
+
+#[test]
 fn agent_menu_of_the_settings_counts_a_typed_effort_at_once() {
   let stage = Stage::drawn();
   let sonnet = "anthropic/claude-sonnet-5.6";
@@ -1455,13 +1472,12 @@ fn agent_menu_of_the_settings_counts_a_typed_effort_at_once() {
   press(&mut screen, "opens");
   press(&mut screen, "effort");
   write(&mut screen, "low");
-  key(&mut screen, "Enter");
+  press(&mut screen, "more-models");
   assert_eq!(
     says(&screen, "effort"),
     "Effort low",
     "though the runner has not told it yet"
   );
-  press(&mut screen, "more-models");
   press(&mut screen, "model-x-ai/grok-5");
   assert_eq!(
     *heard.lock().unwrap(),
@@ -1469,6 +1485,17 @@ fn agent_menu_of_the_settings_counts_a_typed_effort_at_once() {
       with(OPENROUTER, sonnet, Some("low")),
       with(OPENROUTER, "x-ai/grok-5", Some("low"))
     ]
+  );
+
+  press(&mut screen, "opens");
+  press(&mut screen, "effort");
+  write(&mut screen, "max");
+  key(&mut screen, "Enter");
+  assert!(!screen.is_there("model-menu"), "as after a click on one");
+  assert_eq!(
+    heard.lock().unwrap().last(),
+    Some(&with(OPENROUTER, sonnet, Some("max"))),
+    "whoever opened it has taken nothing over"
   );
 }
 
@@ -1505,7 +1532,10 @@ fn agent_menu_opens_where_a_low_window_has_more_room() {
       let of = format!("{page} at {width} x {height}: {menu:?}, {button:?}");
       let is_above = menu.y + menu.height <= button.y;
       assert!(is_above || menu.y >= button.y + button.height, "{of}");
-      assert!(menu.y >= bar.y + bar.height && menu.y + menu.height <= height as f32 - 8.0, "{of}");
+      assert!(
+        menu.y >= bar.y + bar.height && menu.y + menu.height <= height as f32 - 8.0,
+        "{of}"
+      );
       assert_eq!(screen.sticks_out_of("agent-menu"), [""; 0], "{of}");
       if !page.is_empty() {
         press(&mut screen, "back-to-agents");

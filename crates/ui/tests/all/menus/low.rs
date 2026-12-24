@@ -86,13 +86,13 @@ fn menus_cover_neither_their_button_nor_the_title_bar() {
         let (menu, button) = (screen.bounds("menu"), screen.bounds("opens"));
         let of = format!("{lines} lines {placement:?} at {}: {menu:?}", button.y);
         let bar = screen.window().title_bar_inset();
-        let (above, below) = (
-          button.y - AWAY - bar,
-          high as f32 - button.y - button.height - AWAY,
-        );
+        let (above, below) = (button.y - AWAY - bar, high as f32 - button.y - button.height - AWAY);
         let is_above = menu.y + menu.height == button.y - AWAY;
         assert!(is_above || menu.y == button.y + button.height + AWAY, "{of}");
-        assert!(bar > 0.0 && menu.y >= bar && menu.y + menu.height <= high as f32, "{of}");
+        assert!(
+          bar > 0.0 && menu.y >= bar && menu.y + menu.height <= high as f32,
+          "{of}"
+        );
         if lines == 40 {
           assert_eq!(menu.height, above.max(below) - 8.0, "{of}");
         }

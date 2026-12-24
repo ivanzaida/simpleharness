@@ -68,6 +68,7 @@ fn who_is_at_the_limit_of_one_model() {
     let limit = |model: Option<&str>, until| Limit {
       account: CLAUDE.to_owned(),
       model: model.map(str::to_owned),
+      ran_as: Vec::new(),
       until,
     };
     // The one of the whole account is over, and says nothing about the other one.
@@ -223,6 +224,7 @@ fn lists(stage: &Stage, desk: &Desk, account: &str, models: &[(&str, &[&str])]) 
     name: (*id).to_owned(),
     efforts: efforts.iter().map(|effort| (*effort).to_owned()).collect(),
     context_window: None,
+    limited_as: None,
   });
   let models: Vec<Model> = models.collect();
   stage.change(|world| world.models.insert(account.to_owned(), Ok(models.clone())));

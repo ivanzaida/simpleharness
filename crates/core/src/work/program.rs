@@ -9,12 +9,14 @@ use tokio::runtime::Builder;
 use tokio::time::timeout;
 
 use super::{Means, Work, log};
-use crate::process::{Limit, limit_this_program};
+use crate::process::{Limit, leave_no_crash_report, limit_this_program, show_no_box};
 
 /// A window that comes meanwhile has to wait this long for the next runner.
 const FAREWELL: Duration = Duration::from_secs(10);
 
 pub fn run(folder: &Path, means: Means) -> ExitCode {
+  show_no_box();
+  leave_no_crash_report();
   let failed = |why: String| {
     eprintln!("{why}");
     ExitCode::FAILURE

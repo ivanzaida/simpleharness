@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use simpleharness_ui::accounts::Said;
 use simpleharness_ui::i18n::Words;
@@ -80,6 +80,8 @@ fn server(id: &str, name: &str, place: &str) -> ServerRow {
     details: ServerDetails::default(),
     busy: None,
     refused: None,
+    row: ElementRef::new(),
+    removes: ElementRef::new(),
     on_press: Arc::new(|_| {}),
   }
 }

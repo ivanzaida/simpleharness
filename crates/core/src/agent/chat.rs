@@ -383,7 +383,11 @@ impl ChatApi {
         Ok(Some(bytes)) => lines.push(&bytes),
         Ok(None) => break,
         Err(error) => {
-          tracing::warn!(provider = self.name, error = reach::words(&error), "the connection broke off");
+          tracing::warn!(
+            provider = self.name,
+            error = reach::words(&error),
+            "the connection broke off"
+          );
           lost = true;
           break;
         }

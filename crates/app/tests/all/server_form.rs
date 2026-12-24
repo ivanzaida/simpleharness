@@ -38,6 +38,13 @@ fn is_open(screen: &Screen) -> bool {
 }
 
 #[track_caller]
+fn closes(screen: &mut Screen) {
+  // Between two turns the dialog can be closed and still be drawn.
+  screen.until("the dialog is closed", |screen| !screen.is_there("server-form"));
+  assert!(!is_open(screen));
+}
+
+#[track_caller]
 fn says(screen: &Screen, id: &str) -> String {
   let is_symbol = |char: char| ('\u{e000}'..='\u{f8ff}').contains(&char);
   screen.text(id).replace(is_symbol, "").trim().to_owned()
@@ -272,7 +279,7 @@ fn server_form_adds_one_on_the_web_and_closes_when_it_is_connected() {
   screen.wait(10 * SECOND);
   assert!(is_open(&screen));
   stage.change(|world| world.connects("Sentry"));
-  screen.until("the dialog is closed", |screen| !is_open(screen));
+  closes(&mut screen);
   screen.settle();
   assert_eq!(asked(&stage), ["add Sentry"]);
 }
@@ -396,7 +403,7 @@ fn server_form_changes_only_what_was_typed() {
   };
   assert_eq!(form.server, renamed);
   stage.change(|world| world.connects("Errors"));
-  screen.until("the dialog is closed", |screen| !is_open(screen));
+  closes(&mut screen);
   assert_eq!(asked(&stage), ["change Sentry to Errors"]);
 
   let stage = postgres_as_drawn();
@@ -563,7 +570,7 @@ fn server_form_tries_again_what_has_not_changed() {
   );
   assert_eq!(says(&screen, "server-save"), "Connecting");
   stage.change(|world| world.connects("Sentry"));
-  screen.until("the dialog is closed", |screen| !is_open(screen));
+  closes(&mut screen);
 }
 
 #[test]
@@ -676,7 +683,7 @@ fn server_form_takes_news_that_come_after_the_reply() {
   assert!(!screen.shows("refused this value"), "it is from before");
   stage.change(|world| world.connects("Sentry"));
   news.go();
-  screen.until("the dialog is closed", |screen| !is_open(screen));
+  closes(&mut screen);
 }
 
 #[test]
@@ -732,7 +739,7 @@ fn server_form_stops_waiting_with_the_first_failure_and_closes_if_it_works_after
   screen.settle();
   assert!(screen.shows("The server cannot answer now (HTTP 503)."));
   stage.change(|world| world.connects("Sentry"));
-  screen.until("the dialog is closed", |screen| !is_open(screen));
+  closes(&mut screen);
   screen.settle();
   assert_eq!(asked(&stage), ["add Sentry"]);
 }
@@ -911,7 +918,7 @@ fn server_form_opens_the_browser_if_the_server_wants_a_sign_in() {
   types(&mut screen, "server-address", SITE);
   clicks(&mut screen, "server-save");
   stage.change(|world| world.server("Sentry", ServerState::NeedsSignIn));
-  screen.until("the dialog is closed", |screen| !is_open(screen));
+  closes(&mut screen);
   screen.until("the browser is open", |_| stage.shown() == [SIGN_IN_PAGE]);
   assert_eq!(asked(&stage), ["add Sentry", "sign in to Sentry"]);
   assert!(servers(&stage).contains(&"Sentry".to_owned()));
@@ -1028,7 +1035,7 @@ fn server_form_takes_back_why_a_sign_in_has_failed_once_the_server_is_changed() 
   types(&mut screen, "server-name", "Design");
   clicks(&mut screen, "server-save");
   stage.change(|world| world.server("Design", ServerState::NeedsSignIn));
-  screen.until("the dialog is closed", |screen| !is_open(screen));
+  closes(&mut screen);
   screen.awaits("Waiting for your browser");
   assert_eq!(
     screen.desk.known.sign_in_of(&SignInTo::Server("Figma".to_owned())),
@@ -1212,7 +1219,7 @@ fn server_form_finds_out_from_the_next_runner_whether_a_server_was_added() {
     ["add Sentry", "change Sentry to Errors", "change Errors to Errors"]
   );
   stage.change(|world| world.connects("Errors"));
-  screen.until("the dialog is closed", |screen| !is_open(screen));
+  closes(&mut screen);
   screen.settle();
   assert!(servers(&stage).contains(&"Errors".to_owned()));
 }
@@ -1253,14 +1260,14 @@ fn server_form_only_saves_one_that_is_switched_off() {
   assert_eq!(says(&screen, "server-save"), "Save");
   assert!(is_open(&screen));
   reply.go();
-  screen.until("the dialog is closed", |screen| !is_open(screen));
+  closes(&mut screen);
   assert!(!sent(&stage).server.on);
 }
 
 #[test]
 fn server_form_says_what_is_missing_before_it_sends_anything() {
   type Does = fn(&mut Screen);
-  let on_the_web: [(Does, &str, &str); 17] = [
+  let on_the_web: [(Does, &str, &str); 18] = [
     (
       |it| types(it, "server-name", " "),
       "server-name",
@@ -1345,6 +1352,11 @@ fn server_form_says_what_is_missing_before_it_sends_anything() {
       |it| types(it, "server-time", "0 seconds"),
       "server-time",
       "A call needs some time. Give it a second at least.",
+    ),
+    (
+      |it| types(it, "server-time", "86,401 seconds"),
+      "server-time",
+      "A call can take 24 hours at most. That is 86,400 seconds.",
     ),
   ];
   for (does, id, says) in on_the_web {
@@ -1438,6 +1450,7 @@ fn server_form_reads_the_time_limit_as_one_writes_it() {
     (" 120 Seconds ", 120),
     ("1,200 seconds", 1200),
     ("1200", 1200),
+    ("86,400", 86_400),
   ] {
     let stage = Stage::drawn();
     let mut screen = opens(&stage, Some("Figma"));
@@ -1447,14 +1460,86 @@ fn server_form_reads_the_time_limit_as_one_writes_it() {
     clicks(&mut screen, "server-save");
     assert_eq!(sent(&stage).server.timeout, seconds * SECOND, "{typed}");
   }
-  for typed in ["", "1,2", "1.5", "-5", "60 minutes", "99999999999999999999"] {
+  for (typed, says) in [
+    ("", "Type a number"),
+    ("1,2", "Type a number"),
+    ("1.5", "Type a number"),
+    ("-5", "Type a number"),
+    ("60 minutes", "Type a number"),
+    ("99999999999999999999", "24 hours at most"),
+  ] {
     let stage = Stage::drawn();
     let mut screen = opens(&stage, Some("Figma"));
     clicks(&mut screen, "server-more");
     types(&mut screen, "server-time", typed);
     clicks(&mut screen, "server-save");
     assert_eq!(are_wrong(&mut screen), ["server-time"], "{typed}");
+    assert!(screen.shows(says), "{typed}");
   }
+}
+
+#[test]
+fn server_form_says_that_a_time_limit_of_before_is_not_taken_any_more() {
+  for (timeout, says) in [
+    (SECOND / 2, "Give it a second at least."),
+    (100_000 * SECOND, "A call can take 24 hours at most."),
+  ] {
+    let stage = Stage::drawn();
+    stage.change(|world| {
+      let mut servers = world.settings.servers.iter_mut();
+      servers.find(|server| server.name == "Figma").unwrap().timeout = timeout;
+    });
+    let mut screen = opens(&stage, Some("Figma"));
+    types(&mut screen, "server-name", "Drawings");
+    clicks(&mut screen, "server-save");
+    assert_eq!(are_wrong(&mut screen), ["server-time"], "{timeout:?}");
+    assert!(screen.shows(says), "{timeout:?}");
+    assert_eq!(asked(&stage), [""; 0]);
+  }
+}
+
+#[test]
+fn server_form_shows_what_more_options_have_opened() {
+  let stage = Stage::drawn();
+  let mut screen = opens(&stage, None);
+  let fields = [
+    "server-more",
+    "server-client-id",
+    "value-client-secret",
+    "server-scopes",
+    "server-time",
+  ];
+  for header in 1..=4 {
+    clicks(&mut screen, "add-headers");
+    types(&mut screen, &format!("name-header-{header}"), &format!("X-{header}"));
+  }
+  clicks(&mut screen, "server-more");
+  for id in fields {
+    assert!(screen.in_view(id), "{id}");
+  }
+  screen.picture("add-server-more-options-opened");
+  clicks(&mut screen, "server-more");
+  assert!(!screen.is_there("server-time") && screen.in_view("server-more"));
+
+  screen.resize(1200, 420);
+  screen.settle();
+  clicks(&mut screen, "server-more");
+  assert!(screen.in_view("server-more") && !screen.in_view("server-time"));
+}
+
+#[test]
+fn server_form_gives_the_focus_to_the_next_pair_once_one_is_removed() {
+  let stage = Stage::drawn();
+  let mut screen = opens(&stage, None);
+  for _ in 0..3 {
+    clicks(&mut screen, "add-headers");
+  }
+  clicks(&mut screen, "remove-header-1");
+  assert_eq!(screen.focus().as_deref(), Some("remove-header-2"));
+  screen.key("Tab");
+  clicks(&mut screen, "remove-header-3");
+  assert!(screen.is_there("name-header-2") && !screen.is_there("name-header-3"));
+  assert_eq!(screen.focus().as_deref(), Some("add-headers"));
 }
 
 #[test]
@@ -1579,6 +1664,8 @@ fn server_form_is_filled_in_with_the_keyboard() {
   screen.key("Enter");
   screen.settle();
   assert_eq!(screen.ids("name-"), [""; 0]);
+  assert_eq!(screen.focus().as_deref(), Some("add-headers"));
+  screen.key("Tab");
   assert_eq!(screen.focus().as_deref(), Some("server-more"));
   screen.key("Enter");
   screen.settle();

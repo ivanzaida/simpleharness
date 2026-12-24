@@ -179,8 +179,11 @@ fn is_same_receiver(old: &ServerPlace, new: &ServerPlace) -> bool {
 }
 
 fn check(server: &Server) -> Result<(), SettingsError> {
-  if server.timeout.is_zero() {
+  if server.timeout < *Server::TIMEOUTS.start() {
     return refused(told!("server.no_time"));
+  }
+  if server.timeout > *Server::TIMEOUTS.end() {
+    return refused(told!("server.too_much_time"));
   }
   let fields = match &server.place {
     ServerPlace::Web { url, headers, client } => {

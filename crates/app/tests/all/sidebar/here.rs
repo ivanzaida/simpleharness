@@ -58,7 +58,10 @@ fn sidebar_shows_the_chat_that_is_opened_wherever_it_stands() {
     assert!(screen.in_view(&chat(OLDEST)), "{way}");
     assert!(is_marked(&mut screen, &chat(OLDEST)), "{way}");
     assert!(!is_marked(&mut screen, &project(PHOTO_SORTER)), "{way}");
-    assert!(!screen.is_there(&chat(DUPLICATES)), "no longer than up to its row, {way}");
+    assert!(
+      !screen.is_there(&chat(DUPLICATES)),
+      "no longer than up to its row, {way}"
+    );
     if way == "search" {
       screen.picture("sidebar-opened-from-the-search");
     }
@@ -124,7 +127,9 @@ fn sidebar_shows_less_again() {
   let (more, less) = (link("more"), link("less"));
   let of_project = |screen: &Screen| {
     let ids = screen.ids("chat-");
-    let numbers = ids.iter().filter_map(|id| id.strip_prefix("chat-")?.parse::<ChatId>().ok());
+    let numbers = ids
+      .iter()
+      .filter_map(|id| id.strip_prefix("chat-")?.parse::<ChatId>().ok());
     numbers.filter(|id| *id >= MANY).count()
   };
   assert!(!screen.is_there(&less));

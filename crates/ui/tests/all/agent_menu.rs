@@ -9,8 +9,8 @@ use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::Element;
 use lurq::ui::{Button, ButtonSize, MenuKeys};
 use simpleharness_ui::agent_menu::{
-  self, Typing, account_on_top, accounts, accounts_on_top, agents, efforts, models, name_field, trouble, typed_effort,
-  waiting,
+  self, AfterEnter, Typing, account_on_top, accounts, accounts_on_top, agents, efforts, models, name_field, trouble,
+  typed_effort, waiting,
 };
 use simpleharness_ui::controls::{menu_button, quiet};
 use simpleharness_ui::menu::{Handle, Menu, item, menu, note, search};
@@ -26,7 +26,8 @@ const SMALLEST: (u32, u32) = (720, 480);
 const PANEL: f32 = 292.0;
 const SIGNED_OUT: &str = "This account is signed out.";
 const KEY_REFUSED: &str = "DeepSeek doesn’t accept the key of this account.";
-const NOT_REACHED: &str = "Ollama in the studio cannot be reached at http://192.168.1.20:11434/v1: nobody answers there.";
+const NOT_REACHED: &str =
+  "Ollama in the studio cannot be reached at http://192.168.1.20:11434/v1: nobody answers there.";
 const NOT_LISTED: &str = "This API doesn’t list its models. Type a name as its provider writes it.";
 const BROWSER: &str = "Waiting for your browser";
 const MODELS: [&str; 3] = ["mistral-large-3", "mistral-medium-3.5", "qwen3-coder:480b"];
@@ -265,6 +266,7 @@ struct Begins {
   models: Vec<String>,
   effort: Option<&'static str>,
   is_searched: bool,
+  after_enter: AfterEnter,
   heard: Heard,
 }
 
@@ -321,7 +323,8 @@ impl Component for Model {
         effort.set(typed);
       }
     };
-    let effort = typed_effort(ctx, &self.typing, self.effort.get().as_deref(), save);
+    let (effort, after_enter) = (self.effort.get(), ctx.props::<Begins>().after_enter);
+    let effort = typed_effort(ctx, &self.typing, effort.as_deref(), after_enter, save);
     let menu = menu.lines(models).child(note(NOT_LISTED)).separator().item(effort);
     above_the_box(ctx, &self.handle, menu)
   }
@@ -332,13 +335,17 @@ fn model(effort: Option<&'static str>, is_searched: bool) -> (Screen, Heard) {
 }
 
 fn model_of(models: Vec<String>, effort: Option<&'static str>, is_searched: bool) -> (Screen, Heard) {
-  let heard = Heard::default();
-  let begins = Begins {
+  opened(Begins {
     models,
     effort,
     is_searched,
-    heard: heard.clone(),
-  };
+    after_enter: AfterEnter::MenuStays,
+    heard: Heard::default(),
+  })
+}
+
+fn opened(begins: Begins) -> (Screen, Heard) {
+  let heard = begins.heard.clone();
   let mut screen = Screen::of(WINDOW, move |ctx| ctx.mount::<Model>(begins.clone()));
   screen.click("opens");
   screen.settle();
@@ -648,6 +655,32 @@ fn agent_menu_leads_to_the_effort_with_the_keys_alone() {
 }
 
 #[test]
+fn agent_menu_closes_with_an_effort_that_is_taken_with_enter() {
+  for is_searched in [false, true] {
+    let (mut screen, heard) = opened(Begins {
+      models: MODELS.map(str::to_owned).to_vec(),
+      effort: Some("low"),
+      is_searched,
+      after_enter: AfterEnter::MenuCloses,
+      heard: Heard::default(),
+    });
+    for (typed, saved) in [("high", Some("high")), ("high", None)] {
+      screen.click("effort");
+      screen.write(typed);
+      screen.key("Enter");
+      screen.settle();
+      assert!(!screen.is_there("menu"), "{typed} is taken");
+      assert_eq!(screen.focus().as_deref(), Some("opens"));
+      assert_eq!(take(&heard), Vec::from_iter(saved.map(|saved| Some(saved.to_owned()))));
+      screen.click("opens");
+      screen.settle();
+      assert_eq!(effort(&screen), "Effort high");
+      assert!(!screen.is_there("effort-field"));
+    }
+  }
+}
+
+#[test]
 fn agent_menu_leaves_the_keys_of_a_word_being_composed_alone() {
   let (mut screen, heard) = model(None, false);
   screen.click("effort");
@@ -769,7 +802,11 @@ fn agent_menu_cuts_the_names_of_a_model_among_others_and_never_its_time() {
 #[test]
 fn agent_menu_keeps_the_account_of_a_model_on_its_line() {
   let long: &str = "very-long-name-of-a-model-".repeat(8).leak();
-  let whole = at(&among_others("Opus 5.6", "High", "Northwind client", None), "Northwind client").width;
+  let whole = at(
+    &among_others("Opus 5.6", "High", "Northwind client", None),
+    "Northwind client",
+  )
+  .width;
   for (name, account) in [
     ("claude-opus-5-6-20260915", "Northwind client"),
     (long, "Northwind client"),
@@ -788,7 +825,11 @@ fn agent_menu_keeps_the_account_of_a_model_on_its_line() {
     }
     let named = screen.painted().into_iter().find(|quad| (quad.x - 32.0).abs() < 0.5);
     assert!(named.unwrap().width > 30.0, "one sees which model it is");
-    screen.picture(&format!("agent-menu-model-on-one-line-{}-{}", name.len(), account.len()));
+    screen.picture(&format!(
+      "agent-menu-model-on-one-line-{}-{}",
+      name.len(),
+      account.len()
+    ));
   }
 }
 
@@ -828,7 +869,7 @@ impl Component for Named {
       .separator()
       .lines(MODELS.map(|name| item(name).id(name)))
       .separator()
-      .item(typed_effort(ctx, &self.typing, None, |_| {}));
+      .item(typed_effort(ctx, &self.typing, None, AfterEnter::MenuStays, |_| {}));
     above_the_box(ctx, &self.handle, menu)
   }
 }

@@ -260,20 +260,21 @@ impl Known {
   }
 
   pub fn limit(&self, account: &str, model: Option<&str>) -> Option<AtLimit> {
+    let is_over = |until: u64| until <= self.0.clock.by_the_minute();
+    let is_met = |limit: &Limit| {
+      let Some(of) = &limit.model else { return true };
+      let Some(model) = model else { return false };
+      let is_of = |name: &str| name.to_lowercase().contains(&of.to_lowercase());
+      let is_listed_so = |listed: Model| is_of(&listed.name) || listed.limited_as.as_ref() == Some(of);
+      limit.ran_as.iter().any(|ran| ran == model)
+        || is_of(model)
+        || self.listed(account, model).is_some_and(is_listed_so)
+    };
     let limits = self.0.limits.get();
     let own = limits.iter().filter(|limit| limit.account == account);
-    let is_this = |of: &str| {
-      let name = model.and_then(|model| self.listed_name(account, model));
-      let of = of.to_lowercase();
-      [model.map(str::to_owned), name]
-        .into_iter()
-        .flatten()
-        .any(|name| name.to_lowercase().contains(&of))
-    };
-    let is_over = |until: u64| until <= self.0.clock.by_the_minute();
     let at_limit = own
       .filter(|limit| !limit.until.is_some_and(is_over))
-      .filter(|limit| limit.model.as_deref().is_none_or(is_this))
+      .filter(|limit| is_met(limit))
       // The whole account counts more than one of its models.
       .min_by_key(|limit| limit.model.is_some())?;
     Some(AtLimit {
@@ -316,7 +317,10 @@ impl Known {
     let settings = self.0.settings.get();
     let own = settings.account(account);
     match model.or_else(|| own?.model.as_deref()) {
-      Some(model) => Some(self.listed_name(account, model).unwrap_or_else(|| model.to_owned())),
+      Some(model) => {
+        let listed = self.listed(account, model);
+        Some(listed.map_or_else(|| model.to_owned(), |listed| listed.name))
+      }
       None => match self.models(account).get() {
         // The first one is the default.
         Said::Is(models) => models.first().map(|model| model.name.clone()),
@@ -326,16 +330,13 @@ impl Known {
   }
 
   /// What an account does not say, such as one that is signed out, another one of its agent may know.
-  fn listed_name(&self, account: &str, model: &str) -> Option<String> {
-    let named = |models: &[Model]| {
-      let listed = models.iter().find(|listed| listed.id == model)?;
-      Some(listed.name.clone())
-    };
+  fn listed(&self, account: &str, model: &str) -> Option<Model> {
+    let listed = |models: &[Model]| models.iter().find(|listed| listed.id == model).cloned();
     match self.models(account).get() {
       Said::Asking => return None,
       Said::Is(models) => {
-        if let Some(name) = named(&models) {
-          return Some(name);
+        if let Some(listed) = listed(&models) {
+          return Some(listed);
         }
       }
       Said::Refused(_) => {}
@@ -346,7 +347,7 @@ impl Known {
     others
       .filter(|other| other.agent.name() == agent)
       .find_map(|other| match self.models(&other.id).get() {
-        Said::Is(models) => named(&models),
+        Said::Is(models) => listed(&models),
         Said::Asking | Said::Refused(_) => None,
       })
   }
@@ -537,6 +538,7 @@ pub struct OpenParts {
   pub refused: Signal<Option<NotDone>>,
 
   known: Weak<Inner>,
+  kept_open: Arc<()>,
   keeping: Mutex<chats::Keeping>,
   own: Mutex<HashMap<(TypeId, Key), Box<dyn Any + Send + Sync>>>,
 }
@@ -633,6 +635,7 @@ impl OpenChat {
       sending: Signal::new(false),
       refused: Signal::new(None),
       known,
+      kept_open: Arc::default(),
       keeping: Mutex::default(),
       own: Mutex::default(),
     }))
@@ -669,8 +672,23 @@ impl OpenChat {
     chats::send(self);
   }
 
+  /// Before `send`, if the message cannot go at once: what counts is the page on which it was sent, and not where the person
+  /// is by the time it goes.
+  pub fn waits(&self) {
+    chats::waits(self);
+  }
+
+  pub fn waits_no_more(&self) {
+    chats::waits_no_more(self);
+  }
+
   pub fn stop(&self) {
     chats::stop(self);
+  }
+
+  #[must_use]
+  pub fn keep_open(&self) -> Arc<()> {
+    self.kept_open.clone()
   }
 
   pub fn try_again(&self) {
