@@ -65,6 +65,16 @@ impl Catalogue {
     Ok(entry)
   }
 
+  /// The list says nothing of size or price, so it goes by the names that the small ones have had so far. The newest of them
+  /// comes first.
+  pub fn smallest(&self, with_key: bool) -> Option<&Entry> {
+    const SMALL: [&str; 3] = ["luna", "mini", "nano"];
+    let is_small = |entry: &&Entry| entry.model.id.split('-').any(|part| SMALL.contains(&part));
+    let usable = self.usable(with_key).into_iter();
+    let smallest = usable.filter(|entry| entry.listed).find(is_small);
+    smallest.or_else(|| self.default(with_key))
+  }
+
   fn default(&self, with_key: bool) -> Option<&Entry> {
     let usable = self.usable(with_key);
     let shown = usable.iter().find(|entry| entry.listed);

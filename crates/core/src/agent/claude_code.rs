@@ -16,6 +16,7 @@ use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tempfile::TempDir;
 
+use super::search::{Found, Query, SearchError};
 use super::{
   Agent, AgentError, Browser, Endpoint, Model, Ran, Standing, Steps, ToolAccess, Turn, Turns, UsedUpModel, served,
 };
@@ -30,6 +31,7 @@ mod coming;
 mod found;
 mod models;
 mod names;
+mod search;
 mod sign_in;
 
 const TOKEN: &str = "HARNESS_TOKEN";
@@ -146,28 +148,19 @@ impl ClaudeCode {
     let told = [names, self.folders(&turn.workspace), turn.instructions];
     write(&instructions, &told.join("\n\n")).await?;
     tokio::fs::create_dir_all(&self.empty).await.map_err(unwritten)?;
-    let mut launch = self
+    let launch = self
       .program(Some(&self.empty))?
       .args(["-p", "--output-format", "stream-json", "--verbose"])
       .args(["--tools", "", "--strict-mcp-config", "--mcp-config"])
       .arg(servers)
       .args(["--setting-sources", "", "--allowedTools"])
       // The name of the server alone allows all of its tools.
-      .arg(ToolAccess::IN_FRONT.trim_end_matches("__"))
-      // By itself it would run a prompt that begins with `/`, read a file that the prompt names as `@file`, and tell
-      // the model its memory of the project and what `git status` says.
-      .arg("--disable-slash-commands")
-      .env("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1")
-      .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
-      .env("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS", "1")
-      // A folder above ours can belong to a repository. Here is nothing, so `git` does not find that one.
-      .env("GIT_DIR", folder.join("no-repository"))
+      .arg(ToolAccess::IN_FRONT.trim_end_matches("__"));
+    let mut launch = with_nothing_of_its_own(launch, folder)
       // As plain text it could have no pictures and would end at 10 MB.
       .args(["--input-format", "stream-json"])
       .input(format!("{}\n", message(&turn.prompt, &turn.images)))
       .arg("--include-partial-messages")
-      // It leaves a copy of each picture there.
-      .env("CLAUDE_CODE_TMPDIR", folder)
       // Without this a conversation keeps the instructions of its first turn, whatever a later one brings.
       .args(["--system-prompt-snapshot", "off"])
       // Without this its first line comes before the conversation is on disk, and a turn that is stopped then is lost.
@@ -265,6 +258,10 @@ impl Agent for ClaudeCode {
     Box::pin(self.login())
   }
 
+  fn search<'a>(&'a self, query: &'a Query) -> BoxFuture<'a, Result<Found, SearchError>> {
+    Box::pin(self.search_the_web(query))
+  }
+
   fn tool_name(&self, tool: &str) -> String {
     names::whole(tool)
   }
@@ -273,6 +270,20 @@ impl Agent for ClaudeCode {
   fn keeps_what_was_cut_off(&self) -> bool {
     false
   }
+}
+
+/// By itself it would run a prompt that begins with `/`, read a file that the prompt names as `@file`, and tell the model its
+/// memory of the project and what `git status` says.
+fn with_nothing_of_its_own(launch: Launch, folder: &Path) -> Launch {
+  launch
+    .arg("--disable-slash-commands")
+    .env("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1")
+    .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
+    .env("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS", "1")
+    // A folder above ours can belong to a repository. Here is nothing, so `git` does not find that one.
+    .env("GIT_DIR", folder.join("no-repository"))
+    // It leaves a copy of each picture there.
+    .env("CLAUDE_CODE_TMPDIR", folder)
 }
 
 fn unwritten(error: io::Error) -> AgentError {
