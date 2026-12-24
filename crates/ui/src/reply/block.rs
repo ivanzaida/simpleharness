@@ -2,47 +2,47 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::theme::BorderSize;
-use lurq::components::{Column, MarkdownCode, Row, Text};
+use lurq::components::{Column, MarkdownCode, Row};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
-use lurq::node::dimension::Dimension;
 use lurq::ui::{CodeBlock, CodeBlockPart, CodeBlockView, Length};
 
 use super::written::Code;
-use crate::code::{Built, Coloured, Colours, Language, Run, painted, pieces, without_written_out};
+use crate::code::{ALL, Built, Coloured, Colours, Language, Run, Stands, painted, pieces, without_written_out};
 use crate::copy::copy;
-use crate::theme::{Radius, Shade, Space, Type, height};
-
-const ALL: Dimension = Dimension::Pct(100.0);
+use crate::rows::cut;
+use crate::theme::{Shade, Space, Type, height};
 
 const BUTTON_EDGE_TO_SYMBOL: f32 = (height::PANE_BUTTON - 14.0) / 2.0;
 
-pub(crate) fn boxed(heading: &str, copy: Option<Element>, body: Vec<Element>) -> Column {
-  let heading = Row::new()
+/// Not as high as its button, for the design has only the symbol there.
+pub(crate) fn heading(says: &str, copy: Option<Element>, beside: Space) -> Row {
+  Row::new()
     .width(ALL)
-    .height(height::PANE_BUTTON)
-    .padding_left(Space::Md)
-    .padding_right(Space::Md.px() - BUTTON_EDGE_TO_SYMBOL)
+    .height(Space::Sm.px() + Type::Caption.line() + Space::Xs.px())
+    .overflow_visible()
+    .spacing(Space::Sm)
+    .padding_top(Space::Xs)
+    .padding_left(beside)
+    .padding_right(beside.px() - BUTTON_EDGE_TO_SYMBOL)
     .align_items(Alignment::Center)
     .justify(Justify::SpaceBetween)
-    .child(Element::component::<HeadingText>(Heading { text: heading.into() }))
-    .with_children(copy);
+    .child(cut(says, Type::Caption).color(Shade::Soft))
+    .with_children(copy)
+}
+
+pub(crate) fn boxed(says: &str, copy: Option<Element>, body: Vec<Element>) -> Column {
   let body = Column::new()
     .width(ALL)
     .padding_left(Space::Md)
     .padding_right(Space::Md)
     .align_items(Alignment::Start)
     .with_children(body);
-  Column::new()
-    .width(ALL)
-    .padding_top(Space::Xs)
+  Stands::InChat
+    .frame()
     .padding_bottom(Space::Sm)
-    .rounded(Radius::Lg)
-    .background(Shade::Frame)
-    .border_inside(BorderSize::Sm, Shade::Line)
-    .child(heading)
+    .child(heading(says, copy, Space::Md))
     .child(body)
 }
 
@@ -114,28 +114,6 @@ impl Component for BlockText {
       .align_items(Alignment::Start)
       .with_children(lines_in(text, coloured))
       .with_children(rest)
-  }
-}
-
-#[derive(Clone, PartialEq)]
-struct Heading {
-  text: Arc<str>,
-}
-
-struct HeadingText;
-
-/// A component of its own, for lurq makes all other texts of a document such that they are selected with it.
-impl Component for HeadingText {
-  type Props = Heading;
-
-  fn create(_: &mut Ctx) -> Self {
-    Self
-  }
-
-  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    Text::new(&ctx.props::<Heading>().text)
-      .variant(Type::Caption)
-      .color(Shade::Soft)
   }
 }
 

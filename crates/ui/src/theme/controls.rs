@@ -18,7 +18,7 @@ use lurq::ui::{
   TooltipPart, TooltipState,
 };
 
-use super::{NOT_NOW, Radius, Shade, Space, Type, has_symbol, icon};
+use super::{NOT_NOW, Radius, Shade, Space, Type, has_symbol, height, icon};
 use crate::controls::{CODE, MENU, ON, edge, edge_in_focus};
 
 const NOTHING: Color = Color::new(0, 0, 0, 0);
@@ -92,6 +92,9 @@ fn buttons(rules: Recipe) -> Recipe {
     )
     .state(ON, Root, |s| s.background(Shade::Raised).foreground(Shade::Text))
     .state(MENU, Root, |s| s.padding_x(Space::Md))
+    .when(Selector::new().size(ButtonSize::Xs).state(MENU), Root, |s| {
+      s.height(height::PANE_BUTTON)
+    })
     .state(MENU, Label, |s| s.typography(Type::Label))
     .state(MENU, Icon, |s| s.square(CHEVRON).foreground(Shade::Soft))
     .state(MENU, Spinner, |s| s.square(CHEVRON).foreground(Shade::Soft))

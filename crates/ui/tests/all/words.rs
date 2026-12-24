@@ -1,3 +1,4 @@
+use simpleharness_link::question::Who;
 use simpleharness_ui::screen::{self, time};
 use simpleharness_ui::{theme, words};
 
@@ -48,6 +49,18 @@ fn words_how_long_something_took() {
   ] {
     assert_eq!(words::took(time), said, "{time}");
   }
+}
+
+#[test]
+fn words_who_asks_for_whom() {
+  let who = |agent: &str, helper_of: Option<&str>| Who {
+    agent: agent.to_owned(),
+    helper_of: helper_of.map(str::to_owned),
+    helper: helper_of.map(|_| 1),
+  };
+  let helper = words::asked_by(&who("DeepSeek", Some("Claude Code")));
+  assert_eq!(helper.as_deref(), Some("DeepSeek, for Claude Code"));
+  assert_eq!(words::asked_by(&who("Claude Code", None)), None);
 }
 
 #[test]
@@ -118,6 +131,7 @@ fn words_numbers() {
     (1_000_000, "1M"),
     (1_249_999, "1.2M"),
     (12_300_000, "12M"),
+    (u64::MAX, "18446744073710M"),
   ] {
     assert_eq!(words::short(number), said, "{number}");
   }
@@ -129,6 +143,7 @@ fn words_numbers() {
     (3_200_000, "3.2 MB"),
     (999_600_000, "1 GB"),
     (2_500_000_000, "2.5 GB"),
+    (u64::MAX, "18446744074 GB"),
   ] {
     assert_eq!(words::size(bytes), said, "{bytes}");
   }
