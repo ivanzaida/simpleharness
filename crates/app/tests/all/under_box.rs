@@ -434,7 +434,6 @@ fn under_box_shows_the_servers_and_their_tools() {
     (menu.x + menu.width, menu.y + menu.height, menu.width),
     (row.x + row.width, row.y - 8.0, 284.0)
   );
-  screen.picture("servers-menu");
 
   screen.click("manage-servers");
   screen.settle();
