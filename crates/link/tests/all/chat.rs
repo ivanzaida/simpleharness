@@ -3,7 +3,7 @@ use simpleharness_link::approval::{Approval, Decision, Mode, Need, Offer};
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Begun, Changed, Entry, Listed, Next, Now, Outcome, Picture, Question, Reply, What};
 use simpleharness_link::question::{Choice, Picked, Who};
-use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, ToolCall};
+use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, ToolCall, take_back};
 
 fn entry(what: What) -> Entry {
   Entry {
@@ -84,6 +84,7 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
     What::Said("Fix it.".into()),
     What::Begun(begun.clone()),
     What::Step(Step::Text("I look at it.".into())),
+    What::Step(Step::TakenBack(13)),
     What::Step(Step::ToolCall(call)),
     What::Step(Step::Context(30_900)),
     What::Step(Step::Retry {
@@ -98,6 +99,7 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
       call: "1".into(),
     }),
     helped(HelperNews::Step(Step::Session("a-b".into()))),
+    helped(HelperNews::Step(Step::TakenBack(u64::MAX))),
     helped(HelperNews::Ended(Ended::Done)),
     What::Changed(Changed {
       call: "1".into(),
@@ -147,6 +149,28 @@ fn chat_entry_keeps_its_form() {
   }];
   let saved = serde_json::to_value(&said).unwrap();
   assert_eq!(saved["pictures"], json!([{"name": "ab12", "media_type": "image/png"}]));
+}
+
+#[test]
+fn chat_text_that_is_taken_back_goes_over_several_pieces() {
+  let left = |bytes: u64| {
+    let (mut texts, mut bytes) = (["One".to_owned(), "Zw\u{f6}".to_owned()], bytes);
+    texts.iter_mut().rev().for_each(|text| take_back(text, &mut bytes));
+    (texts.concat(), bytes)
+  };
+  let expected = [
+    (0, "OneZw\u{f6}", 0),
+    // Nobody sends half a letter. If somebody did, it would be gone whole.
+    (1, "OneZw", 0),
+    (2, "OneZw", 0),
+    (4, "One", 0),
+    (5, "On", 0),
+    (7, "", 0),
+    (u64::MAX, "", u64::MAX - 7),
+  ];
+  for (bytes, text, rest) in expected {
+    assert_eq!(left(bytes), (text.to_owned(), rest), "{bytes}");
+  }
 }
 
 #[test]
