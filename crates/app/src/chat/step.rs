@@ -23,7 +23,7 @@ use crate::chat::picture::small;
 use crate::chat::transcript::reading::Reading;
 use crate::desk::Desk;
 use crate::known::{Fold, OpenChat};
-use crate::place::Pane;
+use crate::place::{Pane, Side};
 use crate::story::{Line, Opens, Says, Step};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -34,12 +34,27 @@ pub struct StepLineProps {
   pub line: Arc<Line>,
 }
 
+/// A memo sees no props, so for another pane it is another one.
+#[derive(Default)]
+struct Shown(Mutex<Option<(Pane, Memo<bool>)>>);
+
+impl Shown {
+  fn get(&self, side: &Side, pane: &Pane) -> bool {
+    let mut own = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+    if own.as_ref().is_none_or(|(of, _)| of != pane) {
+      let (side, of) = (side.clone(), pane.clone());
+      *own = Some((pane.clone(), Memo::new(move || side.shows(&of))));
+    }
+    own.as_ref().is_some_and(|(_, is_shown)| is_shown.get())
+  }
+}
+
 pub struct StepLine {
   desk: Desk,
   line: Arc<Mutex<Arc<Line>>>,
   fold: Signal<Fold>,
-  /// Of the pane that the step opens now. A memo sees no props, so for another pane it is another one.
-  is_shown: Mutex<Option<(Pane, Memo<bool>)>>,
+  pane: Shown,
+  link: Shown,
   element: ElementRef,
   on_press: Arc<dyn Fn() + Send + Sync>,
   on_link: Arc<dyn Fn(usize) + Send + Sync>,
@@ -99,7 +114,8 @@ impl Component for StepLine {
       desk,
       line,
       fold,
-      is_shown: Mutex::default(),
+      pane: Shown::default(),
+      link: Shown::default(),
       element,
       on_press,
       on_link,
@@ -116,14 +132,14 @@ impl Component for StepLine {
     let is_open = is_open(self.fold.get(), said);
     let opens = match &said.opens {
       Opens::Nothing => drawn::Opens::Nothing,
-      Opens::Pane(pane) => match (pane, self.is_shown(pane)) {
+      Opens::Pane(pane) => match (pane, self.pane.get(&self.desk.side, pane)) {
         // The name of the file leads there.
         (Pane::File { .. }, false) => drawn::Opens::Nothing,
         (_, is_open) => drawn::Opens::Pane { is_open },
       },
       _ => drawn::Opens::Below { is_open },
     };
-    let link_in_pane = said.did.link().is_some_and(|pane| self.desk.side.shows(pane));
+    let link_in_pane = said.did.link().is_some_and(|pane| self.link.get(&self.desk.side, pane));
     let words = Words::of(ctx);
     let (did, about) = said.did.says(&words);
     let named = name(&about);
@@ -154,17 +170,6 @@ impl Component for StepLine {
       .ref_element(self.element.clone())
       .child(shown)
       .with_children(helper)
-  }
-}
-
-impl StepLine {
-  fn is_shown(&self, pane: &Pane) -> bool {
-    let mut own = self.is_shown.lock().unwrap_or_else(PoisonError::into_inner);
-    if own.as_ref().is_none_or(|(of, _)| of != pane) {
-      let (side, of) = (self.desk.side.clone(), pane.clone());
-      *own = Some((pane.clone(), Memo::new(move || side.shows(&of))));
-    }
-    own.as_ref().is_some_and(|(_, is_shown)| is_shown.get())
   }
 }
 
