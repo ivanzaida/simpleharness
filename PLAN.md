@@ -192,12 +192,15 @@ Each agent takes a message and returns one common stream of events: text, tool c
   and that you need not hear of the other. It reports the size of its model's context, for the Context card. Continues with
   `--resume`. Its words come as they are written, by `--include-partial-messages`, and then once more as a whole text, which is
   what counts. When a request breaks off in the middle, it asks its model again and says everything anew. The words from before
-  are then taken back by a step of their own, in the window as in the kept chat.
+  are then taken back by a step of their own, in the window as in the kept chat. A newer one can refuse to go on with a conversation
+  that another account has begun in the same folder. Then it begins one of its own and is told of the chat, as when it has lost it.
 - **Codex**: `codex exec --json` with `--strict-config`, `--ignore-user-config` and `--ignore-rules`. Its shell, sub-agents and
   other tools are off by `--disable`, its patch tool by our copy of its model list (`model_catalog_json`). A read-only sandbox
   is the second barrier; Codex would tell its model that nothing can be written, so that note is off too. It works in an empty
   folder of ours, because it follows a file `.git` of the project to wherever that leads. Our server is under
-  `mcp_servers.harness` with a `tool_timeout_sec` of one day. Continues with `codex exec resume`.
+  `mcp_servers.harness` with a `tool_timeout_sec` of one day. Continues with `codex exec resume`. Its own question for you is off by a
+  setting: it asks with our `ask_user`. It is told that nobody approves anything, which it took for granted before. Since 0.180.0
+  OpenAI's servers can change what it does while it runs; that is off too, for we look which of its tools are off before a turn.
 - **Own loop**: OpenAI-compatible chat completions with streaming. DeepSeek first; OpenRouter, Ollama and similar are
   then a base URL, a model name and a key. A turn ends after 200 requests, so that a model that never comes to an end does not
   spend money all night. It says so, and goes on if you write that it should.
