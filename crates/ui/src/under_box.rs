@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::Ctx;
+use lurq::app::ctx::{Ctx, Placement};
 use lurq::app::theme::IconSize;
 use lurq::components::Row;
 use lurq::core::{ElementRef, Signal};
@@ -9,14 +9,14 @@ use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{Justify, ShrinkLimit};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
-use lurq::ui::{ButtonPart, ButtonSize, Recipe};
+use lurq::ui::{ButtonPart, ButtonSize, MenuItem, Recipe};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::visible::written_out;
 
-use crate::controls::{icon_button, plain, tip};
+use crate::controls::{icon_button, plain, spinner, tip};
 use crate::i18n::Words;
-use crate::menu::Handle;
-use crate::rows::cut;
+use crate::menu::{Handle, Menu, WIDTH, item, menu};
+use crate::rows::{LEAST_OF_A_NAME, cut};
 use crate::signals::set;
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
 use crate::words;
@@ -25,6 +25,9 @@ const ALL: Dimension = Dimension::Pct(100.0);
 
 /// Two of it are what the narrowest row has for its names.
 const LEAST_OF_A_LONG_NAME: f32 = 116.0;
+
+const MODES: f32 = 372.0;
+const SERVERS: f32 = 284.0;
 
 /// The menus stand beside the row, with whoever shows it. What has none cannot be chosen, and has no arrow.
 #[derive(Clone, PartialEq)]
@@ -279,4 +282,63 @@ fn ink(shade: Shade, is_open: bool) -> Recipe {
   Recipe::new()
     .base(ButtonPart::Root, |root| root.foreground(at_rest))
     .hovered(ButtonPart::Root, |root| root.foreground(pointed_at))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opens {
+  Above,
+  Below,
+}
+
+pub fn project_menu(handle: &Handle, opens: Opens) -> Menu {
+  at_the_start(menu(handle).width(WIDTH).grows(), opens)
+}
+
+pub fn mode_menu(handle: &Handle, opens: Opens) -> Menu {
+  at_the_start(menu(handle).width(MODES), opens)
+}
+
+pub fn servers_menu(handle: &Handle, opens: Opens) -> Menu {
+  let placement = match opens {
+    Opens::Above => Placement::TopEnd,
+    Opens::Below => Placement::BottomEnd,
+  };
+  menu(handle)
+    .width(SERVERS)
+    .placement(placement)
+    .offset(Space::Sm.px(), Space::Sm.px())
+}
+
+fn at_the_start(menu: Menu, opens: Opens) -> Menu {
+  let placement = match opens {
+    Opens::Above => Placement::TopStart,
+    Opens::Below => Placement::BottomStart,
+  };
+  menu.placement(placement).offset(Space::Sm.px(), Space::Xs.px())
+}
+
+/// A drive stands in no folder.
+pub fn project(name: &str, folder: &str) -> MenuItem {
+  let project = item(&written_out(name)).icon("folder");
+  if folder.is_empty() {
+    return project;
+  }
+  let folder = cut(&format!("· {}", written_out(folder)), Type::Label).color(Shade::Soft);
+  // It gives way before the name, which a line of a menu cuts in the order 0.
+  let folder = Row::new()
+    .min_width(0.0)
+    .flex_shrink(1.0)
+    .shrink_order(-1)
+    .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_NAME))
+    .shrink_then(1, ShrinkLimit::MinSize)
+    .child(folder);
+  project.content(folder)
+}
+
+pub fn ring() -> Row {
+  Row::new()
+    .size(Space::Lg.px(), Space::Lg.px())
+    .align_items(Alignment::Center)
+    .justify(Justify::Center)
+    .child(spinner())
 }
