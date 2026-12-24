@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
 
-use crate::agent::{Limit, Model, Standing};
+use crate::agent::{AccountUsage, Limit, Model, Standing};
 use crate::approval::{FileChange, Mode};
 use crate::changes::Edited;
 use crate::chat::{ChatId, Listed, Message, Next, Reply as Answer};
@@ -28,13 +28,20 @@ impl Talk for Messages {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ask {
-  /// Settings, servers, limits and chats come once as they are now, and [`News::Chats`] last: then nothing is missing.
+  /// Settings, servers, limits, usage and chats come once as they are now, and [`News::Chats`] last: then nothing is
+  /// missing.
   Follow,
 
   Change(Change),
   Standing(String),
   /// The default comes first.
   Models(String),
+  /// Answered at once. What the account says comes to all windows, as [`News::Usage`].
+  Usage {
+    account: String,
+    /// Otherwise an answer of the last minutes will do. The same account is not asked twice within 20 seconds.
+    again: bool,
+  },
   /// Answered only once the person is signed in. The end of this window or a newer sign-in to the account ends it.
   SignIn(String),
   CancelSignIn(String),
@@ -92,10 +99,26 @@ pub enum Ask {
     message: Message,
     with: With,
   },
+  /// Not a field of [`Ask::Say`]: a runner that does not know it would pass over it and only add the message.
+  SayInstead {
+    chat: ChatId,
+    of: u64,
+    message: Message,
+    with: With,
+  },
   /// Refused if there is no message, or if the last one has its answer.
   TryAgain {
     chat: ChatId,
     with: With,
+  },
+  /// Refused while something works in the chat, but a command in the background goes on.
+  GoBack {
+    chat: ChatId,
+    before: u64,
+  },
+  BeginFrom {
+    chat: ChatId,
+    until: Until,
   },
   /// Counts from the next call of a tool on.
   Mode {
@@ -135,6 +158,14 @@ pub enum Ask {
   StopAll,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Until {
+  BeforeMessage(u64),
+  /// Any number in the reply will do. Refused while the reply goes on.
+  ThroughReply(u64),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct With {
   pub account: String,
@@ -154,6 +185,11 @@ pub enum Reply {
   Standing(Standing),
   Models(Vec<Model>),
   Begun(ChatId),
+  WentBack(Message),
+  BegunFrom {
+    chat: Listed,
+    left_out: Option<Message>,
+  },
   /// The number of the last entry at this moment, 0 if there is none: with it the window has all that was there.
   Opened(u64),
   /// `None` if the command is no longer in the list.
@@ -181,6 +217,8 @@ pub enum News {
   /// Like the limits and the tasks, all of them whenever one has changed.
   Servers(Vec<ServerStatus>),
   Limits(Vec<Limit>),
+  /// In the order of the settings, without the accounts that nobody has asked yet. All of them whenever one has changed.
+  Usage(Vec<AccountUsage>),
   /// Comes once, after [`Ask::Follow`].
   Chats(Vec<Shown>),
   Chat(Shown),

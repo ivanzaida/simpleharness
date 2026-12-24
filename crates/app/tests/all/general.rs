@@ -1,14 +1,29 @@
+use std::sync::Arc;
+
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseButton;
+use lurq::components::{Column, Stack};
+use lurq::core::Signal;
+use lurq::node::Element;
+use simpleharness::desk::Desk;
+use simpleharness::frame::Frame;
 use simpleharness::place::{Dialog, Page, Place};
 use simpleharness_link::approval::Mode;
-use simpleharness_link::messages::Ask;
+use simpleharness_link::messages::{Ask, Refusal};
 use simpleharness_link::project::{Folder, FolderKind};
 use simpleharness_link::settings::{Account, AgentKind, Change, Project, Theme};
+use simpleharness_link::told;
+use simpleharness_link::turn::FailureKind;
 use simpleharness_ui::presses::DOUBLE;
 
-use crate::support::scene::{CLAUDE, CODEX, CSV, FERRY_TIMES, PHOTO_SORTER};
-use crate::support::screen::Screen;
+use crate::agents::{fails, not_installed, signed_out, stands};
+use crate::support::scene::{
+  CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, NORTHWIND, OLLAMA, OPENROUTER, PERSONAL, PHOTO_SORTER,
+};
+use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::{Reach, Stage};
+use crate::support::world::World;
 
 const DATA: &str = r"E:\code\ferry-data";
 const BY_HAND: &str = r"E:\shared\customers\northwind-ferries\timetables\winter-2026\checked-by-hand";
@@ -43,6 +58,11 @@ fn says(screen: &Screen, id: &str) -> String {
   text.trim().to_owned()
 }
 
+fn all_work(world: &mut World) {
+  world.standings.retain(|_, standing| standing.is_ok());
+  world.models.retain(|_, models| models.is_ok());
+}
+
 fn picks(screen: &mut Screen, menu: &str, line: &str) {
   screen.click(menu);
   screen.settle();
@@ -75,6 +95,7 @@ fn general_sidebar_leads_to_each_page_and_back_to_the_chat() {
   let photos = format!("settings-{PHOTO_SORTER}");
   let pages = [
     ("settings-agents", Page::Agents),
+    ("settings-usage", Page::Usage),
     ("settings-servers", Page::Servers),
     (&*photos, of(PHOTO_SORTER)),
     ("settings-general", Page::General),
@@ -90,7 +111,7 @@ fn general_sidebar_leads_to_each_page_and_back_to_the_chat() {
 
   screen.desk.places.back();
   screen.settle();
-  assert!(screen.is_there("remove-from-list"));
+  assert_eq!(screen.label("remove-from-list"), "Remove photo-sorter");
   assert!(is_marked(&mut screen, &photos));
   screen.desk.places.forward();
   screen.settle();
@@ -408,6 +429,7 @@ fn general_project_says_what_same_as_general_is_now() {
 #[test]
 fn general_menu_has_every_account_of_every_agent() {
   let stage = Stage::drawn();
+  stage.change(all_work);
   for settings in [Page::General, of(PHOTO_SORTER)] {
     let mut screen = page(&stage, settings.clone());
     screen.click("start-with");
@@ -437,7 +459,9 @@ fn general_trusted_folder_goes_at_once() {
   let stage = Stage::drawn();
   let mut screen = page(&stage, of(FERRY_TIMES));
   let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
-  screen.click(&format!("remove-folder-{DATA}"));
+  let cross = format!("remove-folder-{DATA}");
+  assert_eq!(screen.label(&cross), format!("Remove {DATA}"));
+  screen.click(&cross);
   screen.settle();
   assert!(!screen.shows(DATA) && screen.shows(BY_HAND));
   assert_eq!(screen.focus(), Some(format!("remove-folder-{BY_HAND}")));
@@ -518,6 +542,7 @@ fn general_mode_is_chosen_by_a_press_and_not_by_an_arrow_key() {
 #[test]
 fn general_menu_of_the_accounts_opens_on_the_chosen_one() {
   let stage = Stage::drawn();
+  stage.change(all_work);
   let last = stage.world(|world| world.settings.accounts.last().unwrap().clone());
   stage.change(|world| world.settings.general.start_with = Some(last.id.clone()));
   let mut screen = page(&stage, Page::General);
@@ -529,6 +554,84 @@ fn general_menu_of_the_accounts_opens_on_the_chosen_one() {
     let line = format!("start-with-{}", account.id);
     let heard = ["a11y_name", "a11y_description"].map(|of| screen.said(&line, of).unwrap());
     assert_eq!(heard, [account.agent.name(), &*account.name]);
+  }
+}
+
+#[test]
+fn general_menu_of_the_accounts_says_which_cannot_work_now() {
+  let stage = Stage::drawn();
+  let key_refused = || fails(FailureKind::KeyRefused, "The key is not accepted.");
+  stage.change(|world| {
+    stands(world, PERSONAL, Err(signed_out()));
+    stands(world, NORTHWIND, Err(not_installed()));
+    stands(world, DEEPSEEK, Err(key_refused()));
+    stands(world, OLLAMA, Err(key_refused()));
+    stands(world, OPENROUTER, Err(fails(FailureKind::Other, "It is not reached.")));
+    assert!(world.settings.account(OLLAMA).unwrap().key.is_none());
+  });
+  for settings in [Page::General, of(FERRY_TIMES)] {
+    let mut screen = page(&stage, settings.clone());
+    screen.click("start-with");
+    screen.awaits("Not installed");
+    screen.settle();
+    for (account, name, says) in [
+      (PERSONAL, "Claude Code, Personal", "Signed out"),
+      (NORTHWIND, "Codex, Northwind client", "Not installed"),
+      (DEEPSEEK, "DeepSeek, Main", "Key refused"),
+      (OLLAMA, "Ollama in the studio, Main", "No key"),
+      (CLAUDE, "Claude Code", "Work"),
+      (OPENROUTER, "OpenRouter", "Main"),
+    ] {
+      let line = format!("start-with-{account}");
+      let heard = ["a11y_name", "a11y_description"].map(|of| screen.said(&line, of).unwrap());
+      assert_eq!(heard, [name, says]);
+    }
+    let name = match settings {
+      Page::General => "settings-general-start-with-troubles",
+      _ => "settings-project-start-with-troubles",
+    };
+    screen.picture(name);
+    screen.click(&format!("start-with-{PERSONAL}"));
+    screen.settle();
+    assert_eq!(says(&screen, "start-with"), "Claude Code, Personal");
+  }
+  let settings = stage.world(|world| world.settings.clone());
+  assert_eq!(settings.general.start_with.as_deref(), Some(PERSONAL));
+  let project = settings.project(FERRY_TIMES).unwrap();
+  assert_eq!(project.start_with.as_deref(), Some(PERSONAL));
+}
+
+#[test]
+fn general_menu_of_the_accounts_looks_again_for_what_was_not_installed() {
+  for settings in [Page::General, of(FERRY_TIMES)] {
+    let stage = Stage::drawn();
+    stage.change(|world| {
+      all_work(world);
+      stands(world, CODEX, Err(not_installed()));
+    });
+    let mut screen = page(&stage, settings);
+    let line = format!("start-with-{CODEX}");
+    screen.click("start-with");
+    screen.awaits("Not installed");
+    screen.settle();
+    assert_eq!(screen.said(&line, "a11y_description").as_deref(), Some("Not installed"));
+    screen.key("Esc");
+    screen.settle();
+    assert!(!screen.is_there(&line));
+
+    stage.change(all_work);
+    stage.forget_asked();
+    screen.click("start-with");
+    screen.until("it was found", |screen| {
+      screen.said(&line, "a11y_description").as_deref() == Some("Work")
+    });
+    screen.settle();
+    assert!(!screen.shows("Not installed"));
+    let looked_for = stage.asked(|ask| match ask {
+      Ask::Standing(account) => Some(account.clone()),
+      _ => None,
+    });
+    assert_eq!(looked_for, [CODEX], "the others work");
   }
 }
 
@@ -554,6 +657,20 @@ fn general_trusted_folder_is_there_once_it_was_picked() {
   assert!(screen.text("trusted-folders").contains(HARBOUR) && screen.shows(why));
   assert_eq!(trusted().len(), 3);
 
+  stage.change(|world| {
+    let as_on_disk = Folder {
+      path: HARBOUR.to_owned(),
+      kind: FolderKind::Ordinary,
+    };
+    world.folders.insert(HARBOUR.to_lowercase(), Ok(as_on_disk));
+  });
+  stage.forget_asked();
+  let once_more = r"E:\code\harbour-map is trusted already.";
+  picks(&mut screen, &HARBOUR.to_lowercase());
+  assert!(screen.shows(once_more) && !screen.shows(why));
+  assert!(asked(&stage).is_empty());
+  screen.picture("settings-project-trusted-already");
+
   let drive = Folder {
     path: r"F:\".to_owned(),
     kind: FolderKind::Drive,
@@ -565,8 +682,60 @@ fn general_trusted_folder_is_there_once_it_was_picked() {
     panic!("nobody asks before a whole drive is trusted")
   };
   assert_eq!(trusted_by.as_deref(), Some(FERRY_TIMES));
-  assert!(!screen.shows(why));
+  assert!(!screen.shows(once_more));
   assert_eq!(trusted().len(), 3);
+
+  stage.picks(HARBOUR);
+  screen.click("folder-another");
+  screen.settle();
+  assert!(screen.is_there("folder-question") && screen.shows(once_more));
+}
+
+#[test]
+fn general_page_of_a_project_says_that_its_folder_is_gone_until_it_is_back() {
+  let stage = Stage::drawn();
+  let gone = Refusal {
+    kind: FailureKind::Other,
+    told: told!("project.folder_gone", folder = FERRY_TIMES),
+  };
+  let says = gone.told.to_string().replace('`', "");
+  let is_look = |ask: &Ask| matches!(ask, Ask::Surroundings(project) if project == FERRY_TIMES);
+  stage.answers(move |ask| is_look(ask).then(|| Err(gone.clone())));
+  let mut screen = page(&stage, of(FERRY_TIMES));
+  screen.awaits(&says);
+  screen.settle();
+  assert!(screen.shows(DATA) && screen.shows(BY_HAND));
+  assert_eq!(screen.sticks_out_of("settings-page"), [""; 0]);
+  screen.picture("settings-project-folder-gone");
+  screen.click(&format!("remove-folder-{DATA}"));
+  screen.until("the runner has it", |_| {
+    stage.world(|world| world.settings.project(FERRY_TIMES).unwrap().trusted == [BY_HAND])
+  });
+  screen.settle();
+  assert!(!screen.shows(DATA) && screen.shows(&says));
+
+  screen.click("remove-from-list");
+  screen.settle();
+  screen.key("Esc");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("remove-from-list"));
+  let in_front = screen.desk.places.in_front().clone();
+  in_front.set(false);
+  let held = stage.holds(is_look);
+  in_front.set(true);
+  screen.settle();
+  assert!(screen.shows(&says), "it stays until there is an answer");
+  held.go();
+  stage.obeys();
+  in_front.set(false);
+  in_front.set(true);
+  screen.until("it is back", |screen| !screen.shows(&says));
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("remove-from-list"));
+
+  screen.desk.places.go(Place::Settings(of(PHOTO_SORTER)));
+  screen.settle();
+  assert!(!screen.shows("no longer there"));
 }
 
 #[test]
@@ -593,7 +762,7 @@ fn general_page_of_a_project_that_is_gone_says_so() {
 fn general_pages_stand_in_the_middle_and_scroll() {
   let stage = Stage::drawn();
   let mut screen = page(&stage, of(FERRY_TIMES));
-  for settings in [of(FERRY_TIMES), Page::General, Page::Agents, Page::Servers] {
+  for settings in [of(FERRY_TIMES), Page::General, Page::Agents, Page::Usage, Page::Servers] {
     screen.desk.places.go(Place::Settings(settings));
     screen.settle();
     let (panel, column) = (screen.bounds("page"), screen.bounds("settings-page"));
@@ -630,7 +799,7 @@ fn general_pages_scroll_with_the_wheel_held_down() {
   let stage = Stage::drawn();
   let mut screen = page(&stage, of(FERRY_TIMES));
   screen.resize(900, 300);
-  for settings in [of(FERRY_TIMES), Page::General, Page::Agents, Page::Servers] {
+  for settings in [of(FERRY_TIMES), Page::General, Page::Agents, Page::Usage, Page::Servers] {
     screen.desk.places.go(Place::Settings(settings.clone()));
     screen.settle();
     let (panel, top) = (screen.bounds("page"), screen.bounds("settings-page").y);
@@ -704,6 +873,151 @@ fn general_is_dimmed_without_a_runner() {
   screen.settle();
   picks(&mut screen, "mode", "mode-read");
   assert_eq!(says(&screen, "mode"), "Workspace read");
+}
+
+fn tabs_to(screen: &mut Screen, id: &str) {
+  for _ in 0..100 {
+    screen.key("Tab");
+    if screen.focus().as_deref() == Some(id) {
+      return;
+    }
+  }
+  panic!("Tab does not come to {id}");
+}
+
+#[test]
+fn general_page_that_is_opened_has_the_focus_in_the_sidebar() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.settle();
+  let has_focus = |screen: &mut Screen, id: &str| {
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some(id));
+  };
+  screen.key("Ctrl+,");
+  has_focus(&mut screen, "settings-general");
+  screen.key("Alt+Left");
+  has_focus(&mut screen, "message-text");
+  screen.key("Alt+Right");
+  has_focus(&mut screen, "settings-general");
+  screen.key("Shift+Tab");
+  screen.key("Enter");
+  has_focus(&mut screen, "message-text");
+
+  tabs_to(&mut screen, "sidebar-settings");
+  screen.key("Enter");
+  has_focus(&mut screen, "settings-general");
+  screen.key("Alt+Left");
+  has_focus(&mut screen, "message-text");
+
+  tabs_to(&mut screen, &format!("project-{PHOTO_SORTER}-more"));
+  screen.key("Enter");
+  screen.settle();
+  screen.key("Down");
+  screen.key("Enter");
+  has_focus(&mut screen, &format!("settings-{PHOTO_SORTER}"));
+}
+
+#[test]
+fn general_page_keeps_the_focus_where_no_step_is_taken() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.key("Ctrl+,");
+  screen.settle();
+  let stays = |screen: &mut Screen, key: &str, id: &str| {
+    screen.key(key);
+    screen.settle();
+    assert_eq!(now(screen), Place::Settings(Page::General), "{key}");
+    assert_eq!(screen.focus().as_deref(), Some(id), "{key}");
+  };
+  tabs_to(&mut screen, "start-with");
+  stays(&mut screen, "Alt+Right", "start-with");
+
+  tabs_to(&mut screen, "settings-back");
+  goes(&stage, &mut screen);
+  stays(&mut screen, "Alt+Left", "settings-back");
+}
+
+#[test]
+fn general_page_after_that_of_a_removed_project_has_the_focus_in_the_sidebar() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, Page::Agents);
+  screen.desk.places.go(Place::Settings(of(PHOTO_SORTER)));
+  screen.settle();
+  tabs_to(&mut screen, "remove-from-list");
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("remove"));
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(now(&screen), Place::Settings(Page::Agents));
+  assert_eq!(screen.focus().as_deref(), Some("settings-agents"));
+}
+
+#[derive(Clone)]
+struct Act {
+  begins: Signal<bool>,
+  does: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl PartialEq for Act {
+  fn eq(&self, other: &Self) -> bool {
+    self.begins.id() == other.begins.id()
+  }
+}
+
+struct ActsWhileDrawn;
+
+impl Component for ActsWhileDrawn {
+  type Props = Act;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Act { begins, does } = ctx.props::<Act>().clone();
+    if begins.get() {
+      does();
+    }
+    Column::new()
+  }
+}
+
+#[test]
+fn general_page_has_the_focus_in_the_sidebar_when_it_changes_while_the_window_is_drawn() {
+  let stage = Stage::drawn();
+  let begins = Signal::new(false);
+  let draws = {
+    let begins = begins.clone();
+    move |ctx: &mut Ctx| {
+      let desk = Desk::of(ctx);
+      let does = {
+        let places = desk.places.clone();
+        Arc::new(move || places.forget(|place| *place == Place::Settings(of(PHOTO_SORTER))))
+      };
+      let act = Act {
+        begins: begins.clone(),
+        does,
+      };
+      Stack::new()
+        .child(Element::component::<Frame>(desk))
+        .child(Element::component::<ActsWhileDrawn>(act))
+        .into()
+    }
+  };
+  let mut screen = Screen::of(&stage, SIZE, draws);
+  for page in [Page::Agents, of(PHOTO_SORTER)] {
+    screen.desk.places.go(Place::Settings(page));
+    screen.settle();
+  }
+  tabs_to(&mut screen, "remove-from-list");
+  begins.set(true);
+  screen.settle();
+  assert_eq!(now(&screen), Place::Settings(Page::Agents));
+  assert_eq!(screen.focus().as_deref(), Some("settings-agents"));
 }
 
 #[test]

@@ -9,12 +9,12 @@ use lurq::core::{ElementRef, Ref, Signal};
 use lurq::layout::{Alignment, StackAlignment};
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element, Style};
-use lurq::ui::ButtonSize;
+use lurq::ui::{Button, ButtonSize, Styled};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::tools::{BUILT_IN, BuiltIn};
 use simpleharness_link::visible::written_out;
 
-use crate::accounts::{Becomes, NAMES_BEGIN, Said, lined, refusal};
+use crate::accounts::{NAMES_BEGIN, Said, lined, refusal};
 use crate::code::Stands;
 use crate::controls::{focus, quiet, switch, symbol};
 use crate::i18n::Words;
@@ -48,15 +48,15 @@ pub enum Press {
 }
 
 impl Press {
-  fn names(self) -> (&'static str, &'static str) {
+  fn names(self) -> (&'static str, &'static str, &'static str) {
     match self {
-      Self::Switch(_) => ("switch", "servers.on"),
-      Self::SignIn => ("sign-in", "common.sign_in"),
-      Self::Cancel => ("cancel", "common.cancel"),
-      Self::Reconnect => ("reconnect", "common.reconnect"),
-      Self::SignOut => ("sign-out", "servers.sign_out"),
-      Self::Edit => ("edit", "common.edit"),
-      Self::Remove => ("remove", "common.remove"),
+      Self::Switch(_) => ("switch", "servers.on", "servers.on"),
+      Self::SignIn => ("sign-in", "common.sign_in", "common.of.sign_in"),
+      Self::Cancel => ("cancel", "common.cancel", "common.of.cancel"),
+      Self::Reconnect => ("reconnect", "common.reconnect", "common.of.reconnect"),
+      Self::SignOut => ("sign-out", "servers.sign_out", "common.of.sign_out"),
+      Self::Edit => ("edit", "common.edit", "common.of.edit"),
+      Self::Remove => ("remove", "common.remove", "common.of.remove"),
     }
   }
 }
@@ -107,25 +107,54 @@ impl From<ServerRow> for Element {
   }
 }
 
-impl ServerRow {
-  fn button(&self, words: &Words, presses: &Presses, press: Press) -> Element {
-    let ((name, label), on_press) = (press.names(), self.on_press.clone());
-    let id = format!("{name}-{}", self.id);
-    let button = quiet(&words.t(label))
-      .size(ButtonSize::Sm)
-      .id(&*id)
-      .loading(self.busy == Some(press))
-      .on_click(presses.once(&id, move || on_press(press)));
-    match press {
-      Press::Remove => button.ref_element(self.removes.clone()).into(),
-      _ => button.into(),
+/// "Reconnect" stands in the row or below it, and is one button to whoever has pressed it.
+struct Buttons {
+  all: [(Press, ElementRef); 4],
+  awaited: Ref<Option<Press>>,
+}
+
+impl Buttons {
+  fn new() -> Self {
+    let all = [Press::SignIn, Press::Cancel, Press::Reconnect, Press::SignOut];
+    Self {
+      all: all.map(|press| (press, ElementRef::new())),
+      awaited: Ref::new(None),
+    }
+  }
+
+  fn at(&self, press: Press) -> Option<&ElementRef> {
+    let mut all = self.all.iter();
+    all.find_map(|(own, at)| (*own == press).then_some(at))
+  }
+
+  /// A second Enter is to do no harm: "Cancel", come in the place of the "Sign in" that was pressed, does not get the focus.
+  fn keep_the_focus(&self, ctx: &Ctx, server: &ServerRow, is_open: bool) {
+    let has_focus = |at: &ElementRef| at.focus_signal().get_untracked();
+    let is_there = |press: &Press| {
+      let is_below = match press {
+        Press::Reconnect => server.details.can_reconnect,
+        Press::SignOut => server.details.can_sign_out,
+        _ => false,
+      };
+      server.helps.as_ref() == Some(press) || (is_open && is_below)
+    };
+    let had = self.all.iter().find(|(_, at)| has_focus(at)).map(|(press, _)| *press);
+    if let Some(gone) = had.filter(|had| !is_there(had)) {
+      let next = server.helps.filter(|_| gone == Press::Cancel);
+      ctx.focus(next.and_then(|next| self.at(next)).unwrap_or(&server.row));
+      let comes_back = matches!(gone, Press::SignIn | Press::Reconnect);
+      self.awaited.set(comes_back.then_some(gone));
+    } else if let Some(back) = self.awaited.get().filter(is_there) {
+      self.awaited.set(None);
+      if let Some(at) = self.at(back).filter(|_| has_focus(&server.row)) {
+        ctx.focus(at);
+      }
     }
   }
 }
 
 struct Server {
-  helps: Becomes<Press>,
-  controls: ElementRef,
+  buttons: Buttons,
   is_open: Signal<bool>,
   shows_all: Signal<bool>,
   printed: Ref<(Arc<str>, Signal<Printed>)>,
@@ -137,8 +166,7 @@ impl Component for Server {
   fn create(ctx: &mut Ctx) -> Self {
     let begins_open = ctx.props::<ServerRow>().begins_open;
     Self {
-      helps: Becomes::new(),
-      controls: ElementRef::new(),
+      buttons: Buttons::new(),
       is_open: ctx.signal(begins_open),
       shows_all: ctx.signal(false),
       printed: Ref::new((Arc::default(), Signal::new(Printed::default()))),
@@ -147,24 +175,43 @@ impl Component for Server {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let (words, server) = (Words::of(ctx), ctx.props::<ServerRow>().clone());
-    self.helps.hands_on_the_focus(ctx, server.helps, &self.controls);
-    let presses = Keys::of(ctx).presses().clone();
     let is_open = self.is_open.get();
+    self.buttons.keep_the_focus(ctx, &server, is_open);
+    let presses = Keys::of(ctx).presses().clone();
     let details = is_open.then(|| self.details(&words, &server, &presses));
     Column::new()
       .width(ALL)
       .child(self.row(&words, &server, &presses, is_open))
-      .with_children(server.refused.as_deref().map(refusal))
+      .with_children(server.refused.as_deref().map(|why| refusal(why).key("refused")))
       .with_children(details)
   }
 }
 
 impl Server {
+  fn button(&self, words: &Words, server: &ServerRow, presses: &Presses, press: Press) -> Button {
+    let ((name, label, whose), on_press) = (press.names(), server.on_press.clone());
+    let id = format!("{name}-{}", server.id);
+    let button = quiet(&words.t(label))
+      .size(ButtonSize::Sm)
+      .id(&*id)
+      .describe("a11y_name", words.t_args(whose, [("name", in_one_line(&server.name))]))
+      .loading(server.busy == Some(press))
+      .on_click(presses.once(&id, move || on_press(press)));
+    match self.buttons.at(press) {
+      Some(at) => button.ref_element(at.clone()),
+      None if press == Press::Remove => button.ref_element(server.removes.clone()),
+      None => button,
+    }
+  }
+
   fn row(&self, words: &Words, server: &ServerRow, presses: &Presses, is_open: bool) -> Element {
     let name = in_one_line(&server.name);
     let folds = {
-      let is_open = self.is_open.clone();
-      presses.once(&server.id, move || is_open.update(|is_open| *is_open = !*is_open))
+      let (is_open, awaited) = (self.is_open.clone(), self.buttons.awaited.clone());
+      presses.once(&server.id, move || {
+        awaited.set(None);
+        is_open.update(|is_open| *is_open = !*is_open);
+      })
     };
     let named = Column::new()
       .flex_full(1.0, 0.0, Some(LEAST_NAME))
@@ -173,23 +220,24 @@ impl Server {
       .child(cut(&name, Type::Strong))
       .child(cut(&in_one_line(&server.place), Type::Code).color(Shade::Soft));
     let turns = {
-      let (on_press, presses) = (server.on_press.clone(), presses.clone());
       let id = format!("{}-{}", Press::Switch(true).names().0, server.id);
+      let (on_press, control) = (server.on_press.clone(), presses.control(&id));
       switch(&name).on(server.is_on).id(&*id).on_change(move |is_on| {
-        if presses.hears(&id) {
+        if control.hears() {
           on_press(Press::Switch(is_on));
         }
       })
     };
-    // lurq tells the row of a press on what is in it.
     let helps = server.helps.map(|press| {
-      let button = Row::new().ref_element(self.helps.at.clone());
-      button.child(server.button(words, presses, press))
+      let button = self.button(words, server, presses, press);
+      Row::new().child(button)
     });
+    // lurq tells the row of a press on what is in it.
     let controls = Row::new()
-      .ref_element(self.controls.clone())
+      .key("controls")
       .spacing(Space::Md)
       .align_items(Alignment::Center)
+      .cursor(CursorIcon::Default)
       .on_click(|event: MouseEvent| event.stop_propagation())
       .with_children(helps)
       .child(turns);
@@ -224,12 +272,9 @@ impl Server {
         .variant(Type::Label.wrapped())
         .color(Shade::Attention)
     });
-    let output = (!details.printed.is_empty()).then(|| Output {
-      id: format!("printed-{}", server.id).into(),
-      label: words.t("servers.said"),
-      has_heading: true,
-      printed: self.printed(&details.printed),
-      stands: Stands::InChat,
+    let output = (!details.printed.is_empty()).then(|| {
+      let printed = self.printed(&details.printed);
+      what_it_said(words, &format!("printed-{}", server.id), printed)
     });
     let shows_all = self.shows_all.get();
     let hides = details.tools.len() > FIRST_TOOLS;
@@ -262,6 +307,7 @@ impl Server {
       Some(Press::Remove),
     ];
     let buttons = Row::new()
+      .key("buttons")
       .width(ALL)
       .wrap()
       .spacing(Space::Sm)
@@ -270,10 +316,11 @@ impl Server {
         helps
           .into_iter()
           .flatten()
-          .map(|press| server.button(words, presses, press)),
+          .map(|press| self.button(words, server, presses, press)),
       );
     let gap = if tools.is_some() { Space::Lg } else { Space::Md };
     Column::new()
+      .key("details")
       .width(ALL)
       .spacing(gap)
       .padding_left(NAMES_BEGIN)
@@ -289,18 +336,21 @@ impl Server {
 }
 
 impl Server {
-  /// An output only ever grows, so another text is another output.
   fn printed(&self, text: &Arc<str>) -> Signal<Printed> {
     if self.printed.with(|(last, _)| last != text) {
-      let printed = Printed {
-        pieces: vec![text.clone()],
-        is_there: true,
-        is_over: true,
-        ..Printed::default()
-      };
-      self.printed.set((text.clone(), Signal::new(printed)));
+      self.printed.set((text.clone(), Printed::whole(text.clone())));
     }
     self.printed.with(|(_, printed)| printed.clone())
+  }
+}
+
+pub fn what_it_said(words: &Words, id: &str, printed: Signal<Printed>) -> Output {
+  Output {
+    id: id.into(),
+    label: words.t("servers.said"),
+    has_heading: true,
+    printed,
+    stands: Stands::InChat,
   }
 }
 

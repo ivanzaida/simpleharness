@@ -57,13 +57,17 @@ impl From<Servers> for Element {
   }
 }
 
-struct ServersCard;
+struct ServersCard {
+  heading: ElementRef,
+}
 
 impl Component for ServersCard {
   type Props = Servers;
 
   fn create(_: &mut Ctx) -> Self {
-    Self
+    Self {
+      heading: ElementRef::new(),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -81,9 +85,11 @@ impl Component for ServersCard {
       .map(|row| Element::component_keyed::<ServerRow>(row.server.name.clone(), row))
       .collect();
     let (words, keys) = (Words::of(ctx), Keys::of(ctx));
-    let opens = keys.presses().once("servers", move || on_press(Press::Servers));
+    let at = self.heading.clone();
+    let opens = keys.presses().once("servers", move || on_press(Press::Servers, &at));
     let heading = card_heading(&words.t("common.mcp_servers"))
       .id("servers")
+      .ref_element(self.heading.clone())
       .opens()
       .on_click(opens);
     card()
@@ -129,8 +135,8 @@ impl Component for ServerRow {
     let name = &server.name;
     let keys = Keys::of(ctx);
     let once = |id: String, press: Press| {
-      let on_press = on_press.clone();
-      keys.presses().once(&id, move || on_press(press.clone()))
+      let (on_press, row) = (on_press.clone(), self.row.clone());
+      keys.presses().once(&id, move || on_press(press.clone(), &row))
     };
     let id = |what: &str| format!("{what}-{name}");
     let shown = in_one_line(name);

@@ -1,10 +1,18 @@
 {
+  "copy_message": "Copy your message: {{begins}}",
+  "copy_reply": "Copy the reply of {{agent}}: {{begins}}",
   "dropped": "closed without an answer",
+  "edit": "Edit and send again",
+  "edit_message": "Edit your message and send it again: {{begins}}",
   "lines": "What was said and done",
   "lines_of_helper": "What the helper did",
+  "new_chat": "New chat from here",
+  "new_chat_after_reply": "New chat from here, after the reply of {{agent}}: {{begins}}",
+  "new_chat_before_message": "New chat from here, before your message: {{begins}}",
   "no_longer_runs": "It no longer runs, and what it printed is not kept.",
   "opening": "The chat is being opened",
   "plan": "Plan",
   "plan_done": "{{done}} of {{all}} done",
-  "printed": "What {{command}} printed"
+  "printed": "What {{command}} printed",
+  "stop_first": "Stop the agent first"
 }

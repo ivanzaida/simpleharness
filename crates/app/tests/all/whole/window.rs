@@ -282,6 +282,12 @@ impl Window {
   }
 
   #[track_caller]
+  pub fn last_under(&mut self, button: &str) -> String {
+    let own = self.ids("under-").into_iter().rfind(|id| id.ends_with(button));
+    own.unwrap_or_else(|| panic!("there is no `{button}`:\n{}", self.outline()))
+  }
+
+  #[track_caller]
   pub fn opens_the_page_that_is_shown(&mut self, also: &str) {
     let mut shown = Vec::new();
     let browsed = self.browsed;
@@ -292,6 +298,14 @@ impl Window {
     self.browsed = shown.len();
     let page = shown.pop().expect("it was just shown");
     super::browser::opens(&format!("{page}{also}"));
+  }
+
+  /// It leads away from this computer, so nobody opens it.
+  #[track_caller]
+  pub fn awaits_the_page(&mut self, page: &str) {
+    self.until(&format!("the page {page} is shown"), |own| {
+      own.backstage.shown().iter().any(|shown| shown == page)
+    });
   }
 
   fn time_goes_on(&mut self, what: &str) {

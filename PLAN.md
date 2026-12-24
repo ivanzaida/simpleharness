@@ -4,7 +4,7 @@ Status: plan and design approved on 2026-12-22. Step 1 was built the same day: C
 real account, repaired a file through our tools and could not write any other way. Step 2 was finished on 2026-12-23: all that
 works without the window. With real accounts each of the three used all twenty-one tools, handed work to another one while no window
 was there, and went on where another had been. The screens that the window still lacked were drawn and approved the same day.
-Next is step 3, the window.
+Next is step 3, the window. On 2026-12-24 you agreed to what the first version has: steps 4 and 5 are that.
 
 ## Goal
 
@@ -42,6 +42,8 @@ You pick the agent for each message, and any agent can hand a subtask to another
 | Window and runner | They talk only through messages (IPC), and the runner is abstract, so that one on another computer, over SSH for example, can follow without rewriting the app | you |
 | Closing the window on purpose while something runs | It asks: keep working, or stop everything | you |
 | A whole drive or your own user folder as a project | It asks first and advises you to take another folder; used anyway, its new chats start with Workspace read | you |
+| First version | Free and open source. What still belongs to it are steps 3 to 5, the rest waits | you |
+| Its licence | MIT, as lurq has it. The code is public on GitHub since 2026-12-24 | you |
 | Way of working | Three loops: design, single change, module; parallel work in separate worktrees | you |
 
 ## Architecture
@@ -78,9 +80,9 @@ without the other.
   If the start takes longer than a second, the window says so above the message box and dims what needs the runner; you can go on
   writing. If the runner cannot be started, the reason stands there with "Try again", and what you wrote stays. When the app opens
   there is no message box yet, so both stand alone in the middle of the window.
-- **Closing on purpose:** with nothing running, the runner ends too. Otherwise the window lists the chats that wait for you, then those
-  in which an agent works, then those with only a command, and asks: close and keep working, or stop everything and close. The cross
-  leaves the window open. With no window and nothing left to do, the runner ends by itself.
+- **Closing on purpose:** with nothing running, the runner ends too. Otherwise the window lists the chats that wait for you, then
+  those in which an agent works, then those with only a command, and asks: close and keep working, or stop everything and close. The
+  cross leaves the window open. With no window and nothing left to do, the runner ends by itself.
 - **A PDF is read by a program of its own**, `simpleharness-pdf.exe`. It is shipped beside the runner, which starts it for each PDF:
   one can be made so that its reader crashes or fills the memory, and that must not happen to the runner.
 - **One runner** for each person and data folder, however many windows there are. The pipe is open to that person's account only.
@@ -94,8 +96,8 @@ would be the same program there, started by `ssh`, whose input and output carry 
 - The window treats a path as a text from the runner and never opens it. A picture you attach is sent as its bytes.
 - A key typed in the window goes to the runner once, and never back.
 - What the browser has to show is an address that the runner sends and the window opens.
-- What only Windows can do stays in few places of the core: starting programs, replacing files, resolving paths, keeping keys. A runner
-  on Linux needs those written once more, and nothing in the window.
+- What only Windows can do stays in few places of the core: starting programs, replacing files, resolving paths, keeping keys. A
+  runner on Linux needs those written once more, and nothing in the window.
 
 Runners on other computers are not in the first version.
 
@@ -234,6 +236,18 @@ Each agent can have several accounts, such as personal and work.
 - The chats that used a removed account stay, and can go on with another one. An agent that works with it just then is not stopped.
   If it cannot go on without the sign-in, its turn ends and says so.
 - An account at its limit says when it is back, if the agent reports it. The app never changes account by itself.
+- **How much of an account is used** the runner knows as its maker last said it, and tells every window: each limit with its length,
+  the share used and when it resets, extra usage, credits, and the money left. Claude Code is asked with its own `/usage`, Codex
+  through its app server, DeepSeek and OpenRouter where they tell the balance. No model is started for it and nothing is
+  spent; a reset that Codex has on offer is never taken. Any other API is not asked, and the windows are told so.
+  - A window asks when it is about to show it: for the account of the open chat, for those of a menu that opens, and for all of them
+    on the page "Usage". Those of the agent menu are the accounts of the models used last, then the one whose models it shows. A
+    search asks nobody. It asks for nothing while it is not in front.
+  - An answer from before will do for five minutes with Claude Code and Codex and for one with an API, unless one of its limits has
+    reset since. By itself the runner asks only after a turn, for the account of that turn, while a window is there. No account is
+    asked twice within 20 seconds, and at most two programs run for it at a time.
+  - What cannot be said gives a sentence. What was known stays with its time, also after a new start. An account that was signed in
+    anew or got another key has nothing from before.
 - Changing account works like changing agent: the new one receives the messages it missed.
 - A helper uses the first account of its agent.
 
@@ -258,8 +272,8 @@ can, but no agent changes a file that somebody has changed since it read it.
 
 Design draft: `designs/harness.pen`. It combines the Claude Code and Codex desktop apps. It has no logo of theirs as its own,
 but each agent is shown with the real logo of its maker, in its own colours. Menus grow and fade in when they open and fade out
-when they close, and the mark of a segmented control slides to what was chosen; with the animations of Windows off, both happen
-at once. Dialogs always appear at once.
+when they close, and the mark of a segmented control slides to what was chosen; with the animations of Windows off, these and all
+that fades happen at once. Dialogs always appear at once.
 
 | Page | Holds |
 |---|---|
@@ -315,10 +329,33 @@ What the screens share:
   Removing a project in which nothing runs loses nothing, so there "Remove" is white. A chat in such a question has its state beside
   it: "waits for you", "working" or "1 command". If the runner refuses, the question stays open with the reason in orange. "Stop"
   stops at once, without a question.
-- Settings: takes the place of the chat, with its own sidebar: General, Agents, MCP servers, then one page per project
+- Settings: takes the place of the chat, with its own sidebar: General, Agents, Usage, MCP servers, then one page per project
   with its trusted folders and what its new chats start with.
+  - "Usage" has the agents and accounts in the order of the page "Agents": each limit with a bar and when it resets, extra usage,
+    credits and the money left. What keeps an account from telling it stands in its place with the button that helps, as on
+    "Agents". Numbers from before stay above it. "Add money" opens the page of DeepSeek or OpenRouter in the browser.
+  - "Refresh" asks all of them again. Below the list stands when the oldest of its numbers was said, and which APIs say nothing;
+    those are not in the list. Without an account the page leads to "Agents".
 - Chat: one reading column. Your messages sit in a bubble, replies are plain text under the agent's name, and tool calls
   and delegated work are single quiet lines that open for details.
+  - Under each of your messages, and under each reply once it has ended, a quiet row says when that was: "3 minutes ago", and
+    after a week the date. The tip over it has the day and the time of day in full. Beside it a button copies the message, or the
+    last text of the reply as the agent wrote it. No row is always there: it fades in while the pointer is on its message or reply,
+    or on the row itself, or the focus is in the row, and fades out after that. In the empty space beside your message it does not
+    show. It stands in the space between the two, so nothing moves.
+  - The pencil in the row of a message puts its words and pictures back into the message box, which says so and what goes when it is
+    sent: all that came after it stands dimmed until then, and its row stays. The files stay as they are. Sending puts the new
+    message in the place of the old one, and whom you have chosen in the box answers it. Esc in the box, its cross and a second
+    press on the pencil end it: nothing has changed, and what stood in the box before is there again. It waits when you go to
+    another chat, but not for the next start of the window, which knows only what stood in the box before. If another window goes
+    back behind the message, its words come before what stood there. A line above the box says how many of the pictures are no
+    longer kept.
+  - The fork begins a new chat and shows it: under a reply with all up to there and an empty box, under a message with all before it
+    and the message in the box, not sent yet. Under your first message that is only the box. The files are the same for both chats.
+    The new one says where it "Goes on from", and a click on that name opens the other chat, as long as it is there.
+  - While an agent works in the chat or waits for you, its pencils are dimmed: "Stop the agent first". That of the message you are
+    editing already is not, for it ends that. The fork works all the same. A second quick press on either means nothing more, and
+    neither does a second Enter. The pane of a helper has no such rows.
   - While you are at its end it follows what comes. Scrolled up, it stays where you read, and a round button above the message box
     leads back to the end.
   - Your pictures stand above your message, a tool's below its line. A step that brought a picture stands alone and is open; its line
@@ -343,11 +380,18 @@ What the screens share:
     refused picture has an orange edge. Here as everywhere the runner says what happened and i18n has the sentence for it, without
     backticks around a path or a name.
   - The project can be chosen in a new chat only, from your projects or as a new folder. After that it has no arrow.
-  - The menu of the account lists those of the chosen agent. One at its limit says when it is back, or only "at its limit" if that is
-    not known, and can still be chosen. One that cannot work says so in orange, "Signed out", "Key refused", "No key" or "Not
-    installed", and leads to its page in the agent menu, where it can be helped.
+  - The menu of the account lists those of the chosen agent, each with how much is used or left in grey, "71% used" or "$8.42 left".
+    One at its limit says when it is back instead, or only "at its limit" if that is not known, and can still be chosen. If its
+    money has run out, it says how much there is. One that cannot work says so in orange, "Signed out", "Key refused", "No key" or
+    "Not installed", and leads to its page in the agent menu, where it can be helped.
+  - The account under the box says in orange when it gets short: from 90 percent on "Work · 92% used", with little money "Main ·
+    $0.42 left", at its limit when it is back. If only the numbers say that the plan is used up, and extra usage or credits are
+    left, the work goes on with those, and it says how much there is: "Work · $16.80 left". Once a turn was refused all the same,
+    they do not help, and it says when it is back. Only the limits count that hold for the chosen model.
 - Agent menu: one narrow list with a search, the models you used last, then the agents. Picking an agent shows its models
   in the same small space, with the account at the top and effort at the bottom. Search covers every model and account.
+  - The menu of the account at the top says the same of each account as the one under the message box. No model is chosen there yet,
+    so only the limits of the whole account count.
   - One model is ticked, and the effort is that of this model. A click on a model or an effort takes it and closes the menu. Another
     account at the top only shows its models until then. The efforts we know are written Low, Medium, High, Extra high and Max, all
     others as they are.
@@ -357,7 +401,8 @@ What the screens share:
   - If an account cannot say which models it has, the reason stands in their place with what helps: "Sign in", "Replace key",
     "Add key", "How to install" or "Try again".
   - At a limit the time stands above the models, which are grey then; if only one model is used up, it stands beside that one. You
-    can choose them all the same.
+    can choose them all the same. Here, in the search and under "Try again" it is the same whether a turn has met the limit or only
+    the numbers say so.
 - A menu has the width it is drawn with. Those that list accounts or projects grow for a long line, to 320 at most. A long name is
   cut, a time never. A menu is as tall as the window has room for; then its lines scroll, while its heading, its search and a last
   line of its own, such as "Add project", "Manage accounts" or "Effort", stay in view.
@@ -417,6 +462,7 @@ What the screens share:
 | Environment | folder, trusted folders, git branch, instructions (`AGENTS.md`) | the project's settings, or the file |
 | Changes | lines added and removed in this chat | the changes pane |
 | Context | how full the context is of the agent in the message box, orange when it is nearly full | the numbers for each agent, in the card itself |
+| Usage | how much is used of the account in the message box, or how much money is left, orange when it gets short | all its limits, extra usage, credits and money, in the card itself; a line there leads to Usage in Settings |
 | Helpers | subtasks handed to another agent, with their time | the helpers pane |
 | Background tasks | commands running in the background, with their time | the background tasks pane |
 | MCP servers | the servers that are on, and "Sign in" or "Reconnect" when one needs it | MCP servers in Settings |
@@ -424,6 +470,10 @@ What the screens share:
 Context needs how much an agent's conversation holds, and how much its model takes. All of them tell the first while they work.
 Codex and DeepSeek tell the second in their list of models, Claude Code only at the end of its first turn. Until both are known the
 card is left out.
+
+Usage shows in its heading the fullest of the limits that hold for the chosen model, and what is left of extra usage or credits, in
+orange, once the work goes on with them. If nothing is known of the plan, extra usage stands there in grey. The card is there as long
+as something is known of the account, so not for an API that does not say it.
 
 | Pane | Opened from | Shows |
 |---|---|---|
@@ -452,13 +502,14 @@ tool of step 4 will use the same one.
    shape should help.
 4. **DeepSeek's thinking mode with tools** has rules of its own for what is sent back. They are built after its documentation, and
    the real model used every tool in one turn of some thirty calls; a task of hours has not been tried.
-5. **Search engines do not want automated browsers, so `web_search` cannot be relied on.** Tried on 2026-12-22: Google answered the first
-   ordinary search of the day and refused all five that came through the finished tool, with the page that wants to know whether a
-   person is there. Bing answered with results about something else, and DuckDuckGo, Brave, Startpage, Mojeek and Ecosia refused or
-   showed a robot check. Google's `robots.txt` excludes its search pages too. We do not disguise the browser and do not get around such
-   a check: `web_search` then says so. Reading a page is not affected. What could stand behind `web_search` instead is open: the search
-   that Claude Code and Codex have themselves, with the account that is signed in, or a search service with a key. The first was tried
-   once with each on 2026-12-22 and gave real results. They stand in the stream of both, so no model has to repeat them.
+5. **Search engines do not want automated browsers, so `web_search` cannot be relied on.** Tried on 2026-12-22: Google answered the
+   first ordinary search of the day and refused all five that came through the finished tool, with the page that wants to know whether
+   a person is there. Bing answered with results about something else, and DuckDuckGo, Brave, Startpage, Mojeek and Ecosia refused or
+   showed a robot check. Google's `robots.txt` excludes its search pages too. We do not disguise the browser and do not get around
+   such a check: `web_search` then says so. Reading a page is not affected. What could stand behind `web_search` instead is open: the
+   search that Claude Code and Codex have themselves, with the account that is signed in, or a search service with a key. The first
+   was tried once with each on 2026-12-22 and gave real results. They stand in the stream of both, so no model has to repeat them. It
+   is what the first version gets, see step 4.
 6. CLI flags change between releases, so each agent gets a test that replays recorded output.
 
 ## How we build it
@@ -502,9 +553,33 @@ Each step is one module or more.
    What the window has to know of the runner stands in `modules/finish-core.md` under "For step 3". The runner itself gets three
    things more: it says when a folder is a whole drive or your user folder, and whether you are signed in to a server, and it stops
    what runs in the chats of a project that you remove.
-4. **Add the other ten tools.** Done when each has been used by all three agents in a real task. With them come the instructions that
-   an MCP server gives for its tools: no agent sees those yet.
-5. **Harden.** Stop kills the whole process tree, ending the runner ends every background task, clear errors for a missing CLI, login or key, replay tests.
+4. **Add what everyday use still lacks.** Done when each of these has been used by all three agents in a real task. What one sees of
+   them is drawn first.
+   - **A message while an agent works.** It waits above the message box, where you can still change it or take it back, and the agent
+     gets it before its next step. One that cannot take it in the middle gets it when its turn has ended.
+   - **A notice of Windows** when an agent is done, has a question or waits for your yes, and you do not have that chat before you. A
+     click on it opens the chat. It comes from the runner, so also when the window is closed.
+   - **`@` in the message box** finds a file or folder of the project and of its trusted folders and puts its path into the message.
+   - **A long chat goes on.** Claude Code and Codex shorten theirs by themselves. For DeepSeek and the other APIs we do it: before the
+     model's limit is reached, it sums up the older part for itself. You still see all of the chat, and a line says where it was
+     shortened. Until then such a turn ends with an error.
+   - **A plan first.** With `present_plan` an agent shows what it wants to do and waits for your yes. In "Workspace read" that yes
+     also lets it begin to write.
+   - **`browser`.** Agents open pages, click, type and take screenshots, with the browser that reads pages for them already. It has
+     none of your sign-ins.
+   - **`web_search`** through the search that Claude Code and Codex have themselves, with an account that is signed in, for risk 5.
+     DeepSeek and the others search with it too.
+   - The instructions that an MCP server gives for its tools: no agent sees those yet.
+5. **Release it.** Done when somebody who has never seen it installs it on a PC with nothing on it, and works with it.
+   - A release build, an installer that needs no administrator, and updates that the app finds itself and installs when you say so.
+   - It has been tried on a PC without Claude Code, Codex, Git or anything else of ours, and says clearly what is missing.
+   - Every new version of Claude Code and Codex is tried with our tests as soon as it is out, for each can stop us (risks 1 and 6).
+     The app says so when it meets one that it was not tried with.
+   - Stop ends the whole tree of programs, and the end of the runner every background task.
+   - What Anthropic and OpenAI ask of a program that starts theirs, looked up on 2026-12-24: theirs is not changed, the person signs
+     in with their own page, every way to sign in that Claude Code has stays open, and nothing is charged for it. Neither their names
+     nor their logos may be part of our name or logo. Showing their logos beside their agents needs their permission.
+   - A readme, the licence, and the licences of all that we build on.
 
 ## Not in the first version
 
@@ -513,6 +588,9 @@ A task list pane (the plan is shown in the chat), a terminal you type in, a pane
 A search in what was said in your chats: it finds them by their name and project only.
 
 Runners on other computers. The window is built for them, see "Window and runner".
+
+Eight tools: `edit_notebook`, `code_info`, `generate_image`, `worktree`, `run_script`, `remember`, `goal` and `schedule`, see
+`docs/tools.md`. Control of other programs on your screen.
 
 Workflows: several agents work on one task as a script tells them, as in Claude Code. They are drawn on the page `V2 - Workflows` of
 `designs/harness.pen` and described in `docs/workflows.md`. Each task is a workflow of its own with its own progress, also when two
@@ -599,10 +677,10 @@ Parallel comparison, a sandbox for commands.
 
 ## Needed from you
 
-**What stands behind `web_search`.** Google does not let a program search (risk 5), so an agent that wants to is told that it cannot,
-and only pages whose address it knows are left. There are three ways:
+For step 5, and not before:
 
-- The search that Claude Code or Codex have themselves, with the account that is signed in. This is what we propose: no key, a little
-  of that plan is used, and DeepSeek can search with it too.
-- A search service with a key of yours.
-- It stays as it is.
+- **The makers' logos.** Without the permission of Anthropic, OpenAI and DeepSeek the released app shows signs of our own beside the
+  agents.
+- **Where it is published**, and under whose name.
+- **A signature.** Windows warns of a program that nobody has signed. What a certificate costs, and what there is for open source, is
+  looked up before you are asked.

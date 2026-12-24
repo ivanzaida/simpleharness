@@ -7,7 +7,9 @@ use std::sync::Arc;
 use lurq::core::Signal;
 use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::project::{Folder, FolderKind};
-use simpleharness_link::settings::Change;
+use simpleharness_link::settings::{Change, Settings};
+use simpleharness_link::told;
+use simpleharness_link::turn::FailureKind;
 
 pub use self::question::{FolderQuestion, FolderQuestionProps};
 pub use self::remove::{RemoveProject, RemoveProjectProps};
@@ -62,8 +64,15 @@ fn choose(desk: &Desk, errand: &Errand, wanted: Wanted, asked: Option<Opened>) {
         return Ok(Chosen::Nothing);
       };
       let settings = desk.known.settings().get_untracked();
-      if trusted_by.is_none() && settings.project(&folder.path).is_some() {
-        return Ok(Chosen::Taken(folder.path));
+      match &trusted_by {
+        None if settings.project(&folder.path).is_some() => return Ok(Chosen::Taken(folder.path)),
+        Some(project) if trusts(&settings, project, &folder.path) => {
+          return Err(Refusal {
+            kind: FailureKind::Other,
+            told: told!("project.is_trusted", folder = folder.path),
+          });
+        }
+        _ => {}
       }
       if folder.kind != FolderKind::Ordinary {
         return Ok(Chosen::Asks(folder));
@@ -86,6 +95,11 @@ fn choose(desk: &Desk, errand: &Errand, wanted: Wanted, asked: Option<Opened>) {
       takes_draft: wanted.takes_draft,
     }),
   });
+}
+
+fn trusts(settings: &Settings, project: &str, folder: &str) -> bool {
+  let project = settings.project(project);
+  project.is_some_and(|project| project.trusted.iter().any(|trusted| trusted == folder))
 }
 
 async fn take(known: &Known, folder: String, trusted_by: Option<String>) -> Result<String, Refusal> {

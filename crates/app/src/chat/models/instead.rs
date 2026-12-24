@@ -6,14 +6,16 @@ use lurq::ui::{Button, MenuItem};
 use simpleharness_link::agent::Model;
 use simpleharness_link::settings::Account;
 use simpleharness_ui::agent_menu::{trouble, waiting};
+use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Line, item};
+use simpleharness_ui::usage::Allowance;
 use simpleharness_ui::words::in_one_line;
 
 use crate::chat::models::choice::back;
 use crate::desk::Desk;
-use crate::known::{Known, Mend, Said, SignInTo, SigningIn};
+use crate::known::{AtLimit, Known, Mend, Room, Said, SignInTo, SigningIn};
 
 /// A list alone proves nothing: Claude Code gives one while it is signed out, and many an API whatever its key is.
 fn mend(known: &Known, account: &str) -> Option<Mend> {
@@ -27,6 +29,12 @@ fn mend(known: &Known, account: &str) -> Option<Mend> {
 pub fn looks_again(known: &Known, account: &str) {
   if mend(known, account) == Some(Mend::Install) {
     known.ask_again(account);
+  }
+}
+
+pub fn all_look_again(known: &Known) {
+  for account in &known.settings().get_untracked().accounts {
+    looks_again(known, &account.id);
   }
 }
 
@@ -103,7 +111,20 @@ pub struct AccountLine {
   pub works: bool,
 }
 
-pub fn account_line(ctx: &Ctx, desk: &Desk, account: &Account) -> AccountLine {
+pub fn how_much(words: &Words, clock: &Clock, room: &Room) -> Arc<str> {
+  match room {
+    // Who has run out of money is at a limit without an end, and how much there is says more.
+    Room::UsedUp {
+      limit: AtLimit { until: None, .. },
+      counts: Some(money @ Allowance::Balance(balance)),
+    } if balance.left.is_little() => words.used_or_left(money),
+    Room::UsedUp { limit, .. } => back(words, clock, limit),
+    Room::BeyondThePlan(allowance) | Room::Within(allowance) => words.used_or_left(allowance),
+  }
+}
+
+/// Without a model only what holds for the whole account is said.
+pub fn account_line(ctx: &Ctx, desk: &Desk, account: &Account, model: Option<&str>) -> AccountLine {
   let words = Words::of(ctx);
   let line = item(&in_one_line(&account.name));
   if let Some(says) = trouble_of(&words, &desk.known, &account.id) {
@@ -112,8 +133,15 @@ pub fn account_line(ctx: &Ctx, desk: &Desk, account: &Account) -> AccountLine {
       works: false,
     };
   }
-  let line = match desk.known.limit(&account.id, None) {
-    Some(limit) => line.quiet().detail(&back(&words, &desk.clock, &limit)),
+  let line = match desk.known.room(&account.id, model) {
+    Some(room) => {
+      let line = line.detail(&how_much(&words, &desk.clock, &room));
+      if matches!(room, Room::UsedUp { .. }) {
+        line.quiet()
+      } else {
+        line
+      }
+    }
     None => line,
   };
   AccountLine { line, works: true }

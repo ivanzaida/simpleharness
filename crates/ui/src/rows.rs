@@ -101,6 +101,11 @@ pub fn row(name: &str) -> Entry {
   }
 }
 
+enum Note {
+  Says(String, Shade),
+  Drawn(Element),
+}
+
 #[derive(Default)]
 #[must_use = "it is an element once it is put into one"]
 pub struct Entry {
@@ -112,9 +117,10 @@ pub struct Entry {
   detail: Option<String>,
   whole: Option<Arc<str>>,
   said: Option<Arc<str>>,
+  read_as: Option<Arc<str>>,
   lines: Option<Lines>,
   is_running: bool,
-  note: Option<(String, Shade)>,
+  note: Option<Note>,
   mark: Option<Mark>,
   controls: Vec<Element>,
   reaches_into_padding: f32,
@@ -172,12 +178,17 @@ impl Entry {
   }
 
   pub fn note(mut self, note: impl Into<String>) -> Self {
-    self.note = Some((note.into(), Shade::Soft));
+    self.note = Some(Note::Says(note.into(), Shade::Soft));
     self
   }
 
   pub fn trouble(mut self, note: impl Into<String>) -> Self {
-    self.note = Some((note.into(), Shade::Attention));
+    self.note = Some(Note::Says(note.into(), Shade::Attention));
+    self
+  }
+
+  pub(crate) fn note_drawn(mut self, note: Element) -> Self {
+    self.note = Some(Note::Drawn(note));
     self
   }
 
@@ -231,6 +242,16 @@ impl Entry {
     self
   }
 
+  pub(crate) fn quiet(mut self) -> Self {
+    self.is_quiet = true;
+    self
+  }
+
+  pub(crate) fn read_as(mut self, says: Arc<str>) -> Self {
+    self.read_as = Some(says);
+    self
+  }
+
   /// Without `on_click` it does nothing.
   pub fn ref_element(mut self, element: ElementRef) -> Self {
     self.element = Some(element);
@@ -259,6 +280,7 @@ impl From<Entry> for Element {
       name: entry.name.as_str().into(),
       is_code: entry.is_code,
     });
+    let read_as = entry.read_as.unwrap_or_else(|| entry.name.into());
     let mut inside: Vec<Element> = Vec::new();
     inside.extend(entry.leading.map(|leading| place([leading]).into()));
     inside.push(named.into());
@@ -271,15 +293,11 @@ impl From<Entry> for Element {
     if entry.is_running {
       values.push(spinner().color(Shade::Text).into());
     }
-    if let Some((note, shade)) = &entry.note {
-      let of = if entry.is_in_sidebar {
-        Type::Caption
-      } else {
-        Type::Label
-      };
-      let note = Text::new(note).variant(of).color(*shade).nowrap().flex_shrink(0.0);
-      values.push(note.into());
-    }
+    values.extend(entry.note.map(|note| match note {
+      Note::Says(says, shade) if entry.is_in_sidebar => noted(&says, Type::Caption, shade).into(),
+      Note::Says(says, shade) => noted(&says, Type::Label, shade).into(),
+      Note::Drawn(note) => note,
+    }));
     values.extend(entry.mark.map(Element::from));
     let has_controls = !entry.controls.is_empty();
     if has_controls {
@@ -287,6 +305,7 @@ impl From<Entry> for Element {
       let controls = components::Row::new()
         .spacing(Space::Xs)
         .align_items(Alignment::Center)
+        .cursor(CursorIcon::Default)
         .on_click(|event: MouseEvent| event.stop_propagation())
         .with_children(entry.controls);
       values.push(controls.into());
@@ -324,7 +343,7 @@ impl From<Entry> for Element {
       Some(on_click) => {
         let mut row = components::Button::empty()
           .describe("a11y_role", "button")
-          .describe("a11y_name", entry.name)
+          .describe("a11y_name", read_as)
           .tab_index(0)
           .stops_inside(has_controls)
           .focus_visible(|style| style.outline(focus()))
@@ -338,7 +357,7 @@ impl From<Entry> for Element {
           .cursor(CursorIcon::Pointer)
           .hovered(move |style| style.background(pointed))
           .disabled(entry.is_disabled)
-          .disabled_style(Style::new().opacity(crate::theme::NOT_NOW))
+          .disabled_style(Style::new().opacity(crate::theme::NOT_NOW).cursor(CursorIcon::Default))
           .on_click(on_click);
         if let Some(element) = entry.element {
           row = row.ref_element(element);
@@ -354,7 +373,7 @@ impl From<Entry> for Element {
       None => {
         let mut row = components::Row::new()
           .describe("a11y_role", "listitem")
-          .describe("a11y_name", entry.name)
+          .describe("a11y_name", read_as)
           .with_children(inside)
           .spacing(gap)
           .align_items(Alignment::Center)
@@ -382,6 +401,10 @@ impl From<Entry> for Element {
     }
     row
   }
+}
+
+pub(crate) fn noted(says: &str, of: Type, shade: Shade) -> Text {
+  Text::new(says).variant(of).color(shade).nowrap().flex_shrink(0.0)
 }
 
 fn named(entry: &Entry, of: Type) -> components::Row {
@@ -470,13 +493,13 @@ pub fn folding(ctx: &mut Ctx, id: &str, open: &Signal<bool>, first: usize, mut r
   if hidden == 0 {
     return list;
   }
-  let (keys, open, own) = (Keys::of(ctx), open.clone(), id.to_owned());
+  let (control, open) = (Keys::of(ctx).presses().control(id), open.clone());
   list.child(show_more(
     &Words::of(ctx),
     id,
     (!is_open).then_some(hidden),
     move || {
-      if keys.presses().hears(&own) {
+      if control.hears() {
         open.set(!is_open);
       }
     },
@@ -495,8 +518,7 @@ pub fn show_more(
       .detail(words.number(hidden)),
     None => row(&words.t("common.show_less")).symbol("chevron-up"),
   };
-  let row = Entry { is_quiet: true, ..row };
-  row.id(id).on_click(move |_| on_click()).into()
+  row.quiet().id(id).on_click(move |_| on_click()).into()
 }
 
 pub fn card() -> Column {

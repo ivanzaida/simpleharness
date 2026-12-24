@@ -38,6 +38,8 @@ has asked for that on 2026-12-24.
 - The window is closed while an agent works, and asks. After "Close and keep working" the agent goes on, and the window, opened again, shows all that happened meanwhile. After "Stop everything and
   close" nothing runs any more.
 - Accounts, another API and MCP servers can be added, changed and removed. A wrong key, address or command is said where it was typed.
+- One sees how much of each account is used and how much money is left: beside a chat, under the message box when it gets short, in the menus of accounts and on a page of the settings.
+- A message that was sent can be changed and sent anew, the chat taken back to before it together with the files, and a new chat begun from any point of it.
 - All of it works with the keyboard alone, and in a window of 900 x 600.
 - A chat with 5,000 entries opens, scrolls and takes a message without a pause that one can feel.
 - The window opens no file but a picture that the person attaches, and starts no program but the runner. No key is in its log, in its pictures or in what it remembers.
@@ -334,7 +336,7 @@ how they are used in `examples/` and `tests/`.
 | 29 | 4 | Put together, and tried with a real runner | whole | merged |
 | 30 | 4 | The chat as it is drawn | drawn-chat | merged |
 | 31 | 4 | Panes and settings as they are drawn | drawn-rest | merged |
-| 32 | 5 | Nothing renders for nothing | quick | planned |
+| 32 | 5 | Nothing renders for nothing | quick | merged |
 | 33 | 1 | The message box and the row under it | box | merged |
 | 34 | 1 | The row of an approval | approval-row | merged |
 | 35 | 1 | Several questions on one card | question-round | merged |
@@ -366,14 +368,22 @@ how they are used in `examples/` and `tests/`.
 | 61 | 5 | The words of a reply as they are written | words-as-written | merged |
 | 62 | 5 | What the plan promises | promises | merged |
 | 63 | 5 | Scrolling with the wheel held down | wheel-held | merged |
-| 64 | 5 | What the second try has found: the settings | tried-settings | planned |
+| 64 | 5 | What the second try has found: the settings | tried-settings | merged |
 | 65 | 5 | What the second try has found: the sidebar, the menus and the message box | tried-rest | planned |
-| 66 | 6 | Time and copy under messages | under-messages | planned |
-| 67 | 6 | The runner goes back in a chat, and begins one from another | goes-back | planned |
-| 68 | 7 | Edit a message, and a new chat from here | edit-and-fork | planned |
+| 66 | 6 | Time and copy under messages | under-messages | merged |
+| 67 | 6 | The runner goes back in a chat, and begins one from another | goes-back | merged |
+| 68 | 7 | Edit a message, and a new chat from here | edit-and-fork | merged |
 | 69 | 7 | Going back to before a message, with the files | back-with-files | planned |
-| 70 | 6 | What the second try has found: writing, choosing and answering | tried-writing | planned |
-| 71 | 6 | What the second try has found: steps, panes and times | tried-steps | planned |
+| 70 | 6 | What the second try has found: writing, choosing and answering | tried-writing | merged |
+| 71 | 6 | What the second try has found: steps, panes and times | tried-steps | merged |
+| 72 | 6 | Replies as the models write them | as-models-write | merged |
+| 73 | 6 | The line around the window goes round its corners | round-corners | merged |
+| 74 | 6 | The row under a message shows only under the pointer, and fades | row-on-hover | merged |
+| 75 | 6 | Every control shows the hand, and the message box the text cursor only where one writes | right-cursor | merged |
+| 77 | 7 | The runner knows how much of an account is used | usage-asked | merged |
+| 78 | 7 | The card, the rows and the menu lines of usage | usage-parts | merged |
+| 79 | 8 | Usage in the window | usage-shown | merged |
+| 80 | 7 | More room between a message and its row | row-gap | merged |
 
 ### 1. The connection to the runner
 
@@ -1984,8 +1994,8 @@ how they are used in `examples/` and `tests/`.
     that nothing stands behind yet are not there.
   - The row of a reply stands below the last line of its turn, whatever that line is, and only once the turn has ended, however it ended. Copy takes the last text of the turn, as the agent wrote it. A
     turn without words, or a message of pictures alone, has the time and no copy.
-  - The row of the last message and of the last reply is always there. An earlier one shows while the pointer is anywhere on that message or reply or on the row itself, and while the focus is in it.
-    Tab reaches its buttons.
+  - (Changed by task 74.) The row of the last message and of the last reply is always there. An earlier one shows while the pointer is anywhere on that message or reply or on the row itself, and while
+    the focus is in it. Tab reaches its buttons.
   - The row stands in the space between two messages that is there anyway: nothing moves when it comes or goes, and the distances stay as they are. Below the last line of a chat there is room for it.
   - The time: "just now" for less than a minute, then "1 minute ago", "3 minutes ago", "1 hour ago", "5 hours ago", "1 day ago", up to "6 days ago"; from then on the date, "17 December", with the year
     if it is another one. The tip over it says the day and the time of day in full. It goes on by itself, by the minute.
@@ -2031,7 +2041,7 @@ how they are used in `examples/` and `tests/`.
 - **Goal.** The pencil and the fork in the row under messages do what they show.
 - **Files.** `ui`: `under_message.rs`, `message_box.rs`, `chat.rs` with their texts, the handbook. App: `chat/message_box.rs` with `chat/message_box/`, `chat/attached.rs` with `chat/attached/`,
   `chat/transcript/`, `known/chats/sending.rs`, `known/chats.rs`, `story/lines/`, `chats.rs`. The tests beside them, one of the whole among them.
-- **Given.** Task 66 has the row, task 67 what the runner does. Frames, as pictures in `E:/projects/simpleharness/target/frames/`: `earlier-message-under-the-pointer.png`, `editing-a-message.png`,
+- **Given.** Task 66 has the row, task 67 what the runner does. Frames, as pictures in `E:/projects/simpleharness/target/frames/`: `message-under-the-pointer.png`, `editing-a-message.png`,
   `new-chat-from-a-reply.png`, `components-chat.png` ("An earlier message being edited", "Where a chat goes on from another one").
 - **Done when.**
   - The pencil puts the words and pictures of that message into the message box, with the focus at their end. The box says that a message is being edited, what goes when it is sent and that files stay
@@ -2124,6 +2134,187 @@ how they are used in `examples/` and `tests/`.
   - The heading of the first start has the type `Large`, as drawn (`first_start_heading` in `accounts.rs`), if it does not yet.
 - **Not here.** Words that were on the screen and not yet saved when a runner was killed: they are gone, less than a second of them, and that stays.
 
+### 72. Replies as the models write them
+
+- **Goal.** A reply looks as the model meant it, also where strict Markdown reads it in another way. Found by the person on 24 December: DeepSeek had listed its tools under bold headings and counted
+  on from group to group. The first group was a list, all others ran together into one paragraph each.
+- **Files.** `ui`: `reply.rs` with `reply/`, above all `reply/written.rs` and `reply/unfinished.rs`; tests `replies.rs`. Handbook: `pages/replies.rs`. App: only a test and a picture, in `tests/all/`.
+- **Given.** `written` changes the text before lurq reads it, by the places that `pulldown-cmark` gives, and does so already for pictures, tags and formulas. Two rules of Markdown are behind the
+  fault: a list can begin right below a line of text only if its first number is 1, and a single line break is a space. Neither lurq nor `pulldown-cmark` has a switch for them.
+- **Done when.**
+  - A line that begins with a number of one to three digits, a `.` or `)`, and a space begins a list, also right below a line of text, and counts on from that number: `**Shell**`, then `7. ...`, `8.
+    ...` in the next lines. The same in a quote and in an item of a list. A year at the beginning of a line begins none.
+  - A single line break in a reply is a line break, in paragraphs, quotes and items. Agents write for a terminal, where it is one.
+  - A line of dashes right below a text is a line across. It makes no heading of that text.
+  - A table right below a line of text is a table, also one without `|` at the ends of its lines.
+  - Points and numbers that are indented by two spaces or more below a numbered item belong to it, also below the tenth and later ones, where Markdown asks for four.
+  - `**Note:**text` is bold and shows no stars. `**/*.rs`, `2**8` and names with `_` stay as they are written.
+  - Blocks of code, code in a line and addresses are not touched by any of this.
+  - While the words come in, nothing jumps: a line is a list as soon as its number and the space are there, and in the end the reply looks as if it had come at once, wherever it was cut. The test that
+    cuts a reply at every place has the new forms in its texts.
+  - The button that copies a reply gives what the model wrote. What was marked and copied has the line breaks that one sees.
+  - The page of the handbook has a reply with all of these forms.
+- **Not here.** Formulas: they stay as they are written. Files and web pages in the panes: they show their source.
+
+### 73. The line around the window goes round its corners
+
+- **Goal.** The person said on 24 December, with a picture: "app window corners are broken". The thin line around the window ends before each corner, and the round part has no edge.
+- **Files.** `ui`: `window.rs`, tests `window.rs`. App: `frame.rs`, `start.rs`, `outside.rs` if Windows has to be asked. Handbook: `frame.rs`, `start.rs`. `docs/lurq-faults.md`.
+- **Given.** `chrome` in `ui/window.rs` lets lurq draw the line (`ChromeBorderPolicy::Visible`): four straight strips along the edges, `border_layers` in lurq's `components/window_chrome.rs`. Windows
+  11 rounds the window itself, for we ask it to with `with_rounded_corners(true)`: by 8 pixels at a scale of 100%, more at a larger one. So it cuts off the ends of the strips, and in the curve nothing
+  is drawn. The line that Windows could draw is switched off by lurq (`set_border_color(WindowBorderColor::None)`).
+- **Done when.**
+  - The line goes around the window in one piece, through all four corners, in the colour and width it has now, dark and light, in the app and in the handbook.
+  - It follows the rounding of Windows at every scale: nothing of the line is cut off, and nothing of the window stands outside of it.
+  - A window that fills the screen has no line, as those of other programs.
+  - Where Windows does not round, the corners of the line in the app are square as well: beside another window (snapped), and on Windows 10.
+  - It is drawn over the title bar, the page and what dims them, and takes no press: the outermost pixels still resize the window, and in a window that fills the screen the button to close still hears
+    the very corner.
+  - It renders only when the window's size or state changes: `quick` holds that.
+  - The fault is in `docs/lurq-faults.md`, with a small example, for lurq is the user's.
+- **Not here.** Another shadow or another radius of the window. Square corners in the handbook: it asks Windows nothing, and a second copy of these calls costs more than the fault. So beside another
+  window and on Windows 10 its line stays round, and a bit of the title bar's and the page's ground stands outside of it in the corners.
+
+### 74. The row under a message shows only under the pointer, and fades
+
+- **Goal.** The person said on 24 December, after they had tried task 66: "actions and timestamp should only show when I hover over the component that combines actions + timestamp and a message with
+  appear/disappear anim like in claude code".
+- **Files.** `ui`: `under_message.rs`, its tests, the page of the handbook for a chat. App: `chat/transcript/under.rs`, `chat/transcript/lines.rs`, `chat/transcript/row.rs`, tests `under_messages.rs`,
+  `quick.rs`, `quick/`. `PLAN.md`, under "Chat".
+- **Given.** Now the rows of the last message and of the last reply are always there (`Under::stays`), and any other one shows while the pointer is somewhere on the lines of its message or reply, over
+  the whole width of the chat. It is there or not, without a way between. lurq moves the opacity of an element by itself (`.transition(..)`), and menus have their times from `theme/menus.rs`.
+- **Done when.**
+  - No row is always there, that of the last message and of the last reply neither.
+  - A message and its row are one block, and the row shows while the pointer is in that block. For a message of the person the block is as wide as the wider of the bubble and the row, and has the
+    pictures above the bubble in it: in the empty space beside a bubble nothing shows. For a reply it is the width of the text, from the line with the agent's name down to the row, with all steps and
+    the spaces between them.
+  - From the message one gets to the buttons without the row going, and from one line of a reply to the next without a flicker.
+  - It fades in and fades out, each in 160 milliseconds, the time in which a menu opens. If the pointer comes back while it fades out, it comes back from where it is. Where the person has switched
+    animations off in Windows, it is there and gone at once.
+  - With the focus in it, it shows as well, and Tab reaches its buttons. Whoever listens to the window finds them at any time.
+  - Nothing moves: the row stands in the space that is there anyway, and below the last line there is room for it.
+  - The fade renders nothing. A pointer that goes over a long chat, or a chat that is scrolled under it, renders only the rows that come and go.
+  - `quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it` failed once in the run of all tests, with one `LineRow` more in one of the two chats that it compares, and passes alone. Find out
+    which row that is, and make the test say what it means without failing on a busy computer.
+  - `PLAN.md` says when the row shows.
+- **Not here.** The drawings: they are changed at the same time. The other buttons: tasks 68 and 69.
+
+### 75. Every control shows the hand, and the message box the text cursor only where one writes
+
+- **Goal.** The person said on 24 December, trying the app: "controls inside chat composer (where I write the message) should change cursor to pointer on hover, right now no matter where inside the
+  composer - I see caret cursor".
+- **Files.** `ui`: `theme/controls.rs`, `message_box.rs`, `screen.rs` for what a test needs, and any component in which the new test finds a wrong cursor; tests of `ui` and of the handbook.
+- **Given.** lurq shows the cursor of the innermost element under the pointer that names one, and its `Button` names none (`ui/button.rs`; `ui/segmented.rs` and `ui/toggle.rs` neither). So each of our
+  buttons shows whatever is around it: the arrow in most places, the text cursor in the message box, where the whole box names it, and in a reply, where the text does (`reply.rs`).
+- **Done when.**
+  - Everything one can press shows the hand, wherever it stands: every kind of button (main, quiet, plain, with a symbol only, of a menu, chooser), segments, switches, rows, lines of menus, links,
+    pictures that open. That comes from the look of the component, not from each place that uses it.
+  - What cannot be pressed now shows the arrow, also in the message box and in a reply.
+  - In the message box the text cursor shows over the place where one writes, with the room around the text, and nowhere else: between the controls and around them it is the arrow. A click there still
+    goes to the text, as before.
+  - Other fields to write in, those of the settings and of the dialogs, have the text cursor over their text, and the hand or the arrow over what else stands in them.
+  - A test of the handbook goes over every page and holds that whatever can be pressed shows the hand and whatever is disabled does not, so that a new component cannot forget it.
+- **Not here.** Cursors for dragging a pane wider or moving the window.
+
+### 77. The runner knows how much of an account is used
+
+- **Goal.** A window can show of every account how much of its limits is used, when they reset, and how much money or how many credits are left, as its maker last said it.
+- **Files.** `link`: `agent.rs`, `messages.rs`, its sentences. `core`: `agent/mod.rs`, `agent/claude_code.rs` with a new `agent/claude_code/usage.rs`, `agent/codex.rs` with a new
+  `agent/codex/usage.rs` and what it shares with `agent/codex/sign_in.rs`, `agent/chat.rs`, `agent/chat/models.rs`, a new `work/usage.rs` beside `work/limits.rs`, `work.rs`, `work/windows.rs`,
+  `bin/practice/accounts.rs`. The tests of both crates.
+- **Given.** All of this was tried on 24 December with Claude Code 2.1.312 and Codex 0.164.0, and started no model.
+  - Claude Code answers `claude -p "/usage" --output-format stream-json --verbose` with an `assistant` line of the model `<synthetic>` that has `usage_report`: `rate_limits.limits[]` with `kind`
+    (`session`, `weekly_all`, `weekly_scoped`), `percent` (used, 0 to 100), `resets_at` (ISO), `scope.model.display_name`; and `extra_usage` with `is_enabled`, `monthly_limit` and `used_credits` in
+    cents, `currency`. It takes about 15 s and costs nothing. `rate_limits` and `limits` can be `null`: not known. The shape is marked experimental by its maker. Its `system/init` line names `usage`
+    in `slash_commands`; where it does not, the text would go to the model.
+  - While a turn runs it writes `rate_limit_event`: `rate_limit_info` with `rateLimitType` (`five_hour`, `seven_day`, `seven_day_opus` and so on), `resetsAt` in seconds and only sometimes
+    `utilization`, from 0 to 1.
+  - Codex: `codex app-server`, spoken to as the sign-in does, `account/rateLimits/read` with `{"excludeResetCreditDetails": true}`. `rateLimitsByLimitId` is a map of `{limitName, primary, secondary,
+    credits, planType}`; a window is `{usedPercent, windowDurationMins, resetsAt}`, in seconds, or `null`; `credits` is `{hasCredits, unlimited, balance}`, the balance a text without a currency. Two
+    seconds. With a key it answers an error.
+  - DeepSeek: `GET /user/balance`, asked already for `standing`: `balance_infos[]` with `currency`, `total_balance`, `granted_balance`, `topped_up_balance`, all texts. OpenRouter: `GET
+    {base}/credits`, `total_credits` less `total_usage`, in dollars; where that is refused with 403, `GET {base}/key` with `limit_remaining`, which can be `null`.
+- **Done when.**
+  - What a window hears of an account is plain data: limits, each with its length in minutes, the model it is for if only one, the share used in whole percent and the time at which it resets if that
+    is known; extra usage, how much is spent of how much; money, how much is left and what of it was paid in and given; credits, a number or unlimited; when all this was said; whether it is asked just
+    now; and why it could not be said, or that this account does not say it at all. Money is never a float. What is missing is "not known" and never 0.
+  - A window asks for an account and says whether an answer from before will do. All windows hear the answers, all of them whenever one has changed, and once after `Follow`, as with the limits. An
+    answer from before will do for five minutes with Claude Code and Codex and for one with an API, unless one of its limits has reset since. "Refresh" asks again, but no account twice within 20 s. By
+    itself the runner asks only after a turn, for the account of that turn, and only while a window is there. Two asks at once for the same account are one, and never more than two programs run for
+    this at a time.
+  - Claude Code is asked without tools, servers, settings of the person and a kept session, in an empty folder, and ended at its first line if that does not name `usage`: nothing ever reaches a model.
+    A `rate_limit_event` with `utilization` renews that one limit.
+  - A window of Codex is known by its length, not by being the first or the second. `account/rateLimitResetCredit/consume` would spend something: it is never sent, and a test holds that.
+  - DeepSeek can name money in two currencies: both are told, one with nothing left only if the other has nothing either.
+  - An API of which we do not know how to ask is not asked and says so.
+  - A refusal, a program that does not answer in time and one that is too old each give a sentence. What was known before stays, with its time.
+  - What was last said is there again after a restart. An account that was removed, signed in anew or given another key has nothing from before.
+  - No account id, no mail address and no key or token from such an answer goes into a log, an error, the database or a test. The answers in the tests have invented numbers.
+  - The practice agents say what the drawings show, so that `dev.py run` has something to see.
+  - `PLAN.md` says it, under "Accounts".
+- **Not here.** Anything that is seen. What a turn or a chat has cost. Going on by itself after a reset.
+
+### 78. The card, the rows and the menu lines of usage
+
+- **Goal.** Every part of the drawings of usage is a component of `ui` and stands in the handbook in each of its states.
+- **Files.** `ui`: a new `usage.rs`, a new `details/usage.rs`, `details.rs`, `details/context.rs`, `settings_sidebar.rs`, `under_box.rs`, `agent_menu.rs`, their texts. The handbook: `pages/details.rs`
+  with `pages/details/`, `pages/settings.rs`, `pages/settings_sidebar.rs`, `pages/under_box.rs`, `pages/agent_menu.rs`. The tests of both.
+- **Given.** The frames, as pictures in `E:/projects/simpleharness/target/frames/`: `settings-usage.png`, `usage-numbers.png`, `usage-with-money.png`, `usage-states.png`, `usage-nearly-used-up.png`,
+  `usage-turn-at-the-limit.png`, `usage-account-menu.png`, `usage-agent-menu-model-at-the-limit.png`, and the components in `usage-components-settings.png` ("Usage of an account", "Usage of all
+  accounts"), `usage-components-details.png` and `usage-components-chat.png` (the last row under "Settings row"). The components take what they show as plain data of their own; what the runner says is
+  task 77.
+- **Done when.**
+  - The card "Usage" stands below "Context" and is built like it: heading with an arrow, the value, a small bar; a click opens its rows, and whether it is open is kept outside. The heading names the
+    limit and says "used" of a share and "left" of money. For money there is no bar. The bar is the one of "Context", made once for both.
+  - A limit is orange from 90 percent on, in the heading, in its row and in the bar. Money is orange below 1 dollar or 7 yuan, or below 1 of another currency.
+  - The rows of an account on the page: name, limit, bar, share, when it resets. The bar takes what room is left, so that in a narrow window no text is cut but the name, which ends in "…" and is whole
+    under the pointer. Money and credits have no bar. Without numbers there is one line with what to say and at most one button.
+  - An account that is asked just now for the first time turns; one with numbers keeps them while it is asked again. What was not answered stands below the old numbers with their time.
+  - Shares, times and money are written in one place, by `Words`: "46% used", "resets at 16:40", "resets tomorrow at 09:00", "resets on Monday at 09:00" and the short form of the card, "resets Mon at
+    09:00"; "$8.42 left", "¥56.10 left", another currency with its letters. 100 percent only if it is used up: 99.6 is 99. Less than a cent is not "$0.00 left".
+  - In the row under the message box and in the menus a long name of an account gives way with "…"; the time, the share and the money are never cut.
+  - The settings have the entry "Usage" between "Agents" and "MCP servers".
+  - Everything can be reached and read out: a bar says its share, a row reads as one sentence.
+- **Not here.** Where the numbers come from, and the page itself: task 79.
+
+### 79. Usage in the window
+
+- **Goal.** One sees how much of the quota is used and how much money is left: in the details of a chat, under the message box when it gets short, in the menus of accounts, and of all accounts in the
+  settings.
+- **Files.** App: a new `known/usage.rs`, `known.rs`, a new `side/details/usage.rs`, `side/details.rs`, a new `settings/usage.rs`, `place.rs`, `chat/under_box.rs`, `chat/account_menu.rs`,
+  `chat/agent_menu/`, `chat/models/instead.rs`, their texts; the tests beside them and one of the whole. `PLAN.md`.
+- **Given.** Task 77 says it, task 78 shows it. The frames are named there.
+- **Done when.**
+  - The card stands in the details of every chat whose chosen account says something, and shows the account in the message box: change the account or the model there, and it follows. In its heading
+    and under the box count only the limits that hold for the chosen model; the opened card lists all. While nothing is known there is no card.
+  - From 90 percent on, or with little money, the account under the message box says it in orange, "Work · 92% used", "Main · $0.42 left". At its limit it says when it is back. If extra usage is on,
+    it says what is left of it instead, "Work · $16.80 left", for there the work goes on and costs money.
+  - Each account in the menu under the box and at the top of the agent menu says how much is used or left, in grey. What it says now, "Signed out" or "back at 16:00", goes before.
+  - The page "Usage" in the settings lists the agents and accounts in the order of the page "Agents". "Sign in", "Replace key", "Add key" and "How to install" do what they do there. "Add money" opens
+    the page of the maker in the browser: DeepSeek https://platform.deepseek.com/top_up, OpenRouter https://openrouter.ai/settings/credits. "Refresh" asks all of them again and turns while it does.
+    Below stands when the oldest of the shown numbers was said, and which APIs do not say anything.
+  - The window asks when something is about to be shown: the account of the open chat, the accounts of a menu that opens, all of them for the page. It never asks while nothing of it can be seen, and
+    does not ask more often because something renders.
+  - Without an account the page says so and leads to "Agents".
+  - A new number renders the card and nothing else of the chat; a test counts it.
+  - `PLAN.md` says it: the card in the table of the details, the page in the settings, the lines of the menus.
+- **Not here.** What a turn or a chat has cost. A notice of Windows. Going on by itself after a reset.
+
+### 80. More room between a message and its row
+
+- **Goal.** The person said on 24 December, trying the app: "we need bigger gap between message bubble and status". The status is the row with the time and the buttons.
+- **Files.** App: `chat/transcript/` and the tests that measure it. `ui`: `under_message.rs`, only if a measure belongs there.
+- **Given.** The row is 24 high and fills all of the distance between two blocks: the bubble ends where the row begins, and the next block begins where the row ends. The drawings show how it is meant
+  to be, `message-under-the-pointer.png` and `editing-a-message.png` in `E:/projects/simpleharness/target/frames/`: the row 8 below its message and 8 above what follows.
+- **Done when.**
+  - From one block to the next it is 40: 8, the row, 8. The same after a message, after a reply and where a block has no row, and whether the row shows or not, so nothing moves when it comes. Above
+    the first block it stays as it is.
+  - On its way from the message to the row the pointer never leaves them: the 8 between the two belong to them. The 8 below the row do not.
+  - While a turn goes on, there is as much room below its last line as its row will take, so nothing moves when it ends, and below the row of the last reply it is as far to the message box as before.
+  - What is guessed of a line that has not been measured yet counts the new distances too: a chat of 5,000 entries opens at its end without a jump, and a place in the middle is found again.
+  - The pane of a helper stays as it is.
+- **Not here.** Anything else of the row.
+
 ## Left out
 
 Known before the building begins. None of it is drawn or planned for this step.
@@ -2131,7 +2322,7 @@ Known before the building begins. None of it is drawn or planned for this step.
 - A program to install, a release build, updates, and a symbol of our own for the taskbar. `dev.py open` starts it from the project.
 - A log of the window. What goes wrong is said on the screen, and the runner has a log of its own.
 - A message of Windows when a chat needs the person and another window is in front.
-- Messages that wait in a row while an agent works, and changing one that was sent.
+- Messages that wait in a row while an agent works.
 - A reason for the agent when something is denied. The runner would take one.
 - Searching what was said in chats. The runner finds chats by their list alone.
 - Making the sidebar or a pane wider by hand.

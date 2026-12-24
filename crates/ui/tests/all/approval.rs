@@ -3,10 +3,10 @@ use std::time::Duration;
 
 use lurq::app::events::MouseEvent;
 use lurq::components::Column;
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::layout::quad::{Quad, QuadContent};
 use simpleharness_link::changes::Lines;
-use simpleharness_ui::approval::{About, Approval, Listed, Offer, Press, Want, When};
+use simpleharness_ui::approval::{About, Approval, Listed, Offer, OnPress, Press, Want, When};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::explained::Explained;
@@ -103,7 +103,7 @@ fn row(size: (u32, u32), wants: impl Into<Arc<[Want]>>) -> Shown {
   let (pressed, lost) = (Pressed::default(), Arc::<Mutex<Vec<u64>>>::default());
   let on_press = {
     let pressed = pressed.clone();
-    Arc::new(move |number, press| pressed.0.lock().unwrap().push((number, press)))
+    Arc::new(move |number, press, _: Option<&ElementRef>| pressed.0.lock().unwrap().push((number, press)))
   };
   let asks = Signal::new(Approval {
     id: "asks".into(),
@@ -903,9 +903,9 @@ fn approval_closes_the_menu_when_another_comes() {
 #[test]
 fn approval_is_not_allowed_with_a_press_that_began_before() {
   let pressed = Pressed::default();
-  let on_press: Arc<dyn Fn(u64, Press) + Send + Sync> = {
+  let on_press: OnPress = {
     let pressed = pressed.clone();
-    Arc::new(move |number, press| pressed.0.lock().unwrap().push((number, press)))
+    Arc::new(move |number, press, _: Option<&ElementRef>| pressed.0.lock().unwrap().push((number, press)))
   };
   let (number, moves) = (Signal::new(1), Signal::new(true));
   let on_lost_focus: Arc<dyn Fn(u64) + Send + Sync> = Arc::new(|_| {});

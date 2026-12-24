@@ -7,6 +7,7 @@ use simpleharness_link::messages::{Ask, Refusal};
 use simpleharness_link::settings::{Account, AgentKind, Change, NewAccount, Typed, deepseek};
 use simpleharness_link::told::{Told, Value};
 use simpleharness_link::turn::FailureKind;
+use simpleharness_ui::presses::DOUBLE;
 
 use crate::support::scene::{CSV, DEEPSEEK, NORTHWIND, OLLAMA, OPENROUTER, TEAM};
 use crate::support::screen::Screen;
@@ -776,6 +777,56 @@ fn accounts_an_address_is_looked_at_before_anything_is_asked() {
 }
 
 #[test]
+fn accounts_an_address_is_kept_without_the_end_of_one_question() {
+  let address_of = |stage: &Stage, api: &str| {
+    stage.world(|world| {
+      let mut kinds = world.settings.accounts.iter().map(|account| &account.agent);
+      match kinds.find(|kind| kind.name() == api) {
+        Some(AgentKind::Api { address, .. }) => address.to_string(),
+        _ => panic!("there is no API {api}"),
+      }
+    })
+  };
+  for (typed, kept) in [
+    (
+      "https://openrouter.ai/api/v1/chat/completions",
+      "https://openrouter.ai/api/v1",
+    ),
+    (
+      "https://openrouter.ai/api/v1/chat/completions/",
+      "https://openrouter.ai/api/v1",
+    ),
+    ("https://openrouter.ai/api/v1/models", "https://openrouter.ai/api/v1"),
+    (" https://openrouter.ai/api/v1// ", "https://openrouter.ai/api/v1"),
+    ("https://openrouter.ai/", "https://openrouter.ai"),
+    ("http://models", "http://models"),
+    ("http://chat/completions", "http://chat/completions"),
+  ] {
+    let stage = Stage::drawn();
+    let mut screen = opens(&stage, Dialog::AddApi);
+    types(&mut screen, "account-name", "Together");
+    types(&mut screen, "account-address", typed);
+    types(&mut screen, "account-model", "qwen3-coder:30b");
+    let held = stage.holds(is_of_a_new_one);
+    presses(&mut screen, "account-add");
+    assert_eq!(screen.value("account-address"), kept, "{typed}");
+    held.go();
+    screen.until("the dialog has closed", |screen| !is_open(screen));
+    assert_eq!(address_of(&stage, "Together").trim_end_matches('/'), kept);
+
+    asks_for(&mut screen, edit("Together"));
+    assert_eq!(screen.value("api-address"), kept, "{typed}");
+    types(&mut screen, "api-address", typed);
+    let held = stage.holds(|ask| matches!(ask, Ask::Change(Change::Api { .. })));
+    presses(&mut screen, "api-save");
+    assert_eq!(screen.value("api-address"), kept, "{typed}");
+    held.go();
+    screen.until("the dialog has closed", |screen| !is_open(screen));
+    assert_eq!(address_of(&stage, "Together").trim_end_matches('/'), kept);
+  }
+}
+
+#[test]
 fn accounts_another_site_loses_its_keys_once_it_is_saved() {
   let new = "https://eu.openrouter.ai/api/v1";
   let without = |account: &str| {
@@ -941,6 +992,44 @@ fn accounts_a_key_that_is_refused_has_taken_the_place_of_the_old_one() {
   stage.obeys();
   presses(&mut screen, "key-save");
   screen.until("the dialog has closed", |screen| !is_open(screen));
+}
+
+#[test]
+fn accounts_the_next_key_takes_the_place_of_one_that_is_refused() {
+  const NEXT: &str = "sk-another-one-of-these";
+  let refused = FailureKind::KeyRefused;
+  for (dialog, key, button) in [
+    (add_to("DeepSeek"), "account-key", "account-add"),
+    (add_to("OpenRouter"), "account-key", "account-add"),
+    (key_of(OLLAMA), "key", "key-save"),
+    (key_of(TEAM), "key", "key-save"),
+  ] {
+    let stage = Stage::drawn();
+    new_ones_are(&stage, refused.clone(), "It is refused.");
+    let mut screen = opens(&stage, dialog);
+    if key == "account-key" {
+      types(&mut screen, "account-name", "Freelance");
+    }
+    for account in [OLLAMA, TEAM] {
+      standing_of(&stage, account, refused.clone(), "It is refused.");
+    }
+    types(&mut screen, key, "sk-only-half-of-");
+    screen.key("Enter");
+    screen.awaits("accept this key");
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some(key));
+    screen.picture(&format!("{key}-refused"));
+    screen.paste(ClipboardContent::text(KEY));
+    assert_eq!(screen.value(key), KEY);
+    assert!(!screen.shows("accept this key"));
+
+    screen.wait(DOUBLE);
+    screen.click(button);
+    screen.awaits("accept this key");
+    screen.settle();
+    screen.write(NEXT);
+    assert_eq!(screen.value(key), NEXT);
+  }
 }
 
 #[test]

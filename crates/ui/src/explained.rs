@@ -5,18 +5,20 @@ use lurq::app::ctx::{Ctx, Placement};
 use lurq::components::{Column, Text};
 use lurq::layout::text_style::FontWeight;
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
 use lurq::ui::{FontFamily, HoverCard, TooltipPart};
 use simpleharness_link::visible::written_out;
 
-use crate::controls::{Scroll, scroll, tip};
+use crate::controls::{Scroll, focus, scroll, tip};
 use crate::i18n::Words;
 use crate::pane::{begin, from_the_left, joined};
 use crate::theme::{Shade, Space, Type};
+use crate::words::in_lines;
 
 pub(crate) const WIDEST: f32 = 480.0;
 const HIGHEST: f32 = 240.0;
 /// What is longer than this has to scroll to be seen whole, which a tooltip cannot.
-pub(crate) const MOST_IN_TIP: usize = 600;
+const MOST_IN_TIP: usize = 600;
 const MOST_LINES: usize = 12;
 /// In letters. With more an agent could push its own command out of sight.
 const MOST_SAID: usize = 200;
@@ -30,10 +32,6 @@ pub struct Explained {
 }
 
 impl Explained {
-  fn scrolls(&self) -> bool {
-    self.command.chars().count() > MOST_IN_TIP || self.command.lines().count() > MOST_LINES
-  }
-
   /// Tab goes on into a command that has to be scrolled, unless `is_there_whole` already.
   pub(crate) fn mount(&self, ctx: &mut Ctx, id: &str, is_there_whole: bool, shown: impl Into<Element>) -> Element {
     let explains = Explains {
@@ -70,10 +68,9 @@ impl Component for Over {
     } = ctx.props::<Explains>().clone();
     let shown = ctx.children().to_vec().pop().unwrap_or_default();
     let said = said(&Words::of(ctx), &explained.agent, &explained.says);
-    let lines: Vec<_> = explained.command.trim_end().lines().map(written_out).collect();
-    let command = lines.join("\n");
-    if explained.scrolls() {
-      let all = all(&id, &command, true).focusable(!is_there_whole);
+    let command = in_lines(&explained.command);
+    if scrolls(&command) {
+      let all = all(&id, &command, &command, true).focusable(!is_there_whole);
       return card(Some(&said), &command, all).mount(ctx, shown);
     }
     tip(&said)
@@ -94,13 +91,26 @@ pub(crate) fn said(words: &Words, agent: &str, says: &str) -> Arc<str> {
   from_the_left(said.to_string()).into()
 }
 
-pub(crate) fn all(id: &str, says: &str, is_code: bool) -> Scroll {
+pub(crate) fn scrolls(says: &str) -> bool {
+  says.chars().count() > MOST_IN_TIP || says.lines().count() > MOST_LINES
+}
+
+pub(crate) fn all(id: &str, name: &str, says: &str, is_code: bool) -> Scroll {
   let of = if is_code { Type::Code } else { Type::Label };
   let all = Text::new(says).variant(of.wrapped()).selectable(true);
-  scroll(all.id(format!("whole-{id}-says")))
-    .id(format!("whole-{id}"))
-    .label(says)
-    .max_height(HIGHEST)
+  let all = all.id(format!("whole-{id}-says"));
+  let ring_around_the_text = focus().offset(Space::Xs.px());
+  // The bar lies over what it scrolls.
+  scroll(
+    Column::new()
+      .width(Dimension::Pct(100.0))
+      .padding_right(Space::Md)
+      .child(all),
+  )
+  .id(format!("whole-{id}"))
+  .label(name)
+  .max_height(HIGHEST)
+  .with_other_focus_ring(ring_around_the_text)
 }
 
 pub(crate) fn card(said: Option<&str>, says: &str, all: Scroll) -> HoverCard {
@@ -111,7 +121,7 @@ pub(crate) fn card(said: Option<&str>, says: &str, all: Scroll) -> HoverCard {
   match said {
     Some(said) => {
       let said = Text::new(said).variant(Type::Caption.wrapped());
-      card.child(Column::new().spacing(Space::Xs).child(said).child(all))
+      card.child(Column::new().spacing(Space::Md).child(said).child(all))
     }
     None => card.child(all),
   }

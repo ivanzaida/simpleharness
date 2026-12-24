@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use lurq::app::App;
 use lurq::app::theme::{
-  ControlSize, IconGlyph, IconSvg, PaletteColor, RadiusSize, ShadowStyle, SpacingSize, ThemeDefinition, ThemePalette,
-  TypographyStyle,
+  ControlSize, IconGlyph, IconSvg, PaletteColor, RadiusSize, ShadowStyle, SpacingSize, ThemeBreakpoints,
+  ThemeDefinition, ThemePalette, TypographyStyle,
 };
 use lurq::app::window::Appearance;
 use lurq::layout::text_style::{FontFeature, FontFeatures, FontWeight, GenericFamily, TextStyle};
@@ -467,6 +467,7 @@ const SYMBOL: &[(&str, char)] = &[
   ("file-text", '\u{e0cc}'),
   ("folder", '\u{e0d7}'),
   ("folders", '\u{e33f}'),
+  ("gauge", '\u{e1bf}'),
   ("git-branch", '\u{e0e2}'),
   ("globe", '\u{e0e8}'),
   ("image", '\u{e0f6}'),
@@ -485,9 +486,11 @@ const SYMBOL: &[(&str, char)] = &[
   ("pin-off", '\u{e2b6}'),
   ("plug", '\u{e37f}'),
   ("plus", '\u{e13d}'),
+  ("refresh-cw", '\u{e145}'),
   ("search", '\u{e151}'),
   ("settings", '\u{e154}'),
   ("settings-2", '\u{e245}'),
+  ("split", '\u{e440}'),
   ("square", '\u{e167}'),
   ("square-check", '\u{e559}'),
   ("square-pen", '\u{e172}'),
@@ -551,6 +554,13 @@ pub fn definition() -> ThemeDefinition {
   look.shadows.set(ShadowStyle::Md, shadow.clone());
   look.shadows.set(ShadowStyle::Lg, shadow);
   look.opacities.disabled = NOT_NOW;
+  // Nothing of ours looks at them, and with each that the width of the window crosses lurq renders all of its components.
+  look.breakpoints = ThemeBreakpoints {
+    sm: 0.0,
+    md: 0.0,
+    lg: 0.0,
+    xl: 0.0,
+  };
   for (name, glyph) in SYMBOL.iter().chain(SAME_SYMBOL) {
     look.icons.set(*name, IconGlyph::new(SYMBOLS, *glyph));
   }
@@ -628,6 +638,7 @@ pub fn install(app: &mut App) {
   app.set_generic_family(GenericFamily::Monospace, CODE);
   app.theme().apply(definition());
   app.theme().set_keyframes(menus::grows());
+  app.theme().set_reduce_fades(true);
   show(app.theme(), Theme::default());
 }
 

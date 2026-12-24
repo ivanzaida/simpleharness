@@ -5,9 +5,9 @@ use reqwest::Error as RequestError;
 use simpleharness_link::told;
 use simpleharness_link::told::{Told, without_number};
 
-pub fn why(error: &(dyn Error + 'static)) -> Told {
+pub fn why(who: &str, error: &(dyn Error + 'static)) -> Told {
   let words = words(error);
-  tracing::warn!(error = words, "a server or an API was not reached");
+  tracing::warn!(who, error = words, "a server or an API was not reached");
   let known = layers(error).find_map(|error| {
     let kind = error.downcast_ref::<io::Error>().map(io::Error::kind);
     let is_late = error.downcast_ref().is_some_and(RequestError::is_timeout);
@@ -75,7 +75,7 @@ mod tests {
 
   async fn fails(client: ClientBuilder, address: &str) -> String {
     let client = client.no_proxy().build().unwrap();
-    why(&client.get(address).send().await.unwrap_err()).sentence
+    why("a server", &client.get(address).send().await.unwrap_err()).sentence
   }
 
   async fn serve<A>(answer: impl Fn(TcpStream) -> A + Send + Sync + 'static) -> (String, AbortOnDropHandle<()>)
@@ -156,7 +156,7 @@ mod tests {
     assert!(error.to_string().contains("a-key"), "{error}");
     let said = "HTTP status client error (404 Not Found)";
     assert_eq!(
-      (words(&error), why(&error).sentence),
+      (words(&error), why("a server", &error).sentence),
       (said.to_owned(), said.to_owned())
     );
   }
@@ -165,9 +165,12 @@ mod tests {
   fn reach_leaves_out_the_number_of_any_other_error() {
     let error = io::Error::from_raw_os_error(5);
     assert!(words(&error).ends_with("(os error 5)"), "{error}");
-    let said = why(&io::Error::other(error)).sentence;
+    let said = why("a server", &io::Error::other(error)).sentence;
     assert!(!said.contains("os error") && !said.ends_with('.'), "{said}");
     assert!(words(&io::Error::from_raw_os_error(5)).starts_with(&said), "{said}");
-    assert_eq!(why(&io::Error::other("no such thing.")).sentence, "no such thing");
+    assert_eq!(
+      why("a server", &io::Error::other("no such thing.")).sentence,
+      "no such thing"
+    );
   }
 }

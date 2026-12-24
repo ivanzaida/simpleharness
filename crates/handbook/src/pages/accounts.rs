@@ -311,6 +311,7 @@ impl Kept {
     });
     AccountRow {
       id: self.id.into(),
+      agent: "Claude Code".to_owned(),
       name,
       said: Some(said),
       model: helps.is_none().then(|| (self.model.get(), self.models.clone())),
@@ -351,7 +352,7 @@ fn after(help: Help) -> Option<(Said, Option<Help>)> {
     Help::SignIn => Some((Said::waits("Waiting for your browser"), Some(Help::Cancel))),
     Help::Cancel => Some((Said::trouble("Signed out"), Some(Help::SignIn))),
     Help::AddKey | Help::ReplaceKey => Some((Said::quiet("Key saved"), None)),
-    Help::HowToInstall | Help::AddAccount | Help::Edit => None,
+    Help::HowToInstall | Help::AddAccount | Help::AddMoney | Help::Edit => None,
   }
 }
 

@@ -1,0 +1,102 @@
+{
+  "asks": "Asking {{agent}}",
+  "balance": "Balance",
+  "credits": "Credits",
+  "extra": "Extra usage",
+  "from": {
+    "today": "{{why}}. This is from {{time}}.",
+    "yesterday": "{{why}}. This is from yesterday at {{time}}.",
+    "earlier": "{{why}}. This is from {{day}} {{month}} at {{time}}."
+  },
+  "left": "{{amount}} left",
+  "left_of": "{{left}} of {{whole}} left",
+  "limit": {
+    "day": "Day",
+    "days": {
+      "one": "{{count}} day",
+      "other": "{{count}} days"
+    },
+    "hours": {
+      "one": "{{count}} hour",
+      "other": "{{count}} hours"
+    },
+    "minutes": {
+      "one": "{{count}} minute",
+      "other": "{{count}} minutes"
+    },
+    "month": "Month",
+    "of_unknown_length": "Limit",
+    "of_model": "{{limit}}, {{model}}",
+    "week": "Week"
+  },
+  "money": {
+    "below_zero": "−{{money}}",
+    "dollars": "${{amount}}",
+    "less": "less than {{money}}",
+    "other": "{{amount}} {{currency}}",
+    "yuan": "¥{{amount}}"
+  },
+  "not_known": "not known",
+  "read": {
+    "name": "{{account}}, {{name}}",
+    "plain": "{{name}}: {{says}}",
+    "with_more": "{{name}}: {{says}}, {{more}}"
+  },
+  "resets": {
+    "since": "has reset since",
+    "today": "resets at {{time}}",
+    "tomorrow": "resets tomorrow at {{time}}",
+    "monday": "resets on Monday at {{time}}",
+    "tuesday": "resets on Tuesday at {{time}}",
+    "wednesday": "resets on Wednesday at {{time}}",
+    "thursday": "resets on Thursday at {{time}}",
+    "friday": "resets on Friday at {{time}}",
+    "saturday": "resets on Saturday at {{time}}",
+    "sunday": "resets on Sunday at {{time}}",
+    "later": "resets on {{day}} {{month}} at {{time}}"
+  },
+  "resets_short": {
+    "monday": "resets Mon at {{time}}",
+    "tuesday": "resets Tue at {{time}}",
+    "wednesday": "resets Wed at {{time}}",
+    "thursday": "resets Thu at {{time}}",
+    "friday": "resets Fri at {{time}}",
+    "saturday": "resets Sat at {{time}}",
+    "sunday": "resets Sun at {{time}}",
+    "later": "resets {{day}} {{month}}"
+  },
+  "short_months": {
+    "january": "Jan",
+    "february": "Feb",
+    "march": "Mar",
+    "april": "Apr",
+    "may": "May",
+    "june": "Jun",
+    "july": "Jul",
+    "august": "Aug",
+    "september": "Sep",
+    "october": "Oct",
+    "november": "Nov",
+    "december": "Dec"
+  },
+  "spent": "{{amount}} spent",
+  "unlimited": "unlimited",
+  "updated": {
+    "now": "Updated just now.",
+    "minutes": {
+      "one": "Updated {{count}} minute ago.",
+      "other": "Updated {{count}} minutes ago."
+    },
+    "hours": {
+      "one": "Updated {{count}} hour ago.",
+      "other": "Updated {{count}} hours ago."
+    },
+    "days": {
+      "one": "Updated {{count}} day ago.",
+      "other": "Updated {{count}} days ago."
+    },
+    "of_this_year": "Updated on {{day}} {{month}}.",
+    "of_another_year": "Updated on {{day}} {{month}} {{year}}."
+  },
+  "used": "{{percent}}% used"
+}

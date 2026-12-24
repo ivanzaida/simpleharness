@@ -5,10 +5,10 @@ use std::time::Duration;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
-use simpleharness_ui::approval::{About, Approval, Listed, Offer, Press, Want, When};
+use simpleharness_ui::approval::{About, Approval, Listed, Offer, OnPress, Press, Want, When};
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::theme::Space;
 
@@ -56,12 +56,7 @@ impl Asks {
     asks
   }
 
-  fn approval(
-    &self,
-    number: u64,
-    on_press: &Arc<dyn Fn(u64, Press) + Send + Sync>,
-    on_lost_focus: &Arc<dyn Fn(u64) + Send + Sync>,
-  ) -> Approval {
+  fn approval(&self, number: u64, on_press: &OnPress, on_lost_focus: &Arc<dyn Fn(u64) + Send + Sync>) -> Approval {
     Approval {
       id: self.id.into(),
       number,
@@ -338,7 +333,7 @@ fn kinds() -> Vec<(&'static str, Asks)> {
 
 struct Kind {
   answering: Signal<Option<Press>>,
-  on_press: Arc<dyn Fn(u64, Press) + Send + Sync>,
+  on_press: OnPress,
   on_lost_focus: Arc<dyn Fn(u64) + Send + Sync>,
 }
 
@@ -353,7 +348,7 @@ impl Component for Kind {
     });
     let on_press = {
       let answering = answering.clone();
-      Arc::new(move |_, press| {
+      Arc::new(move |_, press, _: Option<&ElementRef>| {
         if !matches!(press, Press::Link { .. }) {
           answering.set(Some(press));
           arrives.restart();
@@ -416,7 +411,7 @@ struct Now {
 struct Tries {
   all: Arc<[Try]>,
   now: Signal<Now>,
-  on_press: Arc<dyn Fn(u64, Press) + Send + Sync>,
+  on_press: OnPress,
   on_lost_focus: Arc<dyn Fn(u64) + Send + Sync>,
 }
 
@@ -459,7 +454,7 @@ impl Component for Tries {
     });
     let on_press = {
       let (all, now) = (all.clone(), now.clone());
-      Arc::new(move |_, press| {
+      Arc::new(move |_, press, _: Option<&ElementRef>| {
         let is_link = matches!(press, Press::Link { .. });
         now.update(|now| match is_link {
           true => now.says = says(&all[now.number % all.len()].asks, Some(press)),

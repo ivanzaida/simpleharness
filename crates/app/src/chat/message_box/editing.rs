@@ -1,0 +1,77 @@
+use std::sync::Arc;
+
+use super::just_put::{is_just_put, is_put};
+use crate::chat::attached::Attaching;
+use crate::chat::attached::queue::{Queue, change};
+use crate::chat::refused::forget_all_refused;
+use crate::desk::Desk;
+use crate::known::{Draft, Editing, OpenChat, Opening};
+use crate::story::{Key, Says};
+
+pub fn begins_or_ends(desk: &Desk, chat: &OpenChat, message: u64) {
+  if chat.sending.get_untracked() || is_just_put(desk, chat) {
+    return;
+  }
+  let is_edited = chat
+    .editing
+    .with_untracked(|editing| editing.as_ref().is_some_and(|editing| editing.message == message));
+  if is_edited {
+    ends(desk, chat);
+  } else {
+    begins(desk, chat, message);
+  }
+}
+
+fn begins(desk: &Desk, chat: &OpenChat, message: u64) {
+  let line = chat.line(Key::Entry(message));
+  let Some(Says::You { text, pictures, .. }) = line.as_ref().map(|line| &line.says) else {
+    return;
+  };
+  leaves(chat);
+  let draft = Draft::new(text.clone(), Arc::default());
+  chat.editing.set(Some(Arc::new(Editing { message, draft })));
+  let attaching = Attaching {
+    desk: desk.clone(),
+    chat: chat.clone(),
+  };
+  attaching.kept_with_a_message(pictures);
+  is_put(desk, chat);
+  desk.places.to_message_box();
+}
+
+pub fn ends(desk: &Desk, chat: &OpenChat) {
+  if chat.sending.get_untracked() {
+    return;
+  }
+  leaves(chat);
+  is_put(desk, chat);
+  desk.places.to_message_box();
+}
+
+fn leaves(chat: &OpenChat) {
+  if let Some(editing) = chat.editing.get_untracked() {
+    chat.editing.set(None);
+    change(&Queue::of(chat), |queue| queue.forgets(&editing.draft));
+  }
+  // A refused picture stays marked: it can be one of the draft that comes back.
+  forget_all_refused(chat);
+}
+
+/// Another window can go back behind the message that is edited here, and what was written here is not to go with it.
+pub fn outlives_its_message(chat: &OpenChat) -> impl Fn() + Send + Sync + use<> {
+  let chat = chat.clone();
+  move || {
+    let (editing, lines) = (chat.editing.get(), chat.lines.get());
+    let (is_sending, opening) = (chat.sending.get(), chat.opening.get());
+    let Some(editing) = editing.filter(|_| !is_sending && opening == Opening::There) else {
+      return;
+    };
+    let is_there = lines.iter().any(|line| line.key == Key::Entry(editing.message));
+    if !is_there {
+      let Draft { text, pictures } = &editing.draft;
+      chat.draft.begins_with(&text.get_untracked(), &pictures.get_untracked());
+      change(&Queue::of(&chat), |queue| queue.moves(&editing.draft, &chat.draft));
+      chat.editing.set(None);
+    }
+  }
+}

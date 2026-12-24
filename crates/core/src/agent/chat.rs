@@ -5,12 +5,14 @@ use futures_util::future::BoxFuture;
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue, RETRY_AFTER};
 use reqwest::{Client, RequestBuilder, Response, StatusCode, redirect};
 use serde_json::{Value, json};
+use simpleharness_link::agent::Quota;
+use simpleharness_link::settings::base_of_an_api;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tokio::time::sleep;
 use url::Url;
 
-use super::{Agent, AgentError, EarlierPicturesInWords, Model, Ran, Standing, Steps, Turn};
+use super::{Agent, AgentError, EarlierPicturesInWords, Model, Ran, Source, Standing, Steps, Turn};
 use crate::event::{Step, Usage, since_1970};
 use crate::halves;
 use crate::here::past_proxy;
@@ -27,6 +29,7 @@ mod message;
 mod models;
 mod session;
 mod stream;
+mod usage;
 
 pub(crate) use session::TABLES;
 
@@ -66,7 +69,8 @@ impl From<AgentError> for Refusal {
 
 impl ChatApi {
   pub fn new(name: &str, base_url: &str, key: Secret) -> Self {
-    let base_url = base_url.trim_end_matches('/');
+    let base = Url::parse(base_url).map(|url| base_of_an_api(url).to_string());
+    let base_url = base.as_deref().unwrap_or(base_url).trim_end_matches('/');
     Self {
       name: name.into(),
       base_url: base_url.into(),
@@ -239,7 +243,7 @@ impl ChatApi {
       Err(_) => client,
     };
     client.build().map_err(|error| {
-      let why = reach::why(&error);
+      let why = reach::why(&self.name, &error);
       self.failed(told!("chat_api.no_connections", name = &self.name, why))
     })
   }
@@ -294,7 +298,7 @@ impl ChatApi {
   }
 
   fn unreachable(&self, error: &reqwest::Error) -> AgentError {
-    let (name, address, why) = (&self.name, &self.base_url, reach::why(error));
+    let (name, address, why) = (&self.name, &self.base_url, reach::why(&self.name, error));
     self.failed(told!("chat_api.not_reached", name, address, why))
   }
 
@@ -566,6 +570,17 @@ impl Agent for ChatApi {
 
   fn standing_knows_the_balance(&self) -> bool {
     self.maker.tells_balance()
+  }
+
+  fn source_of_usage(&self) -> Source {
+    match self.maker {
+      Maker::DeepSeek | Maker::OpenRouter => Source::Server,
+      Maker::Other => Source::Nobody,
+    }
+  }
+
+  fn usage(&self) -> BoxFuture<'_, Result<Option<Quota>, AgentError>> {
+    Box::pin(self.asked_for_usage())
   }
 
   fn models(&self) -> BoxFuture<'_, Result<Vec<Model>, AgentError>> {

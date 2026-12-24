@@ -531,6 +531,7 @@ fn page_with_the_box(stage: &Stage) -> Screen<'_> {
       id: "message".into(),
       text: chat.draft.text.clone(),
       hint: "Reply to Claude Code".to_owned(),
+      is_editing: false,
       pictures: Arc::default(),
       sees_no_pictures: false,
       state: State::Ready,

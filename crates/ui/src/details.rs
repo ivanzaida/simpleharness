@@ -1,11 +1,14 @@
 mod context;
 mod environment;
+mod heading;
 mod servers;
+mod usage;
 mod work;
 
 use std::sync::Arc;
 
 use lurq::components::Column;
+use lurq::core::ElementRef;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::node::padding::Padding;
@@ -13,6 +16,7 @@ use lurq::node::padding::Padding;
 pub use self::context::{Context, Held};
 pub use self::environment::Environment;
 pub use self::servers::{Server, ServerState, Servers};
+pub use self::usage::Usage;
 pub use self::work::{Changes, Helpers, Tasks};
 use crate::controls::scroll;
 use crate::theme::Space;
@@ -28,6 +32,7 @@ pub enum Press {
   Instructions,
   AddInstructions,
   Changes,
+  Usage,
   Helpers,
   Helper(u32),
   Tasks,
@@ -39,7 +44,7 @@ pub enum Press {
 }
 
 /// Made once, in `create`, and the same for all cards: a new one in each `render` would render each card each time.
-pub type OnPress = Arc<dyn Fn(Press) + Send + Sync>;
+pub type OnPress = Arc<dyn Fn(Press, &ElementRef) + Send + Sync>;
 
 /// It fills the room that it is given, which has to have a height, but gets no wider than it is drawn. It scrolls if the
 /// cards need more.

@@ -1,6 +1,8 @@
 {
+  "account_of_agent": "{{agent}}, {{account}}",
   "add_account": "Add account",
   "add_key": "Add key",
+  "add_money": "Add money",
   "add_project": "Add project",
   "cancel": "Cancel",
   "changes": "Changes",
@@ -11,6 +13,20 @@
   "how_to_install": "How to install",
   "mcp_servers": "MCP servers",
   "name": "Name",
+  "of": {
+    "add_account": "Add account for {{name}}",
+    "add_key": "Add key for {{name}}",
+    "add_money": "Add money to {{name}}",
+    "cancel": "Cancel the sign-in to {{name}}",
+    "edit": "Edit {{name}}",
+    "how_to_install": "How to install {{name}}",
+    "more": "More for {{name}}",
+    "reconnect": "Reconnect {{name}}",
+    "remove": "Remove {{name}}",
+    "replace_key": "Replace key of {{name}}",
+    "sign_in": "Sign in to {{name}}",
+    "sign_out": "Sign out of {{name}}"
+  },
   "reconnect": "Reconnect",
   "remove": "Remove",
   "rename": "Rename",
@@ -20,5 +36,6 @@
   "sign_in": "Sign in",
   "stop": "Stop",
   "try_again": "Try again",
+  "usage": "Usage",
   "waiting_for_browser": "Waiting for your browser"
 }

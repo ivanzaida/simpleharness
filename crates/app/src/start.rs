@@ -27,7 +27,7 @@ const LEAST: (u32, u32) = (720, 480);
 pub const TEXTS: Texts = texts!(
   "en": "accounts", "agent_menu", "agents", "approvals", "busy", "closing", "details", "ends", "frame", "general",
   "helpers", "message_box", "outside", "panes", "pictures", "questions", "search", "server_form", "servers", "sidebar",
-  "steps", "transcript", "under_box",
+  "steps", "transcript", "under_box", "usage",
 );
 
 const PATIENCE: Duration = Duration::from_secs(1);
@@ -65,6 +65,7 @@ pub fn window() -> ExitCode {
   let _driven = is_driven.then(|| driven::by_mcp(&mut tree, &desk));
 
   let is_made = Arc::new(Notify::new());
+  let clock = desk.clock.clone();
   desk.spawn(show(desk.clone(), tree.window().clone(), is_made.clone()));
   WinitWindow::new(app, tree)
     .with_title("simpleharness")
@@ -75,6 +76,7 @@ pub fn window() -> ExitCode {
     .with_visible(false)
     .with_start_without_focus(is_driven)
     .on_position_changed(move |_, _| is_made.notify_one())
+    .on_paint(move |_, _, _| clock.frame_is_handed_over())
     .run();
   let _ = runtime.block_on(async { timeout(FAREWELL, desk.known.leave()).await });
   drop(desk);
@@ -197,6 +199,10 @@ mod driven {
 
     fn is_on_a_screen(&self, place: &WindowPlace) -> bool {
       System.is_on_a_screen(place)
+    }
+
+    fn rounds(&self, window: &WindowHandle) -> bool {
+      System.rounds(window)
     }
   }
 }

@@ -38,6 +38,13 @@ they are.\n\n| Test | Took | Result |\n|---|---:|\
 [the test](tests/csv_rows.rs:42) |\n\n---\n\nThat is all.[^1]\n\n[^1]: But for the \
 tests of the other file.";
 
+const AS_THE_MODELS_WRITE: &str = "These are the steps, *one\nafter the other*:\n1. Read `src/csv.rs`\nand what calls it\n\
+2. Mend `next_row`\n  - the last row counts\n  - so does a quoted line end\n\n**Then, below a heading of its own**\n3. Run \
+the tests\n   1. those of the parser\n   2. all others\n4. Import `ferries.csv` again\n---\nWhat it reads now:\nFile | Rows\n\
+---|---:\n`ferries.csv` | 2**8\n`data/**/*.csv` | 1,204\n\n**Note:**the old rows stay, also those in `__init__` and \
+those of **/*.bak.\n\n> It was slow until\n> 2024. Since then it is not:\n> 10. nine files take 4 ms\n>   - in the \
+tests\n>   - in the app\n> 11. all take a second\n\n```\n1. In code nothing changes\n7. **Note:**it stays\n---\n```";
+
 const CODE: &str = "Run this in the folder of the project:\n\n```sh\ncargo test --test csv_rows -- --nocapture \
 quoted_line_end last_row_without_line_end blank_line_inside && git diff --stat\n```\n\nIt reads the rows with \
 this:\n\n```rust\nfn next_row(&mut self) -> Option<Row> {\n  let line = self.lines.next()?;\n\n  \
@@ -123,6 +130,11 @@ fn draw(_: &mut Ctx) -> Element {
       .within(CHAT, "Words", tells("reply-words", WORDS))
       .within(CHAT, "Grows while one looks", Element::component::<Grows>(()))
       .within(CHAT, "All that it can be made of", tells("reply-shapes", SHAPES))
+      .within(
+        CHAT,
+        "As the models write it, which strict Markdown reads in another way",
+        tells("reply-as-the-models-write", AS_THE_MODELS_WRITE),
+      )
       .within(
         CHAT,
         "Code, which is copied as it stands here",

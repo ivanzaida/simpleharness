@@ -92,6 +92,7 @@ fn now() -> u64 {
 
 #[derive(Clone)]
 pub struct Place {
+  who: Arc<str>,
   keys: Arc<dyn Keys>,
   name: Arc<str>,
   /// The name of the secret of the person's own client.
@@ -117,16 +118,21 @@ type Renewal = Shared<BoxFuture<'static, Result<Secret, SignInError>>>;
 static COMMON: LazyLock<Mutex<HashMap<Arc<str>, Arc<Common>>>> = LazyLock::new(Mutex::default);
 
 impl Place {
-  pub fn new(server: &Url, client: Option<&Client>, keys: Arc<dyn Keys>) -> Self {
+  pub fn new(who: &str, server: &Url, client: Option<&Client>, keys: Arc<dyn Keys>) -> Self {
     let name: Arc<str> = name(server, client).into();
     let common = lock(&COMMON).entry(name.clone()).or_default().clone();
     Self {
+      who: who.into(),
       keys,
       name,
       secret: client.and_then(|client| client.secret.as_deref()).map(Into::into),
       common,
       usual: USUAL,
     }
+  }
+
+  pub fn who(&self) -> &str {
+    &self.who
   }
 
   pub fn set_usual_life(&mut self, usual: Duration) {

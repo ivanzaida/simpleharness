@@ -1,6 +1,7 @@
 mod context;
 mod environment;
 mod servers;
+mod usage;
 pub(super) mod work;
 
 use std::sync::Arc;
@@ -8,7 +9,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use simpleharness_ui::details::{OnPress, Press, column};
 use simpleharness_ui::i18n::Words;
@@ -16,6 +17,7 @@ use simpleharness_ui::i18n::Words;
 use self::context::ContextOfChat;
 use self::environment::EnvironmentOfChat;
 use self::servers::{HelpedServers, ServersOfChat};
+use self::usage::UsageOfChat;
 use self::work::{ChangesOfChat, HelpersOfChat, TasksOfChat};
 use crate::desk::Desk;
 use crate::known::{OpenChat, SignInTo};
@@ -38,7 +40,7 @@ impl Component for Details {
     let (desk, words) = (Desk::of(ctx), Words::of(ctx));
     let chat = ctx.props::<DetailsProps>().chat.clone();
     Self {
-      on_press: Arc::new(move |press| does(&desk, &words, &chat, press)),
+      on_press: Arc::new(move |press, at| does(&desk, &words, &chat, press, at)),
     }
   }
 
@@ -51,6 +53,7 @@ impl Component for Details {
       ctx.mount_keyed::<EnvironmentOfChat>("environment", card.clone()),
       ctx.mount_keyed::<ChangesOfChat>("changes", card.clone()),
       ctx.mount_keyed::<ContextOfChat>("context", card.clone()),
+      ctx.mount_keyed::<UsageOfChat>("usage", card.clone()),
       ctx.mount_keyed::<HelpersOfChat>("helpers", card.clone()),
       ctx.mount_keyed::<TasksOfChat>("tasks", card.clone()),
       ctx.mount_keyed::<ServersOfChat>("servers", card),
@@ -83,6 +86,7 @@ fn card_if_any(card: Option<impl Into<Element>>) -> Element {
 #[derive(Clone)]
 struct Kept {
   shows_all_agents: Signal<bool>,
+  shows_usage: Signal<bool>,
   shows_all_helpers: Signal<bool>,
   shows_all_tasks: Signal<bool>,
   shows_all_servers: Signal<bool>,
@@ -94,6 +98,7 @@ impl Default for Kept {
     let folded = || Signal::new(false);
     Self {
       shows_all_agents: folded(),
+      shows_usage: folded(),
       shows_all_helpers: folded(),
       shows_all_tasks: folded(),
       shows_all_servers: folded(),
@@ -108,7 +113,12 @@ impl Kept {
   }
 }
 
-fn does(desk: &Desk, words: &Words, chat: &OpenChat, press: Press) {
+fn does(desk: &Desk, words: &Words, chat: &OpenChat, press: Press, at: &ElementRef) {
+  // Whoever uses the mouse goes on where they are.
+  let opens = |pane| match at.focus_visible_within_signal().get_untracked() {
+    true => desk.side.lead_into(pane, at),
+    false => desk.side.open(pane),
+  };
   match press {
     Press::Project => {
       let settings = desk.known.settings().get_untracked();
@@ -121,17 +131,18 @@ fn does(desk: &Desk, words: &Words, chat: &OpenChat, press: Press) {
     Press::Instructions => {
       let around = chat.surroundings.get_untracked();
       if let Some(path) = around.and_then(|around| around.instructions.first().cloned()) {
-        desk.side.open(Pane::File { path });
+        opens(Pane::File { path });
       }
     }
     Press::AddInstructions => {
       environment::asks_for_instructions(desk, chat, words.t("details.request_for_instructions"));
     }
-    Press::Changes => desk.side.open(Pane::Changes { file: None }),
-    Press::Helpers => desk.side.open(Pane::Helpers { helper: None }),
-    Press::Helper(number) => desk.side.open(Pane::Helpers { helper: Some(number) }),
-    Press::Tasks => desk.side.open(Pane::Tasks { task: None }),
-    Press::Task(id) => desk.side.open(Pane::Tasks { task: Some(id) }),
+    Press::Changes => opens(Pane::Changes { file: None }),
+    Press::Usage => desk.places.go(Place::Settings(Page::Usage)),
+    Press::Helpers => opens(Pane::Helpers { helper: None }),
+    Press::Helper(number) => opens(Pane::Helpers { helper: Some(number) }),
+    Press::Tasks => opens(Pane::Tasks { task: None }),
+    Press::Task(id) => opens(Pane::Tasks { task: Some(id) }),
     Press::Servers => desk.places.go(Place::Settings(Page::Servers)),
     Press::SignIn(name) => Kept::with(chat).helped.signs_in(desk, &name),
     Press::Reconnect(name) => Kept::with(chat).helped.reconnects(desk, name),

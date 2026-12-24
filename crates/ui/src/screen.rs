@@ -1,6 +1,7 @@
 mod backstage;
 mod camera;
 mod pen;
+mod pointer;
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -21,7 +22,9 @@ use lurq::app::runtime::{ClipboardReader, ClipboardWriter};
 use lurq::app::theme::MotionDuration;
 use lurq::app::window::{Appearance, WindowHandle};
 use lurq::app::{App, Tree};
-use lurq::components::{ChromeBorderPolicy, ChromeTitleBar, Column, ResizeHandlePolicy, WindowChrome};
+use lurq::components::{
+  ChromeBorderPolicy, ChromeTitleBar, Column, OBJECT_CHARACTER, ResizeHandlePolicy, WindowChrome,
+};
 use lurq::core::{ElementRect, NodeId};
 use lurq::images::wait_for_decoded_images;
 use lurq::layout::quad::Quad;
@@ -35,6 +38,7 @@ pub use self::backstage::{Backstage, PATIENCE, now, time, zone};
 use self::camera::Camera;
 pub use self::camera::png;
 use self::pen::Pen;
+pub use self::pointer::{Control, Pointed};
 use crate::dialogs::Dialog;
 use crate::i18n;
 use crate::keys::Stroke;
@@ -56,6 +60,9 @@ pub struct Screen {
   size: (u32, u32),
   pressed: Instant,
   moving: Instant,
+  frames_take: Duration,
+  draws_on_another_thread: bool,
+  has_no_time_to_draw: bool,
   wheel: Wheel,
   clipboard: Arc<Clipboard>,
   camera: Option<Camera>,
@@ -83,6 +90,9 @@ impl Screen {
       size,
       pressed: now,
       moving: now,
+      frames_take: Duration::ZERO,
+      draws_on_another_thread: false,
+      has_no_time_to_draw: false,
       wheel: Wheel::default(),
       clipboard,
       camera: None,
@@ -123,18 +133,50 @@ impl Screen {
     self.tree.set_timer_clock(Some(moment));
     self.tree.tick_timers_at(moment);
     self.tree.tick_futures();
-    if self.tree.needs_redraw() {
+    if self.tree.needs_redraw() && !self.has_no_time_to_draw {
       if self.pen.is_none() {
         self.moving += Duration::from_millis(100);
       }
       self.tree.set_animation_clock(Some(self.moving));
-      match &self.pen {
-        Some(pen) => pen.draw(&mut self.tree, &mut self.app),
-        None => {
-          self.tree.pass_headless(&mut self.app);
-        }
+      self.pass();
+    }
+  }
+
+  fn pass(&mut self) {
+    match &self.pen {
+      Some(pen) => pen.draw(&mut self.tree, &mut self.app),
+      None => {
+        self.tree.pass_headless(&mut self.app);
       }
     }
+    if !self.frames_take.is_zero() {
+      self.backstage.wait(self.frames_take);
+    }
+    match self.draws_on_another_thread {
+      true => self.backstage.clock.frame_is_handed_over(),
+      false => self.backstage.clock.frame_is_on_the_screen(),
+    }
+  }
+
+  pub fn draws_on_another_thread(&mut self) {
+    self.draws_on_another_thread = true;
+  }
+
+  pub fn before_the_next_frame(&mut self, does: impl FnOnce(&mut Self)) {
+    self.has_no_time_to_draw = true;
+    does(self);
+    self.has_no_time_to_draw = false;
+    self.turn();
+  }
+
+  pub fn frames_take(&mut self, time: Duration) {
+    self.frames_take = time;
+  }
+
+  pub fn pressed_before(&mut self, time: Duration, does: impl FnOnce(&mut Self)) {
+    self.backstage.clock.presses_have_waited(time);
+    does(self);
+    self.backstage.clock.presses_have_waited(Duration::ZERO);
   }
 
   /// What is pressed from now on only begins to move, until `after`, `rest` or `wait` lets time pass.
@@ -154,6 +196,27 @@ impl Screen {
     self.pen().drawn()
   }
 
+  #[track_caller]
+  pub fn is_seen(&mut self, id: &str) -> bool {
+    self.seen(id) > 0.0
+  }
+
+  /// From 0 to 1. What waits for the pointer or the focus is there before that, and only its letters are not drawn.
+  #[track_caller]
+  pub fn seen(&mut self, id: &str) -> f32 {
+    let (bounds, list) = (self.bounds(id), self.drawn());
+    let letters = list.glyphs.iter().filter(|glyph| {
+      let (x, y) = (glyph.x + glyph.width / 2.0, glyph.y + glyph.height / 2.0);
+      (bounds.x..bounds.x + bounds.width).contains(&x) && (bounds.y..bounds.y + bounds.height).contains(&y)
+    });
+    let seen = letters.map(|glyph| {
+      let around = list.layers.iter();
+      let around = around.filter(|layer| (layer.start_order..layer.end_order).contains(&glyph.order));
+      glyph.color[3] * around.map(|layer| layer.opacity).product::<f32>()
+    });
+    seen.fold(0.0, f32::max)
+  }
+
   /// For what moves alone. What waits for its time, such as a tip, comes with `wait`.
   #[track_caller]
   pub fn after(&mut self, time: Duration) {
@@ -161,6 +224,32 @@ impl Screen {
     self.moving += time;
     self.tree.request_redraw();
     self.turn();
+  }
+
+  /// As a window, it draws only the frames that something moves or changes in. The caret is not counted: lurq tells nobody
+  /// when it blinks.
+  #[track_caller]
+  pub fn draws_in(&mut self, time: Duration) -> usize {
+    const FRAME: Duration = Duration::from_millis(16);
+    self.pen();
+    let until = self.moving + time;
+    let mut drawn = 0;
+    while self.moving < until {
+      self.moving += FRAME;
+      self.backstage.wait(FRAME);
+      self.backstage.catches_up();
+      let moment = self.backstage.moment();
+      self.tree.set_timer_clock(Some(moment));
+      self.tree.tick_timers_at(moment);
+      self.tree.tick_futures();
+      self.tree.set_animation_clock(Some(self.moving));
+      let moves = self.tree.next_timeline_change().is_some_and(|at| at <= self.moving);
+      if moves || self.tree.needs_redraw() {
+        self.pass();
+        drawn += 1;
+      }
+    }
+    drawn
   }
 
   #[track_caller]
@@ -317,6 +406,10 @@ impl Screen {
 
   pub fn focus(&self) -> Option<String> {
     self.tree.focused_element()?.id().map(str::to_owned)
+  }
+
+  pub fn has_ring(&self) -> bool {
+    self.tree.focus_visible()
   }
 
   pub fn ids(&self, begin: &str) -> Vec<String> {
@@ -601,10 +694,24 @@ impl Screen {
 
   #[track_caller]
   pub fn drop_files(&mut self, id: &str, files: impl IntoIterator<Item = PathBuf>) -> bool {
-    let (x, y) = self.point(id);
+    let at = self.point(id);
+    self.drop_files_at(at, files)
+  }
+
+  pub fn drop_files_at(&mut self, (x, y): (f32, f32), files: impl IntoIterator<Item = PathBuf>) -> bool {
     let taken = self.tree.file_drop(DraggedPaths::from_paths(files), x, y);
     self.turn();
     taken
+  }
+
+  pub fn drag_files_to(&mut self, (x, y): (f32, f32), files: impl IntoIterator<Item = PathBuf>) {
+    self.tree.file_drag_enter(DraggedPaths::from_paths(files), x, y);
+    self.turn();
+  }
+
+  pub fn drag_files_away(&mut self) {
+    self.tree.file_drag_leave();
+    self.turn();
   }
 
   pub fn resize(&mut self, width: u32, height: u32) {
@@ -684,9 +791,22 @@ pub fn until_within<S: DerefMut<Target = Screen>>(
   }
 }
 
-/// Of what one key or one press renders at once, components of the same name that do it for the same reason count as one.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Cost {
+  /// Of what one key or one press renders at once, components of the same name that do it for the same reason count as one.
+  pub renders: BTreeMap<&'static str, usize>,
+  pub passes: usize,
+  pub nodes_laid_out: u32,
+  pub nodes_in_tree: usize,
+}
+
 #[track_caller]
 pub fn renders<S: DerefMut<Target = Screen>>(own: &mut S, does: impl FnOnce(&mut S)) -> BTreeMap<&'static str, usize> {
+  cost(own, does).renders
+}
+
+#[track_caller]
+pub fn cost<S: DerefMut<Target = Screen>>(own: &mut S, does: impl FnOnce(&mut S)) -> Cost {
   own.settle();
   let profiler = own.tree.profiling_handle();
   let recording = profiler
@@ -698,11 +818,15 @@ pub fn renders<S: DerefMut<Target = Screen>>(own: &mut S, does: impl FnOnce(&mut
   does(own);
   own.settle();
   let report = profiler.end(recording.id).expect("it has just begun");
-  let mut renders = BTreeMap::new();
+  let (mut renders, mut passes, mut nodes_laid_out, mut nodes_in_tree) = (BTreeMap::new(), 0, 0, 0);
   for sample in &report.samples {
     match &sample.data {
       SampleData::Pass(pass) => {
         assert_eq!(pass.dropped_spans, 0, "more was rendered than can be counted");
+        passes += 1;
+        nodes_laid_out += pass.component_layouts.iter().map(|own| own.nodes).sum::<u32>();
+        let counters = pass.counters.expect("a recording has them of each pass");
+        nodes_in_tree = nodes_in_tree.max(counters.nodes);
         let rendered = pass.spans.iter().filter(|span| span.phase == Phase::Rebuild);
         for component in rendered.filter_map(|span| span.component) {
           *renders.entry(component).or_default() += 1;
@@ -720,7 +844,12 @@ pub fn renders<S: DerefMut<Target = Screen>>(own: &mut S, does: impl FnOnce(&mut
       _ => {}
     }
   }
-  renders
+  Cost {
+    renders,
+    passes,
+    nodes_laid_out,
+    nodes_in_tree,
+  }
 }
 
 type Provides = Arc<dyn Fn(&mut Ctx) + Send + Sync>;
@@ -764,7 +893,7 @@ impl<D: Dialog> Component for Part<D> {
       .title_bar(ChromeTitleBar::new().height(0.0).draw(|_, _| Element::new()))
       .border(ChromeBorderPolicy::Hidden)
       .resize_handles(ResizeHandlePolicy::Disabled);
-    self.around.window(ctx, chrome, |ctx| {
+    self.around.layers(ctx, chrome, false, |ctx| {
       Column::new()
         .size(ALL, ALL)
         .background(Shade::Panel)
@@ -819,14 +948,24 @@ fn way_to<'a>(element: ElementRef<'a>, id: &str, around: &mut Vec<NodeId>) -> Op
 }
 
 fn gather(element: ElementRef<'_>, texts: &mut Vec<String>) {
-  each(element, 0, &mut |element, _| {
-    texts.extend(
-      element
-        .text_content()
-        .filter(|text| !text.is_empty())
-        .map(str::to_owned),
-    );
-  });
+  let own = element.text_content().filter(|text| !text.is_empty());
+  let Some(own) = own else {
+    return element.children().into_iter().for_each(|child| gather(child, texts));
+  };
+  let mut line = String::new();
+  let mut objects = element.children().into_iter();
+  let mut apart = Vec::new();
+  for letter in own.chars() {
+    let object = (letter == OBJECT_CHARACTER).then(|| objects.next()).flatten();
+    // One that is only a text is read as a piece of the line.
+    match object.as_ref().and_then(ElementRef::text_content) {
+      Some(text) => line.push_str(text),
+      None => line.push(letter),
+    }
+    apart.extend(object.filter(|object| object.text_content().is_none()));
+  }
+  texts.push(line);
+  apart.into_iter().chain(objects).for_each(|child| gather(child, texts));
 }
 
 fn folder_of_pictures(named: Option<OsString>) -> Option<PathBuf> {
