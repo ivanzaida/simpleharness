@@ -679,6 +679,66 @@ fn general_is_dimmed_without_a_runner() {
   assert_eq!(says(&screen, "mode"), "Workspace read");
 }
 
+fn tabs_to(screen: &mut Screen, id: &str) {
+  for _ in 0..100 {
+    screen.key("Tab");
+    if screen.focus().as_deref() == Some(id) {
+      return;
+    }
+  }
+  panic!("Tab does not come to {id}");
+}
+
+#[test]
+fn general_page_that_is_opened_has_the_focus_in_the_sidebar() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.settle();
+  let has_focus = |screen: &mut Screen, id: &str| {
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some(id));
+  };
+  screen.key("Ctrl+,");
+  has_focus(&mut screen, "settings-general");
+  screen.key("Alt+Left");
+  has_focus(&mut screen, "message-text");
+  screen.key("Alt+Right");
+  has_focus(&mut screen, "settings-general");
+  screen.key("Shift+Tab");
+  screen.key("Enter");
+  has_focus(&mut screen, "message-text");
+
+  tabs_to(&mut screen, "sidebar-settings");
+  screen.key("Enter");
+  has_focus(&mut screen, "settings-general");
+  screen.key("Alt+Left");
+  has_focus(&mut screen, "message-text");
+
+  tabs_to(&mut screen, &format!("project-{PHOTO_SORTER}-more"));
+  screen.key("Enter");
+  screen.settle();
+  screen.key("Down");
+  screen.key("Enter");
+  has_focus(&mut screen, &format!("settings-{PHOTO_SORTER}"));
+}
+
+#[test]
+fn general_page_after_that_of_a_removed_project_has_the_focus_in_the_sidebar() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, Page::Agents);
+  screen.desk.places.go(Place::Settings(of(PHOTO_SORTER)));
+  screen.settle();
+  tabs_to(&mut screen, "remove-from-list");
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("remove"));
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(now(&screen), Place::Settings(Page::Agents));
+  assert_eq!(screen.focus().as_deref(), Some("settings-agents"));
+}
+
 #[test]
 fn general_change_that_a_runner_took_with_it_is_taken_back() {
   let stage = Stage::drawn();

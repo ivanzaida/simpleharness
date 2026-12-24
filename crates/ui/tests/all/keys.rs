@@ -355,6 +355,16 @@ fn keys_say_whether_they_are_only_held() {
 }
 
 #[test]
+fn keys_say_whether_they_were_pressed_last_and_not_the_pointer() {
+  let mut screen = listens(&Heard::new());
+  assert!(!screen.keys.were_pressed_last());
+  screen.key("Tab");
+  assert!(screen.keys.were_pressed_last());
+  screen.click("message");
+  assert!(!screen.keys.were_pressed_last());
+}
+
+#[test]
 fn keys_that_are_held_act_once() {
   let heard = Heard::new();
   let (page, lines) = (heard.clone(), Signal::new(String::new()));

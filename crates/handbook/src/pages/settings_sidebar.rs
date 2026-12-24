@@ -3,7 +3,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use simpleharness_ui::settings_sidebar::{self, Project, SettingsSidebar};
 use simpleharness_ui::sidebar::WIDTH;
@@ -70,6 +70,7 @@ struct Begins {
 
 struct Stands {
   open: Signal<settings_sidebar::Page>,
+  entry: ElementRef,
   on_open: Arc<dyn Fn(&settings_sidebar::Page) + Send + Sync>,
   on_back: Arc<dyn Fn() + Send + Sync>,
 }
@@ -83,6 +84,7 @@ impl Component for Stands {
     let opens = open.clone();
     Self {
       open,
+      entry: ElementRef::new(),
       on_open: Arc::new(move |page| set(&opens, page.clone())),
       on_back: Arc::new(|| {}),
     }
@@ -100,6 +102,7 @@ impl Component for Stands {
       open: self.open.get(),
       projects,
       are_pages_disabled,
+      entry: self.entry.clone(),
       on_open: self.on_open.clone(),
       on_back: self.on_back.clone(),
     })

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row, Text, TextOverflow};
-use lurq::core::{ElementRef, Ref};
+use lurq::core::{ElementRef, Ref, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::ShrinkLimit;
 use lurq::layout::text_style::TextAlign;
@@ -142,8 +142,10 @@ impl<T: Copy + PartialEq> Becomes<T> {
     let next = if now.is_some() { &self.at } else { else_to };
     let last = self.last.get();
     self.last.set(now);
-    if last.is_some() && last != now && self.at.focus_visible_within_signal().get_untracked() {
-      ctx.focus_visible(next);
+    // What the pointer has pressed shows no focus, and lurq tells only the button itself that it has it.
+    let has_focus = [self.at.focus_signal(), self.at.focus_visible_within_signal()];
+    if last.is_some() && last != now && has_focus.iter().any(Signal::get_untracked) {
+      ctx.focus(next);
     }
   }
 }
@@ -172,7 +174,7 @@ impl Help {
     }
   }
 
-  fn button(self, ctx: &mut Ctx, of: &str, is_busy: bool, on_press: &OnPress) -> Row {
+  fn button(self, ctx: &mut Ctx, of: &str, is_busy: bool, at: &ElementRef, on_press: &OnPress) -> Row {
     let ((name, label), on_press) = (self.names(), on_press.clone());
     let (id, label) = (format!("{name}-{of}"), Words::of(ctx).t(label));
     let button = match self {
@@ -182,6 +184,7 @@ impl Help {
     let button = button
       .size(ButtonSize::Sm)
       .id(&*id)
+      .ref_element(at.clone())
       .loading(is_busy)
       .on_click(Keys::of(ctx).presses().once(&id, move || on_press(self)));
     // In a line without room lurq cuts the words of a button along with the names.
@@ -233,10 +236,9 @@ impl Component for Heading {
     let heading = ctx.props::<AgentHeading>().clone();
     self.helps.hands_on_the_focus(ctx, heading.helps, &self.helps.at);
     let name = in_one_line(&heading.agent);
-    let button = heading.helps.map(|help| {
-      let button = help.button(ctx, &heading.id, heading.is_busy, &heading.on_press);
-      button.ref_element(self.helps.at.clone())
-    });
+    let button = heading
+      .helps
+      .map(|help| help.button(ctx, &heading.id, heading.is_busy, &self.helps.at, &heading.on_press));
     let line = Row::new()
       .width(ALL)
       .height(height::FIELD)
@@ -365,10 +367,9 @@ impl Component for Account {
       .child(named)
       .child(state);
     if refused_name.is_none() {
-      let button = account.helps.map(|help| {
-        let button = help.button(ctx, &account.id, account.is_busy, &account.on_press);
-        button.ref_element(self.helps.at.clone())
-      });
+      let button = account
+        .helps
+        .map(|help| help.button(ctx, &account.id, account.is_busy, &self.helps.at, &account.on_press));
       let model = account.model.map(|(model, handle)| {
         let button = handle.on(menu_button(&in_one_line(&model)));
         let button = button
