@@ -18,7 +18,7 @@ use super::stage::Stage;
 use super::{project, waits_for, writes};
 use crate::support::model::{Model, Say};
 
-const RUNNER: &str = env!("CARGO_BIN_EXE_simpleharness-runner");
+pub const RUNNER: &str = env!("CARGO_BIN_EXE_simpleharness-runner");
 /// Longer than a runner stays that has nothing to do.
 const A_WHILE: Duration = Duration::from_secs(8);
 
