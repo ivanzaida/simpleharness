@@ -14,6 +14,7 @@ use simpleharness_link::serve::{Service, Window, serve_one};
 use simpleharness_link::server::{ServerState, ServerStatus};
 use simpleharness_link::settings::{Change, Settings};
 use simpleharness_link::task::Task;
+use simpleharness_link::told::Told;
 use simpleharness_ui::clock::Clock;
 use tokio::sync::{Notify, OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock, oneshot, watch};
 use tokio::task::{AbortHandle, yield_now};
@@ -284,7 +285,7 @@ impl Inside {
         let news = News::Lost {
           chat: *gone,
           look: look.number,
-          why: "This chat is no longer there.".to_owned(),
+          why: Told::said("This chat is no longer there."),
         };
         queue.put(To::Look(look.clone()), news);
       }
@@ -783,7 +784,7 @@ impl Runner for Door {
       if let Ok(Reach::Fails(why)) = how.as_deref() {
         return Err(RunnerError::NotStarted {
           name: self.name().to_owned(),
-          why: why.clone(),
+          why: Told::said(why),
         });
       }
       drop(how);

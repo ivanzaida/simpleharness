@@ -184,7 +184,7 @@ fn text(steps: &[Step]) -> String {
 
 fn failure(end: End) -> String {
   match end {
-    End::Failed(AgentError::Failed(sentence)) => sentence,
+    End::Failed(AgentError::Failed(told)) => told.sentence,
     end => panic!("no failure with a sentence: {end:?}"),
   }
 }
@@ -202,11 +202,14 @@ fn at_limit(end: End) -> Option<SystemTime> {
 
 #[track_caller]
 fn out_of_money(end: &End) {
-  let expected = Failure {
-    kind: FailureKind::AtLimit { until: None },
-    sentence: "This account of DeepSeek has no money left. Add some, or go on with another one.".into(),
+  let Ended::Failed(Failure { kind, told }) = end.into() else {
+    panic!("no failure: {end:?}")
   };
-  assert_eq!(Ended::from(end), Ended::Failed(expected));
+  assert_eq!(kind, FailureKind::AtLimit { until: None });
+  assert_eq!(
+    told.sentence,
+    "This account of DeepSeek has no money left. Add some, or go on with another one."
+  );
 }
 
 fn call(id: &str, arguments: Value) -> ToolCall {
@@ -835,8 +838,8 @@ async fn chat_says_what_is_wrong_with_the_key_or_the_balance() {
     let model = Model::start([]).await;
     let key = Secret::new(format!("{KEY}{between}{KEY}"));
     let (_, end) = run_to_end(api("DeepSeek", &model.url, key, desk.clone()), Some("some-model")).await;
-    let sentence = failure(end);
-    assert!(sentence.contains("key") && !sentence.contains(KEY), "{sentence}");
+    assert!(!format!("{end:?}").contains(KEY), "{end:?}");
+    assert!(failure(end).contains("key"));
     assert!(model.asked().is_empty());
   }
 }
@@ -884,28 +887,32 @@ async fn chat_never_repeats_the_key() {
   let error = json!({"error": {"message": format!("Your api key: {KEY} is invalid.")}}).to_string();
   // Where a long message is cut, half a key must not be left.
   let long = json!({"error": format!("{}{KEY}", "x".repeat(540))}).to_string();
+  let last = json!({"error": {"message": format!("Wrong key: {KEY}.")}}).to_string();
   let script = [
     refusal(400, &error),
     refusal(400, &long),
+    refusal(400, &last),
+    refusal(200, &last),
     refusal(200, &error),
     refusal(401, &error),
     refusal(402, &error),
     refusal(402, &long),
     refusal(422, &error),
     answer(&format!("data: {error}\n\n")),
+    answer(&format!("data: {last}\n\n")),
     answer(&format!("data: \"{KEY}\"\n\n")),
     answer(&chunk(json!({}), Some(KEY))),
   ];
   for say in script {
     // `set DEEPSEEK_API_KEY=sk-1 && ...` leaves a space at the end, which the server does not count.
-    for key in [KEY.to_owned(), format!("{KEY} "), format!("{KEY}\t")] {
+    for key in [KEY.to_owned(), format!("{KEY} "), format!("{KEY}\t"), format!("{KEY}.")] {
       let model = Model::start([say.clone()]).await;
       let agent = api("DeepSeek", &model.url, Secret::new(key), Desk::with([]));
       let (steps, end) = run_to_end(agent, Some("some-model")).await;
       let End::Failed(error) = end else {
         panic!("no failure after {say:?}")
       };
-      let said = format!("{steps:?} {error} {error:?}");
+      let said = format!("{steps:?} {error} {error:?} {:?}", error.told());
       assert!(!said.contains(&KEY[..8]), "{said}");
     }
   }
@@ -1990,10 +1997,12 @@ async fn chat_lists_the_models_of_the_api() {
     &json!({"error": {"message": format!("Not with {KEY}.")}}).to_string(),
   )
   .await;
+  let error = error.unwrap_err();
   assert_eq!(
-    error.unwrap_err().to_string(),
+    error.to_string(),
     "DeepSeek refused the request (403 Forbidden): Not with <key>."
   );
+  assert!(!format!("{error:?}").contains(KEY), "{error:?}");
 }
 
 #[tokio::test]

@@ -61,7 +61,7 @@ impl Sending {
 
   fn refused(&self) -> Option<String> {
     match self {
-      Self::Refused(refusal) => Some(refusal.sentence.clone()),
+      Self::Refused(refusal) => Some(refusal.told.sentence.clone()),
       Self::NotYet | Self::OnItsWay => None,
     }
   }

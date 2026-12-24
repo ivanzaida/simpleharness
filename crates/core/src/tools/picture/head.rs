@@ -7,6 +7,8 @@ use std::iter;
 use image::codecs::jpeg::JpegDecoder;
 use image::codecs::webp::WebPDecoder;
 use image::{ImageDecoder, ImageError, ImageFormat};
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 
 use super::LARGEST_UNPACKED;
 
@@ -31,18 +33,18 @@ pub struct Head {
 }
 
 impl Head {
-  pub fn of(format: ImageFormat, bytes: &[u8]) -> Result<Self, String> {
+  pub fn of(format: ImageFormat, bytes: &[u8]) -> Result<Self, Told> {
     match format {
       ImageFormat::Jpeg => jpeg(bytes),
-      ImageFormat::Gif => gif(bytes).ok_or("it is broken (it has no head)".into()),
+      ImageFormat::Gif => gif(bytes).ok_or_else(|| told!("picture.no_head")),
       ImageFormat::WebP => webp(bytes),
-      _ => png(bytes).ok_or("it is broken (it has no head)".into()),
+      _ => png(bytes).ok_or_else(|| told!("picture.no_head")),
     }
   }
 }
 
-pub fn broken(error: ImageError) -> String {
-  format!("it is broken ({error})")
+pub fn broken(error: ImageError) -> Told {
+  told!("picture.broken", why = error.to_string())
 }
 
 /// The decoder copies what is in the file into memory that grows, and for a moment has it more than once.
@@ -155,7 +157,7 @@ fn gif(bytes: &[u8]) -> Option<Head> {
   })
 }
 
-fn jpeg(bytes: &[u8]) -> Result<Head, String> {
+fn jpeg(bytes: &[u8]) -> Result<Head, Told> {
   let start = Start::of(bytes);
   let (width, height, picture) = match &start {
     Some(start) => {
@@ -245,7 +247,7 @@ impl<'a> Start<'a> {
   }
 }
 
-fn webp(bytes: &[u8]) -> Result<Head, String> {
+fn webp(bytes: &[u8]) -> Result<Head, Told> {
   struct Chunk<'a> {
     name: &'a [u8; 4],
     /// What it says. The data is shorter if the file breaks off.
@@ -289,7 +291,7 @@ fn webp(bytes: &[u8]) -> Result<Head, String> {
     for Chunk { name, length, data } in iter::once(chunk).chain(inside) {
       match name {
         // The decoder would take as much as it says, up to 4 GB.
-        b"EXIF" if length > data.len() => return Err("it is broken (its notes are longer than the file)".into()),
+        b"EXIF" if length > data.len() => return Err(told!("picture.long_notes")),
         b"VP8 " => has_larger |= is_larger(data),
         b"VP8L" | b"ALPH" => spare += TABLES * data.len() as u64,
         _ => {}
@@ -297,7 +299,7 @@ fn webp(bytes: &[u8]) -> Result<Head, String> {
     }
   }
   if has_larger {
-    return Err("it is broken (its picture is larger than it says)".into());
+    return Err(told!("picture.larger_than_said"));
   }
   let blocks = |side: u32| u64::from(side).next_multiple_of(16);
   Ok(Head {

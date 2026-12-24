@@ -7,6 +7,8 @@ use reqwest::header::{ACCEPT, CONTENT_TYPE};
 use reqwest::{Client, Response, StatusCode, redirect};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use url::form_urlencoded::{self, Serializer};
 use url::{Host, Url};
 
@@ -34,8 +36,8 @@ pub struct Provider {
 }
 
 pub enum Trouble {
-  Refused(String),
-  Failed(String),
+  Refused(Told),
+  Failed(Told),
 }
 
 pub struct Code<'a> {
@@ -100,16 +102,21 @@ impl Provider {
         form.extend(secret.map(|secret| ("client_secret", secret)));
       }
     }
-    let hidden = |sentence: String| {
+    let hidden = |text: &str| {
       let sent = form.iter().filter(|(name, _)| SECRET_FIELDS.contains(name));
+      // `why` has lost its full stop, and with it that of a secret that it ends with.
       let secrets = sent
         .map(|(_, value)| *value)
         .chain(secret)
+        .map(|value| value.trim_end_matches('.'))
         .filter(|value| !value.is_empty());
-      short(secrets.fold(sentence, |sentence, value| sentence.replace(value, "<hidden>")))
+      short(&secrets.fold(text.to_owned(), |text, value| text.replace(value, "<hidden>")))
     };
 
-    let failed = |error: reqwest::Error| Trouble::Failed(format!("{host} cannot be reached: {}.", cause(&error)));
+    let failed = |error: reqwest::Error| {
+      let why = cause(&error);
+      Trouble::Failed(told!("sign_in.not_reached", server = &host, why))
+    };
     // No redirects: what is sent goes to this address and nowhere else.
     let mut request = client(endpoint, redirect::Policy::none())
       .map_err(failed)?
@@ -128,9 +135,9 @@ impl Provider {
     }
     let error = said["error"].as_str().unwrap_or_default();
     let why = said["error_description"].as_str().unwrap_or(error).trim();
-    let sentence = match why.trim_end_matches('.') {
-      "" => format!("{host} did not answer as it should ({status})."),
-      why => hidden(format!("{host} refused: {why}.")),
+    let told = match why.trim_end_matches('.') {
+      "" => told!("sign_in.other_answer", server = &host, status = status.to_string()),
+      why => told!("sign_in.token_refused", server = &host, why).each(&hidden),
     };
     // A no taken for "later" would never let the person sign in again. The other way it costs them one more sign-in.
     let later = status.is_server_error()
@@ -142,25 +149,24 @@ impl Provider {
       .contains(&status)
       || ["server_error", "slow_down", "temporarily_unavailable"].contains(&error);
     Err(match later {
-      true => Trouble::Failed(sentence),
-      false => Trouble::Refused(sentence),
+      true => Trouble::Failed(told),
+      false => Trouble::Refused(told),
     })
   }
 
   /// What is wrong with an answer is said without its text, which has a token in it.
   fn granted(&self, said: Value) -> Result<Granted, Trouble> {
-    let host = host(&self.token_endpoint);
-    let useless = |what: &str| Trouble::Refused(format!("{host} {what}."));
+    let server = host(&self.token_endpoint);
     let access = said["access_token"].as_str().unwrap_or_default();
     if access.is_empty() {
-      return Err(useless("let you sign in, but gave no token"));
+      return Err(Trouble::Refused(told!("sign_in.no_token", server)));
     }
     if !access.bytes().all(|byte| byte.is_ascii_graphic()) {
-      return Err(useless("gave a token that cannot be sent"));
+      return Err(Trouble::Refused(told!("sign_in.strange_token", server)));
     }
     let kind = said["token_type"].as_str().unwrap_or("bearer");
     if !kind.eq_ignore_ascii_case("bearer") {
-      return Err(useless("gave a token of a kind that simpleharness does not know"));
+      return Err(Trouble::Refused(told!("sign_in.other_token", server)));
     }
     let lasts = &said["expires_in"];
     let refresh = said["refresh_token"].as_str().filter(|refresh| !refresh.is_empty());
@@ -198,11 +204,11 @@ pub fn host(address: &Url) -> String {
   address.host_str().unwrap_or("the server").into()
 }
 
-pub fn short(sentence: String) -> String {
-  let sentence = sentence.replace(char::is_control, " ");
-  match sentence.char_indices().nth(LONGEST_SENTENCE) {
-    Some((end, _)) => format!("{}...", &sentence[..end]),
-    None => sentence,
+pub fn short(text: &str) -> String {
+  let text = text.replace(char::is_control, " ");
+  match text.char_indices().nth(LONGEST_SENTENCE) {
+    Some((end, _)) => format!("{}...", &text[..end]),
+    None => text,
   }
 }
 

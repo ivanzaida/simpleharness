@@ -10,6 +10,7 @@ use simpleharness_link::project::{Folder, FolderKind, Page, Surroundings};
 use simpleharness_link::server::{Server, ServerState, ServerStatus, ServerTool};
 use simpleharness_link::settings::{Account, AgentKind, Settings};
 use simpleharness_link::task::Printed;
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::{FailureKind, Image};
 use simpleharness_link::visible::seen;
 
@@ -57,7 +58,7 @@ impl Given {
 pub fn refusal(sentence: &str) -> Refusal {
   Refusal {
     kind: FailureKind::Other,
-    sentence: sentence.to_owned(),
+    told: Told::said(sentence),
   }
 }
 
@@ -108,7 +109,13 @@ impl World {
   /// Nothing connects by itself: a server stays `Connecting` until a test says how it goes on.
   pub fn connects(&mut self, name: &str) {
     let tools = self.tools.get(name).cloned().unwrap_or_default();
-    self.server(name, ServerState::Ready { tools, left_out: None });
+    self.server(
+      name,
+      ServerState::Ready {
+        tools,
+        left_out: Vec::new(),
+      },
+    );
   }
 
   pub(super) fn answer(&mut self, ask: &Ask, now: u64) -> Answer {
@@ -452,10 +459,10 @@ fn can_be_sent(images: &[Image]) -> Result<(), Refusal> {
   };
   Err(Refusal {
     kind: FailureKind::Picture(at),
-    sentence: format!(
+    told: Told::said(format!(
       "{which} cannot be sent: it is broken, or neither PNG, JPEG, GIF nor WebP. Nothing of the message was taken. Send \
        it again without this picture, or with another copy of it."
-    ),
+    )),
   })
 }
 
@@ -479,6 +486,6 @@ pub(super) fn signed_out(agent: &str) -> Refusal {
   };
   Refusal {
     kind: FailureKind::SignedOut,
-    sentence: format!("{agent} is signed out. Sign in with `{command}`."),
+    told: Told::said(format!("{agent} is signed out. Sign in with `{command}`.")),
   }
 }
