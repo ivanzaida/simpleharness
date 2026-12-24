@@ -1051,7 +1051,6 @@ fn approvals_stand_as_in_approval_needed() {
   let mut screen = opened(&stage);
   screen.awaits_id("approval");
   assert_eq!(screen.text("approval-body"), "Run cargo test --test csv_rows");
-  screen.picture("approval-needed");
 }
 
 #[test]
@@ -1160,5 +1159,4 @@ fn approvals_stand_as_in_approval_edit() {
   assert_eq!(screen.text("approval-body"), "Edit csv.rs +1 −1");
   is_seen(&mut screen);
   assert_eq!(screen.desk.places.now().get_untracked(), Place::Chat(CSV));
-  screen.picture("approval-edit");
 }

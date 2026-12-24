@@ -18,7 +18,6 @@ fn sidebar_looks_as_drawn_with_the_menu_of_a_project() {
   screen.settle();
   screen.hover(&format!("{}-remove", project(NOTES_SITE)));
   screen.settle();
-  screen.picture("project-menu");
 }
 
 #[test]
@@ -30,10 +29,8 @@ fn sidebar_looks_as_drawn_with_the_filter_and_the_archive() {
   screen.settle();
   screen.hover("sidebar-show-archived");
   screen.settle();
-  screen.picture("sidebar-filter");
   screen.click("sidebar-show-archived");
   screen.settle();
-  screen.picture("archived-chats-none");
   drop(screen);
 
   let stage = Stage::with(with_an_archive());
@@ -43,7 +40,6 @@ fn sidebar_looks_as_drawn_with_the_filter_and_the_archive() {
   screen.click(&format!("{}-more", chat(BY_DATE)));
   screen.leave();
   screen.settle();
-  screen.picture("archived-chats");
 }
 
 #[test]

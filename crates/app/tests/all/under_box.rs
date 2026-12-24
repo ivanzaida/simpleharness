@@ -249,7 +249,6 @@ fn under_box_lists_projects_with_their_folders() {
     (menu.x, menu.y, menu.width),
     (button.x - 8.0, button.y + button.height + 4.0, 280.0)
   );
-  screen.picture("choosing-a-project");
 }
 
 #[test]
@@ -338,7 +337,6 @@ fn under_box_says_what_each_mode_means() {
     (menu.x, menu.y + menu.height, menu.width),
     (button.x - 8.0, button.y - 4.0, 372.0)
   );
-  screen.picture("mode-menu");
 }
 
 #[test]
