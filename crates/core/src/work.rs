@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use futures_util::future::BoxFuture;
-use simpleharness_link::chat::ChatId;
+use simpleharness_link::chat::{ChatId, Message};
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply};
 use simpleharness_link::serve::{Service, Window};
 use simpleharness_link::settings::Change;
@@ -18,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::agent::{self, Agent, Turns};
 use crate::browser::{self, Browser};
-use crate::conversation::Chats;
+use crate::conversation::{BegunFrom, Chats};
 use crate::keys::Keys;
 use crate::keys::windows::WindowsKeys;
 use crate::mcp::Servers;
@@ -204,15 +204,39 @@ impl Work {
       }
       Ask::Close { chat, look } => self.windows.close(window, chat, look).await,
       Ask::Say { chat, message, with } => {
-        if seen(&message.text).all(char::is_whitespace) && message.images.is_empty() {
-          return Err(refused(told!("chat.empty_message")));
-        }
+        says_something(&message)?;
         let say = async |room: &Room, given_up: &CancellationToken| room.say(message, &with, given_up).await;
         self.rooms.begin(chat, say).await?;
+      }
+      Ask::SayInstead {
+        chat,
+        of,
+        message,
+        with,
+      } => {
+        says_something(&message)?;
+        let say_instead =
+          async |room: &Room, given_up: &CancellationToken| room.say_instead(of, message, &with, given_up).await;
+        self.rooms.begin(chat, say_instead).await?;
       }
       Ask::TryAgain { chat, with } => {
         let try_again = async |room: &Room, _: &CancellationToken| room.try_again(&with).await;
         self.rooms.begin(chat, try_again).await?;
+      }
+      Ask::GoBack { chat, before } => {
+        let go_back = async |room: Option<&Room>| match room {
+          Some(room) => room.go_back(before).await,
+          None => Ok(chats.chat(chat).await?.go_back(before, |_| ()).await?),
+        };
+        return self.rooms.alone(chat, go_back).await.map(Reply::WentBack);
+      }
+      Ask::BeginFrom { chat, until } => {
+        let project = chats.listed(chat).await?.project;
+        if settings.now().project(&project).is_none() {
+          return Err(refused(told!("project.removed", folder = project)));
+        }
+        let BegunFrom { chat, left_out } = chats.begin_from(chat, until).await?;
+        return Ok(Reply::BegunFrom { chat, left_out });
       }
       // Always through the room: one that is made at this moment could still have the old mode.
       Ask::Mode { chat, mode } => {
@@ -385,6 +409,13 @@ async fn while_there<T>(
   tokio::select! {
     done = work => done,
     () = window.gone() => Err(refused(told!("runner.window_gone"))),
+  }
+}
+
+fn says_something(message: &Message) -> Result<(), Refusal> {
+  match seen(&message.text).all(char::is_whitespace) && message.images.is_empty() {
+    true => Err(refused(told!("chat.empty_message"))),
+    false => Ok(()),
   }
 }
 

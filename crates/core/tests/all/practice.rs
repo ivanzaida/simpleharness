@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use serde_json::Value;
 use simpleharness_link::approval::{Decision, Mode, Need, Offer, Part};
-use simpleharness_link::chat::{ChatId, Now, Question, Reply as Answer, What};
+use simpleharness_link::chat::{ChatId, Message, Now, Question, Reply as Answer, What};
 use simpleharness_link::local::Local;
-use simpleharness_link::messages::{Ask, Messages, Refusal, Reply};
+use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, Until};
 use simpleharness_link::project::FolderKind;
 use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::runner::RunnerError;
@@ -1029,6 +1029,90 @@ async fn practice_repeats_what_was_said_to_others() {
   // Of the first message it hears only that the other one has repeated it.
   assert!(!said.contains("\n> edit, and mind"), "{said}");
   assert!(chatting.tools().contains(&"read_file".into()));
+}
+
+#[tokio::test]
+async fn practice_goes_back_and_begins_a_chat_from_another() {
+  let mut practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  for text in [
+    "read, and mind the HARBOUR-WORDS",
+    "background with the LANTERN-WORDS",
+    "delegate",
+  ] {
+    chatting.say_and_allow(text).await;
+  }
+  let chat = chatting.chat;
+  let numbers = |opened: &Opened| -> Vec<u64> {
+    let said = opened
+      .entries
+      .iter()
+      .filter(|entry| matches!(entry.what, What::Said(_)));
+    said.map(|entry| entry.number).collect()
+  };
+  let is_quiet = |screen: &Screen| screen.now(chat) == Some(Now::Idle);
+  chatting.screen.until(is_quiet).await;
+  let messages = numbers(chatting.open());
+
+  let message = |text: &str| Message {
+    text: text.into(),
+    images: Vec::new(),
+  };
+  let back = Ask::GoBack {
+    chat,
+    before: messages[2],
+  };
+  assert_eq!(
+    chatting.screen.ask(back.clone()).await,
+    Ok(Reply::WentBack(message("delegate")))
+  );
+  is_a_sentence(&chatting.screen.refused(back).await);
+  let instead = Ask::SayInstead {
+    chat,
+    of: messages[1],
+    message: message("edit"),
+    with: with(&chatting.account),
+  };
+  chatting.screen.done(instead).await;
+  let has_edited = |screen: &Screen| {
+    let opened = &screen.open[&chat];
+    numbers(opened).len() == 2 && opened.ends().len() == 2 && opened.back.len() == 2
+  };
+  chatting.screen.until(has_edited).await;
+  chatting.turns = 2;
+  let said = chatting.text();
+  assert!(
+    said.contains("> read, and mind the HARBOUR-WORDS") && !said.contains("LANTERN"),
+    "{said}"
+  );
+  assert!(chatting.tools().contains(&"edit_file".into()));
+  let until_quiet = |screen: &Screen| is_quiet(screen) && screen.commands(chat) == Some(1);
+  chatting.screen.until(until_quiet).await;
+
+  let until = Until::BeforeMessage(numbers(chatting.open())[1]);
+  let Ok(Reply::BegunFrom { chat: new, left_out }) = chatting.screen.ask(Ask::BeginFrom { chat, until }).await else {
+    panic!("no chat has begun")
+  };
+  assert_eq!(
+    (new.title.as_str(), left_out),
+    ("read, and mind the HARBOUR-WORDS 2", Some(message("edit")))
+  );
+  practice.kill();
+  practice.start().await;
+  chatting.screen = chatting.screen.back(&practice.local()).await;
+  assert_eq!(numbers(chatting.open()).len(), 2);
+  chatting.chat = new.id;
+  chatting.turns = 1;
+  chatting.screen.open(new.id).await;
+  chatting.say_and_allow("read").await;
+  let said = chatting.text();
+  assert!(
+    said.contains("> read, and mind the HARBOUR-WORDS") && !said.contains("> edit"),
+    "{said}"
+  );
+  let entries = chatting.open().entries.iter();
+  let from = entries.filter(|entry| matches!(entry.what, What::GoesOnFrom { chat: from, .. } if from == chat));
+  assert_eq!(from.count(), 1);
 }
 
 #[tokio::test]
