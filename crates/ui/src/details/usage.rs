@@ -18,7 +18,6 @@ use crate::words::in_one_line;
 #[derive(Clone)]
 pub struct Usage {
   pub agent: String,
-  /// The one that counts for the chosen model.
   pub heading: Allowance,
   pub allowances: Arc<[Allowance]>,
   /// The app keeps it, so that the card is as it was when it comes back after a pane.

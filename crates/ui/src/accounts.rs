@@ -86,8 +86,7 @@ impl Said {
       .child(Element::component::<SaidText>(self.clone()))
   }
 
-  /// It takes one more line rather than being cut.
-  pub(crate) fn whole(&self, ctx: &mut Ctx) -> Row {
+  pub(crate) fn wrapped(&self, ctx: &mut Ctx) -> Row {
     let text = Text::new(&in_one_line(&self.text))
       .variant(Type::Label.wrapped())
       .color(self.tone.shade())
