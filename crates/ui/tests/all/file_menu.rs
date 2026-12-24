@@ -1,3 +1,4 @@
+use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex};
 
 use lurq::app::events::{ClipboardContent, MouseButton};
@@ -29,6 +30,35 @@ struct Writes {
   pressed: Arc<Mutex<Vec<Press>>>,
 }
 
+/// The menu comes a frame after the letter.
+struct Settled(Screen);
+
+impl Settled {
+  fn write(&mut self, text: &str) {
+    self.0.write(text);
+    self.0.settle();
+  }
+
+  fn key(&mut self, key: &str) {
+    self.0.key(key);
+    self.0.settle();
+  }
+}
+
+impl Deref for Settled {
+  type Target = Screen;
+
+  fn deref(&self) -> &Screen {
+    &self.0
+  }
+}
+
+impl DerefMut for Settled {
+  fn deref_mut(&mut self) -> &mut Screen {
+    &mut self.0
+  }
+}
+
 fn names(letters: &str, files: &[&str]) -> Names {
   let named = files.iter().map(|path| Named {
     path: path.trim_end_matches('/').to_owned(),
@@ -54,7 +84,7 @@ impl Writes {
     }
   }
 
-  fn shown(&self, (width, height): (u32, u32)) -> Screen {
+  fn shown(&self, (width, height): (u32, u32)) -> Settled {
     let own = self.clone();
     let on_press = {
       let own = self.clone();
@@ -89,10 +119,10 @@ impl Writes {
     screen.settle();
     screen.click("message-text");
     screen.key("Ctrl+End");
-    screen
+    Settled(screen)
   }
 
-  fn screen(&self) -> Screen {
+  fn screen(&self) -> Settled {
     self.shown((760, 500))
   }
 
