@@ -12,10 +12,10 @@ use lurq::core::Memo;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::settings::Change;
-use simpleharness_ui::accounts::{Keyed, card, note};
+use simpleharness_ui::accounts::{Keyed, card};
 use simpleharness_ui::controls::{main, switch};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::page::{heading, section, setting, settings};
+use simpleharness_ui::page::{heading, note, section, setting, settings};
 use simpleharness_ui::theme::Space;
 
 use self::group::{AgentGroup, NoAccount, NoAccountProps};
