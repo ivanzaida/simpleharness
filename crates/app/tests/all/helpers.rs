@@ -1,1 +1,606 @@
+use std::sync::Arc;
+use std::time::Duration;
 
+use lurq::components::Column;
+use lurq::node::dimension::Dimension;
+use simpleharness::desk::Desk;
+use simpleharness::place::{OpenPane, Pane, Place};
+use simpleharness::side::helpers::{HelperTask, HelperTaskProps, Helpers, HelpersProps};
+use simpleharness::side::tasks::{Tasks, TasksProps};
+use simpleharness_link::messages::Ask;
+use simpleharness_link::task::{Task, TaskState};
+use simpleharness_link::turn::{Ended, Failure, FailureKind, HelperNews};
+use simpleharness_ui::pane::{self, Heading, Pin};
+
+use crate::support::conversation::{Conversation, helper, who};
+use crate::support::scene::{self, CSV, FERRY_TIMES, Far, csv, csv_server_runs, deepseek_flash};
+use crate::support::screen::Screen;
+use crate::support::stage::{Reach, Stage};
+
+const SIZE: (u32, u32) = (520, 848);
+const NARROW: (u32, u32) = (480, 500);
+const ALL: Dimension = Dimension::Pct(100.0);
+const SECOND: Duration = Duration::from_secs(1);
+
+const SERVER: &str = "cargo run -- serve";
+
+fn page_with(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
+  Screen::of(stage, size, |ctx| {
+    let desk = Desk::of(ctx);
+    let (chat, panes) = (desk.known.shown().get(), desk.side.panes().get());
+    let shown = panes.iter().map(|open| {
+      let (chat, key) = (chat.clone(), chat.identity.to_string());
+      let (title, works) = match open.pane {
+        Pane::Helpers { helper } => (
+          "Helpers",
+          ctx.mount_keyed::<Helpers>(&key, HelpersProps { chat, helper }),
+        ),
+        Pane::Tasks { task } => (
+          "Background tasks",
+          ctx.mount_keyed::<Tasks>(&key, TasksProps { chat, task }),
+        ),
+        _ => unreachable!("no other pane is opened here"),
+      };
+      pane::pane(Heading {
+        id: "pane".into(),
+        title: title.to_owned(),
+        note: None,
+        lines: None,
+        pin: Pin::Off,
+        is_large: false,
+        on_press: Arc::new(|_| {}),
+      })
+      .holds(works)
+    });
+    let shown: Vec<_> = shown.collect();
+    Column::new().id("side").size(ALL, ALL).with_children(shown).into()
+  })
+}
+
+fn page<'s>(stage: &'s Stage, pane: Pane) -> Screen<'s> {
+  let mut screen = page_with(stage, SIZE);
+  screen.open(CSV);
+  opens(&mut screen, pane);
+  screen
+}
+
+fn opens(screen: &mut Screen, pane: Pane) {
+  screen.desk.side.open(pane);
+  screen.settle();
+}
+
+fn helpers(helper: Option<u32>) -> Pane {
+  Pane::Helpers { helper }
+}
+
+fn tasks(task: Option<u32>) -> Pane {
+  Pane::Tasks { task }
+}
+
+fn stage_with(chat: Conversation) -> Stage {
+  Stage::with(scene::world_with(chat))
+}
+
+/// Without the symbols, which are letters of a font of their own.
+fn says(screen: &Screen, id: &str) -> String {
+  let is_symbol = |char| ('\u{e000}'..='\u{f8ff}').contains(&char);
+  let text = screen.text(id).replace(is_symbol, "");
+  text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn is_chosen(screen: &mut Screen, id: &str) -> bool {
+  screen.said(id, "a11y_selected").as_deref() == Some("true")
+}
+
+fn is_busy(screen: &mut Screen, id: &str) -> bool {
+  screen.said(id, "a11y_busy").as_deref() == Some("true")
+}
+
+fn hands_over(chat: &mut Conversation, number: u32, name: &str) {
+  let call = format!("d{number}");
+  chat.calls(&call, "delegate", serde_json::json!({"name": name}));
+  chat.helps(
+    number,
+    HelperNews::Begun {
+      by: deepseek_flash(),
+      name: name.to_owned(),
+      task: format!("Do what {name} says."),
+      call,
+    },
+  );
+}
+
+fn helps(chat: &mut Conversation, number: u32, name: &str, ended: Option<Ended>) {
+  hands_over(chat, number, name);
+  chat.wait(75);
+  if let Some(ended) = ended {
+    chat.helps(number, HelperNews::Ended(ended));
+  }
+}
+
+fn failed() -> Ended {
+  Ended::Failed(Failure {
+    kind: FailureKind::Other,
+    sentence: "It ran out of words.".to_owned(),
+  })
+}
+
+fn with_helpers(all: impl IntoIterator<Item = (u32, &'static str, Option<Ended>)>) -> Conversation {
+  let mut chat = csv(Far::Found);
+  for (number, name, ended) in all {
+    helps(&mut chat, number, name, ended);
+  }
+  chat.ends_at(scene::now());
+  chat
+}
+
+fn task(id: u32, command: &str, state: TaskState) -> Task {
+  Task {
+    id,
+    who: who("Codex"),
+    call: format!("t{id}"),
+    command: command.to_owned(),
+    shell: "PowerShell".to_owned(),
+    folder: FERRY_TIMES.to_owned(),
+    description: None,
+    background: true,
+    begun: scene::now() - 180_000,
+    state,
+  }
+}
+
+fn with_tasks(all: impl IntoIterator<Item = Task>) -> Conversation {
+  let mut chat = csv(Far::Passed);
+  chat.tasks.clear();
+  for task in all {
+    chat.runs(task);
+  }
+  chat
+}
+
+fn stopped(stage: &Stage) -> Vec<(&'static str, u32)> {
+  stage.asked(|ask| match ask {
+    Ask::StopHelper { helper, .. } => Some(("helper", *helper)),
+    Ask::StopTask { task, .. } => Some(("task", *task)),
+    _ => None,
+  })
+}
+
+fn followed(stage: &Stage) -> Vec<(u32, u64)> {
+  stage.asked(|ask| match ask {
+    Ask::Output { task, from, .. } => Some((*task, *from)),
+    _ => None,
+  })
+}
+
+fn loses_the_runner(screen: &mut Screen) {
+  screen.stage.reach(Reach::Fails("The runner is not there.".to_owned()));
+  screen.stage.cut();
+  let known = screen.desk.known.clone();
+  screen.until("the runner is away", |screen| {
+    screen.wait(SECOND);
+    known.is_away()
+  });
+}
+
+fn finds_the_runner(screen: &mut Screen) {
+  screen.stage.reach(Reach::Works);
+  let known = screen.desk.known.clone();
+  screen.until("the runner is back", |screen| {
+    screen.wait(SECOND);
+    !known.is_away()
+  });
+}
+
+#[test]
+fn helpers_that_work_come_first() {
+  let chat = with_helpers([
+    (1, "tests", Some(Ended::Done)),
+    (2, "docs", Some(failed())),
+    (3, "changelog", Some(Ended::Stopped)),
+    (4, "review", None),
+  ]);
+  let stage = stage_with(chat);
+  let mut screen = page(&stage, helpers(None));
+  assert_eq!(screen.ids("helper-"), ["helper-4", "helper-2", "helper-1", "helper-3"]);
+  assert_eq!(
+    says(&screen, "helper-4"),
+    "review · DeepSeek, for Claude Code 1 min 15 s Stop"
+  );
+  assert_eq!(says(&screen, "helper-2"), "docs · DeepSeek, for Claude Code Failed");
+  assert_eq!(
+    says(&screen, "helper-1"),
+    "tests · DeepSeek, for Claude Code 1 min 15 s"
+  );
+  assert_eq!(
+    says(&screen, "helper-3"),
+    "changelog · DeepSeek, for Claude Code Stopped"
+  );
+  assert!(is_chosen(&mut screen, "helper-4"));
+  screen.wait(SECOND);
+  assert_eq!(
+    says(&screen, "helper-4"),
+    "review · DeepSeek, for Claude Code 1 min 16 s Stop"
+  );
+}
+
+#[test]
+fn helpers_and_tasks_are_busy_until_they_are_stopped() {
+  let mut chat = with_helpers([(1, "tests", None)]);
+  chat.runs(task(2, SERVER, TaskState::Running));
+  let stage = stage_with(chat);
+  for (pane, row, work) in [
+    (helpers(None), "helper-1", ("helper", 1)),
+    (tasks(None), "task-2", ("task", 2)),
+  ] {
+    let mut screen = page(&stage, pane.clone());
+    let stop = format!("stop-{row}");
+    let news = stage.holds_news();
+    stage.forget_asked();
+    screen.click(&stop);
+    screen.click(&stop);
+    screen.until("the runner is asked", |_| !stopped(&stage).is_empty());
+    screen.settle();
+    assert!(is_busy(&mut screen, &stop), "the news is still on its way");
+    screen.desk.side.close(&pane);
+    screen.settle();
+    assert!(!screen.is_there(row));
+    opens(&mut screen, pane);
+    assert!(is_busy(&mut screen, &stop), "also if one looks away meanwhile");
+    screen.click(&stop);
+    news.go();
+    screen.until("it is stopped", |screen| says(screen, row).ends_with("Stopped"));
+    assert!(!screen.is_there(&stop));
+    assert_eq!(stopped(&stage), [work]);
+  }
+}
+
+#[test]
+fn helpers_say_in_their_row_why_one_was_not_stopped() {
+  let mut chat = with_helpers([(1, "tests", None), (2, "review", None)]);
+  chat.runs(task(2, SERVER, TaskState::Running));
+  let stage = stage_with(chat);
+  for (pane, row) in [(helpers(None), "helper-2"), (tasks(None), "task-2")] {
+    let mut screen = page(&stage, pane);
+    let stop = format!("stop-{row}");
+    let why = "The runner is about to end.";
+    stage.refuses(|ask| matches!(ask, Ask::StopHelper { .. } | Ask::StopTask { .. }), why);
+    screen.click(&stop);
+    screen.awaits(why);
+    let below = screen.bounds(row);
+    assert!(!is_busy(&mut screen, &stop));
+    assert_eq!(below.height, 36.0);
+    screen.picture(&format!("{row}-not-stopped"));
+    stage.obeys();
+    screen.click(&stop);
+    screen.until("it is stopped", |screen| says(screen, row).ends_with("Stopped"));
+    assert!(!screen.shows(why));
+  }
+}
+
+#[test]
+fn helpers_can_not_be_stopped_without_a_runner() {
+  let stage = stage_with(with_helpers([(1, "tests", None), (2, "review", None)]));
+  let mut screen = page(&stage, helpers(None));
+  while screen.focus().as_deref() != Some("stop-helper-1") {
+    screen.key("Tab");
+  }
+  loses_the_runner(&mut screen);
+  assert_eq!(screen.focus().as_deref(), Some("helper-1"));
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("helper-2"), "its button takes no focus");
+  stage.forget_asked();
+  screen.click("stop-helper-1");
+  screen.click("helper-2");
+  assert!(is_chosen(&mut screen, "helper-2"), "one can still look");
+  finds_the_runner(&mut screen);
+  assert_eq!(stopped(&stage), []);
+  screen.click("stop-helper-1");
+  screen.until("it is stopped", |screen| says(screen, "helper-1").ends_with("Stopped"));
+}
+
+#[test]
+fn helpers_can_be_stopped_again_when_they_get_more_to_do() {
+  let stage = stage_with(with_helpers([(1, "tests", None)]));
+  let mut screen = page(&stage, helpers(None));
+  screen.click("stop-helper-1");
+  screen.until("it is stopped", |screen| !screen.is_there("stop-helper-1"));
+  screen.wait(SECOND);
+  stage.chat(CSV, |chat| hands_over(chat, 1, "tests"));
+  screen.awaits_id("stop-helper-1");
+  assert!(!is_busy(&mut screen, "stop-helper-1"));
+  screen.click("stop-helper-1");
+  screen.until("it is stopped", |screen| !screen.is_there("stop-helper-1"));
+  assert_eq!(stopped(&stage), [("helper", 1), ("helper", 1)]);
+}
+
+#[test]
+fn helpers_show_the_first_until_one_is_chosen() {
+  let stage = stage_with(with_helpers([
+    (1, "tests", Some(Ended::Done)),
+    (2, "review", None),
+    (3, "docs", None),
+  ]));
+  let mut screen = page(&stage, helpers(None));
+  assert!(is_chosen(&mut screen, "helper-2"));
+  stage.chat(CSV, |chat| chat.helps(2, HelperNews::Ended(Ended::Done)));
+  screen.until("it is over", |screen| !screen.is_there("stop-helper-2"));
+  assert_eq!(screen.ids("helper-"), ["helper-3", "helper-1", "helper-2"]);
+  assert!(is_chosen(&mut screen, "helper-2"), "what one reads stays");
+  screen.click("helper-1");
+  assert!(is_chosen(&mut screen, "helper-1") && !is_chosen(&mut screen, "helper-2"));
+  let open = |pane| OpenPane { pane, pinned: false };
+  assert_eq!(*screen.desk.side.panes().get_untracked(), [open(helpers(Some(1)))]);
+  opens(&mut screen, helpers(Some(3)));
+  assert!(is_chosen(&mut screen, "helper-3"), "as from its step in the chat");
+}
+
+#[test]
+fn helpers_can_be_chosen_and_stopped_with_the_keyboard() {
+  let stage = stage_with(with_helpers([(1, "tests", None), (2, "review", None)]));
+  let mut screen = page(&stage, helpers(None));
+  while screen.focus().as_deref() != Some("helper-2") {
+    screen.key("Tab");
+  }
+  screen.key("Enter");
+  assert!(is_chosen(&mut screen, "helper-2"));
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("stop-helper-2"));
+  screen.key("Enter");
+  screen.until("it is stopped", |screen| !screen.is_there("stop-helper-2"));
+  assert_eq!(screen.focus().as_deref(), Some("helper-2"));
+}
+
+#[test]
+fn helpers_show_six_and_then_more() {
+  let names = (1..=100).map(|number| (number, "tests", Some(Ended::Done)));
+  let stage = stage_with(with_helpers(names));
+  let mut screen = page(&stage, helpers(None));
+  assert_eq!(screen.ids("helper-").len(), 6);
+  assert!(says(&screen, "more-helper").starts_with("Show more"));
+  opens(&mut screen, helpers(Some(50)));
+  assert_eq!(screen.ids("helper-").len(), 100);
+  assert!(screen.in_view("helper-50") && !screen.in_view("helper-1"));
+}
+
+#[test]
+fn helpers_and_tasks_say_that_there_are_none() {
+  let mut chat = csv(Far::Found);
+  chat.runs(Task {
+    background: false,
+    ..task(1, "cargo test", TaskState::Running)
+  });
+  let stage = stage_with(chat);
+  let mut screen = page(&stage, helpers(None));
+  screen.desk.side.pin(&helpers(None), true);
+  screen.settle();
+  assert!(screen.shows("No helpers yet"));
+  opens(&mut screen, tasks(None));
+  assert!(screen.shows("No helpers yet") && screen.shows("Nothing runs in the background"));
+  assert!(!screen.shows("cargo test"), "an agent waited for this one");
+  screen.desk.places.go(Place::NewChat { project: None });
+  screen.settle();
+  assert!(screen.shows("No helpers yet"));
+}
+
+#[test]
+fn helpers_say_that_one_is_no_longer_there() {
+  let stage = stage_with(with_helpers([(1, "tests", Some(Ended::Done))]));
+  let mut screen = page(&stage, helpers(Some(7)));
+  assert!(screen.shows("This helper is no longer there"));
+  screen.click("helper-1");
+  assert!(!screen.shows("This helper is no longer there"));
+  let stage = stage_with(csv(Far::Found));
+  let mut screen = page(&stage, helpers(Some(7)));
+  assert!(screen.shows("This helper is no longer there"));
+}
+
+#[test]
+fn helpers_show_what_a_helper_was_asked_to_do() {
+  let stage = Stage::new();
+  let mut screen = Screen::of(&stage, SIZE, |ctx| {
+    let task = HelperTaskProps {
+      from: "Claude Code".into(),
+      text: "Add tests for read_rows.\nDon\u{202e}’t run them.".into(),
+    };
+    let task = ctx.mount::<HelperTask>(task);
+    Column::new().id("task").width(ALL).child(task).into()
+  });
+  let shown = says(&screen, "task");
+  assert!(
+    shown.starts_with("Task from Claude Code Add tests for read_rows. Don"),
+    "{shown}"
+  );
+  assert!(!screen.texts().contains('\u{202e}'));
+}
+
+#[test]
+fn helpers_name_each_command_in_the_background() {
+  let at = scene::now() - 60_000;
+  let waited_for = Task {
+    background: false,
+    ..task(1, "cargo test", TaskState::Running)
+  };
+  let watches = Task {
+    who: helper("DeepSeek", "Claude Code", 1),
+    ..task(5, "cargo watch", TaskState::Running)
+  };
+  let stage = stage_with(with_tasks([
+    waited_for,
+    task(2, "cargo build", TaskState::Ended { code: 0, at }),
+    task(3, "npm start", TaskState::Ended { code: 1, at }),
+    task(4, "npm run dev &", TaskState::LeftRunning { code: 0, at }),
+    watches,
+    task(6, "cargo doc", TaskState::Stopped { at }),
+  ]));
+  let mut screen = page(&stage, tasks(None));
+  assert_eq!(screen.ids("task-"), ["task-4", "task-5", "task-3", "task-2", "task-6"]);
+  assert_eq!(says(&screen, "task-4"), "npm run dev & · Codex Programs still run Stop");
+  assert_eq!(
+    says(&screen, "task-5"),
+    "cargo watch · DeepSeek, for Claude Code 3 min Stop"
+  );
+  assert_eq!(says(&screen, "task-3"), "npm start · Codex Failed");
+  assert_eq!(says(&screen, "task-2"), "cargo build · Codex 2 min");
+  assert_eq!(says(&screen, "task-6"), "cargo doc · Codex Stopped");
+  assert!(is_chosen(&mut screen, "task-4"));
+}
+
+#[test]
+fn helpers_follow_what_a_command_prints() {
+  let mut chat = with_tasks([
+    task(1, SERVER, TaskState::Running),
+    task(2, "cargo watch", TaskState::Running),
+  ]);
+  chat.prints(1, "Listening\n");
+  chat.prints(2, "Watching\n");
+  let stage = stage_with(chat);
+  let mut screen = page(&stage, tasks(None));
+  screen.awaits("Listening");
+  assert!(!screen.shows("Watching"));
+  stage.chat(CSV, |chat| chat.prints(1, "GET /routes\n"));
+  screen.awaits("GET /routes");
+  assert!(followed(&stage).iter().all(|(task, _)| *task == 1));
+
+  screen.click("task-2");
+  screen.awaits("Watching");
+  assert!(!screen.shows("Listening"));
+  let news = stage.holds_news();
+  stage.chat(CSV, |chat| {
+    chat.prints(2, "Built\n");
+    chat.is_over(2, 0);
+  });
+  screen.awaits("Built");
+  news.go();
+  screen.until("it is over", |screen| !screen.is_there("stop-task-2"));
+  assert!(screen.shows("Watching") && screen.shows("Built"));
+  let many = followed(&stage).len();
+  screen.wait(3 * SECOND);
+  assert_eq!(followed(&stage).len(), many, "there is nothing more to ask for");
+}
+
+#[test]
+fn helpers_keep_the_output_of_a_command_that_is_gone() {
+  let mut chat = with_tasks([task(1, SERVER, TaskState::Running)]);
+  chat.prints(1, "Listening\n");
+  let stage = stage_with(chat);
+  let mut screen = page(&stage, tasks(Some(1)));
+  screen.awaits("Listening");
+  screen.click("stop-task-1");
+  screen.until("it is stopped", |screen| !screen.is_there("stop-task-1"));
+  let begun = scene::now();
+  stage.crash();
+  stage.chat(CSV, |chat| {
+    chat.tasks.clear();
+    chat.printed.clear();
+  });
+  screen.until("it is gone", |screen| {
+    screen.wait(SECOND);
+    !screen.is_there("task-1")
+  });
+  assert!(screen.shows("Listening"));
+
+  stage.chat(CSV, |chat| {
+    chat.runs(Task {
+      begun,
+      ..task(1, "npm start", TaskState::Running)
+    });
+    chat.prints(1, "Compiled\n");
+  });
+  screen.awaits("Compiled");
+  assert!(!screen.shows("Listening"), "a new runner counts from 1 again");
+  assert!(!is_busy(&mut screen, "stop-task-1"));
+}
+
+#[test]
+fn helpers_say_that_an_output_is_no_longer_there() {
+  let stage = stage_with(with_tasks([task(1, SERVER, TaskState::Running)]));
+  let mut screen = page(&stage, tasks(Some(9)));
+  screen.awaits("The output is no longer there");
+  assert!(!is_chosen(&mut screen, "task-1"));
+  let stage = stage_with(with_tasks([]));
+  let mut screen = page(&stage, tasks(Some(9)));
+  screen.awaits("The output is no longer there");
+}
+
+#[test]
+fn helpers_and_what_they_do_have_room_with_names_of_any_length() {
+  let long = format!("cargo test{}", " --test csv_rows".repeat(250));
+  assert!(long.len() > 4000);
+  let mut chat = with_helpers([
+    (1, "a review of all departures and arrivals between the islands", None),
+    (2, "בדיקות של לוחות הזמנים", None),
+    (3, "not\u{202e}es", None),
+  ]);
+  chat.runs(task(4, &long, TaskState::Running));
+  chat.runs(task(5, "echo \u{202e}olleh", TaskState::Running));
+  chat.prints(4, &"departures_and_arrivals_".repeat(100));
+  let stage = stage_with(chat);
+  for (pane, name) in [(helpers(None), "helpers-long"), (tasks(None), "tasks-long")] {
+    let mut screen = page_with(&stage, NARROW);
+    screen.open(CSV);
+    opens(&mut screen, pane);
+    screen.until("all is there", |screen| {
+      name == "helpers-long" || screen.shows("departures_and_arrivals_")
+    });
+    let out = screen.sticks_out_of("side");
+    assert!(out.is_empty(), "{out:#?}");
+    assert!(!screen.texts().contains('\u{202e}'));
+    screen.picture(name);
+  }
+}
+
+#[test]
+fn helpers_render_only_what_changed() {
+  let mut chat = with_helpers([(1, "tests", None), (2, "review", None)]);
+  chat.runs(task(3, SERVER, TaskState::Running));
+  chat.prints(3, "Listening\n");
+  let stage = stage_with(chat);
+  let mut screen = page(&stage, helpers(None));
+  let renders = |screen: &mut Screen, does: &dyn Fn(&mut Conversation), shown: &str| {
+    let renders = screen.renders(|screen| {
+      stage.chat(CSV, does);
+      let known = screen.desk.known.shown().get_untracked();
+      screen.until("the news is there", |screen| {
+        screen.shows(shown)
+          || known
+            .helpers
+            .get_untracked()
+            .iter()
+            .any(|helper| helper.lines.len() > 2)
+      });
+    });
+    let own = ["Helpers", "Tasks", "ListView", "Line"];
+    own.map(|name| {
+      let of = |full: &&str| full.split('<').next() == Some(name);
+      renders.iter().find(|(full, _)| of(full)).map_or(0, |(_, times)| *times)
+    })
+  };
+  let writes = |chat: &mut Conversation| chat.as_helper(1, |chat| chat.text("I look at the parser."));
+  assert_eq!(renders(&mut screen, &writes, "the parser"), [0; 4]);
+
+  let mut screen = page(&stage, tasks(None));
+  screen.awaits("Listening");
+  let prints = |chat: &mut Conversation| chat.prints(3, "GET /routes\n");
+  assert_eq!(renders(&mut screen, &prints, "GET /routes"), [0; 4]);
+}
+
+#[test]
+fn helpers_look_as_drawn() {
+  let stage = stage_with(csv(Far::Delegated));
+  let mut screen = page(&stage, helpers(None));
+  assert_eq!(says(&screen, "helper-1"), "tests · DeepSeek, for Claude Code 48 s Stop");
+  screen.picture("helper-open");
+  let stage = stage_with(csv(Far::Passed));
+  let mut screen = page(&stage, helpers(None));
+  assert_eq!(
+    says(&screen, "helper-1"),
+    "tests · DeepSeek, for Claude Code 1 min 14 s"
+  );
+  screen.picture("helper-finished");
+  let stage = stage_with(csv_server_runs());
+  let mut screen = page(&stage, tasks(None));
+  screen.awaits("Listening on http://localhost:8080");
+  assert_eq!(says(&screen, "task-2"), "cargo run -- serve · Codex 3 min Stop");
+  screen.picture("background-tasks-open");
+}
