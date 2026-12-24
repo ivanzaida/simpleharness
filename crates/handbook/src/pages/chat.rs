@@ -11,6 +11,7 @@ use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::step::{Opens, State, Step, Word, step};
 use simpleharness_ui::theme::Space;
+use simpleharness_ui::under_message::{Act, Runs, Under, UnderMessage};
 
 use crate::pages::Page;
 use crate::show::{Shown, all, component, keeps};
@@ -21,6 +22,8 @@ const COLUMN: f32 = 760.0;
 const BOX: f32 = 680.0;
 const NARROW: f32 = 360.0;
 const DONE: State = State::Done { after: None };
+const MINUTE: u64 = 60_000;
+const HOUR: u64 = 60 * MINUTE;
 const CSV: Lines = Lines { added: 1, removed: 1 };
 
 fn draw(ctx: &mut Ctx) -> Element {
@@ -48,6 +51,7 @@ fn draw(ctx: &mut Ctx) -> Element {
         ),
       )
       .within(COLUMN, "More than twenty lines", message("message-folded", &sailings())),
+    under_message(ctx),
     component("chat::byline")
       .state("With its model", byline("Codex", "GPT-6.3-Astra"))
       .state("Without", byline("Claude Code", "")),
@@ -62,6 +66,81 @@ fn draw(ctx: &mut Ctx) -> Element {
       to_the_end(&words).id("to-the-end").on_click(|_| {}).mount(ctx),
     ),
   ])
+}
+
+fn under_message(ctx: &mut Ctx) -> Shown {
+  let now = Clock::of(ctx).now();
+  let under = |id: &str, under: Under, past: u64, acts: Vec<Act>| UnderMessage {
+    id: id.into(),
+    under,
+    at: now - past,
+    acts,
+    is_shown: true,
+  };
+  let copies = |label: &str| Act::Copies {
+    label_read_out: label.into(),
+    text: "Run the tests and review the change.".into(),
+  };
+  let message = || copies("Copy your message: Run the tests and review the change.");
+  let edits = |why_not_now: Option<&str>| {
+    Act::Runs(Runs {
+      id: "edit",
+      symbol: "pencil",
+      label: "Edit and send again".into(),
+      label_read_out: "Edit your message: Run the tests and review the change.".into(),
+      why_not_now: why_not_now.map(Arc::from),
+      on_press: Arc::new(|| {}),
+    })
+  };
+  component("under_message::UnderMessage")
+    .within(
+      COLUMN,
+      "Under your message",
+      under("under-message", Under::YourMessage, 3 * MINUTE, vec![message()]),
+    )
+    .within(
+      COLUMN,
+      "Under a reply",
+      under(
+        "under-reply",
+        Under::Reply,
+        0,
+        vec![copies("Copy the reply of Codex: Done.")],
+      ),
+    )
+    .within(
+      COLUMN,
+      "Under pictures alone",
+      under("under-pictures", Under::YourMessage, 5 * HOUR, Vec::new()),
+    )
+    .within(
+      COLUMN,
+      "Under a reply without words",
+      under("under-steps", Under::Reply, 60 * 24 * HOUR, Vec::new()),
+    )
+    .within(
+      COLUMN,
+      "With a further button",
+      under("under-more", Under::YourMessage, MINUTE, vec![edits(None), message()]),
+    )
+    .within(
+      COLUMN,
+      "With one that cannot be pressed now",
+      under(
+        "under-not-now",
+        Under::YourMessage,
+        MINUTE,
+        vec![edits(Some("Stop Codex first")), message()],
+      ),
+    )
+    .within(
+      COLUMN,
+      "Under an earlier message, with the pointer or the focus on it",
+      UnderMessage {
+        is_shown: false,
+        ..under("under-earlier", Under::YourMessage, 24 * HOUR, vec![message()])
+      },
+    )
 }
 
 fn sailings() -> String {
