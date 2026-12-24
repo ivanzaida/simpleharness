@@ -74,20 +74,13 @@ impl Begin {
         images.filter_map(Result::transpose).collect::<Result<_, _>>()
       };
       let loaded = |history: History| {
-        let parts = history.told().into_iter().map(
-          |Part {
-             text,
-             images,
-             is_earlier,
-           }| {
-            let images = load(images)?;
-            Ok(Part {
-              text,
-              images,
-              is_earlier,
-            })
-          },
-        );
+        let parts = history.told().into_iter().map(|part| {
+          Ok(Part {
+            text: part.text,
+            images: load(part.images)?,
+            is_earlier: part.is_earlier,
+          })
+        });
         parts.collect::<rusqlite::Result<Vec<_>>>()
       };
       let in_words = history.without_earlier_pictures().map(loaded).transpose()?;
