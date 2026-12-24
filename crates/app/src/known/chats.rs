@@ -3,7 +3,7 @@ mod sending;
 mod stand;
 
 pub use list::OfList;
-pub use sending::{send, stop, try_again};
+pub use sending::{send, stop, try_again, waits};
 pub use stand::OfLook;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -45,6 +45,7 @@ impl Open {
 pub struct Keeping {
   stand: Option<Arc<Truth<Stand, View>>>,
   sending: Option<CancellationToken>,
+  waits_on: Option<Place>,
   is_tried_again: bool,
 }
 

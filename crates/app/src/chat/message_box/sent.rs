@@ -31,7 +31,7 @@ pub fn send(desk: &Desk, chat: &OpenChat) {
   set(&chat.refused, None);
   // Also while it only waits, for the project of a new chat may not change any more. It comes first: after `sends` the thread that
   // reads the last picture can let the message go.
-  chat.sending.set(true);
+  chat.waits();
   if change(&queue, Queue::sends) {
     goes(desk, chat);
   }
