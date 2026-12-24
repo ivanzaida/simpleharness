@@ -137,7 +137,7 @@ impl Trying {
         before,
         vec![Wrong {
           at: At::Nowhere,
-          fault: Fault::Said(refusal.told.sentence),
+          fault: Fault::Said(refusal.told),
         }],
       ),
     }
@@ -229,10 +229,7 @@ impl Trying {
     self.desk.spawn(async move {
       let removed = known.ask(Ask::Change(Change::RemoveServer(server))).await;
       if let Err(refusal) = removed {
-        tracing::warn!(
-          "a server that was only tried was not removed: {}",
-          refusal.told.sentence
-        );
+        tracing::warn!("a server that was only tried was not removed: {}", refusal.told);
       }
     });
   }

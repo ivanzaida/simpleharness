@@ -2,12 +2,11 @@ use std::sync::Arc;
 
 use simpleharness_link::server::ServerPlace;
 use simpleharness_link::told::{Told, Value};
-use simpleharness_ui::words::sentence;
 
 use crate::settings::server_form::form::{At, Fault, Form, Wrong, site};
 
 pub fn faults(form: &Form, place: &ServerPlace, why: &Told) -> Vec<Wrong> {
-  let said = || Fault::Said(sentence(&why.sentence));
+  let said = || Fault::Said(why.clone());
   let what = match why.values.get("what") {
     Some(Value::Told(what)) if why.key == "server.and_says" => what,
     _ => why,

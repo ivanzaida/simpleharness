@@ -8,7 +8,7 @@ use simpleharness_link::settings::{Change, ServerForm};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 
-use crate::support::screen::{Screen, light};
+use crate::support::screen::Screen;
 use crate::support::stage::{SIGN_IN_PAGE, Stage};
 
 const TOKEN: &str = "a-token-that-is-no-key";
@@ -873,6 +873,7 @@ fn server_form_leaves_a_changed_server_changed_if_it_does_not_connect() {
   assert!(!screen.shows(STAYS));
   fails(&stage, "Postgres", told!("server.no_program", program = "uvx"));
   screen.awaits(STAYS);
+  screen.picture("edit-server-refused");
   assert_eq!(are_wrong(&mut screen), ["server-command"]);
   assert_eq!(says(&screen, "server-cancel"), "Close");
   assert_eq!(says(&screen, "server-save"), "Try again");
@@ -1295,10 +1296,6 @@ fn server_form_is_that_of_the_drawing() {
   screen.awaits("refused this value");
   screen.leave();
   screen.picture("add-server-refused");
-
-  let mut screen = opens(light(&stage), Some("Sentry"));
-  screen.leave();
-  screen.picture("edit-server-on-the-web");
 }
 
 #[test]
