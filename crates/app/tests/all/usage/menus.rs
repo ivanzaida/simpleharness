@@ -1,0 +1,163 @@
+use std::time::Duration;
+
+use simpleharness::place::{Page, Place};
+use simpleharness_ui::presses::DOUBLE;
+
+use super::{before_the_review, goes_on_with, opened, text_of};
+use crate::support::scene::{self, CLAUDE, CODEX, CSV, DEEPSEEK, NORTHWIND, PERSONAL, TEAM};
+use crate::support::screen::Screen;
+use crate::support::stage::Stage;
+use crate::support::usage::{self, asked, at_limit, limits, week, week_of, once, told_with};
+
+fn press(screen: &mut Screen<'_>, id: &str) {
+  // The lines of two pages can lie in the same place.
+  screen.wait(DOUBLE);
+  screen.click(id);
+  screen.settle();
+}
+
+fn lines(screen: &mut Screen<'_>, begin: &str) -> Vec<String> {
+  let mut ids = screen.ids(begin);
+  // Of the lines alone: lurq names the parts of a line after it.
+  ids.retain(|id| {
+    let role = screen.said(id, "a11y_role");
+    role.is_some_and(|role| role.starts_with("menuitem"))
+  });
+  ids.iter().map(|id| text_of(screen, id)).collect()
+}
+
+#[test]
+fn usage_of_each_account_stands_in_the_menu_under_the_message_box() {
+  let stage = Stage::with(usage::told());
+  let mut screen = opened(&stage);
+  press(&mut screen, "under-box-account");
+  assert_eq!(
+    lines(&mut screen, "account-"),
+    ["Personal back at 16:00", "Work 71% used"]
+  );
+  screen.key("Esc");
+  goes_on_with(&mut screen, DEEPSEEK, None);
+  press(&mut screen, "under-box-account");
+  assert_eq!(lines(&mut screen, "account-"), ["Main $8.42 left", "Team Key refused"]);
+  screen.key("Esc");
+  goes_on_with(&mut screen, CODEX, None);
+  press(&mut screen, "under-box-account");
+  assert_eq!(
+    lines(&mut screen, "account-"),
+    ["Work 61% used", "Northwind client Signed out"]
+  );
+}
+
+#[test]
+fn usage_in_the_menu_is_that_of_the_model_that_the_chat_goes_on_with() {
+  let quota = limits([week(71, "2026-03-16 09:00"), week_of("Opus", 100, "2026-03-18 01:00")]);
+  let mut world = told_with(CLAUDE, quota);
+  world.limits.clear();
+  let personal = limits([week(12, "2026-03-16 09:00"), week_of("Opus", 34, "2026-03-16 09:00")]);
+  world.quotas.insert(PERSONAL.to_owned(), personal);
+  world.asks_for_usage(PERSONAL, true, scene::now());
+  let stage = Stage::with(world);
+  let mut screen = opened(&stage);
+  press(&mut screen, "under-box-account");
+  assert_eq!(
+    lines(&mut screen, "account-"),
+    ["Personal 34% used", "Work back on Wednesday at 01:00"]
+  );
+  screen.key("Esc");
+  goes_on_with(&mut screen, CLAUDE, Some("claude-sonnet-5-6"));
+  press(&mut screen, "under-box-account");
+  assert_eq!(lines(&mut screen, "account-"), ["Personal 12% used", "Work 71% used"]);
+  screen.key("Esc");
+
+  press(&mut screen, "agent");
+  press(&mut screen, "agent-Claude Code");
+  press(&mut screen, "account-of-agent");
+  assert_eq!(
+    lines(&mut screen, "show-account-"),
+    ["Personal 12% used", "Work 71% used"],
+    "no model is chosen yet"
+  );
+}
+
+#[test]
+fn usage_of_each_account_stands_at_the_top_of_the_agent_menu() {
+  let stage = Stage::with(usage::told());
+  let mut screen = opened(&stage);
+  for (agent, expected) in [
+    ("Claude Code", ["Personal back at 16:00", "Work 71% used"]),
+    ("Codex", ["Work 61% used", "Northwind client Signed out"]),
+    ("DeepSeek", ["Main $8.42 left", "Team Key refused"]),
+  ] {
+    press(&mut screen, "agent");
+    press(&mut screen, &format!("agent-{agent}"));
+    press(&mut screen, "account-of-agent");
+    screen.until(agent, |screen| lines(screen, "show-account-") == expected);
+    screen.key("Esc");
+    screen.key("Esc");
+    screen.settle();
+  }
+}
+
+#[test]
+fn usage_is_asked_when_something_of_it_is_about_to_be_shown() {
+  let stage = Stage::with(usage::world());
+  let mut screen = Screen::on(&stage);
+  screen.settle();
+  assert_eq!(asked(&stage), once(&[CLAUDE]), "a new chat begins with it");
+
+  stage.forget_asked();
+  screen.desk.places.go(Place::Settings(Page::General));
+  screen.awaits_id("settings-page");
+  screen.wait(Duration::from_secs(60 * 60));
+  assert_eq!(asked(&stage), [], "nothing of it can be seen");
+
+  screen.open(CSV);
+  screen.settle();
+  assert_eq!(asked(&stage), once(&[CODEX]));
+  stage.forget_asked();
+  let chat = screen.desk.known.shown().get_untracked();
+  chat.draft.text.set("Thank you".to_owned());
+  screen.resize(1200, 800);
+  screen.wait(Duration::from_secs(60 * 60));
+  assert_eq!(asked(&stage), [], "it is not asked for because something renders");
+
+  goes_on_with(&mut screen, DEEPSEEK, None);
+  assert_eq!(asked(&stage), once(&[DEEPSEEK]));
+  stage.forget_asked();
+  press(&mut screen, "under-box-account");
+  assert_eq!(asked(&stage), once(&[DEEPSEEK, TEAM]));
+  screen.key("Esc");
+  screen.settle();
+
+  stage.forget_asked();
+  press(&mut screen, "agent");
+  press(&mut screen, "agent-Codex");
+  assert_eq!(asked(&stage), [], "the menu of its accounts is not open yet");
+  press(&mut screen, "account-of-agent");
+  assert_eq!(asked(&stage), once(&[CODEX, NORTHWIND]));
+}
+
+#[test]
+fn usage_in_the_menus_stands_where_it_is_drawn() {
+  let of_opus = limits([week(62, "2026-03-18 01:00"), week_of("Opus", 100, "2026-03-18 01:00")]);
+  let stage = Stage::with(before_the_review(usage::told()));
+  let mut screen = opened(&stage);
+  goes_on_with(&mut screen, PERSONAL, None);
+  press(&mut screen, "under-box-account");
+  screen.hover(&format!("account-{CLAUDE}"));
+  screen.settle();
+  screen.picture("usage-account-menu");
+
+  let mut world = before_the_review(told_with(PERSONAL, of_opus));
+  world.limits = vec![at_limit(PERSONAL, Some("Opus"), Some("2026-03-18 01:00"))];
+  let stage = Stage::with(world);
+  let mut screen = opened(&stage);
+  goes_on_with(&mut screen, PERSONAL, None);
+  press(&mut screen, "agent");
+  press(&mut screen, "agent-Claude Code");
+  screen.hover("model-claude-fable-5-2");
+  screen.settle();
+  screen.picture("usage-agent-menu-model-at-the-limit");
+  press(&mut screen, "account-of-agent");
+  screen.picture("usage-accounts-of-agent");
+}

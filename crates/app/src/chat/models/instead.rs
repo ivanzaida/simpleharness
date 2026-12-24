@@ -117,7 +117,8 @@ pub fn how_much(words: &Words, clock: &Clock, room: &Room) -> Arc<str> {
   }
 }
 
-pub fn account_line(ctx: &Ctx, desk: &Desk, account: &Account) -> AccountLine {
+/// `model` is the one that a chat goes on with there. Without it only what holds for the whole account is said.
+pub fn account_line(ctx: &Ctx, desk: &Desk, account: &Account, model: Option<&str>) -> AccountLine {
   let words = Words::of(ctx);
   let line = item(&in_one_line(&account.name));
   if let Some(says) = trouble_of(&words, &desk.known, &account.id) {
@@ -126,8 +127,15 @@ pub fn account_line(ctx: &Ctx, desk: &Desk, account: &Account) -> AccountLine {
       works: false,
     };
   }
-  let line = match desk.known.limit(&account.id, None) {
-    Some(limit) => line.quiet().detail(&back(&words, &desk.clock, &limit)),
+  let line = match desk.known.room(&account.id, model) {
+    Some(room) => {
+      let line = line.detail(&how_much(&words, &desk.clock, &room));
+      if matches!(room, Room::UsedUp { .. }) {
+        line.quiet()
+      } else {
+        line
+      }
+    }
     None => line,
   };
   AccountLine { line, works: true }

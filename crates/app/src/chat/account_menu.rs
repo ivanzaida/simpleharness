@@ -1,5 +1,6 @@
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
+use lurq::core::Effect;
 use lurq::node::Element;
 use simpleharness_ui::agent_menu;
 use simpleharness_ui::menu::Handle;
@@ -21,6 +22,7 @@ pub struct AccountMenuProps {
 pub struct AccountMenu {
   desk: Desk,
   after_choice: AfterChoice,
+  _asks: Effect,
 }
 
 impl Component for AccountMenu {
@@ -28,9 +30,16 @@ impl Component for AccountMenu {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
-    let AccountMenuProps { chat, handle } = ctx.props::<AccountMenuProps>();
+    let AccountMenuProps { chat, handle } = ctx.props::<AccountMenuProps>().clone();
     Self {
-      after_choice: AfterChoice::new(&desk, chat, handle),
+      after_choice: AfterChoice::new(&desk, &chat, &handle),
+      _asks: desk.known.asks_for_usage({
+        let known = desk.known.clone();
+        move || match chat.goes_with() {
+          Some(with) if handle.is_open() => known.accounts_beside(&with.account),
+          _ => Vec::new(),
+        }
+      }),
       desk,
     }
   }
@@ -44,17 +53,20 @@ impl Component for AccountMenu {
       return menu;
     }
     let known = &self.desk.known;
-    let now = chat.goes_with().map(|with| with.account);
-    let agents = known.agents();
-    let is_now = |id: &str| now.as_deref() == Some(id);
-    let own = agents
+    let Some(with) = chat.goes_with() else {
+      return menu;
+    };
+    let is_now = |id: &str| with.account == id;
+    let own = known
+      .agents()
       .into_iter()
       .find(|agent| agent.accounts.iter().any(|account| is_now(&account.id)));
     let Some(agent) = own else {
       return menu;
     };
     let lines = agent.accounts.iter().map(|account| {
-      let AccountLine { line, works } = account_line(ctx, &self.desk, account);
+      let model = known.model_of(&known.with_account(&with, &account.id));
+      let AccountLine { line, works } = account_line(ctx, &self.desk, account, model.as_deref());
       let (known, chat, id) = (known.clone(), chat.clone(), account.id.clone());
       let then = self.after_choice.chosen();
       line
