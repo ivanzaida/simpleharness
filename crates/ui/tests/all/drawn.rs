@@ -51,7 +51,7 @@ fn page(draws: impl Fn(&mut Ctx) -> Vec<Element> + Send + Sync + 'static) -> Scr
 }
 
 #[track_caller]
-fn inside(screen: &mut Screen, id: &str) -> Vec<Quad> {
+pub fn inside(screen: &mut Screen, id: &str) -> Vec<Quad> {
   let bounds = screen.bounds(id);
   let is_in = |quad: &Quad| {
     let (x, y) = (quad.x + quad.width / 2.0, quad.y + quad.height / 2.0);

@@ -115,9 +115,9 @@ impl<D: Dialog> Component for Over<D> {
       Arc::new(move || dialogs.close(&opened))
     };
     let on_beside = {
-      let (presses, close) = (keys.presses().clone(), on_close.clone());
+      let (control, close) = (keys.presses().control(ID), on_close.clone());
       Arc::new(move || {
-        if presses.hears(ID) {
+        if control.hears() {
           close();
         }
       })
