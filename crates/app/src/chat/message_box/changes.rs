@@ -1,6 +1,7 @@
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
+use lurq::core::Memo;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::node::padding::Padding;
@@ -11,7 +12,7 @@ use simpleharness_ui::theme::Space;
 
 use crate::desk::Desk;
 use crate::known::OpenChat;
-use crate::place::{Pane, Side};
+use crate::place::{OpenPane, Pane, Side};
 
 #[derive(Clone, PartialEq)]
 pub struct ChangesLineProps {
@@ -20,19 +21,24 @@ pub struct ChangesLineProps {
 
 pub struct ChangesLine {
   desk: Desk,
+  is_said_beside: Memo<bool>,
 }
 
 impl Component for ChangesLine {
   type Props = ChangesLineProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    Self { desk: Desk::of(ctx) }
+    let desk = Desk::of(ctx);
+    let side = desk.side.clone();
+    Self {
+      desk,
+      is_said_beside: ctx.memo(move || is_said_beside(&side)),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let files = ctx.props::<ChangesLineProps>().chat.files.get();
-    let side = &self.desk.side;
-    if files.is_empty() || are_details_there(side) || is_open(side) {
+    if files.is_empty() || self.is_said_beside.get() {
       return Column::new();
     }
     let known = files.iter().filter_map(|file| file.lines);
@@ -55,12 +61,9 @@ impl Component for ChangesLine {
   }
 }
 
-fn are_details_there(side: &Side) -> bool {
-  let (is_wanted, has_room) = (side.details().get(), side.room().get().details);
-  is_wanted && has_room && side.panes().with(|panes| panes.is_empty())
-}
-
-fn is_open(side: &Side) -> bool {
+fn is_said_beside(side: &Side) -> bool {
+  let (is_wanted, has_room, panes) = (side.details().get(), side.room().get().details, side.panes().get());
   // A proposed change stands in the same pane.
-  side.is_open(&Pane::Changes { file: None }) || side.is_open(&Pane::Proposed { question: 0 })
+  let is_open = |open: &OpenPane| matches!(open.pane, Pane::Changes { .. } | Pane::Proposed { .. });
+  (is_wanted && has_room && panes.is_empty()) || panes.iter().any(is_open)
 }

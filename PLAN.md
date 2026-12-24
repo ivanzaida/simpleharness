@@ -319,6 +319,11 @@ What the screens share:
   with its trusted folders and what its new chats start with.
 - Chat: one reading column. Your messages sit in a bubble, replies are plain text under the agent's name, and tool calls
   and delegated work are single quiet lines that open for details.
+  - Under each of your messages, and under each reply once it has ended, a quiet row says when that was: "3 minutes ago", and
+    after a week the date. The tip over it has the day and the time of day in full. Beside it a button copies the message, or the
+    last text of the reply as the agent wrote it. The rows of your last message and of the last reply are always there. An earlier
+    one comes while the pointer is on its message or reply, or the focus in the row. It stands in the space between the two, so
+    nothing moves.
   - While you are at its end it follows what comes. Scrolled up, it stays where you read, and a round button above the message box
     leads back to the end.
   - Your pictures stand above your message, a tool's below its line. A step that brought a picture stands alone and is open; its line
@@ -514,9 +519,12 @@ A search in what was said in your chats: it finds them by their name and project
 
 Runners on other computers. The window is built for them, see "Window and runner".
 
-Workflows: a script that starts many agents for one task, as in Claude Code. They are drawn on the page `Workflows` of
-`designs/harness.pen`. Each task that you start is a workflow of its own with its own progress, also when two use the same script.
-Agents are grouped only within a workflow that splits its task into work side by side.
+Workflows: several agents work on one task as a script tells them, as in Claude Code. They are drawn on the page `Workflows` of
+`designs/harness.pen` and described in `docs/workflows.md`. Each task is a workflow of its own with its own progress, also when two
+use the same script; agents are grouped only within one task. Their scripts are kept on your PC for every project or in one project.
+
+Skills in the window: a list of those on your PC and in a project, and copying one into a project. Agents find both kinds already, see
+`docs/tools/skills.md`.
 
 Parallel comparison, a sandbox for commands.
 

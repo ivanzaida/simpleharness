@@ -14,12 +14,26 @@ use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::signals::set;
 use crate::theme::{Shade, height};
+use crate::under_message::button_under_message;
 
 const SAYS_SO: Duration = Duration::from_secs(2);
 
 /// Give it the text as it stands on the screen: whoever copies a command has read that one.
 pub fn copy(id: &str, text: Arc<str>) -> Element {
-  let copies = Copies { id: id.into(), text };
+  let copies = Copies {
+    id: id.into(),
+    text,
+    label_under_message: None,
+  };
+  Element::component_keyed::<CopyButton>(copies.id.clone(), copies)
+}
+
+pub(crate) fn copy_under_message(id: Arc<str>, text: Arc<str>, label_read_out: Arc<str>) -> Element {
+  let copies = Copies {
+    id,
+    text,
+    label_under_message: Some(label_read_out),
+  };
   Element::component_keyed::<CopyButton>(copies.id.clone(), copies)
 }
 
@@ -27,6 +41,7 @@ pub fn copy(id: &str, text: Arc<str>) -> Element {
 struct Copies {
   id: Arc<str>,
   text: Arc<str>,
+  label_under_message: Option<Arc<str>>,
 }
 
 struct CopyButton {
@@ -54,9 +69,13 @@ impl Component for CopyButton {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Copies { id, text } = ctx.props::<Copies>().clone();
-    let words = Words::of(ctx);
-    let (symbol, label) = match self.has_copied.get() {
+    let Copies {
+      id,
+      text,
+      label_under_message,
+    } = ctx.props::<Copies>().clone();
+    let (words, has_just_copied) = (Words::of(ctx), self.has_copied.get());
+    let (symbol, label) = match has_just_copied {
       true => ("check", words.t("copy.copied")),
       false => ("copy", words.t("copy.copy")),
     };
@@ -66,13 +85,14 @@ impl Component for CopyButton {
       set(&has_copied, true);
       forgets.restart();
     });
-    icon_button(symbol, &label)
-      .id(id)
-      .style(ButtonPart::Root, |part| part.square(height::PANE_BUTTON))
-      .style(ButtonPart::Icon, |part| {
-        part.square(IconSize::Sm).foreground(Shade::Soft)
-      })
-      .on_click(copies)
-      .mount(ctx)
+    let button = match label_under_message {
+      Some(read_out) => button_under_message(symbol, if has_just_copied { &label } else { &read_out }, &label),
+      None => icon_button(symbol, &label)
+        .style(ButtonPart::Root, |part| part.square(height::PANE_BUTTON))
+        .style(ButtonPart::Icon, |part| {
+          part.square(IconSize::Sm).foreground(Shade::Soft)
+        }),
+    };
+    button.id(id).on_click(copies).mount(ctx)
   }
 }

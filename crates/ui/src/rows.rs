@@ -101,6 +101,11 @@ pub fn row(name: &str) -> Entry {
   }
 }
 
+enum Note {
+  Says(String, Shade),
+  Drawn(Element),
+}
+
 #[derive(Default)]
 #[must_use = "it is an element once it is put into one"]
 pub struct Entry {
@@ -114,7 +119,7 @@ pub struct Entry {
   said: Option<Arc<str>>,
   lines: Option<Lines>,
   is_running: bool,
-  note: Option<(String, Shade)>,
+  note: Option<Note>,
   mark: Option<Mark>,
   controls: Vec<Element>,
   reaches_into_padding: f32,
@@ -172,12 +177,17 @@ impl Entry {
   }
 
   pub fn note(mut self, note: impl Into<String>) -> Self {
-    self.note = Some((note.into(), Shade::Soft));
+    self.note = Some(Note::Says(note.into(), Shade::Soft));
     self
   }
 
   pub fn trouble(mut self, note: impl Into<String>) -> Self {
-    self.note = Some((note.into(), Shade::Attention));
+    self.note = Some(Note::Says(note.into(), Shade::Attention));
+    self
+  }
+
+  pub(crate) fn note_drawn(mut self, note: Element) -> Self {
+    self.note = Some(Note::Drawn(note));
     self
   }
 
@@ -271,15 +281,11 @@ impl From<Entry> for Element {
     if entry.is_running {
       values.push(spinner().color(Shade::Text).into());
     }
-    if let Some((note, shade)) = &entry.note {
-      let of = if entry.is_in_sidebar {
-        Type::Caption
-      } else {
-        Type::Label
-      };
-      let note = Text::new(note).variant(of).color(*shade).nowrap().flex_shrink(0.0);
-      values.push(note.into());
-    }
+    values.extend(entry.note.map(|note| match note {
+      Note::Says(says, shade) if entry.is_in_sidebar => noted(&says, Type::Caption, shade).into(),
+      Note::Says(says, shade) => noted(&says, Type::Label, shade).into(),
+      Note::Drawn(note) => note,
+    }));
     values.extend(entry.mark.map(Element::from));
     let has_controls = !entry.controls.is_empty();
     if has_controls {
@@ -382,6 +388,10 @@ impl From<Entry> for Element {
     }
     row
   }
+}
+
+pub(crate) fn noted(says: &str, of: Type, shade: Shade) -> Text {
+  Text::new(says).variant(of).color(shade).nowrap().flex_shrink(0.0)
 }
 
 fn named(entry: &Entry, of: Type) -> components::Row {
