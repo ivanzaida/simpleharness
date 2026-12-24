@@ -282,6 +282,66 @@ fn pane_list_is_busy_while_one_is_stopped() {
 }
 
 #[test]
+fn pane_list_keeps_the_focus_when_stop_goes() {
+  let (taken, on_press) = keeps::<Picked<u32>>();
+  let runs = State::Running { since: now() };
+  let shown = Signal::new((runs, true));
+  let mut screen = {
+    let shown = shown.clone();
+    Screen::of((WIDE, 200), move |_| {
+      let (state, can_be_stopped) = shown.get();
+      let helpers = List {
+        on_press: on_press.clone(),
+        ..list([helper(1, state)], None)
+      };
+      helpers.stops(can_be_stopped, Arc::default())
+    })
+  };
+  let comes = |screen: &mut Screen, now: (State, bool)| {
+    shown.set((runs, true));
+    screen.settle();
+    while screen.focus().as_deref() != Some("stop-row-1") {
+      screen.key("Tab");
+    }
+    shown.set(now);
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("row-1"), "{now:?}");
+    screen.key("Enter");
+    assert_eq!(take(&taken), [Picked::Chosen(1)], "{now:?}");
+  };
+  comes(&mut screen, (runs, false));
+  screen.key("Tab");
+  assert_ne!(screen.focus().as_deref(), Some("stop-row-1"));
+  screen.picture("pane-cannot-stop-now");
+  screen.click("stop-row-1");
+  assert_eq!(take(&taken), [], "neither the button nor its row");
+  comes(&mut screen, (State::Stopped { after: None }, true));
+  assert!(!screen.is_there("stop-row-1"));
+}
+
+#[test]
+fn pane_list_says_below_a_row_why_it_was_not_stopped() {
+  let why = "The background program is gone, and \u{202e}nothing\u{202c} could be sent to it before it began again";
+  let mut screen = Screen::of((280, 400), move |_| {
+    let runs = State::Running { since: now() };
+    let helpers = list([helper(1, runs), helper(2, runs)], None);
+    let shown = helpers.stops(true, [(1, why.into())].into());
+    Column::new().id("list").child(shown).into()
+  });
+  assert!(says(&screen, "list").contains("The background program is gone"));
+  assert!(!screen.texts().contains('\u{202e}'));
+  let (first, second) = (screen.bounds("row-1"), screen.bounds("row-2"));
+  assert_eq!((first.height, second.height), (36.0, 36.0));
+  assert!(
+    second.y > first.y + 36.0 + 2.0 * 18.0,
+    "it stands between them in several lines"
+  );
+  let out = screen.sticks_out_of("list");
+  assert!(out.is_empty(), "{out:#?}");
+  screen.picture("pane-not-stopped");
+}
+
+#[test]
 fn pane_list_shows_six_and_then_all() {
   let mut screen = in_a_pane(848, || list(files(14), Some("src/file2.rs".into())));
   let rows = |screen: &Screen| screen.ids("row-").len();

@@ -52,8 +52,30 @@ impl<T: Item> PartialEq for List<T> {
 
 impl<T: Item> From<List<T>> for Element {
   fn from(list: List<T>) -> Self {
-    Element::component_keyed::<ListView<T>>(list.id.clone(), list)
+    list.stops(true, Arc::default())
   }
+}
+
+/// Why one could not be stopped, by its key.
+pub type Refused<K> = Arc<[(K, Arc<str>)]>;
+
+impl<T: Item> List<T> {
+  pub fn stops(self, can_be_stopped: bool, refused: Refused<T::Key>) -> Element {
+    let id = self.id.clone();
+    let shown = Shown {
+      list: self,
+      can_be_stopped,
+      refused,
+    };
+    Element::component_keyed::<ListView<T>>(id, shown)
+  }
+}
+
+#[derive(Clone, PartialEq)]
+struct Shown<T: Item> {
+  list: List<T>,
+  can_be_stopped: bool,
+  refused: Refused<T::Key>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -118,12 +140,12 @@ impl<T: Item> ListView<T> {
 }
 
 impl<T: Item> Component for ListView<T> {
-  type Props = List<T>;
+  type Props = Shown<T>;
 
   fn create(ctx: &mut Ctx) -> Self {
     let left = ctx.signal(None);
     let is_open = ctx.create_ref(false);
-    let tells = ctx.create_ref(ctx.props::<List<T>>().on_press.clone());
+    let tells = ctx.create_ref(ctx.props::<Shown<T>>().list.on_press.clone());
     let on_press = {
       let (left, is_open, tells) = (left.clone(), is_open.clone(), tells.clone());
       Arc::new(move |picked: Picked<T::Key>| {
@@ -150,7 +172,11 @@ impl<T: Item> Component for ListView<T> {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let list = ctx.props::<List<T>>().clone();
+    let Shown {
+      list,
+      can_be_stopped,
+      refused,
+    } = ctx.props::<Shown<T>>().clone();
     self.tells.set(list.on_press);
     let chosen = list.chosen.as_ref();
     let at = chosen.and_then(|chosen| list.items.iter().position(|item| item.key() == *chosen));
@@ -171,6 +197,11 @@ impl<T: Item> Component for ListView<T> {
       id: list.id.clone(),
       room: Room::Pane,
       is_chosen: Some(&item.key()) == chosen,
+      can_be_stopped,
+      refused: refused
+        .iter()
+        .find(|(key, _)| *key == item.key())
+        .map(|(_, why)| why.clone()),
       on_press: self.on_press.clone(),
     });
     let more = (hidden > 0).then(|| {
