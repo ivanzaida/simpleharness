@@ -11,8 +11,8 @@ use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
 
 pub use self::heading::{Heading, Pin, Press};
-pub use self::item::{File, Helper, Item, Task};
-pub(crate) use self::item::{Room, from_the_left, in_one_line};
+pub use self::item::{File, Helper, Item, Room, Says, Task};
+pub(crate) use self::item::{from_the_left, in_one_line};
 pub(crate) use self::list::Listed;
 pub use self::list::{List, Picked, WhyNotStopped};
 pub(crate) use self::whole::whole;

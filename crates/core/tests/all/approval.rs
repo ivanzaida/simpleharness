@@ -1184,6 +1184,24 @@ async fn approval_loses_no_argument_by_writing_it_out() {
 }
 
 #[tokio::test]
+async fn approval_tells_two_files_apart_by_their_paths() {
+  let mut chat = Chat::new(Mode::Write, &[]);
+  let patch = "*** Begin Patch\n*** Add File: ../other/a\u{200b}.rs\n+one\n*** Add File: ../other/a/u{200B}.rs\n+two\n*** End \
+               Patch\n";
+  let (asked, _) = chat.call("apply_patch", json!({"patch": patch}), NO).await;
+  let asked = asked.unwrap();
+  let other = chat.path("other");
+  let paths = [r"\a\u{200B}.rs", r"\a\u{5C}u{200B}.rs"].map(|path| other.clone() + path);
+  let changed: Vec<_> = asked.changes.iter().map(|change| &*change.path).collect();
+  assert_eq!(changed, paths);
+  let needed = asked.needs.iter().map(|need| match need {
+    shown::Need::Change { path, .. } => &**path,
+    other => panic!("{other:?}"),
+  });
+  assert_eq!(needed.collect::<Vec<_>>(), paths);
+}
+
+#[tokio::test]
 async fn approval_is_in_the_log() {
   let mut chat = Chat::new(Mode::Write, &[]);
   let run = |needs: Value| json!({"needs": [needs]});
