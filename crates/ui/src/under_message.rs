@@ -211,6 +211,11 @@ impl Component for When {
   }
 }
 
+/// Whoever says this in `render` says it anew with each minute.
+pub(crate) fn since(words: &Words, clock: &Clock, at: u64) -> Arc<str> {
+  words.since(Since::of(at, clock.by_the_minute(), &clock.zone()))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Since {
   Now,

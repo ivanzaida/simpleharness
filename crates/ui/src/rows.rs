@@ -129,6 +129,7 @@ pub struct Entry {
   is_in_pane: bool,
   is_disabled: bool,
   is_quiet: bool,
+  is_soft: bool,
   is_heading: bool,
   is_in_sidebar: bool,
   on_click: Option<EventHandler<MouseEvent>>,
@@ -233,6 +234,11 @@ impl Entry {
 
   pub fn disabled(mut self, is_disabled: bool) -> Self {
     self.is_disabled = is_disabled;
+    self
+  }
+
+  pub(crate) fn soft(mut self) -> Self {
+    self.is_soft = true;
     self
   }
 
@@ -400,7 +406,8 @@ fn named(entry: &Entry, of: Type) -> components::Row {
     None => Tip::WhenCut,
   };
   let name = cut(&entry.name, of).name().tip(tip);
-  let name = if entry.is_quiet { name.color(Shade::Soft) } else { name };
+  let is_soft = entry.is_soft || entry.is_quiet;
+  let name = if is_soft { name.color(Shade::Soft) } else { name };
   let detail = entry.detail.as_ref().map(|detail| {
     // In one text with the detail it would stand behind one that is read from right to left.
     let dot = Text::new("·")

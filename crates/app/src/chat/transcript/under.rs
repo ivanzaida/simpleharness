@@ -7,12 +7,16 @@ use lurq::app::ctx::{Ctx, Timeout};
 use lurq::components::Column;
 use lurq::core::{Memo, Signal};
 use lurq::node::Element;
+use simpleharness_link::chat::Now;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
-use simpleharness_ui::under_message::{self, Act, HIGH, UnderMessage};
+use simpleharness_ui::under_message::{self, Act, HIGH, Runs, UnderMessage};
 
+use crate::desk::Desk;
+use crate::known::OpenChat;
+use crate::place::Dialog;
 use crate::story::{Key, Line, Says};
 
 pub const ROW_BELOW: f32 = Space::Sm.px() + HIGH;
@@ -44,22 +48,48 @@ impl Under {
   }
 }
 
+#[derive(Clone, PartialEq)]
+pub struct UnderRowProps {
+  pub chat: OpenChat,
+  pub under: Under,
+}
+
 pub struct UnderRow {
+  works: Memo<bool>,
+  on_go_back: Arc<dyn Fn() + Send + Sync>,
   is_pointed: Memo<bool>,
   is_drawn: Signal<bool>,
   drawn: Timeout,
 }
 
 impl Component for UnderRow {
-  type Props = Under;
+  type Props = UnderRowProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let (of, is_drawn) = (ctx.props::<Under>().head.key, Signal::new(false));
+    let UnderRowProps { chat, under } = ctx.props::<UnderRowProps>().clone();
+    let (of, is_drawn) = (under.head.key, Signal::new(false));
+    let works = {
+      let (sending, listed) = (chat.sending.clone(), chat.listed.clone());
+      ctx.memo(move || {
+        let (is_sending, listed) = (sending.get(), listed.get());
+        is_sending || listed.is_some_and(|listed| listed.chat.now != Now::Idle)
+      })
+    };
+    let on_go_back = {
+      let desk = Desk::of(ctx);
+      Arc::new(move || {
+        if let (Key::Entry(before), Some(chat)) = (of, chat.number.get_untracked()) {
+          desk.dialogs.open(Dialog::GoBack { chat, before });
+        }
+      })
+    };
     let drawn = {
       let is_drawn = is_drawn.clone();
       ctx.create_timeout(Duration::ZERO, move || set(&is_drawn, true))
     };
     Self {
+      works,
+      on_go_back,
       is_pointed: Pointed::of(ctx).is_on(ctx, of),
       is_drawn,
       drawn,
@@ -67,7 +97,7 @@ impl Component for UnderRow {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let (of, words) = (ctx.props::<Under>().clone(), Words::of(ctx));
+    let (of, words) = (ctx.props::<UnderRowProps>().under.clone(), Words::of(ctx));
     let text = of.words.as_ref().and_then(|line| match &line.says {
       // As its bubble shows it.
       Says::You { text, .. } => Some(written_out(text)),
@@ -84,10 +114,11 @@ impl Component for UnderRow {
         )
       }
       _ => {
-        let label = words.t_args("transcript.copy_message", [("begins", begins)]);
+        let label = words.t_args("transcript.copy_message", [("begins", &begins)]);
         (under_message::Under::YourMessage, label)
       }
     };
+    let goes_back = (under == under_message::Under::YourMessage).then(|| self.goes_back(&words, &begins));
     let copies = text.map(|text| Act::Copies {
       label_read_out,
       text: text.into(),
@@ -96,7 +127,7 @@ impl Component for UnderRow {
       id: of.id().into(),
       under,
       at: of.at,
-      acts: copies.into_iter().collect(),
+      acts: goes_back.into_iter().chain(copies).collect(),
       // lurq shows at once what an element has in the frame it comes in, and one can come under the pointer.
       is_shown: self.is_pointed.get() && self.is_drawn.get(),
     }
@@ -106,6 +137,23 @@ impl Component for UnderRow {
     if !self.is_drawn.get_untracked() {
       self.drawn.start();
     }
+  }
+}
+
+impl UnderRow {
+  fn goes_back(&self, words: &Words, begins: &str) -> Act {
+    let label = words.t("transcript.go_back");
+    Act::Runs(Runs {
+      id: "back",
+      symbol: "rotate-ccw",
+      label_read_out: match begins {
+        "" => label.clone(),
+        begins => words.t_args("transcript.go_back_before", [("begins", begins)]),
+      },
+      label,
+      why_not_now: self.works.get().then(|| words.t("transcript.stop_first")),
+      on_press: self.on_go_back.clone(),
+    })
   }
 }
 

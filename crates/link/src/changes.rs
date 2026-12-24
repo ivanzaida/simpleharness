@@ -42,6 +42,12 @@ pub struct Returning {
   pub what: Returns,
 }
 
+impl Returning {
+  pub fn stays(&self) -> bool {
+    matches!(self.what, Returns::Stays(_))
+  }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Returns {

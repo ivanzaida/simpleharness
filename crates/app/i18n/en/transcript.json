@@ -2,6 +2,8 @@
   "copy_message": "Copy your message: {{begins}}",
   "copy_reply": "Copy the reply of {{agent}}: {{begins}}",
   "dropped": "closed without an answer",
+  "go_back": "Go back to before this message",
+  "go_back_before": "Go back to before your message: {{begins}}",
   "goes_on_from": "Goes on from {{chat}}",
   "lines": "What was said and done",
   "lines_of_helper": "What the helper did",
@@ -9,5 +11,6 @@
   "opening": "The chat is being opened",
   "plan": "Plan",
   "plan_done": "{{done}} of {{all}} done",
-  "printed": "What {{command}} printed"
+  "printed": "What {{command}} printed",
+  "stop_first": "Stop the agent first"
 }
