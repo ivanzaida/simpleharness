@@ -33,6 +33,7 @@ mod copy;
 mod instead;
 mod long;
 mod told;
+mod waiting;
 
 const PROJECT: &str = r"C:\code\app";
 
@@ -273,6 +274,16 @@ async fn next(watch: &mut Watch) -> Vec<Entry> {
       Next::Waiting { entries, .. } if entries.is_empty() => {}
       Next::Entries(entries) | Next::Waiting { entries, .. } => return entries,
       Next::Back(number) => panic!("everything after {number} was lost"),
+    }
+  }
+}
+
+/// Each watch says once what waits, also that it is nothing.
+fn says_no_more(watch: &mut Watch) -> bool {
+  loop {
+    match watch.next().now_or_never() {
+      Some(Ok(Next::Waiting { entries, .. })) if entries.is_empty() => {}
+      said => return said.is_none(),
     }
   }
 }

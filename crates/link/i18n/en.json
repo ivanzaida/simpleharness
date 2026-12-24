@@ -115,6 +115,10 @@
     "message_gone": "this message is no longer in the chat",
     "reply_gone": "this reply is no longer in the chat",
     "reply_goes_on": "this reply still goes on. Stop it or wait until it is done",
+    "too_many_wait": {
+      "one": "{{count}} message waits in this chat already, and there is no room for another. Take it out, or wait until an agent has it",
+      "other": "{{count}} messages wait in this chat already, and there is no room for another. Take one out, or wait until an agent has one"
+    },
     "not_saved": "the chat cannot be saved: {{why}}",
     "stopped_unsaved": "The agent was stopped, because the chat cannot be saved: {{why}}.",
     "not_begun": "The agent could not begin: {{why}}.",

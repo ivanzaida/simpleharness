@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use simpleharness_link::chat::{ChatId, Message};
-use simpleharness_link::messages::{Ask, Messages, Refusal, Reply};
+use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, TakenOut, With};
 use simpleharness_link::serve::{Service, Window};
 use simpleharness_link::settings::Change;
 use simpleharness_link::told;
@@ -29,7 +29,7 @@ use crate::tasks::Outputs;
 use crate::tools::web_search::Engine;
 use limits::Limits;
 use refusal::refused;
-use room::{Agents, OfSettings, Parts, Room};
+use room::{Agents, OfSettings, Parts, Room, begun, pictures};
 use rooms::Rooms;
 use sign_ins::{SignIns, To, Way};
 use usage::Usage;
@@ -222,14 +222,45 @@ impl Work {
       }
       Ask::Close { chat, look } => self.windows.close(window, chat, look).await,
       Ask::Say {
-        chat, message, with, ..
+        chat,
+        message,
+        with,
+        place,
       } => {
         says_something(&message)?;
-        let say = async |room: &Room, given_up: &CancellationToken| room.say(message, &with, given_up).await;
+        let say = async |room: &Room, given_up: &CancellationToken| room.say(message, &with, place, given_up).await;
         self.rooms.begin(chat, say).await?;
       }
-      Ask::TakeOut { .. } | Ask::PutBack { .. } | Ask::SendNow { .. } => {
-        return Err(refused(told!("chat.working")));
+      Ask::TakeOut { chat, waiting } => {
+        let taken_out = chats.chat(chat).await?.take_out(waiting).await?;
+        return Ok(Reply::TookOut(taken_out.map(|(message, by)| TakenOut {
+          message,
+          with: With {
+            account: by.account,
+            model: by.model,
+            effort: by.effort,
+          },
+        })));
+      }
+      // Without a room: its project may be gone, and what the person has written must not go with it.
+      Ask::PutBack {
+        chat,
+        waiting,
+        mut message,
+        with,
+      } => {
+        says_something(&message)?;
+        let chat = chats.chat(chat).await?;
+        message.images = pictures::fit(message.images, &CancellationToken::new()).await?;
+        let by = match chat.taken_out(waiting) {
+          Some(by) => by,
+          None => begun(&settings.now(), &with)?,
+        };
+        chat.put_back(waiting, message, by).await?;
+      }
+      Ask::SendNow { chat, waiting } => {
+        let send = async |room: &Room, given_up: &CancellationToken| room.send_now(waiting, given_up).await;
+        self.rooms.begin(chat, send).await?;
       }
       Ask::SayInstead {
         chat,
@@ -469,7 +500,6 @@ mod tests {
   use std::io;
 
   use simpleharness_link::chat::Message;
-  use simpleharness_link::messages::With;
 
   use super::*;
   use crate::secret::Secret;

@@ -24,7 +24,7 @@ use simpleharness_core::work::limits::Limits;
 use simpleharness_core::work::room::{Agents, Parts, Room};
 use simpleharness_core::work::usage::{NOT_TWICE_WITHIN, Usage};
 use simpleharness_link::approval::{Approval, Decision, Offer};
-use simpleharness_link::chat::{ChatId, Message, Next, Question, Reply, What};
+use simpleharness_link::chat::{ChatId, Message, Next, Question, Reply, Waiting, What};
 use simpleharness_link::messages::With;
 use tempfile::TempDir;
 use tokio::time::timeout;
@@ -352,6 +352,18 @@ impl Screen {
     }
   }
 
+  pub async fn waiting(&mut self) -> Vec<Waiting> {
+    loop {
+      if let Next::Waiting { entries, waiting } = in_time(self.watch.next()).await.unwrap() {
+        let entries = entries.into_iter().map(|entry| (entry.number, entry.what));
+        self.next.extend(entries);
+        if !waiting.is_empty() {
+          return waiting;
+        }
+      }
+    }
+  }
+
   pub async fn done(&mut self) -> Vec<What> {
     let seen = self.until(|what| matches!(what, What::Ended(_))).await;
     let seen: Vec<_> = seen.into_iter().map(|(_, what)| what).collect();
@@ -361,7 +373,7 @@ impl Screen {
 
   pub async fn say(&mut self, room: &Room, text: &str, account: &str) -> Vec<What> {
     room
-      .say(message(text), &with(account), &CancellationToken::new())
+      .say(message(text), &with(account), None, &CancellationToken::new())
       .await
       .unwrap();
     self.done().await
