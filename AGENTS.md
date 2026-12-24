@@ -2,7 +2,8 @@
 
 One small desktop app where Claude Code, Codex, DeepSeek and other models work on a project with the same tools.
 What it does and why is in `PLAN.md`; how it looks is in `designs/harness.pen`; the tools that agents get are in
-`docs/tools.md`. Read the part that your work touches before you start.
+`docs/tools.md`; what a workflow of the app is, and why unrelated tasks never share one, is in `docs/workflows.md`. Read the part
+that your work touches before you start.
 
 ## How work is done
 
