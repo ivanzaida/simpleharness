@@ -372,6 +372,8 @@ how they are used in `examples/` and `tests/`.
 | 67 | 6 | The runner goes back in a chat, and begins one from another | goes-back | planned |
 | 68 | 7 | Edit a message, and a new chat from here | edit-and-fork | planned |
 | 69 | 7 | Going back to before a message, with the files | back-with-files | planned |
+| 70 | 6 | What the second try has found: writing, choosing and answering | tried-writing | planned |
+| 71 | 6 | What the second try has found: steps, panes and times | tried-steps | planned |
 
 ### 1. The connection to the runner
 
@@ -2073,6 +2075,54 @@ how they are used in `examples/` and `tests/`.
   - It never touches a file outside the project and its trusted folders, and in "Workspace read" it puts files back all the same: the person has pressed the button, not an agent.
   - `PLAN.md` says it, also that changes made by commands stay.
 - **Not here.** Taking a step back back again. Files that other programs changed.
+
+### 70. What the second try has found: writing, choosing and answering
+
+- **Goal.** What a tester found on 24 December at 1702ab1 when they wrote messages, chose models and answered questions, is mended, each with a test that fails without it.
+- **Files.** `ui`: `presses.rs`, `keys.rs`, `menu.rs` with `menu/`, `agent_menu.rs`, `message_box.rs`, `question.rs`, `picture.rs`, `clock.rs`. App: `chat.rs`, `chat/message_box.rs` with
+  `chat/message_box/`, `chat/attached.rs` with `chat/attached/`, `chat/refused.rs`, `chat/agent_menu.rs`, `chat/account_menu.rs`, `chat/question.rs`. Their texts and the tests beside them.
+- **Given.** The tester's pictures and notes: `C:/Users/lurkm/AppData/Local/Temp/claude/s/919021017059/scratchpad/try2-chat/`. `Presses` (`crates/ui/src/presses.rs`) keeps the second press of a double
+  click from what has just come into the place of the first. It goes by the time at which the window hears a press, not by the time at which it was made.
+- **Done when.**
+  - A double click on "Show more" in a long list of models only shows more. Now: the frame that makes 300 lines takes 0.3 seconds, the second press waits behind it, is taken for a new one and chooses
+    the model that has just come under the pointer: the chat goes to another agent unasked. In the end no press reaches a line, a button or a row that was not yet on the screen when it was made,
+    however long a frame takes. This holds for all that stands on `Presses`.
+  - A press on Send is heard as soon as the button looks as if it were. Now it is deaf for a second whenever Stop has gone, also when the agent has ended by itself and nobody has pressed anything. In
+    the end: after a press on Stop it stays a second, for the next press can still be meant for Stop; when the agent has ended by itself it is as long as a double click. In both cases the button is
+    dimmed for as long.
+  - A double click on Send does not stop the turn it has begun: that stays as it is.
+  - Several questions: with Ctrl+Enter the next one comes and the focus is in it, where one writes or chooses, also if the answer before was chosen with the pointer. Now nothing has the focus and what
+    is typed is lost.
+  - Esc in the message box closes or stops what it closes or stops now. If there is nothing, the focus stays in the box, and the draft too.
+  - What is said above the box about a picture goes with that picture when it is removed, and with the message when it is sent. Now "notes-not-a-picture.txt was left out" still stands there after
+    three messages.
+  - Pictures can be dropped anywhere on the chat, and on the page of a new chat. The box shows that it takes them as it does now.
+  - Whoever chooses a signed-out account with the pointer sees no ring in the settings that open. The ring is for the keyboard, everywhere.
+  - The dot in the chosen circle of a question is half as wide as the circle, so that one sees it at a glance, dark and light.
+- **Not here.** Tooltips that come though the pointer stands still: a fault of lurq. Editing an earlier message: task 68.
+
+### 71. What the second try has found: steps, panes and times
+
+- **Goal.** What a tester found on 24 December at 1702ab1 in the steps of an agent, in the panes and after the runner had ended, and what was left over from tasks 55 to 62, is mended, each with a test
+  that fails without it.
+- **Files.** `ui`: `explained.rs`, `step.rs`, `details.rs`, `accounts.rs`. App: `story/steps.rs` with `story/steps/`, `chat/step.rs` with `chat/step/`, `chat/approval.rs`, `side.rs` with `side/`,
+  `frame/room.rs` with `frame/room/`. `core`: the start of a runner in `conversation/database.rs`, `work.rs`, the tool that reads pages. `scripts/dev.py`. Their texts and the tests beside them.
+- **Given.** The tester's pictures and notes: `C:/Users/lurkm/AppData/Local/Temp/claude/s/919021017059/scratchpad/try2-chat/`, above all `s-262-kb-card-end.png` and `035-planned.png`.
+- **Done when.**
+  - The card over a long command shows it as it is, line by line, whether the agent has said something about it or not. Now thirty lines run together into one paragraph, and what stands behind a `#`
+    looks like a comment. The ring stands around the text and not on it, and no letter is under the scroll bar.
+  - Whoever opens a pane from the details with Enter has the focus in the pane, and Esc closes it and gives the focus back to where it was. Now the pane opens, the details go, nothing has the focus
+    and Esc does nothing. The same after "Show the change" in an approval, also with a double click.
+  - Steps that only read are one line, "Explored 2 folders, 8 searches", also if the agent has changed its plan between them, for that is not shown there. Now ten such lines stand below each other.
+  - "Wrote csv_rows.rs" leads to the change as "Edited csv.rs" does, and looks like it.
+  - The step of a page that was read shows what stands on the page, and not what is written around it for the agent.
+  - What broke off because its runner ended has ended when it was last heard of: a helper that had worked for a second does not say "broke off, 11 s" after the restart, and the end of such a turn does
+    not have the time of the restart, for the row under a reply shows it (task 66).
+  - An approval for `send_to_task` shows the words of the agent at once. `chat/approval.rs` reads `chat.tasks` without following it, and the question can come before the task.
+  - What a window is refused because an agent is not installed or signed out is no line in the log of the runner: it is no fault, and it hides what is.
+  - `python scripts/dev.py ui` begins a new session by itself when the window has forgotten the old one after some minutes and answers with 404.
+  - The heading of the first start has the type `Large`, as drawn (`first_start_heading` in `accounts.rs`), if it does not yet.
+- **Not here.** Words that were on the screen and not yet saved when a runner was killed: they are gone, less than a second of them, and that stays.
 
 ## Left out
 
