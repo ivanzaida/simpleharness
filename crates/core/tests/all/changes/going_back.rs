@@ -584,12 +584,20 @@ async fn going_back_keeps_no_text_of_a_file_that_has_keys_later() {
 #[tokio::test]
 async fn going_back_says_what_was_changed_before_anything_was_kept() {
   let runner = Runner::new().await;
-  runner.has(&[("a.rs", "1"), ("b.rs", "1"), ("c.rs", "1")]);
+  let first = ["a.rs", "b.rs", "c.rs", "d.rs", "f.rs"].map(|path| (path, "1"));
+  runner.has(&first);
   let room = runner.chat().await;
+  let zero = room.message().await;
   let one = room.message().await;
   for path in ["a.rs", "b.rs"] {
     room.reads(path).await;
     room.writes(path, "2").await;
+  }
+  for (from, to) in [("d.rs", "e.rs"), ("f.rs", "g.rs"), ("g.rs", "h.rs")] {
+    room.reads(from).await;
+    room
+      .patches(&format!("*** Update File: {from}\n*** Move to: {to}"))
+      .await;
   }
   runner.is_saved().await;
   let older = "DELETE FROM chat_turns; UPDATE chats SET turns_kept_after = (SELECT max(number) FROM chat_entries);";
@@ -598,17 +606,37 @@ async fn going_back_says_what_was_changed_before_anything_was_kept() {
   room.writes("a.rs", "3").await;
   room.reads("c.rs").await;
   room.writes("c.rs", "2").await;
-  let expected = ["a.rs +1 -1", "c.rs +1 -1"];
+  room.writes("d.rs", "new").await;
+  let expected = ["a.rs +1 -1", "c.rs +1 -1", "d.rs goes"];
   assert_eq!(told(&room.would(two, runner.reach()).await), expected);
   room.goes_back_with(two, &[], runner.reach()).await.unwrap();
   let three = room.message().await;
-  room.reads("c.rs").await;
-  room.writes("c.rs", "3").await;
-  let expected = ["a.rs stays: NotKept", "b.rs stays: NotKept", "c.rs +1 -1"];
+  for path in ["b.rs", "c.rs"] {
+    room.reads(path).await;
+    room.writes(path, "3").await;
+  }
+  runner.has(&[("b.rs", "2")]);
+  let expected = [
+    "a.rs stays: NotKept",
+    "b.rs stays: NotKept",
+    "d.rs stays: NotKept",
+    "e.rs stays: NotKept",
+    "h.rs stays: NotKept",
+    "c.rs +1 -1",
+  ];
   assert_eq!(told(&room.would(one, runner.reach()).await), expected);
   assert_eq!(room.goes_back(&runner, three).await, ["c.rs +1 -1"]);
   assert_eq!(room.goes_back(&runner, one).await, expected);
-  assert_eq!(runner.disk(), disk([("a.rs", "3"), ("b.rs", "2"), ("c.rs", "1")]));
+  assert_eq!(room.goes_back(&runner, zero).await, expected[..5]);
+  let left = [
+    ("a.rs", "3"),
+    ("b.rs", "2"),
+    ("c.rs", "1"),
+    ("d.rs", "new"),
+    ("e.rs", "1"),
+    ("h.rs", "1"),
+  ];
+  assert_eq!(runner.disk(), disk(left));
 }
 
 #[tokio::test]
