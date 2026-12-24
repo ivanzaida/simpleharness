@@ -9,6 +9,7 @@ use futures_util::future::BoxFuture;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply};
 use simpleharness_link::runner::{Runner, RunnerError};
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::FailureKind;
 use simpleharness_link::window::{Heard, Link};
 use simpleharness_ui::clock::Clock;
@@ -62,11 +63,9 @@ pub enum No {
 
 impl No {
   pub fn refusal(self) -> Refusal {
-    let Refusal { kind, sentence } = self.raw();
-    Refusal {
-      kind,
-      sentence: words::sentence(&sentence),
-    }
+    let mut refusal = self.raw();
+    refusal.told.sentence = words::sentence(&refusal.told.sentence);
+    refusal
   }
 
   fn raw(self) -> Refusal {
@@ -195,7 +194,7 @@ pub fn not_there() -> Refusal {
 fn refusal(sentence: &str) -> Refusal {
   Refusal {
     kind: FailureKind::Other,
-    sentence: sentence.to_owned(),
+    told: Told::said(sentence),
   }
 }
 
@@ -295,7 +294,7 @@ async fn reach(
       Ok(()) => return Ok(heard),
       Err(Some(no)) => {
         lose(&window(known).await);
-        return Err(no.refusal().sentence);
+        return Err(no.refusal().told.sentence);
       }
       Err(None) => {
         lose(&window(known).await);
