@@ -4,6 +4,7 @@ use std::time::Duration;
 use lurq::components::{Column, Text};
 use lurq::node::dimension::Dimension;
 use serde_json::{Value, json};
+use simpleharness::chat::asking::{Asking, AskingProps};
 use simpleharness::desk::Desk;
 use simpleharness::place::{Page, Pane, Place, Proposal};
 use simpleharness::side::panes::{Panes, PanesProps};
@@ -118,6 +119,11 @@ fn many(count: usize) -> Conversation {
 
 fn asks_to_change(changes: Vec<FileChange>, special: &[(&str, Special)]) -> Conversation {
   let mut chat = csv(Far::Found);
+  proposes(&mut chat, changes, special);
+  chat
+}
+
+fn proposes(chat: &mut Conversation, changes: Vec<FileChange>, special: &[(&str, Special)]) {
   let call = ToolCall {
     id: "p1".to_owned(),
     tool: "apply_patch".to_owned(),
@@ -139,7 +145,6 @@ fn asks_to_change(changes: Vec<FileChange>, special: &[(&str, Special)]) -> Conv
     offers: Vec::new(),
   });
   chat.asks(who("Claude Code"), question);
-  chat
 }
 
 fn proposed(stage: &Stage) -> Pane {
@@ -487,18 +492,12 @@ fn panes_keep_a_pinned_one_above_a_proposed_change() {
 #[test]
 fn panes_say_a_proposal_is_shown_only_while_it_is() {
   let stage = stage_with(csv_edit_asked());
-  let mut screen = page(&stage, SIZE);
-  screen.open(CSV);
-  screen.settle();
-  assert_eq!(shown(&screen), None);
-  let pane = proposed(&stage);
-  screen.desk.side.open(pane.clone());
-  screen.settle();
-  assert!(shown(&screen).is_some());
+  let mut screen = page_of(&stage, &[]);
+  assert!(screen.is_there("close-proposed") && shown(&screen).is_some());
   screen.click("close-proposed");
   assert_eq!(shown(&screen), None);
 
-  screen.desk.side.open(pane);
+  screen.desk.side.open(proposed(&stage));
   screen.settle();
   assert!(shown(&screen).is_some());
   screen.open(ROUTES);
@@ -595,14 +594,16 @@ fn panes_show_first_what_has_to_be_looked_at() {
 
 #[test]
 fn panes_say_nothing_of_a_proposal_before_all_of_it_is_compared() {
-  let files = ["a.rs", "b.rs"].map(|path| change(path, Some("one\n"), Some("two\n")));
-  let stage = stage_with(asks_to_change(files.into(), &[]));
+  let stage = stage_with(csv(Far::Found));
   let mut screen = page_of(&stage, &[]);
   let (go, wait) = mpsc::channel::<()>();
   // There is only one thread for this in a test.
   stage.runtime().spawn_blocking(move || wait.recv());
-  screen.desk.side.open(proposed(&stage));
-  screen.turn();
+  stage.chat(CSV, |chat| {
+    let files = ["a.rs", "b.rs"].map(|path| change(path, Some("one\n"), Some("two\n")));
+    proposes(chat, files.into(), &[]);
+  });
+  screen.awaits("2 files");
   assert_eq!(says(&screen, "panes"), "Changes 2 files");
   stage.wait(Duration::from_millis(300));
   screen.awaits("Comparing the files");
@@ -610,6 +611,44 @@ fn panes_say_nothing_of_a_proposal_before_all_of_it_is_compared() {
   drop(go);
   screen.awaits_id("proposed-file-b.rs");
   assert_eq!(shown(&screen).unwrap().lines, Lines { added: 2, removed: 2 });
+}
+
+#[test]
+fn panes_let_a_change_be_allowed_once_each_cut_line_was_opened() {
+  let too_large = FileChange {
+    before: Some(Part::LeftOut { bytes: 12_000_000 }),
+    ..change("data/sailings.json", None, Some("[]\n"))
+  };
+  let long = change("dist/app.js", None, Some(&"x".repeat(10_000)));
+  let stage = stage_with(asks_to_change(vec![too_large, long], &[]));
+  let mut screen = Screen::of(&stage, SIZE, |ctx| {
+    let chat = Desk::of(ctx).known.shown().get();
+    let asking = ctx.mount::<Asking>(AskingProps { chat: chat.clone() });
+    let panes = Column::new().flex(1.0).min_height(0.0);
+    let panes = panes.child(ctx.mount::<Panes>(PanesProps { chat }));
+    Column::new().size(ALL, ALL).child(panes).child(asking).into()
+  });
+  screen.open(CSV);
+  screen.settle();
+  let allows = |screen: &mut Screen| {
+    // The row takes no press at once: it can be meant for what was there before.
+    screen.wait(Duration::from_millis(500));
+    screen.click("approval-allow");
+    screen.settle();
+    stage.asked(|ask| matches!(ask, Ask::Answer { .. }).then_some(())).len()
+  };
+  assert_eq!(allows(&mut screen), 0);
+
+  assert_eq!(
+    screen.ids("proposed-file-"),
+    ["proposed-file-dist/app.js", "proposed-file-data/sailings.json"]
+  );
+  opens_the_cut_line(&mut screen, "proposed-change-whole-added-1");
+  screen.click("proposed-file-data/sailings.json");
+  screen.settle();
+  assert!(screen.shows("12 MB"));
+  assert_eq!(shown(&screen).unwrap().lines, Lines { added: 1, removed: 0 });
+  assert_eq!(allows(&mut screen), 1);
 }
 
 #[test]
@@ -898,6 +937,12 @@ fn panes_look_as_drawn() {
     ("changes-open-narrow", csv(Far::Passed), changes(None), NARROW),
     ("file-open", csv(Far::Passed), file(CSV_RS), SIZE),
     ("helper-open", runs, Pane::Helpers { helper: None }, SIZE),
+    (
+      "helper-finished",
+      csv(Far::Passed),
+      Pane::Helpers { helper: None },
+      SIZE,
+    ),
     (
       "background-tasks-open",
       csv_server_runs(),
