@@ -7,7 +7,7 @@ use simpleharness_ui::name_value::Value;
 use crate::settings::server_form::form::{At, Fault, Form, Wrong, site};
 use crate::settings::server_form::pairs::One;
 
-const AUTHORIZATION: &str = "Authorization";
+const AUTHORIZATION: &str = "authorization";
 const BETWEEN: &str = "`, `";
 
 pub fn faults(form: &Form, place: &ServerPlace, why: &Told) -> Vec<Wrong> {

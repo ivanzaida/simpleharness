@@ -355,7 +355,11 @@ fn server_form_keeps_what_was_typed_when_the_server_runs_elsewhere() {
     screen.key(key);
     screen.settle();
     assert!(screen.is_there(last));
-    assert_eq!(screen.focus().as_deref(), Some(chosen), "the headers and variables are not new");
+    assert_eq!(
+      screen.focus().as_deref(),
+      Some(chosen),
+      "the headers and variables are not new"
+    );
   }
   assert_eq!(screen.value("server-command"), "uvx mcp-grafana");
   assert_eq!(screen.value("value-variable-2"), "http://localhost:3000");
@@ -742,7 +746,12 @@ fn server_form_says_at_which_field_a_server_on_the_web_has_failed() {
   const UNAUTHORIZED: &str = "mcp.sentry.dev refused this value (401 Unauthorized).";
   let said = |what: Told| told!("server.and_says", what, said = "`Authorization` is no header of mine.");
   for (headers, why, ids, says) in [
-    (&[KEY][..], refused(&["Authorization"]), &[AUTHORIZATION][..], UNAUTHORIZED),
+    (
+      &[KEY][..],
+      refused(&["Authorization"]),
+      &[AUTHORIZATION][..],
+      UNAUTHORIZED,
+    ),
     (&[KEY, ORG], unauthorized(), &[AUTHORIZATION], UNAUTHORIZED),
     (&[KEY, ORG], said(unauthorized()), &[AUTHORIZATION], UNAUTHORIZED),
     (
@@ -1021,7 +1030,10 @@ fn server_form_takes_back_why_a_sign_in_has_failed_once_the_server_is_changed() 
   stage.change(|world| world.server("Design", ServerState::NeedsSignIn));
   screen.until("the dialog is closed", |screen| !is_open(screen));
   screen.awaits("Waiting for your browser");
-  assert_eq!(screen.desk.known.sign_in_of(&SignInTo::Server("Figma".to_owned())), None);
+  assert_eq!(
+    screen.desk.known.sign_in_of(&SignInTo::Server("Figma".to_owned())),
+    None
+  );
 }
 
 #[test]
