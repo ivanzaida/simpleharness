@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
+use lurq::app::events::MouseButton;
 use simpleharness::closing;
 use simpleharness::desk::Desk;
 use simpleharness::known::Connection;
@@ -12,6 +13,7 @@ use simpleharness_link::chat::{ChatId, Now, Outcome};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::runner::{Runner, RunnerError, Way};
 use simpleharness_link::task::{Task, TaskState};
+use simpleharness_ui::presses::DOUBLE;
 
 use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{CSV, DUPLICATES, FERRY_TIMES, HEIC, LINKS, PARSER, ROUTES, SEARCH, stands};
@@ -233,6 +235,34 @@ fn closing_leaves_everything_running_if_told_so() {
   screen.key("Enter");
   screen.settle();
   assert_eq!((window.asked(), stops(&stage)), (1, 0));
+}
+
+#[test]
+fn closing_hears_nothing_of_the_double_click_that_led_to_it() {
+  for button in ["closing-stop", "closing-keep"] {
+    let (stage, window) = (busy(), Window::new());
+    let mut screen = asks(&stage, &window);
+    let (x, y) = screen.bounds(button).center();
+    let press = |screen: &mut Screen| {
+      screen.click_at(x, y, MouseButton::Left, 1);
+      screen.settle();
+    };
+    screen.key("Esc");
+    screen.settle();
+    assert!(!is_open(&screen.desk));
+    press(&mut screen);
+    closing::ask(&screen.desk);
+    screen.settle();
+    window.asked();
+    screen.wait(DOUBLE / 2);
+    press(&mut screen);
+    assert!(is_open(&screen.desk));
+    assert_eq!((window.asked(), stops(&stage)), (0, 0), "{button}");
+
+    screen.wait(DOUBLE);
+    press(&mut screen);
+    screen.until("it is closed", |_| window.asked() == 1);
+  }
 }
 
 #[test]
