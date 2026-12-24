@@ -141,10 +141,12 @@ pub(in crate::side) fn of_task(task: &task::Task) -> Task {
     TaskState::Ended { at, .. } => State::Failed { after: after(at) },
     TaskState::Stopped { at } => State::Stopped { after: after(at) },
   };
+  let says = task.description.as_deref().filter(|says| !says.trim().is_empty());
   Task {
     id: task.id,
     command: task.command.as_str().into(),
     agent: task.who.agent.as_str().into(),
+    says: says.map(Arc::from),
     state,
     has_left_programs: matches!(task.state, TaskState::LeftRunning { .. }),
     is_stopping: false,

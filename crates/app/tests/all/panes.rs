@@ -513,7 +513,7 @@ fn panes_say_of_each_file_who_changed_it_and_how() {
     ),
     (
       "src/import/legacy.rs",
-      "legacy.rs · src/import, deleted by DeepSeek −61",
+      "legacy.rs · src/import, deleted by DeepSeek, for Claude Code −61",
     ),
   ] {
     assert_eq!(says(&screen, &format!("changed-file-{path}")), row);

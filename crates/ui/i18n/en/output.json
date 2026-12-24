@@ -1,6 +1,7 @@
 {
   "gone": "The output is no longer there",
-  "not_kept": "{{size}} before this are not kept",
+  "not_kept": "{{size}} before this are not shown, and {{lost}} of them are not kept",
+  "not_shown": "{{size}} before this are not shown",
   "nothing": "No output",
   "nothing_yet": "No output yet",
   "rest_gone": "The rest is no longer there"

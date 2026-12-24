@@ -159,10 +159,7 @@ fn now(line: &Mutex<Arc<Line>>) -> Arc<Line> {
 }
 
 fn name(about: &[Word]) -> String {
-  let says = about.iter().map(|word| match word {
-    Word::Plain(says) | Word::Code(says) | Word::Link(says) => says.as_str(),
-  });
-  says.collect::<Vec<_>>().join(" ")
+  about.iter().map(Word::in_one_line).collect::<Vec<_>>().join(" ")
 }
 
 fn below(ctx: &mut Ctx, chat: &OpenChat, line: &Line, step: &Step, (id, name): (&str, &str)) -> Option<Element> {

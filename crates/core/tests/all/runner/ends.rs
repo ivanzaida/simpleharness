@@ -1,6 +1,7 @@
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::windows::fs::OpenOptionsExt;
+use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -409,6 +410,44 @@ fn runner_stops_what_works_and_nothing_else() {
       screen.until(|screen| screen.commands(chat) == Some(0)).await;
     }
     assert!(screen.open[&fourth].asked().is_empty());
+  });
+}
+
+#[test]
+fn runner_leaves_an_agent_at_work_whose_account_is_removed() {
+  near(Arc::new(OfSettings), async |near| {
+    let script = [
+      waits_for("go", false),
+      writes("notes.txt", "x"),
+      Say::text("Done."),
+      Say::text("Here I am."),
+    ];
+    let (mut screen, model, account, project) = near.set_up(script).await;
+    let other = screen.add_account("Work", &model.url).await;
+    let chat = screen.begin(&project, Some(Mode::Autopilot)).await;
+    screen.open(chat).await;
+    screen.say(chat, &account, "go").await;
+    screen.until(|screen| running(screen, chat) == 1).await;
+
+    screen.change(Change::RemoveAccount(account.clone())).await;
+    let knows = |screen: &Screen| {
+      let settings = screen.settings.as_ref().unwrap();
+      settings.accounts.iter().any(|known| known.id == account)
+    };
+    screen.until(|screen| !knows(screen)).await;
+    assert_eq!((running(&screen, chat), near.work.works()), (1, true));
+    File::create(Path::new(&project).join("go")).unwrap();
+    screen.until_ended(chat, 1).await;
+    assert_eq!(screen.open[&chat].ends(), [Ended::Done]);
+    assert_eq!(screen.open[&chat].text(), "Done.");
+    assert!(Path::new(&project).join("notes.txt").exists());
+
+    is_a_sentence(&screen.refused(say(chat, &account, "And now?")).await);
+    screen.say(chat, &other, "And now?").await;
+    screen.until_ended(chat, 2).await;
+    assert_eq!(screen.open[&chat].ends(), [Ended::Done, Ended::Done]);
+    let words = model.asked()[3].body["messages"].to_string();
+    assert!(words.contains("notes.txt") && words.contains("And now?"), "{words}");
   });
 }
 
