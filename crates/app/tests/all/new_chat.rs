@@ -120,8 +120,8 @@ fn new_chat_goes_along_only_where_a_person_moves_it() {
   stage.change(|world| world.settings.projects[1].mode = Some(Mode::Read));
   let mut screen = Screen::on(&stage);
   screen.settle();
-  let moves: [(&str, fn(&mut Screen<'_>, &str)); 2] = [("its row", by_the_row), ("the menu below", by_the_box)];
-  for (way, moves) in moves {
+  type Moves = fn(&mut Screen<'_>, &str);
+  for (way, moves) in [("its row", by_the_row as Moves), ("the menu below", by_the_box)] {
     by_the_row(&mut screen, FERRY_TIMES);
     chooses_autopilot(&mut screen);
     shown(&screen).draft.text.set(TEXT.to_owned());
@@ -239,7 +239,11 @@ fn new_chat_goes_where_it_was_moved_once_its_message_comes_back() {
   new.send();
   screen.settle();
   by_the_row(&mut screen, PHOTO_SORTER);
-  assert_eq!(new.project.get_untracked().as_deref(), Some(FERRY_TIMES), "it is on its way");
+  assert_eq!(
+    new.project.get_untracked().as_deref(),
+    Some(FERRY_TIMES),
+    "it is on its way"
+  );
   assert_eq!(new.mode(), Mode::Autopilot);
   held.go();
   screen.until("it comes back", |_| !new.sending.get_untracked());

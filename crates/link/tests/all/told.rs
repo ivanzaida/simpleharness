@@ -308,7 +308,10 @@ fn told_goes_through_an_error_of_the_system() {
 fn told_leaves_out_the_number_of_an_error() {
   for (whole, said) in [
     ("Access is denied. (os error 5)", "Access is denied"),
-    (r#"No room. (os error 112) at path "C:.b""#, r#"No room at path "C:.b""#),
+    (
+      r#"No room. (os error 112) at path "C:.b""#,
+      r#"No room at path "C:.b""#,
+    ),
     ("It is not UTF-8.", "It is not UTF-8"),
     ("It is gone (os error", "It is gone (os error"),
   ] {

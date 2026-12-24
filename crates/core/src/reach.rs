@@ -43,7 +43,9 @@ fn layers<'a>(error: &'a (dyn Error + 'static)) -> impl Iterator<Item = &'a (dyn
   std::iter::successors(Some(error), |&error| {
     // An error of the system leaves out the one that it holds, and names the source of that as its own.
     let held = error.downcast_ref::<io::Error>().and_then(io::Error::get_ref);
-    held.map(|held| held as &(dyn Error + 'static)).or_else(|| error.source())
+    held
+      .map(|held| held as &(dyn Error + 'static))
+      .or_else(|| error.source())
   })
 }
 

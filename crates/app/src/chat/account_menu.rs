@@ -6,7 +6,6 @@ use simpleharness_ui::menu::Handle;
 use simpleharness_ui::under_box::Opens;
 
 use crate::chat::agent_menu::{manage_accounts, open_at};
-use crate::chat::models::choice::Limits;
 use crate::chat::models::instead::{AccountLine, account_line};
 use crate::desk::Desk;
 use crate::known::{Known, OpenChat};
@@ -47,9 +46,8 @@ impl Component for AccountMenu {
     let Some(agent) = own else {
       return menu;
     };
-    let limits = Limits::new(known, Some(&chat));
     let lines = agent.accounts.iter().map(|account| {
-      let AccountLine { line, works } = account_line(ctx, &self.desk, &limits, account);
+      let AccountLine { line, works } = account_line(ctx, &self.desk, account);
       let (known, chat, id) = (known.clone(), chat.clone(), account.id.clone());
       line
         .id(format!("account-{id}"))

@@ -182,9 +182,7 @@ impl Web {
   fn no_token(&self, error: SignInError) -> Result<(), Refusal> {
     match error {
       SignInError::Needed => Ok(()),
-      SignInError::Failed(why) => {
-        Err(Refusal::Client(Fault::Busy(self.harmless(why))))
-      }
+      SignInError::Failed(why) => Err(Refusal::Client(Fault::Busy(self.harmless(why)))),
     }
   }
 

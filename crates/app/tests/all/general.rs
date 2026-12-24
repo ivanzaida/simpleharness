@@ -1,6 +1,7 @@
-use simpleharness::place::{Page, Place};
+use simpleharness::place::{Dialog, Page, Place};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::messages::Ask;
+use simpleharness_link::project::{Folder, FolderKind};
 use simpleharness_link::settings::{Account, AgentKind, Change, Project, Theme};
 
 use crate::support::scene::{CLAUDE, CODEX, CSV, FERRY_TIMES, NOTES_SITE, PHOTO_SORTER};
@@ -396,7 +397,113 @@ fn general_trusted_folder_goes_at_once() {
   assert!(screen.shows("No trusted folders yet."));
   assert_eq!(screen.bounds("trusted-folders").width, 800.0);
   assert!(!screen.shows("Agents treat these like"));
+  assert_eq!(screen.focus().as_deref(), Some("add-folder"));
+}
+
+#[test]
+fn general_mode_is_chosen_by_a_press_and_not_by_an_arrow_key() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, Page::General);
+  assert!(is_marked(&mut screen, "mode-write"));
+  screen.click("start-with");
+  screen.key("Esc");
+  screen.settle();
   assert_eq!(screen.focus().as_deref(), Some("start-with"));
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("mode-write"));
+  screen.key("Down");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("mode-autopilot"));
+  assert!(asked(&stage).is_empty() && is_marked(&mut screen, "mode-write"));
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("theme"));
+  screen.key("Shift+Tab");
+  assert_eq!(screen.focus().as_deref(), Some("mode-write"));
+  for (arrow, press, mode) in [
+    ("Down", "Space", "mode-autopilot"),
+    ("Down", "Enter", "mode-read"),
+    ("Up", "Enter", "mode-autopilot"),
+  ] {
+    screen.key(arrow);
+    assert_eq!(screen.focus().as_deref(), Some(mode));
+    screen.key(press);
+    screen.settle();
+    assert!(is_marked(&mut screen, mode), "{mode}");
+  }
+  let role = screen.said("mode-write", "a11y_role");
+  assert_eq!(role.as_deref(), Some("radio"));
+
+  stage.change(|world| {
+    let mut projects = world.settings.projects.iter_mut();
+    let project = projects.find(|project| project.folder == FERRY_TIMES).unwrap();
+    project.mode = Some(Mode::Write);
+  });
+  let mut screen = page(&stage, of(FERRY_TIMES));
+  screen.click("mode");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("mode-write"));
+  let before = asked(&stage);
+  screen.key("Down");
+  screen.key("Esc");
+  screen.settle();
+  assert_eq!(
+    (asked(&stage), says(&screen, "mode")),
+    (before, "Workspace write".to_owned())
+  );
+}
+
+#[test]
+fn general_menu_of_the_accounts_opens_on_the_chosen_one() {
+  let stage = Stage::drawn();
+  let last = stage.world(|world| world.settings.accounts.last().unwrap().clone());
+  stage.change(|world| world.settings.general.start_with = Some(last.id.clone()));
+  let mut screen = page(&stage, Page::General);
+  screen.click("start-with");
+  screen.settle();
+  let line = format!("start-with-{}", last.id);
+  assert_eq!(screen.focus().as_deref(), Some(&*line));
+  for account in stage.world(|world| world.settings.accounts.clone()) {
+    let line = format!("start-with-{}", account.id);
+    let heard = ["a11y_name", "a11y_description"].map(|of| screen.said(&line, of).unwrap());
+    assert_eq!(heard, [account.agent.name(), &*account.name]);
+  }
+}
+
+#[test]
+fn general_trusted_folder_is_there_once_it_was_picked() {
+  const HARBOUR: &str = r"E:\code\harbour-map";
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, of(FERRY_TIMES));
+  let trusted = || stage.world(|world| world.settings.project(FERRY_TIMES).unwrap().trusted.clone());
+  let picks = |screen: &mut Screen, folder: &str| {
+    stage.picks(folder);
+    screen.click("add-folder");
+    screen.settle();
+  };
+  picks(&mut screen, HARBOUR);
+  assert_eq!(trusted(), [DATA, BY_HAND, HARBOUR]);
+  assert!(screen.is_there(&format!("remove-folder-{HARBOUR}")));
+  assert_eq!(now(&screen), Place::Settings(of(FERRY_TIMES)));
+
+  let inside = format!(r"{FERRY_TIMES}\data");
+  picks(&mut screen, &inside);
+  let why = r"E:\code\ferry-times\data is in the project already, so agents can use it anyway.";
+  assert!(screen.text("trusted-folders").contains(HARBOUR) && screen.shows(why));
+  assert_eq!(trusted().len(), 3);
+
+  let drive = Folder {
+    path: r"F:\".to_owned(),
+    kind: FolderKind::Drive,
+  };
+  stage.change(|world| world.folders.insert(r"F:\".to_owned(), Ok(drive)));
+  picks(&mut screen, r"F:\");
+  let open = screen.desk.dialogs.all().get_untracked();
+  let Some(Dialog::Folder { trusted_by, .. }) = open.last().map(|opened| opened.dialog()) else {
+    panic!("nobody asks before a whole drive is trusted")
+  };
+  assert_eq!(trusted_by.as_deref(), Some(FERRY_TIMES));
+  assert!(!screen.shows(why));
+  assert_eq!(trusted().len(), 3);
 }
 
 #[test]

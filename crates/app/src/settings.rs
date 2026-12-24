@@ -2,6 +2,7 @@ pub mod accounts;
 pub mod agents;
 pub mod choice;
 pub mod general;
+mod lines;
 pub mod project;
 pub mod server_form;
 pub mod servers;

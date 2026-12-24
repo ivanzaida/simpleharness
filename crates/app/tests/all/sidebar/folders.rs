@@ -73,7 +73,10 @@ fn sidebar_opens_a_new_chat_in_a_project_that_was_added() {
   adds(&changes(&stage), &[HARBOUR]);
   assert_eq!(page(&screen), new_chat(HARBOUR));
   assert_eq!(says(&screen, &project(HARBOUR)), "harbour-map");
-  assert!(!screen.desk.places.leads().get_untracked().back, "there is only one new chat");
+  assert!(
+    !screen.desk.places.leads().get_untracked().back,
+    "there is only one new chat"
+  );
 
   stage.forget_asked();
   screen.click("sidebar-add");
