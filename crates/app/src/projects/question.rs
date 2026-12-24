@@ -74,7 +74,7 @@ impl Component for FolderQuestion {
       .child(Text::new(&path).variant(Type::Code.wrapped()))
       .child(says(&words.t(danger)))
       .child(says(&words.t(asks.anyway_says)))
-      .children(why.map(|why| refused(&why.told.sentence)))
+      .children(why.map(|why| refused(&words.told(&why.told))))
       .footer(buttons([anyway, another]))
   }
 }

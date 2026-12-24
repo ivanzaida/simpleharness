@@ -11,7 +11,6 @@ use simpleharness_link::messages::Shown;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::Handle;
 use simpleharness_ui::rows::{ChatRow, Mark, button};
-use simpleharness_ui::words::{ago, chat_name};
 
 use super::filed::Files;
 use crate::chats::menu::{ChatMenu, ChatMenuProps};
@@ -73,13 +72,16 @@ impl Component for ListedChat {
       return whole;
     };
     let (id, is_menu_open) = (format!("chat-{chat}"), self.menu.is_open());
-    let more = button("ellipsis", &Words::of(ctx).t("sidebar.more")).id(format!("{id}-more"));
+    let words = Words::of(ctx);
+    let more = button("ellipsis", &words.t("sidebar.more")).id(format!("{id}-more"));
     let at = NamedAt::Sidebar;
     let row = ChatRow {
       id: id.into(),
-      name: chat_name(&shown.chat).to_owned(),
+      name: words.chat_name(&shown.chat).to_string(),
       mark,
-      age: ago(shown.chat.changed, self.desk.clock.by_the_minute()),
+      age: words
+        .ago(shown.chat.changed, self.desk.clock.by_the_minute())
+        .to_string(),
       is_selected: self.is_open.get(),
       menu: Some(self.menu.on(more).mount(ctx)),
       renaming: self
