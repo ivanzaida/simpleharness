@@ -10,6 +10,7 @@ use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::rows::{ChatRow, Mark, ProjectRow};
 use simpleharness_ui::sidebar::{Pressed, Shows, Sidebar, WIDTH};
 
+use crate::controls::Paper;
 use crate::support::Screen;
 
 const HEIGHT: f32 = 480.0;
@@ -397,4 +398,13 @@ fn sidebar_works_with_the_keys_alone() {
   );
   stage.screen.key("Enter");
   assert_eq!(stage.pressed(), [Pressed::Settings]);
+}
+
+#[test]
+fn sidebar_follows_the_theme() {
+  let stage = Stage::of(|sidebar| Sidebar {
+    rows: hundred(),
+    ..sidebar
+  });
+  Paper(stage.screen).follows_the_theme();
 }
