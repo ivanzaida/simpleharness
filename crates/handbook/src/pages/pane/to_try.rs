@@ -14,7 +14,7 @@ use simpleharness_ui::controls::scroll;
 use simpleharness_ui::diff::{Diff, Shown};
 use simpleharness_ui::helper_task::HelperTask;
 use simpleharness_ui::output::{Output, Printed};
-use simpleharness_ui::pane::{Helper, Item, List, Picked, Pin, Task};
+use simpleharness_ui::pane::{Helper, Item, List, Picked, Pin, Task, halves};
 use simpleharness_ui::reply::{Pressed, Reply};
 use simpleharness_ui::step::{State, Word, step};
 use simpleharness_ui::theme::Space;
@@ -225,10 +225,7 @@ impl<T: CanStop> Works<T> {
       is_whole: false,
       on_press: self.on_press.clone(),
     };
-    self.frame.draws(title, |pane| match below {
-      Some(below) => pane.list(list).below(below),
-      None => pane.list(list),
-    })
+    self.frame.draws(title, |pane| pane.holds(halves(list, below)))
   }
 }
 

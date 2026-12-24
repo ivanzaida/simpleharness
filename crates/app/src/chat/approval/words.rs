@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value};
 use simpleharness_link::approval::{Approval, FileChange, Need, Offer as Offered, Part, Special};
-use simpleharness_link::visible::written_out;
+use simpleharness_link::visible::{name_read_back, name_written_out};
 use simpleharness_ui::approval::{About, Listed, Offer, Want};
 use simpleharness_ui::i18n::{Part as Piece, Words};
 use simpleharness_ui::words::split_path;
@@ -92,7 +92,7 @@ pub fn offers(words: &Words, approval: &Approval) -> Vec<Offer> {
       Offered::Folder(_) => words.t("approvals.offer.folder"),
     };
     let (detail, note) = match offered {
-      Offered::Folder(folder) => (Some(split_path(folder).0.to_owned()), None),
+      Offered::Folder(folder) => (Some(last_name(folder)), None),
       Offered::Command(_) => (None, Some(words.t("approvals.offer.not_sandboxed").to_string())),
       _ => (None, None),
     };
@@ -166,8 +166,12 @@ impl With for Want {
   }
 }
 
+fn last_name(path: &str) -> String {
+  split_path(&name_read_back(path)).0.to_owned()
+}
+
 fn is_same_folder(one: &str, other: &str) -> bool {
-  let one = written_out(one);
+  let one = name_written_out(one);
   let plain = |path: &str| path.trim_end_matches(['/', '\\']).replace('/', "\\");
   let (is_windows, one, other) = (one.contains('\\'), plain(&one), plain(other));
   one == other || is_windows && one.to_lowercase() == other.to_lowercase()
@@ -176,7 +180,9 @@ fn is_same_folder(one: &str, other: &str) -> bool {
 fn because(words: &Words, special: &Special, path: &str) -> Arc<str> {
   match special {
     Special::Keys => words.t("approvals.because.keys"),
-    Special::Runs(name) if split_path(path).0.eq_ignore_ascii_case(name) => words.t("approvals.because.runs"),
+    Special::Runs(name) if last_name(path).eq_ignore_ascii_case(&name_read_back(name)) => {
+      words.t("approvals.because.runs")
+    }
     Special::Runs(name) => words.t_args("approvals.because.runs_from", [("folder", name)]),
     Special::Repository(folder) if folder == "." => words.t("approvals.because.git_project"),
     Special::Repository(folder) => words.t_args("approvals.because.git_folder", [("folder", folder)]),
@@ -233,7 +239,7 @@ impl<'a> Files<'a> {
     if let [file] = &*self.0 {
       let why = file.why(words);
       let about = match can_be_compared {
-        true if why.is_empty() => About::Link(split_path(file.path).0.to_owned()),
+        true if why.is_empty() => About::Link(last_name(file.path)),
         true => About::Link(file.path.to_owned()),
         false => About::Code(file.path.to_owned()),
       };

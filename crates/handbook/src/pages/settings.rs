@@ -4,7 +4,7 @@ use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::ui::ButtonSize;
 use simpleharness_ui::controls::{icon_button, main, menu_button, quiet, switch};
-use simpleharness_ui::page::{heading, section, setting, settings};
+use simpleharness_ui::page::{heading, note, section, setting, settings};
 use simpleharness_ui::rows::{card, row};
 use simpleharness_ui::theme::Shade;
 
@@ -14,6 +14,7 @@ use crate::show::{Shown, all, component, keeps};
 pub const PAGE: Page = Page::of("settings", "Settings", draw);
 
 const HANDS_WORK: &str = "Let agents hand work to each other";
+const WORKSPACE: &str = "The workspace is the project folder and its trusted folders. You can change the mode in any chat, under the message box.";
 
 fn draw(ctx: &mut Ctx) -> Element {
   let servers = "Every agent can use the servers you switch on. What they do is asked before they run.";
@@ -23,7 +24,7 @@ fn draw(ctx: &mut Ctx) -> Element {
       heading("MCP servers", servers, Some(main("Add server").icon("plus").into())),
     )
     .wide("Without one", heading("ferry-times", r"E:\code\ferry-times", None));
-  all([headings, sections(ctx), cards(), rows()])
+  all([headings, sections(ctx), notes(), cards(), rows()])
 }
 
 fn sections(ctx: &mut Ctx) -> Shown {
@@ -40,6 +41,11 @@ fn sections(ctx: &mut Ctx) -> Shown {
   component("page::section")
     .wide("With a button", section("Trusted folders", Some(add.into()), folders))
     .wide("Without one", section("New chats in this project", None, of_chats()))
+}
+
+fn notes() -> Shown {
+  let chats = section("New chats in this project", None, of_chats());
+  component("page::note").wide("Below the card of a section", chats.child(note(WORKSPACE)))
 }
 
 fn of_chats() -> Column {
