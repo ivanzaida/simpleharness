@@ -2,7 +2,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use tokio::time::timeout;
 
-use super::{ClaudeCode, PATIENCE};
+use super::{ClaudeCode, PATIENCE, limited};
 use crate::agent::{AgentError, Model};
 use crate::halves;
 use crate::process::ProcessError;
@@ -59,6 +59,7 @@ fn read(models: Value) -> Option<Vec<Model>> {
       efforts: model.supported_effort_levels,
       // It says so only at the end of a turn.
       context_window: None,
+      limited_as: model.resolved_model.as_deref().and_then(limited).map(Into::into),
     })
     .collect();
   (!models.is_empty()).then_some(models)
@@ -78,6 +79,7 @@ fn documented() -> Vec<Model> {
     // Where a model does not know one of them, Claude Code takes the next lower one.
     efforts: ["low", "medium", "high", "xhigh", "max"].map(String::from).into(),
     context_window: None,
+    limited_as: limited(id).map(Into::into),
   })
   .into()
 }
@@ -86,6 +88,7 @@ fn documented() -> Vec<Model> {
 #[serde(rename_all = "camelCase")]
 struct Listed {
   value: String,
+  resolved_model: Option<String>,
   display_name: String,
   #[serde(default)]
   supported_effort_levels: Vec<String>,

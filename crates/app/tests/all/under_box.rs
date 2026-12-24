@@ -19,11 +19,12 @@ use simpleharness_link::turn::Step;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::message_box::{MessageBox, State, agent_picker};
 use simpleharness_ui::theme::Space;
-use simpleharness_ui::words;
 
 use crate::support::scene::{CSV, FERRY_TIMES, NOTES_SITE, PARSER, PHOTO_SORTER};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
+use crate::support::words;
+use crate::support::world::refusal;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const BEGUN: (u32, u32) = (792, 600);
@@ -32,6 +33,8 @@ const NARROW: (u32, u32) = (352, 600);
 const REST: Duration = Duration::from_millis(600);
 
 const REFUSED: &str = "The settings cannot be written: access is denied.";
+const SECRET: &str = r"E:\secret";
+const HARBOUR: &str = r"E:\code\harbour-map";
 
 fn page(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
   let text = Signal::new(String::new());
@@ -97,7 +100,10 @@ fn is_checked(screen: &mut Screen<'_>, id: &str) -> bool {
 
 fn refused(screen: &Screen<'_>) -> Option<String> {
   let chat = screen.desk.known.shown().get_untracked();
-  chat.refused.get_untracked().map(|refusal| refusal.told.sentence)
+  chat
+    .refused
+    .get_untracked()
+    .map(|refused| refused.refusal.told.sentence)
 }
 
 fn is_switch(ask: &Ask) -> bool {
@@ -262,6 +268,39 @@ fn under_box_begins_with_a_project_when_there_is_none() {
 }
 
 #[test]
+fn under_box_says_above_the_message_why_a_folder_is_no_project() {
+  let stage = Stage::drawn();
+  let why = "The folder can’t be read: access is denied.";
+  stage.change(|world| world.folders.insert(SECRET.to_owned(), Err(refusal(why))));
+  let mut screen = Screen::on(&stage);
+  screen.settle();
+  let adds = |screen: &mut Screen, folder: &str| {
+    stage.picks(folder);
+    screen.click("under-box-project");
+    screen.click("choose-new-project");
+    screen.settle();
+  };
+  let added = || stage.asked(|ask| matches!(ask, Ask::Change(Change::AddProject(_))).then_some(()));
+
+  adds(&mut screen, SECRET);
+  screen.awaits(why);
+  assert_eq!(refused(&screen).as_deref(), Some(why));
+  assert!(screen.bounds("refused-close").y < screen.bounds("message").y);
+  assert!(added().is_empty());
+
+  stage.refuses(|ask| matches!(ask, Ask::Change(_)), REFUSED);
+  adds(&mut screen, HARBOUR);
+  screen.awaits(REFUSED);
+  assert_eq!(added().len(), 1);
+  assert_eq!(says(&screen, "under-box-project"), "ferry-times");
+
+  stage.obeys();
+  adds(&mut screen, HARBOUR);
+  assert_eq!(screen.desk.places.now().get_untracked(), project(HARBOUR));
+  assert_eq!(says(&screen, "under-box-project"), "harbour-map");
+}
+
+#[test]
 fn under_box_only_shows_the_project_once_the_chat_has_begun() {
   let stage = Stage::drawn();
   let mut screen = begun(&stage);
@@ -306,7 +345,7 @@ fn under_box_changes_the_mode_of_a_chat_at_once() {
     screen.click("under-box-mode");
     screen.click(&format!("choose-mode-{id}"));
     screen.settle();
-    assert_eq!(says(&screen, "under-box-mode"), words::mode(mode));
+    assert_eq!(says(&screen, "under-box-mode"), *words().mode(mode));
     assert_eq!(modes(&stage).last(), Some(&(PARSER, mode)));
     if mode == Mode::Autopilot {
       screen.picture("under-box-autopilot");
@@ -326,7 +365,7 @@ fn under_box_says_what_each_mode_means() {
     ("autopilot", Mode::Autopilot),
   ] {
     let line = says(&screen, &format!("choose-mode-{id}"));
-    assert_eq!(line, format!("{} {}", words::mode(mode), words::mode_says(mode)));
+    assert_eq!(line, format!("{} {}", words().mode(mode), words().mode_says(mode)));
     assert_eq!(
       is_checked(&mut screen, &format!("choose-mode-{id}")),
       mode == Mode::Write

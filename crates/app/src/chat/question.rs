@@ -10,11 +10,12 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::{self, Reply};
 use simpleharness_link::messages::{Ask, Refusal};
+use simpleharness_link::told::Told;
 use simpleharness_ui::controls::focus;
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::{self, Listening};
 use simpleharness_ui::question::{End, Press, Question, Round};
 use simpleharness_ui::theme::{NOT_NOW, Radius};
-use simpleharness_ui::words;
 
 use crate::desk::Desk;
 use crate::known::OpenChat;
@@ -59,9 +60,9 @@ impl Sending {
     matches!(self, Self::OnItsWay)
   }
 
-  fn refused(&self) -> Option<String> {
+  fn refused(&self) -> Option<&Told> {
     match self {
-      Self::Refused(refusal) => Some(refusal.told.sentence.clone()),
+      Self::Refused(refusal) => Some(&refusal.told),
       Self::NotYet | Self::OnItsWay => None,
     }
   }
@@ -142,9 +143,11 @@ impl Component for Answering {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let asked = ctx.props::<QuestionCardProps>().asked.clone();
-    let (is_busy, refused) = self
-      .sending
-      .with(|sending| (sending.is_on_its_way(), sending.refused()));
+    let words = Words::of(ctx);
+    let (is_busy, refused) = self.sending.with(|sending| {
+      let refused = sending.refused().map(|told| words.told(told).to_string());
+      (sending.is_on_its_way(), refused)
+    });
     let is_away = self.desk.known.is_away();
     self.keeps_the_focus(ctx, is_busy);
     let question = self.round.with(|round| {
@@ -152,7 +155,7 @@ impl Component for Answering {
       Some(round.question("question", &asked.who.agent, self.on_press.clone()))
     });
     let question = question.map(|question| Question {
-      asked_by: words::asked_by(&asked.who),
+      asked_by: words.asked_by(&asked.who).map(|asked_by| asked_by.to_string()),
       is_busy,
       refused,
       begins: Some(self.begins.clone()),

@@ -12,7 +12,7 @@ use simpleharness_ui::code::{self, Stands};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::pane::{nothing, pane};
 use simpleharness_ui::picture::{self, OpenPicture};
-use simpleharness_ui::words::{size, split_path};
+use simpleharness_ui::words::split_path;
 
 use crate::desk::Desk;
 use crate::place::Pane;
@@ -98,9 +98,10 @@ impl Component for File {
     };
     let (name, folder) = split_path(&path);
     let pane = pane(self.top.heading(&props, name, Some(folder.to_owned()), None));
+    let words = Words::of(ctx);
     let holds = match got {
       Got::NotYet => return pane,
-      Got::No(why) => return pane.empty(&why),
+      Got::No(why) => return pane.empty(&words.told(&why)),
       Got::Is(read) => read.holds,
     };
     let label = written_out(&path);
@@ -119,8 +120,8 @@ impl Component for File {
         on_beside: self.on_beside.clone(),
       }),
       Holds::Other { bytes } => {
-        let (name, size) = (written_out(name), size(bytes));
-        nothing(&Words::of(ctx).t_args("panes.cannot_be_shown", [("file", &*name), ("size", &*size)]))
+        let (name, size) = (written_out(name), words.size(bytes));
+        nothing(&words.t_args("panes.cannot_be_shown", [("file", &*name), ("size", &*size)]))
       }
     })
   }

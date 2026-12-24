@@ -1,4 +1,4 @@
-use simpleharness::command_line::{taken_apart, written};
+use simpleharness::command_line::{QuoteNotClosed, taken_apart, written};
 
 fn owned(arguments: &[&str]) -> Vec<String> {
   arguments.iter().map(|argument| (*argument).to_owned()).collect()
@@ -89,7 +89,7 @@ fn command_line_with_an_open_quote_is_refused() {
     "\"",
     "'",
   ] {
-    assert_eq!(taken_apart(line), Err("A quote is not closed."), "{line}");
+    assert_eq!(taken_apart(line), Err(QuoteNotClosed), "{line}");
   }
 }
 

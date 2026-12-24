@@ -10,6 +10,7 @@ use lurq::node::Element;
 use lurq::node::color::Color;
 use lurq::node::padding::Padding;
 use lurq::ui::{Button, ButtonPart, Recipe};
+use simpleharness_link::visible::written_out;
 
 use super::{ALL, FIRST, OnPress, Press};
 use crate::accounts::Becomes;
@@ -17,7 +18,6 @@ use crate::i18n::Words;
 use crate::pane::in_one_line;
 use crate::rows::{badge, card, card_heading, folding, help, row};
 use crate::theme::{Shade, Space, Type};
-use crate::words;
 
 #[derive(Clone)]
 pub struct Servers {
@@ -141,20 +141,20 @@ impl Component for ServerRow {
         let sign_in = helps(&words.t("common.sign_in"), Shade::Attention)
           .id(format!("sign-in-{name}"))
           .on_click(presses(Press::SignIn(name.clone())));
-        (line.control(marked(sign_in)), why.as_deref().map(words::sentence))
+        (line.control(marked(sign_in)), why.clone())
       }
       ServerState::WaitsForBrowser => {
         let cancel = helps(&words.t("common.cancel"), Shade::Soft)
           .id(format!("cancel-{name}"))
           .on_click(presses(Press::Cancel(name.clone())));
-        let says = words.t("common.waiting_for_browser").to_string();
+        let says = words.t("common.waiting_for_browser");
         (line.running(true).control(marked(cancel)), Some(says))
       }
       ServerState::Failed { why } => {
         let reconnect = helps(&words.t("common.reconnect"), Shade::Attention)
           .id(format!("reconnect-{name}"))
           .on_click(presses(Press::Reconnect(name.clone())));
-        (line.control(marked(reconnect)), why.as_deref().map(words::sentence))
+        (line.control(marked(reconnect)), why.clone())
       }
     };
     let below = says.filter(|says| !says.is_empty()).map(|says| {
@@ -168,7 +168,7 @@ impl Component for ServerRow {
         .id(format!("server-{name}-says"))
         .padding(Padding::new().left(begins).right(Space::Sm).bottom(Space::Xs))
         .child(
-          Text::new(&says)
+          Text::new(&written_out(&says))
             .variant(Type::Caption.wrapped())
             .color(shade)
             .flex_shrink(1.0),

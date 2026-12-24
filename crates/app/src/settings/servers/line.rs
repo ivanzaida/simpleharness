@@ -12,7 +12,6 @@ use simpleharness_link::told::Told;
 use simpleharness_ui::accounts::Said;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::servers::{Press, ServerDetails, ServerRow};
-use simpleharness_ui::words::sentence;
 
 use crate::command_line;
 use crate::desk::Desk;
@@ -110,17 +109,17 @@ impl Now {
       Self::Ready { tools, left_out } => ServerDetails {
         tools,
         left_out: (!left_out.is_empty()).then(|| {
-          let sentences: Vec<_> = left_out.iter().map(|told| sentence(&told.sentence)).collect();
+          let sentences: Vec<_> = left_out.iter().map(|told| words.told(told)).collect();
           sentences.join(" ")
         }),
         ..nothing
       },
       Self::SignedOut { why } => ServerDetails {
-        trouble: why.map(|told| told.sentence),
+        trouble: why.map(|told| words.told(&told).to_string()),
         ..nothing
       },
       Self::Failed { why, printed, again } => {
-        let why = sentence(&why.sentence);
+        let why = words.told(&why);
         let why = match again {
           true => words.t_args("servers.tried_again", [("why", why)]),
           false => words.t_args("servers.waits", [("why", why)]),
@@ -155,9 +154,9 @@ impl Errands {
     [&self.turns, &self.reconnects, &self.signs_out]
   }
 
-  fn refused(&self) -> Option<String> {
+  fn refused(&self) -> Option<Told> {
     let mut refused = self.all().into_iter().filter_map(Errand::refused);
-    refused.next().map(|refusal| refusal.told.sentence)
+    refused.next().map(|refusal| refusal.told)
   }
 
   fn press(&self, desk: &Desk, server: &str, press: Press) {
@@ -241,7 +240,7 @@ impl Component for ServerLine {
         ..now.details(&words)
       },
       busy: self.errands.busy(),
-      refused: self.errands.refused(),
+      refused: self.errands.refused().map(|told| words.told(&told).to_string()),
       on_press: self.on_press.clone(),
     };
     row.into()

@@ -1,12 +1,15 @@
 use std::collections::BTreeMap;
 use std::mem;
+use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use simpleharness_link::chat::Begun;
+use simpleharness_link::told;
 pub use simpleharness_link::turn::{Helped, HelperNews};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -211,7 +214,7 @@ impl Helpers {
       task: order.task.clone(),
       call: order.call,
     };
-    self.tell(number, begun).await;
+    tell(&self.news, number, begun).await;
 
     let turn = Turn {
       prompt: order.task,
@@ -223,24 +226,27 @@ impl Helpers {
       effort,
       session,
     };
-    let mut events = agent::start(agent, turn, stop);
     let mut said = Said::default();
-    let ended = loop {
+    let work = self.hear(number, agent::start(agent, turn, stop), &mut said);
+    let ended = to_its_end(&self.news, number, work).await;
+    self.answer(number, &order.agent, ended, &said, &tools.did())
+  }
+
+  async fn hear(&self, number: u32, mut events: mpsc::Receiver<Event>, said: &mut Said) -> Ended {
+    loop {
       match events.recv().await {
         Some(Event::Step(step)) => {
           said.hear(&step);
           if let Step::Session(session) = &step {
             self.remember(number, session);
           }
-          self.tell(number, HelperNews::Step(find_tools::shown(step))).await;
+          tell(&self.news, number, HelperNews::Step(find_tools::shown(step))).await;
         }
-        Some(Event::End(end)) => break Ended::from(&end),
+        Some(Event::End(end)) => return Ended::from(&end),
         // A turn always ends, unless the runner itself does.
-        None => break Ended::Interrupted,
+        None => return Ended::Interrupted,
       }
-    };
-    self.tell(number, HelperNews::Ended(ended.clone())).await;
-    self.answer(number, &order.agent, ended, &said, &tools.did())
+    }
   }
 
   fn enter(&self, order: &Order, shelves: Vec<Arc<dyn Shelf>>, stop: CancellationToken) -> Entered {
@@ -271,11 +277,6 @@ impl Helpers {
     if let Some(helper) = self.known().get_mut(&number) {
       helper.session = Some(session.into());
     }
-  }
-
-  async fn tell(&self, helper: u32, what: HelperNews) {
-    // Without a receiver the chat is gone, and with it the turn that wanted this.
-    let _ = self.news.send(Helped { helper, what }).await;
   }
 
   fn answer(&self, number: u32, agent: &str, ended: Ended, said: &Said, did: &str) -> Result<Answer, String> {
@@ -341,6 +342,25 @@ impl Helpers {
   }
 }
 
+async fn tell(news: &mpsc::Sender<Helped>, helper: u32, what: HelperNews) {
+  // Without a receiver the chat is gone, and with it the turn that wanted this.
+  let _ = news.send(Helped { helper, what }).await;
+}
+
+/// The chat counts as working from the moment it hears that a helper has begun until it hears the end. So that is told also
+/// when `work` panics.
+async fn to_its_end(news: &mpsc::Sender<Helped>, helper: u32, work: impl Future<Output = Ended>) -> Ended {
+  let ended = AssertUnwindSafe(work).catch_unwind().await.unwrap_or_else(|_| {
+    tracing::error!(helper, "a helper broke");
+    Ended::Failed(Failure {
+      kind: FailureKind::Other,
+      told: told!("agent.fault"),
+    })
+  });
+  tell(news, helper, HelperNews::Ended(ended.clone())).await;
+  ended
+}
+
 impl Helper {
   fn new(agent: &str, name: &str) -> Self {
     Self {
@@ -403,4 +423,18 @@ fn local_time(milliseconds: u64) -> Option<String> {
   let time = Timestamp::from_millisecond(milliseconds.try_into().ok()?).ok()?;
   let time = time.to_zoned_datetime(TimeZone::system());
   Some(time.strftime("%H:%M on %Y-%m-%d").to_string())
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[tokio::test]
+  async fn delegate_ends_a_helper_whose_task_breaks() {
+    let (news, mut told) = mpsc::channel(1);
+    let ended = to_its_end(&news, 3, async { panic!("on purpose") }).await;
+    assert!(matches!(ended, Ended::Failed(_)), "{ended:?}");
+    let helped = told.recv().await.unwrap();
+    assert_eq!((helped.helper, helped.what), (3, HelperNews::Ended(ended)));
+  }
 }

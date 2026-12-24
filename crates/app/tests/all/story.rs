@@ -1,10 +1,12 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use lurq::app::App;
 use serde_json::{Value, json};
 use simpleharness::place::Pane;
-use simpleharness::story::{Answers, Context, Key, Line, Opens, Says, Step as Shown, Story, Told, Word};
+use simpleharness::start::TEXTS;
+use simpleharness::story::{Answers, Context, Key, Line, Opens, Says, Step as Shown, Story, Told, Word as Holds};
 use simpleharness_link::approval::{Approval, Decision, Need, Offer};
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Begun, Entry, Next, Question, Reply, What};
@@ -12,13 +14,14 @@ use simpleharness_link::question::{Choice, ChoiceOption, Picked, Who};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step, ToolAnswer, ToolCall, Usage};
+use simpleharness_ui::i18n::{self, Texts, Words};
 use simpleharness_ui::plan::PlanState;
 use simpleharness_ui::sent::Sent;
-use simpleharness_ui::step::State;
-use simpleharness_ui::words::took;
+use simpleharness_ui::step::{State, Word};
 
 use crate::support::conversation::{Conversation, helper, who};
 use crate::support::scene::{self, Far, claude, codex, csv, deepseek_flash, picture, runs};
+use crate::support::words;
 
 fn told(chat: &Conversation) -> Told {
   let mut story = Story::default();
@@ -73,20 +76,67 @@ fn step_says(step: &Shown) -> String {
     State::Failed { after } => (Some("failed:"), after),
     State::Stopped { after } => (Some("stopped:"), after),
   };
-  let about = step.about.iter().map(|word| match word {
-    Word::Plain(text) => text.clone(),
+  let (did, about) = step.did.says(words());
+  let about = about.into_iter().map(|word| match word {
+    Word::Plain(text) => text,
     Word::Code(text) => format!("`{text}`"),
-    Word::Link { name, .. } => format!("[{name}]"),
+    Word::Link(name) => format!("[{name}]"),
   });
   let changed = step.lines.map(|lines| format!("+{} -{}", lines.added, lines.removed));
-  let note: Vec<String> = step.result.clone().into_iter().chain(after.map(took)).collect();
+  let after = after.map(|after| words().took(after).to_string());
+  let note: Vec<String> = step.result(words()).into_iter().chain(after).collect();
   let note = (!note.is_empty()).then(|| format!("({})", note.join(", ")));
-  let mut words: Vec<String> = state.map(str::to_owned).into_iter().collect();
-  words.push(step.did.clone());
-  words.extend(about);
-  words.extend(changed);
-  words.extend(note);
-  words.join(" ")
+  let mut says: Vec<String> = state.map(str::to_owned).into_iter().collect();
+  says.push(did);
+  says.extend(about);
+  says.extend(changed);
+  says.extend(note);
+  says.join(" ")
+}
+
+#[test]
+fn story_puts_the_same_into_a_step_that_is_wanted_goes_on_and_is_done() {
+  let (_, steps) = TEXTS.json_by_file.iter().find(|(file, _)| *file == "steps").unwrap();
+  let steps: BTreeMap<String, Value> = serde_json::from_str(steps).unwrap();
+  let places = |step: &Value, form: &str| -> BTreeSet<String> {
+    let parts = step[form].as_str().unwrap().split("{{").skip(1);
+    parts.map(|part| part.split_once("}}").unwrap().0.to_owned()).collect()
+  };
+  for step in steps.values().filter(|step| step.get("did").is_some()) {
+    let expected = places(step, "did");
+    for form in ["wants", "does"].into_iter().filter(|form| step.get(form).is_some()) {
+      assert_eq!(places(step, form), expected, "{form}: {step}");
+    }
+    let mut with_helper = expected;
+    with_helper.insert("helper".to_owned());
+    assert_eq!(places(step, "helper"), with_helper, "{step}");
+  }
+}
+
+#[test]
+fn story_keeps_a_number_with_what_it_counts_in_every_language() {
+  const GERMAN: Texts = Texts {
+    language: "de",
+    json_by_file: &[(
+      "steps",
+      r#"{
+        "counts": { "files": { "one": "{{count}} Datei", "other": "{{count}} Dateien" } },
+        "edit_files": { "did": "{{files}} geändert" }
+      }"#,
+    )],
+  };
+  let app = App::new();
+  i18n::install(&app, &[TEXTS, GERMAN]);
+  i18n::fall_back_on_english(&app, |_| {});
+  let mut chat = begun();
+  let patch = "*** Begin Patch\n*** Update File: a.rs\n*** Update File: b.rs\n*** End Patch";
+  chat.uses("a", "apply_patch", json!({"patch": patch}), "Done.");
+  let step = last_step(&chat);
+  for (language, did, about) in [("en", "Edited", "2 files"), ("de", "", "2 Dateien geändert")] {
+    i18n::speak(&app, language);
+    let says = step.did.says(&Words::of_app(&app));
+    assert_eq!(says, (did.to_owned(), vec![Word::Plain(about.to_owned())]));
+  }
 }
 
 fn begun() -> Conversation {
@@ -432,11 +482,11 @@ fn story_steps_that_only_read_are_one() {
     path: "src/0.rs".to_owned(),
   };
   assert_eq!(step_of(&inside[0]).opens, Opens::Pane(opens.clone()));
-  let link = Word::Link {
+  let link = Holds::Link {
     name: "0.rs".to_owned(),
     opens,
   };
-  assert_eq!(step_of(&inside[0]).about, [link]);
+  assert_eq!(step_of(&inside[0]).did.places, [("file", link)]);
 
   chat.text("Now the rest.");
   chat.uses("r9", "read_file", json!({"path": "src/9.rs"}), "1\tx");
