@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use simpleharness_core::process::{Launch, ProcessError, Running, find, find_in};
+use simpleharness_core::process::{Launch, ProcessError, Running, find, find_in, leave_no_crash_report};
 use tokio::time::{Instant, sleep, timeout};
 
 const SHORT: Duration = Duration::from_millis(500);
@@ -255,7 +255,7 @@ async fn process_that_is_watched_ends_with_everything_it_started() {
     .await
     .unwrap()
     .unwrap();
-  assert!(!is_running(&grandchild));
+  assert!(ends(&grandchild).await, "{grandchild} is still running");
 }
 
 #[tokio::test]
@@ -266,6 +266,7 @@ async fn process_helper_that_crashes() {
   }
   let (_running, grandchild) = with_grandchild("Start-Sleep 60").await;
   println!("\ngrandchild {grandchild}");
+  leave_no_crash_report();
   std::process::abort();
 }
 

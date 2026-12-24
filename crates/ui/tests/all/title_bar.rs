@@ -6,8 +6,8 @@ use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseButton;
 use lurq::components::Column;
 use lurq::core::{Memo, Signal};
-use lurq::node::Element;
 use lurq::node::dimension::Dimension;
+use lurq::node::{Element, WindowControl};
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::Rename;
 use simpleharness_ui::dialogs::{Dialogs, Own};
@@ -15,7 +15,7 @@ use simpleharness_ui::keys::Keys;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::screen::{Backstage, Screen};
 use simpleharness_ui::theme::height::TITLE_BAR;
-use simpleharness_ui::title_bar::{Button, State, Title, TitleBar};
+use simpleharness_ui::title_bar::{Button, Press, State, Title, TitleBar, WindowButton, WindowButtons};
 use simpleharness_ui::window::{Around, chrome, title_bar};
 
 const SIZE: (u32, u32) = (1000, 600);
@@ -36,7 +36,8 @@ type Draws = Arc<dyn Fn(TitleBar<Own>, &Handle) -> TitleBar<Own> + Send + Sync>;
 #[derive(Clone)]
 struct Held {
   around: Around<Own>,
-  pressed: Arc<Mutex<Vec<Button>>>,
+  pressed: Arc<Mutex<Vec<Press>>>,
+  of_window: Option<WindowButtons>,
   draws: Draws,
 }
 
@@ -58,15 +59,19 @@ impl Component for Window {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let bar = Element::component::<Holds>(self.0.clone());
+    let bar = title_bar::<Own>(Element::component::<Holds>(self.0.clone()));
+    let bar = match self.0.of_window.clone() {
+      Some(buttons) => bar.trailing(buttons),
+      None => bar,
+    };
     let around = self.0.around.clone();
-    around.window(ctx, chrome(title_bar::<Own>(bar)), |_| Column::new().into())
+    around.window(ctx, chrome(bar), |_| Column::new().into())
   }
 }
 
 struct Holds {
   handle: Handle,
-  on_press: Arc<dyn Fn(Button) + Send + Sync>,
+  on_press: Arc<dyn Fn(Press) + Send + Sync>,
 }
 
 impl Component for Holds {
@@ -76,7 +81,7 @@ impl Component for Holds {
     let pressed = ctx.props::<Held>().pressed.clone();
     Self {
       handle: Handle::new(ctx),
-      on_press: Arc::new(move |button| pressed.lock().unwrap().push(button)),
+      on_press: Arc::new(move |press| pressed.lock().unwrap().push(press)),
     }
   }
 
@@ -93,11 +98,19 @@ impl Component for Holds {
 
 struct Stage {
   screen: Screen,
-  pressed: Arc<Mutex<Vec<Button>>>,
+  pressed: Arc<Mutex<Vec<Press>>>,
 }
 
 impl Stage {
   fn of(size: (u32, u32), draws: impl Fn(TitleBar<Own>, &Handle) -> TitleBar<Own> + Send + Sync + 'static) -> Self {
+    Self::with(size, None, draws)
+  }
+
+  fn with(
+    size: (u32, u32),
+    of_window: Option<WindowButtons>,
+    draws: impl Fn(TitleBar<Own>, &Handle) -> TitleBar<Own> + Send + Sync + 'static,
+  ) -> Self {
     let backstage = Arc::new(Backstage::new());
     let dialogs = Dialogs::default();
     let around = Around {
@@ -106,11 +119,12 @@ impl Stage {
       dialogs,
       theme: Memo::new(Theme::default),
     };
-    let pressed = Arc::<Mutex<Vec<Button>>>::default();
+    let pressed = Arc::<Mutex<Vec<Press>>>::default();
     let mut screen = Screen::new(&backstage, size);
     screen.show::<Window>(Held {
       around,
       pressed: pressed.clone(),
+      of_window,
       draws: Arc::new(draws),
     });
     screen.settle();
@@ -118,6 +132,10 @@ impl Stage {
   }
 
   fn pressed(&self) -> Vec<Button> {
+    self.presses().into_iter().map(|press| press.button).collect()
+  }
+
+  fn presses(&self) -> Vec<Press> {
     std::mem::take(&mut self.pressed.lock().unwrap())
   }
 }
@@ -140,6 +158,44 @@ fn title_bar_says_which_button_was_pressed() {
     let middle = stage.screen.bounds(id).center();
     assert!(!stage.screen.click_drags(middle), "{id} drags the window");
     assert_eq!(stage.pressed(), [button]);
+  }
+}
+
+#[test]
+fn title_bar_says_whether_a_key_has_pressed_a_button() {
+  let mut stage = Stage::of(SIZE, |bar, _| with_all(bar, State::AtRest));
+  for (_, id) in ALL {
+    stage.screen.key("Tab");
+    assert_eq!(stage.screen.focus().as_deref(), Some(id));
+    stage.screen.key("Enter");
+    stage.screen.key("Space");
+    let by_key = stage.presses();
+    assert!(by_key.len() == 2 && by_key.iter().all(|press| press.is_by_key), "{id}");
+    assert!(
+      by_key.iter().all(|press| press.at.focus_signal().get_untracked()),
+      "{id}"
+    );
+  }
+  for (_, id) in ALL {
+    stage.screen.click(id);
+    assert!(stage.presses().iter().all(|press| !press.is_by_key), "{id}");
+  }
+}
+
+#[test]
+fn title_bar_leaves_the_focus_to_a_button_while_others_come_and_go() {
+  let has_all = Signal::new(true);
+  let read = has_all.clone();
+  let mut stage = Stage::of(SIZE, move |bar, handle| match read.get() {
+    true => with_all(bar, State::AtRest).title(Title::of(NAME).menu(handle)),
+    false => bar,
+  });
+  stage.screen.key("Tab");
+  for is_there in [false, true] {
+    has_all.set(is_there);
+    stage.screen.settle();
+    assert_eq!(stage.screen.is_there("title-bar-details"), is_there);
+    assert_eq!(stage.screen.focus().as_deref(), Some("title-bar-sidebar"), "{is_there}");
   }
 }
 
@@ -319,6 +375,58 @@ fn title_bar_begins_the_title_where_the_page_does() {
   stage.screen.settle();
   assert_eq!(stage.screen.bounds("title-bar-name").x, 120.0);
   assert_eq!(stage.screen.label("title-bar-sidebar"), "Show sidebar");
+}
+
+#[test]
+fn title_bar_makes_no_room_for_a_sidebar_that_lies_over_the_page() {
+  let mut stage = Stage::of(SIZE, |bar, handle| {
+    bar
+      .beside_sidebar(false)
+      .sidebar_over(true)
+      .title(Title::of(NAME).menu(handle))
+  });
+  assert_eq!(stage.screen.bounds("title-bar-name").x, 120.0);
+  assert_eq!(stage.screen.label("title-bar-sidebar"), "Hide sidebar");
+}
+
+#[test]
+fn title_bar_has_the_buttons_of_the_window_beside_it() {
+  let (minimize, close) = (
+    (WindowButton::Minimize, WindowControl::Minimize, "minimize", "Minimize"),
+    (WindowButton::Close, WindowControl::Close, "close", "Close"),
+  );
+  let maximize = (WindowButton::Maximize, WindowControl::Maximize, "maximize", "Maximize");
+  let restore = (WindowButton::Restore, WindowControl::Maximize, "maximize", "Restore");
+  for (is_maximized, middle) in [(false, maximize), (true, restore)] {
+    let pressed = Arc::<Mutex<Vec<WindowButton>>>::default();
+    let hears = pressed.clone();
+    let buttons = WindowButtons {
+      id: "window".into(),
+      is_maximized,
+      on_press: Arc::new(move |button| hears.lock().unwrap().push(button)),
+    };
+    let mut stage = Stage::with(SIZE, Some(buttons), |bar, handle| {
+      with_all(bar, State::AtRest).title(Title::of(NAME).menu(handle))
+    });
+    let screen = &mut stage.screen;
+    for (button, control, name, says) in [minimize, middle, close] {
+      let id = format!("window-{name}");
+      let bounds = screen.bounds(&id);
+      assert_eq!((bounds.y, bounds.height), (0.0, TITLE_BAR), "{id}");
+      assert_eq!(screen.label(&id), says);
+      let (x, y) = bounds.center();
+      assert_eq!(screen.window_button(x, y), Some(control), "{id}");
+      assert!(!screen.click_drags((x, y)), "{id} drags the window");
+      assert_eq!(std::mem::take(&mut *pressed.lock().unwrap()), [button]);
+    }
+    assert_eq!(
+      right(screen, "window-close"),
+      SIZE.0 as f32,
+      "a large window has no edge to resize it by"
+    );
+    assert_eq!(right(screen, "title-bar-details"), SIZE.0 as f32 - 154.0);
+    assert_eq!(screen.window_button(SIZE.0 as f32 - 154.0, 22.0), None);
+  }
 }
 
 fn renaming(is_renaming: &Signal<bool>, name: &str) -> impl Fn(TitleBar<Own>, &Handle) -> TitleBar<Own> + use<> {

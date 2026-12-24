@@ -13,20 +13,18 @@ use lurq::layout::text_style::TextStyle;
 use lurq::node::dimension::Dimension;
 use lurq::node::padding::Padding;
 use lurq::node::{CursorIcon, Element};
-use lurq::ui::current_theme;
 
 use crate::controls::symbol;
+use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::rows::{Cut, LEAST_OF_A_NAME, Mark, cut};
 use crate::signals::set;
-use crate::theme::{Radius, Shade, Space, Type, height};
+use crate::theme::{NOT_NOW, Radius, Shade, Space, Type, height};
 use crate::title_bar::LEAST_OF_A_PROJECT;
 
 pub const WIDTH: f32 = 560.0;
 
 const ALL: Dimension = Dimension::Pct(100.0);
-const LABEL: &str = "Search chats";
-const NOTHING_FOUND: &str = "No chat or project has these words in its name. What was said in chats isn’t searched.";
 const FROM_WINDOW_TOP: f32 = 112.0;
 const LINES: usize = 10;
 const STEP: f32 = height::LINE + Space::Xxs.px();
@@ -52,6 +50,7 @@ pub struct Search {
   /// It reads `text` and all that it searches. Whoever types quickly and presses Enter opens the chat that stands first by then,
   /// even if it was not drawn yet.
   pub found: Memo<Arc<Vec<Found>>>,
+  pub are_chats_disabled: bool,
   /// Made once, in `create`.
   pub on_open: Arc<dyn Fn(&str) + Send + Sync>,
 }
@@ -59,6 +58,7 @@ pub struct Search {
 impl PartialEq for Search {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, self.text.id(), self.found.id()) == (&other.id, other.text.id(), other.found.id())
+      && self.are_chats_disabled == other.are_chats_disabled
       && Arc::ptr_eq(&self.on_open, &other.on_open)
   }
 }
@@ -172,16 +172,17 @@ impl Component for Panel {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Within { search, highest } = ctx.props::<Within>().clone();
+    let words = Words::of(ctx);
     let found = search.found.get();
     let at = place_of(&found, self.chosen.get().as_deref());
     self.keeps_in_view(&found, at, highest);
     let below = match found.get(at) {
       Some(chosen) => self.list(ctx, &search, &found, chosen.id.clone(), highest),
-      None => says_nothing(if search.text.get().trim().is_empty() {
-        "No other chats yet"
+      None => says_nothing(&words.t(if search.text.get().trim().is_empty() {
+        "search.no_other_chats"
       } else {
-        NOTHING_FOUND
-      }),
+        "search.nothing_found"
+      })),
     };
     let divider = Column::new()
       .width(ALL)
@@ -191,7 +192,7 @@ impl Component for Panel {
     Column::new()
       .id(search.id.clone())
       .describe("a11y_role", "dialog")
-      .describe("a11y_name", LABEL)
+      .describe("a11y_name", words.t("search.chats"))
       .width(WIDTH)
       .max_width(ALL)
       .spacing(Space::Xxs)
@@ -204,7 +205,7 @@ impl Component for Panel {
       // Without it a press on what is no field takes the focus from the one that is.
       .focusable(false)
       .on_click(|event: MouseEvent| event.stop_propagation())
-      .child(self.field(&search, found.get(at)))
+      .child(self.field(ctx, &search, found.get(at)))
       .child(divider)
       .child(below)
   }
@@ -226,8 +227,8 @@ impl Panel {
     }
   }
 
-  fn field(&self, search: &Search, chosen: Option<&Found>) -> Row {
-    let look = current_theme();
+  fn field(&self, ctx: &Ctx, search: &Search, chosen: Option<&Found>) -> Row {
+    let (look, label) = (ctx.theme(), Words::of(ctx).t("search.chats"));
     let of = |shade: Shade| TextStyle {
       color: look.palette_color(shade),
       ..look.typography_style(Type::Label)
@@ -244,13 +245,13 @@ impl Panel {
     let mut field = TextInput::new(search.text.clone())
       .single_line()
       .text_style(of(Shade::Text))
-      .placeholder(LABEL)
+      .placeholder(&label)
       .placeholder_style(of(Shade::Soft))
       .width(ALL)
       .height(height::LINE)
       .tab_index(0)
       .describe("a11y_role", "combobox")
-      .describe("a11y_name", LABEL)
+      .describe("a11y_name", label)
       .describe("a11y_expanded", "true")
       .describe("a11y_autocomplete", "list")
       .on_key_down(self.on_key(search))
@@ -272,7 +273,12 @@ impl Panel {
   fn on_key(&self, search: &Search) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
     let (keys, chosen, scroll) = (self.keys.clone(), self.chosen.clone(), self.scroll.clone());
     let is_at_rest = self.is_at_rest.clone();
-    let Search { found, on_open, .. } = search.clone();
+    let Search {
+      found,
+      on_open,
+      are_chats_disabled,
+      ..
+    } = search.clone();
     move |event: KeyboardEvent| {
       let is_plain = !(event.shift || event.ctrl || event.alt || event.meta);
       if !event.focus_within || event.composing || !is_plain {
@@ -289,7 +295,7 @@ impl Panel {
         "Enter" => {
           event.stop_propagation();
           event.prevent_default();
-          if let Some(chosen) = found.get(at).filter(|_| !keys.is_held()) {
+          if let Some(chosen) = found.get(at).filter(|_| !are_chats_disabled && !keys.is_held()) {
             on_open(&chosen.id);
           }
           return;
@@ -346,6 +352,12 @@ impl Panel {
     Column::new()
       .id(format!("{}-found", search.id))
       .describe("a11y_role", "listbox")
+      .describe(
+        "a11y_disabled",
+        if search.are_chats_disabled { "true" } else { "false" },
+      )
+      .inert(search.are_chats_disabled)
+      .opacity(if search.are_chats_disabled { NOT_NOW } else { 1.0 })
       .width(ALL)
       .align_items(Alignment::Stretch)
       .child(list)
@@ -430,16 +442,17 @@ impl Component for Line {
     let (entered, moved) = (chooses.clone(), chooses);
     let rests = is_at_rest.clone();
     let id = found.id.clone();
-    let age = match (found.is_archived, &*found.age) {
-      (false, age) => age.to_owned(),
-      (true, "") => "archived".to_owned(),
-      (true, age) => format!("archived, {age}"),
+    let words = Words::of(ctx);
+    let age: Arc<str> = match (found.is_archived, &*found.age) {
+      (false, age) => age.into(),
+      (true, "") => words.t("search.archived"),
+      (true, age) => words.t_args("search.archived_since", [("age", age)]),
     };
     let mark = Row::new()
       .size(Space::Lg.px(), Space::Lg.px())
       .align_items(Alignment::Center)
       .justify(Justify::Center)
-      .with_children(found.mark);
+      .with_children(found.mark.map(|mark| mark.drawn(&words)));
     let named = Row::new()
       .spacing(Space::Xs)
       .align_items(Alignment::Center)

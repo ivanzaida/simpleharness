@@ -1,9 +1,24 @@
+use std::sync::Arc;
+
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
+use lurq::core::{Memo, Ref};
 use lurq::node::Element;
+use simpleharness_link::chat::ChatId;
+use simpleharness_link::question::Who;
+use simpleharness_link::task;
+use simpleharness_ui::code::Stands;
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::output::Output;
+use simpleharness_ui::pane::{List, Picked, Task, halves, nothing};
 
-use crate::known::OpenChat;
+use super::details::work::{of_task, place};
+use super::stops::{Rows, Stops, Work, chosen, stop};
+use crate::desk::Desk;
+use crate::known::{OpenChat, Opening};
+use crate::place::Pane;
+use crate::printed::Following;
 
 #[derive(Clone, PartialEq)]
 pub struct TasksProps {
@@ -11,16 +26,157 @@ pub struct TasksProps {
   pub task: Option<u32>,
 }
 
-pub struct Tasks;
+#[derive(Clone, PartialEq)]
+struct Row {
+  task: Task,
+  who: Who,
+  begun: u64,
+}
+
+pub struct Tasks {
+  desk: Desk,
+  rows: Memo<Rows<Row>>,
+  first: Ref<Option<u32>>,
+  /// A runner that has begun anew counts from 1 again, so the number alone does not tell whose output it is. It stays when
+  /// the task is gone, and with it what is printed.
+  follows: Ref<Option<(u32, u64)>>,
+  on_press: Arc<dyn Fn(Picked<u32>) + Send + Sync>,
+}
 
 impl Component for Tasks {
   type Props = TasksProps;
 
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    let (desk, chat) = (Desk::of(ctx), ctx.props::<TasksProps>().chat.clone());
+    let rows = {
+      let (tasks, stops) = (chat.tasks.clone(), Stops::of(&chat));
+      ctx.memo(move || stops.with(|stops| tasks.with(|tasks| rows(tasks, stops))))
+    };
+    let on_press = {
+      let desk = desk.clone();
+      move |picked| match picked {
+        Picked::Chosen(task) => desk.side.open(Pane::Tasks { task: Some(task) }),
+        Picked::Stop(id) => {
+          let tasks = chat.tasks.get_untracked();
+          if let Some(task) = tasks.iter().find(|task| task.id == id) {
+            stop(&desk, &chat, Work::Task(id), of_task(task).state);
+          }
+        }
+      }
+    };
+    Self {
+      desk,
+      rows,
+      first: ctx.create_ref(None),
+      follows: ctx.create_ref(None),
+      on_press: Arc::new(on_press),
+    }
   }
 
-  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new()
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let TasksProps { chat, task } = ctx.props::<TasksProps>().clone();
+    let words = Words::of(ctx);
+    let (rows, is_read) = (self.rows.get(), chat.opening.get() == Opening::There);
+    let chosen = chosen(&self.first, task, rows.shown.first().map(|row| row.task.id));
+    let Some((task, chat)) = chosen.zip(chat.number.get()) else {
+      return match is_read {
+        true => nothing(&words.t("helpers.no_tasks")),
+        false => Column::new().into(),
+      };
+    };
+    let now = rows.shown.iter().find(|row| row.task.id == task);
+    let now = now.map(|row| (task, row.begun));
+    let before = || self.follows.get().filter(|(id, _)| *id == task);
+    let Some(follows) = now.or_else(before).or(is_read.then_some((task, 0))) else {
+      return Column::new().into();
+    };
+    self.follows.set(Some(follows));
+    let label = words.t("helpers.output");
+    let props = OutputProps { chat, task, label };
+    let below = ctx.mount_keyed::<OutputOfTask>(&format!("{}-{}", follows.0, follows.1), props);
+    if rows.shown.is_empty() {
+      return below;
+    }
+    let list = List {
+      id: "pane-task".into(),
+      label: words.t("helpers.commands"),
+      items: rows.shown.iter().map(|row| row.says(&words)).collect(),
+      chosen: Some(task),
+      is_whole: false,
+      on_press: self.on_press.clone(),
+    };
+    halves(
+      list.stops(!self.desk.known.is_away(), rows.says_why(&words)),
+      Some(below),
+    )
+  }
+}
+
+fn rows(tasks: &[Arc<task::Task>], stops: &Stops) -> Rows<Row> {
+  let in_background = tasks.iter().filter(|task| task.background);
+  let mut rows: Vec<_> = in_background.map(|task| Row::of(task, stops)).collect();
+  rows.sort_by_key(|row| place(row.task.state));
+  let refused = rows.iter().filter_map(|Row { task, .. }| {
+    let why = stops.refused(Work::Task(task.id), task.state)?;
+    Some((task.id, why))
+  });
+  Rows {
+    refused: refused.collect(),
+    shown: rows.into(),
+  }
+}
+
+impl Row {
+  fn of(task: &task::Task, stops: &Stops) -> Self {
+    let shown = of_task(task);
+    Self {
+      who: task.who.clone(),
+      begun: task.begun,
+      task: Task {
+        is_stopping: stops.is_on_its_way(Work::Task(task.id), shown.state),
+        ..shown
+      },
+    }
+  }
+
+  fn says(&self, words: &Words) -> Task {
+    let task = self.task.clone();
+    Task {
+      agent: words.asked_by(&self.who).unwrap_or(task.agent),
+      ..task
+    }
+  }
+}
+
+#[derive(Clone, PartialEq)]
+struct OutputProps {
+  chat: ChatId,
+  task: u32,
+  label: Arc<str>,
+}
+
+struct OutputOfTask {
+  following: Following,
+}
+
+impl Component for OutputOfTask {
+  type Props = OutputProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let (desk, OutputProps { chat, task, .. }) = (Desk::of(ctx), ctx.props::<OutputProps>().clone());
+    Self {
+      following: Following::begin(&desk, chat, task),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let OutputProps { task, label, .. } = ctx.props::<OutputProps>().clone();
+    Output {
+      id: format!("output-of-task-{task}").into(),
+      label,
+      has_heading: false,
+      printed: self.following.printed.clone(),
+      stands: Stands::InPane,
+    }
   }
 }

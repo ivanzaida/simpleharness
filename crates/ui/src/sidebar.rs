@@ -9,9 +9,10 @@ use lurq::layout::layout_kind::ScrollState;
 use lurq::layout::scrollbar::ScrollBarStyle;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
-use lurq::ui::{Button, ButtonPart, ButtonSize, Length, ScrollArea, ScrollAreaPart, current_theme};
+use lurq::ui::{Button, ButtonPart, ButtonSize, Length, ScrollArea, ScrollAreaPart};
 
 use crate::controls::{icon_button, scroll};
+use crate::i18n::Words;
 use crate::menu::Handle;
 use crate::rows::{Entry, Mark, sidebar_link};
 use crate::theme::{Shade, Space, Type, height};
@@ -111,34 +112,35 @@ impl Component for Drawn {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let shown = ctx.props::<Shown>().clone();
     let rows = ctx.children().to_vec();
-    let link = |symbol, label, name: &str, pressed| {
+    let words = Words::of(ctx);
+    let link = |symbol, label: &str, name: &str, pressed| {
       let on_press = shown.on_press.clone();
-      sidebar_link(symbol, label)
+      sidebar_link(symbol, &words.t(label))
         .id(format!("{}-{name}", shown.id))
         .on_click(move |_| on_press(pressed))
     };
     let has_projects = matches!(shown.shows, Shows::Chats | Shows::Archived { .. });
-    let new_chat = link("square-pen", "New chat", "new-chat", Pressed::NewChat)
-      .note("Ctrl N")
+    let new_chat = link("square-pen", "sidebar.new_chat", "new-chat", Pressed::NewChat)
+      .note(&*words.t("keys.ctrl_n"))
       .selected(shown.is_new_chat)
       .disabled(!has_projects);
-    let search = link("search", "Search", "search", Pressed::Search)
-      .note("Ctrl K")
+    let search = link("search", "sidebar.search", "search", Pressed::Search)
+      .note(&*words.t("keys.ctrl_k"))
       .disabled(!has_projects);
     let settings =
-      link("settings", "Settings", "settings", Pressed::Settings).disabled(shown.shows == Shows::NothingKnown);
+      link("settings", "sidebar.settings", "settings", Pressed::Settings).disabled(shown.shows == Shows::NothingKnown);
     let mut below = Column::new().width(ALL);
     below = match shown.shows {
       Shows::NothingKnown => below,
-      Shows::NoProjects => below.child(says("No projects yet")),
+      Shows::NoProjects => below.child(says(&words.t("sidebar.no_projects"))),
       Shows::Chats => below.with_children(rows),
       Shows::Archived { mark_of_chats } => {
-        let nothing = rows.is_empty().then(|| says("No archived chats"));
-        let back = link("arrow-left", "Back to chats", "back", Pressed::BackToChats).mark(mark_of_chats);
+        let nothing = rows.is_empty().then(|| says(&words.t("sidebar.no_archived_chats")));
+        let back = link("arrow-left", "sidebar.back_to_chats", "back", Pressed::BackToChats).mark(mark_of_chats);
         below.child(way_back(back)).with_children(rows).with_children(nothing)
       }
     };
-    let heading = (shown.shows != Shows::NothingKnown).then(|| self.heading(ctx, &shown));
+    let heading = (shown.shows != Shows::NothingKnown).then(|| self.heading(ctx, &words, &shown));
     let refused = shown.refused.filter(|_| shown.shows != Shows::NothingKnown).map(|why| {
       Column::new()
         .id(format!("{}-refused", shown.id))
@@ -158,21 +160,21 @@ impl Component for Drawn {
       .child(search)
       .with_children(heading)
       .with_children(refused)
-      .child(scrolls(below))
+      .child(scrolls(ctx, below))
       .child(settings)
   }
 }
 
 impl Drawn {
-  fn heading(&self, ctx: &mut Ctx, shown: &Shown) -> Row {
+  fn heading(&self, ctx: &mut Ctx, words: &Words, shown: &Shown) -> Row {
     let is_archive = matches!(shown.shows, Shows::Archived { .. });
     let button = |symbol, label: &str, name: &str| {
-      icon_button(symbol, label)
+      icon_button(symbol, &words.t(label))
         .id(format!("{}-{name}", shown.id))
         .size(ButtonSize::Xs)
         .style(ButtonPart::Root, |style| style.square(HEADING_BUTTON))
     };
-    let mut filter = button("list-filter", "Filter chats", "filter").disabled(shown.shows == Shows::NoProjects);
+    let mut filter = button("list-filter", "sidebar.filter_chats", "filter").disabled(shown.shows == Shows::NoProjects);
     if is_archive || shown.filter.is_open() {
       filter = filter.style(ButtonPart::Root, |style| style.foreground(Shade::Text));
     }
@@ -182,10 +184,15 @@ impl Drawn {
       (button.x - BEFORE_FILTER, button.y + button.height)
     });
     let on_press = shown.on_press.clone();
-    let add = button("plus", "Add project", "add")
+    let add = button("plus", "common.add_project", "add")
       .loading(shown.is_adding)
       .on_click(move |_| on_press(Pressed::AddProject));
-    heading(if is_archive { "Archived chats" } else { "Projects" })
+    let says = if is_archive {
+      "sidebar.archived_chats"
+    } else {
+      "sidebar.projects"
+    };
+    heading(&words.t(says))
       .child(Row::new().ref_element(self.filter.clone()).child(filter.mount(ctx)))
       .child(add.mount(ctx))
   }
@@ -217,11 +224,11 @@ pub(crate) fn way_back(link: Entry) -> Column {
   Column::new().width(ALL).foreground(Shade::Soft).child(link)
 }
 
-pub(crate) fn scrolls(area: ScrollArea) -> Column {
+pub(crate) fn scrolls(ctx: &Ctx, area: ScrollArea) -> Column {
   // Further in it would touch the last letters of the rows, which end at the edge.
   let bar = ScrollBarStyle {
     edge_inset: Some(0.0),
-    ..current_theme().scrollbar().clone()
+    ..ctx.theme().scrollbar().clone()
   };
   Column::new().width(ALL).flex(1.0).min_height(0.0).child(
     area

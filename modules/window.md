@@ -8,7 +8,7 @@ is merged before the next wave begins; only waves 2 and 3 are one run.
 
 | Wave | Tasks | Begins when |
 |---|---|---|
-| 1 | 1 to 9, 33 to 51, 53 and 54: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7, 36 to 50 and 53 all of 1 to 7, 51 also 38 to 50, and 54 also 50 |
+| 1 | 1 to 9, 33 to 51 and 53 to 55: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7, 36 to 50 and 53 all of 1 to 7, 51 also 38 to 50, and 54 and 55 also 50 |
 | 2 | 10 to 19 and 21: the chat with its sidebar, and the pane for changes | wave 1 is merged; the user said yes to the drawings on 2026-12-23, and they are in this branch |
 | 3 | 20, 22 to 28 and 52: details, the other panes, settings, closing, the words of the app | there is room beside wave 2, for it needs nothing of that but empty places that are there; 52 needs 13, 14, 17 to 19 and 50, and the first commit of 51 |
 | 4 | 29 to 31: the whole | wave 3 is merged |
@@ -312,24 +312,24 @@ how they are used in `examples/` and `tests/`.
 | 7 | 1 | The parts of a chat | parts | merged |
 | 8 | 1 | What the runner does not say yet | folders | merged |
 | 9 | 1 | Agents to practise with | practice | merged |
-| 10 | 2 | The frame of the window | frame | planned |
-| 11 | 2 | Projects and their chats | sidebar | planned |
-| 12 | 2 | Search, and the menu of a chat | search | planned |
+| 10 | 2 | The frame of the window | frame | merged |
+| 11 | 2 | Projects and their chats | sidebar | merged |
+| 12 | 2 | Search, and the menu of a chat | search | merged |
 | 13 | 2 | What is said and done | transcript | merged |
 | 14 | 2 | Plans, answers, and how a turn ends | ends | merged |
-| 15 | 2 | Writing a message | message-box | planned |
-| 16 | 2 | Choosing who answers | agent-menu | planned |
+| 15 | 2 | Writing a message | message-box | merged |
+| 16 | 2 | Choosing who answers | agent-menu | merged |
 | 17 | 2 | Project, mode and servers under the message box | under-box | merged |
 | 18 | 2 | Approvals | approvals | merged |
 | 19 | 2 | Questions of an agent | questions | merged |
-| 20 | 3 | The details beside a chat | details | planned |
-| 21 | 2 | Panes, changes and files | panes | planned |
-| 22 | 3 | Helpers and background tasks | helpers | planned |
-| 23 | 3 | Settings: general and projects | settings | planned |
-| 24 | 3 | Settings: agents and their accounts | agents | planned |
-| 25 | 3 | Adding accounts and APIs | accounts | planned |
-| 26 | 3 | Settings: MCP servers | servers | planned |
-| 27 | 3 | Adding and changing a server | server-form | planned |
+| 20 | 3 | The details beside a chat | details | merged |
+| 21 | 2 | Panes, changes and files | panes | merged |
+| 22 | 3 | Helpers and background tasks | helpers | merged |
+| 23 | 3 | Settings: general and projects | settings | merged |
+| 24 | 3 | Settings: agents and their accounts | agents | merged |
+| 25 | 3 | Adding accounts and APIs | accounts | merged |
+| 26 | 3 | Settings: MCP servers | servers | merged |
+| 27 | 3 | Adding and changing a server | server-form | merged |
 | 28 | 3 | Without a runner, and closing | closing | merged |
 | 29 | 4 | Put together, and tried with a real runner | whole | planned |
 | 30 | 4 | The chat as it is drawn | drawn-chat | planned |
@@ -353,10 +353,12 @@ how they are used in `examples/` and `tests/`.
 | 48 | 1 | What a link says under the pointer | link-hint | merged |
 | 49 | 1 | Words from i18n | i18n | merged |
 | 50 | 1 | What the runner tells, as data | told | merged |
-| 51 | 1 | The words of the components | words-ui | planned |
+| 51 | 1 | The words of the components | words-ui | merged |
 | 52 | 3 | The words of the app | words-app | planned |
-| 53 | 1 | Small faults, once more | left-faults | planned |
-| 54 | 1 | Saved before the runner goes | saved-end | planned |
+| 53 | 1 | Small faults, once more | left-faults | merged |
+| 54 | 1 | Saved before the runner goes | saved-end | merged |
+| 55 | 1 | Tests that do not mind a busy computer | steady-tests | merged |
+| 56 | 4 | What the reviews have left | last-faults | planned |
 
 ### 1. The connection to the runner
 
@@ -1066,6 +1068,10 @@ how they are used in `examples/` and `tests/`.
     refused reads as in Add Server Refused, and what fits no field stands at the address or the command in the runner's words.
   - A server that wants a sign-in is added, and the browser opens (`sign_in(..)`).
   - A changed server that does not connect stays changed. The dialog says so, and its row what is wrong.
+  - Once a `ChangeServer` was accepted, `known.cancel(&SignInTo::Server(..))` is called with the name the server had before, as `settings/servers/remove.rs` does after `RemoveServer`, and before a
+    new sign-in begins. `known` keeps why the last one failed by the name of the server, and the runner ends one that is under way when the server is changed. So the opened row would still ask for
+    what the person has just done, or say "The sign-in was cancelled.", and the next server that gets the old name would say it as well. A test: a sign-in fails, the server is changed, and the opened
+    row no longer says why.
   - What is missing or cannot be right is said at its field before anything is sent.
   - A locked value that was typed stays in its field, hidden, until the dialog is closed or the server is connected. It is never shown, is in no picture, log or signal that outlives the dialog, and is
     not offered to the clipboard.
@@ -1631,6 +1637,51 @@ how they are used in `examples/` and `tests/`.
     said nothing.
 - **Not here.** What is said and how it looks.
 
+
+### 55. Tests that do not mind a busy computer
+
+- **Goal.** A whole test fails only because of what it tests, also while all cores compute.
+- **Files.** The tests in `crates/core/src/store.rs`; `crates/core/src/agent/claude_code/sign_in.rs`; `crates/core/src/tools/read_file/pdf.rs` and `pdf/`; the tests beside them. At the same time task
+  54 changes `conversation/`, `work/room.rs` and `scripts/dev.py`.
+- **Given.** Each of these three tests has failed once on 2026-12-24 while others built, and passes alone. `store_is_never_locked_for_ten_chats_at_once`: nothing waits until the other program holds
+  its first lock and each reader has read once, so all ten chats can be done before. `claude_code_says_which_version_it_is`: `GRACE` gives `claude --version` one second more than the answer about the
+  account. `read_survives_a_pdf_that_ends_its_reader`: the 30 s of `LONGEST` also count the start of the program that reads.
+- **Done when.**
+  - Each of the three passes a hundred times while all cores compute, together with the tests beside it.
+  - What a person sees stays as it is: an account does not wait long for a version that never comes, a PDF that never ends is given up after as much reading as today, and a reader that does not even
+    start is given up as well.
+  - The other tests of the core are read for the same mistake, a number of seconds within which something else has to have happened. What is found is mended where it takes a few lines, and named in
+    the report where it does not.
+- **Not here.** What tools and agents do.
+
+
+### 56. What the reviews have left
+
+- **Goal.** What earlier reviews have found behind the screens, and nobody has mended yet, is mended, each with a test that fails without it.
+- **Files.** In `crates/app/src` `known.rs`, `known/`, `chat/message_box/sent.rs`, `chat/attached/`, `chat/models/choice.rs` and `chat/end/again.rs`; in `crates/core/src` `helpers.rs`,
+  `work/limits.rs`, `process.rs` and the program of the runner; `Limit` in `crates/link`; the tests beside them. Task 29 goes through the same files with a real runner as soon as the frame is there;
+  30 and 31 have the look.
+- **Given.** `Stage` in `crates/app/tests/all/support/` plays the runner for the window; what the runner itself does is tried by the tests of `crates/core`.
+- **Done when.**
+  - A chat that was begun when the runner went right after `Ask::Begin` does not stay in the list as an empty one.
+  - A message that waits for a picture notes its page at Enter and not when it goes. New chat in ferry-times, paste a large picture, Enter, open another chat before the picture is read: "Back" leads
+    to the chat that was begun, and not to the next empty new chat.
+  - A waiting message that is taken back, or not sent for another reason, leaves the page as a normal send does (`show_again`): the project of the page is the one of the place, and another one can be
+    chosen.
+  - A picture that is still being read is not lost when ten other chats are opened meanwhile (`known/chats/list.rs`).
+  - A server that another window changes, renames or removes does not keep the reason of its last failed sign-in in this one.
+  - A helper whose task panics ends as failed. Now `Helpers::give` only logs it, and the chat counts as working until everything in it is stopped.
+  - Windows shows no message box of its own when the file of a program is none, as a broken `codex.exe` or browser: the runner would hang until somebody clicks it away.
+    `SetErrorMode(SEM_FAILCRITICALERRORS)` at the start of the runner should prevent it, for all that it starts too. A runner that crashes is not kept for the crash report of Windows, which takes 5 to
+    44 s, and its agents and commands with it (`leave_no_crash_report` in `process.rs`). Both are tried with a program that breaks, and no box ever comes on the screen: the person may sit there.
+  - The runner says which model has met a limit (`ran_as` in `work/limits.rs`), so that Claude Code's "Default" is shown as used up in a new chat and in the settings as well when "Opus" is, and the
+    window no longer finds it out from the ends of the same chat by their time.
+  - These ways have a test: "Add project" under the message box with a folder that the runner refuses (`chat.refused`), and on the first page; a trusted folder that is added on the page of a project
+    (`stage.picks(..)`); an account that is being tried while the whole window closes; a model that is chosen by presses in the menu of an account on the page Agents, and that its row shows it at
+    once.
+  - Two tests no longer fail now and then: `server_form_takes_news_that_come_after_the_reply`, whose `is_open` asserts inside `until` that the open dialogs and what is drawn are the same, and
+    `conversation_keeps_the_order_in_which_a_tool_was_sent_what_it_was`, which changes an entry in the database before it is saved. Others with the same two mistakes are looked for.
+- **Not here.** What only looks wrong (30, 31), and what a real runner shows (29).
 
 ## Left out
 

@@ -50,6 +50,7 @@ struct PlacesInner {
   now: Signal<Place>,
   leads: Signal<Leads>,
   trail: Truth<Trail, (Place, Leads)>,
+  asks: Signal<u64>,
   message_box: Signal<u64>,
   renaming: Signal<Option<Renaming>>,
   in_front: Signal<bool>,
@@ -88,6 +89,7 @@ impl Places {
       now,
       leads,
       trail: Truth::new(trail, |trail| (trail.now.clone(), trail.leads()), show),
+      asks: Signal::new(0),
       message_box: Signal::new(1),
       renaming: Signal::new(None),
       in_front: Signal::new(true),
@@ -100,6 +102,11 @@ impl Places {
 
   pub fn leads(&self) -> &Signal<Leads> {
     &self.0.leads
+  }
+
+  /// Another number after every `go`, also after one to where one is already, of which `now` says nothing.
+  pub fn asks(&self) -> &Signal<u64> {
+    &self.0.asks
   }
 
   /// The box takes the focus when it sees another number than the last one it knew, also one from before it was there.
@@ -122,6 +129,7 @@ impl Places {
   pub fn go(&self, to: Place) {
     let writes = !matches!(to, Place::Settings(_));
     self.0.trail.change(|trail| trail.go(to));
+    self.0.asks.update(|asks| *asks += 1);
     if writes {
       self.to_message_box();
     }
@@ -278,10 +286,12 @@ struct SideInner {
   sidebar: Signal<bool>,
   details: Signal<bool>,
   panes: Signal<Arc<[OpenPane]>>,
+  asks: Signal<u64>,
   pinned: Signal<Arc<[OpenPane]>>,
   large: Signal<bool>,
   stand: Truth<Stand, OnScreen>,
   shown: Signal<Option<Proposal>>,
+  proposed: Truth<Proposed, Option<Proposal>>,
   room: Signal<Room>,
   lines: ElementRef,
 }
@@ -292,6 +302,12 @@ struct Stand {
   proposed: Option<u64>,
   is_large: bool,
   of_chats: HashMap<u64, Vec<OpenPane>>,
+}
+
+#[derive(Default)]
+struct Proposed {
+  by: u64,
+  shown: Option<Proposal>,
 }
 
 struct OnScreen {
@@ -317,14 +333,21 @@ impl Default for Side {
         set(&large, on_screen.is_large);
       }
     };
+    let shown = Signal::new(None);
+    let show_proposed = {
+      let shown = shown.clone();
+      move |now| set(&shown, now)
+    };
     Self(Arc::new(SideInner {
       sidebar: Signal::new(true),
       details: Signal::new(true),
       panes,
+      asks: Signal::new(0),
       pinned,
       large,
       stand: Truth::new(Stand::default(), Stand::says, show),
-      shown: Signal::new(None),
+      shown,
+      proposed: Truth::new(Proposed::default(), |proposed| proposed.shown, show_proposed),
       room: Signal::new(Room::default()),
       lines: ElementRef::new(),
     }))
@@ -362,12 +385,26 @@ impl Side {
     &self.0.shown
   }
 
+  pub fn proposes(&self) -> Proposing {
+    let number = self.0.proposed.change(Proposed::next);
+    Proposing {
+      side: self.clone(),
+      number,
+    }
+  }
+
   pub fn room(&self) -> &Signal<Room> {
     &self.0.room
   }
 
   pub fn open(&self, pane: Pane) {
     self.0.stand.change(|stand| stand.open(pane));
+    self.0.asks.update(|asks| *asks += 1);
+  }
+
+  /// Another number after every `open`, also after one of what is open already, of which `panes` says nothing.
+  pub fn asks(&self) -> &Signal<u64> {
+    &self.0.asks
   }
 
   pub fn close(&self, pane: &Pane) {
@@ -417,6 +454,41 @@ impl Side {
     self.0.stand.change(|stand| {
       stand.own = panes;
       stand.proposed = None;
+    });
+  }
+}
+
+impl Proposed {
+  fn next(&mut self) -> u64 {
+    self.by += 1;
+    self.shown = None;
+    self.by
+  }
+}
+
+/// Of the panes for proposed changes only the last one is heard. While one goes, another thread can still be about to say what
+/// it shows.
+pub struct Proposing {
+  side: Side,
+  number: u64,
+}
+
+impl Proposing {
+  pub fn shows(&self, now: Option<Proposal>) {
+    self.if_heard(|proposed| proposed.shown = now);
+  }
+
+  pub fn ends(&self) {
+    self.if_heard(|proposed| {
+      proposed.next();
+    });
+  }
+
+  fn if_heard(&self, change: impl FnOnce(&mut Proposed)) {
+    self.side.0.proposed.change(|proposed| {
+      if proposed.by == self.number {
+        change(proposed);
+      }
     });
   }
 }

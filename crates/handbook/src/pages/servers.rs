@@ -5,6 +5,7 @@ use lurq::app::ctx::Ctx;
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_ui::accounts::Said;
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::servers::{Press, ServerDetails, ServerRow, built_in_tools, card};
 use simpleharness_ui::theme::Shade;
 
@@ -52,13 +53,14 @@ const LONG: &str = "The database with the timetables of all harbours, their holi
                     whoever has to be called then, which only the harbour office may change and everybody else may \
                     read as often as they like";
 
-fn draw(_: &mut Ctx) -> Element {
+fn draw(ctx: &mut Ctx) -> Element {
+  let words = Words::of(ctx);
   all([
     rows(),
     component("servers::card")
       .within(COLUMN, "Four servers", Element::component::<Four>(()))
-      .within(COLUMN, "None yet", card([])),
-    component("servers::built_in_tools").within(COLUMN, "By when they ask", built_in_tools()),
+      .within(COLUMN, "None yet", card::<ServerRow>(&words, [])),
+    component("servers::built_in_tools").within(COLUMN, "By when they ask", built_in_tools(&words)),
   ])
 }
 
@@ -304,7 +306,11 @@ impl Component for Four {
     }
   }
 
-  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
-    card(self.servers.iter().map(Kept::row))
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let servers = self.servers.iter().map(|server| {
+      let server = server.row();
+      (server.id.clone(), server)
+    });
+    card(&Words::of(ctx), servers)
   }
 }

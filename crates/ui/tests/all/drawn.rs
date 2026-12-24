@@ -11,6 +11,7 @@ use simpleharness_link::settings::Theme;
 use simpleharness_ui::code::Stands;
 use simpleharness_ui::controls::{Rename, field, icon_button, input, menu_button, quiet};
 use simpleharness_ui::dialog::{choice, says};
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::notice::failed;
 use simpleharness_ui::output::{Output, Printed};
 use simpleharness_ui::page::{setting, settings};
@@ -151,7 +152,7 @@ fn drawn_every_line_of_text_is_whole_pixels_high() {
 
 #[test]
 fn drawn_what_holds_a_text_is_as_high_as_drawn() {
-  let mut screen = page(|_| {
+  let mut screen = page(|ctx| {
     let text = Signal::new("https://a.example".to_owned());
     let answer = |said: &str| Answer {
       question: "Which cases should the tests cover?".to_owned(),
@@ -166,7 +167,10 @@ fn drawn_what_holds_a_text_is_as_high_as_drawn() {
         .id("notice")
         .child(failed("DeepSeek does not accept the key.", again))
         .into(),
-      Column::new().id("answers").child(answers(&answered)).into(),
+      Column::new()
+        .id("answers")
+        .child(answers(&Words::of(ctx), &answered))
+        .into(),
     ]
   });
   for (id, drawn) in [("button", 32.0), ("field", 36.0), ("notice", 44.0), ("answers", 186.0)] {

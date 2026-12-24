@@ -1,1 +1,14 @@
-{}
+{
+  "answer": "Answer",
+  "before": "The question before",
+  "choose_all": "Choose all that fit.",
+  "close": "Close without an answer",
+  "next": "The next question",
+  "next_one": "Next",
+  "not_answered": "Not answered",
+  "or_own_words": "Or in your own words",
+  "own_words": "Your answer",
+  "place": "{{at}} of {{of}}",
+  "skip": "Skip",
+  "whole": "The question and its answers"
+}

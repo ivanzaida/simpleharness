@@ -9,7 +9,7 @@ use lurq::components::Column;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::clock::Clock;
-use simpleharness_ui::pane::{File, Heading, Helper, Item, List, Pin, Task, pane};
+use simpleharness_ui::pane::{File, Heading, Helper, Item, List, Pin, Task, halves, nothing, pane};
 use simpleharness_ui::step::State;
 use simpleharness_ui::theme::{Shade, Space};
 
@@ -29,7 +29,7 @@ const MINUTE: u64 = 60 * SECOND;
 
 fn draw(ctx: &mut Ctx) -> Element {
   let now = Clock::of(ctx).now();
-  all([panes(), headings(), lists(now)])
+  all([panes(), headings(), lists(now), halved(), in_place_of_a_file()])
 }
 
 fn panes() -> Shown {
@@ -140,6 +140,11 @@ fn lists(now: u64) -> Shown {
   let took = |seconds: u64| State::Done {
     after: Some(seconds * SECOND),
   };
+  let two = vec![
+    helper(1, "tests", "DeepSeek", runs(48)),
+    helper(7, "arrivals", "Codex", runs(12)),
+  ];
+  let refused = Arc::from([(1, Arc::from("The background program has not answered in time"))]);
   let helpers = vec![
     helper(1, "tests", "DeepSeek", runs(48)),
     helper(2, "review", "Codex", runs(125)),
@@ -176,6 +181,16 @@ fn lists(now: u64) -> Shown {
       high(300.0, list("later", "Changed files", files(), 11)),
     )
     .within(PANE, "Helpers", list("a-helper", "Helpers", helpers, 0))
+    .within(
+      PANE,
+      "One was not stopped",
+      list("refused", "Helpers", two.clone(), 0).stops(true, refused),
+    )
+    .within(
+      PANE,
+      "Nothing can be stopped while the background program is away",
+      list("away", "Helpers", two, 0).stops(false, Arc::default()),
+    )
     .within(PANE, "Commands", list("a-task", "Commands", tasks, 0))
     .within(
       PANE,
@@ -187,6 +202,29 @@ fn lists(now: u64) -> Shown {
       "With little room",
       list("narrow", "Changed files", with_strange_names(), 0),
     )
+}
+
+fn halved() -> Shown {
+  let list = list("halved", "Changed files", with_strange_names(), 0);
+  let below = nothing("ferries.csv is as it was again");
+  component("pane::halves").on(Shade::Panel).within(
+    PANE,
+    "A list, and below it what is chosen there",
+    high(300.0, halves(list, Some(below))),
+  )
+}
+
+fn in_place_of_a_file() -> Shown {
+  let long = "departures_and_arrivals_of_all_harbours_between_the_northern_islands_and_the_mainland.sqlite";
+  let long = format!("{long} can’t be shown as text or as a picture. It is 4.2 MB large.");
+  component("pane::nothing")
+    .on(Shade::Panel)
+    .within(
+      PANE,
+      "In place of a file",
+      high(160.0, nothing("csv.rs is as it was again")),
+    )
+    .within(NARROW, "A long name with little room", high(160.0, nothing(&long)))
 }
 
 fn high(height: f32, shows: impl Into<Element>) -> Column {

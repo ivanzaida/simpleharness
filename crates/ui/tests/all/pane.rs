@@ -2,11 +2,14 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use lurq::app::events::MouseButton;
 use lurq::components::{Column, Row};
 use lurq::core::Signal;
 use simpleharness_link::changes::{How, Lines};
 use simpleharness_ui::code::{self, Stands};
-use simpleharness_ui::pane::{File, Heading, Helper, Item, List, Picked, Pin, Press, Task, pane};
+use simpleharness_ui::pane::{
+  File, Heading, Helper, Item, List, Pane, Picked, Pin, Press, Task, halves, nothing, pane,
+};
 use simpleharness_ui::screen::now;
 use simpleharness_ui::step::State;
 
@@ -279,6 +282,147 @@ fn pane_list_is_busy_while_one_is_stopped() {
   assert_eq!((before.x, before.width), (busy.x, busy.width), "nothing moves");
   screen.click("stop-row-7");
   assert_eq!(take(&taken), [], "neither the button nor its row");
+}
+
+#[test]
+fn pane_list_keeps_the_focus_when_stop_goes() {
+  let (taken, on_press) = keeps::<Picked<u32>>();
+  let runs = State::Running { since: now() };
+  let shown = Signal::new((runs, true));
+  let mut screen = {
+    let shown = shown.clone();
+    Screen::of((WIDE, 200), move |_| {
+      let (state, can_be_stopped) = shown.get();
+      let helpers = List {
+        on_press: on_press.clone(),
+        ..list([helper(1, state)], None)
+      };
+      helpers.stops(can_be_stopped, Arc::default())
+    })
+  };
+  let comes = |screen: &mut Screen, now: (State, bool)| {
+    shown.set((runs, true));
+    screen.settle();
+    while screen.focus().as_deref() != Some("stop-row-1") {
+      screen.key("Tab");
+    }
+    shown.set(now);
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("row-1"), "{now:?}");
+    screen.key("Enter");
+    assert_eq!(take(&taken), [Picked::Chosen(1)], "{now:?}");
+  };
+  comes(&mut screen, (runs, false));
+  screen.key("Tab");
+  assert_ne!(screen.focus().as_deref(), Some("stop-row-1"));
+  screen.picture("pane-cannot-stop-now");
+  screen.click("stop-row-1");
+  assert_eq!(take(&taken), [], "neither the button nor its row");
+  comes(&mut screen, (State::Stopped { after: None }, true));
+  assert!(!screen.is_there("stop-row-1"));
+}
+
+#[test]
+fn pane_list_moves_no_row_while_somebody_is_in_it() {
+  let (taken, on_press) = keeps::<Picked<u32>>();
+  let runs = State::Running { since: now() };
+  let over = State::Stopped { after: None };
+  let shown = Signal::new(Vec::new());
+  let mut screen = {
+    let shown = shown.clone();
+    in_a_pane(600, move || {
+      let helpers = shown.get().into_iter().map(|(number, state)| helper(number, state));
+      List {
+        on_press: on_press.clone(),
+        ..list(helpers.collect::<Vec<_>>(), None)
+      }
+    })
+  };
+  let shows = |screen: &mut Screen, now: &[(u32, State)]| {
+    shown.set(now.to_vec());
+    screen.settle();
+  };
+  let stop = |screen: &mut Screen| screen.bounds("stop-row-1").center();
+  let presses = |screen: &mut Screen, (x, y)| screen.click_at(x, y, MouseButton::Left, 1);
+
+  shows(&mut screen, &[(1, runs), (2, runs)]);
+  let at = stop(&mut screen);
+  presses(&mut screen, at);
+  shows(&mut screen, &[(2, runs), (3, runs), (1, over)]);
+  assert_eq!(
+    screen.ids("row-"),
+    ["row-1", "row-2", "row-3"],
+    "what is new comes last"
+  );
+  presses(&mut screen, at);
+  assert_eq!(
+    take(&taken),
+    [Picked::Stop(1), Picked::Chosen(1)],
+    "and not the other one"
+  );
+  shows(&mut screen, &[(3, runs), (1, over)]);
+  assert_eq!(screen.ids("row-"), ["row-1", "row-3"]);
+  screen.hover("close-changes");
+  assert_eq!(screen.ids("row-"), ["row-3", "row-1"]);
+  screen.hover("row-1");
+  assert_eq!(screen.ids("row-"), ["row-3", "row-1"]);
+}
+
+#[test]
+fn pane_list_keeps_the_row_with_the_focus() {
+  let begun = now();
+  let runs = State::Running { since: begun };
+  for over in [State::Stopped { after: None }, State::Done { after: None }] {
+    let state = Signal::new(runs);
+    let mut screen = {
+      let state = state.clone();
+      in_a_pane(600, move || {
+        let state = state.get();
+        let done = (1..=6).map(|number| helper(number, State::Done { after: None }));
+        let mut helpers: Vec<_> = done.chain([helper(7, state)]).collect();
+        helpers.sort_by_key(|helper| helper.state != runs);
+        list(helpers, Some(2))
+      })
+    };
+    while screen.focus().as_deref() != Some("stop-row-7") {
+      screen.key("Tab");
+    }
+    state.set(over);
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("row-7"), "{over:?}");
+    assert_eq!(screen.ids("row-")[0], "row-7");
+    while screen.ids("row-")[0] == "row-7" {
+      assert!(screen.focus().is_some(), "{over:?}");
+      screen.key("Tab");
+    }
+    assert_eq!(
+      screen.ids("row-"),
+      ["row-1", "row-2", "row-3", "row-4", "row-5", "row-6"],
+      "it is sorted once the focus is somewhere else"
+    );
+  }
+}
+
+#[test]
+fn pane_list_says_below_a_row_why_it_was_not_stopped() {
+  let why = "The background program is gone, and \u{202e}nothing\u{202c} could be sent to it before it began again";
+  let mut screen = Screen::of((280, 400), move |_| {
+    let runs = State::Running { since: now() };
+    let helpers = list([helper(1, runs), helper(2, runs)], None);
+    let shown = helpers.stops(true, [(1, why.into())].into());
+    Column::new().id("list").child(shown).into()
+  });
+  assert!(says(&screen, "list").contains("The background program is gone"));
+  assert!(!screen.texts().contains('\u{202e}'));
+  let (first, second) = (screen.bounds("row-1"), screen.bounds("row-2"));
+  assert_eq!((first.height, second.height), (36.0, 36.0));
+  assert!(
+    second.y > first.y + 36.0 + 2.0 * 18.0,
+    "it stands between them in several lines"
+  );
+  let out = screen.sticks_out_of("list");
+  assert!(out.is_empty(), "{out:#?}");
+  screen.picture("pane-not-stopped");
 }
 
 #[test]
@@ -619,6 +763,11 @@ fn pane_list_renders_only_what_changed() {
   screen.wait(REST);
   let renders = screen.renders(|screen| screen.wait(Duration::from_secs(1)));
   assert_eq!(renders.values().sum::<usize>(), 1, "one row counts: {renders:?}");
+  let renders = screen.renders(|screen| {
+    screen.hover("row-2");
+    screen.leave();
+  });
+  assert!(!renders.keys().any(|name| name.starts_with("ListView")), "{renders:?}");
   let renders = screen.renders(|_| chosen.set(3));
   let rows: usize = renders
     .iter()
@@ -648,4 +797,51 @@ fn pane_list_follows_a_command_by_the_minute() {
   rendered(&renders, &[]);
   screen.wait(Duration::from_secs(10));
   assert_eq!(says(&screen, "row-1"), "cargo run -- serve · Codex 4 min Stop");
+}
+
+#[test]
+fn pane_looks_the_same_if_a_component_brings_its_list() {
+  fn looks(draws: impl Fn(List<File>, Row) -> Pane + Send + Sync + 'static, ids: &[&str]) -> Vec<(f32, f32, f32, f32)> {
+    let items = files(14);
+    let mut screen = Screen::of((WIDE, 600), move |_| {
+      let below = Row::new().id("below").height(4000.0);
+      draws(list(items.clone(), Some("src/file1.rs".into())), below).into()
+    });
+    screen.click("more-row");
+    screen.settle();
+    let mut painted: Vec<_> = screen
+      .painted()
+      .iter()
+      .map(|quad| (quad.x, quad.y, quad.width, quad.height))
+      .collect();
+    painted.extend(ids.iter().map(|id| {
+      let bounds = screen.bounds(id);
+      (bounds.x, bounds.y, bounds.width, bounds.height)
+    }));
+    painted
+  }
+  let top = || pane(heading(Arc::new(|_| {})));
+  let ids = ["close-changes", "row-src/file1.rs", "more-row", "below"];
+  assert_eq!(
+    looks(move |list, below| top().holds(halves(list, Some(below.into()))), &ids),
+    looks(move |list, below| top().list(list).below(below), &ids)
+  );
+  assert_eq!(
+    looks(move |list, _| top().holds(halves(list, None)), &ids[..3]),
+    looks(move |list, _| top().list(list), &ids[..3])
+  );
+}
+
+#[test]
+fn pane_says_what_is_there_in_place_of_a_file() {
+  let name = "departures_and_arrivals_".repeat(10);
+  let mut screen = Screen::of((300, 400), move |_| {
+    let says = nothing(&format!("{name}.sqlite is as it was again"));
+    pane(heading(Arc::new(|_| {})))
+      .below(Column::new().id("says").child(says))
+      .into()
+  });
+  assert!(screen.shows("as it was again"));
+  let out = screen.sticks_out_of("says");
+  assert!(out.is_empty(), "{out:#?}");
 }

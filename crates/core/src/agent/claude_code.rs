@@ -46,6 +46,7 @@ pub struct ClaudeCode {
   endpoint: Option<Endpoint>,
   path: Option<OsString>,
   browser: Browser,
+  version_wait: Duration,
 }
 
 impl ClaudeCode {
@@ -58,6 +59,7 @@ impl ClaudeCode {
       endpoint: None,
       path: None,
       browser: Browser::nowhere(),
+      version_wait: sign_in::VERSION_WAIT,
     }
   }
 
@@ -78,6 +80,11 @@ impl ClaudeCode {
 
   pub fn with_browser(mut self, browser: Browser) -> Self {
     self.browser = browser;
+    self
+  }
+
+  pub fn with_version_wait(mut self, wait: Duration) -> Self {
+    self.version_wait = wait;
     self
   }
 
@@ -509,9 +516,9 @@ impl Transcript {
       .unwrap_or_default();
     if !models.is_empty() {
       steps.push(Step::Usage(Usage {
-        input: models.values().map(ModelUsage::input).sum(),
-        cached_input: models.values().map(|model| model.cache_read_input_tokens).sum(),
-        output: models.values().map(|model| model.output_tokens).sum(),
+        input: added(models.values().map(ModelUsage::input)),
+        cached_input: added(models.values().map(|model| model.cache_read_input_tokens)),
+        output: added(models.values().map(|model| model.output_tokens)),
         context_window: self.model.as_ref().and_then(|model| models.get(model)?.context_window),
       }));
     }
@@ -547,8 +554,12 @@ fn tokens(usage: &Value) -> Option<u64> {
     "cache_read_input_tokens",
     "output_tokens",
   ];
-  let sum = kinds.iter().filter_map(|kind| usage[*kind].as_u64()).sum();
+  let sum = added(kinds.iter().filter_map(|kind| usage[*kind].as_u64()));
   (sum > 0).then_some(sum)
+}
+
+fn added(numbers: impl IntoIterator<Item = u64>) -> u64 {
+  numbers.into_iter().fold(0, u64::saturating_add)
 }
 
 fn needed<T: DeserializeOwned>(line: Value) -> Result<T, AgentError> {
@@ -719,6 +730,10 @@ struct ModelUsage {
 
 impl ModelUsage {
   fn input(&self) -> u64 {
-    self.input_tokens + self.cache_read_input_tokens + self.cache_creation_input_tokens
+    added([
+      self.input_tokens,
+      self.cache_read_input_tokens,
+      self.cache_creation_input_tokens,
+    ])
   }
 }

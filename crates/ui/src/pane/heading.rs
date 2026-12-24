@@ -10,6 +10,7 @@ use simpleharness_link::changes::Lines;
 
 use super::{ALL, in_one_line};
 use crate::controls::{ON, icon_button};
+use crate::i18n::Words;
 use crate::rows::{changed, cut};
 use crate::theme::{Shade, Space, Type, height};
 
@@ -65,7 +66,7 @@ impl Component for HeadingView {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let heading = ctx.props::<Heading>().clone();
     let note = heading.note.as_deref().filter(|note| !note.is_empty());
-    let words = Row::new()
+    let title = Row::new()
       .flex_full(1.0, 1.0, None)
       .min_width(0.0)
       .spacing(Space::Sm)
@@ -75,6 +76,7 @@ impl Component for HeadingView {
     let lines = heading
       .lines
       .map(|lines| Row::new().flex_shrink(0.0).child(changed(lines)));
+    let words = Words::of(ctx);
     let mut button = |press: Press, symbol, label, is_on: bool, is_off: bool| {
       let does = match press {
         Press::Pin => "pin",
@@ -82,7 +84,7 @@ impl Component for HeadingView {
         Press::Close => "close",
       };
       let on_press = heading.on_press.clone();
-      icon_button(symbol, label)
+      icon_button(symbol, &words.t(label))
         .size(ButtonSize::Xs)
         .state(ON, is_on)
         .disabled(is_off)
@@ -91,12 +93,12 @@ impl Component for HeadingView {
         .mount(ctx)
     };
     let pin = match heading.pin {
-      Pin::On => "No longer keep open",
-      Pin::Off | Pin::NotNow => "Keep open",
+      Pin::On => "pane.unpin",
+      Pin::Off | Pin::NotNow => "pane.pin",
     };
     let (sized, size) = match heading.is_large {
-      true => ("minimize-2", "Make smaller"),
-      false => ("maximize-2", "Make larger"),
+      true => ("minimize-2", "pane.smaller"),
+      false => ("maximize-2", "pane.larger"),
     };
     let buttons = [
       button(
@@ -107,7 +109,7 @@ impl Component for HeadingView {
         heading.pin == Pin::NotNow,
       ),
       button(Press::Enlarge, sized, size, false, false),
-      button(Press::Close, "x", "Close", false, false),
+      button(Press::Close, "x", "common.close", false, false),
     ];
     Row::new()
       .width(ALL)
@@ -117,7 +119,7 @@ impl Component for HeadingView {
       .padding_left(Space::Lg)
       .padding_right(Space::Sm)
       .foreground(Shade::Text)
-      .child(words)
+      .child(title)
       .with_children(lines)
       .child(
         Row::new()
