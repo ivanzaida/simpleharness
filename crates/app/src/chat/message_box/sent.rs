@@ -1,11 +1,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use lurq::core::Signal;
 use simpleharness_link::chat::Now;
 use simpleharness_link::turn::FailureKind;
 use simpleharness_ui::signals::{set, until};
 
+use crate::chat::attached::queue::{Message, Queue, change};
 use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::story::Key;
@@ -22,15 +22,31 @@ impl RefusedPicture {
   }
 }
 
-/// The runner answers as soon as the message is saved, and says only after that in the list that an agent works.
-#[derive(Clone, Default, PartialEq)]
-struct Begins(bool);
-
 pub fn send(desk: &Desk, chat: &OpenChat) {
+  let queue = Queue::of(chat);
+  if queue.with_untracked(Queue::message) != Message::Written {
+    return;
+  }
+  chat.own::<RefusedPicture>(Key::Entry(0)).set(RefusedPicture::default());
+  set(&chat.refused, None);
+  // Also while it only waits, for the project of a new chat may not change any more. It comes first: after `sends` the thread that
+  // reads the last picture can let the message go.
+  chat.sending.set(true);
+  if change(&queue, Queue::sends) {
+    goes(desk, chat);
+  }
+}
+
+pub fn goes(desk: &Desk, chat: &OpenChat) {
+  let queue = Queue::of(chat);
   let pictures = chat.draft.pictures.get_untracked();
-  let (begins, refused) = (begins(chat), chat.own::<RefusedPicture>(Key::Entry(0)));
-  refused.set(RefusedPicture::default());
-  set(&begins, Begins(true));
+  let is_empty = pictures.is_empty() && chat.draft.text.with_untracked(|text| text.trim().is_empty());
+  // What it has waited for can have been no picture, and its account can have gone meanwhile.
+  if is_empty || chat.goes_with().is_none() {
+    change(&queue, |queue| queue.becomes(Message::Written));
+    chat.sending.set(false);
+    return;
+  }
   chat.send();
   let (chat, clock) = (chat.clone(), desk.clock.clone());
   desk.runtime().spawn(async move {
@@ -39,11 +55,11 @@ pub fn send(desk: &Desk, chat: &OpenChat) {
       .refused
       .with_untracked(|refusal| Some(refusal.as_ref()?.kind.clone()));
     if let Some(FailureKind::Picture(at)) = kind {
-      refused.set(RefusedPicture(
-        pictures.get(at).map(|picture| picture.image.bytes.clone()),
-      ));
+      let refused = pictures.get(at).map(|picture| picture.image.bytes.clone());
+      chat.own(Key::Entry(0)).set(RefusedPicture(refused));
     }
     if is_taken(&chat) {
+      change(&queue, |queue| queue.becomes(Message::Taken));
       let works = until(&chat.listed, |listed| {
         listed.as_ref().is_some_and(|listed| listed.chat.now != Now::Idle)
       });
@@ -52,16 +68,16 @@ pub fn send(desk: &Desk, chat: &OpenChat) {
         () = clock.after(AT_MOST) => {}
       }
     }
-    set(&begins, Begins(false));
+    change(&queue, |queue| queue.becomes(Message::Written));
   });
 }
 
-pub fn begins_to_work(chat: &OpenChat) -> bool {
-  begins(chat).get().0 && is_taken(chat)
-}
-
-fn begins(chat: &OpenChat) -> Signal<Begins> {
-  chat.own(Key::Entry(0))
+pub fn stop(chat: &OpenChat) {
+  if change(&Queue::of(chat), Queue::takes_back) {
+    chat.sending.set(false);
+  } else {
+    chat.stop();
+  }
 }
 
 fn is_taken(chat: &OpenChat) -> bool {

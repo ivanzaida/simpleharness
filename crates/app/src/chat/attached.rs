@@ -1,3 +1,5 @@
+pub mod queue;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -9,7 +11,8 @@ use simpleharness_ui::picture as drawn;
 use simpleharness_ui::signals::{set, until};
 use tokio::task::spawn_blocking;
 
-use crate::chat::message_box::sent::RefusedPicture;
+use self::queue::{Queue, change};
+use crate::chat::message_box::sent::{RefusedPicture, goes};
 use crate::desk::Desk;
 use crate::known::{Attached, OpenChat};
 use crate::place::{Dialog, Seen};
@@ -26,53 +29,64 @@ pub struct Attaching {
 
 impl Attaching {
   pub fn chosen(&self) {
-    let choosing = self.desk.outside.pictures(&self.desk.window);
-    self.does(|own| async move {
+    let (choosing, own) = (self.desk.outside.pictures(&self.desk.window), self.clone());
+    // Not as `desk.spawn` does it: a closing window would wait for a dialog that is open, or for a slow drive.
+    self.desk.runtime().spawn(async move {
       let chosen = choosing.await;
-      own
-        .take(chosen.iter().filter_map(|file| Some(file.path()?.to_owned())).collect())
-        .await;
+      own.files(chosen.iter().filter_map(|file| Some(file.path()?.to_owned())).collect());
     });
   }
 
   pub fn files(&self, files: Vec<PathBuf>) {
-    self.does(|own| async move { own.take(files).await });
+    let pictures = files.iter().filter(|file| media_type(file).is_some()).count();
+    self.reads(pictures, apart(move || read(&files)));
   }
 
   pub fn pasted(&self, picture: ClipboardImage) {
-    self.does(|own| async move {
-      match spawn_blocking(move || picture.to_png()).await {
-        Ok(Ok(png)) => own.add(vec![attached("image/png", png, None)]).await,
-        Ok(Err(why)) => tracing::warn!("what was pasted is no picture: {why}"),
-        Err(why) => tracing::error!("a pasted picture broke: {why}"),
+    let read = move || {
+      let png = picture.to_png().unwrap_or_else(|why| {
+        tracing::warn!("what was pasted is no picture: {why}");
+        Vec::new()
+      });
+      Read {
+        pictures: vec![attached("image/png", png, None)],
+        others: Vec::new(),
+      }
+    };
+    self.reads(1, apart(read));
+  }
+
+  pub fn reads(&self, pictures: usize, read: impl Future<Output = Read> + Send + 'static) {
+    let (own, queue) = (self.clone(), Queue::of(&self.chat));
+    let number = change(&queue, |queue| queue.joins(pictures));
+    self.desk.runtime().spawn(async move {
+      let Read { pictures, others } = read.await;
+      until(&queue, move |queue| queue.is_next(number)).await;
+      if !pictures.is_empty() {
+        let draft = &own.chat.draft.pictures;
+        draft.update(|before| *before = before.iter().cloned().chain(pictures).collect());
+      }
+      if !others.is_empty() {
+        set(&own.chat.own(Key::Entry(0)), LeftOut(others.into()));
+      }
+      if change(&queue, Queue::leaves) {
+        goes(&own.desk, &own.chat);
       }
     });
   }
+}
 
-  /// Not as `desk.spawn` does it: a closing window would wait for a dialog that is open.
-  fn does<D: Future<Output = ()> + Send + 'static>(&self, what: impl FnOnce(Self) -> D) {
-    self.desk.runtime().spawn(what(self.clone()));
-  }
+#[derive(Default)]
+pub struct Read {
+  pub pictures: Vec<Attached>,
+  pub others: Vec<String>,
+}
 
-  async fn take(&self, files: Vec<PathBuf>) {
-    let Ok((pictures, others)) = spawn_blocking(move || read(&files)).await else {
-      return;
-    };
-    self.add(pictures).await;
-    if !others.is_empty() {
-      set(&self.chat.own(Key::Entry(0)), LeftOut(others.into()));
-    }
-  }
-
-  async fn add(&self, new: Vec<Attached>) {
-    if new.is_empty() {
-      return;
-    }
-    // Once a message is taken, the draft is emptied, and these did not go with it.
-    until(&self.chat.sending, |is_sending| !is_sending).await;
-    let pictures = &self.chat.draft.pictures;
-    pictures.update(|before| *before = before.iter().cloned().chain(new).collect());
-  }
+async fn apart(read: impl FnOnce() -> Read + Send + 'static) -> Read {
+  spawn_blocking(read).await.unwrap_or_else(|why| {
+    tracing::error!("what was attached cannot be read: {why}");
+    Read::default()
+  })
 }
 
 fn attached(media_type: &str, bytes: Vec<u8>, name: Option<String>) -> Attached {
@@ -83,8 +97,11 @@ fn attached(media_type: &str, bytes: Vec<u8>, name: Option<String>) -> Attached 
   Attached { image, name }
 }
 
-fn read(files: &[PathBuf]) -> (Vec<Attached>, Vec<String>) {
-  let (mut pictures, mut others) = (Vec::new(), Vec::new());
+fn read(files: &[PathBuf]) -> Read {
+  let Read {
+    mut pictures,
+    mut others,
+  } = Read::default();
   for file in files {
     let name = file.file_name().unwrap_or(file.as_os_str());
     let name = name.to_string_lossy().into_owned();
@@ -97,7 +114,7 @@ fn read(files: &[PathBuf]) -> (Vec<Attached>, Vec<String>) {
       None => others.push(name),
     }
   }
-  (pictures, others)
+  Read { pictures, others }
 }
 
 fn media_type(file: &Path) -> Option<&'static str> {
@@ -114,6 +131,7 @@ pub struct Pictures {
   desk: Desk,
   chat: OpenChat,
   shown: Mutex<Shown>,
+  on_awaited: Arc<dyn Fn() + Send + Sync>,
 }
 
 #[derive(Default)]
@@ -135,10 +153,12 @@ impl Pictures {
       desk,
       chat,
       shown: Mutex::default(),
+      on_awaited: Arc::new(|| {}),
     }
   }
 
   pub fn drawn(&self, words: &Words) -> Arc<[drawn::Attached]> {
+    let awaited = Queue::of(&self.chat).with(Queue::awaited);
     let pictures = self.chat.draft.pictures.get();
     let refused = self.chat.own::<RefusedPicture>(Key::Entry(0)).get();
     let Shown { made, now } = &mut *self.shown.lock().unwrap_or_else(PoisonError::into_inner);
@@ -150,26 +170,43 @@ impl Pictures {
       })
     });
     *now = ones.collect();
-    let drawn = pictures.iter().zip(&*now).enumerate().map(|(at, (picture, one))| {
-      let (number, all) = (words.number(at + 1), words.number(pictures.len()));
-      let label = match &picture.name {
+    let label = |at: usize, name: Option<&String>| {
+      let (number, all) = (words.number(at + 1), words.number(pictures.len() + awaited));
+      let label = match name {
         None => words.t_args("message_box.picture", [("number", number), ("all", all)]),
         Some(name) => {
           let places = [("number", number), ("all", all), ("name", name.clone())];
           words.t_args("message_box.named_picture", places)
         }
       };
-      drawn::Attached {
+      label.to_string()
+    };
+    let drawn = pictures
+      .iter()
+      .zip(&*now)
+      .enumerate()
+      .map(|(at, (picture, one))| drawn::Attached {
         id: one.id.clone(),
         image: picture.image.clone(),
-        label: label.to_string(),
+        label: label(at, picture.name.as_ref()),
         is_refused: refused.is(&one.bytes),
         is_being_prepared: false,
         on_open: one.on_open.clone(),
         on_remove: one.on_remove.clone(),
-      }
+      });
+    let awaited = (0..awaited).map(|at| drawn::Attached {
+      id: format!("message-awaited-{at}").into(),
+      image: Image {
+        media_type: String::new(),
+        bytes: Arc::default(),
+      },
+      label: label(pictures.len() + at, None),
+      is_refused: false,
+      is_being_prepared: true,
+      on_open: self.on_awaited.clone(),
+      on_remove: self.on_awaited.clone(),
     });
-    drawn.collect()
+    drawn.chain(awaited).collect()
   }
 
   fn one(&self, number: usize, picture: &Attached) -> One {

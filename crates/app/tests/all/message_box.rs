@@ -7,8 +7,8 @@ use lurq::app::events::{ClipboardContent, ClipboardImage};
 use lurq::layout::quad::Quad;
 use lurq::node::color::Color;
 use serde_json::json;
-use simpleharness::chat::attached::Attaching;
-use simpleharness::known::{Attached, OpenChat};
+use simpleharness::chat::attached::{Attaching, Read};
+use simpleharness::known::{Attached, OpenChat, Opening};
 use simpleharness::place::{Dialog, Page, Pane, Place, Room, Seen};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{ChatId, Message, Question};
@@ -18,10 +18,12 @@ use simpleharness_link::settings::{AgentKind, Theme};
 use simpleharness_link::turn::{Ended, Image};
 use simpleharness_ui::theme::Shade;
 use tempfile::TempDir;
+use tokio::sync::oneshot;
 
 use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{
-  self, CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, Far, OLLAMA, OPENROUTER, PARSER, ROUTES, codex, csv, now,
+  self, CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, Far, OLLAMA, OPENROUTER, PARSER, PHOTO_SORTER, ROUTES, codex, csv,
+  now,
 };
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
@@ -131,6 +133,24 @@ fn files(all: &[(&str, &[u8])]) -> (TempDir, Vec<PathBuf>) {
   });
   let paths = paths.collect();
   (folder, paths)
+}
+
+fn attaching(screen: &Screen<'_>) -> Attaching {
+  Attaching {
+    desk: screen.desk.clone(),
+    chat: shown(screen),
+  }
+}
+
+/// It goes on once what this gives is dropped.
+#[must_use]
+fn reads_slowly(screen: &Screen<'_>, pictures: usize, read: Read) -> oneshot::Sender<()> {
+  let (reads, wait) = oneshot::channel();
+  attaching(screen).reads(pictures, async {
+    let _ = wait.await;
+    read
+  });
+  reads
 }
 
 #[test]
@@ -477,6 +497,178 @@ fn message_box_marks_the_picture_that_was_refused() {
 }
 
 #[test]
+fn message_box_sends_what_was_pasted_right_before_enter() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  let (width, height) = (1600, 900);
+  let noise = (0..width * height * 4).map(|at: u32| (at.wrapping_mul(2_654_435_761) >> 24) as u8);
+  let large = ClipboardImage::from_rgba(width, height, noise.collect::<Vec<_>>()).unwrap();
+  screen.write("What is wrong here?");
+  screen.paste(ClipboardContent::image(large.clone()));
+  screen.paste(ClipboardContent::image(pixels()));
+  screen.key("Enter");
+  screen.awaits_id(STOP);
+  let said = said(&stage);
+  let [(_, message, _)] = &said[..] else {
+    panic!("it was sent {} times", said.len());
+  };
+  assert_eq!(message.text, "What is wrong here?");
+  let sent: Vec<_> = message.images.iter().map(|image| image.bytes.to_vec()).collect();
+  let pasted = [large, pixels()].map(|picture| picture.to_png().unwrap());
+  assert!(sent == pasted, "both, in the order in which they were pasted");
+  screen.settle();
+  assert_eq!(names(&shown(&screen)), []);
+}
+
+#[test]
+fn message_box_waits_with_the_message_for_what_is_still_being_read() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  let [page, printed] = both();
+  has(&shown(&screen), LOST, [page.clone()]);
+  let read = Read {
+    pictures: vec![printed.clone()],
+    others: Vec::new(),
+  };
+  let reads = reads_slowly(&screen, 1, read);
+  screen.paste(ClipboardContent::image(pixels()));
+  screen.settle();
+  let awaited = screen.ids("message-awaited-");
+  assert_eq!(
+    awaited,
+    ["message-awaited-0", "message-awaited-1"],
+    "each waits for the one before it"
+  );
+  assert_eq!(screen.label("message-awaited-0"), "2 of 3");
+  screen.picture("pictures-being-read");
+
+  screen.key("Enter");
+  screen.settle();
+  assert!(screen.shows("Preparing 3 pictures"));
+  screen.write("x");
+  screen.key("Enter");
+  screen.click(TAKE_BACK);
+  screen.settle();
+  assert!(screen.is_there(SEND));
+  assert_eq!(screen.value(TEXT), LOST);
+  assert!(stops(&stage).is_empty(), "the runner knows nothing of it");
+
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(said(&stage), []);
+  drop(reads);
+  screen.awaits_id(STOP);
+  let said = said(&stage);
+  let [(_, message, _)] = &said[..] else {
+    panic!("it was sent {} times", said.len());
+  };
+  assert_eq!(message.text, LOST);
+  let [first, second, third] = &message.images[..] else {
+    panic!("{} pictures were sent", message.images.len());
+  };
+  assert!([first, second] == [&page.image, &printed.image]);
+  assert_eq!(third.bytes.to_vec(), pixels().to_png().unwrap());
+}
+
+#[test]
+fn message_box_gives_back_a_message_in_which_nothing_is_left() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  let read = Read {
+    pictures: Vec::new(),
+    others: vec!["map.png".to_owned()],
+  };
+  let reads = reads_slowly(&screen, 1, read);
+  screen.settle();
+  screen.key("Enter");
+  screen.awaits_id(TAKE_BACK);
+  drop(reads);
+  screen.awaits("map.png was left out.");
+  screen.awaits_id(SEND);
+  assert_eq!(said(&stage), []);
+  screen.write("Then without it.");
+  screen.key("Enter");
+  screen.awaits_id(STOP);
+  assert_eq!(said(&stage).len(), 1);
+}
+
+#[test]
+fn message_box_sends_to_the_project_in_which_enter_was_pressed() {
+  let stage = Stage::drawn();
+  let mut screen = new_chat(&stage);
+  screen.write("Read the winter timetable");
+  let read = Read {
+    pictures: vec![scene::attached()],
+    others: Vec::new(),
+  };
+  let reads = reads_slowly(&screen, 1, read);
+  screen.settle();
+  screen.key("Enter");
+  let project = Some(PHOTO_SORTER.to_owned());
+  screen.desk.places.go(Place::NewChat { project });
+  screen.settle();
+  drop(reads);
+  screen.until("it is sent", |_| !said(&stage).is_empty());
+  let begun = stage.asked(|ask| match ask {
+    Ask::Begin { project, .. } => Some(project.clone()),
+    _ => None,
+  });
+  assert_eq!(begun, [FERRY_TIMES]);
+  assert_eq!(said(&stage)[0].1.images.len(), 1);
+}
+
+fn is_open(ask: &Ask) -> bool {
+  matches!(ask, Ask::Open { .. })
+}
+
+#[test]
+fn message_box_sends_nothing_before_it_is_known_who_answered_last() {
+  let stage = Stage::drawn();
+  let mut screen = new_chat(&stage);
+  let tries = |screen: &mut Screen<'_>| {
+    screen.settle();
+    screen.click(TEXT);
+    screen.key("Enter");
+    screen.click(SEND);
+    screen.settle();
+    said(&stage)
+  };
+  let held = stage.holds(is_open);
+  screen.desk.places.go(Place::Chat(CSV));
+  screen.settle();
+  let chat = shown(&screen);
+  has(&chat, "Go on", []);
+  assert_eq!(chat.opening.get_untracked(), Opening::Reading);
+  assert_eq!(tries(&mut screen), []);
+  held.go();
+  screen.until("the chat is there", |_| chat.opening.get_untracked() == Opening::There);
+  screen.settle();
+  screen.key("Enter");
+  screen.awaits_id(STOP);
+  assert_eq!(
+    said(&stage)[0].2.account,
+    CODEX,
+    "and not the one that the project begins with"
+  );
+
+  stage.forget_asked();
+  stage.refuses(is_open, "The file of this chat is broken.");
+  screen.desk.places.go(Place::Chat(ROUTES));
+  screen.awaits("The file of this chat is broken.");
+  has(&shown(&screen), "Go on", []);
+  assert_eq!(tries(&mut screen), []);
+  shown(&screen).chosen.set(Some(With {
+    account: DEEPSEEK.to_owned(),
+    model: None,
+    effort: None,
+  }));
+  screen.settle();
+  screen.key("Enter");
+  screen.until("it is sent", |_| !said(&stage).is_empty());
+  assert_eq!(said(&stage)[0].2.account, DEEPSEEK, "that is what the person wants");
+}
+
+#[test]
 fn message_box_keeps_the_pictures_that_come_too_late_for_a_message() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage, CSV);
@@ -484,11 +676,7 @@ fn message_box_keeps_the_pictures_that_come_too_late_for_a_message() {
   let held = stage.holds(is_say);
   screen.write("Look");
   screen.key("Enter");
-  let attaching = Attaching {
-    desk: screen.desk.clone(),
-    chat: chat.clone(),
-  };
-  attaching.files(vec![drawn("timetable-printed.jpg")]);
+  attaching(&screen).files(vec![drawn("timetable-printed.jpg")]);
   screen.wait(Duration::from_secs(1));
   assert_eq!(names(&chat), [], "it would be lost with the taken message");
   held.go();
