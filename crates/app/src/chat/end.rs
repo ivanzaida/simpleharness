@@ -19,6 +19,7 @@ use crate::chat::end::again::{IsTried, met, next, other, tries};
 use crate::chat::end::mended::is_mended;
 use crate::desk::Desk;
 use crate::known::{Mend, OpenChat, SignInTo};
+use crate::place::Dialog;
 use crate::story::{End, Key};
 
 #[derive(Clone, PartialEq)]
@@ -31,6 +32,7 @@ pub struct EndLineProps {
 pub struct EndLine {
   desk: Desk,
   mended_by: Ref<MendedBy>,
+  asks_for_key_of: Ref<Option<String>>,
   mend: ElementRef,
   cancel: ElementRef,
   again: ElementRef,
@@ -47,9 +49,20 @@ impl Component for EndLine {
   type Props = EndLineProps;
 
   fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    let (mended_by, asks_for_key_of) = (Ref::new(MendedBy::Nothing), Ref::new(None));
+    ctx.on_effect({
+      let (desk, mended_by, asks) = (desk.clone(), mended_by.clone(), asks_for_key_of.clone());
+      let dialogs = desk.dialogs.all().clone();
+      move || {
+        dialogs.with(|_| ());
+        leads_on_after_a_key(&desk, &asks, mended_by.get());
+      }
+    });
     Self {
-      desk: Desk::of(ctx),
-      mended_by: Ref::new(MendedBy::Nothing),
+      desk,
+      mended_by,
+      asks_for_key_of,
       mend: ElementRef::new(),
       cancel: ElementRef::new(),
       again: ElementRef::new(),
@@ -188,11 +201,16 @@ impl EndLine {
       MendedBy::Nothing => Vec::new(),
       MendedBy::Help(mend) => {
         let (account, control) = (by.account.clone(), format!("{}-{key}", id(mend)));
+        let asks = self.asks_for_key_of.clone();
+        let helps = move || {
+          asks.set(matches!(mend, Mend::ReplaceKey | Mend::AddKey).then(|| account.clone()));
+          desk.help(&account, mend);
+        };
         let help = quiet(&mend.label(words))
           .id(&*control)
           .ref_element(self.mend.clone())
           .disabled(is_away && mend != Mend::Install)
-          .on_click(presses.once(&control, move || desk.help(&account, mend)));
+          .on_click(presses.once(&control, helps));
         vec![help]
       }
       MendedBy::Browser => {
@@ -245,13 +263,28 @@ impl EndLine {
       if was_mending || has_focus(&self.again) {
         self.desk.places.to_message_box();
       }
-    } else if was_mending && has_changed {
+    } else if !leads_on_after_a_key(&self.desk, &self.asks_for_key_of, mended_by) && was_mending && has_changed {
       ctx.focus(match mended_by {
         MendedBy::Nothing => &self.again,
         MendedBy::Help(_) | MendedBy::Browser => &self.mend,
       });
     }
   }
+}
+
+/// Whether the account has its key is heard before its question closes, or after.
+fn leads_on_after_a_key(desk: &Desk, asks_for_key_of: &Ref<Option<String>>, mended_by: MendedBy) -> bool {
+  let is_answered = asks_for_key_of.get().is_some_and(|account| {
+    let asks = Dialog::Key { account };
+    let all = desk.dialogs.all();
+    !all.with_untracked(|all| all.iter().any(|opened| *opened.dialog() == asks))
+  });
+  let leads_on = is_answered && mended_by == MendedBy::Nothing;
+  if leads_on {
+    asks_for_key_of.set(None);
+    desk.places.to_message_box();
+  }
+  leads_on
 }
 
 fn signs_in(by: &Begun) -> SignInTo {

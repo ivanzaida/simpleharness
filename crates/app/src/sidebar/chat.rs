@@ -14,6 +14,7 @@ use simpleharness_ui::rows::{ChatRow, Mark, button};
 
 use super::filed::Files;
 use super::here::Here;
+use super::onward::Onward;
 use crate::chats::menu::{ChatMenu, ChatMenuProps};
 use crate::chats::rename::{NameField, NameFieldProps};
 use crate::desk::Desk;
@@ -23,6 +24,7 @@ const ALL: Dimension = Dimension::Pct(100.0);
 const MINUTE: u64 = 60_000;
 
 pub struct ListedChat {
+  chat: ChatId,
   desk: Desk,
   stands: Memo<Option<(Arc<Shown>, Option<Mark>)>>,
   is_open: Memo<bool>,
@@ -30,6 +32,8 @@ pub struct ListedChat {
   here: Here,
   asked: Memo<u64>,
   scrolls_for: Ref<u64>,
+  onward: Onward,
+  leads: Memo<u64>,
   row: ElementRef,
   menu: Handle,
   was_menu_open: Ref<bool>,
@@ -58,17 +62,22 @@ impl Component for ListedChat {
       at: NamedAt::Sidebar,
     };
     let here = ctx.use_context::<Here>().expect("the sidebar provides it");
-    let menu = Handle::new(ctx);
+    let onward = ctx.use_context::<Onward>().expect("the sidebar provides it");
+    let (menu, row) = (Handle::new(ctx), ElementRef::new());
+    onward.watches(ctx, chat, &row, &menu);
     let (opens, at_point) = (desk.clone(), menu.clone());
     Self {
+      chat,
       desk,
       stands,
       is_open: ctx.memo(move || now.with(|now| *now == Place::Chat(chat))),
       is_renamed: ctx.memo(move || renaming.get() == Some(renamed_here)),
-      asked: here.last_ask_for(ctx, chat),
+      asked: here.asked().last_for(ctx, chat),
       scrolls_for: ctx.create_ref(0),
       here,
-      row: ElementRef::new(),
+      leads: onward.asked().last_for(ctx, chat),
+      onward,
+      row,
       menu,
       was_menu_open: ctx.create_ref(false),
       on_click: Arc::new(move || opens.places.go(Place::Chat(chat))),
@@ -77,7 +86,7 @@ impl Component for ListedChat {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let chat = *ctx.props::<ChatId>();
+    let chat = self.chat;
     let whole = Column::new().width(ALL).ref_element(self.row.clone());
     let Some((shown, mark)) = self.stands.get() else {
       return whole;
@@ -86,6 +95,11 @@ impl Component for ListedChat {
     if self.here.is_news(asked) {
       ctx.scroll_into_view(&self.row);
       self.scrolls_for.set(asked);
+    }
+    let leads = self.leads.get();
+    if self.onward.asked().is_news(leads) {
+      ctx.focus(&self.row);
+      self.onward.asked().answers(leads);
     }
     let (id, is_menu_open) = (format!("chat-{chat}"), self.menu.is_open());
     let words = Words::of(ctx);
@@ -119,6 +133,10 @@ impl Component for ListedChat {
   /// The sidebar can lose its place in the pass in which the row is asked for. lurq then renders the row, but lays it out
   /// nowhere and scrolls to nothing.
   fn after_layout(&self) {
-    self.here.answers(self.scrolls_for.get());
+    self.here.asked().answers(self.scrolls_for.get());
+  }
+
+  fn on_unmounted(&self) {
+    self.onward.leaves(self.chat);
   }
 }

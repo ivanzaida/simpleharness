@@ -50,8 +50,13 @@ impl Filed {
 
   pub fn in_project(&self, folder: &str, is_archive: bool) -> Arc<[ChatId]> {
     let own = self.projects.iter().find(|own| own.folder == folder);
-    let own = own.map(|own| if is_archive { &own.archived } else { &own.chats });
-    own.cloned().unwrap_or_default()
+    own.map(|own| own.listed(is_archive).clone()).unwrap_or_default()
+  }
+}
+
+impl OfProject {
+  pub fn listed(&self, is_archive: bool) -> &Arc<[ChatId]> {
+    if is_archive { &self.archived } else { &self.chats }
   }
 }
 

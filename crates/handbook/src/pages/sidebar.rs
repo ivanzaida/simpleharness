@@ -4,7 +4,7 @@ use std::time::Duration;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::menu::{Handle, item, menu};
@@ -186,6 +186,7 @@ impl Component for Nothing {
       id: "sidebar-nothing".into(),
       shows: Shows::NothingKnown,
       is_new_chat: false,
+      new_chat: ElementRef::new(),
       filter: self.filter.clone(),
       is_adding: false,
       refused: None,
@@ -298,6 +299,7 @@ impl Component for Stands {
       id: id.into(),
       shows,
       is_new_chat: self.open.get().is_none() && !shown.is_empty(),
+      new_chat: ElementRef::new(),
       filter: self.filter.clone(),
       is_adding: self.is_adding.get(),
       refused: self

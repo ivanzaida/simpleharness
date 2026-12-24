@@ -1,6 +1,7 @@
 mod chat;
 mod filed;
 mod here;
+mod onward;
 mod project;
 
 use std::collections::BTreeSet;
@@ -9,7 +10,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{Memo, Ref, Signal};
+use lurq::core::{ElementRef, Memo, Ref, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::i18n::Words;
@@ -19,6 +20,7 @@ use simpleharness_ui::signals::set;
 
 use self::filed::{Filed, Files, most_urgent};
 use self::here::Here;
+use self::onward::Onward;
 use self::project::{ListedProject, ProjectProps};
 use crate::desk::Desk;
 use crate::errand::Errand;
@@ -34,6 +36,7 @@ pub struct Sidebar {
   adding: Errand,
   stands: Memo<Stands>,
   is_new_chat: Memo<bool>,
+  new_chat: ElementRef,
   on_press: Arc<dyn Fn(Pressed) + Send + Sync>,
 }
 
@@ -66,7 +69,10 @@ impl Component for Sidebar {
       }
     });
     let here = Here::follow(ctx, &desk, &files, &is_archive);
+    let new_chat = ElementRef::new();
+    let onward = Onward::follow(ctx, &desk, &files, &here, &is_archive, &new_chat);
     ctx.provide(here);
+    ctx.provide(onward);
     let stands = {
       let (known, is_archive) = (desk.known.clone(), is_archive.clone());
       ctx.memo(move || {
@@ -123,6 +129,7 @@ impl Component for Sidebar {
       adding,
       stands,
       is_new_chat,
+      new_chat,
       on_press,
     }
   }
@@ -139,6 +146,7 @@ impl Component for Sidebar {
       id: Arc::from("sidebar"),
       shows,
       is_new_chat: self.is_new_chat.get(),
+      new_chat: self.new_chat.clone(),
       filter: self.filter.clone(),
       is_adding: self.adding.is_busy(),
       refused: self.adding.refused().map(|refusal| words.told(&refusal.told)),

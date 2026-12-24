@@ -49,6 +49,8 @@ pub struct Sidebar {
   pub id: Arc<str>,
   pub shows: Shows,
   pub is_new_chat: bool,
+  /// Made once, in `create`.
+  pub new_chat: ElementRef,
   /// Its menu is not in here: whoever makes the sidebar puts it beside it.
   pub filter: Handle,
   pub is_adding: bool,
@@ -65,6 +67,7 @@ impl From<Sidebar> for Element {
       id: sidebar.id,
       shows: sidebar.shows,
       is_new_chat: sidebar.is_new_chat,
+      new_chat: sidebar.new_chat,
       filter: sidebar.filter,
       is_adding: sidebar.is_adding,
       refused: sidebar.refused,
@@ -79,6 +82,7 @@ struct Shown {
   id: Arc<str>,
   shows: Shows,
   is_new_chat: bool,
+  new_chat: ElementRef,
   filter: Handle,
   is_adding: bool,
   refused: Option<Arc<str>>,
@@ -127,7 +131,8 @@ impl Component for Drawn {
     let new_chat = link("square-pen", "sidebar.new_chat", "new-chat", Pressed::NewChat)
       .note(&*words.t("keys.ctrl_n"))
       .selected(shown.is_new_chat)
-      .disabled(!has_projects);
+      .disabled(!has_projects)
+      .ref_element(shown.new_chat.clone());
     let search = link("search", "sidebar.search", "search", Pressed::Search)
       .note(&*words.t("keys.ctrl_k"))
       .disabled(!has_projects);
