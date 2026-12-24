@@ -7,7 +7,7 @@ use lurq::core::{Effect, Memo, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::ui::MenuItem;
-use simpleharness_link::messages::{Ask, With};
+use simpleharness_link::messages::{Ask, Refusal, With};
 use simpleharness_link::settings::{Account, AgentKind, Change};
 use simpleharness_ui::accounts::{AccountRow, Help};
 use simpleharness_ui::controls::Rename;
@@ -17,12 +17,12 @@ use simpleharness_ui::signals::set;
 use simpleharness_ui::words::effort;
 
 use super::group::OnPress;
-use super::latest::Latest;
 use super::stands::{Stands, press};
 use crate::chat::models::{ModelMenu, ModelMenuProps};
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::place::Dialog;
+use crate::settings::choice::{Choice, closes_without_a_runner};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const MENU: f32 = 200.0;
@@ -40,14 +40,14 @@ pub struct AccountLine {
   models: Handle,
   options: Handle,
   is_renamed: Signal<bool>,
-  names: Latest<String>,
-  begins: Latest<With>,
+  names: Choice<String>,
+  begins: Choice<With>,
   moves: Errand,
   on_press: OnPress,
   on_choose: Arc<dyn Fn(With) + Send + Sync>,
   save: Arc<dyn Fn(String) + Send + Sync>,
   cancel: Arc<dyn Fn() + Send + Sync>,
-  _closes: Effect,
+  _close: [Effect; 2],
 }
 
 impl Component for AccountLine {
@@ -55,23 +55,24 @@ impl Component for AccountLine {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, id) = (Desk::of(ctx), ctx.props::<AccountLineProps>().account.id.clone());
+    let stands = Stands::watched(ctx, &desk, &id);
     let (is_renamed, moves) = (Signal::new(false), Errand::default());
     let names = {
       let is_renamed = is_renamed.clone();
-      names(&desk, &id).then(move || set(&is_renamed, false))
+      Choice::new(&desk).then(move || set(&is_renamed, false))
     };
-    let begins = begins(&desk, &id);
+    let begins = Choice::new(&desk);
     let model = {
       let (known, begins, id) = (desk.known.clone(), begins.clone(), id.clone());
       ctx.memo(move || {
-        let chosen = begins.chosen().and_then(|with| with.model);
+        let chosen = begins.chosen().and_then(|with: With| with.model);
         known.model_name(&id, chosen.as_deref())
       })
     };
     let on_press = {
       let (desk, begins, moves, id) = (desk.clone(), begins.clone(), moves.clone(), id.clone());
       Arc::new(move |help| {
-        begins.forget();
+        begins.forget_the_refusal();
         moves.forget();
         press(&desk, &id, help);
       })
@@ -80,33 +81,24 @@ impl Component for AccountLine {
       let (begins, moves) = (begins.clone(), moves.clone());
       Arc::new(move |with| {
         moves.forget();
-        begins.choose(with);
+        choose(&begins, with);
       })
     };
     let save = {
       let names = names.clone();
-      Arc::new(move |name| names.choose(name))
+      Arc::new(move |name| rename(&names, &id, name))
     };
     let cancel = {
       let (names, is_renamed) = (names.clone(), is_renamed.clone());
       Arc::new(move || {
-        names.give_up_what_waits();
+        names.forget_the_refusal();
         set(&is_renamed, false);
       })
     };
     let (models, options) = (Handle::new(ctx), Handle::new(ctx));
-    // They lie over the page, so they can be pressed even while that is dimmed.
-    let closes = {
-      let (known, models, options) = (desk.known.clone(), models.clone(), options.clone());
-      Effect::new(move || {
-        if known.is_away() {
-          models.close();
-          options.close();
-        }
-      })
-    };
     Self {
-      stands: Stands::watched(ctx, &desk, &id),
+      stands,
+      _close: [&models, &options].map(|menu| closes_without_a_runner(&desk, menu)),
       desk,
       model,
       models,
@@ -119,14 +111,13 @@ impl Component for AccountLine {
       on_choose,
       save,
       cancel,
-      _closes: closes,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let AccountLineProps { account, is_first } = ctx.props::<AccountLineProps>().clone();
     let (words, stands) = (Words::of(ctx), self.stands.get());
-    let begins = self.begins.chosen().unwrap_or_else(|| begins_with(&account));
+    let begins = self.begins.or(begins_with(&account));
     // This row is there because another account has found the program since.
     let helps = stands
       .helps
@@ -140,10 +131,11 @@ impl Component for AccountLine {
       };
       ctx.mount_keyed::<ModelMenu>("models", props)
     });
-    let (is_renamed, name) = (self.is_renamed.get(), self.names.refused());
-    let name = name.map(|refusal| refusal.told.sentence);
-    let refused = self.begins.refused().or_else(|| self.moves.refused());
-    let refused = refused.map(|refusal| refusal.told.sentence);
+    let (is_renamed, name) = (self.is_renamed.get(), self.names.why_refused());
+    let says_why = |refusal: Refusal| words.told(&refusal.told).to_string();
+    let name = name.map(says_why);
+    let refused = self.begins.why_refused().or_else(|| self.moves.refused());
+    let refused = refused.map(says_why);
     let row = AccountRow {
       id: account.id.as_str().into(),
       name: account.name.clone(),
@@ -156,7 +148,7 @@ impl Component for AccountLine {
         id: format!("name-{}", account.id).into(),
         label: words.t("agents.name_of_the_account"),
         // The field takes this for no change, but it is one while another name is on its way.
-        name: match self.names.is_on_its_way() {
+        name: match self.names.is_busy() {
           true => "".into(),
           false => account.name.as_str().into(),
         },
@@ -166,7 +158,9 @@ impl Component for AccountLine {
         save: self.save.clone(),
         cancel: self.cancel.clone(),
       }),
-      refused: refused.or(name.filter(|_| !is_renamed)).or(stands.sign_in_refused),
+      refused: refused
+        .or(name.filter(|_| !is_renamed))
+        .or(stands.sign_in_refused.map(says_why)),
       on_press: self.on_press.clone(),
     };
     Column::new()
@@ -196,10 +190,10 @@ impl AccountLine {
       let (begins, moves) = (self.begins.clone(), self.moves.clone());
       item(&words.t("common.rename"))
         .id(format!("rename-{id}"))
-        .disabled(self.names.is_on_its_way())
+        .disabled(self.names.is_busy())
         .on_select(move || {
-          names.forget();
-          begins.forget();
+          names.forget_the_refusal();
+          begins.forget_the_refusal();
           moves.forget();
           set(&is_renamed, true);
         })
@@ -212,7 +206,7 @@ impl AccountLine {
         .disabled(self.moves.is_busy())
         .on_select(move || {
           let account = account.clone();
-          begins.forget();
+          begins.forget_the_refusal();
           moves.ask(&desk, Ask::Change(Change::MoveAccount { account, to: 0 }), drop);
         })
     });
@@ -252,27 +246,23 @@ fn begins_with(account: &Account) -> With {
   }
 }
 
-pub fn begins(desk: &Desk, account: &str) -> Latest<With> {
-  let (own, account) = (account.to_owned(), account.to_owned());
-  Latest::new(
-    desk,
-    move |With { model, effort, .. }| Change::AccountModel {
-      account: account.clone(),
-      model,
-      effort,
-    },
-    move |settings| settings.account(&own).map(begins_with),
-  )
+pub fn choose(begins: &Choice<With>, with: With) {
+  let With { account, model, effort } = with.clone();
+  let change = Change::AccountModel { account, model, effort };
+  let kept = with.clone();
+  begins.choose(with, change, move |settings| {
+    let own = settings.account(&kept.account);
+    own.is_none_or(|own| begins_with(own) == kept)
+  });
 }
 
-fn names(desk: &Desk, account: &str) -> Latest<String> {
-  let (own, account) = (account.to_owned(), account.to_owned());
-  Latest::new(
-    desk,
-    move |name| Change::RenameAccount {
-      account: account.clone(),
-      name,
-    },
-    move |settings| settings.account(&own).map(|own| own.name.clone()),
-  )
+fn rename(names: &Choice<String>, account: &str, name: String) {
+  let (account, kept) = (account.to_owned(), name.clone());
+  let change = Change::RenameAccount {
+    account: account.clone(),
+    name: name.clone(),
+  };
+  names.choose(name, change, move |settings| {
+    settings.account(&account).is_none_or(|own| own.name == kept)
+  });
 }

@@ -1,5 +1,4 @@
 pub mod group;
-pub mod latest;
 pub mod line;
 pub mod remove;
 pub mod stands;
@@ -15,18 +14,17 @@ use lurq::node::dimension::Dimension;
 use simpleharness_link::settings::Change;
 use simpleharness_ui::accounts::{Keyed, card, note};
 use simpleharness_ui::controls::{main, switch};
-use simpleharness_ui::dialog::refused;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::page::{heading, section, setting, settings};
 use simpleharness_ui::theme::Space;
 
 use self::group::{AgentGroup, NoAccount, NoAccountProps};
-use self::latest::Latest;
 pub use self::remove::{RemoveAccount, RemoveAccountProps};
 use self::stands::{Answers, Broken};
 use crate::desk::Desk;
 use crate::known::{Agent, Known};
 use crate::place::Dialog;
+use crate::settings::choice::Choice;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -142,7 +140,7 @@ impl Component for Note {
 
 struct Delegation {
   is_on: Memo<bool>,
-  turns: Latest<bool>,
+  turns: Choice<bool>,
 }
 
 impl Component for Delegation {
@@ -153,7 +151,7 @@ impl Component for Delegation {
     let settings = desk.known.settings().clone();
     Self {
       is_on: ctx.memo(move || settings.with(|settings| settings.general.delegation)),
-      turns: Latest::new(&desk, Change::Delegation, |settings| Some(settings.general.delegation)),
+      turns: Choice::new(&desk),
     }
   }
 
@@ -164,11 +162,14 @@ impl Component for Delegation {
       let turns = self.turns.clone();
       switch(&name)
         .id("delegation")
-        .on(self.turns.chosen().unwrap_or_else(|| self.is_on.get()))
-        .on_change(move |is_on| turns.choose(is_on))
+        .on(self.turns.or(self.is_on.get()))
+        .on_change(move |is_on| {
+          turns.choose(is_on, Change::Delegation(is_on), move |settings| {
+            settings.general.delegation == is_on
+          });
+        })
     };
     let setting = setting(&name, &words.t("agents.delegation.note"), turn);
-    let refusal = self.turns.refused().map(|refusal| refused(&refusal.told.sentence));
-    section(&words.t("agents.delegation.title"), None, settings([setting])).with_children(refusal)
+    section(&words.t("agents.delegation.title"), None, settings([setting])).with_children(self.turns.refused(&words))
   }
 }

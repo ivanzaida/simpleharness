@@ -20,6 +20,7 @@ pub struct Choice<T> {
   desk: Desk,
   presses: Arc<Truth<Presses<T>, Stands<T>>>,
   stands: Signal<Stands<T>>,
+  then: Arc<dyn Fn() + Send + Sync>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -60,11 +61,25 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Choice<T> {
       desk: desk.clone(),
       presses: Arc::new(presses),
       stands,
+      then: Arc::new(|| {}),
     }
   }
 
+  /// It runs once the last choice is kept, and not after one that is followed by another or was refused.
+  pub fn then(self, then: impl Fn() + Send + Sync + 'static) -> Self {
+    Self {
+      then: Arc::new(then),
+      ..self
+    }
+  }
+
+  /// `None` once the settings have it.
+  pub fn chosen(&self) -> Option<T> {
+    self.stands.with(|stands| stands.chosen.clone())
+  }
+
   pub fn or(&self, kept: T) -> T {
-    self.stands.with(|stands| stands.chosen.clone()).unwrap_or(kept)
+    self.chosen().unwrap_or(kept)
   }
 
   pub fn is_busy(&self) -> bool {
@@ -72,7 +87,15 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Choice<T> {
   }
 
   pub fn refused(&self, words: &Words) -> Option<Text> {
-    refused(words, self.stands.with(|stands| stands.refused.clone()))
+    refused(words, self.why_refused())
+  }
+
+  pub fn why_refused(&self) -> Option<Refusal> {
+    self.stands.with(|stands| stands.refused.clone())
+  }
+
+  pub fn forget_the_refusal(&self) {
+    self.presses.change(|presses| presses.stands.refused = None);
   }
 
   pub fn choose(&self, chosen: T, change: Change, is_kept: impl Fn(&Settings) -> bool + Send + Sync + 'static) {
@@ -86,7 +109,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Choice<T> {
     if next.is_none() {
       return;
     }
-    let presses = self.presses.clone();
+    let (presses, then) = (self.presses.clone(), self.then.clone());
     self.desk.spawn(async move {
       while let Some(Wish { change, is_kept }) = next {
         let refused = known.ask(Ask::Change(change)).await.err();
@@ -97,7 +120,11 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Choice<T> {
             () = clock.after(PATIENCE) => {}
           }
         }
+        let was_kept = refused.is_none();
         next = presses.change(|presses| presses.ends(refused));
+        if was_kept && next.is_none() {
+          then();
+        }
       }
     });
   }
@@ -134,6 +161,7 @@ impl<T> Clone for Choice<T> {
       desk: self.desk.clone(),
       presses: self.presses.clone(),
       stands: self.stands.clone(),
+      then: self.then.clone(),
     }
   }
 }

@@ -96,7 +96,7 @@ impl Component for AddsProject {
         .loading(self.adds.is_busy())
         .on_click(move |_| projects::add(&desk, &adds))
     };
-    let refused = self.adds.refused().map(|refusal| refusal.told.sentence);
+    let refused = self.adds.refused().map(|refusal| words.told(&refusal.told));
     first_start_heading(
       &words.t("agents.first_start.title"),
       &words.t("agents.first_start.note"),
@@ -164,7 +164,9 @@ impl Component for FirstAccount {
       said: Some(stands.said(account, &self.desk.clock, &words)),
       helps: stands.helps,
       is_busy: false,
-      refused: stands.sign_in_refused,
+      refused: stands
+        .sign_in_refused
+        .map(|refusal| words.told(&refusal.told).to_string()),
       on_press: self.on_press.clone(),
     }
   }

@@ -143,7 +143,7 @@ pub struct Stands {
   now: Now,
   limit: Option<AtLimit>,
   pub helps: Option<Help>,
-  pub sign_in_refused: Option<String>,
+  pub sign_in_refused: Option<Refusal>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -178,9 +178,7 @@ impl Stands {
       },
       limit,
       helps,
-      sign_in_refused: refused
-        .filter(|_| helps == Some(Help::SignIn))
-        .map(|refusal| refusal.told.sentence),
+      sign_in_refused: refused.filter(|_| helps == Some(Help::SignIn)),
     }
   }
 
@@ -200,7 +198,7 @@ impl Stands {
           Said::trouble(&*words.t_args("agents.key_refused", [("agent", account.agent.name())]))
         }
         Some(Help::AddKey) => Said::trouble(&*words.t("agents.no_key")),
-        _ => Said::trouble(&*refusal.told.sentence),
+        _ => Said::trouble(&*words.told(&refusal.told)),
       },
     }
   }

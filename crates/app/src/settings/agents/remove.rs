@@ -151,7 +151,7 @@ impl Component for RemoveAccount {
       .children(shown)
       .children(what_goes)
       .children(api)
-      .children(refusal.map(|refusal| refused(&refusal.told.sentence)))
+      .children(refusal.map(|refusal| refused(&words.told(&refusal.told))))
       .footer(buttons([remove, cancel]))
   }
 }
