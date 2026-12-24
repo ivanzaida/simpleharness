@@ -74,7 +74,10 @@ impl Component for RemoveProject {
     let (chats, is_removing) = (self.chats.get(), self.removing.is_busy());
     // Its chats are stopped before the runner answers, and the question would change under the eyes of the person.
     let chats = if is_removing { self.before.get() } else { chats };
-    let busy = chats.iter().filter_map(|shown| Some((Busy::of(shown)?, shown)));
+    let is_away = self.desk.known.is_away();
+    // What ran in a runner went with it.
+    let running = chats.iter().filter(|_| !is_away);
+    let busy = running.filter_map(|shown| Some((Busy::of(shown)?, shown)));
     let mut busy: Vec<_> = busy.collect();
     busy.sort_by_key(|(busy, _)| *busy);
     // Once "Cancel" is the white button it stays that, or "Remove" could take its place under the pointer.
@@ -100,7 +103,7 @@ impl Component for RemoveProject {
     let remove = remove
       .id("remove")
       .loading(is_removing)
-      .disabled(self.desk.known.is_away())
+      .disabled(is_away)
       .on_click(self.removes(&opened, &project));
     question(ctx, &opened, &words.t("sidebar.remove.heading"))
       .id("remove-project")
@@ -185,7 +188,7 @@ fn stops(words: &Words, busy: &[(Busy, &Arc<Shown>)]) -> Option<Arc<str>> {
 }
 
 fn busy_chat(busy: Busy, shown: &Shown) -> Entry {
-  let row = row(chat_name(&shown.chat));
+  let row = row(chat_name(&shown.chat)).key(shown.chat.id.to_string());
   match busy {
     Busy::Waits => row.leading(Mark::Needs).trouble(busy.words()),
     Busy::Works => row.leading(Mark::Works).note(busy.words()),

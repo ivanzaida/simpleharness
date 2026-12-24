@@ -119,7 +119,7 @@ impl Component for Sidebar {
       Element::component_keyed::<ListedProject>(key, ProjectProps { folder, is_archive })
     });
     let shown = sidebar::Sidebar {
-      id: "sidebar".into(),
+      id: Arc::from("sidebar"),
       shows,
       is_new_chat: self.is_new_chat.get(),
       filter: self.filter.clone(),

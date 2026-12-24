@@ -35,8 +35,7 @@ const SUMMER: ChatId = 102;
 const SET_UP: ChatId = 103;
 const BY_DATE: ChatId = 104;
 const PHOTOS: ChatId = 105;
-/// `loader-circle` in the font of the symbols.
-const SPINNER: char = '\u{E10A}';
+const LOADER_CIRCLE: char = '\u{E10A}';
 const RIGHT_TO_LEFT: &str = "جداول العبارات الشتوية لميناء الشمال كما كتبها مكتب الميناء في السنة الماضية";
 
 fn alone(stage: &Stage) -> Screen<'_> {
@@ -143,7 +142,7 @@ fn mark(screen: &mut Screen, id: &str) -> Option<Mark> {
     .filter_map(|quad| filled(quad, 8.0, 8.0))
     .collect();
   match dots[..] {
-    [] => screen.text(id).contains(SPINNER).then_some(Mark::Works),
+    [] => screen.text(id).contains(LOADER_CIRCLE).then_some(Mark::Works),
     [dot] if dot == Shade::Attention.value(Theme::Dark) => Some(Mark::Needs),
     [dot] if dot == Shade::Link.value(Theme::Dark) => Some(Mark::New),
     _ => panic!("`{id}` has the marks {dots:?}"),
