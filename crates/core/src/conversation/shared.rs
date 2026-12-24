@@ -17,6 +17,7 @@ use super::back::{self, Forgotten, Left, Said};
 use super::changes::notes::Note;
 use super::changes::{Files, Texts, Told};
 use super::database::{self, Batch, Found, Session};
+use super::kind::Kind;
 use super::list::List;
 use super::{ChatError, pieces};
 use crate::question::{Choice, Picked, fits};
@@ -551,8 +552,17 @@ impl Shared {
           hear(&mut past, helped);
         }
       };
-      // Whatever is saved from now on we have already.
-      database::between(look, chat, 0, saved + 1, |entry| tell(&entry))?;
+      database::raw(look, chat, 0, |number, entry| {
+        // Whatever is saved from now on we have already.
+        let is_old = number <= saved;
+        if is_old
+          && let Kind::Helped(..) = Kind::of(entry)
+          && let Ok(entry) = serde_json::from_str(entry)
+        {
+          tell(&entry);
+        }
+        is_old
+      })?;
       unsaved.iter().for_each(|entry| tell(entry));
       Ok(past)
     });

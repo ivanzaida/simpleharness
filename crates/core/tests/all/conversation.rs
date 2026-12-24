@@ -31,6 +31,7 @@ use crate::support::NoTools;
 mod back;
 mod copy;
 mod instead;
+mod long;
 mod told;
 
 const PROJECT: &str = r"C:\code\app";
