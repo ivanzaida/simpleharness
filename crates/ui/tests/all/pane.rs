@@ -736,6 +736,87 @@ fn pane_list_lays_no_tip_over_the_row_that_is_pressed_next() {
 }
 
 #[test]
+fn pane_list_lays_no_tip_over_the_row_that_is_pressed_next_in_a_pane_that_fills_the_window() {
+  const HIGH: u32 = 800;
+  let long = " --test csv_rows".repeat(60);
+  let task = |id, long: &str| Task {
+    id,
+    command: format!("cargo test{long} \\\n  --test number_{id}").into(),
+    agent: "Codex".into(),
+    says: None,
+    state: State::Done { after: Some(1000) },
+    has_left_programs: false,
+    is_stopping: false,
+  };
+  let tasks = Arc::new([task(1, ""), task(2, &long), task(3, ""), task(4, &long)]);
+  // Over a list with little below it the card stands above the first row.
+  for (named, from_top) in [("below", 0.0), ("above", 560.0)] {
+    let (taken, on_press) = keeps();
+    let tasks = tasks.clone();
+    let mut screen = Screen::of((900, HIGH), move |_| {
+      let list = List {
+        on_press: on_press.clone(),
+        ..list(tasks.to_vec(), None)
+      };
+      let pane = pane(heading(Arc::new(|_| {}))).list(list);
+      let pane = Column::new().size(900.0, HIGH as f32 - from_top).child(pane);
+      Column::new()
+        .child(Row::new().height(from_top).flex_shrink(0.0))
+        .child(pane)
+        .into()
+    });
+    let (first, last) = (screen.bounds("row-1"), screen.bounds("row-4"));
+    for (from, to) in (2..=4).flat_map(|at| [(at - 1, at), (at, at - 1)]) {
+      screen.leave();
+      screen.wait(REST);
+      screen.hover("close-changes");
+      screen.wait(REST);
+      screen.hover(&format!("row-{from}"));
+      screen.wait(REST);
+      assert!(screen.shows(&format!("\n  --test number_{from}")), "{named} {from}");
+      let card = screen
+        .painted()
+        .last()
+        .map(|card| (card.y, card.y + card.height))
+        .unwrap();
+      let is_clear = card.0 >= last.y + last.height || card.1 <= first.y;
+      assert!(is_clear, "{named} {from}: {card:?}");
+      if from == 2 {
+        screen.picture(&format!("pane-whole-{named}"));
+      }
+      screen.click(&format!("row-{to}"));
+      let taken = take(&taken);
+      let [Picked::Chosen(chosen)] = &taken[..] else {
+        panic!("{named} {from} {to}: {}", taken.len())
+      };
+      assert_eq!(*chosen, to);
+    }
+  }
+}
+
+#[test]
+fn pane_list_lets_the_mouse_scroll_a_long_command_that_stands_right_below_its_row() {
+  let task = Task {
+    id: 1,
+    command: "cargo test --test csv_rows\n".repeat(250).into(),
+    agent: "Codex".into(),
+    says: None,
+    state: State::Done { after: Some(1000) },
+    has_left_programs: false,
+    is_stopping: false,
+  };
+  let mut screen = in_a_pane(800, move || list([task.clone()], None));
+  screen.hover("row-1");
+  screen.wait(REST);
+  screen.hover("whole-row-1");
+  screen.wait(REST);
+  let top = screen.bounds("whole-row-1-says").y;
+  screen.scroll("whole-row-1", 200.0);
+  screen.wait(REST);
+  assert!(screen.bounds("whole-row-1-says").y < top);
+}
+
+#[test]
 fn pane_list_shows_all_of_a_long_command() {
   let begins = format!("cargo test --workspace{}", " --test csv_rows".repeat(240));
   assert!(begins.len() > 3800);

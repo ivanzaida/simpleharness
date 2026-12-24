@@ -21,7 +21,7 @@ use lurq::ui::{
 };
 
 pub use self::beside::tipped;
-pub(crate) use self::beside::{Beside, Room, Tipped, tip_beside};
+pub(crate) use self::beside::{Beside, Outside, Room, Tipped, tip_beside};
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
 
 const ALL: Dimension = Dimension::Pct(100.0);
