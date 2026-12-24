@@ -955,30 +955,29 @@ fn general_page_after_that_of_a_removed_project_has_the_focus_in_the_sidebar() {
   assert_eq!(screen.focus().as_deref(), Some("settings-agents"));
 }
 
-/// Does something else as it is drawn, as the thread of the runner can.
 #[derive(Clone)]
-struct Meanwhile {
+struct Act {
   begins: Signal<bool>,
   does: Arc<dyn Fn() + Send + Sync>,
 }
 
-impl PartialEq for Meanwhile {
+impl PartialEq for Act {
   fn eq(&self, other: &Self) -> bool {
     self.begins.id() == other.begins.id()
   }
 }
 
-struct Drawn;
+struct ActsWhileDrawn;
 
-impl Component for Drawn {
-  type Props = Meanwhile;
+impl Component for ActsWhileDrawn {
+  type Props = Act;
 
   fn create(_: &mut Ctx) -> Self {
     Self
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Meanwhile { begins, does } = ctx.props::<Meanwhile>().clone();
+    let Act { begins, does } = ctx.props::<Act>().clone();
     if begins.get() {
       does();
     }
@@ -998,13 +997,13 @@ fn general_page_has_the_focus_in_the_sidebar_when_it_changes_while_the_window_is
         let places = desk.places.clone();
         Arc::new(move || places.forget(|place| *place == Place::Settings(of(PHOTO_SORTER))))
       };
-      let meanwhile = Meanwhile {
+      let act = Act {
         begins: begins.clone(),
         does,
       };
       Stack::new()
         .child(Element::component::<Frame>(desk))
-        .child(Element::component::<Drawn>(meanwhile))
+        .child(Element::component::<ActsWhileDrawn>(act))
         .into()
     }
   };
