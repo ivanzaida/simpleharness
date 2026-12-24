@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use futures_util::FutureExt;
 use rusqlite::params;
 
+use super::both_ways;
 use super::message::{Message, UNANSWERED};
 use super::stream::{Call, Reply};
 use crate::halves;
@@ -144,6 +145,7 @@ impl Session {
   }
 
   pub async fn take_coming(&mut self) -> Result<Vec<Call>, StoreError> {
+    let tokens_so_far = tokens_so_far(&self.coming);
     let Reply {
       text, reasoning, calls, ..
     } = mem::take(&mut self.coming);
@@ -174,6 +176,7 @@ impl Session {
       text,
       reasoning,
       calls: calls.clone(),
+      tokens_so_far,
     });
     self.messages.extend(calls.iter().map(|call| Message::Tool {
       call: call.id.clone(),
@@ -251,7 +254,14 @@ fn so_far(coming: &Reply) -> Option<Message> {
     text: coming.text.clone(),
     reasoning: coming.reasoning.clone(),
     calls: Vec::new(),
+    tokens_so_far: tokens_so_far(coming),
   })
+}
+
+/// Some servers send nothing but zeros.
+fn tokens_so_far(coming: &Reply) -> Option<u64> {
+  let usage = coming.usage.as_ref().filter(|usage| usage.input > 0);
+  usage.map(both_ways)
 }
 
 fn json(message: &Message) -> Result<String, StoreError> {
