@@ -17,7 +17,7 @@ use super::text::arguments;
 use super::tool::{Act, Answer, Call, Plan, Tool};
 use crate::browser::{Arrived, Browser, Page, PageError, WebFile};
 
-pub(super) mod markdown;
+mod markdown;
 
 const NAME: &str = "web_fetch";
 /// Codex cuts what its scripts return at about 40,000 characters.
@@ -219,7 +219,7 @@ enum Fetched {
 }
 
 async fn fetch(browser: &Browser, url: &Url) -> Result<Fetched, String> {
-  let (page, arrived) = browser.open(url, None).await.map_err(|error| not_there(url, &error))?;
+  let (page, arrived) = browser.open(url).await.map_err(|error| not_there(url, &error))?;
   match arrived {
     Arrived::Page { status, whole } => shown(&page, url, status, whole).await.map(Fetched::Text),
     Arrived::File(file) => as_it_is(&page, url, &file).await,

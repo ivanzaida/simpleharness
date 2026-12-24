@@ -628,7 +628,7 @@ async fn live_web_reads_a_part_of_what_is_too_much() {
   .await;
   let web = Web::new();
   let shown = async |path: &str| {
-    let (page, _) = web.browser.open(&Url::parse(&site.url(path)).unwrap(), None).await.unwrap();
+    let (page, _) = web.browser.open(&Url::parse(&site.url(path)).unwrap()).await.unwrap();
     page.snapshot().await.unwrap()
   };
   let text = shown("/text").await;
@@ -698,7 +698,7 @@ async fn live_web_decodes_a_long_text_with_no_letter_lost() {
   let site = Site::new(move |_| answered(200, "text/plain; charset=shift_jis", sent.clone())).await;
   let web = Web::new();
   let address = Url::parse(&site.url("/")).unwrap();
-  let (page, arrived) = web.browser.open(&address, None).await.unwrap();
+  let (page, arrived) = web.browser.open(&address).await.unwrap();
   let Arrived::File(file) = arrived else {
     panic!("a text is no page")
   };
