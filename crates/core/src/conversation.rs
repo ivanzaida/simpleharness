@@ -1,11 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use rusqlite::Transaction;
 use simpleharness_link::approval::{FileChange, Mode};
-use simpleharness_link::changes::Edited;
+use simpleharness_link::changes::{Edited, Returning};
 use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Outcome, Reply, What};
 use simpleharness_link::messages::Until;
 use simpleharness_link::told;
@@ -25,7 +25,7 @@ use changes::notes::{self, SETTLING};
 use database::Found;
 use keeper::{Begin, GoBack, Keeper, Order};
 use list::{List, to_its_end};
-use shared::{New, Running, Shared, since_1970};
+use shared::{New, Running, Shared, WithFiles, since_1970};
 
 mod back;
 mod changes;
@@ -37,15 +37,18 @@ mod kind;
 mod list;
 mod pieces;
 mod shared;
+mod turns;
 mod watch;
 
 pub use back::Forgotten;
 pub(crate) use back::{forget, session};
+pub use changes::returning::Reach;
 pub use copy::BegunFrom;
 pub(crate) use database::TABLES;
 pub(crate) use database::beginning;
 pub(crate) use history::CutOff;
 pub use list::{ListNews, ListWatch};
+pub(crate) use turns::TABLES as TURNS;
 pub use watch::Watch;
 
 /// Longer than the lines of a change may be counted, for the chat hears of no helper meanwhile. Shorter than the runner
@@ -354,13 +357,20 @@ impl Chat {
     Ok(())
   }
 
+  pub async fn files_of_going_back(&self, before: u64, reach: Option<Reach>) -> Result<Vec<Returning>, ChatError> {
+    self.shared.files_of_going_back(before, reach).await
+  }
+
   /// `forget` hears of it before anything else can begin.
   pub async fn go_back(
     &self,
     before: u64,
+    files: HashSet<String>,
+    reach: Option<Reach>,
     forget: impl FnOnce(&Forgotten) + Send + 'static,
-  ) -> Result<Message, ChatError> {
-    self.order_back(before, None, Box::new(forget)).await
+  ) -> Result<(Message, Vec<Returning>), ChatError> {
+    let with = WithFiles { files, reach };
+    self.order_back(before, None, with, Box::new(forget)).await
   }
 
   /// Unlike with [`Self::say`] it is an error if the message cannot be saved, and the chat is as it was.
@@ -369,22 +379,30 @@ impl Chat {
     of: u64,
     message: Message,
     by: Answerer,
+    reach: Option<Reach>,
     forget: impl FnOnce(&Forgotten) + Send + 'static,
   ) -> Result<(), ChatError> {
     let said = New::with(What::Said(message.text), message.images);
-    self.order_back(of, Some((said, by)), Box::new(forget)).await.map(drop)
+    let with = WithFiles {
+      files: HashSet::new(),
+      reach,
+    };
+    let went_back = self.order_back(of, Some((said, by)), with, Box::new(forget)).await;
+    went_back.map(drop)
   }
 
   async fn order_back(
     &self,
     before: u64,
     instead: Option<(New, Answerer)>,
+    with: WithFiles,
     forget: Box<dyn FnOnce(&Forgotten) + Send>,
-  ) -> Result<Message, ChatError> {
+  ) -> Result<(Message, Vec<Returning>), ChatError> {
     let (done, answer) = oneshot::channel();
     let back = GoBack {
       before,
       instead,
+      with,
       forget,
       done,
     };
@@ -414,7 +432,32 @@ impl Chat {
   }
 
   pub fn answer(&self, question: u64, reply: Reply) -> Result<(), ChatError> {
-    self.shared.change(|state| state.answer(question, reply))
+    let tell_agent = self.shared.change(|state| state.answer(question, reply))?;
+    tell_agent();
+    Ok(())
+  }
+
+  /// Saves both in one go. `set` runs after that, and before the agent hears the answer.
+  pub async fn answer_and_set_mode(
+    &self,
+    question: u64,
+    reply: Reply,
+    mode: Mode,
+    set: impl FnOnce(),
+  ) -> Result<(), ChatError> {
+    let (tell_agent, answered) = self.shared.change(|state| {
+      let tell_agent = state.answer(question, reply)?;
+      state.save_mode(Some(mode));
+      Ok::<_, ChatError>((tell_agent, state.newest))
+    })?;
+    let saved = self.shared.saved(answered).await;
+    if saved.is_err() {
+      self.shared.change(|state| state.save_mode(None));
+      return saved;
+    }
+    set();
+    tell_agent();
+    Ok(())
   }
 
   pub fn watch(&self, after: u64) -> Watch {

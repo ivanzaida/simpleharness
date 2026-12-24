@@ -109,6 +109,10 @@ Reading goes on beside it. Keys and tokens are never in the database, only the n
 
 The log of the tool calls stays a text file per chat, which is written before a change is made.
 
+For each turn the database also keeps how every file was before the first change that our tools made to it in that turn, so that
+going back can put it back. It keeps nothing of a file that is likely to hold keys and nothing over 1 MB. All of a chat together
+stays within 64 MB, the oldest go first, and it goes with the chat.
+
 ### Shared tools
 
 Some thirty tools cover what the popular harnesses offer their models. `docs/tools.md` lists them with the comparison, and says what
@@ -116,9 +120,10 @@ each does, takes and refuses.
 
 - **Steps 1 and 2, the everyday ones:** `read_file`, `write_file`, `edit_file`, `apply_patch`, `list_files`, `search` (ripgrep),
   `run_command`, `task_output`, `send_to_task`, `list_tasks`, `stop_task`, `web_search`, `web_fetch`, `ask_user`, `update_plan`,
-  `skill`, `delegate(agent, task)`, `list_mcp_resources`, `read_mcp_resource`, `find_tools`, `call_tool`
+  `skill`, `delegate(agent, task)`, `list_mcp_resources`, `read_mcp_resource`, `find_tools`, `call_tool`. Since step 4 there is
+  `present_plan` as well, which a helper does not have.
 - **Step 4, those that need the window or a service of their own:** `edit_notebook`, `code_info`, `browser`, `generate_image`,
-  `present_plan`, `worktree`, `run_script`, `remember`, `goal`, `schedule`. An agent finds them through `find_tools`
+  `worktree`, `run_script`, `remember`, `goal`, `schedule`. An agent finds them through `find_tools`
   and calls them through `call_tool`, so that not every request carries thirty descriptions.
 
 ### Modes and trusted folders
@@ -298,7 +303,7 @@ that fades happen at once. Dialogs always appear at once.
 |---|---|
 | `Foundations` | colours for both themes with lurq's names for them, type, spacing, corners, sizes, symbols, the logo, one screen in the light theme |
 | `Components` | every shared part, once |
-| `Chat` | new chat, an agent at work, choosing agent, model and mode, seven kinds of approval, a running command, failed tests, a tool call, Autopilot; questions of an agent and their answers, its plan; a model that does not answer, a turn that failed, met a limit or was interrupted, a runner that is gone; closing while something works, a whole drive or your user folder as a project; searching, renaming, archiving and deleting chats, the menu of a project and removing it; choosing account and project, a model that is typed, an account that is signed out or at its limit; pictures; the first start, a request for an `AGENTS.md`, a chat scrolled up, code in a reply, what the runner refuses |
+| `Chat` | new chat, an agent at work, choosing agent, model and mode, seven kinds of approval, a running command, failed tests, a tool call, Autopilot; questions of an agent and their answers, its plan, and one that waits for your yes; a model that does not answer, a turn that failed, met a limit or was interrupted, a runner that is gone; closing while something works, a whole drive or your user folder as a project; searching, renaming, archiving and deleting chats, the menu of a project and removing it; choosing account and project, a model that is typed, an account that is signed out or at its limit; pictures; the first start, a request for an `AGENTS.md`, a chat scrolled up, code in a reply, what the runner refuses |
 | `Side Pane` | the details column and its states, the context of each agent, the panes for changes, files, background tasks and helpers, a pane in a narrow window, the servers menu |
 | `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
 
@@ -372,9 +377,20 @@ What the screens share:
   - The fork begins a new chat and shows it: under a reply with all up to there and an empty box, under a message with all before it
     and the message in the box, not sent yet. Under your first message that is only the box. The files are the same for both chats.
     The new one says where it "Goes on from", and a click on that name opens the other chat, as long as it is there.
-  - While an agent works in the chat or waits for you, its pencils are dimmed: "Stop the agent first". That of the message you are
-    editing already is not, for it ends that. The fork works all the same. A second quick press on either means nothing more, and
-    neither does a second Enter. The pane of a helper has no such rows.
+  - The curved arrow under your message goes back to before it. It asks first: the message and all that came after it are gone for
+    good, and its words and pictures come into the message box, before what you have written there. What you were editing of one of
+    these messages stays in the box as well.
+  - Going back can also put the files back as they were before that message, with a switch in the question that is on. The question
+    names each file with what happens to it. Only a file that still is, letter for letter, as our tools have left it is put back.
+    One that somebody else has changed since stays as it is, and so does one that is too large, may hold keys, is out of reach or
+    was not kept; each has its reason beside it. What was new is deleted, what was deleted comes back, and what was moved goes back
+    to its place. What a command has changed stays, for nobody knows what that was. A file that is as it was before the message
+    already leaves the list of changes, also when none is put back, and when a message is edited.
+  - The files are looked at once more when you press. If one cannot be written, a line above the message box names it. It asks for
+    no approval, not in "Workspace read" either, for it is you who pressed the button.
+  - While an agent works in the chat or waits for you, its arrows and pencils are dimmed: "Stop the agent first". The pencil of the
+    message you are editing already is not, for it ends that. The fork works all the same. A second quick press on any of them means
+    nothing more, and neither does a second Enter. The pane of a helper has no such rows.
   - While you are at its end it follows what comes. Scrolled up, it stays where you read, and a round button above the message box
     leads back to the end.
   - Your pictures stand above your message, a tool's below its line. A step that brought a picture stands alone and is open; its line
@@ -398,6 +414,12 @@ What the screens share:
   - What the runner refuses in a chat stands in orange above the box until you close it, and what you wrote stays in the box. A
     refused picture has an orange edge. Here as everywhere the runner says what happened and i18n has the sentence for it, without
     backticks around a path or a name.
+  - `@` lists files and folders of the project and of its trusted folders above the box, the best match first, each with its folder.
+    Before a letter is typed it has what was changed in this chat and what lies at the top of the project. Enter, Tab or a click
+    takes one, Esc closes the list until the next `@`. What the ignore files of the project leave out is not listed.
+  - What was taken stands in blue in the box and in the chat, where a click opens the file; a folder ends with a slash and is no
+    link. A path with a space in it stands in quotes. One typed by hand is blue as well, if it has a slash or an ending: `@anna` is
+    no path, and a file `LICENSE` is written `@./LICENSE`. The agent gets the path and reads the file itself.
   - The project can be chosen in a new chat only, from your projects or as a new folder. After that it has no arrow.
   - The menu of the account lists those of the chosen agent, each with how much is used or left in grey, "71% used" or "$8.42 left".
     One at its limit says when it is back instead, or only "at its limit" if that is not known, and can still be chosen. If its
@@ -444,6 +466,15 @@ What the screens share:
     card.
   - Answered questions stand in the chat under "Asked 3 questions", each with what you said. They are open while the turn goes on
     and fold when it is over.
+- Plan that waits for your yes: a card in the place of an approval, with its title, the plan and a line "Or say what should be
+  different". In "Workspace read" the button says "Start and allow edits" and sets the chat to "Workspace write"; behind its arrow
+  stands "Start and ask before each edit". In the other modes it says "Start", and with words in the line "Send back". Ctrl+Enter
+  presses it; Enter makes a new line. The cross, and Esc in the card, close it without an answer, and the agent is told so.
+  - If you change the mode while the card is there, the button says what it does then. As with an approval, a press that comes right
+    after the card, or right after such a change, does not count.
+  - The card takes at most half the window. Then the plan scrolls while its title, the line and the button stay in view.
+  - Afterwards the chat has "Planned" with the title and "approved", "sent back" or "closed without an answer", and "stopped" if you
+    pressed Stop. The approved plan is open while the turn goes on. Opened, one that was sent back has your words under it.
 - Plan of an agent: the last thing in its turn while it works, open, the step at work brighter than the others. Of more than eight
   steps you see the last one done, the one at work and the next three, between "Show earlier" and "Show more", each with the number
   hidden there. When the turn is over, the plan folds where it was last changed: "Plan 5 of 5 done", or "Plan 2 of 4 done" if the

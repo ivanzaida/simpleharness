@@ -38,6 +38,39 @@ fn whole_begins_with_a_project() {
 }
 
 #[test]
+fn whole_names_a_file_in_a_message() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    fs::write(computer.project().join("two words.csv"), "").unwrap();
+    let mut window = Window::open(&computer, hands);
+    window.types("message-text", "read @cs/im");
+    window.until("nothing fits", |own| own.shows("No file or folder found"));
+    window.types("message-text", "read @im/cs");
+    window.awaits_in("message-files-0", "csv.rs");
+    window.takes_a_name("message-files-0");
+    assert_eq!(window.value("message-text"), "read @src/import/csv.rs ");
+    window.write("and @words");
+    window.awaits_in("message-files-0", "two words.csv");
+    window.takes_a_name("message-files-0");
+    window.write("please");
+    let whole = "read @src/import/csv.rs and @\"two words.csv\" please";
+    assert_eq!(window.value("message-text"), whole);
+    window.key("Enter");
+    window.awaits("The rest looks alike.");
+    window.awaits_the_end();
+
+    let named = window.last_with_text("message-", "@src/import/csv.rs");
+    let file = window
+      .ids(&named)
+      .into_iter()
+      .find(|id| id.ends_with("-file-0"))
+      .unwrap();
+    window.press(&file);
+    window.awaits_in("place-of-panes", "fn");
+  });
+}
+
+#[test]
 fn whole_asks_before_a_command_runs() {
   with_both_hands(|hands| {
     let computer = Computer::with_the_project();
@@ -59,6 +92,38 @@ fn whole_asks_before_a_command_runs() {
     window.awaits("One test fails:");
     window.last_with_text("step-", "1 failed");
     window.last_with_text("step-", "test keeps_last_row_without_newline ... FAILED");
+  });
+}
+
+#[test]
+fn whole_shows_a_plan_and_edits_after_the_yes_without_a_question() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    window.picks("under-box-mode", "choose-mode-read");
+    window.awaits_in("under-box-mode", "Workspace read");
+    window.says("propose a fix");
+    window.reads("proposed-plan");
+    assert_eq!(window.text("proposed-plan-answer"), "Start and allow edits");
+    window.types("proposed-plan-different", "Say in the README what is new");
+    window.awaits_in("proposed-plan-answer", "Send back");
+    window.press("proposed-plan-answer");
+
+    window.last_with_text("planned-", "sent back");
+    window.awaits_in("proposed-plan", "Say in the README what is new");
+    window.reads("proposed-plan");
+    assert_eq!(window.value("proposed-plan-different"), "");
+    window.press("proposed-plan-answer");
+    window.awaits_in("under-box-mode", "Workspace write");
+    let planned = window.last_with_text("planned-", "approved");
+    window.until("nobody works any more", |window| {
+      assert!(!window.is_there("approval"), "the plan has allowed the edits");
+      window.is_there("message-send") && !window.is_there("message-stop")
+    });
+    assert!(window.shows("three new tests"));
+    assert!(!window.is_there(&format!("{planned}-text")), "it is folded now");
+    let code = fs::read_to_string(computer.project().join("src/import/csv.rs")).unwrap();
+    assert!(code.contains("while input.read_line(&mut line)? > 0 {"));
   });
 }
 

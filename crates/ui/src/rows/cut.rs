@@ -50,6 +50,7 @@ enum Gives {
   Alone,
   First,
   Second,
+  Last,
 }
 
 impl Cut {
@@ -67,6 +68,11 @@ impl Cut {
   pub(crate) fn detail(mut self) -> Self {
     self.gives = Gives::Second;
     self.color(Shade::Soft)
+  }
+
+  pub(crate) fn last(mut self) -> Self {
+    self.gives = Gives::Last;
+    self
   }
 
   pub(super) fn tip(mut self, tip: Tip) -> Self {
@@ -114,6 +120,7 @@ impl Component for Drawn {
         .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_NAME))
         .shrink_then(2, ShrinkLimit::MinSize),
       Gives::Second => row.shrink_order(1),
+      Gives::Last => row.shrink_order(2),
     };
     match cut.tip {
       Tip::WhenCut => tip(&cut.text).when_cut(&self.text).mount(ctx, row),

@@ -1,10 +1,10 @@
 use std::fs;
 
 use serde_json::{Value, json};
-use simpleharness_link::approval::{Approval, Decision, Need, Offer};
+use simpleharness_link::approval::{Approval, Decision, Mode, Need, Offer};
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Begun, Question, Reply, What};
-use simpleharness_link::question::{Choice, Picked};
+use simpleharness_link::question::{Choice, Picked, PlanReply, ProposedPlan};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Image, Step, ToolAnswer, ToolCall, Usage};
@@ -401,6 +401,18 @@ fn fixes(chat: Conversation) -> Conversation {
   chat
 }
 
+pub fn names_a_file() -> Conversation {
+  let mut chat = csv(Far::Passed);
+  goes_on(&mut chat, "Does @src/import/csv.rs keep a line that has only spaces?");
+  reads(&mut chat, &["src/import/csv.rs"]);
+  chat.text(
+    "No. parse_row trims the fields, not the line, so spaces count as one empty field and the row is refused with \
+     “expected 6 fields, got 1”.",
+  );
+  chat.ends(Ended::Done);
+  at_once(since(chat, REVIEW))
+}
+
 pub fn plan_done() -> Conversation {
   at_once(since(fixes(csv(Far::Passed)), FIX))
 }
@@ -425,6 +437,61 @@ pub fn asks_long() -> Conversation {
   let mut chat = goes_nightly();
   codex_holds_percent(&mut chat, 47);
   wants_to_know(&mut chat, [nightly()]);
+  at_once(chat)
+}
+
+fn shows_a_plan(chat: &mut Conversation, call: &str, third: &str) {
+  let plan = format!(
+    "The nightly import has a reader of its own, so the fix never reached it. I’d let both use the same one.\n\n\
+     1. Move the reader out of src/import/csv.rs into src/csv.rs, and let both imports use it.\n\
+     2. Skip blank lines there, and write each one to import.log with its file and line.\n\
+     3. {third}\n\
+     4. Run the nightly import on last week’s files and compare the result with what we have.\n\n\
+     Files that can be read today give the same result as before. Six files change."
+  );
+  let plan = ProposedPlan {
+    title: "Skip blank lines in the nightly import".to_owned(),
+    plan,
+  };
+  chat.calls(call, "present_plan", json!(plan));
+  chat.asks(who("Codex"), Question::Plan(plan));
+}
+
+fn plans_nightly() -> Conversation {
+  let mut chat = fixes(csv(Far::Passed));
+  chat.listed.mode = Mode::Read;
+  goes_on(&mut chat, "Do the same for the nightly import. Show me a plan first.");
+  let files = ["src/nightly.rs", "tests/nightly.rs", "nightly.toml", "README.md"];
+  reads(&mut chat, &files);
+  searches(&mut chat, "blank");
+  chat.text("I’ve looked at how it reads its files. This is what I’d do.");
+  codex_holds_percent(&mut chat, 47);
+  let third = "Change the two tests in tests/nightly.rs that expect the import to stop.";
+  shows_a_plan(&mut chat, "plan-1", third);
+  chat
+}
+
+pub fn plan_to_approve() -> Conversation {
+  at_once(plans_nightly())
+}
+
+pub fn plan_started() -> Conversation {
+  let mut chat = plans_nightly();
+  let different = "Leave both tests as they are, and tell me first how many rows of last week we lost.".to_owned();
+  chat.answered(scene::asked(&chat), Reply::Plan(PlanReply::SendBack { different }));
+  chat.gives("plan-1", "The user has not approved the plan.");
+  let days = [9, 10, 11, 12, 13, 14].map(|day| format!("data/2026-03-{day:02}.csv"));
+  reads(&mut chat, &days.each_ref().map(String::as_str));
+  chat.text(
+    "Eleven rows in last week’s files, all of them blank. The two tests stay as they are, with an option that turns \
+     skipping off.",
+  );
+  let third = "Add an option that turns skipping off, so that both tests stay as they are.";
+  shows_a_plan(&mut chat, "plan-2", third);
+  chat.answered(scene::asked(&chat), Reply::Plan(PlanReply::Start { allow_edits: true }));
+  chat.listed.mode = Mode::Write;
+  chat.gives("plan-2", "The user approved the plan.");
+  chat.calls("edit", "edit_file", json!({ "path": "src/csv.rs" }));
   at_once(chat)
 }
 

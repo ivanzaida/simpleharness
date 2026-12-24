@@ -17,7 +17,7 @@ use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
 use super::refusal::{fault, of_settings, refused};
 use super::{Parts, system};
 use crate::agent::{Agent, Browser};
-use crate::conversation::Chats;
+use crate::conversation::{Chats, Reach};
 use crate::helpers::{Equipment, Staff};
 use crate::instructions::{self, About};
 use crate::mcp::{ListMcpResources, ReadMcpResource};
@@ -44,7 +44,7 @@ use crate::tools::{Desk, EditFile, ReadFile, Setup};
 const PATIENCE: Duration = Duration::from_secs(10);
 const PAUSE: Duration = Duration::from_millis(20);
 
-/// `delegate` is not among them, for helpers have these too.
+/// Without `delegate` and `present_plan`, for helpers have these too.
 fn tools(parts: &Parts, questions: Questions, tasks: &Tasks, shells: Shells, skill: &Arc<Skill>) -> Vec<Arc<dyn Tool>> {
   vec![
     Arc::new(ReadFile),
@@ -124,13 +124,17 @@ impl Kit {
     self.parts.settings.now()
   }
 
+  pub fn reach(&self) -> Option<Reach> {
+    reach(&self.parts, &self.project)
+  }
+
   pub fn chats(&self) -> Arc<Chats> {
     self.parts.chats.clone()
   }
 
-  pub fn shelves(&self, delegate: Option<Arc<dyn Shelf>>) -> Vec<Arc<dyn Shelf>> {
+  pub fn shelves(&self, not_for_helpers: Option<Arc<dyn Shelf>>) -> Vec<Arc<dyn Shelf>> {
     let mut shelves = vec![self.tools.clone()];
-    shelves.extend(delegate);
+    shelves.extend(not_for_helpers);
     shelves.push(self.parts.servers.clone());
     shelves.push(Arc::new(Finding::new(shelves.clone())));
     shelves
@@ -260,6 +264,16 @@ pub fn trusted(settings: &Settings, project: &str) -> Vec<PathBuf> {
   let project = settings.project(project);
   let folders = project.iter().flat_map(|project| &project.trusted);
   folders.map(PathBuf::from).collect()
+}
+
+/// `None` once the project has left the settings, and with it the folders that the person trusts there.
+pub fn reach(parts: &Parts, project: &str) -> Option<Reach> {
+  let settings = parts.settings.now();
+  settings.project(project).map(|_| Reach {
+    project: project.into(),
+    trusted: trusted(&settings, project),
+    data: parts.data.clone(),
+  })
 }
 
 pub fn is_there(project: &str) -> Result<(), Refusal> {

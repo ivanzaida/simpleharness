@@ -154,6 +154,15 @@ impl Window {
   }
 
   #[track_caller]
+  pub fn takes_a_name(&mut self, line: &str) {
+    match self.hands {
+      Hands::Mouse => self.click(line),
+      Hands::Keys => self.key("Enter"),
+    }
+    self.awaits_that_it_is_gone(line);
+  }
+
+  #[track_caller]
   pub fn picks_model(&mut self, agent: &str, model: &str) {
     self.press("agent");
     match self.hands {
@@ -223,7 +232,7 @@ impl Window {
 
   #[track_caller]
   pub fn allows(&mut self) {
-    self.is_asked();
+    self.reads("approval");
     match self.hands {
       Hands::Mouse => self.click("approval-allow"),
       Hands::Keys => self.key("Ctrl+Enter"),
@@ -232,13 +241,13 @@ impl Window {
 
   #[track_caller]
   pub fn denies(&mut self) {
-    self.is_asked();
+    self.reads("approval");
     self.press("approval-deny");
   }
 
   #[track_caller]
-  fn is_asked(&mut self) {
-    self.awaits_id("approval");
+  pub fn reads(&mut self, id: &str) {
+    self.awaits_id(id);
     // Nothing is taken that is pressed before anybody could have read what is asked.
     self.backstage.wait(Duration::from_secs(1));
     self.turn();

@@ -28,6 +28,20 @@ pub struct Surroundings {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Named {
+  /// From the project's folder on, or whole if it is not in there. As on the disk: put it through
+  /// [`written_out`](crate::visible::written_out) before it is shown.
+  pub path: String,
+  pub is_folder: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Found {
+  pub files: Vec<Named>,
+  pub is_reading: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Page {
   /// From the project's folder on, or whole if it is not in there. As on the disk: put it through
   /// [`written_out`](crate::visible::written_out) before it is shown.

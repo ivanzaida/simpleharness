@@ -11,6 +11,7 @@ use simpleharness_link::visible::seen;
 use super::changes::notes::{Left, Note, Settled};
 use super::changes::{Files, Texts};
 use super::pieces;
+use super::turns::{self, Turn};
 use crate::tools::Image;
 use crate::tools::change::Meant;
 
@@ -122,7 +123,9 @@ pub(super) struct Batch {
   pub open: Option<u64>,
   pub files: Option<Arc<Files>>,
   pub texts: Texts,
+  pub turns: Vec<Turn>,
   pub over: Vec<u64>,
+  pub mode: Option<Mode>,
 }
 
 pub(super) fn begin(change: &Transaction, project: &str, mode: Mode, now: u64) -> rusqlite::Result<ChatId> {
@@ -238,23 +241,35 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
     touch.execute(params![sql(last.at), batch.open.map(sql), chat])?;
   }
   if let Some(files) = &batch.files {
-    save_files(change, chat, files, &batch.texts)?;
+    save_files(change, batch.chat, files, &batch.texts)?;
   }
-  for note in &batch.over {
-    // SQLite gives a number again as soon as its note is gone, and be it for another chat.
-    let mut remove = change.prepare_cached("DELETE FROM chat_notes WHERE id = ? AND chat = ?")?;
-    remove.execute([sql(*note), chat])?;
+  for turn in &batch.turns {
+    turns::save(change, batch.chat, turn)?;
   }
+  remove_notes(change, batch.chat, &batch.over)?;
   if let Some(session) = &batch.session {
     change.execute(
       "INSERT OR REPLACE INTO chat_sessions VALUES (?, ?, ?, ?, ?)",
       params![chat, session.agent, session.account, session.name, sql(session.turn)],
     )?;
   }
+  if let Some(mode) = batch.mode {
+    set_mode(change, batch.chat, mode)?;
+  }
   Ok(())
 }
 
-fn save_files(change: &Transaction, chat: i64, files: &Files, texts: &Texts) -> rusqlite::Result<()> {
+pub(super) fn remove_notes(change: &Transaction, chat: ChatId, notes: &[u64]) -> rusqlite::Result<()> {
+  // SQLite gives a number again as soon as its note is gone, and be it for another chat.
+  let mut remove = change.prepare_cached("DELETE FROM chat_notes WHERE id = ? AND chat = ?")?;
+  for note in notes {
+    remove.execute([sql(*note), sql(chat)])?;
+  }
+  Ok(())
+}
+
+pub(super) fn save_files(change: &Transaction, chat: ChatId, files: &Files, texts: &Texts) -> rusqlite::Result<()> {
+  let chat = sql(chat);
   change.execute(
     "INSERT OR REPLACE INTO chat_files VALUES (?, ?)",
     params![chat, json(files)?],
@@ -566,7 +581,13 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
     })?;
     let Settled { calls, files, texts } = settled.remove(&chat).unwrap_or_default();
     if !calls.is_empty() {
-      save_files(change, sql(chat), &files, &texts)?;
+      save_files(change, chat, &files, &texts)?;
+    }
+    let first = last.max(base) + 1;
+    let (calls, kept): (Vec<_>, Vec<_>) = calls.into_iter().unzip();
+    for (files, begun) in kept.into_iter().zip(first..) {
+      let texts = texts.clone();
+      turns::save(change, chat, &Turn { begun, files, texts })?;
     }
     let calls = calls.into_iter().map(What::Changed);
     let questions = questions.into_iter().map(|question| What::Withdrawn { question });
@@ -577,7 +598,7 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
     let with_time = |what| (heard, what);
     let before_helpers = calls.chain(questions).map(with_time);
     let ends = before_helpers.chain(helpers).chain(turn.map(with_time));
-    for ((at, what), number) in ends.zip(last.max(base) + 1..) {
+    for ((at, what), number) in ends.zip(first..) {
       let entry = Entry {
         number,
         at,

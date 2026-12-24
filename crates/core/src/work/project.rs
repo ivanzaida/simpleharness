@@ -6,7 +6,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use simpleharness_link::messages::Refusal;
-use simpleharness_link::project::{Contents, Page, Surroundings};
+use simpleharness_link::project::{Contents, Found, Page, Surroundings};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tokio::task::spawn_blocking;
@@ -21,6 +21,10 @@ use crate::instructions::project::{folders, git_folder, git_line, paths};
 use crate::tools::path::{MOST_LEVELS, NoPlace, Place, Workspace, open, plain, shortened};
 use crate::tools::picture;
 use crate::tools::text::{BYTE_ORDER_MARK, LARGEST_FILE, utf_8, utf_16};
+pub use lists::Lists;
+
+mod find;
+mod lists;
 
 const MOST_TEXT: usize = 2 * 1024 * 1024;
 
@@ -60,6 +64,18 @@ pub async fn page(parts: &Parts, project: String, path: String) -> Result<Page, 
     })
   })
   .await
+}
+
+pub async fn find(
+  parts: &Parts,
+  project: String,
+  letters: String,
+  changed: Vec<String>,
+  reads_again: bool,
+) -> Result<Found, Refusal> {
+  let trusted = known(parts, &project).await?;
+  let lists = parts.lists.of(&project, trusted, &parts.data, reads_again);
+  looking(move |_| Ok(lists.find(&letters, &changed))).await
 }
 
 /// A project that is no longer in the settings is known as long as it has chats.
