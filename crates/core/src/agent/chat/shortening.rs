@@ -146,7 +146,7 @@ impl ChatApi {
     let is_summary = |message: &Message| matches!(message, Message::Summary { .. });
     let since = older.iter().rposition(is_summary).map_or(0, |place| place + 1);
     let is_worth_it = room.is_worth_it(holds.scale.tokens(weight(&older[since..], talk.sees)));
-    if talk.context.has_tried || talk.session.is_kept() || room.is_taken() || !is_worth_it {
+    if talk.context.has_tried || room.is_taken() || !is_worth_it {
       return Ok(false);
     }
     talk.context.has_tried = true;
@@ -162,7 +162,8 @@ impl ChatApi {
       talk.steps.send(Step::SumsUp(SumsUp::CameToNothing)).await;
       return Ok(false);
     };
-    talk.session.shorten(begins, summary);
+    let saved = talk.session.shorten(begins, summary).await;
+    saved.map_err(|error| self.not_saved(&error))?;
     talk.context.has_failed = false;
     talk.steps.send(Step::SumsUp(SumsUp::Done)).await;
     Ok(true)

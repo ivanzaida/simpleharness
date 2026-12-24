@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
-use rusqlite::params;
+use rusqlite::{Transaction, params};
 
 use super::both_ways;
 use super::message::{Message, UNANSWERED};
@@ -150,11 +150,9 @@ impl Session {
     self.messages = less;
   }
 
-  pub fn is_kept(&self) -> bool {
-    self.kept.is_some()
-  }
-
-  pub fn shorten(&mut self, place: usize, summary: Message) {
+  /// What the API has not taken yet stays unsaved.
+  pub async fn shorten(&mut self, place: usize, summary: Message) -> Result<(), StoreError> {
+    let saved = self.unsaved.saturating_sub(place);
     self.ids_summed_up = self.call_ids();
     self.messages.splice(..place, [summary]);
     for message in &mut self.messages {
@@ -162,6 +160,11 @@ impl Session {
       if let Message::Model { tokens_so_far, .. } = message {
         *tokens_so_far = None;
       }
+    }
+    self.unsaved = saved + 1;
+    match &self.kept {
+      Some(kept) => kept.replace(&self.messages[..self.unsaved]).await,
+      None => Ok(()),
     }
   }
 
@@ -265,20 +268,30 @@ impl Drop for Session {
 
 impl Kept {
   async fn save(&self, place: usize, messages: &[Message]) -> Result<(), StoreError> {
-    let messages: Vec<_> = messages.iter().map(json).collect::<Result<_, _>>()?;
-    let id = self.id;
-    let save = self.store.write(move |change| {
-      let mut put = change.prepare_cached(
-        "INSERT INTO api_message VALUES (?, ?, ?)
-         ON CONFLICT (session, number) DO UPDATE SET message = excluded.message",
-      )?;
-      for (number, message) in (place as i64..).zip(&messages) {
-        put.execute(params![id, number, message])?;
-      }
-      Ok(())
-    });
+    let (id, messages) = (self.id, json(messages)?);
+    let save = self.store.write(move |change| put(change, id, place, &messages));
     save.await
   }
+
+  async fn replace(&self, messages: &[Message]) -> Result<(), StoreError> {
+    let (id, messages) = (self.id, json(messages)?);
+    let replace = self.store.write(move |change| {
+      change.execute("DELETE FROM api_message WHERE session = ?", [id])?;
+      put(change, id, 0, &messages)
+    });
+    replace.await
+  }
+}
+
+fn put(change: &Transaction, session: i64, place: usize, messages: &[String]) -> rusqlite::Result<()> {
+  let mut put = change.prepare_cached(
+    "INSERT INTO api_message VALUES (?, ?, ?)
+     ON CONFLICT (session, number) DO UPDATE SET message = excluded.message",
+  )?;
+  for (number, message) in (place as i64..).zip(messages) {
+    put.execute(params![session, number, message])?;
+  }
+  Ok(())
 }
 
 /// Without its calls: their arguments may be cut off, and none of them was run.
@@ -297,7 +310,7 @@ fn tokens_so_far(coming: &Reply) -> Option<u64> {
   usage.map(both_ways)
 }
 
-fn json(message: &Message) -> Result<String, StoreError> {
-  serde_json::to_string(message)
-    .map_err(|error| StoreError::Failed(rusqlite::Error::ToSqlConversionFailure(error.into())))
+fn json(messages: &[Message]) -> Result<Vec<String>, StoreError> {
+  let json = messages.iter().map(serde_json::to_string).collect::<Result<_, _>>();
+  json.map_err(|error| StoreError::Failed(rusqlite::Error::ToSqlConversionFailure(error.into())))
 }
