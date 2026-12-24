@@ -1,7 +1,7 @@
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{Effect, Memo};
+use lurq::core::{Effect, Memo, Signal};
 use lurq::node::Element;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::server::ServerState;
@@ -9,17 +9,18 @@ use simpleharness_link::settings::Account;
 use simpleharness_link::tools::BUILT_IN;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::Handle;
+use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::NOT_NOW;
 use simpleharness_ui::under_box::{Opens, SettingsRow};
 use simpleharness_ui::words;
 
 use crate::chat::account_menu::{AccountMenu, AccountMenuProps};
 use crate::chat::mode_menu::{ModeMenu, ModeMenuProps};
-use crate::chat::models::instead::trouble_of;
+use crate::chat::models::instead::{how_much, trouble_of};
 use crate::chat::project_menu::{ProjectMenu, ProjectMenuProps};
 use crate::chat::servers_menu::{ServersMenu, ServersMenuProps};
 use crate::desk::Desk;
-use crate::known::{Known, OpenChat};
+use crate::known::{Known, OpenChat, Opening, Room};
 
 #[derive(Clone, PartialEq)]
 pub struct UnderBoxProps {
@@ -51,7 +52,9 @@ struct OfChat {
   account: Memo<Option<Account>>,
   mode: Memo<Mode>,
   tools_on: Memo<usize>,
+  short: Signal<Option<Room>>,
   _closes: Effect,
+  _asks: Effect,
 }
 
 impl Component for OfChat {
@@ -69,6 +72,20 @@ impl Component for OfChat {
         }
       })
     };
+    let asks = desk.known.asks_for_usage({
+      let chat = chat.clone();
+      // Until it is read, nobody knows which account it goes on with.
+      move || match chat.opening.get() {
+        Opening::There => chat.goes_with().map(|with| with.account).into_iter().collect(),
+        Opening::Reading | Opening::Lost { .. } => Vec::new(),
+      }
+    });
+    // No memo: which limits count changes with the account, and a memo follows only what its first run has read.
+    let short = ctx.signal(None);
+    ctx.on_effect({
+      let (desk, chat, short) = (desk.clone(), chat.clone(), short.clone());
+      move || set(&short, gets_short(&desk, &chat))
+    });
     let account = {
       let (known, chat) = (desk.known.clone(), chat.clone());
       ctx.memo(move || {
@@ -100,7 +117,9 @@ impl Component for OfChat {
       account,
       mode,
       tools_on,
+      short,
       _closes: closes,
+      _asks: asks,
     }
   }
 
@@ -116,14 +135,16 @@ impl Component for OfChat {
     // The first message is begun in the project that the chat had when it was sent.
     let can_be_elsewhere = is_new && !chat.sending.get();
     let account = self.account.get();
-    let is_away = self.desk.known.is_away();
+    let (is_away, short) = (self.desk.known.is_away(), self.short.get());
     let row = SettingsRow {
       id: "under-box".into(),
       project,
       project_menu: can_be_elsewhere.then(|| self.project_menu.clone()),
       account_menu: account.is_some().then(|| self.account_menu.clone()),
       account_trouble: account.as_ref().and_then(|account| {
-        let trouble = trouble_of(&Words::of(ctx), &self.desk.known, &account.id);
+        let words = Words::of(ctx);
+        let trouble = trouble_of(&words, &self.desk.known, &account.id);
+        let trouble = trouble.or_else(|| Some(how_much(&words, &self.desk.clock, short.as_ref()?)));
         trouble.map(|trouble| trouble.to_string())
       }),
       account: account.map(|account| account.name),
@@ -169,6 +190,17 @@ fn follow(known: &Known, chat: &OpenChat) {
   chat.chosen.with(|_| ());
   chat.listed.with(|_| ());
   chat.chosen_mode.with(|_| ());
+}
+
+fn gets_short(desk: &Desk, chat: &OpenChat) -> Option<Room> {
+  let with = chat.goes_with()?;
+  let model = desk.known.model_of(&with);
+  let room = desk.known.room(&with.account, model.as_deref())?;
+  let is_short = match &room {
+    Room::UsedUp { .. } | Room::Beyond(_) => true,
+    Room::Within(allowance) => allowance.is_short(desk.clock.by_the_minute()),
+  };
+  is_short.then_some(room)
 }
 
 fn tools_on(known: &Known) -> usize {

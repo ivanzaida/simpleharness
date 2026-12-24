@@ -6,6 +6,7 @@ use lurq::ui::{Button, MenuItem};
 use simpleharness_link::agent::Model;
 use simpleharness_link::settings::Account;
 use simpleharness_ui::agent_menu::{trouble, waiting};
+use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Line, item};
@@ -13,7 +14,7 @@ use simpleharness_ui::words::in_one_line;
 
 use crate::chat::models::choice::back;
 use crate::desk::Desk;
-use crate::known::{Known, Mend, Said, SignInTo, SigningIn};
+use crate::known::{Known, Mend, Room, Said, SignInTo, SigningIn};
 
 /// A list alone proves nothing: Claude Code gives one while it is signed out, and many an API whatever its key is.
 fn mend(known: &Known, account: &str) -> Option<Mend> {
@@ -107,6 +108,13 @@ pub fn trouble_of(words: &Words, known: &Known, account: &str) -> Option<Arc<str
 pub struct AccountLine {
   pub line: MenuItem,
   pub works: bool,
+}
+
+pub fn how_much(words: &Words, clock: &Clock, room: &Room) -> Arc<str> {
+  match room {
+    Room::UsedUp { limit, .. } => back(words, clock, limit),
+    Room::Beyond(allowance) | Room::Within(allowance) => words.used_or_left(allowance),
+  }
 }
 
 pub fn account_line(ctx: &Ctx, desk: &Desk, account: &Account) -> AccountLine {
