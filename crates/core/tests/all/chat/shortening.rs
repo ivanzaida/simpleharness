@@ -1,5 +1,3 @@
-#![expect(dead_code, reason = "the tests of what is saved need the rest")]
-
 use simpleharness_core::event::SumsUp;
 
 use super::*;
@@ -326,6 +324,39 @@ async fn chat_does_not_need_to_be_told_how_much_a_model_holds() {
 }
 
 #[tokio::test]
+async fn chat_cuts_an_answer_that_is_too_much_by_itself() {
+  for size in [LISTED, UNKNOWN] {
+    let small = Small::start(
+      size,
+      [
+        reads("src/a.rs"),
+        reads("log.txt"),
+        said(SUMMARY),
+        reads("src/b.rs"),
+        said("It is fixed."),
+      ],
+    )
+    .await;
+    let files = [file("a", 14_000), file("log", 60_000), file("b", 100)];
+    let kept = Kept::new();
+    let first = turn(WISH, Desk::with(files.clone()), None);
+    let (steps, end) = finish(kept.api(&small.url), first).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    assert_eq!(small.questions().len(), 1);
+    let last = small.asked().last().unwrap().messages();
+    let log = last[2]["content"].as_str().unwrap();
+    assert!(log.starts_with("log begins.") && log.ends_with("log ends."), "{log}");
+    assert!(log.contains("characters are left out here") && log.contains("Ask for less at once"));
+    assert!((7_000..9_000).contains(&log.len()), "{}", log.len());
+    assert_eq!(last[4]["content"], files[2].text.as_str());
+    let whole = steps
+      .iter()
+      .any(|step| matches!(step, Step::ToolResult { answer, .. } if *answer == files[1]));
+    assert!(whole, "the chat keeps all of it");
+  }
+}
+
+#[tokio::test]
 async fn chat_ends_if_nothing_makes_it_short_enough() {
   let too_long = "has become too long for this model";
   let kept = Kept::new();
@@ -477,6 +508,35 @@ async fn chat_goes_on_without_a_summary_that_is_of_no_use() {
 }
 
 #[tokio::test]
+async fn chat_ends_with_the_first_refusal_if_the_summary_is_of_no_use() {
+  for (why, says) in of_no_use() {
+    let kept = Kept::new();
+    let answers = [
+      said(&long("Yes.", 9_000)),
+      said(&long("Yes.", 9_000)),
+      says,
+      said("Shorter."),
+    ];
+    let small = Small::start(UNKNOWN, answers).await;
+    let id = said_before(&kept, &small, &["One?", "Two?"]).await;
+    let much = turn(&long("Read this.", 18_000), Desk::with([]), Some(&id));
+    let (steps, end) = finish(kept.api(&small.url), much).await;
+    assert!(failure(end).contains("has become too long for this model"), "{why}");
+    assert_eq!(sums_up(&steps), [SumsUp::Begun, SumsUp::CameToNothing], "{why}");
+
+    let (_, end) = finish(
+      kept.api_of_next_runner(&small.url),
+      turn("Three?", Desk::with([]), Some(&id)),
+    )
+    .await;
+    assert!(matches!(end, End::Done), "{why}: {end:?}");
+    let last = small.asked().last().unwrap().messages();
+    let said: Vec<_> = last.iter().filter(|message| message["role"] == "user").collect();
+    assert_eq!(said, [&user("One?"), &user("Two?"), &user("Three?")], "{why}");
+  }
+}
+
+#[tokio::test]
 async fn chat_ends_a_turn_that_has_no_money_left_for_a_summary() {
   let answers = [reads("a"), reads("b"), Says::Refuses(402, "{}")];
   let small = Small::start(LISTED, answers).await;
@@ -488,4 +548,360 @@ async fn chat_ends_a_turn_that_has_no_money_left_for_a_summary() {
   .await;
   out_of_money(&end);
   assert_eq!(small.asked().len(), 3);
+}
+
+fn rows(kept: &Kept) -> Vec<String> {
+  let look = rusqlite::Connection::open(kept.folder.path().join("a.db")).unwrap();
+  let mut rows = look
+    .prepare("SELECT number || message FROM api_message ORDER BY session, number")
+    .unwrap();
+  let rows = rows.query_map([], |row| row.get(0)).unwrap();
+  rows.map(Result::unwrap).collect()
+}
+
+/// Before a third one there is more to sum up than fits.
+async fn two_turns(kept: &Kept, last: Vec<Says>) -> (Small, String) {
+  let answers = [
+    said(&long("First answer.", 13_000)),
+    said(&long("Second answer.", 13_000)),
+  ];
+  let small = Small::start(LISTED, answers.into_iter().chain(last)).await;
+  let id = said_before(kept, &small, &[WISH, "And the first row?"]).await;
+  (small, id)
+}
+
+#[tokio::test]
+async fn chat_is_as_it_was_after_a_stop_while_it_is_summed_up() {
+  let kept = Kept::new();
+  let holds = Says::Holds(json!({"content": "The user wants"}));
+  let (small, id) = two_turns(&kept, vec![holds, said(SUMMARY), said("Gone on.")]).await;
+  let before = rows(&kept);
+  let stop = CancellationToken::new();
+  let mut events = start(
+    Arc::new(kept.api(&small.url)),
+    turn("Third?", Desk::with([]), Some(&id)),
+    stop.clone(),
+  );
+  let begun = next(&mut events).await;
+  assert!(matches!(begun, Event::Step(Step::SumsUp(SumsUp::Begun))), "{begun:?}");
+  let deadline = Instant::now() + Duration::from_secs(20);
+  while small.asked().len() < 3 {
+    assert!(Instant::now() < deadline, "it never asked");
+    sleep(Duration::from_millis(5)).await;
+  }
+  stop.cancel();
+  let end = next(&mut events).await;
+  assert!(matches!(end, Event::End(End::Stopped)), "{end:?}");
+  kept.store.write(|_| Ok(())).await.unwrap();
+  assert_eq!(rows(&kept), before);
+
+  let (_, end) = finish(kept.api(&small.url), turn("Go on.", Desk::with([]), Some(&id))).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert!(small.questions()[1].contains("First answer."));
+}
+
+#[tokio::test]
+async fn chat_goes_on_from_a_saved_summary() {
+  let kept = Kept::new();
+  let (small, id) = two_turns(&kept, vec![said(SUMMARY), said("Third answer."), said("Gone on.")]).await;
+  let desk = || Desk::with([]);
+  let (steps, end) = finish(kept.api(&small.url), turn("Third?", desk(), Some(&id))).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(session(&steps[2..]), id);
+  let saved = rows(&kept);
+  assert_eq!(saved.len(), 3, "{saved:#?}");
+  assert!(saved[0].starts_with("0{\"summary\"") && saved[0].contains(SUMMARY));
+
+  let (_, end) = finish(kept.api_of_next_runner(&small.url), turn("Go on.", desk(), Some(&id))).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let asked = small.asked();
+  assert_eq!(asked.len(), 5);
+  let last = asked[4].messages();
+  assert_eq!(
+    last[0],
+    asked[3].messages()[0],
+    "the summary stays the same, for the cache of the server"
+  );
+  let summary = last[0]["content"].as_str().unwrap();
+  assert!(summary.contains(SUMMARY) && summary.ends_with("Third?"));
+  assert_eq!(
+    last[1..],
+    [json!({"role": "assistant", "content": "Third answer."}), user("Go on.")]
+  );
+}
+
+#[tokio::test]
+async fn chat_saves_a_summary_whole_or_not_at_all() {
+  let kept = Kept::new();
+  let (small, id) = two_turns(&kept, vec![said(SUMMARY), said(SUMMARY), said("Gone on.")]).await;
+  let before = rows(&kept);
+  let breaks = "CREATE TRIGGER breaks AFTER INSERT ON api_message BEGIN SELECT raise(ABORT, 'the disk is full'); END";
+  kept.store.write(|change| change.execute_batch(breaks)).await.unwrap();
+  let third = || turn("Third?", Desk::with([]), Some(&id));
+  let (_, end) = finish(kept.api(&small.url), third()).await;
+  let why = failure(end);
+  assert!(
+    why.contains("cannot be saved") && why.contains("the disk is full"),
+    "{why}"
+  );
+  assert_eq!(rows(&kept), before);
+
+  let mends = "DROP TRIGGER breaks";
+  kept.store.write(|change| change.execute_batch(mends)).await.unwrap();
+  let (_, end) = finish(kept.api(&small.url), third()).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+}
+
+#[tokio::test]
+async fn chat_keeps_the_summary_but_not_a_message_the_api_refuses() {
+  let kept = Kept::new();
+  let too_large = r#"{"error": {"message": "The image is larger than 8192 pixels."}}"#;
+  let last = vec![said(SUMMARY), Says::Refuses(400, too_large), said("Gone on.")];
+  let (small, id) = two_turns(&kept, last).await;
+  let shown = Turn {
+    images: vec![picture()],
+    ..turn("Look at this.", Desk::with([]), Some(&id))
+  };
+  let (steps, end) = finish(kept.api(&small.url).with_sight(true), shown).await;
+  assert!(failure(end).contains("larger than 8192"));
+  assert_eq!(sums_up(&steps), [SumsUp::Begun, SumsUp::Done]);
+  let (_, end) = finish(kept.api(&small.url), turn("Go on.", Desk::with([]), Some(&id))).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let last = small.asked().last().unwrap().text();
+  assert!(last.contains(SUMMARY) && !last.contains("Look at this."), "{last}");
+}
+
+#[tokio::test]
+async fn chat_only_tells_of_the_pictures_that_it_sums_up() {
+  let kept = Kept::new();
+  let answers = [
+    reads("map.png"),
+    said(&long("I see it.", 26_000)),
+    said(SUMMARY),
+    said("Gone on."),
+  ];
+  let small = Small::start(LISTED, answers).await;
+  let map = ToolAnswer {
+    images: vec![picture()],
+    ..ToolAnswer::ok("A map.")
+  };
+  let first = Turn {
+    images: vec![picture()],
+    ..turn("Look at this.", Desk::with([map]), None)
+  };
+  let (steps, end) = finish(kept.api(&small.url).with_sight(true), first).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let second = turn("And now?", Desk::with([]), Some(&session(&steps)));
+  let (_, end) = finish(kept.api(&small.url).with_sight(true), second).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert!(small.asked()[1].text().contains("data:image/png"));
+  let questions = small.questions();
+  let [question] = &questions[..] else {
+    panic!("{questions:?}")
+  };
+  assert!(!question.contains("data:image"), "{question}");
+  assert_eq!(
+    question
+      .matches("(a picture, image/png, that you do not get here)")
+      .count(),
+    2
+  );
+}
+
+#[tokio::test]
+async fn chat_sums_up_calls_together_with_their_answers() {
+  for (each, stays) in [(3_000, false), (200, true)] {
+    let kept = Kept::new();
+    let small = Small::start(
+      LISTED,
+      [
+        said(&long("Before.", 24_500)),
+        reads_all(&["1", "2", "3", "4", "5"]),
+        said(SUMMARY),
+        said("Gone on."),
+      ],
+    )
+    .await;
+    let id = said_before(&kept, &small, &[WISH]).await;
+    let tools = Arc::new(StopsAt {
+      path: "3",
+      gives: file("x", each),
+      arrived: Notify::new(),
+    });
+    let stop = CancellationToken::new();
+    let mut events = start(
+      Arc::new(kept.api(&small.url)),
+      turn("Read all five.", tools.clone(), Some(&id)),
+      stop.clone(),
+    );
+    timeout(Duration::from_secs(20), tools.arrived.notified())
+      .await
+      .unwrap();
+    stop.cancel();
+    while !matches!(next(&mut events).await, Event::End(_)) {}
+
+    let (_, end) = finish(kept.api(&small.url), turn("Go on.", Desk::with([]), Some(&id))).await;
+    assert!(matches!(end, End::Done), "{each}: {end:?}");
+    let asked = small.asked();
+    let after = asked[3].messages();
+    let has_calls = after.iter().any(|message| message.get("tool_calls").is_some());
+    let questions = small.questions();
+    let mentions = questions[0].matches("ended before this call was answered").count();
+    assert_eq!(
+      (has_calls, mentions),
+      if stays { (true, 0) } else { (false, 3) },
+      "{each}"
+    );
+  }
+}
+
+struct StopsAt {
+  path: &'static str,
+  gives: ToolAnswer,
+  arrived: Notify,
+}
+
+impl Toolbox for StopsAt {
+  fn definitions(&self) -> Vec<ToolDefinition> {
+    Desk::with([]).definitions()
+  }
+
+  fn call<'a>(&'a self, _: &'a str, call: ToolCall) -> BoxFuture<'a, ToolAnswer> {
+    Box::pin(async move {
+      if call.arguments["path"] == self.path {
+        self.arrived.notify_one();
+        std::future::pending::<()>().await;
+      }
+      self.gives.clone()
+    })
+  }
+}
+
+#[tokio::test]
+async fn chat_sums_up_whatever_the_server_counts() {
+  for (bytes_of_a_token, counts) in [
+    (2, Counts::Tokens),
+    (6, Counts::Tokens),
+    (4, Counts::Zeros),
+    (4, Counts::Nothing),
+  ] {
+    let size = Size {
+      bytes_of_a_token,
+      counts,
+      ..LISTED
+    };
+    let kept = Kept::new();
+    let many = 12;
+    let answers = (0..2 * many).map(|_| said(&long("Yes.", 4_000)));
+    let small = Small::start(size, answers).await;
+    let mut id = None;
+    for number in 0..many {
+      let prompt = format!("Question {number}?");
+      let (steps, end) = finish(kept.api(&small.url), turn(&prompt, Desk::with([]), id.as_deref())).await;
+      assert!(matches!(end, End::Done), "{end:?}");
+      let told = steps.iter().find_map(|step| match step {
+        Step::Session(id) => Some(id.clone()),
+        _ => None,
+      });
+      id = told;
+    }
+    let asked = small.asked();
+    assert!(asked.iter().all(|asked| !asked.is_refused), "{bytes_of_a_token}");
+    assert!(asked.iter().any(Asked::is_question), "{bytes_of_a_token}");
+  }
+}
+
+#[tokio::test]
+async fn chat_goes_on_with_a_model_that_holds_less() {
+  let kept = Kept::new();
+  let large = Size {
+    tokens: 1_000_000,
+    ..LISTED
+  };
+  let first = Small::start(
+    large,
+    [
+      reads("a"),
+      reads("b"),
+      said(&long("I have read them.", 60_000)),
+      said("Fine."),
+    ],
+  )
+  .await;
+  let files = [file("a", 60_000), file("b", 60_000)];
+  let (steps, end) = finish(kept.api(&first.url), turn(WISH, Desk::with(files), None)).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let id = session(&steps);
+  // The address belongs to the conversation, and the size to the model.
+  let address = "UPDATE api_session SET address = ?";
+  let small = Small::start(LISTED, [said(SUMMARY), said("Gone on.")]).await;
+  let url = small.url.clone();
+  kept
+    .store
+    .write(move |change| change.execute(address, [url]))
+    .await
+    .unwrap();
+
+  let (steps, end) = finish(kept.api(&small.url), turn("Go on.", Desk::with([]), Some(&id))).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(sums_up(&steps), [SumsUp::Begun, SumsUp::Done]);
+  let asked = small.asked();
+  assert_eq!(asked.len(), 2);
+  assert!(asked.iter().all(|asked| !asked.is_refused));
+  let question = &small.questions()[0];
+  for part in [WISH, "a begins.", "b ends.", "I have read them.", "are left out here"] {
+    assert!(question.contains(part), "{part}: {question}");
+  }
+}
+
+#[tokio::test]
+async fn chat_sums_up_two_chats_at_once() {
+  let kept = Kept::new();
+  let rounds = async |mark: &str| {
+    let (small, id) = two_turns(&kept, vec![said(mark), said("Gone on.")]).await;
+    let (_, end) = finish(kept.api(&small.url), turn("Third?", Desk::with([]), Some(&id))).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    small.asked().last().unwrap().text()
+  };
+  let (one, two) = tokio::join!(rounds("SUMMARY ONE"), rounds("SUMMARY TWO"));
+  assert!(one.contains("SUMMARY ONE") && !one.contains("SUMMARY TWO"));
+  assert!(two.contains("SUMMARY TWO") && !two.contains("SUMMARY ONE"));
+}
+
+#[tokio::test]
+async fn chat_sums_up_what_is_too_large_for_the_server() {
+  let kept = Kept::new();
+  let answers = [
+    said(&long("Yes.", 12_000)),
+    Says::Refuses(413, "<html></html>"),
+    said(SUMMARY),
+    said("Gone on."),
+  ];
+  let small = Small::start(UNKNOWN, answers).await;
+  let id = said_before(&kept, &small, &[WISH]).await;
+  let (_, end) = finish(kept.api(&small.url), turn("Go on.", Desk::with([]), Some(&id))).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert!(small.asked()[3].text().contains(SUMMARY));
+}
+
+#[tokio::test]
+async fn chat_takes_half_of_it_if_the_server_refuses_the_question_too() {
+  let kept = Kept::new();
+  let too_long = r#"{"error": {"code": "context_length_exceeded", "message": "No."}}"#;
+  let answers = [
+    said(&long("One.", 12_000)),
+    said(&long("Two.", 12_000)),
+    Says::Refuses(400, too_long),
+    Says::Refuses(400, too_long),
+    said(SUMMARY),
+    said("Gone on."),
+  ];
+  let small = Small::start(UNKNOWN, answers).await;
+  let id = said_before(&kept, &small, &["One?", "Two?"]).await;
+  let (steps, end) = finish(kept.api(&small.url), turn("Three?", Desk::with([]), Some(&id))).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(sums_up(&steps), [SumsUp::Begun, SumsUp::Done]);
+  let questions = small.questions();
+  assert_eq!(questions.len(), 2);
+  assert!(questions[1].len() < questions[0].len() * 2 / 3);
 }
