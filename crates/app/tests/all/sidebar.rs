@@ -67,8 +67,8 @@ pub fn with_an_archive() -> World {
     archived(FARES, FERRY_TIMES, "Fares for bicycles", 3 * WEEK),
     archived(SUMMER, FERRY_TIMES, "Summer timetable 2026", 4 * MONTH),
     archived(SET_UP, FERRY_TIMES, "Set up the project", 5 * MONTH),
-    archived(BY_DATE, PHOTO_SORTER, "Rename photos by date", 2 * MONTH),
-    archived(PHOTOS, NOTES_SITE, "Show photos on the start page", 3 * MONTH),
+    archived(BY_DATE, PHOTO_SORTER, "Rename photos by date", 3 * WEEK),
+    archived(PHOTOS, NOTES_SITE, "Show photos on the start page", 6 * WEEK),
   ]);
   world
 }
