@@ -270,12 +270,9 @@ impl Server {
         .variant(Type::Label.wrapped())
         .color(Shade::Attention)
     });
-    let output = (!details.printed.is_empty()).then(|| Output {
-      id: format!("printed-{}", server.id).into(),
-      label: words.t("servers.said"),
-      has_heading: true,
-      printed: self.printed(&details.printed),
-      stands: Stands::InChat,
+    let output = (!details.printed.is_empty()).then(|| {
+      let printed = self.printed(&details.printed);
+      what_it_said(words, &format!("printed-{}", server.id), printed)
     });
     let shows_all = self.shows_all.get();
     let hides = details.tools.len() > FIRST_TOOLS;
@@ -337,18 +334,21 @@ impl Server {
 }
 
 impl Server {
-  /// An output only ever grows, so another text is another output.
   fn printed(&self, text: &Arc<str>) -> Signal<Printed> {
     if self.printed.with(|(last, _)| last != text) {
-      let printed = Printed {
-        pieces: vec![text.clone()],
-        is_there: true,
-        is_over: true,
-        ..Printed::default()
-      };
-      self.printed.set((text.clone(), Signal::new(printed)));
+      self.printed.set((text.clone(), Printed::whole(text.clone())));
     }
     self.printed.with(|(_, printed)| printed.clone())
+  }
+}
+
+pub fn what_it_said(words: &Words, id: &str, printed: Signal<Printed>) -> Output {
+  Output {
+    id: id.into(),
+    label: words.t("servers.said"),
+    has_heading: true,
+    printed,
+    stands: Stands::InChat,
   }
 }
 
