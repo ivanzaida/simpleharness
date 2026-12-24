@@ -11,6 +11,7 @@ use simpleharness_link::visible::seen;
 use super::changes::notes::{Left, Note, Settled};
 use super::changes::{Files, Texts};
 use super::pieces;
+use super::waiting::{self, Slot, ToSave};
 use crate::tools::Image;
 use crate::tools::change::Meant;
 
@@ -123,6 +124,7 @@ pub(super) struct Batch {
   pub files: Option<Arc<Files>>,
   pub texts: Texts,
   pub over: Vec<u64>,
+  pub waiting: Option<ToSave>,
 }
 
 pub(super) fn begin(change: &Transaction, project: &str, mode: Mode, now: u64) -> rusqlite::Result<ChatId> {
@@ -222,7 +224,8 @@ pub(super) fn delete(change: &Transaction, chat: ChatId) -> rusqlite::Result<Opt
 
 pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> {
   let chat = sql(batch.chat);
-  for (picture, image) in &batch.pictures {
+  let of_waiting = batch.waiting.iter().flat_map(|waiting| &waiting.images);
+  for (picture, image) in batch.pictures.iter().chain(of_waiting) {
     let mut add = change.prepare_cached("INSERT OR IGNORE INTO chat_pictures VALUES (?, ?, ?, ?)")?;
     add.execute(params![chat, picture.name, picture.media_type, &*image.bytes])?;
   }
@@ -244,6 +247,9 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
     // SQLite gives a number again as soon as its note is gone, and be it for another chat.
     let mut remove = change.prepare_cached("DELETE FROM chat_notes WHERE id = ? AND chat = ?")?;
     remove.execute([sql(*note), chat])?;
+  }
+  if let Some(waiting) = &batch.waiting {
+    waiting::save(change, batch.chat, waiting)?;
   }
   if let Some(session) = &batch.session {
     change.execute(
@@ -488,6 +494,7 @@ pub(super) struct Found {
   pub ends: Ends,
   pub outcome: Option<Outcome>,
   pub files: Files,
+  pub waiting: Vec<Slot>,
 }
 
 pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<Found>> {
@@ -501,6 +508,7 @@ pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<F
     ends: ends(look, chat)?,
     outcome,
     files: files(look, chat)?,
+    waiting: waiting::find(look, chat)?,
   }))
 }
 

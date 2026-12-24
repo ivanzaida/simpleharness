@@ -7,7 +7,7 @@ use rusqlite::Transaction;
 use simpleharness_link::approval::{FileChange, Mode};
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Outcome, Reply, What};
-use simpleharness_link::messages::Until;
+use simpleharness_link::messages::{Refusal, Until};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::Helped;
@@ -25,7 +25,7 @@ use changes::notes::{self, SETTLING};
 use database::Found;
 use keeper::{Begin, GoBack, Keeper, Order};
 use list::{List, to_its_end};
-use shared::{New, Running, Shared, since_1970};
+use shared::{New, Running, Shared, State, since_1970};
 
 mod back;
 mod changes;
@@ -37,6 +37,7 @@ mod kind;
 mod list;
 mod pieces;
 mod shared;
+mod waiting;
 mod watch;
 
 pub use back::Forgotten;
@@ -46,6 +47,7 @@ pub(crate) use database::TABLES;
 pub(crate) use database::beginning;
 pub(crate) use history::CutOff;
 pub use list::{ListNews, ListWatch};
+pub(crate) use waiting::TABLES as WAITING;
 pub use watch::Watch;
 
 /// Longer than the lines of a change may be counted, for the chat hears of no helper meanwhile. Shorter than the runner
@@ -73,6 +75,8 @@ pub enum ChatError {
   #[error("{}", self.told())]
   ReplyGoesOn,
   #[error("{}", self.told())]
+  TooManyWait,
+  #[error("{}", self.told())]
   NotSaved(Told),
   #[error(transparent)]
   Store(#[from] StoreError),
@@ -90,6 +94,7 @@ impl ChatError {
       Self::MessageGone => told!("chat.message_gone"),
       Self::ReplyGone => told!("chat.reply_gone"),
       Self::ReplyGoesOn => told!("chat.reply_goes_on"),
+      Self::TooManyWait => told!("chat.too_many_wait", count = waiting::MOST),
       Self::NotSaved(why) => told!("chat.not_saved", why),
       Self::Store(error) => error.told(),
     }
@@ -110,13 +115,13 @@ pub struct Answerer {
 }
 
 impl Answerer {
-  fn begun(&self) -> What {
-    What::Begun(Begun {
+  fn begun(&self) -> Begun {
+    Begun {
       agent: self.name.clone(),
       account: self.account.clone(),
       model: self.model.clone(),
       effort: self.effort.clone(),
-    })
+    }
   }
 }
 
@@ -286,7 +291,7 @@ impl Chat {
   }
 
   pub fn is_answering(&self) -> bool {
-    self.shared.state().turn.is_some()
+    self.shared.state().is_answering()
   }
 
   pub fn works(&self) -> bool {
@@ -342,16 +347,75 @@ impl Chat {
         (None, Some(Outcome::Done)) => return Err(ChatError::NothingToTry),
         (None, Some(_)) => {}
       }
-      let begun = state.append(by.begun().into());
-      let stop = CancellationToken::new();
-      state.turn = Some(Running::new(begun, stop.clone()));
-      // The keeper is there as long as the chat is not gone.
-      let _ = self.orders.send(Order::Begin(Begin { begun, by, stop }));
-      Ok(begun)
+      Ok(self.begin_turn(state, by))
     })?;
     // Whatever becomes of it now, the chat has it and shows it.
     let _ = self.shared.saved(begun).await;
     Ok(())
+  }
+
+  fn begin_turn(&self, state: &mut State, by: Answerer) -> u64 {
+    let begun = state.append(What::Begun(by.begun()).into());
+    let stop = CancellationToken::new();
+    state.turn = Some(Running::new(begun, by.begun(), stop.clone()));
+    // The keeper is there as long as the chat is not gone.
+    let _ = self.orders.send(Order::Begin(Begin { begun, by, stop }));
+    begun
+  }
+
+  /// Comes back when the message is saved. `false` if nobody works in the chat: here it would wait for ever.
+  pub async fn wait(&self, message: Message, by: Begun, place: Option<u64>) -> Result<bool, ChatError> {
+    self.shared.wait(message, by, place).await
+  }
+
+  /// `None` if it does not wait any more.
+  pub async fn take_out(&self, waiting: u64) -> Result<Option<(Message, Begun)>, ChatError> {
+    self.shared.take_out(waiting).await
+  }
+
+  pub fn taken_out(&self, waiting: u64) -> Option<Begun> {
+    self.shared.taken_out(waiting)
+  }
+
+  pub async fn put_back(&self, waiting: u64, message: Message, by: Begun) -> Result<(), ChatError> {
+    self.shared.put_back(waiting, message, by).await
+  }
+
+  /// `true` if nobody works in the chat, so that somebody has to begin its turn now, as after [`Self::follows`].
+  pub fn send_now(&self, waiting: u64) -> Result<bool, ChatError> {
+    self.shared.send_now(waiting)
+  }
+
+  /// Waits until a turn is over behind which one that waits is to begin its own. `false` once the chat is gone.
+  pub async fn follows(&self) -> bool {
+    self.shared.follows().await
+  }
+
+  /// Whose turn is to begin. As long as it neither has nor cannot, the chat counts as working.
+  pub fn next_to_send(&self) -> Option<(u64, Begun)> {
+    self.shared.next_to_send()
+  }
+
+  /// What waits goes only once a person sends it.
+  pub fn hold_back(&self) {
+    self.shared.change(State::hold_back);
+  }
+
+  /// `false` if it is not the next one any more.
+  pub async fn send(&self, waiting: u64, by: Answerer) -> Result<bool, ChatError> {
+    let begun = self.shared.change(|state| {
+      let enters = state.enter_as_next(waiting)?;
+      Ok::<_, ChatError>(enters.then(|| self.begin_turn(state, by)))
+    })?;
+    if let Some(begun) = begun {
+      let _ = self.shared.saved(begun).await;
+    }
+    Ok(begun.is_some())
+  }
+
+  /// `false` if it is not the next one any more.
+  pub fn cannot_go(&self, waiting: u64, why: Refusal) -> bool {
+    self.shared.cannot_go(waiting, why)
   }
 
   /// `forget` hears of it before anything else can begin.
