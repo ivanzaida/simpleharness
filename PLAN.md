@@ -511,7 +511,11 @@ A search in what was said in your chats: it finds them by their name and project
 
 Runners on other computers. The window is built for them, see "Window and runner".
 
-Fixed pipelines, parallel comparison, a sandbox for commands.
+Workflows: a script that starts many agents for one task, as in Claude Code. They are drawn on the page `Workflows` of
+`designs/harness.pen`. Each task that you start is a workflow of its own with its own progress, also when two use the same script.
+Agents are grouped only within a workflow that splits its task into work side by side.
+
+Parallel comparison, a sandbox for commands.
 
 ## Needed from you
 
