@@ -5,10 +5,11 @@ use simpleharness_link::chat::Now;
 use simpleharness_link::turn::FailureKind;
 use simpleharness_ui::signals::{set, until};
 
-use crate::chat::attached::LeftOut;
 use crate::chat::attached::queue::{Message, Queue, change};
+use crate::chat::attached::{LeftOut, NoLongerKept};
+use crate::chat::going_back::StayAfterAll;
 use crate::desk::Desk;
-use crate::known::OpenChat;
+use crate::known::{Draft, OpenChat};
 use crate::story::Key;
 
 const AT_MOST: Duration = Duration::from_secs(1);
@@ -47,18 +48,22 @@ pub fn send(desk: &Desk, chat: &OpenChat) {
   set(&chat.refused, None);
   // What is left out after this has been read by nobody when the message goes, so it stands there until the next one.
   set(&chat.own(Key::Entry(0)), LeftOut::default());
+  set(&chat.own(Key::Entry(0)), NoLongerKept::default());
+  set(&chat.own(Key::Entry(0)), StayAfterAll::default());
   // Also while it only waits, for the project of a new chat may not change any more. It comes first: after `sends` the thread that
   // reads the last picture can let the message go.
   chat.waits();
-  if change(&queue, Queue::sends) {
+  let draft = chat.in_box_untracked();
+  if change(&queue, |queue| queue.sends(draft)) {
     goes(desk, chat);
   }
 }
 
 pub fn goes(desk: &Desk, chat: &OpenChat) {
   let queue = Queue::of(chat);
-  let pictures = chat.draft.pictures.get_untracked();
-  let is_empty = pictures.is_empty() && chat.draft.text.with_untracked(|text| text.trim().is_empty());
+  let draft = chat.in_box_untracked();
+  let pictures = draft.pictures.get_untracked();
+  let is_empty = pictures.is_empty() && draft.text.with_untracked(|text| text.trim().is_empty());
   // What it has waited for can have been no picture, and its account can have gone meanwhile.
   if is_empty || chat.goes_with().is_none() {
     change(&queue, |queue| queue.becomes(Message::Written));
@@ -76,8 +81,11 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
       let refused = pictures.get(at).map(|picture| picture.image.bytes.clone());
       chat.own(Key::Entry(0)).set(RefusedPicture(refused));
     }
-    if is_taken(&chat) {
-      change(&queue, |queue| queue.becomes(Message::Taken));
+    if is_taken(&chat, &draft) {
+      change(&queue, |queue| {
+        queue.moves(&draft, &chat.draft);
+        queue.becomes(Message::Taken);
+      });
       let works = until(&chat.listed, |listed| {
         listed.as_ref().is_some_and(|listed| listed.chat.now != Now::Idle)
       });
@@ -98,9 +106,10 @@ pub fn stop(chat: &OpenChat) {
   }
 }
 
-fn is_taken(chat: &OpenChat) -> bool {
-  let draft = &chat.draft;
-  chat.refused.with_untracked(Option::is_none)
-    && draft.text.with_untracked(String::is_empty)
-    && draft.pictures.with_untracked(|pictures| pictures.is_empty())
+fn is_taken(chat: &OpenChat, sent: &Draft) -> bool {
+  let is_over = match chat.draft == *sent {
+    true => sent.is_empty(),
+    false => chat.in_box_untracked() != *sent,
+  };
+  is_over && chat.refused.with_untracked(Option::is_none)
 }

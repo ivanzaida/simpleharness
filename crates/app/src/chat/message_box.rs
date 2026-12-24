@@ -1,4 +1,5 @@
 mod changes;
+pub mod editing;
 pub mod sent;
 
 use std::sync::Arc;
@@ -18,6 +19,7 @@ use self::changes::{ChangesLine, ChangesLineProps};
 use crate::chat::agent_menu::{AgentMenu, AgentMenuProps};
 use crate::chat::attached::queue::{Message, Queue};
 use crate::chat::attached::{Attaching, Pictures};
+use crate::chat::going_back::brings_back_the_unheard;
 use crate::chat::models::choice::listed;
 use crate::desk::Desk;
 use crate::known::{OpenChat, Opening};
@@ -59,8 +61,11 @@ impl Component for MessageBox {
         Press::Attach => attaching.chosen(&words),
         Press::Pasted(picture) => attaching.pasted(picture),
         Press::Files(files) => attaching.files(files),
+        Press::StopsEditing => editing::ends(&attaching.desk, &attaching.chat),
       })
     };
+    ctx.on_effect(editing::outlives_its_message(&chat));
+    ctx.on_effect(brings_back_the_unheard(&desk, &chat));
     Self {
       pictures: Pictures::new(desk.clone(), chat.clone()),
       desk,
@@ -72,10 +77,12 @@ impl Component for MessageBox {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let (chat, words, state) = (&self.chat, Words::of(ctx), self.state());
-    let pictures = self.pictures.drawn(&words);
+    let draft = chat.in_box();
+    let pictures = self.pictures.drawn(&words, &draft);
     let message = drawn::MessageBox {
       id: ID.into(),
-      text: chat.draft.text.clone(),
+      is_editing: draft != chat.draft,
+      text: draft.text,
       hint: self.hint(&words, state).to_string(),
       sees_no_pictures: !pictures.is_empty() && state != State::NotYet && self.sees_no_pictures(),
       pictures,

@@ -36,6 +36,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::support::model::{Model, Say};
 
+mod going_back;
+
 async fn in_time<T>(work: impl Future<Output = T>) -> T {
   timeout(Duration::from_secs(60), work).await.expect("in time")
 }

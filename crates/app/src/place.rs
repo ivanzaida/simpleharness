@@ -663,6 +663,10 @@ pub enum Dialog {
   DeleteChat {
     chat: ChatId,
   },
+  GoBack {
+    chat: ChatId,
+    before: u64,
+  },
   Picture {
     pictures: Arc<[Seen]>,
     at: usize,

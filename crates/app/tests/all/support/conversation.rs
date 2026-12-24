@@ -2,8 +2,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 use simpleharness_link::approval::{Decision, FileChange, Mode};
-use simpleharness_link::changes::{Edited, Lines};
-use simpleharness_link::chat::{Begun, Changed, ChatId, Entry, Listed, Now, Outcome, Picture, Question, Reply, What};
+use simpleharness_link::changes::{Edited, Lines, Returning};
+use simpleharness_link::chat::{
+  Begun, Changed, ChatId, Entry, Listed, Message, Now, Outcome, Picture, Question, Reply, What,
+};
 use simpleharness_link::messages::Shown;
 use simpleharness_link::question::{Choice, Picked, Who};
 use simpleharness_link::task::{Task, TaskState};
@@ -19,6 +21,8 @@ pub struct Conversation {
   pub printed: BTreeMap<u32, String>,
   pub pictures: BTreeMap<String, Image>,
   pub changes: Vec<FileChange>,
+  /// What going back does to files, whichever message it goes back to.
+  pub returning: Vec<Returning>,
   pub at: u64,
   helper: Option<u32>,
   open: Open,
@@ -79,6 +83,7 @@ impl Conversation {
       printed: BTreeMap::new(),
       pictures: BTreeMap::new(),
       changes: Vec::new(),
+      returning: Vec::new(),
       at,
       helper: None,
       open: Open::default(),
@@ -379,6 +384,51 @@ impl Conversation {
       self.open.take(entry.number, &entry.what);
     }
     self.listed.now = self.open.now();
+  }
+
+  pub(super) fn message(&self, number: u64) -> Option<Message> {
+    let entry = self.entries.iter().find(|entry| entry.number == number)?;
+    let What::Said(text) = &entry.what else {
+      return None;
+    };
+    let images = entry.pictures.iter();
+    Some(Message {
+      text: text.clone(),
+      images: images
+        .filter_map(|picture| self.pictures.get(&picture.name).cloned())
+        .collect(),
+    })
+  }
+
+  pub(super) fn behind_reply(&self, number: u64) -> Option<u64> {
+    let ends = |entry: &&Entry| {
+      entry.number > number && matches!(entry.what, What::Said(_) | What::Begun(_) | What::GoesOnFrom { .. })
+    };
+    let is_over = !self.is_working() || self.entries.iter().any(|entry| ends(&entry));
+    let next = self.entries.iter().find(ends).map(|entry| entry.number);
+    is_over.then(|| next.unwrap_or(self.last() + 1))
+  }
+
+  pub(super) fn copied(&self, id: ChatId, before: u64, title: String, at: u64) -> Self {
+    let mut new = Self::new(id, &self.listed.project, &title, at);
+    new.listed.mode = self.listed.mode;
+    new.pictures.clone_from(&self.pictures);
+    new.files.clone_from(&self.files);
+    let copied = self.entries.iter().filter(|entry| entry.number < before);
+    new.entries = copied.cloned().collect();
+    new.listed.ended = new.entries.iter().rev().find_map(|entry| match &entry.what {
+      What::Ended(how) => Some(Outcome::from(how)),
+      _ => None,
+    });
+    new.forget_after(u64::MAX);
+    if !new.entries.is_empty() {
+      let title = self.listed.title.clone();
+      new.add(What::GoesOnFrom {
+        chat: self.listed.id,
+        title,
+      });
+    }
+    new
   }
 
   pub fn goes_back(&mut self, before: u64) {

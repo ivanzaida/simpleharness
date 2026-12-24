@@ -1,16 +1,21 @@
+use std::sync::Arc;
+
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::core::Signal;
 use lurq::node::Element;
+use simpleharness_link::changes::{Lines, Returning, Returns, Stays};
+use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::{field, growing, input, main, quiet};
 use simpleharness_ui::dialog::{NARROW, WIDTH, buttons, choice, choices, dialog, question, refused, says};
 use simpleharness_ui::dialogs::{Dialogs, Opened, Own};
+use simpleharness_ui::going_back::GoingBack;
 use simpleharness_ui::rows::{Mark, card, folding, row};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Shade;
 
 use crate::pages::Page;
-use crate::show::{all, component, keeps};
+use crate::show::{Shown, all, component, keeps};
 
 pub const PAGE: Page = Page::of("dialogs", "Dialogs", draw);
 
@@ -72,7 +77,126 @@ fn draw(ctx: &mut Ctx) -> Element {
       "At rest",
       refused("Codex has an account Work already. Take another name, to tell them apart."),
     ),
+    going_back(ctx),
   ])
+}
+
+const SAID: &str = "Also skip the blank lines between the rows.";
+const MINUTE: u64 = 60_000;
+
+fn returning(path: &str, what: Returns) -> Returning {
+  let path = path.to_owned();
+  Returning { path, what }
+}
+
+fn lines(added: u64, removed: u64) -> Option<Lines> {
+  Some(Lines { added, removed })
+}
+
+fn two() -> Vec<Returning> {
+  vec![
+    returning("src/import/csv.rs", Returns::AsItWas(lines(1, 1))),
+    returning("tests/blank_lines.rs", Returns::IsDeleted),
+  ]
+}
+
+fn staying() -> Vec<Returning> {
+  [
+    ("src/import/ics.rs", Stays::Changed),
+    ("config/harbour-office.pem", Stays::MayHoldKeys),
+    ("data/sailings-of-the-last-ten-years.csv", Stays::TooLarge),
+    ("../shared/ports.rs", Stays::OutOfReach),
+    ("src/import/gtfs.rs", Stays::NotKept),
+    ("target/ferry.lock", Stays::NotWritten),
+    ("src/import/dates.rs", Stays::WithAnother),
+  ]
+  .map(|(path, why)| returning(path, Returns::Stays(why)))
+  .into()
+}
+
+fn many() -> Vec<Returning> {
+  let moved = Returns::To {
+    path: "src/times/parse.rs".to_owned(),
+    lines: lines(4, 0),
+  };
+  let mut many = staying();
+  many.truncate(2);
+  many.extend(two());
+  many.extend([
+    returning("src/import/parse.rs", moved),
+    returning("docs/import.md", Returns::ComesBack),
+    returning("src/lib.rs", Returns::AsItWas(lines(2, 0))),
+    returning("src/main.rs", Returns::AsItWas(lines(12, 3))),
+  ]);
+  many
+}
+
+fn going_back(ctx: &mut Ctx) -> Shown {
+  let mut asks = |id: &'static str, text: &'static str, pictures: usize, files: Option<Vec<Returning>>| {
+    let asked = Asked {
+      id,
+      text,
+      pictures,
+      files: files.map(Arc::from),
+    };
+    ctx.mount_keyed::<Asks>(id, asked)
+  };
+  component("going_back::GoingBack")
+    .within(NARROW, "With files", asks("back-two", SAID, 0, Some(two())))
+    .within(NARROW, "With many files", asks("back-many", SAID, 1, Some(many())))
+    .within(
+      NARROW,
+      "Every file stays",
+      asks("back-staying", SAID, 0, Some(staying())),
+    )
+    .within(NARROW, "Without files", asks("back-none", SAID, 0, Some(Vec::new())))
+    .within(
+      NARROW,
+      "While somebody looks at the files",
+      asks("back-looks", "", 2, None),
+    )
+}
+
+#[derive(Clone, PartialEq)]
+struct Asked {
+  id: &'static str,
+  text: &'static str,
+  pictures: usize,
+  files: Option<Arc<[Returning]>>,
+}
+
+struct Asks {
+  at: u64,
+  puts_back: Signal<bool>,
+}
+
+impl Component for Asks {
+  type Props = Asked;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      at: Clock::of(ctx).now() - 14 * MINUTE,
+      puts_back: Signal::new(true),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Asked {
+      id,
+      text,
+      pictures,
+      files,
+    } = ctx.props::<Asked>().clone();
+    GoingBack {
+      id: id.into(),
+      text: text.into(),
+      pictures,
+      at: self.at,
+      files,
+      puts_back: self.puts_back.clone(),
+      is_under_way: false,
+    }
+  }
 }
 
 fn opens(ctx: &mut Ctx, id: &'static str, label: &'static str, dialog: Own) -> Element {

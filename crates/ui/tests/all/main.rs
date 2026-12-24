@@ -12,6 +12,7 @@ mod controls;
 mod details;
 mod dialogs;
 mod drawn;
+mod going_back;
 mod helper_task;
 mod i18n;
 mod keys;

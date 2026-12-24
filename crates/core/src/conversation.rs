@@ -1,11 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use rusqlite::Transaction;
 use simpleharness_link::approval::{FileChange, Mode};
-use simpleharness_link::changes::Edited;
+use simpleharness_link::changes::{Edited, Returning};
 use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Outcome, Reply, What};
 use simpleharness_link::messages::Until;
 use simpleharness_link::told;
@@ -25,7 +25,7 @@ use changes::notes::{self, SETTLING};
 use database::Found;
 use keeper::{Begin, GoBack, Keeper, Order};
 use list::{List, to_its_end};
-use shared::{New, Running, Shared, since_1970};
+use shared::{New, Running, Shared, WithFiles, since_1970};
 
 mod back;
 mod changes;
@@ -37,15 +37,18 @@ mod kind;
 mod list;
 mod pieces;
 mod shared;
+mod turns;
 mod watch;
 
 pub use back::Forgotten;
 pub(crate) use back::{forget, session};
+pub use changes::returning::Reach;
 pub use copy::BegunFrom;
 pub(crate) use database::TABLES;
 pub(crate) use database::beginning;
 pub(crate) use history::CutOff;
 pub use list::{ListNews, ListWatch};
+pub(crate) use turns::TABLES as TURNS;
 pub use watch::Watch;
 
 /// Longer than the lines of a change may be counted, for the chat hears of no helper meanwhile. Shorter than the runner
@@ -360,7 +363,25 @@ impl Chat {
     before: u64,
     forget: impl FnOnce(&Forgotten) + Send + 'static,
   ) -> Result<Message, ChatError> {
-    self.order_back(before, None, Box::new(forget)).await
+    let went_back = self.order_back(before, None, None, Box::new(forget)).await;
+    went_back.map(|(message, _)| message)
+  }
+
+  /// Without a reach all of them stay.
+  pub async fn files_of_going_back(&self, before: u64, reach: Option<Reach>) -> Result<Vec<Returning>, ChatError> {
+    self.shared.files_of_going_back(before, reach).await
+  }
+
+  /// Gives also those of these files that stay as they are. If the chat cannot go back, all of them do.
+  pub async fn go_back_with_files(
+    &self,
+    before: u64,
+    files: HashSet<String>,
+    reach: Option<Reach>,
+    forget: impl FnOnce(&Forgotten) + Send + 'static,
+  ) -> Result<(Message, Vec<Returning>), ChatError> {
+    let with = WithFiles { files, reach };
+    self.order_back(before, None, Some(with), Box::new(forget)).await
   }
 
   /// Unlike with [`Self::say`] it is an error if the message cannot be saved, and the chat is as it was.
@@ -372,19 +393,22 @@ impl Chat {
     forget: impl FnOnce(&Forgotten) + Send + 'static,
   ) -> Result<(), ChatError> {
     let said = New::with(What::Said(message.text), message.images);
-    self.order_back(of, Some((said, by)), Box::new(forget)).await.map(drop)
+    let went_back = self.order_back(of, Some((said, by)), None, Box::new(forget)).await;
+    went_back.map(drop)
   }
 
   async fn order_back(
     &self,
     before: u64,
     instead: Option<(New, Answerer)>,
+    with: Option<WithFiles>,
     forget: Box<dyn FnOnce(&Forgotten) + Send>,
-  ) -> Result<Message, ChatError> {
+  ) -> Result<(Message, Vec<Returning>), ChatError> {
     let (done, answer) = oneshot::channel();
     let back = GoBack {
       before,
       instead,
+      with,
       forget,
       done,
     };
