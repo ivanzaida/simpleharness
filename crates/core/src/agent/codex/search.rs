@@ -13,15 +13,14 @@ const PROVIDER: &str = "OpenAI";
 
 impl Codex {
   pub(super) async fn search_the_web(&self, query: &Query) -> Result<Found, SearchError> {
-    let program = self.program()?;
-    let (catalogue, login) = self.prepare(&program).await?;
-    let smallest = catalogue.smallest(self.with_key(&login));
+    let ready = self.prepare(self.program()?).await?;
+    let smallest = ready.catalogue.smallest(self.with_key(&ready.login));
     let entry = smallest.ok_or_else(|| AgentError::Failed(told!("codex.no_model")))?;
     let model = &entry.model.id;
     let Some(instructions) = entry.instructions.clone() else {
       return Err(AgentError::Failed(told!("codex.no_instructions", model)).into());
     };
-    let (turns, list) = (self.turns.clone(), catalogue.list.to_string());
+    let (turns, list) = (self.turns.clone(), ready.catalogue.list.to_string());
     let files = blocking(move || Files::write(&turns, &list, &instructions, &[])).await?;
 
     let mut search = json!({"q": query.words});
@@ -35,7 +34,7 @@ impl Codex {
     let own = ["web_search='live'".to_owned()].into_iter().chain(effort);
     // Dropped as soon as there are results: what the model makes of them would only cost.
     let mut running = self
-      .exec(&program, &files, own.chain(self.provider(PROVIDER)))
+      .exec(&ready, &files, own.chain(self.provider(PROVIDER)))
       .arg("--ephemeral")
       .args(["-m", model])
       .arg("-")
