@@ -18,6 +18,7 @@ use tokio_util::task::AbortOnDropHandle;
 
 use super::room::Agents;
 use super::{no_browser, remembered};
+use crate::agent::search::{Found, Query, SearchError};
 use crate::agent::{Agent, AgentError, Model, Ran, Source, Standing, Steps, Turn};
 use crate::settings::SettingsStore;
 use crate::store::{Store, StoreError};
@@ -511,6 +512,13 @@ impl Agent for Watched {
         });
       });
       self.agent.run(turn, steps).await
+    })
+  }
+
+  fn search<'a>(&'a self, query: &'a Query) -> BoxFuture<'a, Result<Found, SearchError>> {
+    Box::pin(async move {
+      let _asks = AfterTurn(self);
+      self.agent.search(query).await
     })
   }
 

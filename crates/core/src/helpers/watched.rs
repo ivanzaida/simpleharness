@@ -12,6 +12,8 @@ const MOST_FILES: usize = 50;
 
 pub(super) struct Watched {
   door: Door,
+  /// A helper that goes on can do so with another one.
+  account: Mutex<String>,
   shelf: Arc<Watching>,
   helper_of: String,
 }
@@ -42,6 +44,7 @@ impl Watched {
     let shelf = Arc::<Watching>::default();
     Self {
       door: Door::for_helper(desk, vec![shelf.clone()], number, helper_of),
+      account: Mutex::default(),
       shelf,
       helper_of: helper_of.into(),
     }
@@ -51,7 +54,8 @@ impl Watched {
     &self.helper_of
   }
 
-  pub fn begin(&self, shelves: Vec<Arc<dyn Shelf>>) {
+  pub fn begin(&self, shelves: Vec<Arc<dyn Shelf>>, account: &str) {
+    *self.account.lock().unwrap_or_else(PoisonError::into_inner) = account.into();
     *self.shelf.shelves.lock().unwrap_or_else(PoisonError::into_inner) = shelves;
     *lock(&self.shelf.did) = Did::default();
   }
@@ -71,7 +75,10 @@ impl Toolbox for Watched {
       let id = call.id.clone();
       // Before the door has it: once a thread there works on it, it goes on also when this call is given up.
       lock(&self.shelf.did).planned.insert(id.clone(), Vec::new());
-      let answer = self.door.call(agent, call).await;
+      let door = self
+        .door
+        .used_by(&self.account.lock().unwrap_or_else(PoisonError::into_inner));
+      let answer = door.call(agent, call).await;
       lock(&self.shelf.did).over(&id, answer.failed);
       answer
     })

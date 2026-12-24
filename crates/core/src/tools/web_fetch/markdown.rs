@@ -145,7 +145,7 @@ fn letters(node: &Node) -> usize {
   texts.map(|text| text.text().map_or(0, |text| text.trim().len())).sum()
 }
 
-pub fn nodes(root: Node<'_>) -> impl Iterator<Item = Node<'_>> {
+fn nodes(root: Node<'_>) -> impl Iterator<Item = Node<'_>> {
   let end = root.clone();
   iter::successors(Some(root), move |node| {
     if let Some(child) = node.first_child() {

@@ -77,7 +77,10 @@ impl Desk {
   }
 }
 
-pub struct Door(Arc<Inner>);
+pub struct Door {
+  inner: Arc<Inner>,
+  account: Option<String>,
+}
 
 struct Inner {
   desk: Arc<Desk>,
@@ -102,31 +105,42 @@ impl Door {
   }
 
   fn with(desk: Arc<Desk>, shelves: Vec<Arc<dyn Shelf>>, helper: Option<Helper>) -> Self {
-    Self(Arc::new(Inner {
-      desk,
-      shelves,
-      helper,
-      known: Mutex::default(),
-    }))
+    Self {
+      inner: Arc::new(Inner {
+        desk,
+        shelves,
+        helper,
+        known: Mutex::default(),
+      }),
+      account: None,
+    }
+  }
+
+  pub fn used_by(&self, account: &str) -> Self {
+    Self {
+      inner: self.inner.clone(),
+      account: Some(account.into()),
+    }
   }
 
   pub(crate) fn forget_what_was_read(&self) {
-    self.0.known().clear();
+    self.inner.known().clear();
   }
 }
 
 impl Toolbox for Door {
   fn definitions(&self) -> Vec<ToolDefinition> {
-    let tools = self.0.tools();
+    let tools = self.inner.tools();
     let offered = tools.iter().filter(|tool| !tool.on_demand());
     offered.map(|tool| tool.definition()).collect()
   }
 
   fn call<'a>(&'a self, agent: &'a str, call: ToolCall) -> BoxFuture<'a, ToolAnswer> {
     let given_up = CancellationToken::new();
-    let helper = self.0.helper.as_ref();
+    let helper = self.inner.helper.as_ref();
     let visit = Arc::new(Visit {
-      door: self.0.clone(),
+      door: self.inner.clone(),
+      account: self.account.clone(),
       who: Who {
         agent: agent.into(),
         helper_of: helper.map(|helper| helper.of.clone()),
@@ -168,6 +182,7 @@ impl Inner {
 
 struct Visit {
   door: Arc<Inner>,
+  account: Option<String>,
   who: Who,
   called: String,
   given_up: CancellationToken,
@@ -252,9 +267,11 @@ impl Visit {
       tool.plan(&Call {
         id: &call.id,
         who: &self.who,
+        account: self.account.as_deref(),
         arguments: &call.arguments,
         workspace: &self.door.desk.workspace,
         known: &known,
+        given_up: &self.given_up,
       })
     });
     let Plan { mut needs, act } = match plan {
@@ -271,8 +288,12 @@ impl Visit {
     needs.extend(changes.iter().map(|change| Need::Change(change.place.clone())));
     about.keys.extend(with_keys(&needs));
     let changes = Arc::new(changes);
+    let is_all_allowed = |shown: &[Need]| {
+      let mut each = needs.iter().zip(shown);
+      needs.len() == shown.len() && each.all(|(need, shown)| need.is_allowed_with(shown))
+    };
     about.decided = match allowed {
-      Some(shown) if shown.needs == needs && shown.changes == changes => Some(Decided::Person),
+      Some(shown) if is_all_allowed(&shown.needs) && shown.changes == changes => Some(Decided::Person),
       Some(_) => {
         let refusal = "What this call would do has changed while the user was asked about it. Nothing was done; call the \
                        tool again.";

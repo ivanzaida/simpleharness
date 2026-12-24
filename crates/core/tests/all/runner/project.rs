@@ -751,7 +751,7 @@ fn runner_offers_the_built_in_tools_of_the_settings_and_asks_as_they_say() {
       screen.open(chat).await;
       screen.say(chat, &account, "Use all of them.").await;
       let [mut asked, failed] = allow_all(&mut screen, chat).await;
-      assert_eq!(failed, ["web_search", "web_fetch"], "{mode:?}");
+      assert_eq!(failed, ["web_fetch"], "{mode:?}");
       let asks = |tool: &&BuiltIn| match tool.asks_up_to {
         None => false,
         Some(Mode::Read) => mode == Mode::Read,
