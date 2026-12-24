@@ -114,7 +114,7 @@ pub(super) fn after(agent: &str) -> Goes {
 
 const NOT_SENT: Goes = Goes::NotSent(None);
 
-async fn begins_next(chat: &Chat, by: Answerer) -> u64 {
+pub(super) async fn begins_next(chat: &Chat, by: Answerer) -> u64 {
   assert!(in_time(chat.follows()).await);
   let (next, _) = chat.next_to_send().unwrap();
   assert!(in_time(chat.send(next, by)).await.unwrap());

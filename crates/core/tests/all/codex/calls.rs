@@ -129,6 +129,7 @@ impl Puppet {
             return steps;
           }
         }
+        Event::Took(message) => panic!("{message} was given to nobody"),
         Event::End(end) => panic!("{end:?} after {steps:?}"),
       }
     }

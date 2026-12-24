@@ -1,0 +1,151 @@
+use reqwest::Response;
+
+use super::*;
+use crate::server::Client;
+use crate::support::program::{Program, Programs};
+
+/// Codex as the test plays it.
+pub struct Played {
+  fake: Fake,
+  programs: Programs,
+  program: Option<Program>,
+  client: Option<Client>,
+  calls: u64,
+  requests: u64,
+}
+
+impl Played {
+  pub async fn new() -> Self {
+    let (fake, programs) = (Fake::new(), Programs::new().await);
+    let lost = "if exist \"%~dp0lost.txt\" (type \"%~dp0lost.txt\" 1>&2 & exit /b 1)\r\n";
+    fake.script(&(lost.to_owned() + &programs.line_without_input()), 0);
+    save(&fake.file("home"), "");
+    Self {
+      fake,
+      programs,
+      program: None,
+      client: None,
+      calls: 0,
+      requests: 0,
+    }
+  }
+
+  pub fn agent(&self) -> Codex {
+    let folder = self.fake.folder.path();
+    Codex::new(Some(self.fake.file("home")), folder).with_path(folder)
+  }
+
+  pub fn folder(&self) -> &Path {
+    self.fake.folder.path()
+  }
+
+  pub fn arguments(&self) -> String {
+    self.fake.arguments().unwrap()
+  }
+
+  /// No other program can take the conversation up again.
+  pub fn is_lost(&self) {
+    let why = format!("Error: thread/resume: thread/resume failed: no rollout found for thread id {CONVERSATION}\n");
+    self.fake.put("lost.txt", &why);
+  }
+
+  /// Gives what it is asked. It has not taken it yet.
+  pub async fn begins(&mut self) -> String {
+    self.program = Some(self.programs.next().await);
+    if self.client.is_none() {
+      let arguments = self.arguments();
+      let from = arguments.find("http://127.0.0.1:").unwrap();
+      let to = from + arguments[from..].find("/mcp").unwrap() + 4;
+      let environment = std::fs::read_to_string(self.fake.file("environment.txt")).unwrap();
+      let access = ToolAccess {
+        url: arguments[from..to].into(),
+        token: Secret::new(environment[1..].split(']').next().unwrap()),
+      };
+      self.client = Some(Client::connect(&access, "2025-06-18").await);
+    }
+    let begins = json!({"type": "thread.started", "thread_id": CONVERSATION});
+    self.says(begins).await;
+    self.says(json!({"type": "turn.started"})).await;
+    let asked = std::fs::read_to_string(self.fake.file("prompt.txt")).unwrap();
+    asked.trim().replace("\r\n", "\n")
+  }
+
+  pub fn takes(&self, message: &str) {
+    self.writes_down(&saved_message(message));
+  }
+
+  pub async fn says_text(&mut self, text: &str) {
+    let item = json!({"type": "agent_message", "text": text});
+    self.says(json!({"type": "item.completed", "item": item})).await;
+  }
+
+  /// In the order of 0.164.0: what the request has cost comes last.
+  pub async fn tells_of(&mut self, item: &str) {
+    self.calls += 1;
+    self.writes(json!({"type": "function_call", "name": "hold", "arguments": "{}", "call_id": item}));
+    self.tells("item.started", item, Value::Null).await;
+    self.counts();
+  }
+
+  pub fn counts(&mut self) {
+    self.requests += 1;
+    let of = |requests: u64| {
+      let (input, cached, output) = (10 * requests, 4 * requests, 5 * requests);
+      json!({
+        "input_tokens": input, "cached_input_tokens": cached, "output_tokens": output, "total_tokens": input + output,
+      })
+    };
+    let info = json!({
+      "total_token_usage": of(self.requests), "last_token_usage": of(1), "model_context_window": 1000,
+    });
+    let line = json!({"type": "event_msg", "payload": {"type": "token_count", "info": info}});
+    self.writes_down(&format!("{line}\n"));
+  }
+
+  pub async fn makes(&self) -> Response {
+    let client = self.client.as_ref().unwrap();
+    client.begin(self.calls, "hold", json!({})).await
+  }
+
+  pub async fn has_answer(&mut self, item: &str) {
+    self.writes(json!({"type": "function_call_output", "call_id": item, "output": "held"}));
+    let result = json!({"content": [{"type": "text", "text": "held"}], "structured_content": null});
+    self.tells("item.completed", item, result).await;
+  }
+
+  pub async fn is_done(&mut self) {
+    self.counts();
+    let (input, cached, output) = (10 * self.requests, 4 * self.requests, 5 * self.requests);
+    let usage = json!({"input_tokens": input, "cached_input_tokens": cached, "output_tokens": output});
+    self.says(json!({"type": "turn.completed", "usage": usage})).await;
+    self.dies();
+  }
+
+  pub fn dies(&mut self) {
+    self.program = None;
+  }
+
+  pub async fn is_over(&mut self) {
+    assert_eq!(self.program.as_mut().unwrap().hears().await, None);
+  }
+
+  async fn tells(&mut self, what: &str, item: &str, result: Value) {
+    let item = json!({
+      "id": item, "type": "mcp_tool_call", "server": "harness", "tool": "hold", "arguments": {}, "result": result,
+      "error": null, "status": if result.is_null() { "in_progress" } else { "completed" },
+    });
+    self.says(json!({"type": what, "item": item})).await;
+  }
+
+  async fn says(&mut self, line: Value) {
+    self.program.as_mut().unwrap().says(line).await;
+  }
+
+  fn writes(&self, payload: Value) {
+    self.writes_down(&format!("{}\n", json!({"type": "response_item", "payload": payload})));
+  }
+
+  fn writes_down(&self, line: &str) {
+    save(&self.fake.file("home"), line);
+  }
+}

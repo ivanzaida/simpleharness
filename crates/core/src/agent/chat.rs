@@ -12,7 +12,7 @@ use simpleharness_link::told::Told;
 use tokio::time::sleep;
 use url::Url;
 
-use super::{Agent, AgentError, EarlierPicturesInWords, Model, Ran, Source, Standing, Steps, Turn};
+use super::{Agent, AgentError, EarlierPicturesInWords, Meanwhile, Model, Ran, Source, Standing, Steps, Turn};
 use crate::event::{Step, Usage, since_1970};
 use crate::halves;
 use crate::here::past_proxy;
@@ -143,7 +143,8 @@ impl ChatApi {
     };
 
     for request in 1..=MOST_REQUESTS {
-      let in_words = turn.in_words.as_ref();
+      // From then on what the turn began with is an earlier message itself.
+      let in_words = turn.in_words.as_ref().filter(|_| request == 1);
       self
         .converse(&client, &body, sees, in_words, &mut session, steps)
         .await?;
@@ -165,6 +166,10 @@ impl ChatApi {
       // Nobody would read the answers to the last calls, so they are not run.
       if request < MOST_REQUESTS {
         self.run_calls(&mut session, &*turn.tools, steps).await?;
+        for Meanwhile { number, text, images } in steps.mail().waiting().await {
+          session.messages.push(Message::Person { text, images });
+          session.untaken.push(number);
+        }
       }
     }
     let (name, count) = (&self.name, MOST_REQUESTS);
@@ -441,6 +446,7 @@ impl ChatApi {
     let name = &self.name;
     match read {
       Ok(Some(text)) => {
+        took(session, steps).await;
         session.save_coming().await.map_err(|error| self.not_saved(&error))?;
         self.tell_session(session, steps).await;
         steps.send(Step::Text(text)).await;
@@ -488,6 +494,7 @@ impl ChatApi {
 
   async fn take_coming(&self, session: &mut Session, steps: &Steps) -> Result<Vec<Call>, AgentError> {
     let usage = session.coming.usage.clone();
+    took(session, steps).await;
     let calls = session.take_coming().await.map_err(|error| self.not_saved(&error))?;
     self.tell_session(session, steps).await;
     // Behind the name of the conversation, which has to be the first thing that a turn tells of it.
@@ -546,6 +553,13 @@ impl ChatApi {
   }
 }
 
+/// Until the model answers, the API can refuse them. And whoever stops the turn before they are saved finds them in the chat.
+async fn took(session: &mut Session, steps: &Steps) {
+  for message in session.untaken.drain(..) {
+    steps.took(message).await;
+  }
+}
+
 impl Agent for ChatApi {
   fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
     Box::pin(async move {
@@ -566,6 +580,10 @@ impl Agent for ChatApi {
         _ => Ok(Standing::default()),
       }
     })
+  }
+
+  fn takes_messages(&self) -> bool {
+    true
   }
 
   fn standing_knows_the_balance(&self) -> bool {
@@ -696,6 +714,7 @@ mod tests {
       loop {
         match events.recv().await.unwrap() {
           Event::Step(step) => steps.push(step),
+          Event::Took(message) => panic!("{message} was given to nobody"),
           Event::End(end) => return (steps, end, self.asked.lock().unwrap()[0].1.clone()),
         }
       }

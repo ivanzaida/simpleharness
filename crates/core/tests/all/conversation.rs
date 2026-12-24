@@ -30,8 +30,10 @@ use crate::support::NoTools;
 
 mod back;
 mod copy;
+mod each;
 mod instead;
 mod long;
+mod meanwhile;
 mod told;
 mod waiting;
 
@@ -44,22 +46,28 @@ struct Script {
   parts: Mutex<VecDeque<Part>>,
   turns: Mutex<Vec<Turn>>,
   forgets: bool,
+  takes: bool,
 }
 
 impl Script {
   fn new(parts: impl IntoIterator<Item = Part>) -> Arc<Self> {
-    Self::with(parts, false)
+    Self::with(parts, false, false)
   }
 
   fn forgetful(parts: impl IntoIterator<Item = Part>) -> Arc<Self> {
-    Self::with(parts, true)
+    Self::with(parts, true, false)
   }
 
-  fn with(parts: impl IntoIterator<Item = Part>, forgets: bool) -> Arc<Self> {
+  fn taking(parts: impl IntoIterator<Item = Part>) -> Arc<Self> {
+    Self::with(parts, false, true)
+  }
+
+  fn with(parts: impl IntoIterator<Item = Part>, forgets: bool, takes: bool) -> Arc<Self> {
     Arc::new(Self {
       parts: Mutex::new(parts.into_iter().collect()),
       turns: Mutex::default(),
       forgets,
+      takes,
     })
   }
 
@@ -82,6 +90,10 @@ impl Agent for Script {
     let part = self.parts.lock().unwrap().pop_front().expect("the script is over");
     let work = part(steps);
     Box::pin(async { work.await.map(|()| Ran::default()) })
+  }
+
+  fn takes_messages(&self) -> bool {
+    self.takes
   }
 
   fn keeps_what_was_cut_off(&self) -> bool {

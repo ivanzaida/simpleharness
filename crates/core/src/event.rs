@@ -8,6 +8,8 @@ use crate::process::ProcessError;
 #[derive(Debug)]
 pub enum Event {
   Step(Step),
+  /// The agent has got this one of [`crate::agent::Mail`].
+  Took(u64),
   End(End),
 }
 

@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use futures_util::future::BoxFuture;
@@ -30,6 +30,7 @@ struct Desk {
   prompts: Mutex<Vec<String>>,
   is: watch::Sender<Is>,
   asked: AtomicUsize,
+  takes: AtomicBool,
 }
 
 struct Seats(Arc<Desk>);
@@ -43,9 +44,11 @@ impl Desk {
       prompts: Mutex::default(),
       is: watch::Sender::new(Is::Good),
       asked: AtomicUsize::new(0),
+      takes: AtomicBool::new(false),
     })
   }
 
+  /// Of an agent that takes messages, only a step if one waits.
   fn ends(&self, turns: usize) {
     self.goes_on.add_permits(turns);
   }
@@ -72,9 +75,21 @@ impl Agent for Seated {
     self.0.prompts.lock().unwrap().push(turn.prompt);
     Box::pin(async move {
       steps.send(Step::Text("I work.".into())).await;
-      self.0.goes_on.acquire().await.unwrap().forget();
-      Ok(Ran::default())
+      loop {
+        self.0.goes_on.acquire().await.unwrap().forget();
+        let all = steps.mail().waiting().await;
+        if all.is_empty() {
+          return Ok(Ran::default());
+        }
+        for message in all {
+          steps.took(message.number).await;
+        }
+      }
     })
+  }
+
+  fn takes_messages(&self) -> bool {
+    self.0.takes.load(Ordering::SeqCst)
   }
 
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
@@ -118,6 +133,15 @@ fn said(screen: &Screen, chat: ChatId) -> Vec<&str> {
   let entries = screen.open[&chat].entries.iter();
   let said = entries.filter_map(|entry| match &entry.what {
     What::Said(text) => Some(&**text),
+    _ => None,
+  });
+  said.collect()
+}
+
+fn said_meanwhile(screen: &Screen, chat: ChatId) -> Vec<&str> {
+  let entries = screen.open[&chat].entries.iter();
+  let said = entries.filter_map(|entry| match &entry.what {
+    What::SaidMeanwhile(text) => Some(&**text),
     _ => None,
   });
   said.collect()
@@ -195,6 +219,47 @@ fn runner_begins_the_turns_of_what_waits_one_after_the_other() {
       assert_eq!(screen.open[&chat].ends(), [Ended::Done, Ended::Done, Ended::Done]);
     }
     until(|| !near.work.works()).await;
+  });
+  assert_eq!(desk.prompts().len(), 3);
+}
+
+#[test]
+fn runner_hands_a_message_over_after_a_step_to_the_one_who_works() {
+  let desk = Desk::new();
+  desk.takes.store(true, Ordering::SeqCst);
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one,
+      chat,
+      account,
+      other_account,
+      ..
+    } = set(near).await;
+    let mut other = Screen::following(near).await;
+    other.open(chat).await;
+    one.say(chat, &account, "One").await;
+    one.say(chat, &account, "Two").await;
+    one.say(chat, &other_account, "Three").await;
+    let mut large = say(chat, &account, "Four");
+    if let Ask::Say { with, .. } = &mut large {
+      with.model = Some("large".into());
+    }
+    one.done(large).await;
+    let rows = [("Two", Goes::AfterStep), ("Three", after_it()), ("Four", after_it())];
+    for screen in [&mut one, &mut other] {
+      until_rows(screen, chat, &rows).await;
+    }
+    desk.ends(1);
+    for screen in [&mut one, &mut other] {
+      until_rows(screen, chat, &rows[1..]).await;
+      assert_eq!(said_meanwhile(screen, chat), ["Two"]);
+    }
+    // The next of them ends the turn, and the other two have one each.
+    desk.ends(3);
+    one.until_ended(chat, 3).await;
+    until_rows(&mut one, chat, &[]).await;
+    assert_eq!(said(&one, chat), ["One", "Three", "Four"]);
+    assert_eq!(said_meanwhile(&one, chat), ["Two"]);
   });
   assert_eq!(desk.prompts().len(), 3);
 }

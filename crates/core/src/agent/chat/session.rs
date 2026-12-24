@@ -38,6 +38,8 @@ pub enum SessionError {
 
 pub struct Session {
   pub messages: Vec<Message>,
+  /// The numbers of those among them that a person has written while the agent works, until it is said that it has them.
+  pub untaken: Vec<u64>,
   pub coming: Reply,
   /// The messages from here on are not saved, or not as they are here.
   unsaved: usize,
@@ -109,6 +111,7 @@ impl Session {
     messages.push(said);
     Self {
       messages,
+      untaken: Vec::new(),
       coming: Reply::default(),
       unsaved,
       untold: kept.as_ref().map(|kept| kept.id.to_string()),

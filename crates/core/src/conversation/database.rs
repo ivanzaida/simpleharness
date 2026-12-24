@@ -576,21 +576,29 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
     if !calls.is_empty() {
       save_files(change, sql(chat), &files, &texts)?;
     }
+    let given = match turn {
+      Some(_) => waiting::take_given(change, chat)?,
+      None => Vec::new(),
+    };
     let calls = calls.into_iter().map(What::Changed);
     let questions = questions.into_iter().map(|question| What::Withdrawn { question });
     let helpers = helpers.into_iter().map(|(helper, heard)| {
       let what = HelperNews::Ended(Ended::Interrupted);
       (heard, What::Helped(Helped { helper, what }))
     });
-    let with_time = |what| (heard, what);
-    let before_helpers = calls.chain(questions).map(with_time);
-    let ends = before_helpers.chain(helpers).chain(turn.map(with_time));
-    for ((at, what), number) in ends.zip(last.max(base) + 1..) {
+    let given = given
+      .into_iter()
+      .map(|letter| (heard, What::SaidMeanwhile(letter.text), letter.pictures));
+    let alone = |(at, what)| (at, what, Vec::new());
+    let with_time = |what| (heard, what, Vec::new());
+    let before_helpers = calls.chain(questions).map(with_time).chain(given);
+    let ends = before_helpers.chain(helpers.map(alone)).chain(turn.map(with_time));
+    for ((at, what, pictures), number) in ends.zip(last.max(base) + 1..) {
       let entry = Entry {
         number,
         at,
         what,
-        pictures: Vec::new(),
+        pictures,
       };
       insert(change, chat, &entry)?;
     }

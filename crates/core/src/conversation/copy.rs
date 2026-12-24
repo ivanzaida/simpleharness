@@ -28,8 +28,8 @@ pub(super) fn begin_from(
   };
   let (end, left_out) = match until {
     Until::BeforeMessage(number) => match Said::find(change, old, number)? {
-      Some(said) => (number, Some(said.load(change, old)?)),
-      None => return Ok(Err(ChatError::MessageGone)),
+      Ok(said) => (number, Some(said.load(change, old)?)),
+      Err(refused) => return Ok(Err(refused)),
     },
     Until::ThroughReply(number) => match behind_reply_with(change, old, number)? {
       Some(end) => (end, None),

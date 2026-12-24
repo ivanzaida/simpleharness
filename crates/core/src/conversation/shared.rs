@@ -22,7 +22,7 @@ use super::database::{self, Batch, Ends, Found, Session};
 use super::kind::Kind;
 use super::list::List;
 use super::waiting::Queue;
-use super::{ChatError, pieces};
+use super::{Answerer, ChatError, pieces};
 use crate::question::{Choice, Picked, fits};
 use crate::store::Store;
 use crate::tools::Image;
@@ -95,7 +95,7 @@ struct Back {
 
 pub(super) struct Instead {
   pub said: New,
-  pub begun: Begun,
+  pub by: Answerer,
   pub stop: CancellationToken,
 }
 
@@ -115,15 +115,17 @@ struct Unsaved {
 pub(super) struct Running {
   pub begun: u64,
   pub by: Begun,
+  pub takes_messages: bool,
   pub stop: CancellationToken,
   pub trouble: Option<told::Told>,
 }
 
 impl Running {
-  pub fn new(begun: u64, by: Begun, stop: CancellationToken) -> Self {
+  pub fn new(begun: u64, by: &Answerer, stop: CancellationToken) -> Self {
     Self {
       begun,
-      by,
+      by: by.begun(),
+      takes_messages: by.agent.takes_messages(),
       stop,
       trouble: None,
     }
@@ -178,7 +180,7 @@ impl Instead {
       what,
       pictures,
     };
-    let begins = entry(begun, What::Begun(self.begun), Vec::new());
+    let begins = entry(begun, What::Begun(self.by.begun()), Vec::new());
     Batch {
       chat,
       pictures: pictures.iter().cloned().zip(images).collect(),
@@ -426,10 +428,11 @@ impl Shared {
     let (chat, now) = (self.chat, since_1970());
     let next = instead
       .as_ref()
-      .map(|instead| (instead.begun.clone(), instead.stop.clone()));
+      .map(|instead| (instead.by.clone(), instead.stop.clone()));
     let done = self.store.write(move |change| {
-      let Some(said) = Said::find(change, chat, before)? else {
-        return Ok(None);
+      let said = match Said::find(change, chat, before)? {
+        Ok(said) => said,
+        Err(refused) => return Ok(Err(refused)),
       };
       let message = said.load(change, chat)?;
       let left = back::go_back(change, chat, before, next_free, now)?;
@@ -441,7 +444,7 @@ impl Shared {
         }
         None => None,
       };
-      Ok(Some((message, left, begun)))
+      Ok(Ok((message, left, begun)))
     });
     let done = done.await;
     self.change(|state| {
@@ -449,11 +452,11 @@ impl Shared {
       if state.gone {
         return Err(ChatError::Gone);
       }
-      let (message, left, begun) = done?.ok_or(ChatError::MessageGone)?;
+      let (message, left, begun) = done??;
       state.has_only(&left);
       if let (Some(begun), Some((by, stop))) = (begun, next) {
         (state.last, state.saved, state.newest) = (begun, begun, begun);
-        state.turn = Some(Running::new(begun, by, stop));
+        state.turn = Some(Running::new(begun, &by, stop));
       }
       self.list.mark(chat);
       Ok(WentBack {
@@ -710,7 +713,7 @@ impl State {
     if told.is_some_and(|told| told.at == at) {
       return None;
     }
-    let waiting = self.queue.shown(turn.map(|turn| &turn.by));
+    let waiting = self.queue.shown(turn);
     Some(ToldOfQueue { at, waiting })
   }
 
@@ -896,6 +899,7 @@ impl State {
     }
     self.outcome = Some((&ended).into());
     self.ended = self.append(What::Ended(ended).into());
+    self.nobody_has();
     match goes_on {
       true => self.follows = self.queue.next().is_some(),
       false => self.hold_back(),
