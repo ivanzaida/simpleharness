@@ -11,25 +11,20 @@ pub(super) fn small(path: &str) -> String {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(in crate::conversation) struct Kept {
-  /// By the place of each in small letters.
-  files: BTreeMap<String, KeptFile>,
-  /// The names of files that were changed before anything of this was kept, by the same in small letters.
+  by_small_place: BTreeMap<String, KeptFile>,
   #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-  unknown: BTreeMap<String, String>,
+  changed_before_kept: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct KeptFile {
   pub was: Option<Version>,
   pub is: Option<Version>,
-  /// The place at which the file that is here now was at first: this one, if it has not moved. Without it, it was made
-  /// since.
   #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub from: Option<String>,
+  pub first_place: Option<String>,
   pub keys: bool,
-  /// Between two of our changes somebody else has changed it, and their work would go with ours.
   #[serde(default)]
-  pub by_others: bool,
+  pub changed_by_others_between: bool,
   pub who: Who,
 }
 
@@ -51,7 +46,7 @@ impl Kept {
   pub(super) fn of(who: &Who, steps: &[Step]) -> Self {
     let files = steps.iter().map(|step| {
       let place = small(step.full());
-      let from = match (&step.after, &step.before, &step.moved_from) {
+      let first_place = match (&step.after, &step.before, &step.moved_from) {
         (None, ..) | (Some(_), None, None) => None,
         (.., Some(from)) => Some(small(from)),
         (.., None) => Some(place.clone()),
@@ -59,140 +54,143 @@ impl Kept {
       let file = KeptFile {
         was: step.before.clone(),
         is: step.after.clone(),
-        from,
+        first_place,
         keys: step.keys,
-        by_others: false,
+        changed_by_others_between: false,
         who: who.clone(),
       };
       (place, file)
     });
     Self {
-      files: files.collect(),
-      unknown: BTreeMap::new(),
+      by_small_place: files.collect(),
+      changed_before_kept: BTreeMap::new(),
     }
   }
 
   pub fn is_empty(&self) -> bool {
-    self.files.is_empty() && self.unknown.is_empty()
+    self.by_small_place.is_empty() && self.changed_before_kept.is_empty()
   }
 
-  pub(super) fn files(&self) -> &BTreeMap<String, KeptFile> {
-    &self.files
+  pub(super) fn by_small_place(&self) -> &BTreeMap<String, KeptFile> {
+    &self.by_small_place
   }
 
-  pub(super) fn unknown(&self) -> impl Iterator<Item = &String> {
-    let known = self.files.values().flat_map(KeptFile::versions);
-    let known: HashSet<_> = known.map(|version| small(&version.shown)).collect();
-    let unknown = self.unknown.iter().filter(move |(name, _)| !known.contains(*name));
-    unknown.map(|(_, name)| name)
+  pub(super) fn changed_only_before_kept(&self) -> impl Iterator<Item = &String> {
+    let since = self.by_small_place.values().flat_map(KeptFile::versions);
+    let since: HashSet<_> = since.map(|version| small(&version.shown)).collect();
+    let before = self.changed_before_kept.iter();
+    let only_before = before.filter(move |(name, _)| !since.contains(*name));
+    only_before.map(|(_, name)| name)
   }
 
-  pub(super) fn is_unknown(&self, file: &KeptFile) -> bool {
+  pub(super) fn was_changed_before_kept(&self, file: &KeptFile) -> bool {
     let mut versions = file.versions();
-    versions.any(|version| self.unknown.contains_key(&small(&version.shown)))
+    versions.any(|version| self.changed_before_kept.contains_key(&small(&version.shown)))
   }
 
-  pub fn add_unknown(&mut self, name: String) {
-    self.unknown.insert(small(&name), name);
+  pub fn add_changed_before_kept(&mut self, name: String) {
+    self.changed_before_kept.insert(small(&name), name);
   }
 
   pub fn hashes(&self) -> BTreeSet<&str> {
-    let wanted = self.files.values().filter_map(KeptFile::wanted);
+    let wanted = self.by_small_place.values().filter_map(KeptFile::wanted);
     wanted.map(|version| &*version.hash).collect()
   }
 
   pub fn who_changed(&self, place: &str) -> Option<&Who> {
-    self.files.get(place).map(|file| &file.who)
+    self.by_small_place.get(place).map(|file| &file.who)
   }
 
   pub fn without(&mut self, places: &BTreeSet<String>) {
-    self.files.retain(|place, _| !places.contains(place));
+    self.by_small_place.retain(|place, _| !places.contains(place));
+    for file in self.by_small_place.values_mut() {
+      file.first_place.take_if(|place| places.contains(place));
+    }
   }
 
-  /// `true` if there were others. A file that has moved has the names of both places.
-  pub fn keep_named(&mut self, in_small_letters: &HashSet<String>) -> bool {
+  /// A file that has moved has the names of both places.
+  pub fn only_named(&self, in_small_letters: &HashSet<String>) -> Self {
     let is_named = |file: &KeptFile| {
       let mut versions = file.versions();
       versions.any(|version| in_small_letters.contains(&small(&version.shown)))
     };
-    let named = self.files.iter().filter(|(_, file)| {
-      let from = file.from.as_ref().and_then(|from| self.files.get(from));
-      is_named(file) || from.is_some_and(is_named)
+    let named = self.by_small_place.iter().filter(|(_, file)| {
+      let first_place = file.first_place.as_ref();
+      let there = first_place.and_then(|place| self.by_small_place.get(place));
+      is_named(file) || there.is_some_and(is_named)
     });
-    let named: HashSet<_> = named.map(|(place, _)| place.clone()).collect();
-    let before = self.files.len();
-    self.files.retain(|place, _| named.contains(place));
-    self.files.len() < before
+    Self {
+      by_small_place: named.map(|(place, file)| (place.clone(), file.clone())).collect(),
+      changed_before_kept: self.changed_before_kept.clone(),
+    }
   }
 
   pub fn then(&mut self, later: &Self) {
-    let next = later.files.iter().map(|(place, new)| {
-      let before = self.files.get(place);
-      let on_the_way = [Some(place), new.from.as_ref()];
+    let next = later.by_small_place.iter().map(|(place, new)| {
+      let before = self.by_small_place.get(place);
+      let on_the_way = [Some(place), new.first_place.as_ref()];
       let on_the_way = on_the_way.into_iter().flatten().collect::<BTreeSet<_>>();
       let file = KeptFile {
         was: before.map_or(&new.was, |before| &before.was).clone(),
         is: new.is.clone(),
-        from: new.from.as_ref().and_then(|from| self.first_place_of(from)),
+        first_place: new.first_place.as_ref().and_then(|place| self.first_place_of(place)),
         keys: new.keys || on_the_way.iter().any(|place| self.has_keys(place)),
-        by_others: new.by_others || on_the_way.iter().any(|place| self.is_changed_before(place, later)),
+        changed_by_others_between: new.changed_by_others_between
+          || on_the_way.iter().any(|place| self.is_changed_before(place, later)),
         who: new.who.clone(),
       };
       (place.clone(), file)
     });
     let next: Vec<_> = next.collect();
-    self.files.extend(next);
-    self.files.retain(|_, file| hash(&file.was) != hash(&file.is));
+    self.by_small_place.extend(next);
+    self.by_small_place.retain(|_, file| hash(&file.was) != hash(&file.is));
     self.mark_keys(&mut BTreeSet::new());
-    let unknown = later.unknown.iter();
-    self
-      .unknown
-      .extend(unknown.map(|(place, name)| (place.clone(), name.clone())));
+    self.changed_before_kept.extend(later.changed_before_kept.clone());
   }
 
   fn first_place_of(&self, place: &str) -> Option<String> {
-    match self.files.get(place) {
-      Some(file) => file.from.clone(),
+    match self.by_small_place.get(place) {
+      Some(file) => file.first_place.clone(),
       None => Some(place.to_owned()),
     }
   }
 
   fn has_keys(&self, place: &str) -> bool {
-    self.files.get(place).is_some_and(|file| file.keys)
+    self.by_small_place.get(place).is_some_and(|file| file.keys)
   }
 
   fn is_changed_before(&self, place: &str, later: &Self) -> bool {
-    self.files.get(place).is_some_and(|file| {
-      let found = later.files.get(place);
-      file.by_others || found.is_some_and(|found| hash(&found.was) != hash(&file.is))
+    self.by_small_place.get(place).is_some_and(|file| {
+      let found = later.by_small_place.get(place);
+      file.changed_by_others_between || found.is_some_and(|found| hash(&found.was) != hash(&file.is))
     })
   }
 
-  /// `places` are those where a file with keys was after this, and then also those where it was before. `true` if one of
-  /// these files was not known to have any.
-  pub fn mark_keys(&mut self, places: &mut BTreeSet<String>) -> bool {
-    for (place, file) in &self.files {
-      if file.keys || places.contains(place) {
-        places.extend(file.from.clone());
-        places.insert(place.clone());
+  /// Goes from a turn to the one before it, where a file with keys can have been at another place.
+  pub fn mark_keys(&mut self, places_with_keys: &mut BTreeSet<String>) {
+    for (place, file) in &self.by_small_place {
+      if file.keys || places_with_keys.contains(place) {
+        places_with_keys.extend(file.first_place.clone());
+        places_with_keys.insert(place.clone());
       }
     }
-    let files = self.files.iter_mut();
-    let new = files.filter(|(place, file)| !file.keys && places.contains(*place));
-    new.map(|(_, file)| file.keys = true).count() > 0
+    for (place, file) in &mut self.by_small_place {
+      file.keys |= places_with_keys.contains(place);
+    }
   }
 
   pub(super) fn now_by_first_place(&self, places: &BTreeSet<String>) -> HashMap<&str, &str> {
-    let files = self.files.iter().filter(|(place, _)| places.contains(*place));
+    let files = self.by_small_place.iter().filter(|(place, _)| places.contains(*place));
     let moved = files.filter_map(|(place, file)| {
-      let from = file.from.as_ref().filter(|from| places.contains(*from))?;
-      let was_there = self.files.get(from).is_some_and(|file| file.was.is_some());
+      let from = file.first_place.as_ref().filter(|from| places.contains(*from))?;
+      let was_there = self.by_small_place.get(from).is_some_and(|file| file.was.is_some());
       was_there.then_some((&**from, &**place))
     });
     moved.collect()
   }
 
-  /// First each of them leaves its place, and then it comes to where it was: two files can have changed theirs.
+  /// First each of them leaves its place, and then it comes to where it was: two files can have changed theirs. One that has
+  /// come out of a file which is there again, and stays, is a new one from now on.
   pub(super) fn reversed(&self, places: &BTreeSet<String>, who: &HashMap<String, Who>) -> Vec<File> {
     let now_at = self.now_by_first_place(places);
     let on_the_way = |place: &str, is: &Version| Version {
@@ -206,11 +204,11 @@ impl Kept {
       who: who.get(place).unwrap_or(&file.who).clone(),
       lines: Count::Open,
     };
-    let files = || self.files.iter().filter(|(place, _)| places.contains(*place));
+    let files = || self.by_small_place.iter().filter(|(place, _)| places.contains(*place));
     let leave = files().filter_map(|(place, file)| {
       let is = file.is.as_ref()?;
       let goes_back = file
-        .from
+        .first_place
         .as_ref()
         .is_some_and(|from| now_at.get(&**from) == Some(&&**place));
       let to = goes_back.then(|| on_the_way(place, is));
@@ -220,9 +218,17 @@ impl Kept {
       let was = file.was.clone()?;
       let from = now_at
         .get(&**place)
-        .and_then(|from| Some(on_the_way(from, self.files.get(*from)?.is.as_ref()?)));
+        .and_then(|from| Some(on_the_way(from, self.by_small_place.get(*from)?.is.as_ref()?)));
       Some(step(place, file, from, Some(was)))
     });
-    leave.chain(come).collect()
+    let new = || {
+      self.by_small_place.iter().filter(|(place, file)| {
+        let first_place = file.first_place.as_ref();
+        !places.contains(*place) && first_place.is_some_and(|place| places.contains(place))
+      })
+    };
+    let new_leave = new().map(|(place, file)| step(place, file, file.is.clone(), None));
+    let new_come = new().map(|(place, file)| step(place, file, None, file.is.clone()));
+    leave.chain(new_leave).chain(come).chain(new_come).collect()
   }
 }

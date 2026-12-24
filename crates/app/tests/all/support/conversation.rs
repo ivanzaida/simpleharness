@@ -21,7 +21,6 @@ pub struct Conversation {
   pub printed: BTreeMap<u32, String>,
   pub pictures: BTreeMap<String, Image>,
   pub changes: Vec<FileChange>,
-  /// What going back does to files, whichever message it goes back to.
   pub returning: Vec<Returning>,
   pub at: u64,
   helper: Option<u32>,

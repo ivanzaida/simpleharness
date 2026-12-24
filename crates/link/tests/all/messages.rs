@@ -116,7 +116,7 @@ fn message_of_going_back_and_its_answer_arrive_whole() {
     Reply::FilesOfGoingBack(files.to_vec()),
     Reply::WentBackWithFiles {
       message: message(),
-      left: files[4..].to_vec(),
+      stay_after_all: files[4..].to_vec(),
     },
     Reply::BegunFrom {
       chat: chat.clone(),
@@ -150,7 +150,7 @@ fn message_of_going_back_is_not_taken_for_something_else_by_an_older_version() {
   }
   let went_back = Reply::WentBackWithFiles {
     message: message(),
-    left: Vec::new(),
+    stay_after_all: Vec::new(),
   };
   for reply in [
     Reply::WentBack(message()),

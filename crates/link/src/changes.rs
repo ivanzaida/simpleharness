@@ -64,16 +64,11 @@ pub enum Returns {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stays {
-  /// Somebody else has changed it, or a command, after an agent had or in between.
-  Changed,
+  ChangedSince,
   MayHoldKeys,
   TooLarge,
-  /// Neither in the project nor in one of its trusted folders.
   OutOfReach,
-  /// How it was is not known, or no longer.
   NotKept,
-  /// It is open in another program, or protected.
-  NotWritten,
-  /// A file that has changed places with it stays.
-  WithAnother,
+  CannotBeWritten,
+  GoesWithAnother,
 }

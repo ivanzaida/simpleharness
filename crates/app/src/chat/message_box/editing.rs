@@ -9,18 +9,18 @@ use crate::desk::Desk;
 use crate::known::{Draft, Editing, OpenChat, Opening};
 use crate::story::Key;
 
-pub fn begins(desk: &Desk, chat: &OpenChat, of: u64, text: &str, pictures: Arc<[Picture]>) {
+pub fn begins(desk: &Desk, chat: &OpenChat, message: u64, text: &str, pictures: Arc<[Picture]>) {
   if chat.sending.get_untracked() {
     return;
   }
   leaves(chat);
   let draft = Draft::new(text.to_owned(), Arc::default());
-  chat.editing.set(Some(Arc::new(Editing { of, draft })));
+  chat.editing.set(Some(Arc::new(Editing { message, draft })));
   let attaching = Attaching {
     desk: desk.clone(),
     chat: chat.clone(),
   };
-  attaching.kept(pictures);
+  attaching.kept_with_a_message(&pictures);
   desk.places.to_message_box();
 }
 
@@ -49,7 +49,7 @@ pub fn outlives_its_message(chat: &OpenChat) -> impl Fn() + Send + Sync + use<> 
     let Some(editing) = editing.filter(|_| !is_sending && opening == Opening::There) else {
       return;
     };
-    let is_there = lines.iter().any(|line| line.key == Key::Entry(editing.of));
+    let is_there = lines.iter().any(|line| line.key == Key::Entry(editing.message));
     if !is_there {
       goes_into_the_draft(&chat, &editing);
     }

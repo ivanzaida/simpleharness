@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
+use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{ChatId, Message};
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply};
 use simpleharness_link::serve::{Service, Window};
@@ -29,7 +30,7 @@ use crate::tasks::Outputs;
 use crate::tools::web_search::Engine;
 use limits::Limits;
 use refusal::refused;
-use room::kit::trusted;
+use room::kit;
 use room::{Agents, OfSettings, Parts, Room};
 use rooms::Rooms;
 use sign_ins::{SignIns, To, Way};
@@ -243,11 +244,8 @@ impl Work {
         self.rooms.begin(chat, try_again).await?;
       }
       Ask::GoBack { chat, before } => {
-        let go_back = async |room: Option<&Room>| match room {
-          Some(room) => room.go_back(before).await,
-          None => Ok(chats.chat(chat).await?.go_back(before, |_| ()).await?),
-        };
-        return self.rooms.alone(chat, go_back).await.map(Reply::WentBack);
+        let went_back = self.go_back(chat, before, Vec::new()).await;
+        return went_back.map(|(message, _)| Reply::WentBack(message));
       }
       Ask::FilesOfGoingBack { chat, before } => {
         let reach = self.reach(chat).await?;
@@ -256,19 +254,11 @@ impl Work {
         return files.await.map(Reply::FilesOfGoingBack);
       }
       Ask::GoBackWithFiles { chat, before, files } => {
-        let files = files.into_iter().collect();
-        let go_back = async |room: Option<&Room>| {
-          let reach = self.reach(chat).await?;
-          match room {
-            Some(room) => room.go_back_with_files(before, files, reach).await,
-            None => {
-              let chat = chats.chat(chat).await?;
-              Ok(chat.go_back_with_files(before, files, reach, |_| ()).await?)
-            }
-          }
-        };
-        let (message, left) = self.rooms.alone(chat, go_back).await?;
-        return Ok(Reply::WentBackWithFiles { message, left });
+        let (message, stay_after_all) = self.go_back(chat, before, files).await?;
+        return Ok(Reply::WentBackWithFiles {
+          message,
+          stay_after_all,
+        });
       }
       Ask::BeginFrom { chat, until } => {
         let project = chats.listed(chat).await?.project;
@@ -352,18 +342,22 @@ impl Work {
     Ok(self.parts.agent(account, browser).await?)
   }
 
-  /// None once the project has left the settings, and with it the folders that the person trusts there.
+  async fn go_back(&self, chat: ChatId, before: u64, files: Vec<String>) -> Result<(Message, Vec<Returning>), Refusal> {
+    let files = files.into_iter().collect();
+    let go_back = async |room: Option<&Room>| match room {
+      Some(room) => room.go_back(before, files).await,
+      None => {
+        let reach = self.reach(chat).await?;
+        let chat = self.parts.chats.chat(chat).await?;
+        Ok(chat.go_back(before, files, reach, |_| ()).await?)
+      }
+    };
+    self.rooms.alone(chat, go_back).await
+  }
+
   async fn reach(&self, chat: ChatId) -> Result<Option<Reach>, Refusal> {
-    let Parts {
-      chats, settings, data, ..
-    } = &*self.parts;
-    let (project, settings) = (chats.listed(chat).await?.project, settings.now());
-    let is_known = settings.project(&project).is_some();
-    Ok(is_known.then(|| Reach {
-      trusted: trusted(&settings, &project),
-      project: project.into(),
-      data: data.clone(),
-    }))
+    let project = self.parts.chats.listed(chat).await?.project;
+    Ok(kit::reach(&self.parts, &project))
   }
 
   async fn change(&self, change: Change) -> Result<Option<String>, Refusal> {

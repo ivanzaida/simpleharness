@@ -531,7 +531,6 @@ pub struct OpenParts {
   /// Both are `None` until the person chooses: what the next message goes with, `goes_with` and `mode` say.
   pub chosen: Signal<Option<With>>,
   pub chosen_mode: Signal<Option<Mode>>,
-  /// What stands in the box is `in_box`: while a message is edited, this is what stood there before.
   pub draft: Draft,
   pub editing: Signal<Option<Arc<Editing>>>,
   pub sending: Signal<bool>,
@@ -599,7 +598,6 @@ impl Draft {
     self.text.with_untracked(String::is_empty) && self.pictures.with_untracked(|pictures| pictures.is_empty())
   }
 
-  /// What stands there already comes behind it, so that nothing is lost.
   pub fn begins_with(&self, text: &str, pictures: &[Attached]) {
     if !text.trim().is_empty() {
       self.text.update(|behind| {
@@ -623,8 +621,7 @@ impl Draft {
 }
 
 pub struct Editing {
-  /// The number of the message, which stays in the chat until another one is sent in its place.
-  pub of: u64,
+  pub message: u64,
   pub draft: Draft,
 }
 

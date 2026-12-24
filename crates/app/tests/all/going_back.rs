@@ -89,10 +89,16 @@ fn shown(screen: &Screen<'_>) -> OpenChat {
   screen.desk.known.shown().get_untracked()
 }
 
-fn gone(stage: &Stage) -> Vec<(u64, Vec<String>)> {
+#[derive(Debug, PartialEq)]
+enum Asked {
+  GoBack(u64),
+  WithFiles(u64, Vec<String>),
+}
+
+fn gone(stage: &Stage) -> Vec<Asked> {
   stage.asked(|ask| match ask {
-    Ask::GoBack { before, .. } => Some((*before, Vec::new())),
-    Ask::GoBackWithFiles { before, files, .. } => Some((*before, files.clone())),
+    Ask::GoBack { before, .. } => Some(Asked::GoBack(*before)),
+    Ask::GoBackWithFiles { before, files, .. } => Some(Asked::WithFiles(*before, files.clone())),
     _ => None,
   })
 }
@@ -125,7 +131,8 @@ fn going_back_asks_first_and_puts_the_words_into_the_box() {
   screen.awaits_id("message-text");
   screen.until("the question is closed", |screen| !screen.is_there(ASKS));
   screen.settle();
-  assert_eq!(gone(&stage), [(1, vec![CSV_RS.to_owned(), ROWS_RS.to_owned()])]);
+  let both = [CSV_RS, ROWS_RS].map(str::to_owned).to_vec();
+  assert_eq!(gone(&stage), [Asked::WithFiles(1, both)]);
   assert_eq!(screen.value(TEXT), FIRST);
   assert_eq!(screen.focus().as_deref(), Some(TEXT));
   assert!(rows(&screen).is_empty() && screen.ids("reply-").is_empty());
@@ -151,14 +158,13 @@ fn going_back_takes_a_double_click_for_one() {
 
 #[test]
 fn going_back_asks_only_for_the_files_that_are_to_go_back() {
-  let stays = returning("README.md", Returns::Stays(Stays::Changed));
+  let stays = returning("README.md", Returns::Stays(Stays::ChangedSince));
   let mixed = [&[stays.clone()][..], &both_files()].concat();
-  let both = [CSV_RS, ROWS_RS].map(str::to_owned).to_vec();
-  for (files, switches_off, asked) in [
-    (mixed.clone(), false, both),
-    (mixed, true, Vec::new()),
-    (vec![stays], false, Vec::new()),
-    (Vec::new(), false, Vec::new()),
+  for (files, switches_off, puts_back) in [
+    (mixed.clone(), false, true),
+    (mixed, true, false),
+    (vec![stays], false, false),
+    (Vec::new(), false, false),
   ] {
     let stage = with(files.clone());
     let mut screen = asks_before(&stage, SECOND);
@@ -172,7 +178,12 @@ fn going_back_asks_only_for_the_files_that_are_to_go_back() {
     screen.click("go-back");
     screen.until("the question is closed", |screen| !screen.is_there(ASKS));
     screen.settle();
-    assert_eq!(gone(&stage), [(before, asked)], "{files:?}");
+    let both = [CSV_RS, ROWS_RS].map(str::to_owned).to_vec();
+    let asked = match puts_back {
+      true => Asked::WithFiles(before, both),
+      false => Asked::GoBack(before),
+    };
+    assert_eq!(gone(&stage), [asked], "{files:?}");
     assert_eq!(screen.value(TEXT), SECOND);
     assert!(
       screen.shows(FIRST) && !screen.is_there("stay-close"),
@@ -341,7 +352,7 @@ fn going_back_names_the_files_that_stay_after_all() {
     let mut screen = asks_before(&stage, FIRST);
     stage.chat(CSV, |chat| {
       for file in &mut chat.returning {
-        file.what = Returns::Stays(Stays::NotWritten);
+        file.what = Returns::Stays(Stays::CannotBeWritten);
       }
     });
     screen.click("go-back");
@@ -374,7 +385,7 @@ fn going_back_looks_at_the_files_again_while_it_asks() {
   held.go();
   screen.awaits("Put 2 files back as they were");
 
-  let changed = || returning(CSV_RS, Returns::Stays(Stays::Changed));
+  let changed = || returning(CSV_RS, Returns::Stays(Stays::ChangedSince));
   let in_front = screen.desk.places.in_front().clone();
   in_front.set(false);
   stage.chat(CSV, |chat| {

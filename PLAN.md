@@ -346,7 +346,8 @@ What the screens share:
     names each file with what happens to it. Only a file that still is, letter for letter, as our tools have left it is put back.
     One that somebody else has changed since stays as it is, and so does one that is too large, may hold keys, is out of reach or
     was not kept; each has its reason beside it. What was new is deleted, what was deleted comes back, and what was moved goes back
-    to its place. What a command has changed stays, for nobody knows what that was.
+    to its place. What a command has changed stays, for nobody knows what that was. A file that is as it was before the message
+    already leaves the list of changes, also when none is put back, and when a message is edited.
   - The files are looked at once more when you press. If one cannot be written, a line above the message box names it. It asks for
     no approval, not in "Workspace read" either, for it is you who pressed the button.
   - While you are at its end it follows what comes. Scrolled up, it stays where you read, and a round button above the message box

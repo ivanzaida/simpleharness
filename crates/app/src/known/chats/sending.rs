@@ -141,7 +141,7 @@ impl Sending {
     let ask = match &self.editing {
       Some(editing) => Ask::SayInstead {
         chat: id,
-        of: editing.of,
+        of: editing.message,
         message,
         with,
       },

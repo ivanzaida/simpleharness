@@ -324,6 +324,13 @@ fn shown(path: &str, before: Option<Part<String>>, after: Option<Part<String>>) 
   })
 }
 
+fn tidy_up() -> Message {
+  Message {
+    text: "Tidy up.".into(),
+    images: Vec::new(),
+  }
+}
+
 type Work = Box<dyn FnOnce(Turn, Steps) -> BoxFuture<'static, ()> + Send>;
 
 struct Does(Mutex<Option<Work>>);
@@ -350,7 +357,11 @@ impl Room {
   }
 
   async fn asks(&self, agent: Arc<dyn Agent>) {
-    let by = Answerer {
+    in_time(self.chat.say(tidy_up(), self.by(agent))).await.unwrap();
+  }
+
+  fn by(&self, agent: Arc<dyn Agent>) -> Answerer {
+    Answerer {
       agent,
       name: "Codex".into(),
       account: "main".into(),
@@ -359,12 +370,7 @@ impl Room {
       instructions: String::new(),
       workspace: self.project.clone(),
       tools: self.door.clone(),
-    };
-    let message = Message {
-      text: "Tidy up.".into(),
-      images: Vec::new(),
-    };
-    in_time(self.chat.say(message, by)).await.unwrap();
+    }
   }
 
   async fn story(&self) -> Vec<What> {

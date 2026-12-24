@@ -26,8 +26,7 @@ use crate::keys::Keys;
 use crate::theme::{Radius, Shade, Space, Type, height, icon, pointed_in_pane};
 
 const CROSS: f32 = 14.0;
-/// The dot before it and an ellipsis.
-const LEAST_OF_A_DETAIL: f32 = 24.0;
+const WIDTH_OF_DOT_AND_ELLIPSIS: f32 = 24.0;
 
 /// The order counts: the more urgent come first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -442,7 +441,7 @@ fn named(entry: &Entry, of: Type) -> components::Row {
       .nowrap()
       .flex_shrink(0.0);
     let least = match entry.has_the_name_cut_last {
-      true => ShrinkLimit::ContentOr(LEAST_OF_A_DETAIL),
+      true => ShrinkLimit::ContentOr(WIDTH_OF_DOT_AND_ELLIPSIS),
       false => ShrinkLimit::MinSize,
     };
     components::Row::new()

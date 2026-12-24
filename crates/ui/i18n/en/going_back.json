@@ -17,13 +17,13 @@
     "other": "Put {{count}} files back as they were"
   },
   "stays": {
-    "changed": "changed since, stays as it is",
+    "cannot_be_written": "cannot be written, stays as it is",
+    "changed_since": "changed since, stays as it is",
+    "goes_with_another": "goes with another, stays as it is",
     "may_hold_keys": "may hold keys, stays as it is",
     "not_kept": "not kept, stays as it is",
-    "not_written": "cannot be written, stays as it is",
     "out_of_reach": "out of reach, stays as it is",
-    "too_large": "too large, stays as it is",
-    "with_another": "goes with another, stays as it is"
+    "too_large": "too large, stays as it is"
   },
   "text_comes_back": "This message and all that came after it are gone for good. Its text is put back into the message box."
 }

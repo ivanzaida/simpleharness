@@ -10,16 +10,13 @@ use super::database::{json, raw, sql};
 use super::kind::Kind;
 
 pub(crate) const TABLES: &str = "
-  -- What our tools have made of files in a turn, as JSON.
   CREATE TABLE chat_turns (
     chat INTEGER NOT NULL REFERENCES chats ON DELETE CASCADE,
-    -- An entry of the turn, before the first change in it.
-    turn INTEGER NOT NULL,
+    begun INTEGER NOT NULL,
     files TEXT NOT NULL,
-    PRIMARY KEY (chat, turn)
+    PRIMARY KEY (chat, begun)
   ) STRICT;
 
-  -- What these files were before the turn, by the hash of the text.
   CREATE TABLE chat_turn_texts (
     -- The oldest have the smallest, and go first when there are too many.
     id INTEGER PRIMARY KEY,
@@ -33,24 +30,23 @@ pub(crate) const TABLES: &str = "
     FOREIGN KEY (chat, turn) REFERENCES chat_turns ON DELETE CASCADE
   ) STRICT;
 
-  -- The last entry from before there were these two tables.
-  ALTER TABLE chats ADD COLUMN kept_after INTEGER NOT NULL DEFAULT 0;
-  UPDATE chats SET kept_after = coalesce((SELECT max(number) FROM chat_entries WHERE chat = chats.id), 0);
+  ALTER TABLE chats ADD COLUMN turns_kept_after INTEGER NOT NULL DEFAULT 0;
+  UPDATE chats SET turns_kept_after = coalesce((SELECT max(number) FROM chat_entries WHERE chat = chats.id), 0);
 ";
 
 const MOST_KEPT: u64 = 64 * 1024 * 1024;
 
 #[derive(Clone, Debug)]
 pub(super) struct Turn {
-  pub number: u64,
+  pub begun: u64,
   pub files: Kept,
   pub texts: Texts,
 }
 
 impl Turn {
-  pub fn begun(number: u64) -> Self {
+  pub fn begun(begun: u64) -> Self {
     Self {
-      number,
+      begun,
       files: Kept::default(),
       texts: Texts::new(),
     }
@@ -62,14 +58,14 @@ pub(super) fn save(change: &Transaction, chat: ChatId, turn: &Turn) -> rusqlite:
 }
 
 fn save_within(change: &Transaction, chat: ChatId, turn: &Turn, most: u64) -> rusqlite::Result<()> {
-  write(change, chat, turn.number, &turn.files)?;
+  write(change, chat, turn.begun, &turn.files)?;
   let mut add = change
     .prepare_cached("INSERT OR IGNORE INTO chat_turn_texts (chat, turn, hash, bytes, text) VALUES (?, ?, ?, ?, ?)")?;
   let mut added = 0;
   for hash in turn.files.hashes() {
     if let Some(text) = turn.texts.get(hash) {
       let bytes = sql(text.len() as u64);
-      added += add.execute(params![sql(chat), sql(turn.number), hash, bytes, &**text])?;
+      added += add.execute(params![sql(chat), sql(turn.begun), hash, bytes, &**text])?;
     }
   }
   forget_keys(change, chat, turn)?;
@@ -86,17 +82,17 @@ fn save_within(change: &Transaction, chat: ChatId, turn: &Turn, most: u64) -> ru
   Ok(())
 }
 
-fn write(change: &Transaction, chat: ChatId, turn: u64, files: &Kept) -> rusqlite::Result<()> {
+fn write(change: &Transaction, chat: ChatId, begun: u64, files: &Kept) -> rusqlite::Result<()> {
   // Not `INSERT OR REPLACE`, with which its texts would go.
   let mut write = change.prepare_cached(
-    "INSERT INTO chat_turns VALUES (?, ?, ?) ON CONFLICT (chat, turn) DO UPDATE SET files = excluded.files",
+    "INSERT INTO chat_turns VALUES (?, ?, ?) ON CONFLICT (chat, begun) DO UPDATE SET files = excluded.files",
   )?;
-  write.execute(params![sql(chat), sql(turn), json(files)?])?;
+  write.execute(params![sql(chat), sql(begun), json(files)?])?;
   let mut remove = change.prepare_cached(
     "DELETE FROM chat_turn_texts
      WHERE chat = ? AND turn = ? AND hash NOT IN (SELECT value FROM json_each(?))",
   )?;
-  remove.execute(params![sql(chat), sql(turn), json(&files.hashes())?])?;
+  remove.execute(params![sql(chat), sql(begun), json(&files.hashes())?])?;
   Ok(())
 }
 
@@ -107,9 +103,12 @@ fn forget_keys(change: &Transaction, chat: ChatId, turn: &Turn) -> rusqlite::Res
   if places.is_empty() {
     return Ok(());
   }
-  for (number, mut files) in turns(change, chat, 0)?.into_iter().rev() {
-    if number < turn.number && files.mark_keys(&mut places) {
-      write(change, chat, number, &files)?;
+  let turns = turns(change, chat, 0)?.into_iter().rev();
+  for (begun, files) in turns.filter(|(begun, _)| *begun < turn.begun) {
+    let mut marked = files.clone();
+    marked.mark_keys(&mut places);
+    if marked != files {
+      write(change, chat, begun, &marked)?;
     }
   }
   Ok(())
@@ -117,7 +116,7 @@ fn forget_keys(change: &Transaction, chat: ChatId, turn: &Turn) -> rusqlite::Res
 
 fn turns(look: &Connection, chat: ChatId, from: u64) -> rusqlite::Result<Vec<(u64, Kept)>> {
   let mut find =
-    look.prepare_cached("SELECT turn, files FROM chat_turns WHERE chat = ? AND turn >= ? ORDER BY turn")?;
+    look.prepare_cached("SELECT begun, files FROM chat_turns WHERE chat = ? AND begun >= ? ORDER BY begun")?;
   let mut rows = find.query([sql(chat), sql(from)])?;
   let mut turns = Vec::new();
   while let Some(row) = rows.next()? {
@@ -134,7 +133,7 @@ pub(super) fn since(look: &Connection, chat: ChatId, from: u64) -> rusqlite::Res
   for (_, files) in turns(look, chat, from)? {
     since.then(&files);
   }
-  let kept_after = "SELECT kept_after FROM chats WHERE id = ?";
+  let kept_after = "SELECT turns_kept_after FROM chats WHERE id = ?";
   let kept_after: u64 = look.query_row(kept_after, [sql(chat)], |row| row.get(0).map(i64::unsigned_abs))?;
   raw(look, chat, from.saturating_sub(1), |number, entry| {
     if number <= kept_after
@@ -144,7 +143,9 @@ pub(super) fn since(look: &Connection, chat: ChatId, from: u64) -> rusqlite::Res
         ..
       }) = serde_json::from_str(entry)
     {
-      files.into_iter().for_each(|file| since.add_unknown(file.path));
+      files
+        .into_iter()
+        .for_each(|file| since.add_changed_before_kept(file.path));
     }
     number < kept_after
   })?;
@@ -171,8 +172,8 @@ pub(super) fn who_changed(
   places: &BTreeSet<String>,
 ) -> rusqlite::Result<HashMap<String, Who>> {
   let mut who = HashMap::new();
-  for (number, files) in turns(look, chat, 0)? {
-    if number < before {
+  for (begun, files) in turns(look, chat, 0)? {
+    if begun < before {
       let known = places
         .iter()
         .filter_map(|place| Some((place, files.who_changed(place)?)));
@@ -203,7 +204,7 @@ pub(super) fn go_back(
     begun += 1;
   }
   change.execute(
-    "DELETE FROM chat_turns WHERE chat = ? AND turn >= ?",
+    "DELETE FROM chat_turns WHERE chat = ? AND begun >= ?",
     [sql(chat), sql(begun)],
   )?;
   Ok(())
@@ -217,17 +218,18 @@ pub(super) fn copy(
   before: u64,
   in_small_letters: &HashSet<String>,
 ) -> rusqlite::Result<()> {
-  let turns = "INSERT INTO chat_turns SELECT ?1, turn, files FROM chat_turns WHERE chat = ?2 AND turn < ?3";
+  let turns = "INSERT INTO chat_turns SELECT ?1, begun, files FROM chat_turns WHERE chat = ?2 AND begun < ?3";
   change.execute(turns, [sql(new), sql(old), sql(before)])?;
   let texts = "INSERT INTO chat_turn_texts (chat, turn, hash, bytes, text)
                SELECT ?1, turn, hash, bytes, text FROM chat_turn_texts WHERE chat = ?2 AND turn < ?3 ORDER BY id";
   change.execute(texts, [sql(new), sql(old), sql(before)])?;
-  for (turn, mut files) in self::turns(change, new, 0)? {
-    if files.keep_named(in_small_letters) {
-      write(change, new, turn, &files)?;
+  for (begun, files) in self::turns(change, new, 0)? {
+    let named = files.only_named(in_small_letters);
+    if named != files {
+      write(change, new, begun, &named)?;
     }
   }
-  let kept_after = "UPDATE chats SET kept_after = (SELECT kept_after FROM chats WHERE id = ?) WHERE id = ?";
+  let kept_after = "UPDATE chats SET turns_kept_after = (SELECT turns_kept_after FROM chats WHERE id = ?) WHERE id = ?";
   change.execute(kept_after, [sql(old), sql(new)])?;
   Ok(())
 }
@@ -241,18 +243,17 @@ mod tests {
   use super::*;
   use crate::store::Store;
 
-  /// The text of each file is its hash as well.
-  fn turn(number: u64, files: &[&str]) -> Turn {
-    let kept = files.iter().map(|text| {
+  fn turn(begun: u64, texts: &[&str]) -> Turn {
+    let kept = texts.iter().map(|text| {
       let was = json!({"full": text, "shown": text, "hash": text, "bytes": text.len()});
       let file = json!({"was": was, "is": null, "keys": false, "who": {"agent": "Codex"}});
       (text.to_string(), file)
     });
     let kept: serde_json::Map<_, _> = kept.collect();
-    let texts = files.iter().map(|text| (text.to_string(), (*text).into()));
+    let texts = texts.iter().map(|text| (text.to_string(), (*text).into()));
     Turn {
-      number,
-      files: serde_json::from_value(json!({"files": kept})).unwrap(),
+      begun,
+      files: serde_json::from_value(json!({"by_small_place": kept})).unwrap(),
       texts: texts.collect(),
     }
   }
