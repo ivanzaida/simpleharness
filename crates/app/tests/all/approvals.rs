@@ -249,6 +249,7 @@ fn approvals_have_words_for_everything_that_is_needed() {
   };
   let search = Need::Search {
     query: "csv blank line".to_owned(),
+    with: Some("Claude Code, Work".to_owned()),
   };
   let page = Need::Page {
     url: "https://www.rfc-editor.org/rfc/rfc4180.html".parse().unwrap(),
@@ -283,7 +284,11 @@ fn approvals_have_words_for_everything_that_is_needed() {
     ("read_file", read(r"E:\old\winter.csv"), r"Read E:\old\winter.csv"),
     ("list_files", read(r"E:\old"), r"List E:\old"),
     ("search", read(r"E:\old"), r"Search E:\old"),
-    ("web_search", search, "Search the web for csv blank line"),
+    (
+      "web_search",
+      search,
+      "Search the web for csv blank line with Claude Code, Work, or another account if it can’t",
+    ),
     ("web_fetch", page, "Read https://www.rfc-editor.org/rfc/rfc4180.html"),
     (
       "read_mcp_resource",

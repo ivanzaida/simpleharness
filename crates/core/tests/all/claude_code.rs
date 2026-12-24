@@ -29,6 +29,7 @@ use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
+mod search;
 mod usage;
 
 const TWO_TOOLS: &str = include_str!("recordings/claude-2.1.312-two-tools.jsonl");

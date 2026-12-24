@@ -111,10 +111,6 @@ fn unsigned(sign: &Sign, answers: &[&ToolAnswer]) -> Option<String> {
   let last = answers.last().map(|answer| answer.text.as_str()).unwrap_or_default();
   Some(if !good.is_empty() {
     format!("No answer of `{tool}` has `{gives}` in it.")
-  } else if *tool == "web_search" && answers.iter().any(|answer| answer.text.contains("refused this search")) {
-    "The search engine did not let a program search. It may want to know whether a person is there, and nothing here gets \
-     around that. So this run does not show whether `web_search` works; try it again later."
-      .into()
   } else {
     let said: String = last.chars().take(300).collect();
     format!(

@@ -1,17 +1,17 @@
 use serde::{Deserialize, Serialize};
 
 pub const USAGE: &str = "\
-usage: prove <agent> [--fake | --google]                   it uses every tool
+usage: prove <agent> [--fake | --search]                   it uses every tool
        prove delegate <agent> <helper> [--late] [--fake]   it hands work on, and the window is killed meanwhile
        prove switch <agent> <agent> [--fake]               the second goes on where the first was
 
 An agent is `claude`, `codex` or `deepseek`, with a model of your choice behind it if you like: `claude:haiku`.
 With `--fake` a scripted model takes the place of the real ones.
-The search asks a page of the proof. With `--google` it asks Google, which often does not let a program search.
+What the search finds is made up. With `--search` the agent's own account searches the web, for DeepSeek has no search.
 With `--late` the next window of `delegate` comes only when all is done and the runner has ended.";
 
 const FAKE: &str = "--fake";
-const GOOGLE: &str = "--google";
+const SEARCH: &str = "--search";
 const LATE: &str = "--late";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -40,7 +40,7 @@ pub struct Actor {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum What {
-  Tools { agent: Actor, google: bool },
+  Tools { agent: Actor, searches: bool },
   Delegate { agent: Actor, helper: Actor, late: bool },
   Switch { first: Actor, second: Actor },
 }
@@ -64,12 +64,12 @@ pub struct Arguments {
 impl Arguments {
   pub fn parse(given: impl IntoIterator<Item = String>) -> Result<Self, String> {
     let (options, words): (Vec<_>, Vec<_>) = given.into_iter().partition(|word| word.starts_with("--"));
-    let is_known = |option: &&String| [FAKE, GOOGLE, LATE].contains(&option.as_str());
+    let is_known = |option: &&String| [FAKE, SEARCH, LATE].contains(&option.as_str());
     if let Some(unknown) = options.iter().find(|option| !is_known(option)) {
       return Err(not_known(unknown));
     }
     let has = |option: &str| options.iter().any(|given| given == option);
-    let (fake, google, late) = (has(FAKE), has(GOOGLE), has(LATE));
+    let (fake, searches, late) = (has(FAKE), has(SEARCH), has(LATE));
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let what = match words[..] {
       [] => return Err("Which agent?".into()),
@@ -84,18 +84,19 @@ impl Arguments {
       [what @ ("delegate" | "switch"), ..] => return Err(format!("`{what}` needs two agents.")),
       [agent] => What::Tools {
         agent: actor(agent)?,
-        google,
+        searches,
       },
       [_, more, ..] => return Err(format!("One agent at a time, so what is `{more}` for?")),
     };
-    if google && !matches!(what, What::Tools { .. }) {
+    let can_search = |what: &What| matches!(what, What::Tools { agent, .. } if agent.who != Who::DeepSeek);
+    if searches && !can_search(&what) {
       return Err(format!(
-        "Only `prove <agent>` searches the web, so `{GOOGLE}` does not go with this."
+        "Only `prove claude` and `prove codex` search the web, so `{SEARCH}` does not go with this."
       ));
     }
-    if google && fake {
+    if searches && fake {
       return Err(format!(
-        "With `{FAKE}` nothing leaves this computer, so `{GOOGLE}` does not go with it."
+        "With `{FAKE}` nothing leaves this computer, so `{SEARCH}` does not go with it."
       ));
     }
     if late && !matches!(what, What::Delegate { .. }) {
