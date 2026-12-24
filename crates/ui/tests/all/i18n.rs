@@ -17,7 +17,7 @@ use crate::support::Screen;
 
 const FERRIES: Texts = Texts {
   language: "en",
-  files: &[(
+  json_by_file: &[(
     "ferries",
     r#"{
       "leave": {
@@ -33,7 +33,7 @@ const FERRIES: Texts = Texts {
 
 const UKRAINIAN: Texts = Texts {
   language: "uk",
-  files: &[
+  json_by_file: &[
     (
       "ferries",
       r#"{
@@ -128,43 +128,46 @@ fn i18n_puts_values_where_the_language_has_them() {
   );
 }
 
-type Says = fn(&Words) -> String;
+struct Wrong {
+  asked: fn(&Words) -> String,
+  fault: &'static str,
+  read_instead: &'static str,
+}
 
-/// What is said, what is wrong with it, and what a person reads instead while the window speaks Ukrainian.
-const WRONG: [(Says, &str, &str); 6] = [
-  (
-    |words| words.t("ferries.sunk").to_string(),
-    "there is no text `ferries.sunk` in `uk`",
-    "ferries.sunk",
-  ),
-  (
-    |words| words.t("ferries.only_in_english").to_string(),
-    "there is no text `ferries.only_in_english` in `uk`",
-    "Timetable",
-  ),
-  (
-    |words| words.t_count("ferries.many", 1).to_string(),
-    "there is no text `ferries.many.one` in `uk`",
-    "One ferry",
-  ),
-  (
-    |words| words.t_args("ferries.late", [("ferry", "Kobzar")]).to_string(),
-    "the text `ferries.late` in `uk` gets no value for its place `harbour`",
-    "Kobzar is late in ",
-  ),
-  (
-    |words| {
+const WRONG_IN_UKRAINIAN: [Wrong; 6] = [
+  Wrong {
+    asked: |words| words.t("ferries.sunk").to_string(),
+    fault: "there is no text `ferries.sunk` in `uk`",
+    read_instead: "ferries.sunk",
+  },
+  Wrong {
+    asked: |words| words.t("ferries.only_in_english").to_string(),
+    fault: "there is no text `ferries.only_in_english` in `uk`",
+    read_instead: "Timetable",
+  },
+  Wrong {
+    asked: |words| words.t_count("ferries.many", 1).to_string(),
+    fault: "there is no text `ferries.many.one` in `uk`",
+    read_instead: "One ferry",
+  },
+  Wrong {
+    asked: |words| words.t_args("ferries.late", [("ferry", "Kobzar")]).to_string(),
+    fault: "the text `ferries.late` in `uk` gets no value for its place `harbour`",
+    read_instead: "Kobzar is late in ",
+  },
+  Wrong {
+    asked: |words| {
       let values = [("ferry", "Kobzar"), ("harbour", "Odesa"), ("day", "Monday")];
       words.t_args("ferries.late", values).to_string()
     },
-    "the text `ferries.late` in `uk` has no place `day`",
-    "Kobzar is late in Odesa",
-  ),
-  (
-    |words| format!("{:?}", words.t_parts("ferries.sunk")),
-    "there is no text `ferries.sunk` in `uk`",
-    r#"[Text("ferries.sunk")]"#,
-  ),
+    fault: "the text `ferries.late` in `uk` has no place `day`",
+    read_instead: "Kobzar is late in Odesa",
+  },
+  Wrong {
+    asked: |words| format!("{:?}", words.t_parts("ferries.sunk")),
+    fault: "there is no text `ferries.sunk` in `uk`",
+    read_instead: r#"[Text("ferries.sunk")]"#,
+  },
 ];
 
 #[test]
@@ -172,8 +175,8 @@ fn i18n_ends_a_test_where_a_text_is_wrong() {
   let app = app();
   i18n::speak(&app, "uk");
   let words = Words::of_app(&app);
-  for (says, fault, _) in WRONG {
-    let ended = catch_unwind(AssertUnwindSafe(|| says(&words)));
+  for Wrong { asked, fault, .. } in WRONG_IN_UKRAINIAN {
+    let ended = catch_unwind(AssertUnwindSafe(|| asked(&words)));
     let why = ended.expect_err(fault).downcast::<String>().unwrap();
     assert_eq!(*why, fault);
   }
@@ -188,12 +191,15 @@ fn i18n_gives_a_person_english_and_tells_the_log_once() {
   i18n::fall_back_on_english(&app, |fault| LOG.lock().unwrap().push(fault.to_owned()));
   let words = Words::of_app(&app);
   for _ in 0..2 {
-    for (says, _, instead) in WRONG {
-      assert_eq!(says(&words), instead);
+    for Wrong {
+      asked, read_instead, ..
+    } in WRONG_IN_UKRAINIAN
+    {
+      assert_eq!(asked(&words), read_instead);
     }
   }
   let log = LOG.lock().unwrap();
-  for (_, fault, _) in WRONG {
+  for Wrong { fault, .. } in WRONG_IN_UKRAINIAN {
     assert_eq!(log.iter().filter(|logged| *logged == fault).count(), 1, "{fault}");
   }
 }
@@ -282,6 +288,12 @@ fn i18n_check_finds_what_a_person_would_read_in_the_code() {
         _ => format!("{quote} s"),
       };
       let more = count(3, "ferry late", r#"ferries "late""#);
+      let many = (words::count(more, "ferry", "ferries"), count(more, "one", "all"));
+      on_page(ctx, "Ctrl+N", move || {
+        desk.say("There is no ferry yet");
+        true
+      });
+      field("Address:", "address:");
       match key {
         _ => Text::new("Inside a match"),
       }
@@ -303,7 +315,7 @@ fn i18n_check_finds_what_a_person_would_read_in_the_code() {
   "##;
   let demo = Crate {
     name: "demo".to_owned(),
-    code: files([("demo/src/ferry.rs", source)]),
+    code_by_path: files([("demo/src/ferry.rs", source)]),
     ..Crate::default()
   };
   let expected = [
@@ -314,12 +326,18 @@ fn i18n_check_finds_what_a_person_would_read_in_the_code() {
     (14, "{quote} s"),
     (16, "ferry late"),
     (16, "ferries \"late\""),
-    (18, "Inside a match"),
-    (23, "alert"),
-    (24, "Remove {name}"),
-    (26, "late"),
-    (27, "two \\\n                lines"),
-    (34, "Können"),
+    (17, "ferry"),
+    (17, "ferries"),
+    (17, "one"),
+    (17, "all"),
+    (19, "There is no ferry yet"),
+    (22, "Address:"),
+    (24, "Inside a match"),
+    (29, "alert"),
+    (30, "Remove {name}"),
+    (32, "late"),
+    (33, "two \\\n                lines"),
+    (40, "Können"),
   ]
   .map(|(line, text)| format!("demo/src/ferry.rs:{line}: “{text}” stands in the code and belongs into `i18n`"));
   assert_eq!(demo.faults(), expected);
@@ -329,34 +347,40 @@ fn i18n_check_finds_what_a_person_would_read_in_the_code() {
 fn i18n_check_finds_keys_and_texts_that_do_not_belong_together() {
   let demo = Crate {
     name: "demo".to_owned(),
-    texts: [
+    texts_by_language: [
       (
         ENGLISH.to_owned(),
-        files([(
-          "ferries",
-          r#"{
-            "late": "{{ferry}} is late",
-            "many": { "one": "{{count}} ferry", "other": "{{count}} ferries" },
-            "nobody": "Nobody reads this",
-            "Loud": "{ferry} is loud",
-            "torn": { "one": "{{count}} of {{all}}", "other": "{{count}}" },
-            "twice": "Close"
-          }"#,
-        )]),
+        files([
+          ("common", r#"{ "cancel": "Cancel" }"#),
+          (
+            "ferries",
+            r#"{
+              "late": "{{ferry}} is late",
+              "many": { "one": "{{count}} ferry", "other": "{{count}} ferries" },
+              "nobody": "Nobody reads this",
+              "Loud": "{ferry} is loud",
+              "torn": { "one": "{{count}} of {{all}}", "other": "{{count}}" },
+              "twice": "Close"
+            }"#,
+          ),
+        ]),
       ),
       (
         "uk".to_owned(),
-        files([(
-          "ferries",
-          r#"{
-            "late": "{{harbour}} запізнюється",
-            "many": { "one": "пором", "other": "{{count}} пороми" },
-            "Loud": "Гучно",
-            "torn": "Рвано",
-            "twice": "Закрити",
-            "more": "Більше"
-          }"#,
-        )]),
+        files([
+          ("common", r#"{ "cancel": "Скасувати" }"#),
+          (
+            "ferries",
+            r#"{
+              "late": "{{harbour}} запізнюється",
+              "many": { "one": "пором", "other": "{{count}} пороми" },
+              "Loud": "Гучно",
+              "torn": "Рвано",
+              "twice": "Закрити",
+              "more": "Більше"
+            }"#,
+          ),
+        ]),
       ),
     ]
     .into(),
@@ -364,7 +388,7 @@ fn i18n_check_finds_keys_and_texts_that_do_not_belong_together() {
       ("ferries", r#"{ "twice": "Close" }"#),
       ("common", r#"{ "stop": "Stop" }"#),
     ]),
-    code: files([(
+    code_by_path: files([(
       "demo/src/ferry.rs",
       r#"
         let key = if is_late { "ferries.late" } else { "ferries.gone" };
@@ -376,7 +400,7 @@ fn i18n_check_finds_keys_and_texts_that_do_not_belong_together() {
         (words.t_count("ferries.torn", 1), words.t("ferries.twice"), "ferries.Loud")
       "#,
     )]),
-    code_of_others: files([("other/src/ferry.rs", r#"words.t("ferries.Loud")"#)]),
+    code_of_others_by_path: files([("other/src/ferry.rs", r#"words.t("ferries.Loud")"#)]),
   };
   let faults = demo.faults();
   let expected = [

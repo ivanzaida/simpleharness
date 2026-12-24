@@ -23,8 +23,7 @@ const COUNT: &str = "count";
 #[derive(Clone, Copy, Debug)]
 pub struct Texts {
   pub language: &'static str,
-  /// The name of each file is what its keys begin with.
-  pub files: &'static [(&'static str, &'static str)],
+  pub json_by_file: &'static [(&'static str, &'static str)],
 }
 
 #[macro_export]
@@ -32,7 +31,7 @@ macro_rules! texts {
   ($language:literal: $($file:literal),+ $(,)?) => {
     $crate::i18n::Texts {
       language: $language,
-      files: &[$((
+      json_by_file: &[$((
         $file,
         include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/i18n/", $language, "/", $file, ".json")),
       )),+],
@@ -57,7 +56,7 @@ pub fn install(app: &App, more: &[Texts]) {
 }
 
 pub fn add(app: &App, texts: &Texts) {
-  for (file, json) in texts.files {
+  for (file, json) in texts.json_by_file {
     // Each language has a namespace of its own, for in one and the same lurq would not say which language a text is from.
     app
       .i18n()
@@ -73,7 +72,7 @@ pub fn speak(app: &App, language: &str) {
 static LOG: OnceLock<fn(&str)> = OnceLock::new();
 static LOGGED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
-/// For the window of a person. The log is told of each fault once, and the first one that is given here stays.
+/// The log is told of each fault once, and the first one that is given here stays.
 pub fn fall_back_on_english(app: &App, log: fn(&str)) {
   let _ = LOG.set(log);
   app.i18n().set_fallback_locale(ENGLISH);
