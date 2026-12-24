@@ -400,32 +400,32 @@ impl Shared {
     });
   }
 
-  pub async fn past_helpers(&self) -> Result<Vec<Helped>, ChatError> {
-    let wanted = |entry: &Entry| match &entry.what {
-      What::Helped(helped) => match helped.what {
-        HelperNews::Begun { .. } | HelperNews::Step(Step::Session(_)) => Some(helped.clone()),
-        HelperNews::Step(_) | HelperNews::Ended(_) => None,
-      },
-      _ => None,
-    };
+  pub async fn past_helpers<P>(&self, hear: fn(&mut P, &Helped)) -> Result<P, ChatError>
+  where
+    P: Default + Send + 'static,
+  {
     let (saved, unsaved) = {
       let state = self.state();
       if state.gone {
         return Err(ChatError::Gone);
       }
-      let unsaved = state.unsaved.iter().filter_map(|unsaved| wanted(&unsaved.entry));
+      let unsaved = state.unsaved.iter().map(|unsaved| unsaved.entry.clone());
       (state.saved, unsaved.collect::<Vec<_>>())
     };
     let chat = self.chat;
     let read = self.store.read(move |look| {
-      let mut past = Vec::new();
+      let mut past = P::default();
+      let mut tell = |entry: &Entry| {
+        if let What::Helped(helped) = &entry.what {
+          hear(&mut past, helped);
+        }
+      };
       // Whatever is saved from now on we have already.
-      database::between(look, chat, 0, saved + 1, |entry| past.extend(wanted(&entry)))?;
+      database::between(look, chat, 0, saved + 1, |entry| tell(&entry))?;
+      unsaved.iter().for_each(|entry| tell(entry));
       Ok(past)
     });
-    let mut past = read.await?;
-    past.extend(unsaved);
-    Ok(past)
+    Ok(read.await?)
   }
 
   pub async fn picture(&self, name: &str) -> Result<Option<Image>, ChatError> {

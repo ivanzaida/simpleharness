@@ -29,6 +29,7 @@ pub enum News {
     call: String,
   },
   Text(String),
+  TakenBack(u64),
   Called(Arc<Called>),
   CameBack {
     id: String,
@@ -118,6 +119,7 @@ impl From<Entry> for Event {
 fn of_step(step: Step, pictures: Vec<Picture>) -> News {
   match step {
     Step::Text(text) => News::Text(text),
+    Step::TakenBack(bytes) => News::TakenBack(bytes),
     Step::ToolCall(call) => News::Called(Arc::new(Called {
       id: call.id,
       tool: call.tool,

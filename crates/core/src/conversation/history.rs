@@ -4,7 +4,7 @@ use serde_json::Value;
 use simpleharness_link::approval::Decision;
 use simpleharness_link::chat::{Entry, Picture, Question, Reply, What};
 use simpleharness_link::question::{Choice, Picked};
-use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, ToolCall};
+use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, ToolCall, take_back};
 
 /// In bytes, some 50,000 tokens. Every model has to have room for that beside its work.
 const MOST_TOLD: usize = 200_000;
@@ -24,7 +24,10 @@ const BACK_AGAIN: &str = "Since you were last asked, others have worked in this 
 const AGAIN: &str = "Your last turn ended before you had said or done anything, and nobody has worked in this chat since. \
                      Here is what the user had written, in case it did not arrive.";
 const CUT_OFF: &str = "Your last answer was cut off before it was finished.";
+const LAST_OF_IT: &str = "Here is the last that you had said and done in it, in case it is missing in your own \
+                          conversation.";
 const NOTHING_YET: &str = "Your last turn ended before you had said or done anything about the user's last message.";
+const NEW_MESSAGE: &str = "This is the user's new message to you:";
 const NUMBERED: &str = " The pictures are numbered in the order in which you get them with this.";
 const LOOK_AGAIN: &str = "Files may have changed by it, so read them before you rely on them.";
 
@@ -36,6 +39,8 @@ pub(super) struct History {
   /// These are still the entries of a turn of its own. Its helpers can go on for a moment after the end of it.
   own: bool,
   silent: bool,
+  /// `None` if its own conversation has it.
+  cut_off: Option<CutOff>,
   before: Vec<Item>,
   /// `None` if the agent has it already.
   message: Option<Item>,
@@ -51,6 +56,7 @@ pub(super) struct History {
   questions: HashMap<u64, Vec<Choice>>,
 }
 
+#[derive(Clone)]
 struct Item {
   who: String,
   text: String,
@@ -77,7 +83,7 @@ impl Item {
   }
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 enum Kind {
   Words,
   Call(String),
@@ -89,7 +95,7 @@ const PERSON: &str = "User";
 impl History {
   /// `last` is the last turn of its own conversation, and only entries after its beginning are to be added. `lost` is
   /// the turn in which that conversation turned out to be gone, or 0: since then the agent was told everything.
-  pub fn of(name: &str, account: &str, last: Option<u64>, lost: u64) -> Self {
+  pub fn of(name: &str, account: &str, last: Option<u64>, lost: u64, keeps_what_was_cut_off: bool) -> Self {
     Self {
       name: name.into(),
       account: account.into(),
@@ -97,6 +103,7 @@ impl History {
       others: false,
       own: last.is_some(),
       silent: last.is_some(),
+      cut_off: (!keeps_what_was_cut_off).then(CutOff::default),
       before: Vec::new(),
       message: None,
       since: Vec::new(),
@@ -122,8 +129,11 @@ impl History {
         What::Helped(helped) => !matches!(helped.what, HelperNews::Begun { .. }),
         _ => true,
       };
-      if let What::Helped(helped) = entry.what {
-        self.helpers.insert(helped.helper, None);
+      match (entry.what, &mut self.cut_off) {
+        (What::Helped(helped), _) => _ = self.helpers.insert(helped.helper, None),
+        (What::Step(step), Some(cut_off)) => cut_off.hear(&self.name, &step),
+        (What::Ended(Ended::Done), Some(cut_off)) => *cut_off = CutOff::default(),
+        _ => {}
       }
       return;
     }
@@ -148,11 +158,7 @@ impl History {
         self.anew = entry.number >= self.lost;
         self.agent = begun.agent;
       }
-      What::Step(Step::Text(text)) => match self.since.last_mut() {
-        Some(last) if last.kind == Kind::Words && last.who == agent => last.text.push_str(&text),
-        _ => self.push(agent, text, Kind::Words),
-      },
-      What::Step(step) => self.used(agent, step),
+      What::Step(step) => say(&mut self.since, &agent, &step),
       What::Helped(Helped { helper, what }) => match what {
         HelperNews::Begun { by, .. } => {
           self
@@ -162,7 +168,7 @@ impl History {
         HelperNews::Step(step) => {
           let who = self.helpers.get(&helper).cloned();
           if let Some(who) = who.unwrap_or_else(|| Some("A helper".into())) {
-            self.used(who, step);
+            use_tools(&mut self.since, &who, &step);
           }
         }
         HelperNews::Ended(_) => {}
@@ -198,30 +204,15 @@ impl History {
 
   fn count(&mut self, ended: &Ended) {
     let anew = self.anew;
+    let cut_off = self.cut_off.iter_mut().flat_map(|cut_off| &mut cut_off.0);
     let all = self.before.iter_mut().chain(&mut self.message).chain(&mut self.since);
+    let all = all.chain(cut_off);
     match ended {
       _ if self.heard || has_arrived(self.named, ended) => all.for_each(|item| item.arrived = true),
       // Other failures have a reason of their own.
       Ended::Failed(failure) if failure.kind == FailureKind::Other => {
         let told = all.filter(|item| anew || !item.arrived);
         told.for_each(|item| item.refused += 1);
-      }
-      _ => {}
-    }
-  }
-
-  fn used(&mut self, who: String, step: Step) {
-    match step {
-      Step::ToolCall(call) => {
-        let line = format!("- {}", used_on(&call));
-        self.push(who, line, Kind::Call(call.id));
-      }
-      Step::ToolResult { id, answer } if answer.failed => {
-        let id = Kind::Call(id);
-        let mut calls = self.since.iter_mut().rev();
-        if let Some(call) = calls.find(|item| item.kind == id && item.who == who) {
-          call.text.push_str(" (refused or failed)");
-        }
       }
       _ => {}
     }
@@ -259,7 +250,8 @@ impl History {
       full: MOST_TOLD,
       shortened: MOST_TOLD_SHORTENED,
     };
-    for items in [&mut self.since, &mut self.before] {
+    let mut cut_off = self.cut_off.take().unwrap_or_default().0;
+    for items in [&mut self.since, &mut cut_off, &mut self.before] {
       if items.iter().all(|item| item.kind == Kind::End) {
         items.clear();
       }
@@ -267,17 +259,22 @@ impl History {
       shortened.for_each(|item| shorten(&mut item.text));
     }
     // What belongs to the message first, for it is worth more when there is no room for all.
-    let cut = [fit(&mut self.since, &mut room), fit(&mut self.before, &mut room)];
+    let cut = [&mut self.since, &mut cut_off, &mut self.before].map(|items| fit(items, &mut room));
     let mut pictures = self.earlier_pictures();
     let begun = written(&self.since, cut[0]);
-    let before = written(&self.before, cut[1]);
+    let cut_off = last_of_it(&cut_off, cut[1]);
+    let before = written(&self.before, cut[2]);
     let Some(message) = self.message else {
-      let ended = if self.silent { NOTHING_YET } else { CUT_OFF };
+      let ended = match (self.silent, cut_off.is_empty()) {
+        (true, _) => format!("{NOTHING_YET} "),
+        (false, true) => format!("{CUT_OFF} "),
+        (false, false) => format!("{cut_off}\n\n"),
+      };
       let prompt = match (begun.is_empty(), self.silent) {
-        (true, false) => format!("{ended} Go on where you stopped."),
-        (true, true) => format!("{ended} Answer it. If that was begun in an earlier turn, go on from there."),
+        (true, false) => format!("{ended}Go on where you stopped."),
+        (true, true) => format!("{ended}Answer it. If that was begun in an earlier turn, go on from there."),
         (false, _) => format!(
-          "{ended} Others then went on with it:\n\n<begun>\n{begun}</begun>\n\n{LOOK_AGAIN} See what is still to be done \
+          "{ended}Others then went on with it:\n\n<begun>\n{begun}</begun>\n\n{LOOK_AGAIN} See what is still to be done \
            for the user's last message, and finish it."
         ),
       };
@@ -292,14 +289,17 @@ impl History {
       }
     }
     pictures.extend(message.pictures);
+    if !cut_off.is_empty() && before.is_empty() {
+      prompt = format!("{cut_off}\n\n{NEW_MESSAGE}\n\n{prompt}");
+    }
     if !before.is_empty() {
       let intro = match (self.is_back, self.others) {
         (false, _) => format!("{NEW_HERE} {LOOK_AGAIN}"),
         (true, true) => format!("{BACK_AGAIN} {LOOK_AGAIN}"),
         (true, false) => AGAIN.into(),
       };
-      prompt =
-        format!("{intro}{order}\n\n<chat>\n{before}</chat>\n\nThis is the user's new message to you:\n\n{prompt}");
+      let gap = if cut_off.is_empty() { "" } else { "\n\n" };
+      prompt = format!("{cut_off}{gap}{intro}{order}\n\n<chat>\n{before}</chat>\n\n{NEW_MESSAGE}\n\n{prompt}");
     }
     if !begun.is_empty() {
       prompt.push_str(&format!(
@@ -308,6 +308,74 @@ impl History {
       ));
     }
     (prompt, pictures)
+  }
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct CutOff(Vec<Item>);
+
+impl CutOff {
+  pub fn hear(&mut self, who: &str, step: &Step) {
+    match step {
+      // A message begins, so the one before is over and saved.
+      Step::Context(_) => self.0.clear(),
+      step => say(&mut self.0, who, step),
+    }
+  }
+
+  pub fn told_before(mut self, task: String) -> String {
+    let mut room = Room {
+      full: MOST_TOLD,
+      shortened: 0,
+    };
+    let cut = fit(&mut self.0, &mut room);
+    match last_of_it(&self.0, cut) {
+      nothing if nothing.is_empty() => task,
+      cut_off => format!("{cut_off}\n\nThis is your new task:\n\n{task}"),
+    }
+  }
+}
+
+fn last_of_it(items: &[Item], cut: bool) -> String {
+  match items {
+    [] => String::new(),
+    items => format!("{CUT_OFF} {LAST_OF_IT}\n\n<cut-off>\n{}</cut-off>", written(items, cut)),
+  }
+}
+
+fn say(items: &mut Vec<Item>, who: &str, step: &Step) {
+  match step {
+    Step::Text(text) => match items.last_mut() {
+      Some(last) if last.kind == Kind::Words && last.who == who => last.text.push_str(text),
+      _ => items.push(Item::new(who.into(), text.clone(), Kind::Words)),
+    },
+    Step::TakenBack(bytes) => unsay(items, who, *bytes),
+    step => use_tools(items, who, step),
+  }
+}
+
+fn unsay(items: &mut Vec<Item>, who: &str, mut bytes: u64) {
+  let own = items.iter_mut().rev().filter(|item| item.who == who);
+  for item in own.take_while(|item| item.kind == Kind::Words) {
+    take_back(&mut item.text, &mut bytes);
+  }
+  items.retain(|item| item.who != who || item.kind != Kind::Words || !item.text.is_empty());
+}
+
+fn use_tools(items: &mut Vec<Item>, who: &str, step: &Step) {
+  match step {
+    Step::ToolCall(call) => {
+      let line = format!("- {}", used_on(call));
+      items.push(Item::new(who.into(), line, Kind::Call(call.id.clone())));
+    }
+    Step::ToolResult { id, answer } if answer.failed => {
+      let mut calls = items.iter_mut().rev();
+      let is_it = |item: &&mut Item| matches!(&item.kind, Kind::Call(call) if call == id) && item.who == who;
+      if let Some(call) = calls.find(is_it) {
+        call.text.push_str(" (refused or failed)");
+      }
+    }
+    _ => {}
   }
 }
 
@@ -488,7 +556,7 @@ mod tests {
   }
 
   fn told_after(entries: impl IntoIterator<Item = What>) -> String {
-    let mut history = History::of("Claude Code", "a", Some(1), 0);
+    let mut history = History::of("Claude Code", "a", Some(1), 0, true);
     let new = [said("Fix it.")];
     for (number, what) in (2..).zip(entries.into_iter().chain(new)) {
       history.add(Entry {
@@ -520,7 +588,7 @@ mod tests {
   #[test]
   fn conversation_history_says_whether_the_agent_had_begun() {
     let told_again = |what: What| {
-      let mut history = History::of("Codex", "a", Some(1), 0);
+      let mut history = History::of("Codex", "a", Some(1), 0, true);
       for (number, what) in (2..).zip([What::Step(Step::Session("x".into())), what, What::Ended(Ended::Stopped)]) {
         history.add(Entry {
           number,
