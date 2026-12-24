@@ -1,1 +1,11 @@
-{}
+{
+  "archived_chats": "Archived chats",
+  "back_to_chats": "Back to chats",
+  "filter_chats": "Filter chats",
+  "new_chat": "New chat",
+  "no_archived_chats": "No archived chats",
+  "no_projects": "No projects yet",
+  "projects": "Projects",
+  "search": "Search",
+  "settings": "Settings"
+}

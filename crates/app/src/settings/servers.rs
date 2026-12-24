@@ -52,7 +52,7 @@ impl Component for ServersPage {
         Some(add.into()),
       ))
       .child(ctx.mount::<ServersCard>(()))
-      .child(built_in_tools())
+      .child(built_in_tools(&words))
   }
 }
 
@@ -72,10 +72,11 @@ impl Component for ServersCard {
     Self { names }
   }
 
-  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
-    card(self.names.get().into_iter().map(|server| {
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let servers = self.names.get().into_iter().map(|server| {
       let line = Element::component_keyed::<ServerLine>(server.clone(), ServerLineProps { server: server.clone() });
       (server, line)
-    }))
+    });
+    card(&Words::of(ctx), servers)
   }
 }

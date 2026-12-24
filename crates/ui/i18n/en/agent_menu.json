@@ -1,1 +1,5 @@
-{}
+{
+  "default": "Default",
+  "effort": "Effort",
+  "why": "Why it does not work"
+}

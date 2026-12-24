@@ -8,7 +8,7 @@ use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::turn::Image;
-use simpleharness_ui::message_box::{MessageBox, Press, State, agent_picker};
+use simpleharness_ui::message_box::{MessageBox, Press, State, add_account, agent_picker};
 use simpleharness_ui::picture::Attached;
 use simpleharness_ui::theme::Space;
 
@@ -329,6 +329,38 @@ fn message_box_has_nothing_to_send_when_it_is_empty() {
     (vec![], "Fix it!".to_owned()),
     "nobody would take it"
   );
+  screen.click("message-attach");
+  assert_eq!(draft.taken(), []);
+  screen.click("message-text");
+  screen.paste(ClipboardContent::image(pixels()));
+  assert_eq!(draft.taken(), [Press::Pasted(pixels())]);
+}
+
+#[test]
+fn message_box_takes_pictures_before_it_is_known_who_answers() {
+  let draft = Draft::new("Fix it", 0);
+  draft.state.set(State::NotYet);
+  let mut screen = draft.screen();
+  screen.click("message-send");
+  screen.click("message-text");
+  screen.key("Enter");
+  assert_eq!((draft.taken(), draft.written()), (vec![], "Fix it".to_owned()));
+  screen.click("message-attach");
+  assert_eq!(draft.taken(), [Press::Attach]);
+}
+
+#[test]
+fn message_box_offers_to_add_an_account() {
+  let pressed: Arc<Mutex<usize>> = Arc::default();
+  let own = pressed.clone();
+  let mut screen = Screen::of((WIDTH, 100), move |ctx| {
+    let own = own.clone();
+    let add = add_account(ctx).id("add").on_click(move |_| *own.lock().unwrap() += 1);
+    add.mount(ctx)
+  });
+  assert_eq!(says(&screen, "add"), "Add an account");
+  screen.click("add");
+  assert_eq!(*pressed.lock().unwrap(), 1);
 }
 
 #[test]
@@ -377,6 +409,34 @@ fn message_box_is_locked_while_the_message_is_on_its_way() {
   draft.pictures.set(Vec::new());
   screen.settle();
   assert!(!screen.is_there("message-note"));
+}
+
+#[test]
+fn message_box_holds_the_place_of_a_picture_that_is_still_being_read() {
+  let draft = Draft::new("", 1);
+  draft
+    .pictures
+    .update(|pictures| pictures[0].image.bytes = Arc::default());
+  let mut screen = draft.screen();
+  let is_broken = |screen: &mut Screen| {
+    let says = screen.said("picture-0", "a11y_description");
+    says.is_some_and(|says| says.contains("can’t be shown"))
+  };
+  assert!(is_broken(&mut screen), "it could not be read");
+
+  draft.pictures.update(|pictures| pictures[0].is_being_prepared = true);
+  screen.settle();
+  assert!(!is_broken(&mut screen));
+  assert_eq!(screen.ids("picture-"), ["picture-0"]);
+  let place = screen.bounds("picture-0");
+  assert_eq!((place.width, place.height), (56.0, 56.0));
+  screen.click("message-text");
+  screen.key("Enter");
+  assert_eq!(
+    draft.taken(),
+    [Press::Send],
+    "whoever is told of it can wait for the picture"
+  );
 }
 
 #[test]
