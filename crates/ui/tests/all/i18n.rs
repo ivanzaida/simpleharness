@@ -329,8 +329,8 @@ fn i18n_says_anew_what_was_worked_out_before() {
       removed: 0,
     };
     Column::new()
-      .child(Row::new().id("mark").child(Mark::New))
-      .child(Row::new().id("lines").child(changed(lines)))
+      .child(Mark::New)
+      .child(changed(lines))
       .child(diff)
       .child(output("short", &short))
       .child(output("long", &long))
@@ -362,11 +362,12 @@ fn i18n_says_anew_what_was_worked_out_before() {
     for says in says {
       assert!(screen.shows(says), "{says}");
     }
-    let [other, left_out] = match language {
-      ENGLISH => ["Нове", " … 3 more characters"],
-      _ => ["New", " … ще 3 символи"],
+    let [mark, other, left_out] = match language {
+      ENGLISH => ["New", "Нове", " … 3 more characters"],
+      _ => ["Нове", "New", " … ще 3 символи"],
     };
-    assert!(!screen.outline().contains(other));
+    let outline = screen.outline();
+    assert!(outline.contains(mark) && !outline.contains(other), "{outline}");
     screen.click("long");
     screen.key("Ctrl+A");
     screen.key("Ctrl+C");
