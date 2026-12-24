@@ -157,7 +157,7 @@ impl Floats {
   }
 }
 
-/// Where a menu can stand, from above to below. lurq opens none over the title bar, and turns it to the other side instead.
+/// lurq opens no menu over the title bar, and turns it to the other side instead.
 #[derive(Clone, Copy)]
 struct Free {
   top: f32,

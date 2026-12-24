@@ -329,27 +329,25 @@ impl Known {
     }
   }
 
-  /// What an account does not say, such as one that is signed out, another one of its agent may know.
+  /// What an account does not say, such as one that is signed out, another one of its agent may know. None is asked for that
+  /// while the account can still say it itself: each question can start a program.
   fn listed(&self, account: &str, model: &str) -> Option<Model> {
-    let listed = |models: &[Model]| models.iter().find(|listed| listed.id == model).cloned();
-    match self.models(account).get() {
-      Said::Asking => return None,
-      Said::Is(models) => {
-        if let Some(listed) = listed(&models) {
-          return Some(listed);
-        }
-      }
-      Said::Refused(_) => {}
-    }
-    let settings = self.0.settings.get();
-    let agent = settings.account(account)?.agent.name();
-    let others = settings.accounts.iter().filter(|other| other.id != account);
-    others
-      .filter(|other| other.agent.name() == agent)
-      .find_map(|other| match self.models(&other.id).get() {
-        Said::Is(models) => listed(&models),
-        Said::Asking | Said::Refused(_) => None,
-      })
+    let listed = |said: &Said<Arc<[Model]>>| match said {
+      Said::Is(models) => models.iter().find(|listed| listed.id == model).cloned(),
+      Said::Asking | Said::Refused(_) => None,
+    };
+    let own = self.models(account).get();
+    listed(&own).or_else(|| {
+      let settings = self.0.settings.get();
+      let agent = settings.account(account)?.agent.name();
+      let others = settings.accounts.iter().filter(|other| other.id != account);
+      let others = others.filter(|other| other.agent.name() == agent);
+      let mut said = others.map(|other| match own {
+        Said::Asking => accounts::models_without_asking(self, &other.id),
+        Said::Is(_) | Said::Refused(_) => self.models(&other.id),
+      });
+      said.find_map(|models| models.with(listed))
+    })
   }
 
   /// Accounts of one agent mostly have the same models, so what was chosen stays until it is known that `account` lacks it.
@@ -433,8 +431,8 @@ fn lacks(models: &[Model], with: &With) -> bool {
 }
 
 impl Known {
-  pub(crate) fn new_written_in(&self) -> Option<String> {
-    chats::new_written_in(self)
+  pub(crate) fn project_of_draft(&self) -> Option<String> {
+    chats::project_of_draft(self)
   }
 
   pub(crate) fn move_new(&self, project: &str) -> bool {

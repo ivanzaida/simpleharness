@@ -157,7 +157,6 @@ fn new_chat_is_not_moved_by_a_page() {
   screen.settle();
   stands_in(&screen, PHOTO_SORTER, TEXT, Mode::Autopilot, "back twice");
 
-  // Without its project it stands where the page is.
   screen.desk.places.forward();
   stage.change(|world| world.settings.projects.retain(|project| project.folder != PHOTO_SORTER));
   screen.settle();

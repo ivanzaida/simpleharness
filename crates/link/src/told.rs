@@ -192,7 +192,6 @@ impl From<&io::Error> for Value {
   }
 }
 
-/// `Access is denied. (os error 5)` stands within our sentences as `Access is denied`.
 pub fn without_number(text: &str) -> String {
   let Some((before, number)) = text.split_once(" (os error ") else {
     return text.trim_end_matches('.').to_owned();

@@ -76,7 +76,7 @@ impl Component for Question {
   }
 }
 
-/// lurq cuts a text at its end, and there stands the question mark. With this the name has room in the second row.
+/// lurq cuts a text at its end, and there stands the question mark.
 fn shorter(ctx: &Ctx, words: &Words, project: &str, room: f32) -> Option<String> {
   let style = ctx.theme().typography_style(Type::Large);
   let fits = |text: &str| ctx.app_ref().measure_text(text, &style).width <= room;

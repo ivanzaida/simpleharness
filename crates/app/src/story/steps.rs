@@ -330,7 +330,7 @@ impl Call {
     let goes_on = self.ran.as_ref().is_some_and(|ran| ran.task().is_some());
     let went_there = self.ran.as_ref().is_some_and(Ran::is_in_background);
     let answer = match goes_on {
-      true => self.printed(),
+      true => self.answer_without_advice(),
       false => self.answer(),
     };
     let has_failed = matches!(state, State::Failed { .. });
@@ -360,8 +360,7 @@ impl Call {
     self.back.as_ref().map(|(_, back)| back.answer.clone())
   }
 
-  /// Without the sentences before it, which tell the agent what it can do with what goes on in the background.
-  fn printed(&self) -> Option<Arc<ToolAnswer>> {
+  fn answer_without_advice(&self) -> Option<Arc<ToolAnswer>> {
     let (_, back) = self.back.as_ref()?;
     let printed = ToolAnswer {
       text: Ran::printed(&back.answer.text)?.to_owned(),

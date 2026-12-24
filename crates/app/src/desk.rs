@@ -114,7 +114,7 @@ impl Desk {
   pub fn new_chat(&self) {
     let settings = self.known.settings().get_untracked();
     let last = || self.known.shown().get_untracked().project.get_untracked();
-    let project = self.known.new_written_in().or_else(last);
+    let project = self.known.project_of_draft().or_else(last);
     let project = project.filter(|folder| settings.project(folder).is_some());
     let first = || settings.projects.first().map(|first| first.folder.clone());
     let Some(project) = project.or_else(first) else {

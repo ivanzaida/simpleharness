@@ -5,7 +5,6 @@ use reqwest::Error as RequestError;
 use simpleharness_link::told;
 use simpleharness_link::told::{Told, without_number};
 
-/// For within a sentence. What the library has said goes to the log.
 pub fn why(error: &(dyn Error + 'static)) -> Told {
   let words = words(error);
   tracing::warn!(error = words, "a server or an API was not reached");
@@ -64,7 +63,6 @@ mod tests {
 
   use super::*;
 
-  /// The first that a server says over TLS 1.2, with a certificate for `localhost` that it made itself.
   const FLIGHT: &[u8] = include_bytes!("../tests/all/recordings/tls-1.2-own-certificate.bin");
 
   struct Nowhere;
@@ -137,7 +135,7 @@ mod tests {
     let begins = FLIGHT.windows(2).position(|two| two == [0x30, 0x82]).unwrap();
     let length = u16::from_be_bytes([FLIGHT[begins + 2], FLIGHT[begins + 3]]);
     let certificate = &FLIGHT[begins..begins + 4 + usize::from(length)];
-    // Windows would look for one that it does not know on the web. Of this one only the name is wrong.
+    // Windows would look for one that it does not know on the web. This one is for `localhost`, so only its name is wrong.
     let client = Client::builder().tls_certs_only([Certificate::from_der(certificate).unwrap()]);
     let said = fails(client, &format!("https://{address}")).await;
     assert_eq!(said, "its certificate is not trusted");

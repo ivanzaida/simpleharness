@@ -1,3 +1,6 @@
+use simpleharness::place::Pane;
+use simpleharness_link::messages::Ask;
+
 use super::*;
 
 const MANY: ChatId = 1000;
@@ -146,14 +149,14 @@ fn sidebar_shows_less_again() {
   assert!(screen.in_view(&project(PHOTO_SORTER)) && !screen.is_there(&less));
   assert_eq!(screen.focus(), Some(more.clone()));
 
-  // The chat that is shown stays in the list.
   screen.click(&more);
   screen.settle();
   screen.open(MANY + 30);
   screen.settle();
   screen.click(&less);
   screen.settle();
-  assert!(screen.is_there(&chat(MANY + 30)) && !screen.is_there(&chat(MANY + 31)));
+  assert!(screen.is_there(&chat(MANY + 30)), "the one that is shown stays");
+  assert!(!screen.is_there(&chat(MANY + 31)));
   assert!(screen.is_there(&more) && !screen.is_there(&less));
 }
 
@@ -177,11 +180,91 @@ fn sidebar_goes_to_the_list_in_which_the_chat_stands() {
   screen.settle();
   assert!(screen.shows("Projects") && screen.in_view(&chat(PARSER)));
 
-  // Looking through the archive leads nowhere by itself.
   shows_the_archive(&mut screen);
   stage.chat(PARSER, |chat| chat.said("And now?"));
   screen.settle();
-  assert!(screen.shows("Archived chats") && !screen.is_there(&chat(PARSER)));
+  assert!(
+    screen.shows("Archived chats") && !screen.is_there(&chat(PARSER)),
+    "whoever looks through the archive is not led away"
+  );
+}
+
+#[test]
+fn sidebar_stays_with_the_chats_when_the_one_that_is_shown_is_archived() {
+  let stage = with_many();
+  let mut screen = Screen::on(&stage);
+  screen.settle();
+  screen.open(CSV);
+  screen.settle();
+  let held = stage.holds_replies(|ask| matches!(ask, Ask::PutAway { .. }));
+  screen.right_click(&chat(CSV));
+  screen.settle();
+  screen.click("chat-archive");
+  screen.until("the news are there", |screen| !screen.is_there(&chat(CSV)));
+  screen.settle();
+  assert_eq!(page(&screen), Place::Chat(CSV), "the answer is not");
+  assert!(screen.shows("Projects") && !screen.shows("Archived chats"));
+  held.go();
+  screen.until("the answer is there", |screen| page(screen) != Place::Chat(CSV));
+  screen.settle();
+  assert!(screen.shows("Projects") && !screen.shows("Archived chats"));
+  assert!(screen.in_view(&chat(PARSER)) && !screen.is_there(&chat(CSV)));
+
+  screen.open(CSV);
+  screen.settle();
+  assert!(screen.shows("Archived chats") && screen.in_view(&chat(CSV)));
+  stage.chat(CSV, |chat| {
+    chat.listed.put_away = false;
+    chat.said("And now?");
+  });
+  screen.settle();
+  assert!(
+    screen.shows("Projects") && screen.in_view(&chat(CSV)),
+    "a message brings it back"
+  );
+}
+
+#[test]
+fn sidebar_scrolls_to_the_chat_once_there_is_room_for_it_again() {
+  let stage = with_many();
+  let mut screen = Screen::on(&stage);
+  let side = screen.desk.side.clone();
+  let opens = |screen: &mut Screen| {
+    screen.click("title-bar-sidebar");
+    screen.settle();
+  };
+  screen.resize(800, 760);
+  screen.open(OLDEST);
+  screen.settle();
+  opens(&mut screen);
+  assert!(
+    screen.in_view(&chat(OLDEST)),
+    "it was opened while there was no sidebar"
+  );
+
+  screen.open(CSV);
+  screen.settle();
+  opens(&mut screen);
+  for (way, id) in [("Alt+Left", OLDEST), ("Alt+Right", CSV)] {
+    screen.key(way);
+    screen.settle();
+    assert!(page(&screen) == Place::Chat(id) && !screen.is_there(&chat(id)), "{way}");
+    opens(&mut screen);
+    assert!(screen.in_view(&chat(id)), "{way}");
+  }
+
+  screen.resize(1180, 760);
+  screen.open(OLDEST);
+  side.open(Pane::Changes { file: None });
+  screen.open(CSV);
+  screen.settle();
+  assert!(screen.in_view(&chat(CSV)) && !screen.in_view(&chat(OLDEST)));
+  screen.key("Alt+Left");
+  screen.settle();
+  assert!(!screen.is_there(&chat(OLDEST)), "its pane has taken the room");
+  side.close(&Pane::Changes { file: None });
+  screen.settle();
+  assert!(screen.in_view(&chat(OLDEST)));
 }
 
 #[test]

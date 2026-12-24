@@ -36,7 +36,6 @@ pub fn trust(desk: &Desk, project: &str, errand: &Errand) {
   choose(desk, errand, wanted, None);
 }
 
-/// By default the folder becomes a project, and what is written in the new chat stays where it is.
 #[derive(Clone, Default)]
 struct Wanted {
   trusted_by: Option<String>,
@@ -108,7 +107,7 @@ fn is_taken(desk: &Desk, folder: &str, wanted: &Wanted) {
     return;
   }
   fold(desk, folder, false);
-  if wanted.takes_draft || desk.known.new_written_in().is_none() {
+  if wanted.takes_draft || desk.known.project_of_draft().is_none() {
     begin_chat(desk, folder);
   }
 }
@@ -130,7 +129,6 @@ pub(crate) fn fold_in(folded: &Signal<Arc<BTreeSet<String>>>, project: &str, fol
   });
 }
 
-/// What is written in the new chat goes along.
 pub(crate) fn begin_chat(desk: &Desk, project: &str) {
   let new = Place::NewChat {
     project: Some(project.to_owned()),
