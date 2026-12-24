@@ -5,18 +5,18 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::State;
-use axum::http::{Method, StatusCode, Uri, header};
+use axum::http::{Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 use serde_json::{Value, json};
 use simpleharness_link::server::{Server, ServerPlace};
 use simpleharness_link::settings::ServerForm;
 use tokio_util::task::AbortOnDropHandle;
-use url::{Url, form_urlencoded};
+use url::Url;
 
 use super::super::model::serve;
 use super::super::window::Trouble;
-use super::task::{COUNT, SEARCH, SERVER, SHELF, Words};
+use super::task::{COUNT, SERVER, SHELF, Words};
 
 pub struct Site {
   address: Url,
@@ -27,7 +27,6 @@ impl Site {
   pub async fn open(words: &Words) -> Result<Self, Trouble> {
     let router = Router::new()
       .route("/notice", get(notice))
-      .route("/search", get(search))
       .route("/mcp", any(mcp))
       .with_state(Arc::new(words.clone()));
     let (address, served) = serve(router).await;
@@ -45,10 +44,6 @@ impl Site {
 
   pub fn notice(&self) -> Url {
     self.at("notice")
-  }
-
-  pub fn engine(&self) -> Url {
-    self.at("search")
   }
 
   pub fn server(&self) -> ServerForm {
@@ -79,20 +74,6 @@ async fn notice(State(words): State<Arc<Words>>) -> Response {
     words.week
   );
   page("Notice of the week", &body)
-}
-
-async fn search(uri: Uri) -> Response {
-  let query = uri.query().unwrap_or_default();
-  let is_known = form_urlencoded::parse(query.as_bytes()).any(|(name, value)| name == "q" && value == SEARCH);
-  page(
-    "Search",
-    match is_known {
-      true => {
-        "<div><a href='https://formats.example/csv'><h3>Comma separated values</h3></a><p>One line for each record.</p></div>"
-      }
-      false => "<p>Nothing was found</p>",
-    },
-  )
 }
 
 async fn mcp(State(words): State<Arc<Words>>, method: Method, body: Bytes) -> Response {
