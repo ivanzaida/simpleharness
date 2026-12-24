@@ -9,6 +9,8 @@ use process_wrap::tokio::{ChildWrapper, CommandWrap, CreationFlags, JobObject, K
 use rmcp::RoleClient;
 use rmcp::service::{RxJsonRpcMessage, TxJsonRpcMessage};
 use rmcp::transport::Transport;
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, ChildStdout, Command};
 use tokio::sync::{mpsc, oneshot};
@@ -41,7 +43,7 @@ pub struct Pipe {
   /// It stays here when [`Transport::receive`] is dropped in the middle of a line.
   line: Vec<u8>,
   input: Option<mpsc::Sender<String>>,
-  hung_up: Option<oneshot::Sender<String>>,
+  hung_up: Option<oneshot::Sender<Told>>,
   /// Set once the program is gone: something outside its job may still hold the pipe open.
   silent: CancellationToken,
   written: Arc<Mutex<Tail>>,
@@ -49,7 +51,7 @@ pub struct Pipe {
 }
 
 pub struct End {
-  pub why: String,
+  pub why: Told,
   pub output: String,
 }
 
@@ -57,16 +59,13 @@ pub struct End {
 pub type Guard = AbortOnDropHandle<End>;
 
 /// It blocks for a moment and has to be called inside tokio.
-pub fn start(launch: Launch, hidden: Hidden) -> Result<(Pipe, Guard), String> {
+pub fn start(launch: Launch, hidden: Hidden) -> Result<(Pipe, Guard), Told> {
   let folder = match launch.folder {
     Some(folder) => PathBuf::from(folder),
-    None => std::env::home_dir().ok_or("Windows does not say where your user folder is. Name a folder to start in.")?,
+    None => std::env::home_dir().ok_or_else(|| told!("server.no_home"))?,
   };
   if !folder.is_absolute() || !folder.is_dir() {
-    return Err(format!(
-      "The folder to start in, `{}`, does not exist. Give its full path.",
-      folder.display()
-    ));
+    return Err(told!("server.no_folder", folder = folder.display().to_string()));
   }
   let path = launch
     .environment
@@ -76,12 +75,8 @@ pub fn start(launch: Launch, hidden: Hidden) -> Result<(Pipe, Guard), String> {
     .map(|(_, path)| OsString::from(path.reveal()))
     .or_else(|| std::env::var_os("PATH"))
     .unwrap_or_default();
-  let program = locate(launch.command, &folder, &path).ok_or_else(|| {
-    format!(
-      "There is no program `{}`. Check the command: it is a full path, or a name that is in the PATH.",
-      launch.command
-    )
-  })?;
+  let program = locate(launch.command, &folder, &path);
+  let program = program.ok_or_else(|| told!("server.no_program", program = launch.command))?;
 
   let mut command = Command::new(program);
   command
@@ -102,8 +97,11 @@ pub fn start(launch: Launch, hidden: Hidden) -> Result<(Pipe, Guard), String> {
     .wrap(JobObject)
     .spawn()
     .map_err(|error| match process::too_deep(&folder, &error) {
-      Some(too_deep) => format!("{too_deep}."),
-      None => hidden.text(format!("`{}` did not start: {error}.", launch.command)),
+      Some(too_deep) => too_deep.told().whole(),
+      None => {
+        let told = told!("server.not_started", program = launch.command, why = &error);
+        told.each(&|text| hidden.text(text.to_owned()))
+      }
     })?;
 
   let stdin = child.stdin().take().expect("stdin was piped above");
@@ -164,7 +162,7 @@ fn locate(command: &str, folder: &Path, path: &std::ffi::OsStr) -> Option<PathBu
 
 struct Watched {
   child: Box<dyn ChildWrapper>,
-  hung_up: oneshot::Receiver<String>,
+  hung_up: oneshot::Receiver<Told>,
   silent: CancellationToken,
   writer: AbortOnDropHandle<()>,
   errors: AbortOnDropHandle<()>,
@@ -194,9 +192,9 @@ async fn watch(mut program: Watched) -> End {
 
   let output = tail(&program.written).text();
   let why = reason.unwrap_or_else(|| match status.as_ref().map(ExitStatus::code) {
-    Some(Some(0)) => "The program has ended.".into(),
-    Some(Some(code)) => format!("The program has ended with the exit code {code}."),
-    Some(None) | None => "The program has closed its output, and was ended.".into(),
+    Some(Some(0)) => told!("server.ended"),
+    Some(Some(code)) => told!("server.ended_with", code = code.to_string()),
+    Some(None) | None => told!("server.closed_its_output"),
   });
   End { why, output }
 }
@@ -248,7 +246,7 @@ impl Transport<RoleClient> for Pipe {
       let ended = !self.line.ends_with(b"\n");
       if ended && self.line.len() == LONGEST_LINE {
         if let Some(hung_up) = self.hung_up.take() {
-          let _ = hung_up.send(format!("The program wrote a line of over {} MB.", LONGEST_LINE >> 20));
+          let _ = hung_up.send(told!("server.line_too_long", most = LONGEST_LINE >> 20));
         }
         return None;
       }

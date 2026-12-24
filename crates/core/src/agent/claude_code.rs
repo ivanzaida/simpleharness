@@ -12,6 +12,8 @@ use futures_util::future::BoxFuture;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use tempfile::TempDir;
 
 use super::{
@@ -114,14 +116,11 @@ impl ClaudeCode {
       }
     }
     let exit = running.finish().await;
-    let code = exit.code.map_or_else(
-      || "without an exit code".into(),
-      |code| format!("with exit code {code}"),
-    );
-    Err(AgentError::Failed(format!(
-      "Claude Code ended {code} before the turn was over. The last it wrote about it: {}",
-      last_words(&exit.errors)
-    )))
+    let words = last_words(&exit.errors);
+    Err(AgentError::Failed(match exit.code {
+      Some(code) => told!("claude_code.ended_with", code = code.to_string(), words),
+      None => told!("claude_code.ended", words),
+    }))
   }
 
   async fn launch(&self, turn: Turn, access: &ToolAccess, folder: &TempDir) -> Result<Launch, AgentError> {
@@ -227,7 +226,7 @@ impl ClaudeCode {
       (Failure::SessionLost, _) => AgentError::SessionLost {
         agent: "Claude Code".into(),
       },
-      (Failure::Other(text), _) => AgentError::Failed(format!("Claude Code gave up: {text}")),
+      (Failure::Other(text), _) => AgentError::Failed(told!("claude_code.gave_up", why = text)),
     }
   }
 }
@@ -255,7 +254,7 @@ impl Agent for ClaudeCode {
 }
 
 fn unwritten(error: io::Error) -> AgentError {
-  AgentError::Failed(format!("The files for Claude Code could not be written: {error}."))
+  AgentError::Failed(told!("claude_code.not_written", why = &error))
 }
 
 async fn write(file: &Path, text: &str) -> Result<(), AgentError> {
@@ -285,7 +284,7 @@ fn servers_file(access: &ToolAccess) -> Value {
   }}})
 }
 
-fn last_words(errors: &str) -> String {
+fn last_words(errors: &str) -> Told {
   let mut words: Vec<_> = errors
     .lines()
     .rev()
@@ -295,9 +294,9 @@ fn last_words(errors: &str) -> String {
     .collect();
   words.reverse();
   if words.is_empty() {
-    "nothing".into()
+    told!("claude_code.nothing")
   } else {
-    words.join(" ")
+    Told::said(words.join(" "))
   }
 }
 
@@ -377,21 +376,17 @@ impl Transcript {
       .filter(|tool| names::own(tool).is_none())
       .collect();
     if !others.is_empty() {
-      return Err(AgentError::Failed(format!(
-        "Claude Code has tools that are not ours, so the turn was stopped: {}.",
-        others.join(", ")
-      )));
+      let tools = others.join(", ");
+      return Err(AgentError::Failed(told!("claude_code.other_tools", tools)));
     }
     let server = init
       .mcp_servers
       .into_iter()
       .find(|server| server.name == ToolAccess::SERVER);
-    let status = server.map_or_else(|| "missing".into(), |server| server.status);
-    if status != "connected" || init.tools.is_empty() {
-      return Err(AgentError::Failed(format!(
-        "Claude Code could not reach the tools of simpleharness, so the turn was stopped. It calls their server \
-         \"{status}\"."
-      )));
+    let status = server.map(|server| server.status);
+    if status.as_deref() != Some("connected") || init.tools.is_empty() {
+      let status = status.map_or_else(|| told!("claude_code.missing"), Told::said);
+      return Err(AgentError::Failed(told!("claude_code.no_tools", status)));
     }
     self.model = Some(init.model);
     Ok(vec![Step::Session(init.session_id)])
@@ -401,7 +396,7 @@ impl Transcript {
     self
       .model
       .as_deref()
-      .ok_or_else(|| AgentError::Failed("Claude Code did not say which tools it has, so the turn was stopped.".into()))
+      .ok_or_else(|| AgentError::Failed(told!("claude_code.unknown_tools")))
   }
 
   fn assistant(&mut self, line: Assistant) -> Result<Vec<Step>, AgentError> {
@@ -558,11 +553,8 @@ fn tokens(usage: &Value) -> Option<u64> {
 
 fn needed<T: DeserializeOwned>(line: Value) -> Result<T, AgentError> {
   let kind = line["type"].as_str().unwrap_or_default().to_owned();
-  serde_json::from_value(line).map_err(|error| {
-    AgentError::Failed(format!(
-      "This version of Claude Code writes its \"{kind}\" lines in a way simpleharness cannot read: {error}."
-    ))
-  })
+  serde_json::from_value(line)
+    .map_err(|error| AgentError::Failed(told!("claude_code.not_understood", kind, why = error.to_string())))
 }
 
 #[derive(Deserialize)]

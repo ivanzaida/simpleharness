@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::path::{self, Workspace};
 use simpleharness_link::approval::{Decision, Need, Offer};
+use simpleharness_link::told;
 
 use crate::approval::Chat;
 use crate::support::project::{Project, junction, refused, succeeds};
@@ -419,7 +420,8 @@ fn path_is_opened_only_where_it_was_found() {
   fs::rename(project.path("src"), &moved).unwrap();
   junction(&project.path("src"), &moved);
   let error = path::open(&place).unwrap_err();
-  assert!(error.to_string().contains("leads somewhere else"), "{error}");
+  assert_eq!(error.to_string(), "the path to it now leads somewhere else");
+  assert_eq!(told::Value::from(&error), told!("file.leads_elsewhere").into());
   assert!(path::open(&workspace.find("src/a.txt").unwrap()).is_ok());
 }
 

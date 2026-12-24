@@ -135,7 +135,7 @@ fn pressed(desk: &Desk, chat: &OpenChat, question: u64, press: Press) {
     if let Err(refusal) = known.ask(ask).await {
       answer.set(Answer {
         press: None,
-        refused: Some(refusal.sentence),
+        refused: Some(refusal.told.sentence),
       });
     }
   });

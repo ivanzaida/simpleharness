@@ -7,6 +7,7 @@ use futures_util::future::{BoxFuture, join_all};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Message};
 use simpleharness_link::messages::{Refusal, With};
+use simpleharness_link::told;
 use tokio::sync::{Mutex, MutexGuard};
 use tokio_util::sync::CancellationToken;
 
@@ -162,7 +163,7 @@ impl Room {
   async fn answerer(&self, with: &With) -> Result<Answerer, Refusal> {
     let settings = self.kit.settings();
     let Some(account) = settings.account(&with.account) else {
-      return Err(refused("This account is no longer there. Take another one."));
+      return Err(refused(told!("account.gone_take_another")));
     };
     let agent = self.kit.agent(&account.id).await.map_err(of_settings)?;
     let (model, effort) = match &with.model {
