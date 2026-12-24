@@ -845,6 +845,19 @@ fn server_form_says_at_which_field_a_server_on_the_web_has_failed() {
 }
 
 #[test]
+fn server_form_keeps_the_focus_when_a_saved_value_is_refused() {
+  let stage = with(sentry(vec![locked("Authorization", "server/one")], Some(client())));
+  let mut screen = opens(&stage, Some("Sentry"));
+  types(&mut screen, "server-name", "Errors");
+  clicks(&mut screen, "server-save");
+  assert_eq!(screen.focus().as_deref(), Some("server-save"));
+  fails(&stage, "Errors", refused(&["Authorization"]));
+  screen.awaits("refused this value");
+  assert!(screen.in_view("replace-header-1"));
+  assert!(screen.focus().is_some(), "it is nowhere");
+}
+
+#[test]
 fn server_form_says_at_which_field_a_server_on_this_computer_has_failed() {
   for (why, id, says) in [
     (
