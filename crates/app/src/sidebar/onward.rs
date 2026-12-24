@@ -12,7 +12,6 @@ use super::project::FIRST;
 use crate::desk::Desk;
 use crate::place::{Dialog, Dialogs, Place};
 
-/// It leads the focus on when the row that has it goes.
 #[derive(Clone)]
 pub struct Onward {
   dialogs: Dialogs,
@@ -26,7 +25,6 @@ struct Before {
   lists: Lists,
 }
 
-/// One for each project, without chats if it is folded.
 struct Lists(Vec<Arc<[ChatId]>>);
 
 impl Onward {
@@ -84,16 +82,21 @@ impl Onward {
     self.asked.asks_for(chat);
   }
 
-  /// The focus goes back to the row from its menu, and from the question whether to delete the chat.
   pub fn watches(&self, ctx: &mut Ctx, chat: ChatId, row: &ElementRef, menu: &Handle) {
     let (own, row, menu) = (self.clone(), row.clone(), menu.clone());
-    ctx.on_effect(move || {
-      if row.focus_visible_within() {
-        own.within.set(Some(chat));
-      } else if !menu.is_open_untracked() && !own.is_asked_about(chat) {
-        own.leaves(chat);
-      }
+    ctx.on_effect(move || match row.focus_visible_within() {
+      true => own.within.set(Some(chat)),
+      false => own.leaves_if_it_has_no_focus(chat, &row, &menu),
     });
+  }
+
+  /// The focus can come back to the row from its menu, and from the question whether to delete the chat. By `after_layout`
+  /// lurq has given it back, if nothing else has it by then.
+  pub fn leaves_if_it_has_no_focus(&self, chat: ChatId, row: &ElementRef, menu: &Handle) {
+    let has_focus = row.focus_visible_within_signal().get_untracked();
+    if !has_focus && !menu.is_open_untracked() && !self.is_asked_about(chat) {
+      self.leaves(chat);
+    }
   }
 
   pub fn leaves(&self, chat: ChatId) {

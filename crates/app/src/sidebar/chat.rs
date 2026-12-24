@@ -158,6 +158,7 @@ impl Component for ListedChat {
   /// nowhere and scrolls to nothing.
   fn after_layout(&self) {
     self.here.asked().answers(self.scrolls_for.get());
+    self.onward.leaves_if_it_has_no_focus(self.chat, &self.row, &self.menu);
   }
 
   fn on_unmounted(&self) {
