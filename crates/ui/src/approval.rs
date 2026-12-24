@@ -110,7 +110,6 @@ pub struct Offer {
   pub note: Option<String>,
 }
 
-/// Is given the number of the one that was on the screen, and the link that was pressed. For Ctrl+Enter there is none.
 pub type OnPress = Arc<dyn Fn(u64, Press, Option<&ElementRef>) + Send + Sync>;
 
 #[derive(Clone)]

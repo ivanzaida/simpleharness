@@ -99,6 +99,7 @@ pub(crate) fn all(id: &str, name: &str, says: &str, is_code: bool) -> Scroll {
   let of = if is_code { Type::Code } else { Type::Label };
   let all = Text::new(says).variant(of.wrapped()).selectable(true);
   let all = all.id(format!("whole-{id}-says"));
+  let ring_around_the_text = focus().offset(Space::Xs.px());
   // The bar lies over what it scrolls.
   scroll(
     Column::new()
@@ -109,7 +110,7 @@ pub(crate) fn all(id: &str, name: &str, says: &str, is_code: bool) -> Scroll {
   .id(format!("whole-{id}"))
   .label(name)
   .max_height(HIGHEST)
-  .focus_ring(focus().offset(Space::Xs.px()))
+  .with_other_focus_ring(ring_around_the_text)
 }
 
 pub(crate) fn card(said: Option<&str>, says: &str, all: Scroll) -> HoverCard {
