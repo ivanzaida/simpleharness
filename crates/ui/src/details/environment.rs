@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
+use lurq::core::ElementRef;
 use lurq::node::Element;
 use simpleharness_link::visible::written_out;
 
@@ -38,27 +39,38 @@ impl From<Environment> for Element {
   }
 }
 
-struct EnvironmentCard;
+struct EnvironmentCard {
+  folder: ElementRef,
+  trusted: ElementRef,
+  instructions: ElementRef,
+  add_instructions: ElementRef,
+}
 
 impl Component for EnvironmentCard {
   type Props = Environment;
 
   fn create(_: &mut Ctx) -> Self {
-    Self
+    Self {
+      folder: ElementRef::new(),
+      trusted: ElementRef::new(),
+      instructions: ElementRef::new(),
+      add_instructions: ElementRef::new(),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let environment = ctx.props::<Environment>().clone();
     let (words, keys) = (Words::of(ctx), Keys::of(ctx));
-    let once = |id: &str, press: Press| {
-      let on_press = environment.on_press.clone();
-      keys.presses().once(id, move || on_press(press.clone()))
+    let once = |id: &str, press: Press, at: &ElementRef| {
+      let (on_press, at) = (environment.on_press.clone(), at.clone());
+      keys.presses().once(id, move || on_press(press.clone(), &at))
     };
     let (name, parent) = words::split_path(&environment.folder);
     let mut folder = row(&in_one_line(name))
       .id("project-folder")
       .symbol("folder")
-      .on_click(once("project-folder", Press::Project));
+      .ref_element(self.folder.clone())
+      .on_click(once("project-folder", Press::Project, &self.folder));
     if !parent.is_empty() {
       folder = folder.detail(in_one_line(parent));
     }
@@ -67,7 +79,8 @@ impl Component for EnvironmentCard {
       row(&says)
         .id("trusted-folders")
         .symbol("folders")
-        .on_click(once("trusted-folders", Press::Project))
+        .ref_element(self.trusted.clone())
+        .on_click(once("trusted-folders", Press::Project, &self.trusted))
     });
     let branch = environment.branch.as_deref();
     let branch = branch.map(|branch| row(&in_one_line(branch)).id("branch").symbol("git-branch"));
@@ -79,12 +92,17 @@ impl Component for EnvironmentCard {
       Some([]) => {
         let add = helps(&words.t("details.add_instructions"), Shade::Soft)
           .id("add-instructions")
-          .on_click(once("add-instructions", Press::AddInstructions));
+          .ref_element(self.add_instructions.clone())
+          .on_click(once("add-instructions", Press::AddInstructions, &self.add_instructions));
         instructions.help(add)
       }
       Some([first, others @ ..]) => {
         let (name, _) = words::split_path(first);
-        let instructions = instructions.on_click(once("instructions", Press::Instructions));
+        let instructions = instructions.ref_element(self.instructions.clone()).on_click(once(
+          "instructions",
+          Press::Instructions,
+          &self.instructions,
+        ));
         if others.is_empty() {
           instructions.detail(in_one_line(name))
         } else {
