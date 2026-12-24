@@ -95,6 +95,7 @@ fn general_sidebar_leads_to_each_page_and_back_to_the_chat() {
   let photos = format!("settings-{PHOTO_SORTER}");
   let pages = [
     ("settings-agents", Page::Agents),
+    ("settings-usage", Page::Usage),
     ("settings-servers", Page::Servers),
     (&*photos, of(PHOTO_SORTER)),
     ("settings-general", Page::General),
@@ -761,7 +762,7 @@ fn general_page_of_a_project_that_is_gone_says_so() {
 fn general_pages_stand_in_the_middle_and_scroll() {
   let stage = Stage::drawn();
   let mut screen = page(&stage, of(FERRY_TIMES));
-  for settings in [of(FERRY_TIMES), Page::General, Page::Agents, Page::Servers] {
+  for settings in [of(FERRY_TIMES), Page::General, Page::Agents, Page::Usage, Page::Servers] {
     screen.desk.places.go(Place::Settings(settings));
     screen.settle();
     let (panel, column) = (screen.bounds("page"), screen.bounds("settings-page"));
@@ -798,7 +799,7 @@ fn general_pages_scroll_with_the_wheel_held_down() {
   let stage = Stage::drawn();
   let mut screen = page(&stage, of(FERRY_TIMES));
   screen.resize(900, 300);
-  for settings in [of(FERRY_TIMES), Page::General, Page::Agents, Page::Servers] {
+  for settings in [of(FERRY_TIMES), Page::General, Page::Agents, Page::Usage, Page::Servers] {
     screen.desk.places.go(Place::Settings(settings.clone()));
     screen.settle();
     let (panel, top) = (screen.bounds("page"), screen.bounds("settings-page").y);
