@@ -233,7 +233,7 @@ impl Going {
     desk.known.has_unsent();
     let stay_after_all = stay_after_all.into_iter().map(|file| file.path);
     set(&chat.own(Key::Entry(0)), StayAfterAll(stay_after_all.collect()));
-    is_put(&desk, &chat);
+    is_put(&desk.clock, &chat);
     desk.dialogs.close(&opened);
     if desk.known.shown().get_untracked() == chat {
       desk.places.to_message_box();

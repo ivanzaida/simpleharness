@@ -43,7 +43,7 @@ fn begins(desk: &Desk, chat: &OpenChat, message: u64) {
     chat: chat.clone(),
   };
   attaching.kept_with_a_message(pictures);
-  is_put(desk, chat);
+  is_put(&desk.clock, chat);
   desk.places.to_message_box();
 }
 
@@ -52,7 +52,7 @@ pub fn ends(desk: &Desk, chat: &OpenChat) {
     return;
   }
   leaves(chat);
-  is_put(desk, chat);
+  is_put(&desk.clock, chat);
   desk.places.to_message_box();
 }
 

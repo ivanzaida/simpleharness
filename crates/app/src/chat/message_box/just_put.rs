@@ -1,3 +1,4 @@
+use simpleharness_ui::clock::Clock;
 use simpleharness_ui::presses::DOUBLE;
 
 use crate::desk::Desk;
@@ -7,8 +8,8 @@ use crate::story::Key;
 #[derive(Clone, Default)]
 struct PutAt(Option<u64>);
 
-pub fn is_put(desk: &Desk, chat: &OpenChat) {
-  chat.own(Key::Entry(0)).set(PutAt(Some(desk.clock.now())));
+pub fn is_put(clock: &Clock, chat: &OpenChat) {
+  chat.own(Key::Entry(0)).set(PutAt(Some(clock.now())));
 }
 
 /// The second press of a double click, or of Enter, comes too late for the button: it finds the box, or a new chat with the

@@ -2,37 +2,26 @@ use std::sync::Arc;
 
 use simpleharness_link::messages::TakenOut;
 use simpleharness_link::turn::Image;
+use simpleharness_ui::clock::Clock;
 
 use super::just_put::{is_just_put, is_put};
 use crate::chat::refused::forget_all_refused;
 use crate::desk::Desk;
 use crate::known::{Attached, Draft, Editing, Edits, OpenChat};
-use crate::story::Key;
-
-#[derive(Clone, Copy, Default)]
-struct IsOnItsWay(bool);
 
 pub fn changes(desk: &Desk, chat: &OpenChat, waiting: u64) {
-  let is_on_its_way = chat.own::<IsOnItsWay>(Key::Entry(0));
-  if chat.sending.get_untracked() || is_just_put(desk, chat) || is_on_its_way.get_untracked().0 {
+  let is_asked_back = chat.asked_back.with_untracked(|asked| asked.contains(&waiting));
+  if chat.sending.get_untracked() || is_just_put(desk, chat) || is_asked_back {
     return;
   }
-  is_on_its_way.set(IsOnItsWay(true));
-  let (taken, kept_open) = (chat.take_out(waiting), chat.keep_open());
-  let (known, desk, chat) = (desk.known.clone(), desk.clone(), chat.clone());
-  known.spawn(async move {
-    let _kept_open = kept_open;
-    let taken = taken.await;
-    is_on_its_way.set(IsOnItsWay(false));
-    match taken {
-      Ok(Some(taken)) => comes(&desk, &chat, waiting, taken),
-      Ok(None) => {}
-      Err(refusal) => chat.refused.set(Some(refusal.into())),
-    }
-    if desk.known.shown().get_untracked() == chat {
-      desk.places.to_message_box();
-    }
+  let (clock, own) = (desk.clock.clone(), chat.clone());
+  chat.take_out(waiting, move |taken| match taken {
+    Ok(Some(taken)) => comes(&clock, &own, waiting, taken),
+    Ok(None) => {}
+    Err(refusal) => own.refused.set(Some(refusal.into())),
   });
+  // lurq keeps the focus there when the box gets another text.
+  goes_to_the_box(desk, chat);
 }
 
 pub fn changes_the_last(desk: &Desk, chat: &OpenChat) {
@@ -44,7 +33,7 @@ pub fn changes_the_last(desk: &Desk, chat: &OpenChat) {
   }
 }
 
-fn comes(desk: &Desk, chat: &OpenChat, number: u64, taken: TakenOut) {
+fn comes(clock: &Clock, chat: &OpenChat, number: u64, taken: TakenOut) {
   // What was in the box can have been sent meanwhile.
   if chat.sending.get_untracked() {
     chat.put_back(number, taken);
@@ -68,18 +57,17 @@ fn comes(desk: &Desk, chat: &OpenChat, number: u64, taken: TakenOut) {
   };
   chat.chosen.set(Some(with));
   chat.editing.set(Some(Arc::new(editing)));
-  is_put(desk, chat);
+  is_put(clock, chat);
 }
 
 pub fn removes(desk: &Desk, chat: &OpenChat, waiting: u64) {
-  let removed = chat.take_out(waiting);
-  goes_to_the_box(desk, chat);
-  let chat = chat.clone();
-  desk.known.spawn(async move {
-    if let Err(refusal) = removed.await {
-      chat.refused.set(Some(refusal.into()));
+  let own = chat.clone();
+  chat.take_out(waiting, move |taken| {
+    if let Err(refusal) = taken {
+      own.refused.set(Some(refusal.into()));
     }
   });
+  goes_to_the_box(desk, chat);
 }
 
 pub fn sends_now(desk: &Desk, chat: &OpenChat, waiting: u64) {
@@ -87,8 +75,8 @@ pub fn sends_now(desk: &Desk, chat: &OpenChat, waiting: u64) {
   goes_to_the_box(desk, chat);
 }
 
-/// A second Enter that was meant for the row sends nothing there.
+/// A second Enter that was meant for the row sends nothing there, and a second Up brings no other message.
 fn goes_to_the_box(desk: &Desk, chat: &OpenChat) {
-  is_put(desk, chat);
+  is_put(&desk.clock, chat);
   desk.places.to_message_box();
 }
