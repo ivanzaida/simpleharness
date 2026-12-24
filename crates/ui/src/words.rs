@@ -18,11 +18,11 @@ const HOUR: u64 = 60 * MINUTE;
 const DAY: u64 = 24 * HOUR;
 
 /// In another language a day has another form after "on" than after "until", so it is no place in the text.
-struct Until {
-  today: &'static str,
-  tomorrow: &'static str,
-  from_monday: [&'static str; 7],
-  later: &'static str,
+pub(crate) struct Until {
+  pub today: &'static str,
+  pub tomorrow: &'static str,
+  pub from_monday: [&'static str; 7],
+  pub later: &'static str,
 }
 
 const BACK: Until = Until {
@@ -129,7 +129,7 @@ impl Words {
     self.over(&UNTIL, until, now, zone)
   }
 
-  fn over(&self, says: &Until, until: u64, now: u64, zone: &TimeZone) -> Arc<str> {
+  pub(crate) fn over(&self, says: &Until, until: u64, now: u64, zone: &TimeZone) -> Arc<str> {
     let (until, now) = (local(until, zone), local(now, zone));
     let time = until.strftime("%H:%M").to_string();
     let key = match (until.date() - now.date()).get_days() {
