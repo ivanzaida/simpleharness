@@ -59,7 +59,7 @@ impl Stands {
 #[derive(Clone, PartialEq)]
 pub struct File {
   pub id: Arc<str>,
-  /// Its name, which says its language.
+  /// The language of the text is known by it.
   pub label: Arc<str>,
   pub text: Arc<str>,
   /// So many bytes come after `text`.
@@ -85,7 +85,7 @@ impl Component for FileView {
     let id = ctx.props::<File>().id.clone();
     Self {
       reading: Reading::provide(ctx, id),
-      colours: Colours::of(ctx, Built::InView),
+      colours: Colours::of(Built::InView),
     }
   }
 

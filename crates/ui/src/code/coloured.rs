@@ -26,7 +26,15 @@ pub(crate) struct Run {
   pub(crate) shade: Shade,
 }
 
-/// What stays the same at the beginning of a text is not looked at again.
+impl Run {
+  pub(crate) fn moved_by(self, bytes: usize) -> Self {
+    Self {
+      bytes: bytes + self.bytes.start..bytes + self.bytes.end,
+      shade: self.shade,
+    }
+  }
+}
+
 #[derive(Clone)]
 pub(crate) struct Coloured {
   language: Language,
@@ -40,7 +48,7 @@ struct Piece {
   bytes: Range<usize>,
   /// From the beginning of the piece.
   runs: Arc<[Run]>,
-  /// The lines that have their end, for no text that comes after them changes their colours.
+  /// No text that comes after the end of a line changes the colours of it.
   settled: Settled,
 }
 
@@ -49,6 +57,19 @@ struct Settled {
   until: usize,
   runs: usize,
   state: ScanState,
+}
+
+#[derive(Default)]
+struct Unsettled {
+  bytes: Range<usize>,
+  /// From the beginning of `bytes`.
+  runs: Vec<Run>,
+}
+
+impl Unsettled {
+  fn is_in(&self, was: &str, is: &str) -> bool {
+    was.get(..self.bytes.end).is_some_and(|was| is.starts_with(was))
+  }
 }
 
 /// Each but the last one ends with the end of a line.
@@ -129,6 +150,7 @@ impl Coloured {
     }
     let is_too_large = is.len() > self.largest;
     let mut may = |costs| !is_too_large && may(costs);
+    let unsettled = self.pieces.last().map(Piece::unsettled).unwrap_or_default();
     let mut known = mem::take(&mut self.pieces).into_iter();
     let mut is_same = true;
     let mut state = ScanState::default();
@@ -137,7 +159,12 @@ impl Coloured {
       let same = known.next().filter(|piece| is_same && piece.is_in(was, is));
       is_same = same.as_ref().is_some_and(|piece| piece.settled.until == bytes.end);
       let mut piece = same.unwrap_or_else(|| Piece::begins(bytes.start, state));
-      let is_done = piece.follow(self.language, was, is, bytes, &mut may);
+      let is_done = piece.follow(self.language, is, bytes, &mut may);
+      // An end that only got longer keeps its colours until then, or it would flicker while it is written. It can have become
+      // too long for the piece that it was in.
+      if !is_done && piece.settled.until == unsettled.bytes.start && unsettled.is_in(was, is) {
+        piece.takes_over(&unsettled);
+      }
       state = piece.settled.state.clone();
       self.pieces.push(piece);
       if !is_done {
@@ -167,16 +194,23 @@ impl Piece {
     is.get(settled.clone()).is_some_and(|is| was.get(settled) == Some(is))
   }
 
-  fn follow(
-    &mut self,
-    language: Language,
-    was: &str,
-    is: &str,
-    bytes: Range<usize>,
-    may: &mut impl FnMut(usize) -> bool,
-  ) -> bool {
+  fn unsettled(&self) -> Unsettled {
+    let bytes = self.settled.until..self.bytes.end;
+    let own = bytes.start - self.bytes.start..bytes.end - self.bytes.start;
+    Unsettled {
+      bytes,
+      runs: within(&self.runs, own).collect(),
+    }
+  }
+
+  fn takes_over(&mut self, unsettled: &Unsettled) {
+    let begins = unsettled.bytes.start - self.bytes.start;
+    let more = unsettled.runs.iter().map(|run| run.clone().moved_by(begins));
+    self.runs = self.runs.iter().cloned().chain(more).collect();
+  }
+
+  fn follow(&mut self, language: Language, is: &str, bytes: Range<usize>, may: &mut impl FnMut(usize) -> bool) -> bool {
     let begins = bytes.start;
-    let before = self.bytes.clone();
     self.bytes = bytes;
     if self.settled.until == self.bytes.end && self.settled.runs == self.runs.len() {
       return true;
@@ -185,28 +219,37 @@ impl Piece {
     let mut at = self.settled.until;
     for line in is[at..self.bytes.end].split_inclusive('\n') {
       if !may(costs(line)) {
-        // An end that only got longer keeps its colours until then, or it would flicker while it is written.
-        if was.get(before.clone()) == is.get(before) {
-          runs.extend(self.runs.iter().filter(|run| begins + run.bytes.start >= at).cloned());
-        }
         self.runs = runs.into();
         return false;
       }
-      let (shown, mut state) = (shown_of(text_of(line)), self.settled.state.clone());
+      let shown = shown_of(text_of(line));
+      let (first, mut state) = (runs.len(), self.settled.state.clone());
       colour(language, &line[..shown], at - begins, &mut state, &mut runs);
+      // What a line opens or closes where nobody looks at it is not known. Most lines close what they open.
+      if shown < text_of(line).len() && !state.is_clear() {
+        state = match leaves_comment_or_string(&runs[first..], at - begins..at - begins + shown) {
+          true => ScanState::default(),
+          false => self.settled.state.clone(),
+        };
+      }
       at += line.len();
       if line.ends_with('\n') {
-        // What a line opens or closes where nobody looks at it is not known. Most lines close what they open.
-        if shown == text_of(line).len() {
-          self.settled.state = state;
-        }
-        self.settled.until = at;
-        self.settled.runs = runs.len();
+        self.settled = Settled {
+          until: at,
+          runs: runs.len(),
+          state,
+        };
       }
     }
     self.runs = runs.into();
     true
   }
+}
+
+/// lurq does not say so. The one that a line begins in is a single run, from the start of the line until it ends.
+fn leaves_comment_or_string(runs: &[Run], line: Range<usize>) -> bool {
+  let begins_in = runs.first().filter(|run| run.bytes.start == line.start);
+  begins_in.is_some_and(|run| matches!(run.shade, Shade::Soft | Shade::CodeString) && run.bytes.end < line.end)
 }
 
 fn costs(line: &str) -> usize {
@@ -376,6 +419,54 @@ mod tests {
       .map(|run| (run.bytes, run.shade))
       .collect();
     assert_eq!(next, [(0..3, Shade::CodeKeyword), (8..9, Shade::CodeNumber)]);
+  }
+
+  #[test]
+  fn coloured_after_a_long_line_as_what_it_leaves_open() {
+    let (numbers, words) = ("1, ".repeat(2000), "it is ".repeat(1000));
+    for (language, before, line, after, shade) in [
+      (
+        "rust",
+        "/* a",
+        format!("*/ let b = [{numbers}];"),
+        "let",
+        Shade::CodeKeyword,
+      ),
+      (
+        "rust",
+        "/* a",
+        format!("*/ let b = \"{words}\";"),
+        "let",
+        Shade::CodeKeyword,
+      ),
+      (
+        "rust",
+        "let a = \"",
+        format!("\"; let b = [{numbers}];"),
+        "let",
+        Shade::CodeKeyword,
+      ),
+      (
+        "rust",
+        "let a = \"",
+        format!("\\n\" + \"{words}\";"),
+        "let",
+        Shade::CodeKeyword,
+      ),
+      ("rust", "/* a", words.clone(), "let", Shade::Soft),
+      ("rust", "/* a", format!("/* b {words} */"), "let", Shade::Soft),
+      ("rust", "let a = \"", format!("\\n{words}"), "let", Shade::CodeString),
+      ("html", "<img", format!("  src=\"{words}\""), "alt", Shade::CodeNumber),
+    ] {
+      let text = format!("{before}\n{line}\n{after}");
+      let mut coloured = Coloured::of(Language::named(language).unwrap(), LARGEST);
+      costs_of_following(&mut coloured, "", &text);
+      let shades: Vec<_> = coloured
+        .within(text.len() - after.len()..text.len())
+        .map(|run| (run.bytes, run.shade))
+        .collect();
+      assert_eq!(shades, [(0..after.len(), shade)], "{before:?} and {:?}", &line[..12]);
+    }
   }
 
   #[test]

@@ -109,13 +109,12 @@ impl Compared {
     self.wanted.change.path == wanted.change.path
   }
 
-  /// `side` says in which of the two a line is.
-  pub(super) fn texts(&self) -> [&str; 2] {
+  pub(super) fn texts_by_side(&self) -> [&str; 2] {
     let change = &self.wanted.change;
     [&change.before, &change.after].map(|part| whole(part).unwrap_or_default())
   }
 
-  pub(super) fn names(&self) -> [&str; 2] {
+  pub(super) fn names_by_side(&self) -> [&str; 2] {
     let path = &*self.wanted.change.path;
     [self.wanted.moved_from.as_deref().unwrap_or(path), path]
   }
@@ -178,7 +177,7 @@ impl Items<'_> {
 
   fn line(&mut self, sign: Sign, known_by: usize, at: usize) {
     let side = self.of.side(sign);
-    let (begins, text) = ([&self.of.before, &self.of.after][side], self.of.texts()[side]);
+    let (begins, text) = ([&self.of.before, &self.of.after][side], self.of.texts_by_side()[side]);
     let raw = &text[begins[at]..begins[at + 1]];
     let line = text_of(raw);
     let bytes = begins[at]..begins[at] + line.len();

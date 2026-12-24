@@ -72,6 +72,7 @@ pub(crate) fn up_to(mut costs: usize) -> impl FnMut(usize) -> bool {
   }
 }
 
+#[derive(Clone)]
 pub(crate) struct Colours {
   built: Built,
   kept: Arc<Mutex<Option<Kept>>>,
@@ -92,16 +93,18 @@ struct Awaited {
 }
 
 impl Colours {
-  pub(crate) fn of(ctx: &mut Ctx, built: Built) -> Self {
+  pub(crate) fn of(built: Built) -> Self {
     Self {
       built,
       kept: Arc::default(),
-      came: ctx.signal(()),
+      came: Signal::new(()),
     }
   }
 
   /// The element works out what is still missing, and has to be in the tree for that.
   pub(crate) fn follow(&self, language: Option<Language>, text: &Arc<str>) -> (Option<Arc<Coloured>>, Option<Element>) {
+    // Whoever renders with these colours does so again when more of them have come.
+    self.came.get();
     let mut kept = lock(&self.kept);
     let Some(language) = language else {
       *kept = None;
@@ -150,7 +153,7 @@ struct Rest {
 
 impl PartialEq for Rest {
   fn eq(&self, other: &Self) -> bool {
-    self.language == other.language && self.awaited.is(&other.awaited)
+    Arc::ptr_eq(&self.kept, &other.kept) && self.language == other.language && self.awaited.is(&other.awaited)
   }
 }
 
