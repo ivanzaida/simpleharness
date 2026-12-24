@@ -590,10 +590,10 @@ async fn commands_that_ended_before_are_not_waited_for() {
   let is_left = |state: &TaskState| matches!(state, TaskState::LeftRunning { .. });
   let waits = async |task: u32, wait_for: &str| {
     let started = Instant::now();
-    let said = look(task, json!({"wait_for": wait_for, "timeout": 1500})).await;
+    let said = look(task, json!({"wait_for": wait_for, "timeout": 300})).await;
     assert!(said.contains(ended) && said.ends_with("nothing new."), "{said}");
     assert!(
-      started.elapsed() >= Duration::from_millis(1500),
+      started.elapsed() >= Duration::from_millis(300),
       "{:?}",
       started.elapsed()
     );
