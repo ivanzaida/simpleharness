@@ -144,7 +144,8 @@ const ISSUE: [(&str, &str); 4] = [
   ("title", "Import stops at a blank line"),
   (
     "body",
-    "A blank line inside a CSV file goes to parse_row,\nwhich rejects it and stops the whole import.",
+    "A blank line inside a CSV file goes to parse_row,\nwhich rejects it and stops the whole import. The rows that were read before it are \
+     lost as well, and nobody is told.",
   ),
 ];
 const STOPPED: &str = "The runner, which does the work, has stopped.";
@@ -193,20 +194,22 @@ fn of_a_helper(id: &'static str) -> Asks {
   })
 }
 
-fn text(text: &str, indent: usize) -> Listed {
-  let text = text.to_owned();
-  Listed::Text { text, indent }
+fn listed(name: &str, text: &str) -> Listed {
+  Listed {
+    name: name.to_owned(),
+    text: text.to_owned(),
+    mark: None,
+  }
 }
 
 fn server_tool(id: &'static str) -> Asks {
-  let mut list = vec![Listed::Line("GitHub create_issue".to_owned())];
-  for (name, says) in ISSUE {
-    list.push(Listed::Line(format!("  {name}")));
-    list.extend([Listed::Space(7 - name.len()), text(says, 9)]);
-  }
+  let list = About::List {
+    of: "GitHub create_issue".to_owned(),
+    all: ISSUE.map(|(name, text)| listed(name, text)).into(),
+  };
   asks(
     id,
-    [want("Use", About::List(list))],
+    [want("Use", list)],
     [
       offer("Allow create_issue in this chat"),
       offer("Allow all of GitHub in this chat"),
@@ -215,23 +218,15 @@ fn server_tool(id: &'static str) -> Asks {
 }
 
 fn keys_to_a_terminal(id: &'static str) -> Asks {
-  let list = vec![
-    Listed::Line("tmux send_keys".to_owned()),
-    Listed::Line("  keys".to_owned()),
-    Listed::Space(4),
-    text("cd build \nrm -rf old\n", 10),
-    Listed::Line("  config".to_owned()),
-    Listed::Space(1),
-    Listed::Mark("as text".to_owned()),
-    Listed::Line(String::new()),
-    Listed::Space(4),
-    text("{\n  \"keep\": 3\n}", 4),
-  ];
-  asks(
-    id,
-    [want("Use", About::List(list))],
-    [offer("Allow send_keys in this chat")],
-  )
+  let config = Listed {
+    mark: Some("as text".to_owned()),
+    ..listed("config", "{\n  \"keep\": 3\n}")
+  };
+  let list = About::List {
+    of: "tmux send_keys".to_owned(),
+    all: vec![listed("keys", "cd build \nrm -rf old\n"), config],
+  };
+  asks(id, [want("Use", list)], [offer("Allow send_keys in this chat")])
 }
 
 fn kinds() -> Vec<(&'static str, Asks)> {
