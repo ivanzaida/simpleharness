@@ -152,7 +152,7 @@ impl Component for Delegation {
     let settings = desk.known.settings().clone();
     Self {
       is_on: ctx.memo(move || settings.with(|settings| settings.general.delegation)),
-      turns: Choice::new(&desk),
+      turns: Choice::of(&desk, "delegation"),
       desk,
     }
   }

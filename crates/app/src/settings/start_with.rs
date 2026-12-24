@@ -48,6 +48,10 @@ impl Named {
 impl StartWith {
   pub fn new(ctx: &mut Ctx, desk: &Desk, project: Option<String>) -> Self {
     let menu = Handle::new(ctx);
+    let what = match &project {
+      Some(project) => format!("start with of {project}"),
+      None => "start with".to_owned(),
+    };
     let begins = {
       let (known, project) = (desk.known.clone(), project.clone());
       ctx.memo(move || {
@@ -71,7 +75,7 @@ impl StartWith {
       desk: desk.clone(),
       project,
       begins,
-      choice: Choice::new(desk),
+      choice: Choice::of(desk, what),
       _closes: closes_without_a_runner(desk, &menu),
       menu,
     }

@@ -726,7 +726,7 @@ fn agents_are_put_first_once_at_a_time() {
 fn agents_begin_with_the_model_that_was_chosen_last() {
   let stage = Stage::drawn();
   let desk = stage.desk();
-  let begins = Choice::new(&desk);
+  let begins = Choice::of(&desk, "begins with");
   let with = |model: &str, effort: Option<&str>| With {
     account: CLAUDE.to_owned(),
     model: Some(model.to_owned()),
