@@ -5,8 +5,8 @@ use simpleharness_ui::details::Usage;
 use simpleharness_ui::usage::{Allowance, Balance, Credits, Limit, Money};
 
 use super::{CARD, folds, nothing};
-use crate::pages::used::{Used, balance, dollars, extra_usage, limit};
 use crate::show::{Shown, component};
+use crate::used::{Used, balance, dollars, extra_usage, limit};
 
 const WEEK: u64 = 7 * 24 * 60;
 

@@ -48,4 +48,5 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
     &["[Cut here", "[This is the first ", "[This is part "],
   ),
   ("ui/src/theme.rs", &["Inter Variable", "JetBrains Mono"]),
+  ("ui/src/usage.rs", &["CNY"]),
 ];

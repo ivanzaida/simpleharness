@@ -101,10 +101,10 @@ fn usage_of_an_account_reads_as_one_sentence_a_line() {
     let id = format!("work-{at}");
     assert_eq!(says(&screen, &id), shows);
     assert_eq!(screen.label(&id), read);
-    assert_eq!(screen.is_there(&format!("{id}-bar")), [0, 1, 3].contains(&at), "{at}");
+    assert_eq!(screen.is_there(&format!("bar-{id}")), [0, 1, 3].contains(&at), "{at}");
   }
-  assert_eq!(screen.said("work-0-bar", "a11y_valuetext").as_deref(), Some("46% used"));
-  assert_eq!(screen.said("work-0-bar", "a11y_name").as_deref(), Some("5 hours"));
+  assert_eq!(screen.said("bar-work-0", "a11y_valuetext").as_deref(), Some("46% used"));
+  assert_eq!(screen.said("bar-work-0", "a11y_name").as_deref(), Some("5 hours"));
 }
 
 #[test]
@@ -140,7 +140,7 @@ fn usage_from_before_stays_and_says_from_when_it_is() {
     }),
   };
   let screen = shown(account("Work", before("Claude Code didn’t answer"), None));
-  assert_eq!(screen.ids("work-").len(), 4 + 3);
+  assert_eq!(screen.ids("work-").len(), 4);
   assert_eq!(
     says(&screen, "work-3"),
     "Claude Code didn’t answer. This is from 14:10."
@@ -206,13 +206,13 @@ fn usage_of_an_account_stands_as_drawn() {
   let mut screen = shown(account("Work", numbers(plan()), None));
   for at in 0..3 {
     let line = screen.bounds(&format!("work-{at}"));
-    let bar = screen.bounds(&format!("work-{at}-bar"));
+    let bar = screen.bounds(&format!("bar-work-{at}"));
     assert_eq!((line.x, line.height), (176.0, 28.0));
     assert_eq!((bar.x, bar.width, bar.height), (272.0, 72.0, 8.0));
     assert_eq!(line.y, 4.0 + 28.0 * at as f32);
   }
   let mut screen = shown_in(Theme::Dark, 800, account("Work", numbers(plan()), None));
-  assert_eq!(screen.bounds("work-1-bar").width, 216.0);
+  assert_eq!(screen.bounds("bar-work-1").width, 216.0);
 }
 
 #[test]
@@ -248,8 +248,7 @@ fn usage_of_an_account_cuts_nothing_but_its_name() {
         screen.app().theme().set_text_scale(scale);
         screen.settle();
         assert_eq!(screen.sticks_out_of("page"), [""; 0], "{wide} wide, {scale} as large");
-        let bars = screen.ids("work-").into_iter().filter(|id| id.ends_with("-bar"));
-        for bar in bars.collect::<Vec<_>>() {
+        for bar in screen.ids("bar-work-") {
           let bar = screen.bounds(&bar);
           assert!(bar.width >= 24.0, "{bar:?} on {wide}, {scale} as large");
         }

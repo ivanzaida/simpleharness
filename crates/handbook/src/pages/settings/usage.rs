@@ -5,8 +5,8 @@ use simpleharness_ui::accounts::{Help, Keyed, Said, card};
 use simpleharness_ui::theme::Shade;
 use simpleharness_ui::usage::{AccountUsage, Allowance, Credits, NotAnswered, Says, heading};
 
-use crate::pages::used::{Used, balance, dollars, extra_usage, limit};
 use crate::show::{Shown, component};
+use crate::used::{Used, balance, dollars, extra_usage, limit};
 
 const PAGE: f32 = 656.0;
 const NARROWEST: f32 = 404.0;
