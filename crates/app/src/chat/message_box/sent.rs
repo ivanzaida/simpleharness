@@ -31,7 +31,7 @@ pub fn send(desk: &Desk, chat: &OpenChat) {
   set(&chat.refused, None);
   // Also while it only waits, for the project of a new chat may not change any more. It comes first: after `sends` the thread that
   // reads the last picture can let the message go.
-  chat.sending.set(true);
+  chat.waits();
   if change(&queue, Queue::sends) {
     goes(desk, chat);
   }
@@ -44,7 +44,7 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
   // What it has waited for can have been no picture, and its account can have gone meanwhile.
   if is_empty || chat.goes_with().is_none() {
     change(&queue, |queue| queue.becomes(Message::Written));
-    chat.sending.set(false);
+    chat.waits_no_more();
     return;
   }
   chat.send();
@@ -74,7 +74,7 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
 
 pub fn stop(chat: &OpenChat) {
   if change(&Queue::of(chat), Queue::takes_back) {
-    chat.sending.set(false);
+    chat.waits_no_more();
   } else {
     chat.stop();
   }

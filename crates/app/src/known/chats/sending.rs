@@ -2,17 +2,33 @@ use std::mem;
 use std::pin::pin;
 use std::sync::{Arc, Weak};
 
-use futures_util::future::join;
+use futures_util::future::{BoxFuture, join};
 use simpleharness_link::chat::{ChatId, Message};
 use simpleharness_link::messages::{Ask, Reply, With};
 use simpleharness_ui::signals::set;
 use tokio_util::sync::CancellationToken;
 
 use super::{delete, list, show_again, stand};
+use crate::known::chats::list::List;
 use crate::known::chats::stand::Stand;
-use crate::known::connection::{No, asking};
+use crate::known::connection::{No, another, asking};
 use crate::known::{Inner, Known, OpenChat, lock, remembered};
 use crate::place::Place;
+
+pub fn waits(chat: &OpenChat) {
+  let known = chat.known.upgrade().map(Known);
+  lock(&chat.keeping).waits_on = known.map(|known| known.0.places.now().get_untracked());
+  chat.sending.set(true);
+}
+
+pub fn waits_no_more(chat: &OpenChat) {
+  lock(&chat.keeping).waits_on = None;
+  chat.sending.set(false);
+  // Meanwhile a page of another project can have been opened, and it has left this chat in its own.
+  if let Some(known) = chat.known.upgrade().map(Known) {
+    show_again(&known);
+  }
+}
 
 pub fn send(chat: &OpenChat) {
   let (Some(known), Some(with)) = (chat.known.upgrade().map(Known), chat.goes_with()) else {
@@ -27,16 +43,17 @@ pub fn send(chat: &OpenChat) {
     return;
   }
   let stop = CancellationToken::new();
-  {
+  let waited_on = {
     let mut keeping = lock(&chat.keeping);
     if keeping.sending.is_some() {
       return;
     }
     keeping.sending = Some(stop.clone());
-  }
+    keeping.waits_on.take()
+  };
   chat.sending.set(true);
   set(&chat.refused, None);
-  let page = known.0.places.now().get_untracked();
+  let page = waited_on.unwrap_or_else(|| known.0.places.now().get_untracked());
   let sending = Sending {
     known: Arc::downgrade(&known.0),
     chat: chat.clone(),
@@ -140,19 +157,30 @@ impl Sending {
   async fn begin(&mut self) -> Result<ChatId, NotTaken> {
     let chat = self.chat.clone();
     let mode = chat.chosen_mode.get_untracked();
-    let begun = {
+    let project = chat.project.get_untracked().unwrap_or_default();
+    let (another, begun) = {
       let known = self.known()?;
       list(&known).change(|list| list.begin());
-      let project = chat.project.get_untracked().unwrap_or_default();
-      asking(&known, Ask::Begin { project, mode })
+      let another = another(&known);
+      let project = project.clone();
+      (another, asking(&known, Ask::Begin { project, mode }))
     };
     let begun = begun.await.map(|reply| match reply {
       Reply::Begun(id) => id,
       other => unreachable!("the runner answers what it is asked and not {other:?}"),
     });
     let known = self.known()?;
-    list(&known).change(|list| list.has_begun(begun.as_ref().ok().copied(), &chat));
-    let id = begun.map_err(Some)?;
+    let id = match begun {
+      Ok(id) => id,
+      Err(no) => {
+        match no {
+          No::Lost(_) => delete_the_lost(&known, project, another),
+          No::Refused(_) | No::Unclear(_) => delete(&known, list(&known).change(List::begins_no_more)),
+        }
+        return Err(Some(no));
+      }
+    };
+    delete(&known, list(&known).change(|list| list.has_begun(id, &chat)));
     self.begun = Some(id);
     chat.number.set(Some(id));
     // First the page and then the next new chat: in between, the page would show that one.
@@ -193,9 +221,22 @@ impl Sending {
     chat.number.set(None);
     list(known).change(|list| list.is_new_again(id));
     stand(chat).change(Stand::begin_anew);
-    delete(known, id);
+    delete(known, [id]);
     true
   }
+}
+
+/// The runner may have begun it before it went. Only the next one says so, and nothing tells it apart but that it is empty.
+fn delete_the_lost(known: &Known, project: String, another: BoxFuture<'static, ()>) {
+  let window = Arc::downgrade(&known.0);
+  // A closing window does not wait for this: there may never be another runner.
+  known.0.runtime.spawn(async move {
+    another.await;
+    if let Some(known) = window.upgrade().map(Known) {
+      delete(&known, list(&known).change(|list| list.was_lost(project)));
+      remembered::changed(&known);
+    }
+  });
 }
 
 /// No agent works where nobody sees it.

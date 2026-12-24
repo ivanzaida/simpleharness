@@ -18,11 +18,11 @@ use simpleharness_ui::menu::{Handle, Line, Menu, item, more, note, trouble};
 use simpleharness_ui::signals::set;
 
 use crate::chat::models::choice::{
-  Limits, back, default_model, efforts, has_typed_efforts, in_one_line, names_not_listed, ticked, with_model,
+  back, default_model, efforts, has_typed_efforts, in_one_line, names_not_listed, ticked, with_model,
 };
 use crate::chat::models::instead::models_or;
 use crate::desk::Desk;
-use crate::known::{Known, OpenChat};
+use crate::known::Known;
 
 const FIRST: usize = 5;
 const MOST_TYPED: usize = 20;
@@ -78,7 +78,7 @@ impl Component for ModelMenu {
       })
     };
     Self {
-      models: Arc::new(Models::new(ctx, &desk, &handle, None, takes)),
+      models: Arc::new(Models::new(ctx, &desk, &handle, takes)),
       desk,
       given,
       picked,
@@ -118,7 +118,6 @@ pub type Takes = Arc<dyn Fn(With) + Send + Sync>;
 pub struct Models {
   desk: Desk,
   menu: Handle,
-  chat: Option<OpenChat>,
   takes: Takes,
   all_of: Signal<Option<String>>,
   name: Signal<String>,
@@ -135,16 +134,14 @@ struct Shown<'a> {
   models: &'a [Model],
   ticked: With,
   default: Option<String>,
-  limits: Limits<'a>,
   is_used_up: bool,
 }
 
 impl Models {
-  pub fn new(ctx: &mut Ctx, desk: &Desk, menu: &Handle, chat: Option<OpenChat>, takes: Takes) -> Self {
+  pub fn new(ctx: &mut Ctx, desk: &Desk, menu: &Handle, takes: Takes) -> Self {
     Self {
       desk: desk.clone(),
       menu: menu.clone(),
-      chat,
       takes,
       all_of: Signal::new(None),
       name: Signal::new(String::new()),
@@ -180,14 +177,12 @@ impl Models {
       Ok(models) => models,
       Err(instead) => return menu.child(instead),
     };
-    let limits = Limits::new(known, self.chat.as_ref());
-    let limit = limits.of_account(&account.id);
+    let limit = known.limit(&account.id, None);
     let shown = Shown {
       account,
       models: &models,
       ticked: ticked(known, chosen, account),
       default: default_model(known, account),
-      limits,
       is_used_up: limit.is_some(),
     };
     let menu = match limit {
@@ -259,7 +254,7 @@ impl Models {
       .id(format!("model-{id}"))
       .checked(shown.ticked.model.as_deref() == Some(id))
       .on_select(move || takes(with.clone()));
-    let limit = shown.limits.of_model(&shown.account.id, id);
+    let limit = self.desk.known.limit(&shown.account.id, Some(id));
     let line = if limit.is_some() { line.quiet() } else { line };
     match limit.filter(|_| !shown.is_used_up) {
       Some(limit) => line.detail(&back(words, &self.desk.clock, &limit)),

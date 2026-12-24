@@ -358,7 +358,7 @@ how they are used in `examples/` and `tests/`.
 | 53 | 1 | Small faults, once more | left-faults | merged |
 | 54 | 1 | Saved before the runner goes | saved-end | merged |
 | 55 | 1 | Tests that do not mind a busy computer | steady-tests | merged |
-| 56 | 4 | What the reviews have left | last-faults | planned |
+| 56 | 4 | What the reviews have left | last-faults | merged |
 | 57 | 4 | What the first try has found: new chats, sidebar, sentences | tried-chats | planned |
 | 58 | 4 | What the first try has found: the settings | tried-settings | planned |
 | 59 | 4 | What the first try has found: the chat | tried-talk | planned |
