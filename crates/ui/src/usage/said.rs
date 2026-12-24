@@ -4,6 +4,7 @@ use jiff::tz::TimeZone;
 
 use super::{Allowance, CENT, Credits, ExtraUsage, Money};
 use crate::i18n::Words;
+use crate::under_message::{Past, Since};
 use crate::words::{MONTHS, Until, in_one_line, local, whole};
 
 const HOUR: u64 = 60;
@@ -25,6 +26,15 @@ const RESETS: Until = Until {
     "usage.resets.sunday",
   ],
   later: "usage.resets.later",
+};
+
+const UPDATED: Past = Past {
+  now: "usage.updated.now",
+  minutes: "usage.updated.minutes",
+  hours: "usage.updated.hours",
+  days: "usage.updated.days",
+  of_this_year: "usage.updated.of_this_year",
+  of_another_year: "usage.updated.of_another_year",
 };
 
 const SHORT_DAYS: [&str; 7] = [
@@ -159,6 +169,10 @@ impl Words {
         self.t_args("usage.resets_short.later", [("day", &*day), ("month", &*month)])
       }
     }
+  }
+
+  pub fn updated(&self, at: u64, now: u64, zone: &TimeZone) -> Arc<str> {
+    self.past(&UPDATED, Since::of(at, now, zone))
   }
 
   pub fn not_answered(&self, why: &str, said: u64, now: u64, zone: &TimeZone) -> Arc<str> {

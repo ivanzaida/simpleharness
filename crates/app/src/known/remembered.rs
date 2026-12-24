@@ -209,7 +209,7 @@ fn is_there(known: &Known, page: &Place) -> bool {
     }),
     Place::NewChat { project } => project.as_deref().is_none_or(has_project),
     Place::Settings(Page::Project(project)) => has_project(project),
-    Place::Settings(Page::General | Page::Agents | Page::Servers) => true,
+    Place::Settings(Page::General | Page::Agents | Page::Usage | Page::Servers) => true,
   }
 }
 

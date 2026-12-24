@@ -33,6 +33,15 @@ const MINUTE: u64 = 60_000;
 const HOUR: u64 = 60 * MINUTE;
 const DAY: u64 = 24 * HOUR;
 
+const AGO: Past = Past {
+  now: "under_message.just_now",
+  minutes: "under_message.minutes",
+  hours: "under_message.hours",
+  days: "under_message.days",
+  of_this_year: "under_message.of_this_year",
+  of_another_year: "under_message.of_another_year",
+};
+
 const FROM_MONDAY: [&str; 7] = [
   "under_message.in_full.monday",
   "under_message.in_full.tuesday",
@@ -212,7 +221,7 @@ impl Component for When {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Since {
+pub(crate) enum Since {
   Now,
   Minutes(u64),
   Hours(u64),
@@ -225,7 +234,7 @@ enum Since {
 }
 
 impl Since {
-  fn of(at: u64, now: u64, zone: &TimeZone) -> Self {
+  pub fn of(at: u64, now: u64, zone: &TimeZone) -> Self {
     let past = now.saturating_sub(at);
     match past {
       _ if past < MINUTE => Self::Now,
@@ -244,24 +253,35 @@ impl Since {
   }
 }
 
+/// A sentence for each, because in another language a time has another form in the middle of one.
+pub(crate) struct Past {
+  pub now: &'static str,
+  pub minutes: &'static str,
+  pub hours: &'static str,
+  pub days: &'static str,
+  pub of_this_year: &'static str,
+  pub of_another_year: &'static str,
+}
+
 impl Words {
   fn since(&self, since: Since) -> Arc<str> {
+    self.past(&AGO, since)
+  }
+
+  pub(crate) fn past(&self, says: &Past, since: Since) -> Arc<str> {
     match since {
-      Since::Now => self.t("under_message.just_now"),
-      Since::Minutes(many) => self.t_count("under_message.minutes", whole(many)),
-      Since::Hours(many) => self.t_count("under_message.hours", whole(many)),
-      Since::Days(many) => self.t_count("under_message.days", whole(many)),
+      Since::Now => self.t(says.now),
+      Since::Minutes(many) => self.t_count(says.minutes, whole(many)),
+      Since::Hours(many) => self.t_count(says.hours, whole(many)),
+      Since::Days(many) => self.t_count(says.days, whole(many)),
       Since::On { day, month, other_year } => {
         let (day, month) = (day.to_string(), self.month(month));
         let on = [("day", &*day), ("month", &*month)];
         match other_year {
-          None => self.t_args("under_message.of_this_year", on),
+          None => self.t_args(says.of_this_year, on),
           Some(year) => {
             let year = year.to_string();
-            self.t_args(
-              "under_message.of_another_year",
-              on.into_iter().chain([("year", &*year)]),
-            )
+            self.t_args(says.of_another_year, on.into_iter().chain([("year", &*year)]))
           }
         }
       }
