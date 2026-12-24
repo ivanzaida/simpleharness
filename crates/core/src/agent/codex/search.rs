@@ -28,6 +28,8 @@ impl Codex {
     if !query.sites.is_empty() {
       search["domains"] = json!(query.sites);
     }
+    // Codex itself gives the model a skill that the prompt names with a `$`. In JSON this stays the same sign.
+    let input = json!({"search_query": [search]}).to_string().replace('$', r"\u0024");
     let least = entry.model.efforts.first();
     let effort = least.map(|effort| format!("model_reasoning_effort={}", quoted(effort)));
     let own = ["web_search='live'".to_owned()].into_iter().chain(effort);
@@ -37,7 +39,7 @@ impl Codex {
       .arg("--ephemeral")
       .args(["-m", model])
       .arg("-")
-      .input(prompt(TOOL, &json!({"search_query": [search]})))
+      .input(prompt(TOOL, &input))
       .start()
       .map_err(AgentError::from)?;
     let mut reader = Reader::new(query);

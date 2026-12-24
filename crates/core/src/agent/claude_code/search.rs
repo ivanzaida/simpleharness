@@ -50,7 +50,7 @@ impl ClaudeCode {
     let mut running = with_nothing_of_its_own(launch, folder.path())
       .arg("--no-session-persistence")
       .args(["--model", model])
-      .input(prompt(TOOL, &input))
+      .input(prompt(TOOL, &input.to_string()))
       .start()
       .map_err(AgentError::from)?;
     let mut reader = Reader::new(query);
