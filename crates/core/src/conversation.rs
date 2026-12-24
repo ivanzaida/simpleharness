@@ -149,8 +149,7 @@ impl Chats {
     Ok(self.enter(id, || Shared::new(id, self.list.clone(), 0, Found::default())))
   }
 
-  /// The new chat has all of this one up to there, and from then on the two have nothing to do with each other. With
-  /// [`Until::Before`] that message comes back as well.
+  /// With [`Until::Before`] that message comes back as well.
   pub async fn begin_from(&self, id: ChatId, until: Until) -> Result<(Listed, Option<Message>), ChatError> {
     let (chat, list) = (self.chat(id).await?, self.list.clone());
     let begin = async move {
@@ -355,7 +354,7 @@ impl Chat {
     Ok(())
   }
 
-  /// The message with this number goes, and all behind it. `forget` hears of it before anything else can begin.
+  /// `forget` hears of it before anything else can begin.
   pub async fn go_back(
     &self,
     before: u64,

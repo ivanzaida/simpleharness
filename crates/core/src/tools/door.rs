@@ -109,9 +109,7 @@ impl Door {
       known: Mutex::default(),
     }))
   }
-}
 
-impl Door {
   /// Each agent has to read a file again before it changes it.
   pub(crate) fn forget_files(&self) {
     self.0.known().clear();
