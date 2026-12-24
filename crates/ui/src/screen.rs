@@ -3,6 +3,7 @@ mod camera;
 mod pen;
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::ops::DerefMut;
 use std::path::{Path, PathBuf};
@@ -325,8 +326,9 @@ impl Screen {
   #[track_caller]
   pub fn sticks_out_of(&mut self, id: &str) -> Vec<String> {
     let mut inside = Vec::new();
-    if let Some(element) = self.found(id) {
-      in_sight(element, &mut inside);
+    match self.found(id) {
+      Some(element) => in_sight(element, &mut inside),
+      None => self.lacks(id),
     }
     let mut bounds_of = |element: NodeId| {
       let element = self.tree.find_element(|other| other.node_id() == element);
@@ -575,7 +577,7 @@ impl Screen {
       self.pen.is_none(),
       "a picture lets time pass, so another screen has to be taken for it"
     );
-    let Some(folder) = std::env::var_os("SIMPLEHARNESS_PICTURES").map(PathBuf::from) else {
+    let Some(folder) = folder_of_pictures(std::env::var_os("SIMPLEHARNESS_PICTURES")) else {
       return;
     };
     self.take(&folder.join(format!("{name}.png")));
@@ -775,6 +777,10 @@ fn gather(element: ElementRef<'_>, texts: &mut Vec<String>) {
   });
 }
 
+fn folder_of_pictures(named: Option<OsString>) -> Option<PathBuf> {
+  named.filter(|folder| !folder.is_empty()).map(PathBuf::from)
+}
+
 #[derive(Default)]
 struct Clipboard(Mutex<Option<ClipboardContent>>);
 
@@ -793,5 +799,18 @@ impl ClipboardReader for Clipboard {
 
   fn read(&self) -> Option<ClipboardContent> {
     lock(&self.0).clone()
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn screen_writes_no_picture_into_a_folder_without_a_name() {
+    assert_eq!(folder_of_pictures(Some(OsString::new())), None);
+    assert_eq!(folder_of_pictures(None), None);
+    let pictures = Path::new("target/pictures");
+    assert_eq!(folder_of_pictures(Some(pictures.into())).as_deref(), Some(pictures));
   }
 }

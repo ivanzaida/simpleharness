@@ -10,8 +10,9 @@ use lurq::node::Element;
 use simpleharness_link::approval::Decision;
 use simpleharness_link::chat::{Question, Reply};
 use simpleharness_link::messages::Ask;
+use simpleharness_link::told::Told;
 use simpleharness_ui::approval::{self, Press};
-use simpleharness_ui::words::asked_by;
+use simpleharness_ui::i18n::Words;
 
 use crate::desk::Desk;
 use crate::known::OpenChat;
@@ -34,7 +35,7 @@ impl PartialEq for ApprovalRowProps {
 struct Answer {
   /// It stays when the runner has taken it: the news that the question is gone can come later.
   press: Option<Press>,
-  refused: Option<String>,
+  refused: Option<Told>,
 }
 
 fn answer(chat: &OpenChat, question: u64) -> Signal<Answer> {
@@ -89,18 +90,18 @@ impl Component for ApprovalRow {
     let has_pane = words::can_be_compared(asks);
     let shown = has_pane.then(|| self.desk.side.shown().get()).flatten();
     let shown = shown.filter(|shown| shown.question == asked.number);
-    let project = chat.project.get();
+    let (project, words) = (chat.project.get(), Words::of(ctx));
     let row = approval::Approval {
       id: "approval".into(),
       number: asked.number,
       agent: asked.who.agent.clone(),
-      asked_by: asked_by(&asked.who),
-      wants: words::wants(asks, project.as_deref(), shown.as_ref()).into(),
-      offers: words::offers(asks).into(),
+      asked_by: words.asked_by(&asked.who).map(|asked_by| asked_by.to_string()),
+      wants: words::wants(&words, asks, project.as_deref(), shown.as_ref()).into(),
+      offers: words::offers(&words, asks).into(),
       can_be_allowed: !has_pane || shown.is_some_and(|shown| !shown.cut),
       can_be_answered: !self.desk.known.is_away(),
       answering: press,
-      refused,
+      refused: refused.map(|told| words.told(&told).to_string()),
       on_press: self.on_press.clone(),
       on_lost_focus: self.on_lost_focus.clone(),
     };
@@ -139,7 +140,7 @@ fn pressed(desk: &Desk, chat: &OpenChat, question: u64, press: Press) {
     if let Err(refusal) = known.ask(ask).await {
       answer.set(Answer {
         press: None,
-        refused: Some(refusal.told.sentence),
+        refused: Some(refusal.told),
       });
     }
   });

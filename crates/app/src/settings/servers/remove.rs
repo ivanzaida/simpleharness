@@ -2,17 +2,15 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::MouseEvent;
 use lurq::core::Memo;
 use lurq::node::Element;
-use simpleharness_link::messages::Ask;
 use simpleharness_link::server::{Server, ServerPlace, ServerState, Value};
 use simpleharness_link::settings::Change;
-use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{main, quiet};
 use simpleharness_ui::dialog::{buttons, question, refused, says};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::rows::{Entry, badge, card, row};
+use simpleharness_ui::words::in_one_line;
 use url::{Position, Url};
 
 use crate::command_line;
@@ -20,6 +18,7 @@ use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::{Known, SignInTo};
 use crate::place::Opened;
+use crate::settings::choice::ask_and_wait;
 
 #[derive(Clone, PartialEq)]
 struct Going {
@@ -89,10 +88,6 @@ fn locked(server: &Server) -> usize {
   fields + usize::from(client.is_some_and(|client| client.secret.is_some()))
 }
 
-fn in_one_line(text: &str) -> String {
-  written_out(text).replace(['\n', '\r', '\t'], " ")
-}
-
 #[derive(Clone, PartialEq)]
 pub struct RemoveServerProps {
   pub opened: Opened,
@@ -134,34 +129,43 @@ impl Component for RemoveServer {
     let going = self.going.get();
     let shown = going.as_ref().map(|going| card().child(going.row(&server, &words)));
     let what_goes = going.as_ref().map(|going| says(&going.what_goes(&words)));
+    let presses = self.desk.keys.presses();
     let remove = quiet(&words.t("common.remove"))
       .id("remove")
       .loading(is_busy)
-      .on_click(self.removes(&server, &opened));
+      .on_click(presses.once("remove", self.removes(&server, &opened)));
     let cancel = {
       let (dialogs, opened) = (self.desk.dialogs.clone(), opened.clone());
       main(&words.t("common.cancel"))
         .id("cancel")
         .disabled(is_busy)
-        .on_click(move |_| dialogs.close(&opened))
+        .on_click(presses.once("cancel", move || dialogs.close(&opened)))
     };
     question(ctx, &opened, &words.t("servers.remove.title"))
       .id("remove-server")
       .children(shown)
       .children(what_goes)
-      .children(refusal.map(|refusal| refused(&refusal.told.sentence)))
+      .children(refusal.map(|refusal| refused(&words.told(&refusal.told))))
       .footer(buttons([remove, cancel]))
   }
 }
 
 impl RemoveServer {
-  fn removes(&self, server: &str, opened: &Opened) -> impl Fn(MouseEvent) + Send + Sync + 'static {
+  fn removes(&self, server: &str, opened: &Opened) -> impl Fn() + Send + Sync + use<> {
     let (desk, removes) = (self.desk.clone(), self.removes.clone());
     let (server, opened) = (server.to_owned(), opened.clone());
-    move |_| {
+    move || {
       let (own, to) = (desk.clone(), SignInTo::Server(server.clone()));
-      let opened = opened.clone();
-      removes.ask(&desk, Ask::Change(Change::RemoveServer(server.clone())), move |_| {
+      let (opened, server) = (opened.clone(), server.clone());
+      let (known, clock) = (desk.known.clone(), desk.clock.clone());
+      let removed = async move {
+        let change = Change::RemoveServer(server.clone());
+        ask_and_wait(&known, &clock, change, move |settings| {
+          settings.server(&server).is_none()
+        })
+        .await
+      };
+      removes.run(&desk, removed, move |()| {
         // Else the next server of this name would begin with what went wrong with this one's sign-in.
         own.known.cancel(&to);
         own.dialogs.close(&opened);

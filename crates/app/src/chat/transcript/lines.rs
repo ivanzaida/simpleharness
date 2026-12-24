@@ -9,6 +9,7 @@ use lurq::node::Element;
 use lurq::node::padding::Padding;
 use simpleharness_ui::chat::to_the_end;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::keys::Keys;
 use simpleharness_ui::reply::Pressed;
 use simpleharness_ui::theme::Space;
 
@@ -168,16 +169,17 @@ impl Component for Lines {
         item: item.clone(),
         ..row.clone()
       });
+    let words = Words::of(ctx);
     let (id, name) = match self.of.helper {
-      None => ("lines".to_owned(), "What was said and done"),
-      Some(helper) => (format!("lines-of-{helper}"), "What the helper did"),
+      None => ("lines".to_owned(), words.t("transcript.lines")),
+      Some(helper) => (format!("lines-of-{helper}"), words.t("transcript.lines_of_helper")),
     };
     let end = ToTheEndProps {
       id: format!("{id}-end").into(),
       reading: self.reading.clone(),
       on_press: self.on_end.clone(),
     };
-    let region = self.reading.scrolled().around(Column::new(), name);
+    let region = self.reading.scrolled().around(Column::new(), &name);
     Stack::new()
       .size(ALL, ALL)
       .stack_align(StackAlignment::BottomCenter)
@@ -217,7 +219,8 @@ impl Component for ToTheEnd {
     if !reading.is_away().get() {
       return Column::new();
     }
-    let button = to_the_end(&Words::of(ctx)).id(&*id).on_click(move |_| on_press());
+    let goes = Keys::of(ctx).presses().once(&id, move || on_press());
+    let button = to_the_end(&Words::of(ctx)).id(&*id).on_click(goes);
     // Its shadow reaches further than it does.
     Column::new()
       .overflow_visible()

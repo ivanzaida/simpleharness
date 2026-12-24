@@ -223,7 +223,10 @@ fn menus_open_from_a_button_that_stands_in_a_menu() {
   assert_eq!(ground(&mut screen, "account"), Some(of_account));
   screen.click("effort");
   screen.settle();
+  screen.leave();
+  screen.settle();
   screen.picture("agent-menu-effort-part");
+  assert_eq!(ground(&mut screen, "effort"), None, "only what is pointed at is lit");
   screen.key("Esc");
   screen.settle();
   screen.click("account");
@@ -359,13 +362,7 @@ impl Sheet {
         .leading(Mark::Works)
         .note("working"),
     ];
-    let chats = folding(
-      &Words::of(ctx),
-      "more",
-      &self.is_open,
-      3,
-      chats.map(Element::from).into(),
-    );
+    let chats = folding(ctx, "more", &self.is_open, 3, chats.map(Element::from).into());
     question(ctx, opened, "Keep working without the window?")
       .child(card().child(chats))
       .child(says("A question waits until you open simpleharness again."))

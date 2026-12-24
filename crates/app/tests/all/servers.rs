@@ -1,3 +1,4 @@
+use simpleharness_ui::presses::DOUBLE;
 use std::time::Duration;
 
 use lurq::app::ctx::Ctx;
@@ -19,7 +20,7 @@ const GITHUB: &str = "GitHub";
 const POSTGRES: &str = "Postgres";
 const PLAYWRIGHT: &str = "Playwright";
 const FIGMA: &str = "Figma";
-const PRINTED: &str = "OperationalError: connection to server at \"db.internal\" (10.0.4.12), port 5432 failed:\n\
+pub const PRINTED: &str = "OperationalError: connection to server at \"db.internal\" (10.0.4.12), port 5432 failed:\n\
                        Connection timed out. Is the server running on that host?";
 const NO_LONGER: &str = "Agents can no longer use its tools.";
 
@@ -29,7 +30,7 @@ fn place<'w>(world: &'w mut World, name: &str) -> &'w mut ServerPlace {
 }
 
 /// As it is drawn: in the world of the drawings GitHub has a locked header instead, and with that no sign-in.
-fn signs_in_to_github(stage: &Stage) {
+pub fn signs_in_to_github(stage: &Stage) {
   stage.change(|world| {
     let ServerPlace::Web { headers, .. } = place(world, GITHUB) else {
       panic!("GitHub is on the web");
@@ -44,7 +45,7 @@ fn is_signed_in(world: &mut World, name: &str) {
   status.unwrap().signed_in = true;
 }
 
-fn fails(stage: &Stage, name: &str, why: &str, printed: &str, again: bool) {
+pub fn fails(stage: &Stage, name: &str, why: &str, printed: &str, again: bool) {
   let state = ServerState::Failed {
     why: Told::said(why),
     output: printed.to_owned(),
@@ -53,7 +54,7 @@ fn fails(stage: &Stage, name: &str, why: &str, printed: &str, again: bool) {
   stage.change(|world| world.server(name, state));
 }
 
-fn on(stage: &Stage) -> Screen<'_> {
+pub fn on(stage: &Stage) -> Screen<'_> {
   let mut screen = Screen::on(stage);
   screen.desk.places.go(Place::Settings(Page::Servers));
   screen.awaits_id("add-server");
@@ -140,7 +141,6 @@ fn servers_say_where_they_are_and_what_they_offer() {
   screen.settle();
   assert!(screen.shows("list_commits") && !screen.shows("fork_repository"));
   assert_eq!(screen.label("tools-server-github"), "Show all 18 tools");
-  screen.picture("settings-mcp-servers");
   screen.click("tools-server-github");
   screen.settle();
   assert!(screen.shows("fork_repository"));
@@ -225,7 +225,6 @@ fn servers_that_failed_say_why_and_whether_they_are_tried_again() {
   screen.click("server-postgres");
   screen.settle();
   assert!(screen.shows("The program has ended with the exit code 1. It is tried again by itself."));
-  screen.picture("settings-mcp-servers-failed");
   screen.click("printed-server-postgres-copy");
   assert_eq!(screen.copied().as_deref(), Some(PRINTED));
 
@@ -243,6 +242,40 @@ fn servers_that_failed_say_why_and_whether_they_are_tried_again() {
   screen.settle();
   assert!(screen.shows(&format!("{nothing} It waits until you reconnect or change it.")));
   assert!(!screen.shows("What the server said"));
+}
+
+#[test]
+fn servers_say_why_they_failed_until_it_is_known_how_the_next_try_goes() {
+  let stage = Stage::drawn();
+  let why = "The program has ended with the exit code 1.";
+  fails(&stage, POSTGRES, why, PRINTED, true);
+  let mut screen = on(&stage);
+  screen.click("server-postgres");
+  screen.settle();
+  let now = |state: ServerState| stage.change(|world| world.server(POSTGRES, state));
+  for _ in 0..2 {
+    now(ServerState::Connecting);
+    screen.settle();
+    assert!(row(&mut screen, "server-postgres").contains("Connecting"));
+    assert!(screen.shows(why) && !screen.shows("It is tried again by itself."));
+    screen.click("printed-server-postgres-copy");
+    assert_eq!(screen.copied().as_deref(), Some(PRINTED));
+  }
+  screen.picture("settings-mcp-servers-tried-again");
+  let other = "The server does not answer.";
+  fails(&stage, POSTGRES, other, "", false);
+  screen.settle();
+  assert!(screen.shows(other) && !screen.shows(why));
+  assert!(!screen.is_there("printed-server-postgres-copy"));
+
+  now(ServerState::Connecting);
+  screen.settle();
+  assert!(screen.shows(other));
+  stage.change(|world| world.connects(POSTGRES));
+  screen.settle();
+  now(ServerState::Connecting);
+  screen.settle();
+  assert!(!screen.shows(other), "it has worked since");
 }
 
 #[test]
@@ -278,7 +311,10 @@ fn servers_wait_for_the_browser_and_can_be_cancelled() {
     says.contains("Waiting for your browser") && says.contains("Cancel"),
     "{says}"
   );
-  screen.picture("settings-mcp-servers-signing-in");
+  screen.click("cancel-server-figma");
+  screen.settle();
+  assert!(screen.is_there("cancel-server-figma"), "a double click is one press");
+  screen.wait(DOUBLE);
   screen.click("cancel-server-figma");
   screen.settle();
   let cancelled = |ask: &Ask| matches!(ask, Ask::CancelSignInToServer(server) if server == FIGMA).then_some(());
@@ -286,6 +322,7 @@ fn servers_wait_for_the_browser_and_can_be_cancelled() {
   assert!(row(&mut screen, "server-figma").contains("Not signed in"));
   assert!(!screen.shows("The sign-in was cancelled."));
 
+  screen.wait(DOUBLE);
   screen.click("sign-in-server-figma");
   screen.settle();
   let why = "The sign-in at mcp.figma.com took longer than five minutes.";
@@ -434,7 +471,6 @@ fn servers_are_removed_after_a_question() {
     assert!(asks.contains(says), "“{says}” is not in “{asks}”");
   }
   assert_eq!(screen.focus().as_deref(), Some("cancel"));
-  screen.picture("remove-server");
   screen.key("Enter");
   screen.settle();
   assert!(dialog(&screen).is_none() && screen.is_there("server-github"));
@@ -453,12 +489,45 @@ fn servers_are_removed_after_a_question() {
   screen.settle();
   assert!(dialog(&screen).is_none() && !screen.is_there("server-github"));
   assert_eq!(stage.world(|world| world.settings.servers.len()), 3);
-  screen.key("Tab");
-  let focus = screen.focus().unwrap();
-  assert!(
-    focus.starts_with("server-"),
-    "it goes on from there and not from the top: {focus}"
-  );
+  let next = stage.world(|world| world.settings.servers[0].name.to_lowercase());
+  assert_eq!(screen.focus(), Some(format!("server-{next}")));
+}
+
+#[test]
+fn servers_give_the_focus_to_the_next_one_once_one_is_removed() {
+  let stage = Stage::drawn();
+  let mut screen = on(&stage);
+  let servers: Vec<_> = stage.world(|world| {
+    let servers = world.settings.servers.iter();
+    servers.map(|server| server.name.to_lowercase()).collect()
+  });
+  let opens = |screen: &mut Screen, server: &str| {
+    screen.click(&format!("server-{server}"));
+    screen.settle();
+  };
+  let removes = |screen: &mut Screen, server: &str| {
+    screen.click(&format!("remove-server-{server}"));
+    screen.settle();
+    screen.click("remove");
+    screen.until("it is gone", |screen| {
+      !screen.is_there(&format!("server-{server}")) && dialog(screen).is_none()
+    });
+    screen.settle();
+  };
+  opens(&mut screen, &servers[1]);
+  opens(&mut screen, &servers[0]);
+  removes(&mut screen, &servers[0]);
+  assert_eq!(screen.focus(), Some(format!("remove-server-{}", servers[1])));
+  screen.key("Enter");
+  screen.settle();
+  screen.click("remove");
+  screen.until("the question has closed", |screen| dialog(screen).is_none());
+  screen.settle();
+  assert_eq!(screen.focus(), Some(format!("server-{}", servers[2])), "it is closed");
+  let last = servers.last().unwrap();
+  opens(&mut screen, last);
+  removes(&mut screen, last);
+  assert_eq!(screen.focus().as_deref(), Some("add-server"));
 }
 
 #[test]
@@ -573,7 +642,6 @@ fn servers_none_leave_what_is_built_in() {
   ] {
     assert!(screen.shows(group) && screen.shows(tool), "{group}: {tool}");
   }
-  screen.picture("settings-mcp-servers-empty");
 
   stage.change(|world| {
     add(

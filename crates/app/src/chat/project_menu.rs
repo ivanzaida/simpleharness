@@ -36,7 +36,7 @@ impl Component for ProjectMenu {
       let adds = adds.clone();
       Effect::new(move || {
         if let Some(refusal) = adds.refused() {
-          chat.refused.set(Some(refusal));
+          chat.refused.set(Some(refusal.into()));
           adds.forget();
         }
       })

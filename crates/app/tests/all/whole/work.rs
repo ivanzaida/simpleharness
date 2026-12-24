@@ -1,0 +1,167 @@
+use std::fs;
+
+use super::computer::Computer;
+use super::hands::with_both_hands;
+use super::window::Window;
+
+#[test]
+fn whole_begins_with_a_project() {
+  with_both_hands(|hands| {
+    let computer = Computer::new();
+    let mut window = Window::open(&computer, hands);
+    assert!(window.shows("Add a project to begin") && !window.is_there("message-text"));
+    window.outside.picks(computer.project());
+    window.press("first-project");
+    window.awaits("What should we work on in ferry-times?");
+
+    window.says("read what is there");
+    window.awaits("The rest looks alike.");
+    assert!(window.shows("I look around in the project first."));
+    let picture = window.last_with_text("step-", "harbour.png");
+    window.press(&picture);
+    window.awaits_id("file-picture");
+    window.press("close-file");
+    window.awaits_that_it_is_gone("file-picture");
+
+    window.says("edit the import");
+    window.awaits("three new tests");
+    let written = |file: &str| fs::read_to_string(computer.project().join(file)).unwrap();
+    assert!(written("src/import/csv.rs").contains("while input.read_line(&mut line)? > 0 {"));
+    assert!(written("tests/csv_rows.rs").contains("fn keeps_last_row_without_newline"));
+    window.awaits_id("changes");
+    window.press("title-bar-changes");
+    window.awaits_in("place-of-panes", "while input.read_line(&mut line)? > 0 {");
+  });
+}
+
+#[test]
+fn whole_asks_before_a_command_runs() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    window.says("command");
+    window.denies();
+    window.awaits("The user said no to this call.");
+    window.last_with_text("step-", "denied");
+    window.says("command, please");
+    window.allows();
+    window.awaits("All three tests pass.");
+    let ran = window.last_with_text("step-", "3 passed");
+    window.press(&ran);
+    window.awaits_in(&format!("{ran}-output"), "test keeps_last_row_without_newline ... ok");
+
+    window.picks("under-box-mode", "choose-mode-autopilot");
+    window.awaits_in("under-box-mode", "Autopilot");
+    window.says("failing");
+    window.awaits("One test fails:");
+    window.last_with_text("step-", "1 failed");
+    window.last_with_text("step-", "test keeps_last_row_without_newline ... FAILED");
+  });
+}
+
+#[test]
+fn whole_goes_on_with_another_agent() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    window.says("read what is there");
+    window.awaits("The rest looks alike.");
+    window.picks_model("DeepSeek", "deepseek-flash");
+    window.says("edit the import");
+    window.awaits("three new tests");
+    window.awaits_the_end();
+    let knows = window.last_with_text("reply-", "I know what was said here while I was away:");
+    let knows = window.text(&knows);
+    assert!(
+      knows.contains("read what is there") && knows.contains("The rest looks alike."),
+      "{knows}"
+    );
+    assert_eq!(window.text("agent-label"), "deepseek-flash");
+  });
+}
+
+#[test]
+fn whole_asks_questions() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    window.says("question");
+    window.chooses_in_a_group("question-choice-", "Down", "question-choice-1");
+    window.press("question-answer");
+    window.last_with_text("reply-", "Chosen: \"Skip it and write it down\"");
+
+    window.says("questions");
+    window.awaits("1 of 3");
+    window.chooses_in_a_group("question-choice-", "Down", "question-choice-2");
+    window.press("question-answer");
+    window.awaits("Which files should the tests cover?");
+    window.chooses_in_a_group("question-choice-", "Down", "question-choice-1");
+    window.chooses_in_a_group("question-choice-", "Down", "question-choice-2");
+    window.press("question-answer");
+    window.awaits("What should the log be called?");
+    window.types("question-words", "import.log");
+    window.press("question-answer");
+    let told = window.last_with_text("reply-", "import.log");
+    let told = window.text(&told);
+    for chosen in ["Chosen: \"Skip it\"", "Only a header", "With blank lines"] {
+      assert!(told.contains(chosen), "“{chosen}” in {told}");
+    }
+  });
+}
+
+#[test]
+fn whole_has_helpers_and_commands_in_the_background() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    window.says("delegate");
+    window.awaits_id("approval");
+    assert!(window.shows("DeepSeek, for Claude Code"));
+    window.allows();
+    window.awaits("DeepSeek is done with it: the tests pass.");
+    window.press("helper-1");
+    window.awaits_in("place-of-panes", "All three tests pass.");
+    window.press("close-helpers");
+
+    window.says("background");
+    window.allows();
+    window.awaits("goes on when I am done.");
+    let task = window.last_with_text("task-", "http://localhost:8080");
+    window.press(&task);
+    window.awaits_in("place-of-panes", "GET  /routes  200");
+    window.press(&format!("stop-pane-{task}"));
+    window.awaits_in(&format!("pane-{task}"), "Stopped");
+  });
+}
+
+#[test]
+fn whole_names_puts_away_and_deletes_a_chat() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    window.says("hello");
+    window.awaits("The first word of your message says what I do.");
+    window.awaits_the_end();
+    window.picks("title-bar-name", "chat-rename");
+    window.awaits_id("chat-name");
+    window.write("Harbour in winter");
+    window.key("Enter");
+    window.awaits_in("chat-1", "Harbour in winter");
+
+    window.picks("title-bar-name", "chat-archive");
+    window.awaits_that_it_is_gone("chat-1");
+    window.press("sidebar-search");
+    window.awaits_id("search-chats-field");
+    window.write("harbour");
+    window.last_with_text("search-chats-", "Harbour in winter");
+    window.key("Enter");
+    window.picks("title-bar-name", "chat-bring-back");
+    window.awaits_id("chat-1");
+
+    window.picks("title-bar-name", "chat-delete");
+    window.awaits_id("delete-chat");
+    window.press("delete");
+    window.awaits_that_it_is_gone("chat-1");
+    window.awaits("What should we work on in ferry-times?");
+  });
+}

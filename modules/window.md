@@ -331,9 +331,9 @@ how they are used in `examples/` and `tests/`.
 | 26 | 3 | Settings: MCP servers | servers | merged |
 | 27 | 3 | Adding and changing a server | server-form | merged |
 | 28 | 3 | Without a runner, and closing | closing | merged |
-| 29 | 4 | Put together, and tried with a real runner | whole | planned |
-| 30 | 4 | The chat as it is drawn | drawn-chat | planned |
-| 31 | 4 | Panes and settings as they are drawn | drawn-rest | planned |
+| 29 | 4 | Put together, and tried with a real runner | whole | merged |
+| 30 | 4 | The chat as it is drawn | drawn-chat | merged |
+| 31 | 4 | Panes and settings as they are drawn | drawn-rest | merged |
 | 32 | 5 | Nothing renders for nothing | quick | planned |
 | 33 | 1 | The message box and the row under it | box | merged |
 | 34 | 1 | The row of an approval | approval-row | merged |
@@ -354,11 +354,16 @@ how they are used in `examples/` and `tests/`.
 | 49 | 1 | Words from i18n | i18n | merged |
 | 50 | 1 | What the runner tells, as data | told | merged |
 | 51 | 1 | The words of the components | words-ui | merged |
-| 52 | 3 | The words of the app | words-app | planned |
+| 52 | 3 | The words of the app | words-app | merged |
 | 53 | 1 | Small faults, once more | left-faults | merged |
 | 54 | 1 | Saved before the runner goes | saved-end | merged |
 | 55 | 1 | Tests that do not mind a busy computer | steady-tests | merged |
-| 56 | 4 | What the reviews have left | last-faults | planned |
+| 56 | 4 | What the reviews have left | last-faults | merged |
+| 57 | 4 | What the first try has found: new chats, sidebar, sentences | tried-chats | planned |
+| 58 | 4 | What the first try has found: the settings | tried-settings | merged |
+| 59 | 4 | What the first try has found: the chat | tried-talk | planned |
+| 60 | 5 | What is left of the small points | small-points | planned |
+| 61 | 5 | The words of a reply as they are written | words-as-written | planned |
 
 ### 1. The connection to the runner
 
@@ -1682,6 +1687,160 @@ how they are used in `examples/` and `tests/`.
   - Two tests no longer fail now and then: `server_form_takes_news_that_come_after_the_reply`, whose `is_open` asserts inside `until` that the open dialogs and what is drawn are the same, and
     `conversation_keeps_the_order_in_which_a_tool_was_sent_what_it_was`, which changes an entry in the database before it is saved. Others with the same two mistakes are looked for.
 - **Not here.** What only looks wrong (30, 31), and what a real runner shows (29).
+
+### 57. What the first try has found: new chats, the sidebar and what the runner says
+
+- **Goal.** A tester has clicked through the window with a real runner for the first time. What was wrong in new chats, in the sidebar and in the sentences of the runner is mended, each with a test
+  that fails without it.
+- **Files.** In `crates/app/src` `known/chats.rs`, `known/chats/`, `known/remembered.rs`, `known.rs` (`model_name`), `chat/new.rs`, `chat/under_box.rs`, `chat/account_menu.rs`, `chat/agent_menu/`,
+  `story/steps.rs`, `story/steps/`, `chat/step/`, `sidebar/`, `projects.rs`; in `crates/ui/src` `under_box.rs`, `sidebar.rs`, `agent_menu.rs` and `menu.rs` for where a menu opens; in `crates/core/src`
+  what makes the sentences below, with `crates/link/i18n/en.json`. The tests beside them.
+- **Given.** `PLAN.md`, "Window"; `Stage` and `scene` in the tests of the app; the runner to practise with, whose words are in `.claude/agents/tester.md`. The pictures of the tester are in
+  `E:/projects/simpleharness/.claude/worktrees/trial-rest/target/shots/`, named below.
+- **Done when.**
+  - **A mode holds for the project it was chosen in, and Autopilot never goes along into another one.** Now a draft that was written for Temp with Autopilot stands in ferry-times, still with
+    Autopilot, after a look at a chat there (`draft-temp.png`, `draft-moved.png`; `goes_into` in `known/chats.rs` says so on purpose, which was wrong). Whoever or whatever moves a new chat to another
+    project, its mode begins there as that project's chats do.
+  - A new chat with a text or a picture in it stays in its project: "New chat", Ctrl+N and the way back bring it as it was left, with its project, its agent and its mode. An empty one begins in the
+    project of the chat that was shown before. Only "New chat" in a project's own row and the menu under the message box move a draft, and its text goes along. After the window was closed and opened
+    again a draft is in the project it was written for, and its mode begins as that project's chats do.
+  - An account that is signed out, has no key or a refused one is known before a message is sent: its button under the message box says so in the colour of what needs the person, and its menu leads to
+    the sign-in, as in the agent menu. Now nothing tells it (`nw-new.png`). After sending, the sentence names the account if the agent has several of them. The model is said by its name and not as
+    `claude-opus-5-6`: what the account cannot tell is taken from another account of the same agent that knows the model. In the agent menu the account of the first line stays on that line, and the
+    name of the model gives way (`nw-menu.png`).
+  - A long name of a project hides nothing else under the message box: it is cut first, and mode, account and tools lose their words only when it is as short as it can be (`add-more.png`). The
+    question above the box may take two rows, cuts the name and not itself, and keeps its question mark.
+  - A step that has begun something in the background never shows a person the words that are for the agent ("`task_output` reads what it prints", `started-open.png`). While the runner knows the
+    command, the step opens its pane, as now. If it no longer does, because the project was removed or the runner was started again, the step opens to one sentence of ours: that it no longer runs, and
+    that what it printed is not kept.
+  - The chat that is shown is always to be seen in the sidebar. If it is opened from the search, by back and forward or by a notice, its project unfolds, the list is made longer up to its row, and the
+    row is scrolled to. If the person folds its project afterwards, the row of the project is marked as the place where one is. After "Show more" there is "Show less" (`folded-shown.png`,
+    `search-opened.png`).
+  - In a low window the agent menu does not cover its own button and does not reach to the edge of the window: it opens where there is more room and scrolls when that is not enough
+    (`n720-agentmenu.png`). The first Esc always closes a menu that has opened at an account's page: it sometimes did not (7 of 25 runs of a test, probably the tooltip of the button in `Menu::back`).
+  - What Windows or a library says of an error is not for a person: "No connection could be made because the target machine actively refused it. (os error 10061)". Nobody answers there, the name is
+    not known, it took too long, the certificate is not trusted, the connection broke off: these have sentences of ours in `link/i18n/en.json`, for servers and for APIs alike, and any other is said
+    without its number. The log keeps the whole. `access_denied` of a sign-in is what a server says when the person has refused, and is said so. "Give its whole path." goes from the sentence about a
+    folder that is not there, for a person can only choose one.
+- **Not here.** The pages of the settings (58), the look of the frames (30, 31), what a real runner shows in the chat itself (29).
+
+### 58. What the first try has found: the settings
+
+- **Goal.** What the same try has found in the settings is mended, each with a test that fails without it.
+- **Files.** `crates/app/src/settings/`, `crates/app/src/settings.rs`; in `crates/ui/src` `accounts.rs`, `servers.rs`, `name_value.rs`, `page.rs`, `controls.rs`, `dialog.rs`, `details/servers.rs`;
+  `crates/core/src/mcp` for the time limit alone. The tests beside them.
+- **Given.** `PLAN.md`, "Window"; the frames Agents Account Menu, Model Search, Add Another API, Add Server More Options, Settings General. The pictures of the tester are in
+  `E:/projects/simpleharness/.claude/worktrees/trial-rest/target/shots/`, named below.
+- **Done when.**
+  - The menu of an account's models has a field to search as soon as there are more models than it shows at first, the same as in the agent menu of a chat: what is typed goes into it wherever the
+    focus is in the menu, and Enter takes the first that fits. Now three hundred models can only be scrolled (`or-more.png`), and typing jumps to a model that begins with some of the letters
+    (`or-typed.png`). An effort that is typed and taken with Enter closes the menu as a click does (`or-effort2.png`).
+  - "Add account", "Another API" and "Edit API" say all that is missing or wrong at once, each at its field, as the dialog for a server does, and the focus goes to the first of them. The same with a
+    name that is taken (`api-2.png`, `api-3.png`, `ds-dup.png`, `add-noname.png`).
+  - "More options" in the dialog for a server scrolls so that what it has opened can be seen (`srv-more.png`). A time limit is at least one second and at most 24 hours; anything else is said at its
+    field, and the runner takes nothing else either.
+  - Where one of several is chosen, "Mode for new chats" on General and on the page of a project, the group is one stop of Tab, the arrow keys move in it, and Enter or Space chooses: an arrow key
+    alone never turns on Autopilot. "Start with" opens on the line that is chosen, and what a screen reader hears of each line has the agent and the account.
+  - After something was removed, an account, a server, a trusted folder, a variable, the focus is on the same control of the next one, or on the button that adds one.
+  - While a failed server is tried again, why it failed and what it printed stay to be read until it is known how it goes.
+  - The ring of the focus keeps a distance from the word of a small button without a ground, such as "Sign in" in the details (`foc-sign.png`).
+  - `in_one_line` stands once and not four times (`settings/agents/remove.rs`, `settings/servers/remove.rs`, `chat/models/choice.rs`, `ui/src/accounts.rs`). An empty `SIMPLEHARNESS_PICTURES` counts as
+    none.
+- **Not here.** What 57 mends; the look of the frames (31).
+
+### 59. What the first try has found: the chat
+
+- **Goal.** A second tester has tried the chat and all that happens in it with a real runner. What was wrong is mended, each with a test that fails without it.
+- **Files.** In `crates/ui/src` `message_box.rs`, `approval.rs`, `question.rs`, `step.rs`, `chat.rs`, `menu.rs`, `presses.rs` (task 31); in `crates/app/src` `chat/` without `chat/new.rs`,
+  `side/file.rs`, `side/panes.rs`, `side/panes/`, `known/busy.rs`, what of a chat was seen in `known/remembered.rs`, the times in `sidebar/`; `scripts/dev.py`. The tests beside them.
+- **Given.** `PLAN.md`, "Window"; `Stage` and `scene` in the tests of the app; the runner to practise with, whose words are in `.claude/agents/tester.md`. The pictures of the tester are in
+  `E:/projects/simpleharness/.claude/worktrees/trial-chat/target/shots/`, named below.
+- **Done when.**
+  - Whoever presses Stop twice stops and sends nothing. Now Send takes the place of Stop at once, and the second press sends the draft (`124-two-presses.small.png`). For a second after Stop has gone
+    Send hears no press of the pointer; Enter in the box is heard as always.
+  - A chat that waited for an approval or an answer when its runner ended has the orange dot in the sidebar until somebody has looked at it, as one has that was working (`104-marks-before.png`,
+    `104-marks-after.png`). Now its dot goes and nothing tells that its work stands still.
+  - An edit that asks and whose pane was closed says what to do: in the place of its numbers stands "Show the change", which opens the pane again, the tip of the dim "Allow" says that the change has
+    to be seen first, and Ctrl+Enter opens the pane instead of doing nothing (`16-ctrl-enter-after-close.small.png`, `132-narrow-edit-esc.small.png`). No press or key that has opened the pane allows
+    as well, also not a second one right after it.
+  - A double click on "Show more" in the agent menu chooses no model (`76-double.small.png`). The same holds for every line that comes to lie under the pointer because a menu or a list has just grown:
+    `Presses` of task 31 is for that.
+  - After an agent, a model, an effort, an account, a mode, a project or a server was chosen in a menu of the message box or of the row under it, the message box has the focus, so that one can write
+    at once (`77-autopilot-new.small.png`); in a chat that asks, it goes where it was before. Esc gives it back to the button. These menus open on the line that is ticked and not on the first one.
+  - "Next" and the arrows between several questions put the focus into the next question also when they were pressed with the pointer, as Enter does (`47-questions-3.small.png`).
+  - In the approval of a server's tool a long value goes on under itself and not under the name of the tool (`54-server-asks-2.small.png`; the frame Approval Server Tool).
+  - "Allow edit_file in this chat" says what it allows in words for a person, and they are exactly true, for each of our own tools that can be offered (`13-offers.png`; `offers` in
+    `chat/approval/words.rs`). The tools of a server keep their names.
+  - The ring of the focus around the line of a step does not touch its first letter (`127-step-ring.png`).
+  - A picture in the pane of a file has the distance to the edges that a text has, and the step that opened it is marked as any other (`08-picture-name-click.small.png`).
+  - Esc makes an enlarged pane small again, and only the next one closes it, a pinned pane as well (`87-enlarged.small.png`, `87-after-esc.small.png`). A pinned file stays in the other chats of the
+    same project; a chat of another project does not show it, and has it again when one comes back.
+  - A step that is opened at the end of a chat scrolls so far that what it opened is seen, and its own line stays in view (`29-stopped-open.small.png`).
+  - A message of one's own of more than twenty lines shows its first twelve and "Show more", then "Show less"; what is copied is always the whole.
+  - The times in the sidebar go on together: a chat above never shows an older time than one below it.
+  - A tooltip only comes when the pointer was moved onto its place, and not when a pane or a step opens under it (`161-light-helper.small.png`). If that is lurq's own, it is a fault to report and
+    stays.
+  - `python scripts/dev.py run fresh` leaves the folder of the project to practise on the disk, without adding it, so that it can be added. `run again` opens a window onto the runner that is still
+    there from the last one, which `run` ends, to see what happened after "Close and keep working". Both stand in `AGENTS.md` and in `.claude/agents/tester.md`.
+- **Not here.** New chats, the row under the box for a signed-out account, where the agent menu opens, the step of an old background command (57); the settings (58).
+
+### 60. What is left of the small points
+
+- **Goal.** What the builders, reviewers and testers have noted in passing and what no other task has, so that nothing known is left when the module ends.
+- **Files.** `crates/link/i18n/en.json`; in `crates/app/src` `story/steps.rs`, `chat/refused.rs` with what sets it, `sidebar.rs` and `sidebar/`; in `crates/ui/src` `step.rs`, `pane.rs`,
+  `pane/whole.rs`, `rows.rs`, `rows/`, `sidebar.rs`, `controls.rs`, `dialog.rs`; in `crates/core/src` `agent/claude_code.rs`, `tools/path.rs`; `scripts/dev.py`; `crates/handbook/tests/all/pages.rs`;
+  the tests beside them.
+- **Given.** The sections of the tasks named below. A point that no longer holds, or that needs much more than some lines, is told in the report and not built.
+- **Done when.**
+  - "The runner, which does the work, can't be started:" stands on a line of its own and the reason below it, so that `C:` is not torn off its path (frames Runner Not Started, Runner Not Started In A
+    Chat).
+  - While there is no runner nothing goes on on the screen: the last step that ran says "Ran .. broke off" as in the frames Runner Starting Again and Runner Not Started In A Chat, and not "Running .."
+    with a ring and seconds that go on. The same holds for helpers and commands in the details and in their panes.
+  - A refusal above the message box goes when the same thing goes well: another folder is accepted, another mode, account or server is chosen. Now it stays until it is closed or something is sent
+    (56).
+  - A long command in the card of a step and in a pane can be read to its end with the keyboard: the card is a stop of Tab and the arrow keys scroll it (`ui/src/step.rs`, `ui/src/pane/whole.rs`).
+  - "Stop" in a row of a pane keeps a ground of its own while the pointer is on the row: now both have the same one.
+  - The dot between a name and what is told of it stands between the two also when the name is written from right to left (`named` in `ui/src/rows.rs`; `search` has it right since 41).
+  - No button in the sidebar lies under the scroll bar or within 4 px of it, because lurq takes a press there for the bar.
+  - The dots of a hidden value are as far apart as they are drawn: `PasswordInputPart::Mask` without the letter spacing of the text (31).
+  - A dialog may be as high as the window has room for, less the distance that it has to the edge now: at 2560 x 1440 a long form does not scroll while half of the window is empty (31).
+  - Adding a folder that the person's own folder lies in does not call it their own folder: `FolderKind` tells the two apart, and the sentence about it is true (11).
+  - `stage` can play a runner that is there and gives no answer, and a test shows what the window says then (27).
+  - Whoever counts tokens in `agent/claude_code.rs` never overflows, as in `agent/chat.rs` since 38.
+  - No test of the core waits for a fixed time and then takes for granted that something has happened: those that 55 has named (`runner/ends.rs`, `runner/projects.rs`, `tasks.rs`, `codex/calls.rs`,
+    `sign_in.rs`, `web.rs`) wait for what they want to see, or prove with a fixed time only that something did not happen.
+  - `python scripts/dev.py picture handbook` comes to its end on a busy computer: now all pages are one test that says nothing for more than two minutes and is stopped.
+  - The second press of a double click does nothing in the questions whether to delete a chat and whether to close the window: Cancel in `chats/delete.rs` and the buttons of `closing.rs` ask `Presses`
+    as all others do since 31.
+  - `AGENTS.md` names `tests/all/whole/` beside `Stage` and `scene`, in one sentence.
+- **Not here.** Faults of lurq; how often something renders (32).
+
+### 61. The words of a reply as they are written
+
+- **Goal.** What Claude Code writes appears word by word, as in its own app and as DeepSeek's words do here. A trial with the real agent has shown (24 December, 11:30): a long reply is there only when
+  it is finished, for up to half a minute there is nothing but "Claude Code is working", and after Stop nothing is left of what it had written. The practising agents write word by word, so no test has
+  seen it.
+- **Files.** `crates/core/src/agent/claude_code.rs` with `claude_code/`, `crates/core/tests/all/claude_code.rs`, a new recording in `crates/core/tests/all/recordings/`; what goes on after a stopped
+  turn, if it needs it: `crates/core/src/conversation/history.rs` and its tests; "Agents" in `PLAN.md`.
+- **Given.** `claude --include-partial-messages` with `-p --output-format stream-json` writes a line `stream_event` for each piece, and after them the whole block as before. `Step::Text` in
+  `crates/link/src/turn.rs`: pieces are joined as they are. `agent/chat.rs`, which does this for DeepSeek. The scripted model in `tests/all/support/model.rs` and in `src/bin/prove/`, against which the
+  real Claude Code runs without an account.
+- **Done when.**
+  - The words of a reply come in pieces while they are written, and the whole text that is kept and shown in the end is letter by letter the same as before: nothing twice, nothing missing, the empty
+    line between two messages, half an emoji at the edge of a piece. A test with a recording of the real program (2.1.312, against the scripted model) shows it, and one with a program that writes no
+    pieces at all.
+  - After Stop the chat keeps what was written until then, also when the window is opened anew. Whoever goes on in this chat, Claude Code itself or another agent, knows these words: a test against the
+    real program and the scripted model shows what the model is told in the next turn. Claude Code's own session may not have half a message.
+  - When a request breaks off in the middle and Claude Code asks again, the beginning does not stand there twice as if it had been said twice. If this needs a step that takes something back, it goes
+    through `link`, the kept chat, the helpers and the window, with a test for each.
+  - Pieces of what Claude Code thinks, of the arguments of a tool and of an agent below it are not shown. "Asks again", limits, refusals, how full the conversation is, and the end of a turn are told
+    as before.
+  - A reply of 3,000 words that comes in pieces of a few letters costs the runner and the window no more than one of DeepSeek does. What the runner writes and sends for it is counted before and after.
+  - A helper does the same in its pane, and what it hands back to the agent that asked is the same as before.
+  - No agent tells the person about the empty folder that it works in: the real Haiku has said "I read it from the ferry-times project, not the empty not-the-project folder". The sentence in
+    `ClaudeCode::folders` asks it to keep that to itself; for Codex the same, if its instructions name one.
+- **Not here.** Codex: `codex exec --json` gives whole messages only, and `codex app-server`, which gives pieces, is experimental and reads the person's own settings. What it would take is told in the
+  report, from its help and its schema, and nothing is built for it.
 
 ## Left out
 

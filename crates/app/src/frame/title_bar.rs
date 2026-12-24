@@ -11,7 +11,6 @@ use simpleharness_link::visible::written_out;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::Handle;
 use simpleharness_ui::title_bar::{self, Button, Press, State, Title, WindowButton, WindowButtons};
-use simpleharness_ui::words;
 
 use crate::chats::menu::{ChatMenu, ChatMenuProps};
 use crate::chats::rename::{NameField, NameFieldProps};
@@ -99,7 +98,7 @@ impl Component for TitleBar {
         let (Some(id), Some(listed)) = (chat.number.get(), chat.listed.get()) else {
           return whole.child(bar);
         };
-        let title = Title::of(words::chat_name(&listed.chat))
+        let title = Title::of(&words.chat_name(&listed.chat))
           .archived(listed.chat.put_away)
           .menu(&self.menu)
           .menu_disabled(is_away);
@@ -109,7 +108,7 @@ impl Component for TitleBar {
         };
         let field = (desk.places.renaming().get() == Some(here)).then(|| {
           let props = NameFieldProps { chat: id, at: here.at };
-          ctx.mount_keyed::<NameField>(&format!("field-{id}"), props)
+          Element::component_keyed::<NameField>(format!("field-{id}"), props)
         });
         let menu = ChatMenuProps {
           chat: id,

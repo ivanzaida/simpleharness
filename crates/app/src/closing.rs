@@ -2,14 +2,13 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::core::{Memo, Signal};
 use lurq::node::Element;
-use simpleharness_link::chat::ChatId;
+use simpleharness_link::chat::Listed;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{main, quiet};
 use simpleharness_ui::dialog::{buttons, question, refused, says};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::rows::{Entry, Mark, card, folding, row};
-use simpleharness_ui::words;
 
 use crate::desk::Desk;
 use crate::errand::Errand;
@@ -44,8 +43,7 @@ fn close(desk: &Desk) {
 
 #[derive(Clone, PartialEq)]
 struct BusyChat {
-  id: ChatId,
-  name: String,
+  chat: Listed,
   project: String,
   busy: Busy,
 }
@@ -63,8 +61,7 @@ fn busy_chats(known: &Known) -> Vec<BusyChat> {
       .project(folder)
       .map_or(folder.as_str(), |project| project.name());
     Some(BusyChat {
-      id: shown.chat.id,
-      name: words::chat_name(&shown.chat).to_owned(),
+      chat: shown.chat.clone(),
       project: written_out(project).into_owned(),
       busy: Busy::of(shown)?,
     })
@@ -75,14 +72,14 @@ fn busy_chats(known: &Known) -> Vec<BusyChat> {
 }
 
 impl BusyChat {
-  fn row(&self) -> Element {
-    let row = row(&self.name).detail(self.project.as_str()).key(self.id.to_string());
-    with_state(row, self.busy).into()
+  fn row(&self, words: &Words) -> Element {
+    let row = row(&words.chat_name(&self.chat)).detail(self.project.as_str());
+    with_state(row.key(self.chat.id.to_string()), self.busy, words).into()
   }
 }
 
-pub(crate) fn with_state(row: Entry, busy: Busy) -> Entry {
-  let says = busy.words();
+pub(crate) fn with_state(row: Entry, busy: Busy, words: &Words) -> Entry {
+  let says = busy.says(words).to_string();
   match busy {
     Busy::Waits => row.leading(Mark::Needs).trouble(says),
     Busy::Works => row.leading(Mark::Works).note(says),
@@ -122,8 +119,8 @@ impl Component for Closing {
     let (is_stopping, refusal) = (self.stopping.is_busy(), self.stopping.refused());
     let chats = self.chats.get();
     let waits = chats.first().is_some_and(|first| first.busy == Busy::Waits);
-    let rows: Vec<_> = chats.iter().map(BusyChat::row).collect();
-    let card = (!rows.is_empty()).then(|| card().child(folding(&words, "closing-more", &self.has_all, AT_FIRST, rows)));
+    let rows: Vec<_> = chats.iter().map(|chat| chat.row(&words)).collect();
+    let card = (!rows.is_empty()).then(|| card().child(folding(ctx, "closing-more", &self.has_all, AT_FIRST, rows)));
     let stop = {
       let (desk, stopping, opened) = (self.desk.clone(), self.stopping.clone(), opened.clone());
       quiet(&words.t("closing.stop"))
@@ -142,7 +139,7 @@ impl Component for Closing {
       .id("closing")
       .children(card)
       .children(waits.then(|| says(&words.t("closing.waits"))))
-      .children(refusal.map(|refusal| refused(&refusal.told.sentence)))
+      .children(refusal.map(|refusal| refused(&words.told(&refusal.told))))
       .footer(buttons([stop, keep]))
   }
 }

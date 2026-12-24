@@ -9,6 +9,7 @@ use lurq::app::{App, Tree};
 use lurq::components::{Column, Row};
 use lurq::core::Signal;
 use lurq::images::{decoded_images, wait_for_decoded_images};
+use lurq::layout::Alignment;
 use lurq::layout::quad::QuadContent;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
@@ -17,7 +18,9 @@ use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::Image;
 use simpleharness_ui::chat::{begins, byline, changes_line, to_the_end, your_message};
 use simpleharness_ui::controls::quiet;
+use simpleharness_ui::dialogs::{Dialogs, Own};
 use simpleharness_ui::i18n::{self, Words};
+use simpleharness_ui::keys::Keys;
 use simpleharness_ui::notice::{failed, refused, stopped, working};
 use simpleharness_ui::picture::{Attached, Controls, Got, OpenPicture, Picture, Whose};
 use simpleharness_ui::plan::{self, Fold, PlanState, PlanStep, fold};
@@ -99,10 +102,16 @@ fn parts_are_as_large_as_drawn() {
     let to_the_end = to_the_end(&words).id("to-the-end").on_click(|_| {}).mount(ctx);
     Column::new()
       .spacing(Space::Xs)
-      .child(named("short", your_message("Run the tests and review the change.")))
+      .child(named(
+        "short",
+        your_message(ctx, "Run the tests and review the change."),
+      ))
       .child(named(
         "long",
-        your_message("The timetable import loses the last row of some CSV files. Find out why, fix it and add tests."),
+        your_message(
+          ctx,
+          "The timetable import loses the last row of some CSV files. Find out why, fix it and add tests.",
+        ),
       ))
       .child(row("byline", byline("Codex", "GPT-6.3-Astra")))
       .child(row(
@@ -224,8 +233,8 @@ fn parts_a_new_chat_begins_with_a_name_of_any_length() {
 #[test]
 fn parts_your_message_stands_at_the_right_and_breaks_a_long_word() {
   let word = "a".repeat(400);
-  let mut screen = Screen::of((800, 600), move |_| {
-    let bubble = |id: &str, text: &str| Column::new().width(800.0).id(id).child(your_message(text));
+  let mut screen = Screen::of((800, 600), move |ctx| {
+    let bubble = |id: &str, text: &str| Column::new().width(800.0).id(id).child(your_message(ctx, text));
     Column::new()
       .child(bubble("short", "Run the tests."))
       .child(bubble("long", &word))
@@ -446,6 +455,41 @@ fn parts_long_words_are_cut_and_whole_under_the_pointer() {
 }
 
 #[test]
+fn parts_a_long_command_is_read_to_its_end_with_the_keys_alone() {
+  let pressed = Pressed::default();
+  let on_press = pressed.adds("line");
+  let command = "cargo test --test csv_rows\n".repeat(250);
+  let mut screen = Screen::of((600, 700), move |_| {
+    let ran = |id: &str| step(id, DONE, "Ran").about([code(&command)]);
+    let opens = ran("opens").opens(Opens::Below { is_open: false }, on_press.clone());
+    Column::new().spacing(300.0).child(opens).child(ran("still")).into()
+  });
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("opens"));
+  for word in ["opens-0", "still-0"] {
+    screen.key("Tab");
+    screen.wait(REST);
+    assert_eq!(screen.focus().as_deref(), Some(word));
+    let (card, says) = (format!("whole-{word}"), format!("whole-{word}-says"));
+    let (room, text) = (screen.bounds(&card), screen.bounds(&says));
+    assert!(text.height > 4.0 * room.height, "{text:?} in {room:?}");
+    screen.key("Tab");
+    assert_eq!(screen.focus().as_deref(), Some(&*card));
+    screen.key("End");
+    screen.wait(REST);
+    let end = screen.bounds(&says);
+    assert!(
+      (end.y + end.height - room.y - room.height).abs() < 0.5,
+      "{end:?} in {room:?}"
+    );
+  }
+  screen.key("Tab");
+  screen.wait(REST);
+  assert!(!screen.is_there("whole-still-0"));
+  assert_eq!(pressed.take(), [""; 0]);
+}
+
+#[test]
 fn parts_a_press_on_what_is_shown_whole_does_not_open_its_line() {
   let pressed = Pressed::default();
   let on_press = pressed.adds("line");
@@ -497,6 +541,35 @@ fn parts_a_step_that_is_the_same_is_not_rendered_again() {
   let renders = screen.renders(|_| first.set(1));
   assert_eq!(says(&screen, "one"), "Ran cargo test 1");
   assert_eq!(renders.get("StepLine"), Some(&1), "{renders:?}");
+}
+
+#[test]
+fn parts_a_long_name_gives_way_before_the_reason_does() {
+  let name = "Zeitplan-Übertragung ".repeat(10);
+  let why = "The Claude Code account Personal is at its limit until 16:00.";
+  let mut screen = Screen::of((708, 400), move |_| {
+    let card = |id: &str, width: f32, helps: &[&str]| {
+      let helps = helps.iter().enumerate();
+      let helps = helps.map(|(at, help)| quiet(help).tooltip_when_cut(true).id(format!("{id}-{at}")));
+      let card = failed(why, helps);
+      Column::new().id(id).width(width).child(card)
+    };
+    let long = format!("Try again with {name}");
+    Column::new()
+      .align_items(Alignment::Start)
+      .child(card("wide", 708.0, &[&long]))
+      .child(card("narrow", 388.0, &[&long]))
+      .child(card("short", 388.0, &["Replace key", "Try again"]))
+      .child(card("free", 708.0, &["Replace key", "Try again"]))
+      .into()
+  });
+  assert_eq!(screen.bounds("narrow-0").width, 120.0);
+  for at in ["0", "1"] {
+    let [short, free] = ["short", "free"].map(|id| screen.bounds(&format!("{id}-{at}")).width);
+    assert_eq!(short, free, "nothing of it is cut");
+  }
+  let high = ["wide", "narrow", "short"].map(|id| screen.bounds(id).height);
+  assert_eq!(high, [44.0, 64.0, 84.0], "in one line, in two and in three");
 }
 
 #[test]
@@ -1347,7 +1420,8 @@ struct Alone;
 impl Component for Alone {
   type Props = Picture;
 
-  fn create(_: &mut Ctx) -> Self {
+  fn create(ctx: &mut Ctx) -> Self {
+    ctx.provide(Keys::new(Dialogs::<Own>::default(), Signal::new(true)));
     Self
   }
 

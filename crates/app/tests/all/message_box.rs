@@ -22,8 +22,8 @@ use tokio::sync::oneshot;
 
 use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{
-  self, CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, Far, OLLAMA, OPENROUTER, PARSER, PHOTO_SORTER, ROUTES, codex, csv,
-  now,
+  self, CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, Far, NOTES_SITE, OLLAMA, OPENROUTER, PARSER, PHOTO_SORTER, ROUTES,
+  codex, csv, now,
 };
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
@@ -36,9 +36,9 @@ const TAKE_BACK: &str = "message-take-back";
 const NOTE: &str = "message-note";
 const CHANGES: &str = "changes-line";
 
-const LOST: &str =
+pub const LOST: &str =
   "The page still ends at 17:20, but the printed timetable has a ferry at 19:05. Where does it get lost?";
-const GONE: &str = "The folder of this project is no longer there: `E:\\code\\ferry-times`. Put it back, or go on in a chat of another project.";
+pub const GONE: &str = "The folder of this project is no longer there: `E:\\code\\ferry-times`. Put it back, or go on in a chat of another project.";
 
 fn opened(stage: &Stage, chat: ChatId) -> Screen<'_> {
   let mut screen = Screen::on(stage);
@@ -82,7 +82,7 @@ fn hint(screen: &mut Screen<'_>) -> String {
   screen.text(TEXT).trim().to_owned()
 }
 
-fn drawn(name: &str) -> PathBuf {
+pub fn drawn(name: &str) -> PathBuf {
   let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../designs/pictures");
   folder.join(name)
 }
@@ -97,7 +97,7 @@ fn attached(name: &str, media_type: &str, bytes: Vec<u8>) -> Attached {
   }
 }
 
-fn both() -> [Attached; 2] {
+pub fn both() -> [Attached; 2] {
   let read = |name| fs::read(drawn(name)).unwrap();
   [
     attached("timetable.png", "image/png", read("timetable-page-after.png")),
@@ -105,7 +105,7 @@ fn both() -> [Attached; 2] {
   ]
 }
 
-fn has(chat: &OpenChat, text: &str, pictures: impl IntoIterator<Item = Attached>) {
+pub fn has(chat: &OpenChat, text: &str, pictures: impl IntoIterator<Item = Attached>) {
   chat.draft.text.set(text.to_owned());
   chat.draft.pictures.set(pictures.into_iter().collect());
 }
@@ -201,7 +201,6 @@ fn message_box_gives_the_message_back_while_its_pictures_are_prepared() {
   screen.key("Enter");
   screen.awaits("Preparing 2 pictures");
   screen.settle();
-  screen.picture("pictures-being-prepared");
 
   screen.click(TAKE_BACK);
   held.go();
@@ -229,7 +228,6 @@ fn message_box_says_why_a_message_was_refused_and_sends_it_once_more() {
              another project.";
   screen.awaits(why);
   screen.settle();
-  screen.picture("refused-in-a-chat");
   let (notice, message) = (screen.bounds("refused-close"), screen.bounds("message"));
   assert!(notice.y + notice.height < message.y);
 
@@ -411,7 +409,7 @@ fn message_box_names_what_it_leaves_out_until_that_is_closed() {
   assert!(!screen.shows("\u{202e}"), "it would turn the name around");
   assert_eq!(screen.sticks_out_of("page"), [] as [&str; 0]);
 
-  shown(&screen).refused.set(Some(refusal("The disk is full.")));
+  shown(&screen).refused.set(Some(refusal("The disk is full.").into()));
   screen.awaits("The disk is full.");
   screen.click("left-out-close");
   screen.settle();
@@ -428,7 +426,6 @@ fn message_box_opens_a_picture_and_takes_one_away() {
   let chat = shown(&screen);
   has(&chat, LOST, both());
   screen.settle();
-  screen.picture("pictures-attached");
   let ids = pictures(&screen);
   screen.hover(&ids[1]);
   screen.wait(Duration::from_secs(1));
@@ -480,7 +477,6 @@ fn message_box_marks_the_picture_that_was_refused() {
   let why = "Picture 2 of 2 cannot be sent: it is broken, or neither PNG, JPEG, GIF nor WebP.";
   screen.awaits(why);
   screen.settle();
-  screen.picture("picture-refused");
   let is_orange = |screen: &mut Screen<'_>, id: &str| edge(screen, id) == orange;
   assert!(!is_orange(&mut screen, &ids[0]) && is_orange(&mut screen, &ids[1]));
   screen.click("refused-close");
@@ -615,6 +611,93 @@ fn message_box_sends_to_the_project_in_which_enter_was_pressed() {
   });
   assert_eq!(begun, [FERRY_TIMES]);
   assert_eq!(said(&stage)[0].1.images.len(), 1);
+}
+
+fn opens_another_page_while_it_waits<'s>(stage: &'s Stage, read: Read, to: Place) -> (Screen<'s>, oneshot::Sender<()>) {
+  let mut screen = new_chat(stage);
+  let project = Some(FERRY_TIMES.to_owned());
+  screen.desk.places.go(Place::NewChat { project });
+  screen.settle();
+  let reads = reads_slowly(&screen, 1, read);
+  screen.write("Read the winter timetable");
+  screen.key("Enter");
+  screen.awaits_id(TAKE_BACK);
+  screen.desk.places.go(to);
+  screen.settle();
+  (screen, reads)
+}
+
+fn page(screen: &Screen<'_>) -> Place {
+  screen.desk.places.now().get_untracked()
+}
+
+#[test]
+fn message_box_leads_back_to_the_chat_whose_message_waited() {
+  let stage = Stage::drawn();
+  let read = Read {
+    pictures: vec![scene::attached()],
+    others: Vec::new(),
+  };
+  let (mut screen, reads) = opens_another_page_while_it_waits(&stage, read, Place::Chat(CSV));
+  drop(reads);
+  screen.until("it is sent", |_| !said(&stage).is_empty());
+  screen.settle();
+  assert_eq!(page(&screen), Place::Chat(CSV));
+  screen.desk.places.back();
+  assert_eq!(page(&screen), Place::Chat(said(&stage)[0].0));
+  screen.awaits("Read the winter timetable");
+}
+
+#[test]
+fn message_box_leaves_the_page_its_project_when_the_message_that_waited_is_not_sent() {
+  let of = |project: &str| Place::NewChat {
+    project: Some(project.to_owned()),
+  };
+  for is_taken_back in [true, false] {
+    let stage = Stage::drawn();
+    let read = Read {
+      pictures: Vec::new(),
+      others: vec!["map.png".to_owned()],
+    };
+    let (mut screen, reads) = opens_another_page_while_it_waits(&stage, read, of(PHOTO_SORTER));
+    match is_taken_back {
+      true => screen.click(TAKE_BACK),
+      false => {
+        // Then nothing is left of the message.
+        shown(&screen).draft.text.set(String::new());
+        drop(reads);
+      }
+    }
+    screen.awaits_id(SEND);
+    screen.awaits("What should we work on in photo-sorter?");
+    assert_eq!(shown(&screen).project.get_untracked().as_deref(), Some(PHOTO_SORTER));
+    screen.click("under-box-project");
+    screen.awaits_id("project-menu");
+    screen.click(&format!("choose-project-{NOTES_SITE}"));
+    screen.awaits("What should we work on in notes-site?");
+    assert_eq!(page(&screen), of(NOTES_SITE));
+  }
+}
+
+#[test]
+fn message_box_keeps_a_picture_that_is_read_while_ten_other_chats_are_opened() {
+  let stage = Stage::drawn();
+  for number in 0..11 {
+    let chat = Conversation::new(100 + number, FERRY_TIMES, "Another", now());
+    stage.change(|world| world.chats.push(chat));
+  }
+  let mut screen = opened(&stage, CSV);
+  let read = Read {
+    pictures: vec![scene::attached()],
+    others: Vec::new(),
+  };
+  let reads = reads_slowly(&screen, 1, read);
+  for number in 0..11 {
+    screen.open(100 + number);
+  }
+  drop(reads);
+  screen.open(CSV);
+  screen.until("the picture is there", |screen| pictures(screen).len() == 1);
 }
 
 fn is_open(ask: &Ask) -> bool {
@@ -802,7 +885,6 @@ fn message_box_has_the_line_of_the_changes_while_nothing_else_shows_them() {
   side.open(file);
   screen.settle();
   assert!(screen.is_there(CHANGES), "a pane has their place");
-  screen.picture("file-open");
 
   screen.click(CHANGES);
   screen.settle();
@@ -821,7 +903,6 @@ fn message_box_of_a_new_chat_stands_in_the_middle() {
   assert_eq!(middle(message.x, message.width), middle(page.x, page.width));
   assert!(screen.shows("What should we work on in ferry-times?"));
   assert!(!screen.is_there(CHANGES));
-  screen.picture("new-chat");
 
   stage.reach(Reach::Waits);
   stage.crash();
@@ -850,12 +931,59 @@ fn message_box_of_a_new_chat_gives_way_in_the_least_window() {
   let mut screen = new_chat(&stage);
   let many = (0..30).map(|_| scene::attached());
   has(&shown(&screen), &"One more line\n".repeat(30), many);
-  shown(&screen).refused.set(Some(refusal(GONE)));
+  shown(&screen).refused.set(Some(refusal(GONE).into()));
   screen.resize(720, 480);
   screen.settle();
   let (page, send) = (screen.bounds("page"), screen.bounds(SEND));
   assert!(send.y + send.height < page.y + page.height, "{send:?} in {page:?}");
   assert!(screen.bounds("refused-close").y > page.y);
+}
+
+#[test]
+fn message_box_gives_way_in_a_low_window() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  let many = (0..30).map(|_| scene::attached());
+  has(&shown(&screen), &"One more line\n".repeat(30), many);
+  shown(&screen).refused.set(Some(refusal(GONE).into()));
+  for (wide, high) in [(720, 480), (720, 560)] {
+    screen.resize(wide, high);
+    screen.settle();
+    let (page, send) = (screen.bounds("page"), screen.bounds(SEND));
+    assert!(send.y + send.height < page.y + page.height, "{send:?} in {page:?}");
+    assert!(screen.is_there(CHANGES) && screen.bounds("refused-close").y > page.y);
+    screen.picture(&format!("message-box-low-{high}"));
+  }
+}
+
+#[test]
+fn message_box_has_a_gap_above_it_only_with_something_there() {
+  const GAP: f32 = 8.0;
+  const NOTICE: f32 = 44.0;
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  let above = |screen: &mut Screen<'_>| {
+    let (lines, message) = (screen.bounds("lines"), screen.bounds("message"));
+    message.y - lines.y - lines.height
+  };
+  assert_eq!(above(&mut screen), 0.0);
+  let refused = shown(&screen).refused.clone();
+  refused.set(Some(refusal("The disk is full.").into()));
+  screen.settle();
+  assert_eq!(above(&mut screen), NOTICE + GAP);
+  let close = screen.bounds("refused-close");
+  assert_eq!(screen.bounds("message").y - close.y - close.height, GAP + 8.0);
+  stage.reach(Reach::Waits);
+  stage.crash();
+  screen.until("the runner has gone", |screen| !screen.desk.known.is_there());
+  screen.wait(Duration::from_secs(1));
+  assert!(screen.shows("Starting it again"));
+  assert_eq!(above(&mut screen), 2.0 * (NOTICE + GAP));
+  refused.set(None);
+  stage.reach(Reach::Works);
+  screen.until("the runner is there", |screen| screen.desk.known.is_there());
+  screen.settle();
+  assert_eq!(above(&mut screen), 0.0);
 }
 
 #[test]

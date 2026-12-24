@@ -48,6 +48,10 @@ impl Named {
 impl StartWith {
   pub fn new(ctx: &mut Ctx, desk: &Desk, project: Option<String>) -> Self {
     let menu = Handle::new(ctx);
+    let what = match &project {
+      Some(project) => format!("start-with-of-{project}"),
+      None => "start-with".to_owned(),
+    };
     let begins = {
       let (known, project) = (desk.known.clone(), project.clone());
       ctx.memo(move || {
@@ -71,7 +75,7 @@ impl StartWith {
       desk: desk.clone(),
       project,
       begins,
-      choice: Choice::new(desk),
+      choice: Choice::of(desk, what),
       _closes: closes_without_a_runner(desk, &menu),
       menu,
     }
@@ -85,10 +89,10 @@ impl StartWith {
     let begins = self.begins.get();
     let title = words.t("general.start_with");
     if begins.accounts.is_empty() {
-      let places = self.desk.places.clone();
+      let (places, presses) = (self.desk.places.clone(), self.desk.keys.presses());
       let add = quiet(&words.t("common.add_account"))
         .id("add-account")
-        .on_click(move |_| places.go(Place::Settings(Page::Agents)));
+        .on_click(presses.once("add-account", move || places.go(Place::Settings(Page::Agents))));
       return setting(&title, &words.t("general.no_account"), add);
     }
     let general = begins.general.as_deref();

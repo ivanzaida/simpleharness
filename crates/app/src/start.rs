@@ -25,8 +25,9 @@ const SIZE: (u32, u32) = (1536, 900);
 const LEAST: (u32, u32) = (720, 480);
 
 pub const TEXTS: Texts = texts!(
-  "en": "accounts", "agent_menu", "agents", "approvals", "closing", "details", "ends", "frame", "general", "helpers",
-  "message_box", "panes", "questions", "search", "server_form", "servers", "sidebar", "transcript", "under_box",
+  "en": "accounts", "agent_menu", "agents", "approvals", "busy", "closing", "details", "ends", "frame", "general",
+  "helpers", "message_box", "outside", "panes", "pictures", "questions", "search", "server_form", "servers", "sidebar",
+  "steps", "transcript", "under_box",
 );
 
 const PATIENCE: Duration = Duration::from_secs(1);
@@ -136,6 +137,7 @@ mod driven {
   use lurq::core::Effect;
   use lurq::files::DroppedFile;
   use lurq::mcp::{FileDialogBroker, McpConfig, McpHandle, Scope};
+  use simpleharness_ui::i18n::Words;
   use url::Url;
 
   use crate::desk::Desk;
@@ -189,8 +191,8 @@ mod driven {
       System.folder(title, window)
     }
 
-    fn pictures(&self, window: &WindowHandle) -> BoxFuture<'static, Vec<DroppedFile>> {
-      System.pictures(window)
+    fn pictures(&self, words: &Words, window: &WindowHandle) -> BoxFuture<'static, Vec<DroppedFile>> {
+      System.pictures(words, window)
     }
 
     fn is_on_a_screen(&self, place: &WindowPlace) -> bool {

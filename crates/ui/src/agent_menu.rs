@@ -15,15 +15,14 @@ use lurq::node::{CursorIcon, Element};
 use lurq::ui::{Button, ButtonSize, ButtonVariant, MenuItem, MenuItemPart, MenuItemState, MenuKeys, Recipe, Selector};
 use simpleharness_link::visible::written_out;
 
-use crate::accounts::in_one_line;
 use crate::controls::{edge, edge_in_focus, focus, menu_button, spinner};
 use crate::i18n::{Part, Words};
 use crate::menu::{CHOICE, Handle, Line, Menu, TYPED, item, menu};
 use crate::rows::cut;
-use crate::signals::set;
+use crate::signals::{Watching, set};
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
 use crate::under_box::Opens;
-use crate::words::agent_symbol;
+use crate::words::{agent_symbol, in_one_line};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const RING: f32 = 14.0;
@@ -218,6 +217,7 @@ fn in_place_of_the_models(
 
 struct Why {
   scrolls: Signal<bool>,
+  _watching: Watching,
   room: ElementRef,
   says: ElementRef,
   scrolled: ScrollState,
@@ -228,12 +228,14 @@ impl Component for Why {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (scrolls, room, says) = (ctx.signal(false), ElementRef::new(), ElementRef::new());
-    for part in [&room, &says] {
+    let watching = Watching::default();
+    watching.watches_only([&room, &says], {
       let (scrolls, room, says) = (scrolls.clone(), room.clone(), says.clone());
-      part.observe_rect_before_paint(move |_| set(&scrolls, says.height() > room.height() + 0.5));
-    }
+      move || set(&scrolls, says.height() > room.height() + 0.5)
+    });
     Self {
       scrolls,
+      _watching: watching,
       room,
       says,
       scrolled: ScrollState::new(),
@@ -293,6 +295,7 @@ impl Component for Why {
 #[derive(Clone)]
 pub struct Typing {
   id: Arc<str>,
+  menu: Handle,
   is_on: Signal<bool>,
   text: Signal<String>,
   field: TextInputController,
@@ -305,6 +308,7 @@ impl Typing {
   pub fn new(id: &str, menu: &Handle) -> Self {
     Self {
       id: id.into(),
+      menu: menu.clone(),
       is_on: menu.is_typed_in.clone(),
       text: Signal::new(String::new()),
       field: TextInputController::new(),
@@ -325,11 +329,18 @@ impl Typing {
   }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AfterEnter {
+  MenuCloses,
+  MenuStays,
+}
+
 /// `effort` is `None` for the default of the model, and so is what `save` gets once the field was emptied.
 pub fn typed_effort(
   ctx: &mut Ctx,
   typing: &Typing,
   effort: Option<&str>,
+  after_enter: AfterEnter,
   save: impl Fn(Option<String>) + Send + Sync + 'static,
 ) -> MenuItem {
   let words = Words::of(ctx);
@@ -369,7 +380,7 @@ pub fn typed_effort(
           event.prevent_default();
         }
       })
-      .child(field(ctx, typing, moves, effort, save));
+      .child(field(ctx, typing, moves, effort, after_enter, save));
     return line.rules(&while_typing()).content(content);
   }
   let typing = typing.clone();
@@ -399,10 +410,11 @@ fn field(
   typing: &Typing,
   moves: FocusHandle,
   effort: String,
+  after_enter: AfterEnter,
   save: impl Fn(Option<String>) + Send + Sync + 'static,
 ) -> TextInput {
   let on_key = {
-    let (id, effort) = (typing.id.clone(), effort.clone());
+    let (id, menu, effort) = (typing.id.clone(), typing.menu.clone(), effort.clone());
     let (is_on, text) = (typing.is_on.clone(), typing.text.clone());
     move |event: KeyboardEvent| {
       // One that is held comes here again, with its default prevented.
@@ -412,6 +424,7 @@ fn field(
       let is_plain = !(event.ctrl || event.alt || event.meta);
       match event.key.as_str() {
         "Escape" => set(&text, effort.clone()),
+        "Enter" if is_plain && after_enter == AfterEnter::MenuCloses => menu.close(),
         "Enter" if is_plain => {}
         _ => return,
       }

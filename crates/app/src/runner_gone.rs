@@ -8,6 +8,7 @@ use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
+use simpleharness_link::told::Told;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::notice::{failed, working};
@@ -23,13 +24,13 @@ const WIDEST: f32 = 680.0;
 enum Stands {
   Well,
   Starts,
-  Failed { why: String, is_tried_again: bool },
+  Failed { why: Told, is_tried_again: bool },
 }
 
 fn stands(ctx: &mut Ctx, desk: &Desk) -> Memo<Stands> {
   let connection = desk.known.connection().clone();
   // For the first second a new try is only `Starting`. The reason stays meanwhile, or it would flicker with every press.
-  let failure = Mutex::new(None::<String>);
+  let failure = Mutex::new(None::<Told>);
   ctx.memo(move || {
     let mut failure = failure.lock().unwrap_or_else(PoisonError::into_inner);
     let (stands, why) = match (connection.get(), failure.take()) {
@@ -43,9 +44,9 @@ fn stands(ctx: &mut Ctx, desk: &Desk) -> Memo<Stands> {
   })
 }
 
-fn failed_for(why: &str, is_tried_again: bool) -> Stands {
+fn failed_for(why: &Told, is_tried_again: bool) -> Stands {
   Stands::Failed {
-    why: why.to_owned(),
+    why: why.clone(),
     is_tried_again,
   }
 }
@@ -108,14 +109,14 @@ impl Component for RunnerPage {
       .align_items(Alignment::Center)
       .justify(Justify::Center)
       .padding_horizontal(Space::Section)
-      .padding_bottom(Space::Section)
+      .padding_bottom(Space::Section.px() + Space::Sm.px())
       .child(middle)
   }
 }
 
 #[derive(Clone, PartialEq)]
 struct FailedProps {
-  why: String,
+  why: Told,
   is_tried_again: bool,
 }
 
@@ -136,13 +137,13 @@ impl Component for Failed {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let FailedProps { why, is_tried_again } = ctx.props::<FailedProps>().clone();
-    let desk = self.desk.clone();
-    let again = quiet(&Words::of(ctx).t("common.try_again"))
+    let (desk, words) = (self.desk.clone(), Words::of(ctx));
+    let again = quiet(&words.t("common.try_again"))
       .id("runner-try-again")
       .ref_element(self.button.clone())
       .loading(is_tried_again)
       .on_click(move |_| desk.known.try_again());
-    failed(&why, [again])
+    failed(&words.told(&why), [again])
   }
 
   fn on_unmounted(&self) {

@@ -10,7 +10,6 @@ use simpleharness_ui::dialog;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::page::{heading, note, section, setting, settings};
-use simpleharness_ui::rows::card;
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::words::mode_symbol;
 
@@ -70,6 +69,7 @@ impl Component for NewChats {
 }
 
 struct Modes {
+  desk: Desk,
   kept: Memo<Mode>,
   choice: Choice<Mode>,
 }
@@ -82,7 +82,8 @@ impl Component for Modes {
     let settings = desk.known.settings().clone();
     Self {
       kept: ctx.memo(move || settings.with(|settings| settings.general.mode)),
-      choice: Choice::new(&desk),
+      choice: Choice::of(&desk, "mode"),
+      desk,
     }
   }
 
@@ -91,8 +92,12 @@ impl Component for Modes {
     let chosen = self.choice.or(self.kept.get());
     let title = words.t("general.mode_for_new_chats");
     let modes = MODES.map(|this| {
-      let choice = self.choice.clone();
-      let chooses = move || choice.choose(this, Change::Mode(this), move |settings| settings.general.mode == this);
+      let (keys, choice) = (self.desk.keys.clone(), self.choice.clone());
+      let chooses = move || {
+        if keys.presses().hears(id_of(this)) {
+          choice.choose(this, Change::Mode(this), move |settings| settings.general.mode == this);
+        }
+      };
       dialog::choice(
         id_of(this),
         mode_symbol(this),
@@ -102,11 +107,7 @@ impl Component for Modes {
         chooses,
       )
     });
-    let modes = card()
-      .describe("a11y_role", "radiogroup")
-      .describe("a11y_name", &*title)
-      .with_children(modes);
-    section(&title, None, modes)
+    section(&title, None, dialog::choices(&title, modes))
       .with_children(self.choice.refused(&words))
       .child(note(&words.t("general.workspace")))
   }
@@ -127,7 +128,7 @@ impl Component for Look {
     let (settings, menu) = (desk.known.settings().clone(), Handle::new(ctx));
     Self {
       kept: ctx.memo(move || settings.with(|settings| settings.general.theme)),
-      choice: Choice::new(&desk),
+      choice: Choice::of(&desk, "theme"),
       _closes: closes_without_a_runner(&desk, &menu),
       menu,
     }

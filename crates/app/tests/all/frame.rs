@@ -12,6 +12,7 @@ use simpleharness::frame::{dimmed, size};
 use simpleharness::known::{Connection, WindowPlace};
 use simpleharness::place::{Dialog, NamedAt, Page, Pane, Place, Renaming, Side};
 use simpleharness_link::chat::Now;
+use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::{Project, Theme};
 use simpleharness_ui::controls::quiet;
 
@@ -162,6 +163,31 @@ fn frame_opens_the_menu_and_the_field_at_the_name() {
   renaming.set(None);
   screen.settle();
   assert!(screen.is_there("title-bar-name"));
+}
+
+#[test]
+fn frame_goes_on_saying_why_a_name_is_refused_when_the_focus_leaves() {
+  const FULL: &str = "The chat cannot be saved: database or disk is full.";
+  let stage = Stage::drawn();
+  stage.refuses(|ask| matches!(ask, Ask::Rename { .. }), FULL);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let renaming = screen.desk.places.renaming().clone();
+  for at in [NamedAt::TitleBar, NamedAt::Sidebar] {
+    renaming.set(Some(Renaming { chat: CSV, at }));
+    screen.settle();
+    screen.write("Rows");
+    screen.key("Enter");
+    screen.until("it is refused", |screen| screen.shows(FULL));
+    for elsewhere in ["message-text", "title-bar-details", "title-bar-details"] {
+      screen.click(elsewhere);
+      screen.settle();
+      assert!(screen.shows(FULL), "{at:?} after {elsewhere}");
+      assert_eq!(screen.value("chat-name"), "Rows");
+    }
+    renaming.set(None);
+    screen.settle();
+  }
 }
 
 #[test]
@@ -1182,48 +1208,18 @@ fn frame_renders_no_more_than_what_changed() {
 fn frame_is_drawn_as_in_the_design() {
   let stage = Stage::drawn();
   let mut screen = Screen::on(&stage);
-  screen.picture("new-chat");
   assert_eq!(at(&mut screen, "page"), Some((268.0, 1528.0)));
 
   screen.open(CSV);
   screen.settle();
-  screen.picture("details");
   assert_eq!(at(&mut screen, "place-of-details"), Some((1228.0, 1528.0)));
-
-  screen.desk.places.renaming().set(Some(Renaming {
-    chat: CSV,
-    at: NamedAt::TitleBar,
-  }));
-  screen.settle();
-  screen.picture("chat-renaming");
-  screen.desk.places.renaming().set(None);
 
   screen.click("title-bar-changes");
   screen.settle();
-  screen.picture("changes-open");
   assert_eq!(at(&mut screen, "place-of-panes"), Some((1008.0, 1528.0)));
   screen.resize(NARROW.0, NARROW.1);
   screen.settle();
-  screen.picture("changes-open-narrow");
   assert_eq!(at(&mut screen, "place-of-panes"), Some((692.0, 1172.0)));
-  screen.resize(SIZE.0, SIZE.1);
-  screen.click("title-bar-changes");
-
-  screen.desk.places.go(Place::Settings(Page::General));
-  screen.settle();
-  screen.picture("settings-general");
-
-  screen.open(CSV);
-  screen.leave();
-  loses_the_runner(&mut screen);
-  screen.picture("runner-starting-again");
-
-  let stage = Stage::drawn();
-  let mut screen = Screen::on(&stage);
-  screen.open(CSV);
-  screen.click("title-bar-name");
-  screen.settle();
-  screen.picture("chat-menu");
 }
 
 #[test]
@@ -1233,14 +1229,12 @@ fn frame_is_drawn_with_an_archived_chat_and_with_a_question() {
   let mut screen = Screen::on(&stage);
   screen.open(HEIC);
   screen.settle();
-  screen.picture("archived-chats");
   assert!(screen.shows("archived"));
 
   let stage = Stage::with(scene::world_with(scene::csv_edit_asked()));
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.settle();
-  screen.picture("approval-edit");
   assert_eq!(at(&mut screen, "place-of-panes"), Some((1008.0, 1528.0)));
 }
 
@@ -1249,7 +1243,6 @@ fn frame_is_drawn_without_projects_and_without_a_runner() {
   let stage = Stage::new();
   let mut screen = Screen::on(&stage);
   screen.settle();
-  screen.picture("first-start");
   assert_eq!(at(&mut screen, "page"), Some((268.0, 1528.0)));
 
   let stage = Stage::drawn();
@@ -1257,6 +1250,5 @@ fn frame_is_drawn_without_projects_and_without_a_runner() {
   let mut screen = Screen::on(&stage);
   screen.until("the runner is not there", |screen| screen.desk.known.is_away());
   screen.settle();
-  screen.picture("runner-not-started");
   assert_eq!(at(&mut screen, "page"), Some((268.0, 1528.0)));
 }

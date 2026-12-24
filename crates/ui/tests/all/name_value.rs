@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use lurq::components::Column;
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use simpleharness_ui::controls::CODE;
 use simpleharness_ui::name_value::{NameAndValue, Pair, Pairs, Press, Secret, Value, line, more};
 use simpleharness_ui::theme::Shade;
@@ -40,6 +40,8 @@ impl Shown {
       wrong_value: None,
       is_busy: false,
       takes_focus: false,
+      times_led_to_value: 0,
+      removes: ElementRef::new(),
       on_press: Arc::new(|_| {}),
     });
     let on_press: Arc<dyn Fn(Press) + Send + Sync> = {
@@ -391,6 +393,34 @@ fn name_value_that_was_just_added_takes_the_focus() {
 }
 
 #[test]
+fn name_value_leads_to_what_changes_the_value() {
+  for (value, id) in [
+    (Value::Open, "value-header"),
+    (Value::Locked, "value-header"),
+    (Value::Saved, "replace-header"),
+  ] {
+    let mut shown = Shown::of(value, "X-Team", "timetables");
+    shown.pair.update(|pair| pair.is_busy = true);
+    shown.screen.settle();
+    shown
+      .pair
+      .update(|pair| (pair.is_busy, pair.times_led_to_value) = (false, 1));
+    shown.screen.settle();
+    assert_eq!(shown.screen.focus().as_deref(), Some(id), "{value:?}");
+    shown.screen.key("Shift+Tab");
+    shown
+      .pair
+      .update(|pair| pair.wrong_value = Some("It is refused.".to_owned()));
+    shown.screen.settle();
+    assert_eq!(shown.screen.focus().as_deref(), Some("name-header"), "only once");
+    shown.pair.update(|pair| pair.id = "made-anew".into());
+    shown.screen.settle();
+    let again = id.replace("header", "made-anew");
+    assert_ne!(shown.screen.focus(), Some(again), "it was led to before");
+  }
+}
+
+#[test]
 fn name_value_does_not_render_while_one_types() {
   let mut shown = Shown::of(Value::Open, "X-Team", "");
   shown.screen.click("value-header");
@@ -498,6 +528,7 @@ fn name_value_stands_in_a_list_that_can_grow() {
         note: "The lock keeps a value.".into(),
         pairs: vec![shown.get().into()],
         is_busy: is_busy.get(),
+        adds: ElementRef::new(),
         on_add: Arc::new(move || {
           adds.fetch_add(1, Ordering::Relaxed);
         }),

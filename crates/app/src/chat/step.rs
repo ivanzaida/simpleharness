@@ -10,9 +10,10 @@ use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::code::{File, Stands};
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::picture::Whose;
 use simpleharness_ui::sent::sent;
-use simpleharness_ui::step::{self as drawn, State, step};
+use simpleharness_ui::step::{self as drawn, State, Word, step};
 use simpleharness_ui::theme::Space;
 
 use self::helper::{HelperIsAt, HelperIsAtProps};
@@ -22,7 +23,7 @@ use crate::chat::transcript::reading::Reading;
 use crate::desk::Desk;
 use crate::known::{Fold, OpenChat};
 use crate::place::Pane;
-use crate::story::{Line, Opens, Says, Step, Word};
+use crate::story::{Line, Opens, Says, Step};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -82,10 +83,10 @@ impl Component for StepLine {
     };
     let on_link = {
       let (desk, line) = (desk.clone(), line.clone());
-      Arc::new(move |at: usize| {
+      Arc::new(move |_| {
         let line = now(&line);
         if let Says::Step(step) = &line.says
-          && let Some(Word::Link { opens, .. }) = step.about.get(at)
+          && let Some(opens) = step.did.link()
         {
           desk.side.open(opens.clone());
         }
@@ -118,13 +119,16 @@ impl Component for StepLine {
       },
       _ => drawn::Opens::Below { is_open },
     };
-    let mut shown = step(&*id, said.state, &said.did)
-      .about(words(said))
+    let words = Words::of(ctx);
+    let (did, about) = said.did.says(&words);
+    let named = name(&about);
+    let mut shown = step(&*id, said.state, &did)
+      .about(about)
       .lines(said.lines)
-      .result(said.result.clone())
+      .result(said.result(&words))
       .opens(opens, self.on_press.clone())
       .on_link(self.on_link.clone());
-    if is_open && let Some(below) = below(ctx, &chat, &line, said, &id) {
+    if is_open && let Some(below) = below(ctx, &chat, &line, said, (&id, &named)) {
       shown = shown.below(below);
     }
     let helper = match (&said.opens, said.state) {
@@ -151,33 +155,20 @@ fn now(line: &Mutex<Arc<Line>>) -> Arc<Line> {
   line.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
-fn words(step: &Step) -> Vec<drawn::Word> {
-  let words = step.about.iter().map(|word| match word {
-    Word::Plain(says) => drawn::Word::Plain(says.clone()),
-    Word::Code(says) => drawn::Word::Code(says.clone()),
-    Word::Link { name, .. } => drawn::Word::Link(name.clone()),
-  });
-  words.collect()
-}
-
-fn about(step: &Step) -> String {
-  let says = step.about.iter().map(|word| match word {
-    Word::Plain(says) | Word::Code(says) | Word::Link { name: says, .. } => says.as_str(),
+fn name(about: &[Word]) -> String {
+  let says = about.iter().map(|word| match word {
+    Word::Plain(says) | Word::Code(says) | Word::Link(says) => says.as_str(),
   });
   says.collect::<Vec<_>>().join(" ")
 }
 
-fn below(ctx: &mut Ctx, chat: &OpenChat, line: &Line, step: &Step, id: &str) -> Option<Element> {
+fn below(ctx: &mut Ctx, chat: &OpenChat, line: &Line, step: &Step, (id, name): (&str, &str)) -> Option<Element> {
   match &step.opens {
     Opens::Nothing | Opens::Pane(_) => None,
     Opens::Output { task, answer } => {
-      let (id, label) = (
-        format!("{id}-output").into(),
-        format!("What {} printed", about(step)).into(),
-      );
       let answered = AnsweredProps {
-        id,
-        label,
+        id: format!("{id}-output").into(),
+        label: Words::of(ctx).t_args("transcript.printed", [("command", name)]),
         answer: answer.clone(),
       };
       Some(match task {
@@ -214,7 +205,7 @@ fn below(ctx: &mut Ctx, chat: &OpenChat, line: &Line, step: &Step, id: &str) -> 
     Opens::Written(text) => {
       let file = File {
         id: format!("{id}-file").into(),
-        label: about(step).into(),
+        label: name.into(),
         text: text.clone(),
         missing: 0,
         stands: Stands::InChat,

@@ -1,3 +1,4 @@
+use simpleharness_ui::presses::DOUBLE;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -17,7 +18,9 @@ use simpleharness_link::settings::{Account, AgentKind, Change, Project, deepseek
 use simpleharness_link::turn::FailureKind;
 use url::Url;
 
-use crate::support::scene::{CLAUDE, CODEX, DEEPSEEK, FERRY_TIMES, NORTHWIND, OLLAMA, OPENROUTER, PERSONAL, TEAM, now};
+use crate::support::scene::{
+  self, CLAUDE, CODEX, DEEPSEEK, FERRY_TIMES, NORTHWIND, OLLAMA, OPENROUTER, PERSONAL, TEAM, now,
+};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, SIGN_IN_PAGE, Stage};
 use crate::support::world::{World, refusal};
@@ -29,7 +32,7 @@ const NOT_REACHED: &str = "Ollama in the studio cannot be reached at 192.168.1.2
 const TAKEN: &str = "Codex has an account Work already. Take another name, to tell them apart.";
 const STAY: &str = "Chats that used it stay, and can go on with another account.";
 
-fn on(stage: &Stage) -> Screen<'_> {
+pub fn on(stage: &Stage) -> Screen<'_> {
   let mut screen = Screen::on(stage);
   screen.desk.places.go(Place::Settings(Page::Agents));
   screen.awaits_id("agents-add");
@@ -56,11 +59,11 @@ fn fails(kind: FailureKind, sentence: &str) -> Refusal {
   }
 }
 
-fn signed_out() -> Refusal {
+pub fn signed_out() -> Refusal {
   fails(FailureKind::SignedOut, "Nobody is signed in to this account.")
 }
 
-fn not_installed() -> Refusal {
+pub fn not_installed() -> Refusal {
   fails(FailureKind::NotInstalled, "The program cannot be found.")
 }
 
@@ -72,8 +75,13 @@ fn works(name: Option<&str>, plan: Option<&str>) -> Standing {
   }
 }
 
-fn stands(world: &mut World, account: &str, standing: impl Into<Result<Standing, Refusal>>) {
+pub fn stands(world: &mut World, account: &str, standing: impl Into<Result<Standing, Refusal>>) {
   world.standings.insert(account.to_owned(), standing.into());
+}
+
+pub fn only_claude_is_signed_in(world: &mut World) {
+  stands(world, "claude-code", Ok(works(Some("kim@example.com"), Some("Max"))));
+  stands(world, "codex", Err(signed_out()));
 }
 
 fn account<'w>(world: &'w mut World, id: &str) -> &'w mut Account {
@@ -82,7 +90,7 @@ fn account<'w>(world: &'w mut World, id: &str) -> &'w mut Account {
 }
 
 /// In the world of the drawings somebody is known to be signed in there.
-fn as_drawn() -> Stage {
+pub fn as_drawn() -> Stage {
   let stage = Stage::drawn();
   stage.change(|world| {
     let codex = Standing {
@@ -149,7 +157,7 @@ fn under_the_pointer_at(screen: &mut Screen, id: &str) -> String {
   shown.replacen(&before, "", 1)
 }
 
-fn opens_the_menu(screen: &mut Screen, account: &str) {
+pub fn opens_the_menu(screen: &mut Screen, account: &str) {
   screen.click(&format!("options-{account}"));
   screen.settle();
   assert!(screen.is_there(&format!("rename-{account}")));
@@ -208,7 +216,6 @@ fn agents_stand_with_their_accounts_and_what_the_runner_says_of_them() {
     last = top;
   }
   assert!(screen.shows("The menu on the right is the model a chat with that account starts with."));
-  screen.picture("settings-agents");
   assert!(under_the_pointer_at(&mut screen, PERSONAL).contains("personal@example.com"));
   assert!(under_the_pointer_at(&mut screen, CLAUDE).contains("work@example.com"));
 }
@@ -239,6 +246,7 @@ fn agents_say_as_much_of_a_limit_as_is_known() {
   let limit = |account: &str, model: Option<&str>, until| Limit {
     account: account.to_owned(),
     model: model.map(str::to_owned),
+    ran_as: Vec::new(),
     until,
   };
   stage.change(|world| {
@@ -343,7 +351,6 @@ fn agents_that_are_not_installed_have_no_accounts_but_a_way_to_get_them() {
   assert!(deepseek.contains("No key yet"), "{deepseek}");
   assert!(screen.shows("A helper uses its agent’s first account."));
   assert!(!screen.shows("The menu on the right"));
-  screen.picture("settings-agents-first-start");
 
   screen.click("how-to-install-agent-Codex");
   assert_eq!(stage.shown(), ["https://developers.openai.com/codex/cli"]);
@@ -456,10 +463,18 @@ fn agents_wait_for_the_browser_and_are_asked_afterwards() {
   assert!(!screen.is_there(&format!("model-{row}")));
   screen.click(&format!("cancel-{row}"));
   screen.settle();
+  assert!(
+    !says(&mut screen, row).contains("Signed out"),
+    "a double click is one press"
+  );
+  screen.wait(DOUBLE);
+  screen.click(&format!("cancel-{row}"));
+  screen.settle();
   assert!(says(&mut screen, row).contains("Signed out"));
   let cancelled = stage.asked(|ask| matches!(ask, Ask::CancelSignIn(_)).then_some(()));
   assert_eq!(cancelled.len(), 1);
 
+  screen.wait(DOUBLE);
   screen.click(&format!("sign-in-{row}"));
   screen.awaits("Waiting for your browser");
   stage.sign_in_fails(&to, "The browser was closed before anybody had signed in.");
@@ -543,7 +558,6 @@ fn agents_accounts_are_renamed_in_their_row() {
   let field = format!("name-{NORTHWIND}");
   assert_eq!(screen.focus().as_ref(), Some(&field));
   assert_eq!(screen.value(&field), "Northwind client");
-  screen.picture("agents-account-renaming");
 
   screen.write("Work");
   screen.key("Enter");
@@ -644,7 +658,6 @@ fn agents_accounts_have_a_menu_for_all_that_is_done_with_them() {
   assert_eq!(has(&screen, TEAM), [true; 4]);
   assert_eq!(screen.label(&format!("key-{TEAM}")), "Replace key");
   screen.hover(&format!("key-{TEAM}"));
-  screen.picture("agents-account-menu");
   screen.click(&format!("key-{TEAM}"));
   screen.settle();
   assert_eq!(
@@ -713,11 +726,72 @@ fn agents_are_put_first_once_at_a_time() {
   assert!(screen.bounds(CLAUDE).y < screen.bounds(PERSONAL).y);
 }
 
+/// Without the arrow, which is a letter of a font of its own.
+fn chosen(screen: &mut Screen, account: &str) -> String {
+  let label = screen.label(&format!("model-{account}"));
+  label
+    .trim_end_matches(|char| char == ' ' || ('\u{e000}'..='\u{f8ff}').contains(&char))
+    .to_owned()
+}
+
+#[test]
+fn agents_show_a_model_at_once_that_was_chosen_in_the_menu() {
+  let stage = Stage::drawn();
+  let mut screen = on(&stage);
+  let button = format!("model-{CLAUDE}");
+  assert_eq!(chosen(&mut screen, CLAUDE), "Opus 5.6 High");
+  let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
+  screen.click(&button);
+  screen.awaits("Haiku 5.5");
+  screen.picture("agents-model-menu");
+  screen.click("model-claude-sonnet-5-6");
+  screen.settle();
+  assert_eq!(chosen(&mut screen, CLAUDE), "Sonnet 5.6 High");
+  assert!(!screen.is_there("model-claude-sonnet-5-6"), "the menu is closed");
+  screen.click(&button);
+  screen.settle();
+  screen.click("effort");
+  screen.settle();
+  screen.click("effort-low");
+  screen.settle();
+  assert_eq!(chosen(&mut screen, CLAUDE), "Sonnet 5.6 Low");
+
+  let kept = || {
+    stage.world(|world| {
+      let account = world.settings.account(CLAUDE).unwrap();
+      (account.model.clone().unwrap(), account.effort.clone().unwrap())
+    })
+  };
+  assert_eq!(kept(), ("claude-opus-5-6".to_owned(), "high".to_owned()));
+  held.go();
+  screen.until("the runner has it", |_| {
+    kept() == ("claude-sonnet-5-6".to_owned(), "low".to_owned())
+  });
+  screen.settle();
+  assert_eq!(chosen(&mut screen, CLAUDE), "Sonnet 5.6 Low");
+  assert_eq!(chosen(&mut screen, PERSONAL), "Opus 5.6 High");
+}
+
+#[test]
+fn agents_show_that_what_claude_code_takes_by_itself_is_used_up() {
+  let stage = Stage::drawn();
+  stage.change(|world| scene::takes_default(world, Some("Opus"), vec![scene::opus_is_used_up("opus")]));
+  let mut screen = on(&stage);
+  for (account, detail) in [(CLAUDE, "back on Monday at 09:00"), (PERSONAL, "default")] {
+    screen.click(&format!("model-{account}"));
+    screen.settle();
+    let line = says(&mut screen, "model-default");
+    assert!(line.contains(&format!("(recommended) {detail}")), "{line}");
+    screen.key("Escape");
+    screen.settle();
+  }
+}
+
 #[test]
 fn agents_begin_with_the_model_that_was_chosen_last() {
   let stage = Stage::drawn();
   let desk = stage.desk();
-  let begins = Choice::new(&desk);
+  let begins = Choice::of(&desk, "begins with");
   let with = |model: &str, effort: Option<&str>| With {
     account: CLAUDE.to_owned(),
     model: Some(model.to_owned()),
@@ -782,7 +856,6 @@ fn agents_ask_before_an_account_is_removed() {
     assert!(asked.contains(text), "{text} is not in {asked}");
   }
   assert_eq!(screen.focus().as_deref(), Some("cancel"));
-  screen.picture("remove-account");
   screen.key("Enter");
   screen.settle();
   assert!(!screen.is_there("remove-account") && screen.is_there(CLAUDE));
@@ -810,9 +883,60 @@ fn agents_ask_before_an_account_is_removed() {
   screen.settle();
   assert!(!screen.is_there("remove-account") && !screen.is_there(CLAUDE));
   assert_eq!(begins(&screen).as_deref(), Some(PERSONAL));
-  screen.key("Tab");
-  let focus = screen.focus().unwrap();
-  assert_ne!(focus, "agents-add", "it goes on from there and not from the top");
+  assert_eq!(screen.focus(), Some(format!("options-{CODEX}")));
+}
+
+#[test]
+fn agents_give_the_focus_to_the_next_account_once_one_is_removed() {
+  let stage = as_drawn();
+  let mut screen = on(&stage);
+  let accounts = |screen: &Screen| {
+    let accounts = screen.desk.known.agents().into_iter().flat_map(|agent| agent.accounts);
+    accounts.map(|account| account.id).collect::<Vec<_>>()
+  };
+  let removes = |screen: &mut Screen, account: &str| {
+    opens_the_menu(screen, account);
+    screen.click(&format!("remove-{account}"));
+    screen.settle();
+    screen.click("remove");
+    let what = format!("{account} is gone");
+    screen.until(&what, |screen| !screen.is_there(account) && dialog(screen).is_none());
+    screen.settle();
+  };
+  let before = accounts(&screen);
+  removes(&mut screen, &before[1]);
+  assert_eq!(
+    screen.focus(),
+    Some(format!("options-{}", before[2])),
+    "though it is that of another agent"
+  );
+
+  opens_the_menu(&mut screen, &before[2]);
+  screen.click(&format!("remove-{}", before[2]));
+  screen.settle();
+  stage.change(|world| world.settings.accounts.retain(|account| account.id != before[2]));
+  screen.until("the question has closed", |screen| dialog(screen).is_none());
+  screen.settle();
+  assert_eq!(
+    screen.focus(),
+    Some(format!("options-{}", before[3])),
+    "another window has removed it"
+  );
+
+  screen.click(&format!("options-{}", before[0]));
+  screen.key("Esc");
+  screen.settle();
+  stage.change(|world| world.settings.accounts.retain(|account| account.id != before[3]));
+  screen.settle();
+  assert_eq!(
+    screen.focus(),
+    Some(format!("options-{}", before[0])),
+    "nobody has asked for that"
+  );
+
+  let last = accounts(&screen).last().cloned().unwrap();
+  removes(&mut screen, &last);
+  assert_eq!(screen.focus().as_deref(), Some("agents-add"));
 }
 
 #[test]
@@ -953,6 +1077,7 @@ fn agents_can_do_nothing_on_the_first_page_without_a_runner() {
   screen.picture("first-start-without-a-runner");
 
   has_the_runner_again(&mut screen);
+  screen.wait(DOUBLE);
   screen.click("add-key-agent-DeepSeek");
   assert_eq!(dialog(&screen), Some(Dialog::DeepSeekKey));
 }
@@ -1018,10 +1143,7 @@ fn agents_keep_their_accounts_without_a_runner() {
 #[test]
 fn agents_stand_on_the_page_of_the_first_start() {
   let stage = Stage::new();
-  stage.change(|world| {
-    stands(world, "claude-code", Ok(works(Some("kim@example.com"), Some("Max"))));
-    stands(world, "codex", Err(signed_out()));
-  });
+  stage.change(only_claude_is_signed_in);
   let mut screen = first(&stage);
   for (agent, text) in [
     ("agent-Claude Code", "Max plan"),
@@ -1032,7 +1154,6 @@ fn agents_stand_on_the_page_of_the_first_start() {
     assert!(said.contains(text), "{agent}: {said}");
   }
   assert!(screen.shows("Add a project to begin") && screen.shows("Your agents"));
-  screen.picture("first-start");
   screen.click("add-key-agent-DeepSeek");
   assert_eq!(dialog(&screen), Some(Dialog::DeepSeekKey));
   let opened = screen.desk.dialogs.all().get_untracked();
@@ -1088,6 +1209,27 @@ fn agents_stand_on_the_page_of_the_first_start() {
   });
   screen.settle();
   assert!(!screen.is_there("first-project"), "it goes with the first project");
+}
+
+#[test]
+fn agents_stand_below_what_the_runner_says_of_a_folder_on_the_first_page() {
+  let stage = Stage::new();
+  let why = "The folder can’t be read: access is denied.";
+  stage.change(|world| world.folders.insert(r"E:\secret".to_owned(), Err(refusal(why))));
+  let mut screen = first(&stage);
+  for folder in [r"E:\secret", FERRY_TIMES] {
+    stage.picks(folder);
+  }
+  screen.click("first-project");
+  screen.awaits(why);
+  assert_eq!(changes(&stage, |_| Some(())).len(), 0);
+  screen.click("first-project");
+  screen.settle();
+  let of_the_project = Place::NewChat {
+    project: Some(FERRY_TIMES.to_owned()),
+  };
+  assert_eq!(screen.desk.places.now().get_untracked(), of_the_project);
+  assert!(!screen.shows(why) && !screen.is_there("first-project"));
 }
 
 #[test]

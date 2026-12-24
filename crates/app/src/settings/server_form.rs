@@ -4,12 +4,12 @@ mod pairs;
 mod trying;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row};
-use lurq::core::{Effect, ElementRef, Signal};
+use lurq::core::{Effect, ElementRef, Ref, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::ui::{Button, Input};
@@ -44,7 +44,8 @@ pub struct ServerForm {
   wrong: Signal<Vec<Wrong>>,
   is_as_saved: Signal<bool>,
   shows_more: Signal<bool>,
-  led: AtomicUsize,
+  leads_to_more: Arc<AtomicBool>,
+  led: Ref<Led>,
   on_secret: Arc<dyn Fn(Press) + Send + Sync>,
   _checks: Effect,
 }
@@ -57,9 +58,7 @@ impl Component for ServerForm {
     let ServerFormProps { opened, server } = ctx.props::<ServerFormProps>().clone();
     let settings = desk.known.settings().clone();
     let server = server.and_then(|name| settings.with_untracked(|settings| settings.server(&name).cloned()));
-    let focus = ctx.focus_handle();
-    let on_removed: Arc<dyn Fn() + Send + Sync> = Arc::new(move || focus.focus_onward());
-    let form = Arc::new(Form::begin(server.as_ref(), &Words::of(ctx), &on_removed));
+    let form = Arc::new(Form::begin(server.as_ref(), &Words::of(ctx), &ctx.focus_handle()));
     let edits = server.as_ref().map(|server| server.name.clone());
     let trying = Trying::new(desk.clone(), opened, form.clone(), server);
     let (told, wrong) = (Signal::new(Vec::new()), Signal::new(Vec::new()));
@@ -93,7 +92,8 @@ impl Component for ServerForm {
       wrong,
       is_as_saved,
       shows_more: Signal::new(false),
-      led: AtomicUsize::new(0),
+      leads_to_more: Arc::default(),
+      led: Ref::new(Led::default()),
       _checks: checks,
     }
   }
@@ -102,12 +102,15 @@ impl Component for ServerForm {
     let opened = ctx.props::<ServerFormProps>().opened.clone();
     let words = Words::of(ctx);
     let stands = self.trying.stands.get();
+    let wrong = self.wrong.get();
+    self.leads(ctx, &wrong);
     let shown = Shown {
-      wrong: self.wrong.get(),
+      wrong,
+      led: self.led.get(),
       is_busy: stands.is_busy(),
       words: words.clone(),
     };
-    self.leads(ctx, &shown.wrong);
+    self.shows_what_opened(ctx);
     let send = self.sends();
     opened.on_enter(send.clone());
     let title = match &self.edits {
@@ -121,9 +124,10 @@ impl Component for ServerForm {
     };
     let runs = self.runs(ctx, &shown);
     let stays = self.edits.is_some() && stands == Stands::Failed && self.is_as_saved.get();
+    let presses = self.desk.keys.presses();
     let buttons = buttons([
       self.leaves(&opened, stays, &words),
-      self.goes_on(stands, &words).on_click(move |_| send()),
+      self.goes_on(stands, &words).on_click(presses.once("server-save", send)),
     ]);
     dialog(ctx, &opened, &title)
       .id("server-form")
@@ -179,17 +183,27 @@ impl ServerForm {
 
   fn leads(&self, ctx: &mut Ctx, wrong: &[Wrong]) {
     let leads = self.trying.leads.get();
-    if self.led.swap(leads, Ordering::Relaxed) == leads {
+    if self.led.with(|led| led.times == leads) {
       return;
     }
-    let Some(at) = wrong.first().map(|wrong| &wrong.at) else {
-      return;
+    let at = wrong.first().map(|wrong| &wrong.at);
+    let to_value = match at {
+      Some(At::ValueOf(id)) => Some(id.clone()),
+      _ => None,
     };
-    if let Some(place) = self.form.place_of(at) {
+    if let Some(place) = at.and_then(|at| self.form.place_of(at)) {
       ctx.scroll_into_view(&place);
-      if !matches!(at, At::ValueOf(_)) {
+      if to_value.is_none() {
         ctx.focus(&place);
       }
+    }
+    self.led.set(Led { times: leads, to_value });
+  }
+
+  /// The dialog ends with what has opened, so there is more above it wherever there is room.
+  fn shows_what_opened(&self, ctx: &mut Ctx) {
+    if self.leads_to_more.swap(false, Ordering::Relaxed) {
+      ctx.scroll_into_view_start(&self.form.places.more);
     }
   }
 
@@ -201,9 +215,9 @@ impl ServerForm {
       (Runs::Here, words.t("server_form.here")),
     ];
     let form = self.form.clone();
-    let is_busy = shown.is_busy;
+    let (is_busy, keys) = (shown.is_busy, self.desk.keys.clone());
     let on_change = move |chosen: &Runs| {
-      if !is_busy {
+      if !is_busy && keys.presses().hears("server-runs") {
         form.moves(*chosen);
       }
     };
@@ -270,7 +284,7 @@ impl ServerForm {
         words.t("server_form.add_variable"),
       ),
     };
-    let adds = pairs.clone();
+    let (adds, button, keys) = (pairs.clone(), pairs.adds.clone(), self.desk.keys.clone());
     let all = pairs.all.get();
     let list = name_value::Pairs {
       id: id.into(),
@@ -279,7 +293,12 @@ impl ServerForm {
       note: words.t_args("server_form.lock_note", [("example", OF_THE_ENVIRONMENT)]),
       pairs: all.iter().map(|one| shown.pair(pairs.pair, one)).collect(),
       is_busy: shown.is_busy,
-      on_add: Arc::new(move || adds.add()),
+      adds: button,
+      on_add: Arc::new(move || {
+        if keys.presses().hears(id) {
+          adds.add();
+        }
+      }),
     };
     Column::new().key(id).child(list).into()
   }
@@ -292,11 +311,19 @@ impl ServerForm {
       Runs::Here => words.t("server_form.more_here"),
     };
     let is_open = self.shows_more.get();
-    let turns = self.shows_more.clone();
     let label = words.t("server_form.more");
-    let mut options = vec![more("server-more", &label, &behind, is_open, move || {
-      turns.set(!is_open);
-    })];
+    let turns = {
+      let (shows_more, leads) = (self.shows_more.clone(), self.leads_to_more.clone());
+      let keys = self.desk.keys.clone();
+      move || {
+        if keys.presses().hears("server-more") {
+          leads.store(!is_open, Ordering::Relaxed);
+          shows_more.set(!is_open);
+        }
+      }
+    };
+    let turns = more("server-more", &label, &behind, is_open, turns);
+    let mut options = vec![placed("more", &form.places.more, turns)];
     if !is_open {
       return options;
     }
@@ -347,7 +374,8 @@ impl ServerForm {
       .width(Dimension::Pct(100.0))
       .spacing(Space::Lg)
       .with_children(self.says(shown, stays))
-      .child(buttons.width(Dimension::Pct(100.0)))
+      // With a key: a line that comes above them would else take their place, and the focus would be lost.
+      .child(buttons.key("buttons").width(Dimension::Pct(100.0)))
   }
 
   fn says(&self, shown: &Shown, stays: bool) -> Option<Element> {
@@ -366,10 +394,11 @@ impl ServerForm {
       true => words.t("common.close"),
       false => words.t("common.cancel"),
     };
-    let (desk, opened) = (self.desk.clone(), opened.clone());
+    let (dialogs, opened) = (self.desk.dialogs.clone(), opened.clone());
+    let presses = self.desk.keys.presses();
     quiet(&label)
       .id("server-cancel")
-      .on_click(move |_| desk.dialogs.close(&opened))
+      .on_click(presses.once("server-cancel", move || dialogs.close(&opened)))
   }
 
   fn goes_on(&self, stands: Stands, words: &Words) -> Button {
@@ -389,8 +418,16 @@ impl ServerForm {
   }
 }
 
+/// In what is wrong another one can become the first while one types, and the focus must not go there.
+#[derive(Clone, Default)]
+struct Led {
+  times: usize,
+  to_value: Option<Arc<str>>,
+}
+
 struct Shown {
   wrong: Vec<Wrong>,
+  led: Led,
   is_busy: bool,
   words: Words,
 }
@@ -430,6 +467,11 @@ impl Shown {
       wrong_value: self.says(&At::ValueOf(one.id.clone())),
       is_busy: self.is_busy,
       takes_focus: one.is_new.get(),
+      times_led_to_value: match self.led.to_value.as_ref() == Some(&one.id) {
+        true => self.led.times,
+        false => 0,
+      },
+      removes: one.removes.clone(),
       on_press: one.on_press.clone(),
     };
     placed(&one.id, &one.place, row)

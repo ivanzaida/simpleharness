@@ -14,6 +14,7 @@ use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Messages, News};
 use simpleharness_link::window::{Heard, Link};
 use simpleharness_ui::clock::Clock;
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::screen::Backstage;
 use tokio::sync::watch;
 use url::Url;
@@ -61,14 +62,9 @@ impl Stage {
     let (moving, asked) = (here.clone(), here.clone());
     let backstage = Backstage::with(clock, move || moving.moves(), move || last_asked(&asked));
     backstage.runtime().spawn(here.clone().tells());
-    let outside = System {
-      browser: Box::new(backstage.browser()),
-      folders: Mutex::default(),
-      pictures: Mutex::default(),
-    };
     Self {
       here,
-      outside: Arc::new(outside),
+      outside: Arc::new(System::new(&backstage)),
       backstage: Arc::new(backstage),
     }
   }
@@ -177,11 +173,11 @@ impl Stage {
   }
 
   pub fn picks(&self, folder: &str) {
-    lock(&self.outside.folders).push_back(PathBuf::from(folder));
+    self.outside.picks(folder);
   }
 
   pub fn picks_pictures(&self, pictures: impl IntoIterator<Item = PathBuf>) {
-    lock(&self.outside.pictures).push_back(pictures.into_iter().collect());
+    self.outside.picks_pictures(pictures);
   }
 
   pub fn desk(&self) -> Desk {
@@ -237,10 +233,28 @@ impl Drop for Held {
   }
 }
 
-struct System {
+pub struct System {
   browser: Box<dyn Fn(&str) + Send + Sync>,
   folders: Mutex<VecDeque<PathBuf>>,
   pictures: Mutex<VecDeque<Vec<PathBuf>>>,
+}
+
+impl System {
+  pub fn new(backstage: &Backstage) -> Self {
+    Self {
+      browser: Box::new(backstage.browser()),
+      folders: Mutex::default(),
+      pictures: Mutex::default(),
+    }
+  }
+
+  pub fn picks(&self, folder: impl Into<PathBuf>) {
+    lock(&self.folders).push_back(folder.into());
+  }
+
+  pub fn picks_pictures(&self, pictures: impl IntoIterator<Item = PathBuf>) {
+    lock(&self.pictures).push_back(pictures.into_iter().collect());
+  }
 }
 
 impl Outside for System {
@@ -253,7 +267,7 @@ impl Outside for System {
     Box::pin(async { folder })
   }
 
-  fn pictures(&self, _: &WindowHandle) -> BoxFuture<'static, Vec<DroppedFile>> {
+  fn pictures(&self, _: &Words, _: &WindowHandle) -> BoxFuture<'static, Vec<DroppedFile>> {
     let pictures = lock(&self.pictures).pop_front().unwrap_or_default();
     Box::pin(async { pictures.into_iter().map(DroppedFile::from_path).collect() })
   }
