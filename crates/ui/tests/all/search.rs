@@ -79,6 +79,10 @@ struct Stage {
 
 impl Stage {
   fn opened(size: (u32, u32), chats: impl IntoIterator<Item = Found>) -> Self {
+    Self::with(size, chats, false)
+  }
+
+  fn with(size: (u32, u32), chats: impl IntoIterator<Item = Found>, are_chats_disabled: bool) -> Self {
     let backstage = Arc::new(Backstage::new());
     let dialogs = Dialogs::default();
     let around = Around {
@@ -98,6 +102,7 @@ impl Stage {
         id: "search".into(),
         text: text.clone(),
         found: finds(&text, &chats),
+        are_chats_disabled,
         on_open: Arc::new(move |id| opens.lock().unwrap().push(id.to_owned())),
       },
       open: open.clone(),
@@ -267,6 +272,21 @@ fn search_does_not_open_for_the_key_that_is_still_held() {
   let mut stage = Stage::opened(SIZE, some());
   stage.screen.hold("Enter", 4);
   assert_eq!(stage.heard(), ["csv"]);
+}
+
+#[test]
+fn search_opens_nothing_while_the_chats_are_disabled() {
+  let mut stage = Stage::with(SIZE, some(), true);
+  stage.screen.click("search-winter");
+  stage.screen.key("Down");
+  assert_eq!(stage.chosen(), "winter");
+  stage.screen.key("Enter");
+  stage.screen.write("photo");
+  assert_eq!(stage.chosen(), "heic");
+  stage.screen.key("Enter");
+  assert_eq!(stage.heard(), [""; 0]);
+  assert!(stage.open.get_untracked(), "a press on one closes nothing");
+  assert_eq!(stage.screen.focus().as_deref(), Some("search-field"));
 }
 
 #[test]
