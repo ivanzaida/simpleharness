@@ -47,7 +47,15 @@ pub enum State {
   NotThere,
 }
 
-type OnPress = Arc<dyn Fn(Button) + Send + Sync>;
+#[derive(Clone)]
+pub struct Press {
+  pub button: Button,
+  pub is_by_key: bool,
+  /// For whoever gives the focus back later.
+  pub at: ElementRef,
+}
+
+type OnPress = Arc<dyn Fn(Press) + Send + Sync>;
 
 #[must_use = "it is an element once it is put into one"]
 pub struct TitleBar<D> {
@@ -76,7 +84,7 @@ impl PartialEq for Shown {
 
 impl<D: Dialog> TitleBar<D> {
   /// `on_press` is made once, in `create`.
-  pub fn new(id: &str, on_press: Arc<dyn Fn(Button) + Send + Sync>) -> Self {
+  pub fn new(id: &str, on_press: Arc<dyn Fn(Press) + Send + Sync>) -> Self {
     Self {
       shown: Shown {
         id: id.into(),
@@ -126,7 +134,8 @@ impl<D: Dialog> TitleBar<D> {
 
 impl<D: Dialog> From<TitleBar<D>> for Element {
   fn from(bar: TitleBar<D>) -> Self {
-    drawn_with::<Bar<D>>(bar.shown, bar.renaming.into_iter().collect())
+    let key = bar.shown.id.clone();
+    drawn_with::<Bar<D>>(bar.shown, bar.renaming.into_iter().collect()).key(key)
   }
 }
 
@@ -185,23 +194,30 @@ impl Title {
   }
 }
 
-struct Bar<D>(PhantomData<fn() -> D>);
+struct Bar<D> {
+  buttons: [ElementRef; 5],
+  dialog: PhantomData<fn() -> D>,
+}
 
 impl<D: Dialog> Component for Bar<D> {
   type Props = Shown;
 
   fn create(_: &mut Ctx) -> Self {
-    Self(PhantomData)
+    Self {
+      buttons: std::array::from_fn(|_| ElementRef::new()),
+      dialog: PhantomData,
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let shown = ctx.props::<Shown>().clone();
     let renaming = ctx.children().to_vec();
-    let start = [Button::Sidebar, Button::Back, Button::Forward].map(|button| drawn::<D>(ctx, &shown, button));
-    let end = [Button::Changes, Button::Details].map(|button| drawn::<D>(ctx, &shown, button));
+    let mut drawn = |button| drawn::<D>(ctx, &shown, button, &self.buttons[button as usize]);
+    let start = [Button::Sidebar, Button::Back, Button::Forward].map(&mut drawn);
+    let end = [Button::Changes, Button::Details].map(drawn);
     let title = shown.title.map(|title| {
       let id = format!("{}-name", shown.id).into();
-      drawn_with::<Named<D>>(Titled { id, title }, renaming)
+      drawn_with::<Named<D>>(Titled { id, title }, renaming).key("title")
     });
     Row::new()
       .id(shown.id)
@@ -242,7 +258,7 @@ where
   }
 }
 
-fn drawn<D: Dialog>(ctx: &mut Ctx, shown: &Shown, button: Button) -> Option<Element> {
+fn drawn<D: Dialog>(ctx: &mut Ctx, shown: &Shown, button: Button, at: &ElementRef) -> Option<Element> {
   let state = shown.states[button as usize];
   let (symbol, name, says) = match button {
     Button::Sidebar if shown.is_beside_sidebar || shown.is_sidebar_over => ("panel-left", "sidebar", "Hide sidebar"),
@@ -258,9 +274,20 @@ fn drawn<D: Dialog>(ctx: &mut Ctx, shown: &Shown, button: Button) -> Option<Elem
       .id(format!("{}-{name}", shown.id))
       .state(ON, state == State::Marked)
       .disabled(state == State::Dimmed)
-      .on_click(move |_| on_press(button))
+      .ref_element(at.clone())
+      .on_click({
+        let at = at.clone();
+        move |event: MouseEvent| {
+          on_press(Press {
+            button,
+            is_by_key: event.from_keyboard,
+            at: at.clone(),
+          });
+        }
+      })
       .mount(ctx);
-    pressable::<D>(drawn)
+    // Those at the end come and go, and what is made anew loses the focus.
+    pressable::<D>(drawn).key(name)
   })
 }
 

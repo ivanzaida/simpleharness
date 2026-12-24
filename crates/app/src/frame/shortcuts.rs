@@ -79,7 +79,7 @@ pub fn step(desk: &Desk, command: NavigationCommand) {
   }
 }
 
-fn can_act(desk: &Desk) -> bool {
+pub fn can_act(desk: &Desk) -> bool {
   desk.known.has_begun().get_untracked() && !desk.known.is_away()
 }
 
