@@ -7,9 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use simpleharness::closing;
-use simpleharness::place::{Dialog, Proposal};
+use simpleharness::place::Dialog;
 use simpleharness_link::approval::Mode;
-use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{ChatId, Now};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::project::{Folder, FolderKind, Surroundings};
@@ -267,12 +266,12 @@ fn drawn_what_an_agent_asks_before_it_does_something() {
   let question = scene::asked(&chat);
   let stage = stage_with(chat);
   let mut screen = opened(&stage, CSV);
-  screen.awaits_id("approval");
-  screen.desk.side.shown().set(Some(Proposal {
-    question,
-    lines: Lines { added: 1, removed: 1 },
-    cut: false,
-  }));
+  screen.until("the pane says that the change is seen", |screen| {
+    let shown = screen.desk.side.shown().get_untracked();
+    shown.is_some_and(|shown| shown.question == question && !shown.cut)
+  });
+  screen.settle();
+  assert_eq!(screen.text("approval-body"), "Edit csv.rs +1 −1");
   looks(&mut screen, "approval-edit");
 }
 
