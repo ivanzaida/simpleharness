@@ -1,8 +1,7 @@
 pub mod focus;
 pub mod over;
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -12,10 +11,10 @@ use lurq::node::Element;
 use simpleharness_ui::sidebar;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
-use simpleharness_ui::title_bar::Press;
+use simpleharness_ui::title_bar::{Button, Press};
 
 use crate::desk::Desk;
-use crate::frame::room::focus::{Asked, Focus};
+use crate::frame::room::focus::{Focus, lock};
 use crate::place::{Place, Room};
 
 pub const DETAILS: f32 = 300.0;
@@ -130,7 +129,7 @@ struct Inner {
   page: ElementRef,
   around_lines: Signal<AroundLines>,
   pressed_in: Mutex<Option<Part>>,
-  has_pressed_lines: AtomicBool,
+  asks_at_press: Mutex<Option<u64>>,
   _measuring: [RectObserver; 2],
   _choosing: Effect,
 }
@@ -181,7 +180,7 @@ impl Layout {
       page,
       around_lines,
       pressed_in: Mutex::new(None),
-      has_pressed_lines: AtomicBool::new(false),
+      asks_at_press: Mutex::new(None),
       _measuring: measuring,
       _choosing: choosing,
     }))
@@ -271,20 +270,29 @@ impl Layout {
     }
   }
 
+  pub fn can_open_changes(&self) -> bool {
+    let known = &self.0.desk.known;
+    !known.is_away() && known.shown().get().files.with(|files| !files.is_empty())
+  }
+
   /// Whoever has opened it with the mouse goes on writing, where there is something to write in. All others get the focus back
-  /// at the button, as it goes.
+  /// at the button, as it goes, unless it is dimmed then: a pinned pane is also open in a chat that has changed nothing.
   fn leave(&self, part: Part) {
     let focus = &self.0.focus;
     let has_message_box = matches!(self.view(), View::NewChat | View::Chat);
-    let writes = has_message_box && focus.is_in(part) && !focus.was_opened_by_key(part);
+    let goes_back = match focus.opened_by_key_at(part) {
+      Some(Button::Changes) => self.can_open_changes(),
+      opened_at => opened_at.is_some(),
+    };
+    let writes = has_message_box && focus.is_in(part) && !goes_back;
     self.close(part);
     if writes {
       self.0.desk.places.to_message_box();
     }
   }
 
-  fn leaves(&self, part: Part, before: Asked) {
-    self.0.focus.leaves(part, before, self.panes_lie_over());
+  fn leaves(&self, part: Part) {
+    self.0.focus.leaves(part, self.panes_lie_over());
   }
 
   fn panes_lie_over(&self) -> bool {
@@ -292,28 +300,27 @@ impl Layout {
   }
 
   fn is_pressed_in(&self, part: Part) {
-    *self.0.pressed_in.lock().unwrap_or_else(PoisonError::into_inner) = Some(part);
+    *lock(&self.0.pressed_in) = Some(part);
   }
 
   /// Has to hear of a press after what it was in. A menu that something laid over has opened lies beside it on the screen, and
   /// is still in it.
   pub fn is_pressed(&self) {
-    let pressed_in = {
-      let mut pressed_in = self.0.pressed_in.lock().unwrap_or_else(PoisonError::into_inner);
-      pressed_in.take()
-    };
+    let (pressed_in, side) = (lock(&self.0.pressed_in).take(), &self.0.desk.side);
     let laid_over = self.0.laid_over.get_untracked();
-    let lines = laid_over.is_none() && self.panes_lie_over() && self.0.desk.side.lines().hovered();
-    self.0.has_pressed_lines.store(lines, Ordering::Relaxed);
+    let is_beside_panes = laid_over.is_none() && self.panes_lie_over() && side.lines().hovered();
+    *lock(&self.0.asks_at_press) = is_beside_panes.then(|| side.asks().get_untracked());
     if let Some(part) = laid_over.filter(|part| pressed_in != Some(*part)) {
       self.close(part);
     }
   }
 
   /// Without the pane the sidebar can have a place again. Closed by the press alone, it would stand under the pointer when the
-  /// button comes up, and lurq gives the click to what is there then.
+  /// button comes up, and lurq gives the click to what is there then. What was pressed has heard of the click before, and the
+  /// pane that it has opened stays.
   pub fn is_clicked(&self) {
-    if self.0.has_pressed_lines.swap(false, Ordering::Relaxed) {
+    let asks_at_press = lock(&self.0.asks_at_press).take();
+    if asks_at_press == Some(self.0.desk.side.asks().get_untracked()) {
       self.close(Part::Panes);
     }
   }
