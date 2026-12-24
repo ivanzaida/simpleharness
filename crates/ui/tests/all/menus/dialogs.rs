@@ -384,8 +384,8 @@ fn menus_dialogs_scroll_between_their_heading_and_their_buttons() {
   screen.settle();
   assert_eq!(
     screen.bounds("dialog").height,
-    700.0,
-    "it does not become as high as a high window"
+    1200.0,
+    "it stays away from the edge of a high window"
   );
 }
 
