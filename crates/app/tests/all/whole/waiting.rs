@@ -14,6 +14,30 @@ fn waiting(window: &mut Window, words: &str) -> String {
 }
 
 #[test]
+fn whole_gives_a_message_to_the_agent_after_its_step() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    window.says("command");
+    window.awaits_id("approval");
+    window.says_meanwhile(SECOND);
+    let second = waiting(&mut window, SECOND);
+    window.awaits_in(&second, "after this step");
+    window.allows();
+    window.awaits_that_it_is_gone(&second);
+    window.awaits("You wrote this while I worked:");
+    window.awaits("All three tests pass.");
+    window.awaits_the_end();
+    let chat = window.text("lines");
+    let at = |what: &str| chat.find(what).unwrap_or_else(|| panic!("“{what}” is not in {chat}"));
+    let (asked, says) = (at(SECOND), at("You wrote this while I worked:"));
+    assert_eq!(chat[asked..says].matches("Claude Code").count(), 1, "{chat}");
+    assert_eq!(chat[..asked].matches("Claude Code").count(), 1, "{chat}");
+    assert!(says < at("All three tests pass."), "it is the same turn");
+  });
+}
+
+#[test]
 fn whole_keeps_messages_until_the_agent_can_have_them() {
   with_both_hands(|hands| {
     let computer = Computer::with_the_project();

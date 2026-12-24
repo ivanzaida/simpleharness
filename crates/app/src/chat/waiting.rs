@@ -38,12 +38,28 @@ impl Component for WaitingRows {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let (chat, words) = (ctx.props::<WaitingRowsProps>().chat.clone(), Words::of(ctx));
     let (waiting, works) = (chat.waiting.get(), chat.answers.get());
-    let messages = waiting.iter().map(|waiting| message(&words, waiting, works.as_deref()));
+    let asked_back = chat.asked_back.get();
+    let messages = waiting.iter().map(|waiting| {
+      let message = message(&words, waiting, works.as_deref());
+      match asked_back.contains(&waiting.number) {
+        true => asked(message),
+        false => message,
+      }
+    });
     drawn::Waiting {
       id: ID.into(),
       messages: messages.collect(),
       on_press: self.on_press.clone(),
     }
+  }
+}
+
+fn asked(message: Message) -> Message {
+  let agent = message.agent.clone();
+  Message {
+    goes: drawn::Goes::Asked { agent },
+    can_go_now: false,
+    ..message
   }
 }
 

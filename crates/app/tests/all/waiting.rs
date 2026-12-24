@@ -4,14 +4,15 @@ use std::time::Duration;
 use lurq::app::events::MouseButton;
 use simpleharness::chat::attached::Attaching;
 use simpleharness::known::OpenChat;
-use simpleharness_link::chat::{Entry, Message, What};
+use simpleharness_link::chat::{Entry, Message, Question, What};
 use simpleharness_link::messages::{Ask, TakenOut, With};
+use simpleharness_link::question::ProposedPlan;
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 use simpleharness_ui::presses::DOUBLE;
 
 use crate::message_box::both;
-use crate::support::conversation::Conversation;
+use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{self, CODEX, CSV, Far, NOTES_SITE, ROUTES};
 use crate::support::screen::{Screen, light};
 use crate::support::stage::{Reach, Stage};
@@ -28,6 +29,8 @@ const DRAFT: &str = "Also the night bus";
 const AFTER_STEP: &str = "after this step";
 const AFTER_CLAUDE: &str = "when Claude Code is done";
 const NOT_SENT: &str = "not sent";
+const ASKING: &str = "asking if Claude Code has it";
+const PATIENCE: Duration = Duration::from_millis(300);
 const SAYS: &str = "Changing a message that waits. It isn’t sent until you are done.";
 
 fn working() -> Stage {
@@ -36,7 +39,6 @@ fn working() -> Stage {
 
 fn opened(stage: &Stage) -> Screen<'_> {
   let mut screen = Screen::on(stage);
-  screen.hold_still();
   screen.open(CSV);
   screen.settle();
   screen
@@ -215,8 +217,8 @@ fn waiting_rows_stand_above_an_approval_and_a_question_that_come_while_one_types
     What::Asked { who, question } => Some((who.clone(), question.clone())),
     _ => None,
   });
-  let (who, question) = question.unwrap();
-  stage.chat(CSV, |chat| _ = chat.asks(who, question));
+  let (asks, question) = question.unwrap();
+  stage.chat(CSV, |chat| _ = chat.asks(asks, question));
   screen.awaits_id("approval");
   screen.settle();
   assert_eq!(screen.focus().as_deref(), Some(TEXT));
@@ -225,6 +227,19 @@ fn waiting_rows_stand_above_an_approval_and_a_question_that_come_while_one_types
   waits(&mut screen, &[(KEEP, ""), ("Also the night bus, too", "")]);
   assert!(screen.is_there("approval"), "it is not answered by that");
   assert!(screen.bounds("waiting").y < screen.bounds("approval").y);
+
+  let stage = working();
+  let mut screen = opened(&stage);
+  sends(&mut screen, KEEP, with_the_same());
+  let plan = ProposedPlan {
+    title: "Skip blank lines".to_owned(),
+    plan: "Move the reader first.".to_owned(),
+  };
+  stage.chat(CSV, |chat| _ = chat.asks(who("Claude Code"), Question::Plan(plan)));
+  screen.awaits_id("proposed-plan");
+  screen.settle();
+  let (card, plan) = (screen.bounds("waiting"), screen.bounds("proposed-plan"));
+  assert_eq!(plan.y - card.y - card.height, 8.0);
 }
 
 #[test]
@@ -397,6 +412,82 @@ fn waiting_message_that_the_agent_has_got_first_leaves_the_box_alone() {
 }
 
 #[test]
+fn waiting_message_says_that_nobody_knows_yet_who_has_it() {
+  for button in ["change", "remove"] {
+    let stage = working();
+    let mut screen = opened(&stage);
+    two_wait(&mut screen);
+    let held = stage.holds(is_take_out);
+    presses(&mut screen, KEEP, button);
+    screen.settle();
+    waits(&mut screen, &[(KEEP, AFTER_STEP), (REVIEW, AFTER_CLAUDE)]);
+    screen.wait(PATIENCE);
+    waits(&mut screen, &[(KEEP, ASKING), (REVIEW, AFTER_CLAUDE)]);
+    screen.leave();
+    screen.picture(&format!("messages-asked-back-{button}"));
+    presses(&mut screen, KEEP, button);
+    assert_eq!(asked(&stage), ["say", "say", "take out"]);
+    screen.click(TEXT);
+    screen.write(DRAFT);
+    screen.wait(DOUBLE);
+    held.go();
+    waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
+    match button {
+      "change" => {
+        screen.awaits_id(BANNER);
+        assert_eq!(screen.value(TEXT), KEEP);
+        screen.wait(DOUBLE);
+        screen.key("Escape");
+        waits(&mut screen, &[(KEEP, AFTER_STEP), (REVIEW, AFTER_CLAUDE)]);
+      }
+      _ => assert!(!screen.is_there(BANNER)),
+    }
+    assert_eq!(screen.value(TEXT), DRAFT);
+  }
+}
+
+#[test]
+fn waiting_message_that_nobody_is_sure_of_does_not_hold_up_what_else_is_done() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  sends(&mut screen, REVIEW, with(CODEX));
+  sends(&mut screen, KEEP, with_the_same());
+  let held = stage.holds(is_take_out);
+  screen.key("Up");
+  screen.settle();
+  screen.wait(PATIENCE);
+  waits(&mut screen, &[(REVIEW, AFTER_CLAUDE), (KEEP, ASKING)]);
+  screen.wait(DOUBLE);
+  screen.key("Up");
+  stage.rests();
+  assert_eq!(asked(&stage), ["say", "say", "take out"], "it is asked already");
+  screen.write(DRAFT);
+  screen.key("Enter");
+  waits(&mut screen, &[(REVIEW, ""), (KEEP, ASKING), (DRAFT, "")]);
+  stage.reach(Reach::Fails("access is denied".to_owned()));
+  stage.crash();
+  waits(&mut screen, &[(REVIEW, NOT_SENT), (KEEP, NOT_SENT), (DRAFT, NOT_SENT)]);
+  assert!(!screen.is_there("refused-close") && !screen.is_there(BANNER));
+  held.go();
+}
+
+#[test]
+fn waiting_message_that_nobody_is_sure_of_stays_when_the_window_closes() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  two_wait(&mut screen);
+  let held = stage.holds(is_take_out);
+  presses(&mut screen, KEEP, "change");
+  screen.wait(PATIENCE);
+  waits(&mut screen, &[(KEEP, ASKING), (REVIEW, AFTER_CLAUDE)]);
+  stage.block_on(screen.desk.known.leave());
+  drop(screen);
+  let mut screen = opened(&stage);
+  waits(&mut screen, &[(KEEP, AFTER_STEP), (REVIEW, AFTER_CLAUDE)]);
+  held.go();
+}
+
+#[test]
 fn waiting_message_is_never_in_both_places_and_never_in_none() {
   let stage = working();
   let mut screen = opened(&stage);
@@ -442,6 +533,7 @@ fn waiting_messages_are_the_same_in_two_windows_and_after_a_new_runner() {
   one.open(ROUTES);
   one.settle();
   assert_eq!(one.ids("waiting-").len(), 0);
+  two.wait(DOUBLE);
   sends(&mut two, REVIEW, with(CODEX));
   one.open(CSV);
   waits(&mut one, &both);
@@ -594,6 +686,32 @@ fn waiting_message_that_is_changed_goes_back_when_the_window_closes() {
 }
 
 #[test]
+fn waiting_message_is_in_the_draft_after_a_window_that_broke_off_while_it_was_changed() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  two_wait(&mut screen);
+  screen.write(DRAFT);
+  changes(&mut screen, KEEP);
+  screen.write(" Please.");
+  let expected = format!("{KEEP} Please.\n\n{DRAFT}");
+  let is_kept = {
+    let expected = expected.clone();
+    move |stage: &Stage| {
+      let kept = stage.world(|world| world.remembered.clone()).unwrap_or_default();
+      kept["unsent"][CSV.to_string()] == *expected
+    }
+  };
+  screen.until("it is remembered", |screen| {
+    screen.wait(Duration::from_secs(1));
+    is_kept(&stage)
+  });
+  drop(screen);
+  let mut screen = opened(&stage);
+  assert_eq!(screen.value(TEXT), expected);
+  waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
+}
+
+#[test]
 fn waiting_message_outlives_the_runner_while_it_is_changed() {
   let stage = working();
   let mut screen = opened(&stage);
@@ -625,6 +743,16 @@ fn waiting_message_that_cannot_go_back_stays_in_the_box() {
   screen.settle();
   assert_eq!(screen.value(TEXT), format!("{KEEP}\n\n{DRAFT}"));
   waits(&mut screen, &[]);
+
+  let stage = working();
+  let mut screen = opened(&stage);
+  sends(&mut screen, KEEP, with_the_same());
+  changes(&mut screen, KEEP);
+  stage.refuses(|ask| matches!(ask, Ask::PutBack { .. }), "The disk is full.");
+  stage.block_on(screen.desk.known.leave());
+  drop(screen);
+  let mut screen = opened(&stage);
+  assert_eq!(screen.value(TEXT), KEEP, "the next window has it");
 }
 
 #[test]
@@ -675,6 +803,7 @@ fn waiting_messages_are_not_lost_to_a_second_press() {
   screen.settle();
   waits(&mut screen, &[("The message 1.", ""), ("The message 3.", "")]);
 
+  screen.click(TEXT);
   screen.write(DRAFT);
   let first = row(&mut screen, "The message 1.");
   screen.wait(DOUBLE);
@@ -798,12 +927,13 @@ fn waiting_message_that_the_agent_has_got_can_only_be_copied() {
     .iter()
     .find_map(|entry| matches!(entry.what, What::SaidMeanwhile(_)).then_some(entry.number))
     .unwrap();
-  let ids = |screen: &Screen<'_>, of: &str| -> Vec<String> {
-    let ids = screen.ids(&format!("under-{of}-")).into_iter();
-    ids.map(|id| id.rsplit('-').next().unwrap().to_owned()).collect()
+  let under = |of: String| {
+    let acts = ["copy", "fork", "edit", "back"].into_iter();
+    let there = acts.filter(|act| screen.is_there(&format!("under-{of}-{act}")));
+    there.collect::<Vec<_>>()
   };
-  assert_eq!(ids(&screen, &format!("{number}")), ["copy"]);
-  assert_eq!(ids(&screen, &format!("{number}-goes-on")), ["copy", "fork"]);
+  assert_eq!(under(number.to_string()), ["copy"]);
+  assert_eq!(under(format!("{number}-goes-on")), ["copy", "fork"]);
   let byline = screen.text("lines");
   assert_eq!(byline.matches("Opus").count(), 2, "{byline}");
   screen.click(&format!("under-{number}-goes-on-fork"));

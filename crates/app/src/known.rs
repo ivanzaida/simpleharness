@@ -10,6 +10,7 @@ pub use usage::{Room, allowances};
 
 use std::any::{Any, TypeId};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::iter::successors;
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, Weak};
 
@@ -185,6 +186,7 @@ impl Known {
     self.0.doing.wait().await;
     // What was still on its way, into the box or out of it, is there only now.
     chats::put_back_all(self);
+    remembered::save(self).await;
     self.0.doing.wait().await;
   }
 
@@ -550,6 +552,8 @@ pub struct OpenParts {
   pub context: Signal<Arc<[Context]>>,
   pub answers: Signal<Option<Arc<Begun>>>,
   pub waiting: Signal<Arc<[Arc<Waiting>]>>,
+  /// Those that an agent is just getting. Whether they can still be taken out is not sure yet.
+  pub asked_back: Signal<Arc<BTreeSet<u64>>>,
   /// `None` as long as the runner has not said it.
   pub surroundings: Signal<Option<Arc<Surroundings>>>,
 
@@ -734,6 +738,7 @@ impl OpenChat {
       context: Signal::new(Arc::default()),
       answers: Signal::new(None),
       waiting: Signal::new(Arc::default()),
+      asked_back: Signal::new(Arc::default()),
       surroundings: Signal::new(None),
       chosen: Signal::new(None),
       chosen_mode: Signal::new(None),
@@ -765,6 +770,18 @@ impl OpenChat {
   pub fn is_at_work(&self) -> bool {
     let works = |listed: &Arc<Shown>| listed.chat.now != Now::Idle;
     self.listed.with_untracked(|listed| listed.as_ref().is_some_and(works))
+  }
+
+  /// With what was taken out of its row, for nobody else has that if this window breaks off.
+  fn written(&self) -> String {
+    let all = Draft::new(self.draft.text.get_untracked(), Arc::default());
+    let editing = successors(self.editing.get_untracked(), |editing| {
+      editing.stood_there_before.clone()
+    });
+    for editing in editing.filter(|editing| editing.earlier().is_none()) {
+      all.begins_with(&editing.draft.text.get_untracked(), &[]);
+    }
+    all.text.get_untracked()
   }
 
   pub fn stops_editing(&self) -> Option<Arc<Editing>> {
@@ -845,8 +862,8 @@ impl OpenChat {
     chats::stop(self);
   }
 
-  pub fn take_out(&self, waiting: u64) -> impl Future<Output = Result<Option<TakenOut>, Refusal>> + Send + use<> {
-    chats::take_out(self, waiting)
+  pub fn take_out(&self, waiting: u64, then: impl FnOnce(Result<Option<TakenOut>, Refusal>) + Send + 'static) {
+    chats::take_out(self, waiting, then);
   }
 
   pub fn put_back(&self, waiting: u64, taken: TakenOut) {

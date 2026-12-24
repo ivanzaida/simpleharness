@@ -305,7 +305,7 @@ impl List {
 
   pub fn unsent(&self) -> Unsent {
     let open = self.open.iter();
-    let open = open.map(|(id, chat)| (*id, chat.draft.text.get_untracked()));
+    let open = open.map(|(id, chat)| (*id, chat.written()));
     let kept = self.unsent.iter().map(|(id, (text, _))| (*id, text.clone()));
     let begun = open.chain(kept).filter(|(_, text)| !text.is_empty());
     let in_new = self.new.draft.text.get_untracked();
