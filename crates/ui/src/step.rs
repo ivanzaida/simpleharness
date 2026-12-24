@@ -15,7 +15,7 @@ use simpleharness_link::visible::written_out;
 
 use crate::clock::Clock;
 use crate::controls::{focus, tip};
-use crate::explained::{self, Explained, MOST_IN_TIP};
+use crate::explained::{self, Explained};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::pane::joined;
@@ -417,7 +417,7 @@ fn held(id: &str, says: &str, text: Text, is_stop: bool) -> Element {
   held.into()
 }
 
-/// While the pointer rests on what is cut, it is there whole.
+/// While the pointer rests on what is cut, or on lines that stand as one, it is there whole.
 fn whole(
   ctx: &mut Ctx,
   id: &str,
@@ -426,16 +426,17 @@ fn whole(
   text: Text,
   holds: impl FnOnce(Text, bool) -> Element,
 ) -> Element {
-  let (label, scrolls) = (ctx.element_ref(), says.chars().count() > MOST_IN_TIP);
+  let (label, scrolls) = (ctx.element_ref(), explained::scrolls(says));
   let shown = holds(text.ref_element(label.clone()), scrolls);
   if !scrolls {
-    return tip(says)
-      .mono(is_code)
-      .max_width(explained::WIDEST)
-      .when_cut(&label)
-      .mount(ctx, shown);
+    let tip = tip(says).mono(is_code).max_width(explained::WIDEST);
+    return match says.contains('\n') {
+      true => tip,
+      false => tip.when_cut(&label),
+    }
+    .mount(ctx, shown);
   }
-  explained::card(None, says, explained::all(id, says, is_code)).mount(ctx, shown)
+  explained::card(None, says, explained::all(id, says, says, is_code)).mount(ctx, shown)
 }
 
 fn works() -> Element {

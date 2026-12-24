@@ -2,7 +2,7 @@ use serde_json::Value;
 use simpleharness_link::changes::How;
 use simpleharness_link::visible::{name_read_back, written_out};
 use simpleharness_ui::explained::Explained;
-use simpleharness_ui::words::{short_path, split_path};
+use simpleharness_ui::words::{in_lines, short_path, split_path};
 
 use crate::place::Pane;
 use crate::story::steps::Call;
@@ -218,7 +218,10 @@ pub fn command(call: &Call) -> Word {
       agent: call.agent.clone(),
       says: says.to_owned(),
     }),
-    (command, _) => code_or(command, "steps.what.command"),
+    (Some(command), None) => Word::Code(in_lines(command)),
+    (None, _) => Word::Text {
+      key: "steps.what.command",
+    },
   }
 }
 
