@@ -367,7 +367,7 @@ fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word) -> Element {
   if let Word::Command(explained) = word {
     // The focus on the line would else have to show it, over what stands below, for each line that it comes by.
     let shown = held(&id, &shown, text, true);
-    return explained.mount(ctx, &id, |whole| whole, shown);
+    return explained.mount(ctx, &id, false, shown);
   }
   let (Word::Link(name), Some(on_link)) = (word, line.on_link.clone()) else {
     return whole(ctx, &id, says, of == Type::Code, text, |text, scrolls| {

@@ -340,6 +340,28 @@ fn approval_says_what_the_agent_says_of_its_command() {
 }
 
 #[test]
+fn approval_shows_nothing_of_the_command_before() {
+  let mut shown = row((720, 480), [explained("cargo test")]);
+  let place = shown.screen.bounds("asks-command-0");
+  shown.screen.hover_at(place.x + 20.0, place.y + 10.0);
+  shown.screen.wait(HALF_A_SECOND);
+  shown.screen.wait(HALF_A_SECOND);
+  assert!(shown.screen.shows("Codex: Runs the tests"));
+  shown.change(|asks| {
+    (asks.number, asks.can_be_allowed) = (2, When::NotYet);
+    asks.wants = [code("Run", "cargo run")].into();
+  });
+  shown.screen.wait(HALF_A_SECOND);
+  shown.screen.hover_at(place.x + 21.0, place.y + 10.0);
+  shown.screen.wait(HALF_A_SECOND);
+  let texts = shown.screen.texts();
+  assert!(
+    !texts.contains("Runs the tests") && !texts.contains("Look at the change"),
+    "{texts}"
+  );
+}
+
+#[test]
 fn approval_can_be_read_to_the_end() {
   let hides = format!("echo done\u{200f}\u{200f}{}&& rm -rf ~", " ".repeat(400));
   let letters = "x".repeat(4000);
