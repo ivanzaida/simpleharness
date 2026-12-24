@@ -21,7 +21,9 @@ use lurq::app::runtime::{ClipboardReader, ClipboardWriter};
 use lurq::app::theme::MotionDuration;
 use lurq::app::window::{Appearance, WindowHandle};
 use lurq::app::{App, Tree};
-use lurq::components::{ChromeBorderPolicy, ChromeTitleBar, Column, ResizeHandlePolicy, WindowChrome};
+use lurq::components::{
+  ChromeBorderPolicy, ChromeTitleBar, Column, OBJECT_CHARACTER, ResizeHandlePolicy, WindowChrome,
+};
 use lurq::core::{ElementRect, NodeId};
 use lurq::images::wait_for_decoded_images;
 use lurq::layout::quad::Quad;
@@ -156,6 +158,21 @@ impl Screen {
   #[track_caller]
   pub fn drawn(&self) -> RenderList {
     self.pen().drawn()
+  }
+
+  /// What waits for the pointer or the focus is there before that, and only its letters are not drawn.
+  #[track_caller]
+  pub fn is_seen(&mut self, id: &str) -> bool {
+    let (bounds, list) = (self.bounds(id), self.drawn());
+    list.glyphs.iter().any(|glyph| {
+      let (x, y) = (glyph.x + glyph.width / 2.0, glyph.y + glyph.height / 2.0);
+      let is_in = (bounds.x..bounds.x + bounds.width).contains(&x) && (bounds.y..bounds.y + bounds.height).contains(&y);
+      let mut around = list
+        .layers
+        .iter()
+        .filter(|layer| (layer.start_order..layer.end_order).contains(&glyph.order));
+      is_in && glyph.color[3] > 0.0 && around.all(|layer| layer.is_visible())
+    })
   }
 
   /// For what moves alone. What waits for its time, such as a tip, comes with `wait`.
@@ -816,7 +833,7 @@ impl<D: Dialog> Component for Part<D> {
       .title_bar(ChromeTitleBar::new().height(0.0).draw(|_, _| Element::new()))
       .border(ChromeBorderPolicy::Hidden)
       .resize_handles(ResizeHandlePolicy::Disabled);
-    self.around.window(ctx, chrome, |ctx| {
+    self.around.layers(ctx, chrome, false, |ctx| {
       Column::new()
         .size(ALL, ALL)
         .background(Shade::Panel)
@@ -871,14 +888,24 @@ fn way_to<'a>(element: ElementRef<'a>, id: &str, around: &mut Vec<NodeId>) -> Op
 }
 
 fn gather(element: ElementRef<'_>, texts: &mut Vec<String>) {
-  each(element, 0, &mut |element, _| {
-    texts.extend(
-      element
-        .text_content()
-        .filter(|text| !text.is_empty())
-        .map(str::to_owned),
-    );
-  });
+  let own = element.text_content().filter(|text| !text.is_empty());
+  let Some(own) = own else {
+    return element.children().into_iter().for_each(|child| gather(child, texts));
+  };
+  let mut line = String::new();
+  let mut objects = element.children().into_iter();
+  let mut apart = Vec::new();
+  for letter in own.chars() {
+    let object = (letter == OBJECT_CHARACTER).then(|| objects.next()).flatten();
+    // One that is only a text is read as a piece of the line.
+    match object.as_ref().and_then(ElementRef::text_content) {
+      Some(text) => line.push_str(text),
+      None => line.push(letter),
+    }
+    apart.extend(object.filter(|object| object.text_content().is_none()));
+  }
+  texts.push(line);
+  apart.into_iter().chain(objects).for_each(|child| gather(child, texts));
 }
 
 fn folder_of_pictures(named: Option<OsString>) -> Option<PathBuf> {

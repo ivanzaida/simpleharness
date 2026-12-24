@@ -12,9 +12,9 @@ use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
 
 use crate::desk::Desk;
-use crate::known::{self, AtLimit, Known, Mend, SignInTo};
+use crate::known::{self, Agent, AtLimit, Known, Mend, SignInTo};
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Answers(Arc<Mutex<Heard>>);
 
 #[derive(Default)]
@@ -37,7 +37,7 @@ pub struct Answered {
 
 impl Answers {
   pub fn provide(ctx: &mut Ctx) {
-    ctx.provide(Self(Arc::default()));
+    ctx.provide(Self::default());
   }
 
   pub fn of(ctx: &mut Ctx) -> Self {
@@ -67,6 +67,12 @@ impl Answers {
       None => own.is_asked = true,
     }
     own.clone()
+  }
+
+  pub fn lacks_its_program(&self, known: &Known, agent: &Agent) -> bool {
+    let accounts = agent.accounts.iter();
+    let answers: Vec<_> = accounts.map(|account| self.about(known, &account.id)).collect();
+    newest(&answers).is_some_and(Answered::is_missing)
   }
 
   pub fn what_helps(&self, known: &Known, account: &str) -> Option<Help> {

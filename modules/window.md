@@ -366,15 +366,18 @@ how they are used in `examples/` and `tests/`.
 | 61 | 5 | The words of a reply as they are written | words-as-written | merged |
 | 62 | 5 | What the plan promises | promises | merged |
 | 63 | 5 | Scrolling with the wheel held down | wheel-held | merged |
-| 64 | 5 | What the second try has found: the settings | tried-settings | planned |
+| 64 | 5 | What the second try has found: the settings | tried-settings | merged |
 | 65 | 5 | What the second try has found: the sidebar, the menus and the message box | tried-rest | planned |
-| 66 | 6 | Time and copy under messages | under-messages | planned |
+| 66 | 6 | Time and copy under messages | under-messages | merged |
 | 67 | 6 | The runner goes back in a chat, and begins one from another | goes-back | planned |
 | 68 | 7 | Edit a message, and a new chat from here | edit-and-fork | planned |
 | 69 | 7 | Going back to before a message, with the files | back-with-files | planned |
 | 70 | 6 | What the second try has found: writing, choosing and answering | tried-writing | planned |
 | 71 | 6 | What the second try has found: steps, panes and times | tried-steps | planned |
 | 72 | 6 | Replies as the models write them | as-models-write | planned |
+| 73 | 6 | The line around the window goes round its corners | round-corners | merged |
+| 74 | 6 | The row under a message shows only under the pointer, and fades | row-on-hover | planned |
+| 75 | 6 | Every control shows the hand, and the message box the text cursor only where one writes | right-cursor | planned |
 
 ### 1. The connection to the runner
 
@@ -1985,8 +1988,8 @@ how they are used in `examples/` and `tests/`.
     that nothing stands behind yet are not there.
   - The row of a reply stands below the last line of its turn, whatever that line is, and only once the turn has ended, however it ended. Copy takes the last text of the turn, as the agent wrote it. A
     turn without words, or a message of pictures alone, has the time and no copy.
-  - The row of the last message and of the last reply is always there. An earlier one shows while the pointer is anywhere on that message or reply or on the row itself, and while the focus is in it.
-    Tab reaches its buttons.
+  - (Changed by task 74.) The row of the last message and of the last reply is always there. An earlier one shows while the pointer is anywhere on that message or reply or on the row itself, and while
+    the focus is in it. Tab reaches its buttons.
   - The row stands in the space between two messages that is there anyway: nothing moves when it comes or goes, and the distances stay as they are. Below the last line of a chat there is room for it.
   - The time: "just now" for less than a minute, then "1 minute ago", "3 minutes ago", "1 hour ago", "5 hours ago", "1 day ago", up to "6 days ago"; from then on the date, "17 December", with the year
     if it is another one. The tip over it says the day and the time of day in full. It goes on by itself, by the minute.
@@ -2146,6 +2149,66 @@ how they are used in `examples/` and `tests/`.
   - The button that copies a reply gives what the model wrote. What was marked and copied has the line breaks that one sees.
   - The page of the handbook has a reply with all of these forms.
 - **Not here.** Formulas: they stay as they are written. Files and web pages in the panes: they show their source.
+
+### 73. The line around the window goes round its corners
+
+- **Goal.** The person said on 24 December, with a picture: "app window corners are broken". The thin line around the window ends before each corner, and the round part has no edge.
+- **Files.** `ui`: `window.rs`, tests `window.rs`. App: `frame.rs`, `start.rs`, `outside.rs` if Windows has to be asked. Handbook: `frame.rs`, `start.rs`. `docs/lurq-faults.md`.
+- **Given.** `chrome` in `ui/window.rs` lets lurq draw the line (`ChromeBorderPolicy::Visible`): four straight strips along the edges, `border_layers` in lurq's `components/window_chrome.rs`. Windows
+  11 rounds the window itself, for we ask it to with `with_rounded_corners(true)`: by 8 pixels at a scale of 100%, more at a larger one. So it cuts off the ends of the strips, and in the curve nothing
+  is drawn. The line that Windows could draw is switched off by lurq (`set_border_color(WindowBorderColor::None)`).
+- **Done when.**
+  - The line goes around the window in one piece, through all four corners, in the colour and width it has now, dark and light, in the app and in the handbook.
+  - It follows the rounding of Windows at every scale: nothing of the line is cut off, and nothing of the window stands outside of it.
+  - A window that fills the screen has no line, as those of other programs.
+  - Where Windows does not round, the corners of the line in the app are square as well: beside another window (snapped), and on Windows 10.
+  - It is drawn over the title bar, the page and what dims them, and takes no press: the outermost pixels still resize the window, and in a window that fills the screen the button to close still hears
+    the very corner.
+  - It renders only when the window's size or state changes: `quick` holds that.
+  - The fault is in `docs/lurq-faults.md`, with a small example, for lurq is the user's.
+- **Not here.** Another shadow or another radius of the window. Square corners in the handbook: it asks Windows nothing, and a second copy of these calls costs more than the fault. So beside another
+  window and on Windows 10 its line stays round, and a bit of the title bar's and the page's ground stands outside of it in the corners.
+
+### 74. The row under a message shows only under the pointer, and fades
+
+- **Goal.** The person said on 24 December, after they had tried task 66: "actions and timestamp should only show when I hover over the component that combines actions + timestamp and a message with
+  appear/disappear anim like in claude code".
+- **Files.** `ui`: `under_message.rs`, its tests, the page of the handbook for a chat. App: `chat/transcript/under.rs`, `chat/transcript/lines.rs`, `chat/transcript/row.rs`, tests `under_messages.rs`,
+  `quick.rs`, `quick/`. `PLAN.md`, under "Chat".
+- **Given.** Now the rows of the last message and of the last reply are always there (`Under::stays`), and any other one shows while the pointer is somewhere on the lines of its message or reply, over
+  the whole width of the chat. It is there or not, without a way between. lurq moves the opacity of an element by itself (`.transition(..)`), and menus have their times from `theme/menus.rs`.
+- **Done when.**
+  - No row is always there, that of the last message and of the last reply neither.
+  - A message and its row are one block, and the row shows while the pointer is in that block. For a message of the person the block is as wide as the wider of the bubble and the row, and has the
+    pictures above the bubble in it: in the empty space beside a bubble nothing shows. For a reply it is the width of the text, from the line with the agent's name down to the row, with all steps and
+    the spaces between them.
+  - From the message one gets to the buttons without the row going, and from one line of a reply to the next without a flicker.
+  - It fades in and fades out, each in 160 milliseconds, the time in which a menu opens. If the pointer comes back while it fades out, it comes back from where it is. Where the person has switched
+    animations off in Windows, it is there and gone at once.
+  - With the focus in it, it shows as well, and Tab reaches its buttons. Whoever listens to the window finds them at any time.
+  - Nothing moves: the row stands in the space that is there anyway, and below the last line there is room for it.
+  - The fade renders nothing. A pointer that goes over a long chat, or a chat that is scrolled under it, renders only the rows that come and go.
+  - `quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it` failed once in the run of all tests, with one `LineRow` more in one of the two chats that it compares, and passes alone. Find out
+    which row that is, and make the test say what it means without failing on a busy computer.
+  - `PLAN.md` says when the row shows.
+- **Not here.** The drawings: they are changed at the same time. The other buttons: tasks 68 and 69.
+
+### 75. Every control shows the hand, and the message box the text cursor only where one writes
+
+- **Goal.** The person said on 24 December, trying the app: "controls inside chat composer (where I write the message) should change cursor to pointer on hover, right now no matter where inside the
+  composer - I see caret cursor".
+- **Files.** `ui`: `theme/controls.rs`, `message_box.rs`, `screen.rs` for what a test needs, and any component in which the new test finds a wrong cursor; tests of `ui` and of the handbook.
+- **Given.** lurq shows the cursor of the innermost element under the pointer that names one, and its `Button` names none (`ui/button.rs`; `ui/segmented.rs` and `ui/toggle.rs` neither). So each of our
+  buttons shows whatever is around it: the arrow in most places, the text cursor in the message box, where the whole box names it, and in a reply, where the text does (`reply.rs`).
+- **Done when.**
+  - Everything one can press shows the hand, wherever it stands: every kind of button (main, quiet, plain, with a symbol only, of a menu, chooser), segments, switches, rows, lines of menus, links,
+    pictures that open. That comes from the look of the component, not from each place that uses it.
+  - What cannot be pressed now shows the arrow, also in the message box and in a reply.
+  - In the message box the text cursor shows over the place where one writes, with the room around the text, and nowhere else: between the controls and around them it is the arrow. A click there still
+    goes to the text, as before.
+  - Other fields to write in, those of the settings and of the dialogs, have the text cursor over their text, and the hand or the arrow over what else stands in them.
+  - A test of the handbook goes over every page and holds that whatever can be pressed shows the hand and whatever is disabled does not, so that a new component cannot forget it.
+- **Not here.** Cursors for dragging a pane wider or moving the window.
 
 ## Left out
 

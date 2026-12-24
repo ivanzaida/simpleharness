@@ -3,19 +3,22 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::Column;
+use lurq::components::{Column, Row};
 use lurq::core::{ElementRef, Memo};
 use lurq::layout::Alignment;
 use lurq::node::Element;
 use simpleharness_link::chat::Begun;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::chat::{FIRST_LINES, MOST_LINES, byline};
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::picture::Whose;
 use simpleharness_ui::reply::{Pressed, Reply};
 use simpleharness_ui::theme::Space;
+use simpleharness_ui::under_message::LEFT_OF_WORDS;
 
 use super::lines::Item;
 use super::reading::Reading;
+use super::under::Pointed;
 use super::yours::{Yours, YoursProps};
 use super::{ALL, TranscriptProps};
 use crate::chat::answers::{AnswersLine, AnswersLineProps};
@@ -38,7 +41,7 @@ const PICTURES: f32 = 120.0;
 
 pub type OnPress = Arc<dyn Fn(Pressed) + Send + Sync>;
 
-pub fn stands(helper: Option<u32>, above: Space, said: impl Into<Element>) -> Column {
+pub fn stands(helper: Option<u32>, above: Option<Space>, said: impl Into<Element>) -> Column {
   let (beside, widest) = match helper {
     None => (BESIDE, Some(WIDEST)),
     Some(_) => (Space::Md.px(), None),
@@ -47,7 +50,7 @@ pub fn stands(helper: Option<u32>, above: Space, said: impl Into<Element>) -> Co
   let mut column = Column::new()
     .width(ALL)
     .overflow_visible()
-    .padding_top(above)
+    .padding_top(above.map_or(0.0, Space::px))
     .child(said);
   if let Some(widest) = widest {
     column = column.max_width(widest);
@@ -60,6 +63,15 @@ pub fn stands(helper: Option<u32>, above: Space, said: impl Into<Element>) -> Co
     .child(column)
 }
 
+fn stands_under(row: Row) -> Column {
+  Column::new()
+    .width(ALL)
+    .align_items(Alignment::Center)
+    .padding_left(BESIDE - LEFT_OF_WORDS)
+    .padding_right(BESIDE)
+    .child(row.max_width(WIDEST + LEFT_OF_WORDS))
+}
+
 pub fn about(says: &Says) -> f32 {
   let lines = |text: &str| {
     let ends = text.bytes().filter(|byte| *byte == b'\n').count();
@@ -67,7 +79,7 @@ pub fn about(says: &Says) -> f32 {
   };
   let rows = |text: &str| lines(text) as f32 * ROW;
   match says {
-    Says::You { text, pictures } => {
+    Says::You { text, pictures, .. } => {
       let pictures = if pictures.is_empty() { 0.0 } else { PICTURES };
       let lines = match lines(text) {
         lines if lines > MOST_LINES as usize => FIRST_LINES as usize + 1,
@@ -77,7 +89,7 @@ pub fn about(says: &Says) -> f32 {
     }
     Says::Task(text) => rows(text) + 2.0 * Space::Md.px(),
     Says::Text(text) => rows(text),
-    Says::Agent(_) | Says::Step(_) | Says::Plan(_) | Says::Answers(_) | Says::Unanswered(_) | Says::End(_) => ROW,
+    Says::Agent { .. } | Says::Step(_) | Says::Plan(_) | Says::Answers(_) | Says::Unanswered(_) | Says::End(_) => ROW,
   }
 }
 
@@ -104,6 +116,8 @@ pub struct LineRow {
   key: Option<Key>,
   reading: Reading,
   element: Arc<ElementRef>,
+  pointed: Pointed,
+  is_pointed: Option<Memo<bool>>,
 }
 
 impl Component for LineRow {
@@ -123,9 +137,17 @@ impl Component for LineRow {
     }
     let was_at = AtomicUsize::new(match item {
       Item::Line { at, .. } => at,
-      Item::Bottom(_) => 0,
+      Item::Under(_) | Item::Bottom(_) => 0,
     });
+    let pointed = ctx
+      .use_context::<Pointed>()
+      .expect("the lines provide what the pointer is on");
+    let is_pointed = match &item {
+      Item::Under(under) => Some(pointed.is_on(ctx, under.head.key)),
+      Item::Line { .. } | Item::Bottom(_) => None,
+    };
     let line = ctx.memo(move || {
+      key?;
       let lines = of.lines();
       let is_it = |line: &&Arc<Line>| Some(line.key) == key;
       let at = was_at.load(Ordering::Relaxed);
@@ -142,20 +164,31 @@ impl Component for LineRow {
       key,
       reading,
       element,
+      pointed,
+      is_pointed,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let props = ctx.props::<RowProps>().clone();
-    let above = match props.item {
-      Item::Line { above, .. } => above,
-      Item::Bottom(space) => return Column::new().width(ALL).height(space.px()),
+    let (above, head) = match &props.item {
+      Item::Line { above, head, .. } => (*above, *head),
+      Item::Under(under) => {
+        let is_pointed = self.is_pointed.as_ref().is_some_and(Memo::get);
+        let row = stands_under(under.shown(&Words::of(ctx), is_pointed));
+        return self.pointed.watches(row, under.head.key);
+      }
+      Item::Bottom(height) => return Column::new().width(ALL).height(*height),
     };
     let Some(line) = self.line.get() else {
       return Column::new();
     };
     let said = self.said(ctx, &props, &line);
-    stands(props.of.helper, above, said).ref_element((*self.element).clone())
+    let row = stands(props.of.helper, above, said).ref_element((*self.element).clone());
+    match head {
+      Some(head) => self.pointed.watches(row, head),
+      None => row,
+    }
   }
 
   fn after_layout(&self) {
@@ -171,7 +204,7 @@ impl LineRow {
   fn said(&self, ctx: &mut Ctx, props: &RowProps, line: &Arc<Line>) -> Element {
     let (chat, key) = (props.of.chat.clone(), line.key);
     match &line.says {
-      Says::You { text, pictures } => {
+      Says::You { text, pictures, .. } => {
         let pictures = (!pictures.is_empty()).then(|| small(&chat, &format!("message-{key}"), pictures, Whose::Yours));
         // Without words an empty bubble would stand there.
         let message = (!text.is_empty()).then(|| {
@@ -185,7 +218,7 @@ impl LineRow {
           .with_children(message)
           .into()
       }
-      Says::Agent(by) => ctx.mount_keyed::<Byline>("agent", BylineProps { by: by.clone() }),
+      Says::Agent { by, .. } => ctx.mount_keyed::<Byline>("agent", BylineProps { by: by.clone() }),
       Says::Task(text) => {
         // It is said once, together with the task.
         let from = chat.helpers.with_untracked(|helpers| {
