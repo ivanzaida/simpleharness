@@ -30,6 +30,7 @@ const MORE: usize = 100;
 #[derive(Clone, PartialEq)]
 pub struct ProjectProps {
   pub folder: String,
+  pub above: Option<String>,
   pub is_archive: bool,
 }
 
@@ -51,7 +52,7 @@ impl Component for ListedProject {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
-    let ProjectProps { folder, is_archive } = ctx.props::<ProjectProps>().clone();
+    let ProjectProps { folder, is_archive, .. } = ctx.props::<ProjectProps>().clone();
     let files = ctx.use_context::<Files>().expect("the sidebar provides them");
     let here = ctx.use_context::<Here>().expect("the sidebar provides it");
     let folds = match is_archive {
@@ -112,7 +113,8 @@ impl Component for ListedProject {
     }
     let heading = ProjectRow {
       id: id.as_str().into(),
-      folder: props.folder.to_string(),
+      folder: props.folder.clone(),
+      above: props.above.clone(),
       folded,
       is_selected: self.hides_open.get(),
       buttons,
@@ -182,7 +184,7 @@ impl Component for ChatsOfProject {
   type Props = ProjectProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let ProjectProps { folder, is_archive } = ctx.props::<ProjectProps>().clone();
+    let ProjectProps { folder, is_archive, .. } = ctx.props::<ProjectProps>().clone();
     let files = ctx.use_context::<Files>().expect("the sidebar provides them");
     let here = ctx.use_context::<Here>().expect("the sidebar provides it");
     let chats = ctx.memo(move || files.with(|files| files.in_project(&folder, is_archive)));

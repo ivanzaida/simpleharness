@@ -11,8 +11,8 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::Handle;
 use simpleharness_ui::theme::NOT_NOW;
 use simpleharness_ui::under_box::{Opens, SettingsRow};
-use simpleharness_ui::words;
 
+use crate::apart::Apart;
 use crate::chat::account_menu::{AccountMenu, AccountMenuProps};
 use crate::chat::mode_menu::{ModeMenu, ModeMenuProps};
 use crate::chat::models::instead::trouble_of;
@@ -48,6 +48,7 @@ struct OfChat {
   account_menu: Handle,
   mode_menu: Handle,
   servers_menu: Handle,
+  project: Memo<Option<String>>,
   account: Memo<Option<Account>>,
   mode: Memo<Mode>,
   tools_on: Memo<usize>,
@@ -67,6 +68,13 @@ impl Component for OfChat {
         if known.is_away() {
           menus.iter().for_each(Handle::close);
         }
+      })
+    };
+    let project = {
+      let (settings, project) = (desk.known.settings().clone(), chat.project.clone());
+      ctx.memo(move || {
+        let (settings, project) = (settings.get(), project.get());
+        project.map(|folder| Apart::of(&settings.projects).name(&folder))
       })
     };
     let account = {
@@ -97,6 +105,7 @@ impl Component for OfChat {
       account_menu,
       mode_menu,
       servers_menu,
+      project,
       account,
       mode,
       tools_on,
@@ -107,8 +116,8 @@ impl Component for OfChat {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let chat = ctx.props::<UnderBoxProps>().chat.clone();
     let is_new = chat.number.get().is_none();
-    let project = match chat.project.get() {
-      Some(folder) => words::split_path(&folder).0.to_owned(),
+    let project = match self.project.get() {
+      Some(name) => name,
       None if is_new => Words::of(ctx).t("under_box.add_project").to_string(),
       None => return Column::new(),
     };

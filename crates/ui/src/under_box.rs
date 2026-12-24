@@ -16,7 +16,7 @@ use simpleharness_link::visible::written_out;
 use crate::controls::{icon_button, plain, spinner, tip};
 use crate::i18n::Words;
 use crate::menu::{Handle, Menu, WIDTH, item, menu};
-use crate::rows::{LEAST_OF_A_NAME, cut};
+use crate::rows::{LEAST_OF_A_NAME, cut, middle_dot};
 use crate::signals::{Watching, set};
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
 use crate::words;
@@ -368,7 +368,9 @@ pub fn project(name: &str, folder: &str) -> MenuItem {
   if folder.is_empty() {
     return project;
   }
-  let folder = cut(&format!("· {}", written_out(folder)), Type::Label).color(Shade::Soft);
+  let folder = cut(&written_out(folder), Type::Label)
+    .color(Shade::Soft)
+    .keeps_its_end();
   // It gives way before the name, which a line of a menu cuts in the order 0.
   let folder = Row::new()
     .min_width(0.0)
@@ -376,6 +378,9 @@ pub fn project(name: &str, folder: &str) -> MenuItem {
     .shrink_order(-1)
     .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_NAME))
     .shrink_then(1, ShrinkLimit::MinSize)
+    .spacing(Space::Xs)
+    .align_items(Alignment::Center)
+    .child(middle_dot())
     .child(folder);
   project.content(folder)
 }

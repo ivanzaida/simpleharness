@@ -24,6 +24,7 @@ pub fn cut(text: &str, of: Type) -> Cut {
     text: text.into(),
     of,
     shade: None,
+    cuts: TextOverflow::Elipsis,
     gives: Gives::Alone,
     tip: Tip::WhenCut,
   }
@@ -35,6 +36,7 @@ pub struct Cut {
   text: Arc<str>,
   of: Type,
   shade: Option<Shade>,
+  cuts: TextOverflow,
   gives: Gives,
   tip: Tip,
 }
@@ -55,6 +57,11 @@ enum Gives {
 impl Cut {
   pub fn color(mut self, shade: Shade) -> Self {
     self.shade = Some(shade);
+    self
+  }
+
+  pub(crate) fn keeps_its_end(mut self) -> Self {
+    self.cuts = TextOverflow::ElipsisStart;
     self
   }
 
@@ -99,7 +106,7 @@ impl Component for Drawn {
     let mut text = Text::new(&cut.text)
       .variant(cut.of)
       .nowrap()
-      .text_overflow(TextOverflow::Elipsis)
+      .text_overflow(cut.cuts)
       .min_width(0.0)
       .flex_shrink(1.0)
       .ref_element(self.text.clone());

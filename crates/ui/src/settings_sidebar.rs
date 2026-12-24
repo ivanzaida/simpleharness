@@ -30,6 +30,8 @@ pub enum Page {
 pub struct Project {
   pub folder: Arc<str>,
   pub name: String,
+  /// The folder in which it differs from another project of the same name.
+  pub above: Option<String>,
 }
 
 #[derive(Clone)]
@@ -87,12 +89,13 @@ impl Component for Drawn {
       ctx.scroll_into_view(&self.open);
     }
     let words = Words::of(ctx);
-    let link = |symbol, label: &str, id: String, page: Page| {
+    let link = |symbol, label: &str, above: Option<&str>, id: String, page: Page| {
       let is_open = page == shown.open;
       let props = Leads {
         id,
         symbol,
         label: label.to_owned(),
+        above: above.map(str::to_owned),
         page,
         is_open,
         is_disabled: shown.are_pages_disabled,
@@ -112,7 +115,14 @@ impl Component for Drawn {
     let heading = |says: &str| heading(&words.t(says)).opacity(if shown.are_pages_disabled { NOT_NOW } else { 1.0 });
     let projects = shown.projects.iter().map(|project| {
       let page = Page::Project(project.folder.clone());
-      link("folder", &project.name, id(&project.folder), page).key(project.folder.clone())
+      link(
+        "folder",
+        &project.name,
+        project.above.as_deref(),
+        id(&project.folder),
+        page,
+      )
+      .key(project.folder.clone())
     });
     column(&shown.id)
       .ref_element(self.beside.frame())
@@ -121,18 +131,21 @@ impl Component for Drawn {
       .child(link(
         "settings-2",
         &words.t("settings_sidebar.general"),
+        None,
         id("general"),
         Page::General,
       ))
       .child(link(
         "bot",
         &words.t("settings_sidebar.agents"),
+        None,
         id("agents"),
         Page::Agents,
       ))
       .child(link(
         "plug",
         &words.t("common.mcp_servers"),
+        None,
         id("servers"),
         Page::Servers,
       ))
@@ -146,6 +159,7 @@ struct Leads {
   id: String,
   symbol: &'static str,
   label: String,
+  above: Option<String>,
   page: Page,
   is_open: bool,
   is_disabled: bool,
@@ -154,7 +168,8 @@ struct Leads {
 
 impl PartialEq for Leads {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, self.symbol, &self.label, &self.page) == (&other.id, other.symbol, &other.label, &other.page)
+    (&self.id, self.symbol, &self.page) == (&other.id, other.symbol, &other.page)
+      && (&self.label, &self.above) == (&other.label, &other.above)
       && (self.is_open, self.is_disabled) == (other.is_open, other.is_disabled)
       && Arc::ptr_eq(&self.on_open, &other.on_open)
   }
@@ -174,15 +189,19 @@ impl Component for Link {
       id,
       symbol,
       label,
+      above,
       page,
       is_open,
       is_disabled,
       on_open,
     } = ctx.props::<Leads>().clone();
     let link = match &page {
-      // Two projects can have the same name.
       Page::Project(folder) => sidebar_link(symbol, &label).whole(written_out(folder)),
       _ => sidebar_link(symbol, &label),
+    };
+    let link = match above {
+      Some(above) => link.detail(above),
+      None => link,
     };
     let opens = Keys::of(ctx).presses().once(&id, move || on_open(&page));
     link.id(id).selected(is_open).disabled(is_disabled).on_click(opens)

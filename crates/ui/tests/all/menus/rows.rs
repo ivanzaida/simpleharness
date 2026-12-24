@@ -63,6 +63,7 @@ fn project(id: &str, name: &str, heard: &Heard, ctx: &mut Ctx) -> ProjectRow {
   ProjectRow {
     id: id.into(),
     folder: format!(r"E:\code\{name}"),
+    above: None,
     folded: None,
     is_selected: false,
     buttons: vec![more.mount(ctx), new.mount(ctx)],
@@ -354,6 +355,7 @@ fn menus_rows_of_projects_with_the_same_name_say_their_folder() {
     let heard = Heard::default();
     let old = ProjectRow {
       folder: r"D:\old\ferry-times".to_owned(),
+      above: None,
       ..project("old", "", &heard, ctx)
     };
     vec![project("new", "ferry-times", &heard, ctx).into(), old.into()]
