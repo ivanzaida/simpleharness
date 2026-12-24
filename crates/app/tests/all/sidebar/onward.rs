@@ -1,0 +1,260 @@
+use super::*;
+
+fn goes_to(screen: &mut Screen, id: &str) {
+  let mut stops = Vec::new();
+  while screen.focus().as_deref() != Some(id) {
+    screen.key("Tab");
+    stops.extend(screen.focus());
+    assert!(stops.len() < 300, "no {id} in {stops:?}");
+  }
+}
+
+fn does(screen: &mut Screen, id: ChatId, item: &str) {
+  goes_to(screen, &format!("{}-more", chat(id)));
+  screen.key("Enter");
+  screen.settle();
+  while screen.focus().as_deref() != Some(item) {
+    screen.key("Down");
+  }
+  screen.key("Enter");
+  screen.settle();
+  if item == "chat-delete" {
+    goes_to(screen, "delete");
+    screen.key("Enter");
+  }
+  screen.until("it has gone", |screen| !screen.is_there(&chat(id)));
+  screen.until("nothing asks any more", |screen| {
+    !screen.is_there("delete-chat") && !screen.is_there("chat-menu")
+  });
+  screen.settle();
+}
+
+fn of_one_project(chats: ChatId) -> World {
+  let mut world = World::default();
+  world.settings.projects.push(with_nothing(PHOTO_SORTER.to_owned()));
+  world.chats.extend(many(PHOTO_SORTER, chats));
+  world
+}
+
+#[test]
+fn sidebar_leads_the_focus_on_from_a_chat_that_goes() {
+  const FIRST: ChatId = 1000;
+  for item in ["chat-delete", "chat-archive"] {
+    let stage = Stage::with(of_one_project(14));
+    let mut screen = Screen::on(&stage);
+    screen.settle();
+    let shown = page(&screen);
+    for (gone, next) in [(FIRST + 2, FIRST + 3), (FIRST + 10, FIRST + 11), (FIRST, FIRST + 1)] {
+      does(&mut screen, gone, item);
+      assert_eq!(screen.focus(), Some(chat(next)), "{item} {gone}");
+    }
+    assert_eq!(page(&screen), shown, "{item}");
+  }
+}
+
+#[test]
+fn sidebar_leads_the_focus_up_from_the_last_chat_and_from_the_only_one_to_a_new_chat() {
+  for item in ["chat-delete", "chat-archive"] {
+    let stage = Stage::with(of_one_project(2));
+    let mut screen = Screen::on(&stage);
+    screen.settle();
+    does(&mut screen, 1001, item);
+    assert_eq!(screen.focus(), Some(chat(1000)), "{item}");
+    does(&mut screen, 1000, item);
+    assert_eq!(screen.focus().as_deref(), Some("sidebar-new-chat"), "{item}");
+  }
+}
+
+#[test]
+fn sidebar_leads_the_focus_on_from_a_chat_that_is_brought_back() {
+  let stage = Stage::with(with_an_archive());
+  let mut screen = Screen::on(&stage);
+  shows_the_archive(&mut screen);
+  let listed: Vec<_> = rows(&screen).into_iter().filter(|id| id.starts_with("chat-")).collect();
+  assert_eq!(listed, [FARES, SUMMER, SET_UP, BY_DATE, PHOTOS].map(chat));
+  let next = [
+    (BY_DATE, chat(PHOTOS)),
+    (PHOTOS, chat(SET_UP)),
+    (FARES, chat(SUMMER)),
+    (SET_UP, chat(SUMMER)),
+    (SUMMER, "sidebar-new-chat".to_owned()),
+  ];
+  for (gone, next) in next {
+    does(&mut screen, gone, "chat-bring-back");
+    assert_eq!(screen.focus(), Some(next), "{gone}");
+  }
+}
+
+#[test]
+fn sidebar_leaves_the_focus_where_it_is_when_another_window_deletes_a_chat() {
+  let stage = Stage::with(of_one_project(3));
+  let mut screen = Screen::on(&stage);
+  goes_to(&mut screen, &chat(1000));
+  goes_to(&mut screen, "message-text");
+  stage.change(|world| world.chats.retain(|chat| chat.listed.id != 1000));
+  screen.until("it has gone", |screen| !screen.is_there(&chat(1000)));
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+}
+
+#[test]
+fn sidebar_leaves_the_focus_in_the_message_box_after_a_menu_that_was_left_by_mouse() {
+  let stage = Stage::with(of_one_project(3));
+  let mut screen = Screen::on(&stage);
+  let more = format!("{}-more", chat(1001));
+  goes_to(&mut screen, &more);
+  screen.key("Enter");
+  screen.settle();
+  assert!(screen.is_there("chat-menu"));
+  screen.click("message-text");
+  screen.settle();
+  screen.click("message-text");
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  screen.click(&more);
+  screen.click("chat-archive");
+  screen.until("it has gone", |screen| !screen.is_there(&chat(1001)));
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+}
+
+#[test]
+fn sidebar_leaves_the_focus_in_the_message_box_after_a_question_that_was_left_by_mouse() {
+  let stage = Stage::with(of_one_project(3));
+  let mut screen = Screen::on(&stage);
+  goes_to(&mut screen, &format!("{}-more", chat(1001)));
+  screen.key("Enter");
+  screen.settle();
+  screen.key("End");
+  screen.key("Enter");
+  screen.settle();
+  screen.click("cancel");
+  screen.until("nothing asks any more", |screen| !screen.is_there("delete-chat"));
+  screen.click("message-text");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  stage.change(|world| world.chats.retain(|chat| chat.listed.id != 1001));
+  screen.until("it has gone", |screen| !screen.is_there(&chat(1001)));
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+}
+
+#[test]
+fn sidebar_leads_the_focus_to_the_first_chat_that_show_more_brings() {
+  const FIRST: ChatId = 1000;
+  let stage = Stage::with(of_one_project(130));
+  let mut screen = Screen::on(&stage);
+  let (more, less) = (
+    format!("{}-show-more", project(PHOTO_SORTER)),
+    format!("{}-show-less", project(PHOTO_SORTER)),
+  );
+  goes_to(&mut screen, &more);
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(screen.focus(), Some(chat(FIRST + 10)));
+  goes_to(&mut screen, &more);
+  screen.key("Enter");
+  screen.settle();
+  assert!(!screen.is_there(&more));
+  assert_eq!(screen.focus(), Some(chat(FIRST + 110)));
+  goes_to(&mut screen, &less);
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(screen.focus(), Some(more.clone()));
+
+  screen.click(&more);
+  screen.settle();
+  assert_eq!(screen.focus(), Some(chat(FIRST + 10)), "by a press as well");
+}
+
+#[test]
+fn sidebar_leads_the_focus_on_when_the_news_come_before_the_answer() {
+  let stage = Stage::with(of_one_project(3));
+  let mut screen = Screen::on(&stage);
+  goes_to(&mut screen, &format!("{}-more", chat(1001)));
+  screen.key("Enter");
+  screen.settle();
+  screen.key("End");
+  screen.key("Enter");
+  screen.settle();
+  assert!(screen.is_there("delete-chat"));
+  stage.change(|world| world.chats.retain(|chat| chat.listed.id != 1001));
+  screen.until("nothing asks any more", |screen| !screen.is_there("delete-chat"));
+  screen.settle();
+  assert_eq!(screen.focus(), Some(chat(1002)));
+
+  goes_to(&mut screen, &format!("{}-more", chat(1002)));
+  screen.key("Enter");
+  screen.settle();
+  stage.change(|world| world.chat_mut(1002).unwrap().listed.put_away = true);
+  screen.until("it has gone", |screen| !screen.is_there(&chat(1002)));
+  screen.settle();
+  assert_eq!(screen.focus(), Some(chat(1000)));
+}
+
+#[test]
+fn sidebar_leaves_the_focus_in_the_message_box_when_a_chat_goes_by_mouse() {
+  for item in ["chat-delete", "chat-archive"] {
+    let stage = Stage::with(of_one_project(3));
+    let mut screen = Screen::on(&stage);
+    for id in [1001, 1000] {
+      if id == 1001 {
+        screen.right_click(&chat(id));
+      } else {
+        screen.click(&format!("{}-more", chat(id)));
+      }
+      screen.click(item);
+      screen.settle();
+      if item == "chat-delete" {
+        screen.click("delete");
+      }
+      screen.until("it has gone", |screen| !screen.is_there(&chat(id)));
+      screen.settle();
+      assert_eq!(screen.focus().as_deref(), Some("message-text"), "{item}");
+    }
+  }
+}
+
+#[test]
+fn sidebar_over_the_page_leads_nowhere_after_a_question_has_closed_it() {
+  const OPEN: ChatId = 1060;
+  type Opens = fn(&mut Screen);
+  let ways: [(Opens, &str); 2] = [
+    (|screen| screen.key("Enter"), "sidebar-new-chat"),
+    (|screen| screen.click("title-bar-sidebar"), "title-bar-sidebar"),
+  ];
+  for (opens, first) in ways {
+    let stage = Stage::with(of_one_project(100));
+    let mut screen = Screen::on(&stage);
+    screen.resize(720, 480);
+    screen.open(OPEN);
+    screen.settle();
+    goes_to(&mut screen, "title-bar-sidebar");
+    for is_deleted in [false, true] {
+      screen.key("Enter");
+      screen.settle();
+      screen.scroll("sidebar", -100_000.0);
+      match is_deleted {
+        true => does(&mut screen, 1002, "chat-delete"),
+        false => {
+          goes_to(&mut screen, &format!("{}-more", chat(1002)));
+          screen.key("Enter");
+          screen.settle();
+          screen.key("End");
+          screen.key("Enter");
+          screen.settle();
+          assert!(screen.is_there("delete-chat"));
+          screen.key("Esc");
+          screen.settle();
+        }
+      }
+      assert!(!screen.is_there("sidebar"));
+      assert_eq!(screen.focus().as_deref(), Some("title-bar-sidebar"), "{is_deleted}");
+    }
+
+    opens(&mut screen);
+    screen.settle();
+    assert!(!screen.is_there(&chat(1002)));
+    assert_eq!(screen.focus().as_deref(), Some(first));
+    assert!(screen.in_view(&chat(OPEN)), "{first}");
+  }
+}

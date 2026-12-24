@@ -5,9 +5,9 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, Timeout};
+use lurq::app::ctx::{Ctx, FocusHandle, Timeout};
 use lurq::components::{Column, Placement, Row};
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
@@ -170,6 +170,14 @@ fn boxes() -> Shown {
     )
     .within(
       COLUMN,
+      "Without any account Enter leads to where one is added",
+      tried(Begins {
+        state: State::NoAccount,
+        ..of("message-no-account", "Add the night bus.", 0)
+      }),
+    )
+    .within(
+      COLUMN,
       "While it is not known yet who would take it",
       tried(Begins {
         state: State::NotYet,
@@ -231,8 +239,10 @@ fn pickers(ctx: &mut Ctx) -> Shown {
 }
 
 fn without_accounts(ctx: &mut Ctx) -> Shown {
-  let add = add_account(ctx).id("add-account").on_click(|_| {});
-  component("message_box::add_account").state("In place of the agent, without any account", add.mount(ctx))
+  let mut of = |id: &'static str, is_needed| add_account(ctx, is_needed).id(id).on_click(|_| {}).mount(ctx);
+  component("message_box::add_account")
+    .state("In place of the agent, without any account", of("add-account", false))
+    .state("Once somebody wanted to send", of("add-account-needed", true))
 }
 
 fn tried(begins: Begins) -> Element {
@@ -279,6 +289,9 @@ struct Chat {
   at_work: Signal<usize>,
   next: Arc<AtomicU64>,
   dialogs: Dialogs<Own>,
+  add: ElementRef,
+  is_account_needed: Signal<bool>,
+  focus: FocusHandle,
 }
 
 struct Tried {
@@ -305,6 +318,9 @@ impl Component for Tried {
       at_work: Signal::new(begins.agent),
       next: Arc::default(),
       dialogs: Dialogs::of(ctx),
+      add: ElementRef::new(),
+      is_account_needed: Signal::new(false),
+      focus: ctx.focus_handle(),
     };
     for _ in 0..begins.pictures {
       chat.attach_own();
@@ -332,7 +348,10 @@ impl Component for Tried {
       let (chat, works) = (chat.clone(), works.clone());
       move || chat.is_taken(&works)
     });
-    let agent = picks(&chat, Handle::new(ctx));
+    let agent = match begins.state {
+      State::NoAccount => adds(&chat),
+      _ => picks(&chat, Handle::new(ctx)),
+    };
     let on_press = {
       let chat = chat.clone();
       Arc::new(move |press| chat.hears(press, &prepares, &works))
@@ -390,10 +409,18 @@ impl Component for Tried {
       .spacing(Space::Lg)
       .with_children(said.iter().enumerate().flat_map(|(at, said)| {
         let id = format!("{}-said-{at}", begins.id);
-        shown(&id, said)
+        shown(ctx, &id, said)
       }))
       .child(writes)
   }
+}
+
+fn adds(chat: &Chat) -> Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync> {
+  let chat = chat.clone();
+  Arc::new(move |ctx| {
+    let add = add_account(ctx, chat.is_account_needed.get()).id(format!("{}-add-account", chat.id));
+    add.ref_element(chat.add.clone()).on_click(|_| {}).mount(ctx)
+  })
 }
 
 fn picks(chat: &Chat, handle: Handle) -> Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync> {
@@ -433,7 +460,7 @@ fn labelled(held: &[Held]) -> Arc<[Attached]> {
   labelled.collect()
 }
 
-fn shown(id: &str, said: &Said) -> Vec<Element> {
+fn shown(ctx: &mut Ctx, id: &str, said: &Said) -> Vec<Element> {
   match said {
     Said::Yours { text, pictures } => {
       let has_text = !text.trim().is_empty();
@@ -456,7 +483,7 @@ fn shown(id: &str, said: &Said) -> Vec<Element> {
       let answer = note("Nobody reads the handbook, so this is all there is to say.");
       vec![byline(agent, model), answer.into()]
     }
-    Said::Stopped { agent } => vec![stopped(&format!("You stopped {} here.", AGENTS[*agent].0), [])],
+    Said::Stopped { agent } => vec![stopped(ctx, &format!("You stopped {} here.", AGENTS[*agent].0), [])],
   }
 }
 
@@ -491,6 +518,10 @@ impl Chat {
         Err(why) => set(&self.left_out, Some(format!("The picture was left out: {why}"))),
       },
       Press::Files(files) => self.attach_files(&files),
+      Press::SendWithoutAccount => {
+        set(&self.is_account_needed, true);
+        self.focus.focus(&self.add);
+      }
       Press::StopsEditing => self.is_emptied(),
     }
   }
