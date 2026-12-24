@@ -1,4 +1,8 @@
+mod beside;
+mod coloured;
+mod language;
 mod lines;
+mod painted;
 mod reading;
 
 use std::sync::Arc;
@@ -9,7 +13,11 @@ use lurq::components::{Column, VirtualizedList};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 
+pub(crate) use self::beside::{Beside, Built, Colours, Job, up_to};
+pub(crate) use self::coloured::{Coloured, LARGEST, Run, pieces};
+pub(crate) use self::language::Language;
 pub(crate) use self::lines::{Item, LONGEST, Line, Opens, Place, Sign, Texts, copied, list, more, parts, text_of};
+pub(crate) use self::painted::{painted, without_written_out};
 pub(crate) use self::reading::Reading;
 use crate::theme::{Radius, Shade, Space};
 use crate::words;
@@ -51,6 +59,7 @@ impl Stands {
 #[derive(Clone, PartialEq)]
 pub struct File {
   pub id: Arc<str>,
+  /// The language of the text is known by it.
   pub label: Arc<str>,
   pub text: Arc<str>,
   /// So many bytes come after `text`.
@@ -66,6 +75,7 @@ impl From<File> for Element {
 
 struct FileView {
   reading: Reading,
+  colours: Colours,
 }
 
 impl Component for FileView {
@@ -75,13 +85,18 @@ impl Component for FileView {
     let id = ctx.props::<File>().id.clone();
     Self {
       reading: Reading::provide(ctx, id),
+      colours: Colours::of(Built::InView),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let file = ctx.props::<File>().clone();
     let items = Arc::new(items(&file));
-    let text = Arc::new(Whole(file.text));
+    let (coloured, rest) = self.colours.follow(Language::of_file(&file.label), &file.text);
+    let text = Arc::new(Whole {
+      text: file.text,
+      coloured,
+    });
     let list = list(ctx, &self.reading, &items, text.clone(), |list| {
       file.stands.holds(list, HIGH)
     });
@@ -89,14 +104,22 @@ impl Component for FileView {
       .reading
       .region(file.stands.frame(), &file.label, move || copied(&items, &*text))
       .child(list)
+      .with_children(rest)
   }
 }
 
-struct Whole(Arc<str>);
+struct Whole {
+  text: Arc<str>,
+  coloured: Option<Arc<Coloured>>,
+}
 
 impl Texts for Whole {
   fn of(&self, _: Sign) -> &str {
-    &self.0
+    &self.text
+  }
+
+  fn coloured(&self, _: Sign) -> Option<&Coloured> {
+    self.coloured.as_deref()
   }
 }
 

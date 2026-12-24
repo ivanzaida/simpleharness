@@ -268,7 +268,11 @@ fn replies_copy_code_beside_the_name_of_its_language() {
   let button = shown.screen.bounds("reply-code-0-copy");
   let quads = shown.screen.painted();
   let of = |says: &str| {
-    let is_it = |quad: &&Quad| matches!(&quad.content, QuadContent::Text { text, .. } if text == says);
+    let is_it = |quad: &&Quad| match &quad.content {
+      QuadContent::Text { text, .. } => text == says,
+      QuadContent::RichText { spans, .. } => spans.iter().map(|span| &*span.text).collect::<String>() == says,
+      _ => false,
+    };
     quads.iter().find(is_it).unwrap()
   };
   let (language, code) = (of("sh"), of("ls"));
