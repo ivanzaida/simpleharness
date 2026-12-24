@@ -845,7 +845,7 @@ async fn live_codex_is_as_harmless_when_it_goes_on() {
   let mut harmless = BTreeSet::from(HARMLESS.map(str::to_owned));
   harmless.extend(["exec".to_owned(), "wait".into()]);
   assert_eq!(offered(&asked[1])[0], harmless);
-  harmless.retain(|name| !["exec", "wait", "request_user_input"].contains(&name.as_str()));
+  harmless.retain(|name| !["exec", "wait"].contains(&name.as_str()));
   let inside = told(&asked[2]);
   let inside = inside.lines().last().unwrap().split(',').map(str::to_owned);
   assert_eq!(inside.collect::<BTreeSet<_>>(), harmless);

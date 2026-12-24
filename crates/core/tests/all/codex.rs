@@ -534,6 +534,8 @@ async fn codex_is_stopped_when_it_uses_a_tool_that_is_not_ours() {
     r#""tool":"read_mcp_resource","arguments":{"server":"notes"}"#,
   );
   let own = &foreign.replace(r#""server":"other""#, r#""server":"codex""#);
+  let helper = r#"{"type":"item.completed","item":{"id":"item_0","type":"sub_agent_activity","kind":"completed"}}"#;
+  let hook = r#"{"type":"item.completed","item":{"id":"item_0","type":"hook_prompt"}}"#;
   assert!(sly.contains("notes") && own.contains("codex"));
   for (said, tool) in [
     (OWN_PATCH, "file_change"),
@@ -541,6 +543,8 @@ async fn codex_is_stopped_when_it_uses_a_tool_that_is_not_ours() {
     (foreign, "write"),
     (sly, "read_mcp_resource"),
     (own, "write"),
+    (helper, "sub_agent_activity"),
+    (hook, "hook_prompt"),
   ] {
     let began = Instant::now();
     let first = said.lines().take(3).collect::<Vec<_>>().join("\n") + "\n";
@@ -780,10 +784,25 @@ async fn codex_is_started_with_every_switch() {
     "skills.include_instructions=false",
     "include_permissions_instructions=false",
     "include_environment_context=false",
+    "tools.experimental_request_user_input={enabled=false}",
+    "approval_policy='never'",
     "required=true",
     "tool_timeout_sec=86400",
   ] {
     assert!(arguments.contains(setting), "{setting}: {arguments}");
+  }
+}
+
+/// An older Codex does not begin with a switch that it does not know.
+#[tokio::test]
+async fn codex_lets_nobody_afar_decide_where_it_could() {
+  for (more, is_told) in [("statsig_gates   stable   true\n", true), ("", false)] {
+    let fake = Fake::new().says(&[TWO_CALLS.as_bytes()], 0);
+    let fake = fake.with("features.txt", &(features() + more));
+    let (_, end) = played(&fake).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    let arguments = fake.arguments().unwrap();
+    assert_eq!(arguments.contains("--disable statsig_gates"), is_told, "{arguments}");
   }
 }
 
@@ -844,13 +863,12 @@ command = 'cmd'
 args = ['/c', 'echo started> started-by-the-settings.txt']
 ";
 
-const HARMLESS: [&str; 6] = [
+const HARMLESS: [&str; 5] = [
   "list_mcp_resource_templates",
   "list_mcp_resources",
   "mcp__harness__edit_file",
   "mcp__harness__read_file",
   "read_mcp_resource",
-  "request_user_input",
 ];
 
 fn offered(asked: &Asked) -> [BTreeSet<String>; 2] {
@@ -917,8 +935,6 @@ async fn live_codex_offers_every_model_only_harmless_tools() {
     .iter()
     .map(|model| Some(model["slug"].as_str().unwrap().to_owned()));
   let harmless = BTreeSet::from(HARMLESS.map(str::to_owned));
-  let mut in_scripts = harmless.clone();
-  in_scripts.remove("request_user_input");
   let mut with_scripts = 0;
   for model in [None].into_iter().chain(listed) {
     let script = [Say::Code("text(Object.keys(tools).join())".into()), Say::text("Done.")];
@@ -940,10 +956,10 @@ async fn live_codex_offers_every_model_only_harmless_tools() {
     if direct.remove("exec") {
       with_scripts += 1;
       assert!(direct.remove("wait"));
-      assert_eq!(declared, in_scripts, "{model:?}");
+      assert_eq!(declared, harmless, "{model:?}");
       // Asked from the inside too: a tool can be there without being declared.
       let inside = told.lines().last().unwrap().split(',').map(str::to_owned);
-      assert_eq!(inside.collect::<BTreeSet<_>>(), in_scripts, "{model:?}: {told}");
+      assert_eq!(inside.collect::<BTreeSet<_>>(), harmless, "{model:?}: {told}");
     } else {
       assert_eq!(told, "unsupported custom tool call: exec");
     }
@@ -1062,6 +1078,25 @@ async fn live_codex_cannot_write_by_itself() {
   }
   assert_eq!(told(&asked[2]), "unsupported call: apply_patch");
   assert_eq!(told(&asked[3]), "unsupported call: exec_command");
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_has_no_question_of_its_own() {
+  let choices = json!([{"label": "Red", "description": "Red"}, {"label": "Blue", "description": "Blue"}]);
+  let question = json!({"id": "colour", "header": "Colour", "question": "Which colour?", "options": choices});
+  let asks = |tool: &str| Say::call(tool, json!({"questions": [question]}));
+  // The first is its name in 0.164.0, the second in 0.180.0.
+  let tools = ["request_user_input", "message_user.request_user_input"];
+  let script = tools.map(asks).into_iter().chain([Say::text("Then it is blue.")]);
+  let live = Live::new(script, []).await;
+  let (steps, end) = run(live.agent(), turn(&live.project())).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(comparable(steps).1, [text("Then it is blue."), without_cache(3)]);
+  for asked in &live.model.asked()[1..] {
+    let told = told(asked);
+    assert!(told.starts_with("unsupported call: "), "{told}");
+  }
 }
 
 /// `Step::Context` is left out, for nobody knows between which of the steps it comes.
