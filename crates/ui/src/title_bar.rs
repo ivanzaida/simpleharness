@@ -3,27 +3,32 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
+use lurq::app::events::MouseEvent;
 use lurq::app::theme::IconSize;
 use lurq::components::{Row, Text, TextOverflow};
 use lurq::core::ElementRef;
 use lurq::layout::Alignment;
-use lurq::layout::layout_kind::ShrinkLimit;
-use lurq::node::Element;
+use lurq::layout::layout_kind::{Justify, ShrinkLimit};
 use lurq::node::dimension::Dimension;
+use lurq::node::{Element, Style, WindowControl};
 use lurq::ui::{self, ButtonPart, ButtonSize, ButtonVariant, Length};
 
 use crate::controls::{ON, icon_button, symbol, tip};
 use crate::dialogs::Dialog;
+use crate::i18n::Words;
 use crate::menu::Handle;
 use crate::rows::LEAST_OF_A_NAME;
 use crate::sidebar;
-use crate::theme::{NOT_NOW, Shade, Space, Type, height};
+use crate::theme::{NOT_NOW, Shade, Space, Type, height, icon};
 use crate::window::pressable;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const WITHOUT_SIDEBAR: f32 = 108.0;
 pub(crate) const LEAST_OF_A_PROJECT: f32 = 120.0;
 const FROM_MENU_TO_ITS_WORDS: f32 = Space::Xs.px() + Space::Sm.px();
+const WINDOW_BUTTON: f32 = 46.0;
+const BEFORE_WINDOW_BUTTONS: f32 = 6.0;
+const AT_THE_EDGE: f32 = Space::Xxs.px();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Button {
@@ -55,6 +60,7 @@ pub struct TitleBar<D> {
 struct Shown {
   id: Arc<str>,
   is_beside_sidebar: bool,
+  is_sidebar_over: bool,
   states: [State; 5],
   title: Option<Title>,
   on_press: OnPress,
@@ -62,8 +68,8 @@ struct Shown {
 
 impl PartialEq for Shown {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, self.is_beside_sidebar, self.states, &self.title)
-      == (&other.id, other.is_beside_sidebar, other.states, &other.title)
+    (&self.id, self.states, &self.title) == (&other.id, other.states, &other.title)
+      && (self.is_beside_sidebar, self.is_sidebar_over) == (other.is_beside_sidebar, other.is_sidebar_over)
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
 }
@@ -75,6 +81,7 @@ impl<D: Dialog> TitleBar<D> {
       shown: Shown {
         id: id.into(),
         is_beside_sidebar: true,
+        is_sidebar_over: false,
         states: [
           State::AtRest,
           State::Dimmed,
@@ -92,6 +99,12 @@ impl<D: Dialog> TitleBar<D> {
 
   pub fn beside_sidebar(mut self, is_open: bool) -> Self {
     self.shown.is_beside_sidebar = is_open;
+    self
+  }
+
+  /// It then lies over the page, and nothing in the bar makes room for it.
+  pub fn sidebar_over(mut self, is_over: bool) -> Self {
+    self.shown.is_sidebar_over = is_over;
     self
   }
 
@@ -232,7 +245,7 @@ where
 fn drawn<D: Dialog>(ctx: &mut Ctx, shown: &Shown, button: Button) -> Option<Element> {
   let state = shown.states[button as usize];
   let (symbol, name, says) = match button {
-    Button::Sidebar if shown.is_beside_sidebar => ("panel-left", "sidebar", "Hide sidebar"),
+    Button::Sidebar if shown.is_beside_sidebar || shown.is_sidebar_over => ("panel-left", "sidebar", "Hide sidebar"),
     Button::Sidebar => ("panel-left", "sidebar", "Show sidebar"),
     Button::Back => ("arrow-left", "back", "Back"),
     Button::Forward => ("arrow-right", "forward", "Forward"),
@@ -377,4 +390,107 @@ pub(crate) fn opens_at(
       opened.open_at((x, y + Space::Xs.px()));
     }
   })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowButton {
+  Minimize,
+  Maximize,
+  Restore,
+  Close,
+}
+
+/// They stand beside what `window::title_bar` holds, or a dialog would keep the presses from them. Tab leaves them out, as it
+/// does in every window: Alt with the space bar opens the menu that has the same.
+#[derive(Clone)]
+pub struct WindowButtons {
+  pub id: Arc<str>,
+  pub is_maximized: bool,
+  /// Made once, in `create`.
+  pub on_press: Arc<dyn Fn(WindowButton) + Send + Sync>,
+}
+
+impl PartialEq for WindowButtons {
+  fn eq(&self, other: &Self) -> bool {
+    (&self.id, self.is_maximized) == (&other.id, other.is_maximized) && Arc::ptr_eq(&self.on_press, &other.on_press)
+  }
+}
+
+impl From<WindowButtons> for Element {
+  fn from(buttons: WindowButtons) -> Self {
+    Element::component::<WindowButtonsView>(buttons)
+  }
+}
+
+struct WindowButtonsView;
+
+impl Component for WindowButtonsView {
+  type Props = WindowButtons;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let words = Words::of(ctx);
+    let WindowButtons {
+      id,
+      is_maximized,
+      on_press,
+    } = ctx.props::<WindowButtons>().clone();
+    let button = |button: WindowButton, name: &str, says: &str, glyph: &'static str| {
+      let on_press = on_press.clone();
+      let (control, size) = match button {
+        WindowButton::Minimize => (WindowControl::Minimize, IconSize::Md),
+        WindowButton::Maximize | WindowButton::Restore => (WindowControl::Maximize, IconSize::Xs),
+        WindowButton::Close => (WindowControl::Close, IconSize::Md),
+      };
+      let pointed = match button {
+        WindowButton::Close => Style::new().background(Shade::Removed).foreground(Shade::OnStrong),
+        _ => Style::new().background(Shade::Raised).foreground(Shade::Text),
+      };
+      Row::new()
+        .size(WINDOW_BUTTON, height::TITLE_BAR)
+        .flex_shrink(0.0)
+        .align_items(Alignment::Center)
+        .justify(Justify::Center)
+        .foreground(Shade::Soft)
+        .hovered_style(pointed.clone())
+        .active_style(pointed)
+        .focusable(false)
+        .describe("a11y_role", "button")
+        .describe("a11y_name", says)
+        .window_control(control)
+        .on_mouse_down(|event: MouseEvent| {
+          event.prevent_default();
+          event.stop_propagation();
+        })
+        .on_click(move |_| on_press(button))
+        .child(icon(glyph).size(size))
+        .id(format!("{id}-{name}"))
+    };
+    let minimize = button(
+      WindowButton::Minimize,
+      "minimize",
+      &words.t("title_bar.minimize"),
+      "minus",
+    );
+    let maximize = match is_maximized {
+      true => button(WindowButton::Restore, "maximize", &words.t("title_bar.restore"), "copy"),
+      false => button(
+        WindowButton::Maximize,
+        "maximize",
+        &words.t("title_bar.maximize"),
+        "square",
+      ),
+    };
+    let close = button(WindowButton::Close, "close", &words.t("common.close"), "x");
+    Row::new()
+      .flex_shrink(0.0)
+      .padding_start(BEFORE_WINDOW_BUTTONS)
+      .child(minimize)
+      .child(maximize)
+      // In a large window a press in the very corner still closes it.
+      .child(close.width(WINDOW_BUTTON + AT_THE_EDGE).padding_end(AT_THE_EDGE))
+  }
 }
