@@ -231,7 +231,7 @@ impl Window {
 
   #[track_caller]
   pub fn allows(&mut self) {
-    self.is_asked();
+    self.reads("approval");
     match self.hands {
       Hands::Mouse => self.click("approval-allow"),
       Hands::Keys => self.key("Ctrl+Enter"),
@@ -240,13 +240,13 @@ impl Window {
 
   #[track_caller]
   pub fn denies(&mut self) {
-    self.is_asked();
+    self.reads("approval");
     self.press("approval-deny");
   }
 
   #[track_caller]
-  fn is_asked(&mut self) {
-    self.awaits_id("approval");
+  pub fn reads(&mut self, id: &str) {
+    self.awaits_id(id);
     // Nothing is taken that is pressed before anybody could have read what is asked.
     self.backstage.wait(Duration::from_secs(1));
     self.turn();

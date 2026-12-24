@@ -58,7 +58,7 @@ struct Planned {
 #[derive(Default)]
 struct Ahead {
   permits: HashMap<String, Permit>,
-  choices: VecDeque<Asking>,
+  asking: VecDeque<Asking>,
   changes: HashMap<String, Vec<usize>>,
   handed: HashMap<String, Handed>,
 }
@@ -254,9 +254,8 @@ impl Lane {
         .extend(permit.open().iter().map(|question| (*question, place)));
       call.permit = permit;
     }
-    if call.is("ask_user")
-      && let Some(asking) = self.ahead.choices.pop_front()
-    {
+    let asks = self.ahead.asking.iter().position(|asking| asking.is_from(&call));
+    if let Some(asking) = asks.and_then(|at| self.ahead.asking.remove(at)) {
       self.asked.insert(asking.asked.number, place);
       call.asking = Some(asking);
     }
@@ -285,7 +284,7 @@ impl Lane {
     let call = self.call_mut(place).filter(|call| call.back.is_none())?;
     let is_plan = call.is("update_plan") && !back.answer.failed;
     let is_no_plan = is_plan && plan::is_empty(&call.arguments);
-    let is_settled = !call.is("ask_user");
+    let is_settled = !call.is_question();
     let goes_on = call.came_back(at, back);
     if is_settled {
       self.unsettled.remove(&place);
@@ -364,19 +363,29 @@ impl Lane {
         permit.asks(asked.number, approval);
         self.notes_question(asked.number, own);
       }
-      // It does not name its call. Those of one agent are asked one after the other.
-      Question::Choices(_) => {
-        let own = self.unsettled.iter().copied().find(|place| {
-          let call = self.call(*place);
-          call.is_some_and(|call| call.is("ask_user") && call.asking.is_none() && call.back.is_none())
-        });
+      Question::Choices(_) | Question::Plan(_) => {
+        let asking = Asking::new(asked.clone());
+        let own = self.call_of_question(&asking);
         match own.and_then(|place| self.call_mut(place)) {
-          Some(call) => call.asking = Some(Asking::new(asked.clone())),
-          None => self.ahead.choices.push_back(Asking::new(asked.clone())),
+          Some(call) => call.asking = Some(asking),
+          None => self.ahead.asking.push_back(asking),
         }
         self.notes_question(asked.number, own);
       }
     }
+  }
+
+  /// The question does not name its call. Those of one agent are asked one after the other, but of two plans that it shows
+  /// at once the runner can have refused the first.
+  fn call_of_question(&self, asking: &Asking) -> Option<usize> {
+    let calls = self
+      .unsettled
+      .iter()
+      .filter_map(|place| Some((*place, self.call(*place)?)));
+    let is_free = |call: &Call| asking.is_from(call) && call.asking.is_none() && call.back.is_none();
+    let mut free = calls.filter(|(_, call)| is_free(call));
+    let same = free.clone().find(|(_, call)| asking.has_the_plan_of(call));
+    same.or_else(|| free.next()).map(|(place, _)| place)
   }
 
   fn notes_question(&mut self, question: u64, place: Option<usize>) {
@@ -393,10 +402,10 @@ impl Lane {
       Some(call) => (Some(&mut call.permit), call.asking.as_mut()),
       None => {
         let mut permits = self.ahead.permits.values_mut();
-        let mut choices = self.ahead.choices.iter_mut();
+        let mut all_asking = self.ahead.asking.iter_mut();
         (
           permits.find(|permit| permit.open().contains(&question)),
-          choices.find(|asking| asking.asked.number == question),
+          all_asking.find(|asking| asking.asked.number == question),
         )
       }
     };

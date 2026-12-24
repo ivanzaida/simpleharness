@@ -120,9 +120,10 @@ each does, takes and refuses.
 
 - **Steps 1 and 2, the everyday ones:** `read_file`, `write_file`, `edit_file`, `apply_patch`, `list_files`, `search` (ripgrep),
   `run_command`, `task_output`, `send_to_task`, `list_tasks`, `stop_task`, `web_search`, `web_fetch`, `ask_user`, `update_plan`,
-  `skill`, `delegate(agent, task)`, `list_mcp_resources`, `read_mcp_resource`, `find_tools`, `call_tool`
+  `skill`, `delegate(agent, task)`, `list_mcp_resources`, `read_mcp_resource`, `find_tools`, `call_tool`. Since step 4 there is
+  `present_plan` as well, which a helper does not have.
 - **Step 4, those that need the window or a service of their own:** `edit_notebook`, `code_info`, `browser`, `generate_image`,
-  `present_plan`, `worktree`, `run_script`, `remember`, `goal`, `schedule`. An agent finds them through `find_tools`
+  `worktree`, `run_script`, `remember`, `goal`, `schedule`. An agent finds them through `find_tools`
   and calls them through `call_tool`, so that not every request carries thirty descriptions.
 
 ### Modes and trusted folders
@@ -287,7 +288,7 @@ that fades happen at once. Dialogs always appear at once.
 |---|---|
 | `Foundations` | colours for both themes with lurq's names for them, type, spacing, corners, sizes, symbols, the logo, one screen in the light theme |
 | `Components` | every shared part, once |
-| `Chat` | new chat, an agent at work, choosing agent, model and mode, seven kinds of approval, a running command, failed tests, a tool call, Autopilot; questions of an agent and their answers, its plan; a model that does not answer, a turn that failed, met a limit or was interrupted, a runner that is gone; closing while something works, a whole drive or your user folder as a project; searching, renaming, archiving and deleting chats, the menu of a project and removing it; choosing account and project, a model that is typed, an account that is signed out or at its limit; pictures; the first start, a request for an `AGENTS.md`, a chat scrolled up, code in a reply, what the runner refuses |
+| `Chat` | new chat, an agent at work, choosing agent, model and mode, seven kinds of approval, a running command, failed tests, a tool call, Autopilot; questions of an agent and their answers, its plan, and one that waits for your yes; a model that does not answer, a turn that failed, met a limit or was interrupted, a runner that is gone; closing while something works, a whole drive or your user folder as a project; searching, renaming, archiving and deleting chats, the menu of a project and removing it; choosing account and project, a model that is typed, an account that is signed out or at its limit; pictures; the first start, a request for an `AGENTS.md`, a chat scrolled up, code in a reply, what the runner refuses |
 | `Side Pane` | the details column and its states, the context of each agent, the panes for changes, files, background tasks and helpers, a pane in a narrow window, the servers menu |
 | `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
 
@@ -454,6 +455,15 @@ What the screens share:
     card.
   - Answered questions stand in the chat under "Asked 3 questions", each with what you said. They are open while the turn goes on
     and fold when it is over.
+- Plan that waits for your yes: a card in the place of an approval, with its title, the plan and a line "Or say what should be
+  different". In "Workspace read" the button says "Start and allow edits" and sets the chat to "Workspace write"; behind its arrow
+  stands "Start and ask before each edit". In the other modes it says "Start", and with words in the line "Send back". Ctrl+Enter
+  presses it; Enter makes a new line. The cross, and Esc in the card, close it without an answer, and the agent is told so.
+  - If you change the mode while the card is there, the button says what it does then. As with an approval, a press that comes right
+    after the card, or right after such a change, does not count.
+  - The card takes at most half the window. Then the plan scrolls while its title, the line and the button stay in view.
+  - Afterwards the chat has "Planned" with the title and "approved", "sent back" or "closed without an answer", and "stopped" if you
+    pressed Stop. The approved plan is open while the turn goes on. Opened, one that was sent back has your words under it.
 - Plan of an agent: the last thing in its turn while it works, open, the step at work brighter than the others. Of more than eight
   steps you see the last one done, the one at work and the next three, between "Show earlier" and "Show more", each with the number
   hidden there. When the turn is over, the plan folds where it was last changed: "Plan 5 of 5 done", or "Plan 2 of 4 done" if the

@@ -30,3 +30,22 @@ pub struct Picked {
   #[serde(default)]
   pub words: Option<String>,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProposedPlan {
+  pub title: String,
+  pub plan: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanReply {
+  /// `allow_edits` sets a chat in [`Mode::Read`](crate::approval::Mode::Read) to `Write`. In any other mode it changes
+  /// nothing.
+  Start {
+    allow_edits: bool,
+  },
+  SendBack {
+    different: String,
+  },
+}

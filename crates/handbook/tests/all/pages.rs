@@ -59,7 +59,7 @@ of_each_page! {
   rows menus agent_menu
   dialogs settings accounts servers name_value
   code
-  replies chat questions pictures message_box waiting under_box approval
+  replies chat questions proposed_plan pictures message_box waiting under_box approval
   details pane helper_task
   title_bar sidebar settings_sidebar search
 }

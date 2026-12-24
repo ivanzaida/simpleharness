@@ -13,6 +13,7 @@ pub mod message_box;
 pub mod name_value;
 pub mod pane;
 pub mod pictures;
+pub mod proposed_plan;
 pub mod questions;
 pub mod replies;
 pub mod rows;
@@ -56,6 +57,7 @@ pub static PAGES: [(&str, &[Page]); 8] = [
       replies::PAGE,
       chat::PAGE,
       questions::PAGE,
+      proposed_plan::PAGE,
       pictures::PAGE,
       message_box::PAGE,
       waiting::PAGE,

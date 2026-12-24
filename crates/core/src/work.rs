@@ -315,7 +315,10 @@ impl Work {
         let set_mode = async |room: &Room, _: &CancellationToken| room.set_mode(mode).await;
         self.rooms.enter(chat, set_mode).await?;
       }
-      Ask::Answer { chat, question, reply } => chats.chat(chat).await?.answer(question, reply)?,
+      Ask::Answer { chat, question, reply } => match self.rooms.there(chat) {
+        Some(room) => room.answer(question, reply).await?,
+        None => chats.chat(chat).await?.answer(question, reply)?,
+      },
       Ask::Stop(chat) => {
         self.rooms.stop(chat).await;
         // For a chat that is not there this is refused.

@@ -17,8 +17,9 @@ use lurq::ui::{Button, ButtonSize};
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::{
   CODE, ON, Rename, chooser, field, growing, icon_button, input, main, menu_button, plain, quiet, scroll, secret,
-  segments, switch, tip, working,
+  segments, split_button, switch, tip, working,
 };
+use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::theme::{Radius, Shade, Type};
 
 use crate::support::Screen;
@@ -645,6 +646,76 @@ fn controls_stay_in_their_place_with_a_long_name() {
       }
     }
   }
+}
+
+#[derive(Clone, PartialEq)]
+struct SplitProps {
+  has_arrow: bool,
+  is_dimmed: bool,
+}
+
+struct Split {
+  menu: Handle,
+}
+
+impl Component for Split {
+  type Props = SplitProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self { menu: Handle::new(ctx) }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let SplitProps { has_arrow, is_dimmed } = ctx.props::<SplitProps>().clone();
+    let mut button = split_button("Start and allow edits", |button| button.id("does").on_click(|_| {}));
+    if has_arrow {
+      button = button.arrow(
+        &self.menu,
+        "Other ways to start",
+        move || !is_dimmed,
+        |arrow| arrow.id("ways"),
+      );
+    }
+    let ways = menu(&self.menu).id("menu").item(item("Start and ask").id("ask"));
+    Row::new()
+      .child(button.dimmed(is_dimmed).mount(ctx).id("whole"))
+      .with_children(has_arrow.then_some(ways))
+  }
+}
+
+fn split(has_arrow: bool, is_dimmed: bool) -> Screen {
+  Screen::of(SIZE, move |ctx| {
+    shown(ctx.mount::<Split>(SplitProps { has_arrow, is_dimmed }))
+  })
+}
+
+#[test]
+fn controls_a_button_with_an_arrow_is_one_shape_of_two_buttons() {
+  let mut screen = split(true, false);
+  let [does, ways, whole] = ["does", "ways", "whole"].map(|id| screen.bounds(id));
+  assert_eq!((does.height, ways.height, ways.width), (28.0, 28.0, 24.0));
+  assert_eq!(ways.x, does.x + does.width + 1.0, "a line stands between them");
+  assert_eq!((whole.x, whole.width), (does.x, does.width + 25.0));
+  assert_eq!(screen.label("ways"), "Other ways to start");
+  screen.click("ways");
+  screen.settle();
+  assert!(screen.is_there("menu"));
+
+  let alone = split(false, false).bounds("whole");
+  assert_eq!((alone.width, alone.height), (does.width, 28.0));
+}
+
+#[test]
+fn controls_a_dimmed_button_with_an_arrow_keeps_the_focus_and_opens_nothing() {
+  let mut screen = split(true, true);
+  for id in ["does", "ways"] {
+    screen.key("Tab");
+    assert_eq!(screen.focus().as_deref(), Some(id));
+  }
+  screen.key("Enter");
+  screen.click("ways");
+  screen.settle();
+  assert!(!screen.is_there("menu"));
 }
 
 #[test]

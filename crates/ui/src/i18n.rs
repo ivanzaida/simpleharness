@@ -44,8 +44,8 @@ macro_rules! texts {
 pub const TEXTS: Texts = texts!(
   "en": "accounts", "agent_menu", "approval", "chat", "code", "common", "controls", "copy", "details", "dialog", "diff",
   "going_back", "helper_task", "keys", "menu", "message_box", "name_value", "notice", "output", "page", "pane", "picture", "plan",
-  "question", "reply", "rows", "search", "sent", "servers", "settings_sidebar", "sidebar", "step", "title_bar",
-  "under_box", "under_message", "usage", "waiting", "window", "words",
+  "proposed_plan", "question", "reply", "rows", "search", "sent", "servers", "settings_sidebar", "sidebar", "step",
+  "title_bar", "under_box", "under_message", "usage", "waiting", "window", "words",
 );
 
 const OF_THE_RUNNER: Texts = Texts {
