@@ -314,7 +314,7 @@ how they are used in `examples/` and `tests/`.
 | 9 | 1 | Agents to practise with | practice | merged |
 | 10 | 2 | The frame of the window | frame | planned |
 | 11 | 2 | Projects and their chats | sidebar | planned |
-| 12 | 2 | Search, and the menu of a chat | search | planned |
+| 12 | 2 | Search, and the menu of a chat | search | merged |
 | 13 | 2 | What is said and done | transcript | merged |
 | 14 | 2 | Plans, answers, and how a turn ends | ends | merged |
 | 15 | 2 | Writing a message | message-box | planned |
@@ -324,7 +324,7 @@ how they are used in `examples/` and `tests/`.
 | 19 | 2 | Questions of an agent | questions | merged |
 | 20 | 3 | The details beside a chat | details | merged |
 | 21 | 2 | Panes, changes and files | panes | merged |
-| 22 | 3 | Helpers and background tasks | helpers | planned |
+| 22 | 3 | Helpers and background tasks | helpers | merged |
 | 23 | 3 | Settings: general and projects | settings | merged |
 | 24 | 3 | Settings: agents and their accounts | agents | planned |
 | 25 | 3 | Adding accounts and APIs | accounts | merged |
