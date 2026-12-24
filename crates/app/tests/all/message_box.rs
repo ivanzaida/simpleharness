@@ -778,6 +778,16 @@ fn message_box_keeps_the_pictures_that_come_too_late_for_a_message() {
 #[test]
 fn message_box_says_that_a_model_sees_no_pictures_only_where_that_is_known() {
   let mut world = scene::world();
+  let sees = |world: &mut World, account: &str, all: &[(&str, bool)]| {
+    let models = world.models.get_mut(account).unwrap().as_mut().unwrap();
+    for (id, sees_pictures) in all {
+      let own = models.iter_mut().find(|model| model.id == *id).unwrap();
+      own.sees_pictures = Some(*sees_pictures);
+    }
+  };
+  sees(&mut world, CODEX, &[("gpt-6.3-astra", true), ("gpt-5.6-codex", false)]);
+  sees(&mut world, OPENROUTER, &[("qwen/qwen3-coder", false)]);
+  sees(&mut world, OLLAMA, &[("gpt-oss:120b", true)]);
   for account in &mut world.settings.accounts {
     if account.id == OPENROUTER
       && let AgentKind::Api { images, .. } = &mut account.agent
@@ -791,9 +801,14 @@ fn message_box_says_that_a_model_sees_no_pictures_only_where_that_is_known() {
   let sees_none = "This model can’t see pictures";
   let of = [
     (CODEX, None, false),
+    (CODEX, Some("gpt-5.6-codex"), true),
+    (CODEX, Some("gpt-6-luna"), false),
     (CLAUDE, None, false),
     (OLLAMA, None, true),
+    (OLLAMA, Some("gpt-oss:120b"), false),
     (OPENROUTER, None, false),
+    (OPENROUTER, Some("qwen/qwen3-coder"), true),
+    (OPENROUTER, Some("of/another-list"), false),
     (DEEPSEEK, None, false),
     (DEEPSEEK, Some("deepseek-v4-pro"), true),
     (DEEPSEEK, Some("deepseek-flash"), false),

@@ -4,6 +4,7 @@ use std::sync::Arc;
 use simpleharness_link::changes::{How, Lines};
 use simpleharness_link::visible::written_out;
 
+use crate::explained::said;
 use crate::i18n::Words;
 use crate::rows::MOST_IN_A_TIP;
 use crate::step::State;
@@ -39,6 +40,8 @@ pub struct Says {
   pub(super) detail: String,
   /// Only of what is shortened in `name` or `detail` already: a text that only the row cuts has a tip by itself.
   pub(super) whole: Option<String>,
+  /// With it `whole` is there as well.
+  pub(super) said: Option<Arc<str>>,
   pub(super) lines: Option<Lines>,
   pub(super) runs: Option<Runs>,
 }
@@ -82,6 +85,8 @@ pub struct Task {
   pub id: u32,
   pub command: Arc<str>,
   pub agent: Arc<str>,
+  /// Of the command. It can be wrong, so it is never shown without it.
+  pub says: Option<Arc<str>>,
   /// It runs as long as the programs do that its command has left behind.
   pub state: State,
   pub has_left_programs: bool,
@@ -127,6 +132,7 @@ impl Item for File {
         let lines = [self.path.clone()].into_iter().chain(was_whole);
         lines.map(|line| in_one_line(&line)).collect::<Vec<_>>().join("\n")
       }),
+      said: None,
       lines: self.lines.filter(|lines| lines.added + lines.removed > 0),
       runs: None,
     }
@@ -165,6 +171,7 @@ impl Item for Helper {
       is_code: false,
       detail: from_the_left(in_one_line(&detail)),
       whole,
+      said: None,
       lines: None,
       runs: Some(Runs {
         state: self.state,
@@ -185,18 +192,20 @@ impl Item for Task {
     self.id
   }
 
-  fn says(&self, room: Room, _: &Words) -> Says {
+  fn says(&self, room: Room, words: &Words) -> Says {
     let detail = match room {
       Room::Pane => in_one_line(&self.agent),
       Room::Card => String::new(),
     };
     let (name, whole) = named(&self.command);
+    let said = self.says.as_ref().map(|says| said(words, &self.agent, says));
     Says {
       symbol: "square-terminal",
-      name,
       is_code: true,
       detail,
-      whole,
+      whole: whole.or_else(|| said.is_some().then(|| name.clone())),
+      name,
+      said,
       lines: None,
       runs: Some(Runs {
         state: self.state,
@@ -221,12 +230,12 @@ pub fn in_one_line(text: &str) -> String {
   begin(&joined(text), MOST_IN_A_TIP)
 }
 
-fn joined(text: &str) -> String {
+pub(crate) fn joined(text: &str) -> String {
   let lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
   lines.collect::<Vec<_>>().join(" ")
 }
 
-fn begin(line: &str, letters: usize) -> String {
+pub(crate) fn begin(line: &str, letters: usize) -> String {
   match line.char_indices().nth(letters) {
     Some((end, _)) => format!("{}…", written_out(&line[..end])),
     None => written_out(line).into_owned(),

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
 use futures_util::stream::FuturesUnordered;
-use simpleharness_link::chat::{self as shown, What};
+use simpleharness_link::chat::{self as shown, Picture, What};
 use simpleharness_link::told;
 use simpleharness_link::turn::{Helped, HelperNews};
 use tokio::sync::{mpsc, oneshot};
@@ -16,7 +16,7 @@ use super::database::{self, Session};
 use super::history::{self, History};
 use super::shared::{Shared, Waiting};
 use super::{Answerer, ChatError};
-use crate::agent::{self, AgentError};
+use crate::agent::{self, AgentError, InWords};
 use crate::event::{End, Ended, Event, Failure, FailureKind, Step};
 use crate::question::{Asked, Question};
 use crate::tools::change::News;
@@ -53,15 +53,22 @@ impl Begin {
       };
       let mut history = History::of(&agent, &account, last, lost);
       database::between(look, chat, last.unwrap_or(0), begun, |entry| history.add(entry))?;
+      let load = |pictures: Vec<Picture>| {
+        let images = pictures
+          .iter()
+          .map(|picture| database::picture(look, chat, &picture.name));
+        images.filter_map(Result::transpose).collect::<Result<_, _>>()
+      };
+      let in_words = history.without_earlier_pictures().map(|history| {
+        let (prompt, pictures) = history.told();
+        load(pictures).map(|images| InWords { prompt, images })
+      });
       let (prompt, pictures) = history.told();
-      let images = pictures
-        .iter()
-        .map(|picture| database::picture(look, chat, &picture.name));
-      let images = images.filter_map(Result::transpose).collect::<Result<_, _>>()?;
       Ok(Known {
         session,
         prompt,
-        images,
+        images: load(pictures)?,
+        in_words: in_words.transpose()?,
       })
     });
     Ok(known.await?)
@@ -104,6 +111,7 @@ struct Known {
   session: Option<String>,
   prompt: String,
   images: Vec<Image>,
+  in_words: Option<InWords>,
 }
 
 impl Drop for Keeper {
@@ -234,6 +242,7 @@ impl Keeper {
       session,
       prompt,
       images,
+      in_words,
     } = match given.look_up(&self.shared, anew).await {
       Ok(known) => known,
       Err(error) => {
@@ -254,6 +263,7 @@ impl Keeper {
       model: by.model,
       effort: by.effort,
       session: session.clone(),
+      in_words,
     };
     self.turn = Some(Running {
       events: agent::start(by.agent, turn, given.stop.clone()),

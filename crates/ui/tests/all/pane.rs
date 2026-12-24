@@ -261,6 +261,7 @@ fn pane_list_is_busy_while_one_is_stopped() {
         id: 7,
         command: "cargo run -- serve".into(),
         agent: "Codex".into(),
+        says: None,
         state: State::Running { since: begun },
         has_left_programs: true,
         is_stopping: is_stopping.get(),
@@ -667,6 +668,7 @@ fn pane_list_shows_all_of_a_long_command() {
     id,
     command: format!("{begins}{ends}").into(),
     agent: "Codex".into(),
+    says: None,
     state: State::Running { since: now() - 60_000 },
     has_left_programs: false,
     is_stopping: false,
@@ -687,11 +689,50 @@ fn pane_list_shows_all_of_a_long_command() {
 }
 
 #[test]
+fn pane_list_says_what_the_agent_says_of_a_command_over_all_of_it() {
+  let long = format!("cargo test{}", " --test csv_rows".repeat(100));
+  let task = |id, command: &str| Task {
+    id,
+    command: command.into(),
+    agent: "DeepSeek, for Codex".into(),
+    says: Some("Runs the\n tests".into()),
+    state: State::Done { after: Some(1000) },
+    has_left_programs: false,
+    is_stopping: false,
+  };
+  let tasks = [task(1, "npm test"), task(2, &long)];
+  let mut screen = in_a_pane(800, move || list(tasks.clone(), None));
+  let said = "DeepSeek, for Codex: Runs the tests";
+  assert_eq!(says(&screen, "row-1"), "npm test · DeepSeek, for Codex 1 s");
+  for row in ["row-1", "row-2"] {
+    stays_under_the_pointer(&mut screen, row, said);
+  }
+  screen.hover("row-1");
+  screen.wait(REST);
+  screen.wait(REST);
+  assert_eq!(
+    screen.texts().matches("npm test").count(),
+    2,
+    "never without the command"
+  );
+  screen.picture("pane-explained");
+  screen.leave();
+  screen.hover("close-changes");
+  screen.wait(REST);
+  while screen.focus().as_deref() != Some("row-1") {
+    screen.key("Tab");
+  }
+  screen.wait(REST);
+  assert!(screen.shows(said));
+}
+
+#[test]
 fn pane_list_shows_the_end_of_a_long_command_by_the_keyboard() {
   let task = Task {
     id: 1,
     command: "cargo test --test csv_rows\n".repeat(250).into(),
     agent: "Codex".into(),
+    says: None,
     state: State::Done { after: Some(1000) },
     has_left_programs: false,
     is_stopping: false,
@@ -733,6 +774,7 @@ fn pane_list_keeps_its_measures_with_names_of_any_length() {
       id: 7,
       command: command.as_str().into(),
       agent: "Codex ".repeat(20).into(),
+      says: None,
       state: State::Running { since: now() - 75_000 },
       has_left_programs: false,
       is_stopping: false,
@@ -821,6 +863,7 @@ fn pane_list_follows_a_command_by_the_minute() {
       id: 1,
       command: "cargo run -- serve".into(),
       agent: "Codex".into(),
+      says: None,
       state: State::Running { since },
       has_left_programs: false,
       is_stopping: false,

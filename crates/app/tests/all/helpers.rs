@@ -572,6 +572,36 @@ fn helpers_follow_what_a_command_prints() {
 }
 
 #[test]
+fn helpers_and_agents_say_what_their_commands_do() {
+  let explained = |id, command: &str, who| Task {
+    who,
+    description: Some("Looks at it".to_owned()),
+    ..task(id, command, TaskState::Running)
+  };
+  let stage = stage_with(with_tasks([
+    explained(1, SERVER, who("Codex")),
+    explained(2, "cargo watch", helper("DeepSeek", "Codex", 1)),
+    task(3, "npm test", TaskState::Running),
+  ]));
+  let mut screen = page(&stage, tasks(None));
+  assert!(!screen.shows("Looks at it"));
+  for (row, says) in [
+    ("pane-task-1", Some("Codex: Looks at it")),
+    ("pane-task-2", Some("DeepSeek, for Codex: Looks at it")),
+    ("pane-task-3", None),
+  ] {
+    screen.hover(row);
+    screen.wait(SECOND);
+    screen.wait(SECOND);
+    assert_eq!(screen.shows("Looks at it"), says.is_some(), "{row}");
+    assert!(says.is_none_or(|says| screen.shows(says)), "{row}");
+    screen.leave();
+    screen.hover("close-pane");
+    screen.wait(SECOND);
+  }
+}
+
+#[test]
 fn helpers_keep_the_output_of_a_command_that_is_gone() {
   let mut chat = with_tasks([task(1, SERVER, TaskState::Running)]);
   chat.prints(1, "Listening\n");

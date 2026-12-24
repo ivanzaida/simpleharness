@@ -18,13 +18,14 @@ use crate::story::lines::event::{Back, Called};
 use crate::story::steps::explored::Looks;
 use crate::story::steps::ran::{How, Ran};
 use crate::story::steps::tested::Tested;
-use crate::story::steps::words::{Form, did, one_line, text};
-use crate::story::{Opens, Outcome, Says, Step};
+use crate::story::steps::words::{Form, command, did, text};
+use crate::story::{Opens, Outcome, Says, Step, Word};
 
 /// The runner counts its commands from 1: it has none with this number, so the answer of the call is shown.
 const FORGOTTEN: u32 = 0;
 
 pub struct Call {
+  pub agent: String,
   pub tool: String,
   pub arguments: Arc<Value>,
   pub at: u64,
@@ -34,7 +35,7 @@ pub struct Call {
   pub changes: Vec<Edited>,
   pub handed: Option<Handed>,
   pub task: Option<Task>,
-  pub aims: Option<String>,
+  pub aims: Option<Word>,
   pub back: Option<(u64, Back)>,
   ran: Option<Ran>,
 }
@@ -67,6 +68,7 @@ struct Stands {
 impl Call {
   pub fn new(called: &Called, at: u64) -> Self {
     Self {
+      agent: String::new(),
       tool: called.tool.clone(),
       arguments: called.arguments.clone(),
       at,
@@ -91,12 +93,12 @@ impl Call {
   }
 
   /// Of a command that goes on in the background the agent speaks by its number, and that says nothing to a person.
-  pub fn came_back(&mut self, at: u64, back: Back) -> Option<(u32, String)> {
+  pub fn came_back(&mut self, at: u64, back: Back) -> Option<(u32, Word)> {
     let mut goes_on = None;
     if self.is("run_command") {
       let ran = Ran::read(&back.answer.text);
-      let command = text(&self.arguments, "command").map(one_line);
-      goes_on = ran.task().zip(command);
+      let has_command = text(&self.arguments, "command").is_some();
+      goes_on = ran.task().filter(|_| has_command).map(|task| (task, command(self)));
       self.ran = Some(ran);
     }
     self.back = Some((at, back));

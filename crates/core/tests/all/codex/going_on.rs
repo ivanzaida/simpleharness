@@ -534,6 +534,37 @@ async fn codex_says_that_it_cannot_look_at_a_picture() {
   }
 }
 
+#[tokio::test]
+async fn codex_tells_a_model_that_sees_nothing_of_earlier_pictures_in_words() {
+  for (model, images, prompt, own) in [
+    ("two", 0, Some("In words."), 0),
+    ("two", 1, None, 1),
+    ("one", 1, Some("With pictures."), 2),
+  ] {
+    let fake = Fake::new().says(&[TWO_CALLS.as_bytes()], 0);
+    let turn = Turn {
+      prompt: "With pictures.".into(),
+      images: vec![picture("image/png", b"x"); 1 + images],
+      in_words: Some(InWords {
+        prompt: "In words.".into(),
+        images: vec![picture("image/png", b"x"); images],
+      }),
+      model: Some(model.into()),
+      ..turn(fake.folder.path())
+    };
+    let (_, end) = run(fake.agent(), turn).await;
+    let Some(prompt) = prompt else {
+      let said = failure(end);
+      assert!(said.contains("`two` cannot look at pictures"), "{said}");
+      continue;
+    };
+    assert!(matches!(end, End::Done), "{model}: {end:?}");
+    let said = std::fs::read_to_string(fake.file("prompt.txt")).unwrap();
+    assert_eq!(said.trim(), prompt);
+    assert_eq!(fake.arguments().unwrap().matches(" -i ").count(), own);
+  }
+}
+
 fn split(asked: &Asked) -> (Vec<String>, String) {
   let input = asked.body["input"].as_array().unwrap();
   let begins = input.iter().position(|item| item["role"] == "user").unwrap();

@@ -8,6 +8,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_ui::approval::{About, Approval, Listed, Offer, Press, Want};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
+use simpleharness_ui::explained::Explained;
 
 use crate::controls::Paper;
 use crate::support::Screen;
@@ -26,6 +27,7 @@ fn want(verb: &str, about: About) -> Want {
   Want {
     verb: verb.to_owned(),
     about,
+    explained: None,
     beside: Vec::new(),
     lines: None,
     left_out_bytes: None,
@@ -281,6 +283,49 @@ fn approval_scrolls_with_the_keys() {
     Some("asks-deny"),
     "there is nothing to scroll"
   );
+}
+
+fn explained(command: &str) -> Want {
+  Want {
+    explained: Some(Explained {
+      command: command.to_owned(),
+      agent: "Codex".to_owned(),
+      says: "Runs the tests".to_owned(),
+    }),
+    ..code("Run", command)
+  }
+}
+
+#[test]
+fn approval_says_what_the_agent_says_of_its_command() {
+  const SAID: &str = "Codex: Runs the tests";
+  let long = numbered(300);
+  for (name, command, begins) in [("short", "cargo test", "cargo test"), ("long", &*long, "echo 300")] {
+    let mut shown = row((720, 480), [explained(command)]);
+    let mut without = row((720, 480), [code("Run", command)]);
+    assert_eq!(shown.screen.text("asks"), without.screen.text("asks"), "{name}");
+    assert_eq!(shown.screen.bounds("asks"), without.screen.bounds("asks"), "{name}");
+    let place = shown.screen.bounds("asks-command-0");
+    shown.screen.hover_at(place.x + 20.0, place.y + 10.0);
+    shown.screen.wait(HALF_A_SECOND);
+    shown.screen.wait(HALF_A_SECOND);
+    assert!(shown.screen.shows(SAID), "{name}");
+    assert_eq!(shown.screen.texts().matches(begins).count(), 2, "{name}");
+    shown.screen.picture(&format!("approval-explained-{name}"));
+    shown.screen.leave();
+    shown.screen.wait(HALF_A_SECOND);
+    // It fades out, and nothing but the pointer asks for a frame here.
+    shown.screen.hover("other");
+    assert!(!shown.screen.shows(SAID), "{name}");
+
+    while shown.screen.focus().as_deref() != Some("asks-command-0") {
+      shown.screen.key("Tab");
+    }
+    shown.screen.wait(HALF_A_SECOND);
+    assert!(shown.screen.shows(SAID), "{name}");
+    shown.takes(|screen| screen.key("Tab"), &[]);
+    assert_eq!(shown.screen.focus().as_deref(), Some("asks-deny"), "{name}");
+  }
 }
 
 #[test]

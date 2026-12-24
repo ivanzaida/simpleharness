@@ -3,20 +3,22 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, Placement, StreamEmitter};
+use lurq::app::ctx::{Ctx, StreamEmitter};
 use lurq::app::events::MouseEvent;
 use lurq::app::theme::IconSize;
 use lurq::components::{self, Column, Row, Text, TextOverflow};
 use lurq::layout::Alignment;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
-use lurq::ui::HoverCard;
 use simpleharness_link::changes::Lines;
+use simpleharness_link::visible::written_out;
 
 use crate::clock::Clock;
-use crate::controls::{focus, scroll, tip};
+use crate::controls::{focus, tip};
+use crate::explained::{self, Explained, MOST_IN_TIP};
 use crate::i18n::Words;
 use crate::keys::Keys;
+use crate::pane::joined;
 use crate::rows::changed;
 use crate::theme::{Radius, Shade, Space, Type, icon};
 
@@ -27,11 +29,6 @@ const SECOND: u64 = 1000;
 /// A word with more letters gives way to those with fewer, but never all of its room.
 const LONG: usize = 24;
 const LEAST: f32 = 64.0;
-
-const TIP: f32 = 480.0;
-/// What is longer than this has to scroll to be seen whole, which a tooltip cannot.
-const MOST_IN_TIP: usize = 600;
-const CARD: f32 = 240.0;
 
 /// `since` is in milliseconds since 1970, `after` is how many it took.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +44,7 @@ pub enum State {
 pub enum Word {
   Plain(String),
   Code(String),
+  Command(Explained),
   Link(String),
 }
 
@@ -54,14 +52,21 @@ impl Word {
   fn says(&self) -> &str {
     match self {
       Self::Plain(says) | Self::Code(says) | Self::Link(says) => says,
+      Self::Command(explained) => &explained.command,
     }
+  }
+
+  pub fn in_one_line(&self) -> String {
+    written_out(&joined(self.says())).into_owned()
   }
 
   fn is_path(&self) -> bool {
     let has_slash = self.says().contains(['/', '\\']);
     match self {
       Self::Plain(_) => has_slash,
-      Self::Code(says) => has_slash && !says.contains(char::is_whitespace),
+      Self::Code(says) | Self::Command(Explained { command: says, .. }) => {
+        has_slash && !says.contains(char::is_whitespace)
+      }
       Self::Link(_) => true,
     }
   }
@@ -193,10 +198,10 @@ impl Line {
   }
 
   fn name(&self) -> String {
-    let words = self.about.iter().map(Word::says);
+    let words: Vec<_> = self.about.iter().map(Word::in_one_line).collect();
     let parts = [self.did.as_str()]
       .into_iter()
-      .chain(words)
+      .chain(words.iter().map(String::as_str))
       .chain(self.result.as_deref());
     parts.filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ")
   }
@@ -268,11 +273,6 @@ fn cut(text: Text) -> Text {
     .min_width(0.0)
 }
 
-fn in_one_line(says: &str) -> String {
-  let lines = says.lines().map(str::trim).filter(|line| !line.is_empty());
-  lines.collect::<Vec<_>>().join(" ")
-}
-
 struct StepLine;
 
 impl Component for StepLine {
@@ -337,15 +337,20 @@ impl Component for StepLine {
 
 fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word) -> Element {
   let says = word.says();
-  let of = if matches!(word, Word::Code(_)) {
+  let of = if matches!(word, Word::Code(_) | Word::Command(_)) {
     Type::Code
   } else {
     Type::Label
   };
-  let (shown, id) = (in_one_line(says), format!("{}-{at}", line.id));
+  let (shown, id) = (word.in_one_line(), format!("{}-{at}", line.id));
   let mut text = cut(Text::new(&shown).variant(of).nowrap());
   if word.is_path() {
     text = text.text_overflow(TextOverflow::ElipsisMiddle);
+  }
+  if let Word::Command(explained) = word {
+    // The focus on the line would else have to show it, over what stands below, for each line that it comes by.
+    let shown = held(&id, &shown, text, true);
+    return explained.mount(ctx, &id, |whole| whole, shown);
   }
   let (Word::Link(name), Some(on_link)) = (word, line.on_link.clone()) else {
     return whole(ctx, &id, says, of == Type::Code, text, |text, scrolls| {
@@ -376,14 +381,14 @@ fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word) -> Element {
 }
 
 /// lurq shows a card on something that can hold it, which a text cannot. From the focus on it Tab goes into the card.
-fn held(id: &str, says: &str, text: Text, scrolls: bool) -> Element {
+fn held(id: &str, says: &str, text: Text, is_stop: bool) -> Element {
   let (least, order) = gives_way(says);
   let mut held = Row::new()
     .flex_shrink(1.0)
     .min_width(least)
     .shrink_order(order)
     .child(text);
-  if scrolls {
+  if is_stop {
     held = held
       .id(id)
       .rounded(Radius::Sm)
@@ -409,23 +414,11 @@ fn whole(
   if !scrolls {
     return tip(says)
       .mono(is_code)
-      .max_width(TIP)
+      .max_width(explained::WIDEST)
       .when_cut(&label)
       .mount(ctx, shown);
   }
-  let of = if is_code { Type::Code } else { Type::Label };
-  let all = Text::new(says).variant(of.wrapped()).selectable(true);
-  HoverCard::new()
-    .label(says)
-    .width(TIP)
-    .placement(Placement::BottomStart)
-    .child(
-      scroll(all.id(format!("whole-{id}-says")))
-        .id(format!("whole-{id}"))
-        .label(says)
-        .max_height(CARD),
-    )
-    .mount(ctx, shown)
+  explained::card(None, says, explained::all(id, says, is_code)).mount(ctx, shown)
 }
 
 fn works() -> Element {

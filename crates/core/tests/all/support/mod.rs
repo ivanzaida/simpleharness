@@ -61,6 +61,7 @@ pub fn turn(prompt: &str, workspace: &Path) -> Turn {
     model: None,
     effort: None,
     session: None,
+    in_words: None,
   }
 }
 

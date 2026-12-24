@@ -20,7 +20,6 @@ pub struct Catalogue {
 pub struct Entry {
   pub model: Model,
   pub instructions: Option<String>,
-  takes_pictures: bool,
   listed: bool,
   with_key: bool,
   priority: i64,
@@ -38,7 +37,7 @@ impl Catalogue {
   }
 
   /// Codex itself would make up an entry for an unknown model, send any word as an effort, and leave out pictures.
-  pub fn choose(&self, turn: &Turn, with_key: bool) -> Result<&Entry, AgentError> {
+  pub fn choose(&self, turn: &mut Turn, with_key: bool) -> Result<&Entry, AgentError> {
     let failed = |why: Told| Err(AgentError::Failed(why));
     let entry = match &turn.model {
       Some(model) => self.entries.iter().find(|entry| entry.model.id == *model),
@@ -57,8 +56,11 @@ impl Catalogue {
         _ => told!("codex.no_such_effort", model = id, effort, efforts = efforts.join(", ")),
       });
     }
-    if !turn.images.is_empty() && !entry.takes_pictures {
-      return failed(told!("codex.no_pictures", model = id));
+    if entry.model.sees_pictures == Some(false) {
+      turn.tell_earlier_pictures_in_words();
+      if !turn.images.is_empty() {
+        return failed(told!("codex.no_pictures", model = id));
+      }
     }
     Ok(entry)
   }
@@ -129,10 +131,10 @@ fn entry(name: &str, said: &Value) -> Entry {
       efforts: efforts.filter(|effort| effort != WITH_HELPERS).collect(),
       context_window: said["context_window"].as_u64(),
       limited_as: None,
+      sees_pictures: kinds.map(|kinds| kinds.iter().any(|kind| kind == "image")),
     },
     // Codex takes the first of the two if there are both.
     instructions: word(&said["model_messages"]["instructions_template"]).or_else(|| word(&said["base_instructions"])),
-    takes_pictures: kinds.is_none_or(|kinds| kinds.iter().any(|kind| kind == "image")),
     listed: said["visibility"] == "list",
     with_key: said["supported_in_api"] == true,
     priority: said["priority"].as_i64().unwrap_or(i64::MAX),

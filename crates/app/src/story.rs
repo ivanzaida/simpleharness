@@ -14,6 +14,7 @@ use simpleharness_link::chat::{Begun, Next, Picture, Question};
 use simpleharness_link::question::Who;
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::{Ended, ToolAnswer};
+use simpleharness_ui::explained::Explained;
 use simpleharness_ui::plan::PlanStep;
 use simpleharness_ui::question::Answer;
 use simpleharness_ui::sent::Sent;
@@ -112,6 +113,7 @@ pub struct Did {
 pub enum Word {
   Plain(String),
   Code(String),
+  Command(Explained),
   Link { name: String, opens: Pane },
   Task { number: String },
   Text { key: &'static str },

@@ -817,6 +817,49 @@ fn ends_a_limit_names_the_account_and_offers_the_next() {
 }
 
 #[test]
+fn ends_a_limit_without_a_time_names_the_account_beside_others() {
+  let team = of(&deepseek_flash(), TEAM);
+  let no_money = told!("agent.out_of_money", agent = "DeepSeek");
+  let at_limit = told!("agent.at_limit", agent = "Claude Code");
+  let of_opus = told!("agent.model_at_limit", agent = "Claude Code", model = "Opus");
+  for (by, told, beside_others, alone) in [
+    (
+      team,
+      no_money,
+      "The DeepSeek account Team has no money left. Add some, or go on with another one.",
+      "This account of DeepSeek has no money left. Add some, or go on with another one.",
+    ),
+    (
+      claude(),
+      at_limit,
+      "The Claude Code account Work is at its limit.",
+      "Claude Code is at its limit.",
+    ),
+    (
+      claude(),
+      of_opus,
+      "The Claude Code account Work is at its limit for Opus.",
+      "Claude Code (Opus) is at its limit.",
+    ),
+  ] {
+    let how = Ended::Failed(Failure {
+      kind: FailureKind::AtLimit { until: None },
+      told: told.whole(),
+    });
+    let stage = stage_with(ended(&by, how));
+    let mut screen = page(&stage, SIZE);
+    let end = only(&screen, "end-");
+    comes_to(&mut screen, &["Try again"]);
+    assert_eq!(says(&screen, &end), format!("{beside_others} Try again"));
+    stage.change(|world| {
+      let accounts = &mut world.settings.accounts;
+      accounts.retain(|other| other.id == by.account || other.agent.name() != by.agent);
+    });
+    screen.until("it is the only one", |screen| says(screen, &end).starts_with(alone));
+  }
+}
+
+#[test]
 fn ends_a_limit_goes_round_the_accounts_of_the_agent() {
   let mut world = scene::world_with(ended(&claude(), at_limit(Some("2026-03-16 09:00"))));
   world.limits = vec![limit(CLAUDE, Some("Opus"), "2026-03-16 09:00")];
