@@ -41,7 +41,7 @@ impl Line {
       says: said.text().into(),
       more: None,
       is_short: false,
-      shows: Shows::Sentence(said.whole(ctx)),
+      shows: Shows::Sentence(said.wrapped(ctx)),
       is_balance: false,
       button: None,
     }

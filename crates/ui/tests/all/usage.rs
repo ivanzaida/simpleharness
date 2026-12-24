@@ -75,8 +75,7 @@ fn balance(left: Money) -> Allowance {
 
 #[test]
 fn usage_says_when_a_limit_resets() {
-  // A Thursday.
-  let (now, zone, says) = (screen::now(), screen::zone(), english());
+  let (thursday, zone, says) = (screen::now(), screen::zone(), english());
   for (at, whole, short) in [
     ("2026-03-12 16:40", "resets at 16:40", "resets at 16:40"),
     ("2026-03-12 23:59", "resets at 23:59", "resets at 23:59"),
@@ -116,30 +115,29 @@ fn usage_says_when_a_limit_resets() {
     ),
   ] {
     let at = time(at);
-    assert_eq!(&*says.resets(at, now, &zone), whole);
-    assert_eq!(&*says.resets_short(at, now, &zone), short);
+    assert_eq!(&*says.resets(at, thursday, &zone), whole);
+    assert_eq!(&*says.resets_short(at, thursday, &zone), short);
   }
-  for past in [0, MINUTE, 3 * DAY, now] {
-    assert_eq!(&*says.resets(now - past, now, &zone), "has reset since", "{past}");
-    assert_eq!(&*says.resets_short(now - past, now, &zone), "has reset since", "{past}");
+  for past in [0, MINUTE, 3 * DAY, thursday] {
+    assert_eq!(&*says.resets(thursday - past, thursday, &zone), "has reset since", "{past}");
+    assert_eq!(&*says.resets_short(thursday - past, thursday, &zone), "has reset since", "{past}");
   }
 }
 
 #[test]
 fn usage_names_every_day_and_month_in_its_short_form() {
-  // A Thursday.
-  let (now, zone, says) = (screen::now(), screen::zone(), english());
+  let (thursday, zone, says) = (screen::now(), screen::zone(), english());
   for days in 2..370 {
-    let at = now + days * DAY;
+    let at = thursday + days * DAY;
     let day = jiff::Timestamp::from_millisecond(at as i64).unwrap();
     let day = day.to_zoned_datetime(zone.clone());
     let (whole, short) = match days < 7 {
       true => ("on %A at %H:%M", "%a at %H:%M"),
       false => ("on %-d %B at %H:%M", "%-d %b at %H:%M"),
     };
-    assert_eq!(*says.resets(at, now, &zone), format!("resets {}", day.strftime(whole)));
+    assert_eq!(*says.resets(at, thursday, &zone), format!("resets {}", day.strftime(whole)));
     assert_eq!(
-      *says.resets_short(at, now, &zone),
+      *says.resets_short(at, thursday, &zone),
       format!("resets {}", day.strftime(short))
     );
   }
@@ -248,8 +246,7 @@ fn usage_of_money_is_never_said_to_be_more_than_it_is() {
 
 #[test]
 fn usage_from_before_says_when_it_was() {
-  // A Thursday.
-  let (now, zone, says) = (screen::now(), screen::zone(), english());
+  let (thursday, zone, says) = (screen::now(), screen::zone(), english());
   for (at, said) in [
     ("2026-03-12 14:10", "This is from 14:10."),
     ("2026-03-11 23:59", "This is from yesterday at 23:59."),
@@ -258,7 +255,7 @@ fn usage_from_before_says_when_it_was() {
   ] {
     for why in ["Claude Code didn’t answer", "Claude Code didn’t answer.\n"] {
       assert_eq!(
-        *says.not_answered(why, time(at), now, &zone),
+        *says.not_answered(why, time(at), thursday, &zone),
         format!("Claude Code didn’t answer. {said}")
       );
     }

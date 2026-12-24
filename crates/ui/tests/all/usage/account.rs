@@ -13,8 +13,9 @@ use super::{DAY, FIVE_HOURS, WEEK, balance, dollars, extra, last_ink, limit, mon
 use crate::controls::{Paper, both, rgb};
 use crate::support::Screen;
 
-/// As wide as the page is in the narrowest window, as drawn, and at its widest.
-const PAGES: [u32; 3] = [404, 656, 800];
+const NARROWEST: u32 = 404;
+const DRAWN: u32 = 656;
+const WIDEST: u32 = 800;
 const LONG: &str = "Harbour office team of the north and all that it has ever paid for";
 
 fn account(name: &str, says: Says, helps: Option<Help>) -> AccountUsage {
@@ -55,7 +56,7 @@ fn shown_in(theme: Theme, wide: u32, account: AccountUsage) -> Screen {
 }
 
 fn shown(account: AccountUsage) -> Screen {
-  shown_in(Theme::Dark, 656, account)
+  shown_in(Theme::Dark, DRAWN, account)
 }
 
 #[test]
@@ -238,7 +239,7 @@ fn usage_of_an_account_cuts_nothing_but_its_name() {
   };
   let refused = Says::Nothing(Said::trouble("DeepSeek doesn’t accept the key"));
   for scale in [1.0, 1.25, 1.5] {
-    for wide in PAGES {
+    for wide in [NARROWEST, DRAWN, WIDEST] {
       for (says, helps) in [
         (&whole, Help::AddMoney),
         (&whole, Help::SignIn),
