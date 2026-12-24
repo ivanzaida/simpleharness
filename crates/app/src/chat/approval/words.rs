@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use serde_json::{Map, Value};
 use simpleharness_link::approval::{Approval, FileChange, Need, Offer as Offered, Part, Special};
-use simpleharness_link::visible::written_out;
+use simpleharness_link::visible::{name_read_back, name_written_out};
 use simpleharness_ui::approval::{About, Listed, Offer, Want};
 use simpleharness_ui::words::{count, size, split_path};
 
@@ -85,7 +85,7 @@ pub fn offers(approval: &Approval) -> Vec<Offer> {
       Offered::Site(_) => in_this_chat("this site"),
       Offered::Folder(folder) => Offer {
         says: "Trust this folder".to_owned(),
-        detail: Some(split_path(folder).0.to_owned()),
+        detail: Some(last_name(folder)),
         note: None,
       },
     }
@@ -126,8 +126,12 @@ impl With for Want {
   }
 }
 
+fn last_name(path: &str) -> String {
+  split_path(&name_read_back(path)).0.to_owned()
+}
+
 fn is_same_folder(one: &str, other: &str) -> bool {
-  let one = written_out(one);
+  let one = name_written_out(one);
   let plain = |path: &str| path.trim_end_matches(['/', '\\']).replace('/', "\\");
   let (is_windows, one, other) = (one.contains('\\'), plain(&one), plain(other));
   one == other || is_windows && one.to_lowercase() == other.to_lowercase()
@@ -136,7 +140,9 @@ fn is_same_folder(one: &str, other: &str) -> bool {
 fn because(special: &Special, path: &str) -> String {
   match special {
     Special::Keys => "likely to hold keys".to_owned(),
-    Special::Runs(name) if split_path(path).0.eq_ignore_ascii_case(name) => "other programs run or obey it".to_owned(),
+    Special::Runs(name) if last_name(path).eq_ignore_ascii_case(&name_read_back(name)) => {
+      "other programs run or obey it".to_owned()
+    }
     Special::Runs(name) => format!("other programs run or obey what is in {name}"),
     Special::Repository(folder) if folder == "." => "git can run what is in the project".to_owned(),
     Special::Repository(folder) => format!("git can run what is in {folder}"),
@@ -194,7 +200,7 @@ impl<'a> Files<'a> {
     if let [file] = &*self.0 {
       let why = file.why();
       let about = match can_be_compared {
-        true if why.is_empty() => About::Link(split_path(file.path).0.to_owned()),
+        true if why.is_empty() => About::Link(last_name(file.path)),
         true => About::Link(file.path.to_owned()),
         false => About::Code(file.path.to_owned()),
       };
