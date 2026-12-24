@@ -9,7 +9,9 @@ use super::{goes_on_with, opened, text_of};
 use crate::support::scene::{self, CLAUDE, CODEX, CSV, DEEPSEEK, LINKS, PERSONAL, TEAM};
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
-use crate::support::usage::{self, asked, at_limit, extra, five_hours, limits, money, says, week, week_of, once, told_with};
+use crate::support::usage::{
+  self, asked, at_limit, extra, five_hours, limits, money, once, says, told_with, week, week_of,
+};
 
 #[test]
 fn usage_stands_under_the_message_box_once_it_gets_short() {

@@ -110,7 +110,6 @@ impl Known {
     own.map(|account| account.id.clone()).collect()
   }
 
-  /// Every one of them, whatever is known.
   pub fn refresh_usage(&self) {
     for account in &self.0.settings.get_untracked().accounts {
       ask(self, &account.id, true);
