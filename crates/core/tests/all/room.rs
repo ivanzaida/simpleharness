@@ -847,7 +847,6 @@ impl Drop for Lingers {
   }
 }
 
-/// A helper that takes its time to end comes after its turn, and the runner may go as soon as all is stopped.
 #[tokio::test(flavor = "multi_thread")]
 async fn room_that_has_stopped_everything_has_saved_the_end_of_its_helper() {
   let office = Office::new(&[]).await;

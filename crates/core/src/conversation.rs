@@ -40,7 +40,7 @@ pub(crate) use database::beginning;
 pub use list::{ListNews, ListWatch};
 pub use watch::Watch;
 
-/// Longer than the chat may count the lines of a change, and shorter than the farewell of the runner.
+/// Longer than the lines of a change may be counted, for the chat hears of no helper meanwhile.
 const LATE_HELPER: Duration = Duration::from_secs(7);
 
 #[derive(Debug, thiserror::Error)]
@@ -335,13 +335,13 @@ impl Chat {
   /// For when the turn is stopped and its helper has done its last: what that one said can still be on its way here.
   pub async fn all_saved(&self) {
     let heard = async {
-      // Every place is free only once the chat has taken out all of it.
+      // Every place is free only once the keeper has taken out all of it.
       drop(self.helped.reserve_many(self.helped.max_capacity()).await);
-      // The last of it may be in the hands of the keeper, and that is an end.
+      // It may still have the last of it in its hands, and that is an end.
       self.shared.helpers_ended().await;
     };
     if timeout(LATE_HELPER, heard).await.is_err() {
-      tracing::warn!(chat = self.id(), "a helper broke before it could tell its end");
+      tracing::warn!(chat = self.id(), "the end of a helper does not come");
     }
     self.shared.all_saved().await;
   }
