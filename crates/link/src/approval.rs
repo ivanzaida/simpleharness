@@ -54,6 +54,8 @@ pub enum Need {
   },
   Search {
     query: String,
+    #[serde(default)]
+    with: Option<String>,
   },
   Page {
     url: Url,

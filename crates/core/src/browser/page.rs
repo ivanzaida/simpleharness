@@ -27,7 +27,6 @@ const DECODED_AT_ONCE: usize = 2 * 1024 * 1024;
 
 const SNAPSHOT: &str = include_str!("snapshot.js");
 const QUIET: &str = include_str!("quiet.js");
-const REFUSE_COOKIES: &str = include_str!("refuse_cookies.js");
 
 #[derive(Debug, thiserror::Error)]
 pub enum PageError {
@@ -71,7 +70,6 @@ impl From<CallError> for PageError {
 
 struct Site {
   asked: Url,
-  also: Option<String>,
 }
 
 impl Site {
@@ -80,8 +78,7 @@ impl Site {
     let same_way = to.scheme() == self.asked.scheme() && ports.0 == ports.1;
     let safer = self.asked.scheme() == "http" && to.scheme() == "https" && ports == (Some(80), Some(443));
     let no_name = to.username().is_empty() && to.password().is_none();
-    let also = to.scheme() == "https" && to.port().is_none() && self.also.as_deref() == to.host_str();
-    no_name && (also || (to.host() == self.asked.host() && (same_way || safer)))
+    no_name && to.host() == self.asked.host() && (same_way || safer)
   }
 }
 
@@ -201,7 +198,6 @@ impl Page {
     place: OwnedSemaphorePermit,
     gate: Gate,
     address: &Url,
-    also: Option<&str>,
     loading: Duration,
   ) -> Result<Self, PageError> {
     let devtools = lease.devtools().clone();
@@ -226,10 +222,7 @@ impl Page {
     let attached = devtools.call(None, "Target.attachToTarget", attach).await?;
     let session = text(&attached, "sessionId");
 
-    let site = Arc::new(Site {
-      asked: address.clone(),
-      also: also.map(Into::into),
-    });
+    let site = Arc::new(Site { asked: address.clone() });
     let (told, seen) = watch::channel(Seen::default());
     let watcher = Watcher {
       devtools: devtools.clone(),
@@ -302,18 +295,6 @@ impl Page {
     let whole = self.quiet().await?;
     let status = self.seen.borrow().status.unwrap_or(200);
     Ok(Arrived::Page { status, whole })
-  }
-
-  pub async fn refuse_cookies(&self) -> Result<bool, PageError> {
-    let before = self.seen.borrow().documents.len();
-    if self.run(REFUSE_COOKIES).await? != json!(true) {
-      return Ok(false);
-    }
-    let mut seen = self.seen.clone();
-    let next = seen.wait_for(|seen| seen.documents.len() > before);
-    let _ = timeout(ANSWERING, next).await;
-    self.quiet().await?;
-    Ok(true)
   }
 
   pub fn elsewhere(&self) -> Option<Url> {
@@ -712,7 +693,6 @@ mod tests {
   fn web_page_stays_at_its_site() {
     let site = |asked: &str| Site {
       asked: Url::parse(asked).unwrap(),
-      also: Some("consent.example.org".into()),
     };
     let holds = |asked: &str, to: &str| site(asked).holds(&Url::parse(to).unwrap());
     for (asked, to) in [
@@ -720,7 +700,6 @@ mod tests {
       ("https://example.com/", "https://EXAMPLE.com:443/"),
       ("http://example.com/", "https://example.com/"),
       ("http://localhost:3000/", "http://localhost:3000/login"),
-      ("https://example.com/", "https://consent.example.org/ask"),
     ] {
       assert!(holds(asked, to), "{asked} {to}");
     }
@@ -733,7 +712,6 @@ mod tests {
       ("http://localhost:3000/", "http://localhost:3001/"),
       ("http://localhost:3000/", "http://127.0.0.1:3000/"),
       ("https://example.com/", "https://me:secret@example.com/"),
-      ("https://example.com/", "http://consent.example.org/"),
       ("https://example.com/", "about:blank"),
       ("https://example.com/", "data:text/html,hi"),
     ] {
