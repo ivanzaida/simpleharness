@@ -13,7 +13,7 @@ use lurq::layout::layout_kind::{ScrollState, ShrinkLimit};
 use lurq::layout::text_style::TextStyle;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
-use lurq::ui::{Button, ButtonPart, ButtonShape, ButtonSize, ButtonVariant, current_theme};
+use lurq::ui::{Button, ButtonPart, ButtonShape, ButtonSize, ButtonVariant};
 use simpleharness_link::visible::written_out;
 
 use crate::controls::{edge, icon_button, plain, spinner, symbol, tip};
@@ -166,7 +166,7 @@ impl Component for Whole {
       .describe("a11y_role", "group")
       .describe("a11y_name", name.clone())
       .with_children(self.pictures(&message))
-      .child(self.words(&message, &name))
+      .child(self.words(ctx, &message, &name))
       .child(self.controls(ctx, &message))
       .child(Element::component_keyed::<Asked>(message.focus.id().to_string(), asks));
     if !message.is_locked() {
@@ -225,9 +225,9 @@ impl Whole {
     Some(above)
   }
 
-  fn words(&self, message: &MessageBox, name: &Arc<str>) -> Column {
+  fn words(&self, ctx: &Ctx, message: &MessageBox, name: &Arc<str>) -> Column {
     let is_locked = message.is_locked();
-    let look = current_theme();
+    let look = ctx.theme();
     let ink = |shade: Shade| TextStyle {
       color: look.palette_color(shade),
       ..look.typography_style(Type::Body.wrapped())

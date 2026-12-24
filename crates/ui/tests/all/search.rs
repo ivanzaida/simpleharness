@@ -18,6 +18,8 @@ use simpleharness_ui::search::{Found, Search, WIDTH, over};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::window::{Around, chrome, title_bar};
 
+use crate::controls::Paper;
+
 const SIZE: (u32, u32) = (1000, 700);
 const SMALL: (u32, u32) = (720, 480);
 const TOP: f32 = 112.0;
@@ -516,5 +518,20 @@ fn search_cuts_long_names() {
     );
     screen.leave();
     screen.wait(REST);
+  }
+}
+
+#[test]
+fn search_follows_the_theme() {
+  let chats = Signal::new(some().to_vec());
+  for typed in ["", "ferry", "harbour master"] {
+    let text = Signal::new(typed.to_owned());
+    let search = Search {
+      id: "search".into(),
+      found: finds(&text, &chats),
+      text,
+      on_open: Arc::new(|_| {}),
+    };
+    Paper::of(Theme::Dark, move || search.clone()).follows_the_theme();
   }
 }
