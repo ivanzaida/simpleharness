@@ -21,8 +21,7 @@ mod disk;
 
 struct Line {
   shown: Returning,
-  /// The versions before and after the changes that go.
-  sides: Option<Pair>,
+  before_and_after: Option<Pair>,
   /// Without one it stays.
   group: Option<usize>,
 }
@@ -33,7 +32,6 @@ struct Group {
   changes: Arc<Vec<FileChange>>,
 }
 
-/// What going back to before a message would do to the files as they are now.
 pub(in crate::conversation) struct Plan {
   before: u64,
   reach: Option<Reach>,
@@ -93,14 +91,18 @@ impl Plan {
       let does_return = places.iter().all(|place| stays(place).is_none());
       let group = does_return.then_some(self.groups.len());
       for place in &places {
-        let Some((from, mut shown, sides)) = files.told_at(place) else {
+        let Some((from, mut shown, before_and_after)) = files.told_at(place) else {
           continue;
         };
         if !does_return {
           let why = stays(place).or_else(|| stays(from));
           shown.what = Returns::Stays(why.unwrap_or(Stays::WithAnother));
         }
-        self.lines.push(Line { shown, sides, group });
+        self.lines.push(Line {
+          shown,
+          before_and_after,
+          group,
+        });
       }
       if does_return {
         let changes = places
@@ -117,7 +119,7 @@ impl Plan {
     }
     let unknown = self.kept.unknown().map(|path| Line {
       shown: stays(path, Stays::NotKept),
-      sides: None,
+      before_and_after: None,
       group: None,
     });
     self.lines.extend(unknown);
@@ -130,14 +132,16 @@ impl Plan {
     let changes = self.groups.iter().flat_map(|group| group.changes.iter().cloned());
     let changes = Arc::new(changes.collect());
     let returning = self.lines.iter().filter(|line| line.group.is_some());
-    let wanted: HashSet<_> = returning.filter_map(|line| line.sides.clone()).collect();
+    let wanted: HashSet<_> = returning.filter_map(|line| line.before_and_after.clone()).collect();
     let counts = COUNTING
       .count(wanted.into_iter().collect(), changes, Texts::new())
       .await;
     let shown = self.lines.into_iter().map(|line| {
       let mut shown = line.shown;
       if let Returns::AsItWas(lines) | Returns::To { lines, .. } = &mut shown.what
-        && let Some(Count::Known(counted)) = line.sides.and_then(|sides| counts.get(&sides))
+        && let Some(Count::Known(counted)) = line
+          .before_and_after
+          .and_then(|before_and_after| counts.get(&before_and_after))
       {
         *lines = Some(*counted);
       }
@@ -199,7 +203,6 @@ impl Plan {
     Ok(put)
   }
 
-  /// Gives the reason if they stay.
   async fn put_group(&self, chat: &Shared, group: &Group, put: &mut Put) -> Result<Option<Stays>, ChatError> {
     let last = group.places.first().and_then(|place| self.kept.files().get(place));
     let who = Who {
@@ -234,7 +237,7 @@ impl Plan {
       let mut stays = files.filter_map(|(place, file)| match disk.stand(place, file, true) {
         Stand::Stays(why) => Some(why),
         Stand::AsItWas => Some(Stays::Changed),
-        Stand::Returns(..) => None,
+        Stand::Returns { .. } => None,
       });
       stays.next()
     });
@@ -254,14 +257,12 @@ async fn make(meant: Arc<Meant>) -> Result<(), String> {
   made.await.unwrap_or_else(|error| Err(error.to_string()))
 }
 
-/// What was done to files, and what their chat has to know of it.
 #[derive(Clone, Default)]
 pub(in crate::conversation) struct Put {
   pub notes: Vec<u64>,
   pub places: BTreeSet<String>,
   pub files: Files,
   pub texts: Texts,
-  /// Those that were wanted and stay as they are.
   pub left: Vec<Returning>,
   done: Vec<(u64, Arc<Meant>)>,
 }
@@ -282,7 +283,6 @@ impl Put {
   }
 }
 
-/// The files at `places`, which are not as they were.
 struct Changing<'a> {
   kept: &'a Kept,
   places: &'a BTreeSet<String>,
@@ -291,7 +291,7 @@ struct Changing<'a> {
 
 impl<'a> Changing<'a> {
   fn new(kept: &'a Kept, places: &'a BTreeSet<String>) -> Self {
-    let now_at = kept.whereabouts(places);
+    let now_at = kept.now_by_first_place(places);
     Self { kept, places, now_at }
   }
 
@@ -336,28 +336,28 @@ impl<'a> Changing<'a> {
     let is_told_elsewhere = self
       .moved_to(place)
       .is_some_and(|now| self.has_moved_from(now).is_some());
-    let sides = |was: &Version, is: &Version| {
+    let before_and_after = |was: &Version, is: &Version| {
       let is_short = is.bytes <= LARGEST_COUNTED;
       is_short.then(|| [Some(was.hash.clone()), Some(is.hash.clone())])
     };
-    let (from, what, sides) = match (&file.was, &file.is) {
+    let (from, what, before_and_after) = match (&file.was, &file.is) {
       (_, Some(is)) if let Some(from) = self.has_moved_from(place) => {
         let was = self.kept.files().get(from)?.was.as_ref()?;
         let path = was.shown.clone();
-        (from, Returns::To { path, lines: None }, sides(was, is))
+        (from, Returns::To { path, lines: None }, before_and_after(was, is))
       }
       (_, None) if is_told_elsewhere => return None,
-      (_, None) => (place, Returns::Comes, None),
-      (None, Some(_)) => (place, Returns::Goes, None),
-      (Some(_), Some(_)) if is_told_elsewhere => (place, Returns::Goes, None),
-      (Some(was), Some(is)) => (place, Returns::AsItWas(None), sides(was, is)),
+      (_, None) => (place, Returns::ComesBack, None),
+      (None, Some(_)) => (place, Returns::IsDeleted, None),
+      (Some(_), Some(_)) if is_told_elsewhere => (place, Returns::IsDeleted, None),
+      (Some(was), Some(is)) => (place, Returns::AsItWas(None), before_and_after(was, is)),
     };
     let path = file.is.as_ref().or(file.was.as_ref())?.shown.clone();
-    Some((from, Returning { path, what }, sides))
+    Some((from, Returning { path, what }, before_and_after))
   }
 
   fn change(&self, at: &str, stand: Stand, texts: &Texts) -> Option<FileChange> {
-    let Stand::Returns(place, before) = stand else {
+    let Stand::Returns { place, now: before } = stand else {
       return None;
     };
     let was = self.kept.files().get(at)?.was.as_ref();

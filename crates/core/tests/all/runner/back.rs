@@ -340,7 +340,7 @@ fn runner_goes_back_with_the_files_of_a_project_that_is_still_in_the_list() {
     let lines = Some(Lines { added: 1, removed: 1 });
     let expected = [
       returning("one.txt", Returns::AsItWas(lines)),
-      returning("two.txt", Returns::Goes),
+      returning("two.txt", Returns::IsDeleted),
     ];
     let files = one.ask(would(messages[1])).await;
     assert_eq!(files, Ok(Reply::FilesOfGoingBack(expected.to_vec())));

@@ -367,7 +367,7 @@ impl Chat {
     went_back.map(|(message, _)| message)
   }
 
-  /// What [`Self::go_back_with_files`] would do to them. Without a reach it is nothing.
+  /// Without a reach all of them stay.
   pub async fn files_of_going_back(&self, before: u64, reach: Option<Reach>) -> Result<Vec<Returning>, ChatError> {
     self.shared.files_of_going_back(before, reach).await
   }

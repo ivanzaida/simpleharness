@@ -164,7 +164,6 @@ pub(super) fn texts(look: &Connection, chat: ChatId, from: u64, of: &Kept) -> ru
   Ok(texts)
 }
 
-/// Who had changed the files at these places last, before this point.
 pub(super) fn who_changed(
   look: &Connection,
   chat: ChatId,

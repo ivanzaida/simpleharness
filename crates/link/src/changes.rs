@@ -34,7 +34,6 @@ pub struct Lines {
   pub removed: u64,
 }
 
-/// What becomes of a file when the chat goes back to before some message and takes the files along.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Returning {
   /// Where it is now, or was before it was deleted. As on the disk, like that of [`Edited`].
@@ -57,14 +56,11 @@ pub enum Returns {
     path: String,
     lines: Option<Lines>,
   },
-  /// It was new.
-  Goes,
-  /// It was deleted.
-  Comes,
+  IsDeleted,
+  ComesBack,
   Stays(Stays),
 }
 
-/// Why a file stays as it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stays {

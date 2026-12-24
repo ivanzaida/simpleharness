@@ -316,9 +316,9 @@ impl World {
     let message = chat.message(before).expect("it was there just now");
     let wanted = chat.returning.drain(..).filter(|file| files.contains(&file.path));
     let (left, returned): (Vec<_>, Vec<_>) = wanted.partition(Returning::stays);
-    chat
-      .files
-      .retain(|file| !returned.iter().any(|returned| returned.path == file.path));
+    let is_returned = |path: &str| returned.iter().any(|returned| returned.path == path);
+    chat.files.retain(|file| !is_returned(&file.path));
+    chat.changes.retain(|change| !is_returned(&change.path));
     chat.goes_back(before);
     Ok((message, left))
   }

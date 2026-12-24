@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod back;
 mod browser;
 mod computer;
 mod ends;
@@ -44,10 +45,10 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     let mut found = window.match_indices(name);
     found.any(|(at, _)| !window[at + name.len()..].starts_with(|next: char| next.is_ascii_alphanumeric()))
   };
-  // The buttons for these three are task 68, which takes them out of here.
-  let not_yet = ["SayInstead", "GoBack", "BeginFrom"];
+  // The button for this one is task 68, which takes it out of here.
+  let not_yet = ["BeginFrom"];
   for (file, name, count, unused) in [
-    ("messages.rs", "Ask", 35, &not_yet[..]),
+    ("messages.rs", "Ask", 37, &not_yet[..]),
     ("messages.rs", "News", 11, &[]),
     ("settings.rs", "Change", 21, &[]),
   ] {

@@ -99,8 +99,8 @@ impl Component for Refused {
     let stay = (!files.is_empty()).then(|| NoticeProps {
       id: "stay-close",
       says: match named(&words, &files) {
-        (named, 0) => words.t_count_args("going_back.all_stay", files.len(), [("names", named)]),
-        (named, more) => words.t_count_args("going_back.more_stay", more, [("names", named)]),
+        (named, 0) => words.t_count_args("going_back.stay_after_all", files.len(), [("names", named)]),
+        (named, more) => words.t_count_args("going_back.more_stay_after_all", more, [("names", named)]),
       },
       on_close: self.close_stay.clone(),
     });

@@ -22,7 +22,6 @@ const FIRST: usize = 4;
 /// Far more than one line has room for: a message can be as long as a book.
 const MOST_OF_A_MESSAGE: usize = 400;
 
-/// What the question says between its heading and its buttons.
 #[derive(Clone)]
 pub struct GoingBack {
   pub id: Arc<str>,
@@ -124,7 +123,7 @@ impl Drawn {
 
 fn shown(words: &Words, file: &Returning) -> Entry {
   let (name, folder) = split_path(&file.path);
-  let row = row(&written_out(name)).symbol("file-diff");
+  let row = row(&written_out(name)).symbol("file-diff").cuts_the_name_last();
   let row = match folder.is_empty() {
     true => row,
     false => row.detail(written_out(folder)),
@@ -138,8 +137,8 @@ fn shown(words: &Words, file: &Returning) -> Entry {
         .note(&*words.t("going_back.moved"))
         .whole(words.t_args("going_back.goes_back_to", places))
     }
-    Returns::Goes => row.note(&*words.t("going_back.new")),
-    Returns::Comes => row.note(&*words.t("going_back.deleted")),
+    Returns::IsDeleted => row.note(&*words.t("going_back.new")),
+    Returns::ComesBack => row.note(&*words.t("going_back.deleted")),
     Returns::Stays(why) => row.note(&*words.t(stays(*why))).soft(),
   }
 }

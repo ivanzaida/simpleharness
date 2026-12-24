@@ -101,8 +101,8 @@ fn message_of_going_back_and_its_answer_arrive_whole() {
       path: "csv.rs".into(),
       lines: None,
     },
-    Returns::Goes,
-    Returns::Comes,
+    Returns::IsDeleted,
+    Returns::ComesBack,
     Returns::Stays(Stays::NotKept),
   ];
   let files = files.map(|what| Returning {
