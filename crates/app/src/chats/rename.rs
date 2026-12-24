@@ -129,7 +129,7 @@ impl Component for Naming {
   }
 
   fn on_unmounted(&self) {
-    // A press on another chat leaves the field as it goes down. What is refused before it comes up nobody has read.
+    // A press on another chat leaves the field, which is still there until the next render. Nobody reads what comes in between.
     if let Some(refusal) = self.end.comes() {
       self.elsewhere.says(refusal);
     }
