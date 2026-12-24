@@ -32,14 +32,14 @@ impl<'p> Apart<'p> {
     Self(apart)
   }
 
-  pub fn above(&self, project: &str) -> Option<&str> {
+  pub fn differs_in(&self, project: &str) -> Option<&str> {
     self.0.get(project).map(String::as_str)
   }
 
   pub fn name(&self, project: &str) -> String {
     let name = split_path(project).0;
-    match self.above(project) {
-      Some(above) => format!("{name} · {above}"),
+    match self.differs_in(project) {
+      Some(folder) => format!("{name} · {folder}"),
       None => name.to_owned(),
     }
   }

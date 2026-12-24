@@ -58,7 +58,7 @@ impl Component for MessageBox {
       };
       Arc::new(move |press| match press {
         Press::Send => sent::send(&attaching.desk, &attaching.chat),
-        Press::NeedsAccount => {
+        Press::SendWithoutAccount => {
           set(&add.is_needed, true);
           focus.focus(&add.button);
         }

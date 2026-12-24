@@ -457,7 +457,7 @@ fn message_box_says_that_an_account_is_needed_instead_of_sending() {
   screen.hold("Enter", 5);
   assert_eq!(
     (draft.taken(), draft.written()),
-    (vec![Press::NeedsAccount], "Fix it".to_owned())
+    (vec![Press::SendWithoutAccount], "Fix it".to_owned())
   );
   screen.click("message-send");
   assert_eq!(draft.taken(), []);

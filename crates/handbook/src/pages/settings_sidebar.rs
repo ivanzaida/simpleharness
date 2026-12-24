@@ -27,7 +27,7 @@ fn draw(ctx: &mut Ctx) -> Element {
   let mut stands = |id, open: settings_sidebar::Page, names: Vec<String>, are_pages_disabled| {
     let projects = names.into_iter().map(|name| Project {
       folder: format!(r"E:\code\{name}").into(),
-      above: (id == "settings-same").then(|| "client-a".to_owned()),
+      differs_in: (id == "settings-same").then(|| "client-a".to_owned()),
       name,
     });
     let props = Begins {
