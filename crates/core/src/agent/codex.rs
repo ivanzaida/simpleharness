@@ -234,7 +234,7 @@ impl Codex {
       running,
       written,
       given,
-    } = &mut *work;
+    } = work.get();
     // Kept back until the message of this turn is in the conversation. No line says when that is.
     let mut named = None;
     let mut pause = FIRST_LOOK;
@@ -702,7 +702,7 @@ impl Written {
 
   async fn end_look(&mut self) {
     if let Some(look) = &mut self.look {
-      self.record = look.await.expect(DONE);
+      self.record = look.await.expect(NEVER_FAILS);
       self.look = None;
     }
   }
@@ -755,10 +755,10 @@ async fn send(said: impl IntoIterator<Item = Step>, steps: &Steps) {
   }
 }
 
-const DONE: &str = "what is done here neither panics nor is cancelled";
+const NEVER_FAILS: &str = "what is done here neither panics nor is cancelled";
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
-  spawn_blocking(work).await.expect(DONE)
+  spawn_blocking(work).await.expect(NEVER_FAILS)
 }
 
 const SIGNED_OUT: AgentError = AgentError::SignedOut {

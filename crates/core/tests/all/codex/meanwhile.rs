@@ -203,7 +203,7 @@ async fn codex_has_no_message_that_it_cannot_go_on_with() {
 
 #[tokio::test]
 async fn codex_has_each_message_that_it_wrote_down_before_its_turn_ended() {
-  // Of the last ones the chat has heard some, and then nobody hears it.
+  // With 100 it is stopped while the chat is told of them.
   for (how, count) in [("stopped", 1), ("fails", 1), ("stopped", 100)] {
     let mut codex = Played::new().await;
     let (tools, letters) = (Hold::new(), Letterbox::default());

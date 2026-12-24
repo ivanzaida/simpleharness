@@ -1,5 +1,4 @@
 use std::io;
-use std::ops::{Deref, DerefMut};
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -345,12 +344,12 @@ impl Steps {
   }
 }
 
-/// Gives the messages that the agent has and that were not told yet.
 type LastLook = BoxFuture<'static, Vec<u64>>;
 
 /// An agent can be dropped after a message was on its way to a program, and before anybody has seen that it arrived.
 trait Unsettled: Send + 'static {
-  /// What runs is told to end before this comes back. `None` if no message is on its way.
+  /// The look names the messages that have arrived and that nobody was told of. What runs is told to end before this comes
+  /// back, and `None` means that no message is on its way.
   fn settle(self) -> Option<LastLook>;
 }
 
@@ -360,19 +359,9 @@ struct Guarded<T: Unsettled> {
   last_looks: mpsc::UnboundedSender<LastLook>,
 }
 
-const UNTIL_DROPPED: &str = "it is taken out only when this is dropped";
-
-impl<T: Unsettled> Deref for Guarded<T> {
-  type Target = T;
-
-  fn deref(&self) -> &T {
-    self.work.as_ref().expect(UNTIL_DROPPED)
-  }
-}
-
-impl<T: Unsettled> DerefMut for Guarded<T> {
-  fn deref_mut(&mut self) -> &mut T {
-    self.work.as_mut().expect(UNTIL_DROPPED)
+impl<T: Unsettled> Guarded<T> {
+  fn get(&mut self) -> &mut T {
+    self.work.as_mut().expect("it is taken out only when this is dropped")
   }
 }
 
