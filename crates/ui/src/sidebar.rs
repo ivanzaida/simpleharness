@@ -8,14 +8,13 @@ use lurq::components::{Column, Row, Text};
 use lurq::core::ElementRef;
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::ScrollState;
-use lurq::layout::scrollbar::ScrollBarStyle;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::ui::{Button, ButtonPart, ButtonSize};
 
 pub use self::near::Near;
 use self::near::View;
-use crate::controls::{Scroll, icon_button, scroll};
+use crate::controls::{Beside, Scroll, icon_button, scroll};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::menu::Handle;
@@ -53,6 +52,8 @@ pub struct Sidebar {
   pub id: Arc<str>,
   pub shows: Shows,
   pub is_new_chat: bool,
+  /// Made once, in `create`.
+  pub new_chat: ElementRef,
   /// Its menu is not in here: whoever makes the sidebar puts it beside it.
   pub filter: Handle,
   pub is_adding: bool,
@@ -69,6 +70,7 @@ impl From<Sidebar> for Element {
       id: sidebar.id,
       shows: sidebar.shows,
       is_new_chat: sidebar.is_new_chat,
+      new_chat: sidebar.new_chat,
       filter: sidebar.filter,
       is_adding: sidebar.is_adding,
       refused: sidebar.refused,
@@ -83,6 +85,7 @@ struct Shown {
   id: Arc<str>,
   shows: Shows,
   is_new_chat: bool,
+  new_chat: ElementRef,
   filter: Handle,
   is_adding: bool,
   refused: Option<Arc<str>>,
@@ -100,6 +103,7 @@ impl PartialEq for Shown {
 }
 
 struct Drawn {
+  beside: Beside,
   filter: ElementRef,
   view: ElementRef,
   chats: ScrollState,
@@ -113,6 +117,7 @@ impl Component for Drawn {
     let view = ElementRef::new();
     ctx.provide(View(view.clone()));
     Self {
+      beside: Beside::provide(ctx),
       filter: ElementRef::new(),
       view,
       chats: ScrollState::new(),
@@ -133,7 +138,8 @@ impl Component for Drawn {
     let new_chat = link("square-pen", "sidebar.new_chat", "new-chat", Pressed::NewChat)
       .note(&*words.t("keys.ctrl_n"))
       .selected(shown.is_new_chat)
-      .disabled(!has_projects);
+      .disabled(!has_projects)
+      .ref_element(shown.new_chat.clone());
     let search = link("search", "sidebar.search", "search", Pressed::Search)
       .note(&*words.t("keys.ctrl_k"))
       .disabled(!has_projects);
@@ -166,6 +172,7 @@ impl Component for Drawn {
     // With the same key lurq goes on with the state that stood here before, whichever it is given.
     let below = scroll(below).key(view).scroll_state(scrolled.clone());
     column(&shown.id)
+      .ref_element(self.beside.frame())
       .child(new_chat)
       .child(search)
       .with_children(heading)
@@ -179,7 +186,9 @@ impl Drawn {
   fn heading(&self, ctx: &mut Ctx, words: &Words, shown: &Shown) -> Row {
     let is_archive = matches!(shown.shows, Shows::Archived { .. });
     let button = |symbol, label: &str, name: &str| {
-      icon_button(symbol, &words.t(label))
+      let label = words.t(label);
+      icon_button(symbol, &label)
+        .tooltip(self.beside.tip(&label))
         .id(format!("{}-{name}", shown.id))
         .size(ButtonSize::Xs)
         .style(ButtonPart::Root, |style| style.square(HEADING_BUTTON))
@@ -236,20 +245,11 @@ pub(crate) fn way_back(link: Entry) -> Column {
 }
 
 pub(crate) fn scrolls(ctx: &Ctx, area: Scroll) -> Column {
-  // lurq gives the bar each press within four pixels of its track, and not of its thumb. As wide as the thumb, the track
-  // leaves the rows their edge.
-  let bar = ctx.theme().scrollbar().clone();
-  let bar = ScrollBarStyle {
-    width: bar.width - 2.0 * bar.thumb_inset,
-    thumb_inset: 0.0,
-    edge_inset: Some(0.0),
-    ..bar
-  };
   Column::new()
     .width(ROWS + Space::Sm.px())
     .flex(1.0)
     .min_height(0.0)
-    .child(area.height(ALL).scrollbar(bar))
+    .child(area.height(ALL).bar_in(ctx, Space::Sm))
 }
 
 fn says(nothing: &str) -> Row {

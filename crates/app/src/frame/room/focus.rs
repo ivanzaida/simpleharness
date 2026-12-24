@@ -192,6 +192,13 @@ impl Focus {
     is_in
   }
 
+  /// For lurq the focus in a menu is not in the part where the menu was opened. Of a part that is not laid over the page
+  /// nobody asks it as that goes, and it would still count the next time.
+  pub fn is_in_a_menu_of(&self, part: Part) {
+    let own = self.of(part);
+    own.had_the_focus.store(own.place.is_attached(), Ordering::Relaxed);
+  }
+
   pub fn opened_by_key(&self, part: Part) -> Option<OpenedBy> {
     let opened_by = lock(&self.of(part).opened_by);
     opened_by.as_ref().filter(|opened_by| opened_by.is_by_key).cloned()

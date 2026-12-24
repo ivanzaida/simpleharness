@@ -3,7 +3,7 @@ mod floats;
 mod line;
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use lurq::app::ctx::{Ctx, Placement};
 use lurq::app::events::MouseEvent;
@@ -14,10 +14,11 @@ use lurq::node::Element;
 use lurq::ui::{Button, MenuEntry, MenuItem, MenuKeys};
 
 pub use self::field::Search;
+use self::floats::Heights;
 pub(crate) use self::line::{BEGINS, CHOICE, HELPS, KEYED, TOLD, TYPED, draw_line, told};
 pub use self::line::{Line, QUIET, TROUBLE};
 use self::line::{MORE, STILL};
-use crate::controls::{icon_button, symbol};
+use crate::controls::{icon_button, symbol, tipped};
 use crate::i18n::Words;
 use crate::keys::{Covering, Keys, SignalId};
 use crate::rows::{cut, meant};
@@ -42,6 +43,7 @@ pub struct Handle {
   with_esc: Arc<AtomicBool>,
   keys: Keys,
   stands_in: Arc<Mutex<Vec<SignalId>>>,
+  heights: Arc<OnceLock<Heights>>,
   _covers: Arc<Covering>,
   _leaves: Option<Arc<Effect>>,
 }
@@ -73,6 +75,7 @@ impl Handle {
       with_esc: Arc::default(),
       keys,
       stands_in: Arc::default(),
+      heights: Arc::default(),
       _covers: Arc::new(covers),
       _leaves: leaves,
     }
@@ -80,6 +83,10 @@ impl Handle {
 
   pub fn is_open(&self) -> bool {
     self.open.get()
+  }
+
+  pub fn is_open_untracked(&self) -> bool {
+    self.open.get_untracked()
   }
 
   pub fn was_closed_with_esc(&self) -> bool {
@@ -296,7 +303,7 @@ impl Menu {
       .height(height::ROW)
       .spacing(Space::Xs)
       .align_items(Alignment::Center)
-      .child(button.mount(ctx))
+      .child(tipped(&label, button))
       .child(cut(name, Type::Name).name())
       .child(Row::new().flex(1.0))
       .with_children(at_the_right);

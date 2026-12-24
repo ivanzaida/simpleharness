@@ -1,10 +1,11 @@
+mod beside;
 pub mod scrolled;
 mod split;
 
 use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::component::Component;
-use lurq::app::ctx::Ctx;
+use lurq::app::ctx::{Ctx, Placement};
 use lurq::app::events::KeyboardEvent;
 use lurq::app::theme::{BorderSize, IconSize, ShadowStyle};
 use lurq::components::{Column, Popup, Row, ScrollVertical, Text, TextInput, TextInputController};
@@ -20,6 +21,8 @@ use lurq::ui::{
   SegmentedControl, Switch, Textarea, Tooltip,
 };
 
+pub use self::beside::tipped;
+pub(crate) use self::beside::{Beside, Outside, Room, Tipped, tip_beside};
 pub use self::split::{SplitButton, split_button};
 use crate::theme::{NOT_NOW, Radius, Shade, Space, Type, height, icon};
 
@@ -29,6 +32,8 @@ pub const ON: &str = "on";
 pub const CODE: &str = "code";
 pub(crate) const MENU: &str = "menu";
 pub(crate) const CHOOSER: &str = "chooser";
+pub(crate) const TIP: f32 = 320.0;
+const BESIDE_A_BAR: f32 = 4.0;
 
 pub fn main(label: &str) -> Button {
   Button::new(label).variant(ButtonVariant::Primary).size(ButtonSize::Md)
@@ -58,6 +63,12 @@ pub fn icon_button(symbol: &'static str, label: &str) -> Button {
     .size(ButtonSize::Sm)
     .icon(symbol)
     .icon_only(true)
+}
+
+pub fn icon_button_in_list(symbol: &'static str, label: &str) -> Button {
+  // Above the button it would lie over that of the row there.
+  let beside = tip(label).placement(Placement::Right);
+  icon_button(symbol, label).tooltip(beside)
 }
 
 pub fn menu_button(value: &str) -> Button {
@@ -170,7 +181,17 @@ impl Scroll {
     Self(self.0.with_scroll_state(state))
   }
 
-  pub fn scrollbar(self, bar: ScrollBarStyle) -> Self {
+  /// lurq gives the bar each press within four pixels of its track, and not of its thumb. As wide as the thumb and so far to
+  /// the edge, the track leaves the rows beside the gap all of theirs.
+  pub(crate) fn bar_in(self, ctx: &Ctx, gap: Space) -> Self {
+    let bar = ctx.theme().scrollbar().clone();
+    let width = bar.width - 2.0 * bar.thumb_inset;
+    let bar = ScrollBarStyle {
+      width,
+      thumb_inset: 0.0,
+      edge_inset: Some(gap.px() - width - BESIDE_A_BAR),
+      ..bar
+    };
     Self(self.0.scrollbar(bar))
   }
 

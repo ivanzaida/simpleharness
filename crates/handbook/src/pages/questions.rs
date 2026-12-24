@@ -36,7 +36,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     folds(&words),
     no_answers(ctx),
     component("step::sums_up").within(COLUMN, "It works", sums_up(&words, Clock::of(ctx).now() - 12_000)),
-    failures(),
+    failures(ctx),
     component("notice::working").within(
       COLUMN,
       "At work",
@@ -45,6 +45,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     component("notice::stopped").state(
       "Stopped by you",
       stopped(
+        ctx,
         "You stopped Codex here.",
         [quiet("Try again").id("again-stopped").on_click(|_| {})],
       ),
@@ -275,7 +276,7 @@ fn no_answers(ctx: &mut Ctx) -> Shown {
     .within(COLUMN, "It does not", unanswered(&words, None, None))
 }
 
-fn failures() -> Shown {
+fn failures(ctx: &mut Ctx) -> Shown {
   let help = |id: &str, label: &str| quiet(label).id(id.to_owned()).on_click(|_| {});
   let again = |id: &str| help(id, "Try again");
   component("notice::failed")
@@ -283,6 +284,7 @@ fn failures() -> Shown {
       COLUMN,
       "With what mends it",
       failed(
+        ctx,
         "DeepSeek doesn’t accept the key.",
         [help("replace", "Replace key"), again("again-key")],
       ),
@@ -291,6 +293,7 @@ fn failures() -> Shown {
       COLUMN,
       "Another account is free",
       failed(
+        ctx,
         "The Claude Code account Personal is at its limit until 16:00.",
         [help("again-work", "Try again with Work")],
       ),
@@ -299,6 +302,7 @@ fn failures() -> Shown {
       COLUMN,
       "In several lines",
       failed(
+        ctx,
         "The runner, which does the work, can’t be started:\nC:\\Users\\Kim\\AppData\\Local\\Programs\\simpleharness\\simpleharness-runner.exe: The system cannot find the file specified. (os error 2)",
         [again("again-runner")],
       ),

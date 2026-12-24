@@ -4,6 +4,7 @@
   "account_has_no_key": "The {{agent}} account {{account}} has no key.",
   "account_key_refused": "{{agent}} doesn’t accept the key of the account {{account}}.",
   "account_out_of_money": "The {{agent}} account {{account}} has no money left. Add some, or go on with another one.",
+  "account_removed": "The {{agent}} account that was used here has been removed.",
   "account_signed_out": "The {{agent}} account {{account}} is signed out.",
   "at_limit": "The {{agent}} account {{account}} is at its limit {{until}}.",
   "interrupted": "Interrupted: the runner, which does the work, stopped.",
