@@ -289,7 +289,7 @@ how they are used in `examples/` and `tests/`.
   `.mount(ctx)`.
 - An `Element` is not `Sync`. A closure that has to be, such as the one that draws an entry of a `VirtualizedList`, declares a component: `Element::component::<C>(props)`.
 - A `Text` ignores its padding: it needs a `Row` or a `Column` around it. That is a fault of lurq.
-- What scrolls needs a height, `controls::scroll(..).height(Length::Fill)`: without one it is as high as what is in it, and nothing scrolls. If nothing in it is a stop of Tab, it needs `.label(..)`
+- What scrolls needs a height, `controls::scroll(..).height(Dimension::Pct(100.0))`: without one it is as high as what is in it, and nothing scrolls. If nothing in it is a stop of Tab, it needs `.label(..)`
   too, or no key ever scrolls it.
 - A text is cut with `TextOverflow::{Elipsis, ElipsisStart, ElipsisMiddle}`, spelled so. `ui::rows::cut` does it, with the whole text while the pointer rests on it.
 - A signal tells its readers of every write, also of one that changes nothing. News of the runner come from another thread, so a picture can be drawn between two writes: what must never be seen apart
