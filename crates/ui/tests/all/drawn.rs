@@ -7,6 +7,7 @@ use lurq::layout::Alignment;
 use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::Element;
 use lurq::node::color::Color;
+use lurq::ui::ButtonSize;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::code::Stands;
 use simpleharness_ui::controls::{Rename, field, icon_button, input, menu_button, quiet};
@@ -352,6 +353,31 @@ fn drawn_a_row_under_the_pointer_is_weaker_than_the_chosen_one() {
     }
     screen.leave();
     screen.settle();
+  }
+}
+
+#[test]
+fn drawn_a_button_in_a_row_keeps_its_ground_under_the_pointer() {
+  let mut screen = page(|_| {
+    let task = |id: &str| {
+      let stop = quiet("Stop").size(ButtonSize::Sm).id(format!("stop-{id}"));
+      row("cargo run").in_pane().on_click(|_| {}).control(stop).id(id)
+    };
+    vec![task("pane").into(), task("chosen").selected(true).into()]
+  });
+  for theme in THEMES {
+    screen.theme.set(theme);
+    for id in ["pane", "chosen"] {
+      screen.hover(id);
+      screen.settle();
+      let of_row = ground(&mut screen, id).unwrap().color;
+      let button = ground(&mut screen, &format!("stop-{id}")).unwrap().color;
+      let seen_through = f32::from(of_row.a()) / 255.0;
+      let below = f32::from(Shade::Panel.value(theme).r());
+      let row = f32::from(of_row.r()) * seen_through + below * (1.0 - seen_through);
+      let differs = (f32::from(button.r()) - row).abs();
+      assert!(button.a() == 255 && differs >= 10.0, "{differs}, {id}, {theme:?}");
+    }
   }
 }
 

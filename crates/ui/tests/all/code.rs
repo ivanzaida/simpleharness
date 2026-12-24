@@ -763,6 +763,42 @@ fn code_in_place_of_an_output_takes_the_rows_that_it_needs() {
   }
 }
 
+#[test]
+fn code_output_begins_and_ends_with_a_whole_line() {
+  for has_heading in [false, true] {
+    let shown = Output {
+      id: "output".into(),
+      label: "Sent".into(),
+      has_heading,
+      printed: Signal::new(printed(&numbered(400))),
+      stands: Stands::InChat,
+    };
+    let mut screen = Screen::of((720, 640), move |_| shown.clone().into());
+    screen.settle();
+    screen.hold_still();
+    let cut = |screen: &Screen| {
+      let list = screen.drawn();
+      let cut = list.glyphs.iter().filter(|glyph| {
+        let (top, end) = (glyph.clip.y, glyph.clip.y + glyph.clip.height);
+        let is_over = |edge: f32| glyph.y < edge && edge < glyph.y + glyph.height;
+        // Those of the button that copies are not in the list.
+        glyph.clip.active && glyph.clip.width > 100.0 && (is_over(top) || is_over(end))
+      });
+      cut.count()
+    };
+    assert!(screen.shows("line 400"));
+    assert_eq!(cut(&screen), 0, "at the end");
+    screen.key("Tab");
+    if has_heading {
+      screen.key("Tab");
+    }
+    screen.key("Home");
+    screen.rest();
+    assert!(screen.shows("line 1\n"));
+    assert_eq!(cut(&screen), 0, "at the beginning");
+  }
+}
+
 /// As the app does it: the first pieces are gone in the same write that brings the next one.
 fn goes_on(shown: &Signal<Printed>, text: &str) {
   shown.update(|printed| {

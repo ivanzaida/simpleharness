@@ -286,6 +286,19 @@ fn replies_copy_code_beside_the_name_of_its_language() {
 }
 
 #[test]
+fn replies_stand_as_far_from_their_code_as_steps_from_each_other() {
+  for grows in [false, true] {
+    let mut shown = growing("Before\n\n```sh\nls\n```\n\nAfter\n\nAt last", grows);
+    let reply = shown.screen.bounds("reply");
+    let quads = shown.screen.painted();
+    let block = quads.iter().rfind(|quad| quad.border.is_some()).unwrap();
+    let (line, apart) = (Type::Body.wrapped_line(), 8.0);
+    assert_eq!(block.y - reply.y, line + apart);
+    assert_eq!(reply.height, 3.0 * line + 3.0 * apart + block.height);
+  }
+}
+
+#[test]
 fn replies_name_the_language_of_code() {
   let shown =
     reply("```sh\nls\n```\n\n```powershell\ndir\n```\n\n```r\u{200b}ust\nx\n```\n\n```\ny\n```\n\n```sh\n```");
@@ -1005,7 +1018,7 @@ fn replies_and_all_other_hints_keep_to_their_width() {
     (
       "the model",
       320.0,
-      Arc::new(|ctx, says| agent_picker("Ollama", says).mount(ctx)),
+      Arc::new(|ctx, says| agent_picker("Ollama", says, false).mount(ctx)),
     ),
     (
       "a button that is cut",

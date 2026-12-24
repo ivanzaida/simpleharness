@@ -97,9 +97,15 @@ fn shorter(ctx: &Ctx, words: &Words, project: &str, room: f32) -> Option<String>
   Some(format!("{}…", project[..end].trim_end()))
 }
 
-pub fn your_message(text: &str) -> Element {
-  let bubble = Column::new()
-    .max_width(WIDEST)
+pub fn your_message(ctx: &Ctx, text: &str) -> Element {
+  let needs = ctx.app_ref().measure_text(text, &Type::Body.style()).width;
+  let bubble = Column::new();
+  // lurq makes what wraps only as wide as the longest of its lines.
+  let bubble = match needs > WIDEST - 2.0 * Space::Md.px() {
+    true => bubble.width(WIDEST).max_width(ALL),
+    false => bubble.max_width(WIDEST),
+  };
+  let bubble = bubble
     .flex_shrink(1.0)
     .padding_horizontal(Space::Md)
     .padding_vertical(Space::Sm)
