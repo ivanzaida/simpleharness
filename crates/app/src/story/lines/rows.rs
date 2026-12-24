@@ -8,8 +8,10 @@ use crate::story::{Key, Line, Says};
 pub enum Kind {
   #[default]
   Hidden,
-  /// Has no line and still ends what stands before it: a call that waits, or the plan in its place.
+  /// Has no line and still ends what stands before it: a call that waits.
   Between,
+  /// Has no line, and only two texts are kept apart by it: a plan, which stands elsewhere.
+  Aside,
   Text,
   Reads,
   Alone,
@@ -18,6 +20,18 @@ pub enum Kind {
 impl Kind {
   fn is_joined(self) -> bool {
     matches!(self, Self::Text | Self::Reads)
+  }
+
+  fn has_row(self) -> bool {
+    !matches!(self, Self::Hidden | Self::Aside)
+  }
+
+  fn joins_over(self, between: &[Item]) -> bool {
+    match self {
+      Self::Reads => true,
+      Self::Text => between.iter().all(|item| item.kind != Self::Aside),
+      _ => false,
+    }
   }
 }
 
@@ -60,21 +74,21 @@ impl Rows {
 
   pub fn turns(&mut self, at: usize, was: Kind, items: &[Item]) {
     let kind = items[at].kind;
-    let is_same = was == kind || (!was.is_joined() && !kind.is_joined() && was != Kind::Hidden && kind != Kind::Hidden);
+    let is_same = was == kind || (!was.is_joined() && !kind.is_joined() && was.has_row() && kind.has_row());
     if is_same {
       self.stays(at, kind, items);
       return;
     }
-    if was != Kind::Hidden {
+    if was.has_row() {
       self.take(at, items);
     }
-    if kind != Kind::Hidden {
+    if kind.has_row() {
       self.put(at, items);
     }
   }
 
   fn stays(&mut self, at: usize, kind: Kind, items: &[Item]) {
-    if kind == Kind::Hidden {
+    if !kind.has_row() {
       return;
     }
     let row = self.behind(at) - 1;
@@ -104,7 +118,7 @@ impl Rows {
     }
     if row.items.is_empty() {
       self.0.remove(place);
-      if place > 0 && place < self.0.len() && self.is_one(place) {
+      if place > 0 && place < self.0.len() && self.is_one(place, items) {
         let next = self.0.remove(place);
         let row = &mut self.0[place - 1];
         row.items.extend(next.items);
@@ -113,27 +127,36 @@ impl Rows {
     }
   }
 
-  fn is_one(&self, place: usize) -> bool {
-    let kind = self.0[place].kind;
-    kind.is_joined() && self.0[place - 1].kind == kind
+  fn is_one(&self, place: usize, items: &[Item]) -> bool {
+    let (row, next) = (&self.0[place - 1], &self.0[place]);
+    row.kind == next.kind && row.kind.joins_over(&items[row.last()..next.first()])
+  }
+
+  fn joins(&self, place: Option<usize>, at: usize, items: &[Item]) -> bool {
+    let Some(row) = place.and_then(|place| self.0.get(place)) else {
+      return false;
+    };
+    let between = match (row.first(), row.last()) {
+      (_, last) if last < at => last..at,
+      (first, _) if first > at => at..first,
+      _ => at..at,
+    };
+    row.kind == items[at].kind && row.kind.joins_over(&items[between])
   }
 
   fn put(&mut self, at: usize, items: &[Item]) {
     let kind = items[at].kind;
     let place = self.behind(at);
-    let is_like = |row: Option<&Row>| kind.is_joined() && row.is_some_and(|row| row.kind == kind);
-    if place > 0 && self.0[place - 1].last() > at && !is_like(self.0.get(place - 1)) {
+    if place > 0 && self.0[place - 1].last() > at && !self.joins(Some(place - 1), at, items) {
       let row = &mut self.0[place - 1];
       let rest = row.items.split_off(row.items.partition_point(|item| *item < at));
       (row.explored, row.is_stale) = (None, true);
       let rest = Row::new(row.kind, rest);
       self.0.insert(place, rest);
     }
-    let joins = match place {
-      0 => None,
-      _ => is_like(self.0.get(place - 1)).then(|| place - 1),
-    };
-    let Some(joins) = joins.or_else(|| is_like(self.0.get(place)).then_some(place)) else {
+    let around = [place.checked_sub(1), Some(place)];
+    let joins = around.into_iter().find(|place| self.joins(*place, at, items));
+    let Some(joins) = joins.flatten() else {
       self.0.insert(place, Row::new(kind, vec![at]));
       return;
     };
@@ -152,7 +175,7 @@ impl Rows {
       let before = row.line.take();
       let before = before.as_ref();
       row.line = match row.kind {
-        Kind::Hidden | Kind::Between => None,
+        Kind::Hidden | Kind::Between | Kind::Aside => None,
         Kind::Alone => items[row.first()].line.clone(),
         Kind::Text => Some(keep(before, text(row, items))),
         Kind::Reads => Some(keep(before, explored(row, items))),
