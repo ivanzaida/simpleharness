@@ -61,9 +61,9 @@ impl Component for AccountLine {
     let (is_renamed, moves) = (Signal::new(false), Errand::default());
     let names = {
       let is_renamed = is_renamed.clone();
-      Choice::new(&desk).then(move || set(&is_renamed, false))
+      Choice::of(&desk, format!("name-of-{id}")).then(move || set(&is_renamed, false))
     };
-    let begins = Choice::new(&desk);
+    let begins = Choice::of(&desk, format!("begins-with-{id}"));
     let model = {
       let (known, begins, id) = (desk.known.clone(), begins.clone(), id.clone());
       ctx.memo(move || {
@@ -139,7 +139,7 @@ impl Component for AccountLine {
     let refused = refused.map(says_why);
     let row = AccountRow {
       id: account.id.as_str().into(),
-      name: account.name.clone(),
+      name: self.names.or(account.name.clone()),
       said: Some(stands.said(&account, &self.desk.clock, &words)),
       helps,
       is_busy: false,

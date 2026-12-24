@@ -8,6 +8,7 @@ use lurq::components::{Column, Row};
 use lurq::core::{Effect, Signal};
 
 use crate::dialogs::{Dialog, Dialogs, Entered};
+use crate::presses::Presses;
 use crate::signals::set;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,6 +83,7 @@ struct Inner {
   menus: Mutex<Vec<(u64, Signal<bool>)>>,
   next: AtomicU64,
   way: Mutex<Way>,
+  presses: Presses,
 }
 
 /// How it was when the last key came. Whoever it passed since may have closed what it was meant for.
@@ -102,6 +104,7 @@ impl Keys {
       menus: Mutex::default(),
       next: AtomicU64::new(0),
       way: Mutex::default(),
+      presses: Presses::default(),
     }))
   }
 
@@ -109,6 +112,10 @@ impl Keys {
     ctx
       .use_context::<Self>()
       .expect("the outermost component provides what is around the page")
+  }
+
+  pub fn presses(&self) -> &Presses {
+    &self.0.presses
   }
 
   fn has_menu(&self) -> bool {
@@ -124,8 +131,9 @@ impl Keys {
   /// lurq closes a menu only for a left press beside it. One in a menu or a dialog is heard there alone, so each of them asks for
   /// this as well. Of a press of another button on a control that is off lurq tells nobody, and the menu stays open.
   pub(crate) fn pressed(&self, event: &MouseEvent, but: &[SignalId]) {
-    if event.button != MouseButton::Left {
-      self.close_menus(but);
+    match event.button {
+      MouseButton::Left => self.0.presses.pointer_goes_down(event),
+      _ => self.close_menus(but),
     }
   }
 
@@ -165,6 +173,7 @@ impl Keys {
   }
 
   fn begins(&self, event: &KeyboardEvent) {
+    self.0.presses.key_goes_down();
     let (has_menu, dialog) = (self.has_menu(), (self.0.topmost)());
     // For each key that is down when the window comes to the front winit makes up a press, and says only then that it is there.
     let is_made_up = !self.0.in_front.get_untracked();

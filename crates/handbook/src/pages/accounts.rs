@@ -8,7 +8,7 @@ use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::accounts::{
-  AccountRow, AgentHeading, Help, Keyed, Said, card, first_start_card, first_start_heading, note,
+  AccountRow, AgentHeading, Help, Keyed, Said, card, first_start_card, first_start_heading,
 };
 use simpleharness_ui::controls::{Rename, main};
 use simpleharness_ui::menu::{Handle, Menu, item, menu};
@@ -34,13 +34,6 @@ fn draw(ctx: &mut Ctx) -> Element {
     headings(),
     rows(),
     component("accounts::card").within(COLUMN, "Every agent, two of them added by you", ctx.mount::<Every>(())),
-    component("accounts::note").within(
-      COLUMN,
-      "Below the card",
-      note(
-        "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account.",
-      ),
-    ),
     first_start_headings(),
     component("accounts::first_start_card").within(
       FIRST_START,

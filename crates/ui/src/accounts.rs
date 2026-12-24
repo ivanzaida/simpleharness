@@ -15,6 +15,7 @@ use simpleharness_link::visible::written_out;
 
 use crate::controls::{ON, Rename, icon_button, menu_button, plain, quiet, spinner, symbol, tip};
 use crate::i18n::Words;
+use crate::keys::Keys;
 use crate::menu::Handle;
 use crate::rows::cut;
 use crate::theme::{Radius, Shade, Space, Type, height};
@@ -25,7 +26,7 @@ const SYMBOL: f32 = 16.0;
 pub(crate) const NAMES_BEGIN: f32 = Space::Lg.px() + SYMBOL + Space::Sm.px();
 const NAME: f32 = 128.0;
 const LEAST_NAME: f32 = 64.0;
-const STATE: f32 = 240.0;
+const STATE: f32 = 264.0;
 const LEAST_STATE: f32 = 72.0;
 const MODEL: f32 = 112.0;
 const LEAST_MODEL: f32 = 64.0;
@@ -171,18 +172,18 @@ impl Help {
     }
   }
 
-  fn button(self, words: &Words, of: &str, is_busy: bool, on_press: &OnPress) -> Row {
-    let ((id, label), on_press) = (self.names(), on_press.clone());
-    let label = words.t(label);
+  fn button(self, ctx: &mut Ctx, of: &str, is_busy: bool, on_press: &OnPress) -> Row {
+    let ((name, label), on_press) = (self.names(), on_press.clone());
+    let (id, label) = (format!("{name}-{of}"), Words::of(ctx).t(label));
     let button = match self {
       Self::Edit => plain(&label),
       _ => quiet(&label),
     };
     let button = button
       .size(ButtonSize::Sm)
-      .id(format!("{id}-{of}"))
+      .id(&*id)
       .loading(is_busy)
-      .on_click(move |_| on_press(self));
+      .on_click(Keys::of(ctx).presses().once(&id, move || on_press(self)));
     // In a line without room lurq cuts the words of a button along with the names.
     Row::new().flex_shrink(0.0).child(button)
   }
@@ -231,9 +232,9 @@ impl Component for Heading {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let heading = ctx.props::<AgentHeading>().clone();
     self.helps.hands_on_the_focus(ctx, heading.helps, &self.helps.at);
-    let (words, name) = (Words::of(ctx), in_one_line(&heading.agent));
+    let name = in_one_line(&heading.agent);
     let button = heading.helps.map(|help| {
-      let button = help.button(&words, &heading.id, heading.is_busy, &heading.on_press);
+      let button = help.button(ctx, &heading.id, heading.is_busy, &heading.on_press);
       button.ref_element(self.helps.at.clone())
     });
     let line = Row::new()
@@ -336,14 +337,23 @@ impl Component for Account {
           .width(NAME)
           .min_width(LEAST_NAME)
           .flex_shrink(1.0)
-          .shrink_order(4)
-          .child(cut(&name, Type::Body)),
+          .shrink_order(2)
+          .shrink_limit(ShrinkLimit::Content)
+          .shrink_then(5, ShrinkLimit::MinSize)
+          .child(
+            Row::new()
+              .min_width(0.0)
+              .flex_shrink(1.0)
+              .shrink_limit(ShrinkLimit::ContentOr(NAME))
+              .shrink_then(1, ShrinkLimit::MinSize)
+              .child(cut(&name, Type::Body)),
+          ),
         Row::new()
           .flex(1.0)
           .min_width(LEAST_STATE)
           .shrink_order(1)
           .shrink_limit(ShrinkLimit::ContentOr(STATE))
-          .shrink_then(3, ShrinkLimit::MinSize)
+          .shrink_then(4, ShrinkLimit::MinSize)
           .with_children(account.said.map(|said| said.shown())),
       ),
     };
@@ -356,7 +366,7 @@ impl Component for Account {
       .child(state);
     if refused_name.is_none() {
       let button = account.helps.map(|help| {
-        let button = help.button(&words, &account.id, account.is_busy, &account.on_press);
+        let button = help.button(ctx, &account.id, account.is_busy, &account.on_press);
         button.ref_element(self.helps.at.clone())
       });
       let model = account.model.map(|(model, handle)| {
@@ -368,9 +378,9 @@ impl Component for Account {
         Row::new()
           .min_width(LEAST_MODEL)
           .flex_shrink(1.0)
-          .shrink_order(2)
+          .shrink_order(3)
           .shrink_limit(ShrinkLimit::ContentOr(MODEL))
-          .shrink_then(5, ShrinkLimit::MinSize)
+          .shrink_then(6, ShrinkLimit::MinSize)
           .child(button)
       });
       line = line.with_children(button).with_children(model);
@@ -460,10 +470,6 @@ pub fn card(agents: impl IntoIterator<Item = Keyed<impl Into<Element>>>) -> Colu
     let group = Column::new().padding_vertical(Space::Sm).child(agent);
     (key, group)
   }))
-}
-
-pub fn note(says: &str) -> Text {
-  Text::new(says).variant(Type::Caption.wrapped()).color(Shade::Soft)
 }
 
 pub fn first_start_heading(title: &str, note: &str, button: Button, refused: Option<&str>) -> Column {

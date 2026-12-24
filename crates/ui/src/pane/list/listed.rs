@@ -17,8 +17,9 @@ use crate::accounts::Becomes;
 use crate::clock::Clock;
 use crate::controls::quiet;
 use crate::i18n::Words;
+use crate::keys::Keys;
+use crate::pane::ALL;
 use crate::pane::item::{Counts, Item, Room, Runs};
-use crate::pane::{ALL, whole};
 use crate::rows::{Entry, noted, row};
 use crate::step::State;
 use crate::theme::{Shade, Space, Type};
@@ -52,6 +53,7 @@ impl<T: Item> From<Listed<T>> for Element {
 }
 
 struct Line<T> {
+  keys: Keys,
   row: ElementRef,
   stop: Becomes<()>,
   of: PhantomData<fn() -> T>,
@@ -60,8 +62,9 @@ struct Line<T> {
 impl<T: Item> Component for Line<T> {
   type Props = Listed<T>;
 
-  fn create(_: &mut Ctx) -> Self {
+  fn create(ctx: &mut Ctx) -> Self {
     Self {
+      keys: Keys::of(ctx),
       row: ElementRef::new(),
       stop: Becomes::new(),
       of: PhantomData,
@@ -80,7 +83,8 @@ impl<T: Item> Component for Line<T> {
       .selected(listed.is_chosen)
       .on_click({
         let (key, on_press) = (key.clone(), listed.on_press.clone());
-        move |_| on_press(Picked::Chosen(key.clone()))
+        let presses = self.keys.presses();
+        presses.once(&id, move || on_press(Picked::Chosen(key.clone())))
       });
     if says.is_code {
       entry = entry.code();
@@ -101,19 +105,19 @@ impl<T: Item> Component for Line<T> {
           .id(format!("stop-{id}"))
           .ref_element(self.stop.at.clone())
           .disabled(!can_be_pressed);
-        let on_press = listed.on_press.clone();
+        let (on_press, presses) = (listed.on_press.clone(), self.keys.presses());
+        let stops = presses.once(&format!("stop-{id}"), move || on_press(Picked::Stop(key.clone())));
         entry = entry.control(match runs.is_stopping {
           true => stop.loading(true),
-          false => stop.on_click(move |_| on_press(Picked::Stop(key.clone()))),
+          false => stop.on_click(stops),
         });
         has_stop = can_be_pressed;
       }
     }
     self.stop.hands_on_the_focus(ctx, has_stop.then_some(()), &self.row);
-    let entry = match says.whole {
-      Some(all) => whole(ctx, &all, says.is_code, entry),
-      None => entry.into(),
-    };
+    if let Some(all) = says.whole {
+      entry = entry.whole(all);
+    }
     Column::new()
       .width(ALL)
       .ref_element(self.row.clone())

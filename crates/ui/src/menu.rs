@@ -82,12 +82,14 @@ impl Handle {
 
   pub fn on(&self, button: Button) -> Button {
     let handle = self.clone();
+    let turns = move || match handle.open.get_untracked() {
+      true => handle.close(),
+      false => handle.open(),
+    };
+    let presses = self.keys.presses();
     button
       .ref_element(self.button.clone())
-      .on_click(move |_| match handle.open.get_untracked() {
-        true => handle.close(),
-        false => handle.open(),
-      })
+      .on_click(presses.once(&format!("menu-{}", self.open.id()), turns))
   }
 
   pub fn open(&self) {

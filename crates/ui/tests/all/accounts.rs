@@ -14,6 +14,7 @@ use simpleharness_ui::accounts::{
 };
 use simpleharness_ui::controls::{Rename, main};
 use simpleharness_ui::menu::{Handle, item, menu};
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::theme::Shade;
 
 use crate::controls::{Paper, both, rgb};
@@ -286,6 +287,31 @@ fn accounts_have_the_measures_of_the_drawing() {
 }
 
 #[test]
+fn accounts_give_up_the_empty_room_beside_a_name_before_anything_is_cut() {
+  let model = "Opus 5.6 High";
+  let account = |id, name| Given {
+    model: Some(model.to_owned()),
+    ..given(id, name, limited())
+  };
+  let accounts = || [account("personal", "Personal"), account("client", "Northwind client")];
+  let wide = shown(SETTINGS, accounts()).screen.bounds("model-personal").width;
+  let mut shown = shown((576, 400), accounts());
+  let screen = &mut shown.screen;
+  assert_eq!(screen.bounds("model-personal").width, wide);
+  let line = screen.bounds("personal");
+  let at = (180.0, line.y + line.height / 2.0);
+  let limit = "Max plan. Reached its limit, back at 16:00";
+  assert_eq!(
+    times_shown_after_resting_at(screen, at, limit),
+    2,
+    "no tooltip says it again"
+  );
+  let line = screen.bounds("client");
+  let at = (60.0, line.y + line.height / 2.0);
+  assert_eq!(times_shown_after_resting_at(screen, at, "Northwind client"), 1);
+}
+
+#[test]
 fn accounts_of_the_first_start_are_a_line_each() {
   let heard = Heard::default();
   let mut screen = {
@@ -364,6 +390,7 @@ fn accounts_say_what_is_pressed_and_nothing_while_they_are_busy() {
     shown.accounts[0].update(|account| (account.helps, account.is_busy) = (Some(help), false));
     screen.settle();
     let id = format!("{id}-work");
+    screen.wait(DOUBLE);
     screen.click(&id);
     assert_eq!(shown.heard.take(), [format!("{help:?} of work")]);
     shown.accounts[0].update(|account| account.is_busy = true);

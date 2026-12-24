@@ -64,13 +64,14 @@ impl Component for ProjectPage {
     }
     let remove = {
       let (dialogs, project) = (self.desk.dialogs.clone(), folder.clone());
+      let removes = move || {
+        dialogs.open(Dialog::RemoveProject {
+          project: project.clone(),
+        });
+      };
       quiet(&words.t("common.remove"))
         .id("remove-from-list")
-        .on_click(move |_| {
-          dialogs.open(Dialog::RemoveProject {
-            project: project.clone(),
-          })
-        })
+        .on_click(self.desk.keys.presses().once("remove-from-list", removes))
     };
     let remove = setting(
       &words.t("general.remove_project"),
@@ -112,6 +113,7 @@ impl Component for NewChats {
     let desk = Desk::of(ctx);
     let project = ctx.props::<NewChatsProps>().project.clone();
     let (all, menu) = (desk.known.settings().clone(), Handle::new(ctx));
+    let choice = Choice::of(&desk, format!("mode-of-{project}"));
     Self {
       start_with: StartWith::new(ctx, &desk, Some(project.clone())),
       modes: ctx.memo(move || {
@@ -120,7 +122,7 @@ impl Component for NewChats {
           own: settings.project(&project).and_then(|project| project.mode),
         })
       }),
-      choice: Choice::new(&desk),
+      choice,
       _closes: closes_without_a_runner(&desk, &menu),
       menu,
     }

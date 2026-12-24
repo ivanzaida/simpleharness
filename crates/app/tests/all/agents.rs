@@ -1,3 +1,4 @@
+use simpleharness_ui::presses::DOUBLE;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -31,7 +32,7 @@ const NOT_REACHED: &str = "Ollama in the studio cannot be reached at 192.168.1.2
 const TAKEN: &str = "Codex has an account Work already. Take another name, to tell them apart.";
 const STAY: &str = "Chats that used it stay, and can go on with another account.";
 
-fn on(stage: &Stage) -> Screen<'_> {
+pub fn on(stage: &Stage) -> Screen<'_> {
   let mut screen = Screen::on(stage);
   screen.desk.places.go(Place::Settings(Page::Agents));
   screen.awaits_id("agents-add");
@@ -58,11 +59,11 @@ fn fails(kind: FailureKind, sentence: &str) -> Refusal {
   }
 }
 
-fn signed_out() -> Refusal {
+pub fn signed_out() -> Refusal {
   fails(FailureKind::SignedOut, "Nobody is signed in to this account.")
 }
 
-fn not_installed() -> Refusal {
+pub fn not_installed() -> Refusal {
   fails(FailureKind::NotInstalled, "The program cannot be found.")
 }
 
@@ -74,7 +75,7 @@ fn works(name: Option<&str>, plan: Option<&str>) -> Standing {
   }
 }
 
-fn stands(world: &mut World, account: &str, standing: impl Into<Result<Standing, Refusal>>) {
+pub fn stands(world: &mut World, account: &str, standing: impl Into<Result<Standing, Refusal>>) {
   world.standings.insert(account.to_owned(), standing.into());
 }
 
@@ -89,7 +90,7 @@ fn account<'w>(world: &'w mut World, id: &str) -> &'w mut Account {
 }
 
 /// In the world of the drawings somebody is known to be signed in there.
-fn as_drawn() -> Stage {
+pub fn as_drawn() -> Stage {
   let stage = Stage::drawn();
   stage.change(|world| {
     let codex = Standing {
@@ -156,7 +157,7 @@ fn under_the_pointer_at(screen: &mut Screen, id: &str) -> String {
   shown.replacen(&before, "", 1)
 }
 
-fn opens_the_menu(screen: &mut Screen, account: &str) {
+pub fn opens_the_menu(screen: &mut Screen, account: &str) {
   screen.click(&format!("options-{account}"));
   screen.settle();
   assert!(screen.is_there(&format!("rename-{account}")));
@@ -215,7 +216,6 @@ fn agents_stand_with_their_accounts_and_what_the_runner_says_of_them() {
     last = top;
   }
   assert!(screen.shows("The menu on the right is the model a chat with that account starts with."));
-  screen.picture("settings-agents");
   assert!(under_the_pointer_at(&mut screen, PERSONAL).contains("personal@example.com"));
   assert!(under_the_pointer_at(&mut screen, CLAUDE).contains("work@example.com"));
 }
@@ -351,7 +351,6 @@ fn agents_that_are_not_installed_have_no_accounts_but_a_way_to_get_them() {
   assert!(deepseek.contains("No key yet"), "{deepseek}");
   assert!(screen.shows("A helper uses its agent’s first account."));
   assert!(!screen.shows("The menu on the right"));
-  screen.picture("settings-agents-first-start");
 
   screen.click("how-to-install-agent-Codex");
   assert_eq!(stage.shown(), ["https://developers.openai.com/codex/cli"]);
@@ -464,10 +463,18 @@ fn agents_wait_for_the_browser_and_are_asked_afterwards() {
   assert!(!screen.is_there(&format!("model-{row}")));
   screen.click(&format!("cancel-{row}"));
   screen.settle();
+  assert!(
+    !says(&mut screen, row).contains("Signed out"),
+    "a double click is one press"
+  );
+  screen.wait(DOUBLE);
+  screen.click(&format!("cancel-{row}"));
+  screen.settle();
   assert!(says(&mut screen, row).contains("Signed out"));
   let cancelled = stage.asked(|ask| matches!(ask, Ask::CancelSignIn(_)).then_some(()));
   assert_eq!(cancelled.len(), 1);
 
+  screen.wait(DOUBLE);
   screen.click(&format!("sign-in-{row}"));
   screen.awaits("Waiting for your browser");
   stage.sign_in_fails(&to, "The browser was closed before anybody had signed in.");
@@ -551,7 +558,6 @@ fn agents_accounts_are_renamed_in_their_row() {
   let field = format!("name-{NORTHWIND}");
   assert_eq!(screen.focus().as_ref(), Some(&field));
   assert_eq!(screen.value(&field), "Northwind client");
-  screen.picture("agents-account-renaming");
 
   screen.write("Work");
   screen.key("Enter");
@@ -652,7 +658,6 @@ fn agents_accounts_have_a_menu_for_all_that_is_done_with_them() {
   assert_eq!(has(&screen, TEAM), [true; 4]);
   assert_eq!(screen.label(&format!("key-{TEAM}")), "Replace key");
   screen.hover(&format!("key-{TEAM}"));
-  screen.picture("agents-account-menu");
   screen.click(&format!("key-{TEAM}"));
   screen.settle();
   assert_eq!(
@@ -786,7 +791,7 @@ fn agents_show_that_what_claude_code_takes_by_itself_is_used_up() {
 fn agents_begin_with_the_model_that_was_chosen_last() {
   let stage = Stage::drawn();
   let desk = stage.desk();
-  let begins = Choice::new(&desk);
+  let begins = Choice::of(&desk, "begins with");
   let with = |model: &str, effort: Option<&str>| With {
     account: CLAUDE.to_owned(),
     model: Some(model.to_owned()),
@@ -851,7 +856,6 @@ fn agents_ask_before_an_account_is_removed() {
     assert!(asked.contains(text), "{text} is not in {asked}");
   }
   assert_eq!(screen.focus().as_deref(), Some("cancel"));
-  screen.picture("remove-account");
   screen.key("Enter");
   screen.settle();
   assert!(!screen.is_there("remove-account") && screen.is_there(CLAUDE));
@@ -1073,6 +1077,7 @@ fn agents_can_do_nothing_on_the_first_page_without_a_runner() {
   screen.picture("first-start-without-a-runner");
 
   has_the_runner_again(&mut screen);
+  screen.wait(DOUBLE);
   screen.click("add-key-agent-DeepSeek");
   assert_eq!(dialog(&screen), Some(Dialog::DeepSeekKey));
 }
