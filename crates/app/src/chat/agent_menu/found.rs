@@ -18,7 +18,6 @@ pub struct Search {
   pub is_asking: bool,
 }
 
-/// What an account has used up comes after what the others of its agent still have.
 pub fn search(known: &Known, limits: &Limits, query: &str) -> Search {
   let query = query.to_lowercase();
   let words: Vec<&str> = query.split_whitespace().collect();
@@ -55,7 +54,6 @@ pub fn search(known: &Known, limits: &Limits, query: &str) -> Search {
   Search { found, is_asking }
 }
 
-/// `most` of them, without one whose name nobody knows yet.
 pub fn used_last(known: &Known, most: usize) -> Vec<(Account, String, With)> {
   let settings = known.settings().get();
   let used = known.remembered().used.get();
@@ -63,6 +61,7 @@ pub fn used_last(known: &Known, most: usize) -> Vec<(Account, String, With)> {
   let own = used.iter().filter_map(|with| {
     let account = settings.account(&with.account)?;
     let with = filled(known, with.clone());
+    // What the agent takes by itself is not known before the account has told its models.
     let model = with.model.clone()?;
     let is_new = seen.insert((account.id.clone(), model.clone()));
     let name = known.model_name(&account.id, Some(&model))?;

@@ -46,7 +46,7 @@ pub fn models_or(ctx: &Ctx, desk: &Desk, menu: &Handle, account: &Account) -> Re
     let agent = in_one_line(account.agent.name());
     let refused = signing_in.and_then(|signing_in| signing_in.refused);
     let why = match (mend, refused) {
-      (Mend::SignIn, Some(refusal)) => refusal.told.sentence.into(),
+      (Mend::SignIn, Some(refusal)) => words.told(&refusal.told),
       (Mend::SignIn, None) => words.t("agent_menu.signed_out"),
       (Mend::ReplaceKey, _) => words.t_args("agent_menu.key_refused", [("agent", agent)]),
       (Mend::AddKey, _) => words.t("agent_menu.no_key"),
@@ -63,7 +63,7 @@ pub fn models_or(ctx: &Ctx, desk: &Desk, menu: &Handle, account: &Account) -> Re
         .id("ask-again")
         .disabled(is_away)
         .on_click(move |_| known.ask_again(&id));
-      Err(trouble(&refusal.told.sentence, [again]))
+      Err(trouble(&words.told(&refusal.told), [again]))
     }
   }
 }
@@ -87,8 +87,12 @@ fn helps(words: &Words, desk: &Desk, menu: &Handle, account: &Account, mend: Men
     })
 }
 
-/// With whether it can be used.
-pub fn account_line(ctx: &Ctx, desk: &Desk, limits: &Limits, account: &Account) -> (MenuItem, bool) {
+pub struct AccountLine {
+  pub line: MenuItem,
+  pub works: bool,
+}
+
+pub fn account_line(ctx: &Ctx, desk: &Desk, limits: &Limits, account: &Account) -> AccountLine {
   let words = Words::of(ctx);
   let line = item(&in_one_line(&account.name));
   if let Some(mend) = mend(&desk.known, &account.id) {
@@ -98,11 +102,14 @@ pub fn account_line(ctx: &Ctx, desk: &Desk, limits: &Limits, account: &Account) 
       Mend::AddKey => words.t("agent_menu.account.no_key"),
       Mend::Install => words.t("agent_menu.account.not_installed"),
     };
-    return (line.trouble(&says), false);
+    return AccountLine {
+      line: line.trouble(&says),
+      works: false,
+    };
   }
   let line = match limits.of(&account.id, None) {
     Some(limit) => line.quiet().detail(&back(&words, &desk.clock, &limit)),
     None => line,
   };
-  (line, true)
+  AccountLine { line, works: true }
 }

@@ -18,6 +18,8 @@ use simpleharness_ui::search::{Found, Search, WIDTH, over};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::window::{Around, chrome, title_bar};
 
+use crate::controls::Paper;
+
 const SIZE: (u32, u32) = (1000, 700);
 const SMALL: (u32, u32) = (720, 480);
 const TOP: f32 = 112.0;
@@ -77,6 +79,10 @@ struct Stage {
 
 impl Stage {
   fn opened(size: (u32, u32), chats: impl IntoIterator<Item = Found>) -> Self {
+    Self::with(size, chats, false)
+  }
+
+  fn with(size: (u32, u32), chats: impl IntoIterator<Item = Found>, are_chats_disabled: bool) -> Self {
     let backstage = Arc::new(Backstage::new());
     let dialogs = Dialogs::default();
     let around = Around {
@@ -96,6 +102,7 @@ impl Stage {
         id: "search".into(),
         text: text.clone(),
         found: finds(&text, &chats),
+        are_chats_disabled,
         on_open: Arc::new(move |id| opens.lock().unwrap().push(id.to_owned())),
       },
       open: open.clone(),
@@ -265,6 +272,21 @@ fn search_does_not_open_for_the_key_that_is_still_held() {
   let mut stage = Stage::opened(SIZE, some());
   stage.screen.hold("Enter", 4);
   assert_eq!(stage.heard(), ["csv"]);
+}
+
+#[test]
+fn search_opens_nothing_while_the_chats_are_disabled() {
+  let mut stage = Stage::with(SIZE, some(), true);
+  stage.screen.click("search-winter");
+  stage.screen.key("Down");
+  assert_eq!(stage.chosen(), "winter");
+  stage.screen.key("Enter");
+  stage.screen.write("photo");
+  assert_eq!(stage.chosen(), "heic");
+  stage.screen.key("Enter");
+  assert_eq!(stage.heard(), [""; 0]);
+  assert!(stage.open.get_untracked(), "a press on one closes nothing");
+  assert_eq!(stage.screen.focus().as_deref(), Some("search-field"));
 }
 
 #[test]
@@ -516,5 +538,21 @@ fn search_cuts_long_names() {
     );
     screen.leave();
     screen.wait(REST);
+  }
+}
+
+#[test]
+fn search_follows_the_theme() {
+  let chats = Signal::new(some().to_vec());
+  for typed in ["", "ferry", "harbour master"] {
+    let text = Signal::new(typed.to_owned());
+    let search = Search {
+      id: "search".into(),
+      found: finds(&text, &chats),
+      text,
+      are_chats_disabled: false,
+      on_open: Arc::new(|_| {}),
+    };
+    Paper::of(Theme::Dark, move || search.clone()).follows_the_theme();
   }
 }

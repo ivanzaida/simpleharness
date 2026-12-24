@@ -5,7 +5,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{Ref, Signal};
+use lurq::core::{ElementRef, Ref, Signal};
 use lurq::layout::layout_kind::{Justify, ScrollState};
 use lurq::node::Element;
 use lurq::node::padding::Padding;
@@ -52,8 +52,29 @@ impl<T: Item> PartialEq for List<T> {
 
 impl<T: Item> From<List<T>> for Element {
   fn from(list: List<T>) -> Self {
-    Element::component_keyed::<ListView<T>>(list.id.clone(), list)
+    list.stops(true, Arc::default())
   }
+}
+
+pub type WhyNotStopped<K> = Arc<[(K, Arc<str>)]>;
+
+impl<T: Item> List<T> {
+  pub fn stops(self, can_be_stopped: bool, refused: WhyNotStopped<T::Key>) -> Element {
+    let id = self.id.clone();
+    let shown = Shown {
+      list: self,
+      can_be_stopped,
+      refused,
+    };
+    Element::component_keyed::<ListView<T>>(id, shown)
+  }
+}
+
+#[derive(Clone, PartialEq)]
+struct Shown<T: Item> {
+  list: List<T>,
+  can_be_stopped: bool,
+  refused: WhyNotStopped<T::Key>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -76,12 +97,40 @@ struct ListView<T: Item> {
   is_open: Ref<bool>,
   scroll: ScrollState,
   choice: Ref<Choice<T::Key>>,
+  rows: ElementRef,
+  has_pointer: Signal<bool>,
+  order: Ref<Vec<T::Key>>,
   /// What the app has given last. The rows have one that stays the same, or each would render with the list.
   tells: Ref<OnPress<T::Key>>,
   on_press: OnPress<T::Key>,
 }
 
 impl<T: Item> ListView<T> {
+  /// In the place of a row that moved away the next press would meet the "Stop" of another one, and a row that is folded away
+  /// takes the focus with it.
+  fn in_their_places(&self, items: Arc<[T]>) -> Arc<[T]> {
+    let before = self.order.get();
+    if !T::CAN_BE_STOPPED || items.iter().map(Item::key).eq(before.iter().cloned()) {
+      return items;
+    }
+    let shown = match self.is_in_use() {
+      true => {
+        let place = |item: &T| before.iter().position(|key| *key == item.key());
+        let mut kept = items.to_vec();
+        kept.sort_by_cached_key(|item| place(item).unwrap_or(before.len()));
+        kept.into()
+      }
+      false => items,
+    };
+    self.order.set(shown.iter().map(Item::key).collect());
+    shown
+  }
+
+  /// A focus that came with a press of the mouse does not count: it stays on the chosen row for as long as one reads.
+  fn is_in_use(&self) -> bool {
+    self.has_pointer.get() || self.rows.focus_visible_within()
+  }
+
   fn number_of(&self, chosen: Option<&T::Key>) -> u64 {
     self.choice.update(|choice| {
       if choice.of.as_ref() != chosen {
@@ -118,12 +167,12 @@ impl<T: Item> ListView<T> {
 }
 
 impl<T: Item> Component for ListView<T> {
-  type Props = List<T>;
+  type Props = Shown<T>;
 
   fn create(ctx: &mut Ctx) -> Self {
     let left = ctx.signal(None);
     let is_open = ctx.create_ref(false);
-    let tells = ctx.create_ref(ctx.props::<List<T>>().on_press.clone());
+    let tells = ctx.create_ref(ctx.props::<Shown<T>>().list.on_press.clone());
     let on_press = {
       let (left, is_open, tells) = (left.clone(), is_open.clone(), tells.clone());
       Arc::new(move |picked: Picked<T::Key>| {
@@ -144,33 +193,46 @@ impl<T: Item> Component for ListView<T> {
         of: None,
         was_scrolled_to: false,
       }),
+      rows: ElementRef::new(),
+      has_pointer: Signal::new(false),
+      order: ctx.create_ref(Vec::new()),
       tells,
       on_press,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let list = ctx.props::<List<T>>().clone();
+    let Shown {
+      list,
+      can_be_stopped,
+      refused,
+    } = ctx.props::<Shown<T>>().clone();
     self.tells.set(list.on_press);
     let chosen = list.chosen.as_ref();
-    let at = chosen.and_then(|chosen| list.items.iter().position(|item| item.key() == *chosen));
+    let items = self.in_their_places(list.items);
+    let at = chosen.and_then(|chosen| items.iter().position(|item| item.key() == *chosen));
     let hidden = match list.is_whole {
       true => 0,
-      false => list.items.len().saturating_sub(FIRST),
+      false => items.len().saturating_sub(FIRST),
     };
     let choice = self.number_of(chosen);
     let is_open = hidden > 0 && self.is_open(choice, at);
     self.is_open.set(is_open);
     self.come_to(at);
     let shown = match hidden == 0 || is_open {
-      true => &list.items[..],
-      false => &list.items[..FIRST],
+      true => &items[..],
+      false => &items[..FIRST],
     };
     let rows = shown.iter().map(|item| Listed {
       item: item.clone(),
       id: list.id.clone(),
       room: Room::Pane,
       is_chosen: Some(&item.key()) == chosen,
+      can_be_stopped,
+      refused: refused
+        .iter()
+        .find(|(key, _)| *key == item.key())
+        .map(|(_, why)| why.clone()),
       on_press: self.on_press.clone(),
     });
     let more = (hidden > 0).then(|| {
@@ -189,12 +251,19 @@ impl<T: Item> Component for ListView<T> {
         .justify(Justify::Center)
         .child(more)
     });
+    let has_pointer = |is_there| {
+      let has_pointer = self.has_pointer.clone();
+      move || set(&has_pointer, is_there)
+    };
     let rows = Column::new()
       .width(ALL)
       .spacing(Space::Xxs)
       .padding(Padding::horizontal(Space::Sm).bottom(Space::Sm))
       .describe("a11y_role", "list")
       .describe("a11y_name", list.label)
+      .ref_element(self.rows.clone())
+      .on_mouse_enter(has_pointer(true))
+      .on_mouse_leave(has_pointer(false))
       .with_children(rows)
       .with_children(more);
     scroll(rows).max_height(Length::Fill).scroll_state(self.scroll.clone())
