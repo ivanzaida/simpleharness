@@ -60,8 +60,22 @@ pub enum About {
   /// A line end at its end is not shown. In what is typed it is the Enter by which that is carried out: use `Typed`.
   Code(String),
   Typed(String),
+  List(Vec<Listed>),
   Link(String),
   Words(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Listed {
+  Line(String),
+  /// It is not counted with the spaces of a text, which can hide something.
+  Space(usize),
+  /// It goes on in the same line, and its further ones begin after so many spaces, which are not counted either.
+  Text {
+    text: String,
+    indent: usize,
+  },
+  Mark(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -430,6 +444,10 @@ impl Asking {
         let text = Pieces::from_the_left().typed(text);
         (spelled(&text, Type::Code, Shade::Text).into(), Type::Code)
       }
+      About::List(list) => {
+        let list = Pieces::from_the_left().list(list);
+        (spelled(&list, Type::Code, Shade::Text).into(), Type::Code)
+      }
       About::Words(words) => {
         let words = Pieces::default().of(words);
         (spelled(&words, Type::Label, Shade::Text).into(), Type::Label)
@@ -703,6 +721,7 @@ fn from_the_left(line: &str) -> String {
 #[derive(Default)]
 struct Pieces {
   stays_left: bool,
+  indent: usize,
   all: Vec<Piece>,
   text: String,
 }
@@ -719,7 +738,7 @@ impl Pieces {
     if text.lines().all(is_blank) {
       self.gap(match text.lines().count() {
         0 => "nothing".to_owned(),
-        1 if !text.ends_with('\n') => says_spaces(text),
+        1 if !text.ends_with('\n') => says_blank(text),
         many => says_empty_lines(many),
       });
     } else {
@@ -744,33 +763,70 @@ impl Pieces {
     self.all
   }
 
+  fn list(mut self, list: &[Listed]) -> Vec<Piece> {
+    for (at, listed) in list.iter().enumerate() {
+      match listed {
+        Listed::Line(line) => {
+          if at > 0 {
+            self.text.push('\n');
+          }
+          self.lines(line);
+        }
+        Listed::Space(many) => self.space(*many),
+        Listed::Text { text, indent } => {
+          self.indent = *indent;
+          self.whole(text);
+          self.indent = 0;
+        }
+        Listed::Mark(says) => self.gap(says.clone()),
+      }
+    }
+    self.end();
+    self.all
+  }
+
+  fn whole(&mut self, text: &str) {
+    // After this a carriage return stands only in the end of a line.
+    let text = written_out(text);
+    let seen = text.trim_end().len();
+    let end = text[seen..].find(['\r', '\n']).map_or(text.len(), |at| seen + at);
+    self.lines(&text[..end]);
+    if end < text.len() {
+      self.gap(says_blank(&text[end..]));
+    }
+  }
+
   fn lines(&mut self, text: &str) {
     let mut lines = text.lines().peekable();
     let mut is_first = true;
+    let mut begins = |pieces: &mut Self, is_empty: bool| {
+      if std::mem::take(&mut is_first) {
+        return;
+      }
+      pieces.text.push('\n');
+      if !is_empty {
+        pieces.space(pieces.indent);
+      }
+    };
     while let Some(line) = lines.next() {
-      if !std::mem::take(&mut is_first) {
-        self.text.push('\n');
+      let mut same = vec![line];
+      while let Some(next) = lines.next_if(|next| is_blank(line) && is_blank(next)) {
+        same.push(next);
       }
-      let mut blank = Vec::new();
-      if is_blank(line) {
-        blank.push(line);
-        while let Some(line) = lines.next_if(|line| is_blank(line)) {
-          blank.push(line);
-        }
+      if same.len() >= MANY_LINES {
+        begins(self, false);
+        self.gap(says_empty_lines(same.len()));
+        continue;
       }
-      match blank.len() {
-        0 => self.line(line),
-        many if many >= MANY_LINES => self.gap(says_empty_lines(many)),
-        _ => {
-          for (at, line) in blank.into_iter().enumerate() {
-            if at > 0 {
-              self.text.push('\n');
-            }
-            self.line(line);
-          }
-        }
+      for line in same {
+        begins(self, line.is_empty());
+        self.line(line);
       }
     }
+  }
+
+  fn space(&mut self, many: usize) {
+    self.text.extend(std::iter::repeat_n(' ', many));
   }
 
   fn line(&mut self, line: &str) {
@@ -784,8 +840,9 @@ impl Pieces {
       let end = after.find(|char| !is_space(char)).unwrap_or(after.len());
       let spaces = &after[..end];
       self.text.push_str(&rest[..begin]);
-      match spaces.len() >= MANY_SPACES {
-        true => self.gap(says_spaces(spaces)),
+      let are_unseen = spaces.len() >= MANY_SPACES || end == after.len();
+      match are_unseen {
+        true => self.gap(says_blank(spaces)),
         false => self.text.push_str(spaces),
       }
       rest = &after[end..];
@@ -809,9 +866,13 @@ fn says_empty_lines(many: usize) -> String {
   words::count(many, "empty line", "empty lines")
 }
 
-fn says_spaces(spaces: &str) -> String {
-  let tabs = spaces.matches('\t').count();
-  let says = [(spaces.len() - tabs, "space", "spaces"), (tabs, "tab", "tabs")];
+fn says_blank(text: &str) -> String {
+  let kinds = [
+    ('\n', "line end", "line ends"),
+    (' ', "space", "spaces"),
+    ('\t', "tab", "tabs"),
+  ];
+  let says = kinds.map(|(kind, one, more)| (text.matches(kind).count(), one, more));
   let says = says.into_iter().filter(|(many, ..)| *many > 0);
   let says: Vec<String> = says.map(|(many, one, more)| words::count(many, one, more)).collect();
   says.join(" and ")

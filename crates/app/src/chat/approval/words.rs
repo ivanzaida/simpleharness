@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 use simpleharness_link::approval::{Approval, FileChange, Need, Offer as Offered, Part, Special};
 use simpleharness_link::visible::written_out;
-use simpleharness_ui::approval::{About, Offer, Want};
+use simpleharness_ui::approval::{About, Listed, Offer, Want};
 use simpleharness_ui::words::{count, size, split_path};
 
 use crate::place::Proposal;
@@ -53,7 +53,7 @@ pub fn wants(approval: &Approval, project: Option<&str>, shown: Option<&Proposal
       } => {
         let name = format!("{server} {tool}");
         wants.push(match arguments {
-          Part::Whole(arguments) => code("Use", &(name + &listed(arguments))),
+          Part::Whole(arguments) => want("Use", used(name, arguments)),
           Part::LeftOut { bytes } => code("Use", &name).without(*bytes),
         });
       }
@@ -271,70 +271,67 @@ fn bytes_left_out(change: &FileChange) -> Option<u64> {
   left_out.reduce(u64::saturating_add)
 }
 
-/// `ui::approval` gives from 17 spaces on as their number, and what is indented here must stay below that.
 const LONGEST_NAME: usize = 12;
-const MOST_SPACES: usize = 16;
 const LONG: usize = 60;
 
-fn listed(arguments: &Value) -> String {
-  let fields = match arguments {
-    Value::Null => return String::new(),
-    Value::Object(fields) => fields,
-    other => return format!("\n  {}", lines_of(other).join("\n  ")),
-  };
-  let fields: Vec<(String, Vec<String>)> = fields
-    .iter()
-    .map(|(name, value)| (name_of(name), lines_of(value)))
-    .collect();
-  let length = |name: &str| name.chars().count();
-  let names = fields.iter().map(|(name, _)| length(name));
-  let wide = names.filter(|wide| *wide <= LONGEST_NAME).max().unwrap_or_default();
-  let mut all = String::new();
-  for (name, lines) in fields {
-    let begin = 2 + wide + 2;
-    let further = lines.iter().skip(1);
-    let is_indented = further.map(|line| spaces_before(line)).max().unwrap_or_default() + begin > MOST_SPACES;
-    let begin = if is_indented { 4 } else { begin };
-    all.push_str("\n  ");
-    all.push_str(&name);
-    for (at, line) in lines.iter().enumerate() {
-      let spaces = match at {
-        0 if !is_indented => (wide + 2).saturating_sub(length(&name)).max(2),
-        _ => {
-          all.push('\n');
-          if line.is_empty() { 0 } else { begin }
-        }
-      };
-      all.extend(std::iter::repeat_n(' ', spaces));
-      all.push_str(line);
+fn used(name: String, arguments: &Value) -> About {
+  let mut all = vec![Listed::Line(name)];
+  match arguments {
+    Value::Null => {}
+    Value::Object(fields) => list(fields, &mut all),
+    other => {
+      let (text, indent) = (data(other), 2);
+      all.extend([Listed::Line(String::new()), Listed::Space(indent)]);
+      all.push(Listed::Text { text, indent });
     }
   }
-  all
+  About::List(all)
 }
 
-fn spaces_before(line: &str) -> usize {
-  line.len() - line.trim_start_matches([' ', '\t']).len()
+fn list(fields: &Map<String, Value>, all: &mut Vec<Listed>) {
+  let names: Vec<String> = fields.keys().map(|name| name_of(name)).collect();
+  let length = |name: &String| name.chars().count();
+  let short = names.iter().map(length).filter(|length| *length <= LONGEST_NAME);
+  let wide = short.max().unwrap_or_default();
+  for (name, value) in names.iter().zip(fields.values()) {
+    all.push(Listed::Line(format!("  {name}")));
+    let (beside, below) = (wide.saturating_sub(length(name)) + 2, 2 + wide + 2);
+    let (text, before, indent) = match value {
+      Value::String(text) if has_lines(text) && reads_as_data(text) => {
+        let as_text = Listed::Mark("as text".to_owned());
+        all.extend([Listed::Space(1), as_text, Listed::Line(String::new())]);
+        (text.clone(), 4, 4)
+      }
+      Value::String(text) if has_lines(text) || is_plain(text) => (text.clone(), beside, below),
+      _ => (data(value), beside, below),
+    };
+    all.extend([Listed::Space(before), Listed::Text { text, indent }]);
+  }
 }
 
 fn name_of(name: &str) -> String {
-  match name.is_empty() || name.contains(char::is_whitespace) {
+  match name.is_empty() || name.starts_with('"') || name.contains(char::is_whitespace) {
     true => Value::from(name).to_string(),
     false => name.to_owned(),
   }
 }
 
-fn lines_of(value: &Value) -> Vec<String> {
-  match value {
-    Value::String(text) if text.trim().is_empty() => vec![value.to_string()],
-    Value::String(text) if text.contains('\n') => text.lines().map(str::to_owned).collect(),
-    Value::String(text) if text.trim() == text => vec![text.clone()],
-    Value::Array(_) | Value::Object(_) => {
-      let short = value.to_string();
-      match short.chars().count() > LONG {
-        true => format!("{value:#}").lines().map(str::to_owned).collect(),
-        false => vec![short],
-      }
-    }
-    other => vec![other.to_string()],
+fn has_lines(text: &str) -> bool {
+  text.trim().contains('\n')
+}
+
+fn is_plain(text: &str) -> bool {
+  !text.is_empty() && text.trim() == text && !reads_as_data(text)
+}
+
+fn reads_as_data(text: &str) -> bool {
+  serde_json::from_str::<Value>(text).is_ok()
+}
+
+fn data(value: &Value) -> String {
+  let short = value.to_string();
+  match short.chars().count() > LONG {
+    true => format!("{value:#}"),
+    false => short,
   }
 }
