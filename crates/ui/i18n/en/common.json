@@ -1,0 +1,20 @@
+{
+  "add_account": "Add account",
+  "add_key": "Add key",
+  "cancel": "Cancel",
+  "close": "Close",
+  "delete": "Delete",
+  "edit": "Edit",
+  "how_to_install": "How to install",
+  "name": "Name",
+  "reconnect": "Reconnect",
+  "remove": "Remove",
+  "rename": "Rename",
+  "replace_key": "Replace key",
+  "show_less": "Show less",
+  "show_more": "Show more",
+  "sign_in": "Sign in",
+  "stop": "Stop",
+  "try_again": "Try again",
+  "waiting_for_browser": "Waiting for your browser"
+}
