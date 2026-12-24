@@ -228,6 +228,7 @@ impl Helpers {
       effort,
       session,
       in_words: None,
+      parts: Vec::new(),
     };
     let mut said = Said::default();
     let work = self.hear(number, agent::start(agent, turn, stop), &mut said);

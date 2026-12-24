@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::shortening::{Weight, cut};
 use super::stream::Call;
-use crate::agent::EarlierPicturesInWords;
+use crate::agent::Part;
 use crate::tools::Image;
 
 pub const UNANSWERED: &str = "The turn ended before this call was answered. It may have been done, in part or not at \
@@ -17,6 +17,12 @@ pub const UNANSWERED: &str = "The turn ended before this call was answered. It m
 #[serde(rename_all = "snake_case")]
 pub enum Message {
   Person {
+    text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    images: Vec<Image>,
+  },
+  /// A piece of what was said in the chat before this conversation began.
+  Told {
     text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     images: Vec<Image>,
@@ -47,8 +53,7 @@ pub enum Message {
   },
 }
 
-/// New is what came after the last answer of the model. What the person says now is never left out, but for the pictures
-/// of earlier messages that are told with it.
+/// New is what came after the last answer of the model. What the person says now is never left out.
 #[derive(Clone, Copy, Debug)]
 pub struct LeaveOut {
   /// The API need not have taken these yet: the model before may have seen no pictures.
@@ -60,7 +65,7 @@ pub struct LeaveOut {
 enum ToolTexts {
   All,
   WithoutThoseOver(usize),
-  /// The older ones too, for together they are what is too long.
+  /// The older ones too, for together they are what is too long, and what was told of the chat before.
   CutTo(usize),
 }
 
@@ -73,6 +78,7 @@ const GO_ON: &str = "What follows here was said and done after that, and you hav
 const LEFT_OUT: &str = "[The call was made, but the model's API refused what it gave, so that is left out here. It can \
                         be too long. Ask for less at once, such as a part of a file, or go on without it.]";
 const CUT: &str = ", because all of it was too long for you. Ask for less at once, such as a part of a file";
+const CUT_OF_THE_CHAT: &str = ", because all of it was too long for you";
 
 impl LeaveOut {
   /// What costs the model least comes first.
@@ -83,6 +89,7 @@ impl LeaveOut {
     Self::these(true, ToolTexts::All),
     Self::these(true, ToolTexts::WithoutThoseOver(0)),
   ];
+  pub const PICTURES: [Self; 2] = [Self::these(false, ToolTexts::All), Self::these(true, ToolTexts::All)];
   pub const IF_TOO_LONG: [Self; 2] = [
     Self::these(false, ToolTexts::CutTo(8000)),
     Self::these(true, ToolTexts::CutTo(1000)),
@@ -93,12 +100,14 @@ impl LeaveOut {
   }
 
   /// A model that sees nothing was sent no picture, so none is left out for it: the next one may see.
-  pub fn of(self, messages: &[Message], sees: bool, in_words: Option<&EarlierPicturesInWords>) -> Vec<Message> {
+  pub fn of(self, messages: &[Message], sees: bool) -> Vec<Message> {
     let mut messages = messages.to_vec();
     if let ToolTexts::CutTo(most) = self.texts {
       for message in &mut messages {
-        if let Message::Tool { text, .. } = message {
-          *text = cut(text, most, CUT).into_owned();
+        match message {
+          Message::Tool { text, .. } => *text = cut(text, most, CUT).into_owned(),
+          Message::Told { text, .. } => *text = cut(text, most, CUT_OF_THE_CHAT).into_owned(),
+          _ => {}
         }
       }
     }
@@ -106,19 +115,13 @@ impl LeaveOut {
     let last = messages.iter().rposition(answered).unwrap_or(0);
     let (older, new) = messages.split_at_mut(last);
     if sees && self.older_pictures {
-      older.iter_mut().for_each(Message::leave_out_pictures);
-      let said = new.iter_mut().rev().find_map(|message| match message {
-        Message::Person { text, images } => Some((text, images)),
-        _ => None,
-      });
-      if let (Some((text, images)), Some(in_words)) = (said, in_words) {
-        text.clone_from(&in_words.prompt);
-        images.clone_from(&in_words.images);
-      }
+      let is_told = |message: &&mut Message| matches!(message, Message::Told { .. });
+      let told = new.iter_mut().filter(is_told);
+      older.iter_mut().chain(told).for_each(Message::leave_out_pictures);
     }
     for message in new {
       match message {
-        Message::Person { .. } | Message::Summary { .. } => {}
+        Message::Person { .. } | Message::Told { .. } | Message::Summary { .. } => {}
         // vLLM 0.10 reads the arguments, and cannot take the request if they are no JSON.
         Message::Model { calls, .. } => {
           let is_json = |call: &&mut Call| serde_json::from_str::<Value>(&call.arguments).is_ok();
@@ -145,7 +148,7 @@ impl LeaveOut {
 impl Message {
   pub fn weight(&self, sees: bool) -> Weight {
     let (texts, images) = match self {
-      Self::Person { text, images } => (vec![text.as_str()], &images[..]),
+      Self::Person { text, images } | Self::Told { text, images } => (vec![text.as_str()], &images[..]),
       Self::Model {
         text, reasoning, calls, ..
       } => {
@@ -170,7 +173,9 @@ impl Message {
 
   fn leave_out_pictures(&mut self) {
     let (text, images, instead) = match self {
-      Self::Person { text, images } => (text, images, "Ask for a smaller one if you need it."),
+      Self::Person { text, images } | Self::Told { text, images } => {
+        (text, images, "Ask for a smaller one if you need it.")
+      }
       Self::Tool { text, images, .. } => (
         text,
         images,
@@ -190,6 +195,16 @@ impl Message {
   }
 }
 
+impl From<Part> for Message {
+  fn from(part: Part) -> Self {
+    let Part { text, images, is_told } = part;
+    match is_told {
+      true => Self::Told { text, images },
+      false => Self::Person { text, images },
+    }
+  }
+}
+
 pub fn written(instructions: &str, messages: &[Message], sees: bool) -> Vec<Value> {
   let mut written = Vec::new();
   if !instructions.is_empty() {
@@ -200,7 +215,7 @@ pub fn written(instructions: &str, messages: &[Message], sees: bool) -> Vec<Valu
   let mut parts = Vec::new();
   for message in messages {
     match message {
-      Message::Person { text, images } => {
+      Message::Person { text, images } | Message::Told { text, images } => {
         if !text.is_empty() || images.is_empty() {
           parts.push(text_part(text));
         }
@@ -214,8 +229,13 @@ pub fn written(instructions: &str, messages: &[Message], sees: bool) -> Vec<Valu
           .iter()
           .map(|said| format!("{SAID_LAST}\n\n<message>\n{said}\n</message>\n\n"));
         let said: String = said.collect();
+        // The line that began it is in the part that was summed up.
+        let begins = match messages.get(1) {
+          Some(Message::Told { .. }) => "\n\n<chat>",
+          _ => "",
+        };
         parts.push(text_part(&format!(
-          "{SUMMED_UP}\n\n<summary>\n{text}\n</summary>\n\n{said}{GO_ON}"
+          "{SUMMED_UP}\n\n<summary>\n{text}\n</summary>\n\n{said}{GO_ON}{begins}"
         )));
       }
       Message::Model {

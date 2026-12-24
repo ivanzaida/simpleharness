@@ -204,6 +204,7 @@ Each agent takes a message and returns one common stream of events: text, tool c
   Before a request that would leave less than a fifth of the model's context free, the model sums up the older part of its
   conversation, in a request of its own without tools, and goes on with that and with what came last, word for word. Only what the
   model is sent becomes shorter: the chat keeps everything, and another agent that joins is told of the chat and not of the summary.
+  What it is told of a chat, when it joins or when somebody goes back, it sums up in the same way if its model cannot hold it.
 
 All agents get the same short system instructions and the project's `AGENTS.md`, supplied by us, because the CLIs' own
 loading of project files is switched off. They also say that only the shared tools

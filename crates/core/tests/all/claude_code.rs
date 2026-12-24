@@ -923,6 +923,16 @@ async fn claude_code_says_that_it_sums_up() {
       assert!(matches!(end, End::Done), "{end:?}");
       assert_eq!(steps[1..], summing_up(how));
     }
+
+    let retry = r#"{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":500}"#;
+    let busy = output.replace(begins, &format!("{begins}\n{retry}\n{begins}"));
+    let (steps, _) = run_replay(&busy, 0).await;
+    let begun = steps
+      .iter()
+      .position(|step| *step == Step::SumsUp(SumsUp::Begun))
+      .unwrap();
+    assert!(matches!(steps[begun + 1], Step::Retry { attempt: 2, .. }), "{steps:?}");
+    assert_eq!(steps[begun + 2..begun + 4], summing_up(how)[3..5]);
   }
 }
 
