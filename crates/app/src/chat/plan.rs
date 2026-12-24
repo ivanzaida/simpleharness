@@ -99,7 +99,6 @@ fn around_the_one_at_work(steps: &[PlanStep]) -> Range<usize> {
   at.saturating_sub(1)..(next + NEXT).min(steps.len())
 }
 
-/// Of a line that is open while its turn goes on and folds when it is over, unless the person has said otherwise.
 pub(super) struct Folding {
   line: Ref<Option<(Signal<Fold>, bool)>>,
   on_press: Arc<dyn Fn() + Send + Sync>,
@@ -114,7 +113,7 @@ impl Folding {
         if let Some((fold, works)) = line.get() {
           let is_open = is_open(fold.get_untracked(), works);
           fold.set(match !is_open {
-            // Or a plan that was folded and opened again would stay open after its turn.
+            // Or what was folded and opened again would stay open after its turn.
             opens if opens == works => Fold::AsItBegins,
             true => Fold::Open,
             false => Fold::Folded,
