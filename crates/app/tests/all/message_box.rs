@@ -684,6 +684,27 @@ fn message_box_leaves_the_page_its_project_when_the_message_that_waited_is_not_s
   }
 }
 
+#[test]
+fn message_box_keeps_a_picture_that_is_read_while_ten_other_chats_are_opened() {
+  let stage = Stage::drawn();
+  for number in 0..11 {
+    let chat = Conversation::new(100 + number, FERRY_TIMES, "Another", now());
+    stage.change(|world| world.chats.push(chat));
+  }
+  let mut screen = opened(&stage, CSV);
+  let read = Read {
+    pictures: vec![scene::attached()],
+    others: Vec::new(),
+  };
+  let reads = reads_slowly(&screen, 1, read);
+  for number in 0..11 {
+    screen.open(100 + number);
+  }
+  drop(reads);
+  screen.open(CSV);
+  screen.until("the picture is there", |screen| pictures(screen).len() == 1);
+}
+
 fn is_open(ask: &Ask) -> bool {
   matches!(ask, Ask::Open { .. })
 }

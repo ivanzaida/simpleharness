@@ -130,7 +130,10 @@ impl List {
     self.left.retain(|id| Some(*id) != to && Some(*id) != from);
     self.left.extend(from.filter(|id| self.open.contains_key(id)));
     while self.left.len() > KEPT {
-      let is_done = |id: &ChatId| self.open.get(id).is_none_or(|chat| !chat.sending.get_untracked());
+      let is_done = |id: &ChatId| {
+        let chat = self.open.get(id);
+        chat.is_none_or(|chat| !chat.sending.get_untracked() && Arc::strong_count(&chat.held) == 1)
+      };
       let Some(at) = self.left.iter().position(is_done) else {
         return;
       };
