@@ -13,7 +13,7 @@ use lurq::node::color::Color;
 use lurq::node::dimension::Dimension;
 use lurq::ui::{
   Button, ButtonPart, ButtonSize, ButtonState, ButtonVariant, ButtonView, Field, FieldPart, FieldState, Input,
-  InputPart, Name, PasswordInput, PasswordInputView, Recipe, SegmentedControl, SegmentedControlPart,
+  InputPart, Name, PasswordInput, PasswordInputPart, PasswordInputView, Recipe, SegmentedControl, SegmentedControlPart,
   SegmentedControlState, Selector, Switch, SwitchPart, SwitchState, TextBoxState, Textarea, TextareaPart, Tooltip,
   TooltipPart, TooltipState,
 };
@@ -57,6 +57,9 @@ pub fn look(look: &mut ThemeDefinition) {
     view.render()
   }));
   look.ui.patch::<Textarea>(growing);
+  look
+    .ui
+    .patch::<PasswordInput>(|rules| rules.base(PasswordInputPart::Mask, |s| s.letter_spacing(0.0)));
   look
     .ui
     .set_renderer::<PasswordInput>(Arc::new(|view| match view.has_toggle() {
