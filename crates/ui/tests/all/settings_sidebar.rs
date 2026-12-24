@@ -13,9 +13,10 @@ use crate::support::Screen;
 const SIZE: (u32, u32) = (600, 480);
 const REST: Duration = Duration::from_secs(1);
 const RIGHT_TO_LEFT: &str = "جداول-العبارات-الشتوية-لميناء-الشمال-كما-كتبها-مكتب-الميناء";
-const PAGES: [(Page, &str); 3] = [
+const PAGES: [(Page, &str); 4] = [
   (Page::General, "side-general"),
   (Page::Agents, "side-agents"),
+  (Page::Usage, "side-usage"),
   (Page::Servers, "side-servers"),
 ];
 
