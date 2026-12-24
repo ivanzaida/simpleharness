@@ -368,13 +368,14 @@ how they are used in `examples/` and `tests/`.
 | 63 | 5 | Scrolling with the wheel held down | wheel-held | merged |
 | 64 | 5 | What the second try has found: the settings | tried-settings | planned |
 | 65 | 5 | What the second try has found: the sidebar, the menus and the message box | tried-rest | planned |
-| 66 | 6 | Time and copy under messages | under-messages | planned |
+| 66 | 6 | Time and copy under messages | under-messages | merged |
 | 67 | 6 | The runner goes back in a chat, and begins one from another | goes-back | planned |
 | 68 | 7 | Edit a message, and a new chat from here | edit-and-fork | planned |
 | 69 | 7 | Going back to before a message, with the files | back-with-files | planned |
 | 70 | 6 | What the second try has found: writing, choosing and answering | tried-writing | planned |
 | 71 | 6 | What the second try has found: steps, panes and times | tried-steps | planned |
 | 72 | 6 | Replies as the models write them | as-models-write | planned |
+| 73 | 6 | The line around the window goes round its corners | round-corners | planned |
 
 ### 1. The connection to the runner
 
@@ -2146,6 +2147,24 @@ how they are used in `examples/` and `tests/`.
   - The button that copies a reply gives what the model wrote. What was marked and copied has the line breaks that one sees.
   - The page of the handbook has a reply with all of these forms.
 - **Not here.** Formulas: they stay as they are written. Files and web pages in the panes: they show their source.
+
+### 73. The line around the window goes round its corners
+
+- **Goal.** The person said on 24 December, with a picture: "app window corners are broken". The thin line around the window ends before each corner, and the round part has no edge.
+- **Files.** `ui`: `window.rs`, tests `window.rs`. App: `frame.rs`, `start.rs`, `outside.rs` if Windows has to be asked. Handbook: `frame.rs`, `start.rs`. `docs/lurq-faults.md`.
+- **Given.** `chrome` in `ui/window.rs` lets lurq draw the line (`ChromeBorderPolicy::Visible`): four straight strips along the edges, `border_layers` in lurq's `components/window_chrome.rs`. Windows
+  11 rounds the window itself, for we ask it to with `with_rounded_corners(true)`: by 8 pixels at a scale of 100%, more at a larger one. So it cuts off the ends of the strips, and in the curve nothing
+  is drawn. The line that Windows could draw is switched off by lurq (`set_border_color(WindowBorderColor::None)`).
+- **Done when.**
+  - The line goes around the window in one piece, through all four corners, in the colour and width it has now, dark and light, in the app and in the handbook.
+  - It follows the rounding of Windows at every scale: nothing of the line is cut off, and nothing of the window stands outside of it.
+  - A window that fills the screen has no line, as those of other programs.
+  - Where Windows does not round, the corners of the line are square as well: beside another window (snapped), and on Windows 10.
+  - It is drawn over the title bar, the page and what dims them, and takes no press: the outermost pixels still resize the window, and in a window that fills the screen the button to close still hears
+    the very corner.
+  - It renders only when the window's size or state changes: `quick` holds that.
+  - The fault is in `docs/lurq-faults.md`, with a small example, for lurq is the user's.
+- **Not here.** Another shadow or another radius of the window.
 
 ## Left out
 
