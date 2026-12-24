@@ -60,11 +60,11 @@ fn of_going_back() -> [Ask; 4] {
     Ask::GoBack { chat: 3, before: 7 },
     Ask::BeginFrom {
       chat: 3,
-      until: Until::Before(7),
+      until: Until::BeforeMessage(7),
     },
     Ask::BeginFrom {
       chat: 3,
-      until: Until::Through(9),
+      until: Until::ThroughReply(9),
     },
   ]
 }
@@ -91,9 +91,9 @@ fn message_of_going_back_and_its_answer_arrive_whole() {
     Reply::WentBack(message()),
     Reply::BegunFrom {
       chat: chat.clone(),
-      message: Some(message()),
+      left_out: Some(message()),
     },
-    Reply::BegunFrom { chat, message: None },
+    Reply::BegunFrom { chat, left_out: None },
   ] {
     let sent = serde_json::to_string(&reply).unwrap();
     assert_eq!(serde_json::from_str::<Reply>(&sent).unwrap(), reply, "{sent}");

@@ -112,7 +112,7 @@ impl Helpers {
   pub(crate) fn forget(&self, forgotten: &Forgotten) {
     let mut known = self.known();
     known.retain(|helper, _| !forgotten.gone.contains(helper));
-    for number in &forgotten.anew {
+    for number in &forgotten.still_there {
       if let Some(helper) = known.get_mut(number) {
         *helper = Helper::new(&helper.agent, &helper.name);
       }

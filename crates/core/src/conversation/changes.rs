@@ -180,9 +180,8 @@ impl Files {
       .find(|file| file.now().is_some_and(|now| now.shown == path))
   }
 
-  /// Those that had one of these names or have it now. `names` are in small letters.
-  pub fn named(mut self, names: &HashSet<String>) -> Self {
-    let is_named = |version: &Version| names.contains(&version.shown.to_lowercase());
+  pub fn ever_named(mut self, in_small_letters: &HashSet<String>) -> Self {
+    let is_named = |version: &Version| in_small_letters.contains(&version.shown.to_lowercase());
     self.0.retain(|file| file.versions().any(is_named));
     self
   }

@@ -47,9 +47,8 @@ struct Asked {
 }
 
 impl Asked {
-  /// Of all that is ever said in the chat, for whatever is missing here must not be there.
   #[track_caller]
-  fn knows(&self, expected: &str, pictures: &[&str], goes_on: bool) {
+  fn knows_only(&self, expected: &str, pictures: &[&str], goes_on: bool) {
     let all = "One? 1st. Two? 2nd. Three? 3rd. Four? 4th. Five? 5th. Six? 6th. Seven? 7th. Eight? 8th.";
     let known = all.split(' ').filter(|word| self.words.contains(word));
     assert_eq!(known.collect::<Vec<_>>().join(" "), expected, "{}", self.words);
@@ -180,26 +179,26 @@ async fn conversation_tells_the_next_agent_only_what_is_still_there() {
   };
 
   let asked = agents.claude(&mut window, with("One?", "one"), "1st.").await;
-  asked.knows("One?", &["one"], false);
+  asked.knows_only("One?", &["one"], false);
   let asked = agents.codex(&mut window, with("Two?", "two"), "2nd.").await;
-  asked.knows("One? 1st. Two?", &["one", "two"], false);
+  asked.knows_only("One? 1st. Two?", &["one", "two"], false);
   let asked = agents.deep_seek(&mut window, with("Three?", "three")).await;
-  asked.knows("One? 1st. Two? 2nd. Three?", &["one", "two", "three"], false);
+  asked.knows_only("One? 1st. Two? 2nd. Three?", &["one", "two", "three"], false);
   assert_eq!(conversations(&runner), 1);
 
   // Only DeepSeek has worked behind this.
   goes_back(&mut window, "Three?").await;
   assert_eq!(conversations(&runner), 0);
   let asked = agents.deep_seek(&mut window, message("Four?")).await;
-  asked.knows("One? 1st. Two? 2nd. Four?", &["one", "two"], false);
+  asked.knows_only("One? 1st. Two? 2nd. Four?", &["one", "two"], false);
   let asked = agents.codex(&mut window, message("Five?"), "5th.").await;
-  asked.knows("Four? 4th. Five?", &[], true);
+  asked.knows_only("Four? 4th. Five?", &[], true);
 
   goes_back(&mut window, "Five?").await;
   let asked = agents.claude(&mut window, message("Six?"), "6th.").await;
-  asked.knows("Two? 2nd. Four? 4th. Six?", &["two"], true);
+  asked.knows_only("Two? 2nd. Four? 4th. Six?", &["two"], true);
   let asked = agents.codex(&mut window, message("Seven?"), "7th.").await;
-  asked.knows(
+  asked.knows_only(
     "One? 1st. Two? 2nd. Four? 4th. Six? 6th. Seven?",
     &["one", "two"],
     false,
@@ -207,7 +206,7 @@ async fn conversation_tells_the_next_agent_only_what_is_still_there() {
 
   goes_back(&mut window, "Two?").await;
   let asked = agents.claude(&mut window, message("Eight?"), "8th.").await;
-  asked.knows("One? 1st. Eight?", &["one"], false);
+  asked.knows_only("One? 1st. Eight?", &["one"], false);
 }
 
 #[tokio::test]

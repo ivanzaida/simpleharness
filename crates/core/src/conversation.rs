@@ -41,6 +41,7 @@ mod watch;
 
 pub use back::Forgotten;
 pub(crate) use back::{forget, session};
+pub use copy::BegunFrom;
 pub(crate) use database::TABLES;
 pub(crate) use database::beginning;
 pub(crate) use history::CutOff;
@@ -149,15 +150,14 @@ impl Chats {
     Ok(self.enter(id, || Shared::new(id, self.list.clone(), 0, Found::default())))
   }
 
-  /// With [`Until::Before`] that message comes back as well.
-  pub async fn begin_from(&self, id: ChatId, until: Until) -> Result<(Listed, Option<Message>), ChatError> {
+  pub async fn begin_from(&self, id: ChatId, until: Until) -> Result<BegunFrom, ChatError> {
     let (chat, list) = (self.chat(id).await?, self.list.clone());
     let begin = async move {
-      chat.shared.can_be_copied(until).await?;
+      chat.shared.saved_for_copy(until).await?;
       let now = since_1970();
       let begin = move |change: &Transaction| copy::begin_from(change, id, until, now);
       let begun = list.store.write(begin).await??;
-      list.mark(begun.0.id);
+      list.mark(begun.chat.id);
       Ok(begun)
     };
     to_its_end(begin).await
@@ -182,7 +182,7 @@ impl Chats {
       None => {
         let found = self.store.read(move |look| database::find(look, id)).await?;
         let found = found.ok_or(ChatError::Gone)?;
-        let base = self.base.max(found.last);
+        let base = self.base.max(found.ends.last);
         // Somebody else may have opened it, or even deleted it, in the meantime. Then we get that one.
         self.enter(id, || Shared::new(id, self.list.clone(), base, found))
       }
@@ -363,8 +363,7 @@ impl Chat {
     self.order_back(before, None, Box::new(forget)).await
   }
 
-  /// Like [`Self::go_back`], but `message` takes the place of the one with the number `of`. Unlike with [`Self::say`] it is
-  /// an error if it cannot be saved, and the chat is as it was.
+  /// Unlike with [`Self::say`] it is an error if the message cannot be saved, and the chat is as it was.
   pub async fn say_instead(
     &self,
     of: u64,

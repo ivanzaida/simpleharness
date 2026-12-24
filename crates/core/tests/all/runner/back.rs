@@ -97,7 +97,6 @@ fn runner_goes_back_in_every_window_and_keeps_to_it_after_a_new_start() {
         .await;
       assert_eq!(screen.shown(chat).chat.ended, Some(Outcome::Done));
       assert_eq!(screen.open[&chat].entries.last(), Some(&before));
-      // What was printed there is still being printed, and the file is still written.
       assert_eq!(screen.commands(chat), Some(1));
       assert_eq!(screen.open[&chat].tasks.as_ref().map(Vec::len), Some(1));
       assert_eq!(screen.open[&chat].files, files);
@@ -105,7 +104,6 @@ fn runner_goes_back_in_every_window_and_keeps_to_it_after_a_new_start() {
     let there = late(near, chat).await;
     assert_eq!(there.open[&chat].told(), one.open[&chat].told());
 
-    // The second press of the same button comes too late, and changes nothing.
     for gone in [messages[1], messages[2], before.number] {
       let refusal = one.refused(back(gone)).await;
       is_a_sentence(&refusal);
@@ -268,12 +266,11 @@ fn runner_takes_nothing_out_for_a_message_that_it_refuses() {
     assert_eq!(there.open[&chat].told(), before);
     assert!(one.open[&chat].back.is_empty());
 
-    // Two presses of the same button: the first counts, and the second changes nothing.
-    let ask = instead(of, chat, &account, message("1?"));
-    let (first, second) = tokio::join!(one.ask(ask.clone()), one.ask(ask));
-    let (done, refused) = match first {
-      Ok(_) => (first, second),
-      Err(_) => (second, first),
+    let press = instead(of, chat, &account, message("1?"));
+    let (first_press, second_press) = tokio::join!(one.ask(press.clone()), one.ask(press));
+    let (done, refused) = match first_press {
+      Ok(_) => (first_press, second_press),
+      Err(_) => (second_press, first_press),
     };
     assert_eq!(done, Ok(Reply::Done));
     is_a_sentence(&refused.unwrap_err());

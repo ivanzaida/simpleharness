@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::agent::{self, Agent, Turns};
 use crate::browser::{self, Browser};
-use crate::conversation::Chats;
+use crate::conversation::{BegunFrom, Chats};
 use crate::keys::Keys;
 use crate::keys::windows::WindowsKeys;
 use crate::mcp::Servers;
@@ -234,8 +234,8 @@ impl Work {
         if settings.now().project(&project).is_none() {
           return Err(refused(told!("project.removed", folder = project)));
         }
-        let (chat, message) = chats.begin_from(chat, until).await?;
-        return Ok(Reply::BegunFrom { chat, message });
+        let BegunFrom { chat, left_out } = chats.begin_from(chat, until).await?;
+        return Ok(Reply::BegunFrom { chat, left_out });
       }
       // Always through the room: one that is made at this moment could still have the old mode.
       Ask::Mode { chat, mode } => {

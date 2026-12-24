@@ -135,8 +135,8 @@ impl Rooms {
     done
   }
 
-  /// Nobody begins anything in the chat meanwhile. Without a room nothing works in it, and none is made: that takes long in
-  /// a long chat, and fails once the project's folder is gone.
+  /// Without a room nothing works in the chat, and none is made: that takes long in a long chat, and fails once the
+  /// project's folder is gone.
   pub async fn alone<T>(
     &self,
     chat: ChatId,

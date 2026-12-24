@@ -156,7 +156,6 @@ impl Room {
     self.chat.try_again(by).await.map_err(of_chat)
   }
 
-  /// If it is refused, nothing has gone.
   pub async fn say_instead(
     &self,
     of: u64,
@@ -193,7 +192,7 @@ impl Room {
     let (helpers, door) = (self.helpers.clone(), self.door.clone());
     move |forgotten| {
       helpers.forget(forgotten);
-      door.forget_files();
+      door.forget_what_was_read();
     }
   }
 

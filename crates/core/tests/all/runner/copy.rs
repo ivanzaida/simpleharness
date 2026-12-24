@@ -20,7 +20,7 @@ use crate::support::model::Say;
 
 async fn copy(screen: &Screen, chat: ChatId, until: Until) -> (Listed, Option<Message>) {
   match screen.ask(Ask::BeginFrom { chat, until }).await {
-    Ok(Reply::BegunFrom { chat, message }) => (chat, message),
+    Ok(Reply::BegunFrom { chat, left_out }) => (chat, left_out),
     other => panic!("{other:?}"),
   }
 }
@@ -64,7 +64,7 @@ fn runner_begins_a_chat_from_another_one_with_the_files_that_it_tells_of() {
     let messages = said(&one.open[&chat]);
     let of_first = messages[1] - 1;
 
-    let (new, nothing) = copy(&one, chat, Until::Through(of_first)).await;
+    let (new, nothing) = copy(&one, chat, Until::ThroughReply(of_first)).await;
     assert_eq!(
       (nothing, new.title.as_str(), new.mode),
       (None, "Write two files. 2", Mode::Autopilot)
@@ -95,7 +95,7 @@ fn runner_begins_a_chat_from_another_one_with_the_files_that_it_tells_of() {
       expected
     );
 
-    let (before, first) = copy(&one, chat, Until::Before(messages[0])).await;
+    let (before, first) = copy(&one, chat, Until::BeforeMessage(messages[0])).await;
     assert_eq!(first, Some(message("Write two files.")));
     one.open(before.id).await;
     one.until(|one| one.open[&before.id].files.is_some()).await;
@@ -106,10 +106,10 @@ fn runner_begins_a_chat_from_another_one_with_the_files_that_it_tells_of() {
     let asked = model.asked().pop().unwrap().body["messages"].to_string();
     assert!(asked.contains("First.") && !asked.contains("Second."), "{asked}");
     assert_eq!(one.open[&chat].told(), old);
-    // It has a conversation of its own, and the old one still has the one that it had.
+    // Deleting its copies must not take the old one's session.
     is_quiet(&mut one, new.id).await;
     one.done(Ask::Delete(before.id)).await;
-    let (third, _) = copy(&one, new.id, Until::Through(of_first)).await;
+    let (third, _) = copy(&one, new.id, Until::ThroughReply(of_first)).await;
     one.done(Ask::Delete(third.id)).await;
     one.say(chat, &account, "And here?").await;
     one.until_ended(chat, 3).await;
@@ -155,22 +155,22 @@ fn runner_begins_no_chat_from_what_goes_on_or_is_not_there() {
       .until(|one| said(&one.open[&chat]).len() == 2 && one.now(chat) == Some(Now::Working))
       .await;
     let messages = said(&one.open[&chat]);
-    let (new, second) = copy(&one, chat, Until::Before(messages[1])).await;
+    let (new, second) = copy(&one, chat, Until::BeforeMessage(messages[1])).await;
     assert_eq!(second, Some(message("Two?")));
 
     let refusals = [
-      (chat, Until::Through(messages[1] + 1), "This reply still goes on."),
+      (chat, Until::ThroughReply(messages[1] + 1), "This reply still goes on."),
       (
         chat,
-        Until::Through(messages[1]),
+        Until::ThroughReply(messages[1]),
         "This reply is no longer in the chat.",
       ),
       (
         chat,
-        Until::Before(messages[0] + 1),
+        Until::BeforeMessage(messages[0] + 1),
         "This message is no longer in the chat.",
       ),
-      (77, Until::Through(1), "This chat is no longer there."),
+      (77, Until::ThroughReply(1), "This chat is no longer there."),
     ];
     for (chat, until, begins) in refusals {
       let refusal = one.refused(Ask::BeginFrom { chat, until }).await;
@@ -183,7 +183,7 @@ fn runner_begins_no_chat_from_what_goes_on_or_is_not_there() {
 
     // Nobody would see it.
     one.change(Change::RemoveProject(project)).await;
-    let until = Until::Through(messages[1] - 1);
+    let until = Until::ThroughReply(messages[1] - 1);
     let refusal = one.refused(Ask::BeginFrom { chat: new.id, until }).await;
     is_a_sentence(&refusal);
   });

@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 use super::back::{self, Forgotten, Left, Said};
 use super::changes::notes::Note;
 use super::changes::{Files, Texts, Told};
-use super::database::{self, Batch, Found, Session};
+use super::database::{self, Batch, Ends, Found, Session};
 use super::kind::Kind;
 use super::list::List;
 use super::{ChatError, pieces};
@@ -64,7 +64,6 @@ pub(super) struct State {
   pub outcome: Option<Outcome>,
   questions: BTreeMap<u64, Waiting>,
   pub files: Arc<Files>,
-  /// Until the database has done it, nothing may begin.
   goes_back: bool,
   backs: Vec<Back>,
   pub went_back: u64,
@@ -177,12 +176,8 @@ impl From<What> for New {
 
 impl Shared {
   pub fn new(chat: ChatId, list: Arc<List>, base: u64, found: Found) -> Self {
-    let Found {
-      last: saved,
-      newest,
-      outcome,
-      files,
-    } = found;
+    let Found { ends, outcome, files } = found;
+    let Ends { last: saved, newest } = ends;
     let edited = watch::Sender::new(Arc::new(files.shown()));
     Self {
       chat,
@@ -356,14 +351,13 @@ impl Shared {
     self.until(kept).await;
   }
 
-  /// Comes back when the database has all that goes into a chat which begins from this one.
-  pub async fn can_be_copied(&self, until: Until) -> Result<(), ChatError> {
+  pub async fn saved_for_copy(&self, until: Until) -> Result<(), ChatError> {
     let needed = {
       let state = self.state();
       let begun = state.turn.as_ref().map(|turn| turn.begun);
       match (until, begun) {
         _ if state.gone => return Err(ChatError::Gone),
-        (Until::Through(number), Some(begun)) if (begun..=state.newest).contains(&number) => {
+        (Until::ThroughReply(number), Some(begun)) if (begun..=state.newest).contains(&number) => {
           return Err(ChatError::ReplyGoesOn);
         }
         (_, begun) => begun.unwrap_or(state.newest),
@@ -372,10 +366,10 @@ impl Shared {
     self.saved(needed).await
   }
 
-  /// Only for the keeper, for whom nobody else adds anything meanwhile. If it is refused, all is as it was.
+  /// Only for the keeper, for whom nobody else adds anything meanwhile.
   pub async fn go_back(&self, before: u64, instead: Option<Instead>) -> Result<WentBack, ChatError> {
     self.all_saved().await;
-    let next = self.change(|state| {
+    let next_free = self.change(|state| {
       state.can_begin()?;
       if !state.helpers.is_empty() {
         return Err(ChatError::Working);
@@ -390,10 +384,10 @@ impl Shared {
         return Ok(None);
       };
       let message = said.load(change, chat)?;
-      let left = back::go_back(change, chat, before, next, now)?;
+      let left = back::go_back(change, chat, before, next_free, now)?;
       let begun = match instead {
         Some(instead) => {
-          let batch = instead.after(chat, left.last.max(next - 1), now);
+          let batch = instead.after(chat, left.ends.last.max(next_free - 1), now);
           database::save(change, &batch)?;
           batch.open
         }
@@ -685,15 +679,16 @@ impl State {
   fn has_only(&mut self, left: &Left) {
     self.went_back += 1;
     // Whoever has to go back behind one of these goes back further now.
-    self.backs.retain(|back| back.to < left.point);
+    self.backs.retain(|back| back.to < left.back_to);
     self.backs.push(Back {
       nth: self.went_back,
-      to: left.point,
+      to: left.back_to,
       last_given: self.last,
     });
-    self.last = self.last.max(left.last);
-    (self.saved, self.newest) = (left.last, left.newest);
-    self.ended = self.ended.min(left.last);
+    let Ends { last, newest } = left.ends;
+    self.last = self.last.max(last);
+    (self.saved, self.newest) = (last, newest);
+    self.ended = self.ended.min(last);
     self.outcome = left.outcome;
   }
 

@@ -80,8 +80,7 @@ mod tests {
     }
   }
 
-  /// With all that could be taken for something else in it.
-  fn call() -> Step {
+  fn call_that_looks_like_all_others() -> Step {
     Step::ToolCall(ToolCall {
       id: "a".into(),
       tool: "write_file".into(),
@@ -111,7 +110,7 @@ mod tests {
       (What::Said(r#"{"what":{"begun":1}}"#.into()), Kind::Said),
       (What::Begun(by()), Kind::Begun),
       (What::Step(session()), Kind::Session),
-      (What::Step(call()), Kind::Other),
+      (What::Step(call_that_looks_like_all_others()), Kind::Other),
       (What::Step(Step::Text(r#""session":"#.into())), Kind::Other),
       (What::Changed(changed), Kind::Changed),
       (What::Withdrawn { question: 3 }, Kind::Other),
@@ -119,7 +118,10 @@ mod tests {
       (from, Kind::GoesOnFrom),
       (helped(begun), Kind::Helped(12, Helped::Begun)),
       (helped(HelperNews::Step(session())), Kind::Helped(12, Helped::Session)),
-      (helped(HelperNews::Step(call())), Kind::Helped(12, Helped::Other)),
+      (
+        helped(HelperNews::Step(call_that_looks_like_all_others())),
+        Kind::Helped(12, Helped::Other),
+      ),
       (
         helped(HelperNews::Ended(Ended::Stopped)),
         Kind::Helped(12, Helped::Ended),

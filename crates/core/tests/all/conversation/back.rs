@@ -22,14 +22,19 @@ pub(super) async fn go_back(chat: &Chat, before: u64) -> Result<Message, ChatErr
 pub(super) async fn all(chat: &Chat) -> Vec<Entry> {
   let mut watch = chat.watch(0);
   let mut entries: Vec<Entry> = Vec::new();
-  while entries.last().map_or(0, |last| last.number) < watch.newest() {
+  while entries.last().map_or(0, |last| last.number) < watch.newest_when_made() {
     entries.extend(next(&mut watch).await);
   }
   entries
 }
 
-/// Every row that belongs to the chat, but for what it has beside its entries.
-pub(super) fn rows(runner: &Runner, chat: ChatId) -> (Vec<String>, String) {
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Saved {
+  pub entries: Vec<String>,
+  pub in_list: String,
+}
+
+pub(super) fn saved(runner: &Runner, chat: ChatId) -> Saved {
   let look = runner.look();
   let mut find = look
     .prepare("SELECT entry FROM chat_entries WHERE chat = ? ORDER BY number")
@@ -37,8 +42,10 @@ pub(super) fn rows(runner: &Runner, chat: ChatId) -> (Vec<String>, String) {
   let entries = find.query_map([chat as i64], |row| row.get(0)).unwrap();
   let of_list = "SELECT title || '|' || changed || '|' || coalesce(ended, '-') || '|' || coalesce(open, '-') FROM chats
                  WHERE id = ?";
-  let listed = look.query_row(of_list, [chat as i64], |row| row.get(0)).unwrap();
-  (entries.map(Result::unwrap).collect(), listed)
+  Saved {
+    entries: entries.map(Result::unwrap).collect(),
+    in_list: look.query_row(of_list, [chat as i64], |row| row.get(0)).unwrap(),
+  }
 }
 
 pub(super) fn pictures(runner: &Runner) -> Vec<Vec<u8>> {
@@ -162,10 +169,10 @@ async fn conversation_does_not_go_back_while_somebody_works_in_it() {
   let before = said(&first);
   runner.is_quiet().await;
   let is_refused = async || {
-    let kept = rows(&runner, chat.id());
+    let kept = saved(&runner, chat.id());
     let refused = go_back(&chat, before).await;
     assert!(matches!(refused, Err(ChatError::Working)), "{refused:?}");
-    assert_eq!(rows(&runner, chat.id()), kept);
+    assert_eq!(saved(&runner, chat.id()), kept);
   };
 
   chat.say(message("Two?"), by("Codex", &agent)).await.unwrap();
@@ -188,7 +195,7 @@ async fn conversation_does_not_go_back_while_somebody_works_in_it() {
   news.send(helped(HelperNews::Ended(Ended::Done))).await.unwrap();
   go_back(&chat, before).await.unwrap();
   assert_eq!(chat.newest(), 0);
-  assert!(rows(&runner, chat.id()).0.is_empty());
+  assert!(saved(&runner, chat.id()).entries.is_empty());
 }
 
 #[tokio::test]
@@ -200,7 +207,7 @@ async fn conversation_that_cannot_go_back_stays_as_it_is() {
   let one = window.ask("One?", by("Codex", &agent)).await;
   let two = window.ask("Two?", by("Codex", &agent)).await;
   runner.is_quiet().await;
-  let kept = rows(&runner, id);
+  let kept = saved(&runner, id);
   // The last thing that is done, so everything before it has to be taken back.
   runner
     .look()
@@ -211,15 +218,14 @@ async fn conversation_that_cannot_go_back_stays_as_it_is() {
   let refused = go_back(&window.chat, said(&two)).await;
   assert!(matches!(refused, Err(ChatError::Store(_))), "{refused:?}");
   runner.take_all_again();
-  assert_eq!(rows(&runner, id), kept);
+  assert_eq!(saved(&runner, id), kept);
   assert!(window.watch.next().now_or_never().is_none());
   assert_eq!(all(&window.chat).await, [one.clone(), two].concat());
 
-  // It never says that it went back, and then it does not have to.
   let three = window.ask("Three?", by("Codex", &agent)).await;
   runner.is_quiet().await;
   go_back(&window.chat, said(&three)).await.unwrap();
-  assert_eq!(rows(&runner, id).0.len(), kept.0.len());
+  assert_eq!(saved(&runner, id).entries.len(), kept.entries.len());
 
   runner.refuse("");
   let agent = Script::new([answers("Four.")]);
@@ -268,7 +274,7 @@ async fn conversation_says_twice_that_it_went_back_to_who_was_told_nothing_yet()
   let (point, last) = (one.last().unwrap().number, two.last().unwrap().number);
   // They were told that the chat goes to `last`, and wait for it.
   let mut watches = [said(&two), last, point, said(&one)].map(|after| window.chat.watch(after));
-  assert!(watches.iter().all(|watch| watch.newest() == last));
+  assert!(watches.iter().all(|watch| watch.newest_when_made() == last));
   go_back(&window.chat, said(&two)).await.unwrap();
   let [middle, whole, behind, beginning] = &mut watches;
   for watch in [middle, whole] {
@@ -376,7 +382,7 @@ async fn conversation_that_goes_back_ends_a_helper_who_ended_only_later() {
   let (told, forgotten) = oneshot::channel();
   let tell = move |forgotten: &Forgotten| {
     let of = |helpers: &[u32]| helpers.to_vec();
-    told.send((of(&forgotten.gone), of(&forgotten.anew))).unwrap();
+    told.send((of(&forgotten.gone), of(&forgotten.still_there))).unwrap();
   };
   in_time(window.chat.go_back(said(&two), tell)).await.unwrap();
   assert_eq!(forgotten.await.unwrap(), (vec![4], vec![2, 3]));

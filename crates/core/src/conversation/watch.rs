@@ -11,7 +11,7 @@ pub struct Watch {
   /// While it is false, `after` is only what somebody has said, and the chat need not have come so far.
   sure: bool,
   has_told: bool,
-  newest: u64,
+  newest_when_made: u64,
   went_back: u64,
 }
 
@@ -23,7 +23,7 @@ enum Found {
 
 impl Watch {
   pub(super) fn new(chat: Arc<Shared>, after: u64) -> Self {
-    let (newest, went_back) = {
+    let (newest_when_made, went_back) = {
       let state = chat.state();
       (state.newest, state.went_back)
     };
@@ -32,19 +32,18 @@ impl Watch {
       after,
       sure: false,
       has_told: false,
-      newest,
+      newest_when_made,
       went_back,
     }
   }
 
-  /// The number of the last entry when this was made. If somebody goes back behind it, [`Self::next`] says so, also if it
-  /// has told nothing of that yet.
-  pub fn newest(&self) -> u64 {
-    self.newest
+  /// If somebody goes back behind it, [`Self::next`] says so also if it has told nothing of that yet.
+  pub fn newest_when_made(&self) -> u64 {
+    self.newest_when_made
   }
 
   /// Dropping the future loses nothing. If it goes back first of all, and to before `after`, that is only about `after`: a
-  /// second time then says that [`Self::newest`] is gone as well.
+  /// second time then says the same of [`Self::newest_when_made`].
   pub async fn next(&mut self) -> Result<Next, ChatError> {
     if !self.sure {
       let point = self.point().await?;

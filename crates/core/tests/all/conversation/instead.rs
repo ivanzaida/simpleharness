@@ -1,4 +1,4 @@
-use super::back::{all, answers, go_back, pictures, rows, said};
+use super::back::{all, answers, go_back, pictures, said, saved};
 use super::*;
 
 async fn say_instead(chat: &Chat, of: u64, message: Message, by: Answerer) -> Result<(), ChatError> {
@@ -115,13 +115,13 @@ async fn conversation_takes_nothing_out_for_a_message_that_is_not_taken() {
   let one = window.ask("One?", by("Codex", &agent)).await;
   window.ask("Two?", by("Codex", &agent)).await;
   runner.is_quiet().await;
-  let kept = rows(&runner, id);
+  let kept = saved(&runner, id);
   for words in ["1?", "begun"] {
     runner.refuse(words);
     let refused = say_instead(&chat, said(&one), message("1?"), by("Codex", &agent)).await;
     assert!(matches!(refused, Err(ChatError::Store(_))), "{refused:?}");
     runner.take_all_again();
-    assert_eq!(rows(&runner, id), kept);
+    assert_eq!(saved(&runner, id), kept);
   }
   assert!(runner.chats.working().is_empty());
   assert!(window.watch.next().now_or_never().is_none());
