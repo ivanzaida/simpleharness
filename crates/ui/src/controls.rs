@@ -24,6 +24,7 @@ const ALL: Dimension = Dimension::Pct(100.0);
 pub const ON: &str = "on";
 pub const CODE: &str = "code";
 pub(crate) const MENU: &str = "menu";
+pub(crate) const CHOOSER: &str = "chooser";
 
 pub fn main(label: &str) -> Button {
   Button::new(label).variant(ButtonVariant::Primary).size(ButtonSize::Md)
@@ -57,6 +58,16 @@ pub fn icon_button(symbol: &'static str, label: &str) -> Button {
 
 pub fn menu_button(value: &str) -> Button {
   quiet(value).trailing_icon("chevron-down").state(MENU, true)
+}
+
+pub fn chooser(symbol_name: &'static str, value: &str) -> Button {
+  quiet(value)
+    .size(ButtonSize::Lg)
+    .leading(symbol(symbol_name).size(IconSize::Sm))
+    .trailing_icon("chevron-down")
+    .full_width(true)
+    .fill_label(true)
+    .state(CHOOSER, true)
 }
 
 pub fn switch(label: &str) -> Switch {
