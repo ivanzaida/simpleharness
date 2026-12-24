@@ -59,9 +59,9 @@ impl Component for AccountLine {
     let (is_renamed, moves) = (Signal::new(false), Errand::default());
     let names = {
       let is_renamed = is_renamed.clone();
-      Choice::of(&desk, format!("name of {id}")).then(move || set(&is_renamed, false))
+      Choice::of(&desk, format!("name-of-{id}")).then(move || set(&is_renamed, false))
     };
-    let begins = Choice::of(&desk, format!("begins with {id}"));
+    let begins = Choice::of(&desk, format!("begins-with-{id}"));
     let model = {
       let (known, begins, id) = (desk.known.clone(), begins.clone(), id.clone());
       ctx.memo(move || {
