@@ -92,9 +92,10 @@ impl Component for Modes {
     let chosen = self.choice.or(self.kept.get());
     let title = words.t("general.mode_for_new_chats");
     let modes = MODES.map(|this| {
-      let (keys, choice) = (self.desk.keys.clone(), self.choice.clone());
+      let choice = self.choice.clone();
+      let control = self.desk.keys.presses().control(id_of(this));
       let chooses = move || {
-        if keys.presses().hears(id_of(this)) {
+        if control.hears() {
           choice.choose(this, Change::Mode(this), move |settings| settings.general.mode == this);
         }
       };
