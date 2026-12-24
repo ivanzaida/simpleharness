@@ -258,8 +258,8 @@ can, but no agent changes a file that somebody has changed since it read it.
 
 Design draft: `designs/harness.pen`. It combines the Claude Code and Codex desktop apps. It has no logo of theirs as its own,
 but each agent is shown with the real logo of its maker, in its own colours. Menus grow and fade in when they open and fade out
-when they close, and the mark of a segmented control slides to what was chosen; with the animations of Windows off, both happen
-at once. Dialogs always appear at once.
+when they close, and the mark of a segmented control slides to what was chosen; with the animations of Windows off, these and all
+that fades happen at once. Dialogs always appear at once.
 
 | Page | Holds |
 |---|---|
@@ -321,15 +321,16 @@ What the screens share:
   and delegated work are single quiet lines that open for details.
   - Under each of your messages, and under each reply once it has ended, a quiet row says when that was: "3 minutes ago", and
     after a week the date. The tip over it has the day and the time of day in full. Beside it a button copies the message, or the
-    last text of the reply as the agent wrote it. The rows of your last message and of the last reply are always there. An earlier
-    one comes while the pointer is on its message or reply, or the focus in the row. It stands in the space between the two, so
-    nothing moves.
+    last text of the reply as the agent wrote it. No row is always there: it fades in while the pointer is on its message or reply,
+    or on the row itself, or the focus is in the row, and fades out after that. In the empty space beside your message it does not
+    show. It stands in the space between the two, so nothing moves.
   - The pencil in the row of a message puts its words and pictures back into the message box, which says so and what goes when it is
-    sent: all that came after it stands dimmed until then. The files stay as they are. Sending puts the new message in the place of
-    the old one, and whom you have chosen in the box answers it. Esc in the box, its cross and a second press on the pencil end
-    it: nothing has changed, and what stood in the box before is there again. It waits when you go to another chat, but not for the
-    next start of the window, which knows only what stood in the box before. If another window goes back behind the message, its
-    words come before what stood there. A line above the box says how many of the pictures are no longer kept.
+    sent: all that came after it stands dimmed until then, and its row stays. The files stay as they are. Sending puts the new
+    message in the place of the old one, and whom you have chosen in the box answers it. Esc in the box, its cross and a second
+    press on the pencil end it: nothing has changed, and what stood in the box before is there again. It waits when you go to
+    another chat, but not for the next start of the window, which knows only what stood in the box before. If another window goes
+    back behind the message, its words come before what stood there. A line above the box says how many of the pictures are no
+    longer kept.
   - The fork begins a new chat and shows it: under a reply with all up to there and an empty box, under a message with all before it
     and the message in the box, not sent yet. Under your first message that is only the box. The files are the same for both chats.
     The new one says where it "Goes on from", and a click on that name opens the other chat, as long as it is there.

@@ -12,17 +12,23 @@ use crate::chat::message_box::editing;
 use crate::chats::fork;
 use crate::desk::Desk;
 use crate::known::OpenChat;
-use crate::story::{Key, Says};
+use crate::story::{Key, Line, Says};
 
 /// For all rows at once: what goes on in the chat renders a row only if it says something else then.
 #[derive(Clone)]
 pub struct Standing {
+  chat: OpenChat,
   is_busy: Memo<bool>,
   is_away: Memo<bool>,
   edited: Memo<Option<u64>>,
 }
 
 impl Standing {
+  pub fn of(ctx: &mut Ctx) -> Self {
+    let provided = ctx.use_context::<Self>();
+    provided.expect("the lines provide how the chat stands")
+  }
+
   pub fn new(ctx: &mut Ctx, desk: &Desk, of: &TranscriptProps) -> Self {
     let is_busy = {
       let chat = of.chat.clone();
@@ -36,6 +42,7 @@ impl Standing {
     let editing = of.chat.editing.clone();
     let is_of_helper = of.helper.is_some();
     Self {
+      chat: of.chat.clone(),
       is_busy: ctx.memo(is_busy),
       is_away: ctx.memo(move || known.is_away()),
       edited: ctx.memo(move || {
@@ -64,9 +71,9 @@ pub struct Acts {
 }
 
 impl Acts {
-  pub fn new(ctx: &mut Ctx, standing: Standing, chat: &OpenChat, key: Key, says: &Says) -> Self {
-    let (desk, number) = (Desk::of(ctx), number(key));
-    let until = match says {
+  pub fn new(ctx: &mut Ctx, head: &Line) -> Self {
+    let (desk, standing, number) = (Desk::of(ctx), Standing::of(ctx), number(head.key));
+    let until = match &head.says {
       Says::Agent { .. } => Until::ThroughReply(number),
       _ => Until::BeforeMessage(number),
     };
@@ -75,10 +82,10 @@ impl Acts {
       ctx.memo(move || edited.get() == Some(number))
     };
     let forks = {
-      let (desk, chat) = (desk.clone(), chat.clone());
+      let (desk, chat) = (desk.clone(), standing.chat.clone());
       Arc::new(move || fork::forks(&desk, &chat, until))
     };
-    let chat = chat.clone();
+    let chat = standing.chat.clone();
     Self {
       standing,
       is_edited,

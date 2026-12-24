@@ -250,6 +250,7 @@ impl Panel {
       .text_style(of(Shade::Text))
       .placeholder(&label)
       .placeholder_style(of(Shade::Soft))
+      .cursor(CursorIcon::Text)
       .width(ALL)
       .height(height::LINE)
       .tab_index(0)
