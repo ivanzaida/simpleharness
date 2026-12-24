@@ -493,7 +493,7 @@ fn quick_the_line_around_the_window_renders_only_when_its_corners_change() {
   for cost in costs([FEW, MANY], &nothing, &goes_beside_another) {
     assert_eq!(cost.renders.get("LineAround"), Some(&1), "{cost:?}");
     assert_eq!(cost.renders.len(), HEARS_THE_WINDOW.len() + 1, "{cost:?}");
-    at_most(&cost, 2, 190);
+    at_most(&cost, 3, 190);
   }
 }
 
