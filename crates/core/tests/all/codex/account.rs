@@ -53,6 +53,7 @@ async fn codex_says_who_is_signed_in_and_on_which_plan() {
     ("edu_plus", "Edu Plus"),
     ("education", "Edu"),
     ("hc", "Enterprise"),
+    ("finserv", "Enterprise"),
     ("enterprise_cbp_automation", "Enterprise (Automation)"),
     ("new_plan", "New Plan"),
   ] {
@@ -296,6 +297,7 @@ async fn codex_tells_a_limit_from_another_failure() {
       true,
     ),
     ("Quota exceeded. Check your plan and billing details.", true),
+    ("Your API project has reached its spend limit.", true),
     (
       "To use Codex with your ChatGPT plan, upgrade to Plus: https://chatgpt.com/explore/plus.",
       false,

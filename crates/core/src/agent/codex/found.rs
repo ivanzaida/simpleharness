@@ -39,7 +39,7 @@ impl<'a> Reader<'a> {
     }
   }
 
-  /// Codex writes `id` twice into the item of a search, and only a [`Value`] takes that.
+  /// Codex 0.164.0 writes `id` twice into the item of a search, and only a [`Value`] takes that.
   pub fn read(&mut self, line: &str) -> Result<Said, SearchError> {
     let Ok(line) = halves::read::<Value>(line) else {
       tracing::debug!(length = line.len(), "skipped a line of Codex that is not an event");
@@ -153,6 +153,8 @@ mod tests {
       "action":{"type":"search","query":"pipes"},"results":[{"url":"https://a.example/"}]}}"#;
     let hits = found("pipes", &twice.replace('\n', "")).hits;
     assert_eq!((hits.len(), hits[0].address.as_str()), (1, "https://a.example/"));
+    let newer = twice.replacen(r#""id":"exec-1""#, r#""call_id":"exec-1""#, 1);
+    assert_eq!(found("pipes", &newer.replace('\n', "")).hits, hits);
     assert_eq!(found("pipes", &searched(json!({"results": []}))), Found::default());
     let bare = searched(json!({"action": null, "query": null, "results": []}));
     assert_eq!(found("pipes", &bare), Found::default());
