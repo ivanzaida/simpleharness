@@ -550,6 +550,7 @@ fn search_follows_the_theme() {
       id: "search".into(),
       found: finds(&text, &chats),
       text,
+      are_chats_disabled: false,
       on_open: Arc::new(|_| {}),
     };
     Paper::of(Theme::Dark, move || search.clone()).follows_the_theme();
