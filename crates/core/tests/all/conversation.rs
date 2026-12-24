@@ -1031,7 +1031,10 @@ fn request() -> Request {
     tool: "web_search".into(),
     arguments: json!({"query": "rust"}),
   };
-  let needs = vec![Need::Search { query: "rust".into() }];
+  let needs = vec![Need::Search {
+    query: "rust".into(),
+    with: "Codex, Work".into(),
+  }];
   Request::new(call, needs, Arc::default(), vec![Grant::Tool("web_search".into())])
 }
 

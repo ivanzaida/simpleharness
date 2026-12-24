@@ -36,6 +36,7 @@ pub enum Need {
   },
   Search {
     query: String,
+    with: String,
   },
   Page {
     url: Url,
@@ -64,6 +65,14 @@ impl Need {
     match self {
       Self::Read(place) | Self::Change(place) => Some(place),
       _ => None,
+    }
+  }
+
+  /// The question about a search says that another account may take over.
+  pub(super) fn is_allowed_with(&self, shown: &Self) -> bool {
+    match (self, shown) {
+      (Self::Search { query, .. }, Self::Search { query: shown, .. }) => query == shown,
+      _ => self == shown,
     }
   }
 
@@ -132,7 +141,10 @@ impl Need {
         text: room.part(visible(text), text.len()),
         close: *close,
       },
-      Self::Search { query } => shown::Need::Search { query: visible(query) },
+      Self::Search { query, with } => shown::Need::Search {
+        query: visible(query),
+        with: Some(visible(with)),
+      },
       // An address has only ASCII in it.
       Self::Page { url } => shown::Need::Page { url: url.clone() },
       Self::ServerTool {

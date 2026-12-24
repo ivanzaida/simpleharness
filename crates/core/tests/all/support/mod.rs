@@ -5,6 +5,7 @@ pub mod limits;
 pub mod mcp;
 pub mod model;
 pub mod project;
+pub mod searchers;
 pub mod share;
 
 use std::env;

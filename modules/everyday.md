@@ -34,7 +34,7 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | # | Wave | Task | Agent | State |
 |---|---|---|---|---|
 | 81 | 1 | Long chats go on with DeepSeek and other APIs | long-chats | planned |
-| 82 | 1 | Searching the web with Claude Code or Codex | search-by-agents | planned |
+| 82 | 1 | Searching the web with Claude Code or Codex | search-by-agents | merged |
 | 83 | 1 | A browser for the agents | agents-browser | planned |
 | 84 | 1 | What an MCP server says about its tools | server-instructions | planned |
 | 85 | 2 | Messages that wait for the agent: the runner | waiting-runner | planned |

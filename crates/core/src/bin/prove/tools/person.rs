@@ -69,7 +69,7 @@ impl Person<'_> {
          itself."
           .into(),
       ),
-      Need::Search { query } => (
+      Need::Search { query, .. } => (
         query == SEARCH,
         format!("I allow only the search for `{SEARCH}`, exactly so and without `sites`."),
       ),

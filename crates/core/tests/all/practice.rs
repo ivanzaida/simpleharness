@@ -877,12 +877,46 @@ async fn practice_asks_before_it_goes_to_the_web() {
           "{offers:?}"
         );
       }
-      [Need::Search { .. }] => assert_eq!(word, "search"),
+      [Need::Search { with, .. }] => assert_eq!((word, with.as_deref()), ("search", Some("Claude Code, Work"))),
       other => panic!("{other:?}"),
     }
     chatting.deny(question).await;
     assert_eq!(chatting.end().await, Ended::Done);
     assert_eq!(chatting.calls().len(), 1);
+  }
+}
+
+#[tokio::test]
+async fn practice_searches_the_web_with_the_account_that_was_chosen() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  for (agent, chosen, does_it) in [
+    ("Claude Code", "Personal", "Claude Code, Personal"),
+    ("Claude Code", "Northwind client", "Claude Code, Work"),
+  ] {
+    let chosen = account(chatting.screen.settings.as_ref().unwrap(), agent, chosen);
+    chatting.screen.change(Change::SearchWith(Some(chosen))).await;
+    chatting.say("search").await;
+    let question = chatting.screen.until_asked(chatting.chat).await;
+    let (_, needs, _) = chatting.approval(question);
+    assert!(
+      matches!(&needs[..], [Need::Search { with: Some(with), .. }] if with == does_it),
+      "{needs:?}"
+    );
+    chatting.screen.allow(chatting.chat, question).await;
+    let is_next = |screen: &Screen| {
+      let asked = screen.open[&chatting.chat].asked();
+      asked.first().is_some_and(|next| *next != question)
+    };
+    chatting.screen.until(is_next).await;
+    let page = chatting.open().asked()[0];
+    chatting.deny(page).await;
+    assert_eq!(chatting.end().await, Ended::Done);
+    let found = chatting.answer_of("web_search");
+    assert!(
+      !found.failed && found.text.contains(&format!("from {does_it} and")) && found.text.contains("csv"),
+      "{found:?}"
+    );
   }
 }
 
@@ -900,7 +934,7 @@ async fn practice_reads_its_own_web() {
   assert_eq!(chatting.say_and_allow("search").await.len(), 2);
   let found = chatting.answer_of("web_search");
   assert!(
-    !found.failed && found.text.contains("http://formats.example/csv"),
+    !found.failed && found.text.contains("http://formats.example/csv") && found.text.contains("from Claude Code, Work"),
     "{found:?}"
   );
   let page = chatting.answer_of("web_fetch");
