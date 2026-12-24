@@ -947,14 +947,12 @@ fn message_box_gives_way_in_a_low_window() {
   let many = (0..30).map(|_| scene::attached());
   has(&shown(&screen), &"One more line\n".repeat(30), many);
   shown(&screen).refused.set(Some(refusal(GONE).into()));
-  // They have no room beside a chat as narrow as this.
-  screen.desk.side.details().set(false);
   for (wide, high) in [(720, 480), (720, 560)] {
     screen.resize(wide, high);
     screen.settle();
     let (page, send) = (screen.bounds("page"), screen.bounds(SEND));
     assert!(send.y + send.height < page.y + page.height, "{send:?} in {page:?}");
-    assert!(screen.bounds("refused-close").y > page.y);
+    assert!(screen.is_there(CHANGES) && screen.bounds("refused-close").y > page.y);
     screen.picture(&format!("message-box-low-{high}"));
   }
 }

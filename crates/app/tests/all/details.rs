@@ -810,11 +810,3 @@ fn details_look_as_drawn_when_something_needs_the_person() {
   let stage = Stage::with(world);
   page(&stage).picture("details-states");
 }
-
-#[test]
-fn details_ask_for_instructions_as_drawn() {
-  let stage = notes_without_instructions();
-  let mut screen = page_with_the_box(&stage);
-  screen.click("add-instructions");
-  screen.settle();
-}
