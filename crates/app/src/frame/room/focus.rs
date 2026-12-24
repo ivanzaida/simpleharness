@@ -166,9 +166,12 @@ impl Focus {
   /// Without a runner nothing in it takes the focus. What is not laid over the page has no way in, and then lurq leaves the
   /// focus where it is.
   pub fn opens(&self, part: Part, press: &Press) {
-    *lock(&self.of(part).opened_by) = Some(press.into());
+    let own = self.of(part);
+    *lock(&own.opened_by) = Some(press.into());
+    // A part can have set it as it went from its place beside the page, where nobody takes it back.
+    own.had_the_focus.store(false, Ordering::Relaxed);
     if press.is_by_key && can_act(&self.desk) {
-      self.handle.focus(&self.of(part).way_in);
+      self.handle.focus(&own.way_in);
     }
   }
 
@@ -192,11 +195,9 @@ impl Focus {
     is_in
   }
 
-  /// For lurq the focus in a menu is not in the part where the menu was opened. Of a part that is not laid over the page
-  /// nobody asks it as that goes, and it would still count the next time.
+  /// For lurq the focus in a menu is not in the part where the menu was opened.
   pub fn is_in_a_menu_of(&self, part: Part) {
-    let own = self.of(part);
-    own.had_the_focus.store(own.place.is_attached(), Ordering::Relaxed);
+    self.of(part).had_the_focus.store(true, Ordering::Relaxed);
   }
 
   pub fn opened_by_key(&self, part: Part) -> Option<OpenedBy> {

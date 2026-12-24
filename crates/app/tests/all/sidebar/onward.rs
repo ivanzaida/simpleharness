@@ -258,3 +258,45 @@ fn sidebar_over_the_page_leads_nowhere_after_a_question_has_closed_it() {
     assert!(screen.in_view(&chat(OPEN)), "{first}");
   }
 }
+
+#[test]
+fn sidebar_over_the_page_leaves_the_focus_in_the_message_box_after_a_press_beside_it() {
+  const OPEN: ChatId = 1001;
+  type Goes = fn(&mut Screen);
+  let ways: [(&str, Goes); 2] = [
+    ("for the settings", |screen| screen.key("Ctrl+,")),
+    ("in a narrow window", |screen| screen.resize(720, 480)),
+  ];
+  for (how, goes) in ways {
+    let stage = Stage::with(of_one_project(3));
+    let mut screen = Screen::on(&stage);
+    screen.resize(720, 480);
+    screen.open(OPEN);
+    screen.settle();
+    goes_to(&mut screen, "title-bar-sidebar");
+    screen.key("Enter");
+    screen.settle();
+    screen.key("Esc");
+    screen.settle();
+    assert!(!screen.is_there("sidebar"), "{how}");
+
+    screen.resize(1536, 900);
+    screen.settle();
+    goes_to(&mut screen, &chat(1002));
+    goes(&mut screen);
+    screen.settle();
+    assert!(!screen.is_there("sidebar"), "{how}");
+
+    screen.open(OPEN);
+    screen.resize(720, 480);
+    screen.settle();
+    goes_to(&mut screen, "title-bar-sidebar");
+    screen.key("Enter");
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("sidebar-new-chat"), "{how}");
+    screen.click("message-text");
+    screen.settle();
+    assert!(!screen.is_there("sidebar"), "{how}");
+    assert_eq!(screen.focus().as_deref(), Some("message-text"), "{how}");
+  }
+}
