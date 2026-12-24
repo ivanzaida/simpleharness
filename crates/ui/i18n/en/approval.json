@@ -8,6 +8,10 @@
     "other": "{{count}} empty lines"
   },
   "left_out": "{{size}} left out, too large to be shown",
+  "line_ends": {
+    "one": "{{count}} line end",
+    "other": "{{count}} line ends"
+  },
   "lines_above": {
     "one": "{{count}} line above",
     "other": "{{count}} lines above"
