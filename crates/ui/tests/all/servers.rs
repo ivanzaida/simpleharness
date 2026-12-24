@@ -301,23 +301,123 @@ fn servers_say_what_is_pressed_without_opening() {
   assert_eq!(shown.screen.said("github", "a11y_expanded").as_deref(), Some("true"));
 }
 
+fn connects(server: &mut ServerRow) {
+  server.said = Some(Said::waits("Connecting"));
+  (server.helps, server.busy) = (None, None);
+  server.details.can_reconnect = true;
+}
+
+fn fails(server: &mut ServerRow) {
+  server.said = Some(Said::trouble("Can’t connect"));
+  (server.helps, server.busy) = (Some(Press::Reconnect), None);
+  server.details.can_reconnect = false;
+}
+
+fn waits_for_browser(server: &mut ServerRow) {
+  server.said = Some(Said::waits("Waiting for your browser"));
+  (server.helps, server.busy) = (Some(Press::Cancel), None);
+}
+
+fn is_signed_out(server: &mut ServerRow) {
+  server.said = Some(Said::trouble("Not signed in"));
+  (server.helps, server.busy) = (Some(Press::SignIn), None);
+  server.details.can_sign_out = false;
+}
+
+type Change = fn(&mut ServerRow);
+
+impl Shown {
+  #[track_caller]
+  fn tabs_to(&mut self, id: &str) {
+    for _ in 0..20 {
+      self.screen.key("Tab");
+      if self.screen.focus().as_deref() == Some(id) {
+        return;
+      }
+    }
+    panic!("Tab does not come to {id}");
+  }
+
+  #[track_caller]
+  fn leads(&mut self, steps: &[(Change, &str)]) {
+    for (at, (change, focus)) in steps.iter().enumerate() {
+      self.change(0, change);
+      assert_eq!(self.screen.focus().as_deref(), Some(*focus), "step {at}");
+    }
+  }
+
+  fn shows_the_focus(&self) -> bool {
+    let row = self.servers[0].get_untracked().row;
+    row.focus_visible_signal().get_untracked()
+  }
+}
+
 #[test]
-fn servers_keep_the_focus_while_they_are_signed_in() {
-  let mut shown = Shown::of(SETTINGS, [figma()]);
-  shown.screen.key("Tab");
-  shown.screen.key("Tab");
-  assert_eq!(shown.screen.focus().as_deref(), Some("sign-in-figma"));
-  shown.change(0, |server| server.busy = Some(Press::SignIn));
-  shown.change(0, |server| {
-    server.said = Some(Said::waits("Waiting for your browser"));
-    (server.helps, server.busy) = (Some(Press::Cancel), None);
-  });
-  assert_eq!(shown.screen.focus().as_deref(), Some("cancel-figma"));
-  shown.change(0, |server| {
-    server.said = Some(Said::quiet("9 tools"));
-    server.helps = None;
-  });
-  assert_eq!(shown.screen.focus().as_deref(), Some("switch-figma"));
+fn servers_keep_the_focus_where_a_second_enter_does_no_harm() {
+  let mut shown = Shown::of(SETTINGS, [postgres(), github()]);
+  shown.tabs_to("reconnect-postgres");
+  shown.leads(&[
+    (|server| server.busy = Some(Press::Reconnect), "reconnect-postgres"),
+    (connects, "postgres"),
+    (fails, "reconnect-postgres"),
+    (connects, "postgres"),
+  ]);
+  assert!(shown.shows_the_focus());
+  shown.leads(&[(is_signed_out, "postgres")]);
+
+  shown.tabs_to("sign-in-postgres");
+  shown.leads(&[
+    (waits_for_browser, "postgres"),
+    (is_signed_out, "sign-in-postgres"),
+    (waits_for_browser, "postgres"),
+  ]);
+  shown.tabs_to("cancel-postgres");
+  shown.leads(&[(is_signed_out, "sign-in-postgres"), (waits_for_browser, "postgres")]);
+  shown.tabs_to("cancel-postgres");
+  shown.leads(&[(connects, "postgres"), (fails, "postgres")]);
+}
+
+#[test]
+fn servers_keep_the_focus_on_what_is_pressed_below_the_row() {
+  let mut shown = Shown::of(SETTINGS, [github(), figma()]);
+  shown.screen.click("github");
+  shown.screen.settle();
+  shown.tabs_to("reconnect-github");
+  shown.leads(&[
+    (
+      |server| server.refused = Some("The runner has stopped.".to_owned()),
+      "reconnect-github",
+    ),
+    (|server| server.refused = None, "reconnect-github"),
+    (connects, "reconnect-github"),
+    (|server| server.details.tools = Arc::default(), "reconnect-github"),
+    (fails, "reconnect-github"),
+    (connects, "reconnect-github"),
+  ]);
+  shown.tabs_to("sign-out-github");
+  shown.leads(&[(is_signed_out, "github")]);
+}
+
+#[test]
+fn servers_leave_the_focus_on_a_row_that_was_opened_meanwhile() {
+  let mut shown = Shown::of(SETTINGS, [postgres()]);
+  shown.tabs_to("reconnect-postgres");
+  shown.leads(&[(connects, "postgres")]);
+  shown.screen.key("Enter");
+  shown.screen.settle();
+  assert!(
+    shown.screen.is_there("reconnect-postgres"),
+    "it stands below the row now"
+  );
+  assert_eq!(shown.screen.focus().as_deref(), Some("postgres"));
+}
+
+#[test]
+fn servers_keep_the_focus_of_the_pointer_without_showing_it() {
+  let mut shown = Shown::of(SETTINGS, [postgres()]);
+  shown.screen.click("reconnect-postgres");
+  shown.leads(&[(connects, "postgres")]);
+  assert!(!shown.shows_the_focus());
 }
 
 #[test]
