@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use lurq::components::Column;
 use lurq::node::dimension::Dimension;
+use serde_json::json;
 use simpleharness::desk::Desk;
 use simpleharness::place::{OpenPane, Pane, Place};
 use simpleharness::side::helpers::{HelperTask, HelperTaskProps, Helpers, HelpersProps};
@@ -14,7 +15,7 @@ use simpleharness_link::turn::{Ended, Failure, FailureKind, HelperNews};
 use simpleharness_ui::pane::{self, Heading, Pin};
 
 use crate::support::conversation::{Conversation, helper, who};
-use crate::support::scene::{self, CSV, FERRY_TIMES, Far, csv, csv_server_runs, deepseek_flash};
+use crate::support::scene::{self, CSV, FERRY_TIMES, Far, claude, csv, csv_server_runs, deepseek_flash};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
 
@@ -99,7 +100,7 @@ fn is_busy(screen: &mut Screen, id: &str) -> bool {
 
 fn hands_over(chat: &mut Conversation, number: u32, name: &str) {
   let call = format!("d{number}");
-  chat.calls(&call, "delegate", serde_json::json!({"name": name}));
+  chat.calls(&call, "delegate", json!({"name": name}));
   chat.helps(
     number,
     HelperNews::Begun {
@@ -551,33 +552,83 @@ fn helpers_and_what_they_do_have_room_with_names_of_any_length() {
 }
 
 #[test]
+fn helpers_show_the_task_the_steps_and_the_answer_of_the_chosen_one() {
+  let mut chat = csv(Far::Passed);
+  chat.said("Go on.");
+  chat.begins(&claude());
+  helps(&mut chat, 2, "review", None);
+  chat.as_helper(2, |chat| chat.text("The names are in order."));
+  chat.ends_at(scene::now());
+  let stage = stage_with(chat);
+  let mut screen = page(&stage, helpers(Some(1)));
+  let below = says(&screen, "side");
+  let at = |text: &str| below.find(text).unwrap_or_else(|| panic!("{text} is not in {below}"));
+  let order = [
+    "tests · DeepSeek, for Claude Code",
+    "Task from Claude Code Add tests for read_rows",
+    "Explored 2 files",
+    "Wrote csv_rows.rs",
+    "I added three tests in tests/csv_rows.rs",
+  ];
+  let places = order.map(at);
+  assert!(places.is_sorted(), "{places:?} in {below}");
+  assert!(!screen.shows("The names are in order."));
+  screen.click("helper-2");
+  screen.awaits("The names are in order.");
+  assert!(screen.shows("Do what review says.") && !screen.shows("I added three tests"));
+}
+
+#[test]
+fn helpers_scroll_their_list_and_what_is_below_by_themselves() {
+  let mut chat = with_helpers((1..=20).map(|number| (number, "tests", None)));
+  chat.as_helper(1, |chat| {
+    for number in 1..=60 {
+      chat.uses(
+        &format!("s{number}"),
+        "search",
+        json!({"pattern": "row"}),
+        "src/import/csv.rs",
+      );
+      chat.text(&format!("This is thought number {number}."));
+    }
+  });
+  let stage = stage_with(chat);
+  let mut screen = page(&stage, helpers(None));
+  screen.click("more-helper");
+  screen.until("the last is seen", |screen| screen.shows("This is thought number 60."));
+  let (side, edge) = (screen.bounds("side"), screen.bounds("lines-of-1").y);
+  assert!(edge < side.height * 0.6, "what is below has its room: {edge}");
+  assert!(screen.bounds("helper-1").y > 0.0 && screen.bounds("helper-20").y > edge);
+  screen.scroll("helper-1", 10_000.0);
+  screen.settle();
+  assert!(screen.bounds("helper-1").y < 0.0 && screen.bounds("helper-20").y < edge);
+  assert!(screen.shows("This is thought number 60."));
+  screen.scroll("lines-of-1", -100_000.0);
+  screen.settle();
+  assert!(screen.shows("Do what tests says.") && screen.bounds("helper-20").y < edge);
+}
+
+#[test]
 fn helpers_render_only_what_changed() {
   let mut chat = with_helpers([(1, "tests", None), (2, "review", None)]);
   chat.runs(task(3, SERVER, TaskState::Running));
   chat.prints(3, "Listening\n");
   let stage = stage_with(chat);
-  let mut screen = page(&stage, helpers(None));
   let renders = |screen: &mut Screen, does: &dyn Fn(&mut Conversation), shown: &str| {
     let renders = screen.renders(|screen| {
       stage.chat(CSV, does);
-      let known = screen.desk.known.shown().get_untracked();
-      screen.until("the news is there", |screen| {
-        screen.shows(shown)
-          || known
-            .helpers
-            .get_untracked()
-            .iter()
-            .any(|helper| helper.lines.len() > 2)
-      });
+      screen.awaits(shown);
     });
-    let own = ["Helpers", "Tasks", "ListView", "Line"];
-    own.map(|name| {
+    ["Helpers", "Tasks", "ListView", "Line"].map(|name| {
       let of = |full: &&str| full.split('<').next() == Some(name);
       renders.iter().find(|(full, _)| of(full)).map_or(0, |(_, times)| *times)
     })
   };
+  let mut screen = page(&stage, helpers(None));
   let writes = |chat: &mut Conversation| chat.as_helper(1, |chat| chat.text("I look at the parser."));
-  assert_eq!(renders(&mut screen, &writes, "the parser"), [0; 4]);
+  assert_eq!(renders(&mut screen, &writes, "I look at the parser."), [0; 4]);
+  let ends = |chat: &mut Conversation| chat.helps(2, HelperNews::Ended(Ended::Done));
+  assert_eq!(renders(&mut screen, &ends, "2 min 30 s"), [1, 0, 1, 1]);
 
   let mut screen = page(&stage, tasks(None));
   screen.awaits("Listening");
