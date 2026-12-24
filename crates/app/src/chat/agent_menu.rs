@@ -169,6 +169,7 @@ struct Offers {
   models: Arc<Models>,
   accounts: Handle,
   _after_choice: AfterChoice,
+  _asks: Effect,
 }
 
 impl Component for Offers {
@@ -188,15 +189,24 @@ impl Component for Offers {
       })
     };
     let models = Models::new(ctx, &desk, &handle, takes.clone());
+    let (page, accounts) = (page(&chat), Handle::new(ctx));
+    let asks = desk.known.asks_for_usage({
+      let (known, handle, accounts, page) = (desk.known.clone(), handle.clone(), accounts.clone(), page.clone());
+      move || match page.get() {
+        Page::Account(id) if handle.is_open() && accounts.is_open() => known.accounts_beside(&id),
+        _ => Vec::new(),
+      }
+    });
     Self {
-      page: page(&chat),
+      page,
       takes,
       text: Signal::new(String::new()),
       keys: MenuKeys::new(ElementRef::new()),
       has_all_of: Signal::new(None),
       models: Arc::new(models),
-      accounts: Handle::new(ctx),
+      accounts,
       _after_choice: after_choice,
+      _asks: asks,
       desk,
       chat,
       handle,
@@ -424,7 +434,7 @@ impl Offers {
       return menu;
     }
     let lines = agent.accounts.iter().map(|account| {
-      account_line(ctx, &self.desk, account)
+      account_line(ctx, &self.desk, account, None)
         .line
         .id(format!("show-account-{}", account.id))
         .checked(account.id == shown.id)
