@@ -1,3 +1,432 @@
-use crate::pages::Page;
+mod to_try;
 
-pub const PAGE: Page = Page::empty("details", "Details");
+use std::sync::Arc;
+
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::components::Column;
+use lurq::core::Signal;
+use lurq::node::Element;
+use simpleharness_link::changes::Lines;
+use simpleharness_ui::clock::Clock;
+use simpleharness_ui::details::{
+  Changes, Context, Environment, Held, Helpers, OnPress, Server, ServerState, Servers, Tasks,
+};
+use simpleharness_ui::pane::{Helper, Task};
+use simpleharness_ui::step::State;
+use simpleharness_ui::theme::Space;
+
+use self::to_try::ToTry;
+use crate::pages::Page;
+use crate::show::{Shown, all, component};
+
+pub const PAGE: Page = Page::of("details", "Details", draw);
+
+const CARD: f32 = 288.0;
+const COLUMN: f32 = CARD + Space::Md.px();
+
+const SECOND: u64 = 1000;
+const MINUTE: u64 = 60 * SECOND;
+
+const DEEP: &str = r"E:\code\harbours\timetables\importers\north\2026\winter\checked-by-hand\second-attempt\ferry-times-of-the-north-harbours";
+
+fn draw(ctx: &mut Ctx) -> Element {
+  let now = Clock::of(ctx).now();
+  all([
+    component("details::column").within(COLUMN, "All cards, to be tried", ToTry::shown()),
+    environments(),
+    changes(),
+    contexts(),
+    helpers(now),
+    tasks(now),
+    servers(),
+  ])
+}
+
+fn nothing() -> OnPress {
+  Arc::new(|_| {})
+}
+
+fn environments() -> Shown {
+  let plain = Environment {
+    folder: r"E:\code\ferry-times".into(),
+    trusted: 0,
+    branch: Some("main".into()),
+    instructions: Some(Arc::new([])),
+    on_press: nothing(),
+  };
+  let files = |names: &[&str]| Some(names.iter().map(|name| (*name).to_owned()).collect());
+  component("details::Environment")
+    .within(CARD, "Without instructions", plain.clone())
+    .within(
+      CARD,
+      "With trusted folders",
+      Environment {
+        trusted: 2,
+        instructions: files(&["AGENTS.md"]),
+        ..plain.clone()
+      },
+    )
+    .within(
+      CARD,
+      "Several files with instructions",
+      Environment {
+        trusted: 1,
+        branch: Some("arrival-times".into()),
+        instructions: files(&["CLAUDE.md", r"E:\code\AGENTS.md", r"E:\code\docs\how-we-write-tests.md"]),
+        ..plain.clone()
+      },
+    )
+    .within(
+      CARD,
+      "Names from right to left",
+      Environment {
+        folder: r"E:\code\לוחות-זמנים".into(),
+        branch: Some("זמני-הגעה".into()),
+        instructions: files(&["הנחיות.md", r"E:\code\AGENTS.md"]),
+        ..plain.clone()
+      },
+    )
+    .within(
+      CARD,
+      "No branch, and instructions not known yet",
+      Environment {
+        branch: None,
+        instructions: None,
+        ..plain.clone()
+      },
+    )
+    .within(
+      CARD,
+      "Long names",
+      Environment {
+        folder: DEEP.into(),
+        branch: Some("ada/import/arrival-times-of-every-operator-with-tests".into()),
+        instructions: files(&["AGENTS-for-everybody-who-works-on-the-importers.md"]),
+        ..plain
+      },
+    )
+}
+
+fn changes() -> Shown {
+  let of = |added, removed| Changes {
+    lines: Lines { added, removed },
+    on_press: nothing(),
+  };
+  component("details::Changes")
+    .within(CARD, "A few lines", of(23, 1))
+    .within(CARD, "Only added", of(57, 0))
+    .within(CARD, "Many", of(12_412, 9_096))
+}
+
+fn folds(is_open: bool, card: impl Fn(Signal<bool>) -> Element + Send + Sync + 'static) -> Element {
+  let card = Arc::new(card);
+  Element::component::<Folds>(FoldsProps { is_open, card })
+}
+
+#[derive(Clone)]
+struct FoldsProps {
+  is_open: bool,
+  card: Arc<dyn Fn(Signal<bool>) -> Element + Send + Sync>,
+}
+
+impl PartialEq for FoldsProps {
+  fn eq(&self, other: &Self) -> bool {
+    self.is_open == other.is_open && Arc::ptr_eq(&self.card, &other.card)
+  }
+}
+
+struct Folds {
+  is_open: Signal<bool>,
+}
+
+impl Component for Folds {
+  type Props = FoldsProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      is_open: Signal::new(ctx.props::<FoldsProps>().is_open),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let card = ctx.props::<FoldsProps>().card.clone();
+    card(self.is_open.clone())
+  }
+}
+
+fn contexts() -> Shown {
+  let held = |agent: &str, holds, fits| Held {
+    agent: agent.to_owned(),
+    holds,
+    fits,
+  };
+  let context = |is_open, holds, fits, agents: Vec<Held>| {
+    let agents: Arc<[Held]> = agents.into();
+    folds(is_open, move |is_open| {
+      Context {
+        chosen_agent_holds: holds,
+        chosen_agent_fits: fits,
+        agents: agents.clone(),
+        is_open,
+      }
+      .into()
+    })
+  };
+  let alone = |holds| {
+    let fits = 1_000_000;
+    context(false, holds, fits, vec![held("Claude Code", holds, Some(fits))])
+  };
+  let claude = held("Claude Code", 220_000, Some(1_000_000));
+  let codex = held("Codex", 93_000, Some(272_000));
+  let full = held("Codex", 251_000, Some(272_000));
+  let unknown = held("OpenRouter", 93_000, None);
+  component("details::Context")
+    .within(CARD, "Just started", alone(30_000))
+    .within(CARD, "More than half", alone(610_000))
+    .within(CARD, "Nearly full", alone(920_000))
+    .within(
+      CARD,
+      "Opened",
+      context(true, 93_000, 272_000, vec![claude.clone(), codex]),
+    )
+    .within(
+      CARD,
+      "Opened, one nearly full and one whose size is not known",
+      context(true, 220_000, 1_000_000, vec![claude, full, unknown]),
+    )
+}
+
+fn helper(number: u32, name: &str, agent: &str, state: State) -> Helper {
+  Helper {
+    number,
+    name: name.into(),
+    agent: agent.into(),
+    works_for: "Claude Code".into(),
+    state,
+    is_stopping: false,
+  }
+}
+
+fn done(after: u64) -> State {
+  State::Done { after: Some(after) }
+}
+
+fn five_helpers(now: u64) -> Vec<Helper> {
+  vec![
+    helper(
+      1,
+      "tests",
+      "DeepSeek",
+      State::Running {
+        since: now - 48 * SECOND,
+      },
+    ),
+    helper(2, "review", "Codex", done(2 * MINUTE + 5 * SECOND)),
+    helper(3, "changelog", "DeepSeek", done(22 * SECOND)),
+    helper(4, "docs", "OpenRouter", done(MINUTE + 40 * SECOND)),
+    helper(5, "error texts", "Claude Code", done(52 * SECOND)),
+  ]
+}
+
+fn helpers(now: u64) -> Shown {
+  let card = |helpers: Vec<Helper>, is_open| {
+    let (helpers, on_press): (Arc<[Helper]>, _) = (helpers.into(), nothing());
+    folds(is_open, move |is_open| {
+      Helpers {
+        helpers: helpers.clone(),
+        is_open,
+        on_press: on_press.clone(),
+      }
+      .into()
+    })
+  };
+  let hundred = |number: u32| {
+    let agents = ["DeepSeek", "Codex", "Claude Code"];
+    let agent = agents[number as usize % agents.len()];
+    let state = match number {
+      1..=2 => State::Running {
+        since: now - u64::from(number) * 71 * SECOND,
+      },
+      3 => State::Failed { after: None },
+      _ => done(u64::from(number) * 7 * SECOND),
+    };
+    helper(number, &format!("route {number}"), agent, state)
+  };
+  component("details::Helpers")
+    .within(CARD, "One works", card(five_helpers(now)[..1].to_vec(), false))
+    .within(
+      CARD,
+      "Over in every way",
+      card(
+        vec![
+          helper(1, "tests", "DeepSeek", State::Failed { after: None }),
+          helper(2, "review", "Codex", State::Stopped { after: None }),
+          helper(3, "docs", "OpenRouter", done(MINUTE + 14 * SECOND)),
+        ],
+        false,
+      ),
+    )
+    .within(CARD, "Many", card(five_helpers(now), false))
+    .within(CARD, "Many, opened", card(five_helpers(now), true))
+    .within(CARD, "A hundred", card((1..=100).map(hundred).collect(), false))
+    .within(
+      CARD,
+      "Long names",
+      card(
+        vec![
+          helper(
+            1,
+            "check that every importer keeps the last row",
+            "DeepSeek",
+            State::Running {
+              since: now - 9 * MINUTE,
+            },
+          ),
+          helper(2, "בדיקות לשורה האחרונה", "Codex", done(22 * SECOND)),
+        ],
+        false,
+      ),
+    )
+}
+
+fn task(id: u32, command: &str, state: State) -> Task {
+  Task {
+    id,
+    command: command.into(),
+    agent: "Codex".into(),
+    state,
+    has_left_programs: false,
+    is_stopping: false,
+  }
+}
+
+fn four_tasks(now: u64) -> Vec<Task> {
+  let since = |minutes: u64| State::Running {
+    since: now - minutes * MINUTE,
+  };
+  vec![
+    task(1, "cargo test --workspace -- --include-ignored", since(3)),
+    task(2, "cargo watch -x test", since(12)),
+    task(3, "cargo build --release", done(MINUTE + 8 * SECOND)),
+    task(4, "python scripts/fetch_timetables.py --year 2026", done(41 * SECOND)),
+  ]
+}
+
+fn tasks(now: u64) -> Shown {
+  let card = |tasks: Vec<Task>, is_open| {
+    let (tasks, on_press): (Arc<[Task]>, _) = (tasks.into(), nothing());
+    folds(is_open, move |is_open| {
+      Tasks {
+        tasks: tasks.clone(),
+        is_open,
+        on_press: on_press.clone(),
+      }
+      .into()
+    })
+  };
+  let serve = |state| task(1, "cargo run -- serve", state);
+  let has_left = Task {
+    has_left_programs: true,
+    ..task(2, "npm run dev &", State::Running { since: now })
+  };
+  component("details::Tasks")
+    .within(
+      CARD,
+      "One runs",
+      card(
+        vec![serve(State::Running {
+          since: now - 3 * MINUTE,
+        })],
+        false,
+      ),
+    )
+    .within(
+      CARD,
+      "Failed, and over with programs that still run",
+      card(vec![serve(State::Failed { after: None }), has_left], false),
+    )
+    .within(CARD, "Many", card(four_tasks(now), false))
+    .within(CARD, "Many, opened", card(four_tasks(now), true))
+}
+
+fn server(name: &str, state: ServerState) -> Server {
+  Server {
+    name: name.into(),
+    state,
+  }
+}
+
+fn servers() -> Shown {
+  use ServerState::{Connects, Failed, NeedsSignIn, WaitsForBrowser, Works};
+  let card = |servers: Vec<Server>, is_open| {
+    let (servers, on_press): (Arc<[Server]>, _) = (servers.into(), nothing());
+    folds(is_open, move |is_open| {
+      Servers {
+        servers: servers.clone(),
+        is_open,
+        on_press: on_press.clone(),
+      }
+      .into()
+    })
+  };
+  let seven = || {
+    let works = ["GitHub", "Postgres", "Sentry", "Linear", "Notion", "Slack"];
+    let works = works.map(|name| server(name, Works));
+    [server("Figma", NeedsSignIn { why: None })]
+      .into_iter()
+      .chain(works)
+      .collect()
+  };
+  component("details::Servers")
+    .within(
+      CARD,
+      "Two need you",
+      card(
+        vec![
+          server("Figma", NeedsSignIn { why: None }),
+          server("Postgres", Failed { why: None }),
+          server("GitHub", Works),
+        ],
+        false,
+      ),
+    )
+    .within(
+      CARD,
+      "While one is helped",
+      card(
+        vec![server("Figma", WaitsForBrowser), server("Postgres", Connects)],
+        false,
+      ),
+    )
+    .within(
+      CARD,
+      "It did not help",
+      card(
+        vec![
+          server(
+            "Figma",
+            NeedsSignIn {
+              why: Some("The sign-in was not finished within five minutes.".into()),
+            },
+          ),
+          server(
+            "Postgres",
+            Failed {
+              why: Some(
+                "`npx` could not be started: the network is not reachable, and the package is not on this computer."
+                  .into(),
+              ),
+            },
+          ),
+        ],
+        false,
+      ),
+    )
+    .within(CARD, "Many", card(seven(), false))
+    .within(CARD, "Many, opened", card(seven(), true))
+}
+
+fn high(height: f32, shows: impl Into<Element>) -> Column {
+  Column::new().height(height).child(shows)
+}

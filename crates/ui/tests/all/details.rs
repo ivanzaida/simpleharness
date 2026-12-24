@@ -1,1 +1,584 @@
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
+use lurq::app::events::MouseButton;
+use lurq::components::Column;
+use lurq::core::Signal;
+use lurq::node::Element;
+use simpleharness_link::changes::Lines;
+use simpleharness_ui::details::{
+  Changes, Context, Environment, Held, Helpers, OnPress, Press, Server, ServerState, Servers, Tasks, column,
+};
+use simpleharness_ui::pane::{Helper, Task};
+use simpleharness_ui::screen::now;
+use simpleharness_ui::step::State;
+
+use crate::support::Screen;
+
+const REST: Duration = Duration::from_millis(600);
+const MINUTE: u64 = 60_000;
+const WIDE: u32 = 300;
+
+#[derive(Clone)]
+struct Pressed {
+  all: Arc<Mutex<Vec<Press>>>,
+  on_press: OnPress,
+}
+
+impl Pressed {
+  fn new() -> Self {
+    let all = Arc::new(Mutex::new(Vec::new()));
+    let adds = all.clone();
+    Self {
+      all,
+      on_press: Arc::new(move |press| adds.lock().unwrap().push(press)),
+    }
+  }
+
+  fn take(&self) -> Vec<Press> {
+    std::mem::take(&mut self.all.lock().unwrap())
+  }
+}
+
+fn environment(pressed: &Pressed) -> Environment {
+  Environment {
+    folder: r"E:\code\ferry-times".into(),
+    trusted: 2,
+    branch: Some("main".into()),
+    instructions: Some(Arc::new(["AGENTS.md".to_owned()])),
+    on_press: pressed.on_press.clone(),
+  }
+}
+
+fn context(is_open: &Signal<bool>) -> Context {
+  let held = |agent: &str, holds, fits| Held {
+    agent: agent.to_owned(),
+    holds,
+    fits,
+  };
+  Context {
+    chosen_agent_holds: 93_000,
+    chosen_agent_fits: 272_000,
+    agents: Arc::new([
+      held("Claude Code", 220_000, Some(1_000_000)),
+      held("Codex", 93_000, Some(272_000)),
+      held("OpenRouter", 93_000, None),
+    ]),
+    is_open: is_open.clone(),
+  }
+}
+
+fn helper(number: u32, name: &str, state: State) -> Helper {
+  Helper {
+    number,
+    name: name.into(),
+    agent: "DeepSeek".into(),
+    works_for: "Claude Code".into(),
+    state,
+    is_stopping: false,
+  }
+}
+
+fn helpers(pressed: &Pressed, helpers: Vec<Helper>, is_open: &Signal<bool>) -> Helpers {
+  Helpers {
+    helpers: helpers.into(),
+    is_open: is_open.clone(),
+    on_press: pressed.on_press.clone(),
+  }
+}
+
+fn task(id: u32, command: &str, state: State) -> Task {
+  Task {
+    id,
+    command: command.into(),
+    agent: "Codex".into(),
+    state,
+    has_left_programs: false,
+    is_stopping: false,
+  }
+}
+
+fn tasks(pressed: &Pressed, tasks: Vec<Task>) -> Tasks {
+  Tasks {
+    tasks: tasks.into(),
+    is_open: Signal::new(false),
+    on_press: pressed.on_press.clone(),
+  }
+}
+
+fn servers(pressed: &Pressed, servers: &[(&str, ServerState)]) -> Servers {
+  let servers = servers.iter().map(|(name, state)| Server {
+    name: (*name).into(),
+    state: state.clone(),
+  });
+  Servers {
+    servers: servers.collect(),
+    is_open: Signal::new(false),
+    on_press: pressed.on_press.clone(),
+  }
+}
+
+fn alone<C: Into<Element> + Clone + Send + Sync + 'static>(card: C) -> Screen {
+  Screen::of((WIDE, 600), move |_| {
+    Column::new().width(288.0).id("card").child(card.clone()).into()
+  })
+}
+
+/// Without the symbols, which are letters of a font of their own.
+fn says(screen: &Screen, id: &str) -> String {
+  let is_symbol = |char| ('\u{e000}'..='\u{f8ff}').contains(&char);
+  let text = screen.text(id).replace(is_symbol, "");
+  text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn done(after: u64) -> State {
+  State::Done { after: Some(after) }
+}
+
+#[track_caller]
+fn rendered(renders: &BTreeMap<&'static str, usize>, expected: &[(&str, usize)]) {
+  let renders: Vec<_> = renders.iter().map(|(name, times)| (*name, *times)).collect();
+  assert_eq!(renders, expected);
+}
+
+#[test]
+fn details_say_what_was_pressed() {
+  let pressed = Pressed::new();
+  let cards = pressed.clone();
+  let is_open = Signal::new(false);
+  let mut screen = Screen::of((WIDE, 700), move |_| {
+    let cards = &cards;
+    column([
+      Element::from(environment(cards)),
+      Changes {
+        lines: Lines { added: 23, removed: 1 },
+        on_press: cards.on_press.clone(),
+      }
+      .into(),
+      context(&is_open).into(),
+      helpers(cards, vec![helper(12, "tests", done(74_000))], &is_open).into(),
+      tasks(cards, vec![task(3, "cargo run -- serve", done(1000))]).into(),
+      servers(cards, &[("Figma", ServerState::NeedsSignIn { why: None })]).into(),
+    ])
+  });
+  for (id, press) in [
+    ("project-folder", Press::Project),
+    ("trusted-folders", Press::Project),
+    ("instructions", Press::Instructions),
+    ("changes", Press::Changes),
+    ("helpers", Press::Helpers),
+    ("helper-12", Press::Helper(12)),
+    ("tasks", Press::Tasks),
+    ("task-3", Press::Task(3)),
+    ("servers", Press::Servers),
+    ("server-Figma", Press::Servers),
+    ("sign-in-Figma", Press::SignIn("Figma".into())),
+  ] {
+    screen.click(id);
+    assert_eq!(pressed.take(), [press], "{id}");
+  }
+  assert_eq!(screen.said("branch", "a11y_role").as_deref(), Some("listitem"));
+  screen.click("branch");
+  assert_eq!(pressed.take(), []);
+}
+
+#[test]
+fn details_are_used_with_the_keyboard() {
+  let pressed = Pressed::new();
+  let cards = pressed.clone();
+  let mut screen = Screen::of((WIDE, 600), move |_| {
+    let cards = &cards;
+    column([
+      Element::from(environment(cards)),
+      context(&Signal::new(false)).into(),
+      servers(
+        cards,
+        &[
+          ("Figma", ServerState::NeedsSignIn { why: None }),
+          ("GitHub", ServerState::Works),
+        ],
+      )
+      .into(),
+    ])
+  });
+  let mut way = Vec::new();
+  for _ in 0..8 {
+    screen.key("Tab");
+    way.extend(screen.focus());
+  }
+  assert_eq!(
+    way,
+    [
+      "project-folder",
+      "trusted-folders",
+      "instructions",
+      "context",
+      "servers",
+      "server-Figma",
+      "sign-in-Figma",
+      "server-GitHub",
+    ]
+  );
+  screen.key("Shift+Tab");
+  screen.key("Enter");
+  screen.key("Space");
+  let sign_in = Press::SignIn("Figma".into());
+  assert_eq!(pressed.take(), [sign_in.clone(), sign_in]);
+  screen.key("Shift+Tab");
+  screen.key("Enter");
+  assert_eq!(pressed.take(), [Press::Servers]);
+}
+
+#[test]
+fn details_name_the_instructions_or_offer_to_add_them() {
+  let pressed = Pressed::new();
+  let with = |instructions: Option<&[&str]>| Environment {
+    instructions: instructions.map(|names| names.iter().map(|name| (*name).to_owned()).collect()),
+    ..environment(&pressed)
+  };
+  let unknown = alone(with(None));
+  assert_eq!(says(&unknown, "instructions"), "Instructions");
+  assert!(!unknown.is_there("add-instructions"));
+
+  let mut none = alone(with(Some(&[])));
+  assert_eq!(says(&none, "instructions"), "Instructions Add");
+  none.click("instructions");
+  assert_eq!(pressed.take(), []);
+  none.click("add-instructions");
+  assert_eq!(pressed.take(), [Press::AddInstructions]);
+
+  let one = alone(with(Some(&["CLAUDE.md"])));
+  assert_eq!(says(&one, "instructions"), "Instructions · CLAUDE.md");
+
+  let mut several = alone(with(Some(&["AGENTS.md", r"E:\code\AGENTS.md", r"E:\code\style.md"])));
+  assert_eq!(says(&several, "instructions"), "Instructions · AGENTS.md, 2 more");
+  let all = "AGENTS.md\nE:\\code\\AGENTS.md\nE:\\code\\style.md";
+  assert!(!several.shows(all));
+  several.hover("instructions");
+  several.wait(REST);
+  several.wait(REST);
+  assert!(several.shows(all));
+  several.picture("details-all-instructions");
+  several.leave();
+  several.wait(REST);
+  // It fades out, and nothing but what the pointer comes to asks for a frame here.
+  several.hover("project-folder");
+  assert!(!several.shows(all));
+  while several.focus().as_deref() != Some("instructions") {
+    several.key("Tab");
+  }
+  several.wait(REST);
+  assert!(several.shows(all));
+
+  let hebrew = alone(with(Some(&["הנחיות.md", "AGENTS.md"])));
+  assert_eq!(
+    says(&hebrew, "instructions"),
+    "Instructions · \u{200e}הנחיות.md, 1 more"
+  );
+}
+
+#[test]
+fn details_show_all_of_a_long_command() {
+  let command = format!("cargo test{} --test arrivals", " --test csv_rows".repeat(240));
+  let card = tasks(&Pressed::new(), vec![task(1, &command, done(1000))]);
+  let mut screen = alone(card);
+  assert_eq!(says(&screen, "task-1"), "cargo test --test csv_… 1 s");
+  screen.hover("task-1");
+  screen.wait(REST);
+  screen.wait(REST);
+  assert!(screen.shows(&command));
+  screen.picture("details-long-command");
+}
+
+#[test]
+fn details_leave_out_what_is_not_there() {
+  let pressed = Pressed::new();
+  let screen = alone(Environment {
+    trusted: 0,
+    branch: None,
+    ..environment(&pressed)
+  });
+  assert_eq!(
+    says(&screen, "card"),
+    r"Environment ferry-times · E:\code Instructions · AGENTS.md"
+  );
+  let one = alone(Environment {
+    trusted: 1,
+    ..environment(&pressed)
+  });
+  assert_eq!(says(&one, "trusted-folders"), "1 trusted folder");
+  let drive = alone(Environment {
+    folder: r"E:\".into(),
+    ..environment(&pressed)
+  });
+  assert_eq!(says(&drive, "project-folder"), "E:");
+}
+
+#[test]
+fn details_open_the_numbers_of_each_agent() {
+  let is_open = Signal::new(false);
+  let mut screen = alone(context(&is_open));
+  assert_eq!(says(&screen, "card"), "Context 34%");
+  assert_eq!(screen.said("context", "a11y_expanded").as_deref(), Some("false"));
+  assert_eq!(screen.label("context"), "Context, 34% full");
+
+  let heading = screen.bounds("context");
+  let bar = heading.x + heading.width - 12.0;
+  screen.click_at(bar, heading.y + heading.height / 2.0, MouseButton::Left, 1);
+  assert_eq!(screen.said("context", "a11y_expanded").as_deref(), Some("true"));
+  assert_eq!(says(&screen, "context-Claude Code"), "Claude Code 220k of 1M · 22%");
+  assert_eq!(says(&screen, "context-Codex"), "Codex 93k of 272k · 34%");
+  assert_eq!(says(&screen, "context-OpenRouter"), "OpenRouter 93k");
+
+  screen.key("Enter");
+  assert!(!is_open.get_untracked());
+  assert_eq!(says(&screen, "card"), "Context 34%");
+  screen.key("Space");
+  assert!(is_open.get_untracked());
+}
+
+#[test]
+fn details_show_three_of_a_hundred_and_then_all() {
+  let (pressed, is_open) = (Pressed::new(), Signal::new(false));
+  let hundred = (1..=100).map(|number| helper(number, &format!("route {number}"), done(1000)));
+  let card = helpers(&pressed, hundred.collect(), &is_open);
+  let mut screen = Screen::of((WIDE, 600), move |_| column([card.clone()]));
+  let rows = |screen: &Screen| screen.ids("helper-").len();
+  assert_eq!(rows(&screen), 3);
+  assert_eq!(says(&screen, "more-helpers"), "Show more · 97");
+  screen.click("more-helpers");
+  assert_eq!(rows(&screen), 100);
+  assert!(!screen.in_view("helper-100"));
+  screen.key("Shift+Tab");
+  assert_eq!(screen.focus().as_deref(), Some("helper-100"));
+  assert!(screen.in_view("helper-100"));
+  screen.key("Tab");
+  assert_eq!(says(&screen, "more-helpers"), "Show less");
+  screen.key("Enter");
+  assert_eq!(rows(&screen), 3);
+  assert_eq!(screen.focus().as_deref(), Some("more-helpers"));
+}
+
+#[test]
+fn details_say_how_long_and_how_it_ended() {
+  let (pressed, begun) = (Pressed::new(), now());
+  let states = vec![
+    helper(1, "tests", State::Failed { after: Some(3000) }),
+    helper(2, "review", State::Stopped { after: Some(3000) }),
+    helper(3, "docs", done(125_000)),
+  ];
+  let mut screen = {
+    let pressed = pressed.clone();
+    Screen::of((WIDE, 600), move |_| {
+      let has_left = Task {
+        has_left_programs: true,
+        ..task(3, "npm run dev &", State::Running { since: begun })
+      };
+      let runs = |id, command: &str, before| task(id, command, State::Running { since: begun - before });
+      let commands = vec![
+        runs(1, "cargo run -- serve", 3 * MINUTE + 40_000),
+        runs(2, "cargo test", 58_000),
+        has_left,
+      ];
+      Column::new()
+        .child(helpers(&pressed, states.clone(), &Signal::new(false)))
+        .child(tasks(&pressed, commands))
+        .into()
+    })
+  };
+  assert_eq!(says(&screen, "helper-1"), "tests · DeepSeek Failed");
+  assert_eq!(says(&screen, "helper-2"), "review · DeepSeek Stopped");
+  assert_eq!(says(&screen, "helper-3"), "docs · DeepSeek 2 min 5 s");
+  assert_eq!(says(&screen, "task-1"), "cargo run -- serve 3 min");
+  assert_eq!(says(&screen, "task-2"), "cargo test 58 s");
+  assert_eq!(says(&screen, "task-3"), "npm run dev & Programs still run");
+  screen.wait(Duration::from_secs(1));
+  assert_eq!(says(&screen, "task-2"), "cargo test 59 s");
+  screen.wait(Duration::from_secs(1));
+  assert_eq!(says(&screen, "task-2"), "cargo test 1 min");
+  let renders = screen.renders(|screen| screen.wait(Duration::from_secs(15)));
+  rendered(&renders, &[]);
+  let renders = screen.renders(|screen| screen.wait(Duration::from_secs(4)));
+  assert_eq!(says(&screen, "task-1"), "cargo run -- serve 4 min");
+  assert_eq!(renders.len(), 1, "only the row: {renders:?}");
+}
+
+#[test]
+fn details_help_a_server() {
+  let pressed = Pressed::new();
+  let why = "`npx` could not be started: the network is not reachable.";
+  let card = servers(
+    &pressed,
+    &[
+      ("Figma", ServerState::NeedsSignIn { why: None }),
+      ("Linear", ServerState::WaitsForBrowser),
+      ("Postgres", ServerState::Failed { why: Some(why.into()) }),
+      ("GitHub", ServerState::Works),
+    ],
+  );
+  let mut screen = alone(card);
+  assert_eq!(says(&screen, "server-Figma"), "F Figma Sign in");
+  assert_eq!(says(&screen, "server-Linear"), "L Linear Cancel");
+  assert_eq!(says(&screen, "server-Linear-says"), "Waiting for your browser");
+  assert_eq!(says(&screen, "server-Postgres"), "P Postgres Reconnect");
+  assert_eq!(
+    says(&screen, "server-Postgres-says"),
+    "npx could not be started: the network is not reachable."
+  );
+  assert!(!screen.is_there("server-Figma-says"));
+  assert_eq!(says(&screen, "more-servers"), "Show more · 1");
+  for (id, press) in [
+    ("cancel-Linear", Press::Cancel("Linear".into())),
+    ("reconnect-Postgres", Press::Reconnect("Postgres".into())),
+  ] {
+    screen.click(id);
+    assert_eq!(pressed.take(), [press], "{id}");
+  }
+  let (row, help) = (screen.bounds("server-Figma"), screen.bounds("sign-in-Figma"));
+  assert_eq!(
+    row.x + row.width - 8.0,
+    help.x + help.width,
+    "it ends where a note does"
+  );
+  assert_eq!(help.height, row.height, "one can hit it");
+}
+
+#[test]
+fn details_render_only_the_card_that_changed() {
+  let pressed = Pressed::new();
+  let (added, is_open) = (Signal::new(1), Signal::new(false));
+  let mut screen = {
+    let (added, is_open, pressed) = (added.clone(), is_open.clone(), pressed.clone());
+    let begun = now();
+    Screen::of((WIDE, 600), move |_| {
+      let pressed = &pressed;
+      let runs = State::Running { since: begun };
+      column([
+        Element::from(environment(pressed)),
+        Changes {
+          lines: Lines {
+            added: added.get(),
+            removed: 1,
+          },
+          on_press: pressed.on_press.clone(),
+        }
+        .into(),
+        context(&is_open).into(),
+        helpers(
+          pressed,
+          vec![helper(1, "tests", runs), helper(2, "docs", done(1))],
+          &is_open,
+        )
+        .into(),
+        Servers {
+          is_open: is_open.clone(),
+          ..servers(pressed, &[("GitHub", ServerState::Works)])
+        }
+        .into(),
+      ])
+    })
+  };
+  let renders = screen.renders(|_| added.set(2));
+  let cards = renders.keys().filter(|name| name.contains("Card"));
+  assert_eq!(cards.collect::<Vec<_>>(), [&"ChangesCard"], "{renders:?}");
+  let renders = screen.renders(|screen| screen.wait(Duration::from_secs(1)));
+  assert!(!renders.keys().any(|name| name.contains("Card")), "{renders:?}");
+  assert_eq!(renders.values().sum::<usize>(), 1, "one row counts: {renders:?}");
+}
+
+#[test]
+fn details_keep_their_measures_with_names_of_any_length() {
+  let pressed = Pressed::new();
+  let folder = format!(r"E:\code\{}\{}", "harbours".repeat(15), "ferry-times-".repeat(11));
+  assert!(folder.len() > 250);
+  let command = format!("cargo test{}", " --test csv_rows\n".repeat(250));
+  assert!(command.len() > 4000);
+  let since = now() - 75_000;
+  let hebrew = "בדיקות לשורה האחרונה של כל קובץ ולכל המסלולים בנמל";
+  let mut screen = {
+    let pressed = pressed.clone();
+    Screen::of((WIDE, 900), move |_| {
+      let pressed = &pressed;
+      column([
+        Element::from(Environment {
+          folder: folder.as_str().into(),
+          branch: Some("ada/".repeat(60).into()),
+          instructions: Some(Arc::new(["AGENTS".repeat(40)])),
+          ..environment(pressed)
+        }),
+        helpers(
+          pressed,
+          vec![
+            helper(1, &"route ".repeat(40), State::Running { since }),
+            helper(2, hebrew, done(1000)),
+          ],
+          &Signal::new(false),
+        )
+        .into(),
+        tasks(pressed, vec![task(1, &command, State::Running { since })]).into(),
+        servers(
+          pressed,
+          &[
+            (&*"figma".repeat(30), ServerState::NeedsSignIn { why: None }),
+            (hebrew, ServerState::WaitsForBrowser),
+          ],
+        )
+        .into(),
+      ])
+      .id("details")
+    })
+  };
+  let out = screen.sticks_out_of("details");
+  assert!(out.is_empty(), "{out:#?}");
+  let ids = [
+    "project-folder",
+    "branch",
+    "instructions",
+    "helper-1",
+    "helper-2",
+    "task-1",
+  ];
+  for id in ids {
+    assert_eq!(screen.bounds(id).height, 28.0, "{id}");
+  }
+  let sign_in = format!("sign-in-{}", "figma".repeat(30));
+  assert_eq!(says(&screen, &sign_in), "Sign in");
+  let (row, help) = (screen.bounds("project-folder"), screen.bounds(&sign_in));
+  assert_eq!(help.x + help.width, row.x + row.width - 8.0);
+  assert!(says(&screen, "task-1").ends_with("1 min"));
+  screen.picture("details-long-names");
+  screen.hover("branch");
+  screen.wait(REST);
+  screen.picture("details-long-names-whole");
+}
+
+#[test]
+fn details_write_out_what_hides() {
+  let pressed = Pressed::new();
+  let hides = "ferry\u{202e}exe.times";
+  let written = "ferry\\u{202E}exe.times";
+  let mut screen = {
+    let pressed = pressed.clone();
+    Screen::of((WIDE, 900), move |_| {
+      let pressed = &pressed;
+      let state = ServerState::Failed {
+        why: Some(hides.into()),
+      };
+      column([
+        Element::from(Environment {
+          folder: format!("E:\\{hides}\\{hides}").into(),
+          branch: Some(hides.into()),
+          instructions: Some(Arc::new([hides.to_owned()])),
+          ..environment(pressed)
+        }),
+        helpers(pressed, vec![helper(1, hides, done(1))], &Signal::new(false)).into(),
+        tasks(pressed, vec![task(1, hides, done(1))]).into(),
+        servers(pressed, &[(hides, state)]).into(),
+      ])
+    })
+  };
+  let texts = screen.texts();
+  assert!(!texts.contains('\u{202e}'), "{texts}");
+  assert_eq!(texts.matches(written).count(), 8, "{texts}");
+}
