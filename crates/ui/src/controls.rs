@@ -173,6 +173,10 @@ impl Scroll {
     Self(self.0.scrollbar(bar))
   }
 
+  pub fn focusable(self, focusable: bool) -> Self {
+    Self(self.0.focusable(focusable))
+  }
+
   pub fn label(self, label: &str) -> Self {
     let area = self.0.tab_index(0).focus_visible(|style| style.outline(focus()));
     Self(area.describe("a11y_role", "region").describe("a11y_name", label))
