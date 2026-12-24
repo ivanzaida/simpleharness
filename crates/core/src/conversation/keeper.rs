@@ -5,12 +5,13 @@ use std::sync::Arc;
 use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
 use futures_util::stream::FuturesUnordered;
-use simpleharness_link::chat::{self as shown, Picture, What};
+use simpleharness_link::chat::{self as shown, Message, Picture, What};
 use simpleharness_link::told;
 use simpleharness_link::turn::{Helped, HelperNews};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
+use super::back::Forgotten;
 use super::changes::{self, COUNTING};
 use super::database::{self, Session};
 use super::history::{self, History};
@@ -26,6 +27,17 @@ pub(super) struct Begin {
   pub begun: u64,
   pub by: Answerer,
   pub stop: CancellationToken,
+}
+
+pub(super) enum Order {
+  Begin(Begin),
+  GoBack(GoBack),
+}
+
+pub(super) struct GoBack {
+  pub before: u64,
+  pub forget: Box<dyn FnOnce(&Forgotten) + Send>,
+  pub done: oneshot::Sender<Result<Message, ChatError>>,
 }
 
 impl Begin {
@@ -78,7 +90,7 @@ impl Begin {
 
 pub(super) struct Keeper {
   shared: Arc<Shared>,
-  turns: mpsc::UnboundedReceiver<Begin>,
+  orders: mpsc::UnboundedReceiver<Order>,
   helped: mpsc::Receiver<Helped>,
   next_news: Option<Helped>,
   questions: mpsc::Receiver<Question>,
@@ -125,14 +137,14 @@ impl Drop for Keeper {
 impl Keeper {
   pub fn new(
     shared: Arc<Shared>,
-    turns: mpsc::UnboundedReceiver<Begin>,
+    orders: mpsc::UnboundedReceiver<Order>,
     helped: mpsc::Receiver<Helped>,
     questions: mpsc::Receiver<Question>,
     changes: mpsc::Receiver<News>,
   ) -> Self {
     Self {
       shared,
-      turns,
+      orders,
       helped,
       next_news: None,
       questions,
@@ -163,7 +175,10 @@ impl Keeper {
           self.tell_change(news).await;
         }
         Some(()) = self.waiting.next(), if !self.waiting.is_empty() => {}
-        Some(turn) = self.turns.recv() => self.begin(turn, false).await,
+        Some(order) = self.orders.recv() => match order {
+          Order::Begin(turn) => self.begin(turn, false).await,
+          Order::GoBack(back) => self.go_back(back).await,
+        }
       }
     }
   }
@@ -236,6 +251,16 @@ impl Keeper {
     }
     // Whether it can be saved is for the turn to find out. The files are changed, and the agent has to know.
     let _ = written_down.send(());
+  }
+
+  /// Nothing else is heard until it is done, also when nobody waits for it any more.
+  async fn go_back(&mut self, GoBack { before, forget, done }: GoBack) {
+    self.catch_up().await;
+    let went_back = self.shared.go_back(before).await.map(|went_back| {
+      forget(&went_back.helpers);
+      went_back.message
+    });
+    let _ = done.send(went_back);
   }
 
   async fn begin(&mut self, given: Begin, anew: bool) {

@@ -381,6 +381,11 @@ impl Conversation {
     self.listed.now = self.open.now();
   }
 
+  pub fn goes_back(&mut self, before: u64) {
+    self.base = self.base.max(self.last());
+    self.forget_after(before - 1);
+  }
+
   pub(super) fn breaks_off(&mut self, base: u64, now: u64) {
     self.base = base;
     self.at = now;

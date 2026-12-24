@@ -10,7 +10,7 @@ use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Outcome, Reply, W
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::Helped;
-use tokio::sync::{mpsc, watch as latest};
+use tokio::sync::{mpsc, oneshot, watch as latest};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
@@ -22,19 +22,23 @@ use crate::tools::change::Changes;
 use crate::tools::{Image, Toolbox};
 use changes::notes::{self, SETTLING};
 use database::Found;
-use keeper::{Begin, Keeper};
+use keeper::{Begin, GoBack, Keeper, Order};
 use list::{List, to_its_end};
 use shared::{New, Running, Shared, since_1970};
 
+mod back;
 mod changes;
 mod database;
 mod history;
 mod keeper;
+mod kind;
 mod list;
 mod pieces;
 mod shared;
 mod watch;
 
+pub use back::Forgotten;
+pub(crate) use back::{forget, session};
 pub(crate) use database::TABLES;
 pub(crate) use database::beginning;
 pub(crate) use history::CutOff;
@@ -60,6 +64,8 @@ pub enum ChatError {
   #[error("{}", self.told())]
   WrongAnswer,
   #[error("{}", self.told())]
+  MessageGone,
+  #[error("{}", self.told())]
   NotSaved(Told),
   #[error(transparent)]
   Store(#[from] StoreError),
@@ -74,6 +80,7 @@ impl ChatError {
       Self::NothingSaid => told!("chat.nothing_said"),
       Self::Answered => told!("chat.answered"),
       Self::WrongAnswer => told!("chat.wrong_answer"),
+      Self::MessageGone => told!("chat.message_gone"),
       Self::NotSaved(why) => told!("chat.not_saved", why),
       Self::Store(error) => error.told(),
     }
@@ -207,7 +214,7 @@ impl Chats {
 /// Dropping the last handle is like a crash: the agent is stopped, and its turn gets its end only at the next start.
 pub struct Chat {
   shared: Arc<Shared>,
-  turns: mpsc::UnboundedSender<Begin>,
+  orders: mpsc::UnboundedSender<Order>,
   questions: Questions,
   changes: Changes,
   helped: mpsc::Sender<Helped>,
@@ -217,11 +224,11 @@ pub struct Chat {
 impl Chat {
   fn new(shared: Shared) -> Self {
     let shared = Arc::new(shared);
-    let (turns, new_turns) = mpsc::unbounded_channel();
+    let (orders, given) = mpsc::unbounded_channel();
     let (questions, asked) = Questions::new();
     let (changes, made) = Changes::new();
     let (helped, news) = mpsc::channel(64);
-    let keeper = Keeper::new(shared.clone(), new_turns, news, asked, made);
+    let keeper = Keeper::new(shared.clone(), given, news, asked, made);
     let saver = shared.clone();
     let tasks = [
       tokio::spawn(keeper.run()),
@@ -229,7 +236,7 @@ impl Chat {
     ];
     Self {
       shared,
-      turns,
+      orders,
       questions,
       changes,
       helped,
@@ -295,15 +302,7 @@ impl Chat {
 
   async fn begin(&self, said: Option<New>, by: Answerer) -> Result<(), ChatError> {
     let begun = self.shared.change(|state| {
-      if state.gone {
-        return Err(ChatError::Gone);
-      }
-      if state.turn.is_some() {
-        return Err(ChatError::Working);
-      }
-      if let Some(trouble) = &state.trouble {
-        return Err(ChatError::NotSaved(trouble.clone()));
-      }
+      state.can_begin()?;
       match (said, state.outcome) {
         (Some(said), _) => _ = state.append(said),
         (None, None) => return Err(ChatError::NothingSaid),
@@ -324,12 +323,25 @@ impl Chat {
         trouble: None,
       });
       // The keeper is there as long as the chat is not gone.
-      let _ = self.turns.send(Begin { begun, by, stop });
+      let _ = self.orders.send(Order::Begin(Begin { begun, by, stop }));
       Ok(begun)
     })?;
     // Whatever becomes of it now, the chat has it and shows it.
     let _ = self.shared.saved(begun).await;
     Ok(())
+  }
+
+  /// The message with this number goes, and all behind it. `forget` hears of it before anything else can begin.
+  pub async fn go_back(
+    &self,
+    before: u64,
+    forget: impl FnOnce(&Forgotten) + Send + 'static,
+  ) -> Result<Message, ChatError> {
+    let (done, answer) = oneshot::channel();
+    let forget = Box::new(forget);
+    let _ = self.orders.send(Order::GoBack(GoBack { before, forget, done }));
+    // Without a keeper the chat is gone.
+    answer.await.unwrap_or(Err(ChatError::Gone))
   }
 
   /// Comes back when the end of the turn is saved or cannot be, also of one that has ended just before.

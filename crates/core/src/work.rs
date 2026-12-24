@@ -213,7 +213,14 @@ impl Work {
         let try_again = async |room: &Room, _: &CancellationToken| room.try_again(&with).await;
         self.rooms.begin(chat, try_again).await?;
       }
-      Ask::SayInstead { .. } | Ask::GoBack { .. } | Ask::BeginFrom { .. } => {
+      Ask::GoBack { chat, before } => {
+        let go_back = async |room: Option<&Room>| match room {
+          Some(room) => room.go_back(before).await,
+          None => Ok(chats.chat(chat).await?.go_back(before, |_| ()).await?),
+        };
+        return self.rooms.alone(chat, go_back).await.map(Reply::WentBack);
+      }
+      Ask::SayInstead { .. } | Ask::BeginFrom { .. } => {
         return Err(refused(Told::said("This runner cannot do that yet.")));
       }
       // Always through the room: one that is made at this moment could still have the old mode.

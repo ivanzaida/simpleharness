@@ -135,6 +135,21 @@ impl Rooms {
     done
   }
 
+  /// Nobody begins anything in the chat meanwhile. Without a room nothing works in it, and none is made: that takes long in
+  /// a long chat, and fails once the project's folder is gone.
+  pub async fn alone<T>(
+    &self,
+    chat: ChatId,
+    work: impl AsyncFnOnce(Option<&Room>) -> Result<T, Refusal>,
+  ) -> Result<T, Refusal> {
+    let place = self.place(chat);
+    let nobody = place.door.write().await;
+    let done = work(place.room.get().map(|room| &**room)).await;
+    drop(nobody);
+    self.clear(chat, &place);
+    done
+  }
+
   async fn has_project(&self, chat: ChatId, place: &Place) -> Result<(), Refusal> {
     let project = self.parts.chats.listed(chat).await?.project;
     // Before the settings are asked: if the project leaves them after that, `stop_project` finds this place.
