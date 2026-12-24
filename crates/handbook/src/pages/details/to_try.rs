@@ -9,12 +9,14 @@ use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::details::{
-  Changes, Context, Environment, Held, Helpers, OnPress, Press, Server, ServerState, Servers, Tasks, column,
+  Changes, Context, Environment, Held, Helpers, OnPress, Press, Server, ServerState, Servers, Tasks, Usage, column,
 };
 use simpleharness_ui::pane::{Helper, Task};
 use simpleharness_ui::theme::Space;
+use simpleharness_ui::usage::Allowance;
 
 use super::{five_helpers, four_tasks, high, server};
+use crate::pages::used::Used;
 use crate::show::note;
 
 const TOO_LOW_FOR_ALL: f32 = 560.0;
@@ -27,7 +29,8 @@ pub struct ToTry {
   said: Signal<String>,
   helpers: Arc<[Helper]>,
   tasks: Arc<[Task]>,
-  open: [Signal<bool>; 4],
+  usage: Arc<[Allowance]>,
+  open: [Signal<bool>; 5],
   on_press: OnPress,
   _connects: Timeout,
 }
@@ -93,21 +96,22 @@ impl Component for ToTry {
       said,
       helpers: five_helpers(now).into(),
       tasks: four_tasks(now).into(),
-      open: [false; 4].map(Signal::new),
+      usage: Used { now }.plan(71).into(),
+      open: [false; 5].map(Signal::new),
       on_press,
       _connects: connects,
     }
   }
 
   fn render(&self, _: &mut Ctx) -> impl Into<Element> {
-    let [context, helpers, tasks, servers] = self.open.clone();
+    let [context, usage, helpers, tasks, servers] = self.open.clone();
     let on_press = || self.on_press.clone();
     let held = |agent: &str, holds, fits| Held {
       agent: agent.to_owned(),
       holds,
       fits: Some(fits),
     };
-    let cards: [Element; 6] = [
+    let cards: [Element; 7] = [
       Environment {
         folder: r"E:\code\ferry-times".into(),
         trusted: 2,
@@ -126,6 +130,14 @@ impl Component for ToTry {
         chosen_agent_fits: 272_000,
         agents: Arc::new([held("Claude Code", 220_000, 1_000_000), held("Codex", 93_000, 272_000)]),
         is_open: context,
+      }
+      .into(),
+      Usage {
+        agent: "Claude Code".into(),
+        heading: self.usage[1].clone(),
+        allowances: self.usage.clone(),
+        is_open: usage,
+        on_press: on_press(),
       }
       .into(),
       Helpers {
