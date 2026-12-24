@@ -274,6 +274,59 @@ impl PartialEq for PressedProps {
   }
 }
 
+struct Efforts {
+  menu: Handle,
+  second: Handle,
+}
+
+impl Component for Efforts {
+  type Props = PressedProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      menu: Handle::new(ctx),
+      second: Handle::new(ctx),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let pressed = ctx.props::<PressedProps>().0.clone();
+    let line = |name: &'static str| item(name).id(name).on_select(pressed.adds(name));
+    let second = menu(&self.second).items(["Low", "High"].map(line));
+    let menu = menu(&self.menu)
+      .items(["Opus", "Sonnet"].map(line))
+      .opens(item("Effort").id("effort"), second);
+    let page = Keys::of(ctx).presses().once("page", pressed.adds("page"));
+    Column::new()
+      .child(self.menu.on(quiet("Models")).id("models").mount(ctx))
+      .child(components::Button::empty().size(600.0, 360.0).on_click(page))
+      .child(menu)
+  }
+}
+
+#[test]
+fn presses_of_a_double_click_on_a_line_do_not_reach_what_was_below_its_menu() {
+  let pressed = Pressed::default();
+  let props = PressedProps(pressed.clone());
+  let mut screen = Screen::of((600, 400), move |ctx| ctx.mount::<Efforts>(props.clone()));
+  for (line, opens) in [("Sonnet", None), ("High", Some("effort"))] {
+    screen.click("models");
+    opens.into_iter().for_each(|id| screen.click(id));
+    screen.settle();
+    let (x, y) = screen.bounds(line).center();
+    let mut presses = |pause| {
+      screen.wait(pause);
+      screen.click_at(x, y, MouseButton::Left, 1);
+      screen.settle();
+      pressed.take()
+    };
+    assert_eq!(presses(DOUBLE), [line]);
+    assert_eq!(presses(DOUBLE / 2), [""; 0], "after {line}");
+    assert_eq!(presses(DOUBLE), ["page"], "after {line}");
+    screen.wait(DOUBLE);
+  }
+}
+
 #[test]
 fn presses_by_a_held_key_switch_once() {
   let pressed = Pressed::default();
