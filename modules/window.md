@@ -357,7 +357,7 @@ how they are used in `examples/` and `tests/`.
 | 52 | 3 | The words of the app | words-app | planned |
 | 53 | 1 | Small faults, once more | left-faults | merged |
 | 54 | 1 | Saved before the runner goes | saved-end | merged |
-| 55 | 1 | Tests that do not mind a busy computer | steady-tests | planned |
+| 55 | 1 | Tests that do not mind a busy computer | steady-tests | merged |
 
 ### 1. The connection to the runner
 
