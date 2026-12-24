@@ -44,7 +44,7 @@ impl Open {
         HelperNews::Ended(_) => _ = self.helpers.remove(helper),
         HelperNews::Step(_) => {}
       },
-      What::Said(_) | What::Step(_) | What::Changed(_) => {}
+      What::Said(_) | What::Step(_) | What::Changed(_) | What::GoesOnFrom { .. } => {}
     }
   }
 
@@ -379,6 +379,11 @@ impl Conversation {
       self.open.take(entry.number, &entry.what);
     }
     self.listed.now = self.open.now();
+  }
+
+  pub fn goes_back(&mut self, before: u64) {
+    self.base = self.base.max(self.last());
+    self.forget_after(before - 1);
   }
 
   pub(super) fn breaks_off(&mut self, base: u64, now: u64) {

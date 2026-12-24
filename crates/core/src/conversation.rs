@@ -7,10 +7,11 @@ use rusqlite::Transaction;
 use simpleharness_link::approval::{FileChange, Mode};
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Outcome, Reply, What};
+use simpleharness_link::messages::Until;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::Helped;
-use tokio::sync::{mpsc, watch as latest};
+use tokio::sync::{mpsc, oneshot, watch as latest};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
@@ -22,19 +23,25 @@ use crate::tools::change::Changes;
 use crate::tools::{Image, Toolbox};
 use changes::notes::{self, SETTLING};
 use database::Found;
-use keeper::{Begin, Keeper};
+use keeper::{Begin, GoBack, Keeper, Order};
 use list::{List, to_its_end};
 use shared::{New, Running, Shared, since_1970};
 
+mod back;
 mod changes;
+mod copy;
 mod database;
 mod history;
 mod keeper;
+mod kind;
 mod list;
 mod pieces;
 mod shared;
 mod watch;
 
+pub use back::Forgotten;
+pub(crate) use back::{forget, session};
+pub use copy::BegunFrom;
 pub(crate) use database::TABLES;
 pub(crate) use database::beginning;
 pub(crate) use history::CutOff;
@@ -60,6 +67,12 @@ pub enum ChatError {
   #[error("{}", self.told())]
   WrongAnswer,
   #[error("{}", self.told())]
+  MessageGone,
+  #[error("{}", self.told())]
+  ReplyGone,
+  #[error("{}", self.told())]
+  ReplyGoesOn,
+  #[error("{}", self.told())]
   NotSaved(Told),
   #[error(transparent)]
   Store(#[from] StoreError),
@@ -74,6 +87,9 @@ impl ChatError {
       Self::NothingSaid => told!("chat.nothing_said"),
       Self::Answered => told!("chat.answered"),
       Self::WrongAnswer => told!("chat.wrong_answer"),
+      Self::MessageGone => told!("chat.message_gone"),
+      Self::ReplyGone => told!("chat.reply_gone"),
+      Self::ReplyGoesOn => told!("chat.reply_goes_on"),
       Self::NotSaved(why) => told!("chat.not_saved", why),
       Self::Store(error) => error.told(),
     }
@@ -91,6 +107,17 @@ pub struct Answerer {
   pub instructions: String,
   pub workspace: PathBuf,
   pub tools: Arc<dyn Toolbox>,
+}
+
+impl Answerer {
+  fn begun(&self) -> What {
+    What::Begun(Begun {
+      agent: self.name.clone(),
+      account: self.account.clone(),
+      model: self.model.clone(),
+      effort: self.effort.clone(),
+    })
+  }
 }
 
 /// There may be only one for a database: opening it ends every turn that is open there.
@@ -123,6 +150,19 @@ impl Chats {
     Ok(self.enter(id, || Shared::new(id, self.list.clone(), 0, Found::default())))
   }
 
+  pub async fn begin_from(&self, id: ChatId, until: Until) -> Result<BegunFrom, ChatError> {
+    let (chat, list) = (self.chat(id).await?, self.list.clone());
+    let begin = async move {
+      chat.shared.saved_for_copy(until).await?;
+      let now = since_1970();
+      let begin = move |change: &Transaction| copy::begin_from(change, id, until, now);
+      let begun = list.store.write(begin).await??;
+      list.mark(begun.chat.id);
+      Ok(begun)
+    };
+    to_its_end(begin).await
+  }
+
   pub async fn list(&self, project: &str) -> Result<Vec<Listed>, ChatError> {
     self.list.read(Some(project.to_owned())).await
   }
@@ -142,7 +182,7 @@ impl Chats {
       None => {
         let found = self.store.read(move |look| database::find(look, id)).await?;
         let found = found.ok_or(ChatError::Gone)?;
-        let base = self.base.max(found.last);
+        let base = self.base.max(found.ends.last);
         // Somebody else may have opened it, or even deleted it, in the meantime. Then we get that one.
         self.enter(id, || Shared::new(id, self.list.clone(), base, found))
       }
@@ -207,7 +247,7 @@ impl Chats {
 /// Dropping the last handle is like a crash: the agent is stopped, and its turn gets its end only at the next start.
 pub struct Chat {
   shared: Arc<Shared>,
-  turns: mpsc::UnboundedSender<Begin>,
+  orders: mpsc::UnboundedSender<Order>,
   questions: Questions,
   changes: Changes,
   helped: mpsc::Sender<Helped>,
@@ -217,11 +257,11 @@ pub struct Chat {
 impl Chat {
   fn new(shared: Shared) -> Self {
     let shared = Arc::new(shared);
-    let (turns, new_turns) = mpsc::unbounded_channel();
+    let (orders, given) = mpsc::unbounded_channel();
     let (questions, asked) = Questions::new();
     let (changes, made) = Changes::new();
     let (helped, news) = mpsc::channel(64);
-    let keeper = Keeper::new(shared.clone(), new_turns, news, asked, made);
+    let keeper = Keeper::new(shared.clone(), given, news, asked, made);
     let saver = shared.clone();
     let tasks = [
       tokio::spawn(keeper.run()),
@@ -229,7 +269,7 @@ impl Chat {
     ];
     Self {
       shared,
-      turns,
+      orders,
       questions,
       changes,
       helped,
@@ -295,41 +335,62 @@ impl Chat {
 
   async fn begin(&self, said: Option<New>, by: Answerer) -> Result<(), ChatError> {
     let begun = self.shared.change(|state| {
-      if state.gone {
-        return Err(ChatError::Gone);
-      }
-      if state.turn.is_some() {
-        return Err(ChatError::Working);
-      }
-      if let Some(trouble) = &state.trouble {
-        return Err(ChatError::NotSaved(trouble.clone()));
-      }
+      state.can_begin()?;
       match (said, state.outcome) {
         (Some(said), _) => _ = state.append(said),
         (None, None) => return Err(ChatError::NothingSaid),
         (None, Some(Outcome::Done)) => return Err(ChatError::NothingToTry),
         (None, Some(_)) => {}
       }
-      let begun = What::Begun(Begun {
-        agent: by.name.clone(),
-        account: by.account.clone(),
-        model: by.model.clone(),
-        effort: by.effort.clone(),
-      });
-      let begun = state.append(begun.into());
+      let begun = state.append(by.begun().into());
       let stop = CancellationToken::new();
-      state.turn = Some(Running {
-        begun,
-        stop: stop.clone(),
-        trouble: None,
-      });
+      state.turn = Some(Running::new(begun, stop.clone()));
       // The keeper is there as long as the chat is not gone.
-      let _ = self.turns.send(Begin { begun, by, stop });
+      let _ = self.orders.send(Order::Begin(Begin { begun, by, stop }));
       Ok(begun)
     })?;
     // Whatever becomes of it now, the chat has it and shows it.
     let _ = self.shared.saved(begun).await;
     Ok(())
+  }
+
+  /// `forget` hears of it before anything else can begin.
+  pub async fn go_back(
+    &self,
+    before: u64,
+    forget: impl FnOnce(&Forgotten) + Send + 'static,
+  ) -> Result<Message, ChatError> {
+    self.order_back(before, None, Box::new(forget)).await
+  }
+
+  /// Unlike with [`Self::say`] it is an error if the message cannot be saved, and the chat is as it was.
+  pub async fn say_instead(
+    &self,
+    of: u64,
+    message: Message,
+    by: Answerer,
+    forget: impl FnOnce(&Forgotten) + Send + 'static,
+  ) -> Result<(), ChatError> {
+    let said = New::with(What::Said(message.text), message.images);
+    self.order_back(of, Some((said, by)), Box::new(forget)).await.map(drop)
+  }
+
+  async fn order_back(
+    &self,
+    before: u64,
+    instead: Option<(New, Answerer)>,
+    forget: Box<dyn FnOnce(&Forgotten) + Send>,
+  ) -> Result<Message, ChatError> {
+    let (done, answer) = oneshot::channel();
+    let back = GoBack {
+      before,
+      instead,
+      forget,
+      done,
+    };
+    let _ = self.orders.send(Order::GoBack(Box::new(back)));
+    // Without a keeper the chat is gone.
+    answer.await.unwrap_or(Err(ChatError::Gone))
   }
 
   /// Comes back when the end of the turn is saved or cannot be, also of one that has ended just before.

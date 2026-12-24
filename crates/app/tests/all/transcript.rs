@@ -10,6 +10,7 @@ use simpleharness::known::OpenChat;
 use simpleharness::place::{Dialog, Pane, Place};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::{Edited, How, Lines};
+use simpleharness_link::chat::What;
 use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::task::{Printed, Task, TaskState};
 use simpleharness_link::turn::{Ended, Step, ToolAnswer};
@@ -169,6 +170,21 @@ fn transcript_shows_an_agent_at_work_and_what_its_helper_is_at() {
     chat.as_helper(1, |chat| chat.gives("h3", "Made it."));
   });
   screen.until("the helper is at nothing", |screen| !screen.shows("DeepSeek is"));
+}
+
+#[test]
+fn transcript_says_which_chat_this_one_goes_on_from() {
+  let mut chat = ended(begun("Why?"));
+  for title in ["Ferry \u{202e}times", ""] {
+    let title = title.to_owned();
+    chat.add(What::GoesOnFrom { chat: 7, title });
+  }
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits("Goes on from Ferry");
+  assert!(screen.shows("Goes on from New chat"), "{}", screen.texts());
+  assert!(!screen.texts().contains('\u{202e}'));
 }
 
 #[test]

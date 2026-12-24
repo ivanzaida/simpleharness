@@ -56,6 +56,7 @@ impl Printer {
         let holds = holds.map(|holds| format!(", and the conversation holds {holds} tokens"));
         self.line("", &format!("{}{}", over(ended), holds.unwrap_or_default()));
       }
+      What::GoesOnFrom { title, .. } => self.line("", &format!("(goes on from {title})")),
     }
   }
 

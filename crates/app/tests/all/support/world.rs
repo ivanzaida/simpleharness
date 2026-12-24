@@ -244,6 +244,10 @@ impl World {
       | Ask::SignInToServer(_)
       | Ask::CancelSignInToServer(_)
       | Ask::SignOutOfServer(_) => unreachable!("the runner does this itself"),
+
+      Ask::SayInstead { .. } | Ask::GoBack { .. } | Ask::BeginFrom { .. } => {
+        unreachable!("no window asks for this yet")
+      }
     }
     Ok(Reply::Done)
   }
