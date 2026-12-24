@@ -55,6 +55,7 @@ fn page(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
       id: "message".into(),
       text: text.clone(),
       hint: "Ask for a follow-up".to_owned(),
+      is_editing: false,
       pictures: Arc::default(),
       sees_no_pictures: false,
       state: State::Ready,
