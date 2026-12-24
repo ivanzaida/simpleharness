@@ -348,7 +348,8 @@ fn very_long() -> String {
 
 #[test]
 fn proposed_plan_grows_to_half_the_window_and_then_scrolls() {
-  let title = "Skip blank lines ".repeat(12).trim().to_owned();
+  let words = "Skip blank lines ".repeat(12).trim().to_owned();
+  let without_a_space = "\u{200b}".repeat(25);
   let wide = format!("Look:\n\n```\n{}\n```\n\n", "let row = parse(line); ".repeat(40));
   let table = format!(
     "| {} |\n|{}\n| {} |\n",
@@ -357,14 +358,14 @@ fn proposed_plan_grows_to_half_the_window_and_then_scrolls() {
     ["a long cell"; 14].join(" | ")
   );
   let picture = "![A map](https://tracker.invalid/map.png)\n\nMore.\n\n".repeat(30);
-  for (name, plan) in [
-    ("lines", very_long()),
-    ("wide", (wide + &table).repeat(9)),
-    ("pictures", picture),
+  for (name, title, plan) in [
+    ("lines", &words, very_long()),
+    ("wide", &without_a_space, (wide + &table).repeat(9)),
+    ("pictures", &words, picture),
   ] {
     for size in [(760, 900), (420, 640)] {
       let mut shown = shown(size, &plan);
-      shown.change(|plan| plan.title.clone_from(&title));
+      shown.change(|plan| plan.title.clone_from(title));
       shown.is_seen();
       assert_eq!(shown.screen.bounds("plan").height, size.1 as f32 / 2.0, "{name}");
       for part in ["plan-close", "plan-different", "plan-answer", "plan-ways"] {

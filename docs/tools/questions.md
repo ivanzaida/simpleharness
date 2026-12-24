@@ -97,6 +97,7 @@ It refuses, without showing you anything,
 - a title of more than 200 characters, and a plan of more than 32 KB;
 - a second plan while one waits for you.
 
-A title of several lines becomes one line. What nobody could see is written out as its number, as in a question.
+A title of several lines becomes one line. What nobody could see is written out as its number, as in a question, and the lengths
+count what you read.
 
 A helper does not have this tool. An agent that goes on with the chat later, or another one, knows the plan and what you said to it.
