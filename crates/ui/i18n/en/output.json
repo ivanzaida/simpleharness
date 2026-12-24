@@ -1,1 +1,7 @@
-{}
+{
+  "gone": "The output is no longer there",
+  "not_kept": "{{size}} before this are not kept",
+  "nothing": "No output",
+  "nothing_yet": "No output yet",
+  "rest_gone": "The rest is no longer there"
+}

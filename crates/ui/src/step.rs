@@ -15,9 +15,9 @@ use simpleharness_link::changes::Lines;
 
 use crate::clock::Clock;
 use crate::controls::{focus, scroll, tip};
+use crate::i18n::Words;
 use crate::rows::changed;
 use crate::theme::{Radius, Shade, Space, Type, icon};
-use crate::words;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const HIGH: f32 = 20.0;
@@ -212,7 +212,7 @@ impl Line {
       State::Failed { after } => (after, Shade::Attention),
       State::Done { after } | State::Stopped { after } => (after, Shade::Soft),
     };
-    let said = and_time(self.result.as_deref(), after);
+    let said = and_time(&Words::of(ctx), self.result.as_deref(), after);
     (!said.is_empty()).then(|| whole(ctx, &said, false, cut(note(&said, shade)), |text| held(&said, text)))
   }
 
@@ -229,9 +229,13 @@ impl Line {
   }
 }
 
-fn and_time(result: Option<&str>, after: Option<u64>) -> String {
-  let parts = [result.map(str::to_owned), after.map(words::took)];
-  parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
+fn and_time(words: &Words, result: Option<&str>, after: Option<u64>) -> Arc<str> {
+  let time = after.map(|after| words.took(after));
+  match (result, time) {
+    (Some(result), Some(time)) => words.t_args("step.result_and_time", [("result", result), ("time", &*time)]),
+    (Some(result), None) => result.into(),
+    (None, time) => time.unwrap_or_default(),
+  }
 }
 
 fn note(says: &str, shade: Shade) -> Text {
@@ -403,14 +407,14 @@ fn works() -> Element {
 
 /// `again` is when it is asked once more, in milliseconds since 1970, and can be over. With `attempt` is said how many there
 /// will be, if that is known.
-pub fn unanswered(again: Option<u64>, attempt: Option<(u32, Option<u32>)>) -> Element {
+pub fn unanswered(words: &Words, again: Option<u64>, attempt: Option<(u32, Option<u32>)>) -> Element {
   let again = match again {
     Some(at) => Element::component::<Counting>(Counts::Down { at }),
-    None => note(AGAIN, Shade::Text).into(),
+    None => note(&words.t("step.trying_again"), Shade::Text).into(),
   };
-  let attempt = attempt.map(|(attempt, of)| match of {
-    Some(of) => format!("attempt {attempt} of {of}"),
-    None => format!("attempt {attempt}"),
+  let attempt = attempt.map(|(attempt, all)| match all {
+    Some(all) => words.t_args("step.attempt_of", [("attempt", attempt), ("all", all)]),
+    None => words.t_args("step.attempt", [("attempt", attempt)]),
   });
   Row::new()
     .height(HIGH)
@@ -418,13 +422,11 @@ pub fn unanswered(again: Option<u64>, attempt: Option<(u32, Option<u32>)>) -> El
     .spacing(Space::Sm)
     .align_items(Alignment::Center)
     .child(works())
-    .child(verb("No answer yet"))
+    .child(verb(&words.t("step.no_answer")))
     .child(again)
     .with_children(attempt.map(|attempt| note(&attempt, Shade::Soft)))
     .into()
 }
-
-const AGAIN: &str = "Trying again";
 
 #[derive(Clone, PartialEq)]
 enum Counts {
@@ -442,17 +444,17 @@ impl Counts {
     Some(Duration::from_millis(millis))
   }
 
-  fn text(&self, now: u64) -> Text {
+  fn text(&self, words: &Words, now: u64) -> Text {
     match self {
       Self::Up { since, behind } => {
         let took = now.saturating_sub(*since);
-        note(&and_time(behind.as_deref(), Some(took)), Shade::Soft)
+        note(&and_time(words, behind.as_deref(), Some(took)), Shade::Soft)
       }
       Self::Down { at } => {
         let left = at.saturating_sub(now).div_ceil(SECOND);
         let says = match left {
-          0 => AGAIN.to_owned(),
-          left => format!("{AGAIN} in {}", words::took(left * SECOND)),
+          0 => words.t("step.trying_again"),
+          left => words.t_args("step.trying_again_in", [("time", words.took(left * SECOND))]),
         };
         note(&says, Shade::Text)
       }
@@ -487,6 +489,6 @@ impl Component for Counting {
         }
       },
     );
-    counts.text(self.clock.now())
+    counts.text(&Words::of(ctx), self.clock.now())
   }
 }

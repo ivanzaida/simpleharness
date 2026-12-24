@@ -15,6 +15,7 @@ use lurq::ui::{Button, ButtonSize, ButtonVariant, MenuItem, MenuItemPart, MenuIt
 use simpleharness_link::visible::written_out;
 
 use crate::controls::{edge, edge_in_focus, focus, spinner};
+use crate::i18n::Words;
 use crate::menu::{CHOICE, Handle, Search, TYPED, item};
 use crate::rows::cut;
 use crate::signals::set;
@@ -25,7 +26,6 @@ const RING: f32 = 14.0;
 /// The menu also has its heading and the button, and all of it has to fit above the message box of a small window.
 const MOST_OF_THE_WINDOW: f32 = 0.25;
 const FIELD: f32 = 120.0;
-const DEFAULT: &str = "Default";
 const WHY: &str = "agent-menu-why";
 
 /// Of the buttons it decides only how they look.
@@ -130,7 +130,7 @@ impl Component for Why {
         .rounded(Radius::Sm)
         .focus_visible(|style| style.outline(focus()))
         .describe("a11y_role", "region")
-        .describe("a11y_name", "Why it does not work")
+        .describe("a11y_name", Words::of(ctx).t("agent_menu.why"))
         .id(WHY)
         // The arrow keys of the menu would lead past what is not seen yet, and Tab closes it.
         .on_key_down(move |event: KeyboardEvent| {
@@ -195,9 +195,11 @@ pub fn typed_effort(
   effort: Option<&str>,
   save: impl Fn(Option<String>) + Send + Sync + 'static,
 ) -> MenuItem {
-  let says = written_out(effort.unwrap_or(DEFAULT)).replace('\n', " ");
+  let words = Words::of(ctx);
+  let (name, unset) = (words.t("agent_menu.effort"), words.t("agent_menu.default"));
+  let says = written_out(effort.unwrap_or(&unset)).replace('\n', " ");
   // With the effort in the name, a menu with a search would begin at its first line again as soon as one is saved.
-  let line = item("Effort")
+  let line = item(&name)
     .detail(&says)
     .id(typing.id.clone())
     .key(typing.id.clone())
@@ -213,7 +215,7 @@ pub fn typed_effort(
     .height(height::ROW)
     .spacing(Space::Sm)
     .align_items(Alignment::Center)
-    .child(Text::new("Effort").variant(Type::Label).color(Shade::Soft).nowrap())
+    .child(Text::new(&name).variant(Type::Label).color(Shade::Soft).nowrap())
     .child(Row::new().flex(1.0));
   if typing.is_on.get() {
     // It stays the line that the keys of the menu are on, or a second Enter would choose the first model.
@@ -292,7 +294,7 @@ fn field(
       }
     }
   };
-  let look = ctx.theme();
+  let (look, words) = (ctx.theme(), Words::of(ctx));
   let style = |shade: Shade| TextStyle {
     color: look.palette_color(shade),
     ..look.typography_style(Type::Label)
@@ -302,7 +304,7 @@ fn field(
     .controller(typing.field.clone())
     .select_on_focus(true)
     .text_style(style(Shade::Text))
-    .placeholder(DEFAULT)
+    .placeholder(&words.t("agent_menu.default"))
     .placeholder_style(style(Shade::Soft))
     .width(FIELD)
     .height(height::PANE_BUTTON)
@@ -313,7 +315,7 @@ fn field(
     .focus_visible(|style| style.outline(edge_in_focus(Shade::Focus)))
     .tab_index(0)
     .describe("a11y_role", "textbox")
-    .describe("a11y_name", "Effort")
+    .describe("a11y_name", words.t("agent_menu.effort"))
     // What is around it prevents what a press does by itself, such as to set the caret.
     .on_mouse_down(|event: MouseEvent| {
       if event.button == MouseButton::Left {

@@ -141,12 +141,13 @@ const OF_A_REPLY: &str = "of-a-reply";
 /// lurq tells of a block of code nothing but its text. Of two with the same text each says the languages of both, and has
 /// the name of the first.
 pub(crate) fn numbered(
+  code: Arc<str>,
   reply: Arc<str>,
   codes_before: usize,
   codes: Arc<[Code]>,
 ) -> impl Fn(CodeBlock, &MarkdownCode<'_>) -> CodeBlock {
   move |block, shown| {
-    let block = block.style(OF_A_REPLY, |style| style.width(Length::Fill));
+    let block = block.title(&code).style(OF_A_REPLY, |style| style.width(Length::Fill));
     let Some(number) = codes.iter().position(|code| code.text == shown.code) else {
       return block;
     };
@@ -181,5 +182,5 @@ pub(crate) fn drawn(view: CodeBlockView) -> Element {
     language: view.meta.as_deref().and_then(Language::named),
   };
   let body = vec![Element::component::<BlockText>(block)];
-  boxed(view.title.as_deref().unwrap_or("Code"), Some(copy), body).into()
+  boxed(view.title.as_deref().unwrap_or_default(), Some(copy), body).into()
 }

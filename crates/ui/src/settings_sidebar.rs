@@ -8,6 +8,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 
 use crate::controls::scroll;
+use crate::i18n::Words;
 use crate::rows::sidebar_link;
 use crate::sidebar::{column, heading, scrolls, way_back};
 use crate::theme::NOT_NOW;
@@ -81,6 +82,7 @@ impl Component for Drawn {
       // The page of a project is also opened from elsewhere, and its row can be the last of many.
       ctx.scroll_into_view(&self.open);
     }
+    let words = Words::of(ctx);
     let link = |symbol, label: &str, id: String, page: Page| {
       let is_open = page == shown.open;
       let props = Leads {
@@ -100,21 +102,36 @@ impl Component for Drawn {
     };
     let id = |name: &str| format!("{}-{name}", shown.id);
     let on_back = shown.on_back.clone();
-    let back = sidebar_link("arrow-left", "Back to chats")
+    let back = sidebar_link("arrow-left", &words.t("settings_sidebar.back"))
       .id(id("back"))
       .on_click(move |_| on_back());
-    let heading = |says| heading(says).opacity(if shown.are_pages_disabled { NOT_NOW } else { 1.0 });
+    let heading = |says: &str| heading(&words.t(says)).opacity(if shown.are_pages_disabled { NOT_NOW } else { 1.0 });
     let projects = shown.projects.iter().map(|project| {
       let page = Page::Project(project.folder.clone());
       link("folder", &project.name, id(&project.folder), page).key(project.folder.clone())
     });
     column(&shown.id)
       .child(way_back(back))
-      .child(heading("Settings"))
-      .child(link("settings-2", "General", id("general"), Page::General))
-      .child(link("bot", "Agents", id("agents"), Page::Agents))
-      .child(link("plug", "MCP servers", id("servers"), Page::Servers))
-      .with_children((!shown.projects.is_empty()).then(|| heading("Projects")))
+      .child(heading("settings_sidebar.settings"))
+      .child(link(
+        "settings-2",
+        &words.t("settings_sidebar.general"),
+        id("general"),
+        Page::General,
+      ))
+      .child(link(
+        "bot",
+        &words.t("settings_sidebar.agents"),
+        id("agents"),
+        Page::Agents,
+      ))
+      .child(link(
+        "plug",
+        &words.t("settings_sidebar.servers"),
+        id("servers"),
+        Page::Servers,
+      ))
+      .with_children((!shown.projects.is_empty()).then(|| heading("settings_sidebar.projects")))
       .child(scrolls(ctx, scroll(Column::new().width(ALL).with_children(projects))))
   }
 }

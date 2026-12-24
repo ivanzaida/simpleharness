@@ -1,1 +1,7 @@
-{}
+{
+  "archived": "archived",
+  "archived_since": "archived, {{age}}",
+  "chats": "Search chats",
+  "no_other_chats": "No other chats yet",
+  "nothing_found": "No chat or project has these words in its name. What was said in chats isn’t searched."
+}
