@@ -5,9 +5,11 @@ use serde_json::json;
 use simpleharness_core::tools::Image;
 use simpleharness_core::work::room::OfSettings;
 use simpleharness_link::approval::Mode;
+use simpleharness_link::changes::{Lines, Returning, Returns, Stays};
 use simpleharness_link::chat::{ChatId, Message, Now, Outcome, What};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::serve::Service;
+use simpleharness_link::settings::Change;
 use simpleharness_link::turn::{Ended, FailureKind};
 use tokio_util::sync::CancellationToken;
 
@@ -294,4 +296,114 @@ fn runner_takes_nothing_out_for_a_message_that_it_refuses() {
     one.done(Ask::Stop(chat)).await;
     one.until(|one| one.open[&chat].ends() == [Ended::Stopped]).await;
   });
+}
+
+#[test]
+fn runner_goes_back_with_the_files_of_a_project_that_is_still_in_the_list() {
+  near(Arc::new(OfSettings), async |near| {
+    let script = [
+      writes("one.txt", "One."),
+      Say::text("It is written."),
+      writes("two.txt", "Two."),
+      Say::call(
+        "edit_file",
+        json!({"path": "one.txt", "old_string": "One", "new_string": "1"}),
+      ),
+      Say::text("They are written."),
+      Say::call(
+        "apply_patch",
+        json!({"patch": "*** Begin Patch\n*** Delete File: one.txt\n*** End Patch"}),
+      ),
+      Say::text("I have not read it."),
+    ];
+    let (mut one, model, account, project) = near.set_up(script).await;
+    let mut other = Screen::following(near).await;
+    let chat = one.begin(&project, Some(Mode::Autopilot)).await;
+    for screen in [&mut one, &mut other] {
+      screen.open(chat).await;
+    }
+    for (turn, text) in ["Write one.", "Write both."].into_iter().enumerate() {
+      one.say(chat, &account, text).await;
+      one.until_ended(chat, turn + 1).await;
+      is_quiet(&mut one, chat).await;
+    }
+    one.done(Ask::Mode { chat, mode: Mode::Read }).await;
+    let messages = said(&one.open[&chat]);
+    let folder = std::path::Path::new(&project);
+    let on_disk = |name: &str| fs::read_to_string(folder.join(name)).ok();
+
+    let returning = |path: &str, what| Returning {
+      path: path.into(),
+      what,
+    };
+    let would = |before| Ask::FilesOfGoingBack { chat, before };
+    let lines = Some(Lines { added: 1, removed: 1 });
+    let expected = [
+      returning("one.txt", Returns::AsItWas(lines)),
+      returning("two.txt", Returns::Goes),
+    ];
+    let files = one.ask(would(messages[1])).await;
+    assert_eq!(files, Ok(Reply::FilesOfGoingBack(expected.to_vec())));
+    assert_eq!(
+      (on_disk("one.txt"), on_disk("two.txt")),
+      (Some("1.".into()), Some("Two.".into()))
+    );
+
+    let with_files = |before, files: &[&str]| Ask::GoBackWithFiles {
+      chat,
+      before,
+      files: files.iter().map(|file| file.to_string()).collect(),
+    };
+    fs::write(folder.join("two.txt"), "By a person.").unwrap();
+    let went_back = one.ask(with_files(messages[1], &["one.txt", "two.txt"])).await;
+    let expected = Reply::WentBackWithFiles {
+      message: message("Write both."),
+      left: vec![returning("two.txt", Returns::Stays(Stays::Changed))],
+    };
+    assert_eq!(went_back, Ok(expected));
+    assert_eq!(on_disk("one.txt").unwrap(), "One.");
+    assert_eq!(on_disk("two.txt").unwrap(), "By a person.");
+    for screen in [&mut one, &mut other] {
+      let agrees = |screen: &Screen| {
+        let files = files_of(screen, chat);
+        files == ["one.txt +1 -0", "two.txt +1 -0"] && said(&screen.open[&chat]) == messages[..1]
+      };
+      screen.until(agrees).await;
+    }
+
+    one
+      .done(Ask::Mode {
+        chat,
+        mode: Mode::Autopilot,
+      })
+      .await;
+    one.say(chat, &account, "Delete it.").await;
+    one.until_ended(chat, 2).await;
+    is_quiet(&mut one, chat).await;
+    let asked = model.asked().last().unwrap().body.to_string();
+    assert!(asked.contains("You have not read `one.txt`"), "{asked}");
+    let new = said(&one.open[&chat])[1];
+    assert_eq!(one.ask(would(new)).await, Ok(Reply::FilesOfGoingBack(Vec::new())));
+
+    one.change(Change::RemoveProject(project.clone())).await;
+    let out_of_reach = ["one.txt", "two.txt"].map(|path| returning(path, Returns::Stays(Stays::OutOfReach)));
+    let files = one.ask(would(messages[0])).await;
+    assert_eq!(files, Ok(Reply::FilesOfGoingBack(out_of_reach.to_vec())));
+    let went_back = one.ask(with_files(messages[0], &["one.txt", "two.txt"])).await;
+    let expected = Reply::WentBackWithFiles {
+      message: message("Write one."),
+      left: out_of_reach.to_vec(),
+    };
+    assert_eq!(went_back, Ok(expected));
+    assert_eq!(on_disk("one.txt").unwrap(), "One.");
+  });
+}
+
+fn files_of(screen: &Screen, chat: ChatId) -> Vec<String> {
+  let files = screen.open[&chat].files.iter().flatten();
+  let in_short = files.map(|file| {
+    let Lines { added, removed } = file.lines.unwrap_or_default();
+    format!("{} +{added} -{removed}", file.path)
+  });
+  in_short.collect()
 }

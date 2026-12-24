@@ -245,7 +245,11 @@ impl World {
       | Ask::CancelSignInToServer(_)
       | Ask::SignOutOfServer(_) => unreachable!("the runner does this itself"),
 
-      Ask::SayInstead { .. } | Ask::GoBack { .. } | Ask::BeginFrom { .. } => {
+      Ask::SayInstead { .. }
+      | Ask::GoBack { .. }
+      | Ask::FilesOfGoingBack { .. }
+      | Ask::GoBackWithFiles { .. }
+      | Ask::BeginFrom { .. } => {
         unreachable!("no window asks for this yet")
       }
     }
