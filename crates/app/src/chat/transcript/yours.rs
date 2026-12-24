@@ -7,7 +7,6 @@ use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use simpleharness_ui::chat::your_message;
 
-use super::ALL;
 use super::reading::Reading;
 use crate::known::{Fold, OpenChat};
 use crate::story::Key;
@@ -51,9 +50,6 @@ impl Component for Yours {
     let YoursProps { key, text, .. } = ctx.props::<YoursProps>().clone();
     let is_open = self.fold.get() == Fold::Open;
     let message = your_message(&format!("message-{key}"), &text, is_open, self.on_fold.clone());
-    Column::new()
-      .width(ALL)
-      .ref_element(self.element.clone())
-      .child(message)
+    Column::new().ref_element(self.element.clone()).child(message)
   }
 }
