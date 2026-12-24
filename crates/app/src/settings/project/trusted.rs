@@ -1,0 +1,153 @@
+use std::sync::Arc;
+
+use lurq::app::component::Component;
+use lurq::app::ctx::{Ctx, FocusHandle};
+use lurq::components::{Column, Row};
+use lurq::core::Memo;
+use lurq::layout::Alignment;
+use lurq::node::Element;
+use lurq::ui::ButtonSize;
+use simpleharness_link::settings::Change;
+use simpleharness_link::visible::written_out;
+use simpleharness_ui::controls::{icon_button, quiet, working};
+use simpleharness_ui::dialog::says;
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::page::{note, section};
+use simpleharness_ui::rows::{card, row};
+use simpleharness_ui::theme::Space;
+
+use crate::desk::Desk;
+use crate::errand::Errand;
+use crate::projects;
+use crate::settings::ALL;
+use crate::settings::choice::{Choice, refused};
+
+#[derive(Clone, PartialEq)]
+pub struct TrustedProps {
+  pub project: String,
+}
+
+pub struct Trusted {
+  desk: Desk,
+  folders: Memo<Arc<[String]>>,
+  adding: Errand,
+}
+
+impl Component for Trusted {
+  type Props = TrustedProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    let project = ctx.props::<TrustedProps>().project.clone();
+    let settings = desk.known.settings().clone();
+    Self {
+      desk,
+      folders: ctx.memo(move || {
+        settings.with(|settings| {
+          let project = settings.project(&project);
+          project
+            .map(|project| project.trusted.as_slice().into())
+            .unwrap_or_default()
+        })
+      }),
+      adding: Errand::default(),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let words = Words::of(ctx);
+    let TrustedProps { project } = ctx.props::<TrustedProps>().clone();
+    let add = quiet(&words.t("general.add_folder")).size(ButtonSize::Sm);
+    let add = match self.adding.is_busy() {
+      true => working(add),
+      false => add.icon("plus"),
+    };
+    let add = {
+      let (desk, project, adding) = (self.desk.clone(), project.clone(), self.adding.clone());
+      add
+        .id("add-folder")
+        .on_click(move |_| projects::trust(&desk, &project, &adding))
+    };
+    let folders = self.folders.get();
+    let (folders, below) = match folders.is_empty() {
+      true => {
+        let nothing = card().padding(Space::Lg).child(says(&words.t("general.no_trusted")));
+        (nothing, None)
+      }
+      false => {
+        let folders = folders.iter().map(|folder| {
+          let props = FolderProps {
+            project: project.clone(),
+            folder: folder.clone(),
+          };
+          ctx.mount_keyed::<Folder>(folder, props)
+        });
+        let folders = card().with_children(folders.collect::<Vec<_>>());
+        (folders, Some(note(&words.t("general.trusted_says"))))
+      }
+    };
+    let folders = Column::new()
+      .width(ALL)
+      .spacing(Space::Sm)
+      .align_items(Alignment::Stretch)
+      .with_children(refused(&words, self.adding.refused()))
+      .child(folders.id("trusted-folders"));
+    section(&words.t("general.trusted"), Some(add.into()), folders).with_children(below)
+  }
+}
+
+#[derive(Clone, PartialEq)]
+struct FolderProps {
+  project: String,
+  folder: String,
+}
+
+struct Folder {
+  is_left_out: Choice<bool>,
+  focus: FocusHandle,
+}
+
+impl Component for Folder {
+  type Props = FolderProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    Self {
+      is_left_out: Choice::new(&desk),
+      focus: ctx.focus_handle(),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    if self.is_left_out.or(false) {
+      return Column::new();
+    }
+    let words = Words::of(ctx);
+    let FolderProps { project, folder } = ctx.props::<FolderProps>().clone();
+    let shown = row(&written_out(&folder)).symbol("folder").tall();
+    let cross = icon_button("x", &words.t("common.remove"))
+      .id(format!("remove-folder-{folder}"))
+      .on_click({
+        let (is_left_out, focus) = (self.is_left_out.clone(), self.focus.clone());
+        move |_| {
+          let (project, folder) = (project.clone(), folder.clone());
+          let change = Change::Distrust {
+            project: project.clone(),
+            folder: folder.clone(),
+          };
+          is_left_out.choose(true, change, move |settings| {
+            let project = settings.project(&project);
+            project.is_none_or(|project| !project.trusted.contains(&folder))
+          });
+          focus.focus_onward();
+        }
+      });
+    let why = self.is_left_out.refused(&words).map(|why| {
+      Row::new()
+        .padding_horizontal(Space::Sm)
+        .padding_bottom(Space::Sm)
+        .child(why)
+    });
+    Column::new().child(shown.cross(ctx, cross)).with_children(why)
+  }
+}
