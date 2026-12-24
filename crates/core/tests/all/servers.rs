@@ -555,10 +555,9 @@ async fn servers_that_may_have_done_a_call_are_not_asked_to_do_it_again() {
   chat.ready("web").await;
   let check = "Check whether the call has done something before you repeat it, or go on without the server.";
   let broke = chat.call("web__vanish", json!({})).await;
-  assert!(broke.text.ends_with(check), "{}", broke.text);
-  refused(
-    broke,
-    "The call to the server `web` failed. The connection to the server broke: ",
+  assert_eq!(
+    broke.text,
+    format!("The call to the server `web` failed. The connection to the server broke. {check}")
   );
   assert_eq!(web.heard("tools/call").len(), 1);
 
@@ -593,7 +592,7 @@ async fn servers_that_allow_their_answers_to_be_kept_are_asked_every_time() {
   web.script().contents.insert("a://1".into(), text("new"));
   assert_eq!(succeeds(read().await), "new");
   drop(web);
-  refused(read().await, "The server cannot be reached: ");
+  refused(read().await, "The server cannot be reached: nobody answers there. ");
   chat.failed("web", false).await;
 }
 
@@ -1152,7 +1151,7 @@ async fn servers_that_are_gone_are_connected_again() {
   let answer = chat.call("web__a", json!({})).await;
   refused(
     answer.clone(),
-    "The call to the server `web` failed. The server cannot be reached: ",
+    "The call to the server `web` failed. The server cannot be reached: nobody answers there. ",
   );
   assert!(
     answer.text.ends_with("Try again in a moment, or go on without it."),
@@ -1161,9 +1160,9 @@ async fn servers_that_are_gone_are_connected_again() {
   );
 
   let (why, output) = chat.failed("web", true).await;
-  assert!(
-    why.starts_with("The server cannot be reached: ") && output.is_empty(),
-    "{why}"
+  assert_eq!(
+    (&*why, &*output),
+    ("The server cannot be reached: nobody answers there.", "")
   );
   assert_eq!(chat.told(), ["web__a"]);
   let second = web("b");

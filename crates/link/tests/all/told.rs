@@ -297,7 +297,23 @@ fn told_goes_through_an_error_of_the_system() {
   assert_eq!(error.to_string(), ours.sentence);
   assert_eq!(Value::from(&error), Value::Told(ours));
   let theirs = io::Error::from_raw_os_error(5);
-  assert_eq!(Value::from(&theirs), Value::Text(theirs.to_string()));
+  let Value::Text(said) = Value::from(&theirs) else {
+    panic!("{theirs}")
+  };
+  assert!(theirs.to_string().starts_with(&said), "{said}");
+  assert!(theirs.to_string().ends_with("(os error 5)"), "{theirs}");
+}
+
+#[test]
+fn told_leaves_out_the_number_of_an_error() {
+  for (whole, said) in [
+    ("Access is denied. (os error 5)", "Access is denied"),
+    (r#"No room. (os error 112) at path "C:.b""#, r#"No room at path "C:.b""#),
+    ("It is not UTF-8.", "It is not UTF-8"),
+    ("It is gone (os error", "It is gone (os error"),
+  ] {
+    assert_eq!(told::without_number(whole), said);
+  }
 }
 
 #[test]

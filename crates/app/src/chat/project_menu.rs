@@ -74,7 +74,7 @@ impl Component for ProjectMenu {
       .id("choose-new-project")
       .icon("plus")
       .disabled(adds.is_busy())
-      .on_select(move || projects::add(&desk, &adds));
+      .on_select(move || projects::add_for_draft(&desk, &adds));
     menu.item(add)
   }
 }
@@ -82,6 +82,7 @@ impl Component for ProjectMenu {
 fn choose(desk: &Desk, project: &str) {
   let now = desk.places.now().get_untracked();
   if matches!(now, Place::NewChat { .. }) {
+    desk.known.move_new(project);
     let project = Some(project.to_owned());
     desk.places.becomes(&now, &Place::NewChat { project });
   }

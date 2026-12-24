@@ -87,6 +87,16 @@ fn helps(words: &Words, desk: &Desk, menu: &Handle, account: &Account, mend: Men
     })
 }
 
+pub fn trouble_of(words: &Words, known: &Known, account: &str) -> Option<Arc<str>> {
+  let says = match mend(known, account)? {
+    Mend::SignIn => "agent_menu.account.signed_out",
+    Mend::ReplaceKey => "agent_menu.account.key_refused",
+    Mend::AddKey => "agent_menu.account.no_key",
+    Mend::Install => "agent_menu.account.not_installed",
+  };
+  Some(words.t(says))
+}
+
 pub struct AccountLine {
   pub line: MenuItem,
   pub works: bool,
@@ -95,13 +105,7 @@ pub struct AccountLine {
 pub fn account_line(ctx: &Ctx, desk: &Desk, limits: &Limits, account: &Account) -> AccountLine {
   let words = Words::of(ctx);
   let line = item(&in_one_line(&account.name));
-  if let Some(mend) = mend(&desk.known, &account.id) {
-    let says = match mend {
-      Mend::SignIn => words.t("agent_menu.account.signed_out"),
-      Mend::ReplaceKey => words.t("agent_menu.account.key_refused"),
-      Mend::AddKey => words.t("agent_menu.account.no_key"),
-      Mend::Install => words.t("agent_menu.account.not_installed"),
-    };
+  if let Some(says) = trouble_of(&words, &desk.known, &account.id) {
     return AccountLine {
       line: line.trouble(&says),
       works: false,

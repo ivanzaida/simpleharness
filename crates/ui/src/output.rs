@@ -58,6 +58,17 @@ impl From<Output> for Element {
   }
 }
 
+pub fn in_place_of_output(id: &str, says: &str) -> Element {
+  let says = Text::new(says).variant(Type::Caption.wrapped()).color(Shade::Soft);
+  Stands::InChat
+    .frame()
+    .id(id)
+    .padding_horizontal(beside(Stands::InChat))
+    .padding_vertical(Space::Sm)
+    .child(says)
+    .into()
+}
+
 struct OutputView {
   reading: Reading,
   items: Memo<Arc<Vec<Item>>>,

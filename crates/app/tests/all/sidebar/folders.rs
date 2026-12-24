@@ -73,7 +73,7 @@ fn sidebar_opens_a_new_chat_in_a_project_that_was_added() {
   adds(&changes(&stage), &[HARBOUR]);
   assert_eq!(page(&screen), new_chat(HARBOUR));
   assert_eq!(says(&screen, &project(HARBOUR)), "harbour-map");
-  assert!(screen.desk.places.leads().get_untracked().back);
+  assert!(!screen.desk.places.leads().get_untracked().back, "there is only one new chat");
 
   stage.forget_asked();
   screen.click("sidebar-add");
@@ -227,7 +227,7 @@ fn sidebar_begins_with_asking_in_a_whole_drive_whatever_was_chosen_before() {
   };
   new.chosen_mode.set(Some(Mode::Autopilot));
   chooses(&mut screen, "sidebar-add", HARBOUR);
-  assert_eq!(new.mode(), Mode::Autopilot, "nothing else was promised");
+  assert_eq!(new.mode(), Mode::Write, "it was chosen for ferry-times");
 
   chooses(&mut screen, "sidebar-add", DRIVE);
   let held = stage.holds_news();
@@ -242,7 +242,7 @@ fn sidebar_begins_with_asking_in_a_whole_drive_whatever_was_chosen_before() {
   assert!(screen.desk.known.shown().get_untracked() == new);
   assert_eq!(new.mode(), Mode::Read);
 
-  assert_eq!(begins_in(&mut screen, PHOTO_SORTER), Mode::Autopilot);
+  assert_eq!(begins_in(&mut screen, PHOTO_SORTER), Mode::Write);
   assert_eq!(begins_in(&mut screen, DRIVE), Mode::Read);
   new.draft.text.set("Find the largest files.".to_owned());
   new.send();
@@ -293,8 +293,15 @@ fn sidebar_leaves_a_chosen_mode_behind_on_every_way_into_a_whole_drive() {
     screen.click("under-box-project");
     screen.click(&format!("choose-project-{DRIVE}"));
   };
-  let back = |screen: &mut Screen| screen.desk.places.back();
+  let back = |screen: &mut Screen| {
+    screen.desk.places.back();
+    screen.settle();
+    assert_eq!(page(screen), Place::Chat(LARGEST));
+    screen.desk.places.back();
+  };
   let mut asks_after = |way: &str, goes: &dyn Fn(&mut Screen)| {
+    screen.open(LARGEST);
+    screen.settle();
     screen.click(&format!("{}-new-chat", project(FERRY_TIMES)));
     screen.settle();
     chooses_autopilot(&mut screen);

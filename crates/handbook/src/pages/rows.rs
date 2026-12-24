@@ -221,18 +221,30 @@ struct Project {
   name: &'static str,
   mark: Option<Mark>,
   is_folded: bool,
+  is_selected: bool,
 }
 
 fn projects() -> Shown {
-  let project = |name, mark, is_folded| {
-    let project = Project { name, mark, is_folded };
+  let project = |name, mark, is_folded| Project {
+    name,
+    mark,
+    is_folded,
+    is_selected: false,
+  };
+  let drawn = |project| {
     keeps(project, |ctx, kept| {
       let folds = kept.clone();
-      let Project { name, mark, is_folded } = kept.get();
+      let Project {
+        name,
+        mark,
+        is_folded,
+        is_selected,
+      } = kept.get();
       ProjectRow {
         id: name.into(),
         name: name.to_owned(),
         folded: is_folded.then_some((2, mark)),
+        is_selected: is_selected && is_folded,
         buttons: vec![
           button("ellipsis", "More").mount(ctx),
           button("square-pen", "New chat").mount(ctx),
@@ -244,17 +256,25 @@ fn projects() -> Shown {
   };
   component("rows::ProjectRow")
     .on(Shade::Frame)
-    .within(SIDEBAR, "Open", project("ferry-times", None, false))
-    .within(SIDEBAR, "Folded", project("photo-sorter", None, true))
+    .within(SIDEBAR, "Open", drawn(project("ferry-times", None, false)))
+    .within(SIDEBAR, "Folded", drawn(project("photo-sorter", None, true)))
     .within(
       SIDEBAR,
       "A long name",
-      project("timetables-of-the-harbour-office", None, false),
+      drawn(project("timetables-of-the-harbour-office", None, false)),
     )
     .within(
       SIDEBAR,
       "Folded, with a chat that is done",
-      project("notes-site", Some(Mark::New), true),
+      drawn(project("notes-site", Some(Mark::New), true)),
+    )
+    .within(
+      SIDEBAR,
+      "Folded, with the chat that is shown",
+      drawn(Project {
+        is_selected: true,
+        ..project("harbour-signs", None, true)
+      }),
     )
 }
 

@@ -380,6 +380,7 @@ fn sidebar_cuts_long_names() {
       id: "project".into(),
       name: own.clone(),
       folded: Some((1204, Some(Mark::Needs))),
+      is_selected: false,
       buttons: Vec::new(),
       on_click: Arc::new(|| {}),
     };

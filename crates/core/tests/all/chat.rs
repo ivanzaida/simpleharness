@@ -1059,10 +1059,9 @@ async fn chat_fails_without_a_model_or_a_server() {
 
   let nobody = Nobody::new();
   let (_, end) = run_to_end(agent(&nobody.url, &Desk::with([])), Some("some-model")).await;
-  let sentence = failure(end);
-  assert!(
-    sentence.starts_with(&format!("DeepSeek cannot be reached at {}: ", nobody.url)),
-    "{sentence}"
+  assert_eq!(
+    failure(end),
+    format!("DeepSeek cannot be reached at {}: nobody answers there.", nobody.url)
   );
 }
 

@@ -2,6 +2,7 @@
   "dropped": "closed without an answer",
   "lines": "What was said and done",
   "lines_of_helper": "What the helper did",
+  "no_longer_runs": "It no longer runs, and what it printed is not kept.",
   "opening": "The chat is being opened",
   "plan": "Plan",
   "plan_done": "{{done}} of {{all}} done",

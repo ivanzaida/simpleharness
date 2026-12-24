@@ -113,8 +113,9 @@ impl Desk {
   /// Also from the settings: the chat that was shown last is still known there.
   pub fn new_chat(&self) {
     let settings = self.known.settings().get_untracked();
-    let last = self.known.shown().get_untracked().project.get_untracked();
-    let project = last.filter(|folder| settings.project(folder).is_some());
+    let last = || self.known.shown().get_untracked().project.get_untracked();
+    let project = self.known.new_written_in().or_else(last);
+    let project = project.filter(|folder| settings.project(folder).is_some());
     let first = || settings.projects.first().map(|first| first.folder.clone());
     let Some(project) = project.or_else(first) else {
       return;

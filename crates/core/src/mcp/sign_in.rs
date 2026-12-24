@@ -19,10 +19,11 @@ use super::Client;
 use crate::agent::Browser;
 use crate::here::is_here;
 use crate::keys::Keys;
+use crate::reach;
 use crate::secret::Secret;
 use answer::{Page, Query, Reception};
 use kept::{Kept, Place, Tokens};
-use provider::{Code, Provider, Trouble, cause, host, is_private, short};
+use provider::{Code, Provider, Trouble, host, is_private, short};
 use requests::Requests;
 
 mod answer;
@@ -195,11 +196,7 @@ impl SignIn {
     let (answer, visitor) = tokio::select! {
       answer = reception.answer(|query| read(query, &expected)) => answer,
       error = not_shown => {
-        let why = match told::Value::from(&error) {
-          ours @ told::Value::Told(_) => ours,
-          _ => cause(&error).into(),
-        };
-        return Err(failed(told!("sign_in.no_browser", server, why)));
+        return Err(failed(told!("sign_in.no_browser", server, why = &error)));
       }
       () = sleep(self.longest_wait) => {
         let count = self.longest_wait.as_secs().div_ceil(60);
@@ -215,6 +212,8 @@ impl SignIn {
         };
         self.keep(provider, own, code, scopes).await
       }
+      // RFC 6749: the person has said no, or the provider, which then mostly says why.
+      Err(why) if why == "access_denied" => Err(failed(told!("sign_in.you_refused", server))),
       Err(why) => Err(failed(told!("sign_in.refused", server, why))),
     };
     let page = match done {
@@ -349,9 +348,10 @@ impl SignIn {
     let server = host(&self.server);
     failed(match error {
       AuthError::DiscoveryRequestFailed { url, source } => {
-        let (asked, why) = (host(&url), cause(&*source));
+        let (asked, why) = (host(&url), reach::why(&*source));
         told!("sign_in.not_asked", asked, server, why)
       }
+      AuthError::HttpError(error) => told!("sign_in.not_reached", server, why = reach::why(&error)),
       AuthError::RegistrationFailed(why) => told!("sign_in.not_registered", server, why),
       AuthError::AuthorizationServersUnavailable {
         authorization_servers, ..
