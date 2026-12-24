@@ -18,19 +18,22 @@ pub fn can_be_compared(approval: &Approval) -> bool {
   approval.changes.iter().any(|change| bytes_left_out(change).is_none())
 }
 
+pub fn said_of_its_task(approval: &Approval, tasks: &[Arc<Task>]) -> Option<(Who, String)> {
+  let number = approval.call.arguments.get("task")?.as_u64()?;
+  let task = tasks.iter().find(|task| u64::from(task.id) == number)?;
+  Some((task.who.clone(), task.description.clone()?))
+}
+
 #[derive(Default)]
 pub struct Said<'a> {
   by: Option<(&'a Who, &'a str)>,
 }
 
 impl<'a> Said<'a> {
-  pub fn of(approval: &'a Approval, who: &'a Who, tasks: &'a [Arc<Task>]) -> Self {
+  pub fn of(approval: &'a Approval, who: &'a Who, of_task: Option<&'a (Who, String)>) -> Self {
     let given = |name: &str| approval.call.arguments.get(name);
     let by = match given("task") {
-      Some(number) => {
-        let task = tasks.iter().find(|task| Some(u64::from(task.id)) == number.as_u64());
-        task.and_then(|task| Some((&task.who, task.description.as_deref()?)))
-      }
+      Some(_) => of_task.map(|(who, says)| (who, says.as_str())),
       None => given("description").and_then(Value::as_str).map(|says| (who, says)),
     };
     Self {
