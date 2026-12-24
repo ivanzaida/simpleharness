@@ -37,6 +37,7 @@ fn draw(_: &mut Ctx) -> Element {
     stands,
   };
   let long = File {
+    label: "timetables/all.csv".into(),
     missing: 3_400_000,
     ..file("file-long", "B1,10:30\n", Stands::InPane)
   };

@@ -315,7 +315,7 @@ how they are used in `examples/` and `tests/`.
 | 10 | 2 | The frame of the window | frame | planned |
 | 11 | 2 | Projects and their chats | sidebar | planned |
 | 12 | 2 | Search, and the menu of a chat | search | planned |
-| 13 | 2 | What is said and done | transcript | planned |
+| 13 | 2 | What is said and done | transcript | merged |
 | 14 | 2 | Plans, answers, and how a turn ends | ends | planned |
 | 15 | 2 | Writing a message | message-box | planned |
 | 16 | 2 | Choosing who answers | agent-menu | planned |
@@ -349,7 +349,7 @@ how they are used in `examples/` and `tests/`.
 | 44 | 1 | Accounts, servers, names and values | settings-parts | merged |
 | 45 | 1 | What two screens share | shared | merged |
 | 46 | 1 | A picture over the window | picture-over | merged |
-| 47 | 1 | Code in the colours of its language | code-colours | planned |
+| 47 | 1 | Code in the colours of its language | code-colours | merged |
 | 48 | 1 | What a link says under the pointer | link-hint | merged |
 | 49 | 1 | Words from i18n | i18n | merged |
 | 50 | 1 | What the runner tells, as data | told | merged |

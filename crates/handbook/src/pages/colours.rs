@@ -15,7 +15,7 @@ pub const PAGE: Page = Page::of("colours", "Colours", draw);
 const CHIP: f32 = 150.0;
 const SWATCH: (f32, f32) = (36.0, 20.0);
 
-const COLOURS: [(&str, &[(Shade, &str)]); 7] = [
+const COLOURS: [(&str, &[(Shade, &str)]); 8] = [
   (
     "Surfaces",
     &[
@@ -39,11 +39,21 @@ const COLOURS: [(&str, &[(Shade, &str)]); 7] = [
     "Text and signs",
     &[
       (Shade::Text, "Everything you read"),
-      (Shade::Soft, "Details, notes, icons"),
+      (Shade::Soft, "Details, notes, icons, comments in code"),
       (Shade::Link, "File names, unread chats, the context meter"),
       (Shade::Attention, "Only what waits for you or failed, and Autopilot"),
       (Shade::Added, "Added lines and their count"),
       (Shade::Removed, "Removed lines and their count"),
+    ],
+  ),
+  (
+    "Code",
+    &[
+      (Shade::CodeKeyword, "Words of the language"),
+      (Shade::CodeString, "Strings, regular expressions"),
+      (Shade::CodeNumber, "Numbers, constants, attributes"),
+      (Shade::CodeFunction, "Functions, macros, tags"),
+      (Shade::CodeType, "Types, namespaces"),
     ],
   ),
   (
