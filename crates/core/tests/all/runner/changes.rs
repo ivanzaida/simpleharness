@@ -14,7 +14,7 @@ use super::screen::{Screen, is_a_sentence};
 use super::{means, writes};
 use crate::support::model::Say;
 
-fn files(screen: &Screen, chat: ChatId) -> Option<Vec<(&str, How, Option<Lines>)>> {
+pub(super) fn files(screen: &Screen, chat: ChatId) -> Option<Vec<(&str, How, Option<Lines>)>> {
   let files = screen.open[&chat].files.as_ref()?.iter();
   Some(files.map(|file| (&*file.path, file.how, file.lines)).collect())
 }
@@ -23,7 +23,7 @@ fn lines(added: u64, removed: u64) -> Option<Lines> {
   Some(Lines { added, removed })
 }
 
-async fn compared(screen: &Screen, chat: ChatId, path: &str) -> Option<FileChange> {
+pub(super) async fn compared(screen: &Screen, chat: ChatId, path: &str) -> Option<FileChange> {
   let path = path.to_owned();
   match screen.ask(Ask::FileChange { chat, path }).await {
     Ok(Reply::FileChange(change)) => change,
@@ -31,7 +31,7 @@ async fn compared(screen: &Screen, chat: ChatId, path: &str) -> Option<FileChang
   }
 }
 
-fn change(path: &str, before: Option<&str>, after: Option<&str>) -> Option<FileChange> {
+pub(super) fn change(path: &str, before: Option<&str>, after: Option<&str>) -> Option<FileChange> {
   let whole = |text: &str| Part::Whole(text.into());
   Some(FileChange {
     path: path.into(),

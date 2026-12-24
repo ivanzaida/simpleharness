@@ -10,9 +10,11 @@ use lurq::node::Element;
 use simpleharness_link::chat::Begun;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::chat::{FIRST_LINES, MOST_LINES, byline};
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::picture::Whose;
 use simpleharness_ui::reply::{Pressed, Reply};
-use simpleharness_ui::theme::Space;
+use simpleharness_ui::rows::cut;
+use simpleharness_ui::theme::{Shade, Space, Type};
 use simpleharness_ui::under_message::{HIGH, LEFT_OF_WORDS};
 
 use super::lines::Item;
@@ -83,7 +85,13 @@ pub fn about(says: &Says) -> f32 {
     }
     Says::Task(text) => rows(text) + 2.0 * Space::Md.px(),
     Says::Text(text) => rows(text),
-    Says::Agent { .. } | Says::Step(_) | Says::Plan(_) | Says::Answers(_) | Says::Unanswered(_) | Says::End(_) => ROW,
+    Says::Agent { .. }
+    | Says::Step(_)
+    | Says::Plan(_)
+    | Says::Answers(_)
+    | Says::Unanswered(_)
+    | Says::End(_)
+    | Says::GoesOnFrom { .. } => ROW,
   }
 }
 
@@ -272,6 +280,15 @@ impl LineRow {
       Says::End(end) => {
         let end = end.clone();
         ctx.mount_keyed::<EndLine>("end", EndLineProps { chat, key, end })
+      }
+      Says::GoesOnFrom { title, .. } => {
+        let words = Words::of(ctx);
+        let name = match title.as_str() {
+          "" => words.t("words.new_chat"),
+          title => written_out(title).into(),
+        };
+        let says = words.t_args("transcript.goes_on_from", [("chat", &name)]);
+        cut(&says, Type::Body).color(Shade::Soft).into()
       }
     }
   }

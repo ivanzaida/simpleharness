@@ -16,7 +16,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::{self, Agent, Turn};
-use crate::conversation::{CutOff, beginning};
+use crate::conversation::{CutOff, Forgotten, beginning};
 use crate::event::{Ended, Event, Failure, FailureKind, Step};
 use crate::tools::delegate::NAME;
 use crate::tools::tool::{Answer, Shelf};
@@ -107,6 +107,16 @@ impl Helpers {
 
   pub(crate) async fn idle(&self) {
     drop(self.alone.lock().await);
+  }
+
+  pub(crate) fn forget(&self, forgotten: &Forgotten) {
+    let mut known = self.known();
+    known.retain(|helper, _| !forgotten.gone.contains(helper));
+    for number in &forgotten.still_there {
+      if let Some(helper) = known.get_mut(number) {
+        *helper = Helper::new(&helper.agent, &helper.name);
+      }
+    }
   }
 
   pub(crate) fn agents(&self) -> Vec<String> {

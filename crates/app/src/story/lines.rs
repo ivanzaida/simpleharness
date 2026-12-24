@@ -15,7 +15,7 @@ use crate::story::context::Contexts;
 use crate::story::helpers::{Helping, Order};
 use crate::story::lines::event::{Event, News};
 use crate::story::lines::lane::Lane;
-use crate::story::{Asked, Key, Told, Word};
+use crate::story::{Asked, Key, Says, Told, Word};
 
 #[derive(Default)]
 pub struct SoFar {
@@ -214,6 +214,10 @@ impl Chat {
           helping.changed(files);
           self.lane.hands(helping.now());
         }
+      }
+      News::GoesOnFrom { chat, title } => {
+        let (chat, title) = (*chat, title.clone());
+        lane.says(number, Key::Entry(number), Says::GoesOnFrom { chat, title });
       }
       News::Begun(_) | News::Handed { .. } | News::Asked(_) | News::Answered { .. } | News::Withdrawn(_) => {}
     }

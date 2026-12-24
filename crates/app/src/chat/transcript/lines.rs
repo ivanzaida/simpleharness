@@ -124,7 +124,7 @@ fn items(lines: &[Arc<Line>]) -> Vec<Item> {
   let mut reply: Option<Reply> = None;
   for (at, line) in lines.iter().enumerate() {
     let begins = matches!(line.says, Says::You { .. } | Says::Agent { .. });
-    if begins {
+    if begins || matches!(line.says, Says::GoesOnFrom { .. }) {
       items.extend(reply.take().and_then(|reply| reply.under()));
     }
     let above = match items.last() {
