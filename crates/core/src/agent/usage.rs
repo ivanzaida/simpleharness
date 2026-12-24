@@ -43,14 +43,12 @@ fn decimal(text: &str) -> Option<Amount> {
   }
 }
 
-/// `of` is what stands for all of it, 100 or 1.
-pub(super) fn percent(said: &Value, of: i64) -> Option<u8> {
+pub(super) fn percent(said: &Value, whole: i64) -> Option<u8> {
   let Amount(share) = amount(said).filter(|share| *share >= Amount(0))?;
-  u8::try_from((share / (of * ONE / 100)).min(100)).ok()
+  u8::try_from((share / (whole * ONE / 100)).min(100)).ok()
 }
 
-/// From seconds since 1970 into milliseconds.
-pub(super) fn time(seconds: &Value) -> Option<u64> {
+pub(super) fn milliseconds(seconds: &Value) -> Option<u64> {
   let Amount(millionths) = amount(seconds)?;
   u64::try_from(millionths / 1000).ok().filter(|time| *time > 0)
 }
@@ -127,9 +125,9 @@ mod tests {
     ] {
       assert_eq!(percent(&said, of), expected, "{said} of {of}");
     }
-    assert_eq!(time(&json!(1_798_378_200)), Some(1_798_378_200_000));
+    assert_eq!(milliseconds(&json!(1_798_378_200)), Some(1_798_378_200_000));
     for nothing in [json!(0), json!(-5), json!(null), json!("soon")] {
-      assert_eq!(time(&nothing), None, "{nothing}");
+      assert_eq!(milliseconds(&nothing), None, "{nothing}");
     }
   }
 }
