@@ -1,3 +1,193 @@
-use crate::pages::Page;
+mod frame;
+mod texts;
+mod to_try;
 
-pub const PAGE: Page = Page::empty("pane", "Panes");
+use std::sync::Arc;
+
+use lurq::app::ctx::Ctx;
+use lurq::components::Column;
+use lurq::node::Element;
+use simpleharness_link::changes::Lines;
+use simpleharness_ui::clock::Clock;
+use simpleharness_ui::pane::{File, Heading, Helper, Item, List, Pin, Task, pane};
+use simpleharness_ui::step::State;
+use simpleharness_ui::theme::Shade;
+
+use self::texts::{fourteen, with_strange_names};
+use self::to_try::{ChangesPane, FilePane, HelpersPane, ProposedPane, TasksPane};
+use crate::pages::Page;
+use crate::show::{Shown, all, component};
+
+pub const PAGE: Page = Page::of("pane", "Panes", draw);
+
+/// As wide as it is drawn, with what the ground of a state takes at both sides.
+const PANE: f32 = 536.0;
+const NARROW: f32 = 316.0;
+
+const SECOND: u64 = 1000;
+const MINUTE: u64 = 60 * SECOND;
+
+fn draw(ctx: &mut Ctx) -> Element {
+  let now = Clock::of(ctx).now();
+  all([panes(), headings(), lists(now)])
+}
+
+fn panes() -> Shown {
+  let empty = |id, title: &str, says| high(240.0, pane(heading(id, title)).empty(says));
+  component("pane::pane")
+    .on(Shade::Frame)
+    .wide("Changes, to be tried", ChangesPane::shown())
+    .wide("Helpers, to be tried", HelpersPane::shown())
+    .wide("Background tasks, to be tried", TasksPane::shown())
+    .wide("What an agent asks to change", ProposedPane::shown())
+    .wide("A file", FilePane::shown())
+    .within(
+      PANE,
+      "Pinned, in a chat without changes",
+      empty("no-changes", "Changes", "No changes yet"),
+    )
+    .within(
+      PANE,
+      "Pinned, in a chat without tasks",
+      empty("no-tasks", "Background tasks", "Nothing runs in the background"),
+    )
+}
+
+fn heading(id: &str, title: &str) -> Heading {
+  Heading {
+    id: id.into(),
+    title: title.to_owned(),
+    note: None,
+    lines: None,
+    pin: Pin::Off,
+    is_large: false,
+    on_press: Arc::new(|_| {}),
+  }
+}
+
+fn headings() -> Shown {
+  let changes = Heading {
+    note: Some("2 files".to_owned()),
+    ..heading("two", "Changes")
+  };
+  let long = Heading {
+    note: Some("src/import/operators/scandinavia/north/harbours".to_owned()),
+    ..heading("long", "departures_and_arrivals_of_all_harbours.rs")
+  };
+  component("pane::Heading")
+    .on(Shade::Panel)
+    .within(PANE, "At rest", changes.clone())
+    .within(
+      PANE,
+      "Pinned and large, with lines",
+      Heading {
+        id: "large".into(),
+        note: Some("14 files".to_owned()),
+        lines: Some(Lines {
+          added: 412,
+          removed: 96,
+        }),
+        pin: Pin::On,
+        is_large: true,
+        ..changes.clone()
+      },
+    )
+    .within(
+      PANE,
+      "It goes with its question, so it cannot be pinned",
+      Heading {
+        id: "proposed".into(),
+        note: Some("not applied yet".to_owned()),
+        pin: Pin::NotNow,
+        ..changes
+      },
+    )
+    .within(
+      PANE,
+      "Long names",
+      Heading {
+        id: "long-wide".into(),
+        ..long.clone()
+      },
+    )
+    .within(NARROW, "With little room", long)
+}
+
+fn list<T: Item>(id: &str, label: &str, items: Vec<T>, chosen: usize) -> List<T> {
+  List {
+    id: id.into(),
+    label: label.into(),
+    chosen: items.get(chosen).map(Item::key),
+    items: items.into(),
+    is_whole: false,
+    on_press: Arc::new(|_| {}),
+  }
+}
+
+fn lists(now: u64) -> Shown {
+  let files = || -> Vec<File> { fourteen().iter().map(|edited| edited.row(true)).collect() };
+  let helper = |number, name: &str, agent: &str, state| Helper {
+    number,
+    name: name.into(),
+    agent: agent.into(),
+    works_for: "Claude Code".into(),
+    state,
+    is_stopping: number == 2,
+  };
+  let runs = |seconds: u64| State::Running {
+    since: now - seconds * SECOND,
+  };
+  let took = |seconds: u64| State::Done {
+    after: Some(seconds * SECOND),
+  };
+  let helpers = vec![
+    helper(1, "tests", "DeepSeek", runs(48)),
+    helper(2, "review", "Codex", runs(125)),
+    helper(3, "docs", "OpenRouter", State::Failed { after: None }),
+    helper(4, "changelog", "DeepSeek", State::Stopped { after: None }),
+    helper(5, "error texts", "Claude Code", took(52)),
+  ];
+  let task = |id, command: &str, state| Task {
+    id,
+    command: command.into(),
+    agent: "Codex".into(),
+    state,
+    has_left_programs: id == 2,
+    is_stopping: false,
+  };
+  let long = format!("cargo test --workspace{}", " --test csv_rows".repeat(250));
+  let tasks = vec![
+    task(1, "cargo run -- serve", runs(3 * MINUTE / SECOND)),
+    task(2, "npm run dev &", runs(20)),
+    task(3, &long, runs(12 * MINUTE / SECOND)),
+    task(4, "cargo build --release", took(68)),
+  ];
+  component("pane::List")
+    .on(Shade::Panel)
+    .within(
+      PANE,
+      "Six files, then the others",
+      list("some", "Changed files", files(), 0),
+    )
+    .within(
+      PANE,
+      "The chosen one is among the others",
+      high(300.0, list("later", "Changed files", files(), 11)),
+    )
+    .within(PANE, "Helpers", list("a-helper", "Helpers", helpers, 0))
+    .within(PANE, "Commands", list("a-task", "Commands", tasks, 0))
+    .within(
+      PANE,
+      "Names of every kind",
+      list("strange", "Changed files", with_strange_names(), 1),
+    )
+    .within(
+      NARROW,
+      "With little room",
+      list("narrow", "Changed files", with_strange_names(), 0),
+    )
+}
+
+fn high(height: f32, shows: impl Into<Element>) -> Column {
+  Column::new().height(height).child(shows)
+}
