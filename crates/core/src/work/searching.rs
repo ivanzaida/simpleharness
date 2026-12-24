@@ -54,7 +54,7 @@ impl Searching {
 }
 
 impl Searchers for Searching {
-  fn in_order(&self, asks: Option<&str>) -> Vec<Searcher> {
+  fn best_first(&self, asks: Option<&str>) -> Vec<Searcher> {
     let settings = self.settings.now();
     let accounts = settings.accounts.iter().filter(|account| account.agent.can_search());
     let mut accounts: Vec<_> = accounts.collect();

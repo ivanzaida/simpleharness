@@ -140,12 +140,12 @@ impl Office {
   }
 
   fn order(&self, asks: Option<&str>) -> Vec<String> {
-    let searchers = self.searching.in_order(asks).into_iter();
+    let searchers = self.searching.best_first(asks).into_iter();
     searchers.map(|searcher| searcher.account).collect()
   }
 
   fn searcher(&self, account: &str, asks: Option<&str>) -> Searcher {
-    let mut searchers = self.searching.in_order(asks).into_iter();
+    let mut searchers = self.searching.best_first(asks).into_iter();
     searchers.find(|searcher| searcher.account == account).unwrap()
   }
 
@@ -182,7 +182,7 @@ async fn searching_goes_by_the_settings_then_who_asks_then_the_rest() {
   assert_eq!(office.order(Some(codex)), [codex, CLAUDE, claude, CODEX]);
   let asks: Vec<_> = office
     .searching
-    .in_order(Some(codex))
+    .best_first(Some(codex))
     .iter()
     .map(|searcher| searcher.asks)
     .collect();

@@ -35,10 +35,9 @@ pub enum SearchError {
 }
 
 pub trait Searchers: Send + Sync + 'static {
-  /// The one that should do it comes first.
-  fn in_order(&self, asks: Option<&str>) -> Vec<Searcher>;
+  fn best_first(&self, asks: Option<&str>) -> Vec<Searcher>;
 
-  /// Costs nothing, and does not say that the search will go well.
+  /// It may take the start of a program, and does not say that the search will go well.
   fn is_ready<'a>(&'a self, searcher: &'a Searcher) -> BoxFuture<'a, Result<(), AgentError>>;
 
   fn search<'a>(&'a self, searcher: &'a Searcher, query: &'a Query) -> BoxFuture<'a, Result<Found, SearchError>>;
