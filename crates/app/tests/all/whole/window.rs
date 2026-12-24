@@ -153,6 +153,16 @@ impl Window {
     self.key("Enter");
   }
 
+  /// The focus stays in the message.
+  #[track_caller]
+  pub fn takes_a_name(&mut self, line: &str) {
+    match self.hands {
+      Hands::Mouse => self.click(line),
+      Hands::Keys => self.key("Enter"),
+    }
+    self.awaits_that_it_is_gone(line);
+  }
+
   #[track_caller]
   pub fn picks_model(&mut self, agent: &str, model: &str) {
     self.press("agent");

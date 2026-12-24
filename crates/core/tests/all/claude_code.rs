@@ -1606,6 +1606,50 @@ async fn live_claude_code_has_our_tools_and_no_others() {
   }
 }
 
+#[tokio::test]
+#[ignore = "runs the installed Claude Code"]
+async fn live_claude_code_reads_no_file_that_a_message_names() {
+  for reads in [false, true] {
+    let live = Live::new([Say::text("Done."), Say::text("Done.")], []).await;
+    let project = live.project.path();
+    std::fs::create_dir(project.join("src")).unwrap();
+    for file in ["notes.txt", "src/lib.rs", "two words.csv"] {
+      std::fs::write(project.join(file), "what is in the file").unwrap();
+    }
+    // In the empty folder where it works it would find none of them by a relative path.
+    let undone = if reads {
+      "set CLAUDE_CODE_DISABLE_ATTACHMENTS="
+    } else {
+      ""
+    };
+    let program = real(&format!("cd /d \"{}\"\n{undone}", project.display()), "%*");
+    let whole = project.join("notes.txt").display().to_string();
+    let mut session = None;
+    for prompt in [
+      format!("Look at @notes.txt, @src/lib.rs, @\"two words.csv\", @src/ and @{whole}"),
+      "And at @src/lib.rs".to_owned(),
+    ] {
+      let turn = Turn {
+        prompt: prompt.clone(),
+        session: session.take(),
+        ..turn(&live.project)
+      };
+      let agent = live.agent(live.server.access.clone()).with_path(program.path());
+      let (steps, end) = run(agent, turn).await;
+      assert!(matches!(end, End::Done), "{end:?}");
+      session = Some(session_of(&steps));
+      let asked = live.model.asked().pop().unwrap().body.to_string();
+      let words = json!(prompt).to_string();
+      assert!(
+        asked.contains(words.trim_matches('"')),
+        "not the person's words: {asked}"
+      );
+      assert_eq!(asked.contains("what is in the file"), reads, "{asked}");
+      assert!(reads || !asked.contains("lib.rs\\n"), "what is in the folder: {asked}");
+    }
+  }
+}
+
 fn real(commands: &str, arguments: &str) -> TempDir {
   let program = find("claude").unwrap();
   fake(&format!("{commands}\n\"{}\" {arguments}", program.display()))
