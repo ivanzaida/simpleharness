@@ -7,12 +7,12 @@ use lurq::core::{Memo, Signal};
 use lurq::node::Element;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::Shown;
-use simpleharness_link::settings::Settings;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::search::{self, Found};
 use simpleharness_ui::signals::set;
 
+use crate::apart::Apart;
 use crate::desk::Desk;
 use crate::place::{Opened, Place};
 
@@ -104,7 +104,11 @@ fn found(ctx: &mut Ctx, desk: &Desk, text: &Signal<String>, said: &Said) -> Memo
     let names = said.names.clone();
     ctx.memo(move || {
       let (chats, settings, names) = (chats.get(), settings.get(), names.get());
-      let named = chats.iter().filter_map(|chat| Named::of(chat, &names, &settings));
+      let apart = Apart::of(&settings.projects);
+      let named = chats
+        .iter()
+        .filter(|shown| settings.project(&shown.chat.project).is_some())
+        .filter_map(|shown| Named::of(shown, &names, &apart));
       Arc::new(named.collect::<Vec<_>>())
     })
   };
@@ -159,10 +163,9 @@ enum At {
 }
 
 impl Named {
-  fn of(shown: &Arc<Shown>, names: &BTreeMap<ChatId, Arc<str>>, settings: &Settings) -> Option<Self> {
-    let project = settings.project(&shown.chat.project)?;
+  fn of(shown: &Arc<Shown>, names: &BTreeMap<ChatId, Arc<str>>, apart: &Apart<'_>) -> Option<Self> {
     let name = names.get(&shown.chat.id)?.to_string();
-    let project = written_out(project.name()).into_owned();
+    let project = written_out(&apart.name(&shown.chat.project)).into_owned();
     Some(Self {
       shown: shown.clone(),
       in_lowercase: format!("{name}\n{project}").to_lowercase(),

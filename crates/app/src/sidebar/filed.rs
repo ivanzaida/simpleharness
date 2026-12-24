@@ -7,6 +7,7 @@ use simpleharness_link::messages::Shown;
 use simpleharness_link::settings::Settings;
 use simpleharness_ui::rows::Mark;
 
+use crate::apart::Apart;
 use crate::known::Known;
 
 pub type Files = Memo<Arc<Filed>>;
@@ -20,6 +21,7 @@ pub struct Filed {
 #[derive(Debug, PartialEq)]
 pub struct OfProject {
   pub folder: String,
+  pub above: Option<String>,
   pub chats: Arc<[ChatId]>,
   pub archived: Arc<[ChatId]>,
 }
@@ -30,10 +32,12 @@ impl Filed {
     for Shown { chat, .. } in chats.iter().map(|shown| &**shown) {
       own.entry(&chat.project).or_default()[usize::from(chat.put_away)].push(chat.id);
     }
+    let apart = Apart::of(&settings.projects);
     let projects = settings.projects.iter().map(|project| {
       let [chats, archived] = own.remove(&*project.folder).unwrap_or_default();
       OfProject {
         folder: project.folder.clone(),
+        above: apart.above(&project.folder).map(str::to_owned),
         chats: chats.into(),
         archived: archived.into(),
       }

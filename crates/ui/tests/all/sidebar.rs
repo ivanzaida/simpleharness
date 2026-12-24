@@ -208,6 +208,7 @@ fn sidebar_scrolls_beside_its_rows_and_hears_a_press_on_the_whole_of_each() {
       let project = ProjectRow {
         id: "project".into(),
         folder: "E:/work/ferry-times".to_owned(),
+        above: None,
         folded: None,
         is_selected: false,
         buttons: vec![
@@ -326,6 +327,7 @@ impl Component for NamedRow {
       true => Element::from(ProjectRow {
         id: id.as_str().into(),
         folder: Self::whole(number),
+        above: None,
         folded: None,
         is_selected: false,
         buttons: vec![more],
@@ -584,6 +586,7 @@ fn sidebar_cuts_long_names() {
     let project = ProjectRow {
       id: "project".into(),
       folder: own.clone(),
+      above: None,
       folded: Some((1204, Some(Mark::Needs))),
       is_selected: false,
       buttons: Vec::new(),
@@ -620,6 +623,7 @@ fn sidebar_marks_a_folded_project_as_it_does_a_chat() {
     let project = |id: &str, is_selected| ProjectRow {
       id: id.into(),
       folder: r"E:\code\photo-sorter".to_owned(),
+      above: None,
       folded: Some((2, None)),
       is_selected,
       buttons: Vec::new(),

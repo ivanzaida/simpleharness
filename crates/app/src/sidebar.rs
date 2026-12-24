@@ -43,7 +43,7 @@ pub struct Sidebar {
 #[derive(Clone, PartialEq)]
 struct Stands {
   shows: Shows,
-  projects: Vec<String>,
+  projects: Vec<ProjectProps>,
 }
 
 impl Component for Sidebar {
@@ -93,7 +93,13 @@ impl Component for Sidebar {
             .filter(|own| !is_archive || !own.archived.is_empty());
           Stands {
             shows,
-            projects: shown.map(|own| own.folder.clone()).collect(),
+            projects: shown
+              .map(|own| ProjectProps {
+                folder: own.folder.clone(),
+                above: own.above.clone(),
+                is_archive,
+              })
+              .collect(),
           }
         })
       })
@@ -138,9 +144,9 @@ impl Component for Sidebar {
     let words = Words::of(ctx);
     let Stands { shows, projects } = self.stands.get();
     let is_archive = matches!(shows, Shows::Archived { .. });
-    let rows = projects.into_iter().map(|folder| {
-      let key = format!("{folder}-{is_archive}");
-      Element::component_keyed::<ListedProject>(key, ProjectProps { folder, is_archive })
+    let rows = projects.into_iter().map(|project| {
+      let key = format!("{}-{}", project.folder, project.is_archive);
+      Element::component_keyed::<ListedProject>(key, project)
     });
     let shown = sidebar::Sidebar {
       id: Arc::from("sidebar"),

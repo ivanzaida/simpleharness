@@ -17,7 +17,7 @@ use lurq::node::{CursorIcon, Element};
 use crate::controls::{Beside, symbol};
 use crate::i18n::Words;
 use crate::keys::Keys;
-use crate::rows::{Cut, LEAST_OF_A_NAME, Mark, cut};
+use crate::rows::{Cut, LEAST_OF_A_NAME, Mark, cut, middle_dot};
 use crate::signals::set;
 use crate::theme::{NOT_NOW, Radius, Shade, Space, Type, height};
 use crate::title_bar::LEAST_OF_A_PROJECT;
@@ -470,14 +470,7 @@ impl Component for Line {
           .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_NAME))
           .shrink_then(3, ShrinkLimit::MinSize),
       )
-      // In one text with the project it would stand behind a name that is read from right to left.
-      .child(
-        Text::new("·")
-          .variant(Type::Label)
-          .color(Shade::Soft)
-          .nowrap()
-          .flex_shrink(0.0),
-      )
+      .child(middle_dot())
       .child(
         gives(cut(&found.project, Type::Label).color(Shade::Soft))
           .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_PROJECT))

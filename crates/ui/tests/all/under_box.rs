@@ -4,7 +4,7 @@ use std::time::Duration;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row as Across};
 use lurq::core::Signal;
-use lurq::layout::quad::QuadContent;
+use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::Element;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::settings::Theme;
@@ -427,6 +427,27 @@ fn under_box_cuts_the_folder_of_a_project_after_its_name() {
     let menu = screen.bounds("menu");
     assert!((280.0..=320.0).contains(&menu.width), "{menu:?}");
   }
+}
+
+#[test]
+fn under_box_leaves_the_end_of_a_folder_that_is_cut() {
+  let deep = r"E:\shared\customers\northwind-ferries\timetables\winter-2026\checked-by-hand";
+  let mut screen = hangs(project_menu, Opens::Below, move |menu| {
+    menu
+      .item(project("ferry-times", deep).id("deep"))
+      .item(project("photo-sorter", r"E:\code").id("short"))
+  });
+  assert_eq!(says(&screen, "deep"), format!("ferry-times · {deep}"));
+  let line = screen.bounds("deep");
+  let painted = screen.painted();
+  let is_cut = |quad: &Quad| matches!(&quad.content, QuadContent::Text { text, .. } if text.starts_with('…') && text.ends_with(r"\checked-by-hand"));
+  assert!(painted.iter().any(is_cut));
+  screen.picture("under-box-deep-folder");
+  screen.hover_at(line.x + line.width - 60.0, line.y + line.height / 2.0);
+  screen.wait(REST);
+  screen.picture("under-box-deep-folder-tip");
+  assert_eq!(screen.texts().matches(deep).count(), 2);
+  assert_eq!(screen.texts().matches(&format!("· {deep}")).count(), 1);
 }
 
 #[test]
