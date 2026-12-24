@@ -1,10 +1,16 @@
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::Column;
 use lurq::node::Element;
+use simpleharness_ui::agent_menu;
 use simpleharness_ui::menu::Handle;
+use simpleharness_ui::under_box::Opens;
 
-use crate::known::OpenChat;
+use crate::chat::agent_menu::{manage_accounts, open_at};
+use crate::chat::models::choice::Limits;
+use crate::chat::models::instead::{AccountLine, account_line};
+use crate::desk::Desk;
+use crate::known::{Known, OpenChat};
+use crate::place::{Page, Place};
 
 #[derive(Clone, PartialEq)]
 pub struct AccountMenuProps {
@@ -12,16 +18,57 @@ pub struct AccountMenuProps {
   pub handle: Handle,
 }
 
-pub struct AccountMenu;
+pub struct AccountMenu {
+  desk: Desk,
+}
 
 impl Component for AccountMenu {
   type Props = AccountMenuProps;
 
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    Self { desk: Desk::of(ctx) }
   }
 
-  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    Column::new()
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let AccountMenuProps { chat, handle } = ctx.props::<AccountMenuProps>().clone();
+    let is_new = chat.number.get().is_none();
+    let opens = if is_new { Opens::Below } else { Opens::Above };
+    let menu = agent_menu::accounts(&handle, opens).id("account-menu");
+    if !handle.is_open() {
+      return menu;
+    }
+    let known = &self.desk.known;
+    let now = chat.goes_with().map(|with| with.account);
+    let agents = known.agents();
+    let is_now = |id: &str| now.as_deref() == Some(id);
+    let own = agents
+      .into_iter()
+      .find(|agent| agent.accounts.iter().any(|account| is_now(&account.id)));
+    let Some(agent) = own else {
+      return menu;
+    };
+    let limits = Limits::new(known, Some(&chat));
+    let lines = agent.accounts.iter().map(|account| {
+      let AccountLine { line, works } = account_line(ctx, &self.desk, &limits, account);
+      let (known, chat, id) = (known.clone(), chat.clone(), account.id.clone());
+      line
+        .id(format!("account-{id}"))
+        .checked(is_now(&id))
+        .on_select(move || match works {
+          true => choose(&known, &chat, &id),
+          false => open_at(&known, &chat, &id),
+        })
+    });
+    let desk = self.desk.clone();
+    let manage = manage_accounts(ctx).on_select(move || desk.places.go(Place::Settings(Page::Agents)));
+    menu.lines(lines).separator().item(manage)
+  }
+}
+
+fn choose(known: &Known, chat: &OpenChat, account: &str) {
+  if let Some(with) = chat.goes_with()
+    && with.account != account
+  {
+    chat.chosen.set(Some(known.with_account(&with, account)));
   }
 }
