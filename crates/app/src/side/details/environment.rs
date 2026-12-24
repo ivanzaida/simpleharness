@@ -44,27 +44,27 @@ impl Component for EnvironmentOfChat {
 pub fn asks_for_instructions(desk: &Desk, chat: &OpenChat, request: Arc<str>) {
   desk.places.to_message_box();
   let text = chat.draft.text.clone();
+  if text.with_untracked(|text| text.contains(&*request)) {
+    return;
+  }
   if !chat.sending.get_untracked() {
     write_behind(&text, &request);
-  } else if !stands_in(&text, &request) {
-    // The box is emptied once the runner has what is in it now.
-    let sending = chat.sending.clone();
-    desk.runtime().spawn(async move {
-      until(&sending, |is_sending| !is_sending).await;
-      write_behind(&text, &request);
-    });
+    return;
   }
-}
-
-fn stands_in(text: &Signal<String>, request: &str) -> bool {
-  text.with_untracked(|text| text.contains(request))
+  // The box is emptied once the runner has what is in it now.
+  let sending = chat.sending.clone();
+  desk.runtime().spawn(async move {
+    until(&sending, |is_sending| !is_sending).await;
+    write_behind(&text, &request);
+  });
 }
 
 fn write_behind(text: &Signal<String>, request: &str) {
-  if stands_in(text, request) {
-    return;
-  }
   text.update(|text| {
+    // Two presses can wait for the same message, and then both come here at once.
+    if text.contains(request) {
+      return;
+    }
     if text.trim().is_empty() {
       text.clear();
     }
