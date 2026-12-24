@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::Ctx;
+use lurq::app::ctx::{Ctx, Timeout};
 use lurq::app::events::{KeyboardEvent, TextInputEvent};
 use lurq::components::{CaretInfo, InputToken, InputTokenStyle, InputTokens, TextInputController};
 use lurq::core::{ElementRef, Signal};
@@ -62,18 +62,6 @@ impl Naming {
       looks: Arc::default(),
       field,
     };
-    // An answer comes on another thread, and lurq can lose a key or crash if the field is written there.
-    let hears_answer = ctx.create_timeout(Duration::ZERO, {
-      let naming = naming.clone();
-      move || naming.is_answered()
-    });
-    ctx.on_effect({
-      let names = naming.names.clone();
-      move || {
-        names.with(|_| {});
-        hears_answer.restart();
-      }
-    });
     ctx.on_effect({
       let naming = naming.clone();
       move || {
@@ -252,6 +240,7 @@ fn goes_on_a_name(sign: char) -> bool {
 
 struct Files {
   naming: Naming,
+  hears_answer: Timeout,
   on_choose: Arc<dyn Fn(&Named) + Send + Sync>,
 }
 
@@ -260,9 +249,10 @@ impl Component for Files {
 
   fn create(ctx: &mut Ctx) -> Self {
     let naming = ctx.props::<Naming>().clone();
-    let takes = naming.clone();
+    let (hears, takes) = (naming.clone(), naming.clone());
     Self {
       naming,
+      hears_answer: ctx.create_timeout(Duration::ZERO, move || hears.is_answered()),
       on_choose: Arc::new(move |named| takes.takes(named)),
     }
   }
@@ -279,10 +269,13 @@ impl Component for Files {
       keys,
       ..
     } = &self.naming;
+    let names = names.get().unwrap_or_default();
+    // An answer comes on another thread, and lurq can lose a key or crash if the field is written there. A render is on the
+    // window's own, and so is what it starts.
+    self.hears_answer.restart();
     if !handle.is_open() {
       return menu(handle);
     }
-    let names = names.get().unwrap_or_default();
     file_menu(ctx, id, handle, keys, &names, &self.on_choose)
   }
 }
