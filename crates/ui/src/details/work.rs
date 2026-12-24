@@ -168,6 +168,8 @@ impl Picks {
       id: each.into(),
       room: Room::Card,
       is_chosen: false,
+      can_be_stopped: false,
+      refused: None,
       on_press: self.on_press.clone(),
     });
     let heading = card_heading(title)
