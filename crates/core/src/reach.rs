@@ -147,7 +147,9 @@ mod tests {
   async fn reach_does_not_say_the_address_of_a_request() {
     let (address, _serves) = serve(async |mut stream| {
       let _ = stream.read(&mut [0; 4096]).await;
-      let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n").await;
+      let _ = stream
+        .write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n")
+        .await;
     })
     .await;
     let client = Client::builder().no_proxy().build().unwrap();
@@ -155,7 +157,10 @@ mod tests {
     let error = answer.error_for_status().unwrap_err();
     assert!(error.to_string().contains("a-key"), "{error}");
     let said = "HTTP status client error (404 Not Found)";
-    assert_eq!((words(&error), why(&error).sentence), (said.to_owned(), said.to_owned()));
+    assert_eq!(
+      (words(&error), why(&error).sentence),
+      (said.to_owned(), said.to_owned())
+    );
   }
 
   #[test]
