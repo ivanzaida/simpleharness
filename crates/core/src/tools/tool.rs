@@ -33,7 +33,7 @@ pub struct Call<'a> {
   /// It is the one in the steps of the turn, unless the agent's program did not tell us that one.
   pub id: &'a str,
   pub who: &'a Who,
-  /// Of the agent that calls. `None` where nobody has said it.
+  /// `None` where nobody has said whose agent calls.
   pub account: Option<&'a str>,
   pub arguments: &'a Value,
   pub workspace: &'a Workspace,

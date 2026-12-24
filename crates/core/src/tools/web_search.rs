@@ -36,8 +36,7 @@ struct Searches {
   searchers: Arc<dyn Searchers>,
   places: Semaphore,
   longest: Duration,
-  /// By account, when it was.
-  failed: Mutex<HashMap<String, Instant>>,
+  failed_at: Mutex<HashMap<String, Instant>>,
 }
 
 impl WebSearch {
@@ -50,7 +49,7 @@ impl WebSearch {
       searchers,
       places: Semaphore::new(AT_ONCE),
       longest,
-      failed: Mutex::default(),
+      failed_at: Mutex::default(),
     }))
   }
 }
@@ -108,7 +107,7 @@ impl Tool for WebSearch {
     let searches = self.0.clone();
     Ok(Plan {
       needs: vec![Need::Search {
-        query: whole(&query),
+        query: as_typed_by_a_person(&query),
         with: first.name,
       }],
       act: Act::run(async move { searches.search(&query, asks.as_deref(), count).await }),
@@ -139,7 +138,7 @@ impl Searches {
       };
       let name = &searcher.name;
       match timeout_at(until, search).await {
-        Ok(Ok(found)) => return results::told(name, query, &whole(query), found, count).map(Into::into),
+        Ok(Ok(found)) => return results::told(name, query, &as_typed_by_a_person(query), found, count).map(Into::into),
         Ok(Err(SearchError::Unable(error))) => {
           self.has_failed(&searcher);
           why.push(reason(name, &error));
@@ -165,15 +164,15 @@ impl Searches {
 
   fn in_order(&self, asks: Option<&str>) -> Vec<Searcher> {
     let mut searchers = self.searchers.in_order(asks);
-    let mut failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
-    failed.retain(|_, at| at.elapsed() < COMES_LAST);
-    searchers.sort_by_key(|searcher| failed.get(&searcher.account).copied());
+    let mut failed_at = self.failed_at.lock().unwrap_or_else(PoisonError::into_inner);
+    failed_at.retain(|_, at| at.elapsed() < COMES_LAST);
+    searchers.sort_by_key(|searcher| failed_at.get(&searcher.account).copied());
     searchers
   }
 
   fn has_failed(&self, searcher: &Searcher) {
-    let mut failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
-    failed.insert(searcher.account.clone(), Instant::now());
+    let mut failed_at = self.failed_at.lock().unwrap_or_else(PoisonError::into_inner);
+    failed_at.insert(searcher.account.clone(), Instant::now());
   }
 }
 
@@ -215,8 +214,7 @@ fn checked(words: &str, sites: &[String]) -> Result<Query, String> {
   Ok(Query { words, sites })
 }
 
-/// All that goes out, in the words that a person would type for it.
-fn whole(Query { words, sites }: &Query) -> String {
+fn as_typed_by_a_person(Query { words, sites }: &Query) -> String {
   let only: Vec<_> = sites.iter().map(|site| format!("site:{site}")).collect();
   match only.as_slice() {
     [] => words.clone(),
@@ -235,7 +233,7 @@ mod tests {
       let sites: Vec<_> = sites.iter().map(|site| site.to_string()).collect();
       checked(words, &sites)
     };
-    let shown = |words: &str, sites: &[&str]| whole(&query(words, sites).unwrap());
+    let shown = |words: &str, sites: &[&str]| as_typed_by_a_person(&query(words, sites).unwrap());
     assert_eq!(shown(" named\n pipe ", &[]), "named pipe");
     assert_eq!(shown("pipe", &["Docs.rs"]), "pipe site:docs.rs");
     assert_eq!(

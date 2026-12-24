@@ -67,7 +67,7 @@ pub trait Agent: Send + Sync + 'static {
     Box::pin(async { Err(AgentError::Failed(told!("agent.has_no_sign_in"))) })
   }
 
-  /// Searches the web with the account. Dropping the future stops it, like a turn.
+  /// Dropping the future stops it, like a turn.
   fn search<'a>(&'a self, _: &'a Query) -> BoxFuture<'a, Result<Found, SearchError>> {
     Box::pin(async { Err(AgentError::Failed(told!("agent.cannot_search")).into()) })
   }

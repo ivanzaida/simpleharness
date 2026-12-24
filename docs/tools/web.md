@@ -61,7 +61,8 @@ Who searches, for every agent alike:
 
 One that is signed out, at its limit or not installed is passed over, and the next one does it. The question names the account whose turn it
 is, and the step in the chat the one that did it. If nobody can search, the agent is told so, and that it can still read a page whose address
-it knows. DeepSeek and other APIs have no search of their own and need such an account. A search counts towards the plan of the account.
+it knows. DeepSeek and other APIs have no search of their own and need such an account. Each search is a short turn of
+that program, and counts towards what its account may use.
 
 What you are asked to allow is all that goes out: the words and the sites. The program is started for this one search, in an empty folder,
 with the smallest model of the account and with nothing but its search: no other tool, no MCP server, no file and none of your instructions.

@@ -56,7 +56,7 @@ pub struct General {
   pub mode: Mode,
   pub theme: Theme,
   pub delegation: bool,
-  /// The account that searches the web, before all others that can.
+  /// Another account does it while this one cannot.
   pub search_with: Option<String>,
 }
 
