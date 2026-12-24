@@ -1,7 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::IntErrorKind;
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::time::Duration;
 
+use lurq::app::ctx::FocusHandle;
 use lurq::core::{ElementRef, Signal};
 use simpleharness_link::server::{self, Client, Field, Server, ServerPlace};
 use simpleharness_link::settings::{ServerForm, Settings, Typed};
@@ -18,6 +21,8 @@ use crate::settings::server_form::pairs::{Locked, One, Pairs};
 const OURS: &str = "harness";
 const SECRET: &str = "client-secret";
 const TIME: Duration = Duration::from_secs(60);
+/// Those that the runner takes.
+const TIMES: RangeInclusive<Duration> = Duration::from_secs(1)..=Duration::from_hours(24);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Runs {
@@ -68,6 +73,7 @@ pub enum Fault {
   NoClientId,
   NoNumber,
   NoTime,
+  TooMuchTime,
   Unauthorized(String),
   Forbidden(String),
   Said(Told),
@@ -100,6 +106,7 @@ impl Fault {
       Self::NoClientId => words.t("server_form.wrong.no_client_id"),
       Self::NoNumber => words.t("server_form.wrong.no_number"),
       Self::NoTime => words.t("server_form.wrong.no_time"),
+      Self::TooMuchTime => words.t("server_form.wrong.too_much_time"),
       Self::Unauthorized(site) => words.t_args("server_form.wrong.unauthorized", [("site", site)]),
       Self::Forbidden(site) => words.t_args("server_form.wrong.forbidden", [("site", site)]),
       Self::Said(told) => words.told(told),
@@ -142,22 +149,23 @@ pub struct Places {
   pub client_id: ElementRef,
   pub client_secret: ElementRef,
   pub time: ElementRef,
+  pub more: ElementRef,
 }
 
 impl Form {
-  pub fn begin(server: Option<&Server>, words: &Words, on_removed: &Arc<dyn Fn() + Send + Sync>) -> Self {
+  pub fn begin(server: Option<&Server>, words: &Words, focus: &FocusHandle) -> Self {
     let text = |text: &str| Signal::new(text.to_owned());
     let mut form = Self {
       name: text(""),
       runs: Signal::new(Runs::OnTheWeb),
       address: text(""),
-      headers: Pairs::new(Pair::Header, on_removed.clone()),
+      headers: Pairs::new(Pair::Header, focus),
       client_id: text(""),
       client_secret: Locked::empty(Value::Locked),
       scopes: text(""),
       command: text(""),
       folder: text(""),
-      variables: Pairs::new(Pair::Variable, on_removed.clone()),
+      variables: Pairs::new(Pair::Variable, focus),
       time: Time::new(server.map_or(TIME, |server| server.timeout), words),
       places: Places::default(),
     };
@@ -488,7 +496,7 @@ impl Time {
 
   fn read(&self) -> Result<Duration, Fault> {
     let text = self.text.get();
-    if *text == *self.begun.0 {
+    if *text == *self.begun.0 && TIMES.contains(&self.begun.1) {
       return Ok(self.begun.1);
     }
     let text = text.trim();
@@ -497,15 +505,20 @@ impl Time {
     if !unit.is_empty() && !self.units.contains(&unit) {
       return Err(Fault::NoNumber);
     }
-    let seconds: usize = number
-      .replace(&*self.thousands, "")
-      .parse()
-      .map_err(|_| Fault::NoNumber)?;
+    let seconds = match number.replace(&*self.thousands, "").parse::<usize>() {
+      Ok(seconds) => seconds,
+      Err(error) if *error.kind() == IntErrorKind::PosOverflow => usize::MAX,
+      Err(_) => return Err(Fault::NoNumber),
+    };
     let is_grouped = || number == grouped(seconds).replace(',', &self.thousands);
-    match seconds {
-      _ if !number.chars().all(|char| char.is_ascii_digit()) && !is_grouped() => Err(Fault::NoNumber),
-      0 => Err(Fault::NoTime),
-      _ => Ok(Duration::from_secs(seconds as u64)),
+    if !number.chars().all(|char| char.is_ascii_digit()) && !is_grouped() {
+      return Err(Fault::NoNumber);
+    }
+    let time = Duration::from_secs(seconds as u64);
+    match time {
+      _ if time < *TIMES.start() => Err(Fault::NoTime),
+      _ if time > *TIMES.end() => Err(Fault::TooMuchTime),
+      _ => Ok(time),
     }
   }
 }

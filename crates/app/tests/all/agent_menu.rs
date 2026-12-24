@@ -626,7 +626,9 @@ fn agent_menu_has_a_typed_effort_for_every_api_that_was_added() {
   write(&mut screen, "low");
   key(&mut screen, "Enter");
   let sonnet = "anthropic/claude-sonnet-5.6";
-  assert!(screen.is_there("agent-menu"), "one can go on to the model");
+  assert!(!screen.is_there("agent-menu"));
+  press(&mut screen, "agent");
+  press(&mut screen, "agent-OpenRouter");
   press(&mut screen, "more-models");
   assert_eq!(goes_with(&screen), Some(with(OPENROUTER, sonnet, Some("low"))));
   assert_eq!(says(&screen, "effort"), "Effort low");
@@ -1425,6 +1427,61 @@ fn agent_menu_of_the_settings_has_the_models_of_one_account() {
 }
 
 #[test]
+fn agent_menu_of_the_settings_finds_a_model_by_what_one_types() {
+  let stage = Stage::drawn();
+  stage.change(hundreds);
+  let (mut screen, heard) = of_its_own(&stage, with(OPENROUTER, "maker/model-7", None));
+  assert_eq!(screen.focus().as_deref(), Some("search-models"));
+  assert_eq!(models(&mut screen).len(), 6, "the first five and the chosen one");
+  screen.picture("agent-menu-of-the-settings-search");
+  key(&mut screen, "Down");
+  key(&mut screen, "Down");
+  write(&mut screen, "29 Model");
+  assert_eq!(screen.value("search-models"), "29 Model");
+  let found =
+    ["29", "129", "229", "290", "291", "292", "293", "294", "295", "296"].map(|number| format!("maker/model-{number}"));
+  assert_eq!(models(&mut screen)[..10], found);
+  screen.picture("agent-menu-of-the-settings-found");
+  key(&mut screen, "Enter");
+  assert!(!screen.is_there("model-menu"));
+  assert_eq!(*heard.lock().unwrap(), [with(OPENROUTER, "maker/model-29", None)]);
+
+  press(&mut screen, "opens");
+  assert_eq!(screen.value("search-models"), "");
+  write(&mut screen, "maker");
+  assert_eq!(models(&mut screen).len(), 50);
+  press(&mut screen, "more-found");
+  assert_eq!(models(&mut screen).len(), 300);
+  write(&mut screen, "s");
+  assert!(models(&mut screen).is_empty() && screen.shows("No model found"));
+}
+
+#[test]
+fn agent_menu_of_the_settings_has_a_search_only_where_it_hides_models() {
+  let stage = Stage::drawn();
+  let number = |number| model(&format!("model-{number}"), &format!("Model {number}"), &[]);
+  let lists = |stage: &Stage, many| {
+    stage.change(|world| {
+      let models = (1..=many).map(number);
+      world.models.insert(OPENROUTER.to_owned(), Ok(models.collect()));
+    });
+  };
+  for (many, has_search) in [(5, false), (6, true)] {
+    lists(&stage, many);
+    let (screen, _) = of_its_own(&stage, with(OPENROUTER, "model-1", None));
+    assert_eq!(screen.is_there("search-models"), has_search, "{many}");
+  }
+
+  let held = stage.holds(|ask| matches!(ask, Ask::Models(_)));
+  let (mut screen, _) = of_its_own(&stage, with(OPENROUTER, "model-1", None));
+  assert!(!screen.is_there("search-models"));
+  held.go();
+  screen.awaits_id("search-models");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("search-models"));
+}
+
+#[test]
 fn agent_menu_of_the_settings_counts_a_typed_effort_at_once() {
   let stage = Stage::drawn();
   let sonnet = "anthropic/claude-sonnet-5.6";
@@ -1452,13 +1509,12 @@ fn agent_menu_of_the_settings_counts_a_typed_effort_at_once() {
   press(&mut screen, "opens");
   press(&mut screen, "effort");
   write(&mut screen, "low");
-  key(&mut screen, "Enter");
+  press(&mut screen, "more-models");
   assert_eq!(
     says(&screen, "effort"),
     "Effort low",
     "though the runner has not told it yet"
   );
-  press(&mut screen, "more-models");
   press(&mut screen, "model-x-ai/grok-5");
   assert_eq!(
     *heard.lock().unwrap(),
@@ -1466,6 +1522,17 @@ fn agent_menu_of_the_settings_counts_a_typed_effort_at_once() {
       with(OPENROUTER, sonnet, Some("low")),
       with(OPENROUTER, "x-ai/grok-5", Some("low"))
     ]
+  );
+
+  press(&mut screen, "opens");
+  press(&mut screen, "effort");
+  write(&mut screen, "max");
+  key(&mut screen, "Enter");
+  assert!(!screen.is_there("model-menu"), "as after a click on one");
+  assert_eq!(
+    heard.lock().unwrap().last(),
+    Some(&with(OPENROUTER, sonnet, Some("max"))),
+    "whoever opened it has taken nothing over"
   );
 }
 
