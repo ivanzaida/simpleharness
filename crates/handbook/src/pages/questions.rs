@@ -11,6 +11,7 @@ use lurq::node::Element;
 use simpleharness_link::question::{self, Picked};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::Stroke;
 use simpleharness_ui::notice::{failed, refused, stopped, working};
 use simpleharness_ui::plan::{self, Fold, PlanState, PlanStep, fold};
@@ -26,12 +27,13 @@ pub const PAGE: Page = Page::of("questions", "Questions", draw);
 const COLUMN: f32 = 760.0;
 
 fn draw(ctx: &mut Ctx) -> Element {
+  let words = Words::of(ctx);
   all([
     cards(),
     choices(),
-    component("question::answers").within(COLUMN, "Answered and left out", answers(&answered())),
-    plan_steps(),
-    folds(),
+    component("question::answers").within(COLUMN, "Answered and left out", answers(&words, &answered())),
+    plan_steps(&words),
+    folds(&words),
     no_answers(ctx),
     failures(),
     component("notice::working").within(
@@ -220,12 +222,13 @@ fn answered() -> [Answer; 3] {
   ]
 }
 
-fn plan_steps() -> Shown {
-  let of = |words: &str, state| {
-    plan::step(&PlanStep {
-      words: words.to_owned(),
+fn plan_steps(words: &Words) -> Shown {
+  let of = |step: &str, state| {
+    let step = PlanStep {
+      words: step.to_owned(),
       state,
-    })
+    };
+    plan::step(words, &step)
   };
   component("plan::step")
     .within(
@@ -250,25 +253,25 @@ fn plan_steps() -> Shown {
     )
 }
 
-fn folds() -> Shown {
+fn folds(words: &Words) -> Shown {
   component("plan::fold")
     .state(
       "Those before",
-      fold("fold-earlier", Fold::Earlier { hidden: 10 }, || {}),
+      fold(words, "fold-earlier", Fold::Earlier { hidden: 10 }, || {}),
     )
-    .state("Those after", fold("fold-more", Fold::More { hidden: 9 }, || {}))
-    .state("All are there", fold("fold-less", Fold::Less, || {}))
+    .state("Those after", fold(words, "fold-more", Fold::More { hidden: 9 }, || {}))
+    .state("All are there", fold(words, "fold-less", Fold::Less, || {}))
 }
 
 fn no_answers(ctx: &mut Ctx) -> Shown {
-  let again = Clock::of(ctx).now() + 8000;
+  let (words, again) = (Words::of(ctx), Clock::of(ctx).now() + 8000);
   component("step::unanswered")
     .within(
       COLUMN,
       "The agent says when it asks again",
-      unanswered(Some(again), Some((3, Some(10)))),
+      unanswered(&words, Some(again), Some((3, Some(10)))),
     )
-    .within(COLUMN, "It does not", unanswered(None, None))
+    .within(COLUMN, "It does not", unanswered(&words, None, None))
 }
 
 fn failures() -> Shown {

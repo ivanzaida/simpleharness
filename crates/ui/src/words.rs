@@ -258,24 +258,6 @@ fn local(millis: u64, zone: &TimeZone) -> ZonedDateTime {
     .to_zoned_datetime(zone.clone())
 }
 
-pub fn took(millis: u64) -> String {
-  let seconds = (millis / SECOND).max(1);
-  match (seconds / 3600, seconds / 60 % 60, seconds % 60) {
-    (0, 0, seconds) => format!("{seconds} s"),
-    (0, minutes, 0) => format!("{minutes} min"),
-    (0, minutes, seconds) => format!("{minutes} min {seconds} s"),
-    (hours, 0, _) => format!("{hours} h"),
-    (hours, minutes, _) => format!("{hours} h {minutes} min"),
-  }
-}
-
-pub fn count(many: usize, one: &str, more: &str) -> String {
-  match many {
-    1 => format!("1 {one}"),
-    _ => format!("{} {more}", grouped(many)),
-  }
-}
-
 pub fn grouped(number: usize) -> String {
   let digits = number.to_string();
   let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
@@ -286,31 +268,6 @@ pub fn grouped(number: usize) -> String {
     grouped.push(digit);
   }
   grouped
-}
-
-pub fn short(number: u64) -> String {
-  match number {
-    0..1000 => number.to_string(),
-    1000..999_500 => in_units(number, 1000, "k"),
-    _ => in_units(number, 1_000_000, "M"),
-  }
-}
-
-pub fn size(bytes: u64) -> String {
-  match bytes {
-    1 => "1 byte".to_owned(),
-    0..1000 => format!("{bytes} bytes"),
-    1000..999_500 => in_units(bytes, 1000, " KB"),
-    999_500..999_500_000 => in_units(bytes, 1_000_000, " MB"),
-    _ => in_units(bytes, 1_000_000_000, " GB"),
-  }
-}
-
-fn in_units(number: u64, unit: u64, sign: &str) -> String {
-  match rounded(number, unit) {
-    (units, 0) => format!("{units}{sign}"),
-    (units, tenths) => format!("{units}.{tenths}{sign}"),
-  }
 }
 
 fn rounded(number: u64, unit: u64) -> (u64, u64) {
@@ -345,14 +302,6 @@ pub fn mode_symbol(mode: Mode) -> &'static str {
     Mode::Read => "eye",
     Mode::Write => "pencil",
     Mode::Autopilot => "chevrons-right",
-  }
-}
-
-pub fn mode(mode: Mode) -> &'static str {
-  match mode {
-    Mode::Read => "Workspace read",
-    Mode::Write => "Workspace write",
-    Mode::Autopilot => "Autopilot",
   }
 }
 

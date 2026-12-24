@@ -9,9 +9,16 @@ use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row, Text};
 use lurq::core::{Memo, Signal};
 use lurq::node::Element;
+use simpleharness_link::approval::{FileChange, Part as Side};
+use simpleharness_link::changes::Lines;
+use simpleharness_ui::code::Stands;
+use simpleharness_ui::diff::{self, Diff};
 use simpleharness_ui::i18n::check::{Crate, Files};
 use simpleharness_ui::i18n::{self, ENGLISH, Part, TEXTS, Texts, Words};
 use simpleharness_ui::message_box::{MessageBox, Press, State};
+use simpleharness_ui::output::{Output, Printed};
+use simpleharness_ui::reply::{Pressed, Reply};
+use simpleharness_ui::rows::changed;
 
 use crate::support::Screen;
 
@@ -53,7 +60,34 @@ const UKRAINIAN: Texts = Texts {
         "send": "Надіслати"
       }"#,
     ),
-    ("words", r#"{ "thousands": "\u00a0" }"#),
+    (
+      "code",
+      r#"{
+        "characters_left_out": {
+          "one": "… ще {{count}} символ",
+          "few": "… ще {{count}} символи",
+          "many": "… ще {{count}} символів"
+        }
+      }"#,
+    ),
+    ("copy", r#"{ "copy": "Копіювати" }"#),
+    (
+      "diff",
+      r#"{
+        "line_ends": {
+          "changed": "Кінці рядків: {{is}}, а були {{was}}",
+          "unix": "Unix",
+          "windows": "Windows"
+        },
+        "moved_from": "Раніше {{path}}"
+      }"#,
+    ),
+    ("output", r#"{ "not_kept": "Попередні {{size}} не збережено" }"#),
+    ("reply", r#"{ "code": "Код", "picture": "Зображення" }"#),
+    (
+      "words",
+      r#"{ "size": { "kilobytes": "{{number}} КБ" }, "thousands": "\u00a0" }"#,
+    ),
   ],
 };
 
@@ -249,6 +283,94 @@ fn i18n_changes_the_words_that_are_shown_and_nothing_that_was_written() {
   }
 }
 
+#[test]
+fn i18n_says_anew_what_was_worked_out_before() {
+  let change = Arc::new(FileChange {
+    path: "new.csv".to_owned(),
+    before: Some(Side::Whole("one\n".to_owned())),
+    after: Some(Side::Whole("one\r\n".to_owned())),
+  });
+  let printed = |text: &str, before: u64| {
+    Signal::new(Printed {
+      pieces: vec![text.into()],
+      before,
+      is_there: true,
+      is_over: true,
+      is_gone: false,
+    })
+  };
+  let (short, long) = (printed("ferry", 2000), printed(&"x".repeat(4003), 0));
+  let on_press: Arc<dyn Fn(Pressed) + Send + Sync> = Arc::new(|_| {});
+  let mut screen = Screen::of((640, 1200), move |_| {
+    let diff = Diff {
+      id: "diff".into(),
+      label: "new.csv".into(),
+      change: change.clone(),
+      moved_from: Some("old.csv".into()),
+      is_proposed: false,
+      shown: diff::Shown::default(),
+    };
+    let output = |id: &str, printed: &Signal<Printed>| Output {
+      id: id.into(),
+      label: "Ferry".into(),
+      has_heading: false,
+      printed: printed.clone(),
+      stands: Stands::InChat,
+    };
+    let reply = Reply {
+      id: "reply".into(),
+      text: "![](https://a.example/ferry.png)\n\n~~~\nferry\n~~~".into(),
+      grows: false,
+      on_press: on_press.clone(),
+    };
+    let lines = Lines {
+      added: 1204,
+      removed: 0,
+    };
+    Column::new()
+      .child(changed(lines))
+      .child(diff)
+      .child(output("short", &short))
+      .child(output("long", &long))
+      .child(reply)
+      .into()
+  });
+  i18n::add(screen.app(), &UKRAINIAN);
+  let in_english = [
+    "+1,204",
+    "Moved from old.csv",
+    "Line ends changed from Unix to Windows",
+    "2 KB before this are not kept",
+    "x … 3 more characters",
+    "Picture",
+    "Code",
+  ];
+  let in_ukrainian = [
+    "+1\u{a0}204",
+    "Раніше old.csv",
+    "Кінці рядків: Windows, а були Unix",
+    "Попередні 2 КБ не збережено",
+    "x … ще 3 символи",
+    "Зображення",
+    "Код",
+  ];
+  for (language, says) in [(ENGLISH, in_english), ("uk", in_ukrainian), (ENGLISH, in_english)] {
+    i18n::speak(screen.app(), language);
+    screen.settle();
+    for says in says {
+      assert!(screen.shows(says), "{says}");
+    }
+    let left_out = match language {
+      ENGLISH => " … 3 more characters",
+      _ => " … ще 3 символи",
+    };
+    screen.click("long");
+    screen.key("Ctrl+A");
+    screen.key("Ctrl+C");
+    assert!(screen.copied().unwrap().ends_with(left_out), "in {language}");
+  }
+}
+
 /// Once lurq has mended this, a memo can read texts as well.
 #[test]
 fn i18n_waits_for_ever_in_a_memo_when_the_language_changes() {
@@ -288,7 +410,7 @@ fn i18n_check_finds_what_a_person_would_read_in_the_code() {
         _ => format!("{quote} s"),
       };
       let more = count(3, "ferry late", r#"ferries "late""#);
-      let many = (words::count(more, "ferry", "ferries"), count(more, "one", "all"));
+      let many = (Text::new("ferry"), tip(more, "ferries"), item("one", "all"));
       on_page(ctx, "Ctrl+N", move || {
         desk.say("There is no ferry yet");
         true
@@ -314,7 +436,6 @@ fn i18n_check_finds_what_a_person_would_read_in_the_code() {
     const LAST: &str = "Können";
   "##;
   let demo = Crate {
-    name: "demo".to_owned(),
     code_by_path: files([("demo/src/ferry.rs", source)]),
     ..Crate::default()
   };
@@ -346,7 +467,6 @@ fn i18n_check_finds_what_a_person_would_read_in_the_code() {
 #[test]
 fn i18n_check_finds_keys_and_texts_that_do_not_belong_together() {
   let demo = Crate {
-    name: "demo".to_owned(),
     texts_by_language: [
       (
         ENGLISH.to_owned(),
@@ -410,6 +530,7 @@ fn i18n_check_finds_keys_and_texts_that_do_not_belong_together() {
     "demo/src/ferry.rs:5: there is no text `harbour.name`",
     "demo/src/ferry.rs:6: the key `ferries.{name}` is put together, so that nobody can tell what is used",
     "demo/src/ferry.rs:7: the text `common.stop` is read in a memo or an effect, which would wait for ever",
+    "nobody uses the text `common.cancel`",
     "nobody uses the text `ferries.nobody`",
     "`ui` has a text `ferries.twice` as well",
     "the text `ferries.Loud` in `en` has a key that is not in small letters",

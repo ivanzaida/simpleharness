@@ -43,6 +43,8 @@ pub enum State {
   #[default]
   Ready,
   CannotSend,
+  /// For a moment only, so the plus does not dim as with `CannotSend`.
+  NotYet,
   AgentWorks,
   OnItsWay,
 }
@@ -104,6 +106,10 @@ impl MessageBox {
 
   fn is_locked(&self) -> bool {
     self.state == State::OnItsWay
+  }
+
+  fn can_attach(&self) -> bool {
+    !matches!(self.state, State::OnItsWay | State::CannotSend)
   }
 }
 
@@ -278,7 +284,7 @@ impl Whole {
     let attach = message.on(Press::Attach);
     let plus = icon_button("plus", &Words::of(ctx).t("message_box.attach"))
       .id(message.part("attach"))
-      .disabled(message.is_locked())
+      .disabled(!message.can_attach())
       .focuses(&self.field)
       .on_click(move |_| attach())
       .mount(ctx);
@@ -453,13 +459,13 @@ impl Component for Go {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Goes { message, field } = ctx.props::<Goes>().clone();
     let (name, label, press) = match message.state {
-      State::Ready | State::CannotSend => ("send", "message_box.send", Press::Send),
+      State::Ready | State::CannotSend | State::NotYet => ("send", "message_box.send", Press::Send),
       State::AgentWorks => ("stop", "common.stop", Press::Stop),
       State::OnItsWay => ("take-back", "message_box.take_back", Press::TakeBack),
     };
     let can = match message.state {
       State::Ready => !message.pictures.is_empty() || self.has_words.get(),
-      State::CannotSend => false,
+      State::CannotSend | State::NotYet => false,
       State::AgentWorks | State::OnItsWay => true,
     };
     let sends = matches!(press, Press::Send);
@@ -482,6 +488,10 @@ impl Component for Go {
     };
     button.mount(ctx)
   }
+}
+
+pub fn add_account(ctx: &Ctx) -> Button {
+  plain(&Words::of(ctx).t("message_box.add_account")).size(ButtonSize::Sm)
 }
 
 /// What is cut becomes a tooltip only with `.mount(ctx)`.

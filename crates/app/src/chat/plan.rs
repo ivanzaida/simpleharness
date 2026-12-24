@@ -52,7 +52,7 @@ impl Component for PlanLine {
     .result(Some(done.to_string()))
     .opens(Opens::Below { is_open }, self.folding.on_press());
     match is_open {
-      true => line.below(steps(&chat, key, &plan)),
+      true => line.below(steps(&Words::of(ctx), &chat, key, &plan)),
       false => line,
     }
   }
@@ -64,7 +64,7 @@ struct Unfolded {
   later: bool,
 }
 
-fn steps(chat: &OpenChat, key: Key, plan: &Plan) -> Column {
+fn steps(words: &Words, chat: &OpenChat, key: Key, plan: &Plan) -> Column {
   let all = plan.steps.len();
   let near = match plan.works && all > MOST {
     true => around_the_one_at_work(&plan.steps),
@@ -74,12 +74,15 @@ fn steps(chat: &OpenChat, key: Key, plan: &Plan) -> Column {
   let now = unfolded.get();
   let from = if now.earlier { 0 } else { near.start };
   let to = if now.later { all } else { near.end };
-  let shown = (from..to).map(|at| plan::step(&plan.steps[at]).key(format!("step-{at}")));
+  let shown = (from..to).map(|at| plan::step(words, &plan.steps[at]).key(format!("step-{at}")));
 
   let folds = |name: &str, hidden: Row, is_unfolded: bool, turns: fn(&mut Unfolded)| {
     let unfolded = unfolded.clone();
     let row = if is_unfolded { Row::Less } else { hidden };
-    plan::fold(&format!("plan-{key}-{name}"), row, move || unfolded.update(turns)).key(name)
+    plan::fold(words, &format!("plan-{key}-{name}"), row, move || {
+      unfolded.update(turns)
+    })
+    .key(name)
   };
   let earlier = (near.start > 0).then(|| {
     let hidden = Row::Earlier { hidden: near.start };

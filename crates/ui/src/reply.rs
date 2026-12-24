@@ -4,6 +4,7 @@ mod pieces;
 mod unfinished;
 mod written;
 
+use std::mem;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use lurq::app::App;
@@ -19,6 +20,7 @@ pub use self::leads::Pressed;
 use self::leads::{leads_to, shown};
 use self::pieces::Pieces;
 use self::written::Written;
+use crate::i18n::Words;
 use crate::theme::{Space, text};
 
 type OnPress = Arc<dyn Fn(Pressed) + Send + Sync>;
@@ -46,9 +48,16 @@ impl From<Reply> for Element {
   }
 }
 
+#[derive(Clone, Default, PartialEq)]
+struct Names {
+  code: Arc<str>,
+  unnamed_picture: Arc<str>,
+}
+
 struct ReplyText {
   app: App,
   pieces: Mutex<Pieces<MarkdownProps>>,
+  names_in_pieces: Mutex<Names>,
   /// What the links ask, for they are not made again with a new one.
   on_press: Arc<Mutex<OnPress>>,
 }
@@ -61,6 +70,7 @@ impl Component for ReplyText {
     Self {
       app: ctx.app_ref().clone(),
       pieces: Mutex::default(),
+      names_in_pieces: Mutex::default(),
       on_press: Arc::new(Mutex::new(ctx.props::<Reply>().on_press.clone())),
     }
   }
@@ -73,8 +83,18 @@ impl Component for ReplyText {
       on_press,
     } = ctx.props::<Reply>().clone();
     *lock(&self.on_press) = on_press;
+    let words = Words::of(ctx);
+    let names = Names {
+      code: words.t("reply.code"),
+      unnamed_picture: words.t("reply.picture"),
+    };
     let mut pieces = lock(&self.pieces);
-    pieces.follow(&text, grows, |written| self.document(&id, written));
+    if mem::replace(&mut *lock(&self.names_in_pieces), names.clone()) != names {
+      *pieces = Pieces::default();
+    }
+    pieces.follow(&text, grows, &names.unnamed_picture, |written| {
+      self.document(&id, written, &names.code)
+    });
     // A piece stays where it is, so that its number is its name.
     let documents = pieces
       .iter()
@@ -88,7 +108,7 @@ impl Component for ReplyText {
 }
 
 impl ReplyText {
-  fn document(&self, id: &Arc<str>, written: &Written) -> MarkdownProps {
+  fn document(&self, id: &Arc<str>, written: &Written, code: &Arc<str>) -> MarkdownProps {
     let (app, on_press) = (self.app.clone(), self.on_press.clone());
     MarkdownProps::new(&*written.source)
       .selectable(true)
@@ -99,7 +119,12 @@ impl ReplyText {
           on_press(pressed);
         }
       })
-      .code_blocks(block::numbered(id.clone(), written.codes_before, written.codes.clone()))
+      .code_blocks(block::numbered(
+        code.clone(),
+        id.clone(),
+        written.codes_before,
+        written.codes.clone(),
+      ))
   }
 }
 
