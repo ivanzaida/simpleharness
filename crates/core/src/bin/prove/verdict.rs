@@ -109,7 +109,7 @@ fn unfinished(entries: &[Told]) -> Vec<String> {
     };
     match ended {
       Ended::Done => {}
-      Ended::Failed(failure) => doubts.push(failure.sentence.clone()),
+      Ended::Failed(failure) => doubts.push(failure.told.sentence.clone()),
       Ended::Stopped => doubts.push(format!("{whose} was stopped.")),
       Ended::Interrupted => doubts.push(format!("{whose} was interrupted, for the runner ended.")),
     }

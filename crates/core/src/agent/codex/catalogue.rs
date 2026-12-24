@@ -1,4 +1,6 @@
 use serde_json::{Value, json};
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 
 use super::not_kept_from_writing;
 use crate::agent::{AgentError, Model, Turn};
@@ -37,31 +39,26 @@ impl Catalogue {
 
   /// Codex itself would make up an entry for an unknown model, send any word as an effort, and leave out pictures.
   pub fn choose(&self, turn: &Turn, with_key: bool) -> Result<&Entry, AgentError> {
-    let failed = |why: String| Err(AgentError::Failed(why));
+    let failed = |why: Told| Err(AgentError::Failed(why));
     let entry = match &turn.model {
       Some(model) => self.entries.iter().find(|entry| entry.model.id == *model),
       None => self.default(with_key),
     };
     let Some(entry) = entry else {
       return failed(match &turn.model {
-        Some(model) => format!("Codex has no model `{model}`. `codex debug models` lists those it has."),
-        None => "Codex has no model for this account in its list.".into(),
+        Some(model) => told!("codex.no_such_model", model),
+        None => told!("codex.no_model"),
       });
     };
     let Model { id, efforts, .. } = &entry.model;
     if let Some(effort) = turn.effort.as_ref().filter(|effort| !efforts.contains(effort)) {
       return failed(match &efforts[..] {
-        [] => format!("Codex's model `{id}` leaves no choice of how long it thinks."),
-        _ => format!(
-          "Codex's model `{id}` has no effort `{effort}`, only {}.",
-          efforts.join(", ")
-        ),
+        [] => told!("codex.no_efforts", model = id),
+        _ => told!("codex.no_such_effort", model = id, effort, efforts = efforts.join(", ")),
       });
     }
     if !turn.images.is_empty() && !entry.takes_pictures {
-      return failed(format!(
-        "Codex's model `{id}` cannot look at pictures. Choose another one."
-      ));
+      return failed(told!("codex.no_pictures", model = id));
     }
     Ok(entry)
   }
@@ -80,26 +77,26 @@ impl Catalogue {
   }
 }
 
-fn without_own_tools(said: &str) -> Result<Catalogue, String> {
+fn without_own_tools(said: &str) -> Result<Catalogue, Told> {
   let mut list: Value =
-    serde_json::from_str(said).map_err(|error| format!("its list of models is not JSON ({error})"))?;
+    serde_json::from_str(said).map_err(|error| told!("codex.list_not_json", why = error.to_string()))?;
   // Not `list["models"]`: that panics where there is no object.
   let models = list
     .get_mut("models")
     .and_then(Value::as_array_mut)
     .filter(|models| !models.is_empty())
-    .ok_or("its list of models is empty")?;
+    .ok_or_else(|| told!("codex.list_empty"))?;
   let mut entries = Vec::new();
   for model in models {
     let name = model["slug"]
       .as_str()
-      .ok_or("a model in its list has no name")?
+      .ok_or_else(|| told!("codex.list_unnamed"))?
       .to_owned();
     entries.push(entry(&name, model));
     let entry = model
       .as_object_mut()
       .filter(|entry| entry.contains_key(PATCH_TOOL))
-      .ok_or_else(|| format!("its list does not say whether {name} gets the patch tool"))?;
+      .ok_or_else(|| told!("codex.list_patch_tool", model = &name))?;
     match entry.get("tool_mode").unwrap_or(&Value::Null) {
       Value::Null => {}
       // `code_mode_only` would leave our tools to scripts, where a long answer is cut and a call that takes long has to
@@ -108,9 +105,7 @@ fn without_own_tools(said: &str) -> Result<Catalogue, String> {
         entry.insert("tool_mode".into(), json!("code_mode"));
       }
       mode => {
-        return Err(format!(
-          "its list offers {name} its tools in a way simpleharness does not know ({mode})"
-        ));
+        return Err(told!("codex.list_tool_mode", model = &name, mode = mode.to_string()));
       }
     }
     entry.insert(PATCH_TOOL.into(), Value::Null);

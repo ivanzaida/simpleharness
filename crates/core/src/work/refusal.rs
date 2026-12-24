@@ -1,7 +1,6 @@
 use simpleharness_link::messages::Refusal;
 
 pub use super::room::refusal::refused;
-pub(crate) use super::room::refusal::sentence;
 use super::room::refusal::{of_chat, of_settings};
 use crate::agent::AgentError;
 use crate::conversation::ChatError;
@@ -24,14 +23,14 @@ impl From<SettingsError> for Refusal {
 
 impl From<StoreError> for Refusal {
   fn from(error: StoreError) -> Self {
-    refused(sentence(&error))
+    refused(error.told())
   }
 }
 
 impl From<AgentError> for Refusal {
   fn from(error: AgentError) -> Self {
-    let Failure { kind, sentence } = (&error).into();
-    Self { kind, sentence }
+    let Failure { kind, told } = (&error).into();
+    Self { kind, told }
   }
 }
 
@@ -41,8 +40,8 @@ impl From<SignInError> for Refusal {
       SignInError::Needed => FailureKind::SignedOut,
       SignInError::Failed(_) => FailureKind::Other,
     };
-    let sentence = sentence(&error);
-    Self { kind, sentence }
+    let told = error.told().whole();
+    Self { kind, told }
   }
 }
 
@@ -57,13 +56,11 @@ mod tests {
       model: None,
       until: None,
     };
-    let expected = Refusal {
-      kind: FailureKind::AtLimit { until: None },
-      sentence: "Codex is at its limit.".into(),
-    };
-    assert_eq!(Refusal::from(limit), expected);
+    let limit = Refusal::from(limit);
+    assert_eq!(limit.kind, FailureKind::AtLimit { until: None });
+    assert_eq!(limit.told.sentence, "Codex is at its limit.");
     let signed_out = Refusal::from(SignInError::Needed);
     assert_eq!(signed_out.kind, FailureKind::SignedOut);
-    assert_eq!(signed_out.sentence, "The server wants you to sign in.");
+    assert_eq!(signed_out.told.sentence, "The server wants you to sign in.");
   }
 }
