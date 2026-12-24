@@ -122,7 +122,7 @@ impl Named {
   fn of(shown: &Arc<Shown>, settings: &Settings) -> Option<Self> {
     let project = settings.project(&shown.chat.project)?;
     let name = words::chat_name(&shown.chat).to_owned();
-    let project = written_out(words::split_path(&project.folder).0).into_owned();
+    let project = written_out(project.name()).into_owned();
     Some(Self {
       shown: shown.clone(),
       in_lowercase: format!("{name}\n{project}").to_lowercase(),

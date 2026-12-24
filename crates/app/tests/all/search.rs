@@ -354,8 +354,12 @@ fn search_opens_over_the_window_and_its_title_bar_closes_it() {
 fn search_finds_by_the_words_of_title_and_project() {
   let stage = Stage::with(with_archived());
   stage.change(|world| {
-    world.chats.push(chat(30, FERRY_TIMES, "Telephoto lens: Größe, size", 0));
-    world.chats.push(chat(31, r"E:\code\removed", "Photos of a project that is gone", 0));
+    world
+      .chats
+      .push(chat(30, FERRY_TIMES, "Telephoto lens: Größe, size", 0));
+    world
+      .chats
+      .push(chat(31, r"E:\code\removed", "Photos of a project that is gone", 0));
   });
   let mut screen = searching(&stage, "");
   for (typed, expected) in [
@@ -379,10 +383,26 @@ fn search_finds_by_the_words_of_title_and_project() {
 }
 
 #[test]
+fn search_opens_what_the_arrow_keys_choose() {
+  let stage = Stage::with(with_archived());
+  let mut screen = searching(&stage, "photo");
+  assert_eq!(found(&screen), [HEIC, DUPLICATES, RENAME_PHOTOS, START_PAGE]);
+  for key in ["Down", "Down", "Up", "Enter"] {
+    screen.key(key);
+  }
+  screen.settle();
+  assert_eq!(place(&screen), Place::Chat(DUPLICATES));
+  assert!(!screen.is_there("search-chats"));
+}
+
+#[test]
 fn search_marks_archived_chats_and_opens_them() {
   let stage = Stage::with(with_archived());
   let mut screen = searching(&stage, "bicycles");
-  assert_eq!(words(&screen, "search-chats-20"), "Fares for bicycles · ferry-times archived, 3w");
+  assert_eq!(
+    words(&screen, "search-chats-20"),
+    "Fares for bicycles · ferry-times archived, 3w"
+  );
   screen.click("search-chats-20");
   screen.settle();
   assert_eq!(place(&screen), Place::Chat(FARES));
@@ -445,16 +465,15 @@ fn search_shows_what_each_letter_finds_at_once() {
   let mut screen = Screen::on(&stage);
   screen.desk.dialogs.open(Dialog::Search);
   screen.settle();
-  for (letter, many) in [("h", None), ("a", None), ("rbour 499", None), ("9", Some(1))] {
+  for typed in ["h", "a", "rbour 499"] {
     let began = Instant::now();
-    screen.write(letter);
-    println!("{letter}: {:?}", began.elapsed());
-    let all = found(&screen);
-    match many {
-      Some(many) => assert_eq!(all.len(), many),
-      None => assert!((10..40).contains(&all.len()), "{} are drawn", all.len()),
-    }
+    screen.write(typed);
+    let took = began.elapsed();
+    assert!(took < Duration::from_secs(1), "{typed:?} took {took:?}");
+    let drawn = found(&screen).len();
+    assert!((10..40).contains(&drawn), "{drawn} are drawn");
   }
+  screen.write("9");
   assert_eq!(found(&screen), [5_999]);
 }
 
@@ -507,11 +526,7 @@ fn search_names_a_chat_where_its_name_stands() {
     (NamedAt::TitleBar, "Blank lines in CSV files", 320.0),
     (NamedAt::Sidebar, "The last row of a CSV file", 220.0),
   ] {
-    screen
-      .desk
-      .places
-      .renaming()
-      .set(Some(Renaming { chat: CSV, at }));
+    screen.desk.places.renaming().set(Some(Renaming { chat: CSV, at }));
     screen.settle();
     assert_eq!(screen.bounds("chat-name").width, width);
     assert_eq!(screen.sticks_out_of("row-7"), [""; 0]);
@@ -520,7 +535,11 @@ fn search_names_a_chat_where_its_name_stands() {
     screen.key("Enter");
     screen.until("it was asked", |_| !renamed(&stage).is_empty());
     screen.settle();
-    assert_eq!(screen.value("chat-name"), name, "the old name does not come back meanwhile");
+    assert_eq!(
+      screen.value("chat-name"),
+      name,
+      "the old name does not come back meanwhile"
+    );
     held.go();
     screen.until("the field is gone", |screen| !screen.is_there("chat-name"));
     assert!(screen.text("title-bar").contains(name) && screen.text("sidebar").contains(name));
@@ -587,7 +606,11 @@ fn search_saves_a_name_when_its_field_is_left_and_not_with_esc() {
   screen.until("it has its name", |screen| screen.text("title-bar").contains("Rows"));
   screen.settle();
   assert!(!screen.is_there("chat-name"));
-  assert_eq!(screen.focus().as_deref(), Some("elsewhere"), "the focus is left where it went");
+  assert_eq!(
+    screen.focus().as_deref(),
+    Some("elsewhere"),
+    "the focus is left where it went"
+  );
 }
 
 #[test]
