@@ -349,7 +349,7 @@ how they are used in `examples/` and `tests/`.
 | 46 | 1 | A picture over the window | picture-over | planned |
 | 47 | 1 | Code in the colours of its language | code-colours | planned |
 | 48 | 1 | What a link says under the pointer | link-hint | merged |
-| 49 | 1 | Words from i18n | i18n | planned |
+| 49 | 1 | Words from i18n | i18n | merged |
 | 50 | 1 | What the runner tells, as data | told | planned |
 | 51 | 1 | The words of the components | words-ui | planned |
 | 52 | 3 | The words of the app | words-app | planned |
