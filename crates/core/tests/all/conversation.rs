@@ -268,16 +268,22 @@ async fn in_time<T>(work: impl Future<Output = T>) -> T {
 }
 
 async fn next(watch: &mut Watch) -> Vec<Entry> {
-  match in_time(watch.next()).await.unwrap() {
-    Next::Entries(entries) => entries,
-    Next::Back(number) => panic!("everything after {number} was lost"),
+  loop {
+    match in_time(watch.next()).await.unwrap() {
+      Next::Waiting { entries, .. } if entries.is_empty() => {}
+      Next::Entries(entries) | Next::Waiting { entries, .. } => return entries,
+      Next::Back(number) => panic!("everything after {number} was lost"),
+    }
   }
 }
 
 async fn back(watch: &mut Watch) -> u64 {
-  match in_time(watch.next()).await.unwrap() {
-    Next::Entries(entries) => panic!("nothing was lost, but there is {entries:?}"),
-    Next::Back(number) => number,
+  loop {
+    match in_time(watch.next()).await.unwrap() {
+      Next::Waiting { entries, .. } if entries.is_empty() => {}
+      Next::Entries(entries) | Next::Waiting { entries, .. } => panic!("nothing was lost, but there is {entries:?}"),
+      Next::Back(number) => return number,
+    }
   }
 }
 

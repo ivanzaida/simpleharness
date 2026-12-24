@@ -3,7 +3,7 @@ use serde_json::json;
 use simpleharness_link::agent::{AccountUsage, Amount, Credits, ExtraUsage, Money, Quota, Said, Unsaid, UsedLimit};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{Listed, Message, Now, What};
-use simpleharness_link::messages::{Ask, News, Reply, Until, With};
+use simpleharness_link::messages::{Ask, News, Reply, TakenOut, Until, With};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Failure, FailureKind, Image, Step, ToolAnswer};
 
@@ -46,18 +46,21 @@ fn message() -> Message {
   }
 }
 
-fn of_going_back() -> [Ask; 4] {
-  let with = With {
+fn with() -> With {
+  With {
     account: "work".into(),
     model: None,
     effort: None,
-  };
+  }
+}
+
+fn of_going_back() -> [Ask; 4] {
   [
     Ask::SayInstead {
       chat: 3,
       of: 7,
       message: message(),
-      with,
+      with: with(),
     },
     Ask::GoBack { chat: 3, before: 7 },
     Ask::BeginFrom {
@@ -127,6 +130,44 @@ fn message_of_going_back_is_not_taken_for_something_else_by_an_older_version() {
     title: "Look".into(),
   };
   assert!(read(serde_json::to_value(from).unwrap()).is_err());
+  for ask in of_waiting() {
+    assert!(read(serde_json::to_value(&ask).unwrap()).is_err(), "{ask:?}");
+  }
+  let meanwhile = What::SaidMeanwhile("Look.".into());
+  assert!(read(serde_json::to_value(meanwhile).unwrap()).is_err());
+}
+
+fn of_waiting() -> [Ask; 3] {
+  [
+    Ask::TakeOut { chat: 3, waiting: 8 },
+    Ask::PutBack {
+      chat: 3,
+      waiting: 8,
+      message: message(),
+      with: with(),
+    },
+    Ask::SendNow { chat: 3, waiting: 8 },
+  ]
+}
+
+#[test]
+fn message_that_waits_is_asked_for_and_comes_back_whole() {
+  for ask in of_waiting() {
+    let sent = serde_json::to_string(&ask).unwrap();
+    let heard: Ask = serde_json::from_str(&sent).unwrap();
+    assert_eq!(format!("{heard:?}"), format!("{ask:?}"), "{sent}");
+  }
+  let taken_out = TakenOut {
+    message: message(),
+    with: with(),
+  };
+  for reply in [Reply::TookOut(Some(taken_out)), Reply::TookOut(None)] {
+    let sent = serde_json::to_string(&reply).unwrap();
+    assert_eq!(serde_json::from_str::<Reply>(&sent).unwrap(), reply, "{sent}");
+  }
+  let without_a_place = json!({"say": {"chat": 3, "message": {"text": "Look."}, "with": {"account": "work"}}});
+  let ask = serde_json::from_value::<Ask>(without_a_place).unwrap();
+  assert!(matches!(ask, Ask::Say { place: None, .. }), "{ask:?}");
 }
 
 #[test]

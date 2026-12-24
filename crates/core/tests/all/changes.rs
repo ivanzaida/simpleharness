@@ -264,7 +264,7 @@ impl Room {
     let mut watch = self.chat.watch(0);
     let mut changed = Vec::new();
     while changed.len() < count {
-      let Next::Entries(entries) = in_time(watch.next()).await.unwrap() else {
+      let (Next::Entries(entries) | Next::Waiting { entries, .. }) = in_time(watch.next()).await.unwrap() else {
         panic!("something was lost");
       };
       changed.extend(entries.into_iter().filter_map(|entry| match entry.what {
@@ -371,7 +371,7 @@ impl Room {
     while !story.iter().any(|what| matches!(what, What::Ended(_)))
       || !story.iter().any(|what| matches!(what, What::Changed(_)))
     {
-      let Next::Entries(entries) = in_time(watch.next()).await.unwrap() else {
+      let (Next::Entries(entries) | Next::Waiting { entries, .. }) = in_time(watch.next()).await.unwrap() else {
         panic!("something was lost");
       };
       story.extend(entries.into_iter().map(|entry| entry.what));
@@ -845,7 +845,7 @@ impl Room {
     let mut story = Vec::new();
     let mut watch = self.chat.watch(0);
     while story.last() != Some(&What::Ended(Ended::Interrupted)) {
-      let Next::Entries(entries) = in_time(watch.next()).await.unwrap() else {
+      let (Next::Entries(entries) | Next::Waiting { entries, .. }) = in_time(watch.next()).await.unwrap() else {
         panic!("something was lost");
       };
       story.extend(entries.into_iter().map(|entry| entry.what));
