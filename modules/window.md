@@ -333,7 +333,7 @@ how they are used in `examples/` and `tests/`.
 | 28 | 3 | Without a runner, and closing | closing | merged |
 | 29 | 4 | Put together, and tried with a real runner | whole | merged |
 | 30 | 4 | The chat as it is drawn | drawn-chat | merged |
-| 31 | 4 | Panes and settings as they are drawn | drawn-rest | planned |
+| 31 | 4 | Panes and settings as they are drawn | drawn-rest | merged |
 | 32 | 5 | Nothing renders for nothing | quick | planned |
 | 33 | 1 | The message box and the row under it | box | merged |
 | 34 | 1 | The row of an approval | approval-row | merged |
