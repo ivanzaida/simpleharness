@@ -138,6 +138,7 @@ async fn present_plan_is_changed_and_shown_again() {
 
 #[tokio::test]
 async fn present_plan_refuses_what_nobody_can_decide_about() {
+  const WRITTEN_OUT: usize = r"\u{202E}".len();
   let office = Office::new(&[]).await;
   let room = office.room(Mode::Autopilot).await;
   let play = async |stage: Stage| {
@@ -145,18 +146,20 @@ async fn present_plan_refuses_what_nobody_can_decide_about() {
       (" \n", "Do it.", "`title` is empty"),
       (TITLE, " \n\n", "`plan` is empty"),
       (&*"ü".repeat(201), "Do it.", "`title` has 201 characters"),
+      (&*"\u{200b}".repeat(200), "Do it.", "`title` has 1600 characters"),
       (TITLE, &*"a".repeat(32 * 1024 + 1), "`plan` has 32769 bytes"),
+      (TITLE, &*"\u{200b}".repeat(10_000), "`plan` has 80000 bytes"),
     ] {
       let answer = stage.uses("present_plan", json!({"title": title, "plan": plan})).await;
       refused(answer.clone(), why);
       refused(answer, "The plan was not shown");
     }
-    let rows = "    | a | b |\n    |---|---|\n".to_owned();
-    let longest = rows.clone() + &"a".repeat(32 * 1024 - rows.len());
-    let title = format!(" Skip\r\n blank\tlines\u{202e}{}", "ü".repeat(200 - 17));
+    let rows = "    | a | b |\n    |---|---|\n";
+    let longest = format!("{rows}\u{202e}{}", "a".repeat(32 * 1024 - rows.len() - WRITTEN_OUT));
+    let title = format!(" Skip\r\n blank\tlines\u{202e}{}", "ü".repeat(200 - 16 - WRITTEN_OUT));
     let answer = stage.uses(
       "present_plan",
-      json!({"title": title, "plan": format!("\n{longest}\n \n")}),
+      json!({"title": title, "plan": format!("\r\n\n{longest}\n \n")}),
     );
     succeeds(answer.await);
   };
@@ -167,7 +170,9 @@ async fn present_plan_refuses_what_nobody_can_decide_about() {
     "{}",
     proposed.title
   );
+  assert_eq!(proposed.title.chars().count(), 200);
   assert!(proposed.plan.starts_with("    | a | b |\n"));
+  assert!(proposed.plan.contains("|\n\\u{202E}aa"));
   assert_eq!(proposed.plan.len(), 32 * 1024);
   room.answer(number, start(false)).await.unwrap();
   screen.done().await;

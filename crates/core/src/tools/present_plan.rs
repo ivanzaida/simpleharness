@@ -154,7 +154,8 @@ impl Tool for PresentPlan {
 
 fn proposed(Arguments { title, plan }: Arguments) -> Result<ProposedPlan, String> {
   let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
-  let plan = plan.trim_matches('\n').trim_end();
+  let title = written_out(&title).into_owned();
+  let plan = written_out(plan.trim_matches(['\r', '\n']).trim_end()).into_owned();
   if title.is_empty() {
     return Err(told::NO_TITLE.into());
   }
@@ -162,14 +163,11 @@ fn proposed(Arguments { title, plan }: Arguments) -> Result<ProposedPlan, String
   if characters > MOST_CHARACTERS_OF_TITLE {
     return Err(told::long_title(characters));
   }
-  if plan.trim().is_empty() {
+  if plan.is_empty() {
     return Err(told::NO_PLAN.into());
   }
   if plan.len() > MOST_BYTES_OF_PLAN {
     return Err(told::long_plan(plan.len()));
   }
-  Ok(ProposedPlan {
-    title: written_out(&title).into_owned(),
-    plan: written_out(plan).into_owned(),
-  })
+  Ok(ProposedPlan { title, plan })
 }
