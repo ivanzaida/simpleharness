@@ -6,23 +6,13 @@ use serde_json::json;
 use simpleharness_link::told;
 use tokio::time::timeout;
 
+use super::app_server::{self, ASKED};
 use super::{PATIENCE, Why, shortened, why};
-use crate::agent::{AgentError, Browser, ToolAccess};
+use crate::agent::{AgentError, Browser};
 use crate::process::Launch;
 
-const GREETING: u64 = 1;
-const SIGN_IN: u64 = 2;
-
 pub async fn sign_in(launch: Launch, browser: &Browser) -> Result<(), AgentError> {
-  // OpenAI hears this name.
-  let client = json!({"name": ToolAccess::SERVER, "version": env!("CARGO_PKG_VERSION")});
-  let requests = [
-    json!({"id": GREETING, "method": "initialize", "params": {"clientInfo": client}}),
-    json!({"method": "initialized"}),
-    json!({"id": SIGN_IN, "method": "account/login/start", "params": {"type": "chatgpt"}}),
-  ];
-  let requests: String = requests.iter().map(|request| format!("{request}\n")).collect();
-  let mut running = launch.input(requests).keep_input_open().start()?;
+  let mut running = app_server::ask(launch, "account/login/start", json!({"type": "chatgpt"}))?;
 
   let mut is_shown = false;
   loop {
@@ -50,7 +40,7 @@ pub async fn sign_in(launch: Launch, browser: &Browser) -> Result<(), AgentError
         ..
       } => return Err(failed(Why::Said(shortened(&error.message)))),
       Message {
-        id: Some(SIGN_IN),
+        id: Some(ASKED),
         result: Some(Started {
           auth_url: Some(address),
         }),
