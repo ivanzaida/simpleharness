@@ -6,15 +6,14 @@ use std::{fs, io};
 
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
-use simpleharness_core::agent::{Agent, Browser, ClaudeCode, Codex, Endpoint};
+use simpleharness_core::agent::search::{Found, Hit, Query, SearchError, Searcher, Searchers};
+use simpleharness_core::agent::{Agent, AgentError, Browser, ClaudeCode, Codex, Endpoint};
 use simpleharness_core::browser::Options;
 use simpleharness_core::secret::Secret;
 use simpleharness_core::settings::{AgentKind, SettingsError, SettingsStore};
-use simpleharness_core::tools::web_search::Engine;
 use simpleharness_core::work::room::{Agents, OfSettings};
 use simpleharness_core::work::{Means, program};
 use simpleharness_link::local::Local;
-use url::Url;
 
 use super::arguments::Who;
 use super::keys::MemoryKeys;
@@ -23,13 +22,14 @@ use super::model::Model;
 pub const RUNNER: &str = "runner";
 const CLAUDE: &str = "--claude";
 const CODEX: &str = "--codex";
-const ENGINE: &str = "--engine";
+const SEARCH: &str = "--search";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StandIns {
   claude: Option<String>,
   codex: Option<String>,
-  pub engine: Option<Url>,
+  /// What a search has to be for to find something, if it is made up.
+  pub search: Option<String>,
 }
 
 impl StandIns {
@@ -47,11 +47,10 @@ impl StandIns {
 /// A runner that is there already keeps the stand-ins that it was started with.
 pub fn local(data: &Path, instead: &StandIns) -> io::Result<Local> {
   let runner = Local::new(std::env::current_exe()?, data).arg(RUNNER);
-  let engine = instead.engine.as_ref().map(Url::to_string);
   let named = [
     (CLAUDE, instead.claude.clone()),
     (CODEX, instead.codex.clone()),
-    (ENGINE, engine),
+    (SEARCH, instead.search.clone()),
   ];
   let given = named.into_iter().filter_map(|(name, address)| Some((name, address?)));
   Ok(given.fold(runner, |runner, (name, address)| runner.arg(name).arg(address)))
@@ -80,7 +79,7 @@ fn read(mut arguments: Vec<OsString>) -> Option<(PathBuf, StandIns)> {
     match name?.as_str() {
       CLAUDE => instead.claude = Some(address),
       CODEX => instead.codex = Some(address),
-      ENGINE => instead.engine = Some(Url::parse(&address).ok()?),
+      SEARCH => instead.search = Some(address),
       _ => return None,
     }
   }
@@ -108,12 +107,9 @@ fn means(data: &Path, instead: StandIns) -> io::Result<Means> {
       profiles: folder("browser")?,
       ..Options::default()
     },
-    engine: instead.engine.map_or_else(Engine::google, |address| Engine {
-      name: "the search engine of this proof".into(),
-      address,
-      asks_first: None,
-      nothing: vec!["Nothing was found".into()],
-    }),
+    searchers: instead
+      .search
+      .map(|words| Arc::new(MadeUp { words }) as Arc<dyn Searchers>),
   })
 }
 
@@ -121,6 +117,37 @@ fn at(url: String) -> Endpoint {
   Endpoint {
     url,
     key: Secret::new("scripted"),
+  }
+}
+
+struct MadeUp {
+  words: String,
+}
+
+impl Searchers for MadeUp {
+  fn in_order(&self, _: Option<&str>) -> Vec<Searcher> {
+    vec![Searcher {
+      account: String::new(),
+      name: "the search of this proof".into(),
+      asks: false,
+    }]
+  }
+
+  fn is_ready<'a>(&'a self, _: &'a Searcher) -> BoxFuture<'a, Result<(), AgentError>> {
+    Box::pin(async { Ok(()) })
+  }
+
+  fn search<'a>(&'a self, _: &'a Searcher, query: &'a Query) -> BoxFuture<'a, Result<Found, SearchError>> {
+    let hit = || Hit {
+      title: "Comma separated values".into(),
+      address: "https://formats.example/csv".into(),
+      piece: "One line for each record.".into(),
+    };
+    let found = Found {
+      hits: (query.words == self.words).then(hit).into_iter().collect(),
+      said: String::new(),
+    };
+    Box::pin(async { Ok(found) })
   }
 }
 

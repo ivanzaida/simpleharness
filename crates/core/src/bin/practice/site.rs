@@ -3,14 +3,14 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener};
 use std::thread;
 
 use axum::Router;
-use axum::http::{StatusCode, Uri, header};
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 use serde_json::Value;
+use simpleharness_core::agent::search::{Found, Hit, Query};
 use simpleharness_core::browser::Net;
-use simpleharness_core::tools::web_search::Engine;
 use tokio::runtime::Builder;
-use url::{Url, form_urlencoded};
+use url::Url;
 
 mod servers;
 mod sign_in;
@@ -20,7 +20,6 @@ pub use servers::{FIGMA, GITHUB};
 /// Nobody has these names on the web (RFC 2606), and the browser finds our site under every name.
 pub const TIMETABLE: &str = "http://ferries.example/timetable";
 pub const ABOUT_CSV: &str = "http://formats.example/csv";
-const SEARCH: &str = "http://search.example/search";
 
 #[derive(Clone)]
 pub struct Site {
@@ -40,7 +39,6 @@ impl Site {
     let router = Router::new()
       .route("/timetable", get(timetable))
       .route("/csv", get(about_csv))
-      .route("/search", get(search))
       .route("/github", any(servers::github))
       .merge(sign_in::routes(&address))
       .fallback(nothing);
@@ -75,15 +73,6 @@ impl Site {
   pub fn account(&self, id: &str) -> Url {
     self.at(&format!("account/{id}"))
   }
-
-  pub fn engine(&self) -> Engine {
-    Engine {
-      name: "the search engine to practise with".into(),
-      address: Url::parse(SEARCH).expect("it is written correctly"),
-      asks_first: None,
-      nothing: vec![NOTHING_FOUND.into()],
-    }
-  }
 }
 
 pub struct OnlyHere(pub u16);
@@ -100,8 +89,6 @@ impl Net for OnlyHere {
     (Ipv4Addr::LOCALHOST, self.0).into()
   }
 }
-
-const NOTHING_FOUND: &str = "Nothing was found";
 
 fn page(title: &str, body: &str) -> Response {
   let html = format!("<!doctype html><meta charset=utf-8><title>{title}</title><main><h1>{title}</h1>{body}</main>");
@@ -147,11 +134,9 @@ async fn about_csv() -> Response {
 }
 
 /// One word finds nothing, so that one can see that too.
-async fn search(uri: Uri) -> Response {
-  let query = uri.query().unwrap_or_default();
-  let words = form_urlencoded::parse(query.as_bytes()).find(|(name, _)| name == "q");
-  if words.is_some_and(|(_, words)| words.contains("nothing")) {
-    return page("Search", &format!("<p>{NOTHING_FOUND}</p>"));
+pub fn search(query: &Query) -> Found {
+  if query.words.contains("nothing") {
+    return Found::default();
   }
   let hits = [
     (
@@ -170,9 +155,15 @@ async fn search(uri: Uri) -> Response {
       "A loop that waits for the line end never sees the last line.",
     ),
   ];
-  let hits =
-    hits.map(|(address, title, text)| format!("<div><a href='{address}'><h3>{title}</h3></a><p>{text}</p></div>"));
-  page("Search", &hits.concat())
+  let hits = hits.map(|(address, title, piece)| Hit {
+    title: title.into(),
+    address: address.into(),
+    piece: piece.into(),
+  });
+  Found {
+    hits: hits.into(),
+    said: "A reader has to take a last line with and without a line end.".into(),
+  }
 }
 
 #[cfg(test)]

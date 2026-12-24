@@ -65,6 +65,8 @@ texts! {
   SEARCH_TOOLS:
     "steps.search_tools.wants", "steps.search_tools.does", "steps.search_tools.did", "steps.search_tools.helper";
   SEARCH_WEB: "steps.search_web.wants", "steps.search_web.does", "steps.search_web.did", "steps.search_web.helper";
+  SEARCH_WEB_WITH:
+    "steps.search_web.wants", "steps.search_web.does", "steps.search_web.did_with", "steps.search_web.helper";
   SEND: "steps.send.wants", "steps.send.does", "steps.send.did", "steps.send.helper";
   SEND_ENTER: "steps.send_enter.wants", "steps.send_enter.does", "steps.send_enter.did", "steps.send_enter.helper";
   START: "steps.start.wants", "steps.start.does", "steps.start.did", "steps.start.helper";
@@ -182,7 +184,13 @@ fn says(call: &Call, is_done: bool) -> Says {
     "skill" => READ_SKILL.with([("skill", code_or_nothing(given("skill")))]),
     "delegate" => handed(call),
     "find_tools" => SEARCH_TOOLS.with([("query", code_or_nothing(given("query")))]),
-    "web_search" => SEARCH_WEB.with([("query", code_or_nothing(given("query")))]),
+    "web_search" => {
+      let query = ("query", code_or_nothing(given("query")));
+      match call.answered_by().filter(|_| is_done) {
+        Some(who) => SEARCH_WEB_WITH.with([query, ("who", one_word(who))]),
+        None => SEARCH_WEB.with([query]),
+      }
+    }
     "web_fetch" => READ_PAGE.with([("page", code_or(given("url"), "steps.what.page"))]),
     "list_mcp_resources" => {
       let all = Word::Text {

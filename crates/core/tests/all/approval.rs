@@ -207,7 +207,10 @@ impl Tool for Takes {
           text: part(1),
           close: what[2] == true,
         },
-        "search" => Need::Search { query: one() },
+        "search" => Need::Search {
+          query: one(),
+          with: "Codex, Work".into(),
+        },
         "page" => Need::Page {
           url: one().parse().unwrap(),
         },
@@ -1118,7 +1121,7 @@ async fn approval_shows_what_hides_in_a_question() {
   let expected = json!([
     {"command": {"command": written, "shell": "PowerShell", "folder": chat.path("app/src"), "background": false}},
     {"input": {"command": written, "text": {"whole": "y\\u{1B}[A\n"}, "close": false}},
-    {"search": {"query": "a\\u{2066}b"}},
+    {"search": {"query": "a\\u{2066}b", "with": "Codex, Work"}},
     {"read": {"path": chat.path("other") + "\\\\u{202E}txt.exe", "outside": true, "special": null}},
     {"change": {
       "path": "src/u\u{308}ber \u{66f8}\u{3000}\u{985e} \u{2764}\u{fe0f}.txt",

@@ -82,7 +82,7 @@ fn means(place: &Place, site: &Site, keys: &Arc<MemoryKeys>) -> Means {
       net: Some(Arc::new(OnlyHere(site.port()))),
       ..Options::default()
     },
-    engine: site.engine(),
+    searchers: None,
   }
 }
 

@@ -34,4 +34,5 @@ mod sign_in;
 mod together;
 mod turn;
 mod web;
+mod web_search;
 mod write_file;

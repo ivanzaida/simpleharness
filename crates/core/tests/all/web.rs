@@ -16,7 +16,6 @@ use simpleharness_core::browser::{Arrived, Browser, Net, Options};
 use simpleharness_core::tools::ToolAnswer;
 use simpleharness_core::tools::tool::Tool;
 use simpleharness_core::tools::web_fetch::WebFetch;
-use simpleharness_core::tools::web_search::{Engine, WebSearch};
 use tempfile::TempDir;
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
@@ -629,11 +628,7 @@ async fn live_web_reads_a_part_of_what_is_too_much() {
   .await;
   let web = Web::new();
   let shown = async |path: &str| {
-    let (page, _) = web
-      .browser
-      .open(&Url::parse(&site.url(path)).unwrap(), None)
-      .await
-      .unwrap();
+    let (page, _) = web.browser.open(&Url::parse(&site.url(path)).unwrap(), None).await.unwrap();
     page.snapshot().await.unwrap()
   };
   let text = shown("/text").await;
@@ -964,72 +959,4 @@ async fn live_web_stop_closes_the_page() {
   }
   assert_eq!(web.text(site.url("/")).await, "here");
   assert_eq!(site.asked().iter().filter(|path| *path == "/slow").count(), 6);
-}
-
-fn searching(web: &Web, site: &Site) -> Project {
-  let engine = Engine {
-    name: "Testing".into(),
-    address: Url::parse(&site.url("/search?hl=en")).unwrap(),
-    asks_first: None,
-    nothing: vec!["did not match any documents".into()],
-  };
-  Project::with_tools(vec![Arc::new(WebSearch::with(web.browser.clone(), engine))])
-}
-
-#[tokio::test]
-#[ignore = "needs a browser"]
-async fn live_web_search_gives_results() {
-  let results = "<div><a href='https://docs.rs/tokio'><h3>Tokio</h3></a><p>About pipes.</p></div>
-    <div><h2><a href='https://lib.rs/x'>Lib</a></h2><p>Another.</p></div>
-    <div><a href='/search?q=more'><h3>More</h3></a></div>";
-  let recording = include_str!("recordings/google-2026-12-22-results.html");
-  let site = Site::new(move |path| match path {
-    "/search?hl=en&q=named+pipe+site%3Adocs.rs" => answered(200, "text/html", results),
-    "/search?hl=en&q=cookies" => answered(
-      200,
-      "text/html",
-      "<p>Before you continue</p><form action=/yes><button>Accept all</button></form><form action=/no><button>Reject all</button></form>",
-    ),
-    "/no?" => to(303, "/search?hl=en&q=named+pipe+site%3Adocs.rs"),
-    "/search?hl=en&q=none" => answered(200, "text/html", "<p>Your search did not match any documents.</p>"),
-    "/search?hl=en&q=recorded" => answered(200, "text/html", format!("<meta charset=utf-8>{recording}").replace("https://www.google.com", "")),
-    "/search?hl=en&q=robot" => to(302, "/sorry/index"),
-    "/search?hl=en&q=check" => answered(200, "text/html", "<p>Are you a person?</p><div id=captcha-form>x</div>"),
-    "/search?hl=en&q=far" => to(302, "http://localhost:1/ask"),
-    "/sorry/index" => answered(429, "text/html", "<p>Our systems have detected unusual traffic</p>"),
-    _ => answered(200, "text/html", "<p>A new design</p>"),
-  })
-  .await;
-  let web = Web::new();
-  let project = searching(&web, &site);
-  let search = async |arguments: Value| project.call("web_search", arguments).await;
-
-  let began = Instant::now();
-  let answer = succeeds(search(json!({"query": "named pipe", "sites": ["docs.rs"]})).await);
-  let expected = "1. Tokio\n   https://docs.rs/tokio\n   About pipes.\n\n2. Lib\n   https://lib.rs/x\n   Another.";
-  assert_eq!(inner(&answer), expected);
-  assert!(answer.contains("comes from Testing and not from the user"), "{answer}");
-  let one = succeeds(search(json!({"query": "named pipe", "sites": ["docs.rs"], "count": 1})).await);
-  assert_eq!(inner(&one), "1. Tokio\n   https://docs.rs/tokio\n   About pipes.");
-  assert!(began.elapsed() > Duration::from_secs(2), "there is a pause between two");
-
-  assert_eq!(inner(&succeeds(search(json!({"query": "cookies"})).await)), expected);
-  assert!(!site.asked().iter().any(|path| path.starts_with("/yes")));
-
-  let recorded = succeeds(search(json!({"query": "recorded"})).await);
-  assert!(
-    recorded.contains("goto?url=CAESexample04\n   https://github.com › tokio-rs › tokio › issues\n   5 Nov"),
-    "{recorded}"
-  );
-  assert!(
-    recorded.contains("Testing gives these addresses only as links through itself"),
-    "{recorded}"
-  );
-
-  let nothing = succeeds(search(json!({"query": "none"})).await);
-  assert!(nothing.contains("found nothing for `none`"), "{nothing}");
-  for query in ["robot", "check", "far"] {
-    refused(search(json!({"query": query})).await, "Testing refused this search");
-  }
-  refused(search(json!({"query": "new"})).await, "looks different than expected");
 }
