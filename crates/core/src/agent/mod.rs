@@ -59,8 +59,8 @@ pub trait Agent: Send + Sync + 'static {
     tool.into()
   }
 
-  /// Whether its own conversation has what it had said and done in a turn that was cut off. If not, the next turn tells it:
-  /// all since the last [`Step::Context`], which then has to come at the beginning of each of its messages.
+  /// If not, the next turn tells it all since the last [`Step::Context`], which then has to come at the beginning of each of
+  /// its messages.
   fn keeps_what_was_cut_off(&self) -> bool {
     true
   }

@@ -2566,7 +2566,11 @@ async fn conversation_list_is_right_in_the_end_however_much_happens_at_once() {
 }
 
 #[tokio::test]
-async fn conversation_tells_which_helpers_can_go_on() {
+async fn conversation_tells_all_that_its_helpers_have_sent() {
+  let past = async |chat: &Chat| {
+    let past = chat.past_helpers(|past: &mut Vec<Helped>, helped| past.push(helped.clone()));
+    past.await.unwrap()
+  };
   let runner = Runner::new().await;
   let mut window = Window::new(runner.chat().await, 0);
   let helped = |helper, what| Helped { helper, what };
@@ -2584,30 +2588,34 @@ async fn conversation_tells_which_helpers_can_go_on() {
     end(2),
     begins(1, "Once more."),
     step(1, session("three")),
-    end(1),
+    step(1, Step::Context(10)),
+    step(1, text("Gone")),
+    step(1, Step::TakenBack(4)),
+    step(1, call("2", "read_file", "a.rs")),
+    helped(1, HelperNews::Ended(Ended::Stopped)),
   ];
-  let past = [0, 1, 5, 6, 8, 9].map(|number| all[number].clone());
+  let sent = all.clone();
   let news = window.chat.helped();
   let agent = Script::new([part(async move |_| {
-    for helped in all {
+    for helped in sent {
       news.send(helped).await.unwrap();
     }
     Ok(())
   })]);
   window.ask("Go.", by("Claude Code", &agent)).await;
-  assert_eq!(window.chat.past_helpers().await.unwrap(), past);
+  assert_eq!(past(&window.chat).await, all);
 
   let id = window.chat.id();
   drop(window);
   let runner = runner.restart().await;
   let chat = runner.chats.chat(id).await.unwrap();
-  assert_eq!(chat.past_helpers().await.unwrap(), past);
+  assert_eq!(past(&chat).await, all);
   runner.refuse("");
   let mut watch = chat.watch(0);
   up_to(&mut watch, |what| matches!(what, What::Ended(_))).await;
   chat.helped().send(begins(3, "Build it.")).await.unwrap();
   next(&mut watch).await;
-  let expected = [&past[..], &[begins(3, "Build it.")]].concat();
-  assert_eq!(chat.past_helpers().await.unwrap(), expected);
+  let expected = [&all[..], &[begins(3, "Build it.")]].concat();
+  assert_eq!(past(&chat).await, expected);
   runner.take_all_again();
 }

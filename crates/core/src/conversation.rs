@@ -275,8 +275,11 @@ impl Chat {
     self.helped.clone()
   }
 
-  pub async fn past_helpers(&self) -> Result<Vec<Helped>, ChatError> {
-    self.shared.past_helpers().await
+  pub async fn past_helpers<P>(&self, hear: fn(&mut P, &Helped)) -> Result<P, ChatError>
+  where
+    P: Default + Send + 'static,
+  {
+    self.shared.past_helpers(hear).await
   }
 
   /// Comes back when the message is saved, and the turn goes on by itself. If only saving it fails, that is no error

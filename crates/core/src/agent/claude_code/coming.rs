@@ -13,8 +13,7 @@ pub type MessageAndBlock = (u64, u64);
 /// Code asks again, and its model says something else.
 #[derive(Default)]
 pub struct Coming {
-  /// Only of texts that came whole.
-  in_text: bool,
+  after_whole_text: bool,
   told: Option<Told>,
   held: Held,
 }
@@ -34,8 +33,12 @@ struct Held {
 }
 
 impl Coming {
-  /// `before` comes between what is taken back and the first piece of a text.
-  pub fn piece(&mut self, place: MessageAndBlock, piece: Piece, before: impl FnOnce() -> Option<Step>) -> Vec<Step> {
+  pub fn piece(
+    &mut self,
+    place: MessageAndBlock,
+    piece: Piece,
+    before_first_words: impl FnOnce() -> Option<Step>,
+  ) -> Vec<Step> {
     if self.held.place != place {
       self.held = Held {
         place,
@@ -55,11 +58,12 @@ impl Coming {
     }
     let words = mem::take(&mut self.held.text);
     let text = self.apart(&words);
-    let steps = self.take_back().into_iter().chain(before()).chain([text]).collect();
+    let taken_back = self.take_back().into_iter();
+    let steps = taken_back.chain(before_first_words()).chain([text]).collect();
     self.told = Some(Told {
       place,
       words,
-      apart: self.in_text,
+      apart: self.after_whole_text,
     });
     steps
   }
@@ -74,7 +78,7 @@ impl Coming {
       }
       None => self.take_back().into_iter().chain([self.apart(&text)]).collect(),
     };
-    self.in_text = true;
+    self.after_whole_text = true;
     steps
   }
 
@@ -85,11 +89,11 @@ impl Coming {
   }
 
   pub fn is_interrupted(&mut self) {
-    self.in_text = false;
+    self.after_whole_text = false;
   }
 
   fn apart(&self, text: &str) -> Step {
-    let apart = if self.in_text { APART } else { "" };
+    let apart = if self.after_whole_text { APART } else { "" };
     Step::Text(format!("{apart}{text}"))
   }
 }

@@ -9,7 +9,7 @@ use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use simpleharness_core::agent::{Agent, AgentError, Ran, Steps, Turn, start};
 use simpleharness_core::event::{End, Ended, Event, FailureKind, Step};
-use simpleharness_core::helpers::{Equipment, Helped, HelperNews, Helpers, Staff};
+use simpleharness_core::helpers::{Equipment, Helped, HelperNews, Helpers, Past, Staff};
 use simpleharness_core::process::ProcessError;
 use simpleharness_core::question::{Choice, Picked, Question, Questions};
 use simpleharness_core::tools::approval::{Mode, Need};
@@ -215,7 +215,9 @@ impl Chat {
     Self::open(folder, scenes, &[])
   }
 
-  fn open(folder: TempDir, scenes: impl IntoIterator<Item = Scene>, past: &[Helped]) -> Self {
+  fn open(folder: TempDir, scenes: impl IntoIterator<Item = Scene>, before: &[Helped]) -> Self {
+    let mut past = Past::default();
+    before.iter().for_each(|helped| past.hear(helped));
     let (asked, questions) = Questions::new();
     let setup = Setup {
       workspace: folder.path().join("app"),

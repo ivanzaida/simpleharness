@@ -94,9 +94,8 @@ const PERSON: &str = "User";
 
 impl History {
   /// `last` is the last turn of its own conversation, and only entries after its beginning are to be added. `lost` is
-  /// the turn in which that conversation turned out to be gone, or 0: since then the agent was told everything. `keeps` is
-  /// what [`Agent::keeps_what_was_cut_off`](crate::agent::Agent::keeps_what_was_cut_off) says.
-  pub fn of(name: &str, account: &str, last: Option<u64>, lost: u64, keeps: bool) -> Self {
+  /// the turn in which that conversation turned out to be gone, or 0: since then the agent was told everything.
+  pub fn of(name: &str, account: &str, last: Option<u64>, lost: u64, keeps_what_was_cut_off: bool) -> Self {
     Self {
       name: name.into(),
       account: account.into(),
@@ -104,7 +103,7 @@ impl History {
       others: false,
       own: last.is_some(),
       silent: last.is_some(),
-      cut_off: (!keeps).then(CutOff::default),
+      cut_off: (!keeps_what_was_cut_off).then(CutOff::default),
       before: Vec::new(),
       message: None,
       since: Vec::new(),
