@@ -1,1 +1,16 @@
-{}
+{
+  "characters_left_out": {
+    "one": "… {{count}} more character",
+    "other": "… {{count}} more characters"
+  },
+  "empty_file": "Empty file",
+  "goes_on": "… {{size}} more",
+  "more_characters": {
+    "one": "{{count}} more character",
+    "other": "{{count}} more characters"
+  },
+  "unchanged_lines": {
+    "one": "{{count}} unchanged line",
+    "other": "{{count}} unchanged lines"
+  }
+}

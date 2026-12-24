@@ -353,7 +353,7 @@ how they are used in `examples/` and `tests/`.
 | 48 | 1 | What a link says under the pointer | link-hint | merged |
 | 49 | 1 | Words from i18n | i18n | merged |
 | 50 | 1 | What the runner tells, as data | told | merged |
-| 51 | 1 | The words of the components | words-ui | planned |
+| 51 | 1 | The words of the components | words-ui | merged |
 | 52 | 3 | The words of the app | words-app | planned |
 | 53 | 1 | Small faults, once more | left-faults | merged |
 | 54 | 1 | Saved before the runner goes | saved-end | merged |

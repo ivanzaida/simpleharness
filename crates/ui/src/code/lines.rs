@@ -12,11 +12,12 @@ use lurq::node::{CursorIcon, Element};
 use simpleharness_link::visible::written_out;
 
 use super::coloured::{Coloured, Run};
+use super::note::Note;
 use super::painted::{painted, shown};
 use super::{ALL, Reading};
 use crate::controls::focus;
+use crate::i18n::Words;
 use crate::theme::{Shade, Space, Type, height, icon};
-use crate::words;
 
 /// In characters. A longer line would take the window too long to break into lines.
 pub(crate) const LONGEST: usize = 4000;
@@ -47,7 +48,7 @@ pub(crate) enum Item {
   Note {
     number: usize,
     is_of_line: bool,
-    text: Arc<str>,
+    about: Note,
   },
 }
 
@@ -81,11 +82,11 @@ impl Line {
 }
 
 impl Item {
-  pub(crate) fn note(number: usize, text: &str) -> Self {
+  pub(crate) fn note(number: usize, about: Note) -> Self {
     Self::Note {
       number,
       is_of_line: false,
-      text: text.into(),
+      about,
     }
   }
 
@@ -156,12 +157,8 @@ pub(crate) fn parts(line: &str) -> Vec<Range<usize>> {
   }
 }
 
-pub(crate) fn more(missing: usize) -> String {
-  words::count(missing, "more character", "more characters")
-}
-
 /// As it stands on the screen, but for the numbers, the signs and what is folded.
-pub(crate) fn copied(items: &[Item], texts: &impl Texts) -> String {
+pub(crate) fn copied(words: &Words, items: &[Item], texts: &impl Texts) -> String {
   let mut copied = String::new();
   let lines = items.iter().filter_map(|item| match item {
     Item::Line(line) => Some(line),
@@ -173,7 +170,8 @@ pub(crate) fn copied(items: &[Item], texts: &impl Texts) -> String {
     }
     copied.push_str(&written_out(&texts.of(line.sign)[line.bytes.clone()]));
     if line.missing > 0 {
-      copied.push_str(&format!(" … {}", more(line.missing)));
+      copied.push(' ');
+      copied.push_str(&words.t_count("code.characters_left_out", line.missing));
     }
   }
   copied
@@ -215,7 +213,7 @@ enum Drawn {
   Folded(Range<usize>),
   Note {
     is_of_line: bool,
-    text: Arc<str>,
+    about: Note,
   },
 }
 
@@ -237,9 +235,9 @@ impl Drawn {
         }
       }
       Item::Folded(lines) => Self::Folded(lines.clone()),
-      Item::Note { is_of_line, text, .. } => Self::Note {
+      Item::Note { is_of_line, about, .. } => Self::Note {
         is_of_line: *is_of_line,
-        text: text.clone(),
+        about: about.clone(),
       },
     }
   }
@@ -261,6 +259,7 @@ impl Component for CodeLine {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let words = Words::of(ctx);
     match ctx.props::<Drawn>() {
       Drawn::Edge(space) => Column::new().height(space.px()).into(),
       Drawn::Line {
@@ -272,25 +271,25 @@ impl Component for CodeLine {
         opens,
       } => {
         let rest = (*missing > 0).then(|| match opens {
-          Some(place) => self.unfold(place, &more(*missing), 0.0),
-          None => note(&format!("… {}", more(*missing))).into(),
+          Some(place) => self.unfold(place, &words.t_count("code.more_characters", *missing), 0.0),
+          None => note(&words.t_count("code.characters_left_out", *missing)).into(),
         });
         // lurq leaves out of a copy what has no text, and with it the line.
         let code = painted(ctx, if text.is_empty() { " " } else { text }, runs);
         self.line(*number, *sign, code, rest)
       }
       Drawn::Folded(lines) => {
-        let many = words::count(lines.len(), "unchanged line", "unchanged lines");
+        let many = words.t_count("code.unchanged_lines", lines.len());
         self.unfold(&Place::Folded(lines.clone()), &many, Space::Md.px())
       }
-      Drawn::Note { is_of_line, text } => {
+      Drawn::Note { is_of_line, about } => {
         let left = if *is_of_line { NUMBERS + SIGNS } else { Space::Md.px() };
         Row::new()
           .width(ALL)
           .min_height(height::ROW)
           .align_items(Alignment::Center)
           .padding(Padding::new().left(left).right(Space::Md))
-          .child(note(text).flex(1.0).min_width(0.0))
+          .child(note(&about.says(&words)).flex(1.0).min_width(0.0))
           .into()
       }
     }

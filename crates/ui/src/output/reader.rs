@@ -1,13 +1,13 @@
-use std::fmt::Write as _;
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::{iter, mem};
 
 use simpleharness_link::visible;
 
 use super::Printed;
-use crate::code::{LONGEST, more};
+use crate::code::LONGEST;
+use crate::i18n::Words;
 use crate::theme::Shade;
-use crate::words;
 
 /// So many lines are one text at most, in which blank ones are selected and copied as well.
 const LINES: usize = 32;
@@ -23,9 +23,30 @@ const LONGEST_CODE: usize = 4096;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Item {
   Top,
-  Says(String),
+  Says(Says),
   Page(Arc<Page>),
   Bottom,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Says {
+  NotKept { bytes: u64 },
+  Gone,
+  RestGone,
+  Nothing,
+  NothingYet,
+}
+
+impl Says {
+  pub(super) fn text(self, words: &Words) -> Arc<str> {
+    match self {
+      Self::NotKept { bytes } => words.t_args("output.not_kept", [("size", words.size(bytes))]),
+      Self::Gone => words.t("output.gone"),
+      Self::RestGone => words.t("output.rest_gone"),
+      Self::Nothing => words.t("output.nothing"),
+      Self::NothingYet => words.t("output.nothing_yet"),
+    }
+  }
 }
 
 impl Item {
@@ -37,12 +58,14 @@ impl Item {
   }
 
   pub(super) fn key(&self) -> String {
-    match self {
-      Self::Top => "top".to_owned(),
-      Self::Says(says) => says.clone(),
-      Self::Page(page) => page.number.to_string(),
-      Self::Bottom => "bottom".to_owned(),
-    }
+    let known_by = match self {
+      Self::Page(page) => return page.number.to_string(),
+      Self::Top => "top",
+      Self::Says(Says::NotKept { .. }) => "before",
+      Self::Says(_) => "after",
+      Self::Bottom => "bottom",
+    };
+    known_by.to_owned()
   }
 }
 
@@ -54,15 +77,34 @@ pub(super) struct Page {
   ends: u64,
   lines: usize,
   text: String,
-  /// How many bytes of the text are in which colour.
-  runs: Vec<(usize, Shade)>,
+  runs: Vec<Run>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Run {
+  Text {
+    bytes: usize,
+    shade: Shade,
+  },
+  /// It stands behind a line that has lost its end, and not in the text of the page.
+  LeftOut {
+    characters: usize,
+  },
 }
 
 impl Page {
-  pub(super) fn runs(&self) -> impl Iterator<Item = (&str, Shade)> {
-    self.runs.iter().scan(0, |at, (bytes, shade)| {
-      let begins = mem::replace(at, *at + bytes);
-      Some((&self.text[begins..*at], *shade))
+  pub(super) fn runs(&self, words: &Words) -> impl Iterator<Item = (Cow<'_, str>, Shade)> {
+    self.runs.iter().scan(0, |at, run| {
+      Some(match run {
+        Run::Text { bytes, shade } => {
+          let begins = mem::replace(at, *at + bytes);
+          (self.text[begins..*at].into(), *shade)
+        }
+        Run::LeftOut { characters } => {
+          let says = words.t_count("code.characters_left_out", *characters);
+          (format!(" {says}").into(), Shade::Soft)
+        }
+      })
     })
   }
 
@@ -73,15 +115,18 @@ impl Page {
   fn put(&mut self, text: &str, shade: Shade) {
     self.text.push_str(text);
     match self.runs.last_mut() {
-      Some((bytes, last)) if *last == shade => *bytes += text.len(),
-      _ => self.runs.push((text.len(), shade)),
+      Some(Run::Text { bytes, shade: last }) if *last == shade => *bytes += text.len(),
+      _ => self.runs.push(Run::Text {
+        bytes: text.len(),
+        shade,
+      }),
     }
   }
 }
 
-pub(super) fn copied(items: &[Item]) -> String {
+pub(super) fn copied(words: &Words, items: &[Item]) -> String {
   let pages = items.iter().filter_map(|item| match item {
-    Item::Page(page) => Some(&*page.text),
+    Item::Page(page) => Some(page.runs(words).map(|(text, _)| text).collect::<String>()),
     _ => None,
   });
   pages.collect::<Vec<_>>().join("\n")
@@ -164,21 +209,21 @@ impl Reader {
     self.line.put_into(&mut last);
     let last = (last.lines > 0).then(|| Arc::new(last));
     let begins = self.pages.first().map_or(self.page.begins, |page| page.begins);
-    let before = (begins > 0).then(|| format!("{} before this are not kept", words::size(begins)));
+    let before = (begins > 0).then_some(Says::NotKept { bytes: begins });
     let nothing = self.pages.is_empty() && last.is_none();
     let says = match (printed.is_there, printed.is_gone, printed.is_over) {
       (false, ..) => None,
-      (_, true, _) if nothing => Some("The output is no longer there"),
-      (_, true, _) => Some("The rest is no longer there"),
-      (_, _, true) if nothing => Some("No output"),
-      (_, _, false) if nothing => Some("No output yet"),
+      (_, true, _) if nothing => Some(Says::Gone),
+      (_, true, _) => Some(Says::RestGone),
+      (_, _, true) if nothing => Some(Says::Nothing),
+      (_, _, false) if nothing => Some(Says::NothingYet),
       _ => None,
     };
     let pages = self.pages.iter().cloned().chain(last).map(Item::Page);
     iter::once(Item::Top)
       .chain(before.map(Item::Says))
       .chain(pages)
-      .chain(says.map(|says| Item::Says(says.to_owned())))
+      .chain(says.map(Item::Says))
       .chain(iter::once(Item::Bottom))
       .collect()
   }
@@ -235,7 +280,7 @@ impl Reader {
       self.page.put("\n", Shade::Text);
     }
     line.write_into(&mut self.page);
-    if self.page.lines == LINES || self.page.text.len() > LONGEST {
+    if self.page.lines == LINES || self.page.text.len() >= LONGEST {
       let next = Page {
         number: self.page.number + 1,
         begins: self.at,
@@ -324,9 +369,8 @@ impl Line {
       page.put(&visible::written_out(&text), same[0].1);
     }
     if self.long > self.cells.len() {
-      let mut rest = String::new();
-      let _ = write!(rest, " … {}", more(self.long - self.cells.len()));
-      page.put(&rest, Shade::Soft);
+      let characters = self.long - self.cells.len();
+      page.runs.push(Run::LeftOut { characters });
     }
   }
 }
@@ -405,9 +449,18 @@ fn nearest([red, green, blue]: [usize; 3]) -> Option<Shade> {
 mod tests {
   use std::sync::Arc;
 
+  use lurq::app::App;
+
   use super::super::Printed;
   use super::{Item, LINES, LONGEST, Reader};
+  use crate::i18n::{self, Words};
   use crate::theme::Shade;
+
+  fn words() -> Words {
+    let app = App::new();
+    i18n::install(&app, &[]);
+    Words::of_app(&app)
+  }
 
   fn printed(pieces: &[&str]) -> Printed {
     Printed {
@@ -423,13 +476,14 @@ mod tests {
   }
 
   fn runs(items: &[Item]) -> Vec<(String, Shade)> {
+    let words = words();
     let pages = items.iter().filter_map(|item| match item {
       Item::Page(page) => Some(page),
       _ => None,
     });
     pages
-      .flat_map(|page| page.runs())
-      .map(|(text, shade)| (text.to_owned(), shade))
+      .flat_map(|page| page.runs(&words))
+      .map(|(text, shade)| (text.into_owned(), shade))
       .collect()
   }
 
@@ -437,9 +491,10 @@ mod tests {
     read(pieces).into_iter().map(|(text, _)| text).collect()
   }
 
-  fn says(items: &[Item]) -> Vec<&str> {
+  fn says(items: &[Item]) -> Vec<String> {
+    let words = words();
     let says = items.iter().filter_map(|item| match item {
-      Item::Says(says) => Some(says.as_str()),
+      Item::Says(says) => Some(says.text(&words).to_string()),
       _ => None,
     });
     says.collect()

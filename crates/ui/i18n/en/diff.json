@@ -1,1 +1,26 @@
-{}
+{
+  "comparing": "Comparing",
+  "deleted_empty_file": "Deleted file, empty",
+  "deleted_file": "Deleted file",
+  "left_out": {
+    "before": "The text before is left out: {{size}}",
+    "both": "The text is left out: {{before}} before, {{now}} now",
+    "now": "The text now is left out: {{size}}",
+    "whole": "The text is left out: {{size}}"
+  },
+  "line_ends": {
+    "changed": "Line ends changed from {{was}} to {{is}}",
+    "changed_in": {
+      "one": "Line ends changed in {{count}} line",
+      "other": "Line ends changed in {{count}} lines"
+    },
+    "mixed": "mixed",
+    "unix": "Unix",
+    "windows": "Windows"
+  },
+  "moved_from": "Moved from {{path}}",
+  "new_empty_file": "New file, empty",
+  "new_file": "New file",
+  "no_newline_at_end": "No newline at the end of the file",
+  "nothing_changed": "Nothing has changed"
+}

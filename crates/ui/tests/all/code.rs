@@ -15,6 +15,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::code::{File, Stands};
 use simpleharness_ui::diff::{Diff, Shown};
+use simpleharness_ui::i18n;
 use simpleharness_ui::output::{Output, Printed};
 use simpleharness_ui::screen::{Backstage, now, zone};
 use simpleharness_ui::theme;
@@ -556,6 +557,7 @@ impl Drags {
     let mut app = App::new();
     app.set_tokio_handle(backstage.runtime());
     theme::install(&mut app);
+    i18n::install(&app, &[]);
     let mut tree = Tree::new();
     tree.resize(720, 640);
     let clipboard = Arc::new(Clipboard::default());

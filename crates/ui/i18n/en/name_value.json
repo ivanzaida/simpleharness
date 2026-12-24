@@ -1,1 +1,19 @@
-{}
+{
+  "header": {
+    "name": "Name of the header",
+    "remove": "Remove this header",
+    "title": "header",
+    "value": "Value of the header"
+  },
+  "lock": "Lock",
+  "replace": "Replace",
+  "saved": "Saved",
+  "unlock": "Unlock and empty",
+  "value": "Value",
+  "variable": {
+    "name": "Name of the variable",
+    "remove": "Remove this variable",
+    "title": "variable",
+    "value": "Value of the variable"
+  }
+}

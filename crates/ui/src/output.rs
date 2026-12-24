@@ -15,6 +15,7 @@ use self::reader::{Item, Page, Reader};
 use crate::code::{ALL, Reading, Stands};
 use crate::controls::scrolled::NEAR;
 use crate::copy::copy;
+use crate::i18n::Words;
 use crate::reply::block::heading;
 use crate::theme::{Shade, Space, Type};
 
@@ -117,14 +118,15 @@ impl Component for OutputView {
         stands,
         is_below_heading: output.has_heading,
       });
+    let words = Words::of(ctx);
     let mut frame = stands.frame();
     if output.has_heading {
-      let copy = copy(&format!("{}-copy", output.id), reader::copied(&items).into());
+      let copy = copy(&format!("{}-copy", output.id), reader::copied(&words, &items).into());
       frame = frame.child(heading(&output.label, Some(copy), beside(stands)));
     }
     self
       .reading
-      .region(frame, &output.label, move || reader::copied(&items))
+      .region(frame, &output.label, move || reader::copied(&words, &items))
       .child(list)
   }
 
@@ -205,7 +207,10 @@ impl Component for Lines {
     match item {
       Item::Top if is_below_heading => row,
       Item::Top | Item::Bottom => row.height(edge.px()),
-      Item::Says(says) => row.child(Text::new(&says).variant(Type::Caption.wrapped()).color(Shade::Soft)),
+      Item::Says(says) => {
+        let says = says.text(&Words::of(ctx));
+        row.child(Text::new(&says).variant(Type::Caption.wrapped()).color(Shade::Soft))
+      }
       Item::Page(page) => {
         let mut lines = Column::new().width(ALL).min_height(LINE).child(colored(ctx, &page));
         if self.reading.is_all() {
@@ -220,9 +225,10 @@ impl Component for Lines {
 fn colored(ctx: &Ctx, page: &Page) -> Text {
   let theme = ctx.theme();
   let style = theme.typography_style(Type::Code.wrapped());
-  let spans = page.runs().map(|(text, shade)| {
+  let words = Words::of(ctx);
+  let spans = page.runs(&words).map(|(text, shade)| {
     let color = theme.palette_color(shade);
-    RichTextSpan::new(text, TextStyle { color, ..style.clone() })
+    RichTextSpan::new(&*text, TextStyle { color, ..style.clone() })
   });
   Text::rich(spans).selectable(true)
 }

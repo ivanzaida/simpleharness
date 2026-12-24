@@ -7,8 +7,8 @@ use lurq::node::{CursorIcon, Element};
 use simpleharness_link::visible::written_out;
 
 use crate::controls::focus;
+use crate::i18n::Words;
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
-use crate::words;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const MARK: (f32, f32) = (14.0, 20.0);
@@ -27,21 +27,21 @@ pub enum PlanState {
   StoppedHere,
 }
 
-pub fn step(step: &PlanStep) -> Element {
+pub fn step(words: &Words, step: &PlanStep) -> Element {
   let (symbol, shade, of, says) = match step.state {
-    PlanState::Done => ("check", Shade::Soft, Type::Label, "Done"),
-    PlanState::AtWork => ("loader-circle", Shade::Text, Type::Name, "At work"),
-    PlanState::ToCome => ("circle", Shade::Soft, Type::Label, "To come"),
-    PlanState::StoppedHere => ("circle-dashed", Shade::Text, Type::Label, "Stopped here"),
+    PlanState::Done => ("check", Shade::Soft, Type::Label, "plan.done"),
+    PlanState::AtWork => ("loader-circle", Shade::Text, Type::Name, "plan.at_work"),
+    PlanState::ToCome => ("circle", Shade::Soft, Type::Label, "plan.to_come"),
+    PlanState::StoppedHere => ("circle-dashed", Shade::Text, Type::Label, "plan.stopped_here"),
   };
   let mark = icon(symbol).size(IconSize::Sm).spin(step.state == PlanState::AtWork);
   let mark = Row::new()
     .size(MARK.0, MARK.1)
     .align_items(Alignment::Center)
     .justify(Justify::Center)
-    .describe("a11y_name", says)
+    .describe("a11y_name", words.t(says))
     .child(mark);
-  let words = Text::new(&written_out(&step.words)).variant(of.wrapped());
+  let step = Text::new(&written_out(&step.words)).variant(of.wrapped());
   Row::new()
     .width(ALL)
     .spacing(Space::Sm)
@@ -50,7 +50,7 @@ pub fn step(step: &PlanStep) -> Element {
     .foreground(shade)
     .describe("a11y_role", "listitem")
     .child(mark)
-    .child(Column::new().flex(1.0).min_width(0.0).child(words))
+    .child(Column::new().flex(1.0).min_width(0.0).child(step))
     .into()
 }
 
@@ -61,11 +61,11 @@ pub enum Fold {
   Less,
 }
 
-pub fn fold(id: &str, fold: Fold, on_click: impl Fn() + Send + Sync + 'static) -> Element {
+pub fn fold(words: &Words, id: &str, fold: Fold, on_click: impl Fn() + Send + Sync + 'static) -> Element {
   let (symbol, name, hidden) = match fold {
-    Fold::Earlier { hidden } => ("chevron-up", "Show earlier", Some(hidden)),
-    Fold::More { hidden } => ("chevron-down", "Show more", Some(hidden)),
-    Fold::Less => ("chevron-up", "Show less", None),
+    Fold::Earlier { hidden } => ("chevron-up", words.t("plan.show_earlier"), Some(hidden)),
+    Fold::More { hidden } => ("chevron-down", words.t("common.show_more"), Some(hidden)),
+    Fold::Less => ("chevron-up", words.t("common.show_less"), None),
   };
   let label = |says: &str| Text::new(says).variant(Type::Label).nowrap();
   let row = components::Button::empty()
@@ -80,10 +80,10 @@ pub fn fold(id: &str, fold: Fold, on_click: impl Fn() + Send + Sync + 'static) -
     .cursor(CursorIcon::Pointer)
     .tab_index(0)
     .describe("a11y_role", "button")
-    .describe("a11y_name", name)
+    .describe("a11y_name", name.clone())
     .on_click(move |_| on_click())
     .child(icon(symbol).size(IconSize::Sm))
-    .child(label(name))
-    .with_children(hidden.map(|hidden| label(&format!("· {}", words::grouped(hidden)))));
+    .child(label(&name))
+    .with_children(hidden.map(|hidden| label(&format!("· {}", words.number(hidden)))));
   Element::from(row).id(id)
 }
