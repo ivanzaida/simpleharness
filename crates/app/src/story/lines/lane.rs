@@ -26,6 +26,7 @@ pub struct Lane {
   ahead: Ahead,
   unsettled: BTreeSet<usize>,
   silent: Option<usize>,
+  has_broken_off: bool,
   last_end: Option<usize>,
   touched: BTreeSet<usize>,
   before: HashMap<Key, Arc<Line>>,
@@ -143,6 +144,15 @@ impl Lane {
       self.touched.extend(turn.plan.map(|plan| plan.last));
     }
     self.touched.append(&mut self.unsettled);
+  }
+
+  pub fn breaks_off(&mut self, has_broken_off: bool) {
+    if mem::replace(&mut self.has_broken_off, has_broken_off) != has_broken_off {
+      let plan = self.turns.last().and_then(|turn| turn.plan);
+      self.touched.extend(&self.unsettled);
+      self.touched.extend(self.silent);
+      self.touched.extend(plan.map(|plan| plan.last));
+    }
   }
 
   fn cannot_be_tried(&mut self) {
@@ -418,6 +428,11 @@ impl Lane {
     self.turn_of(place)?.over.as_ref()
   }
 
+  fn over_or_broken_off(&self, place: usize) -> Option<&Ended> {
+    let broken_off = self.has_broken_off.then_some(&Ended::Interrupted);
+    self.over(place).or(broken_off)
+  }
+
   /// Lines that say the same as before stay the same ones, also after all was read once more.
   pub fn remember(&mut self, before: &Self) {
     let inside = before.items.iter().filter_map(|item| item.line.as_ref());
@@ -452,14 +467,14 @@ impl Lane {
 
   fn plan_at_the_end(&self) -> Option<Line> {
     let turn = self.turns.last().filter(|turn| turn.over.is_none())?;
-    self.plan_line(turn, turn.plan?)
+    self.plan_line(turn.plan?)
   }
 
-  fn plan_line(&self, turn: &Turn, plan: Planned) -> Option<Line> {
+  fn plan_line(&self, plan: Planned) -> Option<Line> {
     let arguments = &self.call(plan.last)?.arguments;
     Some(Line {
       key: Key::Entry(self.items[plan.first].number),
-      says: Says::Plan(plan::shown(arguments, turn.over.as_ref())),
+      says: Says::Plan(plan::shown(arguments, self.over_or_broken_off(plan.last))),
     })
   }
 
@@ -474,8 +489,8 @@ impl Lane {
       }
       What::Text(text) if text.chars().all(char::is_whitespace) => (Kind::Hidden, None),
       What::Text(_) => (Kind::Text, None),
-      What::Silent(unanswered) => (Kind::Alone, line(Says::Unanswered(*unanswered))),
-      What::Gone => (Kind::Hidden, None),
+      What::Silent(unanswered) if !self.has_broken_off => (Kind::Alone, line(Says::Unanswered(*unanswered))),
+      What::Silent(_) | What::Gone => (Kind::Hidden, None),
       What::Changed(files) => match self.turn_of(place) {
         Some(turn) if turn.over.is_none() => (Kind::Hidden, None),
         _ => (Kind::Alone, line(Says::Step(edited_alone(files)))),
@@ -486,7 +501,12 @@ impl Lane {
           let plan = self.plan_that_stays(place);
           return (if plan.is_some() { Kind::Alone } else { Kind::Between }, plan);
         }
-        match call.shown(self.over(place)) {
+        let over = match call.waits() {
+          // The question stands below for as long as nobody has answered it.
+          true => self.over(place),
+          false => self.over_or_broken_off(place),
+        };
+        match call.shown(over) {
           Shown::Nothing => (Kind::Between, None),
           Shown::Reads(step) => (Kind::Reads, line(Says::Step(step))),
           Shown::Alone(says) => (Kind::Alone, line(says)),
@@ -498,7 +518,7 @@ impl Lane {
   fn plan_that_stays(&self, place: usize) -> Option<Line> {
     let turn = self.turn_of(place).filter(|turn| turn.over.is_some())?;
     let plan = turn.plan.filter(|plan| plan.last == place)?;
-    self.plan_line(turn, plan)
+    self.plan_line(plan)
   }
 }
 
