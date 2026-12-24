@@ -55,10 +55,10 @@ fn usage_card_names_the_limit_and_opens_with_the_pointer_and_the_keys() {
   assert_eq!(says(&screen, "usage"), "Usage Week · 71% used");
   assert_eq!(screen.label("usage"), "Usage, Week: 71% used");
   assert_eq!(screen.said("usage", "a11y_expanded").as_deref(), Some("false"));
-  assert_eq!(screen.ids("usage-"), ["usage-bar"]);
+  assert_eq!(screen.ids("usage-"), [""; 0]);
   assert!(!screen.is_there("all-accounts"));
 
-  let bar = screen.bounds("usage-bar");
+  let bar = screen.bounds("bar-usage");
   screen.click_at(bar.x + 4.0, bar.y + 4.0, MouseButton::Left, 1);
   assert!(is_open.get_untracked());
   assert_eq!(screen.said("usage", "a11y_expanded").as_deref(), Some("true"));
@@ -128,7 +128,7 @@ fn usage_card_has_a_bar_for_a_share_and_none_for_money() {
     let mut screen = shown(card(0, vec![heading], false));
     assert_eq!(says(&screen, "usage"), format!("Usage {said}"));
     assert_eq!(screen.label("usage"), read);
-    assert_eq!(screen.is_there("usage-bar"), has_bar, "{said}");
+    assert_eq!(screen.is_there("bar-usage"), has_bar, "{said}");
   }
 }
 
@@ -142,12 +142,12 @@ fn usage_card_bar_says_its_share_and_is_empty_only_at_nothing() {
     (100, Some(20.0)),
   ] {
     let mut screen = shown(card(0, vec![Allowance::Limit(limit(WEEK, percent))], false));
-    let said = |screen: &mut Screen, name| screen.said("usage-bar", name).unwrap();
+    let said = |screen: &mut Screen, name| screen.said("bar-usage", name).unwrap();
     assert_eq!(said(&mut screen, "a11y_role"), "meter");
     assert_eq!(said(&mut screen, "a11y_name"), "Week");
     assert_eq!(said(&mut screen, "a11y_valuenow"), percent.to_string());
     assert_eq!(said(&mut screen, "a11y_valuetext"), format!("{percent}% used"));
-    let bar = screen.bounds("usage-bar");
+    let bar = screen.bounds("bar-usage");
     assert_eq!((bar.width, bar.height), (24.0, 8.0));
     let inside = screen.painted().into_iter().filter(|quad| quad.height == 4.0);
     let inside: Vec<f32> = inside.map(|quad| quad.width).collect();
@@ -176,7 +176,6 @@ fn usage_card_is_orange_where_little_is_left() {
       let mut paper = Paper(shown_in(theme, card(heading, allowances.clone(), true)));
       paper.hold_still();
       let mut ids = paper.ids("usage");
-      ids.retain(|id| id != "usage-bar");
       let attention = rgb(Shade::Attention, theme);
       ids.retain(|id| last_ink(&mut paper, id) == attention);
       assert_eq!(ids, orange, "{allowances:?}");

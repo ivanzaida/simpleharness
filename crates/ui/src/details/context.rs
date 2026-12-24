@@ -91,7 +91,7 @@ fn heading<'h>(words: &Words, context: &'h Context) -> Heading<'h> {
     value: value.clone(),
     is_short: full.is_nearly(),
     bar: Some(Bar {
-      id: "context-bar".to_owned(),
+      id: "bar-context".to_owned(),
       of: title.clone(),
       // A little is always seen of it, for a conversation is never empty.
       percent: full.percent.max(1),

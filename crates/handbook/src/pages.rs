@@ -26,7 +26,6 @@ pub mod symbols;
 pub mod title_bar;
 pub mod typography;
 pub mod under_box;
-mod used;
 
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;

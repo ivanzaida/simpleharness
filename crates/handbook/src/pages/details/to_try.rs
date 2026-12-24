@@ -16,8 +16,8 @@ use simpleharness_ui::theme::Space;
 use simpleharness_ui::usage::Allowance;
 
 use super::{five_helpers, four_tasks, high, server};
-use crate::pages::used::Used;
 use crate::show::note;
+use crate::used::Used;
 
 const TOO_LOW_FOR_ALL: f32 = 560.0;
 

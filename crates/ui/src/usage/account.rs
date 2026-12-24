@@ -159,7 +159,7 @@ impl Account {
     let mut lines: Vec<Line> = allowances
       .iter()
       .enumerate()
-      .map(|(at, allowance)| self.line(words, format!("{}-{at}-bar", account.id), allowance, now))
+      .map(|(at, allowance)| self.line(words, format!("bar-{}-{at}", account.id), allowance, now))
       .collect();
     if lines.is_empty() {
       lines.push(Line::saying(ctx, &Said::quiet(&*words.t("usage.not_known"))));

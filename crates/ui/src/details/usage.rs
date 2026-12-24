@@ -94,7 +94,7 @@ fn heading<'h>(words: &Words, usage: &'h Usage, now: u64) -> Heading<'h> {
   let is_short = shown.is_short(now) || matches!(shown, Allowance::ExtraUsage(_));
   let bar = match (shown, shown.percent_used(), &of) {
     (Allowance::Limit(_), Some(percent), Some(of)) => Some(Bar {
-      id: "usage-bar".to_owned(),
+      id: "bar-usage".to_owned(),
       of: of.clone(),
       percent,
       says: value.clone(),
