@@ -609,7 +609,9 @@ fn story_an_edit_has_its_file_and_lines() {
   chat.edits("b", edited("src/b.rs", 5, 0, own.clone()));
   assert_eq!(after_the_byline(&chat).len(), 1);
   chat.uses("b", "write_file", json!({"path": "src/b.rs", "content": ""}), "Made.");
-  assert_eq!(step_says(&last_step(&chat)), "Wrote b.rs +5 -0");
+  let step = last_step(&chat);
+  assert_eq!(step_says(&step), "Wrote [b.rs] +5 -0");
+  assert_eq!(step.opens, opens(Some("src/b.rs")));
 
   let patch = "*** Begin Patch\n*** Update File: a.rs\n*** Update File: b.rs\n*** Delete File: c.rs\n*** End Patch";
   chat.calls("c", "apply_patch", json!({"patch": patch}));
@@ -1133,7 +1135,7 @@ fn story_a_helper_has_its_own_lines() {
   let said = read(&tests.lines);
   assert!(said[0].starts_with("task: Add tests for read_rows"));
   assert_eq!(said[1..3], ["@DeepSeek", "Explored 2 files"]);
-  assert_eq!(said[4], "Wrote csv_rows.rs +22 -0");
+  assert_eq!(said[4], "Wrote [csv_rows.rs] +22 -0");
   assert!(said[5].starts_with("I added three tests"));
   assert_eq!(
     (tests.number, &*tests.name, &*tests.works_for),
@@ -1227,7 +1229,7 @@ fn story_a_helper_that_was_stopped() {
     "stopped: Delegated docs to DeepSeek +1 -0 (stopped, 4 s)"
   );
   let said = read(&told.helpers[0].lines);
-  assert_eq!(said[2], "stopped: Wrote a.md +1 -0 (stopped)");
+  assert_eq!(said[2], "stopped: Wrote [a.md] +1 -0 (stopped)");
 }
 
 #[test]
