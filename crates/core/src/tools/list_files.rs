@@ -16,7 +16,7 @@ use walk::{Files, Start};
 
 pub(super) mod answer;
 mod ignored;
-pub(super) mod walk;
+pub(crate) mod walk;
 
 const NAME: &str = "list_files";
 
@@ -164,7 +164,7 @@ fn is_folder(start: &Start) -> Result<(), String> {
   ))
 }
 
-fn links_to_a_folder(kind: std::fs::FileType) -> bool {
+pub(crate) fn links_to_a_folder(kind: std::fs::FileType) -> bool {
   use std::os::windows::fs::FileTypeExt;
   kind.is_symlink_dir()
 }

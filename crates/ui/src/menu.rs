@@ -150,6 +150,7 @@ pub fn menu(handle: &Handle) -> Menu {
     id: None,
     parts: Vec::new(),
     keys: None,
+    leaves_focus: false,
     width: WIDTH,
     grows: false,
     placement: None,
@@ -170,6 +171,7 @@ pub struct Menu {
   id: Option<Arc<str>>,
   parts: Vec<Part>,
   keys: Option<MenuKeys>,
+  leaves_focus: bool,
   width: f32,
   grows: bool,
   placement: Option<Placement>,
@@ -268,6 +270,12 @@ impl Menu {
   pub fn keeps_focus(mut self, keys: &MenuKeys) -> Self {
     self.keys = Some(keys.clone());
     self
+  }
+
+  /// [`Self::keeps_focus`] for a field that is not in the menu. A press beside the menu closes it and goes on to what is there.
+  pub fn leaves_focus(mut self, keys: &MenuKeys) -> Self {
+    self.leaves_focus = true;
+    self.keeps_focus(keys)
   }
 
   /// The focus goes to what comes first whenever another page is shown.

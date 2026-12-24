@@ -401,6 +401,18 @@ fn fixes(chat: Conversation) -> Conversation {
   chat
 }
 
+pub fn names_a_file() -> Conversation {
+  let mut chat = csv(Far::Passed);
+  goes_on(&mut chat, "Does @src/import/csv.rs keep a line that has only spaces?");
+  reads(&mut chat, &["src/import/csv.rs"]);
+  chat.text(
+    "No. parse_row trims the fields, not the line, so spaces count as one empty field and the row is refused with \
+     “expected 6 fields, got 1”.",
+  );
+  chat.ends(Ended::Done);
+  at_once(since(chat, REVIEW))
+}
+
 pub fn plan_done() -> Conversation {
   at_once(since(fixes(csv(Far::Passed)), FIX))
 }

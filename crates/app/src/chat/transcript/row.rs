@@ -240,7 +240,7 @@ impl LineRow {
         let pictures = (!pictures.is_empty()).then(|| small(&chat, &format!("message-{key}"), pictures, Whose::Yours));
         // Without words an empty bubble would stand there.
         let message = (!text.is_empty()).then(|| {
-          let text = written_out(text).into();
+          let text = text.as_str().into();
           ctx.mount_keyed::<Yours>("yours", YoursProps { chat, key, text })
         });
         Column::new()
