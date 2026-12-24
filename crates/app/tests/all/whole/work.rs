@@ -17,8 +17,9 @@ fn whole_begins_with_a_project() {
     window.says("read what is there");
     window.awaits("The rest looks alike.");
     assert!(window.shows("I look around in the project first."));
-    let picture = window.last_with_text("step-", "harbour.png");
-    window.press(&picture);
+    let step = window.last_with_text("step-", "harbour.png");
+    // The name of the file is the link, not the whole line.
+    window.press(&format!("{step}-0"));
     window.awaits_id("file-picture");
     window.press("close-file");
     window.awaits_that_it_is_gone("file-picture");
