@@ -1,12 +1,30 @@
-use std::sync::Arc;
+mod helper;
+mod output;
+
+use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
+use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
+use simpleharness_ui::code::{File, Stands};
+use simpleharness_ui::picture::Whose;
+use simpleharness_ui::sent::sent;
+use simpleharness_ui::step::{self as drawn, State, step};
+use simpleharness_ui::theme::Space;
 
-use crate::known::OpenChat;
-use crate::story::Line;
+use self::helper::{HelperIsAt, HelperIsAtProps};
+use self::output::{AnsweredProps, Printing, PrintingProps, forget};
+use crate::chat::picture::small;
+use crate::chat::transcript::reading::Reading;
+use crate::desk::Desk;
+use crate::known::{Fold, OpenChat};
+use crate::place::Pane;
+use crate::story::{Line, Opens, Says, Step, Word};
+
+const ALL: Dimension = Dimension::Pct(100.0);
 
 #[derive(Clone, PartialEq)]
 pub struct StepLineProps {
@@ -14,16 +32,194 @@ pub struct StepLineProps {
   pub line: Arc<Line>,
 }
 
-pub struct StepLine;
+pub struct StepLine {
+  desk: Desk,
+  line: Arc<Mutex<Arc<Line>>>,
+  fold: Signal<Fold>,
+  element: ElementRef,
+  on_press: Arc<dyn Fn() + Send + Sync>,
+  on_link: Arc<dyn Fn(usize) + Send + Sync>,
+}
+
+fn is_open(fold: Fold, step: &Step) -> bool {
+  match fold {
+    Fold::Open => true,
+    Fold::Folded => false,
+    Fold::AsItBegins => matches!(
+      (step.state, &step.opens),
+      (State::Failed { .. }, _) | (_, Opens::Pictures(_)) | (State::Running { .. }, Opens::Written(_))
+    ),
+  }
+}
 
 impl Component for StepLine {
   type Props = StepLineProps;
 
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    let StepLineProps { chat, line } = ctx.props::<StepLineProps>().clone();
+    let (key, fold) = (line.key, chat.fold(line.key));
+    let line = Arc::new(Mutex::new(line));
+    let element = ElementRef::new();
+    let on_press = {
+      let (desk, line, fold, element) = (desk.clone(), line.clone(), fold.clone(), element.clone());
+      let reading = ctx.use_context::<Reading>();
+      Arc::new(move || {
+        let line = now(&line);
+        let Says::Step(step) = &line.says else { return };
+        if let Opens::Pane(pane) = &step.opens {
+          desk.side.open(pane.clone());
+          return;
+        }
+        let was_open = is_open(fold.get_untracked(), step);
+        if was_open {
+          forget(&chat, key);
+        } else if let Some(reading) = &reading {
+          reading.opens(&element);
+        }
+        fold.set(if was_open { Fold::Folded } else { Fold::Open });
+      })
+    };
+    let on_link = {
+      let (desk, line) = (desk.clone(), line.clone());
+      Arc::new(move |at: usize| {
+        let line = now(&line);
+        if let Says::Step(step) = &line.says
+          && let Some(Word::Link { opens, .. }) = step.about.get(at)
+        {
+          desk.side.open(opens.clone());
+        }
+      })
+    };
+    Self {
+      desk,
+      line,
+      fold,
+      element,
+      on_press,
+      on_link,
+    }
   }
 
-  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let StepLineProps { chat, line } = ctx.props::<StepLineProps>().clone();
+    *self.line.lock().unwrap_or_else(PoisonError::into_inner) = line.clone();
+    let Says::Step(said) = &line.says else {
+      return Column::new();
+    };
+    let id = format!("step-{}", line.key);
+    let is_open = is_open(self.fold.get(), said);
+    let opens = match &said.opens {
+      Opens::Nothing => drawn::Opens::Nothing,
+      Opens::Pane(pane) => match (pane, self.desk.side.shows(pane)) {
+        // The name of the file leads there.
+        (Pane::File { .. }, false) => drawn::Opens::Nothing,
+        (_, is_open) => drawn::Opens::Pane { is_open },
+      },
+      _ => drawn::Opens::Below { is_open },
+    };
+    let mut shown = step(&*id, said.state, &said.did)
+      .about(words(said))
+      .lines(said.lines)
+      .result(said.result.clone())
+      .opens(opens, self.on_press.clone())
+      .on_link(self.on_link.clone());
+    if is_open && let Some(below) = below(ctx, &chat, &line, said, &id) {
+      shown = shown.below(below);
+    }
+    let helper = match (&said.opens, said.state) {
+      (Opens::Pane(Pane::Helpers { helper: Some(helper) }), State::Running { .. }) => {
+        let props = HelperIsAtProps {
+          chat,
+          helper: *helper,
+          id: format!("{id}-helper").into(),
+        };
+        Some(ctx.mount_keyed::<HelperIsAt>(&helper.to_string(), props))
+      }
+      _ => None,
+    };
     Column::new()
+      .width(ALL)
+      .overflow_visible()
+      .ref_element(self.element.clone())
+      .child(shown)
+      .with_children(helper)
+  }
+}
+
+fn now(line: &Mutex<Arc<Line>>) -> Arc<Line> {
+  line.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+fn words(step: &Step) -> Vec<drawn::Word> {
+  let words = step.about.iter().map(|word| match word {
+    Word::Plain(says) => drawn::Word::Plain(says.clone()),
+    Word::Code(says) => drawn::Word::Code(says.clone()),
+    Word::Link { name, .. } => drawn::Word::Link(name.clone()),
+  });
+  words.collect()
+}
+
+fn about(step: &Step) -> String {
+  let says = step.about.iter().map(|word| match word {
+    Word::Plain(says) | Word::Code(says) | Word::Link { name: says, .. } => says.as_str(),
+  });
+  says.collect::<Vec<_>>().join(" ")
+}
+
+fn below(ctx: &mut Ctx, chat: &OpenChat, line: &Line, step: &Step, id: &str) -> Option<Element> {
+  match &step.opens {
+    Opens::Nothing | Opens::Pane(_) => None,
+    Opens::Output { task, answer } => {
+      let (id, label) = (
+        format!("{id}-output").into(),
+        format!("What {} printed", about(step)).into(),
+      );
+      let answered = AnsweredProps {
+        id,
+        label,
+        answer: answer.clone(),
+      };
+      Some(match task {
+        0 => answered.mount(ctx),
+        task => {
+          let props = PrintingProps {
+            chat: chat.clone(),
+            key: line.key,
+            task: *task,
+            answered,
+          };
+          ctx.mount_keyed::<Printing>(&task.to_string(), props)
+        }
+      })
+    }
+    Opens::Pictures(pictures) => Some(small(chat, id, pictures, Whose::Tool)),
+    Opens::Sent(of) => Some(sent(&format!("{id}-sent"), of.clone())),
+    Opens::Steps(lines) => {
+      let lines = lines.iter().map(|line| {
+        let props = StepLineProps {
+          chat: chat.clone(),
+          line: line.clone(),
+        };
+        ctx.mount_keyed::<StepLine>(&line.key.to_string(), props)
+      });
+      let lines = lines.collect::<Vec<_>>();
+      let lines = Column::new()
+        .width(ALL)
+        .overflow_visible()
+        .spacing(Space::Sm)
+        .with_children(lines);
+      Some(lines.into())
+    }
+    Opens::Written(text) => {
+      let file = File {
+        id: format!("{id}-file").into(),
+        label: about(step).into(),
+        text: text.clone(),
+        missing: 0,
+        stands: Stands::InChat,
+      };
+      Some(file.into())
+    }
   }
 }
