@@ -226,10 +226,13 @@ pub(crate) fn way_back(link: Entry) -> Column {
 }
 
 pub(crate) fn scrolls(ctx: &Ctx, area: ScrollArea) -> Column {
-  // Further in it would touch the last letters of the rows, which end at the edge.
+  // The buttons of a row leave free only what is seen of the bar.
+  let bar = ctx.theme().scrollbar().clone();
   let bar = ScrollBarStyle {
+    width: bar.width - 2.0 * bar.thumb_inset,
+    thumb_inset: 0.0,
     edge_inset: Some(0.0),
-    ..ctx.theme().scrollbar().clone()
+    ..bar
   };
   Column::new().width(ALL).flex(1.0).min_height(0.0).child(
     area

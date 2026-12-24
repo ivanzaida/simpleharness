@@ -103,7 +103,7 @@ static OLD: [Project; 2] = [
     name: "ferry-times",
     chats: &[
       ("Summer timetable of 2024", None, "3w"),
-      ("First try at a map", None, "9w"),
+      ("First try at a map", None, "2mo"),
     ],
   },
   Project {

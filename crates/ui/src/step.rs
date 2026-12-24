@@ -214,7 +214,13 @@ impl Line {
       State::Done { after } | State::Stopped { after } => (after, Shade::Soft),
     };
     let said = and_time(&Words::of(ctx), self.result.as_deref(), after);
-    (!said.is_empty()).then(|| whole(ctx, &said, false, cut(note(&said, shade)), |text| held(&said, text)))
+    let id = format!("{}-result", self.id);
+    let text = cut(note(&said, shade));
+    (!said.is_empty()).then(|| {
+      whole(ctx, &id, &said, false, text, |text, scrolls| {
+        held(&id, &said, text, scrolls)
+      })
+    })
   }
 
   fn mark(&self) -> Option<Element> {
@@ -336,17 +342,18 @@ fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word) -> Element {
   } else {
     Type::Label
   };
-  let shown = in_one_line(says);
+  let (shown, id) = (in_one_line(says), format!("{}-{at}", line.id));
   let mut text = cut(Text::new(&shown).variant(of).nowrap());
   if word.is_path() {
     text = text.text_overflow(TextOverflow::ElipsisMiddle);
   }
   let (Word::Link(name), Some(on_link)) = (word, line.on_link.clone()) else {
-    return whole(ctx, says, of == Type::Code, text, |text| held(&shown, text));
+    return whole(ctx, &id, says, of == Type::Code, text, |text, scrolls| {
+      held(&id, &shown, text, scrolls)
+    });
   };
-  let (keys, id) = (Keys::of(ctx), format!("{}-{at}", line.id));
-  let does = keys.presses().once(&id, move || on_link(at));
-  whole(ctx, says, false, text.color(Shade::Link), |text| {
+  let does = Keys::of(ctx).presses().once(&id, move || on_link(at));
+  whole(ctx, &id, says, false, text.color(Shade::Link), |text, _| {
     let (least, order) = gives_way(&shown);
     let link = components::Button::empty()
       .flex_shrink(1.0)
@@ -364,26 +371,42 @@ fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word) -> Element {
         does(event);
       })
       .child(text);
-    Element::from(link).id(id)
+    Element::from(link).id(&*id)
   })
 }
 
-/// lurq shows a card on something that can hold it, which a text cannot.
-fn held(says: &str, text: Text) -> Element {
+/// lurq shows a card on something that can hold it, which a text cannot. From the focus on it Tab goes into the card.
+fn held(id: &str, says: &str, text: Text, scrolls: bool) -> Element {
   let (least, order) = gives_way(says);
-  Row::new()
+  let mut held = Row::new()
     .flex_shrink(1.0)
     .min_width(least)
     .shrink_order(order)
-    .child(text)
-    .into()
+    .child(text);
+  if scrolls {
+    held = held
+      .id(id)
+      .rounded(Radius::Sm)
+      .focus_visible(|style| style.outline(focus().offset(0.0)))
+      .tab_index(0)
+      .describe("a11y_role", "group")
+      .describe("a11y_name", says);
+  }
+  held.into()
 }
 
 /// While the pointer rests on what is cut, it is there whole.
-fn whole(ctx: &mut Ctx, says: &str, is_code: bool, text: Text, holds: impl FnOnce(Text) -> Element) -> Element {
-  let label = ctx.element_ref();
-  let shown = holds(text.ref_element(label.clone()));
-  if says.chars().count() <= MOST_IN_TIP {
+fn whole(
+  ctx: &mut Ctx,
+  id: &str,
+  says: &str,
+  is_code: bool,
+  text: Text,
+  holds: impl FnOnce(Text, bool) -> Element,
+) -> Element {
+  let (label, scrolls) = (ctx.element_ref(), says.chars().count() > MOST_IN_TIP);
+  let shown = holds(text.ref_element(label.clone()), scrolls);
+  if !scrolls {
     return tip(says)
       .mono(is_code)
       .max_width(TIP)
@@ -396,7 +419,12 @@ fn whole(ctx: &mut Ctx, says: &str, is_code: bool, text: Text, holds: impl FnOnc
     .label(says)
     .width(TIP)
     .placement(Placement::BottomStart)
-    .child(scroll(all).max_height(CARD))
+    .child(
+      scroll(all.id(format!("whole-{id}-says")))
+        .id(format!("whole-{id}"))
+        .label(says)
+        .max_height(CARD),
+    )
     .mount(ctx, shown)
 }
 
