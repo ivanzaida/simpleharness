@@ -15,7 +15,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::question::{self, ChoiceOption, Picked};
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::Image;
-use simpleharness_ui::chat::{byline, changes_line, to_the_end, your_message};
+use simpleharness_ui::chat::{begins, byline, changes_line, to_the_end, your_message};
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::notice::{failed, refused, stopped, working};
 use simpleharness_ui::picture::{Attached, Controls, Got, OpenPicture, Picture, Whose};
@@ -155,6 +155,63 @@ fn parts_are_as_large_as_drawn() {
   assert_eq!(sizes["to-the-end"].0, 32.0);
   assert_eq!(sizes["failed"].0, 656.0);
   assert!(sizes["stopped"].0 < 300.0);
+}
+
+fn heading(theme: Theme, project: &'static str) -> Screen {
+  Screen::in_theme(theme, (720, 480), move |_| {
+    let heading = Row::new().width(680.0).child(begins(project).id("heading"));
+    Column::new().padding(Space::Lg).child(heading).into()
+  })
+}
+
+#[track_caller]
+fn left_and_right(screen: &Screen) -> (f32, f32) {
+  let quads = screen.painted();
+  let words = quads
+    .iter()
+    .find(|quad| matches!(quad.content, QuadContent::Text { .. }));
+  let words = words.expect("the heading is painted");
+  (words.x, words.x + words.width)
+}
+
+#[test]
+fn parts_a_new_chat_begins_with_a_question() {
+  for theme in THEMES {
+    let mut screen = heading(theme, "ferry-times");
+    let bounds = screen.bounds("heading");
+    assert_eq!((bounds.width, bounds.height), (680.0, 27.0));
+    let says = "What should we work on in ferry-times?";
+    assert_eq!(
+      (screen.text("heading"), screen.label("heading")),
+      (says.into(), says.into())
+    );
+    let (left, right) = left_and_right(&screen);
+    assert!((right - left - 419.0).abs() <= 1.0, "it is {} wide", right - left);
+    let aside = (left + right) / 2.0 - bounds.center().0;
+    assert!(aside.abs() <= 1.0, "it is {aside} beside the middle");
+    if theme == Theme::Dark {
+      screen.picture("parts-new-chat");
+    }
+  }
+}
+
+#[test]
+fn parts_a_new_chat_begins_with_a_name_of_any_length() {
+  let long = "ferry-times-of-the-harbour-office-".repeat(8);
+  let strange = "مواعيد العبارات \u{202e}gnol\nof the harbour office and of all that it has ever had to do with";
+  for (name, project) in [("long", &*long.leak()), ("strange", strange)] {
+    let mut screen = heading(Theme::Dark, project);
+    assert_eq!(screen.bounds("heading").height, 27.0, "it stands in one line");
+    assert_eq!(screen.sticks_out_of("heading"), [""; 0]);
+    let (left, right) = left_and_right(&screen);
+    assert!(left >= 16.0 && right <= 696.5, "from {left} to {right}");
+    let whole = screen.label("heading");
+    assert!(whole.ends_with('?') && !whole.contains('\u{202e}'), "{whole}");
+    screen.hover_at(360.0, 30.0);
+    screen.wait(REST);
+    assert_eq!(times(&mut screen, &whole), 2, "it is whole under the pointer");
+    screen.picture(&format!("parts-new-chat-{name}"));
+  }
 }
 
 #[test]
