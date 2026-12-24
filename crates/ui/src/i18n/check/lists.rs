@@ -1,5 +1,10 @@
 pub(super) const STILL_WITH_TEXTS: &[&str] = &[
   "app/src/chat/approval/words.rs",
+  "app/src/chat/picture.rs",
+  "app/src/chat/step.rs",
+  "app/src/chat/step/helper.rs",
+  "app/src/chat/transcript.rs",
+  "app/src/chat/transcript/lines.rs",
   "app/src/command_line.rs",
   "app/src/known.rs",
   "app/src/known/busy.rs",
@@ -47,15 +52,6 @@ pub(super) const STILL_WITH_TEXTS: &[&str] = &[
 
 /// Without `.rs` it is the file and all that is in the folder of the same name.
 pub(super) const OF_TASKS_NOT_YET_MERGED: &[(u8, &[&str])] = &[
-  (
-    13,
-    &[
-      "app/src/chat.rs",
-      "app/src/chat/picture",
-      "app/src/chat/step",
-      "app/src/chat/transcript",
-    ],
-  ),
   (
     14,
     &[
