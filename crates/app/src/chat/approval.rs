@@ -5,13 +5,14 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Memo, Signal};
 use lurq::node::Element;
 use simpleharness_link::approval::Decision;
 use simpleharness_link::chat::{Question, Reply};
 use simpleharness_link::messages::Ask;
+use simpleharness_link::question::Who;
 use simpleharness_link::told::Told;
-use simpleharness_ui::approval::{self, Press, When};
+use simpleharness_ui::approval::{self, OnPress, Press, When};
 use simpleharness_ui::i18n::Words;
 
 use crate::desk::Desk;
@@ -52,8 +53,9 @@ pub fn can_be_compared(question: &Question) -> bool {
 
 pub struct ApprovalRow {
   desk: Desk,
-  on_press: Arc<dyn Fn(u64, Press) + Send + Sync>,
+  on_press: OnPress,
   on_lost_focus: Arc<dyn Fn(u64) + Send + Sync>,
+  of_task: Memo<Option<(Who, String)>>,
 }
 
 impl Component for ApprovalRow {
@@ -63,7 +65,17 @@ impl Component for ApprovalRow {
     let (desk, chat) = (Desk::of(ctx), ctx.props::<ApprovalRowProps>().chat.clone());
     let on_press = {
       let (desk, chat) = (desk.clone(), chat.clone());
-      Arc::new(move |question, press| pressed(&desk, &chat, question, press))
+      Arc::new(move |question, press, link: Option<&ElementRef>| pressed(&desk, &chat, question, press, link))
+    };
+    let of_task = {
+      let chat = chat.clone();
+      ctx.memo(move || {
+        let (asked, tasks) = (chat.asked.get(), chat.tasks.get());
+        match &asked.first()?.question {
+          Question::Approval(asks) => words::said_of_its_task(asks, &tasks),
+          Question::Choices(_) => None,
+        }
+      })
     };
     let on_lost_focus = {
       let places = desk.places.clone();
@@ -78,6 +90,7 @@ impl Component for ApprovalRow {
       desk,
       on_press,
       on_lost_focus,
+      of_task,
     }
   }
 
@@ -99,8 +112,9 @@ impl Component for ApprovalRow {
       None => When::OnceSeenAgain,
     };
     let (project, words) = (chat.project.get(), Words::of(ctx));
-    let tasks = chat.tasks.get_untracked();
-    let said = words::Said::of(asks, &asked.who, &tasks);
+    // The question can come before the command that it is about.
+    let of_task = self.of_task.get();
+    let said = words::Said::of(asks, &asked.who, of_task.as_ref());
     let row = approval::Approval {
       id: "approval".into(),
       number: asked.number,
@@ -119,11 +133,14 @@ impl Component for ApprovalRow {
   }
 }
 
-fn pressed(desk: &Desk, chat: &OpenChat, question: u64, press: Press) {
+fn pressed(desk: &Desk, chat: &OpenChat, question: u64, press: Press, link: Option<&ElementRef>) {
   let decision = match press {
     Press::Link { .. } => {
-      desk.side.open(Pane::Proposed { question });
-      return;
+      let pane = Pane::Proposed { question };
+      return match link {
+        Some(link) => desk.side.lead_into(pane, link),
+        None => desk.side.open(pane),
+      };
     }
     Press::Allow => Decision::Allow { offer: None },
     Press::Offer(at) => Decision::Allow { offer: Some(at) },

@@ -2,15 +2,21 @@ use std::borrow::Cow;
 use std::sync::Arc;
 use std::time::Duration;
 
+use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Timeout};
-use lurq::components::{Column, Row};
+use lurq::components::Column;
 use lurq::core::{Memo, Signal};
+use lurq::node::Element;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::signals::set;
-use simpleharness_ui::under_message::{self, Act, UnderMessage};
+use simpleharness_ui::theme::Space;
+use simpleharness_ui::under_message::{self, Act, HIGH, UnderMessage};
 
 use crate::story::{Key, Line, Says};
+
+pub const ROW_BELOW: f32 = Space::Sm.px() + HIGH;
+pub const BETWEEN_BLOCKS: f32 = ROW_BELOW + Space::Sm.px();
 
 const BEGINS: usize = 60;
 
@@ -19,23 +25,57 @@ pub struct Under {
   pub head: Arc<Line>,
   pub words: Option<Arc<Line>>,
   pub at: u64,
-  pub stays: bool,
 }
 
 impl Under {
+  pub fn message(line: &Arc<Line>) -> Option<Self> {
+    let Says::You { text, at, .. } = &line.says else {
+      return None;
+    };
+    Some(Self {
+      head: line.clone(),
+      words: (!text.is_empty()).then(|| line.clone()),
+      at: *at,
+    })
+  }
+
   pub fn id(&self) -> String {
     format!("under-{}", self.head.key)
   }
+}
 
-  pub fn shown(&self, words: &Words, is_pointed: bool) -> Row {
-    let text = self.words.as_ref().and_then(|line| match &line.says {
+pub struct UnderRow {
+  is_pointed: Memo<bool>,
+  is_drawn: Signal<bool>,
+  drawn: Timeout,
+}
+
+impl Component for UnderRow {
+  type Props = Under;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let (of, is_drawn) = (ctx.props::<Under>().head.key, Signal::new(false));
+    let drawn = {
+      let is_drawn = is_drawn.clone();
+      ctx.create_timeout(Duration::ZERO, move || set(&is_drawn, true))
+    };
+    Self {
+      is_pointed: Pointed::of(ctx).is_on(ctx, of),
+      is_drawn,
+      drawn,
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let (of, words) = (ctx.props::<Under>().clone(), Words::of(ctx));
+    let text = of.words.as_ref().and_then(|line| match &line.says {
       // As its bubble shows it.
       Says::You { text, .. } => Some(written_out(text)),
       Says::Text(text) => Some(Cow::Borrowed(&**text)),
       _ => None,
     });
     let begins = text.as_deref().map(begins).unwrap_or_default();
-    let (under, label_read_out) = match &self.head.says {
+    let (under, label_read_out) = match &of.head.says {
       Says::Agent { by, .. } => {
         let label = [("agent", &*written_out(&by.agent)), ("begins", &begins)];
         (
@@ -53,13 +93,19 @@ impl Under {
       text: text.into(),
     });
     UnderMessage {
-      id: self.id().into(),
+      id: of.id().into(),
       under,
-      at: self.at,
+      at: of.at,
       acts: copies.into_iter().collect(),
-      is_shown: self.stays || is_pointed,
+      // lurq shows at once what an element has in the frame it comes in, and one can come under the pointer.
+      is_shown: self.is_pointed.get() && self.is_drawn.get(),
     }
-    .into()
+  }
+
+  fn after_layout(&self) {
+    if !self.is_drawn.get_untracked() {
+      self.drawn.start();
+    }
   }
 }
 
@@ -71,36 +117,54 @@ fn begins(text: &str) -> String {
   }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub struct Part {
+  pub of: Key,
+  pub line: Option<Key>,
+}
+
 #[derive(Clone)]
 pub struct Pointed {
-  head: Signal<Option<Key>>,
+  on: Signal<Option<Part>>,
   leaves: Timeout,
 }
 
 impl Pointed {
   pub fn new(ctx: &mut Ctx) -> Self {
-    let head = Signal::new(None);
+    let on = Signal::new(None);
     let leaves = {
-      let head = head.clone();
-      ctx.create_timeout(Duration::ZERO, move || set(&head, None))
+      let on = on.clone();
+      ctx.create_timeout(Duration::ZERO, move || set(&on, None))
     };
-    Self { head, leaves }
+    Self { on, leaves }
   }
 
-  pub fn is_on(&self, ctx: &mut Ctx, of: Key) -> Memo<bool> {
-    let head = self.head.clone();
-    ctx.memo(move || head.get() == Some(of))
+  pub fn of(ctx: &mut Ctx) -> Self {
+    let provided = ctx.use_context::<Self>();
+    provided.expect("the lines provide what the pointer is on")
+  }
+
+  fn is_on(&self, ctx: &mut Ctx, of: Key) -> Memo<bool> {
+    let on = self.on.clone();
+    ctx.memo(move || on.get().is_some_and(|part| part.of == of))
   }
 
   /// A line is left before the next one is entered, and both can be of one reply. So what is left is let go of only when no
   /// other line has been entered by the end of the turn.
-  pub fn watches(&self, row: Column, of: Key) -> Column {
+  pub fn watches(&self, column: Column, part: Part) -> Column {
     let (pointed, leaves) = (self.clone(), self.leaves.clone());
-    row
+    column
       .on_mouse_enter(move || {
         pointed.leaves.cancel();
-        set(&pointed.head, Some(of));
+        set(&pointed.on, Some(part));
       })
       .on_mouse_leave(move || leaves.restart())
+  }
+
+  /// What is no longer built does not hear that the pointer has left it.
+  pub fn is_gone(&self, part: Part) {
+    if self.on.get_untracked() == Some(part) {
+      self.leaves.restart();
+    }
   }
 }

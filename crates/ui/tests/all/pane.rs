@@ -727,6 +727,22 @@ fn pane_list_says_what_the_agent_says_of_a_command_over_all_of_it() {
 }
 
 #[test]
+fn pane_list_shows_a_command_of_several_lines_as_it_is() {
+  let command = "cd src\n# Only the import\ncargo test";
+  let task = Task {
+    id: 1,
+    command: command.into(),
+    agent: "Codex".into(),
+    says: None,
+    state: State::Done { after: Some(1000) },
+    has_left_programs: false,
+    is_stopping: false,
+  };
+  let mut screen = in_a_pane(800, move || list([task.clone()], None));
+  stays_under_the_pointer(&mut screen, "row-1", command);
+}
+
+#[test]
 fn pane_list_shows_the_end_of_a_long_command_by_the_keyboard() {
   let task = Task {
     id: 1,

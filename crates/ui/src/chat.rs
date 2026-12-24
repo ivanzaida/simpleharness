@@ -102,7 +102,8 @@ fn shorter(ctx: &Ctx, words: &Words, project: &str, room: f32) -> Option<String>
   Some(format!("{}…", project[..end].trim_end()))
 }
 
-/// `on_fold` has to be made once: with another one the message renders again.
+/// It is only as wide as it needs, and whatever holds it puts it at the right. `on_fold` has to be made once: with another one
+/// the message renders again.
 pub fn your_message(id: &str, text: &str, is_open: bool, on_fold: Arc<dyn Fn() + Send + Sync>) -> Element {
   let message = Message {
     id: id.into(),
@@ -201,14 +202,12 @@ impl Component for YourMessage {
         .padding_top(Space::Xs)
         .child(more)
     });
-    let bubble = bubble
-      .flex_shrink(1.0)
+    bubble
       .padding_vertical(Space::Sm)
       .rounded(Radius::Xxl)
       .background(Shade::Raised)
       .child(Column::new().padding_horizontal(Space::Md).child(shown))
-      .with_children(folding);
-    Row::new().width(ALL).justify(Justify::End).child(bubble)
+      .with_children(folding)
   }
 }
 

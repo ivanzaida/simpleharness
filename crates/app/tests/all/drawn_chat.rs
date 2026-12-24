@@ -116,7 +116,7 @@ fn drawn_each_frame_of_the_page_has_a_picture_of_ours() {
 
 const SHADES_IN_FRAMES: [(&str, Area, Shade); 12] = [
   ("agent-working", Area::at(628.0, 68.0, 480.0, 58.0), Shade::Raised),
-  ("tests-passed", Area::at(839.0, 353.0, 269.0, 37.0), Shade::Raised),
+  ("tests-passed", Area::at(839.0, 385.0, 269.0, 37.0), Shade::Raised),
   (
     "approval-long-command",
     Area::at(862.0, 580.0, 260.0, 96.0),

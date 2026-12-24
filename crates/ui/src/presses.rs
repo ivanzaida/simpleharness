@@ -7,7 +7,7 @@ use crate::clock::Clock;
 use crate::theme::height;
 
 pub const DOUBLE: Duration = Duration::from_millis(400);
-const NEAR: f32 = height::ROW / 2.0;
+pub const NEAR: f32 = height::ROW / 2.0;
 
 /// To lurq the second press of a double click is one more press, of whatever the first one has put into its place.
 #[derive(Clone, Default)]

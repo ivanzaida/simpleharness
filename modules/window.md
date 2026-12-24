@@ -375,14 +375,15 @@ how they are used in `examples/` and `tests/`.
 | 68 | 7 | Edit a message, and a new chat from here | edit-and-fork | planned |
 | 69 | 7 | Going back to before a message, with the files | back-with-files | planned |
 | 70 | 6 | What the second try has found: writing, choosing and answering | tried-writing | planned |
-| 71 | 6 | What the second try has found: steps, panes and times | tried-steps | planned |
+| 71 | 6 | What the second try has found: steps, panes and times | tried-steps | merged |
 | 72 | 6 | Replies as the models write them | as-models-write | planned |
 | 73 | 6 | The line around the window goes round its corners | round-corners | merged |
-| 74 | 6 | The row under a message shows only under the pointer, and fades | row-on-hover | planned |
+| 74 | 6 | The row under a message shows only under the pointer, and fades | row-on-hover | merged |
 | 75 | 6 | Every control shows the hand, and the message box the text cursor only where one writes | right-cursor | planned |
 | 77 | 7 | The runner knows how much of an account is used | usage-asked | planned |
 | 78 | 7 | The card, the rows and the menu lines of usage | usage-parts | planned |
 | 79 | 8 | Usage in the window | usage-shown | planned |
+| 80 | 7 | More room between a message and its row | row-gap | merged |
 
 ### 1. The connection to the runner
 
@@ -2298,6 +2299,21 @@ how they are used in `examples/` and `tests/`.
   - A new number renders the card and nothing else of the chat; a test counts it.
   - `PLAN.md` says it: the card in the table of the details, the page in the settings, the lines of the menus.
 - **Not here.** What a turn or a chat has cost. A notice of Windows. Going on by itself after a reset.
+
+### 80. More room between a message and its row
+
+- **Goal.** The person said on 24 December, trying the app: "we need bigger gap between message bubble and status". The status is the row with the time and the buttons.
+- **Files.** App: `chat/transcript/` and the tests that measure it. `ui`: `under_message.rs`, only if a measure belongs there.
+- **Given.** The row is 24 high and fills all of the distance between two blocks: the bubble ends where the row begins, and the next block begins where the row ends. The drawings show how it is meant
+  to be, `message-under-the-pointer.png` and `editing-a-message.png` in `E:/projects/simpleharness/target/frames/`: the row 8 below its message and 8 above what follows.
+- **Done when.**
+  - From one block to the next it is 40: 8, the row, 8. The same after a message, after a reply and where a block has no row, and whether the row shows or not, so nothing moves when it comes. Above
+    the first block it stays as it is.
+  - On its way from the message to the row the pointer never leaves them: the 8 between the two belong to them. The 8 below the row do not.
+  - While a turn goes on, there is as much room below its last line as its row will take, so nothing moves when it ends, and below the row of the last reply it is as far to the message box as before.
+  - What is guessed of a line that has not been measured yet counts the new distances too: a chat of 5,000 entries opens at its end without a jump, and a place in the middle is found again.
+  - The pane of a helper stays as it is.
+- **Not here.** Anything else of the row.
 
 ## Left out
 
