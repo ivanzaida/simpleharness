@@ -100,7 +100,7 @@ async fn servers_are_connected_once_the_person_has_signed_in() {
   let closed = Browser::new(|_| Err(io::Error::other("the window is gone")));
   let done = timeout(SOON, chat.servers.sign_in("web", &closed)).await;
   assert!(
-    matches!(done, Ok(Err(SignInError::Failed(why))) if why.ends_with("the browser did not open: the window is gone.")),
+    matches!(done, Ok(Err(SignInError::Failed(why))) if why.sentence.ends_with("the browser did not open: the window is gone.")),
   );
   assert!(needs_sign_in(&chat.servers.states().borrow()[0].state));
 
