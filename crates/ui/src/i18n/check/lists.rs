@@ -1,4 +1,5 @@
 pub(super) const STILL_WITH_TEXTS: &[&str] = &[
+  "app/src/chat/approval/words.rs",
   "app/src/command_line.rs",
   "app/src/known.rs",
   "app/src/known/busy.rs",
@@ -73,9 +74,7 @@ pub(super) const OF_TASKS_NOT_YET_MERGED: &[(u8, &[&str])] = &[
       "app/src/chat/under_box",
     ],
   ),
-  (18, &["app/src/chat/approval", "app/src/chat/asking"]),
   (42, &["ui/src/agent_menu"]),
-  (46, &["ui/src/picture/over"]),
 ];
 
 pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
