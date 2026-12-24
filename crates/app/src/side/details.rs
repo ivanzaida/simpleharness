@@ -8,7 +8,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use simpleharness_ui::details::{OnPress, Press, column};
 use simpleharness_ui::i18n::Words;
@@ -38,7 +38,7 @@ impl Component for Details {
     let (desk, words) = (Desk::of(ctx), Words::of(ctx));
     let chat = ctx.props::<DetailsProps>().chat.clone();
     Self {
-      on_press: Arc::new(move |press| does(&desk, &words, &chat, press)),
+      on_press: Arc::new(move |press, at| does(&desk, &words, &chat, press, at)),
     }
   }
 
@@ -108,7 +108,12 @@ impl Kept {
   }
 }
 
-fn does(desk: &Desk, words: &Words, chat: &OpenChat, press: Press) {
+fn does(desk: &Desk, words: &Words, chat: &OpenChat, press: Press, at: &ElementRef) {
+  // Whoever uses the mouse goes on where they are.
+  let opens = |pane| match at.focus_visible_within_signal().get_untracked() {
+    true => desk.side.lead_into(pane, at),
+    false => desk.side.open(pane),
+  };
   match press {
     Press::Project => {
       let settings = desk.known.settings().get_untracked();
@@ -121,18 +126,18 @@ fn does(desk: &Desk, words: &Words, chat: &OpenChat, press: Press) {
     Press::Instructions => {
       let around = chat.surroundings.get_untracked();
       if let Some(path) = around.and_then(|around| around.instructions.first().cloned()) {
-        desk.side.open(Pane::File { path });
+        opens(Pane::File { path });
       }
     }
     Press::AddInstructions => {
       environment::asks_for_instructions(desk, chat, words.t("details.request_for_instructions"));
     }
-    Press::Changes => desk.side.open(Pane::Changes { file: None }),
+    Press::Changes => opens(Pane::Changes { file: None }),
     Press::Usage => desk.places.go(Place::Settings(Page::Agents)),
-    Press::Helpers => desk.side.open(Pane::Helpers { helper: None }),
-    Press::Helper(number) => desk.side.open(Pane::Helpers { helper: Some(number) }),
-    Press::Tasks => desk.side.open(Pane::Tasks { task: None }),
-    Press::Task(id) => desk.side.open(Pane::Tasks { task: Some(id) }),
+    Press::Helpers => opens(Pane::Helpers { helper: None }),
+    Press::Helper(number) => opens(Pane::Helpers { helper: Some(number) }),
+    Press::Tasks => opens(Pane::Tasks { task: None }),
+    Press::Task(id) => opens(Pane::Tasks { task: Some(id) }),
     Press::Servers => desk.places.go(Place::Settings(Page::Servers)),
     Press::SignIn(name) => Kept::with(chat).helped.signs_in(desk, &name),
     Press::Reconnect(name) => Kept::with(chat).helped.reconnects(desk, name),

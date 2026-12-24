@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 
 use super::heading::Heading;
@@ -42,13 +42,17 @@ impl From<Usage> for Element {
 
 struct UsageCard {
   clock: Clock,
+  all: ElementRef,
 }
 
 impl Component for UsageCard {
   type Props = Usage;
 
   fn create(ctx: &mut Ctx) -> Self {
-    Self { clock: Clock::of(ctx) }
+    Self {
+      clock: Clock::of(ctx),
+      all: ElementRef::new(),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -69,11 +73,12 @@ impl Component for UsageCard {
       .flat_map(|allowance| says.rows(allowance, &usage.agent));
     let rows = rows.enumerate().map(|(at, row)| row.id(format!("usage-{at}")));
     let opens = keys.presses().once("all-accounts", {
-      let on_press = usage.on_press.clone();
-      move || on_press(Press::Usage)
+      let (on_press, at) = (usage.on_press.clone(), self.all.clone());
+      move || on_press(Press::Usage, &at)
     });
     let all = row(&words.t("details.usage.all_accounts"))
       .id("all-accounts")
+      .ref_element(self.all.clone())
       .quiet()
       .opens()
       .on_click(opens);
