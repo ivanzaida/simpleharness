@@ -1,0 +1,165 @@
+use std::sync::Arc;
+
+use jiff::ZonedDateTime;
+use simpleharness_link::chat::ChatId;
+use tokio::sync::{Mutex, mpsc};
+use tokio::task::spawn_blocking;
+use tokio_util::task::AbortOnDropHandle;
+
+use super::room::Parts;
+use crate::conversation::ChatError;
+use board::{Act, Board, News};
+
+mod board;
+mod said;
+mod words;
+
+/// The three texts of a notice, one below the other.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Notice {
+  pub chat: ChatId,
+  pub what: String,
+  pub of: String,
+  pub words: Option<String>,
+}
+
+/// What Windows does for us. Both can take a while. An error is only for the log.
+pub trait Notifier: Send + Sync + 'static {
+  /// In the place of the one that the chat already has.
+  fn show(&self, notice: &Notice) -> Result<(), String>;
+
+  /// Also of one that an earlier runner has shown. It is no error if there is none.
+  fn take_away(&self, chat: ChatId) -> Result<(), String>;
+}
+
+pub struct Nobody;
+
+impl Notifier for Nobody {
+  fn show(&self, _: &Notice) -> Result<(), String> {
+    Ok(())
+  }
+
+  fn take_away(&self, _: ChatId) -> Result<(), String> {
+    Ok(())
+  }
+}
+
+pub struct Notices {
+  /// One way for all of it: who looks at a chat has to be known in the order in which it was, among what happens there.
+  news: mpsc::UnboundedSender<Heard>,
+  telling: Mutex<Option<AbortOnDropHandle<()>>>,
+}
+
+enum Heard {
+  News(News),
+  NothingMore,
+}
+
+impl Notices {
+  /// Of the chats in `broken_off` a runner that has crashed may have told that something in them waits for the person.
+  pub fn begin(parts: Arc<Parts>, windows: Arc<dyn Notifier>, broken_off: Vec<ChatId>) -> Arc<Self> {
+    let (news, heard) = mpsc::unbounded_channel();
+    parts.chats.tell({
+      let news = news.clone();
+      Box::new(move |chat, happened| _ = news.send(Heard::News(News::OfChat(chat, happened))))
+    });
+    let teller = Teller {
+      parts,
+      windows,
+      board: Board::default(),
+      refused: Refused::default(),
+    };
+    let telling = tokio::spawn(teller.tell(heard, broken_off));
+    Arc::new(Self {
+      news,
+      telling: Mutex::new(Some(AbortOnDropHandle::new(telling))),
+    })
+  }
+
+  pub fn looks_at(&self, window: u64, chat: Option<ChatId>) {
+    let _ = self.news.send(Heard::News(News::LooksAt { window, chat }));
+  }
+
+  /// Comes back when all that has happened before this is told.
+  pub async fn close(&self) {
+    let _ = self.news.send(Heard::NothingMore);
+    if let Some(telling) = self.telling.lock().await.take() {
+      // If it broke, that is in the log already.
+      let _ = telling.await;
+    }
+  }
+}
+
+struct Teller {
+  parts: Arc<Parts>,
+  windows: Arc<dyn Notifier>,
+  board: Board,
+  refused: Refused,
+}
+
+/// Windows mostly refuses one notice after the other for the same reason.
+#[derive(Default)]
+struct Refused(Option<String>);
+
+impl Refused {
+  fn is_news(&mut self, why: &str) -> bool {
+    let is_news = self.0.as_deref() != Some(why);
+    self.0 = Some(why.to_owned());
+    is_news
+  }
+}
+
+impl Teller {
+  async fn tell(mut self, mut heard: mpsc::UnboundedReceiver<Heard>, broken_off: Vec<ChatId>) {
+    for chat in broken_off {
+      self.act(Act::TakeAway(chat)).await;
+    }
+    while let Some(Heard::News(news)) = heard.recv().await {
+      let settings = &self.parts.settings;
+      if let Some(act) = self.board.hear(news, &|| settings.now().general.notify) {
+        self.act(act).await;
+      }
+    }
+  }
+
+  async fn act(&mut self, act: Act) {
+    let windows = self.windows.clone();
+    let done = match act {
+      Act::TakeAway(chat) => spawn_blocking(move || windows.take_away(chat)).await,
+      Act::Show(chat, what) => {
+        // Only now, for somebody may have given it another name since it began.
+        let listed = match self.parts.chats.listed(chat).await {
+          Ok(listed) => listed,
+          Err(ChatError::Gone) => return,
+          Err(error) => {
+            tracing::warn!(%error, chat, "a chat cannot be read, and nobody is told of it");
+            return;
+          }
+        };
+        let notice = words::notice(&listed, &what, &self.parts.settings.now(), &ZonedDateTime::now());
+        let shown = spawn_blocking(move || windows.show(&notice)).await;
+        if let Ok(Ok(())) = shown {
+          self.refused = Refused::default();
+        }
+        shown
+      }
+    };
+    if let Ok(Err(why)) = done
+      && self.refused.is_news(&why)
+    {
+      tracing::warn!(error = why, "Windows does not take a notice");
+    }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn notice_that_windows_refuses_is_one_line_in_the_log() {
+    let mut refused = Refused::default();
+    let lines = ["off", "off", "off", "no such app", "off"].map(|why| refused.is_news(why));
+    assert_eq!(lines, [true, false, false, true, true]);
+  }
+}
