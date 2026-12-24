@@ -2,6 +2,7 @@ use serde::Deserialize;
 use serde_json::json;
 use simpleharness_link::agent::{AccountUsage, Amount, Credits, ExtraUsage, Money, Quota, Said, Unsaid, UsedLimit};
 use simpleharness_link::approval::Mode;
+use simpleharness_link::changes::{Lines, Returning, Returns, Stays};
 use simpleharness_link::chat::{Listed, Message, Now, What};
 use simpleharness_link::messages::{Ask, News, Reply, Until, With};
 use simpleharness_link::told::Told;
@@ -46,7 +47,7 @@ fn message() -> Message {
   }
 }
 
-fn of_going_back() -> [Ask; 4] {
+fn of_going_back() -> [Ask; 6] {
   let with = With {
     account: "work".into(),
     model: None,
@@ -60,6 +61,12 @@ fn of_going_back() -> [Ask; 4] {
       with,
     },
     Ask::GoBack { chat: 3, before: 7 },
+    Ask::FilesOfGoingBack { chat: 3, before: 7 },
+    Ask::GoBackWithFiles {
+      chat: 3,
+      before: 7,
+      files: vec!["src/csv.rs".into()],
+    },
     Ask::BeginFrom {
       chat: 3,
       until: Until::BeforeMessage(7),
@@ -89,8 +96,28 @@ fn message_of_going_back_and_its_answer_arrive_whole() {
     now: Now::Idle,
     ended: None,
   };
+  let lines = Some(Lines { added: 1, removed: 2 });
+  let files = [
+    Returns::AsItWas(lines),
+    Returns::To {
+      path: "csv.rs".into(),
+      lines: None,
+    },
+    Returns::IsDeleted,
+    Returns::ComesBack,
+    Returns::Stays(Stays::NotKept),
+  ];
+  let files = files.map(|what| Returning {
+    path: "src/csv.rs".into(),
+    what,
+  });
   for reply in [
     Reply::WentBack(message()),
+    Reply::FilesOfGoingBack(files.to_vec()),
+    Reply::WentBackWithFiles {
+      message: message(),
+      left: files[4..].to_vec(),
+    },
     Reply::BegunFrom {
       chat: chat.clone(),
       left_out: Some(message()),
@@ -121,7 +148,17 @@ fn message_of_going_back_is_not_taken_for_something_else_by_an_older_version() {
   for ask in of_going_back() {
     assert!(read(serde_json::to_value(&ask).unwrap()).is_err(), "{ask:?}");
   }
-  assert!(read(serde_json::to_value(Reply::WentBack(message())).unwrap()).is_err());
+  let went_back = Reply::WentBackWithFiles {
+    message: message(),
+    left: Vec::new(),
+  };
+  for reply in [
+    Reply::WentBack(message()),
+    Reply::FilesOfGoingBack(Vec::new()),
+    went_back,
+  ] {
+    assert!(read(serde_json::to_value(&reply).unwrap()).is_err(), "{reply:?}");
+  }
   let from = What::GoesOnFrom {
     chat: 3,
     title: "Look".into(),

@@ -106,6 +106,7 @@ impl Draft {
       id: "message".into(),
       text,
       hint: "Ask for a follow-up".to_owned(),
+      is_editing: false,
       pictures: self.pictures.get().into(),
       sees_no_pictures: self.sees_none.get(),
       state: self.state.get(),

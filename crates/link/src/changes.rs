@@ -33,3 +33,47 @@ pub struct Lines {
   pub added: u64,
   pub removed: u64,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Returning {
+  /// Where it is now, or was before it was deleted. As on the disk, like that of [`Edited`].
+  pub path: String,
+  pub what: Returns,
+}
+
+impl Returning {
+  pub fn stays(&self) -> bool {
+    matches!(self.what, Returns::Stays(_))
+  }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Returns {
+  /// The lines are those of the changes that go.
+  AsItWas(Option<Lines>),
+  To {
+    path: String,
+    lines: Option<Lines>,
+  },
+  IsDeleted,
+  ComesBack,
+  Stays(Stays),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stays {
+  /// Somebody else has changed it, or a command, after an agent had or in between.
+  Changed,
+  MayHoldKeys,
+  TooLarge,
+  /// Neither in the project nor in one of its trusted folders.
+  OutOfReach,
+  /// How it was is not known, or no longer.
+  NotKept,
+  /// It is open in another program, or protected.
+  NotWritten,
+  /// A file that has changed places with it stays.
+  WithAnother,
+}

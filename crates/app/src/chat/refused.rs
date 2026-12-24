@@ -5,12 +5,14 @@ use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
+use simpleharness_link::visible::written_out;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::notice;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
 
-use crate::chat::attached::LeftOut;
+use crate::chat::attached::{LeftOut, NoLongerKept};
+use crate::chat::going_back::StayAfterAll;
 use crate::desk::Desk;
 use crate::known::{NotDone, OpenChat};
 use crate::story::Key;
@@ -25,6 +27,8 @@ pub struct RefusedProps {
 pub struct Refused {
   close: Arc<dyn Fn() + Send + Sync>,
   close_left_out: Arc<dyn Fn() + Send + Sync>,
+  close_no_longer_kept: Arc<dyn Fn() + Send + Sync>,
+  close_stay: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl Component for Refused {
@@ -40,11 +44,32 @@ impl Component for Refused {
       })
     };
     let left_out = chat.own(Key::Entry(0));
-    let close_left_out = Arc::new(move || {
-      set(&left_out, LeftOut::default());
+    let close_left_out = {
+      let places = places.clone();
+      Arc::new(move || {
+        set(&left_out, LeftOut::default());
+        places.to_message_box();
+      })
+    };
+    let no_longer_kept = chat.own(Key::Entry(0));
+    let close_no_longer_kept = {
+      let places = places.clone();
+      Arc::new(move || {
+        set(&no_longer_kept, NoLongerKept::default());
+        places.to_message_box();
+      })
+    };
+    let stay = chat.own(Key::Entry(0));
+    let close_stay = Arc::new(move || {
+      set(&stay, StayAfterAll::default());
       places.to_message_box();
     });
-    Self { close, close_left_out }
+    Self {
+      close,
+      close_left_out,
+      close_no_longer_kept,
+      close_stay,
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -58,11 +83,30 @@ impl Component for Refused {
     let LeftOut(names) = chat.own(Key::Entry(0)).get();
     let left_out = (!names.is_empty()).then(|| NoticeProps {
       id: "left-out-close",
-      says: left_out(&words, &names),
+      says: match named(&words, &names) {
+        (named, 0) => words.t_count_args("message_box.left_out", names.len(), [("names", named)]),
+        (named, more) => words.t_count_args("message_box.more_left_out", more, [("names", named)]),
+      },
       on_close: self.close_left_out.clone(),
     });
-    let notices = refused.into_iter().chain(left_out);
+    let NoLongerKept(many) = chat.own(Key::Entry(0)).get();
+    let no_longer_kept = (many > 0).then(|| NoticeProps {
+      id: "no-longer-kept-close",
+      says: words.t_count("message_box.no_longer_kept", many),
+      on_close: self.close_no_longer_kept.clone(),
+    });
+    let StayAfterAll(files) = chat.own(Key::Entry(0)).get();
+    let stay = (!files.is_empty()).then(|| NoticeProps {
+      id: "stay-close",
+      says: match named(&words, &files) {
+        (named, 0) => words.t_count_args("going_back.stay_after_all", files.len(), [("names", named)]),
+        (named, more) => words.t_count_args("going_back.more_stay_after_all", more, [("names", named)]),
+      },
+      on_close: self.close_stay.clone(),
+    });
+    let notices = refused.into_iter().chain(left_out).chain(no_longer_kept);
     let notices: Vec<Element> = notices
+      .chain(stay)
       .map(|notice| ctx.mount_keyed::<Notice>(notice.id, notice))
       .collect();
     Column::new()
@@ -88,17 +132,16 @@ fn why(
   }
 }
 
-fn left_out(words: &Words, names: &[String]) -> Arc<str> {
+fn named(words: &Words, names: &[String]) -> (String, usize) {
   let (named, others) = names.split_at(names.len().min(NAMED));
-  let named = named.iter().cloned().reduce(|names, next| {
-    let both = words.t_args("message_box.names", [("names", names), ("next", next)]);
-    both.to_string()
-  });
-  let named = named.unwrap_or_default();
-  match others.len() {
-    0 => words.t_count_args("message_box.left_out", names.len(), [("names", named)]),
-    more => words.t_count_args("message_box.more_left_out", more, [("names", named)]),
-  }
+  let named = named
+    .iter()
+    .map(|name| written_out(name).into_owned())
+    .reduce(|names, next| {
+      let both = words.t_args("message_box.names", [("names", names), ("next", next)]);
+      both.to_string()
+    });
+  (named.unwrap_or_default(), others.len())
 }
 
 #[derive(Clone)]

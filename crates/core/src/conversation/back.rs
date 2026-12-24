@@ -6,6 +6,7 @@ use simpleharness_link::turn::{Ended, Helped, HelperNews, Step};
 
 use super::database::{Ends, ends, insert, name_of, picture, raw, sql};
 use super::kind::{self, Kind, names_pictures};
+use super::turns;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Forgotten {
@@ -56,7 +57,9 @@ pub(super) fn go_back(
   from: u64,
   next_free: u64,
   now: u64,
+  put_back: &BTreeSet<String>,
 ) -> rusqlite::Result<Left> {
+  turns::go_back(change, chat, from, put_back)?;
   let mut gone = Gone::behind(change, chat, from)?;
   let staying = staying(change, chat, from, &gone.helpers)?;
   change.execute(

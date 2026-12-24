@@ -19,7 +19,7 @@ use simpleharness_ui::under_message::LEFT_OF_WORDS;
 
 use super::lines::Item;
 use super::reading::Reading;
-use super::under::{Part, Pointed, ROW_BELOW, Under, UnderRow};
+use super::under::{Part, Pointed, ROW_BELOW, Under, UnderRow, UnderRowProps};
 use super::yours::{Yours, YoursProps};
 use super::{ALL, TranscriptProps};
 use crate::chat::answers::{AnswersLine, AnswersLineProps};
@@ -170,7 +170,7 @@ impl Component for LineRow {
           .width(ALL)
           .max_width(WIDEST + LEFT_OF_WORDS)
           .padding_top(Space::Sm)
-          .child(ctx.mount_keyed::<UnderRow>("under", under.clone()));
+          .child(self.under(ctx, &props, under.clone()));
         return Column::new()
           .width(ALL)
           .align_items(Alignment::Center)
@@ -187,7 +187,7 @@ impl Component for LineRow {
     let column = column(props.of.helper, above);
     let column = match Under::message(&line) {
       Some(under) => {
-        let under = self.part.map(|_| ctx.mount_keyed::<UnderRow>("under", under));
+        let under = self.part.map(|_| self.under(ctx, &props, under));
         let block = Column::new()
           .align_items(Alignment::End)
           .spacing(Space::Sm)
@@ -220,6 +220,11 @@ impl Component for LineRow {
 }
 
 impl LineRow {
+  fn under(&self, ctx: &mut Ctx, props: &RowProps, under: Under) -> Element {
+    let chat = props.of.chat.clone();
+    ctx.mount_keyed::<UnderRow>("under", UnderRowProps { chat, under })
+  }
+
   fn watched(&self, column: Column) -> Column {
     match self.part {
       Some(part) => self.pointed.watches(column, part),

@@ -19,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::agent::{self, Agent, Turns};
 use crate::browser::{self, Browser};
-use crate::conversation::{BegunFrom, Chats};
+use crate::conversation::{BegunFrom, Chats, Reach};
 use crate::keys::Keys;
 use crate::keys::windows::WindowsKeys;
 use crate::mcp::Servers;
@@ -29,6 +29,7 @@ use crate::tasks::Outputs;
 use crate::tools::web_search::Engine;
 use limits::Limits;
 use refusal::refused;
+use room::kit::trusted;
 use room::{Agents, OfSettings, Parts, Room};
 use rooms::Rooms;
 use sign_ins::{SignIns, To, Way};
@@ -248,6 +249,27 @@ impl Work {
         };
         return self.rooms.alone(chat, go_back).await.map(Reply::WentBack);
       }
+      Ask::FilesOfGoingBack { chat, before } => {
+        let reach = self.reach(chat).await?;
+        let chat = chats.chat(chat).await?;
+        let files = while_there(window, async { Ok(chat.files_of_going_back(before, reach).await?) });
+        return files.await.map(Reply::FilesOfGoingBack);
+      }
+      Ask::GoBackWithFiles { chat, before, files } => {
+        let files = files.into_iter().collect();
+        let go_back = async |room: Option<&Room>| {
+          let reach = self.reach(chat).await?;
+          match room {
+            Some(room) => room.go_back_with_files(before, files, reach).await,
+            None => {
+              let chat = chats.chat(chat).await?;
+              Ok(chat.go_back_with_files(before, files, reach, |_| ()).await?)
+            }
+          }
+        };
+        let (message, left) = self.rooms.alone(chat, go_back).await?;
+        return Ok(Reply::WentBackWithFiles { message, left });
+      }
       Ask::BeginFrom { chat, until } => {
         let project = chats.listed(chat).await?.project;
         if settings.now().project(&project).is_none() {
@@ -328,6 +350,20 @@ impl Work {
 
   async fn agent(&self, account: &str, browser: agent::Browser) -> Result<Arc<dyn Agent>, Refusal> {
     Ok(self.parts.agent(account, browser).await?)
+  }
+
+  /// None once the project has left the settings, and with it the folders that the person trusts there.
+  async fn reach(&self, chat: ChatId) -> Result<Option<Reach>, Refusal> {
+    let Parts {
+      chats, settings, data, ..
+    } = &*self.parts;
+    let (project, settings) = (chats.listed(chat).await?.project, settings.now());
+    let is_known = settings.project(&project).is_some();
+    Ok(is_known.then(|| Reach {
+      trusted: trusted(&settings, &project),
+      project: project.into(),
+      data: data.clone(),
+    }))
   }
 
   async fn change(&self, change: Change) -> Result<Option<String>, Refusal> {
