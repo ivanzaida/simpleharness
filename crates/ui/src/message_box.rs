@@ -74,7 +74,6 @@ pub enum Press {
   /// Folders and what is no picture as well.
   Files(Vec<PathBuf>),
   StopsEditing,
-  /// Up in the empty box.
   ChangesLast,
 }
 
