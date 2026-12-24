@@ -152,6 +152,11 @@ impl Known {
     looks::begin(self, window);
   }
 
+  /// `false` also for a chat whose project is not in the list any more.
+  pub fn has(&self, place: &Place) -> bool {
+    remembered::is_there(self, place)
+  }
+
   pub fn connection(&self) -> &Signal<Connection> {
     &self.0.connection
   }

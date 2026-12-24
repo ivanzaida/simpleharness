@@ -171,6 +171,8 @@ impl Outside for Played {
   fn is_in_front(&self, _: &WindowHandle) -> bool {
     true
   }
+
+  fn to_front(&self, _: &WindowHandle) {}
 }
 
 const PATIENCE: Duration = Duration::from_secs(20);
