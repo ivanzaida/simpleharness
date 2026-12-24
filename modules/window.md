@@ -344,7 +344,7 @@ how they are used in `examples/` and `tests/`.
 | 39 | 1 | Quicker checks and tests | quick-tests | merged |
 | 40 | 1 | As it is drawn | as-drawn | merged |
 | 41 | 1 | Title bar, sidebars and search | bars | merged |
-| 42 | 1 | The last parts of a chat | last-parts | planned |
+| 42 | 1 | The last parts of a chat | last-parts | merged |
 | 43 | 1 | Details and panes | details-parts | merged |
 | 44 | 1 | Accounts, servers, names and values | settings-parts | merged |
 | 45 | 1 | What two screens share | shared | merged |
