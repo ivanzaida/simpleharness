@@ -801,6 +801,12 @@ fn frame_leads_the_keyboard_from_the_details_to_the_changes_and_back() {
   screen.key("Esc");
   assert_eq!(focus(&mut screen), "title-bar-details");
   assert!(!screen.is_there("place-of-panes"));
+
+  screen.click("title-bar-details");
+  screen.settle();
+  screen.click("context");
+  screen.key("Esc");
+  assert_eq!(focus(&mut screen), "message-text", "whoever uses the mouse writes on");
 }
 
 #[test]
@@ -1110,7 +1116,8 @@ fn frame_renders_no_more_than_what_changed() {
   let rendered = screen.renders(|screen| screen.resize(SIZE.0 - 10, SIZE.1));
   assert_eq!(of(rendered), [""; 0], "the window is a little smaller");
   let rendered = screen.renders(|screen| screen.click("title-bar-details"));
-  assert_eq!(of(rendered), ["Middle", "TitleBar"]);
+  // Without the details the changes are a line over the message box.
+  assert_eq!(of(rendered), ["Middle", "TitleBar", "Chat"]);
   let rendered = screen.renders(|screen| screen.click("title-bar-sidebar"));
   assert_eq!(of(rendered), ["Middle", "TitleBar"]);
   let used = screen.desk.known.remembered().used.clone();
