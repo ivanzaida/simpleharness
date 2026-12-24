@@ -775,7 +775,9 @@ async fn room_that_is_dropped_ends_all_that_runs_in_it() {
 
   let room = in_time(Room::open(parts, chat)).await.unwrap();
   assert!(helpers.upgrade().is_none());
-  assert!(!room.chat().is_answering() && !room.works());
+  assert!(!room.chat().is_answering());
+  // The end of a turn is told before it is saved.
+  until(|| !room.works()).await;
   busy.office.cast.plays(CLAUDE, says("s", "Here I am."));
   let again = room.try_again(&with(CLAUDE)).await;
   again.unwrap();
