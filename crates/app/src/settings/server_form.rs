@@ -4,12 +4,11 @@ mod pairs;
 mod trying;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Row};
-use lurq::core::{Effect, ElementRef, Signal};
+use lurq::core::{Effect, ElementRef, Ref, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::ui::{Button, Input};
@@ -44,7 +43,7 @@ pub struct ServerForm {
   wrong: Signal<Vec<Wrong>>,
   is_as_saved: Signal<bool>,
   shows_more: Signal<bool>,
-  led: AtomicUsize,
+  led: Ref<Led>,
   on_secret: Arc<dyn Fn(Press) + Send + Sync>,
   _checks: Effect,
 }
@@ -93,7 +92,7 @@ impl Component for ServerForm {
       wrong,
       is_as_saved,
       shows_more: Signal::new(false),
-      led: AtomicUsize::new(0),
+      led: Ref::new(Led::default()),
       _checks: checks,
     }
   }
@@ -102,12 +101,14 @@ impl Component for ServerForm {
     let opened = ctx.props::<ServerFormProps>().opened.clone();
     let words = Words::of(ctx);
     let stands = self.trying.stands.get();
+    let wrong = self.wrong.get();
+    self.leads(ctx, &wrong);
     let shown = Shown {
-      wrong: self.wrong.get(),
+      wrong,
+      led: self.led.get(),
       is_busy: stands.is_busy(),
       words: words.clone(),
     };
-    self.leads(ctx, &shown.wrong);
     let send = self.sends();
     opened.on_enter(send.clone());
     let title = match &self.edits {
@@ -180,18 +181,21 @@ impl ServerForm {
 
   fn leads(&self, ctx: &mut Ctx, wrong: &[Wrong]) {
     let leads = self.trying.leads.get();
-    if self.led.swap(leads, Ordering::Relaxed) == leads {
+    if self.led.with(|led| led.times == leads) {
       return;
     }
-    let Some(at) = wrong.first().map(|wrong| &wrong.at) else {
-      return;
+    let at = wrong.first().map(|wrong| &wrong.at);
+    let to_value = match at {
+      Some(At::ValueOf(id)) => Some(id.clone()),
+      _ => None,
     };
-    if let Some(place) = self.form.place_of(at) {
+    if let Some(place) = at.and_then(|at| self.form.place_of(at)) {
       ctx.scroll_into_view(&place);
-      if !matches!(at, At::ValueOf(_)) {
+      if to_value.is_none() {
         ctx.focus(&place);
       }
     }
+    self.led.set(Led { times: leads, to_value });
   }
 
   fn runs(&self, ctx: &mut Ctx, shown: &Shown) -> Element {
@@ -397,8 +401,16 @@ impl ServerForm {
   }
 }
 
+/// In what is wrong another one can become the first while one types, and the focus must not go there.
+#[derive(Clone, Default)]
+struct Led {
+  times: usize,
+  to_value: Option<Arc<str>>,
+}
+
 struct Shown {
   wrong: Vec<Wrong>,
+  led: Led,
   is_busy: bool,
   words: Words,
 }
@@ -438,6 +450,10 @@ impl Shown {
       wrong_value: self.says(&At::ValueOf(one.id.clone())),
       is_busy: self.is_busy,
       takes_focus: one.is_new.get(),
+      leads_to_value: match self.led.to_value.as_ref() == Some(&one.id) {
+        true => self.led.times,
+        false => 0,
+      },
       on_press: one.on_press.clone(),
     };
     placed(&one.id, &one.place, row)
