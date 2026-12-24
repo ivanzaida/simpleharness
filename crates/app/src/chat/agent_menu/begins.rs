@@ -7,7 +7,7 @@ use simpleharness_link::settings::Change;
 
 use crate::desk::Desk;
 
-/// What the next chat with an account begins with. One is told after the other, or the runner could hear the last one first.
+/// It tells one choice after the other, or the runner could hear the last one first.
 #[derive(Clone)]
 pub struct Begins {
   desk: Desk,

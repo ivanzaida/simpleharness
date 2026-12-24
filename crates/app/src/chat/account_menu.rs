@@ -1,8 +1,9 @@
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, Placement};
+use lurq::app::ctx::Ctx;
 use lurq::node::Element;
 use simpleharness_ui::agent_menu;
 use simpleharness_ui::menu::Handle;
+use simpleharness_ui::under_box::Opens;
 
 use crate::chat::agent_menu::{manage_accounts, open_at};
 use crate::chat::models::choice::Limits;
@@ -31,12 +32,8 @@ impl Component for AccountMenu {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let AccountMenuProps { chat, handle } = ctx.props::<AccountMenuProps>().clone();
     let is_new = chat.number.get().is_none();
-    let placement = if is_new {
-      Placement::BottomStart
-    } else {
-      Placement::TopStart
-    };
-    let menu = agent_menu::accounts(&handle, placement).id("account-menu");
+    let opens = if is_new { Opens::Below } else { Opens::Above };
+    let menu = agent_menu::accounts(&handle, opens).id("account-menu");
     if !handle.is_open() {
       return menu;
     }
