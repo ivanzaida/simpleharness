@@ -1,0 +1,184 @@
+use std::sync::Arc;
+
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::components::Column;
+use lurq::core::{Ref, Signal};
+use lurq::node::Element;
+use simpleharness_link::changes::Lines;
+
+use super::{FIRST, OnPress, Press};
+use crate::pane::{Helper, Item, Listed, Picked, Room, Task};
+use crate::rows::{card, card_heading, folding};
+
+#[derive(Clone)]
+pub struct Changes {
+  pub lines: Lines,
+  pub on_press: OnPress,
+}
+
+impl PartialEq for Changes {
+  fn eq(&self, other: &Self) -> bool {
+    self.lines == other.lines && Arc::ptr_eq(&self.on_press, &other.on_press)
+  }
+}
+
+impl From<Changes> for Element {
+  fn from(card: Changes) -> Self {
+    Element::component_keyed::<ChangesCard>("changes", card)
+  }
+}
+
+struct ChangesCard;
+
+impl Component for ChangesCard {
+  type Props = Changes;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Changes { lines, on_press } = ctx.props::<Changes>().clone();
+    let heading = card_heading("Changes")
+      .id("changes")
+      .lines(Some(lines))
+      .opens()
+      .on_click(move |_| on_press(Press::Changes));
+    card().child(heading)
+  }
+}
+
+#[derive(Clone)]
+pub struct Helpers {
+  /// In this order: only the first ones are seen before the card is opened.
+  pub helpers: Arc<[Helper]>,
+  pub is_open: Signal<bool>,
+  pub on_press: OnPress,
+}
+
+impl PartialEq for Helpers {
+  fn eq(&self, other: &Self) -> bool {
+    self.helpers == other.helpers
+      && self.is_open.id() == other.is_open.id()
+      && Arc::ptr_eq(&self.on_press, &other.on_press)
+  }
+}
+
+impl From<Helpers> for Element {
+  fn from(card: Helpers) -> Self {
+    Element::component_keyed::<HelpersCard>("helpers", card)
+  }
+}
+
+struct HelpersCard {
+  picks: Picks,
+}
+
+impl Component for HelpersCard {
+  type Props = Helpers;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      picks: Picks::new(ctx.props::<Helpers>().on_press.clone(), Press::Helper),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let card = ctx.props::<Helpers>().clone();
+    let heading = ("Helpers", "helpers", Press::Helpers);
+    self
+      .picks
+      .card(heading, "helper", &card.helpers, &card.is_open, card.on_press)
+  }
+}
+
+#[derive(Clone)]
+pub struct Tasks {
+  pub tasks: Arc<[Task]>,
+  pub is_open: Signal<bool>,
+  pub on_press: OnPress,
+}
+
+impl PartialEq for Tasks {
+  fn eq(&self, other: &Self) -> bool {
+    self.tasks == other.tasks && self.is_open.id() == other.is_open.id() && Arc::ptr_eq(&self.on_press, &other.on_press)
+  }
+}
+
+impl From<Tasks> for Element {
+  fn from(card: Tasks) -> Self {
+    Element::component_keyed::<TasksCard>("tasks", card)
+  }
+}
+
+struct TasksCard {
+  picks: Picks,
+}
+
+impl Component for TasksCard {
+  type Props = Tasks;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      picks: Picks::new(ctx.props::<Tasks>().on_press.clone(), Press::Task),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let card = ctx.props::<Tasks>().clone();
+    let heading = ("Background tasks", "tasks", Press::Tasks);
+    self
+      .picks
+      .card(heading, "task", &card.tasks, &card.is_open, card.on_press)
+  }
+}
+
+struct Picks {
+  tells: Ref<OnPress>,
+  /// Always the same one, or each row would render with its card.
+  on_press: Arc<dyn Fn(Picked<u32>) + Send + Sync>,
+}
+
+impl Picks {
+  fn new(on_press: OnPress, says: fn(u32) -> Press) -> Self {
+    let tells = Ref::new(on_press);
+    let on_press = {
+      let tells = tells.clone();
+      Arc::new(move |picked| {
+        let (Picked::Chosen(number) | Picked::Stop(number)) = picked;
+        let tells = tells.get();
+        tells(says(number));
+      })
+    };
+    Self { tells, on_press }
+  }
+
+  fn card<T: Item<Key = u32>>(
+    &self,
+    (title, id, opens): (&str, &str, Press),
+    each: &str,
+    items: &[T],
+    is_open: &Signal<bool>,
+    on_press: OnPress,
+  ) -> Column {
+    self.tells.set(on_press.clone());
+    let rows = items.iter().map(|item| Listed {
+      item: item.clone(),
+      id: each.into(),
+      room: Room::Card,
+      is_chosen: false,
+      on_press: self.on_press.clone(),
+    });
+    let heading = card_heading(title)
+      .id(id)
+      .opens()
+      .on_click(move |_| on_press(opens.clone()));
+    card().child(heading).child(folding(
+      &format!("more-{id}"),
+      is_open,
+      FIRST,
+      rows.map(Element::from).collect(),
+    ))
+  }
+}
