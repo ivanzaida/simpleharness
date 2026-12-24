@@ -10,6 +10,7 @@ pub mod details;
 pub mod dialog;
 pub mod dialogs;
 pub mod diff;
+pub mod explained;
 pub mod helper_task;
 pub mod i18n;
 pub mod keys;

@@ -157,13 +157,17 @@ fn lists(now: u64) -> Shown {
     id,
     command: command.into(),
     agent: "Codex".into(),
+    says: None,
     state,
     has_left_programs: id == 2,
     is_stopping: false,
   };
   let long = format!("cargo test --workspace{}", " --test csv_rows".repeat(250));
   let tasks = vec![
-    task(1, "cargo run -- serve", runs(3 * MINUTE / SECOND)),
+    Task {
+      says: Some("Starts the server with the timetables".into()),
+      ..task(1, "cargo run -- serve", runs(3 * MINUTE / SECOND))
+    },
     task(2, "npm run dev &", runs(20)),
     task(3, &long, runs(12 * MINUTE / SECOND)),
     task(4, "cargo build --release", took(68)),

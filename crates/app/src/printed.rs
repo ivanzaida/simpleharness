@@ -37,7 +37,8 @@ async fn follow(desk: Desk, chat: ChatId, task: u32, to: Signal<Printed>) {
         from = piece.next;
         to.update(|printed| {
           if missed > 0 {
-            printed.before = piece.from;
+            printed.bytes_before = piece.from;
+            printed.bytes_not_kept += missed;
             printed.pieces.clear();
           }
           if !piece.text.is_empty() {
@@ -70,7 +71,7 @@ fn forget_the_first(printed: &mut Printed) {
   let mut gone = 0;
   while kept > MOST && gone + 1 < printed.pieces.len() {
     kept -= printed.pieces[gone].len();
-    printed.before += printed.pieces[gone].len() as u64;
+    printed.bytes_before += printed.pieces[gone].len() as u64;
     gone += 1;
   }
   printed.pieces.drain(..gone);

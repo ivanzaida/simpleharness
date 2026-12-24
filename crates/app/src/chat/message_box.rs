@@ -18,12 +18,12 @@ use self::changes::{ChangesLine, ChangesLineProps};
 use crate::chat::agent_menu::{AgentMenu, AgentMenuProps};
 use crate::chat::attached::queue::{Message, Queue};
 use crate::chat::attached::{Attaching, Pictures};
+use crate::chat::models::choice::listed;
 use crate::desk::Desk;
-use crate::known::{OpenChat, Opening, Said};
+use crate::known::{OpenChat, Opening};
 use crate::place::{Page, Place};
 
 const ID: &str = "message";
-const SEES_NO_PICTURES: &str = "deepseek-v4-pro";
 
 #[derive(Clone, PartialEq)]
 pub struct MessageBoxProps {
@@ -156,18 +156,18 @@ impl MessageBox {
     let (Some(with), Some(account)) = (&with, account) else {
       return false;
     };
-    match &account.agent {
-      AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } => false,
+    let models = listed(known, &account.id).unwrap_or_default();
+    let model = with.model.as_ref().or(account.model.as_ref());
+    let model = match model {
+      Some(model) => models.iter().find(|listed| listed.id == *model),
+      None => models.first(),
+    };
+    match (model.and_then(|model| model.sees_pictures), &account.agent) {
+      (Some(sees_pictures), _) => !sees_pictures,
       // Its `images` is false for every model, and is not meant so.
-      agent if agent.name() == deepseek().name() => {
-        let model = with.model.clone().or_else(|| account.model.clone());
-        let model = model.or_else(|| match known.models(&account.id).get() {
-          Said::Is(models) => models.first().map(|first| first.id.clone()),
-          _ => None,
-        });
-        model.as_deref() == Some(SEES_NO_PICTURES)
-      }
-      AgentKind::Api { images, .. } => !images,
+      (None, agent) if agent.name() == deepseek().name() => false,
+      (None, AgentKind::Api { images, .. }) => !images,
+      (None, AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. }) => false,
     }
   }
 }
