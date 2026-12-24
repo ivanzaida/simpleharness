@@ -23,6 +23,7 @@ const ALL: Dimension = Dimension::Pct(100.0);
 const GAP: f32 = Space::Xs.px();
 const MARGIN: f32 = Space::Sm.px();
 const SEPARATOR: f32 = 2.0 * Space::Xs.px() + DIVIDER;
+const BESIDE_THE_BAR: Space = Space::Lg;
 
 type Page = Option<Arc<str>>;
 
@@ -253,7 +254,7 @@ impl Menu {
     let is_keyed = self.keys.is_some();
     // Unless a search keeps it, lurq moves the focus with the pointer, out of a field as well.
     let is_still = self.handle.is_typed_in.get() && !is_keyed;
-    let begins = begins && !is_keyed;
+    let begins = (begins || measured.lines.no_longer_fit()) && !is_keyed;
     let line = |entry: MenuEntry| match entry {
       MenuEntry::Item(item) => {
         // The tip that lurq has for it would lie over the menu where the window is narrow.
@@ -270,7 +271,7 @@ impl Menu {
     for part in parts {
       ready.push(match part {
         Part::Lines(lines) => MenuEntry::Scroll {
-          entries: lines.into_iter().map(line).collect(),
+          entries: lines.into_iter().map(line).chain([measured.lines.ruler()]).collect(),
           max_height: 0.0,
         },
         Part::Opens(item, second) => {
@@ -307,6 +308,9 @@ impl Menu {
       if let MenuEntry::Scroll { max_height, .. } = entry {
         *max_height = most;
       }
+    }
+    if measured.lines.scroll_in(most) {
+      drawn = drawn.style(MenuPart::Scroll, |style| style.padding_end(BESIDE_THE_BAR));
     }
     ready.into_iter().fold(drawn, ui::Menu::entry)
   }
@@ -360,7 +364,65 @@ fn with_lines(parts: Vec<Part>) -> Vec<Part> {
   before
 }
 
+/// lurq gives the bar no room of its own, and tells nobody whether there is one.
+struct Lines {
+  all: ElementRef,
+  height: Ref<f32>,
+  room: Ref<f32>,
+  do_scroll: Ref<bool>,
+  changed: Signal<u32>,
+}
+
+impl Lines {
+  fn new() -> Self {
+    let lines = Self {
+      all: ElementRef::new(),
+      height: Ref::new(0.0),
+      room: Ref::new(0.0),
+      do_scroll: Ref::new(false),
+      changed: Signal::new(0),
+    };
+    lines.all.observe_rect_before_paint({
+      let (height, room) = (lines.height.clone(), lines.room.clone());
+      let (do_scroll, changed) = (lines.do_scroll.clone(), lines.changed.clone());
+      move |all| {
+        height.set(all.height);
+        if is_more(all.height, room.get()) != do_scroll.get() {
+          changed.update(|changed| *changed += 1);
+        }
+      }
+    });
+    lines
+  }
+
+  fn ruler(&self) -> MenuEntry {
+    let ruler = Row::new()
+      .absolute_position(0.0, 0.0)
+      .size(ALL, ALL)
+      .hit_test(HitTestBehavior::None)
+      .ref_element(self.all.clone());
+    MenuEntry::Element(ruler.into())
+  }
+
+  /// They are drawn once more then, and lurq brings nothing into view that has been drawn anew since it was asked.
+  fn no_longer_fit(&self) -> bool {
+    is_more(self.height.get(), self.room.get()) && !self.do_scroll.get()
+  }
+
+  fn scroll_in(&self, room: f32) -> bool {
+    self.changed.get();
+    self.room.set(room);
+    self.do_scroll.set(is_more(self.height.get(), room));
+    self.do_scroll.get()
+  }
+}
+
+fn is_more(height: f32, room: f32) -> bool {
+  height > room + 0.5
+}
+
 struct Heights {
+  lines: Lines,
   elements: Mutex<Vec<ElementRef>>,
   heights: Arc<Mutex<Vec<f32>>>,
   sum: Signal<f32>,
@@ -369,6 +431,7 @@ struct Heights {
 impl Heights {
   fn new() -> Self {
     Self {
+      lines: Lines::new(),
       elements: Mutex::default(),
       heights: Arc::default(),
       sum: Signal::new(0.0),

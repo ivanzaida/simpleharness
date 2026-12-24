@@ -436,6 +436,40 @@ fn menus_scroll_only_their_lines() {
 }
 
 #[test]
+fn menus_leave_room_beside_their_bar_while_they_scroll() {
+  let (heard, many) = (Heard::default(), Signal::new(4));
+  let (mut screen, _) = opens_at((40.0, 300.0), SIZE, {
+    let (heard, many) = (heard.clone(), many.clone());
+    move |_, menu| {
+      let lines = lines(many.get()).map(|line| line.detail("Northwind client").on_select(heard.hears("line")));
+      menu.lines(lines).separator().item(item("Add project").id("add"))
+    }
+  });
+  screen.click("opens");
+  screen.settle();
+  let whole = right(&mut screen, "add");
+  assert_eq!(right(&mut screen, "line-0"), whole);
+
+  many.set(40);
+  screen.settle();
+  let bar = screen.bar_beside("line-0");
+  assert!(right(&mut screen, "line-0") <= bar.x - 4.0);
+  assert_eq!(right(&mut screen, "add"), whole);
+  screen.picture("menus-bar");
+  let line = screen.bounds("line-0");
+  screen.click_at(line.x + line.width - 1.0, line.center().1, MouseButton::Left, 1);
+  screen.settle();
+  assert_eq!(heard.take(), ["line"]);
+
+  screen.click("opens");
+  screen.settle();
+  assert!(right(&mut screen, "line-0") <= bar.x - 4.0, "opened anew");
+  many.set(4);
+  screen.settle();
+  assert_eq!(right(&mut screen, "line-0"), whole);
+}
+
+#[test]
 fn menus_scroll_everything_from_the_first_item_on_if_nothing_else_is_said() {
   let mut screen = opened(|_, menu| menu.child(note("Something to know").id("note")).items(lines(100)));
   assert!(screen.in_view("note"));
