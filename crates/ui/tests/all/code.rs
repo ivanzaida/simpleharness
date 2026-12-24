@@ -805,7 +805,7 @@ fn code_output_begins_and_ends_with_a_whole_line() {
 /// As the app does it: the first pieces are gone in the same write that brings the next one.
 fn goes_on(shown: &Signal<Printed>, text: &str) {
   shown.update(|printed| {
-    printed.before += printed.pieces.remove(0).len() as u64;
+    printed.bytes_before += printed.pieces.remove(0).len() as u64;
     printed.pieces.push(text.into());
   });
 }
@@ -831,7 +831,7 @@ fn code_output_stays_at_its_end_when_its_beginning_is_dropped() {
   screen.key("Tab");
   screen.key("Home");
   screen.settle();
-  assert!(screen.shows("before this are not kept") && screen.shows("fourth 1\n"));
+  assert!(screen.shows("before this are not shown") && screen.shows("fourth 1\n"));
   screen.scroll("output", 10_000.0);
   screen.settle();
   let read = |screen: &Screen| screen.text("output").lines().nth(40).unwrap().to_owned();

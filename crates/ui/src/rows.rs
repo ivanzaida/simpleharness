@@ -116,6 +116,7 @@ pub struct Entry {
   is_code: bool,
   detail: Option<String>,
   whole: Option<Arc<str>>,
+  said: Option<Arc<str>>,
   lines: Option<Lines>,
   is_running: bool,
   note: Option<Note>,
@@ -264,6 +265,7 @@ impl From<Entry> for Element {
     let whole = entry.whole.map(|says| Whole {
       id: entry.id.clone().unwrap_or_default(),
       says,
+      said: entry.said.clone(),
       name: entry.name.as_str().into(),
       is_code: entry.is_code,
     });

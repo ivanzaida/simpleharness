@@ -77,6 +77,22 @@ pub struct Turn {
   pub model: Option<String>,
   pub effort: Option<String>,
   pub session: Option<String>,
+  /// `None` if no picture of an earlier message is among `images`.
+  pub in_words: Option<EarlierPicturesInWords>,
+}
+
+#[derive(Clone)]
+pub struct EarlierPicturesInWords {
+  pub prompt: String,
+  pub images: Vec<Image>,
+}
+
+impl Turn {
+  pub fn tell_earlier_pictures_in_words(&mut self) {
+    if let Some(EarlierPicturesInWords { prompt, images }) = self.in_words.take() {
+      (self.prompt, self.images) = (prompt, images);
+    }
+  }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
