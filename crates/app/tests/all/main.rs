@@ -30,6 +30,7 @@ mod new_chat;
 mod outside;
 mod panes;
 mod place;
+mod plans;
 mod presses;
 mod questions;
 mod quick;

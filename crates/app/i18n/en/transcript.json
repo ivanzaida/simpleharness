@@ -1,4 +1,5 @@
 {
+  "approved": "approved",
   "copy_message": "Copy your message: {{begins}}",
   "copy_reply": "Copy the reply of {{agent}}: {{begins}}",
   "dropped": "closed without an answer",
@@ -15,6 +16,8 @@
   "opening": "The chat is being opened",
   "plan": "Plan",
   "plan_done": "{{done}} of {{all}} done",
+  "planned": "Planned {{title}}",
   "printed": "What {{command}} printed",
+  "sent_back": "sent back",
   "stop_first": "Stop the agent first"
 }

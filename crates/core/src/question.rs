@@ -1,4 +1,4 @@
-pub use simpleharness_link::question::{Choice, ChoiceOption, Picked, Who};
+pub use simpleharness_link::question::{Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::tools::approval::{Decision, Request};
@@ -26,6 +26,7 @@ pub enum Question {
   Approval(Asked<Request, Decision>),
   /// One answer for each of them, in their order.
   Choices(Asked<Vec<Choice>, Vec<Picked>>),
+  Plan(Asked<ProposedPlan, PlanReply>),
 }
 
 /// An answer without a label leaves its question out.
@@ -55,6 +56,10 @@ impl Questions {
 
   pub async fn choose(&self, who: &Who, choices: Vec<Choice>) -> Option<Vec<Picked>> {
     self.ask(who, choices, Question::Choices).await
+  }
+
+  pub async fn present(&self, who: &Who, plan: ProposedPlan) -> Option<PlanReply> {
+    self.ask(who, plan, Question::Plan).await
   }
 
   async fn ask<Q, A>(&self, who: &Who, what: Q, wrap: fn(Asked<Q, A>) -> Question) -> Option<A> {

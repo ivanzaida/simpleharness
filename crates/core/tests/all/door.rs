@@ -399,6 +399,7 @@ async fn door_refuses_without_repeating_a_long_name() {
       "ask_user",
       json!({"questions": [{"question": "Which?", "options": [{"label": "a", "description": "b"}]}]}),
     ),
+    ("present_plan", json!({"title": "Look", "plan": "At all."})),
     ("update_plan", json!({"plan": [{"step": "Look.", "status": "pending"}]})),
     ("skill", json!({"skill": "none"})),
     ("list_mcp_resources", json!({"server": "notes", "cursor": "x"})),
@@ -430,7 +431,13 @@ async fn door_refuses_without_repeating_a_long_name() {
         for long in &long {
           let mut arguments = right.clone();
           let text = arguments.pointer_mut(&at);
-          *text.unwrap_or_else(|| panic!("`{at}` of `{}` is not in here", tool.name)) = json!(long);
+          // A plan may be longer than these, and would wait for an answer.
+          let times = if (&*tool.name, &*at) == ("present_plan", "/plan") {
+            4
+          } else {
+            1
+          };
+          *text.unwrap_or_else(|| panic!("`{at}` of `{}` is not in here", tool.name)) = json!(long.repeat(times));
           refusals += usize::from(uses(&tool.name, arguments).await.failed);
         }
       }

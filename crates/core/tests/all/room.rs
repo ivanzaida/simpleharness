@@ -19,7 +19,7 @@ use simpleharness_core::work::room::{Agents, OfSettings, Room};
 use simpleharness_link::approval::{Decision, Need, Offer};
 use simpleharness_link::chat::{Now, Question, Reply, What};
 use simpleharness_link::messages::With;
-use simpleharness_link::question::{Picked, Who};
+use simpleharness_link::question::{Picked, PlanReply, Who};
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot};
@@ -36,6 +36,7 @@ use office::{CLAUDE, CODEX, Cast, Office, Scene, Screen, Stage, in_time, message
 mod back;
 pub mod notes;
 pub mod office;
+mod plans;
 
 const PATCH: &str = "*** Begin Patch\n*** Add File: c.txt\n+three\n*** End Patch";
 const SKILL: &str = "---\nname: greet\ndescription: How to greet.\n---\nSay hello.";
@@ -100,6 +101,11 @@ async fn room_has_every_tool() {
         "The second.",
       ),
       (
+        "present_plan",
+        json!({"title": "Look", "plan": "At all."}),
+        "approved the plan",
+      ),
+      (
         "update_plan",
         json!({"plan": [{"step": "Look.", "status": "in_progress"}]}),
         "",
@@ -139,12 +145,16 @@ async fn room_has_every_tool() {
     ..Picked::default()
   };
   room.chat().answer(number, Reply::Picked(vec![picked])).unwrap();
+  let (number, question) = screen.asked().await;
+  assert!(matches!(&question, Question::Plan(plan) if plan.title == "Look"));
+  let start = PlanReply::Start { allow_edits: false };
+  room.answer(number, Reply::Plan(start)).await.unwrap();
   screen.done().await;
 
   let offered = told.await.unwrap();
   let expected = "read_file list_files search edit_file write_file apply_patch run_command task_output send_to_task \
                   list_tasks stop_task web_search web_fetch ask_user update_plan skill list_mcp_resources \
-                  read_mcp_resource delegate find_tools call_tool";
+                  read_mcp_resource present_plan delegate find_tools call_tool";
   assert_eq!(offered.join(" "), expected);
   // `call_tool` is in there as the tool that was meant. Only those that take their time have a record of their
   // beginning.
@@ -182,7 +192,7 @@ async fn room_says_which_argument_of_a_tool_is_wrong() {
   let room = office.room(Mode::Autopilot).await;
   let play = async |stage: Stage| {
     let tools = stage.turn.tools.definitions();
-    assert_eq!(tools.len(), 21);
+    assert_eq!(tools.len(), 22);
     for tool in tools {
       let unknown = stage.uses(&tool.name, json!({"made_up": 1})).await;
       refused(unknown, "The arguments are wrong: unknown field `made_up`, ");
@@ -267,7 +277,7 @@ impl<F: Fn() -> ClaudeCode + Send + Sync + 'static> Agents for Real<F> {
 
 /// In the words of others a tool can stand without what it needs in front.
 fn have_whole_names(told: &str, tools: &[ToolDefinition]) {
-  assert_eq!(tools.len(), 21);
+  assert_eq!(tools.len(), 22);
   let named_whole = "`mcp__harness__read_file`, not `read_file`";
   // What is found on demand is not in Claude Code's own list, so nothing stands in front of it, and our door would not
   // know it by a whole name.
