@@ -50,6 +50,7 @@ struct PlacesInner {
   now: Signal<Place>,
   leads: Signal<Leads>,
   trail: Truth<Trail, (Place, Leads)>,
+  asks: Signal<u64>,
   message_box: Signal<u64>,
   renaming: Signal<Option<Renaming>>,
   in_front: Signal<bool>,
@@ -88,6 +89,7 @@ impl Places {
       now,
       leads,
       trail: Truth::new(trail, |trail| (trail.now.clone(), trail.leads()), show),
+      asks: Signal::new(0),
       message_box: Signal::new(1),
       renaming: Signal::new(None),
       in_front: Signal::new(true),
@@ -100,6 +102,11 @@ impl Places {
 
   pub fn leads(&self) -> &Signal<Leads> {
     &self.0.leads
+  }
+
+  /// Another number after every `go`, also after one to where one is already, of which `now` says nothing.
+  pub fn asks(&self) -> &Signal<u64> {
+    &self.0.asks
   }
 
   /// The box takes the focus when it sees another number than the last one it knew, also one from before it was there.
@@ -122,6 +129,7 @@ impl Places {
   pub fn go(&self, to: Place) {
     let writes = !matches!(to, Place::Settings(_));
     self.0.trail.change(|trail| trail.go(to));
+    self.0.asks.update(|asks| *asks += 1);
     if writes {
       self.to_message_box();
     }
@@ -278,6 +286,7 @@ struct SideInner {
   sidebar: Signal<bool>,
   details: Signal<bool>,
   panes: Signal<Arc<[OpenPane]>>,
+  asks: Signal<u64>,
   pinned: Signal<Arc<[OpenPane]>>,
   large: Signal<bool>,
   stand: Truth<Stand, OnScreen>,
@@ -333,6 +342,7 @@ impl Default for Side {
       sidebar: Signal::new(true),
       details: Signal::new(true),
       panes,
+      asks: Signal::new(0),
       pinned,
       large,
       stand: Truth::new(Stand::default(), Stand::says, show),
@@ -389,6 +399,12 @@ impl Side {
 
   pub fn open(&self, pane: Pane) {
     self.0.stand.change(|stand| stand.open(pane));
+    self.0.asks.update(|asks| *asks += 1);
+  }
+
+  /// Another number after every `open`, also after one of what is open already, of which `panes` says nothing.
+  pub fn asks(&self) -> &Signal<u64> {
+    &self.0.asks
   }
 
   pub fn close(&self, pane: &Pane) {

@@ -26,7 +26,7 @@ fn drawn(name: &str, at: (f32, f32), fills: impl Fn(&mut Ctx, Menu) -> Menu + Se
   let (mut screen, _) = opens_at(at, WINDOW, fills);
   screen.click("opens");
   screen.settle();
-  screen.picture(name);
+  screen.picture(&format!("{name}-part"));
   assert_eq!(screen.sticks_out_of("menu"), [""; 0], "{name}");
   screen
 }
@@ -223,12 +223,12 @@ fn menus_open_from_a_button_that_stands_in_a_menu() {
   assert_eq!(ground(&mut screen, "account"), Some(of_account));
   screen.click("effort");
   screen.settle();
-  screen.picture("agent-menu-effort");
+  screen.picture("agent-menu-effort-part");
   screen.key("Esc");
   screen.settle();
   screen.click("account");
   screen.settle();
-  screen.picture("agent-menu-account");
+  screen.picture("agent-menu-account-part");
   let (menu, back, account) = (screen.bounds("menu"), screen.bounds("back"), screen.bounds("account"));
   assert_eq!((back.x - menu.x, back.y - menu.y), (4.0, 4.0));
   assert_eq!((back.width, back.height), (28.0, 28.0));
@@ -405,7 +405,7 @@ fn menus_look_like_the_dialogs_that_are_drawn() {
     let mut screen = Screen::of((1000, 700), move |ctx| ctx.mount::<Asks>(name));
     screen.click("asks");
     screen.settle();
-    screen.picture(frame);
+    screen.picture(&format!("{frame}-part"));
     assert_eq!(screen.sticks_out_of("dialog"), [""; 0], "{frame}");
   }
 }

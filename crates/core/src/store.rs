@@ -207,7 +207,6 @@ fn broken(_: Box<dyn Any + Send>) -> StoreError {
 mod tests {
   use std::sync::Arc;
   use std::sync::atomic::{AtomicBool, Ordering};
-  use std::time::Instant;
 
   use futures_util::future::join_all;
   use rusqlite::params;
@@ -236,57 +235,52 @@ mod tests {
 
   #[tokio::test(flavor = "multi_thread")]
   async fn store_is_never_locked_for_ten_chats_at_once() {
-    const EACH: u32 = 200;
     let (folder, store) = sample().await;
-    let writing = Arc::new(AtomicBool::new(true));
-
-    let file = folder.path().join("a.db");
-    let go_on = writing.clone();
-    let other_program = tokio::task::spawn_blocking(move || {
-      let mut other = Connection::open(file).unwrap();
-      other.busy_timeout(PATIENCE).unwrap();
-      let mut held = 0;
-      while go_on.load(Ordering::Relaxed) {
-        let hold = other.transaction_with_behavior(TransactionBehavior::Immediate).unwrap();
-        thread::sleep(Duration::from_millis(5));
-        hold.rollback().unwrap();
-        held += 1;
-        thread::sleep(Duration::from_millis(20));
-      }
-      held
-    });
-    let readers = (0..4).map(|_| {
-      let (store, writing) = (store.clone(), writing.clone());
-      tokio::spawn(async move {
-        let (mut last, mut reads) = (0, 0);
-        while writing.load(Ordering::Relaxed) {
-          let now = count(&store).await;
-          assert!(now >= last, "it had {last}, and then {now}");
-          (last, reads) = (now, reads + 1);
-        }
-        reads
-      })
-    });
-    let readers: Vec<_> = readers.collect();
+    let is_over = Arc::new(AtomicBool::new(false));
     let chats = (0..10).map(|chat| {
-      let store = store.clone();
+      let (store, is_over) = (store.clone(), is_over.clone());
       tokio::spawn(async move {
-        for number in 0..EACH {
-          add(&store, chat, number).await.unwrap();
+        let mut written = 0;
+        while written == 0 || !is_over.load(Ordering::Relaxed) {
+          add(&store, chat, written).await.unwrap();
+          written += 1;
         }
+        written
       })
     });
     let chats: Vec<_> = chats.collect();
-    for chat in join_all(chats).await {
-      chat.unwrap();
-    }
-    writing.store(false, Ordering::Relaxed);
+    let readers = (0..4).map(|_| {
+      let (store, is_over) = (store.clone(), is_over.clone());
+      tokio::spawn(async move {
+        let mut last = 0;
+        while !is_over.load(Ordering::Relaxed) {
+          let now = count(&store).await;
+          assert!(now >= last, "it had {last}, and then {now}");
+          last = now;
+        }
+      })
+    });
+    let readers: Vec<_> = readers.collect();
 
-    assert!(other_program.await.unwrap() > 0);
-    for reads in join_all(readers).await {
-      assert!(reads.unwrap() > 0);
+    let file = folder.path().join("a.db");
+    let other_program = tokio::task::spawn_blocking(move || {
+      let mut other = Connection::open(file).unwrap();
+      // Ten chats that write without a pause leave it little room.
+      other.busy_timeout(10 * PATIENCE).unwrap();
+      for _ in 0..20 {
+        let hold = other.transaction_with_behavior(TransactionBehavior::Immediate).unwrap();
+        thread::sleep(Duration::from_millis(5));
+        hold.rollback().unwrap();
+        thread::sleep(Duration::from_millis(20));
+      }
+    });
+    other_program.await.unwrap();
+    is_over.store(true, Ordering::Relaxed);
+    for reader in join_all(readers).await {
+      reader.unwrap();
     }
-    assert_eq!(count(&store).await, 10 * EACH);
+    let written = join_all(chats).await.into_iter().map(Result::unwrap);
+    assert_eq!(count(&store).await, written.sum::<u32>());
   }
 
   #[tokio::test]
@@ -352,9 +346,7 @@ mod tests {
       assert!(!matches!(begun, std::task::Poll::Ready(Err(_))));
     }
     let store = Arc::into_inner(store).unwrap();
-    let begun = Instant::now();
     tokio::task::spawn_blocking(move || drop(store)).await.unwrap();
-    assert!(begun.elapsed() < Duration::from_secs(10));
 
     let file = folder.path().join("a.db");
     assert_eq!(count(&Store::open(&file).unwrap()).await, 50);

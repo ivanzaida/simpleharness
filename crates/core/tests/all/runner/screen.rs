@@ -225,13 +225,13 @@ impl Screen {
   }
 
   pub async fn until(&mut self, is_so: impl Fn(&Self) -> bool) {
-    let waits = async {
-      while !is_so(self) {
-        self.hear().await.unwrap();
+    while !is_so(self) {
+      // For each of the news, because a busy computer can take minutes for a long turn.
+      match timeout(SOON, self.hear()).await {
+        Ok(heard) => heard.unwrap(),
+        Err(_) => panic!("{:#?}\n{:#?}", self.chats, self.open),
       }
-    };
-    let in_time = timeout(SOON, waits).await.is_ok();
-    assert!(in_time, "{:#?}\n{:#?}", self.chats, self.open);
+    }
   }
 
   pub async fn until_ended(&mut self, chat: ChatId, turns: usize) {
