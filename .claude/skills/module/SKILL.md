@@ -63,6 +63,11 @@ would be better, what was `decided` where a brief said nothing, what was `notTri
   path. It takes up only what is not merged, and a branch that is there already is reviewed and not built again. To name
   the tasks or the branches yourself: `args: { file, tasks: [2], branches: { 2: "<branch>" } }`. A `note` in there is
   read by every agent of the run.
+- **When the tasks depend on each other in waves**, use `merge: false`: such a run only builds and reviews, and gives back
+  what is `approved`. Several of them run side by side, each with tasks of its own. Merge each approved branch at once,
+  `git merge --no-ff <branch>`, and run `check` and `test` here in batches; whoever still builds merges the module's branch
+  before they report. `tasks` are taken in the order you name them, `atOnce` of them at a time, and with a `plan` nobody
+  reads the module file first. The agents of a run take no messages: what they learn later comes from the module's branch.
 - **If it was stopped in the middle**, go on with `resumeFromRunId` in the same session. In another one start it anew.
 - What was decided or left out goes into the module file, if somebody has to know it later.
 - Where workflows are turned off, do by hand with the `Agent` tool what the script does. Findings can then go back to the
