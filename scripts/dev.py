@@ -15,6 +15,8 @@
   python scripts/dev.py stop            close that window, and end the agents that it has left behind
   python scripts/dev.py open            build the app and open it as a person uses it, with their agents and chats
   python scripts/dev.py handbook        build the handbook and open it: every shared component, to look at and to try
+  python scripts/dev.py notice <chat> [away]  have Windows show a notice about the chat with this number, or take it away. Windows does
+                                        that only once `open` has been there, and both from a terminal of the person
 """
 
 import base64
@@ -670,7 +672,7 @@ def is_running(program):
         return True
 
 
-def open_copy(copies, *programs):
+def open_copy(copies, *programs, symbol=None):
     """Starts a copy of the first of these programs, with the others beside it: one that stays open then keeps nobody from
     building. Gives the names of earlier copies that still run."""
     cargo("build", "build", "--workspace")
@@ -684,6 +686,8 @@ def open_copy(copies, *programs):
     folder.mkdir(parents=True)
     for program in programs:
         shutil.copy2(TARGET / f"debug/{program}.exe", folder)
+    if symbol:  # Windows wants it as a picture beside the program, for the notices
+        shutil.copy2(symbol, folder / f"{programs[0]}.png")
     # What a driven window is told is not for a person's.
     own = {name: value for name, value in os.environ.items() if not name.startswith("SIMPLEHARNESS_")}
     quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
@@ -692,7 +696,7 @@ def open_copy(copies, *programs):
 
 
 def open_app():
-    still_run = open_copy(TARGET / "open", OWN, f"{OWN}-runner", f"{OWN}-pdf")
+    still_run = open_copy(TARGET / "open", OWN, f"{OWN}-runner", f"{OWN}-pdf", symbol=ROOT / "designs/icon/256.png")
     print("open: the window is open")
     if f"{OWN}-runner" in still_run:
         print("open: the runner of an earlier copy still works, so this window uses that one. It ends once nothing runs and no window is open")
@@ -703,9 +707,14 @@ def open_handbook():
     print("handbook: the window is open")
 
 
+def notice(chat, *away):
+    cargo("build", "build", "--workspace", "--example", f"{OWN}-notice")
+    sys.exit(subprocess.run([DEBUG / f"examples/{OWN}-notice.exe", chat, *away]).returncode)
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    commands = {"check": check, "test": test, "picture": picture, "warm": warm, "prove": prove, "seed": seed, "hook": seed, "run": run, "ui": ui, "stop": stop, "open": open_app, "handbook": open_handbook}
+    commands = {"check": check, "test": test, "picture": picture, "warm": warm, "prove": prove, "seed": seed, "hook": seed, "run": run, "ui": ui, "stop": stop, "open": open_app, "handbook": open_handbook, "notice": notice}
     if len(sys.argv) < 2 or sys.argv[1] not in commands:
         sys.exit(__doc__)
     commands[sys.argv[1]](*sys.argv[2:])
