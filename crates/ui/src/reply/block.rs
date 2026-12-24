@@ -1,4 +1,5 @@
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -8,6 +9,7 @@ use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use lurq::ui::{CodeBlock, CodeBlockPart, CodeBlockView, Length};
 
+use super::lock;
 use super::written::Code;
 use crate::code::{ALL, Built, Coloured, Colours, Language, Run, Stands, painted, pieces, without_written_out};
 use crate::copy::copy;
@@ -87,14 +89,27 @@ impl Component for LinesText {
   }
 }
 
+/// lurq mounts a block anew when it has 400 lines, and nothing that is in it stays then.
+#[derive(Clone, Default)]
+pub(super) struct KnownColours(Arc<Mutex<HashMap<Arc<str>, Colours>>>);
+
+impl KnownColours {
+  fn of(&self, block: &Arc<str>) -> Colours {
+    let mut blocks = lock(&self.0);
+    let new = || Colours::of(Built::Whole);
+    blocks.entry(block.clone()).or_insert_with(new).clone()
+  }
+}
+
 #[derive(Clone, PartialEq)]
 struct Block {
+  known_by: Arc<str>,
   text: Arc<str>,
   language: Option<Language>,
 }
 
 struct BlockText {
-  colours: Colours,
+  known: KnownColours,
 }
 
 impl Component for BlockText {
@@ -102,13 +117,17 @@ impl Component for BlockText {
 
   fn create(ctx: &mut Ctx) -> Self {
     Self {
-      colours: Colours::of(ctx, Built::Whole),
+      known: ctx.use_context::<KnownColours>().unwrap_or_default(),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Block { text, language } = ctx.props::<Block>();
-    let (coloured, rest) = self.colours.follow(*language, text);
+    let Block {
+      known_by,
+      text,
+      language,
+    } = ctx.props::<Block>();
+    let (coloured, rest) = self.known.of(known_by).follow(*language, text);
     Column::new()
       .width(ALL)
       .align_items(Alignment::Start)
@@ -157,6 +176,7 @@ pub(crate) fn drawn(view: CodeBlockView) -> Element {
   let id = view.recipe.part_id(CodeBlockPart::Copy).unwrap_or_default();
   let copy = copy(&id, view.whole_code.clone());
   let block = Block {
+    known_by: id,
     text: view.whole_code.clone(),
     language: view.meta.as_deref().and_then(Language::named),
   };

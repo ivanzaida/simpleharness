@@ -22,8 +22,7 @@ static KNOWN: LazyLock<[CodeLanguage; 13]> = LazyLock::new(|| {
   ]
 });
 
-/// Whole names and ends of names that say more about a file than lurq has names for.
-const FILES: [(&str, &str); 27] = [
+const NOT_NAMED_BY_LURQ: [(&str, &str); 27] = [
   ("cargo.lock", "toml"),
   ("poetry.lock", "toml"),
   ("uv.lock", "toml"),
@@ -79,7 +78,7 @@ impl Language {
     let name = path.rsplit(['/', '\\']).next()?.to_lowercase();
     let ending = name.rsplit_once('.').map(|(_, ending)| ending);
     let known = |of: &str| {
-      FILES
+      NOT_NAMED_BY_LURQ
         .iter()
         .find(|(file, _)| *file == of)
         .map(|(_, language)| *language)
@@ -97,7 +96,7 @@ impl Language {
 mod tests {
   use lurq::code::{knows, languages};
 
-  use super::{FILES, KNOWN, Language};
+  use super::{KNOWN, Language, NOT_NAMED_BY_LURQ};
 
   fn name(language: Option<Language>) -> Option<String> {
     language.map(Language::name)
@@ -113,7 +112,7 @@ mod tests {
     known.sort();
     all.sort();
     assert_eq!(known, all);
-    for (file, language) in FILES {
+    for (file, language) in NOT_NAMED_BY_LURQ {
       assert_eq!(name(Language::of_file(file)).as_deref(), Some(language), "{file}");
     }
   }

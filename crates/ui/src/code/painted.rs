@@ -110,10 +110,7 @@ fn without(runs: &[Run], hidden: &[Hidden], ends: usize) -> Vec<Run> {
     .iter()
     .map(|hidden| (hidden.raw.start, hidden.raw.end, hidden.shown.end));
   for (until, next, stands_next) in between.chain(iter::once((ends, ends, 0))) {
-    left.extend(within(runs, from..until).map(|run| Run {
-      bytes: stands + run.bytes.start..stands + run.bytes.end,
-      shade: run.shade,
-    }));
+    left.extend(within(runs, from..until).map(|run| run.moved_by(stands)));
     (from, stands) = (next, stands_next);
   }
   left

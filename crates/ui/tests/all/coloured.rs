@@ -69,12 +69,11 @@ impl Inks {
 
   #[track_caller]
   fn shade(&self, words: &str) -> Shade {
-    self.shade_in(words, words)
+    self.shade_in_last(words, words)
   }
 
-  /// Of the last place where the line is.
   #[track_caller]
-  fn shade_in(&self, line: &str, words: &str) -> Shade {
+  fn shade_in_last(&self, line: &str, words: &str) -> Shade {
     let text: String = self.letters.iter().map(|(char, _)| char).collect();
     let (line, words) = (line.replace(' ', ""), words.replace(' ', ""));
     let place = text.rfind(&line).and_then(|at| Some(at + line.find(&words)?));
@@ -183,8 +182,7 @@ fn replied(text: &str) -> Inks {
   still(&mut Screen::of(SIZE, reply(&Signal::new((text.to_owned(), false)))))
 }
 
-/// No colours are worked out beside the window until this is dropped.
-fn busy(screen: &Screen) -> Sender<()> {
+fn holds_the_other_thread(screen: &Screen) -> Sender<()> {
   let (done, wait) = mpsc::channel::<()>();
   screen.backstage.runtime().spawn_blocking(move || wait.recv());
   done
@@ -332,7 +330,7 @@ fn coloured_in_a_reply_as_the_block_says() {
   let both = replied(&format!("```text\n{text}\n```\n\n```rust\n{text}\n```"));
   assert_eq!(both.shade("let"), Shade::CodeKeyword);
   let four = replied("> It is\n> ```rust,ignore\n> let a = 1;\n> ```\n\n    let b = 2;");
-  assert_eq!(four.shade_in("let a = 1;", "let"), Shade::CodeKeyword);
+  assert_eq!(four.shade_in_last("let a = 1;", "let"), Shade::CodeKeyword);
   assert_eq!(four.shade("let b = 2;"), Shade::Text);
 }
 
@@ -397,7 +395,7 @@ fn too_much_at_once(line: &str) -> String {
 fn coloured_beside_the_window_if_it_is_long() {
   let text = Signal::new((String::new(), true));
   let mut screen = Screen::of((900, 30_000), reply(&text));
-  let held = busy(&screen);
+  let held = holds_the_other_thread(&screen);
   text.set((
     format!("```rust\n{}let last", too_much_at_once("let some_name = 1;\n")),
     true,
@@ -423,22 +421,63 @@ fn coloured_beside_the_window_if_it_is_long() {
 /// It costs more than is done at once, each time that something is added to it.
 #[test]
 fn coloured_long_line_keeps_its_colours_while_it_grows() {
-  let line = "call(1, \"two\"); ".repeat(200);
-  let text = Signal::new((format!("```rust\n{line}"), true));
+  // The second one grows over what is laid out as one text.
+  for (before, calls) in [("", 200), (&*"let some_name = 1; // so\n".repeat(60), 400)] {
+    let line = "call(1, \"two\"); ".repeat(calls);
+    let text = Signal::new((format!("```rust\n{before}{line}"), true));
+    let mut screen = Screen::of((900, 4000), reply(&text));
+    let first = still(&mut screen).letters;
+    let begins = first.len() - letters_of(&line);
+    assert_eq!(first[begins], ('c', Shade::CodeFunction));
+    let held = holds_the_other_thread(&screen);
+    for more in 1..=6 {
+      text.set((text.get().0 + &"call(3); ".repeat(10), true));
+      screen.turn();
+      let now = Inks::of(&mut screen).letters;
+      assert_eq!(now[begins..first.len()], first[begins..], "{more} after {calls}");
+      assert_eq!(now[..begins], first[..begins], "{more} after {calls}");
+    }
+    drop(held);
+    let last = still(&mut screen).letters;
+    assert_eq!(last[..first.len()], first);
+    let added = last[first.len()..].iter().any(|(_, shade)| *shade == Shade::CodeNumber);
+    assert_eq!(added, calls == 200, "a line has colours as far as a file shows it");
+  }
+}
+
+/// lurq mounts a block anew then.
+#[test]
+fn coloured_long_block_keeps_its_colours_when_it_has_400_lines() {
+  const SIZE: (u32, u32) = (900, 9000);
+  let line = "let some_name = another(name); // so\n";
+  let written = |lines: usize| (format!("```rust\n{}", line.repeat(lines)), true);
+  let text = Signal::new(written(398));
   let mut screen = Screen::of(SIZE, reply(&text));
-  let first = still(&mut screen);
-  assert_eq!(first.shade("call"), Shade::CodeFunction);
-  let held = busy(&screen);
-  for _ in 0..3 {
-    text.set((text.get().0 + "call(3); ", true));
+  let mut before = still(&mut screen).letters;
+  let held = holds_the_other_thread(&screen);
+  for lines in 399..=402 {
+    text.set(written(lines));
     screen.turn();
-    let now = Inks::of(&mut screen).letters;
-    assert_eq!(now[..first.letters.len()], first.letters);
+    let now = Inks::of(&mut screen);
+    assert!(now.letters.starts_with(&before), "with {lines} lines");
+    assert_eq!(now.shade("let"), Shade::CodeKeyword, "with {lines} lines");
+    before = now.letters;
   }
   drop(held);
-  screen.settle();
-  let last = Inks::of(&mut screen);
-  last.are(&[("call", Shade::CodeFunction), ("3", Shade::CodeNumber)]);
+
+  let text = Signal::new((String::new(), true));
+  let mut screen = Screen::of(SIZE, reply(&text));
+  let held = holds_the_other_thread(&screen);
+  for lines in [398, 402] {
+    text.set(written(lines));
+    screen.hold_still();
+    assert_eq!(Inks::of(&mut screen).shade("let"), Shade::Text, "with {lines} lines");
+  }
+  drop(held);
+  assert!(
+    still(&mut screen).letters == before,
+    "what was awaited before comes as well"
+  );
 }
 
 fn painted_in(screen: &Screen, shade: Shade) -> usize {
@@ -489,10 +528,10 @@ fn coloured_as_what_begins_above() {
 fn coloured_sides_of_a_change_are_two_texts() {
   let mut screen = changes("a.rs", "let a = 1;\nlet b = 2;\n", "/*\nlet a = 1;\nlet b = 3;\n").screen();
   let inks = still(&mut screen);
-  assert_eq!(inks.shade_in("− let b = 2;", "let"), Shade::CodeKeyword);
-  assert_eq!(inks.shade_in("+ let b = 3;", "let b = 3;"), Shade::Soft);
-  assert_eq!(inks.shade_in("+ let b = 3;", "+"), Shade::Added);
-  assert_eq!(inks.shade_in("let a = 1;", "let a = 1;"), Shade::Soft);
+  assert_eq!(inks.shade_in_last("− let b = 2;", "let"), Shade::CodeKeyword);
+  assert_eq!(inks.shade_in_last("+ let b = 3;", "let b = 3;"), Shade::Soft);
+  assert_eq!(inks.shade_in_last("+ let b = 3;", "+"), Shade::Added);
+  assert_eq!(inks.shade_in_last("let a = 1;", "let a = 1;"), Shade::Soft);
   assert_eq!(
     (
       grounds(&screen, Shade::AddedGround),
@@ -507,7 +546,7 @@ fn coloured_sides_of_a_change_are_two_texts() {
   };
   let inks = still(&mut moved.screen());
   assert_eq!(inks.shade("# fn a"), Shade::Soft, "it was Python");
-  assert_eq!(inks.shade_in("# fn b", "fn"), Shade::CodeKeyword);
+  assert_eq!(inks.shade_in_last("# fn b", "fn"), Shade::CodeKeyword);
 
   for (before, after) in [(None, "let a = 1;\n"), (Some("let a = 1;\n"), "")] {
     let part = |text: &str| Some(Part::Whole(text.to_owned()));
@@ -547,12 +586,12 @@ fn coloured_beside_what_is_written_out() {
       let rest = first
         .rsplit_once(words)
         .map_or(first, |(before, _)| &first[before.len()..]);
-      assert_eq!(inks.shade_in(rest, words), shade, "{words}");
+      assert_eq!(inks.shade_in_last(rest, words), shade, "{words}");
     }
     let second = r"let f\u{200B}n = 1;";
-    assert_eq!(inks.shade_in(second, "let"), Shade::CodeKeyword);
-    assert_eq!(inks.shade_in(second, r"f\u{200B}n ="), Shade::Text);
-    assert_eq!(inks.shade_in("n = 1;", "1"), Shade::CodeNumber);
+    assert_eq!(inks.shade_in_last(second, "let"), Shade::CodeKeyword);
+    assert_eq!(inks.shade_in_last(second, r"f\u{200B}n ="), Shade::Text);
+    assert_eq!(inks.shade_in_last("n = 1;", "1"), Shade::CodeNumber);
   }
   let said = read("a.rs", r#"let a = "\u{202E}";"#);
   assert_eq!(said.shade(r#""\u{202E}""#), Shade::CodeString, "this one is code");
@@ -632,7 +671,7 @@ fn coloured_later_is_still_selected() {
   screen.key("Tab");
   screen.key("End");
   screen.settle();
-  let held = busy(&screen);
+  let held = holds_the_other_thread(&screen);
   shown.set(file("a.rs", &text));
   screen.turn();
   screen.hold_still();
@@ -657,7 +696,7 @@ fn coloured_large_texts_wait_for_nothing() {
       let shown = shown.clone();
       move |_| shown.get().into()
     });
-    let held = busy(&screen);
+    let held = holds_the_other_thread(&screen);
     shown.set(file("a.js", text));
     screen.turn();
     assert!(screen.shows(&text[..24]));
@@ -698,12 +737,12 @@ fn coloured_changes_are_shown_before_they_have_their_colours() {
   let shows = changes("a.rs", "", "");
   let mut screen = shows.screen();
   screen.settle();
-  let compares = busy(&screen);
+  let compares = holds_the_other_thread(&screen);
   let change = change("a.rs", &before, &after);
   shows.change.set(change.clone());
   screen.turn();
   screen.backstage.rests();
-  let colours = busy(&screen);
+  let colours = holds_the_other_thread(&screen);
   drop(compares);
   screen.until("the change is there", |_| shows.shown.is_there(&change));
   screen.hold_still();
