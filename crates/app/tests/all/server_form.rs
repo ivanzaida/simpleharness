@@ -1225,6 +1225,36 @@ fn server_form_finds_out_from_the_next_runner_whether_a_server_was_added() {
 }
 
 #[test]
+fn server_form_finds_out_what_a_runner_has_done_that_gives_no_answer() {
+  const NO_ANSWER: &str = "This PC has no answer to this: a fault in simpleharness kept it from answering.";
+  let adding = |ask: &Ask| matches!(ask, Ask::Change(Change::AddServer(_)));
+  let stage = Stage::drawn();
+  let mut screen = opens(&stage, None);
+  fills_in_sentry(&mut screen);
+  stage.breaks(adding);
+  clicks(&mut screen, "server-save");
+  screen.wait(LESS);
+  assert_eq!(says(&screen, "server-save"), "Connecting");
+  assert!(!screen.shows(NO_ANSWER), "the news of it can still come");
+  screen.wait(SECOND - LESS);
+  assert!(screen.shows(NO_ANSWER), "{}", screen.texts());
+  assert_eq!(says(&screen, "server-save"), "Add server");
+  assert!(screen.desk.known.is_there());
+  screen.picture("server-form-no-answer");
+
+  stage.obeys();
+  stage.breaks_once_done(adding);
+  clicks(&mut screen, "server-save");
+  assert!(servers(&stage).contains(&"Sentry".to_owned()));
+  screen.wait(SECOND);
+  assert_eq!(says(&screen, "server-save"), "Connecting");
+  assert!(!screen.shows(NO_ANSWER));
+  stage.change(|world| world.connects("Sentry"));
+  closes(&mut screen);
+  assert_eq!(asked(&stage), ["add Sentry", "add Sentry"]);
+}
+
+#[test]
 fn server_form_says_that_the_runner_has_stopped_if_the_next_one_knows_nothing() {
   const STOPPED: &str = "The runner, which does the work, has stopped.";
   let stage = Stage::drawn();

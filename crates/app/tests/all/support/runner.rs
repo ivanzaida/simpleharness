@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::panic::resume_unwind;
 use std::pin::pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -35,6 +36,13 @@ pub(super) enum Rule {
   Answer(Laid),
   Hold(Which, watch::Receiver<bool>),
   HoldReply(Which, watch::Receiver<bool>),
+  Break(Which, Breaks),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Breaks {
+  First,
+  OnceDone,
 }
 
 pub(super) struct Here {
@@ -529,9 +537,16 @@ impl Here {
     let rules = lock(&self.rules);
     let laid = rules.iter().rev().filter_map(|rule| match rule {
       Rule::Answer(laid) => Some(laid.clone()),
-      Rule::Hold(..) | Rule::HoldReply(..) => None,
+      Rule::Hold(..) | Rule::HoldReply(..) | Rule::Break(..) => None,
     });
     laid.collect()
+  }
+
+  fn breaks(&self, ask: &Ask) -> Option<Breaks> {
+    lock(&self.rules).iter().find_map(|rule| match rule {
+      Rule::Break(which, when) if which(ask) => Some(*when),
+      _ => None,
+    })
   }
 
   /// What begins in a chat keeps its place at the door with this, and whoever stops the chat waits for it.
@@ -591,7 +606,7 @@ impl Here {
       match rule {
         Rule::Hold(which, wait) if which(&ask) => holds.push(wait.clone()),
         Rule::HoldReply(which, wait) if which(&ask) => keeps.push(wait.clone()),
-        Rule::Hold(..) | Rule::HoldReply(..) | Rule::Answer(_) => {}
+        Rule::Hold(..) | Rule::HoldReply(..) | Rule::Break(..) | Rule::Answer(_) => {}
       }
     }
     let begins = self.is_held(life, &ask, holds).await?;
@@ -754,9 +769,15 @@ impl Service for Served {
       }
       lock(&here.asked).push(ask.clone());
       here.move_on();
-      let answer = here.answer(self.life, window, ask).await;
+      let breaks = here.breaks(&ask);
+      let answer = match breaks {
+        Some(Breaks::First) => None,
+        _ => Some(here.answer(self.life, window, ask).await),
+      };
       here.move_on();
-      answer
+      // This is caught like a panic of the real runner, but a test does not print it.
+      let is_broken = || resume_unwind(Box::new("a fault of the runner"));
+      answer.filter(|_| breaks.is_none()).unwrap_or_else(is_broken)
     })
   }
 
