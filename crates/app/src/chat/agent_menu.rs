@@ -22,7 +22,7 @@ use simpleharness_ui::words::agent_symbol;
 use crate::chat::after_choice::AfterChoice;
 use crate::chat::agent_menu::begins::Begins;
 use crate::chat::agent_menu::found::{Found, used_last};
-use crate::chat::models::choice::{Limits, back, filled, in_one_line, ticked, with_model};
+use crate::chat::models::choice::{back, filled, in_one_line, ticked, with_model};
 use crate::chat::models::instead::{account_line, looks_again};
 use crate::chat::models::{Models, Takes};
 use crate::desk::Desk;
@@ -189,7 +189,7 @@ impl Component for Offers {
         then();
       })
     };
-    let models = Models::new(ctx, &desk, &handle, Some(chat.clone()), takes.clone());
+    let models = Models::new(ctx, &desk, &handle, takes.clone());
     Self {
       page: page(&chat),
       takes,
@@ -242,9 +242,8 @@ impl Offers {
       .child(search(&words.t("agent_menu.search_models"), &self.text, &self.keys).id("search-models"))
       .separator();
     let text = self.text.get();
-    let limits = Limits::new(known, Some(&self.chat));
     if !text.trim().is_empty() {
-      return self.found(ctx, menu, &limits, text.trim());
+      return self.found(ctx, menu, text.trim());
     }
     let now = self.chat.goes_with().map(|with| filled(known, with));
     let mut lines: Vec<MenuEntry> = Vec::new();
@@ -253,7 +252,7 @@ impl Offers {
     used.sort_by_key(|(_, _, with)| now.as_ref() != Some(with));
     for (account, name, with) in used {
       let model = with.model.clone().unwrap_or_default();
-      let limit = limits.of_model(&account.id, &model);
+      let limit = known.limit(&account.id, Some(&model));
       let limit = limit.map(|limit| back(&words, &self.desk.clock, &limit));
       let effort = with.effort.as_deref().map(|effort| words.effort(effort));
       let shown = agent_menu::Model {
@@ -289,10 +288,10 @@ impl Offers {
     menu.lines(lines)
   }
 
-  fn found(&self, ctx: &mut Ctx, menu: Menu, limits: &Limits, query: &str) -> Menu {
+  fn found(&self, ctx: &mut Ctx, menu: Menu, query: &str) -> Menu {
     let words = Words::of(ctx);
     let now = self.chat.goes_with().map(|with| filled(&self.desk.known, with));
-    let search = found::search(&self.desk.known, limits, now.as_ref(), query);
+    let search = found::search(&self.desk.known, now.as_ref(), query);
     if search.found.is_empty() {
       return menu.child(match search.is_asking {
         true => waiting(&words.t("agent_menu.asking"), []),
@@ -426,9 +425,8 @@ impl Offers {
     if !self.accounts.is_open() {
       return menu;
     }
-    let limits = Limits::new(&self.desk.known, Some(&self.chat));
     let lines = agent.accounts.iter().map(|account| {
-      account_line(ctx, &self.desk, &limits, account)
+      account_line(ctx, &self.desk, account)
         .line
         .id(format!("show-account-{}", account.id))
         .checked(account.id == shown.id)
