@@ -48,7 +48,7 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
   // The button for it is task 69, which takes it out of here.
   let not_yet = ["GoBack"];
   for (file, name, count, unused) in [
-    ("messages.rs", "Ask", 36, &not_yet[..]),
+    ("messages.rs", "Ask", 37, &not_yet[..]),
     ("messages.rs", "News", 12, &[]),
     ("settings.rs", "Change", 22, &[]),
   ] {
