@@ -67,8 +67,7 @@ pub enum Press {
 pub enum When {
   Now,
   NotYet,
-  /// What its first link opens is closed.
-  OnceSeen,
+  OnceSeenAgain,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,10 +75,9 @@ pub enum About {
   /// A line end at its end is not shown. In what is typed it is the Enter by which that is carried out: use `Typed`.
   Code(String),
   Typed(String),
-  /// A tool, and what it is sent.
-  List {
-    of: String,
-    all: Vec<Listed>,
+  ToolWith {
+    tool: String,
+    sent: Vec<Listed>,
   },
   Link(String),
   Words(String),
@@ -169,7 +167,7 @@ impl Approval {
   fn shows_first(&self) -> Option<usize> {
     let mut wants = self.wants.iter();
     let link = wants.position(|want| matches!(want.about, About::Link(_)));
-    link.filter(|_| self.can_be_allowed == When::OnceSeen)
+    link.filter(|_| self.can_be_allowed == When::OnceSeenAgain)
   }
 
   fn part(&self, name: &str) -> String {
@@ -488,12 +486,12 @@ impl Asking {
         let text = Pieces::from_the_left(words).typed(text);
         (spelled(&look, &text, Type::Code, Shade::Text).into(), Type::Code)
       }
-      About::List { of, all } => {
+      About::ToolWith { tool, sent } => {
         let letter = texts
           .ctx
           .app_ref()
           .measure_text("0", &look.typography_style(Type::Code));
-        (list(&look, words, letter.width, of, all).into(), Type::Code)
+        (list(&look, words, letter.width, tool, sent).into(), Type::Code)
       }
       About::Words(text) => {
         let text = Pieces::new(words).of(text);
@@ -552,7 +550,7 @@ impl Asking {
     let denies = approval.answering == Some(Press::Deny);
     let allows = approval.answering.is_some() && !denies;
     let words = Words::of(ctx);
-    let look_first = approval.can_be_allowed == When::OnceSeen;
+    let look_first = approval.can_be_allowed == When::OnceSeenAgain;
     let deny = plain(&words.t("approval.deny"))
       .size(ButtonSize::Sm)
       .id(approval.part("deny"))

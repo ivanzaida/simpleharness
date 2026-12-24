@@ -400,8 +400,8 @@ fn listed(name: &str, text: &str) -> Listed {
 }
 
 fn sends(all: impl Into<Vec<Listed>>) -> Want {
-  let (of, all) = ("GitHub create_issue".to_owned(), all.into());
-  want("Use", About::List { of, all })
+  let (tool, sent) = ("GitHub create_issue".to_owned(), all.into());
+  want("Use", About::ToolWith { tool, sent })
 }
 
 #[test]
@@ -882,7 +882,7 @@ fn approval_waits_until_it_can_be_allowed() {
 fn approval_leads_to_a_change_that_has_to_be_seen_first() {
   let mut shown = row((760, 900), [code("Run", "ls"), edit("csv.rs"), edit("rows.rs")]);
   let opens = [(1, Press::Link { want: 1 })];
-  shown.change(|asks| asks.can_be_allowed = When::OnceSeen);
+  shown.change(|asks| asks.can_be_allowed = When::OnceSeenAgain);
   shown.is_seen();
   assert_eq!(
     shown.screen.text("asks-body"),
@@ -905,7 +905,7 @@ fn approval_leads_to_a_change_that_has_to_be_seen_first() {
   shown.is_seen();
   shown.takes(|screen| screen.key("Ctrl+Enter"), &[(1, Press::Allow)]);
 
-  shown.change(|asks| (asks.can_be_allowed, asks.answering) = (When::OnceSeen, Some(Press::Allow)));
+  shown.change(|asks| (asks.can_be_allowed, asks.answering) = (When::OnceSeenAgain, Some(Press::Allow)));
   shown.takes(|screen| screen.key("Ctrl+Enter"), &[]);
 }
 
@@ -922,7 +922,7 @@ fn approval_says_why_a_change_cannot_be_allowed_before_it_is_seen() {
   };
   assert_eq!(rests_on(&mut shown, "asks-allow"), [false, false]);
   assert_eq!(rests_on(&mut shown, "asks-offers"), [false, true]);
-  shown.change(|asks| asks.can_be_allowed = When::OnceSeen);
+  shown.change(|asks| asks.can_be_allowed = When::OnceSeenAgain);
   for part in ["asks-allow", "asks-offers"] {
     assert_eq!(rests_on(&mut shown, part), [true, false], "{part}");
   }
