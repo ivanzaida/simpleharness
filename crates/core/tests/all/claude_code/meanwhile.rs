@@ -4,7 +4,7 @@ use simpleharness_core::agent::start_with_mail;
 
 use super::played::{Played, words};
 use super::*;
-use crate::support::letters::{Hold, Letterbox, Told, to_the_end};
+use crate::support::letters::{Hold, Letterbox, Told, is_full, to_the_end};
 
 #[tokio::test]
 async fn claude_code_gets_a_message_behind_the_last_answer_of_a_step() {
@@ -100,6 +100,38 @@ async fn claude_code_begins_no_turn_with_what_it_has_not_taken() {
   assert!(!told.contains(&Told::Took(7)));
   assert_eq!(claude.hears().await, None, "it still runs");
   assert!(began.elapsed() < Duration::from_secs(5), "it was waited for");
+}
+
+#[tokio::test]
+async fn claude_code_has_a_message_that_it_took_before_it_was_stopped() {
+  // With three other steps the channel is full right before the message, or a little earlier.
+  for texts in [61, 64] {
+    let mut claude = Played::new().await;
+    let (hold, letters) = (Hold::new(), Letterbox::default());
+    let mut turn = crate::support::turn("Fix the reader.", claude.folder());
+    turn.tools = hold.clone();
+    let stop = CancellationToken::new();
+    let mut events = start_with_mail(Arc::new(claude.agent()), turn, letters.mail(), stop.clone());
+    claude.begins().await;
+    letters.put(7, "Also the tests.", Vec::new());
+    claude.tells_of("toolu_1").await;
+    let answer = claude.makes("toolu_1").await;
+    hold.let_go();
+    let message = claude.hears().await.unwrap();
+    read(answer).await;
+    claude.has_answer("toolu_1").await;
+    for _ in 0..texts {
+      claude.says_text("I go on.").await;
+    }
+    claude.takes(&message).await;
+    claude.falls_silent().await;
+    is_full(&events).await;
+    stop.cancel();
+    let (told, end) = to_the_end(&mut events).await;
+    assert!(matches!(end, End::Stopped), "{end:?}");
+    assert_eq!(told.last(), Some(&Told::Took(7)), "{texts}");
+    assert_eq!(told.iter().filter(|told| **told == Told::Took(7)).count(), 1);
+  }
 }
 
 /// Then it may be ended at once, before it begins another turn.

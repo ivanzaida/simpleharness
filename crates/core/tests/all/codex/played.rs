@@ -4,7 +4,6 @@ use super::*;
 use crate::server::Client;
 use crate::support::program::{Program, Programs};
 
-/// Codex as the test plays it.
 pub struct Played {
   fake: Fake,
   programs: Programs,
@@ -43,13 +42,12 @@ impl Played {
     self.fake.arguments().unwrap()
   }
 
-  /// No other program can take the conversation up again.
   pub fn is_lost(&self) {
     let why = format!("Error: thread/resume: thread/resume failed: no rollout found for thread id {CONVERSATION}\n");
     self.fake.put("lost.txt", &why);
   }
 
-  /// Gives what it is asked. It has not taken it yet.
+  /// What this gives is not taken before [`Self::takes`].
   pub async fn begins(&mut self) -> String {
     self.program = Some(self.programs.next().await);
     if self.client.is_none() {
@@ -77,6 +75,11 @@ impl Played {
   pub async fn says_text(&mut self, text: &str) {
     let item = json!({"type": "agent_message", "text": text});
     self.says(json!({"type": "item.completed", "item": item})).await;
+  }
+
+  pub async fn runs_a_command(&mut self) {
+    let item = json!({"id": "item_0", "type": "command_execution", "command": "dir"});
+    self.says(json!({"type": "item.started", "item": item})).await;
   }
 
   /// In the order of 0.164.0: what the request has cost comes last.
