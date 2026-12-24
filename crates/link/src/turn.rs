@@ -36,6 +36,17 @@ pub enum Step {
     /// In milliseconds since 1970. If the agent does not say it, this is when it said that it tries again.
     at: u64,
   },
+  /// The older part of its conversation, for itself: the chat keeps all.
+  SumsUp(SumsUp),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SumsUp {
+  /// Counts until the next step.
+  Begun,
+  Done,
+  CameToNothing,
 }
 
 pub fn take_back(text: &mut String, still_to_take: &mut u64) {

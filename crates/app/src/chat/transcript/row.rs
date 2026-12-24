@@ -9,9 +9,11 @@ use lurq::layout::Alignment;
 use lurq::node::Element;
 use simpleharness_link::chat::Begun;
 use simpleharness_link::visible::written_out;
-use simpleharness_ui::chat::{FIRST_LINES, MOST_LINES, SOON_REMOVED, byline};
+use simpleharness_ui::chat::{FIRST_LINES, MOST_LINES, SOON_REMOVED, byline, summed_up};
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::picture::Whose;
 use simpleharness_ui::reply::{Pressed, Reply};
+use simpleharness_ui::step::sums_up;
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::under_message::LEFT_OF_WORDS;
 
@@ -82,7 +84,14 @@ pub fn about(says: &Says) -> f32 {
     }
     Says::Task(text) => rows(text) + 2.0 * Space::Md.px(),
     Says::Text(text) => rows(text),
-    Says::Agent { .. } | Says::Step(_) | Says::Plan(_) | Says::Answers(_) | Says::Unanswered(_) | Says::End(_) => ROW,
+    Says::Agent { .. }
+    | Says::Step(_)
+    | Says::Plan(_)
+    | Says::Answers(_)
+    | Says::Unanswered(_)
+    | Says::SumsUp { .. }
+    | Says::SummedUp { .. }
+    | Says::End(_) => ROW,
     Says::GoesOnFrom { .. } => ROW + Space::Sm.px(),
   }
 }
@@ -286,6 +295,8 @@ impl LineRow {
         let unanswered = *unanswered;
         ctx.mount_keyed::<UnansweredLine>("unanswered", UnansweredLineProps { chat, key, unanswered })
       }
+      Says::SumsUp { since } => sums_up(&Words::of(ctx), *since),
+      Says::SummedUp { agent } => summed_up(&Words::of(ctx), agent),
       Says::End(end) => {
         let end = end.clone();
         ctx.mount_keyed::<EndLine>("end", EndLineProps { chat, key, end })

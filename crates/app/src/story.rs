@@ -102,6 +102,12 @@ pub enum Says {
   Plan(Plan),
   Answers(Answers),
   Unanswered(Unanswered),
+  SumsUp {
+    since: u64,
+  },
+  SummedUp {
+    agent: String,
+  },
   End(End),
   GoesOnFrom {
     chat: ChatId,
