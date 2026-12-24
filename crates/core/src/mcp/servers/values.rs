@@ -33,6 +33,8 @@ impl Hidden {
     let lines = whole.lines().map(str::trim);
     let lines = lines.filter(|line| line.len() >= 16 && !line.starts_with("-----"));
     let values = [whole].into_iter().chain(after_scheme).chain(lines);
+    // What a server says loses its full stop within a sentence of ours, and so does a value that it ends with.
+    let values = values.flat_map(|value| [value, value.trim_end_matches('.')]);
 
     let mut forms = self.0.write().unwrap_or_else(PoisonError::into_inner);
     for value in values.filter(|value| hides_something(value)) {
@@ -307,6 +309,11 @@ mod tests {
 
     let quoted = r#"{"key":"key\/of \"mine\""} key/of \"mine\" ?k=key%2Fof+%22mine%22"#;
     assert_eq!(hidden.text(quoted.into()), r#"{"key":"[hidden]"} [hidden] ?k=[hidden]"#);
+
+    let stopped = self::hidden("Bearer a-key-with-a-stop.");
+    for said in ["Bearer a-key-with-a-stop.", "Bearer a-key-with-a-stop"] {
+      assert_eq!(stopped.text(said.into()), "[hidden]");
+    }
 
     let lines = self::hidden("-----BEGIN KEY-----\nfirst-line-of-the-key\nshort\n-----END KEY-----");
     assert_eq!(lines.text("  first-line-of-the-key, short".into()), "  [hidden], short");

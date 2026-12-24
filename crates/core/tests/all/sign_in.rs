@@ -1292,16 +1292,21 @@ async fn sign_in_tells_no_secret_in_an_error_or_a_log() {
   let _second = tracing::Dispatch::new(log.clone());
   let _logging = tracing::subscriber::set_default(log.clone());
   let world = World::new().await;
-  world.keys.write("mcp/secret", &Secret::new("hush-hush")).unwrap();
   let sign_in = world.sign_in_as(Some(client(Some("mcp/secret"))));
   let repeat = |what: &str| Some((400, json!({"error": "invalid_grant", "error_description": what})));
 
-  world.script().instead = repeat("no code-1 with hush-hush");
-  let (done, _) = signing_in(&sign_in, None, browse).await;
-  let told = failure(done);
-  assert_eq!(told.sentence, "127.0.0.1 refused: no <hidden> with <hidden>.");
-  let whole = format!("{told:?}");
-  assert!(!whole.contains("code-1") && !whole.contains("hush-hush"), "{whole}");
+  for (secret, said) in [
+    ("hush-hush", "no code-1 with hush-hush"),
+    ("hush-hush.", "no code-2 with hush-hush."),
+  ] {
+    world.keys.write("mcp/secret", &Secret::new(secret)).unwrap();
+    world.script().instead = repeat(said);
+    let (done, _) = signing_in(&sign_in, None, browse).await;
+    let told = failure(done);
+    assert_eq!(told.sentence, "127.0.0.1 refused: no <hidden> with <hidden>.");
+    let whole = format!("{told:?}");
+    assert!(!whole.contains("code-") && !whole.contains("hush-hush"), "{whole}");
+  }
 
   world.script().instead = None;
   world.script().lasts = json!(1);
@@ -1321,7 +1326,7 @@ async fn sign_in_tells_no_secret_in_an_error_or_a_log() {
   );
   // rmcp speaks at the lowest level, and is heard as well.
   assert!(log.contains("discovery url"), "{log}");
-  for secret in ["code-1", "code-2", "access-", "refresh-", "hush-hush"] {
+  for secret in ["code-", "access-", "refresh-", "hush-hush"] {
     assert!(!log.contains(secret), "{secret} is in the log: {log}");
   }
 }

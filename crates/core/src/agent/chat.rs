@@ -513,8 +513,9 @@ impl ChatApi {
     Ok(())
   }
 
+  /// What an API says loses its full stop within a sentence of ours, and so does a key that it ends with.
   fn without_key(&self, said: &str) -> String {
-    match self.key.reveal() {
+    match self.key.reveal().trim_end_matches('.') {
       "" => said.to_owned(),
       key => said.replace(key, "<key>"),
     }

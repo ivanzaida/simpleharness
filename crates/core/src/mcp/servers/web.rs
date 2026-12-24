@@ -458,6 +458,7 @@ mod tests {
   use futures_util::future::{BoxFuture, ready};
   use rmcp::transport::streamable_http_client::StreamableHttpClient;
   use serde_json::json;
+  use simpleharness_link::told;
   use simpleharness_link::told::Told;
   use tokio_util::task::AbortOnDropHandle;
 
@@ -572,6 +573,10 @@ mod tests {
     assert!(failed(ask(&[Err(broken())]).await));
     assert!(asked().is_empty() && given_back().is_empty());
     assert!(failed(ask(&[Ok("old-token"), Err(broken())]).await));
+    let not_renewed = told!("sign_in.token_refused", server = "127.0.0.1", why = "no old-token");
+    let said = ask(&[Ok("old-token."), Err(SignInError::Failed(not_renewed))]).await;
+    let said = format!("{said:?}");
+    assert!(said.contains("[hidden]") && !said.contains("old-token"), "{said}");
   }
 
   #[tokio::test]

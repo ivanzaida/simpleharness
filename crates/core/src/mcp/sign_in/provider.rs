@@ -104,9 +104,11 @@ impl Provider {
     }
     let hidden = |text: &str| {
       let sent = form.iter().filter(|(name, _)| SECRET_FIELDS.contains(name));
+      // `why` has lost its full stop, and with it that of a secret that it ends with.
       let secrets = sent
         .map(|(_, value)| *value)
         .chain(secret)
+        .map(|value| value.trim_end_matches('.'))
         .filter(|value| !value.is_empty());
       short(&secrets.fold(text.to_owned(), |text, value| text.replace(value, "<hidden>")))
     };

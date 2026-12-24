@@ -887,21 +887,25 @@ async fn chat_never_repeats_the_key() {
   let error = json!({"error": {"message": format!("Your api key: {KEY} is invalid.")}}).to_string();
   // Where a long message is cut, half a key must not be left.
   let long = json!({"error": format!("{}{KEY}", "x".repeat(540))}).to_string();
+  let last = json!({"error": {"message": format!("Wrong key: {KEY}.")}}).to_string();
   let script = [
     refusal(400, &error),
     refusal(400, &long),
+    refusal(400, &last),
+    refusal(200, &last),
     refusal(200, &error),
     refusal(401, &error),
     refusal(402, &error),
     refusal(402, &long),
     refusal(422, &error),
     answer(&format!("data: {error}\n\n")),
+    answer(&format!("data: {last}\n\n")),
     answer(&format!("data: \"{KEY}\"\n\n")),
     answer(&chunk(json!({}), Some(KEY))),
   ];
   for say in script {
     // `set DEEPSEEK_API_KEY=sk-1 && ...` leaves a space at the end, which the server does not count.
-    for key in [KEY.to_owned(), format!("{KEY} "), format!("{KEY}\t")] {
+    for key in [KEY.to_owned(), format!("{KEY} "), format!("{KEY}\t"), format!("{KEY}.")] {
       let model = Model::start([say.clone()]).await;
       let agent = api("DeepSeek", &model.url, Secret::new(key), Desk::with([]));
       let (steps, end) = run_to_end(agent, Some("some-model")).await;
