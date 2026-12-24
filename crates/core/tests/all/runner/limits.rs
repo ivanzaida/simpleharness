@@ -261,6 +261,7 @@ fn runner_tells_every_window_of_a_limit_and_of_its_end() {
     let limit = Limit {
       account: CODEX.into(),
       model: None,
+      ran_as: Vec::new(),
       until: Some(until),
     };
     let since = SystemTime::UNIX_EPOCH + Duration::from_millis(until) - HOUR;
@@ -350,8 +351,13 @@ fn runner_takes_a_limit_back_for_each_model_that_has_met_it() {
     for well in ["gpt-6", "gpt-6-long"] {
       ground.turn(CODEX, Some("gpt-6"), of("gpt-6")).await;
       ground.turn(CODEX, None, of("gpt-6-long")).await;
+      ground.turn(CODEX, Some("gpt-6"), of("gpt-6")).await;
       ground.turn(CODEX, Some("gpt-6"), Does::EndsWellWith("gpt-5")).await;
       ground.are(&[(CODEX, Some("GPT-Best"))]).await;
+      assert_eq!(
+        ground.screen.limits.as_ref().unwrap()[0].ran_as,
+        ["gpt-6", "gpt-6-long"]
+      );
       ground.turn(CODEX, None, Does::EndsWellWith(well)).await;
       ground.are(&[]).await;
     }
@@ -536,6 +542,7 @@ fn runner_knows_the_limits_after_a_new_start() {
 
   near_in(folder.path(), agents(), async |near| {
     let mut ground = Ground::new(near, &accounts).await;
+    assert_eq!(before[0].ran_as, ["gpt-6"]);
     assert_eq!(ground.screen.limits, Some(before));
     ground.are(&[(CODEX, Some("GPT-Best")), (CLAUDE, None)]).await;
     ground.turn(CODEX, None, Does::EndsWellWith("gpt-5")).await;

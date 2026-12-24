@@ -1,1 +1,9 @@
-{}
+{
+  "at_limit": "The {{agent}} account {{account}} is at its limit {{until}}.",
+  "interrupted": "Interrupted: the runner, which does the work, stopped.",
+  "model_at_limit": "The {{agent}} account {{account}} is at its limit for {{model}} {{until}}.",
+  "signed_out": "{{agent}} is signed out.",
+  "stopped": "You stopped {{agent}} here.",
+  "try_again_with": "Try again with {{other}}",
+  "was_at_limit": "The {{agent}} account {{account}} was at its limit."
+}

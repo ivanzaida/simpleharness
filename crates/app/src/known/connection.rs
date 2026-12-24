@@ -9,12 +9,12 @@ use futures_util::future::BoxFuture;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply};
 use simpleharness_link::runner::{Runner, RunnerError};
+use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::FailureKind;
 use simpleharness_link::window::{Heard, Link};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::signals::set;
-use simpleharness_ui::words;
 use tokio::sync::{Notify, watch};
 use tokio::task::unconstrained;
 use tokio_util::sync::CancellationToken;
@@ -63,12 +63,6 @@ pub enum No {
 
 impl No {
   pub fn refusal(self) -> Refusal {
-    let mut refusal = self.raw();
-    refusal.told.sentence = words::sentence(&refusal.told.sentence);
-    refusal
-  }
-
-  fn raw(self) -> Refusal {
     match self {
       Self::Refused(refusal) | Self::Unclear(refusal) | Self::Lost(refusal) => refusal,
     }
@@ -86,7 +80,7 @@ pub fn try_again(known: &Known) {
 }
 
 pub async fn ask(known: &Known, ask: Ask) -> Result<Reply, Refusal> {
-  asking(known, ask).await.map_err(No::raw)
+  asking(known, ask).await.map_err(No::refusal)
 }
 
 /// It is on its way when this returns, so what is asked after it begins after it. What waits for the answer holds nothing of
@@ -106,7 +100,7 @@ pub fn asking(known: &Known, ask: Ask) -> impl Future<Output = Result<Reply, No>
     match answer {
       Ok(answer) => answer.map_err(No::Refused),
       Err(error) => {
-        let refusal = refusal(&sentence(&error));
+        let refusal = refusal(why(&error));
         Err(match error {
           RunnerError::NotSent { .. } => No::Refused(refusal),
           RunnerError::Unanswered { .. } => No::Unclear(refusal),
@@ -188,21 +182,21 @@ pub fn number(known: &Known) -> Option<u64> {
 }
 
 pub fn not_there() -> Refusal {
-  refusal("The runner, which does the work, is not there.")
+  refusal(told!("runner.not_there"))
 }
 
-fn refusal(sentence: &str) -> Refusal {
+fn refusal(told: Told) -> Refusal {
   Refusal {
     kind: FailureKind::Other,
-    told: Told::said(sentence),
+    told,
   }
 }
 
-fn sentence(error: &RunnerError) -> String {
+fn why(error: &RunnerError) -> Told {
   match error {
-    RunnerError::NotStarted { why, .. } => format!("The runner, which does the work, can’t be started: {why}"),
-    RunnerError::Lost { .. } => "The runner, which does the work, has stopped.".to_owned(),
-    other => format!("{other}."),
+    RunnerError::NotStarted { why, .. } => told!("runner.cannot_start", why),
+    RunnerError::Lost { .. } => told!("runner.has_stopped"),
+    other => other.told().whole(),
   }
 }
 
@@ -276,13 +270,13 @@ async fn reach(
   runner: &dyn Runner,
   clock: &Clock,
   runs: &mut Runs,
-) -> Result<Heard<Messages>, String> {
+) -> Result<Heard<Messages>, Told> {
   loop {
     if runs.are_too_many() {
-      return Err("The runner, which does the work, has stopped three times within a few seconds.".to_owned());
+      return Err(told!("runner.keeps_stopping"));
     }
     let reached = Link::<Messages>::open(runner).await;
-    let (link, mut heard) = reached.map_err(|error| words::sentence(&sentence(&error)))?;
+    let (link, mut heard) = reached.map_err(|error| why(&error))?;
     runs.last += 1;
     let here = Here {
       number: runs.last,
@@ -294,7 +288,7 @@ async fn reach(
       Ok(()) => return Ok(heard),
       Err(Some(no)) => {
         lose(&window(known).await);
-        return Err(no.refusal().told.sentence);
+        return Err(no.refusal().told);
       }
       Err(None) => {
         lose(&window(known).await);

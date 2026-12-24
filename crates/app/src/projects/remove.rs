@@ -128,7 +128,7 @@ impl RemoveProject {
     };
     let busy = busy.iter().map(|(busy, shown)| {
       let row = row(&words.chat_name(&shown.chat)).key(shown.chat.id.to_string());
-      Element::from(with_state(row, *busy))
+      Element::from(with_state(row, *busy, words))
     });
     let busy: Vec<_> = busy.collect();
     let busy = (!busy.is_empty()).then(|| folding(words, "remove-project-more", &self.has_all, FIRST, busy));

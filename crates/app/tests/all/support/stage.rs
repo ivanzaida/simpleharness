@@ -14,6 +14,7 @@ use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Messages, News};
 use simpleharness_link::window::{Heard, Link};
 use simpleharness_ui::clock::Clock;
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::screen::Backstage;
 use tokio::sync::watch;
 use url::Url;
@@ -253,7 +254,7 @@ impl Outside for System {
     Box::pin(async { folder })
   }
 
-  fn pictures(&self, _: &WindowHandle) -> BoxFuture<'static, Vec<DroppedFile>> {
+  fn pictures(&self, _: &Words, _: &WindowHandle) -> BoxFuture<'static, Vec<DroppedFile>> {
     let pictures = lock(&self.pictures).pop_front().unwrap_or_default();
     Box::pin(async { pictures.into_iter().map(DroppedFile::from_path).collect() })
   }

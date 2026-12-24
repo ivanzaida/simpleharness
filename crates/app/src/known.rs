@@ -23,9 +23,10 @@ use simpleharness_link::runner::Runner;
 use simpleharness_link::server::ServerStatus;
 use simpleharness_link::settings::{Account, AgentKind, NewAccount, Settings, deepseek};
 use simpleharness_link::task::Task;
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::{FailureKind, Image};
 use simpleharness_ui::clock::Clock;
-use simpleharness_ui::words;
+use simpleharness_ui::i18n::Words;
 use tokio::runtime::Handle;
 use tokio_util::task::TaskTracker;
 
@@ -65,7 +66,7 @@ pub enum Connection {
   /// For more than a second already: before that it is `Starting`, also after the runner was lost.
   Again,
   Gone {
-    why: String,
+    why: Told,
   },
 }
 
@@ -152,11 +153,7 @@ impl Known {
   }
 
   pub async fn ask(&self, ask: Ask) -> Result<Reply, Refusal> {
-    let answer = connection::ask(self, ask).await;
-    answer.map_err(|mut refusal| {
-      refusal.told.sentence = words::sentence(&refusal.told.sentence);
-      refusal
-    })
+    connection::ask(self, ask).await
   }
 
   pub(crate) fn spawn(&self, what: impl Future<Output = ()> + Send + 'static) {
@@ -220,13 +217,13 @@ pub enum Mend {
 }
 
 impl Mend {
-  pub fn label(self) -> &'static str {
-    match self {
-      Self::SignIn => "Sign in",
-      Self::ReplaceKey => "Replace key",
-      Self::AddKey => "Add key",
-      Self::Install => "How to install",
-    }
+  pub fn label(self, words: &Words) -> Arc<str> {
+    words.t(match self {
+      Self::SignIn => "common.sign_in",
+      Self::ReplaceKey => "common.replace_key",
+      Self::AddKey => "common.add_key",
+      Self::Install => "common.how_to_install",
+    })
   }
 }
 
@@ -263,20 +260,21 @@ impl Known {
   }
 
   pub fn limit(&self, account: &str, model: Option<&str>) -> Option<AtLimit> {
+    let is_over = |until: u64| until <= self.0.clock.by_the_minute();
+    let is_met = |limit: &Limit| {
+      let Some(of) = &limit.model else { return true };
+      let Some(model) = model else { return false };
+      let is_of = |name: &str| name.to_lowercase().contains(&of.to_lowercase());
+      let is_listed_so = |listed: Model| is_of(&listed.name) || listed.limited_as.as_ref() == Some(of);
+      limit.ran_as.iter().any(|ran| ran == model)
+        || is_of(model)
+        || self.listed(account, model).is_some_and(is_listed_so)
+    };
     let limits = self.0.limits.get();
     let own = limits.iter().filter(|limit| limit.account == account);
-    let is_this = |of: &str| {
-      let name = model.and_then(|model| self.listed_name(account, model));
-      let of = of.to_lowercase();
-      [model.map(str::to_owned), name]
-        .into_iter()
-        .flatten()
-        .any(|name| name.to_lowercase().contains(&of))
-    };
-    let is_over = |until: u64| until <= self.0.clock.by_the_minute();
     let at_limit = own
       .filter(|limit| !limit.until.is_some_and(is_over))
-      .filter(|limit| limit.model.as_deref().is_none_or(is_this))
+      .filter(|limit| is_met(limit))
       // The whole account counts more than one of its models.
       .min_by_key(|limit| limit.model.is_some())?;
     Some(AtLimit {
@@ -311,7 +309,10 @@ impl Known {
     let settings = self.0.settings.get();
     let own = settings.account(account);
     match model.or_else(|| own?.model.as_deref()) {
-      Some(model) => Some(self.listed_name(account, model).unwrap_or_else(|| model.to_owned())),
+      Some(model) => {
+        let listed = self.listed(account, model);
+        Some(listed.map_or_else(|| model.to_owned(), |listed| listed.name))
+      }
       None => match self.models(account).get() {
         // The first one is the default.
         Said::Is(models) => models.first().map(|model| model.name.clone()),
@@ -320,12 +321,11 @@ impl Known {
     }
   }
 
-  fn listed_name(&self, account: &str, model: &str) -> Option<String> {
+  fn listed(&self, account: &str, model: &str) -> Option<Model> {
     let Said::Is(models) = self.models(account).get() else {
       return None;
     };
-    let listed = models.iter().find(|listed| listed.id == model)?;
-    Some(listed.name.clone())
+    models.iter().find(|listed| listed.id == model).cloned()
   }
 
   /// Accounts of one agent mostly have the same models, so what was chosen stays until it is known that `account` lacks it.
@@ -432,9 +432,9 @@ impl Known {
     all.iter().find(|signing_in| signing_in.to == *to).cloned()
   }
 
-  /// How many times it went well. What is no longer in `signing_in` can also have been cancelled.
-  pub fn signed_in(&self, to: &SignInTo) -> Signal<u64> {
-    accounts::signed_in(self, to)
+  /// What is no longer in `signing_in` can also have been cancelled.
+  pub fn times_signed_in(&self, to: &SignInTo) -> Signal<u64> {
+    accounts::times_signed_in(self, to)
   }
 
   pub fn sign_in(&self, to: SignInTo) {
@@ -501,9 +501,10 @@ pub struct OpenParts {
   pub chosen_mode: Signal<Option<Mode>>,
   pub draft: Draft,
   pub sending: Signal<bool>,
-  pub refused: Signal<Option<Refusal>>,
+  pub refused: Signal<Option<NotDone>>,
 
   known: Weak<Inner>,
+  kept_open: Arc<()>,
   keeping: Mutex<chats::Keeping>,
   own: Mutex<HashMap<(TypeId, Key), Box<dyn Any + Send + Sync>>>,
 }
@@ -512,7 +513,22 @@ pub struct OpenParts {
 pub enum Opening {
   Reading,
   There,
-  Lost { why: String },
+  Lost { why: Told },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotDone {
+  pub refusal: Refusal,
+  pub of_another: Option<Arc<Shown>>,
+}
+
+impl From<Refusal> for NotDone {
+  fn from(refusal: Refusal) -> Self {
+    Self {
+      refusal,
+      of_another: None,
+    }
+  }
 }
 
 #[derive(Clone)]
@@ -579,6 +595,7 @@ impl OpenChat {
       sending: Signal::new(false),
       refused: Signal::new(None),
       known,
+      kept_open: Arc::default(),
       keeping: Mutex::default(),
       own: Mutex::default(),
     }))
@@ -615,8 +632,23 @@ impl OpenChat {
     chats::send(self);
   }
 
+  /// Before `send`, if the message cannot go at once: what counts is the page on which it was sent, and not where the person
+  /// is by the time it goes.
+  pub fn waits(&self) {
+    chats::waits(self);
+  }
+
+  pub fn waits_no_more(&self) {
+    chats::waits_no_more(self);
+  }
+
   pub fn stop(&self) {
     chats::stop(self);
+  }
+
+  #[must_use]
+  pub fn keep_open(&self) -> Arc<()> {
+    self.kept_open.clone()
   }
 
   pub fn try_again(&self) {

@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use jiff::Timestamp;
 use lurq::app::App;
 use serde_json::Value as Json;
 use simpleharness_link::approval::Mode;
@@ -62,7 +63,7 @@ const UKRAINIAN: Texts = Texts {
   ],
 };
 
-fn english() -> Words {
+pub fn english() -> Words {
   let app = App::new();
   i18n::install(&app, &[]);
   Words::of_app(&app)
@@ -95,11 +96,9 @@ fn words_how_long_ago_something_was() {
     (365 * DAY, "1y"),
     (800 * DAY, "2y"),
   ] {
-    assert_eq!(words::ago(now - past, now), said, "{past}");
     assert_eq!(&*says.ago(now - past, now), said, "{past}");
   }
   // The clock of the runner's computer can be ahead of ours.
-  assert_eq!(words::ago(now + HOUR, now), "now");
   assert_eq!(&*says.ago(now + HOUR, now), "now");
 }
 
@@ -119,7 +118,6 @@ fn words_how_long_something_took() {
     (HOUR + 5 * MINUTE, "1 h 5 min"),
     (30 * HOUR, "30 h"),
   ] {
-    assert_eq!(words::took(time), said, "{time}");
     assert_eq!(&*says.took(time), said, "{time}");
   }
 }
@@ -132,8 +130,6 @@ fn words_who_asks_for_whom() {
     helper: helper_of.map(|_| 1),
   };
   let (helper, agent) = (who("DeepSeek", Some("Claude Code")), who("Claude Code", None));
-  assert_eq!(words::asked_by(&helper).as_deref(), Some("DeepSeek, for Claude Code"));
-  assert_eq!(words::asked_by(&agent), None);
   let says = english();
   assert_eq!(says.asked_by(&helper).as_deref(), Some("DeepSeek, for Claude Code"));
   assert_eq!(says.asked_by(&agent), None);
@@ -172,8 +168,6 @@ fn words_when_a_limit_is_over() {
     ),
   ] {
     let until = time(until);
-    assert_eq!(words::back(until, now, &zone), back);
-    assert_eq!(words::until(until, now, &zone), in_a_sentence);
     assert_eq!(&*says.back(until, now, &zone), back);
     assert_eq!(&*says.until(until, now, &zone), in_a_sentence);
   }
@@ -184,19 +178,18 @@ fn words_every_day_and_month_has_its_name() {
   let says = english();
   // A Thursday.
   let (now, zone) = (screen::now(), screen::zone());
-  for days in 0..370 {
+  for days in 2..370 {
     let until = now + days * DAY;
-    assert_eq!(*says.back(until, now, &zone), words::back(until, now, &zone));
-    assert_eq!(*says.until(until, now, &zone), words::until(until, now, &zone));
+    let day = Timestamp::from_millisecond(until as i64).unwrap();
+    let day = day.to_zoned_datetime(zone.clone());
+    let day = day.strftime(if days < 7 { "%A at %H:%M" } else { "%-d %B at %H:%M" });
+    assert_eq!(*says.back(until, now, &zone), format!("back on {day}"));
+    assert_eq!(*says.until(until, now, &zone), format!("until {day}"));
   }
 }
 
 #[test]
 fn words_numbers() {
-  assert_eq!(words::count(0, "file", "files"), "0 files");
-  assert_eq!(words::count(1, "file", "files"), "1 file");
-  assert_eq!(words::count(14, "file", "files"), "14 files");
-  assert_eq!(words::count(1200, "match", "matches"), "1,200 matches");
   for (number, said) in [
     (0, "0"),
     (999, "999"),
@@ -223,10 +216,8 @@ fn words_numbers() {
     (1_249_999, "1.2M"),
     (12_300_000, "12M"),
   ] {
-    assert_eq!(words::short(number), said, "{number}");
     assert_eq!(&*says.short(number), said, "{number}");
   }
-  assert_eq!(words::short(u64::MAX), "18446744073710M");
   assert_eq!(&*says.short(u64::MAX), "18,446,744,073,710M");
   for (bytes, said) in [
     (0, "0 bytes"),
@@ -237,10 +228,8 @@ fn words_numbers() {
     (999_600_000, "1 GB"),
     (2_500_000_000, "2.5 GB"),
   ] {
-    assert_eq!(words::size(bytes), said, "{bytes}");
     assert_eq!(&*says.size(bytes), said, "{bytes}");
   }
-  assert_eq!(words::size(u64::MAX), "18446744074 GB");
   assert_eq!(&*says.size(u64::MAX), "18,446,744,074 GB");
 }
 
@@ -257,7 +246,6 @@ fn words_what_is_called_by_a_name() {
     ("", ""),
   ] {
     assert_eq!(&*says.effort(effort), said);
-    assert_eq!(words::effort(effort), said);
   }
   for (mode, name, about) in [
     (
@@ -277,7 +265,6 @@ fn words_what_is_called_by_a_name() {
     ),
   ] {
     assert_eq!((&*says.mode(mode), &*says.mode_says(mode)), (name, about));
-    assert_eq!((words::mode(mode), words::mode_says(mode)), (name, about));
   }
   for (title, said) in [("", "New chat"), ("Fix {{time}}", "Fix {{time}}")] {
     let chat = Listed {
@@ -292,7 +279,6 @@ fn words_what_is_called_by_a_name() {
       ended: None,
     };
     assert_eq!(&*says.chat_name(&chat), said);
-    assert_eq!(words::chat_name(&chat), said);
   }
 }
 
@@ -371,6 +357,7 @@ fn words_a_long_path_loses_its_middle() {
 
 #[test]
 fn words_of_the_runner_lose_their_backticks() {
+  let says = english();
   for (said, shown) in [
     (
       "There is no API `OpenRouter` any more.",
@@ -392,8 +379,7 @@ fn words_of_the_runner_lose_their_backticks() {
     ("", ""),
     ("`exe.\u{202e}txt`", r"exe.\u{202E}txt"),
   ] {
-    assert_eq!(words::sentence(said), shown);
-    assert_eq!(words::sentence(shown), shown, "a second time changes nothing");
+    assert_eq!(&*says.told(&Told::said(said)), shown);
   }
 }
 
@@ -437,7 +423,7 @@ fn words_of_the_runner_read_as_its_sentences() {
       let around = told!("chat.not_begun", why = &told);
       let begins_with_it = told!("server.and_says", what = &told, said = name);
       for told in [told.clone().whole(), told, around, begins_with_it.whole()] {
-        assert_eq!(*says.told(&told), words::sentence(&told.sentence), "{told:?}");
+        assert_eq!(says.told(&told), says.told(&Told::said(&told.sentence)), "{told:?}");
       }
     }
   }

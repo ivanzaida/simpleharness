@@ -14,7 +14,6 @@ use simpleharness_ui::controls::Rename;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Menu, item, menu};
 use simpleharness_ui::signals::set;
-use simpleharness_ui::words::effort;
 
 use super::group::OnPress;
 use super::stands::{Stands, press};
@@ -175,9 +174,9 @@ impl AccountLine {
   fn model_and_effort(&self, begins: &With, words: &Words) -> String {
     let model = self.model.get();
     let model = model.unwrap_or_else(|| words.t("agents.default_model").to_string());
-    match begins.effort.as_deref().map(effort) {
+    match begins.effort.as_deref().map(|effort| words.effort(effort)) {
       Some(effort) => words
-        .t_args("agents.model_and_effort", [("model", &*model), ("effort", effort)])
+        .t_args("agents.model_and_effort", [("model", &*model), ("effort", &*effort)])
         .to_string(),
       None => model,
     }
