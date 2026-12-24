@@ -910,6 +910,27 @@ fn general_page_that_is_opened_has_the_focus_in_the_sidebar() {
 }
 
 #[test]
+fn general_page_keeps_the_focus_where_no_step_is_taken() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.key("Ctrl+,");
+  screen.settle();
+  let stays = |screen: &mut Screen, key: &str, id: &str| {
+    screen.key(key);
+    screen.settle();
+    assert_eq!(now(screen), Place::Settings(Page::General), "{key}");
+    assert_eq!(screen.focus().as_deref(), Some(id), "{key}");
+  };
+  tabs_to(&mut screen, "start-with");
+  stays(&mut screen, "Alt+Right", "start-with");
+
+  tabs_to(&mut screen, "settings-back");
+  goes(&stage, &mut screen);
+  stays(&mut screen, "Alt+Left", "settings-back");
+}
+
+#[test]
 fn general_page_after_that_of_a_removed_project_has_the_focus_in_the_sidebar() {
   let stage = Stage::drawn();
   let mut screen = page(&stage, Page::Agents);
