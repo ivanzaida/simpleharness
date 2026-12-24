@@ -1,0 +1,278 @@
+{
+  "ask": {
+    "wants": "Ask a question",
+    "does": "Asking a question",
+    "did": "Asked a question",
+    "helper": "{{helper}} is asking a question"
+  },
+  "ask_several": {
+    "wants": {
+      "one": "Ask {{count}} question",
+      "other": "Ask {{count}} questions"
+    },
+    "does": {
+      "one": "Asking {{count}} question",
+      "other": "Asking {{count}} questions"
+    },
+    "did": {
+      "one": "Asked {{count}} question",
+      "other": "Asked {{count}} questions"
+    },
+    "helper": {
+      "one": "{{helper}} is asking {{count}} question",
+      "other": "{{helper}} is asking {{count}} questions"
+    }
+  },
+  "close_input": {
+    "wants": "Close the input of {{task}}",
+    "does": "Closing the input of {{task}}",
+    "did": "Closed the input of {{task}}",
+    "helper": "{{helper}} is closing the input of {{task}}"
+  },
+  "delegate": {
+    "wants": "Delegate {{work}} to {{agent}}",
+    "does": "Delegating {{work}} to {{agent}}",
+    "did": "Delegated {{work}} to {{agent}}",
+    "helper": "{{helper}} is delegating {{work}} to {{agent}}"
+  },
+  "delete_file": {
+    "wants": "Delete {{file}}",
+    "does": "Deleting {{file}}",
+    "did": "Deleted {{file}}",
+    "helper": "{{helper}} is deleting {{file}}"
+  },
+  "delete_files": {
+    "wants": {
+      "one": "Delete {{count}} file",
+      "other": "Delete {{count}} files"
+    },
+    "does": {
+      "one": "Deleting {{count}} file",
+      "other": "Deleting {{count}} files"
+    },
+    "did": {
+      "one": "Deleted {{count}} file",
+      "other": "Deleted {{count}} files"
+    },
+    "helper": {
+      "one": "{{helper}} is deleting {{count}} file",
+      "other": "{{helper}} is deleting {{count}} files"
+    }
+  },
+  "edit_file": {
+    "wants": "Edit {{file}}",
+    "does": "Editing {{file}}",
+    "did": "Edited {{file}}",
+    "helper": "{{helper}} is editing {{file}}"
+  },
+  "edit_files": {
+    "wants": {
+      "one": "Edit {{count}} file",
+      "other": "Edit {{count}} files"
+    },
+    "does": {
+      "one": "Editing {{count}} file",
+      "other": "Editing {{count}} files"
+    },
+    "did": {
+      "one": "Edited {{count}} file",
+      "other": "Edited {{count}} files"
+    },
+    "helper": {
+      "one": "{{helper}} is editing {{count}} file",
+      "other": "{{helper}} is editing {{count}} files"
+    }
+  },
+  "explore": {
+    "does": "Exploring {{what}}",
+    "did": "Explored {{what}}",
+    "helper": "{{helper}} is exploring {{what}}"
+  },
+  "explored": {
+    "files": {
+      "one": "{{count}} file",
+      "other": "{{count}} files"
+    },
+    "folders": {
+      "one": "{{count}} folder",
+      "other": "{{count}} folders"
+    },
+    "searches": {
+      "one": "{{count}} search",
+      "other": "{{count}} searches"
+    }
+  },
+  "list_files": {
+    "wants": "List the files",
+    "does": "Listing the files",
+    "did": "Listed the files",
+    "helper": "{{helper}} is listing the files"
+  },
+  "list_folder": {
+    "wants": "List {{folder}}",
+    "does": "Listing {{folder}}",
+    "did": "Listed {{folder}}",
+    "helper": "{{helper}} is listing {{folder}}"
+  },
+  "list_matches": {
+    "wants": "List {{pattern}}",
+    "does": "Listing {{pattern}}",
+    "did": "Listed {{pattern}}",
+    "helper": "{{helper}} is listing {{pattern}}"
+  },
+  "list_matches_in": {
+    "wants": "List {{pattern}} in {{folder}}",
+    "does": "Listing {{pattern}} in {{folder}}",
+    "did": "Listed {{pattern}} in {{folder}}",
+    "helper": "{{helper}} is listing {{pattern}} in {{folder}}"
+  },
+  "list_resources": {
+    "wants": "List the resources of {{server}}",
+    "does": "Listing the resources of {{server}}",
+    "did": "Listed the resources of {{server}}",
+    "helper": "{{helper}} is listing the resources of {{server}}"
+  },
+  "list_tasks": {
+    "wants": "List the tasks",
+    "does": "Listing the tasks",
+    "did": "Listed the tasks",
+    "helper": "{{helper}} is listing the tasks"
+  },
+  "read_file": {
+    "wants": "Read {{file}}",
+    "does": "Reading {{file}}",
+    "did": "Read {{file}}",
+    "helper": "{{helper}} is reading {{file}}"
+  },
+  "read_output": {
+    "wants": "Read the output of {{task}}",
+    "does": "Reading the output of {{task}}",
+    "did": "Read the output of {{task}}",
+    "helper": "{{helper}} is reading the output of {{task}}"
+  },
+  "read_page": {
+    "wants": "Read {{page}}",
+    "does": "Reading {{page}}",
+    "did": "Read {{page}}",
+    "helper": "{{helper}} is reading {{page}}"
+  },
+  "read_resource": {
+    "wants": "Read {{resource}}",
+    "does": "Reading {{resource}}",
+    "did": "Read {{resource}}",
+    "helper": "{{helper}} is reading {{resource}}"
+  },
+  "read_resource_from": {
+    "wants": "Read {{resource}} from {{server}}",
+    "does": "Reading {{resource}} from {{server}}",
+    "did": "Read {{resource}} from {{server}}",
+    "helper": "{{helper}} is reading {{resource}} from {{server}}"
+  },
+  "read_skill": {
+    "wants": "Read the skill {{skill}}",
+    "does": "Reading the skill {{skill}}",
+    "did": "Read the skill {{skill}}",
+    "helper": "{{helper}} is reading the skill {{skill}}"
+  },
+  "result": {
+    "denied": "denied",
+    "exit_code": "exit code {{code}}",
+    "failed": "failed",
+    "in_background": "in the background",
+    "goes_on": "goes on in the background",
+    "leaves_running": "something goes on in the background",
+    "stopped": "stopped",
+    "broke_off": "broke off",
+    "tests_failed": {
+      "one": "{{count}} failed",
+      "other": "{{count}} failed"
+    },
+    "tests_passed": {
+      "one": "{{count}} passed",
+      "other": "{{count}} passed"
+    }
+  },
+  "run": {
+    "wants": "Run {{command}}",
+    "does": "Running {{command}}",
+    "did": "Ran {{command}}",
+    "helper": "{{helper}} is running {{command}}"
+  },
+  "search": {
+    "wants": "Search for {{pattern}}",
+    "does": "Searching for {{pattern}}",
+    "did": "Searched for {{pattern}}",
+    "helper": "{{helper}} is searching for {{pattern}}"
+  },
+  "search_in": {
+    "wants": "Search for {{pattern}} in {{folder}}",
+    "does": "Searching for {{pattern}} in {{folder}}",
+    "did": "Searched for {{pattern}} in {{folder}}",
+    "helper": "{{helper}} is searching for {{pattern}} in {{folder}}"
+  },
+  "search_tools": {
+    "wants": "Search the tools for {{query}}",
+    "does": "Searching the tools for {{query}}",
+    "did": "Searched the tools for {{query}}",
+    "helper": "{{helper}} is searching the tools for {{query}}"
+  },
+  "search_web": {
+    "wants": "Search the web for {{query}}",
+    "does": "Searching the web for {{query}}",
+    "did": "Searched the web for {{query}}",
+    "helper": "{{helper}} is searching the web for {{query}}"
+  },
+  "send": {
+    "wants": "Send {{text}} to {{task}}",
+    "does": "Sending {{text}} to {{task}}",
+    "did": "Sent {{text}} to {{task}}",
+    "helper": "{{helper}} is sending {{text}} to {{task}}"
+  },
+  "send_enter": {
+    "wants": "Send Enter to {{task}}",
+    "does": "Sending Enter to {{task}}",
+    "did": "Sent Enter to {{task}}",
+    "helper": "{{helper}} is sending Enter to {{task}}"
+  },
+  "start": {
+    "wants": "Start {{command}}",
+    "does": "Starting {{command}}",
+    "did": "Started {{command}}",
+    "helper": "{{helper}} is starting {{command}}"
+  },
+  "stop": {
+    "wants": "Stop {{task}}",
+    "does": "Stopping {{task}}",
+    "did": "Stopped {{task}}",
+    "helper": "{{helper}} is stopping {{task}}"
+  },
+  "update_plan": {
+    "wants": "Update the plan",
+    "does": "Updating the plan",
+    "did": "Updated the plan",
+    "helper": "{{helper}} is updating the plan"
+  },
+  "use": {
+    "wants": "Use {{tool}}",
+    "does": "Using {{tool}}",
+    "did": "Used {{tool}}",
+    "helper": "{{helper}} is using {{tool}}"
+  },
+  "what": {
+    "all_servers": "all servers",
+    "command": "a command",
+    "file": "a file",
+    "helper": "a helper",
+    "page": "a page",
+    "pattern": "something",
+    "resource": "a resource",
+    "task": "a task",
+    "task_number": "task {{number}}"
+  },
+  "write_file": {
+    "wants": "Write {{file}}",
+    "does": "Writing {{file}}",
+    "did": "Wrote {{file}}",
+    "helper": "{{helper}} is writing {{file}}"
+  }
+}

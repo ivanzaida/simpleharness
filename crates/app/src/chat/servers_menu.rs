@@ -19,7 +19,6 @@ use simpleharness_ui::menu::{Handle, Line, item, trouble};
 use simpleharness_ui::rows::{badge, row};
 use simpleharness_ui::signals::until;
 use simpleharness_ui::under_box::{Opens, ring, servers_menu};
-use simpleharness_ui::words::grouped;
 
 use crate::desk::Desk;
 use crate::known::{OpenChat, SignInTo};
@@ -61,7 +60,7 @@ impl Component for ServersMenu {
     let built_in = row(&words.t("under_box.built_in_tools"))
       .id("built-in-tools")
       .symbol("wrench")
-      .detail(grouped(BUILT_IN.len()))
+      .detail(words.number(BUILT_IN.len()))
       .note(&*words.t("under_box.always_on"));
     let settings = self.desk.known.settings().get();
     let lines: Vec<MenuEntry> = settings
@@ -125,14 +124,14 @@ impl ServersMenu {
     let status = servers.iter().find(|status| status.name == server.name);
     match status.map(|status| &status.state) {
       Some(ServerState::Ready { tools, .. }) => {
-        vec![line.beside(&format!("· {}", grouped(tools.len()))).into()]
+        vec![line.beside(&format!("· {}", words.number(tools.len()))).into()]
       }
       Some(ServerState::Failed { .. }) => vec![line.trouble(&words.t("under_box.cannot_connect")).into()],
       Some(ServerState::NeedsSignIn) => {
         let sign_in = words.t("common.sign_in");
         let line = line.helps(&sign_in, move || known.sign_in(to.clone()));
         let refused = signing_in.and_then(|signing_in| signing_in.refused);
-        let refused = refused.map(|refusal| MenuEntry::Element(trouble(&refusal.told.sentence)));
+        let refused = refused.map(|refusal| MenuEntry::Element(trouble(&words.told(&refusal.told))));
         once(line.into()).chain(refused).collect()
       }
       Some(ServerState::Off | ServerState::Connecting) | None => vec![line.leading(ring()).into()],

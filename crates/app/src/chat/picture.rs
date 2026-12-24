@@ -11,6 +11,7 @@ use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::Picture;
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::picture::{self as drawn, Got, Large, Whose, over};
 use simpleharness_ui::theme::Space;
 use tokio_util::task::AbortOnDropHandle;
@@ -21,10 +22,10 @@ use crate::known::{Attached, OpenChat};
 use crate::place::{Dialog, Opened, Seen};
 use crate::story::Key;
 
-fn label(at: usize, of: usize) -> String {
+fn label(words: &Words, at: usize, of: usize) -> Arc<str> {
   match of {
-    1 => "Picture".to_owned(),
-    of => format!("Picture {} of {of}", at + 1),
+    1 => words.t("pictures.only"),
+    of => words.t_args("pictures.of_several", [("number", at + 1), ("all", of)]),
   }
 }
 
@@ -109,7 +110,7 @@ impl Component for Small {
     let props = ctx.props::<SmallProps>();
     drawn::Picture {
       id: props.id.clone(),
-      label: label(props.at, props.pictures.len()),
+      label: label(&Words::of(ctx), props.at, props.pictures.len()).to_string(),
       got: self.got.get(),
       whose: props.whose,
       on_open: self.on_open.clone(),
@@ -125,7 +126,7 @@ pub struct PictureOverProps {
 }
 
 pub struct PictureOver {
-  large: Signal<Arc<[Large]>>,
+  got: Signal<Arc<[Got]>>,
   on_shown: Arc<dyn Fn(usize) + Send + Sync>,
 }
 
@@ -135,23 +136,13 @@ impl Component for PictureOver {
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
     let pictures = ctx.props::<PictureOverProps>().pictures.clone();
-    let many = pictures.len();
-    let large = pictures.iter().enumerate().map(|(at, seen)| {
-      let label = label(at, many);
-      match seen {
-        Seen::Kept { .. } => Large {
-          label,
-          got: Got::NotYet,
-        },
-        Seen::Attached(Attached { image, name }) => Large {
-          label: name.as_ref().map_or(label.clone(), |name| format!("{label}, {name}")),
-          got: Got::There(image.clone()),
-        },
-      }
+    let got = pictures.iter().map(|seen| match seen {
+      Seen::Kept { .. } => Got::NotYet,
+      Seen::Attached(Attached { image, .. }) => Got::There(image.clone()),
     });
-    let large = Signal::new(large.collect::<Arc<[_]>>());
+    let got = Signal::new(got.collect::<Arc<[_]>>());
     let on_shown = {
-      let (large, asking) = (large.clone(), Mutex::new(HashMap::new()));
+      let (got, asking) = (got.clone(), Mutex::new(HashMap::new()));
       Arc::new(move |at: usize| {
         let Some(Seen::Kept { chat, picture }) = pictures.get(at) else {
           return;
@@ -165,23 +156,37 @@ impl Component for PictureOver {
         };
         let mut asking = asking.lock().unwrap_or_else(PoisonError::into_inner);
         asking.entry(at).or_insert_with(|| {
-          let (desk, large) = (desk.clone(), large.clone());
+          let (desk, got) = (desk.clone(), got.clone());
           AbortOnDropHandle::new(desk.clone().runtime().spawn(async move {
-            let got = look_up(&desk, &bytes, chat, &name).await;
-            large.update(|large| {
-              let mut all = large.to_vec();
-              all[at].got = got;
-              *large = all.into();
+            let own = look_up(&desk, &bytes, chat, &name).await;
+            got.update(|got| {
+              let mut all = got.to_vec();
+              all[at] = own;
+              *got = all.into();
             });
           }))
         });
       })
     };
-    Self { large, on_shown }
+    Self { got, on_shown }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let PictureOverProps { opened, at, .. } = ctx.props::<PictureOverProps>().clone();
-    over(&opened, self.large.get(), at, self.on_shown.clone())
+    let PictureOverProps { opened, pictures, at } = ctx.props::<PictureOverProps>().clone();
+    let (words, got) = (Words::of(ctx), self.got.get());
+    let large = pictures.iter().zip(&*got).enumerate().map(|(at, (seen, got))| {
+      let label = label(&words, at, pictures.len());
+      let label = match seen {
+        Seen::Attached(Attached { name: Some(name), .. }) => {
+          words.t_args("pictures.with_name", [("picture", &*label), ("name", name.as_str())])
+        }
+        _ => label,
+      };
+      Large {
+        label: label.to_string(),
+        got: got.clone(),
+      }
+    });
+    over(&opened, large.collect(), at, self.on_shown.clone())
   }
 }

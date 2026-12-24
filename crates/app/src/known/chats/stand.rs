@@ -9,7 +9,6 @@ use simpleharness_link::task::Task;
 use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews};
 use simpleharness_ui::signals::set;
-use simpleharness_ui::words;
 
 use crate::known::connection::No;
 use crate::known::{OpenChat, Opening};
@@ -158,9 +157,7 @@ impl Stand {
       Ok(_) | Err(No::Lost(_)) => false,
       Err(no) => {
         self.look = None;
-        self.view.opening = Opening::Lost {
-          why: no.refusal().told.sentence,
-        };
+        self.view.opening = Opening::Lost { why: no.refusal().told };
         false
       }
     }
@@ -186,9 +183,7 @@ impl Stand {
         OfLook::Lost(why) => {
           self.catch_up();
           self.look = None;
-          self.view.opening = Opening::Lost {
-            why: words::sentence(&why.sentence),
-          };
+          self.view.opening = Opening::Lost { why };
           return Some(happened);
         }
       }

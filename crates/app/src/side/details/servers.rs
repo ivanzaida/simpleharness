@@ -9,6 +9,7 @@ use lurq::node::Element;
 use simpleharness_link::messages::{Ask, Refusal};
 use simpleharness_link::server::{self, ServerStatus};
 use simpleharness_ui::details::{Server, ServerState, Servers};
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::signals::until;
 
 use super::{CardProps, Kept, card_if_any};
@@ -30,7 +31,7 @@ impl Component for ServersOfChat {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let known = &self.desk.known;
+    let (known, words) = (&self.desk.known, Words::of(ctx));
     let (all, signing_in) = (known.servers().get(), known.signing_in().get());
     let mut servers: Vec<(u8, Server)> = self.kept.helped.0.with(|helped| {
       let shown = all.iter().filter_map(|status| {
@@ -38,8 +39,8 @@ impl Component for ServersOfChat {
         let signing_in = signing_in.iter().find(|signing_in| signing_in.to == to);
         let help = helped.get(&*status.name);
         let state = match help {
-          Some(help) => help.state(status, signing_in)?,
-          None => state(status, signing_in)?,
+          Some(help) => help.state(&words, status, signing_in)?,
+          None => state(&words, status, signing_in)?,
         };
         let name = status.name.as_str().into();
         Some((place(&state, help.is_some()), Server { name, state }))
@@ -68,7 +69,7 @@ fn place(state: &ServerState, is_helped: bool) -> u8 {
   }
 }
 
-fn state(status: &ServerStatus, signing_in: Option<&SigningIn>) -> Option<ServerState> {
+fn state(words: &Words, status: &ServerStatus, signing_in: Option<&SigningIn>) -> Option<ServerState> {
   let refused = signing_in.map(|signing_in| signing_in.refused.as_ref());
   Some(match (&status.state, refused) {
     (server::ServerState::Off, _) => return None,
@@ -76,7 +77,7 @@ fn state(status: &ServerStatus, signing_in: Option<&SigningIn>) -> Option<Server
     (server::ServerState::Ready { .. }, _) => ServerState::Works,
     (_, Some(None)) => ServerState::WaitsForBrowser,
     (server::ServerState::NeedsSignIn, refused) => ServerState::NeedsSignIn {
-      why: refused.flatten().map(|refusal| refusal.told.sentence.as_str().into()),
+      why: refused.flatten().map(|refusal| words.told(&refusal.told)),
     },
     (server::ServerState::Failed { .. }, _) => ServerState::Failed { why: None },
   })
@@ -105,8 +106,8 @@ enum Help {
 
 impl Help {
   /// Only after it was helped from here does a server that has failed say why. Else its page in the settings does.
-  fn state(&self, status: &ServerStatus, signing_in: Option<&SigningIn>) -> Option<ServerState> {
-    let state = state(status, signing_in)?;
+  fn state(&self, words: &Words, status: &ServerStatus, signing_in: Option<&SigningIn>) -> Option<ServerState> {
+    let state = state(words, status, signing_in)?;
     let server::ServerState::Failed { why, .. } = &status.state else {
       return Some(state);
     };
@@ -115,11 +116,11 @@ impl Help {
     }
     let why = match self {
       Self::Reconnects => return Some(ServerState::Connects),
-      Self::Refused { refusal, before } if before.as_ref() == Some(status) => &refusal.told.sentence,
-      Self::Refused { .. } | Self::Given => &why.sentence,
+      Self::Refused { refusal, before } if before.as_ref() == Some(status) => &refusal.told,
+      Self::Refused { .. } | Self::Given => why,
     };
     Some(ServerState::Failed {
-      why: Some(why.as_str().into()),
+      why: Some(words.told(why)),
     })
   }
 }

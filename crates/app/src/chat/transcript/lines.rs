@@ -8,6 +8,7 @@ use lurq::layout::StackAlignment;
 use lurq::node::Element;
 use lurq::node::padding::Padding;
 use simpleharness_ui::chat::to_the_end;
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::reply::Pressed;
 use simpleharness_ui::theme::Space;
 
@@ -167,16 +168,17 @@ impl Component for Lines {
         item: item.clone(),
         ..row.clone()
       });
+    let words = Words::of(ctx);
     let (id, name) = match self.of.helper {
-      None => ("lines".to_owned(), "What was said and done"),
-      Some(helper) => (format!("lines-of-{helper}"), "What the helper did"),
+      None => ("lines".to_owned(), words.t("transcript.lines")),
+      Some(helper) => (format!("lines-of-{helper}"), words.t("transcript.lines_of_helper")),
     };
     let end = ToTheEndProps {
       id: format!("{id}-end").into(),
       reading: self.reading.clone(),
       on_press: self.on_end.clone(),
     };
-    let region = self.reading.scrolled().around(Column::new(), name);
+    let region = self.reading.scrolled().around(Column::new(), &name);
     Stack::new()
       .size(ALL, ALL)
       .stack_align(StackAlignment::BottomCenter)

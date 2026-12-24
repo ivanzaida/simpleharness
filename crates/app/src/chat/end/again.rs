@@ -105,7 +105,7 @@ fn free(known: &Known, before: &With, end: &End) -> Option<With> {
   })
 }
 
-pub fn label(known: &Known, with: &With, before: &Begun) -> Option<String> {
+pub fn other(known: &Known, with: &With, before: &Begun) -> Option<String> {
   if with.account == before.account {
     return None;
   }
@@ -113,7 +113,7 @@ pub fn label(known: &Known, with: &With, before: &Begun) -> Option<String> {
   let account = settings.account(&with.account)?;
   let agent = account.agent.name();
   let other = if agent == before.agent { &account.name } else { agent };
-  Some(format!("Try again with {}", written_out(other)))
+  Some(written_out(other).into_owned())
 }
 
 #[derive(Default, PartialEq)]

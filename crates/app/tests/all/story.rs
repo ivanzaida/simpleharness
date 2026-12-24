@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use simpleharness::place::Pane;
-use simpleharness::story::{Answers, Context, Key, Line, Opens, Says, Step as Shown, Story, Told, Word};
+use simpleharness::story::{Answers, Context, Key, Line, Opens, Says, Step as Shown, Story, Told, Word as Holds};
 use simpleharness_link::approval::{Approval, Decision, Need, Offer};
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Begun, Entry, Next, Question, Reply, What};
@@ -14,11 +14,11 @@ use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step, ToolAnswer, ToolCall, Usage};
 use simpleharness_ui::plan::PlanState;
 use simpleharness_ui::sent::Sent;
-use simpleharness_ui::step::State;
-use simpleharness_ui::words::took;
+use simpleharness_ui::step::{State, Word};
 
 use crate::support::conversation::{Conversation, helper, who};
 use crate::support::scene::{self, Far, claude, codex, csv, deepseek_flash, picture, runs};
+use crate::support::words;
 
 fn told(chat: &Conversation) -> Told {
   let mut story = Story::default();
@@ -73,20 +73,22 @@ fn step_says(step: &Shown) -> String {
     State::Failed { after } => (Some("failed:"), after),
     State::Stopped { after } => (Some("stopped:"), after),
   };
-  let about = step.about.iter().map(|word| match word {
-    Word::Plain(text) => text.clone(),
+  let (did, about) = step.did.says(words());
+  let about = about.into_iter().map(|word| match word {
+    Word::Plain(text) => text,
     Word::Code(text) => format!("`{text}`"),
-    Word::Link { name, .. } => format!("[{name}]"),
+    Word::Link(name) => format!("[{name}]"),
   });
   let changed = step.lines.map(|lines| format!("+{} -{}", lines.added, lines.removed));
-  let note: Vec<String> = step.result.clone().into_iter().chain(after.map(took)).collect();
+  let after = after.map(|after| words().took(after).to_string());
+  let note: Vec<String> = step.result(words()).into_iter().chain(after).collect();
   let note = (!note.is_empty()).then(|| format!("({})", note.join(", ")));
-  let mut words: Vec<String> = state.map(str::to_owned).into_iter().collect();
-  words.push(step.did.clone());
-  words.extend(about);
-  words.extend(changed);
-  words.extend(note);
-  words.join(" ")
+  let mut says: Vec<String> = state.map(str::to_owned).into_iter().collect();
+  says.push(did);
+  says.extend(about);
+  says.extend(changed);
+  says.extend(note);
+  says.join(" ")
 }
 
 fn begun() -> Conversation {
@@ -432,11 +434,11 @@ fn story_steps_that_only_read_are_one() {
     path: "src/0.rs".to_owned(),
   };
   assert_eq!(step_of(&inside[0]).opens, Opens::Pane(opens.clone()));
-  let link = Word::Link {
+  let link = Holds::Link {
     name: "0.rs".to_owned(),
     opens,
   };
-  assert_eq!(step_of(&inside[0]).about, [link]);
+  assert_eq!(step_of(&inside[0]).did.places, [("file", link)]);
 
   chat.text("Now the rest.");
   chat.uses("r9", "read_file", json!({"path": "src/9.rs"}), "1\tx");
