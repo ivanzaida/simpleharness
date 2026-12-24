@@ -2,6 +2,7 @@ use std::iter;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 
+use lurq::app::ctx::FocusHandle;
 use lurq::core::{ElementRef, Ref, Signal};
 use simpleharness_link::server::{self, Field};
 use simpleharness_ui::name_value::{Pair, Press, Value};
@@ -71,22 +72,25 @@ pub struct One {
   pub is_new: Ref<bool>,
   pub on_press: Arc<dyn Fn(Press) + Send + Sync>,
   pub place: ElementRef,
+  pub removes: ElementRef,
 }
 
 pub struct Pairs {
   pub pair: Pair,
   pub all: Signal<Arc<[Arc<One>]>>,
+  pub adds: ElementRef,
   made: AtomicUsize,
-  on_removed: Arc<dyn Fn() + Send + Sync>,
+  focus: FocusHandle,
 }
 
 impl Pairs {
-  pub fn new(pair: Pair, on_removed: Arc<dyn Fn() + Send + Sync>) -> Arc<Self> {
+  pub fn new(pair: Pair, focus: &FocusHandle) -> Arc<Self> {
     Arc::new(Self {
       pair,
       all: Signal::new(Arc::default()),
+      adds: ElementRef::new(),
       made: AtomicUsize::new(0),
-      on_removed,
+      focus: focus.clone(),
     })
   }
 
@@ -140,16 +144,21 @@ impl Pairs {
       is_new: Ref::new(is_new),
       on_press: Arc::new(on_press),
       place: ElementRef::new(),
+      removes: ElementRef::new(),
     })
   }
 }
 
 fn remove(pairs: &Weak<Pairs>, id: &str) {
-  if let Some(pairs) = pairs.upgrade() {
-    let all = pairs.all.get_untracked();
-    pairs
-      .all
-      .set(all.iter().filter(|one| *one.id != *id).cloned().collect());
-    (pairs.on_removed)();
-  }
+  let Some(pairs) = pairs.upgrade() else {
+    return;
+  };
+  let all = pairs.all.get_untracked();
+  let Some(at) = all.iter().position(|one| *one.id == *id) else {
+    return;
+  };
+  let next = all.get(at + 1).map_or(&pairs.adds, |next| &next.removes);
+  pairs.focus.focus(next);
+  let left = all.iter().filter(|one| *one.id != *id);
+  pairs.all.set(left.cloned().collect());
 }

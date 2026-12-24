@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use simpleharness_link::messages::With;
 use simpleharness_link::settings::Account;
 
-use crate::chat::models::choice::{filled, names_not_listed, ticked};
+use crate::chat::models::choice::{filled, is_meant, names_not_listed, ticked};
 use crate::known::{AtLimit, Known, Said};
 
 pub struct Found {
@@ -19,8 +19,6 @@ pub struct Search {
 }
 
 pub fn search(known: &Known, now: Option<&With>, query: &str) -> Search {
-  let query = query.to_lowercase();
-  let words: Vec<&str> = query.split_whitespace().collect();
   let (mut found, mut is_asking) = (Vec::new(), false);
   for agent in known.agents() {
     let mut of_agent: Vec<Found> = Vec::new();
@@ -34,15 +32,11 @@ pub fn search(known: &Known, now: Option<&With>, query: &str) -> Search {
         Said::Refused(_) => continue,
       };
       let of = format!("{} {}", account.agent.name(), account.name);
-      let is_meant = |own: &str| {
-        let own = own.to_lowercase();
-        words.iter().all(|word| own.contains(word))
-      };
       let ticked = ticked(known, now, &account).model;
       let beside = names_not_listed(known, &account, &models, ticked.as_deref());
       let listed = models.iter().map(|model| (&model.id, &model.name));
       let own = listed.chain(beside.iter().map(|name| (name, name)));
-      let own = own.filter(|(id, name)| is_meant(&format!("{name} {id} {of}")));
+      let own = own.filter(|(id, name)| is_meant(query, &format!("{name} {id} {of}")));
       of_agent.extend(own.map(|(id, name)| Found {
         limit: known.limit(&account.id, Some(id)),
         model: id.clone(),

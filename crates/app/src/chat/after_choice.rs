@@ -41,7 +41,7 @@ impl AfterChoice {
     }
   }
 
-  /// A switch and a typed effort leave the menu open, and then the focus stays in it until it is closed.
+  /// A switch and some of the efforts that one types leave the menu open, and then the focus stays in it until it is closed.
   pub fn chosen(&self) -> impl Fn() + Send + Sync + 'static {
     let (menu, has_chosen) = (self.menu.clone(), self.has_chosen.clone());
     let to_message_box = self.to_message_box.clone();

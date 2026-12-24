@@ -86,6 +86,10 @@ impl Handle {
     self.with_esc.load(Ordering::Relaxed)
   }
 
+  pub fn button(&self) -> &ElementRef {
+    &self.button
+  }
+
   pub fn on(&self, button: Button) -> Button {
     let handle = self.clone();
     button

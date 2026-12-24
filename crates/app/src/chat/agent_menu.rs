@@ -17,22 +17,20 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Line, Menu, item, more, note, search};
 use simpleharness_ui::message_box::agent_picker;
 use simpleharness_ui::signals::set;
-use simpleharness_ui::words::agent_symbol;
+use simpleharness_ui::words::{agent_symbol, in_one_line};
 
 use crate::chat::after_choice::AfterChoice;
 use crate::chat::agent_menu::begins::Begins;
 use crate::chat::agent_menu::found::{Found, used_last};
-use crate::chat::models::choice::{back, filled, in_one_line, ticked, with_model};
+use crate::chat::models::choice::{back, filled, ticked, with_model};
 use crate::chat::models::instead::{account_line, looks_again};
-use crate::chat::models::{Models, Takes};
+use crate::chat::models::{FOUND, Models, Takes};
 use crate::desk::Desk;
 use crate::known::{Agent, Known, OpenChat};
 use crate::place::{Dialog, Page as SettingsPage, Place};
 use crate::story::Key;
 
 const USED: usize = 3;
-/// More of them take longer to draw than one takes to type the next letter.
-const FOUND: usize = 50;
 
 #[derive(Clone, PartialEq)]
 pub struct AgentMenuProps {

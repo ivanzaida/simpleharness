@@ -9,8 +9,9 @@ use simpleharness_ui::agent_menu::{trouble, waiting};
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Line, item};
+use simpleharness_ui::words::in_one_line;
 
-use crate::chat::models::choice::{back, in_one_line};
+use crate::chat::models::choice::back;
 use crate::desk::Desk;
 use crate::known::{Known, Mend, Said, SignInTo, SigningIn};
 
