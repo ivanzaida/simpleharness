@@ -97,7 +97,10 @@ fn is_checked(screen: &mut Screen<'_>, id: &str) -> bool {
 
 fn refused(screen: &Screen<'_>) -> Option<String> {
   let chat = screen.desk.known.shown().get_untracked();
-  chat.refused.get_untracked().map(|refusal| refusal.told.sentence)
+  chat
+    .refused
+    .get_untracked()
+    .map(|refused| refused.refusal.told.sentence)
 }
 
 fn is_switch(ask: &Ask) -> bool {

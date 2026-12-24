@@ -145,7 +145,7 @@ fn known_takes_back_a_chat_whose_message_is_refused() {
   chat.send();
   is_a_new_chat_again(&stage, &desk, &chat, 1);
   let refused = chat.refused.get_untracked().unwrap();
-  assert_eq!(&*words().told(&refused.told), "The picture cannot be sent.");
+  assert_eq!(&*words().told(&refused.refusal.told), "The picture cannot be sent.");
   assert_eq!(writes.take(), 0, "it was never among the others");
 
   stage.obeys();
@@ -233,7 +233,10 @@ fn known_keeps_a_chat_whose_runner_has_not_answered() {
   assert!(listed(&desk, FIRST).is_some());
   assert_eq!(chat.draft.text.get_untracked(), "Read the times");
   let refused = chat.refused.get_untracked().unwrap();
-  assert_eq!(refused.told.sentence, "The runner, which does the work, has stopped.");
+  assert_eq!(
+    refused.refusal.told.sentence,
+    "The runner, which does the work, has stopped."
+  );
   assert_eq!(stage.asked(did).len(), 2, "nothing is said twice");
 }
 
@@ -322,7 +325,7 @@ fn known_loses_nothing_if_another_new_chat_is_written_meanwhile() {
   assert!(listed(&desk, FIRST).is_some());
   assert!(open(&stage, &desk, FIRST) == chat);
   is_as_written(&chat, 0);
-  assert_eq!(chat.refused.get_untracked().unwrap().told.sentence, "No.");
+  assert_eq!(chat.refused.get_untracked().unwrap().refusal.told.sentence, "No.");
 }
 
 #[test]

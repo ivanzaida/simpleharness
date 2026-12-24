@@ -498,7 +498,7 @@ pub struct OpenParts {
   pub chosen_mode: Signal<Option<Mode>>,
   pub draft: Draft,
   pub sending: Signal<bool>,
-  pub refused: Signal<Option<Refusal>>,
+  pub refused: Signal<Option<NotDone>>,
 
   known: Weak<Inner>,
   keeping: Mutex<chats::Keeping>,
@@ -510,6 +510,19 @@ pub enum Opening {
   Reading,
   There,
   Lost { why: Told },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotDone {
+  pub refusal: Refusal,
+  /// Another chat than the one that says it.
+  pub about: Option<Arc<Shown>>,
+}
+
+impl From<Refusal> for NotDone {
+  fn from(refusal: Refusal) -> Self {
+    Self { refusal, about: None }
+  }
 }
 
 #[derive(Clone)]

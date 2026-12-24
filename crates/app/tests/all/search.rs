@@ -11,6 +11,7 @@ use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::Element;
 use lurq::node::color::Color;
 use lurq::node::dimension::Dimension;
+use simpleharness::chat::refused::{Refused, RefusedProps};
 use simpleharness::chats::menu::{ChatMenu, ChatMenuProps};
 use simpleharness::chats::rename::{NameField, NameFieldProps};
 use simpleharness::desk::Desk;
@@ -115,12 +116,15 @@ impl Component for Page {
       let rows = of_list.map(|shown| Element::component_keyed::<ChatLine>(shown.chat.id.to_string(), shown.clone()));
       Column::new().id(id).width(WIDTH).padding_start(8.0).with_children(rows)
     };
+    let chat = self.desk.known.shown().get();
+    let refused = ctx.mount_keyed::<Refused>(&chat.identity.to_string(), RefusedProps { chat });
     let page = Column::new()
       .flex(1.0)
       .height(ALL)
       .background(Shade::Panel)
       .child(quiet("Elsewhere").id("elsewhere").on_click(|_| {}))
       .child(Row::new().flex(1.0))
+      .child(refused)
       .child(Element::from(self.message.clone()));
     let sidebar = Column::new()
       .child(list("sidebar", false))
@@ -263,8 +267,8 @@ fn deleted(stage: &Stage) -> Vec<ChatId> {
 }
 
 fn refused(chat: &OpenChat) -> Option<String> {
-  let refusal = chat.refused.get_untracked()?;
-  Some(refusal.told.sentence)
+  let refused = chat.refused.get_untracked()?;
+  Some(refused.refusal.told.sentence)
 }
 
 fn loses_its_runner(screen: &mut Screen) {
@@ -760,9 +764,10 @@ fn search_does_not_say_again_what_was_read_below_the_field() {
 #[test]
 fn search_says_of_which_chat_it_is_refused_where_another_one_is_open() {
   let stage = Stage::drawn();
+  stage.chat(ROUTES, |chat| chat.listed.title = "Speed up `route_search`".to_owned());
   let mut screen = page(&stage);
   let csv = screen.desk.known.shown().get_untracked();
-  let about = format!("About “Speed up route search”: {FULL}");
+  let about = format!("About “Speed up `route_search`”: {FULL}");
   stage.refuses(|ask| is_rename(ask) || is_put_away(ask) || is_delete(ask), FULL);
   let asks: [Does; 3] = [
     |screen| {
@@ -792,9 +797,10 @@ fn search_says_of_which_chat_it_is_refused_where_another_one_is_open() {
     assert!(!screen.is_there("chat-menu") && !screen.is_there("chat-name") && !screen.is_there("delete-chat"));
     assert_eq!(refused(&csv), None);
     held.go();
-    screen.until("the open chat says it", |_| refused(&csv).is_some());
-    assert_eq!(refused(&csv).as_deref(), Some(&*about));
-    csv.refused.set(None);
+    screen.until("the open chat says it", |screen| screen.shows(&about));
+    screen.click("refused-close");
+    screen.settle();
+    assert_eq!(refused(&csv), None);
   }
 
   let held = stage.holds(is_put_away);
@@ -802,8 +808,8 @@ fn search_says_of_which_chat_it_is_refused_where_another_one_is_open() {
   screen.click("chat-archive");
   screen.key("Esc");
   held.go();
-  screen.until("the chat says it", |_| refused(&csv).is_some());
-  assert_eq!(refused(&csv).as_deref(), Some(FULL), "of itself it need not say which");
+  screen.until("the chat says it", |screen| screen.shows(FULL));
+  assert!(!screen.shows("About"), "of itself it need not say which");
 }
 
 #[test]

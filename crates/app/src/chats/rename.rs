@@ -67,10 +67,9 @@ impl Component for Naming {
       field: field.clone(),
       stand: Arc::default(),
     };
-    let words = Words::of(ctx);
-    let elsewhere = Elsewhere::of(&desk, &words, renaming.chat);
+    let elsewhere = Elsewhere::of(&desk, renaming.chat);
     let shown = desk.known.chats().with_untracked(|chats| listed(chats, renaming.chat));
-    let name = shown.as_ref().map(|shown| words.chat_name(&shown.chat));
+    let name = shown.as_ref().map(|shown| Words::of(ctx).chat_name(&shown.chat));
     let title: Arc<str> = shown.map_or_else(Arc::default, |shown| shown.chat.title.as_str().into());
     let save: Arc<dyn Fn(String) + Send + Sync> = {
       let (errand, end, before) = (errand.clone(), end.clone(), title);
