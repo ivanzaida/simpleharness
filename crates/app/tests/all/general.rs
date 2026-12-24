@@ -1,7 +1,8 @@
 use lurq::app::events::MouseButton;
-use simpleharness::place::{Page, Place};
+use simpleharness::place::{Dialog, Page, Place};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::messages::Ask;
+use simpleharness_link::project::{Folder, FolderKind};
 use simpleharness_link::settings::{Account, AgentKind, Change, Project, Theme};
 use simpleharness_ui::presses::DOUBLE;
 
@@ -460,6 +461,43 @@ fn general_trusted_folder_goes_at_once() {
   assert_eq!(screen.bounds("trusted-folders").width, 800.0);
   assert!(!screen.shows("Agents treat these like"));
   assert_eq!(screen.focus().as_deref(), Some("start-with"));
+}
+
+#[test]
+fn general_trusted_folder_is_there_once_it_was_picked() {
+  const HARBOUR: &str = r"E:\code\harbour-map";
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, of(FERRY_TIMES));
+  let trusted = || stage.world(|world| world.settings.project(FERRY_TIMES).unwrap().trusted.clone());
+  let picks = |screen: &mut Screen, folder: &str| {
+    stage.picks(folder);
+    screen.click("add-folder");
+    screen.settle();
+  };
+  picks(&mut screen, HARBOUR);
+  assert_eq!(trusted(), [DATA, BY_HAND, HARBOUR]);
+  assert!(screen.is_there(&format!("remove-folder-{HARBOUR}")));
+  assert_eq!(now(&screen), Place::Settings(of(FERRY_TIMES)));
+
+  let inside = format!(r"{FERRY_TIMES}\data");
+  picks(&mut screen, &inside);
+  let why = r"E:\code\ferry-times\data is in the project already, so agents can use it anyway.";
+  assert!(screen.text("trusted-folders").contains(HARBOUR) && screen.shows(why));
+  assert_eq!(trusted().len(), 3);
+
+  let drive = Folder {
+    path: r"F:\".to_owned(),
+    kind: FolderKind::Drive,
+  };
+  stage.change(|world| world.folders.insert(r"F:\".to_owned(), Ok(drive)));
+  picks(&mut screen, r"F:\");
+  let open = screen.desk.dialogs.all().get_untracked();
+  let Some(Dialog::Folder { trusted_by, .. }) = open.last().map(|opened| opened.dialog()) else {
+    panic!("nobody asks before a whole drive is trusted")
+  };
+  assert_eq!(trusted_by.as_deref(), Some(FERRY_TIMES));
+  assert!(!screen.shows(why));
+  assert_eq!(trusted().len(), 3);
 }
 
 #[test]

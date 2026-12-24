@@ -63,6 +63,7 @@ pub fn world_with(csv: Conversation) -> World {
     limits: vec![Limit {
       account: PERSONAL.to_owned(),
       model: None,
+      ran_as: Vec::new(),
       until: Some(time("2026-03-12 16:00")),
     }],
     chats: vec![
@@ -412,6 +413,7 @@ fn models() -> BTreeMap<String, Result<Vec<Model>, Refusal>> {
     name: name.to_owned(),
     efforts: efforts.iter().map(|effort| (*effort).to_owned()).collect(),
     context_window: window,
+    limited_as: None,
   };
   // Claude Code says how much fits into a model only when it has worked with it.
   let claude: Vec<Model> = [
@@ -476,6 +478,37 @@ fn models() -> BTreeMap<String, Result<Vec<Model>, Refusal>> {
     ]
     .map(|(id, models)| (id.to_owned(), models)),
   )
+}
+
+pub fn takes_default(world: &mut World, limited_as: Option<&str>, limits: Vec<Limit>) {
+  let model = |(id, name, limited_as): (&str, &str, Option<&str>)| Model {
+    id: id.to_owned(),
+    name: name.to_owned(),
+    efforts: Vec::new(),
+    context_window: None,
+    limited_as: limited_as.map(str::to_owned),
+  };
+  let models = [
+    ("default", "Default (recommended)", limited_as),
+    ("opus", "Opus", Some("Opus")),
+    ("sonnet", "Sonnet", Some("Sonnet")),
+  ];
+  for account in [CLAUDE, PERSONAL] {
+    world.models.insert(account.to_owned(), Ok(models.map(model).to_vec()));
+  }
+  for account in &mut world.settings.accounts {
+    (account.model, account.effort) = (None, None);
+  }
+  world.limits = limits;
+}
+
+pub fn opus_is_used_up(ran_as: &str) -> Limit {
+  Limit {
+    account: CLAUDE.to_owned(),
+    model: Some("Opus".to_owned()),
+    ran_as: vec![ran_as.to_owned()],
+    until: Some(time("2026-03-16 09:00")),
+  }
 }
 
 pub fn claude() -> Begun {
