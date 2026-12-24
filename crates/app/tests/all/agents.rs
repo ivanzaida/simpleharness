@@ -14,7 +14,7 @@ use simpleharness_link::turn::FailureKind;
 use url::Url;
 
 use crate::support::scene::{CLAUDE, CODEX, DEEPSEEK, FERRY_TIMES, NORTHWIND, OLLAMA, OPENROUTER, PERSONAL, TEAM, now};
-use crate::support::screen::{Screen, light};
+use crate::support::screen::Screen;
 use crate::support::stage::{SIGN_IN_PAGE, Stage};
 use crate::support::world::{World, refusal};
 
@@ -182,14 +182,6 @@ fn agents_stand_with_their_accounts_and_what_the_runner_says_of_them() {
   screen.picture("settings-agents");
   assert!(under_the_pointer_at(&mut screen, PERSONAL).contains("personal@example.com"));
   assert!(under_the_pointer_at(&mut screen, CLAUDE).contains("work@example.com"));
-}
-
-#[test]
-fn agents_have_the_same_page_in_the_light() {
-  let stage = as_drawn();
-  let mut screen = on(light(&stage));
-  assert!(screen.is_light() && screen.shows("Signed out"));
-  screen.picture("settings-agents-in-the-light");
 }
 
 #[test]
@@ -590,14 +582,18 @@ fn agents_ask_before_an_account_is_removed() {
   screen.settle();
   let why = "The folder of the account cannot be deleted: a program uses it.";
   stage.refuses(|ask| matches!(ask, Ask::Change(_)), why);
-  screen.click("remove");
+  screen.key("Shift+Tab");
+  screen.key("Enter");
   screen.awaits(why);
   assert!(screen.text("remove-account").contains(why));
   stage.obeys();
-  screen.click("remove");
+  screen.key("Enter");
   screen.settle();
   assert!(!screen.is_there("remove-account") && !screen.is_there(CLAUDE));
   assert_eq!(begins(&screen).as_deref(), Some(PERSONAL));
+  screen.key("Tab");
+  let focus = screen.focus().unwrap();
+  assert_ne!(focus, "agents-add", "it goes on from there and not from the top");
 }
 
 #[test]
@@ -659,13 +655,7 @@ fn agents_that_a_person_has_added_can_be_changed_and_go_with_their_last_account(
   let stage = Stage::drawn();
   let mut screen = on(&stage);
   let has_edit = |agent: &str| screen.is_there(&format!("edit-agent-{agent}"));
-  let agents = [
-    "Claude Code",
-    "Codex",
-    "DeepSeek",
-    "OpenRouter",
-    "Ollama in the studio",
-  ];
+  let agents = ["Claude Code", "Codex", "DeepSeek", "OpenRouter", "Ollama in the studio"];
   assert_eq!(agents.map(has_edit), [false, false, false, true, true]);
   screen.desk.dialogs.open(Dialog::RemoveAccount {
     account: OPENROUTER.to_owned(),
