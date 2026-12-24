@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use lurq::app::ctx::Ctx;
+use lurq::app::events::MouseButton;
 use lurq::components::{Column, Row};
 use lurq::core::Signal;
 use lurq::layout::quad::QuadContent;
@@ -9,6 +10,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_ui::controls::symbol;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::page::{heading, section, setting, settings};
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::rows::{
   ChatRow, Mark, ProjectRow, button, card, card_heading, cut, folding, row, show_more, sidebar_link,
 };
@@ -204,7 +206,7 @@ fn menus_rows_fold_what_is_more_than_the_first_few() {
     let is_open = is_open.clone();
     move |ctx| {
       let rows = (0..100).map(|number| row(&format!("File {number}")).id(format!("file-{number}")).into());
-      vec![folding(&Words::of(ctx), "fold", &is_open, 3, rows.collect()).into()]
+      vec![folding(ctx, "fold", &is_open, 3, rows.collect()).into()]
     }
   });
   assert!(screen.is_there("file-2") && !screen.is_there("file-3"));
@@ -220,11 +222,33 @@ fn menus_rows_fold_what_is_more_than_the_first_few() {
   assert!(!screen.is_there("file-3"));
 
   is_open.set(true);
-  let mut short = drawn(move |ctx| {
-    let words = Words::of(ctx);
-    vec![folding(&words, "fold", &is_open, 3, vec![row("One").into()]).into()]
-  });
+  let mut short = drawn(move |ctx| vec![folding(ctx, "fold", &is_open, 3, vec![row("One").into()]).into()]);
   assert!(!short.shows("Show"), "there is nothing to fold");
+}
+
+#[test]
+fn menus_rows_do_not_unfold_with_the_press_that_brought_them() {
+  let (is_there, is_open) = (Signal::new(true), Signal::new(false));
+  let mut screen = drawn({
+    let (is_there, is_open) = (is_there.clone(), is_open.clone());
+    move |ctx| {
+      let rows = ["One", "Two"].map(|name| row(name).into());
+      let rows = folding(ctx, "fold", &is_open, 1, rows.into());
+      is_there.get().then(|| rows.into()).into_iter().collect()
+    }
+  });
+  let (x, y) = screen.bounds("fold").center();
+  is_there.set(false);
+  screen.settle();
+  screen.click_at(x, y, MouseButton::Left, 1);
+  is_there.set(true);
+  screen.wait(DOUBLE / 2);
+  screen.click("fold");
+  assert!(!is_open.get_untracked());
+
+  screen.wait(DOUBLE);
+  screen.click("fold");
+  assert!(is_open.get_untracked());
 }
 
 #[test]

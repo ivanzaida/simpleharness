@@ -7,11 +7,11 @@ use lurq::core::{Ref, Signal};
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 
-use super::{OnPress, Press, folding};
+use super::{FIRST, OnPress, Press};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::pane::{Helper, Item, Listed, Picked, Places, Room, Task};
-use crate::rows::{card, card_heading};
+use crate::rows::{card, card_heading, folding};
 
 #[derive(Clone)]
 pub struct Changes {
@@ -191,7 +191,8 @@ impl Picks {
       .id(id)
       .opens()
       .on_click(Keys::of(ctx).presses().once(id, move || on_press(opens.clone())));
-    let rows = folding(ctx, format!("more-{id}"), is_open, rows.map(Element::from).collect());
+    let rows = rows.map(Element::from).collect();
+    let rows = folding(ctx, &format!("more-{id}"), is_open, FIRST, rows);
     card().child(heading).child(self.places.watches(rows))
   }
 }

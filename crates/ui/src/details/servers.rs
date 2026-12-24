@@ -11,12 +11,12 @@ use lurq::node::padding::Padding;
 use lurq::ui::{Button, ButtonPart, Recipe};
 use simpleharness_link::visible::written_out;
 
-use super::{ALL, OnPress, Press, folding};
+use super::{ALL, FIRST, OnPress, Press};
 use crate::accounts::Becomes;
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::pane::in_one_line;
-use crate::rows::{badge, card, card_heading, help, row};
+use crate::rows::{badge, card, card_heading, folding, help, row};
 use crate::theme::{Shade, Space, Type};
 
 #[derive(Clone)]
@@ -87,7 +87,7 @@ impl Component for ServersCard {
       .on_click(opens);
     card()
       .child(heading)
-      .child(folding(ctx, "more-servers", &is_open, rows))
+      .child(folding(ctx, "more-servers", &is_open, FIRST, rows))
   }
 }
 

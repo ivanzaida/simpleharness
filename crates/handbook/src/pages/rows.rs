@@ -171,7 +171,7 @@ fn folded() -> Shown {
   let files = |ctx: &mut Ctx, open: &Signal<bool>| {
     let files = ["csv.rs", "csv_rows.rs", "routes.rs", "timetable.rs", "lib.rs"];
     let rows = files.map(|name| Element::from(row(name).symbol("file-code").on_click(|_| {})));
-    folding(&Words::of(ctx), "fold-files", open, 3, rows.into()).into()
+    folding(ctx, "fold-files", open, 3, rows.into()).into()
   };
   component("rows::folding")
     .on(Shade::Raised)
