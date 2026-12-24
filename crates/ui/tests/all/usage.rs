@@ -1,5 +1,6 @@
 mod account;
 mod card;
+mod lines;
 
 use simpleharness_ui::screen::{self, time};
 use simpleharness_ui::usage::{Allowance, Balance, Credits, ExtraUsage, Limit, Money};
