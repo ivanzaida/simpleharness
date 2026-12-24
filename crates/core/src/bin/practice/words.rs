@@ -10,7 +10,7 @@ mod files;
 mod together;
 mod web;
 
-pub const WORDS: [(&str, &str); 20] = [
+pub const WORDS: [(&str, &str); 21] = [
   (
     "read",
     "looks through the project and reads some files, a picture too if there is one",
