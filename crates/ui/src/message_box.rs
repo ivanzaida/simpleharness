@@ -39,7 +39,7 @@ const STOP: f32 = 10.0;
 const STOP_CORNER: f32 = 2.0;
 const LONGEST_AGENT: f32 = 140.0;
 /// The next press can still be meant for the button that was there before.
-const AFTER_STOP: u64 = 1000;
+const AFTER_SQUARE: u64 = 1000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum State {
@@ -448,8 +448,9 @@ impl PartialEq for Goes {
 struct Go {
   has_words: Memo<bool>,
   clock: Clock,
-  was_stop: AtomicBool,
-  stop_has_gone: Arc<AtomicU64>,
+  keys: Keys,
+  was_square: AtomicBool,
+  square_has_gone: Arc<AtomicU64>,
 }
 
 impl Component for Go {
@@ -460,8 +461,9 @@ impl Component for Go {
     Self {
       has_words: ctx.memo(move || text.with(|text| says_something(text))),
       clock: Clock::of(ctx),
-      was_stop: AtomicBool::new(false),
-      stop_has_gone: Arc::default(),
+      keys: Keys::of(ctx),
+      was_square: AtomicBool::new(false),
+      square_has_gone: Arc::default(),
     }
   }
 
@@ -477,25 +479,26 @@ impl Component for Go {
       State::CannotSend | State::NotYet => false,
       State::AgentWorks | State::OnItsWay => true,
     };
-    let (sends, stops) = (matches!(press, Press::Send), matches!(press, Press::Stop));
-    if self.was_stop.swap(stops, Ordering::Relaxed) && !stops {
-      self.stop_has_gone.store(self.clock.now(), Ordering::Relaxed);
+    let sends = matches!(press, Press::Send);
+    if self.was_square.swap(!sends, Ordering::Relaxed) && sends {
+      self.square_has_gone.store(self.clock.now(), Ordering::Relaxed);
     }
-    let on_press = message.on(press);
-    let (clock, stop_has_gone) = (self.clock.clone(), self.stop_has_gone.clone());
+    let (control, on_press) = (message.part(name), message.on(press));
+    let (keys, clock, square_has_gone) = (self.keys.clone(), self.clock.clone(), self.square_has_gone.clone());
     let button = Button::new(&Words::of(ctx).t(label))
       .variant(ButtonVariant::Primary)
       .size(ButtonSize::Sm)
       .shape(ButtonShape::Pill)
       .icon_only(true)
-      .id(message.part(name))
+      .id(&*control)
       .disabled(!can)
       .focuses(&field)
       .on_click(move |event: MouseEvent| {
+        let is_first = keys.presses().hears(&control);
         // The clock of a computer can be set back.
-        let since = clock.now().checked_sub(stop_has_gone.load(Ordering::Relaxed));
-        let is_meant_for_stop = since.is_some_and(|since| since < AFTER_STOP) && !event.from_keyboard;
-        if !sends || !is_meant_for_stop {
+        let since = clock.now().checked_sub(square_has_gone.load(Ordering::Relaxed));
+        let is_meant_for_square = sends && !event.from_keyboard && since.is_some_and(|since| since < AFTER_SQUARE);
+        if is_first && !is_meant_for_square {
           on_press();
         }
       });
