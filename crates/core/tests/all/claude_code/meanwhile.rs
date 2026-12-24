@@ -206,7 +206,8 @@ async fn live_claude_code_takes_a_message_behind_its_step() {
   let mut second = turn(&live.project);
   (second.prompt, second.session) = ("Sure?".into(), session);
   let events = &mut start_with_mail(agent(), second, letters.mail(), CancellationToken::new());
-  assert!(matches!(to_the_end(events).await.1, End::Done));
+  let (_, end) = to_the_end(events).await;
+  assert!(matches!(end, End::Done), "{end:?}");
   let asked = live.model.asked();
   assert_eq!(asked.len(), 3);
   for request in &asked[1..] {
