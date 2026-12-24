@@ -1,6 +1,7 @@
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::node::Element;
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::step;
 
 use crate::known::OpenChat;
@@ -25,6 +26,6 @@ impl Component for UnansweredLine {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let UnansweredLineProps { key, unanswered, .. } = ctx.props::<UnansweredLineProps>();
     let Unanswered { attempt, of, at } = *unanswered;
-    step::unanswered(Some(at), Some((attempt, of))).id(format!("unanswered-{key}"))
+    step::unanswered(&Words::of(ctx), Some(at), Some((attempt, of))).id(format!("unanswered-{key}"))
   }
 }

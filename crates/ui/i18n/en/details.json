@@ -1,1 +1,20 @@
-{}
+{
+  "add_instructions": "Add",
+  "context": {
+    "full": "Context, {{percent}}% full",
+    "holds": "{{holds}} of {{fits}} · {{percent}}%",
+    "percent": "{{percent}}%",
+    "title": "Context"
+  },
+  "environment": "Environment",
+  "instructions": "Instructions",
+  "more_instructions": {
+    "one": "{{first}}, {{count}} more",
+    "other": "{{first}}, {{count}} more"
+  },
+  "tasks": "Background tasks",
+  "trusted_folders": {
+    "one": "{{count}} trusted folder",
+    "other": "{{count}} trusted folders"
+  }
+}
