@@ -237,13 +237,15 @@ const RUST_SHADES: [(&str, Shade); 23] = [
 
 #[test]
 fn coloured_is_what_each_word_is() {
-  let mut screen = shows(file("csv.rs", RUST));
-  still(&mut screen).are(&RUST_SHADES);
-  let theme = screen.theme.clone();
-  theme.set(Theme::Light);
-  screen.rest();
-  assert!(screen.is_light());
-  Inks::of(&mut screen).are(&RUST_SHADES);
+  let block = Signal::new((format!("```rust\n{RUST}```"), false));
+  for mut screen in [shows(file("csv.rs", RUST)), Screen::of(SIZE, reply(&block))] {
+    still(&mut screen).are(&RUST_SHADES);
+    let theme = screen.theme.clone();
+    theme.set(Theme::Light);
+    screen.rest();
+    assert!(screen.is_light());
+    Inks::of(&mut screen).are(&RUST_SHADES);
+  }
 }
 
 #[test]
@@ -338,11 +340,10 @@ fn coloured_in_a_reply_as_the_block_says() {
 fn coloured_does_not_flicker_while_it_is_written() {
   let whole = format!("So:\n\n```rust\n{RUST}```\n");
   let last = replied(&whole).letters;
-  let many = |text: &str| text.chars().filter(|char| !char.is_whitespace()).count();
-  let code = many(RUST);
+  let code = letters_of(RUST);
   let mut begins = vec![last.len() - code];
   begins.extend(RUST.split_inclusive('\n').scan(last.len() - code, |at, line| {
-    *at += many(line);
+    *at += letters_of(line);
     Some(*at)
   }));
 
@@ -369,7 +370,7 @@ fn coloured_does_not_flicker_while_it_is_written() {
 
 #[test]
 fn coloured_end_is_all_that_is_built_again() {
-  for lines in [100, 20_000] {
+  for lines in [100, 7000] {
     let mut written = "```rust\n".to_owned() + &"let some_name = another(name); // so\n".repeat(lines);
     let text = Signal::new((written.clone(), true));
     let mut screen = Screen::of(SIZE, reply(&text));
@@ -557,6 +558,10 @@ fn coloured_beside_what_is_written_out() {
   assert_eq!(said.shade(r#""\u{202E}""#), Shade::CodeString, "this one is code");
 }
 
+fn letters_of(text: &str) -> usize {
+  text.chars().filter(|char| !char.is_whitespace()).count()
+}
+
 const ROW: f32 = 20.0;
 
 fn copies(screen: &mut Screen, from: (f32, f32), to: (f32, f32)) -> Option<String> {
@@ -599,13 +604,16 @@ fn coloured_text_is_read_and_copied_as_plain_text_is() {
   let [coloured, plain] = ["rust", "text"].map(|language| {
     let text = Signal::new((format!("So:\n\n```{language}\n{RUST}```\n\nThat is all."), false));
     let mut screen = Screen::of(SIZE, reply(&text));
-    screen.settle();
+    let places = still(&mut screen).places;
+    let code = places[places.len() - letters_of(RUST)..].to_vec();
+    screen.rest();
     let bounds = screen.bounds("reply");
     let all = copies(&mut screen, (0.5, 0.5), (SIZE.0 as f32 - 1.0, bounds.height - 0.5));
-    let part = copies(&mut screen, (60.0, 100.0), (120.0, 240.0));
+    // Not to the edge between two lines, for there lurq's rounding says which of them it is.
+    let part = copies(&mut screen, (60.0, 100.0), (120.0, 250.0));
     let button = screen.ids("reply-code-0").pop().unwrap();
     screen.click(&button);
-    (all, part, screen.copied())
+    (all, part, screen.copied(), code)
   });
   assert_eq!(coloured, plain);
   assert!(coloured.1.unwrap().lines().count() > 3);
@@ -666,6 +674,19 @@ fn coloured_large_texts_wait_for_nothing() {
   let change = shows.change.get_untracked();
   screen.settle();
   assert!(shows.shown.is_there(&change) && screen.shows("let another = 1;"));
+}
+
+/// Each of its colours would be laid out, also where nobody looks.
+#[test]
+fn coloured_stays_plain_in_a_reply_if_it_is_too_large() {
+  for (lines, coloured) in [(10_000, true), (30_000, false)] {
+    let text = Signal::new((format!("```rust\n{}```", "let a = 1;\n".repeat(lines)), false));
+    let mut screen = Screen::of((900, 300), reply(&text));
+    screen.settle();
+    screen.hold_still();
+    assert!(screen.shows("let a = 1;"));
+    assert_eq!(painted_in(&screen, Shade::CodeKeyword) > 0, coloured, "{lines} lines");
+  }
 }
 
 #[test]

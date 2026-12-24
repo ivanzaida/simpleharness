@@ -87,10 +87,13 @@ fn lines() -> Shown {
         .detail("src/import")
         .lines(Some(CSV))
         .selected(true)
-        .tall()
+        .in_pane()
         .on_click(|_| {}),
     )
-    .wide("Tall", row("csv.rs").symbol("file-code").tall().on_click(|_| {}))
+    .wide(
+      "In a pane",
+      row("csv.rs").symbol("file-code").in_pane().on_click(|_| {}),
+    )
     .on(Shade::Raised)
     .within(
       CARD,

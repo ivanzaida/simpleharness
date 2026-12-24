@@ -225,7 +225,7 @@ type Makes = fn() -> Button;
 
 #[test]
 fn controls_buttons_have_the_measures_of_the_drawing() {
-  let of: [(Makes, f32, f32, f32); 10] = [
+  let of: [(Makes, f32, f32, f32); 11] = [
     (|| quiet("Reconnect"), 91.0, 32.0, 12.0),
     (|| quiet("Reconnect").size(ButtonSize::Sm), 83.0, 28.0, 8.0),
     (|| main("Add server"), 93.0, 32.0, 12.0),
@@ -234,6 +234,7 @@ fn controls_buttons_have_the_measures_of_the_drawing() {
     (|| plain("Deny").size(ButtonSize::Sm), 49.0, 28.0, 8.0),
     (|| menu_button("Opus 5.6 High"), 132.0, 32.0, 12.0),
     (|| menu_button("Opus 5.6 High").size(ButtonSize::Sm), 132.0, 28.0, 12.0),
+    (|| menu_button("Work").size(ButtonSize::Xs), 77.0, 24.0, 12.0),
     (|| main("Add server").icon("plus"), 115.0, 32.0, 12.0),
     (|| working(quiet("Connecting")), 118.0, 32.0, 12.0),
   ];
@@ -888,7 +889,7 @@ fn controls_growing_is_as_high_as_what_is_written() {
       .child(growing("Instructions", &own, 4).id("field"))
   });
   screen.click("field");
-  for (line, height) in [(1, 36.0), (2, 56.0), (3, 75.0), (4, 94.0), (5, 94.0), (6, 94.0)] {
+  for (line, height) in [(1, 36.0), (2, 56.0), (3, 76.0), (4, 96.0), (5, 96.0), (6, 96.0)] {
     if line > 1 {
       screen.key("Shift+Enter");
     }
@@ -897,7 +898,7 @@ fn controls_growing_is_as_high_as_what_is_written() {
   }
   text.set("Run the tests again. ".repeat(10));
   screen.settle();
-  about(screen.bounds("field").height, 94.0, "a line that wraps");
+  about(screen.bounds("field").height, 96.0, "a line that wraps");
 }
 
 #[test]

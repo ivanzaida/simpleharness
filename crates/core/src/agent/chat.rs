@@ -140,9 +140,9 @@ impl ChatApi {
       self.converse(&client, &body, sees, &mut session, steps).await?;
       if let Some(usage) = &session.coming.usage {
         let used = used.get_or_insert_default();
-        used.input += usage.input;
-        used.cached_input += usage.cached_input;
-        used.output += usage.output;
+        used.input = used.input.saturating_add(usage.input);
+        used.cached_input = used.cached_input.saturating_add(usage.cached_input);
+        used.output = used.output.saturating_add(usage.output);
         used.context_window = context_window;
       }
       if let Err(error) = self.check_finish(&session.coming, context_window) {
@@ -467,7 +467,7 @@ impl ChatApi {
       Some("tool_calls") => format!("{name} wanted to call a tool but did not say which."),
       Some("length") => {
         // DeepSeek has one word for both. One part in a hundred is to spare, for servers count tokens of their own.
-        let used = reply.usage.as_ref().map_or(0, |usage| usage.input + usage.output);
+        let used = reply.usage.as_ref().map_or(0, both_ways);
         if context_window.is_some_and(|window| used >= window - window / 100) {
           return Err(self.too_long());
         }
@@ -580,8 +580,12 @@ impl Agent for ChatApi {
 /// Some servers send nothing but zeros.
 async fn tell_context(usage: Option<&Usage>, steps: &Steps) {
   if let Some(usage) = usage.filter(|usage| usage.input > 0) {
-    steps.send(Step::Context(usage.input + usage.output)).await;
+    steps.send(Step::Context(both_ways(usage))).await;
   }
+}
+
+fn both_ways(usage: &Usage) -> u64 {
+  usage.input.saturating_add(usage.output)
 }
 
 fn back_at(headers: &HeaderMap, now: SystemTime) -> Option<SystemTime> {

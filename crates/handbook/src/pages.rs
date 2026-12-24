@@ -16,6 +16,7 @@ pub mod pictures;
 pub mod questions;
 pub mod replies;
 pub mod rows;
+pub mod search;
 pub mod servers;
 pub mod settings;
 pub mod settings_sidebar;
@@ -61,7 +62,10 @@ pub static PAGES: [(&str, &[Page]); 8] = [
     ],
   ),
   ("Details and panes", &[details::PAGE, pane::PAGE, helper_task::PAGE]),
-  ("Window", &[title_bar::PAGE, sidebar::PAGE, settings_sidebar::PAGE]),
+  (
+    "Window",
+    &[title_bar::PAGE, sidebar::PAGE, settings_sidebar::PAGE, search::PAGE],
+  ),
 ];
 
 pub struct Page {

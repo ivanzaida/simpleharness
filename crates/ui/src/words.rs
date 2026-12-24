@@ -4,6 +4,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::Listed;
+use simpleharness_link::question::Who;
 use simpleharness_link::settings::AgentKind;
 use simpleharness_link::visible;
 
@@ -79,6 +80,12 @@ fn day(at: u64, now: u64, zone: &TimeZone) -> (Day, String) {
   (day, time)
 }
 
+/// `None` for the agent of the chat itself.
+pub fn asked_by(who: &Who) -> Option<String> {
+  let of = who.helper_of.as_ref()?;
+  Some(format!("{}, for {of}", who.agent))
+}
+
 pub fn count(many: usize, one: &str, more: &str) -> String {
   match many {
     1 => format!("1 {one}"),
@@ -99,34 +106,30 @@ pub fn grouped(number: usize) -> String {
 }
 
 pub fn short(number: u64) -> String {
-  let in_units = |unit: u64, sign: &str| {
-    let tenths = (number + unit / 20) / (unit / 10);
-    match (tenths / 10, tenths % 10) {
-      (whole, tenth) if whole < 10 && tenth > 0 => format!("{whole}.{tenth}{sign}"),
-      _ => format!("{}{sign}", (number + unit / 2) / unit),
-    }
-  };
   match number {
     0..1000 => number.to_string(),
-    1000..999_500 => in_units(1000, "k"),
-    _ => in_units(1_000_000, "M"),
+    1000..999_500 => in_units(number, 1000, "k"),
+    _ => in_units(number, 1_000_000, "M"),
   }
 }
 
 pub fn size(bytes: u64) -> String {
-  let in_units = |unit: u64, sign: &str| {
-    let tenths = (bytes + unit / 20) / (unit / 10);
-    match (tenths / 10, tenths % 10) {
-      (whole, tenth) if whole < 10 && tenth > 0 => format!("{whole}.{tenth} {sign}"),
-      _ => format!("{} {sign}", (bytes + unit / 2) / unit),
-    }
-  };
   match bytes {
     1 => "1 byte".to_owned(),
     0..1000 => format!("{bytes} bytes"),
-    1000..999_500 => in_units(1000, "KB"),
-    999_500..999_500_000 => in_units(1_000_000, "MB"),
-    _ => in_units(1_000_000_000, "GB"),
+    1000..999_500 => in_units(bytes, 1000, " KB"),
+    999_500..999_500_000 => in_units(bytes, 1_000_000, " MB"),
+    _ => in_units(bytes, 1_000_000_000, " GB"),
+  }
+}
+
+fn in_units(number: u64, unit: u64, sign: &str) -> String {
+  // To add half a unit first would be too much for the largest numbers.
+  let rounded = |unit: u64| number / unit + u64::from(number % unit >= unit / 2);
+  let tenths = rounded(unit / 10);
+  match (tenths / 10, tenths % 10) {
+    (whole, tenth) if whole < 10 && tenth > 0 => format!("{whole}.{tenth}{sign}"),
+    _ => format!("{}{sign}", rounded(unit)),
   }
 }
 
