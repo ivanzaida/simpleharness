@@ -2,7 +2,7 @@ use std::iter;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 
-use lurq::core::{ElementRef, Signal};
+use lurq::core::{ElementRef, Ref, Signal};
 use simpleharness_link::server::{self, Field};
 use simpleharness_ui::name_value::{Pair, Press, Value};
 use simpleharness_ui::signals::set;
@@ -45,6 +45,10 @@ impl Locked {
     }
   }
 
+  pub fn is_emptied(&self) -> bool {
+    self.saved.is_some() && self.value.get() != Value::Saved && self.typed.with(String::is_empty)
+  }
+
   /// Another one also when nothing is typed yet in the place of what was saved.
   pub fn text(&self) -> String {
     format!("{:?} {}", self.value.get(), self.typed.get())
@@ -64,7 +68,7 @@ pub struct One {
   pub id: Arc<str>,
   pub name: Signal<String>,
   pub locked: Locked,
-  pub is_new: bool,
+  pub is_new: Ref<bool>,
   pub on_press: Arc<dyn Fn(Press) + Send + Sync>,
   pub place: ElementRef,
 }
@@ -103,6 +107,12 @@ impl Pairs {
     self.all.set(all.iter().cloned().chain(iter::once(new)).collect());
   }
 
+  /// A pair is made anew each time the server comes back to where it runs, and one that is new takes the focus.
+  pub fn are_known(&self) {
+    let all = self.all.get_untracked();
+    all.iter().for_each(|one| one.is_new.set(false));
+  }
+
   pub fn one(&self, id: &str) -> Option<Arc<One>> {
     self.all.with(|all| all.iter().find(|one| *one.id == *id).cloned())
   }
@@ -127,7 +137,7 @@ impl Pairs {
       id,
       name: Signal::new(name.to_owned()),
       locked,
-      is_new,
+      is_new: Ref::new(is_new),
       on_press: Arc::new(on_press),
       place: ElementRef::new(),
     })
