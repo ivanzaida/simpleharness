@@ -1167,9 +1167,12 @@ fn agent_menu_says_when_the_model_that_the_agent_takes_by_itself_is_back() {
     stage.change(|world| scene::takes_default(world, listed_as, vec![scene::opus_is_used_up(ran_as)]));
     let default = if is_used_up { back } else { "default" };
     let expected = [
-      format!("Default (recommended) {default}"),
-      format!("Opus {back}"),
-      "Sonnet".to_owned(),
+      match listed_as {
+        Some(kind) => format!("Default ({kind} 5.6) {default}"),
+        None => format!("Default (recommended) {default}"),
+      },
+      format!("Opus 5.6 {back}"),
+      "Sonnet 5.6".to_owned(),
     ];
     let mut screen = page(&stage, BEGUN);
     let chat = screen.desk.known.shown().get_untracked();

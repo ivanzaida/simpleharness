@@ -261,6 +261,18 @@ Each agent can have several accounts, such as personal and work.
 Models and effort levels differ per account. Claude Code, Codex and DeepSeek all list them, checked with real accounts on
 2026-12-22. An API that lists none, or without effort levels, gets what you type.
 
+- Claude Code lists the newest of each kind as "Opus" and says beside it which one that is. So it is called "Opus 5.6", and the first
+  one "Default (Opus 5.6)". If it says that in a way that we cannot read, the name stays as Claude Code writes it. What is sent stays
+  `opus`, so a chat goes on with the next version by itself, and an answer from before is then called by the new version too. A limit
+  that Claude Code tells of "Opus" counts for all of them.
+- A menu that opens asks again for the models that it shows, if it was told them five minutes ago or longer: Claude Code or Codex can
+  have been updated. It shows the old ones until the new ones have come, and keeps them if nothing comes. While it is open no line
+  moves away from under the pointer: new models come last, and stand in their place when it is opened again. If the account turns out
+  to be signed out, the menu says so.
+- Codex's effort "ultra" is left out, for it works with sub-agents. "Persistent" is offered: Codex then tells the model to use a turn of
+  up to 24 hours, to look for what else is useful, and to sleep while it waits for something. The tool that sleeps is off, and in
+  `codex exec` a turn is over with its answer, so it only works longer. Beside our tools it has one of its own that tells the time.
+
 ### Switching agents in a conversation
 
 We keep our own transcript. When you switch, the new agent receives the messages it missed as text. Each CLI also keeps

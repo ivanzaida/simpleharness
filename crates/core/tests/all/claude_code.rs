@@ -53,7 +53,8 @@ const FABLE_WITHOUT_CREDITS: &str = include_str!("recordings/claude-2.1.312-fabl
 /// 429 as well, but nothing is used up. THROTTLED still says that the limit has "rejected" the request.
 const TOO_FAST: &str = include_str!("recordings/claude-2.1.312-too-fast.jsonl");
 const THROTTLED: &str = include_str!("recordings/claude-2.1.312-throttled.jsonl");
-const MODELS: &str = include_str!("recordings/claude-2.1.312-models.jsonl");
+const MODELS: &str = include_str!("recordings/claude-2.1.358-models.jsonl");
+const OLDER_MODELS: &str = include_str!("recordings/claude-2.1.312-models.jsonl");
 const SIGNED_IN_STATUS: &str = include_str!("recordings/claude-2.1.312-status-signed-in.json");
 const SIGNED_OUT_STATUS: &str = include_str!("recordings/claude-2.1.312-status-signed-out.json");
 
@@ -1058,13 +1059,17 @@ async fn claude_code_lists_the_models_of_the_account() {
   assert_eq!(
     names(&models),
     [
-      pair("default", "Default (recommended)"),
-      pair("opus", "Opus"),
-      pair("fable", "Fable"),
-      pair("sonnet", "Sonnet"),
-      pair("haiku", "Haiku"),
+      pair("default", "Default (Opus 5.6)"),
+      pair("opus", "Opus 5.6"),
+      pair("fable", "Fable 5.2"),
+      pair("sonnet", "Sonnet 5.6"),
+      pair("haiku", "Haiku 5.5"),
     ]
   );
+  let older = names(&agent(&replay(OLDER_MODELS, 0)).models().await.unwrap());
+  let older = older.iter().map(|(_, name)| name.as_str());
+  let expected = ["Default (Opus 5.5)", "Opus 5.5", "Fable 5.1", "Sonnet 5.5", "Haiku 5.5"];
+  assert_eq!(older.collect::<Vec<_>>(), expected);
   assert_eq!(models[1].efforts, ["low", "medium", "high", "xhigh", "max"]);
   let limited_as = models.iter().map(|model| model.limited_as.as_deref());
   let expected = [Some("Opus"), Some("Opus"), Some("Fable"), Some("Sonnet"), None];
@@ -1101,6 +1106,50 @@ async fn claude_code_lists_the_models_of_the_account() {
     matches!(error, AgentError::Process(ProcessError::NotFound { .. })),
     "{error:?}"
   );
+}
+
+#[tokio::test]
+async fn claude_code_model_has_its_version_only_where_it_can_be_read() {
+  let list = |models: Value| {
+    let answer = json!({"subtype": "success", "response": {"models": models}});
+    json!({"type": "control_response", "response": answer}).to_string()
+  };
+  for (value, resolved, said, expected) in [
+    ("opus", json!("claude-opus-6"), "Opus", "Opus 6"),
+    ("opus", json!("claude-opus-5-10"), "Opus", "Opus 5.10"),
+    ("haiku", json!("claude-haiku-4-5-20251001"), "Haiku", "Haiku 4.5"),
+    (
+      "opus[1m]",
+      json!("claude-opus-5-6[1m]"),
+      "Opus (1M context)",
+      "Opus 5.6 (1M context)",
+    ),
+    ("claude-opus-5-5", json!("claude-opus-5-5"), "Opus 5.5", "Opus 5.5"),
+    ("opusplan", json!("claude-opus-5-6"), "Opus Plan Mode", "Opus Plan Mode"),
+    ("default", json!("claude-sonnet-5-6"), "Default", "Default (Sonnet 5.6)"),
+    (
+      "default",
+      json!("us.anthropic.claude-opus-5-6-v1:0"),
+      "Default (recommended)",
+      "Default (recommended)",
+    ),
+    ("opus", json!("claude-3-opus-20240229"), "Opus", "Opus"),
+    ("opus", json!("claude-opus-latest"), "Opus", "Opus"),
+    ("opus", json!("claude-opus-20251001"), "Opus", "Opus"),
+    ("opus", json!("claude-opus-5-6-1"), "Opus", "Opus"),
+    ("opus", json!("claude-"), "Opus", "Opus"),
+    ("opus", json!("claude-\u{f6}pus-5"), "Opus", "Opus"),
+    ("opus", json!(""), "Opus", "Opus"),
+    ("opus", json!(null), "Opus", "Opus"),
+  ] {
+    let listed = json!([{"value": value, "resolvedModel": resolved, "displayName": said}]);
+    let models = agent(&replay(&list(listed), 0)).models().await.unwrap();
+    assert_eq!(
+      (models[0].id.as_str(), models[0].name.as_str()),
+      (value, expected),
+      "{resolved}"
+    );
+  }
 }
 
 fn signing_in(address: &str, then: &str) -> TempDir {
@@ -2433,8 +2482,13 @@ async fn live_claude_code_knows_its_account_and_its_models() {
 
   let models = agent.models().await.unwrap();
   assert_eq!(models[0].id, "default");
-  // The names that we fall back on have no "(recommended)".
-  assert_eq!(models[0].name, "Default (recommended)");
+  // The names that we fall back on have no version.
+  let version = |name: &str| name.chars().filter(char::is_ascii_digit).count();
+  assert!(
+    models[0].name.starts_with("Default (") && version(&models[0].name) > 0,
+    "{models:?}"
+  );
+  assert!(models[1..].iter().all(|model| version(&model.name) > 0), "{models:?}");
   assert!(models.iter().any(|model| model.efforts.contains(&"low".into())));
 }
 

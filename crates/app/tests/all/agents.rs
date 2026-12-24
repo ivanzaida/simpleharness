@@ -883,7 +883,7 @@ fn agents_show_that_what_claude_code_takes_by_itself_is_used_up() {
     screen.click(&format!("model-{account}"));
     screen.settle();
     let line = says(&mut screen, "model-default");
-    assert!(line.contains(&format!("(recommended) {detail}")), "{line}");
+    assert!(line.contains(&format!("Default (Opus 5.6) {detail}")), "{line}");
     screen.key("Escape");
     screen.settle();
   }
