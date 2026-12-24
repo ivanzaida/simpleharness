@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-const FOR_NOBODY: [&str; 25] = [
+const FOR_NOBODY: [&str; 24] = [
   "assert!",
   "assert_eq!",
   "assert_ne!",
@@ -14,7 +14,6 @@ const FOR_NOBODY: [&str; 25] = [
   "info!",
   "key",
   "matches!",
-  "on_page",
   "panic!",
   "part",
   "rsplit_once",
@@ -29,7 +28,16 @@ const FOR_NOBODY: [&str; 25] = [
 ];
 
 /// One word in small letters is most often a name in the code. Here it is a text.
-const SHOWN_BY: [&str; 6] = ["format!", "item", "main", "plain", "tip", "Text::new"];
+const SHOWN_BY: [&str; 8] = [
+  "count",
+  "format!",
+  "item",
+  "main",
+  "plain",
+  "tip",
+  "Text::new",
+  "words::count",
+];
 const SHOWN_ONCE_IT_IS: [&str; 3] = ["into", "to_owned", "to_string"];
 
 const READ_ALOUD: [&str; 5] = [
@@ -105,6 +113,12 @@ struct Call<'s> {
   first: Option<&'s str>,
 }
 
+impl Call<'_> {
+  fn last_name(&self) -> &str {
+    self.name.rsplit("::").next().unwrap_or_default()
+  }
+}
+
 fn called(opens: char, before: &[(usize, Token)]) -> String {
   let mut before = before.iter().rev().map(|(_, token)| *token);
   match (before.next(), before.next(), before.next(), before.next()) {
@@ -128,10 +142,11 @@ fn is_for_a_person(text: &str, around: &[Call], tokens: &[(usize, Token)], at: u
   let says_nothing = |call: &Call| {
     let describes = call.name == "describe";
     let says = call.argument == 1 && call.first.is_some_and(|name| READ_ALOUD.contains(&name));
-    let name = call.name.rsplit("::").next().unwrap_or_default();
-    describes && !says || FOR_NOBODY.contains(&name)
+    describes && !says || FOR_NOBODY.contains(&call.last_name())
   };
-  if around.iter().any(says_nothing) || is_compared(tokens, at) {
+  // Its other argument is a closure, and what is said in there is said to a person.
+  let is_name_of_a_key = around.last().is_some_and(|call| call.last_name() == "on_page");
+  if around.iter().any(says_nothing) || is_name_of_a_key || is_compared_or_matched(tokens, at) {
     return false;
   }
   match look(text) {
@@ -163,6 +178,11 @@ fn look(text: &str) -> Look {
   if text.contains(char::is_whitespace) {
     return Look::Text;
   }
+  // "Address:" is what stands before a field, "address:" a sign in the code.
+  let text = match first.is_uppercase() {
+    true => text.trim_end_matches(':'),
+    false => text.as_str(),
+  };
   let is_of_a_name = |char: char| "/\\_:=<>#@".contains(char);
   let has_a_point_inside = text.rsplit_once('.').is_some_and(|(_, end)| end.starts_with(is_letter));
   if text.contains(is_of_a_name) || has_a_point_inside {
@@ -182,7 +202,6 @@ fn without_places_and_escapes(text: &str) -> String {
     match char {
       '{' => rest = after(rest, '}'),
       '\\' if rest.starts_with("u{") => rest = after(rest, '}'),
-      // A line that goes on in the next one, or a sign such as `\n`.
       '\\' if rest.starts_with(['\r', '\n']) => rest = rest.trim_start(),
       '\\' => {
         let sign = rest.chars().next().unwrap_or_default();
@@ -199,8 +218,7 @@ fn after(text: &str, end: char) -> &str {
   text.split_once(end).map_or("", |(_, after)| after)
 }
 
-/// Beside `==`, or in the pattern of a `match`.
-fn is_compared(tokens: &[(usize, Token)], at: usize) -> bool {
+fn is_compared_or_matched(tokens: &[(usize, Token)], at: usize) -> bool {
   let sign = |at: usize| match tokens.get(at) {
     Some((_, Token::Sign(sign))) => *sign,
     _ => ' ',

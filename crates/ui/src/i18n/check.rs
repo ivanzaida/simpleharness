@@ -7,27 +7,24 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use self::lists::{BEGUN_BEFORE, FOR_NOBODY, STILL_WITH_TEXTS};
+use self::lists::{LOOK_LIKE_TEXTS, OF_TASKS_NOT_YET_MERGED, STILL_WITH_TEXTS};
 use self::source::{Found, Key};
 use super::{COUNT, ENGLISH, Part, Texts, form, parts, places};
 
 pub type Files = BTreeMap<String, String>;
 
-/// As it lies in its folder, or as a test makes it up. The files with texts go by their names without `.json`, the others by
-/// their paths from `crates` on.
 #[derive(Default)]
 pub struct Crate {
   pub name: String,
-  pub texts: BTreeMap<String, Files>,
+  pub texts_by_language: BTreeMap<String, Files>,
   pub english_of_others: Files,
-  pub code: Files,
-  pub code_of_others: Files,
+  pub code_by_path: Files,
+  pub code_of_others_by_path: Files,
 }
 
 impl Crate {
-  /// `texts` is what is built into the program.
   #[track_caller]
-  pub fn read(name: &str, texts: &Texts) -> Self {
+  pub fn read(name: &str, built_in: &Texts) -> Self {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
       .parent()
       .expect("it lies in a folder");
@@ -35,13 +32,13 @@ impl Crate {
     let of_language = |language: String| (language.clone(), jsons(folder, name, &language));
     let read = Self {
       name: name.to_owned(),
-      texts: languages.map(of_language).collect(),
+      texts_by_language: languages.map(of_language).collect(),
       english_of_others: match name {
         "ui" => Files::new(),
         _ => jsons(folder, "ui", ENGLISH),
       },
-      code: code(folder, name),
-      code_of_others: match name {
+      code_by_path: code(folder, name),
+      code_of_others_by_path: match name {
         "ui" => ["app", "handbook"]
           .into_iter()
           .flat_map(|name| code(folder, name))
@@ -49,8 +46,11 @@ impl Crate {
         _ => Files::new(),
       },
     };
-    let built_in: BTreeSet<&str> = texts.files.iter().map(|(file, _)| *file).collect();
-    let there: BTreeSet<&str> = read.texts[texts.language].keys().map(String::as_str).collect();
+    let there: BTreeSet<&str> = read.texts_by_language[built_in.language]
+      .keys()
+      .map(String::as_str)
+      .collect();
+    let built_in: BTreeSet<&str> = built_in.json_by_file.iter().map(|(file, _)| *file).collect();
     assert_eq!(
       built_in, there,
       "what is built into the program is not what lies in `i18n`"
@@ -58,10 +58,9 @@ impl Crate {
     read
   }
 
-  /// With its file and line, as far as it is in the code.
   pub fn faults(&self) -> Vec<String> {
     let nothing = Files::new();
-    let english = self.texts.get(ENGLISH).unwrap_or(&nothing);
+    let english = self.texts_by_language.get(ENGLISH).unwrap_or(&nothing);
     let (own, borrowed) = (known(english), known(&self.english_of_others));
     let files: BTreeSet<&str> = english
       .keys()
@@ -70,7 +69,7 @@ impl Crate {
       .collect();
     let mut faults = Vec::new();
     let mut used = BTreeSet::new();
-    for (file, source) in &self.code {
+    for (file, source) in &self.code_by_path {
       let found = Found::in_source(source, &files);
       for key in &found.keys {
         let fault = key.fault(own.get(key.key).or_else(|| borrowed.get(key.key)));
@@ -79,19 +78,21 @@ impl Crate {
       used.extend(found.keys.iter().map(|key| key.key));
       faults.extend(in_the_code(file, &found.texts));
     }
-    for source in self.code_of_others.values() {
+    for source in self.code_of_others_by_path.values() {
       used.extend(Found::in_source(source, &files).keys.iter().map(|key| key.key));
     }
-    let unused = own.keys().filter(|key| !used.contains(key.as_str()));
+    // A word that several need is there before the first of them, or each would add it by itself.
+    let can_wait = |key: &str| key.starts_with("common.");
+    let unused = own.keys().filter(|key| !used.contains(key.as_str()) && !can_wait(key));
     faults.extend(unused.map(|key| format!("nobody uses the text `{key}`")));
     let twice = own.keys().filter(|key| borrowed.contains_key(*key));
     faults.extend(twice.map(|key| format!("`ui` has a text `{key}` as well")));
-    for (language, texts) in &self.texts {
+    for (language, texts) in &self.texts_by_language {
       faults.extend(in_language(language, &known(texts), &own));
     }
     let gone = STILL_WITH_TEXTS
       .iter()
-      .filter(|file| file.starts_with(&format!("{}/", self.name)) && !self.code.contains_key(**file));
+      .filter(|file| file.starts_with(&format!("{}/", self.name)) && !self.code_by_path.contains_key(**file));
     faults.extend(gone.map(|file| no_longer(file)));
     faults
   }
@@ -202,7 +203,7 @@ fn no_longer(file: &str) -> String {
 }
 
 fn in_the_code(file: &str, texts: &[(usize, &str)]) -> Vec<String> {
-  let for_nobody = FOR_NOBODY.iter().filter(|(other, _)| *other == file);
+  let for_nobody = LOOK_LIKE_TEXTS.iter().filter(|(other, _)| *other == file);
   let for_nobody: Vec<&str> = for_nobody.flat_map(|(_, texts)| *texts).copied().collect();
   let mut texts = texts.iter().filter(|(_, text)| !for_nobody.contains(text)).peekable();
   if STILL_WITH_TEXTS.contains(&file) {
@@ -211,7 +212,8 @@ fn in_the_code(file: &str, texts: &[(usize, &str)]) -> Vec<String> {
       None => vec![no_longer(file)],
     };
   }
-  if BEGUN_BEFORE.iter().any(|begun| is_in(file, begun)) {
+  let mut begun = OF_TASKS_NOT_YET_MERGED.iter().flat_map(|(_, files)| *files);
+  if begun.any(|begun| is_or_is_in(file, begun)) {
     return Vec::new();
   }
   texts
@@ -219,9 +221,9 @@ fn in_the_code(file: &str, texts: &[(usize, &str)]) -> Vec<String> {
     .collect()
 }
 
-fn is_in(file: &str, other: &str) -> bool {
-  let inside = file.strip_prefix(other.trim_end_matches(".rs"));
-  file == other || inside.is_some_and(|inside| inside.starts_with('/'))
+fn is_or_is_in(file: &str, listed: &str) -> bool {
+  let rest = file.strip_prefix(listed);
+  rest.is_some_and(|rest| ["", ".rs"].contains(&rest) || rest.starts_with('/'))
 }
 
 fn in_language(language: &str, texts: &BTreeMap<String, Text>, english: &BTreeMap<String, Text>) -> Vec<String> {
@@ -249,7 +251,7 @@ fn in_language(language: &str, texts: &BTreeMap<String, Text>, english: &BTreeMa
       }
       _ => fails("has forms for a number in one language alone".to_owned()),
     }
-    let expected = in_english.all().next().map(|text| in_english.places(text));
+    let expected = in_english.all().next().map(|text| in_english.places_but_count(text));
     for text in text.all() {
       let parts = parts(text);
       if parts
@@ -258,7 +260,7 @@ fn in_language(language: &str, texts: &BTreeMap<String, Text>, english: &BTreeMa
       {
         fails(format!("has a brace that belongs to no place: {text}"));
       }
-      let there = in_english.places(text);
+      let there = in_english.places_but_count(text);
       if expected.as_ref().is_some_and(|expected| *expected != there) {
         fails(format!("has other places than the English one: {text}"));
       }
@@ -276,8 +278,8 @@ impl Text {
     whole.into_iter().chain(forms.into_iter().flatten()).map(String::as_str)
   }
 
-  /// Without that of the number, for a form can say it in a word.
-  fn places(&self, text: &str) -> BTreeSet<String> {
+  /// A form can say its number in a word.
+  fn places_but_count(&self, text: &str) -> BTreeSet<String> {
     let has_forms = matches!(self, Self::Forms(_));
     places(&parts(text))
       .filter(|name| !has_forms || *name != COUNT)

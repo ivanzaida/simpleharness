@@ -454,7 +454,7 @@ impl Component for Go {
     let Goes { message, field } = ctx.props::<Goes>().clone();
     let (name, label, press) = match message.state {
       State::Ready | State::CannotSend => ("send", "message_box.send", Press::Send),
-      State::AgentWorks => ("stop", "message_box.stop", Press::Stop),
+      State::AgentWorks => ("stop", "common.stop", Press::Stop),
       State::OnItsWay => ("take-back", "message_box.take_back", Press::TakeBack),
     };
     let can = match message.state {
