@@ -82,7 +82,7 @@ const UKRAINIAN: Texts = Texts {
         "moved_from": "Раніше {{path}}"
       }"#,
     ),
-    ("output", r#"{ "not_kept": "Попередні {{size}} не збережено" }"#),
+    ("output", r#"{ "not_shown": "Попередні {{size}} не показано" }"#),
     ("reply", r#"{ "code": "Код", "picture": "Зображення" }"#),
     (
       "words",
@@ -296,7 +296,7 @@ fn i18n_says_anew_what_was_worked_out_before() {
       before,
       is_there: true,
       is_over: true,
-      is_gone: false,
+      ..Printed::default()
     })
   };
   let (short, long) = (printed("ferry", 2000), printed(&"x".repeat(4003), 0));
@@ -340,7 +340,7 @@ fn i18n_says_anew_what_was_worked_out_before() {
     "+1,204",
     "Moved from old.csv",
     "Line ends changed from Unix to Windows",
-    "2 KB before this are not kept",
+    "2 KB before this are not shown",
     "x … 3 more characters",
     "Picture",
     "Code",
@@ -349,7 +349,7 @@ fn i18n_says_anew_what_was_worked_out_before() {
     "+1\u{a0}204",
     "Раніше old.csv",
     "Кінці рядків: Windows, а були Unix",
-    "Попередні 2 КБ не збережено",
+    "Попередні 2 КБ не показано",
     "x … ще 3 символи",
     "Зображення",
     "Код",

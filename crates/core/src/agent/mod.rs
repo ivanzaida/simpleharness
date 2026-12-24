@@ -71,6 +71,24 @@ pub struct Turn {
   pub model: Option<String>,
   pub effort: Option<String>,
   pub session: Option<String>,
+  /// `None` if no picture of an earlier message is among `images`.
+  pub in_words: Option<InWords>,
+}
+
+/// The prompt that only mentions the pictures of earlier messages, and those of the message itself.
+#[derive(Clone)]
+pub struct InWords {
+  pub prompt: String,
+  pub images: Vec<Image>,
+}
+
+impl Turn {
+  /// For a model that sees none. It does not have to fail for pictures that were meant for another one.
+  pub fn tell_earlier_pictures_in_words(&mut self) {
+    if let Some(InWords { prompt, images }) = self.in_words.take() {
+      (self.prompt, self.images) = (prompt, images);
+    }
+  }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

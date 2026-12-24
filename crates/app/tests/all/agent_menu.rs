@@ -189,6 +189,7 @@ fn model(id: &str, name: &str, efforts: &[&str]) -> Model {
     id: id.to_owned(),
     name: name.to_owned(),
     efforts: efforts.iter().map(|effort| (*effort).to_owned()).collect(),
+    sees_pictures: None,
     context_window: None,
     limited_as: None,
   }

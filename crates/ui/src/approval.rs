@@ -22,6 +22,7 @@ use simpleharness_link::visible::written_out;
 
 use crate::clock::Clock;
 use crate::controls::{focus, main, plain};
+use crate::explained::Explained;
 use crate::i18n::Words;
 use crate::keys::{Listening, on_page};
 use crate::menu::{self, Handle, Line, Menu, item, note};
@@ -84,6 +85,7 @@ pub enum Listed {
 pub struct Want {
   pub verb: String,
   pub about: About,
+  pub explained: Option<Explained>,
   pub beside: Vec<String>,
   pub lines: Option<Lines>,
   pub left_out_bytes: Option<u64>,
@@ -496,6 +498,22 @@ impl Asking {
       .align_items(Alignment::Start)
       .child(texts.in_front(of, about))
       .with_children(beside.map(|beside: Element| texts.in_front(Type::Label, beside)));
+    let about = match &want.explained {
+      Some(explained) => {
+        let id = approval.part(&format!("command-{at}"));
+        let about = about
+          .id(&*id)
+          .ref_element(self.stop(texts.ctx))
+          .rounded(Radius::Sm)
+          .focus_visible(|style| style.outline(focus()))
+          .tab_index(0)
+          .describe("a11y_role", "group")
+          .describe("a11y_name", &*written_out(&explained.command));
+        // It is there whole without that part, and the focus would be lost in it when the row goes.
+        explained.mount(texts.ctx, &id, |whole| whole.focusable(false), about)
+      }
+      None => about.into(),
+    };
     Row::new()
       .wrap()
       .width(ALL)

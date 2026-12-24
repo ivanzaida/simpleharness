@@ -38,6 +38,7 @@ async fn follow(desk: Desk, chat: ChatId, task: u32, to: Signal<Printed>) {
         to.update(|printed| {
           if missed > 0 {
             printed.before = piece.from;
+            printed.not_kept += missed;
             printed.pieces.clear();
           }
           if !piece.text.is_empty() {

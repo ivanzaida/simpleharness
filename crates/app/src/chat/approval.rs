@@ -91,12 +91,14 @@ impl Component for ApprovalRow {
     let shown = has_pane.then(|| self.desk.side.shown().get()).flatten();
     let shown = shown.filter(|shown| shown.question == asked.number);
     let (project, words) = (chat.project.get(), Words::of(ctx));
+    let tasks = chat.tasks.get_untracked();
+    let said = words::Said::of(asks, &asked.who, &tasks);
     let row = approval::Approval {
       id: "approval".into(),
       number: asked.number,
       agent: asked.who.agent.clone(),
       asked_by: words.asked_by(&asked.who).map(|asked_by| asked_by.to_string()),
-      wants: words::wants(&words, asks, project.as_deref(), shown.as_ref()).into(),
+      wants: words::wants(&words, asks, &said, project.as_deref(), shown.as_ref()).into(),
       offers: words::offers(&words, asks).into(),
       can_be_allowed: !has_pane || shown.is_some_and(|shown| !shown.cut),
       can_be_answered: !self.desk.known.is_away(),

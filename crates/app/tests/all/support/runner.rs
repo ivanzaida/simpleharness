@@ -781,11 +781,17 @@ impl Runner for Door {
       self.0.move_on();
       let mut reach = self.0.reach.subscribe();
       let how = reach.wait_for(|reach| *reach != Reach::Waits).await;
-      if let Ok(Reach::Fails(why)) = how.as_deref() {
-        return Err(RunnerError::NotStarted {
-          name: self.name().to_owned(),
-          why: Told::said(why),
-        });
+      let name = self.name().to_owned();
+      match how.as_deref() {
+        Ok(Reach::Fails(why)) => {
+          let why = Told::said(why);
+          return Err(RunnerError::NotStarted { name, why });
+        }
+        Ok(Reach::Older(version)) => {
+          let version = version.clone();
+          return Err(RunnerError::OtherVersion { name, version });
+        }
+        _ => {}
       }
       drop(how);
       let (window, runner) = tokio::io::duplex(1 << 16);

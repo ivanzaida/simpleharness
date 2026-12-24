@@ -85,7 +85,8 @@ without the other.
   one can be made so that its reader crashes or fills the memory, and that must not happen to the runner.
 - **One runner** for each person and data folder, however many windows there are. The pipe is open to that person's account only.
 - **Other versions:** the two say their version first. An older runner that has nothing to do is replaced when a window connects to
-  it. One that still works is left to finish, and the window says so.
+  it. One that still works is left to finish. The window says so meanwhile, looks again every few seconds, and goes on by itself as
+  soon as that one is done.
 
 A runner is abstract for the window: a name and a way to exchange bytes. On this PC that is the pipe. A runner on another computer
 would be the same program there, started by `ssh`, whose input and output carry the same messages. For that to work later:

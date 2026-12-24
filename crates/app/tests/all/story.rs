@@ -14,6 +14,7 @@ use simpleharness_link::question::{Choice, ChoiceOption, Picked, Who};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step, ToolAnswer, ToolCall, Usage};
+use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::{self, Texts, Words};
 use simpleharness_ui::plan::PlanState;
 use simpleharness_ui::sent::Sent;
@@ -79,7 +80,7 @@ fn step_says(step: &Shown) -> String {
   let (did, about) = step.did.says(words());
   let about = about.into_iter().map(|word| match word {
     Word::Plain(text) => text,
-    Word::Code(text) => format!("`{text}`"),
+    Word::Code(text) | Word::Command(Explained { command: text, .. }) => format!("`{text}`"),
     Word::Link(name) => format!("[{name}]"),
   });
   let changed = step.lines.map(|lines| format!("+{} -{}", lines.added, lines.removed));
@@ -1113,6 +1114,52 @@ fn story_a_command_of_a_helper_has_its_task() {
   assert_eq!(step_of(last(&shown)).opens, Opens::Nothing);
   let its = step_of(shown.helpers[0].lines.last().unwrap());
   assert_eq!(its.opens, Opens::Output { task: 8, answer: None });
+}
+
+#[test]
+fn story_keeps_what_an_agent_says_of_its_command_with_the_command() {
+  let explains = |step: &Shown| {
+    step.did.says(words()).1.into_iter().find_map(|word| match word {
+      Word::Command(explained) => Some((explained.command, explained.agent, explained.says)),
+      _ => None,
+    })
+  };
+  let of = |command: &str, agent: &str, says: &str| Some((command.to_owned(), agent.to_owned(), says.to_owned()));
+  let mut chat = begun();
+  chat.calls("a", "run_command", json!({"command": "ls", "description": "Lists it"}));
+  assert_eq!(explains(&last_step(&chat)), of("ls", "Codex", "Lists it"));
+  let lines = "cd src\n\n  ls\u{202e}";
+  chat.calls(
+    "a2",
+    "run_command",
+    json!({"command": lines, "description": "Lists it"}),
+  );
+  assert_eq!(explains(&last_step(&chat)), of(lines, "Codex", "Lists it"));
+  for description in [json!(null), json!(" \n"), json!(7)] {
+    let without = json!({"command": "ls", "description": description});
+    chat.calls("b", "run_command", without);
+    assert_eq!(explains(&last_step(&chat)), None, "{description}");
+  }
+  let background = json!({"command": "npm start", "description": "Starts it", "run_in_background": true});
+  chat.uses("c", "run_command", background, "It runs in the background, as task 3.");
+  chat.runs(Task {
+    background: true,
+    ..command(&chat, 3, "c", "npm start")
+  });
+  assert_eq!(explains(&last_step(&chat)), of("npm start", "Codex", "Starts it"));
+  chat.calls("d", "task_output", json!({"task": 3}));
+  let read = last_step(&chat);
+  assert_eq!(step_says(&read), "running: Reading the output of `npm start`");
+  assert_eq!(explains(&read), of("npm start", "Codex", "Starts it"));
+
+  let hands_on = json!({"agent": "DeepSeek", "name": "docs", "task": "Do it"});
+  chat.calls("e", "delegate", hands_on);
+  hands(&mut chat, 1, "e", "docs");
+  let its = json!({"command": "its", "description": "Its own"});
+  chat.as_helper(1, |chat| chat.calls("f", "run_command", its));
+  let shown = told(&chat);
+  let its = step_of(shown.helpers[0].lines.last().unwrap());
+  assert_eq!(explains(its), of("its", "DeepSeek", "Its own"));
 }
 
 fn plan(steps: &[(&str, &str)]) -> Value {

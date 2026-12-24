@@ -218,6 +218,45 @@ fn known_is_gone_if_the_runner_cannot_be_started_and_tries_once_more_when_told()
 }
 
 #[test]
+fn known_waits_for_an_older_runner_and_goes_on_by_itself() {
+  let stage = Stage::drawn();
+  stage.reach(Reach::Older("0.3.0".to_owned()));
+  let desk = stage.desk_of(hidden_window());
+  stage.until("it is gone", || matches!(connection(&desk), Connection::Gone { .. }));
+  let gone = connection(&desk);
+  let writes = {
+    let signal = desk.known.connection().clone();
+    Writes::of(move || signal.with(|_| ()))
+  };
+  for _ in 0..3 {
+    stage.wait(SECOND * 3);
+    stage.settle();
+  }
+  assert_eq!((connection(&desk), writes.take()), (gone.clone(), 0));
+
+  stage.reach(Reach::Waits);
+  stage.wait(SECOND * 3);
+  stage.settle();
+  stage.wait(SECOND * 5);
+  stage.settle();
+  assert_eq!((connection(&desk), writes.take()), (gone.clone(), 0));
+  desk.known.try_again();
+  stage.until("a press shows", || connection(&desk) == Connection::Starting);
+  stage.settle();
+  stage.wait(SECOND);
+  stage.until("a second is over", || connection(&desk) == Connection::Again);
+  stage.reach(Reach::Older("0.3.0".to_owned()));
+  stage.until("it still works", || connection(&desk) == gone);
+
+  stage.settle();
+  stage.reach(Reach::Works);
+  stage.settle();
+  assert_eq!(connection(&desk), gone);
+  stage.wait(SECOND * 3);
+  is_there(&stage, &desk);
+}
+
+#[test]
 fn known_does_not_start_a_runner_over_and_over() {
   let stage = Stage::drawn();
   let desk = stage.desk();

@@ -10,7 +10,7 @@ use simpleharness_link::told::Told;
 use tokio::time::sleep;
 use url::Url;
 
-use super::{Agent, AgentError, Model, Ran, Standing, Steps, Turn};
+use super::{Agent, AgentError, InWords, Model, Ran, Standing, Steps, Turn};
 use crate::event::{Step, Usage, since_1970};
 use crate::halves;
 use crate::here::past_proxy;
@@ -139,7 +139,10 @@ impl ChatApi {
     };
 
     for request in 1..=MOST_REQUESTS {
-      self.converse(&client, &body, sees, &mut session, steps).await?;
+      let in_words = turn.in_words.as_ref();
+      self
+        .converse(&client, &body, sees, in_words, &mut session, steps)
+        .await?;
       if let Some(usage) = &session.coming.usage {
         let used = used.get_or_insert_default();
         used.input = used.input.saturating_add(usage.input);
@@ -169,6 +172,7 @@ impl ChatApi {
     client: &Client,
     body: &(impl Fn(&[Message]) -> Value + Sync),
     sees: bool,
+    in_words: Option<&InWords>,
     session: &mut Session,
     steps: &Steps,
   ) -> Result<(), AgentError> {
@@ -182,7 +186,7 @@ impl ChatApi {
     // API takes the rest, the messages were to blame.
     let mut tried = vec![session.messages.clone()];
     for what in LeaveOut::STEPS {
-      let less = what.of(&tried[0], sees);
+      let less = what.of(&tried[0], sees, in_words);
       if tried.contains(&less) {
         continue;
       }
@@ -567,7 +571,7 @@ impl Agent for ChatApi {
   fn models(&self) -> BoxFuture<'_, Result<Vec<Model>, AgentError>> {
     Box::pin(async {
       let list = self.look_up(&models::models_url(&self.base_url)).await?;
-      Ok(list.map_or(Vec::new(), |list| self.maker.models(&list)))
+      Ok(list.map_or(Vec::new(), |list| self.maker.models(&list, self.sees)))
     })
   }
 }
@@ -670,6 +674,7 @@ mod tests {
         model: model.map(Into::into),
         effort: effort.map(Into::into),
         session: None,
+        in_words: None,
       };
       let mut events = start(Arc::new(self.api), turn, CancellationToken::new());
       let mut steps = Vec::new();

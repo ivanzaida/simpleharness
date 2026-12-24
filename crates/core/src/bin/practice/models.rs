@@ -36,7 +36,10 @@ pub fn of(agent: &AgentKind) -> Vec<Model> {
     .into(),
     AgentKind::Api { name, .. } if name == "DeepSeek" => vec![
       model(DEEPSEEK, DEEPSEEK, &[], 1 << 20),
-      model("deepseek-v4-pro", "deepseek-v4-pro", &["high", "max"], 1 << 20),
+      Model {
+        sees_pictures: Some(false),
+        ..model("deepseek-v4-pro", "deepseek-v4-pro", &["high", "max"], 1 << 20)
+      },
     ],
     AgentKind::Api { name, .. } if name == "OpenRouter" => many(),
     AgentKind::Api { .. } => Vec::new(),
@@ -96,5 +99,6 @@ fn model(id: &str, name: &str, efforts: &[&str], window: u64) -> Model {
     efforts: efforts.iter().map(|&effort| effort.into()).collect(),
     context_window: Some(window),
     limited_as: None,
+    sees_pictures: None,
   }
 }

@@ -3,8 +3,11 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value};
 use simpleharness_link::approval::{Approval, FileChange, Need, Offer as Offered, Part, Special};
+use simpleharness_link::question::Who;
+use simpleharness_link::task::Task;
 use simpleharness_link::visible::{name_read_back, name_written_out};
 use simpleharness_ui::approval::{About, Listed, Offer, Want};
+use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::{Part as Piece, Words};
 use simpleharness_ui::words::split_path;
 
@@ -15,7 +18,44 @@ pub fn can_be_compared(approval: &Approval) -> bool {
   approval.changes.iter().any(|change| bytes_left_out(change).is_none())
 }
 
-pub fn wants(words: &Words, approval: &Approval, project: Option<&str>, shown: Option<&Proposal>) -> Vec<Want> {
+#[derive(Default)]
+pub struct Said<'a> {
+  by: Option<(&'a Who, &'a str)>,
+}
+
+impl<'a> Said<'a> {
+  pub fn of(approval: &'a Approval, who: &'a Who, tasks: &'a [Arc<Task>]) -> Self {
+    let given = |name: &str| approval.call.arguments.get(name);
+    let by = match given("task") {
+      Some(number) => {
+        let task = tasks.iter().find(|task| Some(u64::from(task.id)) == number.as_u64());
+        task.and_then(|task| Some((&task.who, task.description.as_deref()?)))
+      }
+      None => given("description").and_then(Value::as_str).map(|says| (who, says)),
+    };
+    Self {
+      by: by.filter(|(_, says)| !says.trim().is_empty()),
+    }
+  }
+
+  fn explains(&self, words: &Words, command: &str) -> Option<Explained> {
+    let (who, says) = self.by?;
+    let agent = words.asked_by(who).unwrap_or_else(|| who.agent.as_str().into());
+    Some(Explained {
+      command: command.to_owned(),
+      agent: agent.to_string(),
+      says: says.to_owned(),
+    })
+  }
+}
+
+pub fn wants(
+  words: &Words,
+  approval: &Approval,
+  said: &Said<'_>,
+  project: Option<&str>,
+  shown: Option<&Proposal>,
+) -> Vec<Want> {
   let files = Files::of(approval);
   let mut wants = Vec::new();
   for need in &approval.needs {
@@ -47,9 +87,15 @@ pub fn wants(words: &Words, approval: &Approval, project: Option<&str>, shown: O
         let want = code(words, key, command)
           .beside((shell != USUAL_SHELL).then(|| words.t_args("approvals.with_shell", [("shell", shell)])))
           .beside(is_elsewhere.then(|| words.t_args("approvals.in_folder", [("folder", folder)])));
-        wants.push(want);
+        wants.push(Want {
+          explained: said.explains(words, command),
+          ..want
+        });
       }
-      Need::Input { command, text, close } => wants.push(typed(words, command, text, *close)),
+      Need::Input { command, text, close } => wants.push(Want {
+        explained: said.explains(words, command),
+        ..typed(words, command, text, *close)
+      }),
       Need::Search { query } => wants.push(code(words, "approvals.search_web", query)),
       Need::Page { url } => wants.push(code(words, "approvals.read", url.as_str())),
       Need::ServerTool {
@@ -128,6 +174,7 @@ fn want<const OTHERS: usize>(words: &Words, key: &str, about: About, others: [(&
   Want {
     verb: verb.trim().to_owned(),
     about,
+    explained: None,
     beside: (!beside.is_empty()).then(|| beside.to_owned()).into_iter().collect(),
     lines: None,
     left_out_bytes: None,

@@ -225,6 +225,7 @@ impl Helpers {
       model,
       effort,
       session,
+      in_words: None,
     };
     let mut said = Said::default();
     let work = self.hear(number, agent::start(agent, turn, stop), &mut said);

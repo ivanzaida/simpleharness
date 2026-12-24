@@ -7,6 +7,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{Question, Reply, What};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::question::{Choice, Who};
+use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::turn::{Ended, ToolCall};
 use simpleharness_ui::i18n::{self, Texts};
 
@@ -799,6 +800,77 @@ fn approvals_name_the_helper_that_asks() {
   withdrawn(&mut screen, of_a_helper);
   asked(&mut screen, command("cargo test"));
   assert_eq!(screen.text("approval-body"), "Run cargo test");
+}
+
+#[test]
+fn approvals_say_what_the_agent_says_of_its_command() {
+  let stage = stage();
+  stage.chat(CSV, |chat| {
+    chat.runs(Task {
+      id: 7,
+      who: helper("DeepSeek", "Codex", 1),
+      call: "far".to_owned(),
+      command: "npm init".to_owned(),
+      shell: "PowerShell".to_owned(),
+      folder: FERRY_TIMES.to_owned(),
+      description: Some("Makes a package".to_owned()),
+      background: true,
+      begun: chat.at,
+      state: TaskState::Running,
+    });
+  });
+  let mut screen = opened(&stage);
+  let with = |arguments: Value, approval: Approval| Approval {
+    call: ToolCall {
+      arguments,
+      ..approval.call
+    },
+    ..approval
+  };
+  let typed = || {
+    let need = Need::Input {
+      command: "npm init".to_owned(),
+      text: Part::Whole("yes\n".to_owned()),
+      close: false,
+    };
+    asks("send_to_task", [need])
+  };
+  let says = |description: Value| json!({ "command": "cargo test", "description": description });
+  let long: String = (1..=40).map(|number| format!("echo {number}\n")).collect();
+  for (approval, said) in [
+    (
+      with(says(json!("Runs the tests")), command("cargo test")),
+      Some("Claude Code: Runs the tests"),
+    ),
+    (
+      with(says(json!("Counts them all")), command(&long)),
+      Some("Claude Code: Counts them all"),
+    ),
+    (with(says(json!(" ")), command("cargo test")), None),
+    (with(says(json!(["Runs"])), command("cargo test")), None),
+    (
+      with(json!({"task": 7, "text": "yes\n"}), typed()),
+      Some("DeepSeek, for Codex: Makes a package"),
+    ),
+    (
+      with(json!({"task": 8, "text": "yes\n", "description": "Nothing"}), typed()),
+      None,
+    ),
+  ] {
+    let asked = asked_by(&mut screen, who("Claude Code"), approval);
+    assert_eq!(screen.is_there("approval-command-0"), said.is_some(), "{said:?}");
+    if let Some(said) = said {
+      assert!(!screen.shows(said));
+      let place = screen.bounds("approval-command-0");
+      screen.hover_at(place.x + 10.0, place.y + 10.0);
+      screen.wait(HALF_A_SECOND);
+      screen.wait(HALF_A_SECOND);
+      assert!(screen.shows(said), "{said}");
+      screen.picture(&format!("approval-explained-{asked}"));
+    }
+    screen.leave();
+    withdrawn(&mut screen, asked);
+  }
 }
 
 #[test]

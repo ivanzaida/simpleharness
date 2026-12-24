@@ -30,7 +30,7 @@ pub(super) enum Item {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Says {
-  NotKept { bytes: u64 },
+  Before { bytes: u64, not_kept: u64 },
   Gone,
   RestGone,
   Nothing,
@@ -40,7 +40,11 @@ pub(super) enum Says {
 impl Says {
   pub(super) fn text(self, words: &Words) -> Arc<str> {
     match self {
-      Self::NotKept { bytes } => words.t_args("output.not_kept", [("size", words.size(bytes))]),
+      Self::Before { bytes, not_kept: 0 } => words.t_args("output.not_shown", [("size", words.size(bytes))]),
+      Self::Before { bytes, not_kept } => words.t_args(
+        "output.not_kept",
+        [("size", words.size(bytes)), ("lost", words.size(not_kept))],
+      ),
       Self::Gone => words.t("output.gone"),
       Self::RestGone => words.t("output.rest_gone"),
       Self::Nothing => words.t("output.nothing"),
@@ -61,7 +65,7 @@ impl Item {
     let known_by = match self {
       Self::Page(page) => return page.number.to_string(),
       Self::Top => "top",
-      Self::Says(Says::NotKept { .. }) => "before",
+      Self::Says(Says::Before { .. }) => "before",
       Self::Says(_) => "after",
       Self::Bottom => "bottom",
     };
@@ -209,7 +213,10 @@ impl Reader {
     self.line.put_into(&mut last);
     let last = (last.lines > 0).then(|| Arc::new(last));
     let begins = self.pages.first().map_or(self.page.begins, |page| page.begins);
-    let before = (begins > 0).then_some(Says::NotKept { bytes: begins });
+    let before = (begins > 0).then_some(Says::Before {
+      bytes: begins,
+      not_kept: printed.not_kept,
+    });
     let nothing = self.pages.is_empty() && last.is_none();
     let says = match (printed.is_there, printed.is_gone, printed.is_over) {
       (false, ..) => None,
@@ -602,11 +609,13 @@ mod tests {
     let mut reader = Reader::default();
     let mut all = printed(&["first\n", "second\n"]);
     assert!(says(&reader.read(&all)).is_empty());
-    // The runner has kept only what comes later.
     all.before = 5_000_000;
     all.pieces = vec!["third\n".into()];
     let items = reader.read(&all);
-    assert_eq!(says(&items), ["5 MB before this are not kept"]);
+    assert_eq!(says(&items), ["5 MB before this are not shown"]);
+    all.not_kept = 3_000_000;
+    let expected = "5 MB before this are not shown, and 3 MB of them are not kept";
+    assert_eq!(says(&reader.read(&all)), [expected]);
     assert_eq!(runs(&items), [("third".to_owned(), Shade::Text)]);
 
     let mut reader = Reader::default();
@@ -616,7 +625,7 @@ mod tests {
     all.before = page.len() as u64;
     all.pieces.remove(0);
     let items = reader.read(&all);
-    assert_eq!(says(&items), ["352 bytes before this are not kept"]);
+    assert_eq!(says(&items), ["352 bytes before this are not shown"]);
     assert_eq!(runs(&items).len(), 2);
   }
 
