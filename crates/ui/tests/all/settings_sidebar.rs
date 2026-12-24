@@ -194,7 +194,7 @@ fn settings_sidebar_cuts_long_names() {
   for id in names.map(|name| format!(r"side-E:\code\{name}")) {
     let id = id.as_str();
     let row = screen.bounds(id);
-    assert_eq!((row.x, row.width, row.height), (8.0, WIDTH - 8.0, 32.0), "{id}");
+    assert_eq!((row.x, row.width, row.height), (8.0, WIDTH - 16.0, 32.0), "{id}");
     let before = screen.texts().len();
     screen.hover(id);
     screen.wait(REST);

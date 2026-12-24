@@ -166,7 +166,6 @@ impl Component for Middle {
     };
     let page = Row::new()
       .size(ALL, ALL)
-      .spacing(GAP)
       .padding_left(if has_sidebar { 0.0 } else { GAP })
       .padding_right(beside)
       .padding_bottom(GAP)

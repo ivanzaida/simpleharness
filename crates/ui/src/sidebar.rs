@@ -19,8 +19,10 @@ use crate::rows::{Entry, Mark, sidebar_link};
 use crate::theme::{Shade, Space, Type, height};
 use crate::title_bar::opens_at;
 
-pub const WIDTH: f32 = 260.0;
+/// With the gap before the page, for the scroll bar stands in it.
+pub const WIDTH: f32 = ROWS + 2.0 * Space::Sm.px();
 
+pub(crate) const ROWS: f32 = 252.0;
 const ALL: Dimension = Dimension::Pct(100.0);
 const HEADING_BUTTON: f32 = 22.0;
 /// The words of the filter's menu stand below its symbol, which is 12 from the edge of the menu and 4 from that of the button.
@@ -129,7 +131,7 @@ impl Component for Drawn {
       .disabled(!has_projects);
     let settings =
       link("settings", "sidebar.settings", "settings", Pressed::Settings).disabled(shown.shows == Shows::NothingKnown);
-    let mut below = Column::new().width(ALL);
+    let mut below = Column::new().width(ROWS);
     below = match shown.shows {
       Shows::NothingKnown => below,
       Shows::NoProjects => below.child(says(&words.t("sidebar.no_projects"))),
@@ -205,7 +207,7 @@ pub(crate) fn column(id: &str) -> Column {
     .width(WIDTH)
     .height(ALL)
     .padding_top(Space::Xs)
-    .padding_start(Space::Sm)
+    .padding_horizontal(Space::Sm)
 }
 
 pub(crate) fn heading(says: &str) -> Row {
@@ -226,19 +228,20 @@ pub(crate) fn way_back(link: Entry) -> Column {
 }
 
 pub(crate) fn scrolls(ctx: &Ctx, area: ScrollArea) -> Column {
-  // The buttons of a row leave free only what is seen of the bar.
-  let bar = ctx.theme().scrollbar().clone();
+  // A press within four pixels of the bar is the bar's, and beside the rows no button is as near.
   let bar = ScrollBarStyle {
-    width: bar.width - 2.0 * bar.thumb_inset,
-    thumb_inset: 0.0,
     edge_inset: Some(0.0),
-    ..bar
+    ..ctx.theme().scrollbar().clone()
   };
-  Column::new().width(ALL).flex(1.0).min_height(0.0).child(
-    area
-      .height(Length::Fill)
-      .style(ScrollAreaPart::Root, |style| style.scrollbar(bar)),
-  )
+  Column::new()
+    .width(ROWS + Space::Sm.px())
+    .flex(1.0)
+    .min_height(0.0)
+    .child(
+      area
+        .height(Length::Fill)
+        .style(ScrollAreaPart::Root, |style| style.scrollbar(bar)),
+    )
 }
 
 fn says(nothing: &str) -> Row {

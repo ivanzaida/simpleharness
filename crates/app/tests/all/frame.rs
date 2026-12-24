@@ -17,7 +17,7 @@ use simpleharness_link::settings::{Project, Theme};
 use simpleharness_ui::controls::quiet;
 
 use crate::support::conversation::Conversation;
-use crate::support::scene::{self, CSV, FERRY_TIMES, HEIC, PARSER, ROUTES};
+use crate::support::scene::{self, CSV, FERRY_TIMES, HEIC, PARSER, ROUTES, SEARCH};
 use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::{Reach, Stage};
 
@@ -394,7 +394,7 @@ fn frame_gives_the_chat_its_room_and_gives_back_the_rest() {
     screen.resize(width, 760);
     screen.settle();
     assert_eq!(at(&mut screen, "page"), Some(page), "{width}");
-    let whole = sidebar.then_some((0.0, 260.0));
+    let whole = sidebar.then_some((0.0, 268.0));
     assert_eq!(at(&mut screen, "place-of-sidebar"), whole, "{width}");
     let whole = details.then_some((page.1 - 300.0, page.1));
     assert_eq!(at(&mut screen, "place-of-details"), whole, "{width}");
@@ -435,7 +435,7 @@ fn frame_lays_a_pane_over_the_lines_and_nothing_else() {
   screen.click_at(lines.x + 20.0, lines.y + 20.0, MouseButton::Left, 1);
   screen.settle();
   assert!(!side.is_open(&CHANGES) && !screen.is_there("place-of-panes"));
-  assert_eq!(at(&mut screen, "place-of-sidebar"), Some((0.0, 260.0)));
+  assert_eq!(at(&mut screen, "place-of-sidebar"), Some((0.0, 268.0)));
   assert_eq!(now(&screen), Place::Chat(CSV), "nothing in the sidebar was pressed");
 
   opens(&mut screen);
@@ -614,7 +614,7 @@ fn frame_lays_over_the_page_what_has_no_place_beside_it() {
   assert_eq!(screen.label("title-bar-sidebar"), "Hide sidebar");
   screen.picture("frame-sidebar-over");
   let sidebar = screen.bounds("sidebar-over");
-  assert_eq!((sidebar.x, sidebar.y, sidebar.width), (0.0, 44.0, 260.0));
+  assert_eq!((sidebar.x, sidebar.y, sidebar.width), (0.0, 44.0, 268.0));
   screen.click("title-bar-details");
   screen.settle();
   assert!(!screen.is_there("sidebar-over"), "one at a time");
@@ -626,6 +626,33 @@ fn frame_lays_over_the_page_what_has_no_place_beside_it() {
   screen.resize(SIZE.0, SIZE.1);
   screen.settle();
   assert!(!screen.is_there("details-over") && screen.is_there("place-of-details"));
+}
+
+#[test]
+fn frame_has_the_bar_of_the_sidebar_between_the_rows_and_the_page() {
+  let last = format!("chat-{SEARCH}");
+  for (width, sidebar) in [(SIZE.0, "place-of-sidebar"), (800, "sidebar-over")] {
+    let stage = Stage::drawn();
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    screen.resize(width, 360);
+    screen.settle();
+    if !screen.is_there(sidebar) {
+      screen.click("title-bar-sidebar");
+      screen.settle();
+    }
+    let (sidebar, settings) = (screen.bounds(sidebar), screen.bounds("sidebar-settings"));
+    let ends = settings.x + settings.width;
+    assert_eq!(sidebar.x + sidebar.width, ends + 8.0, "{width}");
+    let quads = screen.painted();
+    let bar = quads.iter().find(|quad| (quad.x, quad.width) == (ends + 2.0, 4.0));
+    let (x, y) = bar.map(|bar| (bar.x + 2.0, bar.y + 10.0)).expect("the bar is there");
+    screen.picture(&format!("frame-sidebar-scrolls-{width}"));
+    assert!(!screen.in_view(&last));
+    screen.drag((x, y), (x, 340.0));
+    screen.settle();
+    assert!(screen.in_view(&last), "{width}");
+  }
 }
 
 #[test]

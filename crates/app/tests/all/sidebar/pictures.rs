@@ -44,7 +44,7 @@ fn sidebar_looks_as_drawn_beside_chats_and_without_them() {
 
   let stage = Stage::drawn();
   stage.reach(Reach::Fails("There is no such file.".to_owned()));
-  let mut screen = Screen::of(&stage, (260, 900), |ctx| ctx.mount::<Sidebar>(()));
+  let mut screen = Screen::of(&stage, (268, 900), |ctx| ctx.mount::<Sidebar>(()));
   screen.settle();
   screen.picture("sidebar-runner-not-started");
 }
