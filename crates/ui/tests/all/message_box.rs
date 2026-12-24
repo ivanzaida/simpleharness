@@ -18,6 +18,7 @@ use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::theme::{Shade, Space};
 
 use crate::controls::Paper;
+use crate::drawn::symbols;
 use crate::parts::alone;
 use crate::support::Screen;
 
@@ -35,6 +36,7 @@ struct Draft {
   pictures: Signal<Vec<Attached>>,
   sees_none: Signal<bool>,
   state: Signal<State>,
+  is_editing: Signal<bool>,
   focus: Signal<u64>,
   agent: (String, String),
   pressed: Arc<Mutex<Vec<Press>>>,
@@ -47,6 +49,7 @@ impl Draft {
       pictures: Signal::new(Vec::new()),
       sees_none: Signal::new(false),
       state: Signal::new(State::Ready),
+      is_editing: Signal::new(false),
       focus: Signal::new(0),
       agent: ("Codex".to_owned(), "GPT-6.3-Astra Medium".to_owned()),
       pressed: Arc::default(),
@@ -106,6 +109,7 @@ impl Draft {
       id: "message".into(),
       text,
       hint: "Ask for a follow-up".to_owned(),
+      is_editing: self.is_editing.get(),
       pictures: self.pictures.get().into(),
       sees_no_pictures: self.sees_none.get(),
       state: self.state.get(),
@@ -166,6 +170,78 @@ fn message_box_is_as_large_as_drawn() {
   let (tenth, last) = (screen.bounds("picture-9"), screen.bounds("picture-10"));
   assert_eq!((tenth.x, tenth.y), (12.0 + 9.0 * 64.0, 12.0));
   assert_eq!((last.x, last.y), (12.0, 12.0 + 64.0));
+}
+
+#[test]
+fn message_box_that_edits_a_message_says_so_as_drawn() {
+  let _alone = alone();
+  for (pictures, height) in [(0, 105.0), (1, 173.0)] {
+    let draft = Draft::new("Run all tests.", pictures);
+    let mut screen = draft.shown((760, 700));
+    let before = screen.bounds("message").height;
+    draft.is_editing.set(true);
+    screen.settle();
+    about(before + 28.0, height, "a box that has a line more");
+    about(screen.bounds("message").height, height, "the box");
+    let pencil = symbols(&mut screen, "message-editing");
+    assert_eq!(
+      (pencil[0].left, pencil[0].size, pencil[0].color),
+      (12.0, 14.0, Shade::Soft.value(Theme::Dark))
+    );
+    let cross = screen.bounds("message-stop-editing");
+    about(cross.center().0, 760.0 - 12.0 - 7.0, "the cross");
+    about(cross.center().1, 12.0 + 8.0, "the cross from above");
+    let below = match pictures {
+      0 => screen.bounds("message-text").y + 2.0,
+      _ => screen.bounds("picture-0").y,
+    };
+    about(below, 12.0 + 16.0 + 12.0, "what stands below the line");
+  }
+  let draft = Draft::new("Run all tests.", 0);
+  draft.is_editing.set(true);
+  let mut screen = draft.shown((320, 700));
+  assert!(screen.sticks_out_of("message").is_empty());
+  assert!(screen.bounds("message").height > 120.0, "the line wraps");
+}
+
+#[test]
+fn message_box_ends_editing_with_esc_and_the_cross() {
+  let draft = Draft::new("Run all tests.", 0);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  screen.key("Escape");
+  assert_eq!(draft.taken(), [], "there is nothing to end");
+  draft.is_editing.set(true);
+  screen.settle();
+  screen.click("message-text");
+  screen.key("Escape");
+  assert_eq!(draft.taken(), [Press::StopsEditing]);
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  screen.click("agent");
+  screen.hold("Escape", 5);
+  assert_eq!(
+    draft.taken(),
+    [Press::StopsEditing],
+    "from anywhere in the box, and once"
+  );
+  assert_eq!(screen.label("message-stop-editing"), "Stop editing");
+  screen.click("message-stop-editing");
+  assert_eq!(draft.taken(), [Press::StopsEditing]);
+
+  screen.click("message-text");
+  screen.compose(ImeEvent::Preedit {
+    text: "にほん".to_owned(),
+    cursor: Some((9, 9)),
+  });
+  screen.key("Escape");
+  assert_eq!(draft.taken(), [], "it ends the word");
+  screen.compose(ImeEvent::Commit("日本".to_owned()));
+
+  draft.state.set(State::OnItsWay);
+  screen.settle();
+  screen.key("Escape");
+  screen.click("message-stop-editing");
+  assert_eq!(draft.taken(), [], "it is on its way");
 }
 
 #[test]

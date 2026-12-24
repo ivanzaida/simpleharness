@@ -498,6 +498,7 @@ fn message_box_says_what_it_left_out_when_the_message_did_not_wait_to_hear_it() 
   let read = Read {
     pictures: Vec::new(),
     others: vec!["notes.png".to_owned()],
+    ..Read::default()
   };
   let reads = reads_slowly(&screen, 1, read);
   screen.write("Look here");
@@ -562,7 +563,7 @@ fn message_box_opens_a_picture_and_takes_one_away() {
 }
 
 #[track_caller]
-fn edge(screen: &mut Screen<'_>, id: &str) -> Color {
+pub fn edge(screen: &mut Screen<'_>, id: &str) -> Color {
   let place = screen.bounds(id);
   let quads = screen.painted();
   let is_there = |quad: &&Quad| (quad.x, quad.y, quad.width) == (place.x, place.y, place.width);
@@ -662,7 +663,7 @@ fn message_box_waits_with_the_message_for_what_is_still_being_read() {
   has(&shown(&screen), LOST, [page.clone()]);
   let read = Read {
     pictures: vec![printed.clone()],
-    others: Vec::new(),
+    ..Read::default()
   };
   let reads = reads_slowly(&screen, 1, read);
   screen.paste(ClipboardContent::image(pixels()));
@@ -716,8 +717,8 @@ fn message_box_gives_back_a_message_in_which_nothing_is_left() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage, CSV);
   let read = Read {
-    pictures: Vec::new(),
     others: vec!["map.png".to_owned()],
+    ..Read::default()
   };
   let reads = reads_slowly(&screen, 1, read);
   screen.settle();
@@ -740,7 +741,7 @@ fn message_box_sends_to_the_project_in_which_enter_was_pressed() {
   screen.write("Read the winter timetable");
   let read = Read {
     pictures: vec![scene::attached()],
-    others: Vec::new(),
+    ..Read::default()
   };
   let reads = reads_slowly(&screen, 1, read);
   screen.settle();
@@ -785,7 +786,7 @@ fn message_box_leads_back_to_the_chat_whose_message_waited() {
   let stage = Stage::drawn();
   let read = Read {
     pictures: vec![scene::attached()],
-    others: Vec::new(),
+    ..Read::default()
   };
   let (mut screen, reads) =
     opens_another_page_while_it_waits(&stage, read, |screen| screen.click(&format!("chat-{CSV}")));
@@ -806,8 +807,8 @@ fn message_box_leaves_the_page_its_project_when_the_message_that_waited_is_not_s
   for is_taken_back in [true, false] {
     let stage = Stage::drawn();
     let read = Read {
-      pictures: Vec::new(),
       others: vec!["map.png".to_owned()],
+      ..Read::default()
     };
     let (mut screen, reads) = opens_another_page_while_it_waits(&stage, read, |screen| {
       screen.click(&format!("project-{PHOTO_SORTER}-new-chat"));
@@ -841,7 +842,7 @@ fn message_box_keeps_a_picture_that_is_read_while_ten_other_chats_are_opened() {
   let mut screen = opened(&stage, CSV);
   let read = Read {
     pictures: vec![scene::attached()],
-    others: Vec::new(),
+    ..Read::default()
   };
   let reads = reads_slowly(&screen, 1, read);
   for number in 0..11 {
