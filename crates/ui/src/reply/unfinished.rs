@@ -3,7 +3,7 @@ use std::ops::Range;
 
 use pulldown_cmark::{Event, Tag, TagEnd};
 
-use super::written::{line_of, read};
+use super::written::{is_block, line_of, read};
 
 const LONGEST_NAME: usize = 200;
 
@@ -156,14 +156,6 @@ fn without_last_marks(source: &str) -> &str {
     0 => text,
     _ => &text[..text.len() - 1],
   }
-}
-
-fn is_block(tag: &Tag<'_>) -> bool {
-  let is_in_a_line = matches!(
-    tag,
-    Tag::Emphasis | Tag::Strong | Tag::Strikethrough | Tag::Link { .. } | Tag::Image { .. }
-  );
-  !is_in_a_line
 }
 
 fn is_mark(text: &str) -> bool {

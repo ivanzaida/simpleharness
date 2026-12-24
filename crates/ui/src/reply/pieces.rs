@@ -3,6 +3,7 @@ use std::ops::Range;
 
 use pulldown_cmark::Event;
 
+use super::meant::meant;
 use super::unfinished::certain_by_now;
 use super::written::{AddressesByName, Written, line_of, read, written};
 
@@ -18,6 +19,7 @@ pub struct Pieces<S> {
 
 struct Piece<S> {
   source: Range<usize>,
+  meant: String,
   defined: AddressesByName,
   written: Written,
   shown: Option<S>,
@@ -52,13 +54,14 @@ impl<S> Pieces<S> {
     let mut defined = self.defined();
     let last = self.cut.last().map(|piece| &piece.written);
     let mut codes_before = last.map_or(0, |last| last.codes_before + last.codes.len());
-    let mut add = |source: Range<usize>, shown: &str| {
-      let own = AddressesByName::of(shown);
+    let mut add = |source: Range<usize>, meant: &str| {
+      let own = AddressesByName::of(meant);
       defined.add(&own);
-      let written = written(shown, &defined, codes_before, unnamed_picture);
+      let written = written(&text[source.clone()], meant, &defined, codes_before, unnamed_picture);
       codes_before += written.codes.len();
       Piece {
         source,
+        meant: meant.to_owned(),
         defined: own,
         shown: shows(&written).then(|| show(&written)),
         written,
@@ -67,13 +70,20 @@ impl<S> Pieces<S> {
     // What a line is, only its end tells.
     let sure = if grows { line_of(&text, text.len()) } else { text.len() };
     let begun = from;
-    for at in starts_of_outer_blocks(&text[begun..]).into_iter().map(|at| begun + at) {
-      if at - from >= LEAST && at < sure {
-        self.cut.push(add(from..at, &text[from..at]));
-        from = at;
+    let meant = meant(&text[begun..], grows);
+    let mut from_here = 0;
+    if text.len() - from > LEAST {
+      let lines = meant.begins_here_and_in_source();
+      for here in starts_of_outer_blocks(&meant.text) {
+        let line = lines.partition_point(|(begins, _)| *begins < here);
+        let at = begun + lines[line].1;
+        if at - from >= LEAST && at < sure {
+          self.cut.push(add(from..at, &meant.text[from_here..here]));
+          (from, from_here) = (at, here);
+        }
       }
     }
-    let rest = &text[from..];
+    let rest = &meant.text[from_here..];
     let rest = if grows {
       certain_by_now(rest)
     } else {
@@ -102,7 +112,8 @@ impl<S> Pieces<S> {
     for piece in &mut self.cut {
       if piece.written.names_without_address.iter().any(|name| defined.has(name)) {
         let source = &self.text[piece.source.clone()];
-        piece.written = written(source, &defined, piece.written.codes_before, unnamed_picture);
+        let codes_before = piece.written.codes_before;
+        piece.written = written(source, &piece.meant, &defined, codes_before, unnamed_picture);
         piece.shown = shows(&piece.written).then(|| show(&piece.written));
       }
     }
