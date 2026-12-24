@@ -1,9 +1,11 @@
 use serde::Deserialize;
 use serde_json::json;
+use simpleharness_link::agent::{AccountUsage, Amount, Credits, ExtraUsage, Money, Quota, Said, Unsaid, UsedLimit};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{Listed, Message, Now, What};
-use simpleharness_link::messages::{Ask, Reply, Until, With};
-use simpleharness_link::turn::{Image, Step, ToolAnswer};
+use simpleharness_link::messages::{Ask, News, Reply, Until, With};
+use simpleharness_link::told::Told;
+use simpleharness_link::turn::{Failure, FailureKind, Image, Step, ToolAnswer};
 
 #[test]
 fn message_with_an_image_is_text_and_arrives_whole() {
@@ -125,4 +127,85 @@ fn message_of_going_back_is_not_taken_for_something_else_by_an_older_version() {
     title: "Look".into(),
   };
   assert!(read(serde_json::to_value(from).unwrap()).is_err());
+}
+
+#[test]
+fn message_of_usage_arrives_whole_and_counts_money_without_a_fraction() {
+  let ask = Ask::Usage {
+    account: "work".into(),
+    again: true,
+  };
+  let sent = serde_json::to_value(&ask).unwrap();
+  assert_eq!(sent, json!({"usage": {"account": "work", "again": true}}));
+  assert!(matches!(serde_json::from_value(sent).unwrap(), Ask::Usage { account, again: true } if account == "work"));
+
+  let quota = Quota {
+    limits: vec![
+      UsedLimit {
+        length_in_minutes: Some(300),
+        model: None,
+        percent: 46,
+        resets: Some(1_798_130_400_000),
+      },
+      UsedLimit {
+        length_in_minutes: None,
+        model: Some("Fable".into()),
+        percent: 100,
+        resets: None,
+      },
+    ],
+    extra: Some(ExtraUsage {
+      currency: "USD".into(),
+      spent: Amount(3_200_000),
+      of: None,
+    }),
+    money: vec![Money {
+      currency: "CNY".into(),
+      left: Amount(-4_200),
+      paid_in: Some(Amount(0)),
+      given: None,
+    }],
+    credits: Some(Credits::Left(Amount(587_041_235))),
+  };
+  let failure = Failure {
+    kind: FailureKind::SignedOut,
+    told: Told::said("Claude Code is signed out."),
+  };
+  let all = vec![
+    AccountUsage {
+      account: "work".into(),
+      said: Some(Said { at: 5, quota }),
+      is_asked: true,
+      unsaid: Some(Unsaid::Failed(failure)),
+    },
+    AccountUsage {
+      account: "ollama".into(),
+      unsaid: Some(Unsaid::Never),
+      ..AccountUsage::default()
+    },
+  ];
+  let sent = serde_json::to_value(News::Usage(all.clone())).unwrap();
+  let said = &sent["usage"][0]["said"]["quota"];
+  assert_eq!(said["money"][0]["left"], json!(-4200));
+  assert_eq!(said["credits"], json!({"left": 587_041_235}));
+  assert_eq!(sent["usage"][1]["unsaid"], "never");
+  assert_eq!(serde_json::from_value::<News>(sent).unwrap(), News::Usage(all));
+}
+
+#[test]
+fn message_of_usage_takes_what_is_missing_for_not_known() {
+  let said = json!({"usage": [{"account": "work", "said": {"at": 5, "quota": {
+    "limits": [{"percent": 7}], "extra": {"currency": "USD", "spent": 0}, "money": [{"currency": "USD", "left": 1}],
+  }}}, {"account": "ollama"}]});
+  let News::Usage(all) = serde_json::from_value(said).unwrap() else {
+    panic!("it is something else")
+  };
+  let Said { quota, .. } = all[0].said.clone().unwrap();
+  assert_eq!(
+    (quota.limits[0].length_in_minutes, quota.limits[0].resets),
+    (None, None)
+  );
+  assert_eq!(quota.extra.unwrap().of, None);
+  assert_eq!((quota.money[0].paid_in, quota.credits), (None, None));
+  assert_eq!((&all[1].said, all[1].is_asked, &all[1].unsaid), (&None, false, &None));
 }

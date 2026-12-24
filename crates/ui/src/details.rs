@@ -1,6 +1,8 @@
 mod context;
 mod environment;
+mod heading;
 mod servers;
+mod usage;
 mod work;
 
 use std::sync::Arc;
@@ -16,6 +18,7 @@ use lurq::node::padding::Padding;
 pub use self::context::{Context, Held};
 pub use self::environment::Environment;
 pub use self::servers::{Server, ServerState, Servers};
+pub use self::usage::Usage;
 pub use self::work::{Changes, Helpers, Tasks};
 use crate::controls::{Beside, scroll};
 use crate::theme::Space;
@@ -31,6 +34,7 @@ pub enum Press {
   Instructions,
   AddInstructions,
   Changes,
+  Usage,
   Helpers,
   Helper(u32),
   Tasks,
