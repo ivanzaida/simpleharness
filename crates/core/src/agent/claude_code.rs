@@ -27,6 +27,7 @@ use crate::tools::{Image, ToolAnswer, ToolCall};
 use coming::{Coming, Streamed};
 
 mod coming;
+mod found;
 mod models;
 mod names;
 mod sign_in;
