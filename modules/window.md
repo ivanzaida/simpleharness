@@ -261,8 +261,9 @@ that a wave is not taken for the whole module.
   `focus_within` first, such as Esc in a card. Whoever acts on a key stops it and prevents what it does by itself, and does nothing with one that is held (`desk.keys.is_held()`), except where it moves
   or writes.
 - **Long and strange content**: a chat's name of 200 letters, a path of 250, a command of 4,000, a project without chats, a hundred of whatever is a list, right-to-left letters.
-- **What the runner refuses** is read where the person acted: in the dialog, in the row, else in `chat.refused`. The sentence of a `Refusal` is shown as it is. Every other sentence of the runner, such
-  as why a turn broke off or a server failed, goes through `words::sentence` first. While something is asked for, its button is busy and cannot be pressed again. `Errand` does both.
+- **What the runner refuses** is read where the person acted: in the dialog, in the row, else in `chat.refused`. What the runner tells is a `Told` (task 50), of which `told.sentence` is shown until
+  task 52 says it in the language of the window. That of a `Refusal` is shown as it is, every other, such as why a turn broke off or a server failed, goes through `words::sentence` first. While
+  something is asked for, its button is busy and cannot be pressed again. `Errand` does both.
 - **Without a runner** what needs it is dimmed and cannot be pressed. That is while `known.is_away()` holds: in the first second (`Starting`) nothing changes on the screen, so `is_there()` does not
   decide it. The sidebar and the details are dimmed as a whole by `frame.rs` (task 10), the settings by `settings.rs` (23). Nothing in them is dimmed for this reason once more, or it would be nearly
   gone.
