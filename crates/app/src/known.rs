@@ -424,6 +424,11 @@ impl Known {
   pub fn ask_again(&self, account: &str) {
     accounts::ask_again(self, account);
   }
+
+  #[must_use]
+  pub fn keeps_models_new(&self, shown: impl Fn() -> Vec<String> + Send + Sync + 'static) -> Effect {
+    accounts::keeps_models_new(self, shown)
+  }
 }
 
 fn begins_with(account: &Account) -> With {
