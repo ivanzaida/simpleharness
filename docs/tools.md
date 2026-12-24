@@ -65,8 +65,9 @@ through `call_tool`. If nothing is left out, neither of the two is offered.
   there, for it did nothing.
   A call through `call_tool` is logged as one of the tool that is meant, with `through_call_tool` beside it.
   An edit is logged with the file's hash (SHA-256) before and after.
-- **One change at a time.** Two calls that can change files never work at the same moment, not even from two agents. Reading goes
-  on beside them, and so do commands in the background.
+- **One change at a time.** Two calls of one chat that can change files never work at the same moment, not even from an agent and
+  its helper. Reading goes on beside them, and so do commands in the background. Two chats in one project do not wait for each other,
+  but no agent changes a file that somebody has changed since it read it.
 - **Stop.** A call that has not begun when you press Stop never begins. An edit already under way is finished and logged,
   so a file is never left half written.
 - **A crash hides no change.** What a call has done to files when simpleharness itself crashes is in the chat after the next start,
