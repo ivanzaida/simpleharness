@@ -27,6 +27,8 @@ use stream::{Call, Lines, Reply, StreamError, complaint, in_messages, no_money, 
 mod message;
 mod models;
 mod session;
+#[expect(dead_code, reason = "nobody asks yet")]
+mod shortening;
 mod stream;
 
 pub(crate) use session::TABLES;
