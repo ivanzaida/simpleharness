@@ -11,6 +11,7 @@ use simpleharness::frame::Frame;
 use simpleharness::start::TEXTS;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n;
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::screen::{self, Backstage, zone};
 
 use super::computer::Computer;
@@ -159,6 +160,8 @@ impl Window {
       Hands::Mouse => {
         self.picks_in_it(&format!("agent-{agent}"));
         let line = self.last_with_text("model-", model);
+        // It can lie where the agent did.
+        self.wait(DOUBLE);
         self.click(&line);
       }
       // The focus stays in the field, and Enter takes the first line that is found.

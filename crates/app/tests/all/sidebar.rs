@@ -6,6 +6,7 @@ mod removing;
 use std::sync::Arc;
 use std::time::Duration;
 
+use lurq::app::events::MouseButton;
 use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::color::Color;
 use simpleharness::known::Seen;
@@ -16,6 +17,7 @@ use simpleharness_link::project::{Folder, FolderKind};
 use simpleharness_link::settings::{Project, Theme};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::rows::Mark;
 use simpleharness_ui::sidebar::WIDTH;
 use simpleharness_ui::theme::Shade;
@@ -264,6 +266,31 @@ fn sidebar_shows_ten_chats_of_a_project_and_the_older_ones_behind_a_link() {
     screen.settle();
   }
   assert_eq!(says(&screen, &more), "Show more · 113");
+}
+
+#[test]
+fn sidebar_opens_no_chat_with_a_double_click_on_show_more() {
+  let mut world = scene::world();
+  world.chats.extend(many(PHOTO_SORTER, 121));
+  let stage = Stage::with(world);
+  let mut screen = alone(&stage);
+  let begun = page(&screen);
+  let more = format!("{}-show-more", project(PHOTO_SORTER));
+  screen.hover(&more);
+  let line = screen.bounds(&more);
+  let (x, y) = (line.x + line.width / 2.0, line.y + line.height / 2.0);
+  let press = |screen: &mut Screen<'_>| {
+    screen.click_at(x, y, MouseButton::Left, 1);
+    screen.settle();
+  };
+  press(&mut screen);
+  screen.wait(DOUBLE / 2);
+  press(&mut screen);
+  assert_eq!(says(&screen, &more), "Show more · 13");
+  assert_eq!(page(&screen), begun);
+  screen.wait(DOUBLE);
+  press(&mut screen);
+  assert!(matches!(page(&screen), Place::Chat(_)), "a chat lies under the pointer");
 }
 
 #[test]
