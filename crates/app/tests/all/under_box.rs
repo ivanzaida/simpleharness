@@ -716,7 +716,6 @@ fn under_box_can_be_used_with_the_keys_alone() {
   to(&mut screen, "under-box-mode");
   screen.key("Space");
   screen.key("Down");
-  screen.key("Down");
   screen.key("Space");
   screen.settle();
   assert_eq!(says(&screen, "under-box-mode"), "Autopilot");

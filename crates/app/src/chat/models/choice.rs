@@ -3,17 +3,17 @@ use std::sync::Arc;
 use simpleharness_link::agent::Model;
 use simpleharness_link::messages::With;
 use simpleharness_link::settings::{Account, AgentKind, deepseek};
-use simpleharness_link::visible::written_out;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
 
 use crate::known::{AtLimit, Known, Said};
 
-pub fn in_one_line(name: &str) -> String {
-  written_out(name).replace(['\n', '\r', '\t'], " ")
+pub fn is_meant(query: &str, name: &str) -> bool {
+  let (query, name) = (query.to_lowercase(), name.to_lowercase());
+  query.split_whitespace().all(|word| name.contains(word))
 }
 
-fn listed(known: &Known, account: &str) -> Option<Arc<[Model]>> {
+pub fn listed(known: &Known, account: &str) -> Option<Arc<[Model]>> {
   match known.models(account).get() {
     Said::Is(models) => Some(models),
     Said::Asking | Said::Refused(_) => None,

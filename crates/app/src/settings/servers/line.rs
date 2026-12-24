@@ -1,9 +1,9 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::Memo;
+use lurq::core::{ElementRef, Memo};
 use lurq::node::Element;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::server::{ServerPlace, ServerState};
@@ -18,6 +18,7 @@ use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::{Known, SignInTo, SigningIn};
 use crate::place::Dialog;
+use crate::settings::lines::Lines;
 
 #[derive(Clone, PartialEq)]
 struct Stands {
@@ -30,11 +31,17 @@ struct Stands {
 #[derive(Clone, PartialEq)]
 enum Now {
   Off,
-  Connecting,
+  Connecting { after: Option<Failure> },
   Ready { tools: Arc<[String]>, left_out: Vec<Told> },
   SignedOut { why: Option<Told> },
   SignsIn,
-  Failed { why: Told, printed: Arc<str>, again: bool },
+  Failed { failure: Failure, again: bool },
+}
+
+#[derive(Clone, PartialEq)]
+struct Failure {
+  why: Told,
+  printed: Arc<str>,
 }
 
 impl Stands {
@@ -54,6 +61,13 @@ impl Stands {
       now: Now::of(server.on, status.map(|status| &status.state), signing_in),
     })
   }
+
+  fn keeps_why_it_failed(mut self, before: &Self) -> Self {
+    if let Now::Connecting { after } = &mut self.now {
+      *after = before.now.failure().cloned();
+    }
+    self
+  }
 }
 
 impl Now {
@@ -66,7 +80,7 @@ impl Now {
       return Self::Off;
     }
     match state {
-      None | Some(ServerState::Off | ServerState::Connecting) => Self::Connecting,
+      None | Some(ServerState::Off | ServerState::Connecting) => Self::Connecting { after: None },
       Some(ServerState::Ready { tools, left_out }) => Self::Ready {
         tools: tools.iter().map(|tool| tool.name.clone()).collect(),
         left_out: left_out.clone(),
@@ -75,17 +89,27 @@ impl Now {
         why: signing_in.and_then(|own| own.refused).map(|refusal| refusal.told),
       },
       Some(ServerState::Failed { why, output, again }) => Self::Failed {
-        why: why.clone(),
-        printed: output.as_str().into(),
+        failure: Failure {
+          why: why.clone(),
+          printed: output.as_str().into(),
+        },
         again: *again,
       },
+    }
+  }
+
+  fn failure(&self) -> Option<&Failure> {
+    match self {
+      Self::Failed { failure, .. } => Some(failure),
+      Self::Connecting { after } => after.as_ref(),
+      Self::Off | Self::Ready { .. } | Self::SignedOut { .. } | Self::SignsIn => None,
     }
   }
 
   fn said(&self, words: &Words) -> Option<Said> {
     match self {
       Self::Off => None,
-      Self::Connecting => Some(Said::waits(&*words.t("servers.connecting"))),
+      Self::Connecting { .. } => Some(Said::waits(&*words.t("servers.connecting"))),
       Self::Ready { tools, .. } => Some(Said::quiet(&*words.t_count("servers.tools", tools.len()))),
       Self::SignedOut { .. } => Some(Said::trouble(&*words.t("servers.not_signed_in"))),
       Self::SignsIn => Some(Said::waits(&*words.t("common.waiting_for_browser"))),
@@ -95,7 +119,7 @@ impl Now {
 
   fn helps(&self) -> Option<Press> {
     match self {
-      Self::Off | Self::Connecting | Self::Ready { .. } => None,
+      Self::Off | Self::Connecting { .. } | Self::Ready { .. } => None,
       Self::SignedOut { .. } => Some(Press::SignIn),
       Self::SignsIn => Some(Press::Cancel),
       Self::Failed { .. } => Some(Press::Reconnect),
@@ -105,7 +129,14 @@ impl Now {
   fn details(self, words: &Words) -> ServerDetails {
     let nothing = ServerDetails::default();
     match self {
-      Self::Off | Self::Connecting | Self::SignsIn => nothing,
+      Self::Off | Self::Connecting { after: None } | Self::SignsIn => nothing,
+      Self::Connecting {
+        after: Some(Failure { why, printed }),
+      } => ServerDetails {
+        trouble: Some(words.told(&why).to_string()),
+        printed,
+        ..nothing
+      },
       Self::Ready { tools, left_out } => ServerDetails {
         tools,
         left_out: (!left_out.is_empty()).then(|| {
@@ -118,7 +149,10 @@ impl Now {
         trouble: why.map(|told| words.told(&told).to_string()),
         ..nothing
       },
-      Self::Failed { why, printed, again } => {
+      Self::Failed {
+        failure: Failure { why, printed },
+        again,
+      } => {
         let why = words.told(&why);
         let why = match again {
           true => words.t_args("servers.tried_again", [("why", why)]),
@@ -191,6 +225,8 @@ pub struct ServerLine {
   id: Arc<str>,
   stands: Memo<Option<Stands>>,
   errands: Errands,
+  row: ElementRef,
+  removes: ElementRef,
   on_press: Arc<dyn Fn(Press) + Send + Sync>,
 }
 
@@ -202,13 +238,26 @@ impl Component for ServerLine {
     let errands = Errands::default();
     let stands = {
       let (known, server) = (desk.known.clone(), server.clone());
-      ctx.memo(move || Stands::of(&known, &server))
+      let last: Mutex<Option<Stands>> = Mutex::default();
+      ctx.memo(move || {
+        let mut last = last.lock().unwrap_or_else(PoisonError::into_inner);
+        let stands = Stands::of(&known, &server);
+        *last = match (stands, &*last) {
+          (Some(stands), Some(before)) => Some(stands.keeps_why_it_failed(before)),
+          (stands, _) => stands,
+        };
+        last.clone()
+      })
     };
+    let (row, removes) = (ElementRef::new(), ElementRef::new());
+    Lines::of(ctx).are_led_to(&server, [removes.clone(), row.clone()]);
     Self {
       // The runner takes no two names that differ in capitals alone.
       id: format!("server-{}", server.to_lowercase()).into(),
       stands,
       errands: errands.clone(),
+      row,
+      removes,
       on_press: Arc::new(move |press| errands.press(&desk, &server, press)),
     }
   }
@@ -241,6 +290,8 @@ impl Component for ServerLine {
       },
       busy: self.errands.busy(),
       refused: self.errands.refused().map(|told| words.told(&told).to_string()),
+      row: self.row.clone(),
+      removes: self.removes.clone(),
       on_press: self.on_press.clone(),
     };
     row.into()

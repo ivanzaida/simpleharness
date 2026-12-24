@@ -1,7 +1,12 @@
+use std::array;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use lurq::app::ctx::Ctx;
 use lurq::app::events::TextInputEvent;
-use lurq::core::Signal;
+use lurq::components::Column;
+use lurq::core::{ElementRef, Signal};
+use lurq::ui::Field;
 use simpleharness_link::messages::{Ask, Refusal};
 use simpleharness_link::settings::NewAccount;
 use simpleharness_link::told::Told;
@@ -20,7 +25,17 @@ use crate::place::Opened;
 pub enum Stand {
   Ready,
   Going,
-  Wrong(Wrong),
+  /// In the order in which the fields stand, for the focus goes to the first.
+  Wrong(Vec<Wrong>),
+}
+
+impl Stand {
+  pub fn wrong(&self) -> &[Wrong] {
+    match self {
+      Self::Wrong(wrong) => wrong,
+      Self::Ready | Self::Going => &[],
+    }
+  }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,7 +44,6 @@ pub enum At {
   Address,
   Key,
   Model,
-  Buttons,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -52,18 +66,20 @@ pub enum Wrong {
 }
 
 impl Wrong {
-  pub fn at(&self) -> At {
+  pub fn at(&self) -> Option<At> {
     match self {
-      Self::NameMissing | Self::AccountThere { .. } | Self::AgentThere { .. } | Self::NameRefused { .. } => At::Name,
-      Self::Address(_) | Self::NotReached { .. } => At::Address,
-      Self::KeyMissing | Self::KeyNeeded { .. } | Self::KeyRefused { .. } | Self::KeyRefusedAndOldOneGone { .. } => {
-        At::Key
+      Self::NameMissing | Self::AccountThere { .. } | Self::AgentThere { .. } | Self::NameRefused { .. } => {
+        Some(At::Name)
       }
-      Self::ModelMissing => At::Model,
+      Self::Address(_) | Self::NotReached { .. } => Some(At::Address),
+      Self::KeyMissing | Self::KeyNeeded { .. } | Self::KeyRefused { .. } | Self::KeyRefusedAndOldOneGone { .. } => {
+        Some(At::Key)
+      }
+      Self::ModelMissing => Some(At::Model),
       Self::KeySavedButNotTried { .. }
       | Self::KeyReplacedButNotTried { .. }
       | Self::NotSignedIn { .. }
-      | Self::Refused { .. } => At::Buttons,
+      | Self::Refused { .. } => None,
     }
   }
 
@@ -117,6 +133,10 @@ impl Wrong {
 /// It ends with its dialog, whether that is closed or goes with the window, and gives up what it has begun.
 pub struct Attempt {
   stand: Signal<Stand>,
+  /// The same can be wrong again, of which `stand` says nothing.
+  failed: Signal<usize>,
+  led: AtomicUsize,
+  places: [ElementRef; 4],
   going: Mutex<Option<AbortOnDropHandle<()>>>,
 }
 
@@ -124,6 +144,9 @@ impl Default for Attempt {
   fn default() -> Self {
     Self {
       stand: Signal::new(Stand::Ready),
+      failed: Signal::new(0),
+      led: AtomicUsize::new(0),
+      places: array::from_fn(|_| ElementRef::new()),
       going: Mutex::default(),
     }
   }
@@ -138,21 +161,50 @@ impl Attempt {
     self.stand.with_untracked(|stand| *stand == Stand::Going)
   }
 
-  pub fn is_wrong(&self, wrong: Wrong) {
-    set(&self.stand, Stand::Wrong(wrong));
+  pub fn is_wrong(&self, wrong: Vec<Wrong>) {
+    fails(&self.stand, &self.failed, wrong);
   }
 
   pub fn forget(&self) {
-    if self.stand.with_untracked(|stand| matches!(stand, Stand::Wrong(_))) {
-      self.stand.set(Stand::Ready);
+    self.forgets(|_| true);
+  }
+
+  fn forgets(&self, is_over: impl Fn(&Wrong) -> bool) {
+    let mut left = self.stand.with_untracked(|stand| stand.wrong().to_vec());
+    let before = left.len();
+    left.retain(|wrong| !is_over(wrong));
+    if left.len() < before {
+      self.stand.set(match left.is_empty() {
+        true => Stand::Ready,
+        false => Stand::Wrong(left),
+      });
     }
   }
 
   /// A field that is `read_only` would look other than drawn.
-  pub fn hears(&self, typed: &TextInputEvent) {
+  pub fn hears(&self, at: At, typed: &TextInputEvent) {
     match self.is_going() {
       true => typed.prevent_default(),
-      false => self.forget(),
+      false => self.forgets(|wrong| wrong.at() == Some(at) || wrong.was_asked_of_the_runner()),
+    }
+  }
+
+  pub fn placed(&self, at: At, field: Field) -> Column {
+    Column::new()
+      .key(format!("{at:?}"))
+      .ref_element(self.places[at as usize].clone())
+      .child(field)
+  }
+
+  pub fn leads(&self, ctx: &Ctx) {
+    let failed = self.failed.get();
+    if self.led.swap(failed, Ordering::Relaxed) == failed {
+      return;
+    }
+    if let Some(at) = self.stand.with_untracked(|stand| stand.wrong().first()?.at()) {
+      let place = &self.places[at as usize];
+      ctx.scroll_into_view(place);
+      ctx.focus(place);
     }
   }
 
@@ -167,7 +219,8 @@ impl Attempt {
       return;
     }
     self.stand.set(Stand::Going);
-    let (stand, dialogs, opened) = (self.stand.clone(), desk.dialogs.clone(), opened.clone());
+    let (stand, failed) = (self.stand.clone(), self.failed.clone());
+    let (dialogs, opened) = (desk.dialogs.clone(), opened.clone());
     let going = desk.runtime().spawn(async move {
       let is_closed = {
         let opened = opened.clone();
@@ -183,12 +236,17 @@ impl Attempt {
           done(it);
           dialogs.close(&opened);
         }
-        Err(wrong) => set(&stand, Stand::Wrong(wrong)),
+        Err(wrong) => fails(&stand, &failed, vec![wrong]),
       }
     });
     let mut own = self.going.lock().unwrap_or_else(PoisonError::into_inner);
     *own = Some(AbortOnDropHandle::new(going));
   }
+}
+
+fn fails(stand: &Signal<Stand>, failed: &Signal<usize>, wrong: Vec<Wrong>) {
+  set(stand, Stand::Wrong(wrong));
+  failed.update(|failed| *failed += 1);
 }
 
 pub async fn add_with_sign_in(known: Known, account: NewAccount) -> Result<Trying, Wrong> {

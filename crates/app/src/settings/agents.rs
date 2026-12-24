@@ -8,7 +8,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::Memo;
+use lurq::core::{Effect, Memo};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::settings::Change;
@@ -25,12 +25,14 @@ use crate::desk::Desk;
 use crate::known::{Agent, Known};
 use crate::place::Dialog;
 use crate::settings::choice::Choice;
+use crate::settings::lines::Lines;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
 pub struct AgentsPage {
   desk: Desk,
   broken: Broken,
+  lines: Lines,
 }
 
 impl Component for AgentsPage {
@@ -41,6 +43,7 @@ impl Component for AgentsPage {
     Answers::provide(ctx);
     Self {
       broken: Broken::found(ctx, &desk),
+      lines: Lines::provide(ctx),
       desk,
     }
   }
@@ -52,6 +55,7 @@ impl Component for AgentsPage {
       main(&words.t("common.add_account"))
         .icon("plus")
         .id("agents-add")
+        .ref_element(self.lines.adds().clone())
         .on_click(move |_| dialogs.open(Dialog::AddAccount { agent: None }))
     };
     Column::new()
@@ -73,15 +77,27 @@ impl Component for AgentsPage {
 
 struct Accounts {
   agents: Memo<Vec<Agent>>,
+  _leads_on: Effect,
 }
 
 impl Component for Accounts {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
-    let known = Desk::of(ctx).known.clone();
+    let desk = Desk::of(ctx);
+    let known = desk.known.clone();
+    let as_listed = move || {
+      let accounts = known.agents().into_iter().flat_map(|agent| agent.accounts);
+      accounts.map(|account| account.id).collect()
+    };
+    let leads_on = Lines::of(ctx).leads_on_after_removal(&desk, as_listed, |dialog| match dialog {
+      Dialog::RemoveAccount { account } => Some(account),
+      _ => None,
+    });
+    let known = desk.known.clone();
     Self {
       agents: ctx.memo(move || known.agents()),
+      _leads_on: leads_on,
     }
   }
 
