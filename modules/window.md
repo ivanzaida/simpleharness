@@ -8,7 +8,7 @@ is merged before the next wave begins; only waves 2 and 3 are one run.
 
 | Wave | Tasks | Begins when |
 |---|---|---|
-| 1 | 1 to 9, 33 to 51 and 53: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7, 36 to 50 and 53 all of 1 to 7, and 51 also 38 to 50 |
+| 1 | 1 to 9, 33 to 51, 53 and 54: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7, 36 to 50 and 53 all of 1 to 7, 51 also 38 to 50, and 54 also 50 |
 | 2 | 10 to 19 and 21: the chat with its sidebar, and the pane for changes | wave 1 is merged; the user said yes to the drawings on 2026-12-23, and they are in this branch |
 | 3 | 20, 22 to 28 and 52: details, the other panes, settings, closing, the words of the app | there is room beside wave 2, for it needs nothing of that but empty places that are there; 52 needs 13, 14, 17, 18, 19, 50 and 51 |
 | 4 | 29 to 31: the whole | wave 3 is merged |
@@ -355,6 +355,7 @@ how they are used in `examples/` and `tests/`.
 | 51 | 1 | The words of the components | words-ui | planned |
 | 52 | 3 | The words of the app | words-app | planned |
 | 53 | 1 | Small faults, once more | left-faults | planned |
+| 54 | 1 | Saved before the runner goes | saved-end | planned |
 
 ### 1. The connection to the runner
 
@@ -1606,6 +1607,23 @@ how they are used in `examples/` and `tests/`.
     call the first in a render. A test changes the theme while each of them is shown, and `clippy.toml` forbids the call with its reason, as it does with `Icon::new`.
   - A shadow is whole on the pages of the handbook: the columns of `show.rs` cut it off where a component stands at their edge.
 - **Not here.** Other faults: name them in your report.
+
+### 54. Saved before the runner goes
+
+- **Goal.** What a turn has said is on the disk before anything goes on that waits for its end, and three tests of the runner no longer fail now and then.
+- **Files.** `crates/core/src/conversation/shared.rs`, `conversation.rs`, `conversation/changes.rs`, `work/room.rs` and the tests beside them; `scripts/dev.py` and the test of the handbook that writes
+  its pages. At the same time task 53 changes `tools/commands/` and `agent/claude_code.rs`.
+- **Given.** `Shared::stop` returns at once when no turn goes on, also while the end of the last one is still being saved (`saved < ended`). `Room::open`, `Room::stop_all`, `Rooms::stop` and `work.rs`
+  rely on it, so a runner that closes in that moment goes before the last entries are saved. `room_that_is_dropped_ends_all_that_runs_in_it` fails about once in a hundred runs because of it.
+  `room_stops_everything_and_can_be_used_again` and `changes_that_were_compared_too_late_are_tried_again` have each failed once while other builds ran, and nobody knows why.
+- **Done when.**
+  - After `stop()` everything is saved that the turn has said, or the reason is known why it cannot be, also when the turn had ended a moment before. A test calls it right after the end was seen, many
+    times. Where there is nothing to wait for it returns at once, and it never waits for a chat that is gone.
+  - Each of the three tests passes a hundred times while all cores compute. The report names what made it fail. If that was the runner and not the test, the runner is mended.
+  - `python scripts/dev.py picture handbook_pages` writes all pages on a busy computer too. Today one test writes them all, at three to four seconds a page, and is stopped after two minutes for having
+    said nothing.
+- **Not here.** What is said and how it looks.
+
 
 ## Left out
 
