@@ -3,7 +3,6 @@ use super::*;
 const MANY: ChatId = 1000;
 const OLDEST: ChatId = MANY + 119;
 
-/// "photo-sorter" is folded, and most of its chats are behind "Show more".
 fn with_many() -> Stage {
   let mut world = with_an_archive();
   world.chats.extend(many(PHOTO_SORTER, 120));

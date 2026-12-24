@@ -33,9 +33,8 @@ pub struct ProjectProps {
   pub is_archive: bool,
 }
 
-/// Of a project with its chats.
 #[derive(Clone)]
-struct Whole(ElementRef);
+struct ProjectWithChats(ElementRef);
 
 pub struct ListedProject {
   desk: Desk,
@@ -84,7 +83,7 @@ impl Component for ListedProject {
       Arc::new(move || projects::fold_in(&folds, &folder, folded.with(Option::is_none)))
     };
     let place = ElementRef::new();
-    ctx.provide(Whole(place.clone()));
+    ctx.provide(ProjectWithChats(place.clone()));
     Self {
       desk,
       folded,
@@ -172,11 +171,10 @@ impl ListedProject {
 
 struct ChatsOfProject {
   chats: Memo<Arc<[ChatId]>>,
-  /// So many that the chat that is shown is among them.
-  least: Memo<usize>,
+  least_with_shown: Memo<usize>,
   most: Signal<usize>,
   has_shrunk: Ref<bool>,
-  whole: Whole,
+  whole: ProjectWithChats,
   more: ElementRef,
 }
 
@@ -188,7 +186,7 @@ impl Component for ChatsOfProject {
     let files = ctx.use_context::<Files>().expect("the sidebar provides them");
     let here = ctx.use_context::<Here>().expect("the sidebar provides it");
     let chats = ctx.memo(move || files.with(|files| files.in_project(&folder, is_archive)));
-    let least = {
+    let least_with_shown = {
       let chats = chats.clone();
       ctx.memo(move || {
         let open = here.row.with(|row| row.as_ref().map(|row| row.chat));
@@ -198,20 +196,20 @@ impl Component for ChatsOfProject {
     };
     let most = Signal::new(FIRST);
     ctx.on_effect({
-      let (least, most) = (least.clone(), most.clone());
+      let (least_with_shown, most) = (least_with_shown.clone(), most.clone());
       move || {
-        let least = least.get();
-        if most.with_untracked(|most| *most < least) {
-          most.set(least);
+        let least_with_shown = least_with_shown.get();
+        if most.with_untracked(|most| *most < least_with_shown) {
+          most.set(least_with_shown);
         }
       }
     });
     Self {
       chats,
-      least,
+      least_with_shown,
       most,
       has_shrunk: Ref::new(false),
-      whole: ctx.use_context::<Whole>().expect("the project provides it"),
+      whole: ctx.use_context::<ProjectWithChats>().expect("the project provides it"),
       more: ElementRef::new(),
     }
   }
@@ -219,7 +217,7 @@ impl Component for ChatsOfProject {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let words = Words::of(ctx);
     let folder = ctx.props::<ProjectProps>().folder.clone();
-    let (chats, least, most) = (self.chats.get(), self.least.get(), self.most.get());
+    let (chats, least_with_shown, most) = (self.chats.get(), self.least_with_shown.get(), self.most.get());
     if self.has_shrunk.get() {
       self.has_shrunk.set(false);
       ctx.scroll_into_view(&self.whole.0);
@@ -235,14 +233,14 @@ impl Component for ChatsOfProject {
         .ref_element(self.more.clone())
         .on_click(move |_| most.update(|most| *most += MORE))
     });
-    let less = (chats.len().min(most) > least).then(|| {
+    let less = (chats.len().min(most) > least_with_shown).then(|| {
       let (most, has_shrunk) = (self.most.clone(), self.has_shrunk.clone());
       sidebar_link("chevron-up", &words.t("common.show_less"))
         .id(format!("project-{folder}-show-less"))
         .key("less")
         .on_click(move |_| {
           has_shrunk.set(true);
-          most.set(least);
+          most.set(least_with_shown);
         })
     });
     let chats = chats
