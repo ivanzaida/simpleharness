@@ -403,7 +403,10 @@ impl Component for Models {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let efforts = menu(&self.effort).id("efforts").width(160.0).items(["Low", "High"].map(item));
+    let efforts = menu(&self.effort)
+      .id("efforts")
+      .width(160.0)
+      .items(["Low", "High"].map(item));
     let menu = menu(&self.handle)
       .id("models")
       .width(300.0)

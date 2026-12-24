@@ -34,6 +34,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -427,7 +428,20 @@ def check():
     cargo("lint", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings")
 
 
+def test_scripts(filters):
+    if any(each.startswith("-") for each in filters):  # these are for the programs of cargo
+        return 0
+    named = itertools.chain.from_iterable(("-k", each) for each in filters)
+    ran = subprocess.run([sys.executable, "-m", "unittest", "discover", "--start-directory", ROOT / "scripts", *named], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    many = int(re.search(r"^Ran (\d+) test", ran.stderr, re.M)[1])
+    if many and ran.returncode:
+        show(ran.stderr.splitlines(), MOST_LINES)
+        sys.exit("test: a script does not do what it should")
+    return many
+
+
 def test(*filters, variables=None):
+    of_scripts = test_scripts(filters)
     seed()
     # Always the whole workspace: with `-p`, cargo picks other features and builds the dependencies a second time.
     parts = ["--workspace", "--lib", "--bins", "--tests"]
@@ -440,7 +454,7 @@ def test(*filters, variables=None):
         programs = [each for one in made for each in tests_of(one, filters, env) if each.may_have_one()]
         run_tests(programs)
         failed = [each for each in programs if each.failed()]
-        passed = sum(each.passed() for each in programs)
+        passed = of_scripts + sum(each.passed() for each in programs)
         for each in failed:
             code = each.running.returncode if each.running and not each.is_stuck else 101
             print(f"In {each.name}" + (f", which has ended with {code if code < 256 else hex(code)}:" if code != 101 else ":"))
@@ -611,19 +625,29 @@ def ask(state, method, params=None, answer=True):
     sys.exit("ui: no answer")
 
 
+def ask_in_session(state, method, params=None):
+    if state["session"]:
+        try:
+            return ask(state, method, params)
+        except urllib.error.HTTPError as error:
+            if error.code != 404:  # the window forgets a session after some minutes, and has done nothing then
+                raise
+    state["session"] = None
+    ask(state, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "dev", "version": "1"}})
+    ask(state, "notifications/initialized", answer=False)
+    APP_STATE.write_text(json.dumps(state))
+    return ask(state, method, params)
+
+
 def ui(tool=None, arguments="{}"):
     if not APP_STATE.exists():
         sys.exit("ui: no window; start it with `run`")
     state = json.loads(APP_STATE.read_text())
-    if not state["session"]:
-        ask(state, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "dev", "version": "1"}})
-        ask(state, "notifications/initialized", answer=False)
-        APP_STATE.write_text(json.dumps(state))
     if not tool:
-        for each in ask(state, "tools/list")["tools"]:
+        for each in ask_in_session(state, "tools/list")["tools"]:
             print(f"{each['name']} {json.dumps(each['inputSchema'].get('properties', {}))[:300]}")
         return
-    said = ask(state, "tools/call", {"name": tool, "arguments": json.loads(arguments)})
+    said = ask_in_session(state, "tools/call", {"name": tool, "arguments": json.loads(arguments)})
     for part in said["content"]:
         if part["type"] == "image":
             shots = TARGET / "shots"

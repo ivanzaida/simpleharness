@@ -2,7 +2,7 @@ use serde_json::Value;
 use simpleharness_link::changes::How;
 use simpleharness_link::visible::{name_read_back, written_out};
 use simpleharness_ui::explained::Explained;
-use simpleharness_ui::words::{short_path, split_path};
+use simpleharness_ui::words::{in_lines, short_path, split_path};
 
 use crate::place::Pane;
 use crate::story::steps::Call;
@@ -158,7 +158,7 @@ fn says(call: &Call, is_done: bool) -> Says {
         None => SEARCH.with([pattern]),
       }
     }
-    "write_file" => WRITE_FILE.with([("file", file(given("path"), false))]),
+    "write_file" => WRITE_FILE.with([("file", changed(call).unwrap_or_else(|| file(given("path"), false)))]),
     "edit_file" | "apply_patch" => edited(call),
     "run_command" => {
       let texts = if call.starts() { START } else { RUN };
@@ -218,7 +218,10 @@ pub fn command(call: &Call) -> Word {
       agent: call.agent.clone(),
       says: says.to_owned(),
     }),
-    (command, _) => code_or(command, "steps.what.command"),
+    (Some(command), None) => Word::Code(in_lines(command)),
+    (None, _) => Word::Text {
+      key: "steps.what.command",
+    },
   }
 }
 
@@ -271,6 +274,16 @@ fn handed(call: &Call) -> Says {
   ])
 }
 
+fn changed(call: &Call) -> Option<Word> {
+  let file = call.changes.first()?;
+  Some(Word::Link {
+    name: name(&file.path),
+    opens: Pane::Changes {
+      file: Some(file.path.clone()),
+    },
+  })
+}
+
 fn edited(call: &Call) -> Says {
   let wanted = wanted(call);
   let (many, are_deleted) = match &*call.changes {
@@ -284,15 +297,7 @@ fn edited(call: &Call) -> Says {
     let texts = if are_deleted { DELETE_FILES } else { EDIT_FILES };
     return texts.with([("files", Word::Counts(vec![("steps.counts.files", many)]))]);
   }
-  let file = match call.changes.first() {
-    Some(file) => Word::Link {
-      name: name(&file.path),
-      opens: Pane::Changes {
-        file: Some(file.path.clone()),
-      },
-    },
-    None => file(wanted.first().map(|(path, _)| *path), false),
-  };
+  let file = changed(call).unwrap_or_else(|| file(wanted.first().map(|(path, _)| *path), false));
   let texts = if are_deleted { DELETE_FILE } else { EDIT_FILE };
   texts.with([("file", file)])
 }

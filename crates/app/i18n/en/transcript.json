@@ -2,6 +2,7 @@
   "copy_message": "Copy your message: {{begins}}",
   "copy_reply": "Copy the reply of {{agent}}: {{begins}}",
   "dropped": "closed without an answer",
+  "goes_on_from": "Goes on from {{chat}}",
   "lines": "What was said and done",
   "lines_of_helper": "What the helper did",
   "no_longer_runs": "It no longer runs, and what it printed is not kept.",

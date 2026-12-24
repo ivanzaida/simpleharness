@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, Transaction, params};
@@ -94,11 +94,11 @@ pub(crate) const TABLES: &str = "
 /// each start of the runner has its own, more than any chat gets until the next one.
 const NUMBERS: u64 = 1 << 32;
 const MOST_AT_ONCE: usize = 1024 * 1024;
-const LONGEST_TITLE: usize = 200;
+pub(super) const LONGEST_TITLE: usize = 200;
 const LONGEST_OF_A_MESSAGE: usize = 60;
 
 /// SQLite has no `u64`. Only a number that a window makes up can be too large.
-fn sql(number: u64) -> i64 {
+pub(super) fn sql(number: u64) -> i64 {
   i64::try_from(number).unwrap_or(i64::MAX)
 }
 
@@ -139,7 +139,7 @@ fn name(mode: Mode) -> &'static str {
   }
 }
 
-fn name_of(outcome: Outcome) -> &'static str {
+pub(super) fn name_of(outcome: Outcome) -> &'static str {
   match outcome {
     Outcome::Done => "done",
     Outcome::Failed => "failed",
@@ -312,12 +312,12 @@ pub(super) fn left(look: &Connection) -> rusqlite::Result<Vec<Left>> {
   Ok(all)
 }
 
-fn json(value: &impl Serialize) -> rusqlite::Result<String> {
+pub(super) fn json(value: &impl Serialize) -> rusqlite::Result<String> {
   serde_json::to_string(value).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))
 }
 
 /// Saved in the form that a window gets. An old entry that can no longer be read in it is left out without an error.
-fn insert(change: &Transaction, chat: ChatId, entry: &Entry) -> rusqlite::Result<()> {
+pub(super) fn insert(change: &Transaction, chat: ChatId, entry: &Entry) -> rusqlite::Result<()> {
   let text = json(entry)?;
   let mut add = change.prepare_cached("INSERT INTO chat_entries VALUES (?, ?, ?)")?;
   add.execute(params![sql(chat), sql(entry.number), text])?;
@@ -354,26 +354,34 @@ pub(crate) fn beginning(text: &str, longest: usize) -> Option<String> {
   Some(seen(cut).chain(['…']).collect())
 }
 
+pub(super) fn raw(
+  look: &Connection,
+  chat: ChatId,
+  after: u64,
+  mut visit: impl FnMut(u64, &str) -> bool,
+) -> rusqlite::Result<()> {
+  let mut find =
+    look.prepare_cached("SELECT number, entry FROM chat_entries WHERE chat = ? AND number > ? ORDER BY number")?;
+  let mut rows = find.query([sql(chat), sql(after)])?;
+  while let Some(row) = rows.next()?
+    && visit(number(row, 0)?, row.get_ref(1)?.as_str()?)
+  {}
+  Ok(())
+}
+
 fn walk(
   look: &Connection,
   chat: ChatId,
   after: u64,
   mut visit: impl FnMut(u64, usize, Option<Entry>) -> bool,
 ) -> rusqlite::Result<()> {
-  let mut find =
-    look.prepare_cached("SELECT number, entry FROM chat_entries WHERE chat = ? AND number > ? ORDER BY number")?;
-  let mut rows = find.query([sql(chat), sql(after)])?;
-  while let Some(row) = rows.next()? {
-    let (number, text) = (number(row, 0)?, row.get_ref(1)?.as_str()?);
+  raw(look, chat, after, |number, text| {
     let entry = serde_json::from_str(text).ok();
     if entry.is_none() {
       tracing::debug!(chat, number, "an entry of an unknown kind is left out");
     }
-    if !visit(number, text.len(), entry) {
-      break;
-    }
-  }
-  Ok(())
+    visit(number, text.len(), entry)
+  })
 }
 
 pub(super) fn after(look: &Connection, chat: ChatId, after: u64) -> rusqlite::Result<(Vec<Entry>, u64)> {
@@ -438,7 +446,7 @@ pub(super) fn texts(look: &Connection, chat: ChatId, hashes: Vec<String>) -> rus
   Ok(texts)
 }
 
-fn files(look: &Connection, chat: ChatId) -> rusqlite::Result<Files> {
+pub(super) fn files(look: &Connection, chat: ChatId) -> rusqlite::Result<Files> {
   let find = "SELECT files FROM chat_files WHERE chat = ?";
   let found = look.query_row(find, [sql(chat)], |row| {
     let files = serde_json::from_str(row.get_ref(0)?.as_str()?);
@@ -469,10 +477,15 @@ pub(super) fn session(
 }
 
 #[derive(Default)]
-pub(super) struct Found {
+pub(super) struct Ends {
   pub last: u64,
   /// The last one that this version can read. A newer one may have added others behind it.
   pub newest: u64,
+}
+
+#[derive(Default)]
+pub(super) struct Found {
+  pub ends: Ends,
   pub outcome: Option<Outcome>,
   pub files: Files,
 }
@@ -484,26 +497,31 @@ pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<F
   let Some(outcome) = ended.optional()? else {
     return Ok(None);
   };
-  let mut found = Found {
+  Ok(Some(Found {
+    ends: ends(look, chat)?,
     outcome,
     files: files(look, chat)?,
-    ..Found::default()
-  };
+  }))
+}
+
+pub(super) fn ends(look: &Connection, chat: ChatId) -> rusqlite::Result<Ends> {
+  let mut ends = Ends::default();
   let mut backwards = look.prepare("SELECT number, entry FROM chat_entries WHERE chat = ? ORDER BY number DESC")?;
   let mut rows = backwards.query([sql(chat)])?;
   while let Some(row) = rows.next()? {
     let number = number(row, 0)?;
-    found.last = found.last.max(number);
+    ends.last = ends.last.max(number);
     if serde_json::from_str::<Entry>(row.get_ref(1)?.as_str()?).is_ok() {
-      found.newest = number;
+      ends.newest = number;
       break;
     }
   }
-  Ok(Some(found))
+  Ok(ends)
 }
 
 /// Called once by each runner, before it opens any chat, for it ends everything that has no end. The numbers of this
-/// runner come after the one that it gives.
+/// runner come after the one that it gives. What it ends has ended when it was last heard of, for nobody knows how long the
+/// runner before it is gone.
 pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId, Settled>) -> rusqlite::Result<u64> {
   let count = "UPDATE chat_starts SET count = count + 1 RETURNING count";
   let base = change.query_row(count, [], |row| number(row, 0))? * NUMBERS;
@@ -516,26 +534,32 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
     .query_map([], |row| Ok((number(row, 0)?, number(row, 1)?)))?
     .collect::<Result<_, _>>()?;
   for (chat, open) in chats {
-    let (mut last, mut turn) = (open, None);
-    let (mut questions, mut helpers) = (BTreeSet::new(), BTreeSet::new());
+    let (mut last, mut heard, mut turn) = (open, now, None);
+    let (mut questions, mut helpers) = (BTreeSet::new(), BTreeMap::new());
     walk(change, chat, open.saturating_sub(1), |number, _, entry| {
       last = number;
-      match entry.map(|entry| entry.what) {
-        Some(What::Begun(_)) => turn = Some(What::Ended(Ended::Interrupted)),
-        Some(What::Ended(_)) => turn = None,
-        Some(What::Asked { .. }) => {
+      let Some(entry) = entry else { return true };
+      heard = entry.at;
+      match entry.what {
+        What::Begun(_) => turn = Some(What::Ended(Ended::Interrupted)),
+        What::Ended(_) => turn = None,
+        What::Asked { .. } => {
           questions.insert(number);
         }
-        Some(What::Answered { question, .. } | What::Withdrawn { question }) => {
+        What::Answered { question, .. } | What::Withdrawn { question } => {
           questions.remove(&question);
         }
-        Some(What::Helped(Helped { helper, what })) => {
-          match what {
-            HelperNews::Begun { .. } => helpers.insert(helper),
-            HelperNews::Ended(_) => helpers.remove(&helper),
-            HelperNews::Step(_) => false,
-          };
-        }
+        What::Helped(Helped { helper, what }) => match what {
+          HelperNews::Begun { .. } => {
+            helpers.insert(helper, entry.at);
+          }
+          HelperNews::Ended(_) => {
+            helpers.remove(&helper);
+          }
+          HelperNews::Step(_) => {
+            helpers.entry(helper).and_modify(|heard| *heard = entry.at);
+          }
+        },
         _ => {}
       }
       true
@@ -546,15 +570,17 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
     }
     let calls = calls.into_iter().map(What::Changed);
     let questions = questions.into_iter().map(|question| What::Withdrawn { question });
-    let helpers = helpers.into_iter().map(|helper| {
+    let helpers = helpers.into_iter().map(|(helper, heard)| {
       let what = HelperNews::Ended(Ended::Interrupted);
-      What::Helped(Helped { helper, what })
+      (heard, What::Helped(Helped { helper, what }))
     });
-    let ends = calls.chain(questions).chain(helpers).chain(turn);
-    for (what, number) in ends.zip(last.max(base) + 1..) {
+    let with_time = |what| (heard, what);
+    let before_helpers = calls.chain(questions).map(with_time);
+    let ends = before_helpers.chain(helpers).chain(turn.map(with_time));
+    for ((at, what), number) in ends.zip(last.max(base) + 1..) {
       let entry = Entry {
         number,
-        at: now,
+        at,
         what,
         pictures: Vec::new(),
       };

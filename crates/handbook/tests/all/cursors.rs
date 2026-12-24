@@ -126,10 +126,7 @@ fn cursor(pressed: Option<&str>, control: &Control) -> CursorIcon {
     CursorIcon::Text
   } else if is_larger_than_shown {
     CursorIcon::ZoomIn
-  } else if closes_what_stands_in_it
-    || only_keeps_the_press_from_what_is_around_it
-    || cannot_be_chosen
-    || leads_nowhere
+  } else if closes_what_stands_in_it || only_keeps_the_press_from_what_is_around_it || cannot_be_chosen || leads_nowhere
   {
     CursorIcon::Default
   } else {
@@ -146,9 +143,8 @@ fn wrong_cursors(presses: &[String], control: &Control, points: &[Pointed]) -> V
   let wrong = points.iter().filter_map(|pointed| {
     let is_off = pointed.is_disabled || control.is_unavailable;
     let (shows, right) = (pointed.cursor, if is_off { CursorIcon::Default } else { usual });
-    (shows != right).then(|| {
-      format!("{control:?} shows {shows:?} and not {right:?}, disabled or busy: {is_off}, after {presses:?}")
-    })
+    (shows != right)
+      .then(|| format!("{control:?} shows {shows:?} and not {right:?}, disabled or busy: {is_off}, after {presses:?}"))
   });
   wrong.collect()
 }
