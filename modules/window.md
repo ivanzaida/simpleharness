@@ -328,7 +328,7 @@ how they are used in `examples/` and `tests/`.
 | 25 | 3 | Adding accounts and APIs | accounts | planned |
 | 26 | 3 | Settings: MCP servers | servers | planned |
 | 27 | 3 | Adding and changing a server | server-form | planned |
-| 28 | 3 | Without a runner, and closing | closing | planned |
+| 28 | 3 | Without a runner, and closing | closing | merged |
 | 29 | 4 | Put together, and tried with a real runner | whole | planned |
 | 30 | 4 | The chat as it is drawn | drawn-chat | planned |
 | 31 | 4 | Panes and settings as they are drawn | drawn-rest | planned |
