@@ -484,18 +484,19 @@ impl Component for Go {
     if self.was_square.swap(!sends, Ordering::Relaxed) && sends {
       self.square_has_gone.store(self.clock.now(), Ordering::Relaxed);
     }
-    let (control, on_press) = (message.part(name), message.on(press));
-    let (keys, clock, square_has_gone) = (self.keys.clone(), self.clock.clone(), self.square_has_gone.clone());
+    let (id, on_press) = (message.part(name), message.on(press));
+    let control = self.keys.presses().control(&id);
+    let (clock, square_has_gone) = (self.clock.clone(), self.square_has_gone.clone());
     let button = Button::new(&Words::of(ctx).t(label))
       .variant(ButtonVariant::Primary)
       .size(ButtonSize::Sm)
       .shape(ButtonShape::Pill)
       .icon_only(true)
-      .id(&*control)
+      .id(&*id)
       .disabled(!can)
       .focuses(&field)
       .on_click(move |event: MouseEvent| {
-        let is_first = keys.presses().hears(&control);
+        let is_first = control.hears();
         // The clock of a computer can be set back.
         let since = clock.now().checked_sub(square_has_gone.load(Ordering::Relaxed));
         let is_meant_for_square = sends && !event.from_keyboard && since.is_some_and(|since| since < AFTER_SQUARE);
