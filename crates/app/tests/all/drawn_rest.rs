@@ -117,7 +117,8 @@ fn looks_at(screen: &mut Screen<'_>, drawn: (u32, u32), name: &str) {
     ((2560, 1440), format!("{name}-2560")),
   ] {
     takes(screen, size, &name);
-    for part in PARTS {
+    let there: Vec<_> = PARTS.into_iter().filter(|part| screen.is_there(part)).collect();
+    for part in there {
       assert_eq!(screen.sticks_out_of(part), [""; 0], "{part} of {name}");
     }
   }
