@@ -132,7 +132,7 @@ impl ServersMenu {
         let sign_in = words.t("common.sign_in");
         let line = line.helps(&sign_in, move || known.sign_in(to.clone()));
         let refused = signing_in.and_then(|signing_in| signing_in.refused);
-        let refused = refused.map(|refusal| MenuEntry::Element(trouble(&refusal.sentence)));
+        let refused = refused.map(|refusal| MenuEntry::Element(trouble(&refusal.told.sentence)));
         once(line.into()).chain(refused).collect()
       }
       Some(ServerState::Off | ServerState::Connecting) | None => vec![line.leading(ring()).into()],

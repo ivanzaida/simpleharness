@@ -14,6 +14,7 @@ use simpleharness_link::chat::{ChatId, Now};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::server::{Server, ServerState, ServerStatus};
 use simpleharness_link::settings::{Change, Project};
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::Step;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::message_box::{MessageBox, State, agent_picker};
@@ -96,7 +97,7 @@ fn is_checked(screen: &mut Screen<'_>, id: &str) -> bool {
 
 fn refused(screen: &Screen<'_>) -> Option<String> {
   let chat = screen.desk.known.shown().get_untracked();
-  chat.refused.get_untracked().map(|refusal| refusal.sentence)
+  chat.refused.get_untracked().map(|refusal| refusal.told.sentence)
 }
 
 fn is_switch(ask: &Ask) -> bool {
@@ -129,7 +130,7 @@ fn figma() -> SignInTo {
 
 fn failed() -> ServerState {
   ServerState::Failed {
-    why: "The connection was refused.".to_owned(),
+    why: Told::said("The connection was refused."),
     output: String::new(),
     again: true,
   }
@@ -309,7 +310,7 @@ fn under_box_changes_the_mode_of_a_chat_at_once() {
     assert_eq!(says(&screen, "under-box-mode"), words::mode(mode));
     assert_eq!(modes(&stage).last(), Some(&(PARSER, mode)));
     if mode == Mode::Autopilot {
-      screen.picture("autopilot");
+      screen.picture("under-box-autopilot");
     }
   }
   assert_eq!(refused(&screen), None);
@@ -713,7 +714,7 @@ fn many(stage: &Stage, long: &str) {
         2 => ServerState::NeedsSignIn,
         _ => ServerState::Ready {
           tools: Vec::new(),
-          left_out: None,
+          left_out: Vec::new(),
         },
       };
       world.servers.push(ServerStatus {
