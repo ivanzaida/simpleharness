@@ -108,7 +108,7 @@ impl Component for RunnerPage {
       .align_items(Alignment::Center)
       .justify(Justify::Center)
       .padding_horizontal(Space::Section)
-      .padding_bottom(Space::Section)
+      .padding_bottom(Space::Section.px() + Space::Sm.px())
       .child(middle)
   }
 }
