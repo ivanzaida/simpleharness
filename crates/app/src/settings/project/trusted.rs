@@ -116,7 +116,7 @@ impl Component for Folder {
     let desk = Desk::of(ctx);
     let FolderProps { project, folder } = ctx.props::<FolderProps>();
     Self {
-      is_left_out: Choice::of(&desk, format!("{folder} of {project}")),
+      is_left_out: Choice::of(&desk, format!("trusts-{folder}-of-{project}")),
       focus: ctx.focus_handle(),
       desk,
     }

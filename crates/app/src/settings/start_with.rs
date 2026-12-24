@@ -49,8 +49,8 @@ impl StartWith {
   pub fn new(ctx: &mut Ctx, desk: &Desk, project: Option<String>) -> Self {
     let menu = Handle::new(ctx);
     let what = match &project {
-      Some(project) => format!("start with of {project}"),
-      None => "start with".to_owned(),
+      Some(project) => format!("start-with-of-{project}"),
+      None => "start-with".to_owned(),
     };
     let begins = {
       let (known, project) = (desk.known.clone(), project.clone());
