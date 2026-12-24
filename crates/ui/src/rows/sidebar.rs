@@ -31,7 +31,6 @@ pub fn button(symbol_name: &'static str, label: &str) -> Button {
   icon_button(symbol_name, label).style(ButtonPart::Root, |style| style.square(height::PANE_BUTTON))
 }
 
-/// Only the last part of the folder is its name, and all of it stands under the pointer: two projects can have the same name.
 pub struct ProjectRow {
   pub id: Arc<str>,
   pub folder: String,
@@ -238,6 +237,7 @@ impl Component for SidebarRow {
         .with_children(chats)
     };
     let name = match &shown.folder {
+      // Two projects can have the same name.
       Some(folder) => tip(folder).mount(ctx, name(Tip::Never)),
       None => name(Tip::WhenCut).into(),
     };

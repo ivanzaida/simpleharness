@@ -57,7 +57,7 @@ impl Component for ChangesCard {
 
 #[derive(Clone)]
 pub struct Helpers {
-  /// In this order, unless the pointer or the focus is in them. Only the first ones are seen before the card is opened.
+  /// In this order, unless the pointer or the focus is in them.
   pub helpers: Arc<[Helper]>,
   pub is_open: Signal<bool>,
   pub on_press: OnPress,

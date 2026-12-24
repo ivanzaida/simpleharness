@@ -123,7 +123,6 @@ impl Component for Drawn {
 }
 
 impl Entry {
-  /// Under the pointer and with the focus on it the row then says this, and its name and detail say nothing of their own.
   pub(crate) fn whole(mut self, says: impl Into<Arc<str>>) -> Self {
     self.whole = Some(says.into());
     self

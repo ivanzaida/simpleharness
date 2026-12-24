@@ -89,8 +89,7 @@ pub struct NameAndValue {
   pub wrong_value: Option<String>,
   pub is_busy: bool,
   pub takes_focus: bool,
-  /// With each higher number the value takes the focus once more: its field, or "Replace" while it is saved.
-  pub leads_to_value: usize,
+  pub times_led_to_value: usize,
   /// Made once, in `create`: a new one in each `render` would render the fields each time.
   pub on_press: Arc<dyn Fn(Press) + Send + Sync>,
 }
@@ -101,7 +100,7 @@ impl PartialEq for NameAndValue {
       && (self.name.id(), self.typed.id()) == (other.name.id(), other.typed.id())
       && (&self.wrong_name, &self.wrong_value) == (&other.wrong_name, &other.wrong_value)
       && (self.is_busy, self.takes_focus) == (other.is_busy, other.takes_focus)
-      && self.leads_to_value == other.leads_to_value
+      && self.times_led_to_value == other.times_led_to_value
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
 }
@@ -311,7 +310,7 @@ impl Shown {
       has_lock: true,
       is_wrong: pair.wrong_value.is_some(),
       is_busy: pair.is_busy,
-      leads: pair.leads_to_value,
+      leads: pair.times_led_to_value,
       on_press: pair.on_press.clone(),
     }
   }
@@ -347,7 +346,7 @@ impl Component for ValueField {
       field: ElementRef::new(),
       replace: ElementRef::new(),
       was_replaced: Ref::new(false),
-      // It is made anew when its form comes back to it, and nobody is led to it for that.
+      // A form that comes back to its pairs makes them anew, and has led to the value before.
       led: Ref::new(ctx.props::<Shown>().leads),
     }
   }
