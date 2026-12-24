@@ -65,6 +65,7 @@ pub fn window() -> ExitCode {
   let _driven = is_driven.then(|| driven::by_mcp(&mut tree, &desk));
 
   let is_made = Arc::new(Notify::new());
+  let clock = desk.clock.clone();
   desk.spawn(show(desk.clone(), tree.window().clone(), is_made.clone()));
   WinitWindow::new(app, tree)
     .with_title("simpleharness")
@@ -75,6 +76,7 @@ pub fn window() -> ExitCode {
     .with_visible(false)
     .with_start_without_focus(is_driven)
     .on_position_changed(move |_, _| is_made.notify_one())
+    .on_paint(move |_, _, _| clock.frame_is_over())
     .run();
   let _ = runtime.block_on(async { timeout(FAREWELL, desk.known.leave()).await });
   drop(desk);

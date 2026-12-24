@@ -4,6 +4,7 @@ mod pieces;
 mod unfinished;
 mod written;
 
+use std::collections::HashMap;
 use std::mem;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -22,6 +23,7 @@ use self::pieces::Pieces;
 use self::written::Written;
 use crate::i18n::Words;
 use crate::keys::Keys;
+use crate::presses::Control;
 use crate::theme::text;
 
 type OnPress = Arc<dyn Fn(Pressed) + Send + Sync>;
@@ -112,13 +114,24 @@ impl Component for ReplyText {
 
 impl ReplyText {
   fn document(&self, id: &Arc<str>, written: &Written, code: &Arc<str>) -> MarkdownProps {
-    let (app, keys, on_press) = (self.app.clone(), self.keys.clone(), self.on_press.clone());
+    let (app, on_press) = (self.app.clone(), self.on_press.clone());
+    let drawn: Arc<Mutex<HashMap<String, Control>>> = Arc::default();
+    let draws = {
+      let (id, keys, drawn) = (id.clone(), self.keys.clone(), drawn.clone());
+      move |link: &MarkdownLink| {
+        let address = link.destination();
+        let control = keys.presses().control(&format!("{id}-{address}"));
+        lock(&drawn).insert(address.to_owned(), control);
+        presented(link, &app)
+      }
+    };
     MarkdownProps::new(&*written.source)
       .selectable(true)
-      .link_presentation(move |link| presented(link, &app))
+      .link_presentation(draws)
       .on_link_select(move |link| {
         let address = link.destination();
-        if let Some(pressed) = leads_to(address).filter(|_| keys.presses().hears(address)) {
+        let hears = || lock(&drawn).get(address).is_none_or(Control::hears);
+        if let Some(pressed) = leads_to(address).filter(|_| hears()) {
           let on_press = lock(&on_press).clone();
           on_press(pressed);
         }
