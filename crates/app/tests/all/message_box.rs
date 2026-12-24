@@ -859,6 +859,25 @@ fn message_box_of_a_new_chat_gives_way_in_the_least_window() {
 }
 
 #[test]
+fn message_box_gives_way_in_a_low_window() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  let many = (0..30).map(|_| scene::attached());
+  has(&shown(&screen), &"One more line\n".repeat(30), many);
+  shown(&screen).refused.set(Some(refusal(GONE)));
+  // They have no room beside a chat as narrow as this.
+  screen.desk.side.details().set(false);
+  for (wide, high) in [(720, 480), (720, 560)] {
+    screen.resize(wide, high);
+    screen.settle();
+    let (page, send) = (screen.bounds("page"), screen.bounds(SEND));
+    assert!(send.y + send.height < page.y + page.height, "{send:?} in {page:?}");
+    assert!(screen.bounds("refused-close").y > page.y);
+    screen.picture(&format!("message-box-low-{high}"));
+  }
+}
+
+#[test]
 fn message_box_cannot_send_while_the_runner_starts_again() {
   let stage = Stage::with(scene::world_with(csv(Far::Runs)));
   let mut screen = opened(&stage, CSV);
