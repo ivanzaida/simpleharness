@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::ctx::{Ctx, Placement};
 use lurq::components::{Column, Row, Text};
-use lurq::core::{ElementRef, Signal};
+use lurq::core::{Effect, ElementRef, Memo, Signal};
 use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::ui::{Button, MenuEntry, MenuItem, MenuKeys};
@@ -26,6 +26,10 @@ pub const WIDTH: f32 = 280.0;
 pub(crate) const DIVIDER: f32 = 1.0;
 pub const WIDE: f32 = 320.0;
 
+/// A menu in what lurq keeps offstage would stay open there, and keep all keys to itself although nobody sees it.
+#[derive(Clone)]
+pub struct OnPage(pub Memo<bool>);
+
 #[derive(Clone)]
 pub struct Handle {
   open: Signal<bool>,
@@ -35,6 +39,7 @@ pub struct Handle {
   keys: Keys,
   stands_in: Arc<Mutex<Vec<SignalId>>>,
   _covers: Arc<Covering>,
+  _leaves: Option<Arc<Effect>>,
 }
 
 impl PartialEq for Handle {
@@ -47,6 +52,14 @@ impl Handle {
   pub fn new(ctx: &mut Ctx) -> Self {
     let (open, keys) = (Signal::new(false), Keys::of(ctx));
     let covers = keys.covers(open.clone());
+    let leaves = ctx.use_context::<OnPage>().map(|OnPage(is_on_page)| {
+      let open = open.clone();
+      Arc::new(Effect::new(move || {
+        if !is_on_page.get() {
+          set(&open, false);
+        }
+      }))
+    });
     Self {
       open,
       is_typed_in: Signal::new(false),
@@ -55,6 +68,7 @@ impl Handle {
       keys,
       stands_in: Arc::default(),
       _covers: Arc::new(covers),
+      _leaves: leaves,
     }
   }
 

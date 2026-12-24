@@ -135,6 +135,7 @@ impl Component for Chat {
     };
     // A pane that lies over the chat covers these, and nothing below them.
     let lines = Column::new()
+      .width(ALL)
       .flex(1.0)
       .min_height(0.0)
       .ref_element(self.desk.side.lines().clone())
