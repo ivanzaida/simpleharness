@@ -140,6 +140,8 @@ fn above_the_box(ctx: &mut Ctx, handle: &Handle, menu: Menu) -> Element {
 
 fn account(size: (u32, u32), broken: Broken) -> Screen {
   let mut screen = Screen::of(size, move |ctx| ctx.mount::<Account>(broken.clone()));
+  // A menu that still comes in is painted beside its place.
+  screen.reduce_motion();
   screen.click("opens");
   screen.settle();
   screen
@@ -216,7 +218,7 @@ fn agent_menu_keeps_what_helps_in_view_below_a_sentence_of_any_length() {
   assert_eq!(sentence(&screen), begins - 40.0, "the keys scroll before they lead on");
   screen.picture("agent-menu-long-trouble-scrolled");
   let mut pressed = 1;
-  while screen.focus().is_none() {
+  while screen.focus().as_deref() == Some("agent-menu-why") {
     screen.key("Down");
     pressed += 1;
   }

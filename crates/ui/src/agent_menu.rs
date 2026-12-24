@@ -28,6 +28,7 @@ const RING: f32 = 14.0;
 const MOST_OF_THE_WINDOW: f32 = 0.25;
 const FIELD: f32 = 120.0;
 const DEFAULT: &str = "Default";
+const WHY: &str = "agent-menu-why";
 
 /// Of the buttons it decides only how they look.
 pub fn trouble(why: &str, helps: impl IntoIterator<Item = Button>) -> Element {
@@ -37,7 +38,7 @@ pub fn trouble(why: &str, helps: impl IntoIterator<Item = Button>) -> Element {
   in_place_of_the_models("alert", says, helps)
 }
 
-/// Of the buttons it decides only how they look. Without any it is for what comes by itself, such as the models.
+/// Of the buttons it decides only how they look.
 pub fn waiting(says: &str, helps: impl IntoIterator<Item = Button>) -> Element {
   let ring = Row::new()
     .size(RING, Type::Label.wrapped_line())
@@ -132,6 +133,7 @@ impl Component for Why {
         .focus_visible(|style| style.outline(focus()))
         .describe("a11y_role", "region")
         .describe("a11y_name", "Why it does not work")
+        .id(WHY)
         // The arrow keys of the menu would lead past what is not seen yet, and Tab closes it.
         .on_key_down(move |event: KeyboardEvent| {
           let is_plain = !(event.shift || event.ctrl || event.alt || event.meta);
@@ -155,7 +157,7 @@ impl Component for Why {
   }
 }
 
-/// The field in which an effort is typed. One for each menu, made in `create`.
+/// One for each menu, made in `create`.
 #[derive(Clone)]
 pub struct Typing {
   id: Arc<str>,
@@ -188,8 +190,7 @@ impl Typing {
   }
 }
 
-/// A line for the end of a menu. `effort` is `None` for the default of the model, and so is what `save` gets once the field was
-/// emptied.
+/// `effort` is `None` for the default of the model, and so is what `save` gets once the field was emptied.
 pub fn typed_effort(
   ctx: &mut Ctx,
   typing: &Typing,
