@@ -73,7 +73,7 @@ impl Component for ApprovalRow {
         let (asked, tasks) = (chat.asked.get(), chat.tasks.get());
         match &asked.first()?.question {
           Question::Approval(asks) => words::said_of_its_task(asks, &tasks),
-          Question::Choices(_) => None,
+          Question::Choices(_) | Question::Plan(_) => None,
         }
       })
     };

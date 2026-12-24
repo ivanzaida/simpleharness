@@ -1,0 +1,13 @@
+{
+  "allowing_sets": "Allowing edits sets Workspace write.",
+  "close": "Close without an answer",
+  "different": "What should be different?",
+  "or_say": "Or say what should be different",
+  "other_ways": "Other ways to start",
+  "plan": "Plan",
+  "send_back": "Send back",
+  "start": "Start",
+  "start_and_allow": "Start and allow edits",
+  "start_and_ask": "Start and ask before each edit",
+  "whole": "The whole plan"
+}

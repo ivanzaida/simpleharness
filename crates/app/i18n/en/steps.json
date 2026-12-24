@@ -106,6 +106,12 @@
     "did": "Listed the tasks",
     "helper": "{{helper}} is listing the tasks"
   },
+  "present_plan": {
+    "wants": "Show a plan",
+    "does": "Showing a plan",
+    "did": "Showed a plan",
+    "helper": "{{helper}} is showing a plan"
+  },
   "read_file": {
     "wants": "Read {{file}}",
     "does": "Reading {{file}}",

@@ -123,6 +123,7 @@ pub(super) struct Batch {
   pub files: Option<Arc<Files>>,
   pub texts: Texts,
   pub over: Vec<u64>,
+  pub mode: Option<Mode>,
 }
 
 pub(super) fn begin(change: &Transaction, project: &str, mode: Mode, now: u64) -> rusqlite::Result<ChatId> {
@@ -250,6 +251,9 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
       "INSERT OR REPLACE INTO chat_sessions VALUES (?, ?, ?, ?, ?)",
       params![chat, session.agent, session.account, session.name, sql(session.turn)],
     )?;
+  }
+  if let Some(mode) = batch.mode {
+    set_mode(change, batch.chat, mode)?;
   }
   Ok(())
 }

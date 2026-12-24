@@ -394,6 +394,10 @@ impl Keeper {
         let shown = shown::Question::Choices(choices.clone());
         self.wait(asked, shown, |answer| Waiting::Choices(choices, answer));
       }
+      Question::Plan(asked) => {
+        let shown = shown::Question::Plan(asked.what.clone());
+        self.wait(asked, shown, Waiting::Plan);
+      }
     }
   }
 

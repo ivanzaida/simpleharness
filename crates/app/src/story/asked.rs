@@ -2,10 +2,13 @@ use std::sync::Arc;
 
 use simpleharness_link::approval::{Approval, Decision, Need};
 use simpleharness_link::chat::{Question, Reply};
-use simpleharness_link::question::Picked;
+use simpleharness_link::question::{Picked, PlanReply};
+use simpleharness_link::visible::written_out;
 use simpleharness_ui::question::Answer;
 
-use crate::story::{Answers, Asked};
+use crate::story::steps::Call;
+use crate::story::steps::words::text;
+use crate::story::{Answers, Asked, Became, Outcome, ProposedPlan};
 
 #[derive(Default)]
 pub struct Permit {
@@ -67,10 +70,26 @@ impl Asking {
     self.reply.is_none() && !self.is_withdrawn
   }
 
+  pub fn is_from(&self, call: &Call) -> bool {
+    match &self.asked.question {
+      Question::Choices(_) => call.is("ask_user"),
+      Question::Plan(_) => call.is("present_plan"),
+      Question::Approval(_) => false,
+    }
+  }
+
+  pub fn has_the_plan_of(&self, call: &Call) -> bool {
+    let Question::Plan(asked) = &self.asked.question else {
+      return false;
+    };
+    // The runner writes out what is hidden in it, and takes the empty lines around it away.
+    text(&call.arguments, "plan").is_some_and(|plan| written_out(plan).contains(&asked.plan))
+  }
+
   pub fn many(&self) -> usize {
     match &self.asked.question {
       Question::Choices(choices) => choices.len(),
-      Question::Approval(_) => 0,
+      Question::Approval(_) | Question::Plan(_) => 0,
     }
   }
 
@@ -90,6 +109,24 @@ impl Asking {
     Some(Answers {
       answers: answers.collect(),
       dropped: !matches!(reply, Reply::Picked(_)),
+      works,
+    })
+  }
+
+  pub fn proposed_plan(&self, works: bool, stopped: Option<Outcome>) -> Option<ProposedPlan> {
+    let Question::Plan(plan) = &self.asked.question else {
+      return None;
+    };
+    let became = match self.reply.as_deref() {
+      Some(Reply::Plan(PlanReply::Start { .. })) => Became::Approved,
+      Some(Reply::Plan(PlanReply::SendBack(words))) => Became::SentBack(words.clone()),
+      Some(_) => Became::Dropped,
+      None => Became::Withdrawn(stopped?),
+    };
+    Some(ProposedPlan {
+      title: plan.title.clone(),
+      plan: plan.plan.as_str().into(),
+      became,
       works,
     })
   }
