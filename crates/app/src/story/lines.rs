@@ -200,7 +200,12 @@ impl Chat {
         }
       }
       News::Quiet => lane.goes_on(),
-      News::Silent(unanswered) => lane.falls_silent(number, *unanswered),
+      News::Silent(unanswered) => lane.waits(number, Says::Unanswered(*unanswered)),
+      News::SumsUp => lane.waits(number, Says::SumsUp { since: at }),
+      News::SummedUp => {
+        lane.goes_on();
+        lane.has_summed_up(number);
+      }
       News::Ended(how) => match helper.and_then(|helper| self.helpers.get_mut(&helper)) {
         Some(helping) => {
           helping.ends(number, at, how);

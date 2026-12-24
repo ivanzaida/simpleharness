@@ -65,6 +65,7 @@ pub fn turn(prompt: &str, workspace: &Path) -> Turn {
     effort: None,
     session: None,
     in_words: None,
+    parts: Vec::new(),
   }
 }
 

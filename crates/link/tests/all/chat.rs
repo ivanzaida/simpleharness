@@ -7,7 +7,7 @@ use simpleharness_link::chat::{
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::question::{Choice, Picked, Who};
 use simpleharness_link::told::Told;
-use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, ToolCall, take_back};
+use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, SumsUp, ToolCall, take_back};
 
 fn entry(what: What) -> Entry {
   Entry {
@@ -97,6 +97,9 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
       of: Some(11),
       at: 1_797_000_001_026,
     }),
+    What::Step(Step::SumsUp(SumsUp::Begun)),
+    What::Step(Step::SumsUp(SumsUp::Done)),
+    helped(HelperNews::Step(Step::SumsUp(SumsUp::CameToNothing))),
     helped(HelperNews::Begun {
       by: begun,
       name: "tests".into(),

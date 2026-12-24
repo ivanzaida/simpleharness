@@ -16,7 +16,7 @@ use simpleharness_core::agent::{
   Agent, AgentError, Browser, ChatApi, ClaudeCode, Endpoint, Standing, ToolAccess, Turn, start,
 };
 use simpleharness_core::conversation::{Answerer, Chats};
-use simpleharness_core::event::{End, Event, Step, Usage};
+use simpleharness_core::event::{End, Event, Step, SumsUp, Usage};
 use simpleharness_core::process::{ProcessError, find};
 use simpleharness_core::secret::Secret;
 use simpleharness_core::store::Store;
@@ -34,6 +34,8 @@ pub mod played;
 mod search;
 mod usage;
 
+const SUMMED_UP: &str = include_str!("recordings/claude-2.1.312-summed-up.jsonl");
+const NOT_SUMMED_UP: &str = include_str!("recordings/claude-2.1.312-not-summed-up.jsonl");
 const TWO_TOOLS: &str = include_str!("recordings/claude-2.1.312-two-tools.jsonl");
 const IN_PIECES: &str = include_str!("recordings/claude-2.1.312-in-pieces.jsonl");
 const BROKEN_OFF_TWICE_THEN_OVERLOADED: &str = include_str!("recordings/claude-2.1.312-broken-off.jsonl");
@@ -895,6 +897,47 @@ async fn claude_code_counts_only_this_turn_when_it_goes_on() {
   let (steps, end) = run(agent(&program), turn_with_session(&program)).await;
   assert_eq!(steps, [session(), context(), text("Second."), usage(1)]);
   assert!(matches!(end, End::Done), "{end:?}");
+}
+
+fn summing_up(how: SumsUp) -> [Step; 8] {
+  [
+    Step::Context(190_001),
+    call("toolu_full", "edit_file", edit()),
+    result("toolu_full", ToolAnswer::ok("Changed.")),
+    Step::SumsUp(SumsUp::Begun),
+    Step::SumsUp(how),
+    Step::Context(11),
+    text("Done."),
+    Step::Usage(Usage {
+      input: 190_020,
+      cached_input: 0,
+      output: 50,
+      context_window: Some(200_000),
+    }),
+  ]
+}
+
+#[tokio::test]
+async fn claude_code_says_that_it_sums_up() {
+  for (output, how) in [(SUMMED_UP, SumsUp::Done), (NOT_SUMMED_UP, SumsUp::CameToNothing)] {
+    let begins = output.lines().find(|line| line.contains("\"compacting\"")).unwrap();
+    let still = output.replace(begins, &format!("{begins}\n{begins}"));
+    for output in [output, &still] {
+      let (steps, end) = run_replay(output, 0).await;
+      assert!(matches!(end, End::Done), "{end:?}");
+      assert_eq!(steps[1..], summing_up(how));
+    }
+
+    let retry = r#"{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":500}"#;
+    let busy = output.replace(begins, &format!("{begins}\n{retry}\n{begins}"));
+    let (steps, _) = run_replay(&busy, 0).await;
+    let begun = steps
+      .iter()
+      .position(|step| *step == Step::SumsUp(SumsUp::Begun))
+      .unwrap();
+    assert!(matches!(steps[begun + 1], Step::Retry { attempt: 2, .. }), "{steps:?}");
+    assert_eq!(steps[begun + 2..begun + 4], summing_up(how)[3..5]);
+  }
 }
 
 #[tokio::test]
@@ -2000,6 +2043,53 @@ async fn live_claude_code_says_how_full_the_conversation_is() {
     [Step::Context(3121), text("Done."), Step::Context(3160)],
     "{steps:?}"
   );
+}
+
+fn full(block: Value, delta: Value, stop: &str, tokens: u64) -> Say {
+  let used = |output: u64| json!({"input_tokens": tokens, "output_tokens": output});
+  let message = json!({
+    "id": "msg_full", "type": "message", "role": "assistant", "model": "a-model-of-the-test", "content": [],
+    "stop_reason": null, "stop_sequence": null, "usage": used(1),
+  });
+  let events = [
+    json!({"type": "message_start", "message": message}),
+    json!({"type": "content_block_start", "index": 0, "content_block": block}),
+    json!({"type": "content_block_delta", "index": 0, "delta": delta}),
+    json!({"type": "content_block_stop", "index": 0}),
+    json!({"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": null}, "usage": used(40)}),
+    json!({"type": "message_stop"}),
+  ];
+  let events = events.map(|event| format!("event: {}\ndata: {event}\n\n", event["type"].as_str().unwrap()));
+  Say::Raw {
+    status: 200,
+    headers: vec![("content-type", "text/event-stream".into())],
+    pieces: vec![events.concat().into_bytes()],
+  }
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Claude Code"]
+async fn live_claude_code_says_that_it_sums_up() {
+  for (summary, how) in [
+    ("<summary>All is well.</summary>", SumsUp::Done),
+    (" ", SumsUp::CameToNothing),
+  ] {
+    let block = json!({"type": "tool_use", "id": "toolu_full", "name": "mcp__harness__edit_file", "input": {}});
+    let delta = json!({"type": "input_json_delta", "partial_json": edit().to_string()});
+    let script = [
+      full(block, delta, "tool_use", 190_000),
+      Say::text(summary),
+      Say::text("Done."),
+    ];
+    let live = Live::new(script, [ToolAnswer::ok("Changed.")]).await;
+    let mut turn = turn(&live.project);
+    turn.model = Some("a-model-of-the-test".into());
+    let (steps, end) = run(live.agent(live.server.access.clone()), turn).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    assert_eq!(steps[1..], summing_up(how), "{steps:?}");
+    let last = live.model.asked().pop().unwrap().body["messages"].to_string();
+    assert_eq!(last.contains("All is well."), how == SumsUp::Done, "{last}");
+  }
 }
 
 #[derive(Clone, Copy, Debug)]

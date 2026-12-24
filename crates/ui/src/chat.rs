@@ -257,6 +257,26 @@ pub fn changes_line(
   Element::from(line).id(id)
 }
 
+pub fn summed_up(words: &Words, agent: &str) -> Element {
+  let says = words.t_args("chat.summed_up", [("agent", &*written_out(agent))]);
+  Row::new()
+    .max_width(ALL)
+    .spacing(Space::Sm)
+    .child(
+      Row::new()
+        .height(LINE)
+        .align_items(Alignment::Center)
+        .child(icon("fold-vertical").size(IconSize::Sm).color(Shade::Soft)),
+    )
+    .child(
+      Text::new(&says)
+        .variant(Type::Label.wrapped())
+        .color(Shade::Soft)
+        .flex_shrink(1.0),
+    )
+    .into()
+}
+
 /// Without `on_open` the chat is no longer there, and its name is no link.
 pub fn goes_on_from(ctx: &mut Ctx, id: &str, chat: &str, on_open: Option<Arc<dyn Fn() + Send + Sync>>) -> Element {
   let (words, chat) = (Words::of(ctx), &*written_out(chat));

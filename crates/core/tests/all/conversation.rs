@@ -34,6 +34,7 @@ mod each;
 mod instead;
 mod long;
 mod meanwhile;
+mod shortened;
 mod told;
 mod waiting;
 
