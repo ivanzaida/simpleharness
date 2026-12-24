@@ -4,11 +4,12 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::core::Signal;
 use lurq::node::Element;
-use simpleharness_ui::name_value::{NameAndValue, Pair, Press, Secret, Value};
+use simpleharness_ui::controls::{CODE, field};
+use simpleharness_ui::name_value::{NameAndValue, Pair, Pairs, Press, Secret, Value, line, more};
 use simpleharness_ui::signals::set;
 
 use crate::pages::Page;
-use crate::show::{Shown, all, component};
+use crate::show::{Shown, all, component, keeps};
 
 pub const PAGE: Page = Page::of("name_value", "Names and values", draw);
 
@@ -18,11 +19,11 @@ const HALF: f32 = 248.0;
 const TOKEN: &str = "not-a-real-token-at-all";
 
 fn draw(_: &mut Ctx) -> Element {
-  all([pairs(), secrets()])
+  all([pairs(), lists(), secrets(), lines(), options()])
 }
 
-fn pairs() -> Shown {
-  let header = |id, name, typed, value| Begins {
+fn header(id: &'static str, name: &'static str, typed: &'static str, value: Value) -> Begins {
+  Begins {
     id,
     pair: Pair::Header,
     name,
@@ -31,7 +32,10 @@ fn pairs() -> Shown {
     wrong_name: None,
     wrong_value: None,
     is_busy: false,
-  };
+  }
+}
+
+fn pairs() -> Shown {
   let refused = "mcp.sentry.dev refused this value (401 Unauthorized).";
   let long = "The variable TIMETABLES_OF_ALL_HARBOURS needs the variable HARBOUR_OFFICE, which is not set.";
   component("name_value::NameAndValue")
@@ -92,6 +96,81 @@ fn pairs() -> Shown {
         is_busy: true,
         ..header("tried", "Authorization", TOKEN, Value::Locked)
       }),
+    )
+}
+
+fn lists() -> Shown {
+  let list = |id: &'static str, pairs: Vec<Begins>, is_busy| Pairs {
+    id: id.into(),
+    label: "Headers".into(),
+    add: "Add header".into(),
+    note:
+      "The lock keeps a value in Windows Credential Manager: it’s never shown again, only replaced. ${NAME} reads an \
+           environment variable."
+        .into(),
+    pairs: pairs
+      .into_iter()
+      .map(|begins| one(Begins { is_busy, ..begins }))
+      .collect(),
+    is_busy,
+    on_add: Arc::new(|| {}),
+  };
+  component("name_value::Pairs")
+    .within(
+      COLUMN,
+      "With two of them",
+      list(
+        "headers",
+        vec![
+          header("first-of-two", "Authorization", TOKEN, Value::Locked),
+          header("second-of-two", "X-Sentry-Org", "ferry-times", Value::Open),
+        ],
+        false,
+      ),
+    )
+    .within(COLUMN, "With none", list("no-headers", Vec::new(), false))
+    .within(
+      COLUMN,
+      "While the server is tried",
+      list(
+        "tried-headers",
+        vec![header("one-of-the-tried", "Authorization", TOKEN, Value::Locked)],
+        true,
+      ),
+    )
+}
+
+fn lines() -> Shown {
+  let address = |is_busy| {
+    keeps(
+      "https://mcp.sentry.dev/mcp".to_owned(),
+      match is_busy {
+        true => |_, text| field("Address", line("Address", text, true).state(CODE, true)).into(),
+        false => |_, text| field("Address", line("Address", text, false).state(CODE, true)).into(),
+      },
+    )
+  };
+  component("name_value::line")
+    .within(COLUMN, "At rest", address(false))
+    .within(COLUMN, "While the server is tried it looks the same", address(true))
+}
+
+fn options() -> Shown {
+  component("name_value::more")
+    .within(
+      COLUMN,
+      "At rest",
+      keeps(false, |_, is_open| {
+        let (shown, opens) = (is_open.get(), is_open.clone());
+        more("more", "More options", "sign-in, time limit", shown, move || {
+          opens.set(!shown)
+        })
+      }),
+    )
+    .within(
+      COLUMN,
+      "Open",
+      more("open-more", "More options", "time limit", true, || {}),
     )
 }
 
