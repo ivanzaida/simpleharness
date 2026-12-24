@@ -68,6 +68,7 @@
     "gone_take_another": "This account is no longer there. Take another one.",
     "is_there": "The sign-in of {{agent}} on this computer is in the list already, as `{{other}}`.",
     "has_no_key": "{{agent}} has a sign-in and no key.",
+    "cannot_search": "{{agent}} can’t search the web. Take an account of Claude Code or Codex.",
     "has_that_name": "{{agent}} has an account `{{name}}` already. Take another name, to tell them apart."
   },
   "api": {

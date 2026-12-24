@@ -232,7 +232,7 @@ impl Office {
       nothing: Vec::new(),
     };
     let parts = Parts {
-      limits: Limits::open(store.clone(), settings.clone()).await.unwrap(),
+      limits: Arc::new(Limits::open(store.clone(), settings.clone()).await.unwrap()),
       chats: Arc::new(Chats::open(store).await.unwrap()),
       settings,
       agents,

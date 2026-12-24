@@ -42,6 +42,7 @@ pub(crate) mod remembered;
 mod removal;
 pub mod room;
 mod rooms;
+pub mod searching;
 mod sign_ins;
 mod windows;
 
@@ -106,7 +107,7 @@ impl Work {
     let settings = SettingsStore::open(store.clone(), keys.clone(), folder).await;
     let settings = Arc::new(settings.map_err(|error| error.told().whole())?);
     let limits = Limits::open(store.clone(), settings.clone()).await;
-    let limits = limits.map_err(|error| error.told().whole())?;
+    let limits = Arc::new(limits.map_err(|error| error.told().whole())?);
     let chats = Chats::open(store.clone()).await;
     let chats = chats.map_err(|error| error.told().whole())?;
     let all = chats.all().await.map_err(|error| error.told().whole())?;
