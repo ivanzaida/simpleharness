@@ -15,11 +15,11 @@ use simpleharness_ui::picture::Whose;
 use simpleharness_ui::reply::{Pressed, Reply};
 use simpleharness_ui::rows::cut;
 use simpleharness_ui::theme::{Shade, Space, Type};
-use simpleharness_ui::under_message::{HIGH, LEFT_OF_WORDS};
+use simpleharness_ui::under_message::LEFT_OF_WORDS;
 
 use super::lines::Item;
 use super::reading::Reading;
-use super::under::{Part, Pointed, Under, UnderRow};
+use super::under::{Part, Pointed, ROW_BELOW, Under, UnderRow};
 use super::yours::{Yours, YoursProps};
 use super::{ALL, TranscriptProps};
 use crate::chat::answers::{AnswersLine, AnswersLineProps};
@@ -42,16 +42,13 @@ const PICTURES: f32 = 120.0;
 
 pub type OnPress = Arc<dyn Fn(Pressed) + Send + Sync>;
 
-pub fn stands(helper: Option<u32>, above: Option<Space>, said: impl Into<Element>) -> Column {
+pub fn stands(helper: Option<u32>, above: f32, said: impl Into<Element>) -> Column {
   around(helper, column(helper, above).child(said))
 }
 
 /// The edge of a step that has the focus stands outside of it.
-fn column(helper: Option<u32>, above: Option<Space>) -> Column {
-  let column = Column::new()
-    .width(ALL)
-    .overflow_visible()
-    .padding_top(above.map_or(0.0, Space::px));
+fn column(helper: Option<u32>, above: f32) -> Column {
+  let column = Column::new().width(ALL).overflow_visible().padding_top(above);
   match helper {
     None => column.max_width(WIDEST),
     Some(_) => column,
@@ -81,7 +78,7 @@ pub fn about(says: &Says) -> f32 {
         lines if lines > MOST_LINES as usize => FIRST_LINES as usize + 1,
         lines => lines,
       };
-      pictures + lines as f32 * ROW + 2.0 * Space::Sm.px() + HIGH
+      pictures + lines as f32 * ROW + 2.0 * Space::Sm.px() + ROW_BELOW
     }
     Says::Task(text) => rows(text) + 2.0 * Space::Md.px(),
     Says::Text(text) => rows(text),
@@ -172,6 +169,7 @@ impl Component for LineRow {
         let row = Column::new()
           .width(ALL)
           .max_width(WIDEST + LEFT_OF_WORDS)
+          .padding_top(Space::Sm)
           .child(ctx.mount_keyed::<UnderRow>("under", under.clone()));
         return Column::new()
           .width(ALL)
@@ -192,9 +190,14 @@ impl Component for LineRow {
         let under = self.part.map(|_| ctx.mount_keyed::<UnderRow>("under", under));
         let block = Column::new()
           .align_items(Alignment::End)
+          .spacing(Space::Sm)
           .child(said)
           .with_children(under);
         column.align_items(Alignment::End).child(self.watched(block))
+      }
+      // The space above a reply is not a part of it, as that between its lines is.
+      None if matches!(line.says, Says::Agent { .. }) => {
+        column.child(self.watched(Column::new().width(ALL).child(said)))
       }
       None => self.watched(column.child(said)),
     };
