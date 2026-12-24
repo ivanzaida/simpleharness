@@ -17,7 +17,7 @@ use crate::controls::{icon_button, plain, spinner, tip};
 use crate::i18n::Words;
 use crate::menu::{Handle, Menu, WIDTH, item, menu};
 use crate::rows::{LEAST_OF_A_NAME, cut};
-use crate::signals::set;
+use crate::signals::{Watching, set};
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
 use crate::words;
 
@@ -57,6 +57,7 @@ struct Line {
   begins: ElementRef,
   last: ElementRef,
   too_long: Signal<Option<TooLong>>,
+  watching: Watching,
 }
 
 #[derive(Clone, PartialEq)]
@@ -74,6 +75,7 @@ impl Component for Line {
       begins: ElementRef::new(),
       last: ElementRef::new(),
       too_long: ctx.signal(None),
+      watching: Watching::default(),
     }
   }
 
@@ -123,23 +125,21 @@ impl Line {
   fn measure(&self, row: &SettingsRow, needs: Option<f32>) {
     let (row, too_long) = (row.clone(), self.too_long.clone());
     let (room, begins, last) = (self.room.clone(), self.begins.clone(), self.last.clone());
-    let measures = move || {
-      let has = room.width();
-      let needs = needs.unwrap_or_else(|| {
-        // Only with the project as short as it can be does the last one reach out of its part of the row.
-        let (begins, last) = (begins.bounds(), last.bounds());
-        has + (last.x + last.width) - (begins.x + begins.width)
+    self
+      .watching
+      .watches_only([&self.room, &self.begins, &self.last], move || {
+        let has = room.width();
+        let needs = needs.unwrap_or_else(|| {
+          // Only with the project as short as it can be does the last one reach out of its part of the row.
+          let (begins, last) = (begins.bounds(), last.bounds());
+          has + (last.x + last.width) - (begins.x + begins.width)
+        });
+        let long = (needs > has + 0.5).then(|| TooLong {
+          row: row.clone(),
+          needs,
+        });
+        set(&too_long, long);
       });
-      let long = (needs > has + 0.5).then(|| TooLong {
-        row: row.clone(),
-        needs,
-      });
-      set(&too_long, long);
-    };
-    for part in [&self.room, &self.begins, &self.last] {
-      let measures = measures.clone();
-      part.observe_rect_before_paint(move |_| measures());
-    }
   }
 }
 
@@ -268,6 +268,7 @@ impl Settings<'_> {
           .radius(Radius::Md)
       })
       .style(ButtonPart::Label, |label| label.typography(Type::Caption))
+      .style(ButtonPart::Icon, |symbol| symbol.foreground(setting.shade))
       .rules(&ink(setting.shade, menu.is_open()))
       .tooltip_when_cut(true);
     if let Some(symbol) = setting.symbol {

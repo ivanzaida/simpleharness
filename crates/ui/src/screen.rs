@@ -326,8 +326,9 @@ impl Screen {
   #[track_caller]
   pub fn sticks_out_of(&mut self, id: &str) -> Vec<String> {
     let mut inside = Vec::new();
-    if let Some(element) = self.found(id) {
-      in_sight(element, &mut inside);
+    match self.found(id) {
+      Some(element) => in_sight(element, &mut inside),
+      None => self.lacks(id),
     }
     let mut bounds_of = |element: NodeId| {
       let element = self.tree.find_element(|other| other.node_id() == element);

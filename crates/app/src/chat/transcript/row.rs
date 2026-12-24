@@ -168,7 +168,7 @@ impl LineRow {
       Says::You { text, pictures } => {
         let pictures = (!pictures.is_empty()).then(|| small(&chat, &format!("message-{key}"), pictures, Whose::Yours));
         // Without words an empty bubble would stand there.
-        let message = (!text.is_empty()).then(|| your_message(&written_out(text)));
+        let message = (!text.is_empty()).then(|| your_message(ctx, &written_out(text)));
         Column::new()
           .width(ALL)
           .spacing(Space::Sm)

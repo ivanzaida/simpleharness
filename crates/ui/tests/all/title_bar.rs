@@ -491,6 +491,20 @@ fn title_bar_makes_the_field_narrower_and_no_button() {
 }
 
 #[test]
+fn title_bar_says_nothing_over_the_field() {
+  let mut stage = Stage::of(SMALL, renaming(&Signal::new(true), &NAME.repeat(10)));
+  let screen = &mut stage.screen;
+  let whole = format!("ferry-times · {}", NAME.repeat(10));
+  screen.hover("field");
+  screen.wait(REST);
+  assert!(!screen.shows(&whole));
+  let field = screen.bounds("field");
+  screen.hover_at(field.x - 20.0, field.center().1);
+  screen.wait(REST);
+  assert!(screen.shows(&whole), "the name of the project is cut");
+}
+
+#[test]
 fn title_bar_works_with_the_keys_alone() {
   let mut stage = Stage::of(SIZE, |bar, handle| {
     with_all(bar, State::AtRest)

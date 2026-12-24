@@ -170,7 +170,6 @@ fn closing_lists_first_what_waits_and_then_what_works() {
   ];
   in_order(&screen.text("closing"), &parts);
   assert_eq!(screen.focus().as_deref(), Some("closing-keep"));
-  screen.picture("closing-while-working");
 
   screen.click("closing-more");
   let texts = screen.text("closing");
@@ -321,7 +320,6 @@ fn closing_line_says_after_a_second_that_the_runner_starts_again() {
   screen.wait(SECOND - LESS);
   assert!(screen.shows(AGAIN));
   assert!(!screen.is_there("runner-try-again"));
-  screen.picture("runner-starting-again");
 
   stage.reach(Reach::Works);
   screen.until("the runner is there", |screen| screen.desk.known.is_there());
@@ -339,7 +337,6 @@ fn closing_line_says_why_the_runner_does_not_start() {
   goes(&stage, &mut screen, Reach::Fails(MISSING.to_owned()));
   screen.awaits(NOT_STARTED);
   assert!(screen.shows(MISSING));
-  screen.picture("runner-not-started-in-a-chat");
 
   let to_the_box = screen.desk.places.message_box().get_untracked();
   stage.reach(Reach::Waits);
@@ -395,7 +392,6 @@ fn closing_page_says_that_the_runner_starts_and_why_it_does_not() {
   stage.reach(Reach::Fails(denied.clone()));
   screen.awaits(NOT_STARTED);
   assert!(screen.shows(&denied) && !screen.shows(STARTS));
-  screen.picture("runner-not-started");
 
   stage.reach(Reach::Works);
   screen.click("runner-try-again");

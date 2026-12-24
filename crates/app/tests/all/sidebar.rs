@@ -30,12 +30,12 @@ use crate::support::world::World;
 
 const MINUTE: u64 = 60_000;
 const DAY: u64 = 24 * 60 * MINUTE;
-const WEEK: u64 = 7 * DAY;
+pub const WEEK: u64 = 7 * DAY;
 const MONTH: u64 = 30 * DAY;
-const FARES: ChatId = 101;
+pub const FARES: ChatId = 101;
 const SUMMER: ChatId = 102;
 const SET_UP: ChatId = 103;
-const BY_DATE: ChatId = 104;
+pub const BY_DATE: ChatId = 104;
 const PHOTOS: ChatId = 105;
 const LOADER_CIRCLE: char = '\u{E10A}';
 const RIGHT_TO_LEFT: &str = "جداول العبارات الشتوية لميناء الشمال كما كتبها مكتب الميناء في السنة الماضية";
@@ -62,14 +62,14 @@ fn archived(id: ChatId, project: &str, title: &str, ago: u64) -> Conversation {
   chat
 }
 
-fn with_an_archive() -> World {
+pub fn with_an_archive() -> World {
   let mut world = scene::world();
   world.chats.extend([
     archived(FARES, FERRY_TIMES, "Fares for bicycles", 3 * WEEK),
     archived(SUMMER, FERRY_TIMES, "Summer timetable 2026", 4 * MONTH),
     archived(SET_UP, FERRY_TIMES, "Set up the project", 5 * MONTH),
-    archived(BY_DATE, PHOTO_SORTER, "Rename photos by date", 2 * MONTH),
-    archived(PHOTOS, NOTES_SITE, "Show photos on the start page", 3 * MONTH),
+    archived(BY_DATE, PHOTO_SORTER, "Rename photos by date", 3 * WEEK),
+    archived(PHOTOS, NOTES_SITE, "Show photos on the start page", 6 * WEEK),
   ]);
   world
 }

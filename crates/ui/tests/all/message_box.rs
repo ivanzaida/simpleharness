@@ -82,7 +82,12 @@ impl Draft {
 
   fn agent(&self) -> Agent {
     let (agent, model) = self.agent.clone();
-    Arc::new(move |ctx| agent_picker(&agent, &model).id("agent").on_click(|_| {}).mount(ctx))
+    Arc::new(move |ctx| {
+      agent_picker(&agent, &model, false)
+        .id("agent")
+        .on_click(|_| {})
+        .mount(ctx)
+    })
   }
 
   fn on_press(&self) -> OnPress {
@@ -712,7 +717,7 @@ fn message_box_says_whole_what_it_cuts() {
 fn message_box_shows_the_agent_it_was_given() {
   let mut screen = Screen::of((400, 200), |ctx| {
     let picker =
-      |id: &'static str, agent: &str, model: &str, ctx: &mut Ctx| agent_picker(agent, model).id(id).mount(ctx);
+      |id: &'static str, agent: &str, model: &str, ctx: &mut Ctx| agent_picker(agent, model, false).id(id).mount(ctx);
     Column::new()
       .spacing(Space::Sm)
       .child(picker("whole", "Codex", "GPT-6.3-Astra Medium", ctx))

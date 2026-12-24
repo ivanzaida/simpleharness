@@ -150,7 +150,6 @@ fn transcript_shows_an_agent_at_work_and_what_its_helper_is_at() {
   ] {
     assert!(screen.shows(says), "“{says}” is missing:\n{}", screen.texts());
   }
-  screen.picture("agent-working");
 
   let delegates = step(&mut screen, "Delegating");
   screen.click(&delegates);
@@ -386,7 +385,6 @@ fn transcript_asks_for_an_output_only_while_it_is_open() {
   screen.awaits("Compiling ferry-times");
   stage.chat(CSV, |chat| chat.prints(1, "running 3 tests\n"));
   screen.awaits("running 3 tests");
-  screen.picture("command-running");
 
   screen.click(&running);
   screen.settle();
@@ -517,7 +515,6 @@ fn transcript_gives_an_output_ten_lines_and_begins_at_its_end() {
   let output = format!("{failed}-output");
   assert_eq!(screen.bounds(&output).height, TEN_LINES);
   assert!(!screen.shows("line 1."), "it begins at its end");
-  screen.picture("tests-failed");
 
   let place = screen.bounds("lines");
   screen.scroll(&output, -5000.0);
@@ -625,7 +622,6 @@ fn transcript_makes_a_short_output_no_higher_than_it_is() {
   screen.settle();
   let height = screen.bounds(&format!("{running}-output")).height;
   assert_eq!(height, 7.0 * 18.0 + 16.0);
-  screen.picture("autopilot");
 }
 
 const FAILED: &str = r"     Running tests\gtfs_import.rs
@@ -819,8 +815,6 @@ fn transcript_puts_the_way_back_over_the_lines() {
   assert!(screen.in_view(&last) && !screen.is_there("lines-end"));
   screen.scroll("lines", -140.0);
   screen.awaits_id("lines-end");
-  screen.settle();
-  screen.picture("scrolled-up");
 }
 
 #[test]
@@ -1089,12 +1083,10 @@ fn transcript_shows_the_pictures_of_a_message_and_of_a_step() {
   let line = screen.bounds(&read);
   assert_eq!((brought.width, brought.height), (384.0, 240.0));
   assert_eq!((brought.x, brought.y), (line.x, line.y + line.height + 8.0));
-  screen.picture("pictures-in-a-chat");
 
   screen.click(&second);
   screen.awaits("2 of 2");
   screen.settle();
-  screen.picture("picture-open");
   screen.key("Left");
   screen.awaits("1 of 2");
   screen.key("Escape");
@@ -1202,7 +1194,6 @@ fn transcript_shows_what_a_tool_was_sent() {
   screen.click(&used);
   screen.awaits("\"repo\"");
   assert!(screen.shows("\"number\""));
-  screen.picture("tool-call");
 }
 
 #[test]
@@ -1211,8 +1202,6 @@ fn transcript_of_tests_that_passed() {
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   let ran = step(&mut screen, "3 passed, 6 s");
-  screen.settle();
-  screen.picture("tests-passed");
   screen.click(&ran);
   screen.awaits("test result: ok");
 }

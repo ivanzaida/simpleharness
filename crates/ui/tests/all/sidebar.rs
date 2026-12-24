@@ -1,3 +1,4 @@
+use std::iter;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -8,7 +9,7 @@ use lurq::core::Signal;
 use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::Element;
 use simpleharness_ui::menu::{Handle, item, menu};
-use simpleharness_ui::rows::{ChatRow, Mark, ProjectRow};
+use simpleharness_ui::rows::{ChatRow, Mark, ProjectRow, button};
 use simpleharness_ui::sidebar::{Pressed, Shows, Sidebar, WIDTH};
 use simpleharness_ui::signals::set;
 
@@ -189,6 +190,34 @@ fn sidebar_scrolls_only_what_is_below_the_heading() {
   assert_eq!(screen.bounds("side-filter"), filter);
   let last = screen.bounds("chat-99");
   assert!(last.y + last.height <= settings.y);
+}
+
+#[test]
+fn sidebar_scrolls_beside_the_buttons_of_its_rows() {
+  let mut stage = Stage::of(|sidebar| {
+    let more = button("ellipsis", "More").id("more");
+    let more = ProjectRow {
+      id: "project".into(),
+      name: "ferry-times".to_owned(),
+      folded: None,
+      is_selected: false,
+      buttons: vec![more.into()],
+      on_click: Arc::new(|| {}),
+    };
+    Sidebar {
+      rows: iter::once(more.into()).chain(hundred()).collect(),
+      ..sidebar
+    }
+  });
+  let screen = &mut stage.screen;
+  screen.hover("project");
+  screen.settle();
+  let (row, more) = (screen.bounds("project"), screen.bounds("more"));
+  let quads = screen.painted();
+  let is_bar = |quad: &&Quad| quad.width == 4.0 && quad.y >= row.y && quad.height > 20.0;
+  let bars: Vec<_> = quads.iter().filter(is_bar).map(|quad| quad.x).collect();
+  assert_eq!(bars, [more.x + more.width]);
+  assert_eq!(bars[0] + 4.0, row.x + row.width);
 }
 
 #[test]
