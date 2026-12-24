@@ -97,7 +97,7 @@ pub struct LineRow {
   grows: Memo<bool>,
   key: Option<Key>,
   reading: Reading,
-  element: ElementRef,
+  element: Arc<ElementRef>,
 }
 
 impl Component for LineRow {
@@ -111,7 +111,10 @@ impl Component for LineRow {
       growing,
       ..
     } = ctx.props::<RowProps>().clone();
-    let key = item.key();
+    let (key, element) = (item.key(), Arc::new(ElementRef::new()));
+    if key.is_some() {
+      reading.scrolled().has_row(&element);
+    }
     let was_at = AtomicUsize::new(match item {
       Item::Line { at, .. } => at,
       Item::Bottom(_) => 0,
@@ -132,7 +135,7 @@ impl Component for LineRow {
       grows: ctx.memo(move || growing.get().is_some_and(|growing| Some(growing) == key)),
       key,
       reading,
-      element: ElementRef::new(),
+      element,
     }
   }
 
@@ -146,14 +149,14 @@ impl Component for LineRow {
       return Column::new();
     };
     let said = self.said(ctx, &props, &line);
-    stands(props.of.helper, above, said).ref_element(self.element.clone())
+    stands(props.of.helper, above, said).ref_element((*self.element).clone())
   }
 
   fn after_layout(&self) {
     if let Some(key) = self.key
       && self.element.is_attached()
     {
-      self.reading.measured(key, &self.element);
+      self.reading.measured(key, self.element.height());
     }
   }
 }

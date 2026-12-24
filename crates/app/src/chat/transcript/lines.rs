@@ -2,14 +2,12 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::{KeyboardEvent, MouseEvent, ScrollEvent};
-use lurq::components::{Column, Stack, VirtualizedList};
+use lurq::components::{Column, Stack};
 use lurq::core::Memo;
 use lurq::layout::StackAlignment;
 use lurq::node::Element;
 use lurq::node::padding::Padding;
 use simpleharness_ui::chat::to_the_end;
-use simpleharness_ui::controls::focus;
 use simpleharness_ui::reply::Pressed;
 use simpleharness_ui::theme::Space;
 
@@ -133,7 +131,7 @@ impl Component for Lines {
       Arc::new(move || {
         reading.to_the_end();
         // The button is gone then.
-        focus.focus(reading.region());
+        focus.focus(&reading.scrolled().region);
       })
     };
     Self {
@@ -147,8 +145,7 @@ impl Component for Lines {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let bar = ctx.theme().scrollbar().clone();
-    let [turned, estimated, pressed, keyed] = [(); 4].map(|()| self.reading.clone());
+    let estimated = self.reading.clone();
     let row = RowProps {
       of: self.of.clone(),
       item: Item::Bottom(Space::Sm),
@@ -159,13 +156,11 @@ impl Component for Lines {
     let items = self.items.get();
     let is_new = |item: &&Item| item.key().is_none_or(|key| self.reading.height(key).is_none());
     let new = items.iter().rev().take_while(is_new);
-    let comes = new.map(|item| item.height(&self.reading)).sum();
-    let list = VirtualizedList::new_shared(ctx, items)
-      .with_scroll_state(self.reading.scroll().clone())
-      .scrollbar(bar)
-      .overscan_px(self.reading.beside(comes))
+    let new_at_end = new.map(|item| item.height(&self.reading)).sum();
+    let list = self
+      .reading
+      .list(ctx, &items, new_at_end)
       .estimate_height(move |item| item.height(&estimated))
-      .on_scroll(move |event: ScrollEvent| turned.turns(event.delta_y))
       .width(ALL)
       .flex(1.0)
       .mount_keyed::<LineRow, _, _, _>(Item::name, move |item| RowProps {
@@ -181,26 +176,11 @@ impl Component for Lines {
       reading: self.reading.clone(),
       on_press: self.on_end.clone(),
     };
-    let region = Column::new()
-      .id(id)
-      .size(ALL, ALL)
-      .ref_element(self.reading.region().clone())
-      .tab_index(0)
-      .describe("a11y_role", "region")
-      .describe("a11y_name", name)
-      .focus_visible(|style| style.outline(focus().offset(-2.0)))
-      .on_key_down(move |event: KeyboardEvent| {
-        if event.focus_within && keyed.takes_key(&event) {
-          event.stop_propagation();
-          event.prevent_default();
-        }
-      })
-      .on_mouse_down(move |event: MouseEvent| pressed.takes_press(&event))
-      .child(list);
+    let region = self.reading.scrolled().around(Column::new(), name);
     Stack::new()
       .size(ALL, ALL)
       .stack_align(StackAlignment::BottomCenter)
-      .child(region)
+      .child(region.id(id).size(ALL, ALL).child(list))
       .child(ctx.mount_keyed::<ToTheEnd>("end", end))
   }
 
