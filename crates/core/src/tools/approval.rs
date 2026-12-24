@@ -7,7 +7,7 @@ use serde_json::Value;
 use simpleharness_link::approval as shown;
 pub use simpleharness_link::approval::Mode;
 use simpleharness_link::server::ServerPlace;
-use simpleharness_link::visible::written_out;
+use simpleharness_link::visible::{name_written_out, written_out};
 use simpleharness_link::wire::LONGEST;
 use url::Url;
 
@@ -96,8 +96,8 @@ impl Need {
     match self {
       Self::Read(place) => keys(place),
       Self::Change(place) => match place.runs(call) {
-        Some(shown::Special::Runs(name)) => Some(shown::Special::Runs(visible(&name))),
-        Some(shown::Special::Repository(folder)) => Some(shown::Special::Repository(visible(&folder))),
+        Some(shown::Special::Runs(name)) => Some(shown::Special::Runs(name_written_out(&name))),
+        Some(shown::Special::Repository(folder)) => Some(shown::Special::Repository(name_written_out(&folder))),
         _ => keys(place),
       },
       _ => None,
@@ -107,12 +107,12 @@ impl Need {
   fn shown(&self, special: Option<shown::Special>, room: &mut Room) -> shown::Need {
     match self {
       Self::Read(place) => shown::Need::Read {
-        path: visible(&place.shown),
+        path: name_written_out(&place.shown),
         outside: place.outside,
         special,
       },
       Self::Change(place) => shown::Need::Change {
-        path: visible(&place.shown),
+        path: name_written_out(&place.shown),
         outside: place.outside,
         special,
       },
@@ -124,7 +124,7 @@ impl Need {
       } => shown::Need::Command {
         command: visible(command),
         shell: visible(shell),
-        folder: visible(&plain(folder)),
+        folder: name_written_out(&plain(folder)),
         background: *background,
       },
       Self::Input { command, text, close } => shown::Need::Input {
@@ -192,10 +192,11 @@ fn all_visible(value: &Value) -> Value {
   match value {
     Value::String(text) => visible(text).into(),
     Value::Array(items) => items.iter().map(all_visible).collect(),
-    // What looks like a written out character is told from one, or two names could become the same and one be lost.
+    // Of two names that become the same one would be lost.
     Value::Object(fields) => {
-      let name = |name: &str| visible(&name.replace("\\u{", "\\u{5C}u{"));
-      let fields = fields.iter().map(|(field, value)| (name(field), all_visible(value)));
+      let fields = fields
+        .iter()
+        .map(|(field, value)| (name_written_out(field), all_visible(value)));
       Value::Object(fields.collect())
     }
     other => other.clone(),
@@ -289,7 +290,7 @@ impl Room {
       })
     });
     shown::FileChange {
-      path: visible(&change.place.shown),
+      path: name_written_out(&change.place.shown),
       before,
       after,
     }
@@ -371,7 +372,7 @@ impl Grant {
   fn shown(&self) -> shown::Offer {
     match self {
       Self::Command { command, .. } => shown::Offer::Command(visible(command)),
-      Self::File { path, .. } => shown::Offer::File(visible(&plain(path))),
+      Self::File { path, .. } => shown::Offer::File(name_written_out(&plain(path))),
       Self::Tool(tool) => shown::Offer::Tool(visible(tool)),
       Self::ServerTool { server, tool } => shown::Offer::ServerTool {
         server: visible(&server.name),
@@ -379,7 +380,7 @@ impl Grant {
       },
       Self::Server(server) => shown::Offer::Server(visible(&server.name)),
       Self::Site(site) => shown::Offer::Site(site.strip_suffix(":443").unwrap_or(site).into()),
-      Self::Folder(folder) => shown::Offer::Folder(visible(&plain(folder))),
+      Self::Folder(folder) => shown::Offer::Folder(name_written_out(&plain(folder))),
     }
   }
 }
