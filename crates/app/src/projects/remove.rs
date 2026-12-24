@@ -14,11 +14,12 @@ use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{main, quiet};
 use simpleharness_ui::dialog::{buttons, question, refused, says};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::rows::{Entry, Mark, card, folding, row};
+use simpleharness_ui::rows::{card, folding, row};
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::words::{chat_name, split_path};
 
 use super::fold;
+use crate::closing::with_state;
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::Busy;
@@ -125,7 +126,10 @@ impl RemoveProject {
       true => heading,
       false => heading.detail(&*written_out(folder)),
     };
-    let busy = busy.iter().map(|(busy, shown)| Element::from(busy_chat(*busy, shown)));
+    let busy = busy.iter().map(|(busy, shown)| {
+      let row = row(chat_name(&shown.chat)).key(shown.chat.id.to_string());
+      Element::from(with_state(row, *busy))
+    });
     let busy = folding("remove-project-more", &self.has_all, FIRST, busy.collect());
     card()
       .spacing(Space::Xxs)
@@ -184,14 +188,5 @@ fn stops(words: &Words, busy: &[(Busy, &Arc<Shown>)]) -> Option<Arc<str>> {
     }
     [_] => Some(words.t("sidebar.remove.stops_agent")),
     _ => Some(words.t("sidebar.remove.stops_all")),
-  }
-}
-
-fn busy_chat(busy: Busy, shown: &Shown) -> Entry {
-  let row = row(chat_name(&shown.chat)).key(shown.chat.id.to_string());
-  match busy {
-    Busy::Waits => row.leading(Mark::Needs).trouble(busy.words()),
-    Busy::Works => row.leading(Mark::Works).note(busy.words()),
-    Busy::Runs(_) => row.symbol("square-terminal").note(busy.words()),
   }
 }

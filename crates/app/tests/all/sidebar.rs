@@ -112,6 +112,13 @@ fn new_chat(folder: &str) -> Place {
   }
 }
 
+fn shows_the_archive(screen: &mut Screen) {
+  screen.click("sidebar-filter");
+  screen.settle();
+  screen.click("sidebar-show-archived");
+  screen.settle();
+}
+
 fn inside(screen: &mut Screen, id: &str) -> Vec<Quad> {
   let bounds = screen.bounds(id);
   let mut quads = screen.painted();
@@ -404,13 +411,7 @@ fn sidebar_shows_the_archived_chats_in_place_of_the_others() {
 fn sidebar_leaves_out_projects_without_archived_chats() {
   let stage = Stage::drawn();
   let mut screen = alone(&stage);
-  let opens = |screen: &mut Screen| {
-    screen.click("sidebar-filter");
-    screen.settle();
-    screen.click("sidebar-show-archived");
-    screen.settle();
-  };
-  opens(&mut screen);
+  shows_the_archive(&mut screen);
   assert_eq!(rows(&screen), Vec::<String>::new());
   assert!(screen.shows("No archived chats"));
   stage.chat(HEIC, |chat| chat.listed.put_away = true);
@@ -422,10 +423,7 @@ fn sidebar_leaves_out_projects_without_archived_chats() {
 fn sidebar_marks_the_way_back_for_all_chats_that_are_out_of_sight() {
   let stage = Stage::with(with_an_archive());
   let mut screen = alone(&stage);
-  screen.click("sidebar-filter");
-  screen.settle();
-  screen.click("sidebar-show-archived");
-  screen.settle();
+  shows_the_archive(&mut screen);
   assert_eq!(mark(&mut screen, "sidebar-back"), Some(Mark::Works));
   stage.chat(PARSER, |chat| stands(chat, Now::Waiting, None));
   screen.settle();

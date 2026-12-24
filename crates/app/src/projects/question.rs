@@ -11,7 +11,7 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::theme::Type;
 use simpleharness_ui::words::split_path;
 
-use super::{choose, is_taken, take};
+use super::{choose, is_taken, take, takes_back_the_mode};
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::place::Opened;
@@ -94,6 +94,10 @@ impl FolderQuestion {
       taking.run(&desk, takes, move |folder| {
         shows.dialogs.close(&opened);
         is_taken(&shows, &folder, trusted_by.as_deref());
+        if trusted_by.is_none() {
+          // The settings that are known here may not have the project yet, nor that its chats begin with asking.
+          takes_back_the_mode(&shows);
+        }
       });
     }
   }
