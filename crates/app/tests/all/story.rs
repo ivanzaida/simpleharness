@@ -1570,6 +1570,19 @@ fn story_writes_out_what_hides() {
   assert_eq!(said[2], r"plan, works: [ ] a\u{202E}b");
 }
 
+#[test]
+fn story_shortens_a_folder_between_its_names() {
+  let folder = "E:\\harbour\\timetables\\checked\u{202e}dnah-yb-for-the-office-of-the-harbour-in-2026";
+  for path in [folder.to_owned(), folder.replace('\u{202e}', r"\u{202E}")] {
+    let mut chat = begun();
+    chat.calls("a", "list_files", json!({ "path": path }));
+    assert_eq!(
+      after_the_byline(&chat),
+      [r"running: Listing E:\…\checked\u{202E}dnah-yb-for-the-office-of-the-harbour-in-2026"]
+    );
+  }
+}
+
 fn given_up(chat: &mut Conversation) {
   chat.said("Und jetzt?");
   chat.begins(&codex());
