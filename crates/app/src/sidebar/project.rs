@@ -8,6 +8,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::ChatId;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::keys::Keys;
 use simpleharness_ui::menu::{Handle, Menu, item, menu};
 use simpleharness_ui::rows::{Mark, ProjectRow, button, sidebar_link};
 use simpleharness_ui::theme::Space;
@@ -86,12 +87,11 @@ impl Component for ListedProject {
     let more = button("ellipsis", &words.t("sidebar.more")).id(format!("{id}-more"));
     let mut buttons = vec![self.menu.on(more).mount(ctx)];
     if !props.is_archive {
+      let (keys, id) = (Keys::of(ctx), format!("{id}-new-chat"));
+      let begins = keys.presses().once(&id, self.new_chat(&props.folder));
       let new_chat = button("square-pen", &words.t("sidebar.new_chat"))
-        .id(format!("{id}-new-chat"))
-        .on_click({
-          let begins = self.new_chat(&props.folder);
-          move |_| begins()
-        });
+        .id(id)
+        .on_click(begins);
       buttons.push(new_chat.mount(ctx));
     }
     let heading = ProjectRow {

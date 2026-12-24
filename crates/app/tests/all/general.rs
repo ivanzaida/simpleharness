@@ -1,3 +1,4 @@
+use lurq::app::events::MouseButton;
 use simpleharness::place::{Page, Place};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::messages::Ask;
@@ -99,6 +100,29 @@ fn general_sidebar_leads_to_each_page_and_back_to_the_chat() {
   assert_eq!(now(&screen), Place::Chat(CSV));
   screen.desk.places.back();
   assert_eq!(now(&screen), Place::Settings(Page::General));
+}
+
+#[test]
+fn general_double_click_on_the_way_back_begins_no_chat() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.desk.places.go(Place::Settings(Page::General));
+  screen.settle();
+  let back = screen.bounds("settings-back");
+  let (x, y) = back.center();
+  screen.click("settings-back");
+  screen.wait(DOUBLE / 2);
+  let new_chat = screen.bounds("sidebar-new-chat");
+  assert_eq!((new_chat.x, new_chat.y), (back.x, back.y));
+  screen.click_at(x, y, MouseButton::Left, 1);
+  screen.settle();
+  assert_eq!(now(&screen), Place::Chat(CSV));
+
+  screen.wait(DOUBLE);
+  screen.click_at(x, y, MouseButton::Left, 1);
+  screen.settle();
+  assert!(matches!(now(&screen), Place::NewChat { .. }));
 }
 
 #[test]

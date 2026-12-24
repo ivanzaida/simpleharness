@@ -14,8 +14,10 @@ use simpleharness_link::approval::{FileChange, Part};
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::code::{File, Stands};
+use simpleharness_ui::dialogs::{Dialogs, Own};
 use simpleharness_ui::diff::{Diff, Shown};
 use simpleharness_ui::i18n;
+use simpleharness_ui::keys::Keys;
 use simpleharness_ui::output::{Output, Printed};
 use simpleharness_ui::screen::{Backstage, now, zone};
 use simpleharness_ui::theme;
@@ -524,6 +526,7 @@ impl Component for Drawn {
 
   fn create(ctx: &mut Ctx) -> Self {
     ctx.provide(Clock::standing(now(), zone()));
+    ctx.provide(Keys::new(Dialogs::<Own>::default(), Signal::new(true)));
     Self
   }
 
