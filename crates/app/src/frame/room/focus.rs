@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use lurq::app::ctx::{Ctx, FocusHandle};
@@ -16,8 +17,9 @@ pub struct Focus {
   handle: FocusHandle,
   over: [Over; 3],
   owed: Arc<Mutex<Option<Owed>>>,
+  entered: AtomicU64,
   _pays: Effect,
-  _enters: [Effect; 2],
+  _enters: Effect,
 }
 
 struct Over {
@@ -88,22 +90,14 @@ impl Focus {
         }
       })
     };
-    let is_asked = {
-      let (places, handle) = (desk.places.clone(), handle.clone());
-      Effect::new(move || {
-        if places.asks_for_entry().get() > 0 {
-          handle.focus(places.entry_of_settings());
-        }
-      })
-    };
     // What was pressed to open a page of the settings mostly goes with what was there before.
-    let is_opened = {
-      let (places, keys, handle) = (desk.places.clone(), desk.keys.clone(), handle.clone());
+    let enters = {
+      let (places, keys) = (desk.places.clone(), desk.keys.clone());
       Effect::new(move || {
         let has_asked = places.asks().get() > 0;
         let is_settings = places.now().with_untracked(|now| matches!(now, Place::Settings(_)));
         if has_asked && is_settings && keys.were_pressed_last() {
-          handle.focus(places.entry_of_settings());
+          places.to_entry();
         }
       })
     };
@@ -112,8 +106,19 @@ impl Focus {
       handle,
       over: std::array::from_fn(|_| Over::new(desk)),
       owed,
+      entered: AtomicU64::new(desk.places.asks_for_entry().get_untracked()),
       _pays: pays,
-      _enters: [is_asked, is_opened],
+      _enters: enters,
+    }
+  }
+
+  /// To be called in a `render` before anything in it reads the page. The runner's thread changes that first and then asks, and
+  /// the focus that is asked for elsewhere, while the window is drawn, goes to the entry of the page before.
+  pub fn enters(&self, ctx: &Ctx) {
+    let places = &self.desk.places;
+    let asked = places.asks_for_entry().get();
+    if self.entered.swap(asked, Ordering::Relaxed) != asked {
+      ctx.focus(places.entry_of_settings());
     }
   }
 

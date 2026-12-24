@@ -1,4 +1,13 @@
+use std::sync::Arc;
+
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseButton;
+use lurq::components::{Column, Stack};
+use lurq::core::Signal;
+use lurq::node::Element;
+use simpleharness::desk::Desk;
+use simpleharness::frame::Frame;
 use simpleharness::place::{Dialog, Page, Place};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::messages::{Ask, Refusal};
@@ -12,7 +21,7 @@ use crate::agents::{fails, not_installed, signed_out, stands};
 use crate::support::scene::{
   CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, NORTHWIND, OLLAMA, OPENROUTER, PERSONAL, PHOTO_SORTER,
 };
-use crate::support::screen::Screen;
+use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::{Reach, Stage};
 use crate::support::world::World;
 
@@ -941,6 +950,71 @@ fn general_page_after_that_of_a_removed_project_has_the_focus_in_the_sidebar() {
   screen.settle();
   assert_eq!(screen.focus().as_deref(), Some("remove"));
   screen.key("Enter");
+  screen.settle();
+  assert_eq!(now(&screen), Place::Settings(Page::Agents));
+  assert_eq!(screen.focus().as_deref(), Some("settings-agents"));
+}
+
+/// Does something else as it is drawn, as the thread of the runner can.
+#[derive(Clone)]
+struct Meanwhile {
+  begins: Signal<bool>,
+  does: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl PartialEq for Meanwhile {
+  fn eq(&self, other: &Self) -> bool {
+    self.begins.id() == other.begins.id()
+  }
+}
+
+struct Drawn;
+
+impl Component for Drawn {
+  type Props = Meanwhile;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Meanwhile { begins, does } = ctx.props::<Meanwhile>().clone();
+    if begins.get() {
+      does();
+    }
+    Column::new()
+  }
+}
+
+#[test]
+fn general_page_has_the_focus_in_the_sidebar_when_it_changes_while_the_window_is_drawn() {
+  let stage = Stage::drawn();
+  let begins = Signal::new(false);
+  let draws = {
+    let begins = begins.clone();
+    move |ctx: &mut Ctx| {
+      let desk = Desk::of(ctx);
+      let does = {
+        let places = desk.places.clone();
+        Arc::new(move || places.forget(|place| *place == Place::Settings(of(PHOTO_SORTER))))
+      };
+      let meanwhile = Meanwhile {
+        begins: begins.clone(),
+        does,
+      };
+      Stack::new()
+        .child(Element::component::<Frame>(desk))
+        .child(Element::component::<Drawn>(meanwhile))
+        .into()
+    }
+  };
+  let mut screen = Screen::of(&stage, SIZE, draws);
+  for page in [Page::Agents, of(PHOTO_SORTER)] {
+    screen.desk.places.go(Place::Settings(page));
+    screen.settle();
+  }
+  tabs_to(&mut screen, "remove-from-list");
+  begins.set(true);
   screen.settle();
   assert_eq!(now(&screen), Place::Settings(Page::Agents));
   assert_eq!(screen.focus().as_deref(), Some("settings-agents"));
