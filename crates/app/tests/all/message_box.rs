@@ -408,6 +408,38 @@ fn message_box_takes_pictures_however_they_come() {
 }
 
 #[test]
+fn message_box_takes_pictures_that_are_dropped_anywhere_on_the_chat() {
+  let stage = Stage::drawn();
+  let [line, focus] = [Shade::Line, Shade::Focus].map(|shade| shade.value(Theme::Dark));
+  for of_new_chat in [false, true] {
+    let mut screen = match of_new_chat {
+      true => new_chat(&stage),
+      false => opened(&stage, CSV),
+    };
+    let (page, message) = (screen.bounds("page"), screen.bounds("message"));
+    let above = (message.x + message.width / 2.0, page.y + 40.0);
+    let at_the_side = (page.x + 4.0, message.center().1);
+    for (many, at) in [above, at_the_side].into_iter().enumerate() {
+      let files = || [drawn("timetable-page-after.png"), PathBuf::from("E:/nowhere/notes.txt")];
+      assert_eq!(edge(&mut screen, "message"), line);
+      let renders = screen.renders(|screen| screen.drag_files_to(at, files()));
+      assert_eq!(renders, [("Whole", 1), ("TooltipHost", 1)].into());
+      assert_eq!(edge(&mut screen, "message"), focus, "{of_new_chat}, {at:?}");
+      screen.picture(&format!("message-box-takes-files-{of_new_chat}"));
+      assert!(screen.drop_files_at(at, files()));
+      screen.until("the picture is there", |screen| pictures(screen).len() == many + 1);
+      screen.awaits("notes.txt was left out.");
+      screen.settle();
+    }
+    screen.key("Ctrl+K");
+    screen.settle();
+    screen.drag_files_to(above, [drawn("timetable-page-after.png")]);
+    assert_eq!(edge(&mut screen, "message"), line, "a dialog lies over it");
+    assert!(!screen.drop_files_at(above, [drawn("timetable-page-after.png")]));
+  }
+}
+
+#[test]
 fn message_box_names_what_it_leaves_out_until_that_is_closed() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage, CSV);
@@ -440,6 +472,60 @@ fn message_box_names_what_it_leaves_out_until_that_is_closed() {
   assert!(screen.shows("The disk is full."));
   assert_eq!(screen.focus().as_deref(), Some(TEXT));
   assert_eq!(pictures(&screen).len(), 1);
+}
+
+#[test]
+fn message_box_forgets_what_it_has_left_out_once_the_message_is_sent() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  let (_folder, paths) = files(&[("notes.txt", b"17:20")]);
+  screen.drop_files("message", paths);
+  screen.awaits("notes.txt was left out.");
+  screen.click(TEXT);
+  screen.write("Look here");
+  screen.key("Enter");
+  screen.awaits_id(STOP);
+  screen.settle();
+  assert!(!screen.shows("left out"));
+}
+
+#[test]
+fn message_box_says_what_it_left_out_when_the_message_did_not_wait_to_hear_it() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  let read = Read {
+    pictures: Vec::new(),
+    others: vec!["notes.png".to_owned()],
+  };
+  let reads = reads_slowly(&screen, 1, read);
+  screen.write("Look here");
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(said(&stage), []);
+  drop(reads);
+  screen.awaits_id(STOP);
+  screen.awaits("notes.png was left out.");
+}
+
+#[test]
+fn message_box_closes_what_lies_over_the_chat_with_esc_and_keeps_the_focus() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  screen.resize(900, 760);
+  screen.desk.side.open(Pane::Changes { file: None });
+  screen.settle();
+  assert!(screen.is_there("place-of-panes"));
+  screen.click(TEXT);
+  screen.write("Look at ");
+  assert!(screen.is_there("place-of-panes"));
+  for _ in 0..2 {
+    screen.key("Esc");
+    screen.settle();
+    assert!(!screen.is_there("place-of-panes"));
+    assert_eq!(screen.focus().as_deref(), Some(TEXT));
+  }
+  screen.write("the log");
+  assert_eq!(screen.value(TEXT), "Look at the log");
 }
 
 #[test]
@@ -513,6 +599,33 @@ fn message_box_marks_the_picture_that_was_refused() {
   screen.key("Enter");
   screen.awaits_id(STOP);
   assert_eq!(said(&stage).pop().unwrap().1.images.len(), 1);
+}
+
+#[test]
+fn message_box_says_nothing_more_of_a_refused_picture_that_is_taken_away() {
+  let stage = Stage::drawn();
+  let why = "Picture 2 of 3 cannot be sent: it is broken, or neither PNG, JPEG, GIF nor WebP.";
+  let [page, printed] = both();
+  let broken = attached("timetable.jpg", "image/jpeg", b"this is no picture".to_vec());
+  let mut screen = opened(&stage, CSV);
+  has(&shown(&screen), LOST, [page, broken, printed]);
+  screen.settle();
+  let ids = pictures(&screen);
+  screen.key("Enter");
+  screen.awaits(why);
+  screen.settle();
+  screen.click(&format!("{}-remove", ids[0]));
+  screen.settle();
+  assert!(screen.shows(why), "it is about another one");
+  screen.click(&format!("{}-remove", ids[1]));
+  screen.settle();
+  assert!(!screen.shows(why));
+
+  shown(&screen).refused.set(Some(refusal("The disk is full.").into()));
+  screen.awaits("The disk is full.");
+  screen.click(&format!("{}-remove", ids[2]));
+  screen.settle();
+  assert!(screen.shows("The disk is full."), "it is about no picture");
 }
 
 #[test]

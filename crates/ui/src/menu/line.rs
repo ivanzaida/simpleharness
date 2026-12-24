@@ -273,12 +273,13 @@ impl Component for HearsFirst {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let (keys, control) = (Keys::of(ctx), ctx.props::<Arc<str>>().clone());
+    let name = ctx.props::<Arc<str>>().clone();
+    let control = Keys::of(ctx).presses().control(&name);
     Row::new()
       .absolute_position(0.0, 0.0)
       .size(ALL, ALL)
       .on_click(move |event: MouseEvent| {
-        if !keys.presses().hears(&control) {
+        if !control.hears() {
           event.stop_propagation();
         }
       })

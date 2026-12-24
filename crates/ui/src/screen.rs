@@ -60,6 +60,9 @@ pub struct Screen {
   size: (u32, u32),
   pressed: Instant,
   moving: Instant,
+  frames_take: Duration,
+  draws_on_another_thread: bool,
+  has_no_time_to_draw: bool,
   wheel: Wheel,
   clipboard: Arc<Clipboard>,
   camera: Option<Camera>,
@@ -87,6 +90,9 @@ impl Screen {
       size,
       pressed: now,
       moving: now,
+      frames_take: Duration::ZERO,
+      draws_on_another_thread: false,
+      has_no_time_to_draw: false,
       wheel: Wheel::default(),
       clipboard,
       camera: None,
@@ -127,7 +133,7 @@ impl Screen {
     self.tree.set_timer_clock(Some(moment));
     self.tree.tick_timers_at(moment);
     self.tree.tick_futures();
-    if self.tree.needs_redraw() {
+    if self.tree.needs_redraw() && !self.has_no_time_to_draw {
       if self.pen.is_none() {
         self.moving += Duration::from_millis(100);
       }
@@ -143,6 +149,34 @@ impl Screen {
         self.tree.pass_headless(&mut self.app);
       }
     }
+    if !self.frames_take.is_zero() {
+      self.backstage.wait(self.frames_take);
+    }
+    match self.draws_on_another_thread {
+      true => self.backstage.clock.frame_is_handed_over(),
+      false => self.backstage.clock.frame_is_on_the_screen(),
+    }
+  }
+
+  pub fn draws_on_another_thread(&mut self) {
+    self.draws_on_another_thread = true;
+  }
+
+  pub fn before_the_next_frame(&mut self, does: impl FnOnce(&mut Self)) {
+    self.has_no_time_to_draw = true;
+    does(self);
+    self.has_no_time_to_draw = false;
+    self.turn();
+  }
+
+  pub fn frames_take(&mut self, time: Duration) {
+    self.frames_take = time;
+  }
+
+  pub fn pressed_before(&mut self, time: Duration, does: impl FnOnce(&mut Self)) {
+    self.backstage.clock.presses_have_waited(time);
+    does(self);
+    self.backstage.clock.presses_have_waited(Duration::ZERO);
   }
 
   /// What is pressed from now on only begins to move, until `after`, `rest` or `wait` lets time pass.
@@ -372,6 +406,10 @@ impl Screen {
 
   pub fn focus(&self) -> Option<String> {
     self.tree.focused_element()?.id().map(str::to_owned)
+  }
+
+  pub fn has_ring(&self) -> bool {
+    self.tree.focus_visible()
   }
 
   pub fn ids(&self, begin: &str) -> Vec<String> {
@@ -656,10 +694,24 @@ impl Screen {
 
   #[track_caller]
   pub fn drop_files(&mut self, id: &str, files: impl IntoIterator<Item = PathBuf>) -> bool {
-    let (x, y) = self.point(id);
+    let at = self.point(id);
+    self.drop_files_at(at, files)
+  }
+
+  pub fn drop_files_at(&mut self, (x, y): (f32, f32), files: impl IntoIterator<Item = PathBuf>) -> bool {
     let taken = self.tree.file_drop(DraggedPaths::from_paths(files), x, y);
     self.turn();
     taken
+  }
+
+  pub fn drag_files_to(&mut self, (x, y): (f32, f32), files: impl IntoIterator<Item = PathBuf>) {
+    self.tree.file_drag_enter(DraggedPaths::from_paths(files), x, y);
+    self.turn();
+  }
+
+  pub fn drag_files_away(&mut self) {
+    self.tree.file_drag_leave();
+    self.turn();
   }
 
   pub fn resize(&mut self, width: u32, height: u32) {
