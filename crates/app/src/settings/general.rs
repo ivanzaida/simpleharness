@@ -1,7 +1,32 @@
 use lurq::app::component::Component;
-use lurq::app::ctx::Ctx;
+use lurq::app::ctx::{Ctx, Placement};
 use lurq::components::Column;
+use lurq::core::{Effect, Memo};
 use lurq::node::Element;
+use simpleharness_link::approval::Mode;
+use simpleharness_link::settings::{Change, Theme};
+use simpleharness_ui::controls::menu_button;
+use simpleharness_ui::dialog;
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::menu::{Handle, item, menu};
+use simpleharness_ui::page::{heading, note, section, setting, settings};
+use simpleharness_ui::rows::card;
+use simpleharness_ui::theme::Space;
+use simpleharness_ui::words::mode_symbol;
+
+use crate::desk::Desk;
+use crate::settings::choice::{Choice, closes_without_a_runner, with_menu};
+use crate::settings::start_with::StartWith;
+
+pub const MODES: [Mode; 3] = [Mode::Read, Mode::Write, Mode::Autopilot];
+
+pub fn id_of(mode: Mode) -> &'static str {
+  match mode {
+    Mode::Read => "mode-read",
+    Mode::Write => "mode-write",
+    Mode::Autopilot => "mode-autopilot",
+  }
+}
 
 pub struct GeneralPage;
 
@@ -12,7 +37,128 @@ impl Component for GeneralPage {
     Self
   }
 
-  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let words = Words::of(ctx);
     Column::new()
+      .spacing(Space::Xl)
+      .child(heading(&words.t("general.heading"), "", None))
+      .child(ctx.mount::<NewChats>(()))
+      .child(ctx.mount::<Modes>(()))
+      .child(ctx.mount::<Look>(()))
+  }
+}
+
+struct NewChats {
+  start_with: StartWith,
+}
+
+impl Component for NewChats {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    Self {
+      start_with: StartWith::new(ctx, &desk, None),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let words = Words::of(ctx);
+    let start_with = settings([self.start_with.setting(&words)]);
+    section(&words.t("general.new_chats"), None, start_with).with_children(self.start_with.refused(&words))
+  }
+}
+
+struct Modes {
+  kept: Memo<Mode>,
+  choice: Choice<Mode>,
+}
+
+impl Component for Modes {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    let settings = desk.known.settings().clone();
+    Self {
+      kept: ctx.memo(move || settings.with(|settings| settings.general.mode)),
+      choice: Choice::new(&desk),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let words = Words::of(ctx);
+    let chosen = self.choice.or(self.kept.get());
+    let title = words.t("general.mode_for_new_chats");
+    let modes = MODES.map(|this| {
+      let choice = self.choice.clone();
+      let chooses = move || choice.choose(this, Change::Mode(this), move |settings| settings.general.mode == this);
+      dialog::choice(
+        id_of(this),
+        mode_symbol(this),
+        &words.mode(this),
+        &words.mode_says(this),
+        chosen == this,
+        chooses,
+      )
+    });
+    let modes = card()
+      .describe("a11y_role", "radiogroup")
+      .describe("a11y_name", &*title)
+      .with_children(modes);
+    section(&title, None, modes)
+      .with_children(self.choice.refused(&words))
+      .child(note(&words.t("general.workspace")))
+  }
+}
+
+struct Look {
+  kept: Memo<Theme>,
+  choice: Choice<Theme>,
+  menu: Handle,
+  _closes: Effect,
+}
+
+impl Component for Look {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    let (settings, menu) = (desk.known.settings().clone(), Handle::new(ctx));
+    Self {
+      kept: ctx.memo(move || settings.with(|settings| settings.general.theme)),
+      choice: Choice::new(&desk),
+      _closes: closes_without_a_runner(&desk, &menu),
+      menu,
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let words = Words::of(ctx);
+    let chosen = self.choice.or(self.kept.get());
+    let name = |theme| match theme {
+      Theme::Dark => words.t("general.dark"),
+      Theme::Light => words.t("general.light"),
+    };
+    let button = self.menu.on(menu_button(&name(chosen))).id("theme");
+    let lines = [(Theme::Dark, "theme-dark"), (Theme::Light, "theme-light")].map(|(theme, id)| {
+      let choice = self.choice.clone();
+      item(&name(theme))
+        .id(id)
+        .checked(chosen == theme)
+        .disabled(self.choice.is_busy())
+        .on_select(move || {
+          choice.choose(theme, Change::Theme(theme), move |settings| {
+            settings.general.theme == theme
+          });
+        })
+    });
+    let menu = menu(&self.menu)
+      .id("theme-menu")
+      .placement(Placement::BottomEnd)
+      .items(lines);
+    let title = words.t("general.theme");
+    let theme = setting(&title, "", with_menu(&title, button, menu));
+    section(&words.t("general.look"), None, settings([theme])).with_children(self.choice.refused(&words))
   }
 }
