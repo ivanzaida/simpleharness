@@ -934,6 +934,19 @@ fn controls_secret_is_never_shown() {
 }
 
 #[test]
+fn controls_dots_of_a_secret_are_as_far_apart_as_letters() {
+  let steps = |writes: fn() -> Element| {
+    let paper = Paper::of(Theme::Dark, move || Row::new().width(300.0).child(writes()));
+    let mut begins: Vec<f32> = paper.read().inks.iter().map(|ink| ink.0).collect();
+    begins.sort_by(f32::total_cmp);
+    begins[8] - begins[0]
+  };
+  let secret = steps(|| secret("Key", &Signal::new("a key of ours".to_owned())).into());
+  let letters = steps(|| Text::new(&"•".repeat(13)).variant(Type::Code).into());
+  about(secret, letters, "eight dots");
+}
+
+#[test]
 fn controls_growing_is_as_high_as_what_is_written() {
   let text = Signal::new(String::new());
   let own = text.clone();

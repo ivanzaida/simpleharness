@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::MouseEvent;
 use lurq::core::{Memo, Ref};
 use lurq::node::Element;
 use simpleharness_link::chat::ChatId;
@@ -81,11 +80,12 @@ impl Component for DeleteChat {
       .as_deref()
       .map(|shown| card().child(self.row(&words, shown, busy)));
     let is_refused = self.errand.refused().map(|refusal| refused(&words.told(&refusal.told)));
+    let presses = self.desk.keys.presses();
     let delete = quiet(&words.t("common.delete"))
       .id("delete")
       .loading(is_deleting)
       .disabled(is_away)
-      .on_click(self.deletes(chat, shown, opened.clone()));
+      .on_click(presses.once("delete", self.deletes(chat, shown, opened.clone())));
     let cancel = {
       let (dialogs, opened) = (self.desk.dialogs.clone(), opened.clone());
       move || dialogs.close(&opened)
@@ -97,7 +97,9 @@ impl Component for DeleteChat {
       .children(is_refused)
       .footer(buttons([
         delete,
-        main(&words.t("common.cancel")).id("cancel").on_click(move |_| cancel()),
+        main(&words.t("common.cancel"))
+          .id("cancel")
+          .on_click(presses.once("cancel", cancel)),
       ]))
   }
 }
@@ -113,14 +115,9 @@ impl DeleteChat {
     }
   }
 
-  fn deletes(
-    &self,
-    chat: ChatId,
-    shown: Option<Arc<Shown>>,
-    opened: Opened,
-  ) -> impl Fn(MouseEvent) + Send + Sync + 'static {
+  fn deletes(&self, chat: ChatId, shown: Option<Arc<Shown>>, opened: Opened) -> impl Fn() + Send + Sync + use<> {
     let (desk, errand, before) = (self.desk.clone(), self.errand.clone(), self.before.clone());
-    move |_| {
+    move || {
       before.set(shown.clone());
       let elsewhere = Elsewhere::of(&desk, chat);
       let (places, dialogs, asks) = (desk.places.clone(), desk.dialogs.clone(), opened.clone());

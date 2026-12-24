@@ -10,7 +10,7 @@ use simpleharness_ui::words;
 use crate::chat::after_choice::AfterChoice;
 use crate::desk::Desk;
 use crate::errand::Errand;
-use crate::known::OpenChat;
+use crate::known::{Choosing, OpenChat};
 use crate::place::Place;
 use crate::projects;
 
@@ -40,7 +40,7 @@ impl Component for ProjectMenu {
       let adds = adds.clone();
       Effect::new(move || {
         if let Some(refusal) = adds.refused() {
-          chat.refused.set(Some(refusal.into()));
+          chat.chose(Choosing::Folder, Err(refusal));
           adds.forget();
         }
       })
