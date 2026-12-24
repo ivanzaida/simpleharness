@@ -11,10 +11,11 @@ use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{main, quiet};
 use simpleharness_ui::dialog::{buttons, question, refused, says};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::rows::{Entry, Mark, card, row};
+use simpleharness_ui::rows::{Entry, card, row};
 use simpleharness_ui::words;
 
 use super::menu::{Elsewhere, busy, listed};
+use crate::closing::with_state;
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::Busy;
@@ -104,13 +105,9 @@ impl DeleteChat {
     let chat = &shown.chat;
     let project = written_out(words::split_path(&chat.project).0);
     let row = row(words::chat_name(chat)).detail(project);
-    let Some(busy) = busy else {
-      return row.note(words::ago(chat.changed, self.desk.clock.by_the_minute()));
-    };
     match busy {
-      Busy::Waits => row.leading(Mark::Needs).trouble(busy.words()),
-      Busy::Works => row.leading(Mark::Works).note(busy.words()),
-      Busy::Runs(_) => row.symbol("square-terminal").note(busy.words()),
+      Some(busy) => with_state(row, busy),
+      None => row.note(words::ago(chat.changed, self.desk.clock.by_the_minute())),
     }
   }
 
