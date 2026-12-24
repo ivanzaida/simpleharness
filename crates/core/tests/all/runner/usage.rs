@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
 use futures_util::future::BoxFuture;
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::json;
 use simpleharness_core::agent::{self, Agent, AgentError, Ran, Source, Standing, Steps, Turn};
 use simpleharness_core::settings::{SettingsError, SettingsStore};
@@ -15,9 +16,9 @@ use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Failure, FailureKind};
 use tokio::sync::{Notify, oneshot};
 
-use super::near::{Near, near, until};
-use super::project;
+use super::near::{Near, near, near_in, until};
 use super::screen::{Screen, is_a_sentence};
+use super::{means, project};
 
 const CLAUDE: &str = "claude-code";
 const CODEX: &str = "codex";
@@ -203,10 +204,9 @@ fn is_asked(screen: &Screen, account: &str) -> bool {
   of(screen, account).is_some_and(|usage| usage.is_asked)
 }
 
-/// `None` as long as it is asked.
 fn percent(screen: &Screen, account: &str) -> Option<u8> {
-  let usage = of(screen, account).filter(|usage| !usage.is_asked)?;
-  Some(usage.said.as_ref()?.quota.limits[0].percent)
+  let said = of(screen, account)?.said.as_ref()?;
+  Some(said.quota.limits[0].percent)
 }
 
 async fn learns(screen: &mut Screen, makers: &Makers, account: &str, share: u8) {
@@ -257,9 +257,10 @@ fn runner_tells_every_window_how_much_of_an_account_is_used() {
     let at = SystemTime::UNIX_EPOCH + Duration::from_millis(said.at);
     assert!(at + Duration::from_secs(1) > before && at <= SystemTime::now());
 
-    // An answer from before will do, and a new one would come too soon.
+    assert!(!is_asked(&screen, CODEX));
+
+    // An answer from before will do.
     screen.done(usage(CODEX, false)).await;
-    screen.done(usage(CODEX, true)).await;
     learns(&mut screen, &makers, CLAUDE, 46).await;
     assert_eq!((makers.asked(CODEX), makers.asked(CLAUDE)), (1, 1));
 
@@ -351,6 +352,7 @@ fn runner_says_why_the_usage_of_an_account_is_not_known() {
     for account in [&silent, &without_key] {
       screen.done(usage(account, false)).await;
       screen.until(|screen| of(screen, account).is_some()).await;
+      assert!(!is_asked(&screen, account));
       assert_eq!(makers.asked(account), 0);
     }
     assert_eq!(of(&screen, &silent).unwrap().unsaid, Some(Unsaid::Never));
@@ -381,8 +383,14 @@ fn runner_asks_after_a_turn_how_much_is_used() {
     }
 
     let api = screen.add_account("Main", "http://127.0.0.1:9").await;
-    makers.turn(async |_, _| std::future::pending().await);
+    let (begins, begun) = oneshot::channel();
+    makers.turn(async |_, _| {
+      begins.send(()).unwrap();
+      std::future::pending().await
+    });
     let chat = begins_a_turn(near, &mut screen, &api).await;
+    // One that is stopped before it was with the agent has used nothing.
+    begun.await.unwrap();
     screen.done(Ask::Stop(chat)).await;
     screen.until_ended(chat, 1).await;
     makers.answers(&api, used(13)).await;
@@ -410,17 +418,13 @@ fn runner_waits_after_a_turn_until_it_may_ask_again() {
   near(Arc::new(makers.clone()), async |near| {
     let mut screen = Screen::following(near).await;
     learns(&mut screen, &makers, CLAUDE, 46).await;
+    let since = makers.all().asked[0].1;
     takes_a_turn(near, &mut screen, CLAUDE).await;
-    assert_eq!(
-      percent(&screen, CLAUDE),
-      Some(46),
-      "it is not shown as asked before it is"
-    );
+    screen.until(|screen| is_asked(screen, CLAUDE)).await;
+    assert!(since.elapsed() > Duration::from_secs(19));
     makers.answers(CLAUDE, used(47)).await;
     screen.until(|screen| percent(screen, CLAUDE) == Some(47)).await;
-    let asked: Vec<_> = makers.all().asked.iter().map(|(_, at)| *at).collect();
-    assert_eq!(asked.len(), 2);
-    assert!(asked[1] - asked[0] >= Duration::from_secs(20));
+    assert_eq!(makers.asked(CLAUDE), 2);
   });
 }
 
@@ -471,7 +475,6 @@ fn runner_ends_what_asks_for_an_account_that_goes() {
     until(|| makers.is_waiting(CODEX)).await;
     near.work.close().await;
     assert_eq!(makers.all().running, []);
-    screen.until(|screen| !is_asked(screen, CODEX)).await;
     screen.done(usage(CLAUDE, true)).await;
     assert_eq!(makers.asked(CLAUDE), 0);
   });
@@ -529,4 +532,58 @@ fn runner_does_not_ask_while_somebody_signs_in() {
     makers.answers(CODEX, used(5)).await;
     screen.until(|screen| percent(screen, CODEX) == Some(5)).await;
   });
+}
+
+fn saved(near: &Near) -> String {
+  let database = near.data().join("simpleharness.db");
+  let database = Connection::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+  let find = "SELECT value FROM remembered WHERE name = 'usage'";
+  let found = database.query_row(find, [], |row| row.get(0)).optional();
+  found.unwrap().unwrap_or_default()
+}
+
+#[test]
+fn runner_knows_after_a_new_start_how_much_was_used() {
+  let folder = tempfile::tempdir().unwrap();
+  let makers = Makers::default();
+  let agents = || means(Arc::new(makers.clone()));
+  let (mut before, mut api) = (None, String::new());
+  near_in(folder.path(), agents(), async |near| {
+    let mut screen = Screen::following(near).await;
+    api = screen.add_account("Main", "http://127.0.0.1:9").await;
+    for (account, share) in [(CODEX, 61), (CLAUDE, 46), (&api, 7)] {
+      learns(&mut screen, &makers, account, share).await;
+    }
+    until(|| saved(near).contains(&api)).await;
+    before = screen.usage;
+  });
+  near_in(folder.path(), agents(), async |near| {
+    let mut screen = Screen::following(near).await;
+    assert_eq!(screen.usage, before);
+    let said = of(&screen, CODEX).unwrap().said.clone();
+    learns_nothing_new(&mut screen, &makers, CODEX).await;
+    assert_eq!(of(&screen, CODEX).unwrap().said, said);
+
+    screen.change(Change::RemoveAccount(api.clone())).await;
+    let (signed_in, ()) = tokio::join!(screen.ask(Ask::SignIn(CLAUDE.into())), makers.signs_in(true));
+    signed_in.unwrap();
+    before.as_mut().unwrap().retain(|usage| usage.account == CODEX);
+  });
+  near_in(folder.path(), agents(), async |near| {
+    let mut screen = Screen::following(near).await;
+    assert_eq!(screen.usage, before, "why it was not said then is of no use any more");
+    let saved = saved(near);
+    assert!(!saved.contains(&api) && !saved.contains(CLAUDE), "{saved}");
+    screen.done(usage(CODEX, false)).await;
+    learns(&mut screen, &makers, CLAUDE, 5).await;
+    assert_eq!(makers.asked(CODEX), 2, "what was said before the start is not old yet");
+  });
+}
+
+async fn learns_nothing_new(screen: &mut Screen, makers: &Makers, account: &str) {
+  screen.done(usage(account, true)).await;
+  makers.answers(account, Err("It did not answer")).await;
+  screen
+    .until(|screen| of(screen, account).is_some_and(|usage| usage.unsaid.is_some()))
+    .await;
 }

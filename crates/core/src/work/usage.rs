@@ -6,21 +6,24 @@ use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, join_all};
+use serde::{Deserialize, Serialize};
 use simpleharness_link::agent::{AccountUsage, Quota, Said, Unsaid, UsedLimit};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::told;
 use simpleharness_link::turn::Failure;
 use tokio::runtime::Handle;
-use tokio::sync::{Semaphore, watch};
+use tokio::sync::{Mutex, Notify, Semaphore, watch};
 use tokio::time::sleep;
 use tokio_util::task::AbortOnDropHandle;
 
-use super::no_browser;
 use super::room::Agents;
+use super::{no_browser, remembered};
 use crate::agent::{Agent, AgentError, Model, Ran, Source, Standing, Steps, Turn};
 use crate::settings::SettingsStore;
+use crate::store::{Store, StoreError};
 use crate::tasks::now;
 
+const NAME: &str = "usage";
 const PROGRAMS_AT_ONCE: usize = 2;
 const NOT_TWICE_WITHIN: Duration = Duration::from_secs(20);
 
@@ -37,20 +40,43 @@ pub struct Usage {
 }
 
 impl Usage {
-  pub fn new(settings: Arc<SettingsStore>, agents: Arc<dyn Agents>) -> Self {
+  pub async fn open(
+    store: Arc<Store>,
+    settings: Arc<SettingsStore>,
+    agents: Arc<dyn Agents>,
+  ) -> Result<Self, StoreError> {
+    let kept: Vec<Kept> = remembered::find(&store, NAME).await?.unwrap_or_default();
+    let saved = Mutex::new(written(&kept));
+    let places = kept.into_iter().map(|Kept { account, said }| {
+      let said = Some(said);
+      (
+        account,
+        Place {
+          said,
+          ..Place::default()
+        },
+      )
+    });
     let list = Arc::new(List {
       settings,
+      store,
       agents,
-      places: sync::Mutex::default(),
+      places: sync::Mutex::new(Places {
+        of: places.collect(),
+        ..Places::default()
+      }),
       told: watch::Sender::default(),
+      changed: Notify::new(),
       programs: Semaphore::new(PROGRAMS_AT_ONCE),
+      saved,
       runtime: Handle::current(),
     });
+    list.change(|_| ());
     let keeping = AbortOnDropHandle::new(tokio::spawn(list.clone().keep()));
-    Self {
+    Ok(Self {
       list,
       _keeping: keeping,
-    }
+    })
   }
 
   pub fn follow(&self) -> watch::Receiver<Vec<AccountUsage>> {
@@ -65,9 +91,8 @@ impl Usage {
     })
   }
 
-  /// The answer comes to those who follow.
   pub fn ask(&self, account: &str, again: bool) {
-    self.list.ask(account, if again { Need::New } else { Need::Any });
+    self.list.ask(account, if again { Need::New } else { Need::OldWillDo });
   }
 
   pub async fn quiet(&self, account: &str) -> Quiet {
@@ -77,6 +102,10 @@ impl Usage {
   /// Nothing is asked any more after it.
   pub async fn close(&self) {
     join_all(self.list.end_all().into_iter().map(Asking::end)).await;
+  }
+
+  pub async fn save(&self) {
+    self.list.save().await;
   }
 }
 
@@ -125,11 +154,20 @@ impl Drop for Quiet {
   }
 }
 
+#[derive(Serialize, Deserialize)]
+struct Kept {
+  account: String,
+  said: Said,
+}
+
+fn written(kept: &[Kept]) -> String {
+  serde_json::to_string(kept).expect("there are only texts and numbers in it")
+}
+
 /// The later ones ask for more.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Need {
-  /// An answer from before will do.
-  Any,
+  OldWillDo,
   New,
   /// It waits until the account may be asked again, and comes to nothing if no window is there by then.
   AfterTurn,
@@ -185,7 +223,7 @@ struct Place {
 
 impl Place {
   fn begins(&self, need: Need, source: Source, now: u64, instant: Instant) -> Begins {
-    if need == Need::Any && self.is_known(source, now, instant) {
+    if need == Need::OldWillDo && self.is_known(source, now, instant) {
       return Begins::Not;
     }
     let since = self.asked.map(|asked| instant.saturating_duration_since(asked));
@@ -244,10 +282,14 @@ fn is_one_model(known: &UsedLimit, limit: &UsedLimit) -> bool {
 
 struct List {
   settings: Arc<SettingsStore>,
+  store: Arc<Store>,
   agents: Arc<dyn Agents>,
   places: sync::Mutex<Places>,
   told: watch::Sender<Vec<AccountUsage>>,
+  changed: Notify,
   programs: Semaphore,
+  /// Held while it is written, so that an older state never comes after a newer one.
+  saved: Mutex<String>,
   /// A turn can be dropped where there is none.
   runtime: Handle,
 }
@@ -262,11 +304,14 @@ impl List {
     let all: Vec<_> = accounts
       .filter_map(|account| places.of.get(account)?.told(account))
       .collect();
-    self.told.send_if_modified(|told| {
+    let is_new = self.told.send_if_modified(|told| {
       let is_new = *told != all;
       *told = all;
       is_new
     });
+    if is_new {
+      self.changed.notify_one();
+    }
     done
   }
 
@@ -295,7 +340,7 @@ impl List {
   }
 
   async fn look(self: Arc<Self>, account: String, number: u64) {
-    let agent = loop {
+    let (agent, source) = loop {
       // With the key that the account has now.
       let agent = match self.agents.agent(&self.settings, &account, no_browser()).await {
         Ok(agent) => agent,
@@ -304,16 +349,19 @@ impl List {
           return self.note(&account, number, Err(Failure { kind, told }));
         }
       };
-      match self.begins(&account, number, agent.source_of_usage()) {
-        Begins::Now => break agent,
+      let source = agent.source_of_usage();
+      if source == Source::Nobody {
+        return self.note(&account, number, Ok(None));
+      }
+      match self.begins(&account, number, source) {
+        Begins::Now => break (agent, source),
         Begins::In(wait) => sleep(wait).await,
         Begins::Not => return,
       }
     };
-    let _place = match agent.source_of_usage() {
-      Source::Nobody => return self.note(&account, number, Ok(None)),
-      Source::Server => None,
+    let _place = match source {
       Source::Program => self.programs.acquire().await.ok(),
+      Source::Server | Source::Nobody => None,
     };
     self.change(|places| {
       if let Some(place) = places.asks(&account, number) {
@@ -330,7 +378,7 @@ impl List {
       let Some(place) = places.asks(account, number) else {
         return Begins::Not;
       };
-      let need = place.asking.as_ref().map_or(Need::Any, |asking| asking.need);
+      let need = place.asking.as_ref().map_or(Need::OldWillDo, |asking| asking.need);
       let begins = match need == Need::AfterTurn && self.told.receiver_count() == 0 {
         true => Begins::Not,
         false => place.begins(need, source, now(), Instant::now()),
@@ -397,8 +445,30 @@ impl List {
 
   async fn keep(self: Arc<Self>) {
     let mut settings = self.settings.follow();
-    while settings.changed().await.is_ok() {
+    loop {
       self.change(|_| ());
+      self.save().await;
+      tokio::select! {
+        () = self.changed.notified() => {}
+        Ok(()) = settings.changed() => {}
+      }
+    }
+  }
+
+  async fn save(&self) {
+    let mut saved = self.saved.lock().await;
+    let kept = |usage: &AccountUsage| {
+      let (account, said) = (usage.account.clone(), usage.said.clone()?);
+      Some(Kept { account, said })
+    };
+    let kept: Vec<_> = self.told.borrow().iter().filter_map(kept).collect();
+    let now = written(&kept);
+    if *saved == now {
+      return;
+    }
+    match remembered::keep(&self.store, NAME, now.clone()).await {
+      Ok(()) => *saved = now,
+      Err(error) => tracing::warn!(%error, "how much of the accounts is used is not saved"),
     }
   }
 }
@@ -518,7 +588,7 @@ mod tests {
 
   #[test]
   fn usage_from_before_will_do_for_a_while() {
-    let begins = |place: &Place, source, now| place.begins(Need::Any, source, now, Instant::now());
+    let begins = |place: &Place, source, now| place.begins(Need::OldWillDo, source, now, Instant::now());
     for (source, minutes) in [(Source::Program, 5), (Source::Server, 1)] {
       let place = known(Vec::new());
       let over = SAID_AT + minutes * MINUTE;
@@ -542,7 +612,7 @@ mod tests {
   #[test]
   fn usage_from_before_will_not_do_once_a_limit_has_reset() {
     let resets = |resets| known(vec![limit(300, None, 46, Some(resets)), limit(1, None, 7, None)]);
-    let begins = |place: Place, now| place.begins(Need::Any, Source::Program, now, Instant::now());
+    let begins = |place: Place, now| place.begins(Need::OldWillDo, Source::Program, now, Instant::now());
     let soon = SAID_AT + MINUTE;
     assert_eq!(begins(resets(soon), soon - 1), Begins::Not);
     assert_eq!(begins(resets(soon), soon), Begins::Now);
@@ -562,7 +632,7 @@ mod tests {
         ..known(Vec::new())
       };
       let begins = |need, instant| place.begins(need, Source::Program, later, instant);
-      for need in [Need::Any, Need::New] {
+      for need in [Need::OldWillDo, Need::New] {
         assert_eq!(begins(need, seconds(19)), Begins::Not, "{need:?}");
       }
       assert_eq!(begins(Need::New, seconds(20)), Begins::Now);
@@ -574,7 +644,7 @@ mod tests {
       unsaid: Some(Unsaid::Never),
       ..Place::default()
     };
-    let begins = |after| never.begins(Need::Any, Source::Program, SAID_AT, seconds(after));
+    let begins = |after| never.begins(Need::OldWillDo, Source::Program, SAID_AT, seconds(after));
     assert_eq!((begins(299), begins(300)), (Begins::Not, Begins::Now));
   }
 
