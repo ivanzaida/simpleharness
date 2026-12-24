@@ -2,13 +2,14 @@ use std::collections::{HashMap, VecDeque};
 use std::env;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
+use std::pin::pin;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, join_all};
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 use serde_json::json;
 use simpleharness_core::agent::{Agent, AgentError, Ran, Steps, Turn};
 use simpleharness_core::conversation::{Answerer, Chat, ChatError, Chats, ListNews, ListWatch, Watch};
@@ -204,6 +205,15 @@ impl Runner {
       }
     };
     in_time(saved).await;
+  }
+
+  fn last_saved(&self, chat: &Chat) -> Entry {
+    let find = "SELECT entry FROM chat_entries WHERE chat = ? ORDER BY number DESC LIMIT 1";
+    let last: String = self
+      .look()
+      .query_row(find, [chat.id() as i64], |row| row.get(0))
+      .unwrap();
+    serde_json::from_str(&last).unwrap()
   }
 
   fn refuse(&self, words: &str) {
@@ -1198,6 +1208,35 @@ fn helps(helper: u32, call: &str) -> [Helped; 3] {
   all.map(|what| Helped { helper, what })
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn conversation_can_wait_until_the_end_of_a_helper_is_saved() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let news = chat.helped();
+  for helper in 1..=100 {
+    let all = helps(helper, "1");
+    let end = What::Helped(all[2].clone());
+    for what in all {
+      news.send(what).await.unwrap();
+    }
+    in_time(chat.all_saved()).await;
+    assert_eq!(runner.last_saved(&chat).what, end);
+    assert!(!chat.works());
+  }
+}
+
+#[tokio::test]
+async fn conversation_does_not_wait_for_ever_for_a_helper_that_broke() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let [begins, does, _] = helps(1, "1");
+  for what in [begins, does.clone()] {
+    chat.helped().send(what).await.unwrap();
+  }
+  in_time(chat.all_saved()).await;
+  assert_eq!(runner.last_saved(&chat).what, What::Helped(does));
+}
+
 /// The steps and what helpers do come in two channels, and the chat can find either of them first.
 #[tokio::test]
 async fn conversation_has_a_helper_between_its_call_and_the_answer() {
@@ -1448,6 +1487,59 @@ async fn conversation_refuses_a_message_while_it_works_and_stop_ends_the_turn() 
   ];
   assert_eq!(whole, expected);
   in_time(chat.stop()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn conversation_end_that_was_seen_is_saved_after_a_stop() {
+  const TIMES: usize = 200;
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  assert!(window.chat.stop().now_or_never().is_some(), "nobody has begun");
+  let agent = Script::new((0..TIMES).map(|_| does(vec![text("Yes.")])));
+  for time in 0..TIMES {
+    window.ask("Is it?", by("Codex", &agent)).await;
+    in_time(window.chat.stop()).await;
+    assert_eq!(runner.last_saved(&window.chat).number, window.last, "{time}");
+    assert!(window.chat.stop().now_or_never().is_some(), "all is saved");
+  }
+}
+
+#[tokio::test]
+async fn conversation_stop_waits_until_an_end_is_saved_or_cannot_be() {
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let [(go, wait), (go_again, wait_again)] = [(); 2].map(|()| oneshot::channel::<()>());
+  let agent = Script::new([wait, wait_again].map(|wait| {
+    part(async move |_: Steps| {
+      wait.await.unwrap();
+      Ok(())
+    })
+  }));
+
+  window.chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  let mut database = runner.look();
+  let held = database.transaction_with_behavior(TransactionBehavior::Immediate);
+  go.send(()).unwrap();
+  window.see().await;
+  {
+    let mut stopped = pin!(window.chat.stop());
+    assert!(stopped.as_mut().now_or_never().is_none(), "the end is not saved");
+    held.unwrap().rollback().unwrap();
+    in_time(stopped).await;
+  }
+  assert_eq!(runner.last_saved(&window.chat).number, window.last);
+
+  window.chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  runner.refuse("");
+  go_again.send(()).unwrap();
+  window.see().await;
+  let is_over = |chat: &Chat| [chat.stop().now_or_never(), chat.all_saved().now_or_never()] == [Some(()); 2];
+  in_time(window.chat.stop()).await;
+  let refused = window.chat.say(message("Go."), by("Codex", &agent)).await;
+  assert!(matches!(refused, Err(ChatError::NotSaved(why)) if why.sentence.contains("the disk is full")));
+  assert!(is_over(&window.chat), "it is known why");
+  in_time(runner.chats.delete(window.chat.id())).await.unwrap();
+  assert!(is_over(&window.chat), "the chat is gone");
 }
 
 #[tokio::test]
