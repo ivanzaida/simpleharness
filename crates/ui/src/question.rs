@@ -132,7 +132,7 @@ fn choice_row(
     .rounded(Radius::Md)
     .hovered(|style| style.background(Shade::Raised2))
     .focus_visible(|style| style.outline(focus()))
-    .disabled_style(Style::new().opacity(NOT_NOW))
+    .disabled_style(Style::new().opacity(NOT_NOW).cursor(CursorIcon::Default))
     .cursor(CursorIcon::Pointer)
     .tab_index(0)
     .describe("a11y_role", if is_one_of_several { "checkbox" } else { "radio" })

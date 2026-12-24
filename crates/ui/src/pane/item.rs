@@ -38,7 +38,7 @@ pub struct Says {
   pub(super) name: String,
   pub(super) is_code: bool,
   pub(super) detail: String,
-  /// Only of what is shortened in `name` or `detail` already: a text that only the row cuts has a tip by itself.
+  /// Only of what is shortened or joined in `name` or `detail` already: a text that only the row cuts has a tip by itself.
   pub(super) whole: Option<String>,
   /// With it `whole` is there as well.
   pub(super) said: Option<Arc<str>>,
@@ -218,12 +218,9 @@ impl Item for Task {
 }
 
 fn named(text: &str) -> (String, Option<String>) {
-  let line = joined(text);
-  if line.chars().count() <= MOST_IN_A_TIP {
-    return (written_out(&line).into_owned(), None);
-  }
-  let lines: Vec<_> = text.trim_end().lines().map(written_out).collect();
-  (begin(&line, MOST_IN_A_TIP), Some(lines.join("\n")))
+  let (line, whole) = (joined(text), words::in_lines(text));
+  let is_there_whole = line.chars().count() <= MOST_IN_A_TIP && !whole.contains('\n');
+  (begin(&line, MOST_IN_A_TIP), (!is_there_whole).then_some(whole))
 }
 
 pub fn in_one_line(text: &str) -> String {
