@@ -6,15 +6,17 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::KeyboardEvent;
 use lurq::app::theme::{BorderSize, IconSize, ShadowStyle};
-use lurq::components::{Column, Popup, Text, TextInput, TextInputController};
+use lurq::components::{Column, Popup, ScrollVertical, Text, TextInput, TextInputController};
 use lurq::core::{ElementRef, Signal};
+use lurq::layout::layout_kind::ScrollState;
+use lurq::layout::scrollbar::ScrollBarStyle;
 use lurq::layout::text_style::TextStyle;
 use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
 use lurq::node::{Element, Outline};
 use lurq::ui::{
   Button, ButtonSize, ButtonVariant, Field, FieldControl, Icon, Input, InputPart, InputSize, PasswordInput, Recipe,
-  ScrollArea, SegmentedControl, Switch, Textarea, Tooltip,
+  SegmentedControl, Switch, Textarea, Tooltip,
 };
 
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
@@ -132,10 +134,55 @@ pub fn focus() -> Outline {
   Outline::new(2.0, Shade::Focus).offset(-2.0)
 }
 
-/// It scrolls once it has a height, such as `.height(Length::Fill)`. Without one it is as high as its content.
+/// It scrolls once it has a height, such as `.height(Dimension::Pct(100.0))`. Without one it is as high as its content.
 /// Only with a `.label(..)` does Tab stop at it and the keys scroll it, which it needs unless Tab goes through what it holds.
-pub fn scroll(content: impl Into<Element>) -> ScrollArea {
-  ScrollArea::new().child(content)
+pub fn scroll(content: impl Into<Element>) -> Scroll {
+  let content = Column::new().width(ALL).child(content);
+  Scroll(ScrollVertical::new(content).middle_button_autoscroll(true))
+}
+
+/// In place of lurq's `ScrollArea`, which cannot be told to scroll with the wheel held down.
+pub struct Scroll(ScrollVertical);
+
+impl Scroll {
+  pub fn id(self, id: impl Into<Arc<str>>) -> Self {
+    Self(self.0.id(id))
+  }
+
+  pub fn key(self, key: impl Into<Arc<str>>) -> Self {
+    Self(self.0.key(key))
+  }
+
+  pub fn width(self, width: impl Into<Dimension>) -> Self {
+    Self(self.0.width(width))
+  }
+
+  pub fn height(self, height: impl Into<Dimension>) -> Self {
+    Self(self.0.height(height))
+  }
+
+  pub fn max_height(self, height: impl Into<Dimension>) -> Self {
+    Self(self.0.max_height(height))
+  }
+
+  pub fn scroll_state(self, state: ScrollState) -> Self {
+    Self(self.0.with_scroll_state(state))
+  }
+
+  pub fn scrollbar(self, bar: ScrollBarStyle) -> Self {
+    Self(self.0.scrollbar(bar))
+  }
+
+  pub fn label(self, label: &str) -> Self {
+    let area = self.0.tab_index(0).focus_visible(|style| style.outline(focus()));
+    Self(area.describe("a11y_role", "region").describe("a11y_name", label))
+  }
+}
+
+impl From<Scroll> for Element {
+  fn from(scroll: Scroll) -> Self {
+    scroll.0.into()
+  }
 }
 
 /// It takes the focus as it appears, with all of the name selected.

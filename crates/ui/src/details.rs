@@ -9,7 +9,6 @@ use lurq::components::Column;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::node::padding::Padding;
-use lurq::ui::Length;
 
 pub use self::context::{Context, Held};
 pub use self::environment::Environment;
@@ -53,6 +52,6 @@ pub fn column(cards: impl IntoIterator<Item = impl Into<Element>>) -> Element {
   Column::new()
     .size(ALL, ALL)
     .max_width(WIDTH)
-    .child(scroll(cards).height(Length::Fill))
+    .child(scroll(cards).height(ALL))
     .into()
 }

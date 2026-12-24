@@ -1139,6 +1139,30 @@ fn parts_a_long_question_takes_half_of_the_window() {
 }
 
 #[test]
+fn parts_a_long_question_scrolls_with_the_wheel_held_down_and_stays_unanswered() {
+  let mut asked = ask((900, 600), |question| {
+    question.asks = "The import finds rows of two years. ".repeat(80);
+  });
+  let screen = &mut asked.screen;
+  screen.settle();
+  screen.click("question-words");
+  screen.drag_wheel("question-body", (0.0, 200.0));
+  assert!(screen.in_view("question-choice-2"));
+  screen.press_wheel("question-choice-2");
+  screen.pull(0.0, -60.0);
+  assert!(screen.is_pulled());
+  screen.key("Esc");
+  assert!(!screen.is_pulled());
+  screen.release_wheel();
+  screen.settle();
+  assert_eq!(asked.pressed.take(), [""; 0], "Esc has only ended the scrolling");
+  let screen = &mut asked.screen;
+  assert_eq!(screen.focus().as_deref(), Some("question-words"));
+  screen.key("Esc");
+  assert_eq!(asked.pressed.take(), ["Close"]);
+}
+
+#[test]
 fn parts_a_long_question_is_read_and_answered_with_the_keys() {
   let long = "The import finds rows of two years. ".repeat(50);
   let mut asked = ask((900, 600), |question| {
