@@ -13071,7 +13071,7 @@
                   "fontFamily": "$font-ui",
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
-                  "content": "Under your message and under a reply; under the pointer; while an agent works; copied. It shows only while the pointer is on the message or on this row, or the focus is in the row, and fades in and out. Its room is always there",
+                  "content": "Under your message and under a reply; under the pointer; while an agent works; copied. It shows only while the pointer is on the message or on this row, or the focus is in the row, and fades in and out. Its room is always there: 8 above the row and 8 below it, so 40 from one message to the next",
                   "textGrowth": "fixed-width"
                 },
                 {
@@ -24037,7 +24037,7 @@
                               "name": "Chat",
                               "width": 720,
                               "layout": "vertical",
-                              "gap": "$space-xl",
+                              "gap": 40,
                               "children": [
                                 {
                                   "id": "eBoGE",
@@ -24435,7 +24435,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "b77sWF",
@@ -25045,7 +25045,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "LecOp",
@@ -25410,7 +25410,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "gdvEZ",
@@ -25822,7 +25822,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "ax47A",
@@ -26242,7 +26242,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "TMf5C",
@@ -26786,7 +26786,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "lpFFm",
@@ -27308,7 +27308,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "kwsaZ",
@@ -27586,10 +27586,13 @@
                                 {
                                   "type": "frame",
                                   "id": "iJn8W",
+                                  "x": 120,
+                                  "y": -24,
                                   "name": "Chat",
+                                  "layoutPosition": "absolute",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "KGvdv",
@@ -28158,7 +28161,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "m1Xg0a",
@@ -28671,7 +28674,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "ZDZYi",
@@ -29105,7 +29108,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "VPPvp",
@@ -29403,7 +29406,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "sdt4z",
@@ -29838,7 +29841,7 @@
                               "name": "Chat",
                               "width": 640,
                               "layout": "vertical",
-                              "gap": "$space-xl",
+                              "gap": 40,
                               "children": [
                                 {
                                   "id": "QpSjU",
@@ -31599,7 +31602,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "bVZlh",
@@ -31872,7 +31875,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "nlHEV",
@@ -32291,7 +32294,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "YWW9K",
@@ -32706,7 +32709,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "t3ACTk",
@@ -33080,7 +33083,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "cx7Yt",
@@ -33534,7 +33537,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "O2M4i",
@@ -34003,7 +34006,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "gKF8s",
@@ -34540,7 +34543,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "x2nJA",
@@ -35109,7 +35112,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "e6lAnY",
@@ -35537,7 +35540,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "jg3KB",
@@ -35885,7 +35888,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "U52hy",
@@ -36266,7 +36269,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "NGXbx",
@@ -36571,7 +36574,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "jCYKN",
@@ -37063,7 +37066,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "H6vMm",
@@ -37860,7 +37863,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "GWbl7",
@@ -38796,7 +38799,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "q4LZU",
@@ -39103,7 +39106,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "W9jQ7x",
@@ -39683,7 +39686,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "M5A3A",
@@ -40174,7 +40177,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "k0as3",
@@ -40679,7 +40682,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "rJ8H5",
@@ -41084,7 +41087,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "CsMgI",
@@ -41595,7 +41598,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "JE1iB",
@@ -42155,7 +42158,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "q0fdO",
@@ -42603,7 +42606,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "xFoUU",
@@ -43091,7 +43094,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "HJUn4",
@@ -43587,7 +43590,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "kpqeT",
@@ -44331,7 +44334,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "n2esw",
@@ -44952,7 +44955,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "lnCyf",
@@ -45581,7 +45584,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "pwCvA",
@@ -46083,7 +46086,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "EJVGH",
@@ -46486,7 +46489,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "lW7km",
@@ -47019,7 +47022,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "s4INEy",
@@ -47442,7 +47445,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "VbRop",
@@ -47875,10 +47878,13 @@
                                 {
                                   "type": "frame",
                                   "id": "gSWsh",
+                                  "x": 120,
+                                  "y": 8,
                                   "name": "Chat",
+                                  "layoutPosition": "absolute",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "type": "frame",
@@ -48260,10 +48266,13 @@
                                 {
                                   "type": "frame",
                                   "id": "aINm7",
+                                  "x": 120,
+                                  "y": 8,
                                   "name": "Chat",
+                                  "layoutPosition": "absolute",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "type": "frame",
@@ -49065,7 +49074,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "W6kwh",
@@ -49510,7 +49519,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "pnxeT",
@@ -49876,12 +49885,12 @@
                                   "type": "frame",
                                   "id": "M60Sn",
                                   "x": 120,
-                                  "y": -300,
+                                  "y": -332,
                                   "name": "Chat",
                                   "layoutPosition": "absolute",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "vmAQP",
@@ -50784,7 +50793,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "qP1Hu",
@@ -51283,7 +51292,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "FGruF",
@@ -52019,7 +52028,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "CTxd3",
@@ -52424,7 +52433,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "Ee19c",
@@ -52956,7 +52965,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "R7Dwh",
@@ -53359,7 +53368,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "e73i8q",
@@ -53826,7 +53835,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "UYhUI",
@@ -54249,7 +54258,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "p1Yj7",
@@ -54763,12 +54772,12 @@
                                   "type": "frame",
                                   "id": "B5clhW",
                                   "x": 120,
-                                  "y": -12,
+                                  "y": -60,
                                   "name": "Chat",
                                   "layoutPosition": "absolute",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "RhAu5",
@@ -55865,7 +55874,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "ADVJq",
@@ -56123,7 +56132,7 @@
                                       "width": 720,
                                       "layoutPosition": "absolute",
                                       "x": 0,
-                                      "y": 58,
+                                      "y": 66,
                                       "descendants": {
                                         "LeLrh": {
                                           "content": "14 minutes ago"
@@ -56200,7 +56209,7 @@
               "ref": "oEV1I",
               "name": "Edit Tip",
               "x": 1006,
-              "y": 154
+              "y": 162
             }
           ]
         },
@@ -56302,7 +56311,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "qi2u7",
@@ -56718,7 +56727,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "NbQJs",
@@ -57359,7 +57368,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "c8Mlns",
@@ -57699,7 +57708,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "Th0CN",
@@ -68735,7 +68744,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "p3bdS",
@@ -69065,7 +69074,7 @@
                               "name": "Chat",
                               "width": 640,
                               "layout": "vertical",
-                              "gap": "$space-xl",
+                              "gap": 40,
                               "children": [
                                 {
                                   "id": "zRSSD",
@@ -69499,7 +69508,7 @@
                               "name": "Chat",
                               "width": 720,
                               "layout": "vertical",
-                              "gap": "$space-xl",
+                              "gap": 40,
                               "children": [
                                 {
                                   "id": "q7j4U",
@@ -70543,7 +70552,7 @@
                               "name": "Chat",
                               "width": 640,
                               "layout": "vertical",
-                              "gap": "$space-xl",
+                              "gap": 40,
                               "children": [
                                 {
                                   "id": "Puf6r",
@@ -72348,7 +72357,7 @@
                               "name": "Chat",
                               "width": 640,
                               "layout": "vertical",
-                              "gap": "$space-xl",
+                              "gap": 40,
                               "children": [
                                 {
                                   "id": "vMfwF",
@@ -74526,7 +74535,7 @@
                               "name": "Chat",
                               "width": 640,
                               "layout": "vertical",
-                              "gap": "$space-xl",
+                              "gap": 40,
                               "children": [
                                 {
                                   "id": "BE3Kx",
@@ -75684,7 +75693,7 @@
                               "name": "Chat",
                               "width": 640,
                               "layout": "vertical",
-                              "gap": "$space-xl",
+                              "gap": 40,
                               "children": [
                                 {
                                   "id": "mdEJW",
@@ -80138,7 +80147,7 @@
                               "name": "Chat",
                               "width": 640,
                               "layout": "vertical",
-                              "gap": "$space-xl",
+                              "gap": 40,
                               "children": [
                                 {
                                   "id": "NfOa6",
@@ -80658,7 +80667,7 @@
                               "name": "Chat",
                               "width": 600,
                               "layout": "vertical",
-                              "gap": "$space-xl",
+                              "gap": 40,
                               "children": [
                                 {
                                   "id": "hteQB",
@@ -82463,7 +82472,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "IuHPf",
@@ -82806,7 +82815,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "lrH0O",
@@ -83166,7 +83175,7 @@
                                   "name": "Chat",
                                   "width": 720,
                                   "layout": "vertical",
-                                  "gap": "$space-xl",
+                                  "gap": 40,
                                   "children": [
                                     {
                                       "id": "V56HGW",
@@ -121240,6 +121249,1954 @@
                       ]
                     }
                   }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "page",
+      "id": "Wx3nk",
+      "name": "V2 - Extensions",
+      "children": [
+        {
+          "type": "frame",
+          "id": "l5a5f",
+          "x": 0,
+          "y": 0,
+          "name": "Extension Page",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "XRuxO",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "Rykgy",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "DeEc2": {
+                      "id": "kDxe8",
+                      "type": "ref",
+                      "ref": "VKr0g",
+                      "name": "Extension Badge",
+                      "descendants": {
+                        "ku0pI": {
+                          "content": "N"
+                        }
+                      }
+                    },
+                    "z7aOlm": {
+                      "enabled": false
+                    },
+                    "YiW8U": {
+                      "content": "Notion"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "YXsjJ",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "DY3FT",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "VsQKU": {
+                          "fill": "$frame"
+                        },
+                        "j8PsNf": {
+                          "type": "frame",
+                          "id": "y8mz5b",
+                          "name": "Search and Extensions",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "children": [
+                            {
+                              "id": "X1yZi",
+                              "type": "ref",
+                              "ref": "LA8P9",
+                              "name": "Search Link",
+                              "width": "fill_container",
+                              "descendants": {
+                                "gosdx": {
+                                  "icon": "search"
+                                },
+                                "ZSZAk": {
+                                  "content": "Search"
+                                },
+                                "wZfcb": {
+                                  "content": "Ctrl K",
+                                  "enabled": true
+                                }
+                              }
+                            },
+                            {
+                              "id": "opCHk",
+                              "type": "ref",
+                              "ref": "LA8P9",
+                              "name": "Notion Link",
+                              "width": "fill_container",
+                              "fill": "$raised",
+                              "descendants": {
+                                "gosdx": {
+                                  "id": "uqMgZ",
+                                  "type": "ref",
+                                  "ref": "VKr0g",
+                                  "name": "Extension Badge",
+                                  "descendants": {
+                                    "ku0pI": {
+                                      "content": "N"
+                                    }
+                                  }
+                                },
+                                "ZSZAk": {
+                                  "content": "Notion"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "cP69y": {
+                          "fill": "$frame"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "z5jHFf",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        "$space-section",
+                        0
+                      ],
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "T5lrNz",
+                          "name": "Page Column",
+                          "width": 800,
+                          "layout": "vertical",
+                          "gap": "$space-lg",
+                          "children": [
+                            {
+                              "id": "DSC6L",
+                              "type": "ref",
+                              "ref": "Q2X8mD",
+                              "name": "Page Heading",
+                              "width": "fill_container",
+                              "padding": [
+                                0,
+                                "$space-sm"
+                              ],
+                              "descendants": {
+                                "RLhgv": {
+                                  "content": "Your tasks"
+                                },
+                                "K1fJWB": {
+                                  "content": "Assigned to you in Roadmap"
+                                },
+                                "GogO6": {
+                                  "variant": {
+                                    "kind": "quiet",
+                                    "size": "md"
+                                  }
+                                },
+                                "GogO6/xShLc": {
+                                  "enabled": true,
+                                  "icon": "external-link"
+                                },
+                                "GogO6/eCKuh": {
+                                  "content": "Open in Notion"
+                                }
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "vvIfU",
+                              "name": "In progress Group",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "children": [
+                                {
+                                  "id": "e8IyPT",
+                                  "type": "ref",
+                                  "ref": "F5SGW",
+                                  "name": "In progress Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "dEeKa": {
+                                      "content": "In progress"
+                                    },
+                                    "MyP6L": {
+                                      "enabled": false
+                                    },
+                                    "a7wpQg": {
+                                      "enabled": true,
+                                      "content": "2"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "QBmT7",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "Show platform changes on the timetable Task",
+                                  "width": "fill_container",
+                                  "height": 32,
+                                  "fill": "$raised",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "square"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "Show platform changes on the timetable"
+                                    },
+                                    "Qx5cF": {
+                                      "enabled": true,
+                                      "content": "· Timetable"
+                                    },
+                                    "bp4ui": {
+                                      "enabled": true,
+                                      "content": "due Monday"
+                                    },
+                                    "GArxe": {
+                                      "enabled": true
+                                    },
+                                    "GArxe/Lfd5y": {
+                                      "content": "Work on it"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "mTowc",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "Winter timetable for the island line Task",
+                                  "width": "fill_container",
+                                  "height": 32,
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "square"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "Winter timetable for the island line"
+                                    },
+                                    "Qx5cF": {
+                                      "enabled": true,
+                                      "content": "· Timetable"
+                                    },
+                                    "bp4ui": {
+                                      "enabled": true,
+                                      "content": "due 8 Jan"
+                                    }
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "kCimU",
+                              "name": "To do Group",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "children": [
+                                {
+                                  "id": "B7NvX",
+                                  "type": "ref",
+                                  "ref": "F5SGW",
+                                  "name": "To do Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "dEeKa": {
+                                      "content": "To do"
+                                    },
+                                    "MyP6L": {
+                                      "enabled": false
+                                    },
+                                    "a7wpQg": {
+                                      "enabled": true,
+                                      "content": "5"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "RTu7E",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "Import stops at a blank line Task",
+                                  "width": "fill_container",
+                                  "height": 32,
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "square"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "Import stops at a blank line"
+                                    },
+                                    "Qx5cF": {
+                                      "enabled": true,
+                                      "content": "· Import"
+                                    },
+                                    "bp4ui": {
+                                      "enabled": true,
+                                      "content": "due yesterday",
+                                      "fill": "$attention"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "c5kuyb",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "Print view without the map Task",
+                                  "width": "fill_container",
+                                  "height": 32,
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "square"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "Print view without the map"
+                                    },
+                                    "Qx5cF": {
+                                      "enabled": true,
+                                      "content": "· Export"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "A9gROH",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "Add the night ferry to route search Task",
+                                  "width": "fill_container",
+                                  "height": 32,
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "square"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "Add the night ferry to route search"
+                                    },
+                                    "Qx5cF": {
+                                      "enabled": true,
+                                      "content": "· Routes"
+                                    },
+                                    "bp4ui": {
+                                      "enabled": true,
+                                      "content": "due 15 Jan"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "QluDR",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "Write the release notes for 1.6 Task",
+                                  "width": "fill_container",
+                                  "height": 32,
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "square"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "Write the release notes for 1.6"
+                                    },
+                                    "Qx5cF": {
+                                      "enabled": true,
+                                      "content": "· Release"
+                                    },
+                                    "bp4ui": {
+                                      "enabled": true,
+                                      "content": "due 20 Jan"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "VihVq",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "Ask the harbour office for the spring dates Task",
+                                  "width": "fill_container",
+                                  "height": 32,
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "square"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "Ask the harbour office for the spring dates"
+                                    },
+                                    "Qx5cF": {
+                                      "enabled": true,
+                                      "content": "· Timetable"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "jpmmi",
+          "x": 1616,
+          "y": 0,
+          "name": "Extension Task in a New Chat",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "hYkle",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "kPu1w",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "YiW8U": {
+                      "content": "New chat"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "c0yVqv",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "e41juo",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "VsQKU": {
+                          "fill": "$raised"
+                        },
+                        "j8PsNf": {
+                          "type": "frame",
+                          "id": "s2Ncpc",
+                          "name": "Search and Extensions",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "children": [
+                            {
+                              "id": "r7qsnI",
+                              "type": "ref",
+                              "ref": "LA8P9",
+                              "name": "Search Link",
+                              "width": "fill_container",
+                              "descendants": {
+                                "gosdx": {
+                                  "icon": "search"
+                                },
+                                "ZSZAk": {
+                                  "content": "Search"
+                                },
+                                "wZfcb": {
+                                  "content": "Ctrl K",
+                                  "enabled": true
+                                }
+                              }
+                            },
+                            {
+                              "id": "df2mE",
+                              "type": "ref",
+                              "ref": "LA8P9",
+                              "name": "Notion Link",
+                              "width": "fill_container",
+                              "descendants": {
+                                "gosdx": {
+                                  "id": "qvutK",
+                                  "type": "ref",
+                                  "ref": "VKr0g",
+                                  "name": "Extension Badge",
+                                  "descendants": {
+                                    "ku0pI": {
+                                      "content": "N"
+                                    }
+                                  }
+                                },
+                                "ZSZAk": {
+                                  "content": "Notion"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "cP69y": {
+                          "fill": "$frame"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "EKqqV",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        0,
+                        0,
+                        "$space-sm",
+                        0
+                      ],
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "nh7tT",
+                          "name": "New Chat Center",
+                          "width": 680,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-section",
+                            0
+                          ],
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "xKsGo",
+                              "name": "New Chat Heading",
+                              "width": "fill_container",
+                              "justifyContent": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "YHOHn",
+                                  "name": "New Chat Question",
+                                  "fill": "$text",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-heading",
+                                  "fontWeight": "$weight-medium",
+                                  "content": "What should we work on in ferry-times?"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "j38Z6",
+                              "name": "Input Area",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "WDGlO",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "gQPt0": {
+                                      "content": "Show platform changes on the timetable\nWhen a ferry leaves from another pier, show the new pier and strike the old one through.\nhttps://www.notion.so/northwind/Show-platform-changes-2f1c9a7e41d0",
+                                      "fill": "$text",
+                                      "width": "fill_container",
+                                      "textGrowth": "fixed-width",
+                                      "lineHeight": "$leading"
+                                    },
+                                    "dThdk": {
+                                      "variant": {
+                                        "agent": "claude"
+                                      }
+                                    },
+                                    "HBAyy": {
+                                      "content": "Claude Code"
+                                    },
+                                    "S6LuQ": {
+                                      "content": "Opus 5.6 High"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "q3LFVC",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "uYvcO": {
+                                      "enabled": true
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "dGLC3",
+          "x": 3232,
+          "y": 0,
+          "name": "Extension Action Asks",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "lkqUE",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "CXIqS",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "YiW8U": {
+                      "content": "Platform changes"
+                    },
+                    "DzBhS": {
+                      "variant": {
+                        "state": "on"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "lsjOP",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "k1s8l",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "j8PsNf": {
+                          "type": "frame",
+                          "id": "Y833FA",
+                          "name": "Search and Extensions",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "children": [
+                            {
+                              "id": "QEDxr",
+                              "type": "ref",
+                              "ref": "LA8P9",
+                              "name": "Search Link",
+                              "width": "fill_container",
+                              "descendants": {
+                                "gosdx": {
+                                  "icon": "search"
+                                },
+                                "ZSZAk": {
+                                  "content": "Search"
+                                },
+                                "wZfcb": {
+                                  "content": "Ctrl K",
+                                  "enabled": true
+                                }
+                              }
+                            },
+                            {
+                              "id": "uXMVb",
+                              "type": "ref",
+                              "ref": "LA8P9",
+                              "name": "Notion Link",
+                              "width": "fill_container",
+                              "descendants": {
+                                "gosdx": {
+                                  "id": "PocFF",
+                                  "type": "ref",
+                                  "ref": "VKr0g",
+                                  "name": "Extension Badge",
+                                  "descendants": {
+                                    "ku0pI": {
+                                      "content": "N"
+                                    }
+                                  }
+                                },
+                                "ZSZAk": {
+                                  "content": "Notion"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "cP69y": {
+                          "variant": {
+                            "status": "needs"
+                          }
+                        },
+                        "cP69y/Agcqd": {
+                          "content": "Platform changes"
+                        },
+                        "cP69y/nECmA": {
+                          "content": "now"
+                        },
+                        "c9wqf/VT4N6": {
+                          "content": "Last CSV row missing"
+                        },
+                        "c9wqf/e1j9Z": {
+                          "content": "2h"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "i4XEVQ",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "hohEQ",
+                          "name": "Chat Column",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-sm",
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "alta9",
+                              "name": "Chat Area",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "padding": [
+                                "$space-xl",
+                                0,
+                                0,
+                                0
+                              ],
+                              "alignItems": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "shbNh",
+                                  "name": "Chat",
+                                  "width": 720,
+                                  "layout": "vertical",
+                                  "gap": "$space-xl",
+                                  "children": [
+                                    {
+                                      "id": "VPZfQ",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "long"
+                                      },
+                                      "descendants": {
+                                        "k4FKWd": {
+                                          "content": "Show platform changes on the timetable\nWhen a ferry leaves from another pier, show the new pier and strike the old one through.\nhttps://www.notion.so/northwind/Show-platform-changes-2f1c9a7e41d0"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "cLren",
+                                      "name": "Claude Code Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "OizAa",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Claude Code Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "claude"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Claude Code"
+                                            },
+                                            "uTsgT": {
+                                              "content": "Opus 5.6"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "B5Ezt1",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Explored Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Explored"
+                                            },
+                                            "nhFzp": {
+                                              "content": "5 files, 2 searches",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "NMd8i",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Edited Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Edited"
+                                            },
+                                            "nhFzp": {
+                                              "content": "timetable/row.rs",
+                                              "fill": "$link",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "nYAxr": {
+                                              "enabled": true,
+                                              "content": "+38"
+                                            },
+                                            "pzxiI": {
+                                              "enabled": true,
+                                              "content": "−4"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "UpaAL",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Ran Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Ran"
+                                            },
+                                            "nhFzp": {
+                                              "content": "cargo test timetable"
+                                            },
+                                            "hwRjb": {
+                                              "content": "61 passed, 9 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "O6UCF",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "A departure from another pier now shows the new pier, with the old one struck through beside it. All tests pass, so I’d mark the task as done."
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "QJ6bb",
+                              "name": "Input Area",
+                              "width": 760,
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "JD3zm",
+                                  "type": "ref",
+                                  "ref": "I3FemW",
+                                  "name": "Action Approval",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "GQl0f": {
+                                      "variant": {
+                                        "agent": "claude"
+                                      }
+                                    },
+                                    "r6FVh": {
+                                      "content": "Use"
+                                    },
+                                    "bP7df": {
+                                      "type": "frame",
+                                      "id": "F6ayP",
+                                      "name": "Action Summary",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-xs",
+                                      "padding": [
+                                        4,
+                                        0
+                                      ],
+                                      "children": [
+                                        {
+                                          "type": "frame",
+                                          "id": "bkAxV",
+                                          "name": "Action Title",
+                                          "gap": "$space-xs",
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "xdb9B",
+                                              "name": "Action Extension",
+                                              "fill": "$text",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-medium",
+                                              "lineHeight": "$leading",
+                                              "content": "Notion"
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "mlt2p",
+                                              "name": "Action Sentence",
+                                              "fill": "$soft",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular",
+                                              "lineHeight": "$leading",
+                                              "content": "· mark “Show platform changes on the timetable” as done"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "NRe1E",
+                                          "name": "Action Input",
+                                          "fill": "$text",
+                                          "fontFamily": "$font-code",
+                                          "fontSize": "$size-code",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "setDone\n  id    2f1c9a7e-41d0-8b52-9c3e-6f0a27d4b815\n  done  yes"
+                                        }
+                                      ]
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "RlJDn",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "gQPt0": {
+                                      "content": "Claude Code waits for your answer"
+                                    },
+                                    "dThdk": {
+                                      "variant": {
+                                        "agent": "claude"
+                                      }
+                                    },
+                                    "HBAyy": {
+                                      "content": "Claude Code"
+                                    },
+                                    "S6LuQ": {
+                                      "content": "Opus 5.6 High"
+                                    },
+                                    "wfEqy": {
+                                      "enabled": false
+                                    },
+                                    "VhQN1": {
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "m2v0EW",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "HPqxL": {
+                                      "content": "Personal"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "zEkP1",
+                          "name": "Details Area",
+                          "width": 300,
+                          "height": "fill_container",
+                          "children": [
+                            {
+                              "id": "GaXx6",
+                              "type": "ref",
+                              "ref": "h8y5b",
+                              "name": "Details",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "descendants": {
+                                "uxn9I": {
+                                  "enabled": false
+                                },
+                                "ERxki/a7wpQg": {
+                                  "content": "4%"
+                                },
+                                "ERxki/EmEuu": {
+                                  "width": 2
+                                },
+                                "mTxpB": {
+                                  "type": "frame",
+                                  "id": "MSHEZ",
+                                  "name": "Notion Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "padding": "$space-xs",
+                                  "children": [
+                                    {
+                                      "id": "gVzFU",
+                                      "type": "ref",
+                                      "ref": "F5SGW",
+                                      "name": "Notion Heading",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "dEeKa": {
+                                          "content": "Notion"
+                                        },
+                                        "a7wpQg": {
+                                          "enabled": true,
+                                          "content": "7 open"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                "jnrAW": {
+                                  "enabled": false
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "CLNmh",
+              "x": 862,
+              "y": 0,
+              "name": "Allow Menu Layer",
+              "width": 260,
+              "height": 656,
+              "layout": "vertical",
+              "justifyContent": "end",
+              "children": [
+                {
+                  "id": "vtK4a",
+                  "type": "ref",
+                  "ref": "Kgdsy",
+                  "name": "Allow Menu",
+                  "width": "fill_container",
+                  "descendants": {
+                    "b1Dblz": {
+                      "type": "frame",
+                      "id": "ZTMev",
+                      "name": "Menu Rows",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-2xs",
+                      "children": [
+                        {
+                          "id": "bXDiJ",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Allow once Choice",
+                          "width": "fill_container",
+                          "fill": "$raised-2",
+                          "descendants": {
+                            "K3TEhL": {
+                              "enabled": false
+                            },
+                            "Z0TLrJ": {
+                              "content": "Allow once"
+                            },
+                            "bp4ui": {
+                              "content": "Ctrl Enter",
+                              "enabled": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "ce6Iu",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Allow setDone in this chat Choice",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "enabled": false
+                            },
+                            "Z0TLrJ": {
+                              "content": "Allow setDone in this chat"
+                            }
+                          }
+                        },
+                        {
+                          "id": "g267Qf",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Allow all of Notion in this chat Choice",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "enabled": false
+                            },
+                            "Z0TLrJ": {
+                              "content": "Allow all of Notion in this chat"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "yPJwO",
+          "x": 4848,
+          "y": 0,
+          "name": "Extension Pane",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "m9pifw",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "jDUaz",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "YiW8U": {
+                      "content": "Platform changes"
+                    },
+                    "DzBhS": {
+                      "variant": {
+                        "state": "off"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "Z0A3F",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "n9WgJ",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "j8PsNf": {
+                          "type": "frame",
+                          "id": "KmXZ3",
+                          "name": "Search and Extensions",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "children": [
+                            {
+                              "id": "J8oI1T",
+                              "type": "ref",
+                              "ref": "LA8P9",
+                              "name": "Search Link",
+                              "width": "fill_container",
+                              "descendants": {
+                                "gosdx": {
+                                  "icon": "search"
+                                },
+                                "ZSZAk": {
+                                  "content": "Search"
+                                },
+                                "wZfcb": {
+                                  "content": "Ctrl K",
+                                  "enabled": true
+                                }
+                              }
+                            },
+                            {
+                              "id": "vTw3o",
+                              "type": "ref",
+                              "ref": "LA8P9",
+                              "name": "Notion Link",
+                              "width": "fill_container",
+                              "descendants": {
+                                "gosdx": {
+                                  "id": "A6MGPL",
+                                  "type": "ref",
+                                  "ref": "VKr0g",
+                                  "name": "Extension Badge",
+                                  "descendants": {
+                                    "ku0pI": {
+                                      "content": "N"
+                                    }
+                                  }
+                                },
+                                "ZSZAk": {
+                                  "content": "Notion"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "cP69y/VT4N6": {
+                          "content": "Platform changes"
+                        },
+                        "cP69y/e1j9Z": {
+                          "content": "now"
+                        },
+                        "c9wqf/VT4N6": {
+                          "content": "Last CSV row missing"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "Txl56",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "G4o3z",
+                          "name": "Chat Column",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-sm",
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "OsamH",
+                              "name": "Chat Area",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "padding": [
+                                "$space-xl",
+                                0,
+                                0,
+                                0
+                              ],
+                              "alignItems": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "cX7bJ",
+                                  "name": "Chat",
+                                  "width": 640,
+                                  "layout": "vertical",
+                                  "gap": "$space-xl",
+                                  "children": [
+                                    {
+                                      "id": "eW6AC",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "long"
+                                      },
+                                      "descendants": {
+                                        "k4FKWd": {
+                                          "content": "Show platform changes on the timetable\nWhen a ferry leaves from another pier, show the new pier and strike the old one through.\nhttps://www.notion.so/northwind/Show-platform-changes-2f1c9a7e41d0"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "h7pDG0",
+                                      "name": "Claude Code Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "mHf2T",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Claude Code Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "claude"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Claude Code"
+                                            },
+                                            "uTsgT": {
+                                              "content": "Opus 5.6"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "duOfs",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Explored Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Explored"
+                                            },
+                                            "nhFzp": {
+                                              "content": "5 files, 2 searches",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "E2z6Qq",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Edited Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Edited"
+                                            },
+                                            "nhFzp": {
+                                              "content": "timetable/row.rs",
+                                              "fill": "$link",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "nYAxr": {
+                                              "enabled": true,
+                                              "content": "+38"
+                                            },
+                                            "pzxiI": {
+                                              "enabled": true,
+                                              "content": "−4"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "T6HAuD",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Ran Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Ran"
+                                            },
+                                            "nhFzp": {
+                                              "content": "cargo test timetable"
+                                            },
+                                            "hwRjb": {
+                                              "content": "61 passed, 9 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "B6VkE",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "A departure from another pier now shows the new pier, with the old one struck through beside it. All tests pass, so I’d mark the task as done."
+                                        },
+                                        {
+                                          "id": "o8J2O1",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Used Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Used"
+                                            },
+                                            "nhFzp": {
+                                              "content": "Notion setDone"
+                                            },
+                                            "hwRjb": {
+                                              "content": "1 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "TCG61",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "The task is done in Notion too."
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "t6iu4",
+                              "name": "Input Area",
+                              "width": 680,
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "xVNfL",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "gQPt0": {
+                                      "content": "Ask for a follow-up"
+                                    },
+                                    "dThdk": {
+                                      "variant": {
+                                        "agent": "claude"
+                                      }
+                                    },
+                                    "HBAyy": {
+                                      "content": "Claude Code"
+                                    },
+                                    "S6LuQ": {
+                                      "content": "Opus 5.6 High"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "iEbkb",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "HPqxL": {
+                                      "content": "Personal"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "E9Zqu",
+                      "name": "Side Panes",
+                      "width": 520,
+                      "height": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-sm",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "OHhVg",
+                          "name": "Notion Pane",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "fill": "$panel",
+                          "cornerRadius": "$radius-xl",
+                          "layout": "vertical",
+                          "clip": true,
+                          "children": [
+                            {
+                              "id": "VkxPp",
+                              "type": "ref",
+                              "ref": "KCbcG",
+                              "name": "Notion Pane Heading",
+                              "width": "fill_container",
+                              "descendants": {
+                                "N8tM6": {
+                                  "content": "Notion"
+                                },
+                                "YLYAL": {
+                                  "content": "6 open"
+                                }
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "iRc9S",
+                              "name": "Pane List",
+                              "width": "fill_container",
+                              "stroke": "$panel",
+                              "strokeAlignment": "inner",
+                              "layout": "vertical",
+                              "gap": "$space-md",
+                              "padding": [
+                                0,
+                                "$space-sm",
+                                "$space-sm",
+                                "$space-sm"
+                              ],
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "TIEYq",
+                                  "name": "In progress Group",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "NhwbA",
+                                      "type": "ref",
+                                      "ref": "F5SGW",
+                                      "name": "In progress Heading",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "dEeKa": {
+                                          "content": "In progress"
+                                        },
+                                        "MyP6L": {
+                                          "enabled": false
+                                        },
+                                        "a7wpQg": {
+                                          "enabled": true,
+                                          "content": "1"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "gKdZl",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "Winter timetable for the island line Task",
+                                      "width": "fill_container",
+                                      "height": 32,
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "square"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "Winter timetable for the island line"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· Timetable"
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "due 8 Jan"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "lIbXB",
+                                  "name": "To do Group",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "L1kKtW",
+                                      "type": "ref",
+                                      "ref": "F5SGW",
+                                      "name": "To do Heading",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "dEeKa": {
+                                          "content": "To do"
+                                        },
+                                        "MyP6L": {
+                                          "enabled": false
+                                        },
+                                        "a7wpQg": {
+                                          "enabled": true,
+                                          "content": "5"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "LnDrT",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "Import stops at a blank line Task",
+                                      "width": "fill_container",
+                                      "height": 32,
+                                      "fill": "$raised",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "square"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "Import stops at a blank line"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· Import"
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "due yesterday",
+                                          "fill": "$attention"
+                                        },
+                                        "GArxe": {
+                                          "enabled": true
+                                        },
+                                        "GArxe/Lfd5y": {
+                                          "content": "Work on it"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "AqiVY",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "Print view without the map Task",
+                                      "width": "fill_container",
+                                      "height": 32,
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "square"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "Print view without the map"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· Export"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "ROlRS",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "Add the night ferry to route search Task",
+                                      "width": "fill_container",
+                                      "height": 32,
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "square"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "Add the night ferry to route search"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· Routes"
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "due 15 Jan"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "aHvcc",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "Write the release notes for 1.6 Task",
+                                      "width": "fill_container",
+                                      "height": 32,
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "square"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "Write the release notes for 1.6"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· Release"
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "due 20 Jan"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "wVxU3",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "Ask the harbour office for the spring dates Task",
+                                      "width": "fill_container",
+                                      "height": 32,
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "square"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "Ask the harbour office for the spring dates"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· Timetable"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "oecqx",
+                                  "name": "Done today Group",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "JJI8B",
+                                      "type": "ref",
+                                      "ref": "F5SGW",
+                                      "name": "Done today Heading",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "dEeKa": {
+                                          "content": "Done today"
+                                        },
+                                        "MyP6L": {
+                                          "enabled": false
+                                        },
+                                        "a7wpQg": {
+                                          "enabled": true,
+                                          "content": "1"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "pm1Fv",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "Show platform changes on the timetable Task",
+                                      "width": "fill_container",
+                                      "height": 32,
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "square-check"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "Show platform changes on the timetable",
+                                          "fill": "$soft"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· Timetable"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
                 }
               ]
             }
