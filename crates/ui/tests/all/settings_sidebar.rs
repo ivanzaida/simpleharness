@@ -108,6 +108,30 @@ fn settings_sidebar_says_what_was_pressed_and_marks_what_is_open() {
 }
 
 #[test]
+fn settings_sidebar_says_which_of_two_projects_with_the_same_name_it_is() {
+  const NEW: &str = r"E:\code\ferry-times";
+  const OLD: &str = r"D:\old\ferry-times";
+  let mut stage = Stage::of([project(NEW, "ferry-times"), project(OLD, "ferry-times")]);
+  let screen = &mut stage.screen;
+  for folder in [NEW, OLD] {
+    screen.hover(&format!("side-{folder}"));
+    screen.wait(REST);
+    assert!(screen.shows(folder));
+  }
+  screen.picture("settings-sidebar-same-name");
+  screen.leave();
+  screen.wait(REST);
+  // It fades out, and nothing but what the pointer comes to asks for a frame here.
+  screen.hover("side-general");
+  assert!(!screen.shows(OLD));
+  while screen.focus() != Some(format!("side-{OLD}")) {
+    screen.key("Tab");
+  }
+  screen.wait(REST);
+  assert!(screen.shows(OLD), "the keyboard reads it too");
+}
+
+#[test]
 fn settings_sidebar_scrolls_with_a_hundred_projects() {
   let mut stage = Stage::of(hundred());
   let screen = &mut stage.screen;
@@ -163,10 +187,12 @@ fn settings_sidebar_has_no_heading_without_projects() {
 #[test]
 fn settings_sidebar_cuts_long_names() {
   let long = "timetables-of-the-harbour-office-".repeat(6);
-  let mut stage = Stage::of([project("long", &long), project("right", &RIGHT_TO_LEFT.repeat(3))]);
+  let names = [long, RIGHT_TO_LEFT.repeat(3)];
+  let mut stage = Stage::of(names.each_ref().map(|name| project(&format!(r"E:\code\{name}"), name)));
   let screen = &mut stage.screen;
   assert_eq!(screen.sticks_out_of("side"), [""; 0]);
-  for id in ["side-long", "side-right"] {
+  for id in names.map(|name| format!(r"side-E:\code\{name}")) {
+    let id = id.as_str();
     let row = screen.bounds(id);
     assert_eq!((row.x, row.width, row.height), (8.0, WIDTH - 8.0, 32.0), "{id}");
     let before = screen.texts().len();
@@ -178,6 +204,7 @@ fn settings_sidebar_cuts_long_names() {
     );
     screen.leave();
     screen.wait(REST);
+    screen.hover("side-general");
   }
 }
 

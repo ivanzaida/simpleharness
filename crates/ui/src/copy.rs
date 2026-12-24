@@ -11,6 +11,7 @@ use lurq::ui::ButtonPart;
 
 use crate::controls::icon_button;
 use crate::i18n::Words;
+use crate::keys::Keys;
 use crate::signals::set;
 use crate::theme::{Shade, height};
 
@@ -60,17 +61,18 @@ impl Component for CopyButton {
       false => ("copy", words.t("copy.copy")),
     };
     let (window, has_copied, forgets) = (self.window.clone(), self.has_copied.clone(), self.forgets.clone());
+    let copies = Keys::of(ctx).presses().once(&id, move || {
+      window.copy_to_clipboard(&*text);
+      set(&has_copied, true);
+      forgets.restart();
+    });
     icon_button(symbol, &label)
       .id(id)
       .style(ButtonPart::Root, |part| part.square(height::PANE_BUTTON))
       .style(ButtonPart::Icon, |part| {
         part.square(IconSize::Sm).foreground(Shade::Soft)
       })
-      .on_click(move |_| {
-        window.copy_to_clipboard(&*text);
-        set(&has_copied, true);
-        forgets.restart();
-      })
+      .on_click(copies)
       .mount(ctx)
   }
 }

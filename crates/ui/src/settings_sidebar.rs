@@ -6,9 +6,11 @@ use lurq::components::Column;
 use lurq::core::ElementRef;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
+use simpleharness_link::visible::written_out;
 
 use crate::controls::scroll;
 use crate::i18n::Words;
+use crate::keys::Keys;
 use crate::rows::sidebar_link;
 use crate::sidebar::{column, heading, scrolls, way_back};
 use crate::theme::NOT_NOW;
@@ -104,7 +106,7 @@ impl Component for Drawn {
     let on_back = shown.on_back.clone();
     let back = sidebar_link("arrow-left", &words.t("settings_sidebar.back"))
       .id(id("back"))
-      .on_click(move |_| on_back());
+      .on_click(Keys::of(ctx).presses().once(&id("back"), move || on_back()));
     let heading = |says: &str| heading(&words.t(says)).opacity(if shown.are_pages_disabled { NOT_NOW } else { 1.0 });
     let projects = shown.projects.iter().map(|project| {
       let page = Page::Project(project.folder.clone());
@@ -174,10 +176,12 @@ impl Component for Link {
       is_disabled,
       on_open,
     } = ctx.props::<Leads>().clone();
-    sidebar_link(symbol, &label)
-      .id(id)
-      .selected(is_open)
-      .disabled(is_disabled)
-      .on_click(move |_| on_open(&page))
+    let link = match &page {
+      // Two projects can have the same name.
+      Page::Project(folder) => sidebar_link(symbol, &label).whole(written_out(folder)),
+      _ => sidebar_link(symbol, &label),
+    };
+    let opens = Keys::of(ctx).presses().once(&id, move || on_open(&page));
+    link.id(id).selected(is_open).disabled(is_disabled).on_click(opens)
   }
 }

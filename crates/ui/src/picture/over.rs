@@ -164,7 +164,7 @@ impl<D: Dialog> Component for Over<D> {
       .with_children(picture)
       .child(self.turns_with_the_keys());
     let label = pictures.get(at).map(|picture| written_out(&picture.label));
-    let (close, dismiss) = (self.on_close.clone(), self.on_close.clone());
+    let (keys, close, dismiss) = (self.keys.clone(), self.on_close.clone(), self.on_close.clone());
     let (focus, layer, is_on_top) = (self.focus.clone(), self.layer.clone(), self.is_on_top());
     let layer = Column::new()
       .id(ID)
@@ -184,6 +184,7 @@ impl<D: Dialog> Component for Over<D> {
       })
       .describe("a11y_role", "dialog")
       .describe("a11y_name", &*label.unwrap_or_default())
+      .on_mouse_down(move |event: MouseEvent| keys.pressed(&event, &[]))
       .on_click(move |_| close())
       .child(bar)
       .child(picture);

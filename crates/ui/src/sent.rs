@@ -19,6 +19,7 @@ use self::fold::{Fold, ROWS};
 use crate::controls::plain;
 use crate::copy::copy;
 use crate::i18n::Words;
+use crate::keys::Keys;
 use crate::reply::block::{boxed, lines};
 use crate::theme::{Shade, Space, Type, height};
 
@@ -120,11 +121,12 @@ impl Component for HalfBox {
       0 => {}
       many => body.push(quiet(&words.t_count("sent.pictures", many)).into()),
     }
+    let (keys, folding) = (Keys::of(ctx), format!("{id}-more"));
     let more = |label: &str, rows: usize| {
       let shows = self.rows.clone();
       folds(&words.t(label))
-        .id(format!("{id}-more"))
-        .on_click(move |_| shows.set(rows))
+        .id(&*folding)
+        .on_click(keys.presses().once(&folding, move || shows.set(rows)))
     };
     let button = match fold.is_whole {
       false => Some(more("common.show_more", fold.rows_after_press)),
