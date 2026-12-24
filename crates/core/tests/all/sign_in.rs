@@ -142,7 +142,7 @@ impl World {
   }
 
   fn sign_in_as(&self, client: Option<Client>) -> SignIn {
-    SignIn::new(Url::parse(&self.server()).unwrap(), client, self.keys.clone())
+    SignIn::new("web", Url::parse(&self.server()).unwrap(), client, self.keys.clone())
   }
 
   fn kept(&self) -> String {
@@ -422,7 +422,7 @@ async fn sign_in_registers_and_gets_a_token_in_the_browser() {
   assert!(!is_open(&callback(&address, &[])).await);
 
   let other = Url::parse(&format!("{}/other", world.mcp)).unwrap();
-  let other = SignIn::new(other, None, world.keys.clone());
+  let other = SignIn::new("web", other, None, world.keys.clone());
   assert!(matches!(other.token().await, Err(SignInError::Needed)));
   let other = world.sign_in_as(Some(client(None)));
   assert!(matches!(other.token().await, Err(SignInError::Needed)));
@@ -829,7 +829,7 @@ async fn sign_in_keeps_a_new_refresh_token_before_it_uses_it() {
   let world = World::new().await;
   world.script().lasts = json!(1);
   let keys = Arc::new(BrokenKeys::new(&world));
-  let sign_in = SignIn::new(Url::parse(&world.server()).unwrap(), None, keys.clone());
+  let sign_in = SignIn::new("web", Url::parse(&world.server()).unwrap(), None, keys.clone());
   signed_in(&sign_in).await;
   for number in 2..5 {
     assert_eq!(sign_in.token().await.unwrap().reveal(), format!("access-{number}"));
@@ -1128,7 +1128,7 @@ async fn sign_in_is_forgotten_although_the_server_does_not_listen() {
 async fn sign_in_says_so_when_it_could_not_be_forgotten() {
   let world = World::new().await;
   let keys = Arc::new(BrokenKeys::new(&world));
-  let sign_in = SignIn::new(Url::parse(&world.server()).unwrap(), None, keys.clone());
+  let sign_in = SignIn::new("web", Url::parse(&world.server()).unwrap(), None, keys.clone());
   signed_in(&sign_in).await;
   keys.breaks("remove");
   assert!(sentence(sign_in.sign_out().await).contains("no remove today"));
@@ -1171,7 +1171,12 @@ async fn sign_in_goes_to_no_address_that_is_not_safe() {
     "http://192.168.0.1/mcp",
     "http://localhost.example.com/mcp",
   ] {
-    let sign_in = SignIn::new(Url::parse(server).unwrap(), None, Arc::new(MemoryKeys::default()));
+    let sign_in = SignIn::new(
+      "web",
+      Url::parse(server).unwrap(),
+      None,
+      Arc::new(MemoryKeys::default()),
+    );
     assert!(sentence(signing_in(&sign_in, None, nobody).await.0).contains("over HTTP"));
   }
   let cases = [
@@ -1338,4 +1343,20 @@ async fn sign_in_tells_no_secret_in_an_error_or_a_log() {
   for secret in ["code-", "access-", "refresh-", "hush-hush"] {
     assert!(!log.contains(secret), "{secret} is in the log: {log}");
   }
+}
+
+#[tokio::test]
+async fn sign_in_tells_the_log_whose_server_was_not_reached() {
+  let log = Log::default();
+  // As in `sign_in_tells_no_secret_in_an_error_or_a_log`.
+  let _second = tracing::Dispatch::new(log.clone());
+  let _logging = tracing::subscriber::set_default(log.clone());
+  let world = World::new().await;
+  let nobody = Nobody::new();
+  world.set("token_endpoint", json!(format!("{}/token", nobody.url)));
+  let (done, _) = signing_in(&world.sign_in(), None, browse).await;
+  let told = failure(done);
+  assert_eq!(told.sentence, "127.0.0.1 cannot be reached: nobody answers there.");
+  let log = log.0.lock().unwrap();
+  assert!(log.contains("who: \"web\"\nerror: "), "{log}");
 }

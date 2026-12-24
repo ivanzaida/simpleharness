@@ -776,10 +776,34 @@ fn servers_need_only_the_keyboard() {
   ] {
     goes(&mut screen, &["Tab"], id);
   }
-  goes(&mut screen, &["Enter"], "cancel-server-figma");
+  goes(&mut screen, &["Enter"], "server-figma");
+  goes(&mut screen, &["Tab"], "cancel-server-figma");
   goes(&mut screen, &["Space"], "sign-in-server-figma");
   goes(&mut screen, &["Tab"], "switch-server-figma");
   screen.key("Space");
   screen.settle();
   assert!(!is_on(&mut screen, "server-figma"));
+}
+
+#[test]
+fn servers_are_not_switched_off_by_a_second_enter_after_reconnect() {
+  let stage = Stage::drawn();
+  fails(&stage, POSTGRES, "The server has ended.", "", false);
+  let mut screen = on(&stage);
+  while screen.focus().as_deref() != Some("reconnect-server-postgres") {
+    screen.key("Tab");
+  }
+  screen.key("Enter");
+  stage.change(|world| world.server(POSTGRES, ServerState::Connecting));
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("server-postgres"));
+  fails(&stage, POSTGRES, "The server has ended.", "", false);
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("reconnect-server-postgres"));
+  screen.key("Enter");
+  stage.change(|world| world.server(POSTGRES, ServerState::Connecting));
+  screen.settle();
+  screen.key("Enter");
+  screen.settle();
+  assert!(is_on(&mut screen, "server-postgres"));
 }

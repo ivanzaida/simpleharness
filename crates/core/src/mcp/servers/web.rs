@@ -67,6 +67,7 @@ pub type Last = Arc<Mutex<Option<Trouble>>>;
 
 #[derive(Clone)]
 pub struct Web {
+  name: Arc<str>,
   client: reqwest::Client,
   tokens: Option<Arc<dyn Tokens>>,
   headers: Arc<[String]>,
@@ -78,6 +79,7 @@ pub struct Web {
 
 /// It blocks for a moment, and connects to nothing yet.
 pub fn transport(
+  name: &str,
   server: &Url,
   headers: Vec<(String, Secret)>,
   tokens: Option<Arc<dyn Tokens>>,
@@ -89,9 +91,10 @@ pub fn transport(
     .into_iter()
     .map(|(name, value)| header(&name, &value))
     .collect::<Result<HashMap<_, _>, _>>()?;
-  let client = client(server).map_err(|error| told!("server.not_prepared_because", why = reach::why(&error)))?;
+  let client = client(server).map_err(|error| told!("server.not_prepared_because", why = reach::why(name, &error)))?;
   let last = Last::default();
   let web = Web {
+    name: name.into(),
     client,
     tokens: tokens.filter(|_| !headers.contains_key(&AUTHORIZATION)),
     headers: named,
@@ -203,7 +206,7 @@ impl Web {
     let own_sign_in = self.tokens.is_none();
     let status = status(&error);
     let broke = |error: &(dyn Error + 'static)| {
-      let why = self.harmless(reach::why(error));
+      let why = self.harmless(reach::why(&self.name, error));
       Fault::Broke(match &*why.key {
         "connection.broke_off" => told!("server.connection_broke"),
         _ => told!("server.connection_broke_because", why),
@@ -256,7 +259,7 @@ impl Web {
         None if !error.is_connect() => broke(&error),
         None if error.is_timeout() => Fault::Lost(told!("server.silent")),
         None => {
-          let why = self.harmless(reach::why(&error));
+          let why = self.harmless(reach::why(&self.name, &error));
           Fault::Lost(told!("server.not_reached", why))
         }
       },
@@ -519,6 +522,7 @@ mod tests {
       refused: refused.clone(),
     };
     let web = Web {
+      name: "web".into(),
       client: client(&url.parse().unwrap()).unwrap(),
       tokens: Some(Arc::new(tokens)),
       headers: Arc::new([]),
