@@ -14,6 +14,8 @@ use crate::theme::{Radius, Shade, Space, Type, height, icon};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const RING: f32 = 14.0;
+/// A button can name an account, whose name is as long as a person likes, and the reason still has to be read.
+const LEAST: f32 = 96.0;
 
 /// Of the buttons it decides only how they look.
 pub fn failed(why: &str, helps: impl IntoIterator<Item = Button>) -> Element {
@@ -22,6 +24,7 @@ pub fn failed(why: &str, helps: impl IntoIterator<Item = Button>) -> Element {
     .map(|help| help.variant(ButtonVariant::Secondary).size(ButtonSize::Sm));
   let helps = Row::new()
     .flex_shrink(1.0)
+    .shrink_order(1)
     .spacing(Space::Sm)
     .align_items(Alignment::Center)
     .with_children(helps);
@@ -82,8 +85,8 @@ fn card(role: &'static str) -> Row {
 
 fn says(text: &str, shade: Shade) -> Column {
   Column::new()
-    .flex(1.0)
-    .min_width(0.0)
+    .flex_full(1.0, 1.0, None)
+    .min_width(LEAST)
     .padding_vertical(Space::Xs)
     .child(
       Text::new(&written_out(text))

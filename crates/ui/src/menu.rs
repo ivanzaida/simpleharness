@@ -12,15 +12,15 @@ use lurq::node::Element;
 use lurq::ui::{Button, MenuEntry, MenuItem, MenuKeys};
 
 pub use self::field::Search;
-use self::line::MORE;
-pub(crate) use self::line::{CHOICE, HELPS, KEYED, TOLD, draw_line, told};
+pub(crate) use self::line::{CHOICE, HELPS, KEYED, TOLD, TYPED, draw_line, told};
 pub use self::line::{Line, QUIET, TROUBLE};
+use self::line::{MORE, STILL};
 use crate::controls::{icon_button, symbol};
+use crate::i18n::Words;
 use crate::keys::{Covering, Keys, SignalId};
 use crate::rows::{cut, meant};
 use crate::signals::set;
 use crate::theme::{Shade, Space, Type, height};
-use crate::words;
 
 pub const WIDTH: f32 = 280.0;
 pub(crate) const DIVIDER: f32 = 1.0;
@@ -29,6 +29,7 @@ pub const WIDE: f32 = 320.0;
 #[derive(Clone)]
 pub struct Handle {
   open: Signal<bool>,
+  pub(crate) is_typed_in: Signal<bool>,
   pub(crate) button: ElementRef,
   at: Signal<Option<(f32, f32)>>,
   keys: Keys,
@@ -48,6 +49,7 @@ impl Handle {
     let covers = keys.covers(open.clone());
     Self {
       open,
+      is_typed_in: Signal::new(false),
       button: ElementRef::new(),
       at: Signal::new(None),
       keys,
@@ -222,6 +224,7 @@ impl Menu {
   }
 
   /// For a menu with a [`search`]: the focus stays there while the arrow keys move through the items.
+  /// When the name of any line changes, it begins at its first line again, unless the one that the keys are on has a `.key(..)`.
   pub fn keeps_focus(mut self, keys: &MenuKeys) -> Self {
     self.keys = Some(keys.clone());
     self
@@ -246,9 +249,8 @@ impl Menu {
   ) -> Self {
     let back: Does = Arc::new(back);
     let goes = back.clone();
-    let button = icon_button("chevron-left", &format!("Back from {name}"))
-      .id(id)
-      .on_click(move |_| goes());
+    let label = Words::of(ctx).t_args("menu.back", [("name", name)]);
+    let button = icon_button("chevron-left", &label).id(id).on_click(move |_| goes());
     let line = Row::new()
       .height(height::ROW)
       .spacing(Space::Xs)
@@ -283,12 +285,12 @@ pub fn choice(symbol_name: &'static str, name: &str, says: &str) -> MenuItem {
 }
 
 /// With how many are hidden, or `None` once all are there. It leaves the menu open.
-pub fn more(hidden: Option<usize>) -> MenuItem {
+pub fn more(words: &Words, hidden: Option<usize>) -> MenuItem {
   let item = match hidden {
-    Some(hidden) => item("Show more")
+    Some(hidden) => item(&words.t("common.show_more"))
       .icon("chevron-down")
-      .beside(&format!("· {}", words::grouped(hidden))),
-    None => item("Show less").icon("chevron-up"),
+      .beside(&format!("· {}", words.number(hidden))),
+    None => item(&words.t("common.show_less")).icon("chevron-up"),
   };
   item.key("more").quiet().state(MORE, true).keeps_open(true)
 }
