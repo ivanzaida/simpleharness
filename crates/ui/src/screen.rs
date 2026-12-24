@@ -35,6 +35,7 @@ use self::camera::Camera;
 pub use self::camera::png;
 use self::pen::Pen;
 use crate::dialogs::Dialog;
+use crate::i18n;
 use crate::keys::Stroke;
 use crate::theme::{self, Shade};
 use crate::window::Around;
@@ -59,6 +60,7 @@ impl Screen {
     let mut app = App::new();
     app.set_tokio_handle(backstage.runtime());
     theme::install(&mut app);
+    i18n::install(&app, &[]);
     let mut tree = Tree::new();
     tree.resize(size.0, size.1);
     let clipboard = Arc::new(Clipboard::default());
@@ -78,6 +80,10 @@ impl Screen {
       pen: None,
       _browser: open_url::stand_in(backstage.browser()),
     }
+  }
+
+  pub fn app(&self) -> &App {
+    &self.app
   }
 
   pub fn window(&self) -> WindowHandle {
