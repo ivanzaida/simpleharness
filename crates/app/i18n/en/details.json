@@ -1,1 +1,3 @@
-{}
+{
+  "request_for_instructions": "Write an AGENTS.md for this project: what it is, how to build and test it, and which rules to follow when changing it. Look at the code first, and ask me what you can’t find there."
+}
