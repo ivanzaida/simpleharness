@@ -39,7 +39,7 @@ fn now_at<'a>(files: &'a [Arc<Edited>], path: &str) -> Option<&'a Arc<Edited>> {
 
 pub struct Changes {
   top: Top,
-  /// The one that is shown while the person has chosen none. It stays that also when it is no longer in the list.
+  /// While the person has chosen none. It stays also when it is no longer in the list.
   first: Ref<Option<String>>,
   on_press: OnPress,
 }
@@ -164,7 +164,7 @@ impl Component for Change {
     match self.following.got.get() {
       Got::NotYet => Column::new().into(),
       Got::Is(Some(change)) => Element::from(Diff {
-        id: "change".into(),
+        id: "chosen-change".into(),
         label: written_out(&path).into(),
         change,
         moved_from,

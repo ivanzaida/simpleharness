@@ -249,6 +249,18 @@ fn panes_take_the_place_of_the_last_one_or_go_below_a_pinned_one() {
 }
 
 #[test]
+fn panes_leave_room_for_the_chat_in_the_window() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.desk.side.open(file(CSV_RS));
+  screen.settle();
+  let (chat, pane) = (screen.bounds("page"), screen.bounds("file-text"));
+  assert!(chat.width > 400.0 && pane.width > 400.0, "{chat:?} {pane:?}");
+  assert!(pane.height > 700.0 && screen.bounds("close-file").y < 100.0, "{pane:?}");
+}
+
+#[test]
 fn panes_that_are_pinned_are_there_after_the_next_start() {
   let stage = Stage::drawn();
   let mut screen = page_of(&stage, &[changes(Some(CSV_ROWS))]);
@@ -297,19 +309,19 @@ fn panes_show_six_files_and_more_if_the_chosen_one_is_hidden() {
   assert_eq!(screen.ids("changed-file-").len(), 6);
   assert_eq!(says(&screen, "more-changed-file"), "Show more · 8");
   assert!(is_chosen(&mut screen, "changed-file-src/file1.rs"));
-  assert!(says(&screen, "change").contains("src/file1.rs"));
+  assert!(says(&screen, "chosen-change").contains("src/file1.rs"));
 
   screen.click("changed-file-src/file3.rs");
   screen.settle();
   assert!(is_chosen(&mut screen, "changed-file-src/file3.rs"));
-  assert!(says(&screen, "change").contains("src/file3.rs"));
+  assert!(says(&screen, "chosen-change").contains("src/file3.rs"));
   assert!(screen.desk.side.shows(&changes(Some("src/file3.rs"))));
 
   screen.desk.side.open(changes(Some("src/file14.rs")));
   screen.settle();
   assert_eq!(screen.ids("changed-file-").len(), 14);
   assert!(screen.in_view("changed-file-src/file14.rs"));
-  assert!(says(&screen, "change").contains("src/file14.rs"));
+  assert!(says(&screen, "chosen-change").contains("src/file14.rs"));
 }
 
 #[test]
@@ -321,16 +333,19 @@ fn panes_scroll_the_list_and_what_is_below_it_alone() {
   let mut screen = page_of(&stage, &[changes(None)]);
   screen.click("more-changed-file");
   screen.leave();
-  let (row, below) = (screen.bounds("changed-file-src/file1.rs"), screen.bounds("change"));
+  let (row, below) = (
+    screen.bounds("changed-file-src/file1.rs"),
+    screen.bounds("chosen-change"),
+  );
   assert!(screen.shows("line 1 "));
   screen.scroll("changed-file-src/file3.rs", 400.0);
   screen.settle();
   assert!(screen.bounds("changed-file-src/file1.rs").y < row.y);
-  assert_eq!(screen.bounds("change").y, below.y);
+  assert_eq!(screen.bounds("chosen-change").y, below.y);
   assert!(screen.shows("line 1 "), "that stays where it was");
 
   let row = screen.bounds("changed-file-src/file1.rs");
-  screen.scroll("change", 2000.0);
+  screen.scroll("chosen-change", 2000.0);
   screen.settle();
   assert!(!screen.shows("line 1 ") && screen.shows("line 100 "));
   assert_eq!(screen.bounds("changed-file-src/file1.rs").y, row.y);
@@ -369,7 +384,7 @@ fn panes_say_of_each_file_who_changed_it_and_how() {
   screen.desk.side.open(changes(Some("src/formats/json.rs")));
   screen.settle();
   assert!(is_chosen(&mut screen, "changed-file-src/import/json.rs"));
-  assert!(says(&screen, "change").contains("src/formats/json.rs"));
+  assert!(says(&screen, "chosen-change").contains("src/formats/json.rs"));
 }
 
 #[test]
@@ -656,6 +671,7 @@ fn panes_show_a_file_with_its_numbers() {
   let stage = Stage::drawn();
   let absolute = format!(r"{FERRY_TIMES}\src\import\csv.rs");
   let mut screen = page_of(&stage, &[file(&absolute)]);
+  assert_eq!(stage.asked(|ask| is_file(ask).then_some(())).len(), 1);
   let text = says(&screen, "panes");
   assert!(
     text.starts_with("csv.rs src/import 1 //! Reads timetable files in CSV form. 2 3 use std::io::BufRead;"),
@@ -808,7 +824,7 @@ fn panes_hold_long_and_strange_names() {
   for name in names {
     screen.desk.side.open(changes(Some(name)));
     screen.settle();
-    let hides = screen.texts().contains('\u{202e}') || screen.label("change").contains('\u{202e}');
+    let hides = screen.texts().contains('\u{202e}') || screen.label("chosen-change").contains('\u{202e}');
     let out = screen.sticks_out_of("panes");
     assert!(!hides && out.is_empty(), "{name}: {out:#?}");
 
@@ -842,7 +858,7 @@ fn panes_can_be_used_with_the_keyboard_alone() {
     "close-changes".into(),
   ];
   all.extend((1..=6).map(|at| format!("changed-file-src/file{at}.rs")));
-  all.extend(["more-changed-file".to_owned(), "change".to_owned()]);
+  all.extend(["more-changed-file".to_owned(), "chosen-change".to_owned()]);
   assert_eq!(stops, all);
   screen.key("Shift+Tab");
   screen.key("Shift+Tab");

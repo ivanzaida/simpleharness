@@ -62,8 +62,10 @@ impl Component for Panes {
         .min_height(0.0)
         .child(pane)
     });
+    // In a row it takes only its share, and leaves the rest to the chat.
     Column::new()
       .size(ALL, ALL)
+      .flex(1.0)
       .min_width(0.0)
       .spacing(Space::Sm)
       .with_children(panes.collect::<Vec<_>>())
