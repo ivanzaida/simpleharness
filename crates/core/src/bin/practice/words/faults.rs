@@ -11,6 +11,7 @@ use crate::scene::Scene;
 const LIMIT: Duration = Duration::from_secs(5 * 60);
 /// In seconds, before each new try.
 const WAITS: [u64; 9] = [1, 2, 4, 8, 15, 20, 20, 25, 25];
+const SUMS_UP: Duration = Duration::from_secs(4);
 /// Each brings two entries, and most of them a text as well.
 const ROUNDS: usize = 1_000;
 
@@ -47,6 +48,14 @@ pub async fn silent(scene: &mut Scene<'_>) -> Result<(), AgentError> {
 
 pub async fn slow(scene: &mut Scene<'_>) {
   scene.say_slowly(STORY, 1, Duration::from_millis(100)).await;
+}
+
+pub async fn full(scene: &mut Scene<'_>) {
+  begin(scene).await;
+  scene.sum_up(SUMS_UP).await;
+  scene
+    .say("There is room again, and you still see all of the chat.")
+    .await;
 }
 
 pub async fn much(scene: &mut Scene<'_>) {

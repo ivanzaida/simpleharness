@@ -7,7 +7,7 @@ use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::changes::Lines;
-use simpleharness_ui::chat::{begins, byline, changes_line, goes_on_from, to_the_end, your_message};
+use simpleharness_ui::chat::{begins, byline, changes_line, goes_on_from, summed_up, to_the_end, your_message};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::Words;
@@ -64,6 +64,9 @@ fn draw(ctx: &mut Ctx) -> Element {
       "At rest",
       changes_line(&words, "changes", 2, Lines { added: 23, removed: 1 }, || {}),
     ),
+    component("chat::summed_up")
+      .within(COLUMN, "At rest", summed_up(&words, "DeepSeek"))
+      .within(NARROW, "With little room", summed_up(&words, "Claude Code")),
     goes_on(ctx),
     component("chat::to_the_end").state(
       "At rest",

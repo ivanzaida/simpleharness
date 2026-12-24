@@ -42,6 +42,10 @@ pub const WORDS: [(&str, &str); 20] = [
     "gets no answer from its model, and tries again for two minutes",
   ),
   ("slow", "answers word by word, for half a minute"),
+  (
+    "full",
+    "has no more room, so it sums up the older part of the chat for itself, and goes on",
+  ),
   ("much", "makes a chat of thousands of entries"),
 ];
 
@@ -64,6 +68,7 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
     "search" => web::search(scene).await,
     "server" => web::server(scene).await,
     "slow" => faults::slow(scene).await,
+    "full" => faults::full(scene).await,
     "much" => faults::much(scene).await,
     // Of these one sees the second half as well: who tries again gets an answer.
     "broken" | "limit" | "silent" if goes_on => scene.say("This time it went well, and I am done.").await,

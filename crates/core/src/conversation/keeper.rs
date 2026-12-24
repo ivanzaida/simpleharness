@@ -17,7 +17,7 @@ use super::database::{self, Session};
 use super::history::{self, History};
 use super::shared::{Instead, New, Shared, Waiting};
 use super::{Answerer, ChatError};
-use crate::agent::{self, AgentError, EarlierPicturesInWords};
+use crate::agent::{self, AgentError, EarlierPicturesInWords, Part};
 use crate::event::{End, Ended, Event, Failure, FailureKind, Step};
 use crate::question::{Asked, Question};
 use crate::tools::change::News;
@@ -73,16 +73,24 @@ impl Begin {
           .map(|picture| database::picture(look, chat, &picture.name));
         images.filter_map(Result::transpose).collect::<Result<_, _>>()
       };
-      let in_words = history.without_earlier_pictures().map(|history| {
-        let (prompt, pictures) = history.told();
-        load(pictures).map(|images| EarlierPicturesInWords { prompt, images })
-      });
-      let (prompt, pictures) = history.told();
+      let loaded = |history: History| {
+        let parts = history.told().into_iter().map(|part| {
+          Ok(Part {
+            text: part.text,
+            images: load(part.images)?,
+            is_earlier: part.is_earlier,
+          })
+        });
+        parts.collect::<rusqlite::Result<Vec<_>>>()
+      };
+      let in_words = history.without_earlier_pictures().map(loaded).transpose()?;
       Ok(Known {
         session,
-        prompt,
-        images: load(pictures)?,
-        in_words: in_words.transpose()?,
+        parts: loaded(history)?,
+        in_words: in_words.map(|parts| {
+          let (prompt, images) = in_one(&parts);
+          EarlierPicturesInWords { prompt, images }
+        }),
       })
     });
     Ok(known.await?)
@@ -123,9 +131,13 @@ impl Running {
 
 struct Known {
   session: Option<String>,
-  prompt: String,
-  images: Vec<Image>,
+  parts: Vec<Part>,
   in_words: Option<EarlierPicturesInWords>,
+}
+
+fn in_one(parts: &[Part]) -> (String, Vec<Image>) {
+  let images = parts.iter().flat_map(|part| part.images.clone());
+  (history::in_one(parts), images.collect())
 }
 
 impl Drop for Keeper {
@@ -281,8 +293,7 @@ impl Keeper {
   async fn begin(&mut self, given: Begin, anew: bool) {
     let Known {
       session,
-      prompt,
-      images,
+      parts,
       in_words,
     } = match given.look_up(&self.shared, anew).await {
       Ok(known) => known,
@@ -295,6 +306,7 @@ impl Keeper {
       }
     };
     let by = given.by.clone();
+    let (prompt, images) = in_one(&parts);
     let turn = agent::Turn {
       prompt,
       images,
@@ -305,6 +317,7 @@ impl Keeper {
       effort: by.effort,
       session: session.clone(),
       in_words,
+      parts,
     };
     self.turn = Some(Running {
       events: agent::start(by.agent, turn, given.stop.clone()),
