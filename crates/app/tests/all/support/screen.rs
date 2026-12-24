@@ -14,7 +14,7 @@ use simpleharness::start::TEXTS;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::i18n;
-use simpleharness_ui::screen::{self, PATIENCE};
+use simpleharness_ui::screen::{self, Cost, PATIENCE};
 
 use super::stage::Stage;
 
@@ -101,6 +101,11 @@ impl<'s> Screen<'s> {
   #[track_caller]
   pub fn until_within(&mut self, patience: Duration, what: &str, holds: impl FnMut(&mut Self) -> bool) {
     screen::until_within(self, patience, what, holds);
+  }
+
+  #[track_caller]
+  pub fn cost(&mut self, does: impl FnOnce(&mut Self)) -> Cost {
+    screen::cost(self, does)
   }
 
   #[track_caller]
