@@ -10,16 +10,14 @@ use lurq::node::padding::Padding;
 use simpleharness_ui::chat::to_the_end;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::Keys;
-use simpleharness_ui::reply::Pressed;
 use simpleharness_ui::theme::Space;
 
 use super::acts::Standing;
 use super::reading::Reading;
-use super::row::{LineRow, OnPress, RowProps, about};
+use super::row::{LineRow, OnPress, RowProps, about, leads_there};
 use super::under::{BETWEEN_BLOCKS, Part, Pointed, ROW_BELOW, Under};
 use super::{ALL, TranscriptProps};
 use crate::desk::Desk;
-use crate::place::Pane;
 use crate::story::{Key, Line, Says};
 
 #[derive(Clone)]
@@ -234,10 +232,7 @@ impl Component for Lines {
         }
       });
     }
-    let on_press = Arc::new(move |pressed| match pressed {
-      Pressed::Page(url) => desk.show(&url),
-      Pressed::File(path) => desk.side.open(Pane::File { path }),
-    });
+    let on_press = leads_there(desk);
     let on_end = {
       let (reading, focus) = (reading.clone(), ctx.focus_handle());
       Arc::new(move || {

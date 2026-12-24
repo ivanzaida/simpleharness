@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use lurq::app::events::MouseButton;
 use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
@@ -7,15 +8,17 @@ use serde_json::json;
 use simpleharness::chat::answers::{AnswersLine, AnswersLineProps};
 use simpleharness::chat::end::{EndLine, EndLineProps};
 use simpleharness::chat::plan::{PlanLine, PlanLineProps};
+use simpleharness::chat::planned::{PlannedLine, PlannedLineProps};
+use simpleharness::chat::transcript::leads_there;
 use simpleharness::chat::unanswered::{UnansweredLine, UnansweredLineProps};
 use simpleharness::desk::Desk;
 use simpleharness::known::{OpenChat, SignInTo};
-use simpleharness::place::Dialog;
+use simpleharness::place::{Dialog, Pane};
 use simpleharness::story::Says;
 use simpleharness_link::agent::Limit;
 use simpleharness_link::chat::{Begun, Question, Reply};
 use simpleharness_link::messages::{Ask, Refusal, With};
-use simpleharness_link::question::{Choice, Picked};
+use simpleharness_link::question::{Choice, Picked, PlanReply, ProposedPlan};
 use simpleharness_link::settings::{Account, Change, Typed};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
@@ -44,6 +47,7 @@ fn page_while<'s>(stage: &'s Stage, size: (u32, u32), is_in_sight: &Signal<bool>
   let is_in_sight = is_in_sight.clone();
   let mut screen = Screen::of(stage, size, move |ctx| {
     let chat = Desk::of(ctx).known.shown().get();
+    let on_link = leads_there(Desk::of(ctx));
     let mut own: Vec<Element> = Vec::new();
     for line in chat.lines.get().iter().filter(|_| is_in_sight.get()) {
       let (chat, key) = (chat.clone(), line.key);
@@ -51,6 +55,16 @@ fn page_while<'s>(stage: &'s Stage, size: (u32, u32), is_in_sight: &Signal<bool>
       own.push(match line.says.clone() {
         Says::Plan(plan) => ctx.mount_keyed::<PlanLine>(&id, PlanLineProps { chat, key, plan }),
         Says::Answers(answers) => ctx.mount_keyed::<AnswersLine>(&id, AnswersLineProps { chat, key, answers }),
+        Says::ProposedPlan(plan) => {
+          let on_link = on_link.clone();
+          let line = PlannedLineProps {
+            chat,
+            key,
+            plan,
+            on_link,
+          };
+          ctx.mount_keyed::<PlannedLine>(&id, line)
+        }
         Says::Unanswered(unanswered) => {
           ctx.mount_keyed::<UnansweredLine>(&id, UnansweredLineProps { chat, key, unanswered })
         }
@@ -422,6 +436,94 @@ fn ends_questions_that_were_closed_say_so() {
   stage.chat(CSV, |chat| chat.ends(Ended::Done));
   screen.until("it is folded", |screen| !screen.shows("Not answered"));
   assert_eq!(says(&screen, &line), "Asked 3 questions closed without an answer");
+}
+
+fn shows_a_plan(chat: &mut Conversation, call: &str, reply: impl Into<Option<Reply>>) {
+  let plan = ProposedPlan {
+    title: "Skip blank lines".to_owned(),
+    plan: "Both imports use one reader.\n\n1. Move it.\n2. Look at [the tests](tests/nightly.rs).".to_owned(),
+  };
+  chat.calls(call, "present_plan", json!(plan));
+  let question = chat.asks(who("Codex"), Question::Plan(plan));
+  if let Some(reply) = reply.into() {
+    chat.answered(question, reply);
+    chat.gives(call, "The user has said something.");
+  }
+}
+
+#[test]
+fn ends_an_approved_plan_is_open_as_long_as_the_turn_goes_on() {
+  let mut chat = begun(&codex());
+  shows_a_plan(&mut chat, "p1", Reply::Plan(PlanReply::Start { allow_edits: true }));
+  chat.ends_at(now());
+  let stage = stage_with(chat);
+  let mut screen = page(&stage, SIZE);
+  let line = only(&screen, "planned-");
+  assert_eq!(says(&screen, &line), "Planned Skip blank lines approved");
+  assert!(screen.shows("Both imports use one reader."));
+  screen.click(&line);
+  assert!(!screen.shows("Both imports use one reader."));
+  screen.click(&line);
+  screen.picture("ends-plan-approved");
+
+  stage.chat(CSV, |chat| chat.ends(Ended::Done));
+  screen.until("it is folded", |screen| !screen.shows("Both imports use one reader."));
+  assert_eq!(says(&screen, &line), "Planned Skip blank lines approved");
+  screen.click(&line);
+  assert!(screen.shows("Both imports use one reader."));
+  screen.open(PARSER);
+  screen.open(CSV);
+  screen.settle();
+  assert!(screen.shows("Both imports use one reader."), "it is as it was left");
+
+  screen.click(&format!("{line}-text"));
+  let text = screen.bounds(&format!("{line}-text"));
+  screen.click_at(text.x + 110.0, text.y + text.height - 8.0, MouseButton::Left, 1);
+  screen.settle();
+  let path = "tests/nightly.rs".to_owned();
+  assert!(screen.desk.side.shows(&Pane::File { path }));
+}
+
+#[test]
+fn ends_a_plan_that_was_sent_back_has_the_words_under_it() {
+  let words = "Leave the tests.\nAnd ask me first.";
+  let different = words.to_owned();
+  let mut chat = begun(&codex());
+  shows_a_plan(&mut chat, "p1", Reply::Plan(PlanReply::SendBack { different }));
+  chat.ends_at(now());
+  let stage = stage_with(chat);
+  let mut screen = page(&stage, SIZE);
+  let line = only(&screen, "planned-");
+  assert_eq!(says(&screen, &line), "Planned Skip blank lines sent back");
+  assert!(!screen.shows("Leave the tests."), "it is folded");
+  screen.click(&line);
+  let texts = screen.texts();
+  let (plan, different) = (texts.find("Both imports"), texts.find(words));
+  assert!(plan.is_some() && plan < different, "{texts}");
+  screen.picture("ends-plan-sent-back");
+}
+
+#[test]
+fn ends_a_plan_without_an_answer_says_why() {
+  let mut chat = begun(&codex());
+  shows_a_plan(&mut chat, "p1", Reply::Dropped);
+  shows_a_plan(&mut chat, "p2", None);
+  chat.ends(Ended::Stopped);
+  chat.ends_at(now());
+  let stage = stage_with(chat);
+  let mut screen = page(&stage, SIZE);
+  let lines = screen.ids("planned-");
+  let said: Vec<String> = lines.iter().map(|line| says(&screen, line)).collect();
+  assert_eq!(
+    said,
+    [
+      "Planned Skip blank lines closed without an answer",
+      "Planned Skip blank lines stopped"
+    ]
+  );
+  screen.click(&lines[1]);
+  assert!(screen.shows("Both imports use one reader."));
+  assert!(!screen.shows("What should be different?"));
 }
 
 #[test]

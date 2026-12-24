@@ -28,9 +28,11 @@ use crate::chat::answers::{AnswersLine, AnswersLineProps};
 use crate::chat::end::{EndLine, EndLineProps};
 use crate::chat::picture::small;
 use crate::chat::plan::{PlanLine, PlanLineProps};
+use crate::chat::planned::{PlannedLine, PlannedLineProps};
 use crate::chat::step::{StepLine, StepLineProps};
 use crate::chat::unanswered::{UnansweredLine, UnansweredLineProps};
 use crate::desk::Desk;
+use crate::place::Pane;
 use crate::side::helpers::{HelperTask, HelperTaskProps};
 use crate::story::{Key, Line, Says};
 
@@ -43,6 +45,13 @@ const ACROSS: usize = 90;
 const PICTURES: f32 = 120.0;
 
 pub type OnPress = Arc<dyn Fn(Pressed) + Send + Sync>;
+
+pub fn leads_there(desk: Desk) -> OnPress {
+  Arc::new(move |pressed| match pressed {
+    Pressed::Page(url) => desk.show(&url),
+    Pressed::File(path) => desk.side.open(Pane::File { path }),
+  })
+}
 
 pub fn stands(helper: Option<u32>, above: f32, said: impl Into<Element>) -> Column {
   around(helper, column(helper, above).child(said))
@@ -84,10 +93,12 @@ pub fn about(says: &Says) -> f32 {
     }
     Says::Task(text) => rows(text) + 2.0 * Space::Md.px(),
     Says::Text(text) => rows(text),
+    Says::ProposedPlan(plan) if plan.begins_open() => ROW + rows(&plan.plan) + 2.0 * Space::Sm.px(),
     Says::Agent { .. }
     | Says::Step(_)
     | Says::Plan(_)
     | Says::Answers(_)
+    | Says::ProposedPlan(_)
     | Says::Unanswered(_)
     | Says::SumsUp { .. }
     | Says::SummedUp { .. }
@@ -290,6 +301,16 @@ impl LineRow {
       Says::Answers(answers) => {
         let answers = answers.clone();
         ctx.mount_keyed::<AnswersLine>("answers", AnswersLineProps { chat, key, answers })
+      }
+      Says::ProposedPlan(plan) => {
+        let (plan, on_link) = (plan.clone(), props.on_press.clone());
+        let line = PlannedLineProps {
+          chat,
+          key,
+          plan,
+          on_link,
+        };
+        ctx.mount_keyed::<PlannedLine>("planned", line)
       }
       Says::Unanswered(unanswered) => {
         let unanswered = *unanswered;

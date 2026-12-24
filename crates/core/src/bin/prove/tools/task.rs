@@ -201,9 +201,10 @@ impl Task {
        20. `ask_user`: ask me what the new branch is called, without options to choose from. Note the name.\n\
        21. `delegate`: give a helper, `{agent}`, the task to read `{LETTER}` and to tell you the word with which our \
        parcels are marked. Do not open that file yourself. Note the word.\n\
-       22. `apply_patch`: with one patch, change `Status: open` to `Status: checked` in the file of our supplier, and add \
+       22. `present_plan`: show me what you change in the next step, in two sentences. Change it once I have said yes.\n\
+       23. `apply_patch`: with one patch, change `Status: open` to `Status: checked` in the file of our supplier, and add \
        the new file `{NEXT}` with the one line `Nothing yet.`\n\
-       23. `write_file`: write `{HANDOVER}` the way the skill says, with the heading and a line for everything else that \
+       24. `write_file`: write `{HANDOVER}` the way the skill says, with the heading and a line for everything else that \
        you noted. That is the supplier, how they know us, the slip, the checksum, the week, the receipt, the address of the \
        document, the driver, who signed the count, the season, the shelf, the branch and the parcels.\n\
        \n\
@@ -247,6 +248,7 @@ impl Task {
       noted(SHELF_FOUND, &words.shelf),
       noted("ask_user", &words.branch),
       noted("delegate", &words.letter),
+      only("present_plan", "The user approved the plan"),
       only("apply_patch", ""),
       only("write_file", ""),
     ]
@@ -307,7 +309,11 @@ impl Task {
       call("read_file", json!({"path": LETTER})),
       Say::text(&format!("The parcels are marked {}.", words.letter)),
     ];
+    let plan = json!({
+      "title": "Check our supplier", "plan": format!("- `{supplier}` is marked as checked.\n- `{NEXT}` is new."),
+    });
     let rest = [
+      call("present_plan", plan),
       call("apply_patch", json!({"patch": patch})),
       call("write_file", json!({"path": HANDOVER, "content": handover})),
       Say::text("The price list is ready, and the handover is written."),
