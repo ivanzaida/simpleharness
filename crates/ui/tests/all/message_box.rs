@@ -554,6 +554,17 @@ fn message_box_has_stop_alone_until_something_is_in_it() {
 }
 
 #[test]
+fn message_box_can_send_with_the_first_letter_while_the_agent_works() {
+  let draft = Draft::new("", 0);
+  draft.works.set(true);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  screen.write("T");
+  screen.click("message-send");
+  assert_eq!(draft.taken(), [Press::Send]);
+}
+
+#[test]
 fn message_box_can_stop_the_agent_while_it_cannot_send() {
   for state in [State::CannotSend, State::NotYet, State::OnItsWay] {
     let draft = Draft::new("Then the tests", 0);

@@ -65,6 +65,16 @@ fn draw(_: &mut Ctx) -> Element {
       vec![review(turn(CLAUDE)), sent_at_will(crlf(turn(CODEX)))],
     ),
     (
+      "To be changed or removed while the agent may be getting it",
+      "asked",
+      vec![
+        crlf(Goes::Asked {
+          agent: CLAUDE.to_owned(),
+        }),
+        review(turn(CLAUDE)),
+      ],
+    ),
+    (
       "With pictures, or only pictures, and while it goes",
       "pictures",
       vec![

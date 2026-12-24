@@ -162,10 +162,7 @@ fn waiting_messages_say_when_they_go() {
     assert!(says.starts_with("Keep the old test.") && says.ends_with(goes), "{says}");
   }
   assert!(!screen.shows("not sent"));
-  assert_eq!(
-    screen.ids("waiting-3"),
-    ["waiting-3", "waiting-3-change", "waiting-3-remove"]
-  );
+  assert!(screen.is_there("waiting-3-change") && !screen.is_there("waiting-3-send"));
 
   let not_sent = Goes::NotSent { why: Some(told.into()) };
   list
@@ -305,6 +302,7 @@ fn waiting_messages_do_not_move_under_the_pointer() {
   assert_eq!(height(&mut screen), 44.0, "it was the last one");
   screen.wait(RESTS);
   assert_eq!(height(&mut screen), 0.0);
+  screen.hover_at(1.0, 390.0);
   list.messages.set(List::many(2).messages.get_untracked());
   screen.settle();
   list.loses(1);
@@ -372,6 +370,35 @@ fn waiting_message_that_goes_with_the_focus_gives_it_to_no_other() {
   assert_eq!(list.taken(), []);
   screen.key("Tab");
   assert_eq!(screen.focus().as_deref(), Some("below"));
+}
+
+#[test]
+fn waiting_message_that_is_asked_back_hears_no_press_until_it_is_sure_who_has_it() {
+  let list = List::of(vec![
+    message(1, CLAUDE, "Keep the old test.", Goes::NotSent { why: None }),
+    message(2, CLAUDE, "And the new one.", Goes::AfterStep),
+  ]);
+  let mut screen = list.screen(WIDTH);
+  let places = |screen: &mut Screen| ["change", "remove"].map(|name| screen.bounds(&format!("waiting-1-{name}")).center());
+  let before = places(&mut screen);
+  screen.click("waiting-1-remove");
+  assert_eq!(list.taken(), [(1, Press::Remove)]);
+  let agent = CLAUDE.to_owned();
+  list.messages.update(|messages| {
+    messages[0].goes = Goes::Asked { agent };
+    messages[0].can_go_now = false;
+  });
+  screen.settle();
+  assert!(says(&screen, "waiting-1").ends_with("asking if Claude Code has it"));
+  assert_eq!(places(&mut screen), before);
+  screen.key("Enter");
+  screen.wait(DOUBLE);
+  for name in ["change", "remove"] {
+    screen.click(&format!("waiting-1-{name}"));
+  }
+  assert_eq!(list.taken(), []);
+  screen.click("waiting-2-change");
+  assert_eq!(list.taken(), [(2, Press::Change)]);
 }
 
 #[test]

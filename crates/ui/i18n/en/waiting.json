@@ -1,6 +1,7 @@
 {
   "after_step": "after this step",
   "after_turn": "when {{agent}} is done",
+  "asked": "asking if {{agent}} has it",
   "change": "Change",
   "change_message": "Change the message that waits: {{begins}}",
   "messages": "Messages that wait",

@@ -18,7 +18,7 @@ use crate::controls::{icon_button, scroll, tip};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::pane::{begin, in_one_line, joined};
-use crate::rows::{LEAST_OF_A_NAME, cut, noted};
+use crate::rows::{cut, noted};
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
 use crate::words;
 
@@ -43,8 +43,16 @@ pub struct Message {
 pub enum Goes {
   Now,
   AfterStep,
-  AfterTurn { agent: String },
-  NotSent { why: Option<Arc<str>> },
+  AfterTurn {
+    agent: String,
+  },
+  NotSent {
+    why: Option<Arc<str>>,
+  },
+  /// It is to be changed or removed, but the agent is just getting it. Until it is sure who has it, nobody can press here.
+  Asked {
+    agent: String,
+  },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -286,12 +294,12 @@ impl Component for Row {
       .size(IconSize::Sm)
       .color(Shade::Text);
     let pictures = (message.pictures > 0).then(|| words.t_count("waiting.pictures", message.pictures));
-    let says =
-      (!message.words.trim().is_empty()).then(|| cut(&in_one_line(&message.words), Type::Label).color(Shade::Text));
+    let line = in_one_line(&message.words);
+    let says = (!message.words.trim().is_empty()).then(|| cut(&line, Type::Label).name().color(Shade::Text));
     let about = components::Row::new()
       .flex_full(1.0, 1.0, None)
       .min_width(0.0)
-      .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_NAME))
+      .shrink_limit(ShrinkLimit::Content)
       .shrink_then(2, ShrinkLimit::MinSize)
       .spacing(Space::Sm)
       .align_items(Alignment::Center)
@@ -330,11 +338,13 @@ impl Row {
       true => words.t_count("waiting.pictures", message.pictures),
       false => begin(&joined(&message.words), READ_OUT).into(),
     };
+    let is_asked = matches!(message.goes, Goes::Asked { .. });
     let presses = Keys::of(ctx).presses().clone();
     let mut button = |press: Press, symbol, label, says: Arc<str>| {
       let (id, on_press, number) = (format!("{id}-{}", press.name()), on_press.clone(), message.number);
       icon_button(symbol, &words.t_args(label, [("begins", &begins)]))
         .size(ButtonSize::Xs)
+        .disabled(is_asked)
         .tooltip(tip(&says))
         .ref_element(self.buttons[press as usize].clone())
         .on_click(presses.once(&id, move || on_press(number, press)))
@@ -369,6 +379,7 @@ fn goes(ctx: &mut Ctx, words: &Words, goes: &Goes) -> Element {
     Goes::AfterStep => words.t("waiting.after_step"),
     Goes::AfterTurn { agent } => words.t_args("waiting.after_turn", [("agent", written_out(agent))]),
     Goes::NotSent { .. } => words.t("waiting.not_sent"),
+    Goes::Asked { agent } => words.t_args("waiting.asked", [("agent", written_out(agent))]),
   };
   match goes {
     Goes::NotSent { why: Some(why) } => tip(why).mount(ctx, noted(&says, Type::Label, Shade::Soft)),
