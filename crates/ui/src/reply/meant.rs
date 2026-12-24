@@ -27,12 +27,12 @@ pub(crate) fn meant(source: &str, grows: bool) -> Meant<'_> {
     let Reading {
       parted_from_above: parted,
       mut changes,
-      mut last_changes,
+      mut changes_after_the_last_reading,
       ..
     } = Reading::of(&text, grows);
     if changes.is_empty() || left == 0 {
-      if !last_changes.is_empty() {
-        text = Cow::Owned(last_changes.made(&text));
+      if !changes_after_the_last_reading.is_empty() {
+        text = Cow::Owned(changes_after_the_last_reading.made(&text));
       }
       break;
     }
@@ -86,11 +86,20 @@ impl Item {
 enum Around {
   Quote,
   Note,
-  List { numbered: Option<Item>, next: Option<u64> },
+  List {
+    numbered: Option<Item>,
+    next: Option<u64>,
+    begins_with_year: bool,
+  },
   Item(Item),
   Paragraph,
   Code,
   Other,
+}
+
+struct LinesToMove {
+  range: Range<usize>,
+  columns: isize,
 }
 
 #[derive(Default)]
@@ -102,15 +111,13 @@ struct Reading<'a> {
   links: usize,
   marks: usize,
   line_break: Option<Range<usize>>,
-  /// How far the rest of a paragraph moves with the line in it that begins something else.
-  moves: Option<isize>,
+  lines_to_move: Option<LinesToMove>,
   is_parted: bool,
   stars: Vec<(Range<usize>, usize)>,
   parted_from_above: Vec<usize>,
   changes: Edits,
-  /// These change nothing that would have to be read again.
-  last_changes: Edits,
-  before_open_code: Option<[usize; 3]>,
+  changes_after_the_last_reading: Edits,
+  before_open_code: Option<[usize; 4]>,
 }
 
 impl<'a> Reading<'a> {
@@ -134,18 +141,23 @@ impl<'a> Reading<'a> {
         let around = match tag {
           Tag::BlockQuote(_) => Around::Quote,
           Tag::FootnoteDefinition(_) => Around::Note,
-          Tag::List(_) => Around::List { numbered, next: None },
+          Tag::List(_) => Around::List {
+            numbered,
+            next: None,
+            begins_with_year: false,
+          },
           Tag::Item => Around::Item(self.item(range)),
           Tag::Paragraph => {
             self.paragraph(range.start);
             Around::Paragraph
           }
-          Tag::Heading {
-            level: HeadingLevel::H2,
-            ..
-          } => {
-            self.heading(range);
-            Around::Other
+          // One of several lines is a text with a line of `=` or `-` below it, which can still become a point.
+          Tag::Heading { level, .. } => {
+            self.paragraph(range.start);
+            if *level == HeadingLevel::H2 {
+              self.dashes_below(range);
+            }
+            Around::Paragraph
           }
           Tag::CodeBlock(_) | Tag::HtmlBlock => Around::Code,
           _ => Around::Other,
@@ -162,7 +174,7 @@ impl<'a> Reading<'a> {
       }
       Event::SoftBreak | Event::HardBreak => {
         if matches!(event, Event::SoftBreak) {
-          self.last_changes.put(range.start..range.start, "  ");
+          self.changes_after_the_last_reading.put(range.start..range.start, "  ");
         }
         self.line_break = Some(range);
       }
@@ -174,6 +186,9 @@ impl<'a> Reading<'a> {
   fn words(&mut self, event: &Event<'_>, range: Range<usize>) {
     if let Some(line_break) = self.line_break.take() {
       self.line(range.start, line_break);
+    }
+    if let Some(lines) = &mut self.lines_to_move {
+      lines.range.end = lines.range.end.max(range.end);
     }
     match event {
       Event::Start(Tag::Link { .. } | Tag::Image { .. }) => self.links += 1,
@@ -192,15 +207,23 @@ impl<'a> Reading<'a> {
 
   fn end_words(&mut self, end: usize) {
     self.close_bold(end);
-    if let Some([parted, changes, last_changes]) = self.before_open_code.take()
+    if let Some([code, parted, changes, changes_after_the_last_reading]) = self.before_open_code.take()
       && self.can_go_on(end)
     {
+      self.lines_to_move.take_if(|lines| lines.range.start > code);
       self.parted_from_above.truncate(parted);
       self.changes.truncate(changes);
-      self.last_changes.truncate(last_changes);
+      self
+        .changes_after_the_last_reading
+        .truncate(changes_after_the_last_reading);
+    }
+    if let Some(LinesToMove { range, columns }) = self.lines_to_move.take() {
+      for (line, room) in self.rooms(range) {
+        let column = self.columns(line, room.clone()).saturating_add_signed(columns);
+        self.changes.put(room, " ".repeat(column));
+      }
     }
     self.line_break = None;
-    self.moves = None;
     self.is_parted = false;
   }
 
@@ -246,12 +269,19 @@ impl<'a> Reading<'a> {
       return item;
     }
     let number = source[at..at + digits].parse().ok();
-    let Some(Around::List { numbered, next }) = self.around.last_mut() else {
+    let Some(Around::List {
+      numbered,
+      next,
+      begins_with_year,
+    }) = self.around.last_mut()
+    else {
       return item;
     };
-    let counts_on = next.is_some() && *next == number;
+    let is_long = digits > LONGEST_NUMBER;
+    *begins_with_year |= next.is_none() && is_long;
+    let counts_on = !*begins_with_year && *next == number;
     *next = next.or(number).map(|number: u64| number + 1);
-    if digits > LONGEST_NUMBER && !counts_on {
+    if is_long && !counts_on {
       self.changes.put(at + digits..at + digits, "\\");
       return item;
     }
@@ -266,28 +296,37 @@ impl<'a> Reading<'a> {
 
   /// Until behind the column of its mark an item has nothing but room in all of its lines. What follows can be code.
   fn move_in(&mut self, lines: Range<usize>, mark: usize, by: usize) {
+    for (line, all) in self.rooms(lines) {
+      let mut room = all.start..all.start;
+      while self.columns(line, room.clone()) < mark && room.end < all.end {
+        room.end += 1;
+      }
+      // Behind other columns a tab would be another number of them.
+      if self.source[room.clone()].contains('\t') {
+        let columns = self.columns(line, room.clone()) + by;
+        self.changes.put(room, " ".repeat(columns));
+      } else {
+        self.changes.put(room.start..room.start, " ".repeat(by));
+      }
+    }
+  }
+
+  fn rooms(&self, lines: Range<usize>) -> Vec<(usize, Range<usize>)> {
     let source = self.source;
     let quotes = self.quotes();
+    let mut rooms = Vec::new();
     let mut line = lines.start;
     while line < lines.end {
       let end = source[line..].find('\n').map_or(source.len(), |at| line + at + 1);
-      if let Some(room_at) = behind_so_many_quotes(&source[line..end], quotes).map(|at| line + at)
-        && !source[room_at..end].trim().is_empty()
-      {
-        let mut room = room_at..room_at;
-        while self.columns(line, room.clone()) < mark && source[room.end..].starts_with(is_room) {
-          room.end += 1;
-        }
-        // Behind other columns a tab would be another number of them.
-        if source[room.clone()].contains('\t') {
-          let columns = self.columns(line, room.clone()) + by;
-          self.changes.put(room, " ".repeat(columns));
-        } else {
-          self.changes.put(room_at..room_at, " ".repeat(by));
+      if let Some(at) = behind_so_many_quotes(&source[line..end], quotes).map(|at| line + at) {
+        let room = at..at + count(&source[at..end], is_room);
+        if !source[room.end..end].trim().is_empty() {
+          rooms.push((line, room));
         }
       }
       line = end;
     }
+    rooms
   }
 
   /// One right behind the title of a note, such as `[!TIP]`, begins no list either.
@@ -300,7 +339,7 @@ impl<'a> Reading<'a> {
     }
   }
 
-  fn heading(&mut self, range: Range<usize>) {
+  fn dashes_below(&mut self, range: Range<usize>) {
     let block = self.source[range.clone()].trim_end();
     let Some(line) = block.rfind('\n').map(|at| at + 1) else {
       return;
@@ -322,8 +361,7 @@ impl<'a> Reading<'a> {
 
   fn line(&mut self, words: usize, line_break: Range<usize>) {
     let is_text = matches!(self.around.last(), Some(Around::Paragraph | Around::Item(_)));
-    let is_done = self.is_parted && self.moves.is_none();
-    if !is_text || is_done || self.links + self.marks > 0 || self.is_in_note() {
+    if !is_text || self.is_parted || self.links + self.marks > 0 || self.is_in_note() {
       return;
     }
     let source = self.source;
@@ -331,11 +369,6 @@ impl<'a> Reading<'a> {
     let room_at = line + behind_quotes(&source[line..words]);
     let room = room_at..room_at + count(&source[room_at..], is_room);
     let column = self.columns(line, room.clone());
-    if let Some(by) = self.moves {
-      let column = column.saturating_add_signed(by);
-      self.changes.put(room, " ".repeat(column));
-      return;
-    }
     let (words, below) = source[room.end..].split_once('\n').unwrap_or((&source[room.end..], ""));
     let around = self.around.iter().rev();
     let around = around.take_while(|around| !matches!(around, Around::Quote));
@@ -354,8 +387,10 @@ impl<'a> Reading<'a> {
     self.part(line, line_break, &source[line..room_at]);
     self.is_parted = true;
     if !(least..=least + MOST_ROOM).contains(&column) {
-      self.moves = Some(least as isize - column as isize);
-      self.changes.put(room, " ".repeat(least));
+      self.lines_to_move = Some(LinesToMove {
+        range: line..line,
+        columns: least as isize - column as isize,
+      });
     }
   }
 
@@ -383,9 +418,10 @@ impl<'a> Reading<'a> {
     }
     if is_all(b'`') {
       let made = [
+        range.start,
         self.parted_from_above.len(),
         self.changes.len(),
-        self.last_changes.len(),
+        self.changes_after_the_last_reading.len(),
       ];
       self.before_open_code.get_or_insert(made);
     }
@@ -409,15 +445,16 @@ impl<'a> Reading<'a> {
         continue;
       };
       let is_behind_mark = before.is_some_and(|char| !char.is_alphanumeric() && !char.is_whitespace());
-      let is_power = matches!(before, Some(')' | ']')) && after.is_ascii_digit();
-      if open == Some(deep) && is_behind_mark && after.is_alphanumeric() && !is_power {
+      if open == Some(deep) && is_behind_mark && after.is_alphanumeric() && !is_reckoned(before, 2, Some(after)) {
         open = None;
         // As an entity the letter is a mark of its own for whoever reads the stars, and is shown as before.
         let (instead, long) = match Address::at_start(&source[stars.end..end]) {
           Some(address) => (format!("<{}>", address.plain), address.bytes_written),
           None => (format!("&#{};", u32::from(after)), after.len_utf8()),
         };
-        self.last_changes.put(stars.end..stars.end + long, instead);
+        self
+          .changes_after_the_last_reading
+          .put(stars.end..stars.end + long, instead);
       } else if !after.is_whitespace() && !before.is_some_and(|char| char.is_ascii_alphanumeric()) {
         open = Some(deep);
       }
@@ -505,6 +542,12 @@ fn is_power(before: Option<char>, text: &str, after: Option<char>) -> bool {
   let (first, last) = (text.chars().next(), text.chars().next_back());
   let is_in_words = [before, first, last, after].into_iter().all(is_letter);
   is_in_words && !text.chars().all(char::is_alphabetic) || is_digit(last) && is_digit(after)
+}
+
+/// `(a + b)**2` and `(a + b)*c`, but not `(a)**bold**`.
+pub(super) fn is_reckoned(before: Option<char>, stars: usize, after: Option<char>) -> bool {
+  let is_factor = |char: char| char.is_ascii_digit() || stars == 1 && char.is_ascii_alphabetic();
+  matches!(before, Some(')' | ']')) && after.is_some_and(is_factor)
 }
 
 /// `**/*.rs` and `src/**/a or tests/**/b`, but not `**src/**`.

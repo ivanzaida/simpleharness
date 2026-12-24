@@ -3,7 +3,7 @@ use std::ops::Range;
 
 use pulldown_cmark::{Event, Tag, TagEnd};
 
-use super::meant::{begins_pattern, is_name};
+use super::meant::{begins_pattern, is_name, is_reckoned};
 use super::written::{is_block, is_escaped, line_of, read};
 
 const LONGEST_NAME: usize = 200;
@@ -15,7 +15,7 @@ pub(crate) fn certain_by_now(source: &str) -> Cow<'_, str> {
   let last = &source[begins..];
   let ends_in = EndsIn::of(source);
   let is_undecided = match ends_in {
-    EndsIn::Code { since } if since < begins => is_fence(last),
+    EndsIn::Code { since } if since < begins => can_be_fence(last),
     EndsIn::Code { .. } => true,
     _ => is_undecided(last),
   };
@@ -52,9 +52,10 @@ fn within(line: &str) -> &str {
   line.trim_start_matches([' ', '\t', '>'])
 }
 
-fn is_fence(line: &str) -> bool {
+/// With nothing but room so far it can as well, and would be an empty line until then.
+fn can_be_fence(line: &str) -> bool {
   let marks = within(line).trim_end();
-  !marks.is_empty() && (marks.trim_matches('`').is_empty() || marks.trim_matches('~').is_empty())
+  marks.trim_matches('`').is_empty() || marks.trim_matches('~').is_empty()
 }
 
 /// A line of marks can become a list, a line across, or what makes a heading of the line above it.
@@ -223,7 +224,9 @@ impl<'a> Closing<'a> {
       }
       let after = &text[mark.end..end.max(mark.end)];
       let goes_on = !after.is_empty() && !after.starts_with(char::is_whitespace);
-      if run.starts_with('*') && (before == Some('/') || begins_pattern(after)) {
+      let is_written =
+        before == Some('/') || begins_pattern(after) || is_reckoned(before, run.len(), after.chars().next());
+      if run.starts_with('*') && is_written {
         continue;
       }
       // `[` can begin a link, `**/` a pattern, and `__init` a name.
