@@ -1,0 +1,4 @@
+# It takes less than half of the time of Visual Studio's, and puts a new file in the place of an old one. `dev.py seed` relies on
+# that: Visual Studio's writes into the old file, which other checkouts have as well.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld.exe"
