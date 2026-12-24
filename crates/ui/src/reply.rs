@@ -14,6 +14,7 @@ use lurq::components::{Column, Markdown, MarkdownLink, MarkdownLinkPresentation,
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
 
+use self::block::KnownColours;
 pub use self::leads::Pressed;
 use self::leads::{leads_to, shown};
 use self::pieces::Pieces;
@@ -56,6 +57,7 @@ impl Component for ReplyText {
   type Props = Reply;
 
   fn create(ctx: &mut Ctx) -> Self {
+    ctx.provide(KnownColours::default());
     Self {
       app: ctx.app_ref().clone(),
       pieces: Mutex::default(),
