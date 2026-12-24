@@ -1,0 +1,7 @@
+{
+  "no_account": "No account yet",
+  "no_account_note": "Once you have added one under Agents, this page shows how much of it is used.",
+  "note": "How much of each plan is used, and how much money is left.",
+  "refresh": "Refresh",
+  "silent": "{{agent}} doesn’t say what is left."
+}

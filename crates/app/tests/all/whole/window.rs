@@ -300,6 +300,14 @@ impl Window {
     super::browser::opens(&format!("{page}{also}"));
   }
 
+  /// It leads away from this computer, so nobody opens it.
+  #[track_caller]
+  pub fn awaits_the_page(&mut self, page: &str) {
+    self.until(&format!("the page {page} is shown"), |own| {
+      own.backstage.shown().iter().any(|shown| shown == page)
+    });
+  }
+
   fn time_goes_on(&mut self, what: &str) {
     let now = Instant::now();
     self.backstage.wait(now - self.moved);

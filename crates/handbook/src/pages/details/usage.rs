@@ -11,11 +11,27 @@ use crate::used::{Used, balance, dollars, extra_usage, limit, of_model, of_unkno
 const WEEK: u64 = 7 * 24 * 60;
 
 fn card(agent: &'static str, is_open: bool, heading: usize, allowances: Vec<Allowance>) -> Element {
+  with_heading(agent, is_open, allowances[heading].clone(), false, allowances)
+}
+
+fn going_on_with(heading: Allowance, limits: Vec<Allowance>) -> Element {
+  let allowances = limits.into_iter().chain([heading.clone()]).collect();
+  with_heading("Claude Code", true, heading, true, allowances)
+}
+
+fn with_heading(
+  agent: &'static str,
+  is_open: bool,
+  heading: Allowance,
+  goes_beyond_the_plan: bool,
+  allowances: Vec<Allowance>,
+) -> Element {
   let (allowances, on_press): (Arc<[Allowance]>, _) = (allowances.into(), nothing());
   folds(is_open, move |is_open| {
     Usage {
       agent: agent.to_owned(),
-      heading: allowances[heading].clone(),
+      heading: heading.clone(),
+      goes_beyond_the_plan,
       allowances: allowances.clone(),
       is_open,
       on_press: on_press.clone(),
@@ -29,7 +45,7 @@ pub fn cards(now: u64) -> Shown {
   let claude = |is_open, heading, allowances| card("Claude Code", is_open, heading, allowances);
   let deepseek = |is_open, allowance| card("DeepSeek", is_open, 0, vec![allowance]);
   let nearly = vec![used.hours(46), used.week(92)];
-  let used_up = vec![used.hours(100), used.week(71), extra_usage()];
+  let used_up = vec![used.hours(100), used.week(71)];
   let credits = vec![
     limit(WEEK, 61, used.on_sunday()),
     Allowance::Credits(Credits::Left(587)),
@@ -55,7 +71,16 @@ pub fn cards(now: u64) -> Shown {
     .within(CARD, "A plan", claude(false, 1, used.plan(71)))
     .within(CARD, "A plan, opened", claude(true, 1, used.plan(71)))
     .within(CARD, "Nearly used up", claude(true, 1, nearly))
-    .within(CARD, "Used up, going on with money", claude(true, 2, used_up))
+    .within(
+      CARD,
+      "Used up, going on with money",
+      going_on_with(extra_usage(), used_up),
+    )
+    .within(
+      CARD,
+      "Extra usage, and a plan that is not known",
+      claude(true, 0, vec![extra_usage()]),
+    )
     .within(CARD, "Used up for one model", claude(false, 2, of_opus))
     .within(CARD, "Reset tomorrow", claude(true, 1, used.until_tomorrow()))
     .within(CARD, "A limit of unknown length", claude(true, 0, unknown))

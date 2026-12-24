@@ -19,6 +19,8 @@ use crate::words::in_one_line;
 pub struct Usage {
   pub agent: String,
   pub heading: Allowance,
+  /// The heading alone does not tell: extra usage can be all that is known of an account.
+  pub goes_beyond_the_plan: bool,
   pub allowances: Arc<[Allowance]>,
   /// The app keeps it, so that the card is as it was when it comes back after a pane.
   pub is_open: Signal<bool>,
@@ -28,6 +30,7 @@ pub struct Usage {
 impl PartialEq for Usage {
   fn eq(&self, other: &Self) -> bool {
     (&self.agent, &self.heading, &self.allowances) == (&other.agent, &other.heading, &other.allowances)
+      && self.goes_beyond_the_plan == other.goes_beyond_the_plan
       && self.is_open.id() == other.is_open.id()
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
@@ -89,8 +92,7 @@ fn heading<'h>(words: &Words, usage: &'h Usage, now: u64) -> Heading<'h> {
   let shown = &usage.heading;
   let (of, value) = (words.allowance(shown), words.used_or_left(shown));
   let of = (!matches!(shown, Allowance::Balance(_))).then_some(of);
-  // What goes beyond a plan is spent only once the plan is used up.
-  let is_short = shown.is_short(now) || matches!(shown, Allowance::ExtraUsage(_));
+  let is_short = shown.is_short(now) || usage.goes_beyond_the_plan;
   let bar = match (shown, shown.percent_used(), &of) {
     (Allowance::Limit(_), Some(percent), Some(of)) => Some(Bar {
       id: "bar-usage".to_owned(),

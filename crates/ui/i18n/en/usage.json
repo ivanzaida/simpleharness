@@ -81,5 +81,22 @@
   },
   "spent": "{{amount}} spent",
   "unlimited": "unlimited",
+  "updated": {
+    "now": "Updated just now.",
+    "minutes": {
+      "one": "Updated {{count}} minute ago.",
+      "other": "Updated {{count}} minutes ago."
+    },
+    "hours": {
+      "one": "Updated {{count}} hour ago.",
+      "other": "Updated {{count}} hours ago."
+    },
+    "days": {
+      "one": "Updated {{count}} day ago.",
+      "other": "Updated {{count}} days ago."
+    },
+    "of_this_year": "Updated on {{day}} {{month}}.",
+    "of_another_year": "Updated on {{day}} {{month}} {{year}}."
+  },
   "used": "{{percent}}% used"
 }

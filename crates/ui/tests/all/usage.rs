@@ -103,6 +103,27 @@ fn balance(left: Money) -> Allowance {
 }
 
 #[test]
+fn usage_says_when_it_was_updated_and_after_a_week_the_day() {
+  let (thursday, zone, says) = (screen::now(), screen::zone(), english());
+  for (past, whole) in [
+    (0, "Updated just now."),
+    (MINUTE - 1, "Updated just now."),
+    (MINUTE, "Updated 1 minute ago."),
+    (59 * MINUTE, "Updated 59 minutes ago."),
+    (60 * MINUTE, "Updated 1 hour ago."),
+    (DAY - 1, "Updated 23 hours ago."),
+    (DAY, "Updated 1 day ago."),
+    (7 * DAY - 1, "Updated 6 days ago."),
+    (7 * DAY, "Updated on 5 March."),
+    (100 * DAY, "Updated on 2 December 2025."),
+  ] {
+    assert_eq!(&*says.updated(thursday - past, thursday, &zone), whole, "{past}");
+  }
+  let ahead = says.updated(thursday + DAY, thursday, &zone);
+  assert_eq!(&*ahead, "Updated just now.", "the clock of the runner is ahead");
+}
+
+#[test]
 fn usage_says_when_a_limit_resets() {
   let (thursday, zone, says) = (screen::now(), screen::zone(), english());
   for (at, whole, short) in [
