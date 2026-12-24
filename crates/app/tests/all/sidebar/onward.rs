@@ -98,6 +98,47 @@ fn sidebar_leaves_the_focus_where_it_is_when_another_window_deletes_a_chat() {
 }
 
 #[test]
+fn sidebar_leaves_the_focus_in_the_message_box_after_a_menu_that_was_left_by_mouse() {
+  let stage = Stage::with(of_one_project(3));
+  let mut screen = Screen::on(&stage);
+  let more = format!("{}-more", chat(1001));
+  goes_to(&mut screen, &more);
+  screen.key("Enter");
+  screen.settle();
+  assert!(screen.is_there("chat-menu"));
+  screen.click("message-text");
+  screen.settle();
+  screen.click("message-text");
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  screen.click(&more);
+  screen.click("chat-archive");
+  screen.until("it has gone", |screen| !screen.is_there(&chat(1001)));
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+}
+
+#[test]
+fn sidebar_leaves_the_focus_in_the_message_box_after_a_question_that_was_left_by_mouse() {
+  let stage = Stage::with(of_one_project(3));
+  let mut screen = Screen::on(&stage);
+  goes_to(&mut screen, &format!("{}-more", chat(1001)));
+  screen.key("Enter");
+  screen.settle();
+  screen.key("End");
+  screen.key("Enter");
+  screen.settle();
+  screen.click("cancel");
+  screen.until("nothing asks any more", |screen| !screen.is_there("delete-chat"));
+  screen.click("message-text");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  stage.change(|world| world.chats.retain(|chat| chat.listed.id != 1001));
+  screen.until("it has gone", |screen| !screen.is_there(&chat(1001)));
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+}
+
+#[test]
 fn sidebar_leads_the_focus_to_the_first_chat_that_show_more_brings() {
   const FIRST: ChatId = 1000;
   let stage = Stage::with(of_one_project(130));
