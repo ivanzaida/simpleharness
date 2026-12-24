@@ -922,6 +922,19 @@ async fn chat_never_repeats_the_key() {
 }
 
 #[tokio::test]
+async fn chat_tells_the_log_which_api_was_not_reached() {
+  // As in `chat_never_repeats_the_key`.
+  let _second = tracing::Dispatch::new(Log::default());
+  let log = Log::default();
+  let _collects = tracing::subscriber::set_default(log.clone());
+  let nobody = Nobody::new();
+  let (_, end) = run_to_end(agent(&nobody.url, &Desk::with([])), Some("some-model")).await;
+  assert!(failure(end).contains("nobody answers there"));
+  let log = log.0.lock().unwrap();
+  assert!(log.contains("who=\"DeepSeek\" error="), "{log}");
+}
+
+#[tokio::test]
 async fn chat_says_when_the_answer_is_no_stream() {
   let whole = json!({"choices": [{"index": 0, "message": {"content": "Hi"}, "finish_reason": "stop"}], "error": null});
   let error = json!({"error": {"message": "Streaming is off."}});
@@ -1991,10 +2004,14 @@ async fn lists(status: u16, body: &str) -> (String, Arc<Mutex<Vec<(String, Strin
 async fn chat_lists_the_models_of_the_api() {
   let models = async |status, body: &str| {
     let (url, asked, _server) = lists(status, body).await;
-    let api = agent(&format!("{url}/v1/"), &Desk::with([])).chat;
-    let models = api.with_sight(true).models().await;
-    assert_eq!(asked.lock().unwrap()[0], ("/v1/models".into(), format!("Bearer {KEY}")));
-    models
+    for end in ["", "/", "/models", "/chat/completions", "/chat/completions/"] {
+      let api = agent(&format!("{url}/v1{end}"), &Desk::with([])).chat;
+      let _ = api.with_sight(true).models().await;
+      let asked = asked.lock().unwrap().pop().unwrap();
+      assert_eq!(asked, ("/v1/models".into(), format!("Bearer {KEY}")), "{end}");
+    }
+    let api = agent(&format!("{url}/v1"), &Desk::with([])).chat;
+    api.with_sight(true).models().await
   };
   let listed = models(200, MODELS).await.unwrap();
   let names: Vec<_> = listed.iter().map(|model| (&*model.id, &*model.name)).collect();

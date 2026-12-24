@@ -34,6 +34,18 @@ pub struct Printed {
   pub is_gone: bool,
 }
 
+impl Printed {
+  /// An output only ever grows, so another text is another output and has a signal of its own.
+  pub fn whole(text: impl Into<Arc<str>>) -> Signal<Self> {
+    Signal::new(Self {
+      pieces: vec![text.into()],
+      is_there: true,
+      is_over: true,
+      ..Self::default()
+    })
+  }
+}
+
 /// It begins at its end and stays there while more comes.
 #[derive(Clone)]
 pub struct Output {
