@@ -327,8 +327,12 @@ impl Call {
   }
 
   fn opens_output(&self, state: State) -> Opens {
-    let answer = self.answer();
     let goes_on = self.ran.as_ref().is_some_and(|ran| ran.task().is_some());
+    let went_there = self.ran.as_ref().is_some_and(Ran::is_in_background);
+    let answer = match goes_on {
+      true => self.printed(),
+      false => self.answer(),
+    };
     let has_failed = matches!(state, State::Failed { .. });
     match &self.task {
       Some(task) if task.background && !has_failed && (goes_on || answer.is_none()) => {
@@ -336,6 +340,7 @@ impl Call {
       }
       Some(task) => Opens::Output { task: task.id, answer },
       None if matches!(state, State::Running { .. }) => Opens::Nothing,
+      None if went_there || (goes_on && answer.is_none()) => Opens::NotKept,
       None => Opens::Output {
         task: FORGOTTEN,
         answer,
@@ -353,6 +358,17 @@ impl Call {
 
   fn answer(&self) -> Option<Arc<ToolAnswer>> {
     self.back.as_ref().map(|(_, back)| back.answer.clone())
+  }
+
+  /// Without the sentences before it, which tell the agent what it can do with what goes on in the background.
+  fn printed(&self) -> Option<Arc<ToolAnswer>> {
+    let (_, back) = self.back.as_ref()?;
+    let printed = ToolAnswer {
+      text: Ran::printed(&back.answer.text)?.to_owned(),
+      images: Vec::new(),
+      failed: back.answer.failed,
+    };
+    Some(Arc::new(printed))
   }
 }
 

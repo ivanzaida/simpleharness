@@ -46,6 +46,7 @@ fn rows(pressed: &Pressed) -> Screen {
       id: "project".into(),
       name: "ferry-times".to_owned(),
       folded: Some((3, Some(Mark::Works))),
+      is_selected: false,
       buttons: vec![new.mount(ctx)],
       on_click: Arc::new(project),
     };

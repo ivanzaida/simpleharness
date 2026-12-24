@@ -358,6 +358,7 @@ impl Component for OfProject {
       id: format!("{list}-{}", project.name).into(),
       name: project.name.to_owned(),
       folded: is_folded.then_some((project.chats.len(), urgent)),
+      is_selected: is_folded && project.chats.iter().any(|(name, ..)| open.get() == Some(*name)),
       buttons,
       on_click: Arc::new(move || set(&folds, !is_folded)),
     };

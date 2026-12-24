@@ -25,6 +25,7 @@ use crate::under_box::Opens;
 use crate::words::{agent_symbol, in_one_line};
 
 const ALL: Dimension = Dimension::Pct(100.0);
+const HALF: Dimension = Dimension::Pct(50.0);
 const RING: f32 = 14.0;
 /// The menu also has its heading and the button, and all of it has to fit above the message box of a small window.
 const MOST_OF_THE_WINDOW: f32 = 0.25;
@@ -121,14 +122,19 @@ pub fn model(ctx: &Ctx, model: Model) -> MenuItem {
     .spacing(Space::Sm)
     .child(icon(agent_symbol(agent)).size(IconSize::Md).color(Shade::Soft))
     .child(named);
-  // A time is never cut, and with a day in it there is often no room left beside it.
-  let content = Row::new()
-    .wrap()
-    .width(ALL)
-    .spacing(Space::Sm)
-    .justify(Justify::End)
-    .child(named.flex_full(1.0, 0.0, None))
-    .child(part().with_children(whose(ctx, &in_one_line(account), back)));
+  let whose = part().with_children(whose(ctx, &in_one_line(account), back));
+  let content = Row::new().width(ALL).spacing(Space::Sm);
+  let content = match back {
+    // A time is never cut, and with a day in it there is often no room left beside it.
+    Some(_) => content
+      .wrap()
+      .justify(Justify::End)
+      .child(named.flex_full(1.0, 0.0, None))
+      .child(whose),
+    None => content
+      .child(named.flex_full(1.0, 1.0, None))
+      .child(whose.max_width(HALF).flex_shrink(0.0)),
+  };
   // Of a choice alone the content is all that the line shows, and its tick is level with its top.
   let line = item(&name)
     .state(CHOICE, true)

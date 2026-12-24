@@ -1,8 +1,13 @@
+use std::sync::Arc;
+
+use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::theme::{IconSize, ShadowStyle};
 use lurq::components::{self, Column, Row, Text};
+use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
+use lurq::layout::text_style::TextAlign;
 use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
@@ -10,9 +15,10 @@ use lurq::ui::{Button, ButtonPart, ButtonSize};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::visible::written_out;
 
-use crate::controls::{focus, icon_button};
-use crate::i18n::Words;
+use crate::controls::{focus, icon_button, tip};
+use crate::i18n::{Part, Words};
 use crate::rows::{changed, cut};
+use crate::signals::set;
 use crate::theme::{Radius, Shade, Space, Type, icon};
 use crate::words;
 
@@ -23,14 +29,72 @@ const LINE: f32 = 20.0;
 
 pub fn begins(words: &Words, project: &str) -> Element {
   let project = written_out(project).replace('\n', " ");
-  let says = words.t_args("chat.begins", [("project", project)]);
   Row::new()
     .width(ALL)
-    .justify(Justify::Center)
     .describe("a11y_role", "heading")
-    .describe("a11y_name", says.clone())
-    .child(cut(&says, Type::Large))
+    .describe("a11y_name", words.t_args("chat.begins", [("project", &project)]))
+    .child(Element::component::<Question>(Arc::from(project)))
     .into()
+}
+
+struct Question {
+  room: ElementRef,
+  width: Signal<f32>,
+}
+
+impl Component for Question {
+  type Props = Arc<str>;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let (room, width) = (ElementRef::new(), ctx.signal(0.0));
+    room.observe_rect_before_paint({
+      let width = width.clone();
+      move |room| set(&width, room.width)
+    });
+    Self { room, width }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let project = ctx.props::<Arc<str>>().clone();
+    let words = Words::of(ctx);
+    let asks = |project: &str| words.t_args("chat.begins", [("project", project)]);
+    let shorter = shorter(ctx, &words, &project, self.width.get());
+    let says = Text::new(&asks(shorter.as_deref().unwrap_or(&project)))
+      .variant(Type::Large)
+      .text_align(TextAlign::Center)
+      .min_width(0.0)
+      .flex_shrink(1.0);
+    let says = match shorter {
+      Some(_) => tip(&asks(&project)).mount(ctx, says),
+      None => says.into(),
+    };
+    Row::new()
+      .ref_element(self.room.clone())
+      .width(ALL)
+      .justify(Justify::Center)
+      .child(says)
+  }
+}
+
+/// lurq cuts a text at its end, and there stands the question mark. With this the name has room in the second row.
+fn shorter(ctx: &Ctx, words: &Words, project: &str, room: f32) -> Option<String> {
+  let style = ctx.theme().typography_style(Type::Large);
+  let fits = |text: &str| ctx.app_ref().measure_text(text, &style).width <= room;
+  let parts = words.t_parts("chat.begins").into_iter();
+  let after: String = parts
+    .skip_while(|part| matches!(part, Part::Text(_)))
+    .filter_map(|part| match part {
+      Part::Text(text) => Some(text),
+      Part::Place(_) => None,
+    })
+    .collect();
+  if room == 0.0 || fits(&format!("{project}{after}")) {
+    return None;
+  }
+  let ends: Vec<usize> = project.char_indices().map(|(at, _)| at).collect();
+  let many = ends.partition_point(|end| fits(&format!("{}…{after}", &project[..*end])));
+  let end = ends.get(many.saturating_sub(1)).copied().unwrap_or_default();
+  Some(format!("{}…", project[..end].trim_end()))
 }
 
 pub fn your_message(ctx: &Ctx, text: &str) -> Element {

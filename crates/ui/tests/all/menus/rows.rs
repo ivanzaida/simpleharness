@@ -61,6 +61,7 @@ fn project(id: &str, name: &str, heard: &Heard, ctx: &mut Ctx) -> ProjectRow {
     id: id.into(),
     name: name.to_owned(),
     folded: None,
+    is_selected: false,
     buttons: vec![more.mount(ctx), new.mount(ctx)],
     on_click: Arc::new(heard.hears(&format!("{id} is pressed"))),
   }
