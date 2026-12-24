@@ -11,6 +11,7 @@
     "other": "{{names}} and {{count}} others were left out. Only pictures can be sent: PNG, JPEG, GIF and WebP."
   },
   "named_picture": "{{number}} of {{all}} · {{name}}",
+  "names": "{{names}}, {{next}}",
   "picture": "{{number}} of {{all}}",
   "waits": "{{agent}} waits for your answer",
   "works": "{{agent}} is working"

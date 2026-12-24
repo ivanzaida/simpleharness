@@ -384,6 +384,13 @@ fn message_box_names_what_it_leaves_out_until_that_is_closed() {
   screen.drop_files("message", (0..1203).map(|at| path(&format!("{at}.txt"))));
   screen.awaits("0.txt, 1.txt, 2.txt and 1,200 others were left out. Only");
 
+  let strange = format!("{}\u{202e}gnp.exe", "very".repeat(50));
+  screen.drop_files("message", [path(&strange)]);
+  screen.awaits("veryvery");
+  screen.settle();
+  assert!(!screen.shows("\u{202e}"), "it would turn the name around");
+  assert_eq!(screen.sticks_out_of("page"), [] as [&str; 0]);
+
   shown(&screen).refused.set(Some(refusal("The disk is full.")));
   screen.awaits("The disk is full.");
   screen.click("left-out-close");
@@ -582,6 +589,14 @@ fn message_box_has_the_line_of_the_changes_while_nothing_else_shows_them() {
   );
   let (line, message) = (screen.bounds(CHANGES), screen.bounds("message"));
   assert_eq!((line.height, line.y + line.height + 8.0), (20.0, message.y));
+
+  let proposed = Pane::Proposed { question: 7 };
+  side.open(proposed.clone());
+  screen.settle();
+  assert!(!screen.is_there(CHANGES), "that is the same pane");
+  side.close(&proposed);
+  screen.settle();
+  assert!(screen.is_there(CHANGES));
 
   side.details().set(true);
   screen.settle();

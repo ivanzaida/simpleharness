@@ -21,6 +21,7 @@ use crate::desk::Desk;
 use crate::known::{OpenChat, Said};
 use crate::place::{Page, Place};
 
+const ID: &str = "message";
 const SEES_NO_PICTURES: &str = "deepseek-v4-pro";
 
 #[derive(Clone, PartialEq)]
@@ -71,7 +72,7 @@ impl Component for MessageBox {
     let (chat, words, state) = (&self.chat, Words::of(ctx), self.state());
     let pictures = self.pictures.drawn(&words);
     let message = drawn::MessageBox {
-      id: "message".into(),
+      id: ID.into(),
       text: chat.draft.text.clone(),
       hint: self.hint(&words, state).to_string(),
       sees_no_pictures: !pictures.is_empty() && self.sees_no_pictures(),

@@ -15,7 +15,6 @@ use crate::known::{Attached, OpenChat};
 use crate::place::{Dialog, Seen};
 use crate::story::Key;
 
-/// The names of the files that are no pictures, of the last time that there were any.
 #[derive(Clone, Default, PartialEq)]
 pub struct LeftOut(pub Arc<[String]>);
 
