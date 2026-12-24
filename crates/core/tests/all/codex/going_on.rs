@@ -4,6 +4,7 @@ use super::*;
 
 const SECOND_TURN: &str = include_str!("../recordings/codex-0.164.0-second-turn.jsonl");
 const SAVED: &str = include_str!("../recordings/codex-0.164.0-saved-conversation.jsonl");
+const SUMMED_UP: &str = include_str!("../recordings/codex-0.164.0-summed-up.jsonl");
 const OTHER_ACCOUNT: &str = include_str!("../recordings/codex-0.164.0-other-account.jsonl");
 
 fn next_turn(workspace: &Path) -> Turn {
@@ -119,6 +120,29 @@ async fn codex_says_how_full_the_conversation_is() {
       let expected: Vec<_> = expected.map(Step::Context).into_iter().collect();
       assert_eq!(numbers, expected.iter().collect::<Vec<_>>(), "{written}");
     }
+  }
+}
+
+#[tokio::test]
+async fn codex_says_that_it_has_summed_up() {
+  let done = Step::SumsUp(SumsUp::Done);
+  let words = saved_message("Codex writes \"compacted\" when it has summed up.");
+  let both = SAVED.to_owned() + SUMMED_UP;
+  for (before, written, expected) in [
+    (SAVED, SUMMED_UP, vec![done.clone(), Step::Context(5782)]),
+    (&both, SUMMED_UP, vec![done]),
+    (&both, &words, vec![]),
+  ] {
+    let home = home_with(before);
+    let fake = Fake::new().with("more", written).with("said", SECOND_TURN);
+    fake.script(&(writes_down("more") + "type \"%~dp0said\"\r\n"), 0);
+    let (steps, end) = run(fake.agent_of(home.path()), next_turn(fake.folder.path())).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    let [first, said @ .., last, Step::Usage(_)] = &steps[..] else {
+      panic!("{steps:?}")
+    };
+    assert_eq!((first, last), (&session(), &text("Two.")));
+    assert_eq!(said, expected);
   }
 }
 
@@ -689,6 +713,36 @@ async fn live_codex_says_how_full_the_conversation_is() {
   assert!(matches!(end, End::Done), "{end:?}");
   let numbers: Vec<_> = steps.iter().filter(|step| matches!(step, Step::Context(_))).collect();
   assert_eq!(numbers, [&Step::Context(2030)], "{steps:?}");
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_says_that_it_sums_up() {
+  let call = json!({
+    "type": "function_call", "id": "item_1", "call_id": "call_1", "namespace": "mcp__harness", "name": "read_file",
+    "arguments": "{\"path\":\"a.txt\"}", "status": "completed",
+  });
+  let says = |text: &str| {
+    json!({
+      "type": "message", "id": "item_2", "role": "assistant", "status": "completed",
+      "content": [{"type": "output_text", "text": text, "annotations": []}],
+    })
+  };
+  let script = [
+    answer(1, call, 5_000_000, 100),
+    answer(2, says("All is well."), 1500, 20),
+    answer(3, says("Done."), 2000, 30),
+  ];
+  let live = Live::new(script, [ToolAnswer::ok("read")]).await;
+  let (steps, end) = run(live.agent(), turn(&live.project())).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let place = |wanted: &Step| steps.iter().position(|step| step == wanted);
+  let summed_up = place(&Step::SumsUp(SumsUp::Done)).unwrap();
+  let answered = steps.iter().position(|step| matches!(step, Step::ToolResult { .. }));
+  assert!(answered.unwrap() < summed_up, "{steps:?}");
+  assert!(summed_up < place(&text("Done.")).unwrap(), "{steps:?}");
+  let last = live.model.asked().pop().unwrap();
+  assert!(split(&last).1.contains("All is well."));
 }
 
 /// Codex repeats the new model's instructions in the conversation, which nothing turns off. Those of the turn still
