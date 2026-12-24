@@ -932,6 +932,63 @@ fn frame_leads_the_keyboard_on_to_what_was_chosen() {
 }
 
 #[test]
+fn frame_leads_whoever_opens_a_pane_in_the_details_into_it_and_back() {
+  let stage = Stage::with(scene::world_with(scene::csv_server_runs()));
+  for (width, lies_over) in [(SIZE.0, false), (1000, true)] {
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    screen.desk.side.sidebar().set(!lies_over);
+    screen.resize(width, 760);
+    let asked = asked_to_write(&screen);
+    for row in ["instructions", "changes", "helpers", "helper-1", "tasks", "task-2"] {
+      tabs_to(&mut screen, row);
+      screen.key("Enter");
+      assert!(has_focus_in(&mut screen, "place-of-panes"), "{row} at {width}");
+      assert!(!screen.is_there("place-of-details"), "{row} at {width}");
+      let covers = screen.bounds("place-of-panes").x < lines(&screen).x + lines(&screen).width;
+      assert_eq!(covers, lies_over, "{row} at {width}");
+      screen.key("Tab");
+      assert!(has_focus_in(&mut screen, "place-of-panes"), "{row} at {width}");
+      screen.key("Esc");
+      assert_eq!(focus(&mut screen), row, "at {width}");
+      assert!(!screen.is_there("place-of-panes"), "{row} at {width}");
+    }
+    assert_eq!(asked_to_write(&screen), asked);
+  }
+}
+
+#[test]
+fn frame_closes_a_pane_beside_the_chat_only_from_within() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  tabs_to(&mut screen, "changes");
+  screen.key("Enter");
+  assert!(has_focus_in(&mut screen, "place-of-panes"));
+  screen.click("message-text");
+  screen.key("Esc");
+  screen.settle();
+  assert!(screen.desk.side.is_open(&CHANGES), "one was done with it");
+
+  tabs_to(&mut screen, "title-bar-details");
+  screen.key("Enter");
+  assert!(has_focus_in(&mut screen, "details-over"));
+  tabs_to(&mut screen, "helpers");
+  screen.key("Enter");
+  assert!(has_focus_in(&mut screen, "place-of-panes"), "also from over a pane");
+  screen.open(PARSER);
+  screen.settle();
+  screen.desk.side.open(CHANGES);
+  screen.settle();
+  while !has_focus_in(&mut screen, "place-of-panes") {
+    screen.key("Tab");
+  }
+  screen.key("Esc");
+  screen.settle();
+  assert!(screen.desk.side.is_open(&CHANGES), "nobody was led into it");
+}
+
+#[test]
 fn frame_gives_the_focus_back_wherever_a_pane_has_gone_along() {
   let changes = "title-bar-changes";
   let mut world = scene::world();

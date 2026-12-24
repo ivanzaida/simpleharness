@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use lurq::app::events::MouseButton;
 use serde_json::{Value, json};
 use simpleharness::place::{Dialog, Pane, Place, Proposal};
 use simpleharness_link::approval::{Approval, Decision, FileChange, Need, Offer, Part, Special};
@@ -16,6 +17,7 @@ use crate::support::scene::{self, CSV, FERRY_TIMES, Far, PARSER};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
 
+const CHANGES: Pane = Pane::Changes { file: None };
 const HALF_A_SECOND: Duration = Duration::from_millis(500);
 
 fn stage() -> Stage {
@@ -659,6 +661,50 @@ fn approvals_show_a_change_again_before_it_can_be_allowed() {
     panic!("it is allowed once")
   };
   assert_eq!(*answer, ONCE);
+}
+
+#[test]
+fn approvals_lead_into_the_change_that_they_show_and_back() {
+  let stage = Stage::with(scene::world_with(scene::csv_edit_asked()));
+  for (width, pinned) in [(1440, false), (900, false), (1440, true)] {
+    for opens in ["Enter", "a click", "a double click", "the link"] {
+      let mut screen = Screen::on(&stage);
+      screen.resize(width, 900);
+      screen.open(CSV);
+      let side = screen.desk.side.clone();
+      screen.awaits_id("close-proposed");
+      screen.click("close-proposed");
+      if pinned {
+        side.open(CHANGES);
+        side.pin(&CHANGES, true);
+      }
+      is_seen(&mut screen);
+      let show = screen.bounds("approval-show").center();
+      match opens {
+        "Enter" => {
+          while screen.focus().as_deref() != Some("approval-show") {
+            screen.key("Tab");
+          }
+          screen.key("Enter");
+        }
+        "a click" => screen.click("approval-show"),
+        "a double click" => {
+          screen.click("approval-show");
+          screen.settle();
+          screen.click_at(show.0, show.1, MouseButton::Left, 2);
+        }
+        _ => screen.click("approval-link-0"),
+      }
+      screen.settle();
+      let case = format!("{opens} at {width}, {pinned}");
+      assert_eq!(screen.focus().as_deref(), Some("enlarge-proposed"), "{case}");
+      screen.key("Esc");
+      screen.settle();
+      assert!(!screen.is_there("close-proposed"), "{case}");
+      assert_eq!(side.is_open(&CHANGES), pinned, "{case}");
+      assert_eq!(screen.focus().as_deref(), Some("approval-link-0"), "{case}");
+    }
+  }
 }
 
 #[test]

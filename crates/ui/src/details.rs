@@ -6,6 +6,7 @@ mod work;
 use std::sync::Arc;
 
 use lurq::components::Column;
+use lurq::core::ElementRef;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::node::padding::Padding;
@@ -38,8 +39,9 @@ pub enum Press {
   Cancel(Arc<str>),
 }
 
-/// Made once, in `create`, and the same for all cards: a new one in each `render` would render each card each time.
-pub type OnPress = Arc<dyn Fn(Press) + Send + Sync>;
+/// Made once, in `create`, and the same for all cards: a new one in each `render` would render each card each time. With it
+/// comes what was pressed, for the cards can go meanwhile and give the focus back later.
+pub type OnPress = Arc<dyn Fn(Press, &ElementRef) + Send + Sync>;
 
 /// It fills the room that it is given, which has to have a height, but gets no wider than it is drawn. It scrolls if the
 /// cards need more.

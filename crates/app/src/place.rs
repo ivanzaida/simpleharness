@@ -252,6 +252,12 @@ pub struct OpenPane {
   pub pinned: bool,
 }
 
+#[derive(Clone)]
+pub struct Led {
+  pub into: Pane,
+  pub back_to: ElementRef,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Proposal {
   pub question: u64,
@@ -294,6 +300,8 @@ struct SideInner {
   proposed: Truth<Proposed, Option<Proposal>>,
   room: Signal<Room>,
   lines: ElementRef,
+  led: Signal<Option<Led>>,
+  way_in: ElementRef,
 }
 
 #[derive(Default)]
@@ -327,12 +335,18 @@ impl Default for Side {
       Signal::new(Arc::default()),
       Signal::new(false),
     );
+    let led = Signal::new(None::<Led>);
     let show = {
-      let (panes, pinned, large) = (panes.clone(), pinned.clone(), large.clone());
+      let (panes, pinned, large, led) = (panes.clone(), pinned.clone(), large.clone(), led.clone());
       move |on_screen: OnScreen| {
+        let is_gone = |led: &Led| !on_screen.panes.iter().any(|open| open.pane.is_like(&led.into));
+        let has_gone = led.with_untracked(|led| led.as_ref().is_some_and(is_gone));
         set(&panes, on_screen.panes.into());
         set(&pinned, on_screen.pinned.into());
         set(&large, on_screen.is_large);
+        if has_gone {
+          led.set(None);
+        }
       }
     };
     let shown = Signal::new(None);
@@ -352,6 +366,8 @@ impl Default for Side {
       proposed: Truth::new(Proposed::default(), |proposed| proposed.shown, show_proposed),
       room: Signal::new(Room::default()),
       lines: ElementRef::new(),
+      led,
+      way_in: ElementRef::new(),
     }))
   }
 }
@@ -404,6 +420,23 @@ impl Side {
     self.0.asks.update(|asks| *asks += 1);
   }
 
+  /// `from` may go while the pane is open, and come again.
+  pub fn lead_into(&self, pane: Pane, from: &ElementRef) {
+    self.open(pane.clone());
+    self.0.led.set(Some(Led {
+      into: pane,
+      back_to: from.clone(),
+    }));
+  }
+
+  pub fn led(&self) -> &Signal<Option<Led>> {
+    &self.0.led
+  }
+
+  pub fn way_in(&self) -> &ElementRef {
+    &self.0.way_in
+  }
+
   /// Another number after every `open`, also after one of what is open already, of which `panes` says nothing.
   pub fn asks(&self) -> &Signal<u64> {
     &self.0.asks
@@ -444,6 +477,9 @@ impl Side {
         stand.turn(from, to, project);
       }
     });
+    if from != to && self.0.led.with_untracked(Option::is_some) {
+      self.0.led.set(None);
+    }
   }
 
   pub(crate) fn asked(&self, is_open: impl Fn(u64) -> bool) {
