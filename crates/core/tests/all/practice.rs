@@ -396,15 +396,15 @@ async fn practice_begins_with_the_accounts_and_servers_of_the_drawings() {
     states.iter().flatten().all(|state| *state != ServerState::Connecting)
   };
   screen.until(known).await;
-  let Some(ServerState::Ready { tools, left_out: None }) = state(&screen, "GitHub") else {
+  let Some(ServerState::Ready { tools, left_out }) = state(&screen, "GitHub") else {
     panic!("{:?}", screen.servers)
   };
-  assert_eq!(tools.len(), 18);
+  assert_eq!((tools.len(), left_out), (18, Vec::new()));
   let Some(ServerState::Failed { why, output, .. }) = state(&screen, "Postgres") else {
     panic!("{:?}", screen.servers)
   };
   assert!(
-    why.contains("exit code 1") && output.contains("connection refused"),
+    why.sentence.contains("exit code 1") && output.contains("connection refused"),
     "{why} {output}"
   );
   assert_eq!(state(&screen, "Figma"), Some(ServerState::NeedsSignIn));
@@ -894,7 +894,7 @@ async fn practice_fails_and_goes_on() {
   chatting.say("broken").await;
   let failure = chatting.failure().await;
   assert_eq!(failure.kind, FailureKind::Other);
-  assert!(failure.sentence.contains("Claude Code gave up"), "{failure:?}");
+  assert!(failure.told.sentence.contains("Claude Code gave up"), "{failure:?}");
   assert_eq!(chatting.tools(), ["list_files"]);
   chatting.try_again().await;
   assert_eq!(chatting.end().await, Ended::Done);
@@ -1067,7 +1067,10 @@ async fn practice_never_removes_chats_for_a_file_it_cannot_read() {
     let Err(RunnerError::NotStarted { why, .. }) = opened else {
       panic!("it works with {broken:?}")
     };
-    assert!(why.contains("port cannot be read: there is no port in it."), "{why}");
+    assert!(
+      why.sentence.contains("port cannot be read: there is no port in it."),
+      "{why}"
+    );
   }
   fs::write(&file, port).unwrap();
   practice.start().await;
@@ -1280,7 +1283,7 @@ async fn practice_leaves_the_chats_of_real_agents_alone() {
   let Err(RunnerError::NotStarted { why, .. }) = opened else {
     panic!("it works with them")
   };
-  assert!(why.contains("belongs to a runner with real agents"), "{why}");
+  assert!(why.sentence.contains("belongs to a runner with real agents"), "{why}");
   assert_eq!(fs::read_to_string(database).unwrap(), "the chats of somebody");
   let names: Vec<_> = fs::read_dir(folder.path())
     .unwrap()

@@ -9,6 +9,8 @@ use tokio_util::task::AbortOnDropHandle;
 
 use crate::load::{Load, MOST, weight};
 use crate::runner::{Runner, RunnerError, Talk, Way};
+use crate::told;
+use crate::told::Told;
 use crate::wire::{self, Fate, FromRunner, FromWindow, Hello, WireError, Wish};
 
 /// A runner that has just started may first have to bring its database up to date.
@@ -39,8 +41,8 @@ struct Line<T: Talk> {
 }
 
 enum Waiting<R> {
-  Open(HashMap<u64, oneshot::Sender<Result<R, String>>>),
-  Lost { why: String },
+  Open(HashMap<u64, oneshot::Sender<Result<R, Told>>>),
+  Lost { why: Told },
 }
 
 impl<T: Talk> Link<T> {
@@ -63,17 +65,17 @@ impl<T: Talk> Link<T> {
         // The next one is of our version, unless the wrong program is installed beside us.
         Ok(Ok(Greeting::Ends { version })) => RunnerError::NotStarted {
           name: name(),
-          why: format!("its program has version {version} and this window {}", T::VERSION),
+          why: told!("runner.wrong_program", version, window = T::VERSION),
         },
         // It was ending when we came. The next one is started for us.
         Ok(Err(error)) => RunnerError::Lost {
           name: name(),
-          why: error.to_string(),
+          why: error.told(),
         },
         Err(_) => {
           return Err(RunnerError::Lost {
             name: name(),
-            why: format!("it has not answered for {} seconds", PATIENCE.as_secs()),
+            why: told!("runner.silent", count = PATIENCE.as_secs()),
           });
         }
       };
@@ -108,7 +110,7 @@ impl<T: Talk> Link<T> {
     let id = next.fetch_add(1, Ordering::Relaxed);
     let packed = wire::pack(&FromWindow::Ask { id, ask }).map_err(|error| RunnerError::NotSent {
       name: line.name.clone(),
-      why: error.to_string(),
+      why: error.told(),
     })?;
     // The place comes first. Whoever gives up while waiting for one then leaves nothing behind.
     let place = asks.reserve().await.map_err(|_| line.lost())?;
@@ -156,7 +158,7 @@ impl<T: Talk> Line<T> {
     self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
   }
 
-  fn expect(&self, id: u64) -> Result<oneshot::Receiver<Result<T::Reply, String>>, RunnerError> {
+  fn expect(&self, id: u64) -> Result<oneshot::Receiver<Result<T::Reply, Told>>, RunnerError> {
     let (sender, receiver) = oneshot::channel();
     if let Waiting::Open(waiting) = &mut *self.waiting() {
       waiting.insert(id, sender);
@@ -165,7 +167,7 @@ impl<T: Talk> Line<T> {
     Err(self.lost())
   }
 
-  fn answer(&self, id: u64, reply: Result<T::Reply, String>) {
+  fn answer(&self, id: u64, reply: Result<T::Reply, Told>) {
     let asked = match &mut *self.waiting() {
       Waiting::Open(waiting) => waiting.remove(&id),
       Waiting::Lost { .. } => None,
@@ -176,7 +178,7 @@ impl<T: Talk> Line<T> {
   }
 
   /// Drops the senders, which tells everybody who waits. Only the first reason counts.
-  fn lose(&self, why: String) {
+  fn lose(&self, why: Told) {
     let mut waiting = self.waiting();
     if let Waiting::Open(_) = *waiting {
       *waiting = Waiting::Lost { why };
@@ -186,7 +188,7 @@ impl<T: Talk> Line<T> {
   fn lost(&self) -> RunnerError {
     let why = match &*self.waiting() {
       Waiting::Lost { why } => why.clone(),
-      Waiting::Open(_) => "it was closed".into(),
+      Waiting::Open(_) => told!("runner.closed"),
     };
     RunnerError::Lost {
       name: self.name.clone(),
@@ -200,7 +202,7 @@ struct LoseAtEnd<T: Talk>(Arc<Line<T>>);
 
 impl<T: Talk> Drop for LoseAtEnd<T> {
   fn drop(&mut self) {
-    self.0.lose("of a fault in simpleharness".into());
+    self.0.lose(told!("runner.fault"));
   }
 }
 
@@ -253,12 +255,12 @@ async fn carry<T: Talk>(
     why = hear => why,
     why = say => why,
   };
-  line.0.lose(why.to_string());
+  line.0.lose(why.told());
 }
 
 enum Greeting {
   Same,
-  CannotStart { why: String },
+  CannotStart { why: Told },
   Newer { version: String },
   Works { version: String },
   Ends { version: String },
@@ -266,9 +268,14 @@ enum Greeting {
 
 async fn greet(way: &mut Way, ours: &str) -> Result<Greeting, WireError> {
   wire::send(&mut way.outgoing, &wire::pack(&Hello::new(ours))?).await?;
-  let (Hello { version, cannot_start }, _) = wire::receive(&mut way.incoming).await?;
-  if let Some(why) = cannot_start {
-    return Ok(Greeting::CannotStart { why });
+  let (hello, _) = wire::receive::<Hello>(&mut way.incoming).await?;
+  let version = hello.version;
+  if let Some(why) = hello.cannot_start {
+    let told = hello.told.filter(|_| version == ours);
+    let told = told.and_then(|told| serde_json::from_value(told).ok());
+    return Ok(Greeting::CannotStart {
+      why: told.unwrap_or_else(|| Told::said(why)),
+    });
   }
   if version == ours {
     return Ok(Greeting::Same);
