@@ -9,7 +9,7 @@ use lurq::layout::layout_kind::ScrollState;
 use lurq::layout::scrollbar::ScrollBarStyle;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
-use lurq::ui::{Button, ButtonPart, ButtonSize, Length, ScrollArea, ScrollAreaPart, current_theme};
+use lurq::ui::{Button, ButtonPart, ButtonSize, Length, ScrollArea, ScrollAreaPart};
 
 use crate::controls::{icon_button, scroll};
 use crate::menu::Handle;
@@ -158,7 +158,7 @@ impl Component for Drawn {
       .child(search)
       .with_children(heading)
       .with_children(refused)
-      .child(scrolls(below))
+      .child(scrolls(ctx, below))
       .child(settings)
   }
 }
@@ -217,11 +217,11 @@ pub(crate) fn way_back(link: Entry) -> Column {
   Column::new().width(ALL).foreground(Shade::Soft).child(link)
 }
 
-pub(crate) fn scrolls(area: ScrollArea) -> Column {
+pub(crate) fn scrolls(ctx: &Ctx, area: ScrollArea) -> Column {
   // Further in it would touch the last letters of the rows, which end at the edge.
   let bar = ScrollBarStyle {
     edge_inset: Some(0.0),
-    ..current_theme().scrollbar().clone()
+    ..ctx.theme().scrollbar().clone()
   };
   Column::new().width(ALL).flex(1.0).min_height(0.0).child(
     area
