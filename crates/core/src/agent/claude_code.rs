@@ -122,7 +122,7 @@ impl ClaudeCode {
         ..Transcript::default()
       },
     });
-    let Work { running, transcript } = &mut *work;
+    let Work { running, transcript } = work.get();
     loop {
       let line = tokio::select! {
         biased;
