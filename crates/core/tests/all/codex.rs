@@ -1161,12 +1161,15 @@ fn without_cache(requests: u64) -> Step {
   })
 }
 
-/// From 0.178.0 on a script is a step as well, but not in a conversation that goes on.
-fn first_step_in_a_script() -> u32 {
+fn is_from_178_on() -> bool {
   let said = Command::new(find("codex").unwrap()).arg("--version").output().unwrap();
   let said = String::from_utf8(said.stdout).unwrap();
-  let minor = said.trim().split('.').nth(1).unwrap().parse::<u32>().unwrap();
-  if minor < 178 { 0 } else { 1 }
+  said.trim().split('.').nth(1).unwrap().parse::<u32>().unwrap() >= 178
+}
+
+/// A newer Codex counts a script as a step as well, but not in a conversation that goes on.
+fn first_step_in_a_script() -> u32 {
+  is_from_178_on().into()
 }
 
 async fn reads_and_edits(script: impl IntoIterator<Item = Say>, first_step: u32, path: Option<&Path>) -> String {
