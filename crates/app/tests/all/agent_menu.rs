@@ -35,8 +35,8 @@ const ALL: Dimension = Dimension::Pct(100.0);
 const BEGUN: (u32, u32) = (792, 900);
 const SMALLEST: (u32, u32) = (352, 480);
 
-const OPUS: &str = "claude-opus-5-6";
-const GATEWAY: &str = "gateway-main";
+pub const OPUS: &str = "claude-opus-5-6";
+pub const GATEWAY: &str = "gateway-main";
 
 fn page(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
   let text = Signal::new(String::new());
@@ -142,7 +142,7 @@ fn checked(screen: &mut Screen<'_>, begin: &str) -> Vec<String> {
   ids.into_iter().filter(|id| is_checked(screen, id)).collect()
 }
 
-fn with(account: &str, model: &str, effort: Option<&str>) -> With {
+pub fn with(account: &str, model: &str, effort: Option<&str>) -> With {
   With {
     account: account.to_owned(),
     model: Some(model.to_owned()),
@@ -158,7 +158,7 @@ fn uses(screen: &Screen<'_>, used: &[With]) {
   screen.desk.known.remembered().used.set(used.into());
 }
 
-fn used_last() -> [With; 5] {
+pub fn used_last() -> [With; 5] {
   [
     with(CLAUDE, OPUS, Some("high")),
     with("claude-gone", OPUS, Some("high")),
@@ -194,7 +194,7 @@ fn model(id: &str, name: &str, efforts: &[&str]) -> Model {
   }
 }
 
-fn limit(account: &str, model: Option<&str>, until: Option<&str>) -> Limit {
+pub fn limit(account: &str, model: Option<&str>, until: Option<&str>) -> Limit {
   Limit {
     account: account.to_owned(),
     model: model.map(str::to_owned),
@@ -210,7 +210,7 @@ fn refusal(kind: FailureKind, sentence: &str) -> Refusal {
   }
 }
 
-fn gateway(world: &mut World) {
+pub fn gateway(world: &mut World) {
   let api = AgentKind::Api {
     name: "Northwind gateway".to_owned(),
     address: "https://models.northwind.example/v1".parse().unwrap(),
@@ -242,7 +242,6 @@ fn agent_menu_begins_with_what_was_used_last_and_the_agents() {
   assert_eq!(says(&screen, "agent"), "Claude Code Opus 5.6 High");
   uses(&screen, &used_last());
   press(&mut screen, "agent");
-  screen.picture("agent-menu");
   assert_eq!(
     lines(&mut screen, "used-"),
     ["Opus 5.6 High Work", "GPT-6.3-Astra Medium Work", "deepseek-flash Main"]
@@ -293,7 +292,6 @@ fn agent_menu_leads_to_the_models_of_an_agent_in_the_same_space() {
   };
   let place = below(&mut screen);
   press(&mut screen, "agent-Claude Code");
-  screen.picture("agent-models");
   assert_eq!(below(&mut screen), place);
   assert_eq!(says(&screen, "account-of-agent"), "Work");
   let first = ["Opus 5.6 default", "Opus 5.5", "Fable 5.2", "Sonnet 5.6", "Haiku 5.5"];
@@ -361,7 +359,6 @@ fn agent_menu_takes_an_effort_and_what_the_agent_takes_by_itself() {
   let mut screen = opened(&stage);
   press(&mut screen, "agent-Claude Code");
   press(&mut screen, "effort");
-  screen.picture("agent-menu-effort");
   let efforts = ["default", "low", "medium", "high", "xhigh", "max"].map(|effort| format!("effort-{effort}"));
   assert_eq!(ids(&mut screen, "effort-"), efforts);
   assert_eq!(
@@ -440,7 +437,6 @@ fn agent_menu_shows_another_account_without_choosing_it() {
   press(&mut screen, "agent-Codex");
   assert_eq!(says(&screen, "account-of-agent"), "Work");
   press(&mut screen, "account-of-agent");
-  screen.picture("agent-menu-account");
   assert_eq!(
     lines(&mut screen, "show-account-"),
     ["Work", "Northwind client Signed out"]
@@ -485,7 +481,6 @@ fn agent_menu_finds_every_model_of_every_account() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage);
   write(&mut screen, "sonnet");
-  screen.picture("model-search");
   let own = [
     format!("found-{CLAUDE}-claude-sonnet-5-6"),
     format!("found-{CLAUDE}-claude-sonnet-5-5"),
@@ -702,7 +697,6 @@ fn agent_menu_looks_like_that_of_an_api_without_a_list() {
   press(&mut screen, "agent");
   press(&mut screen, "agent-Northwind gateway");
   write(&mut screen, "mistral-large-3");
-  screen.picture("agent-menu-typed-model");
   assert_eq!(
     models(&mut screen),
     [
@@ -882,7 +876,6 @@ fn agent_menu_signs_in_where_one_has_pressed() {
   press(&mut screen, "agent-Codex");
   press(&mut screen, "account-of-agent");
   press(&mut screen, &format!("show-account-{NORTHWIND}"));
-  screen.picture("agent-menu-signed-out");
   assert_eq!(screen.bounds("agent-menu").height, 121.0);
   assert!(screen.shows("This account is signed out."));
   press(&mut screen, "sign-in");
@@ -911,7 +904,6 @@ fn agent_menu_looks_like_that_of_a_key_that_is_refused() {
   press(&mut screen, "agent-DeepSeek");
   press(&mut screen, "account-of-agent");
   press(&mut screen, &format!("show-account-{TEAM}"));
-  screen.picture("agent-menu-key-refused");
   assert!(screen.shows("DeepSeek doesn’t accept the key of this account."));
   assert_eq!(screen.bounds("agent-menu").height, 141.0);
 }
@@ -995,7 +987,6 @@ fn agent_menu_says_when_an_account_at_its_limit_is_back() {
   press(&mut screen, "agent-Claude Code");
   press(&mut screen, "account-of-agent");
   press(&mut screen, &format!("show-account-{PERSONAL}"));
-  screen.picture("agent-menu-at-the-limit");
   assert!(screen.shows("Reached its limit, back at 16:00"));
   assert_eq!(models(&mut screen)[0], "Opus 5.6 default", "the time stands only once");
   stage.change(|world| world.limits = vec![limit(PERSONAL, None, None)]);
@@ -1014,7 +1005,6 @@ fn agent_menu_says_when_a_model_at_its_limit_is_back() {
   stage.change(|world| world.limits = vec![limit(CLAUDE, Some("Opus"), Some("2026-03-16 09:00"))]);
   let mut screen = opened(&stage);
   press(&mut screen, "agent-Claude Code");
-  screen.picture("agent-menu-model-at-the-limit");
   let shown = models(&mut screen);
   let expected = [
     "Opus 5.6 back on Monday at 09:00",
@@ -1072,7 +1062,6 @@ fn agent_menu_has_all_accounts_of_the_agent_under_the_message_box() {
   let mut screen = begun(&stage);
   goes_on(&mut screen, with(PERSONAL, OPUS, Some("high")));
   press(&mut screen, "under-box-account");
-  screen.picture("account-menu");
   assert_eq!(accounts(&mut screen), ["Personal back at 16:00", "Work"]);
   assert_eq!(checked(&mut screen, "account-"), [format!("account-{PERSONAL}")]);
   assert_eq!(screen.bounds("account-menu").width, 240.0);

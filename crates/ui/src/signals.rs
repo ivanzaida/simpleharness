@@ -1,13 +1,33 @@
 use std::mem;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use lurq::core::{Effect, Signal};
+use lurq::core::{Effect, ElementRef, RectObserver, Signal};
 use tokio::sync::Notify;
 
 /// lurq tells the readers of a signal of every write, also of one that changes nothing.
 pub fn set<T: PartialEq + Send + Sync + 'static>(signal: &Signal<T>, value: T) {
   if signal.with_untracked(|before| *before != value) {
     signal.set(value);
+  }
+}
+
+/// Elements that are watched together hold each other in what they are told by, and would never go if they kept that themselves.
+#[derive(Default)]
+pub struct Watching(Mutex<Vec<RectObserver>>);
+
+impl Watching {
+  /// In the place of those before.
+  pub fn on<'e>(
+    &self,
+    elements: impl IntoIterator<Item = &'e ElementRef>,
+    measures: impl Fn() + Send + Sync + 'static,
+  ) {
+    let measures = Arc::new(measures);
+    let watching = elements.into_iter().map(|element| {
+      let measures = measures.clone();
+      element.add_rect_observer_before_paint(move |_| measures())
+    });
+    *self.0.lock().unwrap_or_else(PoisonError::into_inner) = watching.collect();
   }
 }
 

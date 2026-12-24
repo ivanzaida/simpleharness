@@ -33,11 +33,18 @@ fn draw(ctx: &mut Ctx) -> Element {
         begins(&words, "northwind-harbour-office-timetable-import-2026"),
       ),
     component("chat::your_message")
-      .within(COLUMN, "Short", your_message("Run the tests and review the change."))
+      .within(
+        COLUMN,
+        "Short",
+        your_message(ctx, "Run the tests and review the change."),
+      )
       .within(
         COLUMN,
         "Long",
-        your_message("The timetable import loses the last row of some CSV files. Find out why, fix it and add tests."),
+        your_message(
+          ctx,
+          "The timetable import loses the last row of some CSV files. Find out why, fix it and add tests.",
+        ),
       ),
     component("chat::byline")
       .state("With its model", byline("Codex", "GPT-6.3-Astra"))
