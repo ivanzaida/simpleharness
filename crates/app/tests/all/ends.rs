@@ -1050,7 +1050,7 @@ fn ends_try_again_is_busy_until_the_next_turn_begins() {
 
 fn refused(chat: &OpenChat) -> Option<String> {
   let refused = chat.refused.get_untracked();
-  refused.map(|refusal| refusal.told.sentence)
+  refused.map(|refused| refused.refusal.told.sentence)
 }
 
 #[test]

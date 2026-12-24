@@ -69,7 +69,7 @@ fn choose(desk: &Desk, changes: &Errand, chat: &OpenChat, mode: Mode) {
   let ask = Ask::Mode { chat: number, mode };
   let asks = async move {
     if let Err(refusal) = known.ask(ask).await {
-      refused.set(Some(refusal));
+      refused.set(Some(refusal.into()));
     }
     Ok(())
   };

@@ -163,7 +163,7 @@ fn turn(desk: &Desk, turned: &Turned, chat: &OpenChat, server: &str, on: bool) {
           () = clock.after(UNTIL_TOLD) => {}
         }
       }
-      Err(refusal) => refused.set(Some(refusal)),
+      Err(refusal) => refused.set(Some(refusal.into())),
     }
     turned.update(|turned| {
       turned.remove(&server);

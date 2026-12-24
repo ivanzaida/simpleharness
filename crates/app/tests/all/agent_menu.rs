@@ -1198,7 +1198,7 @@ fn agent_menu_says_where_the_runner_refuses_it() {
   press(&mut screen, "agent-Claude Code");
   press(&mut screen, "model-claude-opus-5-5");
   let refused = screen.desk.known.shown().get_untracked().refused.get_untracked();
-  assert_eq!(refused.unwrap().told.sentence, why);
+  assert_eq!(refused.unwrap().refusal.told.sentence, why);
   assert_eq!(
     goes_with(&screen).unwrap().model.as_deref(),
     Some("claude-opus-5-5"),

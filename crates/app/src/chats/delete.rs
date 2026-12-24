@@ -85,7 +85,7 @@ impl Component for DeleteChat {
       .id("delete")
       .loading(is_deleting)
       .disabled(is_away)
-      .on_click(self.deletes(chat, shown, opened.clone(), words.clone()));
+      .on_click(self.deletes(chat, shown, opened.clone()));
     let cancel = {
       let (dialogs, opened) = (self.desk.dialogs.clone(), opened.clone());
       move || dialogs.close(&opened)
@@ -118,12 +118,11 @@ impl DeleteChat {
     chat: ChatId,
     shown: Option<Arc<Shown>>,
     opened: Opened,
-    words: Words,
   ) -> impl Fn(MouseEvent) + Send + Sync + 'static {
     let (desk, errand, before) = (self.desk.clone(), self.errand.clone(), self.before.clone());
     move |_| {
       before.set(shown.clone());
-      let elsewhere = Elsewhere::of(&desk, &words, chat);
+      let elsewhere = Elsewhere::of(&desk, chat);
       let (places, dialogs, asks) = (desk.places.clone(), desk.dialogs.clone(), opened.clone());
       let is_seen = {
         let (all, opened) = (desk.dialogs.all().clone(), opened.clone());
