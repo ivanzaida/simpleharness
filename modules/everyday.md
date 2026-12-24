@@ -339,6 +339,6 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
   - The effort `persistent` of GPT-6.3-Astra, "Keep working on long-running tasks": find out with the model that our tests play what Codex sends and does with it. If it only thinks or works longer within a
     turn, it is offered as "Persistent". If it goes on after the end of a turn, wakes itself or works with sub-agents, it is left out like `ultra`.
   - The recordings of both lists in the tests are made anew from the installed versions, without an account.
-- **Not here.** Older versions of Claude Code's models, unless the user says so.
+- **Not here.** Typing the name of a model that Claude Code or Codex does not list, such as an older one. The user on 24 December 2026: "No, lists are enough".
 
 ## Left out
