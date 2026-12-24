@@ -15,7 +15,7 @@ use simpleharness_link::visible::written_out;
 
 use crate::clock::Clock;
 use crate::controls::{focus, tip};
-use crate::explained::{self, Explained, MOST_IN_TIP};
+use crate::explained::{self, Explained};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::pane::joined;
@@ -231,7 +231,7 @@ impl Line {
     let id = format!("{}-result", self.id);
     let text = cut(note(&said, shade));
     (!said.is_empty()).then(|| {
-      whole(ctx, &id, &said, false, text, |text, scrolls| {
+      whole_under_the_pointer(ctx, &id, &said, false, text, |text, scrolls| {
         held(&id, &said, text, scrolls)
       })
     })
@@ -370,12 +370,12 @@ fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word) -> Element {
     return explained.mount(ctx, &id, false, shown);
   }
   let (Word::Link(name), Some(on_link)) = (word, line.on_link.clone()) else {
-    return whole(ctx, &id, says, of == Type::Code, text, |text, scrolls| {
+    return whole_under_the_pointer(ctx, &id, says, of == Type::Code, text, |text, scrolls| {
       held(&id, &shown, text, scrolls)
     });
   };
   let does = Keys::of(ctx).presses().once(&id, move || on_link(at));
-  whole(ctx, &id, says, false, text.color(Shade::Link), |text, _| {
+  whole_under_the_pointer(ctx, &id, says, false, text.color(Shade::Link), |text, _| {
     let (least, order) = gives_way(&shown);
     let link = components::Button::empty()
       .flex_shrink(1.0)
@@ -417,8 +417,7 @@ fn held(id: &str, says: &str, text: Text, is_stop: bool) -> Element {
   held.into()
 }
 
-/// While the pointer rests on what is cut, it is there whole.
-fn whole(
+fn whole_under_the_pointer(
   ctx: &mut Ctx,
   id: &str,
   says: &str,
@@ -426,16 +425,17 @@ fn whole(
   text: Text,
   holds: impl FnOnce(Text, bool) -> Element,
 ) -> Element {
-  let (label, scrolls) = (ctx.element_ref(), says.chars().count() > MOST_IN_TIP);
+  let (label, scrolls) = (ctx.element_ref(), explained::scrolls(says));
   let shown = holds(text.ref_element(label.clone()), scrolls);
   if !scrolls {
-    return tip(says)
-      .mono(is_code)
-      .max_width(explained::WIDEST)
-      .when_cut(&label)
-      .mount(ctx, shown);
+    let tip = tip(says).mono(is_code).max_width(explained::WIDEST);
+    return match says.contains('\n') {
+      true => tip,
+      false => tip.when_cut(&label),
+    }
+    .mount(ctx, shown);
   }
-  explained::card(None, says, explained::all(id, says, is_code)).mount(ctx, shown)
+  explained::card(None, says, explained::all(id, says, says, is_code)).mount(ctx, shown)
 }
 
 fn works() -> Element {
