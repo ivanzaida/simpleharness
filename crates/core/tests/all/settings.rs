@@ -1458,7 +1458,7 @@ async fn settings_end_a_sign_in_with_the_last_server_it_is_for() {
   let world = World::new().await;
   let desk = Desk::new().await;
   desk.change(Change::AddServer(at("Tickets", &world.server()))).await;
-  let sign_in = SignIn::new(world.server().parse().unwrap(), None, desk.keys.clone());
+  let sign_in = SignIn::new("web", world.server().parse().unwrap(), None, desk.keys.clone());
   signed_in(&sign_in).await;
   desk.change(Change::AddServer(at("Twin", &world.server()))).await;
   let renamed = Change::ChangeServer {
@@ -1494,7 +1494,7 @@ async fn settings_let_a_server_go_that_does_not_answer_a_sign_out() {
   world.set("revocation_endpoint", json!(format!("{silent}/revoke")));
   let desk = Desk::new().await;
   desk.change(Change::AddServer(at("Tickets", &world.server()))).await;
-  let sign_in = SignIn::new(world.server().parse().unwrap(), None, desk.keys.clone());
+  let sign_in = SignIn::new("web", world.server().parse().unwrap(), None, desk.keys.clone());
   signed_in(&sign_in).await;
   assert_eq!(desk.keys.values().len(), 1);
 

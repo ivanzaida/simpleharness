@@ -18,6 +18,7 @@ use simpleharness_ui::controls::{CODE, field, main, quiet, segments, working};
 use simpleharness_ui::dialog::{buttons, dialog, refused, says};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::name_value::{self, NameAndValue, Pair, Press, Secret, Value, line, more};
+use simpleharness_ui::servers::what_it_said;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
 
@@ -256,6 +257,12 @@ impl ServerForm {
       Some(&note),
       |command| command.state(CODE, true).id("server-command"),
     );
+    let printed = self.trying.printed.get();
+    let command = Column::new()
+      .key("command")
+      .spacing(Space::Md)
+      .child(command)
+      .with_children(printed.map(|printed| what_it_said(words, "server-printed", printed)));
     let (label, note) = (words.t("server_form.folder"), words.t("server_form.folder_note"));
     let hint = words.t("server_form.folder_hint");
     let folder = shown.line(
@@ -266,7 +273,7 @@ impl ServerForm {
       Some(&note),
       |folder| folder.placeholder(&hint).id("server-folder"),
     );
-    vec![command, folder, self.pairs(shown)]
+    vec![command.into(), folder, self.pairs(shown)]
   }
 
   fn pairs(&self, shown: &Shown) -> Element {
