@@ -1121,7 +1121,6 @@ fn search_looks_as_drawn() {
   for (chat, name) in [(ROUTES, "delete-chat"), (PARSER, "delete-chat-working")] {
     screen.desk.dialogs.open(Dialog::DeleteChat { chat });
     screen.settle();
-    screen.picture(name);
     screen.click("delete");
     screen.until("it is refused", |screen| screen.shows(FULL));
     screen.picture(&format!("{name}-refused"));

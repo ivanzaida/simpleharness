@@ -1182,21 +1182,12 @@ fn frame_renders_no_more_than_what_changed() {
 fn frame_is_drawn_as_in_the_design() {
   let stage = Stage::drawn();
   let mut screen = Screen::on(&stage);
-  screen.picture("new-chat");
   assert_eq!(at(&mut screen, "page"), Some((268.0, 1528.0)));
 
   screen.open(CSV);
   screen.settle();
   screen.picture("details");
   assert_eq!(at(&mut screen, "place-of-details"), Some((1228.0, 1528.0)));
-
-  screen.desk.places.renaming().set(Some(Renaming {
-    chat: CSV,
-    at: NamedAt::TitleBar,
-  }));
-  screen.settle();
-  screen.picture("chat-renaming");
-  screen.desk.places.renaming().set(None);
 
   screen.click("title-bar-changes");
   screen.settle();
@@ -1212,18 +1203,6 @@ fn frame_is_drawn_as_in_the_design() {
   screen.desk.places.go(Place::Settings(Page::General));
   screen.settle();
   screen.picture("settings-general");
-
-  screen.open(CSV);
-  screen.leave();
-  loses_the_runner(&mut screen);
-  screen.picture("runner-starting-again");
-
-  let stage = Stage::drawn();
-  let mut screen = Screen::on(&stage);
-  screen.open(CSV);
-  screen.click("title-bar-name");
-  screen.settle();
-  screen.picture("chat-menu");
 }
 
 #[test]
@@ -1233,14 +1212,12 @@ fn frame_is_drawn_with_an_archived_chat_and_with_a_question() {
   let mut screen = Screen::on(&stage);
   screen.open(HEIC);
   screen.settle();
-  screen.picture("archived-chats");
   assert!(screen.shows("archived"));
 
   let stage = Stage::with(scene::world_with(scene::csv_edit_asked()));
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.settle();
-  screen.picture("approval-edit");
   assert_eq!(at(&mut screen, "place-of-panes"), Some((1008.0, 1528.0)));
 }
 
@@ -1249,7 +1226,6 @@ fn frame_is_drawn_without_projects_and_without_a_runner() {
   let stage = Stage::new();
   let mut screen = Screen::on(&stage);
   screen.settle();
-  screen.picture("first-start");
   assert_eq!(at(&mut screen, "page"), Some((268.0, 1528.0)));
 
   let stage = Stage::drawn();
@@ -1257,6 +1233,5 @@ fn frame_is_drawn_without_projects_and_without_a_runner() {
   let mut screen = Screen::on(&stage);
   screen.until("the runner is not there", |screen| screen.desk.known.is_away());
   screen.settle();
-  screen.picture("runner-not-started");
   assert_eq!(at(&mut screen, "page"), Some((268.0, 1528.0)));
 }

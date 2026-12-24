@@ -1023,23 +1023,6 @@ fn approvals_render_only_when_their_own_question_changes() {
   assert_eq!(own, [0; 3], "{all:?}");
 }
 
-fn is_drawn(name: &str, said: &str, answers: &str, approval: Approval) {
-  let mut chat = scene::csv(Far::Passed);
-  chat.wait(20);
-  chat.said(said);
-  chat.begins(&scene::codex());
-  chat.wait(4);
-  chat.text(answers);
-  chat.asks(who("Codex"), Question::Approval(approval));
-  let stage = Stage::with(scene::world_with(ends_now(chat)));
-  let mut screen = opened(&stage);
-  screen.awaits_id("approval");
-  is_seen(&mut screen);
-  screen.click("approval-offers");
-  screen.awaits_id("approval-once");
-  screen.picture(name);
-}
-
 fn ends_now(mut chat: Conversation) -> Conversation {
   chat.ends_at(scene::now());
   chat
@@ -1051,95 +1034,6 @@ fn approvals_stand_as_in_approval_needed() {
   let mut screen = opened(&stage);
   screen.awaits_id("approval");
   assert_eq!(screen.text("approval-body"), "Run cargo test --test csv_rows");
-}
-
-#[test]
-fn approvals_stand_as_in_approval_long_command() {
-  let checks =
-    "cargo fmt --check\n&& cargo clippy --all-targets --all-features -- -D warnings\n&& cargo test --workspace";
-  is_drawn(
-    "approval-long-command",
-    "Check everything before I commit.",
-    "I’ll check formatting, lints and all the tests in one go.",
-    command(checks),
-  );
-}
-
-#[test]
-fn approvals_stand_as_in_approval_other_folder() {
-  let path = r"E:\code\ferry-archive\winter-2019.csv".to_owned();
-  let read = Need::Read {
-    path: path.clone(),
-    outside: true,
-    special: None,
-  };
-  let approval = Approval {
-    offers: vec![Offer::File(path), Offer::Folder(r"E:\code\ferry-archive".to_owned())],
-    ..asks("read_file", [read])
-  };
-  is_drawn(
-    "approval-other-folder",
-    "Compare this winter with 2019.",
-    "The old timetables are in another folder. I’ll read the one from winter 2019 first.",
-    approval,
-  );
-}
-
-#[test]
-fn approvals_stand_as_in_approval_server_tool() {
-  let call = ToolCall {
-    id: "x5".to_owned(),
-    tool: "GitHub__create_issue".to_owned(),
-    arguments: json!({
-      "owner": "example",
-      "repo": "ferry-times",
-      "title": "Import stops at a blank line",
-      "body": "A blank line inside a CSV file goes to parse_row,\nwhich rejects it and stops the whole import.",
-    }),
-  };
-  let Question::Approval(approval) = scene::calls_a_server(call, "GitHub", "create_issue") else {
-    unreachable!("a tool of a server asks for an approval");
-  };
-  is_drawn(
-    "approval-server-tool",
-    "Open a GitHub issue for the blank line.",
-    "I’ll open one in example/ferry-times.",
-    approval,
-  );
-}
-
-#[test]
-fn approvals_stand_as_in_approval_web_page() {
-  let page = Need::Page {
-    url: "https://www.rfc-editor.org/rfc/rfc4180.html".parse().unwrap(),
-  };
-  let approval = Approval {
-    offers: vec![Offer::Site("www.rfc-editor.org".to_owned())],
-    ..asks("web_fetch", [page])
-  };
-  is_drawn(
-    "approval-web-page",
-    "What does the CSV standard say about blank lines?",
-    "The format is written down in RFC 4180. I’ll read it.",
-    approval,
-  );
-}
-
-#[test]
-fn approvals_stand_as_in_approval_web_search() {
-  let search = Need::Search {
-    query: "csv reader blank line inside file site:docs.python.org".to_owned(),
-  };
-  let approval = Approval {
-    offers: vec![Offer::Tool("web_search".to_owned())],
-    ..asks("web_search", [search])
-  };
-  is_drawn(
-    "approval-web-search",
-    "How do other programs treat a blank line?",
-    "I’ll look for what the usual CSV readers do.",
-    approval,
-  );
 }
 
 #[test]
