@@ -1,16 +1,23 @@
 use std::sync::Arc;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::Ctx;
+use lurq::app::ctx::{Ctx, Placement};
 use lurq::components::{Row, Text, TextOverflow};
 use lurq::core::ElementRef;
 use lurq::layout::layout_kind::ShrinkLimit;
 use lurq::node::Element;
+use lurq::ui::{HoverCard, HoverCardPart, Length};
 
-use crate::controls::tip;
-use crate::theme::{Shade, Type};
+use super::Entry;
+use crate::controls::{edge, scroll, tip};
+use crate::theme::{Radius, Shade, Space, Type};
 
 pub(crate) const LEAST_OF_A_NAME: f32 = 80.0;
+/// A tooltip with more letters than this is higher than most windows.
+pub(crate) const MOST_IN_A_TIP: usize = 600;
+/// A path of 250 letters then takes three lines.
+const WIDEST_WHOLE: f32 = 480.0;
+const HIGHEST_WHOLE: f32 = 240.0;
 
 pub fn cut(text: &str, of: Type) -> Cut {
   Cut {
@@ -18,6 +25,7 @@ pub fn cut(text: &str, of: Type) -> Cut {
     of,
     shade: None,
     gives: Gives::Alone,
+    has_tip: true,
   }
 }
 
@@ -28,6 +36,7 @@ pub struct Cut {
   of: Type,
   shade: Option<Shade>,
   gives: Gives,
+  has_tip: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -53,19 +62,24 @@ impl Cut {
     self.gives = Gives::Second;
     self.color(Shade::Soft)
   }
+
+  pub(super) fn tip(mut self, has_tip: bool) -> Self {
+    self.has_tip = has_tip;
+    self
+  }
 }
 
 impl From<Cut> for Element {
   fn from(cut: Cut) -> Self {
-    Element::component::<Whole>(cut)
+    Element::component::<Drawn>(cut)
   }
 }
 
-struct Whole {
+struct Drawn {
   text: ElementRef,
 }
 
-impl Component for Whole {
+impl Component for Drawn {
   type Props = Cut;
 
   fn create(_: &mut Ctx) -> Self {
@@ -95,6 +109,86 @@ impl Component for Whole {
         .shrink_then(2, ShrinkLimit::MinSize),
       Gives::Second => row.shrink_order(1),
     };
-    tip(&cut.text).when_cut(&self.text).mount(ctx, row)
+    match cut.has_tip {
+      true => tip(&cut.text).when_cut(&self.text).mount(ctx, row),
+      false => row.into(),
+    }
+  }
+}
+
+impl Entry {
+  /// Under the pointer and with the focus on it the row then says this, and its name and detail say nothing of their own.
+  pub(crate) fn whole(mut self, says: impl Into<Arc<str>>) -> Self {
+    self.whole = Some(says.into());
+    self
+  }
+}
+
+#[derive(Clone, PartialEq)]
+pub(super) struct Whole {
+  pub id: Arc<str>,
+  pub says: Arc<str>,
+  pub name: Arc<str>,
+  pub is_code: bool,
+}
+
+impl Whole {
+  pub fn of(self, row: Element) -> Element {
+    Element::component_with::<Card>(self, vec![row])
+  }
+}
+
+struct Card;
+
+impl Component for Card {
+  type Props = Whole;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  /// A `tip` around a row does not stay: lurq puts it away for that of a text in the row, even if that one shows nothing
+  /// because the text is not cut.
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Whole {
+      id,
+      says,
+      name,
+      is_code,
+    } = ctx.props::<Whole>().clone();
+    let row = ctx.children().to_vec().pop().unwrap_or_default();
+    let card = HoverCard::new().label(&says).placement(Placement::BottomStart);
+    if says.chars().count() > MOST_IN_A_TIP {
+      let of = if is_code { Type::Code } else { Type::Label };
+      let text = Text::new(&says).variant(of.wrapped()).selectable(true);
+      let text = text.id(format!("whole-{id}-says"));
+      return card
+        .style(HoverCardPart::Panel, |style| {
+          style.width(Length::Auto).max_width(WIDEST_WHOLE)
+        })
+        .child(
+          scroll(text)
+            .id(format!("whole-{id}"))
+            .label(&name)
+            .max_height(HIGHEST_WHOLE),
+        )
+        .mount(ctx, row);
+    }
+    // By itself a card takes all the width it may have, whatever is in it.
+    let text = ctx.app_ref().measure_text(&says, &Type::Caption.style()).width.ceil();
+    let width = (text + 1.0 + 2.0 * Space::Sm.px()).min(WIDEST_WHOLE);
+    card
+      .pass_through(true)
+      .style(HoverCardPart::Panel, |style| {
+        style
+          .width(Length::Auto)
+          .max_width(width)
+          .padding_x(Space::Sm)
+          .padding_y(Space::Xs)
+          .radius(Radius::Md)
+          .border(edge(Shade::Edge))
+      })
+      .child(Text::new(&says).variant(Type::Caption.wrapped()))
+      .mount(ctx, row)
   }
 }

@@ -15,8 +15,9 @@ use lurq::node::{BackgroundColor, CursorIcon, Element, EventHandler, IntoMouseEv
 use lurq::ui::{Button, ButtonSize};
 use simpleharness_link::changes::Lines;
 
-pub(crate) use self::cut::LEAST_OF_A_NAME;
+use self::cut::Whole;
 pub use self::cut::{Cut, cut};
+pub(crate) use self::cut::{LEAST_OF_A_NAME, MOST_IN_A_TIP};
 pub use self::sidebar::{ChatRow, ProjectRow, button, sidebar_link};
 use crate::controls::{focus, plain, spinner, symbol};
 use crate::theme::{Radius, Shade, Space, Type, height, icon, pointed_in_pane};
@@ -86,6 +87,7 @@ pub struct Entry {
   name: String,
   is_code: bool,
   detail: Option<String>,
+  whole: Option<Arc<str>>,
   lines: Option<Lines>,
   is_running: bool,
   note: Option<(String, Shade)>,
@@ -214,6 +216,12 @@ impl From<Entry> for Element {
       _ => Type::Label,
     };
     let named = named(&entry, name);
+    let whole = entry.whole.map(|says| Whole {
+      id: entry.id.clone().unwrap_or_default(),
+      says,
+      name: entry.name.as_str().into(),
+      is_code: entry.is_code,
+    });
     let mut inside: Vec<Element> = Vec::new();
     inside.extend(entry.leading.map(|leading| place([leading]).into()));
     inside.push(named.into());
@@ -330,6 +338,9 @@ impl From<Entry> for Element {
     if let Some(id) = entry.id {
       row = row.id(id);
     }
+    if let Some(whole) = whole {
+      row = whole.of(row);
+    }
     if let Some(key) = entry.key {
       row = row.key(key);
     }
@@ -338,7 +349,8 @@ impl From<Entry> for Element {
 }
 
 fn named(entry: &Entry, of: Type) -> components::Row {
-  let name = cut(&entry.name, of).name();
+  let has_tip = entry.whole.is_none();
+  let name = cut(&entry.name, of).name().tip(has_tip);
   let name = if entry.is_quiet { name.color(Shade::Soft) } else { name };
   let detail = entry.detail.as_ref().map(|detail| {
     // In one text with the detail it would stand behind one that is read from right to left.
@@ -354,7 +366,7 @@ fn named(entry: &Entry, of: Type) -> components::Row {
       .flex_shrink(1.0)
       .shrink_order(1)
       .child(dot)
-      .child(cut(detail, Type::Label).detail())
+      .child(cut(detail, Type::Label).detail().tip(has_tip))
   });
   components::Row::new()
     .spacing(if entry.is_quiet { Space::Sm } else { Space::Xs })
