@@ -59,6 +59,8 @@ pub struct Kept {
   #[serde(deserialize_with = "or_none")]
   unsent_new: String,
   #[serde(deserialize_with = "or_none")]
+  unsent_new_in: Option<String>,
+  #[serde(deserialize_with = "or_none")]
   tried: BTreeSet<String>,
   #[serde(deserialize_with = "or_none")]
   taken_back: BTreeSet<ChatId>,
@@ -103,6 +105,7 @@ impl Kept {
       typed: BTreeMap::clone(&remembered.typed.get_untracked()),
       unsent: unsent.in_begun,
       unsent_new: unsent.in_new,
+      unsent_new_in: unsent.project_of_new,
       tried: accounts::tried(known),
       taken_back: chats::taken_back(known),
     }
@@ -169,6 +172,7 @@ pub fn begin(known: &Known, kept: Kept) {
   set(&remembered.typed, Arc::new(kept.typed));
   let unsent = Unsent {
     in_new: kept.unsent_new,
+    project_of_new: kept.unsent_new_in,
     in_begun: kept.unsent,
   };
   chats::write_unsent(known, unsent);
@@ -177,6 +181,8 @@ pub fn begin(known: &Known, kept: Kept) {
   if let Some(page) = kept.page.filter(is_there) {
     inner.places.becomes(&Place::NewChat { project: None }, &page);
   }
+  // The page of the first project can have a draft of another one.
+  chats::show_again(known);
   set(inner.side.sidebar(), kept.sidebar.unwrap_or(true));
   set(inner.side.details(), kept.details.unwrap_or(true));
   if !kept.pinned.is_empty() {

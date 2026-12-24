@@ -11,6 +11,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::code::{File, Stands};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::output::in_place_of_output;
 use simpleharness_ui::picture::Whose;
 use simpleharness_ui::sent::sent;
 use simpleharness_ui::step::{self as drawn, State, Word, step};
@@ -185,6 +186,10 @@ fn below(ctx: &mut Ctx, chat: &OpenChat, line: &Line, step: &Step, (id, name): (
           ctx.mount_keyed::<Printing>(&task.to_string(), props)
         }
       })
+    }
+    Opens::NotKept => {
+      let says = Words::of(ctx).t("transcript.no_longer_runs");
+      Some(in_place_of_output(&format!("{id}-output"), &says))
     }
     Opens::Pictures(pictures) => Some(small(chat, id, pictures, Whose::Tool)),
     Opens::Sent(of) => Some(sent(&format!("{id}-sent"), of.clone())),

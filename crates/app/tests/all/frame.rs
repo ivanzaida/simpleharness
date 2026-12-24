@@ -1000,7 +1000,7 @@ fn frame_leaves_the_sidebar_as_the_person_had_it() {
   screen.desk.places.go(Place::Settings(Page::General));
   screen.settle();
   assert!(!screen.is_there("sidebar-back"));
-  screen.open(CSV);
+  screen.desk.places.back();
   stands(&mut screen, "after the settings");
 
   screen.click("sidebar-filter");

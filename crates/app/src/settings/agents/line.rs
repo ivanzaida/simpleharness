@@ -36,7 +36,7 @@ pub struct AccountLineProps {
 pub struct AccountLine {
   desk: Desk,
   stands: Memo<Stands>,
-  model: Memo<Option<String>>,
+  model: Signal<Option<String>>,
   models: Handle,
   options: Handle,
   is_renamed: Signal<bool>,
@@ -66,10 +66,14 @@ impl Component for AccountLine {
     let begins = Choice::of(&desk, format!("begins-with-{id}"));
     let model = {
       let (known, begins, id) = (desk.known.clone(), begins.clone(), id.clone());
-      ctx.memo(move || {
+      let model = ctx.signal(None);
+      let named = model.clone();
+      // A memo follows only what its first run has read, and which account names the model can change.
+      ctx.on_effect(move || {
         let chosen = begins.chosen().and_then(|with: With| with.model);
-        known.model_name(&id, chosen.as_deref())
-      })
+        set(&named, known.model_name(&id, chosen.as_deref()));
+      });
+      model
     };
     let on_press = {
       let (desk, begins, moves, id) = (desk.clone(), begins.clone(), moves.clone(), id.clone());

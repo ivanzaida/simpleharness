@@ -526,6 +526,40 @@ fn transcript_says_that_an_output_went_with_its_runner() {
 }
 
 #[test]
+fn transcript_says_that_a_command_in_the_background_is_gone_with_its_runner() {
+  let mut chat = begun("Start the server.");
+  runs(&mut chat, 4, "npm run dev");
+  chat.tasks[0].background = true;
+  chat.gives(
+    "call-4",
+    "It runs in the background, as task 4. `task_output` reads what it prints, `stop_task` ends it.",
+  );
+  let stage = with(ended(chat));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let started = step(&mut screen, "Started npm run dev");
+  screen.click(&started);
+  screen.settle();
+  let is_open = |screen: &Screen<'_>| {
+    let panes = screen.desk.side.panes().get_untracked();
+    panes.iter().any(|open| open.pane == Pane::Tasks { task: Some(4) })
+  };
+  assert!(is_open(&screen), "as long as the runner knows it");
+
+  stage.chat(CSV, |chat| chat.tasks.clear());
+  screen.settle();
+  let started = step(&mut screen, "Started npm run dev");
+  screen.click(&started);
+  screen.awaits("It no longer runs, and what it printed is not kept.");
+  screen.settle();
+  assert!(!screen.shows("task_output") && !screen.shows("stop_task"));
+  assert_eq!(outputs(&stage).iter().filter(|(task, _)| *task != 4).count(), 0);
+  screen.picture("transcript-background-gone");
+  screen.click(&started);
+  screen.until("it is folded", |screen| !screen.shows("is not kept"));
+}
+
+#[test]
 fn transcript_gives_an_output_ten_lines_and_begins_at_its_end() {
   let mut chat = begun("Check everything before I commit.");
   chat.text("I’ll check formatting, lints and all the tests in one go.");

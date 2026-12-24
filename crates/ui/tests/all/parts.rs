@@ -210,17 +210,28 @@ fn parts_a_new_chat_begins_with_a_question() {
 fn parts_a_new_chat_begins_with_a_name_of_any_length() {
   let long = "ferry-times-of-the-harbour-office-".repeat(8);
   let strange = "مواعيد العبارات \u{202e}gnol\nof the harbour office and of all that it has ever had to do with";
-  for (name, project) in [("long", &*long.leak()), ("strange", strange)] {
+  let one_word = "ferry_times_of_the_harbour_office_".repeat(8);
+  for (name, project) in [
+    ("long", &*long.leak()),
+    ("one-word", &*one_word.leak()),
+    ("strange", strange),
+  ] {
     let mut screen = heading(Theme::Dark, project);
-    assert_eq!(screen.bounds("heading").height, 27.0, "it stands in one line");
+    let height = screen.bounds("heading").height;
+    assert!((52.0..=54.0).contains(&height), "it stands in two rows: {height}");
     assert_eq!(screen.sticks_out_of("heading"), [""; 0]);
     let (left, right) = left_and_right(&screen);
     assert!(left >= 16.0 && right <= 696.5, "from {left} to {right}");
     let whole = screen.label("heading");
     assert!(whole.ends_with('?') && !whole.contains('\u{202e}'), "{whole}");
+    let says = screen.text("heading");
+    assert!(
+      says.starts_with("What should we work on in ") && says.ends_with("…?"),
+      "{says}"
+    );
     screen.hover_at(360.0, 30.0);
     screen.wait(REST);
-    assert_eq!(times(&mut screen, &whole), 2, "it is whole under the pointer");
+    assert!(screen.shows(&whole), "it is whole under the pointer");
     screen.picture(&format!("parts-new-chat-{name}"));
   }
 }

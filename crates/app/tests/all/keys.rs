@@ -61,10 +61,12 @@ fn dialogs() -> Vec<(&'static str, Dialog)> {
   let becomes_a_project = Dialog::Folder {
     folder: folder.clone(),
     trusted_by: None,
+    takes_draft: false,
   };
   let is_trusted = Dialog::Folder {
     folder,
     trusted_by: Some(FERRY_TIMES.to_owned()),
+    takes_draft: false,
   };
   let project = FERRY_TIMES.to_owned();
   let picture = Dialog::Picture {
