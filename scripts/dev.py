@@ -57,6 +57,7 @@ if sys.argv[1:] == ["hook"]:  # Claude Code calls this before a plain `cargo`, a
 
 ROOT = Path(git("rev-parse", "--show-toplevel").strip()).resolve()
 TARGET = ROOT / "target"
+DEBUG = TARGET / "debug"
 APP = TARGET / f"debug/{OWN}.exe"
 HANDBOOK = TARGET / f"debug/{OWN}-handbook.exe"
 APP_STATE = TARGET / "app.json"
@@ -98,7 +99,7 @@ def share(pairs, link):
         list(pool.map(one, pairs))
 
 
-def files_under(source, to):
+def files_under(source, to, deeper=True):
     pairs = []
     to.mkdir(parents=True, exist_ok=True)
     with os.scandir(source) as entries:
@@ -106,47 +107,120 @@ def files_under(source, to):
             if is_ours(entry.name):
                 continue
             if entry.is_dir():
-                pairs += files_under(entry.path, to / entry.name)
+                pairs += files_under(entry.path, to / entry.name) if deeper else []
             else:
                 pairs.append((entry.path, to / entry.name))
     return pairs
 
 
-def seed():
+def has_right_ones(root, key):
+    """A checkout that needs others by now may have built over those that its key was written for."""
+    try:
+        return (root / "target" / DEPS_KEY).read_text() == key == deps_key(root) and (root / "target/debug/deps").exists()
+    except OSError:
+        return False
+
+
+def copy_dependencies(source, to):
     """Compiled files are hard links, for neither cargo nor rustc nor the linker in `.cargo/config.toml` writes into one in
     place. Cargo's records and rustc's lists of sources (`.d`) are copies, because those are written in place."""
-    to = TARGET / "debug"
-    if to.exists():
-        return
-    key = deps_key(ROOT)
-    others = [path for path in checkouts() if path != ROOT and (path / "target/debug/deps").exists()]
-    if not others:
-        if checkouts()[0] != ROOT:
-            print("seed: no checkout has built dependencies; run `warm` in the main one")
-        return
-
-    def rank(path):
-        stamp = path / "target" / DEPS_KEY
-        return stamp.exists() and stamp.read_text() == key
-
-    source = next((path for path in others if rank(path)), others[0]) / "target/debug"
-    began = time.time()
-    partial = TARGET / "debug.partial"
-    shutil.rmtree(partial, ignore_errors=True)
     # First: a record exists only once what it records is complete, so a build in the other checkout hands over no half file.
-    records = files_under(source / ".fingerprint", partial / ".fingerprint")
+    records = files_under(source / ".fingerprint", to / ".fingerprint")
     share(records, link=False)
-    built = files_under(source / "deps", partial / "deps")
+    built = files_under(source / "deps", to / "deps", deeper=False)  # a folder in it is rustc's, and gone in a moment
     # Only a test of ours is an .exe here, and that is no dependency.
     tests = {Path(path).stem for path, _ in built if path.endswith(".exe")}
     built = [pair for pair in built if Path(pair[0]).stem not in tests]
-    outputs = files_under(source / "build", partial / "build")
+    outputs = files_under(source / "build", to / "build")
     share([pair for pair in built if pair[0].endswith(".d")], link=False)
     built = [pair for pair in built if not pair[0].endswith(".d")]
     share(built + [pair for pair in outputs if pair[0].endswith((".exe", ".pdb", ".lib", ".rlib", ".rmeta", ".dll"))], link=True)
     share([pair for pair in outputs if not pair[0].endswith((".exe", ".pdb", ".lib", ".rlib", ".rmeta", ".dll"))], link=False)
-    partial.rename(to)
-    print(f"seed: dependencies taken from {source.parents[1]} in {time.time() - began:.1f} s")
+
+
+def comes_true(what):
+    """A program that was just stopped is gone in a moment, and so is a virus scanner that looks into new files."""
+    ends = time.time() + 5
+    while not what():
+        if time.time() > ends:
+            return False
+        time.sleep(0.1)
+    return True
+
+
+def runs_nothing():
+    """Windows moves a program that runs, which then no longer finds what lay beside it."""
+    return not any(is_running(program) for folder in (DEBUG, DEBUG / "deps") for program in folder.glob("*.exe"))
+
+
+def is_moved(folder, to):
+    """Windows moves no folder in which a file is open, as cargo and `seed` have one."""
+    try:
+        folder.rename(to)
+        return True
+    except PermissionError:
+        return False
+
+
+def is_replaced(new, old):
+    if DEBUG.exists() and not (comes_true(runs_nothing) and comes_true(lambda: is_moved(DEBUG, old))):
+        return False
+    if comes_true(lambda: is_moved(new, DEBUG)):
+        return True
+    if old.exists():
+        comes_true(lambda: is_moved(old, DEBUG))
+    return False
+
+
+def take_dependencies(replaces):
+    key, stamp = deps_key(ROOT), TARGET / DEPS_KEY
+    if has_right_ones(ROOT, key):
+        return
+    others = [path for path in checkouts() if path != ROOT and (path / "target/debug/deps").exists()]
+    right = next((path for path in others if has_right_ones(path, key)), None)
+    if (DEBUG / "deps").exists() and not (right and replaces):
+        return
+    if not others:
+        if checkouts()[0] != ROOT:
+            print("seed: no checkout has built dependencies; run `warm` in the main one")
+        return
+    source = right or others[0]
+    spare = TARGET / f"debug.{os.getpid()}-{time.time_ns()}"
+    began = time.time()
+    try:
+        is_free = comes_true(runs_nothing)
+        if is_free:
+            copy_dependencies(source / "target/debug", spare / "new")
+            if right and not has_right_ones(right, key):
+                raise OSError("it has got others meanwhile")
+            is_free = is_replaced(spare / "new", spare / "old")
+    except OSError as error:
+        print(f"seed: nothing could be taken from {source}: {error}")
+        return
+    if not is_free:
+        print("seed: something runs or builds in target/debug, so all of it stays, and cargo builds the dependencies that do not fit; `stop` closes the window")
+        return
+    stamp.write_text(key if right else "")  # it is not removed, for that fails while somebody reads it
+    print(f"seed: dependencies taken from {source} in {time.time() - began:.1f} s")
+
+
+seeded = None
+
+
+def seed(replaces=True):
+    """The open file keeps target/debug where it is until this program ends, for it may start what it has built there."""
+    global seeded
+    if seeded is not None:
+        return
+    folder = Path(git("rev-parse", "--absolute-git-dir", cwd=ROOT).strip())
+    with open(folder / "seed.lock", "w") as place:
+        while not is_locked(place):
+            time.sleep(0.1)
+        take_dependencies(replaces)
+        seeded = [open(DEBUG / ".cargo-lock", "a")] if DEBUG.exists() else []
+        # Also of one that was stopped. What is left when this program ends, the next one removes.
+        if replaced := list(TARGET.glob("debug.*")):
+            start(lambda: [remove(each) for each in replaced])
 
 
 def is_locked(place):
@@ -376,6 +450,7 @@ def picture(*filters):
 
 
 def warm():
+    seed(replaces=False)
     cargo("dependencies for lint", "clippy", "--workspace", "--all-targets")
     cargo("dependencies for build and test", "test", "--workspace", "--lib", "--bins", "--tests", "--no-run")
     cargo("app", "build", "--workspace")
