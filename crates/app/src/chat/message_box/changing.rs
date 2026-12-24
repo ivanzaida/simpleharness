@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use simpleharness_link::chat::Waiting;
 use simpleharness_link::messages::TakenOut;
 use simpleharness_link::turn::Image;
 use simpleharness_ui::clock::Clock;
@@ -14,9 +15,14 @@ pub fn changes(desk: &Desk, chat: &OpenChat, waiting: u64) {
   if chat.sending.get_untracked() || is_just_put(desk, chat) || is_asked_back {
     return;
   }
-  let (clock, own) = (desk.clock.clone(), chat.clone());
+  let rows = chat.waiting.get_untracked();
+  let Some(row) = rows.iter().find(|row| row.number == waiting).cloned() else {
+    return;
+  };
+  let (clock, own, before) = (desk.clock.clone(), chat.clone(), in_box(chat));
   chat.take_out(waiting, move |taken| match taken {
-    Ok(Some(taken)) => comes(&clock, &own, waiting, taken),
+    Ok(Some(taken)) if has_gone_on(&own, waiting, &before) => own.put_back(row, taken),
+    Ok(Some(taken)) => comes(&clock, &own, row, taken),
     Ok(None) => {}
     Err(refusal) => own.refused.set(Some(refusal.into())),
   });
@@ -33,12 +39,21 @@ pub fn changes_the_last(desk: &Desk, chat: &OpenChat) {
   }
 }
 
-fn comes(clock: &Clock, chat: &OpenChat, number: u64, taken: TakenOut) {
-  // What was in the box can have been sent meanwhile.
-  if chat.sending.get_untracked() {
-    chat.put_back(number, taken);
-    return;
-  }
+type InBox = (Draft, String, Arc<[Attached]>);
+
+fn in_box(chat: &OpenChat) -> InBox {
+  let draft = chat.in_box_untracked();
+  let (text, pictures) = (draft.text.get_untracked(), draft.pictures.get_untracked());
+  (draft, text, pictures)
+}
+
+/// If it takes long, the person does something else, and the rest of a sentence would go on in the message that comes.
+fn has_gone_on(chat: &OpenChat, waiting: u64, before: &InBox) -> bool {
+  let is_late = chat.asked_back.with_untracked(|asked| asked.contains(&waiting));
+  chat.sending.get_untracked() || is_late && (!chat.is_shown() || in_box(chat) != *before)
+}
+
+fn comes(clock: &Clock, chat: &OpenChat, row: Arc<Waiting>, taken: TakenOut) {
   forget_all_refused(chat);
   let TakenOut { message, with } = taken.clone();
   // The box tells its pictures apart by their bytes, and the same one can be in a message twice.
@@ -49,7 +64,7 @@ fn comes(clock: &Clock, chat: &OpenChat, number: u64, taken: TakenOut) {
   let editing = Editing {
     draft: Draft::new(message.text, pictures.collect()),
     what: Edits::Waiting {
-      number,
+      row,
       taken,
       chosen_before: chat.chosen.get_untracked(),
     },

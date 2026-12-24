@@ -146,11 +146,11 @@ impl Sending {
         message,
         with,
       },
-      Some(Edits::Waiting { number, .. }) => Ask::Say {
+      Some(Edits::Waiting { row, .. }) => Ask::Say {
         chat: id,
         message,
         with,
-        place: Some(*number),
+        place: Some(row.number),
       },
       None => Ask::Say {
         chat: id,

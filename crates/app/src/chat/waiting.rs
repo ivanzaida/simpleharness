@@ -64,12 +64,14 @@ fn asked(message: Message) -> Message {
 }
 
 fn message(words: &Words, waiting: &Waiting, works: Option<&Begun>) -> Message {
-  // It is for the agent at work, and yet behind one for another.
-  let is_behind = || works == Some(&waiting.by);
+  let is_for_the_agent_at_work = || works == Some(&waiting.by);
   let (goes, can_go_now) = match &waiting.goes {
     Goes::Now => (drawn::Goes::Now, false),
     Goes::AfterStep => (drawn::Goes::AfterStep, false),
-    Goes::AfterTurn(agent) => (drawn::Goes::AfterTurn { agent: agent.clone() }, is_behind()),
+    Goes::AfterTurn(agent) => (
+      drawn::Goes::AfterTurn { agent: agent.clone() },
+      is_for_the_agent_at_work(),
+    ),
     Goes::NotSent(refusal) => {
       let why = refusal.as_ref().map(|refusal| words.told(&refusal.told));
       (drawn::Goes::NotSent { why }, true)

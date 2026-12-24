@@ -36,7 +36,6 @@ struct Letter {
   taken: TakenOut,
   by: Begun,
   is_sent: bool,
-  /// Then only its place is still here.
   is_taken_out: bool,
   why: Option<Refusal>,
 }
@@ -462,8 +461,7 @@ impl Conversation {
     }
   }
 
-  /// All that are for the agent at work, and none behind one for another.
-  pub fn takes_what_waits(&mut self) {
+  pub fn takes_what_is_for_it(&mut self) {
     while let Some(at) = self.next_letter()
       && self.works() == Some(&self.letters[at].by)
     {

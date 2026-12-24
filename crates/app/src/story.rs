@@ -66,8 +66,7 @@ pub enum Key {
   Entry(u64),
   /// The number of the first step, which is in there as an `Entry` of its own.
   Several(u64),
-  /// The number of the message behind which the agent goes on.
-  GoesOn(u64),
+  GoesOnAfter(u64),
 }
 
 impl fmt::Display for Key {
@@ -75,7 +74,7 @@ impl fmt::Display for Key {
     match self {
       Self::Entry(number) => write!(out, "{number}"),
       Self::Several(number) => write!(out, "{number}-more"),
-      Self::GoesOn(number) => write!(out, "{number}-goes-on"),
+      Self::GoesOnAfter(number) => write!(out, "{number}-goes-on"),
     }
   }
 }
