@@ -35,8 +35,10 @@ pub fn why(error: &(dyn Error + 'static)) -> Told {
 
 /// The error of a request itself only says "error sending request".
 pub fn words(error: &(dyn Error + 'static)) -> String {
-  let deepest = layers(error).last().unwrap_or(error);
-  deepest.to_string().trim_end_matches('.').to_owned()
+  let said = layers(error).last().unwrap_or(error).to_string();
+  // An address can have a key in it.
+  let said = said.split_once(" for url (").map_or(&*said, |(said, _)| said);
+  said.trim_end_matches('.').to_owned()
 }
 
 fn layers<'a>(error: &'a (dyn Error + 'static)) -> impl Iterator<Item = &'a (dyn Error + 'static)> {
@@ -139,6 +141,21 @@ mod tests {
     let client = Client::builder().tls_certs_only([Certificate::from_der(certificate).unwrap()]);
     let said = fails(client, &format!("https://{address}")).await;
     assert_eq!(said, "its certificate is not trusted");
+  }
+
+  #[tokio::test]
+  async fn reach_does_not_say_the_address_of_a_request() {
+    let (address, _serves) = serve(async |mut stream| {
+      let _ = stream.read(&mut [0; 4096]).await;
+      let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n").await;
+    })
+    .await;
+    let client = Client::builder().no_proxy().build().unwrap();
+    let answer = client.get(format!("http://{address}/a-key")).send().await.unwrap();
+    let error = answer.error_for_status().unwrap_err();
+    assert!(error.to_string().contains("a-key"), "{error}");
+    let said = "HTTP status client error (404 Not Found)";
+    assert_eq!((words(&error), why(&error).sentence), (said.to_owned(), said.to_owned()));
   }
 
   #[test]
