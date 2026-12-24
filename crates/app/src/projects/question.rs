@@ -8,11 +8,10 @@ use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{main, quiet};
 use simpleharness_ui::dialog::{buttons, question, refused, says};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Type;
 use simpleharness_ui::words::split_path;
 
-use super::{choose, is_taken, take};
+use super::{Wanted, choose, is_taken, take};
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::place::Opened;
@@ -23,6 +22,7 @@ pub struct FolderQuestionProps {
   pub folder: Folder,
   /// `None` if the folder is to become a project itself.
   pub trusted_by: Option<String>,
+  pub takes_draft: bool,
 }
 
 pub struct FolderQuestion {
@@ -86,29 +86,34 @@ impl FolderQuestion {
       opened,
       folder,
       trusted_by,
+      takes_draft,
     } = props.clone();
+    let wanted = Wanted {
+      trusted_by,
+      takes_draft,
+    };
     move |_| {
       choosing.forget();
-      let (known, folder, of) = (desk.known.clone(), folder.path.clone(), trusted_by.clone());
-      let (shows, opened, trusted_by) = (desk.clone(), opened.clone(), trusted_by.clone());
+      let (known, folder, of) = (desk.known.clone(), folder.path.clone(), wanted.trusted_by.clone());
+      let (shows, opened, wanted) = (desk.clone(), opened.clone(), wanted.clone());
       let takes = async move { take(&known, folder, of).await };
       taking.run(&desk, takes, move |folder| {
         shows.dialogs.close(&opened);
-        is_taken(&shows, &folder, trusted_by.as_deref());
-        if trusted_by.is_none() {
-          // The settings that are known here may not have the project yet, nor that its chats begin with asking.
-          set(&shows.known.shown().get_untracked().chosen_mode, None);
-        }
+        is_taken(&shows, &folder, &wanted);
       });
     }
   }
 
   fn chooses(&self, props: &FolderQuestionProps) -> impl Fn(MouseEvent) + Send + Sync + 'static {
     let (desk, taking, choosing) = (self.desk.clone(), self.taking.clone(), self.choosing.clone());
-    let (opened, trusted_by) = (props.opened.clone(), props.trusted_by.clone());
+    let opened = props.opened.clone();
+    let wanted = Wanted {
+      trusted_by: props.trusted_by.clone(),
+      takes_draft: props.takes_draft,
+    };
     move |_| {
       taking.forget();
-      choose(&desk, &choosing, trusted_by.clone(), Some(opened.clone()));
+      choose(&desk, &choosing, wanted.clone(), Some(opened.clone()));
     }
   }
 }

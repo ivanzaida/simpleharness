@@ -1,5 +1,6 @@
 mod chat;
 mod filed;
+mod here;
 mod project;
 
 use std::collections::BTreeSet;
@@ -17,6 +18,7 @@ use simpleharness_ui::sidebar::{self, Pressed, Shows, WIDTH};
 use simpleharness_ui::signals::set;
 
 use self::filed::{Filed, Files, most_urgent};
+use self::here::Here;
 use self::project::{ListedProject, ProjectProps};
 use crate::desk::Desk;
 use crate::errand::Errand;
@@ -63,6 +65,8 @@ impl Component for Sidebar {
         before.set(folders);
       }
     });
+    let here = Here::follow(ctx, &desk, &files, &is_archive);
+    ctx.provide(here);
     let stands = {
       let (known, is_archive) = (desk.known.clone(), is_archive.clone());
       ctx.memo(move || {

@@ -26,7 +26,8 @@ const SMALLEST: (u32, u32) = (720, 480);
 const PANEL: f32 = 292.0;
 const SIGNED_OUT: &str = "This account is signed out.";
 const KEY_REFUSED: &str = "DeepSeek doesn’t accept the key of this account.";
-const NOT_REACHED: &str = "Ollama in the studio cannot be reached at http://192.168.1.20:11434/v1: No connection could be made because the target machine actively refused it. (os error 10061).";
+const NOT_REACHED: &str =
+  "Ollama in the studio cannot be reached at http://192.168.1.20:11434/v1: nobody answers there.";
 const NOT_LISTED: &str = "This API doesn’t list its models. Type a name as its provider writes it.";
 const BROWSER: &str = "Waiting for your browser";
 const MODELS: [&str; 3] = ["mistral-large-3", "mistral-medium-3.5", "qwen3-coder:480b"];
@@ -51,7 +52,7 @@ fn agent_menu_says_why_an_account_has_no_models() {
     let drawn = [
       (SIGNED_OUT, "Sign in", 72.0, 59.0),
       (KEY_REFUSED, "Replace key", 92.0, 92.0),
-      (NOT_REACHED, "Try again", 132.0, 74.0),
+      (NOT_REACHED, "Try again", 112.0, 74.0),
     ];
     drawn.map(|drawn| (theme, drawn))
   }) {
@@ -208,7 +209,7 @@ fn agent_menu_goes_on_with_the_keys_after_it_was_pressed() {
 
 #[test]
 fn agent_menu_keeps_what_helps_in_view_below_a_sentence_of_any_length() {
-  let long = format!("{} The end.", NOT_REACHED.repeat(20));
+  let long = format!("{} The end.", NOT_REACHED.repeat(30));
   let mut screen = account(SMALLEST, signed_out(&long));
   let menu = screen.bounds("menu");
   assert!(menu.y >= 8.0 && menu.y + menu.height < 480.0, "{menu:?}");
@@ -795,6 +796,40 @@ fn agent_menu_cuts_the_names_of_a_model_among_others_and_never_its_time() {
     assert!(time.y > effort.y, "it stands below, where it has room");
     assert!((time.x + time.width - 262.0).abs() < 1.0, "{}", time.x + time.width);
     screen.picture(&format!("agent-menu-model-{}-{}", name.len(), account.len()));
+  }
+}
+
+#[test]
+fn agent_menu_keeps_the_account_of_a_model_on_its_line() {
+  let long: &str = "very-long-name-of-a-model-".repeat(8).leak();
+  let whole = at(
+    &among_others("Opus 5.6", "High", "Northwind client", None),
+    "Northwind client",
+  )
+  .width;
+  for (name, account) in [
+    ("claude-opus-5-6-20260915", "Northwind client"),
+    (long, "Northwind client"),
+    (long, long),
+    ("Opus 5.6", long),
+    ("نموذج طويل", "حساب العمل"),
+  ] {
+    let mut screen = among_others(name, "Extra high", account, None);
+    let line = screen.bounds("line");
+    assert_eq!((line.width, line.height), (PANEL, 28.0), "{name}");
+    assert_eq!(screen.sticks_out_of("line"), [""; 0], "{name}");
+    if account == "Northwind client" {
+      let own = at(&screen, account);
+      assert!((own.width - whole).abs() < 0.5, "the name of the model gives way");
+      assert!((own.x + own.width - 262.0).abs() < 1.0, "{}", own.x + own.width);
+    }
+    let named = screen.painted().into_iter().find(|quad| (quad.x - 32.0).abs() < 0.5);
+    assert!(named.unwrap().width > 30.0, "one sees which model it is");
+    screen.picture(&format!(
+      "agent-menu-model-on-one-line-{}-{}",
+      name.len(),
+      account.len()
+    ));
   }
 }
 

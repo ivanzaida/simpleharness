@@ -8,7 +8,7 @@ use lurq::app::ctx::Ctx;
 use lurq::app::events::{MouseButton, MouseEvent};
 use lurq::app::theme::{BorderSize, IconSize};
 use lurq::components::{self, Column, Text};
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::border::Border;
@@ -132,6 +132,7 @@ pub struct Entry {
   is_in_sidebar: bool,
   on_click: Option<EventHandler<MouseEvent>>,
   on_menu: Option<EventHandler<MouseEvent>>,
+  element: Option<ElementRef>,
 }
 
 impl Entry {
@@ -240,6 +241,12 @@ impl Entry {
   }
 
   /// Without `on_click` it does nothing.
+  pub fn ref_element(mut self, element: ElementRef) -> Self {
+    self.element = Some(element);
+    self
+  }
+
+  /// Without `on_click` it does nothing.
   pub fn on_menu(mut self, handler: impl IntoMouseEventHandler) -> Self {
     self.on_menu = Some(handler.into_event_handler());
     self
@@ -337,6 +344,9 @@ impl From<Entry> for Element {
           .disabled(entry.is_disabled)
           .disabled_style(Style::new().opacity(crate::theme::NOT_NOW))
           .on_click(on_click);
+        if let Some(element) = entry.element {
+          row = row.ref_element(element);
+        }
         if let Some(on_menu) = entry.on_menu {
           row = row.on_mouse_click(MouseButton::Right, on_menu);
         }

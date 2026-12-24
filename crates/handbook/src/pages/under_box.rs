@@ -37,12 +37,19 @@ fn draw(_: &mut Ctx) -> Element {
     project: PROJECTS[0],
     is_new: false,
     account: ACCOUNTS[0],
+    trouble: None,
     mode: Mode::Write,
   };
   let long = Begins {
     id: "row-long",
     project: LONG,
     account: "kim.andersen-lindqvist@harbour-office.example",
+    ..begun
+  };
+  let signed_out = Begins {
+    id: "row-signed-out",
+    account: "Northwind client",
+    trouble: Some("Signed out"),
     ..begun
   };
   let row = component("under_box::SettingsRow")
@@ -66,6 +73,7 @@ fn draw(_: &mut Ctx) -> Element {
         ..begun
       }),
     )
+    .within(COLUMN, "With an account that does not work", tried(signed_out))
     .within(COLUMN, "Long names", tried(long))
     .within(
       NARROW,
@@ -194,6 +202,7 @@ pub struct Begins {
   pub project: &'static str,
   pub is_new: bool,
   pub account: &'static str,
+  pub trouble: Option<&'static str>,
   pub mode: Mode,
 }
 
@@ -231,6 +240,7 @@ impl Component for Tried {
       project,
       is_new,
       account,
+      trouble,
       ..
     } = *ctx.props::<Begins>();
     let on = self.servers.get();
@@ -240,6 +250,7 @@ impl Component for Tried {
       project: self.project.get().to_owned(),
       project_menu: is_new.then(|| self.project_menu.clone()),
       account: Some(self.account.get().to_owned()),
+      account_trouble: trouble.filter(|_| self.account.get() == account).map(str::to_owned),
       account_menu: Some(self.account_menu.clone()),
       mode: self.mode.get(),
       mode_menu: Some(self.mode_menu.clone()),
