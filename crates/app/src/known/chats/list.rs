@@ -132,8 +132,10 @@ impl List {
     self.left.extend(from.filter(|id| self.open.contains_key(id)));
     while self.left.len() > KEPT {
       let is_done = |id: &ChatId| {
-        let chat = self.open.get(id);
-        chat.is_none_or(|chat| !chat.sending.get_untracked() && Arc::strong_count(&chat.kept_open) == 1)
+        self.open.get(id).is_none_or(|chat| {
+          let is_edited = chat.editing.with_untracked(Option::is_some);
+          !is_edited && !chat.sending.get_untracked() && Arc::strong_count(&chat.kept_open) == 1
+        })
       };
       let Some(at) = self.left.iter().position(is_done) else {
         return;

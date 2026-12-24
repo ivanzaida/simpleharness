@@ -43,7 +43,7 @@ impl Component for EnvironmentOfChat {
 
 pub fn asks_for_instructions(desk: &Desk, chat: &OpenChat, request: Arc<str>) {
   desk.places.to_message_box();
-  let text = chat.draft.text.clone();
+  let text = chat.in_box_untracked().text;
   if text.with_untracked(|text| text.contains(&*request)) {
     return;
   }
@@ -52,10 +52,10 @@ pub fn asks_for_instructions(desk: &Desk, chat: &OpenChat, request: Arc<str>) {
     return;
   }
   // The box is emptied once the runner has what is in it now.
-  let sending = chat.sending.clone();
+  let chat = chat.clone();
   desk.runtime().spawn(async move {
-    until(&sending, |is_sending| !is_sending).await;
-    write_behind(&text, &request);
+    until(&chat.sending, |is_sending| !is_sending).await;
+    write_behind(&chat.in_box_untracked().text, &request);
   });
 }
 
