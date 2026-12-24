@@ -316,6 +316,7 @@ impl Component for TasksPane {
       id,
       command: command.into(),
       agent: "Codex".into(),
+      says: None,
       state,
       has_left_programs: false,
       is_stopping: false,
@@ -329,10 +330,9 @@ impl Component for TasksPane {
     let printed = |text: &str, is_over| {
       Signal::new(Printed {
         pieces: vec![text.into()],
-        before: 0,
         is_there: true,
         is_over,
-        is_gone: false,
+        ..Printed::default()
       })
     };
     Self {

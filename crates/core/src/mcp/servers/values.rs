@@ -212,18 +212,17 @@ pub enum Kind {
 
 /// It blocks for a moment. The error names the field, never its value.
 pub fn fill(kind: Kind, fields: &[Field], keys: &dyn Keys, hidden: &Hidden) -> Result<Vec<(String, Secret)>, Told> {
+  let variable = |name: &str| std::env::var(name).ok();
+  let needs = |field: &Field, needed: String| match kind {
+    Kind::Header => told!("server.header_needs", name = &field.name, needed),
+    Kind::Variable => told!("server.variable_needs", name = &field.name, needed),
+  };
   let value = |field: &Field| match &field.value {
-    Value::Open(text) => filled(text, |name| std::env::var(name).ok())
+    Value::Open(text) => filled(text, variable)
       .map(Secret::new)
-      .map_err(|needed| match kind {
-        Kind::Header => told!("server.header_needs", name = &field.name, needed),
-        Kind::Variable => told!("server.variable_needs", name = &field.name, needed),
-      }),
+      .map_err(|needed| needs(field, needed)),
     Value::Locked(key) => match keys.read(key) {
-      Ok(Some(secret)) => {
-        hidden.add(&secret);
-        Ok(secret)
-      }
+      Ok(Some(secret)) => locked(&secret, hidden, variable).map_err(|needed| needs(field, needed)),
       Ok(None) => Err(match kind {
         Kind::Header => told!("server.header_gone", name = &field.name),
         Kind::Variable => told!("server.variable_gone", name = &field.name),
@@ -238,6 +237,14 @@ pub fn fill(kind: Kind, fields: &[Field], keys: &dyn Keys, hidden: &Hidden) -> R
     .iter()
     .map(|field| Ok((field.name.clone(), value(field)?)))
     .collect()
+}
+
+/// A server may repeat what a variable holds without the rest of the value, so that is hidden by itself as well.
+fn locked(secret: &Secret, hidden: &Hidden, variable: impl Fn(&str) -> Option<String>) -> Result<Secret, String> {
+  let read = |name: &str| variable(name).inspect(|value| hidden.add(&Secret::new(value)));
+  let secret = Secret::new(filled(secret.reveal(), read)?);
+  hidden.add(&secret);
+  Ok(secret)
 }
 
 /// The error is only the name of a variable that is not there.
@@ -269,7 +276,7 @@ fn is_name(name: &str) -> bool {
 mod tests {
   use serde_json::json;
 
-  use super::{Hidden, Tail, filled};
+  use super::{Hidden, Tail, filled, locked};
   use crate::secret::Secret;
 
   fn hidden(secret: &str) -> Hidden {
@@ -291,6 +298,27 @@ mod tests {
     }
     assert_eq!(filled("${KEY} ${OTHER}", variable), Err("OTHER".into()));
     assert_eq!(filled("${A}", |_| Some("${KEY}".into())).as_deref(), Ok("${KEY}"));
+  }
+
+  #[test]
+  fn servers_fill_in_variables_in_a_locked_value_and_hide_them() {
+    let variable = |name: &str| match name {
+      "TOKEN" => Some("token-of-the-user".into()),
+      "WORD" => Some("main".into()),
+      _ => None,
+    };
+    let hidden = Hidden::default();
+    let filled = locked(&Secret::new("key ${TOKEN}@${WORD} for $5 ${"), &hidden, variable).unwrap();
+    assert_eq!(filled.reveal(), "key token-of-the-user@main for $5 ${");
+    for (said, expected) in [
+      ("It was key token-of-the-user@main for $5 ${.", "It was [hidden]."),
+      ("token-of-the-user is not known", "[hidden] is not known"),
+      ("the branch main", "the branch main"),
+    ] {
+      assert_eq!(hidden.text(said.into()), expected);
+    }
+    let missing = locked(&Secret::new("a-secret ${OTHER}"), &hidden, variable);
+    assert_eq!(missing.unwrap_err(), "OTHER");
   }
 
   #[test]

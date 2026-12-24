@@ -15,6 +15,7 @@ use simpleharness_ui::dialog::dialog;
 use simpleharness_ui::dialogs::{Dialog, Dialogs, Opened};
 use simpleharness_ui::keys::{Listening, on_page};
 use simpleharness_ui::picture::{Got, Large, over};
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::theme::Shade;
 use simpleharness_ui::theme::height::TITLE_BAR;
 use simpleharness_ui::window::{Around, chrome, title_bar};
@@ -502,6 +503,22 @@ fn pictures_are_closed_and_the_focus_is_where_it_was() {
     assert_eq!(screen.focus().as_deref(), Some("open"), "{way}, goes on: {goes_on}");
     assert_eq!(message.page_heard.get_untracked(), [""; 0], "{way}");
   }
+}
+
+#[test]
+fn pictures_stay_open_when_the_second_press_of_a_double_click_falls_beside_them() {
+  let _alone = alone();
+  let mut screen = Message::of([there(300, 200)], 0).window(SIZE);
+  let button = screen.bounds("open");
+  let (x, y) = (button.x + button.width / 2.0, button.y + button.height / 2.0);
+  screen.click_at(x, y, MouseButton::Left, 1);
+  screen.wait(DOUBLE / 2);
+  screen.click_at(x, y, MouseButton::Left, 1);
+  screen.settle();
+  assert!(is_open(&screen));
+  screen.wait(DOUBLE);
+  screen.click_at(x, y, MouseButton::Left, 1);
+  assert!(!is_open(&screen));
 }
 
 #[test]

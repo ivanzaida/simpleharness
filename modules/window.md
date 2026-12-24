@@ -364,8 +364,10 @@ how they are used in `examples/` and `tests/`.
 | 59 | 4 | What the first try has found: the chat | tried-talk | merged |
 | 60 | 5 | What is left of the small points | small-points | merged |
 | 61 | 5 | The words of a reply as they are written | words-as-written | merged |
-| 62 | 5 | What the plan promises | promises | planned |
+| 62 | 5 | What the plan promises | promises | merged |
 | 63 | 5 | Scrolling with the wheel held down | wheel-held | planned |
+| 64 | 5 | What the second try has found: the settings | tried-settings | planned |
+| 65 | 5 | What the second try has found: the sidebar, the menus and the message box | tried-rest | planned |
 
 ### 1. The connection to the runner
 
@@ -1900,6 +1902,67 @@ how they are used in `examples/` and `tests/`.
   - The box of twenty lines on the page of controls in the handbook shows it.
   - `PLAN.md` says it in a sentence, under "Chat" or where the window as a whole is described.
 - **Not here.** Scrolling that goes on after a short click on the wheel. A mark of our own.
+
+### 64. What the second try has found: the settings
+
+- **Goal.** A tester has gone through everything beside the chat a second time (24 December, at 972f6ef). Nothing broke. This task mends what they found on the pages and in the dialogs of the
+  settings, and 65 the rest.
+- **Files.** `ui`: `servers.rs`, `accounts.rs`, `settings_sidebar.rs`, `dialog.rs` with `dialog/`, `page.rs`, `notice.rs`, `name_value.rs`. App: `settings.rs` with `settings/`, `server_form/`,
+  `projects/`. Core: `reach.rs`, `agent/chat/` for the address of an API. Their texts and the tests beside them.
+- **Given.** The pictures of the tester, `C:/Users/lurkm/AppData/Local/Temp/claude/s/919021017059/scratchpad/try2-rest/<name>.png`: 192-twice, 195-figma-off, 196-pg-off, 179-local-3, 140-start,
+  149-pstart, 305-addkey-wrong, 45-removed, 76-acc-codex2, 91-api-odd, 151-twice, 240-gone-settings, 272-720-tab, 259-1200. The frames `settings-*`, `add-*`, `edit-*`, `replace-account-key`.
+- **Done when.**
+  - By keyboard, whoever presses "Reconnect" or "Sign in" of a server keeps the focus where a second Enter does no harm: on that button as long as it is there, also when it comes back, otherwise on
+    the row. It never goes to the switch by itself. Now the second Enter switches the server off.
+  - By keyboard, switching a server off or on leaves the focus on its switch, also when the button beside it comes or goes.
+  - Whatever takes away the control that has the focus gives the focus to what stands for it then: "Reconnect", "Sign in", "Cancel" and "Sign out" on the pages of the settings, also when they were
+    pressed with the pointer (then without a ring). Opening the settings or the page of a project by keyboard puts it on the entry of that page in the sidebar of the settings, and so does removing the
+    project whose page is open.
+  - "Add server" shows what a failing program printed, as the list of servers does, in the same box with its copy button.
+  - "Start with", in General and on the page of a project, says beside each account that cannot work now what is the matter, in the words of the account menu of a chat: "Signed out", "Key refused",
+    "No key", "Not installed". It can be chosen all the same.
+  - A key that is refused is selected as a whole, in "Add account", "Add key" and "Replace key": the next one that is pasted takes its place.
+  - "Add account" offers no agent that is not installed: its line in the choice is dim and says "Not installed". If the only thing one could add is such an agent, the page says so already.
+  - The address of an API may end in `/chat/completions`, `/models` or a slash: that end is taken off, and the field and the list show what is kept. Everything else is told as now.
+  - A folder that is trusted already is not added again, and the page says so where it says why a folder is refused: "`<folder>` is trusted already."
+  - The page of a project whose folder is gone says so as its chat does, in the same words, and the trusted folders below can still be read and removed.
+  - For a screen reader each "More", "Remove", "Edit", "Reconnect", "Sign in" and each switch of the settings names whose it is, as in "Remove Postgres". What is seen stays as it is.
+  - `runner.log` names in "a server or an API was not reached" which server or API it was, by its name. No address, for a key can stand in one.
+  - The ring around "More options" leaves the arrow room. In a notice a path breaks after a folder and not after "E:". The same thing is said in the same words in the settings and in the chat:
+    "doesn't accept".
+  - A press on the note under a name that is refused is not heard by what lies under it.
+- **Not here.** The sidebar of the chats, the menus of a chat and what stands under the message box (65). Another look for a page or a dialog.
+
+### 65. What the second try has found: the sidebar, the menus and the message box
+
+- **Goal.** The other half of what the tester found beside the chat (24 December, at 972f6ef), with what the reviews of 59 and 60 left over.
+- **Files.** `ui`: `controls.rs` (`tip`), `rows.rs` with `rows/`, `sidebar.rs`, `menu.rs` with `menu/`, `agent_menu.rs`, `under_box.rs`, `search.rs`, `message_box.rs`, `question.rs`, `pane/list.rs`,
+  `details.rs`. App: `sidebar/`, `chats/`, `chat/project_menu.rs`, `chat/servers_menu.rs`, `chat/message_box.rs`, `chat/end.rs`. Their texts and the tests beside them.
+- **Given.** The pictures of the tester, `C:/Users/lurkm/AppData/Local/Temp/claude/s/919021017059/scratchpad/try2-rest/<name>.png`: 317-tip, 318-tip-after, 22, 23, 11-hover-website, 156-untrust,
+  65-or-none, 232-agentmenu-after, 213-deleted, 215-archived, 221-brought, 123-agentmenu, 127-accmenu, 17-project-menu, 226-search, 18-project-menu-tip, 61-n720-new-agent, 137-removed-acc,
+  251-pg-press, 324-sent-none, 326-old-none, 135-chat-replaced, 60-n720-side. The frames `servers-menu`, `details-states`, `project-menu`, `agent-menu`. lurq's `Tooltip` takes the pointer on purpose,
+  so that one can move onto it; it has `placement`, `over` and `offset`.
+- **Done when.**
+  - A tip never lies over something one may want to press next. For the rows of the sidebar and of its sister in the settings it stands to the right of the row, over the page. In a menu it stands
+    beside the menu, for a button in a list beside that button. Whoever rests on a row until its tip shows, goes to the next row and clicks at once has clicked that row, up and down, in the sidebar
+    and in every menu. Where the window has no room beside, it stands below the last row or above the first.
+  - Enter in a menu with a search that finds nothing does nothing: one types on, Backspace works, Esc closes it and gives the focus back.
+  - After a chat that is not shown was deleted, archived or brought back by keyboard, the focus stands on the row that has taken its place, or on the last one, or on "New chat" if there is none. After
+    "Show more" it is on the first row that was not there before, after "Show less" on "Show more". After "Replace key" from a turn that failed it is in the message box.
+  - Under the message box long names give way first: that of the project, then that of the account, each down to a few letters. Mode and tools keep their words until that is not enough. Nobody has to
+    guess whether it is Autopilot.
+  - Of two projects whose folders have the same name each one says in the quiet colour, behind its name, the nearest folder above in which they differ, as in "website · client-a": in the sidebar, in
+    that of the settings, in the search and under the message box. Others look as before. A path in the project menu is cut so that its end can be read.
+  - A turn that failed because of an account that was removed since says that this account has been removed, and not that the agent is signed out.
+  - In the tools menu a server that can't connect has "Reconnect" in the place and the look of "Sign in", as in the details of a chat; its tip says why it can't. It connects anew and switches nothing.
+  - Without any account the message box says why nothing is sent: Enter puts the focus on "Add an account", which stands there in the attention colour then, and the tips of the dim "Send" and "Try
+    again" say "Add an account first".
+  - Two questions wait in a chat and somebody double clicks the cross of the first: only the first is dropped (left over from 59: `Question::turns` in `ui/src/question.rs`).
+  - In the lists of the panes and in the details a press on the last pixels of a row beside the scroll bar is one on the row, as it is in the sidebar since 60.
+  - The tip in the project menu does not begin with "·". The scroll bar of the agent menu leaves room to what stands beside it.
+  - In a window of 720 by 480 the sidebar that is laid over the page shows the open chat each time it opens, also after another chat was opened or the window was made smaller meanwhile. The tester saw
+    it once at an old place: if that cannot be brought about, a test for these cases is enough.
+- **Not here.** The pages and dialogs of the settings (64). Scrolling with the wheel held down (63). What a second try of the chat will find.
 
 ## Left out
 

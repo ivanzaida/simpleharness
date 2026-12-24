@@ -89,7 +89,7 @@ impl Component for Changes {
       None => (Arc::from(path), None),
     });
 
-    let rows: Vec<File> = files.iter().map(|file| row(file)).collect();
+    let rows: Vec<File> = files.iter().map(|file| row(&words, file)).collect();
     let note = (!rows.is_empty()).then(|| words.t_count("panes.files", rows.len()).to_string());
     let lines = all_lines(rows.iter().filter_map(|row| row.lines));
     let mut pane = pane(self.top.heading(&props, &words.t("panes.changes"), note, Some(lines)));
@@ -115,13 +115,14 @@ impl Component for Changes {
   }
 }
 
-fn row(edited: &Edited) -> File {
+fn row(words: &Words, edited: &Edited) -> File {
+  let agent = edited.who.agent.as_str();
   File {
     path: edited.path.as_str().into(),
     from: edited.from.as_deref().map(Arc::from),
     how: edited.how,
     lines: edited.lines,
-    applied_by: Some(edited.who.agent.as_str().into()),
+    applied_by: Some(words.asked_by(&edited.who).unwrap_or_else(|| agent.into())),
   }
 }
 

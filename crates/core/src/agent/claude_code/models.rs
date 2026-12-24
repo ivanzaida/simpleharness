@@ -60,6 +60,7 @@ fn read(models: Value) -> Option<Vec<Model>> {
       // It says so only at the end of a turn.
       context_window: None,
       limited_as: model.resolved_model.as_deref().and_then(limited).map(Into::into),
+      sees_pictures: None,
     })
     .collect();
   (!models.is_empty()).then_some(models)
@@ -80,6 +81,7 @@ fn documented() -> Vec<Model> {
     efforts: ["low", "medium", "high", "xhigh", "max"].map(String::from).into(),
     context_window: None,
     limited_as: limited(id).map(Into::into),
+    sees_pictures: None,
   })
   .into()
 }

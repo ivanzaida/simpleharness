@@ -14,6 +14,7 @@ use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::theme::Space;
 
 use crate::controls::Paper;
+use crate::parts::alone;
 use crate::support::Screen;
 
 const WIDTH: u32 = 656;
@@ -139,6 +140,7 @@ fn about(is: f32, drawn: f32, what: &str) {
 
 #[test]
 fn message_box_is_as_large_as_drawn() {
+  let _alone = alone();
   for (pictures, height) in [(0, 77.0), (1, 145.0), (11, 209.0)] {
     let mut screen = Draft::new("", pictures).screen();
     about(screen.bounds("message").height, height, "the box");
@@ -188,6 +190,7 @@ fn message_box_grows_with_its_text_and_then_scrolls() {
 
 #[test]
 fn message_box_gives_way_where_there_is_less_room() {
+  let _alone = alone();
   let draft = Draft::new(&"One more line\n".repeat(12), 40);
   let mut screen = draft.shown((WIDTH, 300));
   let whole = screen.bounds("message").height;
@@ -232,6 +235,7 @@ fn message_box_takes_the_focus_when_it_is_asked_for() {
 
 #[test]
 fn message_box_sends_with_enter() {
+  let _alone = alone();
   let draft = Draft::new("", 0);
   let mut screen = draft.screen();
   let page = Arc::new(Mutex::new(0));
@@ -439,6 +443,7 @@ fn message_box_stops_nothing_with_a_second_press_on_send() {
 
 #[test]
 fn message_box_is_locked_while_the_message_is_on_its_way() {
+  let _alone = alone();
   let draft = Draft::new("Where does it get lost?", 2);
   let mut screen = draft.screen();
   screen.click("message-text");
@@ -471,6 +476,7 @@ fn message_box_is_locked_while_the_message_is_on_its_way() {
 
 #[test]
 fn message_box_holds_the_place_of_a_picture_that_is_still_being_read() {
+  let _alone = alone();
   let draft = Draft::new("", 1);
   draft
     .pictures
@@ -499,6 +505,7 @@ fn message_box_holds_the_place_of_a_picture_that_is_still_being_read() {
 
 #[test]
 fn message_box_scrolls_its_pictures_after_three_rows() {
+  let _alone = alone();
   let draft = Draft::new("", 30);
   let mut screen = draft.screen();
   let three = 3.0 * 56.0 + 2.0 * 8.0;
@@ -556,6 +563,7 @@ fn message_box_takes_the_words_of_what_was_copied_with_its_picture() {
 
 #[test]
 fn message_box_says_that_the_model_sees_no_pictures() {
+  let _alone = alone();
   let draft = Draft::new("", 0);
   draft.sees_none.set(true);
   let mut screen = draft.screen();
@@ -570,6 +578,7 @@ fn message_box_says_that_the_model_sees_no_pictures() {
 
 #[test]
 fn message_box_goes_on_in_the_text_when_a_picture_is_taken_away() {
+  let _alone = alone();
   let draft = Draft::new("", 3);
   let mut screen = draft.screen();
   screen.click("picture-1-remove");
@@ -602,6 +611,7 @@ fn message_box_goes_on_in_the_text_when_a_picture_is_taken_away() {
 
 #[test]
 fn message_box_goes_on_while_pictures_come() {
+  let _alone = alone();
   let draft = Draft::new("", 0);
   let mut screen = draft.screen();
   screen.click("message-text");
@@ -620,6 +630,7 @@ fn message_box_goes_on_while_pictures_come() {
 
 #[test]
 fn message_box_is_gone_through_with_tab() {
+  let _alone = alone();
   let mut screen = Draft::new("Fix it", 1).screen();
   let mut passed = Vec::new();
   for _ in 0..6 {
@@ -639,6 +650,7 @@ fn message_box_is_gone_through_with_tab() {
 
 #[test]
 fn message_box_renders_nothing_else_while_one_writes() {
+  let _alone = alone();
   let with_pictures = Draft::new("", 2);
   let mut screen = with_pictures.screen();
   screen.click("message-text");
@@ -709,6 +721,7 @@ fn message_box_forgets_the_draft_before() {
 
 #[test]
 fn message_box_fits_where_there_is_little_room() {
+  let _alone = alone();
   let mut draft = Draft::new(&"W".repeat(300), 40);
   draft.sees_none.set(true);
   let long = "Harbour".repeat(12);
@@ -737,6 +750,7 @@ fn message_box_fits_where_there_is_little_room() {
 
 #[test]
 fn message_box_says_whole_what_it_cuts() {
+  let _alone = alone();
   let long = "Ollama on the workstation in the studio";
   for (agent, model, width, says) in [
     (

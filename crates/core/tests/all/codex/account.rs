@@ -145,7 +145,9 @@ async fn codex_lists_the_models_of_the_account() {
     of("hidden", json!({"visibility": "hide", "priority": 0})),
     of(
       "plan-only",
-      json!({"supported_in_api": false, "priority": 0, "context_window": null}),
+      json!({
+        "supported_in_api": false, "priority": 0, "context_window": null, "input_modalities": ["text", "image"],
+      }),
     ),
   ];
   models["models"].as_array_mut().unwrap().splice(1..1, more);
@@ -157,12 +159,14 @@ async fn codex_lists_the_models_of_the_account() {
   let ids: Vec<_> = found.iter().map(|model| model.id.as_str()).collect();
   assert_eq!(ids, ["plan-only", "one", "two"]);
   assert_eq!((found[0].name.as_str(), found[0].context_window), ("plan-only", None));
+  assert_eq!(found[0].sees_pictures, Some(true));
   assert_eq!(
     (found[1].name.as_str(), found[1].context_window),
     ("Model One", Some(1000))
   );
   assert_eq!(found[1].efforts, ["low", "high"]);
   assert_eq!(found[2].efforts, [""; 0]);
+  assert_eq!((found[1].sees_pictures, found[2].sees_pictures), (None, Some(false)));
 
   let key = signed_in("API key configured - ***\n");
   let found = key.agent().models().await.unwrap();
