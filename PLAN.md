@@ -483,7 +483,7 @@ tool of step 4 will use the same one.
 4. **DeepSeek's thinking mode with tools** has rules of its own for what is sent back. They are built after its documentation, and
    the real model used every tool in one turn of some thirty calls; a task of hours has not been tried.
 5. **`web_search` needs an account of Claude Code or Codex.** Search engines do not want automated browsers: of all that were tried
-   on 2026-12-22, none answered ours for long, and the `robots.txt` of Google excludes its search pages. We do not get around that.
+   on 2026-12-22, none could be relied on, and the `robots.txt` of Google excludes its search pages. We do not get around that.
    So somebody with nothing but a DeepSeek key cannot search, and is told what helps. A search service with a key could stand
    beside it one day.
 6. CLI flags change between releases, so each agent gets a test that replays recorded output.
