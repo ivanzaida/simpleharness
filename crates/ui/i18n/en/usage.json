@@ -35,6 +35,10 @@
     "yuan": "¥{{amount}}"
   },
   "not_known": "not known",
+  "read": {
+    "plain": "{{name}}: {{says}}",
+    "with_more": "{{name}}: {{says}}, {{more}}"
+  },
   "resets": {
     "since": "has reset since",
     "today": "resets at {{time}}",

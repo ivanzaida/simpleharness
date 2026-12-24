@@ -16,5 +16,13 @@
   "trusted_folders": {
     "one": "{{count}} trusted folder",
     "other": "{{count}} trusted folders"
+  },
+  "usage": {
+    "all_accounts": "All accounts",
+    "given": "Given by {{agent}}",
+    "in_all": "Usage, {{says}}",
+    "of": "Usage, {{name}}: {{says}}",
+    "paid_in": "Paid in",
+    "until_reset": "{{says}} · {{resets}}"
   }
 }
