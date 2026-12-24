@@ -29,6 +29,7 @@ use tokio::time::timeout;
 use crate::support::NoTools;
 
 mod back;
+mod told;
 
 const PROJECT: &str = r"C:\code\app";
 
