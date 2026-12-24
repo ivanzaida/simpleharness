@@ -13,6 +13,7 @@ mod screen;
 #[path = "../../../link/tests/all/runner/stage.rs"]
 #[allow(dead_code)]
 mod stage;
+mod usage;
 
 use std::path::{Path, PathBuf};
 use std::process::exit;
@@ -23,6 +24,7 @@ use simpleharness_core::browser;
 use simpleharness_core::keys::Keys;
 use simpleharness_core::tools::web_search::Engine;
 use simpleharness_core::work::room::{Agents, OfSettings};
+use simpleharness_core::work::usage::NOT_TWICE_WITHIN;
 use simpleharness_core::work::{Means, program};
 
 use crate::support::keys::MemoryKeys;
@@ -42,6 +44,7 @@ fn means_with(agents: Arc<dyn Agents>, keys: Arc<dyn Keys>) -> Means {
       ..browser::Options::default()
     },
     engine: Engine::google(),
+    usage_not_twice_within: NOT_TWICE_WITHIN,
   }
 }
 
