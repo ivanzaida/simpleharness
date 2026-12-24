@@ -31,7 +31,7 @@ const MORE: usize = 100;
 #[derive(Clone, PartialEq)]
 pub struct ProjectProps {
   pub folder: String,
-  pub above: Option<String>,
+  pub differs_in: Option<String>,
   pub is_archive: bool,
 }
 
@@ -115,7 +115,7 @@ impl Component for ListedProject {
     let heading = ProjectRow {
       id: id.as_str().into(),
       folder: props.folder.clone(),
-      above: props.above.clone(),
+      differs_in: props.differs_in.clone(),
       folded,
       is_selected: self.hides_open.get(),
       buttons,

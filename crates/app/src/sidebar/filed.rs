@@ -21,7 +21,7 @@ pub struct Filed {
 #[derive(Debug, PartialEq)]
 pub struct OfProject {
   pub folder: String,
-  pub above: Option<String>,
+  pub differs_in: Option<String>,
   pub chats: Arc<[ChatId]>,
   pub archived: Arc<[ChatId]>,
 }
@@ -37,7 +37,7 @@ impl Filed {
       let [chats, archived] = own.remove(&*project.folder).unwrap_or_default();
       OfProject {
         folder: project.folder.clone(),
-        above: apart.above(&project.folder).map(str::to_owned),
+        differs_in: apart.differs_in(&project.folder).map(str::to_owned),
         chats: chats.into(),
         archived: archived.into(),
       }

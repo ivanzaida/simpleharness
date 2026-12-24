@@ -219,7 +219,7 @@ fn cards() -> Shown {
 #[derive(Clone, PartialEq)]
 struct Project {
   folder: &'static str,
-  above: Option<&'static str>,
+  differs_in: Option<&'static str>,
   mark: Option<Mark>,
   is_folded: bool,
   is_selected: bool,
@@ -228,7 +228,7 @@ struct Project {
 fn projects() -> Shown {
   let project = |folder, mark, is_folded| Project {
     folder,
-    above: None,
+    differs_in: None,
     mark,
     is_folded,
     is_selected: false,
@@ -238,7 +238,7 @@ fn projects() -> Shown {
       let folds = kept.clone();
       let Project {
         folder,
-        above,
+        differs_in,
         mark,
         is_folded,
         is_selected,
@@ -246,7 +246,7 @@ fn projects() -> Shown {
       ProjectRow {
         id: folder.into(),
         folder: folder.to_owned(),
-        above: above.map(str::to_owned),
+        differs_in: differs_in.map(str::to_owned),
         folded: is_folded.then_some((2, mark)),
         is_selected: is_selected && is_folded,
         buttons: vec![
@@ -271,7 +271,7 @@ fn projects() -> Shown {
       SIDEBAR,
       "With the name of another one",
       drawn(Project {
-        above: Some("client-a"),
+        differs_in: Some("client-a"),
         ..project(r"E:\client-a\website", None, true)
       }),
     )
@@ -279,7 +279,7 @@ fn projects() -> Shown {
       SIDEBAR,
       "With the long name of another one",
       drawn(Project {
-        above: Some("northwind-ferries"),
+        differs_in: Some("northwind-ferries"),
         ..project(r"E:\northwind-ferries\timetables-of-the-harbour-office", None, true)
       }),
     )

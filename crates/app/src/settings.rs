@@ -79,9 +79,9 @@ fn listed(projects: &[settings::Project]) -> Arc<[Project]> {
   let listed = projects.iter().map(|project| Project {
     folder: project.folder.as_str().into(),
     name: written_out(project.name()).into_owned(),
-    above: apart
-      .above(&project.folder)
-      .map(|above| written_out(above).into_owned()),
+    differs_in: apart
+      .differs_in(&project.folder)
+      .map(|folder| written_out(folder).into_owned()),
   });
   listed.collect()
 }

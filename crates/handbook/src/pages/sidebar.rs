@@ -359,7 +359,7 @@ impl Component for OfProject {
     let heading = ProjectRow {
       id: format!("{list}-{}", project.name).into(),
       folder: format!(r"E:\code\{}", project.name),
-      above: None,
+      differs_in: None,
       folded: is_folded.then_some((project.chats.len(), urgent)),
       is_selected: is_folded && project.chats.iter().any(|(name, ..)| open.get() == Some(*name)),
       buttons,

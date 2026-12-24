@@ -96,7 +96,7 @@ impl Component for Sidebar {
             projects: shown
               .map(|own| ProjectProps {
                 folder: own.folder.clone(),
-                above: own.above.clone(),
+                differs_in: own.differs_in.clone(),
                 is_archive,
               })
               .collect(),

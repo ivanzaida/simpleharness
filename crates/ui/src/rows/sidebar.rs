@@ -36,8 +36,7 @@ pub fn button(ctx: &mut Ctx, symbol_name: &'static str, label: &str) -> Button {
 pub struct ProjectRow {
   pub id: Arc<str>,
   pub folder: String,
-  /// The folder in which it differs from another project of the same name.
-  pub above: Option<String>,
+  pub differs_in: Option<String>,
   pub folded: Option<(usize, Option<Mark>)>,
   pub is_selected: bool,
   pub buttons: Vec<Element>,
@@ -49,7 +48,7 @@ impl ProjectRow {
     let shown = Shown {
       id: self.id,
       name: written_out(split_path(&self.folder).0).into(),
-      above: self.above.map(|above| written_out(&above).into()),
+      differs_in: self.differs_in.map(|folder| written_out(&folder).into()),
       folder: Some(written_out(&self.folder).into()),
       sign: Sign::Folder {
         is_folded: self.folded.is_some(),
@@ -99,7 +98,7 @@ impl ChatRow {
     let shown = Shown {
       id: self.id,
       name: self.name.into(),
-      above: None,
+      differs_in: None,
       folder: None,
       sign: Sign::Mark(self.mark),
       chats: None,
@@ -124,7 +123,7 @@ impl From<ChatRow> for Element {
 struct Shown {
   id: Arc<str>,
   name: Arc<str>,
-  above: Option<Arc<str>>,
+  differs_in: Option<Arc<str>>,
   folder: Option<Arc<str>>,
   sign: Sign,
   chats: Option<usize>,
@@ -153,7 +152,7 @@ impl PartialEq for Shown {
     on_menu
       && Arc::ptr_eq(&self.on_click, &other.on_click)
       && (&self.id, &self.name) == (&other.id, &other.name)
-      && (&self.above, &self.folder) == (&other.above, &other.folder)
+      && (&self.differs_in, &self.folder) == (&other.differs_in, &other.folder)
       && (self.sign, &self.age) == (other.sign, &other.age)
       && (self.chats, self.mark) == (other.chats, other.mark)
       && (self.is_selected, self.has_open_menu) == (other.is_selected, other.has_open_menu)
@@ -238,14 +237,14 @@ impl Component for SidebarRow {
     };
     let name = |has: Tip| {
       let name = cut(&shown.name, of).name().tip(has);
-      let name = match &shown.above {
-        Some(above) => Row::new()
+      let name = match &shown.differs_in {
+        Some(folder) => Row::new()
           .min_width(0.0)
           .flex_shrink(1.0)
           .spacing(Space::Xs)
           .align_items(Alignment::Center)
           .child(name)
-          .child(behind(above, Tip::Never))
+          .child(behind(folder, Tip::Never))
           .into(),
         None => Element::from(name),
       };
@@ -262,8 +261,8 @@ impl Component for SidebarRow {
       Some(folder) => tip_beside(ctx, folder).mount(ctx, name(Tip::Never)),
       None => name(Tip::WhenCut).into(),
     };
-    let called = match &shown.above {
-      Some(above) => format!("{} · {above}", shown.name).into(),
+    let called = match &shown.differs_in {
+      Some(folder) => format!("{} · {folder}", shown.name).into(),
       None => shown.name.clone(),
     };
     let on_click = shown.on_click.clone();

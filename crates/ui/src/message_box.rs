@@ -60,8 +60,7 @@ pub enum State {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Press {
   Send,
-  /// Enter, with `State::NoAccount`.
-  NeedsAccount,
+  SendWithoutAccount,
   Stop,
   TakeBack,
   Attach,
@@ -285,7 +284,7 @@ impl Whole {
     let (keys, text, has_pictures) = (self.keys.clone(), message.text.clone(), !message.pictures.is_empty());
     let enters = match message.state {
       State::Ready => Some(Press::Send),
-      State::NoAccount => Some(Press::NeedsAccount),
+      State::NoAccount => Some(Press::SendWithoutAccount),
       State::CannotSend | State::NotYet | State::AgentWorks | State::OnItsWay => None,
     };
     let enters = enters.map(|press| message.on(press));

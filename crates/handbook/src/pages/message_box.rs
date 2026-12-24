@@ -488,7 +488,7 @@ impl Chat {
         Err(why) => set(&self.left_out, Some(format!("The picture was left out: {why}"))),
       },
       Press::Files(files) => self.attach_files(&files),
-      Press::NeedsAccount => {
+      Press::SendWithoutAccount => {
         set(&self.is_account_needed, true);
         self.focus.focus(&self.add);
       }

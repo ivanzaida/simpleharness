@@ -77,7 +77,7 @@ impl Stage {
 fn project(folder: &str, name: &str) -> Project {
   Project {
     folder: folder.into(),
-    above: None,
+    differs_in: None,
     name: name.to_owned(),
   }
 }
