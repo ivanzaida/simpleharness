@@ -68,10 +68,22 @@ pub fn outlives_its_message(chat: &OpenChat) -> impl Fn() + Send + Sync + use<> 
     };
     let is_there = lines.iter().any(|line| line.key == Key::Entry(editing.message));
     if !is_there {
-      let Draft { text, pictures } = &editing.draft;
-      chat.draft.begins_with(&text.get_untracked(), &pictures.get_untracked());
-      change(&Queue::of(&chat), |queue| queue.moves(&editing.draft, &chat.draft));
-      chat.editing.set(None);
+      goes_into_the_draft(&chat, &editing);
     }
   }
+}
+
+/// Two can want this at once, the effect and whoever has gone back in this window: only one of them may do it.
+pub fn goes_into_the_draft(chat: &OpenChat, editing: &Arc<Editing>) {
+  let mut is_mine = false;
+  chat.editing.update(|now| {
+    let own = now.take_if(|now| Arc::ptr_eq(now, editing));
+    is_mine = own.is_some();
+  });
+  if !is_mine {
+    return;
+  }
+  let Draft { text, pictures } = &editing.draft;
+  chat.draft.begins_with(&text.get_untracked(), &pictures.get_untracked());
+  change(&Queue::of(chat), |queue| queue.moves(&editing.draft, &chat.draft));
 }
