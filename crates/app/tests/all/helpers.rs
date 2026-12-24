@@ -9,6 +9,7 @@ use simpleharness::side::helpers::{HelperTask, HelperTaskProps, Helpers, Helpers
 use simpleharness::side::tasks::{Tasks, TasksProps};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::task::{Task, TaskState};
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, HelperNews};
 use simpleharness_ui::pane::{self, Heading, Pin};
 
@@ -121,7 +122,7 @@ fn helps(chat: &mut Conversation, number: u32, name: &str, ended: Option<Ended>)
 fn failed() -> Ended {
   Ended::Failed(Failure {
     kind: FailureKind::Other,
-    sentence: "It ran out of words.".to_owned(),
+    told: Told::said("It ran out of words."),
   })
 }
 
@@ -186,10 +187,9 @@ fn loses_the_runner(screen: &mut Screen) {
 fn finds_the_runner(screen: &mut Screen) {
   screen.stage.reach(Reach::Works);
   let known = screen.desk.known.clone();
-  screen.until("the runner is back", |screen| {
-    screen.wait(SECOND);
-    !known.is_away()
-  });
+  known.try_again();
+  screen.until("the runner is there", |_| known.is_there());
+  screen.settle();
 }
 
 #[test]

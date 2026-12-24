@@ -69,7 +69,7 @@ pub fn stop(desk: &Desk, chat: &OpenChat, work: Work, state: State) {
   let known = desk.known.clone();
   desk.spawn(async move {
     if let Err(refusal) = known.ask(ask).await {
-      says(Some(refusal.sentence.into()));
+      says(Some(refusal.told.sentence.into()));
     }
   });
 }
