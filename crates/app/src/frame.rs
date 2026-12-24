@@ -17,7 +17,6 @@ use crate::chat::{Chat, ChatProps};
 use crate::desk::Desk;
 use crate::first_start::FirstStart;
 use crate::frame::title_bar::TitleBar;
-use crate::known::Connection;
 use crate::place::{Dialog, Place};
 use crate::runner_gone::RunnerPage;
 use crate::settings::{Settings, SettingsProps, SettingsSidebar};
@@ -79,8 +78,7 @@ impl Component for Middle {
     let row = Row::new().size(ALL, ALL);
     let known = &desk.known;
     if !known.has_begun().get() {
-      let gone = matches!(known.connection().get(), Connection::Gone { .. });
-      return row.with_children(gone.then(|| ctx.mount_keyed::<RunnerPage>("gone", ())));
+      return row.child(ctx.mount_keyed::<RunnerPage>("gone", ()));
     }
     let place = desk.places.now().get();
     let sidebar = match (&place, desk.side.sidebar().get()) {

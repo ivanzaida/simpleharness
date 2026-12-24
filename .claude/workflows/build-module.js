@@ -11,8 +11,9 @@ export const meta = {
   ],
 }
 
-// The path alone, nothing, or { file, tasks: [2, 3], branches: { 2: 'worktree-agent-1a2b' }, note: 'The database is at ...' }.
+// The path alone, nothing, or { file, tasks: [2, 3], branches: { 2: 'worktree-agent-1a2b' }, note: 'The database is at ...', merge: false }.
 // `tasks` are the only ones to work on, and a task that has a branch already is reviewed and not built again.
+// With `merge: false` it ends once all are reviewed: the `approved` branches are for whoever has started it to merge and to test.
 const given = typeof args === 'string' ? { file: args } : args || {}
 
 const ROUNDS = 3
@@ -241,18 +242,21 @@ log(jobs.length ? `${jobs.length} of ${plan.tasks.length} open tasks: ${jobs.map
 
 const settled = await settleAll(jobs)
 const ready = settled.filter(isApproved)
-let merged = ready.length ? await merge(ready) : null
+const merges = given.merge !== false
+let merged = merges && ready.length ? await merge(ready) : null
 const inside = new Set(merged ? merged.merged : [])
 const result = more => ({
   file: plan.file,
   branch: plan.branch,
   merged: [...inside],
+  approved: ready.filter(job => !inside.has(job.number)).map(({ number, name, branch }) => ({ number, name, branch })),
   open: settled.filter(job => !isApproved(job)).map(({ number, name, why, branch }) => ({ number, name, why, branch })),
   decided,
   left,
   branches,
   ...more,
 })
+if (!merges) return result({ notTried: ['the whole, and the approved branches together, for this run merges nothing'] })
 if (ready.length && (!merged || merged.stopped)) {
   return result({ stopped: merged ? merged.stopped : 'Whoever merged was stopped; look at the checkout.' })
 }
