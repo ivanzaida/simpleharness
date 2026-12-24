@@ -358,6 +358,7 @@ how they are used in `examples/` and `tests/`.
 | 53 | 1 | Small faults, once more | left-faults | merged |
 | 54 | 1 | Saved before the runner goes | saved-end | merged |
 | 55 | 1 | Tests that do not mind a busy computer | steady-tests | merged |
+| 56 | 4 | What the reviews have left | last-faults | planned |
 
 ### 1. The connection to the runner
 
@@ -1653,6 +1654,34 @@ how they are used in `examples/` and `tests/`.
     the report where it does not.
 - **Not here.** What tools and agents do.
 
+
+### 56. What the reviews have left
+
+- **Goal.** What earlier reviews have found behind the screens, and nobody has mended yet, is mended, each with a test that fails without it.
+- **Files.** In `crates/app/src` `known.rs`, `known/`, `chat/message_box/sent.rs`, `chat/attached/`, `chat/models/choice.rs` and `chat/end/again.rs`; in `crates/core/src` `helpers.rs`,
+  `work/limits.rs`, `process.rs` and the program of the runner; `Limit` in `crates/link`; the tests beside them. Task 29 goes through the same files with a real runner as soon as the frame is there;
+  30 and 31 have the look.
+- **Given.** `Stage` in `crates/app/tests/all/support/` plays the runner for the window; what the runner itself does is tried by the tests of `crates/core`.
+- **Done when.**
+  - A chat that was begun when the runner went right after `Ask::Begin` does not stay in the list as an empty one.
+  - A message that waits for a picture notes its page at Enter and not when it goes. New chat in ferry-times, paste a large picture, Enter, open another chat before the picture is read: "Back" leads
+    to the chat that was begun, and not to the next empty new chat.
+  - A waiting message that is taken back, or not sent for another reason, leaves the page as a normal send does (`show_again`): the project of the page is the one of the place, and another one can be
+    chosen.
+  - A picture that is still being read is not lost when ten other chats are opened meanwhile (`known/chats/list.rs`).
+  - A server that another window changes, renames or removes does not keep the reason of its last failed sign-in in this one.
+  - A helper whose task panics ends as failed. Now `Helpers::give` only logs it, and the chat counts as working until everything in it is stopped.
+  - Windows shows no message box of its own when the file of a program is none, as a broken `codex.exe` or browser: the runner would hang until somebody clicks it away.
+    `SetErrorMode(SEM_FAILCRITICALERRORS)` at the start of the runner should prevent it, for all that it starts too. A runner that crashes is not kept for the crash report of Windows, which takes 5 to
+    44 s, and its agents and commands with it (`leave_no_crash_report` in `process.rs`). Both are tried with a program that breaks, and no box ever comes on the screen: the person may sit there.
+  - The runner says which model has met a limit (`ran_as` in `work/limits.rs`), so that Claude Code's "Default" is shown as used up in a new chat and in the settings as well when "Opus" is, and the
+    window no longer finds it out from the ends of the same chat by their time.
+  - These ways have a test: "Add project" under the message box with a folder that the runner refuses (`chat.refused`), and on the first page; a trusted folder that is added on the page of a project
+    (`stage.picks(..)`); an account that is being tried while the whole window closes; a model that is chosen by presses in the menu of an account on the page Agents, and that its row shows it at
+    once.
+  - Two tests no longer fail now and then: `server_form_takes_news_that_come_after_the_reply`, whose `is_open` asserts inside `until` that the open dialogs and what is drawn are the same, and
+    `conversation_keeps_the_order_in_which_a_tool_was_sent_what_it_was`, which changes an entry in the database before it is saved. Others with the same two mistakes are looked for.
+- **Not here.** What only looks wrong (30, 31), and what a real runner shows (29).
 
 ## Left out
 
