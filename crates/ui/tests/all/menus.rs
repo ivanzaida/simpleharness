@@ -1,5 +1,6 @@
 mod dialogs;
 mod frames;
+mod low;
 mod motion;
 mod presses;
 mod rows;
@@ -19,6 +20,7 @@ use simpleharness_ui::controls::{menu_button, quiet};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::{self, Listening};
 use simpleharness_ui::menu::{Handle, Line, Menu, OnPage, WIDE, WIDTH, choice, item, menu, more, note, search};
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::rows::badge;
 
 use self::sight::Sight;
@@ -828,6 +830,7 @@ fn menus_open_a_page_in_their_place_and_lead_back() {
   screen.click("Codex");
   screen.settle();
   assert_eq!(screen.text("more-label"), "Show more · 4");
+  screen.wait(DOUBLE);
   screen.click("more");
   assert!(screen.is_there("line-6"));
   assert_eq!(screen.text("more-label"), "Show less");
@@ -837,6 +840,19 @@ fn menus_open_a_page_in_their_place_and_lead_back() {
   screen.settle();
   assert!(screen.is_there("find"), "it opens at its first page");
   assert_eq!(screen.focus().as_deref(), Some("find"));
+}
+
+#[test]
+fn menus_close_with_the_first_esc_though_a_tooltip_is_shown() {
+  let mut screen = opened(Pages::new().fills());
+  screen.click("Codex");
+  screen.hover("back");
+  screen.wait(REST);
+  assert!(screen.shows("Back from Codex"));
+  screen.key("Esc");
+  screen.settle();
+  assert!(!screen.is_there("menu"));
+  assert_eq!(screen.focus().as_deref(), Some("opens"));
 }
 
 #[test]
@@ -873,6 +889,43 @@ fn menus_close_and_give_the_focus_back() {
     assert_eq!(!heard.take().is_empty(), matches!(way, "choice" | "Enter"), "{way}");
     assert_eq!(behind.take(), [""; 0], "{way}");
   }
+}
+
+#[test]
+fn menus_leave_the_focus_where_it_was_and_esc_leads_to_their_button() {
+  let (mut screen, _) = opens_at((40.0, 40.0), SIZE, |_, menu| menu.item(item("Rename").id("rename")));
+  for (way, focus) in [("choice", "behind"), ("beside", "behind"), ("Esc", "opens")] {
+    screen.click("behind");
+    screen.click("opens");
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("rename"), "{way}");
+    match way {
+      "choice" => screen.click("rename"),
+      "beside" => screen.click_at(600.0, 500.0, MouseButton::Left, 1),
+      key => screen.key(key),
+    }
+    screen.settle();
+    assert!(!screen.is_there("menu"), "{way}");
+    assert_eq!(screen.focus().as_deref(), Some(focus), "{way}");
+  }
+}
+
+#[test]
+fn menus_open_on_the_line_that_is_ticked() {
+  let ticked = |number| lines(100).enumerate().map(move |(at, line)| line.checked(at == number));
+  let mut screen = opened(move |_, menu| menu.lines(ticked(70)));
+  assert_eq!(screen.focus().as_deref(), Some("line-70"));
+  assert!(screen.in_view("line-70"));
+  screen.scroll("line-70", -10_000.0);
+  screen.settle();
+  assert!(
+    !screen.in_view("line-70"),
+    "it is brought into view only as the menu opens"
+  );
+  screen.key("Esc");
+  screen.click("opens");
+  screen.settle();
+  assert!(screen.in_view("line-70"));
 }
 
 #[derive(Clone)]

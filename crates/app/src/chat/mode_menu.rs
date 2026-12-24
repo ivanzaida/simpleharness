@@ -9,9 +9,10 @@ use simpleharness_ui::signals::set;
 use simpleharness_ui::under_box::{Opens, mode_menu};
 use simpleharness_ui::words::mode_symbol;
 
+use crate::chat::after_choice::AfterChoice;
 use crate::desk::Desk;
 use crate::errand::Errand;
-use crate::known::OpenChat;
+use crate::known::{Choosing, OpenChat};
 
 #[derive(Clone, PartialEq)]
 pub struct ModeMenuProps {
@@ -23,14 +24,18 @@ pub struct ModeMenuProps {
 pub struct ModeMenu {
   desk: Desk,
   changes: Errand,
+  after_choice: AfterChoice,
 }
 
 impl Component for ModeMenu {
   type Props = ModeMenuProps;
 
   fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    let ModeMenuProps { chat, handle, .. } = ctx.props::<ModeMenuProps>();
     Self {
-      desk: Desk::of(ctx),
+      after_choice: AfterChoice::new(&desk, chat, handle),
+      desk,
       changes: Errand::default(),
     }
   }
@@ -50,11 +55,15 @@ impl Component for ModeMenu {
     let words = Words::of(ctx);
     let lines = modes.map(|(id, mode)| {
       let (desk, changes, chat) = (self.desk.clone(), self.changes.clone(), chat.clone());
+      let then = self.after_choice.chosen();
       choice(mode_symbol(mode), &words.mode(mode), &words.mode_says(mode))
         .id(format!("choose-mode-{id}"))
         .checked(mode == now)
         .disabled(is_busy)
-        .on_select(move || choose(&desk, &changes, &chat, mode))
+        .on_select(move || {
+          choose(&desk, &changes, &chat, mode);
+          then();
+        })
     });
     menu.items(lines)
   }
@@ -65,12 +74,11 @@ fn choose(desk: &Desk, changes: &Errand, chat: &OpenChat, mode: Mode) {
     set(&chat.chosen_mode, Some(mode));
     return;
   };
-  let (known, refused) = (desk.known.clone(), chat.refused.clone());
+  let (known, chat) = (desk.known.clone(), chat.clone());
   let ask = Ask::Mode { chat: number, mode };
   let asks = async move {
-    if let Err(refusal) = known.ask(ask).await {
-      refused.set(Some(refusal.into()));
-    }
+    let taken = known.ask(ask).await;
+    chat.chose(Choosing::Mode, taken.map(|_| ()));
     Ok(())
   };
   changes.run(desk, asks, |()| {});

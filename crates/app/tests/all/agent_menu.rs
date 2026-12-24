@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
+use lurq::app::events::MouseButton;
 use lurq::components::{Column, Row};
 use lurq::core::Signal;
 use lurq::node::Element;
@@ -22,6 +23,7 @@ use simpleharness_link::turn::{FailureKind, Step};
 use simpleharness_ui::controls::menu_button;
 use simpleharness_ui::menu::Handle;
 use simpleharness_ui::message_box::{MessageBox, State};
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::theme::Space;
 
 use crate::support::scene::{
@@ -93,6 +95,8 @@ fn opened(stage: &Stage) -> Screen<'_> {
 }
 
 fn press(screen: &mut Screen<'_>, id: &str) {
+  // The lines of two pages can lie in the same place.
+  screen.wait(DOUBLE);
   screen.click(id);
   screen.settle();
 }
@@ -312,6 +316,44 @@ fn agent_menu_leads_to_the_models_of_an_agent_in_the_same_space() {
 }
 
 #[test]
+fn agent_menu_takes_no_model_with_a_double_click_on_show_more() {
+  let stage = Stage::drawn();
+  stage.change(hundreds);
+  let mut screen = page(&stage, (792, 400));
+  screen.open(CSV);
+  let before = with(CLAUDE, OPUS, Some("high"));
+  goes_on(&mut screen, before.clone());
+  for (more, lines, all) in [("more-models", "model-", 9), ("more-found", "found-", 300)] {
+    press(&mut screen, "agent");
+    match more {
+      "more-found" => write(&mut screen, "maker"),
+      _ => press(&mut screen, "agent-Claude Code"),
+    }
+    screen.wait(DOUBLE);
+    screen.hover(more);
+    let line = screen.bounds(more);
+    let (x, y) = (line.x + line.width / 2.0, line.y + line.height / 2.0);
+    let press = |screen: &mut Screen<'_>| {
+      screen.click_at(x, y, MouseButton::Left, 1);
+      screen.settle();
+    };
+    press(&mut screen);
+    press(&mut screen);
+    assert_eq!(ids(&mut screen, lines).len(), all);
+    assert_eq!(goes_with(&screen).as_ref(), Some(&before));
+    screen.wait(DOUBLE);
+    press(&mut screen);
+    assert!(!screen.is_there("agent-menu"));
+    assert_ne!(
+      goes_with(&screen).as_ref(),
+      Some(&before),
+      "a model lies under the pointer"
+    );
+    goes_on(&mut screen, before.clone());
+  }
+}
+
+#[test]
 fn agent_menu_shows_the_chosen_model_also_where_the_list_hides_it() {
   let stage = Stage::drawn();
   let mut screen = begun(&stage);
@@ -381,6 +423,48 @@ fn agent_menu_takes_an_effort_and_what_the_agent_takes_by_itself() {
     begins_with(&stage),
     [with(CLAUDE, OPUS, Some("xhigh")), with(CLAUDE, OPUS, None)]
   );
+}
+
+#[test]
+fn agent_menu_lets_one_write_at_once_after_a_choice() {
+  let stage = Stage::drawn();
+  let mut screen = begun(&stage);
+  uses(&screen, &used_last());
+  let elsewhere = |screen: &mut Screen<'_>| {
+    press(screen, "under-box-tools");
+    key(screen, "Esc");
+    assert_eq!(screen.focus().as_deref(), Some("under-box-tools"));
+    press(screen, "agent");
+  };
+  for steps in [
+    &["used-codex-work-gpt-6.3-astra"][..],
+    &["agent-Claude Code", "model-claude-fable-5-2"],
+    &["agent-Claude Code", "effort", "effort-low"],
+  ] {
+    elsewhere(&mut screen);
+    for step in steps {
+      press(&mut screen, step);
+    }
+    assert!(!screen.is_there("agent-menu"));
+    assert_eq!(screen.focus().as_deref(), Some("message-text"), "{steps:?}");
+  }
+  elsewhere(&mut screen);
+  key(&mut screen, "Esc");
+  assert!(!screen.is_there("agent-menu"));
+  assert_eq!(screen.focus().as_deref(), Some("agent"));
+}
+
+#[test]
+fn agent_menu_begins_on_the_line_that_is_ticked() {
+  let stage = Stage::drawn();
+  let mut screen = begun(&stage);
+  uses(&screen, &used_last());
+  let third = used_last()[2].clone();
+  goes_on(&mut screen, third.clone());
+  press(&mut screen, "agent");
+  assert_eq!(checked(&mut screen, "used-"), ids(&mut screen, "used-")[..1]);
+  key(&mut screen, "Enter");
+  assert_eq!(goes_with(&screen), Some(third));
 }
 
 #[test]
@@ -1132,8 +1216,11 @@ fn agent_menu_opens_at_an_account_that_cannot_work() {
     assert_eq!(says(&screen, "account-of-agent"), "Team");
     assert_eq!(goes_with(&screen).unwrap().account, DEEPSEEK, "it is not chosen");
     assert_eq!(screen.focus().as_deref(), Some("back-to-agents"), "{word}");
-    // Esc could go to the tooltip of the button that has the focus.
-    press(&mut screen, "agent");
+    screen.hover("back-to-agents");
+    screen.wait(Duration::from_secs(2));
+    assert!(screen.shows("Back from DeepSeek"), "a tooltip is there");
+    screen.key("Esc");
+    screen.settle();
     assert!(!screen.is_there("agent-menu"), "{word}");
     press(&mut screen, "agent");
     assert!(screen.is_there("search-models"), "it was for that once");
@@ -1148,13 +1235,26 @@ fn agent_menu_says_where_the_runner_refuses_it() {
   let mut screen = opened(&stage);
   press(&mut screen, "agent-Claude Code");
   press(&mut screen, "model-claude-opus-5-5");
-  let refused = screen.desk.known.shown().get_untracked().refused.get_untracked();
-  assert_eq!(refused.unwrap().refusal.told.sentence, why);
+  let refused = |screen: &Screen| screen.desk.known.shown().get_untracked().refused.get_untracked();
+  assert_eq!(refused(&screen).unwrap().refusal.told.sentence, why);
   assert_eq!(
     goes_with(&screen).unwrap().model.as_deref(),
     Some("claude-opus-5-5"),
     "it counts for this chat"
   );
+  press(&mut screen, "under-box-account");
+  press(&mut screen, &format!("account-{PERSONAL}"));
+  assert_eq!(refused(&screen), None, "another account is chosen");
+
+  press(&mut screen, "agent");
+  press(&mut screen, "agent-Claude Code");
+  press(&mut screen, "model-claude-opus-5-5");
+  assert!(refused(&screen).is_some());
+  stage.obeys();
+  press(&mut screen, "agent");
+  press(&mut screen, "agent-Claude Code");
+  press(&mut screen, "model-claude-haiku-5-5");
+  assert_eq!(refused(&screen), None, "another model is taken");
 }
 
 #[test]
@@ -1219,10 +1319,12 @@ fn agent_menu_is_used_with_the_keys_alone() {
   assert_eq!(goes_with(&screen).unwrap().account, CLAUDE);
   assert_ne!(goes_with(&screen).unwrap().effort.as_deref(), Some("high"));
 
-  key(&mut screen, "Enter");
-  assert!(screen.is_there("agent-menu"), "the button has the focus again");
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  press(&mut screen, "agent");
   key(&mut screen, "Esc");
   assert!(!screen.is_there("agent-menu"));
+  key(&mut screen, "Enter");
+  assert!(screen.is_there("agent-menu"), "the button has the focus again");
 }
 
 #[test]
@@ -1498,4 +1600,39 @@ fn agent_menu_renders_only_what_shows_it() {
   let own: Vec<_> = renders.keys().filter(|name| name.contains("agent_menu")).collect();
   assert!(own.is_empty(), "nothing of it is shown: {renders:?}");
   assert!(matches!(screen.desk.known.models(CLAUDE).get_untracked(), Said::Is(_)));
+}
+
+#[test]
+fn agent_menu_opens_where_a_low_window_has_more_room() {
+  for (width, height) in [(720, 480), (640, 480), (1280, 520), (720, 620)] {
+    let stage = Stage::drawn();
+    let mut screen = Screen::on(&stage);
+    screen.resize(width, height);
+    screen.settle();
+    uses(&screen, &used_last());
+    press(&mut screen, "agent");
+    for page in ["", "agent-Claude Code", "agent-OpenRouter"] {
+      if !page.is_empty() {
+        press(&mut screen, page);
+      }
+      let (menu, button) = (screen.bounds("agent-menu"), screen.bounds("agent"));
+      let bar = screen.bounds("title-bar");
+      let of = format!("{page} at {width} x {height}: {menu:?}, {button:?}");
+      let is_above = menu.y + menu.height <= button.y;
+      assert!(is_above || menu.y >= button.y + button.height, "{of}");
+      assert!(
+        menu.y >= bar.y + bar.height && menu.y + menu.height <= height as f32 - 8.0,
+        "{of}"
+      );
+      assert_eq!(screen.sticks_out_of("agent-menu"), [""; 0], "{of}");
+      if !page.is_empty() {
+        press(&mut screen, "back-to-agents");
+      }
+    }
+    screen.picture(&format!("agent-menu-low-{width}-{height}"));
+    press(&mut screen, "agent-DeepSeek");
+    screen.key("Esc");
+    screen.settle();
+    assert!(!screen.is_there("agent-menu"));
+  }
 }

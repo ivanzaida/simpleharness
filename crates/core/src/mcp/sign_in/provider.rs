@@ -1,6 +1,5 @@
 //! Not through rmcp 3.16.0: it writes the code of a sign-in into its log, and cannot take a token back.
 
-use std::error::Error;
 use std::time::Duration;
 
 use reqwest::header::{ACCEPT, CONTENT_TYPE};
@@ -15,6 +14,7 @@ use url::{Host, Url};
 use super::kept::Tokens;
 use crate::halves;
 use crate::here::past_proxy;
+use crate::reach;
 use crate::secret::Secret;
 
 const LONGEST_REQUEST: Duration = Duration::from_secs(30);
@@ -114,7 +114,7 @@ impl Provider {
     };
 
     let failed = |error: reqwest::Error| {
-      let why = cause(&error);
+      let why = reach::why(&error);
       Trouble::Failed(told!("sign_in.not_reached", server = &host, why))
     };
     // No redirects: what is sent goes to this address and nowhere else.
@@ -210,14 +210,6 @@ pub fn short(text: &str) -> String {
     Some((end, _)) => format!("{}...", &text[..end]),
     None => text,
   }
-}
-
-pub fn cause(error: &(dyn Error + 'static)) -> String {
-  let mut deepest = error;
-  while let Some(source) = deepest.source() {
-    deepest = source;
-  }
-  deepest.to_string().trim_end_matches('.').to_owned()
 }
 
 pub fn client(endpoint: &Url, redirects: redirect::Policy) -> reqwest::Result<Client> {

@@ -478,6 +478,17 @@ mod tests {
     tasks.start(launch, order).unwrap()
   }
 
+  /// On a busy computer the console goes so late that the command first counts as one that has left something running.
+  async fn run(tasks: &Tasks, script: &str) -> u32 {
+    let front = start(tasks, script, false);
+    let id = front.task.id;
+    let over = tasks.settled(id, TaskState::is_over);
+    timeout(Duration::from_secs(60), over).await.unwrap();
+    let task = tasks.get(id).unwrap();
+    assert!(matches!(task.state, TaskState::Ended { code: 0, .. }), "{task:?}");
+    id
+  }
+
   fn kept(tasks: &Tasks) -> Vec<u32> {
     tasks.watch().borrow().iter().map(|task| task.id).collect()
   }
@@ -488,10 +499,7 @@ mod tests {
     let [one, other] = [(); 2].map(|()| Tasks::keeping_in(&outputs));
     let runs = start(&one, "echo x& pause", true).task.id;
     // Each prints three bytes.
-    let echo = async |tasks: &Tasks| {
-      let task = start(tasks, "echo x", false).wait(Duration::from_secs(60)).await;
-      assert!(matches!(task.state, TaskState::Ended { code: 0, .. }), "{task:?}");
-    };
+    let echo = async |tasks: &Tasks| _ = run(tasks, "echo x").await;
     for tasks in [&other, &one, &other] {
       echo(tasks).await;
     }
@@ -507,25 +515,21 @@ mod tests {
     assert_eq!(kept(&one), [runs, 3, 4, 5]);
     echo(&one).await;
     assert_eq!(kept(&one), [runs, 4, 5, 6]);
-    let long = start(&one, "echo 0123456789", false)
-      .wait(Duration::from_secs(60))
-      .await;
-    assert_eq!(kept(&one), [runs, long.id]);
-    assert_eq!(one.output(long.id, 0).await.unwrap().text, "0123456789\r\n");
+    let long = run(&one, "echo 0123456789").await;
+    assert_eq!(kept(&one), [runs, long]);
+    assert_eq!(one.output(long, 0).await.unwrap().text, "0123456789\r\n");
     echo(&one).await;
-    assert_eq!(kept(&one), [runs, long.id + 1]);
+    assert_eq!(kept(&one), [runs, long + 1]);
     one.stop(runs).await.unwrap();
   }
 
   #[tokio::test]
   async fn commands_that_are_over_make_room_for_others() {
     let tasks = Tasks::new();
-    let start = |script: &str, background| start(&tasks, script, background);
-    let server = start("pause", true).task.id;
+    let server = start(&tasks, "pause", true).task.id;
     let more = KEPT_TASKS as u32 + 5;
     for _ in 0..more {
-      let task = start("echo x", false).wait(Duration::from_secs(60)).await;
-      assert!(matches!(task.state, TaskState::Ended { code: 0, .. }), "{task:?}");
+      run(&tasks, "echo x").await;
     }
     let last = server + more;
     let expected: Vec<_> = [server]

@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::future::{BoxFuture, join, join_all, pending};
 use rusqlite::{Connection, TransactionBehavior};
-use serde_json::json;
+use serde_json::{Value, json};
 use simpleharness_core::agent::{Agent, Browser, ClaudeCode, Endpoint};
 use simpleharness_core::event::{Ended, FailureKind, Step};
 use simpleharness_core::helpers::{Helped, HelperNews};
@@ -837,6 +837,102 @@ async fn room_stops_everything_and_can_be_used_again() {
     .await
     .unwrap();
   busy.screen.until(|what| *what == What::Ended(Ended::Done)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn room_asks_the_agent_whether_it_keeps_its_last_words() {
+  let office = Office::new(&[]).await;
+  let half = Step::Text("The first half".into());
+  let told = "<cut-off>\n[Claude Code]\nThe first half\n</cut-off>\n\nThis is the user's new message to you:\n\nGo on.";
+  for (account, told) in [(CLAUDE, told), (CODEX, "Go on.")] {
+    let room = office.room(Mode::Write).await;
+    let mut screen = Screen::of(&room);
+    let says_half = half.clone();
+    let play = async |stage: Stage| {
+      stage.step(Step::Session("s".into())).await;
+      stage.step(says_half).await;
+      pending::<()>().await;
+    };
+    office.cast.plays(account, scene(play));
+    room
+      .say(message("Tell me."), &with(account), &CancellationToken::new())
+      .await
+      .unwrap();
+    screen.until(|what| *what == What::Step(half.clone())).await;
+    room.chat().stop().await;
+    screen.until(|what| *what == What::Ended(Ended::Stopped)).await;
+    office.cast.plays(account, says("s", "The other half."));
+    screen.say(&room, "Go on.", account).await;
+    let prompt = office.cast.last().prompt;
+    assert!(prompt.ends_with(told), "{prompt}");
+    assert_eq!(prompt == told, account == CODEX, "{prompt}");
+  }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn room_opened_anew_tells_a_helper_where_it_was_cut_off() {
+  let office = Office::new(&[]).await;
+  let gives = |order: Value| scene(async move |stage: Stage| _ = stage.uses("delegate", order).await);
+  let helps = async |stage: Stage| {
+    for step in [
+      Step::Session("h1".into()),
+      Step::Context(10),
+      Step::Text("It is known.".into()),
+      Step::Context(20),
+      Step::Text("I write it.".into()),
+    ] {
+      stage.step(step).await;
+    }
+    succeeds(stage.uses("write_file", json!({"path": "b.txt", "content": "b"})).await);
+    for step in [
+      Step::Text("Gone".into()),
+      Step::TakenBack(4),
+      Step::Text("The first half".into()),
+    ] {
+      stage.step(step).await;
+    }
+    pending::<()>().await;
+  };
+  office.cast.plays(CLAUDE, scene(helps));
+  office
+    .cast
+    .plays(CODEX, gives(json!({"agent": "Claude Code", "task": "Write it."})));
+  let room = office.room(Mode::Write).await;
+  let chat = room.chat().id();
+  let mut screen = Screen::of(&room);
+  room
+    .say(message("Go."), &with(CODEX), &CancellationToken::new())
+    .await
+    .unwrap();
+  let half = HelperNews::Step(Step::Text("The first half".into()));
+  screen
+    .until(|what| matches!(what, What::Helped(helped) if helped.what == half))
+    .await;
+  room.helpers().stop(1);
+  screen.done().await;
+  until(|| !room.works()).await;
+  drop((room, screen));
+
+  let cut_off = "Your last answer was cut off before it was finished. Here is the last that you had said and done in it, in \
+                 case it is missing in your own conversation.\n\n<cut-off>\n[Claude Code]\nI write it.\n\
+                 - write_file: b.txt\nThe first half\n</cut-off>\n\nThis is your new task:\n\nGo on.";
+  let log = office.path(&format!("logs/{chat}.jsonl"));
+  for (turns, task, told) in [(1, "Go on.", cut_off), (2, "Is that all?", "Is that all?")] {
+    until(|| ToolLog::open(&log).is_ok()).await;
+    let room = office.open(chat).await;
+    office.cast.plays(CLAUDE, says("h1", "All of it."));
+    let order = json!({"agent": "Claude Code", "task": task, "helper": 1});
+    office.cast.plays(CODEX, gives(order));
+    let mut screen = Screen::of(&room);
+    for _ in 0..turns {
+      screen.done().await;
+    }
+    screen.say(&room, "And now?", CODEX).await;
+    let given = office.cast.last();
+    assert_eq!((given.account.as_str(), given.session.as_deref()), (CLAUDE, Some("h1")));
+    assert_eq!(given.prompt, told);
+    until(|| !room.works()).await;
+  }
 }
 
 struct Lingers(std::sync::mpsc::Receiver<()>);

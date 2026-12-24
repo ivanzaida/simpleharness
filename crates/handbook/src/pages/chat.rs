@@ -36,16 +36,17 @@ fn draw(ctx: &mut Ctx) -> Element {
       .within(
         COLUMN,
         "Short",
-        your_message(ctx, "Run the tests and review the change."),
+        message("message-short", "Run the tests and review the change."),
       )
       .within(
         COLUMN,
         "Long",
-        your_message(
-          ctx,
+        message(
+          "message-long",
           "The timetable import loses the last row of some CSV files. Find out why, fix it and add tests.",
         ),
-      ),
+      )
+      .within(COLUMN, "More than twenty lines", message("message-folded", &sailings())),
     component("chat::byline")
       .state("With its model", byline("Codex", "GPT-6.3-Astra"))
       .state("Without", byline("Claude Code", "")),
@@ -60,6 +61,24 @@ fn draw(ctx: &mut Ctx) -> Element {
       to_the_end(&words).id("to-the-end").on_click(|_| {}).mount(ctx),
     ),
   ])
+}
+
+fn sailings() -> String {
+  let leaves = |at: usize| format!("A{},{:02}:{:02}", at % 3 + 1, 6 + at / 2, at % 2 * 30 + 10);
+  let rows: Vec<String> = (0..32).map(leaves).collect();
+  format!(
+    "These are the times that the harbour office has sent:\n\nroute,leaves\n{}",
+    rows.join("\n")
+  )
+}
+
+pub fn message(id: &str, text: &str) -> Element {
+  let begins: (Arc<str>, Arc<str>, bool) = (id.into(), text.into(), false);
+  keeps(begins, |_, kept| {
+    let ((id, text, is_open), kept) = (kept.get(), kept.clone());
+    let folds = move || kept.update(|(.., is_open)| *is_open = !*is_open);
+    your_message(&id, &text, is_open, Arc::new(folds))
+  })
 }
 
 fn plain(says: &str) -> Word {
@@ -124,6 +143,14 @@ fn more(shown: Shown) -> Shown {
   let took = |millis| State::Done { after: Some(millis) };
   shown
     .within(COLUMN, "Done, with a link in it", edited("step-edited", "csv.rs", CSV))
+    .within(
+      COLUMN,
+      "Open in the chat, and its link in the pane",
+      below(step("step-picture", took(1000), "Read"), true)
+        .about([link("harbour.png")])
+        .on_link(Arc::new(|_| {}))
+        .link_in_pane(true),
+    )
     .within(
       COLUMN,
       "Done, opens in the pane",

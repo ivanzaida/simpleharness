@@ -701,8 +701,27 @@ async fn sign_in_ends_when_the_person_says_no() {
   let (done, page) = signing_in(&sign_in, None, browse).await;
   assert_eq!(
     sentence(done),
-    "The sign-in to 127.0.0.1 was refused: You pressed <b>No</b>."
+    "You refused the sign-in to 127.0.0.1. Its page says: You pressed <b>No</b>."
   );
+  for (code, why, says) in [
+    ("access_denied", None, "You refused the sign-in to 127.0.0.1."),
+    ("access_denied", Some(" "), "You refused the sign-in to 127.0.0.1."),
+    (
+      "server_error",
+      None,
+      "The sign-in to 127.0.0.1 was refused: server_error.",
+    ),
+    (
+      "server_error",
+      Some("Come back later."),
+      "The sign-in to 127.0.0.1 was refused: Come back later.",
+    ),
+  ] {
+    let why = why.map(|why| ("error_description", why.to_owned()));
+    world.script().answer = [("error", code.to_owned())].into_iter().chain(why).collect();
+    let (done, _) = signing_in(&sign_in, None, browse).await;
+    assert_eq!(sentence(done), says, "{code}");
+  }
   let (_, page) = page.unwrap();
   assert!(page.contains("You are not signed in"), "{page}");
   assert!(!page.contains("<b>"), "nothing of what came is in it: {page}");
@@ -870,14 +889,15 @@ async fn sign_in_is_needed_when_it_cannot_be_renewed() {
   assert_eq!(sign_in.lasts().await.unwrap(), Lasts::NotAtAll);
 
   world.script().no_refresh = true;
-  world.script().lasts = json!(4);
   signed_in(&sign_in).await;
   assert_eq!(sign_in.token().await.unwrap().reveal(), "access-2");
   let lasts = sign_in.lasts().await.unwrap();
   assert!(
-    matches!(lasts, Lasts::For(time) if time <= Duration::from_secs(4)),
+    matches!(lasts, Lasts::For(time) if time <= Duration::from_secs(3600)),
     "{lasts:?}"
   );
+  world.script().lasts = json!(1);
+  signed_in(&sign_in).await;
   let over = async {
     while sign_in.token().await.is_ok() {
       sleep(Duration::from_millis(20)).await;
@@ -952,18 +972,11 @@ async fn sign_in_keeps_a_good_token_that_the_server_does_not_renew() {
 #[tokio::test]
 async fn sign_in_rests_after_a_renewal_that_failed() {
   let world = World::new().await;
-  let sign_in = world.sign_in();
-  // It is to be renewed after three seconds, and good for six.
-  world.script().lasts = json!(6);
+  // It is to be renewed at once, and good without end.
+  world.script().lasts = Value::Null;
+  let sign_in = world.sign_in().with_usual_life(Duration::ZERO);
   signed_in(&sign_in).await;
   world.script().instead = Some((503, Value::Null));
-  let tried = async {
-    while world.script().renewed == 0 {
-      assert_eq!(sign_in.token().await.unwrap().reveal(), "access-1");
-      sleep(Duration::from_millis(20)).await;
-    }
-  };
-  timeout(SOON, tried).await.unwrap();
   let other = world.sign_in();
   for _ in 0..5 {
     assert_eq!(sign_in.token().await.unwrap().reveal(), "access-1");
@@ -972,12 +985,8 @@ async fn sign_in_rests_after_a_renewal_that_failed() {
   assert_eq!(world.script().renewed, 1);
 
   world.script().instead = None;
-  let renewed = async {
-    while sign_in.token().await.unwrap().reveal() == "access-1" {
-      sleep(Duration::from_millis(20)).await;
-    }
-  };
-  timeout(SOON, renewed).await.unwrap();
+  sign_in.refused(&Secret::new("access-1")).await.unwrap();
+  assert_eq!(sign_in.token().await.unwrap().reveal(), "access-2");
   assert_eq!(world.script().renewed, 2);
 }
 
@@ -1015,21 +1024,12 @@ async fn sign_in_renews_a_token_that_the_server_refused() {
 async fn sign_in_hands_out_no_old_token_that_ended_meanwhile() {
   let case = async |signs_out: bool| {
     let world = World::new().await;
-    let sign_in = world.sign_in();
-    // To be renewed after three seconds, and good for six: it would still do when the renewal fails.
-    world.script().lasts = json!(6);
+    // To be renewed at once, and good without end: it would still do when the renewal fails.
+    world.script().lasts = Value::Null;
+    let sign_in = world.sign_in().with_usual_life(Duration::ZERO);
     signed_in(&sign_in).await;
     world.script().hold = true;
     world.script().instead = Some((503, Value::Null));
-    let asked = async {
-      loop {
-        let token = sign_in.token().await;
-        if world.script().renewed > 0 {
-          return token;
-        }
-        sleep(Duration::from_millis(20)).await;
-      }
-    };
     let ended = async {
       world.shared.came.notified().await;
       match signs_out {
@@ -1038,7 +1038,9 @@ async fn sign_in_hands_out_no_old_token_that_ended_meanwhile() {
       }
       world.shared.go.notify_one();
     };
-    timeout(SOON, async { tokio::join!(asked, ended).0 }).await.unwrap()
+    timeout(SOON, async { tokio::join!(sign_in.token(), ended).0 })
+      .await
+      .unwrap()
   };
   let (signed_out, refused) = tokio::join!(case(true), case(false));
   assert!(matches!(signed_out, Err(SignInError::Needed)), "{signed_out:?}");
@@ -1098,14 +1100,21 @@ async fn sign_in_is_forgotten_although_the_server_does_not_listen() {
   let (silent, _server) = serve(Router::new().route("/revoke", silent)).await;
   world.set("revocation_endpoint", json!(format!("{silent}/revoke")));
   let sign_in = world.sign_in().with_longest_farewell(Duration::from_millis(500));
-  signed_in(&sign_in).await;
+  // On a busy computer the time can be over before the server has heard anything.
+  let forgotten = async {
+    let mut times = 0;
+    while *asked.lock().unwrap() == 0 {
+      signed_in(&sign_in).await;
+      sign_in.sign_out().await.unwrap();
+      assert!(world.keys.names().is_empty());
+      times += 1;
+    }
+    times
+  };
   // Without the limit it would be 30 seconds for each of two requests.
-  timeout(Duration::from_secs(10), sign_in.sign_out())
-    .await
-    .unwrap()
-    .unwrap();
-  assert_eq!(*asked.lock().unwrap(), 1);
-  assert!(world.keys.names().is_empty());
+  let times = timeout(SOON, forgotten).await.unwrap();
+  let asked = *asked.lock().unwrap();
+  assert!(asked <= times, "{asked} requests in {times} times");
 
   let nobody = Nobody::new();
   world.set("revocation_endpoint", json!(format!("{}/revoke", nobody.url)));

@@ -1,0 +1,119 @@
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use lurq::app::ctx::Ctx;
+use lurq::core::{Memo, Ref, Signal};
+use simpleharness_link::chat::ChatId;
+use simpleharness_ui::menu::OnPage;
+use simpleharness_ui::signals::set;
+
+use super::filed::Files;
+use crate::desk::Desk;
+use crate::place::Place;
+use crate::projects::{fold, fold_in};
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Row {
+  pub chat: ChatId,
+  pub project: String,
+  pub is_archived: bool,
+}
+
+#[derive(Clone)]
+pub struct Here {
+  pub row: Memo<Option<Arc<Row>>>,
+  pub folded_in_archive: Signal<Arc<BTreeSet<String>>>,
+  asked: Signal<Option<(ChatId, u64)>>,
+  answered: Ref<u64>,
+  on_page: Option<Memo<bool>>,
+}
+
+struct Before {
+  asks: u64,
+  row: Option<Arc<Row>>,
+}
+
+impl Here {
+  pub fn follow(ctx: &mut Ctx, desk: &Desk, files: &Files, is_archive: &Signal<bool>) -> Self {
+    let row = {
+      let (now, files) = (desk.places.now().clone(), files.clone());
+      ctx.memo(move || {
+        let now = now.get();
+        files.with(|files| {
+          let Place::Chat(id) = now else { return None };
+          let chat = &files.chat(id)?.chat;
+          Some(Arc::new(Row {
+            chat: id,
+            project: chat.project.clone(),
+            is_archived: chat.put_away,
+          }))
+        })
+      })
+    };
+    let here = Self {
+      row,
+      folded_in_archive: Signal::new(Arc::default()),
+      asked: Signal::new(None),
+      answered: Ref::new(0),
+      on_page: ctx.use_context::<OnPage>().map(|OnPage(is_on_page)| is_on_page),
+    };
+    let (shows, desk, is_archive) = (here.clone(), desk.clone(), is_archive.clone());
+    let before: Mutex<Option<Before>> = Mutex::default();
+    ctx.on_effect(move || {
+      let (has_begun, asks) = (desk.known.has_begun().get(), desk.places.asks().get());
+      let (now, row) = (desk.places.now().get(), shows.row.get());
+      if !has_begun {
+        return;
+      }
+      let mut before = before.lock().unwrap_or_else(PoisonError::into_inner);
+      let last = before.take();
+      // After the settings one is where one was, and a chat of which nothing is known yet comes later.
+      let stays = matches!(now, Place::Settings(_) | Place::Chat(_));
+      *before = Some(Before {
+        asks,
+        row: row.clone().or_else(|| last.as_ref()?.row.clone().filter(|_| stays)),
+      });
+      drop(before);
+      let Some(row) = row else { return };
+      // One that is archived while it is shown is left in a moment, and leads nobody into the archive.
+      let is_shown = |last: &Row| {
+        let comes_back = last.is_archived && !row.is_archived;
+        last.chat == row.chat && !comes_back
+      };
+      let shown = last.as_ref().filter(|last| last.asks == asks);
+      if shown.and_then(|last| last.row.as_deref()).is_some_and(is_shown) {
+        return;
+      }
+      set(&is_archive, row.is_archived);
+      // What the window begins with may have been folded over the chat before it was closed.
+      if last.is_some() {
+        match row.is_archived {
+          true => fold_in(&shows.folded_in_archive, &row.project, false),
+          false => fold(&desk, &row.project, false),
+        }
+      }
+      shows.asked.update(|asked| {
+        let before = asked.map_or(0, |(_, number)| number);
+        *asked = Some((row.chat, before + 1));
+      });
+    });
+    here
+  }
+
+  pub fn last_ask_for(&self, ctx: &mut Ctx, chat: ChatId) -> Memo<u64> {
+    let asked = self.asked.clone();
+    ctx.memo(move || asked.with(|asked| asked.filter(|(of, _)| *of == chat).map_or(0, |(_, number)| number)))
+  }
+
+  /// A row can come into the tree again long after it was asked for.
+  pub fn is_news(&self, asked: u64) -> bool {
+    let is_on_page = || self.on_page.as_ref().is_none_or(Memo::get);
+    asked > self.answered.get() && is_on_page()
+  }
+
+  pub fn answers(&self, asked: u64) {
+    if asked > self.answered.get() {
+      self.answered.set(asked);
+    }
+  }
+}

@@ -773,6 +773,47 @@ fn agents_show_a_model_at_once_that_was_chosen_in_the_menu() {
 }
 
 #[test]
+fn agents_name_a_model_once_another_account_has_told_its_name() {
+  for is_added_later in [false, true] {
+    let stage = Stage::drawn();
+    let other = stage.change(|world| {
+      let refused = fails(FailureKind::Other, "Claude Code did not give its list of models.");
+      let models = world.models.insert(CLAUDE.to_owned(), Err(refused)).unwrap();
+      world.models.insert(PERSONAL.to_owned(), models);
+      let accounts = &mut world.settings.accounts;
+      let at = accounts.iter().position(|account| account.id == PERSONAL).unwrap();
+      is_added_later.then(|| accounts.remove(at))
+    });
+    let held = stage.holds(|ask| matches!(ask, Ask::Models(account) if account == PERSONAL));
+    let mut screen = on(&stage);
+    stage.change(|world| world.settings.accounts.extend(other));
+    screen.awaits_id(PERSONAL);
+    screen.settle();
+    assert_eq!(chosen(&mut screen, CLAUDE), "claude-opus-5-6 High");
+    held.go();
+    screen.until("the other account has told it", |screen| {
+      chosen(screen, CLAUDE) == "Opus 5.6 High"
+    });
+  }
+}
+
+#[test]
+fn agents_name_the_model_of_a_slow_account_as_another_one_does() {
+  let stage = Stage::drawn();
+  let held = |account: &'static str| stage.holds(move |ask| matches!(ask, Ask::Models(own) if own == account));
+  let (slow, other) = (held(CLAUDE), held(PERSONAL));
+  let mut screen = on(&stage);
+  assert_eq!(chosen(&mut screen, CLAUDE), "claude-opus-5-6 High");
+  other.go();
+  screen.until("the other account has told it", |screen| {
+    chosen(screen, CLAUDE) == "Opus 5.6 High"
+  });
+  slow.go();
+  screen.settle();
+  assert_eq!(chosen(&mut screen, CLAUDE), "Opus 5.6 High");
+}
+
+#[test]
 fn agents_show_that_what_claude_code_takes_by_itself_is_used_up() {
   let stage = Stage::drawn();
   stage.change(|world| scene::takes_default(world, Some("Opus"), vec![scene::opus_is_used_up("opus")]));

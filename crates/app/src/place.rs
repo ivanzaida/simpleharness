@@ -302,6 +302,8 @@ struct Stand {
   proposed: Option<u64>,
   is_large: bool,
   of_chats: HashMap<u64, Vec<OpenPane>>,
+  project: Option<String>,
+  pinned_files: HashMap<String, OpenPane>,
 }
 
 #[derive(Default)]
@@ -435,9 +437,13 @@ impl Side {
     self.0.panes.with(|panes| panes.iter().any(|open| open.pane == *pane))
   }
 
-  /// By the window's own numbers, for a new chat has none of the runner.
-  pub(crate) fn turn(&self, from: u64, to: u64) {
-    self.0.stand.change(|stand| stand.turn(from, to));
+  /// By the window's own numbers, for a new chat has none of the runner. A new chat can also go into another project.
+  pub(crate) fn turn(&self, from: u64, to: u64, project: Option<String>) {
+    self.0.stand.change(|stand| {
+      if from != to || stand.project != project {
+        stand.turn(from, to, project);
+      }
+    });
   }
 
   pub(crate) fn asked(&self, is_open: impl Fn(u64) -> bool) {
@@ -545,13 +551,32 @@ impl Stand {
     }
   }
 
-  fn turn(&mut self, from: u64, to: u64) {
-    let mut now = self.everywhere();
-    let mut own = mem::take(&mut self.own);
-    own.retain(|open| !open.pinned || open.pane.elsewhere().is_none());
+  fn turn(&mut self, from: u64, to: u64, project: Option<String>) {
+    let left = mem::replace(&mut self.project, project);
+    let is_same_project = left == self.project;
+    let (pinned, own) = mem::take(&mut self.own).into_iter().partition(|open| open.pinned);
     self.of_chats.insert(from, own);
+    let mut now: Vec<OpenPane> = Vec::new();
+    for open in pinned {
+      match (open.pane.elsewhere(), &left) {
+        (Some(pane), _) => now.push(OpenPane { pane, pinned: true }),
+        (None, _) if is_same_project => now.push(open),
+        (None, Some(left)) => drop(self.pinned_files.insert(left.clone(), open)),
+        (None, None) => {}
+      }
+    }
+    let has_place =
+      |now: &[OpenPane], open: &OpenPane| now.len() < PANES && !now.iter().any(|other| other.pane.is_like(&open.pane));
+    if let Some(project) = &self.project
+      && let Some(file) = self.pinned_files.remove(project)
+    {
+      match has_place(&now, &file) {
+        true => now.push(file),
+        false => drop(self.pinned_files.insert(project.clone(), file)),
+      }
+    }
     for open in self.of_chats.remove(&to).unwrap_or_default() {
-      if now.len() < PANES && !now.iter().any(|other| other.pane.is_like(&open.pane)) {
+      if has_place(&now, &open) {
         now.push(open);
       }
     }
@@ -570,6 +595,7 @@ pub enum Dialog {
     folder: Folder,
     /// Without one the folder becomes a project itself.
     trusted_by: Option<String>,
+    takes_draft: bool,
   },
   RemoveProject {
     project: String,

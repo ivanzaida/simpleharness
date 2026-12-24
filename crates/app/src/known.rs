@@ -305,6 +305,14 @@ impl Known {
     }
   }
 
+  /// `None` for the only account of its agent, which the name of the agent says already.
+  pub fn name_beside_others(&self, account: &str) -> Option<String> {
+    let settings = self.0.settings.get();
+    let own = settings.account(account)?;
+    let is_other = |other: &Account| other.id != own.id && other.agent.name() == own.agent.name();
+    settings.accounts.iter().any(is_other).then(|| own.name.clone())
+  }
+
   pub fn model_name(&self, account: &str, model: Option<&str>) -> Option<String> {
     let settings = self.0.settings.get();
     let own = settings.account(account);
@@ -321,11 +329,25 @@ impl Known {
     }
   }
 
+  /// What an account does not say, such as one that is signed out, another one of its agent may know. None is asked for that
+  /// while the account can still say it itself: each question can start a program.
   fn listed(&self, account: &str, model: &str) -> Option<Model> {
-    let Said::Is(models) = self.models(account).get() else {
-      return None;
+    let listed = |said: &Said<Arc<[Model]>>| match said {
+      Said::Is(models) => models.iter().find(|listed| listed.id == model).cloned(),
+      Said::Asking | Said::Refused(_) => None,
     };
-    models.iter().find(|listed| listed.id == model).cloned()
+    let own = self.models(account).get();
+    listed(&own).or_else(|| {
+      let settings = self.0.settings.get();
+      let agent = settings.account(account)?.agent.name();
+      let others = settings.accounts.iter().filter(|other| other.id != account);
+      let others = others.filter(|other| other.agent.name() == agent);
+      let mut said = others.map(|other| match own {
+        Said::Asking => accounts::models_without_asking(self, &other.id),
+        Said::Is(_) | Said::Refused(_) => self.models(&other.id),
+      });
+      said.find_map(|models| models.with(listed))
+    })
   }
 
   /// Accounts of one agent mostly have the same models, so what was chosen stays until it is known that `account` lacks it.
@@ -405,6 +427,16 @@ fn lacks(models: &[Model], with: &With) -> bool {
       !with.effort.as_ref().is_none_or(is_there)
     }
     None => !models.is_empty(),
+  }
+}
+
+impl Known {
+  pub(crate) fn project_of_draft(&self) -> Option<String> {
+    chats::project_of_draft(self)
+  }
+
+  pub(crate) fn move_new(&self, project: &str) -> bool {
+    chats::move_new(self, project)
   }
 }
 
@@ -520,6 +552,15 @@ pub enum Opening {
 pub struct NotDone {
   pub refusal: Refusal,
   pub of_another: Option<Arc<Shown>>,
+  pub choosing: Option<Choosing>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choosing {
+  Folder,
+  Agent,
+  Mode,
+  Server,
 }
 
 impl From<Refusal> for NotDone {
@@ -527,6 +568,7 @@ impl From<Refusal> for NotDone {
     Self {
       refusal,
       of_another: None,
+      choosing: None,
     }
   }
 }
@@ -535,6 +577,12 @@ impl From<Refusal> for NotDone {
 pub struct Draft {
   pub text: Signal<String>,
   pub pictures: Signal<Arc<[Attached]>>,
+}
+
+impl Draft {
+  fn is_empty(&self) -> bool {
+    self.text.with_untracked(String::is_empty) && self.pictures.with_untracked(|pictures| pictures.is_empty())
+  }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -626,6 +674,24 @@ impl OpenChat {
       let known = self.known.upgrade();
       known.map_or_else(Mode::default, |known| known.settings.get().beginning(&project).mode)
     })
+  }
+
+  pub fn chose(&self, choosing: Choosing, taken: Result<(), Refusal>) {
+    match taken {
+      Err(refusal) => self.refused.set(Some(NotDone {
+        choosing: Some(choosing),
+        ..refusal.into()
+      })),
+      Ok(()) => {
+        let is_of_it = |refused: &NotDone| refused.choosing == Some(choosing);
+        if self
+          .refused
+          .with_untracked(|refused| refused.as_ref().is_some_and(is_of_it))
+        {
+          self.refused.set(None);
+        }
+      }
+    }
   }
 
   pub fn send(&self) {

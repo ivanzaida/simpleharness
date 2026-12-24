@@ -87,6 +87,7 @@ fn watching_keeps_no_row_that_is_gone() {
       project: "ferry-times".to_owned(),
       project_menu: None,
       account: None,
+      account_trouble: None,
       account_menu: None,
       mode: Mode::Write,
       mode_menu: None,

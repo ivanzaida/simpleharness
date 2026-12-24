@@ -179,7 +179,7 @@ fn whole_signs_in_to_accounts_and_servers() {
     window.last_with_text(&client, "Signed out");
     window.press(&format!("sign-in-{client}"));
     window.opens_the_page_that_is_shown("&refuse");
-    window.last_with_text(&client, "was refused: access_denied");
+    window.last_with_text(&client, "You refused the sign-in to");
     window.press(&format!("sign-in-{client}"));
     window.opens_the_page_that_is_shown("");
     window.last_with_text(&client, "plan");

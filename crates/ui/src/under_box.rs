@@ -3,7 +3,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Placement};
 use lurq::app::theme::IconSize;
-use lurq::components::Row;
+use lurq::components::{Row, Text};
 use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{Justify, ShrinkLimit};
@@ -37,6 +37,7 @@ pub struct SettingsRow {
   pub project_menu: Option<Handle>,
   /// Not every agent has one.
   pub account: Option<String>,
+  pub account_trouble: Option<String>,
   pub account_menu: Option<Handle>,
   pub mode: Mode,
   pub mode_menu: Option<Handle>,
@@ -53,7 +54,7 @@ impl From<SettingsRow> for Element {
 struct Line {
   room: ElementRef,
   begins: ElementRef,
-  ends: ElementRef,
+  last: ElementRef,
   too_long: Signal<Option<TooLong>>,
   watching: Watching,
 }
@@ -71,7 +72,7 @@ impl Component for Line {
     Self {
       room: ElementRef::new(),
       begins: ElementRef::new(),
-      ends: ElementRef::new(),
+      last: ElementRef::new(),
       too_long: ctx.signal(None),
       watching: Watching::default(),
     }
@@ -89,19 +90,22 @@ impl Component for Line {
     let (project, mode, tools) = (settings.project(ctx), settings.mode(ctx), settings.tools(ctx));
     // The last to be mounted, for what is mounted after something that comes and goes is made anew with it.
     let account = settings.account(ctx);
+    let (project, account) = match is_short {
+      true => (
+        cut_further(gives_way(0, project)),
+        account.map(|account| cut_further(gives_way(1, account))),
+      ),
+      false => (gives_way(0, project), account.map(stays)),
+    };
     let begins = Row::new()
       .ref_element(self.begins.clone())
+      .flex_shrink(1.0)
+      .min_width(0.0)
       .spacing(Space::Sm)
       .align_items(Alignment::Center)
-      .child(name(project))
-      .with_children(account.map(name))
-      .child(mode);
-    let begins = match is_short {
-      true => begins.flex_shrink(1.0).min_width(0.0),
-      false => begins,
-    };
-    // A row of its own, for a button alone would give way.
-    let ends = Row::new().ref_element(self.ends.clone()).child(tools);
+      .child(project)
+      .with_children(account)
+      .child(stays(mode).ref_element(self.last.clone()));
     Row::new()
       .id(&*row.id)
       .ref_element(self.room.clone())
@@ -112,20 +116,24 @@ impl Component for Line {
       .align_items(Alignment::Center)
       .justify(Justify::SpaceBetween)
       .child(begins)
-      .child(ends)
+      .child(stays(tools))
   }
 }
 
 impl Line {
   fn measure(&self, row: &SettingsRow, needs: Option<f32>) {
     let (row, too_long) = (row.clone(), self.too_long.clone());
-    let (room, begins, ends) = (self.room.clone(), self.begins.clone(), self.ends.clone());
+    let (room, begins, last) = (self.room.clone(), self.begins.clone(), self.last.clone());
     self
       .watching
-      .watches_only([&self.room, &self.begins, &self.ends], move || {
+      .watches_only([&self.room, &self.begins, &self.last], move || {
         let has = room.width();
-        let needs = needs.unwrap_or_else(|| begins.width() + ends.width() + 3.0 * Space::Sm.px());
-        let long = (needs > has).then(|| TooLong {
+        let needs = needs.unwrap_or_else(|| {
+          // Only with the project as short as it can be does the last one reach out of its part of the row.
+          let (begins, last) = (begins.bounds(), last.bounds());
+          has + (last.x + last.width) - (begins.x + begins.width)
+        });
+        let long = (needs > has + 0.5).then(|| TooLong {
           row: row.clone(),
           needs,
         });
@@ -143,6 +151,7 @@ struct Setting<'r> {
   name: &'static str,
   symbol: Option<&'static str>,
   says: &'r str,
+  trouble: Option<&'r str>,
   shade: Shade,
   menu: Option<&'r Handle>,
 }
@@ -155,6 +164,7 @@ impl Settings<'_> {
         name: "project",
         symbol: Some("folder"),
         says: &written_out(&self.row.project),
+        trouble: None,
         shade: Shade::Soft,
         menu: self.row.project_menu.as_ref(),
       },
@@ -163,11 +173,16 @@ impl Settings<'_> {
 
   fn account(&self, ctx: &mut Ctx) -> Option<Element> {
     let account = self.row.account.as_deref()?;
+    let trouble = self.row.account_trouble.as_deref();
     let account = Setting {
       name: "account",
       symbol: Some("circle-user"),
       says: &written_out(account),
-      shade: Shade::Soft,
+      trouble,
+      shade: match trouble {
+        Some(_) => Shade::Attention,
+        None => Shade::Soft,
+      },
       menu: self.row.account_menu.as_ref(),
     };
     Some(self.with_words(ctx, &account))
@@ -180,6 +195,7 @@ impl Settings<'_> {
       name: "mode",
       symbol: Some(words::mode_symbol(mode)),
       says: &says,
+      trouble: None,
       shade: match mode {
         Mode::Autopilot => Shade::Attention,
         Mode::Read | Mode::Write => Shade::Soft,
@@ -198,6 +214,7 @@ impl Settings<'_> {
       name: "tools",
       symbol: None,
       says: &says,
+      trouble: None,
       shade: Shade::Soft,
       menu: self.row.tools_menu.as_ref(),
     };
@@ -212,6 +229,12 @@ impl Settings<'_> {
   }
 
   fn with_words(&self, ctx: &mut Ctx, setting: &Setting) -> Element {
+    let trouble = setting.trouble.map(|trouble| {
+      let trouble = Text::new(&format!("· {trouble}"))
+        .variant(Type::Caption)
+        .color(setting.shade);
+      trouble.nowrap().flex_shrink(0.0)
+    });
     let Some(menu) = setting.menu else {
       let symbol = setting
         .symbol
@@ -224,12 +247,18 @@ impl Settings<'_> {
         .align_items(Alignment::Center)
         .padding_horizontal(Space::Xs)
         .with_children(symbol)
-        .child(cut(setting.says, Type::Caption).color(setting.shade));
+        .child(cut(setting.says, Type::Caption).color(setting.shade))
+        .with_children(trouble);
       return Element::from(shown).id(self.part(setting));
     };
+    let ends = Row::new()
+      .spacing(Space::Xs)
+      .align_items(Alignment::Center)
+      .with_children(trouble)
+      .child(icon("chevron-down").size(IconSize::Xs).color(Shade::Soft));
     let mut button = plain(setting.says)
       .size(ButtonSize::Sm)
-      .trailing(icon("chevron-down").size(IconSize::Xs).color(Shade::Soft))
+      .trailing(ends)
       .style(ButtonPart::Root, |root| {
         root
           .height(height::PANE_BUTTON)
@@ -267,12 +296,21 @@ impl Settings<'_> {
   }
 }
 
-fn name(shown: Element) -> Row {
+fn gives_way(order: i32, name: Element) -> Row {
   Row::new()
     .flex_shrink(1.0)
+    .shrink_order(order)
     .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_LONG_NAME))
-    .shrink_then(1, ShrinkLimit::Content)
-    .child(shown)
+    .child(name)
+}
+
+fn cut_further(name: Row) -> Row {
+  name.shrink_then(2, ShrinkLimit::Content)
+}
+
+/// A button alone would give way.
+fn stays(shown: Element) -> Row {
+  Row::new().flex_shrink(0.0).child(shown)
 }
 
 fn ink(shade: Shade, is_open: bool) -> Recipe {

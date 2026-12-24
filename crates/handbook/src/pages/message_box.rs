@@ -13,7 +13,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::turn::Image;
-use simpleharness_ui::chat::{byline, your_message};
+use simpleharness_ui::chat::byline;
 use simpleharness_ui::dialogs::{Dialogs, Own};
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::message_box::{MessageBox, Press, State, add_account, agent_picker};
@@ -23,6 +23,7 @@ use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::words;
 
+use crate::pages::chat::message;
 use crate::pages::pictures::{all_large, open, opens};
 use crate::pages::{Page, under_box};
 use crate::show::{Shown, all, component, note};
@@ -344,6 +345,7 @@ impl Component for Tried {
         project: "ferry-times",
         is_new: true,
         account: "Personal",
+        trouble: None,
         mode: Mode::Write,
       })
     });
@@ -356,7 +358,10 @@ impl Component for Tried {
     Column::new()
       .width(ALL)
       .spacing(Space::Lg)
-      .with_children(said.iter().flat_map(|said| shown(ctx, said)))
+      .with_children(said.iter().enumerate().flat_map(|(at, said)| {
+        let id = format!("{}-said-{at}", begins.id);
+        shown(&id, said)
+      }))
       .child(writes)
   }
 }
@@ -398,7 +403,7 @@ fn labelled(held: &[Held]) -> Arc<[Attached]> {
   labelled.collect()
 }
 
-fn shown(ctx: &Ctx, said: &Said) -> Vec<Element> {
+fn shown(id: &str, said: &Said) -> Vec<Element> {
   match said {
     Said::Yours { text, pictures } => {
       let has_text = !text.trim().is_empty();
@@ -413,7 +418,7 @@ fn shown(ctx: &Ctx, said: &Said) -> Vec<Element> {
       });
       pictures
         .into_iter()
-        .chain(has_text.then(|| your_message(ctx, text)))
+        .chain(has_text.then(|| message(id, text).key(id.to_owned())))
         .collect()
     }
     Said::Answered { agent } => {

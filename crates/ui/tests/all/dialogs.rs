@@ -136,6 +136,46 @@ fn opened() -> Screen {
   screen
 }
 
+struct Long;
+
+impl Component for Long {
+  type Props = Opened<Own>;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let opened = ctx.props::<Opened<Own>>().clone();
+    let lines = (0..100).map(|line| Element::from(says(&format!("Line {line}"))));
+    dialog(ctx, &opened, "Add server").id("long").children(lines)
+  }
+}
+
+#[test]
+fn dialogs_are_as_high_as_the_window_has_room() {
+  const LONG: Own = Own {
+    name: "long",
+    draws: |ctx, opened| ctx.mount_keyed::<Long>(&opened.number().to_string(), opened),
+  };
+  let mut screen = Screen::of((1536, 900), |ctx| {
+    let dialogs = Dialogs::<Own>::of(ctx);
+    quiet("Open").id("open").on_click(move |_| dialogs.open(LONG)).into()
+  });
+  screen.click("open");
+  for (window, y, height) in [
+    ((1536, 900), 100.0, 700.0),
+    ((2560, 1440), 100.0, 1240.0),
+    ((1536, 880), 90.0, 700.0),
+    ((900, 600), 32.0, 536.0),
+  ] {
+    screen.resize(window.0, window.1);
+    screen.settle();
+    let bounds = screen.bounds("long");
+    assert_eq!((bounds.y, bounds.height), (y, height), "{window:?}");
+  }
+}
+
 #[test]
 fn dialogs_give_the_focus_back() {
   for closes in ["Esc", "cancel"] {

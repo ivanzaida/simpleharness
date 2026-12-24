@@ -237,6 +237,10 @@ impl Agent for Watched {
     self.agent.standing_knows_the_balance()
   }
 
+  fn keeps_what_was_cut_off(&self) -> bool {
+    self.agent.keeps_what_was_cut_off()
+  }
+
   fn models(&self) -> BoxFuture<'_, Result<Vec<Model>, AgentError>> {
     self.agent.models()
   }

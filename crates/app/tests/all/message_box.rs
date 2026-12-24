@@ -16,6 +16,7 @@ use simpleharness_link::messages::{Ask, With};
 use simpleharness_link::question::{Choice, ChoiceOption};
 use simpleharness_link::settings::{AgentKind, Theme};
 use simpleharness_link::turn::{Ended, Image};
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::theme::Shade;
 use tempfile::TempDir;
 use tokio::sync::oneshot;
@@ -215,6 +216,28 @@ fn message_box_gives_the_message_back_while_its_pictures_are_prepared() {
   }
   shown(&screen).draft.text.set(String::new());
   assert_eq!(hint(&mut screen), "Ask for a follow-up");
+}
+
+#[test]
+fn message_box_sends_no_first_message_with_a_second_press_that_takes_it_back() {
+  let stage = Stage::drawn();
+  let begins = |ask: &Ask| matches!(ask, Ask::Begin { .. });
+  let held = stage.holds(begins);
+  let mut screen = new_chat(&stage);
+  screen.write("Read the winter timetable");
+  screen.key("Enter");
+  screen.awaits_id(TAKE_BACK);
+  screen.settle();
+  screen.click(TAKE_BACK);
+  held.go();
+  screen.awaits_id(SEND);
+  screen.settle();
+  screen.click(SEND);
+  screen.settle();
+  assert!(screen.is_there(SEND));
+  assert_eq!(screen.value(TEXT), "Read the winter timetable");
+  assert_eq!(said(&stage), []);
+  assert_eq!(stage.asked(|ask| begins(ask).then_some(())).len(), 1);
 }
 
 #[test]
@@ -546,6 +569,13 @@ fn message_box_waits_with_the_message_for_what_is_still_being_read() {
   screen.click(TAKE_BACK);
   screen.settle();
   assert!(screen.is_there(SEND));
+  screen.wait(DOUBLE);
+  screen.click(SEND);
+  screen.settle();
+  assert!(
+    screen.is_there(SEND),
+    "it was pressed twice and is not sent all the same"
+  );
   assert_eq!(screen.value(TEXT), LOST);
   assert!(stops(&stage).is_empty(), "the runner knows nothing of it");
 
@@ -613,7 +643,11 @@ fn message_box_sends_to_the_project_in_which_enter_was_pressed() {
   assert_eq!(said(&stage)[0].1.images.len(), 1);
 }
 
-fn opens_another_page_while_it_waits<'s>(stage: &'s Stage, read: Read, to: Place) -> (Screen<'s>, oneshot::Sender<()>) {
+fn opens_another_page_while_it_waits<'s>(
+  stage: &'s Stage,
+  read: Read,
+  opens: impl FnOnce(&mut Screen<'s>),
+) -> (Screen<'s>, oneshot::Sender<()>) {
   let mut screen = new_chat(stage);
   let project = Some(FERRY_TIMES.to_owned());
   screen.desk.places.go(Place::NewChat { project });
@@ -622,7 +656,7 @@ fn opens_another_page_while_it_waits<'s>(stage: &'s Stage, read: Read, to: Place
   screen.write("Read the winter timetable");
   screen.key("Enter");
   screen.awaits_id(TAKE_BACK);
-  screen.desk.places.go(to);
+  opens(&mut screen);
   screen.settle();
   (screen, reads)
 }
@@ -638,7 +672,8 @@ fn message_box_leads_back_to_the_chat_whose_message_waited() {
     pictures: vec![scene::attached()],
     others: Vec::new(),
   };
-  let (mut screen, reads) = opens_another_page_while_it_waits(&stage, read, Place::Chat(CSV));
+  let (mut screen, reads) =
+    opens_another_page_while_it_waits(&stage, read, |screen| screen.click(&format!("chat-{CSV}")));
   drop(reads);
   screen.until("it is sent", |_| !said(&stage).is_empty());
   screen.settle();
@@ -659,7 +694,9 @@ fn message_box_leaves_the_page_its_project_when_the_message_that_waited_is_not_s
       pictures: Vec::new(),
       others: vec!["map.png".to_owned()],
     };
-    let (mut screen, reads) = opens_another_page_while_it_waits(&stage, read, of(PHOTO_SORTER));
+    let (mut screen, reads) = opens_another_page_while_it_waits(&stage, read, |screen| {
+      screen.click(&format!("project-{PHOTO_SORTER}-new-chat"));
+    });
     match is_taken_back {
       true => screen.click(TAKE_BACK),
       false => {
