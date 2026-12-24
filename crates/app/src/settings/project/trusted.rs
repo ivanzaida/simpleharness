@@ -90,7 +90,7 @@ impl Component for Trusted {
       .width(ALL)
       .spacing(Space::Sm)
       .align_items(Alignment::Stretch)
-      .with_children(refused(&self.adding))
+      .with_children(refused(&words, &self.adding))
       .child(folders.id("trusted-folders"));
     section(&words.t("general.trusted"), Some(add.into()), below).with_children(note)
   }
@@ -122,9 +122,10 @@ impl Component for Folder {
     if self.is_left_out.or(false) {
       return Column::new();
     }
+    let words = Words::of(ctx);
     let FolderProps { project, folder } = ctx.props::<FolderProps>().clone();
     let shown = row(&written_out(&folder)).symbol("folder").tall();
-    let cross = icon_button("x", &Words::of(ctx).t("common.remove"))
+    let cross = icon_button("x", &words.t("common.remove"))
       .id(format!("remove-folder-{folder}"))
       .on_click({
         let (is_left_out, focus) = (self.is_left_out.clone(), self.focus.clone());
@@ -141,7 +142,7 @@ impl Component for Folder {
           focus.focus_onward();
         }
       });
-    let why = self.is_left_out.refused().map(|why| {
+    let why = self.is_left_out.refused(&words).map(|why| {
       Row::new()
         .padding_horizontal(Space::Sm)
         .padding_bottom(Space::Sm)

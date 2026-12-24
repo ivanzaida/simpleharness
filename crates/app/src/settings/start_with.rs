@@ -77,8 +77,8 @@ impl StartWith {
     }
   }
 
-  pub fn refused(&self) -> Option<Text> {
-    self.choice.refused()
+  pub fn refused(&self, words: &Words) -> Option<Text> {
+    self.choice.refused(words)
   }
 
   pub fn setting(&self, words: &Words) -> Row {
@@ -106,7 +106,7 @@ impl StartWith {
     };
     let button = self.menu.on(menu_button(&button)).id("start-with");
     let menu = self.menu(words, &begins, chosen.as_deref());
-    setting(&title, note.as_deref().unwrap_or(""), with_menu(button, menu))
+    setting(&title, note.as_deref().unwrap_or(""), with_menu(&title, button, menu))
   }
 
   fn menu(&self, words: &Words, begins: &Begins, chosen: Option<&str>) -> Menu {

@@ -15,7 +15,7 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{self, Handle, Menu, item};
 use simpleharness_ui::page::{heading, section, setting, settings};
 use simpleharness_ui::theme::Space;
-use simpleharness_ui::words::{mode, mode_says, mode_symbol};
+use simpleharness_ui::words::mode_symbol;
 
 use self::trusted::{Trusted, TrustedProps};
 use crate::desk::Desk;
@@ -130,35 +130,36 @@ impl Component for NewChats {
     let project = ctx.props::<NewChatsProps>().project.clone();
     let rows = settings([self.start_with.setting(&words), self.mode(&words, &project)]);
     section(&words.t("general.new_chats_in_project"), None, rows)
-      .with_children(self.start_with.refused())
-      .with_children(self.choice.refused())
+      .with_children(self.start_with.refused(&words))
+      .with_children(self.choice.refused(&words))
   }
 }
 
 impl NewChats {
   fn mode(&self, words: &Words, project: &str) -> Row {
     let Modes { general, own } = self.modes.get();
-    let same = words.t("general.same_as_general");
-    let (button, note) = match self.choice.or(own) {
-      Some(own) => (mode(own).into(), None),
-      None => (same, Some(words.t_args("general.now_mode", [("mode", mode(general))]))),
+    let own = self.choice.or(own);
+    let (title, now) = (words.t("general.mode"), words.mode(general));
+    let (button, note) = match own {
+      Some(own) => (words.mode(own), None),
+      None => (
+        words.t("general.same_as_general"),
+        Some(words.t_args("general.now_mode", [("mode", now)])),
+      ),
     };
     let button = self.menu.on(menu_button(&button)).id("mode");
-    let menu = self.menu(words, project, general, self.choice.or(own));
-    setting(
-      &words.t("general.mode"),
-      note.as_deref().unwrap_or(""),
-      with_menu(button, menu),
-    )
+    let menu = self.menu(words, project, general, own);
+    setting(&title, note.as_deref().unwrap_or(""), with_menu(&title, button, menu))
   }
 
   fn menu(&self, words: &Words, project: &str, general: Mode, chosen: Option<Mode>) -> Menu {
     let same = item(&words.t("general.same_as_general"))
       .icon("settings-2")
-      .detail(mode(general))
+      .detail(&words.mode(general))
       .checked(chosen.is_none());
     let modes = MODES.map(|this| {
-      let line = menu::choice(mode_symbol(this), mode(this), mode_says(this)).checked(chosen == Some(this));
+      let line =
+        menu::choice(mode_symbol(this), &words.mode(this), &words.mode_says(this)).checked(chosen == Some(this));
       self.chooses(line, project, Some(this)).id(id_of(this))
     });
     menu::menu(&self.menu)

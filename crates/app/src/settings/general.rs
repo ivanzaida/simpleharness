@@ -12,7 +12,7 @@ use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::page::{heading, section, setting, settings};
 use simpleharness_ui::rows::card;
 use simpleharness_ui::theme::Space;
-use simpleharness_ui::words::{mode, mode_says, mode_symbol};
+use simpleharness_ui::words::mode_symbol;
 
 use crate::desk::Desk;
 use crate::settings::below_a_card;
@@ -66,7 +66,7 @@ impl Component for NewChats {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let words = Words::of(ctx);
     let start_with = settings([self.start_with.setting(&words)]);
-    section(&words.t("general.new_chats"), None, start_with).with_children(self.start_with.refused())
+    section(&words.t("general.new_chats"), None, start_with).with_children(self.start_with.refused(&words))
   }
 }
 
@@ -97,8 +97,8 @@ impl Component for Modes {
       dialog::choice(
         id_of(this),
         mode_symbol(this),
-        mode(this),
-        mode_says(this),
+        &words.mode(this),
+        &words.mode_says(this),
         chosen == this,
         chooses,
       )
@@ -108,7 +108,7 @@ impl Component for Modes {
       .describe("a11y_name", &*title)
       .with_children(modes);
     section(&title, None, modes)
-      .with_children(self.choice.refused())
+      .with_children(self.choice.refused(&words))
       .child(below_a_card(&words.t("general.workspace")))
   }
 }
@@ -159,7 +159,8 @@ impl Component for Look {
       .placement(Placement::BottomEnd)
       .width(160.0)
       .items(lines);
-    let theme = setting(&words.t("general.theme"), "", with_menu(button, menu));
-    section(&words.t("general.look"), None, settings([theme])).with_children(self.choice.refused())
+    let title = words.t("general.theme");
+    let theme = setting(&title, "", with_menu(&title, button, menu));
+    section(&words.t("general.look"), None, settings([theme])).with_children(self.choice.refused(&words))
   }
 }
