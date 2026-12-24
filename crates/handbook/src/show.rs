@@ -55,7 +55,7 @@ impl Shown {
   }
 
   fn grounded(&self, shows: impl Into<Element>) -> Column {
-    let shows = Column::new().child(shows);
+    let shows = Column::new().overflow_visible().child(shows);
     match self.ground {
       Some(ground) => shows.padding(Space::Sm).rounded(Radius::Xl).background(ground),
       None => shows,
@@ -70,6 +70,7 @@ impl Shown {
 
 fn captioned(word: &str, shows: Column) -> Column {
   Column::new()
+    .overflow_visible()
     .spacing(Space::Sm)
     .child(Text::new(word).variant(Type::Caption).color(Shade::Soft))
     .child(shows)
@@ -79,12 +80,14 @@ impl From<Shown> for Element {
   fn from(shown: Shown) -> Self {
     assert!(!shown.states.is_empty(), "{} is shown in no state", shown.name);
     let states = Row::new()
+      .overflow_visible()
       .width(ALL)
       .wrap()
       .spacing(Space::Xl)
       .align_items(Alignment::Start)
       .with_children(shown.states);
     Column::new()
+      .overflow_visible()
       .id(shown.name)
       .width(ALL)
       .spacing(Space::Md)
@@ -96,6 +99,7 @@ impl From<Shown> for Element {
 
 pub fn all(components: impl IntoIterator<Item = Shown>) -> Element {
   Column::new()
+    .overflow_visible()
     .width(ALL)
     .spacing(Space::Section)
     .with_children(components)
@@ -104,6 +108,7 @@ pub fn all(components: impl IntoIterator<Item = Shown>) -> Element {
 
 pub fn group(heading: &str, rows: impl IntoIterator<Item = impl Into<Element>>) -> Column {
   Column::new()
+    .overflow_visible()
     .width(ALL)
     .spacing(Space::Md)
     .child(Text::new(heading).variant(Type::Strong))
