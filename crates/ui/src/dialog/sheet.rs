@@ -35,7 +35,7 @@ pub(crate) fn draw_dialog(mut view: DialogView) -> Element {
     .with_children(view.text())
     .with_children(view.close_button.then(|| {
       let close = view.dismisser();
-      icon_button("x", "Close")
+      icon_button("x", &view.close_label)
         .id("dialog-close")
         .disabled(!view.dismiss_on_escape)
         .on_click(move |_| close())

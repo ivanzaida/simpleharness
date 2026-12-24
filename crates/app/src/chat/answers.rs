@@ -1,6 +1,7 @@
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::node::Element;
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::question;
 use simpleharness_ui::step::{Opens, State, Word, step};
 use simpleharness_ui::words;
@@ -38,7 +39,7 @@ impl Component for AnswersLine {
       .result(answers.dropped.then(|| "closed without an answer".to_owned()))
       .opens(Opens::Below { is_open }, self.folding.on_press());
     match is_open {
-      true => line.below(question::answers(&answers.answers)),
+      true => line.below(question::answers(&Words::of(ctx), &answers.answers)),
       false => line,
     }
   }
