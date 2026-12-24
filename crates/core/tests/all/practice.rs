@@ -980,10 +980,7 @@ async fn practice_makes_a_long_chat() {
       .filter(|entry| matches!(entry.what, What::Step(Step::ToolResult { .. })))
       .count()
   };
-  // By the hundred: beside other builds all of it takes longer than `until` waits.
-  for some in (100..=1_000).step_by(100) {
-    chatting.screen.until(|screen| answered(screen) >= some).await;
-  }
+  chatting.screen.until(|screen| answered(screen) >= 1_000).await;
   assert_eq!(chatting.allow_all().await, []);
   let calls = chatting.calls();
   assert_eq!(calls.len(), 1_000);
