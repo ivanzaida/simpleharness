@@ -1,0 +1,244 @@
+// Makes `page`, `browser` and `show` for the script of an agent, which runs here behind it, and passes on what they are
+// asked for. The way out is one function that only this knows. Whatever comes through it is checked on the other side.
+((LONGEST_SHOWN, FILE) => {
+  const LONGEST_CALL = 5_000_000;
+  const send = globalThis.harness;
+  delete globalThis.harness;
+  const say = (what) => over || send(JSON.stringify(what));
+  let over = false;
+
+  const waiting = new Map(); // by the number of the call
+  const faults = new WeakMap(); // which call an error came from
+  let calls = 0;
+  let places = 0;
+
+  // Only counted: to wait for a promise in here would hide from the script that nobody there catches its error.
+  let open = 0;
+  let closed = () => {};
+  const close = () => {
+    open -= 1;
+    closed();
+  };
+  const turn = () =>
+    new Promise((done) => {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = done;
+      port2.postMessage(null);
+    });
+  // The browser tells of an error that nobody catches a turn after the one in which it came up.
+  const turns = async () => {
+    await turn();
+    await turn();
+  };
+  const settled = async () => {
+    do {
+      while (open) await new Promise((done) => (closed = done));
+      await turns();
+    } while (open);
+  };
+
+  const lineOf = (stack) => {
+    const line = new RegExp(`${FILE}:(\\d+):`).exec(String(stack))?.[1];
+    // The first line is the head of the function that the script is made into.
+    return line ? Number(line) - 1 : null;
+  };
+  const call = (page, name, args = [], line = lineOf(new Error().stack)) => {
+    const id = ++calls;
+    // Before anybody waits, for it throws on what cannot be sent.
+    const said = JSON.stringify({ call: id, page, name, args, line });
+    if (said.length > LONGEST_CALL) throw new RangeError(`What \`${name}\` was given is too long: over 5 MB.`);
+    const answered = new Promise((good, bad) => waiting.set(id, { good, bad, line }));
+    if (!over) send(said);
+    open += 1;
+    return answered;
+  };
+
+  const written = (value) => {
+    if (typeof value === "string") return value;
+    if (value instanceof Error) return `${value.name}: ${value.message}`;
+    try {
+      return JSON.stringify(value, null, 2) ?? String(value);
+    } catch {
+      return String(value);
+    }
+  };
+  const put = (place, value) => {
+    const text = written(value);
+    say({ show: place, text: text.slice(0, LONGEST_SHOWN), cut: text.length > LONGEST_SHOWN });
+  };
+  const show = (...values) => {
+    const later = [];
+    for (const value of values) {
+      const place = ++places;
+      if (typeof value?.then !== "function") {
+        put(place, value);
+        continue;
+      }
+      open += 1;
+      const known = Promise.resolve(value);
+      known.then(close, close);
+      later.push(known.then((value) => put(place, value)));
+    }
+    return Promise.all(later);
+  };
+
+  // A model that has guessed a name learns here which there are.
+  const known = (what, functions, instead) =>
+    new Proxy(Object.freeze(functions), {
+      get(target, name) {
+        if (typeof name === "symbol" || name in target || name === "then" || name === "toJSON") return target[name];
+        const names = Object.keys(functions).map((name) => `\`${name}\``);
+        const better = instead[name] ? ` ${instead[name]}` : "";
+        throw new TypeError(`There is no \`${what}.${name}\` here.${better} \`${what}\` has ${names.join(", ")}.`);
+      },
+      set(target, name) {
+        throw new TypeError(`\`${what}.${String(name)}\` cannot be set.`);
+      },
+    });
+
+  const DIRECT = "A number from `page.look()` or a selector goes straight into the function, as in `page.click(\"text=Save\")`.";
+  const LOOK = "`page.look()` says what the page shows, and `page.evaluate(() => ...)` anything else.";
+  const PRESS = "Take `page.click`.";
+  const STATE = "`page.look()` says of each control how it stands.";
+  const INSTEAD_OF_PAGE = {
+    locator: DIRECT, getByRole: DIRECT, getByText: DIRECT, getByLabel: DIRECT, getByPlaceholder: DIRECT,
+    getByTestId: DIRECT, getByTitle: DIRECT, getByAltText: DIRECT, frameLocator: DIRECT, $: DIRECT, $$: DIRECT,
+    type: "Take `page.fill`.", keyboard: "Take `page.press` for a key and `page.fill` for a text.",
+    check: PRESS, uncheck: PRESS, setChecked: PRESS, tap: PRESS, dblclick: "Take `page.click` twice.",
+    title: LOOK, url: "The answer to the call names it, and `page.evaluate(() => location.href)` gives it.",
+    content: LOOK, textContent: LOOK, innerText: LOOK, innerHTML: LOOK, getAttribute: LOOK, inputValue: LOOK,
+    isVisible: STATE, isEnabled: STATE, isChecked: STATE, isDisabled: STATE, isHidden: STATE,
+    reload: "Take `page.goto` with the same address.", goBack: "Take `page.goto`.", goForward: "Take `page.goto`.",
+    waitForLoadState: "`page.goto` and `page.click` wait for that already.",
+    waitForNavigation: "`page.click` waits for it already, and `page.waitForURL` for a certain address.",
+    waitForFunction: "Take `page.waitForSelector`.",
+    waitForResponse: "Take `page.waitForSelector` with what the page then shows.",
+    waitForRequest: "Take `page.waitForSelector` with what the page then shows.",
+    on: "`page.problems()` has the errors, and what a dialog said is told by itself.",
+    once: "`page.problems()` has the errors, and what a dialog said is told by itself.",
+    setContent: "Write the page into a file, start a server for it and take `page.goto`.",
+  };
+  const INSTEAD_OF_BROWSER = {
+    newContext: "Take `browser.newPage()`: each page has cookies of its own.",
+    contexts: "Take `browser.pages()`.",
+    close: "Take `page.close()`.",
+  };
+
+  const problems = new Map(); // by page
+  const pages = new Map();
+  const source = (what) => (typeof what === "function" ? { function: String(what) } : { expression: what });
+  const pattern = (wanted) => {
+    if (wanted instanceof RegExp) return (address) => new RegExp(wanted.source, wanted.flags.replace(/[gy]/g, "")).test(address);
+    if (typeof wanted === "function") return (address) => wanted(new URL(address));
+    if (typeof wanted !== "string") {
+      throw new TypeError("`page.waitForURL` takes an address, one with `*` or `**` for a part of it, or a regular expression.");
+    }
+    const parts = wanted.split(/(\*\*|\*)/).map((part) => {
+      if (part === "**") return ".*";
+      if (part === "*") return "[^/]*";
+      return part.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+    });
+    const whole = new RegExp(`^${parts.join("")}$`);
+    // As one writes the address of a page: `http://localhost:3000` is `http://localhost:3000/`.
+    return (address) => whole.test(address) || whole.test(address.replace(/\/$/, ""));
+  };
+
+  const pageOf = (id) => {
+    const ask = (name) => (...args) => call(id, name, args);
+    const functions = {};
+    for (const name of [
+      "goto", "look", "click", "fill", "press", "selectOption", "hover", "setInputFiles", "waitForSelector",
+      "waitForTimeout", "setViewportSize",
+    ]) {
+      functions[name] = ask(name);
+    }
+    Object.assign(functions, {
+      waitForURL: (wanted, options = {}) => {
+        const line = lineOf(new Error().stack);
+        const fits = pattern(wanted);
+        const next = async () => {
+          let at = null;
+          do at = await call(id, "waitForURL", [String(wanted), options, at], line);
+          while (!fits(at.address));
+        };
+        return next();
+      },
+      screenshot: (...args) => call(id, "screenshot", [++places, ...args]),
+      evaluate: (what, ...args) => call(id, "evaluate", [source(what), ...args]),
+      problems: () => {
+        const new_ = problems.get(id) ?? [];
+        problems.delete(id);
+        if (new_.length) say({ took: id, upto: new_[new_.length - 1].number });
+        return new_.map((problem) => problem.text);
+      },
+      close: async () => {
+        await call(id, "close");
+        pages.delete(id);
+      },
+      mouse: known("page.mouse", { wheel: (...args) => call(id, "wheel", args) }, {
+        click: "Take `page.click`.", move: "Take `page.hover`.", down: PRESS, up: PRESS,
+      }),
+    });
+    const page = known("page", functions, INSTEAD_OF_PAGE);
+    pages.set(id, page);
+    return page;
+  };
+  const browser = known(
+    "browser",
+    {
+      newPage: async () => pageOf(await call(null, "newPage")),
+      pages: () => [...pages.values()],
+    },
+    INSTEAD_OF_BROWSER,
+  );
+
+  const end = (what) => {
+    say(what);
+    over = true;
+  };
+  const fail = (error) => {
+    const from = faults.get(error);
+    const said = error instanceof Error ? `${error.name}: ${error.message}` : `it threw ${written(error)}`;
+    end({
+      failed: from?.call ?? null,
+      text: said.slice(0, LONGEST_SHOWN),
+      line: from?.line ?? lineOf(error?.stack),
+    });
+  };
+  // Of a call that nobody waits for.
+  addEventListener("unhandledrejection", (event) => {
+    event.preventDefault();
+    fail(event.reason);
+  });
+
+  // Whoever knows Node writes there, and would never learn that nobody reads it.
+  for (const name of ["log", "info", "debug", "warn", "error"]) console[name] = show;
+
+  return {
+    async start(script, ids) {
+      const [page] = ids.map(pageOf);
+      try {
+        await script(page, browser, show);
+        await settled();
+        end({ done: true });
+      } catch (error) {
+        fail(error);
+      }
+    },
+    // Waits until the script has gone on with it, so that nothing behind a call that failed is done.
+    async answer(id, fault, value, new_) {
+      for (const problem of new_) {
+        if (!problems.has(problem.page)) problems.set(problem.page, []);
+        problems.get(problem.page).push(problem);
+      }
+      const { good, bad, line } = waiting.get(id);
+      waiting.delete(id);
+      close();
+      if (fault === null) return good(value);
+      const error = new Error(fault);
+      faults.set(error, { call: id, line });
+      bad(error);
+      await turns();
+    },
+  };
+})

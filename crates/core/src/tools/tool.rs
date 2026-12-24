@@ -8,6 +8,7 @@ use tokio_util::sync::CancellationToken;
 use super::ToolDefinition;
 use super::approval::Need;
 use super::change::FileChange;
+use super::door::Asks;
 use super::path::{Place, Workspace};
 use crate::question::Who;
 
@@ -63,8 +64,12 @@ pub enum Act {
     answer: Answer,
   },
   /// Dropping it stops it.
-  Run(BoxFuture<'static, Result<Answer, String>>),
+  Run(Work),
+  /// Of some work it shows only on the way what it needs. It asks for that itself, each time before it does it.
+  Asking(Box<dyn FnOnce(Asks) -> Work + Send>),
 }
+
+pub type Work = BoxFuture<'static, Result<Answer, String>>;
 
 impl Act {
   pub fn look(look: impl FnOnce(&CancellationToken) -> Result<Answer, String> + Send + 'static) -> Self {
@@ -74,12 +79,21 @@ impl Act {
   pub fn run(work: impl Future<Output = Result<Answer, String>> + Send + 'static) -> Self {
     Self::Run(Box::pin(work))
   }
+
+  pub fn asking<W>(work: impl FnOnce(Asks) -> W + Send + 'static) -> Self
+  where
+    W: Future<Output = Result<Answer, String>> + Send + 'static,
+  {
+    Self::Asking(Box::new(|asks| Box::pin(work(asks))))
+  }
 }
 
 #[derive(Default)]
 pub struct Answer {
   pub text: String,
   pub images: Vec<super::Image>,
+  /// For work that has more to show than why it failed. All others give the refusal alone.
+  pub failed: bool,
   /// By [`Place::full`], with the hash of what the agent saw. It may change these from now on. Those in
   /// [`Act::Change`] need not be named.
   pub seen: Vec<(PathBuf, String)>,

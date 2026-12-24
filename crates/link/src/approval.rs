@@ -58,6 +58,11 @@ pub enum Need {
   Page {
     url: Url,
   },
+  /// A script is to use the page, or the page that it uses leads there.
+  Open {
+    url: Url,
+    script: Part<String>,
+  },
   ServerTool {
     server: String,
     tool: String,

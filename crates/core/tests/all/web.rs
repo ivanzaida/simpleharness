@@ -26,16 +26,16 @@ use url::Url;
 
 use crate::support::project::{Project, refused, succeeds};
 
-type Answered = Response<Body>;
+pub type Answered = Response<Body>;
 
 pub struct Site {
-  port: u16,
+  pub port: u16,
   asked: Arc<Mutex<Vec<(String, HeaderMap)>>>,
   _serving: AbortOnDropHandle<()>,
 }
 
 impl Site {
-  async fn new(answer: impl Fn(&str) -> Answered + Clone + Send + Sync + 'static) -> Self {
+  pub async fn new(answer: impl Fn(&str) -> Answered + Clone + Send + Sync + 'static) -> Self {
     let place = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = place.local_addr().unwrap().port();
     let asked = Arc::new(Mutex::new(Vec::new()));
@@ -86,12 +86,12 @@ impl Site {
   }
 }
 
-fn answered(status: u16, kind: &str, body: impl Into<Body>) -> Answered {
+pub fn answered(status: u16, kind: &str, body: impl Into<Body>) -> Answered {
   let answer = Response::builder().status(status).header("content-type", kind);
   answer.body(body.into()).unwrap()
 }
 
-fn to(status: u16, place: &str) -> Answered {
+pub fn to(status: u16, place: &str) -> Answered {
   let answer = Response::builder().status(StatusCode::from_u16(status).unwrap());
   answer.header("location", place).body(Body::empty()).unwrap()
 }
@@ -189,7 +189,7 @@ impl Web {
   }
 }
 
-fn inner(answer: &str) -> String {
+pub fn inner(answer: &str) -> String {
   let (_, rest) = answer.split_once(" begins -----\n").expect(answer);
   rest.rsplit_once("\n----- ").expect(answer).0.into()
 }

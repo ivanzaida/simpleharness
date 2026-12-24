@@ -14,6 +14,7 @@ pub struct Permit {
   pub is_denied: bool,
   pub is_withdrawn: bool,
   pub server_tool: Option<(String, String)>,
+  pub site: Option<String>,
 }
 
 impl Permit {
@@ -24,6 +25,11 @@ impl Permit {
       Need::ServerTool { server, tool, .. } => Some((server.clone(), tool.clone())),
       _ => None,
     });
+    let site = approval.needs.iter().find_map(|need| match need {
+      Need::Open { url, .. } => Some(url.origin().ascii_serialization()),
+      _ => None,
+    });
+    self.site = site.or(self.site.take());
   }
 
   pub fn open(&self) -> &[u64] {

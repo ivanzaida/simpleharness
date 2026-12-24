@@ -11,7 +11,7 @@ use simpleharness_link::turn::{Image, ToolAnswer};
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::copy::copy;
 use simpleharness_ui::reply::{Pressed, Reply};
-use simpleharness_ui::sent::{Sent, sent};
+use simpleharness_ui::sent::{Sent, came_back, script, sent};
 use simpleharness_ui::theme::{Shade, Space};
 
 use crate::pages::Page;
@@ -115,6 +115,11 @@ const ISSUE: &str = r#"{"owner":"example","repo":"ferry-times","title":"Import s
 
 const ANSWER: &str = r#"{"number":212,"state":"open","url":"https://github.com/example/ferry-times/issues/212"}"#;
 
+const SCRIPT: &str = "await page.setViewportSize({ width: 390, height: 560 });\nawait page.goto(\"http://localhost:8080\");\n\
+await page.screenshot();";
+
+const SHOWN: &str = "The page is at http://localhost:8080/\nTitle: Ferry times";
+
 fn draw(_: &mut Ctx) -> Element {
   let tells = |id: &'static str, text: &'static str| Element::component_keyed::<Tells>(id, Told { id, text });
   let command = "cargo test --test csv_rows";
@@ -153,6 +158,12 @@ fn draw(_: &mut Ctx) -> Element {
         "Nothing",
         sent("sent-nothing", of("{}", Some(answer(String::new())))),
       ),
+    component("sent::script").within(CHAT, "What an agent did in the browser", script("script", SCRIPT)),
+    component("sent::came_back").within(
+      CHAT,
+      "What a script has shown",
+      came_back("came-back", &answer(SHOWN.to_owned())),
+    ),
     component("copy::copy").on(Shade::Frame).state(
       "Says so for two seconds once pressed",
       copy("copy-command", command.into()),

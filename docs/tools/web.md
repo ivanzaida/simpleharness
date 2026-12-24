@@ -2,14 +2,15 @@
 
 Part of [the built-in tools](../tools.md).
 
-Both tools use one browser without a window: the installed Microsoft Edge, or else Google Chrome. It starts with the first call, serves all
+All three tools use one browser without a window: the installed Microsoft Edge, or else Google Chrome. It starts with the first call, serves all
 chats, and ends after five minutes without one, or with the runner. Its profile is new and empty and is removed afterwards, so it has none
-of your sign-ins or cookies, and each call begins without what the one before left. Four pages can be open at once; further calls wait.
+of your sign-ins or cookies. A call of `web_fetch` or `web_search` begins without what the one before left. Four pages of these two can
+be open at once; further calls wait. What `browser` opens [stays open](#between-two-calls).
 
 It says what it is: a browser without a window that a program drives. Some sites refuse that, and the answer then says so. Nothing is done to
 get around it.
 
-Both ask you first, except in Autopilot. What comes back stands between two lines with a random code and is named as coming from
+They ask you first, except in Autopilot, and `browser` has [its own rules](#what-it-asks) for this computer. What comes back stands between two lines with a random code and is named as coming from
 outside, so that an agent does not take what a page says for your words. That makes it less likely, not impossible. Addresses that a page
 names stand there too, and of one with more than 2,000 letters only the host.
 
@@ -81,8 +82,122 @@ Google often gives its results only as links through itself. The answer then sho
 There is one search at a time over all chats, with two seconds between them. No results, a page that looks different than expected and a
 refusal are three different answers. After a refusal no other search engine is asked; pages whose address is known can still be read.
 
+## `browser`
+
+| Argument | | |
+|---|---|---|
+| `code` | text | a script: the body of an `async` function in JavaScript, at most 64 KB |
+
+It uses a page as a person does, above all what an agent has built itself: it opens the page, looks at it, presses, types and takes
+screenshots. An agent writes a short script for that instead of making one call for each click. The functions have the names of Playwright,
+which models know, but Playwright is not in it, and those in this table are all there are.
+
+```js
+await page.goto("http://localhost:8080");
+show(await page.look());
+await page.fill(3, "Ada");
+await page.click("text=Save");
+await page.waitForSelector("text=Saved");
+await page.screenshot();
+```
+
+| | |
+|---|---|
+| `page.goto(address)` | opens an address with `http://` or `https://`, also a relative one once a page is open |
+| `page.look()` | what the page shows, as text, and each control with a number |
+| `page.look(12)`, `page.look({ part: 2 })` | only what is in one control or selector; the next part of a long page |
+| `page.click(target)` | also with `{ button: "right" }`, `{ clickCount: 2 }` or `{ modifiers: ["Control"] }` |
+| `page.fill(target, text)` | replaces what stands in a field, also in one for a date, a colour or a slider |
+| `page.press(key)`, `page.press(target, key)` | a key such as `Enter` or `Control+a` |
+| `page.selectOption(target, choice)` | the words of the choice, its value, `{ index: 0 }`, or a list of them |
+| `page.hover(target)`, `page.mouse.wheel(0, 600)` | moves the mouse there; scrolls |
+| `page.setInputFiles(target, path)` | gives a field one file, or several as a list |
+| `page.waitForSelector(selector)`, `page.waitForURL(address)`, `page.waitForTimeout(500)` | waits; `{ state: "hidden" }` until something is gone, and `**` in an address for anything |
+| `page.setViewportSize({ width, height })` | 1280 × 900 pixels if it is left out |
+| `page.screenshot()` | what is in sight; of all with `{ fullPage: true }`, or of one target |
+| `page.evaluate(function)` | runs in the page itself, and gives back what can be written as JSON, at most 1 MB |
+| `page.problems()` | what the page has written to its console as an error, what it could not load and what broke in it, since the last time |
+| `browser.newPage()`, `browser.pages()`, `page.close()` | further pages, each with cookies of its own; five at most for one agent |
+| `show(value)` | puts something into the answer |
+
+A target is a number from the last look, a CSS selector, or `text=` with words that stand on the page. If a selector fits several things that
+can be seen, the script fails and the answer lists them. Of `text=Home` the one that says just that is meant, and not "Send home".
+
+The answer has what was shown and the screenshots, in their order, then the address and the title of the page and its new problems. If a
+function fails, the script ends there, unless it catches the error. The answer then says in which line that was and what was there instead,
+such as the controls that come nearest to a selector that fits nothing.
+
+### What it sees
+
+`look` shows headings, words, lists, tables and controls the way a person finds them:
+
+```
+# Sign in
+[1 text field "Name" = "Ada"] [2 password field "Password" filled] [3 checkbox "Stay signed in"]
+[4 button "Go on" disabled]
+```
+
+What is hidden is left out, and what stands in a password field is never shown. A control keeps its number for as long as it is there, and a
+number is never given to another one. Frames of the same site are looked into, others are only named. A long page comes in parts of at most
+36 KB.
+
+A picture has the size that [an image in a file](reading.md#images) gets, and only goes to models that see; the others are told that they
+have none. A whole page is shown down to 8,000 pixels.
+
+### How it presses and types
+
+With real events of the browser, which a page cannot tell from those of a person. A press waits until the control is in sight, stands still
+and can be used, for up to 5 seconds, and `{ timeout: 20000 }` waits longer. It is let go only where it was meant to land: if something else lies
+over the control, or it moves or vanishes in that moment, nothing is pressed, and the answer says what is in the way. Then it waits until the
+page has come to rest.
+
+### What it asks
+
+Nothing before the script runs, for which sites it opens is known only once it does. Opening one asks in the middle of it, and the script
+waits. The question shows the address and the script, and what you can allow is the same as for `web_fetch`: this site, for the rest of the chat
+and for both tools.
+
+- An address of this computer, `localhost` or `127.0.0.1`, does not ask in "Workspace write", for it is mostly what the agent builds. In
+  "Workspace read" it does.
+- If a page leads to another site, by a link, a form or by itself, that is asked too. What a page only loads from elsewhere is not. If it
+  happens while no script runs, it is stopped, and the next answer says so.
+- A page from the web that leads to this computer asks in "Workspace write" too, and it cannot send a form there.
+- A yes holds for the script, and after it for as long as the page stays at that site. After a no the script gets an error that says so, and
+  the same site is not asked about again in it.
+- `page.setInputFiles` gives a file away, so it follows the rules of [`read_file`](reading.md): a file outside the workspace and one that
+  is likely to hold keys ask.
+
+### What script and page may do
+
+The script does not run in the page but in an empty one of its own, without network, files or windows. It reaches nothing but the functions
+above. The page finds nothing of simpleharness in itself, and what it does to its own functions does not change what `look` says.
+
+| | |
+|---|---|
+| run on and on, in the script or in the page | ended with a sentence; a page that gives no answer any more is closed |
+| take more than 2 GB of memory | the page breaks and is closed, and the others stay |
+| open windows | closed at once, and the answer says which address was to be opened |
+| show a dialog | answered with "Cancel", and the answer has its words |
+| hand out a file, or lead to one, such as a PDF | nothing is downloaded, and the answer says so |
+| ask for the camera, the place, notifications | no |
+| reach this computer or the local network from the web | no, as with `web_fetch` |
+| start another program with an address such as `mailto:` | no, and the answer says so |
+
+A call has 60 seconds, without the time that you take to answer a question. What was opened by then stays open. Stop ends it at once.
+
+### Between two calls
+
+A page stays open for the chat that has opened it, with what was typed, where it was scrolled and its sign-ins. Each helper has pages of its
+own, and no chat sees anything of another one, cookies included. All of a chat's agents together keep ten at most.
+
+They are closed when nobody has used them for five minutes and the chat does not work any more, and when the runner ends. The next call
+is told that they are gone.
+
 ## What does not work
 
 - A computer that reaches the web only through a proxy. The browser's connections are made by simpleharness itself, which does not use one.
-- Pages that need a sign-in, a click or typing before they show anything.
+- For `web_fetch`, pages that need a sign-in, a click or typing before they show anything. `browser` can do that, but it has none of your
+  sign-ins.
+- For `browser`, downloads, PDFs and files from the disk. To look at an HTML file, an agent starts a server for its folder.
+- For `browser`, what is in a frame of another site.
 - A certificate that Windows does not trust, such as that of a development server that signed its own. Use its `http` address.

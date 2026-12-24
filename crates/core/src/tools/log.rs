@@ -36,6 +36,9 @@ pub struct Record {
   /// It has no answer yet. If no other record of the same call follows, simpleharness itself ended before that.
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub begun: bool,
+  /// What a call that was begun already needed on its way: a site that it opened, or a file that it read.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub needed: Option<String>,
   /// `None` if the tool itself refused it, if it had become another call meanwhile, and in records without this field.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub decided: Option<Decided>,
@@ -80,6 +83,7 @@ impl Record {
       failed: answer.failed,
       changes,
       begun: false,
+      needed: None,
       decided: about.decided,
     }
   }
@@ -88,6 +92,15 @@ impl Record {
     Self {
       begun: true,
       ..Self::new(who, about, &ToolAnswer::ok(""), Vec::new())
+    }
+  }
+
+  /// The arguments are in the record of its begin.
+  pub(super) fn on_the_way(who: &Who, about: &About, needed: String) -> Self {
+    Self {
+      arguments: Value::Null,
+      needed: Some(needed),
+      ..Self::begun(who, about)
     }
   }
 }

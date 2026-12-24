@@ -21,7 +21,7 @@ pub(super) mod markdown;
 
 const NAME: &str = "web_fetch";
 /// Codex cuts what its scripts return at about 40,000 characters.
-const PART: usize = 36 * 1024;
+pub(super) const PART: usize = 36 * 1024;
 const KEPT: Duration = Duration::from_secs(15 * 60);
 const MOST_KEPT: usize = 64 * 1024 * 1024;
 const LARGEST_FILE: usize = 16 * 1024 * 1024;
@@ -172,7 +172,7 @@ pub(super) fn from_outside(from: &str, text: &str) -> Result<String, String> {
   ))
 }
 
-fn parts(text: &str) -> Vec<&str> {
+pub(super) fn parts(text: &str) -> Vec<&str> {
   let mut parts = Vec::new();
   let mut rest = text;
   while rest.len() > PART {

@@ -33,7 +33,7 @@ const LONG: Duration = Duration::from_secs(60);
 const WEB: &str = "`web_search`, `web_fetch`";
 const SERVERS: &str = "tools of your MCP servers, `list_mcp_resources`, `read_mcp_resource`";
 
-fn asks(row: &str, mode: Mode) -> bool {
+pub fn asks(row: &str, mode: Mode) -> bool {
   let page = include_str!("../../../../docs/tools/approval.md");
   let lines = || {
     page

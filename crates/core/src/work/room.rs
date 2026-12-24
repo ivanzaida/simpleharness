@@ -104,7 +104,9 @@ impl Room {
   pub async fn open(parts: Arc<Parts>, chat: ChatId) -> Result<Arc<Self>, Refusal> {
     let listed = parts.chats.listed(chat).await.map_err(of_chat)?;
     let chat = parts.chats.chat(chat).await.map_err(of_chat)?;
-    let kit = Kit::open(parts, listed, chat.questions(), chat.changes()).await?;
+    let answering = Arc::downgrade(&chat);
+    let works = move || answering.upgrade().is_some_and(|chat| chat.is_answering());
+    let kit = Kit::open(parts, listed, chat.questions(), chat.changes(), works).await?;
     kit.keep_folders();
     // A turn that the room before this one has left may still be writing down its end, and so may its helper.
     chat.stop().await;

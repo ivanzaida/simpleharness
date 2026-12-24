@@ -228,6 +228,7 @@
   },
   "what": {
     "all_servers": "all servers",
+    "browser": "the browser",
     "command": "a command",
     "file": "a file",
     "helper": "a helper",

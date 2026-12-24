@@ -83,7 +83,8 @@ fn whole(plain: &mut String) -> Option<Drawn> {
 
 impl Step {
   pub fn result(&self, words: &Words) -> Option<String> {
-    let all = self.result.iter().map(|outcome| match *outcome {
+    let all = self.result.iter().map(|outcome| match outcome {
+      Outcome::At(site) => site.as_str().into(),
       Outcome::Denied => words.t("steps.result.denied"),
       Outcome::Failed => words.t("steps.result.failed"),
       Outcome::Stopped => words.t("steps.result.stopped"),
@@ -91,9 +92,9 @@ impl Step {
       Outcome::InBackground => words.t("steps.result.in_background"),
       Outcome::GoesOnInBackground => words.t("steps.result.goes_on"),
       Outcome::LeavesRunning => words.t("steps.result.leaves_running"),
-      Outcome::TestsPassed(many) => words.t_count("steps.result.tests_passed", many),
-      Outcome::TestsFailed(many) => words.t_count("steps.result.tests_failed", many),
-      Outcome::Exit { code } => words.t_args("steps.result.exit_code", [("code", code)]),
+      Outcome::TestsPassed(many) => words.t_count("steps.result.tests_passed", *many),
+      Outcome::TestsFailed(many) => words.t_count("steps.result.tests_failed", *many),
+      Outcome::Exit { code } => words.t_args("steps.result.exit_code", [("code", *code)]),
     });
     let all: Vec<_> = all.collect();
     (!all.is_empty()).then(|| all.join(", "))
