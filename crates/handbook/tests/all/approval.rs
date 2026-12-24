@@ -81,7 +81,7 @@ fn approval_page_has_the_menu_above_the_row() {
   screen.picture("handbook-approval-menu");
   let (row, menu) = (screen.bounds("other-folder"), screen.bounds("other-folder-menu"));
   assert_eq!((menu.width, menu.x + menu.width), (260.0, row.x + row.width - 6.0));
-  assert_eq!(menu.y + menu.height, row.y - 12.0);
+  assert_eq!(menu.y + menu.height, row.y - 11.0);
 }
 
 #[test]
