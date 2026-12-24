@@ -4,22 +4,29 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use futures_util::future::join_all;
 use lurq::app::events::ClipboardImage;
+use lurq::core::Signal;
+use simpleharness_link::chat::Picture;
 use simpleharness_link::turn::Image;
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::picture as drawn;
+use simpleharness_ui::picture::{self as drawn, Got};
 use simpleharness_ui::signals::{set, until};
 use tokio::task::spawn_blocking;
 
 use self::queue::{Queue, change};
 use crate::chat::message_box::sent::{RefusedPicture, forget_refused, goes};
+use crate::chat::picture::bytes::{Bytes, look_up};
 use crate::desk::Desk;
-use crate::known::{Attached, OpenChat};
+use crate::known::{Attached, Draft, OpenChat};
 use crate::place::{Dialog, Seen};
 use crate::story::Key;
 
 #[derive(Clone, Default, PartialEq)]
 pub struct LeftOut(pub Arc<[String]>);
+
+#[derive(Clone, Copy, Default, PartialEq)]
+pub struct NoLongerKept(pub usize);
 
 #[derive(Clone)]
 pub struct Attaching {
@@ -50,7 +57,7 @@ impl Attaching {
       });
       Read {
         pictures: vec![attached("image/png", png, None)],
-        others: Vec::new(),
+        ..Read::default()
       }
     };
     self.reads(1, apart(read));
@@ -58,21 +65,62 @@ impl Attaching {
 
   pub fn reads(&self, pictures: usize, read: impl Future<Output = Read> + Send + 'static) {
     let (own, queue) = (self.clone(), Queue::of(&self.chat));
-    let number = change(&queue, |queue| queue.joins(pictures));
+    let number = change(&queue, |queue| queue.joins(pictures, own.chat.in_box_untracked()));
     let kept_open = self.chat.keep_open();
     self.desk.runtime().spawn(async move {
       let _kept_open = kept_open;
-      let Read { pictures, others } = read.await;
+      let read = tokio::select! {
+        read = read => read,
+        () = until(&queue, move |queue| queue.draft_of(number).is_none()) => return,
+      };
       until(&queue, move |queue| queue.is_next(number)).await;
+      let Some(draft) = queue.with_untracked(|queue| queue.draft_of(number)) else {
+        return;
+      };
+      let Read {
+        pictures,
+        others,
+        no_longer_kept,
+      } = read;
       if !pictures.is_empty() {
-        let draft = &own.chat.draft.pictures;
-        draft.update(|before| *before = before.iter().cloned().chain(pictures).collect());
+        let own = &draft.pictures;
+        own.update(|before| *before = before.iter().cloned().chain(pictures).collect());
       }
       if !others.is_empty() {
         set(&own.chat.own(Key::Entry(0)), LeftOut(others.into()));
       }
-      if change(&queue, Queue::leaves) {
+      if no_longer_kept > 0 {
+        set(&own.chat.own(Key::Entry(0)), NoLongerKept(no_longer_kept));
+      }
+      if change(&queue, |queue| queue.leaves(number)) {
         goes(&own.desk, &own.chat);
+      }
+    });
+  }
+
+  pub fn kept_with_a_message(&self, pictures: &[Picture]) {
+    let Some(number) = self.chat.number.get_untracked().filter(|_| !pictures.is_empty()) else {
+      return;
+    };
+    let pictures = pictures.to_vec();
+    let (desk, bytes) = (self.desk.clone(), self.chat.own::<Bytes>(Key::Entry(0)).get_untracked());
+    self.reads(pictures.len(), async move {
+      let got = pictures
+        .iter()
+        .map(|picture| look_up(&desk, &bytes, number, &picture.name));
+      let there = join_all(got).await.into_iter().filter_map(|got| match got {
+        Got::There(Image { media_type, bytes }) => {
+          // The box tells its pictures apart by their bytes, and the same one can be in a message twice.
+          let bytes = Arc::from(&*bytes);
+          Some(Attached::from(Image { media_type, bytes }))
+        }
+        Got::NotYet | Got::Never => None,
+      });
+      let there: Vec<Attached> = there.collect();
+      Read {
+        no_longer_kept: pictures.len() - there.len(),
+        pictures: there,
+        ..Read::default()
       }
     });
   }
@@ -82,6 +130,7 @@ impl Attaching {
 pub struct Read {
   pub pictures: Vec<Attached>,
   pub others: Vec<String>,
+  pub no_longer_kept: usize,
 }
 
 async fn apart(read: impl FnOnce() -> Read + Send + 'static) -> Read {
@@ -100,10 +149,7 @@ fn attached(media_type: &str, bytes: Vec<u8>, name: Option<String>) -> Attached 
 }
 
 fn read(files: &[PathBuf]) -> Read {
-  let Read {
-    mut pictures,
-    mut others,
-  } = Read::default();
+  let (mut pictures, mut others) = (Vec::new(), Vec::new());
   for file in files {
     let name = file.file_name().unwrap_or(file.as_os_str());
     let name = name.to_string_lossy().into_owned();
@@ -116,7 +162,11 @@ fn read(files: &[PathBuf]) -> Read {
       None => others.push(name),
     }
   }
-  Read { pictures, others }
+  Read {
+    pictures,
+    others,
+    ..Read::default()
+  }
 }
 
 fn media_type(file: &Path) -> Option<&'static str> {
@@ -139,6 +189,7 @@ pub struct Pictures {
 #[derive(Default)]
 struct Shown {
   made: usize,
+  of: Option<Draft>,
   now: Vec<Arc<One>>,
 }
 
@@ -159,16 +210,20 @@ impl Pictures {
     }
   }
 
-  pub fn drawn(&self, words: &Words) -> Arc<[drawn::Attached]> {
-    let awaited = Queue::of(&self.chat).with(Queue::awaited);
-    let pictures = self.chat.draft.pictures.get();
+  pub fn drawn(&self, words: &Words, draft: &Draft) -> Arc<[drawn::Attached]> {
+    let awaited = Queue::of(&self.chat).with(|queue| queue.awaited(draft));
+    let pictures = draft.pictures.get();
     let refused = self.chat.own::<RefusedPicture>(Key::Entry(0)).get();
-    let Shown { made, now } = &mut *self.shown.lock().unwrap_or_else(PoisonError::into_inner);
+    let Shown { made, of, now } = &mut *self.shown.lock().unwrap_or_else(PoisonError::into_inner);
+    // A picture can go over into another draft, and has to be taken away from that one then.
+    if of.replace(draft.clone()).is_some_and(|before| before != *draft) {
+      now.clear();
+    }
     let ones = pictures.iter().map(|picture| {
       let known = now.iter().find(|one| Arc::ptr_eq(&one.bytes, &picture.image.bytes));
       known.cloned().unwrap_or_else(|| {
         *made += 1;
-        Arc::new(self.one(*made, picture))
+        Arc::new(self.one(*made, picture, &draft.pictures))
       })
     });
     *now = ones.collect();
@@ -211,18 +266,14 @@ impl Pictures {
     drawn.chain(awaited).collect()
   }
 
-  fn one(&self, number: usize, picture: &Attached) -> One {
+  fn one(&self, number: usize, picture: &Attached, pictures: &Signal<Arc<[Attached]>>) -> One {
     let bytes = picture.image.bytes.clone();
     let is_this = {
       let bytes = bytes.clone();
       move |picture: &Attached| Arc::ptr_eq(&picture.image.bytes, &bytes)
     };
     let on_open = {
-      let (dialogs, pictures, is_this) = (
-        self.desk.dialogs.clone(),
-        self.chat.draft.pictures.clone(),
-        is_this.clone(),
-      );
+      let (dialogs, pictures, is_this) = (self.desk.dialogs.clone(), pictures.clone(), is_this.clone());
       Arc::new(move || {
         let all = pictures.get_untracked();
         if let Some(at) = all.iter().position(&is_this) {
@@ -232,9 +283,8 @@ impl Pictures {
       })
     };
     let on_remove = {
-      let (chat, bytes) = (self.chat.clone(), bytes.clone());
+      let (chat, pictures, bytes) = (self.chat.clone(), pictures.clone(), bytes.clone());
       Arc::new(move || {
-        let pictures = &chat.draft.pictures;
         pictures.update(|all| *all = all.iter().filter(|one| !is_this(one)).cloned().collect());
         forget_refused(&chat, &bytes);
       })
