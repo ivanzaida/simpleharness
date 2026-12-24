@@ -46,6 +46,12 @@ const TO_SEE_IT: Duration = Duration::from_millis(500);
 const MANY_SPACES: usize = 17;
 const MANY_LINES: usize = 3;
 
+/// In letters. A longer one stands out from the others, and all texts would begin far away from their names.
+const LONGEST_NAME: usize = 12;
+const AROUND_NAME: usize = 2;
+const BELOW_NAME: usize = 4;
+const WIDEST_NAME: Dimension = Dimension::Pct(50.0);
+
 const LEFT_TO_RIGHT: char = '\u{200e}';
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,22 +75,22 @@ pub enum About {
   /// A line end at its end is not shown. In what is typed it is the Enter by which that is carried out: use `Typed`.
   Code(String),
   Typed(String),
-  List(Vec<Listed>),
+  /// A tool, and what it is sent.
+  List {
+    of: String,
+    all: Vec<Listed>,
+  },
   Link(String),
   Words(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Listed {
-  Line(String),
-  /// It is not counted with the spaces of a text, which can hide something.
-  Space(usize),
-  /// It goes on in the same line, and its further ones begin after so many spaces, which are not counted either.
-  Text {
-    text: String,
-    indent: usize,
-  },
-  Mark(String),
+pub struct Listed {
+  /// Empty for what has none.
+  pub name: String,
+  pub text: String,
+  /// It stands beside the name, and the text then below both.
+  pub mark: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -479,9 +485,12 @@ impl Asking {
         let text = Pieces::from_the_left(words).typed(text);
         (spelled(&look, &text, Type::Code, Shade::Text).into(), Type::Code)
       }
-      About::List(list) => {
-        let list = Pieces::from_the_left(words).list(list);
-        (spelled(&look, &list, Type::Code, Shade::Text).into(), Type::Code)
+      About::List { of, all } => {
+        let letter = texts
+          .ctx
+          .app_ref()
+          .measure_text("0", &look.typography_style(Type::Code));
+        (list(&look, words, letter.width, of, all).into(), Type::Code)
       }
       About::Words(text) => {
         let text = Pieces::new(words).of(text);
@@ -727,7 +736,52 @@ fn says(look: &Theme, words: &Words, text: &str, shade: Shade) -> Column {
   spelled(look, &Pieces::from_the_left(words).of(text), Type::Label, shade)
 }
 
+fn list(look: &Theme, words: &Words, letter: f32, of: &str, all: &[Listed]) -> Column {
+  let letters = |many: usize| many as f32 * letter;
+  let long = |listed: &Listed| written_out(&listed.name).chars().count();
+  let wide = all.iter().map(long).filter(|long| *long <= LONGEST_NAME).max();
+  let code = |pieces: Vec<Piece>| rich(look, &pieces, Type::Code, Shade::Text);
+  let rows = all.iter().map(|listed| {
+    let text = code(Pieces::from_the_left(words).whole(&listed.text));
+    let text = Column::new().flex_shrink(1.0).min_width(0.0).child(text);
+    let row = Row::new().max_width(ALL).padding_left(letters(AROUND_NAME));
+    if listed.name.is_empty() {
+      return row.child(text);
+    }
+    let name = code(Pieces::from_the_left(words).named(&listed.name, listed.mark.as_deref()));
+    if listed.mark.is_some() {
+      let below = Row::new()
+        .max_width(ALL)
+        .padding_left(letters(BELOW_NAME - AROUND_NAME))
+        .child(text);
+      let both = Column::new().flex_shrink(1.0).min_width(0.0);
+      return row.child(both.child(name).child(below));
+    }
+    let name = Column::new()
+      .min_width(letters(wide.unwrap_or_default()))
+      .max_width(WIDEST_NAME)
+      .flex_shrink(0.0)
+      .child(name);
+    row
+      .align_items(Alignment::Start)
+      .spacing(letters(AROUND_NAME))
+      .child(name)
+      .child(text)
+  });
+  Column::new()
+    .padding_vertical(around(line(&look.typography_style(Type::Code.wrapped()))))
+    .child(code(Pieces::from_the_left(words).of(of)))
+    .with_children(rows.map(Element::from))
+}
+
 fn spelled(look: &Theme, pieces: &[Piece], of: Type, shade: Shade) -> Column {
+  let line = line(&look.typography_style(of.wrapped()));
+  Column::new()
+    .padding_vertical(around(line))
+    .child(rich(look, pieces, of, shade))
+}
+
+fn rich(look: &Theme, pieces: &[Piece], of: Type, shade: Shade) -> Text {
   let style = TextStyle {
     color: look.palette_color(shade),
     ..look.typography_style(of.wrapped())
@@ -740,9 +794,7 @@ fn spelled(look: &Theme, pieces: &[Piece], of: Type, shade: Shade) -> Column {
     Piece::Text(text) => RichTextSpan::new(&**text, style.clone()),
     Piece::Gap(_) => RichTextSpan::object(style.clone()),
   });
-  Column::new()
-    .padding_vertical(around(line(&style)))
-    .child(Text::rich(spans).objects(gaps))
+  Text::rich(spans).objects(gaps)
 }
 
 /// It does not look like text, for else an agent could write "400 spaces" itself.
@@ -787,7 +839,6 @@ fn from_the_left(line: &str) -> String {
 struct Pieces<'w> {
   words: &'w Words,
   stays_left: bool,
-  indent: usize,
   all: Vec<Piece>,
   text: String,
 }
@@ -797,7 +848,6 @@ impl<'w> Pieces<'w> {
     Self {
       words,
       stays_left: false,
-      indent: 0,
       all: Vec::new(),
       text: String::new(),
     }
@@ -839,55 +889,40 @@ impl<'w> Pieces<'w> {
     self.all
   }
 
-  fn list(mut self, list: &[Listed]) -> Vec<Piece> {
-    for (at, listed) in list.iter().enumerate() {
-      match listed {
-        Listed::Line(line) => {
-          if at > 0 {
-            self.text.push('\n');
-          }
-          self.lines(line);
-        }
-        Listed::Space(many) => self.space(*many),
-        Listed::Text { text, indent } => {
-          self.indent = *indent;
-          self.whole(text);
-          self.indent = 0;
-        }
-        Listed::Mark(says) => self.gap(says.as_str().into()),
-      }
+  fn named(mut self, name: &str, mark: Option<&str>) -> Vec<Piece> {
+    self.lines(name);
+    if let Some(mark) = mark {
+      self.text.push(' ');
+      self.gap(mark.into());
     }
     self.end();
     self.all
   }
 
-  fn whole(&mut self, text: &str) {
+  fn whole(mut self, text: &str) -> Vec<Piece> {
     // After this a carriage return stands only in the end of a line.
     let text = written_out(text);
     let seen = text.trim_end().len();
     let end = text[seen..].find(['\r', '\n']).map_or(text.len(), |at| seen + at);
     self.lines(&text[..end]);
     let rest = &text[end..];
-    if rest.is_empty() {
-      return;
+    if !rest.is_empty() {
+      self.gap(self.words.t_count("approval.line_ends", rest.matches('\n').count()));
     }
-    self.gap(self.words.t_count("approval.line_ends", rest.matches('\n').count()));
     let spaces: String = rest.chars().filter(|char| is_space(*char)).collect();
     if !spaces.is_empty() {
       self.gap(says_spaces(self.words, &spaces));
     }
+    self.end();
+    self.all
   }
 
   fn lines(&mut self, text: &str) {
     let mut lines = text.lines().peekable();
     let mut is_first = true;
-    let mut begins = |pieces: &mut Self, is_empty: bool| {
-      if std::mem::take(&mut is_first) {
-        return;
-      }
-      pieces.text.push('\n');
-      if !is_empty {
-        pieces.space(pieces.indent);
+    let mut begins = |pieces: &mut Self| {
+      if !std::mem::take(&mut is_first) {
+        pieces.text.push('\n');
       }
     };
     while let Some(line) = lines.next() {
@@ -896,19 +931,15 @@ impl<'w> Pieces<'w> {
         same.push(next);
       }
       if same.len() >= MANY_LINES {
-        begins(self, false);
+        begins(self);
         self.gap(says_empty_lines(self.words, same.len()));
         continue;
       }
       for line in same {
-        begins(self, line.is_empty());
+        begins(self);
         self.line(line);
       }
     }
-  }
-
-  fn space(&mut self, many: usize) {
-    self.text.extend(std::iter::repeat_n(' ', many));
   }
 
   fn line(&mut self, line: &str) {

@@ -467,16 +467,15 @@ fn approvals_list_what_a_server_is_sent() {
   });
   assert_eq!(
     sends(issue),
-    "Use GitHub create_issue
-  owner   example
-  title   Import stops at a blank line
-  body    A blank line inside a CSV file goes to parse_row,
-          which rejects it and stops the whole import.[]
-  labels  [\"bug\"] 1 line end"
+    "Use GitHub create_issue \
+     owner example \
+     title Import stops at a blank line \
+     body A blank line inside a CSV file goes to parse_row,\nwhich rejects it and stops the whole import.[] 1 line end \
+     labels [\"bug\"]"
   );
   assert_eq!(sends(json!({})), "Use GitHub create_issue");
   assert_eq!(sends(Value::Null), "Use GitHub create_issue");
-  assert_eq!(sends(json!([1, "a"])), "Use GitHub create_issue\n  [1,\"a\"]");
+  assert_eq!(sends(json!([1, "a"])), "Use GitHub create_issue [1,\"a\"]");
   assert_eq!(
     sends(json!({
       "draft": true,
@@ -490,32 +489,27 @@ fn approvals_list_what_a_server_is_sent() {
       "json": "{\n  \"a\": 1\n}\n",
       "filter": {"path": "src/import/csv.rs", "since": "2026-03-12", "states": ["open", "closed"]},
     })),
-    r#"Use GitHub create_issue
-  draft    true
-  labels   ["bug","import"]
-  empty    ""
-  blank    " \n"
-  "edge "  " a"
-  "a name of many letters"  5
-  assignees_and_reviewers  null
-  code     fn a() {
-               if b {
-                           c();
-
-               }
-           }
-  json []
-    {
-      "a": 1
-    }[]
-  filter   {
-             "path": "src/import/csv.rs",
-             "since": "2026-03-12",
-             "states": [
-               "open",
-               "closed"
-             ]
-           } as text 1 line end"#
+    [
+      "Use GitHub create_issue",
+      "draft true",
+      r#"labels ["bug","import"]"#,
+      r#"empty """#,
+      r#"blank " \n""#,
+      r#""edge " " a""#,
+      r#""a name of many letters" 5"#,
+      "assignees_and_reviewers null",
+      "code fn a() {\n    if b {\n                c();\n\n    }\n}",
+      "json [] as text {\n  \"a\": 1\n}[] 1 line end",
+      r#"filter {
+  "path": "src/import/csv.rs",
+  "since": "2026-03-12",
+  "states": [
+    "open",
+    "closed"
+  ]
+}"#,
+    ]
+    .join(" ")
   );
 }
 
@@ -525,43 +519,43 @@ fn approvals_show_what_a_server_is_sent_as_what_it_is() {
   let mut screen = opened(&stage);
   let mut of = |arguments: Value| {
     let says = marked(&mut screen, sends(arguments));
-    says.strip_prefix("Use GitHub create_issue\n  ").unwrap().to_owned()
+    says.strip_prefix("Use GitHub create_issue ").unwrap().to_owned()
   };
   for (text, says) in [
-    ("rm -rf build", "text  rm -rf build"),
-    ("rm -rf build\n", r#"text  "rm -rf build\n""#),
-    ("rm -rf build\n\n", r#"text  "rm -rf build\n\n""#),
-    ("rm -rf build\r\n", r#"text  "rm -rf build\r\n""#),
-    ("\nrm -rf build", r#"text  "\nrm -rf build""#),
-    ("rm -rf build ", r#"text  "rm -rf build ""#),
-    ("cd ..\nrm", "text  cd ..\n        rm"),
-    ("cd ..\nrm\n", "text  cd ..\n        rm[] 1 line end"),
-    ("cd ..\nrm\r\n\r\n", "text  cd ..\n        rm[] 2 line ends"),
-    ("cd ..\nrm ", "text  cd ..\n        rm[] 1 space"),
-    ("cd ..\nrm \n", "text  cd ..\n        rm[][] 1 space 1 line end"),
-    ("cd ..\nrm\n ", "text  cd ..\n        rm[][] 1 line end 1 space"),
-    ("cd .. \nrm", "text  cd ..[]\n        rm 1 space"),
-    ("cd ..\n  \nrm", "text  cd ..\n        []\n        rm 2 spaces"),
-    ("cd ..\n\nrm", "text  cd ..\n\n        rm"),
-    ("false", r#"text  "false""#),
-    ("5", r#"text  "5""#),
-    ("null", r#"text  "null""#),
-    ("[1]", r#"text  "[1]""#),
-    (r#""rm""#, r#"text  "\"rm\"""#),
-    ("[\n  1\n]", "text []\n    [\n      1\n    ] as text"),
+    ("rm -rf build", "text rm -rf build"),
+    ("rm -rf build\n", r#"text "rm -rf build\n""#),
+    ("rm -rf build\n\n", r#"text "rm -rf build\n\n""#),
+    ("rm -rf build\r\n", r#"text "rm -rf build\r\n""#),
+    ("\nrm -rf build", r#"text "\nrm -rf build""#),
+    ("rm -rf build ", r#"text "rm -rf build ""#),
+    ("cd ..\nrm", "text cd ..\nrm"),
+    ("cd ..\nrm\n", "text cd ..\nrm[] 1 line end"),
+    ("cd ..\nrm\r\n\r\n", "text cd ..\nrm[] 2 line ends"),
+    ("cd ..\nrm ", "text cd ..\nrm[] 1 space"),
+    ("cd ..\nrm \n", "text cd ..\nrm[][] 1 space 1 line end"),
+    ("cd ..\nrm\n ", "text cd ..\nrm[][] 1 line end 1 space"),
+    ("cd .. \nrm", "text cd ..[]\nrm 1 space"),
+    ("cd ..\n  \nrm", "text cd ..\n[]\nrm 2 spaces"),
+    ("cd ..\n\nrm", "text cd ..\n\nrm"),
+    ("false", r#"text "false""#),
+    ("5", r#"text "5""#),
+    ("null", r#"text "null""#),
+    ("[1]", r#"text "[1]""#),
+    (r#""rm""#, r#"text "\"rm\"""#),
+    ("[\n  1\n]", "text [] as text [\n  1\n]"),
   ] {
     assert_eq!(of(json!({ "text": text })), says, "{text:?}");
   }
   for (value, says) in [
-    (json!(false), "text  false"),
-    (json!(5), "text  5"),
-    (json!(null), "text  null"),
-    (json!([1]), "text  [1]"),
+    (json!(false), "text false"),
+    (json!(5), "text 5"),
+    (json!(null), "text null"),
+    (json!([1]), "text [1]"),
   ] {
     assert_eq!(of(json!({ "text": value })), says);
   }
-  assert_eq!(of(json!({ "": 1 })), r#"""  1"#);
-  assert_eq!(of(json!({ r#""""#: 1 })), r#""\"\""  1"#);
+  assert_eq!(of(json!({ "": 1 })), r#""" 1"#);
+  assert_eq!(of(json!({ r#""""#: 1 })), r#""\"\"" 1"#);
 }
 
 #[test]
