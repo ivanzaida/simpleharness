@@ -626,6 +626,33 @@ fn general_pages_stand_in_the_middle_and_scroll() {
 }
 
 #[test]
+fn general_pages_scroll_with_the_wheel_held_down() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, of(FERRY_TIMES));
+  screen.resize(900, 300);
+  for settings in [of(FERRY_TIMES), Page::General, Page::Agents, Page::Servers] {
+    screen.desk.places.go(Place::Settings(settings.clone()));
+    screen.settle();
+    let (panel, top) = (screen.bounds("page"), screen.bounds("settings-page").y);
+    screen.press_wheel_at(panel.center().0, panel.center().1);
+    screen.pull(0.0, 100.0);
+    for _ in 0..40 {
+      screen.turn();
+    }
+    screen.release_wheel();
+    let column = screen.bounds("settings-page");
+    assert!(column.y < top, "{settings:?}");
+    assert_eq!(
+      column.y + column.height,
+      panel.y + panel.height - 32.0,
+      "{settings:?} is at its end"
+    );
+    assert_eq!(now(&screen), Place::Settings(settings));
+  }
+  assert!(asked(&stage).is_empty());
+}
+
+#[test]
 fn general_is_dimmed_without_a_runner() {
   let stage = Stage::drawn();
   let mut screen = Screen::on(&stage);

@@ -159,7 +159,9 @@ impl<D: Dialog> Component for Holds<D> {
       .hit_test(hears)
       .on_mouse_down(move |event: MouseEvent| {
         keys.pressed(&event, &[]);
-        dialogs.close_topmost();
+        if event.button != MouseButton::Middle {
+          dialogs.close_topmost();
+        }
         // Once a mouse is pressed, only a field still shows that it has the focus.
         let has_focus = bar.focus_visible_within_signal().get_untracked();
         if event.button == MouseButton::Left && has_focus {
@@ -193,7 +195,9 @@ impl<D: Dialog> Component for Pressable<D> {
       .align_items(Alignment::Center)
       .on_mouse_down(move |event: MouseEvent| {
         keys.pressed(&event, &[]);
-        dialogs.close_topmost();
+        if event.button != MouseButton::Middle {
+          dialogs.close_topmost();
+        }
         event.stop_propagation();
       })
       .with_children(ctx.children().to_vec())
