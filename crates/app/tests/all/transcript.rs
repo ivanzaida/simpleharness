@@ -1118,6 +1118,21 @@ fn transcript_says_when_a_picture_never_comes() {
   chat.said_with("Look", &[scene::photo()]);
   let stage = with(chat);
   stage.answers(|ask| matches!(ask, Ask::Picture { .. }).then(|| Ok(Reply::Picture(None))));
+  let unmarked = screen.text(&read);
+  let page = Pane::File {
+    path: "page.png".to_owned(),
+  };
+  screen.click(&format!("{read}-0"));
+  screen.settle();
+  assert!(screen.desk.side.shows(&page));
+  assert!(screen.is_there(&format!("{read}-picture-1")));
+  let marked = screen.text(&read);
+  let more = marked.strip_prefix(&unmarked).expect("it can still be folded");
+  assert_eq!(more.trim().chars().count(), 1, "the symbol of a pane");
+  screen.picture("transcript-picture-open");
+  screen.desk.side.close(&page);
+  screen.settle();
+  assert_eq!(screen.text(&read), unmarked);
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.awaits("This picture can’t be shown");

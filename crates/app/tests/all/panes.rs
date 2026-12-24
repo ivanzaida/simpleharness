@@ -827,7 +827,7 @@ fn panes_say_what_a_file_is_and_how_much_of_it_is_missing() {
   puts(
     &stage,
     "logo.png",
-    Contents::Picture(scene::picture_of(64, 64, [90, 160, 220])),
+    Contents::Picture(scene::picture_of(1600, 900, [90, 160, 220])),
   );
   puts(&stage, "data/ferries.sqlite", Contents::Other { bytes: 4_200_000 });
   let long = Contents::Text {
@@ -836,7 +836,11 @@ fn panes_say_what_a_file_is_and_how_much_of_it_is_missing() {
   };
   puts(&stage, "log.txt", long);
   let mut screen = page_of(&stage, &[file("logo.png")]);
-  assert!(screen.is_there("file-picture"));
+  screen.awaits_id("file-picture-pixels");
+  screen.settle();
+  let (around, picture) = (screen.bounds("panes"), screen.bounds("file-picture-pixels"));
+  let ends = around.x + around.width - picture.x - picture.width;
+  assert_eq!((picture.x - around.x, ends), (12.0, 12.0));
   assert_eq!(says(&screen, "panes"), "logo.png");
   screen.picture("panes-picture");
 

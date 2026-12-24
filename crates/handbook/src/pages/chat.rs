@@ -126,6 +126,14 @@ fn more(shown: Shown) -> Shown {
     .within(COLUMN, "Done, with a link in it", edited("step-edited", "csv.rs", CSV))
     .within(
       COLUMN,
+      "Open in the chat, and its link in the pane",
+      below(step("step-picture", took(1000), "Read"), true)
+        .about([link("harbour.png")])
+        .on_link(Arc::new(|_| {}))
+        .link_in_pane(true),
+    )
+    .within(
+      COLUMN,
       "Done, opens in the pane",
       pane(step("step-delegated", took(74_000), "Delegated"), false)
         .about([plain("tests to DeepSeek")])
