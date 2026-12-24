@@ -236,6 +236,7 @@ impl Settings<'_> {
   }
 
   fn with_words(&self, ctx: &mut Ctx, setting: &Setting) -> Element {
+    let of_symbol = setting.trouble.map_or(setting.shade, |_| Shade::Soft);
     let trouble = setting.trouble.map(|trouble| {
       let trouble = Text::new(&behind(trouble)).variant(Type::Caption).color(setting.shade);
       trouble.nowrap().flex_shrink(0.0)
@@ -243,7 +244,7 @@ impl Settings<'_> {
     let Some(menu) = setting.menu else {
       let symbol = setting
         .symbol
-        .map(|name| icon(name).size(IconSize::Sm).color(setting.shade));
+        .map(|name| icon(name).size(IconSize::Sm).color(of_symbol));
       let shown = Row::new()
         .flex_shrink(1.0)
         .shrink_limit(ShrinkLimit::Content)
@@ -272,7 +273,7 @@ impl Settings<'_> {
           .radius(Radius::Md)
       })
       .style(ButtonPart::Label, |label| label.typography(Type::Caption))
-      .style(ButtonPart::Icon, |symbol| symbol.foreground(setting.shade))
+      .style(ButtonPart::Icon, |symbol| symbol.foreground(of_symbol))
       .rules(&ink(setting.shade, menu.is_open()))
       .tooltip_when_cut(true);
     if let Some(symbol) = setting.symbol {
