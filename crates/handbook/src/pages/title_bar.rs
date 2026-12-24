@@ -11,7 +11,7 @@ use simpleharness_ui::dialogs::Own;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Shade;
-use simpleharness_ui::title_bar::{Button, State, Title, TitleBar};
+use simpleharness_ui::title_bar::{Button, State, Title, TitleBar, WindowButtons};
 
 use crate::pages::Page;
 use crate::show::{Shown, all, component, from_the_start};
@@ -24,7 +24,19 @@ const LITTLE: f32 = 640.0;
 const FIELD: f32 = 320.0;
 
 fn draw(ctx: &mut Ctx) -> Element {
-  all([bars(ctx)])
+  all([bars(ctx), window_buttons()])
+}
+
+fn window_buttons() -> Shown {
+  let buttons = |id: &str, is_maximized| WindowButtons {
+    id: id.into(),
+    is_maximized,
+    on_press: Arc::new(|_| {}),
+  };
+  component("title_bar::WindowButtons")
+    .on(Shade::Frame)
+    .state("Of a window", buttons("window", false))
+    .state("Of one that is as large as the screen", buttons("window-large", true))
 }
 
 fn bars(ctx: &mut Ctx) -> Shown {

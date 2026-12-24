@@ -1,1 +1,5 @@
-{}
+{
+  "maximize": "Maximize",
+  "minimize": "Minimize",
+  "restore": "Restore"
+}
