@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::core::{ElementRef, Signal};
+use lurq::core::{Effect, ElementRef, Signal};
 use lurq::node::Element;
 use lurq::ui::{MenuItem, MenuKeys};
 use simpleharness_link::agent::Model;
@@ -49,6 +49,7 @@ pub struct ModelMenu {
   models: Arc<Models>,
   given: Arc<Mutex<With>>,
   picked: Signal<Option<Picked>>,
+  _looks_for_new: Effect,
 }
 
 /// An effort is typed while the menu stays open, and a model can be pressed before the runner has told of the effort.
@@ -80,11 +81,19 @@ impl Component for ModelMenu {
         on_choose(with);
       })
     };
+    let looks_for_new = desk.known.keeps_models_new({
+      let (handle, given) = (handle.clone(), given.clone());
+      move || match handle.is_open() {
+        true => vec![given.lock().unwrap_or_else(PoisonError::into_inner).account.clone()],
+        false => Vec::new(),
+      }
+    });
     Self {
       models: Arc::new(Models::new(ctx, &desk, &handle, takes).with_search()),
       desk,
       given,
       picked,
+      _looks_for_new: looks_for_new,
     }
   }
 
@@ -128,6 +137,7 @@ pub struct Models {
   menu: Handle,
   takes: Takes,
   has_search: bool,
+  begins: Mutex<Option<Begins>>,
   all_of: Signal<Option<AllOf>>,
   query: Signal<String>,
   name: Signal<String>,
@@ -138,6 +148,12 @@ pub struct Models {
   effort_of_name: Signal<Option<Option<String>>>,
   visit: Arc<AtomicU64>,
   efforts: Handle,
+}
+
+/// What the menu has shown first since it was opened. A newer list can come while somebody is about to press a line.
+struct Begins {
+  account: String,
+  models: Arc<[Model]>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -161,6 +177,7 @@ impl Models {
       menu: menu.clone(),
       takes,
       has_search: false,
+      begins: Mutex::default(),
       all_of: Signal::new(None),
       query: Signal::new(String::new()),
       name: Signal::new(String::new()),
@@ -176,6 +193,7 @@ impl Models {
 
   pub fn forget(&self) {
     self.visit.fetch_add(1, Ordering::Relaxed);
+    *self.begins.lock().unwrap_or_else(PoisonError::into_inner) = None;
     set(&self.all_of, None);
     set(&self.effort_of_name, None);
   }
@@ -191,7 +209,17 @@ impl Models {
 
   fn can_be_searched(&self, account: &str) -> bool {
     let models = listed(&self.desk.known, account);
-    self.has_search && models.is_some_and(|models| models.len() > FIRST)
+    self.has_search && models.is_some_and(|models| self.begins_with(account, &models).len() > FIRST)
+  }
+
+  fn begins_with(&self, account: &str, models: &Arc<[Model]>) -> Arc<[Model]> {
+    let mut begins = self.begins.lock().unwrap_or_else(PoisonError::into_inner);
+    let own = begins.take().filter(|own| own.account == account);
+    let own = begins.insert(own.unwrap_or_else(|| Begins {
+      account: account.to_owned(),
+      models: models.clone(),
+    }));
+    own.models.clone()
   }
 
   pub fn put(
@@ -207,10 +235,13 @@ impl Models {
       Ok(models) => models,
       Err(instead) => return menu.child(instead),
     };
+    let ticked = ticked(known, chosen, account);
+    let before = self.begins_with(&account.id, &models);
+    let models = in_their_places(before, models, ticked.model.as_deref());
     let shown = Shown {
       account,
       models: &models,
-      ticked: ticked(known, chosen, account),
+      ticked,
       default: default_model(known, account),
       used_up: known.used_up(&account.id, None),
     };
@@ -258,7 +289,7 @@ impl Models {
     let begins = if has_all { models.len() } else { FIRST.min(models.len()) };
     let mut lines: Vec<MenuItem> = models[..begins]
       .iter()
-      .map(|model| self.line(&words, shown, &model.id, &model.name))
+      .map(|model| self.line(&words, shown, &model.id, &model.name).key(&*model.id))
       .collect();
     let mut hidden = models.len() - begins;
     if let Some(ticked) = shown.ticked.model.as_deref()
@@ -266,7 +297,8 @@ impl Models {
     {
       let own = models.iter().find(|model| model.id == ticked);
       hidden -= usize::from(own.is_some());
-      lines.push(self.line(&words, shown, ticked, own.map_or(ticked, |own| &own.name)));
+      let line = self.line(&words, shown, ticked, own.map_or(ticked, |own| &own.name));
+      lines.push(line.key(ticked));
     }
     if hidden > 0 || (has_all && models.len() > FIRST) {
       let all_of = self.all_of.clone();
@@ -442,6 +474,18 @@ impl Models {
     let effort = typed_effort(ctx, &self.below_name, effort.as_deref(), after_enter, saves);
     menu.separator().item(effort)
   }
+}
+
+/// New ones come last until the menu is opened again. The ticked one stays also when it is no longer listed.
+fn in_their_places(before: Arc<[Model]>, now: Arc<[Model]>, ticked: Option<&str>) -> Arc<[Model]> {
+  if Arc::ptr_eq(&before, &now) {
+    return now;
+  }
+  let of = |models: &[Model], id: &str| models.iter().find(|own| own.id == id).cloned();
+  let stays = |own: &Model| of(&now, &own.id).or_else(|| (ticked == Some(&*own.id)).then(|| own.clone()));
+  let is_new = |own: &&Model| of(&before, &own.id).is_none();
+  let staying = before.iter().filter_map(stays);
+  staying.chain(now.iter().filter(is_new).cloned()).collect()
 }
 
 fn remember(known: &Known, with: &With) {
