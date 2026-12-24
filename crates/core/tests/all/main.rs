@@ -26,6 +26,7 @@ mod read_file;
 mod room;
 mod runner;
 mod search;
+mod searching;
 mod server;
 mod servers;
 mod settings;

@@ -56,6 +56,8 @@ pub struct General {
   pub mode: Mode,
   pub theme: Theme,
   pub delegation: bool,
+  /// The account that searches the web, before all others that can.
+  pub search_with: Option<String>,
 }
 
 impl Default for General {
@@ -65,6 +67,7 @@ impl Default for General {
       mode: Mode::default(),
       theme: Theme::default(),
       delegation: true,
+      search_with: None,
     }
   }
 }
@@ -130,6 +133,10 @@ impl AgentKind {
     }
   }
 
+  pub fn can_search(&self) -> bool {
+    matches!(self, Self::ClaudeCode { .. } | Self::Codex { .. })
+  }
+
   pub fn has_own_folder(&self) -> bool {
     matches!(
       self,
@@ -172,6 +179,7 @@ pub enum Change {
   Mode(Mode),
   Theme(Theme),
   Delegation(bool),
+  SearchWith(Option<String>),
 
   AddAccount(NewAccount),
   RenameAccount {

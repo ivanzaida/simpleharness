@@ -1,3 +1,4 @@
+use futures_util::future::BoxFuture;
 use serde_json::Value;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
@@ -32,6 +33,25 @@ pub enum SearchError {
   Unable(#[from] AgentError),
   #[error("{0}")]
   Failed(Told),
+}
+
+/// The accounts that can search, whoever has asked for it.
+pub trait Searchers: Send + Sync + 'static {
+  /// The one that should do it comes first. `asks` is the account whose agent wants to know something.
+  fn in_order(&self, asks: Option<&str>) -> Vec<Searcher>;
+
+  /// Costs nothing, and does not say that the search will go well.
+  fn is_ready<'a>(&'a self, searcher: &'a Searcher) -> BoxFuture<'a, Result<(), AgentError>>;
+
+  fn search<'a>(&'a self, searcher: &'a Searcher, query: &'a Query) -> BoxFuture<'a, Result<Found, SearchError>>;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Searcher {
+  pub account: String,
+  pub name: String,
+  /// Then it is signed in, for it is at work.
+  pub asks: bool,
 }
 
 impl Query {

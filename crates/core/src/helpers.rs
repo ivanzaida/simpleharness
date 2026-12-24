@@ -200,7 +200,7 @@ impl Helpers {
       session,
       cut_off,
       tools,
-    } = self.enter(&order, shelves, stop.clone());
+    } = self.enter(&order, shelves, &account, stop.clone());
     let begun = HelperNews::Begun {
       by: Begun {
         agent: order.agent.clone(),
@@ -252,7 +252,7 @@ impl Helpers {
     }
   }
 
-  fn enter(&self, order: &Order, shelves: Vec<Arc<dyn Shelf>>, stop: CancellationToken) -> Entered {
+  fn enter(&self, order: &Order, shelves: Vec<Arc<dyn Shelf>>, account: &str, stop: CancellationToken) -> Entered {
     let mut known = self.known();
     let next = known.last_key_value().map_or(1, |(last, _)| last + 1);
     let number = order.helper.unwrap_or(next);
@@ -266,7 +266,7 @@ impl Helpers {
     // one: its questions name whom the helper works for.
     let same = helper.tools.take().filter(|tools| tools.helper_of() == order.helper_of);
     let tools = same.unwrap_or_else(|| Arc::new(Watched::new(self.desk.clone(), number, &order.helper_of)));
-    tools.begin(shelves);
+    tools.begin(shelves, account);
     helper.tools = Some(tools.clone());
     Entered {
       number,

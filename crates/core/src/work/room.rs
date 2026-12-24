@@ -61,7 +61,7 @@ pub struct Parts {
   pub chats: Arc<Chats>,
   pub settings: Arc<SettingsStore>,
   pub agents: Arc<dyn Agents>,
-  pub limits: Limits,
+  pub limits: Arc<Limits>,
   pub servers: Arc<Servers>,
   pub browser: Arc<Browser>,
   pub engine: Engine,
@@ -232,7 +232,7 @@ impl Room {
       effort,
       instructions,
       workspace: self.kit.project.clone().into(),
-      tools: self.door.clone(),
+      tools: Arc::new(self.door.used_by(&account.id)),
     })
   }
 

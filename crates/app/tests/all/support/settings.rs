@@ -17,6 +17,10 @@ impl World {
         self.has_account(account.as_deref())?;
         self.settings.general.start_with = account;
       }
+      Change::SearchWith(account) => {
+        self.has_account(account.as_deref())?;
+        self.settings.general.search_with = account;
+      }
       Change::Mode(mode) => self.settings.general.mode = mode,
       Change::Theme(theme) => self.settings.general.theme = theme,
       Change::Delegation(on) => self.settings.general.delegation = on,
@@ -222,8 +226,9 @@ impl World {
     let settings = &mut self.settings;
     settings.accounts.retain(|account| account.id != id);
     let projects = settings.projects.iter_mut().map(|project| &mut project.start_with);
-    for start_with in projects.chain([&mut settings.general.start_with]) {
-      start_with.take_if(|account| account == id);
+    let general = &mut settings.general;
+    for chosen in projects.chain([&mut general.start_with, &mut general.search_with]) {
+      chosen.take_if(|account| account == id);
     }
     self.limits.retain(|limit| limit.account != id);
     Ok(())
