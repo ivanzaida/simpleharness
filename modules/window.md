@@ -8,7 +8,7 @@ is merged before the next wave begins; only waves 2 and 3 are one run.
 
 | Wave | Tasks | Begins when |
 |---|---|---|
-| 1 | 1 to 9, 33 to 51 and 53: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7, 36 to 50 and 53 all of 1 to 7, and 51 also 38 to 50 |
+| 1 | 1 to 9, 33 to 51, 53 and 54: what the screens are made of | the ground is committed; 33 to 35 need only tasks 3 and 7, 36 to 50 and 53 all of 1 to 7, 51 also 38 to 50, and 54 also 50 |
 | 2 | 10 to 19 and 21: the chat with its sidebar, and the pane for changes | wave 1 is merged; the user said yes to the drawings on 2026-12-23, and they are in this branch |
 | 3 | 20, 22 to 28 and 52: details, the other panes, settings, closing, the words of the app | there is room beside wave 2, for it needs nothing of that but empty places that are there; 52 needs 13, 14, 17, 18, 19, 50 and 51 |
 | 4 | 29 to 31: the whole | wave 3 is merged |
@@ -261,8 +261,9 @@ that a wave is not taken for the whole module.
   `focus_within` first, such as Esc in a card. Whoever acts on a key stops it and prevents what it does by itself, and does nothing with one that is held (`desk.keys.is_held()`), except where it moves
   or writes.
 - **Long and strange content**: a chat's name of 200 letters, a path of 250, a command of 4,000, a project without chats, a hundred of whatever is a list, right-to-left letters.
-- **What the runner refuses** is read where the person acted: in the dialog, in the row, else in `chat.refused`. The sentence of a `Refusal` is shown as it is. Every other sentence of the runner, such
-  as why a turn broke off or a server failed, goes through `words::sentence` first. While something is asked for, its button is busy and cannot be pressed again. `Errand` does both.
+- **What the runner refuses** is read where the person acted: in the dialog, in the row, else in `chat.refused`. What the runner tells is a `Told` (task 50), of which `told.sentence` is shown until
+  task 52 says it in the language of the window. That of a `Refusal` is shown as it is, every other, such as why a turn broke off or a server failed, goes through `words::sentence` first. While
+  something is asked for, its button is busy and cannot be pressed again. `Errand` does both.
 - **Without a runner** what needs it is dimmed and cannot be pressed. That is while `known.is_away()` holds: in the first second (`Starting`) nothing changes on the screen, so `is_there()` does not
   decide it. The sidebar and the details are dimmed as a whole by `frame.rs` (task 10), the settings by `settings.rs` (23). Nothing in them is dimmed for this reason once more, or it would be nearly
   gone.
@@ -339,7 +340,7 @@ how they are used in `examples/` and `tests/`.
 | 36 | 1 | Symbols from one place | symbols | merged |
 | 37 | 1 | One screen for what moves | test-screens | merged |
 | 38 | 1 | Order, selection and large numbers | small-faults | merged |
-| 39 | 1 | Quicker checks and tests | quick-tests | planned |
+| 39 | 1 | Quicker checks and tests | quick-tests | merged |
 | 40 | 1 | As it is drawn | as-drawn | merged |
 | 41 | 1 | Title bar, sidebars and search | bars | merged |
 | 42 | 1 | The last parts of a chat | last-parts | planned |
@@ -350,10 +351,11 @@ how they are used in `examples/` and `tests/`.
 | 47 | 1 | Code in the colours of its language | code-colours | planned |
 | 48 | 1 | What a link says under the pointer | link-hint | merged |
 | 49 | 1 | Words from i18n | i18n | merged |
-| 50 | 1 | What the runner tells, as data | told | planned |
+| 50 | 1 | What the runner tells, as data | told | merged |
 | 51 | 1 | The words of the components | words-ui | planned |
 | 52 | 3 | The words of the app | words-app | planned |
 | 53 | 1 | Small faults, once more | left-faults | planned |
+| 54 | 1 | Saved before the runner goes | saved-end | planned |
 
 ### 1. The connection to the runner
 
@@ -1605,6 +1607,23 @@ how they are used in `examples/` and `tests/`.
     call the first in a render. A test changes the theme while each of them is shown, and `clippy.toml` forbids the call with its reason, as it does with `Icon::new`.
   - A shadow is whole on the pages of the handbook: the columns of `show.rs` cut it off where a component stands at their edge.
 - **Not here.** Other faults: name them in your report.
+
+### 54. Saved before the runner goes
+
+- **Goal.** What a turn has said is on the disk before anything goes on that waits for its end, and three tests of the runner no longer fail now and then.
+- **Files.** `crates/core/src/conversation/shared.rs`, `conversation.rs`, `conversation/changes.rs`, `work/room.rs` and the tests beside them; `scripts/dev.py` and the test of the handbook that writes
+  its pages. At the same time task 53 changes `tools/commands/` and `agent/claude_code.rs`.
+- **Given.** `Shared::stop` returns at once when no turn goes on, also while the end of the last one is still being saved (`saved < ended`). `Room::open`, `Room::stop_all`, `Rooms::stop` and `work.rs`
+  rely on it, so a runner that closes in that moment goes before the last entries are saved. `room_that_is_dropped_ends_all_that_runs_in_it` fails about once in a hundred runs because of it.
+  `room_stops_everything_and_can_be_used_again` and `changes_that_were_compared_too_late_are_tried_again` have each failed once while other builds ran, and nobody knows why.
+- **Done when.**
+  - After `stop()` everything is saved that the turn has said, or the reason is known why it cannot be, also when the turn had ended a moment before. A test calls it right after the end was seen, many
+    times. Where there is nothing to wait for it returns at once, and it never waits for a chat that is gone.
+  - Each of the three tests passes a hundred times while all cores compute. The report names what made it fail. If that was the runner and not the test, the runner is mended.
+  - `python scripts/dev.py picture handbook_pages` writes all pages on a busy computer too. Today one test writes them all, at three to four seconds a page, and is stopped after two minutes for having
+    said nothing.
+- **Not here.** What is said and how it looks.
+
 
 ## Left out
 

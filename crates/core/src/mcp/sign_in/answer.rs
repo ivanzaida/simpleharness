@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
+use simpleharness_link::told;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{sleep, timeout};
@@ -92,16 +93,12 @@ pub enum Page {
 impl Visitor {
   pub async fn show(mut self, page: Page) {
     let (status, title, text) = match page {
-      Page::SignedIn => ("200 OK", "You are signed in", "You can close this window."),
-      Page::NotSignedIn => (
-        "200 OK",
-        "You are not signed in",
-        "simpleharness says why. You can close this window.",
-      ),
+      Page::SignedIn => ("200 OK", told!("page.signed_in"), told!("page.close")),
+      Page::NotSignedIn => ("200 OK", told!("page.not_signed_in"), told!("page.close_and_see_why")),
       Page::Unexpected => (
         "400 Bad Request",
-        "Nothing happened",
-        "This is not the answer that simpleharness is waiting for. You can close this window.",
+        told!("page.nothing_happened"),
+        told!("page.close_unexpected"),
       ),
     };
     let body = format!(

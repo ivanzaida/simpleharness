@@ -76,6 +76,9 @@ rule here prevents one of those and says why, so that you can judge a case it do
 
 - One `thiserror` enum per module, with a variant for each thing the caller handles differently. The message says what
   failed and on what: the program, the path, the account.
+- What a person reads is `told!("group.name", ..)`, one key for one whole sentence, and its English text is in
+  `crates/link/i18n/en.json`. What somebody else has said is a value in it or `Told::said(..)`. A secret is hidden in the values
+  too: `Told::each`.
 - No `unwrap` outside tests; the lint stops it. `expect` only for what cannot happen, saying why it cannot.
 - No key, token or full environment in an error, a log or a saved conversation.
 

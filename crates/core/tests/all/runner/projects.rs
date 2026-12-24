@@ -42,7 +42,7 @@ fn try_again(chat: ChatId, account: &str) -> Ask {
 fn is_of_a_removed_project(refusal: &Refusal, project: &str) {
   is_a_sentence(refusal);
   let said = format!("The project of this chat was removed: `{project}`.");
-  assert!(refusal.sentence.starts_with(&said), "{refusal:?}");
+  assert!(refusal.told.sentence.starts_with(&said), "{refusal:?}");
 }
 
 #[test]
@@ -166,7 +166,7 @@ fn runner_stops_with_a_project_what_is_only_about_to_begin() {
 
     let refusal = other.refused(remove(&project)).await;
     is_a_sentence(&refusal);
-    assert!(refusal.sentence.starts_with("There is no project"), "{refusal:?}");
+    assert!(refusal.told.sentence.starts_with("There is no project"), "{refusal:?}");
   });
 }
 
@@ -262,7 +262,7 @@ fn runner_stops_nothing_in_a_project_that_cannot_be_removed() {
     database.execute_batch(full).unwrap();
     let refusal = screen.refused(remove(&project)).await;
     is_a_sentence(&refusal);
-    assert!(refusal.sentence.contains("the disk is full"), "{refusal:?}");
+    assert!(refusal.told.sentence.contains("the disk is full"), "{refusal:?}");
     assert_eq!((running(&screen, chat), near.work.works()), (1, true));
     assert_eq!(screen.open[&chat].ends(), []);
 
@@ -298,7 +298,7 @@ fn runner_stops_a_removed_project_whose_chats_cannot_be_read() {
     is_of_a_removed_project(&screen.refused(say(chat, &account, "go on")).await, &project);
 
     let unread = screen.refused(Ask::Surroundings(project)).await;
-    assert!(unread.sentence.contains("database cannot be used"), "{unread:?}");
+    assert!(unread.told.sentence.contains("database cannot be used"), "{unread:?}");
   });
 }
 
@@ -360,7 +360,7 @@ fn runner_knows_how_much_is_in_a_folder() {
       let refusal = screen.refused(Ask::Folder(none.into())).await;
       is_a_sentence(&refusal);
       assert!(
-        refusal.sentence.starts_with("There is no folder"),
+        refusal.told.sentence.starts_with("There is no folder"),
         "{none}: {refusal:?}"
       );
     }

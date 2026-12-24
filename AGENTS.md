@@ -13,7 +13,8 @@ What it does and why is in `PLAN.md`; how it looks is in `designs/harness.pen`; 
 | A module: several tasks at once | `module` | implement and review side by side, then merge all, test | a merge into `master` |
 
 - The middle of a module, from the first implementer to the tested whole, is a workflow of Claude Code:
-  `/build-module modules/<name>.md`, in `.claude/workflows/`. The skill starts it.
+  `/build-module modules/<name>.md`, in `.claude/workflows/`. The skill starts it. With `merge: false` it ends with the
+  approved branches, and merges and tries nothing.
 - Whoever wrote something does not review it. Reviews are done by a fresh agent that gets the request and the result,
   not the author's reasons.
 - `master` always passes `check` and `test`. It changes only by merging finished work, designs and documents aside.
@@ -34,17 +35,19 @@ Everything goes through one script, in a checkout or a worktree alike:
 | `python scripts/dev.py open` | opens the app as a person uses it, with their own agents and chats |
 | `python scripts/dev.py handbook` | opens the handbook: every shared component, to look at and to try |
 
-Dependencies are built once. A new worktree takes them from another checkout in a few seconds and then compiles only our
-own crates. To keep it so:
+Dependencies are built once. A worktree that is new, or needs others after a merge, takes them in a few seconds from a
+checkout in which `warm` has built them, and then compiles only our own crates. To keep it so:
 
 - No `cargo` with `-p`: it picks other features and builds the dependencies a second time.
-- No `cargo clean`, no `CARGO_TARGET_DIR`, no other profile or `RUSTFLAGS`.
+- No `cargo clean`, no `CARGO_TARGET_DIR`, no other profile or `RUSTFLAGS`, and no other linker than the one in
+  `.cargo/config.toml`: each builds every dependency anew.
 - A new dependency goes into `[workspace.dependencies]`, on the module's branch before its tasks start, followed by
   `warm`. If `check` says "built N dependencies" and you added none, find out why.
 - Write the whole change, then check it. Do not build after every edit.
 - Three builds run at a time, over all worktrees. The others wait and say so. Give a build ten minutes before you worry.
-- Tests that have not said a word for two minutes are stopped, and `test` prints which do not end and where their threads
-  stand. For another program that stands still: `python scripts/stacks.py <process number>`.
+- `test` runs the programs of all crates side by side. One that has not said a word for two minutes is stopped, and `test`
+  prints which of its tests do not end and where their threads stand. For another program that stands still:
+  `python scripts/stacks.py <process number>`.
 - The tests of a crate are one program, `tests/all/`, for linking many takes longer than running them. A new file there needs its
   `mod` line in `main.rs`.
 

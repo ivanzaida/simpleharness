@@ -306,7 +306,7 @@ async fn codex_tells_a_limit_from_another_failure() {
         until: None,
         ..
       }) if is_limit => {}
-      End::Failed(AgentError::Failed(said)) if !is_limit => assert!(said.ends_with(sentence), "{said}"),
+      End::Failed(AgentError::Failed(told)) if !is_limit => assert!(told.sentence.ends_with(sentence), "{told}"),
       end => panic!("{sentence}: {end:?}"),
     }
   }

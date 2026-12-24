@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::json;
+use simpleharness_link::told::Told;
 use tokio::task::spawn_blocking;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -392,7 +393,7 @@ async fn as_it_is(page: &Page, url: &Url, file: &WebFile) -> Result<Fetched, Str
     let stop = CancellationToken::new();
     let _stops = stop.clone().drop_guard();
     let seen = spawn_blocking(move || picture::see(&bytes, &stop)).await;
-    let seen = seen.unwrap_or_else(|_| Err("it is broken".into()));
+    let seen = seen.unwrap_or_else(|_| Err(Told::said("it is broken")));
     let seen = seen.map_err(|problem| format!("`{}` cannot be shown: {problem}.", short(url)))?;
     return Ok(Fetched::Picture(Answer {
       text: format!(
