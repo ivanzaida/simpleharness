@@ -44,6 +44,20 @@ pub fn limits(limits: impl IntoIterator<Item = UsedLimit>) -> Quota {
   }
 }
 
+pub fn with_extra(quota: Quota) -> Quota {
+  Quota {
+    extra: extra(320, Some(2000)),
+    ..quota
+  }
+}
+
+pub fn with_credits(quota: Quota) -> Quota {
+  Quota {
+    credits: Some(Credits::Left(Amount(587_400_000))),
+    ..quota
+  }
+}
+
 pub fn dollars(left: i64) -> Money {
   Money {
     currency: "USD".to_owned(),
@@ -69,18 +83,12 @@ pub fn extra(spent: i64, of: Option<i64>) -> Option<ExtraUsage> {
 }
 
 pub fn quotas() -> BTreeMap<String, Quota> {
-  let work = Quota {
-    extra: extra(320, Some(2000)),
-    ..limits([
-      five_hours(46, "2026-03-12 16:40"),
-      week(71, "2026-03-16 09:00"),
-      week_of("Fable", 12, "2026-03-16 09:00"),
-    ])
-  };
-  let codex = Quota {
-    credits: Some(Credits::Left(Amount(587_400_000))),
-    ..limits([week(61, "2026-03-15 13:30")])
-  };
+  let work = with_extra(limits([
+    five_hours(46, "2026-03-12 16:40"),
+    week(71, "2026-03-16 09:00"),
+    week_of("Fable", 12, "2026-03-16 09:00"),
+  ]));
+  let codex = with_credits(limits([week(61, "2026-03-15 13:30")]));
   let deepseek = Money {
     paid_in: Some(cents(642)),
     given: Some(cents(200)),
@@ -130,7 +138,6 @@ pub fn asked(stage: &Stage) -> Vec<(String, bool)> {
   })
 }
 
-/// The runner says it, whoever has asked before.
 pub fn says(stage: &Stage, account: &str, quota: Quota) {
   stage.change(|world| {
     world.quotas.insert(account.to_owned(), quota);
@@ -142,8 +149,7 @@ pub fn is_asked(stage: &Stage, account: &str, is_asked: bool) {
   stage.change(|world| world.usage_of(account, |own: &mut AccountUsage| own.is_asked = is_asked));
 }
 
-/// Everybody has been asked before.
-pub fn told() -> World {
+pub fn all_told() -> World {
   let mut world = world();
   for account in world.settings.accounts.clone() {
     world.asks_for_usage(&account.id, true, scene::now() - 2 * 60_000);
@@ -151,8 +157,8 @@ pub fn told() -> World {
   world
 }
 
-pub fn told_with(account: &str, quota: Quota) -> World {
-  let mut world = told();
+pub fn all_told_with(account: &str, quota: Quota) -> World {
+  let mut world = all_told();
   world.quotas.insert(account.to_owned(), quota);
   world.asks_for_usage(account, true, scene::now());
   world

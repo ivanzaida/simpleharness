@@ -197,7 +197,7 @@ fn gets_short(desk: &Desk, chat: &OpenChat) -> Option<Room> {
   let model = desk.known.model_of(&with);
   let room = desk.known.room(&with.account, model.as_deref())?;
   let is_short = match &room {
-    Room::UsedUp { .. } | Room::Beyond(_) => true,
+    Room::UsedUp { .. } | Room::BeyondThePlan(_) => true,
     Room::Within(allowance) => allowance.is_short(desk.clock.by_the_minute()),
   };
   is_short.then_some(room)

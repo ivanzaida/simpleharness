@@ -36,7 +36,7 @@ impl Component for AccountMenu {
       _asks: desk.known.asks_for_usage({
         let known = desk.known.clone();
         move || match chat.goes_with() {
-          Some(with) if handle.is_open() => known.accounts_beside(&with.account),
+          Some(with) if handle.is_open() => known.accounts_of_the_same_agent(&with.account),
           _ => Vec::new(),
         }
       }),

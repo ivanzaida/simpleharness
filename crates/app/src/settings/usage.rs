@@ -15,6 +15,7 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::page::{heading, note, setting, settings};
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::usage::{self, Allowance, NotAnswered, Says};
+use simpleharness_ui::words::in_one_line;
 use url::Url;
 
 use crate::desk::Desk;
@@ -23,9 +24,6 @@ use crate::place::{Page, Place};
 use crate::settings::agents::stands::press;
 
 const ALL: Dimension = Dimension::Pct(100.0);
-const MINUTE: u64 = 60_000;
-const HOUR: u64 = 60 * MINUTE;
-const DAY: u64 = 24 * HOUR;
 
 const ADD_MONEY_TO_DEEPSEEK: &str = "https://platform.deepseek.com/top_up";
 const ADD_MONEY_TO_OPENROUTER: &str = "https://openrouter.ai/settings/credits";
@@ -339,27 +337,16 @@ impl Component for Below {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let BelowProps { accounts, silent } = ctx.props::<BelowProps>().clone();
-    let words = Words::of(ctx);
+    let (words, clock) = (Words::of(ctx), &self.desk.clock);
     let said = accounts
       .iter()
       .filter_map(|account| self.desk.known.usage_of(account)?.said);
     let oldest = said.map(|said| said.at).min();
-    let updated = oldest.map(|at| updated(&words, at, self.desk.clock.by_the_minute()));
+    let updated = oldest.map(|at| words.updated(at, clock.by_the_minute(), &clock.zone()));
     let silent = silent
       .iter()
-      .map(|agent| words.t_args("usage.silent", [("agent", agent)]));
+      .map(|agent| words.t_args("usage.silent", [("agent", in_one_line(agent))]));
     let sentences: Vec<Arc<str>> = updated.into_iter().chain(silent).collect();
     note(&sentences.join(" "))
-  }
-}
-
-fn updated(words: &Words, at: u64, now: u64) -> Arc<str> {
-  let past = now.saturating_sub(at);
-  let count = |key: &str, many: u64| words.t_count(key, usize::try_from(many).unwrap_or(usize::MAX));
-  match past {
-    ..MINUTE => words.t("usage.updated.now"),
-    MINUTE..HOUR => count("usage.updated.minutes", past / MINUTE),
-    HOUR..DAY => count("usage.updated.hours", past / HOUR),
-    DAY.. => count("usage.updated.days", past / DAY),
   }
 }

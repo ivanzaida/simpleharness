@@ -241,7 +241,8 @@ Each agent can have several accounts, such as personal and work.
   through its app server, DeepSeek and OpenRouter where they tell the balance. No model is started for it and nothing is
   spent; a reset that Codex has on offer is never taken. Any other API is not asked, and the windows are told so.
   - A window asks when it is about to show it: for the account of the open chat, for those of a menu that opens, and for all of them
-    on the page "Usage". It asks for nothing while it is not in front.
+    on the page "Usage". Those of the agent menu are the accounts of the models used last, then the one whose models it shows. A
+    search asks nobody. It asks for nothing while it is not in front.
   - An answer from before will do for five minutes with Claude Code and Codex and for one with an API, unless one of its limits has
     reset since. By itself the runner asks only after a turn, for the account of that turn, while a window is there. No account is
     asked twice within 20 seconds, and at most two programs run for it at a time.
@@ -380,12 +381,13 @@ What the screens share:
     backticks around a path or a name.
   - The project can be chosen in a new chat only, from your projects or as a new folder. After that it has no arrow.
   - The menu of the account lists those of the chosen agent, each with how much is used or left in grey, "71% used" or "$8.42 left".
-    One at its limit says when it is back instead, or only "at its limit" if that is not known, and can still be chosen. One that
-    cannot work says so in orange, "Signed out", "Key refused", "No key" or "Not installed", and leads to its page in the agent menu,
-    where it can be helped.
+    One at its limit says when it is back instead, or only "at its limit" if that is not known, and can still be chosen. If its
+    money has run out, it says how much there is. One that cannot work says so in orange, "Signed out", "Key refused", "No key" or
+    "Not installed", and leads to its page in the agent menu, where it can be helped.
   - The account under the box says in orange when it gets short: from 90 percent on "Work · 92% used", with little money "Main ·
-    $0.42 left", at its limit when it is back. Where extra usage or credits take over then, it says what is left of them: "Work ·
-    $16.80 left". Only the limits count that hold for the chosen model.
+    $0.42 left", at its limit when it is back. If only the numbers say that the plan is used up, and extra usage or credits are
+    left, the work goes on with those, and it says how much there is: "Work · $16.80 left". Once a turn was refused all the same,
+    they do not help, and it says when it is back. Only the limits count that hold for the chosen model.
 - Agent menu: one narrow list with a search, the models you used last, then the agents. Picking an agent shows its models
   in the same small space, with the account at the top and effort at the bottom. Search covers every model and account.
   - The menu of the account at the top says the same of each account as the one under the message box. No model is chosen there yet,
@@ -399,7 +401,8 @@ What the screens share:
   - If an account cannot say which models it has, the reason stands in their place with what helps: "Sign in", "Replace key",
     "Add key", "How to install" or "Try again".
   - At a limit the time stands above the models, which are grey then; if only one model is used up, it stands beside that one. You
-    can choose them all the same.
+    can choose them all the same. Here, in the search and under "Try again" it is the same whether a turn has met the limit or only
+    the numbers say so.
 - A menu has the width it is drawn with. Those that list accounts or projects grow for a long line, to 320 at most. A long name is
   cut, a time never. A menu is as tall as the window has room for; then its lines scroll, while its heading, its search and a last
   line of its own, such as "Add project", "Manage accounts" or "Effort", stay in view.
@@ -468,8 +471,9 @@ Context needs how much an agent's conversation holds, and how much its model tak
 Codex and DeepSeek tell the second in their list of models, Claude Code only at the end of its first turn. Until both are known the
 card is left out.
 
-Usage shows in its heading the fullest of the limits that hold for the chosen model. It is there as long as something is known of the
-account, so not for an API that does not say it.
+Usage shows in its heading the fullest of the limits that hold for the chosen model, and what is left of extra usage or credits, in
+orange, once the work goes on with them. If nothing is known of the plan, extra usage stands there in grey. The card is there as long
+as something is known of the account, so not for an API that does not say it.
 
 | Pane | Opened from | Shows |
 |---|---|---|

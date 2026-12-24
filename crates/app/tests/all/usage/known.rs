@@ -9,7 +9,7 @@ use simpleharness_ui::usage::{Allowance, Credits as ShownCredits};
 use crate::support::scene::{CLAUDE, DEEPSEEK, NORTHWIND, PERSONAL, TEAM, time};
 use crate::support::stage::{Reach, Stage};
 use crate::support::usage::{
-  self, asked, at_limit, dollars, extra, five_hours, limits, money, once, says, week, week_of,
+  self, asked, at_limit, dollars, extra, five_hours, limits, money, once, says, week, week_of, with_credits, with_extra,
 };
 use crate::support::words;
 
@@ -35,19 +35,18 @@ fn work() -> Quota {
   ])
 }
 
+fn full() -> Quota {
+  limits([five_hours(100, "2026-03-12 16:40"), week(71, "2026-03-16 09:00")])
+}
+
 #[test]
 fn usage_counts_the_fullest_limit_of_the_model() {
   let stage = Stage::drawn();
   let desk = stage.desk();
-  let with_credits = |quota| Quota {
-    credits: Some(Credits::Left(Amount(587_999_999))),
-    ..quota
-  };
   let with_extra = |spent, of, quota| Quota {
     extra: extra(spent, of),
     ..quota
   };
-  let full = || limits([five_hours(100, "2026-03-12 16:40"), week(71, "2026-03-16 09:00")]);
   let of_opus = |percent| {
     limits([
       week(71, "2026-03-16 09:00"),
@@ -118,6 +117,12 @@ fn usage_counts_the_fullest_limit_of_the_model() {
       OPUS,
       "Credits · 587 left",
     ),
+    (
+      "nobody has said how much of the plan is used",
+      with_extra(320, Some(2000), Quota::default()),
+      OPUS,
+      "Extra usage · $16.80 left",
+    ),
     ("no plan at all", money(842), OPUS, "Balance · $8.42 left"),
     ("nothing is said", Quota::default(), OPUS, ""),
   ] {
@@ -127,6 +132,28 @@ fn usage_counts_the_fullest_limit_of_the_model() {
       known.and_then(|own| own.said).is_some_and(|said| said.quota == quota)
     });
     assert_eq!(in_words(counts(&desk, CLAUDE, model)), expected, "{what}");
+  }
+}
+
+#[test]
+fn usage_goes_beyond_the_plan_only_once_that_is_known_to_be_used_up() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  for (quota, goes_beyond) in [
+    (with_extra(Quota::default()), false),
+    (with_credits(Quota::default()), false),
+    (with_extra(work()), false),
+    (with_extra(full()), true),
+    (with_credits(full()), true),
+  ] {
+    says(&stage, CLAUDE, quota.clone());
+    stage.until("it is said", || {
+      let known = desk.known.usage_of(CLAUDE);
+      known.and_then(|own| own.said).is_some_and(|said| said.quota == quota)
+    });
+    let room = desk.known.room(CLAUDE, OPUS).unwrap();
+    assert_eq!(matches!(room, Room::BeyondThePlan(_)), goes_beyond, "{room:?}");
+    assert_eq!(desk.known.used_up(CLAUDE, OPUS), None);
   }
 }
 
@@ -190,14 +217,9 @@ fn usage_at_the_limit_says_when_it_is_back() {
     model: None,
   }));
   let has = |says: &str| Some(Err(says.to_owned()));
-  let full = || limits([five_hours(100, "2026-03-12 16:40"), week(71, "2026-03-16 09:00")]);
-  let with_extra = |quota| Quota {
-    extra: extra(320, Some(2000)),
-    ..quota
-  };
   let hit = |model, until| vec![at_limit(CLAUDE, model, until)];
   type Case<'c> = (&'c str, Quota, Vec<Limit>, Option<Result<AtLimit, String>>);
-  let cases: [Case<'_>; 11] = [
+  let cases: [Case<'_>; 15] = [
     ("much is left", work(), Vec::new(), has("Week, Opus · 92% used")),
     (
       "only the numbers say so",
@@ -236,12 +258,36 @@ fn usage_at_the_limit_says_when_it_is_back() {
       has("Extra usage · $16.80 left"),
     ),
     (
-      "a turn as well",
+      "extra usage has not helped",
       with_extra(work()),
       hit(None, Some("2026-03-12 16:00")),
+      until("2026-03-12 16:00", None),
+    ),
+    (
+      "nor where the numbers say so too",
+      with_extra(full()),
+      hit(None, None),
+      until("2026-03-12 16:40", None),
+    ),
+    (
+      "extra usage has not helped another model",
+      with_extra(full()),
+      hit(Some("Sonnet"), Some("2026-03-12 16:40")),
       has("Extra usage · $16.80 left"),
     ),
-    ("no money", money(0), hit(None, None), has("Balance · $0.00 left")),
+    (
+      "credits have not helped",
+      with_credits(limits([week(61, "2026-03-15 13:30")])),
+      hit(None, None),
+      no_time.clone(),
+    ),
+    ("no money", money(0), hit(None, None), no_time.clone()),
+    (
+      "too many at once, for how long is not said",
+      money(842),
+      hit(None, None),
+      no_time.clone(),
+    ),
     (
       "too many at once",
       money(842),
@@ -268,6 +314,7 @@ fn usage_at_the_limit_says_when_it_is_back() {
       room => Err(in_words(room.counts())),
     });
     assert_eq!(room, expected, "{what}");
+    assert_eq!(desk.known.used_up(CLAUDE, OPUS), room.and_then(Result::ok), "{what}");
   }
 }
 

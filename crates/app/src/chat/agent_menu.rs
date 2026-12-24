@@ -193,8 +193,14 @@ impl Component for Offers {
     let asks = desk.known.asks_for_usage({
       let (known, handle, accounts, page) = (desk.known.clone(), handle.clone(), accounts.clone(), page.clone());
       move || match page.get() {
-        Page::Account(id) if handle.is_open() && accounts.is_open() => known.accounts_beside(&id),
-        _ => Vec::new(),
+        _ if !handle.is_open() => Vec::new(),
+        Page::All => {
+          let used = used_last(&known, USED).into_iter();
+          used.map(|(account, ..)| account.id).collect()
+        }
+        Page::Account(id) if accounts.is_open() => known.accounts_of_the_same_agent(&id),
+        Page::Account(id) => vec![id],
+        Page::WithoutAccount(_) => Vec::new(),
       }
     });
     Self {
@@ -260,7 +266,7 @@ impl Offers {
     used.sort_by_key(|(_, _, with)| now.as_ref() != Some(with));
     for (account, name, with) in used {
       let model = with.model.clone().unwrap_or_default();
-      let limit = known.limit(&account.id, Some(&model));
+      let limit = known.used_up(&account.id, Some(&model));
       let limit = limit.map(|limit| back(&words, &self.desk.clock, &limit));
       let effort = with.effort.as_deref().map(|effort| words.effort(effort));
       let shown = agent_menu::Model {
