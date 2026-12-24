@@ -25,6 +25,7 @@
       "other": "{{count}} minutes"
     },
     "month": "Month",
+    "of_unknown_length": "Limit",
     "of_model": "{{limit}}, {{model}}",
     "week": "Week"
   },
@@ -62,7 +63,7 @@
     "friday": "resets Fri at {{time}}",
     "saturday": "resets Sat at {{time}}",
     "sunday": "resets Sun at {{time}}",
-    "later": "resets {{day}} {{month}} at {{time}}"
+    "later": "resets {{day}} {{month}}"
   },
   "short_months": {
     "january": "Jan",

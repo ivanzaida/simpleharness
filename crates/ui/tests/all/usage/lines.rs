@@ -2,7 +2,7 @@ use std::sync::Mutex;
 
 use lurq::app::ctx::Ctx;
 use lurq::components::Row;
-use lurq::layout::quad::{Quad, QuadContent};
+use lurq::layout::quad::QuadContent;
 use lurq::node::Element;
 use simpleharness_link::approval::Mode;
 use simpleharness_ui::agent_menu::{accounts, accounts_on_top};
@@ -13,7 +13,7 @@ use simpleharness_ui::theme::Shade;
 use simpleharness_ui::under_box::{Opens, SettingsRow};
 use simpleharness_ui::usage::Allowance;
 
-use super::{WEEK, balance, dollars, extra, limit, money, says};
+use super::{WEEK, balance, dollars, extra, is_whole_in, limit, money, says};
 use crate::controls::both;
 use crate::support::Screen;
 use crate::words::english;
@@ -37,24 +37,6 @@ fn said() -> Vec<String> {
     back("2026-03-12 16:00"),
     back("2026-03-18 01:00"),
   ]
-}
-
-#[track_caller]
-fn is_whole_in(screen: &mut Screen, id: &str, part: &str) {
-  let room = screen.bounds(id);
-  let quads = screen.painted();
-  let is_it = |quad: &&Quad| matches!(&quad.content, QuadContent::Text { text, .. } if text.ends_with(part));
-  let quad = quads
-    .iter()
-    .find(is_it)
-    .unwrap_or_else(|| panic!("{part} is not there"));
-  let (ends, room_ends) = (quad.x + quad.width, room.x + room.width);
-  assert!(
-    quad.x >= room.x && ends <= room_ends + 0.5,
-    "{part} goes from {} to {ends} of {} to {room_ends}",
-    quad.x,
-    room.x
-  );
 }
 
 #[test]

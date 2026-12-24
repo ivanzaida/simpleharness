@@ -23,7 +23,6 @@ pub(crate) struct Until {
   pub tomorrow: &'static str,
   pub from_monday: [&'static str; 7],
   pub later: &'static str,
-  pub months: [&'static str; 12],
 }
 
 const BACK: Until = Until {
@@ -39,7 +38,6 @@ const BACK: Until = Until {
     "words.back.sunday",
   ],
   later: "words.back.later",
-  months: MONTHS,
 };
 
 const UNTIL: Until = Until {
@@ -55,7 +53,6 @@ const UNTIL: Until = Until {
     "words.until.sunday",
   ],
   later: "words.until.later",
-  months: MONTHS,
 };
 
 pub(crate) const MONTHS: [&str; 12] = [
@@ -141,7 +138,7 @@ impl Words {
       // In a week it is the same day again, which would be taken for today.
       2..=6 => says.from_monday[until.weekday().to_monday_zero_offset() as usize],
       _ => {
-        let month = self.t(says.months[until.month() as usize - 1]);
+        let month = self.t(MONTHS[until.month() as usize - 1]);
         let day = until.day().to_string();
         return self.t_args(says.later, [("day", &*day), ("month", &*month), ("time", &*time)]);
       }

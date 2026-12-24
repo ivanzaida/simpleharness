@@ -2,6 +2,7 @@ mod account;
 mod card;
 mod lines;
 
+use lurq::layout::quad::{Quad, QuadContent};
 use simpleharness_ui::screen::{self, time};
 use simpleharness_ui::usage::{Allowance, Balance, Credits, ExtraUsage, Limit, Money};
 
@@ -16,7 +17,7 @@ const WEEK: u64 = 7 * 24 * 60;
 
 fn limit(minutes: u64, percent_used: u64) -> Limit {
   Limit {
-    minutes,
+    minutes: Some(minutes),
     only_for: None,
     percent_used: Some(percent_used),
     resets_at: None,
@@ -65,6 +66,34 @@ fn last_ink(paper: &mut Paper, id: &str) -> [u8; 3] {
   last.map(|(_, _, color)| color).unwrap()
 }
 
+#[track_caller]
+fn is_whole_in(screen: &mut Screen, id: &str, part: &str) {
+  let room = screen.bounds(id);
+  let quads = screen.painted();
+  let is_it = |quad: &&Quad| {
+    let is_in_it = (room.y..room.y + room.height).contains(&(quad.y + quad.height / 2.0));
+    is_in_it && matches!(&quad.content, QuadContent::Text { text, .. } if text.ends_with(part))
+  };
+  let quad = quads
+    .iter()
+    .find(is_it)
+    .unwrap_or_else(|| panic!("{part} is not whole in {id}"));
+  let (ends, room_ends) = (quad.x + quad.width, room.x + room.width);
+  assert!(
+    quad.x >= room.x && ends <= room_ends + 0.5,
+    "{part} goes from {} to {ends} of {} to {room_ends}",
+    quad.x,
+    room.x
+  );
+}
+
+fn of_model(model: &str, limit: Limit) -> Allowance {
+  Allowance::Limit(Limit {
+    only_for: Some(model.into()),
+    ..limit
+  })
+}
+
 fn balance(left: Money) -> Allowance {
   Allowance::Balance(Balance {
     left,
@@ -79,16 +108,8 @@ fn usage_says_when_a_limit_resets() {
   for (at, whole, short) in [
     ("2026-03-12 16:40", "resets at 16:40", "resets at 16:40"),
     ("2026-03-12 23:59", "resets at 23:59", "resets at 23:59"),
-    (
-      "2026-03-13 00:00",
-      "resets tomorrow at 00:00",
-      "resets tomorrow at 00:00",
-    ),
-    (
-      "2026-03-13 09:00",
-      "resets tomorrow at 09:00",
-      "resets tomorrow at 09:00",
-    ),
+    ("2026-03-13 00:00", "resets tomorrow at 00:00", "resets Fri at 00:00"),
+    ("2026-03-13 09:00", "resets tomorrow at 09:00", "resets Fri at 09:00"),
     ("2026-03-14 09:00", "resets on Saturday at 09:00", "resets Sat at 09:00"),
     ("2026-03-15 13:30", "resets on Sunday at 13:30", "resets Sun at 13:30"),
     ("2026-03-16 09:00", "resets on Monday at 09:00", "resets Mon at 09:00"),
@@ -98,21 +119,9 @@ fn usage_says_when_a_limit_resets() {
       "resets on Wednesday at 01:00",
       "resets Wed at 01:00",
     ),
-    (
-      "2026-03-19 09:00",
-      "resets on 19 March at 09:00",
-      "resets 19 Mar at 09:00",
-    ),
-    (
-      "2026-03-21 09:00",
-      "resets on 21 March at 09:00",
-      "resets 21 Mar at 09:00",
-    ),
-    (
-      "2027-01-04 09:00",
-      "resets on 4 January at 09:00",
-      "resets 4 Jan at 09:00",
-    ),
+    ("2026-03-19 09:00", "resets on 19 March at 09:00", "resets 19 Mar"),
+    ("2026-03-21 09:00", "resets on 21 March at 09:00", "resets 21 Mar"),
+    ("2027-01-04 09:00", "resets on 4 January at 09:00", "resets 4 Jan"),
   ] {
     let at = time(at);
     assert_eq!(&*says.resets(at, thursday, &zone), whole);
@@ -135,13 +144,14 @@ fn usage_says_when_a_limit_resets() {
 #[test]
 fn usage_names_every_day_and_month_in_its_short_form() {
   let (thursday, zone, says) = (screen::now(), screen::zone(), english());
-  for days in 2..370 {
+  for days in 1..370 {
     let at = thursday + days * DAY;
     let day = jiff::Timestamp::from_millisecond(at as i64).unwrap();
     let day = day.to_zoned_datetime(zone.clone());
-    let (whole, short) = match days < 7 {
-      true => ("on %A at %H:%M", "%a at %H:%M"),
-      false => ("on %-d %B at %H:%M", "%-d %b at %H:%M"),
+    let (whole, short) = match days {
+      1 => ("tomorrow at %H:%M", "%a at %H:%M"),
+      2..7 => ("on %A at %H:%M", "%a at %H:%M"),
+      _ => ("on %-d %B at %H:%M", "%-d %b"),
     };
     assert_eq!(
       *says.resets(at, thursday, &zone),
@@ -158,20 +168,21 @@ fn usage_names_every_day_and_month_in_its_short_form() {
 fn usage_calls_a_limit_by_its_length() {
   let says = english();
   for (minutes, name) in [
-    (0, "0 minutes"),
-    (1, "1 minute"),
-    (90, "90 minutes"),
-    (60, "1 hour"),
-    (300, "5 hours"),
-    (24 * 60, "Day"),
-    (3 * 24 * 60, "3 days"),
-    (7 * 24 * 60, "Week"),
-    (28 * 24 * 60, "Month"),
-    (30 * 24 * 60, "Month"),
-    (31 * 24 * 60, "Month"),
-    (365 * 24 * 60, "365 days"),
+    (None, "Limit"),
+    (Some(0), "Limit"),
+    (Some(1), "1 minute"),
+    (Some(90), "90 minutes"),
+    (Some(60), "1 hour"),
+    (Some(300), "5 hours"),
+    (Some(24 * 60), "Day"),
+    (Some(3 * 24 * 60), "3 days"),
+    (Some(7 * 24 * 60), "Week"),
+    (Some(28 * 24 * 60), "Month"),
+    (Some(30 * 24 * 60), "Month"),
+    (Some(31 * 24 * 60), "Month"),
+    (Some(365 * 24 * 60), "365 days"),
   ] {
-    let limit = limit(minutes, 0);
+    let limit = Limit { minutes, ..limit(0, 0) };
     assert_eq!(&*says.allowance(&Allowance::Limit(limit.clone())), name);
     let of_model = Allowance::Limit(Limit {
       only_for: Some("Fable".into()),

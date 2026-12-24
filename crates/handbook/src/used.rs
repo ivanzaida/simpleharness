@@ -32,13 +32,12 @@ impl Used {
   }
 
   pub fn week_of(self, model: &str, percent: u64) -> Allowance {
-    match self.week(percent) {
-      Allowance::Limit(week) => Allowance::Limit(Limit {
-        only_for: Some(model.to_owned()),
-        ..week
-      }),
-      other => other,
-    }
+    of_model(model, self.week(percent))
+  }
+
+  pub fn until_tomorrow(self) -> Vec<Allowance> {
+    let week = |percent| limit(7 * DAY, percent, self.in_minutes(18 * HOUR + 40));
+    vec![self.hours(46), week(71), of_model("Fable", week(100))]
   }
 
   pub fn plan(self, percent: u64) -> Vec<Allowance> {
@@ -48,11 +47,30 @@ impl Used {
 
 pub fn limit(minutes: u64, percent: u64, resets_at: u64) -> Allowance {
   Allowance::Limit(Limit {
-    minutes,
+    minutes: Some(minutes),
     only_for: None,
     percent_used: Some(percent),
     resets_at: Some(resets_at),
   })
+}
+
+pub fn of_unknown_length(percent: u64) -> Allowance {
+  Allowance::Limit(Limit {
+    minutes: None,
+    only_for: None,
+    percent_used: Some(percent),
+    resets_at: None,
+  })
+}
+
+pub fn of_model(model: &str, allowance: Allowance) -> Allowance {
+  match allowance {
+    Allowance::Limit(limit) => Allowance::Limit(Limit {
+      only_for: Some(model.to_owned()),
+      ..limit
+    }),
+    other => other,
+  }
 }
 
 pub fn dollars(cents: i64) -> Money {

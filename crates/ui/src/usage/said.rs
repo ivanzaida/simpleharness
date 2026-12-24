@@ -25,37 +25,32 @@ const RESETS: Until = Until {
     "usage.resets.sunday",
   ],
   later: "usage.resets.later",
-  months: MONTHS,
 };
 
-const RESETS_SHORT: Until = Until {
-  today: "usage.resets.today",
-  tomorrow: "usage.resets.tomorrow",
-  from_monday: [
-    "usage.resets_short.monday",
-    "usage.resets_short.tuesday",
-    "usage.resets_short.wednesday",
-    "usage.resets_short.thursday",
-    "usage.resets_short.friday",
-    "usage.resets_short.saturday",
-    "usage.resets_short.sunday",
-  ],
-  later: "usage.resets_short.later",
-  months: [
-    "usage.short_months.january",
-    "usage.short_months.february",
-    "usage.short_months.march",
-    "usage.short_months.april",
-    "usage.short_months.may",
-    "usage.short_months.june",
-    "usage.short_months.july",
-    "usage.short_months.august",
-    "usage.short_months.september",
-    "usage.short_months.october",
-    "usage.short_months.november",
-    "usage.short_months.december",
-  ],
-};
+const SHORT_DAYS: [&str; 7] = [
+  "usage.resets_short.monday",
+  "usage.resets_short.tuesday",
+  "usage.resets_short.wednesday",
+  "usage.resets_short.thursday",
+  "usage.resets_short.friday",
+  "usage.resets_short.saturday",
+  "usage.resets_short.sunday",
+];
+
+const SHORT_MONTHS: [&str; 12] = [
+  "usage.short_months.january",
+  "usage.short_months.february",
+  "usage.short_months.march",
+  "usage.short_months.april",
+  "usage.short_months.may",
+  "usage.short_months.june",
+  "usage.short_months.july",
+  "usage.short_months.august",
+  "usage.short_months.september",
+  "usage.short_months.october",
+  "usage.short_months.november",
+  "usage.short_months.december",
+];
 
 impl Words {
   pub fn allowance(&self, allowance: &Allowance) -> Arc<str> {
@@ -66,14 +61,13 @@ impl Words {
       Allowance::Credits(_) => return self.t("usage.credits"),
     };
     let long = match limit.minutes {
-      DAY => self.t("usage.limit.day"),
-      WEEK => self.t("usage.limit.week"),
-      SHORTEST_MONTH..=LONGEST_MONTH => self.t("usage.limit.month"),
-      minutes if minutes > 0 && minutes.is_multiple_of(DAY) => self.t_count("usage.limit.days", whole(minutes / DAY)),
-      minutes if minutes > 0 && minutes.is_multiple_of(HOUR) => {
-        self.t_count("usage.limit.hours", whole(minutes / HOUR))
-      }
-      minutes => self.t_count("usage.limit.minutes", whole(minutes)),
+      None | Some(0) => self.t("usage.limit.of_unknown_length"),
+      Some(DAY) => self.t("usage.limit.day"),
+      Some(WEEK) => self.t("usage.limit.week"),
+      Some(SHORTEST_MONTH..=LONGEST_MONTH) => self.t("usage.limit.month"),
+      Some(minutes) if minutes.is_multiple_of(DAY) => self.t_count("usage.limit.days", whole(minutes / DAY)),
+      Some(minutes) if minutes.is_multiple_of(HOUR) => self.t_count("usage.limit.hours", whole(minutes / HOUR)),
+      Some(minutes) => self.t_count("usage.limit.minutes", whole(minutes)),
     };
     match &limit.only_for {
       Some(model) => self.t_args(
@@ -144,17 +138,26 @@ impl Words {
   }
 
   pub fn resets(&self, at: u64, now: u64, zone: &TimeZone) -> Arc<str> {
-    self.resets_as(&RESETS, at, now, zone)
-  }
-
-  pub fn resets_short(&self, at: u64, now: u64, zone: &TimeZone) -> Arc<str> {
-    self.resets_as(&RESETS_SHORT, at, now, zone)
-  }
-
-  fn resets_as(&self, says: &Until, at: u64, now: u64, zone: &TimeZone) -> Arc<str> {
     match at <= now {
       true => self.t("usage.resets.since"),
-      false => self.over(says, at, now, zone),
+      false => self.over(&RESETS, at, now, zone),
+    }
+  }
+
+  /// In the card it stands beside the name of a model, and "tomorrow", or a time behind a date, would cut that.
+  pub fn resets_short(&self, at: u64, now: u64, zone: &TimeZone) -> Arc<str> {
+    if at <= now {
+      return self.t("usage.resets.since");
+    }
+    let (at, now) = (local(at, zone), local(now, zone));
+    let time = [("time", at.strftime("%H:%M").to_string())];
+    match (at.date() - now.date()).get_days() {
+      ..=0 => self.t_args("usage.resets.today", time),
+      1..=6 => self.t_args(SHORT_DAYS[at.weekday().to_monday_zero_offset() as usize], time),
+      _ => {
+        let (day, month) = (at.day().to_string(), self.t(SHORT_MONTHS[at.month() as usize - 1]));
+        self.t_args("usage.resets_short.later", [("day", &*day), ("month", &*month)])
+      }
     }
   }
 

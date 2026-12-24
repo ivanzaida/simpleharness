@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -62,6 +62,8 @@ impl From<AccountUsage> for Element {
   }
 }
 
+static PRESSES_NOTHING: LazyLock<Arc<dyn Fn(Help) + Send + Sync>> = LazyLock::new(|| Arc::new(|_| {}));
+
 pub fn heading(id: &str, agent: &str) -> Element {
   let heading = AgentHeading {
     id: id.into(),
@@ -70,7 +72,7 @@ pub fn heading(id: &str, agent: &str) -> Element {
     helps: None,
     is_busy: false,
     refused: None,
-    on_press: Arc::new(|_| {}),
+    on_press: PRESSES_NOTHING.clone(),
   };
   heading.into()
 }
