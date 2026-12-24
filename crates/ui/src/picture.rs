@@ -357,7 +357,12 @@ impl Component for InBox {
       .describe("a11y_role", "button")
       .describe("a11y_name", &*label)
       .on_click(move |_| on_open());
-    small = match self.pixels.of(&attached.image, ImageSizeCap::new(side, side)) {
+    // What is still being read has no bytes yet, and is not broken for that.
+    let pixels = match attached.is_being_prepared && attached.image.bytes.is_empty() {
+      true => ImageLoadState::Loading,
+      false => self.pixels.of(&attached.image, ImageSizeCap::new(side, side)),
+    };
+    small = match pixels {
       ImageLoadState::Loading => small,
       ImageLoadState::Failed(_) => small
         .child(symbol("image-off"))
