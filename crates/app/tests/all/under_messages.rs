@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use serde_json::json;
 use simpleharness::chat::transcript::{Transcript, TranscriptProps};
+use simpleharness_link::chat::What;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 use simpleharness_ui::screen::time;
@@ -94,6 +95,32 @@ fn under_messages_a_reply_has_its_row_below_its_last_line_once_it_has_ended() {
     screen.click("under-2-copy");
     assert_eq!(screen.copied().as_deref(), Some("All is **well**."));
   }
+}
+
+#[test]
+fn under_messages_what_was_copied_ends_above_where_it_says_from_which_chat() {
+  let mut chat = asked();
+  chat.text("All is well.");
+  chat.ends(Ended::Done);
+  let title = "Ferry times".into();
+  let from = chat.add(What::GoesOnFrom { chat: 7, title });
+  let stage = with(chat);
+  let mut screen = opened(&stage);
+  assert_eq!(rows(&screen), ["under-1", "under-2"]);
+  let words = screen.ids("reply-").remove(0);
+  let row = screen.bounds("under-2");
+  assert_eq!(row.y, bottom(&mut screen, &words));
+  assert!(screen.shows("Goes on from Ferry times"));
+
+  stage.chat(CSV, |chat| {
+    chat.goes_back(from);
+    chat.said("And now?");
+  });
+  screen.until("only the message is new", |screen| {
+    screen.shows("And now?") && !screen.shows("Goes on from")
+  });
+  assert_eq!(rows(&screen).len(), 3);
+  assert_eq!(screen.bounds("under-2"), row);
 }
 
 #[test]

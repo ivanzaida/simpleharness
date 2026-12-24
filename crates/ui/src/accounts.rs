@@ -505,7 +505,7 @@ pub fn first_start_heading(title: &str, note: &str, button: Button, refused: Opt
     .color(Shade::Soft)
     .text_align(TextAlign::Center)
     .max_width(FIRST_NOTE);
-  let title = Text::new(title).variant(Type::Heading).text_align(TextAlign::Center);
+  let title = Text::new(title).variant(Type::Large).text_align(TextAlign::Center);
   Column::new()
     .width(ALL)
     .spacing(Space::Lg)

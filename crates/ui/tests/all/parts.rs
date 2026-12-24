@@ -681,12 +681,74 @@ fn parts_a_press_on_what_is_shown_whole_does_not_open_its_line() {
 
 #[test]
 fn parts_a_command_of_several_lines_stands_in_one() {
-  let script = "cd src\n\n  cargo test\n";
-  let mut screen = Screen::of((600, 100), move |_| {
+  let script = "cd src\n\n  cargo test";
+  let mut screen = Screen::of((600, 200), move |_| {
     step("ran", DONE, "Ran").about([code(script)]).into()
   });
   assert_eq!(says(&screen, "ran"), "Ran cd src cargo test");
   assert_eq!(screen.bounds("ran").height, 20.0);
+  assert!(!screen.shows(script));
+  screen.hover("ran");
+  screen.wait(REST);
+  assert!(screen.shows(script), "it is not cut, but two commands look like one");
+}
+
+const SCRIPT: &str = "set -e\n# Only the tests of the import\ncargo test --test csv_rows\n";
+
+#[test]
+fn parts_a_command_of_many_lines_stands_line_by_line_whatever_is_said_of_it() {
+  let script = SCRIPT.repeat(10);
+  let shown = script.trim_end().to_owned();
+  let mut screen = Screen::of((600, 700), move |_| {
+    let ran = |id: &str, word: Word| step(id, DONE, "Ran").about([word]);
+    Column::new()
+      .padding(Space::Xl)
+      .spacing(300.0)
+      .child(ran("silent", code(script.trim_end())))
+      .child(ran("told", explained(&script, "Runs the tests of the import")))
+      .into()
+  });
+  for id in ["silent-0", "told-0"] {
+    screen.key("Tab");
+    screen.wait(REST);
+    assert_eq!(screen.focus().as_deref(), Some(id));
+    assert!(screen.shows(&shown), "{id}: {}", screen.texts());
+    let (room, text) = (
+      screen.bounds(&format!("whole-{id}")),
+      screen.bounds(&format!("whole-{id}-says")),
+    );
+    assert!(
+      room.x + room.width - text.x - text.width >= 10.0,
+      "{text:?} in {room:?}"
+    );
+    screen.key("Tab");
+    screen.wait(REST);
+    screen.picture(&format!("parts-lines-{id}"));
+  }
+}
+
+#[test]
+fn parts_the_ring_stands_around_the_text_of_a_card() {
+  let mut screen = Screen::of((600, 400), move |_| {
+    let ran = step("ran", DONE, "Ran").about([code(&SCRIPT.repeat(10))]);
+    Column::new().padding(Space::Xl).child(ran).into()
+  });
+  screen.hold_still();
+  for _ in 0..2 {
+    screen.key("Tab");
+    screen.wait(REST);
+  }
+  assert_eq!(screen.focus().as_deref(), Some("whole-ran-0"));
+  let text = screen.bounds("whole-ran-0-says");
+  let drawn = screen.drawn();
+  let ring = drawn.rects.iter().find(|rect| rect.stroke[0] == 2.0);
+  let ring = ring.expect("it has the focus");
+  assert!(
+    ring.x + 2.0 < text.x && ring.y + 2.0 < text.y,
+    "{text:?} in {}, {}",
+    ring.x,
+    ring.y
+  );
 }
 
 #[test]
