@@ -42,6 +42,7 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 87 | 3 | A plan first | plan-first | planned |
 | 88 | 3 | Windows tells you | notices | planned |
 | 89 | 3 | `@` names a file | at-files | planned |
+| 91 | 3 | Models with their versions | model-names | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
@@ -309,5 +310,22 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
   - Copying, editing and taking back a message keep it. Undo in the box takes the whole choice back at once.
   - Tests: each of these, the time with a made project of 50,000 files, and one with the real runner to practise with.
 - **Not here.** Lines of a file, such as `@csv.rs:10`. Symbols of the code. Attaching the content.
+
+### 91. Models with their versions
+
+- **Goal.** One sees which model is meant, and has the new ones as soon as Claude Code or Codex has them.
+- **Files.** `crates/core/src/agent/claude_code/models.rs`, `agent/codex/catalogue.rs`, their tests; `crates/app/src/known/accounts.rs`, and what shows a name of a model only where it needs it; `PLAN.md`.
+- **Given.** The user asked on 24 December 2026 why not all models are there. Both programs were two months old, and the app shows only what they list. Claude Code lists five, `default`, `opus`, `fable`,
+  `sonnet` and `haiku`, each for the newest of its kind, and says beside it which one that is: `resolvedModel` is `claude-opus-5-6`, `description` begins with "Opus 5.6 ·", `displayName` is only "Opus". The
+  drawings have "Opus 5.6". Since then Claude Code is 2.1.358 and Codex 0.180.0 on this computer.
+- **Done when.**
+  - A model of Claude Code is called with its version wherever its name stands: "Opus 5.6". The first is "Default (Opus 5.6)". It is read from what Claude Code says and never made up: if it cannot be
+    read, the name stays as Claude Code writes it. What is sent stays `opus`, so a chat goes on with the next version by itself. A `resolvedModel` of a form that is not known does no harm.
+  - After an update of Claude Code or Codex the new models are there without closing the app: a menu that opens asks again if the list is older than a few minutes, and shows the old one until the new
+    one has come. The line under the pointer and the tick stay where they are. A list that cannot be read then leaves the old one.
+  - The effort `persistent` of GPT-6.3-Astra, "Keep working on long-running tasks": find out with the model that our tests play what Codex sends and does with it. If it only thinks or works longer within a
+    turn, it is offered as "Persistent". If it goes on after the end of a turn, wakes itself or works with sub-agents, it is left out like `ultra`.
+  - The recordings of both lists in the tests are made anew from the installed versions, without an account.
+- **Not here.** Older versions of Claude Code's models, unless the user says so.
 
 ## Left out
