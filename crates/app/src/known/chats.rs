@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use lurq::core::{Effect, Signal};
+use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_ui::signals::{Truth, set};
@@ -87,7 +88,7 @@ pub fn show(known: &Known, place: Place, first_project: Option<String>) {
       if let Some(project) = project.or(first_project)
         && !chat.sending.get_untracked()
       {
-        set(&chat.project, Some(project));
+        goes_into(known, &chat, project);
       }
       chat
     }
@@ -112,6 +113,15 @@ pub fn show(known: &Known, place: Place, first_project: Option<String>) {
       }
     }
   }
+}
+
+/// There is only one new chat. A mode that was chosen for it goes along, but not into a project that begins with asking.
+fn goes_into(known: &Known, new: &OpenChat, project: String) {
+  let is_another = new.project.with_untracked(|now| now.as_ref() != Some(&project));
+  if is_another && known.0.settings.get_untracked().beginning(&project).mode == Mode::Read {
+    set(&new.chosen_mode, None);
+  }
+  set(&new.project, Some(project));
 }
 
 pub fn show_again(known: &Known) {
