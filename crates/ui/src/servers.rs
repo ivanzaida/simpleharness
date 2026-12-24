@@ -233,6 +233,7 @@ impl Server {
     });
     // lurq tells the row of a press on what is in it.
     let controls = Row::new()
+      .key("controls")
       .spacing(Space::Md)
       .align_items(Alignment::Center)
       .on_click(|event: MouseEvent| event.stop_propagation())
