@@ -5,7 +5,7 @@ commands are switched off. What Codex keeps of its own, such as `exec` for small
 or write a file nor run a program. So a tool means the same whoever calls it, asks the same way and lands in the same log.
 
 Together they cover what the popular harnesses offer their models; [the comparison](#compared-with-other-harnesses) is at the
-end. "Step" is the step of `PLAN.md` that builds the tool.
+end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the first version.
 
 | Tool | Does | Step |
 |---|---|---|
@@ -16,8 +16,8 @@ end. "Step" is the step of `PLAN.md` that builds the tool.
 | `apply_patch` | changes, adds, moves and deletes several files with one patch | 2 |
 | `list_files` | lists a folder, or finds files by a pattern such as `**/*.rs` | 2 |
 | `search` | searches the contents of files, with ripgrep | 2 |
-| `edit_notebook` | changes the cells of a Jupyter notebook | 4 |
-| `code_info` | errors, definitions and uses, from the language's own server | 4 |
+| `edit_notebook` | changes the cells of a Jupyter notebook | later |
+| `code_info` | errors, definitions and uses, from the language's own server | later |
 | **Commands and tasks** | | |
 | `run_command` | runs a command, also in the background | 2 |
 | `task_output` | reads what a task has printed, and can wait for more | 2 |
@@ -28,20 +28,20 @@ end. "Step" is the step of `PLAN.md` that builds the tool.
 | `web_search` | searches the web | 2 |
 | `web_fetch` | reads one page as text | 2 |
 | `browser` | opens a page, clicks, types and takes screenshots | 4 |
-| `generate_image` | makes or changes an image | 4 |
+| `generate_image` | makes or changes an image | later |
 | **You** | | |
 | `ask_user` | asks you a question, with answers to choose from | 2 |
 | `update_plan` | keeps the list of steps you see in the chat | 2 |
 | `present_plan` | shows a plan and waits for your yes before anything is changed | 4 |
 | **Agents** | | |
 | `delegate` | gives a task to another agent, or goes on with an earlier helper, and returns its answer | 2 |
-| `worktree` | makes, enters and leaves a separate copy of the project, so that helpers can work side by side | 4 |
-| `run_script` | runs a small script that calls the other tools, for many calls at once | 4 |
+| `worktree` | makes, enters and leaves a separate copy of the project, so that helpers can work side by side | later |
+| `run_script` | runs a small script that calls the other tools, for many calls at once | later |
 | **Knowledge and time** | | |
 | `skill` | loads the instructions of a skill | 2 |
-| `remember` | keeps a note on the project for later chats | 4 |
-| `goal` | sets a goal and goes on until it is reached | 4 |
-| `schedule` | starts a message later or again and again, while the runner runs | 4 |
+| `remember` | keeps a note on the project for later chats | later |
+| `goal` | sets a goal and goes on until it is reached | later |
+| `schedule` | starts a message later or again and again, while the runner runs | later |
 | **Your MCP servers** | | |
 | `list_mcp_resources` | lists the documents your servers offer | 2 |
 | `read_mcp_resource` | reads one of them | 2 |
@@ -50,9 +50,9 @@ end. "Step" is the step of `PLAN.md` that builds the tool.
 
 The tools of your own MCP servers come on top. They pass the same door, but are not described here.
 
-Some thirty descriptions in every request would cost tokens and make the choice harder for a model. So the everyday tools are
-always offered, and those of step 4 are found through `find_tools`, like the tools of a server that has very many, and called
-through `call_tool`. If nothing is left out, neither of the two is offered.
+Some thirty descriptions in every request would cost tokens and make the choice harder for a model. So the everyday tools, up to
+step 4, are always offered, and those that come later are found through `find_tools`, like the tools of a server that has very many,
+and called through `call_tool`. If nothing is left out, neither of the two is offered.
 
 ## What is true for every tool
 
