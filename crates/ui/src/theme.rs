@@ -490,6 +490,7 @@ const SYMBOL: &[(&str, char)] = &[
   ("search", '\u{e151}'),
   ("settings", '\u{e154}'),
   ("settings-2", '\u{e245}'),
+  ("split", '\u{e440}'),
   ("square", '\u{e167}'),
   ("square-check", '\u{e559}'),
   ("square-pen", '\u{e172}'),

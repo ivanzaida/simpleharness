@@ -3,16 +3,19 @@ use std::ops::Range;
 
 use pulldown_cmark::{Event, Tag, TagEnd};
 
-use super::written::{line_of, read};
+use super::meant::{begins_pattern, is_name, is_reckoned};
+use super::written::{is_block, is_escaped, line_of, read};
 
 const LONGEST_NAME: usize = 200;
+/// Of a table without a `|` at the ends of its lines. A line of text can have one as well, and would wait for its end.
+const LONGEST_CELL: usize = 200;
 
 pub(crate) fn certain_by_now(source: &str) -> Cow<'_, str> {
   let begins = line_of(source, source.len());
   let last = &source[begins..];
   let ends_in = EndsIn::of(source);
   let is_undecided = match ends_in {
-    EndsIn::Code { since } if since < begins => is_fence(last),
+    EndsIn::Code { since } if since < begins => can_be_fence(last),
     EndsIn::Code { .. } => true,
     _ => is_undecided(last),
   };
@@ -49,9 +52,10 @@ fn within(line: &str) -> &str {
   line.trim_start_matches([' ', '\t', '>'])
 }
 
-fn is_fence(line: &str) -> bool {
+/// With nothing but room so far it can as well, and would be an empty line until then.
+fn can_be_fence(line: &str) -> bool {
   let marks = within(line).trim_end();
-  !marks.is_empty() && (marks.trim_matches('`').is_empty() || marks.trim_matches('~').is_empty())
+  marks.trim_matches('`').is_empty() || marks.trim_matches('~').is_empty()
 }
 
 /// A line of marks can become a list, a line across, or what makes a heading of the line above it.
@@ -86,11 +90,42 @@ fn without_mark(words: &str) -> Option<&str> {
 fn without_head(text: &str) -> &str {
   let line = text.strip_suffix('\n').unwrap_or(text);
   let begins = line_of(line, line.len());
-  let is_row = within(&line[begins..]).starts_with('|');
-  match is_row && !matches!(EndsIn::of(text), EndsIn::Table) {
-    true => &text[..begins],
-    false => text,
+  if !line[begins..].contains('|') || matches!(EndsIn::of(text), EndsIn::Table) {
+    return text;
   }
+  if within(&line[begins..]).starts_with('|') {
+    return &text[..begins];
+  }
+  let last_cell = line.rsplit('|').next().unwrap_or_default();
+  match first_wall(text, begins) {
+    Some(wall) if last_cell.len() <= LONGEST_CELL => {
+      let before = &text[begins..wall];
+      &text[..if is_undecided(before) { begins } else { wall }]
+    }
+    _ => text,
+  }
+}
+
+fn first_wall(text: &str, since: usize) -> Option<usize> {
+  let mut deep = 0;
+  read(text).find_map(|(event, range)| {
+    match event {
+      Event::Start(tag) if can_be_head(&tag) => {}
+      Event::Start(_) => deep += 1,
+      Event::End(TagEnd::Paragraph | TagEnd::Item | TagEnd::List(_) | TagEnd::BlockQuote(_)) => {}
+      Event::End(_) => deep -= 1,
+      Event::Text(_) if deep == 0 && range.start >= since => {
+        let mut walls = text[range.clone()].match_indices('|').map(|(at, _)| range.start + at);
+        return walls.find(|at| !is_escaped(text, *at));
+      }
+      _ => {}
+    }
+    None
+  })
+}
+
+fn can_be_head(tag: &Tag<'_>) -> bool {
+  matches!(tag, Tag::Paragraph | Tag::Item | Tag::List(_) | Tag::BlockQuote(_))
 }
 
 fn closed(source: &str) -> Cow<'_, str> {
@@ -114,7 +149,7 @@ fn closed(source: &str) -> Cow<'_, str> {
           Some(before) if before.end == range.start && is_same_mark(&text[before.start..range.end]) => {
             before.end = range.end;
           }
-          _ if is_mark(&text[range.clone()]) => marks.push(range.clone()),
+          _ if is_mark(&text[range.clone()]) && !is_escaped(text, range.start) => marks.push(range.clone()),
           _ => {}
         }
         end = range.end;
@@ -139,7 +174,8 @@ fn closed(source: &str) -> Cow<'_, str> {
   let rest = &text[end..];
   let is_over = rest.matches('\n').count() > 1;
   if is_over || !rest.trim().is_empty() {
-    return Cow::Borrowed(if is_over { text } else { source });
+    let is_between_cells = rest.trim_matches(['|', ' ']).is_empty();
+    return Cow::Borrowed(if is_over || is_between_cells { text } else { source });
   }
   Closing { text, end }.close(&marks)
 }
@@ -156,14 +192,6 @@ fn without_last_marks(source: &str) -> &str {
     0 => text,
     _ => &text[..text.len() - 1],
   }
-}
-
-fn is_block(tag: &Tag<'_>) -> bool {
-  let is_in_a_line = matches!(
-    tag,
-    Tag::Emphasis | Tag::Strong | Tag::Strikethrough | Tag::Link { .. } | Tag::Image { .. }
-  );
-  !is_in_a_line
 }
 
 fn is_mark(text: &str) -> bool {
@@ -191,12 +219,24 @@ impl<'a> Closing<'a> {
       let run = &text[mark.clone()];
       let before = text[..mark.start].chars().next_back();
       let is_in_a_word = before.is_some_and(|char| char.is_ascii_alphanumeric());
-      let goes_on = mark.end < end && !text[mark.end..].starts_with(char::is_whitespace);
       if mark.start >= end || is_in_a_word {
         continue;
       }
-      let is_name = matches!(run, "[" | "![");
-      if is_name && mark.end == end {
+      let after = &text[mark.end..end.max(mark.end)];
+      let goes_on = !after.is_empty() && !after.starts_with(char::is_whitespace);
+      let is_written =
+        before == Some('/') || begins_pattern(after) || is_reckoned(before, run.len(), after.chars().next());
+      if run.starts_with('*') && is_written {
+        continue;
+      }
+      // `[` can begin a link, `**/` a pattern, and `__init` a name.
+      let is_undecided = match run {
+        "[" | "![" => after.is_empty(),
+        "**" => after == "/",
+        "__" => !after.is_empty() && is_name(after),
+        _ => false,
+      };
+      if is_undecided {
         end = text[..mark.start].trim_end().len();
         break;
       }
