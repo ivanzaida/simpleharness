@@ -67,8 +67,7 @@ impl Wrong {
     }
   }
 
-  /// Else the window has found it before it asked.
-  pub fn was_tried(&self) -> bool {
+  pub fn was_asked_of_the_runner(&self) -> bool {
     match self {
       Self::NameMissing
       | Self::AccountThere { .. }
@@ -97,7 +96,7 @@ impl Wrong {
         [("agent", shown(agent)), ("name", shown(name))],
       ),
       Self::AgentThere { name } => words.t_args("accounts.agent_there", [("name", shown(name))]),
-      Self::NameRefused { why } | Self::NotReached { why } | Self::Refused { why } => why.sentence.as_str().into(),
+      Self::NameRefused { why } | Self::NotReached { why } | Self::Refused { why } => words.told(why),
       Self::Address(fault) => fault.says(words),
       Self::KeyMissing => words.t("accounts.key_missing"),
       Self::KeyNeeded { agent } => words.t_args("accounts.key_needed", [("agent", shown(agent))]),
@@ -105,12 +104,12 @@ impl Wrong {
       Self::KeyRefusedAndOldOneGone { agent } => {
         words.t_args("accounts.key_refused_and_old_one_gone", [("agent", shown(agent))])
       }
-      Self::KeySavedButNotTried { why } => words.t_args("accounts.key_saved_but_not_tried", [("why", &why.sentence)]),
+      Self::KeySavedButNotTried { why } => words.t_args("accounts.key_saved_but_not_tried", [("why", words.told(why))]),
       Self::KeyReplacedButNotTried { why } => {
-        words.t_args("accounts.key_replaced_but_not_tried", [("why", &why.sentence)])
+        words.t_args("accounts.key_replaced_but_not_tried", [("why", words.told(why))])
       }
       Self::ModelMissing => words.t("accounts.model_missing"),
-      Self::NotSignedIn { why } => words.t_args("accounts.not_signed_in", [("why", &why.sentence)]),
+      Self::NotSignedIn { why } => words.t_args("accounts.not_signed_in", [("why", words.told(why))]),
     }
   }
 }
