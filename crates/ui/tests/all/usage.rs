@@ -1,10 +1,16 @@
+mod card;
+
 use simpleharness_ui::screen::{self, time};
 use simpleharness_ui::usage::{Allowance, Balance, Credits, ExtraUsage, Limit, Money};
 
+use crate::controls::Paper;
+use crate::support::Screen;
 use crate::words::english;
 
 const MINUTE: u64 = 60_000;
 const DAY: u64 = 24 * 60 * MINUTE;
+const FIVE_HOURS: u64 = 300;
+const WEEK: u64 = 7 * 24 * 60;
 
 fn limit(minutes: u64, percent_used: u64) -> Limit {
   Limit {
@@ -20,6 +26,41 @@ fn money(millionths: i64, currency_code: &str) -> Money {
     millionths,
     currency_code: currency_code.into(),
   }
+}
+
+fn dollars(cents: i64) -> Money {
+  money(cents * 10_000, "USD")
+}
+
+fn resets(minutes: u64, percent_used: u64, at: &str) -> Allowance {
+  Allowance::Limit(Limit {
+    resets_at: Some(time(at)),
+    ..limit(minutes, percent_used)
+  })
+}
+
+fn extra(spent: i64, of: i64) -> Allowance {
+  Allowance::ExtraUsage(ExtraUsage {
+    spent: dollars(spent),
+    of: Some(dollars(of)),
+  })
+}
+
+/// Without the symbols, which are letters of a font of their own.
+fn says(screen: &Screen, id: &str) -> String {
+  let is_symbol = |char| ('\u{e000}'..='\u{f8ff}').contains(&char);
+  let text = screen.text(id).replace(is_symbol, "");
+  text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[track_caller]
+fn last_ink(paper: &mut Paper, id: &str) -> [u8; 3] {
+  let row = paper.bounds(id);
+  let inks = paper.read().inks.into_iter();
+  let inside =
+    inks.filter(|(x, y, _)| (row.x..row.x + row.width).contains(x) && (row.y..row.y + row.height).contains(y));
+  let last = inside.max_by(|one, other| one.0.total_cmp(&other.0));
+  last.map(|(_, _, color)| color).unwrap()
 }
 
 fn balance(left: Money) -> Allowance {

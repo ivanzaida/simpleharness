@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use jiff::tz::TimeZone;
 
-use super::{Allowance, CENT, Credits, Money};
+use super::{Allowance, CENT, Credits, ExtraUsage, Money};
 use crate::i18n::Words;
 use crate::words::{MONTHS, Until, in_one_line, local, whole};
 
@@ -89,7 +89,7 @@ impl Words {
       Allowance::Limit(_) => self.percent_used(allowance.percent_used()),
       Allowance::ExtraUsage(extra) => match extra.left() {
         Some(left) => self.money_left(&left),
-        None => self.t_args("usage.spent", [("amount", self.money(&extra.spent))]),
+        None => self.left_of(extra),
       },
       Allowance::Balance(balance) => self.money_left(&balance.left),
       Allowance::Credits(Credits::Left(many)) => self.t_args("usage.left", [("amount", self.number(whole(*many)))]),
@@ -97,10 +97,20 @@ impl Words {
     }
   }
 
-  pub(super) fn percent_used(&self, percent: Option<u64>) -> Arc<str> {
+  pub(crate) fn percent_used(&self, percent: Option<u64>) -> Arc<str> {
     match percent {
       Some(percent) => self.t_args("usage.used", [("percent", percent)]),
       None => self.t("usage.not_known"),
+    }
+  }
+
+  pub(crate) fn left_of(&self, extra: &ExtraUsage) -> Arc<str> {
+    match (extra.left(), &extra.of) {
+      (Some(left), Some(of)) => {
+        let amounts = [("left", self.money(&left)), ("whole", self.money(of))];
+        self.t_args("usage.left_of", amounts)
+      }
+      _ => self.t_args("usage.spent", [("amount", self.money(&extra.spent))]),
     }
   }
 

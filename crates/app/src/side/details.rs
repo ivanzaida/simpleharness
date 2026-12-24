@@ -128,6 +128,7 @@ fn does(desk: &Desk, words: &Words, chat: &OpenChat, press: Press) {
       environment::asks_for_instructions(desk, chat, words.t("details.request_for_instructions"));
     }
     Press::Changes => desk.side.open(Pane::Changes { file: None }),
+    Press::Usage => desk.places.go(Place::Settings(Page::Agents)),
     Press::Helpers => desk.side.open(Pane::Helpers { helper: None }),
     Press::Helper(number) => desk.side.open(Pane::Helpers { helper: Some(number) }),
     Press::Tasks => desk.side.open(Pane::Tasks { task: None }),
