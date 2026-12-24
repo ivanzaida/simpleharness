@@ -103,6 +103,7 @@ pub(super) fn go_back(change: &Transaction, chat: ChatId, from: u64, next: u64, 
 
 #[derive(Default)]
 struct Gone {
+  from: u64,
   /// Each with its account.
   agents: BTreeSet<(String, String)>,
   sessions: Vec<String>,
@@ -112,7 +113,10 @@ struct Gone {
 
 impl Gone {
   fn behind(look: &Connection, chat: ChatId, from: u64) -> rusqlite::Result<Self> {
-    let mut gone = Self::default();
+    let mut gone = Self {
+      from,
+      ..Self::default()
+    };
     raw(look, chat, from.saturating_sub(1), |_, entry| {
       let kind = Kind::of(entry);
       if let Kind::Helped(helper, _) = kind {
@@ -142,8 +146,10 @@ impl Gone {
       let find = "SELECT session FROM chat_sessions WHERE chat = ? AND agent = ? AND account = ?";
       let session = change.query_row(find, params![sql(chat), agent, account], |row| row.get(0));
       self.sessions.extend(session.optional()?.flatten());
-      let forget = "UPDATE chat_sessions SET session = NULL, turn = ? WHERE chat = ? AND agent = ? AND account = ?";
-      change.execute(forget, params![sql(next), sql(chat), agent, account])?;
+      // If it had lost it before, that is still where it was.
+      let forget = "UPDATE chat_sessions SET session = NULL, turn = iif(session IS NULL AND turn < ?, turn, ?)
+                    WHERE chat = ? AND agent = ? AND account = ?";
+      change.execute(forget, params![sql(self.from), sql(next), sql(chat), agent, account])?;
     }
     self.sessions.iter().try_for_each(|session| forget(change, session))
   }

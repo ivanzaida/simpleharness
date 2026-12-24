@@ -94,7 +94,7 @@ pub(crate) const TABLES: &str = "
 /// each start of the runner has its own, more than any chat gets until the next one.
 const NUMBERS: u64 = 1 << 32;
 const MOST_AT_ONCE: usize = 1024 * 1024;
-const LONGEST_TITLE: usize = 200;
+pub(super) const LONGEST_TITLE: usize = 200;
 const LONGEST_OF_A_MESSAGE: usize = 60;
 
 /// SQLite has no `u64`. Only a number that a window makes up can be too large.
@@ -312,7 +312,7 @@ pub(super) fn left(look: &Connection) -> rusqlite::Result<Vec<Left>> {
   Ok(all)
 }
 
-fn json(value: &impl Serialize) -> rusqlite::Result<String> {
+pub(super) fn json(value: &impl Serialize) -> rusqlite::Result<String> {
   serde_json::to_string(value).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))
 }
 
@@ -446,7 +446,7 @@ pub(super) fn texts(look: &Connection, chat: ChatId, hashes: Vec<String>) -> rus
   Ok(texts)
 }
 
-fn files(look: &Connection, chat: ChatId) -> rusqlite::Result<Files> {
+pub(super) fn files(look: &Connection, chat: ChatId) -> rusqlite::Result<Files> {
   let find = "SELECT files FROM chat_files WHERE chat = ?";
   let found = look.query_row(find, [sql(chat)], |row| {
     let files = serde_json::from_str(row.get_ref(0)?.as_str()?);

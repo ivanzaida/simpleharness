@@ -112,6 +112,8 @@
     "answered": "this question no longer waits for an answer",
     "wrong_answer": "this is no answer to that question",
     "message_gone": "this message is no longer in the chat",
+    "reply_gone": "this reply is no longer in the chat",
+    "reply_goes_on": "this reply still goes on. Stop it or wait until it is done",
     "not_saved": "the chat cannot be saved: {{why}}",
     "stopped_unsaved": "The agent was stopped, because the chat cannot be saved: {{why}}.",
     "not_begun": "The agent could not begin: {{why}}.",

@@ -29,6 +29,7 @@ use tokio::time::timeout;
 use crate::support::NoTools;
 
 mod back;
+mod copy;
 mod instead;
 mod told;
 
