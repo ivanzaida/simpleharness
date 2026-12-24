@@ -282,6 +282,7 @@ struct SideInner {
   large: Signal<bool>,
   stand: Truth<Stand, OnScreen>,
   shown: Signal<Option<Proposal>>,
+  proposed: Truth<Proposed, Option<Proposal>>,
   room: Signal<Room>,
   lines: ElementRef,
 }
@@ -292,6 +293,12 @@ struct Stand {
   proposed: Option<u64>,
   is_large: bool,
   of_chats: HashMap<u64, Vec<OpenPane>>,
+}
+
+#[derive(Default)]
+struct Proposed {
+  by: u64,
+  shown: Option<Proposal>,
 }
 
 struct OnScreen {
@@ -317,6 +324,11 @@ impl Default for Side {
         set(&large, on_screen.is_large);
       }
     };
+    let shown = Signal::new(None);
+    let show_proposed = {
+      let shown = shown.clone();
+      move |now| set(&shown, now)
+    };
     Self(Arc::new(SideInner {
       sidebar: Signal::new(true),
       details: Signal::new(true),
@@ -324,7 +336,8 @@ impl Default for Side {
       pinned,
       large,
       stand: Truth::new(Stand::default(), Stand::says, show),
-      shown: Signal::new(None),
+      shown,
+      proposed: Truth::new(Proposed::default(), |proposed| proposed.shown, show_proposed),
       room: Signal::new(Room::default()),
       lines: ElementRef::new(),
     }))
@@ -360,6 +373,14 @@ impl Side {
   /// Is written only once the whole change is on the screen, for from then on it can be allowed.
   pub fn shown(&self) -> &Signal<Option<Proposal>> {
     &self.0.shown
+  }
+
+  pub fn proposes(&self) -> Proposing {
+    let number = self.0.proposed.change(Proposed::next);
+    Proposing {
+      side: self.clone(),
+      number,
+    }
   }
 
   pub fn room(&self) -> &Signal<Room> {
@@ -417,6 +438,41 @@ impl Side {
     self.0.stand.change(|stand| {
       stand.own = panes;
       stand.proposed = None;
+    });
+  }
+}
+
+impl Proposed {
+  fn next(&mut self) -> u64 {
+    self.by += 1;
+    self.shown = None;
+    self.by
+  }
+}
+
+/// Of the panes for proposed changes only the last one is heard. While one goes, another thread can still be about to say what
+/// it shows.
+pub struct Proposing {
+  side: Side,
+  number: u64,
+}
+
+impl Proposing {
+  pub fn shows(&self, now: Option<Proposal>) {
+    self.if_heard(|proposed| proposed.shown = now);
+  }
+
+  pub fn ends(&self) {
+    self.if_heard(|proposed| {
+      proposed.next();
+    });
+  }
+
+  fn if_heard(&self, change: impl FnOnce(&mut Proposed)) {
+    self.side.0.proposed.change(|proposed| {
+      if proposed.by == self.number {
+        change(proposed);
+      }
     });
   }
 }
