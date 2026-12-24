@@ -95,5 +95,6 @@ fn model(id: &str, name: &str, efforts: &[&str], window: u64) -> Model {
     name: name.into(),
     efforts: efforts.iter().map(|&effort| effort.into()).collect(),
     context_window: Some(window),
+    limited_as: None,
   }
 }

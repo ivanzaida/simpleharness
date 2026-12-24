@@ -22,8 +22,8 @@ use tokio::sync::oneshot;
 
 use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{
-  self, CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, Far, OLLAMA, OPENROUTER, PARSER, PHOTO_SORTER, ROUTES, codex, csv,
-  now,
+  self, CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, Far, NOTES_SITE, OLLAMA, OPENROUTER, PARSER, PHOTO_SORTER, ROUTES,
+  codex, csv, now,
 };
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
@@ -615,6 +615,93 @@ fn message_box_sends_to_the_project_in_which_enter_was_pressed() {
   });
   assert_eq!(begun, [FERRY_TIMES]);
   assert_eq!(said(&stage)[0].1.images.len(), 1);
+}
+
+fn opens_another_page_while_it_waits<'s>(stage: &'s Stage, read: Read, to: Place) -> (Screen<'s>, oneshot::Sender<()>) {
+  let mut screen = new_chat(stage);
+  let project = Some(FERRY_TIMES.to_owned());
+  screen.desk.places.go(Place::NewChat { project });
+  screen.settle();
+  let reads = reads_slowly(&screen, 1, read);
+  screen.write("Read the winter timetable");
+  screen.key("Enter");
+  screen.awaits_id(TAKE_BACK);
+  screen.desk.places.go(to);
+  screen.settle();
+  (screen, reads)
+}
+
+fn page(screen: &Screen<'_>) -> Place {
+  screen.desk.places.now().get_untracked()
+}
+
+#[test]
+fn message_box_leads_back_to_the_chat_whose_message_waited() {
+  let stage = Stage::drawn();
+  let read = Read {
+    pictures: vec![scene::attached()],
+    others: Vec::new(),
+  };
+  let (mut screen, reads) = opens_another_page_while_it_waits(&stage, read, Place::Chat(CSV));
+  drop(reads);
+  screen.until("it is sent", |_| !said(&stage).is_empty());
+  screen.settle();
+  assert_eq!(page(&screen), Place::Chat(CSV));
+  screen.desk.places.back();
+  assert_eq!(page(&screen), Place::Chat(said(&stage)[0].0));
+  screen.awaits("Read the winter timetable");
+}
+
+#[test]
+fn message_box_leaves_the_page_its_project_when_the_message_that_waited_is_not_sent() {
+  let of = |project: &str| Place::NewChat {
+    project: Some(project.to_owned()),
+  };
+  for is_taken_back in [true, false] {
+    let stage = Stage::drawn();
+    let read = Read {
+      pictures: Vec::new(),
+      others: vec!["map.png".to_owned()],
+    };
+    let (mut screen, reads) = opens_another_page_while_it_waits(&stage, read, of(PHOTO_SORTER));
+    match is_taken_back {
+      true => screen.click(TAKE_BACK),
+      false => {
+        // Then nothing is left of the message.
+        shown(&screen).draft.text.set(String::new());
+        drop(reads);
+      }
+    }
+    screen.awaits_id(SEND);
+    screen.awaits("What should we work on in photo-sorter?");
+    assert_eq!(shown(&screen).project.get_untracked().as_deref(), Some(PHOTO_SORTER));
+    screen.click("under-box-project");
+    screen.awaits_id("project-menu");
+    screen.click(&format!("choose-project-{NOTES_SITE}"));
+    screen.awaits("What should we work on in notes-site?");
+    assert_eq!(page(&screen), of(NOTES_SITE));
+  }
+}
+
+#[test]
+fn message_box_keeps_a_picture_that_is_read_while_ten_other_chats_are_opened() {
+  let stage = Stage::drawn();
+  for number in 0..11 {
+    let chat = Conversation::new(100 + number, FERRY_TIMES, "Another", now());
+    stage.change(|world| world.chats.push(chat));
+  }
+  let mut screen = opened(&stage, CSV);
+  let read = Read {
+    pictures: vec![scene::attached()],
+    others: Vec::new(),
+  };
+  let reads = reads_slowly(&screen, 1, read);
+  for number in 0..11 {
+    screen.open(100 + number);
+  }
+  drop(reads);
+  screen.open(CSV);
+  screen.until("the picture is there", |screen| pictures(screen).len() == 1);
 }
 
 fn is_open(ask: &Ask) -> bool {
