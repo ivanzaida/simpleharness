@@ -44,7 +44,7 @@ impl Open {
 pub struct Keeping {
   stand: Option<Arc<Truth<Stand, View>>>,
   sending: Option<CancellationToken>,
-  /// The project a person has moved it to while its message was on its way: it goes there if the message comes back.
+  /// A chat whose message is on its way moves only if the message comes back.
   moves_to: Option<String>,
   waits_on: Option<Place>,
   is_tried_again: bool,
@@ -139,13 +139,11 @@ fn written_in(known: &Known, new: &OpenChat) -> Option<String> {
   settings.project(&project).is_some().then_some(project)
 }
 
-/// The project of the new chat if something is written in it. It stays there, whatever page leads back to it, until `move_new`.
-pub fn new_written_in(known: &Known) -> Option<String> {
+pub fn project_of_draft(known: &Known) -> Option<String> {
   let chat = list(known).change(|list| list.new_chat());
   written_in(known, &chat)
 }
 
-/// Whether it goes at once. One whose message is on its way goes only if that comes back.
 pub fn move_new(known: &Known, project: &str) -> bool {
   let chat = list(known).change(|list| list.new_chat());
   let is_free = !chat.sending.get_untracked();
@@ -289,7 +287,6 @@ fn delete(known: &Known, chats: impl IntoIterator<Item = ChatId>) {
 
 pub struct Unsent {
   pub in_new: String,
-  /// Only with a text.
   pub project_of_new: Option<String>,
   pub in_begun: BTreeMap<ChatId, String>,
 }

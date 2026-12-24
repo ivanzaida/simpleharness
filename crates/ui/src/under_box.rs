@@ -37,7 +37,6 @@ pub struct SettingsRow {
   pub project_menu: Option<Handle>,
   /// Not every agent has one.
   pub account: Option<String>,
-  /// In a word or two, such as `Signed out`.
   pub account_trouble: Option<String>,
   pub account_menu: Option<Handle>,
   pub mode: Mode,

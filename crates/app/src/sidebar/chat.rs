@@ -28,6 +28,7 @@ pub struct ListedChat {
   is_renamed: Memo<bool>,
   here: Here,
   asked: Memo<u64>,
+  scrolls_for: Ref<u64>,
   row: ElementRef,
   menu: Handle,
   was_menu_open: Ref<bool>,
@@ -63,7 +64,8 @@ impl Component for ListedChat {
       stands,
       is_open: ctx.memo(move || now.with(|now| *now == Place::Chat(chat))),
       is_renamed: ctx.memo(move || renaming.get() == Some(renamed_here)),
-      asked: here.asks_for(ctx, chat),
+      asked: here.last_ask_for(ctx, chat),
+      scrolls_for: ctx.create_ref(0),
       here,
       row: ElementRef::new(),
       menu,
@@ -79,8 +81,10 @@ impl Component for ListedChat {
     let Some((shown, mark)) = self.stands.get() else {
       return whole;
     };
-    if self.here.is_news(self.asked.get()) {
+    let asked = self.asked.get();
+    if self.here.is_news(asked) {
       ctx.scroll_into_view(&self.row);
+      self.scrolls_for.set(asked);
     }
     let (id, is_menu_open) = (format!("chat-{chat}"), self.menu.is_open());
     let words = Words::of(ctx);
@@ -108,5 +112,11 @@ impl Component for ListedChat {
       ctx.mount_keyed::<ChatMenu>("menu", ChatMenuProps { chat, handle, at })
     });
     whole.child(row.with_open_menu(is_menu_open)).with_children(menu)
+  }
+
+  /// The sidebar can lose its place in the pass in which the row is asked for. lurq then renders the row, but lays it out
+  /// nowhere and scrolls to nothing.
+  fn after_layout(&self) {
+    self.here.answers(self.scrolls_for.get());
   }
 }

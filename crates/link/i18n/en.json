@@ -356,6 +356,7 @@
     },
     "refused": "The sign-in to {{server}} was refused: {{why}}.",
     "you_refused": "You refused the sign-in to {{server}}.",
+    "you_refused_because": "You refused the sign-in to {{server}}. Its page says: {{why}}.",
     "not_possible": "The sign-in to {{server}} is not possible: {{why}}.",
     "not_reached": "{{server}} cannot be reached: {{why}}.",
     "token_refused": "{{server}} refused: {{why}}.",

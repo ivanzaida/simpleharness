@@ -212,9 +212,7 @@ impl SignIn {
         };
         self.keep(provider, own, code, scopes).await
       }
-      // RFC 6749: the person has said no, or the provider, which then mostly says why.
-      Err(why) if why == "access_denied" => Err(failed(told!("sign_in.you_refused", server))),
-      Err(why) => Err(failed(told!("sign_in.refused", server, why))),
+      Err(refused) => Err(failed(refused.told(server))),
     };
     let page = match done {
       Ok(()) => Page::SignedIn,
@@ -370,8 +368,25 @@ impl SignIn {
   }
 }
 
+struct Refused {
+  code: String,
+  why: Option<String>,
+}
+
+impl Refused {
+  fn told(self, server: String) -> Told {
+    let Self { code, why } = self;
+    match (&*code, why) {
+      ("access_denied", None) => told!("sign_in.you_refused", server),
+      // A provider that refuses by its own rules sends the same code, and only its words tell that.
+      ("access_denied", Some(why)) => told!("sign_in.you_refused_because", server, why),
+      (_, why) => told!("sign_in.refused", server, why = why.unwrap_or(code)),
+    }
+  }
+}
+
 /// `None` if what the browser brought does not belong to this sign-in.
-fn read(query: &Query, expected: &StoredAuthorizationState) -> Option<Result<String, String>> {
+fn read(query: &Query, expected: &StoredAuthorizationState) -> Option<Result<String, Refused>> {
   if query.get("state") != Some(&expected.csrf_token) {
     return None;
   }
@@ -384,9 +399,13 @@ fn read(query: &Query, expected: &StoredAuthorizationState) -> Option<Result<Str
     return None;
   }
   match query.get("error") {
-    Some(error) => {
-      let why = query.get("error_description").unwrap_or(error);
-      Some(Err(why.trim().trim_end_matches('.').to_owned()))
+    Some(code) => {
+      let why = query.get("error_description");
+      let why = why.map(|why| why.trim().trim_end_matches('.').to_owned());
+      Some(Err(Refused {
+        code: code.clone(),
+        why: why.filter(|why| !why.is_empty()),
+      }))
     }
     None => query.get("code").filter(|code| !code.is_empty()).cloned().map(Ok),
   }

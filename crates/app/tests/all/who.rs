@@ -173,6 +173,30 @@ fn who_cannot_tell_its_models_has_them_named_by_another_account() {
 }
 
 #[test]
+fn who_is_still_asked_has_its_models_named_by_an_account_that_was_asked_before() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let held = stage.holds(|ask| matches!(ask, Ask::Models(account) if account == CLAUDE));
+  let name = || desk.known.model_name(CLAUDE, Some("claude-opus-5-6"));
+  let asked = || {
+    stage.asked(|ask| match ask {
+      Ask::Models(account) => Some(account.clone()),
+      _ => None,
+    })
+  };
+  stage.forget_asked();
+  assert_eq!(name().as_deref(), Some("claude-opus-5-6"));
+  stage.settle();
+  assert_eq!(asked(), [CLAUDE], "nobody else is asked for it");
+  desk.known.models(PERSONAL);
+  stage.until("another account knows it", || name().as_deref() == Some("Opus 5.6"));
+  assert_eq!(desk.known.models(CLAUDE).get(), Said::Asking);
+  held.go();
+  stage.settle();
+  assert_eq!(name().as_deref(), Some("Opus 5.6"));
+}
+
+#[test]
 fn who_answers_the_next_message() {
   let stage = Stage::drawn();
   let desk = stage.desk();

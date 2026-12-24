@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use lurq::app::ctx::Ctx;
 use lurq::core::{Memo, Ref, Signal};
 use simpleharness_link::chat::ChatId;
+use simpleharness_ui::menu::OnPage;
 use simpleharness_ui::signals::set;
 
 use super::filed::Files;
@@ -24,6 +25,7 @@ pub struct Here {
   pub folded_in_archive: Signal<Arc<BTreeSet<String>>>,
   asked: Signal<Option<(ChatId, u64)>>,
   answered: Ref<u64>,
+  on_page: Option<Memo<bool>>,
 }
 
 struct Before {
@@ -53,6 +55,7 @@ impl Here {
       folded_in_archive: Signal::new(Arc::default()),
       asked: Signal::new(None),
       answered: Ref::new(0),
+      on_page: ctx.use_context::<OnPage>().map(|OnPage(is_on_page)| is_on_page),
     };
     let (shows, desk, is_archive) = (here.clone(), desk.clone(), is_archive.clone());
     let before: Mutex<Option<Before>> = Mutex::default();
@@ -72,8 +75,13 @@ impl Here {
       });
       drop(before);
       let Some(row) = row else { return };
-      let is_shown = |last: &Before| last.asks == asks && last.row.as_ref() == Some(&row);
-      if last.as_ref().is_some_and(is_shown) {
+      // One that is archived while it is shown is left in a moment, and leads nobody into the archive.
+      let is_shown = |last: &Row| {
+        let comes_back = last.is_archived && !row.is_archived;
+        last.chat == row.chat && !comes_back
+      };
+      let shown = last.as_ref().filter(|last| last.asks == asks);
+      if shown.and_then(|last| last.row.as_deref()).is_some_and(is_shown) {
         return;
       }
       set(&is_archive, row.is_archived);
@@ -92,18 +100,20 @@ impl Here {
     here
   }
 
-  /// Another number each time that the row of `chat` is to be brought into view.
-  pub fn asks_for(&self, ctx: &mut Ctx, chat: ChatId) -> Memo<u64> {
+  pub fn last_ask_for(&self, ctx: &mut Ctx, chat: ChatId) -> Memo<u64> {
     let asked = self.asked.clone();
     ctx.memo(move || asked.with(|asked| asked.filter(|(of, _)| *of == chat).map_or(0, |(_, number)| number)))
   }
 
-  /// Only the first time: a row can come into the tree again long after it was asked for.
+  /// A row can come into the tree again long after it was asked for.
   pub fn is_news(&self, asked: u64) -> bool {
-    let is_news = asked > self.answered.get();
-    if is_news {
+    let is_on_page = || self.on_page.as_ref().is_none_or(Memo::get);
+    asked > self.answered.get() && is_on_page()
+  }
+
+  pub fn answers(&self, asked: u64) {
+    if asked > self.answered.get() {
       self.answered.set(asked);
     }
-    is_news
   }
 }
