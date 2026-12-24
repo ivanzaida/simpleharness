@@ -315,7 +315,7 @@ how they are used in `examples/` and `tests/`.
 | 10 | 2 | The frame of the window | frame | planned |
 | 11 | 2 | Projects and their chats | sidebar | planned |
 | 12 | 2 | Search, and the menu of a chat | search | planned |
-| 13 | 2 | What is said and done | transcript | planned |
+| 13 | 2 | What is said and done | transcript | merged |
 | 14 | 2 | Plans, answers, and how a turn ends | ends | planned |
 | 15 | 2 | Writing a message | message-box | planned |
 | 16 | 2 | Choosing who answers | agent-menu | planned |
