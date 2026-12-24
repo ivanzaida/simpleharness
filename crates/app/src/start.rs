@@ -200,5 +200,9 @@ mod driven {
     fn is_on_a_screen(&self, place: &WindowPlace) -> bool {
       System.is_on_a_screen(place)
     }
+
+    fn rounds(&self, window: &WindowHandle) -> bool {
+      System.rounds(window)
+    }
   }
 }
