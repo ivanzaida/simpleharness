@@ -18,6 +18,8 @@ use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 
 use super::person::{check, me, owns};
 use super::{PAUSE, aside};
+use crate::told;
+use crate::told::Told;
 
 const LINGER: Duration = Duration::from_secs(5);
 /// The windows of a runner that has crashed hold on to its name, and close their ends one after the other.
@@ -141,23 +143,21 @@ pub enum Reached {
   Nobody,
 }
 
-pub fn reach(address: &str) -> Result<Reached, String> {
+pub fn reach(address: &str) -> Result<Reached, Told> {
   let pipe = match ClientOptions::new().open(address) {
     Ok(pipe) => pipe,
     Err(error) if is(&error, ERROR_PIPE_BUSY) => return Ok(Reached::Busy),
     Err(error) if is(&error, ERROR_FILE_NOT_FOUND) => return Ok(Reached::Nobody),
-    Err(error) if is(&error, ERROR_ACCESS_DENIED) => return Err(FOREIGN.into()),
-    Err(error) => return Err(error.to_string()),
+    Err(error) if is(&error, ERROR_ACCESS_DENIED) => return Err(told!("runner.foreign")),
+    Err(error) => return Err(Told::said(error.to_string())),
   };
   match owns(pipe.as_handle()) {
-    Ok(owner) if owner == me().map_err(|error| error.to_string())? => Ok(Reached::Runner(pipe)),
-    Ok(_) => Err(FOREIGN.into()),
+    Ok(owner) if owner == me().map_err(|error| Told::said(error.to_string()))? => Ok(Reached::Runner(pipe)),
+    Ok(_) => Err(told!("runner.foreign")),
     // It ended in this moment.
     Err(_) => Ok(Reached::Busy),
   }
 }
-
-const FOREIGN: &str = "a program of somebody else has taken its place on this computer";
 
 fn is(error: &io::Error, code: WIN32_ERROR) -> bool {
   error.raw_os_error() == Some(code as i32)
@@ -238,8 +238,9 @@ mod tests {
   #[tokio::test]
   async fn runner_of_somebody_else_is_told_nothing() {
     // Windows owns this one, and lets everybody open it.
-    let why = reach(r"\\.\pipe\lsass").err();
-    assert_eq!(why.as_deref(), Some(FOREIGN));
+    let why = reach(r"\\.\pipe\lsass").err().map(|why| why.sentence);
+    let foreign = "a program of somebody else has taken its place on this computer";
+    assert_eq!(why.as_deref(), Some(foreign));
   }
 
   #[tokio::test]

@@ -2,6 +2,7 @@ use std::path::Path;
 
 use simpleharness_link::approval::Mode;
 use simpleharness_link::project::FolderKind;
+use simpleharness_link::told;
 use url::Url;
 
 use super::{Change, Project, ServerForm, Settings, SettingsError, Typed, refused};
@@ -77,9 +78,7 @@ impl Edit {
       Change::Trust { project, folder } => {
         let project = self.project(&project)?;
         if Path::new(&folder).starts_with(&project.folder) {
-          return refused(format!(
-            "`{folder}` is in the project already, so agents can use it anyway."
-          ));
+          return refused(told!("project.has_folder", folder));
         }
         if !project.trusted.contains(&folder) {
           project.trusted.push(folder.clone());
@@ -100,7 +99,7 @@ impl Edit {
   /// good until the new one is saved.
   pub fn lock(&mut self, of: &str, value: &str) -> Result<String, SettingsError> {
     if value.is_empty() {
-      return refused("A key or a locked value cannot be empty.");
+      return refused(told!("settings.empty_value"));
     }
     let name = format!("{of}/{}", unique().map_err(SettingsError::Keys)?);
     self.secrets.push((name.clone(), Secret::new(value)));
@@ -109,14 +108,14 @@ impl Edit {
 
   pub fn has_account(&self, id: Option<&str>) -> Result<(), SettingsError> {
     match id {
-      Some(id) if self.settings.account(id).is_none() => refused("This account is no longer there."),
+      Some(id) if self.settings.account(id).is_none() => refused(told!("account.gone")),
       _ => Ok(()),
     }
   }
 
   fn server(&self, name: &str) -> Result<usize, SettingsError> {
     let at = self.settings.servers.iter().position(|server| server.name == name);
-    at.map_or_else(|| refused(format!("There is no server `{name}` any more.")), Ok)
+    at.map_or_else(|| refused(told!("server.gone", name)), Ok)
   }
 
   fn project(&mut self, folder: &str) -> Result<&mut Project, SettingsError> {
@@ -125,24 +124,18 @@ impl Edit {
       .projects
       .iter_mut()
       .find(|project| project.folder == folder);
-    project.map_or_else(|| refused(format!("There is no project `{folder}` any more.")), Ok)
+    project.map_or_else(|| refused(told!("project.gone", folder)), Ok)
   }
 
   fn filled_in(&mut self, form: ServerForm, old: Option<&Server>) -> Result<Server, SettingsError> {
     let ServerForm { mut server, typed } = form;
     server.name = named(&server.name)?;
     if is_same_name(&server.name, ToolAccess::SERVER) {
-      return refused(format!(
-        "The agents know simpleharness's own tools as `{}`, so no server can be called that. Take another name.",
-        ToolAccess::SERVER
-      ));
+      return refused(told!("server.has_our_name", name = ToolAccess::SERVER));
     }
     let mut others = self.settings.servers.iter().filter(|other| Some(*other) != old);
     if others.any(|other| is_same_name(&other.name, &server.name)) {
-      return refused(format!(
-        "There is a server `{}` already. Take another name.",
-        server.name
-      ));
+      return refused(told!("server.is_there", name = &server.name));
     }
     check(&server)?;
 
@@ -152,13 +145,8 @@ impl Edit {
       match typed.get(name).map(Typed::reveal) {
         Some(value) => *name = self.lock("server", value)?,
         // Any other name could be the key of an account, which would then go to this server.
-        None if !had.contains(name) => return refused("A locked value is no longer there. Type it in again."),
-        None if !stays => {
-          return refused(
-            "The locked values were typed in for another address or command, and would now go to this one. Type them in \
-             again.",
-          );
-        }
+        None if !had.contains(name) => return refused(told!("server.value_gone")),
+        None if !stays => return refused(told!("server.values_of_another")),
         None => {}
       }
     }
@@ -192,13 +180,13 @@ fn is_same_receiver(old: &ServerPlace, new: &ServerPlace) -> bool {
 
 fn check(server: &Server) -> Result<(), SettingsError> {
   if server.timeout.is_zero() {
-    return refused("A call to a server needs some time. Give it a second at least.");
+    return refused(told!("server.no_time"));
   }
   let fields = match &server.place {
     ServerPlace::Web { url, headers, client } => {
       is_web(url)?;
       if client.as_ref().is_some_and(|client| client.id.trim().is_empty()) {
-        return refused("The client ID is missing.");
+        return refused(told!("server.no_client"));
       }
       headers
     }
@@ -206,13 +194,13 @@ fn check(server: &Server) -> Result<(), SettingsError> {
       command, environment, ..
     } => {
       if command.trim().is_empty() {
-        return refused("The command is missing.");
+        return refused(told!("server.no_command"));
       }
       environment
     }
   };
   if fields.iter().any(|field| field.name.trim().is_empty()) {
-    return refused("A header or variable has no name.");
+    return refused(told!("server.no_field_name"));
   }
   Ok(())
 }
@@ -237,19 +225,17 @@ fn locked_mut(server: &mut Server) -> Vec<&mut String> {
 /// A secret in an address would be in the database, and in every error that names the address.
 pub(crate) fn is_web(address: &Url) -> Result<(), SettingsError> {
   if !matches!(address.scheme(), "http" | "https") {
-    return refused("The address has to begin with `https://` or `http://`.");
+    return refused(told!("settings.no_web_address"));
   }
   if !address.username().is_empty() || address.password().is_some() {
-    return refused(
-      "The address has a name or a password in it. Take it out, and give it as a key or a locked header.",
-    );
+    return refused(told!("settings.password_in_address"));
   }
   Ok(())
 }
 
 pub(crate) fn named(name: &str) -> Result<String, SettingsError> {
   match name.trim() {
-    "" => refused("The name is missing."),
+    "" => refused(told!("settings.no_name")),
     name => Ok(name.into()),
   }
 }

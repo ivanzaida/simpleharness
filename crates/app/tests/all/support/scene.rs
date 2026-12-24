@@ -13,6 +13,7 @@ use simpleharness_link::question::Who;
 use simpleharness_link::server::{Field, Server, ServerPlace, ServerState, ServerStatus, ServerTool, Value};
 use simpleharness_link::settings::{Account, AgentKind, General, Project, Settings, deepseek};
 use simpleharness_link::task::{Task, TaskState};
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, FailureKind, HelperNews, Image, Step, ToolCall, Usage};
 use simpleharness_ui::screen::png;
 pub use simpleharness_ui::screen::{now, time, zone};
@@ -288,7 +289,7 @@ fn servers() -> Vec<ServerStatus> {
 pub fn ready(own: &[(&str, &str)]) -> ServerState {
   ServerState::Ready {
     tools: tools(own),
-    left_out: None,
+    left_out: Vec::new(),
   }
 }
 
@@ -401,7 +402,7 @@ fn standings() -> BTreeMap<String, Result<Standing, Refusal>> {
 fn key_refused() -> Refusal {
   Refusal {
     kind: FailureKind::KeyRefused,
-    sentence: "DeepSeek does not accept the key.".to_owned(),
+    told: Told::said("DeepSeek does not accept the key."),
   }
 }
 
