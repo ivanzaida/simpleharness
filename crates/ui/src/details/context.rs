@@ -10,7 +10,9 @@ use lurq::node::{CursorIcon, Element};
 
 use crate::controls::{focus, symbol};
 use crate::i18n::Words;
+use crate::keys::Keys;
 use crate::pane::in_one_line;
+use crate::presses::Presses;
 use crate::rows::{card, row};
 use crate::theme::{Radius, Shade, Space, Type, height};
 use crate::words;
@@ -81,12 +83,13 @@ impl Component for ContextCard {
         false => row.note(&*says),
       }
     });
-    card().child(heading(&words, &context, is_open)).with_children(agents)
+    let heading = heading(&words, &context, is_open, Keys::of(ctx).presses());
+    card().child(heading).with_children(agents)
   }
 }
 
 /// `rows::card_heading` has no chevron that points down, and keeps a press on the bar for itself.
-fn heading(words: &Words, context: &Context, is_open: bool) -> components::Button {
+fn heading(words: &Words, context: &Context, is_open: bool, presses: &Presses) -> components::Button {
   let full = Full::of(context.chosen_agent_holds, context.chosen_agent_fits);
   let (says, fills) = match full.is_nearly() {
     true => (Shade::Attention, Shade::Attention),
@@ -126,7 +129,7 @@ fn heading(words: &Words, context: &Context, is_open: bool) -> components::Butto
     .align_items(Alignment::Center)
     .padding_horizontal(Space::Sm)
     .rounded(Radius::Md)
-    .on_click(move |_| opens.set(!is_open))
+    .on_click(presses.once("context", move || opens.set(!is_open)))
     .child(
       Text::new(&words.t("details.context.title"))
         .variant(Type::Label)

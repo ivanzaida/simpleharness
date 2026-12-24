@@ -8,8 +8,11 @@ use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_ui::controls::{Rename, icon_button, quiet};
 use simpleharness_ui::dialog::choice;
+use simpleharness_ui::keys::Keys;
 use simpleharness_ui::menu::{Handle, item, menu};
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::rows::{Mark, ProjectRow, row};
+use simpleharness_ui::theme::Space;
 
 use crate::support::Screen;
 
@@ -44,7 +47,7 @@ fn rows(pressed: &Pressed) -> Screen {
     let new = icon_button("plus", "New chat").id("new").on_click(move |_| new());
     let project = ProjectRow {
       id: "project".into(),
-      name: "ferry-times".to_owned(),
+      folder: "ferry-times".to_owned(),
       folded: Some((3, Some(Mark::Works))),
       buttons: vec![new.mount(ctx)],
       on_click: Arc::new(project),
@@ -107,6 +110,61 @@ fn presses_by_a_held_key_happen_once() {
       assert_eq!(pressed.take(), [id], "by {key}");
     }
   }
+}
+
+fn swaps(pressed: &Pressed) -> Screen {
+  let (pressed, is_waiting) = (pressed.clone(), Signal::new(false));
+  Screen::of((600, 400), move |ctx| {
+    let presses = Keys::of(ctx).presses().clone();
+    let (adds, turns, waits) = (pressed.clone(), is_waiting.clone(), is_waiting.get());
+    let (control, says) = if waits {
+      ("cancel", "Cancel")
+    } else {
+      ("sign-in", "Sign in")
+    };
+    let does = move || {
+      adds.add(control);
+      turns.set(!waits);
+    };
+    let more = presses.once("more", pressed.adds("more"));
+    Column::new()
+      .spacing(Space::Xl)
+      .child(quiet(says).id("help").on_click(presses.once(control, does)).mount(ctx))
+      .child(quiet("Show more").id("more").on_click(more).mount(ctx))
+      .into()
+  })
+}
+
+#[test]
+fn presses_of_a_double_click_do_not_reach_what_the_first_one_has_brought() {
+  let pressed = Pressed::default();
+  let mut screen = swaps(&pressed);
+  screen.click("help");
+  screen.wait(DOUBLE / 2);
+  screen.click("help");
+  assert_eq!(pressed.take(), ["sign-in"]);
+  screen.wait(DOUBLE / 2);
+  screen.click("help");
+  assert_eq!(
+    pressed.take(),
+    ["cancel"],
+    "the press that was lost begins no new pause"
+  );
+
+  screen.click("more");
+  screen.click("more");
+  assert_eq!(pressed.take(), ["more", "more"], "it is still the same control");
+}
+
+#[test]
+fn presses_of_a_key_are_heard_right_after_the_pointer() {
+  let pressed = Pressed::default();
+  let mut screen = swaps(&pressed);
+  screen.click("help");
+  assert_eq!(screen.focus().as_deref(), Some("help"));
+  screen.key("Enter");
+  screen.key("Space");
+  assert_eq!(pressed.take(), ["sign-in", "cancel", "sign-in"]);
 }
 
 struct Tools {

@@ -44,7 +44,7 @@ fn says(screen: &Screen, id: &str) -> String {
 }
 
 #[track_caller]
-fn clicks(screen: &mut Screen, id: &str) {
+pub fn clicks(screen: &mut Screen, id: &str) {
   for down in [200.0, -200.0] {
     for _ in 0..40 {
       if screen.in_view(id) {
@@ -83,14 +83,14 @@ fn adds(screen: &mut Screen, id: &str, name: &str, value: &str, is_locked: bool)
   }
 }
 
-fn fills_in_sentry(screen: &mut Screen) {
+pub fn fills_in_sentry(screen: &mut Screen) {
   types(screen, "server-name", "Sentry");
   types(screen, "server-address", SITE);
   adds(screen, "header-1", "Authorization", TOKEN, true);
   adds(screen, "header-2", "X-Sentry-Org", "ferry-times", false);
 }
 
-fn fills_in_grafana(screen: &mut Screen) {
+pub fn fills_in_grafana(screen: &mut Screen) {
   types(screen, "server-name", "Grafana");
   clicks(screen, "server-runs-segment-2");
   types(screen, "server-command", "uvx mcp-grafana");
@@ -105,7 +105,7 @@ fn tries_sentry(stage: &Stage) -> Screen<'_> {
   screen
 }
 
-fn fails(stage: &Stage, server: &str, why: Told) {
+pub fn fails(stage: &Stage, server: &str, why: Told) {
   let failed = ServerState::Failed {
     why,
     output: String::new(),
@@ -115,7 +115,7 @@ fn fails(stage: &Stage, server: &str, why: Told) {
 }
 
 /// As the runner says it of Sentry with the two headers that are drawn: it names all of them.
-fn unauthorized() -> Told {
+pub fn unauthorized() -> Told {
   refused(&["Authorization", "X-Sentry-Org"])
 }
 
@@ -184,7 +184,7 @@ fn servers(stage: &Stage) -> Vec<String> {
   })
 }
 
-fn postgres_as_drawn() -> Stage {
+pub fn postgres_as_drawn() -> Stage {
   let stage = Stage::drawn();
   stage.change(|world| {
     let postgres = world
@@ -839,8 +839,22 @@ fn server_form_says_at_which_field_a_server_on_the_web_has_failed() {
     fails(&stage, "Sentry", why);
     screen.awaits(says);
     assert_eq!(are_wrong(&mut screen), ids, "{key}");
+    assert_eq!(screen.focus().as_deref(), Some(ids[0]), "{key}");
     assert_eq!(screen.texts().matches(says).count(), 1, "{key}");
   }
+}
+
+#[test]
+fn server_form_keeps_the_focus_when_a_saved_value_is_refused() {
+  let stage = with(sentry(vec![locked("Authorization", "server/one")], Some(client())));
+  let mut screen = opens(&stage, Some("Sentry"));
+  types(&mut screen, "server-name", "Errors");
+  clicks(&mut screen, "server-save");
+  assert_eq!(screen.focus().as_deref(), Some("server-save"));
+  fails(&stage, "Errors", refused(&["Authorization"]));
+  screen.awaits("refused this value");
+  assert!(screen.in_view("replace-header-1"));
+  assert!(screen.focus().is_some(), "it is nowhere");
 }
 
 #[test]
@@ -1662,35 +1676,29 @@ fn server_form_is_that_of_the_drawing() {
       ("server-more", 512.0, 649.0, 512.0, 28.0),
     ],
   );
+}
+
+pub fn has_all_options(screen: &mut Screen) {
+  types(screen, "server-name", "Tickets");
+  types(screen, "server-address", "https://tickets.example.com/mcp");
+  adds(screen, "header-1", "X-Team", "timetables", false);
+  adds(screen, "header-2", "X-Region", "eu-north", false);
+  adds(screen, "header-3", "X-Gateway-Key", TOKEN, true);
+  clicks(screen, "server-more");
+  types(screen, "server-client-id", "simpleharness");
+  types(screen, "value-client-secret", "a-secret-of-some");
+  types(screen, "server-scopes", "tickets:read tickets:write");
+  clicks(screen, "server-time");
+  screen.scroll("server-form", 2000.0);
+  screen.settle();
   screen.leave();
-  screen.picture("add-server");
-  clicks(&mut screen, "server-save");
-  screen.leave();
-  screen.picture("add-server-connecting");
-  fails(&stage, "Sentry", unauthorized());
-  screen.awaits("refused this value");
-  screen.leave();
-  screen.picture("add-server-refused");
 }
 
 #[test]
 fn server_form_is_that_of_the_drawing_with_all_options() {
   let stage = Stage::drawn();
   let mut screen = opens(&stage, None);
-  types(&mut screen, "server-name", "Tickets");
-  types(&mut screen, "server-address", "https://tickets.example.com/mcp");
-  adds(&mut screen, "header-1", "X-Team", "timetables", false);
-  adds(&mut screen, "header-2", "X-Region", "eu-north", false);
-  adds(&mut screen, "header-3", "X-Gateway-Key", TOKEN, true);
-  clicks(&mut screen, "server-more");
-  types(&mut screen, "server-client-id", "simpleharness");
-  types(&mut screen, "value-client-secret", "a-secret-of-some");
-  types(&mut screen, "server-scopes", "tickets:read tickets:write");
-  clicks(&mut screen, "server-time");
-  screen.scroll("server-form", 2000.0);
-  screen.settle();
-  screen.leave();
-  screen.picture("add-server-more-options");
+  has_all_options(&mut screen);
   measures(
     &mut screen,
     &[
@@ -1705,12 +1713,6 @@ fn server_form_is_that_of_the_drawing_with_all_options() {
 
 #[test]
 fn server_form_is_that_of_the_drawing_on_this_computer() {
-  let stage = Stage::drawn();
-  let mut screen = opens(&stage, None);
-  fills_in_grafana(&mut screen);
-  screen.leave();
-  screen.picture("add-server-on-this-computer");
-
   let stage = postgres_as_drawn();
   let mut screen = opens(&stage, Some("Postgres"));
   measures(
@@ -1724,8 +1726,6 @@ fn server_form_is_that_of_the_drawing_on_this_computer() {
       ("server-more", 512.0, 700.0, 512.0, 28.0),
     ],
   );
-  screen.leave();
-  screen.picture("edit-server");
 }
 
 #[track_caller]

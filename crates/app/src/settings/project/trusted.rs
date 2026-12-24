@@ -64,9 +64,10 @@ impl Component for Trusted {
     };
     let add = {
       let (desk, project, adding) = (self.desk.clone(), project.clone(), self.adding.clone());
+      let adds = move || projects::trust(&desk, &project, &adding);
       add
         .id("add-folder")
-        .on_click(move |_| projects::trust(&desk, &project, &adding))
+        .on_click(self.desk.keys.presses().once("add-folder", adds))
     };
     let folders = self.folders.get();
     let (folders, below) = match folders.is_empty() {
@@ -103,6 +104,7 @@ struct FolderProps {
 }
 
 struct Folder {
+  desk: Desk,
   is_left_out: Choice<bool>,
   focus: FocusHandle,
 }
@@ -112,9 +114,11 @@ impl Component for Folder {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
+    let FolderProps { project, folder } = ctx.props::<FolderProps>();
     Self {
-      is_left_out: Choice::new(&desk),
+      is_left_out: Choice::of(&desk, format!("trusts-{folder}-of-{project}")),
       focus: ctx.focus_handle(),
+      desk,
     }
   }
 
@@ -125,23 +129,25 @@ impl Component for Folder {
     let words = Words::of(ctx);
     let FolderProps { project, folder } = ctx.props::<FolderProps>().clone();
     let shown = row(&written_out(&folder)).symbol("folder").tall();
+    let id = format!("remove-folder-{folder}");
+    let leaves_out = {
+      let (is_left_out, focus) = (self.is_left_out.clone(), self.focus.clone());
+      move || {
+        let (project, folder) = (project.clone(), folder.clone());
+        let change = Change::Distrust {
+          project: project.clone(),
+          folder: folder.clone(),
+        };
+        is_left_out.choose(true, change, move |settings| {
+          let project = settings.project(&project);
+          project.is_none_or(|project| !project.trusted.contains(&folder))
+        });
+        focus.focus_onward();
+      }
+    };
     let cross = icon_button("x", &words.t("common.remove"))
-      .id(format!("remove-folder-{folder}"))
-      .on_click({
-        let (is_left_out, focus) = (self.is_left_out.clone(), self.focus.clone());
-        move |_| {
-          let (project, folder) = (project.clone(), folder.clone());
-          let change = Change::Distrust {
-            project: project.clone(),
-            folder: folder.clone(),
-          };
-          is_left_out.choose(true, change, move |settings| {
-            let project = settings.project(&project);
-            project.is_none_or(|project| !project.trusted.contains(&folder))
-          });
-          focus.focus_onward();
-        }
-      });
+      .id(&*id)
+      .on_click(self.desk.keys.presses().once(&id, leaves_out));
     let why = self.is_left_out.refused(&words).map(|why| {
       Row::new()
         .padding_horizontal(Space::Sm)
