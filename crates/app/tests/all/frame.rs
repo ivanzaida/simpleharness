@@ -12,6 +12,7 @@ use simpleharness::frame::{dimmed, size};
 use simpleharness::known::{Connection, WindowPlace};
 use simpleharness::place::{Dialog, NamedAt, Page, Pane, Place, Renaming, Side};
 use simpleharness_link::chat::Now;
+use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::{Project, Theme};
 use simpleharness_ui::controls::quiet;
 
@@ -162,6 +163,31 @@ fn frame_opens_the_menu_and_the_field_at_the_name() {
   renaming.set(None);
   screen.settle();
   assert!(screen.is_there("title-bar-name"));
+}
+
+#[test]
+fn frame_goes_on_saying_why_a_name_is_refused_when_the_focus_leaves() {
+  const FULL: &str = "The chat cannot be saved: database or disk is full.";
+  let stage = Stage::drawn();
+  stage.refuses(|ask| matches!(ask, Ask::Rename { .. }), FULL);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let renaming = screen.desk.places.renaming().clone();
+  for at in [NamedAt::TitleBar, NamedAt::Sidebar] {
+    renaming.set(Some(Renaming { chat: CSV, at }));
+    screen.settle();
+    screen.write("Rows");
+    screen.key("Enter");
+    screen.until("it is refused", |screen| screen.shows(FULL));
+    for elsewhere in ["message-text", "title-bar-details", "title-bar-details"] {
+      screen.click(elsewhere);
+      screen.settle();
+      assert!(screen.shows(FULL), "{at:?} after {elsewhere}");
+      assert_eq!(screen.value("chat-name"), "Rows");
+    }
+    renaming.set(None);
+    screen.settle();
+  }
 }
 
 #[test]
