@@ -95,6 +95,7 @@ impl ClaudeCode {
     let folder = self.turns.begin().map_err(unwritten)?;
 
     let is_going_on = turn.session.is_some();
+    let asked = turn.model.clone().unwrap_or_else(|| models::DEFAULT.into());
     let mut running = self.launch(turn, &access, &folder).await?.start()?;
     let mut transcript = Transcript {
       is_going_on,
@@ -117,7 +118,10 @@ impl ClaudeCode {
             None => Ok(Ran {
               model: transcript.wrote.as_deref().and_then(limited).map(Into::into),
             }),
-            Some(failure) => Err(self.explain(failure)),
+            Some(failure) => {
+              let began_with = transcript.model.as_deref().and_then(limited);
+              Err(self.explain(failure, began_with, asked))
+            }
           };
         }
       }
@@ -216,7 +220,7 @@ impl ClaudeCode {
     Ok(launch)
   }
 
-  fn explain(&self, failure: Failure) -> AgentError {
+  fn explain(&self, failure: Failure, began_with: Option<&str>, asked: String) -> AgentError {
     match (failure, &self.endpoint) {
       (Failure::NotLetIn, Some(endpoint)) => AgentError::KeyRefused {
         provider: endpoint.url.clone(),
@@ -226,7 +230,8 @@ impl ClaudeCode {
         agent: "Claude Code".into(),
         model: model.map(|name| UsedUpModel {
           name: name.into(),
-          ran_as: None,
+          // It can have gone on with another one than it was asked for.
+          ran_as: (began_with == Some(name)).then_some(asked),
         }),
         until,
       },

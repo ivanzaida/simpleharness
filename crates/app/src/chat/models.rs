@@ -19,11 +19,11 @@ use simpleharness_ui::signals::set;
 use simpleharness_ui::words::in_one_line;
 
 use crate::chat::models::choice::{
-  Limits, back, default_model, efforts, has_typed_efforts, is_meant, listed, names_not_listed, ticked, with_model,
+  back, default_model, efforts, has_typed_efforts, is_meant, listed, names_not_listed, ticked, with_model,
 };
 use crate::chat::models::instead::models_or;
 use crate::desk::Desk;
-use crate::known::{Known, OpenChat};
+use crate::known::Known;
 
 const FIRST: usize = 5;
 /// More of them take longer to draw than one takes to type the next letter.
@@ -81,7 +81,7 @@ impl Component for ModelMenu {
       })
     };
     Self {
-      models: Arc::new(Models::new(ctx, &desk, &handle, None, takes)),
+      models: Arc::new(Models::new(ctx, &desk, &handle, takes).with_search()),
       desk,
       given,
       picked,
@@ -126,8 +126,8 @@ pub type Takes = Arc<dyn Fn(With) + Send + Sync>;
 pub struct Models {
   desk: Desk,
   menu: Handle,
-  chat: Option<OpenChat>,
   takes: Takes,
+  has_search: bool,
   all_of: Signal<Option<AllOf>>,
   query: Signal<String>,
   name: Signal<String>,
@@ -151,17 +151,16 @@ struct Shown<'a> {
   models: &'a [Model],
   ticked: With,
   default: Option<String>,
-  limits: Limits<'a>,
   is_used_up: bool,
 }
 
 impl Models {
-  pub fn new(ctx: &mut Ctx, desk: &Desk, menu: &Handle, chat: Option<OpenChat>, takes: Takes) -> Self {
+  pub fn new(ctx: &mut Ctx, desk: &Desk, menu: &Handle, takes: Takes) -> Self {
     Self {
       desk: desk.clone(),
       menu: menu.clone(),
-      chat,
       takes,
+      has_search: false,
       all_of: Signal::new(None),
       query: Signal::new(String::new()),
       name: Signal::new(String::new()),
@@ -185,10 +184,14 @@ impl Models {
     &self.keys
   }
 
-  /// In a chat the first page of the menu finds them all.
+  pub fn with_search(mut self) -> Self {
+    self.has_search = true;
+    self
+  }
+
   fn can_be_searched(&self, account: &str) -> bool {
     let models = listed(&self.desk.known, account);
-    self.chat.is_none() && models.is_some_and(|models| models.len() > FIRST)
+    self.has_search && models.is_some_and(|models| models.len() > FIRST)
   }
 
   pub fn put(
@@ -204,14 +207,12 @@ impl Models {
       Ok(models) => models,
       Err(instead) => return menu.child(instead),
     };
-    let limits = Limits::new(known, self.chat.as_ref());
-    let limit = limits.of_account(&account.id);
+    let limit = known.limit(&account.id, None);
     let shown = Shown {
       account,
       models: &models,
       ticked: ticked(known, chosen, account),
       default: default_model(known, account),
-      limits,
       is_used_up: limit.is_some(),
     };
     let menu = match limit {
@@ -306,7 +307,7 @@ impl Models {
     if found.is_empty() {
       return menu.child(note(&words.t("agent_menu.no_model")));
     }
-    found.sort_by_key(|(id, _)| shown.limits.of_model(account, id).is_some());
+    found.sort_by_key(|(id, _)| self.desk.known.limit(account, Some(id)).is_some());
     let whole = AllOf {
       account: account.clone(),
       query,
@@ -336,7 +337,7 @@ impl Models {
       .id(format!("model-{id}"))
       .checked(shown.ticked.model.as_deref() == Some(id))
       .on_select(move || takes(with.clone()));
-    let limit = shown.limits.of_model(&shown.account.id, id);
+    let limit = self.desk.known.limit(&shown.account.id, Some(id));
     let line = if limit.is_some() { line.quiet() } else { line };
     match limit.filter(|_| !shown.is_used_up) {
       Some(limit) => line.detail(&back(words, &self.desk.clock, &limit)),

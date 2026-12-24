@@ -1,6 +1,6 @@
 use lurq::app::events::ClipboardContent;
 use serde::Serialize;
-use serde_json::Value as Json;
+use serde_json::{Value as Json, json};
 use simpleharness::known::SignInTo;
 use simpleharness::place::{Dialog, Page, Place};
 use simpleharness_link::messages::{Ask, Refusal};
@@ -365,6 +365,41 @@ fn accounts_that_are_being_tried_go_with_their_dialog() {
     held.go();
     screen.until("it has been given up", |_| names(&stage) == before);
     assert!(!is_open(&screen));
+  }
+}
+
+#[test]
+fn accounts_that_are_being_tried_go_with_the_window() {
+  for by_key in [false, true] {
+    let stage = Stage::drawn();
+    let before = names(&stage);
+    let held = by_key.then(|| stage.holds(is_of_a_new_one));
+    let screen = match by_key {
+      false => waits_for_the_browser(&stage, "Codex").0,
+      true => {
+        let mut screen = opens(&stage, add_to("DeepSeek"));
+        types(&mut screen, "account-name", "Freelance");
+        types(&mut screen, "account-key", KEY);
+        screen.click("account-add");
+        screen.awaits("Checking");
+        screen
+      }
+    };
+    let id = newest(&stage).id;
+    let desk = screen.desk.clone();
+    drop(screen);
+    stage.block_on(desk.known.leave());
+    drop(desk);
+    let left = stage.world(|world| world.remembered.clone()).unwrap();
+    assert!(names(&stage) == before || left["tried"] == json!([id]), "{left}");
+
+    let mut next = Screen::on(&stage);
+    next.until("it is removed", |_| names(&stage) == before);
+    // Nobody hears the answer any more in a program that has ended.
+    drop(held);
+    next.desk.places.go(Place::Settings(Page::Agents));
+    next.settle();
+    assert!(!next.shows("Freelance"));
   }
 }
 
