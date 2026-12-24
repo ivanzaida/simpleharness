@@ -289,8 +289,8 @@ how they are used in `examples/` and `tests/`.
   `.mount(ctx)`.
 - An `Element` is not `Sync`. A closure that has to be, such as the one that draws an entry of a `VirtualizedList`, declares a component: `Element::component::<C>(props)`.
 - A `Text` ignores its padding: it needs a `Row` or a `Column` around it. That is a fault of lurq.
-- What scrolls needs a height, `controls::scroll(..).height(Dimension::Pct(100.0))`: without one it is as high as what is in it, and nothing scrolls. If nothing in it is a stop of Tab, it needs `.label(..)`
-  too, or no key ever scrolls it.
+- What scrolls needs a height, `controls::scroll(..).height(Dimension::Pct(100.0))`: without one it is as high as what is in it, and nothing scrolls. If nothing in it is a stop of Tab, it needs
+  `.label(..)` too, or no key ever scrolls it.
 - A text is cut with `TextOverflow::{Elipsis, ElipsisStart, ElipsisMiddle}`, spelled so. `ui::rows::cut` does it, with the whole text while the pointer rests on it.
 - A signal tells its readers of every write, also of one that changes nothing. News of the runner come from another thread, so a picture can be drawn between two writes: what must never be seen apart
   is one signal.
@@ -2033,7 +2033,7 @@ how they are used in `examples/` and `tests/`.
   `new-chat-from-a-reply.png`, `components-chat.png` ("An earlier message being edited", "Where a chat goes on from another one").
 - **Done when.**
   - The pencil puts the words and pictures of that message into the message box, with the focus at their end. The box says that a message is being edited, what goes when it is sent and that files stay
-    as they are. The message and all after it stand dimmed in the chat.
+    as they are. The message stands as it is in the chat, and all after it stand dimmed.
   - Sending puts the new message in the place of the old one and begins the turn, with the agent, model and account that are chosen in the box at that moment. If the runner refuses it, everything is
     as before, the words are still in the box and the reason stands above it.
   - Esc in the box, the cross in it, and a second press on the pencil end it: nothing in the chat has changed, and what stood in the box before is there again. Whoever goes to another chat and comes
@@ -2062,7 +2062,9 @@ how they are used in `examples/` and `tests/`.
   - The arrow asks first, in the dialog of the drawing: the message and when it was, what goes out of the chat, a switch for the files, on, and each file with what happens to it. "Cancel" is the white
     button. Without files there is no switch.
   - A file is put back only if it still is as an agent has left it. One that somebody else has changed since, one that is too large, may hold keys or is no longer within reach is in the list with the
-    reason and stays as it is. What was new is deleted, what was deleted comes back, what was moved goes back to its place. The end of lines and the encoding are as they were.
+    reason and stays as it is. Those come first and do not count in "Put 2 files back as they were"; of many files the last ones are behind "Show more". `components-chat.png` shows it, "Going back
+    with many files". Where there is no room, the path is cut first, then the name, never the reason. What was new is deleted, what was deleted comes back, what was moved goes back to its place. The
+    end of lines and the encoding are as they were.
   - All files are looked at once more at the moment of the press. If one cannot be written, the others and the chat are not left half done: either all is as before, or the answer names what could not
     be put back, and the chat has gone back.
   - Then the message's words and pictures stand in the message box. If something else is written there, they come before it, with an empty line between: nothing is lost.
