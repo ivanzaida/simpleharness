@@ -8,6 +8,7 @@ use pulldown_cmark::{BrokenLink, CodeBlockKind, Event, LinkType, OffsetIter, Opt
 use simpleharness_link::visible::written_out;
 
 use super::leads::Address;
+use super::meant::meant;
 
 /// Each round reads what the one before has written. No agent writes so many tags into each other.
 const ROUNDS: usize = 8;
@@ -85,15 +86,21 @@ pub struct Code {
   pub text: String,
 }
 
-pub(crate) fn written(source: &str, defined: &AddressesByName, codes_before: usize, unnamed_picture: &str) -> Written {
-  let mut text = source.to_owned();
+pub(crate) fn written(
+  source: &str,
+  meant_text: &str,
+  defined: &AddressesByName,
+  codes_before: usize,
+  unnamed_picture: &str,
+) -> Written {
+  let mut text = meant_text.to_owned();
   for _ in 0..ROUNDS {
     let mut round = Round::of(&text, defined, unnamed_picture);
     round.read();
     let next = round.names() + &round.edits.made(&text);
     // Whatever was changed can have made something else of the text around it.
     if next != text {
-      text = next;
+      text = meant(&next, false).text.into_owned();
       continue;
     }
     let source = round.fences.made(&text);
@@ -266,9 +273,7 @@ impl<'a> Round<'a> {
   fn dollars(&mut self, text: Range<usize>) {
     for (at, _) in self.source[text.clone()].match_indices('$') {
       let at = text.start + at;
-      let before = &self.source[..at];
-      let is_escaped = (before.len() - before.trim_end_matches('\\').len()) % 2 == 1;
-      if !is_escaped {
+      if !is_escaped(self.source, at) {
         self.edits.put(at..at, "\\");
       }
     }
@@ -392,18 +397,30 @@ impl Words {
 }
 
 #[derive(Default)]
-struct Edits {
+pub(crate) struct Edits {
   made: Vec<(Range<usize>, String)>,
   done: usize,
 }
 
 impl Edits {
-  fn put(&mut self, range: Range<usize>, text: impl Into<String>) {
+  pub fn put(&mut self, range: Range<usize>, text: impl Into<String>) {
     self.done = self.done.max(range.end);
     self.made.push((range, text.into()));
   }
 
-  fn made(&mut self, source: &str) -> String {
+  pub fn is_empty(&self) -> bool {
+    self.made.is_empty()
+  }
+
+  pub fn len(&self) -> usize {
+    self.made.len()
+  }
+
+  pub fn truncate(&mut self, len: usize) {
+    self.made.truncate(len);
+  }
+
+  pub fn made(&mut self, source: &str) -> String {
     let mut text = String::with_capacity(source.len());
     let mut taken = 0;
     self.made.sort_by_key(|(range, _)| range.start);
@@ -422,6 +439,19 @@ impl Edits {
 
 pub(crate) fn line_of(text: &str, at: usize) -> usize {
   text[..at].rfind('\n').map_or(0, |at| at + 1)
+}
+
+pub(crate) fn is_escaped(text: &str, at: usize) -> bool {
+  let before = &text[..at];
+  (before.len() - before.trim_end_matches('\\').len()) % 2 == 1
+}
+
+pub(crate) fn is_block(tag: &Tag<'_>) -> bool {
+  let is_in_a_line = matches!(
+    tag,
+    Tag::Emphasis | Tag::Strong | Tag::Strikethrough | Tag::Link { .. } | Tag::Image { .. }
+  );
+  !is_in_a_line
 }
 
 fn is_address(link: LinkType) -> bool {

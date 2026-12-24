@@ -179,13 +179,15 @@ fn transcript_says_which_chat_this_one_goes_on_from() {
   let mut chat = ended(begun("Why?"));
   for title in ["Ferry \u{202e}times", ""] {
     let title = title.to_owned();
-    chat.add(What::GoesOnFrom { chat: 7, title });
+    chat.add(What::GoesOnFrom { chat: 99, title });
   }
   let stage = with(chat);
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
-  screen.awaits("Goes on from Ferry");
-  assert!(screen.shows("Goes on from New chat"), "{}", screen.texts());
+  screen.awaits("Goes on from");
+  let lines = screen.ids("goes-on-");
+  let named: Vec<String> = lines.iter().map(|id| screen.label(id)).collect();
+  assert_eq!(named, [r"Goes on from Ferry \u{202E}times", "Goes on from New chat"]);
   assert!(!screen.texts().contains('\u{202e}'));
 }
 
@@ -404,8 +406,10 @@ fn transcript_opens_a_step_with_the_keyboard() {
   let passed = step(&mut screen, "cargo test");
   screen.click("lines");
   assert_eq!(screen.focus().as_deref(), Some("lines"));
-  screen.key("Tab");
-  assert_eq!(screen.focus().as_deref(), Some("under-1-copy"));
+  for button in ["fork", "edit", "copy"] {
+    screen.key("Tab");
+    assert_eq!(screen.focus(), Some(format!("under-1-{button}")));
+  }
   screen.key("Tab");
   assert_eq!(screen.focus(), Some(passed.clone()));
   screen.settle();
@@ -1407,6 +1411,69 @@ fn transcript_holds_the_end_of_a_text_back_only_while_it_grows() {
   assert!(!screen.shows("**this"));
   stage.chat(CSV, |chat| chat.ends(Ended::Done));
   screen.awaits("**this");
+}
+
+#[test]
+fn transcript_reads_a_reply_as_the_model_has_meant_it() {
+  let tools = "Here’s the full tool list for this environment:
+
+**Files & workspace**
+1. `read_file` — read a file, or a part of it
+2. `list_files` — list a folder
+  - its files
+  - the folders in it
+
+**Shell & tasks**
+3. `run_command` — run a command
+4. `task_output` — read what a command printed
+---
+**Not yet:**two of them wait for you.
+Tool | Needs
+---|---
+`web_search` | a search account
+`ask_user` | an answer";
+  let mut chat = empty();
+  chat.said("Which tools do you have?");
+  chat.begins(&scene::deepseek_flash());
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  for word in tools.split_inclusive(' ') {
+    stage.chat(CSV, |chat| chat.text(word));
+    screen.settle();
+  }
+  stage.chat(CSV, |chat| chat.ends(Ended::Done));
+  let answer = reply(&mut screen, "an answer");
+  screen.settle();
+  screen.picture("transcript-as-the-models-write");
+  screen.click("under-2-copy");
+  assert_eq!(screen.copied().as_deref(), Some(tools));
+
+  let shown = screen.bounds(&answer);
+  screen.drag(
+    (shown.x + 1.0, shown.y + 1.0),
+    (shown.x + shown.width - 1.0, shown.y + shown.height - 1.0),
+  );
+  screen.key("Ctrl+C");
+  assert_eq!(
+    screen.copied().as_deref(),
+    Some(
+      "Here’s the full tool list for this environment:
+Files & workspace
+1. read_file — read a file, or a part of it
+2. list_files — list a folder
+- its files
+- the folders in it
+Shell & tasks
+3. run_command — run a command
+4. task_output — read what a command printed
+
+Not yet:two of them wait for you.
+Tool Needs
+web_search a search account
+ask_user an answer"
+    )
+  );
 }
 
 #[test]

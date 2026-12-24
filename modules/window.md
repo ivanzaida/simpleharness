@@ -372,16 +372,16 @@ how they are used in `examples/` and `tests/`.
 | 65 | 5 | What the second try has found: the sidebar, the menus and the message box | tried-rest | planned |
 | 66 | 6 | Time and copy under messages | under-messages | merged |
 | 67 | 6 | The runner goes back in a chat, and begins one from another | goes-back | merged |
-| 68 | 7 | Edit a message, and a new chat from here | edit-and-fork | planned |
+| 68 | 7 | Edit a message, and a new chat from here | edit-and-fork | merged |
 | 69 | 7 | Going back to before a message, with the files | back-with-files | planned |
-| 70 | 6 | What the second try has found: writing, choosing and answering | tried-writing | planned |
+| 70 | 6 | What the second try has found: writing, choosing and answering | tried-writing | merged |
 | 71 | 6 | What the second try has found: steps, panes and times | tried-steps | merged |
-| 72 | 6 | Replies as the models write them | as-models-write | planned |
+| 72 | 6 | Replies as the models write them | as-models-write | merged |
 | 73 | 6 | The line around the window goes round its corners | round-corners | merged |
 | 74 | 6 | The row under a message shows only under the pointer, and fades | row-on-hover | merged |
 | 75 | 6 | Every control shows the hand, and the message box the text cursor only where one writes | right-cursor | merged |
-| 77 | 7 | The runner knows how much of an account is used | usage-asked | planned |
-| 78 | 7 | The card, the rows and the menu lines of usage | usage-parts | planned |
+| 77 | 7 | The runner knows how much of an account is used | usage-asked | merged |
+| 78 | 7 | The card, the rows and the menu lines of usage | usage-parts | merged |
 | 79 | 8 | Usage in the window | usage-shown | planned |
 | 80 | 7 | More room between a message and its row | row-gap | merged |
 

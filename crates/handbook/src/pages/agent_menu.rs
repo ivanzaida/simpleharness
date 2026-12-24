@@ -43,12 +43,23 @@ fn draw(ctx: &mut Ctx) -> Element {
         models(handle).items(["Opus 5.6", "Opus 5.5", "Fable 5.2"].map(item))
       }),
     ),
-    component("agent_menu::accounts").state(
-      "Under the message box",
-      opens(ctx, "accounts", "Personal", |handle| {
-        some_accounts(accounts(handle, Opens::Below))
-      }),
-    ),
+    component("agent_menu::accounts")
+      .state(
+        "Under the message box",
+        opens(ctx, "accounts", "Personal", |handle| {
+          some_accounts(accounts(handle, Opens::Below))
+        }),
+      )
+      .state(
+        "Of an API that is paid for",
+        opens(ctx, "accounts-paid", "Main", |handle| {
+          accounts(handle, Opens::Below)
+            .item(item("Main").detail("$8.42 left").checked(true))
+            .item(item("Team").trouble("Key refused"))
+            .separator()
+            .item(item("Manage accounts").opens())
+        }),
+      ),
     component("agent_menu::accounts_on_top").state(
       "Of the agent whose models are shown",
       opens(ctx, "accounts-on-top", "Personal", |handle| {
@@ -133,7 +144,7 @@ fn of<'a>(account: &'a str, effort: Option<&'a str>, back: Option<&'a str>) -> M
 fn some_accounts(menu: Menu) -> Menu {
   menu
     .item(item("Personal").quiet().detail("back at 16:00").checked(true))
-    .item(item("Work"))
+    .item(item("Work").detail("71% used"))
     .item(item(NORTHWIND).trouble("Signed out"))
     .separator()
     .item(item("Manage accounts").opens())

@@ -8,6 +8,7 @@ use simpleharness_link::agent::{Limit, Model};
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::turn::{Ended, HelperNews};
+use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::screen::Cost;
 
 use crate::support::conversation::{Conversation, who};
@@ -374,6 +375,8 @@ fn all_ends(stage: &Stage, screen: &mut Screen) {
   });
   stage.chat(PARSER, |chat| chat.ends(Ended::Done));
   screen.settle();
+  // Until then Send is dimmed.
+  screen.wait(DOUBLE);
 }
 
 #[test]

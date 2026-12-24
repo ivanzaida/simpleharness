@@ -13,6 +13,7 @@ use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::under_message::{self, Act, HIGH, UnderMessage};
 
+use super::acts::Acts;
 use crate::story::{Key, Line, Says};
 
 pub const ROW_BELOW: f32 = Space::Sm.px() + HIGH;
@@ -45,6 +46,7 @@ impl Under {
 }
 
 pub struct UnderRow {
+  acts: Acts,
   is_pointed: Memo<bool>,
   is_drawn: Signal<bool>,
   drawn: Timeout,
@@ -54,13 +56,14 @@ impl Component for UnderRow {
   type Props = Under;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let (of, is_drawn) = (ctx.props::<Under>().head.key, Signal::new(false));
+    let (head, is_drawn) = (ctx.props::<Under>().head.clone(), Signal::new(false));
     let drawn = {
       let is_drawn = is_drawn.clone();
       ctx.create_timeout(Duration::ZERO, move || set(&is_drawn, true))
     };
     Self {
-      is_pointed: Pointed::of(ctx).is_on(ctx, of),
+      acts: Acts::new(ctx, &head),
+      is_pointed: Pointed::of(ctx).is_on(ctx, head.key),
       is_drawn,
       drawn,
     }
@@ -75,30 +78,42 @@ impl Component for UnderRow {
       _ => None,
     });
     let begins = text.as_deref().map(begins).unwrap_or_default();
-    let (under, label_read_out) = match &of.head.says {
+    let has_words = text.is_some();
+    let copies = |label_read_out: Arc<str>| {
+      text.map(|text| Act::Copies {
+        label_read_out,
+        text: text.into(),
+      })
+    };
+    let (under, acts, is_edited) = match &of.head.says {
       Says::Agent { by, .. } => {
-        let label = [("agent", &*written_out(&by.agent)), ("begins", &begins)];
-        (
-          under_message::Under::Reply,
-          words.t_args("transcript.copy_reply", label),
-        )
+        let agent = written_out(&by.agent);
+        let label = || [("agent", &*agent), ("begins", &begins)];
+        let forks = has_words.then(|| words.t_args("transcript.new_chat_after_reply", label()));
+        let copies = copies(words.t_args("transcript.copy_reply", label()));
+        let row = copies.into_iter().chain([self.acts.fork(&words, forks)]);
+        (under_message::Under::Reply, row.collect(), false)
       }
       _ => {
-        let label = words.t_args("transcript.copy_message", [("begins", begins)]);
-        (under_message::Under::YourMessage, label)
+        let label = || [("begins", &begins)];
+        let forks = has_words.then(|| words.t_args("transcript.new_chat_before_message", label()));
+        let edits = has_words.then(|| words.t_args("transcript.edit_message", label()));
+        let copies = copies(words.t_args("transcript.copy_message", label()));
+        let row = [self.acts.fork(&words, forks), self.acts.edit(&words, edits)];
+        (
+          under_message::Under::YourMessage,
+          row.into_iter().chain(copies).collect(),
+          self.acts.is_edited(),
+        )
       }
     };
-    let copies = text.map(|text| Act::Copies {
-      label_read_out,
-      text: text.into(),
-    });
     UnderMessage {
       id: of.id().into(),
       under,
       at: of.at,
-      acts: copies.into_iter().collect(),
+      acts,
       // lurq shows at once what an element has in the frame it comes in, and one can come under the pointer.
-      is_shown: self.is_pointed.get() && self.is_drawn.get(),
+      is_shown: (self.is_pointed.get() || is_edited) && self.is_drawn.get(),
     }
   }
 

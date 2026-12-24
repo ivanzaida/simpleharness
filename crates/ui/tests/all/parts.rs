@@ -10,13 +10,13 @@ use lurq::components::{Column, Row, Text};
 use lurq::core::Signal;
 use lurq::images::{decoded_images, wait_for_decoded_images};
 use lurq::layout::Alignment;
-use lurq::layout::quad::QuadContent;
+use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_link::question::{self, ChoiceOption, Picked};
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::Image;
-use simpleharness_ui::chat::{begins, byline, changes_line, to_the_end, your_message};
+use simpleharness_ui::chat::{begins, byline, changes_line, goes_on_from, to_the_end, your_message};
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::dialogs::{Dialogs, Own};
 use simpleharness_ui::explained::Explained;
@@ -32,7 +32,7 @@ use simpleharness_ui::step::{Opens, State, Word, step, unanswered};
 use simpleharness_ui::theme::{self, Shade, Space};
 
 use crate::controls::{Paper, rgb};
-use crate::drawn::{THEMES, symbols};
+use crate::drawn::{THEMES, inside, symbols};
 use crate::support::Screen;
 
 const DONE: State = State::Done { after: None };
@@ -859,6 +859,45 @@ fn parts_the_buttons_of_the_chat_can_be_pressed() {
 }
 
 #[test]
+fn parts_say_from_which_chat_one_goes_on() {
+  const LONG: &str = "Last CSV row missing in the timetable of the winter ferries";
+  let pressed = Pressed::default();
+  let opens: Arc<dyn Fn() + Send + Sync> = {
+    let does = pressed.adds("opens");
+    Arc::new(move || does())
+  };
+  let mut screen = Screen::of((400, 200), move |ctx| {
+    let mut from = |id: &str, chat: &str, on_open| goes_on_from(ctx, id, chat, on_open);
+    Column::new()
+      .width(300.0)
+      .spacing(Space::Md)
+      .child(from("there", "Ferry times", Some(opens.clone())))
+      .child(from("gone", "Ferry\u{202e}times", None))
+      .child(from("long", LONG, Some(opens.clone())))
+      .into()
+  });
+  let (line, link) = (screen.bounds("there"), screen.bounds("there-chat"));
+  assert_eq!((line.height, link.height), (20.0, 16.0));
+  let split = symbols(&mut screen, "there")[0];
+  assert_eq!((split.left, split.size), (0.0, 14.0));
+  assert_eq!(split.color, Shade::Soft.value(Theme::Dark));
+  assert_eq!(screen.label("there"), "Goes on from Ferry times");
+  assert_eq!(screen.said("there-chat", "a11y_role").as_deref(), Some("link"));
+  screen.click("there-chat");
+  screen.leave();
+  screen.key("Tab");
+  screen.key("Enter");
+  assert_eq!(pressed.take().len(), 2);
+
+  assert!(!screen.is_there("gone-chat"));
+  assert_eq!(screen.label("gone"), r"Goes on from Ferry\u{202E}times");
+  assert!(screen.sticks_out_of("long").is_empty());
+  screen.hover("long-chat");
+  screen.wait(REST);
+  assert!(screen.shows(LONG), "{}", screen.texts());
+}
+
+#[test]
 fn parts_of_strangers_hide_nothing() {
   const NAME: &str = "1 of 1 · invoice\u{202e}gpj.exe";
   const SHOWN: &str = r"1 of 1 · invoice\u{202E}gpj.exe";
@@ -999,6 +1038,50 @@ fn parts_the_symbol_of_an_agent_without_a_logo_is_quiet() {
   let agent = symbols.iter().find(|symbol| symbol.size == 14.0).unwrap();
   assert_eq!((agent.left, agent.top), (17.0, 15.0));
   assert_eq!(agent.color, Shade::Soft.value(Theme::Dark));
+}
+
+#[test]
+fn parts_the_chosen_circle_has_a_dot_half_as_wide() {
+  let mut asked = ask((688, 900), |question| question.chosen = vec![1]);
+  let screen = &mut asked.screen;
+  for theme in THEMES {
+    screen.theme.set(theme);
+    screen.settle();
+    let mut dots = Vec::new();
+    for at in 0..3 {
+      let id = format!("question-choice-{at}");
+      let circle = symbols(screen, &id)[0];
+      let shade = if at == 1 { Shade::Text } else { Shade::Soft };
+      assert_eq!((circle.size, circle.color), (16.0, shade.value(theme)), "{at}");
+      for quad in inside(screen, &id) {
+        if let QuadContent::Rect { color, .. } = quad.content
+          && color == Shade::Text.value(theme)
+        {
+          let corner = quad.border_radius.map(|corner| corner.top_left).unwrap_or_default();
+          assert!(corner >= quad.width / 2.0 && quad.width == quad.height, "it is round");
+          dots.push((
+            at,
+            circle.left + circle.size / 2.0,
+            quad.x + quad.width / 2.0,
+            quad.width,
+          ));
+        }
+      }
+    }
+    let [(1, middle_of_circle, middle, width)] = dots[..] else {
+      panic!("{dots:?}");
+    };
+    let circle = 16.0 * 22.0 / 24.0;
+    assert!(
+      (middle - middle_of_circle).abs() < 0.1 && (width - circle / 2.0).abs() < 0.1,
+      "{dots:?}"
+    );
+  }
+  asked.shown.update(|question| question.takes_several = true);
+  asked.screen.settle();
+  let shade = Shade::Text.value(THEMES[1]);
+  let is_dot = |quad: &Quad| matches!(quad.content, QuadContent::Rect { color, .. } if color == shade);
+  assert!(!inside(&mut asked.screen, "question-choice-1").iter().any(is_dot));
 }
 
 #[test]

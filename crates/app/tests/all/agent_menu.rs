@@ -24,6 +24,7 @@ use simpleharness_ui::controls::menu_button;
 use simpleharness_ui::menu::Handle;
 use simpleharness_ui::message_box::{MessageBox, State};
 use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::screen;
 use simpleharness_ui::theme::Space;
 
 use crate::support::scene::{
@@ -54,6 +55,7 @@ fn page(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
       id: "message".into(),
       text: text.clone(),
       hint: "Ask for a follow-up".to_owned(),
+      is_editing: false,
       pictures: Arc::default(),
       sees_no_pictures: false,
       state: State::Ready,
@@ -351,6 +353,53 @@ fn agent_menu_takes_no_model_with_a_double_click_on_show_more() {
       "a model lies under the pointer"
     );
     goes_on(&mut screen, before.clone());
+  }
+}
+
+#[test]
+fn agent_menu_takes_no_model_with_a_press_made_while_the_list_was_drawn() {
+  let stage = Stage::drawn();
+  stage.change(hundreds);
+  let mut screen = page(&stage, (792, 400));
+  screen.open(CSV);
+  let before = with(CLAUDE, OPUS, Some("high"));
+  for (since_the_first, query, is_drawn) in [
+    (DOUBLE / 2, "maker", true),
+    (DOUBLE * 3 / 2, "model", true),
+    (DOUBLE * 3 / 2, "maker", false),
+  ] {
+    goes_on(&mut screen, before.clone());
+    press(&mut screen, "agent");
+    write(&mut screen, query);
+    screen.wait(DOUBLE);
+    screen.hover("more-found");
+    let (x, y) = screen.bounds("more-found").center();
+    let press = |screen: &mut screen::Screen| screen.click_at(x, y, MouseButton::Left, 1);
+    let press_again = |screen: &mut screen::Screen| screen.pressed_before(DOUBLE * 2 - since_the_first, press);
+    if is_drawn {
+      screen.frames_take(DOUBLE * 2);
+      press(&mut screen);
+      screen.frames_take(Duration::ZERO);
+      press_again(&mut screen);
+    } else {
+      screen.before_the_next_frame(|screen| {
+        press(screen);
+        screen.wait(DOUBLE * 2);
+        press_again(screen);
+      });
+    }
+    screen.settle();
+    assert_eq!(
+      goes_with(&screen).as_ref(),
+      Some(&before),
+      "{since_the_first:?}, {is_drawn}"
+    );
+    assert!(screen.is_there("agent-menu"));
+    assert_eq!(ids(&mut screen, "found-").len(), 300);
+    press(&mut screen);
+    screen.settle();
+    assert!(!screen.is_there("agent-menu"), "it is on the screen now");
+    assert_ne!(goes_with(&screen).as_ref(), Some(&before));
   }
 }
 
@@ -1225,6 +1274,43 @@ fn agent_menu_opens_at_an_account_that_cannot_work() {
     assert!(!screen.is_there("agent-menu"), "{word}");
     press(&mut screen, "agent");
     assert!(screen.is_there("search-models"), "it was for that once");
+  }
+}
+
+#[test]
+fn agent_menu_rings_the_way_back_only_after_a_key() {
+  let stage = Stage::drawn();
+  stage.change(|world| {
+    world.models.insert(
+      TEAM.to_owned(),
+      Err(refusal(FailureKind::SignedOut, "It does not work.")),
+    );
+  });
+  for has_keys in [false, true] {
+    let mut screen = begun(&stage);
+    goes_on(&mut screen, with(DEEPSEEK, "deepseek-flash", None));
+    if has_keys {
+      while screen.focus().as_deref() != Some("under-box-account") {
+        screen.key("Tab");
+      }
+      for key in ["Enter", "Down", "Enter"] {
+        screen.key(key);
+        screen.settle();
+      }
+    } else {
+      press(&mut screen, "under-box-account");
+      press(&mut screen, &format!("account-{TEAM}"));
+    }
+    screen.until("the way back is there", |screen| screen.is_there("back-to-agents"));
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("back-to-agents"), "{has_keys}");
+    assert_eq!(screen.has_ring(), has_keys);
+    screen.picture(&format!("agent-menu-signed-out-{has_keys}"));
+    screen.key("Tab");
+    assert!(screen.has_ring() && screen.focus().as_deref() != Some("back-to-agents"));
+    screen.key("Esc");
+    screen.settle();
+    assert!(!screen.is_there("agent-menu"));
   }
 }
 

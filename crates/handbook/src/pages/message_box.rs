@@ -79,6 +79,7 @@ fn boxes() -> Shown {
     pictures: 0,
     is_last_refused: false,
     is_last_awaited: false,
+    is_editing: false,
     agent: 0,
     state: State::Ready,
     has_row: true,
@@ -91,6 +92,7 @@ fn boxes() -> Shown {
     ..first
   };
   let lost = "The page still ends at 17:20, but the printed timetable has a ferry at 19:05. Where does it get lost?";
+  let earlier = "Run all tests, not only the new ones, and review the change.";
   let which = "These are all pages of the winter timetable. Which ones miss the last ferry?";
   component("message_box::MessageBox")
     .within(COLUMN, "With the row under it, to try as in a chat", tried(first))
@@ -118,6 +120,22 @@ fn boxes() -> Shown {
         agent: 1,
         state: State::AgentWorks,
         ..of("message-works", "", 0)
+      }),
+    )
+    .within(
+      COLUMN,
+      "An earlier message being edited",
+      tried(Begins {
+        is_editing: true,
+        ..of("message-edited", earlier, 0)
+      }),
+    )
+    .within(
+      COLUMN,
+      "One with pictures being edited",
+      tried(Begins {
+        is_editing: true,
+        ..of("message-edited-pictures", lost, 2)
       }),
     )
     .within(COLUMN, "With many pictures", tried(of("message-many", which, 14)))
@@ -172,6 +190,14 @@ fn boxes() -> Shown {
         ..of("message-narrow", "", 6)
       }),
     )
+    .within(
+      NARROWEST,
+      "Being edited with the least room",
+      tried(Begins {
+        is_editing: true,
+        ..of("message-edited-narrow", earlier, 0)
+      }),
+    )
 }
 
 static LONG: LazyLock<String> = LazyLock::new(|| {
@@ -220,6 +246,7 @@ struct Begins {
   pictures: usize,
   is_last_refused: bool,
   is_last_awaited: bool,
+  is_editing: bool,
   agent: usize,
   state: State,
   has_row: bool,
@@ -243,6 +270,7 @@ enum Said {
 struct Chat {
   id: &'static str,
   text: Signal<String>,
+  is_editing: Signal<bool>,
   held: Signal<Vec<Held>>,
   said: Signal<Vec<Said>>,
   left_out: Signal<Option<String>>,
@@ -268,6 +296,7 @@ impl Component for Tried {
     let chat = Chat {
       id: begins.id,
       text: Signal::new(begins.text.to_owned()),
+      is_editing: Signal::new(begins.is_editing),
       held: Signal::new(Vec::new()),
       said: Signal::new(Vec::new()),
       left_out: Signal::new(None),
@@ -328,6 +357,7 @@ impl Component for Tried {
         _ if said.is_empty() => "Describe a task".to_owned(),
         _ => "Ask for a follow-up".to_owned(),
       },
+      is_editing: self.chat.is_editing.get(),
       pictures: labelled(&self.chat.held.get()),
       sees_no_pictures: self.chat.chosen.get() == BLIND,
       state,
@@ -461,6 +491,7 @@ impl Chat {
         Err(why) => set(&self.left_out, Some(format!("The picture was left out: {why}"))),
       },
       Press::Files(files) => self.attach_files(&files),
+      Press::StopsEditing => self.is_emptied(),
     }
   }
 
@@ -479,11 +510,16 @@ impl Chat {
       pictures: pictures.collect(),
     };
     self.said.update(|said| said.push(yours));
-    self.held.set(Vec::new());
-    self.text.set(String::new());
+    self.is_emptied();
     set(&self.at_work, self.chosen.get_untracked());
     set(&self.state, State::AgentWorks);
     works.restart();
+  }
+
+  fn is_emptied(&self) {
+    self.held.set(Vec::new());
+    self.text.set(String::new());
+    set(&self.is_editing, false);
   }
 
   fn ends(&self, how: impl Fn(usize) -> Said) {

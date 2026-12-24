@@ -9,15 +9,16 @@ use lurq::layout::Alignment;
 use lurq::node::Element;
 use simpleharness_link::chat::Begun;
 use simpleharness_link::visible::written_out;
-use simpleharness_ui::chat::{FIRST_LINES, MOST_LINES, byline, summed_up};
+use simpleharness_ui::chat::{FIRST_LINES, MOST_LINES, SOON_REMOVED, byline, summed_up};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::picture::Whose;
 use simpleharness_ui::reply::{Pressed, Reply};
-use simpleharness_ui::rows::cut;
 use simpleharness_ui::step::sums_up;
-use simpleharness_ui::theme::{Shade, Space, Type};
+use simpleharness_ui::theme::Space;
 use simpleharness_ui::under_message::LEFT_OF_WORDS;
 
+use super::acts::Standing;
+use super::goes_on::{GoesOn, GoesOnProps};
 use super::lines::Item;
 use super::reading::Reading;
 use super::under::{Part, Pointed, ROW_BELOW, Under, UnderRow};
@@ -90,8 +91,8 @@ pub fn about(says: &Says) -> f32 {
     | Says::Unanswered(_)
     | Says::SumsUp
     | Says::SummedUp { .. }
-    | Says::End(_)
-    | Says::GoesOnFrom { .. } => ROW,
+    | Says::End(_) => ROW,
+    Says::GoesOnFrom { .. } => ROW + Space::Sm.px(),
   }
 }
 
@@ -120,6 +121,7 @@ pub struct LineRow {
   element: Arc<ElementRef>,
   pointed: Pointed,
   part: Option<Part>,
+  goes_with_the_edited: Option<Memo<bool>>,
 }
 
 impl Component for LineRow {
@@ -141,6 +143,12 @@ impl Component for LineRow {
       Item::Line { at, .. } => at,
       Item::Under(_) | Item::Bottom(_) => 0,
     });
+    let standing = Standing::of(ctx);
+    let stands_at = match &item {
+      Item::Under(under) => Some(under.head.key),
+      Item::Line { .. } | Item::Bottom(_) => key,
+    };
+    let goes_with_the_edited = stands_at.map(|key| standing.goes_with_the_edited(ctx, key));
     let line = ctx.memo(move || {
       key?;
       let lines = of.lines();
@@ -161,11 +169,14 @@ impl Component for LineRow {
       element,
       pointed: Pointed::of(ctx),
       part: item.part(),
+      goes_with_the_edited,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let props = ctx.props::<RowProps>().clone();
+    let is_dimmed = self.goes_with_the_edited.as_ref().is_some_and(Memo::get);
+    let dims = |row: Column| if is_dimmed { row.opacity(SOON_REMOVED) } else { row };
     let above = match &props.item {
       Item::Line { above, .. } => *above,
       Item::Under(under) => {
@@ -174,12 +185,13 @@ impl Component for LineRow {
           .max_width(WIDEST + LEFT_OF_WORDS)
           .padding_top(Space::Sm)
           .child(ctx.mount_keyed::<UnderRow>("under", under.clone()));
-        return Column::new()
+        let row = Column::new()
           .width(ALL)
           .align_items(Alignment::Center)
           .padding_left(BESIDE - LEFT_OF_WORDS)
           .padding_right(BESIDE)
           .child(self.watched(row));
+        return dims(row);
       }
       Item::Bottom(height) => return Column::new().width(ALL).height(*height),
     };
@@ -204,7 +216,7 @@ impl Component for LineRow {
       }
       None => self.watched(column.child(said)),
     };
-    around(props.of.helper, column).ref_element((*self.element).clone())
+    dims(around(props.of.helper, column)).ref_element((*self.element).clone())
   }
 
   fn after_layout(&self) {
@@ -289,14 +301,9 @@ impl LineRow {
         let end = end.clone();
         ctx.mount_keyed::<EndLine>("end", EndLineProps { chat, key, end })
       }
-      Says::GoesOnFrom { title, .. } => {
-        let words = Words::of(ctx);
-        let name = match title.as_str() {
-          "" => words.t("words.new_chat"),
-          title => written_out(title).into(),
-        };
-        let says = words.t_args("transcript.goes_on_from", [("chat", &name)]);
-        cut(&says, Type::Body).color(Shade::Soft).into()
+      Says::GoesOnFrom { chat: from, title } => {
+        let (from, title_then) = (*from, title.clone());
+        ctx.mount_keyed::<GoesOn>("goes-on", GoesOnProps { key, from, title_then })
       }
     }
   }

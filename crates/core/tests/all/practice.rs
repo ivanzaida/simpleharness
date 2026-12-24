@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::Duration;
 
+use jiff::Timestamp;
 use serde_json::Value;
+use simpleharness_link::agent::{AccountUsage, Amount, Credits, Unsaid};
 use simpleharness_link::approval::{Decision, Mode, Need, Offer, Part};
 use simpleharness_link::chat::{ChatId, Message, Now, Question, Reply as Answer, What};
 use simpleharness_link::local::Local;
@@ -409,6 +411,86 @@ async fn practice_begins_with_the_accounts_and_servers_of_the_drawings() {
     "{why} {output}"
   );
   assert_eq!(state(&screen, "Figma"), Some(ServerState::NeedsSignIn));
+}
+
+#[tokio::test]
+async fn practice_says_how_much_is_used_as_in_the_drawings() {
+  let practice = Practice::new().await;
+  fs::write(practice.own("codex"), "").unwrap();
+  let mut screen = practice.window().await;
+  let add = |agent: AgentKind, name: &str, key: Option<&str>| {
+    let account = NewAccount {
+      name: name.into(),
+      agent,
+      key: key.map(Typed::new),
+      model: None,
+      effort: None,
+    };
+    screen.change(Change::AddAccount(account))
+  };
+  add(deepseek(), "Team", Some("a wrong key")).await;
+  let ollama = AgentKind::Api {
+    name: "Ollama in the studio".into(),
+    address: Url::parse("http://192.168.1.20:11434/v1").unwrap(),
+    images: false,
+  };
+  add(ollama, "Main", None).await;
+  screen
+    .until(|screen| screen.settings.as_ref().unwrap().accounts.len() == 8)
+    .await;
+  let settings = screen.settings.clone().unwrap();
+  for account in &settings.accounts {
+    let account = account.id.clone();
+    screen.done(Ask::Usage { account, again: false }).await;
+  }
+  let is_over = |usage: &AccountUsage| !usage.is_asked;
+  screen
+    .until(|screen| {
+      let usage = screen.usage.as_ref().unwrap();
+      usage.len() == 8 && usage.iter().all(is_over)
+    })
+    .await;
+
+  let usage = screen.usage.unwrap();
+  let of = |agent, name| {
+    let id = account(&settings, agent, name);
+    usage.iter().find(|usage| usage.account == id).unwrap()
+  };
+  let now = Timestamp::now().as_millisecond() as u64;
+  let limits = |agent, name| {
+    let quota = &of(agent, name).said.as_ref().unwrap().quota;
+    let limits = quota.limits.iter().map(|limit| {
+      assert!(limit.resets.unwrap() > now, "{limit:?}");
+      (limit.length_in_minutes.unwrap(), limit.model.as_deref(), limit.percent)
+    });
+    limits.collect::<Vec<_>>()
+  };
+  let week = 7 * 24 * 60;
+  assert_eq!(limits("Claude Code", "Personal"), [(300, None, 100), (week, None, 62)]);
+  assert_eq!(
+    limits("Claude Code", "Work"),
+    [(300, None, 46), (week, None, 71), (week, Some("Fable"), 12)]
+  );
+  assert_eq!(limits("Codex", "Work"), [(week, None, 61)]);
+  let quota = |agent, name| &of(agent, name).said.as_ref().unwrap().quota;
+  let extra = quota("Claude Code", "Work").extra.as_ref().unwrap();
+  assert_eq!((extra.spent, extra.of), (Amount(3_200_000), Some(Amount(20_000_000))));
+  assert_eq!(quota("Codex", "Work").credits, Some(Credits::Left(Amount(587_000_000))));
+  let deepseek = &quota("DeepSeek", "Main").money[0];
+  assert_eq!(deepseek.left, Amount(8_420_000));
+  assert_eq!(deepseek.paid_in.unwrap().0 + deepseek.given.unwrap().0, deepseek.left.0);
+  assert_eq!(quota("OpenRouter", "Main").money[0].left, Amount(14_200_000));
+
+  for (agent, name, kind) in [
+    ("Claude Code", "Northwind client", FailureKind::SignedOut),
+    ("DeepSeek", "Team", FailureKind::KeyRefused),
+  ] {
+    let Some(Unsaid::Failed(failure)) = &of(agent, name).unsaid else {
+      panic!("{name}")
+    };
+    assert_eq!(failure.kind, kind);
+  }
+  assert_eq!(of("Ollama in the studio", "Main").unsaid, Some(Unsaid::Never));
 }
 
 #[tokio::test]

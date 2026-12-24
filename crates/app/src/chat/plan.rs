@@ -78,10 +78,11 @@ fn steps(words: &Words, keys: &Keys, chat: &OpenChat, key: Key, plan: &Plan) -> 
   let shown = (from..to).map(|at| plan::step(words, &plan.steps[at]).key(format!("step-{at}")));
 
   let folds = |name: &str, hidden: Row, is_unfolded: bool, turns: fn(&mut Unfolded)| {
-    let (keys, unfolded, control) = (keys.clone(), unfolded.clone(), format!("plan-{key}-{name}"));
+    let (unfolded, id) = (unfolded.clone(), format!("plan-{key}-{name}"));
+    let control = keys.presses().control(&id);
     let row = if is_unfolded { Row::Less } else { hidden };
-    plan::fold(words, &control.clone(), row, move || {
-      if keys.presses().hears(&control) {
+    plan::fold(words, &id, row, move || {
+      if control.hears() {
         unfolded.update(turns);
       }
     })
