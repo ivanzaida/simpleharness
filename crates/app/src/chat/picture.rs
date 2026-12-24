@@ -9,7 +9,6 @@ use lurq::components::Row;
 use lurq::core::Signal;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
-use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::Picture;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::picture::{self as drawn, Got, Large, Whose, over};
@@ -41,7 +40,6 @@ pub fn small(chat: &OpenChat, id: &str, pictures: &Arc<[Picture]>, whose: Whose)
     Element::component_keyed::<Small>(format!("{at} {}", picture.name), props)
   });
   Row::new()
-    .width(Dimension::Pct(100.0))
     .wrap()
     .spacing(Space::Sm)
     .justify(match whose {
