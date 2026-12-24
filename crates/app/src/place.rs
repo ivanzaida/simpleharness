@@ -570,7 +570,6 @@ pub enum Dialog {
     folder: Folder,
     /// Without one the folder becomes a project itself.
     trusted_by: Option<String>,
-    /// Whether what is written in the new chat goes along into it.
     takes_draft: bool,
   },
   RemoveProject {

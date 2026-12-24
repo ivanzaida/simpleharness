@@ -141,7 +141,6 @@ fn new_chat_goes_along_only_where_a_person_moves_it() {
   stands_in(&screen, NOTES_SITE, TEXT, Mode::Write, "from another chat");
 }
 
-/// Whoever opens a page of a new chat in another project means the page, and not what is written.
 #[test]
 fn new_chat_is_not_moved_by_a_page() {
   let stage = Stage::drawn();

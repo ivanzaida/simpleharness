@@ -18,7 +18,6 @@ pub struct Row {
   pub is_archived: bool,
 }
 
-/// Where the chat that is shown stands in the sidebar.
 #[derive(Clone)]
 pub struct Here {
   pub row: Memo<Option<Arc<Row>>>,
