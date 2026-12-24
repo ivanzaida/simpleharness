@@ -31,7 +31,6 @@ enum Plays {
 
 const EACH: [&str; 3] = ["Claude Code", "Codex", "DeepSeek"];
 
-/// An agent at its first call.
 struct Set {
   runner: Runner,
   chat: Arc<Chat>,
@@ -149,8 +148,7 @@ impl Set {
     }
   }
 
-  /// It has the message, but has not said so.
-  async fn gets_it(&mut self) {
+  async fn gets_it_without_a_word(&mut self) {
     self.waits().await;
     self.has_its_answer().await;
     if let Plays::Codex(codex) = &mut self.plays {
@@ -219,7 +217,7 @@ fn entries_with_it(shown: &Shown) -> usize {
 async fn conversation_message_stands_where_each_agent_got_it() {
   for name in EACH {
     let mut set = Set::of(name, false).await;
-    set.gets_it().await;
+    set.gets_it_without_a_word().await;
     set.shown.until_waiting(&[(WORDS, Goes::AfterStep)]).await;
     set.takes_it().await;
     set.is_done().await;
@@ -237,10 +235,27 @@ async fn conversation_message_stands_where_each_agent_got_it() {
 }
 
 #[tokio::test]
+async fn conversation_has_a_message_that_an_agent_took_before_it_was_stopped() {
+  for name in ["Claude Code", "Codex"] {
+    let mut set = Set::of(name, false).await;
+    set.gets_it_without_a_word().await;
+    set.takes_it().await;
+    if let Plays::ClaudeCode { claude, .. } = &mut set.plays {
+      claude.falls_silent().await;
+    }
+    in_time(set.chat.stop()).await;
+    set.shown.until_ended(1).await;
+    set.is_in_the_chat().await;
+    let ended = &set.shown.entries.last().unwrap().what;
+    assert_eq!(ended, &What::Ended(Ended::Stopped), "{name}");
+  }
+}
+
+#[tokio::test]
 async fn conversation_loses_no_message_when_an_agent_ends_as_it_gets_it() {
   for name in EACH {
     let mut set = Set::of(name, true).await;
-    set.gets_it().await;
+    set.gets_it_without_a_word().await;
     set.dies();
     set.shown.until_ended(1).await;
     set.shown.until_waiting(&[(WORDS, NOT_SENT)]).await;
@@ -284,7 +299,7 @@ async fn conversation_has_a_message_once_when_the_runner_is_killed() {
       let mut set = Set::of(name, false).await;
       match moment {
         "before" => set.waits().await,
-        _ => set.gets_it().await,
+        _ => set.gets_it_without_a_word().await,
       }
       if moment == "after" {
         set.takes_it().await;

@@ -40,8 +40,7 @@ pub enum SessionError {
 
 pub struct Session {
   pub messages: Vec<Message>,
-  /// The numbers of those among them that a person has written while the agent works, until it is said that it has them.
-  pub untaken: Vec<u64>,
+  pub untaken_mail: Vec<u64>,
   pub coming: Reply,
   /// The messages from here on are not saved: the API has not taken them yet.
   unsaved: usize,
@@ -118,7 +117,7 @@ impl Session {
     messages.extend(said);
     Self {
       messages,
-      untaken: Vec::new(),
+      untaken_mail: Vec::new(),
       coming: Reply::default(),
       unsaved,
       is_rewritten: false,
@@ -132,7 +131,7 @@ impl Session {
   pub fn aside() -> Self {
     Self {
       messages: Vec::new(),
-      untaken: Vec::new(),
+      untaken_mail: Vec::new(),
       coming: Reply::default(),
       unsaved: 0,
       is_rewritten: false,
@@ -282,7 +281,7 @@ impl Session {
 impl Drop for Session {
   fn drop(&mut self) {
     // With a message of which nobody was told it would be given a second time.
-    if !self.coming.text.is_empty() && self.untaken.is_empty() {
+    if !self.coming.text.is_empty() && self.untaken_mail.is_empty() {
       // The first step hands it to the thread that writes, and that does it whether anybody waits or not.
       let _ = self.save().now_or_never();
     }

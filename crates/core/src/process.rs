@@ -453,14 +453,23 @@ impl Running {
     self.more = None;
   }
 
-  /// Without its own end. Once this is over, nothing of it works any more.
-  pub async fn cut_off(mut self) {
+  /// Without its own end. Once this is over, nothing of it works any more. Gives what it had written and nobody has read.
+  pub async fn cut_off(&mut self) -> Vec<String> {
     self.end();
-    let _ = timeout(LINGER, self.child.wait()).await;
+    let deadline = Instant::now() + LINGER;
+    let _ = timeout_at(deadline, self.child.wait()).await;
+    let mut unread = Vec::new();
+    let read = async {
+      while let Ok(Some(line)) = self.next_line().await {
+        unread.push(line);
+      }
+    };
+    let _ = timeout_at(deadline, read).await;
+    unread
   }
 
   /// Lines not read are lost.
-  pub async fn finish(mut self) -> Exit {
+  pub async fn finish(&mut self) -> Exit {
     let deadline = Instant::now() + self.linger;
     // It could not end while it waits for somebody to read.
     let _ = timeout_at(deadline, async { while let Ok(Some(_)) = self.next_line().await {} }).await;
@@ -473,7 +482,8 @@ impl Running {
     }
   }
 
-  fn end(&mut self) {
+  /// Does not wait until it has ended.
+  pub fn end(&mut self) {
     end(&mut self.child, &self.name);
   }
 }

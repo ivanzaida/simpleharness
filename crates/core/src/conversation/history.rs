@@ -48,7 +48,6 @@ pub(super) struct History {
   own: bool,
   silent: bool,
   keeps_what_was_cut_off: bool,
-  /// What its own conversation may lack.
   cut_off: CutOff,
   before: Vec<Item>,
   /// `None` if the agent has it already.
