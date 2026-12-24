@@ -17,8 +17,7 @@ use simpleharness_ui::theme::Space;
 use super::{five_helpers, four_tasks, high, server};
 use crate::show::note;
 
-/// Less than all cards need, so that one can scroll.
-const HIGH: f32 = 560.0;
+const TOO_LOW_FOR_ALL: f32 = 560.0;
 
 const HELPED: Duration = Duration::from_millis(1500);
 
@@ -46,8 +45,8 @@ impl Component for ToTry {
     let now = Clock::of(ctx).now();
     let instructions: Signal<Arc<[String]>> = ctx.signal(Arc::new([]));
     let begins = [
-      server("Figma", ServerState::NeedsSignIn(None)),
-      server("Postgres", ServerState::Failed(None)),
+      server("Figma", ServerState::NeedsSignIn { why: None }),
+      server("Postgres", ServerState::Failed { why: None }),
       server("GitHub", ServerState::Works),
       server("Sentry", ServerState::Works),
     ];
@@ -78,7 +77,7 @@ impl Component for ToTry {
         match &press {
           Press::AddInstructions => instructions.set(Arc::new(["AGENTS.md".to_owned()])),
           Press::SignIn(name) => becomes(name, ServerState::WaitsForBrowser),
-          Press::Cancel(name) => becomes(name, ServerState::NeedsSignIn(None)),
+          Press::Cancel(name) => becomes(name, ServerState::NeedsSignIn { why: None }),
           Press::Reconnect(name) => {
             becomes(name, ServerState::Connects);
             connects.restart();
@@ -123,8 +122,8 @@ impl Component for ToTry {
       }
       .into(),
       Context {
-        holds: 93_000,
-        fits: 272_000,
+        chosen_agent_holds: 93_000,
+        chosen_agent_fits: 272_000,
         agents: Arc::new([held("Claude Code", 220_000, 1_000_000), held("Codex", 93_000, 272_000)]),
         is_open: context,
       }
@@ -150,7 +149,7 @@ impl Component for ToTry {
     ];
     Column::new()
       .spacing(Space::Md)
-      .child(high(HIGH, column(cards)))
+      .child(high(TOO_LOW_FOR_ALL, column(cards)))
       .child(Element::component::<Said>(SaidProps(self.said.clone())))
   }
 }

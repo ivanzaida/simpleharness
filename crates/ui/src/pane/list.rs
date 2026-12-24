@@ -11,7 +11,7 @@ use lurq::node::Element;
 use lurq::node::padding::Padding;
 use lurq::ui::Length;
 
-pub(crate) use self::listed::{Listed, TIP};
+pub(crate) use self::listed::Listed;
 use super::ALL;
 use super::item::{Item, Room};
 use crate::controls::scroll;
@@ -34,7 +34,6 @@ type OnPress<K> = Arc<dyn Fn(Picked<K>) + Send + Sync>;
 /// It is as high as its rows, and scrolls where it has less room.
 #[derive(Clone)]
 pub struct List<T: Item> {
-  /// The ids of the rows begin with it, `helper-12` and `stop-helper-12`.
   pub id: Arc<str>,
   pub label: Arc<str>,
   pub items: Arc<[T]>,
@@ -58,36 +57,57 @@ impl<T: Item> From<List<T>> for Element {
 }
 
 #[derive(Clone, PartialEq)]
-enum Left<K> {
+enum Left {
   Open,
-  /// It stays so only while this one is chosen, for the next one can be hidden.
-  Folded(Option<K>),
+  /// Only until another one is chosen, for that can be hidden. If this one is chosen after it, that is a new choice.
+  Folded {
+    choice: u64,
+  },
+}
+
+struct Choice<K> {
+  number: u64,
+  of: Option<K>,
+  was_scrolled_to: bool,
 }
 
 struct ListView<T: Item> {
-  left: Signal<Option<Left<T::Key>>>,
+  left: Signal<Option<Left>>,
   is_open: Ref<bool>,
   scroll: ScrollState,
-  scrolled_to: Ref<Option<T::Key>>,
+  choice: Ref<Choice<T::Key>>,
   /// What the app has given last. The rows have one that stays the same, or each would render with the list.
   tells: Ref<OnPress<T::Key>>,
   on_press: OnPress<T::Key>,
 }
 
 impl<T: Item> ListView<T> {
-  fn is_open(&self, chosen: Option<&T::Key>, at: Option<usize>) -> bool {
+  fn number_of(&self, chosen: Option<&T::Key>) -> u64 {
+    self.choice.update(|choice| {
+      if choice.of.as_ref() != chosen {
+        *choice = Choice {
+          number: choice.number + 1,
+          of: chosen.cloned(),
+          was_scrolled_to: false,
+        };
+      }
+    });
+    self.choice.with(|choice| choice.number)
+  }
+
+  fn is_open(&self, number: u64, at: Option<usize>) -> bool {
     self.left.with(|left| match left {
       Some(Left::Open) => true,
-      Some(Left::Folded(with)) if with.as_ref() == chosen => false,
+      Some(Left::Folded { choice }) if *choice == number => false,
       _ => at.is_some_and(|at| at >= FIRST),
     })
   }
 
-  fn come_to(&self, chosen: Option<&T::Key>, at: Option<usize>) {
-    let Some(at) = at.filter(|_| self.scrolled_to.with(|before| before.as_ref() != chosen)) else {
+  fn come_to(&self, at: Option<usize>) {
+    let Some(at) = at.filter(|_| !self.choice.with(|choice| choice.was_scrolled_to)) else {
       return;
     };
-    self.scrolled_to.set(chosen.cloned());
+    self.choice.update(|choice| choice.was_scrolled_to = true);
     let top = at as f32 * STEP;
     let (from, room) = (self.scroll.scroll_y(), self.scroll.viewport_height());
     if top < from || top + height::FIELD > from + room {
@@ -119,7 +139,11 @@ impl<T: Item> Component for ListView<T> {
       left,
       is_open,
       scroll: ScrollState::new(),
-      scrolled_to: ctx.create_ref(None),
+      choice: ctx.create_ref(Choice {
+        number: 0,
+        of: None,
+        was_scrolled_to: false,
+      }),
       tells,
       on_press,
     }
@@ -134,9 +158,10 @@ impl<T: Item> Component for ListView<T> {
       true => 0,
       false => list.items.len().saturating_sub(FIRST),
     };
-    let is_open = hidden > 0 && self.is_open(chosen, at);
+    let choice = self.number_of(chosen);
+    let is_open = hidden > 0 && self.is_open(choice, at);
     self.is_open.set(is_open);
-    self.come_to(chosen, at);
+    self.come_to(at);
     let shown = match hidden == 0 || is_open {
       true => &list.items[..],
       false => &list.items[..FIRST],
@@ -149,10 +174,10 @@ impl<T: Item> Component for ListView<T> {
       on_press: self.on_press.clone(),
     });
     let more = (hidden > 0).then(|| {
-      let (left, chosen) = (self.left.clone(), list.chosen.clone());
+      let left = self.left.clone();
       let more = show_more(&format!("more-{}", list.id), (!is_open).then_some(hidden), move || {
         let next = match is_open {
-          true => Left::Folded(chosen.clone()),
+          true => Left::Folded { choice },
           false => Left::Open,
         };
         left.set(Some(next));

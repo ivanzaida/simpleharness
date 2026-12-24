@@ -79,6 +79,16 @@ fn environments() -> Shown {
     )
     .within(
       CARD,
+      "Names from right to left",
+      Environment {
+        folder: r"E:\code\לוחות-זמנים".into(),
+        branch: Some("זמני-הגעה".into()),
+        instructions: files(&["הנחיות.md", r"E:\code\AGENTS.md"]),
+        ..plain.clone()
+      },
+    )
+    .within(
+      CARD,
       "No branch, and instructions not known yet",
       Environment {
         branch: None,
@@ -155,8 +165,8 @@ fn contexts() -> Shown {
     let agents: Arc<[Held]> = agents.into();
     folds(is_open, move |is_open| {
       Context {
-        holds,
-        fits,
+        chosen_agent_holds: holds,
+        chosen_agent_fits: fits,
         agents: agents.clone(),
         is_open,
       }
@@ -363,7 +373,10 @@ fn servers() -> Shown {
   let seven = || {
     let works = ["GitHub", "Postgres", "Sentry", "Linear", "Notion", "Slack"];
     let works = works.map(|name| server(name, Works));
-    [server("Figma", NeedsSignIn(None))].into_iter().chain(works).collect()
+    [server("Figma", NeedsSignIn { why: None })]
+      .into_iter()
+      .chain(works)
+      .collect()
   };
   component("details::Servers")
     .within(
@@ -371,8 +384,8 @@ fn servers() -> Shown {
       "Two need you",
       card(
         vec![
-          server("Figma", NeedsSignIn(None)),
-          server("Postgres", Failed(None)),
+          server("Figma", NeedsSignIn { why: None }),
+          server("Postgres", Failed { why: None }),
           server("GitHub", Works),
         ],
         false,
@@ -393,14 +406,18 @@ fn servers() -> Shown {
         vec![
           server(
             "Figma",
-            NeedsSignIn(Some("The sign-in was not finished within five minutes.".into())),
+            NeedsSignIn {
+              why: Some("The sign-in was not finished within five minutes.".into()),
+            },
           ),
           server(
             "Postgres",
-            Failed(Some(
-              "`npx` could not be started: the network is not reachable, and the package is not on this computer."
-                .into(),
-            )),
+            Failed {
+              why: Some(
+                "`npx` could not be started: the network is not reachable, and the package is not on this computer."
+                  .into(),
+              ),
+            },
           ),
         ],
         false,

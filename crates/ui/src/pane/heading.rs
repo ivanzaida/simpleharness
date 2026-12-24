@@ -29,7 +29,6 @@ pub enum Press {
 
 #[derive(Clone)]
 pub struct Heading {
-  /// The ids of the buttons end with it, `pin-changes`: two panes can be there at once.
   pub id: Arc<str>,
   pub title: String,
   pub note: Option<String>,

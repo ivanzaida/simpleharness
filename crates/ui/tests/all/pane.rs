@@ -45,7 +45,7 @@ fn file(path: &str) -> File {
     from: None,
     how: How::Changed,
     lines: Some(Lines { added: 3, removed: 2 }),
-    by: Some("Claude Code".into()),
+    applied_by: Some("Claude Code".into()),
   }
 }
 
@@ -234,6 +234,19 @@ fn pane_list_says_what_was_pressed() {
 }
 
 #[test]
+fn pane_list_begins_at_the_left_behind_an_agent_from_right_to_left() {
+  let ada = Helper {
+    agent: "המודל של עדה".into(),
+    ..helper(1, State::Done { after: None })
+  };
+  let screen = in_a_pane(600, move || list([ada.clone()], None));
+  assert_eq!(
+    says(&screen, "row-1"),
+    "tests 1 · \u{200e}המודל של עדה, for Claude Code"
+  );
+}
+
+#[test]
 fn pane_list_is_busy_while_one_is_stopped() {
   let (taken, on_press) = keeps::<Picked<u32>>();
   let is_stopping = Signal::new(false);
@@ -341,6 +354,31 @@ fn pane_list_is_open_where_the_chosen_one_would_be_hidden() {
   chooses(&mut screen, "src/file39.rs");
   assert_eq!(rows(&screen), 40);
   assert!(screen.in_view("row-src/file39.rs"));
+
+  screen.click("more-row");
+  assert_eq!(rows(&screen), 6);
+  chooses(&mut screen, "src/file2.rs");
+  assert_eq!(rows(&screen), 6);
+  chooses(&mut screen, "src/file39.rs");
+  assert_eq!(rows(&screen), 40, "it is chosen anew");
+  assert!(screen.in_view("row-src/file39.rs"));
+}
+
+#[test]
+fn pane_list_comes_to_what_is_chosen_again() {
+  let chosen = Signal::new(Some(Arc::<str>::from("src/file31.rs")));
+  let mut screen = {
+    let (chosen, items) = (chosen.clone(), files(40));
+    in_a_pane(600, move || list(items.clone(), chosen.get()))
+  };
+  screen.scroll("row-src/file31.rs", -10_000.0);
+  screen.settle();
+  assert!(!screen.in_view("row-src/file31.rs"));
+  chosen.set(None);
+  screen.settle();
+  chosen.set(Some("src/file31.rs".into()));
+  screen.settle();
+  assert!(screen.in_view("row-src/file31.rs"));
 }
 
 #[test]
@@ -388,7 +426,7 @@ fn pane_list_says_what_was_done_to_a_file() {
     from: from.map(Arc::from),
     how,
     lines: None,
-    by: by.map(Arc::from),
+    applied_by: by.map(Arc::from),
   };
   let codex = Some("Codex");
   let rows = [
@@ -423,6 +461,15 @@ fn pane_list_says_what_was_done_to_a_file() {
       ),
       "north_harbours.rs · src/…/scandinavia, by Codex",
     ),
+    (
+      by(
+        codex,
+        How::Changed,
+        Some("src/import/formats/before-2026/i.rs"),
+        "src/i.rs",
+      ),
+      "i.rs · src, was in …ats/before-2026, by Codex",
+    ),
   ];
   let items: Vec<_> = rows.iter().map(|(file, _)| file.clone()).collect();
   let mut screen = in_a_pane(1000, move || List {
@@ -432,13 +479,61 @@ fn pane_list_says_what_was_done_to_a_file() {
   for (file, expected) in &rows {
     assert_eq!(says(&screen, &format!("row-{}", file.path)), *expected);
   }
-  let deep = &rows[7].0.path;
-  assert!(!screen.shows(deep));
+  let (deep, was_deep) = (
+    "src/import/operators/scandinavia/north_harbours.rs",
+    "src/i.rs\nwas in src/import/formats/before-2026",
+  );
+  stays_under_the_pointer(&mut screen, &format!("row-{deep}"), deep);
+  stays_under_the_pointer(&mut screen, "row-src/i.rs", was_deep);
+  screen.hover("row-src/i.rs");
+  screen.wait(REST);
+  screen.picture("pane-whole-path");
   while screen.focus() != Some(format!("row-{deep}")) {
     screen.key("Tab");
   }
   screen.wait(REST);
   assert!(screen.shows(deep));
+}
+
+/// The texts of a row have tips of their own, which come later than what is around them.
+#[track_caller]
+fn stays_under_the_pointer(screen: &mut Screen, row: &str, whole: &str) {
+  assert!(!screen.shows(whole), "{row}");
+  let bounds = screen.bounds(row);
+  for right in [12.0, 40.0, bounds.width / 2.0, bounds.width - 12.0] {
+    screen.hover_at(bounds.x + right, bounds.center().1);
+    screen.wait(REST);
+    screen.wait(REST);
+    assert!(screen.shows(whole), "{right} from the left of {row}");
+  }
+  screen.leave();
+  screen.wait(REST);
+  // It fades out, and nothing but what the pointer comes to asks for a frame here.
+  screen.hover("close-changes");
+  assert!(!screen.shows(whole), "{row}");
+}
+
+#[test]
+fn pane_list_shows_all_of_a_long_command() {
+  let begins = format!("cargo test --workspace{}", " --test csv_rows".repeat(240));
+  assert!(begins.len() > 3800);
+  let task = |id, ends: &str| Task {
+    id,
+    command: format!("{begins}{ends}").into(),
+    agent: "Codex".into(),
+    state: State::Running { since: now() - 60_000 },
+    has_left_programs: false,
+    is_stopping: false,
+  };
+  let tasks = [task(1, " \\\n  --test arrivals"), task(2, " \\\n  --test departures")];
+  let mut screen = in_a_pane(800, move || list(tasks.clone(), None));
+  for (row, ends) in [("row-1", "\\\n  --test arrivals"), ("row-2", "\\\n  --test departures")] {
+    assert_eq!(
+      says(&screen, row),
+      "cargo test --workspace --test cs… · Codex 1 min Stop"
+    );
+    stays_under_the_pointer(&mut screen, row, ends);
+  }
 }
 
 #[test]

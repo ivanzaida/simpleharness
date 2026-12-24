@@ -1,6 +1,7 @@
 mod heading;
 mod item;
 mod list;
+mod whole;
 
 use lurq::components::{Column, Row, Text};
 use lurq::layout::Alignment;
@@ -11,9 +12,10 @@ use lurq::node::dimension::Dimension;
 
 pub use self::heading::{Heading, Pin, Press};
 pub use self::item::{File, Helper, Item, Task};
-pub(crate) use self::item::{Room, in_one_line};
+pub(crate) use self::item::{Room, from_the_left, in_one_line};
+pub(crate) use self::list::Listed;
 pub use self::list::{List, Picked};
-pub(crate) use self::list::{Listed, TIP};
+pub(crate) use self::whole::whole;
 use crate::theme::{Radius, Shade, Space, Type};
 
 const ALL: Dimension = Dimension::Pct(100.0);
