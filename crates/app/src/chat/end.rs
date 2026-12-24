@@ -95,12 +95,32 @@ impl Component for EndLine {
 
 impl EndLine {
   fn why(&self, words: &Words, end: &End, failure: &Failure) -> Arc<str> {
+    if let Some(says) = self.of_which_account(words, end, failure) {
+      return says;
+    }
     let says = match failure.kind {
       FailureKind::SignedOut => Some(words.t_args("ends.signed_out", [("agent", &end.by.agent)])),
       FailureKind::AtLimit { until: Some(until) } => self.at_limit(words, end, until),
       _ => None,
     };
     says.unwrap_or_else(|| words.told(&failure.told))
+  }
+
+  fn of_which_account(&self, words: &Words, end: &End, failure: &Failure) -> Option<Arc<str>> {
+    let (known, by) = (&self.desk.known, &end.by);
+    let says = match failure.kind {
+      FailureKind::SignedOut => "ends.account_signed_out",
+      // Of a key that the runner no longer finds it says the account itself.
+      FailureKind::KeyRefused if failure.told.key == "agent.key_refused" => {
+        match known.mend(&by.account, &failure.kind)? {
+          Mend::AddKey => "ends.account_has_no_key",
+          _ => "ends.account_key_refused",
+        }
+      }
+      _ => return None,
+    };
+    let account = known.name_beside_others(&by.account)?;
+    Some(words.t_args(says, [("agent", &by.agent), ("account", &account)]))
   }
 
   fn at_limit(&self, words: &Words, end: &End, until: u64) -> Option<Arc<str>> {

@@ -23,7 +23,9 @@ use simpleharness_ui::message_box::{MessageBox, State, agent_picker};
 use simpleharness_ui::theme::Space;
 
 use crate::support::conversation::who;
-use crate::support::scene::{CODEX, CSV, DEEPSEEK, FERRY_TIMES, NOTES_SITE, PARSER, PHOTO_SORTER, codex};
+use crate::support::scene::{
+  CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, NORTHWIND, NOTES_SITE, PARSER, PHOTO_SORTER, TEAM, codex,
+};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
 use crate::support::words;
@@ -174,6 +176,39 @@ fn under_box_says_what_the_next_message_goes_with() {
   let with = now.goes_with().unwrap();
   let name = stage.world(|world| world.settings.account(&with.account).unwrap().name.clone());
   assert_eq!(says(&screen, "under-box-account"), name);
+}
+
+#[test]
+fn under_box_says_before_anything_is_sent_that_an_account_cannot_work() {
+  for (account, says_so, leads_to) in [
+    (NORTHWIND, "Northwind client · Signed out", "sign-in"),
+    (TEAM, "Team · Key refused", "replace-key"),
+  ] {
+    let stage = Stage::drawn();
+    stage.change(|world| world.settings.general.start_with = Some(account.to_owned()));
+    let mut screen = Screen::on(&stage);
+    screen.settle();
+    assert_eq!(says(&screen, "under-box-account"), says_so);
+    screen.picture(&format!("under-box-{leads_to}-before-sending"));
+
+    screen.click("under-box-account");
+    screen.settle();
+    screen.click(&format!("account-{account}"));
+    screen.settle();
+    assert!(!screen.is_there("account-menu"));
+    assert!(screen.is_there("agent-menu") && screen.is_there(leads_to), "{account}");
+    screen.key("Esc");
+    screen.settle();
+
+    let chat = screen.desk.known.shown().get_untracked();
+    chat.chosen.set(Some(With {
+      account: CLAUDE.to_owned(),
+      model: None,
+      effort: None,
+    }));
+    screen.settle();
+    assert_eq!(says(&screen, "under-box-account"), "Work");
+  }
 }
 
 #[test]
