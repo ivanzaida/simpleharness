@@ -1,3 +1,5 @@
+pub mod scrolled;
+
 use std::sync::{Arc, Mutex, PoisonError};
 
 use lurq::app::component::Component;
