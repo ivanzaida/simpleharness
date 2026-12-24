@@ -352,10 +352,6 @@ pub fn short_path(path: &str, most: usize) -> String {
   format!("…{end}")
 }
 
-pub fn sentence(text: &str) -> String {
-  without_quotes(&quotes_marked(&written_out(text)))
-}
-
 fn without_quotes(text: &str) -> String {
   text.replace(QUOTE, "")
 }
