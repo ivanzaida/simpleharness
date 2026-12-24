@@ -17,6 +17,7 @@ use simpleharness_link::chat::{Begun, Question, Reply, What};
 use simpleharness_link::messages::{Ask, Refusal, With};
 use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::settings::{Account, Change, Typed};
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Step};
 use simpleharness_ui::theme::Space;
 
@@ -87,7 +88,7 @@ fn ended(by: &Begun, how: Ended) -> Conversation {
 fn failed(kind: FailureKind, sentence: &str) -> Ended {
   Ended::Failed(Failure {
     kind,
-    sentence: sentence.to_owned(),
+    told: Told::said(sentence),
   })
 }
 
@@ -238,7 +239,7 @@ fn is_standing_of(account: &'static str) -> impl Fn(&Ask) -> bool + Send + Sync 
 fn does_not_work(world: &mut World, account: &str, kind: FailureKind) {
   let refusal = Refusal {
     kind,
-    sentence: "It does not work.".to_owned(),
+    told: Told::said("It does not work."),
   };
   world.standings.insert(account.to_owned(), Err(refusal));
 }
@@ -1007,7 +1008,7 @@ fn ends_try_again_is_busy_until_the_next_turn_begins() {
 
 fn refused(chat: &OpenChat) -> Option<String> {
   let refused = chat.refused.get_untracked();
-  refused.map(|refusal| refusal.sentence)
+  refused.map(|refusal| refusal.told.sentence)
 }
 
 #[test]

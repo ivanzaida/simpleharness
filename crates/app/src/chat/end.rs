@@ -82,7 +82,7 @@ impl Component for EndLine {
       _ => None,
     };
     let why = match refused.and_then(|signing_in| signing_in.refused) {
-      Some(refusal) => format!("{why} {}", refusal.sentence),
+      Some(refusal) => format!("{why} {}", refusal.told.sentence),
       None => why,
     };
     notice::failed(&why, helps).id(format!("end-{key}"))
@@ -96,7 +96,7 @@ impl EndLine {
       FailureKind::AtLimit { until: Some(until) } => self.at_limit(end, until),
       _ => None,
     };
-    says.unwrap_or_else(|| words::sentence(&failure.sentence))
+    says.unwrap_or_else(|| words::sentence(&failure.told.sentence))
   }
 
   fn at_limit(&self, end: &End, until: u64) -> Option<String> {
