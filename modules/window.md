@@ -359,6 +359,8 @@ how they are used in `examples/` and `tests/`.
 | 54 | 1 | Saved before the runner goes | saved-end | merged |
 | 55 | 1 | Tests that do not mind a busy computer | steady-tests | merged |
 | 56 | 4 | What the reviews have left | last-faults | planned |
+| 57 | 4 | What the first try has found: new chats, sidebar, sentences | tried-chats | planned |
+| 58 | 4 | What the first try has found: the settings | tried-settings | planned |
 
 ### 1. The connection to the runner
 
@@ -1682,6 +1684,66 @@ how they are used in `examples/` and `tests/`.
   - Two tests no longer fail now and then: `server_form_takes_news_that_come_after_the_reply`, whose `is_open` asserts inside `until` that the open dialogs and what is drawn are the same, and
     `conversation_keeps_the_order_in_which_a_tool_was_sent_what_it_was`, which changes an entry in the database before it is saved. Others with the same two mistakes are looked for.
 - **Not here.** What only looks wrong (30, 31), and what a real runner shows (29).
+
+### 57. What the first try has found: new chats, the sidebar and what the runner says
+
+- **Goal.** A tester has clicked through the window with a real runner for the first time. What was wrong in new chats, in the sidebar and in the sentences of the runner is mended, each with a test
+  that fails without it.
+- **Files.** In `crates/app/src` `known/chats.rs`, `known/chats/`, `known/remembered.rs`, `known.rs` (`model_name`), `chat/new.rs`, `chat/under_box.rs`, `chat/account_menu.rs`, `chat/agent_menu/`,
+  `story/steps.rs`, `story/steps/`, `chat/step/`, `sidebar/`, `projects.rs`; in `crates/ui/src` `under_box.rs`, `sidebar.rs`, `agent_menu.rs` and `menu.rs` for where a menu opens; in `crates/core/src`
+  what makes the sentences below, with `crates/link/i18n/en.json`. The tests beside them.
+- **Given.** `PLAN.md`, "Window"; `Stage` and `scene` in the tests of the app; the runner to practise with, whose words are in `.claude/agents/tester.md`. The pictures of the tester are in
+  `E:/projects/simpleharness/.claude/worktrees/trial-rest/target/shots/`, named below.
+- **Done when.**
+  - **A mode holds for the project it was chosen in, and Autopilot never goes along into another one.** Now a draft that was written for Temp with Autopilot stands in ferry-times, still with
+    Autopilot, after a look at a chat there (`draft-temp.png`, `draft-moved.png`; `goes_into` in `known/chats.rs` says so on purpose, which was wrong). Whoever or whatever moves a new chat to another
+    project, its mode begins there as that project's chats do.
+  - A new chat with a text or a picture in it stays in its project: "New chat", Ctrl+N and the way back bring it as it was left, with its project, its agent and its mode. An empty one begins in the
+    project of the chat that was shown before. Only "New chat" in a project's own row and the menu under the message box move a draft, and its text goes along. After the window was closed and opened
+    again a draft is in the project it was written for, and its mode begins as that project's chats do.
+  - An account that is signed out, has no key or a refused one is known before a message is sent: its button under the message box says so in the colour of what needs the person, and its menu leads to
+    the sign-in, as in the agent menu. Now nothing tells it (`nw-new.png`). After sending, the sentence names the account if the agent has several of them. The model is said by its name and not as
+    `claude-opus-5-6`: what the account cannot tell is taken from another account of the same agent that knows the model. In the agent menu the account of the first line stays on that line, and the
+    name of the model gives way (`nw-menu.png`).
+  - A long name of a project hides nothing else under the message box: it is cut first, and mode, account and tools lose their words only when it is as short as it can be (`add-more.png`). The
+    question above the box may take two rows, cuts the name and not itself, and keeps its question mark.
+  - A step that has begun something in the background never shows a person the words that are for the agent ("`task_output` reads what it prints", `started-open.png`). While the runner knows the
+    command, the step opens its pane, as now. If it no longer does, because the project was removed or the runner was started again, the step opens to one sentence of ours: that it no longer runs, and
+    that what it printed is not kept.
+  - The chat that is shown is always to be seen in the sidebar. If it is opened from the search, by back and forward or by a notice, its project unfolds, the list is made longer up to its row, and the
+    row is scrolled to. If the person folds its project afterwards, the row of the project is marked as the place where one is. After "Show more" there is "Show less" (`folded-shown.png`,
+    `search-opened.png`).
+  - In a low window the agent menu does not cover its own button and does not reach to the edge of the window: it opens where there is more room and scrolls when that is not enough
+    (`n720-agentmenu.png`). The first Esc always closes a menu that has opened at an account's page: it sometimes did not (7 of 25 runs of a test, probably the tooltip of the button in `Menu::back`).
+  - What Windows or a library says of an error is not for a person: "No connection could be made because the target machine actively refused it. (os error 10061)". Nobody answers there, the name is
+    not known, it took too long, the certificate is not trusted, the connection broke off: these have sentences of ours in `link/i18n/en.json`, for servers and for APIs alike, and any other is said
+    without its number. The log keeps the whole. `access_denied` of a sign-in is what a server says when the person has refused, and is said so. "Give its whole path." goes from the sentence about a
+    folder that is not there, for a person can only choose one.
+- **Not here.** The pages of the settings (58), the look of the frames (30, 31), what a real runner shows in the chat itself (29).
+
+### 58. What the first try has found: the settings
+
+- **Goal.** What the same try has found in the settings is mended, each with a test that fails without it.
+- **Files.** `crates/app/src/settings/`, `crates/app/src/settings.rs`; in `crates/ui/src` `accounts.rs`, `servers.rs`, `name_value.rs`, `page.rs`, `controls.rs`, `dialog.rs`, `details/servers.rs`;
+  `crates/core/src/mcp` for the time limit alone. The tests beside them.
+- **Given.** `PLAN.md`, "Window"; the frames Agents Account Menu, Model Search, Add Another API, Add Server More Options, Settings General. The pictures of the tester are in
+  `E:/projects/simpleharness/.claude/worktrees/trial-rest/target/shots/`, named below.
+- **Done when.**
+  - The menu of an account's models has a field to search as soon as there are more models than it shows at first, the same as in the agent menu of a chat: what is typed goes into it wherever the
+    focus is in the menu, and Enter takes the first that fits. Now three hundred models can only be scrolled (`or-more.png`), and typing jumps to a model that begins with some of the letters
+    (`or-typed.png`). An effort that is typed and taken with Enter closes the menu as a click does (`or-effort2.png`).
+  - "Add account", "Another API" and "Edit API" say all that is missing or wrong at once, each at its field, as the dialog for a server does, and the focus goes to the first of them. The same with a
+    name that is taken (`api-2.png`, `api-3.png`, `ds-dup.png`, `add-noname.png`).
+  - "More options" in the dialog for a server scrolls so that what it has opened can be seen (`srv-more.png`). A time limit is at least one second and at most 24 hours; anything else is said at its
+    field, and the runner takes nothing else either.
+  - Where one of several is chosen, "Mode for new chats" on General and on the page of a project, the group is one stop of Tab, the arrow keys move in it, and Enter or Space chooses: an arrow key
+    alone never turns on Autopilot. "Start with" opens on the line that is chosen, and what a screen reader hears of each line has the agent and the account.
+  - After something was removed, an account, a server, a trusted folder, a variable, the focus is on the same control of the next one, or on the button that adds one.
+  - While a failed server is tried again, why it failed and what it printed stay to be read until it is known how it goes.
+  - The ring of the focus keeps a distance from the word of a small button without a ground, such as "Sign in" in the details (`foc-sign.png`).
+  - `in_one_line` stands once and not four times (`settings/agents/remove.rs`, `settings/servers/remove.rs`, `chat/models/choice.rs`, `ui/src/accounts.rs`). An empty `SIMPLEHARNESS_PICTURES` counts as
+    none.
+- **Not here.** What 57 mends; the look of the frames (31).
 
 ## Left out
 
