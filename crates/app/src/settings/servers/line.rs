@@ -169,7 +169,11 @@ impl Errands {
         self.turns.ask(desk, Ask::Change(turn), drop);
       }
       Press::Reconnect => self.reconnects.ask(desk, Ask::Reconnect(server), drop),
-      Press::SignOut => self.signs_out.ask(desk, Ask::SignOutOfServer(server), drop),
+      Press::SignOut => {
+        // Else the row says that a sign-in under way was cancelled, or still asks to sign out as the last one did.
+        desk.known.cancel(&SignInTo::Server(server.clone()));
+        self.signs_out.ask(desk, Ask::SignOutOfServer(server), drop);
+      }
       Press::SignIn => desk.known.sign_in(SignInTo::Server(server)),
       Press::Cancel => desk.known.cancel(&SignInTo::Server(server)),
       Press::Edit => desk.dialogs.open(Dialog::Server { server: Some(server) }),

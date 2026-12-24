@@ -353,6 +353,39 @@ fn servers_are_connected_anew_and_signed_out_of() {
 }
 
 #[test]
+fn servers_signed_out_of_no_longer_say_how_a_sign_in_ended() {
+  let stage = Stage::drawn();
+  let mut screen = on(&stage);
+  let wants_more = || stage.change(|world| is_signed_in(world, FIGMA));
+  wants_more();
+  screen.click("server-figma");
+  screen.click("sign-in-server-figma");
+  screen.settle();
+  let why = "mcp.figma.com now sends you to https://sign-in.example to sign in, where your client is not registered. If \
+             that is right, sign out and enter the new client.";
+  stage.sign_in_fails(&SignInTo::Server(FIGMA.to_owned()), why);
+  screen.settle();
+  assert!(screen.shows(why));
+  screen.click("sign-out-server-figma");
+  screen.settle();
+  assert!(!screen.is_there("sign-out-server-figma") && !screen.shows(why));
+
+  wants_more();
+  screen.settle();
+  screen.click("sign-in-server-figma");
+  screen.settle();
+  assert!(row(&mut screen, "server-figma").contains("Waiting for your browser"));
+  let held = stage.holds_replies(|ask| matches!(ask, Ask::SignOutOfServer(_)));
+  screen.click("sign-out-server-figma");
+  screen.settle();
+  assert!(!screen.shows("Waiting for your browser") && !screen.shows("The sign-in was cancelled."));
+  held.go();
+  screen.settle();
+  assert!(row(&mut screen, "server-figma").contains("Not signed in"));
+  assert!(!screen.shows("The sign-in was cancelled."));
+}
+
+#[test]
 fn servers_say_in_their_row_what_was_refused() {
   let stage = Stage::drawn();
   signs_in_to_github(&stage);
