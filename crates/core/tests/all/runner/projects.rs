@@ -2,10 +2,14 @@ use std::env;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
+use futures_util::future::BoxFuture;
 use rusqlite::Connection;
 use serde_json::json;
-use simpleharness_core::work::room::OfSettings;
+use simpleharness_core::agent::{Agent, Browser};
+use simpleharness_core::settings::{SettingsError, SettingsStore};
+use simpleharness_core::work::room::{Agents, OfSettings};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, What};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
@@ -13,15 +17,52 @@ use simpleharness_link::project::{Folder, FolderKind};
 use simpleharness_link::serve::Service;
 use simpleharness_link::settings::Change;
 use simpleharness_link::turn::Ended;
+use tokio::sync::watch;
 use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
 
-use super::ends::{A_MOMENT, ends_of_helpers, hold_log, running};
-use super::near::{asks, near};
+use super::ends::{A_MOMENT, ends_of_helpers, running};
+use super::near::{asks, near, until};
 use super::screen::{Screen, is_a_sentence, say, with};
 use super::{waits_for, writes};
 use crate::support::model::Say;
 use crate::support::project::junction;
+
+#[derive(Default)]
+struct HeldAgents {
+  held: watch::Sender<bool>,
+  is_wanted: AtomicBool,
+}
+
+impl HeldAgents {
+  fn hold(&self) {
+    self.is_wanted.store(false, Ordering::SeqCst);
+    self.held.send_replace(true);
+  }
+
+  fn let_go(&self) {
+    self.held.send_replace(false);
+  }
+
+  async fn is_wanted(&self) {
+    until(|| self.is_wanted.load(Ordering::SeqCst)).await;
+  }
+}
+
+impl Agents for HeldAgents {
+  fn agent<'a>(
+    &'a self,
+    settings: &'a SettingsStore,
+    account: &'a str,
+    browser: Browser,
+  ) -> BoxFuture<'a, Result<Arc<dyn Agent>, SettingsError>> {
+    Box::pin(async move {
+      self.is_wanted.store(true, Ordering::SeqCst);
+      let _ = self.held.subscribe().wait_for(|held| !held).await;
+      OfSettings.agent(settings, account, browser).await
+    })
+  }
+}
 
 fn remove(project: &str) -> Ask {
   Ask::Change(Change::RemoveProject(project.into()))
@@ -141,22 +182,25 @@ fn runner_stops_all_that_runs_in_a_removed_project() {
 
 #[test]
 fn runner_stops_with_a_project_what_is_only_about_to_begin() {
-  near(Arc::new(OfSettings), async |near| {
+  let agents = Arc::new(HeldAgents::default());
+  near(agents.clone(), async |near| {
     let (mut screen, _model, account, project) = near.set_up([waits_for("never", false)]).await;
-    let other = Screen::following(near).await;
+    let mut other = Screen::following(near).await;
     let (chat, empty) = (screen.begin(&project, None).await, screen.begin(&project, None).await);
     screen.open(chat).await;
-    let log = hold_log(near, chat);
+    agents.hold();
     let said = asks(&screen, say(chat, &account, "go"));
-    sleep(A_MOMENT).await;
+    agents.is_wanted().await;
     let removed = asks(&other, remove(&project));
-    sleep(A_MOMENT).await;
-    assert!(said.waits() && removed.waits(), "it may still begin");
+    other
+      .until(|other| other.settings.as_ref().unwrap().projects.is_empty())
+      .await;
     let late = asks(&screen, say(chat, &account, "go on"));
     is_of_a_removed_project(&other.refused(say(empty, &account, "go")).await, &project);
-    assert!(removed.waits());
+    sleep(A_MOMENT).await;
+    assert!(said.waits() && removed.waits(), "it may still begin");
 
-    drop(log);
+    agents.let_go();
     assert_eq!(removed.reply().await, Ok(Reply::Changed(None)));
     assert!(!near.work.works());
     assert_eq!(said.reply().await, Ok(Reply::Done));
@@ -209,18 +253,30 @@ fn runner_lets_nothing_go_on_in_a_removed_project() {
 
 #[test]
 fn runner_keeps_a_project_that_is_added_again_while_its_chats_are_stopped() {
-  near(Arc::new(OfSettings), async |near| {
-    // Whether the first one comes as far as to the model is a matter of time, so both get the same.
-    let script = [(); 2].map(|()| waits_for("never", false));
+  let agents = Arc::new(HeldAgents::default());
+  near(agents.clone(), async |near| {
+    let script = [
+      waits_for("never", true),
+      Say::text("It runs."),
+      // Whether the one that is stopped comes as far as to the model is a matter of time, so both get the same.
+      waits_for("never", false),
+      waits_for("never", false),
+    ];
     let (mut screen, _model, account, project) = near.set_up(script).await;
     let other = Screen::following(near).await;
+    let beside = screen.begin(&project, Some(Mode::Autopilot)).await;
+    screen.open(beside).await;
+    screen.say(beside, &account, "start it").await;
+    screen.until_ended(beside, 1).await;
+    screen.until(|screen| running(screen, beside) == 1).await;
     let chat = screen.begin(&project, Some(Mode::Autopilot)).await;
     screen.open(chat).await;
-    let log = hold_log(near, chat);
+    agents.hold();
     let said = asks(&screen, say(chat, &account, "go"));
-    sleep(A_MOMENT).await;
+    agents.is_wanted().await;
     let removed = asks(&screen, remove(&project));
-    sleep(A_MOMENT).await;
+    // All chats of a project are stopped at the same time.
+    screen.until(|screen| running(screen, beside) == 0).await;
     assert_eq!(
       other.ask(add(&project)).await,
       Ok(Reply::Changed(Some(project.clone())))
@@ -228,7 +284,7 @@ fn runner_keeps_a_project_that_is_added_again_while_its_chats_are_stopped() {
     let again = asks(&other, say(chat, &account, "go on"));
     sleep(A_MOMENT).await;
     assert!(removed.waits() && again.waits(), "the first one may still begin");
-    drop(log);
+    agents.let_go();
     assert_eq!(removed.reply().await, Ok(Reply::Changed(None)));
     for asked in [said, again] {
       assert_eq!(asked.reply().await, Ok(Reply::Done));
