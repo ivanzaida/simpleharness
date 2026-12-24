@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use simpleharness_core::conversation::Forgotten;
 
 use super::*;
@@ -16,7 +18,8 @@ pub(super) fn answers(text_: &str) -> Part {
 }
 
 pub(super) async fn go_back(chat: &Chat, before: u64) -> Result<Message, ChatError> {
-  in_time(chat.go_back(before, |_| ())).await
+  let went_back = in_time(chat.go_back(before, HashSet::new(), None, |_| ())).await;
+  went_back.map(|(message, _)| message)
 }
 
 pub(super) async fn all(chat: &Chat) -> Vec<Entry> {
@@ -384,7 +387,9 @@ async fn conversation_that_goes_back_ends_a_helper_who_ended_only_later() {
     let of = |helpers: &[u32]| helpers.to_vec();
     told.send((of(&forgotten.gone), of(&forgotten.still_there))).unwrap();
   };
-  in_time(window.chat.go_back(said(&two), tell)).await.unwrap();
+  in_time(window.chat.go_back(said(&two), HashSet::new(), None, tell))
+    .await
+    .unwrap();
   assert_eq!(forgotten.await.unwrap(), (vec![4], vec![2, 3]));
   let stopped = helped(2, HelperNews::Ended(Ended::Stopped));
   assert_eq!(back(&mut window.watch).await, one.last().unwrap().number);
