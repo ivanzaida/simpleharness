@@ -42,7 +42,7 @@ fn read(lines: &[Arc<Line>]) -> Vec<String> {
 fn says(line: &Line) -> String {
   match &line.says {
     Says::You { text, .. } => format!("> {text}"),
-    Says::Agent(by) => format!("@{}", by.agent),
+    Says::Agent { by, .. } => format!("@{}", by.agent),
     Says::Task(task) => format!("task: {task}"),
     Says::Text(text) => text.clone(),
     Says::Step(step) => step_says(step),
@@ -267,6 +267,68 @@ fn story_of_the_drawn_chat() {
   let server = told_step(&scene::csv_server_runs(), 2);
   assert_eq!(step_says(&server), "Started `cargo run -- serve` (in the background)");
   assert_eq!(server.opens, Opens::Pane(Pane::Tasks { task: Some(2) }));
+}
+
+fn times(told: &Told) -> Vec<Option<u64>> {
+  let times = told.lines.iter().filter_map(|line| match &line.says {
+    Says::You { at, .. } => Some(Some(*at)),
+    Says::Agent { ended, .. } => Some(*ended),
+    _ => None,
+  });
+  times.collect()
+}
+
+#[test]
+fn story_says_when_a_message_was_sent_and_when_a_turn_has_ended() {
+  let mut chat = begun();
+  let said = Some(1_000_000);
+  assert_eq!(times(&told(&chat)), [said, None]);
+  let mut story = Story::default();
+  story.take(Next::Entries(chat.entries.clone()));
+  story.breaks_off(Some(chat.at));
+  assert_eq!(
+    times(&story.told()),
+    [said, None],
+    "its end is told once the runner is back"
+  );
+
+  let mut known = vec![said];
+  for how in [
+    Ended::Done,
+    Ended::Stopped,
+    Ended::Interrupted,
+    failed(FailureKind::Other),
+  ] {
+    chat.wait(7);
+    chat.ends(how);
+    known.push(Some(chat.at));
+    assert_eq!(times(&told(&chat)), known);
+    chat.wait(3);
+    chat.begins(&codex());
+  }
+  chat.wait(5);
+  chat.begins(&codex());
+  known.extend([Some(chat.at), None]);
+  assert_eq!(times(&told(&chat)), known, "the end of the one before was lost");
+}
+
+#[test]
+fn story_changes_only_the_first_line_of_a_turn_that_ends() {
+  let mut chat = begun();
+  chat.text("All is well.");
+  let mut story = Story::default();
+  story.take(Next::Entries(chat.entries.clone()));
+  let before = story.told().lines;
+  let known = chat.entries.len();
+  chat.ends(Ended::Done);
+  story.take(Next::Entries(chat.entries[known..].to_vec()));
+  let after = story.told().lines;
+  let same: Vec<bool> = before
+    .iter()
+    .zip(&*after)
+    .map(|(old, new)| Arc::ptr_eq(old, new))
+    .collect();
+  assert_eq!(same, [true, false, true]);
 }
 
 fn told_step(chat: &Conversation, from_the_end: usize) -> Shown {

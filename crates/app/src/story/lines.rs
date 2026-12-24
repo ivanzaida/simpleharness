@@ -164,7 +164,7 @@ impl Chat {
       return;
     };
     match &event.news {
-      News::Said { text, pictures } => lane.said(number, text.clone(), pictures.clone()),
+      News::Said { text, pictures } => lane.said(number, at, text.clone(), pictures.clone()),
       News::Text(text) => {
         lane.goes_on();
         lane.text(event.first(), text);
@@ -206,7 +206,7 @@ impl Chat {
           helping.ends(number, at, how);
           self.lane.hands(helping.now());
         }
-        None => self.lane.ends(number, how, true),
+        None => self.lane.ends(number, at, how, true),
       },
       News::Changed { call, files } => {
         lane.changed(number, call, files);
@@ -226,7 +226,7 @@ impl Chat {
   fn begins(&mut self, number: u64, at: u64, by: &Begun) {
     self.contexts.begins(by);
     self.lane.begins(by, at);
-    self.lane.says(number, Key::Entry(number), Says::Agent(by.clone()));
+    self.lane.answers(number, Key::Entry(number), by);
   }
 
   fn hands(&mut self, helper: Option<u32>, number: u64, at: u64, order: &Order<'_>) {

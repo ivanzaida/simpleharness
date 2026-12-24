@@ -334,7 +334,7 @@ how they are used in `examples/` and `tests/`.
 | 29 | 4 | Put together, and tried with a real runner | whole | merged |
 | 30 | 4 | The chat as it is drawn | drawn-chat | merged |
 | 31 | 4 | Panes and settings as they are drawn | drawn-rest | merged |
-| 32 | 5 | Nothing renders for nothing | quick | planned |
+| 32 | 5 | Nothing renders for nothing | quick | merged |
 | 33 | 1 | The message box and the row under it | box | merged |
 | 34 | 1 | The row of an approval | approval-row | merged |
 | 35 | 1 | Several questions on one card | question-round | merged |
@@ -368,10 +368,14 @@ how they are used in `examples/` and `tests/`.
 | 63 | 5 | Scrolling with the wheel held down | wheel-held | merged |
 | 64 | 5 | What the second try has found: the settings | tried-settings | planned |
 | 65 | 5 | What the second try has found: the sidebar, the menus and the message box | tried-rest | planned |
-| 66 | 6 | Time and copy under messages | under-messages | planned |
+| 66 | 6 | Time and copy under messages | under-messages | merged |
 | 67 | 6 | The runner goes back in a chat, and begins one from another | goes-back | planned |
 | 68 | 7 | Edit a message, and a new chat from here | edit-and-fork | planned |
 | 69 | 7 | Going back to before a message, with the files | back-with-files | planned |
+| 70 | 6 | What the second try has found: writing, choosing and answering | tried-writing | planned |
+| 71 | 6 | What the second try has found: steps, panes and times | tried-steps | planned |
+| 72 | 6 | Replies as the models write them | as-models-write | planned |
+| 73 | 6 | The line around the window goes round its corners | round-corners | planned |
 
 ### 1. The connection to the runner
 
@@ -2073,6 +2077,94 @@ how they are used in `examples/` and `tests/`.
   - It never touches a file outside the project and its trusted folders, and in "Workspace read" it puts files back all the same: the person has pressed the button, not an agent.
   - `PLAN.md` says it, also that changes made by commands stay.
 - **Not here.** Taking a step back back again. Files that other programs changed.
+
+### 70. What the second try has found: writing, choosing and answering
+
+- **Goal.** What a tester found on 24 December at 1702ab1 when they wrote messages, chose models and answered questions, is mended, each with a test that fails without it.
+- **Files.** `ui`: `presses.rs`, `keys.rs`, `menu.rs` with `menu/`, `agent_menu.rs`, `message_box.rs`, `question.rs`, `picture.rs`, `clock.rs`. App: `chat.rs`, `chat/message_box.rs` with
+  `chat/message_box/`, `chat/attached.rs` with `chat/attached/`, `chat/refused.rs`, `chat/agent_menu.rs`, `chat/account_menu.rs`, `chat/question.rs`. Their texts and the tests beside them.
+- **Given.** The tester's pictures and notes: `C:/Users/lurkm/AppData/Local/Temp/claude/s/919021017059/scratchpad/try2-chat/`. `Presses` (`crates/ui/src/presses.rs`) keeps the second press of a double
+  click from what has just come into the place of the first. It goes by the time at which the window hears a press, not by the time at which it was made.
+- **Done when.**
+  - A double click on "Show more" in a long list of models only shows more. Now: the frame that makes 300 lines takes 0.3 seconds, the second press waits behind it, is taken for a new one and chooses
+    the model that has just come under the pointer: the chat goes to another agent unasked. In the end no press reaches a line, a button or a row that was not yet on the screen when it was made,
+    however long a frame takes. This holds for all that stands on `Presses`.
+  - A press on Send is heard as soon as the button looks as if it were. Now it is deaf for a second whenever Stop has gone, also when the agent has ended by itself and nobody has pressed anything. In
+    the end: after a press on Stop it stays a second, for the next press can still be meant for Stop; when the agent has ended by itself it is as long as a double click. In both cases the button is
+    dimmed for as long.
+  - A double click on Send does not stop the turn it has begun: that stays as it is.
+  - Several questions: with Ctrl+Enter the next one comes and the focus is in it, where one writes or chooses, also if the answer before was chosen with the pointer. Now nothing has the focus and what
+    is typed is lost.
+  - Esc in the message box closes or stops what it closes or stops now. If there is nothing, the focus stays in the box, and the draft too.
+  - What is said above the box about a picture goes with that picture when it is removed, and with the message when it is sent. Now "notes-not-a-picture.txt was left out" still stands there after
+    three messages.
+  - Pictures can be dropped anywhere on the chat, and on the page of a new chat. The box shows that it takes them as it does now.
+  - Whoever chooses a signed-out account with the pointer sees no ring in the settings that open. The ring is for the keyboard, everywhere.
+  - The dot in the chosen circle of a question is half as wide as the circle, so that one sees it at a glance, dark and light.
+- **Not here.** Tooltips that come though the pointer stands still: a fault of lurq. Editing an earlier message: task 68.
+
+### 71. What the second try has found: steps, panes and times
+
+- **Goal.** What a tester found on 24 December at 1702ab1 in the steps of an agent, in the panes and after the runner had ended, and what was left over from tasks 55 to 62, is mended, each with a test
+  that fails without it.
+- **Files.** `ui`: `explained.rs`, `step.rs`, `details.rs`, `accounts.rs`. App: `story/steps.rs` with `story/steps/`, `chat/step.rs` with `chat/step/`, `chat/approval.rs`, `side.rs` with `side/`,
+  `frame/room.rs` with `frame/room/`. `core`: the start of a runner in `conversation/database.rs`, `work.rs`, the tool that reads pages. `scripts/dev.py`. Their texts and the tests beside them.
+- **Given.** The tester's pictures and notes: `C:/Users/lurkm/AppData/Local/Temp/claude/s/919021017059/scratchpad/try2-chat/`, above all `s-262-kb-card-end.png` and `035-planned.png`.
+- **Done when.**
+  - The card over a long command shows it as it is, line by line, whether the agent has said something about it or not. Now thirty lines run together into one paragraph, and what stands behind a `#`
+    looks like a comment. The ring stands around the text and not on it, and no letter is under the scroll bar.
+  - Whoever opens a pane from the details with Enter has the focus in the pane, and Esc closes it and gives the focus back to where it was. Now the pane opens, the details go, nothing has the focus
+    and Esc does nothing. The same after "Show the change" in an approval, also with a double click.
+  - Steps that only read are one line, "Explored 2 folders, 8 searches", also if the agent has changed its plan between them, for that is not shown there. Now ten such lines stand below each other.
+  - "Wrote csv_rows.rs" leads to the change as "Edited csv.rs" does, and looks like it.
+  - The step of a page that was read shows what stands on the page, and not what is written around it for the agent.
+  - What broke off because its runner ended has ended when it was last heard of: a helper that had worked for a second does not say "broke off, 11 s" after the restart, and the end of such a turn does
+    not have the time of the restart, for the row under a reply shows it (task 66).
+  - An approval for `send_to_task` shows the words of the agent at once. `chat/approval.rs` reads `chat.tasks` without following it, and the question can come before the task.
+  - What a window is refused because an agent is not installed or signed out is no line in the log of the runner: it is no fault, and it hides what is.
+  - `python scripts/dev.py ui` begins a new session by itself when the window has forgotten the old one after some minutes and answers with 404.
+  - The heading of the first start has the type `Large`, as drawn (`first_start_heading` in `accounts.rs`), if it does not yet.
+- **Not here.** Words that were on the screen and not yet saved when a runner was killed: they are gone, less than a second of them, and that stays.
+
+### 72. Replies as the models write them
+
+- **Goal.** A reply looks as the model meant it, also where strict Markdown reads it in another way. Found by the person on 24 December: DeepSeek had listed its tools under bold headings and counted
+  on from group to group. The first group was a list, all others ran together into one paragraph each.
+- **Files.** `ui`: `reply.rs` with `reply/`, above all `reply/written.rs` and `reply/unfinished.rs`; tests `replies.rs`. Handbook: `pages/replies.rs`. App: only a test and a picture, in `tests/all/`.
+- **Given.** `written` changes the text before lurq reads it, by the places that `pulldown-cmark` gives, and does so already for pictures, tags and formulas. Two rules of Markdown are behind the
+  fault: a list can begin right below a line of text only if its first number is 1, and a single line break is a space. Neither lurq nor `pulldown-cmark` has a switch for them.
+- **Done when.**
+  - A line that begins with a number of one to three digits, a `.` or `)`, and a space begins a list, also right below a line of text, and counts on from that number: `**Shell**`, then `7. ...`, `8.
+    ...` in the next lines. The same in a quote and in an item of a list. A year at the beginning of a line begins none.
+  - A single line break in a reply is a line break, in paragraphs, quotes and items. Agents write for a terminal, where it is one.
+  - A line of dashes right below a text is a line across. It makes no heading of that text.
+  - A table right below a line of text is a table, also one without `|` at the ends of its lines.
+  - Points and numbers that are indented by two spaces or more below a numbered item belong to it, also below the tenth and later ones, where Markdown asks for four.
+  - `**Note:**text` is bold and shows no stars. `**/*.rs`, `2**8` and names with `_` stay as they are written.
+  - Blocks of code, code in a line and addresses are not touched by any of this.
+  - While the words come in, nothing jumps: a line is a list as soon as its number and the space are there, and in the end the reply looks as if it had come at once, wherever it was cut. The test that
+    cuts a reply at every place has the new forms in its texts.
+  - The button that copies a reply gives what the model wrote. What was marked and copied has the line breaks that one sees.
+  - The page of the handbook has a reply with all of these forms.
+- **Not here.** Formulas: they stay as they are written. Files and web pages in the panes: they show their source.
+
+### 73. The line around the window goes round its corners
+
+- **Goal.** The person said on 24 December, with a picture: "app window corners are broken". The thin line around the window ends before each corner, and the round part has no edge.
+- **Files.** `ui`: `window.rs`, tests `window.rs`. App: `frame.rs`, `start.rs`, `outside.rs` if Windows has to be asked. Handbook: `frame.rs`, `start.rs`. `docs/lurq-faults.md`.
+- **Given.** `chrome` in `ui/window.rs` lets lurq draw the line (`ChromeBorderPolicy::Visible`): four straight strips along the edges, `border_layers` in lurq's `components/window_chrome.rs`. Windows
+  11 rounds the window itself, for we ask it to with `with_rounded_corners(true)`: by 8 pixels at a scale of 100%, more at a larger one. So it cuts off the ends of the strips, and in the curve nothing
+  is drawn. The line that Windows could draw is switched off by lurq (`set_border_color(WindowBorderColor::None)`).
+- **Done when.**
+  - The line goes around the window in one piece, through all four corners, in the colour and width it has now, dark and light, in the app and in the handbook.
+  - It follows the rounding of Windows at every scale: nothing of the line is cut off, and nothing of the window stands outside of it.
+  - A window that fills the screen has no line, as those of other programs.
+  - Where Windows does not round, the corners of the line are square as well: beside another window (snapped), and on Windows 10.
+  - It is drawn over the title bar, the page and what dims them, and takes no press: the outermost pixels still resize the window, and in a window that fills the screen the button to close still hears
+    the very corner.
+  - It renders only when the window's size or state changes: `quick` holds that.
+  - The fault is in `docs/lurq-faults.md`, with a small example, for lurq is the user's.
+- **Not here.** Another shadow or another radius of the window.
 
 ## Left out
 
