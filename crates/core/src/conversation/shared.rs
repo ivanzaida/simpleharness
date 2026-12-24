@@ -6,6 +6,7 @@ use rusqlite::Transaction;
 use simpleharness_link::approval::FileChange;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Changed, ChatId, Entry, Message, Now, Outcome, Picture, Reply, What};
+use simpleharness_link::messages::Until;
 use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step};
 use tokio::sync::{Notify, oneshot, watch};
@@ -355,6 +356,22 @@ impl Shared {
   pub async fn all_saved(&self) {
     let kept = |state: &mut State| (state.gone || state.is_saved() || state.trouble.is_some()).then_some(());
     self.until(kept).await;
+  }
+
+  /// Comes back when the database has all that goes into a chat which begins from this one.
+  pub async fn can_be_copied(&self, until: Until) -> Result<(), ChatError> {
+    let needed = {
+      let state = self.state();
+      let begun = state.turn.as_ref().map(|turn| turn.begun);
+      match (until, begun) {
+        _ if state.gone => return Err(ChatError::Gone),
+        (Until::Through(number), Some(begun)) if (begun..=state.newest).contains(&number) => {
+          return Err(ChatError::ReplyGoesOn);
+        }
+        (_, begun) => begun.unwrap_or(state.newest),
+      }
+    };
+    self.saved(needed).await
   }
 
   /// Only for the keeper, for whom nobody else adds anything meanwhile. If it is refused, all is as it was.

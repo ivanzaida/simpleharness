@@ -16,7 +16,7 @@ use super::screen::{Opened, Screen, is_a_sentence, say, with};
 use super::{means, waits_for, writes};
 use crate::support::model::Say;
 
-fn message(text: &str) -> Message {
+pub(super) fn message(text: &str) -> Message {
   Message {
     text: text.into(),
     images: Vec::new(),
@@ -28,7 +28,7 @@ fn went_back(text: &str) -> Result<Reply, Refusal> {
 }
 
 /// The numbers of the messages.
-fn said(opened: &Opened) -> Vec<u64> {
+pub(super) fn said(opened: &Opened) -> Vec<u64> {
   let said = opened
     .entries
     .iter()
@@ -45,11 +45,11 @@ fn instead(of: u64, chat: ChatId, account: &str, message: Message) -> Ask {
   }
 }
 
-async fn is_quiet(screen: &mut Screen, chat: ChatId) {
+pub(super) async fn is_quiet(screen: &mut Screen, chat: ChatId) {
   screen.until(|screen| screen.now(chat) == Some(Now::Idle)).await;
 }
 
-async fn late(near: &super::near::Near, chat: ChatId) -> Screen {
+pub(super) async fn late(near: &super::near::Near, chat: ChatId) -> Screen {
   let mut late = Screen::following(near).await;
   let last = late.open(chat).await;
   late.until(|late| late.open[&chat].last() == last).await;

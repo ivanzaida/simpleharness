@@ -7,6 +7,7 @@ use rusqlite::Transaction;
 use simpleharness_link::approval::{FileChange, Mode};
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Outcome, Reply, What};
+use simpleharness_link::messages::Until;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::Helped;
@@ -28,6 +29,7 @@ use shared::{New, Running, Shared, since_1970};
 
 mod back;
 mod changes;
+mod copy;
 mod database;
 mod history;
 mod keeper;
@@ -66,6 +68,10 @@ pub enum ChatError {
   #[error("{}", self.told())]
   MessageGone,
   #[error("{}", self.told())]
+  ReplyGone,
+  #[error("{}", self.told())]
+  ReplyGoesOn,
+  #[error("{}", self.told())]
   NotSaved(Told),
   #[error(transparent)]
   Store(#[from] StoreError),
@@ -81,6 +87,8 @@ impl ChatError {
       Self::Answered => told!("chat.answered"),
       Self::WrongAnswer => told!("chat.wrong_answer"),
       Self::MessageGone => told!("chat.message_gone"),
+      Self::ReplyGone => told!("chat.reply_gone"),
+      Self::ReplyGoesOn => told!("chat.reply_goes_on"),
       Self::NotSaved(why) => told!("chat.not_saved", why),
       Self::Store(error) => error.told(),
     }
@@ -139,6 +147,21 @@ impl Chats {
     let begin = move |change: &Transaction| database::begin(change, &project, mode, now).map(Some);
     let id = self.list.write(begin).await?;
     Ok(self.enter(id, || Shared::new(id, self.list.clone(), 0, Found::default())))
+  }
+
+  /// The new chat has all of this one up to there, and from then on the two have nothing to do with each other. With
+  /// [`Until::Before`] that message comes back as well.
+  pub async fn begin_from(&self, id: ChatId, until: Until) -> Result<(Listed, Option<Message>), ChatError> {
+    let (chat, list) = (self.chat(id).await?, self.list.clone());
+    let begin = async move {
+      chat.shared.can_be_copied(until).await?;
+      let now = since_1970();
+      let begin = move |change: &Transaction| copy::begin_from(change, id, until, now);
+      let begun = list.store.write(begin).await??;
+      list.mark(begun.0.id);
+      Ok(begun)
+    };
+    to_its_end(begin).await
   }
 
   pub async fn list(&self, project: &str) -> Result<Vec<Listed>, ChatError> {

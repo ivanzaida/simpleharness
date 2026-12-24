@@ -229,8 +229,13 @@ impl Work {
         };
         return self.rooms.alone(chat, go_back).await.map(Reply::WentBack);
       }
-      Ask::BeginFrom { .. } => {
-        return Err(refused(Told::said("This runner cannot do that yet.")));
+      Ask::BeginFrom { chat, until } => {
+        let project = chats.listed(chat).await?.project;
+        if settings.now().project(&project).is_none() {
+          return Err(refused(told!("project.removed", folder = project)));
+        }
+        let (chat, message) = chats.begin_from(chat, until).await?;
+        return Ok(Reply::BegunFrom { chat, message });
       }
       // Always through the room: one that is made at this moment could still have the old mode.
       Ask::Mode { chat, mode } => {
