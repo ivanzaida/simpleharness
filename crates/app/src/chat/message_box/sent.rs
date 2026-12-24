@@ -5,6 +5,7 @@ use simpleharness_link::chat::Now;
 use simpleharness_link::turn::FailureKind;
 use simpleharness_ui::signals::until;
 
+use super::just_put::is_put;
 use crate::chat::attached::queue::{Message, Queue, change};
 use crate::chat::refused::forget_all_refused;
 use crate::desk::Desk;
@@ -66,6 +67,7 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
     chat.waits_no_more();
     return;
   }
+  let lies_over_another = chat.editing.with_untracked(Option::is_some);
   chat.send();
   let (chat, clock) = (chat.clone(), desk.clock.clone());
   desk.runtime().spawn(async move {
@@ -78,6 +80,9 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
       chat.own(Key::Entry(0)).set(RefusedPicture(refused));
     }
     let is_taken = is_taken(&chat, &draft);
+    if is_taken && lies_over_another {
+      is_put(&clock, &chat);
+    }
     change(&queue, |queue| match is_taken {
       true => {
         queue.moves(&draft, &chat.in_box_untracked());
@@ -99,13 +104,17 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
 }
 
 pub fn stop(chat: &OpenChat) {
+  if !takes_back(chat) || chat.is_at_work() {
+    chat.stop();
+  }
+}
+
+pub fn takes_back(chat: &OpenChat) -> bool {
   let has_waited = change(&Queue::of(chat), Queue::takes_back);
   if has_waited {
     chat.waits_no_more();
   }
-  if !has_waited || chat.is_at_work() {
-    chat.stop();
-  }
+  has_waited
 }
 
 fn is_taken(chat: &OpenChat, sent: &Draft) -> bool {

@@ -1651,7 +1651,7 @@ fn stage_keeps_messages_that_wait_as_the_real_runner_does() {
     line.asks(send_now(3)),
     ["answer", "1: 3 waits 1 waits 2 waits for Codex"]
   );
-  stage.chat(CHAT, Conversation::takes_what_waits);
+  stage.chat(CHAT, Conversation::takes_what_is_for_it);
   assert_eq!(line.heard(), ["1: 3 4 2 waits for Codex"]);
   stage.chat(CHAT, |chat| chat.ends(Ended::Done));
   assert_eq!(line.heard(), ["1: 5 6 7"], "it begins the next turn");

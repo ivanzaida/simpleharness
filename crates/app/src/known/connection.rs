@@ -123,14 +123,20 @@ pub fn asking(known: &Known, ask: Ask) -> impl Future<Output = Result<Reply, No>
 
 /// If the runner goes meanwhile the next one is asked, so it must do no harm twice. `done` is not called if one refuses it.
 pub fn surely(known: &Known, ask: Ask, done: impl FnOnce(&Known) + Send + 'static) {
-  until_answered(known, ask, |known, answer| {
+  let when_lost = || {};
+  until_answered(known, ask, when_lost, |known, answer| {
     if answer.is_ok() {
       done(known);
     }
   });
 }
 
-pub fn until_answered(known: &Known, ask: Ask, done: impl FnOnce(&Known, Result<Reply, No>) + Send + 'static) {
+pub fn until_answered(
+  known: &Known,
+  ask: Ask,
+  when_lost: impl FnOnce() + Send + 'static,
+  done: impl FnOnce(&Known, Result<Reply, No>) + Send + 'static,
+) {
   let window = Arc::downgrade(&known.0);
   let (another, asked) = (another(known), asking(known, ask.clone()));
   known.spawn(async move {
@@ -140,6 +146,7 @@ pub fn until_answered(known: &Known, ask: Ask, done: impl FnOnce(&Known, Result<
     };
     match answer {
       Err(No::Lost(_)) => {
+        when_lost();
         // A closing window does not wait for this: there may never be another runner.
         known.0.runtime.spawn(ask_another(window, another, ask, done));
       }

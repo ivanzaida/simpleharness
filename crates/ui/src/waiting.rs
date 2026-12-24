@@ -49,7 +49,7 @@ pub enum Goes {
   NotSent {
     why: Option<Arc<str>>,
   },
-  /// It is to be changed or removed, but the agent is just getting it. Until it is sure who has it, nobody can press here.
+  /// Whether the agent has it can stay unsure until its turn ends.
   Asked {
     agent: String,
   },

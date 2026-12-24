@@ -552,7 +552,7 @@ pub struct OpenParts {
   pub context: Signal<Arc<[Context]>>,
   pub answers: Signal<Option<Arc<Begun>>>,
   pub waiting: Signal<Arc<[Arc<Waiting>]>>,
-  /// Those that an agent is just getting. Whether they can still be taken out is not sure yet.
+  /// Whether an agent has one of these can stay unsure until its turn ends.
   pub asked_back: Signal<Arc<BTreeSet<u64>>>,
   /// `None` as long as the runner has not said it.
   pub surroundings: Signal<Option<Arc<Surroundings>>>,
@@ -667,7 +667,7 @@ pub enum Edits {
     entry: u64,
   },
   Waiting {
-    number: u64,
+    row: Arc<Waiting>,
     /// Nobody else has it any more.
     taken: TakenOut,
     chosen_before: Option<With>,
@@ -767,12 +767,17 @@ impl OpenChat {
     editing.map_or(&self.draft, |editing| &editing.draft).clone()
   }
 
+  pub fn is_shown(&self) -> bool {
+    let known = self.known.upgrade();
+    known.is_some_and(|known| known.shown.with_untracked(|shown| shown == self))
+  }
+
   pub fn is_at_work(&self) -> bool {
     let works = |listed: &Arc<Shown>| listed.chat.now != Now::Idle;
     self.listed.with_untracked(|listed| listed.as_ref().is_some_and(works))
   }
 
-  /// With what was taken out of its row, for nobody else has that if this window breaks off.
+  /// Nobody else has what was taken out of its row if this window breaks off.
   fn written(&self) -> String {
     let all = Draft::new(self.draft.text.get_untracked(), Arc::default());
     let editing = successors(self.editing.get_untracked(), |editing| {
@@ -782,6 +787,13 @@ impl OpenChat {
       all.begins_with(&editing.draft.text.get_untracked(), &[]);
     }
     all.text.get_untracked()
+  }
+
+  pub fn changes_what_waits(&self) -> bool {
+    let waits = |editing: &Arc<Editing>| editing.earlier().is_none();
+    self
+      .editing
+      .with_untracked(|editing| editing.as_ref().is_some_and(waits))
   }
 
   pub fn stops_editing(&self) -> Option<Arc<Editing>> {
@@ -866,8 +878,8 @@ impl OpenChat {
     chats::take_out(self, waiting, then);
   }
 
-  pub fn put_back(&self, waiting: u64, taken: TakenOut) {
-    chats::put_back(self, waiting, taken);
+  pub fn put_back(&self, row: Arc<Waiting>, taken: TakenOut) {
+    chats::put_back(self, row, taken);
   }
 
   pub fn send_now(&self, waiting: u64) {

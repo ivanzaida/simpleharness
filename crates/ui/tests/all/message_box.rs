@@ -583,8 +583,7 @@ fn message_box_can_stop_the_agent_while_it_cannot_send() {
 
 type Turns = fn(&Draft, bool);
 
-/// An empty box in which something is written once the agent is done.
-fn is_at_work(draft: &Draft, is: bool) {
+fn works_with_an_empty_box(draft: &Draft, is: bool) {
   draft.works.set(is);
   draft.text.set(if is { "" } else { "Then the tests" }.to_owned());
 }
@@ -594,7 +593,7 @@ fn is_on_its_way(draft: &Draft, is: bool) {
 }
 
 const SQUARES: [(Turns, &str, Press); 2] = [
-  (is_at_work, "message-stop", Press::Stop),
+  (works_with_an_empty_box, "message-stop", Press::Stop),
   (is_on_its_way, "message-take-back", Press::TakeBack),
 ];
 
@@ -628,13 +627,13 @@ fn message_box_hears_a_press_on_send_as_soon_as_it_looks_so() {
     let draft = Draft::new("Then the tests", 0);
     let mut screen = draft.screen();
     screen.hold_still();
-    is_at_work(&draft, true);
+    works_with_an_empty_box(&draft, true);
     screen.settle();
     if is_stopped {
       screen.click("message-stop");
       assert_eq!(draft.taken(), [Press::Stop]);
     }
-    is_at_work(&draft, false);
+    works_with_an_empty_box(&draft, false);
     screen.settle();
     screen.wait(rests - JUST_BEFORE);
     assert!(is_dimmed(&screen), "{rests:?}");

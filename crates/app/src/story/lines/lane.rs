@@ -38,7 +38,6 @@ struct Turn {
   by: Begun,
   at: u64,
   over: Option<Over>,
-  /// More than one if messages have parted it.
   bylines: Vec<usize>,
   plan: Option<Planned>,
 }
@@ -120,7 +119,7 @@ impl Lane {
     self.goes_on();
     self.says(number, Key::Entry(number), says);
     if let Some(by) = self.by().cloned() {
-      self.answers(number, Key::GoesOn(number), &by);
+      self.answers(number, Key::GoesOnAfter(number), &by);
     }
   }
 
@@ -539,8 +538,7 @@ impl Lane {
     parted.flat_map(|turn| turn.bylines.iter().copied()).collect()
   }
 
-  /// The agent got the next message before it had said anything below this byline.
-  fn says_nothing(&self, byline: usize) -> bool {
+  fn says_nothing_before_the_next_message(&self, byline: usize) -> bool {
     let Some(turn) = self.turn_of(byline) else {
       return false;
     };
@@ -570,7 +568,7 @@ impl Lane {
     let key = Key::Entry(item.number);
     let line = |says: Says| Some(Line { key, says });
     match &item.what {
-      What::Says(_, Says::Agent { .. }) if self.says_nothing(place) => (Kind::Hidden, None),
+      What::Says(_, Says::Agent { .. }) if self.says_nothing_before_the_next_message(place) => (Kind::Hidden, None),
       What::Says(key, says) => {
         let mut says = says.clone();
         if let Says::Agent { ended, .. } = &mut says {

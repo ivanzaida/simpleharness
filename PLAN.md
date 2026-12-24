@@ -406,9 +406,11 @@ What the screens share:
   - The pencil puts a waiting message into the box to change it, as the Up key in the empty box does with the last one; what you had
     typed there comes back once it is sent. Its cross and Esc put it back into its row as it was, and so does closing the window. The
     cross in the row removes it. If the agent was faster, the message is in the chat and your box stays as it is. As long as nobody
-    can say which of you was, the row says "asking if Claude Code has it", which can last until the agent is done.
+    can say which of you was, the row says "asking if Claude Code has it", which can last until the agent is done. If you have written
+    something else by then, or are in another chat, the message stays in its row.
   - After Stop, an error or a limit nothing goes by itself: the rows stay and say "not sent", and an arrow sends one. A message for the
-    agent at work that waits behind one for another agent has the arrow too.
+    agent at work that waits behind one for another agent has the arrow too. What you put back while the runner is gone stands in its
+    row as well, and the next runner gets it.
   - While the pointer is on the rows, one that goes leaves its place empty, so that you never press what has moved there.
   - The project can be chosen in a new chat only, from your projects or as a new folder. After that it has no arrow.
   - The menu of the account lists those of the chosen agent, each with how much is used or left in grey, "71% used" or "$8.42 left".

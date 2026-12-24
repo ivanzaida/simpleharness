@@ -1,15 +1,15 @@
-use std::iter::successors;
 use std::sync::Arc;
 use std::time::Duration;
 
-use simpleharness_link::chat::ChatId;
+use simpleharness_link::chat::{ChatId, Waiting};
 use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut};
 use simpleharness_ui::signals::set;
 
-use super::list;
 use super::sending::bring_back;
+use super::{list, stand};
+use crate::chat::message_box::{editing, sent};
 use crate::known::connection::{No, asking, until_answered};
-use crate::known::{Edits, Known, OpenChat, lock, remembered};
+use crate::known::{Known, OpenChat, remembered};
 
 /// It takes longer only if an agent is just getting the message. Who has it can then be unsure until the turn ends.
 const PATIENCE: Duration = Duration::from_millis(300);
@@ -36,6 +36,15 @@ pub fn take_out(chat: &OpenChat, waiting: u64, then: impl FnOnce(Taken) + Send +
   let mut asked = Box::pin(asking(&known, Ask::TakeOut { chat: id, waiting }));
   let (clock, runtime) = (known.0.clock.clone(), known.0.runtime.clone());
   let (chat, kept_open) = (chat.clone(), chat.keep_open());
+  let then = {
+    let chat = chat.clone();
+    move |taken| {
+      then(taken);
+      if let Some(known) = chat.known.upgrade().map(Known) {
+        known.has_unsent();
+      }
+    }
+  };
   known.spawn(async move {
     tokio::select! {
       biased;
@@ -59,18 +68,25 @@ pub fn take_out(chat: &OpenChat, waiting: u64, then: impl FnOnce(Taken) + Send +
   });
 }
 
-pub fn put_back(chat: &OpenChat, waiting: u64, taken: TakenOut) {
+pub fn put_back(chat: &OpenChat, row: Arc<Waiting>, taken: TakenOut) {
   let Some((known, id)) = of(chat) else {
     return;
   };
-  let (chat, message) = (chat.clone(), taken.message.clone());
+  let (chat, kept_open, message) = (chat.clone(), chat.keep_open(), taken.message.clone());
   let ask = Ask::PutBack {
     chat: id,
-    waiting,
+    waiting: row.number,
     message: taken.message,
     with: taken.with,
   };
-  until_answered(&known, ask, move |known, answer| {
+  let number = row.number;
+  let when_lost = {
+    let chat = chat.clone();
+    move || stand(&chat).change(|stand| stand.goes_back_later(&row))
+  };
+  until_answered(&known, ask, when_lost, move |known, answer| {
+    let _kept_open = kept_open;
+    stand(&chat).change(|stand| stand.went_back(number, answer.is_ok()));
     if let Err(no) = answer {
       chat.draft.begins_with_message(message);
       remembered::changed(known);
@@ -81,17 +97,12 @@ pub fn put_back(chat: &OpenChat, waiting: u64, taken: TakenOut) {
 
 /// Of a window that closes nobody else knows what it has taken out.
 pub fn put_back_all(known: &Known) {
-  for chat in list(known).change(|list| list.changing()) {
+  for chat in list(known).change(|list| list.that_change_what_waits()) {
+    // Else a picture that is read by now would let it go, with what is in the box then.
+    sent::takes_back(&chat);
     // While it is being sent, the runner may have it already.
-    if lock(&chat.keeping).sending.is_some() {
-      continue;
-    }
-    let editing = chat.editing.get_untracked();
-    chat.editing.set(None);
-    for editing in successors(editing, |editing| editing.stood_there_before.clone()) {
-      if let Edits::Waiting { number, taken, .. } = &editing.what {
-        put_back(&chat, *number, taken.clone());
-      }
+    while chat.changes_what_waits() && !chat.sending.get_untracked() {
+      editing::leaves(&chat);
     }
   }
 }
