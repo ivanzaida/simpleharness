@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
+use simpleharness_link::changes::Edited;
 use simpleharness_link::question::Who;
 
 use super::{Count, File, Step, Version};
@@ -12,8 +13,9 @@ pub(super) fn small(path: &str) -> String {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(in crate::conversation) struct Kept {
   by_small_place: BTreeMap<String, KeptFile>,
+  /// `None` for a name that a file has left by moving: the one it has got since tells of both.
   #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-  changed_before_kept: BTreeMap<String, String>,
+  changed_before_kept: BTreeMap<String, Option<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,12 +77,14 @@ impl Kept {
     &self.by_small_place
   }
 
-  pub(super) fn changed_only_before_kept(&self) -> impl Iterator<Item = &String> {
-    let since = self.by_small_place.values().flat_map(KeptFile::versions);
+  pub(super) fn changed_only_before_kept(&self, as_they_were: &BTreeSet<String>) -> impl Iterator<Item = &String> {
+    let since = self.by_small_place.iter();
+    let since = since.filter(|(place, _)| !as_they_were.contains(*place));
+    let since = since.flat_map(|(_, file)| file.versions());
     let since: HashSet<_> = since.map(|version| small(&version.shown)).collect();
     let before = self.changed_before_kept.iter();
     let only_before = before.filter(move |(name, _)| !since.contains(*name));
-    only_before.map(|(_, name)| name)
+    only_before.filter_map(|(_, name)| name.as_ref())
   }
 
   pub(super) fn was_changed_before_kept(&self, file: &KeptFile) -> bool {
@@ -88,8 +92,9 @@ impl Kept {
     versions.any(|version| self.changed_before_kept.contains_key(&small(&version.shown)))
   }
 
-  pub fn add_changed_before_kept(&mut self, name: String) {
-    self.changed_before_kept.insert(small(&name), name);
+  pub fn add_changed_before_kept(&mut self, Edited { path, from, .. }: Edited) {
+    self.changed_before_kept.extend(from.map(|from| (small(&from), None)));
+    self.changed_before_kept.insert(small(&path), Some(path));
   }
 
   pub fn hashes(&self) -> BTreeSet<&str> {

@@ -130,9 +130,6 @@ fn turns(look: &Connection, chat: ChatId, from: u64) -> rusqlite::Result<Vec<(u6
 
 pub(super) fn since(look: &Connection, chat: ChatId, from: u64) -> rusqlite::Result<Kept> {
   let mut since = Kept::default();
-  for (_, files) in turns(look, chat, from)? {
-    since.then(&files);
-  }
   let kept_after = "SELECT turns_kept_after FROM chats WHERE id = ?";
   let kept_after: u64 = look.query_row(kept_after, [sql(chat)], |row| row.get(0).map(i64::unsigned_abs))?;
   raw(look, chat, from.saturating_sub(1), |number, entry| {
@@ -143,12 +140,13 @@ pub(super) fn since(look: &Connection, chat: ChatId, from: u64) -> rusqlite::Res
         ..
       }) = serde_json::from_str(entry)
     {
-      files
-        .into_iter()
-        .for_each(|file| since.add_changed_before_kept(file.path));
+      files.into_iter().for_each(|file| since.add_changed_before_kept(file));
     }
     number < kept_after
   })?;
+  for (_, files) in turns(look, chat, from)? {
+    since.then(&files);
+  }
   Ok(since)
 }
 

@@ -115,7 +115,7 @@ impl Plan {
         });
       }
     }
-    let not_kept = self.kept.changed_only_before_kept().map(|path| Line {
+    let not_kept = self.kept.changed_only_before_kept(&self.as_they_were).map(|path| Line {
       shown: stays(path, Stays::NotKept),
       before_and_after: None,
       returns_in: None,
