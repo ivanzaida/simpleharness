@@ -878,6 +878,36 @@ fn message_box_gives_way_in_a_low_window() {
 }
 
 #[test]
+fn message_box_has_a_gap_above_it_only_with_something_there() {
+  const GAP: f32 = 8.0;
+  const NOTICE: f32 = 44.0;
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage, CSV);
+  let above = |screen: &mut Screen<'_>| {
+    let (lines, message) = (screen.bounds("lines"), screen.bounds("message"));
+    message.y - lines.y - lines.height
+  };
+  assert_eq!(above(&mut screen), 0.0);
+  let refused = shown(&screen).refused.clone();
+  refused.set(Some(refusal("The disk is full.")));
+  screen.settle();
+  assert_eq!(above(&mut screen), NOTICE + GAP);
+  let close = screen.bounds("refused-close");
+  assert_eq!(screen.bounds("message").y - close.y - close.height, GAP + 8.0);
+  stage.reach(Reach::Waits);
+  stage.crash();
+  screen.until("the runner has gone", |screen| !screen.desk.known.is_there());
+  screen.wait(Duration::from_secs(1));
+  assert!(screen.shows("Starting it again"));
+  assert_eq!(above(&mut screen), 2.0 * (NOTICE + GAP));
+  refused.set(None);
+  stage.reach(Reach::Works);
+  screen.until("the runner is there", |screen| screen.desk.known.is_there());
+  screen.settle();
+  assert_eq!(above(&mut screen), 0.0);
+}
+
+#[test]
 fn message_box_cannot_send_while_the_runner_starts_again() {
   let stage = Stage::with(scene::world_with(csv(Far::Runs)));
   let mut screen = opened(&stage, CSV);
