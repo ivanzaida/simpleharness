@@ -28,7 +28,7 @@ use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use super::near::{Accounts, Near, PAGE, SigningIn, asks, near, near_in, until, web};
+use super::near::{Accounts, Asked, Near, PAGE, SigningIn, asks, near, near_in, until, web};
 use super::screen::{Opened, Screen, is_a_sentence, say, with};
 use super::{means, means_with, project, waits_for, writes};
 use crate::sign_in::World;
@@ -147,8 +147,15 @@ fn runner_lets_nobody_sign_in_to_what_is_going() {
   });
 }
 
+/// The next ask of a window begins only once the one before it has to wait.
+async fn begun(screen: &Screen, ask: Ask) -> Asked {
+  let asked = asks(screen, ask);
+  screen.ask(Ask::Remembered).await.unwrap();
+  asked
+}
+
 /// Nobody else can open it, so the room of this chat is not ready before this is dropped.
-pub fn hold_log(near: &Near, chat: ChatId) -> File {
+fn hold_log(near: &Near, chat: ChatId) -> File {
   let log = near.data().join("calls").join(format!("{chat}.jsonl"));
   let mut open = OpenOptions::new();
   open.write(true).create(true).truncate(false).share_mode(0);
@@ -165,16 +172,14 @@ fn runner_stops_also_what_is_only_about_to_begin() {
       let chat = one.begin(&project, Some(Mode::Autopilot)).await;
       one.open(chat).await;
       let log = hold_log(near, chat);
-      let said = asks(one, say(chat, &account, "go"));
-      sleep(A_MOMENT).await;
-      assert!(said.waits());
+      let said = begun(one, say(chat, &account, "go")).await;
       (chat, log, said)
     };
 
     let (chat, log, said) = begins(&mut one).await;
-    let stopped = asks(&other, Ask::StopAll);
+    let stopped = begun(&other, Ask::StopAll).await;
     sleep(A_MOMENT).await;
-    assert!(stopped.waits(), "something may still begin");
+    assert!(said.waits() && stopped.waits(), "it may still begin");
     drop(log);
     assert_eq!(stopped.reply().await, Ok(Reply::Done));
     assert!(!near.work.works());
@@ -183,7 +188,7 @@ fn runner_stops_also_what_is_only_about_to_begin() {
     assert_eq!(one.open[&chat].ends(), [Ended::Stopped]);
 
     let (chat, log, said) = begins(&mut one).await;
-    let deleted = asks(&other, Ask::Delete(chat));
+    let deleted = begun(&other, Ask::Delete(chat)).await;
     sleep(A_MOMENT).await;
     assert!(deleted.waits());
     drop(log);
@@ -219,15 +224,13 @@ fn runner_stops_an_agent_that_has_not_begun_yet() {
     one.open(elsewhere).await;
     let log = hold_log(near, chat);
     let said = asks(&one, say(chat, &account, "go"));
-    sleep(A_MOMENT).await;
-    let stopped = asks(&one, Ask::Stop(chat));
+    let stopped = begun(&one, Ask::Stop(chat)).await;
     sleep(A_MOMENT).await;
     assert!(said.waits() && stopped.waits(), "it may still begin");
     one.say(elsewhere, &account, "go").await;
     one.until_ended(elsewhere, 1).await;
     assert_eq!(one.open[&elsewhere].ends(), [Ended::Done]);
     let again = asks(&one, say(chat, &account, "go on"));
-    sleep(A_MOMENT).await;
     drop(log);
     for asked in [said, stopped, again] {
       assert_eq!(asked.reply().await, Ok(Reply::Done));

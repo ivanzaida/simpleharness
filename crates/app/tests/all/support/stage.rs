@@ -20,7 +20,7 @@ use tokio::sync::watch;
 use url::Url;
 
 use super::conversation::Conversation;
-use super::runner::{Door, Here, Rule};
+use super::runner::{Breaks, Door, Here, Rule};
 use super::scene;
 use super::world::{Answer, World, refusal};
 
@@ -88,7 +88,15 @@ impl Stage {
   }
 
   pub fn obeys(&self) {
-    lock(&self.here.rules).retain(|rule| !matches!(rule, Rule::Answer(_)));
+    lock(&self.here.rules).retain(|rule| !matches!(rule, Rule::Answer(_) | Rule::Break(..)));
+  }
+
+  pub fn breaks(&self, which: impl Fn(&Ask) -> bool + Send + Sync + 'static) {
+    lock(&self.here.rules).push(Rule::Break(Arc::new(which), Breaks::First));
+  }
+
+  pub fn breaks_once_done(&self, which: impl Fn(&Ask) -> bool + Send + Sync + 'static) {
+    lock(&self.here.rules).push(Rule::Break(Arc::new(which), Breaks::OnceDone));
   }
 
   pub fn holds(&self, which: impl Fn(&Ask) -> bool + Send + Sync + 'static) -> Held {

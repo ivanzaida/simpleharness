@@ -552,6 +552,15 @@ pub enum Opening {
 pub struct NotDone {
   pub refusal: Refusal,
   pub of_another: Option<Arc<Shown>>,
+  pub choosing: Option<Choosing>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choosing {
+  Folder,
+  Agent,
+  Mode,
+  Server,
 }
 
 impl From<Refusal> for NotDone {
@@ -559,6 +568,7 @@ impl From<Refusal> for NotDone {
     Self {
       refusal,
       of_another: None,
+      choosing: None,
     }
   }
 }
@@ -664,6 +674,24 @@ impl OpenChat {
       let known = self.known.upgrade();
       known.map_or_else(Mode::default, |known| known.settings.get().beginning(&project).mode)
     })
+  }
+
+  pub fn chose(&self, choosing: Choosing, taken: Result<(), Refusal>) {
+    match taken {
+      Err(refusal) => self.refused.set(Some(NotDone {
+        choosing: Some(choosing),
+        ..refusal.into()
+      })),
+      Ok(()) => {
+        let is_of_it = |refused: &NotDone| refused.choosing == Some(choosing);
+        if self
+          .refused
+          .with_untracked(|refused| refused.as_ref().is_some_and(is_of_it))
+        {
+          self.refused.set(None);
+        }
+      }
+    }
   }
 
   pub fn send(&self) {

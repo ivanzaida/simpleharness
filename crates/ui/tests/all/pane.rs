@@ -757,6 +757,40 @@ fn pane_list_shows_the_end_of_a_long_command_by_the_keyboard() {
 }
 
 #[test]
+fn pane_list_scrolls_a_long_command_that_still_runs_with_the_arrow_keys() {
+  let task = Task {
+    id: 1,
+    command: "cargo test --test csv_rows\n".repeat(250).into(),
+    agent: "Codex".into(),
+    says: None,
+    state: State::Running { since: now() - 60_000 },
+    has_left_programs: false,
+    is_stopping: false,
+  };
+  let mut screen = in_a_pane(800, move || list([task.clone()], None));
+  while screen.focus().as_deref() != Some("row-1") {
+    screen.key("Tab");
+  }
+  screen.wait(REST);
+  for stop in ["stop-row-1", "whole-row-1"] {
+    screen.key("Tab");
+    screen.wait(REST);
+    assert_eq!(screen.focus().as_deref(), Some(stop));
+  }
+  let top = screen.bounds("whole-row-1-says").y;
+  for _ in 0..3 {
+    screen.key("Down");
+  }
+  screen.wait(REST);
+  let below = screen.bounds("whole-row-1-says").y;
+  assert!(below < top - 30.0, "{top} {below}");
+  screen.key("Up");
+  screen.wait(REST);
+  let above = screen.bounds("whole-row-1-says").y;
+  assert!(below < above && above < top, "{top} {above} {below}");
+}
+
+#[test]
 fn pane_list_keeps_its_measures_with_names_of_any_length() {
   let command = format!("cargo test{}", " --test csv_rows\n".repeat(250));
   assert!(command.len() > 4000);

@@ -13,13 +13,14 @@ use crate::agent::Steps;
 use crate::event::Step;
 use crate::tools::{ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 
-const MOMENT: Duration = Duration::from_secs(2);
+pub const LINE_WAIT: Duration = Duration::from_secs(2);
 /// The wait after another call has waited in vain, as with a Codex that no longer writes such lines. It is not nothing,
 /// because the lines of 0.164.0 are often here a tenth of a millisecond after the call.
 const GLANCE: Duration = Duration::from_millis(20);
 
 pub struct Calls {
   tools: Arc<dyn Toolbox>,
+  line_wait: Duration,
   single: Mutex<Single>,
 }
 
@@ -36,9 +37,10 @@ struct Unknown {
 }
 
 impl Calls {
-  pub fn of(tools: Arc<dyn Toolbox>) -> Self {
+  pub fn of(tools: Arc<dyn Toolbox>, line_wait: Duration) -> Self {
     Self {
       tools,
+      line_wait,
       single: Mutex::default(),
     }
   }
@@ -82,7 +84,7 @@ impl Calls {
       }
       None => single.calls.push(Unknown { call: call.clone(), id }),
     }
-    (known, if single.in_vain { GLANCE } else { MOMENT })
+    (known, if single.in_vain { GLANCE } else { self.line_wait })
   }
 
   fn single(&self) -> MutexGuard<'_, Single> {

@@ -5,7 +5,7 @@ use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Entry, Next, What};
 use simpleharness_link::messages::Reply;
 use simpleharness_link::project::Surroundings;
-use simpleharness_link::task::Task;
+use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews};
 use simpleharness_ui::signals::set;
@@ -130,6 +130,7 @@ impl Stand {
     if self.look.as_ref().is_some_and(|look| look.connection == connection) {
       return None;
     }
+    self.story.breaks_off(None);
     let (number, after) = (next(), self.story.last());
     self.look = Some(Look {
       number,
@@ -139,6 +140,22 @@ impl Stand {
       has_heard: false,
     });
     Some((number, after))
+  }
+
+  pub fn breaks_off(&mut self, at: u64) {
+    if self.view.opening == Opening::Reading {
+      return;
+    }
+    self.story.breaks_off(Some(at));
+    self.view.told = self.story.told();
+    let tasks = self.tasks.iter().map(|task| match task.state.is_over() {
+      true => task.clone(),
+      false => Arc::new(Task {
+        state: TaskState::Stopped { at },
+        ..Task::clone(task)
+      }),
+    });
+    self.view.tasks = tasks.collect();
   }
 
   pub fn leave(&mut self) -> Option<u64> {
