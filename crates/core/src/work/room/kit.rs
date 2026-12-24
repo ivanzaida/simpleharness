@@ -139,8 +139,7 @@ impl Kit {
 
   pub async fn agent(&self, account: &str) -> Result<Arc<dyn Agent>, SettingsError> {
     let nowhere = Browser::new(|_| Err(io::Error::other(told!("sign_in.not_from_a_chat"))));
-    let agent = self.parts.agents.agent(&self.parts.settings, account, nowhere);
-    Ok(self.parts.limits.watched(account, agent.await?))
+    self.parts.agent(account, nowhere).await
   }
 
   /// Only between two turns: an agent at work was told of the folders and skills that this replaces.
