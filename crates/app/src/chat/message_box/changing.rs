@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use simpleharness_link::chat::{Message, Waiting};
 use simpleharness_link::messages::{TakenOut, With};
-use simpleharness_link::turn::Image;
 use simpleharness_ui::clock::Clock;
 
 use super::just_put::{is_just_put, is_put};
@@ -161,13 +160,8 @@ fn comes(clock: &Clock, chat: &OpenChat, pressed: Duration, row: Arc<Waiting>, t
 
 fn is_in_box(clock: &Clock, chat: &OpenChat, message: Message, with: With, what: Edits) {
   forget_all_refused(chat);
-  // The box tells its pictures apart by their bytes, and the same one can be in a message twice.
-  let pictures = message.images.into_iter().map(|Image { media_type, bytes }| {
-    let bytes = Arc::from(&*bytes);
-    Attached::from(Image { media_type, bytes })
-  });
   let editing = Editing {
-    draft: Draft::new(message.text, pictures.collect()),
+    draft: Draft::of(message),
     what,
     stood_there_before: chat.editing.get_untracked(),
   };

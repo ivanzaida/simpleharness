@@ -2,13 +2,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{Entry, Goes, Next, Waiting, What};
+use simpleharness_link::chat::{Compacted, Entry, Goes, Next, Waiting, What};
 use simpleharness_link::later::Planned;
 use simpleharness_link::messages::Reply;
 use simpleharness_link::project::Surroundings;
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told;
-use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews};
+use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews};
 use simpleharness_ui::signals::set;
 
 use crate::known::connection::No;
@@ -315,8 +315,12 @@ impl Stand {
 
 impl Works {
   fn hear(&mut self, entry: &Entry, happened: &mut Happened) {
-    let (account, ended) = match &entry.what {
-      What::Begun(begun) => {
+    let failure = |ended: &Ended| match ended {
+      Ended::Failed(failure) => Some(failure.clone()),
+      _ => None,
+    };
+    let (account, failure): (_, Option<Failure>) = match &entry.what {
+      What::Begun(begun) | What::Compacts { by: begun, .. } => {
         self.account = Some(begun.account.clone());
         return;
       }
@@ -329,15 +333,16 @@ impl Works {
       }
       What::Ended(ended) => {
         self.last_end = entry.number;
-        (self.account.as_ref(), ended)
+        (self.account.as_ref(), failure(ended))
       }
+      What::Compacted(Compacted::Failed(failure)) => (self.account.as_ref(), Some(failure.clone())),
       What::Helped(Helped {
         helper,
         what: HelperNews::Ended(ended),
-      }) => (self.helper_accounts.get(helper), ended),
+      }) => (self.helper_accounts.get(helper), failure(ended)),
       _ => return,
     };
-    if let (Some(account), Ended::Failed(failure)) = (account, ended)
+    if let (Some(account), Some(failure)) = (account, failure)
       && matches!(
         failure.kind,
         FailureKind::SignedOut | FailureKind::KeyRefused | FailureKind::NotInstalled

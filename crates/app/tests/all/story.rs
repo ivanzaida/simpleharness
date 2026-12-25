@@ -13,7 +13,7 @@ use simpleharness::story::{
 };
 use simpleharness_link::approval::{Approval, Decision, Need, Offer};
 use simpleharness_link::changes::{Edited, How, Lines};
-use simpleharness_link::chat::{Begun, Entry, Next, Picture, Question, Reply, What};
+use simpleharness_link::chat::{Begun, Compacted, Entry, Next, Picture, Question, Reply, What};
 use simpleharness_link::question::{Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told;
@@ -80,6 +80,19 @@ fn says(line: &Line) -> String {
     Says::Unanswered(unanswered) => format!("no answer, next is {} of {:?}", unanswered.attempt, unanswered.of),
     Says::SumsUp { .. } => "sums up".into(),
     Says::SummedUp { agent } => format!("{agent} has summed up"),
+    Says::Compacts(compacts) => {
+      let became = match &compacts.became {
+        None => "works",
+        Some(Compacted::Done { .. }) => "done",
+        Some(Compacted::Failed(_)) => "failed",
+        Some(Compacted::Stopped) => "stopped",
+        Some(Compacted::Interrupted) => "interrupted",
+      };
+      format!(
+        "{} sums up all: {became}, last: {}",
+        compacts.by.agent, compacts.is_last
+      )
+    }
     Says::End(end) => format!("{:?} by {}, last: {}", end.how, end.by.account, end.is_last),
     Says::GoesOnFrom { chat, title } => format!("goes on from {chat}, {title}"),
     Says::Woken(woken) => woken_says(woken),
@@ -2032,6 +2045,61 @@ fn story_a_model_that_keeps_silent_does_so_until_the_next_step() {
   }
   chat.ends(Ended::Stopped);
   assert_eq!(after_the_byline(&chat).len(), 1);
+}
+
+#[test]
+fn story_says_on_one_line_how_the_whole_chat_was_summed_up() {
+  let by = claude();
+  let mut chat = begun();
+  chat.text("One.");
+  chat.ends(failed(FailureKind::Other));
+  let end = after_the_byline(&chat).remove(1);
+  chat.sums_up(&by, "the numbers");
+  let line = |chat: &Conversation| last(&told(chat)).clone();
+  let works = line(&chat);
+  assert_eq!(says(&works), "Claude Code sums up all: works, last: true");
+  assert_eq!(
+    after_the_byline(&chat)[1],
+    end,
+    "the turn before it can still be tried again"
+  );
+  assert_eq!(
+    told(&chat).answers.unwrap().agent,
+    told(&begun()).answers.unwrap().agent,
+    "it is no turn"
+  );
+
+  let mut story = Story::default();
+  story.take(Next::Entries(chat.entries.clone()));
+  story.breaks_off(Some(chat.at));
+  assert_eq!(
+    says(last(&story.told())),
+    "Claude Code sums up all: interrupted, last: true"
+  );
+  story.breaks_off(None);
+  assert_eq!(last(&story.told()), &works);
+
+  chat.has_summed_up(Compacted::Stopped);
+  let stopped = line(&chat);
+  assert_eq!(
+    (stopped.key, &*says(&stopped)),
+    (works.key, "Claude Code sums up all: stopped, last: true")
+  );
+  chat.sums_up(&by, "");
+  let summary = "All is well.".to_owned();
+  chat.has_summed_up(Compacted::Done { summary });
+  let lines = after_the_byline(&chat);
+  let expected = [
+    "One.",
+    &*end,
+    "Claude Code sums up all: stopped, last: false",
+    "Claude Code sums up all: done, last: true",
+  ];
+  assert_eq!(lines, expected);
+  chat.said("Go on.");
+  let lines = after_the_byline(&chat);
+  assert_eq!(lines[3], "Claude Code sums up all: done, last: false");
+  assert!(lines[1].ends_with("last: false"), "{}", lines[1]);
 }
 
 #[test]

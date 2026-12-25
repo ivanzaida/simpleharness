@@ -775,6 +775,8 @@ is drawn on the page `Side Pane`.
   one only in its `app-server`, where it takes no words on what to keep.
 - What acts right away: a new chat, summing up, the menus of model, mode and usage, the changes, the browser. Names that people know from
   Claude Code and Codex find the same thing here, `/clear` the new chat.
+- What acts takes only itself out of the box. With `/new` the other words, pictures and files go along into the new chat, before what stands
+  there already. `/init` puts words into the box that you can still change, and what is not possible now is grey with the reason.
 
 **Commands of your own in JavaScript**, in `.simpleharness/commands` of a project or of your own folder. They are in the same menu. What
 they can do is one API for all scripts of the app, also for workflows and extensions later: `docs/scripts.md`.
