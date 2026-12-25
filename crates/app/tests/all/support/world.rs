@@ -317,6 +317,7 @@ impl World {
       | Ask::SignOutOfServer(_) => unreachable!("the runner does this itself"),
 
       Ask::Usage { account, again } => self.asks_for_usage(account, *again, now),
+      Ask::LooksAt(_) => {}
 
       Ask::TakeOut { .. } | Ask::PutBack { .. } | Ask::SendNow { .. } => {
         unreachable!("no window asks for this yet")

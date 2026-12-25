@@ -318,6 +318,7 @@ impl Keeper {
   }
 
   async fn begin(&mut self, given: Begin, anew: bool) {
+    self.shared.begins(&given.by.name, &given.by.account);
     let Known {
       session,
       parts,

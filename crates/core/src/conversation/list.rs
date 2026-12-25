@@ -1,15 +1,31 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use rusqlite::Transaction;
-use simpleharness_link::chat::{ChatId, Listed, Now, Outcome};
+use simpleharness_link::chat::{ChatId, Entry, Listed, Now, Outcome};
 use tokio::sync::watch;
 
 use super::{ChatError, database};
 use crate::store::{Store, StoreError};
 
+#[derive(Clone, Debug)]
+pub enum Happened {
+  Begins {
+    agent: String,
+    account: String,
+  },
+  Entry(Arc<Entry>),
+  /// Comes after the entries that have brought it about.
+  Now(Now),
+  Deleted,
+}
+
+/// It runs while the chat is locked, so it can only hand on what it hears.
+pub type Listener = Box<dyn Fn(ChatId, Happened) + Send + Sync>;
+
 pub(super) struct List {
   pub store: Arc<Store>,
+  listener: OnceLock<Listener>,
   marks: Mutex<HashMap<ChatId, Mark>>,
   /// It only grows while `marks` is held.
   newest: watch::Sender<u64>,
@@ -27,8 +43,19 @@ impl List {
   pub fn new(store: Arc<Store>) -> Self {
     Self {
       store,
+      listener: OnceLock::new(),
       marks: Mutex::default(),
       newest: watch::Sender::new(0),
+    }
+  }
+
+  pub fn tell(&self, listener: Listener) {
+    let _ = self.listener.set(listener);
+  }
+
+  pub fn tells(&self, chat: ChatId, happened: Happened) {
+    if let Some(listener) = self.listener.get() {
+      listener(chat, happened);
     }
   }
 
@@ -52,6 +79,7 @@ impl List {
 
   pub fn set_now(&self, chat: ChatId, now: Now, ended: Option<Outcome>) {
     self.change(chat, |mark| (mark.now, mark.ended) = (now, ended));
+    self.tells(chat, Happened::Now(now));
   }
 
   fn change(&self, chat: ChatId, work: impl FnOnce(&mut Mark)) {

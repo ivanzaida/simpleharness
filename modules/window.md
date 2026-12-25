@@ -3,7 +3,7 @@
 State: building
 Branch: worktree-module-window
 
-Step 3 of `PLAN.md`: the window, on lurq 0.85. First the ground, which whoever runs the module builds alone. Then the tasks, in waves. The tasks of a wave are built side by side, and what they built
+Step 3 of `PLAN.md`: the window, on lurq 0.87. First the ground, which whoever runs the module builds alone. Then the tasks, in waves. The tasks of a wave are built side by side, and what they built
 is merged before the next wave begins; only waves 2 and 3 are one run.
 
 | Wave | Tasks | Begins when |
@@ -284,7 +284,7 @@ that a wave is not taken for the whole module.
 - A fault in lurq is not worked around: report it with the smallest example that shows it, and do the rest.
 - Ask nobody. Decide as a careful person would, and name it in your report.
 
-What is good to know of lurq 0.85, whose source is in `E:/Tools/rust/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/lurq-0.85.0/`: the controls in `src/ui/`, the elements in `src/components/`,
+What is good to know of lurq 0.87, whose source is in `E:/Tools/rust/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/lurq-0.87.0/`: the controls in `src/ui/`, the elements in `src/components/`,
 how they are used in `examples/` and `tests/`.
 
 - Handlers of keys and presses are set on a `Row`, a `Column` or a `Button`, before it becomes an `Element`; an `Element` takes `.id`, `.key` and `.class` only. An icon button gets its tooltip by
