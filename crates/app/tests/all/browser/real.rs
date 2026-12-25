@@ -337,25 +337,34 @@ fn browser_real_page_comes_once_its_server_runs() {
 fn browser_real_page_without_a_history_goes_nowhere() {
   let _one = one_at_a_time();
   let (stage, folder) = (super::stage(), Folder::new());
-  let site = Site::new();
-  let address = format!("{}/#today", site.address());
-  drop(site);
   let browser = folder.browser(&stage);
   let mut window = Window::on(&stage, &browser);
-  window.screen.write(&address);
+  window.screen.write("nowhere.example/a");
   window.screen.key("Enter");
-  let is_said = |screen: &mut Screen<'_>| screen.shows("does not answer") && screen.is_there("browser-reload");
-  window.until("it is said that nobody answers", is_said);
-  let page = window.screen.bounds("browser-page");
-  window
-    .screen
-    .click_at(page.x + 40.0, page.y + 40.0, MouseButton::Back, 1);
-  window
-    .screen
-    .click_at(page.x + 40.0, page.y + 40.0, MouseButton::Forward, 1);
+  let is_said = |screen: &mut Screen<'_>| {
+    screen.shows("nowhere.example does not exist") && screen.is_there("browser-reload")
+  };
+  window.until("there is no such site", is_said);
+  // The browser looks by itself whether it comes, first after a second and then after five, and that would be said as well.
   window.rests();
-  assert!(is_said(&mut window.screen), "{}", window.screen.texts());
-  let site = Site::at(&address.replace("/#today", ""));
+  window.rests();
+  let page = window.screen.bounds("browser-page");
+  for button in [MouseButton::Back, MouseButton::Forward] {
+    window.screen.click_at(page.x + 40.0, page.y + 40.0, button, 1);
+    window.rests();
+    assert!(is_said(&mut window.screen), "{button:?}: {}", window.screen.texts());
+  }
+
+  let site = Site::new();
+  let address = site.address();
+  drop(site);
+  window.screen.click("browser-address");
+  window.screen.write(&format!("{address}/#today"));
+  window.screen.key("Enter");
+  window.until("nobody answers there", |screen| {
+    screen.shows("does not answer") && screen.is_there("browser-reload")
+  });
+  let site = Site::at(&address);
   window.is_called_while_it_is_looked_for("Ferry times");
   assert_eq!(
     front(&window.screen).unwrap().address().get_untracked(),
