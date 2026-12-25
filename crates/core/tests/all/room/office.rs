@@ -246,7 +246,13 @@ impl Office {
       ..Options::default()
     };
     let limits = Arc::new(Limits::open(store.clone(), settings.clone()).await.unwrap());
-    let usage = Usage::open(store.clone(), settings.clone(), agents.clone(), NOT_TWICE_WITHIN);
+    let usage = Usage::open(
+      store.clone(),
+      settings.clone(),
+      agents.clone(),
+      limits.clone(),
+      NOT_TWICE_WITHIN,
+    );
     let usage = Arc::new(usage.await.unwrap());
     let searching = Searching::new(settings.clone(), agents.clone(), limits.clone(), usage.clone());
     let parts = Parts {
