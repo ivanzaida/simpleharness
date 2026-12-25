@@ -345,12 +345,13 @@ impl Work {
         place,
       } => {
         says_something(&message)?;
+        let door = self.rooms.at_door(chat).await;
         let listed = chats.listed(chat).await?;
         if is_to_be_made(&listed) {
-          self.say_first(&listed, message, &with, place).await?;
+          self.say_first(door, &listed, message, &with, place).await?;
         } else {
           let say = async |room: &Room, given_up: &CancellationToken| room.say(message, &with, place, given_up).await;
-          self.rooms.begin(chat, say).await?;
+          self.rooms.begin_at(door, say).await?;
         }
       }
       Ask::TakeOut { chat, waiting } => {
@@ -378,16 +379,16 @@ impl Work {
         chat.put_back(waiting, message, by).await?;
       }
       Ask::SendNow { chat, waiting } => {
-        let listed = chats.listed(chat).await?;
-        if is_to_be_made(&listed) {
+        let door = self.rooms.at_door(chat).await;
+        if is_to_be_made(&chats.listed(chat).await?) {
           self.has_project(chat).await?;
           let chat = chats.chat(chat).await?;
           if chat.send_now(waiting)? {
-            self.rooms.begin_beside(chat);
+            Rooms::begin_beside(door, chat);
           }
         } else {
           let send = async |room: &Room, given_up: &CancellationToken| room.send_now(waiting, given_up).await;
-          self.rooms.begin(chat, send).await?;
+          self.rooms.begin_at(door, send).await?;
         }
       }
       Ask::TellNow { chat, untold, with } => {

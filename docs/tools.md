@@ -35,7 +35,7 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 | `present_plan` | shows a plan and waits for your yes before anything is changed | 4 |
 | **Agents** | | |
 | `delegate` | gives a task to another agent, or goes on with an earlier helper, and returns its answer | 2 |
-| `worktree` | makes, enters and leaves a separate copy of the project, so that helpers can work side by side | later |
+| `worktree` | makes, enters and leaves a separate copy of the project. Until then you choose [a worktree](worktrees.md) for a chat, and need no tool for it | later |
 | `run_script` | runs a small script that calls the other tools, for many calls at once | later |
 | **Knowledge and time** | | |
 | `skill` | loads the instructions of a skill | 2 |

@@ -9,7 +9,8 @@ use simpleharness_link::worktree::{Busy, Look, Stage, WorktreeId};
 use tokio_util::sync::CancellationToken;
 
 use super::refusal::refused;
-use super::room::{begun, pictures};
+use super::room::{begun, kit, pictures};
+use super::rooms::{AtDoor, Rooms};
 use super::{Parts, Work};
 
 pub fn is_to_be_made(chat: &Listed) -> bool {
@@ -25,6 +26,7 @@ impl Work {
     from: Option<&str>,
   ) -> Result<ChatId, Refusal> {
     let mode = self.mode_of_new(project, mode)?;
+    kit::is_there(project)?;
     let worktree = self.parts.worktrees.wanted(project, from).await?;
     let chat = self.parts.chats.begin_in(project, mode, Some(worktree)).await?;
     self.remember_choice(project, true).await;
@@ -56,6 +58,7 @@ impl Work {
   /// still there with the reason and can be sent again.
   pub(super) async fn say_first(
     &self,
+    door: AtDoor,
     listed: &Listed,
     mut message: Message,
     with: &With,
@@ -67,7 +70,7 @@ impl Work {
     let by = begun(&self.parts.settings.now(), with)?;
     let chat = self.parts.chats.chat(listed.id).await?;
     chat.wait_first(message, by, place).await?;
-    self.rooms.begin_beside(chat);
+    Rooms::begin_beside(door, chat);
     Ok(())
   }
 
@@ -112,6 +115,7 @@ impl Work {
 
   pub(super) async fn restore_worktree(&self, id: WorktreeId) -> Result<(), Refusal> {
     let worktrees = &self.parts.worktrees;
+    kit::is_there(&worktrees.row(id).await?.project)?;
     let chats = worktrees.chats(id).await?;
     let restore = async |given_up: &CancellationToken| Ok(worktrees.restore(id, given_up).await.map(drop)?);
     self.rooms.without(&chats, restore).await

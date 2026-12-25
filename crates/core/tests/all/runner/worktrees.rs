@@ -360,6 +360,33 @@ fn runner_lets_changes_wait_by_folder_and_not_by_chat() {
 }
 
 #[test]
+fn runner_asks_while_another_chat_has_the_folder_and_changes_it_after_that() {
+  near(Arc::new(OfSettings), async |near| {
+    let mut set = set(near, [waits_for("go", false), Say::text("Went.")]).await;
+    let model = Model::start([writes("asked.txt", "1"), Say::text("Written.")]).await;
+    let other_account = another_account(&set.one, "Other", &model).await;
+    let project = set.project.clone();
+    let runs = set.one.begin(&project, Some(Mode::Autopilot)).await;
+    let asks = set.one.begin(&project, Some(Mode::Read)).await;
+    for chat in [runs, asks] {
+      set.one.open(chat).await;
+    }
+    set.one.say(runs, &set.account, "Run").await;
+    let is_running = |one: &Screen| one.open[&runs].tasks.as_ref().is_some_and(|tasks| !tasks.is_empty());
+    set.one.until(is_running).await;
+    set.one.say(asks, &other_account, "Ask").await;
+    let question = set.one.until_asked(asks).await;
+    set.one.allow(asks, question).await;
+    set.one.until(|one| one.open[&asks].asked().is_empty()).await;
+    assert!(!set.folder.join("asked.txt").exists() && set.one.open[&runs].ends().is_empty());
+    fs::write(set.folder.join("go"), "").unwrap();
+    set.one.until_ended(asks, 1).await;
+    set.one.until_ended(runs, 1).await;
+    assert!(set.folder.join("asked.txt").exists());
+  });
+}
+
+#[test]
 fn runner_lets_nobody_wait_for_an_answer_in_another_chat() {
   near(Arc::new(OfSettings), async |near| {
     let mut set = set(near, [writes("asked.txt", "1"), Say::text("One.")]).await;
@@ -542,6 +569,23 @@ fn runner_goes_on_in_no_folder_that_has_lost_its_worktree() {
     assert_eq!(git(&set.folder, &["log", "--oneline"]).lines().count(), 1);
     assert_eq!(git(&set.folder, &["status", "--porcelain"]), before);
     assert_eq!(set.look(made.id).await.stand, Stand::Replaced);
+
+    // Nor in one that somebody else has made there.
+    fs::remove_dir_all(&folder).unwrap();
+    git(&set.folder, &["worktree", "prune"]);
+    git(
+      &set.folder,
+      &["worktree", "add", "--quiet", "-b", "theirs", &made.folder],
+    );
+    let refused = set.one.refused(super::screen::say(chat, &set.account, "Two")).await;
+    assert_eq!(refused.told.key, "worktree.folder_gone");
+    set.one.done(Ask::RestoreWorktree(made.id)).await;
+    let is_another = |one: &Screen| {
+      let worktree = one.shown(chat).chat.worktree.as_ref().unwrap();
+      worktree.stage == Stage::Made && worktree.folder != made.folder
+    };
+    set.one.until(is_another).await;
+    assert_eq!(set.one.shown(chat).chat.worktree.as_ref().unwrap().branch, "one");
   });
 }
 

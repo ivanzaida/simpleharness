@@ -101,9 +101,55 @@ async fn worktree_without_a_branch_leaves_one_for_its_commits() {
   let made = commit(top(&row), &[("one.txt", "1\n")]);
   let contents = desk.contents(row.id).await;
   assert_eq!((contents.branch, contents.unmerged), (None, 1));
+  // As long as it stays, it needs none.
+  let held = fs::File::open(top(&row).join("a.txt")).unwrap();
+  assert!(desk.remove(row.id).await.is_err());
+  assert_eq!(desk.branches(), ["main", "one"]);
+  drop(held);
   assert_eq!(desk.remove(row.id).await.unwrap(), ["one-2"]);
   assert_eq!(desk.branches(), ["main", "one-2"]);
   assert_eq!(git(&desk.project, &["rev-parse", "one-2"]), made);
+
+  // Also if somebody has deleted the folder before.
+  for is_restored in [true, false] {
+    let row = desk.make("Two").await;
+    git(top(&row), &["checkout", "--quiet", "--detach"]);
+    let made = commit(top(&row), &[("two.txt", if is_restored { "1\n" } else { "2\n" })]);
+    fs::remove_dir_all(top(&row)).unwrap();
+    match is_restored {
+      true => drop(desk.restore(row.id).await.unwrap()),
+      false => drop(desk.worktrees.remove(row.id, "").await.unwrap()),
+    }
+    let holding = git(
+      &desk.project,
+      &["branch", "--contains", &made, "--format=%(refname:short)"],
+    );
+    assert_eq!(holding, if is_restored { "two-2" } else { "two-3-2" });
+  }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_whose_branch_an_agent_has_renamed_goes_on_with_that() {
+  let desk = Desk::new().await;
+  let row = desk.make("One").await;
+  git(top(&row), &["branch", "--move", "better"]);
+  let made = commit(top(&row), &[("one.txt", "1\n")]);
+  assert_eq!(desk.contents(row.id).await.branch.as_deref(), Some("better"));
+  assert_eq!(desk.row(row.id).await.branch, "better");
+  fs::remove_dir_all(top(&row)).unwrap();
+  let again = desk.restore(row.id).await.unwrap();
+  assert_eq!(
+    (&*again.branch, git(top(&again), &["rev-parse", "HEAD"])),
+    ("better", made)
+  );
+
+  // One that it has made beside its own is only named.
+  git(top(&again), &["switch", "--quiet", "--create", "beside"]);
+  commit(top(&again), &[("two.txt", "1\n")]);
+  let mut left = desk.remove(row.id).await.unwrap();
+  left.sort();
+  assert_eq!(left, ["beside"]);
+  assert_eq!(desk.branches(), ["beside", "main"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -268,6 +314,22 @@ async fn worktree_that_git_has_forgotten_keeps_what_is_not_committed() {
   let contents = desk.contents(row.id).await;
   assert_eq!((contents.branch.as_deref(), contents.commit), (Some("one"), made));
   assert_eq!(contents.uncommitted.first, ["a.txt", "new.txt"]);
+
+  // The runner has ended after git knew the folder again, and before the folder knew its new part of `.git`.
+  let old = fs::read_to_string(top(&row).join(".git")).unwrap();
+  desk.restore(row.id).await.unwrap();
+  fs::write(
+    top(&row).join(".git"),
+    old.replace(".git/worktrees/", ".git/worktrees/gone-"),
+  )
+  .unwrap();
+  assert_eq!(desk.stand(row.id).await, Stand::Forgotten);
+  desk.restore(row.id).await.unwrap();
+  let contents = desk.contents(row.id).await;
+  assert_eq!(
+    (contents.branch.as_deref(), contents.uncommitted.count),
+    (Some("one"), 2)
+  );
 
   forget();
   git(&desk.project, &["switch", "--quiet", "one"]);

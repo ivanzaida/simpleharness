@@ -11,7 +11,7 @@ use simpleharness_link::agent::Limit;
 use simpleharness_link::chat::{Begun, ChatId, Listed};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::told;
-use simpleharness_link::worktree::{Beginning, Stage, Worktree};
+use simpleharness_link::worktree::{Beginning, Worktree};
 use tokio::sync::Mutex;
 use tokio::task::spawn_blocking;
 use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
@@ -109,8 +109,11 @@ impl Kit {
   ) -> Result<Arc<Self>, Refusal> {
     let worktree = chat.worktree.as_deref().cloned();
     let folder = folder_of(&chat).to_owned();
+    if let Some(worktree) = &worktree {
+      parts.worktrees.is_there(worktree.id).await?;
+    }
     blocking(move || {
-      is_there(&folder, worktree.as_ref())?;
+      is_there(&folder)?;
       let log = open_log(&parts.logs, chat.id)?;
       let setup = Setup {
         workspace: folder.clone().into(),
@@ -195,12 +198,14 @@ impl Kit {
     let trusted = trusted(&self.settings(), &self.project);
     let own = self.parts.home.as_deref().map(skills::kept_in).unwrap_or_default();
     let (desk, skill, folder) = (self.desk.clone(), self.skill.clone(), self.folder.clone());
-    let worktree = self.worktree.clone();
+    if let Some(worktree) = &self.worktree {
+      self.parts.worktrees.is_there(worktree.id).await?;
+    }
     let data = self.parts.data.clone();
     let gone = mem::take(&mut *saved);
     blocking(move || {
       desk.workspace().set_trusted(&trusted, &gone);
-      is_there(&folder, worktree.as_ref())?;
+      is_there(&folder)?;
       skill.offer(skills::find(
         folder.as_ref(),
         &desk.workspace().trusted(),
@@ -372,12 +377,9 @@ pub fn commands(parts: &Parts, folder: &str, trusted: Vec<PathBuf>) -> OfProject
   }
 }
 
-pub fn is_there(project: &str, worktree: Option<&Worktree>) -> Result<(), Refusal> {
-  let is_whole = |worktree: &Worktree| worktree.stage == Stage::Made && top_of(worktree).join(".git").is_file();
+pub fn is_there(project: &str) -> Result<(), Refusal> {
   match fs::metadata(project) {
-    // Without this file git would take what is in there for a part of the project around it.
-    Ok(folder) if folder.is_dir() && worktree.is_none_or(is_whole) => Ok(()),
-    _ if worktree.is_some() => Err(refused(told!("worktree.folder_gone", folder = project))),
+    Ok(folder) if folder.is_dir() => Ok(()),
     Err(error) if error.kind() != io::ErrorKind::NotFound => Err(cannot_be_opened(project, &error)),
     _ => Err(refused(told!("project.folder_gone", folder = project))),
   }
