@@ -659,16 +659,25 @@ Each step is one module or more.
      nor their logos may be part of our name or logo. Showing their logos beside their agents needs their permission.
    - A readme, the licence, and the licences of all that we build on.
 
+## Added to the first version
+
+Decided on 2026-12-25. Both are drawn before they are built.
+
+- **Computer use:** an agent works in programs on your screen that you have allowed. You see it: the agent has a cursor of its own,
+  a sign says that it is at work and how to stop it, and a frame shows what it controls. The page `Computer Use`.
+- **A browser in the side pane**, for you and an agent together, with the crate `lurq_browser`. It uses the engine of Edge that Windows
+  has. The page `Side Pane`.
+
 ## Not in the first version
 
-A task list pane (the plan is shown in the chat), a terminal you type in, a pane with a browser for you.
+A task list pane (the plan is shown in the chat), a terminal you type in.
 
 A search in what was said in your chats: it finds them by their name and project only.
 
 Runners on other computers. The window is built for them, see "Window and runner".
 
 Eight tools: `edit_notebook`, `code_info`, `generate_image`, `worktree`, `run_script`, `remember`, `goal` and `schedule`, see
-`docs/tools.md`. Control of other programs on your screen.
+`docs/tools.md`.
 
 Workflows: several agents work on one task as a script tells them, as in Claude Code. They are drawn on the page `V2 - Workflows` of
 `designs/harness.pen` and described in `docs/workflows.md`. Each task is a workflow of its own with its own progress, also when two
@@ -762,6 +771,47 @@ Extensions: additions to the app with a UI of their own, such as your tasks from
   draw an approval that is not one. An address that it opens in your browser can carry data too, so decide which it may open.
 
 Parallel comparison, a sandbox for commands.
+
+## Version 2: the Mac
+
+The first version is for Windows only. This is what is known on 2026-12-25 from reading our code and lurq's; nothing of it was tried on
+a Mac. lurq 0.87 runs on the latest macOS, but our crates name Windows everywhere and do not compile there yet. When something new is
+tied to Windows, it gets its line here.
+
+**Comes along as it is:** all screens, menus, dialogs, themes and texts; chats, settings and the database; what Claude Code, Codex and
+the APIs say and are told; modes, approvals, plans, questions, skills and helpers; MCP servers on the web; searching, listing and
+comparing files; clipboard, files dragged into the window, input of other scripts.
+
+**Needs a small change:**
+
+| Feature | What changes |
+|---|---|
+| Finding Claude Code, Codex and MCP servers | an app opened from the Dock does not know the PATH of your shell, so it has to be asked for |
+| Signing in to Claude Code | a small script of the shell in place of a `.cmd` |
+| Shortcuts | Cmd in place of Ctrl, also in the words on the screen |
+| Files that run by themselves or hold keys | a list of the Mac's own, such as `LaunchAgents` and `.command` |
+| Names of files | capitals and small letters, and two ways to write an umlaut |
+| Texts that say "Windows" | words of their own |
+
+**Needs a version of its own:**
+
+| Feature | Why |
+|---|---|
+| Starting programs, and Stop | Windows ends all that a program has started, also when we crash. The Mac has nothing like it |
+| Commands of the agents | zsh in place of PowerShell, with a new description for the models |
+| Window and runner | how they find each other, talk, and know that it is the same person |
+| Paths, and changing files safely | approvals rest on where a path really leads, and Windows' locks on open files are missing |
+| Keys of APIs | the Keychain in place of Credential Manager |
+| Notices, and the address `simpleharness://` | notices need a signed app; lurq takes the address already |
+| Title bar | the system's three buttons at the left |
+| Reading web pages, and the `browser` tool | a Mac has no Chromium of its own, so Chrome or Edge has to be installed |
+| The browser in the side pane | `lurq_browser` is for Windows only |
+| Computer use | other ways to see, press and draw over programs, and two permissions that you give in the system's settings |
+| Installing and updating | an app bundle, signed and checked by Apple |
+
+**To be decided then:** what ends the programs if the runner crashes; whether the app stays when its last window closes; which chips and
+versions of macOS. A Mac to build and test on is needed first, and very likely a developer account from the start, for the system
+remembers permissions by an app's signature.
 
 ## Needed from you
 
