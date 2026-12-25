@@ -283,8 +283,13 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
   let settings = SettingsStore::open(store.clone(), keys.clone(), folder.path());
   let settings = Arc::new(settings.await.unwrap());
   let limits = Arc::new(Limits::open(store.clone(), settings.clone()).await.unwrap());
-  let (kept_in, of) = (store.clone(), settings.clone());
-  let usage = Usage::open(kept_in, of, agents.clone(), limits.clone(), usage_not_twice_within);
+  let usage = Usage::open(
+    store.clone(),
+    settings.clone(),
+    agents.clone(),
+    limits.clone(),
+    usage_not_twice_within,
+  );
   let parts = Arc::new(Parts {
     limits,
     usage: Arc::new(usage.await.unwrap()),

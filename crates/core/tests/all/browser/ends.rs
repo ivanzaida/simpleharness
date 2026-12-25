@@ -258,7 +258,7 @@ async fn live_browser_a_computer_that_is_slow_is_not_taken_for_a_page_without_en
     let processes: Vec<_> = processes
       .lines()
       .map(|id| {
-        // SAFETY: without a borrow of anything. The handle is checked and closed when it is dropped.
+        // SAFETY: the call borrows nothing, and only a handle that is open gets an owner.
         let process = unsafe { OpenProcess(PROCESS_SUSPEND_RESUME, 0, id.trim().parse().unwrap()) };
         assert!(!process.is_null(), "{id}");
         unsafe { OwnedHandle::from_raw_handle(process) }
