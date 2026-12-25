@@ -187,34 +187,96 @@ fn words_when_a_planned_message_goes() {
       times_left,
     }),
   };
-  for (next, every, said) in [
-    ("2026-03-12 18:30", None, "today at 18:30"),
-    ("2026-03-13 09:00", None, "tomorrow at 09:00"),
-    ("2026-03-14 09:00", None, "on Saturday at 09:00"),
-    ("2026-03-19 09:00", None, "on 19 March at 09:00"),
-    ("2026-12-28 09:00", None, "on 28 December at 09:00"),
-    ("2027-01-01 09:00", None, "on 1 January 2027 at 09:00"),
-    ("2027-03-12 09:00", None, "on 12 March 2027 at 09:00"),
-    ("2026-03-11 23:00", None, "on 11 March at 23:00"),
-    ("2026-03-13 09:00", Some(Every::Day), "every day at 09:00"),
+  let half_hours = Some(Every::Minutes(30));
+  for (next, every, said, with_the_next) in [
+    ("2026-03-12 18:30", None, "today at 18:30", ""),
+    ("2026-03-13 09:00", None, "tomorrow at 9:00", ""),
+    ("2026-03-14 00:05", None, "on Saturday at 0:05", ""),
+    ("2026-03-19 09:00", None, "on 19 March at 9:00", ""),
+    ("2026-12-28 09:00", None, "on 28 December at 9:00", ""),
+    ("2027-01-01 09:00", None, "on 1 January 2027 at 9:00", ""),
+    ("2027-03-12 09:00", None, "on 12 March 2027 at 9:00", ""),
+    ("2026-03-11 23:00", None, "on 11 March at 23:00", ""),
+    (
+      "2026-03-13 09:00",
+      Some(Every::Day),
+      "every day at 9:00",
+      ", next tomorrow",
+    ),
     // On the night in which summer time begins `next` is another time.
-    ("2026-03-13 10:00", Some(Every::Weekday), "every weekday at 09:00"),
-    ("2026-03-12 14:50", Some(Every::Minutes(30)), "every 30 minutes"),
-    ("2026-03-12 14:50", Some(Every::Minutes(90)), "every 90 minutes"),
-    ("2026-03-12 14:50", Some(Every::Minutes(60)), "every hour"),
-    ("2026-03-12 14:50", Some(Every::Minutes(720)), "every 12 hours"),
+    (
+      "2026-03-16 10:00",
+      Some(Every::Weekday),
+      "every weekday at 9:00",
+      ", next on Monday",
+    ),
+    (
+      "2026-03-19 09:00",
+      Some(Every::Day),
+      "every day at 9:00",
+      ", next on 19 March",
+    ),
+    ("2026-03-12 14:50", half_hours, "every 30 minutes", ", next at 14:50"),
+    (
+      "2026-03-13 00:20",
+      half_hours,
+      "every 30 minutes",
+      ", next tomorrow at 0:20",
+    ),
+    (
+      "2026-03-12 14:50",
+      Some(Every::Minutes(90)),
+      "every 90 minutes",
+      ", next at 14:50",
+    ),
+    (
+      "2026-03-12 14:50",
+      Some(Every::Minutes(60)),
+      "every hour",
+      ", next at 14:50",
+    ),
+    (
+      "2026-03-14 14:50",
+      Some(Every::Minutes(720)),
+      "every 12 hours",
+      ", next on Saturday at 14:50",
+    ),
   ] {
     let times = times(next, every, None);
     assert_eq!(&*says.planned(&times, thursday, &zone), said);
+    let whole = format!("{said}{with_the_next}");
+    assert_eq!(&*says.planned_with_the_next(&times, thursday, &zone), whole);
     assert_eq!(says.planned_end(&times, thursday, &zone), None);
   }
-  for (many, last, said) in [
-    (5, "2026-03-18 09:00", "5 times, the last on Wednesday at 09:00"),
-    (1, "2026-03-12 17:20", "once, today at 17:20"),
-    (200, "2027-03-11 09:00", "200 times, the last on 11 March 2027 at 09:00"),
+  for (every, many, last, said) in [
+    (Every::Weekday, 5, "2026-03-18 09:00", "5 times, the last on Wednesday"),
+    (Every::Day, 1, "2026-03-13 09:00", "once, tomorrow"),
+    (
+      Every::Minutes(30),
+      6,
+      "2026-03-12 17:20",
+      "6 times, the last today at 17:20",
+    ),
+    (
+      Every::Weekday,
+      200,
+      "2027-03-11 09:00",
+      "200 times, the last on 11 March 2027",
+    ),
   ] {
-    let times = times(last, Some(Every::Weekday), Some((last, many)));
+    let times = times(last, Some(every), Some((last, many)));
     assert_eq!(says.planned_end(&times, thursday, &zone).as_deref(), Some(said));
+  }
+  for (at, said) in [
+    ("2026-03-12 09:00", "today at 9:00"),
+    ("2026-03-11 09:00", "yesterday at 9:00"),
+    ("2026-03-06 18:30", "Friday at 18:30"),
+    ("2026-03-05 18:30", "5 March at 18:30"),
+    ("2025-12-31 18:30", "31 December 2025 at 18:30"),
+    ("2026-03-13 09:00", "tomorrow at 9:00"),
+    ("2026-03-14 09:00", "Saturday at 9:00"),
+  ] {
+    assert_eq!(&*says.for_time(time(at), thursday, &zone), said);
   }
 }
 
@@ -222,70 +284,69 @@ fn words_when_a_planned_message_goes() {
 fn words_that_ask_say_when_a_series_begins_later_than_it_sounds() {
   let (zone, says) = (screen::zone(), english());
   let (thursday, friday, saturday) = ("2026-03-12 14:20", "2026-03-13 14:20", "2026-03-14 14:20");
-  let half_hours = Every::Minutes(30);
+  let half_hours = Some(Every::Minutes(30));
+  let (day, weekday) = (Some(Every::Day), Some(Every::Weekday));
   for (now, next, every, said) in [
-    (thursday, "2026-03-12 18:00", Every::Day, "every day at 18:00"),
-    (thursday, "2026-03-13 09:00", Every::Day, "every day at 09:00"),
-    (thursday, "2026-03-13 14:20", Every::Day, "every day at 14:20"),
+    (thursday, "2026-03-12 18:00", None, "today at 18:00"),
+    (thursday, "2026-03-13 09:00", None, "tomorrow at 9:00"),
+    // No word stands there twice, such as "Go on on Saturday".
+    (thursday, "2026-03-14 09:00", None, "Saturday at 9:00"),
+    (thursday, "2026-12-28 09:00", None, "28 December at 9:00"),
+    (thursday, "2027-12-28 09:00", None, "28 December 2027 at 9:00"),
+    (thursday, "2026-03-12 18:00", day, "every day at 18:00"),
+    (thursday, "2026-03-13 09:00", day, "every day at 9:00"),
+    (thursday, "2026-03-13 14:20", day, "every day at 14:20"),
     (
       thursday,
       "2026-03-13 18:00",
-      Every::Day,
-      "every day at 18:00, first tomorrow at 18:00",
+      day,
+      "every day at 18:00, first tomorrow at 18:00,",
     ),
     (
       thursday,
       "2026-03-14 09:00",
-      Every::Day,
-      "every day at 09:00, first on Saturday at 09:00",
+      day,
+      "every day at 9:00, first on Saturday at 9:00,",
     ),
-    (friday, "2026-03-16 09:00", Every::Weekday, "every weekday at 09:00"),
-    (saturday, "2026-03-16 18:00", Every::Weekday, "every weekday at 18:00"),
+    (friday, "2026-03-16 09:00", weekday, "every weekday at 9:00"),
+    (saturday, "2026-03-16 18:00", weekday, "every weekday at 18:00"),
     (
       saturday,
       "2026-03-17 18:00",
-      Every::Weekday,
-      "every weekday at 18:00, first on Tuesday at 18:00",
+      weekday,
+      "every weekday at 18:00, first on Tuesday at 18:00,",
     ),
     (
       thursday,
       "2026-03-12 14:50",
       half_hours,
-      "every 30 minutes, first today at 14:50",
+      "every 30 minutes, first today at 14:50,",
     ),
     (
       thursday,
       "2027-01-05 03:00",
       half_hours,
-      "every 30 minutes, first on 5 January 2027 at 03:00",
+      "every 30 minutes, first on 5 January 2027 at 3:00,",
     ),
     // Whoever comes back after days still finds the question.
-    (saturday, "2026-03-13 09:00", Every::Day, "every day at 09:00"),
+    (saturday, "2026-03-13 09:00", day, "every day at 9:00"),
     (
       saturday,
       "2026-03-13 09:00",
       half_hours,
-      "every 30 minutes, first on 13 March at 09:00",
+      "every 30 minutes, first on 13 March at 9:00,",
     ),
   ] {
     let times = Times {
       next: time(next),
-      every: Some(every),
+      every,
       clock: next[11..].to_owned(),
       end: None,
     };
-    assert_eq!(&*says.planned_from(&times, time(now), &zone), said, "{now}");
+    let (key, values) = says.goes_on(&times, time(now), &zone);
+    let asks = says.t_args(key, values.into_iter().chain([("message", "Look.".to_owned())]));
+    assert_eq!(&*asks, format!("Go on {said} with Look."), "{now}");
   }
-  let once = Times {
-    next: time("2027-12-28 09:00"),
-    every: None,
-    clock: "09:00".to_owned(),
-    end: None,
-  };
-  assert_eq!(
-    &*says.planned_from(&once, time(thursday), &zone),
-    "on 28 December 2027 at 09:00"
-  );
 }
 
 #[test]

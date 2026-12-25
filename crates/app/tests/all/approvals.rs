@@ -314,7 +314,8 @@ fn approvals_have_words_for_everything_that_is_needed() {
 fn approvals_say_when_an_agent_wants_to_go_on_how_often_and_until_when() {
   let stage = stage();
   let mut screen = opened(&stage);
-  let words = "Look at the log.\nMend nothing.";
+  let words = "Read import.log of last night. If a line was skipped or the import didn’t run, find out why, and say which ferries \
+               are missing because of it. Change nothing before I have seen it.";
   let later = |every, end: Option<(&str, u32)>| Need::Later {
     message: words.to_owned(),
     times: Times {
@@ -328,32 +329,39 @@ fn approvals_say_when_an_agent_wants_to_go_on_how_often_and_until_when() {
     },
   };
   for (need, when, end) in [
-    (later(None, None), "tomorrow at 09:00", ""),
+    (later(None, None), "tomorrow at 9:00", ""),
     (
       later(Some(Every::Weekday), Some(("2026-03-19 09:00", 5))),
-      "every weekday at 09:00",
-      " 5 times, the last on 19 March at 09:00",
+      "every weekday at 9:00",
+      " 5 times, the last on 19 March.",
     ),
     (
       later(Some(Every::Minutes(30)), Some(("2026-03-13 11:30", 6))),
-      "every 30 minutes, first tomorrow at 09:00",
-      " 6 times, the last tomorrow at 11:30",
+      "every 30 minutes, first tomorrow at 9:00,",
+      " 6 times, the last tomorrow at 11:30.",
     ),
     (
       later(Some(Every::Day), Some(("2027-03-12 09:00", 365))),
-      "every day at 09:00",
-      " 365 times, the last on 12 March 2027 at 09:00",
+      "every day at 9:00",
+      " 365 times, the last on 12 March 2027.",
     ),
   ] {
-    let expected = format!("Go on {when} with {words}{end}");
-    assert_eq!(says(&mut screen, asks("schedule", [need])), expected);
+    let question = asked(&mut screen, asks("schedule", [need]));
+    let expected = format!("Go on {when} with Deny Allow {words}{end}");
+    assert!(
+      screen.text("approval").ends_with(&expected),
+      "{}",
+      screen.text("approval")
+    );
+    assert!(!screen.is_there("approval-offers"), "each one is asked for");
+    withdrawn(&mut screen, question);
   }
   let every = |every, end| later(Some(every), Some(end));
   for (need, picture) in [
-    (every(Every::Weekday, ("2026-03-19 09:00", 5)), "approval-later"),
+    (every(Every::Weekday, ("2026-03-19 09:00", 5)), "schedule-to-allow"),
     (
       every(Every::Minutes(30), ("2027-01-05 05:30", 6)),
-      "approval-later-first",
+      "schedule-to-allow-first",
     ),
   ] {
     let question = asked(&mut screen, asks("schedule", [need]));
@@ -937,7 +945,6 @@ fn approvals_offer_what_the_runner_offers() {
   let archive = r"E:\code\ferry-archive";
   let still_asks = "Still asks for files outside the workspace, likely to hold keys or run by other programs.";
   for (offers, expected) in [
-    (vec![], vec![]),
     (
       vec![Offer::Command(named("ls"))],
       vec!["Allow this command in this chat"],

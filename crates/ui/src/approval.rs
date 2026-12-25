@@ -78,6 +78,11 @@ pub enum About {
   },
   Link(String),
   Words(String),
+  /// Alone in its approval, what needs more than a line goes below the verb and the buttons, where it has the whole width.
+  Message {
+    words: String,
+    end: Option<String>,
+  },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -263,7 +268,9 @@ struct Asking {
   high: Signal<f32>,
   scrolls: Signal<bool>,
   unseen: Signal<Unseen>,
+  beside_the_buttons: Signal<f32>,
   watching: Watching,
+  watching_the_buttons: Watching,
   scrolled: ScrollState,
 }
 
@@ -302,7 +309,9 @@ impl Component for Asking {
       high: ctx.signal(window.info().logical_height()),
       scrolls: ctx.signal(false),
       unseen: Signal::new(Unseen::default()),
+      beside_the_buttons: Signal::new(0.0),
       watching: Watching::default(),
+      watching_the_buttons: Watching::default(),
       scrolled: ScrollState::new(),
     }
   }
@@ -327,13 +336,37 @@ impl Component for Asking {
       .align_items(Alignment::Center)
       .justify(Justify::Center)
       .child(symbol);
-    let asked = Row::new()
+    let below = self.goes_below(ctx, &approval);
+    let (whole, buttons) = (ctx.element_ref(), ctx.element_ref());
+    let side = self.side(ctx, &approval, below.is_some()).ref_element(buttons.clone());
+    self.watching_the_buttons.watches_only([&whole, &buttons], {
+      let (beside, whole, buttons) = (self.beside_the_buttons.clone(), whole.clone(), buttons.clone());
+      move || set(&beside, whole.width() - buttons.width())
+    });
+    let body = self.body(ctx, &approval, below.is_some());
+    let line = Row::new()
+      .ref_element(whole)
       .width(ALL)
-      .flex_shrink(1.0)
       .align_items(Alignment::Start)
-      .child(mark)
-      .child(self.body(ctx, &approval))
-      .child(self.side(ctx, &approval));
+      .child(mark);
+    let asked: Element = match below {
+      None => line.flex_shrink(1.0).child(body).child(side).into(),
+      Some(verb) => {
+        let body = Row::new()
+          .width(ALL)
+          .flex_shrink(1.0)
+          .min_height(0.0)
+          .padding_left(MARK)
+          .child(body);
+        Column::new()
+          .width(ALL)
+          .flex_shrink(1.0)
+          .min_height(0.0)
+          .child(line.flex_shrink(0.0).child(verb).child(side))
+          .child(body)
+          .into()
+      }
+    };
     let refused = approval.refused.as_deref().map(|why| {
       Column::new()
         .padding_left(MARK + Space::Sm.px())
@@ -386,7 +419,42 @@ impl Asking {
     stop
   }
 
-  fn body(&self, ctx: &mut Ctx, approval: &Approval) -> Element {
+  /// What then stands beside the buttons.
+  fn goes_below(&self, ctx: &mut Ctx, approval: &Approval) -> Option<Row> {
+    let [want] = &*approval.wants else {
+      return None;
+    };
+    let About::Message { words: message, end } = &want.about else {
+      return None;
+    };
+    let (words, look) = (Words::of(ctx), ctx.theme().clone());
+    let wide = |text: &str| {
+      let text = written_out(text);
+      ctx
+        .app_ref()
+        .measure_text(&text, &look.typography_style(Type::Label))
+        .width
+        + Space::Sm.px()
+    };
+    let asked_by = approval.asked_by.as_deref();
+    let before = asked_by.map_or(0.0, wide) + wide(&want.verb);
+    let needs = before + wide(message).max(end.as_deref().map_or(0.0, wide));
+    let is_a_line = message.lines().count() == 1;
+    if is_a_line && MARK + 2.0 * Space::Sm.px() + needs <= self.beside_the_buttons.get() {
+      return None;
+    }
+    let says = |text: &str, shade: Shade| says(&look, &words, text, shade).padding_right(Space::Sm).max_width(ALL);
+    let before = Row::new()
+      .flex(1.0)
+      .min_width(0.0)
+      .wrap()
+      .padding_horizontal(Space::Sm)
+      .with_children(asked_by.map(|asked_by| says(asked_by, Shade::Text)))
+      .child(says(&want.verb, Shade::Soft));
+    Some(before)
+  }
+
+  fn body(&self, ctx: &mut Ctx, approval: &Approval, is_below: bool) -> Element {
     let (room, content, end) = (self.stop(ctx), ctx.element_ref(), self.guard.seen().end.clone());
     let words = Words::of(ctx);
     let look = ctx.theme().clone();
@@ -398,11 +466,15 @@ impl Asking {
     let asked_by = approval
       .asked_by
       .as_deref()
+      .filter(|_| !is_below)
       .map(|asked_by| texts.in_front(Type::Label, says(&look, &words, asked_by, Shade::Text)));
     let wants = approval.wants.iter().enumerate();
     let wants = Column::new()
       .flex_full(1.0, 0.0, Some(LEAST_BESIDE_THE_NAME))
-      .with_children(wants.map(|(at, want)| self.want(&words, &mut texts, approval, at, want)))
+      .with_children(wants.map(|(at, want)| match (&want.about, is_below) {
+        (About::Message { words: text, end }, true) => message(&words, &mut texts, text, end.as_deref()).into(),
+        _ => Element::from(self.want(&words, &mut texts, approval, at, want)),
+      }))
       .child(Row::new().width(ALL).ref_element(end.clone()));
     let texts: Arc<[Placed]> = texts.all.into();
     // lurq tells one element after the other where it is, and where the texts are is known only once it tells the end.
@@ -466,6 +538,14 @@ impl Asking {
       About::Words(text) => {
         let text = Pieces::new(words).of(text);
         (spelled(&look, &text, Type::Label, Shade::Text).into(), Type::Label)
+      }
+      About::Message { words: text, end } => {
+        return Row::new()
+          .wrap()
+          .width(ALL)
+          .align_items(Alignment::Start)
+          .child(verb)
+          .child(message(words, texts, text, end.as_deref()));
       }
       About::Link(name) => {
         let (guard, own) = (self.guard.clone(), self.stop(texts.ctx));
@@ -531,7 +611,7 @@ impl Asking {
       .child(about)
   }
 
-  fn side(&self, ctx: &mut Ctx, approval: &Approval) -> Column {
+  fn side(&self, ctx: &mut Ctx, approval: &Approval, is_line: bool) -> Column {
     let denies = approval.answering == Some(Press::Deny);
     let allows = approval.answering.is_some() && !denies;
     let words = Words::of(ctx);
@@ -555,19 +635,22 @@ impl Asking {
         .loading(allows)
         .on_click(move |event: MouseEvent| click.click(Press::Allow, &event))
     })
-    .on_mouse_down(move |_| down.goes_down())
-    .arrow(
-      &self.menu,
-      &what_else,
-      move || opens.takes(Press::Allow),
-      |arrow| {
-        arrow
-          .id(approval.part("offers"))
-          .tooltip(tip(&what_else).disabled(look_first))
-      },
-    )
-    .dimmed(!approval.takes(Press::Allow))
-    .mount(ctx);
+    .on_mouse_down(move |_| down.goes_down());
+    let has_more = !approval.offers.is_empty();
+    let allow = match has_more {
+      true => allow.arrow(
+        &self.menu,
+        &what_else,
+        move || opens.takes(Press::Allow),
+        |arrow| {
+          arrow
+            .id(approval.part("offers"))
+            .tooltip(tip(&what_else).disabled(look_first))
+        },
+      ),
+      false => allow,
+    };
+    let allow = allow.dimmed(!approval.takes(Press::Allow)).mount(ctx);
     // Around what is dimmed, for that hears no pointer.
     let allow = Row::new().child(allow);
     let allow = tip(&words.t("approval.look_first"))
@@ -587,11 +670,18 @@ impl Asking {
       id: approval.part("rest").into(),
       unseen: self.unseen.clone(),
     });
-    Column::new()
-      .align_items(Alignment::End)
-      .child(buttons)
-      .child(rest)
-      .child(self.offers(&words, approval))
+    let side = Column::new().align_items(Alignment::End);
+    let side = match is_line {
+      true => side.child(
+        Row::new()
+          .spacing(Space::Sm)
+          .align_items(Alignment::Center)
+          .child(rest)
+          .child(buttons),
+      ),
+      false => side.child(buttons).child(rest),
+    };
+    side.with_children(has_more.then(|| self.offers(&words, approval)))
   }
 
   fn meant(&self, button: Button, press: Press) -> Row {
@@ -669,6 +759,21 @@ impl Texts<'_> {
       .padding_right(Space::Sm)
       .child(text)
   }
+}
+
+/// One text for those who count the lines that are not seen.
+fn message(words: &Words, texts: &mut Texts, text: &str, end: Option<&str>) -> Column {
+  let look = texts.look.clone();
+  let end = end.map(|end| {
+    let end = Pieces::from_the_left(words).of(end);
+    let line = rich(&look, &end, Type::Label, Shade::Soft);
+    Column::new().padding_bottom(Space::Xs).child(line)
+  });
+  let text = Pieces::new(words).of(text);
+  let whole = Column::new()
+    .child(spelled(&look, &text, Type::Label, Shade::Text))
+    .with_children(end);
+  texts.in_front(Type::Label, whole)
 }
 
 fn leads(own: &ElementRef, name: &str) -> components::Button {
