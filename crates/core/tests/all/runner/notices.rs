@@ -1,0 +1,283 @@
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use serde_json::json;
+use simpleharness_core::work::notices::{Notice, Notifier};
+use simpleharness_core::work::room::OfSettings;
+use simpleharness_core::work::{Means, Work};
+use simpleharness_link::approval::Mode;
+use simpleharness_link::chat::{ChatId, Now, Outcome};
+use simpleharness_link::messages::Ask;
+use simpleharness_link::settings::{Change, Notify};
+use simpleharness_link::turn::Ended;
+use tokio::runtime::Runtime;
+
+use super::means;
+use super::near::{Near, near_in, until};
+use super::screen::{Screen, say, soon};
+use crate::support::model::Say;
+
+#[derive(Default)]
+struct Played {
+  now: Mutex<BTreeMap<ChatId, Notice>>,
+  shown: Mutex<Vec<Notice>>,
+  refuses: AtomicBool,
+}
+
+impl Notifier for Played {
+  fn show(&self, notice: &Notice) -> Result<(), String> {
+    self.shown.lock().unwrap().push(notice.clone());
+    if self.refuses.load(Ordering::Relaxed) {
+      return Err("its notices are switched off".into());
+    }
+    self.now.lock().unwrap().insert(notice.chat, notice.clone());
+    Ok(())
+  }
+
+  fn take_away(&self, chat: ChatId) -> Result<(), String> {
+    self.now.lock().unwrap().remove(&chat);
+    Ok(())
+  }
+}
+
+impl Played {
+  fn of(&self, chat: ChatId) -> Option<[String; 3]> {
+    let now = self.now.lock().unwrap();
+    let Notice { what, of, words, .. } = now.get(&chat)?.clone();
+    Some([what, of, words.unwrap_or_default()])
+  }
+
+  fn count(&self) -> usize {
+    self.shown.lock().unwrap().len()
+  }
+
+  async fn shows(&self, chat: ChatId, what: &str) -> [String; 3] {
+    until(|| self.of(chat).is_some_and(|[now, ..]| now == what)).await;
+    self.of(chat).unwrap()
+  }
+
+  async fn shows_nothing(&self, chat: ChatId) {
+    until(|| self.of(chat).is_none()).await;
+  }
+}
+
+fn with(windows: &Arc<Played>) -> Means {
+  Means {
+    notifier: windows.clone(),
+    ..means(Arc::new(OfSettings))
+  }
+}
+
+fn near(test: impl AsyncFnOnce(&Near, &Played)) -> Arc<Played> {
+  let folder = tempfile::tempdir().unwrap();
+  let windows = Arc::new(Played::default());
+  near_in(folder.path(), with(&windows), async |near| test(near, &windows).await);
+  windows
+}
+
+fn writes(file: &str) -> Say {
+  Say::call("write_file", json!({"path": file, "content": "a"}))
+}
+
+const DONE: &str = "Scripted is done";
+const NEEDS_YES: &str = "Scripted needs your yes";
+const STOPPED: &str = "Scripted stopped";
+
+#[test]
+fn notice_comes_when_an_agent_is_done_or_needs_the_person_and_goes_once_it_is_seen() {
+  near(async |near, windows| {
+    let script = [
+      writes("a.txt"),
+      Say::text("**Written.** It has one letter."),
+      Say::text("Yes."),
+    ];
+    let (mut one, _model, account, project) = near.set_up(script).await;
+    let mut other = Screen::following(near).await;
+    let chat = one.begin(&project, Some(Mode::Read)).await;
+    one.open(chat).await;
+    one.say(chat, &account, "Write \"a\" & <b>").await;
+    let of = "Write \"a\" & <b> \u{b7} ferry-times";
+    assert_eq!(
+      windows.shows(chat, NEEDS_YES).await,
+      [NEEDS_YES, of, "Wants to change a.txt"]
+    );
+
+    other.open(chat).await;
+    let question = other.until_asked(chat).await;
+    other.allow(chat, question).await;
+    assert_eq!(
+      windows.shows(chat, DONE).await,
+      [DONE, of, "Written. It has one letter."]
+    );
+    assert_eq!(windows.count(), 2);
+    one.done(Ask::LooksAt(Some(chat))).await;
+    windows.shows_nothing(chat).await;
+
+    other.done(Ask::LooksAt(None)).await;
+    one.say(chat, &account, "Again?").await;
+    one.until_ended(chat, 2).await;
+    one
+      .done(Ask::Rename {
+        chat,
+        title: "A letter".into(),
+      })
+      .await;
+    one.done(Ask::LooksAt(None)).await;
+    one.say(chat, &account, "And now?").await;
+    let [_, of, _] = windows.shows(chat, STOPPED).await;
+    assert_eq!(of, "A letter \u{b7} ferry-times");
+    assert_eq!(windows.count(), 3, "none came while they looked at it");
+  });
+}
+
+#[test]
+fn notice_of_a_question_goes_with_its_answer_a_stop_and_the_chat() {
+  near(async |near, windows| {
+    let script = [writes("a.txt"), writes("b.txt"), writes("c.txt"), Say::text("Done.")];
+    let (mut one, _model, account, project) = near.set_up(script).await;
+    let chat = one.begin(&project, Some(Mode::Read)).await;
+    one.open(chat).await;
+    one.say(chat, &account, "go").await;
+    for file in ["a.txt", "b.txt"] {
+      let question = one.until_asked(chat).await;
+      until(|| {
+        windows
+          .of(chat)
+          .is_some_and(|[.., words]| words == format!("Wants to change {file}"))
+      })
+      .await;
+      one.allow(chat, question).await;
+      one.until(|one| !one.open[&chat].asked().contains(&question)).await;
+    }
+    one.until_asked(chat).await;
+    windows.shows(chat, NEEDS_YES).await;
+    one.done(Ask::Stop(chat)).await;
+    windows.shows_nothing(chat).await;
+    assert_eq!(windows.count(), 3, "nobody is told of what they stopped themselves");
+
+    one.say(chat, &account, "go on").await;
+    windows.shows(chat, DONE).await;
+    one.done(Ask::Delete(chat)).await;
+    windows.shows_nothing(chat).await;
+  });
+}
+
+#[test]
+fn notice_comes_only_as_it_is_set() {
+  near(async |near, windows| {
+    let script = [Say::text("One."), Say::text("Two.")];
+    let (mut one, _model, account, project) = near.set_up(script).await;
+    let chats = [one.begin(&project, None).await, one.begin(&project, None).await];
+    one.change(Change::Notify(Notify::OnlyNeeds)).await;
+    one.open(chats[0]).await;
+    one.say(chats[0], &account, "one").await;
+    one
+      .until(|one| one.now(chats[0]) == Some(Now::Idle) && one.open[&chats[0]].ends().len() == 1)
+      .await;
+    one.change(Change::Notify(Notify::DoneOrNeeds)).await;
+    one.say(chats[1], &account, "two").await;
+    windows.shows(chats[1], DONE).await;
+    assert_eq!((windows.count(), windows.of(chats[0])), (1, None));
+  });
+}
+
+#[test]
+fn notice_that_windows_refuses_changes_nothing_else() {
+  near(async |near, windows| {
+    let script = [Say::text("One."), Say::text("Two.")];
+    let (mut one, _model, account, project) = near.set_up(script).await;
+    let chat = one.begin(&project, None).await;
+    one.open(chat).await;
+    windows.refuses.store(true, Ordering::Relaxed);
+    one.say(chat, &account, "one").await;
+    until(|| windows.count() == 1).await;
+    windows.refuses.store(false, Ordering::Relaxed);
+    one.say(chat, &account, "two").await;
+    assert_eq!(windows.shows(chat, DONE).await[2], "Two.");
+    one.until_ended(chat, 2).await;
+    assert_eq!(one.open[&chat].ends(), [Ended::Done, Ended::Done]);
+  });
+}
+
+#[test]
+fn notice_comes_again_once_the_window_with_the_chat_is_gone() {
+  const MOST: usize = 500;
+  near(async |near, windows| {
+    let script = (0..MOST).map(|_| Say::text("Done."));
+    let (mut one, _model, account, project) = near.set_up(script).await;
+    let chat = one.begin(&project, None).await;
+    one.open(chat).await;
+    let shows_it = Screen::following(near).await;
+    shows_it.done(Ask::LooksAt(Some(chat))).await;
+    one.say(chat, &account, "one").await;
+    one.until_ended(chat, 1).await;
+    assert_eq!(windows.count(), 0);
+    drop(shows_it);
+    // Nobody says when the runner has noticed that a window is gone.
+    for turn in 2..=MOST {
+      one.say(chat, &account, "go").await;
+      one.until_ended(chat, turn).await;
+      if windows.of(chat).is_some() {
+        return;
+      }
+    }
+    panic!("no notice in {MOST} turns");
+  });
+}
+
+#[test]
+fn notice_of_what_is_done_outlives_the_runner_and_one_of_a_question_does_not() {
+  let folder = tempfile::tempdir().unwrap();
+  let windows = Arc::new(Played::default());
+  let mut chats = [0; 2];
+  near_in(folder.path(), with(&windows), async |near| {
+    let script = [Say::text("Done."), writes("a.txt")];
+    let (one, _model, account, project) = near.set_up(script).await;
+    for (chat, what) in chats.iter_mut().zip([DONE, NEEDS_YES]) {
+      *chat = one.begin(&project, Some(Mode::Read)).await;
+      one.say(*chat, &account, "go").await;
+      windows.shows(*chat, what).await;
+    }
+  });
+  let [done, asked] = chats;
+  assert!(windows.of(done).is_some());
+  assert_eq!(windows.of(asked), None);
+
+  near_in(folder.path(), with(&windows), async |near| {
+    let one = Screen::following(near).await;
+    assert!(windows.of(done).is_some());
+    one.done(Ask::LooksAt(Some(done))).await;
+    windows.shows_nothing(done).await;
+  });
+}
+
+async fn waits_for_a_yes(folder: &Path, windows: &Arc<Played>) -> ChatId {
+  let near = Near {
+    work: Arc::new(Work::open(&folder.join("data"), with(windows)).await.unwrap()),
+    folder: folder.into(),
+  };
+  let (one, _model, account, project) = near.set_up([writes("a.txt")]).await;
+  let chat = one.begin(&project, Some(Mode::Read)).await;
+  one.done(say(chat, &account, "go")).await;
+  windows.shows(chat, NEEDS_YES).await;
+  chat
+}
+
+#[test]
+fn notice_of_a_question_goes_when_the_next_runner_finds_its_turn_broken_off() {
+  let folder = tempfile::tempdir().unwrap();
+  let windows = Arc::new(Played::default());
+  let crashes = Runtime::new().unwrap();
+  let chat = crashes.block_on(waits_for_a_yes(folder.path(), &windows));
+  crashes.shutdown_timeout(std::time::Duration::from_secs(10));
+  assert!(windows.of(chat).is_some());
+
+  near_in(folder.path(), with(&windows), async |near| {
+    let one = Screen::following(near).await;
+    assert_eq!(one.shown(chat).chat.ended, Some(Outcome::Interrupted));
+    soon(windows.shows_nothing(chat)).await;
+    assert_eq!(windows.count(), 1);
+  });
+}

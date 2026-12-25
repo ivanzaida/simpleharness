@@ -16,6 +16,21 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
     ],
   ),
   (
+    "app/src/registered.rs",
+    &[
+      r"Software\Classes",
+      r"{CLASSES}\AppUserModelId\{APP_USER_MODEL_ID}",
+      r"{CLASSES}\{SCHEME}",
+      r"{scheme}\shell\open\command",
+      "DisplayName",
+      "IconUri",
+      "CustomActivator",
+      "URL:{NAME}",
+      r"{scheme}\DefaultIcon",
+      "URL Protocol",
+    ],
+  ),
+  (
     "app/src/story/steps/words.rs",
     &["*** Delete File: ", "*** Update File: ", "*** Add File: "],
   ),
