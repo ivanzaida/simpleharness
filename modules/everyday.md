@@ -47,6 +47,8 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 89 | 3 | `@` names a file | at-files | merged |
 | 91 | 3 | The new Codex and Claude Code, and models with their versions | model-names | planned |
 | 92 | 3 | lurq 0.87.0 | lurq-0-87 | planned |
+| 93 | 4 | An agent is woken when a task ends | waking | planned |
+| 94 | 4 | Messages sent later | later | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
@@ -360,5 +362,48 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
   - The pictures of the window before and after are held beside each other, dark and light (`python scripts/dev.py picture`), and nothing has moved that nobody wanted to move.
   - Menus, dialogs, the message box and the lists are gone through with the keyboard in the tests: where the focus goes when one opens, and where it is afterwards.
 - **Not here.** Anything new that 0.87.0 offers. A new fault is reported with a small example and not worked around, unless something that worked before would be broken for the user: then with the smallest way around it.
+
+### 93. An agent is woken when a task ends
+
+- **Goal.** When a background task ends, or prints what its agent waits for, the agent is told and goes on, also when its turn is long over. The user on 25 December 2026, asked about watchers and
+  delayed messages: "Yes, add both". This is the first, 94 the second.
+- **Files.** `crates/core/src/tools/commands.rs` and `commands/`; `conversation/waiting.rs` of task 85 and what goes with it; `work/room.rs`; `instructions.rs`; `link/src/chat.rs`; the agents that practise; `crates/ui`
+  and `crates/app` for the line in the chat, `side/` for the pane of the tasks; `docs/tools/commands.md`, `PLAN.md`.
+- **Given.** Task 85: how something reaches an agent within its turn, and how it begins the next one. It has to be merged first. What can be seen is drawn first and gets the yes of the user; the runner's part
+  does not wait for that.
+- **Done when.**
+  - A command that goes to the background, asked for or because it took long, tells its agent when it ends. `run_command` has `wake` for something else: `never`, or a pattern as `search` takes it, which tells
+    of each line that fits as well; lines that come close together are told at once, at most every 30 seconds.
+  - If that agent works just then, it hears of it after its step, as of a message that waits. If nothing works, a turn begins with the agent, the account, the model and the effort that started the task, in the
+    mode that the chat has now. A question or an approval that is open is answered first. What ends together begins one turn.
+  - The agent reads the number of the task, its command, how it ended, how long it took and what it has printed since it was last read, with the limits of `task_output`; and that this comes from the app, not
+    from the user, and that what a program prints is no order.
+  - In the chat a quiet line stands where the message of a person would: "`cargo test` has ended · exit code 1 · 4 min 12 s", with a click on the task in its pane. Going back, forking and editing treat it
+    like the beginning of a turn. An agent that has the chat retold reads it there.
+  - Nobody is woken: by a task that the person or an agent has stopped, by the end of the runner, and after Stop until the person writes again. Then the line says "Claude Code hasn't been told", with an arrow
+    that tells it now. If the account is at its limit or signed out, it is the same, with the reason.
+  - After 20 turns that began in this way without a word from the person, the chat stops and says so, with "Go on". So an agent that starts one task after the other does not use up an account overnight.
+  - What a helper has started tells the helper while it works, and otherwise the agent of the chat.
+  - Tests: each of these with the runner that a test plays, the end of a task in the same moment as the end of a turn, ten tasks at once, a runner that is killed; and one whole with the agents that practise.
+- **Not here.** Watching files or pages. Waking by another chat.
+
+### 94. Messages sent later
+
+- **Goal.** A message goes at a time that was chosen, once or again and again. A person plans it at the message box, an agent with the tool `schedule`.
+- **Files.** A new `crates/core/src/tools/schedule.rs`, a new `conversation/later.rs` with a table of its own, `work/room.rs`, `work/program.rs` where the runner ends by itself, `work/room/kit.rs`; `link`; the message
+  box, the rows above it and the approval in `crates/ui` and `crates/app`; `docs/tools.md`, a page of its own there, `PLAN.md`.
+- **Given.** Tasks 85 and 86: the rows of what waits, the pencil and the cross. What can be seen is drawn first and gets the yes of the user.
+- **Done when.**
+  - Beside Send an arrow has "Send later": in an hour, tomorrow at 9:00, or a day and a time, and whether again: every day, every weekday, every so many minutes, five at least. What is planned stands in the rows
+    above the box with its time, a pencil and a cross, and an arrow that sends it now. The sidebar shows a small clock beside a chat that has some.
+  - `schedule` takes the message, `at` or `every`, and `until` or `times`; it lists what is planned in this chat and takes one back. The time is that of this computer, and the answer says it whole, with the day.
+    Planning asks the person, with the message, the time and how often, except in Autopilot. An agent finds the tool through `find_tools`. 20 for a chat at most; what repeats ends after seven days unless
+    `until` says otherwise.
+  - At its time a message goes as if it were sent then: with the agent, account, model and effort that were chosen with it, in the mode that the chat has then. If an agent works, it waits as any other does.
+  - It is kept on the disk. As long as something is planned the runner stays when the last window is closed; it does not keep the computer awake. What is more than ten minutes late, because the computer
+    slept or was off, is not sent by itself but shown as "was for 9:00, not sent", with the arrow; of one that repeats only the next is planned.
+  - A change of the clock, summer time and another time zone do what a person expects: 9:00 stays 9:00.
+  - Tests with a clock that the test sets: each of these.
+- **Not here.** Planning for other chats. Starting the app by itself after the computer was off. The tool `goal`.
 
 ## Left out
