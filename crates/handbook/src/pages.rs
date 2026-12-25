@@ -5,6 +5,7 @@ pub mod browser;
 pub mod chat;
 pub mod code;
 pub mod colours;
+pub mod command_menu;
 pub mod controls;
 pub mod details;
 pub mod dialogs;
@@ -70,6 +71,7 @@ pub static PAGES: [(&str, &[Page]); 8] = [
       waiting::PAGE,
       woken::PAGE,
       file_menu::PAGE,
+      command_menu::PAGE,
       under_box::PAGE,
       approval::PAGE,
     ],

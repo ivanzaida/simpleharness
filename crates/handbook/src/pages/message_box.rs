@@ -19,7 +19,7 @@ use simpleharness_ui::clock::Clock;
 use simpleharness_ui::dialogs::{Dialogs, Own};
 use simpleharness_ui::file_menu::Names;
 use simpleharness_ui::menu::{Handle, item, menu};
-use simpleharness_ui::message_box::{Edits, MessageBox, Press, State, add_account, agent_picker};
+use simpleharness_ui::message_box::{Edits, MessageBox, Press, Slash, State, add_account, agent_picker};
 use simpleharness_ui::notice::{refused, stopped};
 use simpleharness_ui::picture::{Attached, Got, Picture, Whose};
 use simpleharness_ui::signals::set;
@@ -27,6 +27,7 @@ use simpleharness_ui::theme::Space;
 use simpleharness_ui::words;
 
 use crate::pages::chat::message;
+use crate::pages::command_menu::Practice;
 use crate::pages::pictures::{all_large, open, opens};
 use crate::pages::{Page, file_menu, under_box};
 use crate::show::{Shown, all, component, note};
@@ -109,6 +110,20 @@ fn boxes() -> Shown {
       COLUMN,
       "With files that are named",
       tried(of("message-names", names, 0)),
+    )
+    .within(
+      COLUMN,
+      "With a command that goes with it",
+      tried(of(
+        "message-command",
+        "/plan Skip blank lines in the nightly import as well",
+        0,
+      )),
+    )
+    .within(
+      COLUMN,
+      "With a command that needs words after it",
+      tried(of("message-command-alone", "/plan", 0)),
     )
     .within(COLUMN, "With pictures", tried(of("message-pictures", lost, 2)))
     .within(
@@ -413,6 +428,7 @@ impl Component for Tried {
       let (chat, works) = (chat.clone(), works.clone());
       move || chat.is_taken(&works)
     });
+    ctx.provide(Slash(Arc::new(Practice)));
     let agent = match begins.state {
       State::NoAccount => adds(&chat),
       _ => picks(&chat, Handle::new(ctx)),
@@ -438,7 +454,7 @@ impl Component for Tried {
       text: self.chat.text.clone(),
       hint: match works {
         true => format!("{at_work} is working"),
-        _ if said.is_empty() => "Describe a task".to_owned(),
+        _ if said.is_empty() => "Describe a task, / for commands, @ for files".to_owned(),
         _ => "Ask for a follow-up".to_owned(),
       },
       edits: self.chat.edits.get(),
@@ -464,6 +480,7 @@ impl Component for Tried {
         account: "Personal",
         trouble: None,
         mode: Mode::Write,
+        plans_first: false,
       })
     });
     let writes = Column::new()

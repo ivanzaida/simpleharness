@@ -1,0 +1,8 @@
+{
+  "at_limit": "{{agent}} could not sum up this chat: its account is at its limit {{until}}",
+  "because": "{{agent}} could not sum up this chat. {{why}}",
+  "interrupted": "{{agent}} could not sum up this chat: the runner, which does the work, stopped",
+  "signed_out": "{{agent}} could not sum up this chat: its account is signed out",
+  "stopped": "You stopped {{agent}} before it had summed up this chat.",
+  "was_at_limit": "{{agent}} could not sum up this chat: its account was at its limit"
+}

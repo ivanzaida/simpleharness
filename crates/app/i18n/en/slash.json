@@ -1,0 +1,28 @@
+{
+  "above": "in {{folder}}",
+  "changes": "Show what was changed",
+  "commands_not_run": "commands in it are not run",
+  "compact": "Sum up for the agent. You keep the whole chat",
+  "context": "context {{percent}}%",
+  "init": "Asks for an AGENTS.md, which tells agents about the project",
+  "mode": "Choose what agents may do",
+  "model": "Choose agent, model and effort",
+  "new": "Start a new chat",
+  "not_now": {
+    "changes_a_message": "a message is being changed",
+    "has_instructions": "{{file}} is there",
+    "no_account": "no account yet",
+    "no_runner": "the runner isn’t there",
+    "nobody_known": "nobody knows yet who answers",
+    "nothing_changed": "nothing changed yet",
+    "nothing_said": "nothing said yet"
+  },
+  "plan": "Shows a plan and changes nothing until you say yes",
+  "project": "project",
+  "review": "Reviews what this chat has changed",
+  "search": "Find a chat",
+  "servers": "Open the settings of MCP servers",
+  "usage": "Show what is used and left",
+  "week": "week {{percent}}%",
+  "yours": "yours"
+}

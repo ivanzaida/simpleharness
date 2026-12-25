@@ -45,6 +45,7 @@ mod search;
 mod server_form;
 mod servers;
 mod sidebar;
+mod slash;
 mod stage;
 mod story;
 mod transcript;
