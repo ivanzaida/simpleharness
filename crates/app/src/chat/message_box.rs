@@ -160,8 +160,7 @@ impl MessageBox {
       || Queue::of(chat).with(Queue::message) == Message::Taken
   }
 
-  /// An earlier message cannot take the place of what an agent answers just now, nor a planned one that of which nobody knows
-  /// whether it is there.
+  /// An earlier message cannot take the place of what an agent answers just now.
   fn state(&self, has_to_wait: bool) -> State {
     let chat = &self.chat;
     if chat.sending.get() || Queue::of(chat).with(Queue::message) == Message::OnItsWay {

@@ -903,7 +903,7 @@ impl Go {
 /// Not asked by the clock as it goes: with the whole page, that would take the focus from where the next one has just put it.
 fn goes_on_without_the_clock(ctx: &Ctx, clock: &Handle, field: &ElementRef) {
   if has_focus(clock.button()) || clock.is_open_or_still_drawn() {
-    clock.leads_back_no_more();
+    clock.leads_back_to_its_button_no_more();
     ctx.focus(field);
   }
 }

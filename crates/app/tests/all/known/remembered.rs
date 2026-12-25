@@ -239,7 +239,7 @@ fn known_keeps_what_was_being_changed_in_a_chat_that_nobody_opens() {
     effort: None,
   };
   let changing = |length: usize| {
-    let was = json!({"text": "Go", "pictures": 0, "with": with, "times": {"next": 1, "clock": "09:00"}});
+    let was = json!({"text_hash": "", "pictures": 0, "with": with, "times": {"next": 1, "clock": "09:00"}});
     let was: Value = serde_json::from_value(was).unwrap();
     json!([{"planned": 5, "was": was, "text": "ä".repeat(length / 2), "left_out": [0], "with": with}])
   };

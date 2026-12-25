@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use lurq::core::Signal;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use simpleharness_link::commands::Command;
 use simpleharness_link::later::{Every, Times};
 use simpleharness_link::messages::{Refusal, TakenOut, With};
@@ -22,22 +23,14 @@ pub struct Held {
 
 #[derive(Clone, PartialEq)]
 pub enum Is {
-  There {
-    pictures: Arc<[Attached]>,
-  },
-  /// The window before this one has left it in the box, and the runner has yet to say whether it is still planned.
-  AskedFor {
-    left_out: BTreeSet<usize>,
-  },
-  /// Also if somebody else has changed it.
-  Gone {
-    has_own_words: bool,
-  },
+  There { pictures: Arc<[Attached]> },
+  LeftByTheWindowBefore { left_out: BTreeSet<usize> },
+  GoneOrChanged { has_own_words: bool },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AsPlanned {
-  pub text: String,
+  text_hash: String,
   pub command: Option<Command>,
   pub pictures: usize,
   pub with: With,
@@ -56,15 +49,21 @@ pub struct Changing {
 
 impl Changing {
   pub fn length(&self) -> usize {
-    self.text.len() + self.was.text.len()
+    self.text.len()
   }
+}
+
+/// The next window can be of a newer build, and what std hashes with may be another one there.
+fn hash_of(text: &str) -> String {
+  let hash = Sha256::digest(text);
+  hash.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 impl AsPlanned {
   fn of(taken: &TakenOut) -> Self {
     let TakenOut { message, with, times } = taken;
     Self {
-      text: message.text.clone(),
+      text_hash: hash_of(&message.text),
       command: message.command.clone(),
       pictures: message.images.len(),
       with: with.clone(),
@@ -72,6 +71,10 @@ impl AsPlanned {
         .clone()
         .unwrap_or_else(|| unreachable!("the runner says when a planned one goes")),
     }
+  }
+
+  fn says(&self, text: &Signal<String>) -> bool {
+    text.with_untracked(|text| hash_of(text) == self.text_hash)
   }
 
   /// A series that has gone once meanwhile is still the same.
@@ -82,7 +85,7 @@ impl AsPlanned {
       Some(Every::Day | Every::Weekday) => own.clock == other.clock,
       Some(Every::Minutes(every)) => own.next.abs_diff(other.next).is_multiple_of(u64::from(every) * MINUTE),
     };
-    (&self.text, &self.command, self.pictures) == (&now.text, &now.command, now.pictures)
+    (&self.text_hash, &self.command, self.pictures) == (&now.text_hash, &now.command, now.pictures)
       && (&self.with, own.every) == (&now.with, other.every)
       && goes_as_before
   }
@@ -107,25 +110,24 @@ impl Held {
         let left_out = pictures.iter().enumerate().filter(|(_, own)| !is_there(own));
         left_out.map(|(at, _)| at).collect()
       }),
-      Is::AskedFor { left_out } => left_out.clone(),
-      Is::Gone { .. } => BTreeSet::new(),
+      Is::LeftByTheWindowBefore { left_out } => left_out.clone(),
+      Is::GoneOrChanged { .. } => BTreeSet::new(),
     }
   }
 
   fn has_own_words(&self, draft: &Draft) -> bool {
     let before: &[Attached] = match &self.is {
       Is::There { pictures } => pictures,
-      Is::AskedFor { .. } | Is::Gone { .. } => &[],
+      Is::LeftByTheWindowBefore { .. } | Is::GoneOrChanged { .. } => &[],
     };
-    draft.text.with_untracked(|text| *text != self.was.text)
+    !self.was.says(&draft.text)
       || draft.picked.with_untracked(|picked| *picked != self.was.command)
       || draft.pictures.with_untracked(|own| **own != *before)
   }
 }
 
 impl OpenChat {
-  /// The one on top comes last.
-  pub(super) fn changing(&self) -> Vec<Changing> {
+  pub(super) fn changing_from_the_lowest(&self) -> Vec<Changing> {
     let mut with = self.chosen.get_untracked();
     let changing = successors(self.editing.get_untracked(), |editing| {
       editing.stood_there_before.clone()
@@ -167,7 +169,7 @@ impl OpenChat {
     {
       let held = Held {
         was,
-        is: Is::AskedFor { left_out },
+        is: Is::LeftByTheWindowBefore { left_out },
       };
       let draft = Draft::new(text, Arc::default());
       draft.picked.set(picked);
@@ -203,24 +205,24 @@ impl OpenChat {
     let before = held.get_untracked();
     let gone = || Held {
       was: before.was.clone(),
-      is: Is::Gone {
+      is: Is::GoneOrChanged {
         has_own_words: before.has_own_words(draft),
       },
     };
-    let is_asked_for = matches!(before.is, Is::AskedFor { .. });
+    let is_left_by_the_window_before = matches!(before.is, Is::LeftByTheWindowBefore { .. });
     match answer {
-      Ok(Some(_)) if matches!(before.is, Is::Gone { .. }) => self.let_go_planned(planned),
+      Ok(Some(_)) if matches!(before.is, Is::GoneOrChanged { .. }) => self.let_go_planned(planned),
       Ok(Some(taken)) => {
         let was = AsPlanned::of(&taken);
         // The runner can have taken what was sent from here, and have gone before it said so.
-        let is_own_change = before.has_own_words(draft) && draft.text.with_untracked(|text| *text == was.text);
+        let is_own_change = before.has_own_words(draft) && was.says(&draft.text);
         if !before.was.is_still(&was) && !is_own_change {
           self.let_go_planned(planned);
           held.set(gone());
           return;
         }
         let is = match &before.is {
-          Is::AskedFor { left_out } => {
+          Is::LeftByTheWindowBefore { left_out } => {
             let pictures = Draft::of(taken.message).pictures.get_untracked();
             let stays = |(at, _): &(usize, &Attached)| was.pictures != before.was.pictures || !left_out.contains(at);
             let stay = pictures.iter().enumerate().filter(stays);
@@ -234,8 +236,8 @@ impl OpenChat {
         };
         set(held, Held { was, is });
       }
-      Ok(None) if is_asked_for => held.set(gone()),
-      Err(refusal) if is_asked_for => {
+      Ok(None) if is_left_by_the_window_before => held.set(gone()),
+      Err(refusal) if is_left_by_the_window_before => {
         held.set(gone());
         self.refused.set(Some(refusal.into()));
       }

@@ -1198,6 +1198,39 @@ fn later_message_is_still_being_changed_when_the_window_is_opened_again() {
 }
 
 #[test]
+fn later_message_as_long_as_a_log_is_still_being_changed_when_the_window_is_opened_again() {
+  let line = "02:14:07 nightly import: line 1204 of ferries.csv has no date\n";
+  for (planned, beside, stays_beside) in [(40_000, 0, true), (20_000, 30_000, true), (20_000, 50_000, false)] {
+    let long = line.repeat(planned / line.len());
+    let mut chat = scene::csv(Far::Fixed);
+    let evening = plan(&mut chat, &long, &codex(), times("2026-03-12 18:30", None));
+    let stage = Stage::with(scene::world_with(chat));
+    let mut screen = opened(&stage);
+    is_changing(&mut screen, evening, MORE);
+    screen.open(ROUTES);
+    let draft = "x".repeat(beside);
+    shown(&screen).draft.text.set(draft.clone());
+    closes(screen);
+    is_planned_as_it_was(&stage, evening, &long);
+
+    let how = format!("{planned} beside a draft of {beside}");
+    let mut screen = Screen::on(&stage);
+    screen.open(ROUTES);
+    let expected = if stays_beside { draft } else { String::new() };
+    assert!(shown(&screen).draft.text.get_untracked() == expected, "{how}");
+    screen.open(CSV);
+    screen.settle();
+    assert!(screen.is_there(BANNER), "{how}");
+    let whole = format!("{long}{MORE}");
+    assert!(screen.value(TEXT) == whole, "{how}");
+    screen.wait(DOUBLE);
+    screen.key("Enter");
+    screen.until("it is changed", |screen| !screen.is_there(BANNER));
+    is_planned_as_it_was(&stage, evening, &whole);
+  }
+}
+
+#[test]
 fn later_message_is_still_being_changed_after_its_chat_was_left_or_the_runner_or_the_window_has_ended() {
   type Meanwhile = fn(Screen<'_>);
   let all: [(&str, Meanwhile); 4] = [

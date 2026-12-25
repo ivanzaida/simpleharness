@@ -351,7 +351,7 @@ impl Later {
         takes: Arc::new(move || chosen.takes(|choice| choice.day = day)),
       }
     });
-    list.picks(days)
+    list.picks_that_tab_takes(days)
   }
 
   fn times(&self, later: &SendLater, now: &ZonedDateTime) -> Menu {
@@ -375,7 +375,7 @@ impl Later {
       let is_longer = |every: &Option<Every>| !matches!((every, began), (Some(Every::Minutes(every)), Some(Every::Minutes(began))) if *every < began);
       all.insert(all.iter().take_while(|every| is_longer(every)).count(), began);
     }
-    list.picks(all.into_iter().map(|every| {
+    list.picks_that_tab_takes(all.into_iter().map(|every| {
       let id = match every {
         None => later.part("never"),
         Some(Every::Day) => later.part("every-day"),

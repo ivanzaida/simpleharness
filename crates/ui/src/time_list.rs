@@ -148,7 +148,6 @@ struct Given {
   on_choose: Arc<dyn Fn(Time) + Send + Sync>,
 }
 
-/// Digits that were typed are meant however one goes on, and what the arrows have gone to only if that is with Tab.
 #[derive(Clone, Copy)]
 struct Untaken {
   lane: Lane,
