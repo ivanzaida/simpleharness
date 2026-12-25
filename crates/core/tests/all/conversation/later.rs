@@ -507,6 +507,52 @@ async fn later_message_of_an_agent_does_not_pass_for_one_of_the_person() {
   assert!(prompt.contains("This is the user's new message to you:"), "{prompt}");
 }
 
+/// Otherwise an agent that plans the next one in each turn would use up an account overnight.
+#[tokio::test]
+async fn later_messages_of_an_agent_go_twenty_times_without_a_word_of_the_person() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let is_done = async || {
+    while chat.is_answering() {
+      tokio::task::yield_now().await;
+    }
+  };
+  let plans = chat.plans();
+  let plans_a_series = part(async move |_: Steps| {
+    let rule = Rule::of(&when("2026-12-10T09:00", Some(Every::Minutes(5))), &now()).unwrap();
+    plans.plan("Look.".into(), rule, &now()).await.unwrap();
+    Ok(())
+  });
+  let agent = Script::new([plans_a_series].into_iter().chain((0..24).map(|_| answers("I see."))));
+  chat.say(message("Look at it."), by("Codex", &agent)).await.unwrap();
+  in_time(is_done()).await;
+  let time = |nth: i64| {
+    let since = jiff::SignedDuration::from_mins(5 * nth);
+    morning(0).checked_add(since).unwrap()
+  };
+  for nth in 0..20 {
+    assert!(looks(&chat, &time(nth)).await);
+    begins_next(&chat, by("Codex", &agent)).await;
+    in_time(is_done()).await;
+  }
+  assert!(looks(&chat, &time(20)).await);
+  let (next, _) = chat.next_to_send().unwrap();
+  let refused = in_time(chat.send(next, by("Codex", &agent))).await.unwrap_err();
+  assert!(matches!(refused, ChatError::Alone), "{refused}");
+  chat.cannot_begin(signed_out());
+
+  let mine = once(&chat, "Mine.", "2026-12-10T11:00").await;
+  assert!(looks(&chat, &at("2026-12-10T11:00")).await);
+  let next = chat.next_to_send().unwrap().0;
+  chat.cannot_go(next, signed_out());
+  assert_eq!(begins_next(&chat, by("Codex", &agent)).await, mine);
+  in_time(is_done()).await;
+  assert!(looks(&chat, &at("2026-12-10T11:05")).await);
+  begins_next(&chat, by("Codex", &agent)).await;
+  in_time(is_done()).await;
+  assert_eq!(agent.prompts().len(), 23);
+}
+
 #[tokio::test]
 async fn later_message_of_an_agent_goes_with_the_part_in_which_it_was_planned() {
   let runner = Runner::new().await;

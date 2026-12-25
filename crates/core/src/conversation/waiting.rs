@@ -9,6 +9,7 @@ use simpleharness_link::chat::{Begun, ChatId, Entry, Goes, Message, Picture, Wai
 use simpleharness_link::messages::Refusal;
 
 use super::ChatError;
+use super::alone::Reason;
 use super::database::{json, raw, sql};
 use super::kind::names_pictures;
 use super::later::{self, Origin, Plan};
@@ -380,6 +381,11 @@ impl Queue {
     all
   }
 
+  pub fn reason(&self, number: u64) -> Reason {
+    let is_of_an_agent = self.find(number).is_some_and(|slot| slot.letter.planned_by().is_some());
+    if is_of_an_agent { Reason::Plan } else { Reason::Person }
+  }
+
   pub fn has_entered(&self, number: u64, up_to: u64) -> bool {
     let mut entered = self.entered.iter();
     entered.any(|entered| entered.waited_as == number && entered.entry <= up_to)
@@ -428,13 +434,8 @@ impl State {
     true
   }
 
-  pub fn enter_as_next(&mut self, number: u64) -> Result<bool, ChatError> {
-    if !self.follows || self.queue.next() != Some(number) {
-      return Ok(false);
-    }
-    self.can_be_saved()?;
-    self.follows = false;
-    Ok(self.enter(number, What::Said))
+  pub fn enter_as_next(&mut self, number: u64) -> bool {
+    self.follows && self.queue.next() == Some(number) && self.enter(number, What::Said)
   }
 }
 
@@ -448,6 +449,7 @@ impl Shared {
       if state.queue.is_full() {
         return Err(ChatError::TooManyWait);
       }
+      state.alone.hears_the_person();
       state.change_queue(|queue| queue.add(message, by, place));
       Ok(true)
     })?;
@@ -572,6 +574,7 @@ impl Shared {
       }
       let number = state.goes_now(number).unwrap_or(number);
       let works = state.turn.as_ref().map(|turn| turn.by.clone());
+      state.alone.hears_the_person();
       state.change_queue(|queue| queue.send_now(number, works.as_ref()));
       state.follows |= !is_answering;
       Ok(!is_answering)
