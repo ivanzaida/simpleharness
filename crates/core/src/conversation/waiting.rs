@@ -377,7 +377,7 @@ impl Queue {
     some_go
   }
 
-  /// Before they are held back, for of one that was planned the person has to hear.
+  /// Only before [`Self::hold_back`], after which nobody knows any more which of them were to go.
   fn misses_its_time(&mut self, why: &Refusal) {
     let was_for = |slot: &Slot| slot.letter.planned.as_ref().and_then(|origin| origin.was_for);
     let goes = self.slots.iter_mut().filter(|slot| slot.is_sent);

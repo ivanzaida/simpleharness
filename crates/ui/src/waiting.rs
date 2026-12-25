@@ -409,7 +409,7 @@ impl Row {
         let time = AtItsTimeProps {
           goes: goes.clone(),
           width_of_row: self.width.clone(),
-          beside: needs_beside_the_time(ctx.app_ref(), message, line, pictures),
+          beside: least_beside_the_time(ctx.app_ref(), message, line, pictures),
         };
         return ctx.mount_keyed::<AtItsTime>("time", time);
       }
@@ -480,8 +480,7 @@ impl Row {
   }
 }
 
-/// With no more of the words than has to be there.
-fn needs_beside_the_time(app: &App, message: &Message, line: &str, pictures: Option<&str>) -> f32 {
+fn least_beside_the_time(app: &App, message: &Message, line: &str, pictures: Option<&str>) -> f32 {
   let gap = Space::Sm.px();
   let words = wide(app, line, Type::Label).min(LEAST_OF_A_NAME);
   let pictures = pictures.map_or(0.0, |many| gap + wide(app, many, Type::Label));

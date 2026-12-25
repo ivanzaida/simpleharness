@@ -33,8 +33,7 @@ pub struct OwnMessage {
   pub agent: Arc<str>,
   pub words: Arc<str>,
   pub one_of: Option<OneOf>,
-  /// In milliseconds since 1970.
-  pub went_at: u64,
+  pub went_at_in_ms: u64,
   pub is_open: bool,
   /// Made once, in `create`.
   pub on_press: Arc<dyn Fn() + Send + Sync>,
@@ -43,7 +42,7 @@ pub struct OwnMessage {
 impl PartialEq for OwnMessage {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, &self.agent, &self.words) == (&other.id, &other.agent, &other.words)
-      && (self.one_of, self.went_at, self.is_open) == (other.one_of, other.went_at, other.is_open)
+      && (self.one_of, self.went_at_in_ms, self.is_open) == (other.one_of, other.went_at_in_ms, other.is_open)
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
 }
@@ -84,7 +83,7 @@ impl Component for Line {
     if room > 0.0 {
       said.cut_the_name(ctx.app_ref(), room - AROUND_TEXTS);
     }
-    let went_at = words.in_full(own.went_at, &self.clock.zone());
+    let went_at = words.in_full(own.went_at_in_ms, &self.clock.zone());
     let line = said.line(ctx, &own);
     let line = tip(&went_at).mount(ctx, line);
     let below = own.is_open.then(|| {

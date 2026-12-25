@@ -59,7 +59,7 @@ impl Component for OwnMessageLine {
       agent: own.by.agent.into(),
       words: own.text,
       one_of: own.by.one_of,
-      went_at: own.at,
+      went_at_in_ms: own.at_in_ms,
       is_open: self.fold.get() == Fold::Open,
       on_press: self.on_press.clone(),
     };

@@ -29,7 +29,7 @@ pub struct Listed {
   /// In milliseconds since 1970, like the next one.
   #[serde(default)]
   pub next_planned: Option<u64>,
-  /// Whether an agent has planned any of what is planned, as far as the person has not changed it since.
+  /// What the person has changed since then no longer counts as the agent's.
   #[serde(default)]
   pub agent_has_planned: bool,
   /// For when the last planned message was that could not go by itself, as long as it waits there to be sent.

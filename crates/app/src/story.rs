@@ -133,8 +133,7 @@ pub enum Says {
 pub struct OwnMessage {
   pub text: Arc<str>,
   pub by: PlannedBy,
-  /// In milliseconds since 1970.
-  pub at: u64,
+  pub at_in_ms: u64,
   pub is_meanwhile: bool,
 }
 

@@ -466,7 +466,6 @@ impl Chat {
     });
   }
 
-  /// Nothing that waits begins a turn. It does not end the one that goes on.
   pub fn stands_still(&self) {
     self.shared.change(State::stands_still);
   }
@@ -530,8 +529,7 @@ impl Chat {
     self.shared.take_planned_out(planned).await
   }
 
-  /// `true` if somebody has to begin a turn now, as after [`Self::follows`]. Nothing goes that was for a time before `goes_since`,
-  /// and nothing at all without one.
+  /// `true` if somebody has to begin a turn now, as after [`Self::follows`]. Without a `goes_since` nothing goes.
   pub async fn look_at_the_clock(&self, now: &ZonedDateTime, goes_since: Option<Timestamp>) -> Result<bool, ChatError> {
     self.shared.look_at_the_clock(now, goes_since).await
   }

@@ -28,7 +28,6 @@ pub struct GoingBack {
   pub text: Arc<str>,
   pub pictures: usize,
   pub at_in_ms: u64,
-  /// Then nothing comes back into the message box.
   pub planned_by: Option<Arc<str>>,
   /// Those that stay come first. `None` until somebody has looked at them.
   pub files: Option<Arc<[Returning]>>,

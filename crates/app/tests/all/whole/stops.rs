@@ -41,7 +41,7 @@ fn is_all_planned(window: &mut Window) -> String {
   said
 }
 
-/// Of each message there is one row that says so, also if it is one of a series that goes on.
+/// Of a series that goes on, the next one has a row as well.
 fn was_missed(window: &mut Window, words: &str) {
   window.until(&format!("“{words}” was not sent"), |own| {
     let rows = own.ids("waiting-");
