@@ -663,10 +663,25 @@ Each step is one module or more.
 
 Decided on 2026-12-25. Both are drawn before they are built.
 
-- **Computer use:** an agent works in programs on your screen that you have allowed. You see it: the agent has a cursor of its own,
-  a sign says that it is at work and how to stop it, and a frame shows what it controls. The page `Computer Use`.
-- **A browser in the side pane**, for you and an agent together, with the crate `lurq_browser`. It uses the engine of Edge that Windows
-  has. The page `Side Pane`.
+**Computer use:** an agent works in programs on your screen that you have allowed. It is drawn on the page `Computer Use`.
+
+- You see what it does: a cursor of its own with the agent's symbol, also where it presses a control without the real mouse; a frame
+  around each window that it uses, only where that window can be seen; a sign at the bottom left that names the agent and the program,
+  with Stop. Nothing of this is in the pictures that the agent takes, and none of it takes the focus or a click from the agent.
+- It takes your mouse and keyboard only where nothing else works, and the sign says so. Then, and only then, Esc stops it, and it waits
+  while you use the PC, for 30 seconds at most.
+
+**A browser in the side pane**, for you and an agent together, with the crate `lurq_browser` and the engine of Edge that Windows has. It
+is drawn on the page `Side Pane`.
+
+- Pages belong to a chat. Servers on this PC and pages that an agent opens are for you and the agents of that chat, without the
+  sign-ins of your own pages. All others that you open are yours alone until you let agents in. Yours stay signed in, apart from your
+  Edge and Chrome; those of servers on this PC are kept for the project; those of a page that an agent has opened end with it.
+- An agent in a page waits while you click, type or scroll there. "Take over" puts it out until you give the page back.
+- For what is yours to do, such as signing in, it asks you and waits. No script of an agent runs in a page of the pane, for it could read
+  a password while you type it.
+- Still to be decided: what becomes of a page in which an agent works when the window is closed, for the page lives in the window and the
+  agent in the runner, whose own browser nobody sees.
 
 ## Not in the first version
 
