@@ -29,7 +29,6 @@ pub struct Onward {
 #[derive(Clone, Copy)]
 struct Within {
   chat: ChatId,
-  seemed_left: bool,
   is_unmounted: bool,
   next: Option<Next>,
 }
@@ -100,7 +99,6 @@ impl Onward {
     ctx.on_effect(move || match row.focus_visible_within() {
       true => own.within.set(Some(Within {
         chat,
-        seemed_left: false,
         is_unmounted: false,
         next: None,
       })),
@@ -109,20 +107,11 @@ impl Onward {
     });
   }
 
-  /// lurq gives the focus back in the first layout after the menu or the question has closed. The answer of the runner closes
-  /// them on another thread, also in the middle of a layout, so one has to pass in which they were closed from the beginning.
+  /// The focus of the row does not change when a press beside its menu or its question has closed that.
   pub fn after_layout_of_row(&self, chat: ChatId, row: &ElementRef, menu: &Handle) {
-    let Some(within) = self.within_row(chat) else {
-      return;
-    };
-    let has_focus = row.focus_visible_within_signal().get_untracked();
-    let seems_left = !has_focus && !self.can_come_back(chat, menu);
-    match seems_left && within.seemed_left {
-      true => self.leaves(chat),
-      false => self.within.set(Some(Within {
-        seemed_left: seems_left,
-        ..within
-      })),
+    let has_focus = || row.focus_visible_within_signal().get_untracked();
+    if self.within_row(chat).is_some() && !has_focus() && !self.can_come_back(chat, menu) {
+      self.leaves(chat);
     }
   }
 
@@ -190,11 +179,11 @@ impl Onward {
   }
 
   fn can_come_back(&self, chat: ChatId, menu: &Handle) -> bool {
-    menu.is_open_untracked() || self.is_asked_about(chat)
+    menu.is_open_or_still_drawn() || self.is_asked_about(chat)
   }
 
   fn is_asked_about(&self, chat: ChatId) -> bool {
-    self.desk.dialogs.has(&Dialog::DeleteChat { chat })
+    self.desk.dialogs.has_or_still_draws(&Dialog::DeleteChat { chat })
   }
 }
 

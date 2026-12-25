@@ -40,6 +40,7 @@ pub struct Handle {
   pub(crate) button: ElementRef,
   at: Signal<Option<(f32, f32)>>,
   is_pressed: Arc<AtomicBool>,
+  is_drawn: Arc<AtomicBool>,
   with_esc: Arc<AtomicBool>,
   keys: Keys,
   stands_in: Arc<Mutex<Vec<SignalId>>>,
@@ -72,6 +73,7 @@ impl Handle {
       button: ElementRef::new(),
       at: Signal::new(None),
       is_pressed: Arc::default(),
+      is_drawn: Arc::default(),
       with_esc: Arc::default(),
       keys,
       stands_in: Arc::default(),
@@ -85,8 +87,9 @@ impl Handle {
     self.open.get()
   }
 
-  pub fn is_open_untracked(&self) -> bool {
-    self.open.get_untracked()
+  /// One that another thread closes can be drawn for some frames more, and the focus is in it until then.
+  pub fn is_open_or_still_drawn(&self) -> bool {
+    self.open.get_untracked() || self.is_drawn.load(Ordering::Relaxed)
   }
 
   pub fn was_closed_with_esc(&self) -> bool {

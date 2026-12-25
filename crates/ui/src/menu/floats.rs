@@ -76,7 +76,9 @@ impl Component for Floats {
       beyond: if self.is_in_menu { GAP } else { 0.0 },
       away: GAP,
     });
-    if !handle.open.get() {
+    let is_open = handle.open.get();
+    handle.is_drawn.store(is_open, Ordering::Relaxed);
+    if !is_open {
       // lurq forgets which line the keys were on when it draws the menu closed, and only then.
       let _ = Element::from(menu.within(0.0, Free::NOTHING, heights, false));
       *lock(&self.shown_before) = None;

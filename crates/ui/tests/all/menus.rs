@@ -7,7 +7,7 @@ mod rows;
 mod sight;
 mod tips;
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use lurq::app::component::Component;
@@ -1093,6 +1093,30 @@ fn menus_close_when_what_they_stand_in_leaves_the_page() {
   screen.click("opens");
   screen.settle();
   assert!(screen.is_there("rename"));
+}
+
+#[test]
+fn menus_are_still_drawn_until_the_frame_after_they_were_closed() {
+  let made: Arc<OnceLock<Handle>> = Arc::default();
+  let mut screen = Screen::of(SIZE, {
+    let made = made.clone();
+    move |ctx| {
+      let handle = made.get_or_init(|| Handle::new(ctx));
+      let button = handle.on(menu_button("Opens")).id("opens").mount(ctx);
+      let menu = menu(handle).items(lines(3));
+      Column::new().child(button).child(menu).into()
+    }
+  });
+  let handle = made.get().unwrap();
+  assert!(!handle.is_open_or_still_drawn());
+  screen.click("opens");
+  screen.settle();
+  assert!(screen.is_there("line-0"));
+  screen.before_the_next_frame(|_| {
+    handle.close();
+    assert!(handle.is_open_or_still_drawn());
+  });
+  assert!(!handle.is_open_or_still_drawn());
 }
 
 #[test]
