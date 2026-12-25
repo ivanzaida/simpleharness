@@ -45,6 +45,7 @@ fn whole_asks_nobody_any_more_when_the_runner_was_killed() {
     let mut window = Window::open(&computer, hands);
     window.says("command");
     window.awaits_id("approval");
+    window.until("the question is saved", |_| computer.has_written(r#""asked""#));
     drop(computer.kills_the_runner());
     window.awaits_that_it_is_gone("approval");
     window.last_with_text("step-", "broke off");

@@ -65,8 +65,17 @@ pub struct UnderMessage {
   /// In milliseconds since 1970.
   pub at: u64,
   pub acts: Vec<Act>,
-  /// Tab reaches it all the same, and it shows by itself with the pointer or the focus in it.
-  pub is_shown: bool,
+  pub shows: Shows,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shows {
+  /// For one that can come under a pointer at rest: lurq shows at once what an element has in the frame it comes in. Whoever
+  /// holds it says `Always` for the pointer, and then it fades in.
+  WithTheFocus,
+  /// Or with the focus in it, for Tab reaches it all the same.
+  WithThePointer,
+  Always,
 }
 
 #[derive(Clone)]
@@ -102,7 +111,7 @@ impl From<UnderMessage> for Element {
       under,
       at,
       acts,
-      is_shown,
+      shows,
     } = row;
     let when = WhenProps {
       id: format!("{id}-when").into(),
@@ -125,9 +134,13 @@ impl From<UnderMessage> for Element {
       .spacing(Space::Xxs)
       .align_items(Alignment::Center)
       .interaction_group(true)
-      .opacity(if is_shown { 1.0 } else { 0.0 })
-      .within_style(Style::new().opacity(1.0))
+      .opacity(if shows == Shows::Always { 1.0 } else { 0.0 })
       .transition(Transition::opacity().duration(AS_A_MENU_OPENS));
+    let row = row.within_style(Style::new().opacity(1.0));
+    let row = match shows {
+      Shows::WithTheFocus => row.within_hovered_style(Style::new().opacity(0.0)),
+      Shows::WithThePointer | Shows::Always => row,
+    };
     let row = match under {
       Under::YourMessage => {
         let right = if has_acts { Space::Xs.px() } else { 0.0 };

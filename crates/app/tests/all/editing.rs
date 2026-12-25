@@ -210,6 +210,10 @@ fn editing_begins_by_keyboard_and_a_second_enter_sends_nothing() {
   screen.settle();
   screen.key("Enter");
   screen.settle();
+  // As a person or Windows can set the clock back.
+  stage.at("2026-03-01 08:00");
+  screen.key("Enter");
+  screen.settle();
   assert!(screen.is_there(BANNER));
   assert_eq!(screen.value(TEXT), SECOND);
   assert!(instead(&stage).is_empty());

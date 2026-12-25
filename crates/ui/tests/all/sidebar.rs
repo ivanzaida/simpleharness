@@ -727,8 +727,7 @@ fn sidebar_follows_the_theme() {
 const LONG: usize = 300;
 const KEPT: usize = 150;
 const LINE: f32 = 32.0;
-/// A refusal below a name that is written.
-const HIGHER: f32 = 200.0;
+const REFUSAL_BELOW_THE_NAME: f32 = 200.0;
 
 struct Long(Near);
 
@@ -736,14 +735,14 @@ impl Component for Long {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
-    Self(Near::and(ctx, || vec![KEPT]))
+    Self(Near::keeping_out_of_view(ctx, || vec![KEPT], || None))
   }
 
   fn render(&self, _: &mut Ctx) -> impl Into<Element> {
     self.0.list(LONG, |place| {
       let row = chat(place, &format!("Chat {place}"));
       match place {
-        KEPT => Column::new().height(LINE + HIGHER).child(row).into(),
+        KEPT => Column::new().height(LINE + REFUSAL_BELOW_THE_NAME).child(row).into(),
         _ => row,
       }
     })
@@ -758,7 +757,7 @@ fn sidebar_builds_of_a_long_list_the_rows_near_the_view_and_those_it_keeps() {
   });
   let screen = &mut stage.screen;
   let view = screen.bounds("chat-1000").y..screen.bounds("side-settings").y;
-  let below = |place: usize| place as f32 * LINE + if place > KEPT { HIGHER } else { 0.0 };
+  let below = |place: usize| place as f32 * LINE + if place > KEPT { REFUSAL_BELOW_THE_NAME } else { 0.0 };
   let (mut seen, mut most_built) = (0, 0);
   for (times, down) in [(110, 100.0), (110, -100.0), (3, 5000.0), (3, -5000.0)] {
     for _ in 0..times {

@@ -10,7 +10,7 @@ const TO_SEE_IT: Duration = Duration::from_millis(500);
 pub(crate) struct Sight {
   clock: Clock,
   look: u64,
-  since: u64,
+  since: Duration,
   is_laid_out: bool,
   pressed_at: Option<u64>,
 }
@@ -18,7 +18,7 @@ pub(crate) struct Sight {
 impl Sight {
   pub fn new(clock: Clock) -> Self {
     Self {
-      since: clock.now(),
+      since: clock.passed(),
       clock,
       look: 0,
       is_laid_out: false,
@@ -28,7 +28,7 @@ impl Sight {
 
   pub fn is_another(&mut self) {
     self.look += 1;
-    self.since = self.clock.now();
+    self.since = self.clock.passed();
     self.is_laid_out = false;
   }
 
@@ -36,14 +36,12 @@ impl Sight {
   pub fn is_laid_out(&mut self) {
     if !self.is_laid_out {
       self.is_laid_out = true;
-      self.since = self.clock.now();
+      self.since = self.clock.passed();
     }
   }
 
   pub fn is_seen(&self) -> bool {
-    let passed = self.clock.now().checked_sub(self.since);
-    // The clock of a computer can be set back.
-    passed.is_none_or(|passed| Duration::from_millis(passed) >= TO_SEE_IT)
+    self.clock.passed().saturating_sub(self.since) >= TO_SEE_IT
   }
 
   pub fn goes_down(&mut self) {

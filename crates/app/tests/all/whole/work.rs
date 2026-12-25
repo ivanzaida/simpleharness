@@ -335,6 +335,8 @@ fn whole_names_puts_away_and_deletes_a_chat() {
 
     window.picks("title-bar-name", "chat-archive");
     window.awaits_that_it_is_gone("chat-1");
+    // The menu stays until the answer is there, and until then the next press on its button closes it.
+    window.awaits_that_it_is_gone("chat-archive");
     window.press("sidebar-search");
     window.awaits_id("search-chats-field");
     window.write("harbour");
@@ -342,6 +344,7 @@ fn whole_names_puts_away_and_deletes_a_chat() {
     window.key("Enter");
     window.picks("title-bar-name", "chat-bring-back");
     window.awaits_id("chat-1");
+    window.awaits_that_it_is_gone("chat-bring-back");
 
     window.picks("title-bar-name", "chat-delete");
     window.awaits_id("delete-chat");

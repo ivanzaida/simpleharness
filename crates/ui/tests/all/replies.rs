@@ -325,6 +325,40 @@ fn replies_begin_a_list_with_a_number() {
 }
 
 #[test]
+fn replies_begin_a_list_with_a_point_that_stands_far_in() {
+  are_read(&[
+    ("Files:\n    - a.rs\n    - b.rs", "Files:\n- a.rs\n- b.rs"),
+    (
+      "Files:\n\t* a.rs\n\t* b.rs\n\nThat is all.",
+      "Files:\n- a.rs\n- b.rs\nThat is all.",
+    ),
+    ("> Files:\n>     - a.rs\n\nend", "Files:\n- a.rs\nend"),
+    (
+      "- Files:\n        - a.rs\n        - b.rs\n- c",
+      "- Files:\n- a.rs\n- b.rs\n- c",
+    ),
+    ("It is\n    -1 or -2 there", "It is\n-1 or -2 there"),
+    ("```\nFiles:\n    - a.rs\n```", "Files:\n    - a.rs"),
+    ("[Files:\n    - a.rs](https://a.example)", "Files: - a.rs"),
+  ]);
+  look_like(&[
+    ("Files:\n    - a.rs\n    - b.rs", "Files:\n\n- a.rs\n- b.rs"),
+    (
+      "Files:\n    - src\n        - a.rs\n    - b.rs\n\nThat is all.",
+      "Files:\n\n- src\n    - a.rs\n- b.rs\n\nThat is all.",
+    ),
+    (
+      "- Files:\n        - a.rs\n        - b.rs\n- c",
+      "- Files:\n\n  - a.rs\n  - b.rs\n- c",
+    ),
+    (
+      "Do this:\n    - run\n      ```sh\n      ls\n\n      pwd\n      ```\n    - next",
+      "Do this:\n\n- run\n  ```sh\n  ls\n\n  pwd\n  ```\n- next",
+    ),
+  ]);
+}
+
+#[test]
 fn replies_begin_no_list_with_a_year() {
   let years: Vec<_> = (2010..2030).map(|year| (year, format!("In {year}"))).collect();
   let lines = |mark: &str, apart: &str| {
@@ -953,6 +987,7 @@ fn replies_read_what_begins_below_a_long_text_as_they_do_at_once() {
     "    7. a\n    8. b",
     "--\nmore",
     "    a | b\n    ---|---\n    c | d",
+    "    - a.rs\n    - b.rs",
     "**Shell**\n3. a\n4. b\n---\nmore",
     "\n**Shell**\n3. a\n4. b\n---",
     CODE_WITH_AN_EMPTY_LINE_FAR_IN,

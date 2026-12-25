@@ -229,6 +229,110 @@ assert_eq!(sum.get(), 11); // today 1
 Mend: let one computation run at a time and begin again if a signal changed meanwhile, as `Effect` does with its
 `NotifyLoop`.
 
+### What another thread writes can stay undrawn
+
+A component does not render again after a signal it reads was written on another thread, if the window renders something
+near it at that moment. The new value shows only once something else changes in the same place, which can be never. It
+is rare: 140 of 134,224 writes in 50 seconds, while the window rendered without a pause.
+
+Where: `mark_dirty_targets` in `src/app/ctx.rs:2119` marks each component above the one that reads in two steps, first
+`subtree_dirty` and then its place in `dirty_child_slots`. Between them `update_subtree_dirty_from_children` (`:2173`),
+which `refresh_dirty_subtrees` (`:4288`) calls at its end, finds no place and takes the first mark back. The next pass
+then takes the place out of the list and passes over the component, for `any_dirty` (`:4167`) reads only the mark.
+
+```rust
+#[derive(Clone)]
+struct Given {
+  deep: usize,
+  written: Signal<u64>,
+  beside: Signal<u64>,
+  drawn: Arc<AtomicU64>,
+}
+impl PartialEq for Given {
+  fn eq(&self, other: &Self) -> bool {
+    self.deep == other.deep
+  }
+}
+struct Nested;
+impl Component for Nested {
+  type Props = Given;
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let given = ctx.props::<Given>().clone();
+    let within: &[usize] = match given.deep {
+      0 => {
+        given.beside.get();
+        &[]
+      }
+      1 => {
+        given.drawn.store(given.written.get(), Ordering::SeqCst);
+        &[]
+      }
+      2 => &[1, 0],
+      deep => &[deep - 1],
+    };
+    let within = within.iter().map(|deep| ctx.mount::<Nested>(Given { deep: *deep, ..given.clone() }));
+    Column::new().with_children(within.collect::<Vec<_>>())
+  }
+}
+let (written, beside, drawn) = (Signal::new(0), Signal::new(0), Arc::new(AtomicU64::new(0)));
+let given = Given { deep: 14, written: written.clone(), beside: beside.clone(), drawn: drawn.clone() };
+let mut window = Window::of(200, 200, move |ctx| ctx.mount::<Nested>(given.clone()));
+let is_written = Arc::new(AtomicU64::new(0));
+let (asks, asked) = mpsc::channel();
+let says = is_written.clone();
+thread::spawn(move || {
+  for round in asked {
+    written.set(round);
+    says.store(round, Ordering::SeqCst);
+  }
+});
+let (began, mut lost) = (Instant::now(), 0);
+for round in 1.. {
+  asks.send(round).unwrap();
+  while is_written.load(Ordering::SeqCst) != round {
+    beside.update(|times| *times += 1);
+    window.tree.pass_headless(&mut window.app);
+  }
+  window.turn();
+  lost += u32::from(drawn.load(Ordering::SeqCst) != round);
+  if began.elapsed() > Duration::from_secs(20) {
+    break;
+  }
+}
+assert_eq!(lost, 0); // today about 25
+```
+
+Mend: set the mark and the place under the one lock of `dirty_child_slots`, and take the mark back under it as well.
+
+### An effect follows what the memos read that it makes run
+
+An effect that writes a signal runs again with everything that a memo of this signal reads, although the effect itself
+reads none of it. In the example an effect that asks for something once, as a menu opens, asks again whenever somebody
+scrolls.
+
+Where: `recompute` in `src/core/memo.rs:28` calls the closure of the memo without `start_tracking`, on the thread that
+writes. The effect still tracks what is read there (`src/core/effect.rs:45`), so the memo's reads count as its own.
+
+```rust
+let (is_open, asked, scrolled) = (Signal::new(false), Signal::new(0), Signal::new(0));
+let (last, down) = (asked.clone(), scrolled.clone());
+let _shown = Memo::new(move || last.get() + down.get());
+let (opens, asks) = (is_open.clone(), asked.clone());
+let _effect = Effect::new(move || {
+  if opens.get() {
+    asks.update(|times| *times += 1);
+  }
+});
+is_open.set(true);
+scrolled.set(100);
+assert_eq!(asked.get(), 1); // today 2
+```
+
+Mend: put `start_tracking` and `stop_tracking` around `compute()` in `recompute`, and drop what they gathered.
+
 ### A button in the engine's title bar hears no click
 
 A press on a `Button` in a `ChromeTitleBar` also starts to move the window. The system then owns the press, and lurq
@@ -499,6 +603,72 @@ assert_eq!(states.each_ref().map(|state| state.scroll_y()), [0.0, 40.0]); // tod
 ```
 
 Mend: keep the old state only where the new node has one that lurq made itself.
+
+### Two elements that are scrolled to in one frame are both missed
+
+Each request is worked out from the layout before the first of them was carried out, so the ways add up. The same happens
+to an element that takes the focus while another one is scrolled to.
+
+Where: `Tree::resolve_pending_scroll_into_view` in `src/app/runtime/scroll_into_view.rs:84` gives every target the same
+`layout`, while `scroll_part_into_view` has moved the `ScrollState` already.
+
+```rust
+let (asks, state) = (Signal::new(false), ScrollState::new());
+let (asked, scrolls, refs) = (asks.clone(), state.clone(), [ElementRef::new(), ElementRef::new()]);
+let mut window = Window::of(100, 100, move |ctx| {
+  let mut rows = Column::new().width(100.0);
+  for place in 0..50 {
+    let row = Row::new().size(100.0, 20.0);
+    rows = rows.child(match refs.get((place as usize).wrapping_sub(10)) {
+      Some(wanted) => row.ref_element(wanted.clone()),
+      None => row,
+    });
+  }
+  if asked.get() {
+    refs.iter().for_each(|row| ctx.scroll_into_view(row));
+  }
+  ScrollVertical::new(rows).with_scroll_state(scrolls.clone()).size(100.0, 100.0).into()
+});
+asks.set(true);
+window.turn();
+assert_eq!(state.scroll_y(), 140.0); // today 260, and neither of the two is in view
+```
+
+Mend: take off from each target what its containers have moved since the layout.
+
+### What is looked at before paint is a frame late after a scroll into view
+
+`observe_rect_before_paint` promises that what the observer changes is shown in the same frame. An element that has moved
+because something was scrolled into view is told so, but what it writes is rendered only in the next frame. A list that
+builds only the rows in view shows empty room for one frame.
+
+Where: `src/app/runtime.rs:3645-3657`. The layouts that follow what is observed come first, and after
+`resolve_pending_scroll_into_view` there is a single `update_layout`.
+
+```rust
+let (asks, below, y) = (Signal::new(false), ElementRef::new(), Signal::new(0.0));
+let (asked, wanted, seen, drawn) = (asks.clone(), below.clone(), y.clone(), Arc::new(AtomicU64::new(0)));
+below.observe_rect_before_paint(move |rect| {
+  if y.get_untracked() != rect.y {
+    y.set(rect.y);
+  }
+});
+let draws = drawn.clone();
+let mut window = Window::of(100, 100, move |ctx| {
+  draws.store(seen.get() as u64, Ordering::Relaxed);
+  if asked.get() {
+    ctx.scroll_into_view(&wanted);
+  }
+  let rows = Column::new().child(Row::new().size(100.0, 1000.0));
+  let rows = rows.child(Row::new().size(100.0, 20.0).ref_element(wanted.clone()));
+  ScrollVertical::new(rows).size(100.0, 100.0).into()
+});
+asks.set(true);
+window.tree.pass_headless(&mut window.app);
+assert_eq!((below.y(), drawn.load(Ordering::Relaxed)), (80.0, 80)); // today (80.0, 1000)
+```
+
+Mend: go through the layouts for what is observed once more after a scroll.
 
 ### A slow pull with the wheel held down does not leave the end of a list that sticks to it
 
@@ -977,7 +1147,8 @@ What `with_start_without_focus` does is written over `with_orientations` (`src/a
 
 ```rust
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -992,7 +1163,7 @@ use lurq::components::{
   Button, ChromeBorderPolicy, ChromeTitleBar, Column, Markdown, MarkdownLinkPresentation, MarkdownProps, Popup, Row,
   ScrollVertical, Text, TextInput, TextOverflow, VirtualizedList, WindowChrome,
 };
-use lurq::core::{ElementRect, ElementRef, Memo, Signal};
+use lurq::core::{Effect, ElementRect, ElementRef, Memo, Signal};
 use lurq::images::ImageData;
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::ScrollState;
