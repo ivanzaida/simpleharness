@@ -120,11 +120,9 @@ pub fn your_message(
   your_message_with_command(id, text, None, is_open, on_fold, on_file)
 }
 
-/// It stands at the beginning of the text, with its sign.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WithCommand {
   pub name: Arc<str>,
-  /// `None` for one of ours.
   pub file: Option<Arc<str>>,
 }
 
@@ -168,7 +166,7 @@ impl PartialEq for Message {
 struct Blue {
   id: String,
   at: Range<usize>,
-  /// `None` if there is nothing to open: no pane shows what is in a folder.
+  /// No pane shows what is in a folder.
   opens: Option<String>,
 }
 

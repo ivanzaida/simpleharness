@@ -25,7 +25,7 @@ use simpleharness_link::visible::written_out;
 pub use self::drops::Drops;
 use self::naming::Naming;
 use self::slash::Counted;
-pub use self::slash::{Commands, Counts, Slash};
+pub use self::slash::{Commands, Counts, Edit, How, Slash};
 use crate::clock::Clock;
 use crate::controls::{edge, icon_button, plain, spinner, symbol, tip};
 use crate::file_menu::Names;
@@ -234,7 +234,7 @@ impl Component for Whole {
       field: self.field.clone(),
     };
     let goes = self.goes(&message);
-    self.naming.enters_with(goes.clone());
+    self.naming.enters_if_nothing_is_found(goes.clone());
     // With another command the text gets its colours anew.
     if let Some(counted) = self.naming.counted(&message.text) {
       counted.with(|_| ());
@@ -437,7 +437,7 @@ impl Whole {
     let (enters, is_locked) = (enters.map(|press| message.on(press)), message.is_locked());
     Arc::new(move || {
       let has_something = has_pictures || text.with_untracked(|text| says_something(text));
-      if is_locked || !has_something || naming.acts(&text) || !naming.can_go(&text) {
+      if is_locked || !has_something || naming.has_acted(&text) || !naming.can_go(&text) {
         return;
       }
       enters.iter().for_each(|enters| enters());
@@ -833,7 +833,7 @@ impl Component for Go {
       .on_click(move |_| {
         if control.hears() {
           is_square_pressed.store(!sends, Ordering::Relaxed);
-          if !(sends && naming.acts(&text)) {
+          if !(sends && naming.has_acted(&text)) {
             on_press();
           }
         }
