@@ -44,8 +44,7 @@ pub enum Says {
   UsesMonitors(usize),
   HasYourMouse,
   WaitsForYou,
-  /// Another agent has it.
-  WaitsForTheMouse(Arc<str>),
+  WaitsForTheMouseOf(Arc<str>),
   NeedsYourYes,
   Asks,
   Plans,
@@ -85,17 +84,18 @@ impl Sign {
       width += GAP + widths.sum::<f32>() + BETWEEN_WORDS * (pieces.len() - 1) as f32;
     }
     width += match self.to_press(&words) {
-      Some(ToPress { label, key, .. }) => {
-        let key = key.map_or(0.0, |key| GAP + wide(&key, Type::Caption));
-        GAP + IN_A_BUTTON + wide(&label, Type::Name) + key + IN_A_BUTTON + AROUND_A_BUTTON
-      }
+      Some(button) => GAP + button.width(app) + AROUND_A_BUTTON,
       None => Space::Lg.px(),
     };
     (width.ceil(), HEIGHT)
   }
 
-  /// With `SHADOW` around it, for a window of its own below that of the sign: one that shows the shadow as well would take the
-  /// presses beside the sign.
+  pub fn width_from_stop(&self, app: &App) -> Option<f32> {
+    let button = self.to_press(&Words::of_app(app))?;
+    (button.press == Press::Stop).then(|| button.width(app) + AROUND_A_BUTTON)
+  }
+
+  /// A window that shows the sign and its shadow would take the presses beside the sign as well.
   pub fn shadow(&self, app: &App) -> Row {
     let (width, height) = self.size_without_shadow(app);
     let casts = Row::new()
@@ -121,7 +121,7 @@ impl Sign {
       key,
     };
     match self.says {
-      Says::Starts(_) | Says::Uses(_) | Says::UsesMonitors(_) | Says::WaitsForTheMouse(_) => Some(stop(None)),
+      Says::Starts(_) | Says::Uses(_) | Says::UsesMonitors(_) | Says::WaitsForTheMouseOf(_) => Some(stop(None)),
       Says::HasYourMouse | Says::WaitsForYou => Some(stop(Some(words.t("keys.esc")))),
       Says::NeedsYourYes | Says::Asks | Says::Plans => Some(ToPress {
         press: Press::OpenChat,
@@ -134,7 +134,7 @@ impl Sign {
 
   fn lead(&self) -> Lead {
     match self.says {
-      Says::WaitsForYou | Says::WaitsForTheMouse(_) => Lead::Pause,
+      Says::WaitsForYou | Says::WaitsForTheMouseOf(_) => Lead::Pause,
       Says::NeedsYourYes | Says::Asks | Says::Plans => Lead::Dot,
       _ if self.has_words() => Lead::Symbol,
       _ => Lead::SymbolInARing,
@@ -150,7 +150,7 @@ impl Sign {
       Says::UsesMonitors(many) => words.t_count_args("marks.uses_monitors", many, agent),
       Says::HasYourMouse => words.t_args("marks.has_your_mouse", agent),
       Says::WaitsForYou => words.t_args("marks.waits_for_you", agent),
-      Says::WaitsForTheMouse(_) => words.t_args("marks.waits_for_the_mouse", and("other")),
+      Says::WaitsForTheMouseOf(_) => words.t_args("marks.waits_for_the_mouse", and("other")),
       Says::NeedsYourYes => words.t_args("marks.needs_your_yes", agent),
       Says::Asks => words.t_args("marks.asks", agent),
       Says::Plans => words.t_args("marks.plans", agent),
@@ -160,7 +160,7 @@ impl Sign {
 
   fn names(&self) -> (String, String) {
     let other = match &self.says {
-      Says::Starts(name) | Says::Uses(name) | Says::WaitsForTheMouse(name) => in_one_line(name),
+      Says::Starts(name) | Says::Uses(name) | Says::WaitsForTheMouseOf(name) => in_one_line(name),
       _ => String::new(),
     };
     (in_one_line(&self.agent), other)
@@ -189,6 +189,14 @@ struct ToPress {
   press: Press,
   label: Arc<str>,
   key: Option<Arc<str>>,
+}
+
+impl ToPress {
+  fn width(&self, app: &App) -> f32 {
+    let wide = |text: &str, of: Type| app.measure_text(text, &of.style()).width;
+    let key = self.key.as_ref().map_or(0.0, |key| GAP + wide(key, Type::Caption));
+    IN_A_BUTTON + wide(&self.label, Type::Name) + key + IN_A_BUTTON
+  }
 }
 
 struct Piece {

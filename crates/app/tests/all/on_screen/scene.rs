@@ -3,7 +3,8 @@ use std::time::{Duration, Instant};
 use simpleharness::on_screen::crew::Crew;
 use simpleharness::on_screen::hand::Moment;
 use simpleharness::on_screen::place::{Area, Monitor, Seen, View};
-use simpleharness::on_screen::scene::{Draws, Key, Mark, Measures, SignOf, Stands, Touched, scene};
+use simpleharness::on_screen::scene::{Draws, Key, Mark, SignOf, SizesWithoutScale, Stands, Touched, scene};
+use simpleharness::on_screen::stop::StopsThatWere;
 use simpleharness_link::on_screen::{Act, Asks, AtWork, Order, Point, glide};
 use simpleharness_ui::marks::{ChatName, Corners, Does, Line, Says};
 
@@ -13,7 +14,6 @@ const MENU: i64 = 13;
 const CLAUDE: u64 = 1;
 const CODEX: u64 = 2;
 
-/// Its left upper corner is that of all monitors.
 const MAIN: Monitor = Monitor {
   id: 1,
   whole: Area {
@@ -30,8 +30,7 @@ const MAIN: Monitor = Monitor {
   },
   scale: 1.0,
 };
-/// Left of it, with 150 percent and the taskbar at the left.
-const SIDE: Monitor = Monitor {
+const AT_THE_LEFT: Monitor = Monitor {
   id: 2,
   whole: Area {
     left: -2880,
@@ -50,9 +49,13 @@ const SIDE: Monitor = Monitor {
 
 struct AsDrawn;
 
-impl Measures for AsDrawn {
+impl SizesWithoutScale for AsDrawn {
   fn sign(&self, sign: &SignOf) -> (f32, f32) {
     (if sign.is_small { 87.0 } else { 292.0 }, 36.0)
+  }
+
+  fn width_from_stop(&self, sign: &SignOf) -> Option<f32> {
+    (sign.says != Says::WasStopped).then_some(49.0)
   }
 
   fn chat_name(&self, _: &ChatName) -> (f32, f32) {
@@ -209,7 +212,7 @@ fn at_work() -> Played {
 }
 
 fn with_two_monitors() -> Played {
-  let mut played = Played::on(&[MAIN, SIDE]);
+  let mut played = Played::on(&[MAIN, AT_THE_LEFT]);
   played.puts(LIST, list());
   played.puts(NOTES, Area::at(-2000, 100, (1200, 900)));
   played.begins(CLAUDE, "Claude Code");
@@ -482,6 +485,42 @@ fn on_screen_cursor_follows_a_drag_the_whole_way() {
 }
 
 #[test]
+fn on_screen_cursor_has_the_scale_of_the_monitor_that_has_most_of_it() {
+  let half_as_large_again = |id, left, top| {
+    let whole = Area::at(left, top, (1920, 1080));
+    let (work, scale) = (whole, 1.5);
+    Monitor { id, whole, work, scale }
+  };
+  let (at_the_right, below) = (half_as_large_again(3, 1920, 0), half_as_large_again(4, 0, 1080));
+  let mut played = Played::on(&[MAIN, AT_THE_LEFT, at_the_right, below]);
+  played.puts(LIST, list());
+  played.begins(CLAUDE, "Claude Code");
+  played.uses(CLAUDE, LIST);
+  let monitors = played.view.monitors.clone();
+  let near_an_edge = (-80..40)
+    .chain(1880..1940)
+    .flat_map(|x| [500, 1040, 1060, 1075, 1085].map(|y| at(x, y)));
+  for tip in near_an_edge.filter(|tip| monitors.iter().any(|monitor| monitor.whole.has(*tip))) {
+    played.goes(CLAUDE, LIST, tip);
+    played.waits(Duration::from_secs(1));
+    let place = played.place(Key::Cursor { who: CLAUDE });
+    let drawn_by = played.view.monitor_with_most_of(place).unwrap();
+    let reach = Area {
+      left: tip.x - drawn_by.px(20.0),
+      top: tip.y - drawn_by.px(20.0),
+      right: tip.x + drawn_by.px(60.0),
+      bottom: tip.y + drawn_by.px(44.0),
+    };
+    assert_eq!((place.left, place.top), (reach.left, reach.top), "{tip:?}");
+    assert!(place.holds(reach), "{tip:?}");
+  }
+  played.goes(CLAUDE, LIST, at(1910, 500));
+  played.waits(Duration::from_secs(1));
+  let cursor = played.place(Key::Cursor { who: CLAUDE });
+  assert_eq!(cursor, Area::at(1880, 470, (120, 96)));
+}
+
+#[test]
 fn on_screen_cursor_goes_along_with_its_window() {
   let mut played = with_two_monitors();
   played.goes(CLAUDE, LIST, at(500, 300));
@@ -556,8 +595,94 @@ fn on_screen_sign_stands_at_the_bottom_left_and_gets_small() {
 }
 
 #[test]
+fn on_screen_sign_does_not_go_away_from_the_pointer_that_makes_it_whole() {
+  #[track_caller]
+  fn stays(played: &mut Played, who: u64) -> Area {
+    played.touched.pointed = None;
+    let small = played.sign(who, 1);
+    played.touched.pointed = Some((who, 1));
+    let whole = played.sign(who, 1);
+    assert_eq!((small.size(), whole.size()), ((87, 36), (292, 36)));
+    assert!(whole.holds(small), "{small:?} is not in {whole:?}");
+    whole
+  }
+
+  let mut played = at_work();
+  played.seen(LIST).place = MAIN.work;
+  let usual = played.sign(CLAUDE, 1);
+  let only_under_the_whole_one = at(200, 1010);
+  played.goes(CLAUDE, LIST, only_under_the_whole_one);
+  played.waits(Duration::from_secs(5));
+  assert_eq!(stays(&mut played, CLAUDE).bottom, usual.top - 8);
+
+  played.view.start_menu_on = Some(1);
+  played.goes(CLAUDE, LIST, at(1700, 1010));
+  let whole = stays(&mut played, CLAUDE);
+  assert_eq!((whole.right, whole.bottom), (1920 - 12, usual.top - 8));
+  played.view.start_menu_on = None;
+
+  played.goes(CLAUDE, LIST, at(1000, 500));
+  played.begins(CODEX, "Codex");
+  played.uses(CODEX, LIST);
+  played.says(CODEX);
+  played.waits(Duration::from_secs(5));
+  // Small they have room beside each other.
+  played.touched.corners_dragged_to = [((CLAUDE, 1), at(700, 90)), ((CODEX, 1), at(850, 90))].into();
+  let [first, second] = [CLAUDE, CODEX].map(|who| stays(&mut played, who));
+  assert_eq!(first, Area::at(700, 90, (292, 36)));
+  assert!(second.common(first).is_none());
+}
+
+#[test]
+fn on_screen_press_where_stop_was_a_moment_ago_still_means_it() {
+  let mut played = Played::on(&[MAIN, AT_THE_LEFT]);
+  played.puts(NOTES, Area::at(-2000, 100, (1200, 900)));
+  played.begins(CLAUDE, "Claude Code");
+  played.uses(CLAUDE, NOTES);
+  let sign = Key::Sign {
+    who: CLAUDE,
+    monitor: 2,
+  };
+  played.says(CLAUDE);
+  played.waits(Duration::from_secs(5));
+  let small = played.mark(sign).unwrap();
+  played.touched.pointed = Some((CLAUDE, 2));
+  let whole = played.mark(sign).unwrap();
+  let on_stop = |mark: &Mark| at(mark.place.right - 73, mark.place.top + 27);
+  let (first, second) = (on_stop(&small), on_stop(&whole));
+
+  let mut stops = StopsThatWere::default();
+  let mut dragged = small.clone();
+  dragged.place.left += 60;
+  dragged.place.right += 60;
+  stops.sees_a_change(&small, &dragged, played.now, &AsDrawn);
+  assert!(
+    !stops.was_there(sign, first, played.now),
+    "it goes along with the pointer"
+  );
+
+  stops.sees_a_change(&small, &whole, played.now, &AsDrawn);
+  assert!(stops.was_there(sign, first, played.now));
+  assert!(!stops.was_there(sign, at(first.x - 2, first.y), played.now));
+  assert!(!stops.was_there(sign, second, played.now));
+  let of_another = Key::Sign { who: CODEX, monitor: 2 };
+  assert!(!stops.was_there(of_another, first, played.now));
+
+  played.waits(Duration::from_millis(400));
+  played.does(CLAUDE, Act::Starts { app: "Paint".into() });
+  let of_paint = played.mark(sign).unwrap();
+  stops.sees_a_change(&whole, &of_paint, played.now, &AsDrawn);
+  played.waits(Duration::from_millis(599));
+  assert!([first, second].iter().all(|at| stops.was_there(sign, *at, played.now)));
+  played.waits(Duration::from_millis(1));
+  assert!(!stops.was_there(sign, first, played.now) && stops.was_there(sign, second, played.now));
+  played.waits(Duration::from_millis(400));
+  assert!(!stops.was_there(sign, second, played.now));
+}
+
+#[test]
 fn on_screen_sign_has_its_place_on_every_monitor() {
-  let mut played = Played::on(&[MAIN, SIDE]);
+  let mut played = Played::on(&[MAIN, AT_THE_LEFT]);
   played.puts(NOTES, Area::at(-2000, 100, (1200, 900)));
   played.begins(CLAUDE, "Claude Code");
   played.uses(CLAUDE, NOTES);
@@ -591,7 +716,7 @@ fn on_screen_two_monitors_have_a_frame_and_a_sign_each() {
   played.sign(CLAUDE, 1);
   played.sign(CLAUDE, 2);
   assert!(played.frame(CLAUDE, LIST).is_none() && played.frame(CLAUDE, NOTES).is_none());
-  for monitor in [MAIN, SIDE] {
+  for monitor in [MAIN, AT_THE_LEFT] {
     let key = Key::FrameOfMonitor {
       who: CLAUDE,
       monitor: monitor.id,
@@ -604,14 +729,14 @@ fn on_screen_two_monitors_have_a_frame_and_a_sign_each() {
     assert_eq!((drawn.corners, drawn.line), (Corners::Square, Line::Thick));
   }
   // A film on the main one.
-  played.view.filled = vec![1];
+  played.view.filled_by_others = vec![1];
   let key = |monitor| Key::FrameOfMonitor { who: CLAUDE, monitor };
   assert!(played.mark(key(1)).is_none() && played.mark(key(2)).is_some());
   played.sign(CLAUDE, 1);
 
   // It is unplugged, and Windows moves what was there.
   played.view.monitors = vec![MAIN];
-  played.view.filled.clear();
+  played.view.filled_by_others.clear();
   played.seen(NOTES).place = Area::at(300, 100, (1200, 900));
   assert_eq!(played.says(CLAUDE), Some((Says::Uses("Parcel List".into()), false)));
   assert!(played.mark(key(1)).is_none() && played.frame(CLAUDE, LIST).is_some());
@@ -671,12 +796,11 @@ fn on_screen_sign_moves_aside() {
   played.view.start_menu_on = Some(2);
   assert_eq!(played.sign(CLAUDE, 1), usual);
   // A taskbar that hides by itself has come out.
-  played.view.in_the_way = vec![Area::at(0, 1000, (1920, 80))];
+  played.view.signs_give_way_to = vec![Area::at(0, 1000, (1920, 80))];
   let above = played.sign(CLAUDE, 1);
   assert!(above.bottom <= 1000 && above.left == usual.left);
-  // The notices of Windows stand at the left.
-  played.view.in_the_way.clear();
-  played.view.is_mirrored = true;
+  played.view.signs_give_way_to.clear();
+  played.view.are_notices_at_the_left = true;
   assert_eq!(played.sign(CLAUDE, 1).right, 1920 - 12);
 }
 
@@ -684,24 +808,23 @@ fn on_screen_sign_moves_aside() {
 fn on_screen_sign_stays_where_it_was_dragged() {
   let mut played = with_two_monitors();
   let sign = (CLAUDE, 1);
-  played.touched.dragged.insert(sign, at(700, 90));
+  played.touched.corners_dragged_to.insert(sign, at(700, 90));
   assert_eq!(played.sign(CLAUDE, 1), Area::at(700, 90, (292, 36)));
   played.waits(Duration::from_secs(9));
   assert_eq!(played.sign(CLAUDE, 1), Area::at(700, 90, (87, 36)));
-  // Whole again it has no room there, but where it was small it still is.
-  played.touched.dragged.insert(sign, at(1840, 90));
+  played.touched.corners_dragged_to.insert(sign, at(1840, 90));
   let small = played.sign(CLAUDE, 1);
   assert_eq!(small, Area::at(1833, 90, (87, 36)));
   played.touched.pointed = Some(sign);
   assert!(played.sign(CLAUDE, 1).holds(small));
 
   // On the other monitor, half as large again.
-  played.touched.dragged.insert(sign, at(-1000, 90));
+  played.touched.corners_dragged_to.insert(sign, at(-1000, 90));
   assert_eq!(played.sign(CLAUDE, 1), Area::at(-1000, 90, (438, 54)));
   played.view.monitors = vec![MAIN];
   assert_eq!(played.sign(CLAUDE, 1), Area::at(0, 90, (292, 36)));
 
-  played.touched.dragged.insert(sign, at(700, 90));
+  played.touched.corners_dragged_to.insert(sign, at(700, 90));
   played.goes(CLAUDE, LIST, at(710, 100));
   let aside = played.sign(CLAUDE, 1);
   assert!(!aside.has(at(710, 100)) && aside.left == 700);
@@ -734,7 +857,7 @@ fn on_screen_sign_says_what_matters_most() {
     who: CLAUDE,
     has: "Codex".into(),
   });
-  assert_eq!(says(&mut played).0, Says::WaitsForTheMouse("Codex".into()));
+  assert_eq!(says(&mut played).0, Says::WaitsForTheMouseOf("Codex".into()));
   assert_eq!(played.hand(CLAUDE), Some(Does::Waits));
   played.does(CLAUDE, Act::HasTheMouse(true));
   assert_eq!(

@@ -87,7 +87,7 @@ impl Area {
 pub struct Monitor {
   pub id: isize,
   pub whole: Area,
-  /// Without the taskbar, wherever that is. One that hides by itself takes nothing away.
+  /// A taskbar that hides by itself takes nothing away from it.
   pub work: Area,
   pub scale: f32,
 }
@@ -107,7 +107,7 @@ impl Monitor {
 pub struct Seen {
   /// Without the edges that Windows adds and nobody sees.
   pub place: Area,
-  /// Not minimised, not hidden and on the desktop that is shown. Another window may well cover it.
+  /// Another window may well cover it.
   pub is_in_sight: bool,
   pub is_maximized: bool,
   pub is_rounded: bool,
@@ -116,17 +116,13 @@ pub struct Seen {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct View {
-  /// The main one first.
   pub monitors: Vec<Monitor>,
   /// One that is closed is not in it.
   pub windows: HashMap<i64, Seen>,
-  /// Taskbars, and the signs of another program like this one.
-  pub in_the_way: Vec<Area>,
+  pub signs_give_way_to: Vec<Area>,
   pub start_menu_on: Option<isize>,
-  /// Those that a window of nobody at work fills, as a film does.
-  pub filled: Vec<isize>,
-  /// As Windows is in a language that is written from the right. Its notices stand at the left then.
-  pub is_mirrored: bool,
+  pub filled_by_others: Vec<isize>,
+  pub are_notices_at_the_left: bool,
 }
 
 impl View {
@@ -138,8 +134,8 @@ impl View {
     self.windows.get(&window).filter(|seen| seen.is_in_sight)
   }
 
-  /// The one that has the most of it, else the nearest. `None` only where there is no monitor at all.
-  pub fn monitor_of(&self, area: Area) -> Option<&Monitor> {
+  /// The nearest for what lies on none. `None` only where there is no monitor at all.
+  pub fn monitor_with_most_of(&self, area: Area) -> Option<&Monitor> {
     let most = |monitor: &&Monitor| {
       let common = monitor.whole.common(area).map_or(0, Area::pixels);
       (common, -monitor.whole.far_from(area))

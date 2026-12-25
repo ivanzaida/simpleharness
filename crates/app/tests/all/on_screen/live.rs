@@ -30,8 +30,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use super::camera::Shot;
 use super::program::{Program, turn, uses};
 use super::windows::{
-  Windows, in_real_pixels, lies_right_above, move_to, paint, place, show, show_in_front, times_pressed, until,
-  window_at,
+  Windows, in_real_pixels, lies_right_above, move_to, paint, place, show, show_in_front_without_the_focus,
+  times_pressed, until, window_at,
 };
 
 const CLAUDE: u64 = 1;
@@ -55,11 +55,10 @@ fn on(monitor: &Monitor, x: f32, y: f32, width: f32, height: f32) -> Area {
   )
 }
 
-/// The window lies before all others, but the one that the person has used last still has the focus.
-fn open(windows: &Windows, place: Area, colour: [u8; 3]) -> i64 {
+fn open_without_the_focus(windows: &Windows, place: Area, colour: [u8; 3]) -> i64 {
   let window = windows.open(place);
   windows.does(move || paint(window, colour));
-  show_in_front(window);
+  show_in_front_without_the_focus(window);
   window
 }
 
@@ -105,10 +104,9 @@ fn mouse(does: MOUSE_EVENT_FLAGS) {
   });
 }
 
-/// Puts the pointer back where the person had it.
-struct Pointer(POINT);
+struct BorrowedPointer(POINT);
 
-impl Pointer {
+impl BorrowedPointer {
   fn take() -> Self {
     in_real_pixels();
     let mut at = POINT::default();
@@ -127,7 +125,6 @@ impl Pointer {
     sleep(Duration::from_millis(50));
   }
 
-  /// Only where `expected` lies, which is a window of the test or of the program that it has started.
   #[track_caller]
   fn clicks(&self, x: i32, y: i32, expected: i64) {
     self.goes(x, y);
@@ -143,7 +140,7 @@ impl Pointer {
   }
 }
 
-impl Drop for Pointer {
+impl Drop for BorrowedPointer {
   fn drop(&mut self) {
     mouse(MOUSEEVENTF_LEFTUP);
     self.goes(self.0.x, self.0.y);
@@ -157,8 +154,8 @@ fn live_on_screen_frame_and_cursor_lie_under_what_covers_their_window() {
   let windows = Windows::new();
   let monitor = monitors()[0];
   let before = front();
-  let used = open(&windows, on(&monitor, 300.0, 120.0, 600.0, 400.0), WHITE);
-  let mut program = Program::ready(&[]);
+  let used = open_without_the_focus(&windows, on(&monitor, 300.0, 120.0, 600.0, 400.0), WHITE);
+  let mut program = Program::ready_on_the_real_screen();
   program.begins(CLAUDE, "Claude Code");
   program.does(CLAUDE, uses(used));
   let stands = place(used).unwrap();
@@ -187,7 +184,7 @@ fn live_on_screen_frame_and_cursor_lie_under_what_covers_their_window() {
   );
   sleep(LOOK);
 
-  let theirs = open(&windows, on(&monitor, 650.0, 80.0, 500.0, 300.0), DARK);
+  let theirs = open_without_the_focus(&windows, on(&monitor, 650.0, 80.0, 500.0, 300.0), DARK);
   is_soon("their window covers the cursor", DARK, in_the_arrow);
   let on_the_upper_line = (stands.left + monitor.px(400.0), stands.top - line / 2);
   is_soon("and the frame", DARK, on_the_upper_line);
@@ -198,7 +195,7 @@ fn live_on_screen_frame_and_cursor_lie_under_what_covers_their_window() {
 
   windows.does(move || show(used, SW_SHOWMINNOACTIVE));
   until("the frame goes with a window that is minimised", || {
-    (program.marks().len() == 2).then_some(())
+    (program.marks_front_first().len() == 2).then_some(())
   });
   windows.does(move || show(used, SW_SHOWNOACTIVATE));
   program.awaits(stands.grown(line));
@@ -223,12 +220,12 @@ fn live_on_screen_sign_is_whole_under_the_pointer_and_takes_only_its_own_clicks(
   let _turn = turn();
   let windows = Windows::new();
   let monitor = monitors()[0];
-  let pointer = Pointer::take();
+  let pointer = BorrowedPointer::take();
   // Under the whole of the sign, so that no click can go to anybody else.
   let below = monitor.work.height() as f32 / monitor.scale - 260.0;
-  let used = open(&windows, on(&monitor, 0.0, below, 700.0, 260.0), WHITE);
+  let used = open_without_the_focus(&windows, on(&monitor, 0.0, below, 700.0, 260.0), WHITE);
   let before = front();
-  let mut program = Program::ready(&[]);
+  let mut program = Program::ready_on_the_real_screen();
   program.begins(CLAUDE, "Claude Code");
   program.does(CLAUDE, uses(used));
   let sign = until("there is a sign", || program.signs().first().copied());
@@ -240,7 +237,7 @@ fn live_on_screen_sign_is_whole_under_the_pointer_and_takes_only_its_own_clicks(
   pointer.goes(whole.left + monitor.px(20.0), middle);
   until("it is whole", || (place(sign) == Some(whole)).then_some(()));
   let name = until("the name of the chat stands above it", || {
-    let marks = program.marks().into_iter().filter_map(place);
+    let marks = program.marks_front_first().into_iter().filter_map(place);
     marks.into_iter().find(|place| place.height() == monitor.px(23.0))
   });
   assert!(name.bottom <= whole.top && name.left == whole.left);
@@ -254,11 +251,14 @@ fn live_on_screen_sign_is_whole_under_the_pointer_and_takes_only_its_own_clicks(
     clicked + 2,
     "beside the pill they reach what lies there"
   );
-  // It has got small meanwhile, and Stop stands elsewhere then.
-  pointer.goes(whole.left + monitor.px(20.0), middle);
-  until("it is whole again", || (place(sign) == Some(whole)).then_some(()));
-  pointer.clicks(whole.right - monitor.px(24.0), middle, sign);
-  assert_eq!(program.hears(), Said::Stop { who: CLAUDE });
+  let small = until("it is small again", || {
+    place(sign).filter(|now| now.width() < whole.width())
+  });
+  for on_stop in [small, whole].map(|sign| sign.right - monitor.px(24.0)) {
+    pointer.clicks(on_stop, middle, sign);
+    assert_eq!(program.hears_more_than_alive(), Said::Stop { who: CLAUDE });
+    assert_eq!(place(sign), Some(whole));
+  }
   assert_eq!(times_pressed(used), clicked + 2);
 
   let to = Point {
@@ -278,9 +278,9 @@ fn live_on_screen_sign_can_be_dragged() {
   let _turn = turn();
   let windows = Windows::new();
   let monitor = monitors()[0];
-  let pointer = Pointer::take();
-  let used = open(&windows, on(&monitor, 300.0, 120.0, 600.0, 400.0), WHITE);
-  let mut program = Program::ready(&[]);
+  let pointer = BorrowedPointer::take();
+  let used = open_without_the_focus(&windows, on(&monitor, 300.0, 120.0, 600.0, 400.0), WHITE);
+  let mut program = Program::ready_on_the_real_screen();
   program.begins(CLAUDE, "Claude Code");
   program.does(CLAUDE, uses(used));
   let sign = until("there is a sign", || program.signs().first().copied());
@@ -312,8 +312,8 @@ fn live_on_screen_sign_gives_way_to_the_start_menu() {
   let _turn = turn();
   let windows = Windows::new();
   let monitor = monitors()[0];
-  let used = open(&windows, on(&monitor, 300.0, 120.0, 600.0, 400.0), WHITE);
-  let mut program = Program::ready(&[]);
+  let used = open_without_the_focus(&windows, on(&monitor, 300.0, 120.0, 600.0, 400.0), WHITE);
+  let mut program = Program::ready_on_the_real_screen();
   program.begins(CLAUDE, "Claude Code");
   program.does(CLAUDE, uses(used));
   let sign = until("there is a sign", || program.signs().first().copied());
@@ -351,8 +351,9 @@ fn live_on_screen_each_of_two_monitors_has_its_own() {
     panic!("this PC has one monitor, and the test needs two, best with two scales")
   };
   let windows = Windows::new();
-  let [first, second] = [one, two].map(|monitor| open(&windows, on(monitor, 300.0, 120.0, 600.0, 400.0), WHITE));
-  let mut program = Program::ready(&[]);
+  let [first, second] =
+    [one, two].map(|monitor| open_without_the_focus(&windows, on(monitor, 300.0, 120.0, 600.0, 400.0), WHITE));
+  let mut program = Program::ready_on_the_real_screen();
   program.begins(CLAUDE, "Claude Code");
   program.does(CLAUDE, uses(second));
   let around = |monitor: &Monitor, window: i64| place(window).unwrap().grown(monitor.px(4.0));
@@ -388,14 +389,49 @@ fn live_on_screen_each_of_two_monitors_has_its_own() {
 }
 
 #[test]
+#[ignore = "shows a window that lies on two monitors"]
+fn live_on_screen_tip_is_exact_beside_a_monitor_with_another_scale() {
+  let _turn = turn();
+  let all = monitors();
+  let common_height = |left: &Monitor, right: &Monitor| {
+    let (top, bottom) = (
+      left.work.top.max(right.work.top),
+      left.work.bottom.min(right.work.bottom),
+    );
+    let is_beside = left.whole.right == right.whole.left && left.scale != right.scale;
+    (is_beside && bottom - top > 400).then_some((left.whole.right, top))
+  };
+  let mut pairs = all.iter().flat_map(|left| all.iter().map(move |right| (left, right)));
+  let Some((edge, top)) = pairs.find_map(|(left, right)| common_height(left, right)) else {
+    panic!("the test needs two monitors with two scales, one beside the other")
+  };
+  let windows = Windows::new();
+  let used = open_without_the_focus(&windows, Area::at(edge - 400, top + 50, (800, 300)), DARK);
+  let mut program = Program::ready_on_the_real_screen();
+  program.begins(CLAUDE, "Claude Code");
+  program.does(CLAUDE, uses(used));
+  for x in [-70, -35, -25, -10, 10] {
+    let to = Point {
+      x: edge + x,
+      y: top + 150,
+    };
+    program.does(CLAUDE, Act::Goes { window: used, to });
+    let is_light = |by: i32| colour_at(to.x + by, to.y + by)[0] > 0x80;
+    until("the light arrow is there", || is_light(6).then_some(()));
+    sleep(LOOK);
+    assert!(is_light(6) && !is_light(-3), "{} from the edge", to.x - edge);
+  }
+}
+
+#[test]
 #[ignore = "shows for ten seconds all that an agent can do, for somebody who looks at it"]
 fn live_on_screen_everything_once_to_look_at() {
   let _turn = turn();
   let windows = Windows::new();
   let monitor = monitors()[0];
-  let used = open(&windows, on(&monitor, 300.0, 120.0, 900.0, 520.0), WHITE);
-  let other = open(&windows, on(&monitor, 900.0, 400.0, 500.0, 340.0), DARK);
-  let mut program = Program::ready(&[]);
+  let used = open_without_the_focus(&windows, on(&monitor, 300.0, 120.0, 900.0, 520.0), WHITE);
+  let other = open_without_the_focus(&windows, on(&monitor, 900.0, 400.0, 500.0, 340.0), DARK);
+  let mut program = Program::ready_on_the_real_screen();
   let at = |x: f32, y: f32| {
     let stands = place(used).unwrap();
     Point {
@@ -452,7 +488,6 @@ fn live_on_screen_everything_once_to_look_at() {
 
 const ASKS: &str = "SIMPLEHARNESS_ASKS_EXPLORER_FOR";
 
-/// The part of the test below that ends with its job.
 #[test]
 #[ignore = "only `live_on_screen_a_chat_is_opened_outside_of_the_job` starts it"]
 fn on_screen_asks_explorer_and_waits_for_its_end() {

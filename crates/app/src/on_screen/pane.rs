@@ -12,7 +12,7 @@ use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::raw_window_handle::RawWindowHandle;
-use simpleharness_link::on_screen::{MARK, Point};
+use simpleharness_link::on_screen::{Point, WINDOW_PROPERTY};
 use simpleharness_ui::marks::{Cursor, Press, Sign};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
@@ -33,8 +33,7 @@ const SIGN: &str = "sign";
 const SMALLEST: (u32, u32) = (64, 64);
 /// Explorer takes a window that is as large as a monitor for one in full screen, and puts the taskbar away.
 const IS_NOT_IN_FULL_SCREEN: &str = "NonRudeHWND";
-/// What a hand that presses moves by itself, in pixels of the design.
-const TREMBLES: f32 = 4.0;
+const HAND_TREMBLES: f32 = 4.0;
 
 /// One that shows nothing stands far away from every monitor. A hidden window would draw only once it is seen, and be empty for
 /// a moment.
@@ -148,7 +147,7 @@ fn dress(window: HWND) {
   // of a chat is lower than that.
   // SAFETY: the window is one of this thread, and the names end with a zero.
   unsafe {
-    for name in [MARK, IS_NOT_IN_FULL_SCREEN] {
+    for name in [WINDOW_PROPERTY, IS_NOT_IN_FULL_SCREEN] {
       SetPropW(window, wide(name).as_ptr(), is_so);
     }
     SetWindowLongPtrW(window, GWL_STYLE, (WS_POPUP | WS_VISIBLE | WS_CLIPSIBLINGS) as isize);
@@ -188,8 +187,8 @@ impl PartialEq for Shows {
 
 #[derive(Default)]
 struct Grip {
-  /// Where in the window it was taken, in its pixels.
-  at: (f32, f32),
+  taken_at: (f32, f32),
+  on_the_screen: Option<Point>,
   is_dragged: bool,
 }
 
@@ -211,8 +210,13 @@ impl Component for Drawn {
       grip,
       on_press: Arc::new(move |press| {
         // The release at the end of a drag is a click for lurq: the sign has gone along with the pointer.
-        if !lock(&taken).is_dragged {
-          shows.inbox.put(Word::Pressed(shows.number, press));
+        let mut grip = lock(&taken);
+        if !grip.is_dragged {
+          shows.inbox.put(Word::Pressed {
+            pane: shows.number,
+            press,
+            at: grip.on_the_screen.take(),
+          });
         }
       }),
     }
@@ -238,56 +242,67 @@ impl Component for Drawn {
         })
       }
       Some(Draws::ChatName(name)) => ground.child(name),
-      Some(Draws::Shadow(sign)) => ground.child(sign.whole(self.on_press.clone()).shadow(ctx.app_ref())),
+      Some(Draws::Shadow(sign)) => ground.child(sign.drawn(self.on_press.clone()).shadow(ctx.app_ref())),
       Some(Draws::Sign(sign)) => {
         let says = |word: Word| {
           let inbox = inbox.clone();
           move || inbox.put(word.clone())
         };
-        let (taken, moved) = (self.grip.clone(), self.grip.clone());
+        let points = |is_over_it| {
+          says(Word::Pointed {
+            pane: number,
+            is_over_it,
+          })
+        };
+        let (taken, moved, pressed) = (self.grip.clone(), self.grip.clone(), shows.clone());
         ground
-          .on_mouse_enter(says(Word::Pointed(number, true)))
-          .on_mouse_leave(says(Word::Pointed(number, false)))
+          .on_mouse_enter(points(true))
+          .on_mouse_leave(points(false))
           .on_drag_start(move |event: DragEvent| {
+            let taken_at = (event.x, event.y);
             *lock(&taken) = Grip {
-              at: (event.x, event.y),
+              taken_at,
+              on_the_screen: pressed.window().and_then(|window| on_the_screen(window, taken_at)),
               is_dragged: false,
             };
           })
           .on_drag_move(move |event: DragEvent| {
             let mut grip = lock(&moved);
-            let gone = (event.x - grip.at.0, event.y - grip.at.1);
-            if !grip.is_dragged && gone.0.hypot(gone.1) < TREMBLES {
+            let gone = (event.x - grip.taken_at.0, event.y - grip.taken_at.1);
+            if !grip.is_dragged && gone.0.hypot(gone.1) < HAND_TREMBLES {
               return;
             }
             grip.is_dragged = true;
-            if let Some(corner) = shows.window().and_then(|window| corner_after(window, gone)) {
-              shows.inbox.put(Word::Dragged(number, corner));
+            // The place of the pointer is told within the window, and that goes along with it.
+            if let Some(left_upper_corner) = shows.window().and_then(|window| on_the_screen(window, gone)) {
+              shows.inbox.put(Word::Dragged {
+                pane: number,
+                left_upper_corner,
+              });
             }
           })
           .on_drag_end({
-            let dropped = says(Word::Dropped(number));
+            let dropped = says(Word::Dropped);
             move |_: DragEvent| dropped()
           })
-          .child(sign.whole(self.on_press.clone()))
+          .child(sign.drawn(self.on_press.clone()))
       }
     }
   }
 }
 
-/// The place of the pointer is told within the window, and that goes along with it.
-fn corner_after(window: HWND, gone: (f32, f32)) -> Option<Point> {
+fn on_the_screen(window: HWND, (x, y): (f32, f32)) -> Option<Point> {
   // SAFETY: a window that is gone has none.
   let scale = unsafe { GetDpiForWindow(window) } as f32 / NORMAL_DPI;
   let place = place(window)?;
   Some(Point {
-    x: place.left + (gone.0 * scale).round() as i32,
-    y: place.top + (gone.1 * scale).round() as i32,
+    x: place.left + (x * scale).round() as i32,
+    y: place.top + (y * scale).round() as i32,
   })
 }
 
 impl SignOf {
-  pub fn whole(&self, on_press: Arc<dyn Fn(Press) + Send + Sync>) -> Sign {
+  pub fn drawn(&self, on_press: Arc<dyn Fn(Press) + Send + Sync>) -> Sign {
     Sign {
       id: SIGN.into(),
       agent: self.agent.clone(),

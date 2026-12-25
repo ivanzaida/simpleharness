@@ -1,5 +1,3 @@
-//! Windows of a test, which stand past every monitor, do not become active and have no place in the taskbar.
-
 use std::ptr::{null, null_mut};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Mutex, Once};
@@ -24,14 +22,15 @@ use windows_sys::core::BOOL;
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
-/// Between the monitors and where the marks wait for their turn.
+const NEARER_THAN_THE_MARKS_THAT_WAIT: (i32, i32) = (9_000, 6_000);
+
 pub fn beside_the_monitors() -> (i32, i32) {
   in_real_pixels();
   // SAFETY: they only ask.
   unsafe {
     (
-      GetSystemMetrics(SM_XVIRTUALSCREEN) - 9_000,
-      GetSystemMetrics(SM_YVIRTUALSCREEN) - 6_000,
+      GetSystemMetrics(SM_XVIRTUALSCREEN) - NEARER_THAN_THE_MARKS_THAT_WAIT.0,
+      GetSystemMetrics(SM_YVIRTUALSCREEN) - NEARER_THAN_THE_MARKS_THAT_WAIT.1,
     )
   }
 }
@@ -93,8 +92,8 @@ impl Windows {
     self.open_with(place, 0, 0)
   }
 
-  pub fn open_with(&self, place: Area, extended: u32, owner: i64) -> i64 {
-    let window = self.does(move || make(place, extended, owner));
+  pub fn open_with(&self, place: Area, more_extended_style: u32, owner: i64) -> i64 {
+    let window = self.does(move || make(place, more_extended_style, owner));
     self.open.lock().unwrap().push(window);
     window
   }
@@ -127,8 +126,7 @@ pub fn pump() {
   }
 }
 
-/// `extended` besides what each of them has.
-fn make(place: Area, extended: u32, owner: i64) -> i64 {
+fn make(place: Area, more_extended_style: u32, owner: i64) -> i64 {
   static REGISTERED: Once = Once::new();
   let class = wide("simpleharness.test");
   // SAFETY: the names end with a zero, and the function stays for as long as the program.
@@ -142,7 +140,7 @@ fn make(place: Area, extended: u32, owner: i64) -> i64 {
       RegisterClassW(&about);
     });
     let window = CreateWindowExW(
-      WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | extended,
+      WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | more_extended_style,
       class.as_ptr(),
       class.as_ptr(),
       WS_POPUP,
@@ -156,7 +154,7 @@ fn make(place: Area, extended: u32, owner: i64) -> i64 {
       null(),
     );
     assert!(!window.is_null());
-    if extended & WS_EX_LAYERED != 0 {
+    if more_extended_style & WS_EX_LAYERED != 0 {
       SetLayeredWindowAttributes(window, 0, 255, LWA_ALPHA);
     }
     ShowWindow(window, SW_SHOWNOACTIVATE);
@@ -296,8 +294,7 @@ pub fn front_first() -> Vec<i64> {
   windows
 }
 
-/// Of these alone, the front one first.
-pub fn order_of(windows: &[i64]) -> Vec<i64> {
+pub fn front_first_among(windows: &[i64]) -> Vec<i64> {
   let mut all = front_first();
   all.retain(|window| windows.contains(window));
   all
@@ -311,8 +308,7 @@ pub fn lies_right_above(above: i64, below: i64) -> bool {
   all.windows(2).any(|two| two == [above, below])
 }
 
-/// Before all of the person's that are not always in front, and without the focus.
-pub fn show_in_front(window: i64) {
+pub fn show_in_front_without_the_focus(window: i64) {
   put(window, HWND_TOPMOST);
   put(window, HWND_NOTOPMOST);
 }

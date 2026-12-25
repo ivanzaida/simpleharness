@@ -61,24 +61,23 @@ pub struct Mark {
 #[derive(Clone, Debug, Default)]
 pub struct Touched {
   pub pointed: Option<(Who, isize)>,
-  /// To its left upper corner.
-  pub dragged: HashMap<(Who, isize), Point>,
+  pub corners_dragged_to: HashMap<(Who, isize), Point>,
   /// While it is dragged it is where the pointer is, whatever lies there.
   pub held: Option<(Who, isize)>,
   pub came_back: Option<Instant>,
 }
 
-/// Without a scale, as the design has it.
-pub trait Measures {
+pub trait SizesWithoutScale {
   fn sign(&self, sign: &SignOf) -> (f32, f32);
+  fn width_from_stop(&self, sign: &SignOf) -> Option<f32>;
   fn chat_name(&self, name: &ChatName) -> (f32, f32);
 }
 
 /// Of two at the same place the later one lies above.
-pub fn scene(crew: &Crew, view: &View, touched: &Touched, now: Instant, measures: &dyn Measures) -> Vec<Mark> {
+pub fn scene(crew: &Crew, view: &View, touched: &Touched, now: Instant, sizes: &dyn SizesWithoutScale) -> Vec<Mark> {
   let mut marks = frames(crew, view);
   marks.extend(crew.all.iter().filter_map(|worker| cursor(worker, view, now)));
-  marks.extend(signs(crew, view, touched, now, measures));
+  marks.extend(signs(crew, view, touched, now, sizes));
   marks
 }
 
@@ -97,7 +96,7 @@ fn frames(crew: &Crew, view: &View) -> Vec<Mark> {
     };
     if let [_, _, ..] = worker.monitors() {
       let monitors = worker.monitors().iter().filter_map(|monitor| view.monitor(*monitor));
-      for monitor in monitors.filter(|monitor| !view.filled.contains(&monitor.id)) {
+      for monitor in monitors.filter(|monitor| !view.filled_by_others.contains(&monitor.id)) {
         let others = around_monitor.entry(monitor.id).or_default();
         marks.push(Mark {
           key: Key::FrameOfMonitor {
@@ -119,7 +118,7 @@ fn frames(crew: &Crew, view: &View) -> Vec<Mark> {
       .rev()
       .filter_map(|window| Some((window, view.in_sight(window)?)));
     for (window, seen) in in_sight.take(MOST_FRAMES) {
-      let Some(monitor) = view.monitor_of(seen.place) else {
+      let Some(monitor) = view.monitor_with_most_of(seen.place) else {
         continue;
       };
       let others = around_window.entry(window).or_default();
@@ -176,13 +175,9 @@ fn cursor(worker: &Worker, view: &View, now: Instant) -> Option<Mark> {
   let (hand, does) = (worker.hand()?, worker.hand_does(now)?);
   view.in_sight(hand.window())?;
   let (x, y) = hand.at(view, now);
-  let tip = Area::at(x.round() as i32, y.round() as i32, (1, 1));
-  let monitor = view.monitor_of(tip)?;
-  let Reach { left, top, .. } = Cursor::REACH_AROUND_TIP;
-  let size = monitor.size((Cursor::REACH_AROUND_TIP.width(), Cursor::REACH_AROUND_TIP.height()));
   Some(Mark {
     key: Key::Cursor { who: worker.who },
-    place: Area::at(tip.left - monitor.px(left), tip.top - monitor.px(top), size),
+    place: around_tip(view, x.round() as i32, y.round() as i32)?,
     stands: Stands::AboveWhatBelongsTo(hand.window()),
     draws: Draws::Cursor {
       agent: worker.agent.clone(),
@@ -191,7 +186,33 @@ fn cursor(worker: &Worker, view: &View, now: Instant) -> Option<Mark> {
   })
 }
 
-fn signs(crew: &Crew, view: &View, touched: &Touched, now: Instant, measures: &dyn Measures) -> Vec<Mark> {
+/// Windows and lurq draw with the scale of the monitor that has most of the window, and that need not be the one with the tip.
+fn around_tip(view: &View, x: i32, y: i32) -> Option<Area> {
+  let with_scale_of = |monitor: &Monitor| {
+    let Reach { left, top, .. } = Cursor::REACH_AROUND_TIP;
+    let size = (Cursor::REACH_AROUND_TIP.width(), Cursor::REACH_AROUND_TIP.height());
+    Area::at(x - monitor.px(left), y - monitor.px(top), monitor.size(size))
+  };
+  let own = view.monitor_with_most_of(Area::at(x, y, (1, 1)))?;
+  let monitors = || [own].into_iter().chain(&view.monitors);
+  let farthest_right = monitors().map(|monitor| with_scale_of(monitor).right).max()?;
+  let farthest_down = monitors().map(|monitor| with_scale_of(monitor).bottom).max()?;
+  // More room at the right or below changes nothing that is drawn, and a monitor there gets more of the window.
+  for monitor in monitors() {
+    let place = with_scale_of(monitor);
+    for right in [place.right, farthest_right] {
+      for bottom in [place.bottom, farthest_down] {
+        let place = Area { right, bottom, ..place };
+        if view.monitor_with_most_of(place)?.scale == monitor.scale {
+          return Some(place);
+        }
+      }
+    }
+  }
+  Some(with_scale_of(own))
+}
+
+fn signs(crew: &Crew, view: &View, touched: &Touched, now: Instant, sizes: &dyn SizesWithoutScale) -> Vec<Mark> {
   let is_back = |since: Instant| now.saturating_duration_since(since) < WHOLE_FOR_WHO_COMES_BACK;
   let is_back = touched.came_back.is_some_and(is_back);
   let needed: Vec<Point> = crew
@@ -199,7 +220,7 @@ fn signs(crew: &Crew, view: &View, touched: &Touched, now: Instant, measures: &d
     .iter()
     .filter_map(|worker| worker.hand())
     .filter(|hand| view.in_sight(hand.window()).is_some())
-    .flat_map(|hand| hand.needs(view))
+    .flat_map(|hand| hand.must_stay_free(view))
     .collect();
   let mut taken: Vec<Area> = Vec::new();
   let (mut shadows, mut signs, mut name) = (Vec::new(), Vec::new(), None);
@@ -208,23 +229,28 @@ fn signs(crew: &Crew, view: &View, touched: &Touched, now: Instant, measures: &d
     for id in worker.monitors() {
       let Some(monitor) = view.monitor(*id) else { continue };
       let key = (worker.who, *id);
-      let is_pointed = touched.pointed == Some(key);
-      let sign = SignOf {
+      let is_pointed = [touched.pointed, touched.held].contains(&Some(key));
+      let mut sign = SignOf {
         agent: worker.agent.clone(),
         says: says.clone(),
-        is_small: worker.is_said_long_enough(now) && !is_pointed && !is_back,
+        is_small: false,
       };
-      let logical = measures.sign(&sign);
+      let size = sizes.sign(&sign);
       let room = Room {
         view,
         taken: &taken,
         needed: &needed,
       };
-      let (place, monitor) = match touched.dragged.get(&key) {
-        Some(corner) => room.near(*corner, logical, monitor, touched.held == Some(key)),
-        None => (room.at_the_bottom(monitor, monitor.size(logical)), monitor),
+      let (whole, monitor) = match touched.corners_dragged_to.get(&key) {
+        Some(corner) => room.near(*corner, size, monitor, touched.held == Some(key)),
+        None => (room.at_the_bottom(monitor, monitor.size(size)), monitor),
       };
-      taken.push(place);
+      taken.push(whole);
+      sign.is_small = worker.is_said_long_enough(now) && !is_pointed && !is_back;
+      let place = match sign.is_small {
+        true => small_within(whole, monitor.size(sizes.sign(&sign)), monitor),
+        false => whole,
+      };
       let mark = |key, place, draws| Mark {
         key,
         place,
@@ -247,12 +273,23 @@ fn signs(crew: &Crew, view: &View, touched: &Touched, now: Instant, measures: &d
       signs.push(mark(Key::Sign { who, monitor: on }, place, Draws::Sign(sign)));
       if is_pointed && !worker.chat_name.is_empty() {
         let shown = ChatName(worker.chat_name.clone());
-        let beside = beside(place, monitor, monitor.size(measures.chat_name(&shown)));
+        let beside = beside(place, monitor, monitor.size(sizes.chat_name(&shown)));
         name = Some(mark(Key::ChatName, beside, Draws::ChatName(shown)));
       }
     }
   }
   shadows.into_iter().chain(signs).chain(name).collect()
+}
+
+/// It has the room of the whole one, or it would go away from the pointer that makes it whole.
+fn small_within(whole: Area, size: (i32, i32), monitor: &Monitor) -> Area {
+  let is_at_the_right = whole.left + whole.right > monitor.work.left + monitor.work.right;
+  let left = if is_at_the_right {
+    whole.right - size.0
+  } else {
+    whole.left
+  };
+  Area::at(left, whole.top, size)
 }
 
 fn beside(sign: Area, monitor: &Monitor, size: (i32, i32)) -> Area {
@@ -277,7 +314,7 @@ impl<'view> Room<'view, '_> {
     let is_in = |other: &Area| place.common(*other).is_some();
     let near = place.grown(monitor.px(AROUND_A_PRESS));
     !self.taken.iter().any(is_in)
-      && !self.view.in_the_way.iter().any(is_in)
+      && !self.view.signs_give_way_to.iter().any(is_in)
       && !self.needed.iter().any(|at| near.has(*at))
       && monitor.work.holds(place)
   }
@@ -287,7 +324,7 @@ impl<'view> Room<'view, '_> {
     let margin = monitor.px(MARGIN);
     let room = monitor.work.grown(-margin);
     let at_the_right = room.right - size.0;
-    let columns = if self.view.is_mirrored {
+    let columns = if self.view.are_notices_at_the_left {
       [at_the_right, room.left]
     } else {
       [room.left, at_the_right]
@@ -304,11 +341,11 @@ impl<'view> Room<'view, '_> {
     free.next().unwrap_or_else(|| usual.moved_into(monitor.work))
   }
 
-  /// Where they have dragged it, or as near as it can be. That may be on another monitor, and one that is gone.
-  fn near(&self, corner: Point, logical: (f32, f32), own: &'view Monitor, is_held: bool) -> (Area, &'view Monitor) {
+  /// The corner can be on another monitor, and on one that is gone.
+  fn near(&self, corner: Point, size: (f32, f32), own: &'view Monitor, is_held: bool) -> (Area, &'view Monitor) {
     let there = Area::at(corner.x, corner.y, (1, 1));
-    let monitor = self.view.monitor_of(there).unwrap_or(own);
-    let size = monitor.size(logical);
+    let monitor = self.view.monitor_with_most_of(there).unwrap_or(own);
+    let size = monitor.size(size);
     let wanted = Area::at(corner.x, corner.y, size).moved_into(monitor.work);
     if is_held {
       return (wanted, monitor);

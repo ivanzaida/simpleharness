@@ -85,9 +85,8 @@ pub fn put_before_all(ours: i64) {
   put_behind(ours, HWND_TOPMOST);
 }
 
-/// The front one of `below` and what belongs to `window` and lies above that: its menus, lists and tooltips, but no dialog, for
-/// that is a window like any other.
-pub fn front_of(window: i64, below: i64) -> i64 {
+/// A dialog does not belong to it, for that is a window like any other.
+pub fn front_of_what_belongs_to(window: i64, below: i64) -> i64 {
   let has_caption = |other: i64| {
     // SAFETY: a window that is gone has no style.
     let style = unsafe { GetWindowLongPtrW(hwnd(other), GWL_STYLE) } as u32;

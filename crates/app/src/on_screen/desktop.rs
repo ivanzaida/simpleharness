@@ -3,7 +3,8 @@ use std::ffi::c_void;
 use std::num::NonZeroIsize;
 use std::ptr::{null, null_mut};
 
-use simpleharness_link::on_screen::{MARK, Point};
+use simpleharness_link::on_screen::{Point, WINDOW_PROPERTY};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows_sys::Win32::Graphics::Dwm::{
   DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWINDOWATTRIBUTE, DwmGetWindowAttribute,
@@ -24,8 +25,7 @@ use crate::outside::is_rounded;
 
 pub const NORMAL_DPI: f32 = 96.0;
 const TASKBARS: [&str; 2] = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
-/// The Start menu, the search and what else of Windows comes over the taskbar. The window of a packaged app has this class too,
-/// but stands inside of another one that is in front in its place.
+/// The window of a packaged app has this class too, but stands inside of another one that is in front in its place.
 const START_MENU_AND_SEARCH: &str = "Windows.UI.Core.CoreWindow";
 
 pub(super) fn hwnd(window: i64) -> HWND {
@@ -39,21 +39,19 @@ pub(super) fn wide(text: &str) -> Vec<u16> {
 #[derive(Default)]
 pub struct Desktop {
   monitors: Option<Vec<Monitor>>,
-  /// What is worth no look at each step of a glide.
-  slow: Slow,
+  last_look_around: Around,
 }
 
 #[derive(Clone, Default)]
-struct Slow {
-  in_the_way: Vec<Area>,
+struct Around {
+  signs_give_way_to: Vec<Area>,
   start_menu_on: Option<isize>,
-  filled: Vec<isize>,
-  is_mirrored: bool,
+  filled_by_others: Vec<isize>,
+  are_notices_at_the_left: bool,
 }
 
 impl Desktop {
-  /// Something else in place of the real ones, for a test shows nothing on those.
-  pub fn on(monitors: Option<Vec<Monitor>>) -> Self {
+  pub fn on_made_up(monitors: Option<Vec<Monitor>>) -> Self {
     Self {
       monitors,
       ..Self::default()
@@ -73,14 +71,14 @@ impl Desktop {
   pub fn look(&mut self, windows: &[i64], looks_around: bool) -> View {
     let monitors = self.monitors.clone().unwrap_or_else(monitors);
     if looks_around {
-      self.slow = around(windows, &monitors);
+      self.last_look_around = around(windows, &monitors);
     }
-    let Slow {
-      in_the_way,
+    let Around {
+      signs_give_way_to,
       start_menu_on,
-      filled,
-      is_mirrored,
-    } = self.slow.clone();
+      filled_by_others,
+      are_notices_at_the_left,
+    } = self.last_look_around.clone();
     let windows: HashMap<i64, Seen> = windows
       .iter()
       .filter_map(|window| Some((*window, seen(hwnd(*window))?)))
@@ -88,10 +86,10 @@ impl Desktop {
     View {
       monitors,
       windows,
-      in_the_way,
+      signs_give_way_to,
       start_menu_on,
-      filled,
-      is_mirrored,
+      filled_by_others,
+      are_notices_at_the_left,
     }
   }
 }
@@ -166,7 +164,7 @@ pub(super) fn extended_style(window: HWND) -> u32 {
 }
 
 pub(super) fn has_our_mark(window: HWND) -> bool {
-  let name = wide(MARK);
+  let name = wide(WINDOW_PROPERTY);
   // SAFETY: the name ends with a zero.
   !unsafe { GetPropW(window, name.as_ptr()) }.is_null()
 }
@@ -220,7 +218,7 @@ pub fn scale_near(area: Area) -> f32 {
     monitors: monitors(),
     ..View::default()
   };
-  real.monitor_of(area).map_or(1.0, |monitor| monitor.scale)
+  real.monitor_with_most_of(area).map_or(1.0, |monitor| monitor.scale)
 }
 
 fn all_front_first() -> Vec<HWND> {
@@ -237,11 +235,11 @@ fn all_front_first() -> Vec<HWND> {
   windows
 }
 
-fn around(used: &[i64], monitors: &[Monitor]) -> Slow {
+fn around(used: &[i64], monitors: &[Monitor]) -> Around {
   let ours = std::process::id();
-  let mut found = Slow {
+  let mut found = Around {
     start_menu_on: start_menu(),
-    ..Slow::default()
+    ..Around::default()
   };
   let mut open: Vec<&Monitor> = monitors.iter().collect();
   for window in all_front_first() {
@@ -252,13 +250,13 @@ fn around(used: &[i64], monitors: &[Monitor]) -> Slow {
     if has_our_mark(window) {
       // Of two that would give way to each other, only one does.
       if process(window) < ours && !lets_the_pointer_through(window) {
-        found.in_the_way.push(place);
+        found.signs_give_way_to.push(place);
       }
       continue;
     }
     if TASKBARS.contains(&&*class(window)) {
-      found.in_the_way.push(place);
-      found.is_mirrored |= extended_style(window) & WS_EX_LAYOUTRTL != 0;
+      found.signs_give_way_to.push(place);
+      found.are_notices_at_the_left |= extended_style(window) & WS_EX_LAYOUTRTL != 0;
       continue;
     }
     // SAFETY: it only asks.
@@ -270,7 +268,7 @@ fn around(used: &[i64], monitors: &[Monitor]) -> Slow {
     open.retain(|monitor| {
       let is_filled = !is_used && place.holds(monitor.whole);
       if is_filled {
-        found.filled.push(monitor.id);
+        found.filled_by_others.push(monitor.id);
       }
       let is_covered = is_used && place.common(monitor.whole).is_some();
       !is_filled && !is_covered
@@ -295,23 +293,13 @@ pub fn has_no_animations() -> bool {
   asked != 0 && moves == 0
 }
 
-/// In milliseconds since Windows was started, over which it begins again after 49 days.
+/// In milliseconds, which begin again at 0 after 49 days.
 pub fn last_input() -> u32 {
-  #[repr(C)]
-  struct LastInput {
-    size: u32,
-    time: u32,
-  }
-  // windows-sys has it only with a feature, for which everything that is built on it would have to be built anew.
-  #[link(name = "user32")]
-  unsafe extern "system" {
-    fn GetLastInputInfo(last: *mut LastInput) -> BOOL;
-  }
-  let mut last = LastInput {
-    size: size_of::<LastInput>() as u32,
-    time: 0,
+  let mut last = LASTINPUTINFO {
+    cbSize: size_of::<LASTINPUTINFO>() as u32,
+    dwTime: 0,
   };
   // SAFETY: `last` outlives the call and says how large it is.
-  unsafe { GetLastInputInfo(&mut last) };
-  last.time
+  let _ = unsafe { GetLastInputInfo(&mut last) };
+  last.dwTime
 }

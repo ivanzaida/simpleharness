@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use simpleharness::on_screen::order::is_topmost;
 use simpleharness::on_screen::place::Area;
-use simpleharness_link::on_screen::{Act, Asks, MARK, Order, Point, Said};
+use simpleharness_link::on_screen::{Act, Asks, Order, Point, Said, WINDOW_PROPERTY};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
   GW_OWNER, GWL_EXSTYLE, GetForegroundWindow, GetWindow, GetWindowDisplayAffinity, GetWindowLongPtrW, HWND_NOTOPMOST,
   HWND_TOPMOST, PostMessageW, SW_HIDE, SW_SHOWNOACTIVATE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WS_EX_APPWINDOW,
@@ -14,8 +14,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use super::camera::{Shot, keep, monitor};
 use super::program::{Program, lets_through, turn, uses};
 use super::windows::{
-  Windows, beside_the_monitors, has_property, hwnd, lies_right_above, move_to, order_of, place, process, put, raise,
-  set_style, show, until, window_at,
+  Windows, beside_the_monitors, front_first_among, has_property, hwnd, lies_right_above, move_to, place, process, put,
+  raise, set_style, show, until, window_at,
 };
 
 const CLAUDE: u64 = 1;
@@ -97,7 +97,7 @@ fn on_screen_program_ends_with_its_input_whatever_was_said() {
 
   let line = Order::Ends { who: CLAUDE }.line();
   program.writes(&line.as_bytes()[..12]);
-  let marks = program.marks();
+  let marks = program.marks_front_first();
   program.close_input();
   let status = program.ends();
   assert!(status.success(), "{status}");
@@ -123,7 +123,7 @@ fn on_screen_frame_is_right_above_its_window_and_goes_with_it() {
     lies_right_above(frame, used).then_some(())
   });
   assert_eq!(
-    order_of(&[used, theirs, frame]),
+    front_first_among(&[used, theirs, frame]),
     [theirs, frame, used],
     "their window covers both"
   );
@@ -164,7 +164,7 @@ fn on_screen_frame_is_right_above_its_window_and_goes_with_it() {
       lies_right_above(frame, used).then_some(())
     });
     raised = raised.min(began.elapsed());
-    assert_eq!(order_of(&[used, theirs])[0], front);
+    assert_eq!(front_first_among(&[used, theirs])[0], front);
     sleep(Duration::from_millis(5));
   }
   assert!(raised <= SOON, "{raised:?}");
@@ -199,7 +199,7 @@ fn on_screen_frame_is_right_above_its_window_and_goes_with_it() {
   program.awaits(middle.grown(line));
   windows.close(used);
   until("nothing is around one that is closed", || {
-    (program.marks().len() == 2).then_some(())
+    (program.marks_front_first().len() == 2).then_some(())
   });
   takes_no_focus(&program);
 }
@@ -225,11 +225,10 @@ fn on_screen_cursor_lies_above_the_menus_of_its_window() {
   let cursor = program.awaits(cursor_at(here));
   let all = [used, menu, theirs, frame, cursor];
   until("all have their places in the order", || {
-    (order_of(&all) == [theirs, cursor, menu, frame, used]).then_some(())
+    (front_first_among(&all) == [theirs, cursor, menu, frame, used]).then_some(())
   });
   assert_eq!(window_at(here.x, here.y), menu, "a press goes through the cursor");
 
-  // Two rings are drawn around the tip for half a second.
   let ring = ground.px(20.0) - ground.px(17.0) + 1;
   let covers = |shot: &Shot| shot.covers(ring, ground.px(20.0));
   until("the arrow is drawn", || {
@@ -270,7 +269,7 @@ fn on_screen_cursor_lies_above_the_menus_of_its_window() {
   program.does(CLAUDE, Act::Goes { window: used, to: here });
   windows.close(used);
   until("only the sign and its shadow are left", || {
-    (program.marks().len() == 2).then_some(())
+    (program.marks_front_first().len() == 2).then_some(())
   });
 }
 
@@ -305,9 +304,11 @@ fn on_screen_sign_can_be_pressed_and_dragged_and_takes_nothing_beside_it() {
     (ground.work.left + margin, ground.work.bottom - margin)
   );
   assert_eq!(stands.height(), ground.px(36.0));
-  until("the frame is there", || (program.marks().len() == 3).then_some(()));
+  until("the frame is there", || {
+    (program.marks_front_first().len() == 3).then_some(())
+  });
 
-  let marks = program.marks();
+  let marks = program.marks_front_first();
   assert_eq!(marks[0], sign, "it is before all others");
   assert!(marks[1..].iter().all(|mark| lets_through(*mark)));
   for mark in program.all_windows() {
@@ -317,7 +318,7 @@ fn on_screen_sign_can_be_pressed_and_dragged_and_takes_nothing_beside_it() {
       GetWindowDisplayAffinity(hwnd(mark), &mut hidden_from_pictures);
       GetWindowLongPtrW(hwnd(mark), GWL_EXSTYLE) as u32
     };
-    if !has_property(mark, MARK) {
+    if !has_property(mark, WINDOW_PROPERTY) {
       continue;
     }
     assert_eq!(
@@ -351,7 +352,7 @@ fn on_screen_sign_can_be_pressed_and_dragged_and_takes_nothing_beside_it() {
   let on_stop = (stands.width() - ground.px(24.0), ground.px(18.0));
   let on_the_words = (ground.px(60.0), ground.px(18.0));
   click(sign, on_stop);
-  assert_eq!(program.hears(), Said::Stop { who: CLAUDE });
+  assert_eq!(program.hears_more_than_alive(), Said::Stop { who: CLAUDE });
   click(sign, on_the_words);
   let shown = program.data.path().join("shown.txt");
   until("the chat is opened", || {
@@ -398,6 +399,34 @@ fn on_screen_sign_can_be_pressed_and_dragged_and_takes_nothing_beside_it() {
 }
 
 #[test]
+fn on_screen_stop_is_pressed_where_it_was_before_the_sign_got_whole() {
+  let _turn = turn();
+  let ground = Ground::new(0);
+  let windows = Windows::new();
+  let used = windows.open(ground.area(300.0, 100.0, 600.0, 400.0));
+  let mut program = Program::ready(&[ground.both()]);
+  program.begins(CLAUDE, "Claude Code");
+  program.does(CLAUDE, uses(used));
+  let sign = until("there is a sign", || program.signs().first().copied());
+  let whole = place(sign).unwrap();
+  let small = until("it is small", || place(sign).filter(|now| now.width() < whole.width()));
+  assert!(whole.holds(small));
+  // The real pointer lies elsewhere, so it is something new that makes the sign whole here.
+  program.does(CLAUDE, Act::Starts { app: "Paint".into() });
+  until("it is whole again", || {
+    place(sign).filter(|now| now.width() > small.width())
+  });
+  let was_stop = (small.width() - ground.px(24.0), ground.px(18.0));
+  click(sign, was_stop);
+  assert_eq!(program.hears_more_than_alive(), Said::Stop { who: CLAUDE });
+  let shown = program.data.path().join("shown.txt");
+  assert!(!shown.exists());
+  sleep(Duration::from_secs(1));
+  click(sign, was_stop);
+  until("the words are pressed", || shown.exists().then_some(()));
+}
+
+#[test]
 fn on_screen_two_monitors_and_two_programs_each_have_their_signs() {
   let _turn = turn();
   let grounds = [Ground::new(0), Ground::new(1)];
@@ -441,11 +470,11 @@ fn on_screen_two_monitors_and_two_programs_each_have_their_signs() {
   let around = place(one).unwrap().grown(grounds[0].px(4.0));
   let frames = [program.awaits(around), other.awaits(around)];
   sleep(Duration::from_millis(600));
-  let order = order_of(&[frames[0], frames[1], one]);
+  let order = front_first_among(&[frames[0], frames[1], one]);
   assert_eq!(order[2], one);
   for _ in 0..30 {
     sleep(Duration::from_millis(20));
-    assert_eq!(order_of(&order), order);
+    assert_eq!(front_first_among(&order), order);
   }
 }
 
@@ -460,14 +489,16 @@ fn on_screen_is_drawn_over_the_windows_of_a_person() {
   let theirs = windows.open(ground.area(920.0, 90.0, 450.0, 600.0));
   let mut program = Program::ready(&[ground.both()]);
   let takes = |program: &Program, name: &str| {
-    let mut all = program.marks();
+    let mut all = program.marks_front_first();
     all.extend([used, theirs]);
     let colour = |window: i64| match window {
       window if window == used => Some([0xFC, 0xFC, 0xFA]),
       window if window == theirs => Some([0x19, 0x19, 0x18]),
       _ => None,
     };
-    let all = order_of(&all).into_iter().map(|window| (window, colour(window)));
+    let all = front_first_among(&all)
+      .into_iter()
+      .map(|window| (window, colour(window)));
     let shot = monitor(ground.whole, [0x33, 0x33, 0x2F], &all.collect::<Vec<_>>());
     keep(&shot, &format!("on-screen-{name}"));
     shot
@@ -485,7 +516,7 @@ fn on_screen_is_drawn_over_the_windows_of_a_person() {
   program.does(CODEX, Act::Starts { app: "Paint".into() });
   let frame = program.awaits(place(used).unwrap().grown(ground.px(4.0)));
   let is_drawn = |program: &Program| {
-    let shots: Vec<Shot> = program.marks().into_iter().map(Shot::of).collect();
+    let shots: Vec<Shot> = program.marks_front_first().into_iter().map(Shot::of).collect();
     let [codex, claude, _, _, cursor, frame] = &shots[..] else {
       return None;
     };

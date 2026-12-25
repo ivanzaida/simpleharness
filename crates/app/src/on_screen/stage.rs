@@ -21,10 +21,11 @@ use super::desktop::{Desktop, has_no_animations, last_input, wide};
 use super::ears::{self, Ears};
 use super::hand::Moment;
 use super::inbox::{HAS_WORDS, Inbox, Word};
-use super::order::{front_of, is_topmost, put_before_all, put_right_above};
+use super::order::{front_of_what_belongs_to, is_topmost, put_before_all, put_right_above};
 use super::pane::Pane;
 use super::place::View;
-use super::scene::{Draws, Key, Mark, Measures, SignOf, Stands, Touched, scene};
+use super::scene::{Draws, Key, Mark, SignOf, SizesWithoutScale, Stands, Touched, scene};
+use super::stop::StopsThatWere;
 
 const CLASS: &str = "simpleharness.on-screen";
 
@@ -34,11 +35,9 @@ const ALIVE: usize = 3;
 /// The shortest that Windows has. It comes about sixty times a second.
 const STEP_EVERY: Duration = Duration::from_millis(10);
 const LOOK_EVERY: Duration = Duration::from_millis(250);
-/// In milliseconds.
-const WAS_AWAY: u32 = 60_000;
+const AWAY_AFTER_MILLIS: u32 = 60_000;
 
-/// The frame, the cursor and the shadow of one agent, and its sign.
-const READY: [bool; 4] = [false, false, false, true];
+const WHICH_OF_THE_FIRST_TAKE_PRESSES: [bool; 4] = [false, false, false, true];
 const MOST_SPARE: usize = 4;
 
 thread_local! {
@@ -60,6 +59,7 @@ pub struct Stage {
   desktop: Desktop,
   crew: Crew,
   touched: Touched,
+  stops_that_were: StopsThatWere,
   ears: Ears,
   watched: HashSet<i64>,
   shown: Vec<(Mark, Pane)>,
@@ -85,6 +85,7 @@ pub fn begin(app: App, main: WindowHandle, desktop: Desktop, outside: Outside) -
     desktop,
     crew: Crew::default(),
     touched: Touched::default(),
+    stops_that_were: StopsThatWere::default(),
     ears: Ears::default(),
     watched: HashSet::new(),
     shown: Vec::new(),
@@ -98,7 +99,7 @@ pub fn begin(app: App, main: WindowHandle, desktop: Desktop, outside: Outside) -
     last_input: None,
   };
   stage.follows_the_animations();
-  for takes_presses in READY {
+  for takes_presses in WHICH_OF_THE_FIRST_TAKE_PRESSES {
     let pane = stage.open(takes_presses);
     stage.spare.push(pane);
   }
@@ -160,9 +161,13 @@ unsafe extern "system" fn reads(window: HWND, message: u32, with: WPARAM, and: L
   0
 }
 
-impl Measures for App {
+impl SizesWithoutScale for App {
   fn sign(&self, sign: &SignOf) -> (f32, f32) {
-    sign.whole(Arc::new(|_| {})).size_without_shadow(self)
+    sign.drawn(Arc::new(|_| {})).size_without_shadow(self)
+  }
+
+  fn width_from_stop(&self, sign: &SignOf) -> Option<f32> {
+    sign.drawn(Arc::new(|_| {})).width_from_stop(self)
   }
 
   fn chat_name(&self, name: &ChatName) -> (f32, f32) {
@@ -178,8 +183,8 @@ impl Stage {
         Word::Order(order) => self.is_told(order),
         Word::Closed => self.main.close(),
         Word::Made => self.may_be_ready(),
-        Word::Pressed(pane, press) => self.is_pressed(pane, press),
-        Word::Pointed(pane, is_over_it) => {
+        Word::Pressed { pane, press, at } => self.is_pressed(pane, press, at),
+        Word::Pointed { pane, is_over_it } => {
           let sign = self.sign(pane);
           if is_over_it {
             self.touched.pointed = sign;
@@ -187,13 +192,16 @@ impl Stage {
             self.touched.pointed = None;
           }
         }
-        Word::Dragged(pane, corner) => {
+        Word::Dragged {
+          pane,
+          left_upper_corner,
+        } => {
           if let Some(sign) = self.sign(pane) {
-            self.touched.dragged.insert(sign, corner);
+            self.touched.corners_dragged_to.insert(sign, left_upper_corner);
             self.touched.held = Some(sign);
           }
         }
-        Word::Dropped(_) => self.touched.held = None,
+        Word::Dropped => self.touched.held = None,
       }
     }
     self.arranges(true);
@@ -208,8 +216,14 @@ impl Stage {
     self.crew.hears(order, &moment(&view, self.is_still));
   }
 
-  fn is_pressed(&mut self, pane: u64, press: Press) {
-    let Some((who, _)) = self.sign(pane) else { return };
+  fn is_pressed(&mut self, pane: u64, press: Press, at: Option<Point>) {
+    let Some((who, monitor)) = self.sign(pane) else { return };
+    let sign = Key::Sign { who, monitor };
+    let was_stop = |at| self.stops_that_were.was_there(sign, at, Instant::now());
+    let press = match press {
+      Press::Words if at.is_some_and(was_stop) => Press::Stop,
+      press => press,
+    };
     match press {
       Press::Stop => (self.outside.says)(Said::Stop { who }),
       Press::Words | Press::OpenChat => {
@@ -243,7 +257,7 @@ impl Stage {
     let input = last_input();
     let before = self.last_input.replace(input);
     // The input of an agent counts for Windows like that of the person.
-    let was_away = before.is_some_and(|before| input.wrapping_sub(before) > WAS_AWAY);
+    let was_away = before.is_some_and(|before| input.wrapping_sub(before) > AWAY_AFTER_MILLIS);
     if was_away && !self.crew.has_the_mouse() {
       self.touched.came_back = Some(Instant::now());
     }
@@ -277,7 +291,7 @@ impl Stage {
       };
       !marks.iter().any(|mark| mark.key == sign)
     });
-    let awaits = self.shows(marks);
+    let awaits_a_window = self.shows_and_awaits_a_window(marks);
 
     let windows = self.crew.windows();
     let programs = windows.iter().filter_map(|window| view.windows.get(window));
@@ -291,7 +305,7 @@ impl Stage {
       self.is_looking = is_at_work;
       self.every(LOOK, is_at_work.then_some(LOOK_EVERY));
     }
-    let steps = awaits || self.crew.is_on_its_way(moment.now);
+    let steps = awaits_a_window || self.crew.is_on_its_way(moment.now);
     if steps != self.is_stepping {
       self.is_stepping = steps;
       self.every(STEP, steps.then_some(STEP_EVERY));
@@ -325,8 +339,7 @@ impl Stage {
     )
   }
 
-  /// Whether one of them has to wait for its window.
-  fn shows(&mut self, marks: Vec<Mark>) -> bool {
+  fn shows_and_awaits_a_window(&mut self, marks: Vec<Mark>) -> bool {
     let mut before = mem::take(&mut self.shown);
     // One that Windows has taken away is not used again.
     before.retain_mut(|(_, pane)| !pane.is_gone());
@@ -337,13 +350,15 @@ impl Stage {
     self.puts_away(gone.into_iter().map(|(_, pane)| pane).collect());
 
     let mut kept: HashMap<Key, (Mark, Pane)> = kept.into_iter().map(|(mark, pane)| (mark.key, (mark, pane))).collect();
-    let mut awaits = false;
+    let now = Instant::now();
+    let mut awaits_a_window = false;
     let mut says_something_new = false;
     for mark in marks {
       let takes_presses = matches!(mark.draws, Draws::Sign(_));
       let mut pane = match kept.remove(&mark.key) {
         Some((before, pane)) => {
           says_something_new |= says(&before) != says(&mark);
+          self.stops_that_were.sees_a_change(&before, &mark, now, &self.app);
           pane
         }
         None => {
@@ -355,20 +370,20 @@ impl Stage {
         }
       };
       pane.draws(Some(&mark.draws));
-      awaits |= pane.window().is_none();
+      awaits_a_window |= pane.window().is_none();
       self.shown.push((mark, pane));
     }
     // First the order, or one that comes from afar would lie over all others for a moment.
-    let covering = self.puts_in_order(says_something_new);
+    let misplaced = self.puts_in_order_and_finds_the_misplaced(says_something_new);
     let beside = self.desktop.out_of_sight();
     for (mark, pane) in &mut self.shown {
-      match covering.contains(&pane.number) {
+      match misplaced.contains(&pane.number) {
         true => pane.is_put_away(beside),
         false => pane.moves_to(mark.place),
       }
     }
     self.keeps_one_ready();
-    awaits
+    awaits_a_window
   }
 
   /// lurq needs a moment for a new window.
@@ -398,10 +413,9 @@ impl Stage {
     }
   }
 
-  /// Those that would cover what covers their window.
-  fn puts_in_order(&mut self, says_something_new: bool) -> HashSet<u64> {
+  fn puts_in_order_and_finds_the_misplaced(&mut self, says_something_new: bool) -> HashSet<u64> {
     let mut last_above: HashMap<i64, i64> = HashMap::new();
-    let mut covering = HashSet::new();
+    let mut misplaced = HashSet::new();
     let mut before_all = Vec::new();
     let (mut frames, mut cursors) = (Vec::new(), Vec::new());
     for (mark, pane) in &mut self.shown {
@@ -417,14 +431,14 @@ impl Stage {
     for (number, ours, window) in frames {
       let below = last_above.entry(window).or_insert(window);
       if !put_right_above(ours, *below) {
-        covering.insert(number);
+        misplaced.insert(number);
       }
       *below = ours;
     }
     for (number, ours, window) in cursors {
       let below = last_above.get(&window).copied().unwrap_or(window);
-      if !put_right_above(ours, front_of(window, below)) {
-        covering.insert(number);
+      if !put_right_above(ours, front_of_what_belongs_to(window, below)) {
+        misplaced.insert(number);
       }
       last_above.insert(window, ours);
     }
@@ -437,7 +451,7 @@ impl Stage {
       }
       self.before_all = order;
     }
-    covering
+    misplaced
   }
 }
 

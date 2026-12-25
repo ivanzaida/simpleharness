@@ -6,24 +6,27 @@ use simpleharness_ui::marks::Does;
 
 use super::place::{Area, View};
 
-/// It goes along with its window, which the person may move at any time.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Spot {
   window: i64,
   at: Point,
-  stood: Option<(Area, f32)>,
+  window_stood: Option<(Area, f32)>,
 }
 
 impl Spot {
   fn on(view: &View, window: i64, at: Point) -> Self {
-    let stood = view
+    let window_stood = view
       .in_sight(window)
       .map(|seen| (seen.place, scale_of(view, seen.place)));
-    Self { window, at, stood }
+    Self {
+      window,
+      at,
+      window_stood,
+    }
   }
 
   fn now(&self, view: &View) -> (f32, f32) {
-    let (Some((stood, scale)), Some(seen)) = (self.stood, view.in_sight(self.window)) else {
+    let (Some((stood, scale)), Some(seen)) = (self.window_stood, view.in_sight(self.window)) else {
       return self.at.exact();
     };
     if seen.place == stood {
@@ -49,7 +52,7 @@ impl Spot {
 }
 
 fn scale_of(view: &View, place: Area) -> f32 {
-  view.monitor_of(place).map_or(1.0, |monitor| monitor.scale)
+  view.monitor_with_most_of(place).map_or(1.0, |monitor| monitor.scale)
 }
 
 #[derive(Clone, Debug)]
@@ -130,7 +133,7 @@ impl Hand {
     now.saturating_duration_since(self.began) < self.lasts
   }
 
-  /// Which it is drawn with, for one that has only just come has played no press yet.
+  /// One that has only just come has played no press yet.
   pub fn shown(&self, now: Instant) -> Does {
     match self.does {
       Does::Presses(_) if self.is_new(now) => Does::Moves,
@@ -162,8 +165,7 @@ impl Hand {
     )
   }
 
-  /// The places where something has to be free for it.
-  pub fn needs(&self, view: &View) -> Vec<Point> {
+  pub fn must_stay_free(&self, view: &View) -> Vec<Point> {
     self.way.iter().map(|spot| whole(spot.now(view))).collect()
   }
 }

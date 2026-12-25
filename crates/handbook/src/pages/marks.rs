@@ -170,8 +170,8 @@ fn signs() -> Shown {
     (
       "Another agent has the mouse",
       vec![
-        ("other", "Codex", Says::WaitsForTheMouse(CLAUDE.into()), false),
-        ("small-other", "Codex", Says::WaitsForTheMouse(CLAUDE.into()), true),
+        ("other", "Codex", Says::WaitsForTheMouseOf(CLAUDE.into()), false),
+        ("small-other", "Codex", Says::WaitsForTheMouseOf(CLAUDE.into()), true),
       ],
     ),
     (
