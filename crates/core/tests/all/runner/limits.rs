@@ -57,6 +57,10 @@ impl Accounts {
     let mut all = self.0.lock().unwrap();
     all.entry(account.into()).or_default().push_back(does);
   }
+
+  fn are_left(&self, account: &str) -> usize {
+    self.0.lock().unwrap()[account].len()
+  }
 }
 
 impl Agents for Accounts {
@@ -115,8 +119,12 @@ impl Agent for Account {
   }
 
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
-    let does = self.does();
+    let mut does = self.does();
     Box::pin(async move {
+      if let Does::Waits(go_on, then) = does {
+        go_on.notified().await;
+        does = *then;
+      }
       match does {
         Does::EndsWell => Ok(Standing::default()),
         Does::Meets(met) => Err(met.into()),
@@ -417,6 +425,36 @@ fn runner_forgets_a_limit_with_its_account() {
   });
 }
 
+fn new_key(account: &str) -> Change {
+  Change::AccountKey {
+    account: account.into(),
+    key: Some(Typed::new("another-key")),
+  }
+}
+
+#[test]
+fn runner_notes_no_limit_for_a_key_that_came_after_the_agent_was_made() {
+  let accounts = Accounts::default();
+  near(Arc::new(accounts.clone()), async |near| {
+    let mut ground = Ground::new(near, &accounts).await;
+    let api = ground.screen.add_account("Main", "http://127.0.0.1:9").await;
+    let (first_ends, is_ready) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let chat = ground.begins_and_waits(&api, &first_ends, Does::EndsWell).await;
+    // Of the message that waits: first its account is asked who it is, then its turn begins.
+    accounts.next(&api, Does::Waits(is_ready.clone(), Box::new(Does::EndsWell)));
+    accounts.next(&api, at_limit(None, None));
+    ground.screen.say(chat, &api, "Go on.").await;
+    first_ends.notify_one();
+    until(|| accounts.are_left(&api) == 1).await;
+    ground.screen.change(new_key(&api)).await;
+    is_ready.notify_one();
+    ground.screen.until_ended(chat, 2).await;
+    ground.are(&[]).await;
+    ground.turn(&api, None, at_limit(None, None)).await;
+    ground.are(&[(&api, None)]).await;
+  });
+}
+
 #[test]
 fn runner_forgets_the_limits_of_an_account_that_was_another_one() {
   let folder = tempfile::tempdir().unwrap();
@@ -435,10 +473,6 @@ fn runner_forgets_the_limits_of_an_account_that_was_another_one() {
     let all = [(&*api, None), (CLAUDE, None), (CODEX, None), (CODEX, best)];
     ground.are(&all).await;
 
-    let new_key = |account: &str| Change::AccountKey {
-      account: account.into(),
-      key: Some(Typed::new("another-key")),
-    };
     ground.screen.ask(Ask::Change(new_key(CODEX))).await.unwrap_err();
     accounts.next(CODEX, Does::Fails);
     ground.screen.ask(Ask::SignIn(CODEX.into())).await.unwrap_err();
