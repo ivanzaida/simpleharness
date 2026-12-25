@@ -39,10 +39,13 @@ pub struct Sign {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Says {
+  Starts(Arc<str>),
   Uses(Arc<str>),
   UsesMonitors(usize),
   HasYourMouse,
   WaitsForYou,
+  /// Another agent has it.
+  WaitsForTheMouse(Arc<str>),
   NeedsYourYes,
   Asks,
   Plans,
@@ -91,6 +94,22 @@ impl Sign {
     (width.ceil(), HEIGHT)
   }
 
+  /// With `SHADOW` around it, for a window of its own below that of the sign: one that shows the shadow as well would take the
+  /// presses beside the sign.
+  pub fn shadow(&self, app: &App) -> Row {
+    let (width, height) = self.size_without_shadow(app);
+    let casts = Row::new()
+      .size(width, height)
+      .rounded(Radius::Full)
+      .box_shadow(ShadowStyle::Md);
+    Row::new()
+      .size(ALL, ALL)
+      .padding_start(Self::SHADOW.left)
+      .padding_top(Self::SHADOW.top)
+      .pointer_events_none()
+      .child(casts)
+  }
+
   fn has_words(&self) -> bool {
     !self.is_small || self.says == Says::WasStopped
   }
@@ -102,7 +121,7 @@ impl Sign {
       key,
     };
     match self.says {
-      Says::Uses(_) | Says::UsesMonitors(_) => Some(stop(None)),
+      Says::Starts(_) | Says::Uses(_) | Says::UsesMonitors(_) | Says::WaitsForTheMouse(_) => Some(stop(None)),
       Says::HasYourMouse | Says::WaitsForYou => Some(stop(Some(words.t("keys.esc")))),
       Says::NeedsYourYes | Says::Asks | Says::Plans => Some(ToPress {
         press: Press::OpenChat,
@@ -115,20 +134,23 @@ impl Sign {
 
   fn lead(&self) -> Lead {
     match self.says {
-      Says::WaitsForYou => Lead::Pause,
+      Says::WaitsForYou | Says::WaitsForTheMouse(_) => Lead::Pause,
       Says::NeedsYourYes | Says::Asks | Says::Plans => Lead::Dot,
       _ if self.has_words() => Lead::Symbol,
       _ => Lead::SymbolInARing,
     }
   }
 
-  fn sentence(&self, words: &Words, agent: &str, app: &str) -> Arc<str> {
+  fn sentence(&self, words: &Words, agent: &str, other: &str) -> Arc<str> {
     let agent = [("agent", agent)];
+    let and = |name: &'static str| agent.into_iter().chain([(name, other)]);
     match self.says {
-      Says::Uses(_) => words.t_args("marks.uses", agent.into_iter().chain([("app", app)])),
+      Says::Starts(_) => words.t_args("marks.starts", and("app")),
+      Says::Uses(_) => words.t_args("marks.uses", and("app")),
       Says::UsesMonitors(many) => words.t_count_args("marks.uses_monitors", many, agent),
       Says::HasYourMouse => words.t_args("marks.has_your_mouse", agent),
       Says::WaitsForYou => words.t_args("marks.waits_for_you", agent),
+      Says::WaitsForTheMouse(_) => words.t_args("marks.waits_for_the_mouse", and("other")),
       Says::NeedsYourYes => words.t_args("marks.needs_your_yes", agent),
       Says::Asks => words.t_args("marks.asks", agent),
       Says::Plans => words.t_args("marks.plans", agent),
@@ -137,26 +159,26 @@ impl Sign {
   }
 
   fn names(&self) -> (String, String) {
-    let app = match &self.says {
-      Says::Uses(app) => in_one_line(app),
+    let other = match &self.says {
+      Says::Starts(name) | Says::Uses(name) | Says::WaitsForTheMouse(name) => in_one_line(name),
       _ => String::new(),
     };
-    (in_one_line(&self.agent), app)
+    (in_one_line(&self.agent), other)
   }
 
   /// Each name stands apart, so that one that is written from the right turns nothing round but itself.
   fn pieces(&self, app: &App, words: &Words) -> Vec<Piece> {
-    let (agent, used) = self.names();
-    let used = short(app, used);
+    let (agent, other) = self.names();
+    let other = short(app, other, Type::Label, LONGEST_NAME);
     // With the places for the names it still says where they are.
-    let sentence = self.sentence(words, "{{agent}}", "{{app}}");
+    let sentence = self.sentence(words, "{{agent}}", "{{other}}");
     let pieces = parts(&sentence).into_iter().map(|part| match part {
       Part::Place(name) if name == "agent" => Piece {
         text: agent.clone(),
         of: Type::Name,
         shade: Shade::Text,
       },
-      Part::Place(_) => Piece::quiet(&used),
+      Part::Place(_) => Piece::quiet(&other),
       Part::Text(text) => Piece::quiet(text.trim()),
     });
     pieces.filter(|piece| !piece.text.is_empty()).collect()
@@ -192,8 +214,8 @@ impl From<Piece> for Text {
 }
 
 /// lurq would keep the room of the letter that does not fit any more, and the button would stand too far away.
-fn short(app: &App, name: String) -> String {
-  let fits = |text: &str| app.measure_text(text, &Type::Label.style()).width <= LONGEST_NAME;
+pub(super) fn short(app: &App, name: String, of: Type, longest: f32) -> String {
+  let fits = |text: &str| app.measure_text(text, &of.style()).width <= longest;
   if fits(&name) {
     return name;
   }
@@ -267,7 +289,7 @@ impl Component for DrawnSign {
       let on_press = sign.on_press.clone();
       move |_| on_press(press)
     };
-    let (agent, app) = sign.names();
+    let (agent, other) = sign.names();
     let lead = sign.lead();
     let sentence = sign.has_words().then(|| {
       Row::new()
@@ -285,7 +307,7 @@ impl Component for DrawnSign {
       .focusable(false)
       .cursor(CursorIcon::Pointer)
       .describe("a11y_role", "button")
-      .describe("a11y_name", sign.sentence(&words, &agent, &app))
+      .describe("a11y_name", sign.sentence(&words, &agent, &other))
       .on_click(says(Press::Words))
       .child(lead.drawn(&sign.agent))
       .with_children(sentence);

@@ -11,7 +11,7 @@ use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
 use simpleharness_link::settings::Theme;
-use simpleharness_ui::marks::{Corners, Cursor, Does, Frame, Line, Says, Sign};
+use simpleharness_ui::marks::{ChatName, Corners, Cursor, Does, Frame, Line, Says, Sign};
 use simpleharness_ui::theme::{Radius, Shade, Space};
 
 use crate::pages::Page;
@@ -33,7 +33,7 @@ const SMALL: f32 = 44.0;
 const SMALLEST: f32 = 20.0;
 
 fn draw(_: &mut Ctx) -> Element {
-  all([cursors(), signs(), frames()])
+  all([cursors(), signs(), chat_names(), frames()])
 }
 
 /// Nobody knows what a mark lies over, so each stands on the ground of both themes, whichever the window has.
@@ -148,6 +148,10 @@ fn signs() -> Shown {
       ],
     ),
     (
+      "It starts a program",
+      vec![("starts", "Codex", Says::Starts("Paint".into()), false)],
+    ),
+    (
       "Small, which whoever shows it decides",
       vec![
         ("small", CLAUDE, uses("Parcel List"), true),
@@ -161,6 +165,13 @@ fn signs() -> Shown {
       vec![
         ("mouse", CLAUDE, Says::HasYourMouse, false),
         ("waits", CLAUDE, Says::WaitsForYou, false),
+      ],
+    ),
+    (
+      "Another agent has the mouse",
+      vec![
+        ("other", "Codex", Says::WaitsForTheMouse(CLAUDE.into()), false),
+        ("small-other", "Codex", Says::WaitsForTheMouse(CLAUDE.into()), true),
       ],
     ),
     (
@@ -206,6 +217,22 @@ fn signs() -> Shown {
           .into()
       };
       shown.wide(word, on_both(size, on_ground))
+    })
+}
+
+fn chat_names() -> Shown {
+  let states = [
+    ("Beside a sign with the pointer over it", "Last CSV row missing"),
+    (
+      "A long one",
+      "The first boat of the winter and the train in Dagebüll, once more from the beginning",
+    ),
+  ];
+  states
+    .into_iter()
+    .fold(component("marks::ChatName"), |shown, (word, name)| {
+      let size = (OF_THE_WIDEST_SIGN, OF_A_FRAME.1);
+      shown.wide(word, on_both(size, |_| ChatName(name.into()).into()))
     })
 }
 
