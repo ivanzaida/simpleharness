@@ -1,4 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fs;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use simpleharness_link::changes::{Returning, Returns, Stays};
@@ -198,6 +200,10 @@ impl Plan {
     uncounted.call.clear();
     let changes = Arc::new(changes);
     (_, put.files, put.texts) = counted(chat, &COUNTING, &listed, uncounted, &changes, self.texts).await;
+    // Whoever takes back only what was said leaves the project as it is.
+    if self.groups.is_empty() || !wanted.is_empty() {
+      put.remove_empty(self.kept.new_folders().clone(), self.reach).await;
+    }
     Ok(put)
   }
 
@@ -267,11 +273,34 @@ pub(in crate::conversation) struct Put {
   pub texts: Texts,
   pub stay_after_all: Vec<Returning>,
   done: Vec<(u64, Arc<Meant>)>,
+  removed: Vec<PathBuf>,
 }
 
 impl Put {
+  async fn remove_empty(&mut self, folders: BTreeSet<String>, reach: Option<Reach>) {
+    if folders.is_empty() {
+      return;
+    }
+    match spawn_blocking(move || Disk::new(reach).remove_empty(&folders)).await {
+      Ok(removed) => {
+        self.places.extend(removed.places);
+        self.removed = removed.folders;
+      }
+      Err(error) => tracing::error!(%error, "the folders that were made for files cannot be looked at"),
+    }
+  }
+
   /// If a file cannot be made as it was before this, the note about it stays, and the next runner tells its chat.
   pub async fn take_back(self, chat: &Shared) {
+    let folders = self.removed;
+    let made = spawn_blocking(move || folders.iter().rev().try_for_each(fs::create_dir)).await;
+    if !matches!(made, Ok(Ok(()))) {
+      tracing::error!(
+        ?made,
+        chat = chat.chat,
+        "an empty folder has gone back without its chat"
+      );
+    }
     let mut over = self.notes;
     for (note, meant) in self.done.into_iter().rev() {
       if let Err(why) = make(Arc::new(meant.reversed())).await {

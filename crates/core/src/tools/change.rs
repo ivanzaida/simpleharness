@@ -44,6 +44,8 @@ pub struct Meant {
   pub who: Who,
   pub call: String,
   pub files: Arc<Vec<FileChange>>,
+  /// As [`Place::full`] spells them.
+  pub new_folders: Vec<String>,
   code: u64,
 }
 
@@ -53,6 +55,7 @@ impl Meant {
       who: who.clone(),
       call: call.into(),
       files: files.clone(),
+      new_folders: Vec::new(),
       code: code()?,
     })
   }
@@ -74,6 +77,7 @@ impl Meant {
       who: self.who.clone(),
       call: self.call.clone(),
       files: Arc::new(files.collect()),
+      new_folders: Vec::new(),
       code: self.code,
     }
   }
@@ -87,6 +91,19 @@ impl Meant {
     let file = &self.files[number].place.full;
     ["", "-old"].map(|end| file.with_file_name(format!(".simpleharness-{:016x}-{number}{end}", self.code)))
   }
+}
+
+fn missing_folders(files: &[FileChange]) -> Vec<String> {
+  let is_missing = |folder: &&Path| {
+    let there = folder.symlink_metadata();
+    there.is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+  };
+  let new = files.iter().filter(|file| file.before.is_none());
+  let folders = new.flat_map(|file| file.place.full.ancestors().skip(1).take_while(is_missing));
+  let mut folders: Vec<_> = folders.map(|folder| folder.to_string_lossy().into_owned()).collect();
+  folders.sort_unstable();
+  folders.dedup();
+  folders
 }
 
 fn code() -> io::Result<u64> {
@@ -125,7 +142,10 @@ impl Changes {
   /// Blocks until the chat has a note of it. Only then may it be done: after a crash nobody would find it otherwise.
   pub fn note(&self, who: &Who, call: &str, files: &Arc<Vec<FileChange>>) -> Result<Noted<'_>, String> {
     let what = Meant::new(who, call, files).map_err(|error| format!("No name can be made up: {error}.{NOTHING}"))?;
-    let what = Arc::new(what);
+    let what = Arc::new(Meant {
+      new_folders: missing_folders(files),
+      ..what
+    });
     let (noted, wait) = oneshot::channel();
     let begins = News::Begins {
       what: what.clone(),
