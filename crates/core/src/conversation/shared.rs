@@ -519,7 +519,7 @@ impl Shared {
         put,
       } = done?;
       state.has_only(&left);
-      state.news_go_back(left.undone, left.untold);
+      state.news_go_back(left.undone_time, left.untold);
       if let (Some(begun), Some((by, stop))) = (begun, next) {
         (state.last, state.saved, state.newest) = (begun, begun, begun);
         state.this_turn = Turn::begun(begun);

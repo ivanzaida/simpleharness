@@ -14,12 +14,13 @@ pub struct OfTask {
   pub begun: u64,
   /// `None` if it has only printed what its agent waits for.
   pub ended: Option<TaskEnd>,
-  /// The first of those that fit what its agent waits for, without colours. A long one is cut.
+  /// Only the first of those that its agent waits for, without colours, and a long one is cut. They can have come after the end
+  /// if something is left running.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub lines: Vec<String>,
   #[serde(default)]
   pub more_lines: u64,
-  /// What its agent had not read, cut as for `task_output`. Only once it has ended.
+  /// Only once it has ended: what its agent had not read, cut as for `task_output`.
   #[serde(default)]
   pub printed: String,
 }

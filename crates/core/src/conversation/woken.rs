@@ -20,7 +20,6 @@ use crate::tasks::wake::{Listener, MOST_LINES};
 pub(super) mod words;
 
 pub(crate) const TABLES: &str = "
-  -- What has happened to commands in the background, as long as no agent has been told.
   CREATE TABLE chat_untold (
     chat INTEGER NOT NULL REFERENCES chats ON DELETE CASCADE,
     number INTEGER NOT NULL,
@@ -36,8 +35,7 @@ pub(crate) const TABLES: &str = "
 
 /// Behind those of the messages that wait.
 const FIRST: u64 = 3 << 30;
-/// Of all together. Nobody knows how many commands an agent starts.
-const MOST_PRINTED: usize = 256 * 1024;
+const MOST_PRINTED_BY_ALL: usize = 256 * 1024;
 const LEAST_PRINTED: usize = 1024;
 
 pub(crate) type Reads = dyn Fn(&Who, &OfTask) + Send + Sync;
@@ -50,10 +48,8 @@ struct Note {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Given {
-  /// `None` is the agent of the chat.
   helper: Option<u32>,
-  /// The number of the first that it got at once.
-  with: u64,
+  first: u64,
 }
 
 #[derive(Clone)]
@@ -85,8 +81,8 @@ pub(super) struct News {
   saved: u64,
   gone: Vec<u64>,
   entered: Vec<Entered>,
-  /// When the calls were made that somebody has gone back behind. What they have started goes on, and wakes nobody.
-  undone: Vec<Range<u64>>,
+  /// What was started in them goes on, and wakes nobody.
+  undone_times: Vec<Range<u64>>,
   is_quiet: bool,
   reads: Option<Arc<Reads>>,
 }
@@ -131,28 +127,25 @@ impl News {
     self.gone.drain(..saved.gone.len());
   }
 
-  fn add(&mut self, by: Begun, mut of: OfTask) {
+  fn add(&mut self, by: Begun, mut of: OfTask, why: Option<Refusal>) {
     self.version += 1;
+    let printed = self.slots.iter().map(|slot| slot.note.of.printed.len()).sum::<usize>();
+    // What was cut already would say a wrong number of what is left out.
+    let can_be_cut = of.printed.len() > 2 * LEAST_PRINTED;
+    if can_be_cut && printed + of.printed.len() > MOST_PRINTED_BY_ALL {
+      of.printed = words::both_ends(&of.printed, LEAST_PRINTED);
+    }
     let is_same = |slot: &&mut Slot| slot.given.is_none() && is_of(&slot.note.of, of.task, of.begun);
     if let Some(slot) = self.slots.iter_mut().find(is_same) {
-      let note = Arc::make_mut(&mut slot.note);
-      let mut lines = std::mem::take(&mut note.of.lines);
-      lines.append(&mut of.lines);
-      of.more_lines += note.of.more_lines + lines.len().saturating_sub(MOST_LINES) as u64;
-      lines.truncate(MOST_LINES);
-      note.of = OfTask { lines, ..of };
-      (slot.why, slot.changed) = (None, self.version);
+      go_on_with(&mut Arc::make_mut(&mut slot.note).of, of);
+      (slot.why, slot.changed) = (why, self.version);
       return;
-    }
-    let printed = self.slots.iter().map(|slot| slot.note.of.printed.len()).sum::<usize>();
-    if printed + of.printed.len() > MOST_PRINTED {
-      of.printed = words::both_ends(&of.printed, LEAST_PRINTED);
     }
     self.last += 1;
     self.slots.push(Slot {
       number: self.last,
       note: Note { by, of }.into(),
-      why: None,
+      why,
       given: None,
       changed: self.version,
     });
@@ -198,6 +191,16 @@ fn is_of(of: &OfTask, task: u32, begun: u64) -> bool {
   (of.task, of.begun) == (task, begun)
 }
 
+fn go_on_with(of: &mut OfTask, mut then: OfTask) {
+  of.lines.append(&mut then.lines);
+  of.more_lines += then.more_lines + of.lines.len().saturating_sub(MOST_LINES) as u64;
+  of.lines.truncate(MOST_LINES);
+  // What a command has left running still prints lines when its end is noted already.
+  if then.ended.is_some() {
+    (of.ended, of.printed) = (then.ended, then.printed);
+  }
+}
+
 pub(crate) fn main_agent(name: &str) -> Who {
   Who {
     agent: name.into(),
@@ -240,9 +243,9 @@ impl State {
   }
 
   pub fn hears_of(&mut self, by: Begun, of: OfTask) {
-    let is_undone = self.news.undone.iter().any(|undone| undone.contains(&of.begun));
+    let is_undone = self.news.undone_times.iter().any(|undone| undone.contains(&of.begun));
     if !self.gone && !is_undone {
-      self.news.add(by, of);
+      self.news.add(by, of, None);
       self.changed_news();
     }
   }
@@ -290,7 +293,7 @@ impl State {
     self.follows = false;
   }
 
-  /// Has to come right before what else the turn of this agent begins with. `false` if it knows everything.
+  /// Has to come right before what else the turn of this agent begins with.
   pub fn tell_first(&mut self, agent: &str) -> bool {
     let numbers = self.numbers(|slot| self.is_for(slot, agent));
     self.enter_news(&numbers, agent, What::Woken)
@@ -312,8 +315,8 @@ impl State {
     true
   }
 
-  pub fn enter_given_news(&mut self, with: u64) {
-    let numbers = self.numbers(|slot| slot.given == Some(Given { helper: None, with }));
+  pub fn enter_given_news(&mut self, first: u64) {
+    let numbers = self.numbers(|slot| slot.given == Some(Given { helper: None, first }));
     if let Some(agent) = self.turn.as_ref().map(|turn| turn.by.agent.clone()) {
       self.enter_news(&numbers, &agent, What::WokenMeanwhile);
     }
@@ -355,15 +358,15 @@ impl State {
   }
 
   fn give_news(&mut self, numbers: &[u64], helper: Option<u32>) -> Option<Meanwhile> {
-    let with = *numbers.first()?;
+    let first = *numbers.first()?;
     let is_given = |slot: &Slot| numbers.contains(&slot.number);
-    let given = Given { helper, with };
+    let given = Given { helper, first };
     self.news.change(is_given, |slot| slot.given = Some(given));
     self.save_queue();
     let given = self.news.slots.iter().filter(|slot| is_given(slot));
     let all: Vec<_> = given.map(|slot| &slot.note.of).collect();
     Some(Meanwhile {
-      number: with,
+      number: first,
       text: words::told(&all, helper.is_some()),
       images: Vec::new(),
       is_from_app: true,
@@ -372,12 +375,19 @@ impl State {
 
   pub fn news_go_back(&mut self, undone: Range<u64>, untold: Vec<(Begun, OfTask)>) {
     self.news.take(|slot| undone.contains(&slot.note.of.begun));
-    for (by, of) in untold {
+    // It has happened after all that is untold again, also to the same command.
+    let later = self.news.take(|slot| slot.given.is_none());
+    let untold = untold.into_iter().map(|(by, of)| (by, of, None));
+    let later = later.into_iter().map(|slot| {
+      let Note { by, of } = Arc::unwrap_or_clone(slot.note);
+      (by, of, slot.why)
+    });
+    for (by, of, why) in untold.chain(later) {
       if !undone.contains(&of.begun) {
-        self.news.add(by, of);
+        self.news.add(by, of, why);
       }
     }
-    self.news.undone.push(undone);
+    self.news.undone_times.push(undone);
     self.is_stopped();
   }
 
@@ -420,7 +430,6 @@ impl Shared {
 }
 
 impl Chat {
-  /// Told each time that an agent gets to know what a command has printed, without having read it.
   pub fn when_told(&self, reads: impl Fn(&Who, &OfTask) + Send + Sync + 'static) {
     self.shared.state().news.reads = Some(Arc::new(reads));
   }
@@ -433,15 +442,13 @@ impl Chat {
     MailOfHelpers(Arc::downgrade(&self.shared))
   }
 
-  /// Whose turn is to begin now, if no message goes first.
   pub fn next_to_wake(&self) -> Option<Begun> {
     let state = self.shared.state();
     let next = state.next_untold().filter(|_| state.follows)?;
     Some(next.note.by.clone())
   }
 
-  /// `false` if the agent knows it all by now, or something works in the chat. `by` is what became of `to`: an account can
-  /// have got another name.
+  /// `by` is what became of `to`: an account can have got another name.
   pub async fn wake(&self, to: &Begun, by: Answerer, reason: Reason) -> Result<bool, ChatError> {
     let enters = |state: &mut State| state.tell_first(&to.agent);
     match self.begin_by_itself(reason, by, enters).await {
@@ -461,7 +468,6 @@ impl Chat {
     });
   }
 
-  /// The person wants it. Gives whose turn has to begin now, and `None` if something works here or the agent knows it.
   pub fn wants_told(&self, untold: u64, with: Option<Begun>) -> Result<Option<Begun>, ChatError> {
     self.shared.change(|state| {
       state.can_be_saved()?;
@@ -489,7 +495,7 @@ impl Chat {
 struct Bell(Weak<Shared>);
 
 impl Listener for Bell {
-  fn whom(&self) -> Option<Begun> {
+  fn who_works(&self) -> Option<Begun> {
     let chat = self.0.upgrade()?;
     let state = chat.state();
     state.turn.as_ref().map(|turn| turn.by.clone())
@@ -529,14 +535,14 @@ impl MailOfHelpers {
     Mail::new(MailOfHelper { chat, helper })
   }
 
-  pub fn taken(&self, helper: u32, with: u64) -> Vec<OfTask> {
+  pub fn taken(&self, helper: u32, first: u64) -> Vec<OfTask> {
     let Some(chat) = self.0.upgrade() else {
       return Vec::new();
     };
     let state = chat.state();
     let helper = Some(helper);
     let taken = state.news.slots.iter();
-    let taken = taken.filter(|slot| slot.given == Some(Given { helper, with }));
+    let taken = taken.filter(|slot| slot.given == Some(Given { helper, first }));
     taken.map(|slot| slot.note.of.clone()).collect()
   }
 }
@@ -574,7 +580,6 @@ pub(super) fn save(change: &Transaction, chat: ChatId, new: &ToSave) -> rusqlite
   Ok(())
 }
 
-/// From here on only the chat has them.
 pub(super) fn take_given(change: &Transaction, chat: ChatId) -> rusqlite::Result<Option<What>> {
   let given = notes(change, chat, true)?;
   change.execute("DELETE FROM chat_untold WHERE chat = ? AND given", [sql(chat)])?;
@@ -616,39 +621,60 @@ mod tests {
 
   use super::*;
 
+  fn by() -> Begun {
+    Begun {
+      agent: "Codex".into(),
+      account: "main".into(),
+      model: None,
+      effort: None,
+    }
+  }
+
+  fn has_ended(task: u32, printed: &str) -> OfTask {
+    OfTask {
+      task,
+      who: main_agent("Codex"),
+      call: "a".into(),
+      command: "test".into(),
+      begun: 1,
+      ended: Some(TaskEnd {
+        code: 0,
+        at: 2,
+        left_running: true,
+      }),
+      lines: Vec::new(),
+      more_lines: 0,
+      printed: printed.into(),
+    }
+  }
+
+  fn has_printed(task: u32, line: &str) -> OfTask {
+    OfTask {
+      ended: None,
+      lines: vec![line.into()],
+      ..has_ended(task, "")
+    }
+  }
+
   #[test]
   fn woken_agents_leave_no_more_than_so_much_untold() {
-    let mut news = News::default();
     let printed = "a".repeat(32 * 1024);
-    for task in 1..=100 {
-      let by = Begun {
-        agent: "Codex".into(),
-        account: "main".into(),
-        model: None,
-        effort: None,
-      };
-      let of = OfTask {
-        task,
-        who: main_agent("Codex"),
-        call: "a".into(),
-        command: "test".into(),
-        begun: 1,
-        ended: Some(TaskEnd {
-          code: 0,
-          at: 2,
-          left_running: false,
-        }),
-        lines: Vec::new(),
-        more_lines: 0,
-        printed: printed.clone(),
-      };
-      news.add(by, of);
+    for has_lines_first in [false, true] {
+      let mut news = News::default();
+      if has_lines_first {
+        (1..=100).for_each(|task| news.add(by(), has_printed(task, "error 1"), None));
+      }
+      (1..=100).for_each(|task| news.add(by(), has_ended(task, &printed), None));
+      let kept = |slot: &Slot| slot.note.of.printed.len();
+      let all: usize = news.slots.iter().map(kept).sum();
+      assert!(all < MOST_PRINTED_BY_ALL + 100 * 2 * LEAST_PRINTED, "{all}");
+      assert_eq!((news.slots.len(), kept(&news.slots[0])), (100, printed.len()));
+      let last = &news.slots[99].note.of.printed;
+      let left_out = "[31 KB are left out here. `task_output` with `from_start` reads it.]";
+      assert!(last.contains(left_out), "{last}");
+      let last = last.clone();
+      news.add(by(), has_ended(101, &last), None);
+      assert_eq!(news.slots[100].note.of.printed, last);
     }
-    let kept = |slot: &Slot| slot.note.of.printed.len();
-    let all: usize = news.slots.iter().map(kept).sum();
-    assert!(all < MOST_PRINTED + 100 * 2 * LEAST_PRINTED, "{all}");
-    assert_eq!((news.slots.len(), kept(&news.slots[0])), (100, printed.len()));
-    let last = &news.slots[99].note.of.printed;
-    assert!(last.contains("`task_output` with `from_start` reads it."), "{last}");
   }
 }

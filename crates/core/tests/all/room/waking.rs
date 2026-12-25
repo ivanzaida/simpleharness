@@ -9,8 +9,7 @@ use super::*;
 
 const FROM_APP: &str = "[This comes from the app that you are in, and not from the user.]";
 
-/// What `Rooms` does for a chat.
-fn goes_on(room: &Arc<Room>) -> AbortOnDropHandle<()> {
+fn goes_on_as_in_rooms(room: &Arc<Room>) -> AbortOnDropHandle<()> {
   let room = Arc::downgrade(room);
   let chat = room.upgrade().unwrap().chat().clone();
   AbortOnDropHandle::new(tokio::spawn(async move {
@@ -51,7 +50,7 @@ async fn say(room: &Room, text: &str) {
 async fn allowed(office: &Office) -> (Arc<Room>, Screen, AbortOnDropHandle<()>) {
   let room = office.room(Mode::Autopilot).await;
   let screen = Screen::of(&room);
-  let goes_on = goes_on(&room);
+  let goes_on = goes_on_as_in_rooms(&room);
   (room, screen, goes_on)
 }
 
@@ -316,6 +315,42 @@ async fn waking_tells_of_lines_that_fit_while_the_task_goes_on() {
   assert!(
     of.ended.is_some() && of.lines.is_empty() && of.printed.contains("over"),
     "{of:?}"
+  );
+}
+
+#[tokio::test]
+async fn waking_tells_of_lines_of_what_a_command_has_left_running() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = allowed(&office).await;
+  let go = office.path("go");
+  let serve = format!(
+    "(until [ -e '{}' ]; do sleep 0.1; done; echo 'Listening on 8080'; sleep 300) & echo up",
+    go.display().to_string().replace('\\', "/")
+  );
+  let plays = async move |stage: Stage| {
+    let run = json!({"command": serve, "shell": "bash", "wake": "^Listening on"});
+    let said = succeeds(stage.uses("run_command", run).await);
+    assert!(
+      said.starts_with("Exit code 0 after ") && said.contains(" You are told when it prints a line that fits.\n"),
+      "{said}"
+    );
+    let without = json!({"command": "sleep 300 & echo up", "shell": "bash"});
+    let said = succeeds(stage.uses("run_command", without).await);
+    assert!(
+      said.contains("in the background as task 2.") && !said.contains("You are told"),
+      "{said}"
+    );
+  };
+  office.cast.plays(CLAUDE, scene(plays));
+  office.cast.plays(CLAUDE, says("a", "It listens."));
+  say(&room, "Serve it.").await;
+  screen.done().await;
+  fs::write(go, "").unwrap();
+  let seen = screen.done().await;
+  let [of] = of_tasks(&seen)[..] else { panic!("{seen:?}") };
+  assert_eq!(
+    (of.task, of.ended, &of.lines[..]),
+    (1, None, &["Listening on 8080".to_owned()][..])
   );
 }
 

@@ -53,7 +53,6 @@ pub struct Helpers {
   news: mpsc::Sender<Helped>,
   alone: Arc<tokio::sync::Mutex<()>>,
   known: Mutex<BTreeMap<u32, Helper>>,
-  /// `None` where no chat has anything for them.
   mail: Option<MailOfHelpers>,
 }
 

@@ -12,19 +12,16 @@ use crate::agent::{AgentError, UsedUpModel};
 use crate::conversation::{Answerer, Reason};
 use crate::event::FailureKind;
 
-/// What ends within this begins one turn.
-const TOGETHER: Duration = Duration::from_secs(1);
+const GATHERS_FOR: Duration = Duration::from_secs(1);
 
 impl Room {
   /// Before anything is locked, for the person can say something in the meantime, and then that goes first.
   pub(super) async fn gathers(&self, given_up: &CancellationToken) {
     if self.chat.next_to_send().is_none() {
-      let _ = given_up.run_until_cancelled(sleep(TOGETHER)).await;
+      let _ = given_up.run_until_cancelled(sleep(GATHERS_FOR)).await;
     }
   }
 
-  /// Tells whoever has not been told of a command, one agent after the other, until one of them works. Why one cannot be told
-  /// stands in the chat.
   pub(super) async fn wake_next(&self, given_up: &CancellationToken) -> Result<(), Refusal> {
     while let Some(by) = self.chat.next_to_wake() {
       let ready = async {
@@ -32,6 +29,7 @@ impl Room {
         // Only now, for an account that says that it has money again is no longer at its limit.
         self.has_room_for(&by).map(|()| ready)
       };
+      // Why it cannot be told stands in the chat.
       if self
         .wake(&by, ready, Reason::Task, given_up)
         .await

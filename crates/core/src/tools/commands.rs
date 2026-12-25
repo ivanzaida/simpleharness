@@ -204,8 +204,8 @@ impl Tool for RunCommand {
         }
         let task = front.wait(wait).await;
         let printed = tasks.read(&task, &task.who, false).await;
-        let woken = match task.state {
-          TaskState::Running => woken(&tasks, &task, wake),
+        let woken = match (&task.state, &wake) {
+          (TaskState::Running, _) | (TaskState::LeftRunning { .. }, Wake::With(_)) => woken(&tasks, &task, wake),
           _ => String::new(),
         };
         let said = with_output(came_back(&task) + &woken, printed, "It printed nothing.");
@@ -230,14 +230,14 @@ fn wake(asked: Option<&str>) -> Result<Wake, String> {
 
 /// Says only what holds: where nobody listens, nobody is told.
 fn woken(tasks: &Tasks, task: &Task, wake: Wake) -> String {
-  let of_lines = matches!(wake, Wake::With(_));
+  let when = match (&wake, &task.state) {
+    (Wake::With(_), TaskState::Running) => "when it prints a line that fits, and when it ends",
+    (Wake::With(_), _) => "when it prints a line that fits",
+    _ => "when it ends",
+  };
   if !tasks.wakes(task.id, wake) {
     return String::new();
   }
-  let when = match of_lines {
-    true => "when it prints a line that fits, and when it ends",
-    false => "when it ends",
-  };
   match task.who {
     Who { helper: Some(_), .. } => {
       format!(" You are told {when}, as long as you work; after that the one who gave you the task is told.")

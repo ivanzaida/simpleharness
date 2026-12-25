@@ -11,7 +11,6 @@ mod files;
 mod together;
 mod web;
 
-/// As in the drawing of a chat that has gone on for too long.
 const FIRST_WEEK: u32 = 24;
 
 pub const WORDS: [(&str, &str); 26] = [

@@ -1,4 +1,6 @@
+use simpleharness_core::agent::ChatApi;
 use simpleharness_core::conversation::Reason;
+use simpleharness_core::secret::Secret;
 use simpleharness_link::chat::Goes;
 use simpleharness_link::messages::{Refusal, Until};
 use simpleharness_link::task::{Task, TaskState};
@@ -9,6 +11,7 @@ use super::back::{all, answers, go_back, number, said};
 use super::meanwhile::{Played, read};
 use super::waiting::{Shown, begins_next, begun_by, waits};
 use super::*;
+use crate::support::model::{Model, Say};
 
 const FROM_APP: &str = "[This comes from the app that you are in, and not from the user.]";
 const NEW_MESSAGE: &str = "This is the user's new message to you:";
@@ -59,7 +62,6 @@ fn tasks(what: &What) -> Option<(&'static str, Vec<u32>)> {
   Some((name, all.iter().map(|of| of.task).collect()))
 }
 
-/// The entries by their kinds, and a turn by who has it.
 fn kinds(entries: &[Entry]) -> Vec<String> {
   let kind = |entry: &Entry| match &entry.what {
     What::Said(text) => Some(format!("says {text}")),
@@ -459,6 +461,140 @@ async fn woken_is_nobody_who_has_read_it_or_whose_task_was_stopped() {
   assert_eq!((of.lines.len(), of.more_lines, &*of.printed), (20, 10, "all"));
   assert!(of.ended.is_some());
   in_time(chat.stop()).await;
+}
+
+fn has_left_something_running(task: u32) -> OfTask {
+  let of = of_task(task);
+  let ended = of.ended.map(|end| TaskEnd {
+    left_running: true,
+    ..end
+  });
+  OfTask { ended, ..of }
+}
+
+fn prints(of: &OfTask, line: &str) -> OfTask {
+  OfTask {
+    ended: None,
+    printed: String::new(),
+    lines: vec![line.into()],
+    ..of.clone()
+  }
+}
+
+#[tokio::test]
+async fn woken_agent_reads_of_an_end_and_of_a_line_that_came_after_it() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let (over, mut played) = Played::new();
+  let agent = Script::taking([over]);
+  chat.say(message("Serve it."), by("Codex", &agent)).await.unwrap();
+  let ended = has_left_something_running(1);
+  tells(&chat, "Codex", &ended);
+  tells(&chat, "Codex", &prints(&ended, "Listening on 8080"));
+  until_untold(&mut shown, &[(1, None)]).await;
+  let both = OfTask {
+    lines: vec!["Listening on 8080".into()],
+    ..ended
+  };
+  assert_eq!(shown.untold[0].of, both);
+  played.sends(read("1")).await;
+  let all = played.takes().await;
+  assert_eq!(all.len(), 1, "{all:?}");
+  let told = &all[0].text;
+  assert!(
+    told.contains("has ended with exit code 1 after 4 min 12 s, and something that it started is still running."),
+    "{told}"
+  );
+  assert!(
+    told.contains("begins -----\nprinted by 1\n\nListening on 8080\n-----"),
+    "{told}"
+  );
+  drop(played);
+  shown.until_ended(1).await;
+  let entered = shown.entries.iter().find_map(|entry| match &entry.what {
+    What::WokenMeanwhile(all) => Some(all.clone()),
+    _ => None,
+  });
+  assert_eq!(entered, Some(vec![both]));
+}
+
+#[tokio::test]
+async fn woken_agent_is_untold_again_of_an_end_and_of_lines_in_their_order() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::new((0..3).map(|_| answers("Yes.")));
+  chat.say(message("Serve it."), by("Codex", &agent)).await.unwrap();
+  shown.until_ended(1).await;
+  let ended = has_left_something_running(1);
+  clock_moves_on();
+  for (of, turns) in [(ended.clone(), 2), (prints(&ended, "error 1"), 3)] {
+    tells(&chat, "Codex", &of);
+    assert!(wakes(&chat, by("Codex", &agent)).await);
+    shown.until_ended(turns).await;
+  }
+  tells(&chat, "Codex", &prints(&ended, "error 2"));
+  tells(&chat, "Codex", &of_task(2));
+  in_time(chat.stop()).await;
+  until_untold(&mut shown, &[(1, STOPPED), (2, STOPPED)]).await;
+  let woken = number(&shown.entries, |what| matches!(what, What::Woken(_)));
+  go_back(&chat, woken).await.unwrap();
+  until_untold(&mut shown, &[(1, STOPPED)]).await;
+  let all = OfTask {
+    lines: vec!["error 1".into(), "error 2".into()],
+    ..ended
+  };
+  assert_eq!(shown.untold[0].of, all);
+}
+
+#[tokio::test]
+async fn woken_turn_that_was_stopped_is_told_to_a_new_agent_with_the_pictures_of_the_person() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let (over, mut played) = Played::new();
+  let agent = Script::taking([answers("It takes a while."), over]);
+  chat.say(message("Test it."), by("Codex", &agent)).await.unwrap();
+  shown.until_ended(1).await;
+  tells(&chat, "Codex", &of_task(1));
+  assert!(wakes(&chat, by("Codex", &agent)).await);
+  let with_picture = Message {
+    images: vec![image(b"red")],
+    ..message("Should it look like this?")
+  };
+  assert!(in_time(chat.wait(with_picture, begun_by("Codex"), None)).await.unwrap());
+  played.sends(read("1")).await;
+  played.takes().await;
+  let is_said = |entry: &Entry| matches!(entry.what, What::SaidMeanwhile(_));
+  shown.until(|shown| shown.entries.iter().any(is_said)).await;
+  in_time(chat.stop()).await;
+  shown.until_ended(2).await;
+
+  let model = Model::start([Say::text("It should.")]).await;
+  let api = ChatApi::new("DeepSeek", &model.url, Secret::new("a-key"));
+  let deep_seek = Answerer {
+    agent: Arc::new(api.with_sessions(runner.store.clone()).with_sight(true)),
+    model: Some("a-model".into()),
+    ..by("DeepSeek", &Script::new([]))
+  };
+  chat.try_again(deep_seek).await.unwrap();
+  shown.until_ended(3).await;
+  let asked = model.asked().pop().unwrap().body;
+  let parts = asked["messages"][0]["content"].as_array().unwrap();
+  let [.., from_app, begun, picture] = &parts[..] else {
+    panic!("{parts:?}")
+  };
+  let [from_app, begun] = [from_app, begun].map(|part| part["text"].as_str().unwrap());
+  assert!(
+    from_app.starts_with(FROM_APP) && from_app.contains("printed by 1"),
+    "{from_app}"
+  );
+  assert!(
+    begun.starts_with("<begun>\n") && begun.contains("[User]\nShould it look like this?\n(with picture 1)"),
+    "{begun}"
+  );
+  assert_eq!(picture["image_url"]["url"], "data:image/png;base64,cmVk");
 }
 
 #[tokio::test]

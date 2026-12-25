@@ -398,12 +398,11 @@ impl Screen {
           return seen;
         }
       }
-      self.hear().await;
+      self.hear_of_what_waits().await;
     }
   }
 
-  /// Gives what waits if that is news.
-  async fn hear(&mut self) -> Option<Vec<Waiting>> {
+  async fn hear_of_what_waits(&mut self) -> Option<Vec<Waiting>> {
     let (entries, waiting) = match in_time(self.watch.next()).await.unwrap() {
       Next::Entries(entries) => (entries, None),
       Next::Waiting {
@@ -423,14 +422,14 @@ impl Screen {
 
   pub async fn untold(&mut self, wanted: impl Fn(&Untold) -> bool) -> Vec<Untold> {
     while !self.untold.iter().any(&wanted) {
-      self.hear().await;
+      self.hear_of_what_waits().await;
     }
     self.untold.clone()
   }
 
   pub async fn waiting(&mut self) -> Vec<Waiting> {
     loop {
-      if let Some(waiting) = self.hear().await.filter(|waiting| !waiting.is_empty()) {
+      if let Some(waiting) = self.hear_of_what_waits().await.filter(|waiting| !waiting.is_empty()) {
         return waiting;
       }
     }

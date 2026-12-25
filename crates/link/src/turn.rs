@@ -152,7 +152,6 @@ pub enum HelperNews {
     call: String,
   },
   Step(Step),
-  /// As [`What::WokenMeanwhile`](crate::chat::What::WokenMeanwhile).
   Woken(Vec<OfTask>),
   Ended(Ended),
 }

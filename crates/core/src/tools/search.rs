@@ -132,17 +132,18 @@ impl Tool for Search {
   }
 }
 
-/// For whoever looks at one line after the other as it comes, so nobody knows how many there will be.
 pub(super) fn of_lines(pattern: &str) -> Result<RegexMatcher, String> {
-  if pattern.contains('\n') || pattern.contains(r"\n") {
-    return Err("The pattern has the end of a line in it, but each line is looked at alone. Leave that out.".into());
-  }
-  build(regex(false).size_limit(1 << 20), pattern)
+  let over_lines = "The pattern has the end of a line in it, but each line is looked at alone. Leave that out.";
+  // Nobody knows how many lines there will be.
+  build(regex(false).size_limit(1 << 20), pattern, over_lines)
 }
 
-fn build(regex: &RegexMatcherBuilder, pattern: &str) -> Result<RegexMatcher, String> {
+fn build(regex: &RegexMatcherBuilder, pattern: &str, if_over_lines: &str) -> Result<RegexMatcher, String> {
   check_length(pattern)?;
-  regex.build(pattern).map_err(|error| wrong(&error))
+  regex.build(pattern).map_err(|error| match error.kind() {
+    ErrorKind::NotAllowed(_) => if_over_lines.into(),
+    _ => wrong(&error),
+  })
 }
 
 fn regex(multiline: bool) -> RegexMatcherBuilder {
@@ -172,7 +173,9 @@ impl Query {
     let multiline = given.multiline == Some(true);
     let mut regex = regex(multiline);
     regex.case_insensitive(given.ignore_case == Some(true));
-    let matcher = build(&regex, &given.pattern)?;
+    let over_lines = "The pattern has the end of a line in it, and a match stays within one line unless `multiline` is \
+                      true. Set that, or search for one of the lines.";
+    let matcher = build(&regex, &given.pattern, over_lines)?;
 
     let mode = given.output_mode.unwrap_or_default();
     let mut searcher = SearcherBuilder::new();
@@ -261,11 +264,6 @@ fn utf16(file: &[u8]) -> Option<fn([u8; 2]) -> u16> {
 }
 
 fn wrong(error: &grep_regex::Error) -> String {
-  if let ErrorKind::NotAllowed(_) = error.kind() {
-    return "The pattern has the end of a line in it, and a match stays within one line unless `multiline` is true. Set \
-            that, or search for one of the lines."
-      .into();
-  }
   // It repeats the pattern and points to the place. What is wrong comes last.
   let said = error.to_string();
   let said = if said.len() > 500 {
@@ -533,6 +531,23 @@ mod tests {
 
   use super::*;
   use crate::tools::path::Workspace;
+
+  #[test]
+  fn search_of_single_lines_refuses_only_a_real_end_of_a_line() {
+    for (pattern, line) in [
+      (r"src\\notes", r"error in src\notes.rs"),
+      (r"C:\\node", r"C:\node\npm.cmd"),
+      (r"\s", "a b"),
+      ("^b$", "b"),
+    ] {
+      let fits = of_lines(pattern).unwrap().is_match(line.as_bytes());
+      assert!(fits.unwrap(), "{pattern}");
+    }
+    for pattern in ["a\nb", r"a\nb", r"a\x0ab", r"a[\n]b", r"a\\\nb"] {
+      let why = of_lines(pattern).unwrap_err();
+      assert!(why.contains("each line is looked at alone"), "{pattern}: {why}");
+    }
+  }
 
   #[test]
   fn search_stops_within_a_file() {

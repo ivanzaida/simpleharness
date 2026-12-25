@@ -11,7 +11,6 @@ pub enum Reason {
   Task,
 }
 
-/// So an agent that gives itself more to do in every turn does not use up an account overnight.
 #[derive(Default)]
 pub(super) struct Alone {
   turns: u64,
@@ -36,8 +35,6 @@ impl Alone {
 }
 
 impl Chat {
-  /// For a turn that nobody asks for at this moment. `enters` puts into the chat what it begins with, or says that there is
-  /// nothing any more. An error if something works here already, or has gone on for too long without the person.
   pub(super) async fn begin_by_itself(
     &self,
     reason: Reason,

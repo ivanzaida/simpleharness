@@ -61,7 +61,7 @@ impl Begin {
     let (chat, begun) = (shared.chat, self.begun);
     let (agent, account) = (self.by.name.clone(), self.by.account.clone());
     let keeps = self.by.agent.keeps_what_was_cut_off();
-    let again = self.reason == Reason::TryAgain;
+    let tries_again = self.reason == Reason::TryAgain;
     let known = shared.store.read(move |look| {
       let (session, last, lost) = match database::session(look, chat, &agent, &account)? {
         _ if anew => (None, None, begun),
@@ -78,7 +78,7 @@ impl Begin {
         images.filter_map(Result::transpose).collect::<Result<_, _>>()
       };
       let loaded = |history: History| {
-        let parts = history.told(again).into_iter().map(|part| {
+        let parts = history.told(tries_again).into_iter().map(|part| {
           Ok(Part {
             text: part.text,
             images: load(part.images)?,

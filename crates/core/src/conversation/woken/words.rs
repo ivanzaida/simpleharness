@@ -7,17 +7,14 @@ use crate::tools::web_fetch::from_outside;
 
 const APP: &str = "[This comes from the app that you are in, and not from the user.]";
 const GO_ON: &str = "Go on with what you were waiting for. If nothing is left to do, say so in a few words.";
-/// In bytes, all that is told at once of what they have printed.
-const MOST_TOLD: usize = 64 * 1024;
-const LEAST_TOLD: usize = 512;
+const MOST_BYTES_TOLD: usize = 64 * 1024;
+const LEAST_BYTES_TOLD: usize = 512;
 const MOST_LINES_RETOLD: usize = 3;
 
-/// Between what the app says and the words of the person that come right behind it.
 pub const THEN_THE_USER: &str = "\n\nWhat the user has written to you meanwhile comes now.";
 
-/// `to_helper` if it is the one that has started them.
 pub fn told(all: &[&OfTask], to_helper: bool) -> String {
-  let most = (MOST_TOLD / all.len().max(1)).max(LEAST_TOLD);
+  let most = (MOST_BYTES_TOLD / all.len().max(1)).max(LEAST_BYTES_TOLD);
   let each = all.iter().map(|of| one(of, most, to_helper));
   let parts: Vec<_> = iter::once(APP.to_owned())
     .chain(each)
@@ -26,15 +23,20 @@ pub fn told(all: &[&OfTask], to_helper: bool) -> String {
   parts.join("\n\n")
 }
 
-/// For whoever was not meant, or knows it already.
 pub fn retold(of: &OfTask) -> String {
   let shown = of.lines.iter().take(MOST_LINES_RETOLD).map(|line| format!("{line:?}"));
-  let lines: Vec<_> = shown.collect();
-  let more = of.more_lines + (of.lines.len() - lines.len()) as u64;
-  let printed = match (&of.ended, more) {
-    (Some(_), _) => String::new(),
-    (None, 0) => format!(": {}", lines.join(", ")),
-    (None, more) => format!(": {}, and {more} more such lines", lines.join(", ")),
+  let shown: Vec<_> = shown.collect();
+  let mut lines = shown.join(", ");
+  let more = of.more_lines + (of.lines.len() - shown.len()) as u64;
+  if more > 0 {
+    lines += &format!(", and {more} more such lines");
+  }
+  let printed = match of.ended {
+    None => format!(": {lines}"),
+    Some(TaskEnd { left_running: true, .. }) if !lines.is_empty() => {
+      format!("; it has printed what was waited for: {lines}")
+    }
+    Some(_) => String::new(),
   };
   format!("(the app said: {}{printed})", happened(of))
 }
@@ -44,23 +46,21 @@ fn one(of: &OfTask, most: usize, to_helper: bool) -> String {
   if let (Some(helper), false) = (of.who.helper, to_helper) {
     said += &format!(" Helper {helper} (`{}`) had started it.", of.who.agent);
   }
-  let printed = both_ends(of.printed.trim_end(), most);
-  let has_all_lines = of.lines.iter().all(|line| printed.contains(&**line));
-  let mut theirs = String::new();
-  if of.ended.is_none() || !has_all_lines {
-    theirs = of.lines.join("\n");
+  let mut theirs = both_ends(of.printed.trim_end(), most);
+  // The same line can have been printed once more after the end.
+  let is_left_running = of.ended.is_some_and(|end| end.left_running);
+  if is_left_running || of.lines.iter().any(|line| !theirs.contains(&**line)) {
+    if !theirs.is_empty() && !of.lines.is_empty() {
+      said += " Below, the lines that were waited for come last.";
+      theirs += "\n\n";
+    }
+    theirs += &of.lines.join("\n");
     if of.more_lines > 0 {
       said += &format!(
         " {} more lines fit; `task_output` reads all that it has printed.",
         of.more_lines
       );
     }
-  }
-  if of.ended.is_some() {
-    if !theirs.is_empty() && !printed.is_empty() {
-      theirs += "\n\n";
-    }
-    theirs += &printed;
   }
   if theirs.trim().is_empty() {
     return format!("{said} It has printed nothing that you have not read.");
@@ -201,10 +201,45 @@ mod tests {
       };
       told(&[&of], false)
     };
-    // What is there already is not said twice.
     assert_eq!(ends(&["error 1"], "error 1\nend").matches("error 1").count(), 1);
-    assert!(ends(&["error 1"], "end").contains("begins -----\nerror 1\n\nend\n-----"));
+    let text = ends(&["error 1"], "end");
+    assert!(
+      text.contains(" Below, the lines that were waited for come last."),
+      "{text}"
+    );
+    assert!(text.contains("begins -----\nend\n\nerror 1\n-----"), "{text}");
     assert!(ends(&[], " \n").contains("It has printed nothing that you have not read."));
+  }
+
+  #[test]
+  fn woken_agent_hears_of_the_end_and_of_lines_that_came_after_it() {
+    let mut of = of_task(3, "error 1\nup");
+    of.ended = of.ended.map(|end| TaskEnd {
+      left_running: true,
+      ..end
+    });
+    of.lines = vec!["error 1".into()];
+    of.more_lines = 2;
+    let ended = "ackground task 3, `cargo test` ..., has ended with exit code 101 after 4 min 12 s, and something that it \
+                 started is still running";
+    let text = told(&[&of], false);
+    assert!(
+      text.contains(&format!("{ended}. Below, the lines")) && text.contains(" 2 more lines fit;"),
+      "{text}"
+    );
+    assert!(text.contains("begins -----\nerror 1\nup\n\nerror 1\n-----"), "{text}");
+    let text = retold(&of);
+    let lines = "; it has printed what was waited for: \"error 1\", and 2 more such lines)";
+    assert!(text.contains(ended) && text.ends_with(lines), "{text}");
+    of.printed.clear();
+    let text = told(&[&of], false);
+    assert!(
+      !text.contains("Below") && text.contains("begins -----\nerror 1\n-----"),
+      "{text}"
+    );
+    (of.lines, of.more_lines) = (Vec::new(), 0);
+    assert!(told(&[&of], false).contains("It has printed nothing that you have not read."));
+    assert!(retold(&of).ends_with(&format!("{ended})")));
   }
 
   #[test]
