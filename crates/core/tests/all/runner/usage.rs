@@ -431,7 +431,12 @@ fn runner_takes_a_limit_back_once_the_account_says_that_it_has_money() {
     let mut screen = Screen::following(near).await;
     let api = screen.add_account("Main", "http://127.0.0.1:9").await;
     makers.is(&api, Source::Server);
-    let fails = |error| makers.all().turns.push_back(Box::new(|_, _| Box::pin(async { Err(error) })));
+    let fails = |error| {
+      makers
+        .all()
+        .turns
+        .push_back(Box::new(|_, _| Box::pin(async { Err(error) })))
+    };
     let agent = || "Main".to_owned();
     let limits = |screen: &Screen| screen.limits.as_ref().unwrap().len();
 
@@ -454,7 +459,11 @@ fn runner_takes_a_limit_back_once_the_account_says_that_it_has_money() {
     takes_a_turn(near, &mut screen, &api).await;
     makers.answers(&api, dollars(19)).await;
     screen.until(|screen| said(screen) == Some(Amount(19_000_000))).await;
-    assert_eq!(limits(&Screen::following(near).await), 1, "it was not the money that was missing");
+    assert_eq!(
+      limits(&Screen::following(near).await),
+      1,
+      "it was not the money that was missing"
+    );
   });
 }
 

@@ -239,8 +239,9 @@ impl ChatApi {
         return Ok(());
       };
       // Only those of the new message are still there.
-      if cause == Cause::TooManyBytes && Self::shows_pictures(talk) {
-        return Err(refusal.error);
+      let count = Self::pictures_shown(talk);
+      if cause == Cause::TooManyBytes && count > 0 {
+        return Err(self.failed(told!("chat_api.picture_too_large", name = &self.name, count)));
       }
       refusal.cause = cause;
     }
