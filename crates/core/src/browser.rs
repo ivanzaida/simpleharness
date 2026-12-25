@@ -40,6 +40,9 @@ const STARTING: Duration = Duration::from_secs(20);
 const PROFILE: &str = "simpleharness-browser-";
 const TEMP: &str = "temp";
 const LEFT_OVER: Duration = Duration::from_secs(10 * 60);
+const LETTING_GO: Duration = Duration::from_secs(2 * 60);
+/// Whoever closes the runner waits for it.
+const LETTING_GO_AT_THE_END: Duration = Duration::from_secs(4);
 /// For each page and for each part of the browser. A page that wants more breaks, and nothing else does.
 const MEMORY_OF_EACH: usize = 2 << 30;
 
@@ -291,11 +294,11 @@ async fn run(options: Options, over: CancellationToken, tell: watch::Sender<Opti
         changed: Notify::new(),
       });
       tell.send_replace(Some(Ok(live.clone())));
-      mind(&live, running, idle, over).await;
+      mind(&live, running, idle, &over).await;
     }
     Err(error) => drop(tell.send_replace(Some(Err(error)))),
   }
-  profile.remove().await;
+  profile.remove(&over).await;
 }
 
 async fn start(
@@ -337,7 +340,7 @@ async fn start(
   Err(BrowserError::Start(why))
 }
 
-async fn mind(live: &Live, mut running: Running, idle: Duration, over: CancellationToken) {
+async fn mind(live: &Live, mut running: Running, idle: Duration, over: &CancellationToken) {
   loop {
     let unused = live.used().pages == 0;
     tokio::select! {
@@ -433,16 +436,29 @@ impl Profile {
     })
   }
 
-  /// What the browser had open is let go a moment after it has ended.
-  async fn remove(self) {
+  /// What the browser had open is let go a moment after it has ended, and on a busy computer that is a long one.
+  async fn remove(self, over: &CancellationToken) {
     drop(self.held);
-    for _ in 0..40 {
-      let path = self.path.clone();
-      let gone = spawn_blocking(move || fs::remove_dir_all(&path).is_ok() || !path.exists());
-      if gone.await.unwrap_or(false) {
-        return;
+    let goes = async {
+      let mut pause = Duration::from_millis(100);
+      loop {
+        let path = self.path.clone();
+        let gone = spawn_blocking(move || fs::remove_dir_all(&path).is_ok() || !path.exists());
+        if gone.await.unwrap_or(false) {
+          return;
+        }
+        sleep(pause).await;
+        pause = (pause * 11 / 10).min(Duration::from_secs(1));
       }
-      sleep(Duration::from_millis(100)).await;
+    };
+    let at_the_end = async {
+      over.cancelled().await;
+      sleep(LETTING_GO_AT_THE_END).await;
+    };
+    tokio::select! {
+      () = goes => return,
+      () = at_the_end => {}
+      () = sleep(LETTING_GO) => {}
     }
     tracing::warn!(path = %self.path.display(), "the browser's folder is still there");
   }
@@ -512,6 +528,38 @@ mod tests {
     );
     drop(used);
   }
+
+  #[tokio::test]
+  async fn web_browser_removes_its_folder_also_if_that_is_let_go_late() {
+    const LATER_THAN_AT_THE_END: Duration = Duration::from_secs(5);
+    let place = tempfile::tempdir().unwrap();
+    let profile = || {
+      use std::os::windows::fs::OpenOptionsExt;
+      let profile = Profile::new(place.path()).unwrap();
+      let alone = File::options()
+        .write(true)
+        .create_new(true)
+        .share_mode(0)
+        .open(profile.path.join("cookies"))
+        .unwrap();
+      (profile.path.clone(), profile, alone)
+    };
+    let (its_path, late, let_go_late) = profile();
+    let runs = CancellationToken::new();
+    let lets_go = async {
+      sleep(LATER_THAN_AT_THE_END).await;
+      drop(let_go_late);
+    };
+    let (path_at_the_end, never, _never_let_go) = profile();
+    let ends = CancellationToken::new();
+    ends.cancel();
+    let removed = async { tokio::join!(late.remove(&runs), lets_go, never.remove(&ends)) };
+    timeout(Duration::from_secs(60), removed)
+      .await
+      .expect("nobody waits for ever");
+    assert!(!its_path.exists() && path_at_the_end.exists());
+  }
+
   fn with_nothing_to_start(place: &Path) -> Options {
     let program = place.join("browser.exe");
     fs::write(&program, "no program").unwrap();
