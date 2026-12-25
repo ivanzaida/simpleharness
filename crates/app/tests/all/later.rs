@@ -22,6 +22,7 @@ const TEXT: &str = "message-text";
 const LATER: &str = "message-later";
 const MENU: &str = "message-later-menu";
 const TIME: &str = "message-later-time";
+const TIMES: &str = "message-later-times";
 const SEND_AT: &str = "message-later-send";
 const BANNER: &str = "message-editing";
 const STOP: &str = "message-stop";
@@ -128,6 +129,28 @@ fn opens_the_menu(screen: &mut Screen<'_>) {
   screen.settle();
 }
 
+fn opens_another_time(screen: &mut Screen<'_>) {
+  opens_the_menu(screen);
+  screen.click("message-later-another");
+  screen.awaits_id(TIME);
+  screen.settle();
+}
+
+fn opens_the_times(screen: &mut Screen<'_>) {
+  screen.click(TIME);
+  screen.awaits_id(TIMES);
+  screen.settle();
+}
+
+fn picks_a_time(screen: &mut Screen<'_>, (hour, minute): (u8, u8)) {
+  opens_the_times(screen);
+  screen.click(&format!("{TIMES}-hour-{hour}"));
+  screen.settle();
+  screen.click(&format!("{TIMES}-minute-{minute}"));
+  screen.settle();
+  assert!(!screen.is_there(TIMES) && screen.is_there(MENU));
+}
+
 fn plans(stage: &Stage) -> Vec<(String, When)> {
   stage.asked(|ask| match ask {
     Ask::Plan { message, when, .. } => Some((message.text.clone(), when.clone())),
@@ -195,30 +218,31 @@ fn later_message_goes_at_a_day_and_a_time_that_are_chosen() {
   let mut screen = opened(&stage);
   shown(&screen).draft.pictures.set(both().into());
   writes(&mut screen, LOG);
-  opens_the_menu(&mut screen);
-  screen.click("message-later-another");
-  screen.awaits_id(TIME);
-  screen.settle();
+  opens_another_time(&mut screen);
   screen.click("message-later-repeat");
   screen.awaits_id("message-later-every-weekday");
   screen.settle();
   screen.click("message-later-every-weekday");
   screen.settle();
+  opens_the_times(&mut screen);
+  screen.hover(&format!("{TIMES}-minute-15"));
+  screen.settle();
+  screen.picture("send-later-a-time");
+  screen.key("Esc");
+  screen.settle();
   screen.click("message-later-day");
   screen.awaits_id("message-later-day-2");
   screen.settle();
-  screen.hover("message-later-day-2");
-  screen.settle();
-  screen.picture("send-later-a-time");
   screen.click("message-later-day-2");
   screen.settle();
+  picks_a_time(&mut screen, (18, 30));
   presses(&mut screen, SEND_AT);
   has_rows(
     &mut screen,
-    &[&format!("{LOG} 2 pictures every weekday at 9:00, next on Monday")],
+    &[&format!("{LOG} 2 pictures every weekday at 18:30, next on Monday")],
   );
   let when = When {
-    first: First::At("2026-03-14T09:00".to_owned()),
+    first: First::At("2026-03-14T18:30".to_owned()),
     every: Some(Every::Weekday),
   };
   assert_eq!(plans(&stage), [(LOG.to_owned(), when)]);
@@ -243,12 +267,10 @@ fn later_menu_fits_into_the_least_window() {
   screen.resize(LEAST.0, LEAST.1);
   screen.settle();
   writes(&mut screen, LOG);
-  opens_the_menu(&mut screen);
-  screen.click("message-later-another");
-  screen.awaits_id(TIME);
-  screen.settle();
+  opens_another_time(&mut screen);
   for (line, list, choice) in [
     ("message-later-day", "message-later-days", "message-later-day-2"),
+    (TIME, TIMES, "message-later-times-hour-10"),
     (
       "message-later-repeat",
       "message-later-repeats",
@@ -262,10 +284,15 @@ fn later_menu_fits_into_the_least_window() {
       "send-later-narrow{}",
       line.trim_start_matches("message-later")
     ));
-    let (list, page) = (screen.bounds(list), screen.bounds(MENU));
-    assert!(list.y >= 0.0 && list.height > 2.0 * 30.0, "{list:?} above {page:?}");
+    let (list, row) = (screen.bounds(list), screen.bounds(line));
+    assert!(list.y >= 0.0 && list.height > 4.0 * 30.0, "{list:?}");
+    assert_eq!(list.y + list.height, row.y - 4.0, "right above {line}");
     screen.click(choice);
     screen.settle();
+    if line == TIME {
+      screen.key("Esc");
+      screen.settle();
+    }
   }
   screen.click(SEND_AT);
   has_rows(
@@ -273,7 +300,7 @@ fn later_menu_fits_into_the_least_window() {
     &[
       &format!("{REVIEW} today at 18:30"),
       &format!("{LOG} every weekday at 9:00, next tomorrow"),
-      &format!("{LOG} every day at 9:00, next on Saturday"),
+      &format!("{LOG} every day at 10:00, next on Saturday"),
     ],
   );
   assert_eq!(screen.sticks_out_of("waiting"), Vec::<String>::new());
@@ -459,16 +486,13 @@ fn later_message_gets_another_time_by_the_clock() {
   let mut screen = opened(&stage);
   presses(&mut screen, &format!("{}-change", row(series)));
   screen.awaits("Changing the message that goes every weekday at 9:00. Sending it keeps that.");
-  opens_the_menu(&mut screen);
-  screen.click("message-later-another");
-  screen.awaits_id(TIME);
-  screen.settle();
+  opens_another_time(&mut screen);
   assert!(
     screen.text(MENU).contains("Every weekday"),
     "it begins with what it has"
   );
-  screen.write("7:30");
-  screen.key("Enter");
+  picks_a_time(&mut screen, (7, 30));
+  screen.click(SEND_AT);
   has_rows(&mut screen, &[&format!("{LOG} every weekday at 7:30, next tomorrow")]);
   let when = When {
     first: First::At("2026-03-13T07:30".to_owned()),
@@ -476,6 +500,89 @@ fn later_message_gets_another_time_by_the_clock() {
   };
   assert_eq!(changed(&stage), [(series, LOG.to_owned(), with(&claude()), Some(when))]);
   assert!(!screen.is_there(BANNER));
+}
+
+#[test]
+fn later_message_that_an_agent_repeats_keeps_what_is_in_no_list() {
+  let mut chat = scene::csv(Far::Fixed);
+  let taken = TakenOut {
+    message: message(FILES),
+    with: with(&claude()),
+    times: None,
+  };
+  let odd = Some(Every::Minutes(45));
+  let number = chat.is_planned(taken, claude(), times("2026-03-13 09:07", odd), Some("Claude Code"));
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  let opens_its_page = |screen: &mut Screen<'_>| {
+    presses(screen, &format!("{}-change", row(number)));
+    screen.awaits_id(BANNER);
+    screen.settle();
+    opens_another_time(screen);
+    let says = ["day", "time", "repeat"].map(|line| screen.text(&format!("message-later-{line}-detail")));
+    assert_eq!(says, ["Tomorrow", "9:07", "Every 45 minutes"]);
+  };
+  opens_its_page(&mut screen);
+  opens_the_times(&mut screen);
+  for _ in [TIMES, MENU] {
+    screen.key("Esc");
+    screen.settle();
+  }
+  assert!(!screen.is_there(MENU) && screen.is_there(BANNER));
+  screen.click(TEXT);
+  screen.key("End");
+  screen.write(" All of them.");
+  screen.wait(DOUBLE);
+  screen.key("Enter");
+  let whole = format!("{FILES} All of them.");
+  has_rows(
+    &mut screen,
+    &[&format!("{whole} every 45 minutes, next tomorrow at 9:07")],
+  );
+
+  opens_its_page(&mut screen);
+  screen.click("message-later-day");
+  screen.awaits_id("message-later-day-2");
+  screen.settle();
+  screen.click("message-later-day-2");
+  screen.settle();
+  screen.click(SEND_AT);
+  screen.until("it is changed", |screen| !screen.is_there(BANNER));
+  let on_saturday = When {
+    first: First::At("2026-03-14T09:07".to_owned()),
+    every: odd,
+  };
+  let expected = [None, Some(on_saturday)].map(|when| (number, whole.clone(), with(&claude()), when));
+  assert_eq!(changed(&stage), expected);
+}
+
+#[test]
+fn later_message_whose_time_comes_while_it_is_changed_gets_another_one() {
+  let mut chat = scene::csv(Far::Fixed);
+  let evening = in_the_evening(&mut chat);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  presses(&mut screen, &format!("{}-change", row(evening)));
+  screen.awaits_id(BANNER);
+  opens_another_time(&mut screen);
+  opens_the_times(&mut screen);
+  screen.wait(Duration::from_secs(4 * 3600 + 11 * 60));
+  screen.key("Esc");
+  screen.settle();
+  assert!(screen.text(MENU).contains("Today at 18:30 is over."));
+  screen.click(SEND_AT);
+  assert_eq!(changed(&stage), []);
+  picks_a_time(&mut screen, (18, 35));
+  screen.click(SEND_AT);
+  has_rows(&mut screen, &[&format!("{REVIEW} today at 18:35")]);
+  let when = When {
+    first: First::At("2026-03-12T18:35".to_owned()),
+    every: None,
+  };
+  assert_eq!(
+    changed(&stage),
+    [(evening, REVIEW.to_owned(), with(&codex()), Some(when))]
+  );
 }
 
 #[test]
