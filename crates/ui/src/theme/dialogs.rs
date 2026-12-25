@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use lurq::app::theme::{BorderSize, ThemeDefinition};
 use lurq::node::border::Border;
-use lurq::ui::{Dialog, DialogPart, Length, Recipe};
+use lurq::ui::{Dialog, DialogPart, Length, MessageBox, MessageBoxPart, Recipe};
 
 use super::{Radius, Shade, Space, Type, height};
 use crate::dialog;
@@ -10,6 +10,26 @@ use crate::dialog;
 pub fn look(look: &mut ThemeDefinition) {
   look.ui.set_recipe::<Dialog>(sheet());
   look.ui.set_renderer::<Dialog>(Arc::new(dialog::draw_dialog));
+  look.ui.patch::<MessageBox>(messages);
+  look
+    .ui
+    .set_renderer::<MessageBox>(Arc::new(|view| dialog::draw_message(&view)));
+}
+
+/// What a page of the browser asks.
+fn messages(rules: Recipe) -> Recipe {
+  use MessageBoxPart::{Description, Detail, DetailLabel, Panel, Text, Title};
+  rules
+    .base(Panel, |s| s.width(dialog::NARROW).padding_x(0.0).padding_y(0.0))
+    .base(Text, |s| s.gap(Space::Sm))
+    .base(Title, |s| s.typography(Type::Title.wrapped()))
+    .base(Description, |s| s.typography(Type::Label.wrapped()))
+    .base(DetailLabel, |s| s.typography(Type::Label).foreground(Shade::Soft))
+    .base(Detail, |s| {
+      s.typography(Type::Code.wrapped())
+        .background(Shade::Raised)
+        .foreground(Shade::Soft)
+    })
 }
 
 fn sheet() -> Recipe {

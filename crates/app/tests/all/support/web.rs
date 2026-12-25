@@ -1,0 +1,202 @@
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, Weak};
+
+use lurq::components::{Column, Text};
+use lurq::core::Signal;
+use lurq::node::Element;
+use simpleharness::web::rules::Whose;
+use simpleharness::web::{Missing, OnWindow, Page, Stands, Web};
+use simpleharness_ui::signals::set;
+use url::Url;
+
+use super::stage::lock;
+
+/// Pages that go wherever they are sent at once, unless a test says otherwise.
+#[derive(Default)]
+pub struct Played {
+  pages: Mutex<Vec<Weak<PlayedPage>>>,
+  cannot_start: AtomicBool,
+  ends: AtomicUsize,
+}
+
+pub struct PlayedPage {
+  pub whose: Whose,
+  on_window: OnWindow,
+  address: Signal<String>,
+  title: Signal<String>,
+  loads: Signal<bool>,
+  back: Signal<bool>,
+  forward: Signal<bool>,
+  stands: Signal<Stands>,
+  wants_to_close: Signal<bool>,
+  asked: Mutex<Vec<String>>,
+}
+
+impl Played {
+  /// Those that are still open, in the order in which they were opened.
+  pub fn pages(&self) -> Vec<Arc<PlayedPage>> {
+    let mut pages = lock(&self.pages);
+    pages.retain(|page| page.strong_count() > 0);
+    pages.iter().filter_map(Weak::upgrade).collect()
+  }
+
+  #[track_caller]
+  pub fn last(&self) -> Arc<PlayedPage> {
+    self.pages().pop().expect("a page is open")
+  }
+
+  pub fn cannot_start(&self, cannot: bool) {
+    self.cannot_start.store(cannot, Ordering::Relaxed);
+  }
+
+  pub fn ends(&self) -> usize {
+    self.ends.load(Ordering::Relaxed)
+  }
+
+  /// As a press on a link that opens a window. Says whether somebody took it.
+  pub fn opens_a_window(&self, from: &PlayedPage, address: &str) -> bool {
+    let page = self.page(address, &from.whose, &from.on_window);
+    (from.on_window)(page)
+  }
+
+  fn page(&self, address: &str, whose: &Whose, on_window: &OnWindow) -> Arc<PlayedPage> {
+    let page = Arc::new(PlayedPage {
+      whose: whose.clone(),
+      on_window: on_window.clone(),
+      address: Signal::new(address.to_owned()),
+      title: Signal::new(String::new()),
+      loads: Signal::new(false),
+      back: Signal::new(false),
+      forward: Signal::new(false),
+      stands: Signal::new(Stands::Shown),
+      wants_to_close: Signal::new(false),
+      asked: Mutex::default(),
+    });
+    lock(&self.pages).push(Arc::downgrade(&page));
+    page
+  }
+}
+
+impl PlayedPage {
+  pub fn is_called(&self, title: &str) {
+    set(&self.title, title.to_owned());
+  }
+
+  pub fn is_loading(&self, loads: bool) {
+    set(&self.loads, loads);
+  }
+
+  pub fn is_missing(&self, missing: Missing) {
+    set(&self.stands, Stands::Missing(missing));
+  }
+
+  pub fn has_come(&self) {
+    set(&self.stands, Stands::Shown);
+  }
+
+  pub fn can_go(&self, back: bool, forward: bool) {
+    set(&self.back, back);
+    set(&self.forward, forward);
+  }
+
+  pub fn goes_by_itself_to(&self, address: &str) {
+    set(&self.address, address.to_owned());
+  }
+
+  pub fn closes_by_itself(&self) {
+    set(&self.wants_to_close, true);
+  }
+
+  pub fn asked(&self) -> Vec<String> {
+    std::mem::take(&mut lock(&self.asked))
+  }
+
+  fn is_asked(&self, what: impl Into<String>) {
+    lock(&self.asked).push(what.into());
+  }
+}
+
+impl Web for Played {
+  fn open(&self, address: &Url, whose: &Whose, on_window: &OnWindow) -> Option<Arc<dyn Page>> {
+    if self.cannot_start.load(Ordering::Relaxed) {
+      return None;
+    }
+    Some(self.page(address.as_str(), whose, on_window))
+  }
+
+  fn ends(&self) {
+    self.ends.fetch_add(1, Ordering::Relaxed);
+  }
+}
+
+impl Page for PlayedPage {
+  fn address(&self) -> &Signal<String> {
+    &self.address
+  }
+
+  fn title(&self) -> &Signal<String> {
+    &self.title
+  }
+
+  fn loads(&self) -> &Signal<bool> {
+    &self.loads
+  }
+
+  fn can_go_back(&self) -> &Signal<bool> {
+    &self.back
+  }
+
+  fn can_go_forward(&self) -> &Signal<bool> {
+    &self.forward
+  }
+
+  fn stands(&self) -> &Signal<Stands> {
+    &self.stands
+  }
+
+  fn wants_to_close(&self) -> &Signal<bool> {
+    &self.wants_to_close
+  }
+
+  fn go(&self, address: &Url) {
+    self.is_asked(format!("go {address}"));
+    set(&self.address, address.to_string());
+  }
+
+  fn back(&self) {
+    self.is_asked("back");
+  }
+
+  fn forward(&self) {
+    self.is_asked("forward");
+  }
+
+  fn load_again(&self) {
+    self.is_asked("load again");
+  }
+
+  fn tries_again(&self) {
+    self.is_asked("try again");
+  }
+
+  fn stop(&self) {
+    self.is_asked("stop");
+  }
+
+  fn sign_out(&self) {
+    self.is_asked("sign out");
+  }
+
+  fn view(&self) -> Element {
+    let says = format!("The page {}", self.address.get_untracked());
+    Column::new()
+      .id("played-page")
+      .size(
+        lurq::node::dimension::Dimension::Pct(100.0),
+        lurq::node::dimension::Dimension::Pct(100.0),
+      )
+      .tab_index(0)
+      .child(Text::new(&says))
+      .into()
+  }
+}

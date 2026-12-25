@@ -117,9 +117,12 @@ pub fn link() -> MarkdownInlineStyle {
   }
 }
 
+/// The letters of its font stand on the line, and a sign beside words in the middle of them.
 pub fn sign() -> MarkdownInlineStyle {
+  const LOWER: f32 = -0.13;
   MarkdownInlineStyle {
     text: MarkdownTextStyle {
+      baseline_shift: Some(LOWER),
       color: Some(Shade::Soft.into()),
       font_family: Some(SYMBOLS.into()),
       ..MarkdownTextStyle::default()
