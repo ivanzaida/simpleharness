@@ -16,7 +16,7 @@ use simpleharness_ui::theme::Space;
 use simpleharness_ui::title_bar::{Button, Press};
 
 use crate::desk::Desk;
-use crate::frame::room::focus::{Focus, OpenedBy, lock};
+use crate::frame::room::focus::{Focus, Leaving, OpenedBy, lock};
 use crate::place::{Led, Place, Room};
 
 pub const DETAILS: f32 = 300.0;
@@ -329,13 +329,21 @@ impl Layout {
   }
 
   fn has_details_without_panes(&self) -> bool {
-    let (side, width) = (&self.0.desk.side, *lock(&self.0.width));
-    let fit = fit(width, self.view(), side.sidebar().get_untracked(), Panes::Closed);
-    fit.details && side.details().get_untracked()
+    self.fit_without_panes(self.view()).details && self.0.desk.side.details().get_untracked()
+  }
+
+  fn fit_without_panes(&self, view: View) -> Fit {
+    let has_sidebar = self.0.desk.side.sidebar().get_untracked();
+    fit(*lock(&self.0.width), view, has_sidebar, Panes::Closed)
   }
 
   fn leaves(&self, part: Part) {
-    self.0.focus.leaves(part, self.panes_lie_over());
+    let has_sidebar = self.0.desk.side.sidebar().get_untracked();
+    let leaving = Leaving {
+      panes_lie_over: self.panes_lie_over(),
+      has_entry: has_sidebar && self.fit_without_panes(View::Settings).sidebar,
+    };
+    self.0.focus.leaves(part, leaving);
   }
 
   fn panes_hear_esc(&self) -> bool {
