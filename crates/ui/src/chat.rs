@@ -3,11 +3,12 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::theme::{IconSize, ShadowStyle};
-use lurq::components::{self, Column, Row, Text};
+use lurq::components::{self, Column, Row, Text, TextOverflow};
 use lurq::core::{ElementRef, RectObserver, Ref, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
-use lurq::layout::text_style::TextAlign;
+use lurq::layout::quad::RichTextSpan;
+use lurq::layout::text_style::{TextAlign, TextStyle};
 use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
@@ -18,11 +19,13 @@ use simpleharness_link::visible::written_out;
 use crate::controls::{focus, icon_button, tip};
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
+use crate::notice::object_among;
 use crate::rows::{changed, cut};
 use crate::sent::folds;
 use crate::signals::set;
 use crate::theme::{Radius, Shade, Space, Type, icon};
-use crate::words;
+use crate::words::named::{Name, names_in};
+use crate::words::{self, path_that_fits};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const WIDEST: f32 = 480.0;
@@ -104,14 +107,21 @@ fn shorter(ctx: &Ctx, words: &Words, project: &str, room: f32) -> Option<String>
   Some(format!("{}…", project[..end].trim_end()))
 }
 
-/// It is only as wide as it needs, and whatever holds it puts it at the right. `on_fold` has to be made once: with another one
-/// the message renders again.
-pub fn your_message(id: &str, text: &str, is_open: bool, on_fold: Arc<dyn Fn() + Send + Sync>) -> Element {
+/// It is only as wide as it needs, and whatever holds it puts it at the right. `on_fold` and `on_file` have to be made once: with
+/// others the message renders again.
+pub fn your_message(
+  id: &str,
+  text: &str,
+  is_open: bool,
+  on_fold: Arc<dyn Fn() + Send + Sync>,
+  on_file: Arc<dyn Fn(&str) + Send + Sync>,
+) -> Element {
   let message = Message {
     id: id.into(),
     text: text.into(),
     is_open,
     on_fold,
+    on_file,
   };
   Element::component_keyed::<YourMessage>(message.id.clone(), message)
 }
@@ -122,12 +132,14 @@ struct Message {
   text: Arc<str>,
   is_open: bool,
   on_fold: Arc<dyn Fn() + Send + Sync>,
+  on_file: Arc<dyn Fn(&str) + Send + Sync>,
 }
 
 impl PartialEq for Message {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, &self.text, self.is_open) == (&other.id, &other.text, other.is_open)
       && Arc::ptr_eq(&self.on_fold, &other.on_fold)
+      && Arc::ptr_eq(&self.on_file, &other.on_file)
   }
 }
 
@@ -147,9 +159,9 @@ impl Component for YourMessage {
     // How many lines a text has is known only once it is laid out.
     let measuring = text.add_rect_observer_before_paint({
       let (text, is_long, is_open) = (text.clone(), is_long.clone(), is_open.clone());
-      move |_| {
+      move |shown| {
         if !is_open.get() {
-          set(&is_long, text.text_cut());
+          set(&is_long, text.text_cut() || shown.height > lines_high(MOST_LINES) + 1.0);
         }
       }
     });
@@ -162,15 +174,19 @@ impl Component for YourMessage {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let message = ctx.props::<Message>().clone();
     let Message {
       id,
       text,
       is_open,
       on_fold,
-    } = ctx.props::<Message>().clone();
+      ..
+    } = &message;
+    let (is_open, on_fold) = (*is_open, on_fold.clone());
     let is_long = self.is_long.get();
     self.is_open.set(is_open);
-    let needs = ctx.app_ref().measure_text(&text, &Type::Body.style()).width;
+    let (names, written) = (names_in(text), written_out(text));
+    let needs = ctx.app_ref().measure_text(&written, &Type::Body.style()).width;
     let bubble = Column::new().id(id.clone());
     // lurq makes what wraps only as wide as the longest of its lines.
     let bubble = match needs > WIDEST - 2.0 * Space::Md.px() {
@@ -183,11 +199,17 @@ impl Component for YourMessage {
       false => MOST_LINES,
     };
     // It holds the whole text also where it is cut, and a selection that goes on below it has all of it.
-    let shown = Text::new(&text)
-      .variant(Type::Body.wrapped())
-      .selectable(true)
-      .max_lines(lines)
-      .ref_element(self.text.clone());
+    let is_whole = is_open || !is_long;
+    let shown = match names.is_empty() {
+      true => Text::new(&written).variant(Type::Body.wrapped()).max_lines(lines),
+      false => with_names(ctx, &message, &names, is_whole).flex_shrink(0.0),
+    };
+    let shown = Column::new().child(shown.selectable(true).ref_element(self.text.clone()));
+    // lurq counts no lines of a text that holds elements.
+    let shown = match names.is_empty() || is_whole {
+      true => shown,
+      false => shown.max_height(lines_high(lines)),
+    };
     let folding = is_long.then(|| {
       let label = if is_open {
         "common.show_less"
@@ -211,6 +233,80 @@ impl Component for YourMessage {
       .child(Column::new().padding_horizontal(Space::Md).child(shown))
       .with_children(folding)
   }
+}
+
+fn lines_high(lines: u32) -> f32 {
+  lines as f32 * Type::Body.wrapped_line()
+}
+
+/// Of a message that is cut Tab reaches no name, for it could be one that nobody sees.
+fn with_names(ctx: &mut Ctx, message: &Message, names: &[Name], is_whole: bool) -> Text {
+  let text = &*message.text;
+  let letters = |shade: Shade| TextStyle {
+    color: ctx.theme().palette_color(shade),
+    ..ctx.theme().typography_style(Type::Body.wrapped())
+  };
+  let (plain, blue) = (letters(Shade::Text), letters(Shade::Link));
+  let mut spans = Vec::new();
+  let mut from = 0;
+  for name in names {
+    spans.push(RichTextSpan::new(
+      written_out(&text[from..name.with_sign.start]),
+      plain.clone(),
+    ));
+    spans.push(match is_folder(name) {
+      true => RichTextSpan::new(written_out(&text[name.with_sign.clone()]), blue.clone()),
+      false => RichTextSpan::object(object_among(&plain)),
+    });
+    from = name.with_sign.end;
+  }
+  spans.push(RichTextSpan::new(written_out(&text[from..]), plain));
+  let files = names.iter().filter(|name| !is_folder(name)).enumerate();
+  let files: Vec<Element> = files
+    .map(|(at, name)| named_file(ctx, message, at, name, is_whole))
+    .collect();
+  Text::rich(spans).objects(files)
+}
+
+/// No pane shows what is in a folder.
+fn is_folder(name: &Name) -> bool {
+  name.path.ends_with(['/', '\\'])
+}
+
+fn named_file(ctx: &mut Ctx, message: &Message, at: usize, name: &Name, is_whole: bool) -> Element {
+  let id = format!("{}-file-{at}", message.id);
+  let whole = written_out(&message.text[name.with_sign.clone()]);
+  let app = ctx.app_ref();
+  let wide = |text: &str| app.measure_text(text, &Type::Body.style()).width;
+  let short = path_that_fits(&whole, |short| wide(short) <= WIDEST - 2.0 * Space::Md.px());
+  let (on_file, path) = (
+    message.on_file.clone(),
+    name.path.strip_prefix("./").unwrap_or(&name.path).to_owned(),
+  );
+  let says = Text::new(&short)
+    .variant(Type::Body.wrapped())
+    .color(Shade::Link)
+    .nowrap()
+    .text_overflow(TextOverflow::Elipsis)
+    .min_width(0.0)
+    .flex_shrink(1.0);
+  let link = components::Button::empty()
+    .flex_shrink(1.0)
+    .min_width(0.0)
+    .rounded(Radius::Sm)
+    .focus_visible(|style| style.outline(focus().offset(0.0)))
+    .cursor(CursorIcon::Pointer)
+    .tab_index(if is_whole { 0 } else { -1 })
+    .describe("a11y_role", "link")
+    .describe("a11y_name", &*whole)
+    .on_click(Keys::of(ctx).presses().once(&id, move || on_file(&path)))
+    .child(says);
+  let link = Element::from(link).id(id);
+  let link = match short == whole {
+    true => link,
+    false => tip(&whole).mount(ctx, link),
+  };
+  Row::new().max_width(ALL).copy_text(&whole).child(link).into()
 }
 
 pub fn byline(agent: &str, model: &str) -> Element {

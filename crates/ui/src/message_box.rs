@@ -1,4 +1,5 @@
 mod drops;
+mod naming;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -9,7 +10,7 @@ use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, FocusHandle, Timeout};
 use lurq::app::events::{ClipboardImage, KeyboardEvent, PasteEvent, TextInputEvent};
 use lurq::app::theme::IconSize;
-use lurq::components::{Column, Row, ScrollVertical, Text, TextInput, TextOverflow};
+use lurq::components::{CaretInfo, Column, Row, ScrollVertical, Text, TextInput, TextOverflow};
 use lurq::core::{ElementRef, Memo, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{ScrollState, ShrinkLimit};
@@ -20,7 +21,9 @@ use lurq::ui::{Button, ButtonPart, ButtonShape, ButtonSize, ButtonVariant};
 use simpleharness_link::visible::written_out;
 
 pub use self::drops::Drops;
+use self::naming::{Naming, names_in_blue};
 use crate::controls::{edge, icon_button, plain, spinner, symbol, tip};
+use crate::file_menu::Names;
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::picture::Attached;
@@ -69,6 +72,7 @@ pub enum Press {
   /// Folders and what is no picture as well.
   Files(Vec<PathBuf>),
   StopsEditing,
+  LooksFor(Option<Arc<str>>),
 }
 
 #[derive(Clone)]
@@ -83,6 +87,10 @@ pub struct MessageBox {
   pub state: State,
   /// Each other number asks for the focus, also one from before the box was there. With 0 nobody has asked.
   pub focus: Signal<u64>,
+  /// Without a project there is no file to name.
+  pub names_files: bool,
+  /// Made once, as `on_press`.
+  pub names: Signal<Option<Names>>,
   /// What it reads renders it alone. Made once, in `create`, as `on_press`: a new one in each `render` would render the box each
   /// time.
   pub agent: Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync>,
@@ -93,7 +101,7 @@ impl PartialEq for MessageBox {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, &self.hint, self.sees_no_pictures, self.state)
       == (&other.id, &other.hint, other.sees_no_pictures, other.state)
-      && self.is_editing == other.is_editing
+      && (self.is_editing, self.names_files) == (other.is_editing, other.names_files)
       && self.pictures == other.pictures
       && (self.text.id(), self.focus.id()) == (other.text.id(), other.focus.id())
       && Arc::ptr_eq(&self.agent, &other.agent)
@@ -121,6 +129,10 @@ impl MessageBox {
     self.state == State::OnItsWay
   }
 
+  fn can_name_files(&self) -> bool {
+    self.names_files && !self.is_locked()
+  }
+
   fn above_content(&self) -> f32 {
     match self.is_editing {
       true => Space::Md.px() - AROUND_LINE,
@@ -140,6 +152,7 @@ fn says_something(text: &str) -> bool {
 struct Whole {
   keys: Keys,
   focus: FocusHandle,
+  naming: Naming,
   field: ElementRef,
   note: ElementRef,
   scrolled: ScrollState,
@@ -154,12 +167,14 @@ impl Component for Whole {
 
   fn create(ctx: &mut Ctx) -> Self {
     let around = ctx.use_context::<Drops>();
+    let naming = Naming::new(ctx);
     Self {
       has_drops_around: around.is_some(),
       drops: around.unwrap_or_default(),
       keys: Keys::of(ctx),
       focus: ctx.focus_handle(),
-      field: ElementRef::new(),
+      field: naming.field.element_ref().clone(),
+      naming,
       note: ElementRef::new(),
       scrolled: ScrollState::new(),
       has_focus_above: Arc::default(),
@@ -197,12 +212,19 @@ impl Component for Whole {
       .focuses(&self.field)
       .describe("a11y_role", "group")
       .describe("a11y_name", name.clone())
+      .ref_element(self.naming.anchor().clone())
+      // Before all others, or Enter would send and Esc end the editing while the menu is open.
+      .on_key_down({
+        let naming = self.naming.clone();
+        move |event: KeyboardEvent| naming.hears_key(&event)
+      })
       .on_key_down(self.stops_editing(&message))
       .with_children(self.editing(ctx, &message))
       .with_children(self.pictures(&message))
       .child(self.words(ctx, &message, &name))
       .child(self.controls(ctx, &message))
-      .child(Element::component_keyed::<Asked>(message.focus.id().to_string(), asks));
+      .child(Element::component_keyed::<Asked>(message.focus.id().to_string(), asks))
+      .with_children(message.can_name_files().then(|| self.naming.menu(&message.text)));
     match self.has_drops_around {
       true => whole,
       false => self.drops.on(whole),
@@ -317,13 +339,15 @@ impl Whole {
       color: look.palette_color(shade),
       ..look.typography_style(Type::Body.wrapped())
     };
+    let (edited, moved, left) = (self.naming.clone(), self.naming.clone(), self.naming.clone());
+    let can_name_files = message.can_name_files();
     let field = TextInput::new(message.text.clone())
       .multiline()
       .rows(1, MOST_LINES)
       .text_style(ink(if is_locked { Shade::Soft } else { Shade::Text }))
       .placeholder_style(ink(Shade::Soft))
       .placeholder(&written_out(&message.hint))
-      .ref_element(self.field.clone())
+      .controller(self.naming.field.clone())
       .width(ALL)
       .padding_right(Space::Sm)
       .tab_index(0)
@@ -334,8 +358,16 @@ impl Whole {
       .on_input(move |event: TextInputEvent| {
         if is_locked || is_other_enter(&event.keyboard) {
           event.prevent_default();
+        } else if can_name_files {
+          edited.hears_edit(&event);
         }
-      });
+      })
+      .on_caret(move |caret: &CaretInfo| moved.hears_caret(caret))
+      .on_blur(move || left.ends());
+    let field = match is_locked {
+      true => field,
+      false => field.tokens_with(names_in_blue),
+    };
     Column::new()
       .width(ALL)
       .flex_shrink(1.0)
