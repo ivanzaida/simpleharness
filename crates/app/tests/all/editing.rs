@@ -289,6 +289,28 @@ fn editing_ends_with_the_new_message_in_the_place_of_the_old_one() {
 }
 
 #[test]
+fn editing_sends_the_draft_below_only_with_a_press_that_is_meant_for_it() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage);
+  screen.write(DRAFT);
+  edits(&mut screen, SECOND);
+  screen.write(" All.");
+  screen.key("Enter");
+  screen.until("what stood there before is back", |screen| screen.value(TEXT) == DRAFT);
+  screen.settle();
+  screen.key("Enter");
+  stage.rests();
+  screen.settle();
+  assert_eq!(screen.value(TEXT), DRAFT);
+  assert_eq!(instead(&stage).len(), 1);
+  let says = || stage.asked(|ask| matches!(ask, Ask::Say { .. }).then_some(())).len();
+  assert_eq!(says(), 0);
+  screen.wait(DOUBLE);
+  screen.key("Enter");
+  screen.until("it is sent", |_| says() == 1);
+}
+
+#[test]
 fn editing_that_is_refused_leaves_the_words_in_the_box_and_says_why() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage);

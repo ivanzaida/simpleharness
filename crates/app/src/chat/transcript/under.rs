@@ -94,6 +94,11 @@ impl Component for UnderRow {
         let row = copies.into_iter().chain([self.acts.fork(&words, forks)]);
         (under_message::Under::Reply, row.collect(), false)
       }
+      Says::You { is_meanwhile: true, .. } => {
+        let copies = copies(words.t_args("transcript.copy_message", [("begins", &begins)]));
+        let row = copies.into_iter().collect();
+        (under_message::Under::YourMessage, row, false)
+      }
       _ => {
         let label = || [("begins", &begins)];
         let forks = has_words.then(|| words.t_args("transcript.new_chat_before_message", label()));
