@@ -1,6 +1,6 @@
 use simpleharness_core::agent::start_with_mail;
 
-use super::going_on::{picture, until};
+use super::going_on::{self, picture, split, until};
 use super::played::Played;
 use super::*;
 use crate::server::read;
@@ -90,6 +90,44 @@ async fn codex_goes_on_with_a_message_where_its_next_call_comes() {
     expected.into_iter().flatten().collect::<Vec<_>>()
   );
   assert_eq!(tools.calls(), ["item_0", "item_0.1"]);
+}
+
+#[tokio::test]
+async fn codex_is_told_in_every_turn_that_a_call_which_was_cut_off_has_not_failed() {
+  let mut told = Vec::new();
+  for session in [None, Some(CONVERSATION.to_owned())] {
+    let mut codex = Played::new().await;
+    let (letters, stop) = (Letterbox::default(), CancellationToken::new());
+    let turn = Turn {
+      instructions: "Our rules: be kind.".into(),
+      tools: Hold::new(),
+      session,
+      ..turn(codex.folder())
+    };
+    let mut events = start_with_mail(Arc::new(codex.agent()), turn, letters.mail(), stop.clone());
+    codex.begins().await;
+    told.push(codex.instructions());
+    codex.takes("Fix the numbers.");
+    letters.put(7, "Also the tests.", Vec::new());
+    is_cut_off(&mut codex, "item_0").await;
+    codex.begins().await;
+    told.push(codex.instructions());
+    stop.cancel();
+    assert!(matches!(to_the_end(&mut events).await.1, End::Stopped));
+  }
+  assert!(told.iter().all(|other| *other == told[0]), "{told:?}");
+  let told = told.remove(0);
+  let ours = told.find("Our rules: be kind.").unwrap();
+  let cut_off = told.find("answer of a call or a script is `aborted`").expect(&told);
+  assert!(ours < cut_off, "{told}");
+  for said in [
+    "not a failure and not a refusal",
+    "call it again before you answer",
+    "look first whether that is done already",
+    "A call that the user refused says so in its answer.",
+  ] {
+    assert!(told[cut_off..].contains(said), "{told}");
+  }
 }
 
 /// Codex leaves these requests out of its own numbers, and also the last one of a turn that was stopped.
@@ -399,6 +437,7 @@ fn begin_live(live: &Live, hold: &Arc<Hold>, letters: &Letterbox) -> mpsc::Recei
     key: Secret::new("made-up"),
   });
   let mut turn = turn(&live.project());
+  turn.instructions = "Our rules: be kind.".into();
   turn.tools = hold.clone();
   start_with_mail(Arc::new(agent), turn, letters.mail(), CancellationToken::new())
 }
@@ -437,6 +476,10 @@ async fn goes_on_with_a_message(script: [Say; 4]) {
   for (request, count) in asked.iter().zip([0, 0, 1, 1]) {
     let said = request.body["input"].to_string();
     assert_eq!(said.matches("Also the tests.").count(), count, "{said}");
+    // All that the model hears of the call that did not run. What this means stands in its instructions.
+    assert_eq!(said.matches(r#""output":"aborted""#).count(), count, "{said}");
+    let (ahead, _) = split(request);
+    assert_eq!(going_on::count(&ahead, "is `aborted`"), 1, "{ahead:?}");
   }
 }
 
