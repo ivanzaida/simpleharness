@@ -122,8 +122,8 @@ impl ChatApi {
     self.sum_up(talk, holds.room(refused), &holds).await
   }
 
-  pub(super) fn shows_pictures(talk: &Talk) -> bool {
-    weight(&talk.session.messages, talk.sees).pictures > 0
+  pub(super) fn pictures_shown(talk: &Talk) -> u64 {
+    weight(&talk.session.messages, talk.sees).pictures
   }
 
   pub(super) fn is_hardly_more_than_instructions_and_tools(talk: &Talk) -> bool {

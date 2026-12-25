@@ -17,6 +17,7 @@ use super::devtools::CallError;
 use super::gate::{self, Gate, Way, Zone};
 use super::page::{self, Site, begin};
 use super::script::NewProblem;
+use super::silence::{self, Patience, Silence};
 use super::{Browser, BrowserError, Lease};
 pub use hand::{Button, Choice, Click, Picture, Source};
 pub use keys::{Held, Pressed};
@@ -31,7 +32,6 @@ mod view;
 const INSIDE: &str = include_str!("tab/inside.js");
 /// The page's own scripts do not see it.
 const WORLD: &str = "simpleharness";
-const ANSWERING: Duration = Duration::from_secs(8);
 const SETTLING: Duration = Duration::from_secs(10);
 const SIZE: (u32, u32) = (1280, 900);
 const AGAIN: Duration = Duration::from_millis(100);
@@ -498,7 +498,8 @@ impl Tab {
     let mut seen = self.view()?.seen.subscribe();
     let mut work = pin!(work);
     let began = Instant::now();
-    let mut silent_since = began;
+    let silent = |view: &View| silence::is_too_long(view.devtools.clone(), view.session.clone(), Patience::default());
+    let mut too_long = pin!(silent(self.view()?));
     loop {
       // It has the view's own words for a page that broke.
       let view = self.view()?;
@@ -509,25 +510,18 @@ impl Tab {
         }
         seen.awaits.is_some()
       };
-      let until = if is_left {
-        began + SETTLING
-      } else {
-        silent_since + ANSWERING
-      };
+      if is_left {
+        too_long.set(silent(view));
+      }
       tokio::select! {
         biased;
         answer = &mut work => return Ok(Some(answer)),
         changed = seen.changed() => changed.map_err(|_| BrowserError::Gone)?,
-        () = sleep_until(until) => {
-          if is_left {
-            return Ok(None);
-          }
+        () = sleep_until(began + SETTLING), if is_left => return Ok(None),
+        silence = &mut too_long, if !is_left => {
           view.interrupt();
-          return Err(busy());
+          return Err(does_not_answer(silence));
         }
-      }
-      if is_left {
-        silent_since = Instant::now();
       }
     }
   }
@@ -730,11 +724,19 @@ fn not_understood() -> Fault {
   Fault::new("What the page shows was not understood.")
 }
 
-fn busy() -> Fault {
-  Fault::new(
-    "A script of the page works without end, so the page answers nothing. It was stopped, which may not have helped: open \
-     the page again with `page.goto`, and look for a loop in its script.",
-  )
+fn does_not_answer(silence: Silence) -> Fault {
+  match silence {
+    Silence::Works => Fault::new(
+      "A script of the page works without end, so the page answers nothing. It was stopped, which may not have helped: \
+       open the page again with `page.goto`, and look for a loop in its script.",
+    ),
+    Silence::Waits(long) => Fault::new(format!(
+      "The page has not answered for {} seconds, so what it was doing was stopped. Either a script of it waits for \
+       something and lets nothing else in, or this computer has too much to do at the moment. Look whether the page is \
+       as you expect it, and if it still does not answer, open it again with `page.goto`.",
+      long.as_secs()
+    )),
+  }
 }
 
 fn could_not_be_opened(why: String) -> Fault {

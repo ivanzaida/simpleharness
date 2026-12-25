@@ -48,6 +48,9 @@ The names of its tools begin with `My_Server__`.
 - The words stay as the server wrote them, but for characters that nobody can see and the [keys](#keys). As each line begins with `>`,
   none can pass for one of ours.
 - Of one server the first 4 KB are told, of all together 16 KB, and where something was cut, the agent reads how much.
+- A server that was started again is asked anew, one that is busy with a long call within a minute after it. Only a web server that
+  speaks a protocol from before 2026-07-28 and gives no session cannot be known again if it was replaced while a call ran: what it
+  said before stays until you press "Reconnect".
 - As long as no server changes, all of this stays the same from turn to turn, so that the model's provider can keep it.
 
 ## What comes back

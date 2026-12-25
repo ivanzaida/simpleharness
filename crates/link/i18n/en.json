@@ -169,6 +169,7 @@
     "model_at_limit": "{{agent}} ({{model}}) is at its limit",
     "out_of_money": "This account of {{agent}} has no money left. Add some, or go on with another one",
     "session_lost": "{{agent}} no longer has this conversation",
+    "models_unsaid": "{{agent}} did not say which models it has",
     "has_no_sign_in": "This account has a key and no sign-in.",
     "no_tools": "The tools could not be offered to {{agent}}: {{why}}.",
     "cannot_search": "This account can’t search the web",
@@ -298,6 +299,10 @@
     "refused": "{{name}} refused the request ({{status}}).",
     "refused_because": "{{name}} refused the request ({{status}}): {{why}}.",
     "too_long": "The conversation has become too long for this model of {{name}}. Say less at once, begin a new chat, or go on with a model that holds more.",
+    "picture_too_large": {
+      "one": "The picture in your message is too large for {{name}}. Send a smaller one, or the message without it.",
+      "other": "The {{count}} pictures in your message are too large for {{name}}. Send smaller ones, or fewer, or the message without them."
+    },
     "no_room": "What {{name}} is told of the tools and the project with every message is already too much for this model. Go on with a model that holds more.",
     "too_many_requests": {
       "one": "{{name}} was stopped after {{count}} request for one message, so as not to spend money without an end. It goes on if you write that it should.",
