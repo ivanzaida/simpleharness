@@ -18,7 +18,7 @@ use simpleharness_link::turn::{Failure, FailureKind};
 use tokio::sync::{Notify, oneshot};
 
 use super::near::{Near, near, near_in, until};
-use super::screen::{Screen, is_a_sentence};
+use super::screen::{Screen, is_a_sentence, soon};
 use super::{means, project};
 
 const CLAUDE: &str = "claude-code";
@@ -460,13 +460,17 @@ fn runner_hears_from_a_turn_how_much_of_one_limit_is_used() {
     screen.until(|screen| percent(screen, CLAUDE) == Some(58)).await;
     assert_eq!(said_at(&screen), before);
 
+    let (begins, begun) = oneshot::channel();
     let go_on = Arc::new(Notify::new());
     let waits = go_on.clone();
     makers.turn(async move |_, steps| {
+      begins.send(()).unwrap();
       waits.notified().await;
       steps.renew(week(99));
     });
     let old = begins_a_turn(near, &mut screen, CLAUDE).await;
+    // An agent that begins only after the sign-in works with the new account.
+    soon(begun).await.unwrap();
     let (signed_in, ()) = tokio::join!(screen.ask(Ask::SignIn(CLAUDE.into())), makers.signs_in(true));
     signed_in.unwrap();
     learns(&mut screen, &makers, CLAUDE, 5).await;
