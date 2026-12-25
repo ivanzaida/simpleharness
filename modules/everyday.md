@@ -46,7 +46,7 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 88 | 3 | Windows tells you | notices | planned |
 | 89 | 3 | `@` names a file | at-files | merged |
 | 91 | 3 | The new Codex and Claude Code, and models with their versions | model-names | planned |
-| 92 | 3 | lurq 0.87.0 | lurq-0-87 | planned |
+| 92 | 3 | lurq 0.87.0 | lurq-0-87 | merged |
 | 93 | 4 | An agent is woken when a task ends | waking | planned |
 | 94 | 4 | Messages sent later | later | planned |
 

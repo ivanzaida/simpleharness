@@ -594,7 +594,7 @@ Each step is one module or more.
    window will talk to. Done when the headless program, connected to a runner like a window, has it work on a task in which one
    agent delegates to another, is ended in the middle, and finds the finished task when it connects again.
    One module, `modules/finish-core.md`: all of it side by side, then put together. It also says what we know of and left as it is.
-3. **Build the window** on lurq 0.85. Done when a full task, including an approval and a switch, works in it. Its screens are drawn.
+3. **Build the window** on lurq 0.87. Done when a full task, including an approval and a switch, works in it. Its screens are drawn.
    What the window has to know of the runner stands in `modules/finish-core.md` under "For step 3". The runner itself gets three
    things more: it says when a folder is a whole drive or your user folder, and whether you are signed in to a server, and it stops
    what runs in the chats of a project that you remove.
