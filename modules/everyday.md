@@ -52,6 +52,15 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 95 | 4 | The last small things of the runner | last-of-the-runner | merged |
 | 96 | 4 | What the trial with the real agents has found | tried-for-real | merged |
 | 97 | 5 | Waking and later messages, the window | waking-and-later-shown | planned |
+| 98 | 5 | The marks of an agent | marks | merged |
+| 99 | 6 | A browser in the side pane, for you | browser-pane | planned |
+| 100 | 6 | Pages of a window for the tool `browser` | pages-of-a-window | planned |
+| 101 | 7 | An agent in a page of the pane | agent-in-the-pane | planned |
+| 102 | 6 | The app draws on the screen | on-the-screen | planned |
+| 103 | 7 | The hands say what they do | hands-tell | planned |
+| 104 | 8 | Computer use in the chats: the runner | computer-runner | planned |
+| 105 | 9 | Computer use in the chats: the window | computer-window | planned |
+| 106 | 9 | Computer use waits less | computer-faster | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
@@ -460,5 +469,168 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
   - From 94: the question of an agent has no word twice ("Go on on 28 December 2027 at 09:00 with ...").
   - One whole test with the agents that practise for each: a task that ends after the turn, and a message planned, changed, missed and sent.
 - **Not here.** The tool `goal`. Planning for other chats.
+
+### 98. The marks of an agent
+
+- **Goal.** The agent's cursor, the frame around what it uses and the sign that it is at work are components of `ui`, for the browser in the side pane (101) and for computer use on the screen, which our app draws as well.
+- **Files.** New: `crates/ui/src/marks.rs` with `marks/{cursor,frame,sign}.rs`, `crates/ui/i18n/en/marks.json`, `crates/handbook/src/pages/marks.rs`, `crates/ui/tests/all/marks.rs`. Of what is there only the lines that name them.
+- **Given.** The pictures `item-computer-use`, `agent-...`, `two-monitors-under-control`, `browser-agent-at-work` and `browser-narrow` in `target/frames`; `words::agent_symbol`; `PLAN.md`, "Added to the first version".
+- **Has to offer both.**
+  - *Cursor*: the agent, what it does (moves, presses, types, scrolls, holds, waits) and a point. Its tip is exactly there. How long its glide takes and how far it reaches around the tip are public, so that a caller presses after it
+    has arrived and can size a window around it. It does not move itself. Each click plays the rings once, also two at the same place.
+  - *Frame*: fills what it is given, with the corners as an argument (a pane, a window, none where it is maximised or a monitor), its two strengths of line, and faint while the agent waits.
+  - *Sign*: every state of the drawing, whole and small, and says that Stop, "Open chat" or the words were pressed. When it is small is for whoever shows it to say. Only computer use needs it. The name
+    of a program or a count of monitors is given to it. A long name is cut, the agent's name and Stop never.
+  - The colour of each agent and the line of contrast beside it as values. All on a transparent ground, without the app's `Desk`, never taking the focus, and never a press but for the sign's buttons and words.
+  - `Button` has a key after its label, as in "Stop Esc".
+- **Done when.**
+  - Each state of the drawing is in the handbook, dark and light, on a dark and on a light ground, at 100 and 150 percent.
+  - With the animations of Windows off the cursor is there at once. A press on cursor or frame reaches what is under it: a test.
+  - Cursor and frame are the first commit, so that 101 need not wait for the sign.
+- **Not here.** Windows over other programs, hiding them from pictures, where the sign stands.
+
+### 99. A browser in the side pane, for you
+
+- **Goal.** You open a server of this PC or any page beside the chat and use it. This alone is useful and goes into `master` by itself.
+- **Files.** `ui`: new `browser.rs` with its folder, `browser.json`, a page of the handbook, `details/environment.rs`. `app`: new `web.rs` with `web/{system,pages,rules}.rs`, `side/browser.rs`, `browser.json`; lines in `place.rs`,
+  `side/panes.rs`, `side/details/`, `chat/transcript/row.rs`, `desk.rs`, `start.rs`, `closing.rs`; tests with a `Web` that a test plays, as there is an `Outside`.
+- **Given.** All pictures `browser-...` and `item-browser`. `lurq_browser` 0.87.0, its source also in `target/handover/lurq-browser` of the main checkout, its guide in the repository of lurq. The `ui` half has every state of
+  them, also those that 101 uses, among them the small box "Codex is using this page." with `Close anyway` and `Keep open`.
+- **Done when.**
+  - It opens from the row `Browser` in the card Environment, from the card `Browser`, and from an address in the chat that is a server on this PC. All other addresses open in the person's own browser, as today, and a small button
+    beside them opens them in the pane. Tabs, address, back, forward, reload or cross, "Open in your browser", "Copy
+    address" and "Sign out of this site" work.
+  - Three kinds of profile: yours, kept; one kept for each project, for servers on this PC; one of its own for each page that an agent opens (101). An address that you type decides anew which it is. A link or a redirect stays in
+    its page, so that signing in through another site works.
+  - Only `http` and `https` are opened. A new window of a page becomes a tab of the same profile; one that no person asked for is refused. A navigation is decided on the spot: one that waits is begun anew without its form.
+  - "Does not answer", "does not exist" and "No internet" stand in place of the page, never the browser's own page.
+  - `alert`, a list, a date, a file, a download, a permission, a bad certificate and a sign-in of HTTP have been looked at in both themes. The words of `Locale::web` are ours.
+  - With the focus in the page, Ctrl+Enter allows no approval and Ctrl+K opens no search.
+  - Closing the pane puts it away, and its pages stay on the card. Closing a tab ends its page. Neither asks here.
+  - The browser starts with the first page and ends five minutes after the last. After the window is closed no `msedgewebview2.exe` of ours is left.
+  - Two windows at once both open pages, and a sign-in in one counts in the other.
+  - Whole tests with the real WebView2 and a server of the test, with no window to be seen: load, fail, sign in, start again, still signed in, sign out.
+- **Decided by the user** on 25 December: where addresses open, as above, and the exception for `src/web/` in `AGENTS.md`.
+- **Not here.** Agents, and so the menu "You and agents". "Running now", "Opened before", zoom, "Ask Codex to start it", downloads in a row of our own, and cards of our own for a page that crashed or hangs: a second step.
+
+### 100. Pages of a window for the tool `browser`
+
+- **Goal.** A script of an agent can work in pages that a window shows, and can ask the person there. The tool stays one: `page` and `browser.newPage()` are the hidden pages of today, `browser.show(address)` and `browser.shown()`
+  are pages in the pane. The script itself runs where it does now; only single acts travel to the window, so no script of an agent ever runs in a page of the pane.
+- **Files.** `link`: new `pages.rs`, lines in `messages.rs`, a new kind of question in `chat.rs` and `question.rs`. `core`: new `work/pages.rs` and `tools/browser/shown.rs`; `work/windows.rs`, `work.rs`,
+  `tools/browser/{calls,run,pages}.rs`, `browser/script.js`, `question.rs`, `conversation/`, `work/notices/words.rs`; the agents that practise; `docs/tools/web.md`.
+- **Given.** `Window::tell_at_its_pace`, `Window::gone`; `Guard::may_open`; the clock that stands still while the person is asked. It begins from the module's branch once 97 is in it.
+- **First commit.** The messages, from which 101 begins: `News::InPage { call, chat, who, page, does }` to one window, `News::LeavePage(call)` when it is given up, `Ask::PageSays { call, answer }` with a text, a picture, address,
+  title and problems, or why not, and `Ask::PageWaits { call, for_person }`, while which the clock stands still.
+- **Done when.**
+  - `show`, `shown`, `look`, `click`, `fill`, `press`, `selectOption`, `mouse.wheel`, `waitForSelector("text=...")`, `waitForURL`, `screenshot`, `problems`, `ask` and `close` work. A target is a number or `text=`. All else says what
+    to do instead: `evaluate`, files, hover and sizes are for `page`.
+  - Opening a site asks as today. If a page is at another site than what was allowed, that is asked before the next act.
+  - Every wait for a window ends: by the answer, by Stop, by the window going, by 60 s. An act is never done twice and never moved to a hidden page. A test for each, with what the model reads: that no window is open and what it can
+    do then; that the window went while an act ran, that nobody knows whether it was still done, and that page, text and sign-in are gone; that the person has closed the page or taken it for themselves.
+  - `ask` has the chat wait for the person, with dot and notice of Windows. "Done", "Not now" (which is an answer and no error), Stop and the end of the window each end it once.
+  - What a page says stands between the two lines with the code. The description says when to use which: what the person should see or do is in the pane, the agent's own checks in `page`.
+  - Agents that practise use both kinds. Without a window all of today works unchanged.
+- **Not here.** The window.
+
+### 101. An agent in a page of the pane
+
+- **Goal.** You see an agent work in the page, can take over, close the page, and are asked there.
+- **Files.** `app`: new `web/agent.rs`; `web/rules.rs`, `side/browser.rs`, `side/panes.rs`, `story/steps*`, the words of the message box, `closing.rs`; tests; `PLAN.md`. Begins after 98, 99 and 100.
+- **Given.** `Desk` of `lurq_browser` with `shows_agent(false)`; the pictures `browser-agent-at-work`, `browser-agent-asks-you`, `browser-narrow`, `browser-close-while-in-use`; "Keep working without the window?".
+- **Done when.**
+  - Row, frame, cursor, the symbol in the tab and the sign at the step are as drawn. The cursor arrives before the press: the crate does not say where it presses, so the point is found first.
+  - **While you press, type or scroll in the page, after "Take over" and while you are asked, no tool reaches the page, neither acts nor reads.** The crate holds back acts only, so we hold back the reads (`AgentOptions::on_use`).
+    Tests: a password typed in each of the three is in no answer and no picture. Before that it is tried and written down what `read` and `look` give for a password field, for one that the page makes readable and for one that is
+    made readable by the browser's own eye.
+  - "Only you" and "You and agents" as drawn. An agent is not told of a page that is only yours. One of yours that you let agents into counts for the site it is at: an agent cannot take it to another, and when it goes there the
+    agents are out.
+  - During an act of an agent a file dialog, another program and a download are refused, and a dialog of the page is answered with "Cancel"; the agent is told each.
+  - *Closing a page in use.* "In use" means that an agent has worked in it in a turn that still runs. The cross of its tab or of the pane shows the small box in the middle of the pane: "Codex is using this page.", `Close anyway` and
+    `Keep open`, the main one, which has the focus and is what Esc does. Only the page is dimmed; the rest of the window and the agent work on. After `Close anyway` the page and the agent's call end, and its turn goes on; the other
+    pages stay on the card. A page in use that is not in front comes to the front first, and two have one box. If the turn ends, the box goes and nothing is closed. Where no agent uses a page nothing is asked; another pane in its
+    place, another chat and minimizing are no closing.
+  - *Closing the window.* One question, the one that is there. When a page is in use it has one more sentence: "Codex is using a page in this window. The page closes with it, and Codex goes on without it." With several: "Agents are
+    using 2 pages in this window. ..." An open small box goes when it comes. If a chat waits only for something that you should do in a page, the sentence about a question that waits is not there.
+  - A whole test with an agent that practises: open, press, take over, give back, ask, close the page, go on. Whoever runs the module tries it with the real Claude Code and Codex.
+- **Not here.** What stands under "Not here" of 99.
+
+## Computer use, in the chats and on the screen
+
+Tasks 102 to 106. The user decided on 25 December that computer use belongs to version 1. How it acts is built on branches of its own, with `modules/computer-use.md`; 103 to 106 begin once that is in this module's branch. Why it is
+built as follows stands in `target/handover/plans/computer-use-on-screen.md` of the main checkout, whose sections 2, 3 and 5 each of these tasks reads. Decided by the user: our app draws, "Allow" on a program holds for the whole
+chat, the switch is off at first. The pictures are `item-computer-use`, `item-computer-use-in-a-chat`, `approval-app`, `settings-general`, `agent-...` and `two-monitors-under-control` in `target/frames`.
+
+No agent runs a test that needs the real screen, mouse or keyboard: whoever runs the module does, and the brief says which.
+
+### 102. The app draws on the screen
+
+- **Goal.** `simpleharness.exe --on-screen`, which the runner starts for as long as an agent uses the PC, shows cursor, frame and sign as it is told, and sends Stop back. So they are there also when no window is open.
+- **Files.** `crates/link/src/on_screen.rs` (first commit: the messages, and how long a glide takes, as one function for both sides), `crates/app/src/on_screen.rs` and its folder, the branch in `main.rs`; tests; the features of
+  `windows-sys` for it.
+- **Given.** The parts of 98. Orders come as lines of JSON on its input, and it ends when that closes. What it says is `Ready`, `Alive` and `Stop`, nothing else.
+- **Done when.**
+  - First, with windows of its own: what `WindowFromPoint` says of a window that lets the pointer through, the order in front of and behind another window, and a picture of the window below.
+  - The frame is a window right above the agent's, never owned by it (else it would be in the agent's pictures as its menu), and never topmost unless that one is. It follows within 50 ms, lies under what covers it and inside the edge
+    when maximised, and goes when the window is minimised or closed. The cursor has the same place in the order.
+  - Each monitor on which an agent works has a sign, at 100 and 150 percent in its place: small after five seconds, whole under the pointer; it can be dragged, moves aside for the Start menu and for a press under it, and beside the
+    pill a click reaches what lies there. The signs of two agents stand above each other, and the pointer over one names its chat.
+  - Each of its windows bears a mark that the hands can read (`SetPropW`). None takes the focus or stands in the taskbar or in Alt+Tab. They can be seen over Parsec and in recordings, for who watches from afar needs Stop most.
+  - A click on the words opens the chat, also when no window is open, and that window outlives this program: it is not started from within the runner's job.
+  - A line that it does not know, another version of the runner and a closed input each end well.
+  - Where things go is tested as plain functions. With the real screen: `live_on_screen_...` for order, focus, two monitors and a click.
+- **Not here.** Who starts it. The hands. Settings.
+
+### 103. The hands say what they do
+
+- **Goal.** Each act is told before it happens, also one by control or message, and our own windows never disturb the hands.
+- **Files.** `hands.rs`, `hands/messages.rs` (first commit: the news), `hands/act.rs`, `act/person.rs`, `act/desk.rs`, `look/whose.rs`, `tests/all/hands_act*`.
+- **Done when.**
+  - The news: which window is used; where it goes, before the aiming, and again if the aim finds another place; presses with their number; the beginning and the end of typing and scrolling; a drag with its whole way; that it has the
+    mouse; that it waits for the person. No typed text and no title is in it.
+  - An act begins once the glide is over and never waits more than 250 ms for it.
+  - A click under the sign waits until that has gone, 300 ms at most, and is then refused as today. A click of the person on the sign changes nothing for `front.rs`. Our windows are in no list of programs.
+  - Esc is told as such, for it has to do what Stop does.
+  - `live_hands_know_where_the_person_was_before_an_app_came_over_it` clicks blindly: on 25 December its click met a full-screen window of another program that lay in front. It looks what lies there before each click, never clicks a
+    stranger's window, and passes with such a window in front. With the real screen: all six `live_hands_...`.
+- **Not here.** Drawing. Reading faster.
+
+### 104. Computer use in the chats: the runner
+
+- **Goal.** With the switch on, every agent of a chat has the tool, asks for it, and is seen and stopped.
+- **Files.** `link/src/approval.rs`, `settings.rs`, `tools.rs` (first commit), `link/i18n`; in core `tools/approval.rs`, `tool.rs`, `door.rs`, `tools/computer.rs` with its folder, `agent/`, `conversation/list.rs`, new
+  `work/on_screen.rs`, `work/room/kit.rs`, `work.rs`, `work/notices/words.rs`; the agents that practise, `prove`; `scripts/dev.py`, whose `open` copies the hands too; `docs/tools/computer.md`, `approval.md`, `docs/tools.md`.
+- **Given.** `Act::asking` and `Asks::allow`, as `browser` has them.
+- **Done when.**
+  - A program is asked for once in a chat, and the mouse and keyboard once, in the two modes that ask; Autopilot runs. What is refused is refused there too. All three agents and helpers alike.
+  - Off, the tool is in no request and in no count of tools. A change counts from the next message.
+  - A model that sees gets pictures in its size, and one that does not is told of no points.
+  - One agent at a time has the mouse, over all chats: today only the scripts of one chat wait for each other. Another waits 30 seconds and is then told.
+  - Stop on the sign and Esc end the turn, or the helper. No key and no button stays held.
+  - `--on-screen` starts with the hands, and no program is used before it is ready, for 10 seconds at most. It ends after 5 minutes without use, and starts anew after a crash and after 3 seconds of silence; meanwhile the real mouse is not
+    used. After the third failure in a minute the call ends with a sentence: nobody works on the screen unseen. A runner that is killed leaves nothing on the screen.
+  - "Needs your yes", "has a question" and "has a plan" reach the sign in the words of the notice of Windows.
+  - All with stand-ins for the hands and the app.
+- **Not here.** What the window shows.
+
+### 105. Computer use in the chats: the window
+
+- **Goal.** One reads what is asked, switches it on, and sees what was done.
+- **Files.** `app/src/chat/approval/words.rs`, `story/steps.rs` and `story/steps/`, `settings/general.rs`, `chat/under_box.rs`, `chat/servers_menu.rs`, their texts and tests. Begins from the first commit of 104.
+- **Done when.**
+  - The questions, the steps and the switch are as in `item-computer-use-in-a-chat`, `approval-app` and `settings-general`: the maker or "maker unknown" with the file, what a yes means, the warnings for browsers, editors, Explorer and the
+    settings of Windows, "Allow in this chat". A program that was denied or is never allowed is not said to have been used.
+  - A step has its script, answers and pictures in it, as that of the browser. The number of tools goes by the switch.
+  - `dev.py run` shows all of it with an agent that practises and touches no program.
+- **Not here.** The browser in the side pane.
+
+### 106. Computer use waits less
+
+- **Goal.** The two scripted tasks take half the time and are as safe. On 25 December the form took 58 seconds for 17 inputs and the table 39 for 5.
+- **Files.** `hands/look.rs`, `look/picture.rs`, `look/controls.rs`, `hands/act.rs`, their tests; the time of each action in the table of `prove`.
+- **Done when.**
+  - First the time of each part is measured and written into `modules/computer-use.md`. The plan names where it probably goes: the window is read six to eight times for each input.
+  - An input reads the controls at most three times. The aim right before the act, the 200 ms of quiet, the second in which something may happen, and the pauses for the person stay.
+  - Every test of `look` and `act` passes unchanged. With the real screen: the form in 30 seconds and the table in 20, or why not.
 
 ## Left out

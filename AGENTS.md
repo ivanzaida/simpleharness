@@ -34,6 +34,7 @@ Everything goes through one script, in a checkout or a worktree alike:
 | `python scripts/dev.py picture <filter>` | the same as `test`, and writes what these tests show of the window into `target/pictures` |
 | `python scripts/dev.py run`, `ui`, `stop` | opens the app's window with agents that only practise and a small project, drives it, closes it; `run fresh` begins without all that was kept, with the project on the disk but not in the list; `run again` opens a window onto the runner that still works after the last one was closed; `run handbook` opens the handbook instead |
 | `python scripts/dev.py open` | opens the app as a person uses it, with their own agents and chats |
+| `python scripts/dev.py notice <number> [away]` | has Windows show a notice about the chat with this number, or take it away; for that `open` has to have been there once, and both from a terminal of the person |
 | `python scripts/dev.py handbook` | opens the handbook: every shared component, to look at and to try |
 
 Dependencies are built once. A worktree that is new, or needs others after a merge, takes them in a few seconds from a
@@ -68,7 +69,8 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
   you build one. A component that stands on no page of it fails the tests.
 - `crates/app`: the desktop app, on `ui`. It fills the components with what a runner says and has no look of its own. It depends on
   `link` and never on `core`: it opens no file, starts no program and asks a runner for everything, for a runner may be on
-  another computer one day. Skill: `lurq-app-code`.
+  another computer one day. One exception: the browser in the side pane, `src/web/` with `lurq_browser`, keeps a folder of its own
+  and starts the engine of Edge. Skill: `lurq-app-code`.
 - What a person reads or hears comes from `crates/ui/i18n/en/` or `crates/app/i18n/en/`, a file for each file of components or
   screen, and what many say from `common.json`: look there first. `Words::of(ctx)` gives it, in a render or a handler, never in a
   memo or an effect: `t("approval.deny")`, `t_args` with values, `t_count` with a number and the forms of a word for it, `t_parts`

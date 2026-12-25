@@ -702,16 +702,46 @@ Each step is one module or more.
      nor their logos may be part of our name or logo. Showing their logos beside their agents needs their permission.
    - A readme, the licence, and the licences of all that we build on.
 
+## Added to the first version
+
+Decided on 2026-12-25. Both are drawn before they are built.
+
+**Computer use:** an agent works in programs on your screen that you have allowed. It is drawn on the page `Computer Use`.
+
+- It asks before it first uses a program, and your yes holds for the whole chat. A switch in the settings turns all of it on; at first it
+  is off, for in Autopilot nothing asks.
+- You see what it does: a cursor of its own with the agent's symbol, also where it presses a control without the real mouse; a frame
+  around each window that it uses, only where that window can be seen; a sign at the bottom left that names the agent and the program,
+  with Stop. Nothing of this is in the pictures that the agent takes, and none of it takes the focus or a click from the agent.
+- It takes your mouse and keyboard only where nothing else works, and the sign says so. Then, and only then, Esc stops it, and it waits
+  while you use the PC, for 30 seconds at most.
+
+**A browser in the side pane**, for you and an agent together, with the crate `lurq_browser` and the engine of Edge that Windows has. It
+is drawn on the page `Side Pane`.
+
+- An address in a chat that is a server on this PC opens in the pane, any other in your own browser, for there you are signed in; a small
+  button beside it opens it in the pane.
+- Pages belong to a chat. Servers on this PC and pages that an agent opens are for you and the agents of that chat, without the
+  sign-ins of your own pages. All others that you open are yours alone until you let agents in. Yours stay signed in, apart from your
+  Edge and Chrome; those of servers on this PC are kept for the project; those of a page that an agent has opened end with it.
+- An agent in a page waits while you click, type or scroll there. "Take over" puts it out until you give the page back.
+- Closing the pane or a tab while an agent is using a page asks first, in the pane. If it is closed anyway, the agent is told and goes on
+  without the page. Where no agent is using one, closing the pane only puts it away, and its pages stay on the card `Browser`.
+- For what is yours to do, such as signing in, it asks you and waits. No script of an agent runs in a page of the pane, for it could read
+  a password while you type it.
+- An agent has two kinds of page and says which it wants: hidden ones of its own, as before, for its checks, and those in the pane for what
+  you should see or do. A page in the pane lives in the window and ends with it. The agent is told and goes on.
+
 ## Not in the first version
 
-A task list pane (the plan is shown in the chat), a terminal you type in, a pane with a browser for you.
+A task list pane (the plan is shown in the chat), a terminal you type in.
 
 A search in what was said in your chats: it finds them by their name and project only.
 
 Runners on other computers. The window is built for them, see "Window and runner".
 
 Seven tools: `edit_notebook`, `code_info`, `generate_image`, `worktree`, `run_script`, `remember` and `goal`, see
-`docs/tools.md`. Control of other programs on your screen.
+`docs/tools.md`.
 
 Workflows: several agents work on one task as a script tells them, as in Claude Code. They are drawn on the page `V2 - Workflows` of
 `designs/harness.pen` and described in `docs/workflows.md`. Each task is a workflow of its own with its own progress, also when two
@@ -733,24 +763,34 @@ account is at its limit is never cut.
 
 Messages between chats: the agent of one chat writes to that of another, for example to hand over a file or to ask what the other one
 is doing. A helper belongs to its chat and ends with the turn; these are chats that you talk to yourself. The runner carries the
-messages, so Claude Code, Codex, DeepSeek and the others all write to each other. It is not drawn yet.
+messages, so Claude Code, Codex, DeepSeek and the others all write to each other. It is drawn on the page
+`V2 - Messages between Chats`.
 
 - Four tools, for the chats of one project: `list_chats` says what each is called, which agent it has, what it does and which files it
-  holds; `message_chat` writes to one; `start_chat` suggests a new chat with a brief, which begins when you click it; `hold_file`
-  keeps a file for this chat, with a reason, until the chat lets it go.
+  holds; `message_chat` writes to one; `start_chat` suggests a new chat with a brief; `hold_file` keeps a file for this chat, with a
+  reason, until the chat releases it.
+- A suggested chat is a card with its name, the brief, and the agent, account and mode of the chat that suggests it. "Start chat"
+  sets it to work beside this one, and a line with a link to it takes the place of the card. The brief is its first message. After
+  "Not now" a grey line with the name stays.
 - An agent at work gets a message before its next step, like one of yours. A chat in which nothing runs starts by itself, with its own
   agent, account and mode. One that waits for your answer goes on waiting, and gets the message after it. The sender does not wait: an
   answer comes back as a message.
 - A message from another chat is never your word. It allows nothing, and the agent is told who wrote it.
-- The first message between two chats asks you, except in Autopilot; after that they write to each other in both directions. If the
-  other chat may do more than the one that writes, each message asks, also in Autopilot. Otherwise a chat that may only read could
-  have its changes made by another.
-- After ten messages between two chats without a word from you, both stop and ask whether they should go on.
+- A message asks you before it is sent, except in Autopilot. You allow this message and its answer, or all between these two chats, in
+  both directions. If the other chat may do more than the one that writes, each message asks, also in Autopilot, but for an answer
+  that you have already allowed. Otherwise a chat that may only read could have its changes made by another.
+- After ten messages between two chats without a word from you, both stop and ask whether they should go on. "Not now" leaves them
+  stopped; a message of yours lets that chat go on too.
+- A chat that cannot start, because its account is at its limit or signed out, does not get the message. The sender is told why, and
+  the app does not try again by itself. An archived chat is not on the list.
 - You see every message: in the chat that sends it as a line, in the other one apart from your own messages, each with a link to the
   other chat.
 - A file that a chat holds cannot be changed by another one: the runner refuses it and says who has it, since when and why. For a tool
-  of an MCP server it can do so only where the call names the file, and a command is not looked into. You see which chat holds what,
-  and can free it. Archiving or deleting a chat frees all that it holds.
+  of an MCP server it can do so only where the call names the file, and a command is not looked into. A card "Held files" beside the
+  chat shows those of all chats of the project, three and then "Show more", with the folder where two have the same name. First come
+  those that this chat was refused, then its own.
+- A click on a held file says who has it, since when and why, and lets you release it. The chat that held it is told, and each one
+  that was refused the file goes on; the question names them. Archiving or deleting a chat releases all that it holds.
 
 Extensions: additions to the app with a UI of their own, such as your tasks from Notion. They are drawn on the page
 `V2 - Extensions`. We call them extensions, never plugins, for the plugins of Claude Code only bundle skills and servers.
@@ -795,6 +835,47 @@ Extensions: additions to the app with a UI of their own, such as your tasks from
   draw an approval that is not one. An address that it opens in your browser can carry data too, so decide which it may open.
 
 Parallel comparison, a sandbox for commands.
+
+## Version 2: the Mac
+
+The first version is for Windows only. This is what is known on 2026-12-25 from reading our code and lurq's; nothing of it was tried on
+a Mac. lurq 0.87 runs on the latest macOS, but our crates name Windows everywhere and do not compile there yet. When something new is
+tied to Windows, it gets its line here.
+
+**Comes along as it is:** all screens, menus, dialogs, themes and texts; chats, settings and the database; what Claude Code, Codex and
+the APIs say and are told; modes, approvals, plans, questions, skills and helpers; MCP servers on the web; searching, listing and
+comparing files; clipboard, files dragged into the window, input of other scripts.
+
+**Needs a small change:**
+
+| Feature | What changes |
+|---|---|
+| Finding Claude Code, Codex and MCP servers | an app opened from the Dock does not know the PATH of your shell, so it has to be asked for |
+| Signing in to Claude Code | a small script of the shell in place of a `.cmd` |
+| Shortcuts | Cmd in place of Ctrl, also in the words on the screen |
+| Files that run by themselves or hold keys | a list of the Mac's own, such as `LaunchAgents` and `.command` |
+| Names of files | capitals and small letters, and two ways to write an umlaut |
+| Texts that say "Windows" | words of their own |
+
+**Needs a version of its own:**
+
+| Feature | Why |
+|---|---|
+| Starting programs, and Stop | Windows ends all that a program has started, also when we crash. The Mac has nothing like it |
+| Commands of the agents | zsh in place of PowerShell, with a new description for the models |
+| Window and runner | how they find each other, talk, and know that it is the same person |
+| Paths, and changing files safely | approvals rest on where a path really leads, and Windows' locks on open files are missing |
+| Keys of APIs | the Keychain in place of Credential Manager |
+| Notices, and the address `simpleharness://` | notices need a signed app; lurq takes the address already |
+| Title bar | the system's three buttons at the left |
+| Reading web pages, and the `browser` tool | a Mac has no Chromium of its own, so Chrome or Edge has to be installed |
+| The browser in the side pane | `lurq_browser` is for Windows only |
+| Computer use | other ways to see, press and draw over programs, and two permissions that you give in the system's settings |
+| Installing and updating | an app bundle, signed and checked by Apple |
+
+**To be decided then:** what ends the programs if the runner crashes; whether the app stays when its last window closes; which chips and
+versions of macOS. A Mac to build and test on is needed first, and very likely a developer account from the start, for the system
+remembers permissions by an app's signature.
 
 ## Needed from you
 
