@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -45,7 +46,7 @@ struct Before {
   lists: Lists,
 }
 
-struct Lists(Vec<Arc<[ChatId]>>);
+pub(super) struct Lists(Vec<Arc<[ChatId]>>);
 
 impl Onward {
   pub fn new(
@@ -83,6 +84,7 @@ impl Onward {
       }
       own.within.set(None);
       own.before.set(None);
+      own.asked.answers_all();
     });
   }
 
@@ -188,7 +190,7 @@ impl Onward {
 }
 
 impl Lists {
-  fn of(projects: &[OfProject], is_archive: bool, folded: &BTreeSet<String>) -> Self {
+  pub fn of(projects: &[OfProject], is_archive: bool, folded: &BTreeSet<String>) -> Self {
     let lists = projects.iter().map(|own| match folded.contains(&own.folder) {
       true => Arc::default(),
       false => own.listed(is_archive).clone(),
@@ -200,11 +202,26 @@ impl Lists {
     self.0.iter().any(|chats| chats.contains(&chat))
   }
 
-  fn nearest(&self, gone: ChatId, now: &Self) -> Option<ChatId> {
-    let (list, at) = self.0.iter().enumerate().find_map(|(list, chats)| {
-      let at = chats.iter().position(|chat| *chat == gone)?;
+  fn place(&self, of: ChatId) -> Option<(usize, usize)> {
+    self.0.iter().enumerate().find_map(|(list, chats)| {
+      let at = chats.iter().position(|chat| *chat == of)?;
       Some((list, at))
-    })?;
+    })
+  }
+
+  /// Of the lists between only those rows count that are there for certain, so the chat can be farther away.
+  pub fn rows_to(&self, chat: ChatId, from: usize, most: usize) -> Option<isize> {
+    let (list, at) = self.place(chat)?;
+    let rows = |lists: &[Arc<[ChatId]>]| -> usize { lists.iter().map(|chats| chats.len().min(FIRST)).sum() };
+    Some(match list.cmp(&from) {
+      Ordering::Less => -1 - rows(&self.0[list + 1..from]) as isize,
+      Ordering::Equal => at as isize,
+      Ordering::Greater => (self.0[from].len().min(most) + rows(&self.0[from + 1..list]) + at) as isize,
+    })
+  }
+
+  fn nearest(&self, gone: ChatId, now: &Self) -> Option<ChatId> {
+    let (list, at) = self.place(gone)?;
     let own = &self.0[list];
     let below = self.0[list + 1..].iter().filter_map(|chats| chats.first());
     // Of a project that shows more of them this is not the last row, but one that is there for certain.

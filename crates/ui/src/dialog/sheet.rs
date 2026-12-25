@@ -208,6 +208,7 @@ impl Component for Drawn {
     let mut middle = ScrollVertical::new(content)
       .width(ALL)
       .flex_full(0.0, 1.0, None)
+      .middle_button_autoscroll(true)
       .ref_element(self.view.clone());
     if is_question && scrolls {
       // Nothing else in it takes the focus, and the keys scroll only what has it.

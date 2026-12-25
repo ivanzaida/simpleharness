@@ -720,7 +720,13 @@ fn approvals_show_a_change_again_before_it_can_be_allowed() {
 fn approvals_lead_into_the_change_that_they_show_and_back() {
   let stage = Stage::with(scene::world_with(scene::csv_edit_asked()));
   for (width, pinned) in [(1440, false), (900, false), (1440, true)] {
-    for opens in ["Enter", "a click", "a double click", "the link"] {
+    for opens in [
+      "Enter",
+      "a click",
+      "a double click",
+      "one with the clock set back",
+      "the link",
+    ] {
       let mut screen = Screen::on(&stage);
       screen.resize(width, 900);
       screen.open(CSV);
@@ -739,9 +745,12 @@ fn approvals_lead_into_the_change_that_they_show_and_back() {
           screen.key("Enter");
         }
         "a click" => screen.click("approval-show"),
-        "a double click" => {
+        "a double click" | "one with the clock set back" => {
           screen.click("approval-show");
           screen.settle();
+          if opens != "a double click" {
+            stage.at("2026-03-01 08:00");
+          }
           screen.click_at(show.0, show.1, MouseButton::Left, 2);
         }
         _ => screen.click("approval-link-0"),
@@ -795,6 +804,63 @@ fn approvals_lead_back_after_a_choice_in_another_pane_and_after_the_settings() {
     assert!(!screen.is_there("close-proposed"), "{goes_through}");
     assert!(side.is_open(&CHANGES), "{goes_through}");
     assert_eq!(screen.focus().as_deref(), Some(comes_to), "{goes_through}");
+  }
+}
+
+#[test]
+fn approvals_lead_from_a_pane_into_the_change_that_takes_its_place() {
+  for (width, is_pinned) in [(1440, false), (900, false), (1440, true)] {
+    let stage = stage();
+    let mut screen = opened(&stage);
+    screen.resize(width, 900);
+    let side = screen.desk.side.clone();
+    side.open(CHANGES);
+    side.pin(&CHANGES, is_pinned);
+    screen.settle();
+    tabs_to(&mut screen, "enlarge-changes");
+    let is_in = |screen: &Screen<'_>, unpinned: &str, change: &str| {
+      let expected = if is_pinned { "enlarge-changes" } else { unpinned };
+      assert_eq!(
+        screen.focus().as_deref(),
+        Some(expected),
+        "{change} at {width}, {is_pinned}"
+      );
+    };
+    let first = asked(&mut screen, edit([file("src/a.rs")]));
+    let next = asked(&mut screen, edit([file("src/b.rs")]));
+    assert!(shows_change(&screen, first));
+    is_in(&screen, "enlarge-proposed", "the first");
+    withdrawn(&mut screen, first);
+    assert!(shows_change(&screen, next));
+    is_in(&screen, "enlarge-proposed", "the next");
+    withdrawn(&mut screen, next);
+    is_in(&screen, "pin-changes", "none any more");
+
+    screen.click("message-text");
+    let last = asked(&mut screen, edit([file("src/c.rs")]));
+    assert!(shows_change(&screen, last));
+    assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  }
+}
+
+#[test]
+fn approvals_lead_to_the_message_box_from_a_change_that_is_closed_over_a_pane() {
+  for (width, stop, key) in [
+    (1440, "close-proposed", "Enter"),
+    (900, "close-proposed", "Enter"),
+    (900, "enlarge-proposed", "Esc"),
+  ] {
+    let stage = stage();
+    let mut screen = opened(&stage);
+    screen.resize(width, 900);
+    screen.desk.side.open(CHANGES);
+    let question = asked(&mut screen, edit([file("src/a.rs")]));
+    assert!(shows_change(&screen, question));
+    tabs_to(&mut screen, stop);
+    screen.key(key);
+    screen.settle();
+    assert!(screen.is_there("close-changes"), "{key} at {width}");
+    assert_eq!(screen.focus().as_deref(), Some("message-text"), "{key} at {width}");
   }
 }
 

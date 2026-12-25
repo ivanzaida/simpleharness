@@ -181,7 +181,7 @@ fn says(call: &Call, is_done: bool) -> Says {
     "list_tasks" => LIST_TASKS.with([]),
     "stop_task" => STOP.with([("task", task(call))]),
     "send_to_task" => match given("text") {
-      Some(text) => SEND.with([("text", code(text)), ("task", task(call))]),
+      Some(text) => SEND.with([("text", Word::Code(in_lines(text))), ("task", task(call))]),
       None if call.arguments.get("close_input") == Some(&Value::Bool(true)) => CLOSE_INPUT.with([("task", task(call))]),
       None => SEND_ENTER.with([("task", task(call))]),
     },
