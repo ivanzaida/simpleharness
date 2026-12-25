@@ -563,6 +563,7 @@ fn tools() -> Vec<ToolSays> {
       "Using `My_Server notes_add`",
       "Used `My_Server notes_add`",
     ),
+    ("schedule", json!({}), "Using `schedule`", "Used `schedule`"),
     ("Mystery", json!({}), "Using `Mystery`", "Used `Mystery`"),
   ]
 }

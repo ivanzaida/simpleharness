@@ -15,7 +15,7 @@ use crate::support::model::{Model, Say};
 
 const FROM_APP: &str = "[This comes from the app that you are in, and not from the user.]";
 const NEW_MESSAGE: &str = "This is the user's new message to you:";
-const STOPPED: Option<Held> = Some(Held::UntilAWord);
+pub(super) const STOPPED: Option<Held> = Some(Held::UntilAWord);
 
 fn now() -> u64 {
   let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
@@ -30,7 +30,7 @@ fn who(agent: &str) -> Who {
   }
 }
 
-fn of_task(task: u32) -> OfTask {
+pub(super) fn of_task(task: u32) -> OfTask {
   let begun = now();
   OfTask {
     task,
@@ -49,7 +49,7 @@ fn of_task(task: u32) -> OfTask {
   }
 }
 
-fn tells(chat: &Chat, agent: &str, of: &OfTask) {
+pub(super) fn tells(chat: &Chat, agent: &str, of: &OfTask) {
   chat.bell().tell(&begun_by(agent), of.clone());
 }
 
@@ -62,7 +62,7 @@ fn tasks(what: &What) -> Option<(&'static str, Vec<u32>)> {
   Some((name, all.iter().map(|of| of.task).collect()))
 }
 
-fn kinds(entries: &[Entry]) -> Vec<String> {
+pub(super) fn kinds(entries: &[Entry]) -> Vec<String> {
   let kind = |entry: &Entry| match &entry.what {
     What::Said(text) => Some(format!("says {text}")),
     What::SaidMeanwhile(text) => Some(format!("says meanwhile {text}")),
@@ -73,7 +73,7 @@ fn kinds(entries: &[Entry]) -> Vec<String> {
   entries.iter().filter_map(kind).collect()
 }
 
-async fn until_untold(shown: &mut Shown, all: &[(u32, Option<Held>)]) {
+pub(super) async fn until_untold(shown: &mut Shown, all: &[(u32, Option<Held>)]) {
   let is_so = |shown: &Shown| {
     let untold = shown.untold.iter().map(|untold| (untold.of.task, untold.held.clone()));
     shown.waiting.is_some() && untold.eq(all.iter().cloned())
@@ -81,7 +81,7 @@ async fn until_untold(shown: &mut Shown, all: &[(u32, Option<Held>)]) {
   shown.until(is_so).await;
 }
 
-async fn wakes(chat: &Chat, by: Answerer) -> bool {
+pub(super) async fn wakes(chat: &Chat, by: Answerer) -> bool {
   assert!(in_time(chat.follows()).await);
   let to = chat.next_to_wake().unwrap();
   in_time(chat.wake(&to, by, Reason::Task)).await.unwrap()

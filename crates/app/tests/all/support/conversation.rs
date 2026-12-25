@@ -90,6 +90,8 @@ impl Conversation {
         mode: Mode::default(),
         now: Now::Idle,
         ended: None,
+        next_planned: None,
+        missed: None,
       },
       entries: Vec::new(),
       tasks: Vec::new(),
@@ -175,6 +177,7 @@ impl Conversation {
       at: self.at,
       what,
       pictures,
+      planned_by: None,
     });
     number
   }
@@ -361,6 +364,7 @@ impl Conversation {
         pictures: message.images.iter().enumerate().map(picture).collect(),
         by: letter.by.clone(),
         goes,
+        was_for: None,
       };
       if !letter.is_sent {
         all.push(waiting(Goes::NotSent(letter.why.clone())));

@@ -8,6 +8,7 @@ use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, ToolCall, take_back};
 use simpleharness_link::woken::OfTask;
 
+use super::later;
 use super::woken::words;
 use crate::agent::{CHAT_BEGINS, Part};
 use crate::tools::present_plan::{self, told::retold};
@@ -37,6 +38,7 @@ const LAST_OF_BOTH: &str = "Here is the last of it, with what the user has writt
 const NOTHING_YET: &str = "Your last turn ended before you had said or done anything about the last message.";
 const LEFT_OUT: &str = "(What came before this is left out, because it is too long.)\n\n";
 const NEW_MESSAGE: &str = "This is the user's new message to you:";
+const NEW_PLANNED: &str = "This is the new message to you:";
 const NUMBERED: &str = " The pictures are numbered in the order in which you get them with this.";
 const LOOK_AGAIN: &str = "Files may have changed by it, so read them before you rely on them.";
 
@@ -56,6 +58,7 @@ pub(super) struct History {
   /// `None` if the agent has it already.
   message: Option<Item>,
   app_said_last: Option<Item>,
+  is_planned: bool,
   since: Vec<Item>,
   agent: String,
   is_own_turn: bool,
@@ -141,6 +144,7 @@ impl History {
       app_said: None,
       message: None,
       app_said_last: None,
+      is_planned: false,
       since: Vec::new(),
       agent: String::new(),
       is_own_turn: false,
@@ -175,7 +179,10 @@ impl History {
           (true, true) => self.cut_off = CutOff::default(),
           (true, false) => {}
         },
-        What::SaidMeanwhile(text) => self.cut_off.0.push(Item::of_person(text, entry.pictures)),
+        What::SaidMeanwhile(text) => {
+          let text = later::told(entry.planned_by.as_deref(), text);
+          self.cut_off.0.push(Item::of_person(text, entry.pictures));
+        }
         What::WokenMeanwhile(all) => self.cut_off.0.push(Item::of_app(&all)),
         What::Ended(Ended::Done) => self.cut_off = CutOff::default(),
         _ => {}
@@ -191,6 +198,8 @@ impl History {
       What::Said(text) => {
         self.is_all_over();
         self.app_said = self.app_said_last.take();
+        self.is_planned = entry.planned_by.is_some();
+        let text = later::told(entry.planned_by.as_deref(), text);
         self.message = Some(Item::of_person(text, entry.pictures));
       }
       What::Woken(all) => {
@@ -198,7 +207,10 @@ impl History {
         self.since.extend(self.app_said_last.take());
         self.app_said_last = Some(Item::of_app(&all));
       }
-      What::SaidMeanwhile(text) => self.since.push(Item::of_person(text, entry.pictures)),
+      What::SaidMeanwhile(text) => {
+        let text = later::told(entry.planned_by.as_deref(), text);
+        self.since.push(Item::of_person(text, entry.pictures));
+      }
       What::WokenMeanwhile(all) => self.since.push(Item::of_app(&all)),
       What::Begun(begun) => {
         if let Some(app_said) = self.app_said_last.take() {
@@ -376,17 +388,18 @@ impl History {
         ..earlier(cut_off)
       });
     }
+    let new_message = if self.is_planned { NEW_PLANNED } else { NEW_MESSAGE };
     if let [.., last] = &mut parts[..] {
       let ends = if self.before.is_empty() { "" } else { "\n</chat>" };
       last.text.push_str(ends);
       if self.app_said.is_none() {
-        last.text.push_str(&format!("\n\n{NEW_MESSAGE}"));
+        last.text.push_str(&format!("\n\n{new_message}"));
       }
     }
     let mut app_said = self.app_said.map(|item| from_app(item.text));
     let mut message = self.message.map(|item| new(item.text, item.pictures));
     if let (Some(app_said), Some(_)) = (&mut app_said, &message) {
-      app_said.text.push_str(&format!("\n\n{NEW_MESSAGE}"));
+      app_said.text.push_str(&format!("\n\n{new_message}"));
     }
     let begun = (!begun.is_empty()).then(|| {
       let was_done = match message {
@@ -746,6 +759,7 @@ mod tests {
         at: 0,
         what,
         pictures: Vec::new(),
+        planned_by: None,
       });
     }
     in_one(&history.told(false))
@@ -777,6 +791,7 @@ mod tests {
           at: 0,
           what,
           pictures: Vec::new(),
+          planned_by: None,
         });
       }
       in_one(&history.told(true))
@@ -856,6 +871,7 @@ mod tests {
           at: 0,
           what,
           pictures: Vec::new(),
+          planned_by: None,
         });
       }
       let parts = history.told(tries_again);

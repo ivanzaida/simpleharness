@@ -9,8 +9,10 @@ use simpleharness_link::chat::{Begun, ChatId, Entry, Goes, Message, Picture, Wai
 use simpleharness_link::messages::Refusal;
 
 use super::ChatError;
+use super::alone::Reason;
 use super::database::{json, raw, sql};
 use super::kind::names_pictures;
+use super::later::{self, Origin, Plan};
 use super::shared::{New, Running, Shared, State, named};
 use super::woken::words;
 use crate::agent::Meanwhile;
@@ -36,14 +38,22 @@ pub(super) const MOST: usize = 50;
 const MOST_PLACES_KEPT: usize = 50;
 /// Between two pieces of a text no number may be left out, so an entry never shares its counting with what waits.
 const FIRST: u64 = 1 << 31;
-const SHOWN: usize = 1000;
+pub(super) const SHOWN: usize = 1000;
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Letter {
   pub text: String,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub pictures: Vec<Picture>,
   pub by: Begun,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub planned: Option<Origin>,
+}
+
+impl Letter {
+  pub fn planned_by(&self) -> Option<&str> {
+    self.planned.as_ref()?.agent.as_deref()
+  }
 }
 
 #[derive(Clone)]
@@ -55,14 +65,23 @@ pub(super) struct Slot {
   is_sent: bool,
   is_given: bool,
   why: Option<Refusal>,
+  /// Until an agent is about to get it, or it is held back, the disk still has it like this and not as one that waits.
+  still_planned: Option<Arc<Plan>>,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(super) struct ToSave {
   version: u64,
   slots: Vec<Slot>,
   pub images: Vec<(Picture, Image)>,
   gone: Vec<(u64, Arc<Letter>)>,
+}
+
+impl ToSave {
+  pub fn pictures_let_go(&self) -> impl Iterator<Item = String> {
+    let pictures = self.gone.iter().flat_map(|(_, letter)| &letter.pictures);
+    pictures.map(|picture| picture.name.clone())
+  }
 }
 
 struct Entered {
@@ -103,13 +122,74 @@ impl Queue {
     self.saved >= self.version
   }
 
-  pub fn to_save(&self) -> Option<ToSave> {
-    (!self.is_saved()).then(|| ToSave {
+  pub fn to_save(&self) -> ToSave {
+    let here = self.here().filter(|slot| slot.still_planned.is_none());
+    ToSave {
       version: self.version,
-      slots: self.here().cloned().collect(),
+      slots: here.cloned().collect(),
       images: self.images.clone(),
       gone: self.gone.clone(),
-    })
+    }
+  }
+
+  pub fn still_planned(&self) -> impl Iterator<Item = &Plan> {
+    self.slots.iter().filter_map(|slot| slot.still_planned.as_deref())
+  }
+
+  pub fn is_no_longer_planned(&mut self, plan: u64) {
+    let of_plan = |slot: &&mut Slot| slot.letter.planned.as_ref().is_some_and(|origin| origin.plan == plan);
+    let slots = self.slots.iter_mut().filter(of_plan);
+    slots.for_each(|slot| slot.still_planned = None);
+  }
+
+  /// `false` if it does not go. If the last one of the same series still waits, that goes for both, and one that was missed gives
+  /// its place to this one.
+  pub fn comes(&mut self, number: u64, letter: Letter, still_planned: Option<Arc<Plan>>) -> bool {
+    let plan = letter.planned.as_ref().map(|origin| origin.plan);
+    let is_before = |slot: &Slot| {
+      let origin = slot.letter.planned.as_ref();
+      origin.map(|origin| origin.plan) == plan && !slot.is_given && !slot.is_taken_out
+    };
+    if let Some(at) = self.slots.iter().position(is_before) {
+      if self.slots[at].is_sent {
+        return false;
+      }
+      let before = self.slots.remove(at);
+      self.gone.push((before.number, before.letter));
+    }
+    let is_sent = still_planned.is_some();
+    self.waits_at_the_end(number, letter);
+    if let Some(slot) = self.slots.last_mut() {
+      (slot.is_sent, slot.still_planned) = (is_sent, still_planned);
+    }
+    is_sent
+  }
+
+  /// What somebody is changing at that moment stays with them.
+  pub fn goes_back(&mut self, before: u64) -> bool {
+    let is_gone = |slot: &mut Slot| {
+      let origin = slot.letter.planned.as_ref();
+      !slot.is_taken_out && origin.is_some_and(|origin| origin.is_of_an_agent_since(before))
+    };
+    let gone: Vec<_> = self.slots.extract_if(.., is_gone).collect();
+    self.version += u64::from(!gone.is_empty());
+    self
+      .gone
+      .extend(gone.iter().map(|slot| (slot.number, slot.letter.clone())));
+    !gone.is_empty()
+  }
+
+  pub fn waits_at_the_end(&mut self, number: u64, letter: Letter) {
+    let slot = Slot {
+      number,
+      letter: letter.into(),
+      is_taken_out: false,
+      is_sent: true,
+      is_given: false,
+      why: None,
+      still_planned: None,
+    };
+    self.insert(self.slots.len(), slot);
   }
 
   pub fn was_saved(&mut self, saved: &ToSave) {
@@ -144,7 +224,7 @@ impl Queue {
     let sent = self.slots.iter_mut().filter(|slot| slot.is_sent && !slot.is_taken_out);
     let for_it = sent.take_while(|slot| slot.letter.by == *by);
     let given = for_it.filter(|slot| !slot.is_given).map(|slot| {
-      slot.is_given = true;
+      (slot.is_given, slot.still_planned) = (true, None);
       (slot.number, slot.letter.clone())
     });
     let given: Vec<_> = given.collect();
@@ -182,16 +262,17 @@ impl Queue {
     self.last += 1;
     let slot = Slot {
       number: self.last,
-      letter: self.keep(message, by),
+      letter: self.keep(message, by, None),
       is_taken_out: false,
       is_sent: true,
       is_given: false,
       why: None,
+      still_planned: None,
     };
     self.insert(at.unwrap_or(self.slots.len()), slot);
   }
 
-  fn keep(&mut self, message: Message, by: Begun) -> Arc<Letter> {
+  fn keep(&mut self, message: Message, by: Begun, planned: Option<Origin>) -> Arc<Letter> {
     let images = named(message.images);
     let pictures = images.iter().map(|(picture, _)| picture.clone()).collect();
     self.images.extend(images);
@@ -199,6 +280,7 @@ impl Queue {
       text: message.text,
       pictures,
       by,
+      planned,
     })
   }
 
@@ -210,6 +292,7 @@ impl Queue {
     if std::mem::replace(&mut slot.is_taken_out, true) {
       return false;
     }
+    slot.still_planned = None;
     self.gone.push((number, slot.letter.clone()));
     self.version += 1;
     let places = self.slots.iter().filter(|slot| slot.is_taken_out).count();
@@ -224,17 +307,17 @@ impl Queue {
   /// Without a place of its own, after a new start, it stands where its number says and is not sent.
   fn put_back(&mut self, number: u64, message: Message, by: Begun) {
     let at = self.slots.iter().position(|slot| slot.number == number);
-    let (at, is_sent, why) = match at {
+    let (at, is_sent, why, planned) = match at {
       Some(at) => {
         let before = self.slots.remove(at);
-        (at, before.is_sent, before.why)
+        (at, before.is_sent, before.why, before.letter.planned.clone())
       }
       None => {
         let behind = self.slots.iter().position(|slot| slot.number > number);
-        (behind.unwrap_or(self.slots.len()), false, None)
+        (behind.unwrap_or(self.slots.len()), false, None, None)
       }
     };
-    let letter = self.keep(message, by);
+    let letter = self.keep(message, by, planned);
     self.insert(
       at,
       Slot {
@@ -244,6 +327,7 @@ impl Queue {
         is_sent,
         is_given: false,
         why,
+        still_planned: None,
       },
     );
   }
@@ -278,7 +362,8 @@ impl Queue {
   /// Also of those that were taken out, for they come back as they were.
   pub fn hold_back(&mut self) -> bool {
     let some_go = self.sent().next().is_some();
-    self.slots.iter_mut().for_each(|slot| slot.is_sent = false);
+    let slots = self.slots.iter_mut();
+    slots.for_each(|slot| (slot.is_sent, slot.still_planned) = (false, None));
     self.version += u64::from(some_go);
     some_go
   }
@@ -297,6 +382,7 @@ impl Queue {
       pictures: slot.letter.pictures.clone(),
       by: slot.letter.by.clone(),
       goes,
+      was_for: slot.letter.planned.as_ref().and_then(|origin| origin.was_for),
     };
     let mut all = Vec::new();
     for slot in self.here() {
@@ -317,12 +403,14 @@ impl Queue {
     all
   }
 
-  pub fn without_entered(&self, before: &[Waiting], up_to: u64) -> Vec<Waiting> {
-    let has_entered = |waiting: &&Waiting| {
-      let mut entered = self.entered.iter();
-      entered.any(|entered| entered.waited_as == waiting.number && entered.entry <= up_to)
-    };
-    before.iter().filter(|waiting| !has_entered(waiting)).cloned().collect()
+  pub fn reason(&self, number: u64) -> Reason {
+    let is_of_an_agent = self.find(number).is_some_and(|slot| slot.letter.planned_by().is_some());
+    if is_of_an_agent { Reason::Plan } else { Reason::Person }
+  }
+
+  pub fn has_entered(&self, number: u64, up_to: u64) -> bool {
+    let mut entered = self.entered.iter();
+    entered.any(|entered| entered.waited_as == number && entered.entry <= up_to)
   }
 }
 
@@ -353,8 +441,12 @@ impl State {
   }
 
   pub fn enter_meanwhile(&mut self, number: u64) {
-    if !self.enter(number, What::SaidMeanwhile) {
-      self.enter_given_news(number);
+    let reason = self.queue.reason(number);
+    match self.enter(number, What::SaidMeanwhile) {
+      // What the person has planned is heard only now.
+      true if reason == Reason::Person => self.alone.hears_the_person(),
+      true => {}
+      false => self.enter_given_news(number),
     }
   }
 
@@ -369,7 +461,7 @@ impl State {
     let Some(letter) = self.queue.enter(number) else {
       return false;
     };
-    let entry = self.append(New::saved(what(letter.text.clone()), letter.pictures.clone()));
+    let entry = self.append(New::of(&letter, what));
     self.queue.entered.push(Entered {
       waited_as: number,
       entry,
@@ -424,13 +516,18 @@ impl Shared {
     }
     self.queue_saved().await;
     if let Some(from_app) = all.first_mut() {
-      from_app.text += words::THEN_THE_USER;
+      let is_of_an_agent = given.iter().any(|(_, letter)| letter.planned_by().is_some());
+      from_app.text += if is_of_an_agent {
+        words::THEN_WHAT_WAS_SENT
+      } else {
+        words::THEN_THE_USER
+      };
     }
     for (number, letter) in given {
       match self.images(&letter).await {
         Ok(images) => all.push(Meanwhile {
           number,
-          text: letter.text.clone(),
+          text: later::told(letter.planned_by(), letter.text.clone()),
           images,
           is_from_app: false,
         }),
@@ -443,7 +540,7 @@ impl Shared {
     all
   }
 
-  async fn images(&self, letter: &Letter) -> Result<Vec<Image>, ChatError> {
+  pub async fn images(&self, letter: &Letter) -> Result<Vec<Image>, ChatError> {
     let mut images = Vec::new();
     for picture in &letter.pictures {
       images.extend(self.picture(&picture.name).await?);
@@ -514,15 +611,17 @@ impl Shared {
 
   pub fn send_now(&self, number: u64) -> Result<bool, ChatError> {
     self.change(|state| {
-      if state.queue.find(number).is_none_or(|slot| slot.is_given) {
+      if !state.is_planned(number) && state.queue.find(number).is_none_or(|slot| slot.is_given) {
         return Ok(false);
       }
       let is_answering = state.is_answering();
       if !is_answering {
         state.can_begin()?;
       }
+      let number = state.goes_now(number).unwrap_or(number);
       state.hears_the_person();
       let works = state.turn.as_ref().map(|turn| turn.by.clone());
+      state.alone.hears_the_person();
       state.change_queue(|queue| queue.send_now(number, works.as_ref()));
       Ok(!is_answering)
     })
@@ -539,15 +638,21 @@ impl Shared {
     Some((next.number, next.letter.by.clone()))
   }
 
-  /// What stands behind it waited for its turn, and does not go either.
+  /// What stands behind it waited for its turn, and does not go either. One that was planned held nobody up: all the others go.
   pub fn cannot_go(&self, number: u64, why: Refusal) -> bool {
     self.change(|state| {
       let is_next = state.follows && state.queue.next() == Some(number);
       if is_next {
-        state.hold_back();
+        let was_planned = state
+          .queue
+          .find(number)
+          .is_some_and(|slot| slot.letter.planned.is_some());
+        if !was_planned {
+          state.hold_back();
+        }
         state.change_queue(|queue| {
           if let Some(slot) = queue.slots.iter_mut().find(|slot| slot.number == number) {
-            slot.why = Some(why);
+            (slot.is_sent, slot.still_planned, slot.why) = (false, None, Some(why));
           }
           queue.version += 1;
         });
@@ -586,9 +691,7 @@ pub(super) fn save(change: &Transaction, chat: ChatId, new: &ToSave) -> rusqlite
       add.execute(params![id, sql(slot.number), place, letter, why, slot.is_given])?;
     }
   }
-  let pictures = new.gone.iter().flat_map(|(_, letter)| &letter.pictures);
-  let names = pictures.map(|picture| picture.name.clone()).collect();
-  remove_pictures_without_a_name(change, chat, names)
+  Ok(())
 }
 
 pub(super) fn remove_pictures_without_a_name(
@@ -605,6 +708,9 @@ pub(super) fn remove_pictures_without_a_name(
       .pictures
       .iter()
       .for_each(|picture| _ = names.remove(&picture.name));
+  }
+  for name in later::pictures(change, chat)? {
+    names.remove(&name);
   }
   raw(change, chat, 0, |_, entry| {
     if names_pictures(entry)
@@ -656,6 +762,7 @@ pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Vec<Slot
       is_sent: false,
       is_given: false,
       why: why.and_then(|why| serde_json::from_str(why).ok()),
+      still_planned: None,
     });
   }
   Ok(slots)

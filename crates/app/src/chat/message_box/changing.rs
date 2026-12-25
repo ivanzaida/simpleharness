@@ -55,7 +55,7 @@ fn has_gone_on(chat: &OpenChat, waiting: u64, before: &InBox) -> bool {
 
 fn comes(clock: &Clock, chat: &OpenChat, row: Arc<Waiting>, taken: TakenOut) {
   forget_all_refused(chat);
-  let TakenOut { message, with } = taken.clone();
+  let TakenOut { message, with, .. } = taken.clone();
   // The box tells its pictures apart by their bytes, and the same one can be in a message twice.
   let pictures = message.images.into_iter().map(|Image { media_type, bytes }| {
     let bytes = Arc::from(&*bytes);
@@ -65,7 +65,7 @@ fn comes(clock: &Clock, chat: &OpenChat, row: Arc<Waiting>, taken: TakenOut) {
     draft: Draft::new(message.text, pictures.collect()),
     what: Edits::Waiting {
       row,
-      taken,
+      taken: taken.into(),
       chosen_before: chat.chosen.get_untracked(),
     },
     stood_there_before: chat.editing.get_untracked(),

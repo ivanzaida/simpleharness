@@ -78,6 +78,7 @@ impl From<Entry> for Event {
       at,
       what,
       pictures,
+      ..
     } = entry;
     let (helper, news) = match what {
       What::Said(text) => (None, said(text, pictures, false)),

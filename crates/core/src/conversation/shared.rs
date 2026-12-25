@@ -8,6 +8,7 @@ use simpleharness_link::changes::{Edited, Returning};
 use simpleharness_link::chat::{
   Begun, Changed, ChatId, Entry, Message, Now, Outcome, Picture, Reply, Waiting as Waits, What,
 };
+use simpleharness_link::later::Planned;
 use simpleharness_link::messages::Until;
 use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step};
@@ -23,9 +24,10 @@ use super::changes::returning::{self, Put, Reach};
 use super::changes::{Files, Texts, Told};
 use super::database::{self, Batch, Ends, Found, Session};
 use super::kind::Kind;
+use super::later::{Later, Timetable};
 use super::list::{Happened, List};
 use super::turns::Turn;
-use super::waiting::Queue;
+use super::waiting::{Letter, Queue};
 use super::woken::News;
 use super::{Answerer, ChatError, pieces};
 use crate::question::{Choice, Picked, PlanReply, fits};
@@ -42,6 +44,7 @@ const LONGEST_STAY: Duration = Duration::from_secs(60 * 60);
 
 pub(super) struct Shared {
   pub chat: ChatId,
+  pub project: String,
   pub store: Arc<Store>,
   list: Arc<List>,
   state: Mutex<State>,
@@ -81,20 +84,22 @@ pub(super) struct State {
   pub queue: Queue,
   /// Until the next one that waits has begun its turn, this counts as one.
   pub follows: bool,
+  pub later: Later,
   pub alone: Alone,
   pub news: News,
 }
 
 pub(super) struct ToldOfQueue {
-  at: (u64, u64, Option<u64>, bool),
+  at: ([u64; 3], Option<u64>, bool),
   pub waiting: Vec<Waits>,
   pub untold: Vec<Untold>,
+  pub planned: Vec<Planned>,
 }
 
 impl ToldOfQueue {
   /// Each window is told once, also that nothing waits.
   pub fn is_news_after(&self, told: Option<&Self>) -> bool {
-    told.is_none_or(|told| (&told.waiting, &told.untold) != (&self.waiting, &self.untold))
+    told.is_none_or(|told| (&told.waiting, &told.untold, &told.planned) != (&self.waiting, &self.untold, &self.planned))
   }
 }
 
@@ -171,6 +176,7 @@ pub(super) struct New {
   pictures: Vec<Picture>,
   /// Empty if they are saved already.
   images: Vec<Image>,
+  planned_by: Option<String>,
 }
 
 pub(super) fn named(images: Vec<Image>) -> Vec<(Picture, Image)> {
@@ -187,14 +193,20 @@ pub(super) fn named(images: Vec<Image>) -> Vec<(Picture, Image)> {
 impl New {
   pub fn with(what: What, images: Vec<Image>) -> Self {
     let (pictures, images) = named(images).into_iter().unzip();
-    Self { what, pictures, images }
-  }
-
-  pub fn saved(what: What, pictures: Vec<Picture>) -> Self {
     Self {
       what,
       pictures,
+      images,
+      planned_by: None,
+    }
+  }
+
+  pub fn of(letter: &Letter, what: fn(String) -> What) -> Self {
+    Self {
+      what: what(letter.text.clone()),
+      pictures: letter.pictures.clone(),
       images: Vec::new(),
+      planned_by: letter.planned_by().map(str::to_owned),
     }
   }
 }
@@ -202,12 +214,15 @@ impl New {
 impl Instead {
   fn after(self, chat: ChatId, last: u64, at: u64) -> Batch {
     let (said, begun) = (last + 1, last + 2);
-    let New { what, pictures, images } = self.said;
+    let New {
+      what, pictures, images, ..
+    } = self.said;
     let entry = |number, what, pictures| Entry {
       number,
       at,
       what,
       pictures,
+      planned_by: None,
     };
     let begins = entry(begun, What::Begun(self.by.begun()), Vec::new());
     Batch {
@@ -223,6 +238,7 @@ impl Instead {
       mode: None,
       waiting: None,
       untold: None,
+      later: None,
     }
   }
 }
@@ -244,16 +260,19 @@ impl From<What> for New {
 impl Shared {
   pub fn new(chat: ChatId, list: Arc<List>, base: u64, found: Found) -> Self {
     let Found {
+      project,
       ends,
       outcome,
       files,
       waiting,
       untold,
+      later,
     } = found;
     let Ends { last: saved, newest } = ends;
     let edited = watch::Sender::new(Arc::new(files.shown()));
     Self {
       chat,
+      project,
       store: list.store.clone(),
       list,
       state: Mutex::new(State {
@@ -282,6 +301,7 @@ impl Shared {
         went_back: 0,
         queue: Queue::new(base, waiting),
         follows: false,
+        later: Later::new(base, later),
         alone: Alone::default(),
         news: News::new(base, untold),
       }),
@@ -298,6 +318,7 @@ impl Shared {
   pub fn change<T>(&self, work: impl FnOnce(&mut State) -> T) -> T {
     let mut state = self.state();
     let (save_at, before) = (state.save_at, (state.now(), state.outcome));
+    let later = state.later.version();
     let known = state.unsaved.len();
     let made = work(&mut state);
     for new in state.unsaved.get(known..).unwrap_or_default() {
@@ -309,9 +330,16 @@ impl Shared {
     if (state.now(), state.outcome) != before {
       self.list.set_now(self.chat, state.now(), state.outcome);
     }
+    if state.later.version() != later {
+      self.tell_timetable(&state);
+    }
     drop(state);
     self.changed.send_replace(());
     made
+  }
+
+  pub fn timetable(&self) -> &Timetable {
+    &self.list.timetable
   }
 
   pub fn append(&self, what: What) -> u64 {
@@ -519,6 +547,7 @@ impl Shared {
         put,
       } = done?;
       state.has_only(&left);
+      state.forget_plans_since(before);
       state.news_go_back(left.undone_time, left.untold);
       if let (Some(begun), Some((by, stop))) = (begun, next) {
         (state.last, state.saved, state.newest) = (begun, begun, begun);
@@ -599,6 +628,7 @@ impl Shared {
       state.files = Arc::default();
       state.queue.clear();
       state.news.clear();
+      state.later.clear();
       state.follows = false;
       if let Some(turn) = &state.turn {
         turn.stop.cancel();
@@ -623,7 +653,7 @@ impl Shared {
   }
 
   async fn save(&self) {
-    let (unsaved, over, last, session, mode, open, files, waiting, untold) = {
+    let (unsaved, over, last, session, mode, open, files, untold, planning) = {
       let mut state = self.state();
       state.save_at = None;
       if state.is_saved() {
@@ -632,9 +662,23 @@ impl Shared {
       let (unsaved, over) = (state.unsaved.clone(), state.over.clone());
       let last = unsaved.last().map_or(state.saved, |last| last.entry.number);
       let (session, mode) = (state.session.take(), state.unsaved_mode.take());
-      let (files, waiting, untold) = (state.files.clone(), state.queue.to_save(), state.news.to_save());
-      (unsaved, over, last, session, mode, state.open(), files, waiting, untold)
+      let is_new = !state.queue.is_saved() || !state.later.is_saved();
+      // One can go from the one to the other, so both are saved at once.
+      let planning = is_new.then(|| (state.queue.to_save(), state.later.to_save(&state.queue)));
+      let (files, untold) = (state.files.clone(), state.news.to_save());
+      (
+        unsaved,
+        over,
+        last,
+        session,
+        mode,
+        state.open(),
+        files,
+        untold,
+        planning,
+      )
     };
+    let (waiting, later) = planning.unzip();
     let (count, count_over) = (unsaved.len(), over.len());
     let mut batch = Batch {
       chat: self.chat,
@@ -649,6 +693,7 @@ impl Shared {
       mode,
       waiting: waiting.clone(),
       untold: untold.clone(),
+      later: later.clone(),
     };
     for Unsaved {
       entry,
@@ -670,7 +715,7 @@ impl Shared {
       What::Helped(helped) => matches!(helped.what, HelperNews::Ended(_)),
       _ => false,
     });
-    let is_told = is_told || mode.is_some();
+    let is_told = is_told || mode.is_some() || later.is_some();
     let done = self.store.write(move |change| database::save(change, &batch)).await;
     self.change(|state| {
       if state.gone {
@@ -681,6 +726,7 @@ impl Shared {
         state.over.drain(..count_over);
         waiting.iter().for_each(|waiting| state.queue.was_saved(waiting));
         untold.iter().for_each(|untold| state.news.was_saved(untold));
+        later.iter().for_each(|later| state.later.was_saved(later));
         state.saved = last;
         state.trouble = None;
         if is_told {
@@ -799,7 +845,13 @@ impl Shared {
 }
 
 impl State {
-  pub fn append(&mut self, New { what, pictures, images }: New) -> u64 {
+  pub fn append(&mut self, new: New) -> u64 {
+    let New {
+      what,
+      pictures,
+      images,
+      planned_by,
+    } = new;
     let length = pieces::length(&what);
     if self.gone || length == 0 {
       return self.last;
@@ -829,6 +881,7 @@ impl State {
       at: since_1970(),
       what,
       pictures,
+      planned_by,
     });
     self.unsaved.push(Unsaved {
       entry,
@@ -849,8 +902,8 @@ impl State {
 
   pub fn told_of_queue(&self, told: Option<&ToldOfQueue>) -> Option<ToldOfQueue> {
     let turn = self.turn.as_ref();
-    let begun = turn.map(|turn| turn.begun);
-    let at = (self.queue.version(), self.news.version(), begun, self.follows);
+    let versions = [self.queue.version(), self.news.version(), self.later.version()];
+    let at = (versions, turn.map(|turn| turn.begun), self.follows);
     if told.is_some_and(|told| told.at == at) {
       return None;
     }
@@ -858,15 +911,20 @@ impl State {
       at,
       waiting: self.queue.shown(turn),
       untold: self.untold(),
+      planned: self.later.shown(),
     })
   }
 
   /// For whoever knows the entries only up to this one: the rest of what has changed comes with the others.
   pub fn without_entered(&self, told: &ToldOfQueue, up_to: u64) -> ToldOfQueue {
+    let stays = |number| !self.queue.has_entered(number, up_to);
+    let waiting = told.waiting.iter().filter(|waiting| stays(waiting.number));
+    let planned = told.planned.iter().filter(|planned| stays(planned.number));
     ToldOfQueue {
       at: told.at,
-      waiting: self.queue.without_entered(&told.waiting, up_to),
+      waiting: waiting.cloned().collect(),
       untold: self.news.without_entered(&told.untold, up_to),
+      planned: planned.cloned().collect(),
     }
   }
 
@@ -877,7 +935,8 @@ impl State {
   }
 
   fn is_saved(&self) -> bool {
-    self.unsaved.is_empty() && self.over.is_empty() && self.queue.is_saved() && self.news.is_saved()
+    let is_queue_saved = self.queue.is_saved() && self.news.is_saved() && self.later.is_saved();
+    self.unsaved.is_empty() && self.over.is_empty() && is_queue_saved
   }
 
   fn forget(&mut self, note: u64) {
@@ -980,7 +1039,8 @@ impl State {
       .flat_map(|unsaved| unsaved.entry.pictures.iter().zip(&unsaved.images));
     let found = images.find(|(picture, _)| picture.name == name);
     let found = found.map(|(_, image)| image.clone());
-    found.or_else(|| self.queue.picture(name))
+    let found = found.or_else(|| self.queue.picture(name));
+    found.or_else(|| self.later.picture(name))
   }
 
   fn now(&self) -> Now {

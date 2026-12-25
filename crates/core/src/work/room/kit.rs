@@ -46,7 +46,7 @@ use crate::tools::{Desk, EditFile, ReadFile, Setup};
 const PATIENCE: Duration = Duration::from_secs(10);
 const PAUSE: Duration = Duration::from_millis(20);
 
-/// Without `delegate` and `present_plan`, for helpers have these too.
+/// Without `delegate`, `present_plan` and `schedule`, for helpers have these too.
 fn tools(
   parts: &Parts,
   questions: Questions,

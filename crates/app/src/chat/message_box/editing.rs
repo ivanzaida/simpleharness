@@ -60,7 +60,7 @@ pub fn leaves(chat: &OpenChat) {
   if let Some(editing) = chat.stops_editing() {
     change(&Queue::of(chat), |queue| queue.forgets(&editing.draft));
     if let Edits::Waiting { row, taken, .. } = &editing.what {
-      chat.put_back(row.clone(), taken.clone());
+      chat.put_back(row.clone(), (**taken).clone());
     }
   }
   // A refused picture stays marked: it can be one of the draft that comes back.

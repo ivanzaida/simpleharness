@@ -9,6 +9,8 @@ pub enum Reason {
   Person,
   TryAgain,
   Task,
+  /// Only for a message that an agent has planned. What the person has planned is their own word.
+  Plan,
 }
 
 #[derive(Default)]
@@ -30,7 +32,7 @@ impl Alone {
   }
 
   fn lets(&self, reason: Reason) -> bool {
-    reason != Reason::Task || !self.is_enough()
+    !matches!(reason, Reason::Task | Reason::Plan) || !self.is_enough()
   }
 }
 

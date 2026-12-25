@@ -116,6 +116,7 @@ impl Watch {
           entries,
           waiting: queue.waiting.clone(),
           untold: queue.untold.clone(),
+          planned: queue.planned.clone(),
         });
       }
       // All that was read may be of kinds that this version does not know.

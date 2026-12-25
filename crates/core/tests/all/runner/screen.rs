@@ -5,6 +5,7 @@ use simpleharness_link::agent::{AccountUsage, Limit};
 use simpleharness_link::approval::{Decision, Mode};
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{ChatId, Entry, Message, Next, Now, Question, Reply as Answer, Waiting, What};
+use simpleharness_link::later::Planned;
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Shown, With};
 use simpleharness_link::runner::{Runner, RunnerError};
 use simpleharness_link::server::ServerStatus;
@@ -46,6 +47,7 @@ pub struct Opened {
   pub files: Option<Vec<Edited>>,
   pub waiting: Option<Vec<Waiting>>,
   pub untold: Vec<Untold>,
+  pub planned: Vec<Planned>,
   pub lost: Option<String>,
   /// Where the runner took entries back.
   pub back: Vec<u64>,
@@ -298,10 +300,10 @@ impl Screen {
             entries,
             waiting,
             untold,
+            planned,
           } => {
             open.add(entries);
-            open.waiting = Some(waiting);
-            open.untold = untold;
+            (open.waiting, open.untold, open.planned) = (Some(waiting), untold, planned);
           }
           Next::Back(to) => {
             open.entries.retain(|entry| entry.number <= to);

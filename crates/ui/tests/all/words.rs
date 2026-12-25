@@ -6,6 +6,7 @@ use lurq::app::App;
 use serde_json::Value as Json;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{Listed, Now};
+use simpleharness_link::later::{End, Every, Times};
 use simpleharness_link::question::Who;
 use simpleharness_link::told;
 use simpleharness_link::told::{Told, Value};
@@ -175,6 +176,119 @@ fn words_when_a_limit_is_over() {
 }
 
 #[test]
+fn words_when_a_planned_message_goes() {
+  let (thursday, zone, says) = (screen::now(), screen::zone(), english());
+  let times = |next: &str, every, end: Option<(&str, u32)>| Times {
+    next: time(next),
+    every,
+    clock: "09:00".to_owned(),
+    end: end.map(|(last, times_left)| End {
+      last: time(last),
+      times_left,
+    }),
+  };
+  for (next, every, said) in [
+    ("2026-03-12 18:30", None, "today at 18:30"),
+    ("2026-03-13 09:00", None, "tomorrow at 09:00"),
+    ("2026-03-14 09:00", None, "on Saturday at 09:00"),
+    ("2026-03-19 09:00", None, "on 19 March at 09:00"),
+    ("2026-12-28 09:00", None, "on 28 December at 09:00"),
+    ("2027-01-01 09:00", None, "on 1 January 2027 at 09:00"),
+    ("2027-03-12 09:00", None, "on 12 March 2027 at 09:00"),
+    ("2026-03-11 23:00", None, "on 11 March at 23:00"),
+    ("2026-03-13 09:00", Some(Every::Day), "every day at 09:00"),
+    // On the night in which summer time begins `next` is another time.
+    ("2026-03-13 10:00", Some(Every::Weekday), "every weekday at 09:00"),
+    ("2026-03-12 14:50", Some(Every::Minutes(30)), "every 30 minutes"),
+    ("2026-03-12 14:50", Some(Every::Minutes(90)), "every 90 minutes"),
+    ("2026-03-12 14:50", Some(Every::Minutes(60)), "every hour"),
+    ("2026-03-12 14:50", Some(Every::Minutes(720)), "every 12 hours"),
+  ] {
+    let times = times(next, every, None);
+    assert_eq!(&*says.planned(&times, thursday, &zone), said);
+    assert_eq!(says.planned_end(&times, thursday, &zone), None);
+  }
+  for (many, last, said) in [
+    (5, "2026-03-18 09:00", "5 times, the last on Wednesday at 09:00"),
+    (1, "2026-03-12 17:20", "once, today at 17:20"),
+    (200, "2027-03-11 09:00", "200 times, the last on 11 March 2027 at 09:00"),
+  ] {
+    let times = times(last, Some(Every::Weekday), Some((last, many)));
+    assert_eq!(says.planned_end(&times, thursday, &zone).as_deref(), Some(said));
+  }
+}
+
+#[test]
+fn words_that_ask_say_when_a_series_begins_later_than_it_sounds() {
+  let (zone, says) = (screen::zone(), english());
+  let (thursday, friday, saturday) = ("2026-03-12 14:20", "2026-03-13 14:20", "2026-03-14 14:20");
+  let half_hours = Every::Minutes(30);
+  for (now, next, every, said) in [
+    (thursday, "2026-03-12 18:00", Every::Day, "every day at 18:00"),
+    (thursday, "2026-03-13 09:00", Every::Day, "every day at 09:00"),
+    (thursday, "2026-03-13 14:20", Every::Day, "every day at 14:20"),
+    (
+      thursday,
+      "2026-03-13 18:00",
+      Every::Day,
+      "every day at 18:00, first tomorrow at 18:00",
+    ),
+    (
+      thursday,
+      "2026-03-14 09:00",
+      Every::Day,
+      "every day at 09:00, first on Saturday at 09:00",
+    ),
+    (friday, "2026-03-16 09:00", Every::Weekday, "every weekday at 09:00"),
+    (saturday, "2026-03-16 18:00", Every::Weekday, "every weekday at 18:00"),
+    (
+      saturday,
+      "2026-03-17 18:00",
+      Every::Weekday,
+      "every weekday at 18:00, first on Tuesday at 18:00",
+    ),
+    (
+      thursday,
+      "2026-03-12 14:50",
+      half_hours,
+      "every 30 minutes, first today at 14:50",
+    ),
+    (
+      thursday,
+      "2027-01-05 03:00",
+      half_hours,
+      "every 30 minutes, first on 5 January 2027 at 03:00",
+    ),
+    // Whoever comes back after days still finds the question.
+    (saturday, "2026-03-13 09:00", Every::Day, "every day at 09:00"),
+    (
+      saturday,
+      "2026-03-13 09:00",
+      half_hours,
+      "every 30 minutes, first on 13 March at 09:00",
+    ),
+  ] {
+    let times = Times {
+      next: time(next),
+      every: Some(every),
+      clock: next[11..].to_owned(),
+      end: None,
+    };
+    assert_eq!(&*says.planned_from(&times, time(now), &zone), said, "{now}");
+  }
+  let once = Times {
+    next: time("2027-12-28 09:00"),
+    every: None,
+    clock: "09:00".to_owned(),
+    end: None,
+  };
+  assert_eq!(
+    &*says.planned_from(&once, time(thursday), &zone),
+    "on 28 December 2027 at 09:00"
+  );
+}
+
+#[test]
 fn words_every_day_and_month_has_its_name() {
   let says = english();
   // A Thursday.
@@ -279,6 +393,8 @@ fn words_what_is_called_by_a_name() {
       mode: Mode::Read,
       now: Now::Idle,
       ended: None,
+      next_planned: None,
+      missed: None,
     };
     assert_eq!(&*says.chat_name(&chat), said);
   }

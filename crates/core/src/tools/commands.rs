@@ -635,6 +635,7 @@ mod tests {
         known: &|_| None,
         account: None,
         given_up: &tokio_util::sync::CancellationToken::new(),
+        asked_at: &std::sync::OnceLock::new(),
       };
       tool.plan(&call).map(|plan| plan.needs)
     };

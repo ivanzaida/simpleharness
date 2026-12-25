@@ -82,7 +82,7 @@ without the other.
   there is no message box yet, so both stand alone in the middle of the window.
 - **Closing on purpose:** with nothing running, the runner ends too. Otherwise the window lists the chats that wait for you, then
   those in which an agent works, then those with only a command, and asks: close and keep working, or stop everything and close. The
-  cross leaves the window open. With no window and nothing left to do, the runner ends by itself.
+  cross leaves the window open. With no window, nothing left to do and no message planned for later, the runner ends by itself.
 - **A PDF is read by a program of its own**, `simpleharness-pdf.exe`. It is shipped beside the runner, which starts it for each PDF:
   one can be made so that its reader crashes or fills the memory, and that must not happen to the runner.
 - **One runner** for each person and data folder, however many windows there are. The pipe is open to that person's account only.
@@ -97,7 +97,7 @@ would be the same program there, started by `ssh`, whose input and output carry 
 - A key typed in the window goes to the runner once, and never back.
 - What the browser has to show is an address that the runner sends and the window opens.
 - What only Windows can do stays in few places of the core: starting programs, replacing files, resolving paths, keeping keys,
-  showing notices. A runner on Linux needs those written once more, and nothing in the window.
+  showing notices, waking at a time of day. A runner on Linux needs those written once more, and nothing in the window.
 
 Runners on other computers are not in the first version.
 
@@ -124,7 +124,7 @@ each does, takes and refuses.
   `present_plan` as well, which a helper does not have.
 - **Step 4, those that need the window or a service of their own:** `edit_notebook`, `code_info`, `browser`, `generate_image`,
   `worktree`, `run_script`, `remember`, `goal`, `schedule`. An agent finds them through `find_tools`
-  and calls them through `call_tool`, so that not every request carries thirty descriptions.
+  and calls them through `call_tool`, so that not every request carries thirty descriptions. A helper does not have `schedule` either.
 
 ### Modes and trusted folders
 
@@ -138,6 +138,7 @@ works in the mode of the chat that started it.
 | Write what other programs run by themselves, such as anything in `.git` or `.vscode` | asks | asks | runs |
 | Run a command, or type into a running one | asks | asks | runs |
 | Search the web or read a page | asks | asks | runs |
+| Plan a message for later | asks | asks | runs |
 | Tools and documents of your MCP servers | ask | ask | run |
 | Any file outside the workspace | asks | asks | runs |
 
@@ -169,6 +170,26 @@ stopped, or with an account at its limit; the chat then keeps what was not told.
 waits for you. See [commands](docs/tools/commands.md#an-agent-is-told-when-a-task-ends).
 A task belongs to its chat, keeps running between messages, when you switch agents and when the window is gone, and ends when
 you stop it or the runner. Work handed to another agent is not listed here but under Helpers.
+
+### Messages sent later
+
+A message can go at a time that was chosen, once or again and again: every day, every weekday, or every so many minutes, five at least.
+You plan one yourself, or an agent does with `schedule`. `docs/tools/later.md` says all of it.
+
+- At its time it goes as if it were sent then, with the agent, account, model and effort that were chosen with it, in the mode that the
+  chat has then. If an agent works, it waits as any other message does.
+- The time is that of this computer's clock: 9:00 stays 9:00 in summer time and in another time zone. More than ten minutes late,
+  because the computer slept or was off, it is not sent but shown as missed, and one that repeats goes on with its next time.
+- It is kept on the disk. As long as something is planned the runner stays when the last window is closed, but it does not keep the
+  computer awake, and nothing starts it after the computer was off.
+- An agent asks before it plans, with all the words, the times and the end, except in Autopilot. What it repeats ends after seven days,
+  unless it names another end; what you repeat goes on until you take it out. 20 for a chat at most.
+- What an agent has planned is no word from you, and the agent that gets it is told so. After 20 turns that began without a word from you
+  the next one is not sent.
+- While one window changes a planned message, it does not go, and no other window can change it.
+
+How you plan one in the window is drawn on the page `V2 - Waking and Later` and not built yet. Until then only agents plan messages, and
+the window asks you as for anything else.
 
 ### Your MCP servers
 
@@ -654,6 +675,7 @@ Each step is one module or more.
    - **`web_search`** through the search that Claude Code and Codex have themselves, with an account that is signed in, for risk 5.
      DeepSeek and the others search with it too.
    - The instructions that an MCP server gives for its tools reach every agent.
+   - **Messages sent later.** You choose when a message goes, once or again and again, or an agent plans one with `schedule`.
 5. **Release it.** Done when somebody who has never seen it installs it on a PC with nothing on it, and works with it.
    - A release build, an installer that needs no administrator, and updates that the app finds itself and installs when you say so.
    - It has been tried on a PC without Claude Code, Codex, Git or anything else of ours, and says clearly what is missing.
@@ -673,7 +695,7 @@ A search in what was said in your chats: it finds them by their name and project
 
 Runners on other computers. The window is built for them, see "Window and runner".
 
-Eight tools: `edit_notebook`, `code_info`, `generate_image`, `worktree`, `run_script`, `remember`, `goal` and `schedule`, see
+Seven tools: `edit_notebook`, `code_info`, `generate_image`, `worktree`, `run_script`, `remember` and `goal`, see
 `docs/tools.md`. Control of other programs on your screen.
 
 Workflows: several agents work on one task as a script tells them, as in Claude Code. They are drawn on the page `V2 - Workflows` of

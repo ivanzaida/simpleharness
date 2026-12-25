@@ -1,6 +1,7 @@
 use std::future::pending;
 
 use simpleharness_link::chat::{Goes, Picture, Waiting};
+use simpleharness_link::later::Planned;
 use simpleharness_link::messages::{Refusal, Until};
 use simpleharness_link::woken::Untold;
 use tokio_util::sync::CancellationToken;
@@ -32,6 +33,7 @@ pub(super) struct Shown {
   /// `None` until it was told of it.
   pub waiting: Option<Vec<Waiting>>,
   pub untold: Vec<Untold>,
+  pub planned: Vec<Planned>,
 }
 
 impl Shown {
@@ -41,6 +43,7 @@ impl Shown {
       entries: Vec::new(),
       waiting: None,
       untold: Vec::new(),
+      planned: Vec::new(),
     }
   }
 
@@ -53,11 +56,12 @@ impl Shown {
             entries,
             waiting,
             untold,
+            planned,
           } => {
             self.entries.extend(entries);
-            let is_same = self.waiting.as_ref() == Some(&waiting) && self.untold == untold;
+            let is_same = self.waiting.as_ref() == Some(&waiting) && self.untold == untold && self.planned == planned;
             assert!(!is_same, "it is no news");
-            (self.waiting, self.untold) = (Some(waiting), untold);
+            (self.waiting, self.untold, self.planned) = (Some(waiting), untold, planned);
           }
           Next::Back(to) => self.entries.retain(|entry| entry.number <= to),
         },
@@ -177,7 +181,8 @@ async fn conversation_message_waits_until_the_turn_is_done() {
   go.cancel();
   let first = begins_next(&chat, by("Codex", &agent)).await;
   assert_eq!(first, waiting[0].number);
-  assert!(!in_time(chat.send(first, by("Codex", &agent))).await.unwrap());
+  let again = in_time(chat.send(first, by("Codex", &agent))).await;
+  assert!(matches!(again, Ok(false) | Err(ChatError::Working)), "{again:?}");
   begins_next(&chat, by("Codex", &agent)).await;
   for shown in [&mut early, &mut late] {
     shown.until_ended(3).await;

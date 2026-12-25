@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+pub mod clock;
 pub mod keys;
 pub mod letters;
 pub mod limits;

@@ -160,6 +160,10 @@ impl Windows {
     }
   }
 
+  pub fn number(self: &Arc<Self>, window: &Window<Messages>) -> u64 {
+    self.seat(window).number
+  }
+
   pub fn looks_at(self: &Arc<Self>, window: &Window<Messages>, chat: Option<ChatId>) {
     let number = self.seat(window).number;
     self.notices.looks_at(number, chat);

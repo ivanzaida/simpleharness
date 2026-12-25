@@ -1,0 +1,82 @@
+# Messages sent later
+
+Part of [the built-in tools](../tools.md).
+
+A message goes at a time that was chosen, once or again and again, and begins a turn in its chat although nobody may be there. You plan
+one yourself, or an agent does it with `schedule`.
+
+## `schedule`
+
+| Argument | | |
+|---|---|---|
+| `action` | `plan`, `list` or `take_back` | plan a message, list what is planned in this chat, or take one back |
+| `message` | text | for `plan`: what the agent has to know and do then |
+| `at` | text, optional | when it goes, or goes first: `2026-12-10T09:00`, `09:00` for the next time that the clock says so, or `in 30 minutes` |
+| `every` | text, optional | repeat it: `day`, `weekday` for Monday to Friday, or `30 minutes`, five at least |
+| `until` | text, optional | the last day of what repeats, or a day and a time |
+| `times` | number, optional | how often it goes in all, in place of `until` |
+| `number` | number | for `take_back`: the number that `plan` or `list` has given |
+
+It is not in the list of every request; an agent finds it through [`find_tools`](finding-tools.md). A helper does not have it.
+
+**Planning asks you**, each time anew, with all the words of the message, when it goes, how often, and when it ends. Only in Autopilot it
+does not. If your yes takes long, the times stay those that you have read: what was over by then is left out, and if nothing is left,
+the agent is told to take a later time. What is hidden in the words is written out as its number, and goes like that.
+
+**What an agent repeats has an end:** after seven days, unless it names another one, a year ahead at the most. The question says how
+often it goes and when for the last time, and also when for the first, unless that is the very next time of a series by the day. A day
+in another year stands there with its year.
+
+Planned, the agent reads its number and all of its times with the day, and what time it is now:
+
+```
+Planned with the number 3221225473: it goes every weekday at 09:00, next on Thursday, 10 December 2026, 09:00, 5 times, the last on
+Wednesday, 16 December 2026, 09:00. It is Wednesday, 9 December 2026, 14:20 (Europe/Berlin) now.
+```
+
+`list` and `take_back` ask nothing. An agent takes back what an agent has planned in this chat. What you have planned only you take out.
+
+It refuses, without asking you anything,
+
+- a time that is over or more than a year away, a day that does not exist, such as 29 February in 2027, and one with a time zone;
+- what goes more often than every five minutes or only every few days, and a series that ends before it begins;
+- a message that is empty, or longer than 32 KB;
+- one more where 20 are planned already.
+
+## When it goes
+
+At its time a message goes as if it were sent then: with the agent, the account, the model and the effort that were chosen with it, in
+the mode that the chat has by then. If an agent works there, it waits like any other message. An agent that plans one is chosen with it
+as it works at that moment.
+
+- **The time is that of the clock on this computer.** 9:00 stays 9:00 when summer time begins or ends, and in another time zone it is 9:00
+  there. "In an hour" is an hour from now, whatever the clock says then. A time that summer time leaves out goes as much later; one that
+  comes twice goes once, the first time.
+- **If the clock is set** right by some minutes, nothing goes a second time. If it was days ahead, a series goes on from the right time.
+- **More than ten minutes late** it is not sent by itself, for example because the computer slept or was off, but stands there as not
+  sent, and you can send it. Of a series only the last one that was missed stands there, and the series goes on.
+- **Every five minutes, while a turn takes ten:** as long as one of a series still waits, no second one joins it.
+- **If it cannot go**, because its account is gone or signed out, or the project's folder is not there, it stands there with the reason. The
+  others that are due go all the same, and a series tries again at its next time.
+- **It keeps the runner**, also without a window, but not the computer: that may sleep. After the computer was off, it goes on once you open
+  the app.
+- If the runner is killed at the very moment, the next one sends the message, and never a second time.
+
+## Whose word it is
+
+What you have planned is your word. What an agent has planned is not, also after your yes: the agent that gets it is told who has planned
+it, that you have not written it, and that you may not be there. It allows nothing by itself: what asks you in the mode of the chat asks
+then as well, and waits for you.
+
+After 20 turns that began in this way without a word from you, the next one is not sent and says so. So an agent that plans one message
+after the other does not use up an account overnight.
+
+## What becomes of it
+
+- 20 can be planned in a chat. The next one is refused.
+- A chat that you have archived is back in the list when one goes there, or was missed there. With a chat that you delete goes what is
+  planned in it.
+- If you go back to before the message in whose turn an agent has planned something, that is gone too, also if it stands there as not
+  sent. What you have planned stays.
+- A chat that begins from another one has nothing of it, or it would go twice.
+- In a project that you remove from the list nothing goes. If you add it again, it is all there.
