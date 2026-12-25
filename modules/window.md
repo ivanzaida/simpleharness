@@ -380,7 +380,7 @@ how they are used in `examples/` and `tests/`.
 | 73 | 6 | The line around the window goes round its corners | round-corners | merged |
 | 74 | 6 | The row under a message shows only under the pointer, and fades | row-on-hover | merged |
 | 75 | 6 | Every control shows the hand, and the message box the text cursor only where one writes | right-cursor | merged |
-| 76 | 9 | The last small things | last-things | planned |
+| 76 | 9 | The last small things | last-things | merged |
 | 77 | 7 | The runner knows how much of an account is used | usage-asked | merged |
 | 78 | 7 | The card, the rows and the menu lines of usage | usage-parts | merged |
 | 79 | 8 | Usage in the window | usage-shown | merged |
