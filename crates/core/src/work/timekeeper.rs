@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::join_all;
-use jiff::ZonedDateTime;
+use jiff::{Timestamp, ZonedDateTime};
 use simpleharness_link::chat::ChatId;
 use tokio::sync::Mutex;
 use tokio::task::JoinSet;
@@ -13,6 +13,7 @@ use tokio_util::task::AbortOnDropHandle;
 
 use super::room::{Parts, Room};
 use super::rooms::Rooms;
+use super::standstill::Standstill;
 use crate::conversation::{Chat, ChatError, Upcoming};
 
 const NEXT_TRY: Duration = Duration::from_secs(60);
@@ -20,8 +21,8 @@ const NEXT_TRY: Duration = Duration::from_secs(60);
 pub struct Timekeeper(Mutex<Option<AbortOnDropHandle<()>>>);
 
 impl Timekeeper {
-  pub fn begin(parts: Arc<Parts>, rooms: Arc<Rooms>) -> Self {
-    let task = tokio::spawn(keep_time(parts, rooms));
+  pub fn begin(parts: Arc<Parts>, rooms: Arc<Rooms>, still: Arc<Standstill>) -> Self {
+    let task = tokio::spawn(keep_time(parts, rooms, still));
     Self(Mutex::new(Some(AbortOnDropHandle::new(task))))
   }
 
@@ -53,17 +54,21 @@ pub fn waits_for(parts: &Parts) -> Option<String> {
   ))
 }
 
-async fn keep_time(parts: Arc<Parts>, rooms: Arc<Rooms>) {
+async fn keep_time(parts: Arc<Parts>, rooms: Arc<Rooms>, still: Arc<Standstill>) {
   let mut timetable = parts.chats.timetable();
   let mut settings = parts.settings.follow();
   let mut clock = parts.clock.follow();
+  let mut standstill = still.follow();
   let mut begins = JoinSet::new();
   loop {
     // Before anything is looked at, so that no change is missed.
     settings.mark_unchanged();
     clock.mark_unchanged();
+    standstill.mark_unchanged();
+    let goes_since = still.goes_since();
+    still.save().await;
     let (now, planned) = (parts.clock.now(), there(&parts, &timetable.borrow_and_update()));
-    let looks = planned.iter().map(|(chat, _)| look(&parts, *chat, &now));
+    let looks = planned.iter().map(|(chat, _)| look(&parts, *chat, &now, goes_since));
     let mut is_well = true;
     for (looked, (chat, _)) in join_all(looks).await.into_iter().zip(&planned) {
       match looked {
@@ -87,14 +92,20 @@ async fn keep_time(parts: Arc<Parts>, rooms: Arc<Rooms>) {
       () = sleep(NEXT_TRY), if !is_well => {}
       Ok(()) = timetable.changed() => {}
       Ok(()) = settings.changed() => {}
+      Ok(()) = standstill.changed() => {}
       Some(_) = begins.join_next(), if !begins.is_empty() => {}
     }
   }
 }
 
-async fn look(parts: &Parts, chat: ChatId, now: &ZonedDateTime) -> Result<Option<Arc<Chat>>, ChatError> {
+async fn look(
+  parts: &Parts,
+  chat: ChatId,
+  now: &ZonedDateTime,
+  goes_since: Option<Timestamp>,
+) -> Result<Option<Arc<Chat>>, ChatError> {
   let chat = parts.chats.chat(chat).await?;
-  let begins = chat.look_at_the_clock(now).await?;
+  let begins = chat.look_at_the_clock(now, goes_since).await?;
   Ok(begins.then_some(chat))
 }
 

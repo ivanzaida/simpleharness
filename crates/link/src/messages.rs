@@ -240,7 +240,10 @@ pub enum Ask {
     path: String,
   },
 
+  /// Nothing begins by itself from then on, and with its last window the runner ends. What is planned is kept and does not go,
+  /// until somebody opens a window, begins something in one or says [`Ask::KeepWorking`].
   StopAll,
+  KeepWorking,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

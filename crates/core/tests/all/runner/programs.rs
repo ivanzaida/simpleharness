@@ -1,10 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Message, Now};
-use simpleharness_link::later::{First, When};
+use simpleharness_link::later::{Every, First, When};
 use simpleharness_link::local::{Local, Pipe, PipeError};
 use simpleharness_link::messages::{Ask, Messages};
 use simpleharness_link::runner::RunnerError;
@@ -14,6 +14,7 @@ use simpleharness_link::window::Link;
 use tokio::time::sleep;
 use url::Url;
 
+use super::ends::A_MOMENT;
 use super::screen::{Screen, soon, with};
 use super::stage::Stage;
 use super::{project, waits_for, writes};
@@ -167,6 +168,52 @@ async fn later_message_keeps_the_runner_which_says_why() {
     "the runner stays without a window stays_for=messages are planned in 1 chats, the next one for 2026-12-10 09:00\n";
   assert_eq!(log.matches(why).count(), 1, "{log}");
   assert!(!log.contains("FERRY"), "{log}");
+}
+
+#[tokio::test]
+async fn runner_ends_with_its_last_window_after_everything_was_stopped_whatever_is_planned() {
+  let set = Set::up([]).await;
+  let (stage, one) = (&set.stage, set.screen);
+  let other = Screen::following(&stage.local(0)).await;
+  let chat = one.begin(&set.project, None).await;
+  let plan = || {
+    let first = First::InMinutes(60);
+    Ask::Plan {
+      chat,
+      message: Message {
+        text: "Look".into(),
+        images: Vec::new(),
+      },
+      with: with(&set.account),
+      when: When {
+        first,
+        every: Some(Every::Day),
+      },
+    }
+  };
+  one.done(plan()).await;
+  one.done(Ask::StopAll).await;
+  drop(one);
+  sleep(A_MOMENT).await;
+  assert!(
+    other.ask(Ask::Remembered).await.is_ok(),
+    "it is there for the other one"
+  );
+  let started = stage.started();
+  let left = Instant::now();
+  drop(other);
+  stage.ended(started[0]).await;
+  assert!(left.elapsed() < A_WHILE);
+
+  let mut one = Screen::following(&stage.local(0)).await;
+  assert_eq!(stage.started().len(), 2);
+  one.open(chat).await;
+  one.until(|one| !one.open[&chat].planned.is_empty()).await;
+  drop(one);
+  sleep(A_WHILE).await;
+  let one = Screen::following(&stage.local(0)).await;
+  assert_eq!(stage.started().len(), 2, "it stays again for what is planned");
+  one.done(Ask::StopAll).await;
 }
 
 #[tokio::test]

@@ -1,8 +1,8 @@
 use std::future::pending;
 use std::pin::pin;
 
-use jiff::ZonedDateTime;
 use jiff::tz::TimeZone;
+use jiff::{Timestamp, ZonedDateTime};
 use simpleharness_core::conversation::{TakenBack, ToPlan};
 use simpleharness_core::times::{Rule, Wrong, clock};
 use simpleharness_link::chat::Goes;
@@ -56,7 +56,9 @@ async fn daily(chat: &Chat, words: &str) -> u64 {
 }
 
 pub(super) async fn looks(chat: &Chat, now: &ZonedDateTime) -> bool {
-  in_time(chat.look_at_the_clock(now)).await.unwrap()
+  in_time(chat.look_at_the_clock(now, Some(Timestamp::MIN)))
+    .await
+    .unwrap()
 }
 
 fn planned(shown: &Shown) -> Vec<(&str, u64)> {
@@ -707,7 +709,7 @@ async fn later_message_that_is_due_while_somebody_goes_back_waits_behind_the_new
       tokio::task::yield_now().await;
     }
     let nine = morning(0);
-    let mut look = pin!(chat.look_at_the_clock(&nine));
+    let mut look = pin!(chat.look_at_the_clock(&nine, Some(Timestamp::MIN)));
     assert!(
       futures_util::poll!(&mut look).is_pending(),
       "nobody knows yet what stays"
@@ -807,7 +809,7 @@ async fn later_messages_of_a_chat_are_twenty_at_most_and_go_with_it() {
   daily(&other, "Look.").await;
   for chat in [chat, other] {
     runner.chats.delete(chat.id()).await.unwrap();
-    assert!(chat.look_at_the_clock(&morning(5)).await.is_err());
+    assert!(chat.look_at_the_clock(&morning(5), Some(Timestamp::MIN)).await.is_err());
   }
   assert!(runner.chats.timetable().borrow().is_empty());
   assert_eq!((rows(&runner, "chat_later"), rows(&runner, "chat_waiting")), (0, 0));
