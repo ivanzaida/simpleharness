@@ -40,8 +40,7 @@ pub enum Act {
 #[derive(Default)]
 pub struct Board {
   chats: HashMap<ChatId, Own>,
-  /// By the number of the window.
-  looks: HashMap<u64, ChatId>,
+  chat_by_window: HashMap<u64, ChatId>,
 }
 
 #[derive(Default)]
@@ -49,8 +48,7 @@ struct Own {
   agent: String,
   account: String,
   said: Said,
-  /// Those that wait for an answer and that the person has not seen.
-  asked: BTreeMap<u64, Subject>,
+  unseen: BTreeMap<u64, Subject>,
   /// Until it is sure that nothing follows at once.
   over: Option<Subject>,
   shown: Shown,
@@ -87,24 +85,24 @@ impl Board {
   pub fn hear(&mut self, news: News, notify: &dyn Fn() -> Notify) -> Option<Act> {
     let (chat, happened) = match news {
       News::LooksAt { window, chat: None } => {
-        self.looks.remove(&window);
+        self.chat_by_window.remove(&window);
         return None;
       }
       News::LooksAt {
         window,
         chat: Some(chat),
       } => {
-        self.looks.insert(window, chat);
+        self.chat_by_window.insert(window, chat);
         return self.chats.entry(chat).or_default().has_nothing_to_tell(chat);
       }
       News::OfChat(chat, Happened::Deleted) => {
-        self.looks.retain(|_, at| *at != chat);
+        self.chat_by_window.retain(|_, at| *at != chat);
         return self.chats.remove(&chat).unwrap_or_default().takes_away(chat);
       }
       News::OfChat(chat, happened) => (chat, happened),
     };
-    let looks = &self.looks;
-    let is_told = |about: About| !looks.values().any(|at| *at == chat) && about.is_wanted(notify());
+    let chat_by_window = &self.chat_by_window;
+    let is_told = |about: About| !chat_by_window.values().any(|at| *at == chat) && about.is_wanted(notify());
     self.chats.entry(chat).or_default().hear(chat, happened, is_told)
   }
 }
@@ -137,20 +135,20 @@ impl Own {
           who: who.clone(),
           question: question.clone(),
         };
-        self.asked.insert(entry.number, asks.clone());
+        self.unseen.insert(entry.number, asks.clone());
         return Some(self.shows(chat, Shown::Question(entry.number), asks));
       }
       // Whoever answers one has all of them before them.
       What::Answered { .. } => {
-        self.asked.clear();
+        self.unseen.clear();
         if let Shown::Question(_) = self.shown {
           return self.takes_away(chat);
         }
       }
       What::Withdrawn { question } => {
-        self.asked.remove(question);
+        self.unseen.remove(question);
         if self.shown == Shown::Question(*question) {
-          let other = self.asked.last_key_value();
+          let other = self.unseen.last_key_value();
           return match other.map(|(number, asks)| (*number, asks.clone())) {
             Some((number, asks)) => Some(self.shows(chat, Shown::Question(number), asks)),
             None => self.takes_away(chat),
@@ -179,7 +177,7 @@ impl Own {
   }
 
   fn has_nothing_to_tell(&mut self, chat: ChatId) -> Option<Act> {
-    self.asked.clear();
+    self.unseen.clear();
     self.over = None;
     self.takes_away(chat)
   }
@@ -331,9 +329,8 @@ mod tests {
       assert_eq!(told.enters(what), None);
     }
     assert_eq!(told.ends(Ended::Done), shows_done("Fixed."));
-    // The next one has nothing of it.
     assert_eq!(told.begins(), TAKES_AWAY);
-    assert_eq!(told.ends(Ended::Done), shows_done(""));
+    assert_eq!(told.ends(Ended::Done), shows_done(""), "nothing of the turn before");
   }
 
   #[test]

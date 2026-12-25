@@ -17,7 +17,6 @@ fn now(screen: &Screen) -> Place {
   screen.desk.places.now().get_untracked()
 }
 
-/// `None` if a window that is open has taken it.
 fn starts(stage: &Stage, data: &Path, argument: Option<&str>) -> Option<(Door, Option<ChatId>)> {
   match stage.block_on(started(data, argument.map(OsString::from))) {
     Started::HandedOver => None,

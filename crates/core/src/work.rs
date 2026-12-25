@@ -177,7 +177,7 @@ impl Work {
     // First, so that none of the turns that end now is followed by an ask.
     self.parts.usage.close().await;
     self.rooms.stop_all().await;
-    self.notices.close().await;
+    self.notices.close_once_all_is_told().await;
     self.parts.browser.close().await;
     self.parts.limits.save().await;
     self.parts.usage.save().await;

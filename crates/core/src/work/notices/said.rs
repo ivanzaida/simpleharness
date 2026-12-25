@@ -3,12 +3,11 @@ use std::mem;
 /// Of a long answer only its beginning is told, but how much of it is taken back is counted from its end.
 const KEPT: usize = 16 * 1024;
 
-/// What the agent has said since its last call. That is its answer, if no other call follows.
 #[derive(Default)]
 pub struct Said {
   beginning: String,
   bytes: u64,
-  before: String,
+  before_last_call: String,
 }
 
 impl Said {
@@ -34,7 +33,7 @@ impl Said {
   pub fn calls(&mut self) {
     let beginning = mem::take(&mut self.beginning);
     if !beginning.trim().is_empty() {
-      self.before = beginning;
+      self.before_last_call = beginning;
     }
     self.bytes = 0;
   }
@@ -42,7 +41,7 @@ impl Said {
   /// If the turn ended with a call, it is what was said before that.
   pub fn answer(mut self) -> String {
     self.calls();
-    self.before
+    self.before_last_call
   }
 }
 

@@ -115,7 +115,6 @@ fn notice_comes_when_an_agent_is_done_or_needs_the_person_and_goes_once_it_is_se
     one.done(Ask::LooksAt(Some(chat))).await;
     windows.shows_nothing(chat).await;
 
-    // Before their eyes, and in the window that is not in front.
     other.done(Ask::LooksAt(None)).await;
     one.say(chat, &account, "Again?").await;
     one.until_ended(chat, 2).await;
