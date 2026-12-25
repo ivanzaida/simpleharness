@@ -123,7 +123,6 @@ impl State {
 }
 
 impl Chat {
-  /// Whether it is of any use now, for this agent.
   pub async fn can_compact(&self, by: &Begun) -> Result<(), ChatError> {
     self.shared.all_saved().await;
     if self.shared.state().outcome.is_none() {
@@ -154,7 +153,7 @@ impl Chat {
     Ok(())
   }
 
-  /// For one that has waited. `false` if it is not the next one any more.
+  /// `false` if it is not the next one any more.
   pub async fn send_compact(
     &self,
     waiting: u64,
@@ -180,7 +179,6 @@ impl Chat {
     Ok(begun.is_some())
   }
 
-  /// Of one that has waited until there was nothing left to sum up.
   pub fn drop_compact(&self, waiting: u64) {
     self.shared.change(|state| {
       state.take_compact(waiting);

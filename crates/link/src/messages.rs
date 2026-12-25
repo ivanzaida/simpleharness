@@ -135,8 +135,8 @@ pub enum Ask {
     message: Message,
     with: With,
   },
-  /// If an agent works, one for it comes to the front, and one for another is the next after this turn. Otherwise its turn
-  /// begins at once, and this is refused like [`Ask::Say`]. Nothing happens if it does not wait any more.
+  /// If an agent works, one for it comes to the front. One for another, or with a command, is the next after this turn.
+  /// Otherwise its turn begins at once, and this is refused like [`Ask::Say`]. Nothing happens if it does not wait any more.
   /// One that is planned goes now and not at its time. If it repeats, it goes now as well.
   SendNow {
     chat: ChatId,

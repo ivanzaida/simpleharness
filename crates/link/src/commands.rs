@@ -37,8 +37,8 @@ impl Command {
   }
 }
 
-/// A skill, or a file in `.claude/commands`. Name and description are often from somebody else: both are one line without
-/// anything that nobody could see.
+/// Also of a file in `.claude/commands`. Name and description are often from somebody else: both are one line without anything
+/// that nobody could see.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Offered {
   /// Can have capital letters and spaces, and be that of a command of ours. Two can have the same one, if one of them has a
