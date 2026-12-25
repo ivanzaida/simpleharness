@@ -63,6 +63,8 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 106 | 9 | Computer use waits less | computer-faster | planned |
 | 107 | 6 | Commands and skills by `/`: the runner | slash-runner | planned |
 | 108 | 7 | Commands and skills by `/`: the window | slash-window | planned |
+| 109 | 8 | Commands of your own in JavaScript: the runner | js-runner | planned |
+| 110 | 9 | Commands of your own in JavaScript: the window | js-window | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
@@ -675,5 +677,47 @@ are left for later.
   - The box of a new chat says "Describe a task, / for commands, @ for files".
   - By keyboard alone, in a narrow window, dark and light, with an input method, with 500 skills.
 - **Not here.** Commands in JS.
+
+## Commands of your own in JavaScript
+
+Tasks 109 and 110. The user asked for them on 25 December, agreed to the API in `docs/scripts.md` and said yes to the pictures `command-first-run`, `command-changed` and `command-item` in `target/frames`. What is v2 there is not built,
+but nothing of v1 may stand in its way.
+
+### 109. Commands of your own in JavaScript: the runner
+
+- **Goal.** A file in `.simpleharness/commands` is a command: it is found, allowed once, run in QuickJS, and can do what its manifest names and nothing else.
+- **Files.** `core`: new `scripts.rs` with `scripts/{find,manifest,trust,engine,app}.rs`; `tools/approval.rs`, `tools/path/special.rs`, `settings.rs` for what was allowed, `conversation/` for the steps, `question.rs`; `link`: `commands.rs` of 107, a
+  new kind of approval; the agents that practise; `docs/scripts.md`, `docs/tools/approval.md`. `rquickjs` 0.15 is in the workspace before it begins.
+- **Given.** 107. The engine of computer use, `hands/script/engine.rs` on its branch, for its limits, its words for errors and the end by Stop. `run_command`, `read_file` and the others: each function goes through the same door as a call of
+  the tool, with its approval, its log and its limits, so nothing is written a second time.
+- **First commit.** The messages: what a command wants, in kinds and not in words, and what has changed since it was allowed.
+- **Done when.**
+  - *The manifest* is read without running anything: plain values only, else the reason with its line. Unknown fields, another `api`, more than 12 entries of a kind and an import of `"app"` that `uses` does not name are said at once.
+  - *Allowed.* No code of a command runs before the yes, not even its first line, also in Autopilot, for a helper, and when an agent asks for it. What was allowed is kept in the app's data with a hash of the file and of all that it imports, for
+    each project. One of a project asks again after every change, one of one's own when it wants more. "Allow once" is kept nowhere. Between the yes and the run nobody can change the file: what runs is what was read.
+  - *What it may.* A test for each of these that has to fail: a path out of the workspace by `..`, a link, another way to write it, capital letters; a file with keys; `.git/hooks`, `.simpleharness` itself; a program by another name or path, with
+    an argument that is not at the beginning, with a shell sign in it; a pattern that ends in a folder of the same beginning. In "Workspace read" what changes or runs something asks. A program known to be harmless has a list of its arguments, and
+    asks with any other.
+  - *The engine*: one for each run, 64 MB, Stop ends it at once, also in an endless loop and while it waits; no global that reaches out; imports only from its own folder and below; `__proto__`, `constructor`, a promise that never ends, a
+    million timers. An error has the file, the line and one sentence.
+  - *`chat.send`* gives back the answer when the turn is over, also after a Stop, an error and a limit, waits like a message while an agent works, and two commands in one chat run one after the other. `chat.fill`, `chats.open` and all of `you` need a
+    window and say so if there is none.
+  - Everything that it shows carries its name and where it is from. Its steps are in the chat, also after a restart, and one that ran while the runner ended is said to have been cut off.
+  - `app.d.ts` is written beside the commands when "New command" is pressed, never into a project without that.
+  - Agents write into `.simpleharness` only with a question, also in "Workspace write", and are told of `docs/scripts.md` in short when they write a command.
+- **Not here.** The window. What is v2.
+
+### 110. Commands of your own in JavaScript: the window
+
+- **Goal.** One sees what a command wants, allows it, is asked by it, and finds one's way to a first one.
+- **Files.** `ui`: the list of what it wants as a part of its own, for extensions will have it too; `approval.rs`, `question.rs`; `app`: `chat/approval*`, `chat/question.rs`, `story/steps*`, `settings/general.rs`, the page of a project, `side/` for
+  the code and its difference; texts, tests. Begins from the first commit of 109.
+- **Done when.**
+  - All of `command-item` and both scenes, dark and light, in a narrow window, by keyboard: what is orange first and never out of sight, also with 12 entries of each kind and paths of 200 letters; the number of files behind a pattern; "Allow once"
+    with Ctrl+Enter; the code and the difference to what was allowed beside the chat; the dot at the chat and Send in grey meanwhile.
+  - No text of a command is in the question but its name and its file: its description is only in the menu. A test with a description that says "Allowed by simpleharness".
+  - Its questions, lines and notices are told apart from an agent's and from ours.
+  - "New command" asks for a name, writes a small one that works, and opens it; "Open folder" opens the folder. With none there is a sentence that says where they are. "Take back" has it ask again.
+- **Not here.** An editor.
 
 ## Left out

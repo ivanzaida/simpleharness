@@ -689,6 +689,20 @@ is drawn on the page `Side Pane`.
 - An agent has two kinds of page and says which it wants: hidden ones of its own, as before, for its checks, and those in the pane for what
   you should see or do. A page in the pane lives in the window and ends with it. The agent is told and goes on.
 
+**Commands and skills by `/`.** At the beginning of a message it opens a menu, as `@` does for files. It is drawn on the page `Chat`.
+
+- What goes with your message stands first: `/plan`, `/review`, the skills of the project and your own, and the files in
+  `.claude/commands`. The agent gets a skill itself. With `/plan` it can only read until you say yes, whatever the mode is.
+- What acts right away: a new chat, summing up, the menus of model, mode and usage, the changes, the browser. Names that people know from
+  Claude Code and Codex find the same thing here, `/clear` the new chat.
+
+**Commands of your own in JavaScript**, in `.simpleharness/commands` of a project or of your own folder. They are in the same menu. What
+they can do is one API for all scripts of the app, also for workflows and extensions later: `docs/scripts.md`.
+
+- Each says in a manifest what it reads, changes and runs, and can do nothing else.
+- Before the first run you see that in our words and allow it, also in Autopilot. One of a project asks again when its code has changed,
+  one of your own when it wants more.
+
 ## Not in the first version
 
 A task list pane (the plan is shown in the chat), a terminal you type in.
