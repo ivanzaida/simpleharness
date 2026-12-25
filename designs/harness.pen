@@ -102331,6 +102331,1243 @@
               ]
             }
           ]
+        },
+        {
+          "type": "frame",
+          "id": "ZgNpV",
+          "x": 10204,
+          "y": 3080,
+          "name": "Browser Close While in Use",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "pzbix",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "pA1Nn",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "DzBhS": {
+                      "variant": {
+                        "state": "off"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "u3czr",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "AY7Iw",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "cP69y": {
+                          "variant": {
+                            "status": "working"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "D2lQjj",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        0,
+                        0,
+                        "$space-sm",
+                        0
+                      ],
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "H0yTYH",
+                          "name": "Chat Area",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            "$space-xl",
+                            0,
+                            0,
+                            0
+                          ],
+                          "alignItems": "center",
+                          "clip": true,
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "WKQxS",
+                              "name": "Chat",
+                              "width": 640,
+                              "layout": "vertical",
+                              "gap": 40,
+                              "children": [
+                                {
+                                  "id": "GqASi",
+                                  "type": "ref",
+                                  "ref": "JsivQ",
+                                  "name": "Your Message",
+                                  "width": "fill_container",
+                                  "variant": {
+                                    "length": "short"
+                                  },
+                                  "descendants": {
+                                    "Z600g": {
+                                      "content": "Start the server so I can try the import."
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "YYKBL",
+                                  "name": "Codex Reply",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "gap": "$space-sm",
+                                  "children": [
+                                    {
+                                      "id": "j0WR4",
+                                      "type": "ref",
+                                      "ref": "vpPBn",
+                                      "name": "Codex Byline",
+                                      "descendants": {
+                                        "x7UYnq": {
+                                          "variant": {
+                                            "agent": "codex"
+                                          }
+                                        },
+                                        "fzJ0n": {
+                                          "content": "Codex"
+                                        },
+                                        "uTsgT": {
+                                          "content": "GPT-6.3-Astra"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "BJ0o6",
+                                      "type": "ref",
+                                      "ref": "egk6Z",
+                                      "name": "Started Step",
+                                      "descendants": {
+                                        "mgxcD": {
+                                          "content": "Started"
+                                        },
+                                        "nhFzp": {
+                                          "content": "cargo run -- serve"
+                                        },
+                                        "hwRjb": {
+                                          "content": "in the background"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "tVjC3",
+                                      "name": "Server Words",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "children": [
+                                        {
+                                          "type": "frame",
+                                          "id": "Vb7w3",
+                                          "name": "Server Line",
+                                          "height": 21,
+                                          "gap": "$space-xs",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "WIlxv",
+                                              "name": "Server Text",
+                                              "fill": "$text",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-body",
+                                              "fontWeight": "$weight-regular",
+                                              "content": "The server is running at"
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "xHy6v",
+                                              "name": "Server Link",
+                                              "fill": "$link",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-body",
+                                              "fontWeight": "$weight-regular",
+                                              "content": "http://localhost:8080"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "Jy8NY",
+                                          "name": "Server Rest",
+                                          "width": "fill_container",
+                                          "fill": "$text",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": "$size-body",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "It keeps running while we talk, and I can stop it when you’re done.",
+                                          "textGrowth": "fixed-width"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "kwXhb",
+                                  "type": "ref",
+                                  "ref": "JsivQ",
+                                  "name": "Your Message",
+                                  "width": "fill_container",
+                                  "variant": {
+                                    "length": "short"
+                                  },
+                                  "descendants": {
+                                    "Z600g": {
+                                      "content": "Import harbour.csv yourself. Does the blank line still stop it?"
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "obAtf",
+                                  "name": "Codex Reply",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "gap": "$space-sm",
+                                  "children": [
+                                    {
+                                      "id": "pyW0Q",
+                                      "type": "ref",
+                                      "ref": "vpPBn",
+                                      "name": "Codex Byline"
+                                    },
+                                    {
+                                      "id": "NhLfh",
+                                      "type": "ref",
+                                      "ref": "egk6Z",
+                                      "name": "Browser Step",
+                                      "variant": {
+                                        "state": "running"
+                                      },
+                                      "descendants": {
+                                        "Ygmdx": {
+                                          "content": "Using"
+                                        },
+                                        "PX022": {
+                                          "content": "the browser",
+                                          "fontSize": "$size-label",
+                                          "fontFamily": "$font-ui",
+                                          "fontWeight": "$weight-regular"
+                                        },
+                                        "r2zwMN": {
+                                          "content": "localhost:8080/import, 3 s"
+                                        },
+                                        "Ql46I": {
+                                          "icon": "panel-right"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "kLSot",
+                          "name": "Input Area",
+                          "width": 680,
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "children": [
+                            {
+                              "id": "Q3ykZj",
+                              "type": "ref",
+                              "ref": "wxrmV",
+                              "name": "Changes Line",
+                              "width": "fill_container"
+                            },
+                            {
+                              "id": "RTW9O",
+                              "type": "ref",
+                              "ref": "NB1A9",
+                              "name": "Message Box",
+                              "width": "fill_container",
+                              "descendants": {
+                                "gQPt0": {
+                                  "content": "Codex is working"
+                                },
+                                "wfEqy": {
+                                  "enabled": false
+                                },
+                                "VhQN1": {
+                                  "enabled": true
+                                }
+                              }
+                            },
+                            {
+                              "id": "UJmqL",
+                              "type": "ref",
+                              "ref": "N6bGX",
+                              "name": "Settings Row",
+                              "width": "fill_container"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "d7vK1F",
+                      "name": "Side Panes",
+                      "width": 520,
+                      "height": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-sm",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "h2h4uS",
+                          "name": "Browser Pane",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "fill": "$panel",
+                          "cornerRadius": "$radius-xl",
+                          "layout": "vertical",
+                          "clip": true,
+                          "children": [
+                            {
+                              "id": "onWPv",
+                              "type": "ref",
+                              "ref": "KCbcG",
+                              "name": "Browser Pane Heading",
+                              "width": "fill_container",
+                              "stroke": "$line",
+                              "strokeWidth": {
+                                "bottom": 1
+                              },
+                              "strokeAlignment": "inner",
+                              "descendants": {
+                                "N8tM6": {
+                                  "content": "Browser"
+                                },
+                                "YLYAL": {
+                                  "enabled": false
+                                },
+                                "oGvVF": {
+                                  "type": "frame",
+                                  "id": "yiUkX",
+                                  "name": "Pane Buttons",
+                                  "gap": "$space-2xs",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "id": "X9Wxn",
+                                      "type": "ref",
+                                      "ref": "xbWyw",
+                                      "name": "New Page",
+                                      "descendants": {
+                                        "zDZ4i": {
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "plus"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "Opnhh",
+                                      "type": "ref",
+                                      "ref": "xbWyw",
+                                      "name": "Pin Pane",
+                                      "descendants": {
+                                        "zDZ4i": {
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "pin"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "yA7rB",
+                                      "type": "ref",
+                                      "ref": "xbWyw",
+                                      "name": "Expand Pane",
+                                      "descendants": {
+                                        "zDZ4i": {
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "maximize-2"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "vLdXf",
+                                      "type": "ref",
+                                      "ref": "xbWyw",
+                                      "name": "Close Pane",
+                                      "descendants": {
+                                        "zDZ4i": {
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "x"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            },
+                            {
+                              "id": "k5ktu",
+                              "type": "ref",
+                              "ref": "ihyt3",
+                              "name": "Address Row",
+                              "width": "fill_container",
+                              "variant": {
+                                "who": "both"
+                              },
+                              "descendants": {
+                                "gQ33U": {
+                                  "content": "localhost:8080/import"
+                                }
+                              }
+                            },
+                            {
+                              "id": "wUGs3",
+                              "type": "ref",
+                              "ref": "KjIzy",
+                              "name": "Page Strip",
+                              "width": "fill_container",
+                              "variant": {
+                                "says": "works"
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "LYASb",
+                              "name": "Page Room",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "none",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "X9RipZ",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Web Page",
+                                  "theme": {
+                                    "mode": "light"
+                                  },
+                                  "width": 520,
+                                  "height": 760,
+                                  "fill": "$panel",
+                                  "layout": "vertical",
+                                  "clip": true,
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "i3wzw6",
+                                      "name": "Site Head",
+                                      "width": "fill_container",
+                                      "height": 48,
+                                      "stroke": "$line",
+                                      "strokeWidth": {
+                                        "bottom": 1
+                                      },
+                                      "strokeAlignment": "inner",
+                                      "gap": "$space-lg",
+                                      "padding": [
+                                        0,
+                                        "$space-lg"
+                                      ],
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "foNcn",
+                                          "name": "Site Name",
+                                          "fill": "$text",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": "$size-body",
+                                          "fontWeight": "$weight-semibold",
+                                          "content": "Ferry times"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "i4UlTz",
+                                          "name": "Site Timetable",
+                                          "fill": "$soft",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": "$size-label",
+                                          "fontWeight": "$weight-regular",
+                                          "content": "Timetable"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "qawqI",
+                                          "name": "Site Fares",
+                                          "fill": "$soft",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": "$size-label",
+                                          "fontWeight": "$weight-regular",
+                                          "content": "Fares"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "Y4jR3",
+                                          "name": "Site Import",
+                                          "fill": "$link",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": "$size-label",
+                                          "fontWeight": "$weight-medium",
+                                          "content": "Import"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "atIe5",
+                                      "name": "Page Body",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-md",
+                                      "padding": "$space-lg",
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "QDVUE",
+                                          "name": "Page Heading",
+                                          "fill": "$text",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": "$size-heading",
+                                          "fontWeight": "$weight-semibold",
+                                          "content": "Import a timetable"
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "vIA1D",
+                                          "name": "File Row",
+                                          "width": "fill_container",
+                                          "layout": "vertical",
+                                          "gap": "$space-xs",
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "klS32",
+                                              "name": "File Label",
+                                              "fill": "$soft",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular",
+                                              "content": "File"
+                                            },
+                                            {
+                                              "type": "frame",
+                                              "id": "nB0Jx",
+                                              "name": "File Field",
+                                              "width": "fill_container",
+                                              "height": 36,
+                                              "stroke": "$edge",
+                                              "strokeWidth": 1,
+                                              "strokeAlignment": "inner",
+                                              "cornerRadius": "$radius-md",
+                                              "padding": [
+                                                0,
+                                                "$space-md"
+                                              ],
+                                              "alignItems": "center",
+                                              "children": [
+                                                {
+                                                  "type": "text",
+                                                  "id": "E1efl",
+                                                  "name": "File Value",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-label",
+                                                  "fontWeight": "$weight-regular",
+                                                  "content": "harbour.csv"
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "NkfTn",
+                                          "name": "Table",
+                                          "width": "fill_container",
+                                          "stroke": "$line",
+                                          "strokeWidth": 1,
+                                          "strokeAlignment": "inner",
+                                          "cornerRadius": "$radius-lg",
+                                          "layout": "vertical",
+                                          "clip": true,
+                                          "children": [
+                                            {
+                                              "type": "frame",
+                                              "id": "g3HT0N",
+                                              "name": "Table Head",
+                                              "width": "fill_container",
+                                              "height": 36,
+                                              "stroke": "$line",
+                                              "strokeWidth": {
+                                                "bottom": 1
+                                              },
+                                              "strokeAlignment": "inner",
+                                              "children": [
+                                                {
+                                                  "type": "frame",
+                                                  "id": "rXLbR",
+                                                  "name": "Cell",
+                                                  "width": "fill_container",
+                                                  "height": "fill_container",
+                                                  "padding": [
+                                                    0,
+                                                    "$space-sm"
+                                                  ],
+                                                  "alignItems": "center",
+                                                  "children": [
+                                                    {
+                                                      "type": "text",
+                                                      "id": "uxuFU",
+                                                      "name": "Cell Text",
+                                                      "fill": "$soft",
+                                                      "fontFamily": "$font-ui",
+                                                      "fontSize": "$size-caption",
+                                                      "fontWeight": "$weight-regular",
+                                                      "content": "Row"
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "frame",
+                                                  "id": "yKNyA",
+                                                  "name": "Cell",
+                                                  "width": "fill_container",
+                                                  "height": "fill_container",
+                                                  "padding": [
+                                                    0,
+                                                    "$space-sm"
+                                                  ],
+                                                  "alignItems": "center",
+                                                  "children": [
+                                                    {
+                                                      "type": "text",
+                                                      "id": "yfuTb",
+                                                      "name": "Cell Text",
+                                                      "fill": "$soft",
+                                                      "fontFamily": "$font-ui",
+                                                      "fontSize": "$size-caption",
+                                                      "fontWeight": "$weight-regular",
+                                                      "content": "Route"
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "frame",
+                                                  "id": "TqotI",
+                                                  "name": "Cell",
+                                                  "width": "fill_container",
+                                                  "height": "fill_container",
+                                                  "padding": [
+                                                    0,
+                                                    "$space-sm"
+                                                  ],
+                                                  "alignItems": "center",
+                                                  "children": [
+                                                    {
+                                                      "type": "text",
+                                                      "id": "GYe6Y",
+                                                      "name": "Cell Text",
+                                                      "fill": "$soft",
+                                                      "fontFamily": "$font-ui",
+                                                      "fontSize": "$size-caption",
+                                                      "fontWeight": "$weight-regular",
+                                                      "content": "Leaves"
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "frame",
+                                              "id": "ep21b",
+                                              "name": "Table Row",
+                                              "width": "fill_container",
+                                              "height": 36,
+                                              "stroke": "$line",
+                                              "strokeWidth": {
+                                                "bottom": 1
+                                              },
+                                              "strokeAlignment": "inner",
+                                              "children": [
+                                                {
+                                                  "type": "frame",
+                                                  "id": "fDoJ7",
+                                                  "name": "Cell",
+                                                  "width": "fill_container",
+                                                  "height": "fill_container",
+                                                  "padding": [
+                                                    0,
+                                                    "$space-sm"
+                                                  ],
+                                                  "alignItems": "center",
+                                                  "children": [
+                                                    {
+                                                      "type": "text",
+                                                      "id": "XLHbo",
+                                                      "name": "Cell Text",
+                                                      "fill": "$text",
+                                                      "fontFamily": "$font-ui",
+                                                      "fontSize": "$size-label",
+                                                      "fontWeight": "$weight-regular",
+                                                      "content": "15"
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "frame",
+                                                  "id": "z2pEF",
+                                                  "name": "Cell",
+                                                  "width": "fill_container",
+                                                  "height": "fill_container",
+                                                  "padding": [
+                                                    0,
+                                                    "$space-sm"
+                                                  ],
+                                                  "alignItems": "center",
+                                                  "children": [
+                                                    {
+                                                      "type": "text",
+                                                      "id": "O3zOs",
+                                                      "name": "Cell Text",
+                                                      "fill": "$text",
+                                                      "fontFamily": "$font-ui",
+                                                      "fontSize": "$size-label",
+                                                      "fontWeight": "$weight-regular",
+                                                      "content": "Harbour"
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "frame",
+                                                  "id": "DiupA",
+                                                  "name": "Cell",
+                                                  "width": "fill_container",
+                                                  "height": "fill_container",
+                                                  "padding": [
+                                                    0,
+                                                    "$space-sm"
+                                                  ],
+                                                  "alignItems": "center",
+                                                  "children": [
+                                                    {
+                                                      "type": "text",
+                                                      "id": "d3otM",
+                                                      "name": "Cell Text",
+                                                      "fill": "$text",
+                                                      "fontFamily": "$font-ui",
+                                                      "fontSize": "$size-label",
+                                                      "fontWeight": "$weight-regular",
+                                                      "content": "17:20"
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "frame",
+                                              "id": "Zwqzp",
+                                              "name": "Table Row",
+                                              "width": "fill_container",
+                                              "height": 36,
+                                              "stroke": "$line",
+                                              "strokeWidth": {
+                                                "bottom": 1
+                                              },
+                                              "strokeAlignment": "inner",
+                                              "children": [
+                                                {
+                                                  "type": "frame",
+                                                  "id": "XNMDF",
+                                                  "name": "Cell",
+                                                  "width": "fill_container",
+                                                  "height": "fill_container",
+                                                  "padding": [
+                                                    0,
+                                                    "$space-sm"
+                                                  ],
+                                                  "alignItems": "center",
+                                                  "children": [
+                                                    {
+                                                      "type": "text",
+                                                      "id": "evARj",
+                                                      "name": "Cell Text",
+                                                      "fill": "$text",
+                                                      "fontFamily": "$font-ui",
+                                                      "fontSize": "$size-label",
+                                                      "fontWeight": "$weight-regular",
+                                                      "content": "16"
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "frame",
+                                                  "id": "fxapi",
+                                                  "name": "Cell",
+                                                  "width": "fill_container",
+                                                  "height": "fill_container",
+                                                  "padding": [
+                                                    0,
+                                                    "$space-sm"
+                                                  ],
+                                                  "alignItems": "center",
+                                                  "children": [
+                                                    {
+                                                      "type": "text",
+                                                      "id": "x3JmhM",
+                                                      "name": "Cell Text",
+                                                      "fill": "$text",
+                                                      "fontFamily": "$font-ui",
+                                                      "fontSize": "$size-label",
+                                                      "fontWeight": "$weight-regular",
+                                                      "content": "Harbour"
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "frame",
+                                                  "id": "xbTDT",
+                                                  "name": "Cell",
+                                                  "width": "fill_container",
+                                                  "height": "fill_container",
+                                                  "padding": [
+                                                    0,
+                                                    "$space-sm"
+                                                  ],
+                                                  "alignItems": "center",
+                                                  "children": [
+                                                    {
+                                                      "type": "text",
+                                                      "id": "eC7LV",
+                                                      "name": "Cell Text",
+                                                      "fill": "$text",
+                                                      "fontFamily": "$font-ui",
+                                                      "fontSize": "$size-label",
+                                                      "fontWeight": "$weight-regular",
+                                                      "content": "19:05"
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "frame",
+                                              "id": "xE5Id",
+                                              "name": "Table Row",
+                                              "width": "fill_container",
+                                              "height": 36,
+                                              "stroke": "$line",
+                                              "strokeWidth": {
+                                                "bottom": 1
+                                              },
+                                              "strokeAlignment": "inner",
+                                              "children": [
+                                                {
+                                                  "type": "frame",
+                                                  "id": "F3Kik",
+                                                  "name": "Cell",
+                                                  "width": "fill_container",
+                                                  "height": "fill_container",
+                                                  "padding": [
+                                                    0,
+                                                    "$space-sm"
+                                                  ],
+                                                  "alignItems": "center",
+                                                  "children": [
+                                                    {
+                                                      "type": "text",
+                                                      "id": "t4Xwe",
+                                                      "name": "Cell Text",
+                                                      "fill": "$text",
+                                                      "fontFamily": "$font-ui",
+                                                      "fontSize": "$size-label",
+                                                      "fontWeight": "$weight-regular",
+                                                      "content": "17"
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "frame",
+                                                  "id": "LBqSn",
+                                                  "name": "Cell",
+                                                  "width": "fill_container",
+                                                  "height": "fill_container",
+                                                  "padding": [
+                                                    0,
+                                                    "$space-sm"
+                                                  ],
+                                                  "alignItems": "center",
+                                                  "children": [
+                                                    {
+                                                      "type": "text",
+                                                      "id": "yZ2aB",
+                                                      "name": "Cell Text",
+                                                      "fill": "$text",
+                                                      "fontFamily": "$font-ui",
+                                                      "fontSize": "$size-label",
+                                                      "fontWeight": "$weight-regular"
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "frame",
+                                                  "id": "t2mvv",
+                                                  "name": "Cell",
+                                                  "width": "fill_container",
+                                                  "height": "fill_container",
+                                                  "padding": [
+                                                    0,
+                                                    "$space-sm"
+                                                  ],
+                                                  "alignItems": "center",
+                                                  "children": [
+                                                    {
+                                                      "type": "text",
+                                                      "id": "k25LKw",
+                                                      "name": "Cell Text",
+                                                      "fill": "$text",
+                                                      "fontFamily": "$font-ui",
+                                                      "fontSize": "$size-label",
+                                                      "fontWeight": "$weight-regular"
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "frame",
+                                              "id": "w6Zl3y",
+                                              "name": "Table Row",
+                                              "width": "fill_container",
+                                              "height": 36,
+                                              "stroke": "$line",
+                                              "strokeWidth": {
+                                                "bottom": 1
+                                              },
+                                              "strokeAlignment": "inner",
+                                              "children": [
+                                                {
+                                                  "type": "frame",
+                                                  "id": "aznKP",
+                                                  "name": "Cell",
+                                                  "width": "fill_container",
+                                                  "height": "fill_container",
+                                                  "padding": [
+                                                    0,
+                                                    "$space-sm"
+                                                  ],
+                                                  "alignItems": "center",
+                                                  "children": [
+                                                    {
+                                                      "type": "text",
+                                                      "id": "kjVcc",
+                                                      "name": "Cell Text",
+                                                      "fill": "$text",
+                                                      "fontFamily": "$font-ui",
+                                                      "fontSize": "$size-label",
+                                                      "fontWeight": "$weight-regular",
+                                                      "content": "18"
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "frame",
+                                                  "id": "akMAG",
+                                                  "name": "Cell",
+                                                  "width": "fill_container",
+                                                  "height": "fill_container",
+                                                  "padding": [
+                                                    0,
+                                                    "$space-sm"
+                                                  ],
+                                                  "alignItems": "center",
+                                                  "children": [
+                                                    {
+                                                      "type": "text",
+                                                      "id": "H0isO",
+                                                      "name": "Cell Text",
+                                                      "fill": "$text",
+                                                      "fontFamily": "$font-ui",
+                                                      "fontSize": "$size-label",
+                                                      "fontWeight": "$weight-regular",
+                                                      "content": "Skerry"
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "frame",
+                                                  "id": "iZWFa",
+                                                  "name": "Cell",
+                                                  "width": "fill_container",
+                                                  "height": "fill_container",
+                                                  "padding": [
+                                                    0,
+                                                    "$space-sm"
+                                                  ],
+                                                  "alignItems": "center",
+                                                  "children": [
+                                                    {
+                                                      "type": "text",
+                                                      "id": "MFK07",
+                                                      "name": "Cell Text",
+                                                      "fill": "$text",
+                                                      "fontFamily": "$font-ui",
+                                                      "fontSize": "$size-label",
+                                                      "fontWeight": "$weight-regular",
+                                                      "content": "07:35"
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "VrddQ",
+                                          "name": "Import Failed",
+                                          "fill": "$removed",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": "$size-label",
+                                          "fontWeight": "$weight-regular",
+                                          "content": "Row 17 is blank. Nothing was imported."
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "HkS2j",
+                                          "name": "Site Button",
+                                          "height": 36,
+                                          "fill": "$strong",
+                                          "cornerRadius": "$radius-md",
+                                          "padding": [
+                                            0,
+                                            "$space-lg"
+                                          ],
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "ZdR9B",
+                                              "name": "Site Button Label",
+                                              "fill": "$on-strong",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-medium",
+                                              "content": "Import 128 rows"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "Jd3aP",
+                                  "type": "ref",
+                                  "ref": "J8GcKz",
+                                  "name": "Control Frame",
+                                  "width": 520,
+                                  "height": 715,
+                                  "x": 0,
+                                  "y": 0,
+                                  "cornerRadius": [
+                                    0,
+                                    0,
+                                    12,
+                                    12
+                                  ],
+                                  "variant": {
+                                    "around": "maximised",
+                                    "state": "works"
+                                  },
+                                  "descendants": {
+                                    "C25gr": {
+                                      "stroke": "$codex",
+                                      "cornerRadius": [
+                                        0,
+                                        0,
+                                        11,
+                                        11
+                                      ]
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "Oreed",
+                                  "type": "ref",
+                                  "ref": "Jd9D8",
+                                  "name": "Cursor",
+                                  "x": 113,
+                                  "y": 395,
+                                  "variant": {
+                                    "does": "clicks"
+                                  },
+                                  "descendants": {
+                                    "oc9Ef": {
+                                      "variant": {
+                                        "agent": "codex"
+                                      }
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "vqWa8",
+                                  "x": 0,
+                                  "y": 0,
+                                  "name": "Close Question Layer",
+                                  "width": 520,
+                                  "height": 715,
+                                  "fill": "$scrim",
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "QiO9l",
+                                      "name": "Close Question",
+                                      "width": 260,
+                                      "effect": {
+                                        "type": "shadow",
+                                        "shadowType": "outer",
+                                        "color": "$shadow",
+                                        "offset": {
+                                          "x": 0,
+                                          "y": 8
+                                        },
+                                        "blur": 24
+                                      },
+                                      "stroke": "$edge",
+                                      "strokeWidth": 1,
+                                      "strokeAlignment": "inner",
+                                      "fill": "$raised",
+                                      "cornerRadius": "$radius-xl",
+                                      "layout": "vertical",
+                                      "gap": "$space-md",
+                                      "padding": "$space-lg",
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "oWzK5",
+                                          "name": "Close Question Text",
+                                          "width": "fill_container",
+                                          "fill": "$text",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": "$size-label",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "Codex is using this page.",
+                                          "textGrowth": "fixed-width"
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "P0ynrA",
+                                          "name": "Close Question Buttons",
+                                          "width": "fill_container",
+                                          "gap": "$space-sm",
+                                          "justifyContent": "end",
+                                          "children": [
+                                            {
+                                              "id": "LUqUd",
+                                              "type": "ref",
+                                              "ref": "CBoVA",
+                                              "name": "Close Page",
+                                              "variant": {
+                                                "kind": "quiet",
+                                                "size": "sm"
+                                              },
+                                              "descendants": {
+                                                "Lfd5y": {
+                                                  "content": "Close anyway"
+                                                }
+                                              }
+                                            },
+                                            {
+                                              "id": "n3VN9",
+                                              "type": "ref",
+                                              "ref": "CBoVA",
+                                              "name": "Keep Page",
+                                              "variant": {
+                                                "kind": "main",
+                                                "size": "sm"
+                                              },
+                                              "descendants": {
+                                                "ZjhCg": {
+                                                  "content": "Keep open"
+                                                }
+                                              }
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
         }
       ]
     },
