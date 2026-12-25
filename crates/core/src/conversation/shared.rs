@@ -6,8 +6,9 @@ use rusqlite::Transaction;
 use simpleharness_link::approval::{FileChange, Mode};
 use simpleharness_link::changes::{Edited, Returning};
 use simpleharness_link::chat::{
-  Begun, Changed, ChatId, Entry, Message, Now, Outcome, Picture, Reply, Waiting as Waits, What,
+  Begun, Changed, ChatId, Compacted, Entry, Message, Now, Outcome, Picture, Reply, Waiting as Waits, What,
 };
+use simpleharness_link::commands::Command;
 use simpleharness_link::later::{Planned, PlannedBy};
 use simpleharness_link::messages::Until;
 use simpleharness_link::told;
@@ -160,6 +161,13 @@ impl Running {
       trouble: None,
     }
   }
+
+  pub fn compacting(begun: u64, by: &Answerer, stop: CancellationToken) -> Self {
+    Self {
+      takes_messages: false,
+      ..Self::new(begun, by, stop)
+    }
+  }
 }
 
 pub(super) enum Waiting {
@@ -177,6 +185,7 @@ pub(super) struct New {
   /// Empty if they are saved already.
   images: Vec<Image>,
   planned_by: Option<PlannedBy>,
+  command: Option<Command>,
 }
 
 pub(super) fn named(images: Vec<Image>) -> Vec<(Picture, Image)> {
@@ -198,6 +207,14 @@ impl New {
       pictures,
       images,
       planned_by: None,
+      command: None,
+    }
+  }
+
+  pub fn said(message: Message) -> Self {
+    Self {
+      command: message.command,
+      ..Self::with(What::Said(message.text), message.images)
     }
   }
 
@@ -207,6 +224,7 @@ impl New {
       pictures: letter.pictures.clone(),
       images: Vec::new(),
       planned_by: letter.planned_by(),
+      command: letter.command.clone(),
     }
   }
 }
@@ -215,20 +233,25 @@ impl Instead {
   fn after(self, chat: ChatId, last: u64, at: u64) -> Batch {
     let (said, begun) = (last + 1, last + 2);
     let New {
-      what, pictures, images, ..
+      what,
+      pictures,
+      images,
+      command,
+      ..
     } = self.said;
-    let entry = |number, what, pictures| Entry {
+    let entry = |number, what, pictures, command| Entry {
       number,
       at,
       what,
       pictures,
       planned_by: None,
+      command,
     };
-    let begins = entry(begun, What::Begun(self.by.begun()), Vec::new());
+    let begins = entry(begun, What::Begun(self.by.begun()), Vec::new(), None);
     Batch {
       chat,
       pictures: pictures.iter().cloned().zip(images).collect(),
-      entries: vec![entry(said, what, pictures), begins],
+      entries: vec![entry(said, what, pictures, command), begins],
       session: None,
       open: Some(begun),
       files: None,
@@ -711,7 +734,7 @@ impl Shared {
       }
     }
     let is_told = batch.entries.iter().any(|entry| match &entry.what {
-      What::Said(_) | What::Begun(_) | What::Ended(_) => true,
+      What::Said(_) | What::Begun(_) | What::Ended(_) | What::Compacts { .. } | What::Compacted(_) => true,
       What::Helped(helped) => matches!(helped.what, HelperNews::Ended(_)),
       _ => false,
     });
@@ -851,6 +874,7 @@ impl State {
       pictures,
       images,
       planned_by,
+      command,
     } = new;
     let length = pieces::length(&what);
     if self.gone || length == 0 {
@@ -882,6 +906,7 @@ impl State {
       what,
       pictures,
       planned_by,
+      command,
     });
     self.unsaved.push(Unsaved {
       entry,
@@ -1126,6 +1151,27 @@ impl State {
     }
     self.outcome = Some((&ended).into());
     self.ended = self.append(What::Ended(ended).into());
+    self.goes_on_after(goes_on, was_stopped);
+  }
+
+  /// What the last turn has come to stays as it is.
+  pub fn end_compacting(&mut self, compacted: Compacted) -> u64 {
+    let turn = self.turn.take();
+    let was_stopped = turn.as_ref().is_some_and(|turn| turn.stop.is_cancelled());
+    let goes_on = matches!(compacted, Compacted::Done { .. }) && !was_stopped;
+    let compacted = match turn.and_then(|turn| turn.trouble) {
+      Some(trouble) if compacted == Compacted::Stopped => Compacted::Failed(Failure {
+        kind: FailureKind::Other,
+        told: told!("chat.stopped_unsaved", why = trouble),
+      }),
+      _ => compacted,
+    };
+    self.ended = self.append(What::Compacted(compacted).into());
+    self.goes_on_after(goes_on, was_stopped);
+    self.ended
+  }
+
+  fn goes_on_after(&mut self, goes_on: bool, was_stopped: bool) {
     self.nobody_has();
     if !goes_on {
       self.hold_back();

@@ -147,6 +147,10 @@ impl World {
         self.has_project(project)?;
         return Ok(Reply::Found(self.found_for.get(letters).cloned().unwrap_or_default()));
       }
+      Ask::Commands(project) => {
+        self.has_project(project)?;
+        return Ok(Reply::Commands(Vec::new()));
+      }
       Ask::Remember(value) => {
         if value.to_string().len() > MOST_REMEMBERED {
           return refused(

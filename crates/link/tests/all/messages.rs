@@ -45,6 +45,7 @@ fn message() -> Message {
       media_type: "image/png".into(),
       bytes: [0, 159].as_slice().into(),
     }],
+    command: None,
   }
 }
 

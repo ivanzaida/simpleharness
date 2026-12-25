@@ -144,6 +144,7 @@ async fn later_message_keeps_the_runner_which_says_why() {
     message: Message {
       text: "FERRY-QUESTION".into(),
       images: Vec::new(),
+      command: None,
     },
     with: with(&set.account),
     when: When {
@@ -183,6 +184,7 @@ async fn runner_ends_with_its_last_window_after_everything_was_stopped_whatever_
       message: Message {
         text: "Look".into(),
         images: Vec::new(),
+        command: None,
       },
       with: with(&set.account),
       when: When {

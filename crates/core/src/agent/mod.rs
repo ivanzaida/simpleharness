@@ -112,6 +112,8 @@ pub struct Turn {
   pub model: Option<String>,
   pub effort: Option<String>,
   pub session: Option<String>,
+  /// Not in `session` either, though the agent knows all that is in it.
+  pub leaves_no_trace: bool,
   /// `None` if no picture of an earlier message is among `images`.
   pub in_words: Option<EarlierPicturesInWords>,
   /// `prompt` and `images` once more, for an agent that has to shorten what it is told. In `prompt` an empty line stands

@@ -29,6 +29,10 @@ pub fn notice(chat: &Listed, about: &Subject, settings: &Settings, now: &ZonedDa
       told!("notice.stopped", agent),
       self::why(why, account, settings, now).sentence,
     ),
+    Subject::NotSummedUp { agent, account, why } => (
+      told!("notice.not_summed_up", agent),
+      self::why(why, account, settings, now).sentence,
+    ),
     Subject::Asks { who, question } => {
       let agent = &who.agent;
       match question {
@@ -226,6 +230,21 @@ mod tests {
     let (agent, account) = ("Claude Code".into(), "a".into());
     let why = Failure { kind, told };
     of("Speed up route search", &Subject::Stopped { agent, account, why })
+  }
+
+  #[test]
+  fn notice_says_that_a_chat_is_not_summed_up() {
+    let (agent, account) = ("Claude Code".into(), "a".into());
+    let why = Failure {
+      kind: FailureKind::Other,
+      told: Told::said("It broke."),
+    };
+    let not_summed_up = Subject::NotSummedUp { agent, account, why };
+    let [what, _, words] = of("Speed up route search", &not_summed_up);
+    assert_eq!(
+      (&*what, &*words),
+      ("Claude Code could not sum up the chat", "It broke.")
+    );
   }
 
   #[test]

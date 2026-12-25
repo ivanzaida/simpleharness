@@ -223,6 +223,9 @@ impl ClaudeCode {
     if let Some(session) = turn.session {
       launch = launch.arg("--resume").arg(session);
     }
+    if turn.leaves_no_trace {
+      launch = launch.arg("--no-session-persistence");
+    }
     Ok(launch)
   }
 

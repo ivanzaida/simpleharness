@@ -76,6 +76,7 @@ fn numbered(whats: &[What]) -> Vec<Told> {
       what: what.clone(),
       pictures: Vec::new(),
       planned_by: None,
+      command: None,
     }
   });
   entries.collect()
