@@ -1,10 +1,16 @@
 //! Not strictly YAML: like Codex it takes `: ` within a value that has no quotes, as people write it all the time.
 
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
+
+const FENCE: &str = "---";
+
+#[derive(Default)]
 pub(super) struct FrontMatter<'a>(Vec<(&'a str, Vec<&'a str>)>);
 
 impl<'a> FrontMatter<'a> {
   /// The error goes into the log too, so it has no word of the file in it.
-  pub(super) fn split(text: &'a str) -> Result<(Self, &'a str), String> {
+  pub(super) fn split(text: &'a str) -> Result<(Self, &'a str), Told> {
     let mut fields: Vec<(_, Vec<_>)> = Vec::new();
     let mut brackets = Brackets::default();
     let mut opened = 0;
@@ -13,12 +19,12 @@ impl<'a> FrontMatter<'a> {
       end += line.len();
       let line = line.trim_end();
       match (at, line) {
-        (0, "---") => continue,
-        (0, _) => return Err("it does not begin with `---`".into()),
-        (_, "---") => {
+        (0, FENCE) => continue,
+        (0, _) => return Err(told!("skill.no_front_matter")),
+        (_, FENCE) => {
           return match brackets.open {
             0 => Ok((Self(fields), &text[end..])),
-            _ => Err(format!("the brackets that open in line {opened} do not close")),
+            _ => Err(told!("skill.open_brackets", line = opened)),
           };
         }
         _ => {}
@@ -48,7 +54,7 @@ impl<'a> FrontMatter<'a> {
       let (name, value) = line
         .split_once(':')
         .filter(|(_, value)| value.is_empty() || value.starts_with([' ', '\t']))
-        .ok_or_else(|| format!("line {} is no `name: value`", at + 1))?;
+        .ok_or_else(|| told!("skill.no_field", line = at + 1))?;
       let value = value.trim();
       if value.starts_with(['[', '{']) {
         brackets.read(value);
@@ -56,17 +62,25 @@ impl<'a> FrontMatter<'a> {
       }
       fields.push((name.trim_matches(['"', '\'', ' ']), vec![value]));
     }
-    Err("its front matter does not end with `---`".into())
+    Err(told!("skill.no_end"))
   }
 
-  pub(super) fn get(&self, name: &'static str) -> Result<Option<String>, String> {
+  /// A file for a person needs none.
+  pub(super) fn split_if_there(text: &'a str) -> Result<(Self, &'a str), Told> {
+    match text.lines().next().is_some_and(|line| line.trim_end() == FENCE) {
+      true => Self::split(text),
+      false => Ok((Self::default(), text)),
+    }
+  }
+
+  pub(super) fn get(&self, name: &'static str) -> Result<Option<String>, Told> {
     let Some((_, lines)) = self.0.iter().find(|(given, _)| *given == name) else {
       return Ok(None);
     };
     let value = match lines[0].chars().next() {
       Some('|' | '>') => lines[1..].join(" "),
       Some(quote @ ('"' | '\'')) => {
-        unquoted(&lines.join(" "), quote).ok_or_else(|| format!("the quotes of `{name}` do not close at its end"))?
+        unquoted(&lines.join(" "), quote).ok_or_else(|| told!("skill.open_quotes", name))?
       }
       _ => lines
         .iter()
@@ -169,10 +183,10 @@ mod tests {
 
   fn description(front: &str) -> Result<Option<String>, String> {
     let text = format!("---\nname: a\n{front}\n---\nbody");
-    let (front, body) = FrontMatter::split(&text)?;
+    let (front, body) = FrontMatter::split(&text).map_err(|why| why.sentence)?;
     assert_eq!(body, "body");
     assert_eq!(front.get("name"), Ok(Some("a".into())));
-    front.get("description")
+    front.get("description").map_err(|why| why.sentence)
   }
 
   #[test]
@@ -245,7 +259,8 @@ mod tests {
       ("", "its front matter does not end with `---`"),
       ("---\nname: a\n", "its front matter does not end with `---`"),
     ] {
-      assert_eq!(FrontMatter::split(text).err().as_deref(), Some(problem), "{text}");
+      let why = FrontMatter::split(text).err().map(|why| why.sentence);
+      assert_eq!(why.as_deref(), Some(problem), "{text}");
     }
   }
 }

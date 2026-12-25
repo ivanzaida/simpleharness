@@ -62,6 +62,81 @@ async fn codex_goes_on_with_a_conversation_and_counts_only_the_new_turn() {
   assert!(matches!(end, End::Done), "{end:?}");
 }
 
+#[tokio::test]
+async fn codex_leaves_no_trace_only_if_it_is_told_so() {
+  for (session, ends_with) in [
+    (None, " -".to_owned()),
+    (Some(CONVERSATION), format!(" fork {CONVERSATION} -")),
+  ] {
+    // The copy has another name.
+    let copied = SECOND_TURN.replace(CONVERSATION, "019b4e2c-0000-7000-8000-000000000000");
+    let fake = Fake::new().says(&[copied.as_bytes()], 0);
+    let turn = Turn {
+      session: session.map(Into::into),
+      leaves_no_trace: true,
+      ..turn(fake.folder.path())
+    };
+    let home = home_with(SAVED);
+    let (steps, end) = run(fake.agent_of(home.path()), turn).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    assert!(steps.contains(&text("Two.")), "{steps:?}");
+    let arguments = fake.arguments().unwrap();
+    let arguments = arguments.trim_end();
+    assert!(
+      arguments.ends_with(&ends_with) && arguments.contains(" --ephemeral "),
+      "{arguments}"
+    );
+  }
+  let gone = "Error: thread/read: thread/read failed: thread not loaded: 01a2adca (code -32600)\n";
+  let fake = Fake::new().with("errors.txt", gone);
+  fake.script("", 1);
+  let turn = Turn {
+    leaves_no_trace: true,
+    ..next_turn(fake.folder.path())
+  };
+  let (_, end) = run(fake.agent(), turn).await;
+  assert!(is_lost(&end), "{end:?}");
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_leaves_no_trace_of_a_question_beside_its_conversation() {
+  let live = Live::new([Say::text("I will."), Say::text("The plum."), Say::text("Yes.")], []).await;
+  let first = Turn {
+    prompt: "Remember the plum.".into(),
+    ..turn(&live.project())
+  };
+  let (steps, _) = run(live.agent(), first.clone()).await;
+  let (id, _) = comparable(steps);
+  for (prompt, leaves_no_trace) in [("Sum up.", true), ("And now?", false)] {
+    let turn = Turn {
+      prompt: prompt.into(),
+      session: Some(id.clone()),
+      leaves_no_trace,
+      ..first.clone()
+    };
+    let (_, end) = run(live.agent(), turn).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+  }
+  let asked = live.model.asked();
+  let said = |at: usize| split(&asked[at]).1;
+  assert!(said(1).contains("Remember the plum.") && said(1).contains("Sum up."));
+  assert!(said(2).contains("Remember the plum.") && said(2).contains("I will."));
+  assert!(
+    !said(2).contains("Sum up.") && !said(2).contains("The plum."),
+    "{}",
+    said(2)
+  );
+
+  let gone = Turn {
+    session: Some("01a2adca-aa23-7563-b090-000000000000".into()),
+    leaves_no_trace: true,
+    ..first
+  };
+  let (_, end) = run(live.agent(), gone).await;
+  assert!(is_lost(&end), "{end:?}");
+}
+
 fn counted(total: Value, last: Value) -> String {
   let info = json!({"total_token_usage": total, "last_token_usage": last, "model_context_window": 1000});
   let line = json!({"timestamp": "2026-12-22T17:06:37.179Z", "type": "event_msg", "payload": {"type": "token_count", "info": info}});

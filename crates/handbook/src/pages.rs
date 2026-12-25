@@ -28,6 +28,7 @@ pub mod settings_sidebar;
 pub mod sidebar;
 pub mod spacing;
 pub mod symbols;
+mod time_list;
 pub mod title_bar;
 pub mod typography;
 pub mod under_box;
@@ -44,7 +45,7 @@ pub static PAGES: [(&str, &[Page]); 8] = [
     &[colours::PAGE, typography::PAGE, spacing::PAGE, symbols::PAGE],
   ),
   ("Controls", &[controls::PAGE]),
-  ("Rows", &[rows::PAGE, menus::PAGE, agent_menu::PAGE]),
+  ("Rows", &[rows::PAGE, menus::PAGE, time_list::PAGE, agent_menu::PAGE]),
   (
     "Settings",
     &[

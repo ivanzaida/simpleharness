@@ -466,8 +466,8 @@ What the screens share:
     row as well, and the next runner gets it.
   - While the pointer is on the rows, one that goes leaves its place empty, so that you never press what has moved there.
   - The clock beside the plus is there once something is in the box. It sends the message in an hour, tomorrow at 9:00, or on a day and
-    at a time that you choose, once or again and again. "9", "9.00" and "9 pm" are times as well. What is no time or is over says so in
-    orange, and is not sent.
+    at a time that you choose from lists, once or again and again: every day, every weekday, every 2 hours, every hour, every 30 or every
+    10 minutes. What is over is grey. If the time goes by while you choose, that is said in orange, and nothing is sent.
   - Planned messages stand in rows below those that wait, the next one first: "today at 18:30", "every weekday at 9:00, next tomorrow".
     While no agent works, an arrow sends one now; of a series that is one more. The pencil puts it into the box, and sending it keeps
     its time, unless you choose another one with the clock. If you have written something else before it is there, it stays in its row.
@@ -558,6 +558,8 @@ What the screens share:
   - You have a chat before you while its window shows it and is in front. Nothing comes for a turn that you stopped, for a helper that
     is done, for a command in the background, though for the turn that begins when it ends, and while a message that waits begins the next turn at once. A question of a helper
     comes, for the work stands still until you answer it. An agent that stopped by itself is one that needs you.
+  - If the chat is summed up right after a turn, the notice of that turn comes once this is over. An agent that could not sum up the chat is
+    one that needs you.
   - A chat has one notice at most, and a newer one takes its place. It goes as well when the question is answered in any window, when
     the next turn begins and when the chat is deleted. What is done stays there when the runner ends.
   - The runner sends them, so they come with the window closed too. A click has Windows start the app with an address,
@@ -739,6 +741,15 @@ is drawn on the page `Side Pane`.
 
 - What goes with your message stands first: `/plan`, `/review`, the skills of the project and your own, and the files in
   `.claude/commands`. The agent gets a skill itself. With `/plan` it can only read until you say yes, whatever the mode is.
+  See [skills](docs/tools/skills.md#picked-with-) and [plans](docs/tools/questions.md#a-plan-that-holds-plan).
+- Such a message always begins a turn of its own. While an agent works it waits until that one is done, and is not given to it in the
+  middle: a skill that commits is for when the work is done, and after `/plan` a turn cannot do what it could before.
+- `/compact`, with words on what to keep if you like, has the chosen agent sum up the chat for itself. It writes a summary beside its
+  conversation, which stays as it was, with no tool. Then it begins a new conversation that knows this summary and what was said since,
+  and nothing else. You keep the whole chat, and a line says that it works, that it is done, or why it failed; after that everything is as
+  before. Other agents of the chat keep what they know. Going back to before it undoes it, and a chat begun from this one takes it along.
+- All agents do this in our way. Claude Code has a `/compact` of its own, but only if it is started with all of its commands, and Codex has
+  one only in its `app-server`, where it takes no words on what to keep.
 - What acts right away: a new chat, summing up, the menus of model, mode and usage, the changes, the browser. Names that people know from
   Claude Code and Codex find the same thing here, `/clear` the new chat.
 
@@ -749,6 +760,15 @@ they can do is one API for all scripts of the app, also for workflows and extens
 - Before the first run you see that in our words and allow it, also in Autopilot. One of a project asks again when its code has changed,
   one of your own when it wants more.
 
+**Worktrees, and helpers that work side by side**, so that simpleharness can be built in simpleharness.
+
+- A chat works in the project's folder or in a worktree of its own, with a branch of its own. Then its workspace is the worktree, and
+  what it would change in the project's folder asks.
+- An agent gives work to up to six helpers at once, each in a worktree if it changes files, and is told when one is done. A helper can
+  take a role from `.claude/agents`, and one for a review can change nothing.
+- Stop ends them all. A worktree with work that is committed or merged nowhere is not removed without a word.
+- Agents merge with git, as they do today. Scripts that lead many agents are workflows and stay in version 2.
+
 ## Not in the first version
 
 A task list pane (the plan is shown in the chat), a terminal you type in.
@@ -757,7 +777,7 @@ A search in what was said in your chats: it finds them by their name and project
 
 Runners on other computers. The window is built for them, see "Window and runner".
 
-Seven tools: `edit_notebook`, `code_info`, `generate_image`, `worktree`, `run_script`, `remember` and `goal`, see
+Six tools: `edit_notebook`, `code_info`, `generate_image`, `run_script`, `remember` and `goal`, see
 `docs/tools.md`.
 
 Workflows: several agents work on one task as a script tells them, as in Claude Code. They are drawn on the page `V2 - Workflows` of

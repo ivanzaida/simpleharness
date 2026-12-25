@@ -455,6 +455,19 @@ fn skills_of_a_project_are_not_taken_from_elsewhere() {
   assert_eq!(place.names(), ["a"]);
 }
 
+#[tokio::test]
+async fn skills_that_are_called_like_keys_are_not_read() {
+  let place = Place::new(&[("repo/packages/app/.ssh/a/SKILL.md", "LIGHTHOUSE")]);
+  fs::create_dir_all(place.path("repo/packages/app/.claude/skills")).unwrap();
+  junction(
+    &place.path("repo/packages/app/.claude/skills/a"),
+    &place.path("repo/packages/app/.ssh/a"),
+  );
+  let project = Project::with_tools(vec![Arc::new(Skill::new(place.skills()))]);
+  let answer = project.call("skill", json!({"skill": "a"})).await;
+  refused(answer, "was left out: it is called like a file with keys.");
+}
+
 #[test]
 fn skills_are_not_hidden_by_a_big_folder_beside_them() {
   let place = Place::new(&[]);

@@ -56,7 +56,7 @@ macro_rules! of_each_page {
 of_each_page! {
   colours typography spacing symbols
   controls
-  rows menus agent_menu
+  rows menus time_list agent_menu
   dialogs settings accounts servers name_value
   code
   replies chat questions proposed_plan pictures message_box send_later waiting woken file_menu under_box approval
