@@ -56,7 +56,7 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 99 | 6 | A browser in the side pane, for you | browser-pane | planned |
 | 100 | 6 | Pages of a window for the tool `browser` | pages-of-a-window | planned |
 | 101 | 7 | An agent in a page of the pane | agent-in-the-pane | planned |
-| 102 | 6 | The app draws on the screen | on-the-screen | planned |
+| 102 | 6 | The app draws on the screen | on-the-screen | merged |
 | 103 | 7 | The hands say what they do | hands-tell | planned |
 | 104 | 8 | Computer use in the chats: the runner | computer-runner | planned |
 | 105 | 9 | Computer use in the chats: the window | computer-window | planned |
