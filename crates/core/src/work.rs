@@ -127,7 +127,13 @@ impl Work {
     let settings = Arc::new(settings.map_err(|error| error.told().whole())?);
     let limits = Limits::open(store.clone(), settings.clone()).await;
     let limits = Arc::new(limits.map_err(|error| error.told().whole())?);
-    let usage = Usage::open(store.clone(), settings.clone(), agents.clone(), usage_not_twice_within);
+    let usage = Usage::open(
+      store.clone(),
+      settings.clone(),
+      agents.clone(),
+      limits.clone(),
+      usage_not_twice_within,
+    );
     let usage = Arc::new(usage.await.map_err(|error| error.told().whole())?);
     let accounts = || Searching::new(settings.clone(), agents.clone(), limits.clone(), usage.clone());
     let search = WebSearch::new(searchers.unwrap_or_else(|| Arc::new(accounts())));

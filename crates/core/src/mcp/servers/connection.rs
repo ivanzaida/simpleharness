@@ -72,6 +72,7 @@ pub struct Connection {
   over: Arc<SetOnce<Broken>>,
   changed: Arc<Notify>,
   may_have_restarted: Arc<AtomicBool>,
+  greeting_timed_out: AtomicBool,
   heard: Heard,
   _watchers: Vec<AbortOnDropHandle<()>>,
 }
@@ -179,6 +180,7 @@ async fn greet(
         over,
         changed,
         may_have_restarted,
+        greeting_timed_out: AtomicBool::default(),
         heard,
         _watchers: watchers,
       };
@@ -469,6 +471,10 @@ impl Connection {
     self.changed.notify_one();
   }
 
+  pub fn take_greeting_timed_out(&self) -> bool {
+    self.greeting_timed_out.swap(false, Ordering::Relaxed)
+  }
+
   pub fn give_up(&self, trouble: Trouble) {
     let _ = self.over.set(trouble.into());
   }
@@ -494,6 +500,8 @@ impl Connection {
       Ok(_) => {}
       Err(error) => {
         self.may_have_restarted.store(true, Ordering::Relaxed);
+        let timed_out = matches!(error, ServiceError::Timeout { .. });
+        self.greeting_timed_out.store(timed_out, Ordering::Relaxed);
         let why = short(&error.to_string());
         tracing::debug!(why, "an MCP server was not heard anew");
       }
