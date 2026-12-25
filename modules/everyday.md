@@ -64,7 +64,7 @@ The state of a task that is not merged stands in Multica; see "Tasks" in `AGENTS
 | 105 | 9 | Computer use in the chats: the window | computer-window | planned |
 | 106 | 9 | Computer use waits less | computer-faster | planned |
 | 107 | 6 | Commands and skills by `/`: the runner | slash-runner | merged |
-| 108 | 7 | Commands and skills by `/`: the window | slash-window | planned |
+| 108 | 7 | Commands and skills by `/`: the window | slash-window | merged |
 | 109 | 8 | Commands of your own in JavaScript: the runner | js-runner | planned |
 | 110 | 9 | Commands of your own in JavaScript: the window | js-window | planned |
 | 111 | 6 | What the trial of later messages has found | later-tried | merged |
