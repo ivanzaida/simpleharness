@@ -17,7 +17,7 @@ use self::choice::{Choice, USUAL, at, written};
 use crate::clock::Clock;
 use crate::controls::{icon_button, main};
 use crate::i18n::Words;
-use crate::menu::{Handle, Line, Menu, item, menu, note, trouble};
+use crate::menu::{Handle, Line, Menu, Pick, item, menu, note, trouble};
 use crate::signals::set;
 use crate::theme::{Shade, Space};
 use crate::time_list::{self, TimeList, time_list};
@@ -340,20 +340,18 @@ impl Later {
         true => words.name_of_day(day, today),
         false => words.date(day),
       };
-      let (handle, chosen) = (self.days.clone(), self.chosen.clone());
-      item(&name)
-        .id(later.part(&format!("day-{after}")))
-        .key(day.to_string())
-        .detail(&date)
-        .checked(day == choice.day)
-        .disabled(is_over)
-        .keeps_open(true)
-        .on_select(move || {
-          chosen.takes(|choice| choice.day = day);
-          handle.close();
-        })
+      let chosen = self.chosen.clone();
+      Pick {
+        item: item(&name)
+          .id(later.part(&format!("day-{after}")))
+          .key(day.to_string())
+          .detail(&date),
+        is_chosen: day == choice.day,
+        can_be: !is_over,
+        takes: Arc::new(move || chosen.takes(|choice| choice.day = day)),
+      }
     });
-    list.items(days)
+    list.picks_that_tab_takes(days)
   }
 
   fn times(&self, later: &SendLater, now: &ZonedDateTime) -> Menu {
@@ -377,22 +375,20 @@ impl Later {
       let is_longer = |every: &Option<Every>| !matches!((every, began), (Some(Every::Minutes(every)), Some(Every::Minutes(began))) if *every < began);
       all.insert(all.iter().take_while(|every| is_longer(every)).count(), began);
     }
-    list.items(all.into_iter().map(|every| {
+    list.picks_that_tab_takes(all.into_iter().map(|every| {
       let id = match every {
         None => later.part("never"),
         Some(Every::Day) => later.part("every-day"),
         Some(Every::Weekday) => later.part("every-weekday"),
         Some(Every::Minutes(minutes)) => later.part(&format!("every-{minutes}")),
       };
-      let (handle, own) = (self.repeats.clone(), self.chosen.clone());
-      item(&says_how_often(words, every))
-        .id(id)
-        .checked(every == chosen)
-        .keeps_open(true)
-        .on_select(move || {
-          own.repeats(every);
-          handle.close();
-        })
+      let own = self.chosen.clone();
+      Pick {
+        item: item(&says_how_often(words, every)).id(id),
+        is_chosen: every == chosen,
+        can_be: true,
+        takes: Arc::new(move || own.repeats(every)),
+      }
     }))
   }
 }

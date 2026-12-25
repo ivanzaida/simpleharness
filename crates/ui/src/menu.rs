@@ -17,7 +17,7 @@ pub use self::field::Search;
 use self::floats::Heights;
 pub(crate) use self::line::{BEGINS, CHOICE, HELPS, KEYED, NOT_DIMMED, TOLD, TYPED, draw_line, told};
 pub use self::line::{Line, QUIET, TROUBLE};
-use self::line::{MORE, STILL};
+use self::line::{MORE, STARTS, STILL};
 use crate::controls::{icon_button, symbol, tipped};
 use crate::i18n::Words;
 use crate::keys::{Covering, Keys, SignalId};
@@ -43,6 +43,7 @@ pub struct Handle {
   is_pressed: Arc<AtomicBool>,
   is_drawn: Arc<AtomicBool>,
   with_esc: Arc<AtomicBool>,
+  has_moved_by_keys: Arc<AtomicBool>,
   keys: Keys,
   stands_in: Arc<Mutex<Vec<SignalId>>>,
   heights: Arc<OnceLock<Heights>>,
@@ -77,6 +78,7 @@ impl Handle {
       is_pressed: Arc::default(),
       is_drawn: Arc::default(),
       with_esc: Arc::default(),
+      has_moved_by_keys: Arc::default(),
       keys,
       stands_in: Arc::default(),
       heights: Arc::default(),
@@ -96,6 +98,10 @@ impl Handle {
 
   pub(crate) fn is_another_open(&self) -> bool {
     !self.open.get_untracked() && self.keys.has_menu()
+  }
+
+  pub fn leads_back_to_its_button_no_more(&self) {
+    self.is_pressed.store(false, Ordering::Relaxed);
   }
 
   pub fn was_closed_with_esc(&self) -> bool {
@@ -228,10 +234,26 @@ struct Offset {
 }
 
 #[derive(Clone)]
+pub struct Pick {
+  pub item: MenuItem,
+  pub is_chosen: bool,
+  pub can_be: bool,
+  pub takes: Arc<dyn Fn() + Send + Sync>,
+}
+
+#[derive(Clone)]
+struct Picked {
+  element: ElementRef,
+  can_be: bool,
+  takes: Does,
+}
+
+#[derive(Clone)]
 enum Part {
   Stays(MenuEntry),
   Entry(MenuEntry),
   Lines(Vec<MenuEntry>),
+  Picks(Vec<(MenuItem, Picked)>),
   Opens(MenuItem, Box<Menu>),
   Fills(Arc<dyn Fn(f32) -> Element + Send + Sync>),
 }
@@ -311,6 +333,29 @@ impl Menu {
   /// everything from the first item on.
   pub fn lines(self, lines: impl IntoIterator<Item = impl Into<MenuEntry>>) -> Self {
     self.part(Part::Lines(lines.into_iter().map(Into::into).collect()))
+  }
+
+  pub fn picks_that_tab_takes(self, picks: impl IntoIterator<Item = Pick>) -> Self {
+    let picks: Vec<Pick> = picks.into_iter().collect();
+    let chosen = picks.iter().position(|pick| pick.is_chosen && pick.can_be);
+    let begins_at = chosen.or_else(|| picks.iter().position(|pick| pick.can_be));
+    let picks = picks.into_iter().enumerate().map(|(at, pick)| {
+      let (handle, takes) = (self.handle.clone(), pick.takes);
+      let takes: Does = Arc::new(move || {
+        takes();
+        handle.close();
+      });
+      let picked = Picked {
+        element: ElementRef::new(),
+        can_be: pick.can_be,
+        takes: takes.clone(),
+      };
+      let item = pick.item.checked(pick.is_chosen).disabled(!pick.can_be);
+      let item = item.keeps_open(true).on_select(move || takes());
+      (item.state(STARTS, begins_at == Some(at)), picked)
+    });
+    let picks = picks.collect();
+    self.part(Part::Picks(picks))
   }
 
   /// It stays in view, unlike the other lines.
