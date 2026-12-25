@@ -625,6 +625,7 @@ mod tests {
       agent: "tester".into(),
       helper_of: None,
       helper: None,
+      script: None,
     };
     let needs = |tool: &dyn Tool, arguments: Value| {
       let call = Call {

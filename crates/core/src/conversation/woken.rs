@@ -206,6 +206,7 @@ pub(crate) fn main_agent(name: &str) -> Who {
     agent: name.into(),
     helper_of: None,
     helper: None,
+    script: None,
   }
 }
 

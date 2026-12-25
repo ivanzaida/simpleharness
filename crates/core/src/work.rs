@@ -509,6 +509,10 @@ impl Work {
         return commands.await.map(Reply::Commands);
       }
 
+      Ask::Scripts(_) | Ask::NewScript { .. } | Ask::TakeBackScript { .. } => {
+        return Err(refused(told!("runner.kept_from_it")));
+      }
+
       Ask::Remember(value) => {
         let json = value.to_string();
         if json.len() > MOST_OF_THE_WINDOW {

@@ -130,6 +130,7 @@ fn words_who_asks_for_whom() {
     agent: agent.to_owned(),
     helper_of: helper_of.map(str::to_owned),
     helper: helper_of.map(|_| 1),
+    script: None,
   };
   let (helper, agent) = (who("DeepSeek", Some("Claude Code")), who("Claude Code", None));
   let says = english();
@@ -481,6 +482,7 @@ fn words_of_another_language() {
     agent: "DeepSeek".to_owned(),
     helper_of: Some("Codex".to_owned()),
     helper: Some(1),
+    script: None,
   };
   assert_eq!(says.asked_by(&helper).as_deref(), Some("DeepSeek для Codex"));
 }

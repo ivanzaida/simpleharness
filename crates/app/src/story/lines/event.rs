@@ -124,6 +124,7 @@ impl From<Entry> for Event {
       What::Withdrawn { question } => (None, News::Withdrawn(question)),
       What::Ended(how) => (None, News::Ended(how)),
       What::Compacts { .. } | What::Compacted(_) => (None, News::Quiet),
+      What::SentBy { .. } | What::Runs { .. } | What::OfScript { .. } => (None, News::Quiet),
       What::GoesOnFrom { chat, title } => (None, News::GoesOnFrom { chat, title }),
     };
     Self {

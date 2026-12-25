@@ -371,7 +371,7 @@ impl Lane {
         }
         self.notes_question(asked.number, own);
       }
-      Question::InPage(_) => {}
+      Question::InPage(_) | Question::ToRun(_) | Question::OfScript(_) => {}
     }
   }
 
