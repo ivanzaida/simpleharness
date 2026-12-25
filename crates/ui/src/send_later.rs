@@ -29,6 +29,7 @@ const DAYS: i32 = 31;
 const HIGHEST_PAGE: f32 = 205.0;
 /// Six days and a part of the next one, by which one knows that there are others.
 const HIGHEST_DAYS: f32 = 204.0;
+const FOUR_LINES: f32 = 120.0;
 const NEAR_THE_BUTTON: f32 = Space::Md.px() + Space::Xxs.px();
 
 const IN_AN_HOUR: u32 = 60;
@@ -316,9 +317,9 @@ impl Later {
       .back(ctx, &later.part("back"), &words.t("send_later.another"), [], back)
       .begins_at(self.days.button())
       .tab_goes_round(stops)
-      .opens(day, self.days(words, later, &now))
-      .opens(time, self.times(later, &now))
-      .opens(repeat, self.repeats(words, later))
+      .opens(day, self.days(words, later, &now).enough_above(FOUR_LINES))
+      .opens(time, self.times(later, &now).enough_above(FOUR_LINES))
+      .opens(repeat, self.repeats(words, later).enough_above(FOUR_LINES))
       .child(below)
       .child(send)
   }

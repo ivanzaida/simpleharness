@@ -176,6 +176,7 @@ pub fn menu(handle: &Handle) -> Menu {
     placement: None,
     offset: None,
     highest: f32::INFINITY,
+    enough_above: f32::INFINITY,
     page: None,
     back: None,
     begins_at: None,
@@ -202,6 +203,7 @@ pub struct Menu {
   placement: Option<Placement>,
   offset: Option<Offset>,
   highest: f32,
+  enough_above: f32,
   page: Option<Arc<str>>,
   back: Option<Does>,
   begins_at: Option<ElementRef>,
@@ -261,6 +263,12 @@ impl Menu {
 
   pub fn highest(mut self, highest: f32) -> Self {
     self.highest = highest;
+    self
+  }
+
+  /// For a second menu, which otherwise opens wherever there is more room: with this much above its line it opens there.
+  pub fn enough_above(mut self, enough: f32) -> Self {
+    self.enough_above = enough;
     self
   }
 

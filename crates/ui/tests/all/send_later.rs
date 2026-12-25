@@ -721,11 +721,33 @@ fn picks_nothing(screen: &mut Screen, presses: &impl Fn(&mut Screen, &str)) {
   ] {
     presses(screen, line);
     let (own, row) = (screen.bounds(list), screen.bounds(line));
-    assert!(own.y >= 0.0 && own.y + own.height <= 480.0, "{own:?}");
-    assert!(own.height > 100.0, "{own:?}");
-    assert!(own.y + own.height <= row.y || own.y >= row.y + row.height, "{own:?}");
+    assert!(own.y >= 8.0 && own.height >= 120.0, "{own:?}");
+    assert_eq!(own.y + own.height, row.y - 4.0, "{list}");
     assert!(screen.in_view(&chosen), "{chosen}");
     assert_eq!(screen.sticks_out_of(list), [""; 0]);
+    screen.key("Esc");
+    screen.settle();
+  }
+}
+
+#[test]
+fn send_later_opens_a_list_below_its_row_where_hardly_any_fits_above() {
+  let mut screen = Shown::new(None).screen((400, 300), 220.0);
+  screen.click(LATER);
+  screen.click("message-later-another");
+  screen.awaits_id(TIME);
+  screen.settle();
+  for (line, list, chosen) in [
+    (DAY, "message-later-days", "message-later-day-1".to_owned()),
+    (TIME, TIMES, hour(9)),
+  ] {
+    screen.click(line);
+    screen.settle();
+    let (own, row) = (screen.bounds(list), screen.bounds(line));
+    assert!(row.y - 4.0 - 8.0 < 120.0, "{row:?}");
+    assert_eq!(own.y, row.y + row.height + 4.0, "{list}");
+    assert!(own.y + own.height <= 292.0, "{own:?}");
+    assert!(screen.in_view(&chosen), "{chosen}");
     screen.key("Esc");
     screen.settle();
   }
