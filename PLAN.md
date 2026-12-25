@@ -66,7 +66,8 @@ Five crates:
   headless one tests it, and another one has agents that only practise.
 - `ui`: every shared component and the look, on lurq. It knows neither a runner nor a screen.
 - `handbook`: a window that shows each component in all its states.
-- `app`: the window itself. It depends on `link` and `ui` and not on `core`, so it cannot reach a file, a program or a key by itself.
+- `app`: the window itself. It depends on `link` and `ui` and not on `core`, so it cannot reach a file, a program or a key by itself,
+  but for the browser in the side pane and for what it draws over other programs while an agent uses them.
 
 ### Window and runner
 
