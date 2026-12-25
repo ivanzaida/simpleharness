@@ -96,8 +96,8 @@ would be the same program there, started by `ssh`, whose input and output carry 
 - The window treats a path as a text from the runner and never opens it. A picture you attach is sent as its bytes.
 - A key typed in the window goes to the runner once, and never back.
 - What the browser has to show is an address that the runner sends and the window opens.
-- What only Windows can do stays in few places of the core: starting programs, replacing files, resolving paths, keeping keys. A
-  runner on Linux needs those written once more, and nothing in the window.
+- What only Windows can do stays in few places of the core: starting programs, replacing files, resolving paths, keeping keys,
+  showing notices. A runner on Linux needs those written once more, and nothing in the window.
 
 Runners on other computers are not in the first version.
 
@@ -474,6 +474,19 @@ What the screens share:
   - A turn that you stopped has a grey line with "Try again" instead.
 - A model that does not answer: a line in place of the step at work, "No answer yet", with when it is asked again and which attempt
   that is, as far as the agent tells. It goes with the next step.
+- Windows tells you when an agent is done, has a question or a plan, needs your yes or has stopped, unless you have that chat before
+  you: which agent, which chat of which project, and the first words. A click opens the chat, and once you see it the notice is gone.
+  Under General you can have only those that need you, or none.
+  - You have a chat before you while its window shows it and is in front. Nothing comes for a turn that you stopped, for a helper that
+    is done, for a command in the background, and while a message that waits begins the next turn at once. A question of a helper
+    comes, for the work stands still until you answer it. An agent that stopped by itself is one that needs you.
+  - A chat has one notice at most, and a newer one takes its place. It goes as well when the question is answered in any window, when
+    the next turn begins and when the chat is deleted. What is done stays there when the runner ends.
+  - The runner sends them, so they come with the window closed too. A click has Windows start the app with an address,
+    `simpleharness://chat/12`. A window that is open takes it and comes to the front, else the app opens one. Whatever stands in such
+    an address, it opens a chat and nothing else. If the chat is no longer there, the window stays as it was.
+  - For this the app writes its name, its symbol and the address into the part of the registry that is yours alone, each time that it
+    opens from another place. If Windows takes no notice, since you have switched them off there, one line in the log says so.
 - Details: a column to the right of the chat with one card per section. The sections and their plain rows follow Claude
   Code; there are no switches in it. It shows once a chat has started and while the window is wide enough, and a card
   appears only when it has something to show. The title bar button hides it; a line above the message box then says how
@@ -581,7 +594,7 @@ Each step is one module or more.
    window will talk to. Done when the headless program, connected to a runner like a window, has it work on a task in which one
    agent delegates to another, is ended in the middle, and finds the finished task when it connects again.
    One module, `modules/finish-core.md`: all of it side by side, then put together. It also says what we know of and left as it is.
-3. **Build the window** on lurq 0.85. Done when a full task, including an approval and a switch, works in it. Its screens are drawn.
+3. **Build the window** on lurq 0.87. Done when a full task, including an approval and a switch, works in it. Its screens are drawn.
    What the window has to know of the runner stands in `modules/finish-core.md` under "For step 3". The runner itself gets three
    things more: it says when a folder is a whole drive or your user folder, and whether you are signed in to a server, and it stops
    what runs in the chats of a project that you remove.
