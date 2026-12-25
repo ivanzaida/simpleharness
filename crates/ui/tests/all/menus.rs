@@ -5,8 +5,9 @@ mod motion;
 mod presses;
 mod rows;
 mod sight;
+mod tips;
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use lurq::app::component::Component;
@@ -435,6 +436,40 @@ fn menus_scroll_only_their_lines() {
 }
 
 #[test]
+fn menus_leave_room_beside_their_bar_while_they_scroll() {
+  let (heard, many) = (Heard::default(), Signal::new(4));
+  let (mut screen, _) = opens_at((40.0, 300.0), SIZE, {
+    let (heard, many) = (heard.clone(), many.clone());
+    move |_, menu| {
+      let lines = lines(many.get()).map(|line| line.detail("Northwind client").on_select(heard.hears("line")));
+      menu.lines(lines).separator().item(item("Add project").id("add"))
+    }
+  });
+  screen.click("opens");
+  screen.settle();
+  let whole = right(&mut screen, "add");
+  assert_eq!(right(&mut screen, "line-0"), whole);
+
+  many.set(40);
+  screen.settle();
+  let bar = screen.bar_beside("line-0");
+  assert!(right(&mut screen, "line-0") <= bar.x - 4.0);
+  assert_eq!(right(&mut screen, "add"), whole);
+  screen.picture("menus-bar");
+  let line = screen.bounds("line-0");
+  screen.click_at(line.x + line.width - 1.0, line.center().1, MouseButton::Left, 1);
+  screen.settle();
+  assert_eq!(heard.take(), ["line"]);
+
+  screen.click("opens");
+  screen.settle();
+  assert!(right(&mut screen, "line-0") <= bar.x - 4.0, "opened anew");
+  many.set(4);
+  screen.settle();
+  assert_eq!(right(&mut screen, "line-0"), whole);
+}
+
+#[test]
 fn menus_scroll_everything_from_the_first_item_on_if_nothing_else_is_said() {
   let mut screen = opened(|_, menu| menu.child(note("Something to know").id("note")).items(lines(100)));
   assert!(screen.in_view("note"));
@@ -610,8 +645,10 @@ struct WithSecond {
   heard: Heard,
 }
 
+const EFFORTS: [&str; 3] = ["Low", "Medium", "High"];
+
 #[derive(Clone)]
-struct Said(Heard, f32);
+struct Said(Heard, f32, usize);
 
 impl PartialEq for Said {
   fn eq(&self, other: &Self) -> bool {
@@ -631,8 +668,12 @@ impl Component for WithSecond {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let efforts = ["Low", "Medium", "High"].map(|effort| item(effort).id(effort).on_select(self.heard.hears(effort)));
-    let second = menu(&self.second).id("second").width(160.0).items(efforts);
+    let efforts = EFFORTS.map(|effort| item(effort).id(effort).on_select(self.heard.hears(effort)));
+    let more = (0..ctx.props::<Said>().2).map(|at| item(&format!("More {at}")).id(format!("more-{at}")));
+    let second = menu(&self.second)
+      .id("second")
+      .width(160.0)
+      .items(efforts.into_iter().chain(more));
     let menu = menu(&self.handle)
       .id("menu")
       .width(300.0)
@@ -649,7 +690,7 @@ impl Component for WithSecond {
 #[test]
 fn menus_open_a_second_one_over_them() {
   let heard = Heard::default();
-  let said = Said(heard.clone(), 20.0);
+  let said = Said(heard.clone(), 20.0, 0);
   let mut screen = Screen::of(SIZE, move |ctx| ctx.mount::<WithSecond>(said.clone()));
   for by_key in [false, true] {
     screen.click("opens");
@@ -681,6 +722,24 @@ fn menus_open_a_second_one_over_them() {
     screen.settle();
     assert_eq!(screen.focus().as_deref(), Some("opens"));
   }
+}
+
+#[test]
+fn menus_leave_room_beside_the_bar_of_a_second_one() {
+  let said = Said(Heard::default(), 20.0, 40);
+  let mut screen = Screen::of(SIZE, move |ctx| ctx.mount::<WithSecond>(said.clone()));
+  screen.click("opens");
+  let renders = screen.renders(|screen| {
+    screen.click("effort");
+    screen.settle();
+  });
+  assert!(renders["Floats"] <= 2, "{renders:?}");
+  let bar = screen.bar_beside("Low");
+  assert!(right(&mut screen, "Low") <= bar.x - 4.0);
+  screen.key("Esc");
+  screen.key("Enter");
+  screen.settle();
+  assert!(right(&mut screen, "Low") <= bar.x - 4.0);
 }
 
 struct Pages {
@@ -764,6 +823,46 @@ fn menus_keep_the_focus_in_their_search() {
   assert_eq!(screen.value("find"), "");
   screen.key("Enter");
   assert_eq!(heard.take(), ["Opus 5.6"], "it begins with the first one again");
+}
+
+#[test]
+fn menus_hear_nothing_of_enter_where_their_search_finds_nothing() {
+  let (text, keys) = (Signal::new(String::new()), MenuKeys::new(ElementRef::new()));
+  let heard = Heard::default();
+  let (types, takes) = (text.clone(), heard.hears("taken"));
+  let mut screen = opened(move |_, menu| {
+    let menu = menu
+      .keeps_focus(&keys)
+      .child(search("Search models", &types, &keys).id("find"));
+    match types.get().as_str() {
+      "" | "opus" => menu.item(item("Opus 5.6").on_select(takes.clone())),
+      _ => menu.child(note("No model found")),
+    }
+  });
+  for enter in ["Enter", "Shift+Enter", "Ctrl+Enter"] {
+    screen.write("zzz");
+    screen.key(enter);
+    screen.key(enter);
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("find"), "{enter}");
+    for left in ["zz", "z", ""] {
+      screen.key("Backspace");
+      assert_eq!(text.get_untracked(), left, "{enter}");
+    }
+  }
+  assert_eq!(heard.take(), Vec::<String>::new());
+  screen.write("opus");
+  screen.key("Enter");
+  assert_eq!(heard.take(), ["taken"]);
+  screen.settle();
+  screen.key("Enter");
+  screen.settle();
+  screen.write("zzz");
+  screen.key("Enter");
+  screen.key("Esc");
+  screen.settle();
+  assert!(!screen.is_there("menu"));
+  assert_eq!(screen.focus().as_deref(), Some("opens"));
 }
 
 #[test]
@@ -994,6 +1093,30 @@ fn menus_close_when_what_they_stand_in_leaves_the_page() {
   screen.click("opens");
   screen.settle();
   assert!(screen.is_there("rename"));
+}
+
+#[test]
+fn menus_are_still_drawn_until_the_frame_after_they_were_closed() {
+  let made: Arc<OnceLock<Handle>> = Arc::default();
+  let mut screen = Screen::of(SIZE, {
+    let made = made.clone();
+    move |ctx| {
+      let handle = made.get_or_init(|| Handle::new(ctx));
+      let button = handle.on(menu_button("Opens")).id("opens").mount(ctx);
+      let menu = menu(handle).items(lines(3));
+      Column::new().child(button).child(menu).into()
+    }
+  });
+  let handle = made.get().unwrap();
+  assert!(!handle.is_open_or_still_drawn());
+  screen.click("opens");
+  screen.settle();
+  assert!(screen.is_there("line-0"));
+  screen.before_the_next_frame(|_| {
+    handle.close();
+    assert!(handle.is_open_or_still_drawn());
+  });
+  assert!(!handle.is_open_or_still_drawn());
 }
 
 #[test]

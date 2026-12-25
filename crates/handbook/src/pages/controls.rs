@@ -8,8 +8,8 @@ use lurq::core::{ElementRef, Ref, Signal};
 use lurq::node::{CursorIcon, Element};
 use lurq::ui::ButtonSize;
 use simpleharness_ui::controls::{
-  CODE, ON, Rename, chooser, field, focus, growing, icon_button, input, main, menu_button, plain, quiet, scroll,
-  secret, segments, spinner, split_button, switch, symbol, tip, working,
+  CODE, ON, Rename, chooser, field, focus, growing, icon_button, icon_button_in_list, input, main, menu_button, plain,
+  quiet, scroll, secret, segments, spinner, split_button, switch, symbol, tip, tipped, working,
 };
 use simpleharness_ui::menu::{self, Handle, item, menu};
 use simpleharness_ui::signals::set;
@@ -32,6 +32,7 @@ const LONG: &str = "Read the winter timetable before the ferries change";
 fn draw(ctx: &mut Ctx) -> Element {
   all([
     icon_buttons(ctx),
+    icon_buttons_in_lists(ctx),
     quiets(),
     mains(),
     splits(),
@@ -47,6 +48,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     renames(ctx),
     fields(),
     tips(ctx),
+    tipped_things(),
     component("controls::symbol").state("At rest", symbol("folder")),
     component("controls::spinner").state("At work", spinner()),
     focused(),
@@ -63,6 +65,11 @@ fn icon_buttons(ctx: &mut Ctx) -> Shown {
     .state("In the heading of a pane", pin.mount(ctx))
     .state("Busy", details().loading(true).mount(ctx))
     .state("Not possible now", details().disabled(true).mount(ctx))
+}
+
+fn icon_buttons_in_lists(ctx: &mut Ctx) -> Shown {
+  let remove = icon_button_in_list("x", "Remove").size(ButtonSize::Xs).mount(ctx);
+  component("controls::icon_button_in_list").state("At rest", remove)
 }
 
 fn quiets() -> Shown {
@@ -436,6 +443,10 @@ fn tips(ctx: &mut Ctx) -> Shown {
     "Under the pointer",
     tip(r"E:\code\ferry-times\src\import\csv.rs").mount(ctx, path),
   )
+}
+
+fn tipped_things() -> Shown {
+  component("controls::tipped").state("Under the pointer", tipped("Waiting for your browser", spinner()))
 }
 
 fn focused() -> Shown {

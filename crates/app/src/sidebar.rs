@@ -1,6 +1,7 @@
 mod chat;
 mod filed;
 mod here;
+mod onward;
 mod project;
 
 use std::collections::BTreeSet;
@@ -9,7 +10,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{Memo, Ref, Signal};
+use lurq::core::{ElementRef, Memo, Ref, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::i18n::Words;
@@ -19,6 +20,7 @@ use simpleharness_ui::signals::set;
 
 use self::filed::{Filed, Files, most_urgent};
 use self::here::Here;
+use self::onward::Onward;
 use self::project::{ListedProject, ProjectProps};
 use crate::desk::Desk;
 use crate::errand::Errand;
@@ -34,13 +36,15 @@ pub struct Sidebar {
   adding: Errand,
   stands: Memo<Stands>,
   is_new_chat: Memo<bool>,
+  new_chat: ElementRef,
+  onward: Onward,
   on_press: Arc<dyn Fn(Pressed) + Send + Sync>,
 }
 
 #[derive(Clone, PartialEq)]
 struct Stands {
   shows: Shows,
-  projects: Vec<String>,
+  projects: Vec<ProjectProps>,
 }
 
 impl Component for Sidebar {
@@ -66,7 +70,10 @@ impl Component for Sidebar {
       }
     });
     let here = Here::follow(ctx, &desk, &files, &is_archive);
+    let new_chat = ElementRef::new();
+    let onward = Onward::new(ctx, &desk, &files, &here, &is_archive, &new_chat);
     ctx.provide(here);
+    ctx.provide(onward.clone());
     let stands = {
       let (known, is_archive) = (desk.known.clone(), is_archive.clone());
       ctx.memo(move || {
@@ -87,7 +94,13 @@ impl Component for Sidebar {
             .filter(|own| !is_archive || !own.archived.is_empty());
           Stands {
             shows,
-            projects: shown.map(|own| own.folder.clone()).collect(),
+            projects: shown
+              .map(|own| ProjectProps {
+                folder: own.folder.clone(),
+                differs_in: own.differs_in.clone(),
+                is_archive,
+              })
+              .collect(),
           }
         })
       })
@@ -123,6 +136,8 @@ impl Component for Sidebar {
       adding,
       stands,
       is_new_chat,
+      new_chat,
+      onward,
       on_press,
     }
   }
@@ -131,14 +146,15 @@ impl Component for Sidebar {
     let words = Words::of(ctx);
     let Stands { shows, projects } = self.stands.get();
     let is_archive = matches!(shows, Shows::Archived { .. });
-    let rows = projects.into_iter().map(|folder| {
-      let key = format!("{folder}-{is_archive}");
-      Element::component_keyed::<ListedProject>(key, ProjectProps { folder, is_archive })
+    let rows = projects.into_iter().map(|project| {
+      let key = format!("{}-{}", project.folder, project.is_archive);
+      Element::component_keyed::<ListedProject>(key, project)
     });
     let shown = sidebar::Sidebar {
       id: Arc::from("sidebar"),
       shows,
       is_new_chat: self.is_new_chat.get(),
+      new_chat: self.new_chat.clone(),
       filter: self.filter.clone(),
       is_adding: self.adding.is_busy(),
       refused: self.adding.refused().map(|refusal| words.told(&refusal.told)),
@@ -158,5 +174,9 @@ impl Component for Sidebar {
       .item(choice("sidebar.chats", "sidebar-show-chats", false))
       .item(choice("sidebar.archived_chats", "sidebar-show-archived", true));
     Column::new().size(WIDTH, ALL).child(shown).child(filter)
+  }
+
+  fn after_layout(&self) {
+    self.onward.after_layout();
   }
 }
