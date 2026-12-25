@@ -19,10 +19,10 @@ pub(super) fn words(about: &About) -> Option<String> {
     if !words.text.is_empty() {
       part.push(quoted(&words.text));
     }
-    if words.missing > 0 {
+    if words.missing_bytes > 0 {
       part.push(format!(
         "[Cut here for lack of room: the server says {} bytes more.]",
-        words.missing
+        words.missing_bytes
       ));
     }
     parts.push(part.join("\n\n"));
