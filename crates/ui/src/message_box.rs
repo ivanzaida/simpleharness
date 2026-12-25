@@ -177,7 +177,6 @@ struct Whole {
   scrolled: ScrollState,
   has_focus_above: Arc<AtomicBool>,
   many: AtomicUsize,
-  clock: Clock,
   on_later: Arc<dyn Fn(When) + Send + Sync>,
   drops: Drops,
   has_drops_around: bool,
@@ -191,7 +190,6 @@ impl Component for Whole {
     let naming = Naming::new(ctx);
     let on_press = ctx.props::<MessageBox>().on_press.clone();
     Self {
-      clock: Clock::of(ctx),
       on_later: Arc::new(move |when| on_press(Press::SendLater(when))),
       has_drops_around: around.is_some(),
       drops: around.unwrap_or_default(),
@@ -283,9 +281,12 @@ impl Whole {
   fn editing(&self, ctx: &mut Ctx, message: &MessageBox) -> Option<Row> {
     let (words, stop) = (Words::of(ctx), message.part("stop-editing"));
     let (says, ends) = match message.edits.as_ref()? {
-      Edits::Earlier => (words.t("message_box.editing"), "message_box.stop_editing"),
-      Edits::Waiting => (words.t("message_box.changing"), "message_box.put_back"),
-      Edits::Planned(times) => (self.says_what_is_planned(&words, times), "message_box.put_back"),
+      Edits::Earlier => (told(&words.t("message_box.editing")).into(), "message_box.stop_editing"),
+      Edits::Waiting => (told(&words.t("message_box.changing")).into(), "message_box.put_back"),
+      Edits::Planned(times) => (
+        ctx.mount_keyed::<ForItsTime>("for", times.clone()),
+        "message_box.put_back",
+      ),
     };
     let stops = self.keys.presses().once(&stop, message.on(Press::StopsEditing));
     let cross = icon_button("x", &words.t(ends))
@@ -298,7 +299,6 @@ impl Whole {
       .focuses(&self.field)
       .on_click(stops)
       .mount(ctx);
-    let says = Text::new(&says).variant(Type::Label.wrapped()).color(Shade::Soft);
     let says = Column::new()
       .flex_full(1.0, 1.0, None)
       .min_width(0.0)
@@ -317,15 +317,6 @@ impl Whole {
       .child(says)
       .child(cross);
     Some(line)
-  }
-
-  fn says_what_is_planned(&self, words: &Words, times: &Times) -> Arc<str> {
-    let (now, zone) = (self.clock.by_the_minute(), self.clock.zone());
-    let (key, when) = match times.every {
-      None => ("message_box.changing_planned", words.for_time(times.next, now, &zone)),
-      Some(_) => ("message_box.changing_series", words.planned(times, now, &zone)),
-    };
-    words.t_args(key, [("when", when)])
   }
 
   fn pictures(&self, message: &MessageBox) -> Option<Column> {
@@ -617,6 +608,33 @@ impl Component for Agent {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Draws(draws) = ctx.props::<Draws>().clone();
     draws(ctx)
+  }
+}
+
+fn told(says: &str) -> Text {
+  Text::new(says).variant(Type::Label.wrapped()).color(Shade::Soft)
+}
+
+/// By itself, because "tomorrow" is "today" at midnight.
+struct ForItsTime {
+  clock: Clock,
+}
+
+impl Component for ForItsTime {
+  type Props = Times;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self { clock: Clock::of(ctx) }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let (times, words) = (ctx.props::<Times>(), Words::of(ctx));
+    let (now, zone) = (self.clock.by_the_minute(), self.clock.zone());
+    let (key, when) = match times.every {
+      None => ("message_box.changing_planned", words.for_time(times.next, now, &zone)),
+      Some(_) => ("message_box.changing_series", words.planned(times, now, &zone)),
+    };
+    told(&words.t_args(key, [("when", when)]))
   }
 }
 
