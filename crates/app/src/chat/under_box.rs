@@ -158,6 +158,7 @@ impl Component for OfChat {
       }),
       account: account.map(|account| account.name),
       mode: self.mode.get(),
+      plans_first: false,
       mode_menu: Some(self.mode_menu.clone()),
       tools_on: self.tools_on.get(),
       tools_menu: Some(self.servers_menu.clone()),

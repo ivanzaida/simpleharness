@@ -90,6 +90,7 @@ fn watching_keeps_no_row_that_is_gone() {
       account_trouble: None,
       account_menu: None,
       mode: Mode::Write,
+      plans_first: false,
       mode_menu: None,
       tools_on: 45,
       tools_menu: None,
