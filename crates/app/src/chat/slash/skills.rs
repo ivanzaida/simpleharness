@@ -9,7 +9,6 @@ use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::story::Key;
 
-/// Those of a project as the runner has told them last.
 #[derive(Default)]
 pub struct Skills {
   project: Option<String>,
@@ -18,7 +17,7 @@ pub struct Skills {
   is_asked: bool,
 }
 
-/// With what is looked for in it, for that happens with each letter.
+/// Both are in small letters already, for all skills are looked through with each letter that is typed.
 pub struct Skill {
   pub offered: Offered,
   pub name: String,

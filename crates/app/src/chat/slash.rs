@@ -23,8 +23,6 @@ use crate::chat::message_box::just_put::is_put;
 use crate::desk::Desk;
 use crate::known::{Draft, OpenChat};
 
-const OF_A_SKILL: &str = "skill ";
-
 /// A chat is in the list from the moment its first message is on its way.
 pub fn has_begun(listed: &Shown) -> bool {
   let chat = &listed.chat;
@@ -32,7 +30,6 @@ pub fn has_begun(listed: &Shown) -> bool {
 }
 
 struct Meant {
-  /// Of the text, in bytes.
   until: usize,
   what: What,
 }
@@ -66,7 +63,7 @@ fn meant(text: &str, picked: Option<&Command>, skills: &[Skill]) -> Option<Meant
   };
   let of_others = || {
     ours::all().find_map(|ours| {
-      let mut names = ours.elsewhere().iter();
+      let mut names = ours.names_elsewhere().iter();
       Some((names.find_map(|name| until(name))?, What::Ours(ours)))
     })
   };
@@ -80,14 +77,13 @@ fn is_plan(text: &str, picked: Option<&Command>) -> bool {
   matches!(meant.map(|meant| meant.what), Some(What::Ours(Ours::Plan)))
 }
 
-/// Whether the agent is to show a plan first with what stands in the box.
 pub fn plans_first(chat: &OpenChat) -> bool {
   let draft = chat.in_box();
   let picked = draft.picked.get();
   draft.text.with(|text| is_plan(text, picked.as_ref()))
 }
 
-/// The text as it goes to the runner, which knows a command only by its own name.
+/// The runner knows a command only by its own name.
 pub fn as_sent(chat: &OpenChat, draft: &Draft) -> (String, Option<Command>) {
   let text = draft.text.get_untracked();
   let picked = draft.picked.get_untracked();
@@ -219,5 +215,5 @@ fn id_of(skill: &Command) -> Arc<str> {
   let Command::Skill { file, .. } = skill else {
     return skill.name().into();
   };
-  format!("{OF_A_SKILL}{file}").into()
+  format!("skill:{file}").into()
 }

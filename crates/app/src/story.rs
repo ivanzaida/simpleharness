@@ -261,14 +261,12 @@ pub struct End {
   pub is_last: bool,
 }
 
-/// An agent sums up the whole chat, because the person wants it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Compacts {
   pub by: Begun,
   pub keep: String,
   /// `None` while it works.
   pub became: Option<Compacted>,
-  /// Nothing was said or done after it, so it can be tried again.
   pub is_last: bool,
 }
 

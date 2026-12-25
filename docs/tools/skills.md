@@ -109,6 +109,9 @@ is, for a project that you have cloned brings its own, and its file can be opene
 - What cannot be used stands there with the reason: broken front matter, a name of more than 64 characters, no text, no UTF-8, a link that
   leads out of the project, a file that is called like one with keys. Such a file is not read.
 - Of several with the same name the first one that can be used counts.
+- One that is called like a command of ours, such as `plan`, is in the list beside it and can be picked there. Written by hand the name is
+  that of ours. Capitals do not matter then.
+- The skills that you used last stand first. A message that begins with `/` and a name that is no skill goes as it stands.
 - Names and descriptions are shown on one line, without characters that nobody can see. A description is cut after 1,000 characters.
 - At most 1,000 folders and 2,000 files are looked through in each place.
 

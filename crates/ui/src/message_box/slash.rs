@@ -5,7 +5,7 @@ use simpleharness_link::visible::seen;
 
 use crate::command_menu::{Offers, Takes};
 
-/// What `/` begins. The box takes it from whoever is around, as it does with `Drops`. Without one the sign is like any other.
+/// The box takes it from whoever is around, as it does with `Drops`. Without one `/` is a sign like any other.
 #[derive(Clone)]
 pub struct Slash(pub Arc<dyn Commands>);
 
@@ -19,14 +19,12 @@ pub trait Commands: Send + Sync + 'static {
   /// Called in a memo and for the colours of the text, so it reads no text of ours, and reads its signals each time.
   fn counts(&self, text: &str) -> Option<Counts>;
 
-  /// The words that take the place of one that [`Takes::Becomes`] something.
   fn becomes(&self, id: &str) -> Arc<str>;
 
   /// Before one that [`Takes::Stands`] comes into the box, and once one that [`Takes::Acts`] has gone from it.
   fn is_taken(&self, id: &str);
 }
 
-/// The command that a text begins with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Counts {
   pub id: Arc<str>,

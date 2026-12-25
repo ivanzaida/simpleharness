@@ -1017,7 +1017,6 @@ impl OpenChat {
     chats::try_again(self);
   }
 
-  /// `keep` says what the summary has to keep.
   pub fn compact(&self, keep: &str, with: With) {
     chats::compact(self, keep, with);
   }
@@ -1048,8 +1047,8 @@ pub struct Remembered {
   pub seen: Signal<Arc<Seen>>,
   pub folded: Signal<Arc<BTreeSet<String>>>,
   pub used: Signal<Arc<[With]>>,
-  /// The files of the skills that were used last, the last one first.
-  pub skills: Signal<Arc<[String]>>,
+  /// Their files. The last one comes first.
+  pub skills_used: Signal<Arc<[String]>>,
   pub typed: Signal<Arc<BTreeMap<String, Vec<String>>>>,
 }
 
@@ -1062,7 +1061,7 @@ impl Default for Remembered {
       seen: Signal::new(Arc::default()),
       folded: Signal::new(Arc::default()),
       used: Signal::new(Arc::default()),
-      skills: Signal::new(Arc::default()),
+      skills_used: Signal::new(Arc::default()),
       typed: Signal::new(Arc::default()),
     }
   }

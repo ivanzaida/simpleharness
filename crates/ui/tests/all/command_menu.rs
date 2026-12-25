@@ -22,6 +22,7 @@ use crate::parts::alone;
 use crate::support::Screen;
 
 const BESIDE: f32 = 40.0;
+const FIRST: &str = "message-commands-0";
 const REQUEST: &str = "Write an AGENTS.md for this project.";
 
 #[derive(Clone)]
@@ -62,7 +63,6 @@ fn acts(name: &str, says: &str) -> Command {
   command(name, says, Ends::Nothing, Takes::Acts)
 }
 
-/// As many as in the drawing.
 fn drawn() -> (Vec<Command>, Vec<Command>) {
   let mut with_message = vec![
     command(
@@ -151,12 +151,12 @@ impl Commands for Writes {
         Group {
           heading: Some(Heading::WithMessage),
           commands: with_message,
-          first: 5,
+          shown_at_first: 5,
         },
         Group {
           heading: Some(Heading::RightAway),
           commands: right_away,
-          first: 7,
+          shown_at_first: 7,
         },
       ],
       letters => {
@@ -164,7 +164,7 @@ impl Commands for Writes {
         vec![Group {
           heading: None,
           commands: all.filter(|command| command.name.starts_with(letters)).collect(),
-          first: 5,
+          shown_at_first: 5,
         }]
       }
     };
@@ -321,7 +321,6 @@ impl Writes {
     self.pressed().contains(&Press::Send)
   }
 
-  /// Each with the text as it was at that moment.
   fn taken(&self) -> Vec<String> {
     std::mem::take(&mut *self.taken.lock().unwrap())
   }
@@ -481,14 +480,8 @@ fn command_menu_takes_back_a_choice_at_once() {
 
 #[test]
 fn command_that_acts_takes_only_itself_out_of_the_box() {
-  for (before, after) in [
-    ("", ""),
-    (
-      "Skip blank lines\nin @src/import/csv.rs",
-      "Skip blank lines\nin @src/import/csv.rs",
-    ),
-    (" two spaces", " two spaces"),
-  ] {
+  let texts = ["", "Skip blank lines\nin @src/import/csv.rs", " two spaces"];
+  for (before, by_click) in texts.into_iter().flat_map(|text| [(text, false), (text, true)]) {
     let writes = Writes::new(before);
     let mut screen = writes.screen();
     screen.key("Ctrl+Home");
@@ -499,9 +492,12 @@ fn command_that_acts_takes_only_itself_out_of_the_box() {
     );
     screen.write("mod");
     assert_eq!(rows(&screen).len(), 2);
-    screen.key("Enter");
-    assert_eq!(writes.written(), after);
-    assert_eq!(writes.taken(), [format!("model: {after}")], "it acts once it is gone");
+    match by_click {
+      true => screen.click(FIRST),
+      false => screen.key("Enter"),
+    }
+    assert_eq!(writes.written(), before);
+    assert_eq!(writes.taken(), [format!("model: {before}")], "it acts once it is gone");
     assert!(!is_open(&screen) && !writes.has_sent());
     screen.key("Ctrl+Z");
     assert_eq!(writes.written(), format!("/mod{before}"));

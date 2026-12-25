@@ -33,8 +33,7 @@ pub struct Offers {
 pub struct Group {
   pub heading: Option<Heading>,
   pub commands: Vec<Command>,
-  /// The others come with "Show more".
-  pub first: usize,
+  pub shown_at_first: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,20 +54,18 @@ pub struct Command {
   pub takes: Takes,
 }
 
-/// What stands at the right. It is never cut, but for a name.
+/// It is never cut, but for a name.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Ends {
   #[default]
   Nothing,
   Says(Arc<str>),
-  /// That of a folder, which can be long.
   Named(Arc<str>),
   Keys(&'static str),
   /// The command is grey and cannot be taken.
   WhyNot(Arc<str>),
 }
 
-/// What becomes of its name in the box.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Takes {
   /// It stands there in blue, and goes with the message.
@@ -96,7 +93,7 @@ impl Offers {
   }
 }
 
-/// How often "Show more" was pressed in each group. It holds for the letters that were typed then.
+/// It holds only for the letters that were typed when "Show more" was pressed.
 #[derive(Clone)]
 pub struct Unfolded(Signal<Pressed>);
 
@@ -150,7 +147,7 @@ pub(crate) struct Hides {
 
 impl Hides {
   fn key(&self, letters: &str) -> String {
-    format!("{letters}\nmore {} {}", self.group, self.hidden)
+    format!("{letters}\n+{}-{}", self.group, self.hidden)
   }
 }
 
@@ -163,9 +160,17 @@ pub(crate) enum Row<'o> {
 pub(crate) fn rows<'o>(offers: &'o Offers, letters: &str, unfolded: &Unfolded) -> Vec<Row<'o>> {
   let pressed = unfolded.pressed(letters);
   let mut rows = Vec::new();
-  for (group, Group { commands, first, .. }) in offers.groups.iter().enumerate() {
+  for (
+    group,
+    Group {
+      commands,
+      shown_at_first,
+      ..
+    },
+  ) in offers.groups.iter().enumerate()
+  {
     let times = pressed.times.get(&group).copied().unwrap_or_default();
-    let most = first + times * MORE_AT_ONCE;
+    let most = shown_at_first + times * MORE_AT_ONCE;
     // A line that hides a single one takes the place of that one.
     let shown = if most + 1 < commands.len() {
       most

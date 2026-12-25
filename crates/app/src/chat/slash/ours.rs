@@ -26,7 +26,6 @@ pub enum Ours {
 }
 
 pub const WITH_MESSAGE: [Ours; 3] = [Ours::Plan, Ours::Review, Ours::Init];
-/// In the order in which they are drawn, and `FIRST` of them are there without "Show more".
 pub const RIGHT_AWAY: [Ours; 8] = [
   Ours::New,
   Ours::Compact,
@@ -39,7 +38,6 @@ pub const RIGHT_AWAY: [Ours; 8] = [
 ];
 pub const FIRST_RIGHT_AWAY: usize = 6;
 
-/// What Claude Code or Codex have besides, and nothing here does the same.
 pub const ONLY_ELSEWHERE: [&str; 28] = [
   "add-dir",
   "agents",
@@ -92,8 +90,7 @@ impl Ours {
     }
   }
 
-  /// What the same is called in Claude Code or Codex.
-  pub fn elsewhere(self) -> &'static [&'static str] {
+  pub fn names_elsewhere(self) -> &'static [&'static str] {
     match self {
       Self::New => &["clear"],
       Self::Model => &["effort"],
@@ -155,7 +152,6 @@ impl Ours {
     }
   }
 
-  /// `None` for what the runner is not told.
   pub fn command(self) -> Option<Command> {
     match self {
       Self::Plan => Some(Command::Plan),
@@ -166,8 +162,7 @@ impl Ours {
   }
 }
 
-/// What decides which of them are possible now. It reads all of it each time, for a memo follows only what its first run has
-/// read.
+/// All of it is read each time, for a memo follows only what its first run has read.
 pub struct Stands {
   is_away: bool,
   has_account: bool,

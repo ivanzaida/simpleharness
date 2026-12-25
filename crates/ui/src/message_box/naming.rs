@@ -45,6 +45,8 @@ struct Looks {
   goes_on: Option<GoesOn>,
   text: Option<Signal<String>>,
   dismissed: Option<Sign>,
+  /// As in the last [`GoesOn`]: a press on a line closes the menu, and with that all has ended, before it says so.
+  behind: Option<usize>,
   /// As they were drawn last, with their letters.
   offered: Option<(Arc<str>, Offers)>,
   counted: Option<(SignalId, Memo<Option<Counted>>)>,
@@ -247,13 +249,15 @@ impl Naming {
       let mut looks = self.looks();
       let before = looks.goes_on.as_ref();
       let is_asked = before.is_some_and(|before| before.word.letters == word.letters);
+      let behind = behind.filter(|_| sign == Sign::Command);
       looks.goes_on = Some(GoesOn {
         is_shown: before.is_some_and(|before| before.is_shown),
         enter_waits: is_asked && before.is_some_and(|before| before.enter_waits),
-        behind: behind.filter(|_| sign == Sign::Command),
+        behind,
         sign,
         word,
       });
+      looks.behind = behind;
       is_asked
     };
     match sign {
@@ -419,8 +423,10 @@ impl Naming {
   }
 
   fn takes_command(&self, command: &Command) {
-    let behind = self.behind();
-    let text = self.looks().text.clone();
+    let (text, behind) = {
+      let looks = self.looks();
+      (looks.text.clone(), looks.behind)
+    };
     self.ends();
     let (Some(text), Ok(selection)) = (text, self.field.selection()) else {
       return;
