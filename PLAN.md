@@ -749,6 +749,15 @@ they can do is one API for all scripts of the app, also for workflows and extens
 - Before the first run you see that in our words and allow it, also in Autopilot. One of a project asks again when its code has changed,
   one of your own when it wants more.
 
+**Worktrees, and helpers that work side by side**, so that simpleharness can be built in simpleharness.
+
+- A chat works in the project's folder or in a worktree of its own, with a branch of its own. Then its workspace is the worktree, and
+  what it would change in the project's folder asks.
+- An agent gives work to up to six helpers at once, each in a worktree if it changes files, and is told when one is done. A helper can
+  take a role from `.claude/agents`, and one for a review can change nothing.
+- Stop ends them all. A worktree with work that is committed or merged nowhere is not removed without a word.
+- Agents merge with git, as they do today. Scripts that lead many agents are workflows and stay in version 2.
+
 ## Not in the first version
 
 A task list pane (the plan is shown in the chat), a terminal you type in.
@@ -757,7 +766,7 @@ A search in what was said in your chats: it finds them by their name and project
 
 Runners on other computers. The window is built for them, see "Window and runner".
 
-Seven tools: `edit_notebook`, `code_info`, `generate_image`, `worktree`, `run_script`, `remember` and `goal`, see
+Six tools: `edit_notebook`, `code_info`, `generate_image`, `run_script`, `remember` and `goal`, see
 `docs/tools.md`.
 
 Workflows: several agents work on one task as a script tells them, as in Claude Code. They are drawn on the page `V2 - Workflows` of
