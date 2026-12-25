@@ -81,6 +81,39 @@ async fn codex_goes_on_with_a_message_where_its_next_call_comes() {
   assert_eq!(tools.calls(), ["item_0", "item_0.1"]);
 }
 
+/// Codex leaves these requests out of its own numbers, and also the last one of a turn that was stopped.
+#[tokio::test]
+async fn codex_is_cut_off_twice_and_each_request_of_the_turn_is_counted_once() {
+  let mut codex = Played::new().await;
+  codex.has_asked();
+  let (tools, letters) = (Hold::new(), Letterbox::default());
+  let mut turn = turn(codex.folder());
+  (turn.tools, turn.session) = (tools.clone(), Some(CONVERSATION.into()));
+  let agent = Arc::new(codex.agent());
+  let mut events = start_with_mail(agent, turn, letters.mail(), CancellationToken::new());
+  codex.begins().await;
+  codex.takes("Fix the numbers.");
+  for (number, text) in [(7, "Also the tests."), (8, "And be quick.")] {
+    letters.put(number, text, Vec::new());
+    is_cut_off(&mut codex, "item_0").await;
+    assert_eq!(codex.begins().await, text);
+    codex.takes(text);
+  }
+  codex.says_text("Both.").await;
+  codex.is_done().await;
+  let (told, end) = to_the_end(&mut events).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let expected = [
+    Told::Step(session()),
+    Told::Took(7),
+    Told::Took(8),
+    Told::Step(text("Both.")),
+    Told::Step(usage(3)),
+  ];
+  assert_eq!(without_context(told), expected);
+  assert!(tools.calls().is_empty());
+}
+
 /// What the calls before it have said, the model hears only once all of them are done.
 #[tokio::test]
 async fn codex_is_not_cut_off_in_the_middle_of_a_step() {
@@ -241,8 +274,15 @@ async fn codex_has_each_message_that_it_wrote_down_before_its_turn_ended() {
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
 async fn live_codex_goes_on_with_a_message_in_the_same_conversation() {
-  let calls = || Say::call("mcp__harness__hold", json!({}));
-  let script = [calls(), calls(), calls(), Say::text("Both.")];
+  let call = Say::call("mcp__harness__hold", json!({}));
+  let script = Say::Code("await tools.mcp__harness__hold({})".into());
+  for calls in [call, script] {
+    println!("{calls:?}");
+    goes_on_with_a_message([calls.clone(), calls.clone(), calls, Say::text("Both.")]).await;
+  }
+}
+
+async fn goes_on_with_a_message(script: [Say; 4]) {
   let live = Live::new(script, []).await;
   let agent = Codex::new(Some(live.home()), live.folder.path()).with_endpoint(Endpoint {
     url: live.model.url.clone(),
@@ -258,7 +298,8 @@ async fn live_codex_goes_on_with_a_message_in_the_same_conversation() {
   tools.let_go();
   let (told, end) = to_the_end(&mut events).await;
   assert!(matches!(end, End::Done), "{end:?}");
-  assert_eq!(tools.calls().len(), 2, "{told:?}");
+  let calls = tools.calls();
+  assert_eq!(calls.len(), 2, "{told:?}");
   let told = without_context(told);
   let [
     Told::Step(Step::Session(_)),
@@ -272,7 +313,7 @@ async fn live_codex_goes_on_with_a_message_in_the_same_conversation() {
   else {
     panic!("{told:?}")
   };
-  assert_eq!(first, hold("item_0"));
+  assert_eq!(first, hold(&calls[0]));
   assert_eq!(last, &text("Both."));
   assert_eq!((spent.input, spent.output), (40, 20));
 
