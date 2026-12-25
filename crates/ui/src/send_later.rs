@@ -1,50 +1,44 @@
-mod typed;
+mod choice;
 
 use std::sync::Arc;
-use std::time::Duration;
 
-use jiff::civil::{Date, Time, Weekday};
-use jiff::tz::TimeZone;
+use jiff::ZonedDateTime;
+use jiff::civil::{Date, Time};
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, FocusHandle, Placement, Timeout};
-use lurq::app::events::{KeyboardEvent, MouseButton, MouseEvent, TextInputEvent};
-use lurq::components::{Column, Row, Text, TextInput, TextInputController};
+use lurq::app::ctx::{Ctx, FocusHandle, Placement};
+use lurq::components::{Column, Row};
 use lurq::core::{ElementRef, Signal};
-use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
-use lurq::layout::text_style::{TextAlign, TextStyle};
-use lurq::node::{CursorIcon, Element};
+use lurq::node::Element;
 use lurq::ui::{ButtonPart, ButtonSize, MenuItemPart};
 use simpleharness_link::later::{Every, First, Times, When};
 
-use self::typed::{time_typed, written};
+use self::choice::{Choice, USUAL, at, written};
 use crate::clock::Clock;
-use crate::controls::{edge, edge_in_focus, icon_button, main};
-use crate::i18n::{Part, Words};
-use crate::menu::{DIVIDER, Handle, Line, Menu, item, menu, note, trouble};
+use crate::controls::{icon_button, main};
+use crate::i18n::Words;
+use crate::menu::{Handle, Line, Menu, item, menu, note, trouble};
 use crate::signals::set;
-use crate::theme::{Radius, Shade, Space, Type, height};
+use crate::theme::{Shade, Space};
+use crate::time_list::{self, TimeList, time_list};
 use crate::words::local;
 use crate::words::planned::time_of_day;
 
 const MENU: f32 = 260.0;
-/// With a part of one more day, by which one knows that there are others.
-const HIGHEST_LIST: f32 = 232.0;
 const DAYS: i32 = 31;
-const TIME_FIELD: f32 = 64.0;
-const MINUTES_FIELD: f32 = 40.0;
-const BETWEEN: f32 = Space::Xxs.px();
-const ABOVE_THE_DAY: f32 = height::ROW + 3.0 * Space::Xs.px() + DIVIDER + 2.0 * BETWEEN;
-const HIGHEST_PAGE: f32 = 226.0;
+const HIGHEST_PAGE: f32 = 205.0;
 const NEAR_THE_BUTTON: f32 = Space::Md.px() + Space::Xxs.px();
 
-const USUAL: Time = Time::constant(9, 0, 0, 0);
 const IN_AN_HOUR: u32 = 60;
-const LEAST_MINUTES: u32 = 5;
-const USUAL_MINUTES: &str = "30";
-const MOST_DIGITS: usize = 5;
-/// Whoever types "18:30" has typed "1" before, and is told nothing of what is wrong with that.
-const SETTLES: Duration = Duration::from_millis(800);
+const REPEATS: [Option<Every>; 7] = [
+  None,
+  Some(Every::Day),
+  Some(Every::Weekday),
+  Some(Every::Minutes(120)),
+  Some(Every::Minutes(60)),
+  Some(Every::Minutes(30)),
+  Some(Every::Minutes(10)),
+];
 
 #[derive(Clone)]
 pub struct SendLater {
@@ -76,69 +70,58 @@ impl From<SendLater> for Element {
 #[derive(Clone)]
 struct Chosen {
   clock: Clock,
-  day: Signal<Date>,
-  time: Signal<String>,
-  every: Signal<Option<Every>>,
-  minutes: Signal<String>,
-}
-
-enum Wrong {
-  NoTime,
-  Over(Date, Time),
+  choice: Signal<Choice>,
+  /// What of it stands in no list has a row there until the menu closes.
+  began: Signal<Choice>,
+  /// The clock of Windows can be set between two minutes, and then only a press finds out that the time is over.
+  looks_again: Signal<u32>,
 }
 
 impl Chosen {
   fn new(ctx: &mut Ctx) -> Self {
+    let clock = Clock::of(ctx);
+    let usual = Choice::begins_with(None, &local(clock.now(), &clock.zone()));
     Self {
-      clock: Clock::of(ctx),
-      day: ctx.signal(Date::default()),
-      time: ctx.signal(String::new()),
-      every: ctx.signal(None),
-      minutes: ctx.signal(String::new()),
+      clock,
+      choice: ctx.signal(usual),
+      began: ctx.signal(usual),
+      looks_again: ctx.signal(0),
     }
   }
 
   fn begins_with(&self, times: Option<&Times>) {
-    let zone = self.clock.zone();
-    let today = local(self.clock.now(), &zone).date();
-    let day = match times {
-      Some(times) => local(times.next, &zone).date(),
-      None => today.tomorrow().unwrap_or(today),
-    };
-    let time = times.and_then(|times| time_typed(&times.clock)).unwrap_or(USUAL);
-    let every = times.and_then(|times| times.every);
-    self.day.set(day);
-    self.time.set(written(time));
-    self.every.set(every);
-    self.minutes.set(match every {
-      Some(Every::Minutes(minutes)) => minutes.to_string(),
-      _ => USUAL_MINUTES.to_owned(),
+    let choice = Choice::begins_with(times, &self.now());
+    self.began.set(choice);
+    self.choice.set(choice);
+  }
+
+  fn now(&self) -> ZonedDateTime {
+    local(self.clock.now(), &self.clock.zone())
+  }
+
+  fn takes(&self, change: impl FnOnce(&mut Choice)) {
+    self.choice.update(|choice| {
+      change(choice);
+      *choice = choice.or_the_next_five(&self.now());
     });
   }
 
-  fn minutes_typed(&self) -> Option<u32> {
-    let minutes = self.minutes.with(|minutes| minutes.trim().parse().ok())?;
-    (minutes >= LEAST_MINUTES).then_some(minutes)
-  }
-
-  fn when(&self, now: u64, zone: &TimeZone) -> Result<When, Wrong> {
-    let (day, every) = (self.day.get(), self.every.get());
-    let time = self.time.with(|time| time_typed(time)).ok_or(Wrong::NoTime)?;
-    let begins = day.to_datetime(time).to_zoned_datetime(zone.clone());
-    let is_put_off = every == Some(Every::Weekday) && matches!(day.weekday(), Weekday::Saturday | Weekday::Sunday);
-    let is_over = begins.is_ok_and(|begins| begins.timestamp() <= local(now, zone).timestamp());
-    if is_over && !is_put_off {
-      return Err(Wrong::Over(day, time));
+  fn repeats(&self, every: Option<Every>) {
+    let was_over = self.choice.get_untracked().is_over(&self.now());
+    match was_over {
+      true => self.choice.update(|choice| choice.every = every),
+      false => self.takes(|choice| choice.every = every),
     }
-    Ok(When {
-      first: at(day, time),
-      every,
-    })
   }
-}
 
-fn at(day: Date, time: Time) -> First {
-  First::At(day.to_datetime(time).strftime("%Y-%m-%dT%H:%M").to_string())
+  fn when(&self) -> Option<When> {
+    let choice = self.choice.get_untracked();
+    let is_over = choice.is_over(&self.now());
+    if is_over {
+      self.looks_again.update(|looks| *looks += 1);
+    }
+    (!is_over).then(|| choice.when())
+  }
 }
 
 struct Later {
@@ -146,37 +129,34 @@ struct Later {
   then: ElementRef,
   handle: Handle,
   days: Handle,
+  times: TimeList,
   repeats: Handle,
+  send: ElementRef,
   is_at_another: Signal<bool>,
   chosen: Chosen,
-  /// Nothing is said of what is typed while that goes on.
-  is_settled: Signal<bool>,
-  settles: Timeout,
-  time: TextInputController,
-  minutes: TextInputController,
+  on_time: Arc<dyn Fn(Time) + Send + Sync>,
 }
 
 impl Component for Later {
   type Props = SendLater;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let is_settled = ctx.signal(true);
-    let settles = {
-      let is_settled = is_settled.clone();
-      ctx.create_timeout(SETTLES, move || set(&is_settled, true))
+    let chosen = Chosen::new(ctx);
+    let on_time = {
+      let chosen = chosen.clone();
+      Arc::new(move |time| chosen.takes(|choice| choice.time = time))
     };
     Self {
       focus: ctx.focus_handle(),
       then: ctx.props::<SendLater>().then.clone(),
       handle: Handle::new(ctx),
       days: Handle::new(ctx),
+      times: TimeList::new(ctx),
       repeats: Handle::new(ctx),
+      send: ElementRef::new(),
       is_at_another: ctx.signal(false),
-      chosen: Chosen::new(ctx),
-      is_settled,
-      settles,
-      time: TextInputController::new(),
-      minutes: TextInputController::new(),
+      chosen,
+      on_time,
     }
   }
 
@@ -246,11 +226,9 @@ impl Later {
       }
     };
     let another = {
-      let (chosen, times) = (self.chosen.clone(), later.times.clone());
-      let (is_at_another, is_settled) = (self.is_at_another.clone(), self.is_settled.clone());
+      let (chosen, times, is_at_another) = (self.chosen.clone(), later.times.clone(), self.is_at_another.clone());
       move || {
         chosen.begins_with(times.as_ref());
-        set(&is_settled, true);
         set(&is_at_another, true);
       }
     };
@@ -278,23 +256,10 @@ impl Later {
 
   fn at_another(&self, ctx: &mut Ctx, words: &Words, menu: Menu, later: &SendLater) -> Menu {
     let clock = &self.chosen.clock;
-    let (now, zone) = (clock.by_the_minute(), clock.zone());
-    let today = local(now, &zone).date();
-    let when = self.chosen.when(now, &zone);
-    let is_settled = self.is_settled.get();
-    let wrong = when.as_ref().err().filter(|_| is_settled);
-    let sends = {
-      let (chosen, handle, on_send) = (self.chosen.clone(), self.handle.clone(), later.on_send.clone());
-      let is_settled = self.is_settled.clone();
-      Arc::new(move || {
-        set(&is_settled, true);
-        let (now, zone) = (chosen.clock.now(), chosen.clock.zone());
-        if let Ok(when) = chosen.when(now, &zone) {
-          handle.close();
-          on_send(when);
-        }
-      })
-    };
+    self.chosen.looks_again.get();
+    let now = local(clock.by_the_minute(), &clock.zone());
+    let (today, choice) = (now.date(), self.chosen.choice.get());
+    let is_over = choice.is_over(&now);
     let back = {
       let is_at_another = self.is_at_another.clone();
       move || set(&is_at_another, false)
@@ -305,322 +270,138 @@ impl Later {
         .detail(says)
         .style(MenuItemPart::Detail, |detail| detail.foreground(Shade::Text))
     };
-    let day = self.chosen.day.get();
-    let day = value("send_later.day", &words.name_of_day(day, today), "day");
-    let repeat = value(
-      "send_later.repeat",
-      &says_how_often(words, self.chosen.every.get()),
-      "repeat",
-    );
-    let time = Row::new()
-      .height(height::ROW)
-      .padding_horizontal(Space::Sm)
-      .spacing(Space::Sm)
-      .align_items(Alignment::Center)
-      .justify(Justify::SpaceBetween)
-      .on_mouse_down(|event: MouseEvent| {
-        // Every press that the menu hears of ends the typing.
-        if event.button == MouseButton::Left {
-          event.stop_propagation();
-        }
-      })
-      .child(
-        Text::new(&words.t("send_later.time"))
-          .variant(Type::Label)
-          .color(Shade::Soft),
-      )
-      .child(self.time_field(ctx, words, later, wrong.is_some(), &sends));
-    let below = match wrong {
-      None => note(&words.t("send_later.only_if_on")),
-      Some(Wrong::NoTime) => trouble(&words.t("send_later.no_time")),
-      Some(Wrong::Over(day, time)) => {
-        let (day, now) = (words.name_of_day(*day, today), time_of_day(&local(now, &zone)));
-        let values = [("day", &*day), ("time", &written(*time)), ("now", &now)];
-        trouble(&words.t_args("send_later.over", values))
+    let day = value("send_later.day", &words.name_of_day(choice.day, today), "day");
+    let time = value("send_later.time", &written(choice.time), "time");
+    let repeat = value("send_later.repeat", &says_how_often(words, choice.every), "repeat");
+    let below = match is_over {
+      false => note(&words.t("send_later.only_if_on")),
+      true => {
+        let (day, time) = (words.name_of_day(choice.day, today), written(choice.time));
+        trouble(&words.t_args("send_later.over", [("day", &*day), ("time", &time)]))
       }
     };
     let below = Column::new()
       .id(later.part("says"))
       .describe("a11y_role", "status")
       .child(below);
+    let sends = {
+      let (chosen, handle, on_send) = (self.chosen.clone(), self.handle.clone(), later.on_send.clone());
+      move || {
+        if let Some(when) = chosen.when() {
+          handle.close();
+          on_send(when);
+        }
+      }
+    };
     let send = main(&words.t("send_later.send_later"))
       .size(ButtonSize::Sm)
       .id(later.part("send"))
-      .disabled(when.is_err())
+      .ref_element(self.send.clone())
+      .disabled(is_over)
       .on_click(move |_| sends());
     let send = Row::new()
       .justify(Justify::End)
       .padding(Space::Xs)
       .child(send.mount(ctx));
-    let begins = BeginsIn {
-      field: self.time.element_ref().clone(),
-      typed_in: self.handle.is_typed_in.clone(),
-    };
-    let begins = Element::component_keyed::<Begins>("begins", begins);
-    let days = self.days(words, later, today);
-    let repeats = self.repeats(ctx, words, later);
+    let stops = [
+      self.handle.leads_back(),
+      self.days.button(),
+      self.times.handle().button(),
+      self.repeats.button(),
+    ];
+    let stops = stops.into_iter().chain((!is_over).then_some(&self.send)).cloned();
     menu
-      .back(ctx, &later.part("back"), &words.t("send_later.another"), [begins], back)
-      .opens(day, days)
-      .child(time)
-      .opens(repeat, repeats)
+      .back(ctx, &later.part("back"), &words.t("send_later.another"), [], back)
+      .begins_at(self.days.button())
+      .tab_goes_round(stops)
+      .opens(day, self.days(words, later, &now))
+      .opens(time, self.times(later, &now))
+      .opens(repeat, self.repeats(words, later))
       .child(below)
       .child(send)
   }
 
-  fn days(&self, words: &Words, later: &SendLater, today: Date) -> Menu {
+  fn days(&self, words: &Words, later: &SendLater, now: &ZonedDateTime) -> Menu {
     let list = menu(&self.days)
       .id(later.part("days"))
       .width(MENU)
-      .highest(HIGHEST_LIST)
-      .offset(0.0, ABOVE_THE_DAY);
+      .highest(time_list::HIGHEST);
     if !self.days.is_open() {
       return list;
     }
-    let chosen = self.chosen.day.get();
-    let days = (0..DAYS).filter_map(|after| {
-      let day = today.checked_add(jiff::Span::new().days(after)).ok()?;
-      let (handle, chosen_day) = (self.days.clone(), self.chosen.day.clone());
+    let (today, choice, began) = (now.date(), self.chosen.choice.get(), self.chosen.began.get());
+    let listed = (0..DAYS).filter_map(|after| today.checked_add(jiff::Span::new().days(after)).ok());
+    let mut days: Vec<Date> = listed.collect();
+    let others = [Some(began.day).filter(|day| *day > today), Some(choice.day)];
+    let others: Vec<Date> = others.into_iter().flatten().filter(|day| !days.contains(day)).collect();
+    days.extend(&others);
+    days.sort_unstable();
+    days.dedup();
+    let days = days.into_iter().map(|day| {
+      let after = (day - today).get_days();
+      let is_over = day <= today && Choice { day, ..choice }.next_five(now).is_none();
       let name = match after {
         0 | 1 => words.name_of_day(day, today),
         _ => words.weekday(day),
       };
-      let line = item(&name)
+      let date = match others.contains(&day) {
+        true => words.name_of_day(day, today),
+        false => words.date(day),
+      };
+      let (handle, chosen) = (self.days.clone(), self.chosen.clone());
+      item(&name)
         .id(later.part(&format!("day-{after}")))
         .key(day.to_string())
-        .detail(&words.date(day))
-        .checked(day == chosen)
+        .detail(&date)
+        .checked(day == choice.day)
+        .disabled(is_over)
         .keeps_open(true)
         .on_select(move || {
-          chosen_day.set(day);
+          chosen.takes(|choice| choice.day = day);
           handle.close();
-        });
-      Some(line)
+        })
     });
     list.items(days)
   }
 
-  fn repeats(&self, ctx: &mut Ctx, words: &Words, later: &SendLater) -> Menu {
-    let list = menu(&self.repeats)
-      .id(later.part("repeats"))
-      .width(MENU)
-      .offset(0.0, ABOVE_THE_DAY + 2.0 * (height::ROW + BETWEEN));
+  fn times(&self, later: &SendLater, now: &ZonedDateTime) -> Menu {
+    let (choice, began) = (self.chosen.choice.get(), self.chosen.began.get());
+    let times = time_list::Times {
+      chosen: choice.time,
+      begins: choice.first_to_come(now),
+      odd_minute: Some(began.time.minute()),
+    };
+    time_list(&self.times, &later.part("times"), times, &self.on_time)
+  }
+
+  fn repeats(&self, words: &Words, later: &SendLater) -> Menu {
+    let list = menu(&self.repeats).id(later.part("repeats")).width(MENU);
     if !self.repeats.is_open() {
       return list;
     }
-    let chosen = self.chosen.every.get();
-    let choice = |every: Option<Every>, id: &str| {
-      let (handle, chosen_every) = (self.repeats.clone(), self.chosen.every.clone());
+    let (chosen, began) = (self.chosen.choice.get().every, self.chosen.began.get().every);
+    let mut all = REPEATS.to_vec();
+    if !all.contains(&began) {
+      let is_longer = |every: &Option<Every>| !matches!((every, began), (Some(Every::Minutes(every)), Some(Every::Minutes(began))) if *every < began);
+      all.insert(all.iter().take_while(|every| is_longer(every)).count(), began);
+    }
+    list.items(all.into_iter().map(|every| {
+      let id = match every {
+        None => "never".to_owned(),
+        Some(Every::Day) => "every-day".to_owned(),
+        Some(Every::Weekday) => "every-weekday".to_owned(),
+        Some(Every::Minutes(minutes)) => format!("every-{minutes}"),
+      };
+      let (handle, own) = (self.repeats.clone(), self.chosen.clone());
       item(&says_how_often(words, every))
-        .id(later.part(id))
+        .id(later.part(&id))
         .checked(every == chosen)
         .keeps_open(true)
         .on_select(move || {
-          chosen_every.set(every);
+          own.repeats(every);
           handle.close();
         })
-    };
-    let is_wrong = self.chosen.minutes_typed().is_none() && self.is_settled.get();
-    let takes = {
-      let (handle, chosen, is_settled) = (self.repeats.clone(), self.chosen.clone(), self.is_settled.clone());
-      Arc::new(move || {
-        set(&is_settled, true);
-        if let Some(minutes) = chosen.minutes_typed() {
-          chosen.every.set(Some(Every::Minutes(minutes)));
-          handle.close();
-        }
-      })
-    };
-    let field = self.minutes_field(ctx, words, later, is_wrong, &takes);
-    let mut field = Some(field);
-    let parts = words.t_parts("send_later.every_so_many");
-    let parts = parts.into_iter().filter_map(|part| match part {
-      Part::Text(text) => Some(Text::new(text.trim()).variant(Type::Label).color(Shade::Text).into()),
-      Part::Place(_) => field.take().map(Element::from),
-    });
-    let minutes = Row::new()
-      .id(later.part("every-so-many"))
-      .height(height::ROW)
-      .padding_horizontal(Space::Sm)
-      .spacing(Space::Sm)
-      .align_items(Alignment::Center)
-      .cursor(CursorIcon::Pointer)
-      .on_mouse_down(|event: MouseEvent| {
-        if event.button == MouseButton::Left {
-          event.stop_propagation();
-        }
-      })
-      .on_click(move |_: MouseEvent| takes())
-      .with_children(parts.collect::<Vec<Element>>());
-    let list = list
-      .item(choice(None, "never"))
-      .item(choice(Some(Every::Day), "every-day"))
-      .item(choice(Some(Every::Weekday), "every-weekday"))
-      .child(minutes);
-    match is_wrong {
-      true => list.child(trouble(&words.t("send_later.too_often"))),
-      false => list,
-    }
-  }
-
-  fn time_field(
-    &self,
-    ctx: &Ctx,
-    words: &Words,
-    later: &SendLater,
-    is_wrong: bool,
-    sends: &Arc<impl Fn() + Send + Sync + 'static>,
-  ) -> TextInput {
-    let time = self.chosen.time.clone();
-    let field = Field {
-      id: later.part("time"),
-      label: words.t("send_later.time"),
-      text: time.clone(),
-      controller: &self.time,
-      width: TIME_FIELD,
-      is_wrong,
-      typed_in: &self.handle,
-    };
-    let (up, down) = (self.days.button().clone(), self.repeats.button().clone());
-    let (moves, typed_in) = (self.focus.clone(), self.handle.is_typed_in.clone());
-    let leads = move |event: &KeyboardEvent| {
-      // Until then no line can have the focus.
-      set(&typed_in, false);
-      moves.focus(if event.key == "ArrowUp" { &up } else { &down });
-    };
-    self.field(ctx, field, sends).on_key_down(leaves_with(leads)).on_blur({
-      let (typed_in, is_settled) = (self.handle.is_typed_in.clone(), self.is_settled.clone());
-      move || {
-        set(&typed_in, false);
-        set(&is_settled, true);
-        if let Some(typed) = time.with_untracked(|time| time_typed(time)) {
-          set(&time, written(typed));
-        }
-      }
-    })
-  }
-
-  fn minutes_field(
-    &self,
-    ctx: &Ctx,
-    words: &Words,
-    later: &SendLater,
-    is_wrong: bool,
-    takes: &Arc<impl Fn() + Send + Sync + 'static>,
-  ) -> TextInput {
-    let field = Field {
-      id: later.part("minutes"),
-      label: words.t("send_later.minutes"),
-      text: self.chosen.minutes.clone(),
-      controller: &self.minutes,
-      width: MINUTES_FIELD,
-      is_wrong,
-      typed_in: &self.repeats,
-    };
-    let ends_typing = {
-      let typed_in = self.repeats.is_typed_in.clone();
-      move |event: KeyboardEvent| {
-        if event.focus_within && matches!(&*event.key, "ArrowUp" | "ArrowDown") {
-          set(&typed_in, false);
-        }
-      }
-    };
-    self
-      .field(ctx, field, takes)
-      .on_key_down(ends_typing)
-      .on_input(|event: TextInputEvent| {
-        let is_number = event.new_value.bytes().all(|byte| byte.is_ascii_digit());
-        if !is_number || event.new_value.len() > MOST_DIGITS {
-          event.prevent_default();
-        }
-      })
-      // The row takes a press for its choice.
-      .on_click(|event: MouseEvent| event.stop_propagation())
-      .on_blur({
-        let (typed_in, is_settled) = (self.repeats.is_typed_in.clone(), self.is_settled.clone());
-        move || {
-          set(&typed_in, false);
-          set(&is_settled, true);
-        }
-      })
-  }
-
-  fn field(&self, ctx: &Ctx, field: Field<'_>, enters: &Arc<impl Fn() + Send + Sync + 'static>) -> TextInput {
-    let (at_rest, focused) = match field.is_wrong {
-      true => (Shade::Attention, Shade::Attention),
-      false => (Shade::Edge, Shade::Focus),
-    };
-    let look = ctx.theme();
-    let style = TextStyle {
-      color: look.palette_color(Shade::Text),
-      ..look.typography_style(Type::Label)
-    };
-    let (enters, typed_in, pressed_in) = (
-      enters.clone(),
-      field.typed_in.is_typed_in.clone(),
-      field.typed_in.is_typed_in.clone(),
-    );
-    let (is_settled, settles) = (self.is_settled.clone(), self.settles.clone());
-    TextInput::new(field.text)
-      .single_line()
-      .controller(field.controller.clone())
-      .select_on_focus(true)
-      .text_style(style)
-      .text_align(TextAlign::Right)
-      .cursor(CursorIcon::Text)
-      .width(field.width)
-      .height(height::PANE_BUTTON)
-      .padding_horizontal(Space::Xs)
-      .rounded(Radius::Md)
-      .background(Shade::Frame)
-      .border(edge(at_rest))
-      .focus_visible(move |style| style.outline(edge_in_focus(focused)))
-      .tab_index(0)
-      .describe("a11y_role", "textbox")
-      .describe("a11y_name", field.label)
-      .describe("a11y_invalid", if field.is_wrong { "true" } else { "false" })
-      .on_input(move |_: TextInputEvent| {
-        set(&typed_in, true);
-        set(&is_settled, false);
-        settles.restart();
-      })
-      .on_mouse_down(move |_: MouseEvent| set(&pressed_in, true))
-      .on_key_down(move |event: KeyboardEvent| {
-        let is_plain = !(event.shift || event.ctrl || event.alt || event.meta);
-        let is_own = event.focus_within && !event.composing && !event.default_prevented();
-        if is_own && is_plain && event.key == "Enter" {
-          event.stop_propagation();
-          event.prevent_default();
-          enters();
-        }
-      })
-      .id(field.id)
-  }
-}
-
-struct Field<'a> {
-  id: String,
-  label: Arc<str>,
-  text: Signal<String>,
-  controller: &'a TextInputController,
-  width: f32,
-  is_wrong: bool,
-  /// Unless this knows of it, lurq gives the focus to each line that the pointer comes over.
-  typed_in: &'a Handle,
-}
-
-/// By itself a field of lurq takes the arrow keys for its caret.
-fn leaves_with(
-  leads: impl Fn(&KeyboardEvent) + Send + Sync + 'static,
-) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
-  move |event: KeyboardEvent| {
-    let is_plain = !(event.shift || event.ctrl || event.alt || event.meta);
-    let is_arrow = matches!(&*event.key, "ArrowUp" | "ArrowDown");
-    if event.focus_within && is_plain && is_arrow && !event.composing {
-      event.stop_propagation();
-      event.prevent_default();
-      leads(&event);
-    }
+    }))
   }
 }
 
@@ -634,35 +415,5 @@ fn says_how_often(words: &Words, every: Option<Every>) -> Arc<str> {
       words.t_count("send_later.every_hours", whole(minutes / 60))
     }
     Some(Every::Minutes(minutes)) => words.t_count("send_later.every_minutes", whole(minutes)),
-  }
-}
-
-#[derive(Clone)]
-struct BeginsIn {
-  field: ElementRef,
-  typed_in: Signal<bool>,
-}
-
-impl PartialEq for BeginsIn {
-  fn eq(&self, other: &Self) -> bool {
-    self.typed_in.id() == other.typed_in.id()
-  }
-}
-
-/// A page of a menu gives the focus to what comes first in it, and that is the way back.
-struct Begins;
-
-impl Component for Begins {
-  type Props = BeginsIn;
-
-  fn create(ctx: &mut Ctx) -> Self {
-    let BeginsIn { field, typed_in } = ctx.props::<BeginsIn>().clone();
-    set(&typed_in, true);
-    ctx.focus(&field);
-    Self
-  }
-
-  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
-    Row::new()
   }
 }

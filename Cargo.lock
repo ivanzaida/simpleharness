@@ -4352,6 +4352,7 @@ dependencies = [
 name = "simpleharness-handbook"
 version = "0.1.0"
 dependencies = [
+ "jiff",
  "lurq",
  "simpleharness-link",
  "simpleharness-ui",
