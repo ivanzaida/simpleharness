@@ -152,6 +152,7 @@ impl Chat {
       mode: self.desk.approval().mode(),
       tools: &[],
       called: &str::to_owned,
+      servers: &[],
       data: None,
       helper: false,
     })
