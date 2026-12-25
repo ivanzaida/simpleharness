@@ -22,6 +22,7 @@ mod gate;
 mod page;
 mod pipe;
 mod script;
+mod silence;
 mod tab;
 
 pub use clock::Clock;
