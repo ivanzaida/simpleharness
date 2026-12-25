@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use jiff::ZonedDateTime;
-use jiff::civil::{Date, Weekday};
+use jiff::civil::{Date, DateTime, Weekday};
+use jiff::fmt::strtime::BrokenDownTime;
 use jiff::tz::TimeZone;
 use simpleharness_link::later::{Every, Times};
 
@@ -107,6 +108,25 @@ const WEEKDAYS: [&str; 7] = [
 ];
 
 pub type Values = Vec<(&'static str, String)>;
+
+/// A day and a time as a clock says them, whichever zone it is in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ByClock(DateTime);
+
+impl ByClock {
+  /// The form is that of `strptime`, and what comes after it is left alone.
+  pub fn read(form: &str, said: &str) -> Option<Self> {
+    let (read, _) = BrokenDownTime::parse_prefix(form, said).ok()?;
+    read.to_datetime().ok().map(Self)
+  }
+
+  /// In milliseconds since 1970.
+  pub fn millis(&self, zone: &TimeZone) -> u64 {
+    let at = self.0.to_zoned_datetime(zone.clone());
+    let at = at.map(|at| at.timestamp().as_millisecond()).unwrap_or_default();
+    u64::try_from(at).unwrap_or_default()
+  }
+}
 
 impl Days {
   fn of(&self, words: &Words, day: Date, today: Date) -> (&'static str, Values) {

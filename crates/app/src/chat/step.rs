@@ -141,7 +141,7 @@ impl Component for StepLine {
     };
     let link_in_pane = said.did.link().is_some_and(|pane| self.link.get(&self.desk.side, pane));
     let words = Words::of(ctx);
-    let (did, about) = said.did.says(&words);
+    let (did, about) = said.did.says(&words, &self.desk.clock);
     let named = name(&about);
     let mut shown = step(&*id, said.state, &did)
       .about(about)

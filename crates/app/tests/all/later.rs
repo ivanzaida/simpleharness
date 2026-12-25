@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use serde_json::json;
 use simpleharness::chat::attached::Read;
 use simpleharness::known::OpenChat;
 use simpleharness_link::chat::{Begun, Entry, Message, What};
@@ -1051,6 +1052,32 @@ fn later_message_that_was_missed_marks_its_chat_until_somebody_has_looked() {
   let mut screen = Screen::on(&stage);
   screen.settle();
   assert_eq!(mark(&mut screen, &row), None, "also after the next start");
+}
+
+#[test]
+fn later_step_of_an_agent_says_another_day_at_midnight() {
+  let mut chat = scene::csv(Far::Passed);
+  let arguments = json!({"action": "plan", "message": LOG, "at": "09:00"});
+  let answer =
+    "Planned with the number 7: it goes on Friday, 13 March 2026, 09:00. It is Thursday, 12 March 2026, 14:20 now.";
+  chat.begins(&claude());
+  chat.uses("later", "schedule", arguments, answer);
+  chat.ends(Ended::Done);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  let step = |screen: &Screen<'_>| {
+    let mut steps = screen.ids("step-").into_iter();
+    steps.find(|id| screen.text(id).contains("Planned"))
+  };
+  let id = step(&screen).unwrap();
+  assert_eq!(screen.label(&id), "Planned a message to go tomorrow at 9:00");
+  screen.click(&id);
+  screen.settle();
+  assert!(screen.shows(LOG));
+  for (hours, when) in [(10, "today at 9:00"), (24, "on 13 March at 9:00")] {
+    screen.wait(Duration::from_secs(hours * 3600));
+    assert_eq!(screen.label(&id), format!("Planned a message to go {when}"));
+  }
 }
 
 #[test]
