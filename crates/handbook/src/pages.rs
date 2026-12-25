@@ -29,6 +29,7 @@ pub mod title_bar;
 pub mod typography;
 pub mod under_box;
 pub mod waiting;
+mod woken;
 
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -62,6 +63,7 @@ pub static PAGES: [(&str, &[Page]); 8] = [
       pictures::PAGE,
       message_box::PAGE,
       waiting::PAGE,
+      woken::PAGE,
       file_menu::PAGE,
       under_box::PAGE,
       approval::PAGE,
