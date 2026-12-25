@@ -3,7 +3,6 @@ use std::sync::Arc;
 use lurq::app::ctx::Ctx;
 use lurq::node::Element;
 use lurq::ui::{Button, MenuItem};
-use simpleharness_link::agent::Model;
 use simpleharness_link::settings::Account;
 use simpleharness_ui::agent_menu::{trouble, waiting};
 use simpleharness_ui::clock::Clock;
@@ -38,7 +37,7 @@ pub fn all_look_again(known: &Known) {
   }
 }
 
-pub fn models_or(ctx: &Ctx, desk: &Desk, menu: &Handle, account: &Account) -> Result<Arc<[Model]>, Element> {
+pub fn instead_of_models(ctx: &Ctx, desk: &Desk, menu: &Handle, account: &Account) -> Option<Element> {
   let (known, words, presses) = (&desk.known, Words::of(ctx), desk.keys.presses());
   let is_away = known.is_away();
   let to = SignInTo::Account(account.id.clone());
@@ -49,7 +48,7 @@ pub fn models_or(ctx: &Ctx, desk: &Desk, menu: &Handle, account: &Account) -> Re
       .id("cancel-sign-in")
       .disabled(is_away)
       .on_click(presses.once("cancel-sign-in", move || cancels.cancel(&to)));
-    return Err(waiting(&words.t("common.waiting_for_browser"), [cancel]));
+    return Some(waiting(&words.t("common.waiting_for_browser"), [cancel]));
   }
   if let Some(mend) = mend(known, &account.id) {
     let agent = in_one_line(account.agent.name());
@@ -61,18 +60,18 @@ pub fn models_or(ctx: &Ctx, desk: &Desk, menu: &Handle, account: &Account) -> Re
       (Mend::AddKey, _) => words.t("agent_menu.no_key"),
       (Mend::Install, _) => words.t_args("agent_menu.not_installed", [("agent", agent)]),
     };
-    return Err(trouble(&why, [helps(&words, desk, menu, account, mend)]));
+    return Some(trouble(&why, [helps(&words, desk, menu, account, mend)]));
   }
   match known.models(&account.id).get() {
-    Said::Is(models) => Ok(models),
-    Said::Asking => Err(waiting(&words.t("agent_menu.asking"), [])),
+    Said::Is(_) => None,
+    Said::Asking => Some(waiting(&words.t("agent_menu.asking"), [])),
     Said::Refused(refusal) => {
       let (known, id) = (known.clone(), account.id.clone());
       let again = quiet(&words.t("common.try_again"))
         .id("ask-again")
         .disabled(is_away)
         .on_click(presses.once("ask-again", move || known.ask_again(&id)));
-      Err(trouble(&words.told(&refusal.told), [again]))
+      Some(trouble(&words.told(&refusal.told), [again]))
     }
   }
 }

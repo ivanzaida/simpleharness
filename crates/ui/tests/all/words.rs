@@ -280,6 +280,7 @@ fn words_what_is_called_by_a_name() {
     ("high", "High"),
     ("xhigh", "Extra high"),
     ("max", "Max"),
+    ("persistent", "Persistent"),
     ("ultra", "ultra"),
     ("", ""),
   ] {

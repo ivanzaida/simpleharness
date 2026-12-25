@@ -130,7 +130,9 @@ impl Room {
     let listed = parts.chats.listed(chat).await.map_err(of_chat)?;
     let chat = parts.chats.chat(chat).await.map_err(of_chat)?;
     let clock = parts.clock.clone();
-    let kit = Kit::open(parts, listed, chat.questions(), chat.changes()).await?;
+    let answering = Arc::downgrade(&chat);
+    let works = move || answering.upgrade().is_some_and(|chat| chat.is_answering());
+    let kit = Kit::open(parts, listed, chat.questions(), chat.changes(), works).await?;
     kit.keep_folders();
     // A turn that the room before this one has left may still be writing down its end, and so may its helper.
     chat.stop_turn().await;
@@ -296,10 +298,11 @@ impl Room {
   }
 
   fn forget(&self) -> impl FnOnce(&Forgotten) + Send + 'static {
-    let (helpers, door) = (self.helpers.clone(), self.door.clone());
+    let (helpers, door, browser) = (self.helpers.clone(), self.door.clone(), self.kit.browser.clone());
     move |forgotten| {
       helpers.forget(forgotten);
       door.forget_what_was_read();
+      browser.forget(&[&*forgotten.gone, &forgotten.still_there].concat());
     }
   }
 

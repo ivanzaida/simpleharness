@@ -27,7 +27,10 @@ impl ClaudeCode {
 
   /// An organization can have taken a model away from its accounts.
   async fn smallest_there_is(&self) -> Result<String, AgentError> {
-    let models = self.listed_models().await?;
+    let models = match self.listed_models().await {
+      Err(AgentError::ModelsUnsaid { documented, .. }) => documented,
+      models => models?,
+    };
     let is_there = |family: &&str| models.iter().any(|model| model.id == **family);
     let smallest = FAMILIES_BY_SIZE.into_iter().skip(1).find(is_there);
     Ok(smallest.unwrap_or(models::DEFAULT).into())

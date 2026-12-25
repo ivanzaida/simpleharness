@@ -31,6 +31,7 @@ type Page = Option<Arc<str>>;
 struct InMenus(Vec<SignalId>);
 
 pub(super) struct Floats {
+  handle: Handle,
   beside: Beside,
   keys: Keys,
   focus: FocusHandle,
@@ -63,7 +64,12 @@ impl Component for Floats {
       shown_before: Mutex::default(),
       back: Arc::default(),
       has_focus: Ref::new(false),
+      handle,
     }
+  }
+
+  fn on_unmounted(&self) {
+    self.handle.closes_as_it_goes();
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -153,6 +159,14 @@ impl Component for Floats {
       .child(self.closes(&handle))
       .with_children(hides_the_ring);
     popup(&handle, placement, offset, leaves_focus, content)
+  }
+}
+
+impl Handle {
+  /// lurq leaves a menu open that is taken away. Nobody would see it, and it would keep every key to itself.
+  fn closes_as_it_goes(&self) {
+    self.is_drawn.store(false, Ordering::Relaxed);
+    self.close();
   }
 }
 
@@ -344,6 +358,8 @@ impl Menu {
 
   fn over(self, room: f32, free: Free) -> ui::Menu {
     let (handle, button) = (self.handle.clone(), &self.handle.button);
+    let key = format!("closes-{:?}", handle.open.id());
+    let closes = Element::component_keyed::<ClosesWhenGone>(key, handle.clone());
     let room = match button.is_attached() {
       true => free.beside(button, GAP).min(room),
       false => room,
@@ -361,7 +377,8 @@ impl Menu {
         Row::new()
           .absolute_position(0.0, 0.0)
           .size(ALL, ALL)
-          .on_mouse_down(move |event: MouseEvent| handle.keys.pressed(&event, &handle.and_around())),
+          .on_mouse_down(move |event: MouseEvent| handle.keys.pressed(&event, &handle.and_around()))
+          .child(closes),
       )
   }
 }
@@ -517,6 +534,24 @@ impl Component for GoesBackWhenClosed {
     if let Some(back) = back {
       back();
     }
+  }
+
+  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
+    Column::new()
+  }
+}
+
+struct ClosesWhenGone(Handle);
+
+impl Component for ClosesWhenGone {
+  type Props = Handle;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self(ctx.props::<Handle>().clone())
+  }
+
+  fn on_unmounted(&self) {
+    self.0.closes_as_it_goes();
   }
 
   fn render(&self, _: &mut Ctx) -> impl Into<Element> {

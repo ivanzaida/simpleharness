@@ -40,10 +40,12 @@
     "web_searches": "Allow web searches in this chat",
     "whole_files": "Allow writing whole files in this chat"
   },
+  "open": "Open {{page}}",
   "read": "Read {{file}}",
   "read_from": "Read {{resource}} from {{server}}",
   "resources": "the resources of {{server}}",
   "run": "Run {{command}}",
+  "script": "script",
   "search": "Search {{file}}",
   "search_web": "Search the web for {{query}}",
   "sizes": "{{before}} before, {{after}} after",

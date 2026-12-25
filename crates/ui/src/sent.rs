@@ -35,6 +35,25 @@ pub fn sent(id: &str, of: Sent) -> Element {
   Element::component_keyed::<Halves>(call.id.clone(), call)
 }
 
+pub fn script(id: &str, code: &str) -> Element {
+  half(id, "sent.script", code, 0)
+}
+
+/// Its pictures are not counted: they stand beside it.
+pub fn came_back(id: &str, back: &ToolAnswer) -> Element {
+  half(id, "sent.came_back", &json::indented(&back.text), 0)
+}
+
+fn half(id: &str, heading: &'static str, text: &str, pictures: usize) -> Element {
+  let half = Half {
+    id: id.into(),
+    heading,
+    text: line_by_line(text).into(),
+    pictures,
+  };
+  Element::component_keyed::<HalfBox>(half.id.clone(), half)
+}
+
 #[derive(Clone, PartialEq)]
 struct Call {
   id: Arc<str>,
@@ -52,25 +71,16 @@ impl Component for Halves {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Call { id, of } = ctx.props::<Call>().clone();
-    let words = Words::of(ctx);
-    let half = |name: &str, heading: &str, text: &str, pictures: usize| {
-      let half = Half {
-        id: format!("{id}-{name}").into(),
-        heading: words.t(heading),
-        text: line_by_line(text).into(),
-        pictures,
-      };
-      Element::component_keyed::<HalfBox>(half.id.clone(), half)
-    };
     let back = of.back.as_ref().map(|back| {
       let text = json::indented(&back.text);
-      half("back", "sent.came_back", &text, back.images.len())
+      half(&format!("{id}-back"), "sent.came_back", &text, back.images.len())
     });
+    let sent = half(&format!("{id}-sent"), "sent.sent", &json::said(&of.sent), 0);
     Column::new()
       .id(id.clone())
       .width(Dimension::Pct(100.0))
       .spacing(Space::Sm)
-      .child(half("sent", "sent.sent", &json::said(&of.sent), 0))
+      .child(sent)
       .with_children(back)
   }
 }
@@ -85,7 +95,7 @@ fn line_by_line(text: &str) -> String {
 #[derive(Clone, PartialEq)]
 struct Half {
   id: Arc<str>,
-  heading: Arc<str>,
+  heading: &'static str,
   text: Arc<str>,
   pictures: usize,
 }
@@ -147,7 +157,7 @@ impl Component for HalfBox {
         .padding_top(Space::Xs)
         .child(button)
     });
-    boxed(&heading, copies, body)
+    boxed(&words.t(heading), copies, body)
       .id(id)
       .align_items(Alignment::Start)
       .with_children(note)

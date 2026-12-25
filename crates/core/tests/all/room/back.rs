@@ -1,9 +1,12 @@
 use std::collections::HashSet;
 
+use simpleharness_core::browser::{Browser, Options};
+use simpleharness_core::tools::ToolAnswer;
 use simpleharness_core::tools::approval::Mode;
 use simpleharness_link::chat::{Entry, Next};
 
 use super::*;
+use crate::web::Site;
 
 async fn number(room: &Room, text: &str) -> u64 {
   let is_it = |what: &What| *what == What::Said(text.into());
@@ -85,4 +88,74 @@ async fn room_forgets_what_its_helpers_did_behind_where_one_goes_back() {
   };
   office.cast.plays(CLAUDE, scene(new));
   screen.say(&room, "Five.", CLAUDE).await;
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn live_room_closes_the_pages_of_whoever_no_longer_knows_of_them() {
+  let page =
+    "<title>Shop</title><p id=who></p><script>who.textContent = `Here is ${document.cookie || 'nobody'}`;</script>";
+  let site = Site::of(&[("/", page)]).await;
+  let profiles = tempfile::tempdir().unwrap();
+  let mut office = Office::new(&[]).await;
+  let options = Options {
+    profiles: profiles.path().into(),
+    ..Options::default()
+  };
+  Arc::get_mut(&mut office.parts).unwrap().browser = Browser::with(options);
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+
+  let opens = json!({"code": format!(
+    "await page.goto('{}'); await page.evaluate(() => {{ document.cookie = 'name=ada'; }});",
+    site.url("/")
+  )});
+  let looks = json!({"code": "show(await page.look());"});
+  let helper = |session: &'static str, uses: &Value, ends: fn(ToolAnswer)| {
+    let uses = uses.clone();
+    scene(async move |stage: Stage| {
+      stage.step(Step::Session(session.into())).await;
+      ends(stage.uses("browser", uses).await);
+      stage.step(Step::Text("Done.".into())).await;
+    })
+  };
+  let is_opened = |answer| drop(succeeds(answer));
+  let is_there = |answer| assert!(succeeds(answer).contains("begins -----\nHere is nobody\n"));
+  let is_new = |answer| refused(answer, "The page is empty still.");
+  for played in [
+    helper("h1", &opens, is_opened),
+    helper("h2", &opens, is_opened),
+    helper("h1", &looks, is_there),
+    helper("h3", &looks, is_new),
+  ] {
+    office.cast.plays(CODEX, played);
+  }
+
+  let main = opens.clone();
+  let first = async |stage: Stage| {
+    succeeds(stage.uses("browser", main).await);
+    succeeds(stage.uses("delegate", gives(None, "Open it.")).await);
+  };
+  let second = async |stage: Stage| {
+    let said = succeeds(stage.uses("delegate", gives(None, "Open it too.")).await);
+    assert!(said.contains("Helper 2"), "{said}");
+  };
+  let third = async |stage: Stage| {
+    let why = "What was open before is gone, for the user has gone back in the conversation.";
+    refused(stage.uses("browser", looks).await, why);
+    succeeds(stage.uses("delegate", gives(Some(1), "Look at it.")).await);
+    let said = succeeds(stage.uses("delegate", gives(None, "Look at it.")).await);
+    assert!(said.contains("Helper 2"), "{said}");
+  };
+  office.cast.plays(CLAUDE, scene(first));
+  office.cast.plays(CLAUDE, scene(second));
+  office.cast.plays(CLAUDE, scene(third));
+  screen.say(&room, "One.", CLAUDE).await;
+  screen.say(&room, "Two.", CLAUDE).await;
+  until(|| !room.works()).await;
+  let two = number(&room, "Two.").await;
+  in_time(room.go_back(two, HashSet::new())).await.unwrap();
+  let mut screen = Screen::of(&room);
+  screen.done().await;
+  screen.say(&room, "Three.", CLAUDE).await;
 }

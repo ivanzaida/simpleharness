@@ -11,6 +11,7 @@ use simpleharness_core::agent::{Agent, Browser, Standing, UsedUpModel};
 use super::*;
 use crate::support::limits::listed;
 
+const LISTED: &str = include_str!("../recordings/codex-0.180.0-models.json");
 const AT_LIMIT: &str = include_str!("../recordings/codex-0.164.0-at-limit.jsonl");
 const ONE_MODEL_AT_LIMIT: &str = include_str!("../recordings/codex-0.164.0-one-model-at-limit.jsonl");
 const AT_LIMIT_WHILE_SHORTENING: &str = include_str!("../recordings/codex-0.164.0-at-limit-while-shortening.jsonl");
@@ -53,6 +54,7 @@ async fn codex_says_who_is_signed_in_and_on_which_plan() {
     ("edu_plus", "Edu Plus"),
     ("education", "Edu"),
     ("hc", "Enterprise"),
+    ("finserv", "Enterprise"),
     ("enterprise_cbp_automation", "Enterprise (Automation)"),
     ("new_plan", "New Plan"),
   ] {
@@ -128,6 +130,34 @@ async fn codex_that_cannot_be_used_says_so_without_a_turn() {
       assert!(error.to_string().contains(expected), "{error}");
     }
   }
+}
+
+#[tokio::test]
+async fn codex_lists_the_models_that_it_came_with() {
+  let models = Fake::new().with("models.json", LISTED).agent().models().await.unwrap();
+  let names = models.iter().map(|model| model.name.as_str());
+  let expected = [
+    "GPT-6.3-Astra",
+    "GPT-6.2-Sol",
+    "GPT-6.2-Astra",
+    "GPT-6.1 Terra",
+    "GPT-6.1-Sol",
+    "GPT-6-Astra",
+    "GPT-6-Sol",
+    "GPT-6-Luna",
+    "GPT-5.6-Sol",
+    "GPT-5.6-Terra",
+    "GPT-5.6-Luna",
+    "GPT-5.5",
+  ];
+  assert_eq!(names.collect::<Vec<_>>(), expected);
+  let efforts = ["low", "medium", "high", "xhigh", "max", "persistent"];
+  assert_eq!(models[0].efforts, efforts);
+  assert_eq!(models[1].efforts, efforts[..5]);
+  assert_eq!(
+    (models[0].context_window, models[1].context_window),
+    (Some(272_000), Some(500_000))
+  );
 }
 
 #[tokio::test]
@@ -296,6 +326,7 @@ async fn codex_tells_a_limit_from_another_failure() {
       true,
     ),
     ("Quota exceeded. Check your plan and billing details.", true),
+    ("Your API project has reached its spend limit.", true),
     (
       "To use Codex with your ChatGPT plan, upgrade to Plus: https://chatgpt.com/explore/plus.",
       false,

@@ -57,7 +57,8 @@
     "medium": "Medium",
     "high": "High",
     "extra_high": "Extra high",
-    "max": "Max"
+    "max": "Max",
+    "persistent": "Persistent"
   },
   "every": {
     "day": "every day at {{time}}",
