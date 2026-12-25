@@ -4,6 +4,7 @@ use std::ops::Range;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use simpleharness_link::chat::{Begun, ChatId, Entry, Message, Outcome, Picture, What};
 use simpleharness_link::commands::Command;
+use simpleharness_link::scripts::{ScriptEnded, ScriptNews};
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step};
 use simpleharness_link::woken::OfTask;
 
@@ -46,9 +47,17 @@ impl Said {
         command,
       }),
       Some(Entry {
-        what: What::Said(_) | What::Woken(_),
+        what: What::Said(_) | What::SentBy { .. } | What::Woken(_),
         ..
       }) => Ok(Self::default()),
+      Some(Entry {
+        what: What::Runs { name, file, text, .. },
+        ..
+      }) => Ok(Self {
+        text,
+        pictures: Vec::new(),
+        command: Some(Command::Script { name, file }),
+      }),
       Some(Entry {
         what: What::SaidMeanwhile(_) | What::WokenMeanwhile(_),
         ..
@@ -107,12 +116,20 @@ pub(super) fn go_back(
   let back_to = ends.newest;
   let outcome = put_back_in_list(change, chat)?;
   let open = staying.iter().filter(|(_, helper)| helper.is_open);
-  for ((helper, _), number) in open.zip(next_free..) {
+  let helpers = open.map(|(helper, _)| {
     let what = HelperNews::Ended(Ended::Stopped);
+    What::Helped(Helped { helper: *helper, what })
+  });
+  // A command that has begun before this has lost its end.
+  let runs = gone.runs.iter().filter(|run| **run < from).map(|run| What::OfScript {
+    run: *run,
+    what: ScriptNews::Ended(ScriptEnded::Stopped),
+  });
+  for (what, number) in helpers.chain(runs).zip(next_free..) {
     let ended = Entry {
       number,
       at: now,
-      what: What::Helped(Helped { helper: *helper, what }),
+      what,
       pictures: Vec::new(),
       planned_by: None,
       command: None,
@@ -160,6 +177,7 @@ struct Gone {
   agents: BTreeSet<Agent>,
   sessions: Vec<String>,
   helpers: BTreeSet<u32>,
+  runs: BTreeSet<u64>,
   pictures: BTreeSet<String>,
 }
 
@@ -172,8 +190,10 @@ impl Gone {
     let mut told_first = Vec::new();
     raw(look, chat, from.saturating_sub(1), |_, entry| {
       let kind = Kind::of(entry);
-      if let Kind::Helped(helper, _) = kind {
-        gone.helpers.insert(helper);
+      match kind {
+        Kind::Helped(helper, _) => _ = gone.helpers.insert(helper),
+        Kind::OfScript(run, _) => _ = gone.runs.insert(run),
+        _ => {}
       }
       let tells = matches!(
         kind,

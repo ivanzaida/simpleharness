@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use simpleharness_link::commands::Offered;
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::project::{Contents, Found, Page, Surroundings};
+use simpleharness_link::scripts::{InFolder, ScriptFolder};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tokio::task::spawn_blocking;
@@ -19,6 +20,8 @@ use super::room::Parts;
 use super::room::kit::{self, cannot_be_opened, is_there, trusted};
 use super::room::refusal::fault;
 use crate::instructions::project::{folders, git_folder, git_line, paths};
+use crate::scripts::find::Folder;
+use crate::scripts::new;
 use crate::tools::path::{MOST_LEVELS, NoPlace, Place, Workspace, open, plain, shortened};
 use crate::tools::picture;
 use crate::tools::text::{BYTE_ORDER_MARK, LARGEST_FILE, utf_8, utf_16};
@@ -73,6 +76,73 @@ pub async fn commands(parts: &Parts, project: String) -> Result<Vec<Offered>, Re
   looking(move |_| {
     is_there(&project)?;
     Ok(commands.offered())
+  })
+  .await
+}
+
+/// Of a folder of the person nobody counts any files: they are different in each project.
+pub async fn scripts(parts: &Parts, project: Option<String>) -> Result<ScriptFolder, Refusal> {
+  if let Some(project) = &project {
+    known(parts, project).await?;
+  }
+  let allowed = parts.trust.of_folder(project.as_deref()).await?;
+  let (data, home) = (parts.data.clone(), parts.home.clone());
+  looking(move |_| {
+    let folder = match &project {
+      Some(project) => {
+        is_there(project)?;
+        Folder::of_project(project.as_ref(), Some(&data))
+      }
+      None => home.as_deref().and_then(Folder::of_person),
+    };
+    let above = project.as_deref().map(Path::new).or(home.as_deref());
+    let path = above.map(Folder::path).unwrap_or_default();
+    let found = folder.map(|folder| folder.all()).unwrap_or_default();
+    let is_found = |name: &str| found.iter().any(|found| found.name == name);
+    let gone = allowed.iter().filter(|allowed| !is_found(&allowed.name));
+    let gone: Vec<_> = gone
+      .map(|allowed| InFolder {
+        name: allowed.name.clone(),
+        description: String::new(),
+        file: path.join(format!("{}.js", allowed.name)).display().to_string(),
+        why_not: Some(told!("script.file_gone")),
+        wants: Vec::new(),
+        allowed: Some(allowed.uses.wants()),
+      })
+      .collect();
+    let there = found.iter().map(|found| InFolder {
+      name: found.name.clone(),
+      description: found.description(),
+      file: found.file.clone(),
+      why_not: found.loaded.as_ref().err().cloned(),
+      wants: found
+        .loaded
+        .as_ref()
+        .map(|loaded| loaded.uses().wants())
+        .unwrap_or_default(),
+      allowed: {
+        let allowed = allowed.iter().find(|allowed| allowed.name == found.name);
+        allowed.map(|allowed| allowed.uses.wants())
+      },
+    });
+    Ok(ScriptFolder {
+      scripts: there.chain(gone).collect(),
+      folder: path.display().to_string(),
+    })
+  })
+  .await
+}
+
+pub async fn new_script(parts: &Parts, project: Option<String>, name: String) -> Result<String, Refusal> {
+  if let Some(project) = &project {
+    known(parts, project).await?;
+  }
+  let home = parts.home.clone();
+  looking(move |_| {
+    if let Some(project) = &project {
+      is_there(project)?;
+    }
+    new::write(project.as_deref(), home.as_deref(), &name).map_err(refused)
   })
   .await
 }

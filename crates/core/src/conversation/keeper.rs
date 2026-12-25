@@ -127,6 +127,8 @@ pub(super) struct Keeper {
   changes: mpsc::Receiver<News>,
   turn: Option<Running>,
   waiting: FuturesUnordered<BoxFuture<'static, ()>>,
+  /// These go with their run, and not with a turn.
+  waiting_for_runs: FuturesUnordered<BoxFuture<'static, ()>>,
 }
 
 struct Running {
@@ -208,6 +210,7 @@ impl Keeper {
       changes,
       turn: None,
       waiting: FuturesUnordered::new(),
+      waiting_for_runs: FuturesUnordered::new(),
     }
   }
 
@@ -232,6 +235,7 @@ impl Keeper {
           self.tell_change(news).await;
         }
         Some(()) = self.waiting.next(), if !self.waiting.is_empty() => {}
+        Some(()) = self.waiting_for_runs.next(), if !self.waiting_for_runs.is_empty() => {}
         Some(order) = self.orders.recv() => match order {
           Order::Begin(turn) => self.begin(*turn, false).await,
           Order::GoBack(back) => self.go_back(*back).await,
@@ -530,7 +534,11 @@ impl Keeper {
       self.tell_change(news).await;
     }
     // Whoever asked in this turn no longer has to know. A question that is dropped means no.
-    while self.questions.try_recv().is_ok() {}
+    while let Ok(question) = self.questions.try_recv() {
+      if question.who().script.is_some() {
+        self.ask(question);
+      }
+    }
     self.shared.change(|state| {
       session.into_iter().for_each(|session| state.remember(session));
       state.end(ended);
@@ -558,6 +566,15 @@ impl Keeper {
         let shown = shown::Question::InPage(asked.what.clone());
         self.wait(asked, shown, Waiting::InPage);
       }
+      Question::ToRun(asked) => {
+        let shown = shown::Question::ToRun(asked.what.clone());
+        self.wait(asked, shown, Waiting::ToRun);
+      }
+      Question::OfScript(asked) => {
+        let asks = asked.what.clone();
+        let shown = shown::Question::OfScript(asks.clone());
+        self.wait(asked, shown, |answer| Waiting::OfScript(asks, answer));
+      }
     }
   }
 
@@ -569,14 +586,23 @@ impl Keeper {
   ) {
     let (answer, answered) = oneshot::channel();
     let who = asked.who.clone();
+    let run = who.script.as_ref().map(|script| script.run);
     let number = self.shared.change(|state| {
+      let is_there = match &run {
+        Some(run) => state.runs.contains(run),
+        None => state.turn.is_some(),
+      };
       let new = What::Asked { who, question }.into();
-      state.turn.is_some().then(|| state.ask(new, waiting(answer)))
+      is_there.then(|| state.ask(new, waiting(answer), run))
     });
-    // It is from a turn that was stopped, and dropped here.
+    // It is from a turn or a run that was stopped, and dropped here.
     let Some(number) = number else { return };
     let shared = self.shared.clone();
-    self.waiting.push(Box::pin(async move {
+    let all = match run {
+      Some(_) => &self.waiting_for_runs,
+      None => &self.waiting,
+    };
+    all.push(Box::pin(async move {
       tokio::select! {
         biased;
         answer = answered => {

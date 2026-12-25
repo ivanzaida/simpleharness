@@ -126,6 +126,20 @@ impl Pages {
     chosen.or(first).map(|place| place.number)
   }
 
+  /// `false` if there is no window.
+  pub async fn tell(&self, chat: ChatId, news: &News) -> bool {
+    let window = self.choose(chat, &[]);
+    let window = {
+      let inner = self.inner();
+      let place = inner.windows.iter().find(|place| Some(place.number) == window);
+      place.map(|place| place.window.clone())
+    };
+    match window {
+      Some(window) => window.tell_at_its_pace(news).await.is_ok(),
+      None => false,
+    }
+  }
+
   pub fn all(&self) -> Vec<u64> {
     self.inner().windows.iter().map(|place| place.number).collect()
   }

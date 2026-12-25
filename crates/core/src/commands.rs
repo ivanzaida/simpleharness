@@ -5,6 +5,7 @@ use simpleharness_link::commands::{Command, Offered};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 
+use crate::scripts::find::{self, Folder, Loaded};
 use crate::skills;
 
 const MOST_NAMED: usize = 200;
@@ -53,9 +54,26 @@ pub struct OfProject {
 }
 
 impl OfProject {
-  /// It blocks.
+  /// It blocks, like the next one.
   pub fn offered(&self) -> Vec<Offered> {
-    self.all().into_iter().map(|own| own.offered).collect()
+    let skills = self.all().into_iter().map(|own| own.offered);
+    let scripts = find::offered(&self.project, Some(&self.data), self.home.as_deref());
+    skills.chain(scripts).collect()
+  }
+
+  /// Only one that is offered now: a window could name any file.
+  pub fn script(&self, name: &str, file: &str) -> Result<Loaded, Told> {
+    let folders = [
+      Folder::of_project(&self.project, Some(&self.data)),
+      self.home.as_deref().and_then(Folder::of_person),
+    ];
+    let mut folders = folders.into_iter().flatten();
+    let folder = folders.find(|folder| folder.shown(&format!("{name}.js")) == file);
+    let folder = folder.ok_or_else(|| told!("command.gone", name, file))?;
+    folder.load(name).map_err(|why| match &*why.key {
+      "script.not_there" => told!("command.gone", name, file),
+      _ => told!("command.unusable", name, why),
+    })
   }
 
   fn all(&self) -> Vec<skills::Own> {

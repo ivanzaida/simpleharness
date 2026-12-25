@@ -116,9 +116,16 @@ impl Folder {
   /// `None` if there is none. One that is a link is none either: agents could change what is behind it without a question.
   pub fn of_project(project: &Path, data: Option<&Path>) -> Option<Self> {
     let project = Workspace::open(project, &[], data).ok()?;
-    let place = project.find(FOLDER).ok()?;
-    let is_itself = !place.outside && place.shown.eq_ignore_ascii_case(FOLDER);
-    is_itself.then(|| Self::at(&place.full, Whose::Project)).flatten()
+    let folder = project.find(FOLDER).ok()?;
+    Self::is_itself(&project)
+      .then(|| Self::at(&folder.full, Whose::Project))
+      .flatten()
+  }
+
+  /// Whether the folder is no link, or is not there yet.
+  pub fn is_itself(project: &Workspace) -> bool {
+    let place = project.find(FOLDER);
+    place.is_ok_and(|place| !place.outside && place.shown.eq_ignore_ascii_case(FOLDER))
   }
 
   /// What the person has put there is meant to be there, so this one can be a link.
@@ -126,16 +133,16 @@ impl Folder {
     Self::at(&home.join(FOLDER), Whose::Person)
   }
 
-  fn at(folder: &Path, whose: Whose) -> Option<Self> {
+  pub(super) fn at(folder: &Path, whose: Whose) -> Option<Self> {
     let inside = Workspace::open(folder, &[], None).ok()?;
     let shown = plain(&inside.find(".").ok()?.full);
     let inside = Arc::new(inside);
     Some(Self { whose, inside, shown })
   }
 
-  pub fn path(project: Option<&str>, home: Option<&Path>) -> Option<PathBuf> {
-    let above = project.map(Path::new).or(home)?;
-    Some(above.join(FOLDER.replace('/', "\\")))
+  /// It need not be there.
+  pub fn path(above: &Path) -> PathBuf {
+    above.join(FOLDER.replace('/', "\\"))
   }
 
   /// Those that others in the folder import and that are no commands themselves are left out.

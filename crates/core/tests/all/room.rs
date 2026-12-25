@@ -38,6 +38,7 @@ mod later;
 pub mod notes;
 pub mod office;
 mod plans;
+mod scripts;
 mod servers;
 mod slash;
 mod waking;

@@ -11,6 +11,8 @@ pub enum Reason {
   Task,
   /// Only for a message that an agent has planned. What the person has planned is their own word.
   Plan,
+  /// A command in JavaScript has sent it.
+  Script,
 }
 
 #[derive(Default)]
@@ -31,8 +33,8 @@ impl Alone {
     self.turns >= MOST
   }
 
-  fn lets(&self, reason: Reason) -> bool {
-    !matches!(reason, Reason::Task | Reason::Plan) || !self.is_enough()
+  pub fn lets(&self, reason: Reason) -> bool {
+    !matches!(reason, Reason::Task | Reason::Plan | Reason::Script) || !self.is_enough()
   }
 }
 
