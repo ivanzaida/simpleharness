@@ -27,7 +27,6 @@ pub enum Question {
   /// One answer for each of them, in their order.
   Choices(Asked<Vec<Choice>, Vec<Picked>>),
   Plan(Asked<ProposedPlan, PlanReply>),
-  /// Whether they have done it.
   InPage(Asked<AskedInPage, bool>),
 }
 

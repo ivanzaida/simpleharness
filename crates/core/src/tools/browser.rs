@@ -32,7 +32,7 @@ pub struct UseBrowser(Arc<Pages>);
 impl UseBrowser {
   /// As long as the chat works, no page is closed.
   pub fn new(browser: Arc<Browser>, pane: Pane, chat_works: impl Fn() -> bool + Send + Sync + 'static) -> Self {
-    Self::with(browser, pane, pages::IDLE, pages::LIMIT, chat_works)
+    Self::with(browser, pane, pages::IDLE, pages::LIMIT_OF_A_SCRIPT, chat_works)
   }
 
   pub fn with(

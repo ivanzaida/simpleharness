@@ -205,7 +205,7 @@ pub enum Question {
   Approval(Approval),
   Choices(Vec<Choice>),
   Plan(ProposedPlan),
-  /// Something that the person is to do in a page of a window. It is withdrawn when that page or its window goes.
+  /// Withdrawn when that page or its window goes.
   InPage(AskedInPage),
 }
 
@@ -217,7 +217,6 @@ pub enum Reply {
   Picked(Vec<Picked>),
   Plan(PlanReply),
   InPage {
-    /// Otherwise they do not want to do it now.
     done: bool,
   },
   /// Closed without an answer. It means no.

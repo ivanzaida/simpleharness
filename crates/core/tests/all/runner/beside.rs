@@ -66,15 +66,19 @@ async fn opens_page(screen: &mut Screen) {
   says(screen, call, Ok(Said::Done(page()))).await;
 }
 
-/// The number of the call and that of the question.
-async fn asks_the_person(screen: &mut Screen, chat: ChatId) -> (u64, u64) {
+struct InPage {
+  call: u64,
+  question: u64,
+}
+
+async fn asks_the_person(screen: &mut Screen, chat: ChatId) -> InPage {
   let (call, does) = is_asked(screen).await;
   assert_eq!(does, Does::Ask("Please sign in.".into()));
   let for_person = true;
   screen.done(Ask::PageWaits { call, for_person }).await;
   let question = question(screen, chat, call).await;
   screen.until(|screen| screen.now(chat) == Some(Now::Waiting)).await;
-  (call, question)
+  InPage { call, question }
 }
 
 async fn question(screen: &mut Screen, chat: ChatId, call: u64) -> u64 {
@@ -134,7 +138,7 @@ fn live_runner_asks_the_person_in_the_window_with_the_page_and_any_window_answer
     let (mut one, _model, _, chat) = begins(near, [uses(ASKS), Say::text("Done.")]).await;
     other.open(chat).await;
     opens_page(&mut one).await;
-    let (call, question) = asks_the_person(&mut one, chat).await;
+    let InPage { call, question } = asks_the_person(&mut one, chat).await;
     assert_eq!(self::question(&mut other, chat, call).await, question);
 
     let done = Ask::Answer {
@@ -168,7 +172,7 @@ fn live_runner_leaves_a_page_open_when_its_turn_is_stopped_and_finds_it_again() 
     let again = "const [shown] = await browser.shown();\nshow(await shown.look());";
     let (mut screen, _model, account, chat) = begins(near, [uses(ASKS), uses(again), Say::text("Done.")]).await;
     opens_page(&mut screen).await;
-    let (call, question) = asks_the_person(&mut screen, chat).await;
+    let InPage { call, question } = asks_the_person(&mut screen, chat).await;
     screen.done(Ask::Stop(chat)).await;
     assert_eq!(in_page(&mut screen).await, News::LeavePage(call));
     screen.until_ended(chat, 1).await;
@@ -204,7 +208,7 @@ fn live_runner_goes_on_without_a_page_whose_window_was_closed() {
     let (mut one, _model, _, chat) = begins(near, [uses(ASKS), uses(ASKS), Say::text("Done.")]).await;
     other.open(chat).await;
     opens_page(&mut one).await;
-    let (_, question) = asks_the_person(&mut one, chat).await;
+    let InPage { question, .. } = asks_the_person(&mut one, chat).await;
     drop(one);
     // Nothing of it has gone on in the other window. The next call opens a page of its own there.
     opens_page(&mut other).await;
@@ -213,7 +217,7 @@ fn live_runner_goes_on_without_a_page_whose_window_was_closed() {
       entries.any(|entry| entry.what == What::Withdrawn { question })
     };
     other.until(withdrawn).await;
-    let (_, question) = asks_the_person(&mut other, chat).await;
+    let InPage { question, .. } = asks_the_person(&mut other, chat).await;
     let reply = Reply::InPage { done: false };
     other.done(Ask::Answer { chat, question, reply }).await;
     other.until_ended(chat, 1).await;

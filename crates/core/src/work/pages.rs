@@ -9,7 +9,6 @@ use simpleharness_link::question::Who;
 use simpleharness_link::serve::{Untold, Window};
 use tokio::sync::mpsc;
 
-/// The pages themselves are in the windows, and end with them.
 pub struct Pages(Mutex<Inner>);
 
 struct Inner {

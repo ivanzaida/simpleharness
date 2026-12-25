@@ -36,7 +36,6 @@ pub struct Screen {
   looks: u64,
   pub passed_over: usize,
   pub pages: Vec<Url>,
-  /// Each [`News::InPage`] and [`News::LeavePage`] that nobody has taken from here yet.
   pub in_page: VecDeque<News>,
 }
 

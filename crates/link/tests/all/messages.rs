@@ -462,7 +462,7 @@ fn message_from_a_page_arrives_whole() {
     Err(WhyNot::NoPages),
     Err(WhyNot::Closed),
     Err(WhyNot::OnlyTheirs),
-    Err(WhyNot::NotToClose),
+    Err(WhyNot::OnlyTheyClose),
     Err(WhyNot::Elsewhere(there)),
     Err(WhyNot::TooLate),
     Err(WhyNot::Failed("There is no \"Save\".".into())),
