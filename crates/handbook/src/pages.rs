@@ -28,6 +28,7 @@ pub mod symbols;
 pub mod title_bar;
 pub mod typography;
 pub mod under_box;
+pub mod waiting;
 
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -60,6 +61,7 @@ pub static PAGES: [(&str, &[Page]); 8] = [
       proposed_plan::PAGE,
       pictures::PAGE,
       message_box::PAGE,
+      waiting::PAGE,
       file_menu::PAGE,
       under_box::PAGE,
       approval::PAGE,

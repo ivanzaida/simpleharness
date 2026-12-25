@@ -12,7 +12,7 @@ use simpleharness_link::project::Named;
 use simpleharness_ui::controls::menu_button;
 use simpleharness_ui::file_menu::Names;
 use simpleharness_ui::menu::{Handle, item, menu};
-use simpleharness_ui::message_box::{MessageBox, Press, State};
+use simpleharness_ui::message_box::{Edits, MessageBox, Press, State};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Shade;
 
@@ -29,7 +29,7 @@ struct Writes {
   names: Signal<Option<Names>>,
   files: Signal<Vec<&'static str>>,
   is_slow: Signal<bool>,
-  is_editing: Signal<bool>,
+  edits: Signal<Option<Edits>>,
   names_files: Signal<bool>,
   state: Signal<State>,
   pressed: Arc<Mutex<Vec<Press>>>,
@@ -103,7 +103,7 @@ impl Writes {
       names: Signal::new(None),
       files: Signal::new(files.to_vec()),
       is_slow: Signal::new(false),
-      is_editing: Signal::new(false),
+      edits: Signal::new(None),
       names_files: Signal::new(true),
       state: Signal::new(State::Ready),
       pressed: Arc::default(),
@@ -122,10 +122,11 @@ impl Writes {
         id: "message".into(),
         text: own.text.clone(),
         hint: "Ask for a follow-up".to_owned(),
-        is_editing: own.is_editing.get(),
+        edits: own.edits.get(),
         pictures: Arc::default(),
         sees_no_pictures: false,
         state: own.state.get(),
+        agent_works: false,
         focus: Signal::new(0),
         names_files: own.names_files.get(),
         names: own.names.clone(),
@@ -365,7 +366,7 @@ fn file_menu_replaces_the_whole_word_and_no_other() {
 #[test]
 fn file_menu_closes_with_esc_until_the_next_sign() {
   let writes = Writes::new("", &FILES);
-  writes.is_editing.set(true);
+  writes.edits.set(Some(Edits::Earlier));
   let mut screen = writes.screen();
   screen.write("@c");
   assert!(screen.is_there("message-files"));

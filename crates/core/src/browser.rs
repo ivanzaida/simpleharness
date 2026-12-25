@@ -317,7 +317,7 @@ async fn start(
     .args(theirs.arguments())
     .args(arguments(profile, nowhere.port()));
   let running = theirs.lend(|| launch.start()).map_err(|error| fault(&error))?;
-  let running = running.map_err(|error| fault(&error))?;
+  let mut running = running.map_err(|error| fault(&error))?;
   let devtools = Devtools::on(ours.to, ours.from);
 
   let ready = timeout(starting, devtools.call(None, "Browser.getVersion", json!({}))).await;
