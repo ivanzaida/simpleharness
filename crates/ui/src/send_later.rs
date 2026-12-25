@@ -27,6 +27,8 @@ use crate::words::planned::time_of_day;
 const MENU: f32 = 260.0;
 const DAYS: i32 = 31;
 const HIGHEST_PAGE: f32 = 205.0;
+/// Six days and a part of the next one, by which one knows that there are others.
+const HIGHEST_DAYS: f32 = 204.0;
 const NEAR_THE_BUTTON: f32 = Space::Md.px() + Space::Xxs.px();
 
 const IN_AN_HOUR: u32 = 60;
@@ -304,7 +306,7 @@ impl Later {
       .padding(Space::Xs)
       .child(send.mount(ctx));
     let stops = [
-      self.handle.leads_back(),
+      self.handle.back_button(),
       self.days.button(),
       self.times.handle().button(),
       self.repeats.button(),
@@ -325,7 +327,7 @@ impl Later {
     let list = menu(&self.days)
       .id(later.part("days"))
       .width(MENU)
-      .highest(time_list::HIGHEST);
+      .highest(HIGHEST_DAYS);
     if !self.days.is_open() {
       return list;
     }
@@ -387,14 +389,14 @@ impl Later {
     }
     list.items(all.into_iter().map(|every| {
       let id = match every {
-        None => "never".to_owned(),
-        Some(Every::Day) => "every-day".to_owned(),
-        Some(Every::Weekday) => "every-weekday".to_owned(),
-        Some(Every::Minutes(minutes)) => format!("every-{minutes}"),
+        None => later.part("never"),
+        Some(Every::Day) => later.part("every-day"),
+        Some(Every::Weekday) => later.part("every-weekday"),
+        Some(Every::Minutes(minutes)) => later.part(&format!("every-{minutes}")),
       };
       let (handle, own) = (self.repeats.clone(), self.chosen.clone());
       item(&says_how_often(words, every))
-        .id(later.part(&id))
+        .id(id)
         .checked(every == chosen)
         .keeps_open(true)
         .on_select(move || {

@@ -38,7 +38,7 @@ pub struct Handle {
   open: Signal<bool>,
   pub(crate) is_typed_in: Signal<bool>,
   pub(crate) button: ElementRef,
-  leads_back: ElementRef,
+  back_button: ElementRef,
   at: Signal<Option<(f32, f32)>>,
   is_pressed: Arc<AtomicBool>,
   is_drawn: Arc<AtomicBool>,
@@ -72,7 +72,7 @@ impl Handle {
       open,
       is_typed_in: Signal::new(false),
       button: ElementRef::new(),
-      leads_back: ElementRef::new(),
+      back_button: ElementRef::new(),
       at: Signal::new(None),
       is_pressed: Arc::default(),
       is_drawn: Arc::default(),
@@ -106,9 +106,8 @@ impl Handle {
     &self.button
   }
 
-  /// The button of [`Menu::back`].
-  pub fn leads_back(&self) -> &ElementRef {
-    &self.leads_back
+  pub fn back_button(&self) -> &ElementRef {
+    &self.back_button
   }
 
   pub fn on(&self, button: Button) -> Button {
@@ -296,7 +295,7 @@ impl Menu {
     self.part(Part::Lines(lines.into_iter().map(Into::into).collect()))
   }
 
-  /// It stays in view, unlike the other lines. With an [`Self::offset`] the second menu stands that far away from the line.
+  /// It stays in view, unlike the other lines.
   pub fn opens(self, item: MenuItem, second: Menu) -> Self {
     self.part(Part::Opens(item, Box::new(second)))
   }
@@ -361,7 +360,7 @@ impl Menu {
     let goes = Keys::of(ctx).presses().once(id, move || goes());
     let button = icon_button("chevron-left", &label)
       .id(id)
-      .ref_element(self.handle.leads_back.clone())
+      .ref_element(self.handle.back_button.clone())
       .on_click(goes);
     let line = Row::new()
       .height(height::ROW)

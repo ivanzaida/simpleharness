@@ -14,7 +14,6 @@ use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{Justify, ScrollState};
 use lurq::layout::scrollbar::ScrollBarStyle;
 use lurq::node::dimension::Dimension;
-use lurq::node::padding::Padding;
 use lurq::node::{CursorIcon, Element};
 
 use crate::clock::Clock;
@@ -29,9 +28,9 @@ pub const WIDTH: f32 = 160.0;
 const ALL: Dimension = Dimension::Pct(100.0);
 const AROUND: f32 = Space::Xs.px();
 const STEP: f32 = height::ROW + Space::Xxs.px();
-/// Six lines and a part of one more, by which one knows that there are others.
-pub(crate) const HIGHEST: f32 = 204.0;
-const BEFORE_WHAT_IS_CHOSEN: f32 = 2.0 * STEP + 9.0;
+/// Of the line at each end half is seen then, by which one knows that there are others.
+const HIGHEST: f32 = 7.0 * STEP;
+const BEFORE_WHAT_IS_CHOSEN: f32 = 3.0 * STEP - height::ROW / 2.0;
 
 const FIVE: usize = 5;
 const ONE_NUMBER: Duration = Duration::from_secs(1);
@@ -41,7 +40,7 @@ pub struct Times {
   pub chosen: Time,
   /// What is before it can be seen and not chosen, and with `None` nothing can.
   pub begins: Option<Time>,
-  /// One more, which can be none of those that are five apart.
+  /// It has a line even if it is none of those that are five apart.
   pub odd_minute: Option<i8>,
 }
 
@@ -126,6 +125,7 @@ struct Inner {
   handle: Handle,
   focus: FocusHandle,
   clock: Clock,
+  keys: Keys,
   hours: Side,
   minutes: Side,
   given: Mutex<Option<Given>>,
@@ -170,6 +170,7 @@ impl TimeList {
       handle: Handle::new(ctx),
       focus: ctx.focus_handle(),
       clock: Clock::of(ctx),
+      keys: Keys::of(ctx),
       hours: side(),
       minutes: side(),
       given: Mutex::default(),
@@ -192,9 +193,9 @@ impl TimeList {
 
   fn opens(&self, times: Times, height: f32) {
     for lane in [Lane::Hours, Lane::Minutes] {
-      let (side, view) = (self.side(lane), view_in(height));
+      let side = self.side(lane);
       set(&side.at, None);
-      let before = BEFORE_WHAT_IS_CHOSEN.min((view - height::ROW) / 2.0);
+      let before = BEFORE_WHAT_IS_CHOSEN.min((height - height::ROW) / 2.0);
       let top = place_of(times, lane, times.chosen(lane)) - before;
       side.scroll.set_scroll_pending(0.0, top.max(0.0));
     }
@@ -222,6 +223,7 @@ impl TimeList {
     numbers.retain(|number| times.can_be(lane, *number));
     let last = numbers.len().saturating_sub(1);
     let at = numbers.iter().position(|number| Some(*number) == lit).unwrap_or(0);
+    let is_held = self.0.keys.is_held();
     let to = match &*event.key {
       "ArrowDown" => numbers.get(if at < last { at + 1 } else { 0 }),
       "ArrowUp" => numbers.get(at.checked_sub(1).unwrap_or(last)),
@@ -236,13 +238,13 @@ impl TimeList {
         None
       }
       "Enter" | " " => {
-        if let Some(lit) = lit {
+        if let Some(lit) = lit.filter(|_| !is_held) {
           self.takes(lane, lit);
         }
         None
       }
       digit if digit.len() == 1 && digit.as_bytes()[0].is_ascii_digit() => {
-        let to = self.types(times, lane, digit);
+        let to = (!is_held).then(|| self.types(times, lane, digit)).flatten();
         numbers.iter().find(|number| Some(**number) == to)
       }
       _ => return,
@@ -317,7 +319,7 @@ impl TimeList {
     let scroll = &self.side(lane).scroll;
     let (y, view) = (scroll.scroll_target().1, view.unwrap_or(scroll.viewport_height()));
     let top = place_of(times, lane, number);
-    let to = y.max(top + height::ROW - view).min(top);
+    let to = y.max(top + height::ROW + AROUND - view).min(top - AROUND);
     if to != y {
       scroll.set_scroll_pending(0.0, to);
     }
@@ -327,11 +329,7 @@ impl TimeList {
 fn place_of(times: Times, lane: Lane, number: i8) -> f32 {
   let numbers = times.numbers(lane);
   let at = numbers.iter().position(|other| *other == number).unwrap_or(0);
-  at as f32 * STEP
-}
-
-fn view_in(height: f32) -> f32 {
-  (height - 2.0 * AROUND).max(height::ROW)
+  AROUND + at as f32 * STEP
 }
 
 /// `on_choose` is told of each hour and of the minute, and with a minute the list closes. It is made once, in `create`.
@@ -395,7 +393,7 @@ impl Component for Both {
       .height(drawn.height)
       .align_items(Alignment::Stretch)
       .child(ctx.mount_keyed::<OneSide>("hours", numbers(Lane::Hours)))
-      .child(Row::new().width(DIVIDER).background(Shade::Raised2))
+      .child(Row::new().width(DIVIDER).background(Shade::Raised2).focusable(false))
       .child(ctx.mount_keyed::<OneSide>("minutes", numbers(Lane::Minutes)))
   }
 }
@@ -432,7 +430,7 @@ impl Component for OneSide {
     if self.height.get() != height {
       self.height.set(height);
       let shown = lit.unwrap_or(times.chosen(lane));
-      list.brings_into_view(times, lane, shown, Some(view_in(height)));
+      list.brings_into_view(times, lane, shown, Some(height));
     }
     let (name, one) = match lane {
       Lane::Hours => ("time_list.hours", "hour"),
@@ -454,7 +452,7 @@ impl Component for OneSide {
     let numbers = Column::new()
       .width(ALL)
       .spacing(Space::Xxs)
-      .padding(Padding::new().right(AROUND))
+      .padding(AROUND)
       .with_children(numbers);
     let turned = list.clone();
     let numbers = ScrollVertical::new(numbers)
@@ -463,7 +461,7 @@ impl Component for OneSide {
       .middle_button_autoscroll(true)
       .on_scroll(move |_: ScrollEvent| turned.0.is_at_rest.store(false, Ordering::Relaxed))
       .width(ALL)
-      .height(view_in(height));
+      .height(height);
     let mut whole = Column::new()
       .id(format!("{id}-{one}s"))
       .ref_element(side.own.clone())
@@ -471,7 +469,6 @@ impl Component for OneSide {
       .describe("a11y_role", "listbox")
       .describe("a11y_name", Words::of(ctx).t(name))
       .flex_full(1.0, 1.0, Some(0.0))
-      .padding(Padding::vertical(AROUND).left(AROUND))
       .child(numbers);
     if let Some(lit) = lit {
       whole = whole.describe("a11y_activedescendant", written(lane, lit));
@@ -480,12 +477,13 @@ impl Component for OneSide {
   }
 }
 
-/// As wide as what is free beside the numbers.
+/// As wide as what is free beside the numbers, and clear of the round corners.
 fn in_the_margin(bar: &ScrollBarStyle) -> ScrollBarStyle {
   ScrollBarStyle {
     width: bar.width - 2.0 * bar.thumb_inset,
     thumb_inset: 0.0,
     edge_inset: Some(0.0),
+    end_inset: Some(AROUND + bar.padding),
     ..bar.clone()
   }
 }
