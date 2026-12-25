@@ -73,6 +73,7 @@ The state of a task that is not merged stands in Multica; see "Tasks" in `AGENTS
 | 114 | 9 | Helpers side by side: the runner | helpers-together | planned |
 | 115 | 10 | Worktrees and helpers side by side: the window | together-window | planned |
 | 116 | 11 | simpleharness builds itself | builds-itself | planned |
+| 117 | 8 | Small faults around messages for later | later-small | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
@@ -844,5 +845,20 @@ several agents: some build, each in a worktree, others review, and one leads. Th
   - The skill `task` works in Claude Code and in simpleharness alike: its steps name the roles and not the tools of one program.
   - A real small issue from the backlog is built, reviewed by another agent, tested and merged by agents in simpleharness, and what got in the way is written down as issues. It uses the accounts of the user, who is asked before.
 - **Not here.** The skill `module` with its script: that is a workflow.
+
+### 117. Small faults around messages for later
+
+- **Issue.** LURQ-52 in Multica. The user said on 25 December 2026 that they are to be mended.
+- **Goal.** What the second trial by hand found is gone.
+- **Files.** `ui`: `send_later*`, `time_list*`, `clock.rs`, `message_box*`; `app`: `chat/message_box*`, the rows of what waits; `scripts/dev.py` only if the last point needs it.
+- **Done when.**
+  - The window is closed while somebody changes a planned message: when it is opened again, the message is in the box as they left it, being changed, and what is planned stands as it was. The same when the runner ends or the chat is left. If it was sent or changed meanwhile, the words are not lost: they stand in the box as a new message.
+  - A double click on a pencil, also where the rows move under the pointer after the first press, puts the message into the box once and leaves the focus there.
+  - Tab after the arrows takes the marked choice, in the lists of days, times and repeating alike, as Enter does, and goes on to the next field.
+  - The list of days works by keyboard also if "Today" is chosen and was over meanwhile: the arrows move in the list, and Esc closes only the list.
+  - "Today" that is grey says that it cannot be chosen, as grey hours do.
+  - Esc leaves the focus where one can type also if the clock was greyed out while its menu was open.
+  - A press through `dev.py ui` on a row that has just moved counts like one of a person: `waited()` in `crates/ui/src/clock.rs` asks for the time of a message of Windows, which such a press does not have. What protects a person from a press on a row that jumped under the pointer stays.
+- **Not here.** Anything new in how it looks.
 
 ## Left out
