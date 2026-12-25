@@ -1,5 +1,4 @@
-//! Between the programs of windows. Whoever is started with the address of a chat hands it to a window that is open, and only
-//! the number of the chat goes through here.
+//! Only the number of a chat goes through here. So whatever else stands in an address, no window that is open hears of it.
 
 use std::io;
 use std::os::windows::io::AsRawHandle;

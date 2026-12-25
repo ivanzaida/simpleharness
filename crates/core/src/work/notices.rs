@@ -15,7 +15,6 @@ mod said;
 pub mod windows;
 mod words;
 
-/// The three texts of a notice, one below the other.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notice {
   pub chat: ChatId,
@@ -24,7 +23,7 @@ pub struct Notice {
   pub words: Option<String>,
 }
 
-/// What Windows does for us. Both can take a while. An error is only for the log.
+/// Both can take a while, and an error is only for the log.
 pub trait Notifier: Send + Sync + 'static {
   /// In the place of the one that the chat already has.
   fn show(&self, notice: &Notice) -> Result<(), String>;

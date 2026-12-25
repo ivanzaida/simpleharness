@@ -1,5 +1,4 @@
-//! Windows looks here for the name and the symbol of our notices, and for the program that an address of ours starts. It is
-//! what belongs to the person alone, so nobody has to be an administrator.
+//! All of it is in the part of the registry that belongs to the person alone, so nobody has to be an administrator.
 
 use std::ffi::{OsStr, OsString, c_void};
 use std::io;
@@ -13,8 +12,8 @@ use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_
 const CLASSES: &str = r"Software\Classes";
 /// Beside the program. Windows takes a picture here, and not the symbol inside of a program.
 const SYMBOL: &str = "simpleharness.png";
-/// No program answers to it, for a press on a notice opens an address. But only a notice of somebody who names one is kept
-/// after it was shown.
+/// No program answers to it, for a press on a notice opens an address. But without one, others have found, Windows keeps no
+/// notice once its time on the screen is over.
 const ACTIVATOR: &str = "{912595BE-29D1-4B0C-BD4B-512B39D074FB}";
 
 pub trait Registry {
@@ -34,7 +33,9 @@ pub fn keep() {
 /// Writes only what is not so already: the program can lie elsewhere than the last time.
 pub fn keep_in(registry: &dyn Registry, program: &Path) -> io::Result<()> {
   for (key, name, value) in wanted(program) {
-    if registry.read(&key, name)?.as_ref() != Some(&value) {
+    // One that cannot be read, for it is no text, is not what we have written either.
+    let is_so = matches!(registry.read(&key, name), Ok(Some(there)) if there == value);
+    if !is_so {
       registry.write(&key, name, &value)?;
     }
   }
@@ -104,7 +105,7 @@ unsafe extern "system" {
 impl Registry for OfPerson {
   fn read(&self, key: &str, name: &str) -> io::Result<Option<OsString>> {
     let (key, name) = (wide(key.as_ref()), wide(name.as_ref()));
-    // Longer than any path that Windows starts a program from. What does not fit is not ours, and an error.
+    // Longer than any path that Windows starts a program from.
     let mut value = vec![0_u16; 64 * 1024];
     let mut bytes = size_of_val(&*value) as u32;
     // SAFETY: both texts end with a zero, and Windows writes no more than this many bytes.
@@ -167,10 +168,14 @@ mod tests {
     values: RefCell<BTreeMap<(String, String), OsString>>,
     written: RefCell<Vec<String>>,
     refuses: bool,
+    has_no_texts: bool,
   }
 
   impl Registry for Played {
     fn read(&self, key: &str, name: &str) -> io::Result<Option<OsString>> {
+      if self.has_no_texts {
+        return Err(io::ErrorKind::Unsupported.into());
+      }
       Ok(self.values.borrow().get(&(key.into(), name.into())).cloned())
     }
 
@@ -219,6 +224,16 @@ mod tests {
       format!(r"{scheme}\shell\open\command\"),
     ];
     assert_eq!(*registry.written.borrow(), paths);
+  }
+
+  #[test]
+  fn registered_takes_the_place_of_what_is_no_text() {
+    let registry = Played {
+      has_no_texts: true,
+      ..Played::default()
+    };
+    keep_in(&registry, Path::new(r"E:\simpleharness.exe")).unwrap();
+    assert_eq!(registry.values.borrow().len(), 7);
   }
 
   #[test]
