@@ -204,6 +204,12 @@ fn says(call: &Call, is_done: bool) -> Says {
       }
     }
     "web_fetch" => READ_PAGE.with([("page", code_or(given("url"), "steps.what.page"))]),
+    "browser" => USE.with([(
+      "tool",
+      Word::Text {
+        key: "steps.what.browser",
+      },
+    )]),
     "list_mcp_resources" => {
       let all = Word::Text {
         key: "steps.what.all_servers",

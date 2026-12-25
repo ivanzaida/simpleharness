@@ -96,6 +96,29 @@ fn whole_asks_before_a_command_runs() {
 }
 
 #[test]
+#[ignore = "needs a browser"]
+fn whole_says_at_which_site_the_browser_was() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    window.picks("under-box-mode", "choose-mode-autopilot");
+    window.awaits_in("under-box-mode", "Autopilot");
+    window.says("link");
+    window.awaits("Both links work.");
+    let mut used = Vec::new();
+    for id in window.ids("step-") {
+      let text = window.text(&id);
+      used.extend(text.starts_with("Used the browser").then_some(text));
+    }
+    let sites = ["island.example", "island.example", "ferries.example"];
+    assert_eq!(used.len(), sites.len(), "{used:?}");
+    for (used, site) in used.iter().zip(sites) {
+      assert!(used.starts_with(&format!("Used the browser {site}")), "{used:?}");
+    }
+  });
+}
+
+#[test]
 fn whole_shows_a_plan_and_edits_after_the_yes_without_a_question() {
   with_both_hands(|hands| {
     let computer = Computer::with_the_project();

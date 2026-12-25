@@ -105,6 +105,26 @@ pub fn wants(
         wants.push(code(words, "approvals.search_web", query).beside(with));
       }
       Need::Page { url } => wants.push(code(words, "approvals.read", url.as_str())),
+      Need::Open { url, script } => {
+        let text = match script {
+          Part::Whole(script) => Some(script.clone()),
+          Part::LeftOut { .. } => None,
+        };
+        let sent = text.map(|text| Listed {
+          name: words.t("approvals.script").to_string(),
+          text,
+          mark: None,
+        });
+        let about = About::ToolWith {
+          tool: url.as_str().to_owned(),
+          sent: sent.into_iter().collect(),
+        };
+        let open = want(words, "approvals.open", about, []);
+        wants.push(match script {
+          Part::Whole(_) => open,
+          Part::LeftOut { bytes } => open.without(*bytes),
+        });
+      }
       Need::ServerTool {
         server,
         tool,
