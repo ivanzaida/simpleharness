@@ -58,6 +58,7 @@ pub struct General {
   pub delegation: bool,
   /// Another account does it while this one cannot.
   pub search_with: Option<String>,
+  pub notify: Notify,
 }
 
 impl Default for General {
@@ -68,8 +69,18 @@ impl Default for General {
       theme: Theme::default(),
       delegation: true,
       search_with: None,
+      notify: Notify::default(),
     }
   }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Notify {
+  #[default]
+  DoneOrNeeds,
+  OnlyNeeds,
+  Never,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,6 +191,7 @@ pub enum Change {
   Theme(Theme),
   Delegation(bool),
   SearchWith(Option<String>),
+  Notify(Notify),
 
   AddAccount(NewAccount),
   RenameAccount {
