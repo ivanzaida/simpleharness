@@ -12,7 +12,7 @@ use futures_util::future::{BoxFuture, FutureExt, join_all};
 use futures_util::stream::{self, StreamExt};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
-use simpleharness_core::agent::{self, Agent, AgentError, Ran, Steps, Turn};
+use simpleharness_core::agent::{self, Agent, AgentError, ClaudeCode, Ran, Steps, Turn};
 use simpleharness_core::settings::{SettingsError, SettingsStore};
 use simpleharness_core::work::room::{Agents, OfSettings};
 use simpleharness_core::work::{Means, Work};
@@ -245,6 +245,41 @@ fn runner_shows_a_page_only_where_the_sign_in_began() {
     shared.signed_in.notify_one();
     assert_eq!(signed_in.reply().await, Ok(Reply::Done));
     assert_eq!(shared.running(), 0);
+  });
+}
+
+struct ClaudeCodeIn(PathBuf);
+
+impl Agents for ClaudeCodeIn {
+  fn agent<'a>(
+    &'a self,
+    _: &'a SettingsStore,
+    _: &'a str,
+    _: agent::Browser,
+  ) -> BoxFuture<'a, Result<Arc<dyn Agent>, SettingsError>> {
+    let agent: Arc<dyn Agent> = Arc::new(ClaudeCode::new(None, &self.0).with_path(&self.0));
+    Box::pin(async { Ok(agent) })
+  }
+}
+
+#[test]
+fn runner_tells_a_list_of_claude_code_from_the_documented_models() {
+  let program = tempfile::tempdir().unwrap();
+  let says = |output: &str| std::fs::write(program.path().join("output"), output).unwrap();
+  std::fs::write(program.path().join("claude.cmd"), "@type \"%~dp0output\"\r\n").unwrap();
+  near(Arc::new(ClaudeCodeIn(program.path().into())), async |near| {
+    let screen = Screen::following(near).await;
+    let models = || screen.ask(Ask::Models("a".into()));
+    says(include_str!("../recordings/claude-2.1.358-models.jsonl"));
+    let Ok(Reply::Models(listed)) = models().await else {
+      panic!("it has said them");
+    };
+    assert_eq!(listed[1].name, "Opus 5.6");
+    says("");
+    let Ok(Reply::DocumentedModels(documented)) = models().await else {
+      panic!("it has said nothing");
+    };
+    assert_eq!(documented[1].name, "Opus");
   });
 }
 

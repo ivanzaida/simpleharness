@@ -45,10 +45,11 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 87 | 3 | A plan first | plan-first | merged |
 | 88 | 3 | Windows tells you | notices | merged |
 | 89 | 3 | `@` names a file | at-files | merged |
-| 91 | 3 | The new Codex and Claude Code, and models with their versions | model-names | planned |
+| 91 | 3 | The new Codex and Claude Code, and models with their versions | model-names | merged |
 | 92 | 3 | lurq 0.87.0 | lurq-0-87 | merged |
 | 93 | 4 | An agent is woken when a task ends | waking | planned |
 | 94 | 4 | Messages sent later | later | planned |
+| 95 | 4 | The last small things of the runner | last-of-the-runner | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
@@ -408,5 +409,22 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
   - A change of the clock, summer time and another time zone do what a person expects: 9:00 stays 9:00.
   - Tests with a clock that the test sets: each of these.
 - **Not here.** Planning for other chats. Starting the app by itself after the computer was off. The tool `goal`.
+
+### 95. The last small things of the runner
+
+- **Goal.** What the reviews of tasks 69 to 88 have left in the runner is mended, so that nothing known is left there.
+- **Files.** Those that are named with each point, and their tests. Tasks 91, 93 and 94 are built at the same time in `agent/codex*`, `agent/claude_code*`, `conversation/` and `work/room.rs`: keep out of these but for what a point names.
+- **Done when.**
+  - From 79, should: after "$0.00" the runner keeps its `Limit` without a time. The person adds money and presses "Refresh": the page says "$20.00 left", but the box still says "at its limit" in orange, the agent menu greys all models, and "Try again" offers another account. In `crates/core/src/work/limits.rs` an answer to `Watched::usage` with money above zero drops a limit without a time and without a model, as `standing()` does. Test in core: out of money, a usage answer with money, no limit.
+  - From 81, should: if a picture of the person is refused with 413, the chat says that the conversation has become too long. It says instead that the picture is too large for this API, and that it goes through smaller or without it.
+  - From 81, look once: `chat_saves_a_summary_with_the_answer_if_the_new_message_was_too_much` passes with and without the fix it was written for. It has to fail without it, or it goes.
+  - From 69, small: in chats from before this version, if a.rs was moved to b.rs and b.rs was then deleted, the question names only b.rs as not kept. No file is touched by it; leave it unless it is one line.
+  - From 87, should: `check` in `crates/core/src/tools/update_plan.rs` counts the 300 characters of a step before anything is written out, and the window writes it out, so a step of 300 hidden characters is shown as about 2,400. Measure it as `present_plan` does since cf7added.
+  - From 84, should: `crates/core/src/mcp/servers/connection.rs`, `hear_anew` with `follow`: if `server/discover` gets no answer within 5 seconds because a long call is under way, `may_have_restarted` is set again, but nothing looks again, so old words can stand beside new tools for good. After a timeout, and only then, `follow` looks again later, with the growing pause that it has for `is_busy`.
+  - From 84, known and left: a web server of the older protocol without a session id that is replaced while a call runs keeps its old words until "Reconnect". Say it in `docs/tools/servers.md` if it is not there.
+  - From 83, should: on a busy computer a press on a link in the agents' browser can end with the wrong sentence "A script of the page works without end": the limit is 8 seconds (`ANSWERING` in `crates/core/src/browser/tab.rs`), a press takes 0.4 s alone, 2.5 s with 16 browsers at once, 13 s with 48. The user builds beside it, so this will be met. Tell a page that does not answer from a computer that is slow (does the browser itself answer meanwhile?), or wait longer before that is said.
+  - From 83, look: `live_web_browser_ends_when_nobody_needs_it_and_starts_again` failed once with "its folder is still there".
+  - From the repair after 85, look: `crates/core/src/work/limits.rs` notes the start of a turn as `usage.rs` does, but an agent of an API gets its key earlier, when it is made. If the key is replaced between the two (up to 10 s while `Room::ready` in `room.rs` asks for the standing), a limit met with the old key could be noted for the new one.
+- **Not here.** Anything new.
 
 ## Left out
