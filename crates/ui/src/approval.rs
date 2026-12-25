@@ -336,7 +336,7 @@ impl Component for Asking {
       .align_items(Alignment::Center)
       .justify(Justify::Center)
       .child(symbol);
-    let below = self.goes_below(ctx, &approval);
+    let below = self.verb_if_below(ctx, &approval);
     let (whole, buttons) = (ctx.element_ref(), ctx.element_ref());
     let side = self.side(ctx, &approval, below.is_some()).ref_element(buttons.clone());
     self.watching_the_buttons.watches_only([&whole, &buttons], {
@@ -419,8 +419,7 @@ impl Asking {
     stop
   }
 
-  /// What then stands beside the buttons.
-  fn goes_below(&self, ctx: &mut Ctx, approval: &Approval) -> Option<Row> {
+  fn verb_if_below(&self, ctx: &mut Ctx, approval: &Approval) -> Option<Row> {
     let [want] = &*approval.wants else {
       return None;
     };

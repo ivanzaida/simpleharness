@@ -171,7 +171,6 @@ impl Component for Line {
   }
 }
 
-/// What stands behind the command.
 struct Said {
   pieces: Vec<(String, Shade)>,
   whole: String,
