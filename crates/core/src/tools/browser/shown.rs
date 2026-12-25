@@ -70,6 +70,8 @@ struct Known {
   title: String,
   /// The person had it since the window last said where it is.
   may_have_moved: bool,
+  /// Also by way of other sites of this computer, as long as nobody has allowed one of them.
+  comes_from_the_web: bool,
   /// Agents may be in it as long as it stays at this site. `None` if nobody was asked yet.
   allowed: Option<Url>,
   is_an_agents: bool,
@@ -214,6 +216,7 @@ impl Pane {
             address: listed.address.clone(),
             title: String::new(),
             may_have_moved: false,
+            comes_from_the_web: false,
             allowed: None,
             is_an_agents: false,
             is_open: true,
@@ -238,6 +241,7 @@ impl Known {
   }
 
   fn goes_to(&mut self, address: &Url) {
+    self.comes_from_the_web = is_in_the_web(&self.address) || (self.comes_from_the_web && !self.is_allowed());
     self.address = without_sign_in(address);
     self.title.clear();
     self.may_have_moved = false;
@@ -349,6 +353,7 @@ impl Hands<'_> {
           address: url.clone(),
           title: String::new(),
           may_have_moved: false,
+          comes_from_the_web: false,
           allowed: Some(url),
           is_an_agents: true,
           is_open: true,
@@ -490,8 +495,7 @@ impl Hands<'_> {
     let page = self.page_of_the_web(id)?;
     if !page.is_allowed() {
       // As with a hidden page: one from the web that leads to this computer asks also where its own pages do not.
-      let was_here = page.allowed.as_ref().is_none_or(is_here);
-      let within_this_computer = was_here && is_here(&page.address);
+      let within_this_computer = is_here(&page.address) && !page.comes_from_the_web;
       let asked = self.guard.may_open(&page.address, within_this_computer).await;
       let went_on = match &page.allowed {
         Some(_) => "The page has gone on to another site, and nothing was done there.",
@@ -967,6 +971,11 @@ fn noted(refused: &Refused) -> String {
 
 fn is_here(url: &Url) -> bool {
   url.host_str().is_some_and(says_it_is_here)
+}
+
+/// A page that is still empty has not been there.
+fn is_in_the_web(url: &Url) -> bool {
+  !is_here(url) && url.scheme() != "about"
 }
 
 fn without_sign_in(url: &Url) -> Url {
