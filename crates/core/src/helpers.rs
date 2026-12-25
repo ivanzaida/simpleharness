@@ -395,7 +395,7 @@ impl Helper {
       HelperNews::Step(Step::Session(session)) => self.session = Some(session.clone()),
       HelperNews::Step(step) => self.cut_off.hear(&self.agent, step),
       HelperNews::Ended(Ended::Done) => self.cut_off = CutOff::default(),
-      HelperNews::Begun { .. } | HelperNews::Ended(_) => {}
+      HelperNews::Begun { .. } | HelperNews::Woken(_) | HelperNews::Ended(_) => {}
     }
   }
 }

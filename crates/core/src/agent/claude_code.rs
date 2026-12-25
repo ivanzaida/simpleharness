@@ -526,11 +526,11 @@ impl Transcript {
     Ok(Said::Steps(steps))
   }
 
-  fn hands_over(&mut self, Meanwhile { number, text, images }: &Meanwhile) -> Result<Value, AgentError> {
-    let mut line = message(text, images);
+  fn hands_over(&mut self, handed: &Meanwhile) -> Result<Value, AgentError> {
+    let mut line = message(&handed.text, &handed.images);
     let own = self::number()?;
     line["uuid"] = own.as_str().into();
-    self.handed.insert(own, *number);
+    self.handed.insert(own, handed.number);
     Ok(line)
   }
 

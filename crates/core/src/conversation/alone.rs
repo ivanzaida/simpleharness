@@ -7,6 +7,7 @@ pub(super) const MOST: u64 = 20;
 pub enum Reason {
   /// Also for a message that had to wait.
   Person,
+  TryAgain,
   Task,
 }
 
@@ -19,7 +20,7 @@ pub(super) struct Alone {
 impl Alone {
   pub fn begins(&mut self, reason: Reason) {
     match reason {
-      Reason::Person => self.hears_the_person(),
+      Reason::Person | Reason::TryAgain => self.hears_the_person(),
       Reason::Task => self.turns += 1,
     }
   }
@@ -33,7 +34,7 @@ impl Alone {
   }
 
   fn lets(&self, reason: Reason) -> bool {
-    reason == Reason::Person || !self.is_enough()
+    reason != Reason::Task || !self.is_enough()
   }
 }
 

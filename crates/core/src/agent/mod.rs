@@ -82,7 +82,7 @@ pub trait Agent: Send + Sync + 'static {
   }
 
   /// Whether it asks [`Steps::mail`] after its calls. Of all others, what a person writes meanwhile waits for the end of the
-  /// turn.
+  /// turn, and so does what the app has to say.
   fn takes_messages(&self) -> bool {
     false
   }
@@ -124,6 +124,8 @@ pub struct Part<I = Image> {
   pub text: String,
   pub images: Vec<I>,
   pub is_earlier: bool,
+  /// Then nothing of it are words of the person.
+  pub is_from_app: bool,
 }
 
 /// Stands in the first of the earlier parts, and has to come before the next one if that is taken away.
@@ -261,6 +263,8 @@ pub struct Meanwhile {
   pub number: u64,
   pub text: String,
   pub images: Vec<Image>,
+  /// As [`Part::is_from_app`].
+  pub is_from_app: bool,
 }
 
 pub trait Letters: Send + Sync + 'static {

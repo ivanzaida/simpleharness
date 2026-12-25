@@ -265,3 +265,24 @@ async fn chat_keeps_a_message_word_for_word_when_it_has_to_sum_up_before_it() {
     "{last}"
   );
 }
+
+#[tokio::test]
+async fn chat_has_what_the_app_says_behind_the_answers_of_the_tools() {
+  let kept = Kept::new();
+  let model = Model::start([Say::call("hold", json!({})), Say::text("Both.")]).await;
+  let (hold, letters) = (Hold::new(), Letterbox::default());
+  let put = async {
+    hold.has_come().await;
+    letters.put_from_app(7, "[From the app] It has ended.");
+    letters.put(8, "And be quick.", Vec::new());
+    hold.let_go();
+  };
+  let (_, (told, end)) = tokio::join!(put, finish(kept.api(&model.url), &hold, &letters, None));
+  assert!(matches!(end, End::Done), "{end:?}");
+  let took: Vec<_> = told.iter().filter(|told| matches!(told, Told::Took(_))).collect();
+  assert_eq!(took, [&Told::Took(7), &Told::Took(8)]);
+  let said = said_by_person(&model.asked()[1].body["messages"]);
+  let last = said.last().unwrap();
+  let (app, person) = (last.find("It has ended."), last.find("And be quick."));
+  assert!(app.is_some() && app < person, "{last}");
+}

@@ -34,7 +34,13 @@ impl Said {
         ..
       }) => Ok(Self { text, pictures }),
       Some(Entry {
-        what: What::SaidMeanwhile(_),
+        what: What::Woken(_), ..
+      }) => Ok(Self {
+        text: String::new(),
+        pictures: Vec::new(),
+      }),
+      Some(Entry {
+        what: What::SaidMeanwhile(_) | What::WokenMeanwhile(_),
         ..
       }) => Err(ChatError::SaidMeanwhile),
       _ => Err(ChatError::MessageGone),

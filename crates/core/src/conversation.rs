@@ -41,6 +41,7 @@ mod shared;
 mod turns;
 mod waiting;
 mod watch;
+mod woken;
 
 pub use alone::Reason;
 pub use back::Forgotten;
@@ -358,13 +359,16 @@ impl Chat {
   async fn begin(&self, said: Option<New>, by: Answerer) -> Result<(), ChatError> {
     let begun = self.shared.change(|state| {
       state.can_begin()?;
-      match (said, state.outcome) {
-        (Some(said), _) => _ = state.append(said),
+      let reason = match (said, state.outcome) {
+        (Some(said), _) => {
+          state.append(said);
+          Reason::Person
+        }
         (None, None) => return Err(ChatError::NothingSaid),
         (None, Some(Outcome::Done)) => return Err(ChatError::NothingToTry),
-        (None, Some(_)) => {}
-      }
-      Ok(self.begin_turn(state, by, Reason::Person))
+        (None, Some(_)) => Reason::TryAgain,
+      };
+      Ok(self.begin_turn(state, by, reason))
     })?;
     // Whatever becomes of it now, the chat has it and shows it.
     let _ = self.shared.saved(begun).await;
@@ -378,7 +382,12 @@ impl Chat {
     let stop = CancellationToken::new();
     state.turn = Some(Running::new(begun, &by, stop.clone()));
     // The keeper is there as long as the chat is not gone.
-    let _ = self.orders.send(Order::Begin(Begin { begun, by, stop }));
+    let _ = self.orders.send(Order::Begin(Begin {
+      begun,
+      by,
+      reason,
+      stop,
+    }));
     begun
   }
 
