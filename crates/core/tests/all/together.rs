@@ -719,6 +719,7 @@ async fn together_a_helper_asks_in_the_name_of_the_agent_it_works_for() {
     agent: "Codex".into(),
     helper_of: Some("Claude Code".into()),
     helper: Some(1),
+    script: None,
   };
   let tools: Vec<_> = asked
     .iter()

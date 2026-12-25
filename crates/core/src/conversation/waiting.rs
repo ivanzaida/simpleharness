@@ -411,6 +411,7 @@ impl Queue {
       was_for: slot.letter.planned.as_ref().and_then(|origin| origin.was_for),
       is_missed: slot.letter.planned.as_ref().is_some_and(|origin| origin.is_missed),
       command: slot.letter.command.clone(),
+      script: None,
     };
     let mut all = Vec::new();
     for slot in self.here() {

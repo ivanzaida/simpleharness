@@ -73,7 +73,7 @@ impl Commands for OfProject {
         PlanFirst::NotWanted => words.into(),
       }),
       Command::Review => Ok(review(message, &chat.changed_files)),
-      Command::Compact => Ok(message.into()),
+      Command::Compact | Command::Script { .. } => Ok(message.into()),
       // Only one that is offered now: a window could name any file.
       Command::Skill { name, file } => {
         let own = self.all().into_iter().find(|own| own.offered.file == *file);

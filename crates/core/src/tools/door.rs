@@ -150,6 +150,7 @@ impl Toolbox for Door {
         agent: agent.into(),
         helper_of: helper.map(|helper| helper.of.clone()),
         helper: helper.map(|helper| helper.number),
+        script: None,
       },
       called: call.tool.clone(),
       given_up: given_up.clone(),

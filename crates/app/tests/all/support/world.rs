@@ -151,6 +151,9 @@ impl World {
         self.has_project(project)?;
         return Ok(Reply::Commands(Vec::new()));
       }
+      Ask::Scripts(_) | Ask::NewScript { .. } | Ask::TakeBackScript { .. } => {
+        return Err(refusal("This runner has no commands in JavaScript."));
+      }
       Ask::Remember(value) => {
         if value.to_string().len() > MOST_REMEMBERED {
           return refused(

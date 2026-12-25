@@ -216,6 +216,7 @@ mod tests {
       agent: "Codex".into(),
       helper_of: None,
       helper: None,
+      script: None,
     }
   }
 

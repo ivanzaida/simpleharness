@@ -368,6 +368,7 @@ mod tests {
           agent: "tester".into(),
           helper_of: None,
           helper: None,
+          script: None,
         },
         arguments: &Value::Null,
         workspace: &workspace,

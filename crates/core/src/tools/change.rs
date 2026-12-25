@@ -590,6 +590,7 @@ mod tests {
       agent: "tester".into(),
       helper_of: None,
       helper: None,
+      script: None,
     };
     Meant::new(&who, "1", &Arc::new(changes.to_vec())).unwrap()
   }
