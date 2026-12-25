@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use simpleharness_link::chat::{Message, Waiting};
@@ -9,6 +10,11 @@ use super::just_put::{is_just_put, is_put};
 use crate::chat::refused::forget_all_refused;
 use crate::desk::Desk;
 use crate::known::{Attached, Draft, Editing, Edits, OpenChat};
+use crate::story::Key;
+
+/// The runner answers each time with the whole message, and may need longer than a double click.
+#[derive(Default)]
+struct AskedFor(BTreeSet<u64>);
 
 pub fn changes(desk: &Desk, chat: &OpenChat, waiting: u64) {
   let is_asked_back = chat.asked_back.with_untracked(|asked| asked.contains(&waiting));
@@ -37,21 +43,29 @@ pub fn changes(desk: &Desk, chat: &OpenChat, waiting: u64) {
 }
 
 fn changes_a_planned(desk: &Desk, chat: &OpenChat, planned: u64) {
-  let (clock, own) = (desk.clock.clone(), chat.clone());
-  chat.hold_planned(planned, move |held| match held {
-    // Meanwhile what is in the box has been sent, or another chat was opened.
-    Ok(Some(_)) if own.sending.get_untracked() || !own.is_shown() => own.let_go_planned(planned),
-    Ok(Some(TakenOut { message, with, times })) => {
-      let what = Edits::Planned {
-        number: planned,
-        times: times.unwrap_or_else(|| unreachable!("the runner says when a planned one goes")),
-        chosen_before: own.chosen.get_untracked(),
-      };
-      is_in_box(&clock, &own, message, with, what);
-    }
-    Ok(None) => {}
-    Err(refusal) => own.refused.set(Some(refusal.into())),
-  });
+  let asked_for = chat.own::<AskedFor>(Key::Entry(0));
+  let mut is_new = false;
+  asked_for.update(|AskedFor(all)| is_new = all.insert(planned));
+  if is_new {
+    let (clock, own) = (desk.clock.clone(), chat.clone());
+    chat.hold_planned(planned, move |held| {
+      match held {
+        // Meanwhile what is in the box has been sent, or another chat was opened.
+        Ok(Some(_)) if own.sending.get_untracked() || !own.is_shown() => own.let_go_planned(planned),
+        Ok(Some(TakenOut { message, with, times })) => {
+          let what = Edits::Planned {
+            number: planned,
+            times: times.unwrap_or_else(|| unreachable!("the runner says when a planned one goes")),
+            chosen_before: own.chosen.get_untracked(),
+          };
+          is_in_box(&clock, &own, message, with, what);
+        }
+        Ok(None) => {}
+        Err(refusal) => own.refused.set(Some(refusal.into())),
+      }
+      asked_for.update(|AskedFor(all)| _ = all.remove(&planned));
+    });
+  }
   goes_to_the_box(desk, chat);
 }
 
