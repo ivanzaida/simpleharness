@@ -46,6 +46,7 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 88 | 3 | Windows tells you | notices | planned |
 | 89 | 3 | `@` names a file | at-files | merged |
 | 91 | 3 | The new Codex and Claude Code, and models with their versions | model-names | planned |
+| 92 | 3 | lurq 0.87.0 | lurq-0-87 | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
@@ -340,5 +341,24 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
     turn, it is offered as "Persistent". If it goes on after the end of a turn, wakes itself or works with sub-agents, it is left out like `ultra`.
   - The recordings of both lists in the tests are made anew from the installed versions, without an account.
 - **Not here.** Typing the name of a model that Claude Code or Codex does not list, such as an older one. The user on 24 December 2026: "No, lists are enough".
+
+### 92. lurq 0.87.0
+
+- **Goal.** The window stands on lurq 0.87.0 and looks and works as before.
+- **Files.** `Cargo.toml`, `Cargo.lock`, `crates/ui`, `crates/handbook` and `crates/app` where the new version needs it, their tests; `docs/lurq-faults.md`.
+- **Given.** The user asked for it on 25 December 2026. We had 0.85.0. What has changed since stands in lurq's `CHANGELOG.md`, 0.85.1 to 0.87.0. Nothing in it is called breaking. What can be felt here:
+  - 0.87.0: a popup that takes the focus is entered where Tab would enter it, so at the chosen one of a list, a radio group or a row of tabs, and not at the first. The caret after Enter at the end of a field of
+    several lines, and a press on its last empty row, are where they belong. `captures_keys` hears no key that an input method took.
+  - 0.86.0: a closed window is let go of with its components, and `on_unmounted` is called. What has to outlive a window is kept outside of it.
+  - 0.85.2: on Windows timers and animations go on while the window is held by its title bar or its edge.
+  - 0.85.1: much that was never freed is freed now, and overlays are copied less, so counts of what renders and of what is laid out can fall.
+- **Done when.**
+  - The workspace names 0.87.0, with the features as before and without the new crates `lurq_browser` and `lurq_browser_engine`. lurq's own list of packages to optimize, in `[profile]`, is compared with the
+    one that 0.87.0 brings. `python scripts/dev.py check` finds nothing, and all tests pass, those that count what renders too: a limit that can be lower now is lowered.
+  - Each place in our code that goes around a fault of lurq is looked at: `docs/lurq-faults.md` and the comments with "lurq" in `crates/`. Each example of that document is run with 0.87.0. What is mended there
+    leaves the document, and our way around it goes, with its comment. What is not mended stays, with the lines of the new source. The document says 0.87.0 then.
+  - The pictures of the window before and after are held beside each other, dark and light (`python scripts/dev.py picture`), and nothing has moved that nobody wanted to move.
+  - Menus, dialogs, the message box and the lists are gone through with the keyboard in the tests: where the focus goes when one opens, and where it is afterwards.
+- **Not here.** Anything new that 0.87.0 offers. A new fault is reported with a small example and not worked around, unless something that worked before would be broken for the user: then with the smallest way around it.
 
 ## Left out
