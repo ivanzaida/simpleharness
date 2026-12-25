@@ -124,8 +124,7 @@ fn says(screen: &Screen, line: &str) -> String {
   screen.text(&format!("{line}-detail"))
 }
 
-/// Pressed, it closes no list and changes nothing.
-fn is_off(screen: &mut Screen, id: &str) -> bool {
+fn takes_no_press(screen: &mut Screen, id: &str) -> bool {
   let before = says_all(screen);
   screen.click(id);
   screen.settle();
@@ -327,7 +326,7 @@ fn send_later_lets_nobody_choose_what_is_over() {
   screen.click(TIME);
   screen.settle();
   for (id, expected) in [(hour(9), true), (hour(13), true), (minute(20), true)] {
-    assert_eq!(is_off(&mut screen, &id), expected, "{id}");
+    assert_eq!(takes_no_press(&mut screen, &id), expected, "{id}");
   }
   screen.click(&hour(18));
   screen.settle();
@@ -400,7 +399,7 @@ fn send_later_looks_at_the_clock_once_more_as_one_sends() {
   assert!(screen.text(SAYS).contains("Today at 10:15 is over."));
   screen.click(TIME);
   screen.settle();
-  assert!(is_off(&mut screen, &hour(11)));
+  assert!(takes_no_press(&mut screen, &hour(11)));
   screen.click(&hour(12));
   screen.settle();
   assert_eq!(says(&screen, TIME), "12:15");
@@ -421,13 +420,13 @@ fn send_later_cannot_choose_today_in_its_last_five_minutes() {
     screen.settle();
     screen.click(DAY);
     screen.settle();
-    assert_eq!(!is_off(&mut screen, "message-later-day-0"), is_there, "{now}");
+    assert_eq!(!takes_no_press(&mut screen, "message-later-day-0"), is_there, "{now}");
     if is_there {
       assert_eq!(says_all(&screen), ["Today", "23:55", "Never"]);
       screen.click(TIME);
       screen.settle();
       assert!(screen.in_view(&hour(23)) && screen.in_view(&minute(55)));
-      assert!(is_off(&mut screen, &hour(22)) && is_off(&mut screen, &minute(50)));
+      assert!(takes_no_press(&mut screen, &hour(22)) && takes_no_press(&mut screen, &minute(50)));
     }
   }
 }
@@ -448,7 +447,10 @@ fn send_later_names_the_day_that_is_over_at_midnight() {
   assert_eq!(says(&screen, DAY), "12 March");
   assert!(screen.text(SAYS).contains("12 March at 23:55 is over."));
   assert!(screen.text("message-later-day-0").contains("13 March"));
-  assert!(is_off(&mut screen, "message-later-day--1"), "it stands there still");
+  assert!(
+    takes_no_press(&mut screen, "message-later-day--1"),
+    "it stands there still"
+  );
   screen.click("message-later-day-0");
   screen.settle();
   assert_eq!(says_all(&screen), ["Today", "23:55", "Never"]);
@@ -547,6 +549,57 @@ fn send_later_keeps_what_was_chosen_when_one_goes_on_with_tab() {
   screen.key("Tab");
   screen.key("Enter");
   assert_eq!(shown.taken(), [at("2026-03-13T18:00", None)]);
+}
+
+#[test]
+fn send_later_takes_a_number_that_is_typed_when_one_goes_on() {
+  let opened = |shown: &Shown| {
+    let mut screen = shown.at_another();
+    screen.click(TIME);
+    screen.awaits_id(TIMES);
+    screen.settle();
+    screen.key("1");
+    screen.key("8");
+    screen
+  };
+  for (key, to) in [("Tab", REPEAT), ("Shift+Tab", DAY)] {
+    let shown = Shown::new(None);
+    let mut screen = opened(&shown);
+    screen.key(key);
+    screen.settle();
+    assert!(!screen.is_there(TIMES));
+    assert_eq!(screen.focus().as_deref(), Some(to), "{key}");
+    assert_eq!(says_all(&screen), ["Tomorrow", "18:00", "Never"], "{key}");
+    screen.click(SEND);
+    assert_eq!(shown.taken(), [at("2026-03-13T18:00", None)], "{key}");
+  }
+
+  let shown = Shown::new(None);
+  let mut screen = opened(&shown);
+  screen.click(SEND);
+  assert_eq!(
+    shown.taken(),
+    [at("2026-03-13T18:00", None)],
+    "straight after the digits"
+  );
+
+  let mut screen = opened(&shown);
+  screen.click(REPEAT);
+  screen.settle();
+  assert!(screen.is_there("message-later-repeats"));
+  assert_eq!(says(&screen, TIME), "18:00");
+
+  let mut screen = opened(&shown);
+  screen.key("Esc");
+  screen.settle();
+  assert!(!screen.is_there(TIMES) && screen.is_there(MENU));
+  assert_eq!(says(&screen, TIME), "9:00", "nobody has taken it");
+
+  let mut screen = opened(&shown);
+  shown.is_there.set(false);
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("words"));
+  assert_eq!(shown.taken(), []);
 }
 
 #[test]

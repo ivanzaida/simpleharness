@@ -27,14 +27,14 @@ const fn time(hour: i8, minute: i8) -> Time {
 fn any(chosen: Time) -> Times {
   Times {
     chosen,
-    begins: Some(time(0, 0)),
+    first_to_come: Some(time(0, 0)),
     odd_minute: None,
   }
 }
 
 const TODAY: Times = Times {
   chosen: time(14, 25),
-  begins: Some(time(14, 21)),
+  first_to_come: Some(time(14, 21)),
   odd_minute: None,
 };
 
@@ -158,7 +158,6 @@ fn time_list_opens_with_what_is_chosen_in_sight() {
     (time(9, 0), 76.0, 4.0),
     (time(14, 25), 76.0, 76.0),
     (time(0, 10), 4.0, 64.0),
-    // Both ends are in sight.
     (time(23, 55), 210.0 - 4.0 - 28.0, 210.0 - 4.0 - 28.0),
   ] {
     let mut screen = Shown::new(any(chosen)).opened();
@@ -280,6 +279,8 @@ fn time_list_goes_to_the_number_that_is_typed() {
     ("2 7", "7"),
     ("0", "0"),
     ("A", "0"),
+    ("Shift+1 Shift+8", "18"),
+    ("Ctrl+2", "18"),
   ] {
     goes(keys, HOURS, number);
   }
@@ -290,6 +291,97 @@ fn time_list_goes_to_the_number_that_is_typed() {
   goes("0 5", MINUTES, "05");
   goes("4 1", MINUTES, "10");
   goes("7", MINUTES, "10");
+}
+
+#[test]
+fn time_list_takes_what_is_typed_when_one_goes_on_without_enter() {
+  for (keys, heard, is_open) in [
+    ("1 8 Tab", vec![time(18, 0)], false),
+    ("1 8 Shift+Tab", vec![time(18, 0)], false),
+    ("1 8 Down Tab", vec![time(19, 0)], false),
+    ("1 8 Right 3 0 Enter", vec![time(18, 0), time(18, 30)], false),
+    ("1 8 Right 3 0 Tab", vec![time(18, 0), time(18, 30)], false),
+    ("Right 3 0 Left", vec![time(9, 30)], true),
+    ("Right 3 0 Left 1 8 Tab", vec![time(9, 30), time(18, 30)], false),
+    ("1 8 Enter Tab", vec![time(18, 0)], false),
+    ("1 8 Esc", vec![], false),
+    ("Down Down Tab", vec![], false),
+    ("Down Right Tab", vec![], false),
+  ] {
+    let shown = Shown::new(any(time(9, 0)));
+    let mut screen = shown.opened();
+    for key in keys.split(' ') {
+      screen.key(key);
+    }
+    screen.settle();
+    assert_eq!(shown.heard(), heard, "{keys}");
+    assert_eq!(screen.is_there("list"), is_open, "{keys}");
+  }
+}
+
+#[test]
+fn time_list_takes_what_is_typed_when_the_pointer_goes_on() {
+  let typed = |shown: &Shown| {
+    let mut screen = shown.opened();
+    types(&mut screen, "18");
+    screen
+  };
+  let shown = Shown::new(any(time(9, 0)));
+  let mut screen = typed(&shown);
+  screen.hover(&hour(12));
+  is_lit(&mut screen, HOURS, "12");
+  assert_eq!(shown.heard(), []);
+  screen.click(&minute(30));
+  assert_eq!(shown.heard(), [time(18, 0), time(18, 30)]);
+
+  for (goes_on, expected) in [
+    ("beside", vec![time(18, 30)]),
+    ("another hour", vec![time(12, 30)]),
+    ("Tab", vec![time(18, 30)]),
+  ] {
+    shown.times.set(any(time(9, 30)));
+    let mut screen = typed(&shown);
+    screen.hover(&hour(12));
+    screen.settle();
+    match goes_on {
+      "beside" => screen.click_at(450.0, 450.0, lurq::app::events::MouseButton::Left, 1),
+      "another hour" => screen.click(&hour(12)),
+      key => screen.key(key),
+    }
+    screen.settle();
+    assert_eq!(shown.heard(), expected, "{goes_on}");
+  }
+
+  shown.times.set(TODAY);
+  let mut screen = typed(&shown);
+  screen.click(&minute(5));
+  assert_eq!(screen.focus().as_deref(), Some(MINUTES), "it is over, but is pressed");
+  types(&mut screen, "30");
+  screen.key("Enter");
+  assert_eq!(shown.heard(), [time(18, 25), time(18, 30)]);
+
+  shown.times.set(any(time(9, 30)));
+  let mut screen = shown.opened();
+  screen.hover(&hour(12));
+  screen.settle();
+  screen.key("Tab");
+  assert_eq!(shown.heard(), [], "nobody has meant that one");
+}
+
+#[test]
+fn time_list_shows_the_minute_that_an_hour_moves_to() {
+  let shown = Shown::new(Times {
+    first_to_come: Some(time(14, 51)),
+    ..any(time(18, 0))
+  });
+  let mut screen = shown.opened();
+  assert!(!screen.in_view(&minute(55)));
+  for key in ["1", "4", "Right"] {
+    screen.key(key);
+  }
+  is_lit(&mut screen, MINUTES, "55");
+  assert_eq!(shown.heard(), [time(14, 55)]);
+  assert!(screen.in_view(&minute(55)));
 }
 
 #[test]
@@ -367,7 +459,7 @@ fn time_list_has_a_row_for_another_minute() {
 
   let now = Times {
     chosen: time(14, 0),
-    begins: Some(time(14, 56)),
+    first_to_come: Some(time(14, 56)),
     odd_minute: Some(57),
   };
   let shown = Shown::new(now);
@@ -382,7 +474,7 @@ fn time_list_goes_on_while_it_is_open() {
   let mut screen = shown.opened();
   screen.key("Right");
   is_lit(&mut screen, MINUTES, "25");
-  let later = |begins| Times { begins, ..TODAY };
+  let later = |first_to_come| Times { first_to_come, ..TODAY };
   shown.times.set(later(Some(time(14, 26))));
   is_lit(&mut screen, MINUTES, "30");
   assert_eq!(screen.said(&minute(25), "a11y_selected").as_deref(), Some("true"));
