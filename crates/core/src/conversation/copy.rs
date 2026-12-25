@@ -61,6 +61,7 @@ pub(super) fn begin_from(
       at: now,
       what,
       pictures: Vec::new(),
+      planned_by: None,
     };
     insert(change, new, &entry)?;
     next += 1;

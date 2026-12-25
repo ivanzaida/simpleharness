@@ -278,6 +278,8 @@ fn words_what_is_called_by_a_name() {
       mode: Mode::Read,
       now: Now::Idle,
       ended: None,
+      next_planned: None,
+      missed: None,
     };
     assert_eq!(&*says.chat_name(&chat), said);
   }

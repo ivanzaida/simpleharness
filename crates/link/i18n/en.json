@@ -140,7 +140,13 @@
       "other": "A message can be repeated every {{count}} minutes, and not more often."
     },
     "too_far": "This time is too far away. Take one that is nearer.",
-    "never": "This message would never be sent: it would end before its first time."
+    "never": "This message would never be sent: it would end before its first time.",
+    "too_many": {
+      "one": "{{count}} message is planned in this chat already, and there is no room for another. Take it out first.",
+      "other": "{{count}} messages are planned in this chat already, and there is no room for another. Take one out first."
+    },
+    "gone": "This message is no longer planned: it has been sent or taken out.",
+    "held": "Another window is changing this message."
   },
   "picture": {
     "other_format": "it is broken, or neither PNG, JPEG, GIF nor WebP",

@@ -26,6 +26,8 @@ fn shown(now: Now, ended: Option<Outcome>, commands: u32) -> Shown {
       mode: Mode::default(),
       now,
       ended,
+      next_planned: None,
+      missed: None,
     },
     commands,
   }

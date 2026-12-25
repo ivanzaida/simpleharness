@@ -7,6 +7,7 @@ use simpleharness_link::chat::{Entry, Picture, Question, Reply, What};
 use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, ToolCall, take_back};
 
+use super::later;
 use crate::agent::{CHAT_BEGINS, Part};
 use crate::tools::present_plan::{self, told::retold};
 
@@ -35,6 +36,7 @@ const LAST_OF_BOTH: &str = "Here is the last of it, with what the user has writt
 const NOTHING_YET: &str = "Your last turn ended before you had said or done anything about the user's last message.";
 const LEFT_OUT: &str = "(What came before this is left out, because it is too long.)\n\n";
 const NEW_MESSAGE: &str = "This is the user's new message to you:";
+const NEW_PLANNED: &str = "This is the new message to you:";
 const NUMBERED: &str = " The pictures are numbered in the order in which you get them with this.";
 const LOOK_AGAIN: &str = "Files may have changed by it, so read them before you rely on them.";
 
@@ -52,6 +54,7 @@ pub(super) struct History {
   before: Vec<Item>,
   /// `None` if the agent has it already.
   message: Option<Item>,
+  is_planned: bool,
   since: Vec<Item>,
   agent: String,
   is_own_turn: bool,
@@ -123,6 +126,7 @@ impl History {
       cut_off: CutOff::default(),
       before: Vec::new(),
       message: None,
+      is_planned: false,
       since: Vec::new(),
       agent: String::new(),
       is_own_turn: false,
@@ -157,7 +161,10 @@ impl History {
           (true, true) => self.cut_off = CutOff::default(),
           (true, false) => {}
         },
-        What::SaidMeanwhile(text) => self.cut_off.0.push(Item::of_person(text, entry.pictures)),
+        What::SaidMeanwhile(text) => {
+          let text = later::told(entry.planned_by.as_deref(), text);
+          self.cut_off.0.push(Item::of_person(text, entry.pictures));
+        }
         What::Ended(Ended::Done) => self.cut_off = CutOff::default(),
         _ => {}
       }
@@ -172,9 +179,14 @@ impl History {
       What::Said(text) => {
         self.before.extend(self.message.take());
         self.before.append(&mut self.since);
+        self.is_planned = entry.planned_by.is_some();
+        let text = later::told(entry.planned_by.as_deref(), text);
         self.message = Some(Item::of_person(text, entry.pictures));
       }
-      What::SaidMeanwhile(text) => self.since.push(Item::of_person(text, entry.pictures)),
+      What::SaidMeanwhile(text) => {
+        let text = later::told(entry.planned_by.as_deref(), text);
+        self.since.push(Item::of_person(text, entry.pictures));
+      }
       What::Begun(begun) => {
         self.is_own_turn = begun.agent == self.name && begun.account == self.account;
         self.others |= !self.is_own_turn;
@@ -326,7 +338,8 @@ impl History {
     }
     if let [.., last] = &mut parts[..] {
       let ends = if self.before.is_empty() { "" } else { "\n</chat>" };
-      last.text.push_str(&format!("{ends}\n\n{NEW_MESSAGE}"));
+      let new = if self.is_planned { NEW_PLANNED } else { NEW_MESSAGE };
+      last.text.push_str(&format!("{ends}\n\n{new}"));
     }
     let mut prompt = message.text;
     if !begun.is_empty() {
@@ -657,6 +670,7 @@ mod tests {
         at: 0,
         what,
         pictures: Vec::new(),
+        planned_by: None,
       });
     }
     in_one(&history.told())
@@ -688,6 +702,7 @@ mod tests {
           at: 0,
           what,
           pictures: Vec::new(),
+          planned_by: None,
         });
       }
       in_one(&history.told())

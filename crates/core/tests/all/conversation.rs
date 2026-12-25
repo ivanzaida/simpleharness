@@ -32,6 +32,7 @@ mod back;
 mod copy;
 mod each;
 mod instead;
+mod later;
 mod long;
 mod meanwhile;
 mod shortened;
@@ -709,6 +710,7 @@ async fn conversation_of_ten_chats_at_once_stays_whole() {
           at,
           what,
           pictures: pictures.clone(),
+          planned_by: None,
         })
         .collect();
       assert_eq!(story(&entries), story(&expected));
