@@ -31,6 +31,12 @@ pub struct Held {
   pub fits: Option<u64>,
 }
 
+impl Context {
+  pub fn percent(holds: u64, fits: u64) -> u64 {
+    Full::of(holds, fits).percent
+  }
+}
+
 impl PartialEq for Context {
   fn eq(&self, other: &Self) -> bool {
     (self.chosen_agent_holds, self.chosen_agent_fits) == (other.chosen_agent_holds, other.chosen_agent_fits)

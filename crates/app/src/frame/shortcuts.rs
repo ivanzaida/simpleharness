@@ -8,6 +8,8 @@ use simpleharness_ui::keys::Listening;
 use crate::desk::Desk;
 use crate::place::{Dialog, Page, Place};
 
+pub const NEW_CHAT: &str = "Ctrl+N";
+pub const SEARCH: &str = "Ctrl+K";
 const STEPS: [&str; 4] = ["Alt+Left", "Alt+Right", "BrowserBack", "BrowserForward"];
 
 pub struct Shortcuts {
@@ -29,8 +31,8 @@ impl Shortcuts {
     };
     let is_for_the_page = Arc::new(AtomicBool::new(false));
     let mut listening = vec![
-      on("Ctrl+N", true, Desk::new_chat),
-      on("Ctrl+K", true, |desk| desk.dialogs.open(Dialog::Search)),
+      on(NEW_CHAT, true, Desk::new_chat),
+      on(SEARCH, true, search),
       on("Ctrl+,", false, |desk| {
         // Whoever is there already stays on the page that they look at.
         if !matches!(desk.places.now().get_untracked(), Place::Settings(_)) {
@@ -67,6 +69,10 @@ impl Shortcuts {
     };
     window.on_history_back(steps()).on_history_forward(steps())
   }
+}
+
+pub fn search(desk: &Desk) {
+  desk.dialogs.open(Dialog::Search);
 }
 
 pub fn step(desk: &Desk, command: NavigationCommand) -> bool {

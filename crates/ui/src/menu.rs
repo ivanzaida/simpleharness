@@ -15,7 +15,7 @@ use lurq::ui::{Button, MenuEntry, MenuItem, MenuKeys};
 
 pub use self::field::Search;
 use self::floats::Heights;
-pub(crate) use self::line::{BEGINS, CHOICE, HELPS, KEYED, TOLD, TYPED, draw_line, told};
+pub(crate) use self::line::{BEGINS, CHOICE, HELPS, KEYED, NOT_DIMMED, TOLD, TYPED, draw_line, told};
 pub use self::line::{Line, QUIET, TROUBLE};
 use self::line::{MORE, STILL};
 use crate::controls::{icon_button, symbol, tipped};
@@ -183,6 +183,16 @@ pub fn menu(handle: &Handle) -> Menu {
     stops: Vec::new(),
     hears_first: None,
   }
+}
+
+/// The field is the button of `handle`, and what is typed goes on in there.
+pub(crate) fn over_a_field(id: &str, handle: &Handle, keys: &MenuKeys, width: f32) -> Menu {
+  menu(handle)
+    .id(id)
+    .width(width)
+    .placement(Placement::TopStart)
+    .offset(0.0, Space::Sm.px())
+    .leaves_focus(keys)
 }
 
 type Does = Arc<dyn Fn() + Send + Sync>;

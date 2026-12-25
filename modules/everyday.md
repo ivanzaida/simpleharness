@@ -524,6 +524,8 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
   - The browser starts with the first page and ends five minutes after the last. After the window is closed no `msedgewebview2.exe` of ours is left.
   - Two windows at once both open pages, and a sign-in in one counts in the other.
   - Whole tests with the real WebView2 and a server of the test, with no window to be seen: load, fail, sign in, start again, still signed in, sign out.
+  - `/browser` is in the menu of 108, "Right away", between `/changes` and `/search`, as drawn: `RIGHT_AWAY` in `app/src/chat/slash/ours.rs`. It is grey with "needs WebView2 from Microsoft" where that is
+    missing, and `FIRST_RIGHT_AWAY` becomes 7. 108 could not have it without the pane; whoever is merged second adds it.
 - **Decided by the user** on 25 December: where addresses open, as above, and the exception for `src/web/` in `AGENTS.md`.
 - **Not here.** Agents, and so the menu "You and agents". "Running now", "Opened before", zoom, "Ask Codex to start it", downloads in a row of our own, and cards of our own for a page that crashed or hangs: a second step.
 

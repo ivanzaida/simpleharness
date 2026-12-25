@@ -4,8 +4,10 @@ use serde_json::Value;
 use simpleharness_link::approval::{Decision, FileChange, Mode};
 use simpleharness_link::changes::{Edited, Lines, Returning};
 use simpleharness_link::chat::{
-  Begun, Changed, ChatId, Entry, Goes, Listed, Message, Now, Outcome, Picture, Question, Reply, Waiting, What,
+  Begun, Changed, ChatId, Compacted, Entry, Goes, Listed, Message, Now, Outcome, Picture, Question, Reply, Waiting,
+  What,
 };
+use simpleharness_link::commands::Command;
 use simpleharness_link::later::{OneOf, PlannedBy};
 use simpleharness_link::messages::{Refusal, Shown, TakenOut};
 use simpleharness_link::question::{Choice, Picked, Who};
@@ -207,6 +209,35 @@ impl Conversation {
     }
   }
 
+  pub fn said_as(&mut self, message: &Message) {
+    let title = match &message.command {
+      Some(command @ (Command::Plan | Command::Review)) => command.words(&message.text),
+      _ => None,
+    };
+    if let Some(title) = title.filter(|title| !title.is_empty() && self.listed.title.is_empty()) {
+      self.listed.title = one_line(title);
+    }
+    self.said_with(&message.text, &message.images);
+    let said = self.entries.last_mut().expect("it was said just now");
+    said.command.clone_from(&message.command);
+  }
+
+  pub fn sums_up(&mut self, by: &Begun, keep: &str) {
+    self.add(What::Compacts {
+      by: by.clone(),
+      keep: keep.to_owned(),
+    });
+  }
+
+  pub fn has_summed_up(&mut self, became: Compacted) {
+    let is_done = matches!(became, Compacted::Done { .. });
+    self.add(What::Compacted(became));
+    match is_done {
+      true => self.next_begins(),
+      false => self.holds_back(),
+    }
+  }
+
   pub fn has_planned_by_itself(&mut self, what: What, agent: &str, one_of: Option<(u32, u32)>) -> u64 {
     let number = self.add(what);
     let entry = self.entries.last_mut().expect("it was just added");
@@ -389,13 +420,13 @@ impl Conversation {
         is_missed: letter.was_for.is_some() && matches!(goes, Goes::NotSent(_)),
         goes,
         was_for: letter.was_for,
-        command: None,
+        command: message.command.clone(),
       };
       if !letter.is_sent {
         all.push(waiting(Goes::NotSent(letter.why.clone())));
         continue;
       }
-      if let Some(ahead) = ahead.filter(|ahead| **ahead != letter.by) {
+      if let Some(ahead) = ahead.filter(|ahead| **ahead != letter.by || message.command.is_some()) {
         goes = after(ahead);
       }
       ahead = Some(&letter.by);
@@ -511,14 +542,23 @@ impl Conversation {
   fn next_begins(&mut self) {
     if let Some(at) = self.next_letter() {
       let Letter { taken, by, .. } = self.letters.remove(at);
-      self.said_with(&taken.message.text, &taken.message.images);
-      self.begins(&by);
+      self.begins_with(&taken.message, &by);
     }
+  }
+
+  pub(super) fn begins_with(&mut self, message: &Message, by: &Begun) {
+    if let Some(command @ Command::Compact) = &message.command {
+      let keep = command.words(&message.text).unwrap_or_default();
+      return self.sums_up(by, keep);
+    }
+    self.said_as(message);
+    self.begins(by);
   }
 
   pub fn takes_what_is_for_it(&mut self) {
     while let Some(at) = self.next_letter()
       && self.works() == Some(&self.letters[at].by)
+      && self.letters[at].taken.message.command.is_none()
     {
       let message = self.letters.remove(at).taken.message;
       let pictures = message.images.iter().map(|image| self.keep(image)).collect();
@@ -622,7 +662,7 @@ impl Conversation {
       images: images
         .filter_map(|picture| self.pictures.get(&picture.name).cloned())
         .collect(),
-      command: None,
+      command: entry.command.clone(),
     })
   }
 
@@ -710,7 +750,7 @@ impl Conversation {
   pub(super) fn tells_the_list(&self, number: u64) -> bool {
     let mut new = self.entries.iter().rev().take_while(|entry| entry.number > number);
     new.any(|entry| match &entry.what {
-      What::Said(_) | What::Begun(_) | What::Ended(_) => true,
+      What::Said(_) | What::Begun(_) | What::Ended(_) | What::Compacts { .. } | What::Compacted(_) => true,
       What::Helped(helped) => matches!(helped.what, HelperNews::Ended(_)),
       _ => false,
     })

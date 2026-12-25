@@ -5,6 +5,8 @@
     "other": "{{count}} files changed"
   },
   "summed_up": "{{agent}} has summed up the older part of this chat for itself",
+  "summed_up_all": "{{agent}} has summed up this chat for itself",
+  "sums_up_all": "{{agent}} is summing up this chat for itself",
   "goes_on_from": "Goes on from {{chat}}",
   "to_the_end": "To the end"
 }
