@@ -17,7 +17,7 @@ mod web;
 
 const FIRST_WEEK: u32 = 24;
 
-pub const WORDS: [(&str, &str); 27] = [
+pub const WORDS: [(&str, &str); 28] = [
   (
     "read",
     "looks through the project and reads some files, a picture too if there is one",
@@ -64,6 +64,10 @@ pub const WORDS: [(&str, &str); 27] = [
     "link",
     "follows a link in the browser to another site, looks there twice, and comes back",
   ),
+  (
+    "pane",
+    "looks at a page out of sight, shows it beside the chat, presses there, and asks you to do something in it",
+  ),
   ("search", "searches the web and reads what it found"),
   ("server", "uses the tools of the MCP servers"),
   ("broken", "fails in the middle of the work"),
@@ -102,6 +106,7 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
     "page" => web::page(scene).await,
     "browser" => web::browser(scene).await,
     "link" => web::link(scene).await,
+    "pane" => web::pane(scene).await,
     "search" => web::search(scene).await,
     "server" => web::server(scene).await,
     "slow" => faults::slow(scene).await,

@@ -49,3 +49,12 @@ pub enum PlanReply {
     different: String,
   },
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskedInPage {
+  /// By it the window finds the [`Does::Ask`](crate::pages::Does::Ask) and its page. No other window has such a call.
+  pub call: u64,
+  /// As in `https://example.com`.
+  pub site: String,
+  pub words: String,
+}

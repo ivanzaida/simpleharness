@@ -53,6 +53,36 @@ pub async fn link(scene: &mut Scene<'_>) {
   }
 }
 
+/// The window has a browser of its own, which does not find our made-up names, so this page has the address of our site.
+pub async fn pane(scene: &mut Scene<'_>) {
+  let tickets = json!(scene.site.at("tickets"));
+  scene
+    .say("I look out of your sight whether the tickets are there, and then I show them to you.")
+    .await;
+  let look = format!("await page.goto({tickets});\nshow(await page.look());");
+  if scene.try_to("browser", json!({"code": look})).await.is_none() {
+    return;
+  }
+  let shows = format!(
+    "const shown = await browser.show({tickets});\nshow(await shown.look());\nawait shown.click(\"text=Book\");"
+  );
+  if scene.try_to("browser", json!({"code": shows})).await.is_none() {
+    return;
+  }
+  scene.say("One can book there. For whom is yours to say.").await;
+  let ask = "const shown = (await browser.shown()).at(-1);\nif (await shown.ask(\"Please write your name there and press \
+             Book. Then I look at it.\")) {\n  show(await shown.look());\n  await shown.screenshot();\n} else {\n  \
+             show(\"Not now.\");\n}";
+  let Some(said) = scene.try_to("browser", json!({"code": ask})).await else {
+    return;
+  };
+  let end = match said.contains("Booked: ") {
+    true => "You have a ticket. The page stays open for you.",
+    false => "Then I leave it at that. The page stays open for you.",
+  };
+  scene.say(end).await;
+}
+
 pub async fn search(scene: &mut Scene<'_>) {
   scene.say("I look up what the rule is.").await;
   let query = json!({"query": "csv last record without line end"});

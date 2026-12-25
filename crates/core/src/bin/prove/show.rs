@@ -149,6 +149,7 @@ fn asked(question: &Question) -> String {
       questions.join(" ")
     }
     Question::Plan(plan) => format!("shows a plan: {}", plan.title),
+    Question::InPage(asked) => format!("at {}: {}", asked.site, short(&asked.words)),
   }
 }
 
@@ -194,6 +195,8 @@ fn answered(reply: &Answer) -> String {
     }
     Answer::Plan(PlanReply::Start { .. }) => "approved".into(),
     Answer::Plan(PlanReply::SendBack { different }) => format!("sent back: {}", short(different)),
+    Answer::InPage { done: true } => "done".into(),
+    Answer::InPage { done: false } => "not now".into(),
     Answer::Dropped => "closed without an answer".into(),
   }
 }

@@ -754,6 +754,8 @@ fn short(note: &Note) -> String {
     News::Changes { look, .. } => format!("{look}: changes"),
     News::Lost { look, .. } => format!("{look}: lost"),
     News::Show(url) => format!("shows {url}"),
+    News::InPage { call, .. } => format!("{call}: in a page"),
+    News::LeavePage(call) => format!("{call}: leaves the page"),
   }
 }
 
