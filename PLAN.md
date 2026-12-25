@@ -412,6 +412,12 @@ What the screens share:
     agent at work that waits behind one for another agent has the arrow too. What you put back while the runner is gone stands in its
     row as well, and the next runner gets it.
   - While the pointer is on the rows, one that goes leaves its place empty, so that you never press what has moved there.
+  - `@` lists files and folders of the project and of its trusted folders above the box, the best match first, each with its folder.
+    Before a letter is typed it has what was changed in this chat and what lies at the top of the project. Enter, Tab or a click
+    takes one, Esc closes the list until the next `@`. What the ignore files of the project leave out is not listed.
+  - What was taken stands in blue in the box and in the chat, where a click opens the file; a folder ends with a slash and is no
+    link. A path with a space in it stands in quotes. One typed by hand is blue as well, if it has a slash or an ending: `@anna` is
+    no path, and a file `LICENSE` is written `@./LICENSE`. The agent gets the path and reads the file itself.
   - The project can be chosen in a new chat only, from your projects or as a new folder. After that it has no arrow.
   - The menu of the account lists those of the chosen agent, each with how much is used or left in grey, "71% used" or "$8.42 left".
     One at its limit says when it is back instead, or only "at its limit" if that is not known, and can still be chosen. If its

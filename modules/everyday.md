@@ -44,7 +44,7 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 86 | 3 | Messages that wait for the agent: the window | waiting-window | planned |
 | 87 | 3 | A plan first | plan-first | merged |
 | 88 | 3 | Windows tells you | notices | planned |
-| 89 | 3 | `@` names a file | at-files | planned |
+| 89 | 3 | `@` names a file | at-files | merged |
 | 91 | 3 | The new Codex and Claude Code, and models with their versions | model-names | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.

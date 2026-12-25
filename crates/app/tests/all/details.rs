@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use lurq::app::events::MouseButton;
 use lurq::components::{Column, Row};
+use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness::desk::Desk;
 use simpleharness::known::SignInTo;
@@ -537,6 +538,8 @@ fn page_with_the_box(stage: &Stage) -> Screen<'_> {
       state: State::Ready,
       agent_works: false,
       focus: desk.places.message_box().clone(),
+      names_files: true,
+      names: Signal::new(None),
       agent: Arc::new(|_| Row::new().into()),
       on_press: Arc::new(|_| {}),
     };

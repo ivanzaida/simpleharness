@@ -3,7 +3,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, FocusHandle, Placement};
+use lurq::app::ctx::{Ctx, FocusHandle, OutsidePress, Placement};
 use lurq::app::events::{KeyboardEvent, MouseButton, MouseEvent};
 use lurq::components::{Column, Popup, Row};
 use lurq::core::{ElementRef, RectObserver, Ref, Signal};
@@ -68,6 +68,7 @@ impl Component for Floats {
     let menu = ctx.props::<Menu>().clone();
     let handle = menu.handle.clone();
     let placement = menu.placement.unwrap_or(Placement::BottomStart);
+    let leaves_focus = menu.leaves_focus;
     let offset = menu.offset.unwrap_or(Offset {
       // One over another menu is flush with its edge, which is beside the button by what the menu has around its lines.
       beyond: if self.is_in_menu { GAP } else { 0.0 },
@@ -82,7 +83,7 @@ impl Component for Floats {
       if handle.was_closed_with_esc() && handle.is_pressed.swap(false, Ordering::Relaxed) {
         ctx.focus(&handle.button);
       }
-      return popup(&handle, placement, offset, Column::new());
+      return popup(&handle, placement, offset, leaves_focus, Column::new());
     }
     let before = lock(&self.shown_before).replace(menu.page.clone());
     let begins = before.is_none();
@@ -95,7 +96,12 @@ impl Component for Floats {
     lock(&self.back).clone_from(&menu.back);
     let hides_the_ring = (begins && menu.back.is_some() && menu.keys.is_none()).then(|| self.hides_the_ring());
     // An element cuts off what reaches beyond it, and that is the shadow of the menu.
-    let content = Column::new()
+    let content = match leaves_focus {
+      // Without it a press on what is no line takes the focus from the field.
+      true => Column::new().focusable(false),
+      false => Column::new(),
+    };
+    let content = content
       .overflow_visible()
       .align_items(Alignment::Stretch)
       .ref_element(lock(&self.content).clone())
@@ -135,7 +141,7 @@ impl Component for Floats {
       .child(Element::component_keyed::<GoesBackWhenClosed>("goes-back", Back(self.back.clone())))
       .child(self.closes(&handle))
       .with_children(hides_the_ring);
-    popup(&handle, placement, offset, content)
+    popup(&handle, placement, offset, leaves_focus, content)
   }
 }
 
@@ -218,13 +224,19 @@ impl Free {
   }
 }
 
-fn popup(handle: &Handle, placement: Placement, offset: Offset, content: Column) -> Popup {
+fn popup(handle: &Handle, placement: Placement, offset: Offset, leaves_focus: bool, content: Column) -> Popup {
   let popup = Popup::new(handle.button.clone(), content)
     .open(handle.open.clone())
     .placement(placement)
     // By itself a popup of lurq hears no press, only what stands in it does.
     .hit_test(HitTestBehavior::Auto)
-    .takes_focus(true);
+    .takes_focus(!leaves_focus);
+  let popup = match leaves_focus {
+    true => popup
+      .outside_press(OutsidePress::PassThrough)
+      .switch_on_anchor_press(false),
+    false => popup,
+  };
   let aside = match placement {
     Placement::TopEnd | Placement::BottomEnd => offset.beyond,
     _ => -offset.beyond,

@@ -7,7 +7,7 @@ use simpleharness_link::approval::{Decision, Mode, Offer};
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Outcome, Question, Reply as Said};
 use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut, Until, With};
-use simpleharness_link::project::{Folder, FolderKind, Page, Surroundings};
+use simpleharness_link::project::{Folder, FolderKind, Found, Page, Surroundings};
 use simpleharness_link::question::PlanReply;
 use simpleharness_link::server::{Server, ServerState, ServerStatus, ServerTool};
 use simpleharness_link::settings::{Account, AgentKind, Settings, deepseek};
@@ -42,6 +42,7 @@ pub struct World {
   pub models: BTreeMap<String, Result<Vec<Model>, Refusal>>,
   pub surroundings: BTreeMap<String, Surroundings>,
   pub pages: Vec<Page>,
+  pub found_for: BTreeMap<String, Found>,
   pub folders: BTreeMap<String, Result<Folder, Refusal>>,
   pub remembered: Option<Value>,
   pub seen: Option<Seen>,
@@ -141,6 +142,10 @@ impl World {
       Ask::File { project, path } => {
         self.has_project(project)?;
         return self.page(project, path).map(Reply::File);
+      }
+      Ask::Find { project, letters, .. } => {
+        self.has_project(project)?;
+        return Ok(Reply::Found(self.found_for.get(letters).cloned().unwrap_or_default()));
       }
       Ask::Remember(value) => {
         if value.to_string().len() > MOST_REMEMBERED {

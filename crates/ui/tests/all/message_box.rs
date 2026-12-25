@@ -12,6 +12,7 @@ use lurq::node::color::Color;
 use lurq::node::{CursorIcon, Element};
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::Image;
+use simpleharness_ui::file_menu::Names;
 use simpleharness_ui::message_box::{Drops, Edits, MessageBox, Press, State, add_account, agent_picker};
 use simpleharness_ui::picture::Attached;
 use simpleharness_ui::presses::DOUBLE;
@@ -39,6 +40,7 @@ struct Draft {
   works: Signal<bool>,
   edits: Signal<Option<Edits>>,
   focus: Signal<u64>,
+  names: Signal<Option<Names>>,
   agent: (String, String),
   pressed: Arc<Mutex<Vec<Press>>>,
 }
@@ -53,6 +55,7 @@ impl Draft {
       works: Signal::new(false),
       edits: Signal::new(None),
       focus: Signal::new(0),
+      names: Signal::new(None),
       agent: ("Codex".to_owned(), "GPT-6.3-Astra Medium".to_owned()),
       pressed: Arc::default(),
     };
@@ -117,6 +120,8 @@ impl Draft {
       state: self.state.get(),
       agent_works: self.works.get(),
       focus: self.focus.clone(),
+      names_files: true,
+      names: self.names.clone(),
       agent: agent.clone(),
       on_press: on_press.clone(),
     }

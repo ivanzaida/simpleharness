@@ -1,3 +1,5 @@
+pub mod named;
+
 use std::path::Path;
 use std::sync::Arc;
 
@@ -333,6 +335,7 @@ pub fn file_symbol(path: &str) -> &'static str {
   match ending.as_deref() {
     Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico" | "svg") => "image",
     Some("md" | "txt" | "log" | "pdf" | "rst" | "adoc") => "file-text",
+    Some("csv" | "tsv") => "file",
     _ => "file-code",
   }
 }
@@ -348,8 +351,11 @@ pub fn split_path(path: &str) -> (&str, &str) {
 }
 
 pub fn short_path(path: &str, most: usize) -> String {
-  let length = |text: &str| text.chars().count();
-  if length(path) <= most {
+  path_that_fits(path, |short| short.chars().count() <= most)
+}
+
+pub fn path_that_fits(path: &str, fits: impl Fn(&str) -> bool) -> String {
+  if fits(path) {
     return path.to_owned();
   }
   let slash = if path.contains('\\') { '\\' } else { '/' };
@@ -360,16 +366,13 @@ pub fn short_path(path: &str, most: usize) -> String {
   for kept in (1..rest.len()).rev() {
     let end = rest[rest.len() - kept..].join(&slash.to_string());
     let short = format!("{first}{slash}…{slash}{end}");
-    if length(&short) <= most {
+    if fits(&short) {
       return short;
     }
   }
   // Not even the last name fits: its end is kept, for that says what kind of file it is.
-  let letters: Vec<char> = path.chars().collect();
-  let end: String = letters[letters.len() - most.saturating_sub(1).min(letters.len())..]
-    .iter()
-    .collect();
-  format!("…{end}")
+  let mut ends = path.char_indices().map(|(at, _)| format!("…{}", &path[at..]));
+  ends.find(|end| fits(end)).unwrap_or_else(|| "…".to_owned())
 }
 
 fn without_quotes(text: &str) -> String {
