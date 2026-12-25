@@ -30,6 +30,7 @@ use keeper::{Begin, GoBack, Keeper, Order};
 use list::{List, to_its_end};
 use shared::{New, Running, Shared, State, WithFiles, since_1970};
 
+mod alone;
 mod back;
 mod changes;
 mod copy;
@@ -45,6 +46,7 @@ mod turns;
 mod waiting;
 mod watch;
 
+pub use alone::Reason;
 pub use back::Forgotten;
 pub(crate) use back::{forget, session};
 pub use changes::returning::Reach;
@@ -96,6 +98,8 @@ pub enum ChatError {
   #[error("{}", self.told())]
   Later(Wrong),
   #[error("{}", self.told())]
+  Alone,
+  #[error("{}", self.told())]
   NotSaved(Told),
   #[error(transparent)]
   Store(#[from] StoreError),
@@ -119,6 +123,7 @@ impl ChatError {
       Self::NotPlanned => told!("later.gone"),
       Self::PlanHeld => told!("later.held"),
       Self::Later(wrong) => wrong.told(),
+      Self::Alone => told!("chat.alone", count = alone::MOST),
       Self::NotSaved(why) => told!("chat.not_saved", why),
       Self::Store(error) => error.told(),
     }
@@ -388,14 +393,16 @@ impl Chat {
         (None, Some(Outcome::Done)) => return Err(ChatError::NothingToTry),
         (None, Some(_)) => {}
       }
-      Ok(self.begin_turn(state, by))
+      Ok(self.begin_turn(state, by, Reason::Person))
     })?;
     // Whatever becomes of it now, the chat has it and shows it.
     let _ = self.shared.saved(begun).await;
     Ok(())
   }
 
-  fn begin_turn(&self, state: &mut State, by: Answerer) -> u64 {
+  fn begin_turn(&self, state: &mut State, by: Answerer, reason: Reason) -> u64 {
+    state.alone.begins(reason);
+    state.follows = false;
     let begun = state.append(What::Begun(by.begun()).into());
     let stop = CancellationToken::new();
     state.turn = Some(Running::new(begun, &by, stop.clone()));
@@ -448,14 +455,12 @@ impl Chat {
 
   /// `false` if it is not the next one any more.
   pub async fn send(&self, waiting: u64, by: Answerer) -> Result<bool, ChatError> {
-    let begun = self.shared.change(|state| {
-      let enters = state.enter_as_next(waiting)?;
-      Ok::<_, ChatError>(enters.then(|| self.begin_turn(state, by)))
-    })?;
-    if let Some(begun) = begun {
-      let _ = self.shared.saved(begun).await;
+    let reason = self.shared.state().queue.reason(waiting);
+    let enters = |state: &mut State| state.enter_as_next(waiting);
+    match self.begin_by_itself(reason, by, enters).await {
+      Err(ChatError::Working) => Ok(false),
+      begun => begun,
     }
-    Ok(begun.is_some())
   }
 
   /// `false` if it is not the next one any more.
