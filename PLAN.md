@@ -271,9 +271,13 @@ Models and effort levels differ per account. Claude Code, Codex and DeepSeek all
   `opus`, so a chat goes on with the next version by itself, and an answer from before is then called by the new version too. A limit
   that Claude Code tells of "Opus" counts for all of them.
 - A menu that opens asks again for the models that it shows, if it was told them five minutes ago or longer: Claude Code or Codex can
-  have been updated. It shows the old ones until the new ones have come, and keeps them if nothing comes. While it is open no line
-  moves away from under the pointer: new models come last, and stand in their place when it is opened again. If the account turns out
-  to be signed out, the menu says so.
+  have been updated. It shows the old ones until the new ones have come, and keeps them if nothing comes. If Claude Code does not say
+  its models, those that it is documented to have are shown only where there are none yet.
+- While the menu is open no line comes, goes or moves for a newer list. Only names and efforts are renewed. A model that is gone stays
+  until the menu is closed, and the model that the agent takes by itself stays the same. New models are behind "Show more", if that
+  line is there, and are found with the next letter that one types. They stand in their place when the menu is opened again.
+- Together with the models it asks whether the account is still signed in, for Claude Code lists its models either way. If it is not,
+  the menu says so.
 - Codex's effort "ultra" is left out, for it works with sub-agents. "Persistent" is offered: Codex then tells the model to use a turn of
   up to 24 hours, to look for what else is useful, and to sleep while it waits for something. The tool that sleeps is off, and in
   `codex exec` a turn is over with its answer, so it only works longer. Beside our tools it has one of its own that tells the time.

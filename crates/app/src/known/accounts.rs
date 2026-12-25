@@ -82,6 +82,10 @@ trait Question: 'static {
   fn answers(asked: &Asked) -> &Answers<Self::Is>;
   fn ask(account: String) -> Ask;
   fn is(reply: Reply) -> Option<Self::Is>;
+
+  fn is_only_better_than_none(_: &Reply) -> bool {
+    false
+  }
 }
 
 struct ItsStanding;
@@ -120,8 +124,17 @@ impl Question for ItsModels {
 
   fn is(reply: Reply) -> Option<Arc<[Model]>> {
     match reply {
-      Reply::Models(models) => Some(models.into()),
+      Reply::Models(models) | Reply::DocumentedModels(models) => Some(models.into()),
       _ => None,
+    }
+  }
+
+  /// An API that cannot say its models now answers with an empty list.
+  fn is_only_better_than_none(reply: &Reply) -> bool {
+    match reply {
+      Reply::Models(models) => models.is_empty(),
+      Reply::DocumentedModels(_) => true,
+      _ => false,
     }
   }
 }
@@ -158,13 +171,20 @@ enum Before {
   IsGone,
   /// Until there is something new, and also if that cannot be read.
   Stays,
+  /// A refusal too: a menu would show for a moment what it has just taken away.
+  StaysUntilAnswered,
 }
 
 fn ask_for<Q: Question>(known: &Known, account: &str, answer: &Answer<Q::Is>, before: Before) {
   let now = known.0.clock.now();
   let number = answer.stand.change(|stand| {
     stand.number += 1;
-    if before == Before::IsGone || !matches!(stand.said, Said::Is(_)) {
+    let stays = match before {
+      Before::IsGone => false,
+      Before::Stays => matches!(stand.said, Said::Is(_)),
+      Before::StaysUntilAnswered => true,
+    };
+    if !stays {
       stand.said = Said::Asking;
     }
     stand.at = now;
@@ -180,12 +200,18 @@ fn ask_for<Q: Question>(known: &Known, account: &str, answer: &Answer<Q::Is>, be
         return false;
       }
       stand.is_lost = matches!(said, Err(No::Lost(_)));
-      match said.map(Q::is) {
-        Ok(Some(is)) => stand.said = Said::Is(is),
-        Ok(None) => {}
+      let has_some = matches!(stand.said, Said::Is(_));
+      match said {
+        Ok(reply) if has_some && Q::is_only_better_than_none(&reply) => {}
+        Ok(reply) => {
+          if let Some(is) = Q::is(reply) {
+            stand.said = Said::Is(is);
+          }
+        }
+        Err(No::Lost(_)) if before == Before::StaysUntilAnswered => {}
         Err(no) => {
           let refusal = no.refusal();
-          if matches!(stand.said, Said::Is(_)) {
+          if has_some && before == Before::Stays {
             return matches!(refusal.kind, FailureKind::SignedOut | FailureKind::KeyRefused);
           }
           stand.said = Said::Refused(refusal);
@@ -195,7 +221,9 @@ fn ask_for<Q: Question>(known: &Known, account: &str, answer: &Answer<Q::Is>, be
     });
     // The old list does not say so, and whoever chose from it would only hear it from the next turn.
     if has_no_account && let Some(known) = window.upgrade().map(Known) {
-      ask_where::<ItsStanding>(&known, Before::IsGone, |own, _| own == account);
+      ask_where::<ItsStanding>(&known, Before::StaysUntilAnswered, |own, stand| {
+        own == account && stand.at < now
+      });
     }
   });
 }
@@ -216,8 +244,9 @@ fn ask_where<Q: Question>(known: &Known, before: Before, which: impl Fn(&str, &S
 }
 
 /// Whenever one of `shown` comes to be shown: Claude Code and Codex can have been updated meanwhile, and have new models.
+/// Whether somebody is still signed in is asked with it, for Claude Code lists its models either way.
 #[must_use]
-pub fn keeps_models_new(known: &Known, shown: impl Fn() -> Vec<String> + Send + Sync + 'static) -> Effect {
+pub fn keeps_new(known: &Known, shown: impl Fn() -> Vec<String> + Send + Sync + 'static) -> Effect {
   let window = Arc::downgrade(&known.0);
   Effect::new(move || {
     let (shown, known) = (shown(), window.upgrade().map(Known));
@@ -225,9 +254,12 @@ pub fn keeps_models_new(known: &Known, shown: impl Fn() -> Vec<String> + Send + 
       return;
     };
     let now = known.0.clock.now();
+    let is_old = |own: &str, at: u64| at.saturating_add(NEW_FOR) <= now && shown.iter().any(|id| id == own);
     ask_where::<ItsModels>(&known, Before::Stays, |own, stand| {
-      let is_old = matches!(stand.said, Said::Is(_)) && stand.at.saturating_add(NEW_FOR) <= now;
-      is_old && shown.iter().any(|id| id == own)
+      matches!(stand.said, Said::Is(_)) && is_old(own, stand.at)
+    });
+    ask_where::<ItsStanding>(&known, Before::StaysUntilAnswered, |own, stand| {
+      stand.said != Said::Asking && is_old(own, stand.at)
     });
   })
 }
@@ -244,7 +276,7 @@ pub fn broke_off(known: &Known, account: &str, at: u64) {
 }
 
 pub fn ask_what_was_lost(known: &Known) {
-  ask_where::<ItsStanding>(known, Before::Stays, |_, stand| stand.is_lost);
+  ask_where::<ItsStanding>(known, Before::IsGone, |_, stand| stand.is_lost);
   ask_where::<ItsModels>(known, Before::Stays, |_, stand| stand.is_lost);
 }
 

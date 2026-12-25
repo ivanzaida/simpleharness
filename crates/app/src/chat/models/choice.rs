@@ -24,31 +24,23 @@ pub fn first(known: &Known, account: &str) -> Option<String> {
   listed(known, account)?.first().map(|model| model.id.clone())
 }
 
-pub fn default_model(known: &Known, account: &Account) -> Option<String> {
-  account.model.clone().or_else(|| first(known, &account.id))
+pub fn filled(known: &Known, with: With) -> With {
+  filled_by(known, with, |account| {
+    account.model.clone().or_else(|| first(known, &account.id))
+  })
 }
 
 /// The effort of an account is only for the model of the account.
-pub fn filled(known: &Known, with: With) -> With {
+pub fn filled_by(known: &Known, with: With, default_model: impl Fn(&Account) -> Option<String>) -> With {
   let settings = known.settings().get();
   match settings.account(&with.account) {
     Some(account) if with.model.is_none() => With {
-      model: default_model(known, account),
+      model: default_model(account),
       effort: with.effort.or_else(|| account.effort.clone()),
       ..with
     },
     _ => with,
   }
-}
-
-pub fn ticked(known: &Known, chosen: Option<&With>, account: &Account) -> With {
-  let own = chosen.filter(|chosen| chosen.account == account.id).cloned();
-  let begins = || With {
-    account: account.id.clone(),
-    model: None,
-    effort: None,
-  };
-  filled(known, own.unwrap_or_else(begins))
 }
 
 /// An API that lists no models has only names that somebody has typed, and what was chosen can have left the list since then.

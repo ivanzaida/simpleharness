@@ -1,5 +1,5 @@
 mod begins;
-mod found;
+mod used;
 
 use std::sync::Arc;
 
@@ -21,8 +21,9 @@ use simpleharness_ui::words::{agent_symbol, in_one_line};
 
 use crate::chat::after_choice::AfterChoice;
 use crate::chat::agent_menu::begins::Begins;
-use crate::chat::agent_menu::found::{Found, used_last};
-use crate::chat::models::choice::{back, filled, ticked, with_model};
+use crate::chat::agent_menu::used::used_last;
+use crate::chat::models::choice::{back, filled, with_model};
+use crate::chat::models::in_place::Found;
 use crate::chat::models::instead::{account_line, looks_again};
 use crate::chat::models::{FOUND, Models, Takes};
 use crate::desk::Desk;
@@ -188,9 +189,9 @@ impl Component for Offers {
         then();
       })
     };
-    let models = Models::new(ctx, &desk, &handle, takes.clone());
+    let models = Arc::new(Models::new(ctx, &desk, &handle, takes.clone()));
     let (page, accounts) = (page(&chat), Handle::new(ctx));
-    let looks_for_new = desk.known.keeps_models_new({
+    let looks_for_new = desk.known.keeps_new({
       let (known, handle, page) = (desk.known.clone(), handle.clone(), page.clone());
       move || match page.get() {
         _ if !handle.is_open() => Vec::new(),
@@ -204,10 +205,11 @@ impl Component for Offers {
     });
     let asks = desk.known.asks_for_usage({
       let (known, handle, accounts, page) = (desk.known.clone(), handle.clone(), accounts.clone(), page.clone());
+      let models = models.clone();
       move || match page.get() {
         _ if !handle.is_open() => Vec::new(),
         Page::All => {
-          let used = used_last(&known, USED).into_iter();
+          let used = used_last(&known, models.in_place(), USED).into_iter();
           used.map(|(account, ..)| account.id).collect()
         }
         Page::Account(id) if accounts.is_open() => known.accounts_of_the_same_agent(&id),
@@ -221,7 +223,7 @@ impl Component for Offers {
       text: Signal::new(String::new()),
       keys: MenuKeys::new(ElementRef::new()),
       has_all_of: Signal::new(None),
-      models: Arc::new(models),
+      models,
       accounts,
       _after_choice: after_choice,
       _asks: [asks, looks_for_new],
@@ -234,6 +236,7 @@ impl Component for Offers {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let menu = agent_menu::agents(&self.handle).id("agent-menu");
     if !self.handle.is_open() {
+      self.models.in_place().forget();
       return menu;
     }
     let agents = self.desk.known.agents();
@@ -271,9 +274,11 @@ impl Offers {
     if !text.trim().is_empty() {
       return self.found(ctx, menu, text.trim());
     }
-    let now = self.chat.goes_with().map(|with| filled(known, with));
+    let in_place = self.models.in_place();
+    in_place.forget_found();
+    let now = self.chat.goes_with().map(|with| in_place.filled(with));
     let mut lines: Vec<MenuEntry> = Vec::new();
-    let mut used = used_last(known, USED);
+    let mut used = used_last(known, in_place, USED);
     // The keys of a menu with a search begin at its first line, wherever the ticked one is.
     used.sort_by_key(|(_, _, with)| now.as_ref() != Some(with));
     for (account, name, with) in used {
@@ -315,9 +320,12 @@ impl Offers {
   }
 
   fn found(&self, ctx: &mut Ctx, menu: Menu, query: &str) -> Menu {
-    let words = Words::of(ctx);
-    let now = self.chat.goes_with().map(|with| filled(&self.desk.known, with));
-    let search = found::search(&self.desk.known, now.as_ref(), query);
+    let (words, in_place) = (Words::of(ctx), self.models.in_place());
+    let now = self.chat.goes_with().map(|with| in_place.filled(with));
+    let groups = self.desk.known.agents().into_iter().map(|agent| agent.accounts);
+    let search = in_place.search(groups, now.as_ref(), query, |account| {
+      format!("{} {}", account.agent.name(), account.name)
+    });
     if search.found.is_empty() {
       return menu.child(match search.is_asking {
         true => waiting(&words.t("agent_menu.asking"), []),
@@ -340,7 +348,7 @@ impl Offers {
         back: limit.as_deref(),
       };
       let id = format!("found-{}-{model}", account.id);
-      let before = ticked(&self.desk.known, now.as_ref(), account);
+      let before = in_place.ticked(now.as_ref(), account);
       let is_now = now.as_ref() == Some(&before) && before.model.as_ref() == Some(model);
       // By this key the keys stay on their line when another account has told its models, and begin anew with each letter.
       let line = agent_menu::model(ctx, line)
@@ -370,6 +378,7 @@ impl Offers {
         looks_again(&known, account);
       }
       models.forget();
+      models.in_place().forget();
       set(&page, to.clone());
     }
   }

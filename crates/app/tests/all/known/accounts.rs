@@ -145,14 +145,13 @@ struct Shown {
 }
 
 impl Shown {
-  /// By two menus that open at the same moment.
-  fn by_menus(stage: &Stage, desk: &Desk) -> Self {
+  fn by_two_menus(stage: &Stage, desk: &Desk) -> Self {
     let models = desk.known.models(CLAUDE);
     stage.until("the models are there", || matches!(models.get_untracked(), Said::Is(_)));
     let is_open = Signal::new(false);
     let keeps_new = || {
       let is_open = is_open.clone();
-      desk.known.keeps_models_new(move || match is_open.get() {
+      desk.known.keeps_new(move || match is_open.get() {
         true => vec![CLAUDE.to_owned(), DEEPSEEK.to_owned()],
         false => Vec::new(),
       })
@@ -186,11 +185,18 @@ fn opus_is_new(stage: &Stage) {
   });
 }
 
+fn is_signed_out() -> Refusal {
+  Refusal {
+    kind: FailureKind::SignedOut,
+    ..crate::support::world::refusal("It is signed out.")
+  }
+}
+
 #[test]
 fn known_asks_for_the_models_again_when_they_are_shown_and_old() {
   let stage = Stage::drawn();
   let desk = stage.desk();
-  let shown = Shown::by_menus(&stage, &desk);
+  let shown = Shown::by_two_menus(&stage, &desk);
   let before = shown.names();
   opus_is_new(&stage);
   shown.open_after(&stage, FEW_MINUTES - Duration::from_secs(1));
@@ -212,46 +218,105 @@ fn known_asks_for_the_models_again_when_they_are_shown_and_old() {
 fn known_keeps_the_models_that_it_has_when_new_ones_cannot_be_read() {
   let stage = Stage::drawn();
   let desk = stage.desk();
-  let shown = Shown::by_menus(&stage, &desk);
-  let standing = desk.known.standing(CLAUDE);
+  let shown = Shown::by_two_menus(&stage, &desk);
   let before = shown.names();
-  let refuses = |kind: FailureKind| {
-    stage.answers(move |ask| {
-      let refusal = || Refusal {
-        kind: kind.clone(),
-        ..crate::support::world::refusal("No list today.")
-      };
-      let is_asked = matches!(ask, Ask::Models(_)) || kind == FailureKind::SignedOut && matches!(ask, Ask::Standing(_));
-      is_asked.then(|| Err(refusal()))
-    });
+  let documented = || {
+    vec![Model {
+      id: "opus".to_owned(),
+      name: "Opus".to_owned(),
+      efforts: Vec::new(),
+      context_window: None,
+      limited_as: None,
+      sees_pictures: None,
+    }]
   };
-  refuses(FailureKind::Other);
-  shown.open_after(&stage, FEW_MINUTES);
-  assert_eq!((asked(&stage, CLAUDE), shown.names()), ((1, 2), before.clone()));
-  assert_eq!(desk.known.mends(CLAUDE), None);
+  let answers = [
+    Err(crate::support::world::refusal("No list today.")),
+    Ok(Reply::DocumentedModels(documented())),
+    Ok(Reply::Models(Vec::new())),
+  ];
+  for (times, answer) in answers.into_iter().enumerate() {
+    stage.obeys();
+    stage.answers(move |ask| matches!(ask, Ask::Models(_)).then(|| answer.clone()));
+    shown.open_after(&stage, FEW_MINUTES);
+    assert_eq!((asked(&stage, CLAUDE).1, shown.names()), (times + 2, before.clone()));
+  }
 
-  refuses(FailureKind::SignedOut);
+  stage.answers(move |ask| matches!(ask, Ask::Models(_)).then(|| Ok(Reply::DocumentedModels(documented()))));
+  desk.known.ask_again(CLAUDE);
+  stage.until(
+    "there is nothing better",
+    || matches!(shown.models.get_untracked(), Said::Is(models) if models[..] == documented()),
+  );
+}
+
+#[test]
+fn known_asks_with_the_models_whether_somebody_is_still_signed_in() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let shown = Shown::by_two_menus(&stage, &desk);
+  let before = shown.names();
+  let standing = desk.known.standing(CLAUDE);
+  let is_known = || !matches!(standing.get_untracked(), Said::Asking);
+  stage.until("it is known", is_known);
+  let was = standing.get_untracked();
+
+  stage.answers(|ask| matches!(ask, Ask::Standing(_)).then(|| Err(is_signed_out())));
+  let held = stage.holds_replies(|ask| matches!(ask, Ask::Standing(_)));
   shown.open_after(&stage, FEW_MINUTES);
-  stage.until("it is known", || matches!(standing.get_untracked(), Said::Refused(_)));
-  assert_eq!((asked(&stage, CLAUDE), shown.names()), ((2, 3), before));
+  assert_eq!((asked(&stage, CLAUDE), standing.get_untracked()), ((2, 2), was.clone()));
+  held.go();
+  stage.until("it is told", || standing.get_untracked() != was);
   assert_eq!(desk.known.mends(CLAUDE), Some(Mend::SignIn));
+  assert_eq!(shown.names(), before);
+
+  stage.obeys();
+  let held = stage.holds_replies(|ask| matches!(ask, Ask::Standing(_)));
+  shown.open_after(&stage, FEW_MINUTES);
+  assert_eq!(asked(&stage, CLAUDE), (3, 3));
+  assert_eq!(
+    desk.known.mends(CLAUDE),
+    Some(Mend::SignIn),
+    "until something else is known"
+  );
+  held.go();
+  stage.until("somebody has signed in elsewhere", || standing.get_untracked() == was);
+}
+
+#[test]
+fn known_asks_whether_somebody_is_signed_in_when_the_models_are_refused_for_it() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let shown = Shown::by_two_menus(&stage, &desk);
+  let before = shown.names();
+  stage.wait(FEW_MINUTES - Duration::from_secs(1));
+  let standing = desk.known.standing(CLAUDE);
+  stage.until("it is known", || matches!(standing.get_untracked(), Said::Is(_)));
+  stage.answers(|ask| matches!(ask, Ask::Models(_) | Ask::Standing(_)).then(|| Err(is_signed_out())));
+  shown.open_after(&stage, Duration::from_secs(1));
+  stage.until("it is told", || desk.known.mends(CLAUDE) == Some(Mend::SignIn));
+  assert_eq!((asked(&stage, CLAUDE), shown.names()), ((2, 2), before));
 }
 
 #[test]
 fn known_asks_the_next_runner_for_new_models_that_the_last_one_took_along() {
   let stage = Stage::drawn();
   let desk = stage.desk();
-  let shown = Shown::by_menus(&stage, &desk);
+  let shown = Shown::by_two_menus(&stage, &desk);
   let before = shown.names();
-  let held = stage.holds(|ask| matches!(ask, Ask::Models(_)));
+  let standing = desk.known.standing(CLAUDE);
+  stage.until("it is known", || matches!(standing.get_untracked(), Said::Is(_)));
+  let held = stage.holds(|ask| matches!(ask, Ask::Models(_) | Ask::Standing(_)));
   shown.open_after(&stage, FEW_MINUTES);
-  assert_eq!(asked(&stage, CLAUDE).1, 2);
+  assert_eq!(asked(&stage, CLAUDE), (2, 2));
   comes_back(&stage, &desk, || stage.crash());
   assert_eq!(shown.names(), before);
   opus_is_new(&stage);
   held.go();
-  stage.until("the next one says it", || shown.names()[0] == "Opus 5.7");
-  assert_eq!(asked(&stage, CLAUDE).1, 3);
+  stage.until("the next one says it", || {
+    shown.names()[0] == "Opus 5.7" && matches!(standing.get_untracked(), Said::Is(_))
+  });
+  assert_eq!(asked(&stage, CLAUDE), (3, 3));
 }
 
 #[derive(Debug, PartialEq)]
