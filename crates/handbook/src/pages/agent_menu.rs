@@ -375,8 +375,17 @@ impl Component for NotListed {
       let is_chosen = typed.is_empty() && chosen == name;
       item(name).checked(is_chosen).on_select(chooses(name))
     });
+    let accounts = accounts_on_top(&self.account)
+      .id("not-listed-accounts")
+      .item(item("Main").checked(true));
     let menu = agents(&self.handle)
-      .back(ctx, "not-listed-back", "Northwind gateway", [account], || {})
+      .back(
+        ctx,
+        "not-listed-back",
+        "Northwind gateway",
+        [account, accounts.into()],
+        || {},
+      )
       .keeps_focus(&self.keys)
       .child(self.typing.beside(field))
       .separator()
@@ -385,7 +394,6 @@ impl Component for NotListed {
       .separator()
       .item(line(ctx, &self.typing, &self.effort));
     let button = self.handle.on(menu_button(&chosen)).id("not-listed");
-    let accounts = accounts_on_top(&self.account).item(item("Main").checked(true));
-    Column::new().child(button.mount(ctx)).child(menu).child(accounts)
+    Column::new().child(button.mount(ctx)).child(menu)
   }
 }

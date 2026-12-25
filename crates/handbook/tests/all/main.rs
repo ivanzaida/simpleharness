@@ -2,6 +2,7 @@
 
 mod support;
 
+mod agent_menu;
 mod approval;
 mod components;
 mod cursors;
