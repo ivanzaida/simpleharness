@@ -65,6 +65,8 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 108 | 7 | Commands and skills by `/`: the window | slash-window | planned |
 | 109 | 8 | Commands of your own in JavaScript: the runner | js-runner | planned |
 | 110 | 9 | Commands of your own in JavaScript: the window | js-window | planned |
+| 111 | 6 | What the trial of later messages has found | later-tried | planned |
+| 112 | 6 | Choosing the time from lists | time-lists | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
@@ -558,6 +560,43 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
     using 2 pages in this window. ..." An open small box goes when it comes. If a chat waits only for something that you should do in a page, the sentence about a question that waits is not there.
   - A whole test with an agent that practises: open, press, take over, give back, ask, close the page, go on. Whoever runs the module tries it with the real Claude Code and Codex.
 - **Not here.** What stands under "Not here" of 99.
+
+### 111. What the trial of later messages has found
+
+- **Goal.** After "Stop everything and close" nothing runs, and one sees which words are an agent's.
+- **Files.** `core`: `work.rs`, `work/program.rs`, `conversation/later.rs`; `app`: `closing.rs`, `chats.rs` where a chat is deleted, `story/`, `chat/waiting.rs`, `sidebar/` and `desk.rs` for the focus; `ui`: `woken.rs`, `waiting.rs`, `dialogs.rs`;
+  texts, tests, `PLAN.md`, `docs/tools/later.md`.
+- **Given.** `item-closing-with-planned`, `item-own-message`, `item-later`, `closing-while-working`. A trial of 25 December: with messages planned in four chats, one of them in Autopilot, the runner stayed after "Stop everything and close", sent the
+  next message a minute later, and the agent ran a command with no window open.
+- **Done when.**
+  - After "Stop everything and close" the runner ends, whatever is planned. What is planned is kept, and goes at its time only if the app is open again by then; else it is missed, with its row and its dot. No turn begins between the press and
+    the end. The same with two windows, with a message that goes at that very moment, with one that is being changed, and with a task that ends just then.
+  - The question names the chats with planned messages, below those that work, with the time of the next one: "next at 14:50", "next tomorrow at 9:00". A chat that is there for something else already is not there twice. "Planned messages are sent
+    only if you keep working." stands below when there are some. If nothing else is going on, a message that an agent has planned is asked about like its work; one that only the person has planned is not, and goes without the window as before.
+  - A message that an agent has planned stands in the chat as a line and not in the bubble: the clock, its words on one line, "planned by Claude Code", and which of how many if it repeats; a click shows all of them. The person's own stays in the
+    bubble. After a restart, in a chat that is retold or forked, in the search and in what is copied it is told apart as well. Going back to it brings nothing into the box that the person has not written.
+  - Ctrl+N, Ctrl+K and every other shortcut that opens something leave the focus where one can type, also when it was on a button of a planned or a waiting row, or on anything else that goes away by it.
+  - "Delete this chat?" says that its planned messages go with it, if there are some. The tip over a missed time is true also when only the app was closed. In a window 480 px wide the time of a series is not cut in the middle of a word: what
+    repeats stands there, and when it is next goes first when there is no room.
+- **Not here.** The page "Another time", which is 112.
+
+### 112. Choosing the time from lists
+
+- **Goal.** One chooses when a message goes without typing. The user, on 25 December: "we need time picker instead of raw input".
+- **Files.** `ui`: `send_later.rs` with its folder, its page in the handbook, `i18n`; `app`: `chat/message_box/` where the clock is; tests; `PLAN.md`, `docs/tools/later.md`, sections 94 and 97 here where they speak of typing.
+- **Given.** `item-choosing-the-time`, `send-later-a-time`. lurq has `TimePicker` in `src/ui/time_picker.rs`, a field that is typed in with columns below it: read it, and take from it what fits, for its field is what is not wanted.
+- **Done when.**
+  - Time is a row as Day and Repeat are. Its list has the hours and, five apart, the minutes; opens right above its row and lies over the page, as high as there is room, with what is chosen in sight; also in a window of 480 by 480 and at 200
+    percent. Day and Repeat open the same way.
+  - A click or Enter on an hour takes it and goes on to the minutes; on a minute it takes that and closes the list. Up and down move, left and right change the column, digits go to a number, also the two of "18" typed at a usual speed; Esc closes
+    the list and keeps what was taken, and only the next Esc closes the page. Tab goes on to the next row and never closes the page nor loses anything.
+  - Nothing that is over can be chosen: it is grey, for today from the hour on, and in the hour of now for the minutes. A choice that would be over because of another day or hour moves to the next five minutes that are still to come. If the page
+    stands open until its time is over, it says "Today at 14:25 is over." and does not send. From 23:55 on today is grey.
+  - Repeat has never, every day, every weekday, every 2 hours, every hour, every 30 and every 10 minutes. With hours or minutes the time is that of the first one.
+  - A planned message with a time, a repeat or a day that is in no list, as agents plan them, opens with exactly that, in a row of its own until the menu closes; changing only its words changes none of it.
+  - The clock may go over an hour that is there twice or not at all: what one chose is what the row then says.
+  - A screen reader hears both columns as lists with what they hold, and what is chosen.
+- **Not here.** A clock of twelve hours. The app writes 9:00 and 18:30 everywhere.
 
 ## Computer use, in the chats and on the screen
 
