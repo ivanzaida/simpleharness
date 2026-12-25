@@ -20,7 +20,8 @@ impl Claude {
     let folder = tempfile::tempdir().unwrap();
     let script = "@echo off\r\n\
                   echo %*>\"%~dp0arguments.txt\"\r\n\
-                  findstr \"^\" >\"%~dp0prompt.txt\"\r\n\
+                  powershell -NoProfile -NonInteractive -Command \"[Console]::In.ReadLine()\" \
+                  >\"%~dp0prompt.txt\"\r\n\
                   type \"%~dp0said\"\r\n";
     fs::write(folder.path().join("claude.cmd"), script).unwrap();
     Self { folder }

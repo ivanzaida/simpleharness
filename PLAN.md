@@ -307,7 +307,7 @@ that fades happen at once. Dialogs always appear at once.
 |---|---|
 | `Foundations` | colours for both themes with lurq's names for them, type, spacing, corners, sizes, symbols, the logo, one screen in the light theme |
 | `Components` | every shared part, once |
-| `Chat` | new chat, an agent at work, choosing agent, model and mode, seven kinds of approval, a running command, failed tests, a tool call, Autopilot; questions of an agent and their answers, its plan, and one that waits for your yes; a model that does not answer, a turn that failed, met a limit or was interrupted, a runner that is gone; closing while something works, a whole drive or your user folder as a project; searching, renaming, archiving and deleting chats, the menu of a project and removing it; choosing account and project, a model that is typed, an account that is signed out or at its limit; pictures; the first start, a request for an `AGENTS.md`, a chat scrolled up, code in a reply, what the runner refuses |
+| `Chat` | new chat, an agent at work, choosing agent, model and mode, seven kinds of approval, a running command, failed tests, a tool call, Autopilot; messages that wait for the agent; questions of an agent and their answers, its plan, and one that waits for your yes; a model that does not answer, a turn that failed, met a limit or was interrupted, a runner that is gone; closing while something works, a whole drive or your user folder as a project; searching, renaming, archiving and deleting chats, the menu of a project and removing it; choosing account and project, a model that is typed, an account that is signed out or at its limit; pictures; the first start, a request for an `AGENTS.md`, a chat scrolled up, code in a reply, what the runner refuses |
 | `Side Pane` | the details column and its states, the context of each agent, the panes for changes, files, background tasks and helpers, a pane in a narrow window, the servers menu |
 | `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
 
@@ -406,9 +406,9 @@ What the screens share:
   open from the start. What waits for you is not in the chat yet, and what you deny stays there in grey, "denied".
   - Steps beside each other that only read are one line, "Explored 17 files, 3 searches". One of them that failed is seen when the
     line is opened, for the agent mostly goes on without it.
-- Message box: attach, agent with model and effort, send; Stop while an agent works or waits for your answer. Under it,
-  the project, the account, the mode and the tools that are on. The last one opens a small menu with the server switches.
-  Autopilot is orange for as long as it is on.
+- Message box: attach, agent with model and effort, send; Stop while an agent works or waits for your answer, and beside
+  Send once you type. Under it, the project, the account, the mode and the tools that are on. The last one opens a small
+  menu with the server switches. Autopilot is orange for as long as it is on.
   - Pictures come by the plus, by pasting and by dropping them. They stand above your text, each with a cross; a click opens one.
     After three rows they scroll. What is not PNG, JPEG, GIF or WebP is left out, and a line above the box says so.
   - Beside the plus stands "This model can't see pictures" while there are some and the chosen model is known to see none. The
@@ -418,6 +418,19 @@ What the screens share:
   - What the runner refuses in a chat stands in orange above the box until you close it, and what you wrote stays in the box. A
     refused picture has an orange edge. Here as everywhere the runner says what happened and i18n has the sentence for it, without
     backticks around a path or a name.
+  - What you send while an agent works waits in rows above the box, and above an approval, a question or a plan, until the agent can
+    take it. Each row says when that is: "after this step" for the agent at work, "when Claude Code is done" if it is meant for another
+    one or goes with another model. They go in the order in which you sent them, and 50 can wait. In the chat a message stands where the
+    agent got it, with only its time and the button that copies it, and the agent goes on below under its name.
+  - The pencil puts a waiting message into the box to change it, as the Up key in the empty box does with the last one; what you had
+    typed there comes back once it is sent. Its cross and Esc put it back into its row as it was, and so does closing the window. The
+    cross in the row removes it. If the agent was faster, the message is in the chat and your box stays as it is. As long as nobody
+    can say which of you was, the row says "asking if Claude Code has it", which can last until the agent is done. If you have written
+    something else by then, or are in another chat, the message stays in its row.
+  - After Stop, an error or a limit nothing goes by itself: the rows stay and say "not sent", and an arrow sends one. A message for the
+    agent at work that waits behind one for another agent has the arrow too. What you put back while the runner is gone stands in its
+    row as well, and the next runner gets it.
+  - While the pointer is on the rows, one that goes leaves its place empty, so that you never press what has moved there.
   - `@` lists files and folders of the project and of its trusted folders above the box, the best match first, each with its folder.
     Before a letter is typed it has what was changed in this chat and what lies at the top of the project. Enter, Tab or a click
     takes one, Esc closes the list until the next `@`. What the ignore files of the project leave out is not listed.

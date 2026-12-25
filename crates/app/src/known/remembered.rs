@@ -239,7 +239,9 @@ fn watch(known: &Known) -> Effect {
     remembered.folded.with(|_| ());
     remembered.used.with(|_| ());
     remembered.typed.with(|_| ());
-    inner.shown.get().draft.text.with(|_| ());
+    let shown = inner.shown.get();
+    shown.draft.text.with(|_| ());
+    shown.in_box().text.with(|_| ());
     inner.line.saver.changed.notify_one();
   })
 }
