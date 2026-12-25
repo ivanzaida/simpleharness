@@ -30,6 +30,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
       "URL Protocol",
     ],
   ),
+  ("app/src/story/steps/scheduled.rs", &["%A, %d %B %Y, %H:%M"]),
   (
     "app/src/story/steps/words.rs",
     &["*** Delete File: ", "*** Update File: ", "*** Add File: "],

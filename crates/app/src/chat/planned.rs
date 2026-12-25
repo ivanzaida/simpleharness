@@ -3,6 +3,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::node::Element;
+use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::proposed_plan::opened;
 use simpleharness_ui::step::{Opens, State, step};
@@ -28,14 +29,16 @@ impl PartialEq for PlannedLineProps {
 }
 
 pub struct PlannedLine {
+  clock: Clock,
   folding: Folding,
 }
 
 impl Component for PlannedLine {
   type Props = PlannedLineProps;
 
-  fn create(_: &mut Ctx) -> Self {
+  fn create(ctx: &mut Ctx) -> Self {
     Self {
+      clock: Clock::of(ctx),
       folding: Folding::new(),
     }
   }
@@ -49,7 +52,7 @@ impl Component for PlannedLine {
     } = ctx.props::<PlannedLineProps>().clone();
     let is_open = self.folding.is_open(&chat, key, plan.begins_open());
     let words = Words::of(ctx);
-    let (did, about) = Did::planned(&plan.title).says(&words);
+    let (did, about) = Did::planned(&plan.title).says(&words, &self.clock);
     let done = State::Done { after: None };
     let (state, became, different) = match &plan.became {
       Became::Approved => (done, words.t("transcript.approved"), None),

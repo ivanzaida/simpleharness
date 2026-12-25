@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{Begun, ChatId, Next, Picture, Question};
+use simpleharness_link::later::Every;
 use simpleharness_link::question::Who;
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::{Ended, ToolAnswer};
@@ -21,6 +22,7 @@ use simpleharness_ui::plan::PlanStep;
 use simpleharness_ui::question::Answer;
 use simpleharness_ui::sent::Sent;
 use simpleharness_ui::step::State;
+use simpleharness_ui::words::ByClock;
 
 use crate::place::Pane;
 
@@ -153,6 +155,15 @@ pub enum Word {
   Task { number: String },
   Text { key: &'static str },
   Counts(Vec<(&'static str, usize)>),
+  Goes(Goes),
+}
+
+/// By the clock of the runner's computer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Goes {
+  pub next: ByClock,
+  pub every: Option<Every>,
+  pub clock: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

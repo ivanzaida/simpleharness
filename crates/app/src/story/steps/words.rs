@@ -46,10 +46,16 @@ texts! {
   LIST_MATCHES_IN:
     "steps.list_matches_in.wants", "steps.list_matches_in.does",
     "steps.list_matches_in.did", "steps.list_matches_in.helper";
+  LIST_PLANNED:
+    "steps.list_planned.wants", "steps.list_planned.does", "steps.list_planned.did", "steps.list_planned.helper";
   LIST_RESOURCES:
     "steps.list_resources.wants", "steps.list_resources.does",
     "steps.list_resources.did", "steps.list_resources.helper";
   LIST_TASKS: "steps.list_tasks.wants", "steps.list_tasks.does", "steps.list_tasks.did", "steps.list_tasks.helper";
+  PLAN_MESSAGE:
+    "steps.plan_message.wants", "steps.plan_message.does", "steps.plan_message.did", "steps.plan_message.helper";
+  PLAN_MESSAGE_FOR:
+    "steps.plan_message.wants", "steps.plan_message.does", "steps.plan_message.did_for", "steps.plan_message.helper";
   PRESENT_PLAN:
     "steps.present_plan.wants", "steps.present_plan.does", "steps.present_plan.did", "steps.present_plan.helper";
   READ_FILE: "steps.read_file.wants", "steps.read_file.does", "steps.read_file.did", "steps.read_file.helper";
@@ -73,6 +79,9 @@ texts! {
   SEND_ENTER: "steps.send_enter.wants", "steps.send_enter.does", "steps.send_enter.did", "steps.send_enter.helper";
   START: "steps.start.wants", "steps.start.does", "steps.start.did", "steps.start.helper";
   STOP: "steps.stop.wants", "steps.stop.does", "steps.stop.did", "steps.stop.helper";
+  TAKE_PLANNED_OUT:
+    "steps.take_planned_out.wants", "steps.take_planned_out.does",
+    "steps.take_planned_out.did", "steps.take_planned_out.helper";
   UPDATE_PLAN: "steps.update_plan.wants", "steps.update_plan.does", "steps.update_plan.did", "steps.update_plan.helper";
   USE: "steps.use.wants", "steps.use.does", "steps.use.did", "steps.use.helper";
   WRITE_FILE: "steps.write_file.wants", "steps.write_file.does", "steps.write_file.did", "steps.write_file.helper";
@@ -223,6 +232,15 @@ fn says(call: &Call, is_done: bool) -> Says {
         None => READ_RESOURCE.with([resource]),
       }
     }
+    "schedule" => match given("action") {
+      Some("plan") => match call.goes() {
+        Some(goes) => PLAN_MESSAGE_FOR.with([("when", Word::Goes(goes))]),
+        None => PLAN_MESSAGE.with([]),
+      },
+      Some("list") => LIST_PLANNED.with([]),
+      Some("take_back") => TAKE_PLANNED_OUT.with([]),
+      _ => USE.with([("tool", code("schedule"))]),
+    },
     "call_tool" => USE.with([("tool", used(call, given("name").unwrap_or("call_tool")))]),
     tool => USE.with([("tool", used(call, tool))]),
   }
