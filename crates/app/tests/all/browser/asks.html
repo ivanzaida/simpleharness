@@ -1,0 +1,20 @@
+<!doctype html>
+<title>Import</title>
+<style>
+  body { margin: 0; font: 16px sans-serif; background: #fcfcfa; color: #1c1c1a }
+  body > * { position: absolute; left: 24px; width: 220px; height: 32px }
+</style>
+<h2 style="top: 0">Import a timetable</h2>
+<button style="top: 80px" onclick="setTimeout(() => alert('128 rows were imported.\nRow 17 was blank.'))">Alert</button>
+<button style="top: 130px" onclick="setTimeout(() => confirm('Import 128 rows?'))">Confirm</button>
+<button style="top: 180px" onclick="setTimeout(() => prompt('What is it called?', 'Winter'))">Prompt</button>
+<select style="top: 230px">
+  <optgroup label="North"><option>Harbour<option selected>Skerry<option disabled>Amrum</optgroup>
+  <optgroup label="South"><option>List<option>Dagebüll</optgroup>
+</select>
+<input style="top: 280px" type="date" value="2026-12-25">
+<input style="top: 330px" type="time" value="13:30">
+<input style="top: 380px" type="color" value="#4d6bfe">
+<button style="top: 430px" onclick="navigator.geolocation.getCurrentPosition(() => {}, () => {})">Where am I</button>
+<a style="top: 480px" href="/file">The timetable</a>
+<input style="top: 530px" value="Harbour">

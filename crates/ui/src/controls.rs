@@ -387,7 +387,7 @@ pub(crate) fn edge_in_focus(shade: Shade) -> Outline {
   Outline::new(BorderSize::Sm, shade).offset(-1.0)
 }
 
-fn refusal(field: &ElementRef, why: &str) -> Popup {
+pub(crate) fn refusal(field: &ElementRef, why: &str) -> Popup {
   let says = Column::new()
     .padding_horizontal(Space::Md)
     .padding_vertical(Space::Sm)

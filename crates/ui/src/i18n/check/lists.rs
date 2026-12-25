@@ -37,6 +37,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
     "app/src/story/steps/words.rs",
     &["*** Delete File: ", "*** Update File: ", "*** Add File: "],
   ),
+  ("app/src/web/rules.rs", &["yours"]),
   ("ui/src/code/lines.rs", &["folded {}", "note {number}"]),
   (
     "ui/src/i18n.rs",

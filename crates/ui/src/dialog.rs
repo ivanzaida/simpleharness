@@ -1,3 +1,4 @@
+mod message;
 mod sheet;
 
 use lurq::app::ctx::Ctx;
@@ -8,6 +9,7 @@ use lurq::layout::layout_kind::Justify;
 use lurq::node::{CursorIcon, Element, FocusGroup};
 use lurq::ui::{Dialog, DialogPart};
 
+pub(crate) use self::message::draw_message;
 pub(crate) use self::sheet::{QUESTION, asks, draw_dialog};
 use crate::controls::{focus, symbol};
 use crate::dialogs::{self, Dialogs, Opened};

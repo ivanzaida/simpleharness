@@ -47,6 +47,7 @@ impl Frame {
           Press::Pin => stands.pin = Pin::On,
           Press::Enlarge => stands.is_large = !stands.is_large,
           Press::Close => stands.is_closed = true,
+          Press::Add => {}
         });
       })
     };
@@ -71,6 +72,7 @@ impl Frame {
       title: title.title,
       note: Some(title.note),
       lines: title.lines,
+      adds: None,
       pin,
       is_large,
       on_press: self.on_press.clone(),
