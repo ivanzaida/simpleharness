@@ -218,7 +218,6 @@ impl Codex {
       told_summaries: record.as_ref().map_or(0, |record| record.summaries),
       record,
       look: None,
-      answers_at_last_call: None,
     };
     let calls = Arc::new(Calls::of(turn.tools, self.line_wait));
     turn.tools = calls.clone();
@@ -275,7 +274,7 @@ impl Codex {
       }
       for step in said {
         if matches!(step, Step::ToolCall(_))
-          && written.model_has_all_answers()
+          && written.model_has_all_answers(reader.calls_done)
           && reader.open.len() == 1
           && let Some((held, messages)) = meanwhile(&calls, written, &steps).await
         {
@@ -680,7 +679,6 @@ struct Written {
   look: Option<JoinHandle<Option<Record>>>,
   told: Option<u64>,
   told_summaries: u64,
-  answers_at_last_call: Option<u64>,
 }
 
 impl Written {
@@ -732,16 +730,14 @@ impl Written {
   }
 
   fn awaits(&mut self, message: &str) {
-    self.answers_at_last_call = None;
     if let Some(record) = &mut self.record {
       record.awaits(message);
     }
   }
 
-  fn model_has_all_answers(&mut self) -> bool {
-    let answers = self.record.as_ref().map(|record| record.answers);
-    let before = mem::replace(&mut self.answers_at_last_call, answers);
-    answers.is_some() && before != answers
+  fn model_has_all_answers(&self, calls_done: u64) -> bool {
+    let record = self.record.as_ref();
+    record.is_some_and(|record| record.model_has_all_answers(calls_done))
   }
 
   async fn counts_the_call(&mut self) -> bool {
@@ -898,6 +894,7 @@ enum Line {
   Completed { item: Item },
   #[serde(rename = "turn.completed")]
   Done {
+    /// Counted from the beginning of the conversation.
     #[serde(default)]
     usage: Option<Tokens>,
   },
@@ -958,7 +955,6 @@ struct Message {
   message: String,
 }
 
-/// Counted from the beginning of the conversation.
 #[derive(Clone, Copy, Default, Deserialize)]
 #[serde(default)]
 struct Tokens {
@@ -1000,6 +996,7 @@ struct Reader {
   programs_before: u32,
   in_text: bool,
   open: Vec<String>,
+  calls_done: u64,
   trouble: Option<String>,
   repeats: u32,
   end: Option<Result<(), String>>,
@@ -1037,6 +1034,12 @@ impl Reader {
     })?;
     if !matches!(line, Line::Trouble { .. }) {
       self.repeats = 0;
+    }
+    if let Line::Completed {
+      item: Item::McpToolCall(_),
+    } = &line
+    {
+      self.calls_done += 1;
     }
     let mut steps = Vec::new();
     match line {

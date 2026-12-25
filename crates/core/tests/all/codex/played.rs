@@ -89,9 +89,24 @@ impl Played {
 
   /// As 0.164.0 and 0.180.0 do it: what the request has cost is in the sum only when its call has an answer.
   pub async fn tells_of(&mut self, item: &str) {
-    self.calls += 1;
     self.writes(json!({"type": "function_call", "name": "hold", "arguments": "{}", "call_id": item}));
+    self.tells_of_one_in_a_script(item).await;
+    self.has_asked();
+  }
+
+  pub async fn tells_of_one_in_a_script(&mut self, item: &str) {
+    self.calls += 1;
     self.tells("item.started", item, Value::Null).await;
+  }
+
+  pub fn begins_a_script(&mut self) {
+    self.writes(json!({"type": "custom_tool_call", "name": "exec", "input": "", "call_id": "script"}));
+    self.has_asked();
+  }
+
+  pub fn waits_for_the_script(&mut self, call: &str) {
+    let arguments = json!({"cell_id": "1"}).to_string();
+    self.writes(json!({"type": "function_call", "name": "wait", "arguments": arguments, "call_id": call}));
     self.has_asked();
   }
 
@@ -116,10 +131,27 @@ impl Played {
   }
 
   pub async fn has_answer(&mut self, item: &str) {
-    self.writes(json!({"type": "function_call_output", "call_id": item, "output": "held"}));
-    self.adds_up();
+    self.writes_down_what_came_of(item);
+    self.answers(item, "held".into());
+    self.tells_what_came_of(item).await;
+  }
+
+  pub async fn tells_what_came_of(&mut self, item: &str) {
     let result = json!({"content": [{"type": "text", "text": "held"}], "structured_content": null});
     self.tells("item.completed", item, result).await;
+  }
+
+  pub fn writes_down_what_came_of(&self, item: &str) {
+    let item = json!({"type": "McpToolCall", "id": item, "server": "harness", "tool": "hold"});
+    self.writes_down(&format!(
+      "{}\n",
+      json!({"type": "event_msg", "payload": {"type": "item_completed", "item": item}})
+    ));
+  }
+
+  pub fn answers(&mut self, call: &str, output: Value) {
+    self.writes(json!({"type": "function_call_output", "call_id": call, "output": output}));
+    self.adds_up();
   }
 
   pub async fn is_done(&mut self) {
