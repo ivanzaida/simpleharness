@@ -18,5 +18,6 @@ pub mod settings;
 pub mod skills;
 pub mod store;
 pub mod tasks;
+pub mod times;
 pub mod tools;
 pub mod work;
