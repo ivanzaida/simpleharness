@@ -539,7 +539,7 @@ fn servers_built_in_tools_stand_by_when_they_ask() {
     Column::new().id("all").child(tools).into()
   });
   let shown = screen.text("all");
-  assert!(shown.contains("23 tools, always on"));
+  assert!(shown.contains("24 tools, always on"));
   let groups = ["Don’t ask", "Ask in Workspace read", "Ask except in Autopilot"];
   let begins = groups.map(|group| shown.find(group).unwrap());
   assert!(begins.is_sorted(), "{shown}");
@@ -547,6 +547,7 @@ fn servers_built_in_tools_stand_by_when_they_ask() {
     ("find_tools", 0),
     ("apply_patch", 1),
     ("run_command", 2),
+    ("schedule", 2),
     ("call_tool", 2),
   ] {
     let at = shown.find(tool).unwrap();

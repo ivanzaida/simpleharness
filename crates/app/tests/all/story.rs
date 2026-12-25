@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use lurq::app::App;
@@ -21,6 +21,7 @@ use simpleharness_link::turn::{
   Ended, Failure, FailureKind, Helped, HelperNews, Step, SumsUp, ToolAnswer, ToolCall, Usage,
 };
 use simpleharness_link::woken::{Held, OfTask, TaskEnd, Untold};
+use simpleharness_ui::clock::Clock;
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::{self, Texts, Words};
 use simpleharness_ui::plan::PlanState;
@@ -30,6 +31,11 @@ use simpleharness_ui::step::{State, Word};
 use crate::support::conversation::{Conversation, helper, who};
 use crate::support::scene::{self, Far, claude, codex, csv, deepseek_flash, picture, runs};
 use crate::support::words;
+
+fn clock() -> &'static Clock {
+  static CLOCK: LazyLock<Clock> = LazyLock::new(|| Clock::standing(scene::now(), scene::zone()));
+  &CLOCK
+}
 
 fn told(chat: &Conversation) -> Told {
   let mut story = Story::default();
@@ -128,7 +134,7 @@ fn step_says(step: &Shown) -> String {
     State::Failed { after } => (Some("failed:"), after),
     State::Stopped { after } => (Some("stopped:"), after),
   };
-  let (did, about) = step.did.says(words());
+  let (did, about) = step.did.says(words(), clock());
   let about = about.into_iter().map(|word| match word {
     Word::Plain(text) => text,
     Word::Code(text) | Word::Command(Explained { command: text, .. }) => format!("`{text}`"),
@@ -186,13 +192,21 @@ fn story_keeps_a_number_with_what_it_counts_in_every_language() {
   let step = last_step(&chat);
   for (language, did, about) in [("en", "Edited", "2 files"), ("de", "", "2 Dateien geändert")] {
     i18n::speak(&app, language);
-    let says = step.did.says(&Words::of_app(&app));
+    let says = step.did.says(&Words::of_app(&app), clock());
     assert_eq!(says, (did.to_owned(), vec![Word::Plain(about.to_owned())]));
   }
 }
 
 fn begun() -> Conversation {
-  let mut chat = Conversation::new(1, "E:/code/ferry", "Ferry", 1_000_000);
+  begun_in(1_000_000)
+}
+
+fn begun_at(time: &str) -> Conversation {
+  begun_in(scene::time(time))
+}
+
+fn begun_in(at: u64) -> Conversation {
+  let mut chat = Conversation::new(1, "E:/code/ferry", "Ferry", at);
   chat.said("Go");
   chat.begins(&codex());
   chat.wait(1);
@@ -589,6 +603,24 @@ fn tools() -> Vec<ToolSays> {
       "Using `My_Server notes_add`",
       "Used `My_Server notes_add`",
     ),
+    (
+      "schedule",
+      json!({"action": "plan", "message": "Look.", "at": "09:00"}),
+      "Planning a message",
+      "Planned a message",
+    ),
+    (
+      "schedule",
+      json!({"action": "list"}),
+      "Looking at what is planned",
+      "Looked at what is planned",
+    ),
+    (
+      "schedule",
+      json!({"action": "take_back", "number": 7}),
+      "Taking out a planned message",
+      "Took out a planned message",
+    ),
     ("schedule", json!({}), "Using `schedule`", "Used `schedule`"),
     ("Mystery", json!({}), "Using `Mystery`", "Used `Mystery`"),
   ]
@@ -633,6 +665,74 @@ fn story_every_tool_has_its_words() {
       "update_plan" => assert!(said.is_empty()),
       _ => assert!(said[0].starts_with(over), "{said:?}"),
     }
+  }
+}
+
+#[test]
+fn story_says_for_when_an_agent_has_planned_a_message() {
+  let arguments = json!({"action": "plan", "message": "Look at the log.", "at": "09:00"});
+  for (goes, when) in [
+    ("on Friday, 13 March 2026, 09:00", "tomorrow at 9:00"),
+    ("on Thursday, 12 March 2026, 18:30", "today at 18:30"),
+    ("on Wednesday, 11 March 2026, 18:30", "on 11 March at 18:30"),
+    (
+      "every day at 09:00, next on Friday, 13 March 2026, 09:00, 7 times, the last on Thursday, 19 March 2026, 09:00",
+      "every day at 9:00",
+    ),
+    (
+      "every day at 09:00, next on Thursday, 2 April 2026, 09:00, 7 times, the last on Wednesday, 8 April 2026, 09:00",
+      "every day at 9:00, first on 2 April at 9:00",
+    ),
+    (
+      "every weekday at 18:30, once more, on Thursday, 12 March 2026, 18:30",
+      "every weekday at 18:30",
+    ),
+    (
+      "every 30 minutes, next on Thursday, 12 March 2026, 14:50, until the user takes it out",
+      "every 30 minutes, first today at 14:50",
+    ),
+  ] {
+    let answer = format!(
+      "Planned with the number 3221225473: it goes {goes}. It is Thursday, 12 March 2026, 14:20 (Europe/Berlin) now."
+    );
+    let mut chat = begun_at("2026-03-12 14:20");
+    chat.uses("a", "schedule", arguments.clone(), &answer);
+    assert_eq!(after_the_byline(&chat), [format!("Planned a message to go {when}")]);
+    let Opens::Sent(Sent { sent, back }) = last_step(&chat).opens else {
+      panic!("{:?}", last_step(&chat).opens);
+    };
+    assert_eq!((&*sent, back.unwrap().text.as_str()), (&arguments, &*answer));
+  }
+}
+
+#[test]
+fn story_says_of_a_series_when_it_began_by_the_time_of_the_call() {
+  let arguments = json!({"action": "plan", "message": "Look at the log.", "every": "day"});
+  let answer = "Planned with the number 7: it goes every day at 09:00, next on Friday, 13 March 2026, 09:00, 7 times.";
+  for (called, when) in [
+    ("2026-02-20 14:20", "every day at 9:00, first tomorrow at 9:00"),
+    ("2026-03-12 14:20", "every day at 9:00"),
+  ] {
+    let mut chat = begun_at(called);
+    chat.uses("a", "schedule", arguments.clone(), answer);
+    assert_eq!(after_the_byline(&chat), [format!("Planned a message to go {when}")]);
+  }
+}
+
+#[test]
+fn story_reads_no_time_out_of_an_answer_that_was_cut() {
+  let arguments = json!({"action": "plan", "message": "Look at the log.", "at": "18:30"});
+  for cut in [
+    "on Thursday, 12 March 2026, 18:3",
+    "on Thursday, 12 March 2026, 18:30",
+    "on Thursday, 12 Mar",
+    "every day at 18:3",
+    "every day at 18:30, next on Thursday, 12 March 2026, 18:3",
+  ] {
+    let mut chat = begun_at("2026-03-12 14:20");
+    let answer = format!("Planned with the number 7: it goes {cut}");
+    chat.uses("a", "schedule", arguments.clone(), &answer);
+    assert_eq!(after_the_byline(&chat), ["Planned a message"], "{cut}");
   }
 }
 
@@ -1414,10 +1514,15 @@ fn story_a_command_of_a_helper_has_its_task() {
 #[test]
 fn story_keeps_what_an_agent_says_of_its_command_with_the_command() {
   let explains = |step: &Shown| {
-    step.did.says(words()).1.into_iter().find_map(|word| match word {
-      Word::Command(explained) => Some((explained.command, explained.agent, explained.says)),
-      _ => None,
-    })
+    step
+      .did
+      .says(words(), clock())
+      .1
+      .into_iter()
+      .find_map(|word| match word {
+        Word::Command(explained) => Some((explained.command, explained.agent, explained.says)),
+        _ => None,
+      })
   };
   let of = |command: &str, agent: &str, says: &str| Some((command.to_owned(), agent.to_owned(), says.to_owned()));
   let mut chat = begun();

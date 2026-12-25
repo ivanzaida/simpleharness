@@ -94,6 +94,12 @@
     "did": "Listed {{pattern}} in {{folder}}",
     "helper": "{{helper}} is listing {{pattern}} in {{folder}}"
   },
+  "list_planned": {
+    "wants": "Look at what is planned",
+    "does": "Looking at what is planned",
+    "did": "Looked at what is planned",
+    "helper": "{{helper}} is looking at what is planned"
+  },
   "list_resources": {
     "wants": "List the resources of {{server}}",
     "does": "Listing the resources of {{server}}",
@@ -105,6 +111,13 @@
     "does": "Listing the tasks",
     "did": "Listed the tasks",
     "helper": "{{helper}} is listing the tasks"
+  },
+  "plan_message": {
+    "wants": "Plan a message",
+    "does": "Planning a message",
+    "did": "Planned a message",
+    "did_for": "Planned a message to go {{when}}",
+    "helper": "{{helper}} is planning a message"
   },
   "present_plan": {
     "wants": "Show a plan",
@@ -220,6 +233,12 @@
     "does": "Stopping {{task}}",
     "did": "Stopped {{task}}",
     "helper": "{{helper}} is stopping {{task}}"
+  },
+  "take_planned_out": {
+    "wants": "Take out a planned message",
+    "does": "Taking out a planned message",
+    "did": "Took out a planned message",
+    "helper": "{{helper}} is taking out a planned message"
   },
   "update_plan": {
     "wants": "Update the plan",

@@ -12,6 +12,8 @@ const SERIES: &str = "plan the work";
 const HOUR: u64 = 60;
 const DAY: u64 = 24 * HOUR;
 
+const TO_ITSELF: &str = "later";
+
 fn row(window: &mut Window, words: &str) -> String {
   window.last_with_text("waiting-", words)
 }
@@ -82,5 +84,25 @@ fn whole_message_is_planned_changed_sent_at_its_time_and_missed_without_a_runner
     window.awaits_the_end();
     window.press(&format!("{series}-remove"));
     window.awaits_that_it_is_gone(&series);
+  });
+}
+
+#[test]
+fn whole_agent_that_plans_messages_says_for_when_they_are() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    window.says(TO_ITSELF);
+    for step in ["Planned a message to go", "Planned a message to go every 5 minutes"] {
+      window.allows();
+      window.last_with_text("step-", step);
+    }
+    window.last_with_text("step-", "Looked at what is planned");
+    window.awaits_the_end();
+    for words in ["whether the timetable is still the same", "run the tests for CSV files"] {
+      let planned = row(&mut window, words);
+      window.press(&format!("{planned}-remove"));
+      window.awaits_that_it_is_gone(&planned);
+    }
   });
 }
