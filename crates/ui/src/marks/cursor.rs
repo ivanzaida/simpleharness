@@ -15,6 +15,7 @@ use lurq::node::color::Color;
 use lurq::node::dimension::Dimension;
 use lurq::node::transform::Transform2D;
 use lurq::svg::SvgData;
+use simpleharness_link::on_screen;
 use simpleharness_link::settings::Theme;
 
 use super::frame::{Line, lines};
@@ -44,10 +45,6 @@ const OUTER_IS_SEEN: f32 = 0.5;
 const SPREADS: KeyframesId = KeyframesId::new(2);
 const STANDS: KeyframesId = KeyframesId::new(3);
 const RINGS_LAST: Duration = Duration::from_millis(500);
-
-const SHORTEST_GLIDE: f32 = 100.0;
-const LONGEST_GLIDE: f32 = 250.0;
-const MILLIS_PER_PIXEL: f32 = 0.2;
 
 /// It fills what it stands in, and `at` is a point in there. It goes only where it is told, so one whose point stays the same
 /// can be moved together with what it stands in.
@@ -100,12 +97,7 @@ impl Cursor {
   /// Its tip is there so long after the first frame that was told of `to`. It is there at once from one point of a drag to the
   /// next, as the pointer of Windows under it is, and with the animations of Windows off.
   pub fn glide(from: (f32, f32), to: (f32, f32)) -> Duration {
-    let far = (to.0 - from.0).hypot(to.1 - from.1);
-    if far == 0.0 {
-      return Duration::ZERO;
-    }
-    let millis = (SHORTEST_GLIDE + far * MILLIS_PER_PIXEL).min(LONGEST_GLIDE);
-    Duration::from_secs_f32(millis / 1000.0)
+    on_screen::glide(from, to)
   }
 }
 
