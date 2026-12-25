@@ -387,7 +387,7 @@ async fn door_refuses_without_repeating_a_long_name() {
     ("apply_patch", json!({"patch": ""})),
     (
       "run_command",
-      json!({"command": "echo x", "shell": "powershell", "workdir": "none", "description": "x"}),
+      json!({"command": "echo x", "shell": "powershell", "workdir": "none", "description": "x", "wake": "x"}),
     ),
     ("task_output", json!({"task": 1, "wait_for": "end"})),
     ("send_to_task", json!({"task": 1, "text": "x"})),
@@ -449,6 +449,23 @@ async fn door_refuses_without_repeating_a_long_name() {
     for long in &long {
       refused(uses(long, json!({})).await, "There is no tool `");
       refused(uses("call_tool", json!({"name": long})).await, "There is no tool `");
+      // Above, the folder that is not there is refused before it.
+      refused(
+        uses("run_command", json!({"command": "echo x", "wake": long})).await,
+        "The pattern",
+      );
+      // It is only found through `find_tools`, so it is not among those above.
+      for (argument, text) in [
+        ("action", long),
+        ("message", &long.repeat(4)),
+        ("at", long),
+        ("every", long),
+        ("until", long),
+      ] {
+        let mut plan = json!({"action": "plan", "message": "x", "at": "09:00", "every": "day"});
+        plan[argument] = json!(text);
+        assert!(uses("schedule", plan).await.failed, "{argument}");
+      }
       for patch in [
         format!("*** Add File: {long}\nx"),
         format!("*** Update File: {long}"),
