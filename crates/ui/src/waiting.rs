@@ -5,12 +5,10 @@ use std::time::Duration;
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, FocusHandle, Timeout};
 use lurq::app::theme::IconSize;
-use lurq::components::{self, Column, Text};
+use lurq::components::{self, Column};
 use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{ScrollState, ShrinkLimit};
-use lurq::layout::quad::RichTextSpan;
-use lurq::layout::text_style::TextStyle;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::ui::ButtonSize;
@@ -22,7 +20,7 @@ use crate::controls::{icon_button, scroll, tip};
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
 use crate::pane::{begin, in_one_line, joined};
-use crate::rows::{cut, noted};
+use crate::rows::{Tip, cut, noted};
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
 use crate::words;
 
@@ -462,41 +460,56 @@ impl Component for AtItsTime {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let (goes, words) = (ctx.props::<Goes>().clone(), Words::of(ctx));
     let (now, zone) = (self.clock.by_the_minute(), self.clock.zone());
-    match goes {
+    let (parts, more) = match goes {
       Goes::Planned { times } => {
-        let says = words.planned_with_the_next(&times, now, &zone);
-        match words.planned_end(&times, now, &zone) {
-          Some(end) => tip(&end).mount(ctx, noted(&says, Type::Label, Shade::Soft)),
-          None => cut(&says, Type::Label).detail().into(),
-        }
+        let says = words.planned_with_the_next(&times, now, &zone).to_string();
+        (vec![(says, Shade::Soft)], words.planned_end(&times, now, &zone))
       }
       Goes::Missed { was_for, why } => {
-        let when = words.for_time(was_for, now, &zone);
-        let parts = words.t_parts("waiting.was_for").into_iter().map(|part| match part {
-          Part::Text(text) => (text, Shade::Soft),
-          Part::Place(name) if name == "when" => (when.to_string(), Shade::Soft),
-          Part::Place(_) => (words.t("waiting.not_sent").to_string(), Shade::Attention),
-        });
-        let look = ctx.theme();
-        let spans = parts.map(|(text, shade)| {
-          let style = TextStyle {
-            color: look.palette_color(shade),
-            ..look.typography_style(Type::Label)
-          };
-          RichTextSpan::new(text, style)
-        });
-        let spans: Vec<RichTextSpan> = spans.collect();
-        let says = Text::rich(spans).nowrap().flex_shrink(0.0);
         let why = why.map(|why| match why {
           Missed::ComputerWasOff => words.t("waiting.computer_was_off"),
           Missed::Said(why) => why,
         });
-        match why {
-          Some(why) => tip(&why).mount(ctx, components::Row::new().child(says)),
-          None => says.into(),
-        }
+        (was_for_then(&words, &words.for_time(was_for, now, &zone)), why)
       }
-      _ => Column::new().into(),
+      _ => return Element::from(Column::new()),
+    };
+    let has = if more.is_some() { Tip::Never } else { Tip::WhenCut };
+    let parts = parts.into_iter().map(|(says, shade)| match shade {
+      Shade::Attention => noted(&says, Type::Label, shade).into(),
+      _ => Element::from(cut(&says, Type::Label).color(shade).tip(has)),
+    });
+    let line = components::Row::new()
+      .min_width(0.0)
+      .flex_shrink(1.0)
+      .shrink_order(1)
+      .spacing(Space::Xs)
+      .align_items(Alignment::Center)
+      .with_children(parts.collect::<Vec<_>>());
+    match more {
+      Some(more) => tip(&more).mount(ctx, line),
+      None => line.into(),
     }
   }
+}
+
+/// "not sent" is a part of its own, for it is never cut.
+fn was_for_then(words: &Words, when: &str) -> Vec<(String, Shade)> {
+  let mut parts: Vec<(String, Shade)> = Vec::new();
+  for part in words.t_parts("waiting.was_for") {
+    let (says, shade) = match part {
+      Part::Text(text) => (text, Shade::Soft),
+      Part::Place(name) if name == "when" => (when.to_owned(), Shade::Soft),
+      Part::Place(_) => (words.t("waiting.not_sent").to_string(), Shade::Attention),
+    };
+    match parts.last_mut() {
+      Some((before, same)) if *same == shade => before.push_str(&says),
+      _ => parts.push((says, shade)),
+    }
+  }
+  for (says, _) in &mut parts {
+    *says = says.trim().to_owned();
+  }
+  parts.retain(|(says, _)| !says.is_empty());
+  parts
 }
