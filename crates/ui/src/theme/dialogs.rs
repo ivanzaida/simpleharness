@@ -10,14 +10,13 @@ use crate::dialog;
 pub fn look(look: &mut ThemeDefinition) {
   look.ui.set_recipe::<Dialog>(sheet());
   look.ui.set_renderer::<Dialog>(Arc::new(dialog::draw_dialog));
-  look.ui.patch::<MessageBox>(messages);
+  look.ui.patch::<MessageBox>(what_a_page_asks);
   look
     .ui
     .set_renderer::<MessageBox>(Arc::new(|view| dialog::draw_message(&view)));
 }
 
-/// What a page of the browser asks.
-fn messages(rules: Recipe) -> Recipe {
+fn what_a_page_asks(rules: Recipe) -> Recipe {
   use MessageBoxPart::{Description, Detail, DetailLabel, Panel, Text, Title};
   rules
     .base(Panel, |s| s.width(dialog::NARROW).padding_x(0.0).padding_y(0.0))

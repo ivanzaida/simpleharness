@@ -1,11 +1,12 @@
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
 
 use lurq::core::Signal;
 use lurq_browser::{End, What};
 use serde_json::Value;
 use simpleharness_ui::signals::set;
 
+use crate::known::lock;
 use crate::web::{Missing, Stands};
 
 /// What a page is told to have done and has done. WebView2 says why one did not come, but `lurq_browser` only through its
@@ -14,8 +15,13 @@ pub struct Heard {
   pub address: Signal<String>,
   pub loads: Signal<bool>,
   pub stands: Signal<Stands>,
+  /// Where it was to go last, which can fail.
   going: Mutex<String>,
+  /// Where it has come to.
+  at: Mutex<String>,
   is_quiet: AtomicBool,
+  has_not_begun: AtomicBool,
+  asks_who_it_is: AtomicBool,
 }
 
 impl Heard {
@@ -26,20 +32,28 @@ impl Heard {
       loads: Signal::new(true),
       stands: Signal::new(Stands::Shown),
       going: Mutex::default(),
+      at: Mutex::default(),
       is_quiet: AtomicBool::new(false),
+      has_not_begun: AtomicBool::new(true),
+      asks_who_it_is: AtomicBool::new(false),
     }
   }
 
   pub fn goes_to(&self, address: &str) {
-    *self.going.lock().unwrap_or_else(PoisonError::into_inner) = address.to_owned();
+    address.clone_into(&mut lock(&self.going));
   }
 
   /// By a person. Until something is there, what failed before is covered, for behind it is the browser's own page.
   pub fn is_sent(&self, address: Option<&str>) {
     self.is_quiet.store(false, Ordering::Relaxed);
+    self.has_not_begun.store(true, Ordering::Relaxed);
     if let Some(address) = address {
       set(&self.address, address.to_owned());
     }
+    self.covers();
+  }
+
+  fn covers(&self) {
     if let Stands::Missing(missing) = self.stands.get_untracked() {
       set(&self.stands, Stands::Covered(missing));
     }
@@ -47,10 +61,37 @@ impl Heard {
 
   /// Not while it is still trying.
   pub fn is_sent_quietly(&self) -> bool {
-    let is_missing = self
+    self.is_missing() && !self.is_quiet.swap(true, Ordering::Relaxed)
+  }
+
+  fn is_missing(&self) -> bool {
+    self
       .stands
-      .with_untracked(|stands| matches!(stands, Stands::Missing(_)));
-    is_missing && !self.is_quiet.swap(true, Ordering::Relaxed)
+      .with_untracked(|stands| matches!(stands, Stands::Missing(_)))
+  }
+
+  /// WebView2 has a page that asks for it fail at once, and loads it again whatever the answer is.
+  pub fn asks_who_it_is(&self) {
+    self.asks_who_it_is.store(true, Ordering::Relaxed);
+    self.covers();
+  }
+
+  pub fn is_told_who_it_is(&self) {
+    self.asks_who_it_is.store(false, Ordering::Relaxed);
+  }
+
+  fn uncovers(&self) {
+    if let Stands::Covered(missing) = self.stands.get_untracked() {
+      set(&self.stands, Stands::Missing(missing));
+    }
+  }
+
+  fn fails(&self, why: Missing) {
+    let stands = match self.asks_who_it_is.load(Ordering::Relaxed) {
+      true => Stands::Covered(why),
+      false => Stands::Missing(why),
+    };
+    set(&self.stands, stands);
   }
 
   pub fn missing_address(&self) -> Option<String> {
@@ -60,20 +101,35 @@ impl Heard {
 
   pub fn is_at(&self, address: &str) {
     if address.starts_with("http://") || address.starts_with("https://") {
+      address.clone_into(&mut lock(&self.at));
       set(&self.address, address.to_owned());
+    }
+  }
+
+  /// It was stopped or refused, or it was a file, unless it has come.
+  fn is_where_it_was(&self) {
+    self.uncovers();
+    let at = lock(&self.at).clone();
+    let goes_somewhere = self.address.with_untracked(|address| !address.is_empty());
+    match at.is_empty() {
+      false => set(&self.address, at),
+      true if goes_somewhere => self.fails(Missing::Other),
+      true => {}
     }
   }
 
   pub fn loads_now(&self, loads: bool) {
     if loads {
-      set(&self.loads, !self.is_quiet.load(Ordering::Relaxed));
+      self.has_not_begun.store(false, Ordering::Relaxed);
+      // Where nobody has sent it, the browser or we look by ourselves whether it comes.
+      set(&self.loads, !self.is_missing());
       return;
     }
     self.is_quiet.store(false, Ordering::Relaxed);
     set(&self.loads, false);
-    // Stopped, or it was a file.
-    if let Stands::Covered(missing) = self.stands.get_untracked() {
-      set(&self.stands, Stands::Missing(missing));
+    // What ended just before somebody has sent it on says nothing of where it goes now.
+    if !self.has_not_begun.load(Ordering::Relaxed) && !self.asks_who_it_is.load(Ordering::Relaxed) {
+      self.is_where_it_was();
     }
   }
 
@@ -87,10 +143,10 @@ impl Heard {
     else {
       return;
     };
-    let going = self.going.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let going = lock(&self.going).clone();
     let is_the_page = kind == "Document" && without_place(address) == without_place(&going);
     if let Some(missing) = missing(why).filter(|_| is_the_page) {
-      set(&self.stands, Stands::Missing(missing));
+      self.fails(missing);
     }
   }
 
@@ -99,12 +155,9 @@ impl Heard {
     if frame["parentId"].is_string() {
       return;
     }
-    let is_missing = self
-      .stands
-      .with_untracked(|stands| matches!(stands, Stands::Missing(_)));
     match frame["unreachableUrl"].is_string() {
       // Such as an answer without a page, which is no failure of the way there.
-      true if !is_missing => set(&self.stands, Stands::Missing(Missing::Other)),
+      true if !self.is_missing() => self.fails(Missing::Other),
       true => {}
       false => set(&self.stands, Stands::Shown),
     }

@@ -89,8 +89,9 @@ impl Component for Browser {
       page: page.clone(),
       of_chat,
     };
+    let page_number = tab.as_ref().map(|tab| tab.page_number).unwrap_or_default();
     let below = match (&page, tab.as_ref().and_then(|tab| tab.not_started.clone())) {
-      (Some(_), _) => ctx.mount_keyed::<Shown>(&format!("page-{front}"), row.clone()),
+      (Some(_), _) => ctx.mount_keyed::<Shown>(&format!("page-{page_number}"), row.clone()),
       (None, Some(address)) => {
         let opens = self.opens.clone();
         Element::from(Instead {
@@ -265,8 +266,10 @@ impl Component for Address {
 }
 
 /// No key that is pressed in a page is for the window around it: a page can ask for one that allows something there. But
-/// with F6 one comes out of it again, and F5 is ours, for the browser is told of keys only what a page may know.
+/// with F6 one comes out of it again, and F5 and the Esc of a full screen are ours, for the browser is told of keys only what
+/// a page may know.
 struct Shown {
+  desk: Desk,
   is_in: Arc<AtomicBool>,
   focus: FocusHandle,
   view: ElementRef,
@@ -277,6 +280,7 @@ impl Component for Shown {
 
   fn create(ctx: &mut Ctx) -> Self {
     Self {
+      desk: Desk::of(ctx),
       is_in: Arc::default(),
       focus: ctx.focus_handle(),
       view: ElementRef::new(),
@@ -297,6 +301,7 @@ impl Component for Shown {
         match event.key.as_str() {
           "F6" => of.to_address(),
           "F5" => page.load_again(),
+          "Escape" if page.leaves_full_screen() => {}
           _ => return,
         }
         event.stop_propagation();
@@ -333,10 +338,19 @@ impl Component for Shown {
       .child(
         Stack::new()
           .size(ALL, ALL)
-          .child(Row::new().size(ALL, ALL).ref_element(self.view.clone()).child(page.view()))
+          .child(
+            Row::new()
+              .size(ALL, ALL)
+              .ref_element(self.view.clone())
+              .child(page.view()),
+          )
           .child(missing),
       )
       .child(ends)
+  }
+
+  fn on_unmounted(&self) {
+    self.desk.pages.left_the_screen().update(|left| *left += 1);
   }
 }
 

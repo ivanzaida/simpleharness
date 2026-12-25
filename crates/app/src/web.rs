@@ -54,6 +54,9 @@ pub trait Page: Send + Sync {
 
   fn stop(&self);
 
+  /// Says whether something in it filled all of it, which it then does no longer.
+  fn leaves_full_screen(&self) -> bool;
+
   /// Forgets what the site keeps on this PC, whoever put it there, and loads the page again.
   fn sign_out(&self);
 

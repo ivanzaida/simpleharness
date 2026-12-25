@@ -1,15 +1,20 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
+use lurq::app::events::KeyboardEvent;
 use lurq::components::{Column, Text};
 use lurq::core::Signal;
 use lurq::node::Element;
+use lurq::node::color::Color;
+use lurq::node::dimension::Dimension;
 use simpleharness::web::rules::Whose;
 use simpleharness::web::{Missing, OnWindow, Page, Stands, Web};
 use simpleharness_ui::signals::set;
 use url::Url;
 
 use super::stage::lock;
+
+const ALL: Dimension = Dimension::Pct(100.0);
 
 /// Pages that go wherever they are sent at once, unless a test says otherwise.
 #[derive(Default)]
@@ -29,7 +34,8 @@ pub struct PlayedPage {
   forward: Signal<bool>,
   stands: Signal<Stands>,
   wants_to_close: Signal<bool>,
-  asked: Mutex<Vec<String>>,
+  is_full: AtomicBool,
+  asked: Arc<Mutex<Vec<String>>>,
 }
 
 impl Played {
@@ -70,7 +76,8 @@ impl Played {
       forward: Signal::new(false),
       stands: Signal::new(Stands::Shown),
       wants_to_close: Signal::new(false),
-      asked: Mutex::default(),
+      is_full: AtomicBool::new(false),
+      asked: Arc::default(),
     });
     lock(&self.pages).push(Arc::downgrade(&page));
     page
@@ -101,6 +108,10 @@ impl PlayedPage {
 
   pub fn goes_by_itself_to(&self, address: &str) {
     set(&self.address, address.to_owned());
+  }
+
+  pub fn fills_all(&self) {
+    self.is_full.store(true, Ordering::Relaxed);
   }
 
   pub fn closes_by_itself(&self) {
@@ -183,20 +194,31 @@ impl Page for PlayedPage {
     self.is_asked("stop");
   }
 
+  fn leaves_full_screen(&self) -> bool {
+    self.is_full.swap(false, Ordering::Relaxed)
+  }
+
   fn sign_out(&self) {
     self.is_asked("sign out");
   }
 
+  /// It takes each key that comes to it, as one of a real browser does.
   fn view(&self) -> Element {
     let says = format!("The page {}", self.address.get_untracked());
+    let asked = self.asked.clone();
     Column::new()
       .id("played-page")
-      .size(
-        lurq::node::dimension::Dimension::Pct(100.0),
-        lurq::node::dimension::Dimension::Pct(100.0),
-      )
+      .size(ALL, ALL)
+      .padding(16.0)
+      .background(Color::new(252, 252, 250, 255))
       .tab_index(0)
-      .child(Text::new(&says))
+      .on_key_down(move |event: KeyboardEvent| {
+        if event.focus_within {
+          event.prevent_default();
+          lock(&asked).push(format!("key {}", event.key));
+        }
+      })
+      .child(Text::new(&says).color(Color::new(28, 28, 26, 255)))
       .into()
   }
 }

@@ -5,7 +5,7 @@ use url::{Host, Url};
 
 const FOR_A_SCRIPT_TO_FILL: &str = "about:blank";
 
-/// Whose sign-ins a page has. A page keeps them wherever a link or a sign-in leads it.
+/// A page keeps its sign-ins wherever a link leads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Whose {
   Yours,

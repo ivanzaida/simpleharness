@@ -42,6 +42,7 @@ pub(crate) fn draw_message(view: &MessageBoxView) -> Element {
     }
   });
   let buttons = Row::new()
+    .width(ALL)
     .spacing(Space::Sm)
     .align_items(Alignment::Center)
     .justify(Justify::End)

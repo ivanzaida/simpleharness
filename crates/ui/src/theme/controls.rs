@@ -9,6 +9,7 @@ use lurq::core::ElementRef;
 use lurq::layout::layout_kind::Justify;
 use lurq::layout::scrollbar::ScrollBarStyle;
 use lurq::layout::{Alignment, StackAlignment};
+use lurq::node::border::Border;
 use lurq::node::color::Color;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element, HitTestBehavior};
@@ -84,6 +85,15 @@ fn buttons(rules: Recipe) -> Recipe {
     .base(Icon, |s| s.square(SYMBOL))
     .base(Spinner, |s| s.square(SYMBOL))
     .variant(ButtonVariant::Ghost, Root, |s| s.foreground(Shade::Soft))
+    // Only lurq's own dialogs have one, and it stands there where ours have a quiet one.
+    .variant(ButtonVariant::Outline, Root, |s| {
+      s.background(Shade::Raised2).border(Border::inside(0.0, NOTHING))
+    })
+    .when(
+      Selector::new().variant(ButtonVariant::Outline).hovered(),
+      Root,
+      |s| s.background(Shade::QuietHover),
+    )
     .size(ButtonSize::Sm, Root, |s| s.padding_x(Space::Sm))
     .state(ButtonState::Pill, Root, |s| s.radius(Radius::Full))
     .state(ButtonState::IconOnly, Root, |s| s.padding_x(0.0))

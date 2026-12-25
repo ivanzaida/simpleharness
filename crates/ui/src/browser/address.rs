@@ -31,7 +31,6 @@ pub enum Press {
   Forward,
   Reload,
   StopLoading,
-  /// As it was typed.
   Go(String),
   /// With the agents of the chat, or no longer.
   Shares(bool),

@@ -6,8 +6,10 @@ use std::path::Path;
 
 use simpleharness::known::SignInTo;
 use simpleharness::place::{Dialog, Page, Place};
+use simpleharness::web::Missing;
 use simpleharness_link::settings::Project;
 use simpleharness_link::turn::FailureKind;
+use url::Url;
 
 use self::arrival_times::arrival_times;
 use crate::support::conversation::Conversation;
@@ -18,7 +20,7 @@ use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::Stage;
 use crate::{accounts, agents, panes, server_form, servers};
 
-const SIDE_PANE: [&str; 11] = [
+const SIDE_PANE: [&str; 15] = [
   "details",
   "background-tasks-open",
   "servers-menu",
@@ -30,6 +32,10 @@ const SIDE_PANE: [&str; 11] = [
   "helper-finished",
   "changes-open-narrow",
   "context-numbers",
+  "browser-open",
+  "browser-new-page",
+  "browser-page-not-reached",
+  "browser-narrow",
 ];
 const SETTINGS: [&str; 29] = [
   "settings-general",
@@ -212,6 +218,38 @@ fn drawn_rest_the_panes() {
   presses(&mut screen, "14 files");
   screen.leave();
   looks(&mut screen, "changes-many-files");
+}
+
+/// Without the agents, who are not in these pages yet.
+#[test]
+fn drawn_rest_the_browser() {
+  let stage = stage_with(csv_server_runs());
+  let mut screen = opened(&stage);
+  let opens = |screen: &mut Screen<'_>, address: &str, title: &str| {
+    screen.desk.show_beside(&Url::parse(address).unwrap());
+    stage.web().last().is_called(title);
+    stage.web().last().can_go(true, false);
+    screen.settle();
+  };
+  opens(&mut screen, "http://localhost:8080", "Ferry times");
+  looks(&mut screen, "browser-open");
+  stage.web().last().is_missing(Missing::NoAnswer);
+  looks(&mut screen, "browser-page-not-reached");
+  stage.web().last().has_come();
+  click(&mut screen, "add-browser");
+  looks(&mut screen, "browser-new-page");
+  for (address, title) in [
+    (
+      "https://north-harbours.example/timetable",
+      "Harbour and Skerry Island, timetable",
+    ),
+    ("https://harbour-office.example/berths", "Berths in January"),
+    ("https://docs.rs/csv", "csv - Rust"),
+    ("https://parcels.north-harbours.example", "Parcels"),
+  ] {
+    opens(&mut screen, address, title);
+  }
+  looks_at(&mut screen, NARROW, "browser-narrow");
 }
 
 fn at_page(stage: &Stage, page: Page) -> Screen<'_> {
