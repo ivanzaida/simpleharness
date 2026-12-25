@@ -35,11 +35,10 @@ pub enum Why {
   },
   NoAnswer {
     site: Arc<str>,
-    /// A server on this PC is waited for.
     is_here: bool,
-    /// The agent whose server it was, once that has ended.
     was_of: Option<Arc<str>>,
   },
+  NotStarted,
   NotLoaded,
   Crashed,
   Stuck,
@@ -56,7 +55,6 @@ pub enum Does {
   Back,
 }
 
-/// It stands in place of the page and fills it.
 #[derive(Clone)]
 pub struct Instead {
   pub why: Why,
@@ -104,7 +102,9 @@ impl Component for Drawn {
     let buttons: Vec<Button> = match &why {
       Why::NoInternet | Why::NotThere { .. } => Vec::new(),
       Why::NoAnswer { was_of: Some(_), .. } => vec![button(quiet, Does::Start), button(plain, Does::ShowOutput)],
-      Why::NoAnswer { was_of: None, .. } | Why::NotLoaded | Why::Crashed => vec![button(quiet, Does::LoadAgain)],
+      Why::NoAnswer { was_of: None, .. } | Why::NotStarted | Why::NotLoaded | Why::Crashed => {
+        vec![button(quiet, Does::LoadAgain)]
+      }
       Why::Stuck => vec![button(quiet, Does::Stop)],
       Why::Certificate(_) => vec![button(plain, Does::OpenAnyway), button(quiet, Does::Back)],
     };
@@ -183,6 +183,10 @@ impl Why {
           (None, true) => words.t("browser.instead.no_answer_here"),
           (None, false) => words.t("browser.instead.no_answer_elsewhere"),
         },
+      ),
+      Self::NotStarted => (
+        words.t("browser.instead.not_started"),
+        words.t("browser.instead.not_started_says"),
       ),
       Self::NotLoaded => return (words.t("browser.instead.not_loaded"), None),
       Self::Crashed => (

@@ -53,7 +53,7 @@ pub fn leads_there(desk: Desk) -> OnPress {
   Arc::new(move |pressed| match pressed {
     Pressed::Page(url) if is_on_this_pc(&url) => desk.show_beside(&url),
     Pressed::Page(url) => desk.show(&url),
-    Pressed::Beside(url) => desk.show_beside(&url),
+    Pressed::PageBeside(url) => desk.show_beside(&url),
     Pressed::File(path) => desk.side.open(Pane::File { path }),
   })
 }

@@ -25,18 +25,15 @@ pub struct Running {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Before {
   pub address: Arc<str>,
-  /// As it is said, "yesterday".
   pub when: Arc<str>,
 }
 
-/// It fills its place, and scrolls where that is too low.
 #[derive(Clone)]
 pub struct NewPage {
   pub running: Arc<[Running]>,
   pub before: Arc<[Before]>,
-  /// Whether it has to be said what agents see.
   pub has_agents: bool,
-  /// Is given the address. Made once, in `create`.
+  /// Made once, in `create`.
   pub on_press: Arc<dyn Fn(Arc<str>) + Send + Sync>,
 }
 

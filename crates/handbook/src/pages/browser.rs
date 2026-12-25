@@ -429,6 +429,7 @@ fn instead() -> Shown {
       }),
     )
     .within(PANE, "Without the internet", of(Why::NoInternet))
+    .within(PANE, "Without a browser", of(Why::NotStarted))
     .within(PANE, "Whatever else it was", of(Why::NotLoaded))
     .within(PANE, "It has crashed", of(Why::Crashed))
     .within(PANE, "It does not react", of(Why::Stuck))

@@ -4,13 +4,14 @@ use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, FocusHandle, Interval};
-use lurq::app::events::{HistoryEvent, KeyboardEvent};
+use lurq::app::events::{HistoryEvent, KeyboardEvent, NavigationSource};
 use lurq::components::{Column, Row, Stack};
 use lurq::core::{ElementRef, Ref};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::browser::{self, AddressRow, Does, Instead, NewPage, OnTab, Press, Tabs, Who, Why};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::keys::{Covering, Keys};
 use simpleharness_ui::pane::{Heading, pane};
 use simpleharness_ui::theme::Shade;
 use simpleharness_ui::words::{address, is_on_this_pc, site};
@@ -26,7 +27,6 @@ use crate::web::{Missing, Page, Stands};
 const ALL: Dimension = Dimension::Pct(100.0);
 const TRIES_AGAIN: Duration = Duration::from_secs(3);
 
-/// A page can lack a title, or have none yet.
 pub fn name_of(title: &str, whole_address: &str) -> Option<Arc<str>> {
   if !title.trim().is_empty() {
     return Some(title.trim().into());
@@ -38,9 +38,14 @@ pub fn name_of(title: &str, whole_address: &str) -> Option<Arc<str>> {
 pub struct Browser {
   top: Top,
   of: Arc<OfChat>,
-  /// For which tab, and the number of it.
-  asked: Ref<(u64, u64)>,
+  asked: Ref<Asked>,
   opens: Arc<dyn Fn(Arc<str>) + Send + Sync>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Asked {
+  tab: u64,
+  number: u64,
 }
 
 impl Component for Browser {
@@ -56,7 +61,7 @@ impl Component for Browser {
     Self {
       top: Top::new(&desk, &Pane::Browser),
       of,
-      asked: ctx.create_ref((0, 0)),
+      asked: ctx.create_ref(Asked::default()),
       opens: Arc::new(opens),
     }
   }
@@ -65,11 +70,11 @@ impl Component for Browser {
     let props = ctx.props::<OnePaneProps>().clone();
     let words = Words::of(ctx);
     let (tabs, front) = (self.of.tabs().get(), self.of.front().get());
-    let asks = self.of.asks_for_address().get();
+    let number = self.of.asks_for_address().get();
     if self.of.is_asked_anew() {
-      self.asked.set((front, asks));
+      self.asked.set(Asked { tab: front, number });
     }
-    let (asked_for, asks) = self.asked.get();
+    let asked = self.asked.get();
     let tab = tabs.iter().find(|tab| tab.number == front).cloned();
     let heading = Heading {
       adds: Some(words.t("browser.new_page")),
@@ -85,7 +90,7 @@ impl Component for Browser {
       number: front,
       is_refused: tab.as_ref().is_some_and(|tab| tab.is_refused),
       is_only_one: tabs.len() == 1,
-      asks_for_focus: if asked_for == front { asks } else { 0 },
+      asks_for_focus: if asked.tab == front { asked.number } else { 0 },
       page: page.clone(),
       of_chat,
     };
@@ -95,7 +100,7 @@ impl Component for Browser {
       (None, Some(address)) => {
         let opens = self.opens.clone();
         Element::from(Instead {
-          why: Why::NotLoaded,
+          why: Why::NotStarted,
           on_press: Arc::new(move |_| opens(address.as_str().into())),
         })
       }
@@ -207,7 +212,7 @@ impl Component for Address {
       match (press, page()) {
         (Press::Go(text), _) => {
           if desk.pages.go(&of_chat.chat, number, &text) {
-            focus.focus(of_chat.of.way_in());
+            focus.focus(of_chat.of.before_the_page());
           }
         }
         (Press::GiveUp, _) => desk.pages.gives_up_what_was_refused(&of_chat.chat, number),
@@ -233,7 +238,6 @@ impl Component for Address {
         (Press::CopyAddress, Some(page)) => {
           desk.window.copy_to_clipboard(page.address().get_untracked());
         }
-        // Agents and zoom are not offered here.
         (Press::Shares(_) | Press::ZoomIn | Press::ZoomOut, Some(_)) => {}
       }
     };
@@ -274,17 +278,24 @@ struct Shown {
   is_in: Arc<AtomicBool>,
   focus: FocusHandle,
   view: ElementRef,
+  _yields: Option<Covering>,
 }
 
 impl Component for Shown {
   type Props = OnePage;
 
   fn create(ctx: &mut Ctx) -> Self {
+    let (keys, page) = (Keys::of(ctx), ctx.props::<OnePage>().page.clone());
+    let yields = page.map(|page| {
+      // One that is waited for hangs on without its box, and then the focus is back in the window.
+      keys.yields_while(move |has_ours_the_focus| page.asks() || (page.is_stuck() && !has_ours_the_focus))
+    });
     Self {
       desk: Desk::of(ctx),
       is_in: Arc::default(),
       focus: ctx.focus_handle(),
       view: ElementRef::new(),
+      _yields: yields,
     }
   }
 
@@ -324,16 +335,23 @@ impl Component for Shown {
       Row::new()
         .size(0.0, 0.0)
         .tab_index(0)
-        .ref_element(of_chat.of.way_in().clone())
+        .ref_element(of_chat.of.before_the_page().clone())
         .on_focus(move || focus.focus(&view))
     };
-    // lurq gives the side buttons of the mouse to what the pointer is over.
-    let (back, forward) = (page.clone(), page.clone());
+    // lurq leads the side buttons of the mouse to what the pointer is over, but a key also to here while the focus is in a
+    // dialog or nowhere.
+    let steps = |goes: fn(&dyn Page)| {
+      let (page, is_in) = (page.clone(), self.is_in.clone());
+      move |event: HistoryEvent| match event.source() != NavigationSource::Key || is_in.load(Ordering::Relaxed) {
+        true => goes(&*page),
+        false => event.pass_on(),
+      }
+    };
     Column::new()
       .id("browser-page")
       .size(ALL, ALL)
-      .on_history_back(move |_: HistoryEvent| back.back())
-      .on_history_forward(move |_: HistoryEvent| forward.forward())
+      .on_history_back(steps(|page| page.back()))
+      .on_history_forward(steps(|page| page.forward()))
       .on_key_down(begins)
       .child(leads_in)
       .child(
@@ -402,6 +420,7 @@ impl Component for InPlaceOfPage {
         is_here,
         was_of: None,
       },
+      Missing::NoBrowser => Why::NotStarted,
       Missing::Other => Why::NotLoaded,
     };
     let is_waited_for = missing == Missing::NoInternet || (missing == Missing::NoAnswer && is_here);

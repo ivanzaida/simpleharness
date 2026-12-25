@@ -26,6 +26,21 @@ const FULL: &str = "<title>Small</title><body style='margin:0'><div id=d style='
   <script>d.onclick=()=>d.requestFullscreen();\
   document.onfullscreenchange=()=>document.title=document.fullscreenElement?'Full':'Small again'</script>";
 
+const MEDIA: &str = "<title>Media</title><body style='margin:0'><video src=/clip style='width:300px;height:200px'></video>\
+  <select style='position:absolute;left:0;top:220px;width:200px;height:40px'></select>\
+  <p style='position:absolute;left:0;top:280px'>Some words\
+  <script>n=0;for(const kind of ['contextmenu','mouseup','keydown'])addEventListener(kind,e=>document.title=`Media ${++n} ${e.key??e.type}`)</script>";
+const STAYS: &str = "<title>Not yet</title><form method=post action=/stays><input name=who value=kim>\
+  <button style='position:absolute;left:0;top:0;width:200px;height:100px'>Sign in</button></form>";
+const HANGS: &str = "<title>Hangs</title><body style='margin:0'><div style='width:300px;height:300px'>Press</div>\
+  <script>onclick=()=>{while(true);}</script>";
+/// The query says where the window goes, and whether it comes back to where this page can write in it.
+const OPENER: &str = "<title>Opener</title><body style='margin:0'><div style='width:300px;height:300px'>Press</div><script>\
+  const [to,back]=location.search.slice(1).split(',');\
+  const fill=w=>setTimeout(()=>{w.document.title='Filled';w.document.body.innerHTML='<h1>Sign in to your bank</h1>'},700);\
+  onclick=()=>{const w=open(`http://${to}`);\
+  if(!back)fill(w);else setTimeout(()=>{w.location='about:blank';fill(w)},1500)}</script>";
+
 /// It ends when it is let go of.
 pub struct Site {
   at: SocketAddr,
@@ -38,7 +53,6 @@ impl Site {
     Self::at("127.0.0.1:0")
   }
 
-  /// Where one was before, or was looked for.
   pub fn at(address: &str) -> Self {
     let listener = TcpListener::bind(address).unwrap();
     let at = listener.local_addr().unwrap();
@@ -117,6 +131,15 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
       let to = path.split_once('?').map_or("", |(_, to)| to);
       return says(&mut stream, &format!("302 Found\r\nLocation: http://{to}/a"), "");
     }
+    "/stays" if method == "POST" => (
+      "200 OK\r\nSet-Cookie: who=kim; Max-Age=86400; HttpOnly; Path=/",
+      html("Welcome, Kim"),
+    ),
+    "/stays" if is_signed_in => ("200 OK", html("Still Kim")),
+    "/stays" => ("200 OK", STAYS.to_owned()),
+    "/media" => ("200 OK", MEDIA.to_owned()),
+    "/hangs" => ("200 OK", HANGS.to_owned()),
+    "/opener" => ("200 OK", OPENER.to_owned()),
     "/fails" => ("500 Internal Server Error", String::new()),
     "/fares" => ("200 OK", FARES.to_owned()),
     "/ticks" => ("200 OK", TICKS.to_owned()),

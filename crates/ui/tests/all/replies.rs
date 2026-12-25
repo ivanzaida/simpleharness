@@ -50,7 +50,7 @@ fn growing(text: &str, grows: bool) -> Shown {
     Arc::new(move |on| {
       pressed.lock().unwrap().push(match on {
         Pressed::Page(page) => page.to_string(),
-        Pressed::Beside(page) => format!("beside {page}"),
+        Pressed::PageBeside(page) => format!("beside {page}"),
         Pressed::File(path) => format!("file {path}"),
       });
     })

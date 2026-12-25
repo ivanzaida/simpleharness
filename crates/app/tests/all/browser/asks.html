@@ -19,3 +19,4 @@
 <button style="top: 430px" onclick="navigator.geolocation.getCurrentPosition(() => {}, () => document.title = `Refused ${++refused}`)">Where am I</button>
 <a style="top: 480px" href="/file">The timetable</a>
 <input style="top: 530px" value="Harbour">
+<input style="top: 580px" type="file" accept=".csv, text/plain" onchange="document.title = this.files[0].name">

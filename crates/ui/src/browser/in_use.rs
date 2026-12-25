@@ -32,7 +32,7 @@ pub enum Answer {
   Keep,
 }
 
-/// It lies over the page and dims it, and needs what it fills to have a height. It takes the focus as it comes.
+/// It needs what it fills to have a height, and takes the focus as it comes.
 #[derive(Clone)]
 pub struct InUse {
   pub uses: Uses,

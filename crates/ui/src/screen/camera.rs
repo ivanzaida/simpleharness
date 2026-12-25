@@ -50,12 +50,11 @@ impl Camera {
     }
   }
 
-  /// In `window` where the screen has one of its own.
-  pub fn take(&mut self, tree: &mut Tree, app: &mut App, window: Option<&Aside>, file: &Path) {
+  pub fn take(&mut self, tree: &mut Tree, app: &mut App, own_window: Option<&Aside>, file: &Path) {
     // Those of earlier passes.
     while self.frames.try_recv().is_ok() {}
     tree.request_redraw();
-    tree.pass(app, window.unwrap_or(&self.window));
+    tree.pass(app, own_window.unwrap_or(&self.window));
     let frame = self.frames.recv_timeout(PATIENCE).expect("a picture comes");
     let frame = frame.expect("it can be drawn");
     if let Some(folder) = file.parent() {

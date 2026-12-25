@@ -5,11 +5,9 @@ use url::{Host, Url};
 
 const FOR_A_SCRIPT_TO_FILL: &str = "about:blank";
 
-/// A page keeps its sign-ins wherever a link leads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Whose {
   Yours,
-  /// For servers on this PC, by the project's folder.
   OfProject(String),
 }
 

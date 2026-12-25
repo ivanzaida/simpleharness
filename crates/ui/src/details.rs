@@ -36,7 +36,6 @@ pub enum Press {
   Instructions,
   AddInstructions,
   Browser,
-  /// One of the browser's, by its number.
   Page(u64),
   Changes,
   Usage,

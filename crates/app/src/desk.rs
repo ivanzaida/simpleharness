@@ -187,7 +187,6 @@ impl Desk {
     show(&*self.outside, url);
   }
 
-  /// In the side pane, among the pages of the chat that is shown.
   pub fn show_beside(&self, url: &Url) {
     if is_web(url) {
       let chat = self.known.shown().get_untracked();

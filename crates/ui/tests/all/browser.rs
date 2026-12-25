@@ -57,7 +57,6 @@ fn row(address: &str, on_press: &Arc<dyn Fn(Press) + Send + Sync>) -> AddressRow
   }
 }
 
-/// What `now` holds, drawn anew with each change of it.
 fn shows<T: Clone + Send + Sync + 'static>(size: (u32, u32), now: &Signal<T>) -> Screen
 where
   Element: From<T>,

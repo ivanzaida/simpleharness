@@ -172,7 +172,7 @@ fn presented(link: &MarkdownLink, app: &App, beside: &str) -> MarkdownLinkPresen
   let link = MarkdownLinkPresentation::link();
   match leads_to(address) {
     // An agent can write one as well, so it also says where it leads.
-    Some(Pressed::Beside(_)) => link
+    Some(Pressed::PageBeside(_)) => link
       .tooltip(format!("{beside}\n{leads}"))
       .style(text::sign())
       .hovered(MarkdownLinkState::new().color(Shade::Text)),

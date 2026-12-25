@@ -32,9 +32,7 @@ pub enum Press {
   Reload,
   StopLoading,
   Go(String),
-  /// What was refused stands in the field no longer.
   GiveUp,
-  /// With the agents of the chat, or no longer.
   Shares(bool),
   OpenOutside,
   CopyAddress,
@@ -46,16 +44,14 @@ pub enum Press {
 
 #[derive(Clone)]
 pub struct AddressRow {
-  /// The whole one. It is empty for a page that goes nowhere yet.
   pub address: Arc<str>,
   pub can_go_back: bool,
   pub can_go_forward: bool,
   pub loads: bool,
-  /// What was typed last is no address.
   pub is_refused: bool,
-  /// `None` where it is not to be chosen.
+  /// `None` where nobody can choose it.
   pub is_shared: Option<bool>,
-  /// `None` where it cannot be changed.
+  /// `None` where nobody can change it.
   pub zoom_percent: Option<u16>,
   pub can_be_closed: bool,
   /// The field takes the focus when this is another number than before, also as it comes, unless that is 0.

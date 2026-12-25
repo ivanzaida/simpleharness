@@ -1,7 +1,7 @@
 use lurq_browser::{MenuItem, MenuKind};
 use simpleharness_ui::i18n::Words;
 
-/// Only what has a meaning in a pane, in our words. The browser's own menu also opens windows, asks other services and prints.
+/// The browser's own menu also opens windows, asks other services and prints.
 pub fn ours(words: &Words, items: Vec<MenuItem>) -> Vec<MenuItem> {
   let mut ours: Vec<MenuItem> = Vec::new();
   for item in items {

@@ -29,7 +29,7 @@ pub enum At {
 pub struct AgentRow {
   pub agent: Arc<str>,
   pub at: At,
-  /// For "Take over", and once it is out for "Give back". Made once, in `create`.
+  /// Made once, in `create`.
   pub on_press: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -94,7 +94,6 @@ pub enum Reply {
 pub struct AgentAsks {
   pub agent: Arc<str>,
   pub words: Arc<str>,
-  /// Which site it is, who sees the page, and what becomes of a sign-in.
   pub note: Arc<str>,
   /// Made once, in `create`.
   pub on_press: Arc<dyn Fn(Reply) + Send + Sync>,
