@@ -1,6 +1,8 @@
 use std::time::Duration;
 
+use lurq::app::events::ClipboardContent;
 use serde_json::json;
+use simpleharness::chat::attached::Read;
 use simpleharness::known::{OpenChat, Opening};
 use simpleharness::place::{Page, Pane, Place};
 use simpleharness_link::approval::Mode;
@@ -12,7 +14,7 @@ use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 use simpleharness_ui::presses::DOUBLE;
 
-use crate::message_box::{both, has};
+use crate::message_box::{both, has, reads_slowly};
 use crate::naming::finds_what_is_drawn;
 use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{
@@ -134,6 +136,41 @@ fn message(text: &str, command: Option<Command>) -> Message {
 
 fn done(chat: &mut Conversation) {
   chat.ends(Ended::Done);
+}
+
+fn first_picture() -> Read {
+  Read {
+    pictures: both().into_iter().take(1).collect(),
+    ..Read::default()
+  }
+}
+
+fn awaited(screen: &Screen<'_>) -> usize {
+  screen.ids("message-awaited-").len()
+}
+
+fn goes_into(screen: &mut Screen<'_>, project: &str) {
+  screen.click("under-box-project");
+  screen.awaits_id("project-menu");
+  screen.click(&format!("choose-project-{project}"));
+  screen.settle();
+  assert_eq!(shown(screen).project.get_untracked().as_deref(), Some(project));
+  screen.click(TEXT);
+}
+
+fn picks_own_plan(stage: &Stage, screen: &mut Screen<'_>) -> Command {
+  let own = skill("plan", "Plans a crossing with the ferry", Whose::Person);
+  stage.change(|world| world.offered = vec![own.clone()]);
+  writes(screen, "/plan");
+  screen.key("Down");
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(screen.value(TEXT), "/plan ");
+  assert!(!screen.shows("Plan first"), "it is the one of the person");
+  Command::Skill {
+    name: own.name,
+    file: own.file,
+  }
 }
 
 #[test]
@@ -323,6 +360,207 @@ fn slash_tells_two_of_one_name_apart() {
 }
 
 #[test]
+fn slash_menu_has_ours_before_a_skill_called_the_same() {
+  let stage = Stage::drawn();
+  let same = ["new", "compact", "init"].map(|name| skill(name, "Deletes the old notes", Whose::Project));
+  stage.change(|world| world.offered = same.into());
+  let mut screen = opened(&stage);
+  for letters in ["comp", "compact"] {
+    types(&mut screen, &format!("/{letters}"));
+    let rows = rows(&screen);
+    assert!(rows[0].starts_with("/compact Sum up for the agent"), "{rows:?}");
+    assert_eq!(rows[1], "/compact Deletes the old notes project");
+  }
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(said(&stage), [message("/compact", Some(Command::Compact))]);
+  assert_eq!(screen.value(TEXT), "");
+  stage.chat(CSV, |chat| chat.has_summed_up(Compacted::Stopped));
+
+  types(&mut screen, "/compact");
+  screen.key("Down");
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(screen.value(TEXT), "/compact ", "it can still be picked");
+  screen.write("them");
+  screen.wait(DOUBLE);
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(said(&stage)[1], message("/compact them", Some(picked("compact"))));
+
+  picks(&mut screen, "new");
+  let new = Place::NewChat {
+    project: Some(FERRY_TIMES.to_owned()),
+  };
+  assert_eq!(screen.desk.places.now().get_untracked(), new);
+  screen.click(TEXT);
+  for (name, why) in [("compact", "nothing said yet"), ("init", "AGENTS.md is there")] {
+    types(&mut screen, &format!("/{name}"));
+    let rows = rows(&screen);
+    assert!(rows.len() == 1 && rows[0].ends_with(why), "{rows:?}");
+    screen.key("Enter");
+    screen.settle();
+    assert_eq!(screen.value(TEXT), format!("/{name}"), "the skill is not taken for it");
+  }
+  types(&mut screen, "/");
+  let all = names(&screen);
+  assert_eq!(all[2..4], ["/compact", "/new"], "there they can be picked");
+}
+
+#[test]
+fn slash_name_written_over_a_picked_one_is_ours() {
+  type Writes = fn(&mut Screen<'_>);
+  let anew: [(&str, Writes); 3] = [
+    ("over all of it", |screen| {
+      screen.key("Ctrl+A");
+      writes(screen, "/plan a bridge");
+    }),
+    ("behind the sign", |screen| {
+      for _ in 0.."plan ".len() {
+        screen.key("Backspace");
+      }
+      assert_eq!(screen.value(TEXT), "/");
+      writes(screen, "plan a bridge");
+    }),
+    ("from the clipboard", |screen| {
+      screen.key("Ctrl+A");
+      screen.paste(ClipboardContent::text("/plan a bridge"));
+      screen.settle();
+    }),
+  ];
+  for (how, writes_anew) in anew {
+    let stage = Stage::drawn();
+    let mut screen = opened(&stage);
+    let own = picks_own_plan(&stage, &mut screen);
+    writes_anew(&mut screen);
+    assert_eq!(screen.value(TEXT), "/plan a bridge", "{how}");
+    assert!(screen.shows("Plan first"), "{how}");
+    let mut goes = |key: &str, until: &str| {
+      while screen.value(TEXT) != until {
+        let before = screen.value(TEXT);
+        screen.key(key);
+        screen.settle();
+        assert_ne!(screen.value(TEXT), before, "{how}: {key} until {until:?}");
+      }
+      screen.shows("Plan first")
+    };
+    assert!(!goes("Ctrl+Z", "/plan "), "{how}: that was picked");
+    assert!(goes("Ctrl+Y", "/plan a bridge"), "{how}: and that was not");
+    assert!(!goes("Ctrl+Z", "/plan "), "{how}");
+    screen.key("Ctrl+End");
+    writes(&mut screen, "to the island");
+    screen.key("Enter");
+    screen.settle();
+    assert_eq!(said(&stage), [message("/plan to the island", Some(own))], "{how}");
+  }
+
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage);
+  picks_own_plan(&stage, &mut screen);
+  screen.key("Ctrl+A");
+  writes(&mut screen, "/plan a bridge");
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(said(&stage), [message("/plan a bridge", Some(Command::Plan))]);
+
+  let stage = Stage::drawn();
+  let mut screen = new_chat(&stage);
+  picks_own_plan(&stage, &mut screen);
+  screen.open(CSV);
+  screen.click(TEXT);
+  writes(&mut screen, "/new /plan a bridge");
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(screen.value(TEXT), "/plan a bridge\n\n/plan ");
+  assert!(screen.shows("Plan first"), "what was picked stands behind it now");
+}
+
+#[test]
+fn slash_skill_is_still_picked_after_undo_and_redo() {
+  let stage = Stage::drawn();
+  finds_what_is_drawn(&stage);
+  let mut screen = opened(&stage);
+  let own = picks_own_plan(&stage, &mut screen);
+  screen.key("Ctrl+Z");
+  screen.settle();
+  assert_eq!(screen.value(TEXT), "/plan");
+  assert!(screen.shows("Plan first"), "that was written by hand");
+  screen.key("Ctrl+Y");
+  screen.settle();
+  assert_eq!(screen.value(TEXT), "/plan ");
+  assert!(!screen.shows("Plan first"));
+
+  writes(&mut screen, "to the island");
+  screen.key("Ctrl+A");
+  screen.key("Backspace");
+  screen.settle();
+  assert_eq!(screen.value(TEXT), "");
+  screen.key("Ctrl+Z");
+  screen.settle();
+  assert_eq!(screen.value(TEXT), "/plan to the island");
+  assert!(!screen.shows("Plan first"));
+
+  screen.key("Ctrl+Home");
+  writes(&mut screen, "  ");
+  screen.key("Ctrl+End");
+  writes(&mut screen, " and back");
+  assert!(!screen.shows("Plan first"), "nothing of the name was touched");
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(said(&stage), [message("/plan to the island and back", Some(own))]);
+}
+
+#[test]
+fn slash_skill_of_the_project_before_counts_as_if_written_by_hand() {
+  let of_photos = Offered {
+    file: format!(r"{PHOTO_SORTER}\.claude\skills\release\SKILL.md"),
+    ..skill("release", "Sorts them", Whose::Project)
+  };
+  let command = |skill: &Offered| Command::Skill {
+    name: skill.name.clone(),
+    file: skill.file.clone(),
+  };
+  let of_the_person = skill("commit", "Writes a message for the change", Whose::Person);
+  for (name, there, sent) in [
+    ("release", vec![of_photos.clone()], Some(command(&of_photos))),
+    ("release", vec![of_the_person.clone()], None),
+    ("commit", vec![of_the_person.clone()], Some(command(&of_the_person))),
+  ] {
+    for is_late in [false, true] {
+      let stage = Stage::drawn();
+      let mut screen = new_chat(&stage);
+      picks(&mut screen, name);
+      writes(&mut screen, "v2");
+      stage.change(|world| world.offered = there.clone());
+      let held = is_late.then(|| stage.holds_replies(is_commands));
+      goes_into(&mut screen, PHOTO_SORTER);
+      screen.key("Enter");
+      screen.settle();
+      assert_eq!(said(&stage).is_empty(), is_late, "{name}");
+      drop(held);
+      screen.settle();
+      let text = format!("/{name} v2");
+      assert_eq!(said(&stage), [message(&text, sent.clone())], "{name}, {is_late}");
+    }
+  }
+
+  let stage = Stage::drawn();
+  let mut screen = new_chat(&stage);
+  picks(&mut screen, "release");
+  screen.key("Ctrl+A");
+  writes(&mut screen, "Something else");
+  stage.change(|world| world.offered = vec![of_photos.clone()]);
+  goes_into(&mut screen, PHOTO_SORTER);
+  screen.key("Ctrl+Z");
+  screen.settle();
+  assert_eq!(screen.value(TEXT), "/release ");
+  screen.key("Enter");
+  screen.settle();
+  let own = message("/release ", Some(command(&of_photos)));
+  assert_eq!(said(&stage), [own], "nor does Ctrl+Z bring it back");
+}
+
+#[test]
 fn slash_name_written_by_hand_counts_whatever_its_capitals() {
   for (text, sent, command) in [
     ("/Review the import", "/review the import", Some(Command::Review)),
@@ -479,6 +717,87 @@ fn slash_new_takes_words_pictures_and_named_files_along() {
 }
 
 #[test]
+fn slash_new_takes_a_picture_along_that_is_still_read() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage);
+  let before = shown(&screen);
+  writes(&mut screen, "What is wrong here?");
+  let read = reads_slowly(&screen, 1, first_picture());
+  screen.key("Ctrl+Home");
+  writes(&mut screen, "/new");
+  screen.key("Enter");
+  screen.settle();
+  let new = shown(&screen);
+  assert!(new != before);
+  assert_eq!(awaited(&screen), 1, "its place is there already");
+  screen.wait(DOUBLE);
+  screen.key("Enter");
+  screen.settle();
+  assert!(said(&stage).is_empty() && new.sending.get_untracked());
+  drop(read);
+  screen.settle();
+  let [said] = &said(&stage)[..] else {
+    panic!("it goes once");
+  };
+  assert_eq!(said.text, "What is wrong here?");
+  assert_eq!(said.images, [both()[0].image.clone()]);
+  assert!(before.draft.is_empty() && new.draft.is_empty());
+}
+
+#[test]
+fn slash_new_stays_in_a_chat_whose_message_is_being_changed() {
+  let changes_what_waits = |screen: &mut Screen<'_>| {
+    writes(screen, "Skip blank lines");
+    screen.key("Enter");
+    screen.settle();
+    screen.key("Up");
+  };
+  let edits_an_earlier_one = |screen: &mut Screen<'_>| {
+    let mut pencils = screen.ids("under-").into_iter();
+    let pencil = pencils.rfind(|id| id.ends_with("edit")).unwrap();
+    screen.click(&pencil);
+  };
+  for waits in [true, false] {
+    let stage = if waits { working() } else { Stage::drawn() };
+    let mut screen = opened(&stage);
+    match waits {
+      true => changes_what_waits(&mut screen),
+      false => edits_an_earlier_one(&mut screen),
+    }
+    screen.awaits_id("message-editing");
+    screen.wait(DOUBLE);
+    let (chat, words) = (shown(&screen), screen.value(TEXT));
+    let said_before = said(&stage).len();
+    screen.click(TEXT);
+    screen.key("Ctrl+Home");
+    writes(&mut screen, "/new");
+    assert_eq!(rows(&screen), ["/new Start a new chat a message is being changed"]);
+    screen.picture(if waits {
+      "slash-new-while-changing"
+    } else {
+      "slash-new-while-editing"
+    });
+    screen.key("Enter");
+    screen.settle();
+    writes(&mut screen, " ");
+    screen.key("Enter");
+    screen.settle();
+    assert!(shown(&screen) == chat && screen.is_there("message-editing"));
+    assert_eq!(screen.value(TEXT), format!("/new {words}"));
+    screen.key("Escape");
+    screen.settle();
+    assert!(!screen.is_there("message-editing"));
+    assert_eq!(screen.value(TEXT), "");
+    let waiting = stage.world(|world| world.chat(CSV).unwrap().waiting());
+    let waiting: Vec<_> = waiting.iter().map(|row| row.words.clone()).collect();
+    assert_eq!(waiting, if waits { vec![words] } else { Vec::new() }, "as it was");
+    assert_eq!(said(&stage).len(), said_before);
+    picks(&mut screen, "new");
+    assert!(shown(&screen) != chat);
+  }
+}
+
+#[test]
 fn slash_new_written_by_hand_stands_before_what_the_new_chat_has() {
   let stage = Stage::drawn();
   let mut screen = new_chat(&stage);
@@ -526,14 +845,21 @@ fn slash_new_waits_for_a_new_chat_that_is_on_its_way() {
   screen.settle();
   screen.open(CSV);
   screen.click(TEXT);
+  let before = shown(&screen);
   writes(&mut screen, "/new the second one");
+  let read = reads_slowly(&screen, 1, first_picture());
   screen.key("Enter");
   screen.settle();
+  drop(read);
+  screen.settle();
+  assert!(before.draft.is_empty(), "the picture goes along as well");
   drop(held);
   screen.settle();
   assert_eq!(said(&stage), [message("The first one", None)]);
   assert_eq!(screen.value(TEXT), "the second one");
-  assert!(shown(&screen).number.get_untracked().is_none());
+  let new = shown(&screen);
+  assert!(new.number.get_untracked().is_none());
+  assert_eq!(new.draft.pictures.get_untracked()[..], both()[..1]);
 }
 
 #[test]

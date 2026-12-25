@@ -3,12 +3,13 @@ use std::sync::Arc;
 use simpleharness_ui::signals::until;
 
 use super::ours::Ours;
-use crate::chat::attached::queue::{Queue, change};
+use crate::chat::attached::Attaching;
+use crate::chat::attached::queue::{Queue, ToRead, change};
 use crate::chat::message_box::just_put::is_put;
 use crate::chat::{agent_menu, under_box};
 use crate::desk::Desk;
 use crate::frame::shortcuts;
-use crate::known::{Attached, Draft, OpenChat};
+use crate::known::{Attached, OpenChat};
 use crate::place::{Page, Pane, Place};
 
 pub fn acts(desk: &Desk, chat: &OpenChat, ours: Ours) {
@@ -43,12 +44,15 @@ fn goes_into_a_new_chat(desk: &Desk, chat: &OpenChat) {
   if chat.number.get_untracked().is_none() {
     return;
   }
+  let (pictures, still_read) = change(&Queue::of(chat), |queue| {
+    (draft.pictures.get_untracked(), queue.gives_away(&draft))
+  });
   let along = Along {
     desk: desk.clone(),
     from: chat.clone(),
     text: draft.text.get_untracked().trim().to_owned(),
-    pictures: draft.pictures.get_untracked(),
-    draft: draft.clone(),
+    pictures,
+    still_read,
   };
   draft.is_emptied();
   let new = desk.known.new_chat();
@@ -56,9 +60,10 @@ fn goes_into_a_new_chat(desk: &Desk, chat: &OpenChat) {
     return along.goes_into(&new);
   }
   // Its box is emptied once the runner has its message, and after that there is another new chat.
-  desk.runtime().spawn(async move {
+  desk.spawn(async move {
     until(&new.sending, |is_sending| !is_sending).await;
-    along.goes_into(&along.desk.known.new_chat());
+    let new = along.desk.known.new_chat();
+    along.goes_into(&new);
   });
 }
 
@@ -67,13 +72,19 @@ struct Along {
   from: OpenChat,
   text: String,
   pictures: Arc<[Attached]>,
-  draft: Draft,
+  still_read: Vec<ToRead>,
 }
 
 impl Along {
   /// There is only one new chat, and it can have words of its own already: then these stand before them.
-  fn goes_into(&self, new: &OpenChat) {
-    let Self { desk, from, .. } = self;
+  fn goes_into(self, new: &OpenChat) {
+    let Self {
+      desk,
+      from,
+      text,
+      pictures,
+      still_read,
+    } = self;
     let settings = desk.known.settings().get_untracked();
     let project = from.project.get_untracked();
     // The words can name files of the project that this chat is in, unless it was removed.
@@ -81,8 +92,12 @@ impl Along {
     if let Some(project) = &project {
       desk.known.move_new(project);
     }
-    new.draft.begins_with(&self.text, &self.pictures);
-    change(&Queue::of(from), |queue| queue.moves(&self.draft, &new.draft));
+    new.draft.begins_with(&text, &pictures);
+    let attaching = Attaching {
+      desk: desk.clone(),
+      chat: new.clone(),
+    };
+    still_read.into_iter().for_each(|what| attaching.goes_on_with(what));
     is_put(&desk.clock, new);
     match project {
       Some(_) => desk.places.go(Place::NewChat { project }),

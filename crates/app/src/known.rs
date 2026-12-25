@@ -652,7 +652,6 @@ impl From<Refusal> for NotDone {
 pub struct Draft {
   pub text: Signal<String>,
   pub pictures: Signal<Arc<[Attached]>>,
-  /// The skill that was picked from the menu, for two can be called the same. It counts only while the text begins with it.
   pub picked: Signal<Option<Command>>,
 }
 
@@ -705,6 +704,7 @@ impl Draft {
       rest.is_some_and(|rest| rest.trim().is_empty() || rest.starts_with("\n\n"))
     });
     if !text.trim().is_empty() && !is_there {
+      set(&self.picked, None);
       self.text.update(|behind| {
         *behind = match behind.trim().is_empty() {
           true => text.to_owned(),
@@ -1059,8 +1059,7 @@ pub struct Remembered {
   pub seen: Signal<Arc<Seen>>,
   pub folded: Signal<Arc<BTreeSet<String>>>,
   pub used: Signal<Arc<[With]>>,
-  /// Their files. The last one comes first.
-  pub skills_used: Signal<Arc<[String]>>,
+  pub files_of_skills_used: Signal<Arc<[String]>>,
   pub typed: Signal<Arc<BTreeMap<String, Vec<String>>>>,
 }
 
@@ -1073,7 +1072,7 @@ impl Default for Remembered {
       seen: Signal::new(Arc::default()),
       folded: Signal::new(Arc::default()),
       used: Signal::new(Arc::default()),
-      skills_used: Signal::new(Arc::default()),
+      files_of_skills_used: Signal::new(Arc::default()),
       typed: Signal::new(Arc::default()),
     }
   }

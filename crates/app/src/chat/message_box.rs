@@ -46,8 +46,7 @@ pub struct MessageBox {
   naming: Arc<Naming>,
   agent: Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync>,
   on_press: Arc<dyn Fn(Press) + Send + Sync>,
-  /// Who sums up the chat just now. That is no turn, so `answers` does not name it.
-  sums_up: Memo<Option<String>>,
+  agent_that_sums_up: Memo<Option<String>>,
 }
 
 impl Component for MessageBox {
@@ -63,7 +62,7 @@ impl Component for MessageBox {
     let naming = Arc::new(Naming::new(desk.clone(), chat.clone()));
     ctx.provide(Slash(Arc::new(OfChat::new(&desk, &chat, Words::of(ctx)))));
     ctx.on_effect(slash::knows_what_is_written(&desk, &chat));
-    let sums_up = {
+    let agent_that_sums_up = {
       let lines = chat.lines.clone();
       ctx.memo(move || {
         lines.with(|lines| match &lines.last()?.says {
@@ -104,7 +103,7 @@ impl Component for MessageBox {
       naming,
       agent,
       on_press,
-      sums_up,
+      agent_that_sums_up,
     }
   }
 
@@ -197,7 +196,7 @@ impl MessageBox {
     };
     let answers = || chat.answers.with(|by| by.as_ref().map(|by| by.agent.clone()));
     // Unknown only until the chat has been read.
-    let Some(agent) = self.sums_up.get().or_else(answers) else {
+    let Some(agent) = self.agent_that_sums_up.get().or_else(answers) else {
       return Arc::default();
     };
     let agent = [("agent", agent)];
