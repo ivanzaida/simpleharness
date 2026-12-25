@@ -113,7 +113,8 @@ fn whole_planned_messages_go_without_a_window_that_was_closed_to_keep_working() 
     window.press("chat-1");
     window.awaits(HAS_READ);
     let line = window.last_with_text("own-message-", OF_THE_AGENT);
-    window.awaits_in(&line, "planned by Claude Code");
+    let says = window.label(&line);
+    assert!(says.ends_with("· planned by Claude Code"), "{says}");
     let row = window.last_with_text("waiting-", AGAIN_OF_THE_AGENT);
     window.awaits_in(&row, "every 5 minutes");
     window.press(&format!("{row}-remove"));
