@@ -42,6 +42,11 @@ pub enum Need {
   Page {
     url: Url,
   },
+  Open {
+    url: Url,
+    script: String,
+    within_this_computer: bool,
+  },
   ServerTool {
     server: SetUp,
     tool: String,
@@ -81,6 +86,18 @@ impl Need {
     }
   }
 
+  pub(super) fn logged(&self) -> String {
+    match self {
+      Self::Read(place) | Self::Change(place) => place.shown.clone(),
+      Self::Page { url } | Self::Open { url, .. } => url.origin().ascii_serialization(),
+      Self::Command { command, .. } | Self::Input { command, .. } => command.clone(),
+      Self::Search { query, .. } => query.clone(),
+      Self::ServerTool { server, tool, .. } => format!("{}: {tool}", server.name),
+      Self::ServerResource { server, uri } => format!("{}: {}", server.name, uri.as_deref().unwrap_or("all")),
+      Self::Later { message, .. } => message.clone(),
+    }
+  }
+
   /// Typing into a command is never granted: whoever could type anything would no longer be asked about anything. Neither is a
   /// message for later: each has other words.
   fn grants(&self, tool: &str) -> Vec<Grant> {
@@ -94,7 +111,7 @@ impl Need {
       } => vec![Grant::Command { command, shell, folder }],
       Self::Input { .. } | Self::Later { .. } => Vec::new(),
       Self::Search { .. } => vec![tool()],
-      Self::Page { url } => site(&url).map(Grant::Site).into_iter().collect(),
+      Self::Page { url } | Self::Open { url, .. } => site(&url).map(Grant::Site).into_iter().collect(),
       Self::ServerTool { server, tool, .. } => vec![
         Grant::ServerTool {
           server: server.clone(),
@@ -153,6 +170,10 @@ impl Need {
       },
       // An address has only ASCII in it.
       Self::Page { url } => shown::Need::Page { url: url.clone() },
+      Self::Open { url, script, .. } => shown::Need::Open {
+        url: url.clone(),
+        script: room.part(visible(script), script.len()),
+      },
       Self::ServerTool {
         server,
         tool,
@@ -185,6 +206,12 @@ impl Looked<'_> {
       (Mode::Autopilot, _) => false,
       (_, Need::Read(place)) => place.outside || self.special.is_some(),
       // To write a file with keys is no more than to write any other.
+      (
+        Mode::Write,
+        Need::Open {
+          within_this_computer, ..
+        },
+      ) => !within_this_computer,
       (Mode::Write, Need::Change(place)) => place.outside || !matches!(self.special, None | Some(shown::Special::Keys)),
       _ => true,
     }
@@ -386,7 +413,7 @@ impl Grant {
       (Self::Server(allowed), Need::ServerTool { server, .. } | Need::ServerResource { server, .. }) => {
         allowed == server
       }
-      (Self::Site(allowed), Need::Page { url }) => site(url).as_ref() == Some(allowed),
+      (Self::Site(allowed), Need::Page { url } | Need::Open { url, .. }) => site(url).as_ref() == Some(allowed),
       _ => false,
     }
   }

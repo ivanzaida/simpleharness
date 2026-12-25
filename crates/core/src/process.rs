@@ -1,12 +1,13 @@
 use std::ffi::{OsStr, OsString};
 use std::io::{self, PipeReader};
 use std::os::windows::ffi::OsStrExt;
+use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::ptr;
 use std::time::Duration;
 
-use process_wrap::tokio::{ChildWrapper, CommandWrap, CreationFlags, JobObject, KillOnDrop};
+use process_wrap::tokio::{ChildWrapper, CommandWrap, CommandWrapper, CreationFlags, JobObject, KillOnDrop};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -14,7 +15,7 @@ use tokio::process::{ChildStdin, ChildStdout, Command};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 use tokio_util::task::AbortOnDropHandle;
-use windows_sys::Win32::Foundation::ERROR_DIRECTORY;
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_DIRECTORY, HANDLE};
 use windows_sys::Win32::System::JobObjects::{
   AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
   JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
@@ -81,6 +82,7 @@ pub struct Launch {
   input: String,
   input_stays_open: bool,
   linger: Duration,
+  memory_of_each: Option<usize>,
 }
 
 impl Launch {
@@ -94,6 +96,7 @@ impl Launch {
       input: String::new(),
       input_stays_open: false,
       linger: LINGER,
+      memory_of_each: None,
     }
   }
 
@@ -141,6 +144,12 @@ impl Launch {
     self
   }
 
+  /// In bytes, for the program and for each one that it starts. Beyond it, asking for memory fails.
+  pub fn memory_of_each(mut self, most: usize) -> Self {
+    self.memory_of_each = Some(most);
+    self
+  }
+
   /// Has to be called inside tokio.
   pub fn start(mut self) -> Result<Running, ProcessError> {
     let name = self.name();
@@ -153,7 +162,7 @@ impl Launch {
       .stdin(Stdio::piped())
       .stdout(Stdio::piped())
       .stderr(Stdio::piped());
-    let mut child = spawn(command, &name)?;
+    let mut child = spawn(command, &name, self.memory_of_each)?;
 
     let mut stdin = child.stdin().take().expect("stdin was piped above");
     let stdout = child.stdout().take().expect("stdout was piped above");
@@ -200,7 +209,7 @@ impl Launch {
       .stdout(stdout)
       .stderr(stderr);
     // Our own ends for writing are gone after this. Otherwise the output would never end.
-    let mut child = spawn(command, &name)?;
+    let mut child = spawn(command, &name, self.memory_of_each)?;
     let input = child.stdin().take();
     Ok((Watched { name, child, input }, output))
   }
@@ -236,20 +245,21 @@ pub(crate) fn too_deep(folder: &Path, error: &io::Error) -> Option<ProcessError>
 }
 
 /// The job ends the whole tree when its last handle closes, so also when we crash.
-fn spawn(command: Command, name: &str) -> Result<Box<dyn ChildWrapper>, ProcessError> {
+fn spawn(command: Command, name: &str, memory_of_each: Option<usize>) -> Result<Box<dyn ChildWrapper>, ProcessError> {
   let folder = command.as_std().get_current_dir().map(Path::to_owned);
-  CommandWrap::from(command)
-    .wrap(CreationFlags(CREATE_NO_WINDOW))
-    .wrap(KillOnDrop)
-    .wrap(JobObject)
-    .spawn()
-    .map_err(|source| {
-      let too_deep = folder.and_then(|folder| too_deep(&folder, &source));
-      too_deep.unwrap_or_else(|| ProcessError::Start {
-        program: name.into(),
-        source,
-      })
+  let mut command = CommandWrap::from(command);
+  command.wrap(CreationFlags(CREATE_NO_WINDOW)).wrap(KillOnDrop);
+  if let Some(most) = memory_of_each {
+    // Before the job below, which lets the program run.
+    command.wrap(MemoryOfEach(most));
+  }
+  command.wrap(JobObject).spawn().map_err(|source| {
+    let too_deep = folder.and_then(|folder| too_deep(&folder, &source));
+    too_deep.unwrap_or_else(|| ProcessError::Start {
+      program: name.into(),
+      source,
     })
+  })
 }
 
 pub(crate) enum Limit {
@@ -261,6 +271,24 @@ pub(crate) enum Limit {
 }
 
 pub(crate) fn limit_this_program(by: Limit) -> io::Result<()> {
+  // SAFETY: it only gives the number that stands for this program, which is no handle that could be closed.
+  limit(unsafe { GetCurrentProcess() }, by).map(drop)
+}
+
+#[derive(Debug)]
+struct MemoryOfEach(usize);
+
+impl CommandWrapper for MemoryOfEach {
+  fn wrap_child(&mut self, child: Box<dyn ChildWrapper>, _: &CommandWrap) -> io::Result<Box<dyn ChildWrapper>> {
+    let process = child.process_handle().ok_or(io::ErrorKind::Unsupported)?;
+    let job = limit(process.as_raw_handle(), Limit::Memory(self.0))?;
+    // SAFETY: the job is ours and is not used after this. Its limit holds until the last program in it has ended.
+    unsafe { CloseHandle(job) };
+    Ok(child)
+  }
+}
+
+fn limit(process: HANDLE, by: Limit) -> io::Result<HANDLE> {
   let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
   match by {
     Limit::ChildrenEndWithUs => limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
@@ -269,20 +297,21 @@ pub(crate) fn limit_this_program(by: Limit) -> io::Result<()> {
       limits.ProcessMemoryLimit = most;
     }
   }
-  // SAFETY: `limits` lives until the call is over and has the size that is given. Nobody here closes the job: it holds
-  // as long as we run, and Windows closes it when we end.
-  let done = unsafe {
+  // SAFETY: `limits` lives until the call is over and has the size that is given, and `process` stays open meanwhile. If
+  // nobody closes the job, it holds as long as we run, and Windows closes it when we end.
+  let (job, done) = unsafe {
     let job = CreateJobObjectW(ptr::null(), ptr::null());
-    SetInformationJobObject(
+    let done = SetInformationJobObject(
       job,
       JobObjectExtendedLimitInformation,
       ptr::from_ref(&limits).cast(),
       size_of_val(&limits) as u32,
     ) != 0
-      && AssignProcessToJobObject(job, GetCurrentProcess()) != 0
+      && AssignProcessToJobObject(job, process) != 0;
+    (job, done)
   };
   match done {
-    true => Ok(()),
+    true => Ok(job),
     false => Err(io::Error::last_os_error()),
   }
 }
@@ -563,6 +592,39 @@ mod tests {
     for who in ["runner", "agent"] {
       let refused = format!("{who}: Err(Some({ERROR_ACCESS_DENIED}))");
       assert!(said.lines().any(|line| line == refused), "{who} in {said}");
+    }
+  }
+
+  #[test]
+  #[ignore = "started by another test"]
+  fn process_helper_that_takes_memory() {
+    let Ok(who) = env::var(WHO) else { return };
+    let taken = |megabytes: usize| Vec::<u8>::new().try_reserve_exact(megabytes << 20).is_ok();
+    println!("\n{who}: {} {}", taken(8), taken(512));
+    if who == "first" {
+      let itself = std::process::Command::new(env::current_exe().unwrap())
+        .args(env::args().skip(1))
+        .env(WHO, "second")
+        .output()
+        .unwrap();
+      println!("{}", String::from_utf8(itself.stdout).unwrap());
+    }
+  }
+
+  #[tokio::test]
+  async fn process_limits_the_memory_of_each_program_alone() {
+    let test = "process::tests::process_helper_that_takes_memory";
+    let launch = Launch::new(env::current_exe().unwrap(), &env::temp_dir())
+      .args(["--exact", test, "--ignored", "--nocapture"])
+      .env(WHO, "first")
+      .memory_of_each(256 << 20);
+    let mut running = launch.start().unwrap();
+    let mut said = Vec::new();
+    while let Some(line) = running.next_line().await.unwrap() {
+      said.push(line);
+    }
+    for who in ["first", "second"] {
+      assert!(said.contains(&format!("{who}: true false")), "{said:?}");
     }
   }
 

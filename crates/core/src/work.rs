@@ -20,7 +20,7 @@ use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::search::Searchers;
-use crate::agent::{self, Agent, Turns};
+use crate::agent::{self, Agent, AgentError, Turns};
 use crate::browser::{self, Browser};
 use crate::clock::Clock;
 use crate::clock::windows::WindowsClock;
@@ -214,8 +214,13 @@ impl Work {
       }
       Ask::Models(account) => {
         let agent = self.agent(&account, no_browser()).await?;
-        let models = while_there(window, async { Ok(agent.models().await?) });
-        return models.await.map(Reply::Models);
+        let models = while_there(window, async {
+          match agent.models().await {
+            Err(AgentError::ModelsUnsaid { documented, .. }) => Ok(Reply::DocumentedModels(documented)),
+            models => Ok(Reply::Models(models?)),
+          }
+        });
+        return models.await;
       }
       Ask::Usage { account, again } => {
         if settings.now().account(&account).is_none() {

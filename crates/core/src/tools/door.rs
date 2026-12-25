@@ -15,7 +15,7 @@ use super::approval::{Approval, Grant, Mode, Need, Request, Verdict};
 use super::change::{Changes, FileChange, Ready};
 use super::log::{About, Decided, NotDone, Record, ToolLog};
 use super::path::{Place, Workspace, holds_keys, shortened};
-use super::tool::{Act, Answer, Call, Plan, Shelf, Tool};
+use super::tool::{Act, Answer, Call, Plan, Shelf, Tool, Work};
 use super::{ToolAnswer, ToolCall, ToolDefinition, Toolbox, find_tools};
 use crate::question::{Questions, Who};
 
@@ -198,7 +198,7 @@ enum Next {
   Answered(ToolAnswer),
   Ask(Request),
   /// Dropped in this order: the work first, then what logs its end.
-  Run(BoxFuture<'static, Result<Answer, String>>, Open),
+  Run(Work, Open),
 }
 
 impl Visit {
@@ -316,21 +316,32 @@ impl Visit {
         Ok(answer) => self.answer(&about, answer),
         Err(refusal) => self.refuse(&about, refusal),
       }),
-      Ok(Act::Run(work)) => {
+      Ok(act) => {
         let begun = Record::begun(&self.who, &about);
         match self.door.desk.log().append(&begun, || Ok(())) {
           Err(NotDone::Record(error)) => Next::Answered(not_logged(&error)),
           _ => {
+            let files_with_keys = Arc::default();
+            let asks = Asks {
+              visit: self.clone(),
+              call: call.clone(),
+              files_with_keys: Arc::clone(&files_with_keys),
+            };
+            let work = match act {
+              Act::Run(work) => work,
+              Act::Asking(work) => work(asks),
+              Act::Look(_) | Act::Change { .. } => unreachable!("taken apart above"),
+            };
             let open = Open {
               visit: self.clone(),
               about,
+              files_with_keys,
               answer: Some(ToolAnswer::failed("The call was stopped before it was over.")),
             };
             Next::Run(work, open)
           }
         }
       }
-      Ok(Act::Change { .. }) => unreachable!("taken apart above"),
     }
   }
 
@@ -381,7 +392,7 @@ impl Visit {
     let told = ToolAnswer {
       text: answer.text.clone(),
       images: answer.images.clone(),
-      failed: false,
+      failed: answer.failed,
     };
     let told = self.logged(about, told);
     if !told.failed {
@@ -449,14 +460,91 @@ impl Visit {
   }
 }
 
+#[derive(Clone)]
+pub struct Asks {
+  visit: Arc<Visit>,
+  call: Arc<ToolCall>,
+  files_with_keys: Arc<Mutex<BTreeSet<String>>>,
+}
+
+impl Asks {
+  pub fn who(&self) -> &Who {
+    &self.visit.who
+  }
+
+  pub fn workspace(&self) -> &Workspace {
+    &self.visit.door.desk.workspace
+  }
+
+  /// What these files with keys hold can be in the answer too, from an earlier call.
+  pub fn may_show(&self, files: impl Iterator<Item = String>) {
+    self.files_with_keys().extend(files);
+  }
+
+  /// An error is the no, or the reason why nobody could be asked.
+  pub async fn allow(&self, need: Need) -> Result<(), String> {
+    let asks = self.clone();
+    let looked = tokio::task::spawn_blocking(move || {
+      asks.files_with_keys().extend(with_keys(std::slice::from_ref(&need)));
+      let needs = vec![need];
+      let approval = &asks.visit.door.desk.approval;
+      match approval.verdict(asks.workspace(), &asks.call, &needs) {
+        Verdict::Runs(decided) => asks.decided(&needs[0], decided).map(|()| None),
+        Verdict::Asks(offers) => Ok(Some(Request::new(
+          ToolCall::clone(&asks.call),
+          needs,
+          Arc::default(),
+          offers,
+        ))),
+      }
+    });
+    let Some(request) = looked.await.unwrap_or_else(|error| Err(broke(&error)))? else {
+      return Ok(());
+    };
+    let answer = self.visit.door.desk.ask(&self.visit.who, &request).await;
+    let (asks, refused) = (self.clone(), answer.is_err());
+    let noted = tokio::task::spawn_blocking(move || {
+      let decided = if refused { Decided::Refused } else { Decided::Person };
+      asks.decided(&request.needs[0], decided)
+    });
+    let noted = noted.await.unwrap_or_else(|error| Err(broke(&error)));
+    answer.and(noted)
+  }
+
+  fn files_with_keys(&self) -> MutexGuard<'_, BTreeSet<String>> {
+    self.files_with_keys.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
+  /// Before it is done, as with every other call.
+  fn decided(&self, need: &Need, decided: Decided) -> Result<(), String> {
+    let about = About {
+      call: self.call.clone(),
+      through_call_tool: self.visit.called != self.call.tool,
+      decided: Some(decided),
+      keys: BTreeSet::new(),
+    };
+    let record = Record::on_the_way(&self.visit.who, &about, need.logged());
+    match self.visit.door.desk.log().append(&record, || Ok(())) {
+      Err(NotDone::Record(error)) => Err(not_logged(&error).text),
+      _ => Ok(()),
+    }
+  }
+}
+
+fn broke(error: &tokio::task::JoinError) -> String {
+  tracing::error!(%error, "what a call needs could not be looked at");
+  broken().text
+}
+
 struct Open {
   visit: Arc<Visit>,
   about: About,
+  files_with_keys: Arc<Mutex<BTreeSet<String>>>,
   answer: Option<ToolAnswer>,
 }
 
 impl Open {
-  async fn finish(mut self, work: BoxFuture<'static, Result<Answer, String>>) -> ToolAnswer {
+  async fn finish(mut self, work: Work) -> ToolAnswer {
     // This owns the work, so that it is gone before `self` is, also when the whole is dropped here.
     let done = AssertUnwindSafe(work).catch_unwind().await;
     let answer = match done {
@@ -465,7 +553,7 @@ impl Open {
         ToolAnswer {
           text: answer.text,
           images: answer.images,
-          failed: false,
+          failed: answer.failed,
         }
       }
       Ok(Err(refusal)) => ToolAnswer::failed(refusal),
@@ -481,6 +569,8 @@ impl Open {
 impl Drop for Open {
   fn drop(&mut self) {
     let Some(answer) = self.answer.take() else { return };
+    let files = std::mem::take(&mut *self.files_with_keys.lock().unwrap_or_else(PoisonError::into_inner));
+    self.about.keys.extend(files);
     let record = Record::new(&self.visit.who, &self.about, &answer, Vec::new());
     // The call has happened, so the agent gets its answer whatever becomes of this record.
     if let Err(NotDone::Record(error)) = self.visit.door.desk.log().append(&record, || Ok(())) {

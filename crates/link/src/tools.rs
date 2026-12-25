@@ -9,7 +9,7 @@ pub struct BuiltIn {
 }
 
 /// The settings show them in this order.
-pub const BUILT_IN: [BuiltIn; 23] = [
+pub const BUILT_IN: [BuiltIn; 24] = [
   tool("read_file", None),
   tool("list_files", None),
   tool("search", None),
@@ -29,6 +29,7 @@ pub const BUILT_IN: [BuiltIn; 23] = [
   tool("send_to_task", Some(Mode::Write)),
   tool("web_search", Some(Mode::Write)),
   tool("web_fetch", Some(Mode::Write)),
+  tool("browser", Some(Mode::Write)),
   tool("schedule", Some(Mode::Write)),
   tool("list_mcp_resources", Some(Mode::Write)),
   tool("read_mcp_resource", Some(Mode::Write)),

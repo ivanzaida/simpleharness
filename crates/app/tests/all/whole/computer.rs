@@ -33,6 +33,8 @@ use windows_sys::Win32::System::Threading::{
 const STARTS: usize = 6;
 const TO_LET_GO: Duration = Duration::from_secs(120);
 const BRIEF: Duration = Duration::from_millis(10);
+/// Windows leaves it to whoever uses the browser. It is a link that nobody may look into, and `remove_dir_all` would.
+const LOCKED: &str = r"data\practice\home\AppData\Local\Microsoft\Windows\INetCache\Content.IE5";
 
 pub struct Computer {
   door: Arc<Door>,
@@ -138,6 +140,7 @@ impl Drop for Computer {
     runtime.into_iter().for_each(Runtime::shutdown_background);
     let folder = self.folder.take().map(TempDir::keep);
     let is_gone = folder.is_none_or(|folder| {
+      let _ = fs::remove_dir(folder.join(LOCKED));
       let began = Instant::now();
       // Windows lets go of the files of a program a moment after it has ended.
       while fs::remove_dir_all(&folder).is_err() && folder.exists() {

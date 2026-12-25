@@ -94,7 +94,7 @@ What a tool takes, does and refuses is on the page of its kind:
 - [Writing files](tools/writing.md): `edit_file`, `write_file`, `apply_patch`
 - [Listing and searching files](tools/finding.md): `list_files`, `search`
 - [Commands and background tasks](tools/commands.md): `run_command`, `task_output`, `send_to_task`, `list_tasks`, `stop_task`
-- [The web](tools/web.md): `web_search`, `web_fetch`
+- [The web](tools/web.md): `web_search`, `web_fetch`, `browser`
 - [Questions and plans](tools/questions.md): `ask_user`, `update_plan`, `present_plan`
 - [Helpers](tools/helpers.md): `delegate`
 - [Skills, and what every agent is told](tools/skills.md): `skill`

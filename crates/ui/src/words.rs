@@ -190,6 +190,7 @@ impl Words {
       "high" => "words.effort.high",
       "xhigh" => "words.effort.extra_high",
       "max" => "words.effort.max",
+      "persistent" => "words.effort.persistent",
       other => return other.into(),
     })
   }

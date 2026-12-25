@@ -4,6 +4,7 @@ use serde_json::Value;
 pub mod apply_patch;
 pub mod approval;
 pub mod ask_user;
+pub mod browser;
 pub mod change;
 pub mod commands;
 pub mod delegate;
