@@ -283,8 +283,9 @@ fn later_menu_fits_into_the_least_window() {
       "send-later-narrow{}",
       line.trim_start_matches("message-later")
     ));
-    let (list, page) = (screen.bounds(list), screen.bounds(MENU));
-    assert!(list.y >= 0.0 && list.height > 2.0 * 30.0, "{list:?} above {page:?}");
+    let (list, row) = (screen.bounds(list), screen.bounds(line));
+    assert!(list.y >= 0.0 && list.height > 4.0 * 30.0, "{list:?}");
+    assert_eq!(list.y + list.height, row.y - 4.0, "right above {line}");
     screen.click(choice);
     screen.settle();
     if line == TIME {

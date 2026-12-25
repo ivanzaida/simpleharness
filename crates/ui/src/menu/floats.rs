@@ -289,10 +289,14 @@ impl Free {
   }
 
   fn beside(self, button: &ElementRef, away: f32) -> f32 {
+    let above = self.above(button, away);
     let button = button.bounds();
-    let above = button.y - away - self.top;
     let below = self.bottom - button.y - button.height - away;
     above.max(below).min(self.whole())
+  }
+
+  fn above(self, button: &ElementRef, away: f32) -> f32 {
+    button.bounds().y - away - self.top
   }
 }
 
@@ -422,6 +426,7 @@ impl Menu {
     let closes = Element::component_keyed::<ClosesWhenGone>(key, handle.clone());
     let around = self.around_what_it_holds();
     let room = match button.is_attached() {
+      true if free.above(button, GAP) >= self.enough_above => free.above(button, GAP).min(room),
       true => free.beside(button, GAP).min(room),
       false => room,
     };
