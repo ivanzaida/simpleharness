@@ -27,16 +27,15 @@ const MINUTE: u64 = 60_000;
 
 type Stands = (Arc<Shown>, Option<Mark>, Ago);
 
-/// Chats whose rows would lose the focus or a half-written name if they were not built out of view.
 #[derive(Clone)]
-pub struct Held(pub Signal<BTreeSet<ChatId>>);
+pub struct WithFocusOrName(pub Signal<BTreeSet<ChatId>>);
 
-impl Held {
-  fn hold(&self, chat: ChatId, is_held: bool) {
-    if self.0.with_untracked(|held| held.contains(&chat)) != is_held {
-      self.0.update(|held| match is_held {
-        true => held.extend([chat]),
-        false => held.retain(|held| *held != chat),
+impl WithFocusOrName {
+  fn has(&self, chat: ChatId, has: bool) {
+    if self.0.with_untracked(|chats| chats.contains(&chat)) != has {
+      self.0.update(|chats| match has {
+        true => chats.extend([chat]),
+        false => chats.retain(|other| *other != chat),
       });
     }
   }
@@ -89,10 +88,10 @@ impl Component for ListedChat {
     let (menu, row) = (Handle::new(ctx), ElementRef::new());
     onward.watches(ctx, chat, &row, &menu);
     let at_point = menu.clone();
-    let held = ctx.use_context::<Held>().expect("the project provides it");
+    let with_focus_or_name = ctx.use_context::<WithFocusOrName>().expect("the project provides it");
     ctx.on_effect({
       let (is_renamed, row) = (is_renamed.clone(), row.clone());
-      move || held.hold(chat, is_renamed.get() || row.focus_visible_within())
+      move || with_focus_or_name.has(chat, is_renamed.get() || row.focus_visible_within())
     });
     Self {
       chat,

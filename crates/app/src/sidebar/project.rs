@@ -15,7 +15,7 @@ use simpleharness_ui::rows::{Mark, ProjectRow, button, sidebar_link};
 use simpleharness_ui::sidebar::Near;
 use simpleharness_ui::theme::Space;
 
-use super::chat::{Held, ListedChat};
+use super::chat::{ListedChat, WithFocusOrName};
 use super::filed::{Files, most_urgent};
 use super::here::{Here, Row};
 use super::onward::Onward;
@@ -211,17 +211,25 @@ impl Component for ChatsOfProject {
       })
     };
     let onward = ctx.use_context::<Onward>().expect("the sidebar provides it");
-    let held = Held(Signal::new(BTreeSet::new()));
-    ctx.provide(held.clone());
-    let near = Near::and(ctx, {
+    let with_focus_or_name = WithFocusOrName(Signal::new(BTreeSet::new()));
+    ctx.provide(with_focus_or_name.clone());
+    let scrolls_to = {
+      let (chats, asked) = (chats.clone(), here.asked().clone());
+      move || {
+        let asked = asked.waits_for();
+        chats.with(|chats| chats.iter().position(|chat| Some(*chat) == asked))
+      }
+    };
+    let are_kept = {
       let (chats, onward) = (chats.clone(), onward.clone());
       move || {
-        let (open, held) = (here.row.with(|row| row.as_ref().map(|row| row.chat)), held.0.get());
-        let led_to = onward.asked().waits_for();
-        let is_held = |chat: &ChatId| [open, led_to].contains(&Some(*chat)) || held.contains(chat);
-        chats.with(|chats| (0..chats.len()).filter(|place| is_held(&chats[*place])).collect())
+        let open = here.row.with(|row| row.as_ref().map(|row| row.chat));
+        let (led_to, others) = (onward.asked().waits_for(), with_focus_or_name.0.get());
+        let is_kept = |chat: &ChatId| [open, led_to].contains(&Some(*chat)) || others.contains(chat);
+        chats.with(|chats| (0..chats.len()).filter(|place| is_kept(&chats[*place])).collect())
       }
-    });
+    };
+    let near = Near::keeping_out_of_view(ctx, are_kept, scrolls_to);
     let most = Signal::new(FIRST);
     ctx.on_effect({
       let (least_with_shown, most) = (least_with_shown.clone(), most.clone());
