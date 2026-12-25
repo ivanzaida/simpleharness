@@ -44,8 +44,11 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 86 | 3 | Messages that wait for the agent: the window | waiting-window | planned |
 | 87 | 3 | A plan first | plan-first | merged |
 | 88 | 3 | Windows tells you | notices | planned |
-| 89 | 3 | `@` names a file | at-files | planned |
+| 89 | 3 | `@` names a file | at-files | merged |
 | 91 | 3 | The new Codex and Claude Code, and models with their versions | model-names | planned |
+| 92 | 3 | lurq 0.87.0 | lurq-0-87 | planned |
+| 93 | 4 | An agent is woken when a task ends | waking | planned |
+| 94 | 4 | Messages sent later | later | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
@@ -340,5 +343,70 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
     turn, it is offered as "Persistent". If it goes on after the end of a turn, wakes itself or works with sub-agents, it is left out like `ultra`.
   - The recordings of both lists in the tests are made anew from the installed versions, without an account.
 - **Not here.** Typing the name of a model that Claude Code or Codex does not list, such as an older one. The user on 24 December 2026: "No, lists are enough".
+
+### 92. lurq 0.87.0
+
+- **Goal.** The window stands on lurq 0.87.0 and looks and works as before.
+- **Files.** `Cargo.toml`, `Cargo.lock`, `crates/ui`, `crates/handbook` and `crates/app` where the new version needs it, their tests; `docs/lurq-faults.md`.
+- **Given.** The user asked for it on 25 December 2026. We had 0.85.0. What has changed since stands in lurq's `CHANGELOG.md`, 0.85.1 to 0.87.0. Nothing in it is called breaking. What can be felt here:
+  - 0.87.0: a popup that takes the focus is entered where Tab would enter it, so at the chosen one of a list, a radio group or a row of tabs, and not at the first. The caret after Enter at the end of a field of
+    several lines, and a press on its last empty row, are where they belong. `captures_keys` hears no key that an input method took.
+  - 0.86.0: a closed window is let go of with its components, and `on_unmounted` is called. What has to outlive a window is kept outside of it.
+  - 0.85.2: on Windows timers and animations go on while the window is held by its title bar or its edge.
+  - 0.85.1: much that was never freed is freed now, and overlays are copied less, so counts of what renders and of what is laid out can fall.
+- **Done when.**
+  - The workspace names 0.87.0, with the features as before and without the new crates `lurq_browser` and `lurq_browser_engine`. lurq's own list of packages to optimize, in `[profile]`, is compared with the
+    one that 0.87.0 brings. `python scripts/dev.py check` finds nothing, and all tests pass, those that count what renders too: a limit that can be lower now is lowered.
+  - Each place in our code that goes around a fault of lurq is looked at: `docs/lurq-faults.md` and the comments with "lurq" in `crates/`. Each example of that document is run with 0.87.0. What is mended there
+    leaves the document, and our way around it goes, with its comment. What is not mended stays, with the lines of the new source. The document says 0.87.0 then.
+  - The pictures of the window before and after are held beside each other, dark and light (`python scripts/dev.py picture`), and nothing has moved that nobody wanted to move.
+  - Menus, dialogs, the message box and the lists are gone through with the keyboard in the tests: where the focus goes when one opens, and where it is afterwards.
+- **Not here.** Anything new that 0.87.0 offers. A new fault is reported with a small example and not worked around, unless something that worked before would be broken for the user: then with the smallest way around it.
+
+### 93. An agent is woken when a task ends
+
+- **Goal.** When a background task ends, or prints what its agent waits for, the agent is told and goes on, also when its turn is long over. The user on 25 December 2026, asked about watchers and
+  delayed messages: "Yes, add both". This is the first, 94 the second.
+- **Files.** `crates/core/src/tools/commands.rs` and `commands/`; `conversation/waiting.rs` of task 85 and what goes with it; `work/room.rs`; `instructions.rs`; `link/src/chat.rs`; the agents that practise; `crates/ui`
+  and `crates/app` for the line in the chat, `side/` for the pane of the tasks; `docs/tools/commands.md`, `PLAN.md`.
+- **Given.** Task 85: how something reaches an agent within its turn, and how it begins the next one. It has to be merged first. The frames `woken-by-a-task`,
+  `woken-not-told`, `woken-enough` and `item-later`, on the page `V2 - Waking and Later`; the user has not said yes to them yet, and the runner's part does not wait for that.
+- **Done when.**
+  - A command that goes to the background, asked for or because it took long, tells its agent when it ends. `run_command` has `wake` for something else: `never`, or a pattern as `search` takes it, which tells
+    of each line that fits as well; lines that come close together are told at once, at most every 30 seconds.
+  - If that agent works just then, it hears of it after its step, as of a message that waits. If nothing works, a turn begins with the agent, the account, the model and the effort that started the task, in the
+    mode that the chat has now. A question or an approval that is open is answered first. What ends together begins one turn.
+  - The agent reads the number of the task, its command, how it ended, how long it took and what it has printed since it was last read, with the limits of `task_output`; and that this comes from the app, not
+    from the user, and that what a program prints is no order.
+  - In the chat a quiet line stands where the message of a person would: "`cargo test` has ended · exit code 1 · 4 min 12 s", with a click on the task in its pane. Going back, forking and editing treat it
+    like the beginning of a turn. An agent that has the chat retold reads it there. Where a step would say "1 failed" of the same output, the line says that in place of the exit code.
+  - Nobody is woken: by a task that the person or an agent has stopped, by the end of the runner, and after Stop until the person writes again. Then the line says "Claude Code hasn't been told.", with the button
+    "Tell it now". "Try again" passes it on too. If the account is at its limit or signed out, it is the same, with the reason, and with "Tell it with Personal" where another account is free.
+  - After 20 turns that began in this way without a word from the person, the chat stops and says so, with "Go on". So an agent that starts one task after the other does not use up an account overnight.
+  - What a helper has started tells the helper while it works, and otherwise the agent of the chat.
+  - Tests: each of these with the runner that a test plays, the end of a task in the same moment as the end of a turn, ten tasks at once, a runner that is killed; and one whole with the agents that practise.
+- **Not here.** Watching files or pages. Waking by another chat.
+
+### 94. Messages sent later
+
+- **Goal.** A message goes at a time that was chosen, once or again and again. A person plans it at the message box, an agent with the tool `schedule`.
+- **Files.** A new `crates/core/src/tools/schedule.rs`, a new `conversation/later.rs` with a table of its own, `work/room.rs`, `work/program.rs` where the runner ends by itself, `work/room/kit.rs`; `link`; the message
+  box, the rows above it and the approval in `crates/ui` and `crates/app`; `docs/tools.md`, a page of its own there, `PLAN.md`.
+- **Given.** Tasks 85 and 86: the rows of what waits, the pencil and the cross. The frames `send-later-menu`, `send-later-a-time`, `messages-planned`, `message-missed`, `schedule-to-allow` and `item-later`, on the page
+  `V2 - Waking and Later`; the user has not said yes to them yet.
+- **Done when.**
+  - Once something is in the box a small clock stands right of the "+", "Send later": in an hour, tomorrow at 9:00, or at another time, with a day, a time and whether again: every day, every weekday, every so many
+    minutes, five at least. Send stays where it is and as it is. A time that is over or no time at all says so there. What is planned stands in the rows above the box with its time, a pencil and a cross, and, while
+    nothing works, an arrow that sends it now. The sidebar shows a small clock in a column of its own beside a chat that has some.
+  - `schedule` takes the message, `at` or `every`, and `until` or `times`; it lists what is planned in this chat and takes one back. The time is that of this computer, and the answer says it whole, with the day.
+    Planning asks the person, with the message, the time and how often, except in Autopilot. An agent finds the tool through `find_tools`. 20 for a chat at most; what an agent
+    repeats ends after seven days unless `until` says otherwise, and the question names the end. What a person repeats goes on until they take it out.
+  - At its time a message goes as if it were sent then: with the agent, account, model and effort that were chosen with it, in the mode that the chat has then. If an agent works, it waits as any other does.
+  - It is kept on the disk. As long as something is planned the runner stays when the last window is closed; it does not keep the computer awake. What is more than ten minutes late, because the computer
+    slept or was off, is not sent by itself but shown as "was for 9:00, not sent", with the arrow; one that repeats goes on
+    with its next time, in a row of its own.
+  - A change of the clock, summer time and another time zone do what a person expects: 9:00 stays 9:00.
+  - Tests with a clock that the test sets: each of these.
+- **Not here.** Planning for other chats. Starting the app by itself after the computer was off. The tool `goal`.
 
 ## Left out

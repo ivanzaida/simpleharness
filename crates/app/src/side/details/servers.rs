@@ -1,16 +1,14 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::core::Signal;
 use lurq::node::Element;
-use simpleharness_link::messages::{Ask, Refusal};
+use simpleharness_link::messages::Refusal;
 use simpleharness_link::server::{self, ServerStatus};
 use simpleharness_ui::details::{Server, ServerState, Servers};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::signals::until;
 
 use super::{CardProps, Kept, card_if_any};
 use crate::desk::Desk;
@@ -83,9 +81,6 @@ fn state(words: &Words, status: &ServerStatus, signing_in: Option<&SigningIn>) -
   })
 }
 
-/// The answer can be here before the news of what it did, and that news can say what was there before.
-const UNTIL_TOLD: Duration = Duration::from_secs(1);
-
 #[derive(Clone)]
 pub struct HelpedServers(Signal<BTreeMap<Arc<str>, Help>>);
 
@@ -139,18 +134,11 @@ impl HelpedServers {
 
   pub fn reconnects(&self, desk: &Desk, server: Arc<str>) {
     self.is(&server, Help::Reconnects);
-    let (known, clock, helped) = (desk.known.clone(), desk.clock.clone(), self.clone());
-    let before = status(&known.servers().get_untracked(), &server);
+    let (known, helped) = (desk.known.clone(), self.clone());
+    let before = known.status_of_server(&server);
     desk.spawn(async move {
-      let help = match known.ask(Ask::Reconnect(server.to_string())).await {
-        Ok(_) => {
-          let of = server.clone();
-          tokio::select! {
-            () = until(known.servers(), move |now| status(now, &of) != before) => {}
-            () = clock.after(UNTIL_TOLD) => {}
-          }
-          Help::Given
-        }
+      let help = match known.reconnect(&server).await {
+        Ok(()) => Help::Given,
         Err(refusal) => Help::Refused {
           refusal: Box::new(refusal),
           before,
@@ -159,8 +147,4 @@ impl HelpedServers {
       helped.is(&server, help);
     });
   }
-}
-
-fn status(all: &[ServerStatus], server: &str) -> Option<ServerStatus> {
-  all.iter().find(|status| status.name == server).cloned()
 }

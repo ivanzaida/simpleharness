@@ -27,7 +27,7 @@ const LEAST_OF_A_HELP: f32 = 120.0;
 const LONGEST_PIECE: usize = 30;
 
 /// Of the buttons it decides only how they look.
-pub fn failed(why: &str, helps: impl IntoIterator<Item = Button>) -> Element {
+pub fn failed(ctx: &mut Ctx, why: &str, helps: impl IntoIterator<Item = Button>) -> Element {
   let helps = helps
     .into_iter()
     .map(|help| help.variant(ButtonVariant::Secondary).size(ButtonSize::Sm))
@@ -35,7 +35,7 @@ pub fn failed(why: &str, helps: impl IntoIterator<Item = Button>) -> Element {
       Row::new()
         .flex_shrink(1.0)
         .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_HELP))
-        .child(help)
+        .child(help.mount(ctx))
     });
   let helps = Row::new()
     .flex_shrink(1.0)
@@ -61,10 +61,10 @@ pub fn working(what: &str) -> Element {
   card("status").child(ring).child(says(what, Shade::Text)).into()
 }
 
-pub fn stopped(what: &str, helps: impl IntoIterator<Item = Button>) -> Element {
+pub fn stopped(ctx: &mut Ctx, what: &str, helps: impl IntoIterator<Item = Button>) -> Element {
   let helps = helps
     .into_iter()
-    .map(|help| help.variant(ButtonVariant::Ghost).size(ButtonSize::Sm));
+    .map(|help| help.variant(ButtonVariant::Ghost).size(ButtonSize::Sm).mount(ctx));
   Row::new()
     .max_width(ALL)
     .spacing(Space::Sm)
@@ -129,6 +129,15 @@ struct Said {
   shade: Shade,
 }
 
+/// The sign that lurq puts there for an object comes from another font, which would move the letters beside it.
+pub(crate) fn object_among(letters: &TextStyle) -> TextStyle {
+  TextStyle {
+    font_size: 1.0,
+    line_height: letters.line_height * letters.font_size,
+    ..letters.clone()
+  }
+}
+
 /// lurq breaks a path behind the colon of its drive and behind a hyphen, but behind no folder. An object stays whole, and a
 /// line may end behind it.
 struct WithPaths;
@@ -147,12 +156,7 @@ impl Component for WithPaths {
       color: look.palette_color(shade),
       ..look.typography_style(Type::Label.wrapped())
     };
-    // The sign that lurq puts there for an object comes from another font, which would move the letters beside it.
-    let object = TextStyle {
-      font_size: 1.0,
-      line_height: style.line_height * style.font_size,
-      ..style.clone()
-    };
+    let object = object_among(&style);
     let parts = parts(&text);
     let folders = parts.iter().filter(|part| part.is_whole);
     let folders = folders.map(|part| line(part.text, shade).nowrap().copy_text(part.text));

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
+use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::{Now, Question};
@@ -15,6 +16,7 @@ use simpleharness_link::messages::Shown;
 use simpleharness_link::settings::{AgentKind, deepseek};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::message_box::{self as drawn, Press, State, add_account};
+use simpleharness_ui::signals::set;
 
 use self::changes::{ChangesLine, ChangesLineProps};
 use crate::chat::agent_menu::{AgentMenu, AgentMenuProps};
@@ -22,6 +24,7 @@ use crate::chat::attached::queue::{Message, Queue};
 use crate::chat::attached::{Attaching, Pictures};
 use crate::chat::going_back::brings_back_the_words;
 use crate::chat::models::choice::listed;
+use crate::chat::naming::Naming;
 use crate::desk::Desk;
 use crate::known::{OpenChat, Opening};
 use crate::place::{Page, Place};
@@ -37,6 +40,7 @@ pub struct MessageBox {
   desk: Desk,
   chat: OpenChat,
   pictures: Pictures,
+  naming: Arc<Naming>,
   agent: Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync>,
   on_press: Arc<dyn Fn(Press) + Send + Sync>,
 }
@@ -46,12 +50,14 @@ impl Component for MessageBox {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, chat) = (Desk::of(ctx), ctx.props::<MessageBoxProps>().chat.clone());
+    let add = AddAccount::default();
     let agent = {
-      let (desk, chat) = (desk.clone(), chat.clone());
-      Arc::new(move |ctx: &mut Ctx| who_answers(ctx, &desk, &chat))
+      let (desk, chat, add) = (desk.clone(), chat.clone(), add.clone());
+      Arc::new(move |ctx: &mut Ctx| who_answers(ctx, &desk, &chat, &add))
     };
+    let naming = Arc::new(Naming::new(desk.clone(), chat.clone()));
     let on_press = {
-      let words = Words::of(ctx);
+      let (words, focus, naming) = (Words::of(ctx), ctx.focus_handle(), naming.clone());
       let attaching = Attaching {
         desk: desk.clone(),
         chat: chat.clone(),
@@ -59,11 +65,16 @@ impl Component for MessageBox {
       Arc::new(move |press| match press {
         Press::Send if just_put::is_just_put(&attaching.desk, &attaching.chat) => {}
         Press::Send => sent::send(&attaching.desk, &attaching.chat),
+        Press::SendWithoutAccount => {
+          set(&add.is_needed, true);
+          focus.focus(&add.button);
+        }
         Press::Stop | Press::TakeBack => sent::stop(&attaching.chat),
         Press::Attach => attaching.chosen(&words),
         Press::Pasted(picture) => attaching.pasted(picture),
         Press::Files(files) => attaching.files(files),
         Press::StopsEditing => editing::ends(&attaching.desk, &attaching.chat),
+        Press::LooksFor(letters) => naming.looks_for(letters),
       })
     };
     ctx.on_effect(editing::outlives_its_message(&chat));
@@ -72,6 +83,7 @@ impl Component for MessageBox {
       pictures: Pictures::new(desk.clone(), chat.clone()),
       desk,
       chat,
+      naming,
       agent,
       on_press,
     }
@@ -90,6 +102,8 @@ impl Component for MessageBox {
       pictures,
       state,
       focus: self.desk.places.message_box().clone(),
+      names_files: chat.project.with(Option::is_some),
+      names: self.naming.names.clone(),
       agent: self.agent.clone(),
       on_press: self.on_press.clone(),
     };
@@ -114,6 +128,8 @@ impl MessageBox {
       State::CannotSend
     } else if has_asked() || chat.listed.get().as_ref().is_some_and(works) || message == Message::Taken {
       State::AgentWorks
+    } else if self.desk.known.has_no_account() {
+      State::NoAccount
     } else if chat.goes_with().is_none() {
       State::CannotSend
     } else if self.is_known_who_answers() {
@@ -187,11 +203,27 @@ fn has_begun(listed: &Shown) -> bool {
   !chat.title.is_empty() || chat.now != Now::Idle || chat.ended.is_some()
 }
 
-fn who_answers(ctx: &mut Ctx, desk: &Desk, chat: &OpenChat) -> Element {
-  if desk.known.settings().with(|settings| settings.accounts.is_empty()) {
+#[derive(Clone)]
+struct AddAccount {
+  button: ElementRef,
+  is_needed: Signal<bool>,
+}
+
+impl Default for AddAccount {
+  fn default() -> Self {
+    Self {
+      button: ElementRef::new(),
+      is_needed: Signal::new(false),
+    }
+  }
+}
+
+fn who_answers(ctx: &mut Ctx, desk: &Desk, chat: &OpenChat, add: &AddAccount) -> Element {
+  if desk.known.has_no_account() {
     let places = desk.places.clone();
-    return add_account(ctx)
+    return add_account(ctx, add.is_needed.get())
       .id("message-add-account")
+      .ref_element(add.button.clone())
       .on_click(move |_| places.go(Place::Settings(Page::Agents)))
       .mount(ctx);
   }
