@@ -1,4 +1,4 @@
-pub use simpleharness_link::question::{Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
+pub use simpleharness_link::question::{AskedInPage, Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::tools::approval::{Decision, Request};
@@ -27,6 +27,8 @@ pub enum Question {
   /// One answer for each of them, in their order.
   Choices(Asked<Vec<Choice>, Vec<Picked>>),
   Plan(Asked<ProposedPlan, PlanReply>),
+  /// Whether they have done it.
+  InPage(Asked<AskedInPage, bool>),
 }
 
 /// An answer without a label leaves its question out.
@@ -60,6 +62,10 @@ impl Questions {
 
   pub async fn present(&self, who: &Who, plan: ProposedPlan) -> Option<PlanReply> {
     self.ask(who, plan, Question::Plan).await
+  }
+
+  pub async fn ask_in_page(&self, who: &Who, asked: AskedInPage) -> Option<bool> {
+    self.ask(who, asked, Question::InPage).await
   }
 
   async fn ask<Q, A>(&self, who: &Who, what: Q, wrap: fn(Asked<Q, A>) -> Question) -> Option<A> {

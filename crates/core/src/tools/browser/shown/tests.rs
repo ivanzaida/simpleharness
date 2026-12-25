@@ -1,0 +1,940 @@
+use std::fs;
+
+use simpleharness_link::approval::{self as asked_for, Decision, Need, Offer};
+use simpleharness_link::messages::{Ask, News};
+use simpleharness_link::pages::Problem;
+use simpleharness_link::turn::Image;
+use tempfile::TempDir;
+use tokio::sync::mpsc;
+use tokio_util::task::AbortOnDropHandle;
+
+use super::super::guard::Guard;
+use super::super::pages::{IDLE, LIMIT, Pages};
+use super::*;
+use crate::browser::Browser;
+use crate::question::{Asked, Question};
+use crate::tools::approval::Mode;
+use crate::tools::change::Changes;
+use crate::tools::log::ToolLog;
+use crate::tools::tool::{Act, Answer, Call, Plan, Shelf, Tool};
+use crate::tools::{Desk, Door, Setup, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
+use crate::work::pages::played::{Played, soon, there};
+
+const CHAT: ChatId = 7;
+const HOME: &str = "http://localhost:8080/";
+const FAR: &str = "https://far.example/berths";
+const YES: Decision = Decision::Allow { offer: None };
+const NO: Decision = Decision::Deny { why: None };
+
+struct WithoutScript(Arc<Pages>);
+
+type Made = (Option<u64>, String, Vec<Value>);
+
+impl Tool for WithoutScript {
+  fn definition(&self) -> ToolDefinition {
+    ToolDefinition {
+      name: "browser".into(),
+      description: String::new(),
+      parameters: json!({}),
+    }
+  }
+
+  fn plan(&self, call: &Call) -> Result<Plan, String> {
+    let calls: Vec<Made> = serde_json::from_value(call.arguments["calls"].clone()).unwrap();
+    let (pages, script) = (self.0.clone(), call.arguments.to_string());
+    Ok(Plan {
+      needs: Vec::new(),
+      act: Act::asking(async move |asks| {
+        let mut kept = pages.of(asks.who().helper).await;
+        let guard = Guard::new(asks, script, kept.given.clone(), kept.named.clone());
+        let mut hands = Hands::new(pages.browser.clone(), &pages.pane, &mut kept, &guard);
+        let mut said = Vec::new();
+        for (page, name, values) in calls {
+          said.push(match hands.call(page, &name, values).await {
+            Ok(value) => value.get("value").unwrap_or(&Value::Null).to_string(),
+            Err(fault) => format!("! {fault}"),
+          });
+        }
+        said.extend(hands.words_for_pictures.values().cloned());
+        said.push(hands.about_shown(10_000));
+        Ok(Answer {
+          text: said.join("\n---\n"),
+          images: hands.album.images,
+          ..Answer::default()
+        })
+      }),
+    })
+  }
+}
+
+struct Chat {
+  windows: Arc<Windows>,
+  door: Arc<Door>,
+  helper: Arc<Door>,
+  questions: mpsc::Receiver<Question>,
+  _folder: TempDir,
+}
+
+impl Chat {
+  fn new(mode: Mode) -> Self {
+    let folder = tempfile::tempdir().unwrap();
+    fs::create_dir(folder.path().join("app")).unwrap();
+    let (asks, questions) = Questions::new();
+    let desk = Desk::open(Setup {
+      workspace: folder.path().join("app"),
+      trusted: Vec::new(),
+      data: None,
+      mode,
+      log: ToolLog::open(&folder.path().join("log.jsonl")).unwrap(),
+      questions: asks.clone(),
+      changes: Changes::new().0,
+    });
+    let desk = desk.unwrap();
+    let windows = Arc::new(Windows::default());
+    let pane = Pane::new(windows.clone(), CHAT, asks);
+    let pages = Pages::new(Browser::new(), pane, IDLE, LIMIT, || false);
+    let tools: Vec<Arc<dyn Tool>> = vec![Arc::new(WithoutScript(pages))];
+    let shelves: Vec<Arc<dyn Shelf>> = vec![Arc::new(tools)];
+    Self {
+      windows,
+      door: Arc::new(Door::new(desk.clone(), shelves.clone())),
+      helper: Arc::new(Door::for_helper(desk, shelves, 1, "Codex")),
+      questions,
+      _folder: folder,
+    }
+  }
+
+  fn calls_as(door: &Arc<Door>, calls: Value) -> AbortOnDropHandle<ToolAnswer> {
+    let door = door.clone();
+    let call = ToolCall {
+      id: "1".into(),
+      tool: "browser".into(),
+      arguments: json!({ "calls": calls }),
+    };
+    AbortOnDropHandle::new(tokio::spawn(async move { door.call("Codex", call).await }))
+  }
+
+  fn calls(&self, calls: Value) -> AbortOnDropHandle<ToolAnswer> {
+    Self::calls_as(&self.door, calls)
+  }
+
+  async fn window(&self) -> Played {
+    Played::opens(&self.windows).await
+  }
+
+  async fn is_asked_for(&mut self, decision: Decision) -> asked_for::Approval {
+    let Some(Question::Approval(asked)) = soon(self.questions.recv()).await else {
+      panic!("it is another question")
+    };
+    let approval = asked.what.shown();
+    let decided = asked.what.decided(decision).unwrap();
+    asked.answer(decided);
+    approval
+  }
+
+  fn nobody_is_asked(&mut self) {
+    assert!(self.questions.try_recv().is_err());
+  }
+
+  /// With one page at [`HOME`], which has the number 1 for the agent and 3 in the window.
+  async fn with_a_page(mode: Mode) -> (Self, Played) {
+    let chat = Self::new(mode);
+    let mut window = chat.window().await;
+    let shown = chat.calls(json!([[null, "show", [HOME]]]));
+    window.opens_page(there(3, HOME)).await;
+    said(shown).await;
+    (chat, window)
+  }
+}
+
+async fn said(calls: AbortOnDropHandle<ToolAnswer>) -> Vec<String> {
+  let answer = soon(calls).await.unwrap();
+  assert!(!answer.failed, "{}", answer.text);
+  answer.text.split("\n---\n").map(str::to_owned).collect()
+}
+
+fn opened(approval: &asked_for::Approval) -> &str {
+  match &approval.needs[..] {
+    [Need::Open { url, .. }] => url.as_str(),
+    other => panic!("{other:?}"),
+  }
+}
+
+fn home() -> Option<AllowedPage> {
+  Some(AllowedPage {
+    number: 3,
+    site: "http://localhost:8080".into(),
+  })
+}
+
+fn url(address: &str) -> Url {
+  Url::parse(address).unwrap()
+}
+
+fn done(address: &str) -> PageAnswer {
+  Ok(Said::Done(there(3, address)))
+}
+
+const ELSEWHERE: &str = "another site, where nothing is done or read before the user allows it";
+const AT_HOME: &str = "The page beside the chat is at http://localhost:8080/\nTitle: Ferry times";
+
+#[tokio::test]
+async fn browser_pane_says_that_no_window_is_open_and_asks_nobody() {
+  let mut chat = Chat::new(Mode::Write);
+  let calls = json!([[null, "show", [FAR]], [null, "shown", []]]);
+  let no_window = format!("! {NO_WINDOW}");
+  assert_eq!(said(chat.calls(calls.clone())).await, [&no_window, &no_window, ""]);
+  chat.nobody_is_asked();
+
+  let mut window = chat.window().await;
+  let calls = chat.calls(calls);
+  chat.is_asked_for(YES).await;
+  for _ in 0..2 {
+    let call = window.is_asked().await.call;
+    window.says(call, Err(WhyNot::NoPages)).await;
+  }
+  let no_pages = format!("! {NO_PAGES}");
+  assert_eq!(said(calls).await, [&no_pages, &no_pages, ""]);
+}
+
+#[tokio::test]
+async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
+  let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
+  chat.nobody_is_asked();
+  let text = |words: &str| On::Text(words.into());
+  let acts = [
+    (
+      json!([1, "click", [12]]),
+      Does::Click {
+        on: On::Number(12),
+        twice: false,
+      },
+    ),
+    (
+      json!([1, "click", ["text=Save", {"clickCount": 2}]]),
+      Does::Click {
+        on: text("Save"),
+        twice: true,
+      },
+    ),
+    (
+      json!([1, "fill", ["text=\"Name\"", 7]]),
+      Does::Fill {
+        on: text("\"Name\""),
+        text: "7".into(),
+      },
+    ),
+    (
+      json!([1, "press", ["Control+a"]]),
+      Does::Press {
+        on: None,
+        keys: "Control+a".into(),
+      },
+    ),
+    (
+      json!([1, "press", [12, "Enter"]]),
+      Does::Press {
+        on: Some(On::Number(12)),
+        keys: "Enter".into(),
+      },
+    ),
+    (
+      json!([1, "selectOption", [15, "Blue"]]),
+      Does::Choose {
+        on: On::Number(15),
+        choice: "Blue".into(),
+      },
+    ),
+    (
+      json!([1, "wheel", [0, 600]]),
+      Does::Scroll {
+        right: 0.0,
+        down: 600.0,
+      },
+    ),
+    (
+      json!([1, "waitForSelector", ["text=Saved", {"state": "hidden", "timeout": 1500}]]),
+      Does::WaitForText {
+        text: "Saved".into(),
+        is_there: false,
+        within: 1_500,
+      },
+    ),
+    (json!([1, "problems", []]), Does::Problems),
+  ];
+  let calls = chat.calls(acts.iter().map(|(call, _)| call.clone()).collect());
+  for (_, does) in &acts {
+    let asked = window.is_asked().await;
+    assert_eq!((&asked.does, asked.page, asked.chat), (does, home(), CHAT));
+    assert_eq!(asked.who.agent, "Codex");
+    window.says(asked.call, done(HOME)).await;
+  }
+  let said = said(calls).await;
+  assert_eq!(said[..8], ["null"; 8]);
+  assert_eq!(said[8..], ["[]", AT_HOME]);
+}
+
+#[tokio::test]
+async fn browser_pane_says_what_to_do_instead_of_what_is_only_for_hidden_pages() {
+  let (chat, mut window) = Chat::with_a_page(Mode::Write).await;
+  let refused = [
+    (json!([1, "click", ["#save"]]), ONLY_THESE),
+    (json!([1, "look", ["nav a"]]), ONLY_THESE),
+    (json!([1, "waitForSelector", ["#done"]]), ONLY_THESE),
+    (json!([1, "screenshot", [1, "main"]]), ONLY_THESE),
+    (json!([1, "click", [1, {"button": "right"}]]), "with the left button"),
+    (json!([1, "click", [1, {"timeout": 100}]]), "with the left button"),
+    (json!([1, "selectOption", [1, ["Blue", "Red"]]]), "one choice is taken"),
+    (json!([1, "selectOption", [1, {"index": 0}]]), "one choice is taken"),
+    (json!([1, "press", ["Return"]]), "`Return` is no key"),
+    (
+      json!([1, "fill", [1, "a", {"timeout": 100}]]),
+      "unknown field `timeout`",
+    ),
+    (json!([1, "screenshot", [1, {"path": "a.png"}]]), "no file is written"),
+    (json!([1, "evaluate", [{"expression": "1"}]]), "is only for `page`"),
+    (json!([1, "setInputFiles", [1, "a.csv"]]), "is only for `page`"),
+    (json!([1, "ask", [" "]]), "Say in 1 to 2000 characters"),
+    (
+      json!([null, "show", ["/import"]]),
+      "`browser.show(\"http://localhost:3000/\")`",
+    ),
+    (
+      json!([null, "show", ["file:///C:/a.html"]]),
+      "Files are not opened as pages",
+    ),
+    (
+      json!([null, "show", ["http://ada:secret@localhost/"]]),
+      "no sign-in is sent from here",
+    ),
+  ];
+  let said = said(chat.calls(refused.iter().map(|(call, _)| call.clone()).collect())).await;
+  for ((call, because), said) in refused.iter().zip(&said) {
+    assert!(said.starts_with("! ") && said.contains(because), "{call}: {said}");
+  }
+  let calls = chat.calls(json!([[1, "close", []]]));
+  assert_eq!(
+    window.is_asked().await.does,
+    Does::Close,
+    "nothing else has reached the window"
+  );
+  drop(calls);
+}
+
+#[tokio::test]
+async fn browser_pane_reads_in_parts_and_takes_pictures() {
+  let (chat, mut window) = Chat::with_a_page(Mode::Write).await;
+  let calls = chat.calls(json!([
+    [1, "look", []],
+    [1, "look", [4, {"part": 2}]],
+    [1, "screenshot", [1]],
+    [1, "screenshot", [2, {"fullPage": true}]],
+    [1, "screenshot", [3, "text=Save"]],
+  ]));
+  // As much as fits into a message.
+  let long = "[4] button \"Go on\"\n".repeat(3_000_000);
+  let png = || {
+    let mut packed = std::io::Cursor::new(Vec::new());
+    let blank = image::DynamicImage::new_luma8(30, 20);
+    blank.write_to(&mut packed, image::ImageFormat::Png).unwrap();
+    packed.into_inner()
+  };
+  let picture = |bytes: Vec<u8>, is_cut| {
+    Ok(Said::Picture {
+      page: there(3, HOME),
+      picture: Image {
+        media_type: "image/png".into(),
+        bytes: bytes.into(),
+      },
+      is_cut,
+    })
+  };
+  let text = |text: String| {
+    Ok(Said::Text {
+      page: there(3, HOME),
+      text,
+    })
+  };
+  for (does, answer) in [
+    (Does::Look { of: None }, text("[4] button \"Go on\"".into())),
+    (
+      Does::Look {
+        of: Some(On::Number(4)),
+      },
+      text(long),
+    ),
+    (Does::Picture(Shot::InSight), picture(png(), false)),
+    (Does::Picture(Shot::Whole), picture(png(), true)),
+    (
+      Does::Picture(Shot::Only(On::Text("Save".into()))),
+      picture(vec![0; 40 << 20], false),
+    ),
+  ] {
+    let asked = window.is_asked().await;
+    assert_eq!(asked.does, does);
+    window.says(asked.call, answer).await;
+  }
+  let answer = soon(calls).await.unwrap();
+  let said: Vec<_> = answer.text.split("\n---\n").collect();
+  assert_eq!(said[0], r#""[4] button \"Go on\"""#);
+  let part = "`look(4, { part: 3 })` has the next one.]\"";
+  assert!(
+    said[1].len() < 60_000 && said[1].ends_with(part),
+    "{}",
+    &said[1][said[1].len() - 100..]
+  );
+  assert_eq!(said[5], "[Image 1: a PNG image of 30 x 20 pixels]");
+  assert_eq!(
+    said[6],
+    "[Image 2: a PNG image of 30 x 20 pixels]\n[The page is larger than what is in the picture.]"
+  );
+  assert!(said[7].starts_with("[The screenshot cannot be shown: "), "{}", said[7]);
+  assert_eq!(answer.images.len(), 2);
+}
+
+#[tokio::test]
+async fn browser_pane_asks_before_it_shows_a_site_as_the_mode_says() {
+  for (mode, address, asks) in [
+    (Mode::Read, HOME, true),
+    (Mode::Write, HOME, false),
+    (Mode::Write, FAR, true),
+    (Mode::Autopilot, FAR, false),
+  ] {
+    let mut chat = Chat::new(mode);
+    let mut window = chat.window().await;
+    if asks {
+      let calls = chat.calls(json!([[null, "show", [address]]]));
+      let approval = chat.is_asked_for(NO).await;
+      assert_eq!(opened(&approval), address);
+      assert!(matches!(&approval.offers[..], [Offer::Site(_)]), "{approval:?}");
+      let said = said(calls).await;
+      assert!(
+        said[0].starts_with("! The address was not opened. The user said no"),
+        "{said:?}"
+      );
+    }
+    let calls = chat.calls(json!([[null, "show", [address]], [1, "click", [2]]]));
+    if asks {
+      chat.is_asked_for(YES).await;
+    }
+    let asked = window.opens_page(there(3, address)).await;
+    assert_eq!((asked.page, asked.does), (None, Does::Show(url(address))));
+    let click = window.is_asked().await.call;
+    window.says(click, done(address)).await;
+    let said = said(calls).await;
+    let expected = json!({"id": 1, "address": address, "title": "Ferry times"});
+    assert_eq!(serde_json::from_str::<Value>(&said[0]).unwrap(), expected);
+    assert_eq!(said[1], "null");
+    chat.nobody_is_asked();
+  }
+}
+
+#[tokio::test]
+async fn browser_pane_asks_again_before_it_does_anything_at_another_site() {
+  let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
+  let look = json!([[1, "look", []]]);
+  let calls = chat.calls(json!([[1, "click", [12]], [1, "look", []]]));
+  let call = window.is_asked().await.call;
+  window.says(call, done(HOME)).await;
+  let call = window.is_asked().await.call;
+  window.says(call, Err(WhyNot::Elsewhere(url(FAR)))).await;
+  assert_eq!(opened(&chat.is_asked_for(NO).await), FAR);
+  let no = said(calls).await;
+  assert!(
+    no[1].starts_with("! The page has gone on to another site, and nothing was done there. The user said no"),
+    "{no:?}"
+  );
+  assert!(no[1].ends_with(&format!("\nIt is at {FAR}")), "{no:?}");
+  assert_eq!(no[2], format!("The page beside the chat is at {FAR}, {ELSEWHERE}"));
+
+  // It is known by now, so the window is asked only after the yes, and then with the new site.
+  let calls = chat.calls(look.clone());
+  assert_eq!(opened(&chat.is_asked_for(YES).await), FAR);
+  let asked = window.is_asked().await;
+  assert_eq!(asked.page.unwrap().site, "https://far.example");
+  let text = |address: &str, text: &str| {
+    Ok(Said::Text {
+      page: there(3, address),
+      text: text.into(),
+    })
+  };
+  window.says(asked.call, text(FAR, "[1] heading \"Berths\"")).await;
+  assert_eq!(said(calls).await[0], r#""[1] heading \"Berths\"""#);
+
+  // From the web to this computer is asked too, where a page of this computer would not be.
+  let calls = chat.calls(look.clone());
+  let call = window.is_asked().await.call;
+  window.says(call, Err(WhyNot::Elsewhere(url(HOME)))).await;
+  assert_eq!(opened(&chat.is_asked_for(YES).await), HOME);
+  let call = window.is_asked().await.call;
+  // It goes on while it is read, so the agent gets nothing of it before the next yes.
+  window.says(call, text("https://third.example/", "a secret")).await;
+  assert_eq!(opened(&chat.is_asked_for(NO).await), "https://third.example/");
+  let said = said(calls).await;
+  assert!(
+    !said.concat().contains("secret") && !said.concat().contains("Ferry times"),
+    "{said:?}"
+  );
+}
+
+#[tokio::test]
+async fn browser_pane_says_nothing_of_a_site_that_a_click_leads_to() {
+  let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
+  let calls = chat.calls(json!([[1, "click", [12]], [1, "problems", []]]));
+  let call = window.is_asked().await.call;
+  let mut now = there(3, "https://ada:secret@far.example/?a=b");
+  now.problems.push(Problem {
+    number: 1,
+    text: "a secret".into(),
+  });
+  now.happened.push(Happened::Dialog("a secret".into()));
+  window.says(call, Ok(Said::Done(now))).await;
+  assert_eq!(opened(&chat.is_asked_for(NO).await), "https://far.example/?a=b");
+  let said = said(calls).await;
+  assert_eq!(said[0], "null", "the click was done");
+  assert_eq!(
+    said[2],
+    format!("The page beside the chat is at https://far.example/?a=b, {ELSEWHERE}")
+  );
+  assert!(
+    !said.concat().contains("secret") && !said.concat().contains("Title"),
+    "{said:?}"
+  );
+
+  // From `http` to `https` it is the same site.
+  let mut chat = Chat::new(Mode::Write);
+  let mut window = chat.window().await;
+  let calls = chat.calls(json!([[null, "show", ["http://far.example/"]], [1, "click", [12]]]));
+  chat.is_asked_for(YES).await;
+  window.opens_page(there(3, FAR)).await;
+  let asked = window.is_asked().await;
+  assert_eq!(asked.page.unwrap().site, "https://far.example");
+  window.says(asked.call, done(FAR)).await;
+  assert_eq!(self::said(calls).await[1], "null");
+  chat.nobody_is_asked();
+}
+
+#[tokio::test]
+async fn browser_pane_uses_a_page_of_the_person_as_they_have_allowed() {
+  let shown = json!([[null, "shown", []]]);
+  let look = |id: u64| json!([[id, "look", []]]);
+  let text = |page: PageNow| {
+    Ok(Said::Text {
+      page,
+      text: "berths".into(),
+    })
+  };
+  let mut chat = Chat::new(Mode::Write);
+  let mut window = chat.window().await;
+  let calls = chat.calls(shown.clone());
+  let asked = window.is_asked().await;
+  assert_eq!((asked.page, asked.does), (None, Does::List));
+  let let_in = PageNow {
+    let_in: true,
+    ..there(4, FAR)
+  };
+  let pages = vec![there(3, HOME), let_in.clone(), there(5, "https://other.example/")];
+  window.says(asked.call, Ok(Said::Pages(pages))).await;
+  let list: Value = serde_json::from_str(&said(calls).await[0]).unwrap();
+  assert_eq!(
+    list,
+    json!([
+      {"id": 1, "address": HOME},
+      {"id": 2, "address": FAR, "title": "Ferry times"},
+      {"id": 3, "address": "https://other.example/"},
+    ])
+  );
+
+  for (id, page) in [(1, there(3, HOME)), (2, let_in)] {
+    let calls = chat.calls(look(id));
+    let call = window.is_asked().await.call;
+    window.says(call, text(page)).await;
+    assert_eq!(said(calls).await[0], "\"berths\"");
+  }
+  chat.nobody_is_asked();
+  let calls = chat.calls(look(3));
+  assert_eq!(opened(&chat.is_asked_for(NO).await), "https://other.example/");
+  assert!(said(calls).await[0].starts_with("! Nothing was done in this page. The user said no"));
+
+  // What the window does not name any more is not asked for either.
+  let calls = chat.calls(shown);
+  let call = window.is_asked().await.call;
+  window.says(call, Ok(Said::Pages(Vec::new()))).await;
+  assert_eq!(said(calls).await[0], "[]");
+  let closed = &said(chat.calls(look(2))).await[0];
+  assert!(
+    closed.starts_with("! This page is closed, or only the user's now."),
+    "{closed}"
+  );
+}
+
+#[tokio::test]
+async fn browser_pane_says_that_the_window_went_while_an_act_ran() {
+  let click = json!([[1, "click", [12]], [1, "click", [12]]]);
+  let (chat, mut window) = Chat::with_a_page(Mode::Write).await;
+  let mut other = chat.window().await;
+  let calls = chat.calls(click);
+  window.is_asked().await;
+  drop(window);
+  let gone = "The page is gone, with what was typed and signed in to.";
+  assert_eq!(
+    said(calls).await,
+    [
+      format!(
+        "! The window with this page was closed while `click` ran. It isn't known whether that was still done, so do not \
+         simply repeat it. {gone}"
+      ),
+      format!("! The window with this page has been closed, and nothing was done. {gone}"),
+      String::new(),
+    ]
+  );
+  // The other window hears of nothing until a page is opened there.
+  let calls = chat.calls(json!([[null, "show", [HOME]]]));
+  assert_eq!(other.is_asked().await.does, Does::Show(url(HOME)));
+  drop(other);
+  assert_eq!(
+    said(calls).await[0],
+    "! The window was closed before the page was open."
+  );
+
+  let (chat, mut window) = Chat::with_a_page(Mode::Write).await;
+  let calls = chat.calls(json!([[1, "look", []]]));
+  window.is_asked().await;
+  drop(window);
+  let look = format!("! The window with this page was closed while `look` ran. {gone}");
+  assert_eq!(said(calls).await[0], look);
+}
+
+#[tokio::test]
+async fn browser_pane_takes_the_no_of_a_window_for_a_no() {
+  for (name, why, words) in [
+    ("look", WhyNot::Closed, CLOSED.to_owned()),
+    (
+      "click",
+      WhyNot::Closed,
+      format!("{CLOSED} It isn't known whether `click` was still done."),
+    ),
+    ("click", WhyNot::OnlyTheirs, ONLY_THEIRS.to_owned()),
+    ("close", WhyNot::NotToClose, NOT_TO_CLOSE.to_owned()),
+    (
+      "click",
+      WhyNot::TooLate,
+      "`click` could not be done in time, so nothing was done.".to_owned(),
+    ),
+    (
+      "click",
+      WhyNot::Failed("There is no 12.\n[13] button \"Save\"".into()),
+      "`click` did not work.\nThere is no 12.\n[13] button \"Save\"".to_owned(),
+    ),
+  ] {
+    let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
+    let given = if name == "click" { json!([12]) } else { json!([]) };
+    let calls = chat.calls(json!([[1, name, given]]));
+    let call = window.is_asked().await.call;
+    window.says(call, Err(why.clone())).await;
+    assert_eq!(said(calls).await[0], format!("! {words}"), "{name}: {why:?}");
+    chat.nobody_is_asked();
+  }
+
+  let (chat, mut window) = Chat::with_a_page(Mode::Write).await;
+  let calls = chat.calls(json!([
+    [1, "waitForSelector", ["text=Saved", {"timeout": 1500}]],
+    [1, "waitForURL", ["**/done", {"timeout": 1500}]],
+  ]));
+  for _ in 0..2 {
+    let call = window.is_asked().await.call;
+    window.says(call, Err(WhyNot::TooLate)).await;
+  }
+  let said = said(calls).await;
+  assert_eq!(
+    said[0],
+    "! `text=Saved` did not come within 1.5 seconds. `look()` says what the page shows."
+  );
+  assert_eq!(
+    said[1],
+    "! The page did not get to `**/done` in time.\nIt is at http://localhost:8080/ still."
+  );
+}
+
+#[tokio::test]
+async fn browser_pane_gives_a_call_up_that_nobody_waits_for() {
+  let (chat, mut window) = Chat::with_a_page(Mode::Write).await;
+  let calls = chat.calls(json!([[1, "click", [12]]]));
+  let call = window.is_asked().await.call;
+  drop(calls);
+  assert_eq!(window.hears().await, News::LeavePage(call));
+  window.says(call, done(HOME)).await;
+  let calls = chat.calls(json!([[1, "click", [13]]]));
+  let next = window.is_asked().await.call;
+  window.says(call, Err(WhyNot::Closed)).await;
+  window.says(next, done(HOME)).await;
+  window.says(next, Err(WhyNot::Closed)).await;
+  assert_eq!(said(calls).await, ["null", AT_HOME]);
+}
+
+#[tokio::test]
+async fn browser_pane_asks_the_person_once_the_window_shows_the_words() {
+  let ask = json!([[1, "ask", ["Please sign in.\u{202e}"]], [1, "problems", []]]);
+  for (answer, heard) in [(Some(true), "true"), (Some(false), "false"), (None, "false")] {
+    let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
+    let calls = chat.calls(ask.clone());
+    let asked = window.is_asked().await;
+    assert_eq!(
+      (asked.page, asked.does),
+      (home(), Does::Ask(r"Please sign in.\u{202E}".into()))
+    );
+    chat.nobody_is_asked();
+    window.waits(asked.call, true).await;
+    let Some(Question::InPage(question)) = soon(chat.questions.recv()).await else {
+      panic!("it is another question")
+    };
+    let expected = AskedInPage {
+      call: asked.call,
+      site: "http://localhost:8080".into(),
+      words: r"Please sign in.\u{202E}".into(),
+    };
+    assert_eq!((&question.what, &*question.who.agent), (&expected, "Codex"));
+    match answer {
+      Some(done) => question.answer(done),
+      None => drop(question),
+    }
+    assert_eq!(window.hears().await, News::LeavePage(asked.call));
+    window.says(asked.call, Err(WhyNot::Closed)).await;
+    let next = window.is_asked().await;
+    assert_eq!(next.does, Does::Problems);
+    window.says(next.call, done(HOME)).await;
+    assert_eq!(said(calls).await, [heard, "[]", AT_HOME]);
+  }
+}
+
+async fn asks_the_person() -> (
+  Chat,
+  Played,
+  u64,
+  Asked<AskedInPage, bool>,
+  AbortOnDropHandle<ToolAnswer>,
+) {
+  let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
+  let calls = chat.calls(json!([[1, "ask", ["Please sign in."]]]));
+  let call = window.is_asked().await.call;
+  window.waits(call, true).await;
+  let Some(Question::InPage(question)) = soon(chat.questions.recv()).await else {
+    panic!("it is another question")
+  };
+  (chat, window, call, question, calls)
+}
+
+#[tokio::test]
+async fn browser_pane_withdraws_its_question_with_the_page_the_window_and_the_turn() {
+  let (_chat, window, _, mut question, calls) = asks_the_person().await;
+  drop(window);
+  soon(question.withdrawn()).await;
+  question.answer(true);
+  let gone = "! The window with this page was closed while `ask` ran. The page is gone";
+  assert!(said(calls).await[0].starts_with(gone));
+
+  let (_chat, mut window, call, mut question, calls) = asks_the_person().await;
+  drop(calls);
+  soon(question.withdrawn()).await;
+  assert_eq!(window.hears().await, News::LeavePage(call));
+
+  let (_chat, window, call, mut question, calls) = asks_the_person().await;
+  window.says(call, Err(WhyNot::Closed)).await;
+  soon(question.withdrawn()).await;
+  assert_eq!(said(calls).await[0], format!("! {CLOSED}"));
+
+  // A window that cannot show the words, and then nobody is asked.
+  let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
+  let calls = chat.calls(json!([[1, "ask", ["Please sign in."]]]));
+  let call = window.is_asked().await.call;
+  window.says(call, Err(WhyNot::OnlyTheirs)).await;
+  assert_eq!(said(calls).await[0], format!("! {ONLY_THEIRS}"));
+  chat.nobody_is_asked();
+}
+
+#[tokio::test]
+async fn browser_pane_opens_five_pages_and_counts_those_that_the_person_has_closed() {
+  let chat = Chat::new(Mode::Write);
+  let mut window = chat.window().await;
+  let show = || json!([null, "show", [HOME]]);
+  let calls = chat.calls((0..20).map(|_| show()).collect());
+  for number in 1..=5 {
+    window.opens_page(there(number, HOME)).await;
+  }
+  let all = |numbers: &[u64]| Ok(Said::Pages(numbers.iter().map(|number| there(*number, HOME)).collect()));
+  for _ in 5..20 {
+    let asked = window.is_asked().await;
+    assert_eq!(asked.does, Does::List);
+    window.says(asked.call, all(&[1, 2, 3, 4, 5])).await;
+  }
+  let answers = said(calls).await;
+  for answer in &answers[5..20] {
+    assert!(
+      answer.starts_with("! Agents of this chat have opened 5 pages"),
+      "{answer}"
+    );
+  }
+
+  let calls = Chat::calls_as(&chat.helper, json!([show()]));
+  let asked = window.is_asked().await;
+  assert_eq!((asked.does, asked.who.helper), (Does::List, Some(1)));
+  window.says(asked.call, all(&[1, 2, 4, 5])).await;
+  window.opens_page(there(6, HOME)).await;
+  assert!(said(calls).await[0].contains(HOME));
+}
+
+#[tokio::test]
+async fn browser_pane_shares_a_page_and_its_yes_with_the_helpers_of_the_chat() {
+  let mut chat = Chat::new(Mode::Write);
+  let mut window = chat.window().await;
+  let calls = Chat::calls_as(&chat.helper, json!([[null, "show", [FAR]]]));
+  chat.is_asked_for(YES).await;
+  let asked = window.opens_page(there(3, FAR)).await;
+  assert_eq!(asked.who.helper_of.as_deref(), Some("Codex"));
+  said(calls).await;
+
+  let calls = chat.calls(json!([[null, "shown", []], [1, "click", [12]]]));
+  let call = window.is_asked().await.call;
+  window.says(call, Ok(Said::Pages(vec![there(3, FAR)]))).await;
+  let call = window.is_asked().await.call;
+  window.says(call, done(FAR)).await;
+  assert_eq!(said(calls).await[1], "null");
+  chat.nobody_is_asked();
+}
+
+#[tokio::test]
+async fn browser_pane_lists_the_pages_of_all_windows_and_waits_for_none_that_hangs() {
+  let chat = Chat::new(Mode::Write);
+  let (mut one, mut other) = (chat.window().await, chat.window().await);
+  let mut hangs = chat.window().await;
+  let calls = chat.calls(json!([[null, "shown", []]]));
+  for window in [&mut one, &mut other] {
+    let call = window.is_asked().await.call;
+    window.says(call, Ok(Said::Pages(vec![there(3, HOME)]))).await;
+  }
+  let call = hangs.is_asked().await.call;
+  let list: Value = serde_json::from_str(&said(calls).await[0]).unwrap();
+  assert_eq!(list, json!([{"id": 1, "address": HOME}, {"id": 2, "address": HOME}]));
+  assert_eq!(hangs.hears().await, News::LeavePage(call));
+  let calls = chat.calls(json!([[2, "click", [12]]]));
+  assert_eq!(other.is_asked().await.page, home());
+  drop(calls);
+
+  drop((one, other));
+  let calls = chat.calls(json!([[null, "shown", []]]));
+  hangs.is_asked().await;
+  assert_eq!(said(calls).await[0], format!("! {NO_ANSWER}"));
+  hangs.tells(Ask::LooksAt(None)).await;
+}
+
+#[tokio::test]
+async fn browser_pane_tells_once_what_a_page_complains_of_and_what_happened_there() {
+  let (chat, mut window) = Chat::with_a_page(Mode::Write).await;
+  let with = |numbers: &[u64], happened: &[Happened]| {
+    let mut now = there(3, HOME);
+    now.title = "t".repeat(1_000);
+    now.problems = numbers
+      .iter()
+      .map(|number| Problem {
+        number: *number,
+        text: format!("{number} {}", "a".repeat(600)),
+      })
+      .collect();
+    now.happened = happened.to_vec();
+    Ok(Said::Done(now))
+  };
+  let calls = chat.calls(json!([[1, "problems", []], [1, "click", [12]]]));
+  let call = window.is_asked().await.call;
+  window.says(call, with(&(1..=60).collect::<Vec<_>>(), &[])).await;
+  let call = window.is_asked().await.call;
+  window.waits(call, true).await;
+  window.waits(call, false).await;
+  let happened = [
+    Happened::Dialog("Really?".into()),
+    Happened::Dialog("Really?".into()),
+    Happened::WantedFile,
+    Happened::WantedProgram(url("mailto:a@b.example")),
+  ];
+  window.says(call, with(&[59, 60, 61], &happened)).await;
+  let first = said(calls).await;
+  let problems: Vec<String> = serde_json::from_str(&first[0]).unwrap();
+  assert_eq!(problems.len(), MOST_PROBLEMS);
+  assert!(
+    problems[0].starts_with("11 a") && problems[0].len() < 510,
+    "{}",
+    problems[0]
+  );
+  let about = &first[2];
+  assert!(
+    about.contains(&format!(
+      "\nTitle: {}...\nThe user has worked in it meanwhile",
+      "t".repeat(200)
+    )),
+    "{about}"
+  );
+  assert_eq!(about.matches("in a dialog: \"Really?\"").count(), 1, "{about}");
+  assert!(
+    about.contains("wanted a file") && about.contains("\"mailto:a@b.example\""),
+    "{about}"
+  );
+  assert!(
+    about.contains("New problems:\n- 61 a") && !about.contains("- 60 a"),
+    "{about}"
+  );
+
+  let calls = chat.calls(json!([[1, "click", [12]]]));
+  let call = window.is_asked().await.call;
+  window.says(call, with(&[60, 61], &[])).await;
+  assert!(!said(calls).await[1].contains("New problems"));
+}
+
+#[tokio::test]
+async fn browser_pane_waits_for_an_address_from_one_to_the_next() {
+  let (chat, mut window) = Chat::with_a_page(Mode::Write).await;
+  let next = format!("{HOME}done");
+  let calls = chat.calls(json!([
+    [1, "waitForURL", ["**/done", {}, null]],
+    [1, "waitForURL", ["**/done", {}, {"address": HOME, "shown": 0, "until": 3600}]],
+    [1, "waitForURL", ["**/done", {}, {"address": next, "shown": 0, "until": 3600, "fits": true}]],
+  ]));
+  let asked = window.is_asked().await;
+  let at_once = Does::WaitForAddress {
+    other_than: None,
+    within: 10_000,
+  };
+  assert_eq!(asked.does, at_once);
+  window.says(asked.call, done(HOME)).await;
+  let asked = window.is_asked().await;
+  let Does::WaitForAddress { other_than, within } = asked.does else {
+    panic!("{asked:?}")
+  };
+  assert_eq!(other_than, Some(url(HOME)));
+  assert!((3_000_000..=3_600_000).contains(&within), "{within}");
+  window.says(asked.call, done(&next)).await;
+  let said = said(calls).await;
+  assert!(said[0].contains(&format!("\"address\":\"{HOME}\"")), "{said:?}");
+  assert!(said[1].contains(&format!("\"address\":\"{next}\"")), "{said:?}");
+  assert_eq!(said[2], "null");
+}
+
+#[tokio::test]
+async fn browser_pane_goes_round_in_circles_only_so_often() {
+  let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
+  let calls = chat.calls(json!([[1, "click", [12]]]));
+  let first = window.is_asked().await.call;
+  window.says(first, Err(WhyNot::Elsewhere(url(FAR)))).await;
+  chat.is_asked_for(YES).await;
+  let second = window.is_asked().await.call;
+  window.says(second, Err(WhyNot::Elsewhere(url(HOME)))).await;
+  chat.is_asked_for(YES).await;
+  for to in [FAR, HOME, FAR] {
+    let call = window.is_asked().await.call;
+    window.says(call, Err(WhyNot::Elsewhere(url(to)))).await;
+  }
+  let said = said(calls).await;
+  assert!(
+    said[0].starts_with("! The page goes on from one site to the next without end"),
+    "{said:?}"
+  );
+  chat.nobody_is_asked();
+}

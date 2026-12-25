@@ -292,6 +292,7 @@ impl Office {
       agents,
       servers: Arc::new(Servers::new(keys.clone())),
       browser: Browser::with(options),
+      pages: Arc::default(),
       search: Arc::new(WebSearch::new(Arc::new(searching))),
       data: folder.path().join("data"),
       logs: path("logs"),
