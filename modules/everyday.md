@@ -69,6 +69,10 @@ The state of a task that is not merged stands in Multica; see "Tasks" in `AGENTS
 | 110 | 9 | Commands of your own in JavaScript: the window | js-window | planned |
 | 111 | 6 | What the trial of later messages has found | later-tried | planned |
 | 112 | 6 | Choosing the time from lists | time-lists | planned |
+| 113 | 8 | Worktrees: the runner | worktrees | planned |
+| 114 | 9 | Helpers side by side: the runner | helpers-together | planned |
+| 115 | 10 | Worktrees and helpers side by side: the window | together-window | planned |
+| 116 | 11 | simpleharness builds itself | builds-itself | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
@@ -773,5 +777,64 @@ but nothing of v1 may stand in its way.
   - Its questions, lines and notices are told apart from an agent's and from ours.
   - "New command" asks for a name, writes a small one that works, and opens it; "Open folder" opens the folder. With none there is a sentence that says where they are. "Take back" has it ask again.
 - **Not here.** An editor.
+
+## simpleharness builds itself
+
+Tasks 113 to 116. On 25 December the user asked "when can we develop simpleharness thru simpleharness?" and moved worktrees and helpers that work side by side into the first version; workflows stay in version 2. The measure is what the user does today with
+several agents: some build, each in a worktree, others review, and one leads. The window has to be drawn first, and 115 begins after the user's yes to that.
+
+### 113. Worktrees: the runner
+
+- **Goal.** A chat, and later a helper, can work in a worktree of the project, so that two never write over each other.
+- **Files.** `core`: a new `worktrees.rs` with its folder; `work/room.rs`, `chats`, `tools/path*`, `tools/approval.rs`, the lock for changes, `instructions.rs`, `conversation/changes*`; `link`: `chat.rs`, `messages.rs`; the agents that practise;
+  `docs/tools.md`, `docs/tools/approval.md`, a page of its own in `docs/`.
+- **Given.** A worktree that lies in `.claude/worktrees/<name>` is a project like any other for the rules already, see `docs/tools/approval.md`. 107 and 111 are merged, for they change the same places.
+- **First commit.** What the window asks and is told: whether a project can have worktrees and why not; a new chat with one, from which branch; its folder, its branch, what is not committed and not merged in it; removing it.
+- **Done when.**
+  - A new chat can begin in a worktree: a branch of its own from the commit that the project is at, in `.simpleharness/worktrees/<name>`, which git leaves out by `.git/info/exclude` and not by a file of the project. The name comes from the chat, and
+    never takes one that is there. What was not committed in the project is not in it, and the window can say how many files that is.
+  - The chat stays a chat of its project. Its workspace is the worktree with the trusted folders, and no longer the project's folder: a change there asks, also by an absolute path, a link or `..`. Rules, skills and commands of the project are those of the worktree.
+  - Changes wait for each other by folder and not by chat: two chats in two worktrees write and run commands at the same moment, two in one folder do not write over each other, as today.
+  - The runner does the work of git itself, with the git that is installed, without hooks and without a window, and says in one sentence what went wrong: no git, no repository, no commit yet, a path too long, a disk that is full, a branch that is checked out already, a folder that
+    is locked by another program.
+  - Nothing is lost without a word: removing a worktree says what is not committed and what is in no other branch. A yes to that removes the folder; the branch stays as long as something of it is merged nowhere. The same when its chat is archived or deleted, and nothing goes by itself.
+  - A worktree that somebody has removed by hand, moved, or that another program made: the chat says so and can be given a new one from its branch. After a crash in the middle of making or removing one, nothing half done is left that stops the next.
+  - "Undo" and going back with files count in the worktree and touch nothing outside of it.
+- **Not here.** Merging, which the agents do with git as they do today. Files that git does not know, such as `.env`, are not copied into it; that is said.
+
+### 114. Helpers side by side: the runner
+
+- **Goal.** An agent gives work to several helpers at once, goes on or ends its turn, and is told when each is done.
+- **Files.** `core`: `tools/delegate.rs`, `work/helpers*`, `work/room/kit.rs`, `conversation/woken.rs` and `shared.rs`, `question.rs`, `approval`; `link`: `chat.rs`; the agents that practise; `docs/tools/helpers.md`, `docs/tools.md`, `docs/tools/skills.md`.
+- **Given.** 113. Tasks 93 and 97: an agent is told when a task ends, and a turn begins by itself.
+- **First commit.** What the window is told of several helpers: each with its state, its task, its worktree, and which questions wait behind the one that is shown.
+- **Done when.**
+  - Several calls of `delegate` in one step run at the same time and each gives its answer. With `background` it returns at once with the number of the helper, and the agent is told when that is done, as of a task: after its step, or by a turn that begins by itself, also without a window.
+  - With `worktree` a helper works in one of its own, from the commit of the agent's folder. The answer names its branch, its commits and what it left uncommitted. Without it the helper works in the folder of the chat, where changes wait for each other.
+  - `role` takes the name of a file in `.claude/agents`, or in `.agents/agents`, of the project or of your own folder: its text stands before the task, as Claude Code has it. What it may not use, `disallowedTools`, it does not get. An unknown name is refused with those that there are.
+  - `read_only`: a helper that can change nothing and is not asked about it, for a review.
+  - Six work at once in one chat, more wait, and the agent is told so. A helper still has no helpers of its own.
+  - **Stop ends all of them**, those in the background too, with their commands; each can go on later. "Stop everything and close", a limit of an account, a chat that is deleted or goes back behind them: a test for each, and nobody works on unseen.
+  - Questions and approvals of several come one after the other, each with who asks, and answering one does not hold back the others. What is allowed for the chat holds for all of them.
+  - A small tool lists the helpers of the chat with their state and ends one.
+  - After the runner was started again the agent is told which were cut off and what is in their worktrees.
+- **Not here.** The window. Scripts that lead agents, which are workflows.
+
+### 115. Worktrees and helpers side by side: the window
+
+- **Goal.** One chooses a worktree for a chat, sees at any time who works where, and loses nothing when it is over.
+- **Files.** To be named once it is drawn. Begins from the first commits of 113 and 114 and after the user's yes to the drawings.
+- **To draw.** The choice under the box of a new chat; where one sees that a chat is in a worktree, with its branch; what is left in one when the chat is archived or deleted; the pane and the card with six helpers, each with its worktree and its changes; the step of a helper in the background, and the line when it is
+  done; a question while others wait; "Stop" with helpers in the background.
+
+### 116. simpleharness builds itself
+
+- **Goal.** A task of simpleharness goes from its issue to a merge in simpleharness.
+- **Files.** `.claude/skills/task`, `module`; `.claude/agents/*`, only as the user agrees; `docs/`; what the trial finds.
+- **Given.** 108, 114 and 115, and Multica as an MCP server in the app.
+- **Done when.**
+  - The skill `task` works in Claude Code and in simpleharness alike: its steps name the roles and not the tools of one program.
+  - A real small issue from the backlog is built, reviewed by another agent, tested and merged by agents in simpleharness, and what got in the way is written down as issues. It uses the accounts of the user, who is asked before.
+- **Not here.** The skill `module` with its script: that is a workflow.
 
 ## Left out
