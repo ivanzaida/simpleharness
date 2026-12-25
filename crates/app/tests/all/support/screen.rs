@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use lurq::app::ctx::Ctx;
@@ -91,6 +92,17 @@ impl<'s> Screen<'s> {
       let shown = known.shown().get_untracked();
       shown.number.get_untracked() == Some(chat) && shown.opening.get_untracked() == Opening::There
     });
+  }
+
+  pub fn hears_a_key_on_the_page(&mut self) -> bool {
+    let has_heard = Arc::new(AtomicBool::new(false));
+    let hears = has_heard.clone();
+    let _listening = self.desk.keys.listen("F9", move || {
+      hears.store(true, Ordering::Relaxed);
+      true
+    });
+    self.key("F9");
+    has_heard.load(Ordering::Relaxed)
   }
 
   #[track_caller]

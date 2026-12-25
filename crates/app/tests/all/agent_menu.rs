@@ -1031,6 +1031,37 @@ fn agent_menu_says_that_an_account_is_signed_out_when_it_asks_for_new_models() {
 }
 
 #[test]
+fn agent_menu_has_no_open_efforts_of_an_account_that_is_found_signed_out() {
+  let stage = Stage::drawn();
+  let mut screen = begun(&stage);
+  let opens = |screen: &mut Screen<'_>| {
+    press(screen, "agent");
+    press(screen, "agent-Claude Code");
+  };
+  opens(&mut screen);
+  key(&mut screen, "Esc");
+  screen.wait(FEW_MINUTES);
+  is_signed_out(&stage, |ask| matches!(ask, Ask::Standing(account) if account == CLAUDE));
+  let held = stage.holds_replies(|ask| matches!(ask, Ask::Standing(_)));
+  opens(&mut screen);
+  press(&mut screen, "effort");
+  assert!(screen.is_there("effort-high"));
+  held.go();
+  screen.awaits_id("sign-in");
+  screen.settle();
+  assert!(!screen.is_there("effort-high"));
+  key(&mut screen, "Esc");
+  assert!(!screen.is_there("agent-menu") && screen.hears_a_key_on_the_page());
+
+  screen.wait(FEW_MINUTES);
+  stage.obeys();
+  opens(&mut screen);
+  screen.awaits_id("effort");
+  screen.settle();
+  assert!(!screen.is_there("effort-high"), "nobody has opened them");
+}
+
+#[test]
 fn agent_menu_finds_the_names_that_stand_in_no_list() {
   let stage = Stage::drawn();
   stage.change(gateway);
