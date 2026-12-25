@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use crate::scene::Scene;
-use crate::site::{ABOUT_CSV, FIGMA, GITHUB, TIMETABLE};
+use crate::site::{ABOUT_CSV, FIGMA, GITHUB, TICKETS, TIMETABLE};
 
 pub async fn page(scene: &mut Scene<'_>) {
   scene.say("The timetable is on the web too. I read it there.").await;
@@ -9,6 +9,47 @@ pub async fn page(scene: &mut Scene<'_>) {
     scene
       .say("The page has four departures. The first ferry leaves the harbour at 07:40.")
       .await;
+  }
+}
+
+pub async fn browser(scene: &mut Scene<'_>) {
+  scene.say("I try whether one can book a ticket.").await;
+  let look = format!(
+    "await page.goto({});\nshow(await page.look());\nawait page.screenshot();",
+    json!(TICKETS)
+  );
+  if scene.try_to("browser", json!({"code": look})).await.is_none() {
+    return;
+  }
+  let book = "await page.fill(\"#who\", \"Ada\");\nawait page.selectOption(\"#route\", \"B1\");\nawait \
+              page.click(\"text=Book\");\nawait page.waitForSelector(\"text=Booked\");\nshow(await \
+              page.look(\"#said\"));\nawait page.screenshot();";
+  if scene.try_to("browser", json!({"code": book})).await.is_some() {
+    scene.say("It works: Ada has a ticket for the lighthouse.").await;
+  }
+}
+
+pub async fn link(scene: &mut Scene<'_>) {
+  scene
+    .say("The tickets have a link to a map at another site. I follow it.")
+    .await;
+  let there = format!(
+    "await page.goto({});\nawait page.click(\"text=Map of the island\");\nshow(await page.look());",
+    json!(TICKETS)
+  );
+  let back = "await page.click(\"text=Back to the tickets\");\nshow(await page.look());".into();
+  for (code, said) in [
+    (
+      there,
+      "The lighthouse stands in the north. I look once more where the page is.",
+    ),
+    ("show(await page.look());".into(), "Now back to the tickets."),
+    (back, "Both links work."),
+  ] {
+    if scene.try_to("browser", json!({ "code": code })).await.is_none() {
+      return;
+    }
+    scene.say(said).await;
   }
 }
 

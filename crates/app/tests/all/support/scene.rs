@@ -830,6 +830,19 @@ pub fn runs(call: ToolCall, command: &str, background: bool) -> Question {
   })
 }
 
+pub fn opens_a_site(call: ToolCall) -> Approval {
+  let script = call.arguments["code"].as_str().unwrap().to_owned();
+  Approval {
+    needs: vec![Need::Open {
+      url: "https://ferries.example/timetable".parse().unwrap(),
+      script: Part::Whole(script),
+    }],
+    changes: Vec::new(),
+    offers: vec![Offer::Site("ferries.example".to_owned())],
+    call,
+  }
+}
+
 pub fn calls_a_server(call: ToolCall, server: &str, tool: &str) -> Question {
   let (server, tool) = (server.to_owned(), tool.to_owned());
   Question::Approval(Approval {

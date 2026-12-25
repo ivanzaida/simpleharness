@@ -13,16 +13,21 @@ The mode of the chat decides, for every agent and for the helpers it starts.
 | changing [what other programs run by themselves](#what-other-programs-run-by-themselves), such as anything in `.git` or `.vscode` | asks | asks | runs |
 | `run_command`, `send_to_task` to a command | asks | asks | runs |
 | `web_search`, `web_fetch` | asks | asks | runs |
+| `browser` at an address of this computer | asks | runs | runs |
+| `browser` at any other address | asks | asks | runs |
 | tools of your MCP servers, `list_mcp_resources`, `read_mcp_resource` | asks | asks | runs |
 | reading a file that is [likely to hold keys](#files-that-are-likely-to-hold-keys), such as `.env` or `id_ed25519` | asks | asks | runs |
 | any file outside the workspace | asks | asks | runs |
 
 The other everyday tools never ask: they change nothing by themselves, and what a helper does goes through the same check. The
-web asks because an address or a search can carry something out of your project. For the tools of step 4 this is decided when
-they are built. To write a file with keys is like writing any other: only reading it asks in "Workspace write".
+web asks because an address or a search can carry something out of your project. An address of this computer is mostly what the
+agent builds, so `browser` opens it in "Workspace write" without a question, but not if a page from the web leads there. For the
+other tools of step 4 this is decided when they are built. To write a file with keys is like writing any other: only reading it
+asks in "Workspace write".
 
 - A call asks if one part of it asks, and then you see all of it: each file before and after, the command, or what is typed into
   one and whether its input is closed after that. A program that reads to the end, such as `sort`, begins only then.
+- `browser` asks in the middle of its script, once that comes to the address, and you see both. The script waits for your answer.
 - What is too large to be shown is left out, and the question says so. Of a file you then see how large it is before and after,
   but not what is changed. One question shows up to 16 MB.
 - What nobody could see is written out as its number: `\u{202E}` for the character that turns the direction of the writing, and
@@ -117,7 +122,7 @@ has ended, which it does when no window is open and nothing works any more, the 
 | this tool | everything it does inside the workspace, except for files with keys and what other programs run | changes to files in "Workspace read", and web searches |
 | this tool of a server | that tool with any arguments | a tool of an MCP server |
 | all of a server | its tools and documents | a tool or a document of an MCP server |
-| this site | every page of the same host and port | a web page |
+| this site | every page of the same host and port, for `web_fetch` and `browser` | a web page |
 | trust this folder | everything in it, as if it were a part of the project | files outside the workspace |
 
 - Each offer is enough for the whole call, or it is not there. Only "trust this folder" is offered in any case. In "Workspace read" a
@@ -161,6 +166,9 @@ Each record of a call says in `decided` who let it run:
 | `"earlier"` | you, with something you allowed for the rest of the chat |
 | `"person"` | you, when you were asked about this call |
 | `"refused"` | you said no, or nobody was there to answer |
+
+Each site that `browser` opens and each file that it gives to a page has a record of its own, with the site or the path in `needed`, beside
+the one of the whole call.
 
 `decided` is missing where the tool itself refused the call, where the call had become another one while you were asked, and in older
 records.

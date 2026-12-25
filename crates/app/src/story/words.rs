@@ -83,8 +83,9 @@ fn whole(plain: &mut String) -> Option<Drawn> {
 }
 
 impl Outcome {
-  pub fn says(self, words: &Words) -> Arc<str> {
+  pub fn says(&self, words: &Words) -> Arc<str> {
     match self {
+      Self::AtSite(site) => site.as_str().into(),
       Self::Denied => words.t("steps.result.denied"),
       Self::Failed => words.t("steps.result.failed"),
       Self::Stopped => words.t("steps.result.stopped"),
@@ -92,9 +93,9 @@ impl Outcome {
       Self::InBackground => words.t("steps.result.in_background"),
       Self::GoesOnInBackground => words.t("steps.result.goes_on"),
       Self::LeavesRunning => words.t("steps.result.leaves_running"),
-      Self::TestsPassed(many) => words.t_count("steps.result.tests_passed", many),
-      Self::TestsFailed(many) => words.t_count("steps.result.tests_failed", many),
-      Self::Exit { code } => words.t_args("steps.result.exit_code", [("code", code)]),
+      Self::TestsPassed(many) => words.t_count("steps.result.tests_passed", *many),
+      Self::TestsFailed(many) => words.t_count("steps.result.tests_failed", *many),
+      Self::Exit { code } => words.t_args("steps.result.exit_code", [("code", *code)]),
     }
   }
 }

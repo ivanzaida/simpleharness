@@ -626,7 +626,7 @@ fn runner_looks_only_at_projects_that_it_knows() {
   });
 }
 
-fn ordinary_calls() -> [(&'static str, Value); 22] {
+fn ordinary_calls() -> [(&'static str, Value); 23] {
   [
     ("list_files", json!({})),
     ("search", json!({"pattern": "one"})),
@@ -647,6 +647,7 @@ fn ordinary_calls() -> [(&'static str, Value); 22] {
     ("stop_task", json!({"task": 1})),
     ("web_search", json!({"query": "ferries"})),
     ("web_fetch", json!({"url": "https://example.com/"})),
+    ("browser", json!({"code": "await page.goto('https://example.com/');"})),
     ("ask_user", json!({"questions": [{"question": "Which one?"}]})),
     ("present_plan", json!({"title": "Look", "plan": "At all."})),
     (
@@ -755,8 +756,10 @@ fn runner_offers_the_built_in_tools_of_the_settings_and_asks_as_they_say() {
       screen.open(chat).await;
       screen.say(chat, &account, "Use all of them.").await;
       let [mut asked, failed] = allow_all(&mut screen, chat).await;
-      assert_eq!(failed, ["web_fetch"], "{mode:?}");
+      assert_eq!(failed, ["web_fetch", "browser"], "{mode:?}");
       let asks = |tool: &&BuiltIn| match tool.asks_up_to {
+        // It asks in the middle of its script, for which there is no browser here.
+        _ if tool.name == "browser" => false,
         None => false,
         Some(Mode::Read) => mode == Mode::Read,
         Some(_) => mode != Mode::Autopilot,
