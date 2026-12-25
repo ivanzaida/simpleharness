@@ -9,13 +9,15 @@ use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::details::{
-  Changes, Context, Environment, Held, Helpers, OnPress, Press, Server, ServerState, Servers, Tasks, Usage, column,
+  Browser, Changes, Context, Environment, Held, Helpers, OnPress, Press, Server, ServerState, Servers, Tasks, Usage,
+  column,
 };
 use simpleharness_ui::pane::{Helper, Task};
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::usage::Allowance;
 
 use super::{five_helpers, four_tasks, high, server};
+use crate::pages::browser::two_pages;
 use crate::show::note;
 use crate::used::Used;
 
@@ -30,7 +32,7 @@ pub struct ToTry {
   helpers: Arc<[Helper]>,
   tasks: Arc<[Task]>,
   usage: Arc<[Allowance]>,
-  open: [Signal<bool>; 5],
+  open: [Signal<bool>; 6],
   on_press: OnPress,
   _connects: Timeout,
 }
@@ -97,26 +99,32 @@ impl Component for ToTry {
       helpers: five_helpers(now).into(),
       tasks: four_tasks(now).into(),
       usage: Used { now }.plan(71).into(),
-      open: [false; 5].map(Signal::new),
+      open: [false; 6].map(Signal::new),
       on_press,
       _connects: connects,
     }
   }
 
   fn render(&self, _: &mut Ctx) -> impl Into<Element> {
-    let [context, usage, helpers, tasks, servers] = self.open.clone();
+    let [browser, context, usage, helpers, tasks, servers] = self.open.clone();
     let on_press = || self.on_press.clone();
     let held = |agent: &str, holds, fits| Held {
       agent: agent.to_owned(),
       holds,
       fits: Some(fits),
     };
-    let cards: [Element; 7] = [
+    let cards: [Element; 8] = [
       Environment {
         folder: r"E:\code\ferry-times".into(),
         trusted: 2,
         branch: Some("main".into()),
         instructions: Some(self.instructions.get()),
+        on_press: on_press(),
+      }
+      .into(),
+      Browser {
+        pages: two_pages().into(),
+        is_open: browser,
         on_press: on_press(),
       }
       .into(),

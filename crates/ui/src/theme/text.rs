@@ -10,7 +10,7 @@ use lurq::node::color::Color;
 use lurq::node::padding::Padding;
 use lurq::ui::{CodeBlock, FontFamily, PartStyle, Recipe, RichTextEditor, RichTextEditorPart as Part, TOOLTIP_DELAY};
 
-use super::{CODE, Radius, Shade, Space, Type};
+use super::{CODE, Radius, SYMBOLS, Shade, Space, Type};
 use crate::reply::block;
 
 const NOTHING: Color = Color::new(0, 0, 0, 0);
@@ -112,6 +112,16 @@ pub fn link() -> MarkdownInlineStyle {
         color: Some(NOTHING),
         ..TextUnderline::new()
       }),
+      ..MarkdownTextStyle::default()
+    },
+  }
+}
+
+pub fn sign() -> MarkdownInlineStyle {
+  MarkdownInlineStyle {
+    text: MarkdownTextStyle {
+      color: Some(Shade::Soft.into()),
+      font_family: Some(SYMBOLS.into()),
       ..MarkdownTextStyle::default()
     },
   }

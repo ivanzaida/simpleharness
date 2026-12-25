@@ -205,7 +205,7 @@ fn details_are_used_with_the_keyboard() {
     ])
   });
   let mut way = Vec::new();
-  for _ in 0..8 {
+  for _ in 0..9 {
     screen.key("Tab");
     way.extend(screen.focus());
   }
@@ -215,6 +215,7 @@ fn details_are_used_with_the_keyboard() {
       "project-folder",
       "trusted-folders",
       "instructions",
+      "open-browser",
       "context",
       "servers",
       "server-Figma",
@@ -353,7 +354,7 @@ fn details_leave_out_what_is_not_there() {
   });
   assert_eq!(
     says(&screen, "card"),
-    r"Environment ferry-times · E:\code Instructions · AGENTS.md"
+    r"Environment ferry-times · E:\code Instructions · AGENTS.md Browser Open"
   );
   let one = alone(Environment {
     trusted: 1,
