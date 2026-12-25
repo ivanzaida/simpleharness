@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use serde_json::json;
 use simpleharness::known::{OpenChat, Opening};
 use simpleharness::place::{Page, Pane, Place};
 use simpleharness_link::approval::Mode;
@@ -623,6 +624,15 @@ fn slash_init_puts_a_request_into_the_box() {
   assert_eq!(said(&stage), [message(&request, None)]);
 }
 
+fn shows_a_plan(chat: &mut Conversation, call: &str) -> u64 {
+  let plan = ProposedPlan {
+    title: "Skip blank lines".to_owned(),
+    plan: "1. Skip them.".to_owned(),
+  };
+  chat.calls(call, "present_plan", json!({"title": plan.title, "plan": plan.plan}));
+  chat.asks(who("Codex"), Question::Plan(plan))
+}
+
 fn mode(screen: &mut Screen<'_>) -> String {
   says(screen, "under-box-mode")
 }
@@ -652,18 +662,7 @@ fn slash_plan_says_under_the_box_that_a_plan_comes_first() {
     (String::new(), first.to_owned())
   );
 
-  let question = stage.chat(CSV, |chat| {
-    let plan = ProposedPlan {
-      title: "Skip blank lines".to_owned(),
-      plan: "1. Skip them.".to_owned(),
-    };
-    chat.calls(
-      "p1",
-      "present_plan",
-      serde_json::json!({"title": plan.title, "plan": plan.plan}),
-    );
-    chat.asks(who("Codex"), Question::Plan(plan))
-  });
+  let question = stage.chat(CSV, |chat| shows_a_plan(chat, "p1"));
   screen.settle();
   assert_eq!(mode(&mut screen), first);
   stage.chat(CSV, |chat| {
@@ -683,6 +682,68 @@ fn slash_plan_says_under_the_box_that_a_plan_comes_first() {
   stage.chat(CSV, done);
   screen.settle();
   assert_eq!(mode(&mut screen), "Autopilot", "the next message goes as before");
+}
+
+#[test]
+fn slash_plan_holds_under_the_box_for_as_long_as_the_runner_says() {
+  let planned = |after: fn(&mut Conversation)| {
+    let mut chat = csv(Far::Passed);
+    chat.said_as(&message("/plan Skip blank lines", Some(Command::Plan)));
+    chat.begins(&codex());
+    after(&mut chat);
+    let stage = Stage::with(world_with(chat));
+    mode(&mut opened(&stage))
+  };
+  let (first, after_that) = ("Plan first, then Workspace write", "Workspace write");
+  for (what, after, expected) in [
+    (
+      "closed without a yes, it holds for the rest of the turn",
+      (|chat| {
+        let question = shows_a_plan(chat, "p1");
+        chat.answered(question, Reply::Dropped);
+        chat.fails("p1", "The user has closed it.");
+      }) as fn(&mut Conversation),
+      first,
+    ),
+    (
+      "but not for the one after it",
+      |chat| {
+        let question = shows_a_plan(chat, "p1");
+        chat.answered(question, Reply::Dropped);
+        chat.fails("p1", "The user has closed it.");
+        chat.ends(Ended::Stopped);
+        chat.begins(&codex());
+      },
+      after_that,
+    ),
+    (
+      "a turn that is tried again wants one as well",
+      |chat| {
+        chat.ends(Ended::Stopped);
+        chat.begins(&codex());
+      },
+      first,
+    ),
+    (
+      "and so does one that the agent had planned",
+      |chat| {
+        chat.ends(Ended::Done);
+        chat.has_planned_by_itself(What::Said("Look again.".to_owned()), "Codex", None);
+        chat.begins(&codex());
+      },
+      first,
+    ),
+    (
+      "while it is summed up nothing is done",
+      |chat| {
+        chat.ends(Ended::Done);
+        chat.sums_up(&codex(), "");
+      },
+      after_that,
+    ),
+  ] {
+    assert_eq!(planned(after), expected, "{what}");
+  }
 }
 
 fn line_of_the_summary(screen: &Screen<'_>) -> String {

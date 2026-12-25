@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -24,7 +26,7 @@ use crate::chat::servers_menu::{ServersMenu, ServersMenuProps};
 use crate::chat::slash;
 use crate::desk::Desk;
 use crate::known::{Known, OpenChat, Opening, Room};
-use crate::story::{Became, Key, Says};
+use crate::story::{Became, Key, Line, Says};
 
 #[derive(Clone, PartialEq)]
 pub struct UnderBoxProps {
@@ -243,21 +245,35 @@ fn waits_for_a_plan(chat: &OpenChat) -> bool {
     let now = listed.as_ref().map(|listed| listed.chat.now);
     now.is_some_and(|now| now != Now::Idle)
   });
-  let wants_it = |says: &Says| match says {
-    Says::You {
-      is_meanwhile: false,
-      command,
-      ..
-    } => Some(*command == Some(Command::Plan)),
-    Says::ProposedPlan(plan) if plan.became == Became::Approved => Some(false),
-    // That is no turn, and no tool runs in it.
-    Says::Compacts(compacts) if compacts.became.is_none() => Some(false),
-    _ => None,
-  };
-  chat.lines.with(|lines| {
-    let last = || lines.iter().rev().find_map(|line| wants_it(&line.says));
-    works && last().unwrap_or_default()
-  })
+  works && chat.lines.with(|lines| wants_a_plan(lines))
+}
+
+/// As the runner decides it. A turn can also begin without a message of yours, when one is tried again or an agent is woken.
+fn wants_a_plan(lines: &[Arc<Line>]) -> bool {
+  let mut is_an_earlier_turn = false;
+  for line in lines.iter().rev() {
+    match (&line.says, line.key) {
+      (Says::Agent { .. }, Key::Entry(_)) => is_an_earlier_turn = true,
+      (Says::ProposedPlan(plan), _) => match plan.became {
+        Became::Approved => return false,
+        // For the rest of that turn it still holds.
+        Became::Dropped if is_an_earlier_turn => return false,
+        _ => {}
+      },
+      // That is no turn, and no tool runs in it.
+      (Says::Compacts(compacts), _) if compacts.became.is_none() => return false,
+      (
+        Says::You {
+          is_meanwhile: false,
+          command,
+          ..
+        },
+        _,
+      ) => return *command == Some(Command::Plan),
+      _ => {}
+    }
+  }
+  false
 }
 
 /// A memo follows only what its first run has read, and `goes_with` and `mode` stop reading at the first that decides.
