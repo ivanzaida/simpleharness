@@ -1095,16 +1095,109 @@ fn menus_close_when_what_they_stand_in_leaves_the_page() {
   assert!(screen.is_there("rename"));
 }
 
+struct TakenAway {
+  handle: Handle,
+  second: Handle,
+  _listening: Listening,
+}
+
+#[derive(Clone)]
+struct HasMenus {
+  first: Signal<bool>,
+  second: Signal<bool>,
+  behind: Heard,
+}
+
+impl PartialEq for HasMenus {
+  fn eq(&self, other: &Self) -> bool {
+    (self.first.id(), self.second.id()) == (other.first.id(), other.second.id())
+  }
+}
+
+impl Component for TakenAway {
+  type Props = HasMenus;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let hears = ctx.props::<HasMenus>().behind.hears("the page");
+    let listening = keys::on_page(ctx, "Ctrl+N", move || {
+      hears();
+      true
+    });
+    Self {
+      handle: Handle::new(ctx),
+      second: Handle::new(ctx),
+      _listening: listening,
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let has = ctx.props::<HasMenus>().clone();
+    if !has.first.get() {
+      return Column::new();
+    }
+    let first = menu(&self.handle).item(item("Rename").id("rename"));
+    let second = menu(&self.second).item(item("Low").id("low"));
+    let first = match has.second.get() {
+      true => first.opens(item("Effort").id("effort"), second),
+      false => first,
+    };
+    let button = self.handle.on(menu_button("Opens")).id("opens").mount(ctx);
+    Column::new().padding_top(20.0).child(button).child(first)
+  }
+}
+
+#[test]
+fn menus_that_are_taken_away_while_they_are_open_are_closed() {
+  for (opens_second, takes_only_second) in [(false, false), (true, false), (true, true)] {
+    let has = HasMenus {
+      first: Signal::new(true),
+      second: Signal::new(true),
+      behind: Heard::default(),
+    };
+    let taken = if takes_only_second { &has.second } else { &has.first };
+    let mut screen = Screen::of(SIZE, {
+      let has = has.clone();
+      move |ctx| ctx.mount::<TakenAway>(has.clone())
+    });
+    screen.click("opens");
+    if opens_second {
+      screen.click("effort");
+    }
+    screen.settle();
+    screen.key("Ctrl+N");
+    assert_eq!(screen.is_there("low"), opens_second);
+    assert!(screen.is_there("rename") && has.behind.take().is_empty());
+
+    taken.set(false);
+    screen.settle();
+    assert_eq!(screen.is_there("rename"), takes_only_second);
+    if takes_only_second {
+      screen.key("Esc");
+      screen.settle();
+    }
+    screen.key("Ctrl+N");
+    assert_eq!(has.behind.take(), ["the page"], "no menu keeps a key that nobody sees");
+
+    taken.set(true);
+    screen.settle();
+    assert!(!screen.is_there("rename"));
+    screen.click("opens");
+    screen.settle();
+    assert!(screen.is_there("effort") && !screen.is_there("low"));
+  }
+}
+
 #[test]
 fn menus_are_still_drawn_until_the_frame_after_they_were_closed() {
   let made: Arc<OnceLock<Handle>> = Arc::default();
+  let has_menu = Signal::new(true);
   let mut screen = Screen::of(SIZE, {
-    let made = made.clone();
+    let (made, has_menu) = (made.clone(), has_menu.clone());
     move |ctx| {
       let handle = made.get_or_init(|| Handle::new(ctx));
       let button = handle.on(menu_button("Opens")).id("opens").mount(ctx);
-      let menu = menu(handle).items(lines(3));
-      Column::new().child(button).child(menu).into()
+      let menu = has_menu.get().then(|| menu(handle).items(lines(3)));
+      Column::new().child(button).with_children(menu).into()
     }
   });
   let handle = made.get().unwrap();
@@ -1117,6 +1210,13 @@ fn menus_are_still_drawn_until_the_frame_after_they_were_closed() {
     assert!(handle.is_open_or_still_drawn());
   });
   assert!(!handle.is_open_or_still_drawn());
+
+  screen.click("opens");
+  screen.settle();
+  assert!(handle.is_open_or_still_drawn());
+  has_menu.set(false);
+  screen.settle();
+  assert!(!handle.is_open_or_still_drawn(), "nothing of it is left to draw");
 }
 
 #[test]
