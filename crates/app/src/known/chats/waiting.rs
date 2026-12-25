@@ -68,6 +68,27 @@ pub fn take_out(chat: &OpenChat, waiting: u64, then: impl FnOnce(Taken) + Send +
   });
 }
 
+/// `then` may hold nothing of the window, which can close before the answer comes.
+pub fn hold_planned(chat: &OpenChat, planned: u64, then: impl FnOnce(Taken) + Send + 'static) {
+  let Some((known, id)) = of(chat) else {
+    return;
+  };
+  let held = asking(&known, Ask::HoldPlanned { chat: id, planned });
+  let kept_open = chat.keep_open();
+  known.spawn(async move {
+    let _kept_open = kept_open;
+    then(taken(held.await));
+  });
+}
+
+pub fn let_go_planned(chat: &OpenChat, planned: u64) {
+  if let Some((known, id)) = of(chat) {
+    let let_go = asking(&known, Ask::LetGoPlanned { chat: id, planned });
+    // A runner that is gone holds nothing back any more.
+    known.spawn(async move { drop(let_go.await) });
+  }
+}
+
 pub fn put_back(chat: &OpenChat, row: Arc<Waiting>, taken: TakenOut) {
   let Some((known, id)) = of(chat) else {
     return;

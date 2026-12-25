@@ -6,7 +6,7 @@ mod waiting;
 pub use list::OfList;
 pub use sending::{send, stop, try_again, waits, waits_no_more};
 pub use stand::OfLook;
-pub use waiting::{put_back, put_back_all, send_now, take_out, tell_now};
+pub use waiting::{hold_planned, let_go_planned, put_back, put_back_all, send_now, take_out, tell_now};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use lurq::core::{Effect, Signal};
 use simpleharness_link::chat::{ChatId, Message};
+use simpleharness_link::later::When;
 use simpleharness_link::messages::{Ask, Refusal, Reply, Until};
 use simpleharness_ui::signals::{Truth, set};
 use tokio_util::sync::CancellationToken;
@@ -49,6 +50,7 @@ pub struct Keeping {
   /// A chat whose message is on its way moves only if the message comes back.
   moves_to: Option<String>,
   waits_on: Option<Place>,
+  pub goes_at: Option<When>,
   is_tried_again: bool,
 }
 
@@ -181,6 +183,10 @@ fn look(known: &Known, chat: &OpenChat, id: ChatId) {
     return;
   };
   let opened = asking(known, Ask::Open { chat: id, after, look });
+  // The runner before this one has held them back for this window, and this one does not know of it.
+  for planned in chat.planned_in_box() {
+    hold_planned(chat, planned, |_| {});
+  }
   let (window, own) = (Arc::downgrade(&known.0), chat.clone());
   known.spawn(async move {
     let opened = opened.await;

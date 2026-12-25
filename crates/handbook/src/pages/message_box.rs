@@ -12,8 +12,10 @@ use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::approval::Mode;
+use simpleharness_link::later::Times;
 use simpleharness_link::turn::Image;
 use simpleharness_ui::chat::byline;
+use simpleharness_ui::clock::Clock;
 use simpleharness_ui::dialogs::{Dialogs, Own};
 use simpleharness_ui::file_menu::Names;
 use simpleharness_ui::menu::{Handle, item, menu};
@@ -33,6 +35,8 @@ pub const PAGE: Page = Page::of("message_box", "Message box", draw);
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const COLUMN: f32 = 656.0;
+/// From the moment of the pictures, 14:20.
+const UNTIL_EVENING: u64 = 250 * 60_000;
 const NARROWEST: f32 = 320.0;
 
 const PREPARES: Duration = Duration::from_secs(4);
@@ -80,7 +84,9 @@ fn boxes() -> Shown {
     pictures: 0,
     is_last_refused: false,
     is_last_awaited: false,
-    edits: None,
+    is_edited: false,
+    is_waiting: false,
+    is_planned: false,
     agent: 0,
     state: State::Ready,
     works: false,
@@ -144,7 +150,7 @@ fn boxes() -> Shown {
       COLUMN,
       "A message that waits being changed",
       tried(Begins {
-        edits: Some(Edits::Waiting),
+        is_waiting: true,
         works: true,
         ..of("message-changed", waits, 0)
       }),
@@ -153,7 +159,7 @@ fn boxes() -> Shown {
       COLUMN,
       "An earlier message being edited",
       tried(Begins {
-        edits: Some(Edits::Earlier),
+        is_edited: true,
         ..of("message-edited", earlier, 0)
       }),
     )
@@ -161,8 +167,20 @@ fn boxes() -> Shown {
       COLUMN,
       "One with pictures being edited",
       tried(Begins {
-        edits: Some(Edits::Earlier),
+        is_edited: true,
         ..of("message-edited-pictures", lost, 2)
+      }),
+    )
+    .within(
+      COLUMN,
+      "A planned message being changed",
+      tried(Begins {
+        is_planned: true,
+        ..of(
+          "message-planned",
+          "Review the change and run all tests, also those of the nightly import.",
+          0,
+        )
       }),
     )
     .within(COLUMN, "With many pictures", tried(of("message-many", which, 14)))
@@ -229,7 +247,7 @@ fn boxes() -> Shown {
       NARROWEST,
       "Being edited with the least room",
       tried(Begins {
-        edits: Some(Edits::Earlier),
+        is_edited: true,
         ..of("message-edited-narrow", earlier, 0)
       }),
     )
@@ -283,7 +301,9 @@ struct Begins {
   pictures: usize,
   is_last_refused: bool,
   is_last_awaited: bool,
-  edits: Option<Edits>,
+  is_edited: bool,
+  is_waiting: bool,
+  is_planned: bool,
   agent: usize,
   state: State,
   works: bool,
@@ -331,6 +351,15 @@ struct Tried {
   on_press: Arc<dyn Fn(Press) + Send + Sync>,
 }
 
+fn in_the_evening(clock: &Clock) -> Edits {
+  Edits::Planned(Times {
+    next: clock.now() + UNTIL_EVENING,
+    every: None,
+    clock: "18:30".to_owned(),
+    end: None,
+  })
+}
+
 impl Component for Tried {
   type Props = Begins;
 
@@ -339,7 +368,12 @@ impl Component for Tried {
     let chat = Chat {
       id: begins.id,
       text: Signal::new(begins.text.to_owned()),
-      edits: Signal::new(begins.edits),
+      edits: Signal::new(match begins {
+        Begins { is_edited: true, .. } => Some(Edits::Earlier),
+        Begins { is_waiting: true, .. } => Some(Edits::Waiting),
+        Begins { is_planned: true, .. } => Some(in_the_evening(&Clock::of(ctx))),
+        _ => None,
+      }),
       held: Signal::new(Vec::new()),
       said: Signal::new(Vec::new()),
       left_out: Signal::new(None),
@@ -557,7 +591,7 @@ impl Chat {
         set(&self.is_account_needed, true);
         self.focus.focus(&self.add);
       }
-      Press::StopsEditing => self.is_emptied(),
+      Press::StopsEditing | Press::SendLater(_) => self.is_emptied(),
       Press::ChangesLast => {}
       Press::LooksFor(letters) => set(&self.names, letters.map(|letters| file_menu::found(&letters))),
     }
