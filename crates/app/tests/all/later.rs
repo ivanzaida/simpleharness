@@ -61,6 +61,7 @@ fn message(text: &str) -> Message {
   Message {
     text: text.to_owned(),
     images: Vec::new(),
+    command: None,
   }
 }
 

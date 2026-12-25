@@ -65,8 +65,19 @@ fn picture() -> RgbImage {
   })
 }
 
-const FILES: [(&str, &str); 11] = [
+const FILES: [(&str, &str); 16] = [
   (".gitignore", "/target\n"),
+  (".claude/skills/release/SKILL.md", RELEASE),
+  (".claude/skills/harbour-times/SKILL.md", HARBOUR_TIMES),
+  (".claude/skills/status/SKILL.md", STATUS),
+  (
+    ".claude/skills/broken/SKILL.md",
+    "---\nname: broken\ndescription: \"Its quotes stay open\n---\nNobody can pick this.\n",
+  ),
+  (
+    ".claude/commands/deploy/site.md",
+    "Build the site, then copy it to the server.\n\nThe server is $1.\n",
+  ),
   ("AGENTS.md", AGENTS_MD),
   ("Cargo.toml", CARGO_TOML),
   ("README.md", README_MD),
@@ -78,6 +89,40 @@ const FILES: [(&str, &str); 11] = [
   ("timetables/harbour.csv", "route,leaves\nA1,07:40\nA2,08:15\nA3,09:05"),
   ("timetables/island.csv", "route,leaves\nB1,10:30\nB2,11:45\n"),
 ];
+
+const RELEASE: &str = "---
+name: release
+description: Publishes a new version with its notes
+---
+
+# Release
+
+The user wants this: $ARGUMENTS
+
+1. Write the notes into `CHANGELOG.md`, as in ${CLAUDE_SKILL_DIR}/notes.md.
+2. Ask before you push the tag.
+";
+
+const HARBOUR_TIMES: &str = "---
+name: harbour-times
+description: Compares our timetable with the pages of the harbour office, line by line, and says which departures are missing, which have moved, and which are only there on some days of the week
+disable-model-invocation: true
+---
+
+Compare each line of `timetables/harbour.csv` with the page of the harbour office.
+";
+
+const STATUS: &str = "---
+name: status
+description: Says what is going on in the project
+---
+
+What git says: !`git status --short`
+
+What was done last: !`git log -3 --oneline`
+
+Say it in three sentences.
+";
 
 const AGENTS_MD: &str = "# ferry-times
 

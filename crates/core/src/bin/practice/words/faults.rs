@@ -23,12 +23,20 @@ async fn begin(scene: &mut Scene<'_>) {
 
 pub async fn broken(scene: &mut Scene<'_>) -> Result<(), AgentError> {
   begin(scene).await;
+  gives_up(scene)
+}
+
+pub fn gives_up(scene: &Scene<'_>) -> Result<(), AgentError> {
   let why = format!("{} gave up: API Error: Repeated 529 Overloaded errors.", scene.name);
   Err(AgentError::Failed(Told::said(why)))
 }
 
 pub async fn limit(scene: &mut Scene<'_>) -> Result<(), AgentError> {
   begin(scene).await;
+  is_at_limit(scene)
+}
+
+pub fn is_at_limit(scene: &Scene<'_>) -> Result<(), AgentError> {
   Err(AgentError::AtLimit {
     agent: scene.name.into(),
     model: None,

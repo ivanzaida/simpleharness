@@ -34,6 +34,7 @@ use tokio::sync::Notify;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
+use crate::support::NoCommands;
 use crate::support::model::{Model, Say};
 
 mod going_back;
@@ -328,6 +329,7 @@ fn tidy_up() -> Message {
   Message {
     text: "Tidy up.".into(),
     images: Vec::new(),
+    command: None,
   }
 }
 
@@ -370,6 +372,7 @@ impl Room {
       instructions: String::new(),
       workspace: self.project.clone(),
       tools: self.door.clone(),
+      commands: Arc::new(NoCommands),
     }
   }
 

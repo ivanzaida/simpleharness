@@ -27,6 +27,7 @@ mod place;
 mod project;
 mod scene;
 mod site;
+mod skills;
 mod start;
 mod told;
 mod usage;
