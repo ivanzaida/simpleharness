@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -60,7 +61,8 @@ pub struct Cursor {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Does {
   Moves,
-  /// Another number than before is another press, also at the same place.
+  /// A press is new if its number is not that of the agent's last one, also at the same place. One that the cursor is mounted
+  /// with is not new: it was played before.
   Presses(u64),
   Types,
   Scrolls,
@@ -87,15 +89,16 @@ impl Reach {
 }
 
 impl Cursor {
-  /// Around the tip, whatever it does. Each is a whole number of pixels at 125, 150 and 200 percent as well.
-  pub const REACH: Reach = Reach {
+  /// Each is a whole number of pixels at 125, 150 and 200 percent as well.
+  pub const REACH_AROUND_TIP: Reach = Reach {
     left: 20.0,
     top: 20.0,
     right: 60.0,
     bottom: 44.0,
   };
 
-  /// Its tip is there so long after the first frame that was told of `to`. With the animations of Windows off it is there at once.
+  /// Its tip is there so long after the first frame that was told of `to`. It is there at once from one point of a drag to the
+  /// next, as the pointer of Windows under it is, and with the animations of Windows off.
   pub fn glide(from: (f32, f32), to: (f32, f32)) -> Duration {
     let far = (to.0 - from.0).hypot(to.1 - from.1);
     if far == 0.0 {
@@ -123,6 +126,7 @@ struct Press {
 #[derive(Default)]
 struct Kept {
   shown: Option<Cursor>,
+  last_numbers: HashMap<Arc<str>, u64>,
   presses: u64,
   last_press: Option<Press>,
 }
@@ -131,6 +135,7 @@ impl Kept {
   fn goes_on(&mut self, cursor: &Cursor, is_still: bool) -> Duration {
     let before = self.shown.replace(cursor.clone());
     let glide = match &before {
+      Some(before) if before.does == Does::Holds && cursor.does == Does::Holds => Duration::ZERO,
       Some(before) if !is_still => Cursor::glide(before.at, cursor.at),
       _ => Duration::ZERO,
     };
@@ -138,15 +143,17 @@ impl Kept {
     if is_still && self.last_press.as_ref().is_some_and(|press| press.spreads) {
       self.last_press = None;
     }
-    let is_known = before.is_some_and(|before| before.does == cursor.does && before.agent == cursor.agent);
-    if matches!(cursor.does, Does::Presses(_)) && !is_known {
-      self.presses += 1;
-      self.last_press = Some(Press {
-        number: self.presses,
-        at: cursor.at,
-        after: glide,
-        spreads: !is_still,
-      });
+    if let Does::Presses(number) = cursor.does {
+      let is_new = self.last_numbers.insert(cursor.agent.clone(), number) != Some(number);
+      if is_new && before.is_some() {
+        self.presses += 1;
+        self.last_press = Some(Press {
+          number: self.presses,
+          at: cursor.at,
+          after: glide,
+          spreads: !is_still,
+        });
+      }
     }
     glide
   }
@@ -177,7 +184,7 @@ impl Component for DrawnCursor {
     let rings = self
       .kept
       .with(|kept| kept.last_press.as_ref().map(|press| rings(press, colours)));
-    let reach = Cursor::REACH;
+    let reach = Cursor::REACH_AROUND_TIP;
     let (left, top) = (cursor.at.0 - reach.left, cursor.at.1 - reach.top);
     let mut goes = Stack::new()
       .key("goes")
@@ -200,7 +207,10 @@ impl Component for DrawnCursor {
 }
 
 fn arrow(fill: Color, line: Color, below: f32) -> Svg {
-  let (left, top) = (Cursor::REACH.left - BEFORE_THE_TIP, Cursor::REACH.top - BEFORE_THE_TIP);
+  let (left, top) = (
+    Cursor::REACH_AROUND_TIP.left - BEFORE_THE_TIP,
+    Cursor::REACH_AROUND_TIP.top - BEFORE_THE_TIP,
+  );
   let arrow = SvgData::from_str(ARROW).with_fill(fill).with_stroke(line);
   Svg::new(arrow).absolute(left, top + below, ARROW_SIDE, ARROW_SIDE)
 }
@@ -215,7 +225,10 @@ fn shadow(theme: Theme) -> Svg {
 }
 
 fn holds(colours: Colours) -> Row {
-  let (left, top) = (Cursor::REACH.left - HOLDS / 2.0, Cursor::REACH.top - HOLDS / 2.0);
+  let (left, top) = (
+    Cursor::REACH_AROUND_TIP.left - HOLDS / 2.0,
+    Cursor::REACH_AROUND_TIP.top - HOLDS / 2.0,
+  );
   let disc = Row::new()
     .size(ALL, ALL)
     .rounded(Radius::Full)
@@ -237,8 +250,8 @@ fn badge(cursor: &Cursor) -> Row {
     Does::Waits => Some("pause"),
   };
   let (left, top) = (
-    Cursor::REACH.left + BADGE_FROM_THE_TIP,
-    Cursor::REACH.top + BADGE_FROM_THE_TIP,
+    Cursor::REACH_AROUND_TIP.left + BADGE_FROM_THE_TIP,
+    Cursor::REACH_AROUND_TIP.top + BADGE_FROM_THE_TIP,
   );
   Row::new()
     .absolute_position(left, top)

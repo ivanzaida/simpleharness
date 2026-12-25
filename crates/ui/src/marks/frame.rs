@@ -38,8 +38,7 @@ pub enum Line {
 }
 
 impl Line {
-  /// With the contrast on both sides.
-  pub const fn width(self) -> f32 {
+  pub const fn width_with_contrast(self) -> f32 {
     self.of_the_agent() + 2.0 * BESIDE
   }
 
@@ -97,6 +96,6 @@ pub(super) fn lines(corners: BorderRadius, line: Line, colours: Colours) -> Stac
   let of_the_agent = bordered(line.of_the_agent(), colours.agent);
   Stack::new()
     .size(ALL, ALL)
-    .child(bordered(line.width(), colours.contrast))
+    .child(bordered(line.width_with_contrast(), colours.contrast))
     .child(Row::new().size(ALL, ALL).padding(BESIDE).child(of_the_agent))
 }

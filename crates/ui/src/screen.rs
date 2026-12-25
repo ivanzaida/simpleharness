@@ -756,7 +756,7 @@ impl Screen {
     self.turn();
   }
 
-  /// For what is only there for a moment: `after` says when. `drawn` tells nothing new from then on.
+  /// `drawn` tells nothing new from then on.
   #[track_caller]
   pub fn picture_of_a_moment(&mut self, name: &str) {
     self.pen();
