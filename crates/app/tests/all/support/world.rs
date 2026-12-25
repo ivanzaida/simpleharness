@@ -181,7 +181,9 @@ impl World {
         self.chats.retain(|other| other.listed.id != *chat);
       }
 
-      Ask::Say { chat, message, with } => {
+      Ask::Say {
+        chat, message, with, ..
+      } => {
         if seen(&message.text).all(char::is_whitespace) && message.images.is_empty() {
           return refused("There is nothing in this message. Write something or add a picture.");
         }
@@ -316,6 +318,10 @@ impl World {
 
       Ask::Usage { account, again } => self.asks_for_usage(account, *again, now),
       Ask::LooksAt(_) => {}
+
+      Ask::TakeOut { .. } | Ask::PutBack { .. } | Ask::SendNow { .. } => {
+        unreachable!("no window asks for this yet")
+      }
     }
     Ok(Reply::Done)
   }

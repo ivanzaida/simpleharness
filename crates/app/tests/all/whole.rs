@@ -46,14 +46,16 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     let mut found = window.match_indices(name);
     found.any(|(at, _)| !window[at + name.len()..].starts_with(|next: char| next.is_ascii_alphanumeric()))
   };
-  for (file, name, count) in [
-    ("messages.rs", "Ask", 40),
-    ("messages.rs", "News", 12),
-    ("settings.rs", "Change", 23),
+  // The buttons for messages that wait are task 86, which takes them out of here.
+  let not_yet = ["TakeOut", "PutBack", "SendNow"];
+  for (file, name, count, unused) in [
+    ("messages.rs", "Ask", 43, &not_yet[..]),
+    ("messages.rs", "News", 12, &[]),
+    ("settings.rs", "Change", 23, &[]),
   ] {
     let mut all = variants(file, name);
     assert_eq!(all.len(), count, "{all:?}");
     all.retain(|variant| !is_used(&format!("{name}::{variant}")));
-    assert!(all.is_empty(), "of `{name}`: {all:?}");
+    assert_eq!(all, unused, "of `{name}`");
   }
 }

@@ -2,7 +2,7 @@
 //! has allowed "in this chat" is known nowhere else, nor what a command has printed.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use futures_util::future::join_all;
 use simpleharness_link::chat::ChatId;
@@ -11,9 +11,11 @@ use simpleharness_link::task::Task;
 use simpleharness_link::told;
 use tokio::sync::{OnceCell, RwLock, RwLockWriteGuard, watch};
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::AbortOnDropHandle;
 
 use super::refusal::refused;
 use super::room::{Parts, Room};
+use crate::conversation::Chat;
 
 #[derive(Default)]
 pub struct Commands(HashMap<ChatId, Arc<Vec<Task>>>);
@@ -51,6 +53,7 @@ struct Place {
   given_up: Mutex<CancellationToken>,
   /// Known before anything can work here, so that it can be stopped without the database.
   project: OnceLock<String>,
+  going_on: OnceLock<AbortOnDropHandle<()>>,
 }
 
 impl Place {
@@ -128,6 +131,8 @@ impl Rooms {
       let _begins = place.door.read().await;
       can(&place).await?;
       let room = place.room.get_or_try_init(|| self.make(chat)).await?;
+      let go_on = || AbortOnDropHandle::new(tokio::spawn(go_on(room.chat().clone(), Arc::downgrade(&place))));
+      place.going_on.get_or_init(go_on);
       work(room, &given_up).await
     };
     let done = done.await;
@@ -251,6 +256,20 @@ impl Rooms {
 
 fn locked<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
   what.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whoever stops the chat stops this like all others who begin something in it.
+async fn go_on(chat: Arc<Chat>, place: Weak<Place>) {
+  while chat.follows().await
+    && let Some(place) = place.upgrade()
+  {
+    let given_up = place.given_up().clone();
+    let _begins = place.door.read().await;
+    if let Some(room) = place.room.get() {
+      // Why one cannot go is told with it.
+      let _ = room.go_on(&given_up).await;
+    }
+  }
 }
 
 async fn hand_on(chat: ChatId, mut tasks: watch::Receiver<Vec<Task>>, to: watch::Sender<Commands>) {
