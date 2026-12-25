@@ -112,7 +112,9 @@ fn line() -> Recipe {
   let recipe = [MenuItemPart::Icon, MenuItemPart::Leading, MenuItemPart::Label]
     .into_iter()
     .fold(recipe, |recipe, part| {
-      recipe.state(MenuItemState::Disabled, part, |s| s.opacity(NOT_NOW))
+      let dimmed = recipe.state(MenuItemState::Disabled, part, |s| s.opacity(NOT_NOW));
+      let reads_well = Selector::new().state(menu::NOT_DIMMED).state(MenuItemState::Disabled);
+      dimmed.when(reads_well, part, |s| s.opacity(1.0))
     });
   menu::TOLD.into_iter().fold(recipe, |recipe, state| {
     recipe.state(state, menu::told(state), |s| s.opacity(1.0))
