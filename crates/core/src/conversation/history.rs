@@ -3,8 +3,10 @@ use std::{iter, mem};
 
 use serde_json::Value;
 use simpleharness_link::approval::Decision;
-use simpleharness_link::chat::{Entry, Picture, Question, Reply, What};
+use simpleharness_link::chat::{Compacted, Entry, Picture, Question, Reply, What};
+use simpleharness_link::commands::Command;
 use simpleharness_link::question::{Choice, Picked};
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, ToolCall, take_back};
 use simpleharness_link::woken::OfTask;
 
@@ -28,6 +30,10 @@ const NEW_HERE: &str = "This chat went on before you came to it. Here is what wa
                         tools were used on what.";
 const BACK_AGAIN: &str = "Since you were last asked, others have worked in this chat. Here is what you missed, the \
                           oldest first, and which tools were used on what.";
+const SUMMED_UP: &str = "You have worked in this chat before. Your conversation has begun anew, because the user wanted the chat \
+                         summed up for you. This is the summary that you wrote of all that was before:";
+const SINCE_THEN: &str =
+  "Here is what was said in this chat since then, the oldest first, and which tools were used on what.";
 const AGAIN: &str = "Your last turn ended before you had said or done anything, and nobody has worked in this chat since. \
                      Here is what the user had written, in case it did not arrive.";
 const CUT_OFF: &str = "Your last answer was cut off before it was finished.";
@@ -51,6 +57,9 @@ pub(super) struct History {
   /// These are still the entries of a turn of its own. Its helpers can go on for a moment after the end of it.
   own: bool,
   silent: bool,
+  /// Of its own, and then it is told nothing that was before that.
+  summary: Option<String>,
+  is_summing_up: bool,
   keeps_what_was_cut_off: bool,
   cut_off: CutOff,
   before: Vec<Item>,
@@ -81,6 +90,7 @@ struct Item {
   arrived: bool,
   refused: u32,
   retold: Option<String>,
+  command: Option<Command>,
 }
 
 impl Item {
@@ -93,6 +103,7 @@ impl Item {
       arrived: false,
       refused: 0,
       retold: None,
+      command: None,
     }
   }
 
@@ -109,6 +120,21 @@ impl Item {
     Self {
       pictures,
       ..Self::new(PERSON.into(), text, Kind::Words)
+    }
+  }
+
+  fn with(self, command: Option<Command>) -> Self {
+    let retold = match &command {
+      Some(Command::Skill { name, file }) => Some(format!(
+        "{}\n(with the skill `{name}`, which is in `{file}`)",
+        self.text
+      )),
+      _ => None,
+    };
+    Self {
+      retold,
+      command,
+      ..self
     }
   }
 
@@ -138,6 +164,8 @@ impl History {
       others: false,
       own: last.is_some(),
       silent: last.is_some(),
+      summary: None,
+      is_summing_up: false,
       keeps_what_was_cut_off,
       cut_off: CutOff::default(),
       before: Vec::new(),
@@ -200,7 +228,7 @@ impl History {
         self.app_said = self.app_said_last.take();
         self.is_planned = entry.planned_by.is_some();
         let text = later::told(entry.planned_by.as_deref(), text);
-        self.message = Some(Item::of_person(text, entry.pictures));
+        self.message = Some(Item::of_person(text, entry.pictures).with(entry.command));
       }
       What::Woken(all) => {
         // Of a chat that begins from another, the message behind it can be missing.
@@ -251,7 +279,9 @@ impl History {
         };
         self.push(PERSON.into(), words, Kind::Words);
       }
-      What::Changed(_) | What::Withdrawn { .. } | What::GoesOnFrom { .. } => {}
+      What::Compacts { by, .. } => self.is_summing_up = by.agent == self.name && by.account == self.account,
+      What::Compacted(Compacted::Done { summary }) if self.is_summing_up => self.begins_with(summary),
+      What::Compacted(_) | What::Changed(_) | What::Withdrawn { .. } | What::GoesOnFrom { .. } => {}
       What::Ended(ended) => {
         if self.is_own_turn {
           self.count(&ended);
@@ -265,6 +295,32 @@ impl History {
         self.push(agent, how, Kind::End);
       }
     }
+  }
+
+  fn begins_with(&mut self, summary: String) {
+    let anew = Self::of(&self.name, &self.account, None, self.lost, self.keeps_what_was_cut_off);
+    *self = Self {
+      summary: Some(summary),
+      helpers: mem::take(&mut self.helpers),
+      ..anew
+    };
+  }
+
+  /// In place of a new message.
+  pub fn asks(&mut self, request: String) {
+    self.since.extend(self.app_said_last.take());
+    self.is_all_over();
+    self.app_said = Some(Item::new(APP.into(), request, Kind::Words));
+  }
+
+  /// Only of the message that is new to the agent: of one that it gets as a part of the chat it is told which skill it was.
+  pub fn spell_out(&mut self, told: impl FnOnce(&Command, &str) -> Result<String, Told>) -> Result<(), Told> {
+    if let Some(message) = &mut self.message
+      && let Some(command) = &message.command
+    {
+      message.text = told(command, &message.text)?;
+    }
+    Ok(())
   }
 
   fn is_all_over(&mut self) {
@@ -347,7 +403,10 @@ impl History {
     let order = [&self.before, &cut_off, &self.since].map(|items| order_with(items));
     let begun = written(&self.since, cut[0]);
     let [pictures_before, pictures_since] = [&cut_off, &self.since].map(|items| pictures(items));
-    let cut_off = last_of_it(&cut_off, cut[1], order[1]);
+    let cut_off = match &self.summary {
+      Some(summary) => format!("{SUMMED_UP}\n\n<summary>\n{summary}\n</summary>"),
+      None => last_of_it(&cut_off, cut[1], order[1]),
+    };
     let also = also.map(|item| from_app(item.text));
     if self.message.is_none() && self.app_said.is_none() {
       let ended = match (self.silent, cut_off.is_empty()) {
@@ -370,6 +429,7 @@ impl History {
     let mut parts = blocks(&self.before);
     if let [first, ..] = &mut parts[..] {
       let intro = match (self.is_back, self.others) {
+        _ if self.summary.is_some() => format!("{SINCE_THEN} {LOOK_AGAIN}"),
         (false, _) => format!("{NEW_HERE} {LOOK_AGAIN}"),
         (true, true) => format!("{BACK_AGAIN} {LOOK_AGAIN}"),
         (true, false) => AGAIN.into(),
@@ -760,6 +820,7 @@ mod tests {
         what,
         pictures: Vec::new(),
         planned_by: None,
+        command: None,
       });
     }
     in_one(&history.told(false))
@@ -792,6 +853,7 @@ mod tests {
           what,
           pictures: Vec::new(),
           planned_by: None,
+          command: None,
         });
       }
       in_one(&history.told(true))
@@ -872,6 +934,7 @@ mod tests {
           what,
           pictures: Vec::new(),
           planned_by: None,
+          command: None,
         });
       }
       let parts = history.told(tries_again);

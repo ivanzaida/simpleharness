@@ -101,3 +101,20 @@ A title of several lines becomes one line. What nobody could see is written out 
 count what you read.
 
 A helper does not have this tool. An agent that goes on with the chat later, or another one, knows the plan and what you said to it.
+
+### A plan that holds: `/plan`
+
+If your message begins with `/plan`, the agent can only read until you say yes to a plan, whatever the mode of the chat is, also in
+"Autopilot" and also through a helper. Until then these are refused, without a question, and the agent is told why:
+
+- changing a file, running a command, typing into one and ending one;
+- the browser, and the tools of your MCP servers, for nobody can tell which of them change something;
+- planning a message for later, or taking one back;
+- every tool that is added later and is not known to read only.
+
+Files, tasks, the web and the documents of your servers can be read, and what asks you there asks as in the mode of the chat.
+
+Your yes brings that mode back, or "Workspace write" with "Start and allow edits". If you close the plan without a yes, the agent still can
+only read for the rest of that turn, and your next message goes as before. The same holds if the turn ends without a plan. If it was
+stopped, met a limit or ended with the runner, "Try again" begins one that can only read as well, and so does a turn that begins by itself
+because a task has ended.

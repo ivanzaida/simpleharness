@@ -5,6 +5,7 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+use simpleharness_link::commands::Offered;
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::project::{Contents, Found, Page, Surroundings};
 use simpleharness_link::told;
@@ -15,7 +16,7 @@ use windows_sys::Win32::Foundation::{ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATI
 
 use super::refusal::refused;
 use super::room::Parts;
-use super::room::kit::{cannot_be_opened, is_there, trusted};
+use super::room::kit::{self, cannot_be_opened, is_there, trusted};
 use super::room::refusal::fault;
 use crate::instructions::project::{folders, git_folder, git_line, paths};
 use crate::tools::path::{MOST_LEVELS, NoPlace, Place, Workspace, open, plain, shortened};
@@ -62,6 +63,16 @@ pub async fn page(parts: &Parts, project: String, path: String) -> Result<Page, 
       path: place.shown,
       contents,
     })
+  })
+  .await
+}
+
+pub async fn commands(parts: &Parts, project: String) -> Result<Vec<Offered>, Refusal> {
+  let trusted = known(parts, &project).await?;
+  let commands = kit::commands(parts, &project, trusted);
+  looking(move |_| {
+    is_there(&project)?;
+    Ok(commands.offered())
   })
   .await
 }

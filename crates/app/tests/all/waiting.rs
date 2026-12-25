@@ -1015,6 +1015,7 @@ fn waiting_messages_are_at_most_fifty_and_a_long_one_stays_one_row() {
     let message = Message {
       text: "One more.".to_owned(),
       images: Vec::new(),
+      command: None,
     };
     let taken = TakenOut {
       message,

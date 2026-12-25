@@ -6,6 +6,7 @@ use crate::agent::{AccountUsage, Limit, Model, Standing};
 use crate::approval::{FileChange, Mode};
 use crate::changes::{Edited, Returning};
 use crate::chat::{ChatId, Listed, Message, Next, Reply as Answer};
+use crate::commands::Offered;
 use crate::later::{Times, When};
 use crate::project::{Folder, Found, Page, Surroundings};
 use crate::runner::Talk;
@@ -68,6 +69,8 @@ pub enum Ask {
     /// The answer does not wait for that.
     reads_again: bool,
   },
+  /// Looked for anew each time: those of the project first, then those of the folders above it, then the person's own.
+  Commands(String),
 
   /// Takes the place of all that was there.
   Remember(Value),
@@ -109,6 +112,7 @@ pub enum Ask {
   /// Answered when the message is saved, and also when it cannot be: then it is in the chat, and its turn fails.
   /// Looking at its pictures first can take seconds. Of a message that is refused nothing is in the chat.
   /// While an agent works it waits, and is told as [`Waiting`](crate::chat::Waiting). Too many are refused.
+  /// With a [`Command`](crate::commands::Command) it is refused if that is not possible now, such as a skill whose file is gone.
   Say {
     chat: ChatId,
     message: Message,
@@ -131,8 +135,8 @@ pub enum Ask {
     message: Message,
     with: With,
   },
-  /// If an agent works, one for it comes to the front, and one for another is the next after this turn. Otherwise its turn
-  /// begins at once, and this is refused like [`Ask::Say`]. Nothing happens if it does not wait any more.
+  /// If an agent works, one for it comes to the front. One for another, or with a command, is the next after this turn.
+  /// Otherwise its turn begins at once, and this is refused like [`Ask::Say`]. Nothing happens if it does not wait any more.
   /// One that is planned goes now and not at its time. If it repeats, it goes now as well.
   SendNow {
     chat: ChatId,
@@ -180,7 +184,8 @@ pub enum Ask {
     message: Message,
     with: With,
   },
-  /// Refused if there is no message, or if the last one has its answer.
+  /// Refused if there is no message, or if the last one has its answer. If that began with
+  /// [`Command::Plan`](crate::commands::Command::Plan) and has no yes, the agent still can only read.
   TryAgain {
     chat: ChatId,
     with: With,
@@ -295,6 +300,7 @@ pub enum Reply {
   Surroundings(Surroundings),
   File(Page),
   Found(Found),
+  Commands(Vec<Offered>),
   Remembered(Option<Value>),
 }
 

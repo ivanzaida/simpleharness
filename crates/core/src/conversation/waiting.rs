@@ -6,6 +6,7 @@ use futures_util::FutureExt;
 use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
 use simpleharness_link::chat::{Begun, ChatId, Entry, Goes, Message, Picture, Waiting, What};
+use simpleharness_link::commands::Command;
 use simpleharness_link::messages::Refusal;
 
 use super::ChatError;
@@ -48,9 +49,17 @@ pub(super) struct Letter {
   pub by: Begun,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub planned: Option<Origin>,
+  /// It always begins a turn of its own: with `/plan` that can only read, and a skill such as one that commits is for when the
+  /// work is done.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub command: Option<Command>,
 }
 
 impl Letter {
+  fn goes_into_a_turn_of(&self, by: &Begun) -> bool {
+    self.by == *by && self.command.is_none()
+  }
+
   pub fn planned_by(&self) -> Option<&str> {
     self.planned.as_ref()?.agent.as_deref()
   }
@@ -216,13 +225,13 @@ impl Queue {
   }
 
   fn has_for(&self, by: &Begun) -> bool {
-    let mut for_it = self.sent().take_while(|slot| slot.letter.by == *by);
+    let mut for_it = self.sent().take_while(|slot| slot.letter.goes_into_a_turn_of(by));
     for_it.any(|slot| !slot.is_given)
   }
 
   fn give(&mut self, by: &Begun) -> Vec<(u64, Arc<Letter>)> {
     let sent = self.slots.iter_mut().filter(|slot| slot.is_sent && !slot.is_taken_out);
-    let for_it = sent.take_while(|slot| slot.letter.by == *by);
+    let for_it = sent.take_while(|slot| slot.letter.goes_into_a_turn_of(by));
     let given = for_it.filter(|slot| !slot.is_given).map(|slot| {
       (slot.is_given, slot.still_planned) = (true, None);
       (slot.number, slot.letter.clone())
@@ -281,6 +290,7 @@ impl Queue {
       pictures,
       by,
       planned,
+      command: message.command,
     })
   }
 
@@ -336,12 +346,11 @@ impl Queue {
   fn send_now(&mut self, number: u64, works: Option<&Begun>) {
     let Some(mut slot) = self.remove(number) else { return };
     (slot.is_sent, slot.why) = (true, None);
-    let is_for_another = |by: &Begun| *by != slot.letter.by;
     let mut at = 0;
-    if let Some(by) = works.filter(|by| is_for_another(by)) {
+    if let Some(by) = works.filter(|by| !slot.letter.goes_into_a_turn_of(by)) {
       let sent = self.slots.iter().enumerate();
       let sent = sent.filter(|(_, slot)| slot.is_sent && !slot.is_taken_out);
-      let for_it = sent.take_while(|(_, slot)| slot.letter.by == *by);
+      let for_it = sent.take_while(|(_, slot)| slot.letter.goes_into_a_turn_of(by));
       at = for_it.last().map_or(0, |(at, _)| at + 1);
     }
     self.insert(at, slot);
@@ -384,6 +393,7 @@ impl Queue {
       goes,
       was_for: slot.letter.planned.as_ref().and_then(|origin| origin.was_for),
       is_missed: slot.letter.planned.as_ref().is_some_and(|origin| origin.is_missed),
+      command: slot.letter.command.clone(),
     };
     let mut all = Vec::new();
     for slot in self.here() {
@@ -396,6 +406,9 @@ impl Queue {
         goes = after(ahead);
       }
       ahead = Some(by);
+      if slot.letter.command.is_some() && goes == Goes::AfterStep {
+        goes = after(by);
+      }
       all.push(shown(slot, goes.clone()));
       if goes == Goes::Now {
         goes = after(by);
@@ -407,6 +420,12 @@ impl Queue {
   pub fn reason(&self, number: u64) -> Reason {
     let is_of_an_agent = self.find(number).is_some_and(|slot| slot.letter.planned_by().is_some());
     if is_of_an_agent { Reason::Plan } else { Reason::Person }
+  }
+
+  pub fn is_compact(&self, number: u64) -> bool {
+    self
+      .find(number)
+      .is_some_and(|slot| slot.letter.command == Some(Command::Compact))
   }
 
   pub fn has_entered(&self, number: u64, up_to: u64) -> bool {
@@ -463,11 +482,22 @@ impl State {
       return false;
     };
     let entry = self.append(New::of(&letter, what));
-    self.queue.entered.push(Entered {
-      waited_as: number,
-      entry,
-    });
+    self.has_entered(number, entry);
     true
+  }
+
+  pub fn has_entered(&mut self, waited_as: u64, entry: u64) {
+    self.queue.entered.push(Entered { waited_as, entry });
+  }
+
+  /// What it says about what to keep. `None` if it is not the next one any more.
+  pub fn take_compact(&mut self, number: u64) -> Option<String> {
+    if !self.follows || self.queue.next() != Some(number) || !self.queue.is_compact(number) {
+      return None;
+    }
+    let letter = self.queue.enter(number)?;
+    self.save_queue();
+    Some(Command::Compact.words(&letter.text).unwrap_or_default().to_owned())
   }
 
   pub fn enter_as_next(&mut self, number: u64) -> bool {
@@ -490,7 +520,10 @@ impl Shared {
       if state.queue.is_full() {
         return Err(ChatError::TooManyWait);
       }
-      state.hears_the_person();
+      // That is no word to the agent.
+      if message.command != Some(Command::Compact) {
+        state.hears_the_person();
+      }
       state.change_queue(|queue| queue.add(message, by, place));
       Ok(true)
     })?;
@@ -576,6 +609,7 @@ impl Shared {
       let message = Message {
         text: letter.text.clone(),
         images,
+        command: letter.command.clone(),
       };
       let by = letter.by.clone();
       if gone.as_mut().now_or_never().is_none() {
@@ -620,7 +654,9 @@ impl Shared {
         state.can_begin()?;
       }
       let number = state.goes_now(number).unwrap_or(number);
-      state.hears_the_person();
+      if !state.queue.is_compact(number) {
+        state.hears_the_person();
+      }
       let works = state.turn.as_ref().map(|turn| turn.by.clone());
       state.change_queue(|queue| queue.send_now(number, works.as_ref()));
       Ok(!is_answering)
@@ -632,10 +668,17 @@ impl Shared {
     self.until(follows).await
   }
 
-  pub fn next_to_send(&self) -> Option<(u64, Begun)> {
+  /// The message is without its pictures.
+  pub fn next_to_send(&self) -> Option<(u64, Begun, Message)> {
     let state = self.state();
     let next = state.queue.sent().next().filter(|_| state.follows)?;
-    Some((next.number, next.letter.by.clone()))
+    let Letter { text, by, command, .. } = &*next.letter;
+    let message = Message {
+      text: text.clone(),
+      images: Vec::new(),
+      command: command.clone(),
+    };
+    Some((next.number, by.clone(), message))
   }
 
   /// What stands behind it waited for its turn, and does not go either. One that was planned held nobody up: all the others go.

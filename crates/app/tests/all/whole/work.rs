@@ -43,7 +43,7 @@ fn whole_names_a_file_in_a_message() {
     let computer = Computer::with_the_project();
     fs::write(computer.project().join("two words.csv"), "").unwrap();
     let mut window = Window::open(&computer, hands);
-    window.types("message-text", "read @cs/im");
+    window.types("message-text", "read @csv/im");
     window.until("nothing fits", |own| own.shows("No file or folder found"));
     window.types("message-text", "read @im/cs");
     window.awaits_in("message-files-0", "csv.rs");
