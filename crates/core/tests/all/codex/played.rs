@@ -1,3 +1,5 @@
+use std::mem;
+
 use reqwest::Response;
 
 use super::*;
@@ -10,7 +12,8 @@ pub struct Played {
   program: Option<Program>,
   client: Option<Client>,
   calls: u64,
-  requests: u64,
+  in_the_sum: u64,
+  not_in_the_sum: u64,
 }
 
 impl Played {
@@ -25,7 +28,8 @@ impl Played {
       program: None,
       client: None,
       calls: 0,
-      requests: 0,
+      in_the_sum: 0,
+      not_in_the_sum: 0,
     }
   }
 
@@ -50,6 +54,7 @@ impl Played {
   /// What this gives is not taken before [`Self::takes`].
   pub async fn begins(&mut self) -> String {
     self.program = Some(self.programs.next().await);
+    self.not_in_the_sum = 0;
     if self.client.is_none() {
       let arguments = self.arguments();
       let from = arguments.find("http://127.0.0.1:").unwrap();
@@ -82,24 +87,24 @@ impl Played {
     self.says(json!({"type": "item.started", "item": item})).await;
   }
 
-  /// In the order of 0.164.0: what the request has cost comes last.
+  /// As 0.164.0 and 0.180.0 do it: what the request has cost is in the sum only when its call has an answer.
   pub async fn tells_of(&mut self, item: &str) {
     self.calls += 1;
     self.writes(json!({"type": "function_call", "name": "hold", "arguments": "{}", "call_id": item}));
     self.tells("item.started", item, Value::Null).await;
-    self.counts();
+    self.has_asked();
   }
 
-  pub fn counts(&mut self) {
-    self.requests += 1;
-    let of = |requests: u64| {
-      let (input, cached, output) = (10 * requests, 4 * requests, 5 * requests);
-      json!({
-        "input_tokens": input, "cached_input_tokens": cached, "output_tokens": output, "total_tokens": input + output,
-      })
-    };
+  pub fn has_asked(&mut self) {
+    self.not_in_the_sum += 1;
+    let line = json!({"type": "token_usage_record", "payload": {"usage": tokens(1)}});
+    self.writes_down(&format!("{line}\n"));
+  }
+
+  fn adds_up(&mut self) {
+    self.in_the_sum += mem::take(&mut self.not_in_the_sum);
     let info = json!({
-      "total_token_usage": of(self.requests), "last_token_usage": of(1), "model_context_window": 1000,
+      "total_token_usage": tokens(self.in_the_sum), "last_token_usage": tokens(1), "model_context_window": 1000,
     });
     let line = json!({"type": "event_msg", "payload": {"type": "token_count", "info": info}});
     self.writes_down(&format!("{line}\n"));
@@ -112,14 +117,15 @@ impl Played {
 
   pub async fn has_answer(&mut self, item: &str) {
     self.writes(json!({"type": "function_call_output", "call_id": item, "output": "held"}));
+    self.adds_up();
     let result = json!({"content": [{"type": "text", "text": "held"}], "structured_content": null});
     self.tells("item.completed", item, result).await;
   }
 
   pub async fn is_done(&mut self) {
-    self.counts();
-    let (input, cached, output) = (10 * self.requests, 4 * self.requests, 5 * self.requests);
-    let usage = json!({"input_tokens": input, "cached_input_tokens": cached, "output_tokens": output});
+    self.has_asked();
+    self.adds_up();
+    let usage = tokens(self.in_the_sum);
     self.says(json!({"type": "turn.completed", "usage": usage})).await;
     self.dies();
   }
@@ -151,4 +157,11 @@ impl Played {
   fn writes_down(&self, line: &str) {
     save(&self.fake.file("home"), line);
   }
+}
+
+fn tokens(requests: u64) -> Value {
+  let (input, cached, output) = (10 * requests, 4 * requests, 5 * requests);
+  json!({
+    "input_tokens": input, "cached_input_tokens": cached, "output_tokens": output, "total_tokens": input + output,
+  })
 }

@@ -178,8 +178,9 @@ impl Folder {
     let Some((start, listed_apart)) = self.start() else {
       return;
     };
-    if self.trusted.is_some() && start.place.full.file_name().is_some() {
-      let itself = Listed::new(start.place.shown.clone(), true);
+    let (is_trusted, has_name) = (self.trusted.is_some(), start.place.full.file_name().is_some());
+    if is_trusted && has_name {
+      let itself = Listed::in_trusted(start.place.shown.clone(), true, 1);
       into.write().unwrap_or_else(PoisonError::into_inner).push(itself);
     }
     let enough = self.stop.child_token();
@@ -192,7 +193,12 @@ impl Folder {
           let is_listed_apart = listed_apart.is_some_and(|folder| entry.path().starts_with(folder));
           if entry.depth() >= from && !is_listed_apart {
             let is_folder = kind.is_dir() || links_to_a_folder(kind);
-            own.add(Listed::new(start.below(entry.into_path()).shown, is_folder));
+            let names = entry.depth() + usize::from(has_name);
+            let path = start.below(entry.into_path()).shown;
+            own.add(match is_trusted {
+              true => Listed::in_trusted(path, is_folder, names),
+              false => Listed::new(path, is_folder),
+            });
           }
         }
       })

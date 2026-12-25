@@ -6,6 +6,7 @@ pub const MOST: usize = 8;
 pub struct Listed {
   path: Box<str>,
   folded: Box<str>,
+  counts_from: usize,
   name: usize,
   is_folder: bool,
 }
@@ -20,8 +21,20 @@ impl Listed {
     Self {
       path: path.into(),
       folded: folded.into(),
+      counts_from: 0,
       name,
       is_folder,
+    }
+  }
+
+  /// `names` are those from the trusted folder's own on. A drive has no name.
+  pub fn in_trusted(path: String, is_folder: bool, names: usize) -> Self {
+    let listed = Self::new(path, is_folder);
+    let path = listed.folded.strip_suffix('/').unwrap_or(&listed.folded);
+    let slash = path.rmatch_indices('/').nth(names.saturating_sub(1));
+    Self {
+      counts_from: slash.map_or(0, |(at, _)| at + 1),
+      ..listed
     }
   }
 
@@ -49,12 +62,16 @@ impl<'a, R: Ord> Best<'a, R> {
     if rows.len() == MOST && rows[MOST - 1].0 <= rank {
       return;
     }
-    let place = rows.partition_point(|(better, _)| *better < rank);
-    // One trusted folder can be in another, and then the same file comes twice.
-    if rows.get(place).is_none_or(|(same, _)| *same != rank) {
-      rows.insert(place, (rank, listed));
-      rows.truncate(MOST);
+    // One trusted folder can be in another. The same file comes twice then, and can fit in one better than in the other.
+    if let Some(same) = rows.iter().position(|(_, other)| other.path == listed.path) {
+      if rows[same].0 <= rank {
+        return;
+      }
+      rows.remove(same);
     }
+    let place = rows.partition_point(|(better, _)| *better < rank);
+    rows.insert(place, (rank, listed));
+    rows.truncate(MOST);
   }
 
   fn named(self) -> impl Iterator<Item = Named> {
@@ -74,11 +91,14 @@ enum Fits {
 pub fn find(own_and_trusted: &[&[Listed]], letters: &str) -> Vec<Named> {
   let letters = folded(letters);
   let letters = letters.strip_prefix("./").unwrap_or(&letters);
+  let has_drive = letters.get(1..2) == Some(":");
+  let is_path = has_drive || letters.contains('/');
   let mut best = Best::new();
   for (at, list) in own_and_trusted.iter().enumerate() {
     let is_trusted = at > 0;
     for listed in *list {
-      if let Some(fits) = fits(listed, letters) {
+      let from = if is_path { 0 } else { listed.counts_from };
+      if let Some(fits) = fits(&listed.folded[from..], &listed.folded[listed.name..], letters) {
         let length = listed.folded.len();
         best.add((fits, is_trusted, length - listed.name, length, &*listed.path), listed);
       }
@@ -87,13 +107,11 @@ pub fn find(own_and_trusted: &[&[Listed]], letters: &str) -> Vec<Named> {
   best.named().collect()
 }
 
-fn fits(listed: &Listed, letters: &str) -> Option<Fits> {
-  let path = &*listed.folded;
+fn fits(path: &str, name: &str, letters: &str) -> Option<Fits> {
   // First, for nothing fits that does not pass this, and most of 50,000 paths do not.
   if !has_in_order(path, letters) {
     return None;
   }
-  let name = &path[listed.name..];
   Some(match () {
     () if name.starts_with(letters) => Fits::NameBegins,
     () if name.contains(letters) => Fits::NameHas,
@@ -161,6 +179,14 @@ mod tests {
     listed.collect()
   }
 
+  fn trusted(above: &str, paths: &[&str]) -> Vec<Listed> {
+    let listed = list(paths).into_iter().map(|Listed { path, is_folder, .. }| {
+      let names = path.strip_prefix(above).unwrap_or(&path).split(['/', '\\']).count();
+      Listed::in_trusted(path.into(), is_folder, names)
+    });
+    listed.collect()
+  }
+
   fn shown(found: Vec<Named>) -> Vec<String> {
     let shown = found.into_iter().map(|Named { path, is_folder }| match is_folder {
       true => path + "/",
@@ -169,8 +195,8 @@ mod tests {
     shown.collect()
   }
 
-  fn found(own: &[&str], trusted: &[&str], letters: &str) -> Vec<String> {
-    shown(find(&[&list(own), &list(trusted)], letters))
+  fn found(own: &[&str], in_trusted: &[&str], letters: &str) -> Vec<String> {
+    shown(find(&[&list(own), &trusted(r"E:\shared\", in_trusted)], letters))
   }
 
   const OWN: [&str; 14] = [
@@ -230,6 +256,43 @@ mod tests {
   }
 
   #[test]
+  fn naming_finds_nothing_by_what_stands_above_a_trusted_folder() {
+    let (folder, notes) = (r"E:\shared\harbours/", r"E:\shared\harbours\notes.txt");
+    let paths = [r"E:\shared\harbours\", notes];
+    for (letters, expected) in [
+      ("shared", &[][..]),
+      ("sred", &[]),
+      ("shno", &[]),
+      ("e", &[notes]),
+      ("harbours", &[folder, notes]),
+      ("bours", &[folder, notes]),
+      ("hbn", &[notes]),
+      ("e:", &[folder, notes]),
+      (r"E:\sh", &[folder, notes]),
+      (r"shared\harbours\n", &[notes]),
+      ("shd/no", &[notes]),
+    ] {
+      assert_eq!(found(&[], &paths, letters), expected, "{letters}");
+    }
+
+    let on_drive = trusted(r"C:\", &[r"C:\sails\vat.txt"]);
+    let found = |letters| shown(find(&[&[], &on_drive], letters));
+    assert_eq!(found("csv"), [""; 0]);
+    assert_eq!(found("sails"), [r"C:\sails\vat.txt"]);
+    assert_eq!(found(r"c:\s"), [r"C:\sails\vat.txt"]);
+  }
+
+  #[test]
+  fn naming_finds_a_file_once_if_one_trusted_folder_is_in_another() {
+    let winter = [r"E:\west\2026\winter.csv"];
+    let (outer, inner) = (trusted(r"E:\", &winter), trusted(r"E:\west\", &winter));
+    // Of the one `west` has them, and of the other `winter` has them in this order.
+    for [one, other] in [[&outer, &inner], [&inner, &outer]] {
+      assert_eq!(shown(find(&[&[], one, other], "we")), winter);
+    }
+  }
+
+  #[test]
   fn naming_finds_no_more_than_eight() {
     let many: Vec<String> = (10..40).map(|number| format!("deep/{number}/mod.rs")).collect();
     let mut paths: Vec<&str> = many.iter().map(String::as_str).collect();
@@ -275,7 +338,7 @@ mod tests {
   #[test]
   fn naming_begins_with_what_was_changed_and_what_lies_at_the_top() {
     let own = list(&[&OWN[..], &[".gitignore", ".github/", "docs/", "a.txt"]].concat());
-    let trusted = list(&TRUSTED);
+    let trusted = trusted(r"E:\shared\", &TRUSTED);
     let lists: [&[Listed]; 2] = [&own, &trusted];
     let first = |changed: &[&str], all_were_read| {
       let changed: Vec<String> = changed.iter().map(|path| (*path).to_owned()).collect();
