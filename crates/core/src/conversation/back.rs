@@ -4,9 +4,11 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use simpleharness_link::chat::{Begun, ChatId, Entry, Message, Outcome, Picture, What};
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step};
 
+use super::ChatError;
 use super::database::{Ends, ends, insert, name_of, picture, raw, sql};
 use super::kind::{self, Kind, names_pictures};
 use super::turns;
+use super::waiting::remove_pictures_without_a_name;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Forgotten {
@@ -20,7 +22,7 @@ pub(super) struct Said {
 }
 
 impl Said {
-  pub fn find(look: &Connection, chat: ChatId, number: u64) -> rusqlite::Result<Option<Self>> {
+  pub fn find(look: &Connection, chat: ChatId, number: u64) -> rusqlite::Result<Result<Self, ChatError>> {
     let find = "SELECT entry FROM chat_entries WHERE chat = ? AND number = ?";
     let found = look.query_row(find, [sql(chat), sql(number)], |row| {
       Ok(serde_json::from_str::<Entry>(row.get_ref(0)?.as_str()?).ok())
@@ -30,8 +32,12 @@ impl Said {
         what: What::Said(text),
         pictures,
         ..
-      }) => Some(Self { text, pictures }),
-      _ => None,
+      }) => Ok(Self { text, pictures }),
+      Some(Entry {
+        what: What::SaidMeanwhile(_),
+        ..
+      }) => Err(ChatError::SaidMeanwhile),
+      _ => Err(ChatError::MessageGone),
     })
   }
 
@@ -75,7 +81,7 @@ pub(super) fn go_back(
     gone.sessions.push(session.clone());
   }
   gone.forget_sessions(change, chat, next_free)?;
-  gone.remove_pictures(change, chat)?;
+  remove_pictures_without_a_name(change, chat, std::mem::take(&mut gone.pictures))?;
 
   let mut ends = ends(change, chat)?;
   let back_to = ends.newest;
@@ -165,29 +171,6 @@ impl Gone {
       )?;
     }
     self.sessions.iter().try_for_each(|session| forget(change, session))
-  }
-
-  fn remove_pictures(&mut self, change: &Transaction, chat: ChatId) -> rusqlite::Result<()> {
-    if self.pictures.is_empty() {
-      return Ok(());
-    }
-    raw(change, chat, 0, |_, entry| {
-      if names_pictures(entry)
-        && let Ok(Entry { pictures, .. }) = serde_json::from_str(entry)
-      {
-        pictures
-          .iter()
-          .for_each(|picture| _ = self.pictures.remove(&picture.name));
-      }
-      true
-    })?;
-    for name in &self.pictures {
-      change.execute(
-        "DELETE FROM chat_pictures WHERE chat = ? AND name = ?",
-        params![sql(chat), name],
-      )?;
-    }
-    Ok(())
   }
 }
 

@@ -2,7 +2,7 @@ use std::io;
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
@@ -11,6 +11,7 @@ use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tokio::sync::mpsc;
 use tokio::task::spawn_blocking;
+use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
@@ -33,6 +34,9 @@ pub use claude_code::ClaudeCode;
 pub use codex::Codex;
 pub use simpleharness_link::agent::{Model, Standing};
 pub(crate) use turns::Turns;
+
+/// Whoever has pressed Stop waits for it.
+const LONGEST_LAST_LOOK: Duration = Duration::from_secs(6);
 
 pub trait Agent: Send + Sync + 'static {
   /// Dropping the future stops the turn. Whatever it started, a program or a request, has to end with it.
@@ -75,6 +79,12 @@ pub trait Agent: Send + Sync + 'static {
   /// Not needed where the model calls our own names rightly, as that of Codex does.
   fn tool_name(&self, tool: &str) -> String {
     tool.into()
+  }
+
+  /// Whether it asks [`Steps::mail`] after its calls. Of all others, what a person writes meanwhile waits for the end of the
+  /// turn.
+  fn takes_messages(&self) -> bool {
+    false
   }
 
   /// If not, the next turn tells it all since the last [`Step::Context`], which then has to come at the beginning of each of
@@ -246,9 +256,46 @@ pub struct UsedUpModel {
   pub ran_as: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Meanwhile {
+  pub number: u64,
+  pub text: String,
+  pub images: Vec<Image>,
+}
+
+pub trait Letters: Send + Sync + 'static {
+  fn is_empty(&self) -> bool;
+
+  fn give(&self) -> BoxFuture<'_, Vec<Meanwhile>>;
+}
+
+#[derive(Clone, Default)]
+pub struct Mail(Option<Arc<dyn Letters>>);
+
+impl Mail {
+  pub fn new(letters: impl Letters) -> Self {
+    Self(Some(Arc::new(letters)))
+  }
+
+  pub fn is_empty(&self) -> bool {
+    self.0.as_ref().is_none_or(|letters| letters.is_empty())
+  }
+
+  /// Gives nothing a second time in the same turn. What [`Steps::took`] does not name before the turn is over goes to
+  /// whoever works next.
+  pub async fn waiting(&self) -> Vec<Meanwhile> {
+    match &self.0 {
+      Some(letters) => letters.give().await,
+      None => Vec::new(),
+    }
+  }
+}
+
 pub struct Steps {
   events: mpsc::Sender<Event>,
   renewed: Option<Box<Renewed>>,
+  mail: Mail,
+  last_looks: mpsc::UnboundedSender<LastLook>,
 }
 
 type Renewed = dyn Fn(UsedLimit) + Send + Sync;
@@ -256,6 +303,30 @@ type Renewed = dyn Fn(UsedLimit) + Send + Sync;
 impl Steps {
   pub async fn send(&self, step: Step) {
     let _ = self.events.send(Event::Step(step)).await;
+  }
+
+  pub fn mail(&self) -> &Mail {
+    &self.mail
+  }
+
+  /// It then stands in the chat behind all steps that were sent before this.
+  pub async fn took(&self, message: u64) {
+    let _ = self.events.send(Event::Took(message)).await;
+  }
+
+  /// Each of `messages` is still there until it was told, for this can be dropped halfway.
+  async fn took_all(&self, messages: &mut Vec<u64>) {
+    while let Some(message) = messages.first() {
+      self.took(*message).await;
+      messages.remove(0);
+    }
+  }
+
+  fn guard<T: Unsettled>(&self, work: T) -> Guarded<T> {
+    Guarded {
+      work: Some(work),
+      last_looks: self.last_looks.clone(),
+    }
   }
 
   /// No step, for it belongs to the account and not to the conversation.
@@ -273,12 +344,53 @@ impl Steps {
   }
 }
 
+type LastLook = BoxFuture<'static, Vec<u64>>;
+
+/// An agent can be dropped after a message was on its way to a program, and before anybody has seen that it arrived.
+trait Unsettled: Send + 'static {
+  /// The look names the messages that have arrived and that nobody was told of. What runs is told to end before this comes
+  /// back, and `None` means that no message is on its way.
+  fn settle(self) -> Option<LastLook>;
+}
+
+/// If it is dropped, the turn ends only after the last look.
+struct Guarded<T: Unsettled> {
+  work: Option<T>,
+  last_looks: mpsc::UnboundedSender<LastLook>,
+}
+
+impl<T: Unsettled> Guarded<T> {
+  fn get(&mut self) -> &mut T {
+    self.work.as_mut().expect("it is taken out only when this is dropped")
+  }
+}
+
+impl<T: Unsettled> Drop for Guarded<T> {
+  fn drop(&mut self) {
+    if let Some(look) = self.work.take().and_then(T::settle) {
+      let _ = self.last_looks.send(look);
+    }
+  }
+}
+
 /// The last event is the end, whatever happens. Dropping the receiver stops the turn too.
 pub fn start(agent: Arc<dyn Agent>, turn: Turn, stop: CancellationToken) -> mpsc::Receiver<Event> {
+  start_with_mail(agent, turn, Mail::default(), stop)
+}
+
+pub fn start_with_mail(
+  agent: Arc<dyn Agent>,
+  turn: Turn,
+  mail: Mail,
+  stop: CancellationToken,
+) -> mpsc::Receiver<Event> {
   let (events, received) = mpsc::channel(64);
+  let (last_looks, mut to_look) = mpsc::unbounded_channel();
   let steps = Steps {
     events: events.clone(),
     renewed: None,
+    mail,
+    last_looks,
   };
   tokio::spawn(async move {
     // The agent is called, run and dropped in here, so that a panic in any of the three is caught.
@@ -296,6 +408,12 @@ pub fn start(agent: Arc<dyn Agent>, turn: Turn, stop: CancellationToken) -> mpsc
       .await
       .unwrap_or_else(|_| Some(End::Failed(AgentError::Failed(told!("agent.fault")))));
     if let Some(end) = end {
+      while let Ok(look) = to_look.try_recv() {
+        let look = timeout(LONGEST_LAST_LOOK, AssertUnwindSafe(look).catch_unwind());
+        for message in look.await.ok().and_then(Result::ok).unwrap_or_default() {
+          let _ = events.send(Event::Took(message)).await;
+        }
+      }
       let _ = events.send(Event::End(end)).await;
     }
   });

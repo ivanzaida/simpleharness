@@ -354,7 +354,7 @@ where
   };
   office.cast.plays(CLAUDE, scene(whole));
   let (account, stop) = (with(CLAUDE), CancellationToken::new());
-  room.say(message("Try them."), &account, &stop).await.unwrap();
+  room.say(message("Try them."), &account, None, &stop).await.unwrap();
   told.await.expect("it is played to its end");
 }
 
@@ -395,6 +395,7 @@ async fn door_refuses_without_repeating_a_long_name() {
     ("stop_task", json!({"task": 1})),
     ("web_search", json!({"query": "ferries", "sites": ["example.com"]})),
     ("web_fetch", json!({"url": "https://example.com/"})),
+    ("browser", json!({"code": "show(1);"})),
     (
       "ask_user",
       json!({"questions": [{"question": "Which?", "options": [{"label": "a", "description": "b"}]}]}),

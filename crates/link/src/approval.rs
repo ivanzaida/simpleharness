@@ -60,6 +60,10 @@ pub enum Need {
   Page {
     url: Url,
   },
+  Open {
+    url: Url,
+    script: Part<String>,
+  },
   ServerTool {
     server: String,
     tool: String,

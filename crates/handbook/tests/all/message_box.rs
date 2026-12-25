@@ -38,13 +38,17 @@ fn handbook_lets_one_write_to_an_agent() {
   assert!(screen.shows("Add the night bus.") && screen.shows("Codex is working"));
   assert_eq!(screen.value("message-text"), "");
   screen.write("And the ferry.");
-  screen.key("Enter");
+  assert!(screen.is_there("message-stop") && screen.is_there("message-send"));
   screen.wait(DONE);
   assert!(screen.shows("Nobody reads the handbook"));
   assert_eq!(screen.value("message-text"), "And the ferry.");
   assert_eq!(screen.focus().as_deref(), Some("message-text"));
 
   screen.key("Enter");
+  screen.write("And the bridge.");
+  screen.key("Enter");
+  assert!(screen.shows("And the ferry.") && screen.shows("And the bridge."));
+  assert_eq!(screen.value("message-text"), "", "it is sent while the agent works");
   screen.picture("handbook-message_box-works");
   screen.click("message-stop");
   assert!(screen.shows("You stopped Codex here."));
