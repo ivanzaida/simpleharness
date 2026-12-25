@@ -351,6 +351,7 @@ impl World {
         return Ok(Reply::FileChange(change));
       }
       Ask::StopAll => self.chats.iter_mut().for_each(|chat| chat.stops_all(now)),
+      Ask::KeepWorking => {}
 
       Ask::Follow
       | Ask::Change(_)

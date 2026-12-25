@@ -83,6 +83,10 @@ fn stops(stage: &Stage) -> usize {
   stage.asked(|ask| matches!(ask, Ask::StopAll).then_some(())).len()
 }
 
+fn goes_on(stage: &Stage) -> usize {
+  stage.asked(|ask| matches!(ask, Ask::KeepWorking).then_some(())).len()
+}
+
 fn in_order(texts: &str, parts: &[&str]) {
   let mut at = 0;
   for part in parts {
@@ -208,7 +212,9 @@ fn closing_follows_what_goes_on_meanwhile() {
   screen.settle();
   assert!(!screen.is_there("closing-more"));
   screen.click("closing-stop");
-  assert_eq!((window.asked(), stops(&stage)), (1, 0));
+  // Something can be planned that the question does not name.
+  screen.until("it is closed", |_| window.asked() == 1);
+  assert_eq!((stops(&stage), goes_on(&stage)), (1, 0));
 }
 
 #[test]
@@ -227,8 +233,10 @@ fn closing_leaves_everything_running_if_told_so() {
   let (stage, window) = (busy(), Window::new());
   let mut screen = asks(&stage, &window);
   screen.key("Enter");
-  screen.settle();
-  assert_eq!((window.asked(), stops(&stage)), (1, 0));
+  assert_eq!(window.asked(), 1);
+  // Another window can have stopped everything meanwhile.
+  screen.until("the runner is told", |_| goes_on(&stage) == 1);
+  assert_eq!(stops(&stage), 0);
 }
 
 #[test]
@@ -292,11 +300,54 @@ fn closing_says_why_not_everything_was_stopped() {
   screen.settle();
   assert!(screen.text("closing").contains("The agent does not listen."));
   assert_eq!((window.asked(), screen.focus().as_deref()), (0, Some("closing-stop")));
+  assert_eq!(goes_on(&stage), 1, "the window is still there");
 
   stage.obeys();
   screen.key("Enter");
   screen.settle();
-  assert_eq!((window.asked(), stops(&stage)), (1, 2));
+  assert_eq!((window.asked(), stops(&stage), goes_on(&stage)), (1, 2, 1));
+}
+
+#[test]
+fn closing_stops_everything_also_in_a_runner_that_only_starts_again() {
+  let (stage, window) = (busy(), Window::new());
+  let mut screen = asks(&stage, &window);
+  goes(&stage, &mut screen, Reach::Waits);
+  screen.click("closing-stop");
+  screen.wait(SECOND * 2);
+  screen.settle();
+  assert_eq!(
+    (window.asked(), stops(&stage)),
+    (0, 0),
+    "something may be planned there"
+  );
+  stage.reach(Reach::Works);
+  screen.until("it is closed", |_| window.asked() == 1);
+  assert_eq!((stops(&stage), goes_on(&stage)), (1, 0));
+}
+
+#[test]
+fn closing_waits_for_no_runner_that_cannot_start() {
+  for is_gone_before in [false, true] {
+    let (stage, window) = (busy(), Window::new());
+    let mut screen = asks(&stage, &window);
+    goes(&stage, &mut screen, Reach::Waits);
+    if !is_gone_before {
+      screen.click("closing-stop");
+      screen.settle();
+      assert_eq!(window.asked(), 0);
+    }
+    stage.reach(Reach::Fails(MISSING.to_owned()));
+    screen.until("it is given up", |screen| {
+      screen.desk.known.is_away() && !screen.desk.known.is_there()
+    });
+    if is_gone_before {
+      screen.awaits(NOT_STARTED);
+      screen.click("closing-stop");
+    }
+    screen.until("it is closed", |_| window.asked() == 1);
+    assert_eq!(stops(&stage), 0);
+  }
 }
 
 #[test]
@@ -322,6 +373,7 @@ fn closing_leaves_the_window_open_with_esc_and_the_cross() {
         (0, false),
         "{way}, {stops_first}"
       );
+      assert_eq!(goes_on(&stage), usize::from(stops_first), "{way}: the window stays");
     }
   }
 }

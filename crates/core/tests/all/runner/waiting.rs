@@ -56,6 +56,11 @@ impl Desk {
   pub fn prompts(&self) -> Vec<String> {
     self.prompts.lock().unwrap().clone()
   }
+
+  /// How often an agent was asked whether it can be used.
+  pub fn asked(&self) -> usize {
+    self.asked.load(Ordering::SeqCst)
+  }
 }
 
 impl Agents for Seats {
@@ -204,7 +209,7 @@ fn runner_begins_the_turns_of_what_waits_one_after_the_other() {
     desk.ends(1);
     // Until its turn begins it is asked whether its agent can be used at all.
     until(|| desk.prompts().len() == 2).await;
-    assert_eq!(desk.asked.load(Ordering::SeqCst), 1);
+    assert_eq!(desk.asked(), 1);
     until_rows(&mut one, chat, &[("Three", after_it())]).await;
     assert_eq!(one.now(chat), Some(Now::Working));
     let refusal = one
@@ -339,9 +344,9 @@ fn runner_stops_a_message_whose_turn_is_about_to_begin() {
       one.say(chat, &account, "Two").await;
       until_rows(&mut one, chat, &[("Two", after_it())]).await;
       desk.is.send_replace(Is::Silent);
-      let asked = desk.asked.load(Ordering::SeqCst);
+      let asked = desk.asked();
       desk.ends(1);
-      until(|| desk.asked.load(Ordering::SeqCst) > asked).await;
+      until(|| desk.asked() > asked).await;
       until_rows(&mut one, chat, &[("Two", Goes::Now)]).await;
       turns += 1;
       let two = number(&one, chat, "Two");
