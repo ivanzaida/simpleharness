@@ -22,6 +22,7 @@ use crate::support::words;
 
 const PATIENCE: Duration = Duration::from_secs(40);
 const WITHOUT_PAGES: Duration = Duration::from_secs(5 * 60);
+const WAYS: [&str; 3] = ["button", "menu", "address"];
 
 /// Each takes as many programs as a browser does.
 fn one_at_a_time() -> MutexGuard<'static, ()> {
@@ -141,6 +142,26 @@ impl<'s> Window<'s> {
         "still not: {what}\n{}",
         self.screen.outline()
       );
+    }
+  }
+
+  #[track_caller]
+  fn loads_again_by(&mut self, way: &str) {
+    match way {
+      "button" => self.screen.click("browser-reload"),
+      "menu" => {
+        self.rests();
+        let page = self.screen.bounds("browser-page");
+        self
+          .screen
+          .click_at(page.x + 60.0, page.y + 300.0, MouseButton::Right, 1);
+        self.until("there is a menu", |screen| screen.shows("Reload"));
+        self.screen.click_text("Reload");
+      }
+      _ => {
+        self.screen.click("browser-address");
+        self.screen.key("Enter");
+      }
     }
   }
 
@@ -463,6 +484,64 @@ fn browser_real_signs_out_without_sending_the_form_again() {
   window.screen.settle();
   window.screen.click("browser-sign-out");
   window.until("it is loaded anew", |_| site.asked().len() > before);
+  window.ends();
+}
+
+#[test]
+fn browser_real_loads_again_without_sending_the_form_again() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
+  let browser = folder.browser(&stage);
+  let mut window = Window::on(&stage, &browser);
+  let mut sent = 0;
+  for (query, follows_a_link, place) in [("", false, ""), ("?in", false, "#in"), ("", true, "#there")] {
+    for way in WAYS {
+      window.goes_to(&format!("{}/stays{query}", site.address()), "Not yet");
+      window.presses_until((50.0, 50.0), "one is signed in", |screen| {
+        title(screen) == "Welcome, Kim"
+      });
+      if follows_a_link {
+        window.presses_until((50.0, 145.0), "the link is followed", |screen| {
+          screen.value("browser-address").ends_with(place)
+        });
+      }
+      let stays = format!("{}/stays", site.address());
+      assert_eq!(window.screen.value("browser-address"), format!("{stays}{place}"));
+      sent += 1;
+      window.loads_again_by(way);
+      window.is_called("Still Kim");
+      window.rests();
+      let asked = site.asked();
+      let posts = asked.iter().filter(|asked| asked.starts_with("POST")).count();
+      assert_eq!(
+        (posts, asked.last().unwrap().as_str()),
+        (sent, "GET /stays"),
+        "{place} by {way}: {asked:?}"
+      );
+      assert_eq!(window.screen.value("browser-address"), stays);
+      window.screen.click("browser-more");
+      window.screen.settle();
+      window.screen.click("browser-sign-out");
+      window.is_called("Not yet");
+    }
+  }
+
+  window.goes_to(&format!("{}/#today", site.address()), "Ferry times");
+  for way in WAYS {
+    let before = site.asked().len();
+    window.loads_again_by(way);
+    window.until(&format!("it is loaded again by {way}"), |_| site.asked().len() > before);
+    window.rests();
+    assert_eq!(site.asked()[before..], ["GET /"], "{way}");
+    assert_eq!(
+      window.screen.value("browser-address"),
+      format!("{}/#today", site.address())
+    );
+  }
+  let before = site.asked().len();
+  window.goes_to(&format!("{}/#tomorrow", site.address()), "Ferry times");
+  window.rests();
+  assert_eq!(site.asked().len(), before, "it is another place in the same page");
   window.ends();
 }
 

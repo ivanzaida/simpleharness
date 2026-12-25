@@ -176,7 +176,7 @@ impl Heard {
   }
 }
 
-fn without_place(address: &str) -> &str {
+pub fn without_place(address: &str) -> &str {
   address.split('#').next().unwrap_or_default()
 }
 
