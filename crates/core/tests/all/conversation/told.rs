@@ -6,6 +6,7 @@ use simpleharness_core::secret::Secret;
 use super::back::{answers, go_back, number, said};
 use super::*;
 use crate::codex::Fake;
+use crate::support::NoCommands;
 use crate::support::model::{Model, Say};
 
 const CLAUDE_CODE: &str = include_str!("../recordings/claude-2.1.312-went-on.jsonl");
@@ -143,6 +144,7 @@ fn as_(name: &str, agent: Arc<dyn Agent>) -> Answerer {
     instructions: "Be kind.".into(),
     workspace: std::env::temp_dir(),
     tools: Arc::new(NoTools),
+    commands: Arc::new(NoCommands),
   }
 }
 

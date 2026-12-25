@@ -236,6 +236,7 @@ impl Helpers {
       model,
       effort,
       session,
+      leaves_no_trace: false,
       in_words: None,
       parts: Vec::new(),
     };

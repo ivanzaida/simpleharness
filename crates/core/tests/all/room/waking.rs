@@ -9,7 +9,7 @@ use super::*;
 
 const FROM_APP: &str = "[This comes from the app that you are in, and not from the user.]";
 
-fn goes_on_as_in_rooms(room: &Arc<Room>) -> AbortOnDropHandle<()> {
+pub fn goes_on_as_in_rooms(room: &Arc<Room>) -> AbortOnDropHandle<()> {
   let room = Arc::downgrade(room);
   let chat = room.upgrade().unwrap().chat().clone();
   AbortOnDropHandle::new(tokio::spawn(async move {

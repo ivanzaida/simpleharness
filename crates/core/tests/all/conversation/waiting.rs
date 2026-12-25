@@ -130,7 +130,7 @@ const NOT_SENT: Goes = Goes::NotSent(None);
 
 pub(super) async fn begins_next(chat: &Chat, by: Answerer) -> u64 {
   assert!(in_time(chat.follows()).await);
-  let (next, _) = chat.next_to_send().unwrap();
+  let (next, ..) = chat.next_to_send().unwrap();
   assert!(in_time(chat.send(next, by)).await.unwrap());
   next
 }
@@ -392,7 +392,7 @@ async fn conversation_message_that_cannot_go_says_why_and_nothing_behind_it_goes
   waits(&chat, "2", "Codex").await;
   go.cancel();
   assert!(in_time(chat.follows()).await);
-  let (next, _) = chat.next_to_send().unwrap();
+  let (next, ..) = chat.next_to_send().unwrap();
   let why = Refusal {
     kind: FailureKind::SignedOut,
     told: Told::said("Claude Code is signed out."),

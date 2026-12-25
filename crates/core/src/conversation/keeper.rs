@@ -6,7 +6,7 @@ use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
 use futures_util::stream::FuturesUnordered;
 use simpleharness_link::changes::Returning;
-use simpleharness_link::chat::{self as shown, Message, Picture, What};
+use simpleharness_link::chat::{self as shown, Compacted, Message, Picture, What};
 use simpleharness_link::told;
 use simpleharness_link::turn::{Helped, HelperNews};
 use tokio::sync::{mpsc, oneshot};
@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::back::Forgotten;
 use super::changes::{self, COUNTING};
+use super::compacting::{Compacts, NoneRuns, Summary};
 use super::database::{self, Session};
 use super::history::{self, History};
 use super::shared::{Instead, New, Shared, Waiting, WithFiles};
@@ -29,10 +30,11 @@ pub(super) struct Begin {
   pub by: Answerer,
   pub reason: Reason,
   pub stop: CancellationToken,
+  pub compacts: Option<Compacts>,
 }
 
 pub(super) enum Order {
-  Begin(Begin),
+  Begin(Box<Begin>),
   GoBack(Box<GoBack>),
 }
 
@@ -62,6 +64,8 @@ impl Begin {
     let (agent, account) = (self.by.name.clone(), self.by.account.clone());
     let keeps = self.by.agent.keeps_what_was_cut_off();
     let tries_again = self.reason == Reason::TryAgain;
+    let request = self.compacts.as_ref().map(Compacts::request);
+    let (commands, changed) = (self.by.commands.clone(), shared.state().files.shown());
     let known = shared.store.read(move |look| {
       let (session, last, lost) = match database::session(look, chat, &agent, &account)? {
         _ if anew => (None, None, begun),
@@ -71,6 +75,12 @@ impl Begin {
       };
       let mut history = History::of(&agent, &account, last, lost, keeps);
       database::between(look, chat, last.unwrap_or(0), begun, |entry| history.add(entry))?;
+      if let Some(request) = request {
+        history.asks(request);
+      }
+      if let Err(why) = history.spell_out(|command, text| commands.told(command, text, &changed)) {
+        return Ok(Err(why));
+      }
       let load = |pictures: Vec<Picture>| {
         let images = pictures
           .iter()
@@ -89,16 +99,16 @@ impl Begin {
         parts.collect::<rusqlite::Result<Vec<_>>>()
       };
       let in_words = history.without_earlier_pictures().map(loaded).transpose()?;
-      Ok(Known {
+      Ok(Ok(Known {
         session,
         parts: loaded(history)?,
         in_words: in_words.map(|parts| {
           let (prompt, images) = in_one(&parts);
           EarlierPicturesInWords { prompt, images }
         }),
-      })
+      }))
     });
-    Ok(known.await?)
+    known.await?.map_err(ChatError::Command)
   }
 }
 
@@ -122,6 +132,8 @@ struct Running {
   heard: bool,
   named: bool,
   remembered: Option<String>,
+  /// Only of a turn that is none.
+  summary: Option<Summary>,
 }
 
 impl Running {
@@ -216,7 +228,7 @@ impl Keeper {
         }
         Some(()) = self.waiting.next(), if !self.waiting.is_empty() => {}
         Some(order) = self.orders.recv() => match order {
-          Order::Begin(turn) => self.begin(turn, false).await,
+          Order::Begin(turn) => self.begin(*turn, false).await,
           Order::GoBack(back) => self.go_back(*back).await,
         }
       }
@@ -321,6 +333,7 @@ impl Keeper {
             by,
             reason,
             stop,
+            compacts: None,
           };
           self.begin(given, false).await;
         }
@@ -341,27 +354,39 @@ impl Keeper {
           kind: FailureKind::Other,
           told: told!("chat.not_begun", why = error.told()),
         };
-        return self.end(Ended::Failed(failure), None).await;
+        return match given.compacts {
+          Some(_) => self.end_compacting(given, Compacted::Failed(failure)),
+          None => self.end(Ended::Failed(failure), None).await,
+        };
       }
     };
     let by = given.by.clone();
+    let compacts = given.compacts.is_some();
     let (prompt, images) = in_one(&parts);
     let turn = agent::Turn {
       prompt,
       images,
       instructions: by.instructions,
       workspace: by.workspace,
-      tools: by.tools,
+      tools: if compacts {
+        Arc::new(NoneRuns(by.tools))
+      } else {
+        by.tools
+      },
       model: by.model,
       effort: by.effort,
       session: session.clone(),
+      leaves_no_trace: compacts,
       in_words,
       parts,
     };
-    let mail = Mail::new(OfTurn {
-      chat: Arc::downgrade(&self.shared),
-      begun: given.begun,
-    });
+    let mail = match compacts {
+      true => Mail::default(),
+      false => Mail::new(OfTurn {
+        chat: Arc::downgrade(&self.shared),
+        begun: given.begun,
+      }),
+    };
     self.turn = Some(Running {
       events: agent::start_with_mail(by.agent, turn, mail, given.stop.clone()),
       given,
@@ -371,10 +396,72 @@ impl Keeper {
       heard: false,
       named: false,
       remembered: None,
+      summary: compacts.then(Summary::default),
     });
   }
 
+  async fn hear_summary(&mut self, event: Option<Event>) {
+    let Some(Running {
+      given,
+      goes_on,
+      heard,
+      summary: Some(summary),
+      ..
+    }) = &mut self.turn
+    else {
+      return;
+    };
+    let end = match event {
+      Some(Event::Step(step)) => {
+        *heard |= history::shows_that_it_was_told(&step);
+        if !summary.hear(&step) {
+          given.stop.cancel();
+        }
+        return;
+      }
+      Some(Event::Took(_)) => return,
+      Some(Event::End(End::Failed(AgentError::SessionLost { .. }))) if *goes_on && !*heard => {
+        if let Some(turn) = self.turn.take() {
+          let lost = turn.given.session(None);
+          self.shared.change(|state| state.remember(lost));
+          self.begin(turn.given, true).await;
+        }
+        return;
+      }
+      Some(Event::End(end)) => Some(end),
+      None => None,
+    };
+    let Some(Running { given, summary, .. }) = self.turn.take() else {
+      return;
+    };
+    let summary = summary.unwrap_or_default();
+    let is_of_no_use = !summary.can_become_one();
+    let compacted = match end {
+      Some(End::Stopped) if !is_of_no_use => Compacted::Stopped,
+      Some(End::Failed(error)) => Compacted::Failed((&error).into()),
+      Some(End::Done | End::Stopped) => summary.done(&given.by.name),
+      None => Compacted::Interrupted,
+    };
+    self.end_compacting(given, compacted);
+  }
+
+  fn end_compacting(&mut self, given: Begin, compacted: Compacted) {
+    if let (Compacted::Done { .. }, Some(Compacts { forget, .. })) = (&compacted, given.compacts) {
+      forget();
+    }
+    let session = Session {
+      agent: given.by.name,
+      account: given.by.account,
+      name: None,
+      turn: given.begun,
+    };
+    self.shared.end_compacting(compacted, session);
+  }
+
   async fn hear(&mut self, event: Option<Event>) {
+    if self.turn.as_ref().is_some_and(|turn| turn.summary.is_some()) {
+      return self.hear_summary(event).await;
+    }
     if let (Some(Event::Step(Step::ToolResult { id, .. })), Some(turn)) = (&event, &self.turn)
       && turn.handed_on.contains(id)
     {

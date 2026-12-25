@@ -10,6 +10,7 @@ use tokio_util::sync::CancellationToken;
 use super::waiting::Shown;
 use super::*;
 use crate::server::read;
+use crate::support::NoCommands;
 use crate::support::letters::Hold;
 use crate::support::model::{Model, Say};
 use crate::{claude_code, codex};
@@ -78,6 +79,7 @@ impl Set {
       instructions: String::new(),
       workspace: PathBuf::from("."),
       tools: hold.clone(),
+      commands: Arc::new(NoCommands),
     };
     let begun = Begun {
       agent: by.name.clone(),

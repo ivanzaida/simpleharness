@@ -4,10 +4,12 @@ use std::sync::Arc;
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, Transaction, params};
 use serde::Serialize;
 use simpleharness_link::approval::Mode;
-use simpleharness_link::chat::{ChatId, Entry, Listed, Now, Outcome, Picture, What};
+use simpleharness_link::chat::{ChatId, Compacted, Entry, Listed, Now, Outcome, Picture, What};
+use simpleharness_link::commands::Command;
 use simpleharness_link::turn::{Ended, Helped, HelperNews};
 use simpleharness_link::visible::seen;
 
+use super::back::forget;
 use super::changes::notes::{Left, Note, Settled};
 use super::changes::{Files, Texts};
 use super::later::{self, Plan};
@@ -247,7 +249,7 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
     insert(change, batch.chat, entry)?;
     if let What::Said(text) = &entry.what {
       let name = "UPDATE chats SET title = ? WHERE id = ? AND title = ''";
-      change.execute(name, params![title(text), chat])?;
+      change.execute(name, params![title(text, entry.command.as_ref()), chat])?;
     }
   }
   if let Some(last) = batch.entries.last() {
@@ -276,6 +278,11 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
   // Each of the two tables can still name what the other one has let go.
   waiting::remove_pictures_without_a_name(change, batch.chat, pictures)?;
   if let Some(session) = &batch.session {
+    if session.name.is_none()
+      && let Some(before) = self::session(change, batch.chat, &session.agent, &session.account)?.and_then(|it| it.name)
+    {
+      forget(change, &before)?;
+    }
     change.execute(
       "INSERT OR REPLACE INTO chat_sessions VALUES (?, ?, ?, ?, ?)",
       params![chat, session.agent, session.account, session.name, sql(session.turn)],
@@ -382,8 +389,11 @@ fn one_line(text: &str) -> String {
   seen(line.trim_end()).collect()
 }
 
-pub(super) fn title(message: &str) -> String {
-  beginning(message, LONGEST_OF_A_MESSAGE).unwrap_or_default()
+pub(super) fn title(message: &str, command: Option<&Command>) -> String {
+  let words = command
+    .filter(|command| **command == Command::Plan)
+    .and_then(|plan| plan.words(message));
+  beginning(words.unwrap_or(message), LONGEST_OF_A_MESSAGE).unwrap_or_default()
 }
 
 pub(crate) fn beginning(text: &str, longest: usize) -> Option<String> {
@@ -592,7 +602,8 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
       heard = entry.at;
       match entry.what {
         What::Begun(_) => turn = Some(What::Ended(Ended::Interrupted)),
-        What::Ended(_) => turn = None,
+        What::Compacts { .. } => turn = Some(What::Compacted(Compacted::Interrupted)),
+        What::Ended(_) | What::Compacted(_) => turn = None,
         What::Asked { .. } => {
           questions.insert(number);
         }
@@ -664,6 +675,10 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
 mod tests {
   use super::*;
 
+  fn title(message: &str) -> String {
+    super::title(message, None)
+  }
+
   #[test]
   fn conversation_title_is_the_beginning_of_the_first_message() {
     assert_eq!(title("\n  Fix the login  \nIt is broken."), "Fix the login");
@@ -678,6 +693,17 @@ mod tests {
     assert_eq!(title(&format!("{words} c")), format!("{words}…"));
     assert_eq!(title(&format!("{words}b")), format!("{}…", "a".repeat(30)));
     assert_eq!(title("\u{200b}\u{202e}\nFix\u{a0}the\u{2028}login"), "Fix the login");
+    let release = Command::Skill {
+      name: "release".into(),
+      file: String::new(),
+    };
+    for (command, message, title) in [
+      (Command::Plan, "/plan Skip blank lines", "Skip blank lines"),
+      (release, "/release only a patch", "/release only a patch"),
+      (Command::Review, "/review", "/review"),
+    ] {
+      assert_eq!(super::title(message, Some(&command)), title);
+    }
   }
 
   #[test]
