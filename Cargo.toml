@@ -35,6 +35,7 @@ process-wrap = { version = "11.1", default-features = false, features = ["creati
 pulldown-cmark = { version = "0.13.4", default-features = false }
 reqwest = { version = "0.13.5", default-features = false, features = ["charset", "gzip", "json", "rustls", "stream"] }
 rmcp = { version = "3.16.0", features = ["auth", "client", "server", "transport-child-process", "transport-streamable-http-client-reqwest", "transport-streamable-http-server"] }
+rquickjs = { version = "0.15.0", features = ["loader"] }
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "cache"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
