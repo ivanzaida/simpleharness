@@ -9,6 +9,7 @@ pub mod details;
 pub mod dialogs;
 pub mod file_menu;
 pub mod helper_task;
+pub mod marks;
 pub mod menus;
 pub mod message_box;
 pub mod name_value;
@@ -71,7 +72,10 @@ pub static PAGES: [(&str, &[Page]); 8] = [
       approval::PAGE,
     ],
   ),
-  ("Details and panes", &[details::PAGE, pane::PAGE, helper_task::PAGE]),
+  (
+    "Details and panes",
+    &[details::PAGE, pane::PAGE, helper_task::PAGE, marks::PAGE],
+  ),
   (
     "Window",
     &[title_bar::PAGE, sidebar::PAGE, settings_sidebar::PAGE, search::PAGE],
