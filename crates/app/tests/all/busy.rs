@@ -28,6 +28,7 @@ fn shown(now: Now, ended: Option<Outcome>, commands: u32) -> Shown {
       ended,
       next_planned: None,
       missed: None,
+      worktree: None,
     },
     commands,
   }

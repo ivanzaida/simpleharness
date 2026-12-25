@@ -99,6 +99,7 @@ impl Conversation {
         ended: None,
         next_planned: None,
         missed: None,
+        worktree: None,
       },
       entries: Vec::new(),
       tasks: Vec::new(),

@@ -194,6 +194,7 @@ fn as_listed(row: &Row) -> rusqlite::Result<Listed> {
     next_planned: None,
     ended: outcome(row, 7)?,
     missed: row.get::<_, Option<i64>>(8)?.map(i64::unsigned_abs),
+    worktree: None,
   })
 }
 
