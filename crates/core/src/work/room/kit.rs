@@ -29,7 +29,7 @@ use crate::skills;
 use crate::tasks::Tasks;
 use crate::tools::apply_patch::ApplyPatch;
 use crate::tools::ask_user::AskUser;
-use crate::tools::browser::UseBrowser;
+use crate::tools::browser::{Pane, UseBrowser};
 use crate::tools::change::Changes;
 use crate::tools::commands::shell::Shells;
 use crate::tools::commands::{ListTasks, RunCommand, SendToTask, StopTask, TaskOutput};
@@ -118,7 +118,8 @@ impl Kit {
       let shells = Shells::find();
       let names = shells.names().into_iter().map(|(_, name)| name.to_owned()).collect();
       let skill = Arc::new(Skill::new(skills::Found::default()));
-      let browser = Arc::new(UseBrowser::new(parts.browser.clone(), works));
+      let pane = Pane::new(parts.pages.clone(), chat.id, questions.clone());
+      let browser = Arc::new(UseBrowser::new(parts.browser.clone(), pane, works));
       let tools = tools(&parts, questions, &tasks, shells, &browser, &skill);
       Ok(Arc::new(Self {
         project: chat.project,

@@ -37,6 +37,7 @@ use crate::tools::web_search::WebSearch;
 use limits::Limits;
 use notices::windows::WindowsNotices;
 use notices::{Notices, Notifier};
+use pages::Pages;
 use project::Lists;
 use refusal::refused;
 use room::kit;
@@ -52,6 +53,7 @@ use windows::Windows;
 pub mod limits;
 mod log;
 pub mod notices;
+pub mod pages;
 pub mod program;
 mod project;
 mod refusal;
@@ -166,6 +168,7 @@ impl Work {
       usage,
       servers: Arc::new(Servers::new(keys)),
       browser: Browser::with(browser),
+      pages: Arc::new(Pages::default()),
       search: Arc::new(search),
       data: folder.to_owned(),
       logs,
@@ -519,6 +522,9 @@ impl Work {
       }
 
       Ask::LooksAt(chat) => self.windows.looks_at(window, chat),
+
+      Ask::PageSays { call, answer } => self.parts.pages.says(window, call, answer),
+      Ask::PageWaits { call, for_person } => self.parts.pages.waits(window, call, for_person),
 
       Ask::StopAll => self.stop_everything(window).await,
       Ask::KeepWorking => self.still.ends(self.parts.clock.now().timestamp()),

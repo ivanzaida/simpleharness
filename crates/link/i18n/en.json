@@ -233,6 +233,7 @@
     "asks": "{{agent}} has a question",
     "needs_yes": "{{agent}} needs your yes",
     "plans": "{{agent}} has a plan",
+    "waits_in_browser": "{{agent}} waits for you in the browser",
     "stopped": "{{agent}} stopped",
     "not_summed_up": "{{agent}} could not sum up the chat",
     "chat": "{{title}} · {{project}}",
