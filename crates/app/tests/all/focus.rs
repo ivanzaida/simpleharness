@@ -11,6 +11,7 @@ use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
 const TEXT: &str = "message-text";
+const CLOCK: &str = "message-later";
 const MOST_STOPS: usize = 120;
 
 fn plans(chat: &mut Conversation, words: &str, next: &str, every: Option<Every>) -> u64 {
@@ -53,14 +54,17 @@ fn opened(stage: &Stage) -> Screen<'_> {
   screen.open(HEIC);
   screen.open(CSV);
   screen.settle();
+  // Without a word in the box there is no clock.
+  screen.click(TEXT);
+  screen.write("Also the night bus");
+  screen.settle();
   screen
 }
 
-/// What stays when the page goes loses nothing.
-const STAYS: [&str; 4] = ["title-bar", "sidebar", "project-", "chat-"];
+const WAYS: [&str; 5] = ["Ctrl+N", "Ctrl+K and Enter", "Ctrl+,", "Alt+Left", "another chat"];
+const NOT_OF_THE_PAGE: [&str; 4] = ["title-bar", "sidebar", "project-", "chat-"];
 
-/// One of each kind: "waiting-7-change" is as good as "waiting-8-change".
-fn stops(screen: &mut Screen<'_>) -> Vec<String> {
+fn one_stop_of_each_kind(screen: &mut Screen<'_>) -> Vec<String> {
   let kind = |stop: &String| stop.replace(|char: char| char.is_ascii_digit(), "");
   let mut stops: Vec<String> = Vec::new();
   let begins = screen.focus();
@@ -71,7 +75,7 @@ fn stops(screen: &mut Screen<'_>) -> Vec<String> {
       break;
     }
     let now = now.unwrap_or_default();
-    let stays = STAYS.iter().any(|begin| now.starts_with(begin));
+    let stays = NOT_OF_THE_PAGE.iter().any(|begin| now.starts_with(begin));
     if !stays && !stops.iter().any(|stop| kind(stop) == kind(&now)) {
       stops.push(now);
     }
@@ -113,27 +117,83 @@ fn goes_by(screen: &mut Screen<'_>, way: &str) -> &'static str {
   }
 }
 
-#[test]
-fn focus_is_where_one_can_type_whatever_had_it_before_the_page_went() {
+fn is_where_one_can_type(chat: Conversation) {
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  let stops = one_stop_of_each_kind(&mut screen);
+  for of_them in ["waiting-", CLOCK] {
+    assert!(stops.iter().any(|stop| stop.starts_with(of_them)), "{stops:?}");
+  }
   let mut lost = Vec::new();
-  for (name, chat) in [("rests", rests()), ("works", works())] {
-    let stage = Stage::with(scene::world_with(chat));
-    let mut screen = opened(&stage);
-    let stops = stops(&mut screen);
-    assert!(stops.iter().any(|stop| stop.starts_with("waiting-")), "{stops:?}");
-    for way in ["Ctrl+N", "Ctrl+K and Enter", "Ctrl+,", "Alt+Left", "another chat"] {
-      for stop in &stops {
-        screen.open(HEIC);
-        screen.open(CSV);
-        screen.settle();
-        goes_to(&mut screen, stop);
-        let comes_to = goes_by(&mut screen, way);
-        screen.settle();
-        if screen.focus().as_deref() != Some(comes_to) {
-          lost.push(format!("{name}, {way} on `{stop}`: {:?}", screen.focus()));
-        }
+  for way in WAYS {
+    for stop in &stops {
+      screen.open(HEIC);
+      screen.open(CSV);
+      screen.settle();
+      goes_to(&mut screen, stop);
+      let comes_to = goes_by(&mut screen, way);
+      screen.settle();
+      if screen.focus().as_deref() != Some(comes_to) {
+        lost.push(format!("{way} on `{stop}`: {:?}", screen.focus()));
       }
     }
   }
   assert!(lost.is_empty(), "{lost:#?}");
+}
+
+#[test]
+fn focus_is_where_one_can_type_whatever_had_it_before_the_page_went() {
+  is_where_one_can_type(rests());
+}
+
+#[test]
+fn focus_is_where_one_can_type_also_if_an_agent_works() {
+  is_where_one_can_type(works());
+}
+
+#[test]
+fn focus_is_where_one_can_type_after_a_menu_of_the_page() {
+  let stage = Stage::with(scene::world_with(rests()));
+  let mut screen = opened(&stage);
+  let mut lost = Vec::new();
+  for menu in [CLOCK, "agent", "under-box-mode"] {
+    // As long as it is open it has the keys to itself, but a notice can lead to another chat.
+    let ways = WAYS.iter().map(|way| (*way, false)).chain([("another chat", true)]);
+    for (way, is_open) in ways {
+      screen.open(HEIC);
+      screen.open(CSV);
+      screen.settle();
+      goes_to(&mut screen, menu);
+      screen.key("Enter");
+      screen.settle();
+      assert_ne!(screen.focus().as_deref(), Some(menu));
+      if !is_open {
+        screen.key("Esc");
+        screen.settle();
+        assert_eq!(screen.focus().as_deref(), Some(menu));
+      }
+      let comes_to = goes_by(&mut screen, way);
+      screen.settle();
+      if screen.focus().as_deref() != Some(comes_to) {
+        lost.push(format!("{way}, open: {is_open}, on `{menu}`: {:?}", screen.focus()));
+      }
+    }
+  }
+  assert!(lost.is_empty(), "{lost:#?}");
+}
+
+#[test]
+fn focus_is_in_the_text_again_once_a_message_was_planned_by_keyboard() {
+  let stage = Stage::with(scene::world_with(rests()));
+  let mut screen = opened(&stage);
+  goes_to(&mut screen, CLOCK);
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("message-later-hour"));
+  screen.key("Enter");
+  screen.until("it is planned", |screen| !screen.is_there(CLOCK));
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some(TEXT));
+  screen.write("And the ferry");
+  assert_eq!(screen.value(TEXT), "And the ferry");
 }

@@ -8,6 +8,7 @@ use lurq::layout::Alignment;
 use lurq::node::Element;
 use simpleharness_link::later::{Every, First, Times, When};
 use simpleharness_ui::clock::Clock;
+use simpleharness_ui::menu::Handle;
 use simpleharness_ui::send_later::SendLater;
 use simpleharness_ui::theme::{Shade, Space};
 
@@ -48,6 +49,7 @@ struct Begins {
 
 struct Tried {
   above: ElementRef,
+  handle: Handle,
   said: Signal<String>,
   times: Option<Times>,
   on_send: Arc<dyn Fn(When) + Send + Sync>,
@@ -73,6 +75,7 @@ impl Component for Tried {
     };
     Self {
       above: ElementRef::new(),
+      handle: Handle::new(ctx),
       said,
       times: begins.changes_a_series.then(|| Times {
         next: now + TOMORROW,
@@ -89,7 +92,7 @@ impl Component for Tried {
     let later = SendLater {
       id: begins.id.into(),
       above: self.above.clone(),
-      then: self.above.clone(),
+      handle: self.handle.clone(),
       times: self.times.clone(),
       is_disabled: begins.is_disabled,
       on_send: self.on_send.clone(),
