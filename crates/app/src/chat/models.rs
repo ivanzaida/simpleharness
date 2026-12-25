@@ -155,8 +155,7 @@ pub struct Models {
 struct AllOf {
   account: String,
   query: String,
-  /// Those that come later wait until it is pressed again.
-  models: usize,
+  shown: usize,
 }
 
 struct Shown<'a> {
@@ -217,7 +216,7 @@ impl Models {
     self.all_of.with(|all_of| {
       let own = all_of.as_ref();
       let own = own.filter(|own| (&*own.account, &*own.query) == (account, query));
-      own.map(|own| own.models)
+      own.map(|own| own.shown)
     })
   }
 
@@ -308,7 +307,7 @@ impl Models {
       let whole = AllOf {
         account: account.id.clone(),
         query,
-        models: models.len(),
+        shown: models.len(),
       };
       let more = more(&words, (!has_all).then_some(hidden)).id("more-models");
       // By one key for both the keys would go down with it, past all that it has brought.
@@ -357,7 +356,7 @@ impl Models {
       let whole = AllOf {
         account: shown.account.id.clone(),
         query,
-        models: found.len(),
+        shown: found.len(),
       };
       lines.push(more.on_select(move || set(&all_of, Some(whole.clone()))));
     }

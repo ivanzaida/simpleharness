@@ -18,8 +18,8 @@ use crate::known::{Known, Said, SignInTo, SigningIn, Trying, lock, remembered};
 /// An answer can overtake the news that were told before it.
 const UNTIL_TOLD: Duration = Duration::from_secs(1);
 
-/// In milliseconds. Each time that it is asked can start a program.
-const NEW_FOR: u64 = 5 * 60 * 1000;
+/// Each time that it is asked can start a program.
+const NEW_FOR_MS: u64 = 5 * 60 * 1000;
 
 #[derive(Default)]
 pub struct Asked {
@@ -169,8 +169,7 @@ fn want<Q: Question>(known: &Known, account: &str) -> Signal<Said<Q::Is>> {
 #[derive(Clone, Copy, PartialEq)]
 enum Before {
   IsGone,
-  /// Until there is something new, and also if that cannot be read.
-  Stays,
+  StaysUntilRenewed,
   /// A refusal too: a menu would show for a moment what it has just taken away.
   StaysUntilAnswered,
 }
@@ -181,7 +180,7 @@ fn ask_for<Q: Question>(known: &Known, account: &str, answer: &Answer<Q::Is>, be
     stand.number += 1;
     let stays = match before {
       Before::IsGone => false,
-      Before::Stays => matches!(stand.said, Said::Is(_)),
+      Before::StaysUntilRenewed => matches!(stand.said, Said::Is(_)),
       Before::StaysUntilAnswered => true,
     };
     if !stays {
@@ -211,7 +210,7 @@ fn ask_for<Q: Question>(known: &Known, account: &str, answer: &Answer<Q::Is>, be
         Err(No::Lost(_)) if before == Before::StaysUntilAnswered => {}
         Err(no) => {
           let refusal = no.refusal();
-          if has_some && before == Before::Stays {
+          if has_some && before == Before::StaysUntilRenewed {
             return matches!(refusal.kind, FailureKind::SignedOut | FailureKind::KeyRefused);
           }
           stand.said = Said::Refused(refusal);
@@ -243,8 +242,6 @@ fn ask_where<Q: Question>(known: &Known, before: Before, which: impl Fn(&str, &S
   }
 }
 
-/// Whenever one of `shown` comes to be shown: Claude Code and Codex can have been updated meanwhile, and have new models.
-/// Whether somebody is still signed in is asked with it, for Claude Code lists its models either way.
 #[must_use]
 pub fn keeps_new(known: &Known, shown: impl Fn() -> Vec<String> + Send + Sync + 'static) -> Effect {
   let window = Arc::downgrade(&known.0);
@@ -254,10 +251,11 @@ pub fn keeps_new(known: &Known, shown: impl Fn() -> Vec<String> + Send + Sync + 
       return;
     };
     let now = known.0.clock.now();
-    let is_old = |own: &str, at: u64| at.saturating_add(NEW_FOR) <= now && shown.iter().any(|id| id == own);
-    ask_where::<ItsModels>(&known, Before::Stays, |own, stand| {
+    let is_old = |own: &str, at: u64| at.saturating_add(NEW_FOR_MS) <= now && shown.iter().any(|id| id == own);
+    ask_where::<ItsModels>(&known, Before::StaysUntilRenewed, |own, stand| {
       matches!(stand.said, Said::Is(_)) && is_old(own, stand.at)
     });
+    // Claude Code lists its models whether or not somebody is still signed in.
     ask_where::<ItsStanding>(&known, Before::StaysUntilAnswered, |own, stand| {
       stand.said != Said::Asking && is_old(own, stand.at)
     });
@@ -277,7 +275,7 @@ pub fn broke_off(known: &Known, account: &str, at: u64) {
 
 pub fn ask_what_was_lost(known: &Known) {
   ask_where::<ItsStanding>(known, Before::IsGone, |_, stand| stand.is_lost);
-  ask_where::<ItsModels>(known, Before::Stays, |_, stand| stand.is_lost);
+  ask_where::<ItsModels>(known, Before::StaysUntilRenewed, |_, stand| stand.is_lost);
 }
 
 #[derive(Default)]

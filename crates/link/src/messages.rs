@@ -207,7 +207,6 @@ pub enum Reply {
   Changed(Option<String>),
   Standing(Standing),
   Models(Vec<Model>),
-  /// The agent did not say its models, so these are only the ones that its maker writes of.
   DocumentedModels(Vec<Model>),
   Begun(ChatId),
   WentBack(Message),
