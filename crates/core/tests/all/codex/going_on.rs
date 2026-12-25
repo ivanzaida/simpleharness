@@ -209,7 +209,7 @@ async fn codex_says_how_full_the_conversation_is_while_it_works() {
   assert_eq!(said, expected);
 }
 
-async fn until(is_so: impl Fn() -> bool) {
+pub async fn until(is_so: impl Fn() -> bool) {
   let waits = async {
     while !is_so() {
       sleep(Duration::from_millis(20)).await;

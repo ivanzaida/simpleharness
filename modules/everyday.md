@@ -40,8 +40,8 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 82 | 1 | Searching the web with Claude Code or Codex | search-by-agents | merged |
 | 83 | 1 | A browser for the agents | agents-browser | planned |
 | 84 | 1 | What an MCP server says about its tools | server-instructions | merged |
-| 85 | 2 | Messages that wait for the agent: the runner | waiting-runner | planned |
-| 86 | 3 | Messages that wait for the agent: the window | waiting-window | planned |
+| 85 | 2 | Messages that wait for the agent: the runner | waiting-runner | merged |
+| 86 | 3 | Messages that wait for the agent: the window | waiting-window | merged |
 | 87 | 3 | A plan first | plan-first | merged |
 | 88 | 3 | Windows tells you | notices | merged |
 | 89 | 3 | `@` names a file | at-files | merged |
