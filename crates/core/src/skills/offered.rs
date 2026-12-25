@@ -28,12 +28,11 @@ const NOT_RUN: &str = "Where it has a command, as in !`git status`, the output o
 #[derive(Clone, Debug)]
 pub struct Own {
   pub offered: Offered,
-  /// `None` for a file in `.claude/commands`.
-  folder: Option<PathBuf>,
+  skill_folder: Option<PathBuf>,
   file: Option<Place>,
 }
 
-/// Those of the project first, then those of the folders above it, then the person's own. It blocks.
+/// It blocks.
 pub fn offered(project: &Path, trusted: &[PathBuf], data: Option<&Path>, home: Option<&Path>) -> Vec<Own> {
   let mut all = Vec::new();
   for (above, folder) in folders(project, trusted, data).iter().enumerate() {
@@ -79,7 +78,6 @@ fn in_places(reach: &Reach, base: &Path, whose: &Whose, all: &mut Vec<Own>) {
   });
 }
 
-/// `deploy/site.md` is `deploy:site`.
 fn look_for_commands(reach: &Reach, place: &Path, hear: &mut dyn FnMut(&str, &Path, Reached)) {
   let mut waiting = VecDeque::from([(place.to_owned(), String::new(), 0)]);
   let (mut folders, mut files) = (MOST_FOLDERS, MOST_FILES);
@@ -141,12 +139,11 @@ impl Own {
         has_commands: false,
         why_not: Some(why),
       },
-      folder: None,
+      skill_folder: None,
       file: None,
     }
   }
 
-  /// `None` if it is not for people.
   fn of(name: &str, whose: &Whose, folder: Option<&Path>, file: Place, text: Result<String, Told>) -> Option<Self> {
     let about = text.and_then(|text| About::read(&text, name, folder.is_some()));
     let About {
@@ -167,14 +164,14 @@ impl Own {
         has_commands,
         why_not,
       },
-      folder: folder.map(Path::to_owned),
+      skill_folder: folder.map(Path::to_owned),
       file: Some(file),
     })
   }
 
-  /// `text` is what the person has written, and `words` the part of it behind the name. It is read anew, for the file can be
-  /// another one by now. It blocks.
-  pub(crate) fn told(&self, text: &str, words: &str) -> Result<String, Told> {
+  /// It is read anew, for the file can be another one by now. It blocks.
+  pub(crate) fn told(&self, message: &str, words_behind_the_name: &str) -> Result<String, Told> {
+    let words = words_behind_the_name;
     let Offered {
       name, file, why_not, ..
     } = &self.offered;
@@ -186,7 +183,7 @@ impl Own {
     let place = self.file.as_ref().ok_or_else(gone)?;
     let (whole, missing) = read(place, MOST_LOADED).ok_or_else(gone)?.map_err(unusable)?;
     let (_, body) = FrontMatter::split_if_there(&whole).map_err(unusable)?;
-    let (what, body) = match &self.folder {
+    let (what, body) = match &self.skill_folder {
       Some(folder) => {
         let folder = plain(folder);
         let what = format!("The skill `{name}` is in `{folder}`. A relative path in it begins there.");
@@ -203,7 +200,7 @@ impl Own {
     about.extend((put_in.is_some() && !words.is_empty()).then(|| WORDS_ARE_IN_IT.to_owned()));
     about.extend(has_commands(&body).then(|| NOT_RUN.to_owned()));
     Ok(format!(
-      "{text}\n\n{}\n\n<skill>\n{}\n</skill>{}{below}",
+      "{message}\n\n{}\n\n<skill>\n{}\n</skill>{}{below}",
       about.join(" "),
       put_in.unwrap_or(body),
       cut_at(missing, place),

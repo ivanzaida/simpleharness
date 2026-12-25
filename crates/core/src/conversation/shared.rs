@@ -1154,7 +1154,7 @@ impl State {
     self.goes_on_after(goes_on, was_stopped);
   }
 
-  /// The number of its entry. What the last turn has come to stays as it is.
+  /// What the last turn has come to stays as it is.
   pub fn end_compacting(&mut self, compacted: Compacted) -> u64 {
     let turn = self.turn.take();
     let was_stopped = turn.as_ref().is_some_and(|turn| turn.stop.is_cancelled());

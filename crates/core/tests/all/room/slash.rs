@@ -148,6 +148,26 @@ async fn slash_plan_asks_for_what_is_read_as_the_mode_says() {
   }
 }
 
+fn meets_its_limit<F>(play: impl FnOnce(Stage) -> F + Send + 'static) -> Scene
+where
+  F: Future<Output = ()> + Send + 'static,
+{
+  Box::new(|stage| {
+    Box::pin(async move {
+      play(stage).await;
+      Err(AgentError::AtLimit {
+        agent: "Claude Code".into(),
+        model: None,
+        until: None,
+      })
+    })
+  })
+}
+
+fn has_ended(what: &What) -> bool {
+  matches!(what, What::Ended(_))
+}
+
 fn tries_to_write(refused_because: Option<&'static str>) -> Scene {
   scene(async move |stage: Stage| {
     let answer = stage.uses("write_file", writes("b.txt")).await;
@@ -182,20 +202,8 @@ async fn slash_plan_goes_on_when_its_turn_is_tried_again_and_ends_with_the_next_
   let mut room = office.room(Mode::Autopilot).await;
   let chat = room.chat().id();
   let mut screen = Screen::of(&room);
-  let limit = || -> Scene {
-    Box::new(|_| {
-      Box::pin(async {
-        Err(AgentError::AtLimit {
-          agent: "Claude Code".into(),
-          model: None,
-          until: None,
-        })
-      })
-    })
-  };
-  let ends = |what: &What| matches!(what, What::Ended(_));
-  sends_plan(&office, &room, limit()).await;
-  screen.until(ends).await;
+  sends_plan(&office, &room, meets_its_limit(async |_| ())).await;
+  screen.until(has_ended).await;
 
   // With another account, and stopped in the middle.
   let hangs = scene(async |stage: Stage| {
@@ -206,7 +214,7 @@ async fn slash_plan_goes_on_when_its_turn_is_tried_again_and_ends_with_the_next_
   room.try_again(&with(CODEX)).await.unwrap();
   plan_shown(&mut screen).await;
   in_time(room.chat().stop()).await;
-  screen.until(ends).await;
+  screen.until(has_ended).await;
 
   drop(room);
   room = office.open(chat).await;
@@ -230,7 +238,7 @@ async fn slash_plan_goes_on_when_its_turn_is_tried_again_and_ends_with_the_next_
     .until(|what| matches!(what, What::Step(Step::Text(text)) if text == "Half of it."))
     .await;
   in_time(room.chat().stop()).await;
-  screen.until(ends).await;
+  screen.until(has_ended).await;
 
   office.cast.plays(CLAUDE, tries_to_write(None));
   room.try_again(&with(CLAUDE)).await.unwrap();
@@ -241,6 +249,98 @@ async fn slash_plan_goes_on_when_its_turn_is_tried_again_and_ends_with_the_next_
   assert!(room.chat().still_wants_plan().await.unwrap());
   office.cast.plays(CLAUDE, tries_to_write(None));
   screen.say(&room, "No plan, write it.", CLAUDE).await;
+}
+
+#[tokio::test]
+async fn slash_plan_that_has_its_answer_is_told_so_to_whoever_goes_on_with_it() {
+  let lost: fn() -> Scene = || {
+    Box::new(|_| {
+      Box::pin(async {
+        Err(AgentError::SessionLost {
+          agent: "Claude Code".into(),
+        })
+      })
+    })
+  };
+  let approved =
+    "Skip blank lines\n\nThe user wanted to see a plan first, and has said yes to the one that you find in <begun>.";
+  for (reply, begins, retold) in [
+    (yes(false), approved, "(approved the plan \"Skip blank lines\""),
+    (
+      Reply::Dropped,
+      "Skip blank lines\n\n<begun>",
+      "(closed the plan \"Skip blank lines\"",
+    ),
+  ] {
+    for goes_on in [CODEX, CLAUDE] {
+      let office = Office::new(&[("app/a.txt", "one\n")]).await;
+      let room = office.room(Mode::Autopilot).await;
+      let mut screen = Screen::of(&room);
+      let play = async |stage: Stage| {
+        stage.step(Step::Session("c1".into())).await;
+        stage.uses("present_plan", plan()).await;
+      };
+      sends_plan(&office, &room, meets_its_limit(play)).await;
+      let number = plan_shown(&mut screen).await;
+      assert!(office.cast.last().prompt.contains("you can only read"));
+      room.answer(number, reply.clone()).await.unwrap();
+      screen.until(has_ended).await;
+
+      if goes_on == CLAUDE {
+        office.cast.plays(CLAUDE, lost());
+      }
+      office.cast.plays(goes_on, tries_to_write(None));
+      room.try_again(&with(goes_on)).await.unwrap();
+      screen.done().await;
+      let office::Given { prompt, session, .. } = office.cast.last();
+      assert_eq!(session, None);
+      assert!(prompt.starts_with(begins) && prompt.contains(retold), "{prompt}");
+      assert!(!prompt.contains("you can only read"), "{prompt}");
+    }
+  }
+}
+
+#[tokio::test]
+async fn slash_command_is_only_named_to_another_agent_that_a_task_wakes() {
+  let office = Office::new(&[("app/a.txt", "one\n"), RELEASE]).await;
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  let _goes_on = goes_on_as_in_rooms(&room);
+  for (command, text) in [
+    (Command::Plan, "/plan Skip blank lines"),
+    (Command::Review, "/review"),
+    (release(&office), "/release v2"),
+  ] {
+    let go = office.path(command.name());
+    let waits = format!(
+      "while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 20 }}",
+      go.display()
+    );
+    let starts = scene(async move |stage: Stage| {
+      let command = json!({"command": waits, "run_in_background": true});
+      succeeds(stage.uses("run_command", command).await);
+    });
+    office.cast.plays(CODEX, starts);
+    screen.say(&room, "Start it.", CODEX).await;
+    office.cast.plays(CLAUDE, says("c", "I look at it."));
+    sends(&room, picked(command.clone(), text), CLAUDE).await.unwrap();
+    screen.done().await;
+
+    // Nobody needs it any more.
+    if let Command::Skill { .. } = command {
+      fs::remove_file(office.path(RELEASE.0)).unwrap();
+    }
+    office.cast.plays(CODEX, says("x", "It has ended."));
+    fs::write(&go, "").unwrap();
+    screen.until(|what| matches!(what, What::Woken(_))).await;
+    screen.done().await;
+    let told = office.cast.last().prompt;
+    let named = match command {
+      Command::Skill { .. } => format!("[User]\n{text}\n(with the skill `release`"),
+      _ => format!("[User]\n{text}\n\n[Claude Code]\nI look at it.\n</chat>"),
+    };
+    assert!(told.contains(&named), "{told}");
+  }
 }
 
 #[tokio::test]

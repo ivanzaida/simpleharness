@@ -474,7 +474,6 @@ pub struct Approval {
 pub enum Verdict {
   Runs(Decided),
   Asks(Vec<Grant>),
-  /// Whatever the person would say to it.
   Refuses(&'static str),
 }
 
@@ -497,7 +496,7 @@ impl Approval {
     *self.mode.lock().unwrap_or_else(PoisonError::into_inner) = mode;
   }
 
-  /// Until then the agents of the chat can only read. The mode stays as it is, and counts again after that.
+  /// The mode stays as it is, and counts again after that.
   pub fn set_wants_plan(&self, wants: bool) {
     self.wants_plan.store(wants, Ordering::SeqCst);
   }

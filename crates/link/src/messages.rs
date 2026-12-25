@@ -185,7 +185,7 @@ pub enum Ask {
     with: With,
   },
   /// Refused if there is no message, or if the last one has its answer. If that began with
-  /// [`Command::Plan`](crate::commands::Command::Plan) and has no yes, the agent still can only read.
+  /// [`Command::Plan`](crate::commands::Command::Plan), the agent still can only read, unless a plan got its yes or was closed.
   TryAgain {
     chat: ChatId,
     with: With,

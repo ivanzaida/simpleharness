@@ -18,14 +18,13 @@ use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use simpleharness_core::agent::Turn;
-use simpleharness_core::commands::Commands;
+use simpleharness_core::commands::{Commands, SoFar};
 use simpleharness_core::question::Questions;
 use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::change::{Changes, News};
 use simpleharness_core::tools::log::ToolLog;
 use simpleharness_core::tools::tool::Tool;
 use simpleharness_core::tools::{Desk, Door, Setup, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
-use simpleharness_link::changes::Edited;
 use simpleharness_link::commands;
 use simpleharness_link::told::Told;
 use tokio::net::TcpSocket;
@@ -45,7 +44,7 @@ impl Toolbox for NoTools {
 pub struct NoCommands;
 
 impl Commands for NoCommands {
-  fn told(&self, command: &commands::Command, _: &str, _: &[Edited]) -> Result<String, Told> {
+  fn told(&self, command: &commands::Command, _: &str, _: &SoFar) -> Result<String, Told> {
     panic!("nobody was to use {command:?}")
   }
 }

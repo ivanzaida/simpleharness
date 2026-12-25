@@ -112,7 +112,7 @@ pub struct Turn {
   pub model: Option<String>,
   pub effort: Option<String>,
   pub session: Option<String>,
-  /// Then `session` is as it was once this is over, and nobody can go on from what is said here.
+  /// Not in `session` either, though the agent knows all that is in it.
   pub leaves_no_trace: bool,
   /// `None` if no picture of an earlier message is among `images`.
   pub in_words: Option<EarlierPicturesInWords>,

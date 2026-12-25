@@ -60,7 +60,6 @@ pub struct Planned {
   /// The name of the agent, if none of it is from the person.
   #[serde(default)]
   pub planned_by: Option<String>,
-  /// `words` begins with it.
   #[serde(default)]
   pub command: Option<Command>,
 }

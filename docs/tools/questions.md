@@ -118,3 +118,5 @@ Your yes brings that mode back, or "Workspace write" with "Start and allow edits
 only read for the rest of that turn, and your next message goes as before. The same holds if the turn ends without a plan. If it was
 stopped, met a limit or ended with the runner, "Try again" begins one that can only read as well, and so does a turn that begins by itself
 because a task has ended, or because a message goes that the agent had planned before.
+
+After your yes, "Try again" goes on with the work, also with another agent: it gets the plan, and is told that you have approved it.

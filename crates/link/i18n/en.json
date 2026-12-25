@@ -233,6 +233,7 @@
     "needs_yes": "{{agent}} needs your yes",
     "plans": "{{agent}} has a plan",
     "stopped": "{{agent}} stopped",
+    "not_summed_up": "{{agent}} could not sum up the chat",
     "chat": "{{title}} · {{project}}",
     "chat_without_title": "New chat · {{project}}",
     "at_limit": "{{account}} is at its limit, back at {{time}}.",

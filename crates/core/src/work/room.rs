@@ -21,7 +21,7 @@ use tokio_util::sync::CancellationToken;
 use crate::agent::{self, Agent};
 use crate::browser::Browser;
 use crate::clock::Clock;
-use crate::commands::{Commands, OfProject};
+use crate::commands::{Commands, OfProject, SoFar};
 use crate::conversation::{Answerer, Chat, ChatError, Chats, Forgotten};
 use crate::event::{Failure, FailureKind};
 use crate::helpers::{Helpers, Past};
@@ -236,8 +236,7 @@ impl Room {
     self.kit.desk.approval().set_wants_plan(*command == Some(Command::Plan));
   }
 
-  /// For a turn that begins without a new word of the person.
-  async fn still_wants_plan(&self) -> Result<(), ChatError> {
+  async fn wants_plan_as_before(&self) -> Result<(), ChatError> {
     let wants = self.chat.still_wants_plan().await?;
     self.kit.desk.approval().set_wants_plan(wants);
     Ok(())
@@ -311,7 +310,7 @@ impl Room {
       return self.chat.send_compact(waiting, by, forget).await;
     }
     match self.chat.is_planned_by_an_agent(waiting) {
-      true => self.still_wants_plan().await?,
+      true => self.wants_plan_as_before().await?,
       false => self.wants_plan(&message.command),
     }
     self.chat.send(waiting, by).await
@@ -335,7 +334,7 @@ impl Room {
   pub async fn try_again(&self, with: &With) -> Result<(), Refusal> {
     let _one_at_a_time = self.begin().await?;
     let by = self.answerer(with).await?;
-    self.still_wants_plan().await.map_err(of_chat)?;
+    self.wants_plan_as_before().await.map_err(of_chat)?;
     self.chat.try_again(by).await.map_err(of_chat)
   }
 
@@ -521,8 +520,8 @@ pub(super) async fn can_be_used(commands: OfProject, message: &Message) -> Resul
   let Some(command @ Command::Skill { .. }) = message.command.clone() else {
     return Ok(());
   };
-  let text = message.text.clone();
-  let told = spawn_blocking(move || commands.told(&command, &text, &[]).map(drop));
+  let message = message.text.clone();
+  let told = spawn_blocking(move || commands.told(&command, &message, &SoFar::default()).map(drop));
   told.await.map_err(|_| fault())?.map_err(refused)
 }
 

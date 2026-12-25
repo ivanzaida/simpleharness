@@ -57,8 +57,7 @@ pub(super) struct History {
   /// These are still the entries of a turn of its own. Its helpers can go on for a moment after the end of it.
   own: bool,
   silent: bool,
-  /// Of its own, and then it is told nothing that was before that.
-  summary: Option<String>,
+  own_summary: Option<String>,
   is_summing_up: bool,
   keeps_what_was_cut_off: bool,
   cut_off: CutOff,
@@ -164,7 +163,7 @@ impl History {
       others: false,
       own: last.is_some(),
       silent: last.is_some(),
-      summary: None,
+      own_summary: None,
       is_summing_up: false,
       keeps_what_was_cut_off,
       cut_off: CutOff::default(),
@@ -241,10 +240,7 @@ impl History {
       }
       What::WokenMeanwhile(all) => self.since.push(Item::of_app(&all)),
       What::Begun(begun) => {
-        if let Some(app_said) = self.app_said_last.take() {
-          self.is_all_over();
-          self.app_said = Some(app_said);
-        }
+        self.is_about_what_the_app_said();
         self.is_own_turn = begun.agent == self.name && begun.account == self.account;
         self.others |= !self.is_own_turn;
         (self.heard, self.named) = (false, false);
@@ -300,20 +296,26 @@ impl History {
   fn begins_with(&mut self, summary: String) {
     let anew = Self::of(&self.name, &self.account, None, self.lost, self.keeps_what_was_cut_off);
     *self = Self {
-      summary: Some(summary),
+      own_summary: Some(summary),
       helpers: mem::take(&mut self.helpers),
       ..anew
     };
   }
 
-  /// In place of a new message.
-  pub fn asks(&mut self, request: String) {
+  pub fn asks_for_summary(&mut self, request: String) {
     self.since.extend(self.app_said_last.take());
     self.is_all_over();
     self.app_said = Some(Item::new(APP.into(), request, Kind::Words));
   }
 
-  /// Only of the message that is new to the agent: of one that it gets as a part of the chat it is told which skill it was.
+  pub fn is_about_what_the_app_said(&mut self) {
+    if let Some(app_said) = self.app_said_last.take() {
+      self.is_all_over();
+      self.app_said = Some(app_said);
+    }
+  }
+
+  /// Not of a message that is a part of the chat: that was for somebody else, and what it named can be gone by now.
   pub fn spell_out(&mut self, told: impl FnOnce(&Command, &str) -> Result<String, Told>) -> Result<(), Told> {
     if let Some(message) = &mut self.message
       && let Some(command) = &message.command
@@ -361,12 +363,8 @@ impl History {
     })
   }
 
-  pub fn told(mut self, tries_again: bool) -> Vec<Part<Picture>> {
-    let mut also = self.app_said_last.take();
-    if also.is_some() && !tries_again {
-      self.is_all_over();
-      self.app_said = also.take();
-    }
+  pub fn told(mut self) -> Vec<Part<Picture>> {
+    let also = self.app_said_last.take();
     for item in self.before.iter_mut().chain(&mut self.since) {
       if let Some(retold) = item.retold.take() {
         item.text = retold;
@@ -403,7 +401,7 @@ impl History {
     let order = [&self.before, &cut_off, &self.since].map(|items| order_with(items));
     let begun = written(&self.since, cut[0]);
     let [pictures_before, pictures_since] = [&cut_off, &self.since].map(|items| pictures(items));
-    let cut_off = match &self.summary {
+    let cut_off = match &self.own_summary {
       Some(summary) => format!("{SUMMED_UP}\n\n<summary>\n{summary}\n</summary>"),
       None => last_of_it(&cut_off, cut[1], order[1]),
     };
@@ -429,7 +427,7 @@ impl History {
     let mut parts = blocks(&self.before);
     if let [first, ..] = &mut parts[..] {
       let intro = match (self.is_back, self.others) {
-        _ if self.summary.is_some() => format!("{SINCE_THEN} {LOOK_AGAIN}"),
+        _ if self.own_summary.is_some() => format!("{SINCE_THEN} {LOOK_AGAIN}"),
         (false, _) => format!("{NEW_HERE} {LOOK_AGAIN}"),
         (true, true) => format!("{BACK_AGAIN} {LOOK_AGAIN}"),
         (true, false) => AGAIN.into(),
@@ -823,7 +821,7 @@ mod tests {
         command: None,
       });
     }
-    in_one(&history.told(false))
+    in_one(&history.told())
   }
 
   #[test]
@@ -856,7 +854,7 @@ mod tests {
           command: None,
         });
       }
-      in_one(&history.told(true))
+      in_one(&history.told())
     };
     let retry = Step::Retry {
       attempt: 2,
@@ -937,7 +935,10 @@ mod tests {
           command: None,
         });
       }
-      let parts = history.told(tries_again);
+      if !tries_again {
+        history.is_about_what_the_app_said();
+      }
+      let parts = history.told();
       let from_app = parts.iter().filter(|part| part.is_from_app).count();
       (in_one(&parts), from_app)
     };

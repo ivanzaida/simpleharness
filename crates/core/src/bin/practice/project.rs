@@ -103,7 +103,6 @@ The user wants this: $ARGUMENTS
 2. Ask before you push the tag.
 ";
 
-/// Without a place for what is written behind its name.
 const HARBOUR_TIMES: &str = "---
 name: harbour-times
 description: Compares our timetable with the pages of the harbour office, line by line, and says which departures are missing, which have moved, and which are only there on some days of the week
@@ -113,7 +112,6 @@ disable-model-invocation: true
 Compare each line of `timetables/harbour.csv` with the page of the harbour office.
 ";
 
-/// Both commands are never run.
 const STATUS: &str = "---
 name: status
 description: Says what is going on in the project

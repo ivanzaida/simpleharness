@@ -69,7 +69,6 @@ mod tests {
 
   use futures_util::future::BoxFuture;
   use simpleharness_link::approval::Mode;
-  use simpleharness_link::changes::Edited;
   use simpleharness_link::chat::{Message, What};
   use simpleharness_link::commands::Command;
   use simpleharness_link::told::Told;
@@ -78,7 +77,7 @@ mod tests {
   use super::super::Chats;
   use super::*;
   use crate::agent::{Agent, AgentError, Ran, Steps, Turn};
-  use crate::commands::Commands;
+  use crate::commands::{Commands, SoFar};
   use crate::store::Store;
   use crate::tools::{ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 
@@ -101,8 +100,8 @@ mod tests {
   }
 
   impl Commands for Nothing {
-    fn told(&self, _: &Command, text: &str, _: &[Edited]) -> Result<String, Told> {
-      Ok(text.into())
+    fn told(&self, _: &Command, message: &str, _: &SoFar) -> Result<String, Told> {
+      Ok(message.into())
     }
   }
 
