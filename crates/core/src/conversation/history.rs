@@ -270,6 +270,13 @@ impl History {
           (Some(Question::Choices(choices)), Reply::Picked(picked)) => picks(&choices, &picked),
           (Some(Question::Plan(plan)), Reply::Plan(reply)) => retold(&plan, Some(&reply)),
           (Some(Question::Plan(plan)), Reply::Dropped) => retold(&plan, None),
+          (Some(Question::InPage(asked)), reply) => {
+            let answer = match reply {
+              Reply::InPage { done: true } => "done",
+              _ => "not now",
+            };
+            format!("(was asked in a page at {}: \"{}\": {answer})", asked.site, asked.words)
+          }
           (_, Reply::Decision(Decision::Deny { why: Some(why) })) => format!("(said no to a call: {why})"),
           _ => return,
         };
