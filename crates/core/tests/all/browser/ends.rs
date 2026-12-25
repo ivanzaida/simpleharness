@@ -213,12 +213,11 @@ async fn live_browser_stops_a_script_after_its_time() {
   assert!(began.elapsed() < Duration::from_secs(30));
 }
 
-/// `does` is for PowerShell, and gets each process of the browser of this chat as `$_`.
-async fn with_each_process(chat: &Chat, does: &str) -> String {
+async fn with_each_process(chat: &Chat, powershell_for_each: &str) -> String {
   let folder = chat.profiles.path().to_owned();
   let each = format!(
     "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe' or Name='chrome.exe'\" | \
-     ? {{ $_.CommandLine -and $_.CommandLine.Contains($env:FOLDER) }} | % {{ {does} }}"
+     ? {{ $_.CommandLine -and $_.CommandLine.Contains($env:FOLDER) }} | % {{ {powershell_for_each} }}"
   );
   let done = tokio::task::spawn_blocking(move || {
     let mut shell = Command::new("powershell");

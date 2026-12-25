@@ -440,9 +440,10 @@ fn runner_notes_no_limit_for_a_key_that_came_after_the_agent_was_made() {
     let api = ground.screen.add_account("Main", "http://127.0.0.1:9").await;
     let (first_ends, is_ready) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
     let chat = ground.begins_and_waits(&api, &first_ends, Does::EndsWell).await;
-    // Of the message that waits: first its account is asked who it is, then its turn begins.
-    accounts.next(&api, Does::Waits(is_ready.clone(), Box::new(Does::EndsWell)));
-    accounts.next(&api, at_limit(None, None));
+    let standing_before_the_turn = Does::Waits(is_ready.clone(), Box::new(Does::EndsWell));
+    let turn = at_limit(None, None);
+    accounts.next(&api, standing_before_the_turn);
+    accounts.next(&api, turn);
     ground.screen.say(chat, &api, "Go on.").await;
     first_ends.notify_one();
     until(|| accounts.are_left(&api) == 1).await;
