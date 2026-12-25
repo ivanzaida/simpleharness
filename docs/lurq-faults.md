@@ -229,6 +229,110 @@ assert_eq!(sum.get(), 11); // today 1
 Mend: let one computation run at a time and begin again if a signal changed meanwhile, as `Effect` does with its
 `NotifyLoop`.
 
+### What another thread writes can stay undrawn
+
+A component does not render again after a signal it reads was written on another thread, if the window renders something
+near it at that moment. The new value shows only once something else changes in the same place, which can be never. It
+is rare: 140 of 134,224 writes in 50 seconds, while the window rendered without a pause.
+
+Where: `mark_dirty_targets` in `src/app/ctx.rs:2119` marks each component above the one that reads in two steps, first
+`subtree_dirty` and then its place in `dirty_child_slots`. Between them `update_subtree_dirty_from_children` (`:2173`),
+which `refresh_dirty_subtrees` (`:4288`) calls at its end, finds no place and takes the first mark back. The next pass
+then takes the place out of the list and passes over the component, for `any_dirty` (`:4167`) reads only the mark.
+
+```rust
+#[derive(Clone)]
+struct Given {
+  deep: usize,
+  written: Signal<u64>,
+  beside: Signal<u64>,
+  drawn: Arc<AtomicU64>,
+}
+impl PartialEq for Given {
+  fn eq(&self, other: &Self) -> bool {
+    self.deep == other.deep
+  }
+}
+struct Nested;
+impl Component for Nested {
+  type Props = Given;
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let given = ctx.props::<Given>().clone();
+    let within: &[usize] = match given.deep {
+      0 => {
+        given.beside.get();
+        &[]
+      }
+      1 => {
+        given.drawn.store(given.written.get(), Ordering::SeqCst);
+        &[]
+      }
+      2 => &[1, 0],
+      deep => &[deep - 1],
+    };
+    let within = within.iter().map(|deep| ctx.mount::<Nested>(Given { deep: *deep, ..given.clone() }));
+    Column::new().with_children(within.collect::<Vec<_>>())
+  }
+}
+let (written, beside, drawn) = (Signal::new(0), Signal::new(0), Arc::new(AtomicU64::new(0)));
+let given = Given { deep: 14, written: written.clone(), beside: beside.clone(), drawn: drawn.clone() };
+let mut window = Window::of(200, 200, move |ctx| ctx.mount::<Nested>(given.clone()));
+let is_written = Arc::new(AtomicU64::new(0));
+let (asks, asked) = mpsc::channel();
+let says = is_written.clone();
+thread::spawn(move || {
+  for round in asked {
+    written.set(round);
+    says.store(round, Ordering::SeqCst);
+  }
+});
+let (began, mut lost) = (Instant::now(), 0);
+for round in 1.. {
+  asks.send(round).unwrap();
+  while is_written.load(Ordering::SeqCst) != round {
+    beside.update(|times| *times += 1);
+    window.tree.pass_headless(&mut window.app);
+  }
+  window.turn();
+  lost += u32::from(drawn.load(Ordering::SeqCst) != round);
+  if began.elapsed() > Duration::from_secs(20) {
+    break;
+  }
+}
+assert_eq!(lost, 0); // today about 25
+```
+
+Mend: set the mark and the place under the one lock of `dirty_child_slots`, and take the mark back under it as well.
+
+### An effect follows what the memos read that it makes run
+
+An effect that writes a signal runs again with everything that a memo of this signal reads, although the effect itself
+reads none of it. In the example an effect that asks for something once, as a menu opens, asks again whenever somebody
+scrolls.
+
+Where: `recompute` in `src/core/memo.rs:28` calls the closure of the memo without `start_tracking`, on the thread that
+writes. The effect still tracks what is read there (`src/core/effect.rs:45`), so the memo's reads count as its own.
+
+```rust
+let (is_open, asked, scrolled) = (Signal::new(false), Signal::new(0), Signal::new(0));
+let (last, down) = (asked.clone(), scrolled.clone());
+let _shown = Memo::new(move || last.get() + down.get());
+let (opens, asks) = (is_open.clone(), asked.clone());
+let _effect = Effect::new(move || {
+  if opens.get() {
+    asks.update(|times| *times += 1);
+  }
+});
+is_open.set(true);
+scrolled.set(100);
+assert_eq!(asked.get(), 1); // today 2
+```
+
+Mend: put `start_tracking` and `stop_tracking` around `compute()` in `recompute`, and drop what they gathered.
+
 ### A button in the engine's title bar hears no click
 
 A press on a `Button` in a `ChromeTitleBar` also starts to move the window. The system then owns the press, and lurq
@@ -977,7 +1081,8 @@ What `with_start_without_focus` does is written over `with_orientations` (`src/a
 
 ```rust
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -992,7 +1097,7 @@ use lurq::components::{
   Button, ChromeBorderPolicy, ChromeTitleBar, Column, Markdown, MarkdownLinkPresentation, MarkdownProps, Popup, Row,
   ScrollVertical, Text, TextInput, TextOverflow, VirtualizedList, WindowChrome,
 };
-use lurq::core::{ElementRect, ElementRef, Memo, Signal};
+use lurq::core::{Effect, ElementRect, ElementRef, Memo, Signal};
 use lurq::images::ImageData;
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::ScrollState;

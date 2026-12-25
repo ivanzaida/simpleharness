@@ -15,11 +15,12 @@ use simpleharness_ui::rows::{Mark, ProjectRow, button, sidebar_link};
 use simpleharness_ui::sidebar::Near;
 use simpleharness_ui::theme::Space;
 
-use super::chat::{Held, ListedChat};
+use super::chat::{ListedChat, WithFocusOrName};
 use super::filed::{Files, most_urgent};
 use super::here::{Here, Row};
 use super::onward::Onward;
 use crate::desk::Desk;
+use crate::frame::room::{Layout, Part};
 use crate::place::{Dialog, Page, Place};
 use crate::projects;
 
@@ -40,6 +41,7 @@ struct ProjectWithChats(ElementRef);
 
 pub struct ListedProject {
   desk: Desk,
+  layout: Option<Layout>,
   folded: Memo<Option<(usize, Option<Mark>)>>,
   hides_open: Memo<bool>,
   place: ElementRef,
@@ -87,6 +89,7 @@ impl Component for ListedProject {
     let place = ElementRef::new();
     ctx.provide(ProjectWithChats(place.clone()));
     Self {
+      layout: ctx.use_context::<Layout>(),
       desk,
       folded,
       hides_open,
@@ -141,8 +144,17 @@ impl ListedProject {
     move || projects::begin_chat(&desk, &folder)
   }
 
+  fn leaves_over_the_page(&self, does: impl Fn(&Desk) + Send + Sync + 'static) -> impl Fn() + Send + Sync + 'static {
+    let (desk, layout) = (self.desk.clone(), self.layout.clone());
+    move || {
+      if let Some(layout) = layout.as_ref().filter(|_| desk.keys.were_pressed_last()) {
+        layout.focus().is_in_a_menu_of(Part::Sidebar);
+      }
+      does(&desk);
+    }
+  }
+
   fn menu(&self, words: &Words, id: &str, folder: &str) -> Menu {
-    let (settings, remove) = (self.desk.clone(), self.desk.clone());
     let (page, removed) = (Page::Project(folder.to_owned()), folder.to_owned());
     menu(&self.menu)
       .id(format!("{id}-menu"))
@@ -156,17 +168,17 @@ impl ListedProject {
       .item(
         item(&words.t("sidebar.project_settings"))
           .id(format!("{id}-settings"))
-          .on_select(move || settings.places.go(Place::Settings(page.clone()))),
+          .on_select(self.leaves_over_the_page(move |desk| desk.places.go(Place::Settings(page.clone())))),
       )
       .separator()
       .item(
         item(&words.t("sidebar.remove_from_list"))
           .id(format!("{id}-remove"))
-          .on_select(move || {
-            remove.dialogs.open(Dialog::RemoveProject {
+          .on_select(self.leaves_over_the_page(move |desk| {
+            desk.dialogs.open(Dialog::RemoveProject {
               project: removed.clone(),
             });
-          }),
+          })),
       )
   }
 }
@@ -199,17 +211,25 @@ impl Component for ChatsOfProject {
       })
     };
     let onward = ctx.use_context::<Onward>().expect("the sidebar provides it");
-    let held = Held(Signal::new(BTreeSet::new()));
-    ctx.provide(held.clone());
-    let near = Near::and(ctx, {
+    let with_focus_or_name = WithFocusOrName(Signal::new(BTreeSet::new()));
+    ctx.provide(with_focus_or_name.clone());
+    let scrolls_to = {
+      let (chats, asked) = (chats.clone(), here.asked().clone());
+      move || {
+        let asked = asked.waits_for();
+        chats.with(|chats| chats.iter().position(|chat| Some(*chat) == asked))
+      }
+    };
+    let are_kept = {
       let (chats, onward) = (chats.clone(), onward.clone());
       move || {
-        let (open, held) = (here.row.with(|row| row.as_ref().map(|row| row.chat)), held.0.get());
-        let led_to = onward.asked().waits_for();
-        let is_held = |chat: &ChatId| [open, led_to].contains(&Some(*chat)) || held.contains(chat);
-        chats.with(|chats| (0..chats.len()).filter(|place| is_held(&chats[*place])).collect())
+        let open = here.row.with(|row| row.as_ref().map(|row| row.chat));
+        let (led_to, others) = (onward.asked().waits_for(), with_focus_or_name.0.get());
+        let is_kept = |chat: &ChatId| [open, led_to].contains(&Some(*chat)) || others.contains(chat);
+        chats.with(|chats| (0..chats.len()).filter(|place| is_kept(&chats[*place])).collect())
       }
-    });
+    };
+    let near = Near::keeping_out_of_view(ctx, are_kept, scrolls_to);
     let most = Signal::new(FIRST);
     ctx.on_effect({
       let (least_with_shown, most) = (least_with_shown.clone(), most.clone());

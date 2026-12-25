@@ -297,6 +297,37 @@ fn sidebar_over_the_page_leads_nowhere_after_a_question_has_closed_it() {
 }
 
 #[test]
+fn sidebar_over_the_page_gives_the_focus_back_after_the_menu_of_a_project() {
+  let folder = project(PHOTO_SORTER);
+  let stage = Stage::with(of_one_project(3));
+  for item in ["settings", "remove"] {
+    let mut screen = Screen::on(&stage);
+    screen.resize(720, 480);
+    screen.open(1001);
+    screen.settle();
+    goes_to(&mut screen, "title-bar-sidebar");
+    screen.key("Enter");
+    screen.settle();
+    goes_to(&mut screen, &format!("{folder}-more"));
+    screen.key("Enter");
+    screen.settle();
+    let line = format!("{folder}-{item}");
+    while screen.focus().as_ref() != Some(&line) {
+      screen.key("Down");
+    }
+    screen.key("Enter");
+    screen.settle();
+    assert_eq!(screen.is_there("remove-project"), item == "remove");
+    if item == "remove" {
+      screen.key("Esc");
+      screen.settle();
+    }
+    assert!(!screen.is_there("sidebar"), "{item}");
+    assert_eq!(screen.focus().as_deref(), Some("title-bar-sidebar"), "{item}");
+  }
+}
+
+#[test]
 fn sidebar_over_the_page_leaves_the_focus_in_the_message_box_after_a_press_beside_it() {
   const OPEN: ChatId = 1001;
   type Goes = fn(&mut Screen);

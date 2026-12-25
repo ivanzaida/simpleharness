@@ -26,8 +26,7 @@ fn only_many() -> Stage {
   Stage::with(world)
 }
 
-/// Out of view and out of what is built beside it.
-fn scrolls_away(screen: &mut Screen) {
+fn scrolls_past_all_that_is_built(screen: &mut Screen) {
   screen.settle();
   screen.scroll("sidebar", 1600.0);
   screen.settle();
@@ -42,9 +41,53 @@ fn sidebar_builds_no_rows_that_are_far_out_of_view() {
   for _ in 0..2 {
     let rows = rows(&screen);
     assert!(rows.len() <= 40, "{rows:?}");
-    scrolls_away(&mut screen);
+    scrolls_past_all_that_is_built(&mut screen);
   }
   assert_eq!(rows_to_the_end(&mut screen).len(), 1 + ALL as usize);
+}
+
+fn missing_in_view(screen: &mut Screen) -> Vec<ChatId> {
+  let ids = screen.ids("chat-");
+  let built: BTreeSet<ChatId> = ids.iter().filter_map(|id| id["chat-".len()..].parse().ok()).collect();
+  let Some((first, last)) = built.first().zip(built.last()) else {
+    return Vec::new();
+  };
+  let top = screen.bounds(&chat(*first)).y;
+  let view = screen.bounds("sidebar-add").y + 30.0..screen.bounds("sidebar-settings").y;
+  let is_in_view = |id: &ChatId| view.contains(&(top + 32.0 * (id - first) as f32 + 16.0));
+  let in_view = (*first..=*last).filter(is_in_view);
+  in_view.filter(|id| !built.contains(id)).collect()
+}
+
+#[test]
+fn sidebar_lacks_no_row_in_any_frame_of_a_jump_to_a_chat_far_down() {
+  type Begins = fn(&Stage) -> Screen<'_>;
+  let ways: [(&str, Begins); 3] = [
+    ("all are shown", with_all_shown),
+    ("the first ten are shown", |stage| Screen::on(stage)),
+    ("folded", |stage| {
+      let mut screen = Screen::on(stage);
+      screen.settle();
+      screen.click(&project(FERRY_TIMES));
+      screen
+    }),
+  ];
+  for (way, begins) in ways {
+    let stage = only_many();
+    let mut screen = begins(&stage);
+    // Under the pointer lurq lays out once more, and that would hide it.
+    screen.leave();
+    screen.settle();
+    for far in [FIRST + 80, FIRST + 20, LAST] {
+      screen.desk.places.go(Place::Chat(far));
+      for frame in 0..6 {
+        screen.turn();
+        assert_eq!(missing_in_view(&mut screen), [0; 0], "{way}, {far}, frame {frame}");
+      }
+      assert!(screen.in_view(&chat(far)), "{way}, {far}");
+      screen.settle();
+    }
+  }
 }
 
 #[test]
@@ -57,7 +100,7 @@ fn sidebar_keeps_a_half_written_name_out_of_view() {
   screen.click("chat-rename");
   screen.settle();
   screen.write("Half a na");
-  scrolls_away(&mut screen);
+  scrolls_past_all_that_is_built(&mut screen);
   assert_eq!(screen.value("chat-name"), "Half a na");
   assert!(!screen.in_view("chat-name"));
   screen.write("me");
@@ -82,7 +125,7 @@ fn sidebar_goes_on_with_tab_from_a_row_out_of_view() {
     ("Tab", 2, FIRST + 2),
     ("Shift+Tab", 2, FIRST + 1),
   ] {
-    scrolls_away(&mut screen);
+    scrolls_past_all_that_is_built(&mut screen);
     assert!(!screen.in_view(&chat(FIRST)) && !screen.is_there(&chat(FIRST + 5)));
     screen.hold(key, times);
     screen.settle();

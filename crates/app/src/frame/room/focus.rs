@@ -19,7 +19,7 @@ pub struct Focus {
   handle: FocusHandle,
   over: [Over; 3],
   owed: Arc<Mutex<Option<Owed>>>,
-  led_at: Arc<Mutex<Option<u64>>>,
+  led_at: Arc<Mutex<Option<Duration>>>,
   entered: AtomicU64,
   _rules: [Effect; 3],
 }
@@ -83,6 +83,11 @@ impl From<Led> for OpenedBy {
       is_by_key: true,
     }
   }
+}
+
+pub struct Leaving {
+  pub panes_lie_over: bool,
+  pub has_entry: bool,
 }
 
 /// A dialog has the focus as long as it is open, and what it could give it back to is gone.
@@ -177,9 +182,8 @@ impl Focus {
 
   /// The second press of a double click meets whatever has taken the place of what the first one was on, and takes the focus.
   pub fn leads_on_after_a_second_press(&self) {
-    let now = self.desk.clock.now();
-    let since = lock(&self.led_at).and_then(|led_at| now.checked_sub(led_at));
-    if since.is_some_and(|since| Duration::from_millis(since) < DOUBLE) {
+    let now = self.desk.clock.passed();
+    if lock(&self.led_at).is_some_and(|led_at| now.saturating_sub(led_at) < DOUBLE) {
       self.handle.focus(self.desk.side.way_in());
     }
   }
@@ -206,7 +210,7 @@ impl Focus {
   }
 
   /// To be called while what goes is still in the tree.
-  pub fn leaves(&self, part: Part, panes_lie_over: bool) {
+  pub fn leaves(&self, part: Part, leaving: Leaving) {
     let (own, led) = (self.of(part), self.desk.side.led().get_untracked());
     let is_in = own.had_the_focus.swap(false, Ordering::Relaxed) || self.is_in(part);
     let is_for_settings = shows_settings(&self.desk.places);
@@ -217,13 +221,13 @@ impl Focus {
     }
     let opened_by = lock(&own.opened_by).take();
     // The settings have only the button of the sidebar, and what is asked for here would take the focus from their entry.
-    let is_way_there = !is_for_settings || part == Part::Sidebar;
+    let is_way_there = !is_for_settings || (part == Part::Sidebar && !leaving.has_entry);
     let (before, now) = (*lock(&own.as_the_focus_came), Asked::now(&self.desk));
     let Some(opened_by) = opened_by.filter(|_| is_in && is_way_there && now.message_box == before.message_box) else {
       return;
     };
     let is_led = led.is_some();
-    if part != Part::Panes && (panes_lie_over || is_led) && now.panes != before.panes {
+    if part != Part::Panes && (leaving.panes_lie_over || is_led) && now.panes != before.panes {
       let way_in = match is_led {
         true => self.desk.side.way_in(),
         false => &self.of(Part::Panes).way_in,
@@ -265,7 +269,7 @@ fn leads_into_panes(
   fit: &Signal<Fit>,
   handle: &FocusHandle,
   over: &[Over; 3],
-  led_at: &Arc<Mutex<Option<u64>>>,
+  led_at: &Arc<Mutex<Option<Duration>>>,
 ) -> Effect {
   let (desk, fit, handle, led_at) = (desk.clone(), fit.clone(), handle.clone(), led_at.clone());
   let opened_by = over[Part::Panes as usize].opened_by.clone();
@@ -275,7 +279,7 @@ fn leads_into_panes(
     match side.led().get() {
       Some(led) => {
         *lock(&opened_by) = Some(led.into());
-        *lock(&led_at) = Some(desk.clock.now());
+        *lock(&led_at) = Some(desk.clock.passed());
         handle.focus(side.way_in());
       }
       // With the last pane the focus goes back only once that has left the page.

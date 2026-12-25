@@ -133,6 +133,7 @@ pub struct Entry {
   is_quiet: bool,
   is_soft: bool,
   has_the_name_cut_last: bool,
+  has_one_gap_before_its_note: bool,
   is_heading: bool,
   is_in_sidebar: bool,
   on_click: Option<EventHandler<MouseEvent>>,
@@ -250,6 +251,11 @@ impl Entry {
     self
   }
 
+  pub(crate) fn with_one_gap_before_its_note(mut self) -> Self {
+    self.has_one_gap_before_its_note = true;
+    self
+  }
+
   pub fn on_click(mut self, handler: impl IntoMouseEventHandler) -> Self {
     self.on_click = Some(handler.into_event_handler());
     self
@@ -296,11 +302,17 @@ impl From<Entry> for Element {
     let read_as = entry.read_as.unwrap_or_else(|| entry.name.into());
     let mut inside: Vec<Element> = Vec::new();
     inside.extend(entry.leading.map(|leading| place([leading]).into()));
-    inside.push(named.into());
+    let has_one_gap = entry.has_one_gap_before_its_note;
+    inside.push(match has_one_gap {
+      true => components::Row::new().flex(1.0).min_width(0.0).child(named).into(),
+      false => named.into(),
+    });
     if entry.is_heading && entry.opens {
       inside.push(arrow("chevron-right"));
     }
-    inside.push(components::Row::new().flex(1.0).into());
+    if !has_one_gap {
+      inside.push(components::Row::new().flex(1.0).into());
+    }
     let mut values: Vec<Element> = Vec::new();
     values.extend(entry.lines.map(changed));
     if entry.is_running {
