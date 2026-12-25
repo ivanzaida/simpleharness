@@ -44,6 +44,7 @@ mod sight;
 pub mod signals;
 pub mod step;
 pub mod theme;
+pub mod time_list;
 pub mod title_bar;
 pub mod under_box;
 pub mod under_message;

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use lurq::app::ctx::{Ctx, Placement};
-use lurq::app::events::MouseEvent;
+use lurq::app::events::{KeyboardEvent, MouseEvent};
 use lurq::components::{Column, Row, Text};
 use lurq::core::{Effect, ElementRef, Memo, Signal};
 use lurq::layout::Alignment;
@@ -38,6 +38,7 @@ pub struct Handle {
   open: Signal<bool>,
   pub(crate) is_typed_in: Signal<bool>,
   pub(crate) button: ElementRef,
+  leads_back: ElementRef,
   at: Signal<Option<(f32, f32)>>,
   is_pressed: Arc<AtomicBool>,
   is_drawn: Arc<AtomicBool>,
@@ -71,6 +72,7 @@ impl Handle {
       open,
       is_typed_in: Signal::new(false),
       button: ElementRef::new(),
+      leads_back: ElementRef::new(),
       at: Signal::new(None),
       is_pressed: Arc::default(),
       is_drawn: Arc::default(),
@@ -102,6 +104,11 @@ impl Handle {
 
   pub fn button(&self) -> &ElementRef {
     &self.button
+  }
+
+  /// The button of [`Menu::back`].
+  pub fn leads_back(&self) -> &ElementRef {
+    &self.leads_back
   }
 
   pub fn on(&self, button: Button) -> Button {
@@ -172,10 +179,14 @@ pub fn menu(handle: &Handle) -> Menu {
     highest: f32::INFINITY,
     page: None,
     back: None,
+    begins_at: None,
+    stops: Vec::new(),
+    hears_first: None,
   }
 }
 
 type Does = Arc<dyn Fn() + Send + Sync>;
+type Hears = Arc<dyn Fn(&KeyboardEvent) + Send + Sync>;
 
 #[derive(Clone)]
 #[must_use = "it is an element once it is put into one"]
@@ -194,6 +205,9 @@ pub struct Menu {
   highest: f32,
   page: Option<Arc<str>>,
   back: Option<Does>,
+  begins_at: Option<ElementRef>,
+  stops: Vec<ElementRef>,
+  hears_first: Option<Hears>,
 }
 
 #[derive(Clone, Copy)]
@@ -208,6 +222,7 @@ enum Part {
   Entry(MenuEntry),
   Lines(Vec<MenuEntry>),
   Opens(MenuItem, Box<Menu>),
+  Fills(Arc<dyn Fn(f32) -> Element + Send + Sync>),
 }
 
 impl PartialEq for Menu {
@@ -286,6 +301,30 @@ impl Menu {
     self.part(Part::Opens(item, Box::new(second)))
   }
 
+  /// The only thing in its menu: it reaches to the edges, and is made with the height that there is for it.
+  pub(crate) fn fills(self, fills: impl Fn(f32) -> Element + Send + Sync + 'static) -> Self {
+    self.part(Part::Fills(Arc::new(fills)))
+  }
+
+  /// Is told of each key before the menu and before the one that this is opened from: the left arrow would close it.
+  pub(crate) fn hears_first(mut self, hears: impl Fn(&KeyboardEvent) + Send + Sync + 'static) -> Self {
+    self.hears_first = Some(Arc::new(hears));
+    self
+  }
+
+  /// By itself Tab closes a menu. With these it goes from one to the next and round, also out of a second menu that is opened
+  /// from one of them.
+  pub fn tab_goes_round(mut self, stops: impl IntoIterator<Item = ElementRef>) -> Self {
+    self.stops = stops.into_iter().collect();
+    self
+  }
+
+  /// For a [`Self::page`]: gets the focus in place of what comes first.
+  pub fn begins_at(mut self, element: &ElementRef) -> Self {
+    self.begins_at = Some(element.clone());
+    self
+  }
+
   /// For a menu with a [`search`]: the focus stays there while the arrow keys move through the items.
   /// When the name of any line changes, it begins at its first line again, unless the one that the keys are on has a `.key(..)`.
   pub fn keeps_focus(mut self, keys: &MenuKeys) -> Self {
@@ -320,7 +359,10 @@ impl Menu {
     let goes = back.clone();
     let label = Words::of(ctx).t_args("menu.back", [("name", name)]);
     let goes = Keys::of(ctx).presses().once(id, move || goes());
-    let button = icon_button("chevron-left", &label).id(id).on_click(goes);
+    let button = icon_button("chevron-left", &label)
+      .id(id)
+      .ref_element(self.handle.leads_back.clone())
+      .on_click(goes);
     let line = Row::new()
       .height(height::ROW)
       .spacing(Space::Xs)
