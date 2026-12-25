@@ -53,7 +53,24 @@ fn draw(ctx: &mut Ctx) -> Element {
           "The timetable import loses the last row of some CSV files. Find out why, fix it and add tests.",
         ),
       )
-      .within(COLUMN, "More than twenty lines", message("message-folded", &sailings())),
+      .within(COLUMN, "More than twenty lines", message("message-folded", &sailings()))
+      .within(
+        COLUMN,
+        "With files that are named",
+        message(
+          "message-names",
+          "Does @src/import/csv.rs keep a line that has only spaces? Look at @tests/csv-samples/ and at \
+           @\"docs/two words.md\" too.",
+        ),
+      )
+      .within(
+        COLUMN,
+        "With a file whose path is long",
+        message(
+          "message-long-name",
+          r"Compare it with @E:\shared\harbour-office\timetables\2026\winter\checked-by-hand\winter-2026.csv please.",
+        ),
+      ),
     under_message(ctx),
     component("chat::byline")
       .state("With its model", byline("Codex", "GPT-6.3-Astra"))
@@ -216,7 +233,8 @@ pub fn message(id: &str, text: &str) -> Element {
   keeps(begins, |_, kept| {
     let ((id, text, is_open), kept) = (kept.get(), kept.clone());
     let folds = move || kept.update(|(.., is_open)| *is_open = !*is_open);
-    at_the_right(your_message(&id, &text, is_open, Arc::new(folds))).into()
+    let on_file = Arc::new(|_: &str| {});
+    at_the_right(your_message(&id, &text, is_open, Arc::new(folds), on_file)).into()
   })
 }
 
