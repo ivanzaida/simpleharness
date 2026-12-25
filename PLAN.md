@@ -211,8 +211,8 @@ Each agent takes a message and returns one common stream of events: text, tool c
   model is sent becomes shorter: the chat keeps everything, and another agent that joins is told of the chat and not of the summary.
   What it is told of a chat, when it joins or when somebody goes back, it sums up in the same way if its model cannot hold it.
 
-All agents get the same short system instructions and the project's `AGENTS.md`, supplied by us, because the CLIs' own
-loading of project files is switched off. They also say that only the shared tools
+All agents get the same short system instructions, what your MCP servers say about their tools and the project's `AGENTS.md`,
+supplied by us, because the CLIs' own loading of project files is switched off. They also say that only the shared tools
 exist, because the CLIs' own instructions still name tools we have switched off, and give the folder, the system, the shell and
 the date, which Codex no longer tells its model.
 
@@ -601,7 +601,7 @@ Each step is one module or more.
      none of your sign-ins.
    - **`web_search`** through the search that Claude Code and Codex have themselves, with an account that is signed in, for risk 5.
      DeepSeek and the others search with it too.
-   - The instructions that an MCP server gives for its tools: no agent sees those yet.
+   - The instructions that an MCP server gives for its tools reach every agent.
 5. **Release it.** Done when somebody who has never seen it installs it on a PC with nothing on it, and works with it.
    - A release build, an installer that needs no administrator, and updates that the app finds itself and installs when you say so.
    - It has been tried on a PC without Claude Code, Codex, Git or anything else of ours, and says clearly what is missing.

@@ -23,6 +23,7 @@ use super::program::{self, Guard, Launch};
 use super::tool;
 use super::values::{self, Hidden, Kind};
 use super::web::{self, Fault, Refusal, Tokens};
+use super::words::{Heard, Words};
 use crate::keys::Keys;
 use crate::mcp::{Server, ServerPlace, SignIn};
 
@@ -68,6 +69,7 @@ pub struct Connection {
   service: RunningService<RoleClient, Ear>,
   over: Arc<SetOnce<Broken>>,
   changed: Arc<Notify>,
+  heard: Heard,
   _watchers: Vec<AbortOnDropHandle<()>>,
 }
 
@@ -139,12 +141,13 @@ async fn greet(
   let ear = Ear {
     changed: changed.clone(),
   };
-  let begun = prepare(server, means, changed.clone())
+  let heard = Heard::new(means.hidden.clone());
+  let begun = prepare(server, means, changed.clone(), heard.clone())
     .await
     .map_err(Trouble::Lasting)?;
   let (greeting, guard, last) = match begun {
     Begun::Program(pipe, guard) => {
-      let greeting = timeout(means.limit, greeted(ear, pipe, lifecycle)).await;
+      let greeting = timeout(means.limit, greeted(ear, &heard, pipe, lifecycle)).await;
       (greeting, Some(guard), None)
     }
     Begun::Web(transport, last) => {
@@ -152,7 +155,7 @@ async fn greet(
         transport,
         over: over.clone(),
       };
-      let greeting = timeout(means.limit, greeted(ear, line, lifecycle)).await;
+      let greeting = timeout(means.limit, greeted(ear, &heard, line, lifecycle)).await;
       (greeting, None, Some(last))
     }
   };
@@ -171,6 +174,7 @@ async fn greet(
         service,
         over,
         changed,
+        heard,
         _watchers: watchers,
       };
       return Ok((connection, tools));
@@ -210,13 +214,14 @@ enum Begun {
   Web(rmcp::transport::StreamableHttpClientTransport<web::Web>, web::Last),
 }
 
-async fn prepare(server: &Arc<Server>, means: &Means, changed: Arc<Notify>) -> Result<Begun, Told> {
+async fn prepare(server: &Arc<Server>, means: &Means, changed: Arc<Notify>, heard: Heard) -> Result<Begun, Told> {
   let (server, keys, hidden) = (server.clone(), means.keys.clone(), means.hidden.clone());
   let tokens = means.sign_in.clone().map(|sign_in| sign_in as Arc<dyn Tokens>);
   let prepare = move || match &server.place {
     ServerPlace::Web { url, headers, .. } => {
       let headers = values::fill(Kind::Header, headers, &*keys, &hidden)?;
-      web::transport(&server.name, url, headers, tokens, hidden, changed).map(|(web, last)| Begun::Web(web, last))
+      web::transport(&server.name, url, headers, tokens, hidden, changed, heard)
+        .map(|(web, last)| Begun::Web(web, last))
     }
     ServerPlace::Program {
       command,
@@ -247,6 +252,7 @@ enum Unwelcome {
 
 async fn greeted<T: Transport<RoleClient> + 'static>(
   ear: Ear,
+  heard: &Heard,
   transport: T,
   lifecycle: ClientLifecycleMode,
 ) -> Result<(RunningService<RoleClient, Ear>, Listed<Tool>), Unwelcome> {
@@ -262,6 +268,8 @@ async fn greeted<T: Transport<RoleClient> + 'static>(
       ClientInitializeError::TransportError { error, .. } => met(&error).map_or(Unwelcome::Gone, Unwelcome::Trouble),
       _ => Unwelcome::Trouble(Trouble::Lasting(told!("server.greeting_not_mcp"))),
     })?;
+  let server = service.peer_info();
+  heard.greeted(server.as_ref().and_then(|server| server.instructions.as_deref()));
   // rmcp would give an expired answer once more when the server is gone.
   service.set_response_cache_config(ClientCacheConfig::disabled()).await;
   let tools = tools(&service).await.map_err(|error| match error {
@@ -430,6 +438,10 @@ impl Connection {
       .service
       .peer_info()
       .is_some_and(|server| server.capabilities.resources.is_some())
+  }
+
+  pub fn words(&self) -> Option<Words> {
+    self.heard.words()
   }
 
   pub async fn over(&self) -> Broken {
