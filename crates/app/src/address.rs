@@ -11,12 +11,8 @@ use simpleharness_link::local::door::Door;
 use crate::desk::Desk;
 
 pub enum Started {
-  /// A window that is open has it now, and there is nothing left to do.
-  ForAnother,
-  AsWindow {
-    door: Option<Door>,
-    chat: Option<ChatId>,
-  },
+  HandedOver,
+  AsWindow { door: Option<Door>, chat: Option<ChatId> },
 }
 
 pub async fn started(data: &Path, argument: Option<OsString>) -> Started {
@@ -27,7 +23,7 @@ pub async fn started(data: &Path, argument: Option<OsString>) -> Started {
     false => Door::beside_others(data).await.map(Some),
   };
   match door {
-    Ok(None) => Started::ForAnother,
+    Ok(None) => Started::HandedOver,
     Ok(door) => Started::AsWindow { door, chat },
     Err(error) => {
       tracing::warn!("a press on a notice will not find this window: {error}");

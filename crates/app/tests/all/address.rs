@@ -20,7 +20,7 @@ fn now(screen: &Screen) -> Place {
 /// `None` if a window that is open has taken it.
 fn starts(stage: &Stage, data: &Path, argument: Option<&str>) -> Option<(Door, Option<ChatId>)> {
   match stage.block_on(started(data, argument.map(OsString::from))) {
-    Started::ForAnother => None,
+    Started::HandedOver => None,
     Started::AsWindow { door, chat } => Some((door.expect("it has a door"), chat)),
   }
 }

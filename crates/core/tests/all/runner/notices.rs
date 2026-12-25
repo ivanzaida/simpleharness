@@ -19,7 +19,6 @@ use super::near::{Near, near_in, until};
 use super::screen::{Screen, say, soon};
 use crate::support::model::Say;
 
-/// A Windows that keeps what it shows.
 #[derive(Default)]
 struct Played {
   now: Mutex<BTreeMap<ChatId, Notice>>,

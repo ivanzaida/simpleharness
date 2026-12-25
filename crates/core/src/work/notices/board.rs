@@ -1,5 +1,3 @@
-//! What is told to the person and when. It knows nothing of Windows, and only what is on its board.
-
 use std::collections::{BTreeMap, HashMap};
 use std::mem;
 
@@ -42,7 +40,7 @@ pub enum Act {
 #[derive(Default)]
 pub struct Board {
   chats: HashMap<ChatId, Own>,
-  /// Which chat the person has before them in which window.
+  /// By the number of the window.
   looks: HashMap<u64, ChatId>,
 }
 

@@ -1,5 +1,3 @@
-//! The runner has to know which chat the person has before them: about that one Windows gives no notice.
-
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
