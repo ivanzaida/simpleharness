@@ -41,7 +41,6 @@ struct Chat {
   profiles: TempDir,
 }
 
-/// Two hosts of the web and one that leads home, all of them this computer.
 struct Far(u16);
 
 impl Net for Far {
@@ -112,7 +111,6 @@ impl Chat {
     inner(&succeeds(self.run(code).await))
   }
 
-  /// The answer of one that failed, with what is said around the frame.
   async fn fails(&self, code: &str) -> String {
     let answer = self.run(code).await;
     assert!(answer.failed, "{}", answer.text);
@@ -146,7 +144,6 @@ impl Chat {
     log.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
   }
 
-  /// By a net in which `far.example` and `other.example` are this site.
   fn far(mode: Mode, site: &Site) -> Self {
     let net = Arc::new(Far(site.port));
     Self::with(mode, Duration::from_secs(300), |options| options.net = Some(net))
@@ -157,7 +154,6 @@ impl Chat {
   }
 }
 
-/// Its pages may name its own port.
 async fn serve(answer: impl Fn(&str, u16) -> Answered + Clone + Send + Sync + 'static) -> Site {
   let port = Arc::new(OnceLock::new());
   let known = port.clone();
@@ -174,7 +170,6 @@ fn goto(site: &Site, path: &str) -> String {
   format!("await page.goto(\"{}\");\n", site.url(path))
 }
 
-/// Without where the page is at the end, for the port is another one each time.
 fn shown(answer: &str) -> &str {
   let at = answer
     .rfind("\n\nThe page is at ")

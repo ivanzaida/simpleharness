@@ -10,10 +10,35 @@ use super::{Chat, answered, call, goto, html, json, serve, shown};
 use crate::support::project::{refused, succeeds};
 use crate::web::Site;
 
+fn after(milliseconds: u64, text: &'static str) -> Body {
+  Body::from_stream(stream::once(async move {
+    tokio::time::sleep(Duration::from_millis(milliseconds)).await;
+    Ok::<_, std::io::Error>(text)
+  }))
+}
+
 async fn harmful() -> Site {
   serve(|path, _| {
     let silent = || Body::from_stream(stream::pending::<Result<String, std::io::Error>>());
+    let used = |more: &str| {
+      html(format!(
+        "<title>Used</title><button onclick='n.textContent++'>More</button><p id=n>0</p><input>
+         <button onclick=\"fetch('/late').then((late) => late.text()).then((late) => got.textContent = late)\">Load</button>
+         <p id=got></p>{more}"
+      ))
+    };
     match path {
+      "/restless" => used("<img src='/picture'>"),
+      "/polls" => used("<script>(async () => { for (;;) await (await fetch('/news')).text(); })()</script>"),
+      "/news" => answered(200, "text/plain", after(1_000, "news")),
+      "/late" => answered(200, "text/plain", after(700, "late")),
+      "/leaves" => html("<title>Leaves</title><script>setTimeout(() => (location = '/built'), 1500)</script>"),
+      "/built" => html("<title>Built</title><main></main><script src='/slow.js'></script>"),
+      "/slow.js" => answered(
+        200,
+        "text/javascript",
+        after(1_000, "document.querySelector('main').textContent = 'built at last';"),
+      ),
       "/silent" => answered(200, "text/html", silent()),
       "/picture" => answered(200, "image/png", silent()),
       "/slow" => html("<title>Slow</title><p>words<img src=/picture>"),
@@ -116,6 +141,30 @@ async fn live_browser_goes_on_with_a_page_that_loads_long_or_asks_much() {
 
 #[tokio::test]
 #[ignore = "needs a browser"]
+async fn live_browser_waits_only_once_for_what_never_ends() {
+  let site = harmful().await;
+  // Ten seconds for each would be more than the script has.
+  let press = "for (let time = 0; time < 4; time++) await page.click('text=More');
+    await page.fill('input', 'Ada'); await page.click('text=Load');
+    show(await page.evaluate(() => [n.textContent, got.textContent].join()));";
+  for path in ["/restless", "/polls"] {
+    let chat = Chat::new(Mode::Write);
+    let answer = chat.shows(&(goto(&site, path) + press)).await;
+    assert_eq!(shown(&answer), "4,late", "{path}");
+  }
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn live_browser_waits_for_an_address_until_the_page_there_is_loaded() {
+  let site = harmful().await;
+  let chat = Chat::new(Mode::Write);
+  let code = goto(&site, "/leaves") + "show(1); await page.waitForURL('**/built'); show(await page.look());";
+  assert_eq!(shown(&chat.shows(&code).await), "1\n\nbuilt at last");
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
 async fn live_browser_stops_a_script_after_its_time() {
   let site = harmful().await;
   let waits = goto(&site, "/") + "show('before');\nawait new Promise(() => {});";
@@ -143,6 +192,13 @@ async fn live_browser_stops_a_script_after_its_time() {
     busy.contains("The script was stopped at line 3, `await page.waitForTimeout(600000);`"),
     "{busy}"
   );
+  let began = Instant::now();
+  let closes = Chat::new(Mode::Write).fails("}); for (;;) {} (() => {").await;
+  assert!(
+    closes.starts_with("The script is no JavaScript, so nothing of it was run"),
+    "{closes}"
+  );
+  assert!(began.elapsed() < Duration::from_secs(30));
 }
 
 #[tokio::test]

@@ -16,9 +16,21 @@ pub struct Pressed {
   key: Key,
 }
 
-/// Keys that are held while another one or the mouse is pressed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Held(Vec<Key>);
+
+struct Modifier {
+  name: &'static str,
+  number: u32,
+  bit: u32,
+}
+
+struct Sign {
+  plain: char,
+  shifted: char,
+  place: &'static str,
+  number: u32,
+}
 
 const NAMED: [(&str, u32); 15] = [
   ("Enter", 13),
@@ -37,23 +49,39 @@ const NAMED: [(&str, u32); 15] = [
   ("Insert", 45),
   ("ContextMenu", 93),
 ];
-/// With the bit that says in an event that it is held.
-const HELD: [(&str, u32, u32); 4] = [("Alt", 18, 1), ("Control", 17, 2), ("Meta", 91, 4), ("Shift", 16, 8)];
-/// The sign, the one with Shift, the name of its place and its number.
-const SIGNS: [(char, char, &str, u32); 11] = [
-  ('-', '_', "Minus", 189),
-  ('=', '+', "Equal", 187),
-  ('[', '{', "BracketLeft", 219),
-  (']', '}', "BracketRight", 221),
-  ('\\', '|', "Backslash", 220),
-  (';', ':', "Semicolon", 186),
-  ('\'', '"', "Quote", 222),
-  ('`', '~', "Backquote", 192),
-  (',', '<', "Comma", 188),
-  ('.', '>', "Period", 190),
-  ('/', '?', "Slash", 191),
+const MODIFIERS: [Modifier; 4] = [
+  modifier("Alt", 18, 1),
+  modifier("Control", 17, 2),
+  modifier("Meta", 91, 4),
+  modifier("Shift", 16, 8),
+];
+const SIGNS: [Sign; 11] = [
+  sign('-', '_', "Minus", 189),
+  sign('=', '+', "Equal", 187),
+  sign('[', '{', "BracketLeft", 219),
+  sign(']', '}', "BracketRight", 221),
+  sign('\\', '|', "Backslash", 220),
+  sign(';', ':', "Semicolon", 186),
+  sign('\'', '"', "Quote", 222),
+  sign('`', '~', "Backquote", 192),
+  sign(',', '<', "Comma", 188),
+  sign('.', '>', "Period", 190),
+  sign('/', '?', "Slash", 191),
 ];
 const ABOVE_DIGITS: &str = ")!@#$%^&*(";
+
+const fn modifier(name: &'static str, number: u32, bit: u32) -> Modifier {
+  Modifier { name, number, bit }
+}
+
+const fn sign(plain: char, shifted: char, place: &'static str, number: u32) -> Sign {
+  Sign {
+    plain,
+    shifted,
+    place,
+    number,
+  }
+}
 
 impl Key {
   /// `None` if no key of the keyboard writes it.
@@ -79,10 +107,8 @@ impl Key {
         if let Some(digit) = ABOVE_DIGITS.chars().position(|sign| sign == letter) {
           return key(format!("Digit{digit}"), 48 + digit as u32, true);
         }
-        let (_, shifted, place, number) = *SIGNS
-          .iter()
-          .find(|(plain, shifted, ..)| [plain, shifted].contains(&&letter))?;
-        key(place.into(), number, letter == shifted)
+        let sign = SIGNS.iter().find(|sign| [sign.plain, sign.shifted].contains(&letter))?;
+        key(sign.place.into(), sign.number, letter == sign.shifted)
       }
     }
   }
@@ -106,19 +132,19 @@ impl Key {
   }
 
   fn held(name: &str) -> Option<Self> {
-    let (name, number, _) = *HELD.iter().find(|(known, ..)| *known == name)?;
+    let held = MODIFIERS.iter().find(|known| known.name == name)?;
     Some(Self {
       name: name.into(),
       place: format!("{name}Left"),
-      number,
+      number: held.number,
       text: String::new(),
       shifted: false,
     })
   }
 
   fn bit(&self) -> u32 {
-    let held = HELD.iter().find(|(name, ..)| *name == self.name);
-    held.map_or(0, |(.., bit)| *bit)
+    let held = MODIFIERS.iter().find(|held| held.name == self.name);
+    held.map_or(0, |held| held.bit)
   }
 
   fn down(&self, modifiers: u32) -> Value {

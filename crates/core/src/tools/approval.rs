@@ -44,8 +44,7 @@ pub enum Need {
   Open {
     url: Url,
     script: String,
-    /// It is of this computer, and no page from outside leads there.
-    own: bool,
+    within_this_computer: bool,
   },
   ServerTool {
     server: SetUp,
@@ -196,7 +195,12 @@ impl Looked<'_> {
       (Mode::Autopilot, _) => false,
       (_, Need::Read(place)) => place.outside || self.special.is_some(),
       // To write a file with keys is no more than to write any other.
-      (Mode::Write, Need::Open { own, .. }) => !own,
+      (
+        Mode::Write,
+        Need::Open {
+          within_this_computer, ..
+        },
+      ) => !within_this_computer,
       (Mode::Write, Need::Change(place)) => place.outside || !matches!(self.special, None | Some(shown::Special::Keys)),
       _ => true,
     }

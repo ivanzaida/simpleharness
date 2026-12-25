@@ -12,6 +12,8 @@ const BEGIN: &str = include_str!("script.js");
 const FILE: &str = "script.js";
 const WORLD: &str = "script";
 const WAY_OUT: &str = "harness";
+/// The head of a function takes two lines when the browser makes it of a text.
+const LINES_BEFORE: u32 = 2;
 /// An answer as a whole is no longer, so what is behind this is never seen.
 const LONGEST_SHOWN: usize = 40_000;
 const MOST_CALLS: usize = 1_000;
@@ -20,7 +22,6 @@ const MOST_CALLS: usize = 1_000;
 pub struct Script {
   /// The script cannot find it.
   inside: String,
-  world: Value,
   session: String,
   events: mpsc::UnboundedReceiver<Event>,
   /// Called without waiting for the one before.
@@ -70,9 +71,9 @@ pub enum Wrong {
   Browser(String),
 }
 
-impl From<CallError> for Wrong {
-  fn from(error: CallError) -> Self {
-    Self::Browser(BrowserError::from(error).to_string())
+impl From<BrowserError> for Wrong {
+  fn from(error: BrowserError) -> Self {
+    Self::Browser(error.to_string())
   }
 }
 
@@ -100,13 +101,12 @@ impl Script {
       let way_out = json!({"name": WAY_OUT, "executionContextId": world});
       call("Runtime.addBinding", way_out).await?;
       let begin = json!({
-        "expression": format!("({BEGIN})({LONGEST_SHOWN}, {})", json!(FILE)),
+        "expression": format!("({BEGIN})({LONGEST_SHOWN}, {}, {LINES_BEFORE})", json!(FILE)),
         "contextId": world,
       });
       let inside = call("Runtime.evaluate", begin).await?;
       Ok(Self {
         inside: text(&inside["result"], "objectId"),
-        world,
         session: session.clone(),
         events,
         calls: VecDeque::new(),
@@ -119,15 +119,17 @@ impl Script {
   }
 
   /// The first of `pages` is the script's `page`.
-  pub async fn start(&self, code: &str, pages: &[u64]) -> Result<(), Wrong> {
-    // On lines of its own, so that a comment at the end takes nothing away.
-    let whole = format!("(async (page, browser, show) => {{\n{code}\n}})\n//# sourceURL={FILE}");
-    let made = json!({"expression": whole, "contextId": self.world});
-    let made = self.call("Runtime.evaluate", made).await?;
+  pub async fn start(&self, browser: &Browser, code: &str, pages: &[u64]) -> Result<(), Wrong> {
+    let make = "function (code) { return this.make(code); }";
+    let made = async { Ok::<_, BrowserError>(self.inside(make, [json!({"value": code})]).await?) };
+    let made = browser.answers(self.lease.devtools(), made).await?;
     if let Some(wrong) = made.get("exceptionDetails") {
       let last = code.lines().count().max(1) as u64;
+      let line = wrong["lineNumber"].as_u64();
+      // The browser counts from 0 here.
+      let line = line.map(|line| (line + 1).saturating_sub(LINES_BEFORE.into()).clamp(1, last) as u32);
       return Err(Wrong::Syntax {
-        line: wrong["lineNumber"].as_u64().map(|line| line.clamp(1, last) as u32),
+        line,
         text: first_line(&wrong["exception"]["description"]),
       });
     }
@@ -272,10 +274,9 @@ mod tests {
     }
   }
 
-  /// `click` breaks, `look` has a problem to tell, and all others give back their name.
   async fn play(browser: &Browser, code: &str) -> Played {
     let mut script = Script::open(browser).await.unwrap();
-    script.start(code, &[7]).await.unwrap();
+    script.start(browser, code, &[7]).await.unwrap();
     let (mut shown, mut calls) = (Vec::new(), Vec::new());
     loop {
       match timeout(LONG, script.next()).await.expect("it goes on").unwrap() {
@@ -370,6 +371,7 @@ show(browser.pages().length)
         r#"8: 7.screenshot [5,{"fullPage":true}]"#,
         r#"9: 7.waitForURL ["**/10",{},null]"#,
         r#"9: 7.waitForURL ["**/10",{},{"address":"http://localhost/9"}]"#,
+        r#"9: 7.waitForURL ["**/10",{},{"address":"http://localhost/10","fits":true}]"#,
         r#"10: 7.press ["Enter"]"#,
         r#"10: 7.press ["Tab"]"#,
         "12: 8.close []",
@@ -442,8 +444,12 @@ show(browser.pages().length)
     for (code, line, text) in [
       ("show(1);\nshow(;\nshow(2);", 2, "SyntaxError: Unexpected token ';'"),
       ("if (true) {\n  show(1);", 2, "SyntaxError"),
+      ("}); for (;;) {} (() => {", 1, "SyntaxError"),
+      ("}); for (;;) {} (async function () {", 1, "SyntaxError"),
+      ("}\nfor (;;) {}\n{", 2, "SyntaxError"),
     ] {
-      let Err(Wrong::Syntax { line: at, text: said }) = script.start(code, &[]).await else {
+      let started = timeout(LONG, script.start(&browser, code, &[])).await.expect(code);
+      let Err(Wrong::Syntax { line: at, text: said }) = started else {
         panic!("{code}");
       };
       assert_eq!(at, Some(line), "{code}: {said}");
@@ -512,7 +518,7 @@ show(frame.contentDocument ? "a frame got out" : "frame", origin);"#;
       "show(1); for (;;) page.look();",
     ] {
       let mut script = Script::open(&browser).await.unwrap();
-      script.start(code, &[7]).await.unwrap();
+      script.start(&browser, code, &[7]).await.unwrap();
       let said = timeout(LONG, script.next()).await.expect("the begin of it").unwrap();
       assert!(matches!(said, Said::Show { .. }), "{code}: {said:?}");
       drop(script);

@@ -85,7 +85,7 @@ fn whole(plain: &mut String) -> Option<Drawn> {
 impl Outcome {
   pub fn says(&self, words: &Words) -> Arc<str> {
     match self {
-      Self::At(site) => site.as_str().into(),
+      Self::AtSite(site) => site.as_str().into(),
       Self::Denied => words.t("steps.result.denied"),
       Self::Failed => words.t("steps.result.failed"),
       Self::Stopped => words.t("steps.result.stopped"),

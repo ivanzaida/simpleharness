@@ -17,7 +17,6 @@ use super::notes::Notes;
 
 /// A request of a page's own script that takes longer is one that waits for news and never ends.
 const FETCHING: Duration = Duration::from_secs(2);
-/// Between the wish to go elsewhere and the request for it.
 const SETTING_OUT: Duration = Duration::from_secs(1);
 
 /// Dropping it closes the page, and what that had in its memory is gone.
@@ -35,14 +34,16 @@ pub struct Seen {
   pub attended: bool,
   /// `None` before the first address.
   pub site: Option<Site>,
+  pub chosen_by_page: bool,
   pub address: String,
   pub documents_shown: u64,
   document: String,
   pub loaded: bool,
-  /// The browser shows an error of its own in place of a page.
-  pub failed: bool,
+  /// It was waited for in vain, and would be again after each press.
+  pub is_restless: bool,
+  pub unsettled_since: Option<Instant>,
+  pub is_error_page: bool,
   pub status: Option<u16>,
-  /// As the server says it, of an address that leads to no page.
   pub kind_of_file: Option<String>,
   /// The page is on its way to another document, which is worth waiting for until then.
   pub leaving: Option<Instant>,
@@ -67,10 +68,10 @@ impl Seen {
     self.awaits = None;
   }
 
-  /// How long it is still worth waiting for what the scripts of the page load.
-  pub fn fetches(&self) -> Option<Duration> {
-    let left = |(_, since): &(String, Instant)| FETCHING.checked_sub(since.elapsed()).filter(|left| !left.is_zero());
-    self.fetching.iter().filter_map(left).max()
+  pub fn fetches(&self, counts: impl Fn(Instant) -> bool) -> Option<Duration> {
+    let counted = self.fetching.iter().filter(|(_, since)| counts(*since));
+    let left = counted.map(|(_, since)| FETCHING.saturating_sub(since.elapsed()));
+    left.max().filter(|left| !left.is_zero())
   }
 }
 
@@ -196,7 +197,6 @@ impl Drop for View {
 struct Watcher {
   devtools: Arc<Devtools>,
   session: String,
-  /// The page's outermost frame has the same name.
   target: String,
   context: String,
   gate: Arc<Gate>,
@@ -344,7 +344,7 @@ impl Watcher {
     self.seen.send_modify(|seen| {
       seen.documents_shown += 1;
       seen.stays();
-      seen.failed = frame.get("unreachableUrl").is_some();
+      seen.is_error_page = frame.get("unreachableUrl").is_some();
       seen.address = match frame["unreachableUrl"].as_str() {
         Some(wanted) => wanted.into(),
         None => address,
@@ -370,6 +370,7 @@ impl Watcher {
       Some("init") => {
         seen.document = document;
         seen.loaded = false;
+        seen.is_restless = false;
         seen.fetching.clear();
       }
       Some("load") if seen.document == document => seen.loaded = true,

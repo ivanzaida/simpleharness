@@ -16,14 +16,14 @@ pub struct Guard {
   script: String,
   clock: Clock,
   said: Mutex<HashMap<(String, bool), Result<(), String>>>,
-  given: Given,
+  given: FilesWithKeys,
 }
 
-/// Files with keys that the pages of an agent have been given. Whatever these show may have come from there.
-pub type Given = Arc<Mutex<BTreeSet<String>>>;
+pub type FilesWithKeys = Arc<Mutex<BTreeSet<String>>>;
 
 impl Guard {
-  pub fn new(asks: Asks, script: String, given: Given) -> Self {
+  pub fn new(asks: Asks, script: String, given: FilesWithKeys) -> Self {
+    // Whatever the pages show may have come from there.
     asks.may_show(given.lock().unwrap_or_else(PoisonError::into_inner).iter().cloned());
     Self {
       asks,
@@ -72,9 +72,9 @@ impl Guard {
 }
 
 impl Host for Guard {
-  fn may_open<'a>(&'a self, url: &'a Url, own: bool) -> BoxFuture<'a, Result<(), String>> {
+  fn may_open<'a>(&'a self, url: &'a Url, within_this_computer: bool) -> BoxFuture<'a, Result<(), String>> {
     Box::pin(async move {
-      let site = (url.origin().ascii_serialization(), own);
+      let site = (url.origin().ascii_serialization(), within_this_computer);
       let said = || self.said.lock().unwrap_or_else(PoisonError::into_inner);
       if let Some(said) = said().get(&site) {
         return said.clone();
@@ -82,7 +82,7 @@ impl Host for Guard {
       let need = Need::Open {
         url: url.clone(),
         script: self.script.clone(),
-        own,
+        within_this_computer,
       };
       let answer = {
         let _stopped = self.clock.stop();

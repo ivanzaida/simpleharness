@@ -76,9 +76,18 @@
     for (let node = element; node; node = parentOf(node)) yield node;
   };
 
+  // A frame that has gone elsewhere leaves its old document behind, in which all is still connected.
+  const isInPage = (element) => {
+    for (let at = element; at; ) {
+      const around = isConnected(at) ? windowOf(ownerDocument(at)) : null;
+      if (around === window) return true;
+      at = around?.frameElement;
+    }
+    return false;
+  };
   const isVisible = (element) => {
-    if (!isConnected(element)) return false;
-    for (let at = element; at; at = windowOf(ownerDocument(at))?.frameElement) {
+    if (!isInPage(element)) return false;
+    for (let at = element; at; at = windowOf(ownerDocument(at)).frameElement) {
       if (!isRendered(at, { visibilityProperty: true })) return false;
     }
     return [...rectsOf(element)].some(({ width, height }) => width > 0 && height > 0);
@@ -141,7 +150,6 @@
     "script", "style", "noscript", "template", "head", "meta", "link", "datalist", "param", "source", "track", "title",
   ]);
 
-  // Without what stands in its fields.
   const wordsOf = (element, most = 2_000) => {
     let words = "";
     const walk = (node, depth) => {
@@ -198,10 +206,24 @@
   const secrets = new WeakSet();
   const isSecret = (element) => {
     if (localName(element) !== "input") return false;
-    // A page can turn the field into an ordinary one, so that one sees what one types.
     const known = element.type === "password" || /password|one-time-code/.test(attribute(element, "autocomplete") ?? "");
     if (known) secrets.add(element);
     return known || secrets.has(element);
+  };
+  // A page can turn a password field into an ordinary one at any moment, so that one sees what one types.
+  const changesOfType = new MutationObserver((changes) => {
+    for (const { target, oldValue } of changes) {
+      if (localName(target) === "input" && oldValue?.toLowerCase() === "password") secrets.add(target);
+    }
+  });
+  const watched = new WeakSet();
+  const keepSecrets = () => {
+    for (const root of roots()) {
+      for (const field of allIn(root, "input")) isSecret(field);
+      if (watched.has(root)) continue;
+      watched.add(root);
+      changesOfType.observe(root, { subtree: true, attributeFilter: ["type"], attributeOldValue: true });
+    }
   };
   const isDisabled = (element) =>
     matches(element, ":disabled") || closest(element, "[aria-disabled=true], [inert]") !== null;
@@ -257,7 +279,7 @@
   const byNumber = new Map();
   let next = 1;
   const signature = (kind, name) => `${kind}\n${name}`;
-  const isGone = ({ element }) => !element.deref() || !isConnected(element.deref());
+  const isGone = ({ element }) => !element.deref() || !isInPage(element.deref());
   const number = (element, kind, name) => {
     let given = numbers.get(element);
     if (given === undefined) {
@@ -501,7 +523,6 @@
     }
     return [x, y];
   };
-  // What is in front there, in frames and under the roots of components as well.
   const inFront = (x, y) => {
     let front = elementFrom(document, x, y);
     for (let depth = 0; front && depth < 50; depth += 1) {
@@ -562,11 +583,12 @@
     return lines.join("\n") + (more > 0 ? `\nand ${more} more` : "");
   };
 
+  const allIn = (root, selector) =>
+    nodeType(root) === Node.DOCUMENT_NODE ? everywhere(root, selector) : root.querySelectorAll(selector);
   const roots = () => {
     const found = [document];
     for (let at = 0; at < found.length; at += 1) {
-      const all = nodeType(found[at]) === Node.DOCUMENT_NODE ? everywhere(found[at], "*") : found[at].querySelectorAll("*");
-      for (const element of all) {
+      for (const element of allIn(found[at], "*")) {
         if (shadowRoot(element)) found.push(shadowRoot(element));
         else if (FRAMES.has(localName(element)) && documentIn(element)) found.push(documentIn(element));
       }
@@ -582,7 +604,7 @@
       } catch {
         return null;
       }
-      return roots().flatMap((root) => [...(nodeType(root) === Node.DOCUMENT_NODE ? everywhere(root, css) : root.querySelectorAll(css))]);
+      return roots().flatMap((root) => [...allIn(root, css)]);
     }
     const exact = /^(["'])(.*)\1$/s.exec(words.trim())?.[2];
     const wanted = flat(exact ?? words);
@@ -602,8 +624,7 @@
     };
     const found = [];
     for (const root of roots()) {
-      const all = nodeType(root) === Node.DOCUMENT_NODE ? everywhere(root, "body, body *") : root.querySelectorAll("*");
-      for (const element of all) {
+      for (const element of allIn(root, nodeType(root) === Node.DOCUMENT_NODE ? "body, body *" : "*")) {
         if (DROPPED.has(localName(element)) || !fits(textIn(element))) continue;
         // The innermost: all around it have these words too.
         let deeper = false;
@@ -702,7 +723,7 @@
     const before = rectOf(element);
     await frame();
     await frame();
-    if (!isConnected(element)) return fault("It went away before it could be pressed.", "", true);
+    if (!isInPage(element)) return fault("It went away before it could be pressed.", "", true);
     const after = rectOf(element);
     if (["left", "top", "width", "height"].some((side) => Math.abs(before[side] - after[side]) > 0.5)) {
       return fault("It does not stop moving, so it cannot be pressed.", describe(about(element)), true);
@@ -826,17 +847,16 @@
       event.stopImmediatePropagation();
     }
   };
-  const windowsOf = (element) => {
-    const windows = [window];
-    for (let at = windowOf(ownerDocument(element)); at && at !== window; at = windowOf(ownerDocument(at.frameElement))) {
-      windows.push(at);
-    }
-    return windows;
-  };
+  const windows = () => roots().filter((root) => nodeType(root) === Node.DOCUMENT_NODE).map(windowOf);
+  // The events of a press go to the document in there, and none comes to a window that can be listened in.
+  const isClosedFrame = (element) =>
+    ["iframe", "frame", "fencedframe", "object", "embed"].includes(localName(element)) &&
+    !(FRAMES.has(localName(element)) && documentIn(element));
 
   const meant = (target, was) => resolve(target, was);
   return {
     begin(first) {
+      keepSecrets();
       next = Math.max(next, first);
       return next;
     },
@@ -863,7 +883,6 @@
       if (found.fault) return found;
       const element = fieldOf(found.element, (element) => wayOf(element) !== null);
       if (!element) return noField(found.element);
-      isSecret(element);
       if (element.readOnly === true) return fault("The field cannot be changed.", describe(about(element)), true);
       const ready = await reach(element, true);
       const { kind, name } = about(element);
@@ -876,27 +895,29 @@
       found.element.focus();
       return { done: true };
     },
-    arm(number) {
+    // The page can do something about the mouse over it: take it away, or lay something over it.
+    arm(number, x, y) {
       const element = byNumber.get(number)?.element.deref();
-      // It can go as soon as the mouse is over it.
-      if (!element || !isConnected(element)) return false;
-      guard = { element, front: null, missed: false, windows: windowsOf(element) };
+      if (!element || !isInPage(element)) return fault("It went away as it was pressed.", "", true);
+      const front = inFront(x, y);
+      if (!takes(element, front)) return covers(element, front);
+      guard = { element, front: null, missed: false, isIntoFrame: isClosedFrame(front), windows: windows() };
       for (const at of guard.windows) for (const type of EVENTS) at.addEventListener(type, watch, { capture: true, passive: false });
-      return true;
+      return { done: true };
     },
     disarm() {
       const held = guard;
       guard = null;
-      if (!held) return { came: true };
+      if (!held) return {};
       for (const at of held.windows) for (const type of EVENTS) at.removeEventListener(type, watch, { capture: true });
-      if (held.missed && !isConnected(held.element)) return { came: false, ...fault("It went away as it was pressed.", "", true) };
-      if (held.missed) return { came: false, ...covers(held.element, held.front) };
-      return { came: held.front !== null, ...(held.front ? {} : fault("The press did not come to it.", describe(about(held.element)), true)) };
+      if (held.missed) return isInPage(held.element) ? covers(held.element, held.front) : fault("It went away as it was pressed.", "", true);
+      if (held.front || held.isIntoFrame) return { isIntoFrame: !held.front };
+      // It was let go all the same, so it is not pressed once more.
+      return fault("Whether the press came to it cannot be told. Look at the page before you press again.", describe(about(held.element)));
     },
-    // All that stands in the field is chosen, so that what is typed takes its place.
-    choose(number) {
+    selectAll(number) {
       const element = byNumber.get(number)?.element.deref();
-      if (!element || !isConnected(element)) return fault("The field went away as it was pressed.", "", true);
+      if (!element || !isInPage(element)) return fault("The field went away as it was pressed.", "", true);
       let front = focused(document);
       while (front) {
         const deeper = FRAMES.has(localName(front)) ? documentIn(front) && focused(documentIn(front)) : shadowRoot(front)?.activeElement;
@@ -912,10 +933,9 @@
       const element = byNumber.get(number)?.element.deref();
       return element ? steer(element, value) : fault("The field went away as it was pressed.", "", true);
     },
-    // What the field shows now, if that is not what was written.
-    shows(number, wanted) {
+    showsInstead(number, wanted) {
       const element = byNumber.get(number)?.element.deref();
-      if (!element || !isConnected(element)) return null;
+      if (!element || !isInPage(element)) return null;
       const value = edits(element) ? element.innerText.replace(/\n$/, "") : element.value;
       const same = (text) => text.replace(/\s+/g, " ").trim();
       if (same(value) === same(wanted) || (element.type === "range" && Number(value) === Number(wanted))) return null;
@@ -959,7 +979,7 @@
     },
     chosen(number, wanted) {
       const element = byNumber.get(number)?.element.deref();
-      if (!element || !isConnected(element)) return null;
+      if (!element || !isInPage(element)) return null;
       const now = [...element.options].filter((option) => option.selected);
       const fits = (want) => now.some((option) => typeof want === "string"
         ? option.value === want || flat(option.label || option.text) === flat(want)
@@ -975,7 +995,7 @@
       const isOne = (element) => localName(element) === "input" && element.type === "file";
       const element = fieldOf(found.element, isOne);
       if (!element) {
-        const all = roots().flatMap((root) => [...root.querySelectorAll("input[type=file]")]);
+        const all = roots().flatMap((root) => [...allIn(root, "input[type=file]")]);
         const others = all.length ? `The file fields here:\n${named(all)}` : "The page has no field for files.";
         return fault("That is no field for files.", `${describe(about(found.element))}\n${others}`);
       }
@@ -1014,7 +1034,6 @@
       return { width: Math.max(scrollWidth ?? 0, innerWidth), height: Math.max(scrollHeight ?? 0, innerHeight) };
     },
     middle: () => ({ x: innerWidth / 2, y: innerHeight / 2 }),
-    // Until nothing has changed and nothing has scrolled for a moment. What never stops is not waited for.
     calm: (quiet, most) =>
       new Promise((done) => {
         const began = performance.now();

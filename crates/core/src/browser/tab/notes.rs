@@ -51,9 +51,8 @@ impl Notes {
     noted.collect()
   }
 
-  /// Those behind `number`. They stay until [`Notes::heard`].
-  pub fn problems(&self, page: u64, number: u64) -> Vec<NewProblem> {
-    let new = self.problems.iter().filter(|problem| problem.number > number);
+  pub fn problems(&self, page: u64, behind: u64) -> Vec<NewProblem> {
+    let new = self.problems.iter().filter(|problem| problem.number > behind);
     let new = new.map(|problem| NewProblem {
       page,
       number: problem.number,

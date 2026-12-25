@@ -1,3 +1,6 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use simpleharness_core::tools::approval::Mode;
 
 use super::{Chat, goto, html, serve, shown};
@@ -86,6 +89,71 @@ async fn live_browser_never_shows_a_password_even_when_the_page_makes_it_readabl
   let answer = chat.shows(&code).await;
   assert!(answer.contains("password field \"Word\" filled"), "{answer}");
   assert!(!answer.contains("hidden-words"), "{answer}");
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn live_browser_never_shows_a_password_that_it_has_not_seen_as_one() {
+  let field = "<input id=word aria-label=Word type=password value=hidden-words>";
+  let button = "<button id=show onclick=\"word.type = 'text'\">Show</button>";
+  let later = "setTimeout(() => { place.innerHTML = `FIELD`; show.focus(); }, 500)".replace("FIELD", field);
+  let site = Site::of(&[
+    ("/", &format!("{field}{button}")),
+    (
+      "/later",
+      &format!("<div id=place></div>{button}<script>{later}</script>"),
+    ),
+  ])
+  .await;
+  let chat = Chat::new(Mode::Write);
+  for (path, reveals) in [
+    ("/", "await page.click('text=Show');"),
+    ("/later", "await page.waitForTimeout(1000); await page.press('Enter');"),
+  ] {
+    let code = goto(&site, path) + reveals + "show(await page.evaluate(() => word.type)); show(await page.look());";
+    let answer = chat.shows(&code).await;
+    assert!(answer.starts_with("text\n\n"), "{answer}");
+    assert!(answer.contains(" text field \"Word\" filled]"), "{answer}");
+    assert!(!answer.contains("hidden-words"), "{answer}");
+  }
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn live_browser_finds_its_controls_again_in_a_frame_that_goes_elsewhere() {
+  let visits = Arc::new(AtomicU32::new(0));
+  let site = serve(move |path, _| match path {
+    "/" => html("<title>Outside</title><iframe src='/inner'></iframe>"),
+    "/inner" => html(format!(
+      "<p>Visit {}</p><p id=n>0</p><button onclick='n.textContent++'>More</button>
+       <button onclick='location.reload()'>Again</button><a href='/empty'>Away</a>",
+      visits.fetch_add(1, Ordering::Relaxed) + 1
+    )),
+    _ => html("<p>Nothing here"),
+  })
+  .await;
+  let chat = Chat::new(Mode::Write);
+  let code = goto(&site, "/")
+    + "show(await page.look()); await page.click(2); await page.waitForSelector('text=Visit 2');
+       await page.click(1); show(await page.look());";
+  let answer = chat.shows(&code).await;
+  let inner = |visit: u32, n: u32, focused: &str| {
+    format!(
+      "(frame)\nVisit {visit}\n{n}\n[1 button \"More\"{focused}] [2 button \"Again\"] [3 link \"Away\" to /empty]\n\
+       (end of the frame)"
+    )
+  };
+  assert_eq!(
+    shown(&answer),
+    format!("{}\n\n{}", inner(1, 0, ""), inner(2, 1, " focused"))
+  );
+  let gone =
+    "await page.click(3); await page.waitForSelector('text=Nothing here'); await page.click(1, { timeout: 300 });";
+  let gone = chat.fails(gone).await;
+  assert!(
+    gone.contains("What had the number 1 is no longer in the page"),
+    "{gone}"
+  );
 }
 
 #[tokio::test]

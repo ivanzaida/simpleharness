@@ -158,6 +158,8 @@ struct LastSeenAt {
   address: String,
   shown: u64,
   until: f64,
+  #[serde(default)]
+  fits: bool,
 }
 
 impl Given {
@@ -276,7 +278,6 @@ impl<'a> Hands<'a> {
     Ok(())
   }
 
-  /// What it gives is as the browser takes it for the script.
   pub async fn call(&mut self, page: Option<u64>, name: &str, values: Vec<Value>) -> Result<Value, Fault> {
     let given = Given::new(name, values)?;
     let Some(page) = page else {
@@ -455,6 +456,10 @@ async fn wait_for_url(tab: &mut Tab, guard: &Guard, mut given: Given) -> Result<
   let options = given.next();
   let Waiting { timeout, .. } = options.map_or_else(|| Ok(Waiting::default()), |options| given.read(options))?;
   let at: Option<LastSeenAt> = given.next().map(|at| given.read(at)).transpose()?;
+  if at.as_ref().is_some_and(|at| at.fits) {
+    tab.settle(guard).await?;
+    return Ok(nothing());
+  }
   let limit = milliseconds(timeout).unwrap_or(WAITING);
   let until = match &at {
     Some(at) => Duration::from_secs_f64(at.until.clamp(0.0, 3600.0)),

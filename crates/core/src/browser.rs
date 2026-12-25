@@ -466,6 +466,9 @@ fn remove_left_over(place: &Path) {
 mod tests {
   use std::time::SystemTime;
 
+  use serde_json::Value;
+  use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
+
   use super::*;
 
   #[test]
@@ -543,6 +546,15 @@ mod tests {
     assert_eq!(fs::read_dir(place.path()).unwrap().count(), 1);
   }
 
+  async fn live_on(to: DuplexStream, from: DuplexStream) -> Arc<Live> {
+    Arc::new(Live {
+      devtools: Arc::new(Devtools::on(to, from)),
+      nowhere: Gate::open(None, None).await.unwrap(),
+      used: Mutex::default(),
+      changed: Notify::new(),
+    })
+  }
+
   #[tokio::test]
   async fn web_browser_that_falls_silent_is_ended_and_blocks_nobody() {
     let place = tempfile::tempdir().unwrap();
@@ -551,12 +563,7 @@ mod tests {
       ..with_nothing_to_start(place.path())
     });
     let ((to, _hears), (_says, from)) = (tokio::io::duplex(1024), tokio::io::duplex(1024));
-    let live = Arc::new(Live {
-      devtools: Arc::new(Devtools::on(to, from)),
-      nowhere: Gate::open(None, None).await.unwrap(),
-      used: Mutex::default(),
-      changed: Notify::new(),
-    });
+    let live = live_on(to, from).await;
     let (_tell, started) = watch::channel(Some(Ok(live.clone())));
     *browser.started.lock().unwrap() = Some(started);
 
@@ -570,6 +577,37 @@ mod tests {
     assert!(live.devtools.is_gone());
     assert_eq!(live.used().pages, 0);
     assert_eq!(browser.places.available_permits(), PAGES_AT_ONCE);
+  }
+
+  #[tokio::test]
+  async fn web_browser_that_falls_silent_before_a_script_begins_is_ended() {
+    let place = tempfile::tempdir().unwrap();
+    let browser = Browser::with(Options {
+      starting: Duration::from_millis(500),
+      ..with_nothing_to_start(place.path())
+    });
+    let ((to, hears), (mut says, from)) = (tokio::io::duplex(1024), tokio::io::duplex(1024));
+    let live = live_on(to, from).await;
+    let (_tell, started) = watch::channel(Some(Ok(live.clone())));
+    *browser.started.lock().unwrap() = Some(started);
+    let answering = tokio::spawn(async move {
+      let mut hears = BufReader::new(hears);
+      let mut call = Vec::new();
+      while let Ok(1..) = hears.read_until(0, &mut call).await {
+        let said: Value = serde_json::from_slice(call.strip_suffix(&[0]).unwrap()).unwrap();
+        if said["method"] != "Runtime.callFunctionOn" {
+          let answer = json!({"id": said["id"], "result": {}}).to_string() + "\0";
+          says.write_all(answer.as_bytes()).await.unwrap();
+        }
+        call.clear();
+      }
+    });
+    let script = Script::open(&browser).await.unwrap();
+    let started = timeout(Duration::from_secs(20), script.start(&browser, "show(1);", &[1])).await;
+    let started = started.expect("nobody waits for ever");
+    assert_eq!(started, Err(Wrong::Browser(BrowserError::Gone.to_string())));
+    assert!(live.devtools.is_gone());
+    answering.await.unwrap();
   }
 
   fn browser_in(profiles: &Path) -> Arc<Browser> {

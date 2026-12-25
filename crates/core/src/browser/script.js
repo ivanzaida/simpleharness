@@ -1,6 +1,6 @@
 // The way out is one function, which the script of the agent cannot find. Whatever comes through it is checked on the
 // other side.
-((LONGEST_SHOWN, FILE) => {
+((LONGEST_SHOWN, FILE, LINES_BEFORE) => {
   const LONGEST_CALL = 5_000_000;
   const send = globalThis.harness;
   delete globalThis.harness;
@@ -39,8 +39,7 @@
 
   const lineOf = (stack) => {
     const line = new RegExp(`${FILE}:(\\d+):`).exec(String(stack))?.[1];
-    // The first line is the head of the function that the script is made into.
-    return line ? Number(line) - 1 : null;
+    return line ? Number(line) - LINES_BEFORE : null;
   };
   const call = (page, name, args = [], line = lineOf(new Error().stack)) => {
     const id = ++calls;
@@ -160,6 +159,7 @@
           let at = null;
           do at = await call(id, "waitForURL", [String(wanted), options, at], line);
           while (!fits(at.address));
+          await call(id, "waitForURL", [String(wanted), options, { ...at, fits: true }], line);
         };
         return next();
       },
@@ -214,7 +214,10 @@
   // Whoever knows Node writes there, and would never learn that nobody reads it.
   for (const name of ["log", "info", "debug", "warn", "error"]) console[name] = show;
 
+  const { constructor: AsyncFunction } = async () => {};
   return {
+    // Pasted into an expression, a code that closes the function itself would run already here.
+    make: (code) => new AsyncFunction("page", "browser", "show", `${code}\n//# sourceURL=${FILE}`),
     async start(script, ids) {
       const [page] = ids.map(pageOf);
       try {
