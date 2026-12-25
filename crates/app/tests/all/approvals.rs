@@ -343,6 +343,9 @@ fn approvals_say_when_an_agent_wants_to_go_on_how_often_and_until_when() {
     let expected = format!("Go on {when} with {words}{end}");
     assert_eq!(says(&mut screen, asks("schedule", [need])), expected);
   }
+  let need = later(Some(Every::Weekday), Some(("2026-03-19 09:00", 5)));
+  asked(&mut screen, asks("schedule", [need]));
+  screen.picture("approval-later");
 }
 
 #[test]
