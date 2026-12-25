@@ -6,7 +6,9 @@ use simpleharness_link::changes::{Lines, Returning, Returns, Stays};
 use simpleharness_link::chat::{Listed, Message, Now, Question, Reply as Answer, What};
 use simpleharness_link::later::{Every, First, Times, When};
 use simpleharness_link::messages::{Ask, News, Reply, TakenOut, Until, With};
-use simpleharness_link::pages::{AllowedPage, Does, Happened, On, PageNow, Problem, Said as PageSaid, Shot, WhyNot};
+use simpleharness_link::pages::{
+  AllowedPage, Does, Happened, On, PageNow, Problem, Refused, Said as PageSaid, Shot, WhyNot,
+};
 use simpleharness_link::question::{AskedInPage, Who};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Failure, FailureKind, Image, Step, ToolAnswer};
@@ -426,6 +428,10 @@ fn message_to_a_page_arrives_whole() {
 #[test]
 fn message_from_a_page_arrives_whole() {
   let there = address("https://harbour-office.example/berths?month=1");
+  let happened = |what| Happened {
+    site: "https://harbour-office.example".into(),
+    what,
+  };
   let page = PageNow {
     number: 3,
     address: there.clone(),
@@ -433,14 +439,15 @@ fn message_from_a_page_arrives_whole() {
     let_in: true,
     problems: vec![Problem {
       number: 9,
+      site: "https://harbour-office.example".into(),
       text: "Uncaught: TypeError: a is null".into(),
     }],
     happened: vec![
-      Happened::Dialog("Really?".into()),
-      Happened::WantedFile,
-      Happened::WantedWindow(there.clone()),
-      Happened::WantedDownload(there.clone()),
-      Happened::WantedProgram(address("mailto:a@b.example")),
+      happened(Refused::Dialog("Really?".into())),
+      happened(Refused::File),
+      happened(Refused::Window(there.clone())),
+      happened(Refused::Download(there.clone())),
+      happened(Refused::Program(address("mailto:a@b.example"))),
     ],
   };
   let answers = [

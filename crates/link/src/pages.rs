@@ -116,10 +116,11 @@ pub struct PageNow {
   /// The person has let agents into a page of theirs, for the site where it is now. Nobody is asked about that site again.
   #[serde(default)]
   pub let_in: bool,
-  /// All that the window still knows, for each agent hears of them by itself. The newest 50 will do.
+  /// Only what came up while the page was at the allowed site and was not the person's. The rest is not told later either.
+  /// All of that which the window still knows, for each agent hears of it by itself. The newest 50 will do.
   #[serde(default)]
   pub problems: Vec<Problem>,
-  /// While this was done.
+  /// Only while this was done. The same is left out as in [`problems`](Self::problems).
   #[serde(default)]
   pub happened: Vec<Happened>,
 }
@@ -128,19 +129,27 @@ pub struct PageNow {
 pub struct Problem {
   /// Higher than that of each one before it in this page.
   pub number: u64,
+  /// As in [`AllowedPage::site`]: where the page was then, or was to go if it did not get there.
+  pub site: String,
   pub text: String,
 }
 
-/// None of it was let through.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Happened {
+  /// As in [`Problem::site`].
+  pub site: String,
+  pub what: Refused,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Happened {
+pub enum Refused {
   /// It was answered with "Cancel".
   Dialog(String),
-  WantedFile,
-  WantedWindow(Url),
-  WantedDownload(Url),
-  WantedProgram(Url),
+  File,
+  Window(Url),
+  Download(Url),
+  Program(Url),
 }
 
 /// Then nothing was done. Only of [`WhyNot::Closed`] nobody knows that, for it can come in the middle of it.
@@ -154,6 +163,7 @@ pub enum WhyNot {
   OnlyTheyClose,
   Elsewhere(Url),
   TooLate,
-  /// In words for the agent. Those of the page can be among them, so all of it is told as such.
+  /// In words for the agent. Those of the page can be among them, so all of it is told as such. Of a page at another site than
+  /// the allowed one nothing is in there, not even its address.
   Failed(String),
 }

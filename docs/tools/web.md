@@ -191,7 +191,8 @@ if (await shown.ask("Please choose the file. Then I look at what it says.")) sho
 
 The script runs where every other one does. Only single acts go to the window, each once, and no script of an agent ever runs in a
 page that you see, for it could read a password while you type it. The window sends back only what was asked for: the text or the
-picture, where the page is, its title and its problems. It says itself whether an agent may be in a page, and its no is a no.
+picture, where the page is, its title and its problems. It says itself whether an agent may be in a page, and its no is a no. What a
+page complains of at a site that is not allowed, or while you have it to yourself, no agent hears, also not once the page is back.
 
 | | |
 |---|---|
@@ -205,9 +206,10 @@ Everything else is only for hidden pages, and the error says what to do instead:
 
 What it asks is [the same](#what-it-asks), with these differences. A page can go to another site between two acts, for you use it as
 well. Then nothing is done or read there before you have allowed that site, and until then the agent is told only the site, such as
-`https://login.example`, for the rest of an address can hold the key to a sign-in. `waitForURL` compares the whole address, so it asks
-too. Closing a page asks nothing at any site, and neither does `ask`, which only shows you the agent's words. A page of your own that
-you have let agents into does not ask again for the site where it is.
+`https://login.example`, for the rest of an address can hold the key to a sign-in. You are asked only if the page is still there: if
+it has gone back to the site that was allowed, the agent goes on there. `waitForURL` compares the whole address, so it asks too.
+Closing a page asks nothing at any site, and neither does `ask`, which only shows you the agent's words. A page of your own that you
+have let agents into does not ask again for the site where it is.
 
 The page is in the window and ends with it. An agent is told each of these, and its turn goes on:
 
