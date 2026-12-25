@@ -7,7 +7,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use futures_util::future::BoxFuture;
-use simpleharness_link::chat::{ChatId, Listed};
+use simpleharness_link::agent::Limit;
+use simpleharness_link::chat::{Begun, ChatId, Listed};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::told;
 use tokio::sync::Mutex;
@@ -45,7 +46,7 @@ use crate::tools::{Desk, EditFile, ReadFile, Setup};
 const PATIENCE: Duration = Duration::from_secs(10);
 const PAUSE: Duration = Duration::from_millis(20);
 
-/// Without `delegate` and `present_plan`, for helpers have these too.
+/// Without `delegate`, `present_plan` and `schedule`, for helpers have these too.
 fn tools(
   parts: &Parts,
   questions: Questions,
@@ -135,6 +136,10 @@ impl Kit {
 
   pub fn settings(&self) -> Arc<Settings> {
     self.parts.settings.now()
+  }
+
+  pub fn limit_of(&self, by: &Begun) -> Option<Limit> {
+    self.parts.limits.met_by(&by.account, by.model.as_deref())
   }
 
   pub fn reach(&self) -> Option<Reach> {

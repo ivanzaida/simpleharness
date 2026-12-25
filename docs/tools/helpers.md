@@ -28,17 +28,17 @@ without a word, the answer says which files it changed.
 **What a helper knows.** Its task, the project's instructions, and nothing of the chat. One that goes on remembers its own
 conversation, also after simpleharness was started again, but it still sees nothing of the chat.
 
-**What it may do.** The same as the agent that asked for it. It has the same tools but for two, the mode of the chat, what you
+**What it may do.** The same as the agent that asked for it. It has the same tools but for three, the mode of the chat, what you
 have already allowed there, and the same log. Its questions name both: "Codex, for Claude Code". It has to read a file itself
 before it can change it. `delegate` asks nothing by itself, because everything the helper does goes through the same check.
 
-**What it cannot do.** Give work away in turn, or show you a plan: it has neither `delegate` nor
-[`present_plan`](questions.md#present_plan).
+**What it cannot do.** Give work away in turn, show you a plan, or plan a message for later: it has neither `delegate` nor
+[`present_plan`](questions.md#present_plan) nor [`schedule`](later.md).
 
 **One at a time.** A second task waits until the first helper is done.
 
 **Its end.** When you stop the turn, or it ends in some other way, its helper ends too, with the command it is running. Only what
-runs in the background goes on, since that belongs to the chat. You can also stop the helper alone: the agent is then told that it
+runs in the background goes on, since that belongs to the chat, and when it ends the agent that gave the task is told. You can also stop the helper alone: the agent is then told that it
 was you, and asks how to go on. A helper that was stopped can go on later. If it had not said or done anything by then, it may
 not remember this task, and the agent is told to give it all of it again.
 

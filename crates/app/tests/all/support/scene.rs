@@ -142,6 +142,7 @@ pub fn world_with(csv: Conversation) -> World {
     seen: Some(Seen {
       all_before: now() - 2 * DAY,
       chats: [CSV, PARSER, ROUTES].map(|chat| (chat, now())).into(),
+      ..Seen::default()
     }),
     ..World::default()
   }

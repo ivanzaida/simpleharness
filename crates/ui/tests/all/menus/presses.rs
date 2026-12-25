@@ -51,6 +51,7 @@ impl Component for Chat {
       id: name.into(),
       name: name.to_owned(),
       mark: None,
+      next_message: None,
       age: String::new(),
       is_selected: false,
       menu: Some(more.mount(ctx)),

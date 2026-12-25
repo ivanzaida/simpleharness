@@ -1017,6 +1017,7 @@ fn waiting_messages_are_at_most_fifty_and_a_long_one_stays_one_row() {
     let taken = TakenOut {
       message,
       with: with_the_same(),
+      times: None,
     };
     stage.chat(CSV, |chat| chat.waits(taken, scene::claude(), None));
   }

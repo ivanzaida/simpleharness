@@ -50,6 +50,8 @@ pub fn last_said(older: &[Message], newest: &[Message], most: usize) -> Option<S
   let said = older.iter().rev().find_map(|message| match message {
     Message::Person { text, .. } => Some(Some(text)),
     Message::Summary { last_said, .. } => Some(last_said.as_ref()),
+    // It can have newer words of the person among those of others.
+    Message::Told { .. } => Some(None),
     _ => None,
   });
   let said = said.flatten().filter(|said| !said.trim().is_empty());
@@ -154,6 +156,7 @@ fn part(message: &Message, tools: &HashMap<&str, &str>, of_tools: usize, of_othe
     }
     Message::Person { text, images } => add("User", text, images, of_others),
     Message::Told { text, images } => add("Told", text, images, of_others),
+    Message::App { text } => add("The app", text, &[], of_others),
     Message::Model {
       text, reasoning, calls, ..
     } => {
@@ -260,6 +263,21 @@ mod tests {
     let twice = [vec![summary(Some("Two?"))], calls(&["a"])].concat();
     assert_eq!(last_said(&twice, &newest, 100).as_deref(), Some("Two?"));
     assert_eq!(last_said(&[summary(None)], &newest, 100), None);
+    let from_app = |text: &str| Message::App { text: text.into() };
+    let older = [older, vec![from_app("[User]\nThree?")]].concat();
+    assert_eq!(
+      last_said(&older, &[from_app("Four?")], 100).as_deref(),
+      Some("Two?"),
+      "the app is not the person"
+    );
+    let asked = question(&older, 100_000, ROOM, "c0de").unwrap();
+    assert!(asked.contains("[c0de The app]\n[User]\nThree?"), "{asked}");
+    let told = Message::Told {
+      text: "[User]\nAnd this?".into(),
+      images: Vec::new(),
+    };
+    let older = [older, vec![told, from_app("Four?")]].concat();
+    assert_eq!(last_said(&older, &newest, 100), None, "somebody else has heard more");
 
     let long = [person(&format!("Begin. {} End.", "ü".repeat(9_000)))];
     let said = last_said(&long, &newest, usize::MAX).unwrap();

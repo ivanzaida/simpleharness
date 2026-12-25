@@ -360,17 +360,19 @@ impl Menu {
     let (handle, button) = (self.handle.clone(), &self.handle.button);
     let key = format!("closes-{:?}", handle.open.id());
     let closes = Element::component_keyed::<ClosesWhenGone>(key, handle.clone());
+    let away = self.offset.map_or(0.0, |offset| offset.away);
     let room = match button.is_attached() {
-      true => free.beside(button, GAP).min(room),
+      true => free.beside(button, GAP + away).min(room),
       false => room,
     };
+    let room = room.min(self.highest);
     let placement = self.placement.unwrap_or(Placement::TopEnd);
     self
       .within(room, free, handle.heights.get_or_init(Heights::new), false)
       .inline(false)
       .placement(placement)
       // lurq moves it by what lies between the line and the edge of the menu that the line is in.
-      .offset(0.0)
+      .offset(away)
       .cross_offset(Space::Sm)
       // lurq gives a second menu no handler of its own. Lying over its lines this hears each press on them, and so do they.
       .child(

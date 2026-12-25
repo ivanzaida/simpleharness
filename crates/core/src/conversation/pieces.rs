@@ -67,6 +67,7 @@ mod tests {
       at: 1,
       what,
       pictures: Vec::new(),
+      planned_by: None,
     }
   }
 

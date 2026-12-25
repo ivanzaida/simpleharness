@@ -2,10 +2,12 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
+use lurq::core::Memo;
 use lurq::node::Element;
-use simpleharness_link::chat::{Begun, Goes, Waiting};
+use simpleharness_link::chat::{Begun, Goes, Now, Waiting};
+use simpleharness_link::later::Planned;
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::waiting::{self as drawn, Message, OnPress, Press};
+use simpleharness_ui::waiting::{self as drawn, Message, Missed, OnPress, Press};
 
 use crate::chat::message_box::changing::{changes, removes, sends_now};
 use crate::desk::Desk;
@@ -20,6 +22,7 @@ pub struct WaitingRowsProps {
 
 pub struct WaitingRows {
   on_press: OnPress,
+  can_send_planned: Memo<bool>,
 }
 
 impl Component for WaitingRows {
@@ -27,30 +30,58 @@ impl Component for WaitingRows {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, chat) = (Desk::of(ctx), ctx.props::<WaitingRowsProps>().chat.clone());
+    let can_send_planned = {
+      let (known, listed) = (desk.known.clone(), chat.listed.clone());
+      ctx.memo(move || {
+        let (is_away, listed) = (known.is_away(), listed.get());
+        !is_away && listed.is_some_and(|listed| listed.chat.now == Now::Idle)
+      })
+    };
     let on_press = Arc::new(move |number, press| match press {
       Press::Change => changes(&desk, &chat, number),
       Press::Remove => removes(&desk, &chat, number),
       Press::SendNow => sends_now(&desk, &chat, number),
     });
-    Self { on_press }
+    Self {
+      on_press,
+      can_send_planned,
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let (chat, words) = (ctx.props::<WaitingRowsProps>().chat.clone(), Words::of(ctx));
     let (waiting, works) = (chat.waiting.get(), chat.answers.get());
     let asked_back = chat.asked_back.get();
-    let messages = waiting.iter().map(|waiting| {
+    let waiting = waiting.iter().map(|waiting| {
       let message = message(&words, waiting, works.as_deref());
       match asked_back.contains(&waiting.number) {
         true => asked(message),
         false => message,
       }
     });
+    // A runner that has begun anew tells of one that this window holds until it hears that.
+    let (planned, held) = (chat.planned.get(), chat.planned_in_box());
+    let planned = planned.iter().filter(|planned| !held.contains(&planned.number));
+    let can_go_now = self.can_send_planned.get();
+    let planned = planned.map(|planned| at_its_time(planned, can_go_now));
     drawn::Waiting {
       id: ID.into(),
-      messages: messages.collect(),
+      messages: waiting.chain(planned).collect(),
       on_press: self.on_press.clone(),
     }
+  }
+}
+
+fn at_its_time(planned: &Planned, can_go_now: bool) -> Message {
+  Message {
+    number: planned.number,
+    agent: planned.by.agent.clone(),
+    words: planned.words.clone(),
+    pictures: planned.pictures.len(),
+    goes: drawn::Goes::Planned {
+      times: planned.times.clone(),
+    },
+    can_go_now,
   }
 }
 
@@ -74,7 +105,15 @@ fn message(words: &Words, waiting: &Waiting, works: Option<&Begun>) -> Message {
     ),
     Goes::NotSent(refusal) => {
       let why = refusal.as_ref().map(|refusal| words.told(&refusal.told));
-      (drawn::Goes::NotSent { why }, true)
+      let goes = match waiting.was_for {
+        Some(was_for) => {
+          let was_off = waiting.is_missed.then_some(Missed::ComputerWasOff);
+          let why = why.map(Missed::Said).or(was_off);
+          drawn::Goes::Missed { was_for, why }
+        }
+        None => drawn::Goes::NotSent { why },
+      };
+      (goes, true)
     }
   };
   Message {

@@ -82,7 +82,7 @@ without the other.
   there is no message box yet, so both stand alone in the middle of the window.
 - **Closing on purpose:** with nothing running, the runner ends too. Otherwise the window lists the chats that wait for you, then
   those in which an agent works, then those with only a command, and asks: close and keep working, or stop everything and close. The
-  cross leaves the window open. With no window and nothing left to do, the runner ends by itself.
+  cross leaves the window open. With no window, nothing left to do and no message planned for later, the runner ends by itself.
 - **A PDF is read by a program of its own**, `simpleharness-pdf.exe`. It is shipped beside the runner, which starts it for each PDF:
   one can be made so that its reader crashes or fills the memory, and that must not happen to the runner.
 - **One runner** for each person and data folder, however many windows there are. The pipe is open to that person's account only.
@@ -97,7 +97,7 @@ would be the same program there, started by `ssh`, whose input and output carry 
 - A key typed in the window goes to the runner once, and never back.
 - What the browser has to show is an address that the runner sends and the window opens.
 - What only Windows can do stays in few places of the core: starting programs, replacing files, resolving paths, keeping keys,
-  showing notices. A runner on Linux needs those written once more, and nothing in the window.
+  showing notices, waking at a time of day. A runner on Linux needs those written once more, and nothing in the window.
 
 Runners on other computers are not in the first version.
 
@@ -124,7 +124,7 @@ each does, takes and refuses.
   `present_plan` as well, which a helper does not have.
 - **Step 4, those that need the window or a service of their own:** `edit_notebook`, `code_info`, `browser`, `generate_image`,
   `worktree`, `run_script`, `remember`, `goal`, `schedule`. An agent finds them through `find_tools`
-  and calls them through `call_tool`, so that not every request carries thirty descriptions.
+  and calls them through `call_tool`, so that not every request carries thirty descriptions. A helper does not have `schedule` either.
 
 ### Modes and trusted folders
 
@@ -138,6 +138,7 @@ works in the mode of the chat that started it.
 | Write what other programs run by themselves, such as anything in `.git` or `.vscode` | asks | asks | runs |
 | Run a command, or type into a running one | asks | asks | runs |
 | Search the web or read a page | asks | asks | runs |
+| Plan a message for later | asks | asks | runs |
 | Tools and documents of your MCP servers | ask | ask | run |
 | Any file outside the workspace | asks | asks | runs |
 
@@ -161,8 +162,31 @@ folder. Only the runner can tell that a folder is one of these, so the window as
 `run_command` can start a command in the background, such as a server or a file watcher. It returns at once with a task
 number; `task_output` reads what the task has printed and `stop_task` ends it. Starting one asks first, like any command. A
 command that takes longer than its agent wanted to wait goes on as a background task instead of being ended.
+When a task ends, its agent is told and goes on, also when its turn is long over and no window is open: with the exit code, the
+time and what was printed. With `wake` it also hears of each line that fits a pattern, such as "Listening on", or of nothing. If it
+works just then, it is told after its step, like a message that waits; otherwise a turn begins by itself, with the account and model
+that started the task and in the mode that the chat has now. Nobody is woken after Stop until you say something, by a task that was
+stopped, or with an account at its limit; the chat then keeps what was not told. After 20 such turns without a word from you it
+waits for you. See [commands](docs/tools/commands.md#an-agent-is-told-when-a-task-ends).
 A task belongs to its chat, keeps running between messages, when you switch agents and when the window is gone, and ends when
 you stop it or the runner. Work handed to another agent is not listed here but under Helpers.
+
+### Messages sent later
+
+A message can go at a time that was chosen, once or again and again: every day, every weekday, or every so many minutes, five at least.
+You plan one yourself, or an agent does with `schedule`. `docs/tools/later.md` says all of it.
+
+- At its time it goes as if it were sent then, with the agent, account, model and effort that were chosen with it, in the mode that the
+  chat has then. If an agent works, it waits as any other message does.
+- The time is that of this computer's clock: 9:00 stays 9:00 in summer time and in another time zone. More than ten minutes late,
+  because the computer slept or was off, it is not sent but shown as missed, and one that repeats goes on with its next time.
+- It is kept on the disk. As long as something is planned the runner stays when the last window is closed, but it does not keep the
+  computer awake, and nothing starts it after the computer was off.
+- An agent asks before it plans, with all the words, the times and the end, except in Autopilot. What it repeats ends after seven days,
+  unless it names another end; what you repeat goes on until you take it out. 20 for a chat at most.
+- What an agent has planned is no word from you, and the agent that gets it is told so. After 20 turns that began without a word from you
+  the next one is not sent.
+- While one window changes a planned message, it does not go, and no other window can change it.
 
 ### Your MCP servers
 
@@ -330,7 +354,8 @@ What the screens share:
 - Sidebar: new chat, search, then projects with their chats, and Settings at the bottom. A mark shows which chat is
   working or has finished. An orange dot shows one that waits for you, until you have answered, and one that broke off, until you
   have looked at it. Of more than ten chats in a project the older ones are behind "Show more". A chat that began with a picture alone
-  is called "New chat" until you say something in it.
+  is called "New chat" until you say something in it. A small clock stands beside a chat in which messages are planned, and the tip over
+  it says when the next one goes. A message that was missed gives its chat the orange dot until you have looked at it.
   - A click on a project folds its chats away. Then it shows how many there are and one mark: that a chat needs you, else that one
     is working, else that one has finished. Under the pointer it has a button for a new chat and a menu: new chat, project
     settings, remove from the list.
@@ -407,6 +432,13 @@ What the screens share:
   open from the start. What waits for you is not in the chat yet, and what you deny stays there in grey, "denied".
   - Steps beside each other that only read are one line, "Explored 17 files, 3 searches". One of them that failed is seen when the
     line is opened, for the agent mostly goes on without it.
+- A background task that has woken its agent has a quiet line where a message would stand: its command, "has ended" with the tests, or
+  with the exit code if that was not 0, and the time; or the line that it has printed. A click opens its output. The agent goes on below
+  it under its name.
+  - What an agent was not told stands at the end of the chat: "Claude Code hasn't been told", with the reason in orange if it is not
+    that you have pressed Stop. "Tell it now" tells it, and so does your next message. As long as its account is at the limit, signed
+    out or gone, the button names another one of the same agent that is free.
+  - After 20 turns that began by themselves the chat says so and waits. "Go on" lets the agent go on up to 20 more times.
 - Message box: attach, agent with model and effort, send; Stop while an agent works or waits for your answer, and beside
   Send once you type. Under it, the project, the account, the mode and the tools that are on. The last one opens a small
   menu with the server switches. Autopilot is orange for as long as it is on.
@@ -432,6 +464,15 @@ What the screens share:
     agent at work that waits behind one for another agent has the arrow too. What you put back while the runner is gone stands in its
     row as well, and the next runner gets it.
   - While the pointer is on the rows, one that goes leaves its place empty, so that you never press what has moved there.
+  - The clock beside the plus is there once something is in the box. It sends the message in an hour, tomorrow at 9:00, or on a day and
+    at a time that you choose, once or again and again. "9", "9.00" and "9 pm" are times as well. What is no time or is over says so in
+    orange, and is not sent.
+  - Planned messages stand in rows below those that wait, the next one first: "today at 18:30", "every weekday at 9:00, next tomorrow".
+    While no agent works, an arrow sends one now; of a series that is one more. The pencil puts it into the box, and sending it keeps
+    its time, unless you choose another one with the clock. If it has been sent by then, or is gone with a part of the chat, your words
+    stay in the box as a new message. The cross removes it, or stops the series.
+  - One that was missed says "was for today at 9:00, not sent" and waits for the arrow in a row of its own, and what repeats goes on in
+    its row below.
   - `@` lists files and folders of the project and of its trusted folders above the box, the best match first, each with its folder.
     Before a letter is typed it has what was changed in this chat and what lies at the top of the project. Enter, Tab or a click
     takes one, Esc closes the list until the next `@`. What the ignore files of the project leave out is not listed.
@@ -474,7 +515,9 @@ What the screens share:
   - When a helper asks, the row names it: "DeepSeek, for Claude Code".
   - The arrow beside Allow names what else you can allow in this chat: exactly this command, this file, this tool, or all
     of a server's tools. For a file outside the workspace it also offers "Trust this folder", for a web page its site, for a
-    search all web searches.
+    search all web searches. What is asked for each time anew has no arrow, such as a message that an agent wants to send itself later.
+  - Long words of such a message go below the buttons, over the whole width, and how often it goes and when for the last time stands
+    under them.
 - Question of an agent: a card in the place of an approval, with the answers to choose from and a line for your own words, which
   grows up to six lines. A circle is for one answer, a square for several, and nothing is chosen beforehand.
   - Several questions come one at a time, "2 of 3", and the arrows lead back and forth. Skip leaves one out; the cross closes them
@@ -511,7 +554,7 @@ What the screens share:
   you: which agent, which chat of which project, and the first words. A click opens the chat, and once you see it the notice is gone.
   Under General you can have only those that need you, or none.
   - You have a chat before you while its window shows it and is in front. Nothing comes for a turn that you stopped, for a helper that
-    is done, for a command in the background, and while a message that waits begins the next turn at once. A question of a helper
+    is done, for a command in the background, though for the turn that begins when it ends, and while a message that waits begins the next turn at once. A question of a helper
     comes, for the work stands still until you answer it. An agent that stopped by itself is one that needs you.
   - A chat has one notice at most, and a newer one takes its place. It goes as well when the question is answered in any window, when
     the next turn begins and when the chat is deleted. What is done stays there when the runner ends.
@@ -648,6 +691,7 @@ Each step is one module or more.
    - **`web_search`** through the search that Claude Code and Codex have themselves, with an account that is signed in, for risk 5.
      DeepSeek and the others search with it too.
    - The instructions that an MCP server gives for its tools reach every agent.
+   - **Messages sent later.** You choose when a message goes, once or again and again, or an agent plans one with `schedule`.
 5. **Release it.** Done when somebody who has never seen it installs it on a PC with nothing on it, and works with it.
    - A release build, an installer that needs no administrator, and updates that the app finds itself and installs when you say so.
    - It has been tried on a PC without Claude Code, Codex, Git or anything else of ours, and says clearly what is missing.
@@ -711,7 +755,7 @@ A search in what was said in your chats: it finds them by their name and project
 
 Runners on other computers. The window is built for them, see "Window and runner".
 
-Eight tools: `edit_notebook`, `code_info`, `generate_image`, `worktree`, `run_script`, `remember`, `goal` and `schedule`, see
+Seven tools: `edit_notebook`, `code_info`, `generate_image`, `worktree`, `run_script`, `remember` and `goal`, see
 `docs/tools.md`.
 
 Workflows: several agents work on one task as a script tells them, as in Claude Code. They are drawn on the page `V2 - Workflows` of

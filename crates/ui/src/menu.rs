@@ -169,6 +169,7 @@ pub fn menu(handle: &Handle) -> Menu {
     grows: false,
     placement: None,
     offset: None,
+    highest: f32::INFINITY,
     page: None,
     back: None,
   }
@@ -190,6 +191,7 @@ pub struct Menu {
   grows: bool,
   placement: Option<Placement>,
   offset: Option<Offset>,
+  highest: f32,
   page: Option<Arc<str>>,
   back: Option<Does>,
 }
@@ -243,6 +245,11 @@ impl Menu {
     self
   }
 
+  pub fn highest(mut self, highest: f32) -> Self {
+    self.highest = highest;
+    self
+  }
+
   fn part(mut self, part: Part) -> Self {
     self.parts.push(part);
     self
@@ -274,7 +281,7 @@ impl Menu {
     self.part(Part::Lines(lines.into_iter().map(Into::into).collect()))
   }
 
-  /// It stays in view, unlike the other lines.
+  /// It stays in view, unlike the other lines. With an [`Self::offset`] the second menu stands that far away from the line.
   pub fn opens(self, item: MenuItem, second: Menu) -> Self {
     self.part(Part::Opens(item, Box::new(second)))
   }

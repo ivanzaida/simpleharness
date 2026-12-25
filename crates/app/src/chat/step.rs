@@ -1,5 +1,5 @@
 mod helper;
-mod output;
+pub mod output;
 
 use std::sync::{Arc, Mutex, PoisonError};
 

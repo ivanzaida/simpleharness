@@ -1,0 +1,27 @@
+{
+  "another": "Another time",
+  "at_another": "Send at another time",
+  "day": "Day",
+  "every_day": "Every day",
+  "every_hours": {
+    "one": "Every hour",
+    "other": "Every {{count}} hours"
+  },
+  "every_minutes": {
+    "one": "Every minute",
+    "other": "Every {{count}} minutes"
+  },
+  "every_so_many": "Every {{field}} minutes",
+  "every_weekday": "Every weekday",
+  "in_an_hour": "Send in an hour",
+  "minutes": "Minutes in between",
+  "never": "Never",
+  "no_time": "This is no time. Write it like 9:00 or 18:30.",
+  "only_if_on": "Sent only if this computer is on.",
+  "over": "{{day}} at {{time}} is over. It is {{now}}.",
+  "repeat": "Repeat",
+  "send_later": "Send later",
+  "time": "Time",
+  "tomorrow": "Send tomorrow at {{time}}",
+  "too_often": "Five minutes at least."
+}
