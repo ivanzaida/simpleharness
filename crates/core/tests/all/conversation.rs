@@ -37,6 +37,7 @@ mod meanwhile;
 mod shortened;
 mod told;
 mod waiting;
+mod woken;
 
 const PROJECT: &str = r"C:\code\app";
 
@@ -1411,7 +1412,7 @@ async fn conversation_has_a_call_before_its_helper_however_fast_they_come() {
     What::Helped(Helped { what, .. }) => match what {
       HelperNews::Begun { call, .. } => Some(("begins", call.clone())),
       HelperNews::Ended(_) => Some(("ends", String::new())),
-      HelperNews::Step(_) => None,
+      HelperNews::Step(_) | HelperNews::Woken(_) => None,
     },
     _ => None,
   });
@@ -1727,7 +1728,7 @@ async fn conversation_says_after_a_stop_whether_the_agent_had_begun_with_its_ans
     in_time(window.chat.stop()).await;
     window.see().await;
   }
-  const NOTHING_YET: &str = "Your last turn ended before you had said or done anything about the user's last message.";
+  const NOTHING_YET: &str = "Your last turn ended before you had said or done anything about the last message.";
   let is_named = |what: &What| matches!(what, What::Step(Step::Session(_)));
   let has_said = |what: &What| matches!(what, What::Step(Step::Text(_)));
   let runner = Runner::new().await;

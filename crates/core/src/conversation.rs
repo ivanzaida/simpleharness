@@ -27,6 +27,7 @@ use keeper::{Begin, GoBack, Keeper, Order};
 use list::{List, to_its_end};
 use shared::{New, Running, Shared, State, WithFiles, since_1970};
 
+mod alone;
 mod back;
 mod changes;
 mod copy;
@@ -40,7 +41,9 @@ mod shared;
 mod turns;
 mod waiting;
 mod watch;
+mod woken;
 
+pub use alone::Reason;
 pub use back::Forgotten;
 pub(crate) use back::{forget, session};
 pub use changes::returning::Reach;
@@ -52,6 +55,8 @@ pub use list::{Happened, ListNews, ListWatch, Listener};
 pub(crate) use turns::TABLES as TURNS;
 pub(crate) use waiting::TABLES as WAITING;
 pub use watch::Watch;
+pub(crate) use woken::MailOfHelpers;
+pub(crate) use woken::TABLES as UNTOLD;
 
 /// Longer than the lines of a change may be counted, for the chat hears of no helper meanwhile. Shorter than the runner
 /// is given to close, or it would be cut off here.
@@ -82,6 +87,8 @@ pub enum ChatError {
   #[error("{}", self.told())]
   TooManyWait,
   #[error("{}", self.told())]
+  Alone,
+  #[error("{}", self.told())]
   NotSaved(Told),
   #[error(transparent)]
   Store(#[from] StoreError),
@@ -101,6 +108,7 @@ impl ChatError {
       Self::ReplyGone => told!("chat.reply_gone"),
       Self::ReplyGoesOn => told!("chat.reply_goes_on"),
       Self::TooManyWait => told!("chat.too_many_wait", count = waiting::MOST),
+      Self::Alone => told!("chat.alone", count = alone::MOST),
       Self::NotSaved(why) => told!("chat.not_saved", why),
       Self::Store(error) => error.told(),
     }
@@ -353,25 +361,35 @@ impl Chat {
   async fn begin(&self, said: Option<New>, by: Answerer) -> Result<(), ChatError> {
     let begun = self.shared.change(|state| {
       state.can_begin()?;
-      match (said, state.outcome) {
-        (Some(said), _) => _ = state.append(said),
+      let reason = match (&said, state.outcome) {
+        (Some(_), _) => Reason::Person,
         (None, None) => return Err(ChatError::NothingSaid),
         (None, Some(Outcome::Done)) => return Err(ChatError::NothingToTry),
-        (None, Some(_)) => {}
+        (None, Some(_)) => Reason::TryAgain,
+      };
+      state.tell_first(&by.name);
+      if let Some(said) = said {
+        state.append(said);
       }
-      Ok(self.begin_turn(state, by))
+      Ok(self.begin_turn(state, by, reason))
     })?;
     // Whatever becomes of it now, the chat has it and shows it.
     let _ = self.shared.saved(begun).await;
     Ok(())
   }
 
-  fn begin_turn(&self, state: &mut State, by: Answerer) -> u64 {
+  fn begin_turn(&self, state: &mut State, by: Answerer, reason: Reason) -> u64 {
+    state.begins(reason);
     let begun = state.append(What::Begun(by.begun()).into());
     let stop = CancellationToken::new();
     state.turn = Some(Running::new(begun, &by, stop.clone()));
     // The keeper is there as long as the chat is not gone.
-    let _ = self.orders.send(Order::Begin(Begin { begun, by, stop }));
+    let _ = self.orders.send(Order::Begin(Begin {
+      begun,
+      by,
+      reason,
+      stop,
+    }));
     begun
   }
 
@@ -414,19 +432,19 @@ impl Chat {
   }
 
   pub fn hold_back(&self) {
-    self.shared.change(State::hold_back);
+    self.shared.change(|state| {
+      state.hold_back();
+      state.is_stopped();
+    });
   }
 
   /// `false` if it is not the next one any more.
   pub async fn send(&self, waiting: u64, by: Answerer) -> Result<bool, ChatError> {
-    let begun = self.shared.change(|state| {
-      let enters = state.enter_as_next(waiting)?;
-      Ok::<_, ChatError>(enters.then(|| self.begin_turn(state, by)))
-    })?;
-    if let Some(begun) = begun {
-      let _ = self.shared.saved(begun).await;
+    let enters = |state: &mut State| state.enter_as_next(waiting);
+    match self.begin_by_itself(Reason::Person, by, enters).await {
+      Err(ChatError::Working) => Ok(false),
+      begun => begun,
     }
-    Ok(begun.is_some())
   }
 
   /// `false` if it is not the next one any more.

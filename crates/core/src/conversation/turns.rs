@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use rusqlite::{Connection, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use simpleharness_link::chat::{Changed, ChatId, Entry, What};
 use simpleharness_link::question::Who;
 
@@ -131,7 +131,9 @@ fn turns(look: &Connection, chat: ChatId, from: u64) -> rusqlite::Result<Vec<(u6
 pub(super) fn since(look: &Connection, chat: ChatId, from: u64) -> rusqlite::Result<Kept> {
   let mut since = Kept::default();
   let kept_after = "SELECT turns_kept_after FROM chats WHERE id = ?";
-  let kept_after: u64 = look.query_row(kept_after, [sql(chat)], |row| row.get(0).map(i64::unsigned_abs))?;
+  // Somebody can delete the chat at this moment, and whoever goes on finds that nothing is left.
+  let kept_after = look.query_row(kept_after, [sql(chat)], |row| row.get(0).map(i64::unsigned_abs));
+  let kept_after: u64 = kept_after.optional()?.unwrap_or_default();
   raw(look, chat, from.saturating_sub(1), |number, entry| {
     if number <= kept_after
       && Kind::of(entry) == Kind::Changed

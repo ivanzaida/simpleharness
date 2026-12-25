@@ -8,6 +8,7 @@ use simpleharness_core::tools::{ToolAnswer, ToolCall, Toolbox};
 use tokio::time::sleep;
 
 use super::place::{Memory, Place};
+use super::told::in_short;
 
 const PIECE: usize = 24;
 const PACE: Duration = Duration::from_millis(15);
@@ -97,6 +98,12 @@ impl<'a> Scene<'a> {
       self.steps.took(message.number).await;
       self.spoke = false;
       self.tokens += tokens(&message.text);
+      if message.is_from_app {
+        let short = in_short(&message.text);
+        let said = format!("The app has told me this while I worked:\n\n{short}\nI go on.");
+        self.say(&said).await;
+        continue;
+      }
       let quoted: String = message.text.lines().map(|line| format!("> {line}\n")).collect();
       let pictures = match message.images.len() {
         0 => String::new(),

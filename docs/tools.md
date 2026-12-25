@@ -19,7 +19,7 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 | `edit_notebook` | changes the cells of a Jupyter notebook | later |
 | `code_info` | errors, definitions and uses, from the language's own server | later |
 | **Commands and tasks** | | |
-| `run_command` | runs a command, also in the background | 2 |
+| `run_command` | runs a command, also in the background, and tells the agent when that has ended | 2 |
 | `task_output` | reads what a task has printed, and can wait for more | 2 |
 | `send_to_task` | types into a running command | 2 |
 | `list_tasks` | lists what runs in the background | 2 |

@@ -1,10 +1,11 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
 pub use simpleharness_link::task::{Printed, Task, TaskState};
+use simpleharness_link::woken::OfTask;
 use tokio::io::AsyncWriteExt;
 use tokio::process::ChildStdin;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -13,11 +14,13 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
 use self::output::Output;
+use self::wake::{Listener, Pace, Wake, Waker};
 use crate::process::{Launch, ProcessError, Watched};
 use crate::question::Who;
 
 mod output;
 mod terminal;
+pub mod wake;
 
 /// What still runs this long after its command is a task of its own. On a busy computer even the console of a plain
 /// `echo` has taken a second to go.
@@ -71,6 +74,7 @@ struct Inner {
   list: watch::Sender<Vec<Task>>,
   known: Mutex<Known>,
   outputs: Outputs,
+  listener: OnceLock<Arc<dyn Listener>>,
 }
 
 impl Inner {
@@ -136,6 +140,7 @@ struct Entry {
   stop: CancellationToken,
   input: Option<mpsc::Sender<Typed>>,
   heard: HashMap<(String, Option<String>), Heard>,
+  waker: Option<AbortOnDropHandle<()>>,
   /// Dropping it ends the program.
   _keeper: AbortOnDropHandle<()>,
 }
@@ -167,6 +172,76 @@ impl Tasks {
 
   pub fn watch(&self) -> watch::Receiver<Vec<Task>> {
     self.0.list.subscribe()
+  }
+
+  /// Only the first one hears of anything.
+  pub fn tell(&self, listener: Arc<dyn Listener>) {
+    let _ = self.0.listener.set(listener);
+  }
+
+  /// Does not keep them, unlike a copy.
+  pub fn when_told(&self) -> impl Fn(&Who, &OfTask) + Send + Sync + 'static {
+    let tasks = Arc::downgrade(&self.0);
+    move |who, of| {
+      let Some(tasks) = tasks.upgrade() else { return };
+      let mut known = tasks.known();
+      let is_it = |task: &Task| (task.id, task.begun) == (of.task, of.begun);
+      if let Some(end) = of.ended
+        && tasks.list.borrow().iter().any(is_it)
+        && let Some(entry) = known.entries.get_mut(&of.task)
+      {
+        let printed = entry.output.printed();
+        let heard = entry.heard.entry(reader(who)).or_default();
+        heard.end = true;
+        // Nobody knows how far it had come if something in it still prints.
+        if !end.left_running {
+          heard.next = printed;
+        }
+      }
+    }
+  }
+
+  pub(crate) fn wakes(&self, id: u32, wake: Wake) -> bool {
+    let pattern = match wake {
+      Wake::Never => return false,
+      Wake::AtItsEnd => None,
+      Wake::With(pattern) => Some(pattern),
+    };
+    let (Some(listener), Some(task)) = (self.0.listener.get(), self.get(id)) else {
+      return false;
+    };
+    let Some(to) = listener.who_works() else { return false };
+    let mut known = self.known();
+    let Some(entry) = known.entries.get_mut(&id) else {
+      return false;
+    };
+    let from = entry.heard.get(&reader(&task.who)).map_or(0, |heard| heard.next);
+    let waker = Waker {
+      task,
+      to,
+      output: entry.output.clone(),
+      list: self.0.list.subscribe(),
+      chat: Arc::downgrade(&self.0),
+      listener: listener.clone(),
+      pace: Pace::default(),
+    };
+    entry.waker = Some(AbortOnDropHandle::new(tokio::spawn(waker.wake(pattern, from))));
+    true
+  }
+
+  /// Also for the moment between the end of a command and the word that somebody gets of it.
+  pub fn are_about_to_wake(&self) -> bool {
+    let known = self.known();
+    let list = self.0.list.borrow();
+    let is_stopped = |id: u32| {
+      let task = find(&list, id);
+      task.is_none_or(|task| matches!(task.state, TaskState::Stopped { .. }))
+    };
+    let mut wakers = known
+      .entries
+      .iter()
+      .filter_map(|(id, entry)| Some((*id, entry.waker.as_ref()?)));
+    wakers.any(|(id, waker)| !waker.is_finished() && !is_stopped(id))
   }
 
   pub fn get(&self, id: u32) -> Option<Task> {
@@ -241,6 +316,7 @@ impl Tasks {
         stop,
         input,
         heard: HashMap::new(),
+        waker: None,
         _keeper: AbortOnDropHandle::new(tokio::spawn(keeper.keep())),
       },
     );
@@ -292,6 +368,9 @@ impl Tasks {
       let heard = entry.heard.entry(reader(who)).or_default();
       heard.next = next;
       heard.end |= task.state != TaskState::Running;
+    }
+    if let Some(listener) = self.0.listener.get() {
+      listener.needs_no_word(task, Some(who));
     }
     Ok(told)
   }

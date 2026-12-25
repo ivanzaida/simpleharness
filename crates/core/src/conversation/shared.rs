@@ -11,10 +11,12 @@ use simpleharness_link::chat::{
 use simpleharness_link::messages::Until;
 use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step};
+use simpleharness_link::woken::Untold;
 use tokio::sync::{Notify, oneshot, watch};
 use tokio::time::{Instant, sleep_until};
 use tokio_util::sync::CancellationToken;
 
+use super::alone::{Alone, Reason};
 use super::back::{self, Forgotten, Left, Said};
 use super::changes::notes::Note;
 use super::changes::returning::{self, Put, Reach};
@@ -24,6 +26,7 @@ use super::kind::Kind;
 use super::list::{Happened, List};
 use super::turns::Turn;
 use super::waiting::Queue;
+use super::woken::News;
 use super::{Answerer, ChatError, pieces};
 use crate::question::{Choice, Picked, PlanReply, fits};
 use crate::store::Store;
@@ -78,17 +81,20 @@ pub(super) struct State {
   pub queue: Queue,
   /// Until the next one that waits has begun its turn, this counts as one.
   pub follows: bool,
+  pub alone: Alone,
+  pub news: News,
 }
 
 pub(super) struct ToldOfQueue {
-  at: (u64, Option<u64>, bool),
+  at: (u64, u64, Option<u64>, bool),
   pub waiting: Vec<Waits>,
+  pub untold: Vec<Untold>,
 }
 
 impl ToldOfQueue {
   /// Each window is told once, also that nothing waits.
   pub fn is_news_after(&self, told: Option<&Self>) -> bool {
-    told.is_none_or(|told| told.waiting != self.waiting)
+    told.is_none_or(|told| (&told.waiting, &told.untold) != (&self.waiting, &self.untold))
   }
 }
 
@@ -216,6 +222,7 @@ impl Instead {
       over: Vec::new(),
       mode: None,
       waiting: None,
+      untold: None,
     }
   }
 }
@@ -241,6 +248,7 @@ impl Shared {
       outcome,
       files,
       waiting,
+      untold,
     } = found;
     let Ends { last: saved, newest } = ends;
     let edited = watch::Sender::new(Arc::new(files.shown()));
@@ -274,6 +282,8 @@ impl Shared {
         went_back: 0,
         queue: Queue::new(base, waiting),
         follows: false,
+        alone: Alone::default(),
+        news: News::new(base, untold),
       }),
       changed: watch::Sender::new(()),
       edited,
@@ -423,6 +433,7 @@ impl Shared {
       if begun.is_none() {
         state.hold_back();
       }
+      state.is_stopped();
       begun
     });
     let over = |state: &mut State| {
@@ -499,6 +510,8 @@ impl Shared {
       if state.gone {
         return Err(ChatError::Gone);
       }
+      // What was heard of a task in the meantime, if nothing comes of this.
+      state.follow();
       let TakenOut {
         message,
         left,
@@ -506,9 +519,11 @@ impl Shared {
         put,
       } = done?;
       state.has_only(&left);
+      state.news_go_back(left.undone_time, left.untold);
       if let (Some(begun), Some((by, stop))) = (begun, next) {
         (state.last, state.saved, state.newest) = (begun, begun, begun);
         state.this_turn = Turn::begun(begun);
+        state.begins(Reason::Person);
         state.turn = Some(Running::new(begun, &by, stop));
       }
       state.files = Arc::new(put.files);
@@ -583,6 +598,7 @@ impl Shared {
       state.helpers.clear();
       state.files = Arc::default();
       state.queue.clear();
+      state.news.clear();
       state.follows = false;
       if let Some(turn) = &state.turn {
         turn.stop.cancel();
@@ -607,7 +623,7 @@ impl Shared {
   }
 
   async fn save(&self) {
-    let (unsaved, over, last, session, mode, open, files, waiting) = {
+    let (unsaved, over, last, session, mode, open, files, waiting, untold) = {
       let mut state = self.state();
       state.save_at = None;
       if state.is_saved() {
@@ -616,8 +632,8 @@ impl Shared {
       let (unsaved, over) = (state.unsaved.clone(), state.over.clone());
       let last = unsaved.last().map_or(state.saved, |last| last.entry.number);
       let (session, mode) = (state.session.take(), state.unsaved_mode.take());
-      let (files, waiting) = (state.files.clone(), state.queue.to_save());
-      (unsaved, over, last, session, mode, state.open(), files, waiting)
+      let (files, waiting, untold) = (state.files.clone(), state.queue.to_save(), state.news.to_save());
+      (unsaved, over, last, session, mode, state.open(), files, waiting, untold)
     };
     let (count, count_over) = (unsaved.len(), over.len());
     let mut batch = Batch {
@@ -632,6 +648,7 @@ impl Shared {
       over,
       mode,
       waiting: waiting.clone(),
+      untold: untold.clone(),
     };
     for Unsaved {
       entry,
@@ -663,6 +680,7 @@ impl Shared {
         state.unsaved.drain(..count);
         state.over.drain(..count_over);
         waiting.iter().for_each(|waiting| state.queue.was_saved(waiting));
+        untold.iter().for_each(|untold| state.news.was_saved(untold));
         state.saved = last;
         state.trouble = None;
         if is_told {
@@ -798,7 +816,11 @@ impl State {
     if let What::Helped(Helped { helper, what }) = &what {
       match what {
         HelperNews::Begun { .. } => _ = self.helpers.insert(*helper, self.last),
-        HelperNews::Ended(_) => _ = self.helpers.remove(helper),
+        HelperNews::Woken(all) => self.helper_has_news(*helper, all),
+        HelperNews::Ended(_) => {
+          self.helpers.remove(helper);
+          self.helper_is_done(*helper);
+        }
         HelperNews::Step(_) => {}
       }
     }
@@ -827,12 +849,16 @@ impl State {
 
   pub fn told_of_queue(&self, told: Option<&ToldOfQueue>) -> Option<ToldOfQueue> {
     let turn = self.turn.as_ref();
-    let at = (self.queue.version(), turn.map(|turn| turn.begun), self.follows);
+    let begun = turn.map(|turn| turn.begun);
+    let at = (self.queue.version(), self.news.version(), begun, self.follows);
     if told.is_some_and(|told| told.at == at) {
       return None;
     }
-    let waiting = self.queue.shown(turn);
-    Some(ToldOfQueue { at, waiting })
+    Some(ToldOfQueue {
+      at,
+      waiting: self.queue.shown(turn),
+      untold: self.untold(),
+    })
   }
 
   /// For whoever knows the entries only up to this one: the rest of what has changed comes with the others.
@@ -840,6 +866,7 @@ impl State {
     ToldOfQueue {
       at: told.at,
       waiting: self.queue.without_entered(&told.waiting, up_to),
+      untold: self.news.without_entered(&told.untold, up_to),
     }
   }
 
@@ -850,7 +877,7 @@ impl State {
   }
 
   fn is_saved(&self) -> bool {
-    self.unsaved.is_empty() && self.over.is_empty() && self.queue.is_saved()
+    self.unsaved.is_empty() && self.over.is_empty() && self.queue.is_saved() && self.news.is_saved()
   }
 
   fn forget(&mut self, note: u64) {
@@ -863,6 +890,10 @@ impl State {
   fn open(&self) -> Option<u64> {
     let turn = self.turn.as_ref().map(|turn| turn.begun);
     self.helpers.values().copied().chain(turn).min()
+  }
+
+  pub fn has_helper(&self, helper: u32) -> bool {
+    self.helpers.contains_key(&helper)
   }
 
   pub fn is_answering(&self) -> bool {
@@ -997,6 +1028,7 @@ impl State {
       _ => return Err(ChatError::WrongAnswer),
     };
     let waiting = self.questions.remove(&question);
+    self.hears_the_person();
     self.append(
       What::Answered {
         question,
@@ -1035,9 +1067,12 @@ impl State {
     self.outcome = Some((&ended).into());
     self.ended = self.append(What::Ended(ended).into());
     self.nobody_has();
-    match goes_on {
-      true => self.follows = self.queue.next().is_some(),
-      false => self.hold_back(),
+    if !goes_on {
+      self.hold_back();
+    }
+    match was_stopped {
+      true => self.is_stopped(),
+      false => self.follow(),
     }
   }
 }

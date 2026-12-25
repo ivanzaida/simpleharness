@@ -132,6 +132,34 @@ impl Tool for Search {
   }
 }
 
+pub(super) fn of_lines(pattern: &str) -> Result<RegexMatcher, String> {
+  let over_lines = "The pattern has the end of a line in it, but each line is looked at alone. Leave that out.";
+  // Nobody knows how many lines there will be.
+  build(regex(false).size_limit(1 << 20), pattern, over_lines)
+}
+
+fn build(regex: &RegexMatcherBuilder, pattern: &str, if_over_lines: &str) -> Result<RegexMatcher, String> {
+  check_length(pattern)?;
+  regex.build(pattern).map_err(|error| match error.kind() {
+    ErrorKind::NotAllowed(_) => if_over_lines.into(),
+    _ => wrong(&error),
+  })
+}
+
+fn regex(multiline: bool) -> RegexMatcherBuilder {
+  let mut regex = RegexMatcherBuilder::new();
+  regex
+    .multi_line(true)
+    .dot_matches_new_line(multiline)
+    // `$` is before `\r\n` too. This would also set the line's end, so what comes next has to come next.
+    .crlf(true)
+    .line_terminator((!multiline).then_some(b'\n'))
+    // Ripgrep allows 100 MB and 1 GB, the second for each thread.
+    .size_limit(10 << 20)
+    .dfa_size_limit(10 << 20);
+  regex
+}
+
 struct Query {
   matcher: RegexMatcher,
   searcher: SearcherBuilder,
@@ -142,20 +170,12 @@ struct Query {
 
 impl Query {
   fn new(given: &Arguments) -> Result<Self, String> {
-    check_length(&given.pattern)?;
     let multiline = given.multiline == Some(true);
-    let mut regex = RegexMatcherBuilder::new();
-    regex
-      .case_insensitive(given.ignore_case == Some(true))
-      .multi_line(true)
-      .dot_matches_new_line(multiline)
-      // `$` is before `\r\n` too. This would also set the line's end, so what comes next has to come next.
-      .crlf(true)
-      .line_terminator((!multiline).then_some(b'\n'))
-      // Ripgrep allows 100 MB and 1 GB, the second for each thread.
-      .size_limit(10 << 20)
-      .dfa_size_limit(10 << 20);
-    let matcher = regex.build(&given.pattern).map_err(|error| wrong(&error))?;
+    let mut regex = regex(multiline);
+    regex.case_insensitive(given.ignore_case == Some(true));
+    let over_lines = "The pattern has the end of a line in it, and a match stays within one line unless `multiline` is \
+                      true. Set that, or search for one of the lines.";
+    let matcher = build(&regex, &given.pattern, over_lines)?;
 
     let mode = given.output_mode.unwrap_or_default();
     let mut searcher = SearcherBuilder::new();
@@ -244,11 +264,6 @@ fn utf16(file: &[u8]) -> Option<fn([u8; 2]) -> u16> {
 }
 
 fn wrong(error: &grep_regex::Error) -> String {
-  if let ErrorKind::NotAllowed(_) = error.kind() {
-    return "The pattern has the end of a line in it, and a match stays within one line unless `multiline` is true. Set \
-            that, or search for one of the lines."
-      .into();
-  }
   // It repeats the pattern and points to the place. What is wrong comes last.
   let said = error.to_string();
   let said = if said.len() > 500 {
@@ -516,6 +531,23 @@ mod tests {
 
   use super::*;
   use crate::tools::path::Workspace;
+
+  #[test]
+  fn search_of_single_lines_refuses_only_a_real_end_of_a_line() {
+    for (pattern, line) in [
+      (r"src\\notes", r"error in src\notes.rs"),
+      (r"C:\\node", r"C:\node\npm.cmd"),
+      (r"\s", "a b"),
+      ("^b$", "b"),
+    ] {
+      let fits = of_lines(pattern).unwrap().is_match(line.as_bytes());
+      assert!(fits.unwrap(), "{pattern}");
+    }
+    for pattern in ["a\nb", r"a\nb", r"a\x0ab", r"a[\n]b", r"a\\\nb"] {
+      let why = of_lines(pattern).unwrap_err();
+      assert!(why.contains("each line is looked at alone"), "{pattern}: {why}");
+    }
+  }
 
   #[test]
   fn search_stops_within_a_file() {

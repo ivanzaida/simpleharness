@@ -161,6 +161,12 @@ folder. Only the runner can tell that a folder is one of these, so the window as
 `run_command` can start a command in the background, such as a server or a file watcher. It returns at once with a task
 number; `task_output` reads what the task has printed and `stop_task` ends it. Starting one asks first, like any command. A
 command that takes longer than its agent wanted to wait goes on as a background task instead of being ended.
+When a task ends, its agent is told and goes on, also when its turn is long over and no window is open: with the exit code, the
+time and what was printed. With `wake` it also hears of each line that fits a pattern, such as "Listening on", or of nothing. If it
+works just then, it is told after its step, like a message that waits; otherwise a turn begins by itself, with the account and model
+that started the task and in the mode that the chat has now. Nobody is woken after Stop until you say something, by a task that was
+stopped, or with an account at its limit; the chat then keeps what was not told. After 20 such turns without a word from you it
+waits for you. See [commands](docs/tools/commands.md#an-agent-is-told-when-a-task-ends).
 A task belongs to its chat, keeps running between messages, when you switch agents and when the window is gone, and ends when
 you stop it or the runner. Work handed to another agent is not listed here but under Helpers.
 
@@ -511,7 +517,7 @@ What the screens share:
   you: which agent, which chat of which project, and the first words. A click opens the chat, and once you see it the notice is gone.
   Under General you can have only those that need you, or none.
   - You have a chat before you while its window shows it and is in front. Nothing comes for a turn that you stopped, for a helper that
-    is done, for a command in the background, and while a message that waits begins the next turn at once. A question of a helper
+    is done, for a command in the background, though for the turn that begins when it ends, and while a message that waits begins the next turn at once. A question of a helper
     comes, for the work stands still until you answer it. An agent that stopped by itself is one that needs you.
   - A chat has one notice at most, and a newer one takes its place. It goes as well when the question is answered in any window, when
     the next turn begins and when the chat is deleted. What is done stays there when the runner ends.

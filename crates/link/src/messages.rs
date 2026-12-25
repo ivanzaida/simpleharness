@@ -135,6 +135,14 @@ pub enum Ask {
     chat: ChatId,
     waiting: u64,
   },
+  /// The agent hears of all else as well that it has not been told, and it counts as a word from the person. `with` has to be
+  /// another account of the same agent. Refused like [`Ask::Say`]. Nothing happens if the agent has been told.
+  TellNow {
+    chat: ChatId,
+    untold: u64,
+    #[serde(default)]
+    with: Option<With>,
+  },
   /// Not a field of [`Ask::Say`]: a runner that does not know it would pass over it and only add the message.
   SayInstead {
     chat: ChatId,

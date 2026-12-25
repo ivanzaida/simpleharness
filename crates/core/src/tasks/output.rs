@@ -31,19 +31,19 @@ pub struct Progress {
   broken: bool,
 }
 
-struct Part {
-  from: u64,
-  bytes: Vec<u8>,
-  progress: Progress,
+pub(super) struct Part {
+  pub from: u64,
+  pub bytes: Vec<u8>,
+  pub progress: Progress,
   before_gap: bool,
 }
 
 impl Part {
-  fn end(&self) -> u64 {
+  pub fn end(&self) -> u64 {
     self.from + self.bytes.len() as u64
   }
 
-  fn is_last(&self) -> bool {
+  pub fn is_last(&self) -> bool {
     self.progress.closed && self.end() == self.progress.printed
   }
 
@@ -95,7 +95,7 @@ impl Output {
     self.progress.send_modify(|progress| progress.closed = true);
   }
 
-  fn add(&self, mut bytes: &[u8]) {
+  pub(super) fn add(&self, mut bytes: &[u8]) {
     let file = self.file();
     let mut progress = self.progress();
     while !bytes.is_empty() && !progress.broken {
@@ -120,7 +120,7 @@ impl Output {
   }
 
   /// The part begins later than `from` if that is no longer kept.
-  fn read(&self, from: u64, most: usize) -> io::Result<Part> {
+  pub(super) fn read(&self, from: u64, most: usize) -> io::Result<Part> {
     let file = self.file();
     let progress = self.progress();
     let printed = progress.printed;
@@ -192,6 +192,10 @@ impl Output {
 
   fn progress(&self) -> Progress {
     *self.progress.borrow()
+  }
+
+  pub fn printed(&self) -> u64 {
+    self.progress().printed
   }
 
   pub fn size(&self) -> u64 {

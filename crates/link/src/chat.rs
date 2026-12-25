@@ -5,6 +5,7 @@ use crate::changes::Edited;
 use crate::messages::Refusal;
 use crate::question::{Choice, Picked, PlanReply, ProposedPlan, Who};
 use crate::turn::{Ended, Helped, Image, Step};
+use crate::woken::{OfTask, Untold};
 
 /// The one of a deleted chat is not given to another.
 pub type ChatId = u64;
@@ -112,6 +113,8 @@ pub enum Next {
   Waiting {
     entries: Vec<Entry>,
     waiting: Vec<Waiting>,
+    #[serde(default)]
+    untold: Vec<Untold>,
   },
 }
 
@@ -129,7 +132,12 @@ pub enum What {
   /// Said by the person while the agent worked, and given to it here, in the middle of its turn. So nobody can go back to
   /// before it.
   SaidMeanwhile(String),
-  /// Without a message before it, it tries the last one again.
+  /// A turn begins with it, or with what the person says right behind it. Whoever goes back to before it gets an empty message,
+  /// and it is untold again.
+  Woken(Vec<OfTask>),
+  /// Nobody can go back to before it, as with [`What::SaidMeanwhile`].
+  WokenMeanwhile(Vec<OfTask>),
+  /// Without a message before it, it tries the last one again. Between the two can stand a [`What::Woken`].
   Begun(Begun),
   Step(Step),
   /// Can still come after the end of the turn, if that was stopped.

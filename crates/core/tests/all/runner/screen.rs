@@ -12,6 +12,7 @@ use simpleharness_link::settings::{AgentKind, Change, NewAccount, Settings};
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::{Ended, Step};
 use simpleharness_link::window::{Heard, Link};
+use simpleharness_link::woken::Untold;
 use tokio::time::timeout;
 use url::Url;
 
@@ -44,6 +45,7 @@ pub struct Opened {
   pub tasks: Option<Vec<Task>>,
   pub files: Option<Vec<Edited>>,
   pub waiting: Option<Vec<Waiting>>,
+  pub untold: Vec<Untold>,
   pub lost: Option<String>,
   /// Where the runner took entries back.
   pub back: Vec<u64>,
@@ -292,9 +294,14 @@ impl Screen {
             assert!(!entries.is_empty());
             open.add(entries);
           }
-          Next::Waiting { entries, waiting } => {
+          Next::Waiting {
+            entries,
+            waiting,
+            untold,
+          } => {
             open.add(entries);
             open.waiting = Some(waiting);
+            open.untold = untold;
           }
           Next::Back(to) => {
             open.entries.retain(|entry| entry.number <= to);

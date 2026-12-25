@@ -296,6 +296,11 @@ impl Work {
         let send = async |room: &Room, given_up: &CancellationToken| room.send_now(waiting, given_up).await;
         self.rooms.begin(chat, send).await?;
       }
+      Ask::TellNow { chat, untold, with } => {
+        let tell =
+          async |room: &Room, given_up: &CancellationToken| room.tell_now(untold, with.as_ref(), given_up).await;
+        self.rooms.begin(chat, tell).await?;
+      }
       Ask::SayInstead {
         chat,
         of,
