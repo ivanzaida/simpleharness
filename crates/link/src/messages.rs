@@ -7,7 +7,9 @@ use crate::approval::{FileChange, Mode};
 use crate::changes::{Edited, Returning};
 use crate::chat::{ChatId, Listed, Message, Next, Reply as Answer};
 use crate::later::{Times, When};
+use crate::pages::{AllowedPage, Does, PageAnswer};
 use crate::project::{Folder, Found, Page, Surroundings};
+use crate::question::Who;
 use crate::runner::Talk;
 use crate::server::ServerStatus;
 use crate::settings::{Change, Settings};
@@ -240,6 +242,18 @@ pub enum Ask {
     path: String,
   },
 
+  /// To a [`News::InPage`]. Only the first answer of the window that was asked counts, and none after [`News::LeavePage`].
+  PageSays {
+    call: u64,
+    answer: PageAnswer,
+  },
+  /// An answer has 60 seconds, and this call shares them with all else in the agent's script. They stand still for as long as
+  /// it waits for the person: they use the page, or have taken it over.
+  PageWaits {
+    call: u64,
+    for_person: bool,
+  },
+
   StopAll,
 }
 
@@ -354,6 +368,20 @@ pub enum News {
   },
 
   Show(Url),
+
+  /// For the one window that has the page or is to open it. It says whether an agent may be there.
+  InPage {
+    /// Never given twice, not even by the next runner.
+    call: u64,
+    chat: ChatId,
+    who: Who,
+    /// `None` for [`Does::Show`] and [`Does::List`].
+    page: Option<AllowedPage>,
+    does: Does,
+  },
+  /// Nobody waits for this call any more: it was stopped, its time is over, or the person has answered [`Does::Ask`]. What of it
+  /// has not been done is not done any more. A lost connection says the same of all calls. It can name one that never came.
+  LeavePage(u64),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

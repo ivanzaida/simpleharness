@@ -11,6 +11,7 @@ pub mod later;
 mod load;
 pub mod local;
 pub mod messages;
+pub mod pages;
 pub mod project;
 pub mod question;
 pub mod runner;
