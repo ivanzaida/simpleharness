@@ -13,7 +13,7 @@ use rquickjs::promise::PromiseState;
 use rquickjs::{CaughtError, Ctx, Error, Exception, Function, Module, Object, Promise, Value};
 use serde::Serialize;
 use serde_json::{Value as Json, json};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{OwnedSemaphorePermit, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use super::engine::{APP, Broke, Engine, STACK_OF_ITS_THREAD, Source, Unhandled, broke, default_of, has_only};
@@ -91,6 +91,7 @@ struct Answered {
   id: u64,
   json: String,
   _bytes: Taken,
+  _place: Option<OwnedSemaphorePermit>,
 }
 
 #[derive(Clone, Debug)]
@@ -160,7 +161,8 @@ impl Running {
     }
   }
 
-  pub fn answer(&self, asked: Asked, answer: Answer) {
+  /// `place` is let go of once the command has the answer, so that not too many of them wait for it.
+  pub fn answer(&self, asked: Asked, answer: Answer, place: Option<OwnedSemaphorePermit>) {
     let json = match answer {
       Ok(value) => json!({"value": value}),
       Err(error) => json!({"wrong": error}),
@@ -169,6 +171,7 @@ impl Running {
     let answered = Answered {
       id: asked.id,
       _bytes: Taken::of(&asked.bytes.all, json.len()),
+      _place: place,
       json,
     };
     if let Some(answers) = &self.answers {

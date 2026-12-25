@@ -47,7 +47,7 @@ async fn plays(mut running: Running, answer: impl Fn(&Asked) -> Answer) -> (Hear
       News::Asks(asked) => {
         let answer = answer(&asked);
         heard.push((asked.what.clone(), asked.values.clone()));
-        running.answer(asked, answer);
+        running.answer(asked, answer, None);
       }
       News::Ended(ended) => return (heard, ended),
     }
@@ -229,7 +229,7 @@ async fn script_that_never_ends_is_ended_at_once() {
     let News::Asks(asked) = next(&mut running).await else {
       panic!("{text}")
     };
-    running.answer(asked, Ok(Value::Null));
+    running.answer(asked, Ok(Value::Null), None);
     let _ = timeout(Duration::from_millis(300), running.next()).await;
     let begun = Instant::now();
     drop(running);
@@ -268,7 +268,9 @@ async fn script_has_so_much_memory_and_no_more() {
     "export default () => { const all = new Map(); for (let at = 0; ; at++) all.set(at, {}); }",
   ] {
     let broke = breaks(text).await;
-    let is_told = ["64 MB", "RangeError", "string too long"].iter().any(|words| broke.words.contains(words));
+    let is_told = ["64 MB", "RangeError", "string too long"]
+      .iter()
+      .any(|words| broke.words.contains(words));
     assert!(is_told, "{text}: {broke:?}");
   }
   let broke = breaks("const deep = () => deep() + 1;\nexport default deep;").await;

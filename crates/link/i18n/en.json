@@ -121,6 +121,11 @@
       "one": "{{count}} message waits in this chat already, and there is no room for another. Take it out, or wait until an agent has it",
       "other": "{{count}} messages wait in this chat already, and there is no room for another. Take one out, or wait until an agent has one"
     },
+    "runs": "a command still runs in this chat. Stop it or wait until it is done",
+    "too_many_runs": {
+      "one": "{{count}} command runs in this chat already, or waits for that. Wait until it is done, or stop it",
+      "other": "{{count}} commands run in this chat already, or wait for that. Wait until one is done, or stop them"
+    },
     "alone": {
       "one": "the agents in this chat went on {{count}} time without a word from you, so nothing begins there by itself until you say something",
       "other": "the agents in this chat went on {{count}} times without a word from you, so nothing begins there by itself until you say something"
@@ -195,7 +200,17 @@
     },
     "wrong_line": "`{{file}}`, line {{line}}: {{why}}",
     "wrong": "the engine does not take it: {{why}}",
-    "no_engine": "the engine for commands does not start: {{why}}"
+    "no_engine": "the engine for commands does not start: {{why}}",
+    "changed_meanwhile": "it was changed or removed while it waited: {{why}}",
+    "file_gone": "its file is no longer there",
+    "with_pictures": "A picture cannot go with `/{{name}}`. Take it out, or send it with a message of its own.",
+    "not_later": "`/{{name}}` cannot be sent later, for it can ask you something. Send it when you are here.",
+    "not_instead": "`/{{name}}` cannot take the place of a message. Send it by itself.",
+    "no_new_name": "A command cannot be called `{{name}}`: {{why}}.",
+    "is_there": "There is a command `/{{name}}` already. Take another name.",
+    "no_home": "Your own folder is not known, so there is no place for your own commands.",
+    "folder_is_a_link": "`{{folder}}` is a link to another folder. Commands are only looked for in a folder of the project itself.",
+    "not_written": "The command cannot be written: {{why}}."
   },
   "compact": {
     "nothing": "nothing has been said in this chat yet, so there is nothing to sum up",

@@ -24,6 +24,7 @@ use crate::helpers::{Equipment, Staff};
 use crate::instructions::{self, About};
 use crate::mcp::{ListMcpResources, ReadMcpResource};
 use crate::question::Questions;
+use crate::scripts::trust::Trust;
 use crate::settings::{Change, Settings, SettingsError};
 use crate::skills;
 use crate::tasks::Tasks;
@@ -43,6 +44,7 @@ use crate::tools::update_plan::UpdatePlan;
 use crate::tools::web_fetch::WebFetch;
 use crate::tools::write_file::WriteFile;
 use crate::tools::{Desk, EditFile, ReadFile, Setup};
+use crate::work::pages::Pages;
 
 const PATIENCE: Duration = Duration::from_secs(10);
 const PAUSE: Duration = Duration::from_millis(20);
@@ -154,6 +156,14 @@ impl Kit {
 
   pub fn commands(&self) -> OfProject {
     commands(&self.parts, &self.project, self.desk.workspace().trusted())
+  }
+
+  pub fn trust(&self) -> &Trust {
+    &self.parts.trust
+  }
+
+  pub fn pages(&self) -> &Pages {
+    &self.parts.pages
   }
 
   pub fn shelves(&self, not_for_helpers: Option<Arc<dyn Shelf>>) -> Vec<Arc<dyn Shelf>> {

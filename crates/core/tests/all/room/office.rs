@@ -14,6 +14,7 @@ use simpleharness_core::browser::{Browser, Options};
 use simpleharness_core::conversation::{Chat, Chats, Watch};
 use simpleharness_core::event::{Ended, Step};
 use simpleharness_core::mcp::{ServerState, Servers};
+use simpleharness_core::scripts::trust::Trust;
 use simpleharness_core::settings::{Change, Project, SettingsError, SettingsStore};
 use simpleharness_core::store::Store;
 use simpleharness_core::tasks::Outputs;
@@ -287,7 +288,7 @@ impl Office {
     let parts = Parts {
       limits,
       usage,
-      chats: Arc::new(Chats::open(store).await.unwrap()),
+      chats: Arc::new(Chats::open(store.clone()).await.unwrap()),
       settings,
       agents,
       servers: Arc::new(Servers::new(keys.clone())),
@@ -299,6 +300,7 @@ impl Office {
       home: Some(path("home")),
       outputs: Outputs::default(),
       lists: Default::default(),
+      trust: Arc::new(Trust::new(store.clone())),
       clock: clock.clone(),
     };
     Self {

@@ -4,9 +4,13 @@
 //! around the door of the tools.
 
 pub mod app;
+pub(crate) mod count;
 pub mod engine;
 pub mod find;
 mod literal;
 pub mod manifest;
+pub mod named;
+pub mod new;
 pub mod trust;
 pub mod uses;
+pub mod written;

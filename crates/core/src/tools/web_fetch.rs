@@ -511,6 +511,7 @@ mod tests {
         account: None,
         given_up: &CancellationToken::new(),
         asked_at: &std::sync::OnceLock::new(),
+        script: None,
       });
       let plan = plan.unwrap();
       assert_eq!(plan.needs, [Need::Page { url: url.clone() }]);
