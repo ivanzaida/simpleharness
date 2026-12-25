@@ -100,8 +100,7 @@ impl Handle {
     !self.open.get_untracked() && self.keys.has_menu()
   }
 
-  /// For a button that cannot take the focus any more: closed with Esc, the menu would lead it back there.
-  pub fn leads_back_no_more(&self) {
+  pub fn leads_back_to_its_button_no_more(&self) {
     self.is_pressed.store(false, Ordering::Relaxed);
   }
 
@@ -336,8 +335,7 @@ impl Menu {
     self.part(Part::Lines(lines.into_iter().map(Into::into).collect()))
   }
 
-  /// For a second menu in one with [`Self::tab_goes_round`]. Tab takes what the arrows have gone to, as Enter does.
-  pub fn picks(self, picks: impl IntoIterator<Item = Pick>) -> Self {
+  pub fn picks_that_tab_takes(self, picks: impl IntoIterator<Item = Pick>) -> Self {
     let picks: Vec<Pick> = picks.into_iter().collect();
     let chosen = picks.iter().position(|pick| pick.is_chosen && pick.can_be);
     let begins_at = chosen.or_else(|| picks.iter().position(|pick| pick.can_be));

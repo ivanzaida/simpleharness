@@ -291,9 +291,8 @@ fn presses_of_a_tool_that_drives_the_window_are_made_when_they_come() {
     pressed.take();
     let (x, y) = screen.bounds("opus").center();
     let press = |screen: &mut screen::Screen| screen.click_at(x, y, MouseButton::Left, 1);
-    // The last message of Windows came long before the line did.
     screen.pressed_before(DOUBLE * 2, press);
-    assert_eq!(pressed.take(), [""; 0], "that of a person has waited since then");
+    assert_eq!(pressed.take(), [""; 0], "a person pressed before the line was there");
     screen.pressed_before(DOUBLE * 2, |screen| with_synthetic_input(|| press(screen)));
     assert_eq!(pressed.take(), ["opus"]);
   }

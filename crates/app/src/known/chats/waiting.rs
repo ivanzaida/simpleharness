@@ -136,7 +136,7 @@ pub fn put_back(chat: &OpenChat, row: Arc<Waiting>, taken: TakenOut) {
   });
 }
 
-/// Of a window that closes nobody else knows what it has taken out. What is planned the next one goes on with.
+/// Of a window that closes nobody else knows what it has taken out.
 pub fn put_back_all(known: &Known) {
   for chat in list(known).change(|list| list.that_change_what_waits()) {
     // Else a picture that is read by now would let it go, with what is in the box then.

@@ -72,9 +72,9 @@ pub fn leaves(chat: &OpenChat) {
       Edits::Earlier { .. } => {}
       Edits::Waiting { row, taken, .. } => chat.put_back(row.clone(), (**taken).clone()),
       Edits::Planned { number, held, .. } => match held.get_untracked().is {
-        Is::There { .. } | Is::AskedFor { .. } => chat.let_go_planned(*number),
+        Is::There { .. } | Is::LeftByTheWindowBefore { .. } => chat.let_go_planned(*number),
         // Another window can have it by now.
-        Is::Gone { .. } => {}
+        Is::GoneOrChanged { .. } => {}
       },
     }
   }
@@ -98,9 +98,9 @@ pub fn outlives_its_message(chat: &OpenChat) -> impl Fn() + Send + Sync + use<> 
         goes_into_the_draft(&chat, &editing);
       }
       Edits::Planned { held, .. } => match held.get().is {
-        Is::Gone { has_own_words: true } => goes_into_the_draft(&chat, &editing),
-        Is::Gone { has_own_words: false } => leaves(&chat),
-        Is::There { .. } | Is::AskedFor { .. } => {}
+        Is::GoneOrChanged { has_own_words: true } => goes_into_the_draft(&chat, &editing),
+        Is::GoneOrChanged { has_own_words: false } => leaves(&chat),
+        Is::There { .. } | Is::LeftByTheWindowBefore { .. } => {}
       },
       Edits::Earlier { .. } | Edits::Waiting { .. } => {}
     }
