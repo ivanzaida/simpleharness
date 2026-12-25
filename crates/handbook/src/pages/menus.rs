@@ -8,7 +8,7 @@ use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use lurq::ui::{ButtonSize, MenuEntry, MenuItem, MenuKeys};
-use simpleharness_ui::controls::{menu_button, quiet, spinner, tip};
+use simpleharness_ui::controls::{menu_button, quiet, spinner, tipped};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Line, Menu, WIDTH, choice, item, menu, more, note, search, trouble};
 use simpleharness_ui::rows::badge;
@@ -398,7 +398,7 @@ impl Component for Servers {
             .justify(Justify::Center)
             .align_items(Alignment::Center)
             .child(spinner());
-          let ring = tip("Waiting for your browser").mount(ctx, ring);
+          let ring = tipped("Waiting for your browser", ring);
           server.leading(ring).helps("Cancel", self.cancels()).quiet()
         }
         _ if on[at] => server.beside(tools),

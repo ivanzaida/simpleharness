@@ -2,6 +2,7 @@ mod modern;
 mod pictures;
 mod signed_in;
 pub mod stand_in;
+mod words;
 
 use std::fmt::{Debug, Write};
 use std::fs;

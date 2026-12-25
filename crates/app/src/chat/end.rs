@@ -2,6 +2,7 @@ mod again;
 mod mended;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -11,7 +12,7 @@ use lurq::ui::Button;
 use simpleharness_link::chat::Begun;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 use simpleharness_link::visible::written_out;
-use simpleharness_ui::controls::{quiet, working};
+use simpleharness_ui::controls::{quiet, tip, working};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::notice;
 
@@ -19,7 +20,11 @@ use crate::chat::end::again::{IsTried, met, next, other, tries};
 use crate::chat::end::mended::is_mended;
 use crate::desk::Desk;
 use crate::known::{Mend, OpenChat, SignInTo};
+use crate::place::Dialog;
 use crate::story::{End, Key};
+
+/// The answer about a key can be here before the news of it, and nobody says whether a question was only closed.
+const UNTIL_TOLD: Duration = Duration::from_secs(1);
 
 #[derive(Clone, PartialEq)]
 pub struct EndLineProps {
@@ -31,6 +36,7 @@ pub struct EndLineProps {
 pub struct EndLine {
   desk: Desk,
   mended_by: Ref<MendedBy>,
+  asks_for_key_of: Ref<Option<String>>,
   mend: ElementRef,
   cancel: ElementRef,
   again: ElementRef,
@@ -47,9 +53,26 @@ impl Component for EndLine {
   type Props = EndLineProps;
 
   fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    let (mended_by, asks_for_key_of) = (Ref::new(MendedBy::Nothing), Ref::new(None));
+    let forgets = {
+      let (desk, asks) = (desk.clone(), asks_for_key_of.clone());
+      ctx.create_timeout(UNTIL_TOLD, move || forget_if_closed(&desk, &asks))
+    };
+    ctx.on_effect({
+      let (desk, mended_by, asks) = (desk.clone(), mended_by.clone(), asks_for_key_of.clone());
+      let dialogs = desk.dialogs.all().clone();
+      move || {
+        dialogs.with(|_| ());
+        if !leads_on_after_a_key(&desk, &asks, mended_by.get()) && has_closed(&desk, &asks) {
+          forgets.restart();
+        }
+      }
+    });
     Self {
-      desk: Desk::of(ctx),
-      mended_by: Ref::new(MendedBy::Nothing),
+      desk,
+      mended_by,
+      asks_for_key_of,
       mend: ElementRef::new(),
       cancel: ElementRef::new(),
       again: ElementRef::new(),
@@ -76,7 +99,7 @@ impl Component for EndLine {
       Ended::Done => unreachable!("a turn that is done has no line for its end"),
       Ended::Stopped => {
         let what = words.t_args("ends.stopped", [("agent", written_out(&by.agent))]);
-        return notice::stopped(&what, helps).id(format!("end-{key}"));
+        return notice::stopped(ctx, &what, helps).id(format!("end-{key}"));
       }
       Ended::Interrupted => words.t("ends.interrupted"),
       Ended::Failed(failure) => self.why(&words, end, failure),
@@ -89,12 +112,19 @@ impl Component for EndLine {
       Some(refusal) => format!("{why} {}", words.told(&refusal.told)).into(),
       None => why,
     };
-    notice::failed(&why, helps).id(format!("end-{key}"))
+    notice::failed(ctx, &why, helps).id(format!("end-{key}"))
   }
 }
 
 impl EndLine {
   fn why(&self, words: &Words, end: &End, failure: &Failure) -> Arc<str> {
+    let is_of_account = matches!(
+      failure.kind,
+      FailureKind::SignedOut | FailureKind::KeyRefused | FailureKind::AtLimit { .. }
+    );
+    if is_of_account && !self.has_account(end) {
+      return words.t_args("ends.account_removed", [("agent", written_out(&end.by.agent))]);
+    }
     if let Some(says) = self.of_which_account(words, end, failure) {
       return says;
     }
@@ -104,6 +134,11 @@ impl EndLine {
       _ => None,
     };
     says.unwrap_or_else(|| words.told(&failure.told))
+  }
+
+  fn has_account(&self, end: &End) -> bool {
+    let settings = self.desk.known.settings();
+    settings.with(|settings| settings.account(&end.by.account).is_some())
   }
 
   fn of_which_account(&self, words: &Words, end: &End, failure: &Failure) -> Option<Arc<str>> {
@@ -162,10 +197,8 @@ impl EndLine {
     let Ended::Failed(failure) = &end.how else {
       return MendedBy::Nothing;
     };
-    let is_there = known
-      .settings()
-      .with(|settings| settings.account(&by.account).is_some());
-    let Some(mend) = known.mend(&by.account, &failure.kind).filter(|_| is_there) else {
+    let mend = known.mend(&by.account, &failure.kind);
+    let Some(mend) = mend.filter(|_| self.has_account(end)) else {
       return MendedBy::Nothing;
     };
     // Asked first, for a line can come into sight while the browser is waited for.
@@ -188,11 +221,16 @@ impl EndLine {
       MendedBy::Nothing => Vec::new(),
       MendedBy::Help(mend) => {
         let (account, control) = (by.account.clone(), format!("{}-{key}", id(mend)));
+        let asks = self.asks_for_key_of.clone();
+        let helps = move || {
+          asks.set(matches!(mend, Mend::ReplaceKey | Mend::AddKey).then(|| account.clone()));
+          desk.help(&account, mend);
+        };
         let help = quiet(&mend.label(words))
           .id(&*control)
           .ref_element(self.mend.clone())
           .disabled(is_away && mend != Mend::Install)
-          .on_click(presses.once(&control, move || desk.help(&account, mend)));
+          .on_click(presses.once(&control, helps));
         vec![help]
       }
       MendedBy::Browser => {
@@ -231,6 +269,7 @@ impl EndLine {
         let again = move || tries(&known, &chat, key, &with);
         button.on_click(self.desk.keys.presses().once(&control, again))
       }
+      None if known.has_no_account() => button.tooltip(tip(&words.t("common.add_account_first"))),
       None => button,
     }
   }
@@ -242,16 +281,40 @@ impl EndLine {
     let has_changed = self.mended_by.get() != mended_by;
     self.mended_by.set(mended_by);
     if !is_last {
+      forget_if_closed(&self.desk, &self.asks_for_key_of);
       if was_mending || has_focus(&self.again) {
         self.desk.places.to_message_box();
       }
-    } else if was_mending && has_changed {
+    } else if !leads_on_after_a_key(&self.desk, &self.asks_for_key_of, mended_by) && was_mending && has_changed {
       ctx.focus(match mended_by {
         MendedBy::Nothing => &self.again,
         MendedBy::Help(_) | MendedBy::Browser => &self.mend,
       });
     }
   }
+}
+
+/// Whether the account has its key is heard before its question closes, or after.
+fn leads_on_after_a_key(desk: &Desk, asks_for_key_of: &Ref<Option<String>>, mended_by: MendedBy) -> bool {
+  let leads_on = mended_by == MendedBy::Nothing && has_closed(desk, asks_for_key_of);
+  if leads_on {
+    asks_for_key_of.set(None);
+    desk.places.to_message_box();
+  }
+  leads_on
+}
+
+fn forget_if_closed(desk: &Desk, asks_for_key_of: &Ref<Option<String>>) {
+  if has_closed(desk, asks_for_key_of) {
+    asks_for_key_of.set(None);
+  }
+}
+
+fn has_closed(desk: &Desk, asks_for_key_of: &Ref<Option<String>>) -> bool {
+  asks_for_key_of.get().is_some_and(|account| {
+    let asks = Dialog::Key { account };
+    !desk.dialogs.has(&asks)
+  })
 }
 
 fn signs_in(by: &Begun) -> SignInTo {

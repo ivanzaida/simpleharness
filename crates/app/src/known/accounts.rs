@@ -6,15 +6,15 @@ use std::time::Duration;
 use lurq::core::Signal;
 use simpleharness_link::agent::{Model, Standing};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
-use simpleharness_link::server::Server;
+use simpleharness_link::server::{Server, ServerStatus};
 use simpleharness_link::settings::{Account, Change, NewAccount, Settings};
-use simpleharness_ui::signals::{Truth, set};
+use simpleharness_ui::signals::{Truth, set, until};
 use tokio::sync::oneshot;
 
 use crate::known::connection::{No, another, asking, not_there, surely};
 use crate::known::{Known, Said, SignInTo, SigningIn, Trying, lock, remembered};
 
-/// An answer can overtake the settings that were told before it.
+/// An answer can overtake the news that were told before it.
 const UNTIL_TOLD: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
@@ -500,4 +500,23 @@ pub fn cancel(known: &Known, to: &SignInTo) {
   if let Some(cancelled) = cancelled {
     known.spawn(async move { drop(cancelled.await) });
   }
+}
+
+pub fn status_of_server(known: &Known, server: &str) -> Option<ServerStatus> {
+  known.0.servers.with_untracked(|all| status_in(all, server))
+}
+
+fn status_in(all: &[ServerStatus], server: &str) -> Option<ServerStatus> {
+  all.iter().find(|status| status.name == server).cloned()
+}
+
+pub async fn reconnect(known: &Known, server: &str) -> Result<(), Refusal> {
+  let before = status_of_server(known, server);
+  known.ask(Ask::Reconnect(server.to_owned())).await?;
+  let own = server.to_owned();
+  tokio::select! {
+    () = until(known.servers(), move |now| status_in(now, &own) != before) => {}
+    () = known.0.clock.after(UNTIL_TOLD) => {}
+  }
+  Ok(())
 }

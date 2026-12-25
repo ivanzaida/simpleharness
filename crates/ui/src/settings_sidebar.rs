@@ -8,7 +8,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::visible::written_out;
 
-use crate::controls::scroll;
+use crate::controls::{Beside, scroll};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::rows::sidebar_link;
@@ -31,6 +31,7 @@ pub enum Page {
 pub struct Project {
   pub folder: Arc<str>,
   pub name: String,
+  pub differs_in: Option<String>,
 }
 
 #[derive(Clone)]
@@ -61,14 +62,16 @@ impl From<SettingsSidebar> for Element {
 }
 
 struct Drawn {
+  beside: Beside,
   shown: Mutex<Option<Page>>,
 }
 
 impl Component for Drawn {
   type Props = SettingsSidebar;
 
-  fn create(_: &mut Ctx) -> Self {
+  fn create(ctx: &mut Ctx) -> Self {
     Self {
+      beside: Beside::provide(ctx),
       shown: Mutex::default(),
     }
   }
@@ -85,12 +88,13 @@ impl Component for Drawn {
       ctx.scroll_into_view(&shown.open_entry);
     }
     let words = Words::of(ctx);
-    let link = |symbol, label: &str, id: String, page: Page| {
+    let link = |symbol, label: &str, differs_in: Option<&str>, id: String, page: Page| {
       let is_open = page == shown.open;
       let props = Leads {
         id,
         symbol,
         label: label.to_owned(),
+        differs_in: differs_in.map(str::to_owned),
         page,
         is_open,
         is_disabled: shown.are_pages_disabled,
@@ -110,27 +114,38 @@ impl Component for Drawn {
     let heading = |says: &str| heading(&words.t(says)).opacity(if shown.are_pages_disabled { NOT_NOW } else { 1.0 });
     let projects = shown.projects.iter().map(|project| {
       let page = Page::Project(project.folder.clone());
-      link("folder", &project.name, id(&project.folder), page).key(project.folder.clone())
+      link(
+        "folder",
+        &project.name,
+        project.differs_in.as_deref(),
+        id(&project.folder),
+        page,
+      )
+      .key(project.folder.clone())
     });
     column(&shown.id)
+      .ref_element(self.beside.frame())
       .child(way_back(back))
       .child(heading("settings_sidebar.settings"))
       .child(link(
         "settings-2",
         &words.t("settings_sidebar.general"),
+        None,
         id("general"),
         Page::General,
       ))
       .child(link(
         "bot",
         &words.t("settings_sidebar.agents"),
+        None,
         id("agents"),
         Page::Agents,
       ))
-      .child(link("gauge", &words.t("common.usage"), id("usage"), Page::Usage))
+      .child(link("gauge", &words.t("common.usage"), None, id("usage"), Page::Usage))
       .child(link(
         "plug",
         &words.t("common.mcp_servers"),
+        None,
         id("servers"),
         Page::Servers,
       ))
@@ -144,6 +159,7 @@ struct Leads {
   id: String,
   symbol: &'static str,
   label: String,
+  differs_in: Option<String>,
   page: Page,
   is_open: bool,
   is_disabled: bool,
@@ -152,7 +168,8 @@ struct Leads {
 
 impl PartialEq for Leads {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, self.symbol, &self.label, &self.page) == (&other.id, other.symbol, &other.label, &other.page)
+    (&self.id, self.symbol, &self.page) == (&other.id, other.symbol, &other.page)
+      && (&self.label, &self.differs_in) == (&other.label, &other.differs_in)
       && (self.is_open, self.is_disabled) == (other.is_open, other.is_disabled)
       && Arc::ptr_eq(&self.on_open, &other.on_open)
   }
@@ -172,15 +189,19 @@ impl Component for Link {
       id,
       symbol,
       label,
+      differs_in,
       page,
       is_open,
       is_disabled,
       on_open,
     } = ctx.props::<Leads>().clone();
     let link = match &page {
-      // Two projects can have the same name.
       Page::Project(folder) => sidebar_link(symbol, &label).whole(written_out(folder)),
       _ => sidebar_link(symbol, &label),
+    };
+    let link = match differs_in {
+      Some(folder) => link.detail(folder),
+      None => link,
     };
     let opens = Keys::of(ctx).presses().once(&id, move || on_open(&page));
     link.id(id).selected(is_open).disabled(is_disabled).on_click(opens)
