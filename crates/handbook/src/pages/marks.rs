@@ -3,7 +3,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseEvent;
-use lurq::components::{self, Row, Stack};
+use lurq::components::{self, Column, Row, Stack};
 use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
@@ -11,7 +11,7 @@ use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
 use simpleharness_link::settings::Theme;
-use simpleharness_ui::marks::{Corners, Cursor, Does, Frame, Line};
+use simpleharness_ui::marks::{Corners, Cursor, Does, Frame, Line, Says, Sign};
 use simpleharness_ui::theme::{Radius, Shade, Space};
 
 use crate::pages::Page;
@@ -26,12 +26,14 @@ const AGENTS: [&str; 4] = [CLAUDE, "Codex", "DeepSeek", "OpenRouter"];
 const OF_A_CURSOR: (f32, f32) = (104.0, 80.0);
 const TIP: (f32, f32) = (28.0, 24.0);
 const TO_PRESS: (f32, f32) = (216.0, 120.0);
+const OF_THE_WIDEST_SIGN: f32 = 420.0;
 const OF_A_FRAME: (f32, f32) = (96.0, 64.0);
+const SIGN: f32 = 36.0;
 const SMALL: f32 = 44.0;
 const SMALLEST: f32 = 20.0;
 
 fn draw(_: &mut Ctx) -> Element {
-  all([cursors(), frames()])
+  all([cursors(), signs(), frames()])
 }
 
 /// Nobody knows what a mark lies over, so each stands on the ground of both themes, whichever the window has.
@@ -131,6 +133,80 @@ impl Component for Follows {
       .child(to_press)
       .child(cursor)
   }
+}
+
+fn signs() -> Shown {
+  let uses = |app: &str| Says::Uses(app.into());
+  let states = [
+    (
+      "It uses a program, or several monitors",
+      vec![
+        ("uses", CLAUDE, uses("Parcel List"), false),
+        ("long", CLAUDE, uses("Microsoft Visual Studio 2027 Preview"), false),
+        ("codex", "Codex", uses("Paint"), false),
+        ("monitors", CLAUDE, Says::UsesMonitors(2), false),
+      ],
+    ),
+    (
+      "Small, which whoever shows it decides",
+      vec![
+        ("small", CLAUDE, uses("Parcel List"), true),
+        ("small-mouse", "DeepSeek", Says::HasYourMouse, true),
+        ("small-waits", CLAUDE, Says::WaitsForYou, true),
+        ("small-asks", CLAUDE, Says::Asks, true),
+      ],
+    ),
+    (
+      "It has your mouse, and waits for you",
+      vec![
+        ("mouse", CLAUDE, Says::HasYourMouse, false),
+        ("waits", CLAUDE, Says::WaitsForYou, false),
+      ],
+    ),
+    (
+      "It asks you something",
+      vec![
+        ("yes", CLAUDE, Says::NeedsYourYes, false),
+        ("asks", CLAUDE, Says::Asks, false),
+        ("plans", CLAUDE, Says::Plans, false),
+      ],
+    ),
+    ("Stopped", vec![("stopped", CLAUDE, Says::WasStopped, false)]),
+    (
+      "Names from elsewhere",
+      vec![
+        (
+          "arabic",
+          "OpenRouter",
+          uses("مدير قوائم الطرود والشحنات البحرية"),
+          false,
+        ),
+        ("emoji", "OpenRouter", uses("⛴️ Ferries 👩‍👩‍👧‍👦 for the whole family"), false),
+      ],
+    ),
+  ];
+  states
+    .into_iter()
+    .fold(component("marks::Sign"), |shown, (word, signs)| {
+      let high = signs.len() as f32 * (SIGN + Space::Sm.px()) - Space::Sm.px();
+      let size = (OF_THE_WIDEST_SIGN, high + 2.0 * Space::Lg.px());
+      let on_ground = |ground: &str| {
+        let signs = signs.iter().map(|(id, agent, says, is_small)| Sign {
+          id: format!("{id}-{ground}").into(),
+          agent: (*agent).into(),
+          says: says.clone(),
+          is_small: *is_small,
+          on_press: Arc::new(|_| {}),
+        });
+        Column::new()
+          .overflow_visible()
+          .spacing(Space::Sm)
+          .align_items(Alignment::Start)
+          .with_children(signs)
+          .into()
+      };
+      shown.wide(word, on_both(size, on_ground))
+    })
 }
 
 fn frame(agent: &str, corners: Corners, line: Line, is_faint: bool, (width, height): (f32, f32)) -> Element {

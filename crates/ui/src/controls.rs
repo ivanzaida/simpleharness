@@ -32,6 +32,7 @@ pub const ON: &str = "on";
 pub const CODE: &str = "code";
 pub(crate) const MENU: &str = "menu";
 pub(crate) const CHOOSER: &str = "chooser";
+pub(crate) const KEYED: &str = "keyed";
 pub(crate) const TIP: f32 = 320.0;
 const BESIDE_A_BAR: f32 = 4.0;
 
@@ -47,6 +48,13 @@ pub fn quiet(label: &str) -> Button {
 
 pub fn plain(label: &str) -> Button {
   Button::new(label).variant(ButtonVariant::Ghost).size(ButtonSize::Md)
+}
+
+/// It only shows the key. Whoever has the button hears it.
+pub fn keyed(button: Button, key: &str) -> Button {
+  button
+    .trailing(Text::new(key).variant(Type::Caption))
+    .state(KEYED, true)
 }
 
 /// For words that say what is going on, "Connecting". A button that is only `.loading(true)` keeps its width, so that the
