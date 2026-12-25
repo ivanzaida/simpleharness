@@ -109,7 +109,8 @@ async fn live_browser_uses_hidden_pages_and_those_beside_the_chat_in_one_script(
      `fill`, `press`, `selectOption`, `waitForSelector`, `problems`, `ask`, `close`, `waitForURL`, `screenshot`, `mouse`.\n\n\
      true\n\n[Image 1: a PNG image of 30 x 20 pixels]\n\n[\n  \"Uncaught: a is null\"\n]\n\n[\n  {{\n    \"address\": \
      \"{here}\",\n    \"title\": \"Ferry times\"\n  }}\n]\n\n1\n\nThe page is at {here}\nTitle: Hidden\n\nThe page beside \
-     the chat is at {here}\nTitle: Ferry times"
+     the chat is at {here}\nTitle: Ferry times\nThe user has had it to themselves meanwhile, so it may be otherwise than when \
+     you last looked."
   );
   assert_eq!(inner(&text), expected);
 }
@@ -140,7 +141,6 @@ async fn live_browser_ends_a_script_whose_window_does_not_answer() {
     "{said}"
   );
 
-  // The next one finds the page that is still open, and the time stands still while the person uses it or is asked.
   let mut chat = chat;
   let questions = &mut chat.questions;
   let code =
@@ -165,8 +165,11 @@ async fn live_browser_ends_a_script_whose_window_does_not_answer() {
   };
   let (answer, ()) = soon(async { tokio::join!(call, plays) }).await;
   let said = inner(&succeeds(answer));
-  assert!(said.starts_with("false\n\nThe page beside the chat is at "), "{said}");
-  assert!(said.contains("\nThe user has worked in it meanwhile"), "{said}");
+  assert_eq!(
+    said,
+    "false\n\nThe page beside the chat was at http://localhost:8080/ before the user had it to themselves. `look()` says \
+     how it is now."
+  );
 }
 
 fn call_of(code: &str) -> simpleharness_core::tools::ToolCall {

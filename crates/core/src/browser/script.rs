@@ -490,6 +490,16 @@ await (await browser.shown())[1].close();"##;
         1,
       ),
       (
+        "const shown = await browser.show('http://localhost');\nawait shown.waitForLoadState()",
+        failed(
+          2,
+          "TypeError: There is no `shown.waitForLoadState` here. `browser.show` and `shown.click` wait for that already. \
+           `shown` has `look`, `click`, `fill`, `press`, `selectOption`, `waitForSelector`, `problems`, `ask`, `close`, \
+           `waitForURL`, `screenshot`, `mouse`.",
+        ),
+        1,
+      ),
+      (
         "await browser.newContext()",
         failed(
           1,

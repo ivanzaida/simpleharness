@@ -1,6 +1,5 @@
-//! A person sees these pages too, with what they have typed there and where they are signed in. So a window says of them only what
-//! a [`Does`] asks for, only of a page that agents may be in, never what stands in a field for a password, and nothing at all as
-//! long as the page is the person's.
+//! What a window says goes to a model. So it says only what a [`Does`] asks for, never what stands in a field for a password, and
+//! nothing at all for as long as the person has the page to themselves.
 
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -9,9 +8,9 @@ use crate::turn::Image;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AllowedPage {
-  /// As the window has it in [`PageNow::number`].
   pub number: u64,
-  /// As in `https://example.com`. If the page is at another one, nothing is done or read there: [`WhyNot::Elsewhere`].
+  /// As in `https://example.com`. Nothing is done or read at another one ([`WhyNot::Elsewhere`]), but [`Does::Close`] at any. The
+  /// person need not have allowed it for that, nor for [`Does::Ask`].
   pub site: String,
 }
 
@@ -19,7 +18,7 @@ pub struct AllowedPage {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Does {
-  /// Has no page yet, like the next one. If it fails or is given up, no page stays open.
+  /// If it fails or is given up, no page stays open.
   Show(Url),
   /// All pages of the chat that agents may be in, at once and the oldest first. Of the others it says nothing, not even that
   /// they are there.
@@ -31,7 +30,6 @@ pub enum Does {
     on: On,
     twice: bool,
   },
-  /// Takes the place of what stood there.
   Fill {
     on: On,
     text: String,
@@ -46,7 +44,7 @@ pub enum Does {
     on: On,
     choice: String,
   },
-  /// In pixels.
+  /// In pixels of CSS.
   Scroll {
     right: f64,
     down: f64,
@@ -65,10 +63,8 @@ pub enum Does {
   Picture(Shot),
   /// Only for [`PageNow::problems`], which comes with every other answer as well.
   Problems,
-  /// Shows these words to the person and gives them the page, also if that goes to another site meanwhile. With
-  /// [`Ask::PageWaits`](crate::messages::Ask::PageWaits) the window says that they are there, and then the question comes into the
-  /// chat, as [`Question::InPage`](crate::chat::Question::InPage). It has no other answer than why not, and ends with
-  /// [`News::LeavePage`](crate::messages::News::LeavePage).
+  /// The chat asks once [`PageWaits`](crate::messages::Ask::PageWaits) says that the words are to be seen. The page is then the
+  /// person's until [`LeavePage`](crate::messages::News::LeavePage), at any site, and the window answers only with why not.
   Ask(String),
   Close,
 }
@@ -78,7 +74,7 @@ pub enum Does {
 pub enum On {
   /// From the last [`Said::Text`] of this page.
   Number(u64),
-  /// Words that stand there. In quotation marks they are all of it.
+  /// In quotation marks it is all that stands there, else a part of it.
   Text(String),
 }
 
@@ -92,7 +88,6 @@ pub enum Shot {
 
 pub type PageAnswer = Result<Said, WhyNot>;
 
-/// All but the first and the last say where the page is after it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Said {
@@ -105,7 +100,6 @@ pub enum Said {
   Picture {
     page: PageNow,
     picture: Image,
-    /// The page is larger than what is in it.
     is_cut: bool,
   },
   Closed,
@@ -141,7 +135,7 @@ pub struct Problem {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Happened {
-  /// With its words. It was answered with "Cancel".
+  /// It was answered with "Cancel".
   Dialog(String),
   WantedFile,
   WantedWindow(Url),
@@ -153,14 +147,11 @@ pub enum Happened {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WhyNot {
-  /// This window can show none at all.
   NoPages,
-  /// By the person, also before this was asked.
+  /// Also if it was closed before this was asked.
   Closed,
-  /// The person keeps it for themselves.
   OnlyTheirs,
-  /// It is the person's own, and only they close it.
-  NotToClose,
+  OnlyTheyClose,
   Elsewhere(Url),
   TooLate,
   /// In words for the agent. Those of the page can be among them, so all of it is told as such.

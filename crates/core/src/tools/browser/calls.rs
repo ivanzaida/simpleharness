@@ -39,7 +39,7 @@ pub struct Hands<'a> {
 /// What the script left out at the end is `null`.
 pub(super) struct Given {
   pub name: &'static str,
-  example: &'static str,
+  example: String,
   values: std::vec::IntoIter<Value>,
 }
 
@@ -72,8 +72,15 @@ const EXAMPLES: [(&str, &str); 21] = [
   ("newPage", "browser.newPage()"),
   ("show", r#"browser.show("http://localhost:3000")"#),
   ("shown", "browser.shown()"),
-  ("problems", "problems()"),
-  ("ask", r#"ask("Please sign in. Then I can go on.")"#),
+  ("problems", "shown.problems()"),
+  ("ask", r#"shown.ask("Please sign in. Then I can go on.")"#),
+];
+const EXAMPLES_BESIDE_THE_CHAT: [(&str, &str); 2] = [
+  ("selectOption", r#"page.selectOption(15, "Blue")"#),
+  (
+    "waitForSelector",
+    r#"page.waitForSelector("text=Saved", { state: "visible" })"#,
+  ),
 ];
 
 #[derive(Default, Deserialize)]
@@ -176,9 +183,17 @@ pub(super) struct LastSeenAt {
 }
 
 impl Given {
-  fn new(name: &str, values: Vec<Value>) -> Result<Self, Fault> {
-    let known = EXAMPLES.iter().find(|(known, _)| *known == name);
+  fn new(name: &str, values: Vec<Value>, is_beside_the_chat: bool) -> Result<Self, Fault> {
+    let is_it = |(known, _): &&(&'static str, &'static str)| *known == name;
+    let known = EXAMPLES.iter().find(is_it);
     let (name, example) = known.ok_or_else(|| Fault::new(format!("There is no function `{name}`.")))?;
+    let example = match is_beside_the_chat {
+      true => {
+        let own = EXAMPLES_BESIDE_THE_CHAT.iter().find(is_it);
+        own.map_or(*example, |(_, own)| *own).replace("page.", "shown.")
+      }
+      false => (*example).into(),
+    };
     Ok(Self {
       name,
       example,
@@ -328,11 +343,12 @@ impl<'a> Hands<'a> {
   }
 
   pub async fn call(&mut self, page: Option<u64>, name: &str, values: Vec<Value>) -> Result<Value, Fault> {
-    let given = Given::new(name, values)?;
+    let is_beside_the_chat = page.is_some_and(|page| self.is_beside_the_chat(page));
+    let given = Given::new(name, values, is_beside_the_chat)?;
     match page {
       None if given.name == "show" => return self.show(given).await,
       None if given.name == "shown" => return self.shown(given).await,
-      Some(page) if self.is_beside_the_chat(page) => return self.beside_the_chat(page, given).await,
+      Some(page) if is_beside_the_chat => return self.beside_the_chat(page, given).await,
       _ => {}
     }
     let Some(page) = page else {
@@ -640,7 +656,7 @@ mod tests {
 
   #[test]
   fn browser_says_how_a_function_is_called() {
-    let given = |name: &str, values: Value| Given::new(name, values.as_array().unwrap().clone()).unwrap();
+    let given = |name: &str, values: Value| Given::new(name, values.as_array().unwrap().clone(), false).unwrap();
     let fault = given("fill", json!([null, "Ada"])).target().unwrap_err();
     assert_eq!(
       fault.ours,

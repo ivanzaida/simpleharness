@@ -129,6 +129,7 @@
     setInputFiles: "Only the user gives a file there: say so with `ask`. In a hidden page `page.setInputFiles` does it.",
     hover: "That is only for `page`.", setViewportSize: "It is as wide as the user has it. `page.setViewportSize` is for a hidden page.",
     waitForTimeout: "Take `shown.waitForSelector`, or `page.waitForTimeout`.",
+    waitForLoadState: "`browser.show` and `shown.click` wait for that already.",
     goto: SHOW_AGAIN, reload: SHOW_AGAIN, goBack: SHOW_AGAIN, goForward: SHOW_AGAIN,
     url: "`show(await browser.shown())` has the addresses.",
     on: "`await shown.problems()` has the errors, and what a dialog said is told by itself.",
@@ -144,11 +145,11 @@
   const problems = new Map();
   const pages = new Map();
   const source = (what) => (typeof what === "function" ? { function: String(what) } : { expression: what });
-  const pattern = (wanted) => {
+  const pattern = (wanted, of) => {
     if (wanted instanceof RegExp) return (address) => new RegExp(wanted.source, wanted.flags.replace(/[gy]/g, "")).test(address);
     if (typeof wanted === "function") return (address) => wanted(new URL(address));
     if (typeof wanted !== "string") {
-      throw new TypeError("`page.waitForURL` takes an address, one with `*` or `**` for a part of it, or a regular expression.");
+      throw new TypeError(`\`${of}.waitForURL\` takes an address, one with \`*\` or \`**\` for a part of it, or a regular expression.`);
     }
     const parts = wanted.split(/(\*\*|\*)/).map((part) => {
       if (part === "**") return ".*";
@@ -160,9 +161,9 @@
     return (address) => whole.test(address) || whole.test(address.replace(/\/$/, ""));
   };
 
-  const waitForURL = (id) => (wanted, options = {}) => {
+  const waitForURL = (id, of) => (wanted, options = {}) => {
     const line = lineOf(new Error().stack);
-    const fits = pattern(wanted);
+    const fits = pattern(wanted, of);
     const next = async () => {
       let at = null;
       do at = await call(id, "waitForURL", [String(wanted), options, at], line);
@@ -172,8 +173,7 @@
     return next();
   };
 
-  // Beside the chat, where the user sees it.
-  const shownOf = ({ id, address, title }) => {
+  const besideOf = ({ id, address, title }) => {
     const functions = {};
     for (const name of [
       "look", "click", "fill", "press", "selectOption", "waitForSelector", "problems", "ask", "close",
@@ -181,7 +181,7 @@
       functions[name] = (...args) => call(id, name, args);
     }
     Object.assign(functions, {
-      waitForURL: waitForURL(id),
+      waitForURL: waitForURL(id, "shown"),
       screenshot: (...args) => call(id, "screenshot", [++places, ...args]),
       mouse: known("shown.mouse", { wheel: (...args) => call(id, "wheel", args) }, {
         click: "Take `shown.click`.", move: "That is only for `page`.", down: "Take `shown.click`.", up: "Take `shown.click`.",
@@ -202,7 +202,7 @@
       functions[name] = ask(name);
     }
     Object.assign(functions, {
-      waitForURL: waitForURL(id),
+      waitForURL: waitForURL(id, "page"),
       screenshot: (...args) => call(id, "screenshot", [++places, ...args]),
       evaluate: (what, ...args) => call(id, "evaluate", [source(what), ...args]),
       problems: () => {
@@ -228,8 +228,8 @@
     {
       newPage: async () => pageOf(await call(null, "newPage")),
       pages: () => [...pages.values()],
-      show: async (...args) => shownOf(await call(null, "show", args)),
-      shown: async (...args) => (await call(null, "shown", args)).map(shownOf),
+      show: async (...args) => besideOf(await call(null, "show", args)),
+      shown: async (...args) => (await call(null, "shown", args)).map(besideOf),
     },
     INSTEAD_OF_BROWSER,
   );

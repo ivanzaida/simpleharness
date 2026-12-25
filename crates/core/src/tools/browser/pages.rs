@@ -11,8 +11,7 @@ use super::shown::{Mine, Pane};
 use crate::browser::{Browser, Tab};
 
 pub const IDLE: Duration = Duration::from_secs(5 * 60);
-/// Of one script, without the time in which it waits for the person.
-pub const LIMIT: Duration = Duration::from_secs(60);
+pub const LIMIT_OF_A_SCRIPT: Duration = Duration::from_secs(60);
 /// Of all agents of a chat. Helpers that have long ended would else keep theirs for as long as the chat works.
 const MOST_OF_A_CHAT: usize = 10;
 
