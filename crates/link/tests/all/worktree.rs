@@ -133,7 +133,7 @@ fn worktree_and_all_that_is_said_of_it_arrive_whole() {
     busy,
   });
   let obstacles = obstacles.map(Worktrees::Impossible).map(Reply::Worktrees);
-  let removed = [None, Some("last-csv-row".to_owned())].map(Reply::WorktreeRemoved);
+  let removed = [vec![], vec!["last-csv-row".to_owned()]].map(Reply::WorktreeRemoved);
   for reply in [Reply::Worktrees(possible)]
     .into_iter()
     .chain(obstacles)
@@ -159,6 +159,7 @@ fn worktree_stands_with_its_chat_in_the_list() {
     ended: None,
     next_planned: None,
     missed: None,
+    agent_has_planned: false,
     worktree: Some(Box::new(worktree(Stage::Made))),
   };
   let news = News::Chat(Shown { chat, commands: 0 });

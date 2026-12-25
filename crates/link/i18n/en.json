@@ -153,6 +153,9 @@
     "no_such_commit": "there is no commit `{{commit}}` in this repository",
     "branch_gone": "the branch `{{branch}}` of this worktree is gone, and so are its commits. It cannot be made again",
     "forgotten": "git does not know the worktree `{{folder}}` any more, so nobody can say what in it is not committed. Restore it first",
+    "folder_gone": "The worktree of this chat is no longer there: `{{folder}}`. Restore it to go on here.",
+    "busy": "an agent works in this worktree, or a command still runs there. Stop it or wait until it is done",
+    "goes_with_chat": "a worktree goes with this chat, and nobody has said what is lost with it",
     "in_use": "Windows does not let go of the folder `{{folder}}`: {{why}}. Another program has something open in it. Close that and try again; nothing was removed",
     "changed_since": "something was added to this worktree that you have not been told of. Nothing was removed: look at it again",
     "holds_another": "another worktree lies in this one, `{{folder}}`, and would go with it. Remove that one first"

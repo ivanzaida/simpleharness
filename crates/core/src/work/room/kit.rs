@@ -11,6 +11,7 @@ use simpleharness_link::agent::Limit;
 use simpleharness_link::chat::{Begun, ChatId, Listed};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::told;
+use simpleharness_link::worktree::{Beginning, Stage, Worktree};
 use tokio::sync::Mutex;
 use tokio::task::spawn_blocking;
 use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
@@ -21,7 +22,7 @@ use crate::agent::{Agent, Browser};
 use crate::commands::OfProject;
 use crate::conversation::{Chats, Reach};
 use crate::helpers::{Equipment, Staff};
-use crate::instructions::{self, About};
+use crate::instructions::{self, About, Worktree as InWorktree};
 use crate::mcp::{ListMcpResources, ReadMcpResource};
 use crate::question::Questions;
 use crate::settings::{Change, Settings, SettingsError};
@@ -43,6 +44,7 @@ use crate::tools::update_plan::UpdatePlan;
 use crate::tools::web_fetch::WebFetch;
 use crate::tools::write_file::WriteFile;
 use crate::tools::{Desk, EditFile, ReadFile, Setup};
+use crate::worktrees::is_place;
 
 const PATIENCE: Duration = Duration::from_secs(10);
 const PAUSE: Duration = Duration::from_millis(20);
@@ -82,7 +84,11 @@ fn tools(
 /// It must not hold the helpers, for they hold it: neither would ever go.
 pub struct Kit {
   parts: Arc<Parts>,
-  pub project: String,
+  /// By which the settings know it.
+  project: String,
+  /// Where the chat works: the folder of the project, or that in its worktree.
+  pub folder: String,
+  worktree: Option<Worktree>,
   pub desk: Arc<Desk>,
   pub tasks: Tasks,
   shells: Vec<String>,
@@ -101,11 +107,13 @@ impl Kit {
     changes: Changes,
     works: impl Fn() -> bool + Send + Sync + 'static,
   ) -> Result<Arc<Self>, Refusal> {
+    let worktree = chat.worktree.as_deref().cloned();
+    let folder = folder_of(&chat).to_owned();
     blocking(move || {
-      is_there(&chat.project)?;
+      is_there(&folder, worktree.as_ref())?;
       let log = open_log(&parts.logs, chat.id)?;
       let setup = Setup {
-        workspace: chat.project.clone().into(),
+        workspace: folder.clone().into(),
         trusted: trusted(&parts.settings.now(), &chat.project),
         data: Some(parts.data.clone()),
         mode: chat.mode,
@@ -113,7 +121,10 @@ impl Kit {
         questions: questions.clone(),
         changes,
       };
-      let desk = Desk::open(setup).map_err(|error| cannot_be_opened(&chat.project, &error))?;
+      let desk = Desk::open(setup).map_err(|error| cannot_be_opened(&folder, &error))?;
+      if let Some(worktree) = &worktree {
+        desk.works_in_worktree(top_of(worktree));
+      }
       let tasks = Tasks::keeping_in(&parts.outputs);
       let shells = Shells::find();
       let names = shells.names().into_iter().map(|(_, name)| name.to_owned()).collect();
@@ -123,6 +134,8 @@ impl Kit {
       let tools = tools(&parts, questions, &tasks, shells, &browser, &skill);
       Ok(Arc::new(Self {
         project: chat.project,
+        folder,
+        worktree,
         desk,
         tasks,
         shells: names,
@@ -145,7 +158,7 @@ impl Kit {
   }
 
   pub fn reach(&self) -> Option<Reach> {
-    reach(&self.parts, &self.project)
+    reach(&self.parts, &self.project, &self.folder)
   }
 
   pub fn chats(&self) -> Arc<Chats> {
@@ -153,7 +166,13 @@ impl Kit {
   }
 
   pub fn commands(&self) -> OfProject {
-    commands(&self.parts, &self.project, self.desk.workspace().trusted())
+    let trusted = self.desk.workspace().trusted();
+    let mut commands = commands(&self.parts, &self.folder, trusted);
+    commands.worktree = self
+      .worktree
+      .as_ref()
+      .map(|worktree| (repository_of(&self.project, worktree), top_of(worktree)));
+    commands
   }
 
   pub fn shelves(&self, not_for_helpers: Option<Arc<dyn Shelf>>) -> Vec<Arc<dyn Shelf>> {
@@ -175,14 +194,15 @@ impl Kit {
     self.save_folders(&mut saved).await;
     let trusted = trusted(&self.settings(), &self.project);
     let own = self.parts.home.as_deref().map(skills::kept_in).unwrap_or_default();
-    let (desk, skill, project) = (self.desk.clone(), self.skill.clone(), self.project.clone());
+    let (desk, skill, folder) = (self.desk.clone(), self.skill.clone(), self.folder.clone());
+    let worktree = self.worktree.clone();
     let data = self.parts.data.clone();
     let gone = mem::take(&mut *saved);
     blocking(move || {
       desk.workspace().set_trusted(&trusted, &gone);
-      is_there(&project)?;
+      is_there(&folder, worktree.as_ref())?;
       skill.offer(skills::find(
-        project.as_ref(),
+        folder.as_ref(),
         &desk.workspace().trusted(),
         Some(&data),
         &own,
@@ -193,12 +213,20 @@ impl Kit {
   }
 
   pub async fn instructions(&self, agent: Arc<dyn Agent>, tools: Vec<String>, helper: bool) -> Result<String, Refusal> {
-    let (project, shells) = (self.project.clone(), self.shells.clone());
+    let (project, folder, shells) = (self.project.clone(), self.folder.clone(), self.shells.clone());
+    let worktree = self.worktree.clone();
     let (trusted, mode) = (self.desk.workspace().trusted(), self.desk.approval().mode());
     let (data, servers) = (self.parts.data.clone(), self.parts.servers.words());
     blocking(move || {
+      let from = worktree.as_ref().map(|worktree| from(&worktree.from));
+      let worktree = worktree.as_ref().zip(from.as_ref()).map(|(worktree, from)| InWorktree {
+        project: &project,
+        branch: &worktree.branch,
+        from,
+      });
       Ok(instructions::write(&About {
-        folder: project.as_ref(),
+        worktree,
+        folder: folder.as_ref(),
         trusted: &trusted,
         system: system::name(),
         shells: &shells,
@@ -230,10 +258,12 @@ impl Kit {
     self.save_folders(&mut *self.saved.lock().await).await;
   }
 
-  /// One that cannot be saved counts in this chat all the same, and is tried again later.
+  /// One that cannot be saved counts in this chat all the same, and is tried again later. If somebody lets the agent of a
+  /// worktree into the project's own folder, that is for this chat alone: saved, it would hold for every worktree.
   async fn save_folders(&self, saved: &mut Vec<PathBuf>) {
     for folder in self.desk.workspace().newly_trusted() {
-      if saved.contains(&folder) {
+      let is_in_project = folder.starts_with(&self.project) || Path::new(&self.project).starts_with(&folder);
+      if saved.contains(&folder) || self.worktree.is_some() && is_in_project {
         continue;
       }
       let trust = Change::Trust {
@@ -285,6 +315,33 @@ impl Staff for Kit {
   }
 }
 
+pub fn folder_of(chat: &Listed) -> &str {
+  let worktree = chat.worktree.as_deref().filter(|worktree| !worktree.folder.is_empty());
+  worktree.map_or(&chat.project, |worktree| &worktree.folder)
+}
+
+/// The project need not be all of its repository, and then it is not all of the worktree either.
+fn top_of(worktree: &Worktree) -> PathBuf {
+  let folder = Path::new(&worktree.folder);
+  let top = folder.ancestors().find(|folder| folder.parent().is_some_and(is_place));
+  top.unwrap_or(folder).into()
+}
+
+fn repository_of(project: &str, worktree: &Worktree) -> PathBuf {
+  let folder = Path::new(&worktree.folder);
+  let below = folder.strip_prefix(top_of(worktree)).unwrap_or(Path::new(""));
+  let above = Path::new(project).ancestors().nth(below.components().count());
+  above.unwrap_or(Path::new(project)).into()
+}
+
+fn from(from: &Beginning) -> String {
+  let commit = from.commit.get(..7).unwrap_or(&from.commit);
+  match &from.branch {
+    Some(branch) => format!("`{branch}` at {commit}"),
+    None => format!("the commit {commit}"),
+  }
+}
+
 pub fn trusted(settings: &Settings, project: &str) -> Vec<PathBuf> {
   let project = settings.project(project);
   let folders = project.iter().flat_map(|project| &project.trusted);
@@ -292,27 +349,35 @@ pub fn trusted(settings: &Settings, project: &str) -> Vec<PathBuf> {
 }
 
 /// `None` once the project has left the settings, and with it the folders that the person trusts there.
-pub fn reach(parts: &Parts, project: &str) -> Option<Reach> {
+pub fn reach(parts: &Parts, project: &str, folder: &str) -> Option<Reach> {
   let settings = parts.settings.now();
   settings.project(project).map(|_| Reach {
-    project: project.into(),
-    trusted: trusted(&settings, project),
+    project: folder.into(),
+    // From a worktree going back leads nowhere else.
+    trusted: match folder == project {
+      true => trusted(&settings, project),
+      false => Vec::new(),
+    },
     data: parts.data.clone(),
   })
 }
 
-pub fn commands(parts: &Parts, project: &str, trusted: Vec<PathBuf>) -> OfProject {
+pub fn commands(parts: &Parts, folder: &str, trusted: Vec<PathBuf>) -> OfProject {
   OfProject {
-    project: project.into(),
+    worktree: None,
+    project: folder.into(),
     trusted,
     data: parts.data.clone(),
     home: parts.home.clone(),
   }
 }
 
-pub fn is_there(project: &str) -> Result<(), Refusal> {
+pub fn is_there(project: &str, worktree: Option<&Worktree>) -> Result<(), Refusal> {
+  let is_whole = |worktree: &Worktree| worktree.stage == Stage::Made && top_of(worktree).join(".git").is_file();
   match fs::metadata(project) {
-    Ok(folder) if folder.is_dir() => Ok(()),
+    // Without this file git would take what is in there for a part of the project around it.
+    Ok(folder) if folder.is_dir() && worktree.is_none_or(is_whole) => Ok(()),
+    _ if worktree.is_some() => Err(refused(told!("worktree.folder_gone", folder = project))),
     Err(error) if error.kind() != io::ErrorKind::NotFound => Err(cannot_be_opened(project, &error)),
     _ => Err(refused(told!("project.folder_gone", folder = project))),
   }

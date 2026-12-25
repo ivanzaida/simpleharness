@@ -1,5 +1,4 @@
 use std::fs;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,43 +11,9 @@ use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
 use super::possible;
-use crate::support::repository::{Desk, commit, git, top, write};
+use crate::support::repository::{Desk, commit, git, is_there, stand_in, top, waits_for_ever, write};
 
 const LONG: Duration = Duration::from_secs(60);
-
-/// Stands before the real one. At the first call with `word` in it, it does `then`, and with `is_after` first what git does.
-fn stand_in(desk: &Desk, word: &str, then: &str, is_after: bool) -> PathBuf {
-  let file = desk.folder.path().join(format!("git-{word}-{is_after}.cmd"));
-  let real = std::env::split_paths(&std::env::var_os("PATH").unwrap())
-    .map(|folder| folder.join("git.exe"))
-    .find(|git| git.is_file())
-    .unwrap();
-  let real = format!("\"{}\" %*", real.display());
-  let before = if is_after { &*real } else { "rem" };
-  let once = file.with_extension("once").display().to_string();
-  let _ = fs::remove_file(&once);
-  let script = format!(
-    "@echo off\r\nsetlocal\r\nif exist \"{once}\" goto other\r\nset \"ALL=%*\"\r\necho \"%ALL:\"='%\" | findstr /C:\" {word}\" >nul || goto other\r\necho 1 > \"{once}\"\r\n{before}\r\n{then}\r\n:other\r\n{real}\r\n"
-  );
-  fs::write(&file, script).unwrap();
-  file
-}
-
-fn waits_for_ever(desk: &Desk) -> (PathBuf, String) {
-  let reached = desk.folder.path().join("reached");
-  let _ = fs::remove_file(&reached);
-  let then = format!("echo 1 > \"{}\"\r\nping -n 1000 127.0.0.1 >nul", reached.display());
-  (reached, then)
-}
-
-async fn is_there(file: &Path) {
-  let there = async {
-    while !file.exists() {
-      sleep(Duration::from_millis(10)).await;
-    }
-  };
-  timeout(LONG, there).await.expect("git was not asked for it");
-}
 
 /// The program is killed, or the computer loses its power, at each call of git, before and after git has done it.
 #[tokio::test(flavor = "multi_thread")]
@@ -57,8 +22,8 @@ async fn worktree_whose_making_a_crash_has_cut_off_leaves_nothing() {
     for is_after in [false, true] {
       let mut desk = Desk::new().await;
       let (id, chat) = desk.wanted().await.unwrap();
-      let (reached, then) = waits_for_ever(&desk);
-      let git = stand_in(&desk, word, &then, is_after);
+      let (reached, then) = waits_for_ever(desk.folder.path());
+      let git = stand_in(desk.folder.path(), word, &then, is_after);
       desk.again(Some(git)).await;
       let worktrees = desk.worktrees.clone();
       let making = tokio::spawn(async move { worktrees.make(id, "One", chat, &CancellationToken::new()).await });
@@ -86,8 +51,8 @@ async fn worktree_whose_making_is_stopped_leaves_nothing() {
   for word in ["update-ref", "add", "reset"] {
     let mut desk = Desk::new().await;
     let (id, chat) = desk.wanted().await.unwrap();
-    let (reached, then) = waits_for_ever(&desk);
-    let git = stand_in(&desk, word, &then, true);
+    let (reached, then) = waits_for_ever(desk.folder.path());
+    let git = stand_in(desk.folder.path(), word, &then, true);
     desk.again(Some(git)).await;
     let given_up = CancellationToken::new();
     let making = desk.worktrees.make(id, "One", chat, &given_up);
@@ -111,7 +76,7 @@ async fn worktree_on_a_full_disk_is_none_at_all() {
   let mut desk = Desk::new().await;
   let (id, chat) = desk.wanted().await.unwrap();
   let then = "echo fatal: sha1 file 'index.lock' write error: No space left on device 1>&2\r\nexit /b 128";
-  let git = stand_in(&desk, "reset", then, true);
+  let git = stand_in(desk.folder.path(), "reset", then, true);
   desk.again(Some(git)).await;
   let refused = desk.makes(id, "One", chat).await.unwrap_err();
   assert!(matches!(refused, WorktreeError::Git(GitError::DiskFull)), "{refused:?}");
@@ -122,7 +87,7 @@ async fn worktree_on_a_full_disk_is_none_at_all() {
   let row = desk.makes(id, "One", chat).await.unwrap();
   desk.remove(id).await.unwrap();
   git_branch(&desk, "one");
-  let git = stand_in(&desk, "reset", then, true);
+  let git = stand_in(desk.folder.path(), "reset", then, true);
   desk.again(Some(git)).await;
   assert!(desk.restore(id).await.is_err());
   desk.again(None).await;
@@ -210,7 +175,7 @@ async fn worktree_whose_removing_a_crash_has_cut_off_is_whole_or_gone() {
 async fn worktree_that_cannot_be_taken_back_now_goes_with_the_next_start() {
   let mut desk = Desk::new().await;
   let (id, chat) = desk.wanted().await.unwrap();
-  let git = stand_in(&desk, "reset", "echo fatal: no 1>&2\r\nexit /b 128", true);
+  let git = stand_in(desk.folder.path(), "reset", "echo fatal: no 1>&2\r\nexit /b 128", true);
   desk.again(Some(git)).await;
   let held = desk.project.join(".simpleharness/worktrees/one/a.txt");
   let making = desk.makes(id, "One", chat);

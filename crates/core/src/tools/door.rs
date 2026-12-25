@@ -8,11 +8,11 @@ use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use jiff::ZonedDateTime;
 use serde_json::Value;
-use tokio::sync::OwnedMutexGuard;
 use tokio_util::sync::CancellationToken;
 
 use super::approval::{Approval, Grant, Mode, Need, Request, Verdict};
 use super::change::{Changes, FileChange, Ready};
+use super::changing::Changing;
 use super::log::{About, Decided, NotDone, Record, ToolLog};
 use super::path::{Place, Workspace, holds_keys, shortened};
 use super::tool::{Act, Answer, Call, Plan, Shelf, Tool, Work};
@@ -34,8 +34,8 @@ pub struct Setup {
 pub struct Desk {
   workspace: Workspace,
   approval: Approval,
-  /// Held by a call that may change files until it is over.
   changing: Arc<tokio::sync::Mutex<()>>,
+  worktree: OnceLock<PathBuf>,
   log: Mutex<ToolLog>,
   changes: Changes,
 }
@@ -46,6 +46,7 @@ impl Desk {
       workspace: Workspace::open(&setup.workspace, &setup.trusted, setup.data.as_deref())?,
       approval: Approval::new(setup.mode, setup.questions),
       changing: Arc::default(),
+      worktree: OnceLock::new(),
       log: Mutex::new(setup.log),
       changes: setup.changes,
     }))
@@ -57,6 +58,23 @@ impl Desk {
 
   pub fn workspace(&self) -> &Workspace {
     &self.workspace
+  }
+
+  /// Its folder with the file `.git`. Once that is gone git would take what is in there for a part of the project around it,
+  /// and commit it to the branch of the project. So nothing is changed there any more.
+  pub fn works_in_worktree(&self, top: PathBuf) {
+    let _ = self.worktree.set(top);
+  }
+
+  fn has_its_worktree(&self) -> Result<(), String> {
+    match self.worktree.get() {
+      Some(top) if !top.join(".git").is_file() => Err(format!(
+        "The worktree that you work in is gone: `{}`. Somebody has removed or moved it, so nothing was done. Tell the user: \
+         they can restore it in the details of this chat.",
+        top.display()
+      )),
+      _ => Ok(()),
+    }
   }
 
   /// A call that was given up while it changed files goes on to its end.
@@ -195,7 +213,6 @@ struct Visit {
   asked_at: OnceLock<ZonedDateTime>,
 }
 
-type Changing = Option<OwnedMutexGuard<()>>;
 type Said = (Request, Result<(), String>);
 
 enum Next {
@@ -214,8 +231,9 @@ impl Visit {
       }
       Err(refusal) => (Arc::new(call), Err(refusal)),
     };
+    let desk = &self.door.desk;
     let mut changing = match &tool {
-      Ok(tool) if tool.changes_files() => Some(self.door.desk.changing.clone().lock_owned().await),
+      Ok(tool) if tool.changes_files() => Some(Changing::begin(desk.changing.clone(), desk.workspace.root()).await),
       _ => None,
     };
     let mut said = None;
@@ -226,7 +244,11 @@ impl Visit {
         Next::Answered(answer) => break answer,
         Next::Run(work, open) => break open.finish(work).await,
         Next::Ask(request) => {
-          let answer = self.door.desk.ask(&self.who, &request).await;
+          changing.iter_mut().for_each(Changing::lets_others);
+          let answer = desk.ask(&self.who, &request).await;
+          if let Some(changing) = &mut changing {
+            changing.goes_on(desk.workspace.root()).await;
+          }
           said = Some((request, answer));
         }
       }
@@ -241,8 +263,8 @@ impl Visit {
     call: Arc<ToolCall>,
     tool: Result<Arc<dyn Tool>, String>,
     said: Option<Said>,
-    changing: Changing,
-  ) -> (Next, Changing) {
+    changing: Option<Changing>,
+  ) -> (Next, Option<Changing>) {
     // Here it also goes on to its end when this future is dropped, so that a change and its record stay together.
     let work = tokio::task::spawn_blocking(move || (self.step(&call, tool, said), changing));
     work.await.unwrap_or_else(|error| {
@@ -271,6 +293,9 @@ impl Visit {
     };
     let known = |place: &Place| self.door.known().get(&self.who.agent)?.get(&place.full).cloned();
     let plan = tool.and_then(|tool| {
+      if tool.changes_files() {
+        self.door.desk.has_its_worktree()?;
+      }
       tool.plan(&Call {
         id: &call.id,
         who: &self.who,

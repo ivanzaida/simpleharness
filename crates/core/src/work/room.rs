@@ -38,6 +38,7 @@ use crate::work::limits::Limits;
 use crate::work::pages::Pages;
 use crate::work::project::Lists;
 use crate::work::usage::Usage;
+use crate::worktrees::Worktrees;
 use kit::Kit;
 use refusal::{fault, of_chat, of_settings, refused};
 
@@ -86,6 +87,7 @@ pub struct Parts {
   pub search: Arc<WebSearch>,
   pub data: PathBuf,
   pub logs: PathBuf,
+  pub worktrees: Arc<Worktrees>,
   pub home: Option<PathBuf>,
   pub outputs: Outputs,
   pub lists: Lists,
@@ -417,7 +419,7 @@ impl Room {
       model,
       effort,
       instructions,
-      workspace: self.kit.project.clone().into(),
+      workspace: self.kit.folder.clone().into(),
     })
   }
 

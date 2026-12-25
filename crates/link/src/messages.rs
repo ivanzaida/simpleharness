@@ -351,8 +351,8 @@ pub enum Reply {
   Remembered(Option<Value>),
   Worktrees(Worktrees),
   Worktree(Box<Look>),
-  /// The branch, if something is left on it that is nowhere else.
-  WorktreeRemoved(Option<String>),
+  /// The branches that stay, for something is left on them that is nowhere else. If the agent was at none, its commits have got one.
+  WorktreeRemoved(Vec<String>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -23,6 +23,10 @@ pub fn is_link(path: &Path) -> bool {
     .is_ok_and(|found| found.file_type().is_symlink())
 }
 
+pub fn is_place(folder: &Path) -> bool {
+  folder.ends_with(PathBuf::from_iter(PLACE))
+}
+
 /// Through no link, for what we make there we also remove.
 pub fn place(project: &Path) -> Result<PathBuf, GitError> {
   let mut place = project.canonicalize()?;
