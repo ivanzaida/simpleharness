@@ -149,7 +149,7 @@ pub enum Happened {
   WantedProgram(Url),
 }
 
-/// Then nothing was done.
+/// Then nothing was done. Only of [`WhyNot::Closed`] nobody knows that, for it can come in the middle of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WhyNot {
