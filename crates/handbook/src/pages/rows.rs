@@ -6,6 +6,7 @@ use lurq::components::{Column, Row};
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
+use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::{Rename, switch};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, item, menu};
@@ -23,6 +24,8 @@ pub const PAGE: Page = Page::of("rows", "Rows", draw);
 /// With what the ground of a state takes at both sides.
 const SIDEBAR: f32 = 276.0;
 const CARD: f32 = 304.0;
+/// From the moment of the pictures, 14:20.
+const UNTIL_EVENING: u64 = 250 * 60_000;
 const LONG: &str = "Skip duplicate imports from two cameras and say so in the log";
 const CSV: Lines = Lines { added: 23, removed: 1 };
 
@@ -303,6 +306,7 @@ fn chat(id: &str, name: &str, age: &str, mark: Option<Mark>, more: Element) -> C
     id: id.into(),
     name: name.to_owned(),
     mark,
+    next_message: None,
     age: age.to_owned(),
     is_selected: false,
     menu: Some(more),
@@ -345,6 +349,7 @@ impl Component for WithMenu {
 }
 
 fn chats(ctx: &mut Ctx) -> Shown {
+  let evening = Clock::of(ctx).now() + UNTIL_EVENING;
   let mut chat = |id: &str, name: &str, age: &str, mark| {
     let more = button(ctx, "ellipsis", "More").mount(ctx);
     chat(id, name, age, mark, more)
@@ -355,6 +360,15 @@ fn chats(ctx: &mut Ctx) -> Shown {
   let new = chat("chat-new", "Speed up route search", "2h", Some(Mark::New));
   let read = chat("chat-read", "Read HEIC photo dates", "1d", None);
   let long = chat("chat-long", LONG, "3d", None);
+  let planned = ["now", "16h"].map(|age| ChatRow {
+    next_message: Some(evening),
+    ..chat(&format!("chat-planned-{age}"), csv, age, None)
+  });
+  let [planned, missed] = planned;
+  let missed = ChatRow {
+    mark: Some(Mark::Needs),
+    ..missed
+  };
   let open = ChatRow {
     is_selected: true,
     ..chat("chat-open", csv, "now", None)
@@ -381,6 +395,8 @@ fn chats(ctx: &mut Ctx) -> Shown {
     .within(SIDEBAR, "Nothing new", read)
     .within(SIDEBAR, "Open", open)
     .within(SIDEBAR, "A long name", long)
+    .within(SIDEBAR, "Messages are planned in it", planned)
+    .within(SIDEBAR, "One of them was missed, not seen yet", missed)
     .within(SIDEBAR, "Its name is being changed", renaming)
     .within(
       SIDEBAR,

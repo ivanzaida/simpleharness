@@ -59,8 +59,10 @@ pub fn ends(desk: &Desk, chat: &OpenChat) {
 pub fn leaves(chat: &OpenChat) {
   if let Some(editing) = chat.stops_editing() {
     change(&Queue::of(chat), |queue| queue.forgets(&editing.draft));
-    if let Edits::Waiting { row, taken, .. } = &editing.what {
-      chat.put_back(row.clone(), taken.clone());
+    match &editing.what {
+      Edits::Earlier { .. } => {}
+      Edits::Waiting { row, taken, .. } => chat.put_back(row.clone(), (**taken).clone()),
+      Edits::Planned { number, .. } => chat.let_go_planned(*number),
     }
   }
   // A refused picture stays marked: it can be one of the draft that comes back.

@@ -35,6 +35,7 @@ pub mod rows;
 #[cfg(feature = "driven")]
 pub mod screen;
 pub mod search;
+pub mod send_later;
 pub mod sent;
 pub mod servers;
 pub mod settings_sidebar;
@@ -49,4 +50,5 @@ pub mod under_message;
 pub mod usage;
 pub mod waiting;
 pub mod window;
+pub mod woken;
 pub mod words;

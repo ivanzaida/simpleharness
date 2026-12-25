@@ -129,21 +129,30 @@ pub async fn serve<S: Service>(pipe: &mut Pipe, service: Arc<S>) {
   let over = CancellationToken::new();
   let mut windows = JoinSet::new();
   let mut idle_since = None;
+  let mut has_said_why = false;
   let mut looks = interval((pipe.linger / 4).max(Duration::from_millis(1)));
   looks.set_missed_tick_behavior(MissedTickBehavior::Delay);
   let mut asking = Vec::new();
   while asking.is_empty() {
     tokio::select! {
       window = pipe.next() => {
-        idle_since = None;
+        (idle_since, has_said_why) = (None, false);
         windows.spawn(converse(host.clone(), window, over.clone()));
       }
       Some(done) = windows.join_next() => asking.extend(done.unwrap_or_else(fault)),
       _ = looks.tick() => {
         if !windows.is_empty() || !host.is_idle() {
           idle_since = None;
-        } else if idle_since.get_or_insert_with(Instant::now).elapsed() >= pipe.linger && host.end_if_idle() {
-          break;
+        } else if idle_since.get_or_insert_with(Instant::now).elapsed() >= pipe.linger {
+          match host.stays_for() {
+            Some(stays_for) if !has_said_why => {
+              tracing::info!(stays_for, "the runner stays without a window");
+              has_said_why = true;
+            }
+            Some(_) => {}
+            None if host.end_if_idle() => break,
+            None => {}
+          }
         }
       }
     }

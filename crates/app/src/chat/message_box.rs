@@ -65,7 +65,8 @@ impl Component for MessageBox {
       };
       Arc::new(move |press| match press {
         Press::Send if just_put::is_just_put(&attaching.desk, &attaching.chat) => {}
-        Press::Send => sent::send(&attaching.desk, &attaching.chat),
+        Press::Send => sent::send(&attaching.desk, &attaching.chat, None),
+        Press::SendLater(when) => sent::send(&attaching.desk, &attaching.chat, Some(when)),
         Press::SendWithoutAccount => {
           set(&add.is_needed, true);
           focus.focus(&add.button);
@@ -95,9 +96,10 @@ impl Component for MessageBox {
     let (chat, words, works) = (&self.chat, Words::of(ctx), self.works());
     let edits = chat.editing.with(|editing| {
       let editing = editing.as_ref()?;
-      Some(match editing.what {
+      Some(match &editing.what {
         known::Edits::Earlier { .. } => Edits::Earlier,
         known::Edits::Waiting { .. } => Edits::Waiting,
+        known::Edits::Planned { times, .. } => Edits::Planned(times.clone()),
       })
     });
     let state = self.state(works && edits == Some(Edits::Earlier));

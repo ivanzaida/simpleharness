@@ -39,7 +39,7 @@ const READ_ALOUD: [&str; 5] = [
   "a11y_valuetext",
 ];
 
-const TAKES_A_KEY: [&str; 5] = ["t", "t_args", "t_count", "t_count_args", "t_parts"];
+const TAKES_A_KEY: [&str; 6] = ["t", "t_args", "t_count", "t_count_args", "t_parts", "t_count_parts"];
 const WAITS_FOR_EVER: [&str; 5] = ["Effect::new", "Memo::new", "memo", "on_effect", "watch"];
 
 #[derive(Default)]

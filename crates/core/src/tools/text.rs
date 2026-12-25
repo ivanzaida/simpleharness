@@ -374,6 +374,7 @@ mod tests {
         known: &|_| known.map(str::to_owned),
         account: None,
         given_up: &tokio_util::sync::CancellationToken::new(),
+        asked_at: &std::sync::OnceLock::new(),
       };
       Text::open_if_there(&call, place)
     };

@@ -183,7 +183,9 @@ impl Key<'_> {
       _ if self.is_in_a_memo => format!("the text `{key}` is read in a memo or an effect, which would wait for ever"),
       (None, _) => format!("there is no text `{key}`"),
       (Some(Text::Forms(_)), Some("t" | "t_args" | "t_parts")) => format!("the text `{key}` needs a number"),
-      (Some(Text::Whole(_)), Some("t_count" | "t_count_args")) => format!("the text `{key}` has no forms for a number"),
+      (Some(Text::Whole(_)), Some("t_count" | "t_count_args" | "t_count_parts")) => {
+        format!("the text `{key}` has no forms for a number")
+      }
       _ => return None,
     };
     Some(fault)

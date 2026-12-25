@@ -86,6 +86,10 @@ impl Place {
     self.own("browser")
   }
 
+  pub fn clock(&self) -> PathBuf {
+    self.own("clock")
+  }
+
   fn signed_in(&self) -> PathBuf {
     self.own("signed-in")
   }
