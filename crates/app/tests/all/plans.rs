@@ -57,7 +57,7 @@ fn stage_with(chat: Conversation) -> Stage {
 }
 
 fn page(stage: &Stage) -> Screen<'_> {
-  let text = Signal::new(String::new());
+  let (text, names) = (Signal::new(String::new()), Signal::new(None));
   let (agent, on_press) = (Arc::new(|_: &mut _| Row::new().into()), Arc::new(|_| {}));
   let mut screen = Screen::of(stage, SIZE, move |ctx| {
     let desk = Desk::of(ctx);
@@ -71,6 +71,8 @@ fn page(stage: &Stage) -> Screen<'_> {
       sees_no_pictures: false,
       state: State::AgentWorks,
       focus: desk.places.message_box().clone(),
+      names_files: true,
+      names: names.clone(),
       agent: agent.clone(),
       on_press: on_press.clone(),
     };

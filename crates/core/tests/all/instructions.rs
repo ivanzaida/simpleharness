@@ -144,6 +144,8 @@ fn instructions_say_where_and_how() {
   for part in [
     &format!("`{}`, the folder of the project", place.shown("repo/packages/app")),
     &format!("part of the workspace: `{}`", place.shown("elsewhere")),
+    "`@` before a path names a file or a folder of the workspace: `@src/main.rs`",
+    "`@\"two words.csv\"`",
     "Windows 11",
     "PowerShell 5.1, unless you choose Git Bash",
     "2026-12-22",
