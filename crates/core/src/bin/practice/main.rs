@@ -8,6 +8,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use simpleharness_core::browser::Options;
+use simpleharness_core::work::notices::Nobody;
 use simpleharness_core::work::usage::NOT_TWICE_WITHIN;
 use simpleharness_core::work::{Means, program};
 use simpleharness_link::local::{self, Pipe};
@@ -86,6 +87,7 @@ fn means(place: &Place, site: &Site, keys: &Arc<MemoryKeys>) -> Means {
     },
     searchers: None,
     usage_not_twice_within: NOT_TWICE_WITHIN,
+    notifier: Arc::new(Nobody),
   }
 }
 

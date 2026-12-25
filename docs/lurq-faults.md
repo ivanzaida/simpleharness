@@ -1,6 +1,6 @@
-# Faults of lurq 0.85.0
+# Faults of lurq 0.87.0
 
-Found while the window of simpleharness was built. Files and lines are those of the crate `lurq` 0.85.0. Each example is
+Found while the window of simpleharness was built. Files and lines are those of the crate `lurq` 0.87.0. Each example is
 the inside of a test that fails today and says beside it what lurq gives instead; the imports and the small `Window`
 they use are under [The window of the examples](#the-window-of-the-examples).
 
@@ -55,7 +55,7 @@ length 0". The key should go into whatever text there is by then. A test with tw
 
 Where: `replace_selection_with` in `src/node/node_kind/text_input/editing.rs:120` reads the value, works out the range
 from it, and replaces that range in `value.update` at `:157`, when the value may be another. `delete` (`:258`) and
-`delete_selection_if_present` (`src/node/node_kind/text_input/mod.rs:546`) do the same.
+`delete_selection_if_present` (`src/node/node_kind/text_input/mod.rs:566`) do the same.
 
 ```rust
 let long = "a word and another ".repeat(40);
@@ -86,7 +86,7 @@ to write between the two, the second read waits for the writer and the writer fo
 Every `ui::Input` is built this way, with an icon or without.
 
 Where: `src/ui/input.rs:452`: `theme.spacing()` is held over `self.padding(..)`, which reads it again (`:587`). The same
-is done at `src/ui/token_input.rs:794`, `highlight.rs:458`, `listbox.rs:1348`, `find_bar.rs:1037`, `time_picker.rs:905`,
+is done at `src/ui/token_input.rs:794`, `highlight.rs:458`, `listbox.rs:1368`, `find_bar.rs:1037`, `time_picker.rs:905`,
 `steps.rs:505` and `:950`, and with the palette at `rich_text_editor.rs:2474` and `:2505`: a guard is alive while the
 theme is read once more.
 
@@ -112,7 +112,7 @@ of parking_lot allows.
 `Signal::with` holds the value's lock while the closure runs, so setting the same signal in it waits for ever. The same
 holds for anything the closure calls. That may be the price of `with`, but its documentation is empty.
 
-Where: `src/core/signal.rs:178`.
+Where: `src/core/signal.rs:184`.
 
 ```rust
 let value = Signal::new(1);
@@ -130,7 +130,7 @@ On Windows and X11 winit reports every key that is already down when the window 
 these events with `is_synthetic`. lurq drops the mark. A person who presses Enter in another program and is brought to
 the window while it is down has pressed the focused button, perhaps "Allow" or "Delete". Such a press should do nothing.
 
-Where: `src/app/winit_shell.rs:1414` and `:2089` match `WindowEvent::KeyboardInput { event, .. }`. By reading alone: it
+Where: `src/app/winit_shell.rs:1488` and `:2172` match `WindowEvent::KeyboardInput { event, .. }`. By reading alone: it
 needs a real window.
 
 Mend: leave out a pressed key with `is_synthetic`, and keep the released ones, which end a key that went down before.
@@ -141,8 +141,8 @@ When what was pressed is replaced before the release, the click goes to whatever
 into "Send" under the pointer sends. A browser gives such a click to the nearest element that holds both, never to the
 new one.
 
-Where: `take_matching_click_press` in `src/app/runtime.rs:5895` answers `ClickDispatchTarget::CurrentHit` (`:5921`) when
-only an outer element is the same and the pointer has not moved; `synthesize_click` (`:5020`) then clicks what is hit
+Where: `take_matching_click_press` in `src/app/runtime.rs:5953` answers `ClickDispatchTarget::CurrentHit` (`:5979`) when
+only an outer element is the same and the pointer has not moved; `synthesize_click` (`:5076`) then clicks what is hit
 now.
 
 ```rust
@@ -179,9 +179,9 @@ The press selects everything, as it should. The release then moves the end of th
 "hello world" stays selected, and the next letter replaces it. All of it should stay selected, as in the address bar of
 a browser. With the Tab key it is right.
 
-Where: the press begins a selection by drag in `src/app/runtime.rs:6477` and gives the focus; `set_focused` in
-`src/node/node_kind/text_input/geometry.rs:592` then puts the anchor at 0; the release updates the drag from there
-(`src/app/runtime.rs:6140`). The click that should set the caret is held back, because there is a selection.
+Where: the press begins a selection by drag in `src/app/runtime.rs:6535` and gives the focus; `set_focused` in
+`src/node/node_kind/text_input/geometry.rs:584` then puts the anchor at 0; the release updates the drag from there
+(`src/app/runtime.rs:6198`). The click that should set the caret is held back, because there is a selection.
 
 ```rust
 let value = Signal::new("hello world".to_owned());
@@ -237,7 +237,7 @@ press"; a button with an `on_click` takes it. `ui::WindowChrome` is not touched 
 app's elements itself.
 
 Where: `ChromeTitleBar::render` in `src/components/window_chrome.rs:468` calls `start_drag()` (`:501`) for any left
-press that reaches it, and `src/app/winit_shell.rs:909` then calls `Tree::mouse_press_taken_by_os`, which "produces no
+press that reaches it, and `src/app/winit_shell.rs:957` then calls `Tree::mouse_press_taken_by_os`, which "produces no
 click". The example shows that the press asks something of the window; that no click follows then was shown with a test
 that calls `mouse_press_taken_by_os` as the shell does, and not in a real window.
 
@@ -271,9 +271,9 @@ work:
   the focus does not go there, though the documentation says "once … what they changed is rendered".
 - `ctx.focus(&field)` in the render in which the field of a `ui::Dialog` becomes enabled: the old one is still disabled.
 
-Where: `apply_reactive_updates_after_event` in `src/app/runtime.rs:8185` calls `apply_focus_request` (`:7229`), and
+Where: `apply_reactive_updates_after_event` in `src/app/runtime.rs:8243` calls `apply_focus_request` (`:7287`), and
 `key_down` calls `focus_keyed_in_group` (`src/app/runtime/keyed_focus.rs:33`), before `sync_overlay_host_from_layout`
-(`:9008`) has put the new content in. `focus_target_of_ref` (`:12192`) finds the old one, and the request is used up.
+(`:9066`) has put the new content in. `focus_target_of_ref` (`:12265`) finds the old one, and the request is used up.
 
 ```rust
 let page = Signal::new(0);
@@ -302,8 +302,8 @@ pass.
 
 The focus should go to the first control that can take it, as Tab does. It goes nowhere.
 
-Where: `focus_target_of_ref` in `src/app/runtime.rs:12192` takes the first node that is focusable, and `focus_node_as`
-(`:7285`) then finds it disabled and gives up.
+Where: `focus_target_of_ref` in `src/app/runtime.rs:12265` takes the first node that is focusable, and `focus_node_as`
+(`:7343`) then finds it disabled and gives up.
 
 ```rust
 let mut window = Window::of(400, 100, |ctx| {
@@ -324,8 +324,8 @@ A person selects some lines, scrolls on to read and copies: nothing is copied, f
 been unmounted. The same happens while the mouse is still pressed, so nothing much longer than the view can be selected.
 The part about row state in the documentation does not name the selection.
 
-Where: a selection is kept in the text nodes themselves (`set_selectable_text_range`, `src/app/runtime.rs:14777`, and
-`collect_selected_selectable_text`, `:14616`); `VirtualizedList` drops the rows that leave
+Where: a selection is kept in the text nodes themselves (`set_selectable_text_range`, `src/app/runtime.rs:14922`, and
+`collect_selected_selectable_text`, `:14761`); `VirtualizedList` drops the rows that leave
 (`src/components/virtualized_list.rs`).
 
 ```rust
@@ -362,7 +362,7 @@ there once.
 
 Where: the document copies its code itself (`document_copy`, `src/node/node_kind/text_input/styled.rs:1251`), and the
 block that is drawn for it is selectable too (`src/components/markdown/mounted_code.rs:96`,
-`src/components/markdown/document.rs:575`). `collect_selected_selectable_text` in `src/app/runtime.rs:14616` takes both.
+`src/components/markdown/document.rs:575`). `collect_selected_selectable_text` in `src/app/runtime.rs:14761` takes both.
 
 ```rust
 let mut window = Window::of(400, 500, |ctx| {
@@ -385,7 +385,7 @@ Mend: do not go into the children of a selected document.
 
 Lines that are texts of their own, as in a diff or a log, come out of the clipboard without the empty ones between them.
 
-Where: `collect_selected_selectable_text` in `src/app/runtime.rs:14616` keeps only texts with something selected in
+Where: `collect_selected_selectable_text` in `src/app/runtime.rs:14761` keeps only texts with something selected in
 them, so `join_selected_text` (`src/app/runtime/selected_text_lines.rs:36`) never hears of an empty one.
 
 ```rust
@@ -430,7 +430,7 @@ Mend: leave out the `.rev()`.
 When an element with `on_focus` or `on_blur` stands around the focused control, every `ElementRef` between the two says
 that the focus is not in it, and so does the control's own. What shows a ring or a tooltip by it shows none.
 
-Where: `src/app/runtime.rs:9675` walks `event_path`, the way to the element whose handlers hear of the focus
+Where: `src/app/runtime.rs:9741` walks `event_path`, the way to the element whose handlers hear of the focus
 (`focus_event_id`, `src/app/runtime/tab_navigation.rs:392`), and not `input_path`, the way to the control.
 
 ```rust
@@ -451,7 +451,7 @@ Mend: take the refs along `input_path`.
 Dialogs are stacked in the order in which they open. Popups and overlays keep the order of the tree, so of two open ones
 the new one is covered when it stands earlier in the page.
 
-Where: `build_overlays_from_layout_index` in `src/app/runtime.rs:10035` goes through the layers in the order of the
+Where: `build_overlays_from_layout_index` in `src/app/runtime.rs:10103` goes through the layers in the order of the
 tree; `stack_modals_in_open_order` (`src/app/runtime/modal_focus.rs:75`) sorts only the dialogs.
 
 ```rust
@@ -480,8 +480,8 @@ Mend: sort the open layers by when they opened too, or give `Overlay` an order t
 An area drawn again at the same place with the state of another page keeps moving the first page's state, and the second
 one stays at 0 with a height of 0. It should use the state it is given; a `.key(..)` that differs helps until then.
 
-Where: `Node::preserve_runtime_state_and_layout_signature_from` in `src/node/node.rs:6729` puts the old state over the
-new one (`:6794`) and does not ask whether the app gave it.
+Where: `Node::preserve_runtime_state_and_layout_signature_from` in `src/node/node.rs:6744` puts the old state over the
+new one (`:6809`) and does not ask whether the app gave it.
 
 ```rust
 let which = Signal::new(0);
@@ -537,7 +537,7 @@ Mend: while an autoscroll moves the container away from its end, do not hold it 
 The first press of Esc ends the scroll and nothing else, as it should. If the key stays down, the system repeats it, and
 from the second time on it reaches the program, which cannot know that it is the same press and closes a dialog with it.
 
-Where: `dispatch_key_down` in `src/app/runtime.rs:5178` returns for the first press alone and does not remember that the
+Where: `dispatch_key_down` in `src/app/runtime.rs:5236` returns for the first press alone and does not remember that the
 key is down.
 
 ```rust
@@ -708,8 +708,8 @@ A text that may be cut and begins at half a pixel is painted one pixel further t
 the "r" at the end of this one the last two columns are missing. At 20, 20.25 and 20.75 it is whole. Measured in a
 picture of this line at 13 px.
 
-Where: `push_glyph_cmd` in `src/app/glyph_engine.rs:3163` puts the glyphs at `x.round()`, and the clip ends at
-`ceil(x + width)`: `scissor_rect` in `src/app/dx12_render/mod.rs:2119` and `src/app/wgpu_render/mod.rs:5424`.
+Where: `push_glyph_cmd` in `src/app/glyph_engine.rs:3176` puts the glyphs at `x.round()`, and the clip ends at
+`ceil(x + width)`: `scissor_rect` in `src/app/dx12_render/mod.rs:2119` and `src/app/wgpu_render/mod.rs:5603`.
 
 ```rust
 Row::new().padding_left(20.5).child(Text::new("Waiting for your browser").nowrap())
@@ -734,7 +734,7 @@ Mend: round `line_y` before it is given to `glyph.physical`, for every face.
 font and heavier. Seen in a picture, on a Windows that is not in Japanese.
 
 Where: `script_fallback` in cosmic-text 0.19, `src/font/fallback/windows.rs`, chooses the font for Han by the language
-of the system alone; lurq uses that `PlatformFallback` as it is (`GlyphEngine::new`, `src/app/glyph_engine.rs:560`).
+of the system alone; lurq uses that `PlatformFallback` as it is (`GlyphEngine::new`, `src/app/glyph_engine.rs:562`).
 
 Mend: a `Fallback` of lurq's own, as it has for iOS, that takes the Japanese font for Han in a text with kana, or by a
 language that the text is given.
@@ -744,8 +744,8 @@ language that the text is given.
 `border_inside` on a row with a `background_image` is hidden by the picture. With any child in the row it is seen.
 `Image` with an edge is fine.
 
-Where: `defer_border_to_overlay` in `src/layout/layout_engine.rs:1636` puts the edge on top only for a node with
-children, a canvas or an inner shadow; the picture is pushed at `:2219`, after the quad that carries the edge.
+Where: `defer_border_to_overlay` in `src/layout/layout_engine.rs:1589` puts the edge on top only for a node with
+children, a canvas or an inner shadow; the picture is pushed at `:2172`, after the quad that carries the edge.
 
 ```rust
 let mut window = Window::of(100, 100, |_| {
@@ -788,7 +788,7 @@ To see it, give the same chrome to a `WinitWindow` with `.with_decorations(false
 
 Mend: draw one box over the whole window, its border inside and its corners as round as the window is, and none while the
 window fills the screen. The corners have to be square where Windows leaves them so: beside another window
-(`IsWindowArranged`) and on Windows 10. `screenshot_window_clip` in `src/app/runtime.rs:12348` cuts 10 pixels off a corner,
+(`IsWindowArranged`) and on Windows 10. `screenshot_window_clip` in `src/app/runtime.rs:12421` cuts 10 pixels off a corner,
 which is right on macOS only.
 
 ## What makes too much work
@@ -863,28 +863,6 @@ assert_eq!(renders.load(Ordering::Relaxed), before); // today before + 10
 Mend: mount the bar as a component of its own that reads the window, or read only full screen, maximized and in front
 here.
 
-### The content of an open dialog outlives its window
-
-When a `Tree` is dropped while a `Modal` is open, a copy of the dialog's content stays, with everything its handlers
-hold. It goes when another tree is laid out on that thread, or when the thread ends.
-
-Where: `MODAL_COPIES` in `src/layout/layout_engine.rs:225` belongs to the thread; only `collect_overlay_index` (`:896`)
-clears it.
-
-```rust
-let held = Arc::new(());
-let inside = held.clone();
-let window = Window::of(200, 200, move |_| {
-  let inside = inside.clone();
-  let close = Button::new("Close").on_click(move |_: MouseEvent| drop(inside.clone()));
-  Column::new().child(Modal::new(close)).into()
-});
-drop(window);
-assert_eq!(Arc::strong_count(&held), 1); // today 2
-```
-
-Mend: keep the copies in the `LayoutEngine` of the tree.
-
 ## What is missing
 
 ### Nobody can tell a held key from a pressed one
@@ -892,7 +870,7 @@ Mend: keep the copies in the `LayoutEngine` of the tree.
 `KeyboardEvent` has no mark for a repeat, so a shortcut that should run once runs again and again while it is held.
 winit says it in `event.repeat`.
 
-Where: `src/app/winit_shell.rs:1414` and `:2089` do not pass it on; `src/app/events/keyboard_event.rs:7` has no field
+Where: `src/app/winit_shell.rs:1488` and `:2172` do not pass it on; `src/app/events/keyboard_event.rs:7` has no field
 for it. By reading alone.
 
 Mend: a field `repeat` in `KeyboardEvent`.
@@ -922,7 +900,7 @@ Mend: describe the button by its second line, and a `describe` as on other eleme
 and a sheet, a menu, a listbox, the command palette and a text field of several lines.
 
 Where: `src/ui/scroll_area.rs:133` and `:361`; `src/ui/dialog.rs:980`, `src/ui/drawer.rs:394`, `src/ui/sheet.rs:750`,
-`src/ui/menu.rs:1110`, `src/ui/listbox.rs:712` and `src/ui/command_palette.rs:1086` make a `ScrollVertical` without it.
+`src/ui/menu.rs:1110`, `src/ui/listbox.rs:732` and `src/ui/command_palette.rs:1083` make a `ScrollVertical` without it.
 
 ```rust
 let mut window = Window::of(200, 200, |_| {
@@ -949,7 +927,7 @@ Both clicks of a double click come as the same event. `on_dblclick` helps, but i
 the time for a second one is over. The web has `event.detail` for it.
 
 Where: `MouseEvent` in `src/app/events/mouse_event.rs` has no count, and its `time` is not public. `synthesize_click` in
-`src/app/runtime.rs:5020` knows both.
+`src/app/runtime.rs:5076` knows both.
 
 Mend: a field with the number of the click.
 
@@ -958,14 +936,14 @@ Mend: a field with the number of the click.
 `with_position` puts a window where it was the last time, and nothing says whether a monitor is still there. A window
 that was on a second screen opens where nobody sees it.
 
-Where: `src/app/winit_shell.rs:162`; lurq asks for monitors only for itself (`src/app/winit_shell/cursor.rs:51`,
-`src/app/winit_shell/frame_pacing.rs:142`). By reading alone.
+Where: `src/app/winit_shell.rs:177`; lurq asks for monitors only for itself (`src/app/winit_shell/cursor.rs:51`,
+`src/app/winit_shell/frame_pacing.rs:152`). By reading alone.
 
 Mend: a list of monitors with their places and scales, or a `with_position` that keeps the window on a screen.
 
 ### Two descriptions stand at the wrong functions
 
-What `with_start_without_focus` does is written over `with_orientations` (`src/app/winit_shell.rs:276-281`), and what
+What `with_start_without_focus` does is written over `with_orientations` (`src/app/winit_shell.rs:291-296`), and what
 `request_close` does over `haptic` (`src/app/window/handle.rs:73-75`). Both functions they belong to have none.
 
 ## Meant so, or no fault
@@ -975,12 +953,12 @@ What `with_start_without_focus` does is written over `with_orientations` (`src/a
 - Key handlers hear a key from the root down: `src/app/runtime/keys_first.rs` says so, and `.keys_first(true)` turns it
   around.
 - A popup closes for a left press only, and a disabled element hears none: said at `OutsidePress` (`src/app/ctx.rs:216`)
-  and at `Node::disabled` (`src/node/node.rs:4139`).
+  and at `Node::disabled` (`src/node/node.rs:4148`).
 - A `Text` does not move its words by its padding: a test of lurq's own holds it so (`tests/input/text/copy.rs:173`),
   but the documentation of `Text` does not say it.
 - A `ScrollArea` needs a height, and `.label(..)` for the keys: both are in its documentation
   (`src/ui/scroll_area.rs:121`, `:215`).
-- A dialog does not reach into the title bar: meant so (`src/app/runtime.rs:10324`); `WindowChrome::overlay` covers the
+- A dialog does not reach into the title bar: meant so (`src/app/runtime.rs:10397`); `WindowChrome::overlay` covers the
   bar.
 - A `HoverCard` without a title gives no description: it does not hold, its description alone is given
   (`src/ui/hover_card.rs:927`); only a card with neither has none.
@@ -1004,7 +982,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, Modal};
+use lurq::app::ctx::Ctx;
 use lurq::app::events::{KeyboardEvent, MouseButton, MouseEvent, ScrollPhase, TextInputEvent};
 use lurq::app::i18n::I18n;
 use lurq::app::runtime::ClipboardWriter;
