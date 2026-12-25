@@ -240,7 +240,7 @@ fn woken(tasks: &Tasks, task: &Task, wake: Wake) -> String {
   };
   match task.who {
     Who { helper: Some(_), .. } => {
-      format!(" The one who gave you the task is told {when}.")
+      format!(" You are told {when}, as long as you work; after that the one who gave you the task is told.")
     }
     _ => format!(" You are told {when}."),
   }

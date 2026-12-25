@@ -318,3 +318,84 @@ async fn waking_tells_of_lines_that_fit_while_the_task_goes_on() {
     "{of:?}"
   );
 }
+
+fn helped_by_codex() -> Value {
+  json!({"agent": "Codex", "name": "tests", "task": "Test it."})
+}
+
+#[tokio::test]
+async fn waking_tells_a_helper_as_long_as_it_works() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = allowed(&office).await;
+  let (tell, told) = oneshot::channel();
+  let helps = async move |stage: Stage| {
+    let said = succeeds(stage.uses("run_command", starts("'by the helper'")).await);
+    let when = " You are told when it ends, as long as you work; after that the one who gave you the task is told.";
+    assert!(said.contains(when), "{said}");
+    let all = async {
+      loop {
+        let all = stage.hears().await;
+        if !all.is_empty() {
+          return all;
+        }
+        succeeds(stage.uses("list_tasks", json!({})).await);
+      }
+    };
+    let _ = tell.send(in_time(all).await);
+    stage.step(Step::Text("They pass.".into())).await;
+  };
+  office.cast.plays(CODEX, scene(helps));
+  let gives = async |stage: Stage| {
+    succeeds(stage.uses("delegate", helped_by_codex()).await);
+    assert!(stage.hears().await.is_empty());
+  };
+  office.cast.plays(CLAUDE, scene(gives));
+  say(&room, "Test it.").await;
+  let seen = screen.done().await;
+  let all = in_time(told).await.unwrap();
+  assert!(all.len() == 1 && all[0].is_from_app, "{all:?}");
+  assert!(all[0].text.contains("by the helper") && !all[0].text.contains("had started it"));
+  assert!(of_tasks(&seen).is_empty(), "{seen:?}");
+  let told = helped(&seen).into_iter().filter_map(|news| match news.what {
+    HelperNews::Woken(all) => Some(all),
+    _ => None,
+  });
+  let told: Vec<_> = told.flatten().collect();
+  assert_eq!((told.len(), told[0].task, told[0].who.helper), (1, 1, Some(1)));
+  is_quiet(&room).await;
+  assert_eq!(office.cast.given().len(), 2);
+}
+
+#[tokio::test]
+async fn waking_tells_the_agent_of_the_chat_once_its_helper_is_done() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = allowed(&office).await;
+  let go = office.path("go");
+  let command = format!(
+    "while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 20 }}; 'by the helper'",
+    go.display()
+  );
+  let helps = async move |stage: Stage| {
+    succeeds(stage.uses("run_command", starts(&command)).await);
+    stage.step(Step::Text("They run.".into())).await;
+  };
+  office.cast.plays(CODEX, scene(helps));
+  let gives = async |stage: Stage| {
+    succeeds(stage.uses("delegate", helped_by_codex()).await);
+  };
+  office.cast.plays(CLAUDE, scene(gives));
+  office.cast.plays(CLAUDE, says("a", "They pass."));
+  say(&room, "Test it.").await;
+  screen.done().await;
+  fs::write(&go, "").unwrap();
+  let seen = screen.done().await;
+  let [of] = of_tasks(&seen)[..] else { panic!("{seen:?}") };
+  assert_eq!((&*of.who.agent, of.who.helper), ("Codex", Some(1)));
+  let given = office.cast.last();
+  assert_eq!(given.account, CLAUDE);
+  assert!(
+    given.prompt.contains("Helper 1 (`Codex`) had started it.") && given.prompt.contains("by the helper"),
+    "{}",
+    given.prompt
+  );
+}

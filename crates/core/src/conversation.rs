@@ -55,6 +55,7 @@ pub use list::{Happened, ListNews, ListWatch, Listener};
 pub(crate) use turns::TABLES as TURNS;
 pub(crate) use waiting::TABLES as WAITING;
 pub use watch::Watch;
+pub(crate) use woken::MailOfHelpers;
 pub(crate) use woken::TABLES as UNTOLD;
 
 /// Longer than the lines of a change may be counted, for the chat hears of no helper meanwhile. Shorter than the runner
