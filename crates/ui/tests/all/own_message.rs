@@ -56,7 +56,7 @@ impl Shown {
         agent: own.agent.into(),
         words: own.words.clone(),
         one_of: own.one_of.map(|(number, all)| OneOf { number, all }),
-        went_at: time("2026-03-12 14:50"),
+        went_at_in_ms: time("2026-03-12 14:50"),
         is_open: own.is_open.get(),
         on_press: on_press.clone(),
       };

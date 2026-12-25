@@ -48,7 +48,7 @@ pub struct End {
   pub times_left: u32,
 }
 
-/// Of a series, counting those that were missed as well.
+/// Those that were missed count as well.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OneOf {
   pub number: u32,
@@ -58,7 +58,6 @@ pub struct OneOf {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "Written")]
 pub struct PlannedBy {
-  /// By the name that the person knows.
   pub agent: String,
   /// `None` also if somebody has sent it before its time.
   #[serde(skip_serializing_if = "Option::is_none")]

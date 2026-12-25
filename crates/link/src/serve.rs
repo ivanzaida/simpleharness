@@ -50,7 +50,7 @@ pub trait Service: Send + Sync + 'static {
     None
   }
 
-  /// Once nothing works any more, the runner then does not wait for a next window either.
+  /// Whatever [`Self::stays_for`] says. What still works is waited for.
   fn ends_with_its_windows(&self) -> bool {
     false
   }

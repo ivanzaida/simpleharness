@@ -126,7 +126,7 @@ impl Component for GoBack {
     let asks = self.message.as_deref().and_then(|message| {
       let (text, pictures, at, planned_by) = match &message.says {
         Says::You { text, pictures, at, .. } => (text.as_str().into(), pictures.len(), *at, None),
-        Says::OwnMessage(own) => (own.text.clone(), 0, own.at, Some(own.by.agent.as_str().into())),
+        Says::OwnMessage(own) => (own.text.clone(), 0, own.at_in_ms, Some(own.by.agent.as_str().into())),
         _ => return None,
       };
       Some(GoingBack {

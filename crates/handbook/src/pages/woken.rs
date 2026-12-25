@@ -128,7 +128,7 @@ fn draw(ctx: &mut Ctx) -> Element {
 }
 
 fn own_messages(ctx: &mut Ctx) -> Shown {
-  let went_at = Clock::of(ctx).now();
+  let went_at_in_ms = Clock::of(ctx).now();
   let of_six = |number| Some(OneOf { number, all: 6 });
   let studio = "Ollama on the workstation in the studio";
   let mut long = LONG_FILES.to_owned();
@@ -141,7 +141,7 @@ fn own_messages(ctx: &mut Ctx) -> Shown {
       agent,
       words: words.into(),
       one_of,
-      went_at,
+      went_at_in_ms,
       is_open,
     };
     Element::component_keyed::<Opened>(id, own)
@@ -172,7 +172,7 @@ struct Own {
   agent: &'static str,
   words: Arc<str>,
   one_of: Option<OneOf>,
-  went_at: u64,
+  went_at_in_ms: u64,
   is_open: bool,
 }
 
@@ -201,7 +201,7 @@ impl Component for Opened {
       agent: own.agent.into(),
       words: own.words,
       one_of: own.one_of,
-      went_at: own.went_at,
+      went_at_in_ms: own.went_at_in_ms,
       is_open: self.is_open.get(),
       on_press: self.on_press.clone(),
     };

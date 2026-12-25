@@ -196,7 +196,7 @@ impl Chat {
           Some(by) => Says::OwnMessage(OwnMessage {
             text: text.as_str().into(),
             by,
-            at,
+            at_in_ms: at,
             is_meanwhile: *is_meanwhile,
           }),
         };

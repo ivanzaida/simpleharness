@@ -359,8 +359,7 @@ pub fn split_path(path: &str) -> (&str, &str) {
   }
 }
 
-/// All of it, or as much as fits together with dots. lurq keeps the room of a letter that it cuts, and what stands behind it
-/// would be too far away.
+/// lurq keeps the room of a letter that it cuts, and what stands behind it would be too far away.
 pub(crate) fn beginning_that_fits(text: &str, fits: impl Fn(&str) -> bool) -> String {
   if fits(text) {
     return text.to_owned();

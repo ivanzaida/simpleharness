@@ -159,7 +159,7 @@ fn items(lines: &[Arc<Line>]) -> Vec<Item> {
       items.push(Item::Under(Under {
         head: line.clone(),
         words: Some(line.clone()),
-        at: own.at,
+        at: own.at_in_ms,
       }));
     }
     woken_before = is_woken;

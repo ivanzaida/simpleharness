@@ -595,7 +595,6 @@ async fn later_message_of_an_agent_says_which_one_of_its_series_it_is() {
       tokio::task::yield_now().await;
     }
   };
-  // The first one was missed, and somebody sends it.
   assert!(!looks(&chat, &morning(20)).await);
   shown.until_waiting(&[("Look at the log.", NOT_SENT)]).await;
   let missed = shown.waiting.as_ref().unwrap()[0].number;
