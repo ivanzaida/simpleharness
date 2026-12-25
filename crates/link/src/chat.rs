@@ -83,6 +83,9 @@ pub struct Waiting {
   /// If its time was planned, in milliseconds since 1970.
   #[serde(default)]
   pub was_for: Option<u64>,
+  /// It could not go at that time by itself, for the computer slept or was off.
+  #[serde(default)]
+  pub is_missed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

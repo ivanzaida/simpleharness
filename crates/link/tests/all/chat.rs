@@ -244,6 +244,7 @@ fn chat_news_arrive_as_they_were_sent() {
     },
     goes,
     was_for: (number == 9).then_some(1_797_000_000_000),
+    is_missed: number == 9,
   });
   let held = [
     None,

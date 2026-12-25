@@ -373,6 +373,7 @@ impl Conversation {
         words: message.text.chars().take(1000).collect(),
         pictures: message.images.iter().enumerate().map(picture).collect(),
         by: letter.by.clone(),
+        is_missed: letter.was_for.is_some() && matches!(goes, Goes::NotSent(_)),
         goes,
         was_for: letter.was_for,
       };
