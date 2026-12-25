@@ -725,6 +725,20 @@ fn command_menu_keeps_its_mark_while_the_list_changes() {
 }
 
 #[test]
+fn command_menu_begins_with_the_best_match_each_time() {
+  let writes = Writes::new("");
+  let mut screen = writes.screen();
+  for _ in 0..2 {
+    screen.key("Ctrl+A");
+    screen.write("/re");
+    assert_eq!(marked(&mut screen), ["/review Reviews what this chat has changed"]);
+    screen.key("Down");
+    screen.key("Enter");
+    assert_eq!(writes.written(), "/release ");
+  }
+}
+
+#[test]
 fn command_menu_goes_on_where_more_was_shown() {
   let many = |count: usize| -> Vec<Command> {
     let name = |at| format!("s{at:03}-{}", "long-name-".repeat(5));
@@ -937,6 +951,28 @@ fn command_menu_fits_into_a_narrow_window_and_scrolls() {
   assert_eq!(marked(&mut screen), ["Show more · 2"]);
   assert!(screen.in_view("message-commands-more-1"));
   screen.picture("command-menu-narrow");
+}
+
+#[test]
+fn command_menu_looks_the_same_however_the_screen_is_scaled() {
+  for factor in [1.0, 1.25, 1.5, 2.0] {
+    let writes = Writes::new("");
+    let mut screen = writes.screen();
+    screen.scale(factor);
+    screen.settle();
+    screen.write("/");
+    let (whole, menu) = (screen.bounds("message"), screen.bounds("message-commands"));
+    let width = whole.width.min(560.0);
+    assert!((menu.width - width).abs() < 1.0, "{factor}: {menu:?}");
+    assert!(
+      (menu.y + menu.height - (whole.y - 8.0)).abs() < 1.0,
+      "{factor}: {menu:?}"
+    );
+    assert_eq!(screen.sticks_out_of("message-commands"), [""; 0], "{factor}");
+    screen.key("Down");
+    screen.key("Enter");
+    assert_eq!(writes.written(), "/review ", "{factor}");
+  }
 }
 
 #[test]

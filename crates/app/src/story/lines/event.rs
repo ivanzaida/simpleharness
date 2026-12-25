@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{Begun, ChatId, Entry, Picture, Reply, What};
+use simpleharness_link::chat::{Begun, ChatId, Compacted, Entry, Picture, Reply, What};
+use simpleharness_link::commands::Command;
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, SumsUp, ToolAnswer};
 use simpleharness_link::woken::OfTask;
 
@@ -22,6 +23,7 @@ pub enum News {
     text: String,
     pictures: Arc<[Picture]>,
     is_meanwhile: bool,
+    command: Option<Command>,
   },
   Woken {
     woken: Woken,
@@ -47,6 +49,11 @@ pub enum News {
   Silent(Unanswered),
   SumsUp,
   SummedUp,
+  Compacts {
+    by: Begun,
+    keep: String,
+  },
+  Compacted(Compacted),
   Ended(Ended),
   Changed {
     call: String,
@@ -83,11 +90,12 @@ impl From<Entry> for Event {
       at,
       what,
       pictures,
+      command,
       ..
     } = entry;
     let (helper, news) = match what {
-      What::Said(text) => (None, said(text, pictures, false)),
-      What::SaidMeanwhile(text) => (None, said(text, pictures, true)),
+      What::Said(text) => (None, said(text, pictures, false, command)),
+      What::SaidMeanwhile(text) => (None, said(text, pictures, true, None)),
       What::Woken(all) => (None, of_tasks(&all, false)),
       What::WokenMeanwhile(all) => (None, of_tasks(&all, true)),
       What::Begun(by) => (None, News::Begun(by)),
@@ -120,7 +128,8 @@ impl From<Entry> for Event {
       }
       What::Withdrawn { question } => (None, News::Withdrawn(question)),
       What::Ended(how) => (None, News::Ended(how)),
-      What::Compacts { .. } | What::Compacted(_) => (None, News::Quiet),
+      What::Compacts { by, keep } => (None, News::Compacts { by, keep }),
+      What::Compacted(became) => (None, News::Compacted(became)),
       What::GoesOnFrom { chat, title } => (None, News::GoesOnFrom { chat, title }),
     };
     Self {
@@ -132,11 +141,12 @@ impl From<Entry> for Event {
   }
 }
 
-fn said(text: String, pictures: Vec<Picture>, is_meanwhile: bool) -> News {
+fn said(text: String, pictures: Vec<Picture>, is_meanwhile: bool, command: Option<Command>) -> News {
   News::Said {
     text,
     pictures: pictures.into(),
     is_meanwhile,
+    command,
   }
 }
 

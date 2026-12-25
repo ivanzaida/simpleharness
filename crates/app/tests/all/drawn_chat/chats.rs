@@ -3,7 +3,8 @@ use std::fs;
 use serde_json::{Value, json};
 use simpleharness_link::approval::{Approval, Decision, Mode, Need, Offer};
 use simpleharness_link::changes::{Edited, How, Lines};
-use simpleharness_link::chat::{Begun, Question, Reply, What};
+use simpleharness_link::chat::{Begun, Message, Question, Reply, What};
+use simpleharness_link::commands::Command;
 use simpleharness_link::question::{Choice, Picked, PlanReply, ProposedPlan};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told::Told;
@@ -408,6 +409,29 @@ pub fn names_a_file() -> Conversation {
   chat.text(
     "No. parse_row trims the fields, not the line, so spaces count as one empty field and the row is refused with \
      “expected 6 fields, got 1”.",
+  );
+  chat.ends(Ended::Done);
+  at_once(since(chat, REVIEW))
+}
+
+pub fn released() -> Conversation {
+  let mut chat = csv(Far::Passed);
+  chat.wait(40);
+  let skill = scene::skills().remove(0);
+  chat.said_as(&Message {
+    text: "/release only a patch, for the fix of the last row".to_owned(),
+    images: Vec::new(),
+    command: Some(Command::Skill {
+      name: skill.name,
+      file: skill.file,
+    }),
+  });
+  chat.begins(&codex());
+  edits(&mut chat, "Cargo.toml", 1, 1);
+  edits(&mut chat, "CHANGELOG.md", 3, 0);
+  chat.text(
+    "The version is 0.4.1 now, and the notes name the fix. The next step pushes the tag, and the skill wants your yes for \
+     that. Shall I?",
   );
   chat.ends(Ended::Done);
   at_once(since(chat, REVIEW))

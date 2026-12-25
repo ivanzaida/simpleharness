@@ -9,7 +9,7 @@ use simpleharness_link::messages::Shown;
 use simpleharness_ui::signals::set;
 
 use super::Unsent;
-use crate::known::{Attached, Known, OpenChat};
+use crate::known::{Draft, Known, OpenChat};
 
 const KEPT: usize = 10;
 
@@ -36,7 +36,7 @@ pub struct List {
   open: HashMap<ChatId, OpenChat>,
   /// The one that was left longest ago comes first.
   left: VecDeque<ChatId>,
-  unsent: BTreeMap<ChatId, (String, Arc<[Attached]>)>,
+  unsent: BTreeMap<ChatId, Draft>,
 }
 
 fn is_empty(shown: &Shown) -> bool {
@@ -119,9 +119,8 @@ impl List {
       chat.project.set(Some(listed.chat.project.clone()));
       chat.listed.set(Some(listed.clone()));
     }
-    if let Some((text, pictures)) = self.unsent.remove(&id) {
-      chat.draft.text.set(text);
-      chat.draft.pictures.set(pictures);
+    if let Some(unsent) = self.unsent.remove(&id) {
+      chat.draft.becomes(&unsent);
     }
     self.open.insert(id, chat.clone());
     chat
@@ -141,11 +140,8 @@ impl List {
         return;
       };
       let gone = self.left.remove(at).and_then(|id| Some((id, self.open.remove(&id)?)));
-      if let Some((id, chat)) = gone {
-        let draft = (chat.draft.text.get_untracked(), chat.draft.pictures.get_untracked());
-        if !draft.0.is_empty() || !draft.1.is_empty() {
-          self.unsent.insert(id, draft);
-        }
+      if let Some((id, chat)) = gone.filter(|(_, chat)| !chat.draft.is_empty()) {
+        self.unsent.insert(id, chat.draft.clone());
       }
     }
   }
@@ -306,7 +302,7 @@ impl List {
   pub fn unsent(&self) -> Unsent {
     let open = self.open.iter();
     let open = open.map(|(id, chat)| (*id, chat.written()));
-    let kept = self.unsent.iter().map(|(id, (text, _))| (*id, text.clone()));
+    let kept = self.unsent.iter().map(|(id, draft)| (*id, draft.text.get_untracked()));
     let begun = open.chain(kept).filter(|(_, text)| !text.is_empty());
     let in_new = self.new.draft.text.get_untracked();
     Unsent {
@@ -318,7 +314,7 @@ impl List {
 
   pub fn put_unsent(&mut self, texts: BTreeMap<ChatId, String>) -> OpenChat {
     let texts = texts.into_iter().filter(|(id, _)| self.all.contains_key(id));
-    self.unsent = texts.map(|(id, text)| (id, (text, Arc::default()))).collect();
+    self.unsent = texts.map(|(id, text)| (id, Draft::new(text, Arc::default()))).collect();
     self.new.clone()
   }
 }

@@ -6,7 +6,7 @@ mod waiting;
 pub use list::OfList;
 pub use sending::{send, stop, try_again, waits, waits_no_more};
 pub use stand::OfLook;
-pub use waiting::{hold_planned, let_go_planned, put_back, put_back_all, send_now, take_out, tell_now};
+pub use waiting::{compact, hold_planned, let_go_planned, put_back, put_back_all, send_now, take_out, tell_now};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -154,6 +154,10 @@ fn written_in(known: &Known, new: &OpenChat) -> Option<String> {
 pub fn project_of_draft(known: &Known) -> Option<String> {
   let chat = list(known).change(|list| list.new_chat());
   written_in(known, &chat)
+}
+
+pub fn new_chat(known: &Known) -> OpenChat {
+  list(known).change(|list| list.new_chat())
 }
 
 pub fn move_new(known: &Known, project: &str) -> bool {

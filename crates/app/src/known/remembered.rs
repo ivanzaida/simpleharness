@@ -22,6 +22,7 @@ const PAUSE: Duration = Duration::from_secs(1);
 /// The runner takes no more than this.
 const ROOM: usize = 64 * 1024;
 const USED: usize = 50;
+const USED_SKILLS: usize = 20;
 
 #[derive(Default)]
 pub struct Saver {
@@ -52,6 +53,8 @@ pub struct Kept {
   /// The last one comes first.
   #[serde(deserialize_with = "or_none")]
   used: Vec<With>,
+  #[serde(deserialize_with = "or_none")]
+  skills: Vec<String>,
   #[serde(deserialize_with = "or_none")]
   typed: BTreeMap<String, Vec<String>>,
   #[serde(deserialize_with = "or_none")]
@@ -103,6 +106,7 @@ impl Kept {
       seen: Some(seen),
       folded: BTreeSet::clone(&remembered.folded.get_untracked()),
       used: remembered.used.get_untracked().to_vec(),
+      skills: remembered.skills.get_untracked().to_vec(),
       typed: BTreeMap::clone(&remembered.typed.get_untracked()),
       unsent: unsent.in_begun,
       unsent_new: unsent.in_new,
@@ -145,7 +149,10 @@ impl Kept {
       seen.chats.retain(|_, seen| *seen > all_before);
       return true;
     }
-    self.used.pop().is_some() || self.typed.pop_first().is_some() || self.folded.pop_first().is_some()
+    self.used.pop().is_some()
+      || self.skills.pop().is_some()
+      || self.typed.pop_first().is_some()
+      || self.folded.pop_first().is_some()
   }
 }
 
@@ -170,6 +177,7 @@ pub fn begin(known: &Known, kept: Kept) {
   set(&remembered.seen, Arc::new(seen));
   set(&remembered.folded, Arc::new(kept.folded));
   set(&remembered.used, kept.used.into());
+  set(&remembered.skills, kept.skills.into());
   set(&remembered.typed, Arc::new(kept.typed));
   let unsent = Unsent {
     in_new: kept.unsent_new,
@@ -239,6 +247,7 @@ fn watch(known: &Known) -> Effect {
     remembered.seen.with(|_| ());
     remembered.folded.with(|_| ());
     remembered.used.with(|_| ());
+    remembered.skills.with(|_| ());
     remembered.typed.with(|_| ());
     let shown = inner.shown.get();
     shown.draft.text.with(|_| ());
@@ -316,5 +325,12 @@ pub fn uses(known: &Known, with: With) {
     let is_other = |other: &&With| (&other.account, &other.model) != (&with.account, &with.model);
     let others = used.iter().filter(is_other).cloned();
     *used = [with.clone()].into_iter().chain(others).take(USED).collect();
+  });
+}
+
+pub fn uses_skill(known: &Known, file: String) {
+  known.0.remembered.skills.update(|used| {
+    let others = used.iter().filter(|other| **other != file).cloned();
+    *used = [file.clone()].into_iter().chain(others).take(USED_SKILLS).collect();
   });
 }

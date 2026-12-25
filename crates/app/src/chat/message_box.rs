@@ -9,14 +9,14 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{ElementRef, Signal};
+use lurq::core::{ElementRef, Memo, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::{Now, Question};
 use simpleharness_link::messages::Shown;
 use simpleharness_link::settings::{AgentKind, deepseek};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::message_box::{self as drawn, Edits, Press, State, add_account};
+use simpleharness_ui::message_box::{self as drawn, Edits, Press, Slash, State, add_account};
 use simpleharness_ui::signals::set;
 
 use self::changes::{ChangesLine, ChangesLineProps};
@@ -26,9 +26,11 @@ use crate::chat::attached::{Attaching, Pictures};
 use crate::chat::going_back::brings_back_the_words;
 use crate::chat::models::choice::listed;
 use crate::chat::naming::Naming;
+use crate::chat::slash::{self, OfChat, has_begun};
 use crate::desk::Desk;
 use crate::known::{self, OpenChat, Opening};
 use crate::place::{Page, Place};
+use crate::story::Says;
 
 const ID: &str = "message";
 
@@ -44,6 +46,8 @@ pub struct MessageBox {
   naming: Arc<Naming>,
   agent: Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync>,
   on_press: Arc<dyn Fn(Press) + Send + Sync>,
+  /// Who sums up the chat just now. That is no turn, so `answers` does not name it.
+  sums_up: Memo<Option<String>>,
 }
 
 impl Component for MessageBox {
@@ -57,6 +61,17 @@ impl Component for MessageBox {
       Arc::new(move |ctx: &mut Ctx| who_answers(ctx, &desk, &chat, &add))
     };
     let naming = Arc::new(Naming::new(desk.clone(), chat.clone()));
+    ctx.provide(Slash(Arc::new(OfChat::new(&desk, &chat, Words::of(ctx)))));
+    ctx.on_effect(slash::knows_what_is_written(&desk, &chat));
+    let sums_up = {
+      let lines = chat.lines.clone();
+      ctx.memo(move || {
+        lines.with(|lines| match &lines.last()?.says {
+          Says::Compacts(compacts) if compacts.became.is_none() => Some(compacts.by.agent.clone()),
+          _ => None,
+        })
+      })
+    };
     let on_press = {
       let (words, focus, naming) = (Words::of(ctx), ctx.focus_handle(), naming.clone());
       let attaching = Attaching {
@@ -89,6 +104,7 @@ impl Component for MessageBox {
       naming,
       agent,
       on_press,
+      sums_up,
     }
   }
 
@@ -186,11 +202,12 @@ impl MessageBox {
       Some(Question::Approval(_) | Question::Plan(_)) => true,
       None => false,
     };
+    let answers = || chat.answers.with(|by| by.as_ref().map(|by| by.agent.clone()));
     // Unknown only until the chat has been read.
-    let Some(by) = chat.answers.get() else {
+    let Some(agent) = self.sums_up.get().or_else(answers) else {
       return Arc::default();
     };
-    let agent = [("agent", &by.agent)];
+    let agent = [("agent", agent)];
     match waits {
       true => words.t_args("message_box.waits", agent),
       false => words.t_args("message_box.works", agent),
@@ -218,12 +235,6 @@ impl MessageBox {
       (None, AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. }) => false,
     }
   }
-}
-
-/// A chat is in the list from the moment its first message is on its way.
-fn has_begun(listed: &Shown) -> bool {
-  let chat = &listed.chat;
-  !chat.title.is_empty() || chat.now != Now::Idle || chat.ended.is_some()
 }
 
 #[derive(Clone)]
