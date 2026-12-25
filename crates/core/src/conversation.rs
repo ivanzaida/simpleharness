@@ -48,7 +48,7 @@ pub use copy::BegunFrom;
 pub(crate) use database::TABLES;
 pub(crate) use database::beginning;
 pub(crate) use history::CutOff;
-pub use list::{ListNews, ListWatch};
+pub use list::{Happened, ListNews, ListWatch, Listener};
 pub(crate) use turns::TABLES as TURNS;
 pub(crate) use waiting::TABLES as WAITING;
 pub use watch::Watch;
@@ -154,6 +154,11 @@ impl Chats {
     })
   }
 
+  /// Only the first one hears of anything.
+  pub fn tell(&self, listener: Listener) {
+    self.list.tell(listener);
+  }
+
   pub async fn begin(&self, project: &str, mode: Mode) -> Result<Arc<Chat>, ChatError> {
     let (project, now) = (project.to_owned(), since_1970());
     let begin = move |change: &Transaction| database::begin(change, &project, mode, now).map(Some);
@@ -234,6 +239,7 @@ impl Chats {
       chat.stop().await;
       list.write(move |change| database::delete(change, id)).await?;
       chat.shared.close();
+      list.tells(id, Happened::Deleted);
       Ok(())
     };
     to_its_end(delete).await

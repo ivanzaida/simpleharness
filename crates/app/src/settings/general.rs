@@ -4,7 +4,7 @@ use lurq::components::Column;
 use lurq::core::{Effect, Memo};
 use lurq::node::Element;
 use simpleharness_link::approval::Mode;
-use simpleharness_link::settings::{Change, Theme};
+use simpleharness_link::settings::{Change, Notify, Theme};
 use simpleharness_ui::controls::menu_button;
 use simpleharness_ui::dialog;
 use simpleharness_ui::i18n::Words;
@@ -44,6 +44,7 @@ impl Component for GeneralPage {
       .child(heading(&words.t("general.heading"), "", None))
       .child(ctx.mount::<NewChats>(()))
       .child(ctx.mount::<Modes>(()))
+      .child(ctx.mount::<Notifications>(()))
       .child(ctx.mount::<SearchWith>(()))
       .child(ctx.mount::<Look>(()))
   }
@@ -113,6 +114,63 @@ impl Component for Modes {
     section(&title, None, dialog::choices(&title, modes))
       .with_children(self.choice.refused(&words))
       .child(note(&words.t("general.workspace")))
+  }
+}
+
+struct Notifications {
+  kept: Memo<Notify>,
+  choice: Choice<Notify>,
+  menu: Handle,
+  _closes: Effect,
+}
+
+impl Component for Notifications {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    let (settings, menu) = (desk.known.settings().clone(), Handle::new(ctx));
+    Self {
+      kept: ctx.memo(move || settings.with(|settings| settings.general.notify)),
+      choice: Choice::of(&desk, "notify"),
+      _closes: closes_without_a_runner(&desk, &menu),
+      menu,
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let words = Words::of(ctx);
+    let chosen = self.choice.or(self.kept.get());
+    let name = |notify| match notify {
+      Notify::DoneOrNeeds => words.t("general.notify_done_or_needs"),
+      Notify::OnlyNeeds => words.t("general.notify_only_needs"),
+      Notify::Never => words.t("general.notify_never"),
+    };
+    let button = self.menu.on(menu_button(&name(chosen))).id("notify");
+    let lines = [
+      (Notify::DoneOrNeeds, "notify-done-or-needs"),
+      (Notify::OnlyNeeds, "notify-only-needs"),
+      (Notify::Never, "notify-never"),
+    ];
+    let lines = lines.map(|(notify, id)| {
+      let choice = self.choice.clone();
+      item(&name(notify))
+        .id(id)
+        .checked(chosen == notify)
+        .disabled(self.choice.is_busy())
+        .on_select(move || {
+          choice.choose(notify, Change::Notify(notify), move |settings| {
+            settings.general.notify == notify
+          });
+        })
+    });
+    let menu = menu(&self.menu)
+      .id("notify-menu")
+      .placement(Placement::BottomEnd)
+      .items(lines);
+    let title = words.t("general.notify");
+    let row = setting(&title, &words.t("general.notify_says"), with_menu(&title, button, menu));
+    section(&words.t("general.notifications"), None, settings([row])).with_children(self.choice.refused(&words))
   }
 }
 

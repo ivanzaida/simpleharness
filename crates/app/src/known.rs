@@ -2,6 +2,7 @@ mod accounts;
 mod busy;
 mod chats;
 pub(crate) mod connection;
+mod looks;
 mod remembered;
 mod usage;
 
@@ -14,6 +15,7 @@ use std::iter::successors;
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, Weak};
 
+use lurq::app::window::WindowHandle;
 use lurq::core::{Effect, Memo, Signal};
 use serde::{Deserialize, Serialize};
 use simpleharness_link::agent::{AccountUsage, Limit, Model, Standing};
@@ -32,7 +34,7 @@ use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::signals::set;
 use tokio::runtime::Handle;
-use tokio_util::task::TaskTracker;
+use tokio_util::task::{AbortOnDropHandle, TaskTracker};
 
 use crate::known::usage::UsedUp;
 use crate::outside::Outside;
@@ -63,6 +65,7 @@ struct Inner {
   line: connection::Line,
   open: chats::Open,
   asked: accounts::Asked,
+  looking: Mutex<Option<AbortOnDropHandle<()>>>,
   rules: Mutex<Vec<Effect>>,
 }
 
@@ -118,6 +121,7 @@ impl Known {
         line: connection::Line::default(),
         open: chats::Open::new(first),
         asked: accounts::Asked::default(),
+        looking: Mutex::default(),
         rules: Mutex::default(),
       }
     }));
@@ -144,6 +148,15 @@ impl Known {
     lock(&known.0.rules).push(follow);
     connection::begin(&known, runner);
     known
+  }
+
+  pub(crate) fn is_looked_at_in(&self, window: WindowHandle) {
+    looks::begin(self, window);
+  }
+
+  /// `false` also for a chat whose project is not in the list any more.
+  pub fn has(&self, place: &Place) -> bool {
+    remembered::is_there(self, place)
   }
 
   pub fn connection(&self) -> &Signal<Connection> {

@@ -3,6 +3,7 @@
 mod support;
 
 mod accounts;
+mod address;
 mod agent_menu;
 mod agents;
 mod apart;
@@ -25,6 +26,7 @@ mod icon;
 mod keys;
 mod known;
 mod look;
+mod looks;
 mod message_box;
 mod naming;
 mod new_chat;
