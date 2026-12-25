@@ -10,9 +10,9 @@ use lurq::core::{ElementRef, RectObserver, Ref, Signal};
 use lurq::layout::Alignment;
 use lurq::node::dimension::Dimension;
 use lurq::node::{Element, FocusGroup, HitTestBehavior};
-use lurq::ui::{self, MenuEntry, MenuPart, SubmenuOpen};
+use lurq::ui::{self, MenuEntry, MenuItem, MenuPart, SubmenuOpen};
 
-use super::{BEGINS, DIVIDER, Does, Handle, KEYED, Menu, Offset, Part, STILL, WIDE};
+use super::{BEGINS, DIVIDER, Does, Handle, KEYED, Menu, Offset, Part, Picked, STILL, WIDE};
 use crate::controls::Beside;
 use crate::keys::{Keys, SignalId};
 use crate::menu::Line;
@@ -170,6 +170,17 @@ impl Handle {
     self.is_drawn.store(false, Ordering::Relaxed);
     self.close();
   }
+
+  fn takes_what_the_keys_have_gone_to(&self, picks: &[Picked]) {
+    if !self.has_moved_by_keys.load(Ordering::Relaxed) {
+      return;
+    }
+    // With the Tab that is heard here, lurq shows the focus wherever it is.
+    let has_focus = |pick: &&Picked| pick.element.focus_visible_within_signal().get_untracked();
+    if let Some(pick) = picks.iter().find(has_focus) {
+      (pick.takes)();
+    }
+  }
 }
 
 impl Floats {
@@ -185,22 +196,35 @@ impl Floats {
       .collect();
     let all = iter::once(menu).chain(seconds.iter().copied());
     let hears: Vec<_> = all.filter_map(|menu| menu.hears_first.clone()).collect();
-    let seconds: Vec<Handle> = seconds.into_iter().map(|second| second.handle.clone()).collect();
+    let seconds = seconds.into_iter().map(|second| {
+      let picks = second.parts.iter().filter_map(|part| match part {
+        Part::Picks(picks) => Some(picks.iter().map(|(_, picked)| picked.clone())),
+        _ => None,
+      });
+      (second.handle.clone(), picks.flatten().collect())
+    });
+    let seconds: Vec<(Handle, Vec<Picked>)> = seconds.collect();
     let (stops, focus) = (menu.stops.clone(), self.focus.clone());
     move |event: KeyboardEvent| {
       hears.iter().for_each(|hears| hears(&event));
-      let is_tab = event.key == "Tab" && !(event.ctrl || event.alt || event.meta || event.default_prevented());
-      if stops.is_empty() || !is_tab {
+      if stops.is_empty() || event.ctrl || event.alt || event.meta || event.default_prevented() {
         return;
       }
-      let open = seconds.iter().find(|second| second.open.get_untracked());
+      if event.key != "Tab" {
+        let moves = matches!(&*event.key, "ArrowUp" | "ArrowDown" | "Home" | "End") || event.key.chars().count() == 1;
+        if moves && let Some((second, _)) = seconds.iter().find(|(second, _)| second.open.get_untracked()) {
+          second.has_moved_by_keys.store(true, Ordering::Relaxed);
+        }
+        return;
+      }
+      let open = seconds.iter().find(|(second, _)| second.open.get_untracked());
       if !event.focus_within && open.is_none() {
         return;
       }
       event.stop_propagation();
       event.prevent_default();
       let from = stops.iter().position(|stop| match open {
-        Some(second) => is_same(stop, &second.button),
+        Some((second, _)) => is_same(stop, &second.button),
         None => stop.focus_signal().get_untracked(),
       });
       let last = stops.len() - 1;
@@ -211,7 +235,8 @@ impl Floats {
         (None | Some(0), true) => last,
         (Some(at), true) => at - 1,
       };
-      if let Some(second) = open {
+      if let Some((second, picks)) = open {
+        second.takes_what_the_keys_have_gone_to(picks);
         second.close();
       }
       focus.focus(&stops[to]);
@@ -352,13 +377,14 @@ impl Menu {
     // Unless a search keeps it, lurq moves the focus with the pointer, out of a field as well.
     let is_still = self.handle.is_typed_in.get() && !is_keyed;
     let begins = (begins || measured.lines.no_longer_fit()) && !is_keyed;
+    let set_up = |item: MenuItem| {
+      // The tip that lurq has for it would lie over the menu where the window is narrow.
+      let item = item.tooltip_when_cut(false).label_ref(ElementRef::new());
+      let item = item.state(KEYED, is_keyed).state(STILL, is_still);
+      item.state(BEGINS, begins)
+    };
     let line = |entry: MenuEntry| match entry {
-      MenuEntry::Item(item) => {
-        // The tip that lurq has for it would lie over the menu where the window is narrow.
-        let item = item.tooltip_when_cut(false).label_ref(ElementRef::new());
-        let item = item.state(KEYED, is_keyed).state(STILL, is_still);
-        MenuEntry::Item(item.state(BEGINS, begins))
-      }
+      MenuEntry::Item(item) => MenuEntry::Item(set_up(item)),
       entry => entry,
     };
     let parts = with_lines(self.parts);
@@ -371,6 +397,25 @@ impl Menu {
           entries: lines.into_iter().map(line).chain([measured.lines.ruler()]).collect(),
           max_height: 0.0,
         },
+        Part::Picks(picks) => {
+          let picks = picks.into_iter().map(|(item, picked)| {
+            let line = Column::new()
+              .align_items(Alignment::Stretch)
+              .ref_element(picked.element)
+              .child(set_up(item));
+            let has_moved = self.handle.has_moved_by_keys.clone();
+            // lurq gives such a line the focus. While the pointer rests and the arrows move it, no line hears this.
+            let line = match picked.can_be {
+              true => line.on_mouse_enter(move || has_moved.store(false, Ordering::Relaxed)),
+              false => line,
+            };
+            MenuEntry::Element(line.into())
+          });
+          MenuEntry::Scroll {
+            entries: picks.chain([measured.lines.ruler()]).collect(),
+            max_height: 0.0,
+          }
+        }
         Part::Fills(fills) => MenuEntry::Element(fills(room.max(height::ROW))),
         Part::Opens(item, second) => {
           takes += height::ROW;
@@ -434,6 +479,9 @@ impl Menu {
     let placement = self.placement.unwrap_or(Placement::TopEnd);
     let is_open = handle.open.get();
     let begins = !handle.is_drawn.swap(is_open, Ordering::Relaxed) && is_open;
+    if begins {
+      handle.has_moved_by_keys.store(false, Ordering::Relaxed);
+    }
     self
       .within(room, free, handle.heights.get_or_init(Heights::new), begins)
       .inline(false)

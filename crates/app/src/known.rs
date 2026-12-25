@@ -1,5 +1,6 @@
 mod accounts;
 mod busy;
+mod changing;
 mod chats;
 pub(crate) mod connection;
 mod looks;
@@ -7,6 +8,7 @@ mod remembered;
 mod usage;
 
 pub use busy::Busy;
+pub use changing::{Held, Is};
 pub use usage::{Room, allowances};
 
 use std::any::{Any, TypeId};
@@ -22,7 +24,7 @@ use simpleharness_link::agent::{AccountUsage, Limit, Model, Standing};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Now, Waiting};
-use simpleharness_link::later::{Planned, Times, When};
+use simpleharness_link::later::{Planned, When};
 use simpleharness_link::messages::{Ask, Refusal, Reply, Shown, TakenOut, Until, With};
 use simpleharness_link::project::Surroundings;
 use simpleharness_link::runner::Runner;
@@ -713,7 +715,7 @@ pub enum Edits {
   /// The runner keeps it as it was, and holds it back meanwhile.
   Planned {
     number: u64,
-    times: Times,
+    held: Signal<Held>,
     chosen_before: Option<With>,
   },
 }
@@ -732,6 +734,13 @@ impl Editing {
       Edits::Earlier { .. } | Edits::Waiting { .. } => None,
     }
   }
+
+  pub fn awaits_the_runner(&self) -> bool {
+    match &self.what {
+      Edits::Planned { held, .. } => held.with(|held| !matches!(held.is, Is::There { .. })),
+      Edits::Earlier { .. } | Edits::Waiting { .. } => false,
+    }
+  }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -744,6 +753,17 @@ pub struct Attached {
 impl From<Image> for Attached {
   fn from(image: Image) -> Self {
     Self { image, name: None }
+  }
+}
+
+impl Attached {
+  /// The box tells its pictures apart by their bytes, and the same one can be in a message twice.
+  pub fn told_apart(images: Vec<Image>) -> Arc<[Self]> {
+    let images = images.into_iter().map(|Image { media_type, bytes }| {
+      let bytes = Arc::from(&*bytes);
+      Self::from(Image { media_type, bytes })
+    });
+    images.collect()
   }
 }
 

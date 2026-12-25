@@ -483,8 +483,9 @@ What the screens share:
   - Planned messages stand in rows below those that wait, the next one first: "today at 18:30", "every weekday at 9:00, next tomorrow".
     While no agent works, an arrow sends one now; of a series that is one more. The pencil puts it into the box, and sending it keeps
     its time, unless you choose another one with the clock. If you have written something else before it is there, it stays in its row.
-    If it has been sent by the time you send it, or is gone with a part of the chat, your words stay in the box as a new message. The
-    cross removes it, or stops the series.
+    If you close the window meanwhile, it is planned as it was, and the next window has it in the box as you left it, but for pictures
+    that you had added. If it has been sent by the time you send it or open the window again, or is gone with a part of the chat, your
+    words stay in the box as a new message. The cross removes it, or stops the series.
   - One that was missed says "was for today at 9:00, not sent" and waits for the arrow in a row of its own, and what repeats goes on in
     its row below. Where there is little room the words are cut, and of what repeats goes first when it is next.
   - `@` lists files and folders of the project and of its trusted folders above the box, the best match first, each with its folder.

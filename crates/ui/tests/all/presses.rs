@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::MouseButton;
+use lurq::app::events::{MouseButton, with_synthetic_input};
 use lurq::components::{self, Column};
 use lurq::core::Signal;
 use lurq::node::Element;
@@ -279,6 +279,27 @@ fn presses_reach_nothing_that_came_while_they_waited_for_a_frame() {
 }
 
 #[test]
+fn presses_of_a_tool_that_drives_the_window_are_made_when_they_come() {
+  let (pressed, is_open) = (Pressed::default(), Signal::new(false));
+  for mut screen in [unfolds(&pressed, &is_open), changes_places(&pressed)] {
+    let (x, y) = screen.bounds("haiku").center();
+    let press = |screen: &mut screen::Screen| screen.click_at(x, y, MouseButton::Left, 1);
+    screen.wait(DOUBLE * 4);
+    is_open.set(true);
+    press(&mut screen);
+    screen.wait(DOUBLE);
+    pressed.take();
+    let (x, y) = screen.bounds("opus").center();
+    let press = |screen: &mut screen::Screen| screen.click_at(x, y, MouseButton::Left, 1);
+    // The last message of Windows came long before the line did.
+    screen.pressed_before(DOUBLE * 2, press);
+    assert_eq!(pressed.take(), [""; 0], "that of a person has waited since then");
+    screen.pressed_before(DOUBLE * 2, |screen| with_synthetic_input(|| press(screen)));
+    assert_eq!(pressed.take(), ["opus"]);
+  }
+}
+
+#[test]
 fn presses_reach_nothing_that_is_built_and_not_drawn_yet() {
   let (pressed, is_open) = (Pressed::default(), Signal::new(false));
   let mut screen = unfolds(&pressed, &is_open);
@@ -334,27 +355,29 @@ fn presses_are_heard_after_the_clock_was_set_back() {
   }
 }
 
+fn changes_places(pressed: &Pressed) -> Screen {
+  let (pressed, is_first) = (pressed.clone(), Signal::new(false));
+  Screen::of((600, 400), move |ctx| {
+    let presses = Keys::of(ctx).presses().clone();
+    let mut line = |id: &'static str| {
+      let (adds, is_first) = (pressed.clone(), is_first.clone());
+      let does = move || {
+        adds.add(id);
+        is_first.set(true);
+      };
+      let line = quiet(id).id(id).on_click(presses.once(id, does)).mount(ctx);
+      Column::new().key(id).child(line)
+    };
+    let (haiku, opus) = (line("haiku"), line("opus"));
+    let lines = if is_first.get() { [opus, haiku] } else { [haiku, opus] };
+    Column::new().with_children(lines).into()
+  })
+}
+
 #[test]
 fn presses_reach_nothing_that_moved_below_them_while_they_waited_for_a_frame() {
-  let (pressed, is_first) = (Pressed::default(), Signal::new(false));
-  let mut screen = Screen::of((600, 400), {
-    let (pressed, is_first) = (pressed.clone(), is_first.clone());
-    move |ctx| {
-      let presses = Keys::of(ctx).presses().clone();
-      let mut line = |id: &'static str| {
-        let (adds, is_first) = (pressed.clone(), is_first.clone());
-        let does = move || {
-          adds.add(id);
-          is_first.set(true);
-        };
-        let line = quiet(id).id(id).on_click(presses.once(id, does)).mount(ctx);
-        Column::new().key(id).child(line)
-      };
-      let (haiku, opus) = (line("haiku"), line("opus"));
-      let lines = if is_first.get() { [opus, haiku] } else { [haiku, opus] };
-      Column::new().with_children(lines).into()
-    }
-  });
+  let pressed = Pressed::default();
+  let mut screen = changes_places(&pressed);
   let (x, y) = screen.bounds("haiku").center();
   let press = |screen: &mut screen::Screen| screen.click_at(x, y, MouseButton::Left, 1);
   screen.frames_take(DOUBLE * 2);

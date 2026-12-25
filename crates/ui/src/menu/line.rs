@@ -31,12 +31,15 @@ pub(crate) const HELPS: &str = "helps";
 pub(crate) const STILL: &str = "still";
 pub(crate) const TYPED: &str = "typed";
 pub(crate) const BEGINS: &str = "begins";
+pub(crate) const STARTS: &str = "starts";
 const OPENS: &str = "opens";
 const NAMED: &str = "named";
 const WHY: &str = "why";
 /// A renderer is not told of a state, but it can ask for the part that is
 /// styled only in it.
-pub(crate) const TOLD: [&str; 10] = [CHOICE, SWITCH, MORE, OPENS, NAMED, WHY, HELPS, STILL, TYPED, BEGINS];
+pub(crate) const TOLD: [&str; 11] = [
+  CHOICE, SWITCH, MORE, OPENS, NAMED, WHY, HELPS, STILL, TYPED, BEGINS, STARTS,
+];
 
 /// `.detail(..)` is said at the end of a line, and so is why it is `.unavailable(..)`. Neither is ever cut.
 pub trait Line {
@@ -110,7 +113,7 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
   }
   let is = |state: &str| line.recipe.has(told(state));
   let (is_choice, has_switch, is_more, opens) = (is(CHOICE), is(SWITCH), is(MORE), is(OPENS));
-  let (is_still, is_typed, begins) = (is(STILL), is(TYPED), is(BEGINS));
+  let (is_still, is_typed, begins, starts) = (is(STILL), is(TYPED), is(BEGINS), is(STARTS));
   let typed = if is_typed { line.detail.take() } else { None };
   let helps = (is(HELPS) && !line.disabled).then(Given::default);
   if let Some(helps) = &helps {
@@ -234,6 +237,9 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
   if let Some(detail) = &line.detail {
     root = root.describe("a11y_description", detail.clone());
   }
+  if line.disabled {
+    root = root.describe("a11y_disabled", "true");
+  }
   let root = match (is_still, is_typed) {
     // It can still be given the focus, but the pointer finds only the field in it.
     (true, true) => root.hit_test(HitTestBehavior::ContentOnly),
@@ -244,7 +250,7 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
     Some(helps) => helped(root, parts, helps).with_children(turns),
     None => root.with_children(parts),
   };
-  let root = root.autofocus(is_chosen);
+  let root = root.autofocus(starts || is_chosen && !line.disabled);
   let whole = Column::new()
     .align_items(Alignment::Stretch)
     .with_children(hears)

@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::iter::once;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
@@ -13,6 +14,7 @@ use simpleharness_ui::signals::set;
 use tokio::sync::Notify;
 use tokio_util::task::AbortOnDropHandle;
 
+use crate::known::changing::Changing;
 use crate::known::chats::Unsent;
 use crate::known::connection::{No, asking};
 use crate::known::{Inner, Known, Seen, WindowPlace, accounts, chats, lock};
@@ -61,9 +63,17 @@ pub struct Kept {
   #[serde(deserialize_with = "or_none")]
   unsent_new_in: Option<String>,
   #[serde(deserialize_with = "or_none")]
+  changing: BTreeMap<ChatId, Vec<Changing>>,
+  #[serde(deserialize_with = "or_none")]
   tried: BTreeSet<String>,
   #[serde(deserialize_with = "or_none")]
   taken_back: BTreeSet<ChatId>,
+}
+
+enum Written {
+  InChat(ChatId),
+  Changed(ChatId),
+  New,
 }
 
 fn or_none<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(from: D) -> Result<T, D::Error> {
@@ -107,6 +117,7 @@ impl Kept {
       unsent: unsent.in_begun,
       unsent_new: unsent.in_new,
       unsent_new_in: unsent.project_of_new,
+      changing: unsent.changing,
       tried: accounts::tried(known),
       taken_back: chats::taken_back(known),
     }
@@ -122,18 +133,20 @@ impl Kept {
   }
 
   fn leave_out(&mut self) -> bool {
-    let longest = self.unsent.iter().max_by_key(|(_, text)| text.len());
-    let longest = longest.map(|(id, text)| (*id, text.len()));
-    match longest {
-      Some((id, length)) if length > self.unsent_new.len() => {
-        self.unsent.remove(&id);
-        return true;
+    let unsent = self.unsent.iter().map(|(id, text)| (text.len(), Written::InChat(*id)));
+    let changing = self.changing.iter().map(|(id, all)| {
+      let length = all.iter().map(Changing::length).sum();
+      (length, Written::Changed(*id))
+    });
+    let new = once((self.unsent_new.len(), Written::New));
+    let longest = unsent.chain(changing).chain(new).max_by_key(|(length, _)| *length);
+    if let Some((_, longest)) = longest.filter(|(length, _)| *length > 0) {
+      match longest {
+        Written::InChat(id) => drop(self.unsent.remove(&id)),
+        Written::Changed(id) => drop(self.changing.remove(&id)),
+        Written::New => self.unsent_new.clear(),
       }
-      _ if !self.unsent_new.is_empty() => {
-        self.unsent_new.clear();
-        return true;
-      }
-      _ => {}
+      return true;
     }
     if let Some(seen) = &mut self.seen
       && !seen.chats.is_empty()
@@ -175,6 +188,7 @@ pub fn begin(known: &Known, kept: Kept) {
     in_new: kept.unsent_new,
     project_of_new: kept.unsent_new_in,
     in_begun: kept.unsent,
+    changing: kept.changing,
   };
   chats::write_unsent(known, unsent);
 
