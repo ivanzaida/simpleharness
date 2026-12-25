@@ -384,6 +384,7 @@ impl Whole {
       ..look.typography_style(Type::Body.wrapped())
     };
     let (edited, moved, left) = (self.naming.clone(), self.naming.clone(), self.naming.clone());
+    let (presses, focus, own) = (self.keys.presses().clone(), self.focus.clone(), self.field.clone());
     let can_name_files = message.can_name_files();
     let field = TextInput::new(message.text.clone())
       .multiline()
@@ -407,7 +408,13 @@ impl Whole {
         }
       })
       .on_caret(move |caret: &CaretInfo| moved.hears_caret(caret))
-      .on_blur(move || left.ends());
+      .on_blur(move || {
+        left.ends();
+        // The first one has led here, and what has come below the second one is not meant.
+        if presses.are_a_double_click() {
+          focus.focus(&own);
+        }
+      });
     let field = match is_locked {
       true => field,
       false => field.tokens_with(self.naming.in_blue()),
@@ -896,6 +903,7 @@ impl Go {
 /// Not asked by the clock as it goes: with the whole page, that would take the focus from where the next one has just put it.
 fn goes_on_without_the_clock(ctx: &Ctx, clock: &Handle, field: &ElementRef) {
   if has_focus(clock.button()) || clock.is_open_or_still_drawn() {
+    clock.leads_back_no_more();
     ctx.focus(field);
   }
 }

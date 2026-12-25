@@ -305,8 +305,13 @@ fn time_list_takes_what_is_typed_when_one_goes_on_without_enter() {
     ("Right 3 0 Left 1 8 Tab", vec![time(9, 30), time(18, 30)], false),
     ("1 8 Enter Tab", vec![time(18, 0)], false),
     ("1 8 Esc", vec![], false),
-    ("Down Down Tab", vec![], false),
+    ("Down Down Tab", vec![time(11, 0)], false),
+    ("Down Shift+Tab", vec![time(10, 0)], false),
+    ("End Tab", vec![time(23, 0)], false),
+    ("Right Down Tab", vec![time(9, 5)], false),
     ("Down Right Tab", vec![], false),
+    ("Down Esc", vec![], false),
+    ("Tab", vec![], false),
   ] {
     let shown = Shown::new(any(time(9, 0)));
     let mut screen = shown.opened();
@@ -366,6 +371,24 @@ fn time_list_takes_what_is_typed_when_the_pointer_goes_on() {
   screen.settle();
   screen.key("Tab");
   assert_eq!(shown.heard(), [], "nobody has meant that one");
+
+  for (keys, goes_on, expected) in [
+    ("Down", "beside", vec![]),
+    ("Down", "over another", vec![]),
+    ("over another", "Down", vec![time(13, 30)]),
+  ] {
+    let mut screen = shown.opened();
+    for step in [keys, goes_on] {
+      match step {
+        "beside" => screen.click_at(450.0, 450.0, lurq::app::events::MouseButton::Left, 1),
+        "over another" => screen.hover(&hour(12)),
+        key => screen.key(key),
+      }
+      screen.settle();
+    }
+    screen.key("Tab");
+    assert_eq!(shown.heard(), expected, "{keys}, then {goes_on}");
+  }
 }
 
 #[test]
