@@ -30,7 +30,7 @@ impl Command {
     }
   }
 
-  /// What stands behind it. `None` if the text does not begin with it.
+  /// `None` if the text does not begin with it.
   pub fn words<'a>(&self, text: &'a str) -> Option<&'a str> {
     let behind = text.trim_start().strip_prefix('/')?.strip_prefix(self.name())?;
     (behind.is_empty() || behind.starts_with(char::is_whitespace)).then(|| behind.trim())

@@ -561,6 +561,35 @@ async fn slash_compact_is_refused_where_there_is_nothing_to_sum_up() {
 }
 
 #[tokio::test]
+async fn slash_compact_waits_for_the_answer_to_a_plan_and_leaves_it_to_be_wanted() {
+  let office = Office::new(&[("app/a.txt", "one\n")]).await;
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  let _goes_on = goes_on_as_in_rooms(&room);
+  let play = async |stage: Stage| {
+    succeeds(stage.uses("present_plan", plan()).await);
+    succeeds(stage.uses("write_file", writes("b.txt")).await);
+  };
+  sends_plan(&office, &room, scene(play)).await;
+  let number = plan_shown(&mut screen).await;
+  let compact = || picked(Command::Compact, "/compact");
+  sends(&room, compact(), CLAUDE).await.unwrap();
+  assert_eq!(office.cast.given().len(), 1);
+  office.cast.plays(CLAUDE, says("aside", "All is well."));
+  room.answer(number, yes(false)).await.unwrap();
+  let is_compacted = |what: &What| matches!(what, What::Compacted(Compacted::Done { .. }));
+  screen.until(is_compacted).await;
+  assert!(office.path("app/b.txt").exists());
+
+  sends_plan(&office, &room, says("c", "Which lines are blank?")).await;
+  screen.done().await;
+  office.cast.plays(CLAUDE, says("aside", "They want a plan."));
+  sends(&room, compact(), CLAUDE).await.unwrap();
+  screen.until(is_compacted).await;
+  assert!(room.chat().still_wants_plan().await.unwrap());
+}
+
+#[tokio::test]
 async fn slash_compact_leaves_a_task_running_and_the_agent_hears_of_its_end_after_that() {
   let office = Office::new(&[]).await;
   let room = office.room(Mode::Autopilot).await;

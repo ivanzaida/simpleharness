@@ -79,7 +79,6 @@ impl<'a> Told<'a> {
   }
 }
 
-/// What it was told with a skill or a command, behind the words of the person.
 pub fn picked(message: &str) -> Option<&str> {
   let at = PICKED.iter().filter_map(|begins| {
     let at = message.find(&format!("\n\n{begins}"))?;
@@ -92,7 +91,7 @@ pub fn wants_plan(message: &str) -> bool {
   picked(message).is_some_and(|picked| picked.starts_with(PICKED[2]))
 }
 
-/// What is to be kept. `None` if it is not asked for a summary.
+/// `None` if it is not asked for a summary.
 pub fn keep(prompt: &str) -> Option<&str> {
   let (_, request) = prompt.split_once(WANTS_SUMMARY)?;
   let keep = request
