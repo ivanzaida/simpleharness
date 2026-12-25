@@ -72,6 +72,10 @@ pub enum Ask {
   Remember(Value),
   Remembered,
 
+  /// The chat that the person has before them in this window, `None` while it is minimized or another program is in front.
+  /// Windows gives no notice about it. This holds until the window says something else or goes.
+  LooksAt(Option<ChatId>),
+
   Begin {
     project: String,
     /// Without one it is the mode that is set for new chats of this project.

@@ -19,7 +19,7 @@ use super::changes::returning::{self, Put, Reach};
 use super::changes::{Files, Texts, Told};
 use super::database::{self, Batch, Ends, Found, Session};
 use super::kind::Kind;
-use super::list::List;
+use super::list::{Happened, List};
 use super::turns::Turn;
 use super::{ChatError, pieces};
 use crate::question::{Choice, Picked, PlanReply, fits};
@@ -246,7 +246,11 @@ impl Shared {
   pub fn change<T>(&self, work: impl FnOnce(&mut State) -> T) -> T {
     let mut state = self.state();
     let (save_at, before) = (state.save_at, (state.now(), state.outcome));
+    let known = state.unsaved.len();
     let made = work(&mut state);
+    for new in state.unsaved.get(known..).unwrap_or_default() {
+      self.list.tells(self.chat, Happened::Entry(new.entry.clone()));
+    }
     if state.save_at != save_at {
       self.to_save.notify_one();
     }
@@ -261,6 +265,12 @@ impl Shared {
   pub fn append(&self, what: What) -> u64 {
     let new = New::from(what);
     self.change(|state| state.append(new))
+  }
+
+  /// Not with the entry of the beginning: a turn that takes the place of another one is written with it in one go.
+  pub fn begins(&self, agent: &str, account: &str) {
+    let (agent, account) = (agent.to_owned(), account.to_owned());
+    self.list.tells(self.chat, Happened::Begins { agent, account });
   }
 
   pub async fn note(&self, what: Arc<Meant>) -> Result<u64, String> {
