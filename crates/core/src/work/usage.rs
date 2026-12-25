@@ -27,6 +27,9 @@ use crate::tasks::now;
 const NAME: &str = "usage";
 const PROGRAMS_AT_ONCE: usize = 2;
 pub const NOT_TWICE_WITHIN: Duration = Duration::from_secs(20);
+const ALL: u8 = 100;
+/// In milliseconds. The time of one reset need not be the same to the second each time that it is told.
+const ONE_RESET: u64 = 60 * 60 * 1000;
 
 fn lasts(source: Source) -> Duration {
   match source {
@@ -275,9 +278,39 @@ impl Place {
     let mut same =
       known.filter(|known| known.length_in_minutes == limit.length_in_minutes && is_one_model(known, &limit));
     if let Some(known) = same.next() {
-      known.percent = limit.percent;
-      known.resets = limit.resets.or(known.resets);
+      // It can be rounded up, and with 100 all models would count as used up. That is for the account to say.
+      let limit = UsedLimit {
+        percent: limit.percent.min(known.percent.max(ALL - 1)),
+        resets: limit.resets.or(known.resets),
+        ..limit
+      };
+      known.percent = percent_now(known, &limit);
+      known.resets = limit.resets;
     }
+  }
+
+  fn hears(&mut self, mut quota: Quota) {
+    let known = self.said.iter().flat_map(|said| &said.quota.limits);
+    // After 100 even one percent less counts, for then the models can be used again.
+    let known: Vec<_> = known.filter(|known| known.percent < ALL).collect();
+    for limit in &mut quota.limits {
+      let is_same =
+        |known: &&&UsedLimit| (known.length_in_minutes, &known.model) == (limit.length_in_minutes, &limit.model);
+      if let Some(known) = known.iter().find(is_same) {
+        limit.percent = percent_now(known, limit);
+      }
+    }
+    self.said = Some(Said { at: now(), quota });
+  }
+}
+
+/// A turn and an ask round in two ways: the same state can be 83 percent for the one and 82 for the other.
+fn percent_now(known: &UsedLimit, limit: &UsedLimit) -> u8 {
+  let resets = known.resets.zip(limit.resets);
+  let is_one_period = resets.is_some_and(|(known, now)| known.abs_diff(now) < ONE_RESET);
+  match is_one_period && limit.percent + 1 == known.percent {
+    true => known.percent,
+    false => limit.percent,
   }
 }
 
@@ -411,7 +444,7 @@ impl List {
       place.answered = Some(Instant::now());
       place.unsaid = match answer {
         Ok(Some(quota)) => {
-          place.said = Some(Said { at: now(), quota });
+          place.hears(quota);
           None
         }
         Ok(None) => {
@@ -719,5 +752,59 @@ mod tests {
     let mut unknown = Place::default();
     unknown.renew(limit(300, None, 50, None));
     assert_eq!(unknown.said, None, "one limit is not all of them");
+  }
+
+  #[test]
+  fn usage_does_not_go_back_because_it_is_rounded_in_another_way() {
+    let week = |percent, resets| limit(7 * 24 * 60, None, percent, resets);
+    let monday = SAID_AT + 1000 * MINUTE;
+    let next_monday = Some(monday + 7 * 24 * 60 * MINUTE);
+    let asked = |percent, resets| Quota {
+      limits: vec![week(percent, resets)],
+      ..Quota::default()
+    };
+    for by_a_turn in [false, true] {
+      for (before, now, resets, shown) in [
+        (83, 82, Some(monday), 83),
+        (83, 82, Some(monday - SECOND), 83),
+        (83, 83, Some(monday), 83),
+        (83, 84, Some(monday), 84),
+        (83, 81, Some(monday), 81),
+        (83, 82, next_monday, 82),
+        (1, 0, next_monday, 0),
+      ] {
+        let mut place = known(vec![week(before, Some(monday))]);
+        match by_a_turn {
+          true => place.renew(week(now, resets)),
+          false => place.hears(asked(now, resets)),
+        }
+        let said = &place.said.unwrap().quota.limits[0];
+        assert_eq!((said.percent, said.resets), (shown, resets), "{before}, then {now}");
+      }
+    }
+
+    let mut unused = known(vec![week(1, Some(monday))]);
+    unused.hears(asked(0, None));
+    assert_eq!(unused.said.unwrap().quota.limits, [week(0, None)]);
+  }
+
+  #[test]
+  fn usage_is_all_only_if_the_account_says_so() {
+    let session = |percent| limit(300, None, percent, Some(SAID_AT + MINUTE));
+    let mut place = known(vec![session(99)]);
+    let percent = |place: &Place| place.said.as_ref().unwrap().quota.limits[0].percent;
+    let asked = |percent| Quota {
+      limits: vec![session(percent)],
+      ..Quota::default()
+    };
+    place.renew(session(100));
+    assert_eq!(percent(&place), 99);
+    place.hears(asked(100));
+    for share in [100, 99] {
+      place.renew(session(share));
+      assert_eq!(percent(&place), 100);
+    }
+    place.hears(asked(99));
+    assert_eq!(percent(&place), 99);
   }
 }
