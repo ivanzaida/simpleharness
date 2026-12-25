@@ -162,7 +162,7 @@ impl Read {
 
 /// Whoever wrote the text could not know the two lines, so it cannot pretend to be over. The window shows only what stands
 /// between them, and finds them by these words.
-pub(super) fn from_outside(from: &str, text: &str) -> Result<String, String> {
+pub(crate) fn from_outside(from: &str, text: &str) -> Result<String, String> {
   let mut code = [0; 6];
   getrandom::fill(&mut code).map_err(|error| format!("Nothing can be marked as coming from outside: {error}."))?;
   let code: String = code.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -509,6 +509,7 @@ mod tests {
         known: &|_| None,
         account: None,
         given_up: &CancellationToken::new(),
+        asked_at: &std::sync::OnceLock::new(),
       });
       let plan = plan.unwrap();
       assert_eq!(plan.needs, [Need::Page { url: url.clone() }]);

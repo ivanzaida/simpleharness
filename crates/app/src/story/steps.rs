@@ -1,6 +1,6 @@
 pub mod explored;
 mod ran;
-mod tested;
+pub mod tested;
 pub mod words;
 
 use std::sync::Arc;

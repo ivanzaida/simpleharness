@@ -12,6 +12,7 @@ Part of [the built-in tools](../tools.md).
 | `shell` | `powershell` or `bash`, optional | Windows PowerShell 5.1 unless it says `bash`, which is Git Bash and offered only if Git is installed |
 | `timeout` | number, optional | how long to wait for its end, in milliseconds: 120,000 if left out; more than 600,000 counts as that |
 | `run_in_background` | yes or no, optional | do not wait for it at all |
+| `wake` | text, optional | what the agent is told of it in the background, besides its end: a pattern for lines, or `never` for nothing, see [being told](#an-agent-is-told-when-a-task-ends) |
 
 Each command has a shell of its own, so a folder or a variable set by one is gone for the next. The answer says how it
 ended and what was printed, errors and all, in the order it came:
@@ -64,6 +65,46 @@ when the window is closed. It ends by itself, when you or an agent stop it, or w
 and everything it has started ends with it. Stop during a turn ends the command that the agent is waiting for, with all
 it started, and leaves the background alone.
 
+### An agent is told when a task ends
+
+An agent need not wait for a command that takes long. It ends its turn, and when the command has ended it is told and goes on, also
+when no window is open. The runner stays until then.
+
+- **Which commands.** Those that were started with `run_in_background` and those that went there because they took long. What a
+  command that is over has only left running wakes nobody when it ends, and neither does a task that you or an agent have stopped,
+  or that ended with the runner.
+- **When.** An agent that works is told after its current step, once a question or an approval that is open has its answer. If
+  nothing works, a turn begins by itself, with the agent, the account, the model and the effort that started the command. If another
+  agent works, that turn begins after its own. A message of yours that waits goes first, and what the agent has not been told yet
+  comes together with it. What ends within a second begins one turn.
+- **What it reads.** The number of the task, its command, the exit code, how long it took and what it has printed since the agent
+  last read it, with the limits of `run_command`; of several tasks at once no more than 64 KB together. An agent that has read it to
+  its end with `task_output` is not told a second time.
+- **With `wake`** it is told of lines as well, while the command goes on, and of those that something prints which a command has left
+  running: a pattern as [`search`](finding.md) takes it, such as
+  `Listening on|^error`. A line counts once it is over, without its colours; of a progress bar only its last state, and of a very long
+  line the first 4 KB. Lines that come within a second are told together, then at most every 30 seconds, 20 of them and how many more
+  there were. `never` tells nothing, not even the end.
+- **It is no order.** The message says that it comes from the app and not from you, and what a program has printed stands between
+  two lines with a random code, as a web page does. A turn that begins in this way may do what the mode of the chat allows at that
+  moment, and asks for everything else as always.
+- **A helper** is told as long as it works. After that the agent of the chat is told, and which helper had started it.
+
+Nobody is told by itself, and the chat keeps it for you to pass on, with a button beside the line of the task:
+
+- after you have pressed Stop or gone back in the chat, and after the runner was started again, until you say something. Your next
+  message brings it along, and so does "Try again";
+- if the account is at its limit or signed out, or something else keeps the turn from beginning. The reason is kept with it, and it
+  can be told with another account of the same agent;
+- after 20 turns in a row that began by themselves, without a message or an answer from you. So an agent that starts one task after
+  the other does not use up an account overnight.
+
+It stands in the chat like a message, where the agent got it, as one line with the command and what became of it. A click on that opens
+the output of the task. Going back to before it makes it untold again, and a command whose call
+you have gone back behind wakes nobody any more. An agent that joins later reads there what has ended, without what it printed.
+
+### What is kept
+
 The last hundred commands of a chat that are over can still be looked at. Those of all chats together take no more than
 1 GB of the disk: what was over first goes first. All of it is gone when the runner ends.
 
@@ -79,6 +120,8 @@ The last hundred commands of a chat that are over can still be looked at. Those 
 It gives what is new since the same agent last read it, and says whether the task still runs. An agent that has not read
 it yet gets all of it, with the limits of `run_command`. Two helpers of the same kind count as the same agent, and so
 does one that had to begin anew. They read `from_start` to get what the other one was told.
+
+When the task ends the agent is told anyway, so it waits here only for what it needs within its turn.
 
 Whatever it waits for, it answers when the command ends, even if that leaves something running, and at once if the
 command had ended before without the agent being told. Asked to wait for the `end` again, it waits until the rest is over

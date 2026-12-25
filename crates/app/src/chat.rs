@@ -25,6 +25,7 @@ pub mod transcript;
 pub mod unanswered;
 pub mod under_box;
 pub mod waiting;
+pub mod woken;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;

@@ -7,6 +7,7 @@ use simpleharness_link::question::Who;
 use simpleharness_link::task::Task;
 use simpleharness_link::visible::{name_read_back, name_written_out};
 use simpleharness_ui::approval::{About, Listed, Offer, Want};
+use simpleharness_ui::clock::Clock;
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::{Part as Piece, Words};
 use simpleharness_ui::words::split_path;
@@ -58,6 +59,7 @@ pub fn wants(
   said: &Said<'_>,
   project: Option<&str>,
   shown: Option<&Proposal>,
+  clock: &Clock,
 ) -> Vec<Want> {
   let files = Files::of(approval);
   let mut wants = Vec::new();
@@ -119,7 +121,7 @@ pub fn wants(
           tool: url.as_str().to_owned(),
           sent: sent.into_iter().collect(),
         };
-        let open = want(words, "approvals.open", about, []);
+        let open = want(words, "approvals.open", about, &[]);
         wants.push(match script {
           Part::Whole(_) => open,
           Part::LeftOut { bytes } => open.without(*bytes),
@@ -132,7 +134,7 @@ pub fn wants(
       } => {
         let name = format!("{server} {tool}");
         wants.push(match arguments {
-          Part::Whole(arguments) => want(words, "approvals.use", used(words, name, arguments), []),
+          Part::Whole(arguments) => want(words, "approvals.use", used(words, name, arguments), &[]),
           Part::LeftOut { bytes } => code(words, "approvals.use", &name).without(*bytes),
         });
       }
@@ -141,13 +143,24 @@ pub fn wants(
           words,
           "approvals.read_from",
           About::Code(uri.clone()),
-          [("server", server.as_str())],
+          &[("server", server.as_str())],
         ),
         None => {
           let all = words.t_args("approvals.resources", [("server", server)]);
-          want(words, "approvals.list_resources", About::Words(all.to_string()), [])
+          want(words, "approvals.list_resources", About::Words(all.to_string()), &[])
         }
       }),
+      Need::Later { message, times } => {
+        let (now, zone) = (clock.by_the_minute(), clock.zone());
+        let (key, values) = words.goes_on(times, now, &zone);
+        let values: Vec<_> = values.iter().map(|(name, value)| (*name, value.as_str())).collect();
+        let end = words.planned_end(times, now, &zone);
+        let about = About::Message {
+          words: message.clone(),
+          end: end.map(|end| words.t_args("approvals.later_end", [("end", end)]).to_string()),
+        };
+        wants.push(want(words, key, about, &values));
+      }
     }
   }
   wants
@@ -195,7 +208,7 @@ pub fn offers(words: &Words, approval: &Approval) -> Vec<Offer> {
 const USUAL_SHELL: &str = "PowerShell";
 
 /// `about` stands at the place of the text that `others` say nothing of.
-fn want<const OTHERS: usize>(words: &Words, key: &str, about: About, others: [(&str, &str); OTHERS]) -> Want {
+fn want(words: &Words, key: &str, about: About, others: &[(&str, &str)]) -> Want {
   let (mut verb, mut beside, mut is_beside) = (String::new(), String::new(), false);
   for piece in words.t_parts(key) {
     let says = match &piece {
@@ -223,7 +236,7 @@ fn want<const OTHERS: usize>(words: &Words, key: &str, about: About, others: [(&
 }
 
 fn code(words: &Words, key: &str, code: &str) -> Want {
-  want(words, key, About::Code(code.to_owned()), [])
+  want(words, key, About::Code(code.to_owned()), &[])
 }
 
 trait With: Sized {
@@ -267,7 +280,7 @@ fn because(words: &Words, special: &Special, path: &str) -> Arc<str> {
 }
 
 fn typed(words: &Words, command: &str, text: &Part<String>, close: bool) -> Want {
-  let types = |about: About| want(words, "approvals.type", about, [("command", command)]);
+  let types = |about: About| want(words, "approvals.type", about, &[("command", command)]);
   let want = match text {
     Part::Whole(text) if text.is_empty() && close => return code(words, "approvals.close_input", command),
     Part::Whole(text) => types(About::Typed(text.clone())),
@@ -320,7 +333,7 @@ impl<'a> Files<'a> {
         true => About::Link(file.path.to_owned()),
         false => About::Code(file.path.to_owned()),
       };
-      let mut want = want(words, file.change().key(), about, []).beside(why).beside(cut);
+      let mut want = want(words, file.change().key(), about, &[]).beside(why).beside(cut);
       (want.lines, want.left_out_bytes) = (lines, file.bytes_left_out());
       wants.push(want);
       return;
@@ -332,7 +345,7 @@ impl<'a> Files<'a> {
       Change::Edits
     };
     let files = about(words.t_count("approvals.files", self.0.len()).to_string());
-    let mut all = want(words, change.key_of_many(), files, []).beside(cut);
+    let mut all = want(words, change.key_of_many(), files, &[]).beside(cut);
     all.lines = lines;
     wants.push(all);
     for file in &self.0 {

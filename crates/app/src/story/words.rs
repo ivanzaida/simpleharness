@@ -102,7 +102,11 @@ impl Outcome {
 
 impl Step {
   pub fn result(&self, words: &Words) -> Option<String> {
-    let all: Vec<_> = self.result.iter().map(|outcome| outcome.says(words)).collect();
-    (!all.is_empty()).then(|| all.join(", "))
+    together(&self.result, words)
   }
+}
+
+pub fn together(result: &[Outcome], words: &Words) -> Option<String> {
+  let all: Vec<_> = result.iter().map(|outcome| outcome.says(words)).collect();
+  (!all.is_empty()).then(|| all.join(", "))
 }

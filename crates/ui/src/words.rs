@@ -1,4 +1,5 @@
 pub mod named;
+pub(crate) mod planned;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -139,13 +140,18 @@ impl Words {
       1 => says.tomorrow,
       // In a week it is the same day again, which would be taken for today.
       2..=6 => says.from_monday[until.weekday().to_monday_zero_offset() as usize],
-      _ => {
-        let month = self.t(MONTHS[until.month() as usize - 1]);
-        let day = until.day().to_string();
-        return self.t_args(says.later, [("day", &*day), ("month", &*month), ("time", &*time)]);
-      }
+      _ => return self.on_a_day(says.later, &until),
     };
     self.t_args(key, [("time", time)])
+  }
+
+  fn on_a_day(&self, key: &str, at: &ZonedDateTime) -> Arc<str> {
+    let values = [
+      ("day", at.day().to_string()),
+      ("month", self.t(MONTHS[at.month() as usize - 1]).to_string()),
+      ("time", at.strftime("%H:%M").to_string()),
+    ];
+    self.t_args(key, values)
   }
 
   /// `None` for the agent of the chat itself.

@@ -4,7 +4,8 @@ Part of [the built-in tools](../tools.md).
 
 A description of every tool in every request would cost tokens and make the choice harder. So the rarely used ones, and those of
 a server that has very many, are left out of the list. An agent gets two tools instead: one that finds them, and one that calls
-what was found. If nothing is left out, neither of the two is offered. They never ask for your approval themselves.
+what was found. If nothing is left out, neither of the two is offered: a helper without such a server has none of them, for of the
+built-in tools only [`schedule`](later.md) is found like this, and it has no `schedule`. They never ask for your approval themselves.
 
 ## `find_tools`
 

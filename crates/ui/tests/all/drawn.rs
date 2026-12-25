@@ -231,6 +231,7 @@ fn chat(id: &str, is_selected: bool, renaming: Option<Element>) -> ChatRow {
     id: id.into(),
     name: "Winter timetable parser".to_owned(),
     mark: None,
+    next_message: None,
     age: String::new(),
     is_selected,
     menu: None,

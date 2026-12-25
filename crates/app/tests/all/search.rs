@@ -178,6 +178,7 @@ impl Component for ChatLine {
       id: format!("chat-{chat}").into(),
       name: words.chat_name(&shown.chat).to_string(),
       mark: self.desk.known.mark(&shown),
+      next_message: None,
       age: words.ago(Ago::of(shown.chat.changed, now())).to_string(),
       is_selected: self.desk.places.now().get() == Place::Chat(chat),
       menu: Some(more),
@@ -473,7 +474,11 @@ fn search_goes_with_the_news() {
   let seen = screen.desk.known.remembered().seen.clone();
   for (all_before, expected) in [(0, &[Shade::Link.value(Theme::Dark)][..]), (now(), &[])] {
     let chats = BTreeMap::new();
-    seen.set(Arc::new(Seen { all_before, chats }));
+    seen.set(Arc::new(Seen {
+      all_before,
+      chats,
+      ..Seen::default()
+    }));
     screen.settle();
     assert_eq!(dots(&mut screen, "search-chats-40"), expected);
   }

@@ -19,7 +19,7 @@ use super::models;
 use super::place::{Memory, Place};
 use super::scene::{Scene, unique};
 use super::site::{self, Site};
-use super::told::{Told, first_word, repeated};
+use super::told::{Told, first_word, in_short, repeated};
 use super::{usage, words};
 
 const WRONG: &str = "wrong";
@@ -137,7 +137,19 @@ impl Actor {
     if told.is_begun {
       scene.say("I go on where this was cut off.").await;
     }
-    let done = words::act(&word, &mut scene, told.is_begun).await;
+    let done = match told.by_app {
+      Some(by_app) if told.message.is_none() && !told.is_begun => {
+        words::go_on(&word, &mut scene, by_app).await;
+        Ok(())
+      }
+      by_app => {
+        if let Some(by_app) = by_app {
+          let short = in_short(by_app);
+          scene.say(&format!("The app has told me this:\n\n{short}")).await;
+        }
+        words::act(&word, &mut scene, told.is_begun).await
+      }
+    };
     memory.tokens = scene.end().await;
     self.remember(&session, &memory)?;
     done

@@ -2,10 +2,11 @@ use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
+use jiff::ZonedDateTime;
 use serde_json::Value;
 use tokio::sync::OwnedMutexGuard;
 use tokio_util::sync::CancellationToken;
@@ -148,6 +149,7 @@ impl Toolbox for Door {
       },
       called: call.tool.clone(),
       given_up: given_up.clone(),
+      asked_at: OnceLock::new(),
     });
     Box::pin(async move {
       let _guard = given_up.drop_guard();
@@ -186,6 +188,7 @@ struct Visit {
   who: Who,
   called: String,
   given_up: CancellationToken,
+  asked_at: OnceLock<ZonedDateTime>,
 }
 
 type Changing = Option<OwnedMutexGuard<()>>;
@@ -272,6 +275,7 @@ impl Visit {
         workspace: &self.door.desk.workspace,
         known: &known,
         given_up: &self.given_up,
+        asked_at: &self.asked_at,
       })
     });
     let Plan { mut needs, act } = match plan {

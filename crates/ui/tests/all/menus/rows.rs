@@ -42,6 +42,7 @@ fn chat(id: &str, name: &str, heard: &Heard) -> ChatRow {
     id: id.into(),
     name: name.to_owned(),
     mark: None,
+    next_message: None,
     age: "4m".to_owned(),
     is_selected: false,
     menu: None,

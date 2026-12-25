@@ -5,6 +5,7 @@ use simpleharness_link::agent::{AccountUsage, Limit};
 use simpleharness_link::approval::{Decision, Mode};
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{ChatId, Entry, Message, Next, Now, Question, Reply as Answer, Waiting, What};
+use simpleharness_link::later::Planned;
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Shown, With};
 use simpleharness_link::runner::{Runner, RunnerError};
 use simpleharness_link::server::ServerStatus;
@@ -12,6 +13,7 @@ use simpleharness_link::settings::{AgentKind, Change, NewAccount, Settings};
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::{Ended, Step};
 use simpleharness_link::window::{Heard, Link};
+use simpleharness_link::woken::Untold;
 use tokio::time::timeout;
 use url::Url;
 
@@ -44,6 +46,8 @@ pub struct Opened {
   pub tasks: Option<Vec<Task>>,
   pub files: Option<Vec<Edited>>,
   pub waiting: Option<Vec<Waiting>>,
+  pub untold: Vec<Untold>,
+  pub planned: Vec<Planned>,
   pub lost: Option<String>,
   /// Where the runner took entries back.
   pub back: Vec<u64>,
@@ -292,9 +296,14 @@ impl Screen {
             assert!(!entries.is_empty());
             open.add(entries);
           }
-          Next::Waiting { entries, waiting } => {
+          Next::Waiting {
+            entries,
+            waiting,
+            untold,
+            planned,
+          } => {
             open.add(entries);
-            open.waiting = Some(waiting);
+            (open.waiting, open.untold, open.planned) = (Some(waiting), untold, planned);
           }
           Next::Back(to) => {
             open.entries.retain(|entry| entry.number <= to);

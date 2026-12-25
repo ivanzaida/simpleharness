@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use crate::chat::Begun;
 use crate::told::Told;
+use crate::woken::OfTask;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -151,6 +152,7 @@ pub enum HelperNews {
     call: String,
   },
   Step(Step),
+  Woken(Vec<OfTask>),
   Ended(Ended),
 }
 

@@ -120,7 +120,15 @@ impl Component for ApprovalRow {
       number: asked.number,
       agent: asked.who.agent.clone(),
       asked_by: words.asked_by(&asked.who).map(|asked_by| asked_by.to_string()),
-      wants: words::wants(&words, asks, &said, project.as_deref(), shown.as_ref()).into(),
+      wants: words::wants(
+        &words,
+        asks,
+        &said,
+        project.as_deref(),
+        shown.as_ref(),
+        &self.desk.clock,
+      )
+      .into(),
       offers: words::offers(&words, asks).into(),
       can_be_allowed,
       can_be_answered: !self.desk.known.is_away(),

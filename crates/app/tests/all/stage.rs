@@ -692,7 +692,7 @@ impl<'a> Line<'a> {
       let Note::News(News::Next { next, .. }) = note else {
         return false;
       };
-      matches!(next, Next::Waiting { entries, waiting } if entries.is_empty() && waiting.is_empty())
+      matches!(next, Next::Waiting { entries, waiting, .. } if entries.is_empty() && waiting.is_empty())
     };
     let hears = self.hears();
     hears.iter().filter(|note| !says_nothing(note)).map(short).collect()

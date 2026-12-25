@@ -1,7 +1,8 @@
 use lurq::core::Effect;
 use simpleharness_link::chat::Begun;
 use simpleharness_link::messages::With;
-use simpleharness_link::told::Value;
+use simpleharness_link::settings::Account;
+use simpleharness_link::told::{Told, Value};
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::signals::set;
@@ -38,10 +39,7 @@ pub fn met(known: &Known, end: &End) -> Option<String> {
     return None;
   };
   match told.key.as_str() {
-    "agent.model_at_limit" => match told.values.get("model")? {
-      Value::Text(model) => Some(model.clone()),
-      Value::Number(_) | Value::Told(_) => None,
-    },
+    "agent.model_at_limit" => model_in(told),
     // It was saved before there were keys.
     "" => {
       let model = end.by.model.clone().or_else(|| first(known, &end.by.account));
@@ -51,12 +49,29 @@ pub fn met(known: &Known, end: &End) -> Option<String> {
   }
 }
 
+pub fn model_in(told: &Told) -> Option<String> {
+  match told.values.get("model")? {
+    Value::Text(model) => Some(model.clone()),
+    Value::Number(_) | Value::Told(_) => None,
+  }
+}
+
 fn is_used_up(known: &Known, with: &With) -> bool {
   let model = filled(known, with.clone()).model;
   known.used_up(&with.account, model.as_deref()).is_some()
 }
 
 fn free(known: &Known, before: &With) -> Option<With> {
+  let (own, others) = own_and_others(known, before);
+  first_free(known, before, own).or_else(|| first_free(known, before, others))
+}
+
+pub fn free_of_its_agent(known: &Known, before: &With) -> Option<With> {
+  let (own, _) = own_and_others(known, before);
+  first_free(known, before, own)
+}
+
+fn own_and_others(known: &Known, before: &With) -> (Vec<Account>, Vec<Account>) {
   let (own, others): (Vec<_>, Vec<_>) = known
     .agents()
     .into_iter()
@@ -65,8 +80,13 @@ fn free(known: &Known, before: &With) -> Option<With> {
   let mut own = own.concat();
   if let Some(at) = own.iter().position(|account| account.id == before.account) {
     own.rotate_left(at);
+    own.remove(0);
   }
-  own.into_iter().skip(1).chain(others.concat()).find_map(|account| {
+  (own, others.concat())
+}
+
+fn first_free(known: &Known, before: &With, accounts: Vec<Account>) -> Option<With> {
+  accounts.into_iter().find_map(|account| {
     if !matches!(known.standing(&account.id).get(), Said::Is(_)) {
       return None;
     }

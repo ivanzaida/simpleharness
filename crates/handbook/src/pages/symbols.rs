@@ -43,6 +43,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     ("folders", "Trusted folders"),
     ("git-branch", "Branch"),
     ("square-terminal", "Command or background task"),
+    ("clock", "Message that goes later"),
     ("wrench", "Built-in tools"),
     ("lock", "Value that stays hidden"),
   ];

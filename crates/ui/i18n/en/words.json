@@ -28,6 +28,19 @@
     }
   },
   "asked_by": "{{helper}}, for {{agent}}",
+  "at": {
+    "today": "today at {{time}}",
+    "tomorrow": "tomorrow at {{time}}",
+    "monday": "on Monday at {{time}}",
+    "tuesday": "on Tuesday at {{time}}",
+    "wednesday": "on Wednesday at {{time}}",
+    "thursday": "on Thursday at {{time}}",
+    "friday": "on Friday at {{time}}",
+    "saturday": "on Saturday at {{time}}",
+    "sunday": "on Sunday at {{time}}",
+    "later": "on {{day}} {{month}} at {{time}}",
+    "later_year": "on {{day}} {{month}} {{year}} at {{time}}"
+  },
   "back": {
     "today": "back at {{time}}",
     "tomorrow": "back tomorrow at {{time}}",
@@ -40,6 +53,19 @@
     "sunday": "back on Sunday at {{time}}",
     "later": "back on {{day}} {{month}} at {{time}}"
   },
+  "day": {
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "monday": "Monday",
+    "tuesday": "Tuesday",
+    "wednesday": "Wednesday",
+    "thursday": "Thursday",
+    "friday": "Friday",
+    "saturday": "Saturday",
+    "sunday": "Sunday",
+    "later": "{{day}} {{month}}",
+    "later_year": "{{day}} {{month}} {{year}}"
+  },
   "effort": {
     "low": "Low",
     "medium": "Medium",
@@ -47,6 +73,53 @@
     "extra_high": "Extra high",
     "max": "Max",
     "persistent": "Persistent"
+  },
+  "every": {
+    "day": "every day at {{time}}",
+    "end": {
+      "one": "once, {{last}}",
+      "other": "{{count}} times, the last {{last}}"
+    },
+    "hours": {
+      "one": "every hour",
+      "other": "every {{count}} hours"
+    },
+    "minutes": {
+      "one": "every minute",
+      "other": "every {{count}} minutes"
+    },
+    "next": "{{often}}, next {{next}}",
+    "next_at": "{{often}}, next at {{time}}",
+    "weekday": "every weekday at {{time}}"
+  },
+  "for": {
+    "yesterday": "yesterday at {{time}}",
+    "today": "today at {{time}}",
+    "tomorrow": "tomorrow at {{time}}",
+    "monday": "Monday at {{time}}",
+    "tuesday": "Tuesday at {{time}}",
+    "wednesday": "Wednesday at {{time}}",
+    "thursday": "Thursday at {{time}}",
+    "friday": "Friday at {{time}}",
+    "saturday": "Saturday at {{time}}",
+    "sunday": "Sunday at {{time}}",
+    "later": "{{day}} {{month}} at {{time}}",
+    "later_year": "{{day}} {{month}} {{year}} at {{time}}"
+  },
+  "goes_on": {
+    "today": "Go on today at {{time}} with {{message}}",
+    "tomorrow": "Go on tomorrow at {{time}} with {{message}}",
+    "monday": "Go on Monday at {{time}} with {{message}}",
+    "tuesday": "Go on Tuesday at {{time}} with {{message}}",
+    "wednesday": "Go on Wednesday at {{time}} with {{message}}",
+    "thursday": "Go on Thursday at {{time}} with {{message}}",
+    "friday": "Go on Friday at {{time}} with {{message}}",
+    "saturday": "Go on Saturday at {{time}} with {{message}}",
+    "sunday": "Go on Sunday at {{time}} with {{message}}",
+    "later": "Go on {{day}} {{month}} at {{time}} with {{message}}",
+    "later_year": "Go on {{day}} {{month}} {{year}} at {{time}} with {{message}}",
+    "often": "Go on {{often}} with {{message}}",
+    "often_from": "Go on {{often}}, first {{first}}, with {{message}}"
   },
   "mode": {
     "read": "Workspace read",
@@ -73,6 +146,19 @@
     "december": "December"
   },
   "new_chat": "New chat",
+  "on": {
+    "today": "today",
+    "tomorrow": "tomorrow",
+    "monday": "on Monday",
+    "tuesday": "on Tuesday",
+    "wednesday": "on Wednesday",
+    "thursday": "on Thursday",
+    "friday": "on Friday",
+    "saturday": "on Saturday",
+    "sunday": "on Sunday",
+    "later": "on {{day}} {{month}}",
+    "later_year": "on {{day}} {{month}} {{year}}"
+  },
   "point": ".",
   "short": {
     "thousands": "{{number}}k",

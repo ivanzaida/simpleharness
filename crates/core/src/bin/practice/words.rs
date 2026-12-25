@@ -3,14 +3,18 @@
 use simpleharness_core::agent::AgentError;
 
 use super::scene::Scene;
+use super::told::in_short;
 
 mod commands;
 mod faults;
 mod files;
+mod later;
 mod together;
 mod web;
 
-pub const WORDS: [(&str, &str); 23] = [
+const FIRST_WEEK: u32 = 24;
+
+pub const WORDS: [(&str, &str); 27] = [
   (
     "read",
     "looks through the project and reads some files, a picture too if there is one",
@@ -23,6 +27,18 @@ pub const WORDS: [(&str, &str); 23] = [
     "background",
     "starts a command that goes on for five minutes when the answer is over",
   ),
+  (
+    "tests",
+    "runs tests in the background, ends the answer, and goes on when they are over",
+  ),
+  (
+    "serve",
+    "starts a server in the background, and goes on as soon as that prints that it listens",
+  ),
+  (
+    "weeks",
+    "starts one command after the other in the background, a new one whenever the last is over",
+  ),
   ("outside", "reads a file outside of the project"),
   ("question", "asks you one question"),
   ("questions", "asks you three, one of them with several answers"),
@@ -32,6 +48,10 @@ pub const WORDS: [(&str, &str); 23] = [
     "shows you a plan, changes it as you say, and carries it out after your yes",
   ),
   ("delegate", "gives a task to another agent, which runs a command"),
+  (
+    "later",
+    "plans a message to itself in two minutes, and one that comes again every five minutes",
+  ),
   ("page", "reads a page of the web"),
   (
     "browser",
@@ -66,12 +86,16 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
     "long" => commands::long(scene).await,
     "failing" => commands::failing(scene).await,
     "background" => commands::background(scene).await,
+    "tests" => commands::tests(scene).await,
+    "serve" => commands::serve(scene).await,
+    "weeks" => commands::week(scene, FIRST_WEEK).await,
     "outside" => files::outside(scene).await,
     "question" => together::question(scene).await,
     "questions" => together::questions(scene).await,
     "plan" => together::plan(scene).await,
     "propose" => together::propose(scene).await,
     "delegate" => together::delegate(scene).await,
+    "later" => later::later(scene).await,
     "page" => web::page(scene).await,
     "browser" => web::browser(scene).await,
     "link" => web::link(scene).await,
@@ -88,6 +112,16 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
     _ => scene.say(&list()).await,
   }
   Ok(())
+}
+
+pub async fn go_on(word: &str, scene: &mut Scene<'_>, by_app: &str) {
+  let short = in_short(by_app);
+  scene.say(&format!("The app has told me this:\n\n{short}")).await;
+  match word {
+    "tests" => commands::tests_are_over(scene, by_app).await,
+    "weeks" => commands::next_week(scene, by_app).await,
+    _ => scene.say("I have nothing to do for it.").await,
+  }
 }
 
 fn list() -> String {

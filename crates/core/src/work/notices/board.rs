@@ -242,6 +242,7 @@ mod tests {
         at: 0,
         what,
         pictures: Vec::new(),
+        planned_by: None,
       };
       self.happens(Happened::Entry(Arc::new(entry)))
     }
@@ -494,6 +495,7 @@ mod tests {
       at: 0,
       what: What::Ended(Ended::Done),
       pictures: Vec::new(),
+      planned_by: None,
     };
     let ended = Happened::Entry(Arc::new(ended));
     for happened in [ended, Happened::Now(Now::Idle)] {
