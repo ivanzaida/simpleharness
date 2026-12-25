@@ -1,5 +1,5 @@
-//! What only the real screen shows. Each takes a few seconds, uses the real mouse where it says so, and begins with the PC free:
-//! `python scripts/dev.py test <name>` leaves them out, `all.exe <name> --ignored --exact` runs one.
+//! They show windows on the screen of whoever works here, and some take the mouse for a few seconds. So they are run only while
+//! the PC is free, one after the other: `all-*.exe live_on_screen --ignored` in `target/debug/deps`.
 
 use std::env;
 use std::fs;
@@ -59,11 +59,6 @@ fn open(windows: &Windows, place: Area, colour: [u8; 3]) -> i64 {
   let window = windows.open(place);
   windows.does(move || paint(window, colour));
   show_in_front(window);
-  move_to(
-    window,
-    Area::at(place.left, place.top, (place.width() - 1, place.height())),
-  );
-  move_to(window, place);
   window
 }
 
@@ -255,6 +250,9 @@ fn live_on_screen_sign_is_whole_under_the_pointer_and_takes_only_its_own_clicks(
   pointer.clicks(whole.left + 1, whole.top + 1, used);
   pointer.clicks(whole.right + monitor.px(4.0), middle, used);
   assert_eq!(presses(used), clicked + 2, "beside the pill they reach what lies there");
+  // It has got small meanwhile, and Stop stands elsewhere then.
+  pointer.goes(whole.left + monitor.px(20.0), middle);
+  until("it is whole again", || (place(sign) == Some(whole)).then_some(()));
   pointer.clicks(whole.right - monitor.px(24.0), middle, sign);
   assert_eq!(program.hears(), Said::Stop { who: CLAUDE });
   assert_eq!(presses(used), clicked + 2);

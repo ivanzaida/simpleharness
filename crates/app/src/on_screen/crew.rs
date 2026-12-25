@@ -23,6 +23,8 @@ pub struct Worker {
   pub chat_name: Arc<str>,
   /// The one that it has used last is the last.
   used: Vec<Used>,
+  /// Also once its window is closed, for it is at work until it ends, and that has to be seen.
+  last_app: Option<Arc<str>>,
   hand: Option<Hand>,
   starts: Option<Arc<str>>,
   has_the_mouse: bool,
@@ -38,7 +40,6 @@ pub struct Worker {
 
 struct Used {
   window: i64,
-  app: Arc<str>,
   process: Option<u32>,
 }
 
@@ -115,6 +116,7 @@ impl Worker {
       chat: worker.chat,
       chat_name: worker.chat_name.into(),
       used: Vec::new(),
+      last_app: None,
       hand: None,
       starts: None,
       has_the_mouse: false,
@@ -133,10 +135,10 @@ impl Worker {
       Act::Starts { app } => self.starts = Some(app.into()),
       Act::Uses { window, app } => {
         self.starts = None;
+        self.last_app = Some(app.into());
         self.used.retain(|used| used.window != window);
         self.used.push(Used {
           window,
-          app: app.into(),
           process: moment.view.windows.get(&window).map(|seen| seen.process),
         });
       }
@@ -263,11 +265,10 @@ impl Worker {
     if let Some(app) = &self.starts {
       return Some(Says::Starts(app.clone()));
     }
-    let last = self.used.last()?;
-    Some(match self.monitors.len() {
-      0 | 1 => Says::Uses(last.app.clone()),
-      many => Says::UsesMonitors(many),
-    })
+    match self.monitors.len() {
+      0 | 1 => self.last_app.clone().map(Says::Uses),
+      many => Some(Says::UsesMonitors(many)),
+    }
   }
 
   pub fn says(&self) -> Option<&Says> {

@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 
 use simpleharness::on_screen::place::Area;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows_sys::Win32::Graphics::Gdi::{BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FillRect, PAINTSTRUCT};
+use windows_sys::Win32::Graphics::Gdi::{
+  BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FillRect, InvalidateRect, PAINTSTRUCT,
+};
 use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
   CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, GWL_STYLE, GWLP_USERDATA,
@@ -169,6 +171,7 @@ pub fn paint(window: i64, [red, green, blue]: [u8; 3]) {
   // SAFETY: the window is one of the test.
   unsafe {
     SetWindowLongPtrW(hwnd(window), GWLP_USERDATA, colour as isize);
+    InvalidateRect(hwnd(window), null(), 1);
   }
 }
 

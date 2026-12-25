@@ -159,8 +159,8 @@ fn dress(window: HWND) {
 fn cut_round(window: HWND, (width, height): (i32, i32)) {
   // SAFETY: Windows owns the region from here on.
   unsafe {
-    // The last pixels at the right and at the bottom are not in it.
-    let round = CreateRoundRectRgn(0, 0, width + 1, height + 1, height, height);
+    // One pixel around it is kept, for there its edge is drawn half through. Those named last are not in it.
+    let round = CreateRoundRectRgn(-1, -1, width + 2, height + 2, height + 2, height + 2);
     SetWindowRgn(window, round, 1);
   }
 }
