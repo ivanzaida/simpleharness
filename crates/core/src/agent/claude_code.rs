@@ -446,8 +446,7 @@ const NO_MODEL: &str = "<synthetic>";
 
 const LOST: [&str; 2] = ["No conversation found with session ID", "Failed to resume session"];
 
-/// Newer versions can refuse what another account has begun, and name this switch with the reason. We go on in a
-/// conversation of its own instead, as when it is gone.
+/// Newer versions can refuse what another account has begun, and name this switch with the reason.
 const OF_ANOTHER: &str = "--allow-account-switch";
 
 #[derive(Default)]
