@@ -507,7 +507,9 @@ fn browser_real_loads_again_without_sending_the_form_again() {
         });
       }
       let stays = format!("{}/stays", site.address());
-      assert_eq!(window.screen.value("browser-address"), format!("{stays}{place}"));
+      window.until("it is said where the page is", |screen| {
+        screen.value("browser-address") == format!("{stays}{place}")
+      });
       sent += 1;
       window.loads_again_by(way);
       window.is_called("Still Kim");
@@ -524,6 +526,8 @@ fn browser_real_loads_again_without_sending_the_form_again() {
       window.screen.settle();
       window.screen.click("browser-sign-out");
       window.is_called("Not yet");
+      // The next one is called the same, and could not be told from this one.
+      window.goes_to(&format!("{}/fares", site.address()), "Fares");
     }
   }
 
