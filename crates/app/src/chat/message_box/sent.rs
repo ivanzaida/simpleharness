@@ -5,6 +5,7 @@ use simpleharness_link::chat::Now;
 use simpleharness_link::turn::FailureKind;
 use simpleharness_ui::signals::until;
 
+use super::just_put::comes_back;
 use crate::chat::attached::queue::{Message, Queue, change};
 use crate::chat::refused::forget_all_refused;
 use crate::desk::Desk;
@@ -40,7 +41,7 @@ pub fn forget_refused(chat: &OpenChat, picture: &Arc<[u8]>) {
 
 pub fn send(desk: &Desk, chat: &OpenChat) {
   let queue = Queue::of(chat);
-  if queue.with_untracked(Queue::message) != Message::Written {
+  if !matches!(queue.with_untracked(Queue::message), Message::Written | Message::Taken) {
     return;
   }
   chat.own::<RefusedPicture>(Key::Entry(0)).set(RefusedPicture::default());
@@ -66,6 +67,7 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
     chat.waits_no_more();
     return;
   }
+  let lies_over_another = chat.editing.with_untracked(Option::is_some);
   chat.send();
   let (chat, clock) = (chat.clone(), desk.clock.clone());
   desk.runtime().spawn(async move {
@@ -77,11 +79,18 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
       let refused = pictures.get(at).map(|picture| picture.image.bytes.clone());
       chat.own(Key::Entry(0)).set(RefusedPicture(refused));
     }
-    if is_taken(&chat, &draft) {
-      change(&queue, |queue| {
-        queue.moves(&draft, &chat.draft);
+    let is_taken = is_taken(&chat, &draft);
+    if is_taken && lies_over_another {
+      comes_back(&clock, &chat);
+    }
+    change(&queue, |queue| match is_taken {
+      true => {
+        queue.moves(&draft, &chat.in_box_untracked());
         queue.becomes(Message::Taken);
-      });
+      }
+      false => queue.becomes(Message::Written),
+    });
+    if is_taken {
       let works = until(&chat.listed, |listed| {
         listed.as_ref().is_some_and(|listed| listed.chat.now != Now::Idle)
       });
@@ -89,17 +98,23 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
         () = works => {}
         () = clock.after(AT_MOST) => {}
       }
+      change(&queue, Queue::is_settled);
     }
-    change(&queue, |queue| queue.becomes(Message::Written));
   });
 }
 
 pub fn stop(chat: &OpenChat) {
-  if change(&Queue::of(chat), Queue::takes_back) {
-    chat.waits_no_more();
-  } else {
+  if !takes_back(chat) || chat.is_at_work() {
     chat.stop();
   }
+}
+
+pub fn takes_back(chat: &OpenChat) -> bool {
+  let has_waited = change(&Queue::of(chat), Queue::takes_back);
+  if has_waited {
+    chat.waits_no_more();
+  }
+  has_waited
 }
 
 fn is_taken(chat: &OpenChat, sent: &Draft) -> bool {

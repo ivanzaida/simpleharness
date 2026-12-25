@@ -72,6 +72,8 @@ The first word of a message says what the agent does, in every chat and with eve
 | `much` | makes a chat of more than three thousand entries in about ten seconds |
 
 - Anything else is answered with this list. Whatever asks can be denied, and the agent says so.
+- What is sent while an agent works, it gets after its next call and repeats it: with `plan` that takes a second, and with `command`
+  until its question is answered. After `slow`, which calls nothing, it begins the next turn.
 - After `broken`, `limit`, `silent` or a stop, "Try again" brings an answer, with the same account or another one.
 - An agent that is chosen in the middle of a chat first repeats what was said before. So does one that has worked on what
   somebody has gone back behind, and the first one in a chat that begins from another.

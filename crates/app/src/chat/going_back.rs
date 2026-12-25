@@ -20,7 +20,7 @@ use crate::chats::fork::pictures_of;
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::connection::{No, asking};
-use crate::known::{OpenChat, Opening};
+use crate::known::{Editing, OpenChat, Opening};
 use crate::place::Opened;
 use crate::side::panes::{Following, Got};
 use crate::story::{Key, Line, Says};
@@ -124,7 +124,7 @@ impl Component for GoBack {
       move || dialogs.close(&opened)
     };
     let asks = self.message.as_deref().and_then(|message| {
-      let Says::You { text, pictures, at } = &message.says else {
+      let Says::You { text, pictures, at, .. } = &message.says else {
         return None;
       };
       Some(GoingBack {
@@ -221,7 +221,8 @@ impl Going {
     };
     // When a message is taken the box is emptied, and with it what would come into it before that.
     until(&chat.sending, |is_sending| !is_sending).await;
-    if let Some(editing) = chat.editing.get_untracked().filter(|editing| editing.message >= before) {
+    let is_gone = |editing: &Arc<Editing>| editing.earlier().is_some_and(|message| message >= before);
+    if let Some(editing) = chat.editing.get_untracked().filter(is_gone) {
       editing::goes_into_the_draft(&chat, &editing);
     }
     let gone = pictures.saturating_sub(message.images.len());
@@ -232,7 +233,7 @@ impl Going {
     desk.known.has_unsent();
     let stay_after_all = stay_after_all.into_iter().map(|file| file.path);
     set(&chat.own(Key::Entry(0)), StayAfterAll(stay_after_all.collect()));
-    is_put(&desk, &chat);
+    is_put(&desk.clock, &chat);
     desk.dialogs.close(&opened);
     if desk.known.shown().get_untracked() == chat {
       desk.places.to_message_box();

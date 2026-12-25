@@ -66,6 +66,7 @@ pub enum Key {
   Entry(u64),
   /// The number of the first step, which is in there as an `Entry` of its own.
   Several(u64),
+  GoesOnAfter(u64),
 }
 
 impl fmt::Display for Key {
@@ -73,6 +74,7 @@ impl fmt::Display for Key {
     match self {
       Self::Entry(number) => write!(out, "{number}"),
       Self::Several(number) => write!(out, "{number}-more"),
+      Self::GoesOnAfter(number) => write!(out, "{number}-goes-on"),
     }
   }
 }
@@ -90,10 +92,12 @@ pub enum Says {
     pictures: Arc<[Picture]>,
     /// In milliseconds since 1970, like `ended`.
     at: u64,
+    is_meanwhile: bool,
   },
   Agent {
     by: Begun,
-    /// `None` while its turn goes on, and also once the runner is gone, for its end is told later.
+    /// `None` while its turn goes on, and also once the runner is gone, for its end is told later. Of a turn that a message
+    /// has parted only the last part has it.
     ended: Option<u64>,
   },
   Task(String),

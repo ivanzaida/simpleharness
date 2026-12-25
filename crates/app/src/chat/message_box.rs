@@ -1,4 +1,5 @@
 mod changes;
+pub mod changing;
 pub mod editing;
 pub mod just_put;
 pub mod sent;
@@ -15,7 +16,7 @@ use simpleharness_link::chat::{Now, Question};
 use simpleharness_link::messages::Shown;
 use simpleharness_link::settings::{AgentKind, deepseek};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::message_box::{self as drawn, Press, State, add_account};
+use simpleharness_ui::message_box::{self as drawn, Edits, Press, State, add_account};
 use simpleharness_ui::signals::set;
 
 use self::changes::{ChangesLine, ChangesLineProps};
@@ -26,7 +27,7 @@ use crate::chat::going_back::brings_back_the_words;
 use crate::chat::models::choice::listed;
 use crate::chat::naming::Naming;
 use crate::desk::Desk;
-use crate::known::{OpenChat, Opening};
+use crate::known::{self, OpenChat, Opening};
 use crate::place::{Page, Place};
 
 const ID: &str = "message";
@@ -74,6 +75,7 @@ impl Component for MessageBox {
         Press::Pasted(picture) => attaching.pasted(picture),
         Press::Files(files) => attaching.files(files),
         Press::StopsEditing => editing::ends(&attaching.desk, &attaching.chat),
+        Press::ChangesLast => changing::changes_the_last(&attaching.desk, &attaching.chat),
         Press::LooksFor(letters) => naming.looks_for(letters),
       })
     };
@@ -90,17 +92,26 @@ impl Component for MessageBox {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let (chat, words, state) = (&self.chat, Words::of(ctx), self.state());
+    let (chat, words, works) = (&self.chat, Words::of(ctx), self.works());
+    let edits = chat.editing.with(|editing| {
+      let editing = editing.as_ref()?;
+      Some(match editing.what {
+        known::Edits::Earlier { .. } => Edits::Earlier,
+        known::Edits::Waiting { .. } => Edits::Waiting,
+      })
+    });
+    let state = self.state(works && edits == Some(Edits::Earlier));
     let draft = chat.in_box();
     let pictures = self.pictures.drawn(&words, &draft);
     let message = drawn::MessageBox {
       id: ID.into(),
-      is_editing: draft != chat.draft,
+      edits,
       text: draft.text,
-      hint: self.hint(&words, state).to_string(),
+      hint: self.hint(&words, works).to_string(),
       sees_no_pictures: !pictures.is_empty() && state != State::NotYet && self.sees_no_pictures(),
       pictures,
       state,
+      agent_works: works,
       focus: self.desk.places.message_box().clone(),
       names_files: chat.project.with(Option::is_some),
       names: self.naming.names.clone(),
@@ -117,17 +128,27 @@ impl Component for MessageBox {
 }
 
 impl MessageBox {
-  fn state(&self) -> State {
+  fn works(&self) -> bool {
+    if self.desk.known.is_away() {
+      return false;
+    }
     let chat = &self.chat;
     let has_asked = || chat.asked.with(|asked| !asked.is_empty());
     let works = |listed: &Arc<Shown>| listed.chat.now != Now::Idle;
-    let message = Queue::of(chat).with(Queue::message);
-    if chat.sending.get() || message == Message::OnItsWay {
+    has_asked()
+      || chat.listed.get().as_ref().is_some_and(works)
+      || Queue::of(chat).with(Queue::message) == Message::Taken
+  }
+
+  /// An earlier message cannot take the place of what an agent answers just now.
+  fn state(&self, has_to_wait: bool) -> State {
+    let chat = &self.chat;
+    if chat.sending.get() || Queue::of(chat).with(Queue::message) == Message::OnItsWay {
       State::OnItsWay
     } else if self.desk.known.is_away() {
       State::CannotSend
-    } else if has_asked() || chat.listed.get().as_ref().is_some_and(works) || message == Message::Taken {
-      State::AgentWorks
+    } else if has_to_wait {
+      State::NotYet
     } else if self.desk.known.has_no_account() {
       State::NoAccount
     } else if chat.goes_with().is_none() {
@@ -148,9 +169,9 @@ impl MessageBox {
     is_chosen || has_answered || chat.opening.get() == Opening::There
   }
 
-  fn hint(&self, words: &Words, state: State) -> Arc<str> {
+  fn hint(&self, words: &Words, works: bool) -> Arc<str> {
     let chat = &self.chat;
-    if state != State::AgentWorks {
+    if !works {
       let has_begun = chat.listed.get().is_some_and(|listed| has_begun(&listed));
       return words.t(if has_begun {
         "message_box.follow_up"

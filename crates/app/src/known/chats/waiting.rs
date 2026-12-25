@@ -1,0 +1,128 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use simpleharness_link::chat::{ChatId, Waiting};
+use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut};
+use simpleharness_ui::signals::set;
+
+use super::sending::bring_back;
+use super::{list, stand};
+use crate::chat::message_box::{editing, sent};
+use crate::known::connection::{No, asking, until_answered};
+use crate::known::{Known, OpenChat, remembered};
+
+/// It takes longer only if an agent is just getting the message. Who has it can then be unsure until the turn ends.
+const PATIENCE: Duration = Duration::from_millis(300);
+
+/// After `Some` nobody else has it any more.
+type Taken = Result<Option<TakenOut>, Refusal>;
+
+fn of(chat: &OpenChat) -> Option<(Known, ChatId)> {
+  chat.known.upgrade().map(Known).zip(chat.number.get_untracked())
+}
+
+fn taken(answer: Result<Reply, No>) -> Taken {
+  match answer.map_err(No::refusal)? {
+    Reply::TookOut(taken) => Ok(taken),
+    other => unreachable!("the runner answers what it is asked and not {other:?}"),
+  }
+}
+
+/// `then` may hold nothing of the window, which can close before the answer comes.
+pub fn take_out(chat: &OpenChat, waiting: u64, then: impl FnOnce(Taken) + Send + 'static) {
+  let Some((known, id)) = of(chat) else {
+    return;
+  };
+  let mut asked = Box::pin(asking(&known, Ask::TakeOut { chat: id, waiting }));
+  let (clock, runtime) = (known.0.clock.clone(), known.0.runtime.clone());
+  let (chat, kept_open) = (chat.clone(), chat.keep_open());
+  let then = {
+    let chat = chat.clone();
+    move |taken| {
+      then(taken);
+      if let Some(known) = chat.known.upgrade().map(Known) {
+        known.has_unsent();
+      }
+    }
+  };
+  known.spawn(async move {
+    tokio::select! {
+      biased;
+      answer = &mut asked => return then(taken(answer)),
+      () = clock.after(PATIENCE) => {}
+    }
+    // A closing window does not wait for this. The message then stays where it waits.
+    runtime.spawn(async move {
+      let _kept_open = kept_open;
+      chat.asked_back.update(|asked| _ = Arc::make_mut(asked).insert(waiting));
+      let answer = asked.await;
+      then(match answer {
+        // Whoever has pressed is elsewhere by now, and the row itself says that it is not sent.
+        Err(No::Lost(_)) => Ok(None),
+        answer => taken(answer),
+      });
+      chat
+        .asked_back
+        .update(|asked| _ = Arc::make_mut(asked).remove(&waiting));
+    });
+  });
+}
+
+pub fn put_back(chat: &OpenChat, row: Arc<Waiting>, taken: TakenOut) {
+  let Some((known, id)) = of(chat) else {
+    return;
+  };
+  let (chat, kept_open, message) = (chat.clone(), chat.keep_open(), taken.message.clone());
+  let ask = Ask::PutBack {
+    chat: id,
+    waiting: row.number,
+    message: taken.message,
+    with: taken.with,
+  };
+  let number = row.number;
+  let when_lost = {
+    let chat = chat.clone();
+    move || stand(&chat).change(|stand| stand.goes_back_later(&row))
+  };
+  until_answered(&known, ask, when_lost, move |known, answer| {
+    let _kept_open = kept_open;
+    stand(&chat).change(|stand| stand.went_back(number, answer.is_ok()));
+    if let Err(no) = answer {
+      chat.draft.begins_with_message(message);
+      remembered::changed(known);
+      chat.refused.set(Some(no.refusal().into()));
+    }
+  });
+}
+
+/// Of a window that closes nobody else knows what it has taken out.
+pub fn put_back_all(known: &Known) {
+  for chat in list(known).change(|list| list.that_change_what_waits()) {
+    // Else a picture that is read by now would let it go, with what is in the box then.
+    sent::takes_back(&chat);
+    // While it is being sent, the runner may have it already.
+    while chat.changes_what_waits() && !chat.sending.get_untracked() {
+      editing::leaves(&chat);
+    }
+  }
+}
+
+pub fn send_now(chat: &OpenChat, waiting: u64) {
+  let Some((known, id)) = of(chat) else {
+    return;
+  };
+  set(&chat.refused, None);
+  let (window, chat) = (Arc::downgrade(&known.0), chat.clone());
+  known.spawn(async move {
+    let sent = async {
+      bring_back(&window, &chat, id).await?;
+      let known = window.upgrade().map(Known).ok_or(None)?;
+      let sent = asking(&known, Ask::SendNow { chat: id, waiting });
+      drop(known);
+      sent.await.map_err(Some)
+    };
+    if let Err(Some(no)) = sent.await {
+      chat.refused.set(Some(no.refusal().into()));
+    }
+  });
+}

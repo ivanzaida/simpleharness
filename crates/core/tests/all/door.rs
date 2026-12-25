@@ -354,7 +354,7 @@ where
   };
   office.cast.plays(CLAUDE, scene(whole));
   let (account, stop) = (with(CLAUDE), CancellationToken::new());
-  room.say(message("Try them."), &account, &stop).await.unwrap();
+  room.say(message("Try them."), &account, None, &stop).await.unwrap();
   told.await.expect("it is played to its end");
 }
 

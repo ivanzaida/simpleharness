@@ -6,7 +6,7 @@ use simpleharness_link::agent::{AccountUsage, Limit, Model, Quota, Said as SaidO
 use simpleharness_link::approval::{Decision, Mode, Offer};
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Outcome, Question, Reply as Said};
-use simpleharness_link::messages::{Ask, Refusal, Reply, Until, With};
+use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut, Until, With};
 use simpleharness_link::project::{Folder, FolderKind, Found, Page, Surroundings};
 use simpleharness_link::question::PlanReply;
 use simpleharness_link::server::{Server, ServerState, ServerStatus, ServerTool};
@@ -16,7 +16,7 @@ use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Failure, FailureKind, Image};
 use simpleharness_link::visible::seen;
 
-use super::conversation::{Conversation, fits, one_line};
+use super::conversation::{Conversation, MOST_WAIT, fits, one_line};
 use super::settings::sign_in_of;
 
 pub type Answer = Result<Reply, Refusal>;
@@ -181,17 +181,59 @@ impl World {
         self.chats.retain(|other| other.listed.id != *chat);
       }
 
-      Ask::Say { chat, message, with } => {
+      Ask::Say {
+        chat,
+        message,
+        with,
+        place,
+      } => {
         if seen(&message.text).all(char::is_whitespace) && message.images.is_empty() {
           return refused("There is nothing in this message. Write something or add a picture.");
         }
-        self.is_free(*chat)?;
+        self.has_its_project(*chat)?;
         can_be_sent(&message.images)?;
         let by = self.begun(with)?;
         let chat = self.chat_mut(*chat)?;
         chat.at = now;
-        chat.said_with(&message.text, &message.images);
-        chat.begins(&by);
+        if !chat.is_working() {
+          chat.said_with(&message.text, &message.images);
+          chat.begins(&by);
+        } else if chat.is_full() {
+          return refused(&format!(
+            "{MOST_WAIT} messages wait here already. Remove one, or send this one later."
+          ));
+        } else {
+          let taken = TakenOut {
+            message: message.clone(),
+            with: with.clone(),
+          };
+          chat.waits(taken, by, *place);
+        }
+      }
+      Ask::TakeOut { chat, waiting } => return Ok(Reply::TookOut(self.chat_mut(*chat)?.take_out(*waiting))),
+      Ask::PutBack {
+        chat,
+        waiting,
+        message,
+        with,
+      } => {
+        let by = match self.chat_mut(*chat)?.was_for(*waiting) {
+          Some(by) => by,
+          None => self.begun(with)?,
+        };
+        let taken = TakenOut {
+          message: message.clone(),
+          with: with.clone(),
+        };
+        let chat = self.chat_mut(*chat)?;
+        chat.at = now;
+        chat.put_back(*waiting, taken, by);
+      }
+      Ask::SendNow { chat, waiting } => {
+        self.has_its_project(*chat)?;
+        let chat = self.chat_mut(*chat)?;
+        chat.at = now;
+        chat.send_now(*waiting);
       }
       Ask::SayInstead {
         chat,
@@ -557,15 +599,19 @@ impl World {
     }
   }
 
-  fn is_free(&mut self, chat: ChatId) -> Result<(), Refusal> {
-    let chat = self.chat_mut(chat)?;
-    let (is_working, project) = (chat.is_working(), chat.listed.project.clone());
-    if self.settings.project(&project).is_none() {
-      return refused(&format!(
+  fn has_its_project(&mut self, chat: ChatId) -> Result<(), Refusal> {
+    let project = self.chat_mut(chat)?.listed.project.clone();
+    match self.settings.project(&project) {
+      Some(_) => Ok(()),
+      None => refused(&format!(
         "The project of this chat was removed: `{project}`. Add the folder again to go on here."
-      ));
+      )),
     }
-    match is_working {
+  }
+
+  fn is_free(&mut self, chat: ChatId) -> Result<(), Refusal> {
+    self.has_its_project(chat)?;
+    match self.chat_mut(chat)?.is_working() {
       true => refused(WORKING),
       false => Ok(()),
     }
