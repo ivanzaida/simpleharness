@@ -30,6 +30,7 @@ use crate::tools::tool::{Shelf, Tool};
 use crate::tools::web_search::WebSearch;
 use crate::tools::{Door, Toolbox};
 use crate::work::limits::Limits;
+use crate::work::project::Lists;
 use crate::work::usage::Usage;
 use kit::Kit;
 use refusal::{fault, of_chat, of_settings, refused};
@@ -79,6 +80,7 @@ pub struct Parts {
   pub logs: PathBuf,
   pub home: Option<PathBuf>,
   pub outputs: Outputs,
+  pub lists: Lists,
 }
 
 impl Parts {

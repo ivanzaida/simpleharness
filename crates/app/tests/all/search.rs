@@ -88,6 +88,8 @@ impl Component for Page {
       state: State::Ready,
       agent_works: false,
       focus: desk.places.message_box().clone(),
+      names_files: true,
+      names: Signal::new(None),
       agent: Arc::new(|_| Row::new().into()),
       on_press: Arc::new(|_| {}),
     };

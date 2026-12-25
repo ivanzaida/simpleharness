@@ -48,7 +48,7 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     found.any(|(at, _)| !window[at + name.len()..].starts_with(|next: char| next.is_ascii_alphanumeric()))
   };
   for (file, name, count) in [
-    ("messages.rs", "Ask", 41),
+    ("messages.rs", "Ask", 42),
     ("messages.rs", "News", 12),
     ("settings.rs", "Change", 22),
   ] {

@@ -256,6 +256,8 @@ fn i18n_changes_the_words_that_are_shown_and_nothing_that_was_written() {
       state: State::Ready,
       agent_works: false,
       focus: focus.clone(),
+      names_files: true,
+      names: Signal::new(None),
       agent: agent.clone(),
       on_press: on_press.clone(),
     };

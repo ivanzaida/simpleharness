@@ -15,6 +15,7 @@ use simpleharness_link::approval::Mode;
 use simpleharness_link::turn::Image;
 use simpleharness_ui::chat::byline;
 use simpleharness_ui::dialogs::{Dialogs, Own};
+use simpleharness_ui::file_menu::Names;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::message_box::{Edits, MessageBox, Press, State, add_account, agent_picker};
 use simpleharness_ui::notice::{refused, stopped};
@@ -25,7 +26,7 @@ use simpleharness_ui::words;
 
 use crate::pages::chat::message;
 use crate::pages::pictures::{all_large, open, opens};
-use crate::pages::{Page, under_box};
+use crate::pages::{Page, file_menu, under_box};
 use crate::show::{Shown, all, component, note};
 
 pub const PAGE: Page = Page::of("message_box", "Message box", draw);
@@ -93,11 +94,17 @@ fn boxes() -> Shown {
     ..first
   };
   let lost = "The page still ends at 17:20, but the printed timetable has a ferry at 19:05. Where does it get lost?";
+  let names = "Skip such a line as well, and test it in @tests/csv_rows.rs with @\"docs/two words.md\"";
   let earlier = "Run all tests, not only the new ones, and review the change.";
   let waits = "Review the change and run all tests, also those of the nightly import.";
   let which = "These are all pages of the winter timetable. Which ones miss the last ferry?";
   component("message_box::MessageBox")
     .within(COLUMN, "With the row under it, to try as in a chat", tried(first))
+    .within(
+      COLUMN,
+      "With files that are named",
+      tried(of("message-names", names, 0)),
+    )
     .within(COLUMN, "With pictures", tried(of("message-pictures", lost, 2)))
     .within(
       COLUMN,
@@ -299,6 +306,7 @@ struct Chat {
   works: Signal<bool>,
   chosen: Signal<usize>,
   at_work: Signal<usize>,
+  names: Signal<Option<Names>>,
   next: Arc<AtomicU64>,
   dialogs: Dialogs<Own>,
 }
@@ -326,6 +334,7 @@ impl Component for Tried {
       works: Signal::new(begins.works),
       chosen: Signal::new(begins.agent),
       at_work: Signal::new(begins.agent),
+      names: Signal::new(None),
       next: Arc::default(),
       dialogs: Dialogs::of(ctx),
     };
@@ -386,6 +395,8 @@ impl Component for Tried {
       state: self.chat.state.get(),
       agent_works: works,
       focus: self.focus.clone(),
+      names_files: true,
+      names: self.chat.names.clone(),
       agent: self.agent.clone(),
       on_press: self.on_press.clone(),
     };
@@ -517,6 +528,7 @@ impl Chat {
       Press::Files(files) => self.attach_files(&files),
       Press::StopsEditing => self.is_emptied(),
       Press::ChangesLast => {}
+      Press::LooksFor(letters) => set(&self.names, letters.map(|letters| file_menu::found(&letters))),
     }
   }
 
