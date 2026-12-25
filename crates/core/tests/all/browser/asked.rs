@@ -344,8 +344,7 @@ async fn live_browser_says_nothing_that_a_page_has_chosen_in_its_own_words() {
   }
 }
 
-/// What the sentence before the two lines says, and the last line between them.
-fn from_where(answer: ToolAnswer) -> (String, String) {
+fn named_and_last_line(answer: ToolAnswer) -> (String, String) {
   let text = succeeds(answer);
   let (before, rest) = text.split_once(" begins -----\n").unwrap();
   let (inside, after) = rest.rsplit_once("\n----- ").unwrap();
@@ -398,7 +397,7 @@ async fn live_browser_names_the_sites_that_the_agent_has_named_and_lists_the_oth
       None,
     ),
   ] {
-    let (named, line) = from_where(chat.run(code).await);
+    let (named, line) = named_and_last_line(chat.run(code).await);
     assert_eq!(named, from, "{code}");
     match last {
       Some(sites) => assert_eq!(line, format!("Sites: {sites}"), "{code}"),
