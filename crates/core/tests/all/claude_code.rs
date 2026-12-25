@@ -1093,10 +1093,15 @@ async fn claude_code_lists_the_models_of_the_account() {
   let refused = r#"{"type":"control_response","response":{"subtype":"error","error":"Unknown"}}"#;
   for program in [
     fake("exit 1"),
+    replay("", 0),
     replay(refused, 0),
     replay(&MODELS.replace("displayName", "label"), 0),
   ] {
-    let models = agent(&program).models().await.unwrap();
+    let error = agent(&program).models().await.unwrap_err();
+    assert_eq!(error.to_string(), "Claude Code did not say which models it has");
+    let AgentError::ModelsUnsaid { documented: models, .. } = error else {
+      panic!("{error:?}");
+    };
     assert_eq!(models[0].id, "default");
     assert_eq!(models[0].limited_as, None, "nobody has said it");
     assert_eq!(models[1].limited_as.as_deref(), Some("Opus"));
