@@ -245,7 +245,7 @@ impl About {
   }
 }
 
-fn one_line(text: &str, longest: usize) -> String {
+pub(crate) fn one_line(text: &str, longest: usize) -> String {
   let word = |word: &str| -> String { seen(word).take(longest + 1).collect() };
   let words = text.split_whitespace().map(word).filter(|word| !word.is_empty());
   let line = words.take(longest + 1).collect::<Vec<_>>().join(" ");
