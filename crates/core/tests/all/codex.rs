@@ -71,7 +71,7 @@ impl Fake {
     self
   }
 
-  fn hangs_after(self, said: &str) -> Self {
+  pub fn hangs_after(self, said: &str) -> Self {
     std::fs::write(self.file("said-0"), said).unwrap();
     self.script("type \"%~dp0said-0\"\r\nping -n 60 127.0.0.1 >nul\r\n", 0);
     self
