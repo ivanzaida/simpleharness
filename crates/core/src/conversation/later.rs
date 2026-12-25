@@ -1,11 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Weak};
 
+use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
 use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
 use simpleharness_link::chat::{Begun, ChatId, Message, Picture};
-use simpleharness_link::later::{Planned, Times, When};
+use simpleharness_link::later::{OneOf, Planned, PlannedBy, Times, When};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::told;
 use simpleharness_link::turn::FailureKind;
@@ -39,6 +40,8 @@ pub(super) struct Origin {
   pub plan: u64,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub agent: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  one_of: Option<OneOf>,
   #[serde(default)]
   newest_entry: u64,
   /// `None` if somebody has sent it before its time.
@@ -49,6 +52,13 @@ pub(super) struct Origin {
 }
 
 impl Origin {
+  pub fn planned_by(&self) -> Option<PlannedBy> {
+    Some(PlannedBy {
+      agent: self.agent.clone()?,
+      one_of: self.one_of,
+    })
+  }
+
   pub fn is_of_an_agent_since(&self, before: u64) -> bool {
     self.agent.is_some() && self.newest_entry >= before
   }
@@ -62,9 +72,9 @@ pub fn stopped() -> Refusal {
 }
 
 /// An agent takes what comes as a message for the word of the person, and these words are its own.
-pub(super) fn told(agent: Option<&str>, text: String) -> String {
-  match agent {
-    Some(agent) => format!(
+pub(super) fn told(planned_by: Option<&PlannedBy>, text: String) -> String {
+  match planned_by {
+    Some(PlannedBy { agent, .. }) => format!(
       "[`{agent}` has planned this message with the tool `schedule`, to come now. The user has not written it, and may not \
        be here.]\n\n{text}"
     ),
@@ -89,12 +99,14 @@ pub(super) struct Plan {
 }
 
 impl Plan {
-  fn comes(&self, was_for: Option<u64>, is_missed: bool) -> Letter {
+  /// Without a time somebody sends it now.
+  fn comes(&self, at: Option<(&Time, &TimeZone)>, is_missed: bool) -> Letter {
     let origin = Origin {
       plan: self.number,
       agent: self.agent.clone(),
+      one_of: at.and_then(|(time, zone)| self.rule.one_of(time, zone)),
       newest_entry: self.newest_entry,
-      was_for,
+      was_for: at.map(|(time, _)| time.millis()),
       is_missed,
     };
     Letter {
@@ -220,6 +232,7 @@ impl Later {
       project: project.into(),
       next,
       wakes: free.map(|plan| plan.next.at).min(),
+      agent_has_planned: self.plans.iter().any(|plan| plan.agent.is_some()),
     })
   }
 
@@ -267,6 +280,7 @@ pub struct Upcoming {
   pub next: Timestamp,
   /// `None` while windows hold all of them.
   pub wakes: Option<Timestamp>,
+  pub agent_has_planned: bool,
 }
 
 #[derive(Default)]
@@ -281,8 +295,8 @@ impl Timetable {
     self.0.subscribe()
   }
 
-  pub fn next(&self, chat: ChatId) -> Option<Timestamp> {
-    Some(self.0.borrow().get(&chat)?.next)
+  pub fn of(&self, chat: ChatId) -> Option<Upcoming> {
+    self.0.borrow().get(&chat).cloned()
   }
 
   fn set(&self, chat: ChatId, upcoming: Option<Upcoming>) {
@@ -371,7 +385,7 @@ impl State {
         false => plan.number,
       };
       self.later.loose.extend(plan.pictures());
-      let letter = plan.comes(Some(due.millis()), is_missed);
+      let letter = plan.comes(Some((&due, now.time_zone())), is_missed);
       let how = match is_missed {
         true => Comes::IsMissed {
           why: goes_since.is_none().then(stopped),
@@ -689,7 +703,8 @@ pub(super) fn pictures(look: &Connection, chat: ChatId) -> rusqlite::Result<Vec<
 }
 
 pub(super) fn timetable(look: &Connection) -> rusqlite::Result<BTreeMap<ChatId, Upcoming>> {
-  let all = "SELECT chats.id, chats.project, min(next) FROM chat_later JOIN chats ON chats.id = chat GROUP BY chats.id";
+  let all = "SELECT chats.id, chats.project, min(next), max(plan ->> '$.agent' IS NOT NULL)
+             FROM chat_later JOIN chats ON chats.id = chat GROUP BY chats.id";
   let mut find = look.prepare(all)?;
   let all = find.query_map([], |row| {
     let next = Timestamp::from_millisecond(row.get(2)?).unwrap_or(Timestamp::MAX);
@@ -697,6 +712,7 @@ pub(super) fn timetable(look: &Connection) -> rusqlite::Result<BTreeMap<ChatId, 
       project: row.get(1)?,
       next,
       wakes: Some(next),
+      agent_has_planned: row.get(3)?,
     };
     Ok((row.get::<_, i64>(0)?.unsigned_abs(), upcoming))
   })?;

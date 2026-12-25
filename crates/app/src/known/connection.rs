@@ -37,8 +37,7 @@ const MOST_AT_ONCE: usize = 50_000;
 pub struct Line {
   here: Mutex<Option<Here>>,
   last_there: watch::Sender<u64>,
-  /// How often no runner could be reached.
-  not_reached: watch::Sender<u64>,
+  times_not_reached: watch::Sender<u64>,
   lost_at: AtomicU64,
   again: Arc<Notify>,
   over: CancellationToken,
@@ -159,7 +158,7 @@ pub fn until_answered(
 
 pub async fn stop_all(known: &Known) -> Result<(), Refusal> {
   loop {
-    let mut not_reached = known.0.line.not_reached.subscribe();
+    let mut not_reached = known.0.line.times_not_reached.subscribe();
     let another = another(known);
     let is_gone = |connection: &Connection| matches!(connection, Connection::Gone { .. });
     match asking(known, Ask::StopAll).await {
@@ -323,7 +322,12 @@ async fn carry(known: Weak<Inner>, runner: Arc<dyn Runner>) {
         let _ = again.notified().now_or_never();
         shows(Connection::Gone { why }).await;
         // Whoever waits for a runner sees one or the other.
-        window(&known).await.0.line.not_reached.send_modify(|times| *times += 1);
+        window(&known)
+          .await
+          .0
+          .line
+          .times_not_reached
+          .send_modify(|times| *times += 1);
         by_itself = tokio::select! {
           () = again.notified() => false,
           () = clock.after(LOOKS_AGAIN), if is_older => true,

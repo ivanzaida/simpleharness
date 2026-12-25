@@ -3,6 +3,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Entry, Picture, Reply, What};
+use simpleharness_link::later::PlannedBy;
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, SumsUp, ToolAnswer};
 use simpleharness_link::woken::OfTask;
 
@@ -21,6 +22,7 @@ pub enum News {
   Said {
     text: String,
     pictures: Arc<[Picture]>,
+    planned_by: Option<PlannedBy>,
     is_meanwhile: bool,
   },
   Woken {
@@ -83,11 +85,11 @@ impl From<Entry> for Event {
       at,
       what,
       pictures,
-      ..
+      planned_by,
     } = entry;
     let (helper, news) = match what {
-      What::Said(text) => (None, said(text, pictures, false)),
-      What::SaidMeanwhile(text) => (None, said(text, pictures, true)),
+      What::Said(text) => (None, said(text, pictures, planned_by, false)),
+      What::SaidMeanwhile(text) => (None, said(text, pictures, planned_by, true)),
       What::Woken(all) => (None, of_tasks(&all, false)),
       What::WokenMeanwhile(all) => (None, of_tasks(&all, true)),
       What::Begun(by) => (None, News::Begun(by)),
@@ -131,10 +133,11 @@ impl From<Entry> for Event {
   }
 }
 
-fn said(text: String, pictures: Vec<Picture>, is_meanwhile: bool) -> News {
+fn said(text: String, pictures: Vec<Picture>, planned_by: Option<PlannedBy>, is_meanwhile: bool) -> News {
   News::Said {
     text,
     pictures: pictures.into(),
+    planned_by,
     is_meanwhile,
   }
 }

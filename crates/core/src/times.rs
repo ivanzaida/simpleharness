@@ -5,7 +5,7 @@ use jiff::civil::{Date, DateTime, Time as TimeOfDay, Weekday};
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
-use simpleharness_link::later::{End, Every, First, Times, When};
+use simpleharness_link::later::{End, Every, First, OneOf, Times, When};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 
@@ -239,6 +239,15 @@ impl Rule {
 
   fn time_of_day(&self) -> TimeOfDay {
     self.clock().unwrap_or_default().time()
+  }
+
+  /// `None` for what has no end, or goes only once.
+  pub fn one_of(&self, time: &Time, zone: &TimeZone) -> Option<OneOf> {
+    let all = self.times(&self.after(None, zone)?, zone).end?.times_left;
+    let left = self.times(time, zone).end?.times_left;
+    // The person can have come to another time zone since then, where the series has other times.
+    let number = (all + 1).saturating_sub(left).max(1);
+    (all > 1).then_some(OneOf { number, all })
   }
 
   pub fn times(&self, next: &Time, zone: &TimeZone) -> Times {

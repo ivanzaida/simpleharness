@@ -18,7 +18,6 @@ pub enum Stands {
   },
 }
 
-/// After "Stop everything", until somebody is there again.
 pub struct Standstill {
   store: Arc<Store>,
   stands: watch::Sender<Stands>,

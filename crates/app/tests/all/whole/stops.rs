@@ -29,7 +29,6 @@ fn begins_another(window: &mut Window) {
   window.awaits("What should we work on in ferry-times?");
 }
 
-/// Three chats: what an agent has planned in Autopilot, what the person has, and an agent at work.
 fn is_all_planned(window: &mut Window) -> String {
   has_plans_of_an_agent(window);
   let said = window.text("lines");
@@ -68,7 +67,10 @@ fn whole_nothing_runs_once_everything_was_stopped_whatever_is_planned() {
     let computer = Computer::with_the_project();
     let mut window = Window::open(&computer, hands);
     let said = is_all_planned(&mut window);
-    window.closes(|window| window.press("closing-stop"));
+    window.closes(|window| {
+      window.awaits_in("closing", "Messages are planned in 2 chats.");
+      window.press("closing-stop");
+    });
     computer.clock_is_ahead(61);
     computer.comes_to_rest();
 
@@ -110,6 +112,8 @@ fn whole_planned_messages_go_without_a_window_that_was_closed_to_keep_working() 
     assert_eq!(computer.runners_so_far(), 1);
     window.press("chat-1");
     window.awaits(HAS_READ);
+    let line = window.last_with_text("own-message-", OF_THE_AGENT);
+    window.awaits_in(&line, "planned by Claude Code");
     let row = window.last_with_text("waiting-", AGAIN_OF_THE_AGENT);
     window.awaits_in(&row, "every 5 minutes");
     window.press(&format!("{row}-remove"));

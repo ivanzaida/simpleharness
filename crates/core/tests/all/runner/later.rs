@@ -582,7 +582,8 @@ fn later_message_goes_in_the_mode_that_the_chat_has_then() {
       .entries
       .iter()
       .rfind(|entry| matches!(entry.what, What::Said(_)));
-    assert_eq!(planned_by.unwrap().planned_by.as_deref(), Some("Scripted"));
+    let planned_by = planned_by.unwrap().planned_by.as_ref();
+    assert_eq!(planned_by.map(|by| &*by.agent), Some("Scripted"));
     let told = model.asked()[2].body.to_string();
     assert!(told.contains("The user has not written it"), "{told}");
     let calls = one.open[&chat]

@@ -57,7 +57,6 @@ impl Desk {
     self.prompts.lock().unwrap().clone()
   }
 
-  /// How often an agent was asked whether it can be used.
   pub fn asked(&self) -> usize {
     self.asked.load(Ordering::SeqCst)
   }
