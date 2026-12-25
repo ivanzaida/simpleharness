@@ -310,6 +310,7 @@ that fades happen at once. Dialogs always appear at once.
 | `Chat` | new chat, an agent at work, choosing agent, model and mode, seven kinds of approval, a running command, failed tests, a tool call, Autopilot; messages that wait for the agent; questions of an agent and their answers, its plan, and one that waits for your yes; a model that does not answer, a turn that failed, met a limit or was interrupted, a runner that is gone; closing while something works, a whole drive or your user folder as a project; searching, renaming, archiving and deleting chats, the menu of a project and removing it; choosing account and project, a model that is typed, an account that is signed out or at its limit; pictures; the first start, a request for an `AGENTS.md`, a chat scrolled up, code in a reply, what the runner refuses |
 | `Side Pane` | the details column and its states, the context of each agent, the panes for changes, files, background tasks and helpers, a pane in a narrow window, the servers menu |
 | `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
+| `Worktrees and Helpers` | a new chat in a worktree, a chat that works in one, several helpers side by side, and every case of them; built with the tasks 113 to 115 |
 
 The screens are built from references to `Components`, and those take every colour, size and distance from the variables
 shown on `Foundations`. In the code the variables become one lurq theme, and each component one lurq component of the same
@@ -352,6 +353,9 @@ What the screens share:
   - Deleting asks first. All that was said is gone for good; the files stay as they are. If an agent works in the chat or waits for
     you, or only a command still runs, the question says that it is stopped: "The agent in it is stopped", "The command in it is
     stopped".
+  - Where a chat or its helpers have worktrees, the question names each with its commits, and every file that is not committed and would
+    be lost, three of them and then "Show more". It says that what git ignores there goes too. Commits that are merged nowhere stay on
+    their branches. Archiving a chat keeps its worktrees.
   - If the open chat was archived or deleted, you are back where you were before it.
 - Where the window asks before it deletes, removes or closes something, the white button is one that does no harm, such as "Cancel".
   Removing a project in which nothing runs loses nothing, so there "Remove" is white. A chat in such a question has its state beside
@@ -439,6 +443,10 @@ What the screens share:
     link. A path with a space in it stands in quotes. One typed by hand is blue as well, if it has a slash or an ending: `@anna` is
     no path, and a file `LICENSE` is written `@./LICENSE`. The agent gets the path and reads the file itself.
   - The project can be chosen in a new chat only, from your projects or as a new folder. After that it has no arrow.
+  - Beside it a new chat chooses where it works: in the project, or in a new worktree, which is a copy with a branch of its own from the
+    commit that the project is at. The menu says what is not in it: your uncommitted files, and what git ignores, such as `.env`. A
+    project without git has no such choice, one without a commit says that it needs one. What was chosen is chosen for the next new
+    chat of the project. After that the branch stands there without an arrow, and in the project's folder nothing.
   - The menu of the account lists those of the chosen agent, each with how much is used or left in grey, "71% used" or "$8.42 left".
     One at its limit says when it is back instead, or only "at its limit" if that is not known, and can still be chosen. If its
     money has run out, it says how much there is. One that cannot work says so in orange, "Signed out", "Key refused", "No key" or
@@ -471,7 +479,8 @@ What the screens share:
     tool, and an edit opens in the changes pane, its file marked "not applied yet". The row takes at most half the
     window; then its text scrolls, while Deny and Allow stay in view. Only of texts of more than 16 MB together the row
     says how much is left out, and they can be allowed all the same.
-  - When a helper asks, the row names it: "DeepSeek, for Claude Code".
+  - When a helper asks, the row names it as its list does: "routes · DeepSeek". Questions of several come one at a time, with how many
+    wait behind: "2 more wait".
   - The arrow beside Allow names what else you can allow in this chat: exactly this command, this file, this tool, or all
     of a server's tools. For a file outside the workspace it also offers "Trust this folder", for a web page its site, for a
     search all web searches.
@@ -528,6 +537,12 @@ What the screens share:
   you have written there, and not a second time while it still stands there. Nothing is sent until you do it.
 - Long cards: Helpers, Background tasks and MCP servers show three entries, then "Show more" with the number hidden, and
   "Show less" once opened. Entries that are running, failed or need you come first. The list on top of a pane shows six.
+- Helpers: who waits for you stands first, then who has met a limit, those at work, those that wait for one of the six places, and
+  what is over. One that waits for you gives its chat the orange dot. One that has stopped has "Go on" where the others have "Stop".
+  "Stop" in the message box ends all of them, also when their agent has ended its turn: the box then says "3 helpers are working".
+- A worktree: its branch stands in Environment with what is on it and nowhere else, and above the task of a helper in its pane. It opens a
+  menu with the folder, its path and "Remove worktree", which is grey while somebody works in it. If the folder is gone, the chat can
+  still be read, and "Restore" makes it again from its branch.
 - Code wraps instead of scrolling sideways. A diff shows three lines around each change and folds the rest.
 - Code has five quiet colours by its language, in replies, files and changes. What a command prints keeps its own.
 - Panes: only things that need the room open as a full pane, and the pane takes the place of the details. One at a time,
