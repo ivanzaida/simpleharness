@@ -8,7 +8,7 @@ use simpleharness_link::woken::OfTask;
 
 use super::ChatError;
 use super::database::{Ends, ends, insert, name_of, picture, raw, sql};
-use super::kind::{self, Kind, is_of_tasks, names_pictures};
+use super::kind::{self, Kind, names_pictures};
 use super::turns;
 use super::waiting::remove_pictures_without_a_name;
 
@@ -167,9 +167,13 @@ impl Gone {
       }
       let tells = matches!(
         kind,
-        Kind::Begun | Kind::Session | Kind::Helped(_, kind::Helped::Session)
+        Kind::Begun
+          | Kind::Session
+          | Kind::Woken
+          | Kind::WokenMeanwhile
+          | Kind::Helped(_, kind::Helped::Session | kind::Helped::Woken)
       );
-      if (tells || gone.at == 0 || is_of_tasks(entry) || names_pictures(entry))
+      if (tells || gone.at == 0 || names_pictures(entry))
         && let Ok(Entry { at, what, pictures, .. }) = serde_json::from_str(entry)
       {
         gone.at = if gone.at == 0 { at } else { gone.at };
@@ -251,7 +255,7 @@ fn staying(
             .and_then(|entry| session(entry.what));
           helper.sessions.extend(session.map(|session| (number, session)));
         }
-        kind::Helped::Other => {}
+        kind::Helped::Woken | kind::Helped::Other => {}
       }
     }
     number < before
