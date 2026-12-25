@@ -36,7 +36,7 @@ pub struct Record {
   /// It has no answer yet. If no other record of the same call follows, simpleharness itself ended before that.
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub begun: bool,
-  /// What a call that was begun already needed on its way: a site that it opened, or a file that it read.
+  /// Only in a record between the begin of a call and its end.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub needed: Option<String>,
   /// `None` if the tool itself refused it, if it had become another call meanwhile, and in records without this field.

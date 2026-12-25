@@ -137,9 +137,9 @@ such as the controls that come nearest to a selector that fits nothing.
 [4 button "Go on" disabled]
 ```
 
-What is hidden is left out, and what stands in a password field is never shown. A control keeps its number for as long as it is there, and a
-number is never given to another one. Frames of the same site are looked into, others are only named. A long page comes in parts of at most
-36 KB.
+What is hidden is left out, and what stands in a password field is never shown, also when the page has a button that makes it readable. A
+control keeps its number for as long as it is there, and a number is never given to another one. Frames of the same site are looked into,
+others are only named. A long page comes in parts of at most 36 KB.
 
 A picture has the size that [an image in a file](reading.md#images) gets, and only goes to models that see; the others are told that they
 have none. A whole page is shown down to 8,000 pixels.
@@ -148,8 +148,11 @@ have none. A whole page is shown down to 8,000 pixels.
 
 With real events of the browser, which a page cannot tell from those of a person. A press waits until the control is in sight, stands still
 and can be used, for up to 5 seconds, and `{ timeout: 20000 }` waits longer. It is let go only where it was meant to land: if something else lies
-over the control, or it moves or vanishes in that moment, nothing is pressed, and the answer says what is in the way. Then it waits until the
-page has come to rest.
+over the control, or it moves or vanishes in that moment, nothing is pressed, and the answer says what is in the way. A frame of another site
+is pressed in its middle, once, and what that did is only to be seen in a screenshot.
+
+Then it waits until the page is loaded and has come to rest, for up to 10 seconds. A page that never does, such as one that asks its server
+for news all the time, costs these 10 seconds once: after that a press waits only for what it has set off itself.
 
 ### What it asks
 
@@ -166,6 +169,7 @@ and for both tools.
 - A page from the web that leads to this computer asks in "Workspace write" too, and it cannot send a form there.
 - A yes holds for the script, and after it for as long as the page stays at that site. After a no the script gets an error that says so, and
   the same site is not asked about again in it.
+- The name of a site that a page has chosen stands only between the two lines, for it could be a sentence.
 - `page.setInputFiles` gives a file away, so it follows the rules of [`read_file`](reading.md): a file outside the workspace and one that
   is likely to hold keys ask.
 
@@ -181,7 +185,7 @@ above. The page finds nothing of simpleharness in itself, and what it does to it
 | open windows | closed at once, and the answer says which address was to be opened |
 | show a dialog | answered with "Cancel", and the answer has its words |
 | hand out a file, or lead to one, such as a PDF | nothing is downloaded, and the answer says so |
-| ask for the camera, the place, notifications | no |
+| ask for the camera, the place, notifications or what is in the clipboard | no; what a page copies does not get into your clipboard either |
 | reach this computer or the local network from the web | no, as with `web_fetch` |
 | start another program with an address such as `mailto:` | no, and the answer says so |
 
@@ -192,7 +196,8 @@ A call has 60 seconds, without the time that you take to answer a question. What
 A page stays open for the chat that has opened it, with what was typed, where it was scrolled and its sign-ins. Each helper has pages of its
 own, and no chat sees anything of another one, cookies included. All of a chat's agents together keep ten at most.
 
-They are closed when nobody has used them for five minutes and the chat does not work any more, and when the runner ends. The next call
+They are closed when nobody has used them for five minutes and the chat does not work any more, and when the runner ends. If you go back
+in the chat, those of the agent that you talk to are closed, and those of each helper that did something behind that point. The next call
 is told that they are gone.
 
 ## The browser itself
@@ -225,5 +230,5 @@ Seen with Edge 159 on 2026-12-22, with pages of this computer only. Chrome was n
 - For `web_fetch`, pages that need a sign-in, a click or typing before they show anything. `browser` can do that, but it has none of your
   sign-ins.
 - For `browser`, downloads, PDFs and files from the disk. To look at an HTML file, an agent starts a server for its folder.
-- For `browser`, what is in a frame of another site.
+- For `browser`, what is in a frame of another site. Only a press into its middle gets there.
 - A certificate that Windows does not trust, such as that of a development server that signed its own. Use its `http` address.

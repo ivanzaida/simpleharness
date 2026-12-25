@@ -1,12 +1,12 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use tokio::sync::OwnedMutexGuard;
 use tokio::time::{Instant, sleep};
 use tokio_util::task::AbortOnDropHandle;
 
-use super::guard::Given;
+use super::guard::FilesWithKeys;
 use crate::browser::{Browser, Tab};
 
 pub const IDLE: Duration = Duration::from_secs(5 * 60);
@@ -17,17 +17,17 @@ pub struct Pages {
   pub browser: Arc<Browser>,
   idle: Duration,
   works: Box<dyn Fn() -> bool + Send + Sync>,
-  /// The main agent under `None`, and each helper under its number.
-  owners: Mutex<HashMap<Option<u32>, Arc<tokio::sync::Mutex<Kept>>>>,
+  by_helper: Mutex<ByHelper>,
   last_worked: Mutex<Instant>,
   minding: Mutex<Option<AbortOnDropHandle<()>>>,
 }
 
+type ByHelper = HashMap<Option<u32>, Arc<tokio::sync::Mutex<Kept>>>;
+
 pub struct Kept {
   pub tabs: Vec<Tab>,
-  /// Why those of before are gone, until it is told.
-  pub gone: Option<&'static str>,
-  pub given: Given,
+  pub why_gone: Option<&'static str>,
+  pub given: FilesWithKeys,
   used: Instant,
   last: u64,
 }
@@ -40,8 +40,8 @@ impl Kept {
 
   pub fn lose(&mut self, why: &'static str) {
     if !std::mem::take(&mut self.tabs).is_empty() {
-      self.gone = Some(why);
-      self.given = Given::default();
+      self.why_gone = Some(why);
+      self.given = FilesWithKeys::default();
     }
   }
 }
@@ -52,21 +52,21 @@ impl Pages {
       browser,
       idle,
       works: Box::new(works),
-      owners: Mutex::default(),
+      by_helper: Mutex::default(),
       last_worked: Mutex::new(Instant::now()),
       minding: Mutex::default(),
     })
   }
 
   /// The calls of one agent wait for each other here.
-  pub async fn of(self: &Arc<Self>, owner: Option<u32>) -> OwnedMutexGuard<Kept> {
+  pub async fn of(self: &Arc<Self>, helper: Option<u32>) -> OwnedMutexGuard<Kept> {
     let kept = {
-      let mut owners = self.owners.lock().unwrap_or_else(PoisonError::into_inner);
-      let kept = owners.entry(owner).or_insert_with(|| {
+      let mut all = self.by_helper();
+      let kept = all.entry(helper).or_insert_with(|| {
         Arc::new(tokio::sync::Mutex::new(Kept {
           tabs: Vec::new(),
-          gone: None,
-          given: Given::default(),
+          why_gone: None,
+          given: FilesWithKeys::default(),
           used: Instant::now(),
           last: 0,
         }))
@@ -77,6 +77,22 @@ impl Pages {
     let mut kept = kept.lock_owned().await;
     kept.used = Instant::now();
     kept
+  }
+
+  fn by_helper(&self) -> MutexGuard<'_, ByHelper> {
+    self.by_helper.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
+  /// The number of a helper that is gone is given again. The main agent stays, and may still remember what it had open.
+  pub fn forget(&self, helpers: &[u32]) {
+    self.by_helper().retain(|helper, kept| match (helper, kept.try_lock()) {
+      (Some(helper), _) => !helpers.contains(helper),
+      (None, Ok(mut kept)) => {
+        kept.lose("the user has gone back in the conversation");
+        true
+      }
+      (None, Err(_)) => false,
+    });
   }
 
   fn mind(self: &Arc<Self>) {
@@ -92,14 +108,14 @@ impl Pages {
     if (self.works)() {
       *worked = Instant::now();
     }
-    let owners = self.owners.lock().unwrap_or_else(PoisonError::into_inner);
+    let all = self.by_helper();
     // One that is in use cannot be had, and is not to be closed either.
-    let mut unused: Vec<_> = owners.values().filter_map(|kept| kept.try_lock().ok()).collect();
+    let mut unused: Vec<_> = all.values().filter_map(|kept| kept.try_lock().ok()).collect();
     unused.sort_by_key(|kept| std::cmp::Reverse(kept.used));
-    let mut all = 0;
+    let mut open = 0;
     for kept in &mut unused {
-      all += kept.tabs.len();
-      if all > MOST_OF_A_CHAT {
+      open += kept.tabs.len();
+      if open > MOST_OF_A_CHAT {
         kept.lose("other agents of this chat have opened many others since");
       } else if kept.used.max(*worked).elapsed() >= self.idle {
         kept.lose("nobody had used it for some minutes");

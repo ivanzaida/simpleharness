@@ -317,11 +317,11 @@ impl Visit {
         match self.door.desk.log().append(&begun, || Ok(())) {
           Err(NotDone::Record(error)) => Next::Answered(not_logged(&error)),
           _ => {
-            let keys = Arc::default();
+            let files_with_keys = Arc::default();
             let asks = Asks {
               visit: self.clone(),
               call: call.clone(),
-              keys: Arc::clone(&keys),
+              files_with_keys: Arc::clone(&files_with_keys),
             };
             let work = match act {
               Act::Run(work) => work,
@@ -331,7 +331,7 @@ impl Visit {
             let open = Open {
               visit: self.clone(),
               about,
-              keys,
+              files_with_keys,
               answer: Some(ToolAnswer::failed("The call was stopped before it was over.")),
             };
             Next::Run(work, open)
@@ -460,8 +460,7 @@ impl Visit {
 pub struct Asks {
   visit: Arc<Visit>,
   call: Arc<ToolCall>,
-  /// Of the files it was allowed to read, those that may hold keys.
-  keys: Arc<Mutex<BTreeSet<String>>>,
+  files_with_keys: Arc<Mutex<BTreeSet<String>>>,
 }
 
 impl Asks {
@@ -475,14 +474,14 @@ impl Asks {
 
   /// What these files with keys hold can be in the answer too, from an earlier call.
   pub fn may_show(&self, files: impl Iterator<Item = String>) {
-    self.keys().extend(files);
+    self.files_with_keys().extend(files);
   }
 
-  /// Whether that may be done now. An error is the no, or the reason why nobody could be asked.
+  /// An error is the no, or the reason why nobody could be asked.
   pub async fn allow(&self, need: Need) -> Result<(), String> {
     let asks = self.clone();
     let looked = tokio::task::spawn_blocking(move || {
-      asks.keys().extend(with_keys(std::slice::from_ref(&need)));
+      asks.files_with_keys().extend(with_keys(std::slice::from_ref(&need)));
       let needs = vec![need];
       let approval = &asks.visit.door.desk.approval;
       match approval.verdict(asks.workspace(), &asks.call, &needs) {
@@ -508,8 +507,8 @@ impl Asks {
     answer.and(noted)
   }
 
-  fn keys(&self) -> MutexGuard<'_, BTreeSet<String>> {
-    self.keys.lock().unwrap_or_else(PoisonError::into_inner)
+  fn files_with_keys(&self) -> MutexGuard<'_, BTreeSet<String>> {
+    self.files_with_keys.lock().unwrap_or_else(PoisonError::into_inner)
   }
 
   /// Before it is done, as with every other call.
@@ -536,7 +535,7 @@ fn broke(error: &tokio::task::JoinError) -> String {
 struct Open {
   visit: Arc<Visit>,
   about: About,
-  keys: Arc<Mutex<BTreeSet<String>>>,
+  files_with_keys: Arc<Mutex<BTreeSet<String>>>,
   answer: Option<ToolAnswer>,
 }
 
@@ -566,8 +565,8 @@ impl Open {
 impl Drop for Open {
   fn drop(&mut self) {
     let Some(answer) = self.answer.take() else { return };
-    let keys = std::mem::take(&mut *self.keys.lock().unwrap_or_else(PoisonError::into_inner));
-    self.about.keys.extend(keys);
+    let files = std::mem::take(&mut *self.files_with_keys.lock().unwrap_or_else(PoisonError::into_inner));
+    self.about.keys.extend(files);
     let record = Record::new(&self.visit.who, &self.about, &answer, Vec::new());
     // The call has happened, so the agent gets its answer whatever becomes of this record.
     if let Err(NotDone::Record(error)) = self.visit.door.desk.log().append(&record, || Ok(())) {

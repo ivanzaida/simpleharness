@@ -81,8 +81,7 @@ impl Way {
   }
 }
 
-/// Whether the address says so itself, without a look at where its name leads now.
-pub fn is_here(host: &str) -> bool {
+pub fn says_it_is_here(host: &str) -> bool {
   let host = plain(host);
   match host.parse::<IpAddr>() {
     Ok(ip) => zone(ip) == Zone::Here,
@@ -609,7 +608,7 @@ mod tests {
       "[::1]",
       "0.0.0.0",
     ] {
-      assert!(is_here(here), "{here}");
+      assert!(says_it_is_here(here), "{here}");
     }
     for other in [
       "localhost.example.com",
@@ -618,7 +617,7 @@ mod tests {
       "10.255.255.1",
       "203.0.113.7",
     ] {
-      assert!(!is_here(other), "{other}");
+      assert!(!says_it_is_here(other), "{other}");
     }
   }
 

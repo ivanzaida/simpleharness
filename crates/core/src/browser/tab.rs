@@ -15,7 +15,7 @@ use super::clock::Clock;
 use super::context::{Context, text};
 use super::devtools::CallError;
 use super::gate::{self, Gate, Way, Zone};
-use super::page::{self, PageError, Site, begin};
+use super::page::{self, Site, begin};
 use super::script::NewProblem;
 use super::{Browser, BrowserError, Lease};
 pub use hand::{Button, Choice, Click, Picture, Source};
@@ -35,11 +35,12 @@ const ANSWERING: Duration = Duration::from_secs(8);
 const SETTLING: Duration = Duration::from_secs(10);
 const SIZE: (u32, u32) = (1280, 900);
 const AGAIN: Duration = Duration::from_millis(100);
+/// After a press, for what comes later is most likely the page's own.
+const SETTING_OFF: Duration = Duration::from_millis(300);
 
 pub trait Host: Send + Sync {
-  /// `own` is an address of this computer, wanted by the agent or by a page of this computer. An error is the no, as a
-  /// sentence.
-  fn may_open<'a>(&'a self, url: &'a Url, own: bool) -> BoxFuture<'a, Result<(), String>>;
+  /// An error is the no, as a sentence.
+  fn may_open<'a>(&'a self, url: &'a Url, within_this_computer: bool) -> BoxFuture<'a, Result<(), String>>;
   fn clock(&self) -> &Clock;
 }
 
@@ -87,12 +88,6 @@ impl fmt::Display for Fault {
 
 impl From<BrowserError> for Fault {
   fn from(error: BrowserError) -> Self {
-    Self::new(error.to_string())
-  }
-}
-
-impl From<PageError> for Fault {
-  fn from(error: PageError) -> Self {
     Self::new(error.to_string())
   }
 }
@@ -228,21 +223,30 @@ impl Tab {
   }
 
   pub async fn goto(&mut self, host: &dyn Host, url: Url, limit: Duration) -> Result<(), Fault> {
-    let is_there = self.view.as_ref().is_some_and(|(_, view)| {
+    let (is_there, chosen_by_page) = self.view.as_ref().map_or((false, false), |(_, view)| {
       let seen = view.seen.borrow();
-      !seen.broke && seen.site.as_ref().is_some_and(|site| site.holds(&url))
+      let is_same = seen.site.as_ref().is_some_and(|site| site.holds(&url));
+      (is_same && !seen.broke, is_same && seen.chosen_by_page)
     });
     if !is_there {
-      let own = url.host_str().is_some_and(gate::is_here);
-      let asked = host.may_open(&url, own).await;
-      asked.map_err(|no| Fault::new(format!("`{}` was not opened. {no}", short(&url))))?;
+      let is_here = url.host_str().is_some_and(gate::says_it_is_here);
+      let asked = host.may_open(&url, is_here).await;
+      asked.map_err(|no| match chosen_by_page {
+        true => Fault::with(format!("The address was not opened. {no}"), short(&url)),
+        false => Fault::new(format!("`{}` was not opened. {no}", short(&url))),
+      })?;
     }
-    self.go(host, url, limit).await
+    self.go(host, url, limit, chosen_by_page).await
   }
 
-  /// Whoever calls it has asked whether it may.
-  async fn go(&mut self, host: &dyn Host, url: Url, limit: Duration) -> Result<(), Fault> {
-    let way = page::way(&url, self.browser.options.net.as_deref()).await?;
+  /// Whoever calls it has asked whether it may. A host that a page has chosen can be a whole sentence.
+  async fn go(&mut self, host: &dyn Host, url: Url, limit: Duration, chosen_by_page: bool) -> Result<(), Fault> {
+    let not_opened = |why: String| match chosen_by_page {
+      true => could_not_be_opened(why),
+      false => Fault::new(why),
+    };
+    let way = page::way(&url, self.browser.options.net.as_deref()).await;
+    let way = way.map_err(|error| not_opened(error.to_string()))?;
     self.enter(way).await?;
     let until = host.clock().now() + limit;
     let view = self.view()?;
@@ -250,6 +254,7 @@ impl Tab {
     let before = view.seen.borrow().documents_shown;
     view.seen.send_modify(|seen| {
       seen.site = Some(Site { asked: url.clone() });
+      seen.chosen_by_page = chosen_by_page;
       (seen.status, seen.kind_of_file, seen.wants) = (None, None, None);
       seen.told_to_leave = true;
     });
@@ -272,7 +277,8 @@ impl Tab {
           let error = text(answer, "errorText");
           if !error.is_empty() {
             let (zone, _) = self.view.as_ref().expect("it was entered above");
-            break Err(page::not_opened(&url, &error, &self.homes[zone].gate, seen.status).into());
+            let error = page::not_opened(&url, &error, &self.homes[zone].gate, seen.status);
+            break Err(not_opened(error.to_string()));
           }
           // Without a document it only went to another place in the one that was there.
           if seen.documents_shown > before || answer.get("loaderId").is_none() {
@@ -286,7 +292,7 @@ impl Tab {
         () = host.clock().reaches(until) => {
           drop(view.call("Page.stopLoading", json!({})));
           let host = url.host_str().unwrap_or_default().to_owned();
-          break Err(Fault::new(format!(
+          break Err(not_opened(format!(
             "`{host}` took more than {} seconds to answer. If it is a server of the project, look at what it prints.",
             limit.as_secs_f32()
           )));
@@ -298,7 +304,6 @@ impl Tab {
     self.settle(host).await
   }
 
-  /// Takes the view that has the rights for this way, and a new one if what is there no longer answers.
   async fn enter(&mut self, way: Way) -> Result<(), Fault> {
     let zone = way.from();
     if let Some((_, view)) = &self.view {
@@ -341,32 +346,43 @@ impl Tab {
     }
   }
 
-  /// Where the page wants to go meanwhile is asked.
-  async fn settle(&mut self, host: &dyn Host) -> Result<(), Fault> {
+  pub async fn settle(&mut self, host: &dyn Host) -> Result<(), Fault> {
     let until = host.clock().now() + SETTLING;
+    let began = Instant::now();
+    let unsettled_since = self.view()?.seen.borrow().unsettled_since;
+    let set_off = unsettled_since.unwrap_or(began)..began + SETTING_OFF;
     loop {
       // Whatever a press has set off is known once the page has answered something.
       let calm = self.is_calm().await?;
       self.follow(host).await?;
       let view = self.view()?;
       let mut seen = view.seen.subscribe();
-      let most = {
+      let (leaves, most) = {
         let seen = seen.borrow_and_update();
         let leaves = seen
           .leaving
-          .map(|until| until.saturating_duration_since(Instant::now()));
-        match (leaves, seen.loaded, seen.fetches()) {
-          (Some(left), ..) if !left.is_zero() => left,
-          (_, false, _) if !seen.address.starts_with("about:") => SETTLING,
-          (.., Some(left)) => left,
-          _ if calm => return Ok(()),
-          _ => AGAIN,
-        }
+          .map(|until| until.saturating_duration_since(Instant::now()))
+          .filter(|left| !left.is_zero());
+        let loads = !seen.loaded && !seen.is_restless && !seen.address.starts_with("about:");
+        let fetches = seen.fetches(|since| !seen.is_restless || set_off.contains(&since));
+        let most = match (leaves, loads, fetches) {
+          (Some(left), ..) => Some(left),
+          (_, true, _) => Some(SETTLING),
+          (.., Some(left)) => Some(left),
+          _ if calm => None,
+          _ => Some(AGAIN),
+        };
+        (leaves.is_some(), most)
       };
       let now = host.clock().now();
-      if now >= until {
+      let Some(most) = most.filter(|_| now < until) else {
+        view.seen.send_if_modified(|seen| {
+          seen.unsettled_since = None;
+          seen.is_restless |= most.is_some() && !leaves;
+          false
+        });
         return Ok(());
-      }
+      };
       tokio::select! {
         changed = seen.changed() => changed.map_err(|_| BrowserError::Gone)?,
         () = host.clock().reaches((now + most).min(until)) => {}
@@ -389,7 +405,7 @@ impl Tab {
     let url = &wants.url;
     let is_here = self.view.as_ref().is_some_and(|(zone, _)| *zone == Zone::Here);
     let asked = host
-      .may_open(url, is_here && url.host_str().is_some_and(gate::is_here))
+      .may_open(url, is_here && url.host_str().is_some_and(gate::says_it_is_here))
       .await;
     if let Err(no) = asked {
       if wants.request.is_none() {
@@ -406,17 +422,20 @@ impl Tab {
   async fn go_on(&mut self, host: &dyn Host, wants: Wants) -> Result<(), Fault> {
     let Wants { url, request, posts } = wants;
     let there = |fault: Fault| Fault {
-      theirs: format!("It wanted to go to {}", short(&url)),
+      theirs: format!("It wanted to go to {}\n{}", short(&url), fault.theirs)
+        .trim_end()
+        .into(),
       ..fault.after("The page went on to another site.")
     };
     let way = page::way(&url, self.browser.options.net.as_deref()).await;
-    let way = way.map_err(|error| there(error.into()))?;
+    let way = way.map_err(|error| there(could_not_be_opened(error.to_string())))?;
     let (zone, view) = self.view.as_ref().expect("it wanted something");
     match request {
       Some(request) if *zone == way.from() => {
         self.homes[zone].gate.allow(way);
         view.seen.send_modify(|seen| {
           seen.site = Some(Site { asked: url.clone() });
+          seen.chosen_by_page = true;
           seen.sets_out(url);
         });
         request.go_on();
@@ -428,7 +447,7 @@ impl Tab {
       ))),
       request => {
         drop(request);
-        self.go(host, url.clone(), SETTLING).await.map_err(there)
+        self.go(host, url.clone(), SETTLING, true).await.map_err(there)
       }
     }
   }
@@ -449,7 +468,7 @@ impl Tab {
       Ok(Said::Fault { fault }) => Err(fault),
       Err(error) => {
         tracing::warn!(error = begin(&error.to_string()), "a page was not understood");
-        Err(Fault::new("What the page shows was not understood."))
+        Err(not_understood())
       }
     }
   }
@@ -594,7 +613,6 @@ impl Tab {
     }
   }
 
-  /// As two arguments for a function of `inside.js`.
   fn meant(&self, target: &Target) -> String {
     let was = match target {
       Target::Number(number) => self.kinds_and_names.get(number),
@@ -626,7 +644,7 @@ impl Tab {
 
   fn is_a_page(&self) -> Result<(), Fault> {
     let seen = self.view()?.seen.borrow();
-    match seen.failed {
+    match seen.is_error_page {
       true => Err(Fault::with(
         "There is no page to look at: the last address could not be opened. Go on with `page.goto`.",
         format!("The last address: {}", begin(&seen.address)),
@@ -640,7 +658,7 @@ impl Tab {
     let view = self.view().ok()?;
     let is_silent = {
       let seen = view.seen.borrow();
-      seen.failed || seen.awaits.is_some()
+      seen.is_error_page || seen.awaits.is_some()
     };
     if is_silent {
       return None;
@@ -655,7 +673,6 @@ impl Tab {
     (!address.is_empty()).then_some(address)
   }
 
-  /// Where it is on its way to, as long as nothing has answered there.
   pub fn goes_to(&self) -> Option<String> {
     let (_, view) = self.view.as_ref()?;
     let seen = view.seen.borrow();
@@ -665,7 +682,7 @@ impl Tab {
   pub fn is_loading(&self) -> bool {
     self.view.as_ref().is_some_and(|(_, view)| {
       let seen = view.seen.borrow();
-      !seen.loaded && !seen.failed && !seen.broke && seen.address.starts_with("http")
+      !seen.loaded && !seen.is_error_page && !seen.broke && seen.address.starts_with("http")
     })
   }
 
@@ -673,6 +690,13 @@ impl Tab {
     let (_, view) = self.view.as_ref()?;
     let seen = view.seen.borrow();
     Some(seen.site.as_ref()?.asked.origin().ascii_serialization())
+  }
+
+  pub fn is_chosen_by_page(&self) -> bool {
+    self
+      .view
+      .as_ref()
+      .is_some_and(|(_, view)| view.seen.borrow().chosen_by_page)
   }
 
   async fn resize(&self) -> Result<(), Fault> {
@@ -710,6 +734,10 @@ async fn is_awake(view: &View) -> bool {
   false
 }
 
+fn not_understood() -> Fault {
+  Fault::new("What the page shows was not understood.")
+}
+
 fn busy() -> Fault {
   Fault::new(
     "A script of the page works without end, so the page answers nothing. It was stopped, which may not have helped: open \
@@ -717,17 +745,17 @@ fn busy() -> Fault {
   )
 }
 
-/// The address can be one that a page has chosen, so it is not in the sentence.
+fn could_not_be_opened(why: String) -> Fault {
+  Fault::with("The address could not be opened.", why)
+}
+
 fn no_page(kind: &str) -> Fault {
-  let letter = |letter: char| letter.is_ascii_alphanumeric() || "+-./_".contains(letter);
-  let kind = match kind.chars().all(letter) && (1..=80).contains(&kind.len()) {
-    true => format!("a file of the kind `{kind}`"),
-    false => "a file".into(),
-  };
-  Fault::new(format!(
-    "The address leads to {kind} and not to a page. Nothing is downloaded here. If you need it, load it into the workspace \
-     with `run_command` and look at it there."
-  ))
+  let ours = "The address leads to a file and not to a page. Nothing is downloaded here. If you need it, load it into the \
+              workspace with `run_command` and look at it there.";
+  match kind {
+    "" => Fault::new(ours),
+    kind => Fault::with(ours, format!("The kind of the file: {}", Notes::short(kind))),
+  }
 }
 
 fn short(url: &Url) -> &str {

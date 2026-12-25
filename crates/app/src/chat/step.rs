@@ -186,7 +186,6 @@ fn name(about: &[Word]) -> String {
   about.iter().map(Word::in_one_line).collect::<Vec<_>>().join(" ")
 }
 
-/// Its pictures stand there also while it is folded.
 fn used(chat: &OpenChat, step: &Step, id: &str, is_open: bool) -> Option<Element> {
   let Opens::Used {
     script: code,

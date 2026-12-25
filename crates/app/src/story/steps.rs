@@ -185,7 +185,7 @@ impl Call {
     if self.is("browser")
       && let Some(sites) = self.sites()
     {
-      result.insert(0, Outcome::At(sites));
+      result.insert(0, Outcome::AtSite(sites));
     }
     let is_done = matches!(state, State::Done { .. }) && form == Form::Did;
     let lines = match &self.handed {

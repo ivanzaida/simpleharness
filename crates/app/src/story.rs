@@ -147,8 +147,7 @@ pub enum Word {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
-  /// The site that was used.
-  At(String),
+  AtSite(String),
   Denied,
   Failed,
   Stopped,
@@ -158,9 +157,7 @@ pub enum Outcome {
   LeavesRunning,
   TestsPassed(usize),
   TestsFailed(usize),
-  Exit {
-    code: i32,
-  },
+  Exit { code: i32 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

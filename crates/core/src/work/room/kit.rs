@@ -51,8 +51,8 @@ fn tools(
   questions: Questions,
   tasks: &Tasks,
   shells: Shells,
+  browser: &Arc<UseBrowser>,
   skill: &Arc<Skill>,
-  works: impl Fn() -> bool + Send + Sync + 'static,
 ) -> Vec<Arc<dyn Tool>> {
   vec![
     Arc::new(ReadFile),
@@ -68,7 +68,7 @@ fn tools(
     Arc::new(StopTask(tasks.clone())),
     parts.search.clone(),
     Arc::new(WebFetch::new(parts.browser.clone())),
-    Arc::new(UseBrowser::new(parts.browser.clone(), works)),
+    browser.clone(),
     Arc::new(AskUser::new(questions)),
     Arc::new(UpdatePlan),
     skill.clone(),
@@ -84,6 +84,7 @@ pub struct Kit {
   pub desk: Arc<Desk>,
   pub tasks: Tasks,
   shells: Vec<String>,
+  pub browser: Arc<UseBrowser>,
   skill: Arc<Skill>,
   tools: Arc<dyn Shelf>,
   /// Of the folders trusted in this chat, those that the settings have. Held while they are saved.
@@ -115,12 +116,14 @@ impl Kit {
       let shells = Shells::find();
       let names = shells.names().into_iter().map(|(_, name)| name.to_owned()).collect();
       let skill = Arc::new(Skill::new(skills::Found::default()));
-      let tools = tools(&parts, questions, &tasks, shells, &skill, works);
+      let browser = Arc::new(UseBrowser::new(parts.browser.clone(), works));
+      let tools = tools(&parts, questions, &tasks, shells, &browser, &skill);
       Ok(Arc::new(Self {
         project: chat.project,
         desk,
         tasks,
         shells: names,
+        browser,
         skill,
         tools: Arc::new(tools),
         saved: Mutex::default(),

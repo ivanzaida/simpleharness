@@ -1,6 +1,6 @@
 use simpleharness_core::tools::approval::Mode;
 
-use super::{Chat, goto, shown};
+use super::{Chat, goto, html, serve, shown};
 use crate::web::Site;
 
 const FORM: &str = r##"<!doctype html><title>The form</title><body style="height: 3000px">
@@ -225,6 +225,50 @@ async fn live_browser_presses_only_what_was_meant() {
     "{shown}"
   );
   assert!(shown.ends_with("\n\nsave"), "{shown}");
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn live_browser_presses_once_into_a_frame() {
+  let site = serve(|path, port| {
+    let size = "style='width: 200px; height: 100px'";
+    let far = format!("http://localhost:{port}/inner");
+    html(match path {
+      "/inner" => "<body onclick=\"fetch('/pressed?' + performance.now())\"><p style='height: 90vh'>Pay".into(),
+      "/same" => format!("<iframe src='/inner' {size}></iframe>"),
+      "/far" => format!("<iframe src='{far}' {size}></iframe>"),
+      "/card" => format!("<div id=card {size}><iframe src='{far}' {size}></iframe></div>"),
+      "/object" => format!("<object type='text/html' data='{far}' {size}></object>"),
+      "/slides" => format!(
+        "<style>[hidden] {{ display: none }} #over {{ position: absolute; inset: 0; width: 100% }}</style>
+         <button onpointerenter='over.hidden = false'>Save</button><iframe id=over src='{far}' hidden></iframe>"
+      ),
+      _ => String::new(),
+    })
+  })
+  .await;
+  let pressed = || site.asked().iter().filter(|path| path.starts_with("/pressed")).count();
+  let chat = Chat::new(Mode::Write);
+  for (path, target, is_seen) in [
+    ("/same", "iframe", true),
+    ("/far", "iframe", false),
+    ("/card", "#card", false),
+    ("/object", "object", false),
+  ] {
+    let before = pressed();
+    let answer = chat
+      .shows(&(goto(&site, path) + &format!("await page.click('{target}'); await page.waitForTimeout(500);")))
+      .await;
+    assert_eq!(pressed() - before, 1, "{path}: {answer}");
+    let told = answer.contains("The press went into a frame that cannot be looked into.");
+    assert_eq!(told, !is_seen, "{path}: {answer}");
+  }
+  let before = pressed();
+  let slides = goto(&site, "/slides") + "await page.click('text=Save', { timeout: 1000 });";
+  let slides = chat.fails(&slides).await;
+  assert!(slides.contains("Something else lies over it"), "{slides}");
+  chat.shows("await page.waitForTimeout(500);").await;
+  assert_eq!(pressed(), before);
 }
 
 #[tokio::test]

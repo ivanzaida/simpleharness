@@ -11,11 +11,9 @@ use crate::tools::door::Asks;
 use crate::tools::tool::Answer;
 use crate::tools::web_fetch::from_outside;
 
-/// Without the time that a person takes to answer.
 const LIMIT: Duration = Duration::from_secs(60);
 /// Codex cuts what its scripts return at about 40,000 characters.
 const LONGEST: usize = 39_500;
-/// One part of a page, with what is said about it.
 const MOST_SHOWN: usize = 37_000;
 const MOST_KEPT: usize = 4 * 1024 * 1024;
 const MOST_VALUES: usize = 2_000;
@@ -40,7 +38,6 @@ struct Talk<'a> {
 }
 
 impl Talk<'_> {
-  /// Does the work, unless the script ends before that.
   async fn along<T>(&mut self, work: impl Future<Output = T>) -> Result<T, End> {
     let mut work = pin!(work);
     let guard = self.guard;
@@ -122,7 +119,7 @@ impl Pages {
       kept.tabs.push(Tab::new(self.browser.clone(), id));
     }
     let ids: Vec<_> = kept.tabs.iter().map(|tab| tab.id).collect();
-    match script.start(&code, &ids).await {
+    match script.start(&self.browser, &code, &ids).await {
       Ok(()) => {}
       Err(Wrong::Browser(error)) => return Err(error),
       Err(Wrong::Syntax { line, text }) => {
@@ -134,7 +131,7 @@ impl Pages {
         ));
       }
     }
-    let gone = kept.gone.take();
+    let why_gone = kept.why_gone.take();
     let guard = Guard::new(asks, code.clone(), kept.given.clone());
     let mut talk = Talk {
       script,
@@ -148,7 +145,7 @@ impl Pages {
     let attended = Attended::begin(&mut kept);
     let mut hands = Hands::new(self.browser.clone(), attended.0, &guard);
     let end = work(&mut talk, &mut hands).await;
-    answer(&code, gone, end, talk, hands).await
+    answer(&code, why_gone, end, talk, hands).await
   }
 }
 
@@ -219,7 +216,13 @@ fn cut(text: &str, most: usize) -> String {
   }
 }
 
-async fn answer(code: &str, gone: Option<&str>, end: End, talk: Talk<'_>, hands: Hands<'_>) -> Result<Answer, String> {
+async fn answer(
+  code: &str,
+  why_gone: Option<&str>,
+  end: End,
+  talk: Talk<'_>,
+  hands: Hands<'_>,
+) -> Result<Answer, String> {
   for (page, upto) in talk.took {
     hands.heard(page, upto);
   }
@@ -233,7 +236,7 @@ async fn answer(code: &str, gone: Option<&str>, end: End, talk: Talk<'_>, hands:
 
   let at = |line| place(code, line).map_or(String::new(), |place| format!(" at {place}"));
   let mut ours = Vec::new();
-  if let Some(why) = gone {
+  if let Some(why) = why_gone {
     ours.push(format!(
       "What was open before is gone, for {why}. The script began with an empty page."
     ));
@@ -265,6 +268,7 @@ async fn answer(code: &str, gone: Option<&str>, end: End, talk: Talk<'_>, hands:
   }
 
   let mut sites = Vec::new();
+  let mut chosen_by_page = false;
   let mut left = LONGEST.saturating_sub(shown.len() + ours.iter().map(String::len).sum::<usize>() + 1_000);
   let many = hands.kept.tabs.len() > 1;
   for (turn, tab) in hands.kept.tabs.iter().enumerate() {
@@ -273,6 +277,7 @@ async fn answer(code: &str, gone: Option<&str>, end: End, talk: Talk<'_>, hands:
     } else {
       "The page".into()
     };
+    chosen_by_page |= tab.is_chosen_by_page();
     if let Some(site) = tab.site().filter(|site| !sites.contains(site)) {
       sites.push(site);
     }
@@ -288,7 +293,8 @@ async fn answer(code: &str, gone: Option<&str>, end: End, talk: Talk<'_>, hands:
   let mut text = match shown.is_empty() {
     true => String::new(),
     false => {
-      let from = if sites.is_empty() {
+      // It stands outside of the two lines, so no page may have chosen it.
+      let from = if sites.is_empty() || chosen_by_page {
         "the browser".into()
       } else {
         sites.join(" and ")

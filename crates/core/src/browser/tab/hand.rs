@@ -6,12 +6,12 @@ use base64::prelude::BASE64_STANDARD;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::{Value, json};
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout};
 
 use super::super::context::text;
 use super::super::devtools::CallError;
 use super::keys::{Held, Key, Pressed};
-use super::{ANSWERING, Fault, Host, Tab, Target, busy};
+use super::{ANSWERING, Fault, Host, Tab, Target, busy, not_understood};
 
 const ACTING: Duration = Duration::from_secs(5);
 /// What is longer is put in at once, as if it had been pasted.
@@ -27,8 +27,7 @@ pub enum Button {
 }
 
 impl Button {
-  /// With the bit that says in an event that it is held.
-  fn written(self) -> (&'static str, u32) {
+  fn name_and_bit(self) -> (&'static str, u32) {
     match self {
       Self::Left => ("left", 1),
       Self::Right => ("right", 2),
@@ -53,12 +52,11 @@ impl Default for Click {
   }
 }
 
-/// As `page.selectOption` takes it: a value or what stands there, or one of these alone.
 #[derive(Clone, Debug, Deserialize, serde::Serialize)]
 #[serde(untagged)]
 pub enum Choice {
-  Any(String),
-  One(ChoiceBy),
+  ValueOrLabel(String),
+  By(ChoiceBy),
 }
 
 #[derive(Clone, Debug, Deserialize, serde::Serialize)]
@@ -106,8 +104,9 @@ enum Way {
 }
 
 #[derive(Deserialize)]
-struct Came {
-  came: bool,
+struct Pressing {
+  #[serde(default, rename = "isIntoFrame")]
+  is_into_frame: bool,
   fault: Option<Fault>,
 }
 
@@ -117,7 +116,12 @@ impl Tab {
   }
 
   pub(super) async fn input(&self, method: &'static str, params: Value) -> Result<(), Fault> {
-    match self.answered(self.view()?.call(method, params)).await? {
+    let view = self.view()?;
+    view.seen.send_if_modified(|seen| {
+      seen.unsettled_since.get_or_insert_with(Instant::now);
+      false
+    });
+    match self.answered(view.call(method, params)).await? {
       Some(Ok(_)) => Ok(()),
       // Gone in the middle of it, for the page has gone elsewhere.
       Some(Err(CallError::Refused { .. })) | None => self.view().map(drop),
@@ -153,7 +157,6 @@ impl Tab {
     self.settle(host).await
   }
 
-  /// Presses what `ready` finds, and again if the page has put something else there in the last moment.
   async fn press_on(&mut self, host: &dyn Host, ready: &str, click: &Click, until: Duration) -> Result<Ready, Fault> {
     self.is_a_page()?;
     loop {
@@ -162,41 +165,35 @@ impl Tab {
       let held = click.held.bits();
       self.keys(click.held.down()).await?;
       self.mouse("mouseMoved", place, json!({"modifiers": held})).await?;
-      let armed = match self.inside(&format!("arm({})", found.number)).await {
-        Err(fault) if fault.again => false,
-        armed => armed?,
-      };
-      let mut came = Came {
-        came: false,
-        fault: None,
-      };
-      if armed {
-        let (button, bit) = click.button.written();
+      let arm = format!("arm({}, {}, {})", found.number, found.x, found.y);
+      let mut fault = self.inside::<IgnoredAny>(&arm).await.err();
+      if fault.is_none() {
+        let (button, bit) = click.button.name_and_bit();
         for count in 1..=click.count {
           let press = json!({"button": button, "buttons": bit, "clickCount": count, "modifiers": held});
           self.mouse("mousePressed", place, press).await?;
           let release = json!({"button": button, "buttons": 0, "clickCount": count, "modifiers": held});
           self.mouse("mouseReleased", place, release).await?;
         }
-        came = match self.ran("disarm()").await? {
-          Some(said) => Came::deserialize(said).unwrap_or(came),
-          // It is what the press has set off.
-          None => Came {
-            came: true,
-            fault: None,
-          },
-        };
+        // Without an answer the page is being left, and that is what the press has set off.
+        if let Some(said) = self.ran("disarm()").await? {
+          let pressing = Pressing::deserialize(said).map_err(|_| not_understood())?;
+          if pressing.is_into_frame {
+            self.notes().note(
+              "The press went into a frame that cannot be looked into. What it did there is to be seen with \
+               `page.screenshot()`."
+                .into(),
+            );
+          }
+          fault = pressing.fault;
+        }
       }
       self.keys(click.held.up()).await?;
-      if came.came {
+      let Some(fault) = fault else {
         return Ok(found);
-      }
-      if host.clock().now() >= until {
-        return Err(
-          came
-            .fault
-            .unwrap_or_else(|| Fault::new("It went away as it was pressed.")),
-        );
+      };
+      if !fault.again || host.clock().now() >= until {
+        return Err(fault);
       }
       self.follow(host).await?;
     }
@@ -278,7 +275,7 @@ impl Tab {
           #[serde(rename = "isEmpty")]
           is_empty: bool,
         }
-        let chosen: Chosen = self.inside(&format!("choose({number})")).await?;
+        let chosen: Chosen = self.inside(&format!("selectAll({number})")).await?;
         if text.is_empty() && !chosen.is_empty {
           self.named_keys(&["Delete".into()]).await?;
         }
@@ -290,7 +287,7 @@ impl Tab {
       value: Option<String>,
     }
     self.settle(host).await?;
-    let shows: Option<Shows> = self.inside(&format!("shows({number}, {})", json!(text))).await?;
+    let shows: Option<Shows> = self.inside(&format!("showsInstead({number}, {})", json!(text))).await?;
     if let Some(Shows { value }) = shows {
       let now = match value {
         Some(value) => format!("It holds {} now.", super::notes::Notes::short(&value)),
@@ -413,12 +410,11 @@ impl Tab {
     }
   }
 
-  /// Until it is elsewhere than `at`, which gets the address and how many documents there have been.
   pub async fn wait_for_url(
     &mut self,
     host: &dyn Host,
     wanted: &str,
-    at: Option<(String, u64)>,
+    last_seen_at: Option<(String, u64)>,
     until: Duration,
   ) -> Result<(String, u64), Fault> {
     loop {
@@ -429,7 +425,7 @@ impl Tab {
         let seen = seen.borrow_and_update();
         (seen.address.clone(), seen.documents_shown)
       };
-      if at.as_ref() != Some(&now) {
+      if last_seen_at.as_ref() != Some(&now) {
         return Ok(now);
       }
       tokio::select! {
@@ -517,7 +513,6 @@ impl Tab {
     Ok(Taken { png, is_cut })
   }
 
-  /// In the page itself, among its own scripts. What comes back has been through JSON.
   pub async fn evaluate(&mut self, host: &dyn Host, what: &Source, arguments: &[Value]) -> Result<Value, Fault> {
     const LIMIT: Duration = Duration::from_secs(10);
     const GROUP: &str = "evaluate";

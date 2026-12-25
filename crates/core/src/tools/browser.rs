@@ -27,17 +27,21 @@ struct Arguments {
 pub struct UseBrowser(Arc<Pages>);
 
 impl UseBrowser {
-  /// `works` says whether the chat is in the middle of a turn: for so long no page is closed.
-  pub fn new(browser: Arc<Browser>, works: impl Fn() -> bool + Send + Sync + 'static) -> Self {
-    Self(Pages::new(browser, pages::IDLE, works))
+  /// As long as the chat works, no page is closed.
+  pub fn new(browser: Arc<Browser>, chat_works: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+    Self(Pages::new(browser, pages::IDLE, chat_works))
   }
 
   pub fn with(
     browser: Arc<Browser>,
     idle: std::time::Duration,
-    works: impl Fn() -> bool + Send + Sync + 'static,
+    chat_works: impl Fn() -> bool + Send + Sync + 'static,
   ) -> Self {
-    Self(Pages::new(browser, idle, works))
+    Self(Pages::new(browser, idle, chat_works))
+  }
+
+  pub(crate) fn forget(&self, helpers: &[u32]) {
+    self.0.forget(helpers);
   }
 }
 

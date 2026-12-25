@@ -209,10 +209,11 @@ impl Room {
   }
 
   fn forget(&self) -> impl FnOnce(&Forgotten) + Send + 'static {
-    let (helpers, door) = (self.helpers.clone(), self.door.clone());
+    let (helpers, door, browser) = (self.helpers.clone(), self.door.clone(), self.kit.browser.clone());
     move |forgotten| {
       helpers.forget(forgotten);
       door.forget_what_was_read();
+      browser.forget(&[&*forgotten.gone, &forgotten.still_there].concat());
     }
   }
 

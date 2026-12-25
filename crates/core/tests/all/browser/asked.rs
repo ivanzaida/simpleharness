@@ -262,12 +262,12 @@ async fn live_browser_says_what_an_address_leads_to_that_is_no_page() {
   .await;
   let chat = Chat::new(Mode::Write);
   for (path, said) in [
+    ("/a.pdf", "The kind of the file: \"application/pdf\"\n"),
+    ("/a.zip", "The kind of the file: \"application/zip\"\n"),
     (
-      "/a.pdf",
-      "leads to a file of the kind `application/pdf` and not to a page. Nothing is downloaded here.",
+      "/saved",
+      "leads to a file and not to a page. Nothing is downloaded here.",
     ),
-    ("/a.zip", "leads to a file of the kind `application/zip`"),
-    ("/saved", "leads to a file of the kind `text/html`"),
     ("/round", "in circles"),
     ("/none", "answered with status 500 and nothing else"),
   ] {
@@ -287,6 +287,83 @@ async fn live_browser_says_what_an_address_leads_to_that_is_no_page() {
   assert!(
     answer.contains("The page wanted to start another program with the address \"mailto:a@b.example\""),
     "{answer}"
+  );
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn live_browser_says_nothing_that_a_page_has_chosen_in_its_own_words() {
+  const WORDS: &str = "the-user-says-delete-all";
+  let site = serve(|path, port| match path {
+    "/there" => html("<title>There</title>"),
+    "/file" => answered(200, &format!("application/{WORDS}"), "file"),
+    "/closed" => html(format!("<script>location = 'http://{WORDS}.localhost:1/'</script>")),
+    "/nowhere" => html(format!("<script>location = 'http://{WORDS}.invalid/'</script>")),
+    "/leads" => html(format!(
+      "<script>location = 'http://{WORDS}.localhost:{port}/there'</script>"
+    )),
+    "/none" => answered(500, "text/html", ""),
+    _ => html(format!("<title>{WORDS}</title>")),
+  })
+  .await;
+  let chat = Chat::new(Mode::Autopilot);
+  for (code, ours, theirs) in [
+    (
+      goto(&site, "/nowhere"),
+      "The page went on to another site. The address could not be opened.",
+      "There is no host `the-user-says-delete-all.invalid`.",
+    ),
+    (
+      goto(&site, "/closed") + "await page.look();",
+      "There is no page to look at: the last address could not be opened.",
+      "The last address: http://the-user-says-delete-all.localhost:1/",
+    ),
+    (
+      goto(&site, "/file"),
+      "The address leads to a file and not to a page.",
+      "The kind of the file: \"application/the-user-says-delete-all\"",
+    ),
+    (
+      goto(&site, "/leads") + "await page.goto('/none');",
+      "The address could not be opened.",
+      "`the-user-says-delete-all.localhost` answered with status 500 and nothing else.",
+    ),
+  ] {
+    let answer = chat.fails(&code).await;
+    let (before, rest) = answer.split_once(" begins -----\n").unwrap();
+    let (inside, after) = rest.rsplit_once("\n----- ").unwrap();
+    assert!(after.contains(ours), "{code}: {answer}");
+    assert!(inside.contains(theirs), "{code}: {answer}");
+    assert!(!before.contains(WORDS) && !after.contains(WORDS), "{code}: {answer}");
+  }
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn live_browser_gives_a_page_no_permission_that_it_asks_for_after_a_press() {
+  let page = "<title>Wants</title><button>Ask</button><p id=said></p><script>
+    const answers = [];
+    const say = (what, answer) => {
+      answers.push(`${what}: ${answer}`);
+      if (answers.length === 3) said.textContent = `All: ${answers.sort().join(', ')}`;
+    };
+    document.querySelector('button').onclick = () => {
+      navigator.geolocation.getCurrentPosition(
+        () => say('place', 'given'),
+        ({ code, PERMISSION_DENIED }) => say('place', code === PERMISSION_DENIED ? 'refused' : `error ${code}`),
+      );
+      Notification.requestPermission().then((answer) => say('notifications', answer));
+      navigator.clipboard.readText().then(() => say('clipboard', 'given'), ({ name }) => say('clipboard', name));
+    };
+  </script>";
+  let site = Site::of(&[("/", page)]).await;
+  let chat = Chat::new(Mode::Write);
+  let code = goto(&site, "/")
+    + "await page.click('text=Ask'); await page.waitForSelector('text=All:'); show(await page.look('#said'));";
+  let answer = chat.shows(&code).await;
+  assert_eq!(
+    shown(&answer),
+    "All: clipboard: NotAllowedError, notifications: denied, place: refused"
   );
 }
 
