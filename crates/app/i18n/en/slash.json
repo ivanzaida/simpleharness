@@ -12,6 +12,7 @@
     "has_instructions": "{{file}} is there",
     "no_account": "no account yet",
     "no_runner": "the runner isn’t there",
+    "nobody_known": "nobody knows yet who answers",
     "nothing_changed": "nothing changed yet",
     "nothing_said": "nothing said yet"
   },

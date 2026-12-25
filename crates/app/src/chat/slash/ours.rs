@@ -166,6 +166,7 @@ impl Ours {
 pub struct Stands {
   is_away: bool,
   has_account: bool,
+  has_somebody: bool,
   has_begun: bool,
   has_changes: bool,
   instructions: Option<String>,
@@ -174,6 +175,7 @@ pub struct Stands {
 pub enum WhyNot {
   NoRunner,
   NoAccount,
+  NobodyKnown,
   NothingSaid,
   NothingChanged,
   HasInstructions(String),
@@ -182,9 +184,13 @@ pub enum WhyNot {
 impl Stands {
   pub fn of(desk: &Desk, chat: &OpenChat) -> Self {
     let (known, listed, around) = (&desk.known, chat.listed.get(), chat.surroundings.get());
+    let (is_known, goes_with) = (chat.is_known_who_answers(), chat.goes_with());
+    // `goes_with` reads it only where nobody has answered.
+    chat.project.with(|_| ());
     Self {
       is_away: known.is_away(),
       has_account: !known.has_no_account(),
+      has_somebody: is_known && goes_with.is_some(),
       has_begun: listed.is_some_and(|listed| has_begun(&listed)),
       has_changes: chat.files.with(|files| !files.is_empty()),
       instructions: around.and_then(|around| around.instructions.first().cloned()),
@@ -198,6 +204,7 @@ impl Stands {
       _ if self.is_away => Some(WhyNot::NoRunner),
       Ours::Compact if !self.has_begun => Some(WhyNot::NothingSaid),
       Ours::Compact | Ours::Model | Ours::Usage if !self.has_account => Some(WhyNot::NoAccount),
+      Ours::Compact if !self.has_somebody => Some(WhyNot::NobodyKnown),
       Ours::Changes if !self.has_changes => Some(WhyNot::NothingChanged),
       _ => None,
     }
@@ -209,6 +216,7 @@ impl WhyNot {
     match self {
       Self::NoRunner => words.t("slash.not_now.no_runner"),
       Self::NoAccount => words.t("slash.not_now.no_account"),
+      Self::NobodyKnown => words.t("slash.not_now.nobody_known"),
       Self::NothingSaid => words.t("slash.not_now.nothing_said"),
       Self::NothingChanged => words.t("slash.not_now.nothing_changed"),
       Self::HasInstructions(path) => {

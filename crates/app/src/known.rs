@@ -929,6 +929,13 @@ impl OpenChat {
     })
   }
 
+  /// Until the chat has been read, `goes_with` names the account that its project begins with, whoever has answered last.
+  pub fn is_known_who_answers(&self) -> bool {
+    let is_there = self.opening.get() == Opening::There;
+    let (is_chosen, has_answered) = (self.chosen.with(Option::is_some), self.answers.with(Option::is_some));
+    is_there || is_chosen || has_answered
+  }
+
   pub fn mode(&self) -> Mode {
     if let Some(listed) = self.listed.get() {
       return listed.chat.mode;
