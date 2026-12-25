@@ -1,6 +1,7 @@
 mod folders;
 mod here;
 mod near;
+mod onward;
 mod pictures;
 mod removing;
 
@@ -717,6 +718,53 @@ fn sidebar_without_a_project_has_only_the_plus_and_the_settings() {
   assert_eq!(page(&screen), Place::NewChat { project: None });
   screen.click("sidebar-settings");
   assert_eq!(page(&screen), Place::Settings(Page::General));
+}
+
+#[test]
+fn sidebar_opens_the_next_row_while_the_tip_of_the_last_one_shows() {
+  let stage = Stage::with({
+    let mut world = scene::world();
+    for (id, title) in [(601, "The first"), (602, "The second"), (603, "The third")] {
+      let title = format!("{title} of the timetables of all the winters before this one");
+      world.chats.push(done(id, NOTES_SITE, &title, id - 600));
+    }
+    world
+  });
+  let rest = Duration::from_secs(1);
+  for size in [(1536, 900), (720, 480)] {
+    let mut screen = Screen::on(&stage);
+    screen.resize(size.0, size.1);
+    screen.settle();
+    if !screen.is_there(&chat(601)) {
+      screen.click("title-bar-sidebar");
+      screen.settle();
+    }
+    let listed = rows(&screen);
+    let at = listed.iter().position(|id| *id == chat(601)).unwrap();
+    assert_eq!(listed[at + 2], chat(603));
+    for (from, to) in [(at, at + 1), (at + 1, at + 2), (at + 2, at + 1), (at + 1, at)] {
+      if !screen.is_there(&chat(601)) {
+        screen.click("title-bar-sidebar");
+        screen.settle();
+      }
+      screen.leave();
+      screen.wait(rest);
+      let row = screen.bounds(&listed[from]);
+      let before = screen.painted().len();
+      screen.hover_at(row.x + 60.0, row.center().1);
+      screen.wait(rest);
+      assert!(
+        screen.painted().len() > before,
+        "{size:?}: {} says nothing",
+        listed[from]
+      );
+      screen.click(&listed[to]);
+      screen.settle();
+      let shown = page(&screen);
+      let wanted = Place::Chat(listed[to].trim_start_matches("chat-").parse().unwrap());
+      assert_eq!(shown, wanted, "{size:?}: after {}", listed[from]);
+    }
+  }
 }
 
 #[test]
