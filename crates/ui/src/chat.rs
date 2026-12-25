@@ -204,11 +204,11 @@ impl Component for YourMessage {
       true => Text::new(&written).variant(Type::Body.wrapped()).max_lines(lines),
       false => with_names(ctx, &message, &names, is_whole).flex_shrink(0.0),
     };
-    let shown = Column::new().child(shown.selectable(true).ref_element(self.text.clone()));
+    let room = Column::new().padding_horizontal(Space::Md);
     // lurq counts no lines of a text that holds elements.
-    let shown = match names.is_empty() || is_whole {
-      true => shown,
-      false => shown.max_height(lines_high(lines)),
+    let room = match names.is_empty() || is_whole {
+      true => room,
+      false => room.max_height(lines_high(lines)),
     };
     let folding = is_long.then(|| {
       let label = if is_open {
@@ -230,7 +230,7 @@ impl Component for YourMessage {
       .padding_vertical(Space::Sm)
       .rounded(Radius::Xxl)
       .background(Shade::Raised)
-      .child(Column::new().padding_horizontal(Space::Md).child(shown))
+      .child(room.child(shown.selectable(true).ref_element(self.text.clone())))
       .with_children(folding)
   }
 }
