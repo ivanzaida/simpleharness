@@ -553,6 +553,31 @@ fn later_message_is_in_the_box_once_however_often_its_pencil_is_pressed() {
 }
 
 #[test]
+fn later_message_that_comes_late_does_not_take_the_box_from_somebody_who_writes() {
+  let mut chat = scene::csv(Far::Fixed);
+  let evening = in_the_evening(&mut chat);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  let pencil = format!("{}-change", row(evening));
+  let hold = stage.holds(is_hold);
+  presses(&mut screen, &pencil);
+  screen.write("Also the night");
+  hold.go();
+  screen.until("it is let go", |_| let_go(&stage) == 1);
+  screen.settle();
+  screen.write(" bus goes at ten");
+  screen.settle();
+  assert!(!screen.is_there(BANNER));
+  assert_eq!(screen.value(TEXT), "Also the night bus goes at ten");
+  has_rows(&mut screen, &[&format!("{REVIEW} today at 18:30")]);
+
+  presses(&mut screen, &pencil);
+  screen.awaits_id(BANNER);
+  screen.settle();
+  assert_eq!(screen.value(TEXT), REVIEW);
+}
+
+#[test]
 fn later_message_comes_with_the_next_press_after_an_answer_that_did_not_bring_it() {
   let mut chat = scene::csv(Far::Fixed);
   let evening = in_the_evening(&mut chat);
