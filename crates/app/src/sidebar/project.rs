@@ -20,6 +20,7 @@ use super::filed::{Files, most_urgent};
 use super::here::{Here, Row};
 use super::onward::Onward;
 use crate::desk::Desk;
+use crate::frame::room::{Layout, Part};
 use crate::place::{Dialog, Page, Place};
 use crate::projects;
 
@@ -40,6 +41,7 @@ struct ProjectWithChats(ElementRef);
 
 pub struct ListedProject {
   desk: Desk,
+  layout: Option<Layout>,
   folded: Memo<Option<(usize, Option<Mark>)>>,
   hides_open: Memo<bool>,
   place: ElementRef,
@@ -87,6 +89,7 @@ impl Component for ListedProject {
     let place = ElementRef::new();
     ctx.provide(ProjectWithChats(place.clone()));
     Self {
+      layout: ctx.use_context::<Layout>(),
       desk,
       folded,
       hides_open,
@@ -141,8 +144,17 @@ impl ListedProject {
     move || projects::begin_chat(&desk, &folder)
   }
 
+  fn leaves_over_the_page(&self, does: impl Fn(&Desk) + Send + Sync + 'static) -> impl Fn() + Send + Sync + 'static {
+    let (desk, layout) = (self.desk.clone(), self.layout.clone());
+    move || {
+      if let Some(layout) = layout.as_ref().filter(|_| desk.keys.were_pressed_last()) {
+        layout.focus().is_in_a_menu_of(Part::Sidebar);
+      }
+      does(&desk);
+    }
+  }
+
   fn menu(&self, words: &Words, id: &str, folder: &str) -> Menu {
-    let (settings, remove) = (self.desk.clone(), self.desk.clone());
     let (page, removed) = (Page::Project(folder.to_owned()), folder.to_owned());
     menu(&self.menu)
       .id(format!("{id}-menu"))
@@ -156,17 +168,17 @@ impl ListedProject {
       .item(
         item(&words.t("sidebar.project_settings"))
           .id(format!("{id}-settings"))
-          .on_select(move || settings.places.go(Place::Settings(page.clone()))),
+          .on_select(self.leaves_over_the_page(move |desk| desk.places.go(Place::Settings(page.clone())))),
       )
       .separator()
       .item(
         item(&words.t("sidebar.remove_from_list"))
           .id(format!("{id}-remove"))
-          .on_select(move || {
-            remove.dialogs.open(Dialog::RemoveProject {
+          .on_select(self.leaves_over_the_page(move |desk| {
+            desk.dialogs.open(Dialog::RemoveProject {
               project: removed.clone(),
             });
-          }),
+          })),
       )
   }
 }
