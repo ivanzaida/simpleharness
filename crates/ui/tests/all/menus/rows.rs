@@ -53,16 +53,17 @@ fn chat(id: &str, name: &str, heard: &Heard) -> ChatRow {
 
 fn project(id: &str, name: &str, heard: &Heard, ctx: &mut Ctx) -> ProjectRow {
   let more = heard.hears(&format!("more of {id}"));
-  let more = button("ellipsis", "More")
+  let more = button(ctx, "ellipsis", "More")
     .id(format!("{id}-more"))
     .on_click(move |_| more());
   let new = heard.hears(&format!("new in {id}"));
-  let new = button("square-pen", "New chat")
+  let new = button(ctx, "square-pen", "New chat")
     .id(format!("{id}-new"))
     .on_click(move |_| new());
   ProjectRow {
     id: id.into(),
     folder: format!(r"E:\code\{name}"),
+    differs_in: None,
     folded: None,
     is_selected: false,
     buttons: vec![more.mount(ctx), new.mount(ctx)],
@@ -266,7 +267,7 @@ fn menus_rows_of_a_chat_say_how_it_is() {
       ];
       let chats = marks.map(|(id, mark)| {
         let more = heard.hears(&format!("more of {id}"));
-        let more = button("ellipsis", "More")
+        let more = button(ctx, "ellipsis", "More")
           .id(format!("{id}-more"))
           .on_click(move |_| more());
         let chat = ChatRow {
@@ -354,6 +355,7 @@ fn menus_rows_of_projects_with_the_same_name_say_their_folder() {
     let heard = Heard::default();
     let old = ProjectRow {
       folder: r"D:\old\ferry-times".to_owned(),
+      differs_in: None,
       ..project("old", "", &heard, ctx)
     };
     vec![project("new", "ferry-times", &heard, ctx).into(), old.into()]
@@ -392,7 +394,7 @@ fn menus_rows_under_the_pointer_show_their_buttons_in_place_of_their_mark() {
       ..project(id, "photo-sorter", &heard, ctx)
     };
     let (closed, held) = (folded(ctx, "closed"), folded(ctx, "held").with_open_menu(true));
-    let more = |ctx: &mut Ctx| Some(button("ellipsis", "More").mount(ctx));
+    let more = |ctx: &mut Ctx| Some(button(ctx, "ellipsis", "More").mount(ctx));
     let chat = |ctx: &mut Ctx, id: &str| ChatRow {
       is_selected: id == "chosen",
       menu: more(ctx),
@@ -465,7 +467,7 @@ fn menus_rows_under_the_pointer_draw_nothing_anew() {
 #[test]
 fn menus_rows_of_settings_keep_their_control_beside_a_long_text() {
   let mut screen = drawn(|ctx| {
-    let button = |ctx: &mut Ctx, id: &str| button("plus", "Add").id(id).mount(ctx);
+    let button = |ctx: &mut Ctx, id: &str| button(ctx, "plus", "Add").id(id).mount(ctx);
     let (on_page, in_section, in_setting) = (button(ctx, "page"), button(ctx, "section"), button(ctx, "setting"));
     let rows = [setting("Start with", LONG, in_setting).id("row")];
     let all = Column::new()

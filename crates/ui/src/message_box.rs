@@ -56,6 +56,7 @@ pub enum State {
   #[default]
   Ready,
   CannotSend,
+  NoAccount,
   /// For a moment only, so the plus does not dim as with `CannotSend`.
   NotYet,
   OnItsWay,
@@ -70,6 +71,7 @@ pub enum Edits {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Press {
   Send,
+  SendWithoutAccount,
   Stop,
   TakeBack,
   Attach,
@@ -148,7 +150,7 @@ impl MessageBox {
   }
 
   fn can_attach(&self) -> bool {
-    !matches!(self.state, State::OnItsWay | State::CannotSend)
+    !matches!(self.state, State::OnItsWay | State::CannotSend | State::NoAccount)
   }
 }
 
@@ -392,8 +394,13 @@ impl Whole {
   }
 
   fn sends(&self, message: &MessageBox) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
-    let (keys, text, send) = (self.keys.clone(), message.text.clone(), message.on(Press::Send));
-    let (is_ready, has_pictures) = (message.state == State::Ready, !message.pictures.is_empty());
+    let (keys, text, has_pictures) = (self.keys.clone(), message.text.clone(), !message.pictures.is_empty());
+    let enters = match message.state {
+      State::Ready => Some(Press::Send),
+      State::NoAccount => Some(Press::SendWithoutAccount),
+      State::CannotSend | State::NotYet | State::OnItsWay => None,
+    };
+    let enters = enters.map(|press| message.on(press));
     move |event: KeyboardEvent| {
       let is_plain = !(event.shift || event.ctrl || event.alt || event.meta);
       if event.key != "Enter" || !is_plain || !event.focus_within || event.composing {
@@ -401,8 +408,8 @@ impl Whole {
       }
       event.stop_propagation();
       event.prevent_default();
-      if is_ready && !keys.is_held() && (has_pictures || text.with_untracked(|text| says_something(text))) {
-        send();
+      if !keys.is_held() && (has_pictures || text.with_untracked(|text| says_something(text))) {
+        enters.iter().for_each(|enters| enters());
       }
     }
   }
@@ -677,6 +684,10 @@ impl Component for Go {
       true => button.icon("arrow-up"),
       false => with_a_square(button, Shade::OnStrong),
     };
+    let button = match message.state {
+      State::NoAccount if sends => button.tooltip(tip(&words.t("common.add_account_first"))),
+      _ => button,
+    };
     // It comes and goes, and is mounted after the one that is always there.
     let button = button.mount(ctx);
     let stop = stops_beside.then(|| {
@@ -728,8 +739,12 @@ fn has_focus(button: &ElementRef) -> bool {
   button.focus_signal().get_untracked()
 }
 
-pub fn add_account(ctx: &Ctx) -> Button {
-  plain(&Words::of(ctx).t("message_box.add_account")).size(ButtonSize::Sm)
+pub fn add_account(ctx: &Ctx, is_needed: bool) -> Button {
+  let add = plain(&Words::of(ctx).t("message_box.add_account")).size(ButtonSize::Sm);
+  match is_needed {
+    true => add.style(ButtonPart::Label, |label| label.foreground(Shade::Attention)),
+    false => add,
+  }
 }
 
 /// What is cut becomes a tooltip only with `.mount(ctx)`.

@@ -83,8 +83,12 @@ impl Component for Field {
     }
     Column::new()
       .on_key_down(move |event: KeyboardEvent| {
-        if event.focus_within {
-          keys.key_down(&event);
+        if !event.focus_within || keys.key_down(&event) {
+          return;
+        }
+        // With no line to choose it would reach the field, which gives the focus away with it.
+        if event.key == "Enter" && !event.composing {
+          event.prevent_default();
         }
       })
       .child(field)

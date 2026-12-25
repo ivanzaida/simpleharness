@@ -143,7 +143,7 @@ impl Component for Failed {
       .ref_element(self.button.clone())
       .loading(is_tried_again)
       .on_click(move |_| desk.known.try_again());
-    failed(&words.told(&why), [again])
+    failed(ctx, &words.told(&why), [again])
   }
 
   fn on_unmounted(&self) {
