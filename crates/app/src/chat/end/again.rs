@@ -56,7 +56,7 @@ pub fn model_in(told: &Told) -> Option<String> {
   }
 }
 
-fn is_used_up(known: &Known, with: &With) -> bool {
+pub fn is_used_up(known: &Known, with: &With) -> bool {
   let model = filled(known, with.clone()).model;
   known.used_up(&with.account, model.as_deref()).is_some()
 }
@@ -66,9 +66,13 @@ fn free(known: &Known, before: &With) -> Option<With> {
   first_free(known, before, own).or_else(|| first_free(known, before, others))
 }
 
-pub fn free_of_its_agent(known: &Known, before: &With) -> Option<With> {
-  let (own, _) = own_and_others(known, before);
-  first_free(known, before, own)
+/// By its name, for the account of `before` can be gone.
+pub fn free_of_its_agent(known: &Known, before: &With, agent: &str) -> Option<With> {
+  let agents = known.agents().into_iter();
+  let own = agents
+    .filter(|own| own.kind.name() == agent)
+    .flat_map(|own| own.accounts);
+  first_free(known, before, all_behind(before, own.collect()))
 }
 
 fn own_and_others(known: &Known, before: &With) -> (Vec<Account>, Vec<Account>) {
@@ -77,12 +81,15 @@ fn own_and_others(known: &Known, before: &With) -> (Vec<Account>, Vec<Account>) 
     .into_iter()
     .map(|agent| agent.accounts)
     .partition(|accounts| accounts.iter().any(|account| account.id == before.account));
-  let mut own = own.concat();
-  if let Some(at) = own.iter().position(|account| account.id == before.account) {
-    own.rotate_left(at);
-    own.remove(0);
+  (all_behind(before, own.concat()), others.concat())
+}
+
+fn all_behind(before: &With, mut accounts: Vec<Account>) -> Vec<Account> {
+  if let Some(at) = accounts.iter().position(|account| account.id == before.account) {
+    accounts.rotate_left(at);
+    accounts.remove(0);
   }
-  (own, others.concat())
+  accounts
 }
 
 fn first_free(known: &Known, before: &With, accounts: Vec<Account>) -> Option<With> {

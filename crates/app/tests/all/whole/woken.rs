@@ -26,7 +26,7 @@ fn whole_chat_whose_agent_was_woken_can_be_read_forked_and_gone_back_in() {
     window.awaits(GOES_ON);
     window.awaits(IS_WOKEN);
     window.awaits_the_end();
-    let line = window.last_with_text("task-", HAS_ENDED);
+    let line = window.last_with_text("woken-", HAS_ENDED);
     assert!(window.label(&line).contains("1 failed"), "{}", window.label(&line));
     window.press(&line);
     window.awaits_id("output-of-task-1");
@@ -79,13 +79,13 @@ fn whole_agent_that_was_stopped_is_told_of_its_task_only_at_a_press() {
     window.awaits(NOT_TOLD);
     window.awaits_the_end();
     assert!(!window.shows(TOLD), "nobody has told it");
-    let tell = window.last_with_text("task-", "Tell it now");
+    let tell = window.last_with_text("woken-", "Tell it now");
     window.press(&tell);
     window.awaits_that_it_is_gone(&tell);
     window.awaits(TOLD);
     window.awaits_the_end();
     assert!(!window.shows(NOT_TOLD));
-    let line = window.last_with_text("task-", HAS_ENDED);
+    let line = window.last_with_text("woken-", HAS_ENDED);
     assert!(window.label(&line).contains("1 failed"));
   });
 }
