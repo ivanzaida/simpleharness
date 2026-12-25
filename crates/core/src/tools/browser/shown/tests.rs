@@ -2,7 +2,7 @@ use std::fs;
 
 use simpleharness_link::approval::{self as asked_for, Decision, Need, Offer};
 use simpleharness_link::messages::{Ask, News};
-use simpleharness_link::pages::Problem;
+use simpleharness_link::pages::{Happened, Problem};
 use simpleharness_link::turn::Image;
 use tempfile::TempDir;
 use tokio::sync::mpsc;
@@ -174,6 +174,32 @@ fn url(address: &str) -> Url {
 
 fn done(address: &str) -> PageAnswer {
   Ok(Said::Done(there(3, address)))
+}
+
+fn at(address: &str, text: &str) -> PageAnswer {
+  Ok(Said::Text {
+    page: there(3, address),
+    text: text.into(),
+  })
+}
+
+async fn lists(window: &mut Played, pages: Vec<PageNow>) {
+  let asked = window.is_asked().await;
+  assert_eq!((asked.page, asked.does), (None, Does::List));
+  window.says(asked.call, Ok(Said::Pages(pages))).await;
+}
+
+fn with_secrets(mut page: PageNow, site: &str) -> PageNow {
+  page.problems.push(Problem {
+    number: 1,
+    site: site.into(),
+    text: "a secret".into(),
+  });
+  page.happened.push(Happened {
+    site: site.into(),
+    what: Refused::Dialog("a secret".into()),
+  });
+  page
 }
 
 const AT_HOME: &str = "The page beside the chat is at http://localhost:8080/\nTitle: Ferry times";
@@ -472,18 +498,12 @@ async fn browser_pane_asks_again_before_it_does_anything_at_another_site() {
   assert!(no[1].ends_with("\nIt is at https://far.example"), "{no:?}");
   assert_eq!(no[2], at_a_site_that_is_not_allowed("https://far.example"));
 
-  // It is known by now, so the window is asked only after the yes, and then with the new site.
   let calls = chat.calls(look.clone());
+  lists(&mut window, vec![there(3, FAR)]).await;
   assert_eq!(opened(&chat.is_asked_for(YES).await), FAR);
   let asked = window.is_asked().await;
   assert_eq!(asked.page.unwrap().site, "https://far.example");
-  let text = |address: &str, text: &str| {
-    Ok(Said::Text {
-      page: there(3, address),
-      text: text.into(),
-    })
-  };
-  window.says(asked.call, text(FAR, "[1] heading \"Berths\"")).await;
+  window.says(asked.call, at(FAR, "[1] heading \"Berths\"")).await;
   assert_eq!(said(calls).await[0], r#""[1] heading \"Berths\"""#);
 
   // From the web to this computer is asked too, where a page of this computer would not be.
@@ -493,7 +513,7 @@ async fn browser_pane_asks_again_before_it_does_anything_at_another_site() {
   assert_eq!(opened(&chat.is_asked_for(YES).await), HOME);
   let call = window.is_asked().await.call;
   // It goes on while it is read, so the agent gets nothing of it before the next yes.
-  window.says(call, text("https://third.example/", "a secret")).await;
+  window.says(call, at("https://third.example/", "a secret")).await;
   assert_eq!(opened(&chat.is_asked_for(NO).await), "https://third.example/");
   let said = said(calls).await;
   assert!(
@@ -507,13 +527,9 @@ async fn browser_pane_says_nothing_but_the_name_of_a_site_that_a_click_leads_to(
   let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
   let calls = chat.calls(json!([[1, "click", [12]], [1, "problems", []]]));
   let call = window.is_asked().await.call;
-  let mut now = there(3, "https://ada:secret@far.example/cb?a=b");
-  now.problems.push(Problem {
-    number: 1,
-    text: "a secret".into(),
-  });
-  now.happened.push(Happened::Dialog("a secret".into()));
-  window.says(call, Ok(Said::Done(now))).await;
+  let now = with_secrets(there(3, "https://ada:secret@far.example/cb?a=b"), "https://far.example");
+  window.says(call, Ok(Said::Done(now.clone()))).await;
+  lists(&mut window, vec![now]).await;
   assert_eq!(opened(&chat.is_asked_for(NO).await), "https://far.example/cb?a=b");
   let said = said(calls).await;
   assert_eq!(said[0], "null", "the click was done");
@@ -587,6 +603,127 @@ async fn browser_pane_tells_no_address_of_a_site_before_the_yes() {
 }
 
 #[tokio::test]
+async fn browser_pane_tells_nothing_of_a_site_from_which_the_page_is_back() {
+  const LOGIN: &str = "https://login.example";
+  let is_back = || {
+    let mut now = with_secrets(there(3, HOME), LOGIN);
+    now.problems.push(Problem {
+      number: 2,
+      site: "http://localhost:8080".into(),
+      text: "a is null".into(),
+    });
+    now.happened.push(Happened {
+      site: "http://localhost:8080".into(),
+      what: Refused::Dialog("Saved".into()),
+    });
+    Ok(Said::Done(now))
+  };
+  let click = json!([1, "click", [12]]);
+  let problems = json!([1, "problems", []]);
+
+  let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
+  let calls = chat.calls(json!([click]));
+  let call = window.is_asked().await.call;
+  window.says(call, is_back()).await;
+  let about = &said(calls).await[1];
+  assert!(
+    about.contains("\"Saved\"") && about.contains("New problems:\n- a is null"),
+    "{about}"
+  );
+  assert!(!about.contains("secret"), "{about}");
+  chat.nobody_is_asked();
+
+  for (is_refused, then, still_answers) in [(true, "! The page has gone on", 1), (false, "null", 2)] {
+    let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
+    let calls = chat.calls(json!([click, click, problems]));
+    let call = window.is_asked().await.call;
+    let there_now = with_secrets(there(3, LOGIN), LOGIN);
+    window.says(call, Ok(Said::Done(there_now.clone()))).await;
+    if is_refused {
+      lists(&mut window, vec![there_now]).await;
+      chat.is_asked_for(NO).await;
+    }
+    lists(&mut window, vec![there(3, HOME)]).await;
+    for _ in 0..still_answers {
+      let call = window.is_asked().await.call;
+      window.says(call, is_back()).await;
+    }
+    let said = said(calls).await;
+    assert!(said[1].starts_with(then), "{said:?}");
+    assert_eq!(said[2], "[\"a is null\"]");
+    assert!(!said.concat().contains("secret"), "{said:?}");
+    chat.nobody_is_asked();
+  }
+}
+
+#[tokio::test]
+async fn browser_pane_asks_about_no_site_that_the_page_has_left() {
+  const LOGIN: &str = "https://login.example/?state=SECRET";
+  let clicks_and_looks = json!([[1, "click", [12]], [1, "look", []]]);
+  for (address, asks) in [(HOME, false), (FAR, true)] {
+    let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
+    let calls = chat.calls(clicks_and_looks.clone());
+    let call = window.is_asked().await.call;
+    window.says(call, done(LOGIN)).await;
+    lists(&mut window, vec![there(3, address)]).await;
+    if asks {
+      assert_eq!(opened(&chat.is_asked_for(YES).await), address);
+    }
+    let asked = window.is_asked().await;
+    assert_eq!(asked.does, Does::Look { of: None });
+    window.says(asked.call, at(address, "berths")).await;
+    assert_eq!(said(calls).await[1], "\"berths\"");
+    chat.nobody_is_asked();
+  }
+
+  // It goes on while the person is asked: back to where the agent was allowed from the start, or as far as this yes goes.
+  for (address, site) in [(HOME, "http://localhost:8080"), (FAR, "https://far.example")] {
+    let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
+    let calls = chat.calls(json!([[1, "look", []]]));
+    let call = window.is_asked().await.call;
+    let on_its_way = url("http://far.example/");
+    window.says(call, Err(WhyNot::Elsewhere(on_its_way.clone()))).await;
+    assert_eq!(opened(&chat.is_asked_for(YES).await), on_its_way.as_str());
+    let asked = window.is_asked().await;
+    assert_eq!(asked.page.unwrap().site, "http://far.example");
+    window.says(asked.call, Err(WhyNot::Elsewhere(url(address)))).await;
+    let asked = window.is_asked().await;
+    assert_eq!(asked.page.unwrap().site, site);
+    window.says(asked.call, at(address, "berths")).await;
+    assert_eq!(said(calls).await[0], "\"berths\"");
+    chat.nobody_is_asked();
+  }
+}
+
+#[tokio::test]
+async fn browser_pane_asks_nobody_while_it_is_not_known_where_the_page_is() {
+  for (answer, is_there, expected) in [
+    (Some(Err(WhyNot::NoPages)), true, NO_PAGES),
+    (Some(Ok(Said::Pages(Vec::new()))), true, "This page is closed"),
+    (None, true, NO_ANSWER),
+    (
+      None,
+      false,
+      "The window with this page has been closed, and nothing was done.",
+    ),
+  ] {
+    let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
+    let calls = chat.calls(json!([[1, "click", [12]], [1, "look", []]]));
+    let call = window.is_asked().await.call;
+    window.says(call, done(FAR)).await;
+    let asked = window.is_asked().await;
+    assert_eq!(asked.does, Does::List);
+    if let Some(answer) = answer {
+      window.says(asked.call, answer).await;
+    }
+    let _window = is_there.then_some(window);
+    let said = said(calls).await;
+    assert!(said[1].starts_with(&format!("! {expected}")), "{said:?}");
+    chat.nobody_is_asked();
+  }
+}
+
+#[tokio::test]
 async fn browser_pane_uses_a_page_of_the_person_as_they_have_allowed() {
   let shown = json!([[null, "shown", []]]);
   let look = |id: u64| json!([[id, "look", []]]);
@@ -605,8 +742,8 @@ async fn browser_pane_uses_a_page_of_the_person_as_they_have_allowed() {
     let_in: true,
     ..there(4, FAR)
   };
-  let pages = vec![there(3, HOME), let_in.clone(), there(5, "https://other.example/")];
-  window.says(asked.call, Ok(Said::Pages(pages))).await;
+  let all = || vec![there(3, HOME), let_in.clone(), there(5, "https://other.example/")];
+  window.says(asked.call, Ok(Said::Pages(all()))).await;
   let list: Value = serde_json::from_str(&said(calls).await[0]).unwrap();
   assert_eq!(
     list,
@@ -617,14 +754,18 @@ async fn browser_pane_uses_a_page_of_the_person_as_they_have_allowed() {
     ])
   );
 
-  for (id, page) in [(1, there(3, HOME)), (2, let_in)] {
+  for (id, page) in [(1, there(3, HOME)), (2, let_in.clone())] {
     let calls = chat.calls(look(id));
+    if !page.let_in {
+      lists(&mut window, all()).await;
+    }
     let call = window.is_asked().await.call;
     window.says(call, text(page)).await;
     assert_eq!(said(calls).await[0], "\"berths\"");
   }
   chat.nobody_is_asked();
   let calls = chat.calls(look(3));
+  lists(&mut window, all()).await;
   assert_eq!(opened(&chat.is_asked_for(NO).await), "https://other.example/");
   assert!(said(calls).await[0].starts_with("! Nothing was done in this page. The user said no"));
 
@@ -809,7 +950,6 @@ async fn browser_pane_does_not_say_that_a_page_is_still_where_the_person_got_it(
 #[tokio::test]
 async fn browser_pane_asks_the_person_to_sign_in_at_a_site_where_the_agent_may_not_be() {
   const LOGIN: &str = "https://login.example/?state=SECRET";
-  let list = |address: &str| Ok(Said::Pages(vec![there(3, address)]));
   for (then, asks_for) in [(HOME, None), (FAR, Some(FAR))] {
     let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
     let calls = chat.calls(json!([
@@ -819,6 +959,7 @@ async fn browser_pane_asks_the_person_to_sign_in_at_a_site_where_the_agent_may_n
     ]));
     let call = window.is_asked().await.call;
     window.says(call, done(LOGIN)).await;
+    lists(&mut window, vec![there(3, LOGIN)]).await;
     let asked = window.is_asked().await;
     assert_eq!(asked.does, Does::Ask("Please sign in.".into()));
     assert_eq!(asked.page.unwrap().site, "https://login.example");
@@ -831,13 +972,7 @@ async fn browser_pane_asks_the_person_to_sign_in_at_a_site_where_the_agent_may_n
     question.answer(true);
     assert_eq!(window.hears().await, News::LeavePage(asked.call));
 
-    let asked = window.is_asked().await;
-    assert_eq!(
-      asked.does,
-      Does::List,
-      "nobody is asked about a site that it may have left"
-    );
-    window.says(asked.call, list(then)).await;
+    lists(&mut window, vec![there(3, then)]).await;
     if let Some(address) = asks_for {
       assert_eq!(opened(&chat.is_asked_for(YES).await), address);
     }
@@ -854,6 +989,7 @@ async fn browser_pane_asks_the_person_to_sign_in_at_a_site_where_the_agent_may_n
   let calls = chat.calls(json!([[1, "click", [12]], [1, "ask", ["Please sign in."]]]));
   let call = window.is_asked().await.call;
   window.says(call, done("about:blank")).await;
+  lists(&mut window, vec![there(3, "about:blank")]).await;
   assert!(said(calls).await[1].starts_with("! The page shows nothing from the web at the moment"));
   chat.nobody_is_asked();
 }
@@ -1056,6 +1192,7 @@ async fn browser_pane_lists_the_pages_of_all_windows_and_waits_for_none_that_han
   assert_eq!(list, json!([{"id": 1, "address": site}, {"id": 2, "address": site}]));
   assert_eq!(hangs.hears().await, News::LeavePage(call));
   let calls = chat.calls(json!([[2, "click", [12]]]));
+  lists(&mut other, vec![there(3, HOME)]).await;
   assert_eq!(other.is_asked().await.page, home());
   drop(calls);
 
@@ -1069,17 +1206,24 @@ async fn browser_pane_lists_the_pages_of_all_windows_and_waits_for_none_that_han
 #[tokio::test]
 async fn browser_pane_tells_once_what_a_page_complains_of_and_what_happened_there() {
   let (chat, mut window) = Chat::with_a_page(Mode::Write).await;
-  let with = |numbers: &[u64], happened: &[Happened]| {
+  let with = |numbers: &[u64], happened: &[Refused]| {
     let mut now = there(3, HOME);
     now.title = "t".repeat(1_000);
     now.problems = numbers
       .iter()
       .map(|number| Problem {
         number: *number,
+        site: "http://localhost:8080".into(),
         text: format!("{number} {}", "a".repeat(600)),
       })
       .collect();
-    now.happened = happened.to_vec();
+    now.happened = happened
+      .iter()
+      .map(|what| Happened {
+        site: "http://localhost:8080".into(),
+        what: what.clone(),
+      })
+      .collect();
     Ok(Said::Done(now))
   };
   let calls = chat.calls(json!([[1, "problems", []], [1, "click", [12]]]));
@@ -1089,10 +1233,10 @@ async fn browser_pane_tells_once_what_a_page_complains_of_and_what_happened_ther
   window.waits(call, true).await;
   window.waits(call, false).await;
   let happened = [
-    Happened::Dialog("Really?".into()),
-    Happened::Dialog("Really?".into()),
-    Happened::WantedFile,
-    Happened::WantedProgram(url("mailto:a@b.example")),
+    Refused::Dialog("Really?".into()),
+    Refused::Dialog("Really?".into()),
+    Refused::File,
+    Refused::Program(url("mailto:a@b.example")),
   ];
   window.says(call, with(&[59, 60, 61], &happened)).await;
   let first = said(calls).await;
@@ -1162,7 +1306,6 @@ async fn browser_pane_goes_round_in_circles_only_so_often() {
   chat.is_asked_for(YES).await;
   let second = window.is_asked().await.call;
   window.says(second, Err(WhyNot::Elsewhere(url(HOME)))).await;
-  chat.is_asked_for(YES).await;
   for to in [FAR, HOME, FAR] {
     let call = window.is_asked().await.call;
     window.says(call, Err(WhyNot::Elsewhere(url(to)))).await;

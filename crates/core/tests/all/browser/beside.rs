@@ -65,6 +65,7 @@ async fn live_browser_uses_hidden_pages_and_those_beside_the_chat_in_one_script(
     let mut now = there(3, &here);
     now.problems.push(Problem {
       number: 1,
+      site: here.trim_end_matches('/').into(),
       text: "Uncaught: a is null".into(),
     });
     window.says(click.call, Ok(Said::Done(now.clone()))).await;

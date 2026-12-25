@@ -7,7 +7,7 @@ use futures_util::future::join_all;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use simpleharness_link::chat::ChatId;
-use simpleharness_link::pages::{AllowedPage, Does, Happened, On, PageAnswer, PageNow, Said, Shot, WhyNot};
+use simpleharness_link::pages::{AllowedPage, Does, On, PageAnswer, PageNow, Refused, Said, Shot, WhyNot};
 use simpleharness_link::question::{AskedInPage, Who};
 use simpleharness_link::visible::written_out;
 use tokio::time::timeout;
@@ -462,13 +462,22 @@ impl Hands<'_> {
     })
   }
 
-  async fn page_of_the_web(&mut self, id: u64) -> Result<Known, Fault> {
-    let mut page = self.page(id)?;
-    // The person is not to be asked about a site that the page has left while they had it.
-    if page.may_have_moved && !page.is_allowed() {
-      self.pane.list(page.window, self.guard.who()).await;
-      page = self.page(id)?;
+  /// A page can have left the site where it was last, by itself or with the person. Nobody is to be asked about that one then.
+  async fn learns_where_it_is(&self, id: u64, name: &str) -> Result<(), Fault> {
+    let page = self.page(id)?;
+    if page.is_allowed() {
+      return Ok(());
     }
+    match self.pane.list(page.window, self.guard.who()).await {
+      Some(Ok(_)) => Ok(()),
+      Some(Err(why)) => Err(why_not(name, why)),
+      None if self.pane.windows.all().contains(&page.window) => Err(Fault::new(NO_ANSWER)),
+      None => Err(gone_before_it_heard(name)),
+    }
+  }
+
+  fn page_of_the_web(&self, id: u64) -> Result<Known, Fault> {
+    let page = self.page(id)?;
     match page.address.scheme() {
       "http" | "https" => Ok(page),
       _ => Err(Fault::new(
@@ -477,8 +486,8 @@ impl Hands<'_> {
     }
   }
 
-  async fn may_be_in(&mut self, id: u64) -> Result<Known, Fault> {
-    let page = self.page_of_the_web(id).await?;
+  async fn may_be_in(&self, id: u64) -> Result<Known, Fault> {
+    let page = self.page_of_the_web(id)?;
     if !page.is_allowed() {
       // As with a hidden page: one from the web that leads to this computer asks also where its own pages do not.
       let was_here = page.allowed.as_ref().is_none_or(is_here);
@@ -504,7 +513,9 @@ impl Hands<'_> {
   /// `None` if it came too late. The window is asked again only after it has said that nothing was done, for the page was at
   /// another site.
   async fn does_in_time(&mut self, id: u64, name: &'static str, does: Does) -> Result<Option<Said>, Fault> {
+    self.learns_where_it_is(id, name).await?;
     for _ in 0..MOST_SITES {
+      let before = self.page(id)?.allowed;
       let page = self.may_be_in(id).await?;
       let place = page.place();
       match self
@@ -512,7 +523,13 @@ impl Hands<'_> {
         .await?
       {
         Err(WhyNot::Elsewhere(address)) => {
-          self.pane.with(place, |page| page.goes_to(&address));
+          self.pane.with(place, |page| {
+            page.goes_to(&address);
+            // While the person was asked about a site, the page can have gone back to where the agent was allowed already.
+            if !page.is_allowed() {
+              page.allowed = before;
+            }
+          });
         }
         Err(WhyNot::TooLate) => return Ok(None),
         Err(why) => return Err(self.pane.why_not(place, name, why)),
@@ -544,23 +561,26 @@ impl Hands<'_> {
     }
   }
 
-  /// What is of a site where the agent may not be yet goes no further than here.
+  /// What is of a site where the agent may not be goes no further than here, also once the page is back from there.
   fn hears(&mut self, id: u64, now: PageNow) {
     let Some(place) = self.place(id) else { return };
-    let is_allowed = self.pane.is_at(place, &now);
+    let allowed = self.pane.with(place, |page| {
+      page.is_at(&now);
+      page.allowed.clone().filter(|_| page.is_allowed())
+    });
     let mine = self.kept.shown.iter().find(|page| page.id == id);
     let heard = mine.map_or(0, |page| page.heard);
     let touched = self.shown.touched.entry(id).or_default();
-    if !is_allowed {
-      return;
-    }
-    for happened in now.happened {
-      let note = noted(&happened);
+    let Some(allowed) = allowed.flatten() else { return };
+    let is_allowed = |site: &str| Url::parse(site).is_ok_and(|site| is_same_site(&allowed, &site));
+    for happened in now.happened.iter().filter(|happened| is_allowed(&happened.site)) {
+      let note = noted(&happened.what);
       if touched.notes.len() < MOST_HAPPENED && !touched.notes.contains(&note) {
         touched.notes.push(note);
       }
     }
-    let newest = now.problems.into_iter().rev().take(MOST_PROBLEMS);
+    let may_be_told = now.problems.into_iter().filter(|problem| is_allowed(&problem.site));
+    let newest = may_be_told.rev().take(MOST_PROBLEMS);
     for problem in newest.filter(|problem| problem.number > heard) {
       touched
         .problems
@@ -757,9 +777,10 @@ impl Hands<'_> {
         "Say in 1 to {MOST_CHARACTERS_ASKED} characters what the user is to do in the page. These are {length}."
       )));
     }
+    self.learns_where_it_is(id, name).await?;
     for _ in 0..MOST_SITES {
       // Without a yes for its site: what is shown there is only the agent's own words, and what comes back is the person's.
-      let page = self.page_of_the_web(id).await?;
+      let page = self.page_of_the_web(id)?;
       let (place, page) = (page.place(), page.at_its_site());
       let site = page.site.clone();
       self.shown.touched.entry(id).or_default();
@@ -921,23 +942,23 @@ fn on(target: Target) -> Result<On, Fault> {
   }
 }
 
-fn noted(happened: &Happened) -> String {
+fn noted(refused: &Refused) -> String {
   let said = |words: &str| Value::from(cut(words.trim(), LONGEST_SAID)).to_string();
-  match happened {
-    Happened::Dialog(words) => format!(
+  match refused {
+    Refused::Dialog(words) => format!(
       "The page said in a dialog: {}. It was answered with \"Cancel\".",
       said(words)
     ),
-    Happened::WantedFile => "The page wanted a file. In a page beside the chat only the user gives one.".into(),
-    Happened::WantedWindow(url) => format!(
+    Refused::File => "The page wanted a file. In a page beside the chat only the user gives one.".into(),
+    Refused::Window(url) => format!(
       "The page wanted a new window for {}, which was not opened.",
       said(url.as_str())
     ),
-    Happened::WantedDownload(url) => format!(
+    Refused::Download(url) => format!(
       "The page led to a file, {}. Nothing was downloaded.",
       said(url.as_str())
     ),
-    Happened::WantedProgram(url) => format!(
+    Refused::Program(url) => format!(
       "The page wanted to start another program with the address {}, which was not done.",
       said(url.as_str())
     ),
