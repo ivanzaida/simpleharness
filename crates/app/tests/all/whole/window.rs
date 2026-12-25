@@ -18,6 +18,7 @@ use super::computer::Computer;
 use super::hands::Hands;
 use crate::support::screen::SIZE;
 use crate::support::stage::System;
+use crate::support::web::Played;
 use crate::support::window;
 
 /// Builds can run beside the tests, and other tests as well.
@@ -55,7 +56,15 @@ impl Window {
     let outside = Arc::new(System::new(&backstage));
     let runtime = backstage.runtime();
     let counted = window::Window::new();
-    let desk = Desk::new(computer.runner(), clock, outside.clone(), counted.handle(), runtime);
+    let web = Arc::new(Played::default());
+    let desk = Desk::new(
+      computer.runner(),
+      clock,
+      outside.clone(),
+      web,
+      counted.handle(),
+      runtime,
+    );
     screen.show::<Frame>(desk.clone());
     let mut own = Self {
       desk,

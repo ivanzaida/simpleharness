@@ -28,6 +28,7 @@ use super::{hidden_window, listed, said};
 use crate::support::conversation::Conversation;
 use crate::support::scene::{self, FERRY_TIMES, NOTES_SITE};
 use crate::support::stage::Stage;
+use crate::support::web;
 use crate::support::world::Answer;
 
 const TIMES: u64 = 1000;
@@ -201,7 +202,8 @@ fn a_thousand_times(does: impl Fn(&Handle, &Desk, &Played, u64) + Sync) {
         let played = Played::default();
         let clock = Clock::standing(scene::now(), scene::zone());
         let (runner, outside) = (Arc::new(played.clone()), Arc::new(played.clone()));
-        let desk = Desk::new(runner, clock, outside, hidden_window(), runtime.clone());
+        let web = Arc::<web::Played>::default();
+        let desk = Desk::new(runner, clock, outside, web, hidden_window(), runtime.clone());
         until("the runner is there", || desk.known.is_there());
         (1..=TIMES / WINDOWS).for_each(|round| does(&runtime, &desk, &played, round));
       });

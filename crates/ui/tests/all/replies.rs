@@ -29,6 +29,8 @@ use crate::drawn::symbols;
 use crate::support::Screen;
 
 const SIZE: (u32, u32) = (800, 1200);
+/// Behind each address that opens elsewhere. lurq copies it as well.
+const SIGN: &str = "\u{a0}\u{e431}";
 
 struct Shown {
   screen: Screen,
@@ -48,6 +50,7 @@ fn growing(text: &str, grows: bool) -> Shown {
     Arc::new(move |on| {
       pressed.lock().unwrap().push(match on {
         Pressed::Page(page) => page.to_string(),
+        Pressed::Beside(page) => format!("beside {page}"),
         Pressed::File(path) => format!("file {path}"),
       });
     })
@@ -78,7 +81,7 @@ impl Shown {
     let height = self.screen.bounds("reply").height;
     self.screen.drag((0.5, 0.5), (SIZE.0 as f32 - 1.0, height - 0.5));
     self.screen.key("Ctrl+C");
-    self.screen.copied().unwrap_or_default()
+    self.screen.copied().unwrap_or_default().replace(SIGN, "")
   }
 
   fn pressed(&self) -> Vec<String> {
@@ -788,13 +791,15 @@ fn replies_say_what_was_pressed() {
      [no](//server/share) [no](\\\\\\\\server\\\\share) [no](../../x) [no](#top) [no](mailto:a@b.example) \
      <a@b.example>\n\n[later]: README.md\n",
   );
-  for _ in 0..6 {
+  for _ in 0..8 {
     shown.screen.key("Tab");
     shown.screen.key("Enter");
   }
   let pressed = [
     "https://a.example/b?c=1#d",
+    "beside https://a.example/b?c=1#d",
     "http://b.example/",
+    "beside http://b.example/",
     "file src/csv.rs",
     "file E:/code/my file.rs",
     "file /etc/hosts",
@@ -804,13 +809,13 @@ fn replies_say_what_was_pressed() {
   shown.screen.key("Tab");
   shown.screen.key("Enter");
   assert_eq!(
-    shown.pressed()[6..],
+    shown.pressed()[8..],
     pressed[..1],
     "the others are no stop of Tab, so that it begins again"
   );
   shown.write("[no](ms-settings:privacy)", false);
   shown.screen.click_at(5.0, 10.0, MouseButton::Left, 1);
-  assert_eq!(shown.pressed().len(), 7);
+  assert_eq!(shown.pressed().len(), 9);
   shown.write("[yes](docs/tools.md)", false);
   shown.screen.click_at(5.0, 10.0, MouseButton::Left, 1);
   assert_eq!(shown.pressed().last().unwrap(), "file docs/tools.md");
@@ -859,8 +864,8 @@ fn replies_make_links_of_addresses() {
       &["https://en.example/a_(b)", "https://c.example/d"],
     ),
     (
-      "| https://a.example/b|c |\n|---|---|\n| x | HTTPS://D.example |",
-      &["https://a.example/b", "https://d.example/"],
+      "| https://a.example/b|c |\n|---|---|\n| x | y |",
+      &["https://a.example/b"],
     ),
     (
       "**Link:**https://a.example/__init__/a_b_c.\n12. <https://a.example/__init__>",
@@ -883,11 +888,12 @@ fn replies_make_links_of_addresses() {
   ] {
     shown.pressed.lock().unwrap().clear();
     shown.write(text, false);
-    for _ in 0..3 {
+    for _ in 0..6 {
       shown.screen.key("Tab");
       shown.screen.key("Enter");
     }
     let mut pressed = shown.pressed();
+    pressed.retain(|pressed| !pressed.starts_with("beside "));
     pressed.dedup();
     pressed.truncate(addresses.len().max(1));
     assert_eq!(pressed, addresses, "of {text:?}");
@@ -1426,7 +1432,7 @@ fn replies_always_name_the_server_of_an_address() {
 /// One of several lines is covered: lurq anchors the hint to the first.
 #[test]
 fn replies_do_not_cover_a_link_of_one_line_with_where_it_leads() {
-  let address = format!("https://a.example/{}", "a/".repeat(2000));
+  let address = format!("docs/{}", "a/".repeat(2000));
   for from_left in [0.0, 300.0, 680.0] {
     for from_top in [0.0, 150.0, 230.0, 310.0, 459.0] {
       let shown = leads_to(&address);
@@ -1589,4 +1595,24 @@ fn replies_have_links_from_which_the_wheel_does_nothing() {
   screen.turn();
   assert!(screen.bounds("reply").y < stood.y, "code goes with the reply");
   screen.release_wheel();
+}
+
+#[test]
+fn replies_have_a_sign_behind_each_address_that_opens_elsewhere() {
+  let forms = [
+    ("At https://ferries.example/a?b=1&c=$2 now", 1),
+    ("At [the page](https://ferries.example/(a)) now", 1),
+    ("At **[the page](https://ferries.example)**", 1),
+    ("At [the page][1] and [1]\n\n[1]: https://ferries.example", 2),
+    ("| At |\n|---|\n| https://ferries.example |", 1),
+    ("| https://a.example/b|c |\n|---|---|\n| x | HTTPS://D.example |", 2),
+    ("At http://localhost:8080 and http://127.0.0.1:3000/a", 0),
+    ("In [csv.rs](src/csv.rs), `https://ferries.example`", 0),
+    ("At [nothing](mailto:kim@ferries.example)", 0),
+  ];
+  for (text, signs) in forms {
+    let shown = reply(text);
+    let texts = shown.screen.text("reply");
+    assert_eq!(texts.matches(SIGN).count(), signs, "{text}: {texts}");
+  }
 }

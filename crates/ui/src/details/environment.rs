@@ -44,6 +44,7 @@ struct EnvironmentCard {
   trusted: ElementRef,
   instructions: ElementRef,
   add_instructions: ElementRef,
+  browser: ElementRef,
 }
 
 impl Component for EnvironmentCard {
@@ -55,6 +56,7 @@ impl Component for EnvironmentCard {
       trusted: ElementRef::new(),
       instructions: ElementRef::new(),
       add_instructions: ElementRef::new(),
+      browser: ElementRef::new(),
     }
   }
 
@@ -119,11 +121,18 @@ impl Component for EnvironmentCard {
         }
       }
     };
+    let browser = row(&words.t("browser.title"))
+      .id("open-browser")
+      .symbol("globe")
+      .note(&*words.t("details.open_browser"))
+      .ref_element(self.browser.clone())
+      .on_click(once("open-browser", Press::Browser, &self.browser));
     card()
       .child(card_heading(&words.t("details.environment")))
       .child(folder)
       .with_children(trusted)
       .with_children(branch)
       .child(instructions)
+      .child(browser)
   }
 }

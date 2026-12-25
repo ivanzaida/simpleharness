@@ -7,7 +7,7 @@ use std::sync::Arc;
 use pulldown_cmark::{BrokenLink, CodeBlockKind, Event, LinkType, OffsetIter, Options, Parser, Tag, TagEnd};
 use simpleharness_link::visible::written_out;
 
-use super::leads::Address;
+use super::leads::{Address, sign_behind};
 use super::meant::meant;
 
 /// Each round reads what the one before has written. No agent writes so many tags into each other.
@@ -103,7 +103,7 @@ pub(crate) fn written(
       text = meant(&next, false).text.into_owned();
       continue;
     }
-    let source = round.fences.made(&text);
+    let source = round.last.made(&text);
     if !can_be_given_to_lurq(&source) {
       break;
     }
@@ -126,7 +126,8 @@ struct Round<'a> {
   defined: &'a AddressesByName,
   unnamed_picture: &'a str,
   edits: Edits,
-  fences: Edits,
+  /// Once no round changes anything any more, or each would do it again.
+  last: Edits,
   lacks: Vec<String>,
   names: BTreeMap<String, String>,
   codes: Vec<Code>,
@@ -146,7 +147,7 @@ impl<'a> Round<'a> {
       defined,
       unnamed_picture,
       edits: Edits::default(),
-      fences: Edits::default(),
+      last: Edits::default(),
       lacks: Vec::new(),
       names: BTreeMap::new(),
       codes: Vec::new(),
@@ -170,7 +171,7 @@ impl<'a> Round<'a> {
     let mut picture: Option<Words> = None;
     let mut code: Option<Code> = None;
     let mut lines: Vec<Range<usize>> = Vec::new();
-    let mut links: Vec<LinkType> = Vec::new();
+    let mut links: Vec<(LinkType, String)> = Vec::new();
     let mut read_until = 0;
     for (event, range) in parser.into_offset_iter() {
       let is_start = matches!(event, Event::Start(_));
@@ -194,7 +195,9 @@ impl<'a> Round<'a> {
         Event::Start(tag) => {
           ends_of_open_tags.push(range.end);
           match tag {
-            Tag::Link { link_type, .. } => links.push(link_type),
+            Tag::Link {
+              link_type, dest_url, ..
+            } => links.push((link_type, dest_url.into_string())),
             Tag::CodeBlock(kind) => {
               let language = match &kind {
                 CodeBlockKind::Fenced(said) => {
@@ -215,9 +218,12 @@ impl<'a> Round<'a> {
           ends_of_open_tags.pop();
           match tag {
             TagEnd::Link => {
-              let link = links.pop();
-              if !link.is_some_and(is_address) {
+              let Some((link, address)) = links.pop() else { continue };
+              if !is_address(link) {
                 self.dollars(words_end..range.end);
+              }
+              if let Some(sign) = sign_behind(&address) {
+                self.last.put(range.end..range.end, sign);
               }
             }
             TagEnd::CodeBlock => {
@@ -241,7 +247,7 @@ impl<'a> Round<'a> {
             let most = ends_of_open_tags.last().copied().unwrap_or(source.len());
             self.addresses(range.clone(), most);
           }
-          if !links.last().copied().is_some_and(is_address) {
+          if !links.last().is_some_and(|(link, _)| is_address(*link)) {
             self.dollars(range);
           }
         }
@@ -260,7 +266,7 @@ impl<'a> Round<'a> {
   fn quiet_fence(&mut self, block: Range<usize>) {
     let line = self.source[block.clone()].lines().next().unwrap_or_default();
     let marks = line.len() - line.trim_start_matches(['`', '~']).len();
-    self.fences.put(block.start + marks..block.start + line.len(), "");
+    self.last.put(block.start + marks..block.start + line.len(), "");
   }
 
   fn write_out(&mut self, code: Range<usize>) {

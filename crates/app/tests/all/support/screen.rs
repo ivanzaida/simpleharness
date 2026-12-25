@@ -12,6 +12,7 @@ use simpleharness::frame::Frame;
 use simpleharness::known::Opening;
 use simpleharness::place::Place;
 use simpleharness::start::TEXTS;
+use simpleharness::web::Web;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::i18n;
@@ -47,6 +48,16 @@ impl<'s> Screen<'s> {
     own.desk = stage.desk_of(window);
     own.screen.show::<Frame>(own.desk.clone());
     own.begin();
+    own
+  }
+
+  /// With pages of a real browser, which only a window shows.
+  pub fn browsing(stage: &'s Stage, web: Arc<dyn Web>) -> Self {
+    let mut own = Self::new(stage, SIZE);
+    own.desk = stage.desk_with(own.screen.window(), web);
+    own.screen.show::<Frame>(own.desk.clone());
+    own.begin();
+    own.screen.has_a_window();
     own
   }
 

@@ -6,35 +6,65 @@ use simpleharness_link::visible::written_out;
 use url::Url;
 
 use crate::approval::runs_to_the_left;
-use crate::theme::{Space, Type};
+use crate::theme::{Space, Type, letter};
+use crate::words::is_on_this_pc;
 
 const WIDEST: f32 = 480.0;
 const ROOM: f32 = WIDEST - 2.0 * Space::Sm.px();
 const MOST_LINES: usize = 8;
 const ENDS_A_LINE: [char; 12] = ['/', '\\', '?', '&', '=', '#', ';', ',', ':', '+', '-', '_'];
 const CUT: &str = "…";
+const BESIDE: &str = "beside:";
 /// No server that can be asked for has a longer name.
 const LONGEST_SERVER: usize = "@".len() + 253 + ":65535".len();
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pressed {
   Page(Url),
+  /// The sign behind an address: into the side pane, and not where such an address opens otherwise.
+  Beside(Url),
   /// Nobody has looked yet whether the runner's computer has it, or where it lies.
   File(String),
 }
 
 pub(crate) fn leads_to(address: &str) -> Option<Pressed> {
+  if let Some(address) = address.strip_prefix(BESIDE) {
+    return web_page(address).map(Pressed::Beside);
+  }
   match Url::parse(address) {
-    Ok(page) if matches!(page.scheme(), "http" | "https") => page.has_host().then_some(Pressed::Page(page)),
+    Ok(page) if matches!(page.scheme(), "http" | "https") => web_page(address).map(Pressed::Page),
     _ => path(address).map(Pressed::File),
   }
+}
+
+fn web_page(address: &str) -> Option<Url> {
+  let page = Url::parse(address).ok()?;
+  (matches!(page.scheme(), "http" | "https") && page.has_host()).then_some(page)
+}
+
+/// What stands behind an address that opens elsewhere by itself. lurq has no control within a text but a link.
+pub(crate) fn sign_behind(address: &str) -> Option<String> {
+  let page = web_page(address).filter(|page| !is_on_this_pc(page))?;
+  let mut written = String::new();
+  for char in page.as_str().chars() {
+    match char {
+      '&' => written.push_str("&amp;"),
+      _ => {
+        if matches!(char, '\\' | '<' | '>' | '$') {
+          written.push('\\');
+        }
+        written.push(char);
+      }
+    }
+  }
+  Some(format!("\u{a0}[{}](<{BESIDE}{written}>)", letter("panel-right")))
 }
 
 /// In lines, for lurq makes this hint as wide as its text.
 pub(crate) fn shown(address: &str, app: &App) -> String {
   let leads = match leads_to(address) {
     // What is opened can be another one than the text seems to say, such as `xn--e1afmkfd.example`.
-    Some(Pressed::Page(page)) => page.to_string(),
+    Some(Pressed::Page(page) | Pressed::Beside(page)) => page.to_string(),
     // `&#10;` in an address would be a line of its own.
     _ => address.replace('\n', "\\u{A}").replace('\t', "\\u{9}"),
   };

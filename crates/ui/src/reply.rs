@@ -25,7 +25,7 @@ use self::written::Written;
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::presses::Control;
-use crate::theme::{Space, text};
+use crate::theme::{Shade, Space, text};
 
 type OnPress = Arc<dyn Fn(Pressed) + Send + Sync>;
 
@@ -72,6 +72,7 @@ struct Drawn {
 struct Names {
   code: Arc<str>,
   unnamed_picture: Arc<str>,
+  beside: Arc<str>,
 }
 
 struct ReplyText {
@@ -110,13 +111,14 @@ impl Component for ReplyText {
     let names = Names {
       code: words.t("reply.code"),
       unnamed_picture: words.t("reply.picture"),
+      beside: words.t("reply.beside"),
     };
     let mut pieces = lock(&self.pieces);
     if mem::replace(&mut *lock(&self.names_in_pieces), names.clone()) != names {
       *pieces = Pieces::default();
     }
     pieces.follow(&text, grows, &names.unnamed_picture, |written| {
-      self.document(&id, written, &names.code).state(text::SMALL, is_small)
+      self.document(&id, written, &names).state(text::SMALL, is_small)
     });
     // A piece stays where it is, so that its number is its name.
     let documents = pieces
@@ -131,16 +133,17 @@ impl Component for ReplyText {
 }
 
 impl ReplyText {
-  fn document(&self, id: &Arc<str>, written: &Written, code: &Arc<str>) -> MarkdownProps {
+  fn document(&self, id: &Arc<str>, written: &Written, names: &Names) -> MarkdownProps {
     let (app, on_press) = (self.app.clone(), self.on_press.clone());
     let drawn: Arc<Mutex<HashMap<String, Control>>> = Arc::default();
     let draws = {
       let (id, keys, drawn) = (id.clone(), self.keys.clone(), drawn.clone());
+      let beside = names.beside.clone();
       move |link: &MarkdownLink| {
         let address = link.destination();
         let control = keys.presses().control(&format!("{id}-{address}"));
         lock(&drawn).insert(address.to_owned(), control);
-        presented(link, &app)
+        presented(link, &app, &beside)
       }
     };
     MarkdownProps::new(&*written.source)
@@ -155,7 +158,7 @@ impl ReplyText {
         }
       })
       .code_blocks(block::numbered(
-        code.clone(),
+        names.code.clone(),
         id.clone(),
         written.codes_before,
         written.codes.clone(),
@@ -163,12 +166,19 @@ impl ReplyText {
   }
 }
 
-fn presented(link: &MarkdownLink, app: &App) -> MarkdownLinkPresentation {
+fn presented(link: &MarkdownLink, app: &App, beside: &str) -> MarkdownLinkPresentation {
   let address = link.destination();
-  let link = MarkdownLinkPresentation::link().tooltip(shown(address, app));
+  let leads = shown(address, app);
+  let link = MarkdownLinkPresentation::link();
   match leads_to(address) {
-    Some(_) => link.style(text::link()),
+    // An agent can write one as well, so it also says where it leads.
+    Some(Pressed::Beside(_)) => link
+      .tooltip(format!("{beside}\n{leads}"))
+      .style(text::sign())
+      .hovered(MarkdownLinkState::new().color(Shade::Text)),
+    Some(_) => link.tooltip(leads).style(text::link()),
     None => link
+      .tooltip(leads)
       .pointer_only()
       .cursor(CursorIcon::Default)
       .style(MarkdownInlineStyle::default())

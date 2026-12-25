@@ -5,6 +5,7 @@ mod support;
 mod accounts;
 mod agent_menu;
 mod approval;
+mod browser;
 mod clock;
 mod code;
 mod coloured;
