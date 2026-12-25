@@ -167,7 +167,6 @@ pub fn skill(name: &str, description: &str, whose: Whose) -> Offered {
   }
 }
 
-/// As many as in the drawing.
 pub fn skills() -> Vec<Offered> {
   let project = |name: &str, says: &str| skill(name, says, Whose::Project);
   let harbour =

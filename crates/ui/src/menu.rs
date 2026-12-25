@@ -175,7 +175,7 @@ pub fn menu(handle: &Handle) -> Menu {
   }
 }
 
-/// It stands over the field that is the button of `handle`, and what is typed goes on in there.
+/// The field is the button of `handle`, and what is typed goes on in there.
 pub(crate) fn over_a_field(id: &str, handle: &Handle, keys: &MenuKeys, width: f32) -> Menu {
   menu(handle)
     .id(id)

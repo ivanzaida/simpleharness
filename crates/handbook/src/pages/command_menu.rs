@@ -143,12 +143,12 @@ pub fn found(letters: &str) -> Offers {
       Group {
         heading: Some(Heading::WithMessage),
         commands: with_message,
-        first: FIRST_WITH_MESSAGE,
+        shown_at_first: FIRST_WITH_MESSAGE,
       },
       Group {
         heading: Some(Heading::RightAway),
         commands: right_away,
-        first: FIRST_RIGHT_AWAY,
+        shown_at_first: FIRST_RIGHT_AWAY,
       },
     ],
     letters => {
@@ -171,7 +171,7 @@ pub fn found(letters: &str) -> Offers {
       vec![Group {
         heading: None,
         commands: found.collect(),
-        first: FIRST_WITH_MESSAGE,
+        shown_at_first: FIRST_WITH_MESSAGE,
       }]
     }
   };
@@ -182,7 +182,6 @@ pub fn found(letters: &str) -> Offers {
   }
 }
 
-/// What acts does nothing here but go from the box.
 pub struct Practice;
 
 impl Commands for Practice {

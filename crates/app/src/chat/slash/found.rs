@@ -16,11 +16,10 @@ use crate::known::{OpenChat, Room};
 use crate::side::details::context::of_chosen;
 
 const FIRST_WITH_MESSAGE: usize = 5;
-/// As many lines as there are with nothing typed.
 const FIRST_FOUND: usize = 13;
 const MINUTES_OF_A_WEEK: u64 = 7 * 24 * 60;
 
-/// The best comes first.
+/// The order counts.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Place {
   Whole,
@@ -33,7 +32,7 @@ enum Place {
 
 pub fn offers(words: &Words, desk: &Desk, chat: &OpenChat, letters: &str) -> Offers {
   let stands = Stands::of(desk, chat);
-  let used = desk.known.remembered().skills.get();
+  let used = desk.known.remembered().skills_used.get();
   let (all, is_asked) = Skills::with(chat).with(|skills| (skills.all().clone(), skills.is_asked()));
   let mut skills: Vec<&Skill> = all.iter().collect();
   // One that cannot be used stands below all others, and only then it counts which was used last.
@@ -52,7 +51,7 @@ pub fn offers(words: &Words, desk: &Desk, chat: &OpenChat, letters: &str) -> Off
     letters => vec![Group {
       heading: None,
       commands: with_letters(&ours, &skills, &letters.to_lowercase()),
-      first: FIRST_FOUND,
+      shown_at_first: FIRST_FOUND,
     }],
   };
   let is_empty = groups.iter().all(|group| group.commands.is_empty());
@@ -74,12 +73,12 @@ fn without_letters(ours: &Rows, skills: &[&Skill]) -> Vec<Group> {
     Group {
       heading: Some(Heading::WithMessage),
       commands: own.chain(skills).chain(grey).collect(),
-      first: FIRST_WITH_MESSAGE,
+      shown_at_first: FIRST_WITH_MESSAGE,
     },
     Group {
       heading: Some(Heading::RightAway),
       commands: right_away.into(),
-      first: ours::FIRST_RIGHT_AWAY,
+      shown_at_first: ours::FIRST_RIGHT_AWAY,
     },
   ]
 }
@@ -87,7 +86,7 @@ fn without_letters(ours: &Rows, skills: &[&Skill]) -> Vec<Group> {
 fn with_letters(ours: &Rows, skills: &[&Skill], letters: &str) -> Vec<Command> {
   let mut found: Vec<(Place, Command)> = Vec::new();
   let of_ours = |own: &Ours| {
-    let elsewhere = own.elsewhere().iter().find(|name| name.starts_with(letters));
+    let elsewhere = own.names_elsewhere().iter().find(|name| name.starts_with(letters));
     let place = place(letters, own.name(), elsewhere.copied(), || {
       own.says(ours.words).to_lowercase()
     })?;

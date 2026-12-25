@@ -62,7 +62,6 @@ fn rows(screen: &Screen<'_>) -> Vec<String> {
   there.map(|id| says(screen, &id)).collect()
 }
 
-/// Of the rows that are found by what is typed.
 fn names(screen: &Screen<'_>) -> Vec<String> {
   let rows = rows(screen).into_iter();
   rows
@@ -75,7 +74,6 @@ fn writes(screen: &mut Screen<'_>, text: &str) {
   screen.settle();
 }
 
-/// Into an empty box.
 fn types(screen: &mut Screen<'_>, text: &str) {
   screen.key("Ctrl+A");
   screen.key("Backspace");
@@ -325,6 +323,8 @@ fn slash_name_written_by_hand_counts_whatever_its_capitals() {
     ("/Review the import", "/review the import", Some(Command::Review)),
     ("  /RELEASE v2", "/release v2", Some(release())),
     ("/deploy:site now", "/deploy:site now", Some(picked("deploy:site"))),
+    ("/My Skill v2", "/my skill v2", Some(picked("my skill"))),
+    ("/my own words", "/my own words", None),
     ("/releases are late", "/releases are late", None),
     ("/broken", "/broken", None),
     ("/usr/bin is missing", "/usr/bin is missing", None),
@@ -332,6 +332,7 @@ fn slash_name_written_by_hand_counts_whatever_its_capitals() {
     ("/vim", "/vim", None),
   ] {
     let stage = Stage::drawn();
+    stage.change(|world| world.offered.push(skill("my skill", "", Whose::Project)));
     let mut screen = opened(&stage);
     writes(&mut screen, text);
     screen.key("Escape");
@@ -356,7 +357,6 @@ fn slash_waits_for_the_skills_before_it_sends_what_could_be_one() {
   screen.settle();
   assert_eq!(said(&stage), [message("/release v2", Some(release()))]);
 
-  // It can be taken back meanwhile.
   let stage = Stage::drawn();
   let held = stage.holds_replies(is_commands);
   let mut screen = opened(&stage);
@@ -369,7 +369,6 @@ fn slash_waits_for_the_skills_before_it_sends_what_could_be_one() {
   assert!(said(&stage).is_empty());
   assert_eq!(screen.value(TEXT), "/release v2");
 
-  // Without a list it goes as it stands, and what is ours needs none.
   for (text, command) in [("/release v2", None), ("/review it", Some(Command::Review))] {
     let stage = Stage::drawn();
     stage.refuses(is_commands, "The folder is gone.");

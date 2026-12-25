@@ -128,7 +128,6 @@ pub struct WithCommand {
   pub file: Option<Arc<str>>,
 }
 
-/// As [`your_message`].
 pub fn your_message_with_command(
   id: &str,
   text: &str,
@@ -166,7 +165,6 @@ impl PartialEq for Message {
   }
 }
 
-/// What stands in blue in a message.
 struct Blue {
   id: String,
   at: Range<usize>,
@@ -409,7 +407,6 @@ pub fn summed_up(words: &Words, agent: &str) -> Element {
   quiet_line(icon("fold-vertical"), &says, Shade::Soft).into()
 }
 
-/// While an agent does it because you want it, and not only to have room for more.
 pub fn sums_up_all(words: &Words, agent: &str) -> Element {
   let says = words.t_args("chat.sums_up_all", [("agent", &*written_out(agent))]);
   quiet_line(spinner(), &says, Shade::Soft)
