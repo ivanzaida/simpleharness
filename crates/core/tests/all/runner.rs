@@ -4,6 +4,7 @@ mod changes;
 mod copy;
 mod ends;
 mod limits;
+mod naming;
 mod near;
 mod pictures;
 mod plans;

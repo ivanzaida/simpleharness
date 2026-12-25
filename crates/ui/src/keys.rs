@@ -119,7 +119,7 @@ impl Keys {
     &self.0.presses
   }
 
-  fn has_menu(&self) -> bool {
+  pub(crate) fn has_menu(&self) -> bool {
     lock(&self.0.menus).iter().any(|(_, open)| open.get_untracked())
   }
 

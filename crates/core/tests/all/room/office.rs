@@ -259,6 +259,7 @@ impl Office {
       logs: path("logs"),
       home: Some(path("home")),
       outputs: Outputs::default(),
+      lists: Default::default(),
     };
     Self {
       parts: Arc::new(parts),
