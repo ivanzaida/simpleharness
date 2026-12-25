@@ -11,11 +11,8 @@ const GOES_SINCE: &str = "goes_since";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Stands {
-  /// What was planned for a time before this one was stopped, and does not go any more.
   GoesSince(Timestamp),
-  Still {
-    stopped_by: BTreeSet<u64>,
-  },
+  Still { stopped_by: BTreeSet<u64> },
 }
 
 pub struct Standstill {
@@ -41,7 +38,6 @@ impl Standstill {
     Ok(still)
   }
 
-  /// `None` as long as nothing goes by itself.
   pub fn goes_since(&self) -> Option<Timestamp> {
     match *self.stands.borrow() {
       Stands::GoesSince(since) => Some(since),
@@ -51,6 +47,16 @@ impl Standstill {
 
   pub fn lasts(&self) -> bool {
     self.goes_since().is_none()
+  }
+
+  /// Nobody can end it before `does` is done. `false` if it is over already.
+  pub fn while_it_lasts(&self, does: impl FnOnce()) -> bool {
+    let stands = self.stands.borrow();
+    let lasts = matches!(*stands, Stands::Still { .. });
+    if lasts {
+      does();
+    }
+    lasts
   }
 
   pub fn begins(&self, window: u64) {
