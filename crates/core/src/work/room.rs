@@ -18,6 +18,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::agent::{self, Agent};
 use crate::browser::Browser;
+use crate::clock::Clock;
 use crate::conversation::{Answerer, Chat, ChatError, Chats, Forgotten};
 use crate::event::{Failure, FailureKind};
 use crate::helpers::{Helpers, Past};
@@ -26,6 +27,7 @@ use crate::settings::{Settings, SettingsError, SettingsStore};
 use crate::tasks::{Outputs, Tasks};
 use crate::tools::delegate::Delegate;
 use crate::tools::present_plan::PresentPlan;
+use crate::tools::schedule::Schedule;
 use crate::tools::tool::{Shelf, Tool};
 use crate::tools::web_search::WebSearch;
 use crate::tools::{Door, Toolbox};
@@ -39,6 +41,7 @@ pub(super) mod kit;
 pub(super) mod pictures;
 pub(super) mod refusal;
 mod system;
+mod waking;
 
 const LONGEST_LAST: Duration = Duration::from_secs(5);
 /// An agent that does not say so soon whether it can be used is asked with the message itself.
@@ -81,6 +84,7 @@ pub struct Parts {
   pub home: Option<PathBuf>,
   pub outputs: Outputs,
   pub lists: Lists,
+  pub clock: Arc<dyn Clock>,
 }
 
 impl Parts {
@@ -106,13 +110,14 @@ pub struct Room {
 
 struct NotForHelpers {
   present_plan: Arc<dyn Tool>,
+  schedule: Arc<dyn Tool>,
   delegate: Arc<dyn Tool>,
   delegates: AtomicBool,
 }
 
 impl Shelf for NotForHelpers {
   fn tools(&self) -> Vec<Arc<dyn Tool>> {
-    let mut tools = vec![self.present_plan.clone()];
+    let mut tools = vec![self.present_plan.clone(), self.schedule.clone()];
     if self.delegates.load(Ordering::Relaxed) {
       tools.push(self.delegate.clone());
     }
@@ -125,20 +130,25 @@ impl Room {
   pub async fn open(parts: Arc<Parts>, chat: ChatId) -> Result<Arc<Self>, Refusal> {
     let listed = parts.chats.listed(chat).await.map_err(of_chat)?;
     let chat = parts.chats.chat(chat).await.map_err(of_chat)?;
+    let clock = parts.clock.clone();
     let answering = Arc::downgrade(&chat);
     let works = move || answering.upgrade().is_some_and(|chat| chat.is_answering());
     let kit = Kit::open(parts, listed, chat.questions(), chat.changes(), works).await?;
     kit.keep_folders();
     // A turn that the room before this one has left may still be writing down its end, and so may its helper.
-    chat.stop().await;
+    chat.stop_turn().await;
     chat.all_saved().await;
     // Somebody may have changed the mode in there at the last moment.
     let mode = kit.chats().mode(chat.id()).await.map_err(of_chat)?;
     kit.desk.approval().set_mode(mode);
     let past = chat.past_helpers(Past::hear).await.map_err(of_chat)?;
-    let helpers = Arc::new(Helpers::new(kit.desk.clone(), kit.clone(), chat.helped(), past));
+    kit.tasks.tell(chat.bell());
+    chat.when_told(kit.tasks.when_told());
+    let helpers = Helpers::new(kit.desk.clone(), kit.clone(), chat.helped(), past);
+    let helpers = Arc::new(helpers.with_mail(chat.mail_of_helpers()));
     let not_for_helpers = Arc::new(NotForHelpers {
       present_plan: Arc::new(PresentPlan::new(chat.questions(), kit.desk.clone())),
+      schedule: Arc::new(Schedule::new(chat.plans(), clock)),
       delegate: Arc::new(Delegate(Arc::downgrade(&helpers))),
       delegates: AtomicBool::new(false),
     });
@@ -204,6 +214,7 @@ impl Room {
 
   /// For whoever has heard of [`Chat::follows`]. An error stands in the chat already, at the message.
   pub async fn go_on(&self, given_up: &CancellationToken) -> Result<(), Refusal> {
+    self.gathers(given_up).await;
     let one_at_a_time = self.beginning.lock().await;
     self.begin_next(&one_at_a_time, given_up).await
   }
@@ -224,7 +235,11 @@ impl Room {
         ready = self.ready(&with) => ready,
       };
       let sent = match ready {
-        Ok(by) => self.chat.send(waiting, by).await.map_err(of_chat),
+        Ok(by) => match self.chat.send(waiting, by).await {
+          // The end of that turn brings the next one that waits.
+          Err(ChatError::Working) => return Ok(()),
+          sent => sent.map_err(of_chat),
+        },
         Err(refusal) => Err(refusal),
       };
       match sent {
@@ -234,7 +249,7 @@ impl Room {
         Ok(false) | Err(_) => {}
       }
     }
-    Ok(())
+    self.wake_next(given_up).await
   }
 
   /// Once it is in the chat it can only be tried again there. So it stays where it waits if its account is of no use.
@@ -396,7 +411,9 @@ impl Room {
 
   /// True also while something in the chat is not saved yet.
   pub fn works(&self) -> bool {
-    self.beginning.try_lock().is_err() || self.chat.works() || !self.running().is_empty()
+    // The tasks first: what they tell shows in the chat before they are done with it.
+    let tasks_work = !self.running().is_empty() || self.tasks().are_about_to_wake();
+    tasks_work || self.beginning.try_lock().is_err() || self.chat.works()
   }
 
   fn running(&self) -> Vec<u32> {

@@ -4,13 +4,14 @@ use std::time::Duration;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseButton;
-use lurq::components::{Column, Text};
+use lurq::components::{Column, Row, Text};
 use lurq::core::{ElementRef, Signal};
 use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::Element;
 use simpleharness_ui::controls::icon_button;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::rows::{ChatRow, Mark, ProjectRow, button};
+use simpleharness_ui::screen::{time, zone};
 use simpleharness_ui::sidebar::{Near, Pressed, Shows, Sidebar, WIDTH};
 use simpleharness_ui::signals::set;
 
@@ -110,6 +111,7 @@ fn chat_row(number: usize, name: &str) -> ChatRow {
     id: format!("chat-{number}").into(),
     name: name.to_owned(),
     mark: None,
+    next_message: None,
     age: "3d".to_owned(),
     is_selected: false,
     menu: None,
@@ -600,6 +602,62 @@ fn sidebar_adds_one_project_at_a_time() {
   assert!(!stage.screen.is_there("side-refused"));
   stage.screen.click("side-add");
   assert_eq!(stage.pressed(), [Pressed::AddProject]);
+}
+
+#[test]
+fn sidebar_has_the_clocks_of_its_chats_below_each_other() {
+  let mut stage = Stage::of(|sidebar| {
+    let row = |number, age: &str, next_message, menu| ChatRow {
+      age: age.to_owned(),
+      next_message,
+      menu,
+      ..chat_row(number, &"Broken links on mobile ".repeat(4))
+    };
+    let evening = Some(time("2026-03-12 18:30"));
+    let more = Row::new().id("more").size(24.0, 24.0);
+    let rows = vec![
+      row(0, "now", evening, None).into(),
+      row(1, "59m", evening, None).into(),
+      row(2, "2h", evening, Some(more.into())).into(),
+      row(3, "2h", None, None).into(),
+    ];
+    Sidebar { rows, ..sidebar }
+  });
+  let screen = &mut stage.screen;
+  let clocks = |screen: &mut Screen| {
+    let mut of = |number| screen.bounds(&format!("chat-{number}-next"));
+    [0, 1, 2].map(&mut of).map(|clock| (clock.x, clock.width))
+  };
+  // The age ends 8 before the end of the row, and that is at 260.
+  assert_eq!(clocks(screen), [(203.0, 14.0); 3]);
+  assert!(!screen.is_there("chat-3-next"));
+  screen.hover("chat-2");
+  screen.settle();
+  assert_eq!(clocks(screen), [(203.0, 14.0); 3], "it stays beside the button");
+  screen.hover("chat-1-next");
+  screen.wait(REST);
+  assert!(screen.shows("Next message today at 18:30"));
+  assert_eq!(screen.label("chat-0-next"), "Next message today at 18:30");
+}
+
+#[test]
+fn sidebar_says_at_midnight_that_the_next_message_goes_today() {
+  let mut stage = Stage::of(|sidebar| {
+    let row = ChatRow {
+      next_message: Some(time("2026-03-13 18:30")),
+      ..chat_row(0, "Broken links on mobile")
+    };
+    Sidebar {
+      rows: vec![row.into()],
+      ..sidebar
+    }
+  });
+  let screen = &mut stage.screen;
+  screen.backstage.clock.set(time("2026-03-12 23:58"), zone());
+  screen.wait(Duration::from_secs(60));
+  assert_eq!(screen.label("chat-0-next"), "Next message tomorrow at 18:30");
+  screen.wait(Duration::from_secs(60));
+  assert_eq!(screen.label("chat-0-next"), "Next message today at 18:30");
 }
 
 #[test]

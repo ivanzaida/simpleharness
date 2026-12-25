@@ -378,6 +378,7 @@ impl Component for OfProject {
           id: format!("{list}-{name}").into(),
           name: (*name).to_owned(),
           mark: *mark,
+          next_message: None,
           age: (*age).to_owned(),
           is_selected: open.get() == Some(*name),
           menu: Some(button(ctx, "ellipsis", "More").mount(ctx)),

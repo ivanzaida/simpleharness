@@ -18,16 +18,19 @@ use lurq::layout::text_style::TextStyle;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
 use lurq::ui::{Button, ButtonPart, ButtonShape, ButtonSize, ButtonVariant};
+use simpleharness_link::later::{Times, When};
 use simpleharness_link::visible::written_out;
 
 pub use self::drops::Drops;
 use self::naming::{Naming, names_in_blue};
+use crate::clock::Clock;
 use crate::controls::{edge, icon_button, plain, spinner, symbol, tip};
 use crate::file_menu::Names;
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::picture::Attached;
 use crate::presses::DOUBLE;
+use crate::send_later::SendLater;
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
 use crate::words;
 
@@ -47,7 +50,7 @@ const AROUND_LINE: f32 = (height::PANE_BUTTON - 16.0) / 2.0;
 const BESIDE_CROSS: f32 = (height::PANE_BUTTON - NOTE) / 2.0;
 const STOP: f32 = 10.0;
 const STOP_CORNER: f32 = 2.0;
-const LONGEST_AGENT: f32 = 140.0;
+const LONGEST_AGENT: f32 = 128.0;
 /// The next press can still be meant for the button that was there before.
 const AFTER_A_PRESS: Duration = Duration::from_secs(1);
 
@@ -62,10 +65,11 @@ pub enum State {
   OnItsWay,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Edits {
   Earlier,
   Waiting,
+  Planned(Times),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -81,6 +85,7 @@ pub enum Press {
   StopsEditing,
   ChangesLast,
   LooksFor(Option<Arc<str>>),
+  SendLater(When),
 }
 
 #[derive(Clone)]
@@ -110,7 +115,7 @@ impl PartialEq for MessageBox {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, &self.hint, self.sees_no_pictures, self.state)
       == (&other.id, &other.hint, other.sees_no_pictures, other.state)
-      && (self.edits, self.agent_works, self.names_files) == (other.edits, other.agent_works, other.names_files)
+      && (&self.edits, self.agent_works, self.names_files) == (&other.edits, other.agent_works, other.names_files)
       && self.pictures == other.pictures
       && (self.text.id(), self.focus.id()) == (other.text.id(), other.focus.id())
       && Arc::ptr_eq(&self.agent, &other.agent)
@@ -143,10 +148,15 @@ impl MessageBox {
   }
 
   fn above_content(&self) -> f32 {
-    match self.edits {
+    match &self.edits {
       Some(_) => Space::Md.px() - AROUND_LINE,
       None => Space::Md.px(),
     }
+  }
+
+  /// An earlier message is gone once another one stands in its place, and until then it cannot wait.
+  fn can_be_planned(&self) -> bool {
+    self.edits != Some(Edits::Earlier)
   }
 
   fn can_attach(&self) -> bool {
@@ -167,6 +177,7 @@ struct Whole {
   scrolled: ScrollState,
   has_focus_above: Arc<AtomicBool>,
   many: AtomicUsize,
+  on_later: Arc<dyn Fn(When) + Send + Sync>,
   drops: Drops,
   has_drops_around: bool,
 }
@@ -177,7 +188,9 @@ impl Component for Whole {
   fn create(ctx: &mut Ctx) -> Self {
     let around = ctx.use_context::<Drops>();
     let naming = Naming::new(ctx);
+    let on_press = ctx.props::<MessageBox>().on_press.clone();
     Self {
+      on_later: Arc::new(move |when| on_press(Press::SendLater(when))),
       has_drops_around: around.is_some(),
       drops: around.unwrap_or_default(),
       keys: Keys::of(ctx),
@@ -266,11 +279,15 @@ impl Whole {
   }
 
   fn editing(&self, ctx: &mut Ctx, message: &MessageBox) -> Option<Row> {
-    let (says, ends) = match message.edits? {
-      Edits::Earlier => ("message_box.editing", "message_box.stop_editing"),
-      Edits::Waiting => ("message_box.changing", "message_box.put_back"),
-    };
     let (words, stop) = (Words::of(ctx), message.part("stop-editing"));
+    let (says, ends) = match message.edits.as_ref()? {
+      Edits::Earlier => (told(&words.t("message_box.editing")).into(), "message_box.stop_editing"),
+      Edits::Waiting => (told(&words.t("message_box.changing")).into(), "message_box.put_back"),
+      Edits::Planned(times) => (
+        ctx.mount_keyed::<ForItsTime>("for", times.clone()),
+        "message_box.put_back",
+      ),
+    };
     let stops = self.keys.presses().once(&stop, message.on(Press::StopsEditing));
     let cross = icon_button("x", &words.t(ends))
       .style(ButtonPart::Root, |part| {
@@ -282,9 +299,6 @@ impl Whole {
       .focuses(&self.field)
       .on_click(stops)
       .mount(ctx);
-    let says = Text::new(&words.t(says))
-      .variant(Type::Label.wrapped())
-      .color(Shade::Soft);
     let says = Column::new()
       .flex_full(1.0, 1.0, None)
       .min_width(0.0)
@@ -446,12 +460,24 @@ impl Whole {
       .mount(ctx);
     let note = self.note(ctx, message);
     let least = note.as_ref().map_or(0.0, |_| Space::Xxs.px() + NOTE);
+    let later = message.can_be_planned().then(|| {
+      let later = SendsLaterProps {
+        message: message.clone(),
+        above: self.naming.anchor().clone(),
+        field: self.field.clone(),
+        on_send: self.on_later.clone(),
+      };
+      Element::component_keyed::<SendsLater>(format!("later-{}", message.text.id()), later)
+    });
+    // Its place is there already while nothing is in the box, or the name of the agent would be cut with the first letter.
+    let least = least + later.as_ref().map_or(0.0, |_| Space::Xxs.px() + height::ROW);
     let begins = Row::new()
       .flex_full(1.0, 1.0, None)
       .min_width(height::ROW + least)
       .spacing(Space::Xxs)
       .align_items(Alignment::Center)
       .child(plus)
+      .with_children(later)
       .with_children(note);
     let goes = Goes {
       message: message.clone(),
@@ -582,6 +608,85 @@ impl Component for Agent {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Draws(draws) = ctx.props::<Draws>().clone();
     draws(ctx)
+  }
+}
+
+fn told(says: &str) -> Text {
+  Text::new(says).variant(Type::Label.wrapped()).color(Shade::Soft)
+}
+
+/// By itself, because "tomorrow" is "today" at midnight.
+struct ForItsTime {
+  clock: Clock,
+}
+
+impl Component for ForItsTime {
+  type Props = Times;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self { clock: Clock::of(ctx) }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let (times, words) = (ctx.props::<Times>(), Words::of(ctx));
+    let (now, zone) = (self.clock.by_the_minute(), self.clock.zone());
+    let (key, when) = match times.every {
+      None => ("message_box.changing_planned", words.for_time(times.next, now, &zone)),
+      Some(_) => ("message_box.changing_series", words.planned(times, now, &zone)),
+    };
+    told(&words.t_args(key, [("when", when)]))
+  }
+}
+
+#[derive(Clone)]
+struct SendsLaterProps {
+  message: MessageBox,
+  above: ElementRef,
+  field: ElementRef,
+  on_send: Arc<dyn Fn(When) + Send + Sync>,
+}
+
+impl PartialEq for SendsLaterProps {
+  fn eq(&self, other: &Self) -> bool {
+    self.message == other.message
+  }
+}
+
+/// By itself, because it comes with the first letter.
+struct SendsLater {
+  has_words: Memo<bool>,
+}
+
+impl Component for SendsLater {
+  type Props = SendsLaterProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let text = ctx.props::<SendsLaterProps>().message.text.clone();
+    Self {
+      has_words: ctx.memo(move || text.with(|text| says_something(text))),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let SendsLaterProps {
+      message,
+      above,
+      field,
+      on_send,
+    } = ctx.props::<SendsLaterProps>().clone();
+    let has_something = !message.pictures.is_empty() || self.has_words.get();
+    let later = has_something.then(|| SendLater {
+      id: message.part("later").into(),
+      above,
+      then: field,
+      times: match &message.edits {
+        Some(Edits::Planned(times)) => Some(times.clone()),
+        _ => None,
+      },
+      is_disabled: message.state != State::Ready,
+      on_send,
+    });
+    Row::new().with_children(later.map(Element::from))
   }
 }
 

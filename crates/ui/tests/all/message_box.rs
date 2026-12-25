@@ -1109,7 +1109,7 @@ fn message_box_is_gone_through_with_tab() {
   let _alone = alone();
   let mut screen = Draft::new("Fix it", 1).screen();
   let mut passed = Vec::new();
-  for _ in 0..6 {
+  for _ in 0..7 {
     screen.key("Tab");
     passed.extend(screen.focus());
   }
@@ -1118,6 +1118,7 @@ fn message_box_is_gone_through_with_tab() {
     "picture-0-remove",
     "message-text",
     "message-attach",
+    "message-later",
     "agent",
     "message-send",
   ];
@@ -1139,8 +1140,14 @@ fn message_box_renders_nothing_else_while_one_writes() {
   let first = screen.renders(|screen| screen.write("F"));
   assert_eq!(
     first.into_iter().collect::<Vec<_>>(),
-    [("Go", 1), ("TooltipHost", 1)],
-    "only the button and its tooltip"
+    [
+      ("Floats", 1),
+      ("Go", 1),
+      ("Later", 1),
+      ("SendsLater", 1),
+      ("TooltipHost", 1)
+    ],
+    "only the two buttons"
   );
   let next = screen.renders(|screen| screen.write("ix it and add a test"));
   assert!(next.is_empty(), "{next:?}");

@@ -3,6 +3,8 @@
   "attach": "Attach pictures",
   "cannot_see": "This model can’t see pictures",
   "changing": "Changing a message that waits. It isn’t sent until you are done.",
+  "changing_planned": "Changing the message for {{when}}. Sending it keeps that time.",
+  "changing_series": "Changing the message that goes {{when}}. Sending it keeps that.",
   "editing": "Editing your message. When you send it, all that came after it is removed. Files stay as they are.",
   "message": "Message",
   "preparing": {

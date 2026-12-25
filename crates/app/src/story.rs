@@ -4,7 +4,8 @@ mod helpers;
 mod lines;
 mod plan;
 mod steps;
-mod words;
+mod woken;
+pub mod words;
 
 use std::fmt;
 use std::sync::Arc;
@@ -14,6 +15,7 @@ use simpleharness_link::chat::{Begun, ChatId, Next, Picture, Question};
 use simpleharness_link::question::Who;
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::{Ended, ToolAnswer};
+use simpleharness_link::woken::Held;
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::plan::PlanStep;
 use simpleharness_ui::question::Answer;
@@ -67,6 +69,8 @@ pub enum Key {
   /// The number of the first step, which is in there as an `Entry` of its own.
   Several(u64),
   GoesOnAfter(u64),
+  /// By the number that it has as long as no agent has been told.
+  Untold(u64),
 }
 
 impl fmt::Display for Key {
@@ -75,6 +79,7 @@ impl fmt::Display for Key {
       Self::Entry(number) => write!(out, "{number}"),
       Self::Several(number) => write!(out, "{number}-more"),
       Self::GoesOnAfter(number) => write!(out, "{number}-goes-on"),
+      Self::Untold(number) => write!(out, "{number}-untold"),
     }
   }
 }
@@ -114,6 +119,7 @@ pub enum Says {
     agent: String,
   },
   End(End),
+  Woken(Woken),
   GoesOnFrom {
     chat: ChatId,
     title: String,
@@ -236,6 +242,43 @@ pub struct End {
   pub how: Ended,
   pub by: Begun,
   pub is_last: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Woken {
+  pub tasks: Arc<[OfTask]>,
+  pub untold: Option<Untold>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OfTask {
+  pub task: u32,
+  /// Another runner counts its tasks from 1 again, so only both together say which one it is.
+  pub begun: u64,
+  pub command: Arc<str>,
+  pub happened: Happened,
+  /// Not all of it: what its agent had read already is missing.
+  pub printed: Arc<str>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Happened {
+  Ended {
+    result: Vec<Outcome>,
+    has_failed: bool,
+    after: u64,
+  },
+  Printed {
+    line: String,
+    more: usize,
+  },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Untold {
+  pub number: u64,
+  pub by: Begun,
+  pub held: Held,
 }
 
 #[derive(Clone, Debug, PartialEq)]

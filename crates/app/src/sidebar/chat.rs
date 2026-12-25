@@ -137,6 +137,7 @@ impl Component for ListedChat {
       id: id.into(),
       name: words.chat_name(&shown.chat).to_string(),
       mark,
+      next_message: shown.chat.next_planned,
       age: words.ago(ago).to_string(),
       is_selected: self.is_open.get(),
       menu: Some(self.menu.on(more).mount(ctx)),

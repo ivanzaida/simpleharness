@@ -120,14 +120,18 @@ fn items_of_helper(lines: &[Arc<Line>]) -> Vec<Item> {
 fn items(lines: &[Arc<Line>]) -> Vec<Item> {
   let mut items = Vec::with_capacity(lines.len() + 1);
   let mut reply: Option<Reply> = None;
+  let mut woken_before = false;
   for (at, line) in lines.iter().enumerate() {
     let begins = matches!(line.says, Says::You { .. } | Says::Agent { .. });
-    let is_block = begins || matches!(line.says, Says::GoesOnFrom { .. });
+    let is_woken = matches!(line.says, Says::Woken(_));
+    let is_block = begins || is_woken || matches!(line.says, Says::GoesOnFrom { .. });
     if is_block {
       items.extend(reply.take().and_then(|reply| reply.under()));
     }
     let above = match items.last() {
       None => Space::Xl.px(),
+      Some(_) if woken_before && matches!(line.says, Says::Agent { .. }) => Space::Lg.px(),
+      Some(_) if woken_before && is_woken => Space::Sm.px(),
       Some(item) if is_block && !item.has_its_row() => BETWEEN_BLOCKS,
       Some(_) => Space::Sm.px(),
     };
@@ -151,6 +155,7 @@ fn items(lines: &[Arc<Line>]) -> Vec<Item> {
       above,
       head,
     });
+    woken_before = is_woken;
   }
   items.extend(reply.and_then(|reply| reply.under()));
   let room = match items.last() {
@@ -179,9 +184,10 @@ impl Reply<'_> {
   }
 }
 
-/// Behind the last text only the plan can stand while the text goes on.
+/// Behind the last text only the plan can stand while the text goes on, and what no agent has been told of yet.
 fn growing(lines: &[Arc<Line>]) -> Option<Key> {
-  let last = lines.iter().rev().find(|line| !matches!(line.says, Says::Plan(_)))?;
+  let stands_behind = |line: &Line| matches!((&line.says, line.key), (Says::Plan(_), _) | (_, Key::Untold(_)));
+  let last = lines.iter().rev().find(|line| !stands_behind(line))?;
   matches!(last.says, Says::Text(_)).then_some(last.key)
 }
 

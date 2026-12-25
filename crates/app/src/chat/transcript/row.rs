@@ -14,7 +14,7 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::picture::Whose;
 use simpleharness_ui::reply::{Pressed, Reply};
 use simpleharness_ui::step::sums_up;
-use simpleharness_ui::theme::Space;
+use simpleharness_ui::theme::{Space, height};
 use simpleharness_ui::under_message::LEFT_OF_WORDS;
 
 use super::acts::Standing;
@@ -31,6 +31,7 @@ use crate::chat::plan::{PlanLine, PlanLineProps};
 use crate::chat::planned::{PlannedLine, PlannedLineProps};
 use crate::chat::step::{StepLine, StepLineProps};
 use crate::chat::unanswered::{UnansweredLine, UnansweredLineProps};
+use crate::chat::woken::{WokenLines, WokenLinesProps};
 use crate::desk::Desk;
 use crate::place::Pane;
 use crate::side::helpers::{HelperTask, HelperTaskProps};
@@ -104,6 +105,10 @@ pub fn about(says: &Says) -> f32 {
     | Says::SummedUp { .. }
     | Says::End(_) => ROW,
     Says::GoesOnFrom { .. } => ROW + Space::Sm.px(),
+    Says::Woken(woken) => {
+      let below = woken.untold.as_ref().map_or(0.0, |_| height::ROW);
+      woken.tasks.len() as f32 * (ROW + Space::Sm.px()) - Space::Sm.px() + below
+    }
   }
 }
 
@@ -321,6 +326,10 @@ impl LineRow {
       Says::End(end) => {
         let end = end.clone();
         ctx.mount_keyed::<EndLine>("end", EndLineProps { chat, key, end })
+      }
+      Says::Woken(woken) => {
+        let woken = woken.clone();
+        ctx.mount_keyed::<WokenLines>("woken", WokenLinesProps { chat, key, woken })
       }
       Says::GoesOnFrom { chat: from, title } => {
         let (from, title_then) = (*from, title.clone());

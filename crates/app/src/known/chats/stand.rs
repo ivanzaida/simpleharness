@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Entry, Goes, Next, Waiting, What};
+use simpleharness_link::later::Planned;
 use simpleharness_link::messages::Reply;
 use simpleharness_link::project::Surroundings;
 use simpleharness_link::task::{Task, TaskState};
@@ -26,6 +27,7 @@ pub struct Stand {
   tasks: Arc<[Arc<Task>]>,
   files: Arc<[Arc<Edited>]>,
   waiting: Arc<[Arc<Waiting>]>,
+  planned: Arc<[Arc<Planned>]>,
   /// The window alone has these, until there is a runner again.
   go_back_later: Vec<Arc<Waiting>>,
   look: Option<Look>,
@@ -87,6 +89,7 @@ pub struct View {
   tasks: Arc<[Arc<Task>]>,
   files: Arc<[Arc<Edited>]>,
   waiting: Arc<[Arc<Waiting>]>,
+  planned: Arc<[Arc<Planned>]>,
   around: Option<Arc<Surroundings>>,
 }
 
@@ -98,6 +101,7 @@ impl View {
       tasks: Arc::default(),
       files: Arc::default(),
       waiting: Arc::default(),
+      planned: Arc::default(),
       around: None,
     }
   }
@@ -111,6 +115,7 @@ impl View {
     set(&chat.answers, told.answers);
     // Right after the lines, for one that an agent has got goes over to those.
     set(&chat.waiting, self.waiting);
+    set(&chat.planned, self.planned);
     set(&chat.tasks, self.tasks);
     set(&chat.files, self.files);
     set(&chat.surroundings, self.around);
@@ -136,6 +141,7 @@ impl Stand {
       tasks: Arc::default(),
       files: Arc::default(),
       waiting: Arc::default(),
+      planned: Arc::default(),
       go_back_later: Vec::new(),
       look: None,
       works: Works::default(),
@@ -235,7 +241,8 @@ impl Stand {
             Next::Back(to) => self.works.last_end = self.works.last_end.min(*to),
           }
           self.look.as_mut()?.hears(&next);
-          if let Next::Waiting { waiting, .. } = &next {
+          if let Next::Waiting { waiting, planned, .. } = &next {
+            self.planned = as_before(&self.planned, planned.clone());
             self.waiting = as_before(&self.waiting, waiting.clone());
             let is_told = |row: &Arc<Waiting>| waiting.iter().any(|told| told.number == row.number);
             self.go_back_later.retain(|row| !is_told(row));
@@ -271,6 +278,7 @@ impl Stand {
     self.view.tasks = self.tasks.clone();
     self.view.files = self.files.clone();
     self.view.waiting = with(&self.waiting, &self.go_back_later);
+    self.view.planned = self.planned.clone();
     let has_ended = self.works.last_end > until.max(self.told_end);
     self.told_end = self.told_end.max(self.works.last_end);
     has_ended

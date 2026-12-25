@@ -22,6 +22,7 @@
     "other": "{{count}} files"
   },
   "in_folder": "in {{folder}}",
+  "later_end": "{{end}}.",
   "list": "List {{file}}",
   "list_resources": "List {{resources}}",
   "offer": {

@@ -19,7 +19,7 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 | `edit_notebook` | changes the cells of a Jupyter notebook | later |
 | `code_info` | errors, definitions and uses, from the language's own server | later |
 | **Commands and tasks** | | |
-| `run_command` | runs a command, also in the background | 2 |
+| `run_command` | runs a command, also in the background, and tells the agent when that has ended | 2 |
 | `task_output` | reads what a task has printed, and can wait for more | 2 |
 | `send_to_task` | types into a running command | 2 |
 | `list_tasks` | lists what runs in the background | 2 |
@@ -41,7 +41,7 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 | `skill` | loads the instructions of a skill | 2 |
 | `remember` | keeps a note on the project for later chats | later |
 | `goal` | sets a goal and goes on until it is reached | later |
-| `schedule` | starts a message later or again and again, while the runner runs | later |
+| `schedule` | sends a message to its chat later, once or again and again | 4 |
 | **Your MCP servers** | | |
 | `list_mcp_resources` | lists the documents your servers offer | 2 |
 | `read_mcp_resource` | reads one of them | 2 |
@@ -51,8 +51,9 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 The tools of your own MCP servers come on top. They pass the same door, but are not described here.
 
 Some thirty descriptions in every request would cost tokens and make the choice harder for a model. So the everyday tools, up to
-step 4, are always offered, and those that come later are found through `find_tools`, like the tools of a server that has very many,
-and called through `call_tool`. If nothing is left out, neither of the two is offered.
+step 4, are always offered, and `schedule` and those that come later are found through `find_tools`, like the tools of a server that has
+very many, and called through `call_tool`. If nothing is left out, neither of the two is offered. That is so for a helper, which has no
+`schedule`.
 
 ## What is true for every tool
 
@@ -98,6 +99,7 @@ What a tool takes, does and refuses is on the page of its kind:
 - [Questions and plans](tools/questions.md): `ask_user`, `update_plan`, `present_plan`
 - [Helpers](tools/helpers.md): `delegate`
 - [Skills, and what every agent is told](tools/skills.md): `skill`
+- [Messages sent later](tools/later.md): `schedule`
 - [Your MCP servers](tools/servers.md): their tools, `list_mcp_resources`, `read_mcp_resource`
 - [Tools that are found when they are needed](tools/finding-tools.md): `find_tools`, `call_tool`
 - [Modes, approvals and trusted folders](tools/approval.md): which calls ask you
