@@ -31,6 +31,7 @@ type Page = Option<Arc<str>>;
 struct InMenus(Vec<SignalId>);
 
 pub(super) struct Floats {
+  handle: Handle,
   beside: Beside,
   keys: Keys,
   focus: FocusHandle,
@@ -63,7 +64,12 @@ impl Component for Floats {
       shown_before: Mutex::default(),
       back: Arc::default(),
       has_focus: Ref::new(false),
+      handle,
     }
+  }
+
+  fn on_unmounted(&self) {
+    self.handle.closes_as_it_goes();
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -150,10 +156,17 @@ impl Component for Floats {
       .child(lines)
       // Without a key it would be another one whenever the page mounts more or less than the one before.
       .child(Element::component_keyed::<GoesBackWhenClosed>("goes-back", Back(self.back.clone())))
-      .child(closes_when_gone(&handle))
       .child(self.closes(&handle))
       .with_children(hides_the_ring);
     popup(&handle, placement, offset, leaves_focus, content)
+  }
+}
+
+impl Handle {
+  /// lurq leaves a menu open that is taken away. Nobody would see it, and it would keep every key to itself.
+  fn closes_as_it_goes(&self) {
+    self.is_drawn.store(false, Ordering::Relaxed);
+    self.close();
   }
 }
 
@@ -345,7 +358,8 @@ impl Menu {
 
   fn over(self, room: f32, free: Free) -> ui::Menu {
     let (handle, button) = (self.handle.clone(), &self.handle.button);
-    let closes = closes_when_gone(&handle);
+    let key = format!("closes-{:?}", handle.open.id());
+    let closes = Element::component_keyed::<ClosesWhenGone>(key, handle.clone());
     let room = match button.is_attached() {
       true => free.beside(button, GAP).min(room),
       false => room,
@@ -527,13 +541,7 @@ impl Component for GoesBackWhenClosed {
   }
 }
 
-/// lurq leaves a menu open that is no longer drawn. Nobody would see it, and it would keep every key to itself.
 struct ClosesWhenGone(Handle);
-
-fn closes_when_gone(handle: &Handle) -> Element {
-  let key = format!("closes-{:?}", handle.open.id());
-  Element::component_keyed::<ClosesWhenGone>(key, handle.clone())
-}
 
 impl Component for ClosesWhenGone {
   type Props = Handle;
@@ -543,8 +551,7 @@ impl Component for ClosesWhenGone {
   }
 
   fn on_unmounted(&self) {
-    self.0.is_drawn.store(false, Ordering::Relaxed);
-    self.0.close();
+    self.0.closes_as_it_goes();
   }
 
   fn render(&self, _: &mut Ctx) -> impl Into<Element> {
