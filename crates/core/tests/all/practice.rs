@@ -14,14 +14,15 @@ use simpleharness_link::approval::{Decision, Mode, Need, Offer, Part};
 use simpleharness_link::chat::{ChatId, Goes, Message, Now, Question, Reply as Answer, What};
 use simpleharness_link::later::Every;
 use simpleharness_link::local::Local;
-use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, Until};
+use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Until};
+use simpleharness_link::pages::{Does, PageNow, Said, Shot};
 use simpleharness_link::project::FolderKind;
 use simpleharness_link::question::{Choice, Picked, PlanReply, ProposedPlan};
 use simpleharness_link::runner::RunnerError;
 use simpleharness_link::server::{Server, ServerPlace, ServerState};
 use simpleharness_link::settings::{AgentKind, Change, NewAccount, ServerForm, Settings, Typed, deepseek};
 use simpleharness_link::task::TaskState;
-use simpleharness_link::turn::{Ended, Failure, FailureKind, HelperNews, Step, SumsUp, ToolAnswer, ToolCall};
+use simpleharness_link::turn::{Ended, Failure, FailureKind, HelperNews, Image, Step, SumsUp, ToolAnswer, ToolCall};
 use simpleharness_link::window::Link;
 use simpleharness_link::woken::{Held, OfTask};
 use tempfile::TempDir;
@@ -41,7 +42,7 @@ use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const WORDS: [&str; 27] = [
+const WORDS: [&str; 28] = [
   "read",
   "edit",
   "command",
@@ -61,6 +62,7 @@ const WORDS: [&str; 27] = [
   "page",
   "browser",
   "link",
+  "pane",
   "search",
   "server",
   "broken",
@@ -1240,6 +1242,90 @@ async fn practice_follows_a_link_to_another_site_and_comes_back() {
   assert_eq!(calls.len(), titles.len());
   for ((_, answer), title) in calls.iter().zip(titles) {
     assert!(!answer.failed && answer.text.contains(title), "{answer:?}");
+  }
+}
+
+async fn in_page_news(screen: &mut Screen) -> News {
+  screen.until(|screen| !screen.in_page.is_empty()).await;
+  screen.in_page.pop_front().unwrap()
+}
+
+async fn in_page(screen: &mut Screen) -> (u64, Does) {
+  match in_page_news(screen).await {
+    News::InPage { call, does, .. } => (call, does),
+    other => panic!("{other:?}"),
+  }
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn practice_shows_a_page_beside_the_chat_and_asks_for_something_there() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  for (done, end) in [(true, "You have a ticket."), (false, "Then I leave it at that.")] {
+    chatting.say("pane").await;
+    let (call, does) = in_page(&mut chatting.screen).await;
+    let Does::Show(url) = does else { panic!("{does:?}") };
+    assert_eq!((url.host_str(), url.path()), (Some("127.0.0.1"), "/tickets"));
+    let page = PageNow {
+      number: 3,
+      address: url,
+      title: "Tickets".into(),
+      let_in: false,
+      problems: Vec::new(),
+      happened: Vec::new(),
+    };
+    let says = async |chatting: &Chatting, call, said| {
+      let answer = Ok(said);
+      chatting.screen.done(Ask::PageSays { call, answer }).await;
+    };
+    let text = |text: &str| Said::Text {
+      page: page.clone(),
+      text: text.into(),
+    };
+    says(&chatting, call, Said::Done(page.clone())).await;
+    let (call, does) = in_page(&mut chatting.screen).await;
+    assert_eq!(does, Does::Look { of: None });
+    says(&chatting, call, text("[7] button \"Book\"")).await;
+    let (call, does) = in_page(&mut chatting.screen).await;
+    assert!(matches!(does, Does::Click { twice: false, .. }), "{does:?}");
+    says(&chatting, call, Said::Done(page.clone())).await;
+    let (call, does) = in_page(&mut chatting.screen).await;
+    assert_eq!(does, Does::List);
+    says(&chatting, call, Said::Pages(vec![page.clone()])).await;
+    let (call, does) = in_page(&mut chatting.screen).await;
+    assert!(matches!(does, Does::Ask(_)), "{does:?}");
+    let for_person = true;
+    chatting.screen.done(Ask::PageWaits { call, for_person }).await;
+    let chat = chatting.chat;
+    let asked = |screen: &Screen| {
+      let mut entries = screen.open[&chat].entries.iter();
+      let is_it =
+        |what: &What| matches!(what, What::Asked { question: Question::InPage(asked), .. } if asked.call == call);
+      entries.find(|entry| is_it(&entry.what)).map(|entry| entry.number)
+    };
+    chatting.screen.until(|screen| asked(screen).is_some()).await;
+    let question = asked(&chatting.screen).unwrap();
+    chatting.answer(question, Answer::InPage { done }).await;
+    assert_eq!(in_page_news(&mut chatting.screen).await, News::LeavePage(call));
+    if done {
+      let (call, _) = in_page(&mut chatting.screen).await;
+      says(&chatting, call, text("Booked: A1 for Ada")).await;
+      let (call, does) = in_page(&mut chatting.screen).await;
+      assert_eq!(does, Does::Picture(Shot::InSight));
+      let picture = Said::Picture {
+        page: page.clone(),
+        picture: Image {
+          media_type: "image/png".into(),
+          bytes: fs::read(chatting.project.join("harbour.png")).unwrap().into(),
+        },
+        is_cut: false,
+      };
+      says(&chatting, call, picture).await;
+    }
+    assert_eq!(chatting.end().await, Ended::Done);
+    assert_eq!(chatting.calls().len(), 3);
+    assert!(chatting.text().contains(end), "{}", chatting.text());
   }
 }
 
