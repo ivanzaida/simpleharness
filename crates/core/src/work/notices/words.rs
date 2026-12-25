@@ -102,6 +102,7 @@ fn wants(approval: &Approval) -> Told {
       uri: Some(resource),
     } => told!("notice.read_from", resource, server),
     Need::ServerResource { server, uri: None } => told!("notice.list_resources", server),
+    Need::Later { message, .. } => told!("notice.later", message),
   }
 }
 
@@ -152,6 +153,7 @@ mod tests {
   use serde_json::Value;
   use simpleharness_link::approval::Mode;
   use simpleharness_link::chat::Now;
+  use simpleharness_link::later::Times;
   use simpleharness_link::question::{Choice, ProposedPlan, Who};
   use simpleharness_link::settings::{Account, AgentKind};
   use simpleharness_link::turn::ToolCall;
@@ -350,6 +352,15 @@ mod tests {
       server: "Notes".into(),
       uri: uri.map(Into::into),
     };
+    let later = Need::Later {
+      message: "Look at\nthe log.".into(),
+      times: Times {
+        next: 0,
+        every: None,
+        clock: "09:00".into(),
+        end: None,
+      },
+    };
     for (needs, words) in [
       (vec![command("npm run deploy", false)], "Wants to run npm run deploy"),
       (
@@ -376,6 +387,7 @@ mod tests {
       (vec![tool], "Wants to use Notes add"),
       (vec![resource(Some("note:1"))], "Wants to read note:1 from Notes"),
       (vec![resource(None)], "Wants to list the resources of Notes"),
+      (vec![later], "Wants to go on later: Look at the log."),
       (Vec::new(), "Wants to use a_tool"),
     ] {
       assert_eq!(wants(needs), words);

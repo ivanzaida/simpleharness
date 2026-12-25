@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
 
+use crate::later::Times;
 use crate::turn::ToolCall;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,6 +69,11 @@ pub enum Need {
   ServerResource {
     server: String,
     uri: Option<String>,
+  },
+  /// The agent writes to itself, and goes on with that although nobody may be there.
+  Later {
+    message: String,
+    times: Times,
   },
 }
 

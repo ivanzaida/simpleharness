@@ -1,20 +1,23 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use serde_json::json;
 use simpleharness_core::work::Means;
-use simpleharness_core::work::room::Agents;
-use simpleharness_link::chat::{ChatId, Goes, Message, Now, Waiting, What};
+use simpleharness_core::work::room::{Agents, OfSettings};
+use simpleharness_link::approval::{Mode, Need};
+use simpleharness_link::chat::{ChatId, Goes, Message, Now, Question, Waiting, What};
 use simpleharness_link::later::{Every, First, When};
 use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut};
 use simpleharness_link::serve::Service;
 use simpleharness_link::settings::Change;
-use simpleharness_link::turn::{Ended, FailureKind};
+use simpleharness_link::turn::{Ended, FailureKind, Step};
 
 use super::means;
 use super::near::{Near, asks, near_in, until};
 use super::screen::{Screen, is_a_sentence, with};
 use super::waiting::{Desk, Is, NOT_SENT, Seats, Set, number, said, set, take_out, until_rows};
 use crate::support::clock::Played;
+use crate::support::model::Say;
 
 fn near(agents: Arc<dyn Agents>, test: impl AsyncFnOnce(&Near, &Played)) {
   let folder = tempfile::tempdir().unwrap();
@@ -519,4 +522,50 @@ fn later_message_goes_with_the_next_runner() {
     }
   });
   assert_eq!(desk.prompts(), ["Look", "Look"]);
+}
+
+#[test]
+fn later_message_goes_in_the_mode_that_the_chat_has_then() {
+  let plans = || {
+    let arguments = json!({"action": "plan", "message": "Write it.", "at": "09:00"});
+    Say::call("schedule", arguments)
+  };
+  let writes = || Say::call("write_file", json!({"path": "a.txt", "content": "a"}));
+  near(Arc::new(OfSettings), async |near, clock| {
+    let script = [plans(), Say::text("Planned."), writes(), Say::text("Written.")];
+    let (mut one, model, account, project) = near.set_up(script).await;
+    // In Autopilot nobody was asked about it, and later it may do no more than the person allows then.
+    let chat = one.begin(&project, Some(Mode::Autopilot)).await;
+    one.open(chat).await;
+    one.say(chat, &account, "Plan it.").await;
+    one.until_ended(chat, 1).await;
+    until_planned(&mut one, chat, &[("Write it.", millis(MORNING))]).await;
+    assert_eq!(one.open[&chat].planned[0].planned_by.as_deref(), Some("Scripted"));
+    one.done(Ask::Mode { chat, mode: Mode::Read }).await;
+    clock.sleeps_until(MORNING);
+    let question = one.until_asked(chat).await;
+    let asked = one.open[&chat].entries.iter().find(|entry| entry.number == question);
+    let What::Asked {
+      question: Question::Approval(approval),
+      ..
+    } = &asked.unwrap().what
+    else {
+      panic!("{asked:?}")
+    };
+    assert!(matches!(&approval.needs[..], [Need::Change { .. }]));
+    one.allow(chat, question).await;
+    one.until_ended(chat, 2).await;
+    let planned_by = one.open[&chat]
+      .entries
+      .iter()
+      .rfind(|entry| matches!(entry.what, What::Said(_)));
+    assert_eq!(planned_by.unwrap().planned_by.as_deref(), Some("Scripted"));
+    let told = model.asked()[2].body.to_string();
+    assert!(told.contains("The user has not written it"), "{told}");
+    let calls = one.open[&chat]
+      .entries
+      .iter()
+      .filter(|entry| matches!(entry.what, What::Step(Step::ToolCall(_))));
+    assert_eq!(calls.count(), 2);
+  });
 }

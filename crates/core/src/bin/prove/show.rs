@@ -145,6 +145,7 @@ fn need(need: &Need) -> String {
     Need::Page { url } => format!("opens {url}"),
     Need::ServerTool { server, tool, .. } => format!("{tool} of {server}"),
     Need::ServerResource { server, uri } => format!("{} of {server}", uri.as_deref().unwrap_or("the list")),
+    Need::Later { message, .. } => format!("goes on later with {}", short(message)),
   }
 }
 

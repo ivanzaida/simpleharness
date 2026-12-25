@@ -27,6 +27,7 @@ use crate::settings::{Settings, SettingsError, SettingsStore};
 use crate::tasks::{Outputs, Tasks};
 use crate::tools::delegate::Delegate;
 use crate::tools::present_plan::PresentPlan;
+use crate::tools::schedule::Schedule;
 use crate::tools::tool::{Shelf, Tool};
 use crate::tools::web_search::WebSearch;
 use crate::tools::{Door, Toolbox};
@@ -108,13 +109,14 @@ pub struct Room {
 
 struct NotForHelpers {
   present_plan: Arc<dyn Tool>,
+  schedule: Arc<dyn Tool>,
   delegate: Arc<dyn Tool>,
   delegates: AtomicBool,
 }
 
 impl Shelf for NotForHelpers {
   fn tools(&self) -> Vec<Arc<dyn Tool>> {
-    let mut tools = vec![self.present_plan.clone()];
+    let mut tools = vec![self.present_plan.clone(), self.schedule.clone()];
     if self.delegates.load(Ordering::Relaxed) {
       tools.push(self.delegate.clone());
     }
@@ -127,6 +129,7 @@ impl Room {
   pub async fn open(parts: Arc<Parts>, chat: ChatId) -> Result<Arc<Self>, Refusal> {
     let listed = parts.chats.listed(chat).await.map_err(of_chat)?;
     let chat = parts.chats.chat(chat).await.map_err(of_chat)?;
+    let clock = parts.clock.clone();
     let kit = Kit::open(parts, listed, chat.questions(), chat.changes()).await?;
     kit.keep_folders();
     // A turn that the room before this one has left may still be writing down its end, and so may its helper.
@@ -139,6 +142,7 @@ impl Room {
     let helpers = Arc::new(Helpers::new(kit.desk.clone(), kit.clone(), chat.helped(), past));
     let not_for_helpers = Arc::new(NotForHelpers {
       present_plan: Arc::new(PresentPlan::new(chat.questions(), kit.desk.clone())),
+      schedule: Arc::new(Schedule::new(chat.plans(), clock)),
       delegate: Arc::new(Delegate(Arc::downgrade(&helpers))),
       delegates: AtomicBool::new(false),
     });
