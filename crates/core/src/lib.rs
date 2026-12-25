@@ -23,3 +23,4 @@ pub mod tasks;
 pub mod times;
 pub mod tools;
 pub mod work;
+pub mod worktrees;

@@ -25,6 +25,7 @@ use crate::store::{Store, StoreError};
 use crate::times::Wrong;
 use crate::tools::change::Changes;
 use crate::tools::{Image, Toolbox};
+use crate::worktrees::table::{self, Row};
 use changes::notes::{self, SETTLING};
 use database::Found;
 use keeper::{Begin, GoBack, Keeper, Order};
@@ -201,12 +202,20 @@ impl Chats {
   }
 
   pub async fn begin(&self, project: &str, mode: Mode) -> Result<Arc<Chat>, ChatError> {
+    self.begin_in(project, mode, None).await
+  }
+
+  /// The worktree is made later.
+  pub async fn begin_in(&self, project: &str, mode: Mode, worktree: Option<Row>) -> Result<Arc<Chat>, ChatError> {
     let (project, now) = (project.to_owned(), since_1970());
     let found = Found {
       project: project.clone(),
       ..Found::default()
     };
-    let begin = move |change: &Transaction| database::begin(change, &project, mode, now).map(Some);
+    let begin = move |change: &Transaction| {
+      let worktree = worktree.map(|worktree| table::add(change, &worktree)).transpose()?;
+      database::begin(change, &project, mode, worktree, now).map(Some)
+    };
     let id = self.list.write(begin).await?;
     Ok(self.enter(id, || Shared::new(id, self.list.clone(), 0, found)))
   }
@@ -261,6 +270,11 @@ impl Chats {
   pub async fn put_away(&self, id: ChatId, away: bool) -> Result<(), ChatError> {
     let put_away = self.list.write(move |change| database::put_away(change, id, away));
     put_away.await.map(drop)
+  }
+
+  /// Tells the list that something of it has changed which is saved already.
+  pub fn mark(&self, id: ChatId) {
+    self.list.mark(id);
   }
 
   pub async fn listed(&self, id: ChatId) -> Result<Listed, ChatError> {
