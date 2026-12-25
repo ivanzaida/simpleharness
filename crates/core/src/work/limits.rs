@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
-use simpleharness_link::agent::{Amount, Limit, Quota};
+use simpleharness_link::agent::{Limit, Quota};
 use tokio::sync::{Mutex, watch};
 use tokio::time::sleep;
 use tokio_util::task::AbortOnDropHandle;
@@ -253,7 +253,7 @@ impl Agent for Watched {
       let begun = Instant::now();
       let usage = self.agent.usage().await;
       if let Ok(Some(quota)) = &usage
-        && quota.money.iter().any(|money| money.left > Amount(0))
+        && quota.account_can_pay
       {
         self.has_money(begun);
       }

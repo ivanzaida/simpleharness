@@ -411,17 +411,24 @@ fn runner_asks_after_a_turn_how_much_is_used() {
   });
 }
 
-fn dollars(left: i64) -> Said {
+fn key_may_spend(dollars: i64) -> Quota {
   let money = Money {
     currency: "USD".into(),
-    left: Amount(left * 1_000_000),
+    left: Amount(dollars * 1_000_000),
     paid_in: None,
     given: None,
   };
-  Ok(Some(Quota {
+  Quota {
     money: vec![money],
     ..Quota::default()
-  }))
+  }
+}
+
+fn account_has(dollars: i64) -> Quota {
+  Quota {
+    account_can_pay: dollars > 0,
+    ..key_may_spend(dollars)
+  }
 }
 
 #[test]
@@ -442,13 +449,16 @@ fn runner_takes_a_limit_back_once_the_account_says_that_it_has_money() {
 
     fails(AgentError::OutOfMoney { agent: agent() });
     takes_a_turn(near, &mut screen, &api).await;
-    makers.answers(&api, dollars(0)).await;
-    let said = |screen: &Screen| Some(of(screen, &api)?.said.as_ref()?.quota.money[0].left);
-    screen.until(|screen| said(screen) == Some(Amount(0))).await;
-    assert_eq!(limits(&Screen::following(near).await), 1);
-
-    screen.done(usage(&api, true)).await;
-    makers.answers(&api, dollars(20)).await;
+    let said = |screen: &Screen| Some(of(screen, &api)?.said.as_ref()?.quota.clone());
+    for still_nothing in [key_may_spend(10), account_has(0)] {
+      makers.answers(&api, Ok(Some(still_nothing.clone()))).await;
+      screen
+        .until(|screen| said(screen).as_ref() == Some(&still_nothing))
+        .await;
+      assert_eq!(limits(&Screen::following(near).await), 1, "{still_nothing:?}");
+      screen.done(usage(&api, true)).await;
+    }
+    makers.answers(&api, Ok(Some(account_has(20)))).await;
     screen.until(|screen| limits(screen) == 0).await;
 
     fails(AgentError::AtLimit {
@@ -457,8 +467,8 @@ fn runner_takes_a_limit_back_once_the_account_says_that_it_has_money() {
       until: Some(SystemTime::now() + Duration::from_secs(60 * 60)),
     });
     takes_a_turn(near, &mut screen, &api).await;
-    makers.answers(&api, dollars(19)).await;
-    screen.until(|screen| said(screen) == Some(Amount(19_000_000))).await;
+    makers.answers(&api, Ok(Some(account_has(19)))).await;
+    screen.until(|screen| said(screen) == Some(account_has(19))).await;
     assert_eq!(
       limits(&Screen::following(near).await),
       1,
