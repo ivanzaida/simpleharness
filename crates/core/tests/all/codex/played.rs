@@ -46,6 +46,10 @@ impl Played {
     self.fake.arguments().unwrap()
   }
 
+  pub fn instructions(&self) -> String {
+    std::fs::read_to_string(self.fake.given("model_instructions_file")).unwrap()
+  }
+
   pub fn is_lost(&self) {
     let why = format!("Error: thread/resume: thread/resume failed: no rollout found for thread id {CONVERSATION}\n");
     self.fake.put("lost.txt", &why);

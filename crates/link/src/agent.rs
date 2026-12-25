@@ -73,6 +73,8 @@ pub struct Quota {
   /// `None` also if it is off.
   pub extra: Option<ExtraUsage>,
   pub money: Vec<Money>,
+  /// Never by the word of a key that only knows what it may spend itself: its account can have nothing.
+  pub account_can_pay: bool,
   /// `None` also if the account has none to use up.
   pub credits: Option<Credits>,
 }
@@ -84,7 +86,7 @@ pub struct UsedLimit {
   /// `None` if it holds for the whole account. Else a name as in [`Limit::model`].
   #[serde(default)]
   pub model: Option<String>,
-  /// Rounded down, so it is 100 only if nothing is left, and never more.
+  /// It is 100 only if nothing is left, and never more.
   pub percent: u8,
   /// In milliseconds since 1970. If it has passed, `percent` is that of the time before.
   #[serde(default)]

@@ -277,6 +277,7 @@ async fn update_plan_takes_the_whole_list() {
     ]),
     plan(&[("Read the code", "completed"), ("Fix it", "completed")]),
     plan(&[(&"ä".repeat(300), "pending")]),
+    plan(&[(&format!("\u{202e}{}", "a".repeat(300 - r"\u{202E}".len())), "pending")]),
   ] {
     let answer = succeeds(project.call("update_plan", steps.clone()).await);
     assert_eq!(answer, "The user sees the plan.");
@@ -297,6 +298,14 @@ async fn update_plan_refuses_a_list_that_makes_no_sense() {
     (
       plan(&[(&"ä".repeat(301), "pending")]),
       "step 1 has 301 characters, and 300 is the most",
+    ),
+    (
+      plan(&[(&"\u{200b}".repeat(300), "pending")]),
+      "step 1 has 2400 characters, and 300 is the most",
+    ),
+    (
+      plan(&[(&format!("{}Fix", "\u{a0}".repeat(300)), "pending")]),
+      "step 1 has 1803 characters, and 300 is the most",
     ),
     (
       plan(&[("Read", "in_progress"), ("Fix", "completed"), ("Test", "in_progress")]),
