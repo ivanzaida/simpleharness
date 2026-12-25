@@ -169,11 +169,13 @@ pub struct Stands {
   has_somebody: bool,
   has_begun: bool,
   has_changes: bool,
+  changes_a_message: bool,
   instructions: Option<String>,
 }
 
 pub enum WhyNot {
   NoRunner,
+  ChangesAMessage,
   NoAccount,
   NobodyKnown,
   NothingSaid,
@@ -193,6 +195,7 @@ impl Stands {
       has_somebody: is_known && goes_with.is_some(),
       has_begun: listed.is_some_and(|listed| has_begun(&listed)),
       has_changes: chat.files.with(|files| !files.is_empty()),
+      changes_a_message: chat.editing.with(Option::is_some),
       instructions: around.and_then(|around| around.instructions.first().cloned()),
     }
   }
@@ -202,6 +205,8 @@ impl Stands {
       Ours::Plan | Ours::Review => None,
       Ours::Init => self.instructions.clone().map(WhyNot::HasInstructions),
       _ if self.is_away => Some(WhyNot::NoRunner),
+      // Its words would go along, and the message would still be sent as it was.
+      Ours::New if self.changes_a_message => Some(WhyNot::ChangesAMessage),
       Ours::Compact if !self.has_begun => Some(WhyNot::NothingSaid),
       Ours::Compact | Ours::Model | Ours::Usage if !self.has_account => Some(WhyNot::NoAccount),
       Ours::Compact if !self.has_somebody => Some(WhyNot::NobodyKnown),
@@ -215,6 +220,7 @@ impl WhyNot {
   pub fn says(&self, words: &Words) -> Arc<str> {
     match self {
       Self::NoRunner => words.t("slash.not_now.no_runner"),
+      Self::ChangesAMessage => words.t("slash.not_now.changes_a_message"),
       Self::NoAccount => words.t("slash.not_now.no_account"),
       Self::NobodyKnown => words.t("slash.not_now.nobody_known"),
       Self::NothingSaid => words.t("slash.not_now.nothing_said"),

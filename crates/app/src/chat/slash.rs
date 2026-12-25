@@ -1,6 +1,7 @@
 mod acts;
 mod found;
 mod ours;
+mod picked;
 mod skills;
 
 use std::sync::Arc;
@@ -13,7 +14,7 @@ use simpleharness_link::commands::Command;
 use simpleharness_link::messages::Shown;
 use simpleharness_ui::command_menu::{Offers, Takes};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::message_box::{Commands, Counts};
+use simpleharness_ui::message_box::{Commands, Counts, Edit};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::words::slash;
 
@@ -30,7 +31,7 @@ pub fn has_begun(listed: &Shown) -> bool {
 }
 
 struct Meant {
-  until: usize,
+  until_byte: usize,
   what: What,
 }
 
@@ -67,9 +68,9 @@ fn meant(text: &str, picked: Option<&Command>, skills: &[Skill]) -> Option<Meant
       Some((names.find_map(|name| until(name))?, What::Ours(ours)))
     })
   };
-  slash::begins(text)?;
-  let (until, what) = picked.or_else(of_ours).or_else(of_skills).or_else(of_others)?;
-  Some(Meant { until, what })
+  slash::begins_at(text)?;
+  let (until_byte, what) = picked.or_else(of_ours).or_else(of_skills).or_else(of_others)?;
+  Some(Meant { until_byte, what })
 }
 
 fn is_plan(text: &str, picked: Option<&Command>) -> bool {
@@ -88,12 +89,12 @@ pub fn as_sent(chat: &OpenChat, draft: &Draft) -> (String, Option<Command>) {
   let text = draft.text.get_untracked();
   let picked = draft.picked.get_untracked();
   let skills = Skills::with(chat).with_untracked(|skills| skills.all().clone());
-  let Some(Meant { until, what }) = meant(&text, picked.as_ref(), &skills) else {
+  let Some(Meant { until_byte, what }) = meant(&text, picked.as_ref(), &skills) else {
     return (text, None);
   };
   match what.command() {
     Some(command) => {
-      let whole = format!("{}{}{}", slash::SIGN, command.name(), &text[until..]);
+      let whole = format!("{}{}{}", slash::SIGN, command.name(), &text[until_byte..]);
       (whole, Some(command))
     }
     None => (text, None),
@@ -103,9 +104,12 @@ pub fn as_sent(chat: &OpenChat, draft: &Draft) -> (String, Option<Command>) {
 /// While the list of the skills is awaited, nobody can say whether a name that is written is one of them.
 pub fn is_unsure(desk: &Desk, chat: &OpenChat) -> Option<impl Future<Output = ()> + Send + use<>> {
   let draft = chat.in_box_untracked();
-  let picked = draft.picked.get_untracked();
+  let picked = draft
+    .picked
+    .get_untracked()
+    .filter(|_| !skills::may_be_of_another_project(chat));
   let is_open = draft.text.with_untracked(|text| {
-    let behind = slash::begins(text).map(|at| &text[at + slash::SIGN.len_utf8()..]);
+    let behind = slash::begins_at(text).map(|at| &text[at + slash::SIGN.len_utf8()..]);
     let is_a_name = behind.is_some_and(|behind| behind.starts_with(|next: char| !next.is_whitespace()));
     is_a_name && meant(text, picked.as_ref(), &[]).is_none()
   });
@@ -129,12 +133,9 @@ pub fn knows_what_is_written(desk: &Desk, chat: &OpenChat) -> impl Fn() + Send +
   let (desk, chat, was_one) = (desk.clone(), chat.clone(), AtomicBool::new(false));
   move || {
     let (draft, project) = (chat.in_box(), chat.project.get());
-    let is_one = draft.text.with(|text| slash::begins(text).is_some());
+    let is_one = draft.text.with(|text| slash::begins_at(text).is_some());
     let is_new = !was_one.swap(is_one, Ordering::Relaxed);
-    if !is_one {
-      // What is written after this by hand is not what was picked before.
-      set(&draft.picked, None);
-    } else if project.is_some() {
+    if is_one && project.is_some() {
       skills::ask(&desk, &chat, !is_new);
     }
   }
@@ -172,11 +173,11 @@ impl Commands for OfChat {
   fn counts(&self, text: &str) -> Option<Counts> {
     let (picked, stands) = (self.chat.in_box().picked.get(), Stands::of(&self.desk, &self.chat));
     let skills = Skills::with(&self.chat).with(|skills| skills.all().clone());
-    let Meant { until, what } = meant(text, picked.as_ref(), &skills)?;
+    let Meant { until_byte, what } = meant(text, picked.as_ref(), &skills)?;
     Some(match what {
       What::Ours(ours) => Counts {
         id: ours.name().into(),
-        until,
+        until_byte,
         takes: match ours.command() {
           Some(_) => Takes::Stands,
           None => ours.takes(),
@@ -186,7 +187,7 @@ impl Commands for OfChat {
       },
       What::Skill(skill) => Counts {
         id: id_of(&skill),
-        until,
+        until_byte,
         takes: Takes::Stands,
         needs_words: false,
         is_possible: true,
@@ -207,6 +208,10 @@ impl Commands for OfChat {
     let skills = Skills::with(&self.chat).with_untracked(|skills| skills.all().clone());
     let picked = skills.iter().map(Skill::command).find(|skill| *id_of(skill) == *id);
     set(&self.picked(), picked);
+  }
+
+  fn hears_edit(&self, edit: &Edit<'_>) {
+    picked::hears_edit(&self.chat, edit);
   }
 }
 

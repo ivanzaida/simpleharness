@@ -106,7 +106,7 @@ impl Kept {
       seen: Some(seen),
       folded: BTreeSet::clone(&remembered.folded.get_untracked()),
       used: remembered.used.get_untracked().to_vec(),
-      skills_used: remembered.skills_used.get_untracked().to_vec(),
+      skills_used: remembered.files_of_skills_used.get_untracked().to_vec(),
       typed: BTreeMap::clone(&remembered.typed.get_untracked()),
       unsent: unsent.in_begun,
       unsent_new: unsent.in_new,
@@ -177,7 +177,7 @@ pub fn begin(known: &Known, kept: Kept) {
   set(&remembered.seen, Arc::new(seen));
   set(&remembered.folded, Arc::new(kept.folded));
   set(&remembered.used, kept.used.into());
-  set(&remembered.skills_used, kept.skills_used.into());
+  set(&remembered.files_of_skills_used, kept.skills_used.into());
   set(&remembered.typed, Arc::new(kept.typed));
   let unsent = Unsent {
     in_new: kept.unsent_new,
@@ -247,7 +247,7 @@ fn watch(known: &Known) -> Effect {
     remembered.seen.with(|_| ());
     remembered.folded.with(|_| ());
     remembered.used.with(|_| ());
-    remembered.skills_used.with(|_| ());
+    remembered.files_of_skills_used.with(|_| ());
     remembered.typed.with(|_| ());
     let shown = inner.shown.get();
     shown.draft.text.with(|_| ());
@@ -329,7 +329,7 @@ pub fn uses(known: &Known, with: With) {
 }
 
 pub fn uses_skill(known: &Known, file: String) {
-  known.0.remembered.skills_used.update(|used| {
+  known.0.remembered.files_of_skills_used.update(|used| {
     let others = used.iter().filter(|other| **other != file).cloned();
     *used = [file.clone()].into_iter().chain(others).take(USED_SKILLS).collect();
   });

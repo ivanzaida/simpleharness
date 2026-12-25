@@ -32,7 +32,7 @@ enum Place {
 
 pub fn offers(words: &Words, desk: &Desk, chat: &OpenChat, letters: &str) -> Offers {
   let stands = Stands::of(desk, chat);
-  let used = desk.known.remembered().skills_used.get();
+  let used = desk.known.remembered().files_of_skills_used.get();
   let (all, is_asked) = Skills::with(chat).with(|skills| (skills.all().clone(), skills.is_asked()));
   let mut skills: Vec<&Skill> = all.iter().collect();
   // One that cannot be used stands below all others, and only then it counts which was used last.
@@ -84,6 +84,13 @@ fn without_letters(ours: &Rows, skills: &[&Skill]) -> Vec<Group> {
 }
 
 fn with_letters(ours: &Rows, skills: &[&Skill], letters: &str) -> Vec<Command> {
+  let is_meant_and_grey = ours::all().any(|own| own.name() == letters && ours.stands.why_not(own).is_some());
+  // Else Enter would take a skill of the same name.
+  let skills = skills
+    .iter()
+    .filter(|skill| !is_meant_and_grey || skill.name_in_small != letters);
+  let is_called_like_ours = |skill: &&&Skill| ours::all().any(|own| own.name() == skill.name_in_small);
+  let (called_like_ours, others): (Vec<_>, Vec<_>) = skills.partition(is_called_like_ours);
   let mut found: Vec<(Place, Command)> = Vec::new();
   let of_ours = |own: &Ours| {
     let elsewhere = own.names_elsewhere().iter().find(|name| name.starts_with(letters));
@@ -93,12 +100,14 @@ fn with_letters(ours: &Rows, skills: &[&Skill], letters: &str) -> Vec<Command> {
     let elsewhere = elsewhere.filter(|_| matches!(place, Place::WholeElsewhere | Place::BeginsElsewhere));
     Some((place, ours.of(*own, elsewhere.copied())))
   };
-  found.extend(ours::WITH_MESSAGE.iter().filter_map(of_ours));
-  found.extend(skills.iter().filter_map(|skill| {
-    let place = place(letters, &skill.name, None, || &*skill.says)?;
+  let of_skills = |skill: &&Skill| {
+    let place = place(letters, &skill.name_in_small, None, || &*skill.says_in_small)?;
     Some((place, of_skill(ours.words, skill)))
-  }));
+  };
+  found.extend(ours::WITH_MESSAGE.iter().filter_map(of_ours));
+  found.extend(others.into_iter().filter_map(of_skills));
   found.extend(ours::RIGHT_AWAY.iter().filter_map(of_ours));
+  found.extend(called_like_ours.into_iter().filter_map(of_skills));
   found.sort_by_key(|(place, _)| *place);
   // Whoever has written the whole name of one that is grey means that one, and Enter is not to take another.
   let is_meant = found.first().is_some_and(|(place, command)| {
@@ -139,11 +148,10 @@ struct Rows<'r> {
 }
 
 impl Rows<'_> {
-  /// `elsewhere` is what it was found by, if that is not its own name.
-  fn of(&self, ours: Ours, elsewhere: Option<&str>) -> Command {
-    let ends = match (self.stands.why_not(ours), elsewhere) {
+  fn of(&self, ours: Ours, found_by: Option<&str>) -> Command {
+    let ends = match (self.stands.why_not(ours), found_by) {
       (Some(why), _) => Ends::WhyNot(why.says(self.words)),
-      (None, Some(elsewhere)) => Ends::Says(elsewhere.into()),
+      (None, Some(found_by)) => Ends::Says(found_by.into()),
       (None, None) => self.ends(ours),
     };
     Command {

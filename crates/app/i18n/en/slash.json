@@ -9,6 +9,7 @@
   "model": "Choose agent, model and effort",
   "new": "Start a new chat",
   "not_now": {
+    "changes_a_message": "a message is being changed",
     "has_instructions": "{{file}} is there",
     "no_account": "no account yet",
     "no_runner": "the runner isn’t there",

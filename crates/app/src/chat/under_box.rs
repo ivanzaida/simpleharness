@@ -239,7 +239,6 @@ impl Component for OfChat {
   }
 }
 
-/// What works now can only read until the yes, whatever the mode says.
 fn waits_for_a_plan(chat: &OpenChat) -> bool {
   let works = chat.listed.with(|listed| {
     let now = listed.as_ref().map(|listed| listed.chat.now);
