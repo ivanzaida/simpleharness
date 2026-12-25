@@ -108,13 +108,10 @@ impl Here {
     let Some(layout) = ctx.use_context::<Layout>() else {
       return;
     };
-    let (laid_over, now, asked) = (
-      layout.laid_over().clone(),
-      desk.places.now().clone(),
-      self.asked.clone(),
-    );
-    ctx.on_effect(move || {
-      if laid_over.get() == Some(Part::Sidebar)
+    let (now, asked) = (desk.places.now().clone(), self.asked.clone());
+    // Not as an effect: that would follow what the memos read that it makes run, and ask again with rows that are scrolled past.
+    ctx.watch(layout.laid_over(), move |laid_over| {
+      if *laid_over == Some(Part::Sidebar)
         && let Place::Chat(id) = now.get_untracked()
       {
         asked.asks_for(id);

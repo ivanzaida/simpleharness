@@ -13,7 +13,7 @@ use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::step::{Opens, State, Step, Word, step};
 use simpleharness_ui::theme::Space;
-use simpleharness_ui::under_message::{Act, Runs, Under, UnderMessage};
+use simpleharness_ui::under_message::{Act, Runs, Shows, Under, UnderMessage};
 
 use crate::pages::Page;
 use crate::show::{Shown, all, component, keeps};
@@ -115,7 +115,7 @@ fn under_message(ctx: &mut Ctx) -> Shown {
     under,
     at: now - past,
     acts,
-    is_shown: true,
+    shows: Shows::Always,
   };
   let copies = |label: &str| Act::Copies {
     label_read_out: label.into(),
@@ -209,7 +209,7 @@ fn under_message(ctx: &mut Ctx) -> Shown {
       COLUMN,
       "Not shown until the pointer or the focus is on it",
       at_the_right(UnderMessage {
-        is_shown: false,
+        shows: Shows::WithThePointer,
         ..under("under-waits", Under::YourMessage, 24 * HOUR, message(None))
       }),
     )

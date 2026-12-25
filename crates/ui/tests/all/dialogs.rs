@@ -1,7 +1,7 @@
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseButton;
-use lurq::components::Column;
+use lurq::components::{Column, Row};
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_ui::controls::{input, main, plain, quiet};
@@ -147,13 +147,17 @@ impl Component for Long {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let opened = ctx.props::<Opened<Own>>().clone();
-    let lines = (0..100).map(|line| Element::from(says(&format!("Line {line}"))));
+    let lines = (0..100).map(|line| {
+      Row::new()
+        .id(format!("line-{line}"))
+        .child(says(&format!("Line {line}")))
+    });
+    let lines = lines.map(Element::from);
     dialog(ctx, &opened, "Add server").id("long").children(lines)
   }
 }
 
-#[test]
-fn dialogs_are_as_high_as_the_window_has_room() {
+fn long() -> Screen {
   const LONG: Own = Own {
     name: "long",
     draws: |ctx, opened| ctx.mount_keyed::<Long>(&opened.number().to_string(), opened),
@@ -163,6 +167,12 @@ fn dialogs_are_as_high_as_the_window_has_room() {
     quiet("Open").id("open").on_click(move |_| dialogs.open(LONG)).into()
   });
   screen.click("open");
+  screen
+}
+
+#[test]
+fn dialogs_are_as_high_as_the_window_has_room() {
+  let mut screen = long();
   for (window, y, height) in [
     ((1536, 900), 100.0, 700.0),
     ((2560, 1440), 100.0, 1240.0),
@@ -174,6 +184,24 @@ fn dialogs_are_as_high_as_the_window_has_room() {
     let bounds = screen.bounds("long");
     assert_eq!((bounds.y, bounds.height), (y, height), "{window:?}");
   }
+}
+
+#[test]
+fn dialogs_scroll_with_the_wheel_held_down_and_stay_open() {
+  let mut screen = long();
+  let (stood, focused) = (screen.bounds("line-0").y, screen.focus());
+  let is_at = |screen: &mut Screen| stood - screen.bounds("line-0").y;
+  screen.drag_wheel("line-10", (0.0, 100.0));
+  assert!(!screen.is_pulled() && is_at(&mut screen) > 50.0);
+  screen.drag_wheel("line-20", (0.0, -200.0));
+  assert_eq!(is_at(&mut screen), 0.0);
+  screen.press_wheel("line-10");
+  screen.pull(0.0, 60.0);
+  assert!(screen.is_pulled());
+  screen.key("Esc");
+  assert!(!screen.is_pulled() && screen.dialogs.is_open());
+  screen.release_wheel();
+  assert_eq!(screen.focus(), focused);
 }
 
 #[test]

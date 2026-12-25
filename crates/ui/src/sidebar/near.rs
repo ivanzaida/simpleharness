@@ -10,8 +10,7 @@ use super::ALL;
 use crate::signals::Watching;
 use crate::theme::height;
 
-/// The list renders only when so many rows have gone past.
-const STEP: f32 = 4.0;
+const ROWS_BETWEEN_RENDERS: f32 = 4.0;
 /// Tab goes on to the next one.
 const BESIDE: f32 = 1.0;
 
@@ -28,8 +27,11 @@ pub struct Near {
 }
 
 impl Near {
-  /// The rows of these places are built out of view as well.
-  pub fn and(ctx: &mut Ctx, places: impl Fn() -> Vec<usize> + Send + Sync + 'static) -> Self {
+  pub fn keeping_out_of_view(
+    ctx: &mut Ctx,
+    places: impl Fn() -> Vec<usize> + Send + Sync + 'static,
+    scrolls_to: impl Fn() -> Option<usize> + Send + Sync + 'static,
+  ) -> Self {
     let View(view) = ctx.use_context::<View>().expect("such a list stands in a sidebar");
     // Where the list stands is known once it is laid out, which is still before anybody sees it.
     let (list, rows, near) = (ElementRef::new(), Ref::new(0), Signal::new(0..0));
@@ -48,9 +50,18 @@ impl Near {
     let kept = {
       let near = near.clone();
       ctx.memo(move || {
-        let (near, places) = (near.get(), places().into_iter());
+        let (near, places, scrolls_to) = (near.get(), places().into_iter(), scrolls_to());
         let with_beside = places.flat_map(|place| place.saturating_sub(1)..=place + 1);
-        with_beside.filter(|place| !near.contains(place)).collect()
+        // lurq scrolls only after the last look at what is in view, and then draws the frame.
+        let in_view = (view.height() / height::LINE + BESIDE).ceil() as usize;
+        let comes_into_view = scrolls_to
+          .filter(|place| !near.contains(place))
+          .map(|place| match place < near.start {
+            true => place..=place + in_view,
+            false => place.saturating_sub(in_view)..=place,
+          });
+        let kept = with_beside.chain(comes_into_view.into_iter().flatten());
+        kept.filter(|place| !near.contains(place)).collect()
       })
     };
     Self {
@@ -83,8 +94,8 @@ fn in_view(view: &ElementRef, list: &ElementRef, rows: usize) -> Range<usize> {
   let higher = list.height() - rows as f32 * height::LINE;
   let first = (top - higher) / height::LINE - BESIDE;
   let last = (top + view.height()) / height::LINE + BESIDE;
-  let place = |steps: f32| (steps.max(0.0) * STEP) as usize;
-  place((first / STEP).floor())..place((last / STEP).ceil())
+  let place = |steps: f32| (steps.max(0.0) * ROWS_BETWEEN_RENDERS) as usize;
+  place((first / ROWS_BETWEEN_RENDERS).floor())..place((last / ROWS_BETWEEN_RENDERS).ceil())
 }
 
 fn room_of(rows: usize) -> Option<Column> {

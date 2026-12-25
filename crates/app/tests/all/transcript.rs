@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lurq::app::ctx::Ctx;
+use lurq::app::events::ClipboardContent;
 use lurq::node::Element;
 use serde_json::json;
 use simpleharness::chat::transcript::reading::Reading;
@@ -1588,6 +1589,46 @@ fn transcript_keeps_a_selection_while_one_scrolls() {
     screen.copied().as_deref(),
     Some("Answer 60, which is said in one line.")
   );
+}
+
+#[test]
+fn transcript_keeps_a_selection_while_a_long_message_unfolds() {
+  let mut chat = long(80);
+  chat.said(&numbered(120));
+  chat.begins(&scene::codex());
+  chat.text("All of them are there.");
+  chat.ends(Ended::Done);
+  let stage = with(chat);
+  for is_above in [false, true] {
+    let mut screen = Screen::on(&stage);
+    // lurq builds 256 pixels beside the view, and here what stood at its top goes farther than that.
+    screen.resize(1536, 1400);
+    screen.open(CSV);
+    screen.settle();
+    let more = screen.ids("message-").into_iter().find(|id| id.ends_with("-more"));
+    let more = more.expect("the last one is folded");
+    let message = more.trim_end_matches("-more").to_owned();
+    let mut replies = screen.ids("reply-");
+    replies.retain(|id| screen.in_view(id));
+    let (stood, answer) = (screen.bounds(&message), screen.bounds(&replies[0]));
+    let (from, to) = match is_above {
+      true => ((answer.x + 1.0, answer.y + 10.0), (answer.x + 60.0, answer.y + 10.0)),
+      false => ((stood.x + 13.0, stood.y + 12.0), (stood.x + 60.0, stood.y + 30.0)),
+    };
+    screen.drag(from, to);
+    screen.key("Ctrl+C");
+    let selected = screen.copied().expect("something is selected");
+    while screen.focus().as_ref() != Some(&more) {
+      screen.key("Tab");
+    }
+    screen.key("Enter");
+    screen.settle();
+    let moved = stood.y - screen.bounds(&message).y;
+    assert!(answer.y - moved < screen.bounds("lines").y - 256.0, "{moved}");
+    screen.paste(ClipboardContent::text("nothing yet"));
+    screen.key("Ctrl+C");
+    assert_eq!(screen.copied(), Some(selected), "{is_above}");
+  }
 }
 
 #[test]

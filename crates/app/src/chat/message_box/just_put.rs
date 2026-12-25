@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::presses::DOUBLE;
 
@@ -6,13 +8,13 @@ use crate::known::OpenChat;
 use crate::story::Key;
 
 #[derive(Clone, Default)]
-struct PutAt(Option<u64>);
+struct PutAt(Option<Duration>);
 
 #[derive(Clone, Default)]
-struct CameBackAt(Option<u64>);
+struct CameBackAt(Option<Duration>);
 
 pub fn is_put(clock: &Clock, chat: &OpenChat) {
-  chat.own(Key::Entry(0)).set(PutAt(Some(clock.now())));
+  chat.own(Key::Entry(0)).set(PutAt(Some(clock.passed())));
 }
 
 /// The second press of a double click, or of Enter, comes too late for the button: it finds the box, or a new chat with the
@@ -24,7 +26,7 @@ pub fn is_just_put(desk: &Desk, chat: &OpenChat) -> bool {
 
 pub fn comes_back(clock: &Clock, chat: &OpenChat) {
   is_put(clock, chat);
-  chat.own(Key::Entry(0)).set(CameBackAt(Some(clock.now())));
+  chat.own(Key::Entry(0)).set(CameBackAt(Some(clock.passed())));
 }
 
 /// The first press on the cross, or of Esc, was for what lay over it. Right after the pencil such a press is meant.
@@ -33,7 +35,6 @@ pub fn has_just_come_back(desk: &Desk, chat: &OpenChat) -> bool {
   is_just(desk, at)
 }
 
-fn is_just(desk: &Desk, at: Option<u64>) -> bool {
-  let since = at.and_then(|at| desk.clock.now().checked_sub(at));
-  since.is_some_and(|since| u128::from(since) < DOUBLE.as_millis())
+fn is_just(desk: &Desk, at: Option<Duration>) -> bool {
+  at.is_some_and(|at| desk.clock.passed().saturating_sub(at) < DOUBLE)
 }

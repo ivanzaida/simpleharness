@@ -1117,6 +1117,25 @@ fn frame_leaves_the_focus_to_the_settings_and_leads_back_after_them() {
 }
 
 #[test]
+fn frame_leads_from_the_sidebar_over_a_chat_to_where_one_is_in_the_settings() {
+  let stage = Stage::drawn();
+  for (has_sidebar, comes_to) in [(true, "settings-general"), (false, "title-bar-sidebar")] {
+    let mut screen = Screen::on(&stage);
+    screen.resize(NARROW.0, NARROW.1);
+    screen.open(CSV);
+    screen.desk.side.sidebar().set(has_sidebar);
+    screen.desk.side.open(CHANGES);
+    tabs_to(&mut screen, "title-bar-sidebar");
+    screen.key("Enter");
+    assert!(has_focus_in(&mut screen, "sidebar-over"));
+    tabs_to(&mut screen, "sidebar-settings");
+    screen.key("Enter");
+    assert_eq!(focus(&mut screen), comes_to);
+    assert_eq!(screen.is_there("place-of-sidebar"), has_sidebar);
+  }
+}
+
+#[test]
 fn frame_forgets_who_was_led_into_a_pane_that_goes_behind_the_settings() {
   let stage = Stage::drawn();
   let mut screen = Screen::on(&stage);
