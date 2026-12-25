@@ -1041,12 +1041,33 @@ async fn chat_saves_a_summary_with_the_answer_if_the_new_message_was_too_much() 
   let answers = [
     said(&long("First answer.", 16_000)),
     said(SUMMARY),
+    Says::Holds(json!({"reasoning_content": "Well."})),
+    said(SUMMARY),
     said("Read."),
     said("Gone on."),
   ];
   let small = Small::start(LISTED, answers).await;
   let id = said_before(&kept, &small, &[WISH]).await;
+  let before = rows(&kept);
   let much = long("Read this.", 12_000);
+  let stop = CancellationToken::new();
+  let mut events = start(
+    Arc::new(kept.api(&small.url)),
+    turn(&much, Desk::with([]), Some(&id)),
+    stop.clone(),
+  );
+  for expected in [SumsUp::Begun, SumsUp::Done] {
+    let event = next(&mut events).await;
+    assert!(
+      matches!(event, Event::Step(Step::SumsUp(how)) if how == expected),
+      "{event:?}"
+    );
+  }
+  assert_eq!(rows(&kept), before, "the API can still refuse the message");
+  stop.cancel();
+  let end = next(&mut events).await;
+  assert!(matches!(end, Event::End(End::Stopped)), "{end:?}");
+
   let (steps, end) = finish(kept.api(&small.url), turn(&much, Desk::with([]), Some(&id))).await;
   assert!(matches!(end, End::Done), "{end:?}");
   assert_eq!(sums_up(&steps), [SumsUp::Begun, SumsUp::Done]);
