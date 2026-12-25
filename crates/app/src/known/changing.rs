@@ -14,7 +14,6 @@ use crate::known::{Attached, Draft, Editing, Edits, OpenChat};
 
 const MINUTE: u64 = 60_000;
 
-/// A planned message is the runner's, also while its words are changed here.
 #[derive(Clone, PartialEq)]
 pub struct Held {
   pub was: AsPlanned,
@@ -26,7 +25,7 @@ pub enum Is {
   There {
     pictures: Arc<[Attached]>,
   },
-  /// The window before this one has left it here, and the runner has yet to say whether it is still planned.
+  /// The window before this one has left it in the box, and the runner has yet to say whether it is still planned.
   AskedFor {
     left_out: BTreeSet<usize>,
   },
@@ -45,7 +44,6 @@ pub struct AsPlanned {
   pub times: Times,
 }
 
-/// It stays with the runner while there is no window.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Changing {
   planned: u64,
@@ -215,7 +213,7 @@ impl OpenChat {
       Ok(Some(taken)) => {
         let was = AsPlanned::of(&taken);
         // The runner can have taken what was sent from here, and have gone before it said so.
-        let is_own_change = draft.text.with_untracked(|text| *text == was.text);
+        let is_own_change = before.has_own_words(draft) && draft.text.with_untracked(|text| *text == was.text);
         if !before.was.is_still(&was) && !is_own_change {
           self.let_go_planned(planned);
           held.set(gone());

@@ -1290,8 +1290,13 @@ fn later_message_stays_in_the_box_while_one_that_waited_goes_back_as_the_window_
 #[test]
 fn later_message_that_was_sent_or_changed_without_a_window_leaves_its_new_words_in_the_box() {
   type Meanwhile = fn(&mut Conversation, u64);
-  let all: [(&str, Meanwhile, Option<&str>); 4] = [
+  let all: [(&str, Meanwhile, Option<&str>); 5] = [
     ("sent", |chat, number| chat.is_due(number), None),
+    (
+      "put off",
+      |chat, number| chat.is_put_off(number, time("2026-03-13 18:30")),
+      Some("tomorrow at 18:30"),
+    ),
     ("missed", |chat, number| chat.is_missed(number), Some("was for")),
     ("taken out", |chat, number| chat.loses_planned(number), None),
     (

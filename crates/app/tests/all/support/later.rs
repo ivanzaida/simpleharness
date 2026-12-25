@@ -180,6 +180,11 @@ impl Conversation {
     words.clone_into(&mut plan.taken.message.text);
   }
 
+  pub fn is_put_off(&mut self, number: u64, next: u64) {
+    let plan = self.plan(number).expect("it is planned, and nobody holds it");
+    plan.shown.times.next = next;
+  }
+
   pub(super) fn takes_planned_out(&mut self, number: u64) -> Option<TakenOut> {
     let taken = self.plan(number).map(|plan| taken_out(plan))?;
     self.plans.retain(|plan| plan.shown.number != number);

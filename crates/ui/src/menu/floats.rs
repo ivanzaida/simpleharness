@@ -404,7 +404,7 @@ impl Menu {
               .ref_element(picked.element)
               .child(set_up(item));
             let has_moved = self.handle.has_moved_by_keys.clone();
-            // lurq gives such a line the focus. While the pointer rests and the arrows move it, no line hears this.
+            // lurq gives the focus to a line that the pointer comes to. One that rests while the arrows move on is not told of.
             let line = match picked.can_be {
               true => line.on_mouse_enter(move || has_moved.store(false, Ordering::Relaxed)),
               false => line,
