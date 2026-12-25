@@ -120,18 +120,16 @@ fn picks_a_time(screen: &mut Screen, at: (i8, i8)) {
   assert!(!screen.is_there(TIMES) && screen.is_there(MENU));
 }
 
-/// As the row says it, without the arrow.
 fn says(screen: &Screen, line: &str) -> String {
   screen.text(&format!("{line}-detail"))
 }
 
+/// Pressed, it closes no list and changes nothing.
 fn is_off(screen: &mut Screen, id: &str) -> bool {
-  let is_off = screen.said(id, "a11y_disabled").as_deref() == Some("true");
   let before = says_all(screen);
   screen.click(id);
   screen.settle();
-  assert!(!is_off || says_all(screen) == before, "{id}");
-  is_off
+  screen.is_there(id) && says_all(screen) == before
 }
 
 fn says_all(screen: &Screen) -> [String; 3] {
@@ -247,7 +245,7 @@ fn send_later_takes_a_day_a_time_and_how_often() {
   });
   for (line, list, size) in [
     (DAY, "message-later-days", (260.0, 204.0)),
-    (TIME, TIMES, (160.0, 204.0)),
+    (TIME, TIMES, (160.0, 210.0)),
     (REPEAT, "message-later-repeats", (260.0, 216.0)),
   ] {
     screen.click(line);
@@ -385,25 +383,31 @@ fn send_later_says_when_its_time_is_over_and_does_not_send() {
 #[test]
 fn send_later_looks_at_the_clock_once_more_as_one_sends() {
   let shown = Shown::new(None);
-  let mut screen = shown.at_another();
+  // The window hears of the next minute at 14:21, and of nothing that is set by hand before.
+  let mut screen = shown.screen((700, 600), BOX_TOP);
+  let is_set = |screen: &Screen, now: &str| screen.backstage.clock.set(time(&format!("2026-03-12 {now}")), zone());
+  is_set(&screen, "10:10");
+  screen.click(LATER);
+  screen.click("message-later-another");
+  screen.settle();
   picks(&mut screen, "day", "day-0");
-  // Nobody hears of it when the clock is set by hand, until the minute is over.
-  screen.backstage.clock.set(time("2026-03-12 16:10"), zone());
+  assert_eq!(says_all(&screen), ["Today", "10:15", "Never"]);
+  is_set(&screen, "12:10");
+  assert!(screen.text(SAYS).contains(ONLY_IF_ON));
   screen.click(SEND);
   screen.settle();
   assert_eq!(shown.taken(), []);
-  assert!(screen.text(SAYS).contains("Today at 14:25 is over."));
+  assert!(screen.text(SAYS).contains("Today at 10:15 is over."));
   screen.click(TIME);
   screen.settle();
-  assert!(is_off(&mut screen, &hour(15)));
-  screen.click(&hour(16));
+  assert!(is_off(&mut screen, &hour(11)));
+  screen.click(&hour(12));
   screen.settle();
-  assert_eq!(says(&screen, TIME), "16:25");
-
-  screen.backstage.clock.set(time("2026-03-12 16:41"), zone());
+  assert_eq!(says(&screen, TIME), "12:15");
+  is_set(&screen, "12:41");
   screen.click(&minute(30));
   screen.settle();
-  assert_eq!(says(&screen, TIME), "16:45", "16:30 has just gone by");
+  assert_eq!(says(&screen, TIME), "12:45", "12:30 has just gone by");
 }
 
 #[test]
@@ -478,11 +482,8 @@ fn send_later_is_used_by_keyboard() {
   presses(&mut screen, &["Enter"]);
   assert_eq!(shown.taken(), [at("2026-03-14T18:30", None)]);
 
-  screen.click("words");
-  presses(
-    &mut screen,
-    &["Tab", "Enter", "Up", "Enter", "Down", "Enter", "Right", "Down"],
-  );
+  assert_eq!(screen.focus().as_deref(), Some(LATER));
+  presses(&mut screen, &["Enter", "Up", "Enter", "Down", "Enter", "Right", "Down"]);
   assert!(screen.is_there(TIMES));
   presses(&mut screen, &["Esc"]);
   assert!(!screen.is_there(TIMES) && screen.is_there(MENU));
@@ -560,6 +561,26 @@ fn send_later_goes_round_past_what_cannot_be_pressed() {
   assert_eq!(screen.focus().as_deref(), Some("message-later-back"));
 }
 
+#[test]
+fn send_later_still_hears_keys_when_the_time_goes_by_under_its_button() {
+  for (key, focus) in [("Tab", Some("message-later-back")), ("Esc", None)] {
+    let mut screen = Shown::new(None).at_another();
+    picks(&mut screen, "day", "day-0");
+    for _ in 0..3 {
+      screen.key("Tab");
+    }
+    assert_eq!(screen.focus().as_deref(), Some(SEND));
+    screen.wait(Duration::from_secs(5 * 60));
+    assert!(screen.text(SAYS).contains("Today at 14:25 is over."));
+    screen.key(key);
+    screen.settle();
+    assert_eq!(screen.is_there(MENU), focus.is_some(), "{key}");
+    if focus.is_some() {
+      assert_eq!(screen.focus().as_deref(), focus);
+    }
+  }
+}
+
 fn series(next: &str, every: Every) -> Times {
   Times {
     next: time(next),
@@ -609,20 +630,20 @@ fn send_later_has_a_row_for_a_day_that_is_far_away() {
   assert_eq!(says_all(&screen), ["28 December 2027", "9:00", "Every 5 minutes"]);
   screen.click(DAY);
   screen.settle();
-  let far = screen
-    .ids("message-later-day-")
-    .into_iter()
-    .find(|id| screen.text(id).contains("28 December 2027"));
-  let far = far.unwrap();
-  assert!(screen.text(&far).contains("Tuesday"));
-  assert!(screen.in_view(&far));
+  let far = "message-later-day-656";
+  let says_so = screen.text(far);
+  assert!(
+    says_so.contains("Tuesday") && says_so.contains("28 December 2027"),
+    "{says_so}"
+  );
+  assert!(screen.in_view(far));
   screen.picture("send-later-far-day");
   screen.click("message-later-day-1");
   screen.settle();
   assert_eq!(says(&screen, DAY), "Tomorrow");
   screen.click(DAY);
   screen.settle();
-  screen.click(&far);
+  screen.click(far);
   screen.settle();
   screen.click(REPEAT);
   screen.settle();

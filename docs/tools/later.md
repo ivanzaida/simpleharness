@@ -6,6 +6,9 @@ A message goes at a time that was chosen, once or again and again, and begins a 
 one yourself, with the clock beside the plus in the message box, or an agent does it with `schedule`. All that is planned stands in rows
 above the box, where you can send it now, change it or remove it, whoever has planned it.
 
+You choose the day, the time and how often from lists, in which nothing that is over can be chosen. What an agent has planned for 9:07 or
+every 45 minutes, which is in none of them, has a row there too, and stays as it is until you choose something else.
+
 ## `schedule`
 
 | Argument | | |

@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 use jiff::ZonedDateTime;
 use jiff::civil::{Date, Time, Weekday};
 use simpleharness_link::later::{Every, First, Times, When};
@@ -40,29 +42,31 @@ impl Choice {
     }
   }
 
-  pub fn is_over(self, now: &ZonedDateTime) -> bool {
+  fn first_day(self) -> Date {
     let is_put_off = self.every == Some(Every::Weekday);
     let days = match self.day.weekday() {
       Weekday::Saturday if is_put_off => 2,
       Weekday::Sunday if is_put_off => 1,
       _ => 0,
     };
-    let first = self.day.checked_add(jiff::Span::new().days(days)).unwrap_or(self.day);
-    let begins = first.to_datetime(self.time).to_zoned_datetime(now.time_zone().clone());
+    self.day.checked_add(jiff::Span::new().days(days)).unwrap_or(self.day)
+  }
+
+  pub fn is_over(self, now: &ZonedDateTime) -> bool {
+    let clock = self.first_day().to_datetime(self.time);
+    let begins = clock.to_zoned_datetime(now.time_zone().clone());
     begins.is_ok_and(|begins| begins.timestamp() <= now.timestamp())
   }
 
   /// Of a minute that comes twice on this day the first one counts, so in the second hour all of both is over.
   pub fn first_to_come(self, now: &ZonedDateTime) -> Option<Time> {
-    let (mut low, mut high) = (0, MINUTES_OF_A_DAY);
-    while low < high {
-      let middle = i16::midpoint(low, high);
-      match self.at_minute(middle).is_over(now) {
-        true => low = middle + 1,
-        false => high = middle,
-      }
-    }
-    (low < MINUTES_OF_A_DAY).then(|| self.at_minute(low).time)
+    let from = match self.first_day().cmp(&now.date()) {
+      Ordering::Less => MINUTES_OF_A_DAY,
+      Ordering::Equal => i16::from(now.hour()) * 60 + i16::from(now.minute()) + 1,
+      Ordering::Greater => 0,
+    };
+    let mut to_come = (from..MINUTES_OF_A_DAY).map(|minute| self.at_minute(minute));
+    to_come.find(|choice| !choice.is_over(now)).map(|choice| choice.time)
   }
 
   /// It is none that summer time leaves out, for nobody has chosen that one.
@@ -156,6 +160,11 @@ mod tests {
     assert_eq!(
       next(&now("2026-03-29T01:56:00[Europe/Berlin]")).as_deref(),
       Some("3:00")
+    );
+    assert_eq!(
+      next(&now("2026-03-29T03:10:00[Europe/Berlin]")).as_deref(),
+      Some("3:15"),
+      "2:30 would go at 3:30, but no clock says that any more"
     );
     let left_out = choice("2026-03-29", "02:30", None);
     let evening = now("2026-03-28T22:00:00[Europe/Berlin]");
