@@ -1,4 +1,41 @@
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+
+use lurq::core::Effect;
+use simpleharness::desk::Desk;
+use simpleharness_link::messages::Ask;
+use simpleharness_ui::screen::PATIENCE;
+
 use super::*;
+
+/// Whoever closes a question tells one reader after the other of it. On a busy computer the window is drawn before that has come
+/// to what draws the question.
+struct Interrupted {
+  begins: Receiver<()>,
+  goes_on: Sender<()>,
+  _stops: Effect,
+}
+
+impl Interrupted {
+  /// Before the question is asked, or it would be told only after what draws that.
+  fn closing(desk: &Desk) -> Self {
+    let ((says, begins), (goes_on, waits)) = (mpsc::channel(), mpsc::channel());
+    let (all, was_open, waits) = (desk.dialogs.all().clone(), AtomicBool::new(false), Mutex::new(waits));
+    let stops = Effect::new(move || {
+      let is_open = all.with(|all| !all.is_empty());
+      if was_open.swap(is_open, Ordering::Relaxed) && !is_open {
+        let _ = says.send(());
+        let _ = waits.lock().unwrap().recv_timeout(PATIENCE);
+      }
+    });
+    Self {
+      begins,
+      goes_on,
+      _stops: stops,
+    }
+  }
+}
 
 fn goes_to(screen: &mut Screen, id: &str) {
   let mut stops = Vec::new();
@@ -298,5 +335,44 @@ fn sidebar_over_the_page_leaves_the_focus_in_the_message_box_after_a_press_besid
     screen.settle();
     assert!(!screen.is_there("sidebar"), "{how}");
     assert_eq!(screen.focus().as_deref(), Some("message-text"), "{how}");
+  }
+}
+
+#[test]
+fn sidebar_leads_the_focus_on_from_a_question_that_is_drawn_after_it_was_closed() {
+  const OPEN: ChatId = 1000;
+  for news_first in [false, true] {
+    let stage = Stage::with(of_one_project(3));
+    let mut screen = Screen::on(&stage);
+    screen.open(OPEN);
+    screen.settle();
+    let closing = Interrupted::closing(&screen.desk);
+    goes_to(&mut screen, &format!("{}-more", chat(1001)));
+    screen.key("Enter");
+    screen.settle();
+    screen.key("End");
+    screen.key("Enter");
+    screen.settle();
+    goes_to(&mut screen, "delete");
+    let later = match news_first {
+      true => stage.holds_replies(|ask| matches!(ask, Ask::Delete(_))),
+      false => stage.holds_news(),
+    };
+    screen.key("Enter");
+    closing.begins.recv_timeout(PATIENCE).unwrap();
+    for _ in 0..3 {
+      screen.desk.side.details().update(|is_open| *is_open = !*is_open);
+      screen.turn();
+      assert!(screen.is_there("delete-chat"));
+      assert_eq!(screen.focus().as_deref(), Some("delete"), "{news_first}");
+    }
+    screen.before_the_next_frame(|_| {
+      closing.goes_on.send(()).unwrap();
+      later.go();
+      stage.settle();
+    });
+    screen.settle();
+    assert!(!screen.is_there("delete-chat") && !screen.is_there(&chat(1001)));
+    assert_eq!(screen.focus(), Some(chat(1002)), "{news_first}");
   }
 }
