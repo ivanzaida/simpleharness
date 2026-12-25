@@ -151,14 +151,14 @@ fn runner_lets_nobody_sign_in_to_what_is_going() {
 }
 
 /// The next ask of a window begins only once the one before it has to wait.
-async fn begun(screen: &Screen, ask: Ask) -> Asked {
+pub async fn begun(screen: &Screen, ask: Ask) -> Asked {
   let asked = asks(screen, ask);
   screen.ask(Ask::Remembered).await.unwrap();
   asked
 }
 
 /// Nobody else can open it, so the room of this chat is not ready before this is dropped.
-fn hold_log(near: &Near, chat: ChatId) -> File {
+pub fn hold_log(near: &Near, chat: ChatId) -> File {
   let log = near.data().join("calls").join(format!("{chat}.jsonl"));
   let mut open = OpenOptions::new();
   open.write(true).create(true).truncate(false).share_mode(0);

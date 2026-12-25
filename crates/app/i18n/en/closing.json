@@ -1,8 +1,13 @@
 {
   "keep": "Close and keep working",
+  "planned": {
+    "one": "Messages are planned in {{count}} chat. If you stop everything, they are not sent until you open simpleharness again.",
+    "other": "Messages are planned in {{count}} chats. If you stop everything, they are not sent until you open simpleharness again."
+  },
   "runner_again": "The runner, which does the work, has stopped. Starting it again…",
   "runner_starting": "Starting the runner, which does the work…",
   "stop": "Stop everything and close",
   "title": "Keep working without the window?",
-  "waits": "A question waits until you open simpleharness again."
+  "waits": "A question waits until you open simpleharness again.",
+  "waits_and_planned": "{{waits}} {{planned}}"
 }

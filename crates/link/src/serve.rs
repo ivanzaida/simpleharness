@@ -49,6 +49,11 @@ pub trait Service: Send + Sync + 'static {
   fn stays_for(&self) -> Option<String> {
     None
   }
+
+  /// Whatever [`Self::stays_for`] says. What still works is waited for.
+  fn ends_with_its_windows(&self) -> bool {
+    false
+  }
 }
 
 pub struct Window<T: Talk> {
@@ -245,6 +250,10 @@ impl<S: Service> Host<S> {
 
   pub fn stays_for(&self) -> Option<String> {
     self.service.stays_for()
+  }
+
+  pub fn ends_with_its_windows(&self) -> bool {
+    self.service.ends_with_its_windows()
   }
 
   /// If this is true, the runner has to end: no ask is answered from now on.

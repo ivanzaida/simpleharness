@@ -27,6 +27,7 @@ fn shown(now: Now, ended: Option<Outcome>, commands: u32) -> Shown {
       now,
       ended,
       next_planned: None,
+      agent_has_planned: false,
       missed: None,
     },
     commands,

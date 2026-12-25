@@ -6,6 +6,7 @@ use simpleharness_link::changes::{Edited, Lines, Returning};
 use simpleharness_link::chat::{
   Begun, Changed, ChatId, Entry, Goes, Listed, Message, Now, Outcome, Picture, Question, Reply, Waiting, What,
 };
+use simpleharness_link::later::{OneOf, PlannedBy};
 use simpleharness_link::messages::{Refusal, Shown, TakenOut};
 use simpleharness_link::question::{Choice, Picked, Who};
 use simpleharness_link::task::{Task, TaskState};
@@ -98,6 +99,7 @@ impl Conversation {
         now: Now::Idle,
         ended: None,
         next_planned: None,
+        agent_has_planned: false,
         missed: None,
       },
       entries: Vec::new(),
@@ -203,6 +205,16 @@ impl Conversation {
     if self.listed.title.is_empty() {
       self.listed.title = title(text);
     }
+  }
+
+  pub fn has_planned_by_itself(&mut self, what: What, agent: &str, one_of: Option<(u32, u32)>) -> u64 {
+    let number = self.add(what);
+    let entry = self.entries.last_mut().expect("it was just added");
+    entry.planned_by = Some(PlannedBy {
+      agent: agent.to_owned(),
+      one_of: one_of.map(|(number, all)| OneOf { number, all }),
+    });
+    number
   }
 
   pub fn keep(&mut self, image: &Image) -> Picture {
@@ -601,6 +613,9 @@ impl Conversation {
     let What::Said(text) = &entry.what else {
       return None;
     };
+    if entry.planned_by.is_some() {
+      return Some(Message::default());
+    }
     let images = entry.pictures.iter();
     Some(Message {
       text: text.clone(),

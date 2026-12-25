@@ -180,6 +180,11 @@ impl Known {
     connection::ask(self, ask).await
   }
 
+  /// Also if the runner is only being started again: what is planned would go once it is there, without a window.
+  pub(crate) async fn stop_all(&self, is_wanted: impl Fn() -> bool) -> Result<bool, Refusal> {
+    connection::stop_all(self, is_wanted).await
+  }
+
   pub(crate) fn spawn(&self, what: impl Future<Output = ()> + Send + 'static) {
     self.0.doing.spawn_on(what, &self.0.runtime);
   }

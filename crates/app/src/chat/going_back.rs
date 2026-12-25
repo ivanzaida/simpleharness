@@ -124,14 +124,17 @@ impl Component for GoBack {
       move || dialogs.close(&opened)
     };
     let asks = self.message.as_deref().and_then(|message| {
-      let Says::You { text, pictures, at, .. } = &message.says else {
-        return None;
+      let (text, pictures, at, planned_by) = match &message.says {
+        Says::You { text, pictures, at, .. } => (text.as_str().into(), pictures.len(), *at, None),
+        Says::OwnMessage(own) => (own.text.clone(), 0, own.at_in_ms, Some(own.by.agent.as_str().into())),
+        _ => return None,
       };
       Some(GoingBack {
         id: "going-back".into(),
-        text: text.as_str().into(),
-        pictures: pictures.len(),
-        at_in_ms: *at,
+        text,
+        pictures,
+        at_in_ms: at,
+        planned_by,
         files,
         puts_back: self.puts_back.clone(),
         is_under_way,

@@ -7,7 +7,8 @@
       "one": "The command in it is stopped, and all that was said is gone for good. The files it changed stay as they are.",
       "other": "The commands in it are stopped, and all that was said is gone for good. The files it changed stay as they are."
     },
-    "title": "Delete this chat?"
+    "title": "Delete this chat?",
+    "with_the_planned": "{{what_goes}} Its planned messages go with it."
   },
   "menu": {
     "archive": "Archive",
