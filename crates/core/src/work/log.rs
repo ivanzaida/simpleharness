@@ -20,7 +20,7 @@ const OLDER: &str = "runner.old.log";
 const MOST: u64 = 1024 * 1024;
 const LONGEST_ERROR: usize = 300;
 /// These are written as they are, so only fields whose texts are fixed words of ours may be here.
-const OURS: [&str; 5] = ["ask", "kind", "place", "status", "version"];
+const OURS: [&str; 6] = ["ask", "kind", "place", "status", "stays_for", "version"];
 
 pub fn keep_in(folder: &Path) {
   match Log::open(folder, MOST) {

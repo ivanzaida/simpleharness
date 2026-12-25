@@ -161,6 +161,7 @@ impl Queue {
         entries: entries.pop().unwrap_or_default(),
         waiting,
         untold: Vec::new(),
+        planned: Vec::new(),
       });
     let entries = entries.into_iter().map(Next::Entries);
     for next in back.into_iter().chain(entries).chain(waiting) {

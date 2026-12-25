@@ -206,6 +206,7 @@ impl World {
           let taken = TakenOut {
             message: message.clone(),
             with: with.clone(),
+            times: None,
           };
           chat.waits(taken, by, *place);
         }
@@ -224,6 +225,7 @@ impl World {
         let taken = TakenOut {
           message: message.clone(),
           with: with.clone(),
+          times: None,
         };
         let chat = self.chat_mut(*chat)?;
         chat.at = now;
@@ -358,6 +360,9 @@ impl World {
 
       Ask::Usage { account, again } => self.asks_for_usage(account, *again, now),
       Ask::LooksAt(_) | Ask::TellNow { .. } => {}
+      Ask::Plan { .. } | Ask::HoldPlanned { .. } | Ask::LetGoPlanned { .. } | Ask::ChangePlanned { .. } => {
+        return refused("Nothing is planned here yet.");
+      }
     }
     Ok(Reply::Done)
   }

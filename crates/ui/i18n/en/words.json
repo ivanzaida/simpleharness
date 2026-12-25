@@ -28,6 +28,19 @@
     }
   },
   "asked_by": "{{helper}}, for {{agent}}",
+  "at": {
+    "today": "today at {{time}}",
+    "tomorrow": "tomorrow at {{time}}",
+    "monday": "on Monday at {{time}}",
+    "tuesday": "on Tuesday at {{time}}",
+    "wednesday": "on Wednesday at {{time}}",
+    "thursday": "on Thursday at {{time}}",
+    "friday": "on Friday at {{time}}",
+    "saturday": "on Saturday at {{time}}",
+    "sunday": "on Sunday at {{time}}",
+    "later": "on {{day}} {{month}} at {{time}}",
+    "later_year": "on {{day}} {{month}} {{year}} at {{time}}"
+  },
   "back": {
     "today": "back at {{time}}",
     "tomorrow": "back tomorrow at {{time}}",
@@ -47,6 +60,23 @@
     "extra_high": "Extra high",
     "max": "Max",
     "persistent": "Persistent"
+  },
+  "every": {
+    "day": "every day at {{time}}",
+    "end": {
+      "one": "once, {{last}}",
+      "other": "{{count}} times, the last {{last}}"
+    },
+    "first": "{{often}}, first {{first}}",
+    "hours": {
+      "one": "every hour",
+      "other": "every {{count}} hours"
+    },
+    "minutes": {
+      "one": "every minute",
+      "other": "every {{count}} minutes"
+    },
+    "weekday": "every weekday at {{time}}"
   },
   "mode": {
     "read": "Workspace read",

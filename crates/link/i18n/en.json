@@ -136,6 +136,22 @@
     "picture_not_sent": "The picture cannot be sent: {{why}}. Nothing of the message was taken. Send it again without this picture, or with another copy of it.",
     "one_picture_not_sent": "Picture {{number}} of {{all}} cannot be sent: {{why}}. Nothing of the message was taken. Send it again without this picture, or with another copy of it."
   },
+  "later": {
+    "no_time": "`{{time}}` is no day and time of a calendar. Write it like `2026-12-10T09:00`.",
+    "over": "This time is over already. Take a later one.",
+    "too_often": {
+      "one": "A message can be repeated every {{count}} minute, and not more often.",
+      "other": "A message can be repeated every {{count}} minutes, and not more often."
+    },
+    "too_far": "This time is too far away. Take one that is nearer.",
+    "never": "This message would never be sent: it would end before its first time.",
+    "too_many": {
+      "one": "{{count}} message is planned in this chat already, and there is no room for another. Take it out first.",
+      "other": "{{count}} messages are planned in this chat already, and there is no room for another. Take one out first."
+    },
+    "gone": "This message is no longer planned: it has been sent or taken out.",
+    "held": "Another window is changing this message."
+  },
   "picture": {
     "other_format": "it is broken, or neither PNG, JPEG, GIF nor WebP",
     "broken": "it is broken ({{why}})",
@@ -205,6 +221,7 @@
       "other": "Wants to change {{count}} files"
     },
     "close_input": "Wants to close the input of {{command}}",
+    "later": "Wants to go on later: {{message}}",
     "list_resources": "Wants to list the resources of {{server}}",
     "open": "Wants to open {{page}}",
     "read": "Wants to read {{file}}",

@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use simpleharness_link::changes::Returning;
-use simpleharness_link::chat::{ChatId, Message, Outcome};
+use simpleharness_link::chat::{Begun, ChatId, Message, Outcome};
+use simpleharness_link::later::Times;
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, TakenOut, With};
 use simpleharness_link::serve::{Service, Window};
 use simpleharness_link::settings::Change;
@@ -21,13 +22,16 @@ use tokio_util::sync::CancellationToken;
 use crate::agent::search::Searchers;
 use crate::agent::{self, Agent, AgentError, Turns};
 use crate::browser::{self, Browser};
-use crate::conversation::{BegunFrom, Chats, Reach};
+use crate::clock::Clock;
+use crate::clock::windows::WindowsClock;
+use crate::conversation::{BegunFrom, ChatError, Chats, Reach, ToPlan};
 use crate::keys::Keys;
 use crate::keys::windows::WindowsKeys;
 use crate::mcp::Servers;
 use crate::settings::{SettingsStore, folder};
 use crate::store::Store;
 use crate::tasks::Outputs;
+use crate::times::Rule;
 use crate::tools::web_search::WebSearch;
 use limits::Limits;
 use notices::windows::WindowsNotices;
@@ -39,6 +43,7 @@ use room::{Agents, OfSettings, Parts, Room, begun, pictures};
 use rooms::Rooms;
 use searching::Searching;
 use sign_ins::{SignIns, To, Way};
+use timekeeper::Timekeeper;
 use usage::Usage;
 use windows::Windows;
 
@@ -54,6 +59,7 @@ pub mod room;
 mod rooms;
 pub mod searching;
 mod sign_ins;
+mod timekeeper;
 pub mod usage;
 mod windows;
 
@@ -71,6 +77,7 @@ pub struct Means {
   pub searchers: Option<Arc<dyn Searchers>>,
   pub usage_not_twice_within: Duration,
   pub notifier: Arc<dyn Notifier>,
+  pub clock: Arc<dyn Clock>,
 }
 
 impl Means {
@@ -83,6 +90,7 @@ impl Means {
       searchers: None,
       usage_not_twice_within: usage::NOT_TWICE_WITHIN,
       notifier: Arc::new(WindowsNotices),
+      clock: Arc::new(WindowsClock::default()),
     }
   }
 }
@@ -91,7 +99,8 @@ impl Means {
 pub struct Work {
   parts: Arc<Parts>,
   store: Arc<Store>,
-  rooms: Rooms,
+  rooms: Arc<Rooms>,
+  timekeeper: Timekeeper,
   windows: Arc<Windows>,
   notices: Arc<Notices>,
   sign_ins: SignIns,
@@ -109,6 +118,7 @@ impl Work {
       searchers,
       usage_not_twice_within,
       notifier,
+      clock,
     } = means;
     let logs = folder.join("calls");
     let (file, needed) = (folder.join("simpleharness.db"), logs.clone());
@@ -156,14 +166,16 @@ impl Work {
       home,
       outputs: Outputs::default(),
       lists: Lists::default(),
+      clock,
     });
     let broken_off = all.iter().filter(|chat| chat.ended == Some(Outcome::Interrupted));
     let broken_off = broken_off.map(|chat| chat.id).collect();
     let notices = Notices::begin(parts.clone(), notifier, broken_off);
-    let rooms = Rooms::new(parts.clone());
+    let rooms = Arc::new(Rooms::new(parts.clone()));
     let work = Self {
       windows: Windows::new(parts.clone(), rooms.commands(), notices.clone()),
       notices,
+      timekeeper: Timekeeper::begin(parts.clone(), rooms.clone()),
       rooms,
       parts,
       store,
@@ -178,6 +190,7 @@ impl Work {
   /// end.
   pub async fn close(&self) {
     self.windows.leave_all();
+    self.timekeeper.close().await;
     self.parts.lists.forget();
     self.parts.servers.set(Vec::new());
     // First, so that none of the turns that end now is followed by an ask.
@@ -266,15 +279,12 @@ impl Work {
         self.rooms.begin(chat, say).await?;
       }
       Ask::TakeOut { chat, waiting } => {
-        let taken_out = chats.chat(chat).await?.take_out(waiting, window.gone()).await?;
-        return Ok(Reply::TookOut(taken_out.map(|(message, by)| TakenOut {
-          message,
-          with: With {
-            account: by.account,
-            model: by.model,
-            effort: by.effort,
-          },
-        })));
+        let chat = chats.chat(chat).await?;
+        if let Some((message, by, times)) = chat.take_planned_out(waiting).await? {
+          return Ok(Reply::TookOut(Some(taken_out(message, by, Some(times)))));
+        }
+        let taken = chat.take_out(waiting, window.gone()).await?;
+        return Ok(Reply::TookOut(taken.map(|(message, by)| taken_out(message, by, None))));
       }
       // Without a room: its project may be gone, and what the person has written must not go with it.
       Ask::PutBack {
@@ -300,6 +310,61 @@ impl Work {
         let tell =
           async |room: &Room, given_up: &CancellationToken| room.tell_now(untold, with.as_ref(), given_up).await;
         self.rooms.begin(chat, tell).await?;
+      }
+      Ask::Plan {
+        chat,
+        mut message,
+        with,
+        when,
+      } => {
+        says_something(&message)?;
+        self.has_project(chat).await?;
+        message.images = pictures::fit(message.images, &CancellationToken::new()).await?;
+        let now = self.parts.clock.now();
+        let to_plan = ToPlan {
+          message,
+          by: begun(&settings.now(), &with)?,
+          rule: Rule::of(&when, &now).map_err(ChatError::Later)?,
+          agent: None,
+        };
+        chats.chat(chat).await?.plan(to_plan, &now).await?;
+      }
+      Ask::HoldPlanned { chat, planned } => {
+        let holder = self.windows.number(window);
+        let chat = chats.chat(chat).await?;
+        let held = chat.hold_planned(planned, holder).await?;
+        if held.is_some() {
+          let window = window.clone();
+          tokio::spawn(async move {
+            tokio::select! {
+              () = window.gone() => chat.let_go_planned(planned, holder),
+              () = chat.is_let_go(planned, holder) => {}
+            }
+          });
+        }
+        return Ok(Reply::TookOut(
+          held.map(|(message, by, times)| taken_out(message, by, Some(times))),
+        ));
+      }
+      Ask::LetGoPlanned { chat, planned } => {
+        let holder = self.windows.number(window);
+        chats.chat(chat).await?.let_go_planned(planned, holder);
+      }
+      Ask::ChangePlanned {
+        chat,
+        planned,
+        mut message,
+        with,
+        when,
+      } => {
+        says_something(&message)?;
+        message.images = pictures::fit(message.images, &CancellationToken::new()).await?;
+        let (holder, now) = (self.windows.number(window), self.parts.clock.now());
+        let by = begun(&settings.now(), &with)?;
+        let chat = chats.chat(chat).await?;
+        chat
+          .change_planned(planned, holder, message, by, when.as_ref(), &now)
+          .await?;
       }
       Ask::SayInstead {
         chat,
@@ -334,10 +399,7 @@ impl Work {
         });
       }
       Ask::BeginFrom { chat, until } => {
-        let project = chats.listed(chat).await?.project;
-        if settings.now().project(&project).is_none() {
-          return Err(refused(told!("project.removed", folder = project)));
-        }
+        self.has_project(chat).await?;
         let BegunFrom { chat, left_out } = chats.begin_from(chat, until).await?;
         return Ok(Reply::BegunFrom { chat, left_out });
       }
@@ -426,6 +488,14 @@ impl Work {
       Ask::StopAll => self.rooms.stop_all().await,
     }
     Ok(Reply::Done)
+  }
+
+  async fn has_project(&self, chat: ChatId) -> Result<(), Refusal> {
+    let project = self.parts.chats.listed(chat).await?.project;
+    match self.parts.settings.now().project(&project) {
+      Some(_) => Ok(()),
+      None => Err(refused(told!("project.removed", folder = project))),
+    }
   }
 
   async fn agent(&self, account: &str, browser: agent::Browser) -> Result<Arc<dyn Agent>, Refusal> {
@@ -539,6 +609,10 @@ impl Service for Work {
   fn works(&self) -> bool {
     !self.parts.chats.working().is_empty() || self.rooms.works()
   }
+
+  fn stays_for(&self) -> Option<String> {
+    timekeeper::waits_for(&self.parts)
+  }
 }
 
 /// For what nobody but this window wants to know. Otherwise the runner would stay for it.
@@ -549,6 +623,18 @@ async fn while_there<T>(
   tokio::select! {
     done = work => done,
     () = window.gone() => Err(refused(told!("runner.window_gone"))),
+  }
+}
+
+fn taken_out(message: Message, by: Begun, times: Option<Times>) -> TakenOut {
+  TakenOut {
+    message,
+    with: With {
+      account: by.account,
+      model: by.model,
+      effort: by.effort,
+    },
+    times,
   }
 }
 

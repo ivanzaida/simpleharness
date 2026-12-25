@@ -48,15 +48,16 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     let mut found = window.match_indices(name);
     found.any(|(at, _)| !window[at + name.len()..].starts_with(|next: char| next.is_ascii_alphanumeric()))
   };
-  for (file, name, count) in [
-    ("messages.rs", "Ask", 44),
-    ("messages.rs", "News", 12),
-    ("settings.rs", "Change", 23),
+  // The window is built after this.
+  let of_the_window = ["TellNow", "Plan", "HoldPlanned", "LetGoPlanned", "ChangePlanned"];
+  for (file, name, count, not_yet) in [
+    ("messages.rs", "Ask", 48, &of_the_window[..]),
+    ("messages.rs", "News", 12, &[]),
+    ("settings.rs", "Change", 23, &[]),
   ] {
     let mut all = variants(file, name);
     assert_eq!(all.len(), count, "{all:?}");
-    // The window follows once the user has said yes to its drawings, see task 93.
-    all.retain(|variant| variant != "TellNow" && !is_used(&format!("{name}::{variant}")));
-    assert!(all.is_empty(), "nobody uses {all:?} of `{name}`");
+    all.retain(|variant| !is_used(&format!("{name}::{variant}")));
+    assert_eq!(all, not_yet, "nobody uses these of `{name}`");
   }
 }

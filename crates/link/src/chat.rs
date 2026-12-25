@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::approval::{Approval, Decision, Mode};
 use crate::changes::Edited;
+use crate::later::Planned;
 use crate::messages::Refusal;
 use crate::question::{Choice, Picked, PlanReply, ProposedPlan, Who};
 use crate::turn::{Ended, Helped, Image, Step};
@@ -25,6 +26,12 @@ pub struct Listed {
   pub now: Now,
   /// While a turn runs, this is still about the one before it.
   pub ended: Option<Outcome>,
+  /// In milliseconds since 1970, like the next one.
+  #[serde(default)]
+  pub next_planned: Option<u64>,
+  /// For when the last planned message was that could not go by itself, as long as it waits there to be sent.
+  #[serde(default)]
+  pub missed: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,6 +80,9 @@ pub struct Waiting {
   /// The same as the [`What::Begun`] of the turn that goes on: then it is for the agent that works.
   pub by: Begun,
   pub goes: Goes,
+  /// If its time was planned, in milliseconds since 1970.
+  #[serde(default)]
+  pub was_for: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +109,9 @@ pub struct Entry {
   /// Those of a message or of a tool's answer, whose own `images` are empty here.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub pictures: Vec<Picture>,
+  /// The name of the agent, if the words of [`What::Said`] or [`What::SaidMeanwhile`] are not from the person.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub planned_by: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -110,11 +123,13 @@ pub enum Next {
   Back(u64),
   /// All that waits from now on, in the order in which it goes, and the entries that came until then. Both at once: what an
   /// agent has just got is an entry here and no longer waits. Each opening is told it once, and then with every change.
+  /// With it come all that are planned, the next one first, but for one that a window holds.
   Waiting {
     entries: Vec<Entry>,
     waiting: Vec<Waiting>,
     #[serde(default)]
     untold: Vec<Untold>,
+    planned: Vec<Planned>,
   },
 }
 

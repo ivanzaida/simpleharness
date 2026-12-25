@@ -33,6 +33,7 @@ use tempfile::TempDir;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
+use crate::support::clock::Played;
 use crate::support::keys::MemoryKeys;
 
 pub const CLAUDE: &str = "claude-code";
@@ -244,6 +245,7 @@ pub struct Office {
   pub cast: Cast,
   pub keys: Arc<MemoryKeys>,
   pub project: String,
+  pub clock: Arc<Played>,
   folder: TempDir,
 }
 
@@ -262,6 +264,7 @@ impl Office {
       fs::write(path(file), text).unwrap();
     }
     let keys = Arc::<MemoryKeys>::default();
+    let clock = Played::anywhere();
     let store = Arc::new(Store::open(&path("a.db")).unwrap());
     let settings = SettingsStore::open(store.clone(), keys.clone(), folder.path());
     let settings = Arc::new(settings.await.unwrap());
@@ -295,12 +298,14 @@ impl Office {
       home: Some(path("home")),
       outputs: Outputs::default(),
       lists: Default::default(),
+      clock: clock.clone(),
     };
     Self {
       parts: Arc::new(parts),
       cast,
       keys,
       project,
+      clock,
       folder,
     }
   }
@@ -409,6 +414,7 @@ impl Screen {
         entries,
         waiting,
         untold,
+        ..
       } => {
         self.untold = untold;
         (entries, Some(waiting))

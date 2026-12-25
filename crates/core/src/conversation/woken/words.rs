@@ -12,6 +12,7 @@ const LEAST_BYTES_TOLD: usize = 512;
 const MOST_LINES_RETOLD: usize = 3;
 
 pub const THEN_THE_USER: &str = "\n\nWhat the user has written to you meanwhile comes now.";
+pub const THEN_WHAT_WAS_SENT: &str = "\n\nWhat was sent to you meanwhile comes now.";
 
 pub fn told(all: &[&OfTask], to_helper: bool) -> String {
   let most = (MOST_BYTES_TOLD / all.len().max(1)).max(LEAST_BYTES_TOLD);

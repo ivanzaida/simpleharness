@@ -18,27 +18,27 @@ use super::near::{asks, near, near_in, until};
 use super::screen::{Screen, is_a_sentence, say, with};
 
 #[derive(Clone, Copy, PartialEq)]
-enum Is {
+pub enum Is {
   Good,
   SignedOut,
   Unknown,
   Silent,
 }
 
-struct Desk {
+pub struct Desk {
   goes_on: Semaphore,
   prompts: Mutex<Vec<String>>,
-  is: watch::Sender<Is>,
+  pub is: watch::Sender<Is>,
   asked: AtomicUsize,
   takes: AtomicBool,
 }
 
-struct Seats(Arc<Desk>);
+pub struct Seats(pub Arc<Desk>);
 
 struct Seated(Arc<Desk>);
 
 impl Desk {
-  fn new() -> Arc<Self> {
+  pub fn new() -> Arc<Self> {
     Arc::new(Self {
       goes_on: Semaphore::new(0),
       prompts: Mutex::default(),
@@ -49,11 +49,11 @@ impl Desk {
   }
 
   /// Of an agent that takes messages, only a step if one waits.
-  fn ends(&self, turns: usize) {
+  pub fn ends(&self, turns: usize) {
     self.goes_on.add_permits(turns);
   }
 
-  fn prompts(&self) -> Vec<String> {
+  pub fn prompts(&self) -> Vec<String> {
     self.prompts.lock().unwrap().clone()
   }
 }
@@ -119,7 +119,7 @@ fn rows(screen: &Screen, chat: ChatId) -> Option<Vec<Row>> {
   Some(rows.iter().map(|row| (row.words.clone(), row.goes.clone())).collect())
 }
 
-async fn until_rows(screen: &mut Screen, chat: ChatId, all: &[(&str, Goes)]) {
+pub async fn until_rows(screen: &mut Screen, chat: ChatId, all: &[(&str, Goes)]) {
   let all: Vec<Row> = all
     .iter()
     .map(|(words, goes)| ((*words).to_owned(), goes.clone()))
@@ -127,12 +127,12 @@ async fn until_rows(screen: &mut Screen, chat: ChatId, all: &[(&str, Goes)]) {
   screen.until(|screen| rows(screen, chat).as_ref() == Some(&all)).await;
 }
 
-fn number(screen: &Screen, chat: ChatId, words: &str) -> u64 {
+pub fn number(screen: &Screen, chat: ChatId, words: &str) -> u64 {
   let mut rows = screen.open[&chat].waiting.iter().flatten();
   rows.find(|row| row.words == words).unwrap().number
 }
 
-fn said(screen: &Screen, chat: ChatId) -> Vec<&str> {
+pub fn said(screen: &Screen, chat: ChatId) -> Vec<&str> {
   let entries = screen.open[&chat].entries.iter();
   let said = entries.filter_map(|entry| match &entry.what {
     What::Said(text) => Some(&**text),
@@ -154,17 +154,17 @@ fn after_it() -> Goes {
   Goes::AfterTurn("Scripted".into())
 }
 
-const NOT_SENT: Goes = Goes::NotSent(None);
+pub const NOT_SENT: Goes = Goes::NotSent(None);
 
-struct Set {
-  one: Screen,
-  chat: ChatId,
-  account: String,
-  other_account: String,
-  project: String,
+pub struct Set {
+  pub one: Screen,
+  pub chat: ChatId,
+  pub account: String,
+  pub other_account: String,
+  pub project: String,
 }
 
-async fn set(near: &super::near::Near) -> Set {
+pub async fn set(near: &super::near::Near) -> Set {
   let mut one = Screen::following(near).await;
   let account = one.add_account("Main", "http://127.0.0.1:1").await;
   let other_account = one.add_account("Other", "http://127.0.0.1:1").await;
@@ -378,7 +378,7 @@ fn runner_stops_a_message_whose_turn_is_about_to_begin() {
   });
 }
 
-async fn take_out(screen: &Screen, chat: ChatId, waiting: u64) -> Option<TakenOut> {
+pub async fn take_out(screen: &Screen, chat: ChatId, waiting: u64) -> Option<TakenOut> {
   match screen.ask(Ask::TakeOut { chat, waiting }).await {
     Ok(Reply::TookOut(taken_out)) => taken_out,
     other => panic!("{other:?}"),

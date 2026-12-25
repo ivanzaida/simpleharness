@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
 
+use crate::later::Times;
 use crate::turn::ToolCall;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +73,10 @@ pub enum Need {
   ServerResource {
     server: String,
     uri: Option<String>,
+  },
+  Later {
+    message: String,
+    times: Times,
   },
 }
 

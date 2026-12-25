@@ -33,8 +33,8 @@ pub(crate) const TABLES: &str = "
   ) STRICT;
 ";
 
-/// Behind those of the messages that wait.
-const FIRST: u64 = 3 << 30;
+/// Behind those of the messages that wait and of the planned ones, for a planned one can come to stand beside these.
+const FIRST: u64 = 7 << 29;
 const MOST_PRINTED_BY_ALL: usize = 256 * 1024;
 const LEAST_PRINTED: usize = 1024;
 
@@ -287,9 +287,9 @@ impl State {
   pub fn begins(&mut self, reason: Reason) {
     match reason {
       Reason::Person | Reason::TryAgain => self.hears_the_person(),
-      Reason::Task => self.alone.goes_on(),
+      // After a stop only the person ends the quiet, so a message that an agent has planned leaves it.
+      Reason::Task | Reason::Plan => self.alone.goes_on(),
     }
-    self.news.is_quiet = false;
     self.follows = false;
   }
 

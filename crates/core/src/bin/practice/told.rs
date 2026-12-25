@@ -3,7 +3,11 @@
 
 const CHAT: (&str, &str) = ("<chat>\n", "</chat>\n\n");
 const BEHIND_CUT_OFF: &str = "</cut-off>\n\n";
-const NEW_MESSAGE: &str = "This is the user's new message to you:\n\n";
+const NEW: [&str; 2] = [
+  "This is the user's new message to you:\n\n",
+  "This is the new message to you:\n\n",
+];
+const PLANNED: (&str, &str) = ("[`", " not be here.]\n\n");
 const BEGUN: &str = "\n\n<begun>\n";
 const NO_MESSAGE: [&str; 2] = [
   "Your last answer was cut off before it was finished.",
@@ -44,7 +48,10 @@ impl<'a> Told<'a> {
     };
     let (rest, begun) = rest.split_once(BEGUN).map_or((rest, false), |(rest, _)| (rest, true));
     let rest = rest.trim_start_matches('\n');
-    let message = rest.strip_prefix(NEW_MESSAGE).unwrap_or(rest);
+    let message = NEW.iter().find_map(|new| rest.strip_prefix(new)).unwrap_or(rest);
+    let planned = message.strip_prefix(PLANNED.0);
+    let planned = planned.and_then(|planned| planned.split_once(PLANNED.1));
+    let message = planned.map_or(message, |(_, message)| message);
     let is_again = NO_MESSAGE.iter().any(|begins| message.starts_with(begins));
     let is_message = !is_again && (by_app.is_none() || !message.is_empty());
     Self {
@@ -115,6 +122,13 @@ mod tests {
                b.\n</cut-off>\n\nThis is the user's new message to you:\n\nread";
     let new = Told::of(new);
     assert_eq!((new.before, new.message, new.is_begun), (None, Some("read"), false));
+    let note = "[`Codex` has planned this message with the tool `schedule`, to come now. The user has not written it, and may \
+                not be here.]\n\nread";
+    let behind = format!("<chat>\n[User]\nedit\n</chat>\n\nThis is the new message to you:\n\n{note}");
+    for (told, before) in [(note, None), (&behind, Some("[User]\nedit"))] {
+      let planned = Told::of(told);
+      assert_eq!((planned.before, planned.message), (before, Some("read")));
+    }
   }
 
   #[test]
@@ -125,11 +139,16 @@ mod tests {
                left to do, say so in a few words.";
     let message = format!("{app}\n\nThis is the user's new message to you:\n\nedit, please");
     let again = format!("Your last answer was cut off before it was finished. Go on where you stopped.\n\n{app}");
+    let planned = format!(
+      "{app}\n\nThis is the new message to you:\n\n[`Codex` has planned this message with the tool `schedule`, to come now. \
+       The user has not written it, and may not be here.]\n\nedit, please"
+    );
     let new = format!("<chat>\n[User]\nHi.\n</chat>\n\n{app}");
     let new_again = format!("{new}\n\n<begun>\n[Codex]\nI look.\n</begun>\n\nWhat stands in <begun> was already done.");
     for (prompt, before, message, is_begun) in [
       (app, None, None, false),
       (&message, None, Some("edit, please"), false),
+      (&planned, None, Some("edit, please"), false),
       (&again, None, None, true),
       (&new, Some("[User]\nHi."), None, false),
       (&new_again, Some("[User]\nHi."), None, true),
