@@ -12,15 +12,14 @@ const WORK_WITHOUT_END: Duration = Duration::from_secs(8);
 #[derive(Clone, Copy)]
 pub struct Patience {
   pub between_looks: Duration,
-  /// For a page that waits without working, and for one that does not even get to say how much it has worked.
-  pub longest: Duration,
+  pub longest_unless_it_works: Duration,
 }
 
 impl Default for Patience {
   fn default() -> Self {
     Self {
       between_looks: Duration::from_millis(500),
-      longest: Duration::from_secs(25),
+      longest_unless_it_works: Duration::from_secs(25),
     }
   }
 }
@@ -48,9 +47,9 @@ pub async fn is_too_long(devtools: Arc<Devtools>, session: String, patience: Pat
       }
     }
   };
-  match timeout(patience.longest, works).await {
+  match timeout(patience.longest_unless_it_works, works).await {
     Ok(()) => Silence::Works,
-    Err(_) => Silence::Waits(patience.longest),
+    Err(_) => Silence::Waits(patience.longest_unless_it_works),
   }
 }
 
@@ -75,8 +74,7 @@ mod tests {
 
   const LONG: Duration = Duration::from_secs(60);
 
-  /// Gives the next of `seconds` with each answer, and none after the last.
-  fn page(seconds: Vec<f64>) -> (Arc<Devtools>, AbortOnDropHandle<DuplexStream>) {
+  fn page_that_has_worked(seconds: Vec<f64>) -> (Arc<Devtools>, AbortOnDropHandle<DuplexStream>) {
     let ((to, hears), (mut says, from)) = (tokio::io::duplex(4096), tokio::io::duplex(4096));
     let answers = tokio::spawn(async move {
       let mut hears = BufReader::new(hears);
@@ -99,11 +97,11 @@ mod tests {
     (Arc::new(Devtools::on(to, from)), AbortOnDropHandle::new(answers))
   }
 
-  async fn silence(seconds: Vec<f64>, longest: Duration) -> Silence {
-    let (devtools, _page) = page(seconds);
+  async fn silence(seconds: Vec<f64>, longest_unless_it_works: Duration) -> Silence {
+    let (devtools, _page) = page_that_has_worked(seconds);
     let patience = Patience {
       between_looks: Duration::from_millis(1),
-      longest,
+      longest_unless_it_works,
     };
     timeout(LONG * 2, is_too_long(devtools, "S".into(), patience))
       .await
