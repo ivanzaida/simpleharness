@@ -1,3 +1,4 @@
+mod chat_name;
 mod cursor;
 mod frame;
 mod sign;
@@ -7,6 +8,7 @@ use lurq::app::window::Appearance;
 use lurq::node::color::Color;
 use simpleharness_link::settings::Theme;
 
+pub use self::chat_name::ChatName;
 pub(crate) use self::cursor::keyframes;
 pub use self::cursor::{Cursor, Does, Reach};
 pub use self::frame::{Corners, Frame, Line};

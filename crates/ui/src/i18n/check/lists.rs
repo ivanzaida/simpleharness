@@ -15,6 +15,8 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
       "BrowserForward",
     ],
   ),
+  ("app/src/on_screen/order.rs", &["ComboLBox"]),
+  ("app/src/on_screen/pane.rs", &["NonRudeHWND"]),
   (
     "app/src/registered.rs",
     &[

@@ -11,6 +11,7 @@ pub mod first_start;
 pub mod frame;
 pub mod icon;
 pub mod known;
+pub mod on_screen;
 pub mod outside;
 pub mod place;
 pub mod printed;
