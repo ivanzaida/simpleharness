@@ -92,6 +92,7 @@ fn about(folder: &Path) -> About<'_> {
     mode: Mode::Write,
     tools: &[],
     called: &str::to_owned,
+    servers: &[],
     data: None,
     helper: false,
   }
