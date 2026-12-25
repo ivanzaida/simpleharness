@@ -414,6 +414,7 @@ impl Shared {
           number,
           text: letter.text.clone(),
           images,
+          is_from_app: false,
         }),
         Err(error) => {
           tracing::error!(%error, chat = self.chat, "the pictures of a message cannot be read");

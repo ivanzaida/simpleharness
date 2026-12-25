@@ -184,7 +184,7 @@ pub fn calls(entries: &[Told]) -> Vec<Called<'_>> {
           continue;
         }
         HelperNews::Step(step) => (Some(helped.helper), step),
-        HelperNews::Ended(_) => continue,
+        HelperNews::Woken(_) | HelperNews::Ended(_) => continue,
       },
       _ => continue,
     };

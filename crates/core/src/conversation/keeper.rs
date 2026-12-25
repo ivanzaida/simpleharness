@@ -17,7 +17,7 @@ use super::changes::{self, COUNTING};
 use super::database::{self, Session};
 use super::history::{self, History};
 use super::shared::{Instead, New, Shared, Waiting, WithFiles};
-use super::{Answerer, ChatError};
+use super::{Answerer, ChatError, Reason};
 use crate::agent::{self, AgentError, EarlierPicturesInWords, Letters, Mail, Meanwhile, Part};
 use crate::event::{End, Ended, Event, Failure, FailureKind, Step};
 use crate::question::{Asked, Question};
@@ -27,6 +27,7 @@ use crate::tools::{Image, delegate, find_tools};
 pub(super) struct Begin {
   pub begun: u64,
   pub by: Answerer,
+  pub reason: Reason,
   pub stop: CancellationToken,
 }
 
@@ -60,6 +61,7 @@ impl Begin {
     let (chat, begun) = (shared.chat, self.begun);
     let (agent, account) = (self.by.name.clone(), self.by.account.clone());
     let keeps = self.by.agent.keeps_what_was_cut_off();
+    let again = self.reason == Reason::TryAgain;
     let known = shared.store.read(move |look| {
       let (session, last, lost) = match database::session(look, chat, &agent, &account)? {
         _ if anew => (None, None, begun),
@@ -76,11 +78,12 @@ impl Begin {
         images.filter_map(Result::transpose).collect::<Result<_, _>>()
       };
       let loaded = |history: History| {
-        let parts = history.told().into_iter().map(|part| {
+        let parts = history.told(again).into_iter().map(|part| {
           Ok(Part {
             text: part.text,
             images: load(part.images)?,
             is_earlier: part.is_earlier,
+            is_from_app: part.is_from_app,
           })
         });
         parts.collect::<rusqlite::Result<Vec<_>>>()
@@ -311,7 +314,14 @@ impl Keeper {
         (back.forget)(&went_back.helpers);
         let _ = back.done.send(Ok((went_back.message, went_back.stay_after_all)));
         if let (Some(begun), Some(by)) = (went_back.begun, by) {
-          self.begin(Begin { begun, by, stop }, false).await;
+          let reason = Reason::Person;
+          let given = Begin {
+            begun,
+            by,
+            reason,
+            stop,
+          };
+          self.begin(given, false).await;
         }
       }
     }

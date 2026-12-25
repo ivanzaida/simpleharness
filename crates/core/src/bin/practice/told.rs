@@ -5,7 +5,7 @@ const BEHIND_CUT_OFF: &str = "</cut-off>\n\nThis is the user's new message to yo
 const BEGUN: &str = "\n\n<begun>\n";
 const NO_MESSAGE: [&str; 2] = [
   "Your last answer was cut off before it was finished.",
-  "Your last turn ended before you had said or done anything about the user's last message.",
+  "Your last turn ended before you had said or done anything about the last message.",
 ];
 
 const MOST_REPEATED: usize = 4_000;

@@ -803,7 +803,7 @@ impl State {
       match what {
         HelperNews::Begun { .. } => _ = self.helpers.insert(*helper, self.last),
         HelperNews::Ended(_) => _ = self.helpers.remove(helper),
-        HelperNews::Step(_) => {}
+        HelperNews::Step(_) | HelperNews::Woken(_) => {}
       }
     }
     let entry = Arc::new(Entry {

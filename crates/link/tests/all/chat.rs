@@ -8,6 +8,25 @@ use simpleharness_link::messages::Refusal;
 use simpleharness_link::question::{Choice, Picked, Who};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, SumsUp, ToolCall, take_back};
+use simpleharness_link::woken::{OfTask, TaskEnd};
+
+fn of_task(ended: Option<TaskEnd>) -> OfTask {
+  OfTask {
+    task: 3,
+    who: Who {
+      agent: "Codex".into(),
+      helper_of: Some("Claude Code".into()),
+      helper: Some(1),
+    },
+    call: "call-7".into(),
+    command: "cargo run -- serve".into(),
+    begun: 1_797_000_000_000,
+    ended,
+    lines: vec!["Listening on http://localhost:8080".into()],
+    more_lines: 2,
+    printed: "test result: FAILED".into(),
+  }
+}
 
 fn entry(what: What) -> Entry {
   Entry {
@@ -83,8 +102,17 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
     lines: Some(Lines { added: 3, removed: 1 }),
     who: who.clone(),
   };
+  let ended = |left_running| {
+    Some(TaskEnd {
+      code: -1,
+      at: 1_797_000_252_000,
+      left_running,
+    })
+  };
   let question = 3;
   let kinds = [
+    What::Woken(vec![of_task(ended(false)), of_task(ended(true))]),
+    What::WokenMeanwhile(vec![of_task(None)]),
     What::Said("Fix it.".into()),
     What::SaidMeanwhile("And test it.".into()),
     What::Begun(begun.clone()),
@@ -108,6 +136,7 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
     }),
     helped(HelperNews::Step(Step::Session("a-b".into()))),
     helped(HelperNews::Step(Step::TakenBack(u64::MAX))),
+    helped(HelperNews::Woken(vec![of_task(None)])),
     helped(HelperNews::Ended(Ended::Done)),
     What::Changed(Changed {
       call: "1".into(),

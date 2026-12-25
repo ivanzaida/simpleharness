@@ -245,7 +245,7 @@ fn ran_for(task: &Task) -> String {
   long(end.saturating_sub(task.begun))
 }
 
-fn long(milliseconds: u64) -> String {
+pub(crate) fn long(milliseconds: u64) -> String {
   match milliseconds / 1000 {
     seconds @ ..60 => format!("{seconds}.{} s", milliseconds % 1000 / 100),
     seconds @ 60..3600 => format!("{} min {} s", seconds / 60, seconds % 60),
@@ -477,21 +477,26 @@ impl Tool for ListTasks {
   }
 }
 
+pub(crate) fn first_line(command: &str) -> String {
+  let command = command.trim();
+  let first = command.lines().next().unwrap_or_default();
+  let shown = &first[..first.floor_char_boundary(200)];
+  let more = if shown.len() < command.len() { " ..." } else { "" };
+  format!("`{shown}`{more}")
+}
+
 fn listed(tasks: &[Task]) -> String {
   let line = |task: &Task| {
-    let command = task.command.trim();
-    let first = command.lines().next().unwrap_or_default();
-    let shown = &first[..first.floor_char_boundary(200)];
-    let more = if shown.len() < command.len() { " ..." } else { "" };
     let what = task
       .description
       .as_deref()
       .map(|what| format!(" ({what})"))
       .unwrap_or_default();
     format!(
-      "- Task {} {}: `{shown}`{more}{what}. {} in `{}`, started by {}.\n",
+      "- Task {} {}: {}{what}. {} in `{}`, started by {}.\n",
       task.id,
       stands(task),
+      first_line(&task.command),
       task.shell,
       task.folder,
       task.who.agent

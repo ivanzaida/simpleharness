@@ -1,6 +1,7 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
   Said,
+  Woken,
   Begun,
   Session,
   Changed,
@@ -25,6 +26,7 @@ impl Kind {
     let (_, what) = entry.split_once(r#""what":"#).unwrap_or_default();
     match name_and_rest(what) {
       ("said", _) => Self::Said,
+      ("woken", _) => Self::Woken,
       ("begun", _) => Self::Begun,
       ("changed", _) => Self::Changed,
       ("ended", _) => Self::Ended,
@@ -108,6 +110,8 @@ mod tests {
     };
     for (what, kind) in [
       (What::Said(r#"{"what":{"begun":1}}"#.into()), Kind::Said),
+      (What::Woken(Vec::new()), Kind::Woken),
+      (What::WokenMeanwhile(Vec::new()), Kind::Other),
       (What::Begun(by()), Kind::Begun),
       (What::Step(session()), Kind::Session),
       (What::Step(call_that_looks_like_all_others()), Kind::Other),

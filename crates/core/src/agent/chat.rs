@@ -12,7 +12,7 @@ use simpleharness_link::told::Told;
 use tokio::time::sleep;
 use url::Url;
 
-use super::{Agent, AgentError, Meanwhile, Model, Ran, Source, Standing, Steps, Turn};
+use super::{Agent, AgentError, Model, Ran, Source, Standing, Steps, Turn};
 use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
 use crate::here::past_proxy;
@@ -218,9 +218,9 @@ impl ChatApi {
       // Nobody would read the answers to the last calls, so they are not run.
       if request < MOST_REQUESTS {
         self.run_calls(&mut talk.session, &*turn.tools, steps).await?;
-        for Meanwhile { number, text, images } in steps.mail().waiting().await {
-          talk.session.messages.push(Message::Person { text, images });
-          talk.session.untaken_mail.push(number);
+        for message in steps.mail().waiting().await {
+          talk.session.untaken_mail.push(message.number);
+          talk.session.messages.push(message.into());
         }
       }
     }
