@@ -4,6 +4,7 @@ use std::sync::{Arc, Weak};
 
 use futures_util::future::{BoxFuture, join};
 use simpleharness_link::chat::{ChatId, Message};
+use simpleharness_link::commands::Command;
 use simpleharness_link::later::When;
 use simpleharness_link::messages::{Ask, Reply, With};
 use simpleharness_ui::signals::set;
@@ -12,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 use super::{OnItsWay, delete, list, show_again, stand};
 use crate::chat::message_box::editing::goes_into_the_draft;
 use crate::chat::message_box::just_put::is_put;
+use crate::chat::slash::as_sent;
 use crate::known::chats::list::List;
 use crate::known::chats::stand::Stand;
 use crate::known::connection::{No, another, asking};
@@ -47,10 +49,11 @@ pub fn send(chat: &OpenChat) {
   let editing = chat.editing.get_untracked();
   let draft = chat.draft_with(editing.as_deref());
   let pictures = draft.pictures.get_untracked();
+  let (text, command) = as_sent(chat, &draft);
   let message = Message {
-    text: draft.text.get_untracked(),
+    text,
     images: pictures.iter().map(|picture| picture.image.clone()).collect(),
-    command: None,
+    command,
   };
   if message.text.trim().is_empty() && message.images.is_empty() {
     return;
@@ -110,6 +113,7 @@ impl Sending {
   }
 
   async fn go(mut self, message: Message, with: With) {
+    let command = message.command.clone();
     let said = self.say(message, with.clone()).await;
     let Ok(known) = self.known() else {
       return;
@@ -120,12 +124,12 @@ impl Sending {
       Ok(()) => {
         match &self.editing {
           Some(_) => drop(chat.stops_editing()),
-          None => {
-            set(&chat.draft.text, String::new());
-            set(&chat.draft.pictures, Arc::default());
-          }
+          None => chat.draft.is_emptied(),
         }
         remembered::uses(&known, with);
+        if let Some(Command::Skill { file, .. }) = command {
+          remembered::uses_skill(&known, file);
+        }
         self.shows_it(&known);
       }
       Err(no) => {

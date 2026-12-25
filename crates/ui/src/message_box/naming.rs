@@ -581,7 +581,8 @@ impl Component for Found {
         .clone_from(&offered);
     }
     if !handle.is_open() {
-      return menu(handle);
+      // With its keys, or they would be on the same line again when the same letters are typed the next time.
+      return menu(handle).leaves_focus(keys);
     }
     match offered {
       Some((letters, offers)) => {

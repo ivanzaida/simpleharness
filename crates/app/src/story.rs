@@ -11,7 +11,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use simpleharness_link::changes::Lines;
-use simpleharness_link::chat::{Begun, ChatId, Next, Picture, Question};
+use simpleharness_link::chat::{Begun, ChatId, Compacted, Next, Picture, Question};
+use simpleharness_link::commands::Command;
 use simpleharness_link::later::Every;
 use simpleharness_link::question::Who;
 use simpleharness_link::task::Task;
@@ -100,6 +101,8 @@ pub enum Says {
     /// In milliseconds since 1970, like `ended`.
     at: u64,
     is_meanwhile: bool,
+    /// The text begins with it.
+    command: Option<Command>,
   },
   Agent {
     by: Begun,
@@ -120,6 +123,7 @@ pub enum Says {
   SummedUp {
     agent: String,
   },
+  Compacts(Compacts),
   End(End),
   Woken(Woken),
   GoesOnFrom {
@@ -254,6 +258,17 @@ pub struct End {
   /// Never [`Ended::Done`].
   pub how: Ended,
   pub by: Begun,
+  pub is_last: bool,
+}
+
+/// An agent sums up the whole chat, because the person wants it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Compacts {
+  pub by: Begun,
+  pub keep: String,
+  /// `None` while it works.
+  pub became: Option<Compacted>,
+  /// Nothing was said or done after it, so it can be tried again.
   pub is_last: bool,
 }
 

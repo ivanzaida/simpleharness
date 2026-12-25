@@ -184,12 +184,14 @@ impl Chat {
         text,
         pictures,
         is_meanwhile,
+        command,
       } => {
         let says = Says::You {
           text: text.clone(),
           pictures: pictures.clone(),
           at,
           is_meanwhile: *is_meanwhile,
+          command: command.clone(),
         };
         match is_meanwhile {
           true => lane.said_meanwhile(number, says),
@@ -248,6 +250,8 @@ impl Chat {
         lane.goes_on();
         lane.has_summed_up(number);
       }
+      News::Compacts { by, keep } => lane.compacts(number, by, keep),
+      News::Compacted(became) => lane.compacted(became),
       News::Ended(how) => match helper.and_then(|helper| self.helpers.get_mut(&helper)) {
         Some(helping) => {
           helping.ends(number, at, how);

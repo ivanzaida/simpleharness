@@ -124,7 +124,7 @@ fn items(lines: &[Arc<Line>]) -> Vec<Item> {
   for (at, line) in lines.iter().enumerate() {
     let begins = matches!(line.says, Says::You { .. } | Says::Agent { .. });
     let is_woken = matches!(line.says, Says::Woken(_));
-    let is_block = begins || is_woken || matches!(line.says, Says::GoesOnFrom { .. });
+    let is_block = begins || is_woken || matches!(line.says, Says::GoesOnFrom { .. } | Says::Compacts(_));
     if is_block {
       items.extend(reply.take().and_then(|reply| reply.under()));
     }
