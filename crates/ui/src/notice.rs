@@ -129,6 +129,15 @@ struct Said {
   shade: Shade,
 }
 
+/// The sign that lurq puts there for an object comes from another font, which would move the letters beside it.
+pub(crate) fn object_among(letters: &TextStyle) -> TextStyle {
+  TextStyle {
+    font_size: 1.0,
+    line_height: letters.line_height * letters.font_size,
+    ..letters.clone()
+  }
+}
+
 /// lurq breaks a path behind the colon of its drive and behind a hyphen, but behind no folder. An object stays whole, and a
 /// line may end behind it.
 struct WithPaths;
@@ -147,12 +156,7 @@ impl Component for WithPaths {
       color: look.palette_color(shade),
       ..look.typography_style(Type::Label.wrapped())
     };
-    // The sign that lurq puts there for an object comes from another font, which would move the letters beside it.
-    let object = TextStyle {
-      font_size: 1.0,
-      line_height: style.line_height * style.font_size,
-      ..style.clone()
-    };
+    let object = object_among(&style);
     let parts = parts(&text);
     let folders = parts.iter().filter(|part| part.is_whole);
     let folders = folders.map(|part| line(part.text, shade).nowrap().copy_text(part.text));

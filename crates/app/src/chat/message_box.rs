@@ -24,6 +24,7 @@ use crate::chat::attached::queue::{Message, Queue};
 use crate::chat::attached::{Attaching, Pictures};
 use crate::chat::going_back::brings_back_the_words;
 use crate::chat::models::choice::listed;
+use crate::chat::naming::Naming;
 use crate::desk::Desk;
 use crate::known::{OpenChat, Opening};
 use crate::place::{Page, Place};
@@ -39,6 +40,7 @@ pub struct MessageBox {
   desk: Desk,
   chat: OpenChat,
   pictures: Pictures,
+  naming: Arc<Naming>,
   agent: Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync>,
   on_press: Arc<dyn Fn(Press) + Send + Sync>,
 }
@@ -53,8 +55,9 @@ impl Component for MessageBox {
       let (desk, chat, add) = (desk.clone(), chat.clone(), add.clone());
       Arc::new(move |ctx: &mut Ctx| who_answers(ctx, &desk, &chat, &add))
     };
+    let naming = Arc::new(Naming::new(desk.clone(), chat.clone()));
     let on_press = {
-      let (words, focus) = (Words::of(ctx), ctx.focus_handle());
+      let (words, focus, naming) = (Words::of(ctx), ctx.focus_handle(), naming.clone());
       let attaching = Attaching {
         desk: desk.clone(),
         chat: chat.clone(),
@@ -71,6 +74,7 @@ impl Component for MessageBox {
         Press::Pasted(picture) => attaching.pasted(picture),
         Press::Files(files) => attaching.files(files),
         Press::StopsEditing => editing::ends(&attaching.desk, &attaching.chat),
+        Press::LooksFor(letters) => naming.looks_for(letters),
       })
     };
     ctx.on_effect(editing::outlives_its_message(&chat));
@@ -79,6 +83,7 @@ impl Component for MessageBox {
       pictures: Pictures::new(desk.clone(), chat.clone()),
       desk,
       chat,
+      naming,
       agent,
       on_press,
     }
@@ -97,6 +102,8 @@ impl Component for MessageBox {
       pictures,
       state,
       focus: self.desk.places.message_box().clone(),
+      names_files: chat.project.with(Option::is_some),
+      names: self.naming.names.clone(),
       agent: self.agent.clone(),
       on_press: self.on_press.clone(),
     };
