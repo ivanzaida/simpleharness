@@ -32,7 +32,7 @@ fn draw(_: &mut Ctx) -> Element {
       tried(begins("later", false, false)),
     )
     .state(
-      "For a planned message its page begins with the time that this has",
+      "For a planned message, also one with a time that is in no list",
       tried(begins("later-series", true, false)),
     )
     .state("While it cannot be sent", tried(begins("later-disabled", false, true)));
@@ -76,8 +76,8 @@ impl Component for Tried {
       said,
       times: begins.changes_a_series.then(|| Times {
         next: now + TOMORROW,
-        every: Some(Every::Weekday),
-        clock: "08:30".to_owned(),
+        every: Some(Every::Minutes(45)),
+        clock: "09:07".to_owned(),
         end: None,
       }),
       on_send,

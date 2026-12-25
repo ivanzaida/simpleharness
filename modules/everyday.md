@@ -413,8 +413,8 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
 - **Given.** Tasks 85 and 86: the rows of what waits, the pencil and the cross. The frames `send-later-menu`, `send-later-a-time`, `messages-planned`, `message-missed`, `schedule-to-allow` and `item-later`, on the page
   `Waking and Later`; the user has said yes to them.
 - **Done when.**
-  - Once something is in the box a small clock stands right of the "+", "Send later": in an hour, tomorrow at 9:00, or at another time, with a day, a time and whether again: every day, every weekday, every so many
-    minutes, five at least. Send stays where it is and as it is. A time that is over or no time at all says so there. What is planned stands in the rows above the box with its time, a pencil and a cross, and, while
+  - Once something is in the box a small clock stands right of the "+", "Send later": in an hour, tomorrow at 9:00, or at another time, with a day, a time and whether again, all three chosen from lists: section 112 says how. Send stays where it is
+    and as it is. A time that is over says so there. What is planned stands in the rows above the box with its time, a pencil and a cross, and, while
     nothing works, an arrow that sends it now. The sidebar shows a small clock in a column of its own beside a chat that has some.
   - `schedule` takes the message, `at` or `every`, and `until` or `times`; it lists what is planned in this chat and takes one back. The time is that of this computer, and the answer says it whole, with the day.
     Planning asks the person, with the message, the time and how often, except in Autopilot. An agent finds the tool through `find_tools`. 20 for a chat at most; what an agent
