@@ -356,8 +356,9 @@ fn approvals_say_when_an_agent_wants_to_go_on_how_often_and_until_when() {
       "approval-later-first",
     ),
   ] {
-    asked(&mut screen, asks("schedule", [need]));
+    let question = asked(&mut screen, asks("schedule", [need]));
     screen.picture(picture);
+    withdrawn(&mut screen, question);
   }
 }
 
