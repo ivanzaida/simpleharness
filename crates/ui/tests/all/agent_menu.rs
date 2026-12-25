@@ -237,6 +237,20 @@ fn agent_menu_keeps_what_helps_in_view_below_a_sentence_of_any_length() {
   assert!(sentence(&screen) > ends);
 }
 
+#[test]
+fn agent_menu_scrolls_a_long_sentence_with_the_wheel_held_down() {
+  let mut screen = account(SMALLEST, signed_out(&NOT_REACHED.repeat(30)));
+  // In a menu the focus goes with the pointer.
+  screen.hover("agent-menu-why");
+  let (begins, focused) = (sentence(&screen), screen.focus());
+  screen.drag_wheel("agent-menu-why", (0.0, 60.0));
+  assert!(sentence(&screen) < begins - 20.0);
+  screen.drag_wheel("agent-menu-why", (0.0, -200.0));
+  assert_eq!(sentence(&screen), begins);
+  assert!(screen.is_there("menu") && !screen.is_pulled());
+  assert_eq!(screen.focus(), focused);
+}
+
 fn said_by(quad: &Quad) -> Option<&str> {
   match &quad.content {
     QuadContent::Text { text, .. } => Some(text),
