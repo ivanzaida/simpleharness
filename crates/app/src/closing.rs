@@ -58,7 +58,7 @@ struct ChatThatGoesOn {
   what: What,
 }
 
-/// The order counts, and of planned ones the next comes first.
+/// The order counts.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum What {
   IsBusy(Busy),
@@ -202,16 +202,12 @@ fn keep_working_and_close(desk: &Desk) {
 fn stop_all_and_close(desk: &Desk, stopping: &Errand, opened: &Opened) {
   let (known, closes, dialogs, opened) = (desk.known.clone(), desk.clone(), desk.dialogs.clone(), opened.clone());
   let stop = async move {
-    let stopped = known.stop_all().await;
     // The cross and Esc work meanwhile, and then the window is to stay.
-    let is_wanted = dialogs.all().with_untracked(|all| all.contains(&opened));
-    if stopped.is_err() || !is_wanted {
-      let _ = known.ask(Ask::KeepWorking).await;
-    }
-    stopped.map(|()| is_wanted)
+    let is_wanted = || dialogs.all().with_untracked(|all| all.contains(&opened));
+    known.stop_all(is_wanted).await
   };
-  stopping.run(desk, stop, move |is_wanted| {
-    if is_wanted {
+  stopping.run(desk, stop, move |has_stopped| {
+    if has_stopped {
       close(&closes);
     }
   });

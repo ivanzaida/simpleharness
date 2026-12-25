@@ -38,6 +38,7 @@ pub struct Line {
   here: Mutex<Option<Here>>,
   last_there: watch::Sender<u64>,
   times_not_reached: watch::Sender<u64>,
+  stops: AtomicU64,
   lost_at: AtomicU64,
   again: Arc<Notify>,
   over: CancellationToken,
@@ -156,22 +157,35 @@ pub fn until_answered(
   });
 }
 
-pub async fn stop_all(known: &Known) -> Result<(), Refusal> {
-  loop {
+/// `false` if it is not wanted any more by the end, and then all goes on.
+pub async fn stop_all(known: &Known, is_wanted: impl Fn() -> bool) -> Result<bool, Refusal> {
+  let stops = &known.0.line.stops;
+  let own = stops.fetch_add(1, Ordering::Relaxed) + 1;
+  let stopped = loop {
     let mut not_reached = known.0.line.times_not_reached.subscribe();
     let another = another(known);
     let is_gone = |connection: &Connection| matches!(connection, Connection::Gone { .. });
     match asking(known, Ask::StopAll).await {
-      Ok(_) => return Ok(()),
-      Err(No::Lost(_)) if known.connection().with_untracked(is_gone) => return Ok(()),
+      Ok(_) => break Ok(()),
+      Err(No::Lost(_)) if known.connection().with_untracked(is_gone) => break Ok(()),
       Err(No::Lost(_)) => tokio::select! {
         () = another => {}
         // Without a runner nothing goes on.
-        _ = not_reached.changed() => return Ok(()),
+        _ = not_reached.changed() => break Ok(()),
       },
-      Err(no) => return Err(no.refusal()),
+      Err(no) => break Err(no.refusal()),
     }
+    if !is_wanted() {
+      return Ok(false);
+    }
+  };
+  let is_wanted = is_wanted();
+  // Whoever has pressed once more meanwhile decides for both.
+  let is_the_last = stops.load(Ordering::Relaxed) == own;
+  if is_the_last && (stopped.is_err() || !is_wanted) {
+    let _ = ask(known, Ask::KeepWorking).await;
   }
+  stopped.map(|()| is_wanted)
 }
 
 async fn ask_another(
