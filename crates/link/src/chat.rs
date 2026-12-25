@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::approval::{Approval, Decision, Mode};
 use crate::changes::Edited;
-use crate::later::Planned;
+use crate::later::{Planned, PlannedBy};
 use crate::messages::Refusal;
 use crate::question::{Choice, Picked, PlanReply, ProposedPlan, Who};
 use crate::turn::{Ended, Helped, Image, Step};
@@ -29,6 +29,9 @@ pub struct Listed {
   /// In milliseconds since 1970, like the next one.
   #[serde(default)]
   pub next_planned: Option<u64>,
+  /// Whether an agent has planned any of what is planned, as far as the person has not changed it since.
+  #[serde(default)]
+  pub agent_has_planned: bool,
   /// For when the last planned message was that could not go by itself, as long as it waits there to be sent.
   #[serde(default)]
   pub missed: Option<u64>,
@@ -112,9 +115,9 @@ pub struct Entry {
   /// Those of a message or of a tool's answer, whose own `images` are empty here.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub pictures: Vec<Picture>,
-  /// The name of the agent, if the words of [`What::Said`] or [`What::SaidMeanwhile`] are not from the person.
+  /// Then the words of [`What::Said`] or [`What::SaidMeanwhile`] are those of an agent and not of the person.
   #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub planned_by: Option<String>,
+  pub planned_by: Option<PlannedBy>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

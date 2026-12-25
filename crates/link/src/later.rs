@@ -48,6 +48,45 @@ pub struct End {
   pub times_left: u32,
 }
 
+/// Of a series, counting those that were missed as well.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OneOf {
+  pub number: u32,
+  pub all: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "Written")]
+pub struct PlannedBy {
+  /// By the name that the person knows.
+  pub agent: String,
+  /// `None` also if somebody has sent it before its time.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub one_of: Option<OneOf>,
+}
+
+/// The first chats with planned messages have only the name.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Written {
+  Name(String),
+  Whole {
+    agent: String,
+    #[serde(default)]
+    one_of: Option<OneOf>,
+  },
+}
+
+impl From<Written> for PlannedBy {
+  fn from(written: Written) -> Self {
+    let (agent, one_of) = match written {
+      Written::Name(agent) => (agent, None),
+      Written::Whole { agent, one_of } => (agent, one_of),
+    };
+    Self { agent, one_of }
+  }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Planned {
   /// No entry and no message that waits has the same. One that goes only once keeps it when it has to wait.

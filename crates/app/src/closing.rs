@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::core::{Memo, Signal};
@@ -5,6 +7,7 @@ use lurq::node::Element;
 use simpleharness_link::chat::Listed;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::visible::written_out;
+use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::{main, quiet};
 use simpleharness_ui::dialog::{buttons, question, refused, says};
 use simpleharness_ui::i18n::Words;
@@ -12,13 +15,13 @@ use simpleharness_ui::rows::{Entry, Mark, card, folding, row};
 
 use crate::desk::Desk;
 use crate::errand::Errand;
-use crate::known::{Busy, Known};
+use crate::known::{Busy, Connection, Known};
 use crate::place::{Dialog, Opened};
 
 const AT_FIRST: usize = 3;
 
 pub fn ask(desk: &Desk) {
-  if busy_chats(&desk.known).is_empty() {
+  if !GoesOn::now(&desk.known).is_asked_about {
     close(desk);
     return;
   }
@@ -42,39 +45,83 @@ fn close(desk: &Desk) {
 }
 
 #[derive(Clone, PartialEq)]
-struct BusyChat {
+struct GoesOn {
+  chats: Vec<ChatThatGoesOn>,
+  have_planned: usize,
+  is_asked_about: bool,
+}
+
+#[derive(Clone, PartialEq)]
+struct ChatThatGoesOn {
   chat: Listed,
   project: String,
-  busy: Busy,
+  what: What,
 }
 
-/// What ran in a runner went with it, so without one there are none.
-fn busy_chats(known: &Known) -> Vec<BusyChat> {
-  // All are read before anything is decided: a memo follows only what its first run has read.
-  let (is_there, settings, chats) = (known.is_there(), known.settings().get(), known.chats().get());
-  if !is_there {
-    return Vec::new();
+/// The order counts, and of planned ones the next comes first.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum What {
+  IsBusy(Busy),
+  HasPlanned { next: u64 },
+}
+
+impl GoesOn {
+  fn now(known: &Known) -> Self {
+    // All are read before anything is decided: a memo follows only what its first run has read.
+    let (settings, chats, connection) = (known.settings().get(), known.chats().get(), known.connection().get());
+    // What ran in a runner went with it. What is planned goes with the next one, and that is being started already.
+    let is_there = connection == Connection::There;
+    let has_runner = !matches!(connection, Connection::Gone { .. });
+    let (mut have_planned, mut is_asked_about) = (0, false);
+    let goes_on = chats.iter().filter_map(|shown| {
+      let (chat, project) = (&shown.chat, settings.project(&shown.chat.project));
+      let busy = Busy::of(shown).filter(|_| is_there);
+      // In a project that was removed nothing goes.
+      let next = chat.next_planned.filter(|_| has_runner && project.is_some());
+      have_planned += usize::from(next.is_some());
+      // What only the person has planned goes without the window, as they wanted it.
+      is_asked_about |= busy.is_some() || (next.is_some() && chat.agent_has_planned);
+      let what = busy.map(What::IsBusy);
+      let project = project.map_or(chat.project.as_str(), |project| project.name());
+      Some(ChatThatGoesOn {
+        chat: chat.clone(),
+        project: written_out(project).into_owned(),
+        what: what.or(next.map(|next| What::HasPlanned { next }))?,
+      })
+    });
+    let mut chats: Vec<_> = goes_on.collect();
+    chats.sort_by_key(|chat| chat.what);
+    Self {
+      chats,
+      have_planned,
+      is_asked_about,
+    }
   }
-  let busy = chats.iter().filter_map(|shown| {
-    let folder = &shown.chat.project;
-    let project = settings
-      .project(folder)
-      .map_or(folder.as_str(), |project| project.name());
-    Some(BusyChat {
-      chat: shown.chat.clone(),
-      project: written_out(project).into_owned(),
-      busy: Busy::of(shown)?,
-    })
-  });
-  let mut busy: Vec<_> = busy.collect();
-  busy.sort_by_key(|chat| chat.busy);
-  busy
+
+  fn says(&self, words: &Words) -> Option<Arc<str>> {
+    let is_waited_for = |chat: &ChatThatGoesOn| chat.what == What::IsBusy(Busy::Waits);
+    let waits = self.chats.iter().any(is_waited_for).then(|| words.t("closing.waits"));
+    let planned = (self.have_planned > 0).then(|| words.t_count("closing.planned", self.have_planned));
+    match (waits, planned) {
+      (Some(waits), Some(planned)) => {
+        Some(words.t_args("closing.waits_and_planned", [("waits", waits), ("planned", planned)]))
+      }
+      (waits, planned) => waits.or(planned),
+    }
+  }
 }
 
-impl BusyChat {
-  fn row(&self, words: &Words) -> Element {
+impl ChatThatGoesOn {
+  fn row(&self, words: &Words, clock: &Clock) -> Element {
     let row = row(&words.chat_name(&self.chat)).detail(self.project.as_str());
-    with_state(row.key(self.chat.id.to_string()), self.busy, words).into()
+    let row = row.key(self.chat.id.to_string());
+    match self.what {
+      What::IsBusy(busy) => with_state(row, busy, words).into(),
+      What::HasPlanned { next } => {
+        let next = words.for_time(next, clock.by_the_minute(), &clock.zone());
+        row.symbol("clock").note(&*next).into()
+      }
+    }
   }
 }
 
@@ -94,7 +141,7 @@ pub struct ClosingProps {
 
 pub struct Closing {
   desk: Desk,
-  chats: Memo<Vec<BusyChat>>,
+  goes_on: Memo<GoesOn>,
   has_all: Signal<bool>,
   stopping: Errand,
 }
@@ -107,7 +154,7 @@ impl Component for Closing {
     let known = desk.known.clone();
     Self {
       desk,
-      chats: ctx.memo(move || busy_chats(&known)),
+      goes_on: ctx.memo(move || GoesOn::now(&known)),
       has_all: ctx.signal(false),
       stopping: Errand::default(),
     }
@@ -117,9 +164,9 @@ impl Component for Closing {
     let opened = ctx.props::<ClosingProps>().opened.clone();
     let words = Words::of(ctx);
     let (is_stopping, refusal) = (self.stopping.is_busy(), self.stopping.refused());
-    let chats = self.chats.get();
-    let waits = chats.first().is_some_and(|first| first.busy == Busy::Waits);
-    let rows: Vec<_> = chats.iter().map(|chat| chat.row(&words)).collect();
+    let goes_on = self.goes_on.get();
+    let rows = goes_on.chats.iter().map(|chat| chat.row(&words, &self.desk.clock));
+    let rows: Vec<_> = rows.collect();
     let card = (!rows.is_empty()).then(|| card().child(folding(ctx, "closing-more", &self.has_all, AT_FIRST, rows)));
     let presses = self.desk.keys.presses();
     let stop = {
@@ -134,27 +181,38 @@ impl Component for Closing {
       main(&words.t("closing.keep"))
         .id("closing-keep")
         .disabled(is_stopping)
-        .on_click(presses.once("closing-keep", move || close(&desk)))
+        .on_click(presses.once("closing-keep", move || keep_working_and_close(&desk)))
     };
     question(ctx, &opened, &words.t("closing.title"))
       .id("closing")
       .children(card)
-      .children(waits.then(|| says(&words.t("closing.waits"))))
+      .children(goes_on.says(&words).map(|what| says(&what)))
       .children(refusal.map(|refusal| refused(&words.told(&refusal.told))))
       .footer(buttons([stop, keep]))
   }
 }
 
+/// Another window can have stopped everything, and then the last word counts.
+fn keep_working_and_close(desk: &Desk) {
+  let known = desk.known.clone();
+  desk.spawn(async move { drop(known.ask(Ask::KeepWorking).await) });
+  close(desk);
+}
+
 fn stop_all_and_close(desk: &Desk, stopping: &Errand, opened: &Opened) {
-  if busy_chats(&desk.known).is_empty() {
-    close(desk);
-    return;
-  }
-  let (asks, opened) = (desk.clone(), opened.clone());
-  stopping.ask(desk, Ask::StopAll, move |_| {
+  let (known, closes, dialogs, opened) = (desk.known.clone(), desk.clone(), desk.dialogs.clone(), opened.clone());
+  let stop = async move {
+    let stopped = known.stop_all().await;
     // The cross and Esc work meanwhile, and then the window is to stay.
-    if asks.dialogs.all().with_untracked(|all| all.contains(&opened)) {
-      close(&asks);
+    let is_wanted = dialogs.all().with_untracked(|all| all.contains(&opened));
+    if stopped.is_err() || !is_wanted {
+      let _ = known.ask(Ask::KeepWorking).await;
+    }
+    stopped.map(|()| is_wanted)
+  };
+  stopping.run(desk, stop, move |is_wanted| {
+    if is_wanted {
+      close(&closes);
     }
   });
 }

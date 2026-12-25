@@ -1,9 +1,11 @@
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use lurq::app::App;
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, FocusHandle, Timeout};
+use lurq::app::ctx::{Ctx, Timeout};
 use lurq::app::theme::IconSize;
 use lurq::components::{self, Column};
 use lurq::core::{ElementRef, Signal};
@@ -20,14 +22,18 @@ use crate::controls::{icon_button, scroll, tip};
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
 use crate::pane::{begin, in_one_line, joined};
-use crate::rows::{Tip, cut, noted};
+use crate::rows::{LEAST_OF_A_NAME, Tip, cut, noted};
+use crate::signals::set;
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
+use crate::woken::wide;
 use crate::words;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 /// With more than three a part of one more is seen, by which one knows that there are others.
 const MOST: f32 = 3.5 * height::FIELD;
 const READ_OUT: usize = 60;
+const SYMBOL: f32 = 14.0;
+const BUTTON: f32 = 28.0;
 const RESTS: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -189,6 +195,7 @@ struct Rows {
   scrolled: ScrollState,
   /// Has the focus once the row that had it goes: an Enter that was meant for it must press nothing else.
   rest: ElementRef,
+  buttons: Mutex<BTreeMap<u64, Buttons>>,
   closed: Signal<()>,
   rested: Timeout,
 }
@@ -203,6 +210,7 @@ impl Component for Rows {
       places,
       scrolled: ScrollState::new(),
       rest: ElementRef::new(),
+      buttons: Mutex::default(),
       closed,
       rested,
     }
@@ -226,6 +234,9 @@ impl Component for Rows {
       true => self.rested.restart(),
       false => self.rested.cancel(),
     }
+    if self.loses_the_row_with_the_focus(&messages) {
+      ctx.focus(&self.rest);
+    }
     let rest = components::Row::new()
       .absolute_position(0.0, 0.0)
       .size(0.0, 0.0)
@@ -244,7 +255,7 @@ impl Component for Rows {
           let row = RowProps {
             id: id.as_str().into(),
             message: message.clone(),
-            rest: self.rest.clone(),
+            buttons: self.buttons_of(number),
             on_press: on_press.clone(),
           };
           Element::component_keyed::<Row>(id, row)
@@ -283,6 +294,23 @@ impl Component for Rows {
 }
 
 impl Rows {
+  fn buttons(&self) -> MutexGuard<'_, BTreeMap<u64, Buttons>> {
+    self.buttons.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
+  fn buttons_of(&self, number: u64) -> Buttons {
+    self.buttons().entry(number).or_default().clone()
+  }
+
+  /// Not asked by the row as it goes: with all of them, as another chat is opened, that would take the focus from where the page
+  /// has just put it.
+  fn loses_the_row_with_the_focus(&self, there: &[Message]) -> bool {
+    let is_gone = |number: &u64| !there.iter().any(|message| message.number == *number);
+    let gone: Vec<_> = self.buttons().extract_if(.., |number, _| is_gone(number)).collect();
+    let mut buttons = gone.iter().flat_map(|(_, buttons)| buttons);
+    buttons.any(|button| button.focus_signal().get_untracked())
+  }
+
   fn brings_into_view(&self, place: usize) {
     let top = Space::Xs.px() + place as f32 * height::FIELD;
     let bottom = top + height::FIELD + Space::Xs.px();
@@ -304,11 +332,13 @@ fn closes(places: &Arc<Places>, closed: &Signal<()>) -> impl Fn() + Send + Sync 
   }
 }
 
+type Buttons = [ElementRef; 3];
+
 #[derive(Clone)]
 struct RowProps {
   id: Arc<str>,
   message: Message,
-  rest: ElementRef,
+  buttons: Buttons,
   on_press: OnPress,
 }
 
@@ -319,20 +349,20 @@ impl PartialEq for RowProps {
 }
 
 struct Row {
-  focus: FocusHandle,
-  buttons: [ElementRef; 3],
-  rest: ElementRef,
+  row: ElementRef,
+  width: Signal<f32>,
 }
 
 impl Component for Row {
   type Props = RowProps;
 
-  fn create(ctx: &mut Ctx) -> Self {
-    Self {
-      focus: ctx.focus_handle(),
-      buttons: Default::default(),
-      rest: ctx.props::<RowProps>().rest.clone(),
-    }
+  fn create(_: &mut Ctx) -> Self {
+    let (row, width) = (ElementRef::new(), Signal::new(0.0));
+    row.observe_rect_before_paint({
+      let width = width.clone();
+      move |row| set(&width, row.width)
+    });
+    Self { row, width }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -352,12 +382,13 @@ impl Component for Row {
       .spacing(Space::Sm)
       .align_items(Alignment::Center)
       .with_children(says)
-      .with_children(pictures.map(|many| noted(&many, Type::Label, Shade::Soft)));
+      .with_children(pictures.as_deref().map(|many| noted(many, Type::Label, Shade::Soft)));
     // The arrow comes and goes, so all that is always there is mounted before it.
     let controls = self.controls(ctx, &words);
-    let goes = goes(ctx, &words, &message.goes);
+    let goes = self.goes(ctx, &words, &message, &line, pictures.as_deref());
     components::Row::new()
       .id(id)
+      .ref_element(self.row.clone())
       .width(ALL)
       .height(height::FIELD)
       .padding_left(Space::Sm)
@@ -369,18 +400,37 @@ impl Component for Row {
       .child(goes)
       .child(controls)
   }
-
-  fn on_unmounted(&self) {
-    if self.buttons.iter().any(|button| button.focus_signal().get_untracked()) {
-      self.focus.focus(&self.rest);
-    }
-  }
 }
 
 impl Row {
+  fn goes(&self, ctx: &mut Ctx, words: &Words, message: &Message, line: &str, pictures: Option<&str>) -> Element {
+    let says = match &message.goes {
+      goes @ (Goes::Planned { .. } | Goes::Missed { .. }) => {
+        let time = AtItsTimeProps {
+          goes: goes.clone(),
+          width_of_row: self.width.clone(),
+          beside: needs_beside_the_time(ctx.app_ref(), message, line, pictures),
+        };
+        return ctx.mount_keyed::<AtItsTime>("time", time);
+      }
+      Goes::Now => words.t("waiting.now"),
+      Goes::AfterStep => words.t("waiting.after_step"),
+      Goes::AfterTurn { agent } => words.t_args("waiting.after_turn", [("agent", written_out(agent))]),
+      Goes::NotSent { .. } => words.t("waiting.not_sent"),
+      Goes::Asked { agent } => words.t_args("waiting.asked", [("agent", written_out(agent))]),
+    };
+    match &message.goes {
+      Goes::NotSent { why: Some(why) } => tip(why).mount(ctx, noted(&says, Type::Label, Shade::Soft)),
+      _ => cut(&says, Type::Label).detail().into(),
+    }
+  }
+
   fn controls(&self, ctx: &mut Ctx, words: &Words) -> components::Row {
     let RowProps {
-      id, message, on_press, ..
+      id,
+      message,
+      buttons,
+      on_press,
     } = ctx.props::<RowProps>().clone();
     let begins = match message.words.trim().is_empty() {
       true => words.t_count("waiting.pictures", message.pictures),
@@ -394,7 +444,7 @@ impl Row {
         .size(ButtonSize::Xs)
         .disabled(is_asked)
         .tooltip(tip(&says))
-        .ref_element(self.buttons[press as usize].clone())
+        .ref_element(buttons[press as usize].clone())
         .on_click(presses.once(&id, move || on_press(number, press)))
         .id(id)
         .mount(ctx)
@@ -430,18 +480,25 @@ impl Row {
   }
 }
 
-fn goes(ctx: &mut Ctx, words: &Words, goes: &Goes) -> Element {
-  let says = match goes {
-    Goes::Planned { .. } | Goes::Missed { .. } => return ctx.mount_keyed::<AtItsTime>("time", goes.clone()),
-    Goes::Now => words.t("waiting.now"),
-    Goes::AfterStep => words.t("waiting.after_step"),
-    Goes::AfterTurn { agent } => words.t_args("waiting.after_turn", [("agent", written_out(agent))]),
-    Goes::NotSent { .. } => words.t("waiting.not_sent"),
-    Goes::Asked { agent } => words.t_args("waiting.asked", [("agent", written_out(agent))]),
-  };
-  match goes {
-    Goes::NotSent { why: Some(why) } => tip(why).mount(ctx, noted(&says, Type::Label, Shade::Soft)),
-    _ => cut(&says, Type::Label).detail().into(),
+/// With no more of the words than has to be there.
+fn needs_beside_the_time(app: &App, message: &Message, line: &str, pictures: Option<&str>) -> f32 {
+  let gap = Space::Sm.px();
+  let words = wide(app, line, Type::Label).min(LEAST_OF_A_NAME);
+  let pictures = pictures.map_or(0.0, |many| gap + wide(app, many, Type::Label));
+  let buttons = if message.can_go_now { 3.0 } else { 2.0 };
+  4.0 * gap + SYMBOL + words + pictures + buttons * BUTTON
+}
+
+#[derive(Clone)]
+struct AtItsTimeProps {
+  goes: Goes,
+  width_of_row: Signal<f32>,
+  beside: f32,
+}
+
+impl PartialEq for AtItsTimeProps {
+  fn eq(&self, other: &Self) -> bool {
+    (&self.goes, self.beside) == (&other.goes, other.beside) && self.width_of_row.id() == other.width_of_row.id()
   }
 }
 
@@ -451,19 +508,33 @@ struct AtItsTime {
 }
 
 impl Component for AtItsTime {
-  type Props = Goes;
+  type Props = AtItsTimeProps;
 
   fn create(ctx: &mut Ctx) -> Self {
     Self { clock: Clock::of(ctx) }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let (goes, words) = (ctx.props::<Goes>().clone(), Words::of(ctx));
+    let AtItsTimeProps {
+      goes,
+      width_of_row,
+      beside,
+    } = ctx.props::<AtItsTimeProps>().clone();
+    let words = Words::of(ctx);
     let (now, zone) = (self.clock.by_the_minute(), self.clock.zone());
     let (parts, more) = match goes {
       Goes::Planned { times } => {
-        let says = words.planned_with_the_next(&times, now, &zone).to_string();
-        (vec![(says, Shade::Soft)], words.planned_end(&times, now, &zone))
+        let whole = words.planned_with_the_next(&times, now, &zone);
+        let (width, end) = (width_of_row.get(), words.planned_end(&times, now, &zone));
+        let has_room = width == 0.0 || beside + wide(ctx.app_ref(), &whole, Type::Label) <= width;
+        let (says, more) = match has_room || times.every.is_none() {
+          true => (whole, end),
+          false => {
+            let lines: Vec<_> = [Some(whole), end].into_iter().flatten().collect();
+            (words.planned(&times, now, &zone), Some(lines.join("\n").into()))
+          }
+        };
+        (vec![(says.to_string(), Shade::Soft)], more)
       }
       Goes::Missed { was_for, why } => {
         let why = why.map(|why| match why {
@@ -482,7 +553,8 @@ impl Component for AtItsTime {
     let line = components::Row::new()
       .min_width(0.0)
       .flex_shrink(1.0)
-      .shrink_order(1)
+      // After the last of the words, which give way with the order 2.
+      .shrink_order(3)
       .spacing(Space::Xs)
       .align_items(Alignment::Center)
       .with_children(parts.collect::<Vec<_>>());

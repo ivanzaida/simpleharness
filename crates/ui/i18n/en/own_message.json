@@ -1,0 +1,4 @@
+{
+  "planned": "{{words}} · planned by {{agent}}",
+  "planned_one_of": "{{words}} · planned by {{agent}}, {{number}} of {{all}}"
+}
