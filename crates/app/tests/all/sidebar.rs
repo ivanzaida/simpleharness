@@ -179,7 +179,7 @@ fn is_lit(screen: &mut Screen, id: &str) -> bool {
     .any(|quad| filled(quad, bounds.width, bounds.height).is_some())
 }
 
-fn mark(screen: &mut Screen, id: &str) -> Option<Mark> {
+pub fn mark(screen: &mut Screen, id: &str) -> Option<Mark> {
   let dots: Vec<Color> = inside(screen, id)
     .iter()
     .filter_map(|quad| filled(quad, 8.0, 8.0))
