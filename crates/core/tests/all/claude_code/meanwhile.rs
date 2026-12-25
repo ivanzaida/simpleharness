@@ -204,7 +204,7 @@ async fn live_claude_code_takes_a_message_behind_its_step() {
     _ => None,
   });
   let mut second = turn(&live.project);
-  (second.prompt, second.session) = ("Sure?".into(), session);
+  (second.prompt, second.session, second.tools) = ("Sure?".into(), session, hold);
   let events = &mut start_with_mail(agent(), second, letters.mail(), CancellationToken::new());
   let (_, end) = to_the_end(events).await;
   assert!(matches!(end, End::Done), "{end:?}");

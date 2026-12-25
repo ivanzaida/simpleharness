@@ -131,11 +131,29 @@ fn runner_finds_files_of_a_project_and_its_trusted_folders() {
 fn runner_finds_the_files_of_a_project_once_if_the_folder_around_it_is_trusted() {
   near(Arc::new(OfSettings), async |near| {
     // The data of the runner is in there as well.
-    write(&near.folder, &["app/csv.rs", "other/csv.rs", "data/csv.rs"]);
+    write(
+      &near.folder,
+      &["app/csv_rows.rs", "other/csv_rows.rs", "data/csv_rows.rs"],
+    );
     let naming = Naming::new(near, "app").await;
     naming.trust(&near.folder).await;
-    let other = whole(&near.folder, r"other\csv.rs");
-    assert_eq!(naming.found("csv", &[]).await, ["csv.rs", &other]);
+    let other = whole(&near.folder, r"other\csv_rows.rs");
+    // The folder has a name by chance, which can have the letters, but never the `_`.
+    assert_eq!(naming.found("csv_", &[]).await, ["csv_rows.rs", &other]);
+  });
+}
+
+#[test]
+fn runner_finds_nothing_by_what_stands_above_a_trusted_folder() {
+  near(Arc::new(OfSettings), async |near| {
+    write(&near.folder, &["app/csv.rs", "csv/shared/notes/winter.txt"]);
+    let naming = Naming::new(near, "app").await;
+    naming.trust(&near.folder.join("csv/shared")).await;
+    assert_eq!(naming.found("csv", &[]).await, ["csv.rs"]);
+    let winter = whole(&near.folder, r"csv\shared\notes\winter.txt");
+    for letters in ["winter", "shwin", r"csv\shared\notes\w"] {
+      assert_eq!(naming.found(letters, &[]).await, [&*winter], "{letters}");
+    }
   });
 }
 
