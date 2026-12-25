@@ -105,6 +105,14 @@ impl Computer {
     false
   }
 
+  /// Of every runner from now on. What was said before no longer counts.
+  pub fn clock_is_ahead(&self, minutes: u64) {
+    let own = self.data().join("practice");
+    // In one go, for the runner looks at it at any moment.
+    fs::write(own.join("clock.new"), minutes.to_string()).unwrap();
+    fs::rename(own.join("clock.new"), own.join("clock")).unwrap();
+  }
+
   /// Another one can only be started once what this gives is dropped.
   pub fn kills_the_runner(&self) -> impl Drop + use<> {
     let running = self.door.runtime.block_on(self.door.running.clone().lock_owned());
