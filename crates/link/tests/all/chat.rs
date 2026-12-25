@@ -2,13 +2,13 @@ use serde_json::{Value, json};
 use simpleharness_link::approval::{Approval, Decision, Mode, Need, Offer};
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{
-  Begun, Changed, Entry, Goes, Listed, Next, Now, Outcome, Picture, Question, Reply, Waiting, What,
+  Begun, Changed, Compacted, Entry, Goes, Listed, Next, Now, Outcome, Picture, Question, Reply, Waiting, What,
 };
 use simpleharness_link::later::{End, Every, Planned, Times};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::question::{Choice, Picked, Who};
 use simpleharness_link::told::Told;
-use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, SumsUp, ToolCall, take_back};
+use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step, SumsUp, ToolCall, take_back};
 use simpleharness_link::woken::{Held, OfTask, TaskEnd, Untold};
 
 fn of_task(ended: Option<TaskEnd>) -> OfTask {
@@ -36,6 +36,7 @@ fn entry(what: What) -> Entry {
     what,
     pictures: Vec::new(),
     planned_by: None,
+    command: None,
   }
 }
 
@@ -118,6 +119,19 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
     What::Said("Fix it.".into()),
     What::SaidMeanwhile("And test it.".into()),
     What::Begun(begun.clone()),
+    What::Compacts {
+      by: begun.clone(),
+      keep: "the numbers".into(),
+    },
+    What::Compacted(Compacted::Done {
+      summary: "All is well.".into(),
+    }),
+    What::Compacted(Compacted::Failed(Failure {
+      kind: FailureKind::AtLimit { until: Some(7) },
+      told: Told::said("Codex is at its limit."),
+    })),
+    What::Compacted(Compacted::Stopped),
+    What::Compacted(Compacted::Interrupted),
     What::Step(Step::Text("I look at it.".into())),
     What::Step(Step::TakenBack(13)),
     What::Step(Step::ToolCall(call)),
@@ -245,6 +259,7 @@ fn chat_news_arrive_as_they_were_sent() {
     goes,
     was_for: (number == 9).then_some(1_797_000_000_000),
     is_missed: number == 9,
+    command: None,
   });
   let held = [
     None,
@@ -339,6 +354,7 @@ fn planned() -> Planned {
       }),
     },
     planned_by: Some("Codex".into()),
+    command: None,
   }
 }
 

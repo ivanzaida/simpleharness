@@ -783,6 +783,7 @@ fn say(text: &str) -> Ask {
     message: Message {
       text: text.to_owned(),
       images: Vec::new(),
+      command: None,
     },
     with: with("codex"),
     place: None,
@@ -1665,6 +1666,7 @@ fn stage_keeps_messages_that_wait_as_the_real_runner_does() {
     message: Message {
       text: "Four.".to_owned(),
       images: Vec::new(),
+      command: None,
     },
     with: with("codex"),
   });

@@ -132,6 +132,7 @@ mod tests {
     let message = || Message {
       text: "Go.".into(),
       images: Vec::new(),
+      command: None,
     };
     for _ in 0..2 {
       chat.say(message(), by()).await.unwrap();

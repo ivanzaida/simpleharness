@@ -101,6 +101,7 @@ impl Plan {
       by: self.letter.by.clone(),
       times: self.times.clone(),
       planned_by: self.agent.clone(),
+      command: None,
     }
   }
 
@@ -452,7 +453,15 @@ impl Shared {
     match self.images(&letter).await {
       Ok(images) => {
         let Letter { text, by, .. } = letter;
-        Ok(Some((Message { text, images }, by, times)))
+        Ok(Some((
+          Message {
+            text,
+            images,
+            command: None,
+          },
+          by,
+          times,
+        )))
       }
       Err(error) => {
         if is_new {
@@ -549,7 +558,15 @@ impl Shared {
     };
     // Nobody has it any more, whether that can be saved now or not.
     let _ = self.later_saved(version).await;
-    Ok(Some((Message { text, images }, by, times)))
+    Ok(Some((
+      Message {
+        text,
+        images,
+        command: None,
+      },
+      by,
+      times,
+    )))
   }
 
   pub async fn look_at_the_clock(&self, now: &ZonedDateTime) -> Result<bool, ChatError> {
@@ -597,6 +614,7 @@ impl Plans {
     let message = Message {
       text,
       images: Vec::new(),
+      command: None,
     };
     let agent = Some(by.agent.clone());
     let to_plan = ToPlan {
@@ -704,6 +722,7 @@ mod tests {
       message: Message {
         text: "Look.".into(),
         images: Vec::new(),
+        command: None,
       },
       by: Begun {
         agent: "Codex".into(),

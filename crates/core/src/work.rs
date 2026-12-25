@@ -470,6 +470,7 @@ impl Work {
         );
         return found.await.map(Reply::Found);
       }
+      Ask::Commands(_) => return Ok(Reply::Commands(Vec::new())),
 
       Ask::Remember(value) => {
         let json = value.to_string();
@@ -716,6 +717,7 @@ mod tests {
       message: Message {
         text: "a secret".into(),
         images: Vec::new(),
+        command: None,
       },
       with: With {
         account: "a".into(),

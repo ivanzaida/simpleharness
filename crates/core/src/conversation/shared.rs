@@ -223,6 +223,7 @@ impl Instead {
       what,
       pictures,
       planned_by: None,
+      command: None,
     };
     let begins = entry(begun, What::Begun(self.by.begun()), Vec::new());
     Batch {
@@ -882,6 +883,7 @@ impl State {
       what,
       pictures,
       planned_by,
+      command: None,
     });
     self.unsaved.push(Unsaved {
       entry,

@@ -54,6 +54,7 @@ impl Said {
     Ok(Message {
       text: self.text,
       images: images.filter_map(Result::transpose).collect::<Result<_, _>>()?,
+      command: None,
     })
   }
 }
@@ -106,6 +107,7 @@ pub(super) fn go_back(
       what: What::Helped(Helped { helper: *helper, what }),
       pictures: Vec::new(),
       planned_by: None,
+      command: None,
     };
     insert(change, chat, &ended)?;
     ends = Ends {

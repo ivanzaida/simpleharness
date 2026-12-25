@@ -154,6 +154,7 @@ async fn conversation_message_waits_until_the_turn_is_done() {
   let shows = Message {
     text: "What is this?".into(),
     images: vec![image(b"red")],
+    command: None,
   };
   assert!(in_time(chat.wait(shows, begun_by("Codex"), None)).await.unwrap());
   let long = "ü".repeat(5000);
@@ -254,6 +255,7 @@ async fn conversation_message_is_taken_out_once_and_comes_back_to_its_place() {
   let shows = Message {
     text: "2".into(),
     images: vec![image(b"red"), image(b"blue")],
+    command: None,
   };
   waits(&chat, "1", "Codex").await;
   assert!(chat.wait(shows.clone(), begun_by("Codex"), None).await.unwrap());
@@ -503,6 +505,7 @@ async fn conversation_goes_back_and_is_copied_beside_what_waits() {
   let with = |words: &str, picture: &[u8]| Message {
     text: words.into(),
     images: vec![image(picture)],
+    command: None,
   };
   chat.say(message("One?"), by("Codex", &agent)).await.unwrap();
   shown.until_ended(1).await;

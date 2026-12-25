@@ -201,6 +201,7 @@ impl Window {
       message: Message {
         text: text.into(),
         images: Vec::new(),
+        command: None,
       },
       with: With {
         account: account.into(),

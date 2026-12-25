@@ -251,7 +251,11 @@ impl History {
         };
         self.push(PERSON.into(), words, Kind::Words);
       }
-      What::Changed(_) | What::Withdrawn { .. } | What::GoesOnFrom { .. } => {}
+      What::Changed(_)
+      | What::Withdrawn { .. }
+      | What::GoesOnFrom { .. }
+      | What::Compacts { .. }
+      | What::Compacted(_) => {}
       What::Ended(ended) => {
         if self.is_own_turn {
           self.count(&ended);
@@ -760,6 +764,7 @@ mod tests {
         what,
         pictures: Vec::new(),
         planned_by: None,
+        command: None,
       });
     }
     in_one(&history.told(false))
@@ -792,6 +797,7 @@ mod tests {
           what,
           pictures: Vec::new(),
           planned_by: None,
+          command: None,
         });
       }
       in_one(&history.told(true))
@@ -872,6 +878,7 @@ mod tests {
           what,
           pictures: Vec::new(),
           planned_by: None,
+          command: None,
         });
       }
       let parts = history.told(tries_again);

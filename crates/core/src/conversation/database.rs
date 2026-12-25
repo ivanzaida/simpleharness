@@ -650,6 +650,7 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
         what,
         pictures,
         planned_by,
+        command: None,
       };
       insert(change, chat, &entry)?;
     }
