@@ -59,7 +59,7 @@ changed and left out on the way.
 It refuses, and leaves the plan as it was,
 
 - a list without steps, or with more than 50;
-- a step that is empty, or longer than 300 characters;
+- a step that is empty, or longer than 300 characters, counted as you read it;
 - two steps in progress at the same time;
 - the same step twice.
 

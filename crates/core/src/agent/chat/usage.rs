@@ -11,42 +11,44 @@ use crate::halves;
 
 impl ChatApi {
   pub(super) async fn asked_for_usage(&self) -> Result<Option<Quota>, AgentError> {
-    let money = match self.maker {
+    let quota = match self.maker {
       Maker::DeepSeek => balance(&self.looked_up(&self.account_url()).await?),
-      Maker::OpenRouter => vec![self.credits().await?],
+      Maker::OpenRouter => self.credits().await?,
       Maker::Other => return Ok(None),
     };
-    match money.is_empty() {
+    match quota.money.is_empty() {
       true => Err(self.failed(told!("chat_api.money_not_known", name = &self.name))),
-      false => Ok(Some(Quota {
-        money,
-        ..Quota::default()
-      })),
+      false => Ok(Some(quota)),
     }
   }
 
-  async fn credits(&self) -> Result<Money, AgentError> {
+  async fn credits(&self) -> Result<Quota, AgentError> {
     let credits = format!("{}/credits", self.base_url);
-    let (left, unknown) = match self.look_at(&credits).await? {
+    let (left, is_of_the_account, unknown) = match self.look_at(&credits).await? {
       Ok(said) => {
         let said = &said["data"];
         let left = amount(&said["total_credits"]).zip(amount(&said["total_usage"]));
         let left = left.and_then(|(Amount(all), Amount(used))| all.checked_sub(used).map(Amount));
-        (left, told!("chat_api.money_not_known", name = &self.name))
+        (left, true, told!("chat_api.money_not_known", name = &self.name))
       }
       // Only some keys may see the money of the account. The others know what they may spend themselves, if that is set.
       Err(StatusCode::FORBIDDEN) => {
         let said = self.looked_up(&self.account_url()).await?;
         let left = amount(&said["data"]["limit_remaining"]);
-        (left, told!("chat_api.money_not_for_this_key", name = &self.name))
+        (left, false, told!("chat_api.money_not_for_this_key", name = &self.name))
       }
       Err(status) => return Err(self.refused_with(status)),
     };
-    Ok(Money {
-      currency: "USD".into(),
-      left: left.ok_or_else(|| self.failed(unknown))?,
-      paid_in: None,
-      given: None,
+    let left = left.ok_or_else(|| self.failed(unknown))?;
+    Ok(Quota {
+      money: vec![Money {
+        currency: "USD".into(),
+        left,
+        paid_in: None,
+        given: None,
+      }],
+      account_can_pay: is_of_the_account && left > Amount(0),
+      ..Quota::default()
     })
   }
 
@@ -85,7 +87,7 @@ impl ChatApi {
   }
 }
 
-fn balance(said: &Value) -> Vec<Money> {
+fn balance(said: &Value) -> Quota {
   let each = said["balance_infos"].as_array().into_iter().flatten();
   let each = each.filter_map(|said| {
     Some(Money {
@@ -96,10 +98,16 @@ fn balance(said: &Value) -> Vec<Money> {
     })
   });
   let mut money: Vec<_> = each.collect();
-  if money.iter().any(|money| money.left > Amount(0)) {
+  let has_some = money.iter().any(|money| money.left > Amount(0));
+  if has_some {
     money.retain(|money| money.left != Amount(0));
   }
-  money
+  Quota {
+    money,
+    // What is left can be too little for a turn, and then `is_available` is false.
+    account_can_pay: has_some && said["is_available"] != false,
+    ..Quota::default()
+  }
 }
 
 #[cfg(test)]
@@ -264,6 +272,35 @@ mod tests {
     );
     let server = of(&[("/v1/credits", 403, refused()), ("/v1/key", 403, refused())]).await;
     assert_eq!(server.why().await, "The maker refused the request (403 Forbidden).");
+  }
+
+  #[tokio::test]
+  async fn chat_usage_knows_only_from_the_account_itself_that_it_can_pay() {
+    let balance = |is_available: Value, left: &str| {
+      let said = json!({"is_available": is_available, "balance_infos": [info("USD", left, "0.00", left)]});
+      vec![("/user/balance", 200, said)]
+    };
+    let credits = |all: Value| {
+      let said = json!({"data": {"total_credits": all, "total_usage": 5}});
+      vec![("/v1/credits", 200, said)]
+    };
+    let key_may_spend = |left: Value| {
+      let said = json!({"data": {"limit_remaining": left}});
+      vec![("/v1/credits", 403, json!({})), ("/v1/key", 200, said)]
+    };
+    for (maker, answers, can_pay) in [
+      (Maker::DeepSeek, balance(json!(true), "8.42"), true),
+      (Maker::DeepSeek, balance(json!(null), "8.42"), true),
+      (Maker::DeepSeek, balance(json!(true), "0.00"), false),
+      (Maker::DeepSeek, balance(json!(true), "-0.50"), false),
+      (Maker::DeepSeek, balance(json!(false), "0.01"), false),
+      (Maker::OpenRouter, credits(json!(25)), true),
+      (Maker::OpenRouter, credits(json!(5)), false),
+      (Maker::OpenRouter, key_may_spend(json!(10)), false),
+    ] {
+      let quota = Server::of(maker, &answers).await.api.asked_for_usage().await;
+      assert_eq!(quota.unwrap().unwrap().account_can_pay, can_pay, "{answers:?}");
+    }
   }
 
   #[tokio::test]

@@ -11,7 +11,7 @@ use tokio::time::{Instant, timeout};
 use super::super::context::text;
 use super::super::devtools::CallError;
 use super::keys::{Held, Key, Pressed};
-use super::{ANSWERING, Fault, Host, Tab, Target, busy, not_understood};
+use super::{Fault, Host, Tab, Target, not_understood};
 
 const ACTING: Duration = Duration::from_secs(5);
 /// What is longer is put in at once, as if it had been pasted.
@@ -503,12 +503,9 @@ impl Tab {
       take["clip"] = json!({"x": x, "y": y, "width": width, "height": height, "scale": 1});
       take["captureBeyondViewport"] = true.into();
     }
-    let view = self.view()?;
-    let Ok(taken) = timeout(ANSWERING, view.call("Page.captureScreenshot", take)).await else {
-      view.interrupt();
-      return Err(busy());
-    };
-    let png = BASE64_STANDARD.decode(text(&taken?, "data"));
+    let taken = self.answered(self.view()?.call("Page.captureScreenshot", take)).await?;
+    let taken = taken.ok_or_else(|| self.on_its_way())??;
+    let png = BASE64_STANDARD.decode(text(&taken, "data"));
     let png = png.map_err(|error| Fault::new(format!("The picture came broken: {error}.")))?;
     Ok(Taken { png, is_cut })
   }

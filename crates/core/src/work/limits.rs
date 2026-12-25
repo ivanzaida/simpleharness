@@ -53,6 +53,7 @@ impl Limits {
   pub fn watched(&self, account: &str, agent: Arc<dyn Agent>) -> Arc<dyn Agent> {
     Arc::new(Watched {
       agent,
+      made: Instant::now(),
       account: account.into(),
       list: self.list.clone(),
     })
@@ -113,11 +114,11 @@ impl List {
   }
 
   /// The newest word counts, also if it has no time and the one before had.
-  fn reached(&self, mut limit: Limit, begun: Instant) {
+  fn reached(&self, mut limit: Limit, made: Instant) {
     let at = Instant::now();
     self.change(|noted| {
       let renewed = self.renewed.lock().unwrap_or_else(PoisonError::into_inner);
-      if renewed.get(&limit.account).is_some_and(|renewed| *renewed > begun) {
+      if renewed.get(&limit.account).is_some_and(|renewed| *renewed > made) {
         return;
       }
       let is_same = |other: &Noted| other.limit.account == limit.account && other.limit.model == limit.model;
@@ -182,12 +183,14 @@ fn written(noted: &[Noted]) -> String {
 
 struct Watched {
   agent: Arc<dyn Agent>,
+  /// One of an API has its key from then on, and can begin with its work some seconds later.
+  made: Instant,
   account: String,
   list: Arc<List>,
 }
 
 impl Watched {
-  fn failed(&self, error: &AgentError, begun: Instant) {
+  fn failed(&self, error: &AgentError) {
     let (model, until) = match error {
       AgentError::AtLimit { model, until, .. } => (model.as_ref(), until.as_ref()),
       AgentError::OutOfMoney { .. } => (None, None),
@@ -199,7 +202,13 @@ impl Watched {
       ran_as: model.and_then(|model| model.ran_as.clone()).into_iter().collect(),
       until: until.and_then(since_1970),
     };
-    self.list.reached(limit, begun);
+    self.list.reached(limit, self.made);
+  }
+
+  fn has_money(&self, begun: Instant) {
+    // Where a time was named, the balance was not what was missing.
+    let is_of_money = |noted: &Noted| noted.limit.model.is_none() && noted.limit.until.is_none();
+    self.list.went_well(&self.account, begun, is_of_money);
   }
 }
 
@@ -212,7 +221,7 @@ impl Agent for Watched {
         Ok(ran) => self
           .list
           .went_well(&self.account, begun, |noted| noted.is_disproved_by(ran)),
-        Err(error) => self.failed(error, begun),
+        Err(error) => self.failed(error),
       }
       done
     })
@@ -223,12 +232,9 @@ impl Agent for Watched {
       let begun = Instant::now();
       let standing = self.agent.standing().await;
       match &standing {
-        // Where a time was named, the balance was not what was missing.
-        Ok(_) if self.agent.standing_knows_the_balance() => self.list.went_well(&self.account, begun, |noted| {
-          noted.limit.model.is_none() && noted.limit.until.is_none()
-        }),
+        Ok(_) if self.agent.standing_knows_the_balance() => self.has_money(begun),
         Ok(_) => {}
-        Err(error) => self.failed(error, begun),
+        Err(error) => self.failed(error),
       }
       standing
     })
@@ -243,7 +249,16 @@ impl Agent for Watched {
   }
 
   fn usage(&self) -> BoxFuture<'_, Result<Option<Quota>, AgentError>> {
-    self.agent.usage()
+    Box::pin(async {
+      let begun = Instant::now();
+      let usage = self.agent.usage().await;
+      if let Ok(Some(quota)) = &usage
+        && quota.account_can_pay
+      {
+        self.has_money(begun);
+      }
+      usage
+    })
   }
 
   fn takes_messages(&self) -> bool {
@@ -275,7 +290,7 @@ impl Agent for Watched {
         Ok(_) => self
           .list
           .went_well(&self.account, begun, |noted| noted.is_disproved_by(&Ran::default())),
-        Err(SearchError::Unable(error)) => self.failed(error, begun),
+        Err(SearchError::Unable(error)) => self.failed(error),
         Err(SearchError::Failed(_)) => {}
       }
       found

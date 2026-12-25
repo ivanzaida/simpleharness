@@ -45,11 +45,12 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 87 | 3 | A plan first | plan-first | merged |
 | 88 | 3 | Windows tells you | notices | merged |
 | 89 | 3 | `@` names a file | at-files | merged |
-| 91 | 3 | The new Codex and Claude Code, and models with their versions | model-names | planned |
+| 91 | 3 | The new Codex and Claude Code, and models with their versions | model-names | merged |
 | 92 | 3 | lurq 0.87.0 | lurq-0-87 | merged |
 | 93 | 4 | An agent is woken when a task ends | waking | planned |
 | 94 | 4 | Messages sent later | later | planned |
-| 95 | 4 | The last small things of the runner | last-of-the-runner | planned |
+| 95 | 4 | The last small things of the runner | last-of-the-runner | merged |
+| 96 | 4 | What the trial with the real agents has found | tried-for-real | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
@@ -425,6 +426,24 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
   - From 83, should: on a busy computer a press on a link in the agents' browser can end with the wrong sentence "A script of the page works without end": the limit is 8 seconds (`ANSWERING` in `crates/core/src/browser/tab.rs`), a press takes 0.4 s alone, 2.5 s with 16 browsers at once, 13 s with 48. The user builds beside it, so this will be met. Tell a page that does not answer from a computer that is slow (does the browser itself answer meanwhile?), or wait longer before that is said.
   - From 83, look: `live_web_browser_ends_when_nobody_needs_it_and_starts_again` failed once with "its folder is still there".
   - From the repair after 85, look: `crates/core/src/work/limits.rs` notes the start of a turn as `usage.rs` does, but an agent of an API gets its key earlier, when it is made. If the key is replaced between the two (up to 10 s while `Room::ready` in `room.rs` asks for the standing), a limit met with the old key could be noted for the new one.
+- **Not here.** Anything new.
+
+### 96. What the trial with the real agents has found
+
+- **Goal.** What went wrong on 25 December 2026, when the app of c86a0b09 worked with the real Claude Code and the real Codex, does not happen again.
+- **Files.** `crates/core/src/agent/codex.rs` and `codex/`, `work/usage.rs` with what `agent/claude_code*` gives it, `conversation/changes/returning*`; their tests.
+- **Given.** All else that was tried worked: a message within a turn, Stop in the middle of a word and "go on", a plan with its yes, a page that was written, served, opened in the browser and pressed, a web search, going
+  back with a file.
+- **Done when.**
+  - *A call of Codex that was cut off for a message.* The message "Also say which edition it uses." reached Codex (0.180.0, GPT-6-Luna, effort low) as it was about to read `Cargo.toml`. The message was in its next request, and
+    it wrote: "I couldn't read `Cargo.toml` because that step was aborted, so I can't confirm the package name or Rust edition." So it took the call that we had held back for one that had failed. It has to know that such a call
+    was not run, that this is neither a failure nor a refusal, and that it makes it again if it still needs it. Look at what its conversation says of that call, and at whether that can be said in another way; otherwise it stands
+    in the instructions, the same in every turn, so that the provider can keep them. It must stay true after a Stop, and must not lead a model to repeat what the person has denied. No agent is told that words of the person can
+    come with the answer of a tool. Whoever runs the module tries it with the real one.
+  - *The usage of a week.* It went from 82 to 83 % and back with each turn: what a turn of Claude Code says and what the account says when it is asked are rounded in two ways. One number is shown for one state, and it does not go
+    back within a week by rounding alone.
+  - *Going back.* `demo/index.html` was deleted as announced, and the folder `demo`, which our tool had made for it, stayed, empty. A folder that our tools have made and that is empty afterwards goes too; one that was there
+    before, or has anything else in it, stays. The question need not name it.
 - **Not here.** Anything new.
 
 ## Left out
