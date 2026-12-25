@@ -32,7 +32,6 @@ pub(super) const MOST: usize = 20;
 /// Neither an entry nor a message that waits gets as far as this until the next runner begins.
 const FIRST: u64 = 3 << 30;
 
-/// Of a message that was planned, once its time has come.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Origin {
   pub plan: u64,
@@ -63,8 +62,7 @@ pub(super) struct Plan {
   letter: Letter,
   #[serde(default)]
   agent: Option<String>,
-  /// The last entry when it was planned.
-  since: u64,
+  newest_entry: u64,
   rule: Rule,
   done: Option<Time>,
   next: Time,
@@ -232,7 +230,7 @@ impl Later {
 
   /// What an agent has planned in the part of the chat that is gone goes with it. The person has planned theirs beside the chat.
   pub fn goes_back(&mut self, before: u64) -> bool {
-    let gone = |plan: &Plan| plan.agent.is_some() && plan.since >= before;
+    let gone = |plan: &Plan| plan.agent.is_some() && plan.newest_entry >= before;
     let gone: Vec<_> = self.plans.iter().filter(|plan| gone(plan)).collect();
     let numbers: Vec<_> = gone.into_iter().map(|plan| plan.number).collect();
     numbers.iter().for_each(|number| _ = self.remove(*number));
@@ -284,7 +282,7 @@ impl State {
     changed
   }
 
-  fn plan(&mut self, to_plan: ToPlan, now: &ZonedDateTime) -> Result<u64, ChatError> {
+  fn plan(&mut self, to_plan: ToPlan, now: &ZonedDateTime) -> Result<Planned, ChatError> {
     self.can_be_saved()?;
     if self.later.plans.len() >= MOST {
       return Err(ChatError::TooManyPlanned);
@@ -296,22 +294,24 @@ impl State {
       agent,
     } = to_plan;
     let (done, next) = rule.begun(now).ok_or(ChatError::Later(Wrong::Never))?;
-    let since = self.newest;
+    let newest_entry = self.newest;
     Ok(self.change_later(|later| {
       let (number, letter) = (later.next_number(), later.keep(message, by));
       let times = rule.times(&next, now.time_zone());
-      later.plans.push(Plan {
+      let plan = Plan {
         number,
         letter,
         agent,
-        since,
+        newest_entry,
         rule,
         done,
         next,
         times,
         held_by: None,
-      });
-      number
+      };
+      let planned = plan.shown();
+      later.plans.push(plan);
+      planned
     }))
   }
 
@@ -352,7 +352,6 @@ impl State {
     begins
   }
 
-  /// The number that it has among those that wait.
   pub fn goes_now(&mut self, number: u64) -> Option<u64> {
     let plan = self.later.find(number).filter(|plan| plan.held_by.is_none())?;
     let letter = plan.comes(None, false);
@@ -381,26 +380,26 @@ impl Shared {
   }
 
   pub async fn plan(&self, to_plan: ToPlan, now: &ZonedDateTime) -> Result<Planned, ChatError> {
-    let number = self.change(|state| state.plan(to_plan, now))?;
-    let planned = self.state().later.find(number).map(|plan| plan.shown());
-    self.later_saved(number).await?;
-    planned.ok_or(ChatError::Gone)
+    let (planned, version) = self.change(|state| {
+      let planned = state.plan(to_plan, now)?;
+      Ok::<_, ChatError>((planned, state.later.version))
+    })?;
+    let kept = self.later_saved(version).await;
+    if let Err(ChatError::NotSaved(_)) = &kept {
+      // Whoever wanted it hears that it was refused, so it must not come to the disk later on.
+      self.change(|state| state.change_later(|later| later.remove(planned.number)));
+    }
+    kept.map(|()| planned)
   }
 
-  /// If it cannot be saved now, it must not come to the disk later on, for whoever wanted it hears that it was refused.
-  async fn later_saved(&self, number: u64) -> Result<(), ChatError> {
-    let version = self.state().later.version;
+  async fn later_saved(&self, version: u64) -> Result<(), ChatError> {
     let kept = |state: &mut State| match &state.trouble {
       _ if state.gone => Some(Err(ChatError::Gone)),
       _ if state.later.saved >= version => Some(Ok(())),
       Some(trouble) => Some(Err(ChatError::NotSaved(trouble.clone()))),
       None => None,
     };
-    let kept = self.until(kept).await;
-    if let Err(ChatError::NotSaved(_)) = &kept {
-      self.change(|state| state.change_later(|later| later.remove(number)));
-    }
-    kept
+    self.until(kept).await
   }
 
   pub fn planned(&self) -> Vec<Planned> {
@@ -494,13 +493,7 @@ impl Shared {
       state.queue.is_no_longer_planned(number);
       Ok(state.later.version)
     })?;
-    let kept = |state: &mut State| match &state.trouble {
-      _ if state.gone => Some(Err(ChatError::Gone)),
-      _ if state.later.saved >= version => Some(Ok(())),
-      Some(trouble) => Some(Err(ChatError::NotSaved(trouble.clone()))),
-      None => None,
-    };
-    self.until(kept).await
+    self.later_saved(version).await
   }
 
   /// `None` if it is no longer planned, or if a window holds it.
@@ -522,11 +515,8 @@ impl Shared {
     let Some((Letter { text, by, .. }, times, version)) = taken else {
       return Ok(None);
     };
-    let kept = |state: &mut State| {
-      let is_over = state.gone || state.later.saved >= version || state.trouble.is_some();
-      is_over.then_some(())
-    };
-    self.until(kept).await;
+    // Nobody has it any more, whether that can be saved now or not.
+    let _ = self.later_saved(version).await;
     Ok(Some((Message { text, images }, by, times)))
   }
 

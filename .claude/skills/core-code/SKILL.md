@@ -14,8 +14,8 @@ rule here prevents one of those and says why, so that you can judge a case it do
 - The core has no window code and the window has no process, file or network code. The core runs in a program of its own, the
   runner. The window sends it a request and receives news, both defined in `crates/link`, and either can be gone at any
   moment: nothing in the core waits for a window, and nothing is lost because none is there.
-- What only Windows can do stays in `process.rs`, `tools/replacement.rs`, `tools/path.rs`, `tools/log.rs`, `keys/windows.rs` and
-  link's `local.rs`, behind functions that do not show it. A runner on Linux would need those again and nothing else.
+- What only Windows can do stays in `process.rs`, `tools/replacement.rs`, `tools/path.rs`, `tools/log.rs`, `keys/windows.rs`,
+  `clock/windows.rs` and link's `local.rs`, behind functions that do not show it. A runner on Linux would need those again and nothing else.
 - Every agent, whichever way it runs, gives the same events: text, tool call, tool result, usage, done, error. What is
   particular to Claude Code, Codex or an API ends in that agent's module. If the window or a tool asks "is this Codex?",
   the event is missing something.
@@ -60,6 +60,7 @@ rule here prevents one of those and says why, so that you can judge a case it do
 ## Async
 
 - Do not hold a lock across an `.await`. Prefer a task that owns the state and a channel to it.
+- Whoever waits for a time of day asks `clock.rs`: a timer of tokio stands still while the computer sleeps.
 - Give every wait a way out: the turn's cancel, a timeout, or the other side closing. An approval waits for a person, so
   it has no timeout, but it does end with the turn.
 - Reading a large file or searching a project is blocking work: `spawn_blocking`.

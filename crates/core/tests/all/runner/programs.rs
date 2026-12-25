@@ -3,7 +3,8 @@ use std::process::Command;
 use std::time::Duration;
 
 use simpleharness_link::approval::Mode;
-use simpleharness_link::chat::{ChatId, Now};
+use simpleharness_link::chat::{ChatId, Message, Now};
+use simpleharness_link::later::{First, When};
 use simpleharness_link::local::{Local, Pipe, PipeError};
 use simpleharness_link::messages::{Ask, Messages};
 use simpleharness_link::runner::RunnerError;
@@ -130,6 +131,42 @@ async fn runner_shows_two_windows_the_same_and_ends_by_itself() {
   ] {
     assert!(!log.contains(secret), "{secret} is in {log}");
   }
+}
+
+#[tokio::test]
+async fn later_message_keeps_the_runner_which_says_why() {
+  let set = Set::up([]).await;
+  let (stage, one) = (&set.stage, set.screen);
+  let chat = one.begin(&set.project, None).await;
+  let plan = Ask::Plan {
+    chat,
+    message: Message {
+      text: "FERRY-QUESTION".into(),
+      images: Vec::new(),
+    },
+    with: with(&set.account),
+    when: When {
+      first: First::At("2026-12-10T09:00".into()),
+      every: None,
+    },
+  };
+  one.done(plan).await;
+  drop(one);
+  sleep(A_WHILE).await;
+  let mut one = Screen::following(&stage.local(0)).await;
+  let started = stage.started();
+  assert_eq!(started.len(), 1, "it is still the same");
+  one.open(chat).await;
+  one.until(|one| !one.open[&chat].planned.is_empty()).await;
+  let waiting = one.open[&chat].planned[0].number;
+  assert!(one.ask(Ask::TakeOut { chat, waiting }).await.is_ok());
+  drop(one);
+  stage.ended(started[0]).await;
+  let log = std::fs::read_to_string(stage.folder().join("runner.log")).unwrap();
+  let why =
+    "the runner stays without a window stays_for=messages are planned in 1 chats, the next one for 2026-12-10 09:00\n";
+  assert_eq!(log.matches(why).count(), 1, "{log}");
+  assert!(!log.contains("FERRY"), "{log}");
 }
 
 #[tokio::test]

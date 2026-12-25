@@ -160,7 +160,6 @@ impl Windows {
     }
   }
 
-  /// No other window of this runner has it.
   pub fn number(self: &Arc<Self>, window: &Window<Messages>) -> u64 {
     self.seat(window).number
   }
