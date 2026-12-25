@@ -18,18 +18,20 @@ use simpleharness_ui::theme::Space;
 use super::chat::{Held, ListedChat};
 use super::filed::{Files, most_urgent};
 use super::here::{Here, Row};
+use super::onward::Onward;
 use crate::desk::Desk;
 use crate::place::{Dialog, Page, Place};
 use crate::projects;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const MENU_WIDTH: f32 = 200.0;
-const FIRST: usize = 10;
+pub(super) const FIRST: usize = 10;
 const MORE: usize = 100;
 
 #[derive(Clone, PartialEq)]
 pub struct ProjectProps {
   pub folder: String,
+  pub differs_in: Option<String>,
   pub is_archive: bool,
 }
 
@@ -51,7 +53,7 @@ impl Component for ListedProject {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
-    let ProjectProps { folder, is_archive } = ctx.props::<ProjectProps>().clone();
+    let ProjectProps { folder, is_archive, .. } = ctx.props::<ProjectProps>().clone();
     let files = ctx.use_context::<Files>().expect("the sidebar provides them");
     let here = ctx.use_context::<Here>().expect("the sidebar provides it");
     let folds = match is_archive {
@@ -100,19 +102,20 @@ impl Component for ListedProject {
     let props = ctx.props::<ProjectProps>().clone();
     let id = format!("project-{}", props.folder);
     let (folded, is_menu_open) = (self.folded.get(), self.menu.is_open());
-    let more = button("ellipsis", &words.t("sidebar.more")).id(format!("{id}-more"));
+    let more = button(ctx, "ellipsis", &words.t("sidebar.more")).id(format!("{id}-more"));
     let mut buttons = vec![self.menu.on(more).mount(ctx)];
     if !props.is_archive {
       let (keys, id) = (Keys::of(ctx), format!("{id}-new-chat"));
       let begins = keys.presses().once(&id, self.new_chat(&props.folder));
-      let new_chat = button("square-pen", &words.t("sidebar.new_chat"))
+      let new_chat = button(ctx, "square-pen", &words.t("sidebar.new_chat"))
         .id(id)
         .on_click(begins);
       buttons.push(new_chat.mount(ctx));
     }
     let heading = ProjectRow {
       id: id.as_str().into(),
-      folder: props.folder.to_string(),
+      folder: props.folder.clone(),
+      differs_in: props.differs_in.clone(),
       folded,
       is_selected: self.hides_open.get(),
       buttons,
@@ -174,6 +177,7 @@ struct ChatsOfProject {
   most: Signal<usize>,
   near: Near,
   has_shrunk: Ref<bool>,
+  onward: Onward,
   whole: ProjectWithChats,
   more: ElementRef,
 }
@@ -182,7 +186,7 @@ impl Component for ChatsOfProject {
   type Props = ProjectProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let ProjectProps { folder, is_archive } = ctx.props::<ProjectProps>().clone();
+    let ProjectProps { folder, is_archive, .. } = ctx.props::<ProjectProps>().clone();
     let files = ctx.use_context::<Files>().expect("the sidebar provides them");
     let here = ctx.use_context::<Here>().expect("the sidebar provides it");
     let chats = ctx.memo(move || files.with(|files| files.in_project(&folder, is_archive)));
@@ -194,13 +198,15 @@ impl Component for ChatsOfProject {
         at.map_or(FIRST, |at| FIRST.max(at + 1))
       })
     };
+    let onward = ctx.use_context::<Onward>().expect("the sidebar provides it");
     let held = Held(Signal::new(BTreeSet::new()));
     ctx.provide(held.clone());
     let near = Near::and(ctx, {
-      let chats = chats.clone();
+      let (chats, onward) = (chats.clone(), onward.clone());
       move || {
         let (open, held) = (here.row.with(|row| row.as_ref().map(|row| row.chat)), held.0.get());
-        let is_held = |chat: &ChatId| Some(*chat) == open || held.contains(chat);
+        let led_to = onward.asked().waits_for();
+        let is_held = |chat: &ChatId| [open, led_to].contains(&Some(*chat)) || held.contains(chat);
         chats.with(|chats| (0..chats.len()).filter(|place| is_held(&chats[*place])).collect())
       }
     });
@@ -220,6 +226,7 @@ impl Component for ChatsOfProject {
       most,
       near,
       has_shrunk: Ref::new(false),
+      onward,
       whole: ctx.use_context::<ProjectWithChats>().expect("the project provides it"),
       more: ElementRef::new(),
     }
@@ -236,13 +243,16 @@ impl Component for ChatsOfProject {
     }
     let hidden = chats.len().saturating_sub(most);
     let more = (hidden > 0).then(|| {
-      let most = self.most.clone();
+      let (shown, onward, first_new) = (self.most.clone(), self.onward.clone(), chats[most]);
       sidebar_link("chevron-down", &words.t("common.show_more"))
         .detail(&*words.number(hidden))
         .id(format!("project-{folder}-show-more"))
         .key("more")
         .ref_element(self.more.clone())
-        .on_click(move |_| most.update(|most| *most += MORE))
+        .on_click(move |_| {
+          onward.leads_to(first_new);
+          shown.update(|most| *most += MORE);
+        })
     });
     let less = (chats.len().min(most) > least_with_shown).then(|| {
       let (most, has_shrunk) = (self.most.clone(), self.has_shrunk.clone());

@@ -91,7 +91,7 @@ impl Component for ProjectPage {
     );
     let why = self.why_not_opened.get();
     page
-      .with_children(why.map(|why| notice::failed(&words.told(&why.told), [])))
+      .with_children(why.map(|why| notice::failed(ctx, &words.told(&why.told), [])))
       .child(ctx.mount::<Trusted>(TrustedProps {
         project: folder.clone(),
       }))

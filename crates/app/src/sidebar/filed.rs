@@ -7,6 +7,7 @@ use simpleharness_link::messages::Shown;
 use simpleharness_link::settings::Settings;
 use simpleharness_ui::rows::Mark;
 
+use crate::apart::Apart;
 use crate::known::Known;
 
 pub type Files = Memo<Arc<Filed>>;
@@ -20,6 +21,7 @@ pub struct Filed {
 #[derive(Debug, PartialEq)]
 pub struct OfProject {
   pub folder: String,
+  pub differs_in: Option<String>,
   pub chats: Arc<[ChatId]>,
   pub archived: Arc<[ChatId]>,
 }
@@ -30,10 +32,12 @@ impl Filed {
     for Shown { chat, .. } in chats.iter().map(|shown| &**shown) {
       own.entry(&chat.project).or_default()[usize::from(chat.put_away)].push(chat.id);
     }
+    let apart = Apart::of(&settings.projects);
     let projects = settings.projects.iter().map(|project| {
       let [chats, archived] = own.remove(&*project.folder).unwrap_or_default();
       OfProject {
         folder: project.folder.clone(),
+        differs_in: apart.differs_in(&project.folder).map(str::to_owned),
         chats: chats.into(),
         archived: archived.into(),
       }
@@ -50,8 +54,13 @@ impl Filed {
 
   pub fn in_project(&self, folder: &str, is_archive: bool) -> Arc<[ChatId]> {
     let own = self.projects.iter().find(|own| own.folder == folder);
-    let own = own.map(|own| if is_archive { &own.archived } else { &own.chats });
-    own.cloned().unwrap_or_default()
+    own.map(|own| own.listed(is_archive).clone()).unwrap_or_default()
+  }
+}
+
+impl OfProject {
+  pub fn listed(&self, is_archive: bool) -> &Arc<[ChatId]> {
+    if is_archive { &self.archived } else { &self.chats }
   }
 }
 

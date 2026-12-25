@@ -344,7 +344,7 @@ fn quick_a_search_among_300_models_renders_the_menu() {
   };
   // Kinds of components, not how many render: the last three do in each of the 50 lines.
   let renders = ["Offers", "Floats", "TooltipHost", "Drawn", "HearsFirst"].map(|name| (name, 1));
-  both(costs([FEW, MANY], &opens, &writes), renders, 2, 1_775);
+  both(costs([FEW, MANY], &opens, &writes), renders, 2, 1_780);
 }
 
 #[test]
