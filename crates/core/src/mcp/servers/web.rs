@@ -22,6 +22,7 @@ use url::Url;
 use super::connection::{Trouble, sentence, short, understood};
 use super::message;
 use super::values::Hidden;
+use super::words::Heard;
 use crate::here::past_proxy;
 use crate::mcp::{SignIn, SignInError};
 use crate::reach;
@@ -73,6 +74,7 @@ pub struct Web {
   headers: Arc<[String]>,
   hidden: Hidden,
   changed: Arc<Notify>,
+  heard: Heard,
   greeted: Arc<AtomicBool>,
   last: Last,
 }
@@ -85,6 +87,7 @@ pub fn transport(
   tokens: Option<Arc<dyn Tokens>>,
   hidden: Hidden,
   changed: Arc<Notify>,
+  heard: Heard,
 ) -> Result<(StreamableHttpClientTransport<Web>, Last), Told> {
   let named = headers.iter().map(|(name, _)| name.clone()).collect();
   let headers = headers
@@ -100,6 +103,7 @@ pub fn transport(
     headers: named,
     hidden,
     changed,
+    heard,
     greeted: Arc::default(),
     last: last.clone(),
   };
@@ -307,6 +311,18 @@ impl Web {
       })
       .boxed()
   }
+
+  fn overheard(&self, stream: BoxedSseResponse) -> BoxedSseResponse {
+    let heard = self.heard.clone();
+    stream
+      .inspect(move |event| {
+        let data = event.as_ref().ok().and_then(|event| event.data.as_deref());
+        if let Some(Ok(message)) = data.map(serde_json::from_str) {
+          heard.hear(&message);
+        }
+      })
+      .boxed()
+  }
 }
 
 /// Only 429 says that the server has not begun. Else one in front of it may have waited in vain for an answer.
@@ -379,9 +395,18 @@ impl StreamableHttpClient for Web {
           .ok()
           .and_then(|answer| message::read(answer, &self.hidden));
         let unreadable = || Fault::Unreadable(told!("server.not_mcp"));
-        StreamableHttpPostResponse::Json(read.ok_or_else(|| Refusal::Client(unreadable()))?, session)
+        let read = read.ok_or_else(|| Refusal::Client(unreadable()))?;
+        // rmcp keeps nothing of what a server says when it is greeted anew.
+        if greets {
+          self.heard.hear(&read);
+        }
+        StreamableHttpPostResponse::Json(read, session)
       }
-      StreamableHttpPostResponse::Sse(stream, session) => StreamableHttpPostResponse::Sse(self.stream(stream), session),
+      StreamableHttpPostResponse::Sse(stream, session) => {
+        let stream = self.stream(stream);
+        let stream = if greets { self.overheard(stream) } else { stream };
+        StreamableHttpPostResponse::Sse(stream, session)
+      }
       answer => answer,
     };
     // rmcp greets a server anew by itself once that has forgotten us, mostly because it was started again.
@@ -465,6 +490,7 @@ mod tests {
   use super::{Fault, Last, Refusal, Tokens, Web, client};
   use crate::mcp::SignInError;
   use crate::mcp::servers::values::Hidden;
+  use crate::mcp::servers::words::Heard;
   use crate::secret::Secret;
 
   type Asked = Arc<Mutex<Vec<Option<String>>>>;
@@ -528,6 +554,7 @@ mod tests {
       headers: Arc::new([]),
       hidden: Hidden::default(),
       changed: Arc::default(),
+      heard: Heard::default(),
       greeted: Arc::default(),
       last: Last::default(),
     };
