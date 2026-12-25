@@ -1859,6 +1859,7 @@ fn told(text: &str, images: Vec<Image>) -> Part {
     text: text.into(),
     images,
     is_earlier: true,
+    is_from_app: false,
   }
 }
 

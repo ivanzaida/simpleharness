@@ -82,12 +82,14 @@ impl From<Entry> for Event {
     let (helper, news) = match what {
       What::Said(text) => (None, said(text, pictures, false)),
       What::SaidMeanwhile(text) => (None, said(text, pictures, true)),
+      What::Woken(_) | What::WokenMeanwhile(_) => (None, News::Quiet),
       What::Begun(by) => (None, News::Begun(by)),
       What::Step(step) => (None, of_step(step, pictures)),
       What::Helped(Helped { helper, what }) => {
         let news = match what {
           HelperNews::Begun { by, name, task, call } => News::Handed { by, name, task, call },
           HelperNews::Step(step) => of_step(step, pictures),
+          HelperNews::Woken(_) => News::Quiet,
           HelperNews::Ended(how) => News::Ended(how),
         };
         (Some(helper), news)

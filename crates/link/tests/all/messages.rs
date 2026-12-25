@@ -55,8 +55,18 @@ fn with() -> With {
   }
 }
 
-fn of_going_back() -> [Ask; 6] {
+fn of_going_back() -> [Ask; 8] {
   [
+    Ask::TellNow {
+      chat: 3,
+      untold: 7,
+      with: Some(with()),
+    },
+    Ask::TellNow {
+      chat: 3,
+      untold: 7,
+      with: None,
+    },
     Ask::SayInstead {
       chat: 3,
       of: 7,

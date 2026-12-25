@@ -8,8 +8,11 @@ use serde_json::json;
 use super::ToolDefinition;
 use super::approval::Need;
 use super::path::{Place, plain, shortened};
+use super::search;
 use super::text::arguments;
 use super::tool::{Act, Call, Plan, Tool};
+use crate::question::Who;
+use crate::tasks::wake::Wake;
 use crate::tasks::{Order, Task, TaskError, TaskState, Tasks, now};
 
 pub mod shell;
@@ -22,6 +25,7 @@ const LONGEST_WAIT: u64 = 600_000;
 /// Windows takes 32,767 for a command line, and for a variable. This leaves room for what we add.
 const LONGEST_COMMAND: usize = 32_000;
 const NAMED_AFTERWARDS: usize = 10;
+const NEVER: &str = "never";
 
 const RUN_COMMAND: &str = "\
 Runs a command in a shell on the user's Windows PC. The answer has the exit code, the time and what was printed, \
@@ -35,6 +39,9 @@ call the `.cmd` of the same name, such as `npm.cmd`.
 command leaves running.
 - Start servers, watchers and other things that do not end with `run_in_background`. `task_output` reads what they \
 print.
+- When a background task ends you are told, with what it has printed, also when your turn is over by then. So if nothing \
+else is left to do, say what you wait for and end your turn: you go on when it has ended. With `wake` you are told of lines \
+that it prints as well, or of nothing.
 - Nobody can answer a question of the command, so give it all it needs, such as `git commit -m`. Only a command \
 started with `run_in_background` can be typed into, with `send_to_task`.
 - The input of such a background command stays open. One that reads it to its end, like `sort`, or `rg` without a path, \
@@ -42,8 +49,8 @@ waits until `send_to_task` closes it.
 - To read, search and change files take the tools for that.";
 const TASK_OUTPUT: &str = "\
 Reads what a background task has printed since you last read it, and says whether it still runs. Of much output you \
-get the beginning and the end. It answers at once unless you say what to wait for. Wait with it instead of asking \
-again and again. If you do not have what was read before, read `from_start`.";
+get the beginning and the end. It answers at once unless you say what to wait for. When the task ends you are told \
+anyway, so wait for that only if you need it within this turn, and never ask again and again. If you do not have what was read before, read `from_start`.";
 const SEND_TO_TASK: &str = "\
 Types into a background task that was started with `run_in_background`, as if at its keyboard. Read what it answers \
 with `task_output`. For a command that reads its input to the end, `close_input` is that end. Keys such as Ctrl+C \
@@ -76,6 +83,7 @@ struct Run {
   shell: Option<Shell>,
   timeout: Option<u64>,
   run_in_background: Option<bool>,
+  wake: Option<String>,
 }
 
 impl Tool for RunCommand {
@@ -110,6 +118,14 @@ impl Tool for RunCommand {
             "description": format!("How long to wait for its end, in milliseconds. {WAIT} if left out."),
           },
           "run_in_background": {"type": "boolean", "description": "Do not wait for it at all."},
+          "wake": {
+            "type": "string",
+            "description": format!(
+              "What you are told of it while it runs in the background, besides its end: a regular expression, as `search` \
+               takes it, for the lines that you want to hear of as soon as they are printed, such as `Listening on|error`. \
+               `{NEVER}`: nothing, not even its end."
+            ),
+          },
         },
         "required": ["command"],
         "additionalProperties": false,
@@ -146,6 +162,7 @@ impl Tool for RunCommand {
       is_folder(&place)?;
     }
     let background = run.run_in_background.unwrap_or(false);
+    let wake = wake(run.wake.as_deref())?;
     let folder = plain(&place.full);
     let launch = self
       .shells
@@ -176,17 +193,22 @@ impl Tool for RunCommand {
           .map_err(|error| format!("The command could not be started: {error}."))?;
         if background {
           let id = front.task.id;
+          let woken = woken(&tasks, &front.task, wake);
           return Ok(
             format!(
-              "It runs in the background, as task {id}. `task_output` reads what it prints, `send_to_task` types into \
-               it, and `stop_task` ends it."
+              "It runs in the background, as task {id}.{woken} `task_output` reads what it prints, `send_to_task` types \
+               into it, and `stop_task` ends it."
             )
             .into(),
           );
         }
         let task = front.wait(wait).await;
         let printed = tasks.read(&task, &task.who, false).await;
-        let said = with_output(came_back(&task), printed, "It printed nothing.");
+        let woken = match (&task.state, &wake) {
+          (TaskState::Running, _) | (TaskState::LeftRunning { .. }, Wake::With(_)) => woken(&tasks, &task, wake),
+          _ => String::new(),
+        };
+        let said = with_output(came_back(&task) + &woken, printed, "It printed nothing.");
         match task.state {
           TaskState::Running | TaskState::LeftRunning { code: 0, .. } | TaskState::Ended { code: 0, .. } => {
             Ok(said.into())
@@ -195,6 +217,32 @@ impl Tool for RunCommand {
         }
       }),
     })
+  }
+}
+
+fn wake(asked: Option<&str>) -> Result<Wake, String> {
+  match asked {
+    None | Some("") => Ok(Wake::AtItsEnd),
+    Some(NEVER) => Ok(Wake::Never),
+    Some(pattern) => search::of_lines(pattern).map(Wake::With),
+  }
+}
+
+/// Says only what holds: where nobody listens, nobody is told.
+fn woken(tasks: &Tasks, task: &Task, wake: Wake) -> String {
+  let when = match (&wake, &task.state) {
+    (Wake::With(_), TaskState::Running) => "when it prints a line that fits, and when it ends",
+    (Wake::With(_), _) => "when it prints a line that fits",
+    _ => "when it ends",
+  };
+  if !tasks.wakes(task.id, wake) {
+    return String::new();
+  }
+  match task.who {
+    Who { helper: Some(_), .. } => {
+      format!(" You are told {when}, as long as you work; after that the one who gave you the task is told.")
+    }
+    _ => format!(" You are told {when}."),
   }
 }
 
@@ -245,7 +293,7 @@ fn ran_for(task: &Task) -> String {
   long(end.saturating_sub(task.begun))
 }
 
-fn long(milliseconds: u64) -> String {
+pub(crate) fn long(milliseconds: u64) -> String {
   match milliseconds / 1000 {
     seconds @ ..60 => format!("{seconds}.{} s", milliseconds % 1000 / 100),
     seconds @ 60..3600 => format!("{} min {} s", seconds / 60, seconds % 60),
@@ -477,21 +525,26 @@ impl Tool for ListTasks {
   }
 }
 
+pub(crate) fn first_line(command: &str) -> String {
+  let command = command.trim();
+  let first = command.lines().next().unwrap_or_default();
+  let shown = &first[..first.floor_char_boundary(200)];
+  let more = if shown.len() < command.len() { " ..." } else { "" };
+  format!("`{shown}`{more}")
+}
+
 fn listed(tasks: &[Task]) -> String {
   let line = |task: &Task| {
-    let command = task.command.trim();
-    let first = command.lines().next().unwrap_or_default();
-    let shown = &first[..first.floor_char_boundary(200)];
-    let more = if shown.len() < command.len() { " ..." } else { "" };
     let what = task
       .description
       .as_deref()
       .map(|what| format!(" ({what})"))
       .unwrap_or_default();
     format!(
-      "- Task {} {}: `{shown}`{more}{what}. {} in `{}`, started by {}.\n",
+      "- Task {} {}: {}{what}. {} in `{}`, started by {}.\n",
       task.id,
       stands(task),
+      first_line(&task.command),
       task.shell,
       task.folder,
       task.who.agent

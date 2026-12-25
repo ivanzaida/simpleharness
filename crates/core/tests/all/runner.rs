@@ -18,6 +18,7 @@ mod screen;
 mod stage;
 mod usage;
 mod waiting;
+mod waking;
 
 use std::path::{Path, PathBuf};
 use std::process::exit;

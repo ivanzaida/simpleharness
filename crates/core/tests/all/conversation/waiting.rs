@@ -2,6 +2,7 @@ use std::future::pending;
 
 use simpleharness_link::chat::{Goes, Picture, Waiting};
 use simpleharness_link::messages::{Refusal, Until};
+use simpleharness_link::woken::Untold;
 use tokio_util::sync::CancellationToken;
 
 use super::back::{all, answers, go_back, pictures, said};
@@ -30,6 +31,7 @@ pub(super) struct Shown {
   pub entries: Vec<Entry>,
   /// `None` until it was told of it.
   pub waiting: Option<Vec<Waiting>>,
+  pub untold: Vec<Untold>,
 }
 
 impl Shown {
@@ -38,6 +40,7 @@ impl Shown {
       watch: chat.watch(0),
       entries: Vec::new(),
       waiting: None,
+      untold: Vec::new(),
     }
   }
 
@@ -46,10 +49,15 @@ impl Shown {
       match timeout(Duration::from_secs(30), self.watch.next()).await {
         Ok(next) => match next.unwrap() {
           Next::Entries(entries) => self.entries.extend(entries),
-          Next::Waiting { entries, waiting } => {
+          Next::Waiting {
+            entries,
+            waiting,
+            untold,
+          } => {
             self.entries.extend(entries);
-            assert_ne!(self.waiting, Some(waiting.clone()), "it is no news");
-            self.waiting = Some(waiting);
+            let is_same = self.waiting.as_ref() == Some(&waiting) && self.untold == untold;
+            assert!(!is_same, "it is no news");
+            (self.waiting, self.untold) = (Some(waiting), untold);
           }
           Next::Back(to) => self.entries.retain(|entry| entry.number <= to),
         },
