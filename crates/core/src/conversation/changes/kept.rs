@@ -10,12 +10,19 @@ pub(super) fn small(path: &str) -> String {
   path.to_lowercase()
 }
 
+/// Unlike that of a file, for one can have been there before the folder.
+pub(super) fn place_of_folder(full: &str) -> String {
+  format!("{}\\", small(full))
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(in crate::conversation) struct Kept {
   by_small_place: BTreeMap<String, KeptFile>,
   /// `None` for a name that a file has left by moving: the one it has got since tells of both.
   #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
   changed_before_kept: BTreeMap<String, Option<String>>,
+  #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+  new_folders: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,16 +72,24 @@ impl Kept {
     });
     Self {
       by_small_place: files.collect(),
-      changed_before_kept: BTreeMap::new(),
+      ..Self::default()
     }
   }
 
   pub fn is_empty(&self) -> bool {
-    self.by_small_place.is_empty() && self.changed_before_kept.is_empty()
+    self.by_small_place.is_empty() && self.changed_before_kept.is_empty() && self.new_folders.is_empty()
   }
 
   pub(super) fn by_small_place(&self) -> &BTreeMap<String, KeptFile> {
     &self.by_small_place
+  }
+
+  pub(super) fn new_folders(&self) -> &BTreeSet<String> {
+    &self.new_folders
+  }
+
+  pub fn add_new_folders(&mut self, folders: &[String]) {
+    self.new_folders.extend(folders.iter().cloned());
   }
 
   pub(super) fn changed_only_before_kept(&self, as_they_were: &BTreeSet<String>) -> impl Iterator<Item = &String> {
@@ -111,6 +126,9 @@ impl Kept {
     for file in self.by_small_place.values_mut() {
       file.first_place.take_if(|place| places.contains(place));
     }
+    self
+      .new_folders
+      .retain(|folder| !places.contains(&place_of_folder(folder)));
   }
 
   /// A file that has moved has the names of both places.
@@ -127,6 +145,7 @@ impl Kept {
     Self {
       by_small_place: named.map(|(place, file)| (place.clone(), file.clone())).collect(),
       changed_before_kept: self.changed_before_kept.clone(),
+      new_folders: self.new_folders.clone(),
     }
   }
 
@@ -151,6 +170,7 @@ impl Kept {
     self.by_small_place.retain(|_, file| hash(&file.was) != hash(&file.is));
     self.mark_keys(&mut BTreeSet::new());
     self.changed_before_kept.extend(later.changed_before_kept.clone());
+    self.new_folders.extend(later.new_folders.clone());
   }
 
   fn first_place_of(&self, place: &str) -> Option<String> {
