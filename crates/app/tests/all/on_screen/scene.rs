@@ -287,9 +287,22 @@ fn on_screen_goes_with_a_window_that_is_put_away_or_closed() {
   played.goes(CLAUDE, LIST, at(1200, 700));
   played.waits(Duration::from_millis(50));
   played.view.windows.clear();
-  assert!(played.marks().is_empty(), "nothing is known that it uses");
+  let sign = [
+    Key::Shadow {
+      who: CLAUDE,
+      monitor: 1,
+    },
+    Key::Sign {
+      who: CLAUDE,
+      monitor: 1,
+    },
+  ];
+  let keys = |played: &mut Played| played.marks().into_iter().map(|mark| mark.key).collect::<Vec<_>>();
+  assert_eq!(keys(&mut played), sign, "it is at work until it says that it ends");
   // Windows can give the same number to a window of somebody else.
   played.puts(LIST, list());
+  assert_eq!(keys(&mut played), sign);
+  played.tell(Order::Ends { who: CLAUDE });
   assert!(played.marks().is_empty());
 }
 
