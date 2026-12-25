@@ -690,24 +690,34 @@ account is at its limit is never cut.
 
 Messages between chats: the agent of one chat writes to that of another, for example to hand over a file or to ask what the other one
 is doing. A helper belongs to its chat and ends with the turn; these are chats that you talk to yourself. The runner carries the
-messages, so Claude Code, Codex, DeepSeek and the others all write to each other. It is not drawn yet.
+messages, so Claude Code, Codex, DeepSeek and the others all write to each other. It is drawn on the page
+`V2 - Messages between Chats`.
 
 - Four tools, for the chats of one project: `list_chats` says what each is called, which agent it has, what it does and which files it
-  holds; `message_chat` writes to one; `start_chat` suggests a new chat with a brief, which begins when you click it; `hold_file`
-  keeps a file for this chat, with a reason, until the chat lets it go.
+  holds; `message_chat` writes to one; `start_chat` suggests a new chat with a brief; `hold_file` keeps a file for this chat, with a
+  reason, until the chat releases it.
+- A suggested chat is a card with its name, the brief, and the agent, account and mode of the chat that suggests it. "Start chat"
+  sets it to work beside this one, and a line with a link to it takes the place of the card. The brief is its first message. After
+  "Not now" a grey line with the name stays.
 - An agent at work gets a message before its next step, like one of yours. A chat in which nothing runs starts by itself, with its own
   agent, account and mode. One that waits for your answer goes on waiting, and gets the message after it. The sender does not wait: an
   answer comes back as a message.
 - A message from another chat is never your word. It allows nothing, and the agent is told who wrote it.
-- The first message between two chats asks you, except in Autopilot; after that they write to each other in both directions. If the
-  other chat may do more than the one that writes, each message asks, also in Autopilot. Otherwise a chat that may only read could
-  have its changes made by another.
-- After ten messages between two chats without a word from you, both stop and ask whether they should go on.
+- A message asks you before it is sent, except in Autopilot. You allow this message and its answer, or all between these two chats, in
+  both directions. If the other chat may do more than the one that writes, each message asks, also in Autopilot, but for an answer
+  that you have already allowed. Otherwise a chat that may only read could have its changes made by another.
+- After ten messages between two chats without a word from you, both stop and ask whether they should go on. "Not now" leaves them
+  stopped; a message of yours lets that chat go on too.
+- A chat that cannot start, because its account is at its limit or signed out, does not get the message. The sender is told why, and
+  the app does not try again by itself. An archived chat is not on the list.
 - You see every message: in the chat that sends it as a line, in the other one apart from your own messages, each with a link to the
   other chat.
 - A file that a chat holds cannot be changed by another one: the runner refuses it and says who has it, since when and why. For a tool
-  of an MCP server it can do so only where the call names the file, and a command is not looked into. You see which chat holds what,
-  and can free it. Archiving or deleting a chat frees all that it holds.
+  of an MCP server it can do so only where the call names the file, and a command is not looked into. A card "Held files" beside the
+  chat shows those of all chats of the project, three and then "Show more", with the folder where two have the same name. First come
+  those that this chat was refused, then its own.
+- A click on a held file says who has it, since when and why, and lets you release it. The chat that held it is told, and each one
+  that was refused the file goes on; the question names them. Archiving or deleting a chat releases all that it holds.
 
 Extensions: additions to the app with a UI of their own, such as your tasks from Notion. They are drawn on the page
 `V2 - Extensions`. We call them extensions, never plugins, for the plugins of Claude Code only bundle skills and servers.
