@@ -34,6 +34,8 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 
 ## Tasks
 
+The state of a task that is not merged stands in Multica; see "Tasks" in `AGENTS.md`. The table here serves the scripts that build and merge.
+
 | # | Wave | Task | Agent | State |
 |---|---|---|---|---|
 | 81 | 1 | Long chats go on with DeepSeek and other APIs | long-chats | merged |
@@ -497,6 +499,7 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
 
 ### 99. A browser in the side pane, for you
 
+- **Issue.** LURQ-26 in Multica.
 - **Goal.** You open a server of this PC or any page beside the chat and use it. This alone is useful and goes into `master` by itself.
 - **Files.** `ui`: new `browser.rs` with its folder, `browser.json`, a page of the handbook, `details/environment.rs`. `app`: new `web.rs` with `web/{system,pages,rules}.rs`, `side/browser.rs`, `browser.json`; lines in `place.rs`,
   `side/panes.rs`, `side/details/`, `chat/transcript/row.rs`, `desk.rs`, `start.rs`, `closing.rs`; tests with a `Web` that a test plays, as there is an `Outside`.
@@ -521,6 +524,7 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
 
 ### 100. Pages of a window for the tool `browser`
 
+- **Issue.** LURQ-27 in Multica.
 - **Goal.** A script of an agent can work in pages that a window shows, and can ask the person there. The tool stays one: `page` and `browser.newPage()` are the hidden pages of today, `browser.show(address)` and `browser.shown()`
   are pages in the pane. The script itself runs where it does now; only single acts travel to the window, so no script of an agent ever runs in a page of the pane.
 - **Files.** `link`: new `pages.rs`, lines in `messages.rs`, a new kind of question in `chat.rs` and `question.rs`. `core`: new `work/pages.rs` and `tools/browser/shown.rs`; `work/windows.rs`, `work.rs`,
@@ -541,6 +545,7 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
 
 ### 101. An agent in a page of the pane
 
+- **Issue.** LURQ-28 in Multica.
 - **Goal.** You see an agent work in the page, can take over, close the page, and are asked there.
 - **Files.** `app`: new `web/agent.rs`; `web/rules.rs`, `side/browser.rs`, `side/panes.rs`, `story/steps*`, the words of the message box, `closing.rs`; tests; `PLAN.md`. Begins after 98, 99 and 100.
 - **Given.** `Desk` of `lurq_browser` with `shows_agent(false)`; the pictures `browser-agent-at-work`, `browser-agent-asks-you`, `browser-narrow`, `browser-close-while-in-use`; "Keep working without the window?".
@@ -563,6 +568,7 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
 
 ### 111. What the trial of later messages has found
 
+- **Issue.** LURQ-23 in Multica.
 - **Goal.** After "Stop everything and close" nothing runs, and one sees which words are an agent's.
 - **Files.** `core`: `work.rs`, `work/program.rs`, `conversation/later.rs`; `app`: `closing.rs`, `chats.rs` where a chat is deleted, `story/`, `chat/waiting.rs`, `sidebar/` and `desk.rs` for the focus; `ui`: `woken.rs`, `waiting.rs`, `dialogs.rs`;
   texts, tests, `PLAN.md`, `docs/tools/later.md`.
@@ -582,6 +588,7 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
 
 ### 112. Choosing the time from lists
 
+- **Issue.** LURQ-24 in Multica.
 - **Goal.** One chooses when a message goes without typing. The user, on 25 December: "we need time picker instead of raw input".
 - **Files.** `ui`: `send_later.rs` with its folder, its page in the handbook, `i18n`; `app`: `chat/message_box/` where the clock is; tests; `PLAN.md`, `docs/tools/later.md`, sections 94 and 97 here where they speak of typing.
 - **Given.** `item-choosing-the-time`, `send-later-a-time`. lurq has `TimePicker` in `src/ui/time_picker.rs`, a field that is typed in with columns below it: read it, and take from it what fits, for its field is what is not wanted.
@@ -629,6 +636,7 @@ No agent runs a test that needs the real screen, mouse or keyboard: whoever runs
 
 ### 103. The hands say what they do
 
+- **Issue.** LURQ-35 in Multica.
 - **Goal.** Each act is told before it happens, also one by control or message, and our own windows never disturb the hands.
 - **Files.** `hands.rs`, `hands/messages.rs` (first commit: the news), `hands/act.rs`, `act/person.rs`, `act/desk.rs`, `look/whose.rs`, `tests/all/hands_act*`.
 - **Done when.**
@@ -643,6 +651,7 @@ No agent runs a test that needs the real screen, mouse or keyboard: whoever runs
 
 ### 104. Computer use in the chats: the runner
 
+- **Issue.** LURQ-36 in Multica.
 - **Goal.** With the switch on, every agent of a chat has the tool, asks for it, and is seen and stopped.
 - **Files.** `link/src/approval.rs`, `settings.rs`, `tools.rs` (first commit), `link/i18n`; in core `tools/approval.rs`, `tool.rs`, `door.rs`, `tools/computer.rs` with its folder, `agent/`, `conversation/list.rs`, new
   `work/on_screen.rs`, `work/room/kit.rs`, `work.rs`, `work/notices/words.rs`; the agents that practise, `prove`; `scripts/dev.py`, whose `open` copies the hands too; `docs/tools/computer.md`, `approval.md`, `docs/tools.md`.
@@ -661,6 +670,7 @@ No agent runs a test that needs the real screen, mouse or keyboard: whoever runs
 
 ### 105. Computer use in the chats: the window
 
+- **Issue.** LURQ-37 in Multica.
 - **Goal.** One reads what is asked, switches it on, and sees what was done.
 - **Files.** `app/src/chat/approval/words.rs`, `story/steps.rs` and `story/steps/`, `settings/general.rs`, `chat/under_box.rs`, `chat/servers_menu.rs`, their texts and tests. Begins from the first commit of 104.
 - **Done when.**
@@ -672,6 +682,7 @@ No agent runs a test that needs the real screen, mouse or keyboard: whoever runs
 
 ### 106. Computer use waits less
 
+- **Issue.** LURQ-38 in Multica.
 - **Goal.** The two scripted tasks take half the time and are as safe. On 25 December the form took 58 seconds for 17 inputs and the table 39 for 5.
 - **Files.** `hands/look.rs`, `look/picture.rs`, `look/controls.rs`, `hands/act.rs`, their tests; the time of each action in the table of `prove`.
 - **Done when.**
@@ -686,6 +697,7 @@ are left for later.
 
 ### 107. Commands and skills by `/`: the runner
 
+- **Issue.** LURQ-29 in Multica.
 - **Goal.** A person can pick a skill, ask for a plan that holds, and have a chat summed up when they want it, with each agent alike.
 - **Files.** `link`: new `commands.rs`, lines in `messages.rs` and `chat.rs`; `core`: `skills.rs`, `instructions.rs`, `conversation/`, `agent/` where a session begins anew, `tools/plan*`, the agents that practise; `docs/tools/skills.md`,
   `docs/tools/questions.md`, `PLAN.md`.
@@ -705,6 +717,7 @@ are left for later.
 
 ### 108. Commands and skills by `/`: the window
 
+- **Issue.** LURQ-30 in Multica.
 - **Goal.** `/` at the beginning of a message opens the menu, and it does what the pictures say.
 - **Files.** `ui`: what the menu of `@` has, for both; `message_box.rs`; `app/src/chat/`: beside the menu of `@`; `story/`, `under_box.rs`; texts, tests. Begins from the first commit of 107.
 - **Done when.**
@@ -724,6 +737,7 @@ but nothing of v1 may stand in its way.
 
 ### 109. Commands of your own in JavaScript: the runner
 
+- **Issue.** LURQ-31 in Multica.
 - **Goal.** A file in `.simpleharness/commands` is a command: it is found, allowed once, run in QuickJS, and can do what its manifest names and nothing else.
 - **Files.** `core`: new `scripts.rs` with `scripts/{find,manifest,trust,engine,app}.rs`; `tools/approval.rs`, `tools/path/special.rs`, `settings.rs` for what was allowed, `conversation/` for the steps, `question.rs`; `link`: `commands.rs` of 107, a
   new kind of approval; the agents that practise; `docs/scripts.md`, `docs/tools/approval.md`. `rquickjs` 0.15 is in the workspace before it begins.
@@ -748,6 +762,7 @@ but nothing of v1 may stand in its way.
 
 ### 110. Commands of your own in JavaScript: the window
 
+- **Issue.** LURQ-32 in Multica.
 - **Goal.** One sees what a command wants, allows it, is asked by it, and finds one's way to a first one.
 - **Files.** `ui`: the list of what it wants as a part of its own, for extensions will have it too; `approval.rs`, `question.rs`; `app`: `chat/approval*`, `chat/question.rs`, `story/steps*`, `settings/general.rs`, the page of a project, `side/` for
   the code and its difference; texts, tests. Begins from the first commit of 109.
