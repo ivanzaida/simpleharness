@@ -32,6 +32,7 @@ use crate::tools::web_search::WebSearch;
 use limits::Limits;
 use notices::windows::WindowsNotices;
 use notices::{Notices, Notifier};
+use project::Lists;
 use refusal::refused;
 use room::kit;
 use room::{Agents, OfSettings, Parts, Room};
@@ -148,6 +149,7 @@ impl Work {
       logs,
       home,
       outputs: Outputs::default(),
+      lists: Lists::default(),
     });
     let broken_off = all.iter().filter(|chat| chat.ended == Some(Outcome::Interrupted));
     let broken_off = broken_off.map(|chat| chat.id).collect();
@@ -170,6 +172,7 @@ impl Work {
   /// end.
   pub async fn close(&self) {
     self.windows.leave_all();
+    self.parts.lists.forget();
     self.parts.servers.set(Vec::new());
     // First, so that none of the turns that end now is followed by an ask.
     self.parts.usage.close().await;
@@ -340,6 +343,18 @@ impl Work {
       Ask::File { project, path } => {
         let page = while_there(window, project::page(&self.parts, project, path));
         return page.await.map(Reply::File);
+      }
+      Ask::Find {
+        project,
+        letters,
+        changed,
+        reads_again,
+      } => {
+        let found = while_there(
+          window,
+          project::find(&self.parts, project, letters, changed, reads_again),
+        );
+        return found.await.map(Reply::Found);
       }
 
       Ask::Remember(value) => {

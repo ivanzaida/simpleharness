@@ -10,6 +10,7 @@ pub mod going_back;
 pub mod message_box;
 pub mod mode_menu;
 pub mod models;
+mod naming;
 pub mod new;
 pub mod picture;
 pub mod plan;
