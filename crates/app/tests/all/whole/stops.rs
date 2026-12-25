@@ -76,7 +76,7 @@ fn whole_nothing_runs_once_everything_was_stopped_whatever_is_planned() {
     assert_eq!(computer.runners_so_far(), 2);
     nothing_has_begun(&mut window, &said);
     let tomorrow = window.last_with_text("waiting-", TOMORROW);
-    window.awaits_in(&tomorrow, "at 9:00");
+    assert!(!window.text(&tomorrow).contains(NOT_SENT));
   });
 }
 

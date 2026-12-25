@@ -80,7 +80,8 @@ fn later_messages_do_not_go_once_everything_was_stopped_until_somebody_is_there_
       desk.ends(1);
       other.until_ended(chat, turns + 1).await;
       until(|| !near.work.works()).await;
-      assert_eq!(desk.prompts().last().unwrap(), "Look", "somebody {how}");
+      // Before it stands what was said until then.
+      assert!(desk.prompts().last().unwrap().ends_with("Look"), "somebody {how}");
     });
   }
 }
