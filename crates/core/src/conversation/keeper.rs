@@ -387,8 +387,9 @@ impl Keeper {
         begun: given.begun,
       }),
     };
+    let stop = given.stop.child_token();
     self.turn = Some(Running {
-      events: agent::start_with_mail(by.agent, turn, mail, given.stop.clone()),
+      events: agent::start_with_mail(by.agent, turn, mail, stop.clone()),
       given,
       goes_on: session.is_some(),
       session,
@@ -396,13 +397,12 @@ impl Keeper {
       heard: false,
       named: false,
       remembered: None,
-      summary: compacts.then(Summary::default),
+      summary: compacts.then(|| Summary::new(stop)),
     });
   }
 
   async fn hear_summary(&mut self, event: Option<Event>) {
     let Some(Running {
-      given,
       goes_on,
       heard,
       summary: Some(summary),
@@ -414,9 +414,7 @@ impl Keeper {
     let end = match event {
       Some(Event::Step(step)) => {
         *heard |= history::shows_that_it_was_told(&step);
-        if !summary.hear(&step) {
-          given.stop.cancel();
-        }
+        summary.hear(&step);
         return;
       }
       Some(Event::Took(_)) => return,
@@ -431,13 +429,16 @@ impl Keeper {
       Some(Event::End(end)) => Some(end),
       None => None,
     };
-    let Some(Running { given, summary, .. }) = self.turn.take() else {
+    let Some(Running {
+      given,
+      summary: Some(summary),
+      ..
+    }) = self.turn.take()
+    else {
       return;
     };
-    let summary = summary.unwrap_or_default();
-    let is_of_no_use = !summary.can_become_one();
     let compacted = match end {
-      Some(End::Stopped) if !is_of_no_use => Compacted::Stopped,
+      Some(End::Stopped) if given.stop.is_cancelled() => Compacted::Stopped,
       Some(End::Failed(error)) => Compacted::Failed((&error).into()),
       Some(End::Done | End::Stopped) => summary.done(&given.by.name),
       None => Compacted::Interrupted,

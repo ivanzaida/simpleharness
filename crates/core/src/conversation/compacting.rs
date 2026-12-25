@@ -66,15 +66,23 @@ impl Toolbox for NoneRuns {
   }
 }
 
-#[derive(Default)]
 pub(super) struct Summary {
   text: String,
   calls: u32,
+  /// Not that of the person, who would hold back what waits as well.
+  stop: CancellationToken,
 }
 
 impl Summary {
-  /// `false` if it is of no use to wait for the rest.
-  pub fn hear(&mut self, step: &Step) -> bool {
+  pub fn new(stop: CancellationToken) -> Self {
+    Self {
+      text: String::new(),
+      calls: 0,
+      stop,
+    }
+  }
+
+  pub fn hear(&mut self, step: &Step) {
     match step {
       Step::Text(piece) => self.text.push_str(piece),
       Step::TakenBack(bytes) => take_back(&mut self.text, &mut { *bytes }),
@@ -84,10 +92,12 @@ impl Summary {
       }
       _ => {}
     }
-    self.can_become_one()
+    if !self.can_become_one() {
+      self.stop.cancel();
+    }
   }
 
-  pub fn can_become_one(&self) -> bool {
+  fn can_become_one(&self) -> bool {
     self.calls <= MOST_CALLS && self.text.len() <= LONGEST
   }
 

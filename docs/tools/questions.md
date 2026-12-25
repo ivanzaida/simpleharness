@@ -117,4 +117,4 @@ Files, tasks, the web and the documents of your servers can be read, and what as
 Your yes brings that mode back, or "Workspace write" with "Start and allow edits". If you close the plan without a yes, the agent still can
 only read for the rest of that turn, and your next message goes as before. The same holds if the turn ends without a plan. If it was
 stopped, met a limit or ended with the runner, "Try again" begins one that can only read as well, and so does a turn that begins by itself
-because a task has ended.
+because a task has ended, or because a message goes that the agent had planned before.

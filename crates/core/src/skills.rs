@@ -259,38 +259,3 @@ fn cut_at(missing: u64, file: &Place) -> String {
     _ => format!("\n[Cut here: {missing} more bytes are in `{}`.]\n", plain(&file.full)),
   }
 }
-
-#[cfg(test)]
-mod temporary {
-  use super::*;
-  #[test]
-  fn temporary_timing() {
-    let folder = tempfile::tempdir().unwrap();
-    let app = folder.path().canonicalize().unwrap().join("app");
-    for n in 0..500 {
-      let f = app.join(format!(".claude\\skills\\{n:03}"));
-      fs::create_dir_all(&f).unwrap();
-      fs::write(f.join(FILE), format!("---\nname: s{n}\ndescription: What it does\n---\n{}", "Do it.\n".repeat(300))).unwrap();
-    }
-    let ws = Workspace::open(&app, &[], None).unwrap();
-    let paths: Vec<_> = (0..500).map(|n| app.join(format!(".claude\\skills\\{n:03}"))).collect();
-    let t = std::time::Instant::now();
-    let folders: Vec<_> = paths.iter().map(|p| ws.find(&plain(p)).unwrap()).collect();
-    println!("folders {:?}", t.elapsed());
-    let t = std::time::Instant::now();
-    let files: Vec<_> = folders.iter().map(|p| ws.find(&plain(&p.full.join(FILE))).unwrap()).collect();
-    println!("files {:?}", t.elapsed());
-    let t = std::time::Instant::now();
-    let texts: Vec<_> = files.iter().map(|p| read(p, MOST_LOADED).unwrap().unwrap()).collect();
-    println!("read {:?}", t.elapsed());
-    let t = std::time::Instant::now();
-    for (text, _) in &texts { FrontMatter::split_if_there(text).unwrap(); }
-    println!("front {:?}", t.elapsed());
-    let t = std::time::Instant::now();
-    for (text, _) in &texts { words::has_commands(text); }
-    println!("commands {:?}", t.elapsed());
-    let t = std::time::Instant::now();
-    let all = offered(&app, &[], None, None);
-    println!("all {} {:?}", all.len(), t.elapsed());
-  }
-}
