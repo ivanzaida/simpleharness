@@ -12,10 +12,9 @@ use super::table::Row;
 use crate::tools::log::hash;
 
 const MOST_NAMED: usize = 1000;
-/// Of the files that git does not know yet, of which it counts no lines.
 const MOST_COUNTED: usize = 2000;
 const LARGEST_COUNTED: u64 = 1024 * 1024;
-/// Whoever made one of these can have it in the settings by any name, and git takes no other letters here.
+/// Beside those of ASCII and numbers. Git finds no files by a filter whose name has others, so those are not counted.
 const LETTERS_OF_A_FILTER: &str = "-_";
 
 pub async fn contents(git: &Git, repository: &Repository, row: &Row) -> Result<Contents, GitError> {

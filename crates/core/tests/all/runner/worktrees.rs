@@ -541,6 +541,15 @@ fn runner_removes_a_worktree_only_when_nobody_works_in_it() {
     set.worktree(chat, Stage::Made).await;
     set.says(chat, "Four").await;
     assert!(folder.join("a.txt").exists());
+
+    // Somebody gives the folder of the project another name, and its old one again.
+    let elsewhere = set.folder.with_file_name("elsewhere");
+    fs::rename(&set.folder, &elsewhere).unwrap();
+    assert_eq!(set.look(made.id).await.stand, Stand::Gone);
+    let refused = set.one.refused(Ask::RestoreWorktree(made.id)).await;
+    assert_eq!(refused.told.key, "project.folder_gone");
+    fs::rename(&elsewhere, &set.folder).unwrap();
+    assert_eq!(set.contents(made.id).await.branch, Some(made.branch));
   });
 }
 

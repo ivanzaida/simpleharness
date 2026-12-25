@@ -190,7 +190,10 @@ impl Git {
         .env(format!("GIT_CONFIG_VALUE_{number}"), value);
       count += 1;
     }
-    let launch = launch.env("GIT_CONFIG_COUNT", count.to_string());
+    let launch = launch
+      .env("GIT_CONFIG_COUNT", count.to_string())
+      // The settings of a repository can name any folder of the person as this.
+      .env("GIT_WORK_TREE", &repository.top);
     let exit = self.ran(launch.args(arguments).input(input), &mut line).await?;
     match exit.code {
       Some(0) => Ok(()),
