@@ -456,6 +456,28 @@ fn questions_are_all_dropped_by_the_cross_and_by_escape_in_the_card() {
 }
 
 #[test]
+fn questions_that_wait_behind_another_stay_after_a_double_click_on_its_cross() {
+  let stage = stage_with(only([where_to()]));
+  stage.chat(CSV, |chat| {
+    chat.asks(who("Codex"), Question::Choices(vec![blank_lines()[0].clone()]));
+  });
+  let mut screen = page(&stage, SIZE);
+  assert!(screen.shows("Where should the fix be mentioned?"));
+  screen.click("question-close");
+  screen.until("the next one is there", |screen| {
+    screen.shows("What should the import do with a blank line inside a file?")
+  });
+  screen.click("question-close");
+  screen.settle();
+  assert!(screen.is_there("question"));
+  assert_eq!(answers(&stage), [(CSV, Reply::Dropped)]);
+  screen.wait(DOUBLE);
+  screen.click("question-close");
+  is_gone(&mut screen);
+  assert_eq!(answers(&stage).len(), 2);
+}
+
+#[test]
 fn questions_are_answered_with_ctrl_enter_wherever_the_focus_is() {
   let stage = stage_with(only(blank_lines()));
   let mut screen = page(&stage, SIZE);
