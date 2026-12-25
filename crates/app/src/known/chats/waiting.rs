@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use simpleharness_link::chat::{ChatId, Waiting};
-use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut};
+use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut, With};
 use simpleharness_ui::signals::set;
 
 use super::sending::bring_back;
@@ -108,20 +108,30 @@ pub fn put_back_all(known: &Known) {
 }
 
 pub fn send_now(chat: &OpenChat, waiting: u64) {
+  goes_on(chat, |chat| Ask::SendNow { chat, waiting }, || {});
+}
+
+pub fn tell_now(chat: &OpenChat, untold: u64, with: Option<With>, then: impl FnOnce() + Send + 'static) {
+  goes_on(chat, move |chat| Ask::TellNow { chat, untold, with }, then);
+}
+
+fn goes_on(chat: &OpenChat, ask: impl FnOnce(ChatId) -> Ask, then: impl FnOnce() + Send + 'static) {
   let Some((known, id)) = of(chat) else {
-    return;
+    return then();
   };
   set(&chat.refused, None);
-  let (window, chat) = (Arc::downgrade(&known.0), chat.clone());
+  let (window, chat, ask) = (Arc::downgrade(&known.0), chat.clone(), ask(id));
   known.spawn(async move {
-    let sent = async {
+    let done = async {
       bring_back(&window, &chat, id).await?;
       let known = window.upgrade().map(Known).ok_or(None)?;
-      let sent = asking(&known, Ask::SendNow { chat: id, waiting });
+      let done = asking(&known, ask);
       drop(known);
-      sent.await.map_err(Some)
+      done.await.map_err(Some)
     };
-    if let Err(Some(no)) = sent.await {
+    let done = done.await;
+    then();
+    if let Err(Some(no)) = done {
       chat.refused.set(Some(no.refusal().into()));
     }
   });

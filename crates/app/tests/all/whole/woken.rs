@@ -8,6 +8,9 @@ const FIRST: &str = "read what is there";
 const SECOND: &str = "tests, all of them";
 const GOES_ON: &str = "I go on as soon as they are over.";
 const IS_WOKEN: &str = "One of three tests fails";
+const TOLD: &str = "The app has told me this";
+const HAS_ENDED: &str = "has ended";
+const NOT_TOLD: &str = "Claude Code hasn’t been told.";
 
 #[test]
 fn whole_chat_whose_agent_was_woken_can_be_read_forked_and_gone_back_in() {
@@ -23,6 +26,10 @@ fn whole_chat_whose_agent_was_woken_can_be_read_forked_and_gone_back_in() {
     window.awaits(GOES_ON);
     window.awaits(IS_WOKEN);
     window.awaits_the_end();
+    let line = window.last_with_text("task-", HAS_ENDED);
+    assert!(window.label(&line).contains("1 failed"), "{}", window.label(&line));
+    window.press(&line);
+    window.awaits_id("output-of-task-1");
     window.scroll("lines", -9000.0);
     window.awaits("The rest looks alike.");
     window.scroll("lines", 9000.0);
@@ -54,5 +61,31 @@ fn whole_chat_whose_agent_was_woken_can_be_read_forked_and_gone_back_in() {
     window.allows();
     window.awaits(IS_WOKEN);
     window.awaits_the_end();
+  });
+}
+
+#[test]
+fn whole_agent_that_was_stopped_is_told_of_its_task_only_at_a_press() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    window.says(SECOND);
+    window.allows();
+    window.awaits(GOES_ON);
+    window.awaits_the_end();
+    window.wait(DOUBLE);
+    window.says("slow");
+    window.press("message-stop");
+    window.awaits(NOT_TOLD);
+    window.awaits_the_end();
+    assert!(!window.shows(TOLD), "nobody has told it");
+    let tell = window.last_with_text("task-", "Tell it now");
+    window.press(&tell);
+    window.awaits_that_it_is_gone(&tell);
+    window.awaits(TOLD);
+    window.awaits_the_end();
+    assert!(!window.shows(NOT_TOLD));
+    let line = window.last_with_text("task-", HAS_ENDED);
+    assert!(window.label(&line).contains("1 failed"));
   });
 }

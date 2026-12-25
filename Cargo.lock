@@ -4269,6 +4269,7 @@ name = "simpleharness"
 version = "0.1.0"
 dependencies = [
  "futures-util",
+ "jiff",
  "lurq",
  "serde",
  "serde_json",

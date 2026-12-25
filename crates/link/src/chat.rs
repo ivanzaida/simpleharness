@@ -129,6 +129,7 @@ pub enum Next {
     waiting: Vec<Waiting>,
     #[serde(default)]
     untold: Vec<Untold>,
+    #[serde(default)]
     planned: Vec<Planned>,
   },
 }

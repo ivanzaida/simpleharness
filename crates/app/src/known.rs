@@ -917,6 +917,11 @@ impl OpenChat {
     chats::send_now(self, waiting);
   }
 
+  /// `then` may hold nothing of the window, which can close before the answer comes.
+  pub fn tell_now(&self, untold: u64, with: Option<With>, then: impl FnOnce() + Send + 'static) {
+    chats::tell_now(self, untold, with, then);
+  }
+
   #[must_use]
   pub fn keep_open(&self) -> Arc<()> {
     self.kept_open.clone()

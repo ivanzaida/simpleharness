@@ -9,6 +9,7 @@ use simpleharness::known::SignInTo;
 use simpleharness_link::agent::{AccountUsage, Limit};
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{ChatId, Entry, Next, Waiting};
+use simpleharness_link::later::Planned;
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Shown};
 use simpleharness_link::runner::{Runner, RunnerError, Way};
 use simpleharness_link::serve::{Service, Window, serve_one};
@@ -16,6 +17,7 @@ use simpleharness_link::server::{ServerState, ServerStatus};
 use simpleharness_link::settings::{Change, Settings};
 use simpleharness_link::task::Task;
 use simpleharness_link::told::Told;
+use simpleharness_link::woken::Untold;
 use simpleharness_ui::clock::Clock;
 use tokio::sync::{Notify, OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock, oneshot, watch};
 use tokio::task::{AbortHandle, yield_now};
@@ -153,15 +155,15 @@ impl Queue {
     let point = chat.point(after);
     let back = (point != after).then_some(Next::Back(point));
     let mut entries = pieces(chat.since(point));
-    let waiting = chat.waiting();
+    let (waiting, planned) = (chat.waiting(), chat.planned());
     // The real runner tells it in one piece with the messages that an agent has got.
     let waiting = known
-      .is_none_or(|known| known.waiting != waiting)
+      .is_none_or(|known| (&known.waiting, &known.untold, &known.planned) != (&waiting, &chat.untold, &planned))
       .then(|| Next::Waiting {
         entries: entries.pop().unwrap_or_default(),
         waiting,
-        untold: Vec::new(),
-        planned: Vec::new(),
+        untold: chat.untold.clone(),
+        planned,
       });
     let entries = entries.into_iter().map(Next::Entries);
     for next in back.into_iter().chain(entries).chain(waiting) {
@@ -203,6 +205,8 @@ struct Known {
   tasks: Vec<Task>,
   files: Vec<Edited>,
   waiting: Vec<Waiting>,
+  untold: Vec<Untold>,
+  planned: Vec<Planned>,
 }
 
 impl Before {
@@ -213,6 +217,8 @@ impl Before {
       tasks: chat.tasks.clone(),
       files: chat.files.clone(),
       waiting: chat.waiting(),
+      untold: chat.untold.clone(),
+      planned: chat.planned(),
     };
     Self {
       settings: world.settings.clone(),

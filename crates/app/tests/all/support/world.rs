@@ -211,7 +211,11 @@ impl World {
           chat.waits(taken, by, *place);
         }
       }
-      Ask::TakeOut { chat, waiting } => return Ok(Reply::TookOut(self.chat_mut(*chat)?.take_out(*waiting))),
+      Ask::TakeOut { chat, waiting } => {
+        let chat = self.chat_mut(*chat)?;
+        let taken = chat.takes_planned_out(*waiting).or_else(|| chat.take_out(*waiting));
+        return Ok(Reply::TookOut(taken));
+      }
       Ask::PutBack {
         chat,
         waiting,
@@ -235,6 +239,7 @@ impl World {
         self.has_its_project(*chat)?;
         let chat = self.chat_mut(*chat)?;
         chat.at = now;
+        chat.sends_planned_now(*waiting);
         chat.send_now(*waiting);
       }
       Ask::SayInstead {
@@ -359,9 +364,48 @@ impl World {
       | Ask::SignOutOfServer(_) => unreachable!("the runner does this itself"),
 
       Ask::Usage { account, again } => self.asks_for_usage(account, *again, now),
-      Ask::LooksAt(_) | Ask::TellNow { .. } => {}
-      Ask::Plan { .. } | Ask::HoldPlanned { .. } | Ask::LetGoPlanned { .. } | Ask::ChangePlanned { .. } => {
-        return refused("Nothing is planned here yet.");
+      Ask::LooksAt(_) => {}
+      Ask::TellNow { chat, untold, with } => {
+        self.has_its_project(*chat)?;
+        let with = with.as_ref().map(|with| self.begun(with)).transpose()?;
+        let chat = self.chat_mut(*chat)?;
+        chat.at = now;
+        chat.tells_now(*untold, with);
+      }
+      Ask::Plan {
+        chat,
+        message,
+        with,
+        when,
+      } => {
+        self.has_its_project(*chat)?;
+        let by = self.begun(with)?;
+        let taken = TakenOut {
+          message: message.clone(),
+          with: with.clone(),
+          times: None,
+        };
+        self.chat_mut(*chat)?.plans(taken, by, when, now)?;
+      }
+      Ask::HoldPlanned { chat, planned } => {
+        return Ok(Reply::TookOut(self.chat_mut(*chat)?.holds_planned(*planned)));
+      }
+      Ask::LetGoPlanned { chat, planned } => self.chat_mut(*chat)?.lets_go_planned(*planned),
+      Ask::ChangePlanned {
+        chat,
+        planned,
+        message,
+        with,
+        when,
+      } => {
+        let by = self.begun(with)?;
+        let taken = TakenOut {
+          message: message.clone(),
+          with: with.clone(),
+          times: None,
+        };
+        let chat = self.chat_mut(*chat)?;
+        chat.changes_planned(*planned, taken, by, when.as_ref(), now)?;
       }
     }
     Ok(Reply::Done)
