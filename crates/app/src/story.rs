@@ -250,7 +250,6 @@ pub struct Woken {
   pub untold: Option<Untold>,
 }
 
-/// What an agent is told of one of its commands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OfTask {
   pub task: u32,

@@ -913,14 +913,12 @@ impl OpenChat {
     chats::waits(self, when);
   }
 
-  /// `true` if no turn begins with the message that is about to be sent.
   pub fn goes_later(&self) -> bool {
     let is_planned = |editing: &Arc<Editing>| editing.planned().is_some();
     let changes_a_planned = |editing: &Option<Arc<Editing>>| editing.as_ref().is_some_and(is_planned);
     lock(&self.keeping).goes_at.is_some() || self.editing.with_untracked(changes_a_planned)
   }
 
-  /// Those that this window holds back while the person changes them.
   pub fn planned_in_box(&self) -> Vec<u64> {
     let editing = successors(self.editing.get(), |editing| editing.stood_there_before.clone());
     let planned = editing.filter_map(|editing| editing.planned());
