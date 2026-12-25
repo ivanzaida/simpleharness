@@ -18,7 +18,12 @@ class Office(http.server.BaseHTTPRequestHandler):
         pass
 
 
-server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Office)
+class Server(http.server.ThreadingHTTPServer):
+    def handle_error(self, *_):
+        """A browser that does not trust it leaves in the middle, and what is said of that would hide which test has failed."""
+
+
+server = Server(("127.0.0.1", 0), Office)
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 context.load_cert_chain(sys.argv[1])
 # A browser that does not trust it leaves in the middle of the greeting, and the next one must not wait for that.
