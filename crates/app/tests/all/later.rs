@@ -28,6 +28,8 @@ const LOG: &str = "Look at the log of the nightly import and mend what broke.";
 const REVIEW: &str = "Review the change and run all tests.";
 const FILES: &str = "Look whether the new files are there.";
 const NOT_SENT: &str = "not sent";
+/// `start.rs` lets a window be no smaller.
+const LEAST: (u32, u32) = (720, 480);
 const REST: Duration = Duration::from_millis(600);
 
 fn stage_of(until: Far) -> Stage {
@@ -218,6 +220,61 @@ fn later_message_goes_at_a_day_and_a_time_that_are_chosen() {
     every: Some(Every::Weekday),
   };
   assert_eq!(plans(&stage), [(LOG.to_owned(), when)]);
+
+  let row = screen.ids("waiting-").remove(0);
+  presses(&mut screen, &format!("{row}-change"));
+  screen.awaits_id(BANNER);
+  let pictures = shown(&screen)
+    .in_box()
+    .pictures
+    .with_untracked(|pictures| pictures.len());
+  assert_eq!(pictures, 2);
+}
+
+#[test]
+fn later_menu_fits_into_the_least_window() {
+  let mut chat = scene::csv(Far::Fixed);
+  nightly(&mut chat);
+  in_the_evening(&mut chat);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  screen.resize(LEAST.0, LEAST.1);
+  screen.settle();
+  writes(&mut screen, LOG);
+  opens_the_menu(&mut screen);
+  screen.click("message-later-another");
+  screen.awaits_id(TIME);
+  screen.settle();
+  for (line, list, choice) in [
+    ("message-later-day", "message-later-days", "message-later-day-2"),
+    (
+      "message-later-repeat",
+      "message-later-repeats",
+      "message-later-every-day",
+    ),
+  ] {
+    screen.click(line);
+    screen.awaits_id(list);
+    screen.settle();
+    screen.picture(&format!(
+      "send-later-narrow{}",
+      line.trim_start_matches("message-later")
+    ));
+    let (list, page) = (screen.bounds(list), screen.bounds(MENU));
+    assert!(list.y >= 0.0 && list.height > 2.0 * 30.0, "{list:?} above {page:?}");
+    screen.click(choice);
+    screen.settle();
+  }
+  screen.click(SEND_AT);
+  has_rows(
+    &mut screen,
+    &[
+      &format!("{REVIEW} today at 18:30"),
+      &format!("{LOG} every weekday at 9:00, next tomorrow"),
+      &format!("{LOG} every day at 9:00, next on Saturday"),
+    ],
+  );
+  assert_eq!(screen.sticks_out_of("waiting"), Vec::<String>::new());
 }
 
 #[test]
