@@ -94,14 +94,12 @@ pub struct Worktrees {
   alone: Mutex<Doors<WorktreeId>>,
 }
 
-/// Which commit, and what the branch was called there.
 struct Start {
   commit: String,
   branch: Option<String>,
 }
 
 impl Worktrees {
-  /// `program` is `None` for the git in the PATH.
   pub fn new(store: Arc<Store>, data: PathBuf, program: Option<PathBuf>) -> Self {
     Self {
       git: Git::new(program, data),
@@ -732,7 +730,7 @@ impl Worktrees {
     Ok(find.await?)
   }
 
-  /// Makes it again. Nothing happens if it is there.
+  /// Nothing happens if it is there.
   pub async fn restore(&self, id: WorktreeId, given_up: &CancellationToken) -> Result<Row, WorktreeError> {
     let (mut row, _alone) = self.alone(id).await?;
     if row.stage == Stage::Making {
@@ -838,7 +836,7 @@ impl Worktrees {
     Ok(row)
   }
 
-  /// What the runner before this one has not finished. What cannot be done now stays for the next start.
+  /// What cannot be done now stays for the next start.
   pub async fn finish(&self) {
     let unfinished = match self.store.read(table::unfinished).await {
       Ok(unfinished) => unfinished,
@@ -883,7 +881,6 @@ impl Worktrees {
     Ok(self.store.write(table::forget_unused).await?)
   }
 
-  /// The project of the worktree with this folder.
   pub async fn project_of(&self, folder: &str) -> Result<Option<String>, WorktreeError> {
     let folder = folder.to_owned();
     let of = move |look: &rusqlite::Connection| table::project_of(look, &folder);

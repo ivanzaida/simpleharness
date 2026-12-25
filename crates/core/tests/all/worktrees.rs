@@ -1,14 +1,19 @@
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 
 use futures_util::future::join_all;
+use serde_json::json;
+use simpleharness_core::tools::Toolbox;
+use simpleharness_core::tools::list_files::ListFiles;
 use simpleharness_core::worktrees::WorktreeError;
 use simpleharness_core::worktrees::git::GitError;
 use simpleharness_core::worktrees::table::Stage;
 use simpleharness_link::changes::Lines;
 use simpleharness_link::worktree::{Beginning, Obstacle, Stage as Shown, Stand, Worktrees as Possible};
 
-use crate::support::project::junction;
+use crate::support::door;
+use crate::support::project::{call, junction, succeeds};
 use crate::support::repository::{Desk, commit, git, git_says, top, write};
 
 mod broken_off;
@@ -67,6 +72,10 @@ async fn worktree_is_a_copy_beside_the_project_with_a_branch_of_its_own() {
   let before = exclude();
   desk.make("Another").await;
   assert_eq!(exclude(), before);
+  // Nor does an agent that looks for a file in the project.
+  let tools = door(&desk.project, &desk.folder.path().join("log.jsonl"), vec![Arc::new(ListFiles)]);
+  let found = tools.call("tester", call("list_files", json!({"pattern": "a.txt"}))).await;
+  assert_eq!(succeeds(found), "a.txt");
   // Whoever makes it a second time gets the same.
   assert_eq!(desk.makes(id, "Another name", chat).await.unwrap(), row);
 }

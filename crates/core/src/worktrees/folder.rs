@@ -1,4 +1,4 @@
-//! What is done to the folders of worktrees. All of it blocks.
+//! All of it blocks.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};

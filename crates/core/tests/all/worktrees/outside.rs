@@ -129,6 +129,32 @@ async fn worktree_runs_nothing_of_the_repository() {
   assert_eq!(lure.ran(), Vec::<String>::new());
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_stays_in_the_project_whatever_its_settings_name() {
+  let desk = Desk::new().await;
+  let documents = desk.folder.path().join("documents");
+  write(&documents, &[("a.txt", "precious\n"), ("b.txt", "precious\n")]);
+  let there = documents.to_str().unwrap().replace('\\', "/");
+  for (name, value) in [("extensions.worktreeConfig", "true"), ("core.worktree", &*there)] {
+    git(&desk.project, &["config", name, value]);
+  }
+  fs::write(
+    desk.project.join(".git/config.worktree"),
+    format!("[core]\n\tworktree = {there}\n"),
+  )
+  .unwrap();
+  let Possible::Possible { uncommitted, .. } = possible(&desk, &desk.project).await else {
+    panic!("it is possible")
+  };
+  assert_eq!(uncommitted, 0);
+  let row = desk.make("Here").await;
+  assert!(fs::read_to_string(top(&row).join("a.txt")).unwrap().starts_with("one"));
+  assert_eq!(desk.contents(row.id).await.uncommitted.count, 0);
+  desk.remove(row.id).await.unwrap();
+  assert_eq!(fs::read_to_string(documents.join("a.txt")).unwrap(), "precious\n");
+  assert_eq!(fs::read_dir(documents).unwrap().count(), 2);
+}
+
 /// What a filter would make of a file can come from a server that the repository names. So the person is told that it is not
 /// done, until somebody does it.
 #[tokio::test(flavor = "multi_thread")]
