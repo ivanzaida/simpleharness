@@ -293,7 +293,6 @@ impl Worker {
     self.asks.is_some() || self.waits_for_the_person || self.has_the_mouse_instead.is_some()
   }
 
-  /// The one that it has used last comes last.
   pub fn used(&self) -> impl DoubleEndedIterator<Item = i64> {
     self.used.iter().map(|used| used.window)
   }

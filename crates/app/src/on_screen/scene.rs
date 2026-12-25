@@ -58,11 +58,10 @@ pub struct Mark {
   pub draws: Draws,
 }
 
-/// What the person has done to the signs.
 #[derive(Clone, Debug, Default)]
 pub struct Touched {
   pub pointed: Option<(Who, isize)>,
-  /// Their left upper corners.
+  /// To its left upper corner.
   pub dragged: HashMap<(Who, isize), Point>,
   /// While it is dragged it is where the pointer is, whatever lies there.
   pub held: Option<(Who, isize)>,

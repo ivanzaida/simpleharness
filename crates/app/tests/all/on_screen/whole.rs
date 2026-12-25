@@ -267,7 +267,6 @@ fn on_screen_cursor_lies_above_the_menus_of_its_window() {
     lies_right_above(cursor, frame).then_some(())
   });
 
-  // The window closes while it is on its way.
   program.does(CLAUDE, Act::Goes { window: used, to: here });
   windows.close(used);
   until("only the sign and its shadow are left", || {

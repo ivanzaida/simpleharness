@@ -1,5 +1,3 @@
-//! `simpleharness.exe --on-screen` on monitors that a test has made up, past all that the person has.
-
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};

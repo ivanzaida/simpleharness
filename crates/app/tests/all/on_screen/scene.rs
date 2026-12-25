@@ -175,7 +175,6 @@ impl Played {
     })
   }
 
-  /// Where the tip of the cursor is.
   fn tip(&mut self, who: u64) -> Option<Point> {
     let place = self.mark(Key::Cursor { who })?.place;
     let scale = place.height() as f32 / 64.0;
@@ -230,7 +229,6 @@ fn on_screen_frame_lies_around_its_window() {
     (drawn.corners, drawn.line, drawn.is_faint),
     (Corners::Window, Line::Thin, false)
   );
-  // As the person has moved it.
   played.seen(LIST).place = Area::at(-20, 900, (900, 600));
   assert_eq!(
     played.frame(CLAUDE, LIST).unwrap().place,
@@ -335,7 +333,6 @@ fn on_screen_frames_the_eight_windows_that_were_used_last() {
     played.puts(window, Area::at(10 * (window as i32 - 100), 50, (600, 400)));
     played.uses(CLAUDE, window);
   }
-  // One that is used again is not framed twice.
   played.uses(CLAUDE, 113);
   let marks = played.marks();
   let mut framed: Vec<i64> = marks
@@ -476,7 +473,6 @@ fn on_screen_cursor_follows_a_drag_the_whole_way() {
       (Some(there), Some(Does::Holds))
     );
   }
-  // The steps of a real one.
   for step in [at(701, 501), at(900, 640)] {
     played.does(CLAUDE, drags(&[step], Duration::ZERO));
     assert_eq!(played.tip(CLAUDE), Some(step));
@@ -495,7 +491,6 @@ fn on_screen_cursor_goes_along_with_its_window() {
   // Onto the other monitor, where all of it is half as large again.
   played.seen(LIST).place = Area::at(-1800, 0, (1350, 900));
   assert_eq!(played.tip(CLAUDE), Some(at(-1650, 150)));
-  // Smaller than before.
   played.seen(LIST).place = Area::at(400, 200, (80, 60));
   assert_eq!(played.tip(CLAUDE), Some(at(479, 259)));
 }
@@ -556,7 +551,6 @@ fn on_screen_sign_stands_at_the_bottom_left_and_gets_small() {
   assert_eq!(played.sign(CLAUDE, 1), whole);
   played.waits(Duration::from_secs(5));
   assert_eq!(played.sign(CLAUDE, 1), small);
-  // Something new is said whole again.
   played.does(CLAUDE, Act::Starts { app: "Paint".into() });
   assert_eq!(played.sign(CLAUDE, 1), whole);
 }
@@ -584,7 +578,6 @@ fn on_screen_sign_has_its_place_on_every_monitor() {
   played.goes(CLAUDE, NOTES, at(-1500, 500));
   let cursor = played.place(Key::Cursor { who: CLAUDE });
   assert_eq!(cursor, Area::at(-1530, 470, (120, 96)));
-  // It stays where the last window was.
   played.seen(NOTES).is_in_sight = false;
   played.sign(CLAUDE, 2);
 }
@@ -647,7 +640,6 @@ fn on_screen_sign_moves_aside() {
   played.goes(CLAUDE, LIST, under_it);
   let aside = played.sign(CLAUDE, 1);
   assert!(!aside.grown(8).has(under_it) && MAIN.work.holds(aside), "{aside:?}");
-  // The sign of another agent as well.
   played.begins(CODEX, "Codex");
   played.does(CODEX, Act::Starts { app: "Paint".into() });
   let other = played.sign(CODEX, 1);
@@ -656,7 +648,6 @@ fn on_screen_sign_moves_aside() {
 
   played.goes(CLAUDE, LIST, at(1000, 500));
   assert_eq!(played.sign(CLAUDE, 1), usual);
-  // A drag that goes through it.
   let way = vec![at(1000, 500), under_it, at(1000, 600)];
   played.does(
     CLAUDE,
@@ -710,7 +701,6 @@ fn on_screen_sign_stays_where_it_was_dragged() {
   played.view.monitors = vec![MAIN];
   assert_eq!(played.sign(CLAUDE, 1), Area::at(0, 90, (292, 36)));
 
-  // A press under it.
   played.touched.dragged.insert(sign, at(700, 90));
   played.goes(CLAUDE, LIST, at(710, 100));
   let aside = played.sign(CLAUDE, 1);
@@ -810,7 +800,6 @@ fn on_screen_one_that_was_stopped_says_so_for_three_seconds() {
   played.waits(Duration::from_millis(100));
   assert!(played.marks().is_empty() && played.crew.all.is_empty());
 
-  // And it begins again before that.
   let mut played = at_work();
   played.tell(Order::Stopped { who: CLAUDE });
   played.begins(CLAUDE, "Claude Code");

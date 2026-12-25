@@ -17,7 +17,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::crew::Crew;
-use super::desktop::{Desktop, is_still, last_input, wide};
+use super::desktop::{Desktop, has_no_animations, last_input, wide};
 use super::ears::{self, Ears};
 use super::hand::Moment;
 use super::inbox::{HAS_WORDS, Inbox, Word};
@@ -260,7 +260,7 @@ impl Stage {
 
   /// lurq reads it when one of its windows gets the focus, which none of these ever does.
   fn follows_the_animations(&mut self) {
-    self.is_still = is_still();
+    self.is_still = has_no_animations();
     self.app.theme().set_reduced_motion(Some(self.is_still));
   }
 
@@ -315,7 +315,7 @@ impl Stage {
 
   fn open(&mut self, takes_presses: bool) -> Pane {
     self.opened += 1;
-    let beside = self.desktop.beside();
+    let beside = self.desktop.out_of_sight();
     Pane::open(
       &self.app.window_opener(),
       self.opened,
@@ -360,7 +360,7 @@ impl Stage {
     }
     // First the order, or one that comes from afar would lie over all others for a moment.
     let covering = self.puts_in_order(says_something_new);
-    let beside = self.desktop.beside();
+    let beside = self.desktop.out_of_sight();
     for (mark, pane) in &mut self.shown {
       match covering.contains(&pane.number) {
         true => pane.is_put_away(beside),
@@ -382,7 +382,7 @@ impl Stage {
   }
 
   fn puts_away(&mut self, panes: Vec<Pane>) {
-    let beside = self.desktop.beside();
+    let beside = self.desktop.out_of_sight();
     for mut pane in panes {
       pane.draws(None);
       pane.is_put_away(beside);

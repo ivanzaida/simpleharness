@@ -11,7 +11,6 @@ pub const HAS_WORDS: u32 = WM_APP;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Word {
   Order(Order),
-  /// The runner has gone, or needs this no longer.
   Closed,
   /// The number is that of a pane.
   Made,

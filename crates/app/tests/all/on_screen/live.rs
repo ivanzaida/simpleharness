@@ -30,7 +30,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use super::camera::Shot;
 use super::program::{Program, turn, uses};
 use super::windows::{
-  Windows, in_real_pixels, lies_right_above, move_to, paint, place, presses, show, show_in_front, until, window_at,
+  Windows, in_real_pixels, lies_right_above, move_to, paint, place, show, show_in_front, times_pressed, until,
+  window_at,
 };
 
 const CLAUDE: u64 = 1;
@@ -186,7 +187,6 @@ fn live_on_screen_frame_and_cursor_lie_under_what_covers_their_window() {
   );
   sleep(LOOK);
 
-  // A window of the person over the right half of it.
   let theirs = open(&windows, on(&monitor, 650.0, 80.0, 500.0, 300.0), DARK);
   is_soon("their window covers the cursor", DARK, in_the_arrow);
   let on_the_upper_line = (stands.left + monitor.px(400.0), stands.top - line / 2);
@@ -246,18 +246,21 @@ fn live_on_screen_sign_is_whole_under_the_pointer_and_takes_only_its_own_clicks(
   assert!(name.bottom <= whole.top && name.left == whole.left);
   sleep(LOOK);
 
-  let clicked = presses(used);
+  let clicked = times_pressed(used);
   pointer.clicks(whole.left + 1, whole.top + 1, used);
   pointer.clicks(whole.right + monitor.px(4.0), middle, used);
-  assert_eq!(presses(used), clicked + 2, "beside the pill they reach what lies there");
+  assert_eq!(
+    times_pressed(used),
+    clicked + 2,
+    "beside the pill they reach what lies there"
+  );
   // It has got small meanwhile, and Stop stands elsewhere then.
   pointer.goes(whole.left + monitor.px(20.0), middle);
   until("it is whole again", || (place(sign) == Some(whole)).then_some(()));
   pointer.clicks(whole.right - monitor.px(24.0), middle, sign);
   assert_eq!(program.hears(), Said::Stop { who: CLAUDE });
-  assert_eq!(presses(used), clicked + 2);
+  assert_eq!(times_pressed(used), clicked + 2);
 
-  // The cursor and the frame let the real mouse through as well.
   let to = Point {
     x: whole.left + monitor.px(450.0),
     y: whole.top - monitor.px(120.0),
@@ -265,7 +268,7 @@ fn live_on_screen_sign_is_whole_under_the_pointer_and_takes_only_its_own_clicks(
   program.does(CLAUDE, Act::Goes { window: used, to });
   sleep(Duration::from_millis(400));
   pointer.clicks(to.x + monitor.px(4.0), to.y + monitor.px(4.0), used);
-  assert_eq!(presses(used), clicked + 3);
+  assert_eq!(times_pressed(used), clicked + 3);
   assert_eq!(front(), before, "none of the clicks has taken the focus");
 }
 
@@ -355,7 +358,6 @@ fn live_on_screen_each_of_two_monitors_has_its_own() {
   let around = |monitor: &Monitor, window: i64| place(window).unwrap().grown(monitor.px(4.0));
   program.awaits(around(two, second));
   sleep(LOOK);
-  // To the other one, where all is drawn at another scale.
   move_to(second, on(one, 500.0, 300.0, 600.0, 400.0));
   program.awaits(around(one, second));
   let sign = until("the sign has gone along", || {

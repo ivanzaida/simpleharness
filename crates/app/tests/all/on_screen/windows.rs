@@ -175,8 +175,7 @@ pub fn paint(window: i64, [red, green, blue]: [u8; 3]) {
   }
 }
 
-/// How often it was pressed.
-pub fn presses(window: i64) -> usize {
+pub fn times_pressed(window: i64) -> usize {
   // SAFETY: the name ends with a zero.
   unsafe { GetPropW(hwnd(window), wide(PRESSES).as_ptr()) as usize }
 }
@@ -185,7 +184,7 @@ const PRESSES: &str = "presses";
 
 unsafe extern "system" fn draws(window: HWND, message: u32, with: WPARAM, and: LPARAM) -> LRESULT {
   if message == WM_LBUTTONDOWN {
-    let count = std::ptr::without_provenance_mut(presses(window as i64) + 1);
+    let count = std::ptr::without_provenance_mut(times_pressed(window as i64) + 1);
     // SAFETY: the name ends with a zero.
     unsafe {
       SetPropW(window, wide(PRESSES).as_ptr(), count);
