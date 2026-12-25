@@ -365,7 +365,7 @@ impl World {
       | Ask::HoldPlanned { .. } => unreachable!("the runner does this itself"),
 
       Ask::Usage { account, again } => self.asks_for_usage(account, *again, now),
-      Ask::LooksAt(_) => {}
+      Ask::LooksAt(_) | Ask::PageSays { .. } | Ask::PageWaits { .. } => {}
       Ask::TellNow { chat, untold, with } => {
         self.has_its_project(*chat)?;
         let with = with.as_ref().map(|with| self.begun(with)).transpose()?;

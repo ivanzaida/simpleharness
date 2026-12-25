@@ -206,6 +206,7 @@
     "asks": "{{agent}} has a question",
     "needs_yes": "{{agent}} needs your yes",
     "plans": "{{agent}} has a plan",
+    "waits_in_browser": "{{agent}} waits for you in the browser",
     "stopped": "{{agent}} stopped",
     "chat": "{{title}} · {{project}}",
     "chat_without_title": "New chat · {{project}}",

@@ -485,6 +485,8 @@ impl Work {
 
       Ask::LooksAt(chat) => self.windows.looks_at(window, chat),
 
+      Ask::PageSays { .. } | Ask::PageWaits { .. } => {}
+
       Ask::StopAll => self.rooms.stop_all().await,
     }
     Ok(Reply::Done)
