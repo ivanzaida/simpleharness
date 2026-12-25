@@ -529,7 +529,7 @@ struct Found {
   hears_answer: Timeout,
   on_file: Arc<dyn Fn(&Named) + Send + Sync>,
   on_command: Arc<dyn Fn(&Command) + Send + Sync>,
-  room: Signal<f32>,
+  resized: Signal<f32>,
   _measuring: RectObserver,
 }
 
@@ -539,17 +539,17 @@ impl Component for Found {
   fn create(ctx: &mut Ctx) -> Self {
     let naming = ctx.props::<Naming>().clone();
     let (hears, takes, takes_command) = (naming.clone(), naming.clone(), naming.clone());
-    let room = Signal::new(0.0);
+    let resized = Signal::new(0.0);
     let measuring = naming.anchor().add_rect_observer_before_paint({
-      let room = room.clone();
-      move |anchor| set(&room, anchor.width)
+      let resized = resized.clone();
+      move |anchor| set(&resized, anchor.width)
     });
     Self {
       naming,
       hears_answer: ctx.create_timeout(Duration::ZERO, move || hears.is_answered()),
       on_file: Arc::new(move |named| takes.takes_file(named)),
       on_command: Arc::new(move |command| takes_command.takes_command(command)),
-      room,
+      resized,
       _measuring: measuring,
     }
   }
@@ -592,11 +592,13 @@ impl Component for Found {
     }
     match offered {
       Some((letters, offers)) => {
+        // It tells of a change only, and this one can have come with another draft into a box that is there already.
+        self.resized.get();
         let shown = Shown {
           letters,
           offers,
           unfolded: unfolded.clone(),
-          room: self.room.get(),
+          room: handle.button().width(),
         };
         command_menu(ctx, id_of_commands, handle, keys, &shown, &self.on_command)
       }
