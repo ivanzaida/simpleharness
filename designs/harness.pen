@@ -14443,6 +14443,28 @@
                       ]
                     },
                     {
+                      "type": "frame",
+                      "id": "W7wnML",
+                      "x": 0,
+                      "y": 0,
+                      "name": "Asking More",
+                      "enabled": false,
+                      "height": 28,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "JwPRd",
+                          "name": "Asking More Text",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "content": "2 more wait"
+                        }
+                      ]
+                    },
+                    {
                       "id": "kJ8XX",
                       "type": "ref",
                       "ref": "CBoVA",
@@ -15827,6 +15849,51 @@
                           "x": 85,
                           "y": 1.5,
                           "name": "Project Chevron",
+                          "enabled": false,
+                          "width": 12,
+                          "height": 12,
+                          "library": "lucide",
+                          "icon": "chevron-down",
+                          "fill": "$soft"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "j5sUc",
+                      "x": 0,
+                      "y": 0,
+                      "name": "Branch Setting",
+                      "enabled": false,
+                      "gap": "$space-xs",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "zRFq5",
+                          "name": "Branch Icon",
+                          "width": 14,
+                          "height": 14,
+                          "library": "lucide",
+                          "icon": "git-branch",
+                          "fill": "$soft"
+                        },
+                        {
+                          "type": "text",
+                          "id": "In1Ev",
+                          "name": "Branch Value",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-caption",
+                          "fontWeight": "$weight-regular",
+                          "content": "last-csv-row"
+                        },
+                        {
+                          "type": "icon",
+                          "id": "wM5Bt",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Branch Chevron",
                           "enabled": false,
                           "width": 12,
                           "height": 12,
@@ -30913,6 +30980,15 @@
                                   "width": "fill_container",
                                   "descendants": {
                                     "uYvcO": {
+                                      "enabled": true
+                                    },
+                                    "j5sUc": {
+                                      "enabled": true
+                                    },
+                                    "In1Ev": {
+                                      "content": "In the project"
+                                    },
+                                    "wM5Bt": {
                                       "enabled": true
                                     }
                                   }
@@ -46975,6 +47051,15 @@
                                       "fill": "$text"
                                     },
                                     "uYvcO": {
+                                      "enabled": true
+                                    },
+                                    "j5sUc": {
+                                      "enabled": true
+                                    },
+                                    "In1Ev": {
+                                      "content": "In the project"
+                                    },
+                                    "wM5Bt": {
                                       "enabled": true
                                     }
                                   }
@@ -190075,6 +190160,3911 @@
                       ]
                     }
                   ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "page",
+      "id": "VMfLS",
+      "name": "Worktrees and Helpers",
+      "children": [
+        {
+          "type": "frame",
+          "id": "PXfWa",
+          "x": 0,
+          "y": 0,
+          "name": "New Chat in a Worktree",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "UbJ2A",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "twN85",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "YiW8U": {
+                      "content": "New chat"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "eQOm8",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "aLhLe",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "VsQKU": {
+                          "fill": "$raised"
+                        },
+                        "cP69y": {
+                          "fill": "$frame"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "weIPk",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        0,
+                        0,
+                        "$space-sm",
+                        0
+                      ],
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "AL05Y",
+                          "name": "New Chat Center",
+                          "width": 680,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-section",
+                            0
+                          ],
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "imfmK",
+                              "name": "New Chat Heading",
+                              "width": "fill_container",
+                              "justifyContent": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "t0RNVs",
+                                  "name": "New Chat Question",
+                                  "fill": "$text",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-heading",
+                                  "fontWeight": "$weight-medium",
+                                  "content": "What should we work on in ferry-times?"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "XifUu",
+                              "name": "Input Area",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "h2Ma0Q",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "gQPt0": {
+                                      "content": "The timetable import loses the last row of some CSV files. Find out why, fix it and add tests.",
+                                      "fill": "$text"
+                                    },
+                                    "dThdk": {
+                                      "variant": {
+                                        "agent": "claude"
+                                      }
+                                    },
+                                    "HBAyy": {
+                                      "content": "Claude Code"
+                                    },
+                                    "S6LuQ": {
+                                      "content": "Opus 5.6 High"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "F9x4lP",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "uYvcO": {
+                                      "enabled": true
+                                    },
+                                    "j5sUc": {
+                                      "enabled": true
+                                    },
+                                    "In1Ev": {
+                                      "content": "In the project"
+                                    },
+                                    "wM5Bt": {
+                                      "enabled": true
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "LfBWM",
+              "x": 676,
+              "y": 534,
+              "name": "Where Menu Layer",
+              "width": 300,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "VgzL6",
+                  "type": "ref",
+                  "ref": "Kgdsy",
+                  "name": "Where It Works",
+                  "width": 300,
+                  "descendants": {
+                    "b1Dblz": {
+                      "type": "frame",
+                      "id": "AV1Ps",
+                      "name": "Menu Rows",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-2xs",
+                      "children": [
+                        {
+                          "id": "AyKfz",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "In the project Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "enabled": false
+                            },
+                            "Z0TLrJ": {
+                              "content": "In the project"
+                            },
+                            "Qx5cF": {
+                              "content": "· main",
+                              "enabled": true
+                            },
+                            "TmPjI": {
+                              "icon": "check",
+                              "enabled": true,
+                              "width": 14,
+                              "height": 14,
+                              "fill": "$text"
+                            }
+                          }
+                        },
+                        {
+                          "id": "D05xgB",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "In a new worktree Row",
+                          "width": "fill_container",
+                          "fill": "$raised-2",
+                          "descendants": {
+                            "K3TEhL": {
+                              "enabled": false
+                            },
+                            "Z0TLrJ": {
+                              "content": "In a new worktree"
+                            },
+                            "Qx5cF": {
+                              "content": "· from main",
+                              "enabled": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "o3Wjh",
+                          "type": "ref",
+                          "ref": "SeviN",
+                          "name": "Menu Divider",
+                          "width": "fill_container"
+                        },
+                        {
+                          "id": "fTBKV",
+                          "type": "ref",
+                          "ref": "Ys5cx",
+                          "name": "Menu Note",
+                          "width": "fill_container",
+                          "variant": {
+                            "kind": "quiet"
+                          },
+                          "descendants": {
+                            "lEaQo": {
+                              "content": "A copy with a branch of its own, so chats don’t write over each other. Your 3 uncommitted files and what git ignores, such as .env, are not in it."
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "SHfBf",
+          "x": 1616,
+          "y": 0,
+          "name": "Chat in a Worktree",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "LZxAC",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "NZgP5",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container"
+                },
+                {
+                  "type": "frame",
+                  "id": "xuLD9",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "jc92r",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "Y3IlAy",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "G6uds",
+                          "name": "Chat Column",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-sm",
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "WUrD0",
+                              "name": "Chat Area",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "padding": [
+                                "$space-xl",
+                                0,
+                                0,
+                                0
+                              ],
+                              "alignItems": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "Ppfez",
+                                  "name": "Chat",
+                                  "width": 720,
+                                  "layout": "vertical",
+                                  "gap": 40,
+                                  "children": [
+                                    {
+                                      "id": "ATCze",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "short"
+                                      },
+                                      "descendants": {
+                                        "Z600g": {
+                                          "content": "Run the tests and review the change."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "lDiow",
+                                      "name": "Codex Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "w2lDq",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "GPT-6.3-Astra"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "P57aEL",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Explored Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Explored"
+                                            },
+                                            "nhFzp": {
+                                              "content": "3 files",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "fSlgW",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "The fix looks right. I’ll run the new tests to be sure."
+                                        },
+                                        {
+                                          "id": "s4bpv",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Ran Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Ran"
+                                            },
+                                            "nhFzp": {
+                                              "content": "cargo test --test csv_rows"
+                                            },
+                                            "hwRjb": {
+                                              "content": "3 passed, 6 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "pnqIY",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "All three tests pass and the fix is right. One thing that was there before: a blank line inside a file goes to parse_row, which rejects it and stops the import. I haven’t changed that."
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "O0Qcd",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "short"
+                                      },
+                                      "descendants": {
+                                        "Z600g": {
+                                          "content": "Start the server so I can try the import."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "JQeUV",
+                                      "name": "Codex Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "Lq8YJ",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "GPT-6.3-Astra"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "M6fS5z",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Started Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Started"
+                                            },
+                                            "nhFzp": {
+                                              "content": "cargo run -- serve"
+                                            },
+                                            "hwRjb": {
+                                              "content": "in the background"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "HSXKK",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "The server is running at http://localhost:8080. It keeps running while we talk, and I can stop it when you’re done."
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "b6MWw",
+                              "name": "Input Area",
+                              "width": 760,
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "ZW3L9",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container"
+                                },
+                                {
+                                  "id": "M7KIq4",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "j5sUc": {
+                                      "enabled": true
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "txs0d",
+                          "name": "Details Area",
+                          "width": 300,
+                          "height": "fill_container",
+                          "children": [
+                            {
+                              "id": "qqH2M",
+                              "type": "ref",
+                              "ref": "h8y5b",
+                              "name": "Details",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "descendants": {
+                                "lgOnw/Qx5cF": {
+                                  "content": "· worktree",
+                                  "enabled": true
+                                },
+                                "ahZYk/K3TEhL": {
+                                  "icon": "git-branch"
+                                },
+                                "ahZYk/Z0TLrJ": {
+                                  "content": "last-csv-row"
+                                },
+                                "ahZYk/Qx5cF": {
+                                  "content": "· from main",
+                                  "enabled": false
+                                },
+                                "ahZYk/bp4ui": {
+                                  "content": "2 commits",
+                                  "enabled": true
+                                },
+                                "ahZYk/TmPjI": {
+                                  "enabled": true,
+                                  "icon": "chevron-right"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "G4Zgr",
+          "x": 3232,
+          "y": 0,
+          "name": "Helpers Side by Side",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "B5jAPT",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "e8OYik",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "DzBhS": {
+                      "variant": {
+                        "state": "off"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "HzmZA",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "Dbznf",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "cP69y": {
+                          "variant": {
+                            "status": "needs"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "SBkD8",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        0,
+                        0,
+                        "$space-sm",
+                        0
+                      ],
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "rvwHS",
+                          "name": "Chat Area",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            "$space-xl",
+                            0,
+                            0,
+                            0
+                          ],
+                          "alignItems": "center",
+                          "clip": true,
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "i6eti",
+                              "name": "Chat",
+                              "width": 640,
+                              "layout": "vertical",
+                              "gap": 40,
+                              "children": [
+                                {
+                                  "id": "tD6cG",
+                                  "type": "ref",
+                                  "ref": "JsivQ",
+                                  "name": "Your Message",
+                                  "width": "fill_container",
+                                  "variant": {
+                                    "length": "long"
+                                  },
+                                  "descendants": {
+                                    "k4FKWd": {
+                                      "content": "Fix the lost row, read the winter timetable and make the route search faster. Let helpers do them side by side."
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "f0fwtf",
+                                  "name": "Claude Code Reply",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "gap": "$space-sm",
+                                  "children": [
+                                    {
+                                      "id": "c0Uzq",
+                                      "type": "ref",
+                                      "ref": "vpPBn",
+                                      "name": "Claude Code Byline",
+                                      "descendants": {
+                                        "x7UYnq": {
+                                          "variant": {
+                                            "agent": "claude"
+                                          }
+                                        },
+                                        "fzJ0n": {
+                                          "content": "Claude Code"
+                                        },
+                                        "uTsgT": {
+                                          "content": "Opus 5.6"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "OXIGV",
+                                      "type": "ref",
+                                      "ref": "egk6Z",
+                                      "name": "Explored Step",
+                                      "variant": {
+                                        "state": "done"
+                                      },
+                                      "descendants": {
+                                        "mgxcD": {
+                                          "content": "Explored"
+                                        },
+                                        "nhFzp": {
+                                          "content": "9 files, 3 searches",
+                                          "fontSize": "$size-label",
+                                          "fontFamily": "$font-ui"
+                                        },
+                                        "hwRjb": {
+                                          "enabled": false
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "Lrj7K",
+                                      "type": "ref",
+                                      "ref": "Tphgc",
+                                      "name": "Reply Text",
+                                      "width": "fill_container",
+                                      "content": "The three don’t touch each other, so three helpers build them, each in a worktree of its own."
+                                    },
+                                    {
+                                      "id": "ccg6t",
+                                      "type": "ref",
+                                      "ref": "egk6Z",
+                                      "name": "Started Step",
+                                      "variant": {
+                                        "state": "done"
+                                      },
+                                      "descendants": {
+                                        "mgxcD": {
+                                          "content": "Started"
+                                        },
+                                        "nhFzp": {
+                                          "content": "last-row with Codex",
+                                          "fontSize": "$size-label",
+                                          "fontFamily": "$font-ui"
+                                        },
+                                        "hwRjb": {
+                                          "content": "in a worktree"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "Zopkz",
+                                      "type": "ref",
+                                      "ref": "egk6Z",
+                                      "name": "Started Step",
+                                      "variant": {
+                                        "state": "done"
+                                      },
+                                      "descendants": {
+                                        "mgxcD": {
+                                          "content": "Started"
+                                        },
+                                        "nhFzp": {
+                                          "content": "winter with Claude Code",
+                                          "fontSize": "$size-label",
+                                          "fontFamily": "$font-ui"
+                                        },
+                                        "hwRjb": {
+                                          "content": "in a worktree"
+                                        },
+                                        "C9YZn": {
+                                          "icon": "panel-right",
+                                          "width": 14,
+                                          "height": 14
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "FEwN1",
+                                      "type": "ref",
+                                      "ref": "egk6Z",
+                                      "name": "Started Step",
+                                      "variant": {
+                                        "state": "done"
+                                      },
+                                      "descendants": {
+                                        "mgxcD": {
+                                          "content": "Started"
+                                        },
+                                        "nhFzp": {
+                                          "content": "routes with DeepSeek",
+                                          "fontSize": "$size-label",
+                                          "fontFamily": "$font-ui"
+                                        },
+                                        "hwRjb": {
+                                          "content": "in a worktree"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "VkjGy",
+                                  "name": "Helper Done",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "gap": 40,
+                                  "children": [
+                                    {
+                                      "id": "nYCf6",
+                                      "type": "ref",
+                                      "ref": "klOcj",
+                                      "name": "last-row Line",
+                                      "variant": {
+                                        "kind": "told"
+                                      },
+                                      "descendants": {
+                                        "x5TROM": {
+                                          "id": "X1x3f",
+                                          "type": "ref",
+                                          "ref": "TTkaJ",
+                                          "name": "Helper Symbol",
+                                          "variant": {
+                                            "agent": "codex"
+                                          },
+                                          "width": 14,
+                                          "height": 14
+                                        },
+                                        "b0vRhJ": {
+                                          "content": "last-row",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": "$size-label",
+                                          "fill": "$text"
+                                        },
+                                        "C65On": {
+                                          "content": "is done · 2 commits · 4 min 12 s"
+                                        },
+                                        "nIMnC": {
+                                          "enabled": false
+                                        },
+                                        "G2UrWP": {
+                                          "enabled": false
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "tjYMX",
+                                      "name": "Claude Code Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "ngMh6",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Claude Code Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "claude"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Claude Code"
+                                            },
+                                            "uTsgT": {
+                                              "content": "Opus 5.6"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "R2hWE4",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "Before I merge it, somebody else reads it."
+                                        },
+                                        {
+                                          "id": "zi2Pi",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Started Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Started"
+                                            },
+                                            "nhFzp": {
+                                              "content": "review of last-row with DeepSeek",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui"
+                                            },
+                                            "hwRjb": {
+                                              "content": "only reads"
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "H6hPnA",
+                          "name": "Input Area",
+                          "width": 680,
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "children": [
+                            {
+                              "id": "dwoBj",
+                              "type": "ref",
+                              "ref": "I3FemW",
+                              "name": "Approval",
+                              "width": "fill_container",
+                              "descendants": {
+                                "GQl0f": {
+                                  "variant": {
+                                    "agent": "deepseek"
+                                  }
+                                },
+                                "XjY2K": {
+                                  "enabled": true,
+                                  "content": "routes · DeepSeek"
+                                },
+                                "r6FVh": {
+                                  "content": "Run"
+                                },
+                                "ceqmV": {
+                                  "content": "cargo bench"
+                                },
+                                "W7wnML": {
+                                  "enabled": false
+                                }
+                              }
+                            },
+                            {
+                              "id": "PfexP",
+                              "type": "ref",
+                              "ref": "NB1A9",
+                              "name": "Message Box",
+                              "width": "fill_container",
+                              "descendants": {
+                                "gQPt0": {
+                                  "content": "routes waits for your answer"
+                                },
+                                "dThdk": {
+                                  "variant": {
+                                    "agent": "claude"
+                                  }
+                                },
+                                "HBAyy": {
+                                  "content": "Claude Code"
+                                },
+                                "S6LuQ": {
+                                  "content": "Opus 5.6 High"
+                                },
+                                "wfEqy": {
+                                  "enabled": false
+                                },
+                                "VhQN1": {
+                                  "enabled": true
+                                }
+                              }
+                            },
+                            {
+                              "id": "xqzxk",
+                              "type": "ref",
+                              "ref": "N6bGX",
+                              "name": "Settings Row",
+                              "width": "fill_container"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "z8IrC",
+                      "name": "Side Panes",
+                      "width": 520,
+                      "height": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-sm",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "zsW4F",
+                          "name": "Helpers Pane",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "fill": "$panel",
+                          "cornerRadius": "$radius-xl",
+                          "layout": "vertical",
+                          "clip": true,
+                          "children": [
+                            {
+                              "id": "yatJq",
+                              "type": "ref",
+                              "ref": "KCbcG",
+                              "name": "Tasks Pane Heading",
+                              "width": "fill_container",
+                              "descendants": {
+                                "N8tM6": {
+                                  "content": "Helpers"
+                                },
+                                "YLYAL": {
+                                  "content": "1 waits for you, 2 running, 1 done"
+                                }
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "VrlsY",
+                              "name": "Pane List",
+                              "width": "fill_container",
+                              "stroke": "$line",
+                              "strokeWidth": {
+                                "bottom": 1
+                              },
+                              "strokeAlignment": "inner",
+                              "layout": "vertical",
+                              "gap": "$space-2xs",
+                              "padding": [
+                                0,
+                                "$space-sm",
+                                "$space-sm",
+                                "$space-sm"
+                              ],
+                              "children": [
+                                {
+                                  "id": "c2WtS",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "routes Row",
+                                  "width": "fill_container",
+                                  "height": 36,
+                                  "cornerRadius": "$radius-lg",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "id": "U0h2vz",
+                                      "type": "ref",
+                                      "ref": "TTkaJ",
+                                      "name": "Row Icon",
+                                      "variant": {
+                                        "agent": "deepseek"
+                                      }
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "routes"
+                                    },
+                                    "Qx5cF": {
+                                      "content": "· DeepSeek",
+                                      "enabled": true
+                                    },
+                                    "Ss3H7": {
+                                      "content": "+38",
+                                      "enabled": true
+                                    },
+                                    "WOoFl": {
+                                      "content": "−12",
+                                      "enabled": true
+                                    },
+                                    "bp4ui": {
+                                      "content": "waits for you",
+                                      "enabled": true,
+                                      "fill": "$attention"
+                                    },
+                                    "GArxe": {
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "H6Lvfd",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "winter Row",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "height": 36,
+                                  "cornerRadius": "$radius-lg",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "id": "T4C7h",
+                                      "type": "ref",
+                                      "ref": "TTkaJ",
+                                      "name": "Row Icon",
+                                      "variant": {
+                                        "agent": "claude"
+                                      }
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "winter"
+                                    },
+                                    "Qx5cF": {
+                                      "content": "· Claude Code",
+                                      "enabled": true
+                                    },
+                                    "Ss3H7": {
+                                      "content": "+212",
+                                      "enabled": true
+                                    },
+                                    "WOoFl": {
+                                      "content": "−40",
+                                      "enabled": true
+                                    },
+                                    "zsUY5": {
+                                      "enabled": true
+                                    },
+                                    "bp4ui": {
+                                      "content": "6 min",
+                                      "enabled": true
+                                    },
+                                    "GArxe": {
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "E8212",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "review of last-row Row",
+                                  "width": "fill_container",
+                                  "height": 36,
+                                  "cornerRadius": "$radius-lg",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "id": "myVta",
+                                      "type": "ref",
+                                      "ref": "TTkaJ",
+                                      "name": "Row Icon",
+                                      "variant": {
+                                        "agent": "deepseek"
+                                      }
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "review of last-row"
+                                    },
+                                    "Qx5cF": {
+                                      "content": "· DeepSeek",
+                                      "enabled": true
+                                    },
+                                    "zsUY5": {
+                                      "enabled": true
+                                    },
+                                    "bp4ui": {
+                                      "content": "48 s",
+                                      "enabled": true
+                                    },
+                                    "GArxe": {
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "aXfyI",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "last-row Row",
+                                  "width": "fill_container",
+                                  "height": 36,
+                                  "cornerRadius": "$radius-lg",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "id": "J3oWZ",
+                                      "type": "ref",
+                                      "ref": "TTkaJ",
+                                      "name": "Row Icon",
+                                      "variant": {
+                                        "agent": "codex"
+                                      }
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "last-row"
+                                    },
+                                    "Qx5cF": {
+                                      "content": "· Codex",
+                                      "enabled": true
+                                    },
+                                    "Ss3H7": {
+                                      "content": "+23",
+                                      "enabled": true
+                                    },
+                                    "WOoFl": {
+                                      "content": "−1",
+                                      "enabled": true
+                                    },
+                                    "bp4ui": {
+                                      "content": "done",
+                                      "enabled": true
+                                    }
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "moODG",
+                              "name": "Helper Chat",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-md",
+                              "padding": "$space-md",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "OJKbL",
+                                  "name": "Worktree of the Helper",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "fRlF6",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "winter Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "git-branch"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "winter"
+                                        },
+                                        "Qx5cF": {
+                                          "content": "· from main",
+                                          "enabled": true
+                                        },
+                                        "Ss3H7": {
+                                          "content": "+212",
+                                          "enabled": true
+                                        },
+                                        "WOoFl": {
+                                          "content": "−40",
+                                          "enabled": true
+                                        },
+                                        "bp4ui": {
+                                          "content": "2 commits",
+                                          "enabled": true
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "tcF2Z",
+                                  "type": "ref",
+                                  "ref": "Qvcan",
+                                  "name": "Helper Task",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "BPRFa": {
+                                      "content": "Task from Claude Code"
+                                    },
+                                    "jVQds": {
+                                      "content": "Read the winter timetable: its files have a second line of headings and times past midnight, such as 24:10. Write tests with the three files in tests/winter."
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "dIpMA",
+                                  "name": "Winter Reply",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "gap": "$space-sm",
+                                  "children": [
+                                    {
+                                      "id": "XxJNP",
+                                      "type": "ref",
+                                      "ref": "vpPBn",
+                                      "name": "Claude Code Byline",
+                                      "descendants": {
+                                        "x7UYnq": {
+                                          "variant": {
+                                            "agent": "claude"
+                                          }
+                                        },
+                                        "fzJ0n": {
+                                          "content": "Claude Code"
+                                        },
+                                        "uTsgT": {
+                                          "content": "Opus 5.6"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "oRnD3",
+                                      "type": "ref",
+                                      "ref": "egk6Z",
+                                      "name": "Explored Step",
+                                      "variant": {
+                                        "state": "done"
+                                      },
+                                      "descendants": {
+                                        "mgxcD": {
+                                          "content": "Explored"
+                                        },
+                                        "nhFzp": {
+                                          "content": "5 files",
+                                          "fontSize": "$size-label",
+                                          "fontFamily": "$font-ui"
+                                        },
+                                        "hwRjb": {
+                                          "enabled": false
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "JGUJJ",
+                                      "type": "ref",
+                                      "ref": "Tphgc",
+                                      "name": "Reply Text",
+                                      "width": "fill_container",
+                                      "content": "The parser takes the second line of headings for a ferry. I’ll skip it by its first column, which is empty there."
+                                    },
+                                    {
+                                      "id": "VpsUc",
+                                      "type": "ref",
+                                      "ref": "egk6Z",
+                                      "name": "Edited Step",
+                                      "variant": {
+                                        "state": "done"
+                                      },
+                                      "descendants": {
+                                        "mgxcD": {
+                                          "content": "Edited"
+                                        },
+                                        "nhFzp": {
+                                          "content": "winter.rs",
+                                          "fontSize": "$size-label",
+                                          "fontWeight": "$weight-regular",
+                                          "fontFamily": "$font-ui",
+                                          "fill": "$link"
+                                        },
+                                        "nYAxr": {
+                                          "content": "+64",
+                                          "enabled": true
+                                        },
+                                        "pzxiI": {
+                                          "content": "−9",
+                                          "enabled": true
+                                        },
+                                        "hwRjb": {
+                                          "enabled": false
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "ZNRHa",
+                                      "type": "ref",
+                                      "ref": "egk6Z",
+                                      "name": "Failed Step",
+                                      "variant": {
+                                        "state": "failed"
+                                      },
+                                      "descendants": {
+                                        "wdAR6": {
+                                          "content": "Ran"
+                                        },
+                                        "j8qbpk": {
+                                          "content": "cargo test winter"
+                                        },
+                                        "VWrdF": {
+                                          "content": "1 failed, 8 s"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "g5o1q",
+                                      "type": "ref",
+                                      "ref": "UvGjq",
+                                      "name": "Command Output",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "hhuML": {
+                                          "enabled": false
+                                        },
+                                        "bLZnb": {
+                                          "content": "test last_ferry_is_last ... FAILED\n\n  left: \"00:10\"\n right: \"23:40\"\n\ntest result: FAILED. 11 passed; 1 failed"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "gDRiL",
+                                      "type": "ref",
+                                      "ref": "Tphgc",
+                                      "name": "Reply Text",
+                                      "width": "fill_container",
+                                      "content": "24:10 is read as 0:10 of the same day, so the last ferry goes first. The day has to go with the time."
+                                    },
+                                    {
+                                      "id": "KCV3H",
+                                      "type": "ref",
+                                      "ref": "egk6Z",
+                                      "name": "Editing Step",
+                                      "variant": {
+                                        "state": "running"
+                                      },
+                                      "descendants": {
+                                        "Ygmdx": {
+                                          "content": "Editing"
+                                        },
+                                        "PX022": {
+                                          "content": "time.rs",
+                                          "fontSize": "$size-label",
+                                          "fontFamily": "$font-ui"
+                                        },
+                                        "r2zwMN": {
+                                          "enabled": false
+                                        },
+                                        "Ql46I": {
+                                          "icon": "chevron-right"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "UB6s5",
+          "x": 0,
+          "y": 980,
+          "name": "Item Worktrees and Helpers",
+          "width": 784,
+          "fill": "$panel",
+          "cornerRadius": "$radius-xl",
+          "layout": "vertical",
+          "gap": "$space-xl",
+          "padding": "$space-section",
+          "children": [
+            {
+              "type": "text",
+              "id": "hVS20",
+              "name": "Item Title",
+              "fill": "$text",
+              "fontFamily": "$font-ui",
+              "fontSize": "$size-title",
+              "fontWeight": "$weight-semibold",
+              "content": "Worktrees, and helpers side by side"
+            },
+            {
+              "type": "frame",
+              "id": "Up5pm",
+              "name": "Under the box Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "FjrhQ",
+                  "name": "Under the box Caption",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "Under the box: a new chat, one that will get a worktree, and a chat that works in one, also with a long name: the name gives way, all else stays. A chat in the project’s folder has nothing there, and a project without git has no choice",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "id": "e1xeN",
+                  "type": "ref",
+                  "ref": "N6bGX",
+                  "name": "Settings Row",
+                  "width": "fill_container",
+                  "descendants": {
+                    "uYvcO": {
+                      "enabled": true
+                    },
+                    "j5sUc": {
+                      "enabled": true
+                    },
+                    "In1Ev": {
+                      "content": "In the project"
+                    },
+                    "wM5Bt": {
+                      "enabled": true
+                    }
+                  }
+                },
+                {
+                  "id": "FTix5",
+                  "type": "ref",
+                  "ref": "N6bGX",
+                  "name": "Settings Row",
+                  "width": "fill_container",
+                  "descendants": {
+                    "uYvcO": {
+                      "enabled": true
+                    },
+                    "j5sUc": {
+                      "enabled": true
+                    },
+                    "In1Ev": {
+                      "content": "New worktree"
+                    },
+                    "wM5Bt": {
+                      "enabled": true
+                    }
+                  }
+                },
+                {
+                  "id": "vp6I4",
+                  "type": "ref",
+                  "ref": "N6bGX",
+                  "name": "Settings Row",
+                  "width": "fill_container",
+                  "descendants": {
+                    "uYvcO": {
+                      "enabled": false
+                    },
+                    "j5sUc": {
+                      "enabled": true
+                    },
+                    "In1Ev": {
+                      "content": "last-csv-row"
+                    },
+                    "wM5Bt": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "id": "jKzW6",
+                  "type": "ref",
+                  "ref": "N6bGX",
+                  "name": "Settings Row",
+                  "width": "fill_container",
+                  "descendants": {
+                    "uYvcO": {
+                      "enabled": false
+                    },
+                    "j5sUc": {
+                      "enabled": true
+                    },
+                    "In1Ev": {
+                      "content": "skip-duplicate-imports-fr…"
+                    },
+                    "wM5Bt": {
+                      "enabled": false
+                    },
+                    "HPqxL": {
+                      "content": "Work · 92% used"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "MBuKX",
+              "name": "Choosing Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "Qh8UG",
+                  "name": "Choosing Caption",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "Its menu. What was chosen is chosen for the next new chat of this project as well. On the right a project without a commit",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "frame",
+                  "id": "jdGbm",
+                  "name": "Side by Side",
+                  "gap": "$space-lg",
+                  "children": [
+                    {
+                      "id": "Uao5b",
+                      "type": "ref",
+                      "ref": "Kgdsy",
+                      "name": "Where It Works",
+                      "width": 300,
+                      "descendants": {
+                        "b1Dblz": {
+                          "type": "frame",
+                          "id": "s2jifF",
+                          "name": "Menu Rows",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-2xs",
+                          "children": [
+                            {
+                              "id": "V9uJyU",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "In the project Row",
+                              "width": "fill_container",
+                              "fill": "$raised-2",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "enabled": false
+                                },
+                                "Z0TLrJ": {
+                                  "content": "In the project"
+                                },
+                                "Qx5cF": {
+                                  "content": "· main",
+                                  "enabled": true
+                                }
+                              }
+                            },
+                            {
+                              "id": "gjw4M",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "In a new worktree Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "enabled": false
+                                },
+                                "Z0TLrJ": {
+                                  "content": "In a new worktree"
+                                },
+                                "Qx5cF": {
+                                  "content": "· from main",
+                                  "enabled": true
+                                },
+                                "TmPjI": {
+                                  "icon": "check",
+                                  "enabled": true,
+                                  "width": 14,
+                                  "height": 14,
+                                  "fill": "$text"
+                                }
+                              }
+                            },
+                            {
+                              "id": "mlzn2",
+                              "type": "ref",
+                              "ref": "SeviN",
+                              "name": "Menu Divider",
+                              "width": "fill_container"
+                            },
+                            {
+                              "id": "AP4sn",
+                              "type": "ref",
+                              "ref": "Ys5cx",
+                              "name": "Menu Note",
+                              "width": "fill_container",
+                              "variant": {
+                                "kind": "quiet"
+                              },
+                              "descendants": {
+                                "lEaQo": {
+                                  "content": "A copy with a branch of its own, so chats don’t write over each other. Your 3 uncommitted files and what git ignores, such as .env, are not in it."
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "id": "g9kHQ",
+                      "type": "ref",
+                      "ref": "Kgdsy",
+                      "name": "Where It Works",
+                      "width": 300,
+                      "descendants": {
+                        "b1Dblz": {
+                          "type": "frame",
+                          "id": "WhkAy",
+                          "name": "Menu Rows",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-2xs",
+                          "children": [
+                            {
+                              "id": "Y4BHEf",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "In the project Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "enabled": false
+                                },
+                                "Z0TLrJ": {
+                                  "content": "In the project"
+                                },
+                                "Qx5cF": {
+                                  "content": "· main",
+                                  "enabled": true
+                                },
+                                "TmPjI": {
+                                  "icon": "check",
+                                  "enabled": true,
+                                  "width": 14,
+                                  "height": 14,
+                                  "fill": "$text"
+                                }
+                              }
+                            },
+                            {
+                              "id": "piYTh",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "In a new worktree Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "enabled": false
+                                },
+                                "Z0TLrJ": {
+                                  "content": "In a new worktree",
+                                  "opacity": 0.45
+                                },
+                                "Qx5cF": {
+                                  "content": "· from main",
+                                  "enabled": true
+                                }
+                              }
+                            },
+                            {
+                              "id": "M0cmH",
+                              "type": "ref",
+                              "ref": "SeviN",
+                              "name": "Menu Divider",
+                              "width": "fill_container"
+                            },
+                            {
+                              "id": "x7j09",
+                              "type": "ref",
+                              "ref": "Ys5cx",
+                              "name": "Menu Note",
+                              "width": "fill_container",
+                              "variant": {
+                                "kind": "quiet"
+                              },
+                              "descendants": {
+                                "lEaQo": {
+                                  "content": "A worktree needs a first commit."
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "RlTma",
+              "name": "Environment Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "n7ccdo",
+                  "name": "Environment Caption",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "The card in a worktree, with what is on its branch and nowhere else. The branch opens the menu, and its tip says where it began; the tip over the folder has the path. If the folder has gone, the chat can be read, and “Restore” makes it again from its branch",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "frame",
+                  "id": "fxcCb",
+                  "name": "Side by Side",
+                  "gap": "$space-lg",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "S6OP5t",
+                      "name": "Environment in a Worktree",
+                      "width": 300,
+                      "fill": "$raised",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": "$space-xs",
+                      "children": [
+                        {
+                          "id": "q48OJ",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "ferry-times Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "icon": "folder"
+                            },
+                            "Z0TLrJ": {
+                              "content": "ferry-times"
+                            },
+                            "Qx5cF": {
+                              "content": "· worktree",
+                              "enabled": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "p3agbk",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "last-csv-row Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "icon": "git-branch"
+                            },
+                            "Z0TLrJ": {
+                              "content": "last-csv-row"
+                            },
+                            "bp4ui": {
+                              "content": "2 commits",
+                              "enabled": true
+                            },
+                            "TmPjI": {
+                              "enabled": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "A1lKW",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Instructions Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "icon": "sticky-note"
+                            },
+                            "Z0TLrJ": {
+                              "content": "Instructions"
+                            },
+                            "Qx5cF": {
+                              "content": "· AGENTS.md",
+                              "enabled": true
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "NkZdf",
+                      "type": "ref",
+                      "ref": "Kgdsy",
+                      "name": "Branch Menu",
+                      "width": 240,
+                      "descendants": {
+                        "b1Dblz": {
+                          "type": "frame",
+                          "id": "o65jZ",
+                          "name": "Menu Rows",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-2xs",
+                          "children": [
+                            {
+                              "id": "D6kCw",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "Open folder Row",
+                              "width": "fill_container",
+                              "fill": "$raised-2",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "enabled": false
+                                },
+                                "Z0TLrJ": {
+                                  "content": "Open folder"
+                                }
+                              }
+                            },
+                            {
+                              "id": "HRYcP",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "Copy path Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "enabled": false
+                                },
+                                "Z0TLrJ": {
+                                  "content": "Copy path"
+                                }
+                              }
+                            },
+                            {
+                              "id": "rp1vv",
+                              "type": "ref",
+                              "ref": "SeviN",
+                              "name": "Menu Divider",
+                              "width": "fill_container"
+                            },
+                            {
+                              "id": "Sqg89",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "Remove worktree Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "enabled": false
+                                },
+                                "Z0TLrJ": {
+                                  "content": "Remove worktree",
+                                  "opacity": 0.45
+                                },
+                                "bp4ui": {
+                                  "content": "still working",
+                                  "enabled": true
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "n2r9O",
+                  "name": "Side by Side",
+                  "gap": "$space-lg",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "eeJp5",
+                      "name": "Environment with a long Name",
+                      "width": 300,
+                      "fill": "$raised",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": "$space-xs",
+                      "children": [
+                        {
+                          "id": "bw1CA",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "skip-duplicate-import… Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "icon": "git-branch"
+                            },
+                            "Z0TLrJ": {
+                              "content": "skip-duplicate-import…"
+                            },
+                            "bp4ui": {
+                              "content": "2 commits",
+                              "enabled": true
+                            },
+                            "TmPjI": {
+                              "enabled": true
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "h9Q51f",
+                      "name": "Environment without its Folder",
+                      "width": 300,
+                      "fill": "$raised",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": "$space-xs",
+                      "children": [
+                        {
+                          "id": "LQyQr",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "last-csv-row Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "icon": "git-branch"
+                            },
+                            "Z0TLrJ": {
+                              "content": "last-csv-row"
+                            },
+                            "Qx5cF": {
+                              "content": "· folder is gone",
+                              "enabled": true
+                            },
+                            "fRPmH": {
+                              "content": "Restore",
+                              "enabled": true
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "o9RtUv",
+              "name": "Lines Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "I4wxQ",
+                  "name": "Lines Caption",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "In the chat: a helper that was started and works beside the agent, and what became of it, where a message would stand. A click opens it in its pane",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "id": "P4fBl",
+                  "type": "ref",
+                  "ref": "egk6Z",
+                  "name": "Started Step",
+                  "variant": {
+                    "state": "done"
+                  },
+                  "descendants": {
+                    "mgxcD": {
+                      "content": "Started"
+                    },
+                    "nhFzp": {
+                      "content": "last-row with Codex",
+                      "fontSize": "$size-label",
+                      "fontFamily": "$font-ui"
+                    },
+                    "hwRjb": {
+                      "content": "in a worktree"
+                    }
+                  }
+                },
+                {
+                  "id": "Fi8sa",
+                  "type": "ref",
+                  "ref": "egk6Z",
+                  "name": "Started Step",
+                  "variant": {
+                    "state": "done"
+                  },
+                  "descendants": {
+                    "mgxcD": {
+                      "content": "Started"
+                    },
+                    "nhFzp": {
+                      "content": "review of last-row with DeepSeek",
+                      "fontSize": "$size-label",
+                      "fontFamily": "$font-ui"
+                    },
+                    "hwRjb": {
+                      "content": "only reads"
+                    }
+                  }
+                },
+                {
+                  "id": "b56j0",
+                  "type": "ref",
+                  "ref": "klOcj",
+                  "name": "last-row Line",
+                  "variant": {
+                    "kind": "told"
+                  },
+                  "descendants": {
+                    "x5TROM": {
+                      "id": "wycqD",
+                      "type": "ref",
+                      "ref": "TTkaJ",
+                      "name": "Helper Symbol",
+                      "variant": {
+                        "agent": "codex"
+                      },
+                      "width": 14,
+                      "height": 14
+                    },
+                    "b0vRhJ": {
+                      "content": "last-row",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$size-label",
+                      "fill": "$text"
+                    },
+                    "C65On": {
+                      "content": "is done · 2 commits · 4 min 12 s"
+                    },
+                    "nIMnC": {
+                      "enabled": false
+                    },
+                    "G2UrWP": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "id": "iHQAm",
+                  "type": "ref",
+                  "ref": "klOcj",
+                  "name": "review of last-row Line",
+                  "variant": {
+                    "kind": "told"
+                  },
+                  "descendants": {
+                    "x5TROM": {
+                      "id": "u77zgM",
+                      "type": "ref",
+                      "ref": "TTkaJ",
+                      "name": "Helper Symbol",
+                      "variant": {
+                        "agent": "deepseek"
+                      },
+                      "width": 14,
+                      "height": 14
+                    },
+                    "b0vRhJ": {
+                      "content": "review of last-row",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$size-label",
+                      "fill": "$text"
+                    },
+                    "C65On": {
+                      "content": "is done · 1 min 40 s"
+                    },
+                    "nIMnC": {
+                      "enabled": false
+                    },
+                    "G2UrWP": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "id": "E6Now",
+                  "type": "ref",
+                  "ref": "klOcj",
+                  "name": "importer Line",
+                  "variant": {
+                    "kind": "told"
+                  },
+                  "descendants": {
+                    "x5TROM": {
+                      "id": "EeqbG",
+                      "type": "ref",
+                      "ref": "TTkaJ",
+                      "name": "Helper Symbol",
+                      "variant": {
+                        "agent": "codex"
+                      },
+                      "width": 14,
+                      "height": 14
+                    },
+                    "b0vRhJ": {
+                      "content": "importer",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$size-label",
+                      "fill": "$text"
+                    },
+                    "C65On": {
+                      "content": "has stopped ·"
+                    },
+                    "nIMnC": {
+                      "content": "Codex is at its limit until 16:00"
+                    },
+                    "G2UrWP": {
+                      "content": "· 1 commit"
+                    }
+                  }
+                },
+                {
+                  "id": "HGNBV",
+                  "type": "ref",
+                  "ref": "klOcj",
+                  "name": "docs Line",
+                  "variant": {
+                    "kind": "told"
+                  },
+                  "descendants": {
+                    "x5TROM": {
+                      "id": "O9DZUn",
+                      "type": "ref",
+                      "ref": "TTkaJ",
+                      "name": "Helper Symbol",
+                      "variant": {
+                        "agent": "claude"
+                      },
+                      "width": 14,
+                      "height": 14
+                    },
+                    "b0vRhJ": {
+                      "content": "docs",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$size-label",
+                      "fill": "$text"
+                    },
+                    "C65On": {
+                      "content": "was stopped by you · 3 files not committed"
+                    },
+                    "nIMnC": {
+                      "enabled": false
+                    },
+                    "G2UrWP": {
+                      "enabled": false
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "RHcaL",
+              "name": "Asking Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "yJX8s",
+                  "name": "Asking Caption",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "Questions come one at a time, each with the helper that asks. How many wait stands beside it",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "id": "okWTa",
+                  "type": "ref",
+                  "ref": "I3FemW",
+                  "name": "Approval",
+                  "width": "fill_container",
+                  "descendants": {
+                    "GQl0f": {
+                      "variant": {
+                        "agent": "deepseek"
+                      }
+                    },
+                    "XjY2K": {
+                      "enabled": true,
+                      "content": "routes · DeepSeek"
+                    },
+                    "r6FVh": {
+                      "content": "Run"
+                    },
+                    "ceqmV": {
+                      "content": "cargo bench"
+                    },
+                    "W7wnML": {
+                      "enabled": true
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "FFvRP",
+              "name": "Stop Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "x7AKB",
+                  "name": "Stop Caption",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "The agent has ended its turn and only its helpers work: the box says so and keeps Stop, which ends all of them. Once you write, Send stands beside it",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "id": "InsQw",
+                  "type": "ref",
+                  "ref": "NB1A9",
+                  "name": "Message Box",
+                  "width": "fill_container",
+                  "descendants": {
+                    "gQPt0": {
+                      "content": "6 helpers are working"
+                    },
+                    "dThdk": {
+                      "variant": {
+                        "agent": "claude"
+                      }
+                    },
+                    "HBAyy": {
+                      "content": "Claude Code"
+                    },
+                    "S6LuQ": {
+                      "content": "Opus 5.6 High"
+                    },
+                    "wfEqy": {
+                      "enabled": false
+                    },
+                    "VhQN1": {
+                      "enabled": true
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "c5QKkL",
+              "name": "Pane Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "a2MY6",
+                  "name": "Pane Caption",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "The list in the pane: first who needs you, then who has met a limit, then those at work, with six in all, and those that wait for one of the six. Below “Show more” comes what is over. “Go on” at a limit offers the next account that is free, as “Try again with Work” does",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "frame",
+                  "id": "cEkEj",
+                  "name": "Helpers List",
+                  "width": 520,
+                  "stroke": "$line",
+                  "strokeWidth": 1,
+                  "strokeAlignment": "inner",
+                  "fill": "$panel",
+                  "cornerRadius": "$radius-xl",
+                  "layout": "vertical",
+                  "clip": true,
+                  "children": [
+                    {
+                      "id": "mv5Qe",
+                      "type": "ref",
+                      "ref": "KCbcG",
+                      "name": "Helpers Heading",
+                      "width": "fill_container",
+                      "descendants": {
+                        "N8tM6": {
+                          "content": "Helpers"
+                        },
+                        "YLYAL": {
+                          "content": "1 waits for you, 2 stopped, 5 running"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "yEZbY",
+                      "name": "Rows",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-2xs",
+                      "padding": [
+                        0,
+                        "$space-sm",
+                        "$space-sm",
+                        "$space-sm"
+                      ],
+                      "children": [
+                        {
+                          "id": "jvWjV",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "routes Row",
+                          "width": "fill_container",
+                          "height": 36,
+                          "cornerRadius": "$radius-lg",
+                          "descendants": {
+                            "K3TEhL": {
+                              "id": "a4sI1a",
+                              "type": "ref",
+                              "ref": "TTkaJ",
+                              "name": "Row Icon",
+                              "variant": {
+                                "agent": "deepseek"
+                              }
+                            },
+                            "Z0TLrJ": {
+                              "content": "routes"
+                            },
+                            "Qx5cF": {
+                              "content": "· DeepSeek",
+                              "enabled": true
+                            },
+                            "Ss3H7": {
+                              "content": "+38",
+                              "enabled": true
+                            },
+                            "WOoFl": {
+                              "content": "−12",
+                              "enabled": true
+                            },
+                            "bp4ui": {
+                              "content": "waits for you",
+                              "enabled": true,
+                              "fill": "$attention"
+                            },
+                            "GArxe": {
+                              "enabled": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "Mzgk2",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "importer Row",
+                          "width": "fill_container",
+                          "height": 36,
+                          "cornerRadius": "$radius-lg",
+                          "descendants": {
+                            "K3TEhL": {
+                              "id": "lwZI0",
+                              "type": "ref",
+                              "ref": "TTkaJ",
+                              "name": "Row Icon",
+                              "variant": {
+                                "agent": "codex"
+                              }
+                            },
+                            "Z0TLrJ": {
+                              "content": "importer"
+                            },
+                            "Qx5cF": {
+                              "content": "· Codex",
+                              "enabled": true
+                            },
+                            "Ss3H7": {
+                              "content": "+9",
+                              "enabled": true
+                            },
+                            "WOoFl": {
+                              "content": "−2",
+                              "enabled": true
+                            },
+                            "bp4ui": {
+                              "content": "at its limit until 16:00",
+                              "enabled": true,
+                              "fill": "$attention"
+                            },
+                            "GArxe": {
+                              "enabled": true
+                            },
+                            "GArxe/Lfd5y": {
+                              "content": "Go on"
+                            }
+                          }
+                        },
+                        {
+                          "id": "hS9My",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "winter Row",
+                          "width": "fill_container",
+                          "height": 36,
+                          "cornerRadius": "$radius-lg",
+                          "descendants": {
+                            "K3TEhL": {
+                              "id": "LXEQT",
+                              "type": "ref",
+                              "ref": "TTkaJ",
+                              "name": "Row Icon",
+                              "variant": {
+                                "agent": "claude"
+                              }
+                            },
+                            "Z0TLrJ": {
+                              "content": "winter"
+                            },
+                            "Qx5cF": {
+                              "content": "· Claude Code",
+                              "enabled": true
+                            },
+                            "Ss3H7": {
+                              "content": "+212",
+                              "enabled": true
+                            },
+                            "WOoFl": {
+                              "content": "−40",
+                              "enabled": true
+                            },
+                            "zsUY5": {
+                              "enabled": true
+                            },
+                            "bp4ui": {
+                              "content": "6 min",
+                              "enabled": true
+                            },
+                            "GArxe": {
+                              "enabled": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "fyomG",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "review of last-row Row",
+                          "width": "fill_container",
+                          "height": 36,
+                          "cornerRadius": "$radius-lg",
+                          "descendants": {
+                            "K3TEhL": {
+                              "id": "K9eDh",
+                              "type": "ref",
+                              "ref": "TTkaJ",
+                              "name": "Row Icon",
+                              "variant": {
+                                "agent": "deepseek"
+                              }
+                            },
+                            "Z0TLrJ": {
+                              "content": "review of last-row"
+                            },
+                            "Qx5cF": {
+                              "content": "· DeepSeek",
+                              "enabled": true
+                            },
+                            "zsUY5": {
+                              "enabled": true
+                            },
+                            "bp4ui": {
+                              "content": "48 s",
+                              "enabled": true
+                            },
+                            "GArxe": {
+                              "enabled": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "wRV3N",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "changelog Row",
+                          "width": "fill_container",
+                          "height": 36,
+                          "cornerRadius": "$radius-lg",
+                          "descendants": {
+                            "K3TEhL": {
+                              "id": "iO5nW",
+                              "type": "ref",
+                              "ref": "TTkaJ",
+                              "name": "Row Icon",
+                              "variant": {
+                                "agent": "codex"
+                              }
+                            },
+                            "Z0TLrJ": {
+                              "content": "changelog"
+                            },
+                            "Qx5cF": {
+                              "content": "· Codex",
+                              "enabled": true
+                            },
+                            "Ss3H7": {
+                              "content": "+6",
+                              "enabled": true
+                            },
+                            "zsUY5": {
+                              "enabled": true
+                            },
+                            "bp4ui": {
+                              "content": "22 s",
+                              "enabled": true
+                            },
+                            "GArxe": {
+                              "enabled": true
+                            },
+                            "GArxe/Lfd5y": {
+                              "content": "Stop"
+                            }
+                          }
+                        },
+                        {
+                          "id": "YDEyU",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "skip-duplicate-imports-from… Row",
+                          "width": "fill_container",
+                          "height": 36,
+                          "cornerRadius": "$radius-lg",
+                          "descendants": {
+                            "K3TEhL": {
+                              "id": "hbDij",
+                              "type": "ref",
+                              "ref": "TTkaJ",
+                              "name": "Row Icon",
+                              "variant": {
+                                "agent": "claude"
+                              }
+                            },
+                            "Z0TLrJ": {
+                              "content": "skip-duplicate-imports-from…"
+                            },
+                            "Qx5cF": {
+                              "content": "· Claude Code",
+                              "enabled": true
+                            },
+                            "Ss3H7": {
+                              "content": "+71",
+                              "enabled": true
+                            },
+                            "WOoFl": {
+                              "content": "−8",
+                              "enabled": true
+                            },
+                            "zsUY5": {
+                              "enabled": true
+                            },
+                            "bp4ui": {
+                              "content": "3 min",
+                              "enabled": true
+                            },
+                            "GArxe": {
+                              "enabled": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "FKBUk",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Show more Row",
+                          "width": "fill_container",
+                          "height": 36,
+                          "cornerRadius": "$radius-lg",
+                          "descendants": {
+                            "K3TEhL": {
+                              "icon": "chevron-down"
+                            },
+                            "Z0TLrJ": {
+                              "content": "Show more"
+                            },
+                            "Qx5cF": {
+                              "content": "· 4",
+                              "enabled": true
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "id": "i3JeZf",
+                  "name": "More Caption",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "The four behind it",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "frame",
+                  "id": "SIspx",
+                  "name": "Helpers List, the rest",
+                  "width": 520,
+                  "stroke": "$line",
+                  "strokeWidth": 1,
+                  "strokeAlignment": "inner",
+                  "fill": "$panel",
+                  "cornerRadius": "$radius-xl",
+                  "layout": "vertical",
+                  "clip": true,
+                  "children": [
+                    {
+                      "id": "m7hZx",
+                      "type": "ref",
+                      "ref": "KCbcG",
+                      "name": "Helpers Heading",
+                      "width": "fill_container",
+                      "descendants": {
+                        "N8tM6": {
+                          "content": "Helpers"
+                        },
+                        "YLYAL": {
+                          "content": "1 waits for you, 2 stopped, 5 running"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "RIJsm",
+                      "name": "Rows",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-2xs",
+                      "padding": [
+                        0,
+                        "$space-sm",
+                        "$space-sm",
+                        "$space-sm"
+                      ],
+                      "children": [
+                        {
+                          "id": "yZ1UB",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "tests Row",
+                          "width": "fill_container",
+                          "height": 36,
+                          "cornerRadius": "$radius-lg",
+                          "descendants": {
+                            "K3TEhL": {
+                              "id": "m1iEdM",
+                              "type": "ref",
+                              "ref": "TTkaJ",
+                              "name": "Row Icon",
+                              "variant": {
+                                "agent": "deepseek"
+                              }
+                            },
+                            "Z0TLrJ": {
+                              "content": "tests"
+                            },
+                            "Qx5cF": {
+                              "content": "· DeepSeek",
+                              "enabled": true
+                            },
+                            "Ss3H7": {
+                              "content": "+31",
+                              "enabled": true
+                            },
+                            "zsUY5": {
+                              "enabled": true
+                            },
+                            "bp4ui": {
+                              "content": "1 min",
+                              "enabled": true
+                            },
+                            "GArxe": {
+                              "enabled": true
+                            },
+                            "GArxe/Lfd5y": {
+                              "content": "Stop"
+                            }
+                          }
+                        },
+                        {
+                          "id": "L8i2eb",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "error texts Row",
+                          "width": "fill_container",
+                          "height": 36,
+                          "cornerRadius": "$radius-lg",
+                          "descendants": {
+                            "K3TEhL": {
+                              "id": "Gg2ix",
+                              "type": "ref",
+                              "ref": "TTkaJ",
+                              "name": "Row Icon",
+                              "variant": {
+                                "agent": "codex"
+                              }
+                            },
+                            "Z0TLrJ": {
+                              "content": "error texts"
+                            },
+                            "Qx5cF": {
+                              "content": "· Codex",
+                              "enabled": true
+                            },
+                            "bp4ui": {
+                              "content": "starts when another is done",
+                              "enabled": true
+                            },
+                            "GArxe": {
+                              "enabled": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "Ukftn",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "last-row Row",
+                          "width": "fill_container",
+                          "height": 36,
+                          "cornerRadius": "$radius-lg",
+                          "descendants": {
+                            "K3TEhL": {
+                              "id": "LIGEL",
+                              "type": "ref",
+                              "ref": "TTkaJ",
+                              "name": "Row Icon",
+                              "variant": {
+                                "agent": "codex"
+                              }
+                            },
+                            "Z0TLrJ": {
+                              "content": "last-row"
+                            },
+                            "Qx5cF": {
+                              "content": "· Codex",
+                              "enabled": true
+                            },
+                            "Ss3H7": {
+                              "content": "+23",
+                              "enabled": true
+                            },
+                            "WOoFl": {
+                              "content": "−1",
+                              "enabled": true
+                            },
+                            "bp4ui": {
+                              "content": "done",
+                              "enabled": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "ZV3XN",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "docs Row",
+                          "width": "fill_container",
+                          "height": 36,
+                          "cornerRadius": "$radius-lg",
+                          "descendants": {
+                            "K3TEhL": {
+                              "id": "g7Yd3",
+                              "type": "ref",
+                              "ref": "TTkaJ",
+                              "name": "Row Icon",
+                              "variant": {
+                                "agent": "claude"
+                              }
+                            },
+                            "Z0TLrJ": {
+                              "content": "docs"
+                            },
+                            "Qx5cF": {
+                              "content": "· Claude Code",
+                              "enabled": true
+                            },
+                            "Ss3H7": {
+                              "content": "+4",
+                              "enabled": true
+                            },
+                            "WOoFl": {
+                              "content": "−4",
+                              "enabled": true
+                            },
+                            "bp4ui": {
+                              "content": "stopped by you",
+                              "enabled": true
+                            },
+                            "GArxe": {
+                              "enabled": true
+                            },
+                            "GArxe/Lfd5y": {
+                              "content": "Go on"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "f04vV6",
+              "name": "Chosen Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "fhj53",
+                  "name": "Chosen Caption",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "The worktree of the helper that is chosen in the pane, and the menu that it opens. It is the menu of the card, with the changes on top",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "frame",
+                  "id": "OU6wL",
+                  "name": "Worktrees of Helpers",
+                  "width": 504,
+                  "layout": "vertical",
+                  "children": [
+                    {
+                      "id": "gyTCj",
+                      "type": "ref",
+                      "ref": "MFwrd",
+                      "name": "winter Row",
+                      "width": "fill_container",
+                      "descendants": {
+                        "K3TEhL": {
+                          "icon": "git-branch"
+                        },
+                        "Z0TLrJ": {
+                          "content": "winter"
+                        },
+                        "Qx5cF": {
+                          "content": "· from main",
+                          "enabled": true
+                        },
+                        "Ss3H7": {
+                          "content": "+212",
+                          "enabled": true
+                        },
+                        "WOoFl": {
+                          "content": "−40",
+                          "enabled": true
+                        },
+                        "bp4ui": {
+                          "content": "2 commits",
+                          "enabled": true
+                        },
+                        "TmPjI": {
+                          "enabled": true
+                        }
+                      }
+                    },
+                    {
+                      "id": "VxWDl",
+                      "type": "ref",
+                      "ref": "MFwrd",
+                      "name": "last-row Row",
+                      "width": "fill_container",
+                      "descendants": {
+                        "K3TEhL": {
+                          "icon": "git-branch"
+                        },
+                        "Z0TLrJ": {
+                          "content": "last-row"
+                        },
+                        "Qx5cF": {
+                          "content": "· from main",
+                          "enabled": true
+                        },
+                        "Ss3H7": {
+                          "content": "+23",
+                          "enabled": true
+                        },
+                        "WOoFl": {
+                          "content": "−1",
+                          "enabled": true
+                        },
+                        "bp4ui": {
+                          "content": "not merged",
+                          "enabled": true
+                        },
+                        "TmPjI": {
+                          "enabled": true
+                        }
+                      }
+                    },
+                    {
+                      "id": "pccs9",
+                      "type": "ref",
+                      "ref": "MFwrd",
+                      "name": "changelog Row",
+                      "width": "fill_container",
+                      "descendants": {
+                        "K3TEhL": {
+                          "icon": "git-branch"
+                        },
+                        "Z0TLrJ": {
+                          "content": "changelog"
+                        },
+                        "Qx5cF": {
+                          "content": "· from main",
+                          "enabled": true
+                        },
+                        "Ss3H7": {
+                          "content": "+6",
+                          "enabled": true
+                        },
+                        "bp4ui": {
+                          "content": "merged",
+                          "enabled": true
+                        },
+                        "TmPjI": {
+                          "enabled": true
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "qQzwK",
+                  "type": "ref",
+                  "ref": "Kgdsy",
+                  "name": "Branch Menu of a Helper",
+                  "width": 240,
+                  "descendants": {
+                    "b1Dblz": {
+                      "type": "frame",
+                      "id": "SByxz",
+                      "name": "Menu Rows",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-2xs",
+                      "children": [
+                        {
+                          "id": "mECLf",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Show changes Row",
+                          "width": "fill_container",
+                          "fill": "$raised-2",
+                          "descendants": {
+                            "K3TEhL": {
+                              "enabled": false
+                            },
+                            "Z0TLrJ": {
+                              "content": "Show changes"
+                            }
+                          }
+                        },
+                        {
+                          "id": "Siq3a",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Open folder Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "enabled": false
+                            },
+                            "Z0TLrJ": {
+                              "content": "Open folder"
+                            }
+                          }
+                        },
+                        {
+                          "id": "KSYbe",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Copy path Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "enabled": false
+                            },
+                            "Z0TLrJ": {
+                              "content": "Copy path"
+                            }
+                          }
+                        },
+                        {
+                          "id": "sFqqv",
+                          "type": "ref",
+                          "ref": "SeviN",
+                          "name": "Menu Divider",
+                          "width": "fill_container"
+                        },
+                        {
+                          "id": "U2rku",
+                          "type": "ref",
+                          "ref": "MFwrd",
+                          "name": "Remove worktree Row",
+                          "width": "fill_container",
+                          "descendants": {
+                            "K3TEhL": {
+                              "enabled": false
+                            },
+                            "Z0TLrJ": {
+                              "content": "Remove worktree"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "f2QFny",
+              "name": "Card Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "b6ApR7",
+                  "name": "Card Caption",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "The card beside the chat: who needs you first",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "frame",
+                  "id": "MKL3q",
+                  "name": "Helpers Card",
+                  "width": 300,
+                  "fill": "$raised",
+                  "cornerRadius": "$radius-xl",
+                  "layout": "vertical",
+                  "padding": "$space-xs",
+                  "children": [
+                    {
+                      "id": "m0wCM",
+                      "type": "ref",
+                      "ref": "F5SGW",
+                      "name": "Helpers Heading",
+                      "width": "fill_container",
+                      "descendants": {
+                        "dEeKa": {
+                          "content": "Helpers"
+                        }
+                      }
+                    },
+                    {
+                      "id": "KUKGl",
+                      "type": "ref",
+                      "ref": "MFwrd",
+                      "name": "routes Row",
+                      "width": "fill_container",
+                      "descendants": {
+                        "K3TEhL": {
+                          "id": "L13RXI",
+                          "type": "ref",
+                          "ref": "TTkaJ",
+                          "name": "Row Icon",
+                          "variant": {
+                            "agent": "deepseek"
+                          }
+                        },
+                        "Z0TLrJ": {
+                          "content": "routes"
+                        },
+                        "Qx5cF": {
+                          "content": "· DeepSeek",
+                          "enabled": true
+                        },
+                        "bp4ui": {
+                          "content": "waits for you",
+                          "enabled": true,
+                          "fill": "$attention"
+                        }
+                      }
+                    },
+                    {
+                      "id": "ft07K",
+                      "type": "ref",
+                      "ref": "MFwrd",
+                      "name": "importer Row",
+                      "width": "fill_container",
+                      "descendants": {
+                        "K3TEhL": {
+                          "id": "CXYT9",
+                          "type": "ref",
+                          "ref": "TTkaJ",
+                          "name": "Row Icon",
+                          "variant": {
+                            "agent": "codex"
+                          }
+                        },
+                        "Z0TLrJ": {
+                          "content": "importer"
+                        },
+                        "Qx5cF": {
+                          "content": "· Codex",
+                          "enabled": true
+                        },
+                        "bp4ui": {
+                          "content": "at its limit",
+                          "enabled": true,
+                          "fill": "$attention"
+                        }
+                      }
+                    },
+                    {
+                      "id": "OKMLh",
+                      "type": "ref",
+                      "ref": "MFwrd",
+                      "name": "winter Row",
+                      "width": "fill_container",
+                      "descendants": {
+                        "K3TEhL": {
+                          "id": "MYquN",
+                          "type": "ref",
+                          "ref": "TTkaJ",
+                          "name": "Row Icon",
+                          "variant": {
+                            "agent": "claude"
+                          }
+                        },
+                        "Z0TLrJ": {
+                          "content": "winter"
+                        },
+                        "Qx5cF": {
+                          "content": "· Claude Code",
+                          "enabled": true
+                        },
+                        "Ss3H7": {
+                          "content": "+212",
+                          "enabled": true
+                        },
+                        "WOoFl": {
+                          "content": "−40",
+                          "enabled": true
+                        },
+                        "bp4ui": {
+                          "content": "6 min",
+                          "enabled": true
+                        }
+                      }
+                    },
+                    {
+                      "id": "I1Rnqw",
+                      "type": "ref",
+                      "ref": "MFwrd",
+                      "name": "Show more Row",
+                      "width": "fill_container",
+                      "descendants": {
+                        "K3TEhL": {
+                          "icon": "chevron-down"
+                        },
+                        "Z0TLrJ": {
+                          "content": "Show more"
+                        },
+                        "Qx5cF": {
+                          "content": "· 7",
+                          "enabled": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "Y25Rm1",
+              "name": "Deleting Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "ZR5Ew",
+                  "name": "Deleting Caption",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "A chat with a worktree, a chat whose helpers have some, and a worktree alone. Archiving a chat keeps its worktrees",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "id": "XTt2y",
+                  "type": "ref",
+                  "ref": "v6iq2",
+                  "name": "Delete a Chat with a Worktree",
+                  "width": 480,
+                  "descendants": {
+                    "u7Pytl/U9PJy": {
+                      "content": "Delete this chat?"
+                    },
+                    "l82tcp": {
+                      "type": "frame",
+                      "id": "bFZEx",
+                      "name": "Dialog Fields",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-lg",
+                      "padding": [
+                        0,
+                        "$space-xl"
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "dOL9S",
+                          "name": "Card",
+                          "width": "fill_container",
+                          "fill": "$raised",
+                          "cornerRadius": "$radius-xl",
+                          "layout": "vertical",
+                          "padding": "$space-xs",
+                          "children": [
+                            {
+                              "id": "a0Lgi",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "Last CSV row missing Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "enabled": false
+                                },
+                                "Z0TLrJ": {
+                                  "content": "Last CSV row missing"
+                                },
+                                "Qx5cF": {
+                                  "content": "· ferry-times",
+                                  "enabled": true
+                                },
+                                "bp4ui": {
+                                  "content": "2h",
+                                  "enabled": true
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "eqPY6",
+                          "name": "Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "All that was said in it is gone for good, and the folder of its worktree is deleted, also what git ignores there, such as .env. Its 2 commits stay on the branch last-csv-row.",
+                          "textGrowth": "fixed-width"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "N2tUs",
+                          "name": "Lost",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "rMS2j",
+                              "name": "Warning",
+                              "width": "fill_container",
+                              "fill": "$attention",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "7 files are not committed and will be lost:",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "yq1jx",
+                              "name": "Files Lost",
+                              "width": "fill_container",
+                              "fill": "$raised",
+                              "cornerRadius": "$radius-xl",
+                              "layout": "vertical",
+                              "padding": "$space-xs",
+                              "children": [
+                                {
+                                  "id": "ljjXq",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "src/import/csv.rs Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "file"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "src/import/csv.rs"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "TyMD0",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "tests/csv_rows.rs Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "file"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "tests/csv_rows.rs"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "I2fasd",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "notes.md Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "file"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "notes.md"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "diF8X",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "Show more Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "chevron-down"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "Show more"
+                                    },
+                                    "Qx5cF": {
+                                      "content": "· 4",
+                                      "enabled": true
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    "sniXz/eCKuh": {
+                      "content": "Delete"
+                    },
+                    "dqA5l/jSGPN": {
+                      "content": "Cancel"
+                    }
+                  }
+                },
+                {
+                  "id": "fcuy9",
+                  "type": "ref",
+                  "ref": "v6iq2",
+                  "name": "Delete a Chat whose Helpers have Worktrees",
+                  "width": 480,
+                  "descendants": {
+                    "u7Pytl/U9PJy": {
+                      "content": "Delete this chat?"
+                    },
+                    "l82tcp": {
+                      "type": "frame",
+                      "id": "R3H5V",
+                      "name": "Dialog Fields",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-lg",
+                      "padding": [
+                        0,
+                        "$space-xl"
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "QtnWN",
+                          "name": "Card",
+                          "width": "fill_container",
+                          "fill": "$raised",
+                          "cornerRadius": "$radius-xl",
+                          "layout": "vertical",
+                          "padding": "$space-xs",
+                          "children": [
+                            {
+                              "id": "MFi2h",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "Last CSV row missing Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "enabled": false
+                                },
+                                "Z0TLrJ": {
+                                  "content": "Last CSV row missing"
+                                },
+                                "Qx5cF": {
+                                  "content": "· ferry-times",
+                                  "enabled": true
+                                },
+                                "bp4ui": {
+                                  "content": "2h",
+                                  "enabled": true
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "J55Vd",
+                          "name": "Card",
+                          "width": "fill_container",
+                          "fill": "$raised",
+                          "cornerRadius": "$radius-xl",
+                          "layout": "vertical",
+                          "padding": "$space-xs",
+                          "children": [
+                            {
+                              "id": "Z4xrY",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "winter Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "icon": "git-branch"
+                                },
+                                "Z0TLrJ": {
+                                  "content": "winter"
+                                },
+                                "Qx5cF": {
+                                  "content": "· still working",
+                                  "enabled": true
+                                },
+                                "bp4ui": {
+                                  "content": "2 commits",
+                                  "enabled": true
+                                }
+                              }
+                            },
+                            {
+                              "id": "k0Ddq",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "routes Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "icon": "git-branch"
+                                },
+                                "Z0TLrJ": {
+                                  "content": "routes"
+                                },
+                                "Qx5cF": {
+                                  "content": "· still working",
+                                  "enabled": true
+                                },
+                                "bp4ui": {
+                                  "content": "1 commit",
+                                  "enabled": true
+                                }
+                              }
+                            },
+                            {
+                              "id": "a8pZs",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "last-row Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "icon": "git-branch"
+                                },
+                                "Z0TLrJ": {
+                                  "content": "last-row"
+                                },
+                                "bp4ui": {
+                                  "content": "merged",
+                                  "enabled": true
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "VnKyt",
+                          "name": "Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "All that was said in it is gone for good, and its 2 helpers are stopped. The folders of these 3 worktrees are deleted, also what git ignores there, such as .env. Commits that are merged nowhere stay on their branches.",
+                          "textGrowth": "fixed-width"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "C2g6ZE",
+                          "name": "Lost",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "edUIo",
+                              "name": "Warning",
+                              "width": "fill_container",
+                              "fill": "$attention",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "1 file is not committed and will be lost:",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "N4hqV",
+                              "name": "Files Lost",
+                              "width": "fill_container",
+                              "fill": "$raised",
+                              "cornerRadius": "$radius-xl",
+                              "layout": "vertical",
+                              "padding": "$space-xs",
+                              "children": [
+                                {
+                                  "id": "mm8Ai",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "winter: src/time.rs Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "icon": "file"
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "winter: src/time.rs"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    "sniXz/eCKuh": {
+                      "content": "Delete"
+                    },
+                    "dqA5l/jSGPN": {
+                      "content": "Cancel"
+                    }
+                  }
+                },
+                {
+                  "id": "BAUGf",
+                  "type": "ref",
+                  "ref": "v6iq2",
+                  "name": "Remove a Worktree",
+                  "width": 480,
+                  "descendants": {
+                    "u7Pytl/U9PJy": {
+                      "content": "Remove this worktree?"
+                    },
+                    "l82tcp": {
+                      "type": "frame",
+                      "id": "Xo0E6",
+                      "name": "Dialog Fields",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-lg",
+                      "padding": [
+                        0,
+                        "$space-xl"
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "X3vXSA",
+                          "name": "Card",
+                          "width": "fill_container",
+                          "fill": "$raised",
+                          "cornerRadius": "$radius-xl",
+                          "layout": "vertical",
+                          "padding": "$space-xs",
+                          "children": [
+                            {
+                              "id": "TNvI6",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "last-csv-row Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "icon": "git-branch"
+                                },
+                                "Z0TLrJ": {
+                                  "content": "last-csv-row"
+                                },
+                                "Qx5cF": {
+                                  "content": "· from main",
+                                  "enabled": true
+                                },
+                                "bp4ui": {
+                                  "content": "2 commits",
+                                  "enabled": true
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "FSHjr",
+                          "name": "Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "Its folder is deleted, also what git ignores there, such as .env. The chat stays, and the 2 commits stay on the branch last-csv-row.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    },
+                    "sniXz/eCKuh": {
+                      "content": "Remove"
+                    },
+                    "dqA5l/jSGPN": {
+                      "content": "Cancel"
+                    }
+                  }
                 }
               ]
             }
