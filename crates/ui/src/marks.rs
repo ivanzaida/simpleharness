@@ -1,5 +1,6 @@
 mod cursor;
 mod frame;
+mod sign;
 
 use lurq::app::ctx::Ctx;
 use lurq::app::window::Appearance;
@@ -9,6 +10,7 @@ use simpleharness_link::settings::Theme;
 pub(crate) use self::cursor::keyframes;
 pub use self::cursor::{Cursor, Does, Reach};
 pub use self::frame::{Corners, Frame, Line};
+pub use self::sign::{Press, Says, Sign};
 use crate::theme::Shade;
 use crate::words::agent_symbol;
 

@@ -95,7 +95,7 @@ impl Cursor {
     bottom: 44.0,
   };
 
-  /// So long after it was told of `to` its tip is there. With the animations of Windows off it is there at once.
+  /// Its tip is there so long after the first frame that was told of `to`. With the animations of Windows off it is there at once.
   pub fn glide(from: (f32, f32), to: (f32, f32)) -> Duration {
     let far = (to.0 - from.0).hypot(to.1 - from.1);
     if far == 0.0 {

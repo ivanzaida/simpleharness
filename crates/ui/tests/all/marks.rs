@@ -1,17 +1,21 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lurq::app::App;
 use lurq::app::events::MouseButton;
-use lurq::components::{Column, Row, Stack};
+use lurq::components::{Column, Row, Stack, TextInput};
 use lurq::core::Signal;
 use lurq::layout::quad::{Quad, QuadContent};
+use lurq::node::HitTestBehavior;
 use lurq::node::dimension::Dimension;
+use serde_json::Value;
 use simpleharness_link::settings::Theme;
+use simpleharness_link::told;
 use simpleharness_ui::controls::quiet;
-use simpleharness_ui::marks::{Colours, Corners, Cursor, Does, Frame, Line};
-use simpleharness_ui::theme;
+use simpleharness_ui::i18n;
+use simpleharness_ui::marks::{Colours, Corners, Cursor, Does, Frame, Line, Press, Says, Sign};
+use simpleharness_ui::theme::{self, Shade};
 
 use crate::drawn::THEMES;
 use crate::support::Screen;
@@ -112,8 +116,8 @@ fn marks_have_the_colours_of_the_logos() {
       assert!(named, "{agent} is {} in {shown:?}", colour.to_hex_upper());
     }
     let other = Colours::of("OpenRouter", shown);
-    assert_eq!(other.agent, theme::Shade::Soft.value(shown));
-    assert_eq!(other.contrast, theme::Shade::OnStrong.value(shown));
+    assert_eq!(other.agent, Shade::Soft.value(shown));
+    assert_eq!(other.contrast, Shade::OnStrong.value(shown));
   }
 }
 
@@ -242,6 +246,9 @@ fn marks_reach_as_far_as_they_say() {
       assert_eq!((side * factor).fract(), 0.0, "{side} at {factor}");
     }
   }
+  let mut empty = Screen::of(SIZE, |_| Stack::new().size(ALL, ALL).into());
+  empty.hold_still();
+  let grounds = empty.drawn().rects.len();
   let (left, top) = (HERE.0 - reach.left, HERE.1 - reach.top);
   let is_within = |x: f32, y: f32, width: f32, height: f32| {
     x >= left && y >= top && x + width <= left + reach.width() && y + height <= top + reach.height()
@@ -259,9 +266,13 @@ fn marks_reach_as_far_as_they_say() {
       .images
       .iter()
       .map(|image| (image.x, image.y, image.width, image.height));
-    // The panel that the test draws on is a rect as well.
-    let rects = list.rects.iter().filter(|rect| rect.width < 100.0);
-    let rects = rects.map(|rect| (rect.x, rect.y, rect.width, rect.height));
+    let (own, panels): (Vec<_>, Vec<_>) = list.rects.iter().partition(|rect| rect.width < 100.0);
+    assert_eq!(
+      (panels.len(), list.backdrops.len()),
+      (grounds, 0),
+      "a mark has no ground"
+    );
+    let rects = own.iter().map(|rect| (rect.x, rect.y, rect.width, rect.height));
     let blurs = list.layers.iter().filter(|layer| layer.blur.is_some());
     let blurs = blurs.map(|layer| {
       let bounds = layer.bounds;
@@ -378,4 +389,240 @@ fn marks_that_change_render_nothing_beside_them() {
     [("DrawnCursor", 1), ("Part", 1)],
     "`Part` is what this test draws"
   );
+}
+
+fn every_state() -> Vec<Says> {
+  vec![
+    Says::Uses("Parcel List".into()),
+    Says::UsesMonitors(1),
+    Says::UsesMonitors(2),
+    Says::HasYourMouse,
+    Says::WaitsForYou,
+    Says::NeedsYourYes,
+    Says::Asks,
+    Says::Plans,
+    Says::WasStopped,
+  ]
+}
+
+fn sign(says: Says, is_small: bool) -> Sign {
+  Sign {
+    id: "sign".into(),
+    agent: CLAUDE.into(),
+    says,
+    is_small,
+    on_press: Arc::new(|_| {}),
+  }
+}
+
+fn shows(sign: &Sign) -> Screen {
+  let sign = sign.clone();
+  let mut screen = Screen::of((800, 200), move |_| {
+    Column::new()
+      .padding(40.0)
+      .overflow_visible()
+      .child(sign.clone())
+      .into()
+  });
+  screen.settle();
+  screen
+}
+
+/// Without the symbols, which are letters of a font of their own.
+fn read(screen: &Screen) -> String {
+  let is_symbol = |letter: char| ('\u{E000}'..='\u{F8FF}').contains(&letter);
+  let text = screen.text("sign").replace(is_symbol, "");
+  text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn marks_sign_says_what_is_going_on() {
+  let says = [
+    ("Claude Code is using Parcel List Stop", "Stop"),
+    ("Claude Code is using 1 monitor Stop", "Stop"),
+    ("Claude Code is using 2 monitors Stop", "Stop"),
+    ("Claude Code has your mouse and keyboard Stop Esc", "Stop Esc"),
+    ("Claude Code waits while you use the PC Stop Esc", "Stop Esc"),
+    ("Claude Code needs your yes Open chat", "Open chat"),
+    ("Claude Code has a question Open chat", "Open chat"),
+    ("Claude Code has a plan Open chat", "Open chat"),
+    ("Claude Code was stopped", "Claude Code was stopped"),
+  ];
+  assert_eq!(says.len(), every_state().len());
+  for (state, (whole, small)) in every_state().into_iter().zip(says) {
+    for (is_small, expected) in [(false, whole), (true, small)] {
+      let mut screen = shows(&sign(state.clone(), is_small));
+      assert_eq!(read(&screen), expected);
+      let named = screen.said("sign-words", "a11y_name").unwrap();
+      assert!(whole.starts_with(&named), "{named}");
+    }
+  }
+}
+
+#[test]
+fn marks_sign_asks_in_the_words_of_the_notice() {
+  let notices: Value = serde_json::from_str(told::ENGLISH).unwrap();
+  let marks = i18n::TEXTS.json_by_file.iter().find(|(file, _)| *file == "marks");
+  let marks: Value = serde_json::from_str(marks.unwrap().1).unwrap();
+  for (notice, mark) in [("needs_yes", "needs_your_yes"), ("asks", "asks"), ("plans", "plans")] {
+    let notice = &notices["notice"][notice];
+    assert!(notice.is_string());
+    assert_eq!(&marks[mark], notice);
+  }
+}
+
+#[test]
+fn marks_sign_has_the_size_that_it_says_before_it_is_drawn() {
+  let mut app = App::new();
+  theme::install(&mut app);
+  i18n::install(&app, &[]);
+  let names = [
+    "x",
+    "Microsoft Visual Studio 2027 Preview, with everything that can be installed beside it",
+    "مدير قوائم الطرود والشحنات البحرية والجوية في الموانئ الشمالية",
+    "👩‍👩‍👧‍👦⛴️👩‍👩‍👧‍👦⛴️👩‍👩‍👧‍👦⛴️👩‍👩‍👧‍👦⛴️👩‍👩‍👧‍👦",
+    "One\nTwo\u{202E}eerhT",
+  ];
+  let named = names.map(|name| Says::Uses(name.into()));
+  for says in every_state().into_iter().chain(named) {
+    for is_small in [false, true] {
+      let sign = sign(says.clone(), is_small);
+      let (width, height) = sign.size(&app);
+      let mut screen = shows(&sign);
+      let bounds = screen.bounds("sign");
+      assert_eq!((bounds.width, bounds.height), (width, height), "{says:?}");
+      assert_eq!((width.fract(), height), (0.0, 36.0));
+      let out = screen.sticks_out_of("sign");
+      assert!(out.is_empty(), "{says:?}, small {is_small}: {out:#?}");
+      let words = screen.bounds("sign-words");
+      for button in ["sign-stop", "sign-open"] {
+        if screen.is_there(button) {
+          let button = screen.bounds(button);
+          assert!((button.x - words.x - words.width).abs() < 0.01);
+          assert!((bounds.x + bounds.width - button.x - button.width - 4.0).abs() < 0.01);
+          assert_eq!((button.y - bounds.y, button.height), (4.0, 28.0));
+        }
+      }
+    }
+  }
+}
+
+#[test]
+fn marks_sign_cuts_the_name_of_a_program_and_nothing_else() {
+  let agent = "Ollama on the workstation in the studio behind the harbour";
+  for (name, shown) in [
+    ("Microsoft Visual Studio", "Microsoft Visual Stu…"),
+    ("Microsoft Visual        Studio", "Microsoft Visual…"),
+    ("Parcel List", "Parcel List"),
+    ("👩‍👩‍👧‍👦👩‍👩‍👧‍👦👩‍👩‍👧‍👦👩‍👩‍👧‍👦👩‍👩‍👧‍👦👩‍👩‍👧‍👦👩‍👩‍👧‍👦👩‍👩‍👧‍👦👩‍👩‍👧‍👦", ""),
+    ("مدير قوائم الطرود والشحنات البحرية والجوية", ""),
+  ] {
+    let sign = Sign {
+      agent: agent.into(),
+      ..sign(Says::Uses(name.into()), false)
+    };
+    let mut screen = shows(&sign);
+    let text = read(&screen);
+    let words = text.strip_prefix(&format!("{agent} is using ")).unwrap();
+    let words = words.strip_suffix(" Stop").unwrap();
+    assert!(shown.is_empty() || words == shown, "{words}");
+    let kept = words.trim_end_matches('…');
+    assert!(name.starts_with(kept) && !kept.is_empty(), "{words}");
+    assert!(!kept.ends_with(['\u{200D}', ' ']), "{words:?}");
+    let named = screen.said("sign-words", "a11y_name").unwrap();
+    assert_eq!(named, format!("{agent} is using {name}"));
+  }
+}
+
+#[test]
+fn marks_sign_tells_what_was_pressed_and_takes_no_focus() {
+  let field = Signal::new(String::new());
+  for (says, button, press) in [
+    (Says::Uses("Parcel List".into()), "sign-stop", Press::Stop),
+    (Says::HasYourMouse, "sign-stop", Press::Stop),
+    (Says::Asks, "sign-open", Press::OpenChat),
+  ] {
+    let pressed = Arc::new(Mutex::new(Vec::new()));
+    let (hears, below) = (pressed.clone(), Arc::new(AtomicUsize::new(0)));
+    let sign = Sign {
+      on_press: Arc::new(move |press| hears.lock().unwrap().push(press)),
+      ..sign(says, false)
+    };
+    let (field, counts) = (field.clone(), below.clone());
+    let mut screen = Screen::of(SIZE, move |_| {
+      let counts = counts.clone();
+      let page = lurq::components::Button::empty()
+        .focusable(false)
+        .size(ALL, ALL)
+        .on_click(move |_| {
+          counts.fetch_add(1, Ordering::Relaxed);
+        });
+      let sign = Row::new()
+        .absolute_position(20.0, 100.0)
+        .hit_test(HitTestBehavior::ContentOnly)
+        .child(sign.clone());
+      let field = TextInput::new(field.clone())
+        .id("field")
+        .absolute(20.0, 20.0, 200.0, 30.0);
+      Stack::new().size(ALL, ALL).child(page).child(sign).child(field).into()
+    });
+    screen.click("field");
+    screen.click("sign-words");
+    screen.click(button);
+    assert_eq!(*pressed.lock().unwrap(), [Press::Words, press]);
+    assert_eq!(screen.focus().as_deref(), Some("field"));
+    screen.key("Tab");
+    screen.key("Enter");
+    assert_eq!(pressed.lock().unwrap().len(), 2, "no key comes to it");
+
+    assert_eq!(below.load(Ordering::Relaxed), 0);
+    let (bounds, button) = (screen.bounds("sign"), screen.bounds(button));
+    let above_the_button = (button.x + button.width / 2.0, bounds.y + 1.0);
+    let in_its_shadow = (bounds.x + 30.0, bounds.y + bounds.height + 6.0);
+    let beside_its_round_end = (bounds.x + 1.0, bounds.y + 1.0);
+    for (number, (x, y)) in (1..).zip([above_the_button, in_its_shadow, beside_its_round_end]) {
+      screen.click_at(x, y, MouseButton::Left, 1);
+      assert_eq!(below.load(Ordering::Relaxed), number, "at {x}, {y}");
+    }
+    assert_eq!(pressed.lock().unwrap().len(), 2);
+  }
+}
+
+#[test]
+fn marks_sign_is_small_and_whole_by_turns() {
+  let is_small = Signal::new(false);
+  let shows = is_small.clone();
+  let on_press: Arc<dyn Fn(Press) + Send + Sync> = Arc::new(|_| {});
+  let mut screen = Screen::of(SIZE, move |_| {
+    let sign = Sign {
+      is_small: shows.get(),
+      on_press: on_press.clone(),
+      ..sign(Says::Uses("Parcel List".into()), false)
+    };
+    Column::new().child(sign).into()
+  });
+  let whole = screen.bounds("sign").width;
+  is_small.set(true);
+  screen.settle();
+  assert_eq!(screen.bounds("sign").width, 87.0);
+  is_small.set(false);
+  screen.settle();
+  assert_eq!(screen.bounds("sign").width, whole);
+}
+
+#[test]
+fn marks_shadow_reaches_as_far_as_the_sign_says() {
+  let screen = shows(&sign(Says::WasStopped, false));
+  let shadow = screen.painted().into_iter().find_map(|quad| match quad.content {
+    QuadContent::BoxShadow(shadow) => Some(shadow),
+    _ => None,
+  });
+  let shadow = shadow.unwrap();
+  let reach = Sign::SHADOW;
+  assert_eq!((reach.left, reach.right), (shadow.blur, shadow.blur));
+  assert_eq!(
+    (reach.top, reach.bottom),
+    (shadow.blur - shadow.offset_y, shadow.blur + shadow.offset_y)
+  );
+  assert_eq!(shadow.offset_x, 0.0);
 }

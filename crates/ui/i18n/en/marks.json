@@ -1,0 +1,14 @@
+{
+  "asks": "{{agent}} has a question",
+  "has_your_mouse": "{{agent}} has your mouse and keyboard",
+  "needs_your_yes": "{{agent}} needs your yes",
+  "open_chat": "Open chat",
+  "plans": "{{agent}} has a plan",
+  "uses": "{{agent}} is using {{app}}",
+  "uses_monitors": {
+    "one": "{{agent}} is using {{count}} monitor",
+    "other": "{{agent}} is using {{count}} monitors"
+  },
+  "waits_for_you": "{{agent}} waits while you use the PC",
+  "was_stopped": "{{agent}} was stopped"
+}

@@ -20,13 +20,14 @@ use lurq::ui::{
 };
 
 use super::{NOT_NOW, Radius, Shade, Space, Type, has_symbol, height, icon};
-use crate::controls::{CHOOSER, CODE, MENU, ON, TIP, edge, edge_in_focus};
+use crate::controls::{CHOOSER, CODE, KEYED, MENU, ON, TIP, edge, edge_in_focus};
 
 const NOTHING: Color = Color::new(0, 0, 0, 0);
 
 const SYMBOL: IconSize = IconSize::Sm;
 const CHEVRON: f32 = 12.0;
 const KNOB: f32 = 12.0;
+const KEY_ON_STRONG: f32 = 0.7;
 const SCROLL_THUMB: f32 = 4.0;
 
 pub fn look(look: &mut ThemeDefinition) {
@@ -71,7 +72,7 @@ pub fn look(look: &mut ThemeDefinition) {
 }
 
 fn buttons(rules: Recipe) -> Recipe {
-  use ButtonPart::{Icon, Label, Root, Spinner};
+  use ButtonPart::{Icon, Label, Root, Spinner, Trailing};
   let busy = |variant| Selector::new().variant(variant).state(ButtonState::Loading);
   rules
     .base(Root, |s| {
@@ -106,6 +107,12 @@ fn buttons(rules: Recipe) -> Recipe {
     .state(MENU, Label, |s| s.typography(Type::Label))
     .state(MENU, Icon, |s| s.square(CHEVRON).foreground(Shade::Soft))
     .state(MENU, Spinner, |s| s.square(CHEVRON).foreground(Shade::Soft))
+    .state(KEYED, Trailing, |s| s.foreground(Shade::Soft))
+    .when(
+      Selector::new().variant(ButtonVariant::Primary).state(KEYED),
+      Trailing,
+      |s| s.foreground(Shade::OnStrong).opacity(KEY_ON_STRONG),
+    )
     .state(CHOOSER, Root, |s| {
       s.padding_x(Space::Md)
         .background(Shade::Frame)
