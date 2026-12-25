@@ -472,9 +472,10 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
 - **Given.** The pictures `item-computer-use`, `agent-...`, `two-monitors-under-control`, `browser-agent-at-work` and `browser-narrow` in `target/frames`; `words::agent_symbol`; `PLAN.md`, "Added to the first version".
 - **Has to offer both.**
   - *Cursor*: the agent, what it does (moves, presses, types, scrolls, holds, waits) and a point. Its tip is exactly there. How long its glide takes and how far it reaches around the tip are public, so that a caller presses after it
-    has arrived and can size a window around it.
+    has arrived and can size a window around it. It does not move itself. Each click plays the rings once, also two at the same place.
   - *Frame*: fills what it is given, with the corners as an argument (a pane, a window, none where it is maximised or a monitor), its two strengths of line, and faint while the agent waits.
-  - *Sign*: every state of the drawing, whole and small, and says that Stop, "Open chat" or the words were pressed. When it is small is for whoever shows it to say. Only computer use needs it.
+  - *Sign*: every state of the drawing, whole and small, and says that Stop, "Open chat" or the words were pressed. When it is small is for whoever shows it to say. Only computer use needs it. The name
+    of a program or a count of monitors is given to it. A long name is cut, the agent's name and Stop never.
   - The colour of each agent and the line of contrast beside it as values. All on a transparent ground, without the app's `Desk`, never taking the focus, and never a press but for the sign's buttons and words.
   - `Button` has a key after its label, as in "Stop Esc".
 - **Done when.**
