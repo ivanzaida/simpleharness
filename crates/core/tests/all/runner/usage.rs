@@ -482,6 +482,36 @@ fn runner_hears_from_a_turn_how_much_of_one_limit_is_used() {
 }
 
 #[test]
+fn runner_shows_one_share_for_what_a_turn_and_the_account_round_in_two_ways() {
+  let makers = Makers::default();
+  near_that_asks_again_after_a_moment(&makers, async |near| {
+    let mut screen = Screen::following(near).await;
+    let of_this_week = |percent| UsedLimit {
+      resets: Some(4_000_000_000_000),
+      ..week(percent)
+    };
+    let used = |percent| {
+      Ok(Some(Quota {
+        limits: vec![of_this_week(percent)],
+        ..Quota::default()
+      }))
+    };
+    screen.done(usage(CLAUDE, false)).await;
+    makers.answers(CLAUDE, used(82)).await;
+    screen.until(|screen| percent(screen, CLAUDE) == Some(82)).await;
+    for _ in 0..2 {
+      makers.turn(async move |_, steps| steps.renew(of_this_week(83)));
+      takes_a_turn(near, &mut screen, CLAUDE).await;
+      screen.until(|screen| is_asked(screen, CLAUDE)).await;
+      assert_eq!(percent(&screen, CLAUDE), Some(83));
+      makers.answers(CLAUDE, used(82)).await;
+      screen.until(|screen| !is_asked(screen, CLAUDE)).await;
+      assert_eq!(percent(&screen, CLAUDE), Some(83));
+    }
+  });
+}
+
+#[test]
 fn runner_ends_what_asks_for_an_account_that_goes() {
   let makers = Makers::default();
   near(Arc::new(makers.clone()), async |near| {
