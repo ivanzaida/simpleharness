@@ -63,12 +63,12 @@ The state of a task that is not merged stands in Multica; see "Tasks" in `AGENTS
 | 104 | 8 | Computer use in the chats: the runner | computer-runner | planned |
 | 105 | 9 | Computer use in the chats: the window | computer-window | planned |
 | 106 | 9 | Computer use waits less | computer-faster | planned |
-| 107 | 6 | Commands and skills by `/`: the runner | slash-runner | planned |
+| 107 | 6 | Commands and skills by `/`: the runner | slash-runner | merged |
 | 108 | 7 | Commands and skills by `/`: the window | slash-window | planned |
 | 109 | 8 | Commands of your own in JavaScript: the runner | js-runner | planned |
 | 110 | 9 | Commands of your own in JavaScript: the window | js-window | planned |
 | 111 | 6 | What the trial of later messages has found | later-tried | planned |
-| 112 | 6 | Choosing the time from lists | time-lists | planned |
+| 112 | 6 | Choosing the time from lists | time-lists | merged |
 | 113 | 8 | Worktrees: the runner | worktrees | planned |
 | 114 | 9 | Helpers side by side: the runner | helpers-together | planned |
 | 115 | 10 | Worktrees and helpers side by side: the window | together-window | planned |
@@ -419,8 +419,8 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
 - **Given.** Tasks 85 and 86: the rows of what waits, the pencil and the cross. The frames `send-later-menu`, `send-later-a-time`, `messages-planned`, `message-missed`, `schedule-to-allow` and `item-later`, on the page
   `Waking and Later`; the user has said yes to them.
 - **Done when.**
-  - Once something is in the box a small clock stands right of the "+", "Send later": in an hour, tomorrow at 9:00, or at another time, with a day, a time and whether again: every day, every weekday, every so many
-    minutes, five at least. Send stays where it is and as it is. A time that is over or no time at all says so there. What is planned stands in the rows above the box with its time, a pencil and a cross, and, while
+  - Once something is in the box a small clock stands right of the "+", "Send later": in an hour, tomorrow at 9:00, or at another time, with a day, a time and whether again, all three chosen from lists: section 112 says how. Send stays where it is
+    and as it is. A time that is over says so there. What is planned stands in the rows above the box with its time, a pencil and a cross, and, while
     nothing works, an arrow that sends it now. The sidebar shows a small clock in a column of its own beside a chat that has some.
   - `schedule` takes the message, `at` or `every`, and `until` or `times`; it lists what is planned in this chat and takes one back. The time is that of this computer, and the answer says it whole, with the day.
     Planning asks the person, with the message, the time and how often, except in Autopilot. An agent finds the tool through `find_tools`. 20 for a chat at most; what an agent

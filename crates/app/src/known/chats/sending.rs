@@ -50,6 +50,7 @@ pub fn send(chat: &OpenChat) {
   let message = Message {
     text: draft.text.get_untracked(),
     images: pictures.iter().map(|picture| picture.image.clone()).collect(),
+    command: None,
   };
   if message.text.trim().is_empty() && message.images.is_empty() {
     return;

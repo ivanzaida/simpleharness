@@ -118,6 +118,7 @@ impl Conversation {
         by,
         times,
         planned_by: planned_by.map(str::to_owned),
+        command: None,
       },
       taken,
       newest_entry,

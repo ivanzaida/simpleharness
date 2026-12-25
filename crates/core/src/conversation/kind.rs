@@ -7,6 +7,10 @@ pub(super) enum Kind {
   Session,
   Changed,
   Ended,
+  Asked,
+  Answered,
+  Compacts,
+  Compacted,
   GoesOnFrom,
   Helped(u32, Helped),
   Other,
@@ -33,6 +37,10 @@ impl Kind {
       ("begun", _) => Self::Begun,
       ("changed", _) => Self::Changed,
       ("ended", _) => Self::Ended,
+      ("asked", _) => Self::Asked,
+      ("answered", _) => Self::Answered,
+      ("compacts", _) => Self::Compacts,
+      ("compacted", _) => Self::Compacted,
       ("goes_on_from", _) => Self::GoesOnFrom,
       ("step", step) if is_session(step) => Self::Session,
       ("helped", helped) => of_helper(helped).unwrap_or(Self::Other),
@@ -72,7 +80,7 @@ fn name_and_rest(json: &str) -> (&str, &str) {
 #[cfg(test)]
 mod tests {
   use serde_json::json;
-  use simpleharness_link::chat::{Begun, Changed, Entry, Picture, What};
+  use simpleharness_link::chat::{Begun, Changed, Compacted, Entry, Picture, Reply, What};
   use simpleharness_link::turn::{self, Ended, HelperNews, Step, ToolCall};
 
   use super::*;
@@ -122,7 +130,22 @@ mod tests {
       (What::Step(Step::Text(r#""session":"#.into())), Kind::Other),
       (What::Changed(changed), Kind::Changed),
       (What::Withdrawn { question: 3 }, Kind::Other),
+      (
+        What::Answered {
+          question: 3,
+          reply: Reply::Dropped,
+        },
+        Kind::Answered,
+      ),
       (What::Ended(Ended::Done), Kind::Ended),
+      (
+        What::Compacts {
+          by: by(),
+          keep: "a".into(),
+        },
+        Kind::Compacts,
+      ),
+      (What::Compacted(Compacted::Stopped), Kind::Compacted),
       (from, Kind::GoesOnFrom),
       (helped(begun), Kind::Helped(12, Helped::Begun)),
       (helped(HelperNews::Step(session())), Kind::Helped(12, Helped::Session)),
@@ -145,6 +168,7 @@ mod tests {
           media_type: "image/png".into(),
         }],
         planned_by: Some("Codex".into()),
+        command: None,
       };
       let entry = serde_json::to_string(&entry).unwrap();
       assert_eq!(Kind::of(&entry), kind, "{entry}");

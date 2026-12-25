@@ -362,6 +362,7 @@ pub fn say(chat: ChatId, account: &str, text: &str) -> Ask {
     message: Message {
       text: text.into(),
       images: Vec::new(),
+      command: None,
     },
     with: with(account),
     place: None,

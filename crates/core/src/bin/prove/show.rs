@@ -1,6 +1,6 @@
 use simpleharness_core::tools::log::Record;
 use simpleharness_link::approval::{Decision, Need, Special};
-use simpleharness_link::chat::{Entry, Question, Reply as Answer, What};
+use simpleharness_link::chat::{Compacted, Entry, Question, Reply as Answer, What};
 use simpleharness_link::question::PlanReply;
 use simpleharness_link::turn::{Ended, HelperNews, Step};
 use simpleharness_link::woken::OfTask;
@@ -61,6 +61,9 @@ impl Printer {
         self.line("", &format!("{}{}", over(ended), holds.unwrap_or_default()));
       }
       What::GoesOnFrom { title, .. } => self.line("", &format!("(goes on from {title})")),
+      What::Compacts { by, .. } => self.line("", &format!("({} sums up the chat for itself)", by.agent)),
+      What::Compacted(Compacted::Done { summary }) => self.line("", &format!("(summed up: {})", short(summary))),
+      What::Compacted(_) => self.line("", "(not summed up)"),
     }
   }
 
