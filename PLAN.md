@@ -82,8 +82,10 @@ without the other.
   writing. If the runner cannot be started, the reason stands there with "Try again", and what you wrote stays. When the app opens
   there is no message box yet, so both stand alone in the middle of the window.
 - **Closing on purpose:** with nothing running, the runner ends too. Otherwise the window lists the chats that wait for you, then
-  those in which an agent works, then those with only a command, and asks: close and keep working, or stop everything and close. The
-  cross leaves the window open. With no window, nothing left to do and no message planned for later, the runner ends by itself.
+  those in which an agent works, then those with only a command, then those with planned messages, and asks: close and keep working, or
+  stop everything and close. The cross leaves the window open. With no window, nothing left to do and no message planned for later, the
+  runner ends by itself. After "Stop everything and close" it ends with its last window whatever is planned, and until then nothing
+  begins by itself, unless somebody goes on in another window.
 - **A PDF is read by a program of its own**, `simpleharness-pdf.exe`. It is shipped beside the runner, which starts it for each PDF:
   one can be made so that its reader crashes or fills the memory, and that must not happen to the runner.
 - **One runner** for each person and data folder, however many windows there are. The pipe is open to that person's account only.
@@ -182,11 +184,14 @@ You plan one yourself, or an agent does with `schedule`. `docs/tools/later.md` s
 - The time is that of this computer's clock: 9:00 stays 9:00 in summer time and in another time zone. More than ten minutes late,
   because the computer slept or was off, it is not sent but shown as missed, and one that repeats goes on with its next time.
 - It is kept on the disk. As long as something is planned the runner stays when the last window is closed, but it does not keep the
-  computer awake, and nothing starts it after the computer was off.
+  computer awake, and nothing starts it after the computer was off. After "Stop everything and close" it does not stay: what is planned
+  goes only if the app is open again by then, and is missed otherwise.
+- What an agent has planned is its work: closing the window asks about it. What only you have planned goes without the window.
 - An agent asks before it plans, with all the words, the times and the end, except in Autopilot. What it repeats ends after seven days,
   unless it names another end; what you repeat goes on until you take it out. 20 for a chat at most.
-- What an agent has planned is no word from you, and the agent that gets it is told so. After 20 turns that began without a word from you
-  the next one is not sent.
+- What an agent has planned is no word from you, and the agent that gets it is told so. In the chat it is a line with the name of the
+  agent, and which of how many it is, and not a bubble of yours. After 20 turns that began without a word from you the next one is not
+  sent.
 - While one window changes a planned message, it does not go, and no other window can change it.
 
 ### Your MCP servers
@@ -376,9 +381,9 @@ What the screens share:
   - An archived chat leaves the sidebar and can still be found, opened and read. Its menu has "Bring back", and a message in it
     brings it back too. While something works, waits or runs in a chat it cannot be archived, and the menu says why: "still
     working", "waits for you", "a command runs".
-  - Deleting asks first. All that was said is gone for good; the files stay as they are. If an agent works in the chat or waits for
-    you, or only a command still runs, the question says that it is stopped: "The agent in it is stopped", "The command in it is
-    stopped".
+  - Deleting asks first. All that was said is gone for good, and what is planned goes with it; the files stay as they are. If an agent
+    works in the chat or waits for you, or only a command still runs, the question says that it is stopped: "The agent in it is
+    stopped", "The command in it is stopped".
   - Where a chat or its helpers have worktrees, the question names each with its commits, and every file that is not committed and would
     be lost, three of them and then "Show more". It says that what git ignores there goes too. Commits that are merged nowhere stay on
     their branches. Archiving a chat keeps its worktrees.
@@ -444,6 +449,9 @@ What the screens share:
     that you have pressed Stop. "Tell it now" tells it, and so does your next message. As long as its account is at the limit, signed
     out or gone, the button names another one of the same agent that is free.
   - After 20 turns that began by themselves the chat says so and waits. "Go on" lets the agent go on up to 20 more times.
+- A message that an agent has planned stands in such a line as well once it goes, with a clock, its words, "planned by Codex, 3 of 6",
+  and all of its words below it at a click. Under it one can copy it, go back to before it or begin another chat there, but not edit
+  it. What you have planned stands in your bubble.
 - Message box: attach, agent with model and effort, send; Stop while an agent works or waits for your answer, and beside
   Send once you type. Under it, the project, the account, the mode and the tools that are on. The last one opens a small
   menu with the server switches. Autopilot is orange for as long as it is on.
@@ -478,7 +486,7 @@ What the screens share:
     If it has been sent by the time you send it, or is gone with a part of the chat, your words stay in the box as a new message. The
     cross removes it, or stops the series.
   - One that was missed says "was for today at 9:00, not sent" and waits for the arrow in a row of its own, and what repeats goes on in
-    its row below.
+    its row below. Where there is little room the words are cut, and of what repeats goes first when it is next.
   - `@` lists files and folders of the project and of its trusted folders above the box, the best match first, each with its folder.
     Before a letter is typed it has what was changed in this chat and what lies at the top of the project. Enter, Tab or a click
     takes one, Esc closes the list until the next `@`. What the ignore files of the project leave out is not listed.

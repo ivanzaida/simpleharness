@@ -24,6 +24,7 @@ mod menus;
 mod message_box;
 mod name_value;
 mod named;
+mod own_message;
 mod page;
 mod pane;
 mod parts;

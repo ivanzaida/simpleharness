@@ -259,7 +259,9 @@ pub enum Ask {
     for_person: bool,
   },
 
+  /// It lasts until somebody opens a window, begins something in another one or says [`Ask::KeepWorking`].
   StopAll,
+  KeepWorking,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
