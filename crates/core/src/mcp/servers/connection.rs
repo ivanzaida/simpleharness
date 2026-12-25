@@ -1,14 +1,15 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use rmcp::handler::client::ClientHandler;
 use rmcp::model::{
-  ClientCapabilities, ClientConfig, ErrorCode, Implementation, MetaObject, PaginatedRequestParams, ProtocolVersion,
-  SubscriptionFilter, Tool,
+  ClientCapabilities, ClientConfig, ClientRequest, DiscoverRequest, DiscoverRequestParams, ErrorCode, Implementation,
+  MetaObject, PaginatedRequestParams, ProtocolVersion, ServerResult, SubscriptionFilter, Tool,
 };
 use rmcp::service::{
-  ClientCacheConfig, ClientInitializeError, ClientLifecycleMode, NotificationContext, Peer, RoleClient, RunningService,
-  RxJsonRpcMessage, ServiceError, TxJsonRpcMessage, serve_client_with_lifecycle,
+  ClientCacheConfig, ClientInitializeError, ClientLifecycleMode, NotificationContext, Peer, PeerRequestOptions,
+  RoleClient, RunningService, RxJsonRpcMessage, ServiceError, TxJsonRpcMessage, serve_client_with_lifecycle,
 };
 use rmcp::transport::streamable_http_client::StreamableHttpError;
 use rmcp::transport::{DynamicTransportError, Transport};
@@ -30,6 +31,7 @@ use crate::mcp::{Server, ServerPlace, SignIn};
 const MOST_PAGES: usize = 100;
 const MOST_SAID: usize = 300;
 const LONGEST_GOODBYE: Duration = Duration::from_secs(8);
+const LONGEST_GREETING: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Trouble {
@@ -69,6 +71,7 @@ pub struct Connection {
   service: RunningService<RoleClient, Ear>,
   over: Arc<SetOnce<Broken>>,
   changed: Arc<Notify>,
+  may_have_restarted: Arc<AtomicBool>,
   heard: Heard,
   _watchers: Vec<AbortOnDropHandle<()>>,
 }
@@ -162,18 +165,20 @@ async fn greet(
 
   let trouble = match greeting {
     Ok(Ok((service, tools))) => {
+      let may_have_restarted = Arc::new(AtomicBool::default());
       let mut watchers = Vec::new();
       if let Some(guard) = guard {
         watchers.push(AbortOnDropHandle::new(tokio::spawn(wait(guard, over.clone()))));
       }
       if has_to_be_asked_for_news(&service) {
-        let listen = listen(service.peer().clone(), changed.clone());
+        let listen = listen(service.peer().clone(), changed.clone(), may_have_restarted.clone());
         watchers.push(AbortOnDropHandle::new(tokio::spawn(listen)));
       }
       let connection = Connection {
         service,
         over,
         changed,
+        may_have_restarted,
         heard,
         _watchers: watchers,
       };
@@ -343,11 +348,16 @@ pub fn spoken(time: Duration) -> String {
   }
 }
 
+fn has_no_session(peer: &Peer<RoleClient>) -> bool {
+  let server = peer.peer_info();
+  server.is_some_and(|server| server.protocol_version >= ProtocolVersion::V_2026_07_28)
+}
+
 fn has_to_be_asked_for_news(peer: &Peer<RoleClient>) -> bool {
-  peer.peer_info().is_some_and(|server| {
-    let tells = server.capabilities.tools.as_ref().and_then(|tools| tools.list_changed);
-    server.protocol_version >= ProtocolVersion::V_2026_07_28 && tells == Some(true)
-  })
+  let tells = peer
+    .peer_info()
+    .and_then(|server| server.capabilities.tools.as_ref()?.list_changed);
+  has_no_session(peer) && tells == Some(true)
 }
 
 async fn tools(peer: &Peer<RoleClient>) -> Result<Listed<Tool>, ServiceError> {
@@ -404,13 +414,14 @@ async fn wait(guard: Guard, over: Arc<SetOnce<Broken>>) {
 }
 
 /// Since 2026-07-28 a server says that its tools are others only to those who listen for it.
-async fn listen(peer: Peer<RoleClient>, changed: Arc<Notify>) {
+async fn listen(peer: Peer<RoleClient>, changed: Arc<Notify>, may_have_restarted: Arc<AtomicBool>) {
   let mut pause = Duration::from_secs(1);
   loop {
     let news = SubscriptionFilter::builder().tools_list_changed().build();
     match peer.listen(news).await {
       Ok(mut news) => {
-        // They may have changed before it listened.
+        // Before it listened, the server may have changed its tools or been started again.
+        may_have_restarted.store(true, Ordering::Relaxed);
         changed.notify_one();
         while let Ok(Some(_)) = news.next().await {
           pause = Duration::from_secs(1);
@@ -454,6 +465,7 @@ impl Connection {
   }
 
   pub fn look_again(&self) {
+    self.may_have_restarted.store(true, Ordering::Relaxed);
     self.changed.notify_one();
   }
 
@@ -462,7 +474,30 @@ impl Connection {
   }
 
   pub async fn tools(&self) -> Result<Listed<Tool>, ServiceError> {
+    // Only a server that has forgotten our session is greeted anew by rmcp itself.
+    if has_no_session(&self.service) && self.may_have_restarted.swap(false, Ordering::Relaxed) {
+      self.hear_anew().await;
+    }
     tools(&self.service).await
+  }
+
+  async fn hear_anew(&self) {
+    let greeting = ClientRequest::DiscoverRequest(DiscoverRequest::new(DiscoverRequestParams {}));
+    // rmcp lets this wait for the calls that are under way, and all newer ones wait for this.
+    let options = PeerRequestOptions::with_timeout(LONGEST_GREETING);
+    let answer = match self.service.send_cancellable_request(greeting, options).await {
+      Ok(asked) => asked.await_response().await,
+      Err(error) => Err(error),
+    };
+    match answer {
+      Ok(ServerResult::DiscoverResult(server)) => self.heard.greeted(server.instructions.as_deref()),
+      Ok(_) => {}
+      Err(error) => {
+        self.may_have_restarted.store(true, Ordering::Relaxed);
+        let why = short(&error.to_string());
+        tracing::debug!(why, "an MCP server was not heard anew");
+      }
+    }
   }
 
   pub async fn close(&self) {
