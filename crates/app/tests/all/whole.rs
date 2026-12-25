@@ -10,6 +10,7 @@ mod settings;
 mod usage;
 mod waiting;
 mod window;
+mod woken;
 mod work;
 
 fn variants(file: &str, name: &str) -> Vec<String> {
