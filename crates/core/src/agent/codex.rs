@@ -106,6 +106,15 @@ const ACCOUNT_IN_THE_FILE: &str = "cli_auth_credentials_store='file'";
 const NEWEST_COUNTS: &str = "Only the version of these instructions at the very beginning of the conversation counts. \
                              Another one further down, inside `<model_switch>`, is out of date.";
 
+/// All that Codex says of a call whose program was ended is `aborted`, and no setting changes that: of one that was held
+/// back for a message and never ran, as of one that was at work when somebody pressed Stop.
+const CUT_OFF_CALLS: &str = "# Calls that were cut off\n\nIf the only answer of a call or a script is `aborted`, it was \
+                             cut off, because a new message came for you or because your turn was stopped. It did not \
+                             run, or not to its end. That is not a failure and not a refusal, so do not report it as \
+                             one. If you still need it, call it again before you answer. If it was to change something, \
+                             look first whether that is done already. A call that the user refused says so in its \
+                             answer. Do not repeat that one.";
+
 /// Codex does not begin without a word.
 const ONLY_PICTURES: &str = "See the attached.";
 
@@ -190,7 +199,7 @@ impl Codex {
     };
     let instructions = match turn.instructions.trim() {
       "" => own.clone(),
-      ours => format!("{}\n\n{ours}\n\n{NEWEST_COUNTS}\n", own.trim_end()),
+      ours => format!("{}\n\n{ours}\n\n{CUT_OFF_CALLS}\n\n{NEWEST_COUNTS}\n", own.trim_end()),
     };
     if turn.prompt.trim().is_empty() && !turn.images.is_empty() {
       turn.prompt = ONLY_PICTURES.into();

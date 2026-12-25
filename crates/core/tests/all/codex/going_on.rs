@@ -414,10 +414,8 @@ async fn codex_gets_the_instructions_behind_those_of_the_model() {
   assert_eq!(told(" \n", "two", Some(CONVERSATION.into())).await, "You are two.\n");
   for session in [None, Some(CONVERSATION.to_owned())] {
     let told = told("Our rules: be kind.\n", "two", session).await;
-    assert!(
-      told.starts_with("You are two.\n\nOur rules: be kind.\n\nOnly the version"),
-      "{told}"
-    );
+    assert!(told.starts_with("You are two.\n\nOur rules: be kind.\n\n"), "{told}");
+    assert!(told.contains("\n\nOnly the version"), "{told}");
   }
 }
 
@@ -590,7 +588,7 @@ async fn codex_tells_a_model_that_sees_nothing_of_earlier_pictures_in_words() {
   }
 }
 
-fn split(asked: &Asked) -> (Vec<String>, String) {
+pub fn split(asked: &Asked) -> (Vec<String>, String) {
   let input = asked.body["input"].as_array().unwrap();
   let begins = input.iter().position(|item| item["role"] == "user").unwrap();
   let own = asked.body["instructions"].as_str().map(str::to_owned);
@@ -599,7 +597,7 @@ fn split(asked: &Asked) -> (Vec<String>, String) {
   (own.into_iter().chain(ahead).collect(), conversation)
 }
 
-fn count(texts: &[String], words: &str) -> usize {
+pub fn count(texts: &[String], words: &str) -> usize {
   texts.iter().filter(|text| text.contains(words)).count()
 }
 
@@ -989,9 +987,12 @@ async fn live_codex_goes_on_after_a_stop() {
     let count = |words: &str| conversation.matches(words).count();
     let counts = [count("Fix the numbers."), count("Go on.")];
     assert_eq!(counts, [1; 2], "{moment:?}, the first turn: {is_first}: {conversation}");
+    let is_working = matches!(moment, Moment::Working);
+    assert_eq!(count("read_file") > 0, is_working, "{conversation}");
+    // The instructions say what this word means.
     assert_eq!(
-      count("read_file") > 0,
-      matches!(moment, Moment::Working),
+      count(r#""output":"aborted""#),
+      usize::from(is_working),
       "{conversation}"
     );
   }
