@@ -21,7 +21,8 @@ pub struct AllowedPage {
 pub enum Does {
   /// Has no page yet, like the next one. If it fails or is given up, no page stays open.
   Show(Url),
-  /// All pages of the chat that agents may be in, at once. Of the others it says nothing, not even that they are there.
+  /// All pages of the chat that agents may be in, at once and the oldest first. Of the others it says nothing, not even that
+  /// they are there.
   List,
   Look {
     of: Option<On>,
@@ -64,9 +65,9 @@ pub enum Does {
   Picture(Shot),
   /// Only for [`PageNow::problems`], which comes with every other answer as well.
   Problems,
-  /// Shows these words to the person and gives them the page. With [`Ask::PageWaits`](crate::messages::Ask::PageWaits) the window
-  /// says that they are there, and then the question comes into the chat, as
-  /// [`Question::InPage`](crate::chat::Question::InPage). It has no other answer than why not, and ends with
+  /// Shows these words to the person and gives them the page, also if that goes to another site meanwhile. With
+  /// [`Ask::PageWaits`](crate::messages::Ask::PageWaits) the window says that they are there, and then the question comes into the
+  /// chat, as [`Question::InPage`](crate::chat::Question::InPage). It has no other answer than why not, and ends with
   /// [`News::LeavePage`](crate::messages::News::LeavePage).
   Ask(String),
   Close,
