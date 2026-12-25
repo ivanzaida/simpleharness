@@ -21,22 +21,24 @@ pub enum Ours {
   Mode,
   Usage,
   Changes,
+  Browser,
   Search,
   Servers,
 }
 
 pub const WITH_MESSAGE: [Ours; 3] = [Ours::Plan, Ours::Review, Ours::Init];
-pub const RIGHT_AWAY: [Ours; 8] = [
+pub const RIGHT_AWAY: [Ours; 9] = [
   Ours::New,
   Ours::Compact,
   Ours::Model,
   Ours::Mode,
   Ours::Usage,
   Ours::Changes,
+  Ours::Browser,
   Ours::Search,
   Ours::Servers,
 ];
-pub const FIRST_RIGHT_AWAY: usize = 6;
+pub const FIRST_RIGHT_AWAY: usize = 7;
 
 pub const ONLY_ELSEWHERE: [&str; 28] = [
   "add-dir",
@@ -85,6 +87,7 @@ impl Ours {
       Self::Mode => "mode",
       Self::Usage => "usage",
       Self::Changes => "changes",
+      Self::Browser => "browser",
       Self::Search => "search",
       Self::Servers => "servers",
     }
@@ -99,7 +102,7 @@ impl Ours {
       Self::Changes => &["diff"],
       Self::Search => &["resume"],
       Self::Servers => &["mcp"],
-      Self::Plan | Self::Review | Self::Init | Self::Compact => &[],
+      Self::Plan | Self::Review | Self::Init | Self::Compact | Self::Browser => &[],
     }
   }
 
@@ -114,6 +117,7 @@ impl Ours {
       Self::Mode => "shield",
       Self::Usage => "gauge",
       Self::Changes => "file-diff",
+      Self::Browser => "globe",
       Self::Search => "search",
       Self::Servers => "plug",
     }
@@ -130,6 +134,7 @@ impl Ours {
       Self::Mode => "slash.mode",
       Self::Usage => "slash.usage",
       Self::Changes => "slash.changes",
+      Self::Browser => "slash.browser",
       Self::Search => "slash.search",
       Self::Servers => "slash.servers",
     })
@@ -170,6 +175,7 @@ pub struct Stands {
   has_begun: bool,
   has_changes: bool,
   changes_a_message: bool,
+  has_browser: bool,
   instructions: Option<String>,
 }
 
@@ -180,6 +186,7 @@ pub enum WhyNot {
   NobodyKnown,
   NothingSaid,
   NothingChanged,
+  NoWebView2,
   HasInstructions(String),
 }
 
@@ -196,6 +203,7 @@ impl Stands {
       has_begun: listed.is_some_and(|listed| has_begun(&listed)),
       has_changes: chat.files.with(|files| !files.is_empty()),
       changes_a_message: chat.editing.with(Option::is_some),
+      has_browser: desk.pages.can_be_shown(),
       instructions: around.and_then(|around| around.instructions.first().cloned()),
     }
   }
@@ -204,6 +212,7 @@ impl Stands {
     match ours {
       Ours::Plan | Ours::Review => None,
       Ours::Init => self.instructions.clone().map(WhyNot::HasInstructions),
+      Ours::Browser => (!self.has_browser).then_some(WhyNot::NoWebView2),
       _ if self.is_away => Some(WhyNot::NoRunner),
       // Its words would go along, and the message would still be sent as it was.
       Ours::New if self.changes_a_message => Some(WhyNot::ChangesAMessage),
@@ -225,6 +234,7 @@ impl WhyNot {
       Self::NobodyKnown => words.t("slash.not_now.nobody_known"),
       Self::NothingSaid => words.t("slash.not_now.nothing_said"),
       Self::NothingChanged => words.t("slash.not_now.nothing_changed"),
+      Self::NoWebView2 => words.t("slash.not_now.no_webview2"),
       Self::HasInstructions(path) => {
         let (name, _) = split_path(path);
         words.t_args("slash.not_now.has_instructions", [("file", in_one_line(name))])

@@ -135,7 +135,7 @@ const SHADES_IN_FRAMES: [(&str, Area, Shade); 17] = [
   ),
   ("mode-menu", Area::at(545.0, 658.0, 372.0, 198.0), Shade::Raised),
   ("naming-a-file", Area::at(368.0, 581.0, 400.0, 186.0), Shade::Raised),
-  ("slash-menu", Area::at(368.0, 319.0, 560.0, 448.0), Shade::Raised),
+  ("slash-menu", Area::at(368.0, 289.0, 560.0, 478.0), Shade::Raised),
   ("mode-menu", Area::at(557.0, 865.0, 14.0, 14.0), Shade::Soft),
   ("account-menu", Area::at(477.0, 865.0, 14.0, 14.0), Shade::Soft),
   ("agent-menu", Area::at(794.0, 514.0, 16.0, 16.0), Shade::Soft),

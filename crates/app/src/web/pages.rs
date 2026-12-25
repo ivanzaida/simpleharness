@@ -223,6 +223,10 @@ impl Pages {
     own
   }
 
+  pub fn can_be_shown(&self) -> bool {
+    self.0.web.is_installed()
+  }
+
   pub fn left_the_screen(&self) -> &Signal<u64> {
     &self.0.left_the_screen
   }

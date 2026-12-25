@@ -7,9 +7,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use lurq::app::events::MouseButton;
-use simpleharness::web::Page;
 use simpleharness::web::pages::OfChat;
 use simpleharness::web::system::Browser;
+use simpleharness::web::{Page, Web};
 use simpleharness_ui::screen::until_within;
 use tempfile::TempDir;
 use url::Url;
@@ -235,6 +235,7 @@ fn browser_real_pages_go_where_a_person_leads_them() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
   let browser = folder.browser(&stage);
+  assert!(browser.is_installed());
   let mut window = Window::on(&stage, &browser);
   let never = format!("{}/never", site.address());
   window.screen.write(&never);

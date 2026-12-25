@@ -30,6 +30,10 @@ pub fn acts(desk: &Desk, chat: &OpenChat, ours: Ours) {
     Ours::Mode => under_box::open_modes(chat),
     Ours::Usage => under_box::open_accounts(chat),
     Ours::Changes => desk.side.open(Pane::Changes { file: None }),
+    Ours::Browser => {
+      desk.pages.show(chat);
+      desk.side.open(Pane::Browser);
+    }
     Ours::Search => shortcuts::search(desk),
     Ours::Servers => desk.places.go(Place::Settings(Page::Servers)),
   }

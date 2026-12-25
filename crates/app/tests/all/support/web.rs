@@ -24,6 +24,7 @@ const ALL: Dimension = Dimension::Pct(100.0);
 pub struct Played {
   pages: Mutex<Vec<Weak<PlayedPage>>>,
   cannot_start: AtomicBool,
+  is_not_installed: AtomicBool,
   ends: AtomicUsize,
 }
 
@@ -57,6 +58,10 @@ impl Played {
 
   pub fn cannot_start(&self, cannot: bool) {
     self.cannot_start.store(cannot, Ordering::Relaxed);
+  }
+
+  pub fn is_removed(&self, is_removed: bool) {
+    self.is_not_installed.store(is_removed, Ordering::Relaxed);
   }
 
   pub fn ends(&self) -> usize {
@@ -143,6 +148,10 @@ impl PlayedPage {
 }
 
 impl Web for Played {
+  fn is_installed(&self) -> bool {
+    !self.is_not_installed.load(Ordering::Relaxed)
+  }
+
   fn open(&self, address: &Url, whose: &Whose, on_window: &OnWindow) -> Option<Arc<dyn Page>> {
     if self.cannot_start.load(Ordering::Relaxed) {
       return None;

@@ -1,6 +1,7 @@
 mod asks;
 pub mod commands;
 mod heard;
+mod installed;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -67,6 +68,10 @@ impl Browser {
 }
 
 impl Web for Browser {
+  fn is_installed(&self) -> bool {
+    installed::is_webview2_there()
+  }
+
   fn open(&self, address: &Url, whose: &Whose, on_window: &OnWindow) -> Option<Arc<dyn Page>> {
     let page = self.0.page(address.as_str(), whose, on_window)?;
     page.led.page.go(address.as_str());

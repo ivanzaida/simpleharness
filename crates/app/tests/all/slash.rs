@@ -196,6 +196,7 @@ fn slash_menu_has_ours_and_the_skills_as_drawn() {
     "/mode Choose what agents may do",
     "/usage Show what is used and left week 61%",
     "/changes Show what was changed",
+    "/browser Open the browser beside the chat",
   ];
   assert_eq!(rows[5..], right_away);
   assert_eq!(says(&screen, "message-commands-more-1"), "Show more · 2");
@@ -204,7 +205,7 @@ fn slash_menu_has_ours_and_the_skills_as_drawn() {
   screen.click("message-commands-more-0");
   screen.settle();
   let all = self::rows(&screen);
-  assert_eq!(all.len(), 16 + 6);
+  assert_eq!(all.len(), 16 + 7);
   assert!(all[6].ends_with("commands in it are not run"), "{}", all[6]);
   assert_eq!(all[14], "/broken its front matter does not end with ---");
   assert!(all[15].ends_with("AGENTS.md is there"), "{}", all[15]);
@@ -890,6 +891,11 @@ fn slash_opens_what_is_under_the_box_and_beside_the_chat() {
   let mut screen = opened(&stage);
   picks(&mut screen, "changes");
   assert!(screen.desk.side.shows(&Pane::Changes { file: None }));
+  picks(&mut screen, "browser");
+  assert!(screen.desk.side.shows(&Pane::Browser));
+  assert_eq!(screen.focus().as_deref(), Some("browser-address"));
+  screen.click(TEXT);
+  assert_eq!(screen.value(TEXT), "");
   picks(&mut screen, "servers");
   assert_eq!(screen.desk.places.now().get_untracked(), Place::Settings(Page::Servers));
 }
@@ -910,6 +916,22 @@ fn slash_that_is_not_possible_is_grey_with_the_reason() {
   }
   assert!(said(&stage).is_empty());
 
+  stage.web().is_removed(true);
+  types(&mut screen, "/browser");
+  assert!(
+    rows(&screen)[0].ends_with("needs WebView2 from Microsoft"),
+    "{:?}",
+    rows(&screen)
+  );
+  screen.key("Enter");
+  screen.settle();
+  assert!(!screen.desk.side.shows(&Pane::Browser));
+  assert_eq!(screen.value(TEXT), "/browser");
+  stage.web().is_removed(false);
+  picks(&mut screen, "browser");
+  assert!(screen.desk.side.shows(&Pane::Browser), "it was installed meanwhile");
+  screen.click(TEXT);
+
   stage.change(|world| world.settings.accounts.clear());
   screen.settle();
   types(&mut screen, "/usage");
@@ -926,6 +948,12 @@ fn slash_that_is_not_possible_is_grey_with_the_reason() {
     rows(&screen)[0].ends_with("the runner isn’t there"),
     "{:?}",
     rows(&screen)
+  );
+  types(&mut screen, "/browser");
+  assert_eq!(
+    rows(&screen),
+    ["/browser Open the browser beside the chat"],
+    "no runner is needed for it"
   );
 }
 
