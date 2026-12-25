@@ -4,11 +4,13 @@ use std::time::Duration;
 use lurq::components::{Column, Row};
 use lurq::core::Signal;
 use lurq::node::Element;
+use simpleharness_link::later::{End, Every, Times};
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::screen::time;
 use simpleharness_ui::theme::Shade;
-use simpleharness_ui::waiting::{Goes, Message, OnPress, Press, Waiting};
+use simpleharness_ui::waiting::{Goes, Message, Missed, OnPress, Press, Waiting};
 
 use crate::controls::Paper;
 use crate::drawn::symbols;
@@ -19,6 +21,7 @@ const ROW: f32 = 36.0;
 const CLAUDE: &str = "Claude Code";
 const CODEX: &str = "Codex";
 const RESTS: Duration = Duration::from_secs(2);
+const REST: Duration = Duration::from_millis(600);
 
 fn message(number: u64, agent: &str, words: &str, goes: Goes) -> Message {
   Message {
@@ -233,6 +236,92 @@ fn waiting_messages_scroll_and_the_newest_is_in_view() {
   list.loses(5);
   screen.settle();
   assert!(screen.in_view("waiting-1"), "nothing new has come");
+}
+
+fn planned(next: &str, every: Option<Every>, end: Option<End>) -> Goes {
+  let times = Times {
+    next: time(next),
+    every,
+    clock: next[11..].to_owned(),
+    end,
+  };
+  Goes::Planned { times }
+}
+
+#[test]
+fn waiting_messages_that_are_planned_or_missed_say_when_and_fit_into_little_room() {
+  let missed = |why| Goes::Missed {
+    was_for: time("2026-03-06 18:30"),
+    why,
+  };
+  let end = End {
+    last: time("2026-03-12 17:20"),
+    times_left: 6,
+  };
+  let look = "Look at the log of the nightly import and mend what broke.";
+  let of = |number, goes| Message {
+    can_go_now: true,
+    ..message(number, CLAUDE, look, goes)
+  };
+  let list = List::of(vec![
+    of(1, missed(Some(Missed::ComputerWasOff))),
+    of(2, missed(None)),
+    of(3, planned("2026-03-12 14:50", Some(Every::Minutes(30)), Some(end))),
+    of(4, planned("2026-03-13 09:00", Some(Every::Weekday), None)),
+    of(5, planned("2026-03-12 18:30", None, None)),
+  ]);
+  for width in [WIDTH, 320] {
+    let mut screen = list.screen(width);
+    let expected = [
+      "was for Friday at 18:30, not sent",
+      "was for Friday at 18:30, not sent",
+      "every 30 minutes, next at 14:50",
+      "every weekday at 9:00, next tomorrow",
+      "today at 18:30",
+    ];
+    let right = screen.bounds("waiting-1-remove").x;
+    for (number, says_when) in (1..).zip(expected) {
+      let row = format!("waiting-{number}");
+      let said = says(&screen, &row);
+      assert!(said.contains(says_when), "{said}");
+      assert!(screen.sticks_out_of(&row).is_empty(), "{number} at {width}");
+      assert_eq!(screen.bounds(&format!("{row}-remove")).x, right, "{number} at {width}");
+    }
+    for (id, tip) in [
+      ("waiting-1-remove", "Remove this one"),
+      ("waiting-3-remove", "Stop repeating"),
+      ("waiting-1-send", "Send now"),
+    ] {
+      screen.leave();
+      screen.hover(id);
+      screen.wait(REST);
+      assert!(screen.shows(tip), "{id}");
+    }
+    assert_eq!(
+      screen.label("waiting-4-remove"),
+      format!("Stop repeating the message: {look}")
+    );
+  }
+}
+
+#[test]
+fn waiting_messages_that_are_planned_come_into_view_where_they_stand() {
+  let at = |number: u64| planned(&format!("2026-03-12 18:{number:02}"), None, None);
+  let first = [1, 2].map(|number| message(number, CLAUDE, "One.", Goes::AfterStep));
+  let later = (10..20).map(|number| message(number, CLAUDE, "Later.", at(number)));
+  let list = List::of(first.into_iter().chain(later).collect());
+  let mut screen = list.screen(WIDTH);
+  assert!(screen.in_view("waiting-1") && !screen.in_view("waiting-15"));
+  let mut comes = |before: usize, number: u64, goes: Goes| {
+    list
+      .messages
+      .update(|messages| messages.insert(before, message(number, CLAUDE, "New.", goes)));
+    screen.settle();
+    assert!(screen.in_view(&format!("waiting-{number}")), "{number}");
+  };
+  comes(8, 40, at(15));
+  comes(2, 41, Goes::AfterStep);
+  comes(13, 42, at(59));
 }
 
 #[test]

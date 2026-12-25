@@ -283,6 +283,22 @@ fn send_later_says_what_cannot_be_once_somebody_has_stopped_typing() {
 }
 
 #[test]
+fn send_later_is_orange_where_something_cannot_be() {
+  for (day, typed, picture) in [
+    ("day-1", "25:00", "send-later-no-time"),
+    ("day-0", "9:00", "send-later-over"),
+  ] {
+    let mut screen = Shown::new(None).at_another();
+    picks(&mut screen, "day", day);
+    types(&mut screen, typed);
+    screen.wait(SETTLES);
+    assert!(!screen.text(SAYS).contains(ONLY_IF_ON));
+    screen.leave();
+    screen.picture(picture);
+  }
+}
+
+#[test]
 fn send_later_writes_a_time_out_when_it_is_left() {
   for (typed, written) in [
     ("9", "9:00"),
@@ -317,6 +333,7 @@ fn send_later_repeats_every_so_many_minutes_five_at_least() {
   screen.write("2");
   screen.wait(SETTLES);
   assert!(screen.shows("Five minutes at least."));
+  screen.picture("send-later-too-often");
   screen.key("Enter");
   assert!(screen.is_there("message-later-minutes"));
   screen.write("0");
