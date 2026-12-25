@@ -96,6 +96,7 @@ fn wants(approval: &Approval) -> Told {
     Need::Input { command, .. } => told!("notice.type", command),
     Need::Search { query, .. } => told!("notice.search_web", query),
     Need::Page { url } => told!("notice.read", file = url.as_str()),
+    Need::Open { url, .. } => told!("notice.open", page = url.as_str()),
     Need::ServerTool { server, tool, .. } => told!("notice.use", tool = format!("{server} {tool}")),
     Need::ServerResource {
       server,
@@ -155,6 +156,7 @@ mod tests {
   use simpleharness_link::question::{Choice, ProposedPlan, Who};
   use simpleharness_link::settings::{Account, AgentKind};
   use simpleharness_link::turn::ToolCall;
+  use url::Url;
 
   use super::*;
 
@@ -338,7 +340,11 @@ mod tests {
       query: "ferries".into(),
       with: None,
     };
-    let url = "https://ferries.example/".parse().unwrap();
+    let url: Url = "https://ferries.example/".parse().unwrap();
+    let open = Need::Open {
+      url: url.clone(),
+      script: Part::Whole("show(1);".into()),
+    };
     let tool = Need::ServerTool {
       server: "Notes".into(),
       tool: "add".into(),
@@ -371,6 +377,7 @@ mod tests {
       (vec![read], r"Wants to read C:\a.txt"),
       (vec![search], "Wants to search the web for ferries"),
       (vec![Need::Page { url }], "Wants to read https://ferries.example/"),
+      (vec![open], "Wants to open https://ferries.example/"),
       (vec![tool], "Wants to use Notes add"),
       (vec![resource(Some("note:1"))], "Wants to read note:1 from Notes"),
       (vec![resource(None)], "Wants to list the resources of Notes"),
