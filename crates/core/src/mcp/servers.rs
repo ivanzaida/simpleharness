@@ -715,7 +715,8 @@ async fn follow(shared: &Shared, link: &Arc<Link>, connection: &Connection) -> E
         timeout(shared.pace.limit, connection.tools()).await
       } => told,
     };
-    let mut is_busy = false;
+    // Then a long call was in front of it, and nobody else would ask again for what the server says of its tools now.
+    let mut is_busy = connection.take_greeting_timed_out();
     match told {
       Ok(Ok(tools)) => shared.change(link, |now| now.take(tools)),
       Ok(Err(ServiceError::TransportSend(error))) => match met(&error) {
