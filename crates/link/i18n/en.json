@@ -121,6 +121,10 @@
       "one": "{{count}} message waits in this chat already, and there is no room for another. Take it out, or wait until an agent has it",
       "other": "{{count}} messages wait in this chat already, and there is no room for another. Take one out, or wait until an agent has one"
     },
+    "alone": {
+      "one": "the agents in this chat went on {{count}} time without a word from you, so nothing begins there by itself until you say something",
+      "other": "the agents in this chat went on {{count}} times without a word from you, so nothing begins there by itself until you say something"
+    },
     "not_saved": "the chat cannot be saved: {{why}}",
     "stopped_unsaved": "The agent was stopped, because the chat cannot be saved: {{why}}.",
     "not_begun": "The agent could not begin: {{why}}.",

@@ -367,13 +367,8 @@ impl State {
     true
   }
 
-  pub fn enter_as_next(&mut self, number: u64) -> Result<bool, ChatError> {
-    if !self.follows || self.queue.next() != Some(number) {
-      return Ok(false);
-    }
-    self.can_be_saved()?;
-    self.follows = false;
-    Ok(self.enter(number, What::Said))
+  pub fn enter_as_next(&mut self, number: u64) -> bool {
+    self.follows && self.queue.next() == Some(number) && self.enter(number, What::Said)
   }
 }
 
@@ -387,6 +382,7 @@ impl Shared {
       if state.queue.is_full() {
         return Err(ChatError::TooManyWait);
       }
+      state.alone.hears_the_person();
       state.change_queue(|queue| queue.add(message, by, place));
       Ok(true)
     })?;
