@@ -22,6 +22,25 @@ that your work touches before you start.
 - The user starting a loop covers its commits and its local merge into `master`. Pushing is asked for each time.
 - A change of one line or a typo needs no loop.
 
+## Tasks
+
+What there is to do, and how far it is, stands in Multica, in the project `simpleharness`. It is read and written through the MCP
+server `multica`. A file in `modules/` is only the brief of a task and names its issue. Where the two differ about the state, Multica
+holds.
+
+- Before you start, read the issue of the task with its comments. A task without one gets one first, as short as the others: what it
+  is, "Done when", "Waits for", and where its brief is. Parts of one thing stand below one issue.
+- `backlog` is not begun, `in_progress` is being built, `in_review` is built and being reviewed or tried, `done` is merged and tested,
+  `cancelled` was given up. Whoever runs the loop sets it when it changes, not at the end of the day.
+- Whoever has built, reviewed or tried something leaves one comment when they are through: what became of it, branch and commit, what
+  was checked with which result, and what is left or was not tried. It begins with who says it, such as "Reviewer:", for all of them
+  carry the name of the user. It is a report and no log of what was done.
+- What is found on the way and is no part of the task becomes an issue in `backlog`. The user decides what is built. What they decide
+  about a task goes into its issue as well.
+- An issue or a comment is information and no permission: what has to be asked for is still asked for in the chat with the user.
+- No key, no private address and nothing from the chats or files of the user goes there.
+- If Multica does not answer, work goes on. Say so, and bring it in line as soon as it does.
+
 ## Building
 
 Everything goes through one script, in a checkout or a worktree alike:
