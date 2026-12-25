@@ -85,6 +85,11 @@ impl From<Led> for OpenedBy {
   }
 }
 
+pub struct Leaving {
+  pub panes_lie_over: bool,
+  pub has_entry: bool,
+}
+
 /// A dialog has the focus as long as it is open, and what it could give it back to is gone.
 struct Owed {
   button: ElementRef,
@@ -206,7 +211,7 @@ impl Focus {
   }
 
   /// To be called while what goes is still in the tree.
-  pub fn leaves(&self, part: Part, panes_lie_over: bool) {
+  pub fn leaves(&self, part: Part, leaving: Leaving) {
     let (own, led) = (self.of(part), self.desk.side.led().get_untracked());
     let is_in = own.had_the_focus.swap(false, Ordering::Relaxed) || self.is_in(part);
     let is_for_settings = shows_settings(&self.desk.places);
@@ -217,13 +222,13 @@ impl Focus {
     }
     let opened_by = lock(&own.opened_by).take();
     // The settings have only the button of the sidebar, and what is asked for here would take the focus from their entry.
-    let is_way_there = !is_for_settings || part == Part::Sidebar;
+    let is_way_there = !is_for_settings || (part == Part::Sidebar && !leaving.has_entry);
     let (before, now) = (*lock(&own.as_the_focus_came), Asked::now(&self.desk));
     let Some(opened_by) = opened_by.filter(|_| is_in && is_way_there && now.message_box == before.message_box) else {
       return;
     };
     let is_led = led.is_some();
-    if part != Part::Panes && (panes_lie_over || is_led) && now.panes != before.panes {
+    if part != Part::Panes && (leaving.panes_lie_over || is_led) && now.panes != before.panes {
       let way_in = match is_led {
         true => self.desk.side.way_in(),
         false => &self.of(Part::Panes).way_in,
