@@ -137,7 +137,8 @@ impl Room {
     let past = chat.past_helpers(Past::hear).await.map_err(of_chat)?;
     kit.tasks.tell(chat.bell());
     chat.when_told(kit.tasks.when_told());
-    let helpers = Arc::new(Helpers::new(kit.desk.clone(), kit.clone(), chat.helped(), past));
+    let helpers = Helpers::new(kit.desk.clone(), kit.clone(), chat.helped(), past);
+    let helpers = Arc::new(helpers.with_mail(chat.mail_of_helpers()));
     let not_for_helpers = Arc::new(NotForHelpers {
       present_plan: Arc::new(PresentPlan::new(chat.questions(), kit.desk.clone())),
       delegate: Arc::new(Delegate(Arc::downgrade(&helpers))),

@@ -1,6 +1,7 @@
 use std::ops::Range;
 use std::sync::{Arc, Weak};
 
+use futures_util::future::BoxFuture;
 use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
 use simpleharness_link::chat::{Begun, ChatId, What};
@@ -13,7 +14,7 @@ use super::alone::{self, Reason};
 use super::database::{json, sql};
 use super::shared::{Shared, State};
 use super::{Answerer, Chat, ChatError};
-use crate::agent::Meanwhile;
+use crate::agent::{Letters, Mail, Meanwhile};
 use crate::tasks::wake::{Listener, MOST_LINES};
 
 pub(super) mod words;
@@ -322,6 +323,10 @@ impl State {
     self.news.slots.iter().any(|slot| self.is_for(slot, agent))
   }
 
+  fn has_news_for_helper(&self, helper: u32) -> bool {
+    self.news.slots.iter().any(|slot| is_new_for_helper(slot, helper))
+  }
+
   pub fn nobody_has_news(&mut self) {
     if self.news.nobody_has(None) {
       self.save_queue();
@@ -398,6 +403,10 @@ impl State {
   }
 }
 
+fn is_new_for_helper(slot: &Slot, helper: u32) -> bool {
+  slot.given.is_none() && slot.note.of.who.helper == Some(helper)
+}
+
 impl Shared {
   pub async fn give_news(&self, begun: u64) -> Option<Meanwhile> {
     let given = self.change(|state| {
@@ -419,6 +428,10 @@ impl Chat {
 
   pub fn bell(&self) -> Arc<dyn Listener> {
     Arc::new(Bell(Arc::downgrade(&self.shared)))
+  }
+
+  pub(crate) fn mail_of_helpers(&self) -> MailOfHelpers {
+    MailOfHelpers(Arc::downgrade(&self.shared))
   }
 
   /// Whose turn is to begin now, if no message goes first.
@@ -501,6 +514,49 @@ impl Listener for Bell {
     if let Some(chat) = self.0.upgrade() {
       chat.change(|state| state.needs_no_word(task, who));
     }
+  }
+}
+
+pub(crate) struct MailOfHelpers(Weak<Shared>);
+
+struct MailOfHelper {
+  chat: Weak<Shared>,
+  helper: u32,
+}
+
+impl MailOfHelpers {
+  pub fn of(&self, helper: u32) -> Mail {
+    let chat = self.0.clone();
+    Mail::new(MailOfHelper { chat, helper })
+  }
+
+  pub fn taken(&self, helper: u32, with: u64) -> Vec<OfTask> {
+    let Some(chat) = self.0.upgrade() else {
+      return Vec::new();
+    };
+    let state = chat.state();
+    let helper = Some(helper);
+    let taken = state.news.slots.iter();
+    let taken = taken.filter(|slot| slot.given == Some(Given { helper, with }));
+    taken.map(|slot| slot.note.of.clone()).collect()
+  }
+}
+
+impl Letters for MailOfHelper {
+  fn is_empty(&self) -> bool {
+    let chat = self.chat.upgrade();
+    chat.is_none_or(|chat| !chat.state().has_news_for_helper(self.helper))
+  }
+
+  /// Nobody waits until it is saved: with the runner the helper ends as well, and then the agent of the chat is told.
+  fn give(&self) -> BoxFuture<'_, Vec<Meanwhile>> {
+    let given = self.chat.upgrade().and_then(|chat| {
+      chat.change(|state| {
+        let numbers = state.numbers(|slot| is_new_for_helper(slot, self.helper));
+        state.give_news(&numbers, Some(self.helper))
+      })
+    });
+    Box::pin(async { given.into_iter().collect() })
   }
 }
 
