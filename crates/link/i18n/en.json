@@ -196,6 +196,7 @@
     },
     "close_input": "Wants to close the input of {{command}}",
     "list_resources": "Wants to list the resources of {{server}}",
+    "open": "Wants to open {{page}}",
     "read": "Wants to read {{file}}",
     "read_from": "Wants to read {{resource}} from {{server}}",
     "run": "Wants to run {{command}}",
