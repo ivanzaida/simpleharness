@@ -171,6 +171,11 @@ impl Answerer {
   }
 }
 
+/// What the chat is called once this is its first message.
+pub fn title(message: &Message) -> String {
+  database::title(&message.text, message.command.as_ref())
+}
+
 /// There may be only one for a database: opening it ends every turn that is open there.
 pub struct Chats {
   store: Arc<Store>,
@@ -452,6 +457,11 @@ impl Chat {
   /// Comes back when the message is saved. `false` if nobody works in the chat: here it would wait for ever.
   pub async fn wait(&self, message: Message, by: Begun, place: Option<u64>) -> Result<bool, ChatError> {
     self.shared.wait(message, by, place).await
+  }
+
+  /// Like [`Self::wait`] and also if nobody works. Somebody has to send it then, as after [`Self::follows`].
+  pub async fn wait_first(&self, message: Message, by: Begun, place: Option<u64>) -> Result<(), ChatError> {
+    self.shared.wait_first(message, by, place).await
   }
 
   /// `None` if it does not wait any more. While an agent is about to get it, this waits until that is sure. When `gone` is

@@ -255,6 +255,11 @@ pub enum Change {
     project: String,
     mode: Option<Mode>,
   },
+  /// The runner does this by itself with each new chat.
+  ProjectInWorktree {
+    project: String,
+    on: bool,
+  },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

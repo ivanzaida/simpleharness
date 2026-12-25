@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::hash::Hash;
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use rusqlite::Transaction;
 use simpleharness_link::chat::ChatId;
@@ -20,6 +20,7 @@ use crate::instructions::project::{git_folder, git_line};
 use crate::keys::unique;
 use crate::store::{Store, StoreError};
 use crate::tools::path::{Workspace, plain};
+pub use folder::is_place;
 use git::{Git, GitError};
 use look::Status;
 use name::{Taken, numbered};
@@ -78,9 +79,12 @@ impl WorktreeError {
 
 type Doors<By> = HashMap<By, Arc<tokio::sync::Mutex<()>>>;
 
+type Listener = Box<dyn Fn(ChatId) + Send + Sync>;
+
 pub struct Worktrees {
   git: Git,
   store: Arc<Store>,
+  listener: OnceLock<Listener>,
   /// For each repository, held while a name is taken or given back. What takes long in a new worktree goes on without it.
   doors: Mutex<Doors<PathBuf>>,
   /// Taken before the others, so that nobody makes one that somebody else removes at this moment.
@@ -99,9 +103,15 @@ impl Worktrees {
     Self {
       git: Git::new(program, data),
       store,
+      listener: OnceLock::new(),
       doors: Mutex::default(),
       alone: Mutex::default(),
     }
+  }
+
+  /// Hears of each chat whose worktree has changed, once that is saved. Only the first one hears of anything.
+  pub fn tell(&self, listener: Listener) {
+    let _ = self.listener.set(listener);
   }
 
   pub async fn possible(&self, project: &str) -> Possible {
@@ -154,8 +164,16 @@ impl Worktrees {
   }
 
   async fn save(&self, row: &Row) -> Result<(), WorktreeError> {
-    let row = row.clone();
-    Ok(self.store.write(move |change| table::save(change, &row)).await?)
+    let new = row.clone();
+    self.store.write(move |change| table::save(change, &new)).await?;
+    self.tells(row.id).await
+  }
+
+  async fn tells(&self, id: WorktreeId) -> Result<(), WorktreeError> {
+    if let Some(listener) = self.listener.get() {
+      self.chats(id).await?.into_iter().for_each(listener);
+    }
+    Ok(())
   }
 
   async fn door(&self, repository: &Repository) -> OwnedMutexGuard<()> {
@@ -642,6 +660,7 @@ impl Worktrees {
       table::add(change, &left)
     };
     let left = self.store.write(both).await?;
+    self.tells(row.id).await?;
     // A large one takes its time, and the person need not wait for that.
     tokio::spawn(clear_left(self.store.clone(), left, row.aside.clone()));
     Ok((!is_gone).then(|| row.branch.clone()))

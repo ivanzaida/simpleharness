@@ -43,9 +43,11 @@ use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const WORDS: [&str; 28] = [
+const WORDS: [&str; 30] = [
   "read",
   "edit",
+  "commit",
+  "project",
   "command",
   "long",
   "failing",

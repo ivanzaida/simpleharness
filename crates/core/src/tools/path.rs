@@ -182,6 +182,10 @@ impl Workspace {
     !place.outside && !from_the_start.any(|folder| place.full.starts_with(folder))
   }
 
+  pub(super) fn root(&self) -> &Path {
+    &self.root
+  }
+
   /// The project first.
   fn folders(&self) -> Vec<PathBuf> {
     let trusted = self.trusted.read().unwrap_or_else(PoisonError::into_inner);
@@ -520,10 +524,26 @@ fn is_volume_in_a_folder(folder: &Path) -> bool {
   fs::read_link(folder).is_ok_and(|target| is_volume(&target))
 }
 
+/// Two names of one folder are the same one.
+#[derive(PartialEq, Eq, Hash)]
+pub(super) enum Same {
+  Folder(Identity),
+  /// In small letters. For a folder that is not there, or on a disk that numbers nothing.
+  Named(String),
+}
+
+impl Same {
+  /// `folder` has to be as the disk spells it, through no link.
+  pub fn of(folder: &Path) -> Self {
+    let named = || Self::Named(plain(folder).to_lowercase());
+    Identity::of(folder).map_or_else(named, Self::Folder)
+  }
+}
+
 /// It is the same by whichever way one comes to the folder: `\\localhost\C$\Users` is another name for `C:\Users`, and
 /// nothing in the two says so.
-#[derive(PartialEq, Eq)]
-struct Identity {
+#[derive(PartialEq, Eq, Hash)]
+pub(super) struct Identity {
   disk: u32,
   folder: u64,
 }

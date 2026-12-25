@@ -2,6 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
+use std::time::Duration;
 
 use simpleharness_core::conversation::Chats;
 use simpleharness_core::store::Store;
@@ -11,6 +12,7 @@ use simpleharness_core::worktrees::{WorktreeError, Worktrees};
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::worktree::{Contents, Stand, WorktreeId};
 use tempfile::TempDir;
+use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
 pub fn git_says(folder: &Path, arguments: &[&str]) -> Result<String, String> {
@@ -196,4 +198,40 @@ impl Desk {
 pub fn top(row: &Row) -> &Path {
   assert_eq!(row.stage, Stage::Made);
   row.top.as_ref()
+}
+
+/// Stands before the real one. At the first call with `word` in it, it does `then`, and with `is_after` first what git does.
+pub fn stand_in(folder: &Path, word: &str, then: &str, is_after: bool) -> PathBuf {
+  let file = folder.join(format!("git-{word}-{is_after}.cmd"));
+  let real = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+    .map(|folder| folder.join("git.exe"))
+    .find(|git| git.is_file())
+    .unwrap();
+  let real = format!("\"{}\" %*", real.display());
+  let before = if is_after { &*real } else { "rem" };
+  let once = file.with_extension("once").display().to_string();
+  let _ = fs::remove_file(&once);
+  let script = format!(
+    "@echo off\r\nsetlocal\r\nif exist \"{once}\" goto other\r\nset \"ALL=%*\"\r\necho \"%ALL:\"='%\" | findstr /C:\" {word}\" >nul || goto other\r\necho 1 > \"{once}\"\r\n{before}\r\n{then}\r\n:other\r\n{real}\r\n"
+  );
+  fs::write(&file, script).unwrap();
+  file
+}
+
+pub fn waits_for_ever(folder: &Path) -> (PathBuf, String) {
+  let reached = folder.join("reached");
+  let _ = fs::remove_file(&reached);
+  let then = format!("echo 1 > \"{}\"\r\nping -n 1000 127.0.0.1 >nul", reached.display());
+  (reached, then)
+}
+
+pub async fn is_there(file: &Path) {
+  let there = async {
+    while !file.exists() {
+      sleep(Duration::from_millis(10)).await;
+    }
+  };
+  timeout(Duration::from_secs(60), there)
+    .await
+    .expect("git was not asked for it");
 }

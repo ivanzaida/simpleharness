@@ -16,7 +16,7 @@ use windows_sys::Win32::Foundation::{ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATI
 
 use super::refusal::refused;
 use super::room::Parts;
-use super::room::kit::{self, cannot_be_opened, is_there, trusted};
+use super::room::kit::{self, cannot_be_opened, trusted};
 use super::room::refusal::fault;
 use crate::instructions::project::{folders, git_folder, git_line, paths};
 use crate::tools::path::{MOST_LEVELS, NoPlace, Place, Workspace, open, plain, shortened};
@@ -89,9 +89,18 @@ pub async fn find(
   looking(move |_| Ok(lists.find(&letters, &changed))).await
 }
 
-/// A project that is no longer in the settings is known as long as it has chats.
-async fn known(parts: &Parts, project: &str) -> Result<Vec<PathBuf>, Refusal> {
+fn is_there(folder: &str) -> Result<(), Refusal> {
+  kit::is_there(folder, None)
+}
+
+/// A project that is no longer in the settings is known as long as it has chats, and so is the worktree of one.
+async fn known(parts: &Parts, folder: &str) -> Result<Vec<PathBuf>, Refusal> {
   let settings = parts.settings.now();
+  let of_worktree = match settings.project(folder) {
+    Some(_) => None,
+    None => parts.worktrees.project_of(folder).await?,
+  };
+  let project = of_worktree.as_deref().unwrap_or(folder);
   if settings.project(project).is_none() && parts.chats.list(project).await?.is_empty() {
     return Err(refused(told!("project.unknown", folder = shortened(project))));
   }

@@ -25,6 +25,7 @@ use simpleharness_core::work::limits::Limits;
 use simpleharness_core::work::room::{Agents, Parts, Room};
 use simpleharness_core::work::searching::Searching;
 use simpleharness_core::work::usage::{NOT_TWICE_WITHIN, Usage};
+use simpleharness_core::worktrees::Worktrees;
 use simpleharness_link::approval::{Approval, Decision, Offer};
 use simpleharness_link::chat::{ChatId, Message, Next, Question, Reply, Waiting, What};
 use simpleharness_link::messages::With;
@@ -287,6 +288,7 @@ impl Office {
     let parts = Parts {
       limits,
       usage,
+      worktrees: Arc::new(Worktrees::new(store.clone(), folder.path().join("data"), None)),
       chats: Arc::new(Chats::open(store).await.unwrap()),
       settings,
       agents,
