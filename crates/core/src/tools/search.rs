@@ -132,6 +132,33 @@ impl Tool for Search {
   }
 }
 
+/// For whoever looks at one line after the other as it comes, so nobody knows how many there will be.
+pub(super) fn of_lines(pattern: &str) -> Result<RegexMatcher, String> {
+  if pattern.contains('\n') || pattern.contains(r"\n") {
+    return Err("The pattern has the end of a line in it, but each line is looked at alone. Leave that out.".into());
+  }
+  build(regex(false).size_limit(1 << 20), pattern)
+}
+
+fn build(regex: &RegexMatcherBuilder, pattern: &str) -> Result<RegexMatcher, String> {
+  check_length(pattern)?;
+  regex.build(pattern).map_err(|error| wrong(&error))
+}
+
+fn regex(multiline: bool) -> RegexMatcherBuilder {
+  let mut regex = RegexMatcherBuilder::new();
+  regex
+    .multi_line(true)
+    .dot_matches_new_line(multiline)
+    // `$` is before `\r\n` too. This would also set the line's end, so what comes next has to come next.
+    .crlf(true)
+    .line_terminator((!multiline).then_some(b'\n'))
+    // Ripgrep allows 100 MB and 1 GB, the second for each thread.
+    .size_limit(10 << 20)
+    .dfa_size_limit(10 << 20);
+  regex
+}
+
 struct Query {
   matcher: RegexMatcher,
   searcher: SearcherBuilder,
@@ -142,20 +169,10 @@ struct Query {
 
 impl Query {
   fn new(given: &Arguments) -> Result<Self, String> {
-    check_length(&given.pattern)?;
     let multiline = given.multiline == Some(true);
-    let mut regex = RegexMatcherBuilder::new();
-    regex
-      .case_insensitive(given.ignore_case == Some(true))
-      .multi_line(true)
-      .dot_matches_new_line(multiline)
-      // `$` is before `\r\n` too. This would also set the line's end, so what comes next has to come next.
-      .crlf(true)
-      .line_terminator((!multiline).then_some(b'\n'))
-      // Ripgrep allows 100 MB and 1 GB, the second for each thread.
-      .size_limit(10 << 20)
-      .dfa_size_limit(10 << 20);
-    let matcher = regex.build(&given.pattern).map_err(|error| wrong(&error))?;
+    let mut regex = regex(multiline);
+    regex.case_insensitive(given.ignore_case == Some(true));
+    let matcher = build(&regex, &given.pattern)?;
 
     let mode = given.output_mode.unwrap_or_default();
     let mut searcher = SearcherBuilder::new();

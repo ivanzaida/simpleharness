@@ -138,7 +138,7 @@ async fn waking_tells_of_ten_tasks_that_end_together_in_one_turn() {
 }
 
 #[tokio::test]
-async fn waking_is_not_needed_by_who_has_read_it() {
+async fn waking_is_not_needed_by_who_has_read_it_or_wants_no_word() {
   let office = Office::new(&[]).await;
   let (room, mut screen, _goes_on) = allowed(&office).await;
   let plays = async |stage: Stage| {
@@ -146,9 +146,19 @@ async fn waking_is_not_needed_by_who_has_read_it() {
     let read = json!({"task": 1, "wait_for": "end"});
     let said = succeeds(stage.uses("task_output", read).await);
     assert!(said.contains("read"), "{said}");
+    let never = json!({"command": "'never'", "run_in_background": true, "wake": "never"});
+    let said = succeeds(stage.uses("run_command", never).await);
+    assert!(!said.contains("You are told"), "{said}");
     let stopped = json!({"command": "Start-Sleep 600", "run_in_background": true});
     succeeds(stage.uses("run_command", stopped).await);
-    succeeds(stage.uses("stop_task", json!({"task": 2})).await);
+    succeeds(stage.uses("stop_task", json!({"task": 3})).await);
+    for (pattern, says) in [
+      ("(a", "not a regular expression"),
+      ("a\\n", "each line is looked at alone"),
+    ] {
+      let wrong = json!({"command": "'x'", "run_in_background": true, "wake": pattern});
+      refused(stage.uses("run_command", wrong).await, says);
+    }
   };
   office.cast.plays(CLAUDE, scene(plays));
   say(&room, "Start them.").await;
@@ -273,4 +283,38 @@ async fn is_held_at_a_limit_of(model: Option<&'static str>, is_held: bool, sente
   assert_eq!(why.told.sentence, sentence);
   is_quiet(&room).await;
   assert_eq!(office.cast.given().len(), 1);
+}
+
+#[tokio::test]
+async fn waking_tells_of_lines_that_fit_while_the_task_goes_on() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = allowed(&office).await;
+  let go = office.path("go");
+  let command = format!(
+    "'Starting'; 'Listening on 8080'; while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 20 }}; 'over'",
+    go.display()
+  );
+  let plays = async move |stage: Stage| {
+    let run = json!({"command": command, "run_in_background": true, "wake": "^Listening on|^error"});
+    let said = succeeds(stage.uses("run_command", run).await);
+    let when = " You are told when it prints a line that fits, and when it ends. ";
+    assert!(said.contains(when), "{said}");
+  };
+  office.cast.plays(CLAUDE, scene(plays));
+  for answer in ["It listens.", "It is over."] {
+    office.cast.plays(CLAUDE, says("a", answer));
+  }
+  say(&room, "Serve it.").await;
+  screen.done().await;
+  let seen = screen.done().await;
+  let [of] = of_tasks(&seen)[..] else { panic!("{seen:?}") };
+  assert_eq!((of.ended, &of.lines[..]), (None, &["Listening on 8080".to_owned()][..]));
+  assert!(room.works(), "the task still runs");
+  fs::write(&go, "").unwrap();
+  let seen = screen.done().await;
+  let [of] = of_tasks(&seen)[..] else { panic!("{seen:?}") };
+  assert!(
+    of.ended.is_some() && of.lines.is_empty() && of.printed.contains("over"),
+    "{of:?}"
+  );
 }

@@ -8,6 +8,7 @@ use serde_json::json;
 use super::ToolDefinition;
 use super::approval::Need;
 use super::path::{Place, plain, shortened};
+use super::search;
 use super::text::arguments;
 use super::tool::{Act, Call, Plan, Tool};
 use crate::question::Who;
@@ -24,6 +25,7 @@ const LONGEST_WAIT: u64 = 600_000;
 /// Windows takes 32,767 for a command line, and for a variable. This leaves room for what we add.
 const LONGEST_COMMAND: usize = 32_000;
 const NAMED_AFTERWARDS: usize = 10;
+const NEVER: &str = "never";
 
 const RUN_COMMAND: &str = "\
 Runs a command in a shell on the user's Windows PC. The answer has the exit code, the time and what was printed, \
@@ -38,7 +40,8 @@ command leaves running.
 - Start servers, watchers and other things that do not end with `run_in_background`. `task_output` reads what they \
 print.
 - When a background task ends you are told, with what it has printed, also when your turn is over by then. So if nothing \
-else is left to do, say what you wait for and end your turn: you go on when it has ended.
+else is left to do, say what you wait for and end your turn: you go on when it has ended. With `wake` you are told of lines \
+that it prints as well, or of nothing.
 - Nobody can answer a question of the command, so give it all it needs, such as `git commit -m`. Only a command \
 started with `run_in_background` can be typed into, with `send_to_task`.
 - The input of such a background command stays open. One that reads it to its end, like `sort`, or `rg` without a path, \
@@ -80,6 +83,7 @@ struct Run {
   shell: Option<Shell>,
   timeout: Option<u64>,
   run_in_background: Option<bool>,
+  wake: Option<String>,
 }
 
 impl Tool for RunCommand {
@@ -114,6 +118,14 @@ impl Tool for RunCommand {
             "description": format!("How long to wait for its end, in milliseconds. {WAIT} if left out."),
           },
           "run_in_background": {"type": "boolean", "description": "Do not wait for it at all."},
+          "wake": {
+            "type": "string",
+            "description": format!(
+              "What you are told of it while it runs in the background, besides its end: a regular expression, as `search` \
+               takes it, for the lines that you want to hear of as soon as they are printed, such as `Listening on|error`. \
+               `{NEVER}`: nothing, not even its end."
+            ),
+          },
         },
         "required": ["command"],
         "additionalProperties": false,
@@ -150,6 +162,7 @@ impl Tool for RunCommand {
       is_folder(&place)?;
     }
     let background = run.run_in_background.unwrap_or(false);
+    let wake = wake(run.wake.as_deref())?;
     let folder = plain(&place.full);
     let launch = self
       .shells
@@ -180,7 +193,7 @@ impl Tool for RunCommand {
           .map_err(|error| format!("The command could not be started: {error}."))?;
         if background {
           let id = front.task.id;
-          let woken = woken(&tasks, &front.task);
+          let woken = woken(&tasks, &front.task, wake);
           return Ok(
             format!(
               "It runs in the background, as task {id}.{woken} `task_output` reads what it prints, `send_to_task` types \
@@ -192,10 +205,10 @@ impl Tool for RunCommand {
         let task = front.wait(wait).await;
         let printed = tasks.read(&task, &task.who, false).await;
         let woken = match task.state {
-          TaskState::Running => woken(&tasks, &task),
-          _ => "",
+          TaskState::Running => woken(&tasks, &task, wake),
+          _ => String::new(),
         };
-        let said = with_output(came_back(&task) + woken, printed, "It printed nothing.");
+        let said = with_output(came_back(&task) + &woken, printed, "It printed nothing.");
         match task.state {
           TaskState::Running | TaskState::LeftRunning { code: 0, .. } | TaskState::Ended { code: 0, .. } => {
             Ok(said.into())
@@ -207,12 +220,29 @@ impl Tool for RunCommand {
   }
 }
 
+fn wake(asked: Option<&str>) -> Result<Wake, String> {
+  match asked {
+    None | Some("") => Ok(Wake::AtItsEnd),
+    Some(NEVER) => Ok(Wake::Never),
+    Some(pattern) => search::of_lines(pattern).map(Wake::With),
+  }
+}
+
 /// Says only what holds: where nobody listens, nobody is told.
-fn woken(tasks: &Tasks, task: &Task) -> &'static str {
-  match (tasks.wakes(task.id, Wake::AtItsEnd), &task.who) {
-    (false, _) => "",
-    (true, Who { helper: None, .. }) => " You are told when it ends.",
-    (true, _) => " The one who gave you the task is told when it ends.",
+fn woken(tasks: &Tasks, task: &Task, wake: Wake) -> String {
+  let of_lines = matches!(wake, Wake::With(_));
+  if !tasks.wakes(task.id, wake) {
+    return String::new();
+  }
+  let when = match of_lines {
+    true => "when it prints a line that fits, and when it ends",
+    false => "when it ends",
+  };
+  match task.who {
+    Who { helper: Some(_), .. } => {
+      format!(" The one who gave you the task is told {when}.")
+    }
+    _ => format!(" You are told {when}."),
   }
 }
 
