@@ -4,6 +4,7 @@ use std::sync::{Arc, Weak};
 
 use futures_util::future::{BoxFuture, join};
 use simpleharness_link::chat::{ChatId, Message};
+use simpleharness_link::later::When;
 use simpleharness_link::messages::{Ask, Reply, With};
 use simpleharness_ui::signals::set;
 use tokio_util::sync::CancellationToken;
@@ -15,14 +16,21 @@ use crate::known::connection::{No, another, asking};
 use crate::known::{Editing, Edits, Inner, Known, OpenChat, lock, remembered};
 use crate::place::Place;
 
-pub fn waits(chat: &OpenChat) {
+pub fn waits(chat: &OpenChat, when: Option<When>) {
   let known = chat.known.upgrade().map(Known);
-  lock(&chat.keeping).waits_on = known.map(|known| known.0.places.now().get_untracked());
+  {
+    let mut keeping = lock(&chat.keeping);
+    keeping.waits_on = known.map(|known| known.0.places.now().get_untracked());
+    keeping.goes_at = when;
+  }
   chat.sending.set(true);
 }
 
 pub fn waits_no_more(chat: &OpenChat) {
-  lock(&chat.keeping).waits_on = None;
+  {
+    let mut keeping = lock(&chat.keeping);
+    (keeping.waits_on, keeping.goes_at) = (None, None);
+  }
   chat.sending.set(false);
   // Meanwhile a page of another project can have been opened, and it has left this chat in its own.
   if let Some(known) = chat.known.upgrade().map(Known) {
@@ -45,13 +53,14 @@ pub fn send(chat: &OpenChat) {
     return;
   }
   let stop = CancellationToken::new();
-  let waited_on = {
+  let begins_no_turn = chat.goes_later();
+  let (waited_on, when) = {
     let mut keeping = lock(&chat.keeping);
     if keeping.sending.is_some() {
       return;
     }
     keeping.sending = Some(stop.clone());
-    keeping.waits_on.take()
+    (keeping.waits_on.take(), keeping.goes_at.take())
   };
   chat.sending.set(true);
   set(&chat.refused, None);
@@ -60,6 +69,8 @@ pub fn send(chat: &OpenChat) {
     known: Arc::downgrade(&known.0),
     chat: chat.clone(),
     editing,
+    when,
+    begins_no_turn,
     page_before: Some(page).filter(|page| matches!(page, Place::NewChat { .. })),
     stop,
     has_stopped: false,
@@ -72,6 +83,8 @@ struct Sending {
   known: Weak<Inner>,
   chat: OpenChat,
   editing: Option<Arc<Editing>>,
+  when: Option<When>,
+  begins_no_turn: bool,
   page_before: Option<Place>,
   stop: CancellationToken,
   has_stopped: bool,
@@ -117,7 +130,7 @@ impl Sending {
     lock(&chat.keeping).sending = None;
     chat.sending.set(false);
     let is_answering = is_taken || chat.is_at_work();
-    if is_answering && self.stop.is_cancelled() && !self.has_stopped {
+    if is_answering && !self.begins_no_turn && self.stop.is_cancelled() && !self.has_stopped {
       super::stop(&chat);
     }
     show_again(&known);
@@ -139,20 +152,34 @@ impl Sending {
     if self.stop.is_cancelled() {
       return Err(None);
     }
-    let ask = match self.editing.as_ref().map(|editing| &editing.what) {
-      Some(Edits::Earlier { entry: of }) => Ask::SayInstead {
+    let edits = self.editing.as_ref().map(|editing| &editing.what);
+    let ask = match (edits, self.when.take()) {
+      (Some(Edits::Earlier { entry: of }), _) => Ask::SayInstead {
         chat: id,
         of: *of,
         message,
         with,
       },
-      Some(Edits::Waiting { row, .. }) => Ask::Say {
+      (Some(Edits::Planned { number, .. }), when) => Ask::ChangePlanned {
+        chat: id,
+        planned: *number,
+        message,
+        with,
+        when,
+      },
+      (Some(Edits::Waiting { .. }) | None, Some(when)) => Ask::Plan {
+        chat: id,
+        message,
+        with,
+        when,
+      },
+      (Some(Edits::Waiting { row, .. }), None) => Ask::Say {
         chat: id,
         message,
         with,
         place: Some(row.number),
       },
-      None => Ask::Say {
+      (None, None) => Ask::Say {
         chat: id,
         message,
         with,
@@ -163,7 +190,8 @@ impl Sending {
     let answer = tokio::select! {
       biased;
       answer = &mut said => answer,
-      () = self.stop.cancelled() => {
+      // An agent that works here has nothing to do with a message that goes later.
+      () = self.stop.cancelled(), if !self.begins_no_turn => {
         self.has_stopped = true;
         let stopped = asking(&self.known()?, Ask::Stop(id));
         join(said, stopped).await.0

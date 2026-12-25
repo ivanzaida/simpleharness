@@ -48,16 +48,14 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     let mut found = window.match_indices(name);
     found.any(|(at, _)| !window[at + name.len()..].starts_with(|next: char| next.is_ascii_alphanumeric()))
   };
-  // The window is built after this.
-  let of_the_window = ["Plan", "HoldPlanned", "LetGoPlanned", "ChangePlanned"];
-  for (file, name, count, not_yet) in [
-    ("messages.rs", "Ask", 48, &of_the_window[..]),
-    ("messages.rs", "News", 12, &[]),
-    ("settings.rs", "Change", 23, &[]),
+  for (file, name, count) in [
+    ("messages.rs", "Ask", 48),
+    ("messages.rs", "News", 12),
+    ("settings.rs", "Change", 23),
   ] {
     let mut all = variants(file, name);
     assert_eq!(all.len(), count, "{all:?}");
     all.retain(|variant| !is_used(&format!("{name}::{variant}")));
-    assert_eq!(all, not_yet, "nobody uses these of `{name}`");
+    assert!(all.is_empty(), "nobody uses {all:?} of `{name}`");
   }
 }

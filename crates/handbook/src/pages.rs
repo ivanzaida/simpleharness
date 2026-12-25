@@ -19,6 +19,7 @@ pub mod questions;
 pub mod replies;
 pub mod rows;
 pub mod search;
+mod send_later;
 pub mod servers;
 pub mod settings;
 pub mod settings_sidebar;
@@ -62,6 +63,7 @@ pub static PAGES: [(&str, &[Page]); 8] = [
       proposed_plan::PAGE,
       pictures::PAGE,
       message_box::PAGE,
+      send_later::PAGE,
       waiting::PAGE,
       woken::PAGE,
       file_menu::PAGE,
