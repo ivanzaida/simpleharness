@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use super::just_put::{is_just_put, is_put};
+use super::just_put::{comes_back, has_just_come_back, is_just_put, is_put};
 use crate::chat::attached::Attaching;
 use crate::chat::attached::queue::{Queue, change};
 use crate::chat::refused::forget_all_refused;
@@ -48,11 +48,11 @@ fn begins(desk: &Desk, chat: &OpenChat, message: u64) {
 }
 
 pub fn ends(desk: &Desk, chat: &OpenChat) {
-  if chat.sending.get_untracked() || is_just_put(desk, chat) {
+  if chat.sending.get_untracked() || has_just_come_back(desk, chat) {
     return;
   }
   leaves(chat);
-  is_put(&desk.clock, chat);
+  comes_back(&desk.clock, chat);
   desk.places.to_message_box();
 }
 

@@ -363,7 +363,6 @@ fn waiting_message_is_changed_with_the_up_key_only_while_the_box_is_empty() {
   screen.key("Up");
   screen.settle();
   assert_eq!(screen.value(TEXT), REVIEW, "that only moves the caret");
-  screen.wait(DOUBLE);
   screen.key("Escape");
   waits(&mut screen, &[(KEEP, AFTER_STEP), (REVIEW, AFTER_CLAUDE)]);
   assert_eq!(screen.value(TEXT), "");
