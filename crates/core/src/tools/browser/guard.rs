@@ -1,0 +1,103 @@
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use futures_util::future::BoxFuture;
+use tokio::task::spawn_blocking;
+use url::Url;
+
+use crate::browser::{Clock, Host};
+use crate::tools::approval::Need;
+use crate::tools::door::Asks;
+use crate::tools::path::Place;
+
+/// What the person has said once is not asked again in the same script.
+pub struct Guard {
+  asks: Asks,
+  script: String,
+  clock: Clock,
+  said: Mutex<HashMap<(String, bool), Result<(), String>>>,
+  given: FilesWithKeys,
+}
+
+pub type FilesWithKeys = Arc<Mutex<BTreeSet<String>>>;
+
+impl Guard {
+  pub fn new(asks: Asks, script: String, given: FilesWithKeys) -> Self {
+    // Whatever the pages show may have come from there.
+    asks.may_show(given.lock().unwrap_or_else(PoisonError::into_inner).iter().cloned());
+    Self {
+      asks,
+      script,
+      clock: Clock::start(),
+      said: Mutex::default(),
+      given,
+    }
+  }
+
+  /// By the rules of `read_file`, for the page gets what is in it.
+  pub async fn may_give(&self, path: &str) -> Result<Place, String> {
+    let (asks, path) = (self.asks.clone(), path.to_owned());
+    let place = spawn_blocking(move || {
+      let place = asks.workspace().find(&path)?;
+      let shown = &place.shown;
+      match place.full.metadata() {
+        Ok(file) if file.is_file() => Ok(place),
+        // Outside the workspace nobody has allowed a look yet, so it is not told what is there.
+        _ if place.outside => Ok(place),
+        Ok(_) => Err(is_folder(shown)),
+        Err(_) => Err(format!("There is no file `{shown}`. Look for it with `list_files`.")),
+      }
+    });
+    let place = place.await.map_err(|error| error.to_string())??;
+    {
+      let _stopped = self.clock.stop();
+      self.asks.allow(Need::Read(place.clone())).await?;
+    }
+    let given = self.given.clone();
+    let place = spawn_blocking(move || {
+      let shown = &place.shown;
+      match place.full.metadata() {
+        Ok(file) if file.is_file() => {}
+        Ok(_) => return Err(is_folder(shown)),
+        Err(_) => return Err(format!("There is no file `{shown}`.")),
+      }
+      if place.holds_keys() {
+        let mut given = given.lock().unwrap_or_else(PoisonError::into_inner);
+        given.insert(shown.clone());
+      }
+      Ok(place)
+    });
+    place.await.map_err(|error| error.to_string())?
+  }
+}
+
+impl Host for Guard {
+  fn may_open<'a>(&'a self, url: &'a Url, within_this_computer: bool) -> BoxFuture<'a, Result<(), String>> {
+    Box::pin(async move {
+      let site = (url.origin().ascii_serialization(), within_this_computer);
+      let said = || self.said.lock().unwrap_or_else(PoisonError::into_inner);
+      if let Some(said) = said().get(&site) {
+        return said.clone();
+      }
+      let need = Need::Open {
+        url: url.clone(),
+        script: self.script.clone(),
+        within_this_computer,
+      };
+      let answer = {
+        let _stopped = self.clock.stop();
+        self.asks.allow(need).await
+      };
+      said().insert(site, answer.clone());
+      answer
+    })
+  }
+
+  fn clock(&self) -> &Clock {
+    &self.clock
+  }
+}
+
+fn is_folder(shown: &str) -> String {
+  format!("`{shown}` is a folder. Give the files in it one by one.")
+}

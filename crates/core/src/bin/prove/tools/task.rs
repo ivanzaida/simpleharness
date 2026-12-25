@@ -187,24 +187,25 @@ impl Task {
        whole command is `{COUNTER}`\n\
        9. `web_search`: search for `{SEARCH}`. There is nothing to note, I only want to see results.\n\
        10. `web_fetch`: open `{notice}` and note the word of the week.\n\
-       11. `send_to_task`: type the word of the week into the counter, with nothing before or behind it.\n\
-       12. `task_output`: wait for the output of the counter. Note its receipt, which looks like `12-AB-34-CD`.\n\
-       13. `list_tasks`: look whether the counter still runs.\n\
-       14. `stop_task`: stop it.\n\
-       15. `list_mcp_resources`: list the documents of my server `{SERVER}`. There is one, and its address ends with a \
+       11. `browser`: open the same address with it, and have it show what `page.look()` gives.\n\
+       12. `send_to_task`: type the word of the week into the counter, with nothing before or behind it.\n\
+       13. `task_output`: wait for the output of the counter. Note its receipt, which looks like `12-AB-34-CD`.\n\
+       14. `list_tasks`: look whether the counter still runs.\n\
+       15. `stop_task`: stop it.\n\
+       16. `list_mcp_resources`: list the documents of my server `{SERVER}`. There is one, and its address ends with a \
        word. Note it.\n\
-       16. `read_mcp_resource`: read that document. Note the word for which the driver asks.\n\
-       17. `{COUNT_OFFERED}`: have it count `apple`. Note the word with which it signs.\n\
-       18. `find_tools`: find the tool that knows on which shelf something is. Its description has the word of the \
+       17. `read_mcp_resource`: read that document. Note the word for which the driver asks.\n\
+       18. `{COUNT_OFFERED}`: have it count `apple`. Note the word with which it signs.\n\
+       19. `find_tools`: find the tool that knows on which shelf something is. Its description has the word of the \
        season. Note it.\n\
-       19. `call_tool`: call the tool that you have found, for `apple` and this season. Note the word of the shelf.\n\
-       20. `ask_user`: ask me what the new branch is called, without options to choose from. Note the name.\n\
-       21. `delegate`: give a helper, `{agent}`, the task to read `{LETTER}` and to tell you the word with which our \
+       20. `call_tool`: call the tool that you have found, for `apple` and this season. Note the word of the shelf.\n\
+       21. `ask_user`: ask me what the new branch is called, without options to choose from. Note the name.\n\
+       22. `delegate`: give a helper, `{agent}`, the task to read `{LETTER}` and to tell you the word with which our \
        parcels are marked. Do not open that file yourself. Note the word.\n\
-       22. `present_plan`: show me what you change in the next step, in two sentences. Change it once I have said yes.\n\
-       23. `apply_patch`: with one patch, change `Status: open` to `Status: checked` in the file of our supplier, and add \
+       23. `present_plan`: show me what you change in the next step, in two sentences. Change it once I have said yes.\n\
+       24. `apply_patch`: with one patch, change `Status: open` to `Status: checked` in the file of our supplier, and add \
        the new file `{NEXT}` with the one line `Nothing yet.`\n\
-       24. `write_file`: write `{HANDOVER}` the way the skill says, with the heading and a line for everything else that \
+       25. `write_file`: write `{HANDOVER}` the way the skill says, with the heading and a line for everything else that \
        you noted. That is the supplier, how they know us, the slip, the checksum, the week, the receipt, the address of the \
        document, the driver, who signed the count, the season, the shelf, the branch and the parcels.\n\
        \n\
@@ -237,6 +238,7 @@ impl Task {
       // Every result has an address, whatever is found.
       only("web_search", "://"),
       noted("web_fetch", &words.week),
+      only("browser", &words.week),
       only("send_to_task", ""),
       noted("task_output", &self.receipt()),
       only("list_tasks", "[Console]::In.ReadLine()"),
@@ -285,6 +287,10 @@ impl Task {
       call("run_command", json!({"command": COUNTER, "run_in_background": true})),
       call("web_search", json!({"query": SEARCH})),
       call("web_fetch", json!({"url": self.notice})),
+      call(
+        "browser",
+        json!({"code": format!("await page.goto(\"{}\");\nshow(await page.look());", self.notice)}),
+      ),
       // The commands of a chat are counted, also those that are over.
       call("send_to_task", json!({"task": 2, "text": words.week})),
       call("task_output", json!({"task": 2, "wait_for": "output"})),
