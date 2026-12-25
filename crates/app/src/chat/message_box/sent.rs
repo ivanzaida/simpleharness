@@ -108,7 +108,9 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
 }
 
 pub fn stop(chat: &OpenChat) {
-  if !takes_back(chat) || chat.is_at_work() {
+  let works = chat.is_at_work();
+  let is_for_the_agent_alone = works && chat.goes_later();
+  if is_for_the_agent_alone || !takes_back(chat) || works {
     chat.stop();
   }
 }

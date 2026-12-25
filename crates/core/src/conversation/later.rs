@@ -435,20 +435,29 @@ impl Shared {
   /// `None` if it is no longer planned, or if another one holds it.
   pub async fn hold_planned(&self, number: u64, holder: u64) -> Result<Option<(Message, Begun, Times)>, ChatError> {
     let held = self.change(|state| {
-      let plan = state.later.find(number).filter(|plan| plan.held_by.is_none())?;
-      plan.held_by = Some(holder);
-      let held = (plan.letter.clone(), plan.times.clone());
-      state.change_later(|_| ());
+      let plan = state.later.find(number)?;
+      if plan.held_by.is_some_and(|by| by != holder) {
+        return None;
+      }
+      let is_new = plan.held_by.replace(holder).is_none();
+      let held = (plan.letter.clone(), plan.times.clone(), is_new);
+      if is_new {
+        state.change_later(|_| ());
+      }
       Some(held)
     });
-    let Some((letter, times)) = held else { return Ok(None) };
+    let Some((letter, times, is_new)) = held else {
+      return Ok(None);
+    };
     match self.images(&letter).await {
       Ok(images) => {
         let Letter { text, by, .. } = letter;
         Ok(Some((Message { text, images }, by, times)))
       }
       Err(error) => {
-        self.let_go_planned(number, holder);
+        if is_new {
+          self.let_go_planned(number, holder);
+        }
         Err(error)
       }
     }

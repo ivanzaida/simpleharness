@@ -46,12 +46,17 @@ impl Open {
 #[derive(Default)]
 pub struct Keeping {
   stand: Option<Arc<Truth<Stand, View>>>,
-  sending: Option<CancellationToken>,
+  sending: Option<OnItsWay>,
   /// A chat whose message is on its way moves only if the message comes back.
   moves_to: Option<String>,
   waits_on: Option<Place>,
   pub goes_at: Option<When>,
   is_tried_again: bool,
+}
+
+struct OnItsWay {
+  stop: CancellationToken,
+  begins_no_turn: bool,
 }
 
 pub fn next_identity() -> u64 {

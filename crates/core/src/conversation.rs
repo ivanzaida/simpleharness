@@ -492,7 +492,7 @@ impl Chat {
     Plans::of(&self.shared)
   }
 
-  /// Until [`Self::let_go_planned`] it does not go, and nobody else gets it. `None` if it is not there or is held already.
+  /// Until [`Self::let_go_planned`] it does not go, and nobody else gets it. `None` if it is not there or another one holds it.
   pub async fn hold_planned(&self, planned: u64, holder: u64) -> Result<Option<(Message, Begun, Times)>, ChatError> {
     self.shared.hold_planned(planned, holder).await
   }

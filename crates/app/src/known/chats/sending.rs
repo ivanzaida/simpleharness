@@ -9,7 +9,9 @@ use simpleharness_link::messages::{Ask, Reply, With};
 use simpleharness_ui::signals::set;
 use tokio_util::sync::CancellationToken;
 
-use super::{delete, list, show_again, stand};
+use super::{OnItsWay, delete, list, show_again, stand};
+use crate::chat::message_box::editing::goes_into_the_draft;
+use crate::chat::message_box::just_put::is_put;
 use crate::known::chats::list::List;
 use crate::known::chats::stand::Stand;
 use crate::known::connection::{No, another, asking};
@@ -59,7 +61,10 @@ pub fn send(chat: &OpenChat) {
     if keeping.sending.is_some() {
       return;
     }
-    keeping.sending = Some(stop.clone());
+    keeping.sending = Some(OnItsWay {
+      stop: stop.clone(),
+      begins_no_turn,
+    });
     (keeping.waits_on.take(), keeping.goes_at.take())
   };
   chat.sending.set(true);
@@ -94,6 +99,10 @@ struct Sending {
 /// `None` if the person took it back, or the window is gone.
 type NotTaken = Option<No>;
 
+fn is_no_longer_planned(no: Option<&No>) -> bool {
+  matches!(no, Some(No::Refused(refusal)) if refusal.told.key == "later.gone")
+}
+
 impl Sending {
   fn known(&self) -> Result<Known, NotTaken> {
     self.known.upgrade().map(Known).ok_or(None)
@@ -122,6 +131,11 @@ impl Sending {
         let was_refused = !matches!(no, Some(No::Unclear(_) | No::Lost(_)));
         if !was_refused || !self.takes_back(&known) {
           self.shows_it(&known);
+        }
+        if let Some(editing) = self.editing.as_ref().filter(|_| is_no_longer_planned(no.as_ref())) {
+          goes_into_the_draft(&chat, editing);
+          // It went at a time, and the second press of a double click would send it now.
+          is_put(&known.0.clock, &chat);
         }
         set(&chat.refused, no.map(|no| no.refusal().into()));
       }
@@ -305,8 +319,11 @@ pub(super) async fn bring_back(known: &Weak<Inner>, chat: &OpenChat, id: ChatId)
 }
 
 pub fn stop(chat: &OpenChat) {
-  if let Some(sending) = &lock(&chat.keeping).sending {
-    sending.cancel();
+  let works = chat.is_at_work();
+  if let Some(sending) = &lock(&chat.keeping).sending
+    && !(works && sending.begins_no_turn)
+  {
+    sending.stop.cancel();
     return;
   }
   let (Some(known), Some(id)) = (chat.known.upgrade().map(Known), chat.number.get_untracked()) else {
