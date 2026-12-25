@@ -56,6 +56,9 @@ fn opened(stage: &Stage) -> Screen<'_> {
   screen
 }
 
+/// What stays when the page goes loses nothing.
+const STAYS: [&str; 4] = ["title-bar", "sidebar", "project-", "chat-"];
+
 /// One of each kind: "waiting-7-change" is as good as "waiting-8-change".
 fn stops(screen: &mut Screen<'_>) -> Vec<String> {
   let kind = |stop: &String| stop.replace(|char: char| char.is_ascii_digit(), "");
@@ -68,7 +71,8 @@ fn stops(screen: &mut Screen<'_>) -> Vec<String> {
       break;
     }
     let now = now.unwrap_or_default();
-    if !stops.iter().any(|stop| kind(stop) == kind(&now)) {
+    let stays = STAYS.iter().any(|begin| now.starts_with(begin));
+    if !stays && !stops.iter().any(|stop| kind(stop) == kind(&now)) {
       stops.push(now);
     }
   }
