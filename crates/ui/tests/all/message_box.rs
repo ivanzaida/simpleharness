@@ -377,6 +377,24 @@ fn message_box_takes_the_focus_when_it_is_asked_for() {
 }
 
 #[test]
+fn message_box_has_an_empty_last_line_for_the_keys_and_the_pointer() {
+  let _alone = alone();
+  let draft = Draft::new("", 0);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  screen.write("Look here");
+  screen.key("Shift+Enter");
+  screen.key("ArrowUp");
+  screen.write("! ");
+  assert_eq!(draft.written(), "! Look here\n", "from the beginning of the last line");
+  let text = screen.bounds("message-text");
+  let last_line = text.y + text.height - LINE / 2.0;
+  screen.click_at(text.center().0, last_line, MouseButton::Left, 1);
+  screen.write("Now");
+  assert_eq!(draft.written(), "! Look here\nNow");
+}
+
+#[test]
 fn message_box_sends_with_enter() {
   let _alone = alone();
   let draft = Draft::new("", 0);
