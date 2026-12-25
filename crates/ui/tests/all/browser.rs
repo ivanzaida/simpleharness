@@ -106,7 +106,10 @@ fn browser_says_an_address_as_short_as_it_can_be_told() {
     ("http://localhost:8080/import", "localhost:8080/import"),
     ("https://harbour-office.example/", "harbour-office.example"),
     (OFFICE, "harbour-office.example/berths?month=1#today"),
-    ("https://harbour-office.example/?month=1", "harbour-office.example/?month=1"),
+    (
+      "https://harbour-office.example/?month=1",
+      "harbour-office.example/?month=1",
+    ),
     ("http://harbour-office.example/", "http://harbour-office.example"),
     ("https://bank.example:secret@evil.example/", "evil.example"),
     ("https://аррӏе.example/", "xn--80ak6aa92e.example"),
@@ -115,7 +118,10 @@ fn browser_says_an_address_as_short_as_it_can_be_told() {
   ] {
     assert_eq!(address(&parsed(whole)), says, "{whole}");
   }
-  assert_eq!(site(&parsed("https://harbour-office.example:8443/a")), "harbour-office.example:8443");
+  assert_eq!(
+    site(&parsed("https://harbour-office.example:8443/a")),
+    "harbour-office.example:8443"
+  );
 }
 
 #[test]
@@ -133,7 +139,11 @@ fn browser_shows_the_whole_address_to_whoever_is_in_it() {
 
   now.set(row("https://elsewhere.example/", &on_press));
   screen.settle();
-  assert_eq!(value(&mut screen), "localhost:3000", "what is typed stays wherever the page goes");
+  assert_eq!(
+    value(&mut screen),
+    "localhost:3000",
+    "what is typed stays wherever the page goes"
+  );
   screen.key("Esc");
   assert_eq!(value(&mut screen), "https://elsewhere.example/");
   screen.write("  localhost:3000 ");
@@ -447,7 +457,11 @@ fn browser_keeps_a_page_in_use_open_unless_somebody_says_so() {
   screen.click("browser-close-anyway");
   assert_eq!(take(&heard), [Answer::Close]);
   screen.click("beside");
-  assert_eq!(screen.focus().as_deref(), Some("beside"), "the rest of the window works on");
+  assert_eq!(
+    screen.focus().as_deref(),
+    Some("beside"),
+    "the rest of the window works on"
+  );
   is_there.set(false);
   screen.settle();
   assert!(!screen.is_there("browser-in-use"));

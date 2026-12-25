@@ -35,8 +35,8 @@ use simpleharness_link::settings::Theme;
 
 use self::backstage::lock;
 pub use self::backstage::{Backstage, PATIENCE, now, time, zone};
-use self::camera::{Aside, Camera};
 pub use self::camera::png;
+use self::camera::{Aside, Camera};
 use self::pen::Pen;
 pub use self::pointer::{Control, Pointed};
 use crate::dialogs::Dialog;
@@ -422,9 +422,7 @@ impl Screen {
   }
 
   pub fn focus(&self) -> Option<String> {
-    let focused = self.tree.focused_element()?;
-    println!("FOCUSED {} {:?}", focused.type_name(), focused.bounding_rect());
-    focused.id().map(str::to_owned)
+    self.tree.focused_element()?.id().map(str::to_owned)
   }
 
   pub fn has_ring(&self) -> bool {

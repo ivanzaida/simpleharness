@@ -1,6 +1,7 @@
 mod commands;
 mod heard;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
@@ -9,7 +10,7 @@ use lurq::core::{Effect, Signal};
 use lurq::node::Element;
 use lurq_browser::{
   Area, Browser as Engine, Cookie, EngineOptions, JournalOptions, Listening, OnRequest, PageOptions, Profile,
-  ProfileData, Request, Site, WebPage, WebView,
+  ProfileData, Reply, Request, Right, Rules, SignIn, Site, Sites, WebPage, WebView,
 };
 use serde_json::json;
 use simpleharness_ui::clock::Clock;
@@ -26,7 +27,7 @@ const WITHOUT_PAGES: Duration = Duration::from_secs(5 * 60);
 /// Of the addresses that the browser tells while it loads, each is looked at as it comes, and none is kept.
 const LONGEST_ADDRESS: usize = 4096;
 
-/// The engine of Edge, with a folder of its own. It runs while there are pages, and a while longer.
+/// It runs while there are pages, and a while longer.
 pub struct Browser(Arc<Inner>);
 
 struct Inner {
@@ -35,6 +36,8 @@ struct Inner {
   words: Words,
   runtime: Handle,
   running: Mutex<Running>,
+  /// What a person has said is to be remembered for a site, by the profile. It ends with the window.
+  allowed: Mutex<HashMap<String, Rules>>,
 }
 
 #[derive(Default)]
@@ -42,6 +45,7 @@ struct Running {
   engine: Option<Engine>,
   pages: usize,
   opened: u64,
+  is_over: bool,
 }
 
 impl Browser {
@@ -52,6 +56,7 @@ impl Browser {
       words,
       runtime,
       running: Mutex::default(),
+      allowed: Mutex::default(),
     }))
   }
 
@@ -68,7 +73,11 @@ impl Web for Browser {
   }
 
   fn ends(&self) {
-    let engine = lock(&self.0.running).engine.take();
+    let engine = {
+      let mut running = lock(&self.0.running);
+      running.is_over = true;
+      running.engine.take()
+    };
     drop(engine);
   }
 }
@@ -103,6 +112,7 @@ impl Inner {
       page,
       heard,
       runtime: self.runtime.clone(),
+      rules: self.rules(whose),
       _listening: listening,
       _follows: follows,
       _counted: Counted(Arc::downgrade(self)),
@@ -111,6 +121,9 @@ impl Inner {
 
   fn engine(self: &Arc<Self>) -> Option<Engine> {
     let mut running = lock(&self.running);
+    if running.is_over {
+      return None;
+    }
     if running.engine.is_none() {
       // Every window has to ask for the same, or WebView2 lets only the first one into the folder.
       let options = EngineOptions {
@@ -133,7 +146,7 @@ impl Inner {
   /// On the browser's thread, which must not wait. It may hold neither the browser nor a page: neither would ever end.
   fn answers(self: &Arc<Self>, heard: &Arc<Heard>, whose: &Whose, on_window: &OnWindow) -> OnRequest {
     let (inner, heard) = (Arc::downgrade(self), heard.clone());
-    let (whose, on_window) = (whose.clone(), on_window.clone());
+    let (whose, on_window, rules) = (whose.clone(), on_window.clone(), self.rules(whose));
     Arc::new(move |request| match request {
       Request::Navigate { address, reply } => {
         if may_go_to(&address) {
@@ -156,12 +169,32 @@ impl Inner {
         None
       }
       Request::OutsideApp { .. } => None,
+      Request::SignIn { address, realm, reply } => {
+        heard.asks_who_it_is();
+        let heard = heard.clone();
+        let reply = Reply::new(move |given: Option<SignIn>| {
+          heard.is_told_who_it_is();
+          match given {
+            Some(given) => reply.give(given),
+            None => reply.refuse(),
+          }
+        });
+        Some(Request::SignIn { address, realm, reply })
+      }
+      // A page can ask again as soon as it is refused. With these there is a box by which it is asked no more.
+      Request::Permission { site, what, reply } => rules
+        .settle(&site, Right::Permission(what), reply)
+        .map(Request::Question),
       Request::Menu { of, items, reply } => {
         let items = commands::ours(&inner.upgrade()?.words, items);
         Some(Request::Menu { of, items, reply })
       }
       other => Some(other),
     })
+  }
+
+  fn rules(&self, whose: &Whose) -> Rules {
+    lock(&self.allowed).entry(whose.profile()).or_default().clone()
   }
 
   fn has_one_page_less(self: &Arc<Self>) {
@@ -213,6 +246,7 @@ struct Shown {
   page: WebPage,
   heard: Arc<Heard>,
   runtime: Handle,
+  rules: Rules,
   _listening: Listening,
   _follows: [Effect; 2],
   _counted: Counted,
@@ -285,10 +319,22 @@ impl Page for Shown {
     self.page.stop();
   }
 
+  fn leaves_full_screen(&self) -> bool {
+    let is_full = self.page.full_screen().get_untracked();
+    if is_full {
+      drop(self.page.eval("document.exitFullscreen()"));
+    }
+    is_full
+  }
+
   fn sign_out(&self) {
     let Ok(site) = Site::of(&self.heard.address.get_untracked()) else {
       return;
     };
+    let here = Sites::Site(site.clone());
+    for rule in self.rules.list().iter().filter(|rule| rule.sites == here) {
+      self.rules.forget(&rule.sites, &rule.right);
+    }
     let page = self.page.clone();
     self.runtime.spawn(async move {
       forget_cookies(page.data(), &site).await;

@@ -11,6 +11,7 @@ const HOME: &str = "<title>Ferry times</title><body style='margin:0'>\
   <a id=next href=/fares style='position:absolute;left:0;top:0;width:200px;height:100px'>Fares</a>\
   <script>keys=[];addEventListener('keydown',e=>{keys.push(e.key);document.title=keys.join(' ')})</script>";
 const FARES: &str = "<title>Fares</title><body>Fares<script>onpageshow=e=>window.cameBack=e.persisted</script>";
+const TICKS: &str = "<title>Ticks</title><body><script>n=0;setInterval(()=>fetch('/tick?'+n++),100)</script>";
 const FORM: &str = "<title>Sign in</title><form method=post action=/enter><input name=who value=kim>\
   <button id=go style='position:absolute;left:0;top:0;width:200px;height:100px'>Sign in</button></form>";
 /// One by a press, twenty-nine right after it, and some before anybody has pressed anything.
@@ -25,7 +26,7 @@ const FULL: &str = "<title>Small</title><body style='margin:0'><div id=d style='
   <script>d.onclick=()=>d.requestFullscreen();\
   document.onfullscreenchange=()=>document.title=document.fullscreenElement?'Full':'Small again'</script>";
 
-/// Pages of this PC, for a real browser. It ends when it is let go of.
+/// It ends when it is let go of.
 pub struct Site {
   at: SocketAddr,
   asked: Arc<Mutex<Vec<String>>>,
@@ -112,8 +113,13 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
       "200 OK\r\nContent-Disposition: attachment; filename=timetable-2027.pdf",
       "x".repeat(2_100_000),
     ),
+    "/moved" => {
+      let to = path.split_once('?').map_or("", |(_, to)| to);
+      return says(&mut stream, &format!("302 Found\r\nLocation: http://{to}/a"), "");
+    }
     "/fails" => ("500 Internal Server Error", String::new()),
     "/fares" => ("200 OK", FARES.to_owned()),
+    "/ticks" => ("200 OK", TICKS.to_owned()),
     "/sign-in" => ("200 OK", FORM.to_owned()),
     "/windows" => ("200 OK", WINDOWS.to_owned()),
     "/opened" | "/by-itself" => ("200 OK", OPENED.to_owned()),
@@ -121,6 +127,10 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
     "/asks" => ("200 OK", include_str!("asks.html").to_owned()),
     _ => ("200 OK", HOME.to_owned()),
   };
+  says(&mut stream, head, &body);
+}
+
+fn says(stream: &mut TcpStream, head: &str, body: &str) {
   let length = body.len();
   let _ = write!(
     stream,

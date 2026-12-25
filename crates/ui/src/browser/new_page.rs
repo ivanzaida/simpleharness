@@ -29,7 +29,7 @@ pub struct Before {
   pub when: Arc<str>,
 }
 
-/// What stands below the address of a page that goes nowhere yet. It fills its place, and scrolls where that is too low.
+/// It fills its place, and scrolls where that is too low.
 #[derive(Clone)]
 pub struct NewPage {
   pub running: Arc<[Running]>,

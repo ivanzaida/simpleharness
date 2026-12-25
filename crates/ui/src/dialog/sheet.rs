@@ -33,13 +33,17 @@ pub(crate) fn draw_dialog(mut view: DialogView) -> Element {
       is_question: false,
       has_lines: view.scrollable,
     };
+    // Else the end of what scrolls would cut off the ring of a button there.
+    let ring = Space::Xs.px();
     let body = Column::new()
       .width(ALL)
       .part(&view.part(DialogPart::Body))
+      .padding_bottom(ring)
       .with_children(mem::take(&mut view.body));
-    let around = || Element::from(Column::new().height(Space::Xl.px()));
+    let around = |height: f32| Element::from(Column::new().height(height));
     let nothing = || Element::from(Column::new());
-    let parts = vec![around(), nothing(), body.into(), nothing(), around()];
+    let (above, below) = (around(Space::Xl.px()), around(Space::Xl.px() - ring));
+    let parts = vec![above, nothing(), body.into(), nothing(), below];
     return in_panel(view, sheet, parts);
   }
   let heading = Row::new()

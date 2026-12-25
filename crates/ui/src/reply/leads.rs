@@ -42,7 +42,7 @@ fn web_page(address: &str) -> Option<Url> {
   (matches!(page.scheme(), "http" | "https") && page.has_host()).then_some(page)
 }
 
-/// What stands behind an address that opens elsewhere by itself. lurq has no control within a text but a link.
+/// lurq has no control within a text but a link.
 pub(crate) fn sign_behind(address: &str) -> Option<String> {
   let page = web_page(address).filter(|page| !is_on_this_pc(page))?;
   let mut written = String::new();

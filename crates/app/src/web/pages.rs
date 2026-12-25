@@ -20,7 +20,7 @@ struct Inner {
   web: Arc<dyn Web>,
   runtime: Handle,
   of_chats: Mutex<HashMap<u64, Arc<OfChat>>>,
-  next: AtomicU64,
+  left_the_screen: Signal<u64>,
   rules: Mutex<Vec<Effect>>,
 }
 
@@ -38,10 +38,23 @@ pub struct OfChat {
   keeps_chat: Mutex<Option<Arc<()>>>,
 }
 
-#[derive(Default)]
 struct Open {
   tabs: Vec<Tab>,
   front: u64,
+}
+
+impl Default for Open {
+  fn default() -> Self {
+    Self {
+      tabs: Vec::new(),
+      front: next_number(),
+    }
+  }
+}
+
+fn next_number() -> u64 {
+  static NEXT: AtomicU64 = AtomicU64::new(1);
+  NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 #[derive(Clone)]
@@ -49,6 +62,8 @@ pub struct Tab {
   pub number: u64,
   /// `None` for one that goes nowhere yet.
   pub page: Option<Arc<dyn Page>>,
+  /// Of this very page. In a tab one can come in place of another.
+  pub page_number: u64,
   pub is_refused: bool,
   /// Where it was to go when nothing could be started that shows it.
   pub not_started: Option<Url>,
@@ -72,6 +87,7 @@ impl Tab {
     Self {
       number,
       page: None,
+      page_number: next_number(),
       is_refused: false,
       not_started: None,
       whose: Whose::Yours,
@@ -98,7 +114,7 @@ impl Open {
     let gone = self.tabs.remove(at);
     if self.front == number {
       let beside = self.tabs.get(at).or(self.tabs.last());
-      self.front = beside.map_or(0, |tab| tab.number);
+      self.front = beside.map_or_else(next_number, |tab| tab.number);
     }
     Some(gone)
   }
@@ -106,7 +122,8 @@ impl Open {
 
 impl OfChat {
   fn new(chat: &OpenChat) -> Self {
-    let (tabs, front) = (Signal::new(Arc::default()), Signal::new(0));
+    let open = Open::default();
+    let (tabs, front) = (Signal::new(Arc::default()), Signal::new(open.front));
     let show = {
       let (tabs, front) = (tabs.clone(), front.clone());
       move |(open, in_front): (Vec<Tab>, u64)| {
@@ -125,7 +142,7 @@ impl OfChat {
       asks: Signal::new(0),
       asks_seen: AtomicU64::new(0),
       way_in: ElementRef::new(),
-      open: Truth::new(Open::default(), |open| (open.tabs.clone(), open.front), show),
+      open: Truth::new(open, |open| (open.tabs.clone(), open.front), show),
       was_listed: AtomicBool::new(false),
       keeps_chat: Mutex::default(),
     }
@@ -135,7 +152,7 @@ impl OfChat {
     &self.tabs
   }
 
-  /// 0 as long as there is none.
+  /// As long as there is no tab, the number that the first one gets.
   pub fn front(&self) -> &Signal<u64> {
     &self.front
   }
@@ -185,7 +202,7 @@ impl Pages {
       web,
       runtime,
       of_chats: Mutex::default(),
-      next: AtomicU64::new(1),
+      left_the_screen: Signal::new(0),
       rules: Mutex::default(),
     }));
     let go_with_their_chat = {
@@ -209,6 +226,11 @@ impl Pages {
     let own = Arc::new(OfChat::new(chat));
     of_chats.insert(chat.identity, own.clone());
     own
+  }
+
+  /// Another number each time that a page is drawn no longer.
+  pub fn left_the_screen(&self) -> &Signal<u64> {
+    &self.0.left_the_screen
   }
 
   fn close_those_of_chats_that_are_gone(&self, is_listed: impl Fn(ChatId) -> bool) {
@@ -237,7 +259,7 @@ impl Pages {
       own.open.change(|open| {
         let empty = open.tabs.iter().find(|tab| tab.page.is_none()).map(|tab| tab.number);
         open.front = empty.unwrap_or_else(|| {
-          let number = self.0.number();
+          let number = next_number();
           open.tabs.push(Tab::new(number));
           number
         });
@@ -272,19 +294,18 @@ impl Pages {
       self.bring_to_front(chat, number);
       return;
     }
-    let front = own.tab(own.front.get_untracked());
-    let number = front
-      .filter(|tab| tab.page.is_none())
-      .map_or_else(|| self.0.number(), |tab| tab.number);
+    let front = own.front.get_untracked();
+    let is_used = own.tab(front).is_some_and(|tab| tab.page.is_some());
+    let number = if is_used { next_number() } else { front };
     self.go_anew(chat, &own, number, &address);
   }
 
-  /// What is typed decides anew whose page it is. `number` is 0 as long as there is no tab. Says whether it goes anywhere.
+  /// What is typed decides anew whose page it is. Says whether it goes anywhere.
   pub fn go(&self, chat: &OpenChat, number: u64, text: &str) -> bool {
     let own = self.of(chat);
     let tab = own.tab(number);
     let Some(address) = typed(text) else {
-      let mut tab = tab.unwrap_or_else(|| Tab::new(self.0.number()));
+      let mut tab = tab.unwrap_or_else(|| Tab::new(number));
       tab.is_refused = true;
       own.open.change(|open| {
         open.front = tab.number;
@@ -306,8 +327,7 @@ impl Pages {
         });
         page.go(&address);
       }
-      Some(tab) => self.go_anew(chat, &own, tab.number, &address),
-      None => self.go_anew(chat, &own, self.0.number(), &address),
+      _ => self.go_anew(chat, &own, number, &address),
     }
     true
   }
@@ -342,7 +362,7 @@ impl Pages {
       if own.tabs.with_untracked(|tabs| tabs.is_empty()) {
         return false;
       }
-      let number = pages.0.number();
+      let number = next_number();
       let tab = Tab {
         _closes: Some(pages.closes_by_itself(&own, number, &*page)),
         page: Some(page),
@@ -401,11 +421,5 @@ impl Pages {
 async fn closes(pages: Weak<Inner>, own: Weak<OfChat>, number: u64) {
   if let (Some(pages), Some(own)) = (pages.upgrade(), own.upgrade()) {
     Pages(pages).close_one(&own, number);
-  }
-}
-
-impl Inner {
-  fn number(&self) -> u64 {
-    self.next.fetch_add(1, Ordering::Relaxed)
   }
 }
