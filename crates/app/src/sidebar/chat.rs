@@ -51,6 +51,7 @@ pub struct ListedChat {
   scrolls_for: Ref<u64>,
   onward: Onward,
   leads: Memo<u64>,
+  leads_for: Ref<u64>,
   row: ElementRef,
   menu: Handle,
   was_menu_open: Ref<bool>,
@@ -102,6 +103,7 @@ impl Component for ListedChat {
       scrolls_for: ctx.create_ref(0),
       here,
       leads: onward.asked().last_for(ctx, chat),
+      leads_for: ctx.create_ref(0),
       onward,
       row,
       menu,
@@ -125,7 +127,7 @@ impl Component for ListedChat {
     let leads = self.leads.get();
     if self.onward.asked().is_news(leads) {
       ctx.focus(&self.row);
-      self.onward.asked().answers(leads);
+      self.leads_for.set(leads);
     }
     let (id, is_menu_open) = (format!("chat-{chat}"), self.menu.is_open());
     let words = Words::of(ctx);
@@ -157,6 +159,7 @@ impl Component for ListedChat {
   /// nowhere and scrolls to nothing.
   fn after_layout(&self) {
     self.here.asked().answers(self.scrolls_for.get());
+    self.onward.asked().answers(self.leads_for.get());
     self.onward.after_layout_of_row(self.chat, &self.row, &self.menu);
   }
 

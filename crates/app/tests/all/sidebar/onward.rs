@@ -37,15 +37,6 @@ impl Interrupted {
   }
 }
 
-fn goes_to(screen: &mut Screen, id: &str) {
-  let mut stops = Vec::new();
-  while screen.focus().as_deref() != Some(id) {
-    screen.key("Tab");
-    stops.extend(screen.focus());
-    assert!(stops.len() < 300, "no {id} in {stops:?}");
-  }
-}
-
 fn does(screen: &mut Screen, id: ChatId, item: &str) {
   goes_to(screen, &format!("{}-more", chat(id)));
   screen.key("Enter");
