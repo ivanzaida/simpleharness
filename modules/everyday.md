@@ -61,6 +61,8 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 104 | 8 | Computer use in the chats: the runner | computer-runner | planned |
 | 105 | 9 | Computer use in the chats: the window | computer-window | planned |
 | 106 | 9 | Computer use waits less | computer-faster | planned |
+| 107 | 6 | Commands and skills by `/`: the runner | slash-runner | planned |
+| 108 | 7 | Commands and skills by `/`: the window | slash-window | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
@@ -635,5 +637,43 @@ No agent runs a test that needs the real screen, mouse or keyboard: whoever runs
   - First the time of each part is measured and written into `modules/computer-use.md`. The plan names where it probably goes: the window is read six to eight times for each input.
   - An input reads the controls at most three times. The aim right before the act, the 200 ms of quiet, the second in which something may happen, and the pauses for the person stay.
   - Every test of `look` and `act` passes unchanged. With the real screen: the form in 30 seconds and the table in 20, or why not.
+
+## Commands and skills by `/`
+
+Tasks 107 and 108. The user asked for them on 25 December and has said yes to the pictures `slash-menu`, `slash-skill-chosen` and `slash-item` in `target/frames` (page `Chat`); the last one holds the rules. Prompts of MCP servers
+are left for later.
+
+### 107. Commands and skills by `/`: the runner
+
+- **Goal.** A person can pick a skill, ask for a plan that holds, and have a chat summed up when they want it, with each agent alike.
+- **Files.** `link`: new `commands.rs`, lines in `messages.rs` and `chat.rs`; `core`: `skills.rs`, `instructions.rs`, `conversation/`, `agent/` where a session begins anew, `tools/plan*`, the agents that practise; `docs/tools/skills.md`,
+  `docs/tools/questions.md`, `PLAN.md`.
+- **First commit.** What the window asks and is told: the skills and own commands of a project, each with its name, its description or the first line of its text, whose it is, and why it cannot be used; and a message that carries what
+  was picked.
+- **Done when.**
+  - The list has the skills as agents find them, and the files in `.claude/commands` of the same places, also in folders below them (`deploy/site.md` is `deploy:site`). One with `user-invocable: false` is left out, one with
+    `disable-model-invocation: true` is in it. It is made anew when it is asked for, and is quick with 500 of them.
+  - A skill that was picked goes to the agent whole, with the message, as if it had loaded it: no step, no question. `$ARGUMENTS` and `$1` to `$9` become what was written after it; without a place for them the words stand below. A command in
+    `` !`...` `` is not run, and the agent is told so. The chat keeps what was picked, so that it is blue after a restart and its file can be opened.
+  - With `/plan` the turn can only read, whatever the mode of the chat, until the person says yes to a plan, and the yes sets the mode of the chat again. Closing the plan without a yes ends it. Tests: an agent that tries to write before
+    the yes is refused, also through a command and a helper.
+  - `/review` is a text of ours that names what this chat has changed. `/init` puts today's request for an `AGENTS.md` into the box.
+  - `/compact`, with words on what to keep: first it is tried whether Claude Code and Codex can be asked for it with what we start them with. Where not, we do it: the agent writes the summary in a turn that is not shown as one, its session begins
+    anew and is told the summary, as an agent that joins a chat is. The chat keeps everything. It waits like a message while an agent works, says when it works, when it is done and why it failed, and after a failure nothing has changed.
+- **Not here.** The menu. Commands in JS.
+
+### 108. Commands and skills by `/`: the window
+
+- **Goal.** `/` at the beginning of a message opens the menu, and it does what the pictures say.
+- **Files.** `ui`: what the menu of `@` has, for both; `message_box.rs`; `app/src/chat/`: beside the menu of `@`; `story/`, `under_box.rs`; texts, tests. Begins from the first commit of 107.
+- **Done when.**
+  - All of `slash-item`: the two groups with nothing typed and one list by the best match after the first letter, the whole name before a beginning before a word of a description; "Show more"; names from elsewhere; what is not possible, in
+    grey with the reason; "/vim is not here"; nothing found.
+  - Enter, Tab and a click take what is marked, Esc closes. A name typed by hand counts. What goes with the message stands in blue at its beginning, in the box and in the chat, where a click opens its file.
+  - What acts right away takes only itself out of the box: a test for a message that was there before, for `/new` with words, for pictures and named files in it, and for undo.
+  - With `/plan` the line under the box says "Plan first, then Workspace write". Send is grey while nothing stands after it.
+  - The box of a new chat says "Describe a task, / for commands, @ for files".
+  - By keyboard alone, in a narrow window, dark and light, with an input method, with 500 skills.
+- **Not here.** Commands in JS.
 
 ## Left out
