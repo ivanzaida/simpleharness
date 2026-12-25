@@ -5,6 +5,7 @@ use futures_util::future::BoxFuture;
 use tokio::task::spawn_blocking;
 use url::Url;
 
+use super::pages::Hosts;
 use crate::browser::{Clock, Host};
 use crate::tools::approval::Need;
 use crate::tools::door::Asks;
@@ -17,20 +18,33 @@ pub struct Guard {
   clock: Clock,
   said: Mutex<HashMap<(String, bool), Result<(), String>>>,
   given: FilesWithKeys,
+  in_small_letters: String,
+  named: Hosts,
 }
 
 pub type FilesWithKeys = Arc<Mutex<BTreeSet<String>>>;
 
 impl Guard {
-  pub fn new(asks: Asks, script: String, given: FilesWithKeys) -> Self {
+  pub fn new(asks: Asks, script: String, given: FilesWithKeys, named: Hosts) -> Self {
     // Whatever the pages show may have come from there.
     asks.may_show(given.lock().unwrap_or_else(PoisonError::into_inner).iter().cloned());
     Self {
       asks,
+      in_small_letters: script.to_lowercase(),
       script,
       clock: Clock::start(),
       said: Mutex::default(),
       given,
+      named,
+    }
+  }
+
+  /// A script can also open an address that it has read in a page, so what counts is that the host stands in its code. The
+  /// next script need not have it in there.
+  pub fn remember_if_named(&self, url: &Url) {
+    if let Some(host) = url.host_str().filter(|host| self.in_small_letters.contains(host)) {
+      let mut named = self.named.lock().unwrap_or_else(PoisonError::into_inner);
+      named.insert(host.to_owned());
     }
   }
 
@@ -91,6 +105,12 @@ impl Host for Guard {
       said().insert(site, answer.clone());
       answer
     })
+  }
+
+  fn has_named(&self, url: &Url) -> bool {
+    self.remember_if_named(url);
+    let named = self.named.lock().unwrap_or_else(PoisonError::into_inner);
+    url.host_str().is_some_and(|host| named.contains(host))
   }
 
   fn clock(&self) -> &Clock {

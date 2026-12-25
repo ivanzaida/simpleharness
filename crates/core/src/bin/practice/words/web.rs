@@ -29,6 +29,30 @@ pub async fn browser(scene: &mut Scene<'_>) {
   }
 }
 
+pub async fn link(scene: &mut Scene<'_>) {
+  scene
+    .say("The tickets have a link to a map at another site. I follow it.")
+    .await;
+  let there = format!(
+    "await page.goto({});\nawait page.click(\"text=Map of the island\");\nshow(await page.look());",
+    json!(TICKETS)
+  );
+  let back = "await page.click(\"text=Back to the tickets\");\nshow(await page.look());".into();
+  for (code, said) in [
+    (
+      there,
+      "The lighthouse stands in the north. I look once more where the page is.",
+    ),
+    ("show(await page.look());".into(), "Now back to the tickets."),
+    (back, "Both links work."),
+  ] {
+    if scene.try_to("browser", json!({ "code": code })).await.is_none() {
+      return;
+    }
+    scene.say(said).await;
+  }
+}
+
 pub async fn search(scene: &mut Scene<'_>) {
   scene.say("I look up what the rule is.").await;
   let query = json!({"query": "csv last record without line end"});

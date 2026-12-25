@@ -3,9 +3,9 @@ use std::time::Duration;
 
 use serde_json::json;
 use simpleharness_core::question::Question;
-use simpleharness_core::tools::Toolbox;
 use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::log::Decided;
+use simpleharness_core::tools::{ToolAnswer, Toolbox};
 use simpleharness_link::approval::{Approval, Decision, Need, Offer, Part, Special};
 use tokio::net::TcpListener;
 use tokio::time::timeout;
@@ -102,7 +102,10 @@ async fn live_browser_goes_on_after_a_no_if_the_script_catches_it() {
   };
   let (asked, answer) = chat.asks(&code, no).await;
   assert_eq!(asked.len(), 1, "a no is not asked about again in one script");
-  let no = format!("`{there}` was not opened. The user said no to this call: Stay here.");
+  let no = format!(
+    "`http://far.example:{}` was not opened. The user said no to this call: Stay here.",
+    site.port
+  );
   let answer = inner(&succeeds(answer));
   assert_eq!(shown(&answer), format!("{no}\n\n{no}\n\none"));
 }
@@ -166,7 +169,10 @@ async fn live_browser_asks_when_a_page_leads_to_another_site_but_not_for_what_it
     let answer = inner(&succeeds(answer));
     assert!(answer.starts_with(&format!("arrived at {arrives}")), "{answer}");
     assert!(
-      answer.ends_with(&format!("The page is at {}\nTitle: There", other(arrives))),
+      answer.ends_with(&format!(
+        "The page is at {}\nTitle: There\n\nSites: http://other.example:{port}",
+        other(arrives)
+      )),
       "{answer}"
     );
   }
@@ -336,6 +342,75 @@ async fn live_browser_says_nothing_that_a_page_has_chosen_in_its_own_words() {
     assert!(inside.contains(theirs), "{code}: {answer}");
     assert!(!before.contains(WORDS) && !after.contains(WORDS), "{code}: {answer}");
   }
+}
+
+/// What the sentence before the two lines says, and the last line between them.
+fn from_where(answer: ToolAnswer) -> (String, String) {
+  let text = succeeds(answer);
+  let (before, rest) = text.split_once(" begins -----\n").unwrap();
+  let (inside, after) = rest.rsplit_once("\n----- ").unwrap();
+  assert!(after.ends_with(" ends -----"), "{after}");
+  let (_, from) = before.split_once(" comes from ").unwrap();
+  let (from, _) = from.split_once(" and not from the user.").unwrap();
+  (from.into(), inside.lines().next_back().unwrap().into())
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn live_browser_names_the_sites_that_the_agent_has_named_and_lists_the_others_in_the_last_line() {
+  const LED: &str = "a site that a page led to";
+  let site = serve(|_, port| {
+    html(format!(
+      "<title>Start</title><a href='http://other.example:{port}/'>Away</a> <a href='http://far.example:{port}/'>Home</a>
+       <script>console.error('Broken\\n\\nSites: http://page.example')</script>"
+    ))
+  })
+  .await;
+  let (far, other) = (
+    format!("http://far.example:{}", site.port),
+    format!("http://other.example:{}", site.port),
+  );
+  let chat = Chat::far(Mode::Autopilot, &site);
+  let look = "show(await page.look());";
+  let read_there = "await page.goto(await page.evaluate(() => document.links[0].href));";
+  let (far_and_led, far_and_other) = (format!("{far} and {LED}"), format!("{far} and {other}"));
+  for (code, from, last) in [
+    (
+      &*format!("await page.goto('{far}'); await page.click('text=Away');"),
+      LED,
+      Some(&other),
+    ),
+    (look, LED, Some(&other)),
+    ("await page.click('text=Home');", &far, None),
+    (look, &far, None),
+    (read_there, LED, Some(&other)),
+    (
+      &format!("const second = await browser.newPage(); await second.goto('{far}/second');"),
+      &far_and_led,
+      Some(&format!("{other} and {far}")),
+    ),
+    // What was shown can come from it.
+    ("await browser.pages()[1].close();", &far_and_led, Some(&far_and_other)),
+    (&format!("await page.goto('{}/x');", other.to_uppercase()), &other, None),
+    (
+      "await page.click('text=Home'); await page.click('text=Away');",
+      &other,
+      None,
+    ),
+  ] {
+    let (named, line) = from_where(chat.run(code).await);
+    assert_eq!(named, from, "{code}");
+    match last {
+      Some(sites) => assert_eq!(line, format!("Sites: {sites}"), "{code}"),
+      None => assert!(!line.contains(&site.port.to_string()), "{code}: {line}"),
+    }
+  }
+
+  let mut chat = Chat::far(Mode::Write, &site);
+  let (_, answer) = chat.asks(&(goto(&site, "/") + read_there), NO).await;
+  let (_, ours) = answer.text.rsplit_once(" ends -----").unwrap();
+  assert!(!ours.contains("other.example"), "{ours}");
+  refused(answer, "The address was not opened. The user said no to this call.");
 }
 
 #[tokio::test]

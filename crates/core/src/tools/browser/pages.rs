@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
@@ -22,12 +22,14 @@ pub struct Pages {
   minding: Mutex<Option<AbortOnDropHandle<()>>>,
 }
 
+pub type Hosts = Arc<Mutex<HashSet<String>>>;
 type ByHelper = HashMap<Option<u32>, Arc<tokio::sync::Mutex<Kept>>>;
 
 pub struct Kept {
   pub tabs: Vec<Tab>,
   pub why_gone: Option<&'static str>,
   pub given: FilesWithKeys,
+  pub named: Hosts,
   used: Instant,
   last: u64,
 }
@@ -67,6 +69,7 @@ impl Pages {
           tabs: Vec::new(),
           why_gone: None,
           given: FilesWithKeys::default(),
+          named: Hosts::default(),
           used: Instant::now(),
           last: 0,
         }))

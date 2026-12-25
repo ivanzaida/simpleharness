@@ -27,6 +27,7 @@ pub struct Hands<'a> {
   pub guard: &'a Guard,
   pub album: Album,
   pub words_for_pictures: BTreeMap<u64, String>,
+  closed_at: Vec<Url>,
   told_upto: BTreeMap<u64, u64>,
   stop: CancellationToken,
   _stop: DropGuard,
@@ -248,6 +249,7 @@ impl<'a> Hands<'a> {
       guard,
       album: Album::default(),
       words_for_pictures: BTreeMap::new(),
+      closed_at: Vec::new(),
       told_upto: BTreeMap::new(),
       _stop: stop.clone().drop_guard(),
       stop,
@@ -269,6 +271,12 @@ impl<'a> Hands<'a> {
     if let Some(tab) = self.kept.tabs.iter().find(|tab| tab.id == page) {
       tab.heard(upto);
     }
+  }
+
+  /// What was shown can also come from a page that is closed by now.
+  pub fn sites(&self) -> Vec<Url> {
+    let open = self.kept.tabs.iter().filter_map(Tab::site);
+    self.closed_at.iter().cloned().chain(open).collect()
   }
 
   pub async fn rest(&mut self) -> Result<(), Fault> {
@@ -295,7 +303,7 @@ impl<'a> Hands<'a> {
     let at = self.kept.tabs.iter().position(|tab| tab.id == page);
     let at = at.ok_or_else(|| Fault::new("That page is closed. `browser.pages()` has those that are open."))?;
     if name == "close" {
-      self.kept.tabs.remove(at);
+      self.closed_at.extend(self.kept.tabs.remove(at).site());
       return Ok(nothing());
     }
     if name == "screenshot" {
@@ -345,6 +353,7 @@ async fn use_page(tab: &mut Tab, guard: &Guard, mut given: Given) -> Result<Valu
       let address = given.text("address")?;
       let Opening { timeout, .. } = given.options()?;
       let url = address_of(&address, tab.address().as_deref())?;
+      guard.remember_if_named(&url);
       tab.goto(guard, url, milliseconds(timeout).unwrap_or(OPENING)).await?;
     }
     "look" => {
