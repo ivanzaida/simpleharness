@@ -11,7 +11,7 @@ const DAY: &str = "%A, %d %B %Y, %H:%M";
 
 impl Goes {
   /// By the sentence with which `schedule` answers: `09:00` in the call says neither on which day nor in which zone.
-  pub fn read(answer: &str) -> Option<Self> {
+  pub fn read(answer: &str, planned_at: u64) -> Option<Self> {
     let (_, goes) = answer
       .strip_prefix("Planned with the number ")?
       .split_once(": it goes ")?;
@@ -22,9 +22,15 @@ impl Goes {
       }
       None => (None, ""),
     };
-    let (_, next) = goes.split_once("on ")?;
+    let (_, first) = goes.split_once("on ")?;
+    let (first, rest) = ByClock::read(DAY, first)?;
+    // If the answer was cut, "18:3" can have been 18:30.
+    if !rest.starts_with(['.', ',']) {
+      return None;
+    }
     Some(Self {
-      next: ByClock::read(DAY, next)?,
+      planned_at,
+      first,
       every,
       clock: clock.to_owned(),
     })
@@ -34,12 +40,12 @@ impl Goes {
   pub fn says(&self, words: &Words, clock: &Clock) -> Arc<str> {
     let (now, zone) = (clock.by_the_minute(), clock.zone());
     let times = Times {
-      next: self.next.millis(&zone),
+      next: self.first.millis(&zone),
       every: self.every,
       clock: self.clock.clone(),
       end: None,
     };
-    words.planned(&times, now, &zone)
+    words.planned_with_the_first(&times, self.planned_at, now, &zone)
   }
 }
 

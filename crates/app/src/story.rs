@@ -161,7 +161,9 @@ pub enum Word {
 /// By the clock of the runner's computer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Goes {
-  pub next: ByClock,
+  /// In milliseconds since 1970.
+  pub planned_at: u64,
+  pub first: ByClock,
   pub every: Option<Every>,
   pub clock: String,
 }

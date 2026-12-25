@@ -109,15 +109,14 @@ const WEEKDAYS: [&str; 7] = [
 
 pub type Values = Vec<(&'static str, String)>;
 
-/// A day and a time as a clock says them, whichever zone it is in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ByClock(DateTime);
 
 impl ByClock {
-  /// The form is that of `strptime`, and what comes after it is left alone.
-  pub fn read(form: &str, said: &str) -> Option<Self> {
-    let (read, _) = BrokenDownTime::parse_prefix(form, said).ok()?;
-    read.to_datetime().ok().map(Self)
+  /// The form is that of `strptime`. What comes after it is given back.
+  pub fn read<'a>(form: &str, said: &'a str) -> Option<(Self, &'a str)> {
+    let (read, bytes) = BrokenDownTime::parse_prefix(form, said).ok()?;
+    Some((Self(read.to_datetime().ok()?), said.get(bytes..)?))
   }
 
   /// In milliseconds since 1970.
@@ -192,6 +191,16 @@ impl Words {
       }
     };
     self.t_args("words.every.next", [("often", often), ("next", next)])
+  }
+
+  /// By now it can have begun long ago, so whether it begins as it sounds is up to the time when it was planned.
+  pub fn planned_with_the_first(&self, times: &Times, planned_at: u64, now: u64, zone: &TimeZone) -> Arc<str> {
+    let often = self.planned(times, now, zone);
+    if begins_as_it_sounds(times, planned_at, zone) {
+      return often;
+    }
+    let first = self.at(times.next, now, zone);
+    self.t_args("words.every.first", [("often", often), ("first", first)])
   }
 
   /// Nobody may allow a series that begins later than it sounds.

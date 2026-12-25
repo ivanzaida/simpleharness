@@ -431,7 +431,7 @@ impl Call {
 
   pub fn goes(&self) -> Option<Goes> {
     let (_, back) = self.back.as_ref()?;
-    Goes::read(&back.answer.text)
+    Goes::read(&back.answer.text, self.at)
   }
 
   fn answer_with_what_is_around_the_frame(&self) -> Option<Arc<ToolAnswer>> {

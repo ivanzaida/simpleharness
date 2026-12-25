@@ -80,6 +80,7 @@
       "one": "once, {{last}}",
       "other": "{{count}} times, the last {{last}}"
     },
+    "first": "{{often}}, first {{first}}",
     "hours": {
       "one": "every hour",
       "other": "every {{count}} hours"
