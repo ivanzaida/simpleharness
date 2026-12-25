@@ -295,7 +295,6 @@ async fn codex_gives_a_refused_call_and_leaves_out_looks_at_resources() {
   assert!(matches!(end, End::Done), "{end:?}");
 }
 
-/// Codex's own look asks our server, and ours asks one of the person's. Nothing else tells them apart.
 /// A script is a step of its own for 0.180.0, and so is a call of a tool that it does not have. It gives only their names.
 #[tokio::test]
 async fn codex_gives_only_the_calls_from_a_script() {
@@ -318,6 +317,7 @@ async fn codex_gives_only_the_calls_from_a_script() {
   assert_eq!(steps, expected);
 }
 
+/// Codex's own look asks our server, and ours asks one of the person's. Nothing else tells them apart.
 #[tokio::test]
 async fn codex_gives_calls_of_our_tools_that_are_called_like_its_own() {
   let list = json!({"server": "notes"});
