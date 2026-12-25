@@ -1,3 +1,4 @@
+mod address;
 pub mod named;
 pub(crate) mod planned;
 
@@ -13,6 +14,7 @@ use simpleharness_link::settings::AgentKind;
 use simpleharness_link::told::{Told, Value};
 use simpleharness_link::visible::written_out;
 
+pub use self::address::{address, is_on_this_pc, site};
 use crate::i18n::{COUNT, Part, Words, parts};
 
 const SECOND: u64 = 1000;
