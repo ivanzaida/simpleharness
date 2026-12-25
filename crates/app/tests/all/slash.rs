@@ -16,7 +16,7 @@ use crate::message_box::{both, has};
 use crate::naming::finds_what_is_drawn;
 use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{
-  self, CLAUDE, CODEX, CSV, FERRY_TIMES, Far, PHOTO_SORTER, ROUTES, codex, csv, now, skill, world_with,
+  self, CLAUDE, CODEX, CSV, FERRY_TIMES, Far, NORTHWIND, PHOTO_SORTER, ROUTES, codex, csv, now, skill, world_with,
 };
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
@@ -92,6 +92,10 @@ fn said(stage: &Stage) -> Vec<Message> {
     Ask::Say { message, .. } | Ask::SayInstead { message, .. } => Some(message.clone()),
     _ => None,
   })
+}
+
+fn is_open(ask: &Ask) -> bool {
+  matches!(ask, Ask::Open { .. })
 }
 
 fn is_commands(ask: &Ask) -> bool {
@@ -788,6 +792,38 @@ fn slash_compact_sums_up_at_once_and_leaves_the_words_in_the_box() {
 }
 
 #[test]
+fn slash_compact_waits_until_it_is_known_who_answered_last() {
+  let stage = Stage::drawn();
+  let held = stage.holds_replies(is_open);
+  let mut screen = Screen::on(&stage);
+  screen.desk.places.go(Place::Chat(CSV));
+  screen.settle();
+  let chat = shown(&screen);
+  assert_eq!(chat.opening.get_untracked(), Opening::Reading);
+  screen.click(TEXT);
+  writes(&mut screen, "/compact");
+  let rows = rows(&screen);
+  assert!(
+    rows.len() == 1 && rows[0].ends_with("nobody knows yet who answers"),
+    "{rows:?}"
+  );
+  screen.key("Enter");
+  screen.settle();
+  assert!(said(&stage).is_empty(), "another account would sum it up");
+  assert_eq!(screen.value(TEXT), "/compact");
+  drop(held);
+  screen.until("the chat is there", |_| chat.opening.get_untracked() == Opening::There);
+  screen.wait(DOUBLE);
+  screen.key("Enter");
+  screen.settle();
+  let accounts = stage.asked(|ask| match ask {
+    Ask::Say { with, .. } => Some(with.account.clone()),
+    _ => None,
+  });
+  assert_eq!(accounts, [CODEX]);
+}
+
+#[test]
 fn slash_compact_has_the_chosen_agent_say_what_works() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage);
@@ -1009,6 +1045,63 @@ fn slash_asks_for_the_skills_of_the_project_that_a_new_chat_goes_into() {
   shown(&screen).project.set(Some(PHOTO_SORTER.to_owned()));
   screen.settle();
   assert_eq!(asked_for_commands(&stage), [PHOTO_SORTER]);
+}
+
+#[test]
+fn slash_menus_of_two_windows_leave_each_other_alone() {
+  let stage = Stage::drawn();
+  let (mut one, mut two) = (opened(&stage), opened(&stage));
+  writes(&mut one, "/re");
+  assert!(one.is_there(MENU) && !two.is_there(MENU));
+  writes(&mut two, "/compact");
+  assert_eq!(names(&two), ["/compact"]);
+  assert_eq!(names(&one), ["/review", "/release", "/search"]);
+  two.key("Enter");
+  two.settle();
+  one.settle();
+  assert_eq!(names(&one), ["/review", "/release", "/search"]);
+  assert_eq!(one.value(TEXT), "/re");
+  let works = "Codex is summing up this chat for itself";
+  assert_eq!([line_of_the_summary(&one), line_of_the_summary(&two)], [works; 2]);
+  one.key("Down");
+  one.key("Enter");
+  one.settle();
+  assert_eq!(
+    (one.value(TEXT), two.value(TEXT)),
+    ("/release ".to_owned(), String::new())
+  );
+}
+
+#[test]
+fn slash_goes_on_with_an_account_that_is_signed_out() {
+  let stage = Stage::with(usage::world());
+  let mut screen = opened(&stage);
+  let with = With {
+    account: NORTHWIND.to_owned(),
+    model: None,
+    effort: None,
+  };
+  shown(&screen).chosen.set(Some(with.clone()));
+  screen.settle();
+  types(&mut screen, "/usage");
+  assert_eq!(
+    rows(&screen),
+    ["/usage Show what is used and left"],
+    "of this one nothing is known"
+  );
+  screen.key("Enter");
+  screen.awaits_id("account-menu");
+  screen.key("Escape");
+  screen.settle();
+  screen.wait(DOUBLE);
+  types(&mut screen, "/release v2");
+  screen.key("Enter");
+  screen.settle();
+  let asked = stage.asked(|ask| match ask {
+    Ask::Say { message, with, .. } => Some((message.clone(), with.account.clone())),
+    _ => None,
+  });
+  assert_eq!(asked, [(message("/release v2", Some(release())), with.account)]);
 }
 
 #[test]

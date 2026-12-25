@@ -171,20 +171,13 @@ impl MessageBox {
       State::NoAccount
     } else if chat.goes_with().is_none() {
       State::CannotSend
-    } else if self.is_known_who_answers() {
+    } else if chat.is_known_who_answers() {
       State::Ready
     } else if chat.opening.get() == Opening::Reading {
       State::NotYet
     } else {
       State::CannotSend
     }
-  }
-
-  /// Until the chat has been read, `goes_with` names the account that its project begins with, whoever has answered last.
-  fn is_known_who_answers(&self) -> bool {
-    let chat = &self.chat;
-    let (is_chosen, has_answered) = (chat.chosen.with(Option::is_some), chat.answers.with(Option::is_some));
-    is_chosen || has_answered || chat.opening.get() == Opening::There
   }
 
   fn hint(&self, words: &Words, works: bool) -> Arc<str> {
