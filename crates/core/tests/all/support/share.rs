@@ -9,6 +9,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
+/// `git` follows those within `.git`. For the other two it does not go to another computer, but Claude Code 2.1.312 did.
 pub const LEADS: [(&str, &str); 5] = [
   (".git", "gitdir: {git}\n"),
   ("vendor/thing/.git", "gitdir: {git}\n"),
@@ -35,7 +36,11 @@ pub struct Share {
 impl Share {
   /// Nobody notices a look at anything else, so all that a test leads to has to be here. A folder comes after those in
   /// it: Windows takes no new pipe whose name goes on from that of another one.
-  const FILES: [&str; 6] = [
+  const FILES: [&str; 10] = [
+    r"git\HEAD",
+    r"git\config",
+    r"git\objects",
+    r"git\refs",
     r"git\info\exclude",
     r"git\info\alternates",
     r"git\commondir",
@@ -94,8 +99,7 @@ impl Share {
     iter::from_fn(|| self.came.try_recv().ok()).collect()
   }
 
-  pub async fn comes(&mut self) -> &'static str {
-    let next = timeout(Duration::from_secs(30), self.came.recv()).await;
-    next.expect("somebody in time").expect("it listens until it is dropped")
+  pub async fn is_looked_at_within(&mut self, time: Duration) -> bool {
+    timeout(time, self.came.recv()).await.is_ok()
   }
 }

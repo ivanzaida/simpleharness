@@ -145,6 +145,9 @@ impl ClaudeCode {
       }
     }
     let exit = running.finish().await;
+    if is_going_on && exit.errors.contains(OF_ANOTHER) {
+      return Err(self.explain(Failure::SessionLost, None, asked));
+    }
     let words = last_words(&exit.errors);
     Err(AgentError::Failed(match exit.code {
       Some(code) => told!("claude_code.ended_with", code = code.to_string(), words),
@@ -371,6 +374,10 @@ const NO_MODEL: &str = "<synthetic>";
 
 const LOST: [&str; 2] = ["No conversation found with session ID", "Failed to resume session"];
 
+/// Newer versions can refuse what another account has begun, and name this switch with the reason. We go on in a
+/// conversation of its own instead, as when it is gone.
+const OF_ANOTHER: &str = "--allow-account-switch";
+
 #[derive(Default)]
 struct Transcript {
   /// Set once its tools were found to be ours alone.
@@ -444,7 +451,8 @@ impl Transcript {
     Ok(Said::Steps(steps))
   }
 
-  /// Claude Code says which tools it has 20 to 50 ms before it asks the model. Ending it here is in time.
+  /// Claude Code says which tools it has some 30 ms before it asks the model, and 2.1.358 only 12 ms. So on a busy computer
+  /// the model can have been asked by now. Ending it here is still in time: without an answer no tool is used.
   fn begin(&mut self, init: Init) -> Result<Vec<Step>, AgentError> {
     let others: Vec<_> = init
       .tools
@@ -613,7 +621,8 @@ impl Transcript {
       });
       let said = said.unwrap_or(end.subtype);
       self.failure.take().unwrap_or_else(|| {
-        if self.is_going_on && LOST.iter().any(|lost| said.starts_with(lost)) {
+        let is_lost = LOST.iter().any(|lost| said.starts_with(lost)) || said.contains(OF_ANOTHER);
+        if self.is_going_on && is_lost {
           Failure::SessionLost
         } else {
           Failure::Other(said)

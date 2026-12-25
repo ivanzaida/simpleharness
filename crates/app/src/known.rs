@@ -412,7 +412,7 @@ impl Known {
     })
   }
 
-  /// Asks the runner only the first time, and so does `models`: after that it takes `ask_again`.
+  /// Asks the runner only the first time, and so does `models`: after that it takes `ask_again` or `keeps_models_new`.
   pub fn standing(&self, account: &str) -> Signal<Said<Standing>> {
     accounts::standing(self, account)
   }
@@ -423,6 +423,11 @@ impl Known {
 
   pub fn ask_again(&self, account: &str) {
     accounts::ask_again(self, account);
+  }
+
+  #[must_use]
+  pub fn keeps_models_new(&self, shown: impl Fn() -> Vec<String> + Send + Sync + 'static) -> Effect {
+    accounts::keeps_models_new(self, shown)
   }
 }
 

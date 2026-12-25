@@ -3,14 +3,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use lurq::core::Effect;
+use lurq::core::{Effect, Signal};
 use serde_json::json;
 use simpleharness::desk::Desk;
-use simpleharness::known::{Said, SignInTo};
-use simpleharness_link::agent::Standing;
-use simpleharness_link::messages::{Ask, Reply};
+use simpleharness::known::{Mend, Said, SignInTo};
+use simpleharness_link::agent::{Model, Standing};
+use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::server::Server;
 use simpleharness_link::settings::{Account, AgentKind, Change, NewAccount, deepseek};
+use simpleharness_link::turn::FailureKind;
 use url::Url;
 
 use super::{Writes, closes, comes_back, hidden_window, is_there};
@@ -133,6 +134,124 @@ fn known_passes_over_an_answer_that_is_older_than_the_last_question() {
   older.go();
   stage.settle();
   assert!(is_last(), "{:?}", standing.get_untracked());
+}
+
+const FEW_MINUTES: Duration = Duration::from_secs(5 * 60);
+
+struct Shown {
+  models: Signal<Said<Arc<[Model]>>>,
+  is_open: Signal<bool>,
+  _keep_new: [Effect; 2],
+}
+
+impl Shown {
+  /// By two menus that open at the same moment.
+  fn by_menus(stage: &Stage, desk: &Desk) -> Self {
+    let models = desk.known.models(CLAUDE);
+    stage.until("the models are there", || matches!(models.get_untracked(), Said::Is(_)));
+    let is_open = Signal::new(false);
+    let keeps_new = || {
+      let is_open = is_open.clone();
+      desk.known.keeps_models_new(move || match is_open.get() {
+        true => vec![CLAUDE.to_owned(), DEEPSEEK.to_owned()],
+        false => Vec::new(),
+      })
+    };
+    Self {
+      models,
+      _keep_new: [keeps_new(), keeps_new()],
+      is_open,
+    }
+  }
+
+  fn open_after(&self, stage: &Stage, time: Duration) {
+    self.is_open.set(false);
+    stage.wait(time);
+    self.is_open.set(true);
+    stage.settle();
+  }
+
+  fn names(&self) -> Vec<String> {
+    match self.models.get_untracked() {
+      Said::Is(models) => models.iter().map(|model| model.name.clone()).collect(),
+      said => panic!("{said:?}"),
+    }
+  }
+}
+
+fn opus_is_new(stage: &Stage) {
+  stage.change(|world| {
+    let models = world.models.get_mut(CLAUDE).unwrap().as_mut().unwrap();
+    models[0].name = "Opus 5.7".to_owned();
+  });
+}
+
+#[test]
+fn known_asks_for_the_models_again_when_they_are_shown_and_old() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let shown = Shown::by_menus(&stage, &desk);
+  let before = shown.names();
+  opus_is_new(&stage);
+  shown.open_after(&stage, FEW_MINUTES - Duration::from_secs(1));
+  assert_eq!((asked(&stage, CLAUDE), shown.names()), ((0, 1), before.clone()));
+
+  let held = stage.holds_replies(|ask| matches!(ask, Ask::Models(_)));
+  shown.open_after(&stage, Duration::from_secs(1));
+  assert_eq!(asked(&stage, CLAUDE), (0, 2), "once for both menus");
+  assert_eq!(asked(&stage, DEEPSEEK), (0, 0), "nobody has wanted its models before");
+  assert_eq!(shown.names(), before);
+  shown.open_after(&stage, Duration::from_secs(1));
+  assert_eq!(asked(&stage, CLAUDE), (0, 2), "it is still about it");
+  held.go();
+  stage.until("the new one is there", || shown.names()[0] == "Opus 5.7");
+  assert_eq!(shown.names()[1..], before[1..]);
+}
+
+#[test]
+fn known_keeps_the_models_that_it_has_when_new_ones_cannot_be_read() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let shown = Shown::by_menus(&stage, &desk);
+  let standing = desk.known.standing(CLAUDE);
+  let before = shown.names();
+  let refuses = |kind: FailureKind| {
+    stage.answers(move |ask| {
+      let refusal = || Refusal {
+        kind: kind.clone(),
+        ..crate::support::world::refusal("No list today.")
+      };
+      let is_asked = matches!(ask, Ask::Models(_)) || kind == FailureKind::SignedOut && matches!(ask, Ask::Standing(_));
+      is_asked.then(|| Err(refusal()))
+    });
+  };
+  refuses(FailureKind::Other);
+  shown.open_after(&stage, FEW_MINUTES);
+  assert_eq!((asked(&stage, CLAUDE), shown.names()), ((1, 2), before.clone()));
+  assert_eq!(desk.known.mends(CLAUDE), None);
+
+  refuses(FailureKind::SignedOut);
+  shown.open_after(&stage, FEW_MINUTES);
+  stage.until("it is known", || matches!(standing.get_untracked(), Said::Refused(_)));
+  assert_eq!((asked(&stage, CLAUDE), shown.names()), ((2, 3), before));
+  assert_eq!(desk.known.mends(CLAUDE), Some(Mend::SignIn));
+}
+
+#[test]
+fn known_asks_the_next_runner_for_new_models_that_the_last_one_took_along() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let shown = Shown::by_menus(&stage, &desk);
+  let before = shown.names();
+  let held = stage.holds(|ask| matches!(ask, Ask::Models(_)));
+  shown.open_after(&stage, FEW_MINUTES);
+  assert_eq!(asked(&stage, CLAUDE).1, 2);
+  comes_back(&stage, &desk, || stage.crash());
+  assert_eq!(shown.names(), before);
+  opus_is_new(&stage);
+  held.go();
+  stage.until("the next one says it", || shown.names()[0] == "Opus 5.7");
+  assert_eq!(asked(&stage, CLAUDE).1, 3);
 }
 
 #[derive(Debug, PartialEq)]
