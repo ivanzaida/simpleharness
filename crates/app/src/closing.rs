@@ -134,7 +134,7 @@ impl Component for Closing {
       main(&words.t("closing.keep"))
         .id("closing-keep")
         .disabled(is_stopping)
-        .on_click(presses.once("closing-keep", move || close(&desk)))
+        .on_click(presses.once("closing-keep", move || keep_working_and_close(&desk)))
     };
     question(ctx, &opened, &words.t("closing.title"))
       .id("closing")
@@ -145,16 +145,27 @@ impl Component for Closing {
   }
 }
 
+/// Another window can have stopped everything, and then the last word counts.
+fn keep_working_and_close(desk: &Desk) {
+  let known = desk.known.clone();
+  desk.spawn(async move { drop(known.ask(Ask::KeepWorking).await) });
+  close(desk);
+}
+
 fn stop_all_and_close(desk: &Desk, stopping: &Errand, opened: &Opened) {
-  if busy_chats(&desk.known).is_empty() {
-    close(desk);
-    return;
-  }
-  let (asks, opened) = (desk.clone(), opened.clone());
-  stopping.ask(desk, Ask::StopAll, move |_| {
+  let (known, closes, dialogs, opened) = (desk.known.clone(), desk.clone(), desk.dialogs.clone(), opened.clone());
+  let stop = async move {
+    let stopped = known.stop_all().await;
     // The cross and Esc work meanwhile, and then the window is to stay.
-    if asks.dialogs.all().with_untracked(|all| all.contains(&opened)) {
-      close(&asks);
+    let is_wanted = dialogs.all().with_untracked(|all| all.contains(&opened));
+    if stopped.is_err() || !is_wanted {
+      let _ = known.ask(Ask::KeepWorking).await;
+    }
+    stopped.map(|()| is_wanted)
+  };
+  stopping.run(desk, stop, move |is_wanted| {
+    if is_wanted {
+      close(&closes);
     }
   });
 }

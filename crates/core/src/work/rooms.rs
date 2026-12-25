@@ -15,7 +15,8 @@ use tokio_util::task::AbortOnDropHandle;
 
 use super::refusal::refused;
 use super::room::{Parts, Room};
-use crate::conversation::Chat;
+use super::standstill::Standstill;
+use crate::conversation::{Chat, stopped};
 
 #[derive(Default)]
 pub struct Commands(HashMap<ChatId, Arc<Vec<Task>>>);
@@ -39,6 +40,7 @@ fn running(tasks: &[Task]) -> u32 {
 
 pub struct Rooms {
   parts: Arc<Parts>,
+  still: Arc<Standstill>,
   all: Mutex<HashMap<ChatId, Arc<Place>>>,
   commands: watch::Sender<Commands>,
 }
@@ -85,9 +87,10 @@ enum What {
 }
 
 impl Rooms {
-  pub fn new(parts: Arc<Parts>) -> Self {
+  pub fn new(parts: Arc<Parts>, still: Arc<Standstill>) -> Self {
     Self {
       parts,
+      still,
       all: Mutex::default(),
       commands: watch::Sender::default(),
     }
@@ -113,8 +116,11 @@ impl Rooms {
     chat: ChatId,
     work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
   ) -> Result<(), Refusal> {
-    let has_project = async |place: &Place| self.has_project(chat, place).await;
-    self.enter_if(chat, has_project, work).await
+    let can = async |place: &Place| match self.still.lasts() {
+      true => Err(stopped()),
+      false => self.has_project(chat, place).await,
+    };
+    self.enter_if(chat, can, work).await
   }
 
   /// `can` is asked at the door. So whoever stops the chat after that stops what comes of it, too.
@@ -131,8 +137,9 @@ impl Rooms {
       let _begins = place.door.read().await;
       can(&place).await?;
       let room = place.room.get_or_try_init(|| self.make(chat)).await?;
-      let go_on = || AbortOnDropHandle::new(tokio::spawn(go_on(room.chat().clone(), Arc::downgrade(&place))));
-      place.going_on.get_or_init(go_on);
+      let going_on = || go_on(room.chat().clone(), Arc::downgrade(&place), self.still.clone());
+      let going_on = || AbortOnDropHandle::new(tokio::spawn(going_on()));
+      place.going_on.get_or_init(going_on);
       work(room, &given_up).await
     };
     let done = done.await;
@@ -259,13 +266,15 @@ fn locked<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Whoever stops the chat stops this like all others who begin something in it.
-async fn go_on(chat: Arc<Chat>, place: Weak<Place>) {
+async fn go_on(chat: Arc<Chat>, place: Weak<Place>, still: Arc<Standstill>) {
   while chat.follows().await
     && let Some(place) = place.upgrade()
   {
     let given_up = place.given_up().clone();
     let _begins = place.door.read().await;
-    if let Some(room) = place.room.get() {
+    if still.lasts() {
+      chat.stands_still();
+    } else if let Some(room) = place.room.get() {
       // Why one cannot go is told with it.
       let _ = room.go_on(&given_up).await;
     }

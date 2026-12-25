@@ -37,6 +37,8 @@ const MOST_AT_ONCE: usize = 50_000;
 pub struct Line {
   here: Mutex<Option<Here>>,
   last_there: watch::Sender<u64>,
+  /// How often no runner could be reached.
+  not_reached: watch::Sender<u64>,
   lost_at: AtomicU64,
   again: Arc<Notify>,
   over: CancellationToken,
@@ -153,6 +155,24 @@ pub fn until_answered(
       answer => done(&known, answer),
     }
   });
+}
+
+pub async fn stop_all(known: &Known) -> Result<(), Refusal> {
+  loop {
+    let mut not_reached = known.0.line.not_reached.subscribe();
+    let another = another(known);
+    let is_gone = |connection: &Connection| matches!(connection, Connection::Gone { .. });
+    match asking(known, Ask::StopAll).await {
+      Ok(_) => return Ok(()),
+      Err(No::Lost(_)) if known.connection().with_untracked(is_gone) => return Ok(()),
+      Err(No::Lost(_)) => tokio::select! {
+        () = another => {}
+        // Without a runner nothing goes on.
+        _ = not_reached.changed() => return Ok(()),
+      },
+      Err(no) => return Err(no.refusal()),
+    }
+  }
 }
 
 async fn ask_another(
@@ -302,6 +322,8 @@ async fn carry(known: Weak<Inner>, runner: Arc<dyn Runner>) {
         // From a press that came before anybody could see that it is gone.
         let _ = again.notified().now_or_never();
         shows(Connection::Gone { why }).await;
+        // Whoever waits for a runner sees one or the other.
+        window(&known).await.0.line.not_reached.send_modify(|times| *times += 1);
         by_itself = tokio::select! {
           () = again.notified() => false,
           () = clock.after(LOOKS_AGAIN), if is_older => true,

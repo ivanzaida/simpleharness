@@ -6,12 +6,15 @@ use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
 use simpleharness_link::chat::{Begun, ChatId, Message, Picture};
 use simpleharness_link::later::{Planned, Times, When};
+use simpleharness_link::messages::Refusal;
+use simpleharness_link::told;
+use simpleharness_link::turn::FailureKind;
 use tokio::sync::watch;
 
 use super::ChatError;
 use super::database::{json, sql, title};
 use super::shared::{Shared, State, named};
-use super::waiting::{Letter, Queue, SHOWN};
+use super::waiting::{Comes, Letter, Queue, SHOWN};
 use crate::times::{LATE, Looked, Rule, Time, Wrong};
 use crate::tools::Image;
 
@@ -48,6 +51,13 @@ pub(super) struct Origin {
 impl Origin {
   pub fn is_of_an_agent_since(&self, before: u64) -> bool {
     self.agent.is_some() && self.newest_entry >= before
+  }
+}
+
+pub fn stopped() -> Refusal {
+  Refusal {
+    kind: FailureKind::Other,
+    told: told!("later.stopped").whole(),
   }
 }
 
@@ -329,7 +339,7 @@ impl State {
   }
 
   /// `true` if somebody has to begin a turn now, as after `follows`.
-  fn look_at_the_clock(&mut self, now: &ZonedDateTime) -> bool {
+  fn look_at_the_clock(&mut self, now: &ZonedDateTime, goes_since: Option<Timestamp>) -> bool {
     let (mut come, mut is_new) = (Vec::new(), false);
     self.later.plans.retain_mut(|plan| {
       if plan.held_by.is_some() {
@@ -348,16 +358,27 @@ impl State {
       return false;
     }
     come.sort_by_key(|(due, plan)| (due.at, plan.number));
+    let was_not_to_go = |due: &Time| match goes_since {
+      // If the clock was set back since then, it says nothing about this time.
+      Some(since) => due.at <= since && since <= now.timestamp(),
+      None => true,
+    };
     let (mut goes, mut is_any_missed) = (false, false);
     for (due, plan) in come {
-      let is_missed = now.timestamp().duration_since(due.at) > LATE;
+      let is_missed = was_not_to_go(&due) || now.timestamp().duration_since(due.at) > LATE;
       let number = match plan.rule.repeats() {
         true => self.later.next_number(),
         false => plan.number,
       };
       self.later.loose.extend(plan.pictures());
       let letter = plan.comes(Some(due.millis()), is_missed);
-      goes |= self.queue.comes(number, letter, (!is_missed).then(|| plan.into()));
+      let how = match is_missed {
+        true => Comes::IsMissed {
+          why: goes_since.is_none().then(stopped),
+        },
+        false => Comes::Goes(plan.into()),
+      };
+      goes |= self.queue.comes(number, letter, how);
       is_any_missed |= is_missed;
     }
     self.change_later(|later| later.comes_back |= goes || is_any_missed);
@@ -552,24 +573,28 @@ impl Shared {
     Ok(Some((Message { text, images }, by, times)))
   }
 
-  pub async fn look_at_the_clock(&self, now: &ZonedDateTime) -> Result<bool, ChatError> {
+  pub async fn look_at_the_clock(&self, now: &ZonedDateTime, goes_since: Option<Timestamp>) -> Result<bool, ChatError> {
     loop {
       let free = |state: &mut State| (state.gone || !state.goes_back).then_some(());
       self.until(free).await;
-      if let Some(begins) = self.look_unless_it_goes_back(now)? {
+      if let Some(begins) = self.look_unless_it_goes_back(now, goes_since)? {
         return Ok(begins);
       }
     }
   }
 
   /// Whoever goes back in the chat can begin a turn at the same moment, and may have begun with it since somebody has looked.
-  fn look_unless_it_goes_back(&self, now: &ZonedDateTime) -> Result<Option<bool>, ChatError> {
+  fn look_unless_it_goes_back(
+    &self,
+    now: &ZonedDateTime,
+    goes_since: Option<Timestamp>,
+  ) -> Result<Option<bool>, ChatError> {
     self.change(|state| {
       state.can_be_saved()?;
       if state.goes_back {
         return Ok(None);
       }
-      let begins = state.look_at_the_clock(now);
+      let begins = state.look_at_the_clock(now, goes_since);
       self.tell_timetable(state);
       Ok(Some(begins))
     })
@@ -717,12 +742,18 @@ mod tests {
     chat.plan(to_plan, &now).await.unwrap();
     let goes_back = |goes_back| chat.shared.change(|state| state.goes_back = goes_back);
 
+    let looks = || {
+      chat
+        .shared
+        .look_unless_it_goes_back(&nine, Some(Timestamp::MIN))
+        .unwrap()
+    };
     goes_back(true);
-    assert_eq!(chat.shared.look_unless_it_goes_back(&nine).unwrap(), None);
+    assert_eq!(looks(), None);
     assert!(!chat.is_answering());
     assert_eq!(chat.plans().all().len(), 1);
     goes_back(false);
-    assert_eq!(chat.shared.look_unless_it_goes_back(&nine).unwrap(), Some(true));
+    assert_eq!(looks(), Some(true));
     assert!(chat.is_answering());
   }
 }
