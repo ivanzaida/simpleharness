@@ -5,7 +5,7 @@
   "change": "Change",
   "change_message": "Change the message that waits: {{begins}}",
   "change_planned": "Change the planned message: {{begins}}",
-  "computer_was_off": "The computer was off or asleep",
+  "computer_was_off": "simpleharness was closed, or the computer was off or asleep",
   "messages": "Messages that wait",
   "not_sent": "not sent",
   "now": "now",

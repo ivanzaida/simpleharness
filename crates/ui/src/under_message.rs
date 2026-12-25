@@ -306,7 +306,7 @@ impl Words {
     }
   }
 
-  fn in_full(&self, at: u64, zone: &TimeZone) -> Arc<str> {
+  pub(crate) fn in_full(&self, at: u64, zone: &TimeZone) -> Arc<str> {
     let at = local(at, zone);
     let (day, month, year) = (at.day().to_string(), self.month(at.month()), at.year().to_string());
     let time = at.strftime("%H:%M").to_string();

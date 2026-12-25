@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{Begun, ChatId, Next, Picture, Question};
-use simpleharness_link::later::Every;
+use simpleharness_link::later::{Every, PlannedBy};
 use simpleharness_link::question::Who;
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::{Ended, ToolAnswer};
@@ -101,6 +101,7 @@ pub enum Says {
     at: u64,
     is_meanwhile: bool,
   },
+  OwnMessage(OwnMessage),
   Agent {
     by: Begun,
     /// `None` while its turn goes on, and also once the runner is gone, for its end is told later. Of a turn that a message
@@ -126,6 +127,14 @@ pub enum Says {
     chat: ChatId,
     title: String,
   },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnMessage {
+  pub text: Arc<str>,
+  pub by: PlannedBy,
+  pub at_in_ms: u64,
+  pub is_meanwhile: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

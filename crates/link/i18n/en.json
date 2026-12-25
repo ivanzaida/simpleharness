@@ -197,7 +197,8 @@
       "other": "{{count}} messages are planned in this chat already, and there is no room for another. Take one out first."
     },
     "gone": "This message is no longer planned: it has been sent or taken out.",
-    "held": "Another window is changing this message."
+    "held": "Another window is changing this message.",
+    "stopped": "Everything was stopped before this message was sent."
   },
   "picture": {
     "other_format": "it is broken, or neither PNG, JPEG, GIF nor WebP",
@@ -253,6 +254,7 @@
     "asks": "{{agent}} has a question",
     "needs_yes": "{{agent}} needs your yes",
     "plans": "{{agent}} has a plan",
+    "waits_in_browser": "{{agent}} waits for you in the browser",
     "stopped": "{{agent}} stopped",
     "not_summed_up": "{{agent}} could not sum up the chat",
     "chat": "{{title}} · {{project}}",

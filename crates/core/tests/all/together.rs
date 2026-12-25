@@ -215,6 +215,7 @@ impl Chat {
             words: None,
           }]),
           Question::Plan(asked) => asked.answer(PlanReply::Start { allow_edits: false }),
+          Question::InPage(asked) => asked.answer(true),
         }
       }
     };
