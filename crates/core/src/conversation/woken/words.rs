@@ -91,11 +91,11 @@ fn capital(text: &str) -> String {
   first.to_uppercase() + rest
 }
 
-pub fn end_of(text: &str, most: usize) -> String {
+fn end_of(text: &str, most: usize) -> String {
   text[text.ceil_char_boundary(text.len().saturating_sub(most))..].to_owned()
 }
 
-fn both_ends(text: &str, most: usize) -> String {
+pub fn both_ends(text: &str, most: usize) -> String {
   if text.len() <= most {
     return text.to_owned();
   }

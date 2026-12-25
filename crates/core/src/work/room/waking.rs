@@ -28,8 +28,9 @@ impl Room {
   pub(super) async fn wake_next(&self, given_up: &CancellationToken) -> Result<(), Refusal> {
     while let Some(by) = self.chat.next_to_wake() {
       let ready = async {
-        self.has_room_for(&by)?;
-        self.ready(&with(&by)).await
+        let ready = self.ready(&with(&by)).await?;
+        // Only now, for an account that says that it has money again is no longer at its limit.
+        self.has_room_for(&by).map(|()| ready)
       };
       if self
         .wake(&by, ready, Reason::Task, given_up)

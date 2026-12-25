@@ -146,7 +146,7 @@ impl News {
     }
     let printed = self.slots.iter().map(|slot| slot.note.of.printed.len()).sum::<usize>();
     if printed + of.printed.len() > MOST_PRINTED {
-      of.printed = words::end_of(&of.printed, LEAST_PRINTED);
+      of.printed = words::both_ends(&of.printed, LEAST_PRINTED);
     }
     self.last += 1;
     self.slots.push(Slot {
@@ -370,7 +370,6 @@ impl State {
     })
   }
 
-  /// What goes with it was done between `since` and `now`.
   pub fn news_go_back(&mut self, undone: Range<u64>, untold: Vec<(Begun, OfTask)>) {
     self.news.take(|slot| undone.contains(&slot.note.of.begun));
     for (by, of) in untold {
@@ -609,4 +608,47 @@ fn notes(look: &Connection, chat: ChatId, only_given: bool) -> rusqlite::Result<
     }
   }
   Ok(notes)
+}
+
+#[cfg(test)]
+mod tests {
+  use simpleharness_link::woken::TaskEnd;
+
+  use super::*;
+
+  #[test]
+  fn woken_agents_leave_no_more_than_so_much_untold() {
+    let mut news = News::default();
+    let printed = "a".repeat(32 * 1024);
+    for task in 1..=100 {
+      let by = Begun {
+        agent: "Codex".into(),
+        account: "main".into(),
+        model: None,
+        effort: None,
+      };
+      let of = OfTask {
+        task,
+        who: main_agent("Codex"),
+        call: "a".into(),
+        command: "test".into(),
+        begun: 1,
+        ended: Some(TaskEnd {
+          code: 0,
+          at: 2,
+          left_running: false,
+        }),
+        lines: Vec::new(),
+        more_lines: 0,
+        printed: printed.clone(),
+      };
+      news.add(by, of);
+    }
+    let kept = |slot: &Slot| slot.note.of.printed.len();
+    let all: usize = news.slots.iter().map(kept).sum();
+    assert!(all < MOST_PRINTED + 100 * 2 * LEAST_PRINTED, "{all}");
+    assert_eq!((news.slots.len(), kept(&news.slots[0])), (100, printed.len()));
+    let last = &news.slots[99].note.of.printed;
+    assert!(last.contains("`task_output` with `from_start` reads it."), "{last}");
+  }
 }
