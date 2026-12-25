@@ -149,6 +149,7 @@ impl Sending {
         chat: id,
         message,
         with,
+        place: None,
       },
     };
     let mut said = pin!(asking(&self.known()?, ask));

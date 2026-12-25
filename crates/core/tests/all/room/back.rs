@@ -10,7 +10,7 @@ async fn number(room: &Room, text: &str) -> u64 {
   let mut watch = room.chat().watch(0);
   loop {
     match in_time(watch.next()).await.unwrap() {
-      Next::Entries(entries) => {
+      Next::Entries(entries) | Next::Waiting { entries, .. } => {
         if let Some(Entry { number, .. }) = entries.iter().find(|entry| is_it(&entry.what)) {
           return *number;
         }

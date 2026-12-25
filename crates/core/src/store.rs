@@ -18,6 +18,7 @@ use crate::{conversation, settings};
 const VERSIONS: &[&[&str]] = &[
   &[conversation::TABLES, chat::TABLES, settings::TABLES, remembered::TABLES],
   &[conversation::TURNS],
+  &[conversation::WAITING],
 ];
 /// Another program may look into the file, and that can hold it for a moment.
 const PATIENCE: Duration = Duration::from_secs(10);
