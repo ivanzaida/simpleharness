@@ -122,10 +122,9 @@ impl Component for UnderRow {
       under,
       at: of.at,
       acts,
-      shows: match (self.is_drawn.get(), self.is_pointed.get() || is_edited) {
-        (false, _) => Shows::NotYet,
-        (true, false) => Shows::WithThePointer,
-        (true, true) => Shows::Always,
+      shows: match (self.is_pointed.get() || is_edited) && self.is_drawn.get() {
+        true => Shows::Always,
+        false => Shows::WithTheFocus,
       },
     }
   }
