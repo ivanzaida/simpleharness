@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use lurq::app::ctx::{Ctx, Placement};
-use lurq::app::events::MouseEvent;
+use lurq::app::events::{KeyboardEvent, MouseEvent};
 use lurq::components::{Column, Row, Text};
 use lurq::core::{Effect, ElementRef, Memo, Signal};
 use lurq::layout::Alignment;
@@ -38,6 +38,7 @@ pub struct Handle {
   open: Signal<bool>,
   pub(crate) is_typed_in: Signal<bool>,
   pub(crate) button: ElementRef,
+  back_button: ElementRef,
   at: Signal<Option<(f32, f32)>>,
   is_pressed: Arc<AtomicBool>,
   is_drawn: Arc<AtomicBool>,
@@ -71,6 +72,7 @@ impl Handle {
       open,
       is_typed_in: Signal::new(false),
       button: ElementRef::new(),
+      back_button: ElementRef::new(),
       at: Signal::new(None),
       is_pressed: Arc::default(),
       is_drawn: Arc::default(),
@@ -102,6 +104,10 @@ impl Handle {
 
   pub fn button(&self) -> &ElementRef {
     &self.button
+  }
+
+  pub fn back_button(&self) -> &ElementRef {
+    &self.back_button
   }
 
   pub fn on(&self, button: Button) -> Button {
@@ -169,12 +175,18 @@ pub fn menu(handle: &Handle) -> Menu {
     grows: false,
     placement: None,
     offset: None,
+    highest: f32::INFINITY,
+    enough_above: f32::INFINITY,
     page: None,
     back: None,
+    begins_at: None,
+    stops: Vec::new(),
+    hears_first: None,
   }
 }
 
 type Does = Arc<dyn Fn() + Send + Sync>;
+type Hears = Arc<dyn Fn(&KeyboardEvent) + Send + Sync>;
 
 #[derive(Clone)]
 #[must_use = "it is an element once it is put into one"]
@@ -190,8 +202,13 @@ pub struct Menu {
   grows: bool,
   placement: Option<Placement>,
   offset: Option<Offset>,
+  highest: f32,
+  enough_above: f32,
   page: Option<Arc<str>>,
   back: Option<Does>,
+  begins_at: Option<ElementRef>,
+  stops: Vec<ElementRef>,
+  hears_first: Option<Hears>,
 }
 
 #[derive(Clone, Copy)]
@@ -206,6 +223,7 @@ enum Part {
   Entry(MenuEntry),
   Lines(Vec<MenuEntry>),
   Opens(MenuItem, Box<Menu>),
+  Fills(Arc<dyn Fn(f32) -> Element + Send + Sync>),
 }
 
 impl PartialEq for Menu {
@@ -240,6 +258,17 @@ impl Menu {
   /// It reaches `beyond` past the edge of the button that it is flush with otherwise, and stands `away` from the button.
   pub fn offset(mut self, beyond: f32, away: f32) -> Self {
     self.offset = Some(Offset { beyond, away });
+    self
+  }
+
+  pub fn highest(mut self, highest: f32) -> Self {
+    self.highest = highest;
+    self
+  }
+
+  /// Heeded only in a second menu, which otherwise opens wherever there is more room.
+  pub fn enough_above(mut self, enough: f32) -> Self {
+    self.enough_above = enough;
     self
   }
 
@@ -279,6 +308,29 @@ impl Menu {
     self.part(Part::Opens(item, Box::new(second)))
   }
 
+  /// It has to be the only part of its menu, for no other gets any room.
+  pub(crate) fn fills(self, fills: impl Fn(f32) -> Element + Send + Sync + 'static) -> Self {
+    self.part(Part::Fills(Arc::new(fills)))
+  }
+
+  /// lurq closes a second menu with the left arrow before what stands in it hears of that.
+  pub(crate) fn hears_first(mut self, hears: impl Fn(&KeyboardEvent) + Send + Sync + 'static) -> Self {
+    self.hears_first = Some(Arc::new(hears));
+    self
+  }
+
+  /// By itself Tab closes a menu of lurq.
+  pub fn tab_goes_round(mut self, stops: impl IntoIterator<Item = ElementRef>) -> Self {
+    self.stops = stops.into_iter().collect();
+    self
+  }
+
+  /// Heeded when another [`Self::page`] is shown, and not as the menu opens.
+  pub fn begins_at(mut self, element: &ElementRef) -> Self {
+    self.begins_at = Some(element.clone());
+    self
+  }
+
   /// For a menu with a [`search`]: the focus stays there while the arrow keys move through the items.
   /// When the name of any line changes, it begins at its first line again, unless the one that the keys are on has a `.key(..)`.
   pub fn keeps_focus(mut self, keys: &MenuKeys) -> Self {
@@ -313,7 +365,10 @@ impl Menu {
     let goes = back.clone();
     let label = Words::of(ctx).t_args("menu.back", [("name", name)]);
     let goes = Keys::of(ctx).presses().once(id, move || goes());
-    let button = icon_button("chevron-left", &label).id(id).on_click(goes);
+    let button = icon_button("chevron-left", &label)
+      .id(id)
+      .ref_element(self.handle.back_button.clone())
+      .on_click(goes);
     let line = Row::new()
       .height(height::ROW)
       .spacing(Space::Xs)

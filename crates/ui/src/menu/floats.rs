@@ -1,6 +1,6 @@
-use std::mem;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::{iter, mem};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, FocusHandle, OutsidePress, Placement};
@@ -21,6 +21,7 @@ use crate::theme::{Space, height};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const GAP: f32 = Space::Xs.px();
+const AROUND: f32 = Space::Xs.px();
 const MARGIN: f32 = Space::Sm.px();
 const SEPARATOR: f32 = 2.0 * Space::Xs.px() + DIVIDER;
 const BESIDE_THE_BAR: Space = Space::Lg;
@@ -101,18 +102,19 @@ impl Component for Floats {
     if before.is_some_and(|before| before != menu.page) {
       // Asked with the old one, lurq gives the focus to what is still there of the page before.
       let content = ElementRef::new();
-      ctx.focus(&content);
+      ctx.focus(menu.begins_at.as_ref().unwrap_or(&content));
       *lock(&self.content) = content;
     }
     lock(&self.back).clone_from(&menu.back);
     let hides_the_ring = (begins && menu.back.is_some() && menu.keys.is_none()).then(|| self.hides_the_ring());
     // An element cuts off what reaches beyond it, and that is the shadow of the menu.
-    let content = match leaves_focus {
-      // Without it a press on what is no line takes the focus from the field.
+    let content = match leaves_focus || !menu.stops.is_empty() {
+      // Without it a press on what is no line takes the focus from where it is.
       true => Column::new().focusable(false),
       false => Column::new(),
     };
     let content = content
+      .on_key_down(self.hears_first(&menu))
       .overflow_visible()
       .align_items(Alignment::Stretch)
       .ref_element(lock(&self.content).clone())
@@ -145,7 +147,7 @@ impl Component for Floats {
         }
       });
     let free = Free::of(ctx);
-    let room = self.room(free, &handle, offset.away);
+    let room = self.room(free, &handle, offset.away).min(menu.highest);
     // The reference of `content` is another one with each page.
     let lines = Column::new()
       .align_items(Alignment::Stretch)
@@ -171,6 +173,51 @@ impl Handle {
 }
 
 impl Floats {
+  /// lurq tells a menu of a key before what stands in it, and one below another before that one.
+  fn hears_first(&self, menu: &Menu) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
+    let seconds: Vec<&Menu> = menu
+      .parts
+      .iter()
+      .filter_map(|part| match part {
+        Part::Opens(_, second) => Some(&**second),
+        _ => None,
+      })
+      .collect();
+    let all = iter::once(menu).chain(seconds.iter().copied());
+    let hears: Vec<_> = all.filter_map(|menu| menu.hears_first.clone()).collect();
+    let seconds: Vec<Handle> = seconds.into_iter().map(|second| second.handle.clone()).collect();
+    let (stops, focus) = (menu.stops.clone(), self.focus.clone());
+    move |event: KeyboardEvent| {
+      hears.iter().for_each(|hears| hears(&event));
+      let is_tab = event.key == "Tab" && !(event.ctrl || event.alt || event.meta || event.default_prevented());
+      if stops.is_empty() || !is_tab {
+        return;
+      }
+      let open = seconds.iter().find(|second| second.open.get_untracked());
+      if !event.focus_within && open.is_none() {
+        return;
+      }
+      event.stop_propagation();
+      event.prevent_default();
+      let from = stops.iter().position(|stop| match open {
+        Some(second) => is_same(stop, &second.button),
+        None => stop.focus_signal().get_untracked(),
+      });
+      let last = stops.len() - 1;
+      let to = match (from, event.shift) {
+        (None, false) => 0,
+        (Some(at), false) if at == last => 0,
+        (Some(at), false) => at + 1,
+        (None | Some(0), true) => last,
+        (Some(at), true) => at - 1,
+      };
+      if let Some(second) = open {
+        second.close();
+      }
+      focus.focus(&stops[to]);
+    }
+  }
+
   /// By itself lurq gives the first Esc to a tooltip of what stands in the menu. It tells one element after the other of a key,
   /// so this is the last one, after a field that has a use for it.
   fn closes(&self, handle: &Handle) -> Row {
@@ -242,11 +289,19 @@ impl Free {
   }
 
   fn beside(self, button: &ElementRef, away: f32) -> f32 {
+    let above = self.above(button, away);
     let button = button.bounds();
-    let above = button.y - away - self.top;
     let below = self.bottom - button.y - button.height - away;
     above.max(below).min(self.whole())
   }
+
+  fn above(self, button: &ElementRef, away: f32) -> f32 {
+    button.bounds().y - away - self.top
+  }
+}
+
+fn is_same(one: &ElementRef, other: &ElementRef) -> bool {
+  one.focus_signal().id() == other.focus_signal().id()
 }
 
 fn popup(handle: &Handle, placement: Placement, offset: Offset, leaves_focus: bool, content: Column) -> Popup {
@@ -275,13 +330,14 @@ fn popup(handle: &Handle, placement: Placement, offset: Offset, leaves_focus: bo
 impl Menu {
   fn within(self, room: f32, free: Free, measured: &Heights, begins: bool) -> ui::Menu {
     let is_open = self.handle.open.get();
-    let (width, grows) = (self.width, self.grows);
+    let (width, grows, around) = (self.width, self.grows, self.around_what_it_holds());
     let mut drawn = ui::Menu::new(self.handle.open.clone(), self.handle.button.clone())
       .submenus(SubmenuOpen::Press)
       .style(MenuPart::Panel, |style| match grows {
         true => style.min_width(width).max_width(width.max(WIDE)),
         false => style.width(width),
       })
+      .style(MenuPart::Panel, |style| style.padding_x(around).padding_y(around))
       .inline(true);
     if let Some(id) = self.id {
       drawn = drawn.id(id);
@@ -306,7 +362,7 @@ impl Menu {
       entry => entry,
     };
     let parts = with_lines(self.parts);
-    let mut takes = 2.0 * Space::Xs.px() + Space::Xxs.px() * parts.len().saturating_sub(1) as f32;
+    let mut takes = 2.0 * around + Space::Xxs.px() * parts.len().saturating_sub(1) as f32;
     let mut elements = 0;
     let mut ready = Vec::new();
     for part in parts {
@@ -315,6 +371,7 @@ impl Menu {
           entries: lines.into_iter().map(line).chain([measured.lines.ruler()]).collect(),
           max_height: 0.0,
         },
+        Part::Fills(fills) => MenuEntry::Element(fills(room.max(height::ROW))),
         Part::Opens(item, second) => {
           takes += height::ROW;
           second.handle.stands_in(self.handle.and_around());
@@ -356,22 +413,34 @@ impl Menu {
     ready.into_iter().fold(drawn, ui::Menu::entry)
   }
 
+  fn around_what_it_holds(&self) -> f32 {
+    match self.parts.iter().any(|part| matches!(part, Part::Fills(_))) {
+      true => 0.0,
+      false => AROUND,
+    }
+  }
+
   fn over(self, room: f32, free: Free) -> ui::Menu {
     let (handle, button) = (self.handle.clone(), &self.handle.button);
     let key = format!("closes-{:?}", handle.open.id());
     let closes = Element::component_keyed::<ClosesWhenGone>(key, handle.clone());
+    let around = self.around_what_it_holds();
     let room = match button.is_attached() {
+      true if free.above(button, GAP) >= self.enough_above => free.above(button, GAP).min(room),
       true => free.beside(button, GAP).min(room),
       false => room,
     };
+    let room = room.min(self.highest);
     let placement = self.placement.unwrap_or(Placement::TopEnd);
+    let is_open = handle.open.get();
+    let begins = !handle.is_drawn.swap(is_open, Ordering::Relaxed) && is_open;
     self
-      .within(room, free, handle.heights.get_or_init(Heights::new), false)
+      .within(room, free, handle.heights.get_or_init(Heights::new), begins)
       .inline(false)
       .placement(placement)
-      // lurq moves it by what lies between the line and the edge of the menu that the line is in.
-      .offset(0.0)
-      .cross_offset(Space::Sm)
+      // lurq takes what this one has around its lines for what lies between the line and the edge of the menu that it is in.
+      .offset(AROUND - around)
+      .cross_offset(AROUND + around)
       // lurq gives a second menu no handler of its own. Lying over its lines this hears each press on them, and so do they.
       .child(
         Row::new()

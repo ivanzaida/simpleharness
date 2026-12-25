@@ -20,7 +20,7 @@ use crate::chats::fork::pictures_of;
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::connection::{No, asking};
-use crate::known::{Editing, OpenChat, Opening};
+use crate::known::{Editing, Edits, Known, OpenChat, Opening};
 use crate::place::Opened;
 use crate::side::panes::{Following, Got};
 use crate::story::{Key, Line, Says};
@@ -124,14 +124,17 @@ impl Component for GoBack {
       move || dialogs.close(&opened)
     };
     let asks = self.message.as_deref().and_then(|message| {
-      let Says::You { text, pictures, at, .. } = &message.says else {
-        return None;
+      let (text, pictures, at, planned_by) = match &message.says {
+        Says::You { text, pictures, at, .. } => (text.as_str().into(), pictures.len(), *at, None),
+        Says::OwnMessage(own) => (own.text.clone(), 0, own.at_in_ms, Some(own.by.agent.as_str().into())),
+        _ => return None,
       };
       Some(GoingBack {
         id: "going-back".into(),
-        text: text.as_str().into(),
-        pictures: pictures.len(),
-        at_in_ms: *at,
+        text,
+        pictures,
+        at_in_ms: at,
+        planned_by,
         files,
         puts_back: self.puts_back.clone(),
         is_under_way,
@@ -221,8 +224,9 @@ impl Going {
     };
     // When a message is taken the box is emptied, and with it what would come into it before that.
     until(&chat.sending, |is_sending| !is_sending).await;
-    let is_gone = |editing: &Arc<Editing>| editing.earlier().is_some_and(|message| message >= before);
-    if let Some(editing) = chat.editing.get_untracked().filter(is_gone) {
+    while let Some(editing) = chat.editing.get_untracked()
+      && is_gone(&desk.known, id, before, &editing).await
+    {
       editing::goes_into_the_draft(&chat, &editing);
     }
     let gone = pictures.saturating_sub(message.images.len());
@@ -239,6 +243,19 @@ impl Going {
       desk.places.to_message_box();
     }
     Ok(())
+  }
+}
+
+async fn is_gone(known: &Known, chat: ChatId, before: u64, editing: &Editing) -> bool {
+  match editing.what {
+    Edits::Earlier { entry } => entry >= before,
+    // Nobody else has it any more.
+    Edits::Waiting { .. } => false,
+    // What an agent has planned since then goes as well, and only the runner knows when that was.
+    Edits::Planned { number: planned, .. } => {
+      let held = asking(known, Ask::HoldPlanned { chat, planned }).await;
+      matches!(held, Ok(Reply::TookOut(None)))
+    }
   }
 }
 

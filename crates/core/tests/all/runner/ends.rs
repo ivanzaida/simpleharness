@@ -34,6 +34,7 @@ use super::near::{Accounts, Asked, Near, PAGE, SigningIn, asks, near, near_in, u
 use super::screen::{Opened, Screen, is_a_sentence, say, with};
 use super::{means, means_with, project, waits_for, writes};
 use crate::sign_in::World;
+use crate::support::clock::Played;
 use crate::support::keys::MemoryKeys;
 use crate::support::model::{Model, Say};
 
@@ -150,14 +151,14 @@ fn runner_lets_nobody_sign_in_to_what_is_going() {
 }
 
 /// The next ask of a window begins only once the one before it has to wait.
-async fn begun(screen: &Screen, ask: Ask) -> Asked {
+pub async fn begun(screen: &Screen, ask: Ask) -> Asked {
   let asked = asks(screen, ask);
   screen.ask(Ask::Remembered).await.unwrap();
   asked
 }
 
 /// Nobody else can open it, so the room of this chat is not ready before this is dropped.
-fn hold_log(near: &Near, chat: ChatId) -> File {
+pub fn hold_log(near: &Near, chat: ChatId) -> File {
   let log = near.data().join("calls").join(format!("{chat}.jsonl"));
   let mut open = OpenOptions::new();
   open.write(true).create(true).truncate(false).share_mode(0);
@@ -279,6 +280,7 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
     searchers,
     usage_not_twice_within,
     notifier: _,
+    clock: _,
   } = means(Arc::new(OfSettings));
   let settings = SettingsStore::open(store.clone(), keys.clone(), folder.path());
   let settings = Arc::new(settings.await.unwrap());
@@ -298,12 +300,14 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
     agents,
     servers: Arc::new(Servers::new(keys)),
     browser: Browser::with(browser),
+    pages: Arc::default(),
     search: Arc::new(WebSearch::new(searchers.unwrap())),
     data: folder.path().join("data"),
     logs: folder.path().join("calls"),
     home,
     outputs: Outputs::with_room(150),
     lists: Default::default(),
+    clock: Played::anywhere(),
   });
   let prints = || Say::call("run_command", json!({"command": "'x' * 100"}));
   let model = Model::start([prints(), Say::text("One."), prints(), Say::text("Two.")]).await;
@@ -336,6 +340,7 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
     let message = Message {
       text: "go".into(),
       images: Vec::new(),
+      command: None,
     };
     room
       .say(message, &with(&account), None, &CancellationToken::new())
@@ -482,6 +487,7 @@ fn runner_takes_a_picture_and_gives_it_back() {
       message: Message {
         text: text.into(),
         images,
+        command: None,
       },
       with: with(&account),
       place: None,

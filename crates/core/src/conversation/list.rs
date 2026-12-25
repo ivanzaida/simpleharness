@@ -5,8 +5,10 @@ use rusqlite::Transaction;
 use simpleharness_link::chat::{ChatId, Entry, Listed, Now, Outcome};
 use tokio::sync::watch;
 
+use super::later::Timetable;
 use super::{ChatError, database};
 use crate::store::{Store, StoreError};
+use crate::times::millis;
 
 #[derive(Clone, Debug)]
 pub enum Happened {
@@ -29,6 +31,7 @@ pub(super) struct List {
   marks: Mutex<HashMap<ChatId, Mark>>,
   /// It only grows while `marks` is held.
   newest: watch::Sender<u64>,
+  pub timetable: Timetable,
 }
 
 #[derive(Default)]
@@ -46,6 +49,7 @@ impl List {
       listener: OnceLock::new(),
       marks: Mutex::default(),
       newest: watch::Sender::new(0),
+      timetable: Timetable::default(),
     }
   }
 
@@ -122,6 +126,9 @@ impl List {
         chat.now = mark.now;
         chat.ended = mark.ended.or(chat.ended);
       }
+      let upcoming = self.timetable.of(chat.id);
+      chat.next_planned = upcoming.as_ref().map(|upcoming| millis(upcoming.next));
+      chat.agent_has_planned = upcoming.is_some_and(|upcoming| upcoming.agent_has_planned);
     }
   }
 

@@ -29,6 +29,10 @@ pub fn notice(chat: &Listed, about: &Subject, settings: &Settings, now: &ZonedDa
       told!("notice.stopped", agent),
       self::why(why, account, settings, now).sentence,
     ),
+    Subject::NotSummedUp { agent, account, why } => (
+      told!("notice.not_summed_up", agent),
+      self::why(why, account, settings, now).sentence,
+    ),
     Subject::Asks { who, question } => {
       let agent = &who.agent;
       match question {
@@ -38,6 +42,7 @@ pub fn notice(chat: &Listed, about: &Subject, settings: &Settings, now: &ZonedDa
           (told!("notice.asks", agent), first.unwrap_or_default())
         }
         Question::Plan(plan) => (told!("notice.plans", agent), plan.title.clone()),
+        Question::InPage(asked) => (told!("notice.waits_in_browser", agent), asked.words.clone()),
       }
     }
   };
@@ -103,6 +108,7 @@ fn wants(approval: &Approval) -> Told {
       uri: Some(resource),
     } => told!("notice.read_from", resource, server),
     Need::ServerResource { server, uri: None } => told!("notice.list_resources", server),
+    Need::Later { message, .. } => told!("notice.later", message),
   }
 }
 
@@ -153,7 +159,8 @@ mod tests {
   use serde_json::Value;
   use simpleharness_link::approval::Mode;
   use simpleharness_link::chat::Now;
-  use simpleharness_link::question::{Choice, ProposedPlan, Who};
+  use simpleharness_link::later::Times;
+  use simpleharness_link::question::{AskedInPage, Choice, ProposedPlan, Who};
   use simpleharness_link::settings::{Account, AgentKind};
   use simpleharness_link::turn::ToolCall;
   use url::Url;
@@ -171,6 +178,9 @@ mod tests {
       mode: Mode::Write,
       now: Now::Idle,
       ended: None,
+      next_planned: None,
+      agent_has_planned: false,
+      missed: None,
     }
   }
 
@@ -224,6 +234,21 @@ mod tests {
   }
 
   #[test]
+  fn notice_says_that_a_chat_is_not_summed_up() {
+    let (agent, account) = ("Claude Code".into(), "a".into());
+    let why = Failure {
+      kind: FailureKind::Other,
+      told: Told::said("It broke."),
+    };
+    let not_summed_up = Subject::NotSummedUp { agent, account, why };
+    let [what, _, words] = of("Speed up route search", &not_summed_up);
+    assert_eq!(
+      (&*what, &*words),
+      ("Claude Code could not sum up the chat", "It broke.")
+    );
+  }
+
+  #[test]
   fn notice_reads_as_it_is_drawn() {
     let said = "Fixed. A last line without a newline is now kept, and three tests cover it.";
     let (agent, text) = ("Claude Code".into(), said.into());
@@ -254,6 +279,19 @@ mod tests {
         "Codex has a plan",
         "Last CSV row missing \u{b7} ferry-times",
         "Skip blank lines in the nightly import",
+      ]
+    );
+    let in_page = AskedInPage {
+      call: 1,
+      site: "https://harbour-office.example".into(),
+      words: "Please sign in to the harbour office. Then I can look up your berths.".into(),
+    };
+    assert_eq!(
+      asks("Codex", Question::InPage(in_page)),
+      [
+        "Codex waits for you in the browser",
+        "Last CSV row missing \u{b7} ferry-times",
+        "Please sign in to the harbour office. Then I can look up your berths.",
       ]
     );
     let until = at(16).timestamp().as_millisecond().unsigned_abs();
@@ -354,6 +392,15 @@ mod tests {
       server: "Notes".into(),
       uri: uri.map(Into::into),
     };
+    let later = Need::Later {
+      message: "Look at\nthe log.".into(),
+      times: Times {
+        next: 0,
+        every: None,
+        clock: "09:00".into(),
+        end: None,
+      },
+    };
     for (needs, words) in [
       (vec![command("npm run deploy", false)], "Wants to run npm run deploy"),
       (
@@ -381,6 +428,7 @@ mod tests {
       (vec![tool], "Wants to use Notes add"),
       (vec![resource(Some("note:1"))], "Wants to read note:1 from Notes"),
       (vec![resource(None)], "Wants to list the resources of Notes"),
+      (vec![later], "Wants to go on later: Look at the log."),
       (Vec::new(), "Wants to use a_tool"),
     ] {
       assert_eq!(wants(needs), words);

@@ -19,7 +19,7 @@ use super::models;
 use super::place::{Memory, Place};
 use super::scene::{Scene, unique};
 use super::site::{self, Site};
-use super::told::{Told, first_word, repeated};
+use super::told::{Told, first_word, in_short, keep, picked, repeated, wants_plan};
 use super::{usage, words};
 
 const WRONG: &str = "wrong";
@@ -113,6 +113,10 @@ impl Actor {
       Some(session) => (session.clone(), self.place.recall(session).ok_or_else(lost)?),
       None => (unique(), Memory::default()),
     };
+    if let Some(keep) = keep(&turn.prompt).filter(|_| turn.leaves_no_trace) {
+      let mut scene = Scene::new(self.name(), &self.place, &self.site, steps, turn, &before, 0);
+      return words::sum_up(&mut scene, keep, &before.word).await;
+    }
     let told = Told::of(&turn.prompt);
     let word = told.message.map_or_else(|| before.word.clone(), first_word);
     let window = models::window(&self.account.agent, turn.model.as_deref());
@@ -124,7 +128,11 @@ impl Actor {
     self.remember(&session, &memory)?;
     steps.send(Step::Session(session.clone())).await;
 
-    let mut scene = Scene::new(self.name(), &self.place, steps, turn, &memory, window);
+    let mut scene = Scene::new(self.name(), &self.place, &self.site, steps, turn, &memory, window);
+    if let Some(summary) = told.own_summary {
+      let known = format!("Of what was before I have only my summary:\n\n{}", repeated(summary));
+      scene.say(&known).await;
+    }
     if let Some(said) = told.before {
       let known = format!("I know what was said here while I was away:\n\n{}", repeated(said));
       scene.say(&known).await;
@@ -137,7 +145,27 @@ impl Actor {
     if told.is_begun {
       scene.say("I go on where this was cut off.").await;
     }
-    let done = words::act(&word, &mut scene, told.is_begun).await;
+    let done = match told.by_app {
+      Some(by_app) if told.message.is_none() && !told.is_begun => {
+        words::go_on(&word, &mut scene, by_app).await;
+        Ok(())
+      }
+      by_app => {
+        if let Some(by_app) = by_app {
+          let short = in_short(by_app);
+          scene.say(&format!("The app has told me this:\n\n{short}")).await;
+        }
+        match told.message.and_then(|message| Some((message, picked(message)?))) {
+          Some((message, _)) if wants_plan(message) => words::plan_first(&word, &mut scene, told.is_begun).await,
+          Some((_, picked)) => {
+            let said = format!("This is what I was told with it:\n\n{}", repeated(picked));
+            scene.say(&said).await;
+            Ok(())
+          }
+          None => words::act(&word, &mut scene, told.is_begun).await,
+        }
+      }
+    };
     memory.tokens = scene.end().await;
     self.remember(&session, &memory)?;
     done

@@ -53,12 +53,16 @@ The first word of a message says what the agent does, in every chat and with eve
 | `long` | asks for a command of thirty lines |
 | `failing` | asks for a command in which one test fails, with exit code 101 |
 | `background` | asks for a command that prints a line each second for five minutes, and goes on when the turn is over |
+| `tests` | asks for tests in the background and ends its turn; about five seconds later they have ended, one of them failed, and the agent goes on by itself |
+| `serve` | asks for a server in the background, and goes on by itself when that prints that it listens, three seconds later; a minute later it ends, and the agent is told of that as well |
+| `weeks` | asks for one command after the other in the background, a new one whenever the last is over; after 20 of them the chat waits for you. Allow them all, or take Autopilot |
 | `outside` | asks for a file outside of the project, whose folder can be trusted |
 | `question` | asks one question with three choices, and repeats the answer |
 | `questions` | asks three: choices, several choices, and one to be answered in words |
 | `plan` | goes through a plan of ten steps in about ten seconds |
 | `propose` | shows a plan and waits for the yes; what should be different is in the next one; then it does the same as `edit` |
 | `delegate` | gives a task to DeepSeek, or as DeepSeek to Claude Code; the helper asks for a command |
+| `later` | asks whether it may write to itself in two minutes, and then every five minutes, three times; the first one does `read`, the others `command` |
 | `page` | asks for a page of the web, http://ferries.example/timetable |
 | `browser` | asks to open http://ferries.example/tickets, looks at it, books a ticket there and takes two pictures |
 | `link` | opens the same page in the browser, follows its link to http://island.example/map, looks there in a second call, and comes back in a third; asks for each way |
@@ -71,7 +75,12 @@ The first word of a message says what the agent does, in every chat and with eve
 | `full` | tells of a context that is nearly full, and sums up the older part of the chat for itself for four seconds |
 | `much` | makes a chat of more than three thousand entries in about ten seconds |
 
+- What was planned for later goes at once with a clock that is ahead: write the minutes, such as `61`, into
+  `target/practice/data/practice/clock`. Do that between `stop` and the next `run`, with some hours, and it was missed. The window itself
+  goes on by the real time.
 - Anything else is answered with this list. Whatever asks can be denied, and the agent says so.
+- What the app tells an agent of its commands, that one repeats first: "The app has told me this". After Stop it is not told until
+  you write again.
 - What is sent while an agent works, it gets after its next call and repeats it: with `plan` that takes a second, and with `command`
   until its question is answered. After `slow`, which calls nothing, it begins the next turn.
 - After `broken`, `limit`, `silent` or a stop, "Try again" brings an answer, with the same account or another one.

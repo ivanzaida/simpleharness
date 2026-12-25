@@ -2,10 +2,11 @@ use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
+use jiff::ZonedDateTime;
 use serde_json::Value;
 use tokio::sync::OwnedMutexGuard;
 use tokio_util::sync::CancellationToken;
@@ -126,6 +127,10 @@ impl Door {
   pub(crate) fn forget_what_was_read(&self) {
     self.inner.known().clear();
   }
+
+  pub(crate) fn forget_what_was_read_by(&self, agent: &str) {
+    self.inner.known().remove(agent);
+  }
 }
 
 impl Toolbox for Door {
@@ -148,6 +153,7 @@ impl Toolbox for Door {
       },
       called: call.tool.clone(),
       given_up: given_up.clone(),
+      asked_at: OnceLock::new(),
     });
     Box::pin(async move {
       let _guard = given_up.drop_guard();
@@ -186,6 +192,7 @@ struct Visit {
   who: Who,
   called: String,
   given_up: CancellationToken,
+  asked_at: OnceLock<ZonedDateTime>,
 }
 
 type Changing = Option<OwnedMutexGuard<()>>;
@@ -272,6 +279,7 @@ impl Visit {
         workspace: &self.door.desk.workspace,
         known: &known,
         given_up: &self.given_up,
+        asked_at: &self.asked_at,
       })
     });
     let Plan { mut needs, act } = match plan {
@@ -304,6 +312,7 @@ impl Visit {
         Verdict::Asks(offers) => {
           return Next::Ask(Request::new(ToolCall::clone(call), needs, changes, offers));
         }
+        Verdict::Refuses(why) => return Next::Answered(self.refuse(&about, why.into())),
       },
     };
     match act {
@@ -492,6 +501,7 @@ impl Asks {
           Arc::default(),
           offers,
         ))),
+        Verdict::Refuses(why) => Err(why.into()),
       }
     });
     let Some(request) = looked.await.unwrap_or_else(|error| Err(broke(&error)))? else {

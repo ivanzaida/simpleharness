@@ -43,6 +43,17 @@ pub trait Service: Send + Sync + 'static {
 
   /// What an ask has begun has to show here before the ask is answered.
   fn works(&self) -> bool;
+
+  /// Why the runner stays without a window although nothing works. It goes into the log as it is, so there is nothing in it but
+  /// our own words. A runner of another version takes its place all the same, so that must find all that it needs.
+  fn stays_for(&self) -> Option<String> {
+    None
+  }
+
+  /// Whatever [`Self::stays_for`] says. What still works is waited for.
+  fn ends_with_its_windows(&self) -> bool {
+    false
+  }
 }
 
 pub struct Window<T: Talk> {
@@ -235,6 +246,14 @@ impl<S: Service> Host<S> {
 
   pub fn is_idle(&self) -> bool {
     self.asks.is_empty() && !self.service.works()
+  }
+
+  pub fn stays_for(&self) -> Option<String> {
+    self.service.stays_for()
+  }
+
+  pub fn ends_with_its_windows(&self) -> bool {
+    self.service.ends_with_its_windows()
   }
 
   /// If this is true, the runner has to end: no ask is answered from now on.

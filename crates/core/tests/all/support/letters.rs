@@ -18,7 +18,21 @@ pub struct Letterbox(Arc<Mutex<Vec<Meanwhile>>>);
 impl Letterbox {
   pub fn put(&self, number: u64, text: &str, images: Vec<Image>) {
     let text = text.into();
-    self.0.lock().unwrap().push(Meanwhile { number, text, images });
+    self.0.lock().unwrap().push(Meanwhile {
+      number,
+      text,
+      images,
+      is_from_app: false,
+    });
+  }
+
+  pub fn put_from_app(&self, number: u64, text: &str) {
+    self.0.lock().unwrap().push(Meanwhile {
+      number,
+      text: text.into(),
+      images: Vec::new(),
+      is_from_app: true,
+    });
   }
 
   pub fn mail(&self) -> Mail {

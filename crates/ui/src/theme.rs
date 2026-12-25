@@ -21,6 +21,7 @@ use simpleharness_link::settings::Theme;
 
 pub(crate) use self::icon::has_symbol;
 pub use self::icon::{icon, leave_unknown_symbols_empty};
+use crate::marks;
 
 const UI: &str = "Inter Variable";
 const CODE: &str = "JetBrains Mono";
@@ -457,6 +458,7 @@ const SYMBOL: &[(&str, char)] = &[
   ("circle-dashed", '\u{e4b0}'),
   ("circle-dot", '\u{e345}'),
   ("circle-user", '\u{e461}'),
+  ("clock", '\u{e087}'),
   ("copy", '\u{e09e}'),
   ("ellipsis", '\u{e0b6}'),
   ("eye", '\u{e0ba}'),
@@ -473,6 +475,7 @@ const SYMBOL: &[(&str, char)] = &[
   ("globe", '\u{e0e8}'),
   ("image", '\u{e0f6}'),
   ("image-off", '\u{e1c0}'),
+  ("keyboard", '\u{e284}'),
   ("list-filter", '\u{e460}'),
   ("loader-circle", '\u{e10a}'),
   ("lock", '\u{e10b}'),
@@ -480,8 +483,10 @@ const SYMBOL: &[(&str, char)] = &[
   ("maximize-2", '\u{e113}'),
   ("minimize-2", '\u{e11b}'),
   ("minus", '\u{e11c}'),
+  ("move", '\u{e121}'),
   ("panel-left", '\u{e12a}'),
   ("panel-right", '\u{e431}'),
+  ("pause", '\u{e12e}'),
   ("pencil", '\u{e1f9}'),
   ("pin", '\u{e259}'),
   ("pin-off", '\u{e2b6}'),
@@ -639,7 +644,9 @@ pub fn install(app: &mut App) {
   app.set_generic_family(GenericFamily::SansSerif, UI);
   app.set_generic_family(GenericFamily::Monospace, CODE);
   app.theme().apply(definition());
-  app.theme().set_keyframes(menus::grows());
+  for keyframes in [menus::grows()].into_iter().chain(marks::keyframes()) {
+    app.theme().set_keyframes(keyframes);
+  }
   app.theme().set_reduce_fades(true);
   show(app.theme(), Theme::default());
 }

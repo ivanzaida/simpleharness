@@ -16,7 +16,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::{self, Agent, Turn};
-use crate::conversation::{CutOff, Forgotten, beginning};
+use crate::conversation::{CutOff, Forgotten, MailOfHelpers, beginning};
 use crate::event::{Ended, Event, Failure, FailureKind, Step};
 use crate::tools::delegate::NAME;
 use crate::tools::tool::{Answer, Shelf};
@@ -53,6 +53,7 @@ pub struct Helpers {
   news: mpsc::Sender<Helped>,
   alone: Arc<tokio::sync::Mutex<()>>,
   known: Mutex<BTreeMap<u32, Helper>>,
+  mail: Option<MailOfHelpers>,
 }
 
 /// It has to hear all that the helpers of a chat have ever sent, or a number would be given twice.
@@ -96,6 +97,14 @@ impl Helpers {
       news,
       alone: Arc::default(),
       known: Mutex::new(known),
+      mail: None,
+    }
+  }
+
+  pub(crate) fn with_mail(self, mail: MailOfHelpers) -> Self {
+    Self {
+      mail: Some(mail),
+      ..self
     }
   }
 
@@ -227,11 +236,13 @@ impl Helpers {
       model,
       effort,
       session,
+      leaves_no_trace: false,
       in_words: None,
       parts: Vec::new(),
     };
     let mut said = Said::default();
-    let work = self.hear(number, agent::start(agent, turn, stop), &mut said);
+    let mail = self.mail.as_ref().map(|mail| mail.of(number)).unwrap_or_default();
+    let work = self.hear(number, agent::start_with_mail(agent, turn, mail, stop), &mut said);
     let ended = to_its_end(&self.news, number, work).await;
     self.remember(number, &HelperNews::Ended(ended.clone()));
     self.answer(number, &order.agent, ended, &said, &tools.did())
@@ -246,8 +257,10 @@ impl Helpers {
           self.remember(number, &news);
           tell(&self.news, number, news).await;
         }
-        // A helper has no mail.
-        Some(Event::Took(_)) => {}
+        Some(Event::Took(with)) => {
+          let all = self.mail.as_ref().map(|mail| mail.taken(number, with));
+          tell(&self.news, number, HelperNews::Woken(all.unwrap_or_default())).await;
+        }
         Some(Event::End(end)) => return Ended::from(&end),
         // A turn always ends, unless the runner itself does.
         None => return Ended::Interrupted,
@@ -395,7 +408,7 @@ impl Helper {
       HelperNews::Step(Step::Session(session)) => self.session = Some(session.clone()),
       HelperNews::Step(step) => self.cut_off.hear(&self.agent, step),
       HelperNews::Ended(Ended::Done) => self.cut_off = CutOff::default(),
-      HelperNews::Begun { .. } | HelperNews::Ended(_) => {}
+      HelperNews::Begun { .. } | HelperNews::Woken(_) | HelperNews::Ended(_) => {}
     }
   }
 }

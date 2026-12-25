@@ -34,6 +34,8 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 
 ## Tasks
 
+The state of a task that is not merged stands in Multica; see "Tasks" in `AGENTS.md`. The table here serves the scripts that build and merge.
+
 | # | Wave | Task | Agent | State |
 |---|---|---|---|---|
 | 81 | 1 | Long chats go on with DeepSeek and other APIs | long-chats | merged |
@@ -47,11 +49,30 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 89 | 3 | `@` names a file | at-files | merged |
 | 91 | 3 | The new Codex and Claude Code, and models with their versions | model-names | merged |
 | 92 | 3 | lurq 0.87.0 | lurq-0-87 | merged |
-| 93 | 4 | An agent is woken when a task ends | waking | planned |
-| 94 | 4 | Messages sent later | later | planned |
+| 93 | 4 | An agent is woken when a task ends | waking | merged |
+| 94 | 4 | Messages sent later | later | merged |
 | 95 | 4 | The last small things of the runner | last-of-the-runner | merged |
 | 96 | 4 | What the trial with the real agents has found | tried-for-real | merged |
-| 97 | 5 | Waking and later messages, the window | waking-and-later-shown | planned |
+| 97 | 5 | Waking and later messages, the window | waking-and-later-shown | merged |
+| 98 | 5 | The marks of an agent | marks | merged |
+| 99 | 6 | A browser in the side pane, for you | browser-pane | planned |
+| 100 | 6 | Pages of a window for the tool `browser` | pages-of-a-window | merged |
+| 101 | 7 | An agent in a page of the pane | agent-in-the-pane | planned |
+| 102 | 6 | The app draws on the screen | on-the-screen | merged |
+| 103 | 7 | The hands say what they do | hands-tell | planned |
+| 104 | 8 | Computer use in the chats: the runner | computer-runner | planned |
+| 105 | 9 | Computer use in the chats: the window | computer-window | planned |
+| 106 | 9 | Computer use waits less | computer-faster | planned |
+| 107 | 6 | Commands and skills by `/`: the runner | slash-runner | merged |
+| 108 | 7 | Commands and skills by `/`: the window | slash-window | planned |
+| 109 | 8 | Commands of your own in JavaScript: the runner | js-runner | planned |
+| 110 | 9 | Commands of your own in JavaScript: the window | js-window | planned |
+| 111 | 6 | What the trial of later messages has found | later-tried | merged |
+| 112 | 6 | Choosing the time from lists | time-lists | merged |
+| 113 | 8 | Worktrees: the runner | worktrees | planned |
+| 114 | 9 | Helpers side by side: the runner | helpers-together | planned |
+| 115 | 10 | Worktrees and helpers side by side: the window | together-window | planned |
+| 116 | 11 | simpleharness builds itself | builds-itself | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
@@ -373,7 +394,7 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
 - **Files.** `crates/core/src/tools/commands.rs` and `commands/`; `conversation/waiting.rs` of task 85 and what goes with it; `work/room.rs`; `instructions.rs`; `link/src/chat.rs`; the agents that practise; `crates/ui`
   and `crates/app` for the line in the chat, `side/` for the pane of the tasks; `docs/tools/commands.md`, `PLAN.md`.
 - **Given.** Task 85: how something reaches an agent within its turn, and how it begins the next one. It has to be merged first. The frames `woken-by-a-task`,
-  `woken-not-told`, `woken-enough` and `item-later`, on the page `V2 - Waking and Later`; the user has not said yes to them yet, and the runner's part does not wait for that.
+  `woken-not-told`, `woken-enough` and `item-later`, on the page `Waking and Later`; the user has said yes to them.
 - **Done when.**
   - A command that goes to the background, asked for or because it took long, tells its agent when it ends. `run_command` has `wake` for something else: `never`, or a pattern as `search` takes it, which tells
     of each line that fits as well; lines that come close together are told at once, at most every 30 seconds.
@@ -396,10 +417,10 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
 - **Files.** A new `crates/core/src/tools/schedule.rs`, a new `conversation/later.rs` with a table of its own, `work/room.rs`, `work/program.rs` where the runner ends by itself, `work/room/kit.rs`; `link`; the message
   box, the rows above it and the approval in `crates/ui` and `crates/app`; `docs/tools.md`, a page of its own there, `PLAN.md`.
 - **Given.** Tasks 85 and 86: the rows of what waits, the pencil and the cross. The frames `send-later-menu`, `send-later-a-time`, `messages-planned`, `message-missed`, `schedule-to-allow` and `item-later`, on the page
-  `V2 - Waking and Later`; the user has not said yes to them yet.
+  `Waking and Later`; the user has said yes to them.
 - **Done when.**
-  - Once something is in the box a small clock stands right of the "+", "Send later": in an hour, tomorrow at 9:00, or at another time, with a day, a time and whether again: every day, every weekday, every so many
-    minutes, five at least. Send stays where it is and as it is. A time that is over or no time at all says so there. What is planned stands in the rows above the box with its time, a pencil and a cross, and, while
+  - Once something is in the box a small clock stands right of the "+", "Send later": in an hour, tomorrow at 9:00, or at another time, with a day, a time and whether again, all three chosen from lists: section 112 says how. Send stays where it is
+    and as it is. A time that is over says so there. What is planned stands in the rows above the box with its time, a pencil and a cross, and, while
     nothing works, an arrow that sends it now. The sidebar shows a small clock in a column of its own beside a chat that has some.
   - `schedule` takes the message, `at` or `every`, and `until` or `times`; it lists what is planned in this chat and takes one back. The time is that of this computer, and the answer says it whole, with the day.
     Planning asks the person, with the message, the time and how often, except in Autopilot. An agent finds the tool through `find_tools`. 20 for a chat at most; what an agent
@@ -452,7 +473,7 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
 - **Goal.** What tasks 93 and 94 do in the runner can be seen and used in the window, and all three go into `master` together.
 - **Files.** `crates/ui`: new parts with their pages in the handbook, `message_box.rs`, `waiting.rs`, `sidebar.rs`; `crates/app`: `chat/`, `story/`, `sidebar/`, `side/`; their texts; `PLAN.md`.
 - **Given.** The runner's parts are approved and on `worktree-wf_619a162a-28c-3` (93) and `worktree-wf_30e096b8-b30-3` (94). They are not in the module's branch, for without this task an agent would go on by itself with no word
-  of why. `link/src/woken.rs` and `docs/tools/later.md` say what the runner tells and takes. The nine frames of the page `V2 - Waking and Later`, as pictures in `target/frames`. It begins once the user has said yes to them.
+  of why. `link/src/woken.rs` and `docs/tools/later.md` say what the runner tells and takes. The nine frames of the page `Waking and Later`, as pictures in `target/frames`. It begins once the user has said yes to them.
 - **Done when.**
   - All that the frames show, in each state of `item-later`, dark and light, in a narrow window and by keyboard; what sections 93 and 94 say about the window.
   - The quiet line stands for `Woken` and `WokenMeanwhile`, also after a restart, in a chat that was retold and in one that was forked. "Tell it now", "Tell it with ..." and "Go on" do what they say.
@@ -460,5 +481,366 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
   - From 94: the question of an agent has no word twice ("Go on on 28 December 2027 at 09:00 with ...").
   - One whole test with the agents that practise for each: a task that ends after the turn, and a message planned, changed, missed and sent.
 - **Not here.** The tool `goal`. Planning for other chats.
+
+### 98. The marks of an agent
+
+- **Goal.** The agent's cursor, the frame around what it uses and the sign that it is at work are components of `ui`, for the browser in the side pane (101) and for computer use on the screen, which our app draws as well.
+- **Files.** New: `crates/ui/src/marks.rs` with `marks/{cursor,frame,sign}.rs`, `crates/ui/i18n/en/marks.json`, `crates/handbook/src/pages/marks.rs`, `crates/ui/tests/all/marks.rs`. Of what is there only the lines that name them.
+- **Given.** The pictures `item-computer-use`, `agent-...`, `two-monitors-under-control`, `browser-agent-at-work` and `browser-narrow` in `target/frames`; `words::agent_symbol`; `PLAN.md`, "Added to the first version".
+- **Has to offer both.**
+  - *Cursor*: the agent, what it does (moves, presses, types, scrolls, holds, waits) and a point. Its tip is exactly there. How long its glide takes and how far it reaches around the tip are public, so that a caller presses after it
+    has arrived and can size a window around it. It does not move itself. Each click plays the rings once, also two at the same place.
+  - *Frame*: fills what it is given, with the corners as an argument (a pane, a window, none where it is maximised or a monitor), its two strengths of line, and faint while the agent waits.
+  - *Sign*: every state of the drawing, whole and small, and says that Stop, "Open chat" or the words were pressed. When it is small is for whoever shows it to say. Only computer use needs it. The name
+    of a program or a count of monitors is given to it. A long name is cut, the agent's name and Stop never.
+  - The colour of each agent and the line of contrast beside it as values. All on a transparent ground, without the app's `Desk`, never taking the focus, and never a press but for the sign's buttons and words.
+  - `Button` has a key after its label, as in "Stop Esc".
+- **Done when.**
+  - Each state of the drawing is in the handbook, dark and light, on a dark and on a light ground, at 100 and 150 percent.
+  - With the animations of Windows off the cursor is there at once. A press on cursor or frame reaches what is under it: a test.
+  - Cursor and frame are the first commit, so that 101 need not wait for the sign.
+- **Not here.** Windows over other programs, hiding them from pictures, where the sign stands.
+
+### 99. A browser in the side pane, for you
+
+- **Issue.** LURQ-26 in Multica.
+- **Goal.** You open a server of this PC or any page beside the chat and use it. This alone is useful and goes into `master` by itself.
+- **Files.** `ui`: new `browser.rs` with its folder, `browser.json`, a page of the handbook, `details/environment.rs`. `app`: new `web.rs` with `web/{system,pages,rules}.rs`, `side/browser.rs`, `browser.json`; lines in `place.rs`,
+  `side/panes.rs`, `side/details/`, `chat/transcript/row.rs`, `desk.rs`, `start.rs`, `closing.rs`; tests with a `Web` that a test plays, as there is an `Outside`.
+- **Given.** All pictures `browser-...` and `item-browser`. `lurq_browser` 0.87.0, its source also in `target/handover/lurq-browser` of the main checkout, its guide in the repository of lurq. The `ui` half has every state of
+  them, also those that 101 uses, among them the small box "Codex is using this page." with `Close anyway` and `Keep open`.
+- **Done when.**
+  - It opens from the row `Browser` in the card Environment, from the card `Browser`, and from an address in the chat that is a server on this PC. All other addresses open in the person's own browser, as today, and a small button
+    beside them opens them in the pane. Tabs, address, back, forward, reload or cross, "Open in your browser", "Copy
+    address" and "Sign out of this site" work.
+  - Three kinds of profile: yours, kept; one kept for each project, for servers on this PC; one of its own for each page that an agent opens (101). An address that you type decides anew which it is. A link or a redirect stays in
+    its page, so that signing in through another site works.
+  - Only `http` and `https` are opened. A new window of a page becomes a tab of the same profile; one that no person asked for is refused. A navigation is decided on the spot: one that waits is begun anew without its form.
+  - "Does not answer", "does not exist" and "No internet" stand in place of the page, never the browser's own page.
+  - `alert`, a list, a date, a file, a download, a permission, a bad certificate and a sign-in of HTTP have been looked at in both themes. The words of `Locale::web` are ours.
+  - With the focus in the page, Ctrl+Enter allows no approval and Ctrl+K opens no search.
+  - Closing the pane puts it away, and its pages stay on the card. Closing a tab ends its page. Neither asks here.
+  - The browser starts with the first page and ends five minutes after the last. After the window is closed no `msedgewebview2.exe` of ours is left.
+  - Two windows at once both open pages, and a sign-in in one counts in the other.
+  - Whole tests with the real WebView2 and a server of the test, with no window to be seen: load, fail, sign in, start again, still signed in, sign out.
+- **Decided by the user** on 25 December: where addresses open, as above, and the exception for `src/web/` in `AGENTS.md`.
+- **Not here.** Agents, and so the menu "You and agents". "Running now", "Opened before", zoom, "Ask Codex to start it", downloads in a row of our own, and cards of our own for a page that crashed or hangs: a second step.
+
+### 100. Pages of a window for the tool `browser`
+
+- **Issue.** LURQ-27 in Multica.
+- **Goal.** A script of an agent can work in pages that a window shows, and can ask the person there. The tool stays one: `page` and `browser.newPage()` are the hidden pages of today, `browser.show(address)` and `browser.shown()`
+  are pages in the pane. The script itself runs where it does now; only single acts travel to the window, so no script of an agent ever runs in a page of the pane.
+- **Files.** `link`: new `pages.rs`, lines in `messages.rs`, a new kind of question in `chat.rs` and `question.rs`. `core`: new `work/pages.rs` and `tools/browser/shown.rs`; `work/windows.rs`, `work.rs`,
+  `tools/browser/{calls,run,pages}.rs`, `browser/script.js`, `question.rs`, `conversation/`, `work/notices/words.rs`; the agents that practise; `docs/tools/web.md`.
+- **Given.** `Window::tell_at_its_pace`, `Window::gone`; `Guard::may_open`; the clock that stands still while the person is asked. It begins from the module's branch once 97 is in it.
+- **First commit.** The messages, from which 101 begins: `News::InPage { call, chat, who, page, does }` to one window, `News::LeavePage(call)` when it is given up, `Ask::PageSays { call, answer }` with a text, a picture, address,
+  title and problems, or why not, and `Ask::PageWaits { call, for_person }`, while which the clock stands still.
+- **Done when.**
+  - `show`, `shown`, `look`, `click`, `fill`, `press`, `selectOption`, `mouse.wheel`, `waitForSelector("text=...")`, `waitForURL`, `screenshot`, `problems`, `ask` and `close` work. A target is a number or `text=`. All else says what
+    to do instead: `evaluate`, files, hover and sizes are for `page`.
+  - Opening a site asks as today. If a page is at another site than what was allowed, that is asked before the next act.
+  - Every wait for a window ends: by the answer, by Stop, by the window going, by 60 s. An act is never done twice and never moved to a hidden page. A test for each, with what the model reads: that no window is open and what it can
+    do then; that the window went while an act ran, that nobody knows whether it was still done, and that page, text and sign-in are gone; that the person has closed the page or taken it for themselves.
+  - `ask` has the chat wait for the person, with dot and notice of Windows. "Done", "Not now" (which is an answer and no error), Stop and the end of the window each end it once.
+  - What a page says stands between the two lines with the code. The description says when to use which: what the person should see or do is in the pane, the agent's own checks in `page`.
+  - Agents that practise use both kinds. Without a window all of today works unchanged.
+- **Not here.** The window.
+
+### 101. An agent in a page of the pane
+
+- **Issue.** LURQ-28 in Multica.
+- **Goal.** You see an agent work in the page, can take over, close the page, and are asked there.
+- **Files.** `app`: new `web/agent.rs`; `web/rules.rs`, `side/browser.rs`, `side/panes.rs`, `story/steps*`, the words of the message box, `closing.rs`; tests; `PLAN.md`. Begins after 98, 99 and 100.
+- **Given.** `Desk` of `lurq_browser` with `shows_agent(false)`; the pictures `browser-agent-at-work`, `browser-agent-asks-you`, `browser-narrow`, `browser-close-while-in-use`; "Keep working without the window?".
+- **Done when.**
+  - Row, frame, cursor, the symbol in the tab and the sign at the step are as drawn. An agent is shown with `Moves` before its first press and after a wait, or old rings would play again. The cursor arrives before the press: the crate does not say where it presses, so the point is found first.
+  - **While you press, type or scroll in the page, after "Take over" and while you are asked, no tool reaches the page, neither acts nor reads.** The crate holds back acts only, so we hold back the reads (`AgentOptions::on_use`).
+    Tests: a password typed in each of the three is in no answer and no picture. Before that it is tried and written down what `read` and `look` give for a password field, for one that the page makes readable and for one that is
+    made readable by the browser's own eye.
+  - "Only you" and "You and agents" as drawn. An agent is not told of a page that is only yours. One of yours that you let agents into counts for the site it is at: an agent cannot take it to another, and when it goes there the
+    agents are out.
+  - During an act of an agent a file dialog, another program and a download are refused, and a dialog of the page is answered with "Cancel"; the agent is told each.
+  - *Closing a page in use.* "In use" means that an agent has worked in it in a turn that still runs. The cross of its tab or of the pane shows the small box in the middle of the pane: "Codex is using this page.", `Close anyway` and
+    `Keep open`, the main one, which has the focus and is what Esc does. Only the page is dimmed; the rest of the window and the agent work on. After `Close anyway` the page and the agent's call end, and its turn goes on; the other
+    pages stay on the card. A page in use that is not in front comes to the front first, and two have one box. If the turn ends, the box goes and nothing is closed. Where no agent uses a page nothing is asked; another pane in its
+    place, another chat and minimizing are no closing.
+  - *Closing the window.* One question, the one that is there. When a page is in use it has one more sentence: "Codex is using a page in this window. The page closes with it, and Codex goes on without it." With several: "Agents are
+    using 2 pages in this window. ..." An open small box goes when it comes. If a chat waits only for something that you should do in a page, the sentence about a question that waits is not there.
+  - A whole test with an agent that practises: open, press, take over, give back, ask, close the page, go on. Whoever runs the module tries it with the real Claude Code and Codex.
+- **Not here.** What stands under "Not here" of 99.
+
+### 111. What the trial of later messages has found
+
+- **Issue.** LURQ-23 in Multica.
+- **Goal.** After "Stop everything and close" nothing runs, and one sees which words are an agent's.
+- **Files.** `core`: `work.rs`, `work/program.rs`, `conversation/later.rs`; `app`: `closing.rs`, `chats.rs` where a chat is deleted, `story/`, `chat/waiting.rs`, `sidebar/` and `desk.rs` for the focus; `ui`: `woken.rs`, `waiting.rs`, `dialogs.rs`;
+  texts, tests, `PLAN.md`, `docs/tools/later.md`.
+- **Given.** `item-closing-with-planned`, `item-own-message`, `item-later`, `closing-while-working`. A trial of 25 December: with messages planned in four chats, one of them in Autopilot, the runner stayed after "Stop everything and close", sent the
+  next message a minute later, and the agent ran a command with no window open.
+- **Done when.**
+  - After "Stop everything and close" the runner ends, whatever is planned. What is planned is kept, and goes at its time only if the app is open again by then; else it is missed, with its row and its dot. No turn begins between the press and
+    the end. The same with two windows, with a message that goes at that very moment, with one that is being changed, and with a task that ends just then.
+  - The question names the chats with planned messages, below those that work, with the time of the next one: "today at 14:50", "tomorrow at 9:00", "Thursday at 9:00". A long name gives way, the time never. A chat that is there for something
+    else already is not there twice. As they may be behind "Show more", a sentence names their number: "Messages are planned in 2 chats. If you stop everything, they are not sent until you open simpleharness again." If nothing else is going on, a message that an agent has planned is asked about like its work; one that only the person has planned is not, and goes without the window as before.
+  - A message that an agent has planned stands in the chat as a line and not in the bubble: the clock, its words on one line, "planned by Claude Code", and which of how many if it repeats; a click shows all of them below it, as high as what a command has printed, and then they scroll. The tip says when it went, with the day. The person's own stays in the
+    bubble. After a restart, in a chat that is retold or forked, in the search and in what is copied it is told apart as well. Going back to it brings nothing into the box that the person has not written.
+  - Ctrl+N, Ctrl+K and every other shortcut that opens something leave the focus where one can type, also when it was on a button of a planned or a waiting row, or on anything else that goes away by it.
+  - "Delete this chat?" says that its planned messages go with it, if there are some. The tip over a missed time says "simpleharness was closed, or the computer was off or asleep". In a window 480 px wide the time of a series is not cut in the middle of a word: what
+    repeats stands there, and when it is next goes first when there is no room.
+- **Not here.** The page "Another time", which is 112.
+
+### 112. Choosing the time from lists
+
+- **Issue.** LURQ-24 in Multica.
+- **Goal.** One chooses when a message goes without typing. The user, on 25 December: "we need time picker instead of raw input".
+- **Files.** `ui`: `send_later.rs` with its folder, its page in the handbook, `i18n`; `app`: `chat/message_box/` where the clock is; tests; `PLAN.md`, `docs/tools/later.md`, sections 94 and 97 here where they speak of typing.
+- **Given.** `item-choosing-the-time`, `send-later-a-time`. lurq has `TimePicker` in `src/ui/time_picker.rs`, a field that is typed in with columns below it: read it, and take from it what fits, for its field is what is not wanted.
+- **Done when.**
+  - Time is a row as Day and Repeat are. Its list has the hours and, five apart, the minutes; opens right above its row and lies over the page, as high as there is room, with what is chosen in sight; also in a window of 480 by 480 and at 200
+    percent. Day and Repeat open the same way.
+  - A click or Enter on an hour takes it and goes on to the minutes; on a minute it takes that and closes the list. Up and down move, left and right change the column, digits go to a number, also the two of "18" typed at a usual speed; Esc closes
+    the list and keeps what was taken, and only the next Esc closes the page. Tab goes on to the next row and never closes the page nor loses anything.
+  - Nothing that is over can be chosen: it is grey, for today from the hour on, and in the hour of now for the minutes. A choice that would be over because of another day or hour moves to the next five minutes that are still to come. If the page
+    stands open until its time is over, it says "Today at 14:25 is over." and does not send. From 23:55 on today is grey.
+  - Repeat has never, every day, every weekday, every 2 hours, every hour, every 30 and every 10 minutes. With hours or minutes the time is that of the first one.
+  - A planned message with a time, a repeat or a day that is in no list, as agents plan them, opens with exactly that, in a row of its own until the menu closes; changing only its words changes none of it.
+  - The clock may go over an hour that is there twice or not at all: what one chose is what the row then says.
+  - A screen reader hears both columns as lists with what they hold, and what is chosen.
+- **Not here.** A clock of twelve hours. The app writes 9:00 and 18:30 everywhere.
+
+## Computer use, in the chats and on the screen
+
+Tasks 102 to 106. The user decided on 25 December that computer use belongs to version 1. How it acts is built on branches of its own, with `modules/computer-use.md`; 103 to 106 begin once that is in this module's branch. Why it is
+built as follows stands in `target/handover/plans/computer-use-on-screen.md` of the main checkout, whose sections 2, 3 and 5 each of these tasks reads. Decided by the user: our app draws, "Allow" on a program holds for the whole
+chat, the switch is off at first. The pictures are `item-computer-use`, `item-computer-use-in-a-chat`, `approval-app`, `settings-general`, `agent-...` and `two-monitors-under-control` in `target/frames`.
+
+No agent runs a test that needs the real screen, mouse or keyboard: whoever runs the module does, and the brief says which.
+
+### 102. The app draws on the screen
+
+- **Goal.** `simpleharness.exe --on-screen`, which the runner starts for as long as an agent uses the PC, shows cursor, frame and sign as it is told, and sends Stop back. So they are there also when no window is open.
+- **Files.** `crates/link/src/on_screen.rs` (first commit: the messages, and how long a glide takes, as one function for both sides), `crates/app/src/on_screen.rs` and its folder, the branch in `main.rs`; tests; the features of
+  `windows-sys` for it.
+- **Given.** The parts of 98: `marks::{Cursor, Frame, Sign}`. A cursor that is told a new point glides by itself; whoever moves its window gives it the same point each time and moves the window. Rings play when the number of a press
+  changes, and not for a press that the cursor is mounted with, so an agent is first shown with something else. `Cursor::glide` calls the function of `link` from now on. Orders come as lines of JSON on its input, and it ends when
+  that closes. What it says is `Ready`, `Alive` and `Stop`, nothing else.
+- **Done when.**
+  - First, with windows of its own: what `WindowFromPoint` says of a window that lets the pointer through, the order in front of and behind another window, and a picture of the window below.
+  - The frame is a window right above the agent's, never owned by it (else it would be in the agent's pictures as its menu), and never topmost unless that one is. It follows within 50 ms, lies under what covers it and inside the edge
+    when maximised, and goes when the window is minimised or closed. The cursor has the same place in the order.
+  - Each monitor on which an agent works has a sign, at 100 and 150 percent in its place: small after five seconds, whole under the pointer; it can be dragged, moves aside for the Start menu and for a press under it, and beside the
+    pill a click reaches what lies there. The signs of two agents stand above each other, and the pointer over one names its chat.
+  - Each of its windows bears a mark that the hands can read (`SetPropW`). None takes the focus or stands in the taskbar or in Alt+Tab. They can be seen over Parsec and in recordings, for who watches from afar needs Stop most.
+  - `marks::Sign` has the two states that came later, under "More signs" in `item-computer-use-in-a-chat`: "is starting Paint", and "waits for the mouse, Claude Code has it" with the pause and without the key.
+  - A click on the words opens the chat, also when no window is open, and that window outlives this program: it is not started from within the runner's job.
+  - A line that it does not know, another version of the runner and a closed input each end well.
+  - Where things go is tested as plain functions. With the real screen: `live_on_screen_...` for order, focus, two monitors and a click.
+- **Not here.** Who starts it. The hands. Settings.
+
+### 103. The hands say what they do
+
+- **Issue.** LURQ-35 in Multica.
+- **Goal.** Each act is told before it happens, also one by control or message, and our own windows never disturb the hands.
+- **Files.** `hands.rs`, `hands/messages.rs` (first commit: the news), `hands/act.rs`, `act/person.rs`, `act/desk.rs`, `look/whose.rs`, `tests/all/hands_act*`.
+- **Done when.**
+  - The news: which window is used; where it goes, before the aiming, and again if the aim finds another place; presses with their number; the beginning and the end of typing and scrolling; a drag with its whole way; that it has the
+    mouse; that it waits for the person. No typed text and no title is in it.
+  - An act begins once the glide is over and never waits more than 250 ms for it.
+  - A click under the sign waits until that has gone, 300 ms at most, and is then refused as today. A click of the person on the sign changes nothing for `front.rs`. Our windows are in no list of programs.
+  - Esc is told as such, for it has to do what Stop does.
+  - `live_hands_know_where_the_person_was_before_an_app_came_over_it` clicks blindly: on 25 December its click met a full-screen window of another program that lay in front. It looks what lies there before each click, never clicks a
+    stranger's window, and passes with such a window in front. With the real screen: all six `live_hands_...`.
+- **Not here.** Drawing. Reading faster.
+
+### 104. Computer use in the chats: the runner
+
+- **Issue.** LURQ-36 in Multica.
+- **Goal.** With the switch on, every agent of a chat has the tool, asks for it, and is seen and stopped.
+- **Files.** `link/src/approval.rs`, `settings.rs`, `tools.rs` (first commit), `link/i18n`; in core `tools/approval.rs`, `tool.rs`, `door.rs`, `tools/computer.rs` with its folder, `agent/`, `conversation/list.rs`, new
+  `work/on_screen.rs`, `work/room/kit.rs`, `work.rs`, `work/notices/words.rs`; the agents that practise, `prove`; `scripts/dev.py`, whose `open` copies the hands too; `docs/tools/computer.md`, `approval.md`, `docs/tools.md`.
+- **Given.** `Act::asking` and `Asks::allow`, as `browser` has them.
+- **Done when.**
+  - A program is asked for once in a chat, and the mouse and keyboard once, in the two modes that ask; Autopilot runs. What is refused is refused there too. All three agents and helpers alike.
+  - Off, the tool is in no request and in no count of tools. A change counts from the next message.
+  - A model that sees gets pictures in its size, and one that does not is told of no points.
+  - One agent at a time has the mouse, over all chats: today only the scripts of one chat wait for each other. Another waits 30 seconds and is then told.
+  - Stop on the sign and Esc end the turn, or the helper. No key and no button stays held.
+  - `--on-screen` starts with the hands, and no program is used before it is ready, for 10 seconds at most. It ends after 5 minutes without use, and starts anew after a crash and after 3 seconds of silence; meanwhile the real mouse is not
+    used. After the third failure in a minute the call ends with a sentence: nobody works on the screen unseen. A runner that is killed leaves nothing on the screen.
+  - "Needs your yes", "has a question" and "has a plan" reach the sign in the words of the notice of Windows.
+  - All with stand-ins for the hands and the app.
+- **Not here.** What the window shows.
+
+### 105. Computer use in the chats: the window
+
+- **Issue.** LURQ-37 in Multica.
+- **Goal.** One reads what is asked, switches it on, and sees what was done.
+- **Files.** `app/src/chat/approval/words.rs`, `story/steps.rs` and `story/steps/`, `settings/general.rs`, `chat/under_box.rs`, `chat/servers_menu.rs`, their texts and tests. Begins from the first commit of 104.
+- **Done when.**
+  - The questions, the steps and the switch are as in `item-computer-use-in-a-chat`, `approval-app` and `settings-general`: the maker or "maker unknown" with the file, what a yes means, the warnings for browsers, editors, Explorer and the
+    settings of Windows, "Allow in this chat". A program that was denied or is never allowed is not said to have been used.
+  - A step has its script, answers and pictures in it, as that of the browser. The number of tools goes by the switch.
+  - `dev.py run` shows all of it with an agent that practises and touches no program.
+- **Not here.** The browser in the side pane.
+
+### 106. Computer use waits less
+
+- **Issue.** LURQ-38 in Multica.
+- **Goal.** The two scripted tasks take half the time and are as safe. On 25 December the form took 58 seconds for 17 inputs and the table 39 for 5.
+- **Files.** `hands/look.rs`, `look/picture.rs`, `look/controls.rs`, `hands/act.rs`, their tests; the time of each action in the table of `prove`.
+- **Done when.**
+  - First the time of each part is measured and written into `modules/computer-use.md`. The plan names where it probably goes: the window is read six to eight times for each input.
+  - An input reads the controls at most three times. The aim right before the act, the 200 ms of quiet, the second in which something may happen, and the pauses for the person stay.
+  - Every test of `look` and `act` passes unchanged. With the real screen: the form in 30 seconds and the table in 20, or why not.
+
+## Commands and skills by `/`
+
+Tasks 107 and 108. The user asked for them on 25 December and has said yes to the pictures `slash-menu`, `slash-skill-chosen` and `slash-item` in `target/frames` (page `Chat`); the last one holds the rules. Prompts of MCP servers
+are left for later.
+
+### 107. Commands and skills by `/`: the runner
+
+- **Issue.** LURQ-29 in Multica.
+- **Goal.** A person can pick a skill, ask for a plan that holds, and have a chat summed up when they want it, with each agent alike.
+- **Files.** `link`: new `commands.rs`, lines in `messages.rs` and `chat.rs`; `core`: `skills.rs`, `instructions.rs`, `conversation/`, `agent/` where a session begins anew, `tools/plan*`, the agents that practise; `docs/tools/skills.md`,
+  `docs/tools/questions.md`, `PLAN.md`.
+- **First commit.** What the window asks and is told: the skills and own commands of a project, each with its name, its description or the first line of its text, whose it is, and why it cannot be used; and a message that carries what
+  was picked.
+- **Done when.**
+  - The list has the skills as agents find them, and the files in `.claude/commands` of the same places, also in folders below them (`deploy/site.md` is `deploy:site`). One with `user-invocable: false` is left out, one with
+    `disable-model-invocation: true` is in it. It is made anew when it is asked for, and is quick with 500 of them.
+  - A skill that was picked goes to the agent whole, with the message, as if it had loaded it: no step, no question. `$ARGUMENTS` and `$1` to `$9` become what was written after it; without a place for them the words stand below. A command in
+    `` !`...` `` is not run, and the agent is told so. The chat keeps what was picked, so that it is blue after a restart and its file can be opened.
+  - With `/plan` the turn can only read, whatever the mode of the chat, until the person says yes to a plan, and the yes sets the mode of the chat again. Closing the plan without a yes ends it. Tests: an agent that tries to write before
+    the yes is refused, also through a command and a helper.
+  - `/review` is a text of ours that names what this chat has changed. `/init` puts today's request for an `AGENTS.md` into the box.
+  - `/compact`, with words on what to keep: first it is tried whether Claude Code and Codex can be asked for it with what we start them with. Where not, we do it: the agent writes the summary in a turn that is not shown as one, its session begins
+    anew and is told the summary, as an agent that joins a chat is. The chat keeps everything. It waits like a message while an agent works, says when it works, when it is done and why it failed, and after a failure nothing has changed.
+- **Not here.** The menu. Commands in JS.
+
+### 108. Commands and skills by `/`: the window
+
+- **Issue.** LURQ-30 in Multica.
+- **Goal.** `/` at the beginning of a message opens the menu, and it does what the pictures say.
+- **Files.** `ui`: what the menu of `@` has, for both; `message_box.rs`; `app/src/chat/`: beside the menu of `@`; `story/`, `under_box.rs`; texts, tests. Begins from the first commit of 107.
+- **Done when.**
+  - All of `slash-item`: the two groups with nothing typed and one list by the best match after the first letter, the whole name before a beginning before a word of a description; "Show more"; names from elsewhere; what is not possible, in
+    grey with the reason; "/vim is not here"; nothing found.
+  - Enter, Tab and a click take what is marked, Esc closes. A name typed by hand counts. What goes with the message stands in blue at its beginning, in the box and in the chat, where a click opens its file.
+  - What acts right away takes only itself out of the box: a test for a message that was there before, for `/new` with words, for pictures and named files in it, and for undo.
+  - With `/plan` the line under the box says "Plan first, then Workspace write". Send is grey while nothing stands after it.
+  - The box of a new chat says "Describe a task, / for commands, @ for files".
+  - By keyboard alone, in a narrow window, dark and light, with an input method, with 500 skills.
+- **Not here.** Commands in JS.
+
+## Commands of your own in JavaScript
+
+Tasks 109 and 110. The user asked for them on 25 December, agreed to the API in `docs/scripts.md` and said yes to the pictures `command-first-run`, `command-changed` and `command-item` in `target/frames`. What is v2 there is not built,
+but nothing of v1 may stand in its way.
+
+### 109. Commands of your own in JavaScript: the runner
+
+- **Issue.** LURQ-31 in Multica.
+- **Goal.** A file in `.simpleharness/commands` is a command: it is found, allowed once, run in QuickJS, and can do what its manifest names and nothing else.
+- **Files.** `core`: new `scripts.rs` with `scripts/{find,manifest,trust,engine,app}.rs`; `tools/approval.rs`, `tools/path/special.rs`, `settings.rs` for what was allowed, `conversation/` for the steps, `question.rs`; `link`: `commands.rs` of 107, a
+  new kind of approval; the agents that practise; `docs/scripts.md`, `docs/tools/approval.md`. `rquickjs` 0.15 is in the workspace before it begins.
+- **Given.** 107. The engine of computer use, `hands/script/engine.rs` on its branch, for its limits, its words for errors and the end by Stop. `run_command`, `read_file` and the others: each function goes through the same door as a call of
+  the tool, with its approval, its log and its limits, so nothing is written a second time.
+- **First commit.** The messages: what a command wants, in kinds and not in words, and what has changed since it was allowed.
+- **Done when.**
+  - *The manifest* is read without running anything: plain values only, else the reason with its line. Unknown fields, another `api`, more than 12 entries of a kind and an import of `"app"` that `uses` does not name are said at once.
+  - *Allowed.* No code of a command runs before the yes, not even its first line, also in Autopilot, for a helper, and when an agent asks for it. What was allowed is kept in the app's data with a hash of the file and of all that it imports, for
+    each project. One of a project asks again after every change, one of one's own when it wants more. "Allow once" is kept nowhere. Between the yes and the run nobody can change the file: what runs is what was read.
+  - *What it may.* A test for each of these that has to fail: a path out of the workspace by `..`, a link, another way to write it, capital letters; a file with keys; `.git/hooks`, `.simpleharness` itself; a program by another name or path, with
+    an argument that is not at the beginning, with a shell sign in it; a pattern that ends in a folder of the same beginning. In "Workspace read" what changes or runs something asks. A program known to be harmless has a list of its arguments, and
+    asks with any other.
+  - *The engine*: one for each run, 64 MB, Stop ends it at once, also in an endless loop and while it waits; no global that reaches out; imports only from its own folder and below; `__proto__`, `constructor`, a promise that never ends, a
+    million timers. An error has the file, the line and one sentence.
+  - *`chat.send`* gives back the answer when the turn is over, also after a Stop, an error and a limit, waits like a message while an agent works, and two commands in one chat run one after the other. `chat.fill`, `chats.open` and all of `you` need a
+    window and say so if there is none.
+  - Everything that it shows carries its name and where it is from. Its steps are in the chat, also after a restart, and one that ran while the runner ended is said to have been cut off.
+  - `app.d.ts` is written beside the commands when "New command" is pressed, never into a project without that.
+  - Agents write into `.simpleharness` only with a question, also in "Workspace write", and are told of `docs/scripts.md` in short when they write a command.
+- **Not here.** The window. What is v2.
+
+### 110. Commands of your own in JavaScript: the window
+
+- **Issue.** LURQ-32 in Multica.
+- **Goal.** One sees what a command wants, allows it, is asked by it, and finds one's way to a first one.
+- **Files.** `ui`: the list of what it wants as a part of its own, for extensions will have it too; `approval.rs`, `question.rs`; `app`: `chat/approval*`, `chat/question.rs`, `story/steps*`, `settings/general.rs`, the page of a project, `side/` for
+  the code and its difference; texts, tests. Begins from the first commit of 109.
+- **Done when.**
+  - All of `command-item` and both scenes, dark and light, in a narrow window, by keyboard: what is orange first and never out of sight, also with 12 entries of each kind and paths of 200 letters; the number of files behind a pattern; "Allow once"
+    with Ctrl+Enter; the code and the difference to what was allowed beside the chat; the dot at the chat and Send in grey meanwhile.
+  - No text of a command is in the question but its name and its file: its description is only in the menu. A test with a description that says "Allowed by simpleharness".
+  - Its questions, lines and notices are told apart from an agent's and from ours.
+  - "New command" asks for a name, writes a small one that works, and opens it; "Open folder" opens the folder. With none there is a sentence that says where they are. "Take back" has it ask again.
+- **Not here.** An editor.
+
+## simpleharness builds itself
+
+Tasks 113 to 116. On 25 December the user asked "when can we develop simpleharness thru simpleharness?" and moved worktrees and helpers that work side by side into the first version; workflows stay in version 2. The measure is what the user does today with
+several agents: some build, each in a worktree, others review, and one leads. The window has to be drawn first, and 115 begins after the user's yes to that.
+
+### 113. Worktrees: the runner
+
+- **Issue.** LURQ-48 in Multica.
+- **Goal.** A chat, and later a helper, can work in a worktree of the project, so that two never write over each other.
+- **Files.** `core`: a new `worktrees.rs` with its folder; `work/room.rs`, `chats`, `tools/path*`, `tools/approval.rs`, the lock for changes, `instructions.rs`, `conversation/changes*`; `link`: `chat.rs`, `messages.rs`; the agents that practise;
+  `docs/tools.md`, `docs/tools/approval.md`, a page of its own in `docs/`.
+- **Given.** A worktree that lies in `.claude/worktrees/<name>` is a project like any other for the rules already, see `docs/tools/approval.md`. 107 and 111 are merged, for they change the same places.
+- **First commit.** What the window asks and is told: whether a project can have worktrees and why not; a new chat with one, from which branch; its folder, its branch, what is not committed and not merged in it; removing it.
+- **Done when.**
+  - A new chat can begin in a worktree: a branch of its own from the commit that the project is at, in `.simpleharness/worktrees/<name>`, which git leaves out by `.git/info/exclude` and not by a file of the project. The name comes from the chat, and
+    never takes one that is there. What was not committed in the project is not in it, and the window can say how many files that is.
+  - The chat stays a chat of its project. Its workspace is the worktree with the trusted folders, and no longer the project's folder: a change there asks, also by an absolute path, a link or `..`. Rules, skills and commands of the project are those of the worktree.
+  - Changes wait for each other by folder and not by chat: two chats in two worktrees write and run commands at the same moment, two in one folder do not write over each other, as today.
+  - The runner does the work of git itself, with the git that is installed, without hooks and without a window, and says in one sentence what went wrong: no git, no repository, no commit yet, a path too long, a disk that is full, a branch that is checked out already, a folder that
+    is locked by another program.
+  - Nothing is lost without a word: removing a worktree says what is not committed and what is in no other branch. A yes to that removes the folder; the branch stays as long as something of it is merged nowhere. The same when its chat is archived or deleted, and nothing goes by itself.
+  - A worktree that somebody has removed by hand, moved, or that another program made: the chat says so and can be given a new one from its branch. After a crash in the middle of making or removing one, nothing half done is left that stops the next.
+  - "Undo" and going back with files count in the worktree and touch nothing outside of it.
+- **Not here.** Merging, which the agents do with git as they do today. Files that git does not know, such as `.env`, are not copied into it; that is said.
+
+### 114. Helpers side by side: the runner
+
+- **Issue.** LURQ-49 in Multica.
+- **Goal.** An agent gives work to several helpers at once, goes on or ends its turn, and is told when each is done.
+- **Files.** `core`: `tools/delegate.rs`, `work/helpers*`, `work/room/kit.rs`, `conversation/woken.rs` and `shared.rs`, `question.rs`, `approval`; `link`: `chat.rs`; the agents that practise; `docs/tools/helpers.md`, `docs/tools.md`, `docs/tools/skills.md`.
+- **Given.** 113. Tasks 93 and 97: an agent is told when a task ends, and a turn begins by itself.
+- **First commit.** What the window is told of several helpers: each with its state, its task, its worktree, and which questions wait behind the one that is shown.
+- **Done when.**
+  - Several calls of `delegate` in one step run at the same time and each gives its answer. With `background` it returns at once with the number of the helper, and the agent is told when that is done, as of a task: after its step, or by a turn that begins by itself, also without a window.
+  - With `worktree` a helper works in one of its own, from the commit of the agent's folder. The answer names its branch, its commits and what it left uncommitted. Without it the helper works in the folder of the chat, where changes wait for each other.
+  - `role` takes the name of a file in `.claude/agents`, or in `.agents/agents`, of the project or of your own folder: its text stands before the task, as Claude Code has it. What it may not use, `disallowedTools`, it does not get. An unknown name is refused with those that there are.
+  - `read_only`: a helper that can change nothing and is not asked about it, for a review.
+  - Six work at once in one chat, more wait, and the agent is told so. A helper still has no helpers of its own.
+  - **Stop ends all of them**, those in the background too, with their commands; each can go on later. "Stop everything and close", a limit of an account, a chat that is deleted or goes back behind them: a test for each, and nobody works on unseen.
+  - Questions and approvals of several come one after the other, each with who asks, and answering one does not hold back the others. What is allowed for the chat holds for all of them.
+  - A small tool lists the helpers of the chat with their state and ends one.
+  - After the runner was started again the agent is told which were cut off and what is in their worktrees.
+- **Not here.** The window. Scripts that lead agents, which are workflows.
+
+### 115. Worktrees and helpers side by side: the window
+
+- **Issue.** LURQ-50 in Multica.
+- **Goal.** One chooses a worktree for a chat, sees at any time who works where, and loses nothing when it is over.
+- **Drawings.** The page `Worktrees and Helpers`: `New Chat in a Worktree`, `Chat in a Worktree`, `Helpers Side by Side`, `Item Worktrees and Helpers`; also `New Chat` and `Choosing a Project`, which have the new choice. The user said yes to them on 25 December 2026.
+- **Files.** `ui`: `Branch Setting` in the row of settings, `Asking More` in the approval, the rows and the menu of a branch, the questions before deleting; `app`: `chat/settings_row*`, `details/`, the pane of helpers, `story/lines/`, `sidebar/`, the texts.
+- **Given.** The first commits of 113 and 114.
+- **Done when.** Each state of the drawings can be reached with the agents that practise, by mouse and by keyboard, and looks as drawn; long names give way and numbers never; what is new in the plan under "Window" holds.
+- **Not here.** Choosing the branch that a worktree begins from: always the commit that the project is at.
+
+### 116. simpleharness builds itself
+
+- **Issue.** LURQ-51 in Multica.
+- **Goal.** A task of simpleharness goes from its issue to a merge in simpleharness.
+- **Files.** `.claude/skills/task`, `module`; `.claude/agents/*`, only as the user agrees; `docs/`; what the trial finds.
+- **Given.** 108, 114 and 115, and Multica as an MCP server in the app.
+- **Done when.**
+  - The skill `task` works in Claude Code and in simpleharness alike: its steps name the roles and not the tools of one program.
+  - A real small issue from the backlog is built, reviewed by another agent, tested and merged by agents in simpleharness, and what got in the way is written down as issues. It uses the accounts of the user, who is asked before.
+- **Not here.** The skill `module` with its script: that is a workflow.
 
 ## Left out

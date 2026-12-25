@@ -6,11 +6,15 @@ use simpleharness_link::changes::{Edited, Lines, Returning};
 use simpleharness_link::chat::{
   Begun, Changed, ChatId, Entry, Goes, Listed, Message, Now, Outcome, Picture, Question, Reply, Waiting, What,
 };
+use simpleharness_link::later::{OneOf, PlannedBy};
 use simpleharness_link::messages::{Refusal, Shown, TakenOut};
 use simpleharness_link::question::{Choice, Picked, Who};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Image, Step, ToolAnswer, ToolCall};
 use simpleharness_link::visible::seen;
+use simpleharness_link::woken::Untold;
+
+use super::later::Plan;
 
 #[derive(Clone)]
 pub struct Conversation {
@@ -28,6 +32,9 @@ pub struct Conversation {
   base: u64,
   letters: Vec<Letter>,
   last_letter: u64,
+  pub untold: Vec<Untold>,
+  pub(super) plans: Vec<Plan>,
+  pub(super) last_plan: u64,
 }
 
 #[derive(Clone)]
@@ -38,6 +45,7 @@ struct Letter {
   is_sent: bool,
   is_taken_out: bool,
   why: Option<Refusal>,
+  was_for: Option<u64>,
 }
 
 pub(super) const MOST_WAIT: usize = 50;
@@ -52,15 +60,16 @@ struct Open {
 impl Open {
   fn take(&mut self, number: u64, what: &What) {
     match what {
-      What::Begun(_) => self.turn = true,
-      What::Ended(_) => self.turn = false,
+      What::Begun(_) | What::Compacts { .. } => self.turn = true,
+      What::Ended(_) | What::Compacted(_) => self.turn = false,
       What::Asked { .. } => _ = self.questions.insert(number),
       What::Answered { question, .. } | What::Withdrawn { question } => _ = self.questions.remove(question),
       What::Helped(Helped { helper, what }) => match what {
         HelperNews::Begun { .. } => _ = self.helpers.insert(*helper),
         HelperNews::Ended(_) => _ = self.helpers.remove(helper),
-        HelperNews::Step(_) => {}
+        HelperNews::Step(_) | HelperNews::Woken(_) => {}
       },
+      What::Woken(_) | What::WokenMeanwhile(_) => {}
       What::Said(_) | What::SaidMeanwhile(_) | What::Step(_) | What::Changed(_) | What::GoesOnFrom { .. } => {}
     }
   }
@@ -89,6 +98,9 @@ impl Conversation {
         mode: Mode::default(),
         now: Now::Idle,
         ended: None,
+        next_planned: None,
+        agent_has_planned: false,
+        missed: None,
       },
       entries: Vec::new(),
       tasks: Vec::new(),
@@ -103,6 +115,9 @@ impl Conversation {
       base: 0,
       letters: Vec::new(),
       last_letter: 0,
+      untold: Vec::new(),
+      plans: Vec::new(),
+      last_plan: 0,
     }
   }
 
@@ -174,6 +189,8 @@ impl Conversation {
       at: self.at,
       what,
       pictures,
+      planned_by: None,
+      command: None,
     });
     number
   }
@@ -188,6 +205,16 @@ impl Conversation {
     if self.listed.title.is_empty() {
       self.listed.title = title(text);
     }
+  }
+
+  pub fn has_planned_by_itself(&mut self, what: What, agent: &str, one_of: Option<(u32, u32)>) -> u64 {
+    let number = self.add(what);
+    let entry = self.entries.last_mut().expect("it was just added");
+    entry.planned_by = Some(PlannedBy {
+      agent: agent.to_owned(),
+      one_of: one_of.map(|(number, all)| OneOf { number, all }),
+    });
+    number
   }
 
   pub fn keep(&mut self, image: &Image) -> Picture {
@@ -359,7 +386,10 @@ impl Conversation {
         words: message.text.chars().take(1000).collect(),
         pictures: message.images.iter().enumerate().map(picture).collect(),
         by: letter.by.clone(),
+        is_missed: letter.was_for.is_some() && matches!(goes, Goes::NotSent(_)),
         goes,
+        was_for: letter.was_for,
+        command: None,
       };
       if !letter.is_sent {
         all.push(waiting(Goes::NotSent(letter.why.clone())));
@@ -392,15 +422,39 @@ impl Conversation {
       is_sent: true,
       is_taken_out: false,
       why: None,
+      was_for: None,
     };
     self.letters.insert(at.unwrap_or(self.letters.len()), letter);
+  }
+
+  pub(super) fn comes(&mut self, number: u64, taken: TakenOut, by: Begun, was_for: Option<u64>, is_missed: bool) {
+    self.letters.push(Letter {
+      number,
+      taken,
+      by,
+      is_sent: !is_missed,
+      is_taken_out: false,
+      why: None,
+      was_for,
+    });
+    if !is_missed && !self.is_working() {
+      self.next_begins();
+    }
+    let missed = self.letters.iter().filter(|letter| !letter.is_sent);
+    self.listed.missed = missed.filter_map(|letter| letter.was_for).max();
   }
 
   pub fn take_out(&mut self, number: u64) -> Option<TakenOut> {
     let mut letters = self.letters.iter_mut();
     let letter = letters.find(|letter| letter.number == number && !letter.is_taken_out)?;
     letter.is_taken_out = true;
-    Some(letter.taken.clone())
+    let taken = letter.taken.clone();
+    let missed = self
+      .letters
+      .iter()
+      .filter(|letter| !letter.is_sent && !letter.is_taken_out);
+    self.listed.missed = missed.filter_map(|letter| letter.was_for).max();
+    Some(taken)
   }
 
   pub(super) fn was_for(&self, number: u64) -> Option<Begun> {
@@ -421,6 +475,7 @@ impl Conversation {
           is_sent: false,
           is_taken_out: false,
           why: None,
+          was_for: None,
         };
         self.letters.insert(behind.unwrap_or(self.letters.len()), letter);
       }
@@ -558,12 +613,16 @@ impl Conversation {
     let What::Said(text) = &entry.what else {
       return None;
     };
+    if entry.planned_by.is_some() {
+      return Some(Message::default());
+    }
     let images = entry.pictures.iter();
     Some(Message {
       text: text.clone(),
       images: images
         .filter_map(|picture| self.pictures.get(&picture.name).cloned())
         .collect(),
+      command: None,
     })
   }
 
@@ -600,6 +659,7 @@ impl Conversation {
 
   pub fn goes_back(&mut self, before: u64) {
     self.base = self.base.max(self.last());
+    self.forgets_plans_since(before);
     self.forget_after(before - 1);
   }
 
@@ -635,7 +695,7 @@ impl Conversation {
     }
   }
 
-  pub(super) fn since(&self, number: u64) -> Vec<Entry> {
+  pub fn since(&self, number: u64) -> Vec<Entry> {
     let new = self.entries.partition_point(|entry| entry.number <= number);
     let mut new = self.entries[new..].to_vec();
     if let Some(first) = new.first_mut() {
@@ -663,7 +723,9 @@ pub(super) fn fits(question: &Question, reply: &Reply) -> bool {
     (Question::Approval(asked), Reply::Decision(Decision::Allow { offer: Some(offer) })) => {
       asked.offers.get(*offer).is_some()
     }
-    (Question::Approval(_), Reply::Decision(_)) | (Question::Plan(_), Reply::Plan(_)) => true,
+    (Question::Approval(_), Reply::Decision(_))
+    | (Question::Plan(_), Reply::Plan(_))
+    | (Question::InPage(_), Reply::InPage { .. }) => true,
     (Question::Choices(choices), Reply::Picked(picked)) => {
       picked.len() == choices.len()
         && choices

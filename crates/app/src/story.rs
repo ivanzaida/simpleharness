@@ -4,21 +4,25 @@ mod helpers;
 mod lines;
 mod plan;
 mod steps;
-mod words;
+mod woken;
+pub mod words;
 
 use std::fmt;
 use std::sync::Arc;
 
 use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{Begun, ChatId, Next, Picture, Question};
+use simpleharness_link::later::{Every, PlannedBy};
 use simpleharness_link::question::Who;
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::{Ended, ToolAnswer};
+use simpleharness_link::woken::Held;
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::plan::PlanStep;
 use simpleharness_ui::question::Answer;
 use simpleharness_ui::sent::Sent;
 use simpleharness_ui::step::State;
+use simpleharness_ui::words::ByClock;
 
 use crate::place::Pane;
 
@@ -67,6 +71,8 @@ pub enum Key {
   /// The number of the first step, which is in there as an `Entry` of its own.
   Several(u64),
   GoesOnAfter(u64),
+  /// By the number that it has as long as no agent has been told.
+  Untold(u64),
 }
 
 impl fmt::Display for Key {
@@ -75,6 +81,7 @@ impl fmt::Display for Key {
       Self::Entry(number) => write!(out, "{number}"),
       Self::Several(number) => write!(out, "{number}-more"),
       Self::GoesOnAfter(number) => write!(out, "{number}-goes-on"),
+      Self::Untold(number) => write!(out, "{number}-untold"),
     }
   }
 }
@@ -94,6 +101,7 @@ pub enum Says {
     at: u64,
     is_meanwhile: bool,
   },
+  OwnMessage(OwnMessage),
   Agent {
     by: Begun,
     /// `None` while its turn goes on, and also once the runner is gone, for its end is told later. Of a turn that a message
@@ -114,10 +122,19 @@ pub enum Says {
     agent: String,
   },
   End(End),
+  Woken(Woken),
   GoesOnFrom {
     chat: ChatId,
     title: String,
   },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnMessage {
+  pub text: Arc<str>,
+  pub by: PlannedBy,
+  pub at_in_ms: u64,
+  pub is_meanwhile: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -147,6 +164,17 @@ pub enum Word {
   Task { number: String },
   Text { key: &'static str },
   Counts(Vec<(&'static str, usize)>),
+  Goes(Goes),
+}
+
+/// By the clock of the runner's computer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Goes {
+  /// In milliseconds since 1970.
+  pub planned_at: u64,
+  pub first: ByClock,
+  pub every: Option<Every>,
+  pub clock: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -236,6 +264,43 @@ pub struct End {
   pub how: Ended,
   pub by: Begun,
   pub is_last: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Woken {
+  pub tasks: Arc<[OfTask]>,
+  pub untold: Option<Untold>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OfTask {
+  pub task: u32,
+  /// Another runner counts its tasks from 1 again, so only both together say which one it is.
+  pub begun: u64,
+  pub command: Arc<str>,
+  pub happened: Happened,
+  /// Not all of it: what its agent had read already is missing.
+  pub printed: Arc<str>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Happened {
+  Ended {
+    result: Vec<Outcome>,
+    has_failed: bool,
+    after: u64,
+  },
+  Printed {
+    line: String,
+    more: usize,
+  },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Untold {
+  pub number: u64,
+  pub by: Begun,
+  pub held: Held,
 }
 
 #[derive(Clone, Debug, PartialEq)]

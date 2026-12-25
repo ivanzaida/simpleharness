@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::mem;
 
-use simpleharness_link::chat::{ChatId, Now, Question, What};
+use simpleharness_link::chat::{ChatId, Compacted, Now, Question, What};
 use simpleharness_link::question::Who;
 use simpleharness_link::settings::Notify;
 use simpleharness_link::turn::{Ended, Failure, Step};
@@ -29,6 +29,20 @@ pub enum Subject {
     account: String,
     why: Failure,
   },
+  NotSummedUp {
+    agent: String,
+    account: String,
+    why: Failure,
+  },
+}
+
+impl Subject {
+  fn about(&self) -> About {
+    match self {
+      Self::Done { .. } => About::Done,
+      Self::Asks { .. } | Self::Stopped { .. } | Self::NotSummedUp { .. } => About::Needs,
+    }
+  }
 }
 
 #[derive(Debug, PartialEq)]
@@ -117,11 +131,7 @@ impl Own {
       }
       Happened::Now(Now::Idle) => {
         let over = self.over.take()?;
-        let about = match over {
-          Subject::Done { .. } => About::Done,
-          Subject::Asks { .. } | Subject::Stopped { .. } => About::Needs,
-        };
-        return is_told(about).then(|| self.shows(chat, Shown::End, over));
+        return is_told(over.about()).then(|| self.shows(chat, Shown::End, over));
       }
       Happened::Now(Now::Working | Now::Waiting) | Happened::Deleted => return None,
       Happened::Entry(entry) => entry,
@@ -171,6 +181,18 @@ impl Own {
           Ended::Stopped | Ended::Interrupted => None,
         };
       }
+      // It can take minutes. Whoever looks at the chat as it begins has seen what the turn before has come to.
+      What::Compacts { by, .. } => {
+        self.over = self.over.take().filter(|over| is_told(over.about()));
+        (self.agent, self.account) = (by.agent.clone(), by.account.clone());
+      }
+      What::Compacted(Compacted::Failed(why)) => {
+        self.over = Some(Subject::NotSummedUp {
+          agent: self.agent.clone(),
+          account: self.account.clone(),
+          why: why.clone(),
+        });
+      }
       _ => {}
     }
     None
@@ -197,7 +219,7 @@ impl Own {
 mod tests {
   use std::sync::Arc;
 
-  use simpleharness_link::chat::{Entry, Reply};
+  use simpleharness_link::chat::{Begun, Entry, Reply};
   use simpleharness_link::question::{Choice, PlanReply, ProposedPlan};
   use simpleharness_link::told::Told;
   use simpleharness_link::turn::{FailureKind, Helped, HelperNews, ToolCall};
@@ -242,6 +264,8 @@ mod tests {
         at: 0,
         what,
         pictures: Vec::new(),
+        planned_by: None,
+        command: None,
       };
       self.happens(Happened::Entry(Arc::new(entry)))
     }
@@ -351,6 +375,67 @@ mod tests {
     assert_eq!(told.happens(Happened::Now(Now::Idle)), shows_done("Two."));
     assert_eq!(told.happens(Happened::Now(Now::Working)), None);
     assert_eq!(told.happens(Happened::Now(Now::Idle)), None);
+  }
+
+  fn compacts() -> What {
+    What::Compacts {
+      by: Begun {
+        agent: "Claude Code".into(),
+        account: "b".into(),
+        model: None,
+        effort: None,
+      },
+      keep: String::new(),
+    }
+  }
+
+  #[test]
+  fn notice_of_a_turn_comes_after_the_chat_is_summed_up() {
+    let summary = "All is well.".to_owned();
+    let not_summed_up = Subject::NotSummedUp {
+      agent: "Claude Code".into(),
+      account: "b".into(),
+      why: failure(),
+    };
+    for (compacted, shown) in [
+      (Compacted::Done { summary }, shows_done("One.")),
+      (Compacted::Stopped, shows_done("One.")),
+      (Compacted::Interrupted, shows_done("One.")),
+      (
+        Compacted::Failed(failure()),
+        Some(Act::Show(CHAT, not_summed_up.into())),
+      ),
+    ] {
+      let mut told = Chat::new();
+      told.begins();
+      told.enters(text("One."));
+      for what in [What::Ended(Ended::Done), compacts(), What::Compacted(compacted)] {
+        assert_eq!(told.enters(what), None);
+        assert_eq!(told.happens(Happened::Now(Now::Working)), None);
+      }
+      assert_eq!(told.happens(Happened::Now(Now::Idle)), shown);
+    }
+  }
+
+  #[test]
+  fn notice_of_a_turn_that_somebody_saw_end_does_not_come_after_the_chat_is_summed_up() {
+    let summary = || "All is well.".to_owned();
+    let mut told = Chat::new();
+    told.looks(1, Some(CHAT));
+    told.begins();
+    told.enters(What::Ended(Ended::Done));
+    told.enters(compacts());
+    told.looks(1, None);
+    told.enters(What::Compacted(Compacted::Done { summary: summary() }));
+    assert_eq!(told.happens(Happened::Now(Now::Idle)), None);
+
+    // One that is there goes only once it is seen.
+    told.begins();
+    assert_eq!(told.ends(Ended::Done), shows_done(""));
+    assert_eq!(told.enters(compacts()), None);
+    told.enters(What::Compacted(Compacted::Done { summary: summary() }));
+    assert_eq!(told.happens(Happened::Now(Now::Idle)), None);
+    assert_eq!(told.looks(1, Some(CHAT)), TAKES_AWAY);
   }
 
   #[test]
@@ -494,6 +579,8 @@ mod tests {
       at: 0,
       what: What::Ended(Ended::Done),
       pictures: Vec::new(),
+      planned_by: None,
+      command: None,
     };
     let ended = Happened::Entry(Arc::new(ended));
     for happened in [ended, Happened::Now(Now::Idle)] {

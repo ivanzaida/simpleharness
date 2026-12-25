@@ -1,16 +1,23 @@
 //! `.claude/agents/tester.md` says the same to whoever tries the window.
 
+use std::time::Duration;
+
+use serde_json::json;
 use simpleharness_core::agent::AgentError;
 
 use super::scene::Scene;
+use super::told::{first_word, in_short};
 
 mod commands;
 mod faults;
 mod files;
+mod later;
 mod together;
 mod web;
 
-pub const WORDS: [(&str, &str); 23] = [
+const FIRST_WEEK: u32 = 24;
+
+pub const WORDS: [(&str, &str); 28] = [
   (
     "read",
     "looks through the project and reads some files, a picture too if there is one",
@@ -23,6 +30,18 @@ pub const WORDS: [(&str, &str); 23] = [
     "background",
     "starts a command that goes on for five minutes when the answer is over",
   ),
+  (
+    "tests",
+    "runs tests in the background, ends the answer, and goes on when they are over",
+  ),
+  (
+    "serve",
+    "starts a server in the background, and goes on as soon as that prints that it listens",
+  ),
+  (
+    "weeks",
+    "starts one command after the other in the background, a new one whenever the last is over",
+  ),
   ("outside", "reads a file outside of the project"),
   ("question", "asks you one question"),
   ("questions", "asks you three, one of them with several answers"),
@@ -32,6 +51,10 @@ pub const WORDS: [(&str, &str); 23] = [
     "shows you a plan, changes it as you say, and carries it out after your yes",
   ),
   ("delegate", "gives a task to another agent, which runs a command"),
+  (
+    "later",
+    "plans a message to itself in two minutes, and one that comes again every five minutes",
+  ),
   ("page", "reads a page of the web"),
   (
     "browser",
@@ -40,6 +63,10 @@ pub const WORDS: [(&str, &str); 23] = [
   (
     "link",
     "follows a link in the browser to another site, looks there twice, and comes back",
+  ),
+  (
+    "pane",
+    "looks at a page out of sight, shows it beside the chat, presses there, and asks you to do something in it",
   ),
   ("search", "searches the web and reads what it found"),
   ("server", "uses the tools of the MCP servers"),
@@ -66,15 +93,20 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
     "long" => commands::long(scene).await,
     "failing" => commands::failing(scene).await,
     "background" => commands::background(scene).await,
+    "tests" => commands::tests(scene).await,
+    "serve" => commands::serve(scene).await,
+    "weeks" => commands::week(scene, FIRST_WEEK).await,
     "outside" => files::outside(scene).await,
     "question" => together::question(scene).await,
     "questions" => together::questions(scene).await,
     "plan" => together::plan(scene).await,
     "propose" => together::propose(scene).await,
     "delegate" => together::delegate(scene).await,
+    "later" => later::later(scene).await,
     "page" => web::page(scene).await,
     "browser" => web::browser(scene).await,
     "link" => web::link(scene).await,
+    "pane" => web::pane(scene).await,
     "search" => web::search(scene).await,
     "server" => web::server(scene).await,
     "slow" => faults::slow(scene).await,
@@ -90,10 +122,55 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
   Ok(())
 }
 
+pub async fn go_on(word: &str, scene: &mut Scene<'_>, by_app: &str) {
+  let short = in_short(by_app);
+  scene.say(&format!("The app has told me this:\n\n{short}")).await;
+  match word {
+    "tests" => commands::tests_are_over(scene, by_app).await,
+    "weeks" => commands::next_week(scene, by_app).await,
+    _ => scene.say("I have nothing to do for it.").await,
+  }
+}
+
+pub async fn plan_first(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(), AgentError> {
+  if WORDS.iter().any(|(known, _)| *known == word) {
+    return act(word, scene, goes_on).await;
+  }
+  together::propose(scene).await;
+  Ok(())
+}
+
+pub async fn sum_up(scene: &mut Scene<'_>, keep: &str, last_word: &str) -> Result<(), AgentError> {
+  match first_word(keep).as_str() {
+    "limit" => return faults::is_at_limit(scene),
+    "broken" => return faults::gives_up(scene),
+    "nothing" => return Ok(()),
+    "tools" => {
+      for _ in 0..20 {
+        scene.call("list_files", json!({})).await;
+      }
+      return Ok(());
+    }
+    "slow" => scene.think(Duration::from_secs(30)).await,
+    _ => scene.think(Duration::from_secs(4)).await,
+  }
+  let kept = match keep {
+    "" => "Nothing was said about what to keep.".to_owned(),
+    keep => format!("To be kept: {keep}"),
+  };
+  let summary = format!(
+    "1. The user practises with me. The last word that I acted on was `{last_word}`.\n2. Nothing was decided.\n3. What I \
+     have changed stands in the list of changes.\n\n{kept}"
+  );
+  scene.say(&summary).await;
+  Ok(())
+}
+
 fn list() -> String {
   let words = WORDS.map(|(word, does)| format!("- `{word}` {does}\n")).concat();
   format!(
     "I only practise: nobody is asked, and nothing leaves this computer. The first word of your message says what I \
-     do.\n\n{words}\nAnything else brings this list."
+     do.\n\n{words}\nWhat you pick with `/` I repeat, and with `/plan` the word behind it says what I do. Anything else brings \
+     this list."
   )
 }

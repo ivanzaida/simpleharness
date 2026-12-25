@@ -6,7 +6,11 @@ use crate::agent::{AccountUsage, Limit, Model, Standing};
 use crate::approval::{FileChange, Mode};
 use crate::changes::{Edited, Returning};
 use crate::chat::{ChatId, Listed, Message, Next, Reply as Answer};
+use crate::commands::Offered;
+use crate::later::{Times, When};
+use crate::pages::{AllowedPage, Does, PageAnswer};
 use crate::project::{Folder, Found, Page, Surroundings};
+use crate::question::Who;
 use crate::runner::Talk;
 use crate::server::ServerStatus;
 use crate::settings::{Change, Settings};
@@ -67,6 +71,8 @@ pub enum Ask {
     /// The answer does not wait for that.
     reads_again: bool,
   },
+  /// Looked for anew each time: those of the project first, then those of the folders above it, then the person's own.
+  Commands(String),
 
   /// Takes the place of all that was there.
   Remember(Value),
@@ -108,6 +114,7 @@ pub enum Ask {
   /// Answered when the message is saved, and also when it cannot be: then it is in the chat, and its turn fails.
   /// Looking at its pictures first can take seconds. Of a message that is refused nothing is in the chat.
   /// While an agent works it waits, and is told as [`Waiting`](crate::chat::Waiting). Too many are refused.
+  /// With a [`Command`](crate::commands::Command) it is refused if that is not possible now, such as a skill whose file is gone.
   Say {
     chat: ChatId,
     message: Message,
@@ -117,6 +124,7 @@ pub enum Ask {
     place: Option<u64>,
   },
   /// Of a message that waits. Then nobody else gets it. If an agent is just getting it, the answer comes once that is sure.
+  /// One that is planned goes at none of its times any more.
   TakeOut {
     chat: ChatId,
     waiting: u64,
@@ -129,11 +137,47 @@ pub enum Ask {
     message: Message,
     with: With,
   },
-  /// If an agent works, one for it comes to the front, and one for another is the next after this turn. Otherwise its turn
-  /// begins at once, and this is refused like [`Ask::Say`]. Nothing happens if it does not wait any more.
+  /// If an agent works, one for it comes to the front. One for another, or with a command, is the next after this turn.
+  /// Otherwise its turn begins at once, and this is refused like [`Ask::Say`]. Nothing happens if it does not wait any more.
+  /// One that is planned goes now and not at its time. If it repeats, it goes now as well.
   SendNow {
     chat: ChatId,
     waiting: u64,
+  },
+  /// The agent hears of all else as well that it has not been told, and it counts as a word from the person. `with` has to be
+  /// another account of the same agent. Refused like [`Ask::Say`]. Nothing happens if the agent has been told.
+  TellNow {
+    chat: ChatId,
+    untold: u64,
+    #[serde(default)]
+    with: Option<With>,
+  },
+  /// Answered when it is saved. Then it is told as [`Planned`](crate::later::Planned). At its time it goes as if it were said then.
+  Plan {
+    chat: ChatId,
+    message: Message,
+    with: With,
+    when: When,
+  },
+  /// For a window that lets the person change it. Until then it does not go, no list has it and no other window gets it.
+  /// It is back as it was once this window lets it go or is gone. The reply is [`Reply::TookOut`]: to the window that holds it
+  /// already the same as before, and `None` if it is no longer planned.
+  HoldPlanned {
+    chat: ChatId,
+    planned: u64,
+  },
+  LetGoPlanned {
+    chat: ChatId,
+    planned: u64,
+  },
+  /// Refused if it is no longer planned, or if another window holds it.
+  ChangePlanned {
+    chat: ChatId,
+    planned: u64,
+    message: Message,
+    with: With,
+    /// Without it, its times stay.
+    when: Option<When>,
   },
   /// Not a field of [`Ask::Say`]: a runner that does not know it would pass over it and only add the message.
   SayInstead {
@@ -142,7 +186,8 @@ pub enum Ask {
     message: Message,
     with: With,
   },
-  /// Refused if there is no message, or if the last one has its answer.
+  /// Refused if there is no message, or if the last one has its answer. If that began with
+  /// [`Command::Plan`](crate::commands::Command::Plan), the agent still can only read, unless a plan got its yes or was closed.
   TryAgain {
     chat: ChatId,
     with: With,
@@ -202,7 +247,21 @@ pub enum Ask {
     path: String,
   },
 
+  /// To a [`News::InPage`]. Only the first answer of the window that was asked counts, and none after [`News::LeavePage`].
+  PageSays {
+    call: u64,
+    answer: PageAnswer,
+  },
+  /// An answer has 60 seconds, and this call shares them with all else in the agent's script. They stand still for as long as
+  /// it waits for the person: they use the page, or have taken it over.
+  PageWaits {
+    call: u64,
+    for_person: bool,
+  },
+
+  /// It lasts until somebody opens a window, begins something in another one or says [`Ask::KeepWorking`].
   StopAll,
+  KeepWorking,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -257,6 +316,7 @@ pub enum Reply {
   Surroundings(Surroundings),
   File(Page),
   Found(Found),
+  Commands(Vec<Offered>),
   Remembered(Option<Value>),
 }
 
@@ -264,6 +324,9 @@ pub enum Reply {
 pub struct TakenOut {
   pub message: Message,
   pub with: With,
+  /// If it was planned.
+  #[serde(default)]
+  pub times: Option<Times>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -313,6 +376,20 @@ pub enum News {
   },
 
   Show(Url),
+
+  /// For the one window that has the page or is to open it. It says whether an agent may be there.
+  InPage {
+    /// Never given twice, not even by the next runner.
+    call: u64,
+    chat: ChatId,
+    who: Who,
+    /// `None` for [`Does::Show`] and [`Does::List`].
+    page: Option<AllowedPage>,
+    does: Does,
+  },
+  /// Nobody waits for this call any more: it was stopped, its time is over, or the person has answered [`Does::Ask`]. What of it
+  /// has not been done is not done any more. A lost connection says the same of all calls. It can name one that never came.
+  LeavePage(u64),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

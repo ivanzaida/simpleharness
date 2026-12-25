@@ -20,7 +20,8 @@ use crate::show::{Shown, all, component, keeps};
 pub const PAGE: Page = Page::of("dialogs", "Dialogs", draw);
 
 const GONE: &str = "All that was said in it is gone for good. The files it changed stay as they are.";
-const WAITS: &str = "A question waits until you open simpleharness again.";
+const WAITS: &str = "A question waits until you open simpleharness again. Messages are planned in 1 chat. If you stop \
+                     everything, they are not sent until you open simpleharness again.";
 const MODES: [(&str, &str, &str); 2] = [
   (
     "eye",
@@ -82,6 +83,7 @@ fn draw(ctx: &mut Ctx) -> Element {
 }
 
 const SAID: &str = "Also skip the blank lines between the rows.";
+const OWN: &str = "Look whether the new files are there.";
 const MINUTE: u64 = 60_000;
 
 fn returning(path: &str, what: Returns) -> Returning {
@@ -137,6 +139,7 @@ fn going_back(ctx: &mut Ctx) -> Shown {
       id,
       text,
       pictures,
+      planned_by: (id == "back-planned").then_some("Claude Code"),
       files: files.map(Arc::from),
     };
     ctx.mount_keyed::<Asks>(id, asked)
@@ -155,6 +158,11 @@ fn going_back(ctx: &mut Ctx) -> Shown {
       "While somebody looks at the files",
       asks("back-looks", "", 2, None),
     )
+    .within(
+      NARROW,
+      "An agent has planned the message",
+      asks("back-planned", OWN, 0, Some(Vec::new())),
+    )
 }
 
 #[derive(Clone, PartialEq)]
@@ -162,6 +170,7 @@ struct Asked {
   id: &'static str,
   text: &'static str,
   pictures: usize,
+  planned_by: Option<&'static str>,
   files: Option<Arc<[Returning]>>,
 }
 
@@ -185,6 +194,7 @@ impl Component for Asks {
       id,
       text,
       pictures,
+      planned_by,
       files,
     } = ctx.props::<Asked>().clone();
     GoingBack {
@@ -192,6 +202,7 @@ impl Component for Asks {
       text: text.into(),
       pictures,
       at_in_ms: self.at,
+      planned_by: planned_by.map(Arc::from),
       files,
       puts_back: self.puts_back.clone(),
       is_under_way: false,
@@ -393,10 +404,10 @@ impl Component for Closing {
         .leading(Mark::Works)
         .detail("photo-sorter")
         .note("working"),
-      row("Broken links on mobile")
-        .leading(Mark::Works)
-        .detail("notes-site")
-        .note("working"),
+      row("Speed up route search")
+        .symbol("clock")
+        .detail("ferry-times")
+        .note("today at 14:50"),
     ];
     let chats = folding(ctx, "closing-more", &self.has_all, 3, chats.map(Element::from).into());
     question(ctx, &opened, "Keep working without the window?")

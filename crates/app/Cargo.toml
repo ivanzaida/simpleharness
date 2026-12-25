@@ -24,10 +24,15 @@ tracing.workspace = true
 url.workspace = true
 windows-sys.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+lurq_browser.workspace = true
+windows.workspace = true
+
 [build-dependencies]
 winresource.workspace = true
 
 [dev-dependencies]
+jiff.workspace = true
 tempfile.workspace = true
 
 [lints]

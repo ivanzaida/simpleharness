@@ -9,6 +9,7 @@ pub mod details;
 pub mod dialogs;
 pub mod file_menu;
 pub mod helper_task;
+pub mod marks;
 pub mod menus;
 pub mod message_box;
 pub mod name_value;
@@ -19,16 +20,19 @@ pub mod questions;
 pub mod replies;
 pub mod rows;
 pub mod search;
+mod send_later;
 pub mod servers;
 pub mod settings;
 pub mod settings_sidebar;
 pub mod sidebar;
 pub mod spacing;
 pub mod symbols;
+mod time_list;
 pub mod title_bar;
 pub mod typography;
 pub mod under_box;
 pub mod waiting;
+mod woken;
 
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -40,7 +44,7 @@ pub static PAGES: [(&str, &[Page]); 8] = [
     &[colours::PAGE, typography::PAGE, spacing::PAGE, symbols::PAGE],
   ),
   ("Controls", &[controls::PAGE]),
-  ("Rows", &[rows::PAGE, menus::PAGE, agent_menu::PAGE]),
+  ("Rows", &[rows::PAGE, menus::PAGE, time_list::PAGE, agent_menu::PAGE]),
   (
     "Settings",
     &[
@@ -61,13 +65,18 @@ pub static PAGES: [(&str, &[Page]); 8] = [
       proposed_plan::PAGE,
       pictures::PAGE,
       message_box::PAGE,
+      send_later::PAGE,
       waiting::PAGE,
+      woken::PAGE,
       file_menu::PAGE,
       under_box::PAGE,
       approval::PAGE,
     ],
   ),
-  ("Details and panes", &[details::PAGE, pane::PAGE, helper_task::PAGE]),
+  (
+    "Details and panes",
+    &[details::PAGE, pane::PAGE, helper_task::PAGE, marks::PAGE],
+  ),
   (
     "Window",
     &[title_bar::PAGE, sidebar::PAGE, settings_sidebar::PAGE, search::PAGE],

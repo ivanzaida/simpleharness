@@ -1,6 +1,7 @@
 pub mod explored;
 mod ran;
-mod tested;
+mod scheduled;
+pub mod tested;
 pub mod words;
 
 use std::sync::Arc;
@@ -19,7 +20,7 @@ use crate::story::steps::explored::Looks;
 use crate::story::steps::ran::{How, Ran};
 use crate::story::steps::tested::Tested;
 use crate::story::steps::words::{Form, command, did, one_line, text};
-use crate::story::{Opens, Outcome, Says, Step, Word};
+use crate::story::{Goes, Opens, Outcome, Says, Step, Word};
 
 /// The runner counts its commands from 1: it has none with this number, so the answer of the call is shown.
 const FORGOTTEN: u32 = 0;
@@ -332,6 +333,7 @@ impl Call {
         | "ask_user"
         | "present_plan"
         | "update_plan"
+        | "schedule"
     );
     !is_quick
   }
@@ -425,6 +427,11 @@ impl Call {
   pub fn answered_by(&self) -> Option<&str> {
     let (_, back) = self.back.as_ref()?;
     in_frame(&back.answer.text).map(|framed| framed.from)
+  }
+
+  pub fn goes(&self) -> Option<Goes> {
+    let (_, back) = self.back.as_ref()?;
+    Goes::read(&back.answer.text, self.at)
   }
 
   fn answer_with_what_is_around_the_frame(&self) -> Option<Arc<ToolAnswer>> {

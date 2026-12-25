@@ -1,11 +1,13 @@
 use std::io;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::Serialize;
 use serde_json::Value;
 use simpleharness_link::approval as shown;
 pub use simpleharness_link::approval::Mode;
+use simpleharness_link::later::Times;
 use simpleharness_link::server::ServerPlace;
 use simpleharness_link::visible::{name_written_out, written_out};
 use simpleharness_link::wire::LONGEST;
@@ -15,6 +17,7 @@ use super::ToolCall;
 use super::change::FileChange;
 use super::log::Decided;
 use super::path::{Place, Together, Workspace, is_no_more_than_a_folder, plain};
+use super::plan_first;
 use crate::question::{Questions, Who};
 
 const MOST_SHOWN: usize = LONGEST / 4;
@@ -56,6 +59,10 @@ pub enum Need {
     server: SetUp,
     uri: Option<String>,
   },
+  Later {
+    message: String,
+    times: Times,
+  },
 }
 
 /// Compared whole: by the name alone, what is allowed for one would hold for whatever is called so later.
@@ -89,10 +96,12 @@ impl Need {
       Self::Search { query, .. } => query.clone(),
       Self::ServerTool { server, tool, .. } => format!("{}: {tool}", server.name),
       Self::ServerResource { server, uri } => format!("{}: {}", server.name, uri.as_deref().unwrap_or("all")),
+      Self::Later { message, .. } => message.clone(),
     }
   }
 
-  /// Typing into a command is never granted: whoever could type anything would no longer be asked about anything.
+  /// Typing into a command is never granted: whoever could type anything would no longer be asked about anything. Neither is a
+  /// message for later: each has other words.
   fn grants(&self, tool: &str) -> Vec<Grant> {
     let tool = || Grant::Tool(tool.into());
     match self.clone() {
@@ -102,7 +111,7 @@ impl Need {
       Self::Command {
         command, shell, folder, ..
       } => vec![Grant::Command { command, shell, folder }],
-      Self::Input { .. } => Vec::new(),
+      Self::Input { .. } | Self::Later { .. } => Vec::new(),
       Self::Search { .. } => vec![tool()],
       Self::Page { url } | Self::Open { url, .. } => site(&url).map(Grant::Site).into_iter().collect(),
       Self::ServerTool { server, tool, .. } => vec![
@@ -179,6 +188,10 @@ impl Need {
       Self::ServerResource { server, uri } => shown::Need::ServerResource {
         server: visible(&server.name),
         uri: uri.as_deref().map(visible),
+      },
+      Self::Later { message, times } => shown::Need::Later {
+        message: visible(message),
+        times: times.clone(),
       },
     }
   }
@@ -451,6 +464,7 @@ fn offers(workspace: &Workspace, tool: &str, asking: &[&Looked]) -> Vec<Grant> {
 
 pub struct Approval {
   mode: Mutex<Mode>,
+  wants_plan: AtomicBool,
   /// A folder is not in here but in the [`Workspace`].
   grants: Mutex<Vec<Grant>>,
   questions: Questions,
@@ -460,12 +474,14 @@ pub struct Approval {
 pub enum Verdict {
   Runs(Decided),
   Asks(Vec<Grant>),
+  Refuses(&'static str),
 }
 
 impl Approval {
   pub fn new(mode: Mode, questions: Questions) -> Self {
     Self {
       mode: Mutex::new(mode),
+      wants_plan: AtomicBool::new(false),
       grants: Mutex::default(),
       questions,
     }
@@ -480,8 +496,16 @@ impl Approval {
     *self.mode.lock().unwrap_or_else(PoisonError::into_inner) = mode;
   }
 
+  /// The mode stays as it is, and counts again after that.
+  pub fn set_wants_plan(&self, wants: bool) {
+    self.wants_plan.store(wants, Ordering::SeqCst);
+  }
+
   /// It looks at the disk, so it may block.
   pub fn verdict(&self, workspace: &Workspace, call: &ToolCall, needs: &[Need]) -> Verdict {
+    if self.wants_plan.load(Ordering::SeqCst) && !plan_first::only_reads(call, needs) {
+      return Verdict::Refuses(plan_first::REFUSED);
+    }
     let mode = self.mode();
     if mode == Mode::Autopilot {
       return Verdict::Runs(Decided::Mode(mode));

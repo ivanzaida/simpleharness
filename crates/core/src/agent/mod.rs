@@ -82,7 +82,7 @@ pub trait Agent: Send + Sync + 'static {
   }
 
   /// Whether it asks [`Steps::mail`] after its calls. Of all others, what a person writes meanwhile waits for the end of the
-  /// turn.
+  /// turn, and so does what the app has to say.
   fn takes_messages(&self) -> bool {
     false
   }
@@ -112,6 +112,8 @@ pub struct Turn {
   pub model: Option<String>,
   pub effort: Option<String>,
   pub session: Option<String>,
+  /// Not in `session` either, though the agent knows all that is in it.
+  pub leaves_no_trace: bool,
   /// `None` if no picture of an earlier message is among `images`.
   pub in_words: Option<EarlierPicturesInWords>,
   /// `prompt` and `images` once more, for an agent that has to shorten what it is told. In `prompt` an empty line stands
@@ -124,6 +126,8 @@ pub struct Part<I = Image> {
   pub text: String,
   pub images: Vec<I>,
   pub is_earlier: bool,
+  /// Then no words and no pictures of the person may be in it: they would not count as theirs.
+  pub is_from_app: bool,
 }
 
 /// Stands in the first of the earlier parts, and has to come before the next one if that is taken away.
@@ -267,6 +271,7 @@ pub struct Meanwhile {
   pub number: u64,
   pub text: String,
   pub images: Vec<Image>,
+  pub is_from_app: bool,
 }
 
 pub trait Letters: Send + Sync + 'static {

@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+pub mod clock;
 pub mod keys;
 pub mod letters;
 pub mod limits;
@@ -17,12 +18,15 @@ use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use simpleharness_core::agent::Turn;
+use simpleharness_core::commands::{Commands, SoFar};
 use simpleharness_core::question::Questions;
 use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::change::{Changes, News};
 use simpleharness_core::tools::log::ToolLog;
 use simpleharness_core::tools::tool::Tool;
 use simpleharness_core::tools::{Desk, Door, Setup, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
+use simpleharness_link::commands;
+use simpleharness_link::told::Told;
 use tokio::net::TcpSocket;
 
 pub struct NoTools;
@@ -34,6 +38,14 @@ impl Toolbox for NoTools {
 
   fn call<'a>(&'a self, _agent: &'a str, call: ToolCall) -> BoxFuture<'a, ToolAnswer> {
     panic!("nobody was to call `{}`", call.tool)
+  }
+}
+
+pub struct NoCommands;
+
+impl Commands for NoCommands {
+  fn told(&self, command: &commands::Command, _: &str, _: &SoFar) -> Result<String, Told> {
+    panic!("nobody was to use {command:?}")
   }
 }
 
@@ -64,6 +76,7 @@ pub fn turn(prompt: &str, workspace: &Path) -> Turn {
     model: None,
     effort: None,
     session: None,
+    leaves_no_trace: false,
     in_words: None,
     parts: Vec::new(),
   }

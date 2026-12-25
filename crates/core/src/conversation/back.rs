@@ -1,8 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use simpleharness_link::chat::{Begun, ChatId, Entry, Message, Outcome, Picture, What};
+use simpleharness_link::commands::Command;
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step};
+use simpleharness_link::woken::OfTask;
 
 use super::ChatError;
 use super::database::{Ends, ends, insert, name_of, picture, raw, sql};
@@ -16,12 +19,15 @@ pub struct Forgotten {
   pub still_there: Vec<u32>,
 }
 
+#[derive(Default)]
 pub(super) struct Said {
   text: String,
   pictures: Vec<Picture>,
+  command: Option<Command>,
 }
 
 impl Said {
+  /// Empty if none of it is from the person, for it comes into the box where they write.
   pub fn find(look: &Connection, chat: ChatId, number: u64) -> rusqlite::Result<Result<Self, ChatError>> {
     let find = "SELECT entry FROM chat_entries WHERE chat = ? AND number = ?";
     let found = look.query_row(find, [sql(chat), sql(number)], |row| {
@@ -31,10 +37,20 @@ impl Said {
       Some(Entry {
         what: What::Said(text),
         pictures,
+        planned_by: None,
+        command,
         ..
-      }) => Ok(Self { text, pictures }),
+      }) => Ok(Self {
+        text,
+        pictures,
+        command,
+      }),
       Some(Entry {
-        what: What::SaidMeanwhile(_),
+        what: What::Said(_) | What::Woken(_),
+        ..
+      }) => Ok(Self::default()),
+      Some(Entry {
+        what: What::SaidMeanwhile(_) | What::WokenMeanwhile(_),
         ..
       }) => Err(ChatError::SaidMeanwhile),
       _ => Err(ChatError::MessageGone),
@@ -46,6 +62,7 @@ impl Said {
     Ok(Message {
       text: self.text,
       images: images.filter_map(Result::transpose).collect::<Result<_, _>>()?,
+      command: self.command,
     })
   }
 }
@@ -55,6 +72,8 @@ pub(super) struct Left {
   pub back_to: u64,
   pub ends: Ends,
   pub outcome: Option<Outcome>,
+  pub undone_time: Range<u64>,
+  pub untold: Vec<(Begun, OfTask)>,
 }
 
 pub(super) fn go_back(
@@ -65,6 +84,7 @@ pub(super) fn go_back(
   now: u64,
   put_back: &BTreeSet<String>,
 ) -> rusqlite::Result<Left> {
+  let from = with_what_was_told_first(change, chat, from)?;
   turns::go_back(change, chat, from, put_back)?;
   let mut gone = Gone::behind(change, chat, from)?;
   let staying = staying(change, chat, from, &gone.helpers)?;
@@ -94,6 +114,8 @@ pub(super) fn go_back(
       at: now,
       what: What::Helped(Helped { helper: *helper, what }),
       pictures: Vec::new(),
+      planned_by: None,
+      command: None,
     };
     insert(change, chat, &ended)?;
     ends = Ends {
@@ -101,13 +123,26 @@ pub(super) fn go_back(
       newest: number,
     };
   }
+  let (undone_time, untold) = (gone.at..now + 1, gone.told);
   let (still_there, gone) = gone.helpers.iter().partition(|helper| staying.contains_key(helper));
   Ok(Left {
     helpers: Forgotten { gone, still_there },
     back_to,
     ends,
     outcome,
+    undone_time,
+    untold,
   })
+}
+
+/// Together with a message an agent was told of commands, and nobody has been told that once the message is gone.
+fn with_what_was_told_first(look: &Connection, chat: ChatId, from: u64) -> rusqlite::Result<u64> {
+  let before = "SELECT number, entry FROM chat_entries WHERE chat = ? AND number < ? ORDER BY number DESC LIMIT 1";
+  let before = look.query_row(before, [sql(chat), sql(from)], |row| {
+    let is_told = Kind::of(row.get_ref(1)?.as_str()?) == Kind::Woken;
+    Ok(is_told.then_some(row.get::<_, i64>(0)?.unsigned_abs()))
+  });
+  Ok(before.optional()?.flatten().unwrap_or(from))
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -119,6 +154,9 @@ struct Agent {
 #[derive(Default)]
 struct Gone {
   from: u64,
+  at: u64,
+  by: Option<Begun>,
+  told: Vec<(Begun, OfTask)>,
   agents: BTreeSet<Agent>,
   sessions: Vec<String>,
   helpers: BTreeSet<u32>,
@@ -131,6 +169,7 @@ impl Gone {
       from,
       ..Self::default()
     };
+    let mut told_first = Vec::new();
     raw(look, chat, from.saturating_sub(1), |_, entry| {
       let kind = Kind::of(entry);
       if let Kind::Helped(helper, _) = kind {
@@ -138,16 +177,37 @@ impl Gone {
       }
       let tells = matches!(
         kind,
-        Kind::Begun | Kind::Session | Kind::Helped(_, kind::Helped::Session)
+        Kind::Begun
+          | Kind::Session
+          | Kind::Woken
+          | Kind::WokenMeanwhile
+          | Kind::Helped(_, kind::Helped::Session | kind::Helped::Woken)
       );
-      if (tells || names_pictures(entry))
-        && let Ok(Entry { what, pictures, .. }) = serde_json::from_str(entry)
+      if (tells || gone.at == 0 || names_pictures(entry))
+        && let Ok(Entry { at, what, pictures, .. }) = serde_json::from_str(entry)
       {
+        gone.at = if gone.at == 0 { at } else { gone.at };
         gone.pictures.extend(pictures.into_iter().map(|picture| picture.name));
         match what {
-          What::Begun(Begun {
-            agent: name, account, ..
-          }) => _ = gone.agents.insert(Agent { name, account }),
+          What::Begun(by) => {
+            told_first.drain(..).for_each(|of| gone.told.push((by.clone(), of)));
+            gone.by = Some(by.clone());
+            let Begun {
+              agent: name, account, ..
+            } = by;
+            gone.agents.insert(Agent { name, account });
+          }
+          What::Woken(all) => told_first.extend(all),
+          What::WokenMeanwhile(all)
+          | What::Helped(Helped {
+            what: HelperNews::Woken(all),
+            ..
+          }) => {
+            let by = gone.by.clone();
+            gone
+              .told
+              .extend(all.into_iter().filter_map(|of| Some((by.clone()?, of))));
+          }
           what => gone.sessions.extend(session(what)),
         }
       }
@@ -205,7 +265,7 @@ fn staying(
             .and_then(|entry| session(entry.what));
           helper.sessions.extend(session.map(|session| (number, session)));
         }
-        kind::Helped::Other => {}
+        kind::Helped::Woken | kind::Helped::Other => {}
       }
     }
     number < before

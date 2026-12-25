@@ -15,6 +15,7 @@ The mode of the chat decides, for every agent and for the helpers it starts.
 | `web_search`, `web_fetch` | asks | asks | runs |
 | `browser` at an address of this computer | asks | runs | runs |
 | `browser` at any other address | asks | asks | runs |
+| planning a message with [`schedule`](later.md) | asks | asks | runs |
 | tools of your MCP servers, `list_mcp_resources`, `read_mcp_resource` | asks | asks | runs |
 | reading a file that is [likely to hold keys](#files-that-are-likely-to-hold-keys), such as `.env` or `id_ed25519` | asks | asks | runs |
 | any file outside the workspace | asks | asks | runs |
@@ -35,6 +36,8 @@ asks in "Workspace write".
   `exe.txt`, and nothing hides in a command. Accents, Japanese spaces and emoji in the name of a file stay as they are, and so do
   letters that only look like others, such as a Cyrillic `а`. The texts of a file before and after are as they are, and the window
   has to show such characters in them.
+- After [`/plan`](questions.md#a-plan-that-holds-plan) everything but reading is refused until you say yes to a plan, whatever this table
+  says.
 - You can change the mode while an agent works. It counts from the next call on; a question that is already there stays.
 - While a change to files waits for your answer, other changes of this chat wait behind it. Reading goes on.
 - When you press Stop, the question goes away and its call never runs.
@@ -127,7 +130,8 @@ has ended, which it does when no window is open and nothing works any more, the 
 
 - Each offer is enough for the whole call, or it is not there. Only "trust this folder" is offered in any case. In "Workspace read" a
   change in that folder then still asks, like one in the project.
-- All commands at once cannot be allowed, and neither can typing into one: that is what Autopilot is for.
+- All commands at once cannot be allowed, and neither can typing into one: that is what Autopilot is for. Each message that an agent
+  plans is asked for by itself as well.
 - A whole drive and your own user folder are never offered as a folder to trust, nor is a folder around it.
 - A file that is likely to hold keys, or one that other programs run, can only be allowed by itself. It also asks in a trusted
   folder.

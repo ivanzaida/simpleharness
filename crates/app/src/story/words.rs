@@ -1,6 +1,7 @@
 use std::mem;
 use std::sync::Arc;
 
+use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::{Part, Words};
 use simpleharness_ui::step::Word as Drawn;
 
@@ -9,18 +10,18 @@ use crate::story::{Did, Outcome, Step, Word};
 
 impl Did {
   /// The first word stands out from the others.
-  pub fn says(&self, words: &Words) -> (String, Vec<Drawn>) {
+  pub fn says(&self, words: &Words, clock: &Clock) -> (String, Vec<Drawn>) {
     let mut parts = words.t_parts(self.key);
     let mut first = String::new();
     if let Some(Part::Text(text)) = parts.first_mut() {
       let (word, rest) = text.split_once(' ').unwrap_or((text, ""));
       (first, *text) = (word.to_owned(), rest.to_owned());
     }
-    (first, self.drawn(words, parts, None))
+    (first, self.drawn((words, clock), parts, None))
   }
 
-  pub fn says_of_helper(&self, helper: &str, words: &Words) -> Vec<Drawn> {
-    self.drawn(words, words.t_parts(self.key_of_helper), Some(helper))
+  pub fn says_of_helper(&self, helper: &str, words: &Words, clock: &Clock) -> Vec<Drawn> {
+    self.drawn((words, clock), words.t_parts(self.key_of_helper), Some(helper))
   }
 
   pub fn link(&self) -> Option<&Pane> {
@@ -31,7 +32,7 @@ impl Did {
   }
 
   /// Between two words of a step is more room than between those of a sentence, so what looks the same is one word.
-  fn drawn(&self, words: &Words, parts: Vec<Part>, helper: Option<&str>) -> Vec<Drawn> {
+  fn drawn(&self, (words, clock): (&Words, &Clock), parts: Vec<Part>, helper: Option<&str>) -> Vec<Drawn> {
     let mut drawn = Vec::new();
     let mut plain = String::new();
     for part in parts {
@@ -68,6 +69,7 @@ impl Did {
           let counts = counts.iter().map(|(key, many)| words.t_count(key, *many));
           plain.push_str(&counts.collect::<Vec<_>>().join(", "));
         }
+        Some(Word::Goes(goes)) => plain.push_str(&goes.says(words, clock)),
         None => {}
       }
     }
@@ -102,7 +104,11 @@ impl Outcome {
 
 impl Step {
   pub fn result(&self, words: &Words) -> Option<String> {
-    let all: Vec<_> = self.result.iter().map(|outcome| outcome.says(words)).collect();
-    (!all.is_empty()).then(|| all.join(", "))
+    together(&self.result, words)
   }
+}
+
+pub fn together(result: &[Outcome], words: &Words) -> Option<String> {
+  let all: Vec<_> = result.iter().map(|outcome| outcome.says(words)).collect();
+  (!all.is_empty()).then(|| all.join(", "))
 }

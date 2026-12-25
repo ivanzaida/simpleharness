@@ -1,12 +1,14 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use jiff::{Timestamp, ZonedDateTime};
 use rusqlite::Transaction;
 use simpleharness_link::approval::{FileChange, Mode};
 use simpleharness_link::changes::{Edited, Returning};
 use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Outcome, Reply, What};
+use simpleharness_link::later::{Planned, Times, When};
 use simpleharness_link::messages::{Refusal, Until};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
@@ -17,8 +19,10 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
 use crate::agent::Agent;
+use crate::commands::Commands;
 use crate::question::Questions;
 use crate::store::{Store, StoreError};
+use crate::times::Wrong;
 use crate::tools::change::Changes;
 use crate::tools::{Image, Toolbox};
 use changes::notes::{self, SETTLING};
@@ -27,20 +31,26 @@ use keeper::{Begin, GoBack, Keeper, Order};
 use list::{List, to_its_end};
 use shared::{New, Running, Shared, State, WithFiles, since_1970};
 
+mod alone;
 mod back;
 mod changes;
+mod compacting;
 mod copy;
 mod database;
 mod history;
 mod keeper;
 mod kind;
+mod later;
 mod list;
 mod pieces;
+mod plan_first;
 mod shared;
 mod turns;
 mod waiting;
 mod watch;
+mod woken;
 
+pub use alone::Reason;
 pub use back::Forgotten;
 pub(crate) use back::{forget, session};
 pub use changes::returning::Reach;
@@ -48,10 +58,14 @@ pub use copy::BegunFrom;
 pub(crate) use database::TABLES;
 pub(crate) use database::beginning;
 pub(crate) use history::CutOff;
+pub(crate) use later::TABLES as LATER;
+pub use later::{MOST as MOST_PLANNED, Plans, TakenBack, ToPlan, Upcoming, stopped};
 pub use list::{Happened, ListNews, ListWatch, Listener};
 pub(crate) use turns::TABLES as TURNS;
 pub(crate) use waiting::TABLES as WAITING;
 pub use watch::Watch;
+pub(crate) use woken::MailOfHelpers;
+pub(crate) use woken::TABLES as UNTOLD;
 
 /// Longer than the lines of a change may be counted, for the chat hears of no helper meanwhile. Shorter than the runner
 /// is given to close, or it would be cut off here.
@@ -82,6 +96,22 @@ pub enum ChatError {
   #[error("{}", self.told())]
   TooManyWait,
   #[error("{}", self.told())]
+  TooManyPlanned,
+  #[error("{}", self.told())]
+  NotPlanned,
+  #[error("{}", self.told())]
+  PlanHeld,
+  #[error("{}", self.told())]
+  Later(Wrong),
+  #[error("{}", self.told())]
+  Alone,
+  #[error("{}", self.told())]
+  NothingToCompact,
+  #[error("{}", self.told())]
+  CompactedAlready(String),
+  #[error("{0}")]
+  CannotBeUsed(Told),
+  #[error("{}", self.told())]
   NotSaved(Told),
   #[error(transparent)]
   Store(#[from] StoreError),
@@ -101,6 +131,14 @@ impl ChatError {
       Self::ReplyGone => told!("chat.reply_gone"),
       Self::ReplyGoesOn => told!("chat.reply_goes_on"),
       Self::TooManyWait => told!("chat.too_many_wait", count = waiting::MOST),
+      Self::TooManyPlanned => told!("later.too_many", count = later::MOST),
+      Self::NotPlanned => told!("later.gone"),
+      Self::PlanHeld => told!("later.held"),
+      Self::Later(wrong) => wrong.told(),
+      Self::Alone => told!("chat.alone", count = alone::MOST),
+      Self::NothingToCompact => told!("compact.nothing"),
+      Self::CompactedAlready(agent) => told!("compact.already", agent),
+      Self::CannotBeUsed(why) => why.clone(),
       Self::NotSaved(why) => told!("chat.not_saved", why),
       Self::Store(error) => error.told(),
     }
@@ -118,6 +156,7 @@ pub struct Answerer {
   pub instructions: String,
   pub workspace: PathBuf,
   pub tools: Arc<dyn Toolbox>,
+  pub commands: Arc<dyn Commands>,
 }
 
 impl Answerer {
@@ -146,8 +185,10 @@ impl Chats {
     let settled = notes::settle(&store, &SETTLING).await?;
     let now = since_1970();
     let base = store.write(move |change| database::start(change, now, settled)).await?;
+    let list = List::new(store.clone());
+    list.timetable.is(store.read(later::timetable).await?);
     Ok(Self {
-      list: Arc::new(List::new(store.clone())),
+      list: Arc::new(list),
       store,
       base,
       open: Mutex::default(),
@@ -161,9 +202,13 @@ impl Chats {
 
   pub async fn begin(&self, project: &str, mode: Mode) -> Result<Arc<Chat>, ChatError> {
     let (project, now) = (project.to_owned(), since_1970());
+    let found = Found {
+      project: project.clone(),
+      ..Found::default()
+    };
     let begin = move |change: &Transaction| database::begin(change, &project, mode, now).map(Some);
     let id = self.list.write(begin).await?;
-    Ok(self.enter(id, || Shared::new(id, self.list.clone(), 0, Found::default())))
+    Ok(self.enter(id, || Shared::new(id, self.list.clone(), 0, found)))
   }
 
   pub async fn begin_from(&self, id: ChatId, until: Until) -> Result<BegunFrom, ChatError> {
@@ -243,6 +288,10 @@ impl Chats {
       Ok(())
     };
     to_its_end(delete).await
+  }
+
+  pub fn timetable(&self) -> latest::Receiver<BTreeMap<ChatId, Upcoming>> {
+    self.list.timetable.follow()
   }
 
   pub fn working(&self) -> Vec<Arc<Chat>> {
@@ -342,8 +391,7 @@ impl Chat {
   /// Comes back when the message is saved, and the turn goes on by itself. If only saving it fails, that is no error
   /// here: the turn then fails, and can be tried again.
   pub async fn say(&self, message: Message, by: Answerer) -> Result<(), ChatError> {
-    let said = New::with(What::Said(message.text), message.images);
-    self.begin(Some(said), by).await
+    self.begin(Some(New::said(message)), by).await
   }
 
   pub async fn try_again(&self, by: Answerer) -> Result<(), ChatError> {
@@ -353,25 +401,37 @@ impl Chat {
   async fn begin(&self, said: Option<New>, by: Answerer) -> Result<(), ChatError> {
     let begun = self.shared.change(|state| {
       state.can_begin()?;
-      match (said, state.outcome) {
-        (Some(said), _) => _ = state.append(said),
+      let reason = match (&said, state.outcome) {
+        (Some(_), _) => Reason::Person,
         (None, None) => return Err(ChatError::NothingSaid),
         (None, Some(Outcome::Done)) => return Err(ChatError::NothingToTry),
-        (None, Some(_)) => {}
+        (None, Some(_)) => Reason::TryAgain,
+      };
+      state.tell_first(&by.name);
+      if let Some(said) = said {
+        state.append(said);
       }
-      Ok(self.begin_turn(state, by))
+      Ok(self.begin_turn(state, by, reason))
     })?;
     // Whatever becomes of it now, the chat has it and shows it.
     let _ = self.shared.saved(begun).await;
     Ok(())
   }
 
-  fn begin_turn(&self, state: &mut State, by: Answerer) -> u64 {
+  fn begin_turn(&self, state: &mut State, by: Answerer, reason: Reason) -> u64 {
+    state.begins(reason);
     let begun = state.append(What::Begun(by.begun()).into());
     let stop = CancellationToken::new();
     state.turn = Some(Running::new(begun, &by, stop.clone()));
     // The keeper is there as long as the chat is not gone.
-    let _ = self.orders.send(Order::Begin(Begin { begun, by, stop }));
+    let begin = Begin {
+      begun,
+      by,
+      reason,
+      stop,
+      compacts: None,
+    };
+    let _ = self.orders.send(Order::Begin(begin.into()));
     begun
   }
 
@@ -409,29 +469,87 @@ impl Chat {
   }
 
   /// As long as its turn neither begins nor cannot, the chat counts as working.
-  pub fn next_to_send(&self) -> Option<(u64, Begun)> {
+  pub fn next_to_send(&self) -> Option<(u64, Begun, Message)> {
     self.shared.next_to_send()
   }
 
+  pub fn is_planned_by_an_agent(&self, waiting: u64) -> bool {
+    self.shared.state().queue.reason(waiting) == Reason::Plan
+  }
+
   pub fn hold_back(&self) {
-    self.shared.change(State::hold_back);
+    self.shared.change(|state| {
+      state.hold_back();
+      state.is_stopped();
+    });
+  }
+
+  pub fn stands_still(&self) {
+    self.shared.change(State::stands_still);
   }
 
   /// `false` if it is not the next one any more.
   pub async fn send(&self, waiting: u64, by: Answerer) -> Result<bool, ChatError> {
-    let begun = self.shared.change(|state| {
-      let enters = state.enter_as_next(waiting)?;
-      Ok::<_, ChatError>(enters.then(|| self.begin_turn(state, by)))
-    })?;
-    if let Some(begun) = begun {
-      let _ = self.shared.saved(begun).await;
-    }
-    Ok(begun.is_some())
+    let reason = self.shared.state().queue.reason(waiting);
+    let enters = |state: &mut State| state.enter_as_next(waiting);
+    self.begin_by_itself(reason, by, enters).await
   }
 
   /// `false` if it is not the next one any more.
   pub fn cannot_go(&self, waiting: u64, why: Refusal) -> bool {
     self.shared.cannot_go(waiting, why)
+  }
+
+  pub fn cannot_begin(&self, why: Refusal) {
+    if let Some((waiting, ..)) = self.next_to_send() {
+      self.cannot_go(waiting, why);
+    }
+  }
+
+  pub async fn plan(&self, to_plan: ToPlan, now: &ZonedDateTime) -> Result<Planned, ChatError> {
+    self.shared.plan(to_plan, now).await
+  }
+
+  pub fn plans(&self) -> Plans {
+    Plans::of(&self.shared)
+  }
+
+  /// Until [`Self::let_go_planned`] it does not go, and nobody else gets it. `None` if it is not there or another one holds it.
+  pub async fn hold_planned(&self, planned: u64, holder: u64) -> Result<Option<(Message, Begun, Times)>, ChatError> {
+    self.shared.hold_planned(planned, holder).await
+  }
+
+  pub fn let_go_planned(&self, planned: u64, holder: u64) {
+    self.shared.let_go_planned(planned, holder);
+  }
+
+  pub async fn is_let_go(&self, planned: u64, holder: u64) {
+    self.shared.is_let_go(planned, holder).await;
+  }
+
+  pub async fn change_planned(
+    &self,
+    planned: u64,
+    holder: u64,
+    message: Message,
+    by: Begun,
+    when: Option<&When>,
+    now: &ZonedDateTime,
+  ) -> Result<(), ChatError> {
+    self
+      .shared
+      .change_planned(planned, holder, message, by, when, now)
+      .await
+  }
+
+  /// `None` if it is not there or is held.
+  pub async fn take_planned_out(&self, planned: u64) -> Result<Option<(Message, Begun, Times)>, ChatError> {
+    self.shared.take_planned_out(planned).await
+  }
+
+  /// `true` if somebody has to begin a turn now, as after [`Self::follows`]. Without a `goes_since` nothing goes.
+  pub async fn look_at_the_clock(&self, now: &ZonedDateTime, goes_since: Option<Timestamp>) -> Result<bool, ChatError> {
+    self.shared.look_at_the_clock(now, goes_since).await
   }
 
   pub async fn files_of_going_back(&self, before: u64, reach: Option<Reach>) -> Result<Vec<Returning>, ChatError> {
@@ -459,7 +577,7 @@ impl Chat {
     reach: Option<Reach>,
     forget: impl FnOnce(&Forgotten) + Send + 'static,
   ) -> Result<(), ChatError> {
-    let said = New::with(What::Said(message.text), message.images);
+    let said = New::said(message);
     let with = WithFiles {
       files: HashSet::new(),
       reach,
@@ -493,6 +611,14 @@ impl Chat {
     self.shared.stop().await;
   }
 
+  /// Without one it does nothing. A message that is about to begin a turn still does.
+  pub async fn stop_turn(&self) {
+    let has_turn = self.shared.state().turn.is_some();
+    if has_turn {
+      self.stop().await;
+    }
+  }
+
   /// For when the turn is stopped and its helper has done its last: what that one said can still be on its way here.
   pub async fn all_saved(&self) {
     let heard = async {
@@ -510,6 +636,18 @@ impl Chat {
 
   pub fn answer(&self, question: u64, reply: Reply) -> Result<(), ChatError> {
     let tell_agent = self.shared.change(|state| state.answer(question, reply))?;
+    tell_agent();
+    Ok(())
+  }
+
+  pub fn answer_and_set(
+    &self,
+    question: u64,
+    reply: Reply,
+    before_the_agent_hears: impl FnOnce(),
+  ) -> Result<(), ChatError> {
+    let tell_agent = self.shared.change(|state| state.answer(question, reply))?;
+    before_the_agent_hears();
     tell_agent();
     Ok(())
   }

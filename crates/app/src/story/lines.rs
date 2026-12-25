@@ -10,12 +10,13 @@ use serde_json::Value;
 use simpleharness_link::chat::{Begun, Entry, Next, Reply};
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::ToolAnswer;
+use simpleharness_link::woken::Untold;
 
 use crate::story::context::Contexts;
 use crate::story::helpers::{Helping, Order};
 use crate::story::lines::event::{Event, News};
 use crate::story::lines::lane::Lane;
-use crate::story::{Asked, Key, Says, Told, Word};
+use crate::story::{Asked, Key, Line, OwnMessage, Says, Told, Word, woken};
 
 #[derive(Default)]
 pub struct SoFar {
@@ -24,6 +25,7 @@ pub struct SoFar {
   events: Vec<Event>,
   chat: Chat,
   tasks: Vec<Task>,
+  untold: Vec<Arc<Line>>,
   told: Told,
 }
 
@@ -40,14 +42,24 @@ struct Chat {
 impl SoFar {
   pub fn take(&mut self, next: Next) {
     match next {
-      Next::Entries(entries) | Next::Waiting { entries, .. } => {
-        for entry in entries {
-          self.add(entry);
-        }
+      Next::Entries(entries) => self.add_all(entries),
+      Next::Waiting { entries, untold, .. } => {
+        self.add_all(entries);
+        self.untold(&untold);
       }
       Next::Back(to) => self.go_back(to),
     }
     self.tell();
+  }
+
+  fn add_all(&mut self, entries: Vec<Entry>) {
+    for entry in entries {
+      self.add(entry);
+    }
+  }
+
+  fn untold(&mut self, untold: &[Untold]) {
+    self.untold = woken::keep(&self.untold, woken::lines(untold));
   }
 
   pub fn tasks(&mut self, tasks: &[Task]) {
@@ -102,7 +114,11 @@ impl SoFar {
     }
     let (chat, told) = (&mut self.chat, &mut self.told);
     chat.lane.settle();
-    told.lines = chat.lane.lines().clone();
+    let lines = chat.lane.lines();
+    match self.untold.is_empty() {
+      true => told.lines = lines.clone(),
+      false => keep(&mut told.lines, lines.iter().chain(&self.untold).cloned().collect()),
+    }
     let helpers: Vec<_> = chat.helpers.values_mut().map(Helping::told).collect();
     keep(&mut told.helpers, helpers);
     keep(&mut told.asked, chat.asked.values().cloned().collect());
@@ -167,15 +183,35 @@ impl Chat {
       News::Said {
         text,
         pictures,
+        planned_by,
         is_meanwhile,
       } => {
-        let says = Says::You {
-          text: text.clone(),
-          pictures: pictures.clone(),
-          at,
-          is_meanwhile: *is_meanwhile,
+        let says = match planned_by.clone() {
+          None => Says::You {
+            text: text.clone(),
+            pictures: pictures.clone(),
+            at,
+            is_meanwhile: *is_meanwhile,
+          },
+          Some(by) => Says::OwnMessage(OwnMessage {
+            text: text.as_str().into(),
+            by,
+            at_in_ms: at,
+            is_meanwhile: *is_meanwhile,
+          }),
         };
         match is_meanwhile {
+          true => lane.said_meanwhile(number, says),
+          false => lane.said(number, says),
+        }
+      }
+      News::Woken { woken, is_meanwhile } => {
+        let says = Says::Woken(woken.clone());
+        match is_meanwhile {
+          true if helper.is_some() => {
+            lane.goes_on();
+            lane.says(number, Key::Entry(number), says);
+          }
           true => lane.said_meanwhile(number, says),
           false => lane.said(number, says),
         }

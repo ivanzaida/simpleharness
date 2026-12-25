@@ -244,6 +244,7 @@ fn known_leaves_out_what_was_seen_longest_ago_if_there_is_no_room() {
   let seen = Seen {
     all_before: 0,
     chats: (1..=6000).map(|id| (id, changed + id * 1000)).collect(),
+    ..Seen::default()
   };
   desk.known.remembered().seen.set(Arc::new(seen));
   new_chat(&desk).draft.text.set("Kept".to_owned());
