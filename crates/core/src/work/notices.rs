@@ -80,8 +80,7 @@ impl Notices {
     let _ = self.news.send(Heard::News(News::LooksAt { window, chat }));
   }
 
-  /// Comes back when all that has happened before this is told.
-  pub async fn close(&self) {
+  pub async fn close_once_all_is_told(&self) {
     let _ = self.news.send(Heard::NothingMore);
     if let Some(telling) = self.telling.lock().await.take() {
       // If it broke, that is in the log already.

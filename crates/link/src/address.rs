@@ -1,7 +1,6 @@
 use crate::chat::ChatId;
 
-/// Under this Windows finds the name and the symbol that a notice has.
-pub const APP: &str = "simpleharness";
+pub const APP_USER_MODEL_ID: &str = "simpleharness";
 pub const SCHEME: &str = "simpleharness";
 
 pub fn of_chat(chat: ChatId) -> String {

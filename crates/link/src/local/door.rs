@@ -24,8 +24,7 @@ const NO_CHAT: ChatId = 0;
 pub struct Door(Pipe);
 
 impl Door {
-  /// For a window that a person has opened, beside those that are open already. Any of them can hear of a chat, and once one
-  /// has gone the others still do.
+  /// Any of the windows can hear of a chat, and once one has gone the others still do.
   pub async fn beside_others(folder: &Path) -> io::Result<Self> {
     Pipe::beside_others(of_windows(folder).await?).map(Self)
   }

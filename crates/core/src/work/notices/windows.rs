@@ -1,4 +1,4 @@
-use simpleharness_link::address::{APP, of_chat};
+use simpleharness_link::address::{APP_USER_MODEL_ID, of_chat};
 use simpleharness_link::chat::ChatId;
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
@@ -17,7 +17,8 @@ impl Notifier for WindowsNotices {
   fn show(&self, notice: &Notice) -> Result<(), String> {
     let says = |error: Error| error.to_string();
     let toast = toast(notice).map_err(says)?;
-    let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP)).map_err(says)?;
+    let notifier =
+      ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP_USER_MODEL_ID)).map_err(says)?;
     // Before the first notice of a program Windows may have no answer to this, and shows it all the same.
     if let Ok(setting) = notifier.Setting()
       && setting != NotificationSetting::Enabled
@@ -30,7 +31,7 @@ impl Notifier for WindowsNotices {
   fn take_away(&self, chat: ChatId) -> Result<(), String> {
     let take_away = || {
       let history = ToastNotificationManager::History()?;
-      history.RemoveGroupedTagWithId(&tag(chat), &HSTRING::from(GROUP), &HSTRING::from(APP))
+      history.RemoveGroupedTagWithId(&tag(chat), &HSTRING::from(GROUP), &HSTRING::from(APP_USER_MODEL_ID))
     };
     take_away().map_err(|error| error.to_string())
   }

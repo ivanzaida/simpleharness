@@ -6,11 +6,12 @@ use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::Path;
 use std::ptr::null_mut;
 
-use simpleharness_link::address::{APP, SCHEME};
+use simpleharness_link::address::{APP_USER_MODEL_ID, SCHEME};
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR};
 
+const NAME: &str = "simpleharness";
 const CLASSES: &str = r"Software\Classes";
-/// Beside the program. Windows takes a picture here, and not the symbol inside of a program.
+/// Windows takes a picture here, and not the symbol inside of a program.
 const SYMBOL: &str = "simpleharness.png";
 /// No program answers to it, for a press on a notice opens an address. But without one, others have found, Windows keeps no
 /// notice once its time on the screen is over.
@@ -30,7 +31,6 @@ pub fn keep() {
   }
 }
 
-/// Writes only what is not so already: the program can lie elsewhere than the last time.
 pub fn keep_in(registry: &dyn Registry, program: &Path) -> io::Result<()> {
   for (key, name, value) in wanted(program) {
     // One that cannot be read, for it is no text, is not what we have written either.
@@ -44,7 +44,7 @@ pub fn keep_in(registry: &dyn Registry, program: &Path) -> io::Result<()> {
 
 fn wanted(program: &Path) -> [(String, &'static str, OsString); 7] {
   let (app, scheme) = (
-    format!(r"{CLASSES}\AppUserModelId\{APP}"),
+    format!(r"{CLASSES}\AppUserModelId\{APP_USER_MODEL_ID}"),
     format!(r"{CLASSES}\{SCHEME}"),
   );
   let quoted = |behind: &str| {
@@ -55,10 +55,10 @@ fn wanted(program: &Path) -> [(String, &'static str, OsString); 7] {
   };
   let command = format!(r"{scheme}\shell\open\command");
   [
-    (app.clone(), "DisplayName", APP.into()),
+    (app.clone(), "DisplayName", NAME.into()),
     (app.clone(), "IconUri", program.with_file_name(SYMBOL).into()),
     (app, "CustomActivator", ACTIVATOR.into()),
-    (scheme.clone(), "", format!("URL:{APP}").into()),
+    (scheme.clone(), "", format!("URL:{NAME}").into()),
     (format!(r"{scheme}\DefaultIcon"), "", quoted("\",0")),
     (command, "", quoted("\" \"%1\"")),
     // Last of all, for with this Windows begins to follow the address.
@@ -70,8 +70,8 @@ struct OfPerson;
 
 type Key = *mut c_void;
 
-/// `HKEY_CURRENT_USER`, which Windows writes as a negative number of 32 bits.
-fn of_person() -> Key {
+/// Windows writes it as a negative number of 32 bits.
+fn hkey_current_user() -> Key {
   0x8000_0001_u32.cast_signed() as isize as Key
 }
 
@@ -91,7 +91,6 @@ unsafe extern "system" {
     bytes: *mut u32,
   ) -> WIN32_ERROR;
 
-  /// Makes the key if it is not there.
   fn RegSetKeyValueW(
     key: Key,
     below: *const u16,
@@ -111,7 +110,7 @@ impl Registry for OfPerson {
     // SAFETY: both texts end with a zero, and Windows writes no more than this many bytes.
     let done = unsafe {
       RegGetValueW(
-        of_person(),
+        hkey_current_user(),
         key.as_ptr(),
         name.as_ptr(),
         RRF_RT_REG_SZ,
@@ -137,7 +136,7 @@ impl Registry for OfPerson {
     // SAFETY: all three end with a zero, which is counted in the bytes, and Windows only reads them.
     let done = unsafe {
       RegSetKeyValueW(
-        of_person(),
+        hkey_current_user(),
         key.as_ptr(),
         name.as_ptr(),
         REG_SZ,

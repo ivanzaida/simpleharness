@@ -1,5 +1,3 @@
-//! Shows a real notice of Windows, for a trial by hand. `python scripts/dev.py notice` starts it.
-
 use std::process::ExitCode;
 
 use jiff::ZonedDateTime;
