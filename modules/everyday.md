@@ -492,7 +492,8 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
 - **Given.** All pictures `browser-...` and `item-browser`. `lurq_browser` 0.87.0, its source also in `target/handover/lurq-browser` of the main checkout, its guide in the repository of lurq. The `ui` half has every state of
   them, also those that 101 uses, among them the small box "Codex is using this page." with `Close anyway` and `Keep open`.
 - **Done when.**
-  - It opens from the row `Browser` in the card Environment, from the card `Browser`, and from an address in the chat that is a server on this PC. Tabs, address, back, forward, reload or cross, "Open in your browser", "Copy
+  - It opens from the row `Browser` in the card Environment, from the card `Browser`, and from an address in the chat that is a server on this PC. All other addresses open in the person's own browser, as today, and a small button
+    beside them opens them in the pane. Tabs, address, back, forward, reload or cross, "Open in your browser", "Copy
     address" and "Sign out of this site" work.
   - Three kinds of profile: yours, kept; one kept for each project, for servers on this PC; one of its own for each page that an agent opens (101). An address that you type decides anew which it is. A link or a redirect stays in
     its page, so that signing in through another site works.
@@ -504,6 +505,7 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
   - The browser starts with the first page and ends five minutes after the last. After the window is closed no `msedgewebview2.exe` of ours is left.
   - Two windows at once both open pages, and a sign-in in one counts in the other.
   - Whole tests with the real WebView2 and a server of the test, with no window to be seen: load, fail, sign in, start again, still signed in, sign out.
+- **Decided by the user** on 25 December: where addresses open, as above, and the exception for `src/web/` in `AGENTS.md`.
 - **Not here.** Agents, and so the menu "You and agents". "Running now", "Opened before", zoom, "Ask Codex to start it", downloads in a row of our own, and cards of our own for a page that crashed or hangs: a second step.
 
 ### 100. Pages of a window for the tool `browser`
