@@ -696,6 +696,94 @@ async fn browser_pane_asks_about_no_site_that_the_page_has_left() {
 }
 
 #[tokio::test]
+async fn browser_pane_asks_when_the_web_leads_to_another_server_of_this_computer() {
+  const LOGIN: &str = "https://login.example/";
+  const OTHER: &str = "http://localhost:9000/admin";
+  const THIRD: &str = "http://localhost:7000/";
+  let look = json!([1, "look", []]);
+  let shown = json!([null, "shown", []]);
+  for (way, asks) in [
+    (&[LOGIN, OTHER][..], true),
+    (&[LOGIN, THIRD, OTHER], true),
+    (&[LOGIN, "about:blank", OTHER], true),
+    (&[LOGIN, HOME, OTHER], false),
+    (&["about:blank", OTHER], false),
+    (&[OTHER], false),
+  ] {
+    let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
+    let mut calls = vec![shown.clone(); way.len() + 1];
+    calls[0] = json!([1, "click", [12]]);
+    calls[way.len()] = look.clone();
+    let calls = chat.calls(calls.into());
+    let call = window.is_asked().await.call;
+    window.says(call, done(way[0])).await;
+    for address in way.iter().skip(1).chain([&OTHER]) {
+      lists(&mut window, vec![there(3, address)]).await;
+    }
+    if asks {
+      assert_eq!(opened(&chat.is_asked_for(YES).await), OTHER, "{way:?}");
+    }
+    let asked = window.is_asked().await;
+    assert_eq!(asked.page.unwrap().site, "http://localhost:9000");
+    window.says(asked.call, at(OTHER, "berths")).await;
+    assert_eq!(said(calls).await[way.len()], "\"berths\"");
+    chat.nobody_is_asked();
+  }
+
+  // Once the person has said yes to it, the next one is reached from a page of this computer.
+  let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
+  let calls = chat.calls(json!([look]));
+  for (address, asks) in [(LOGIN, true), (OTHER, true), (THIRD, false)] {
+    let call = window.is_asked().await.call;
+    window.says(call, Err(WhyNot::Elsewhere(url(address)))).await;
+    if asks {
+      assert_eq!(opened(&chat.is_asked_for(YES).await), address);
+    }
+  }
+  let call = window.is_asked().await.call;
+  window.says(call, at(THIRD, "berths")).await;
+  assert_eq!(said(calls).await[0], "\"berths\"");
+  chat.nobody_is_asked();
+
+  // One of the person, at whose site no agent has been.
+  let mut chat = Chat::new(Mode::Write);
+  let mut window = chat.window().await;
+  let calls = chat.calls(json!([shown, look]));
+  lists(&mut window, vec![there(3, LOGIN)]).await;
+  lists(&mut window, vec![there(3, OTHER)]).await;
+  assert_eq!(opened(&chat.is_asked_for(NO).await), OTHER);
+  assert!(said(calls).await[1].starts_with("! Nothing was done in this page. The user said no"));
+}
+
+#[tokio::test]
+async fn browser_pane_waits_for_the_person_who_has_the_page_in_hand_at_another_site() {
+  const LOGIN: &str = "https://login.example/?state=SECRET";
+  let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
+  let calls = chat.calls(json!([[1, "click", [12]], [null, "shown", []], [1, "look", []]]));
+  let call = window.is_asked().await.call;
+  window.says(call, done(LOGIN)).await;
+  let in_hand = || PageNow {
+    title: String::new(),
+    ..there(3, LOGIN)
+  };
+  for _ in 0..2 {
+    lists(&mut window, vec![in_hand()]).await;
+  }
+  chat.is_asked_for(YES).await;
+  let call = window.is_asked().await.call;
+  window.waits(call, true).await;
+  window.waits(call, false).await;
+  window.says(call, Err(WhyNot::Elsewhere(url(HOME)))).await;
+  let asked = window.is_asked().await;
+  assert_eq!((asked.page, asked.does), (home(), Does::Look { of: None }));
+  window.says(asked.call, at(HOME, "berths")).await;
+  let said = said(calls).await;
+  assert_eq!(said[1], r#"[{"id":1,"address":"https://login.example"}]"#);
+  assert_eq!(said[2..], ["\"berths\"", &format!("{AT_HOME}\n{PERSON_HAD_IT}")]);
+  chat.nobody_is_asked();
+}
+
+#[tokio::test]
 async fn browser_pane_asks_nobody_while_it_is_not_known_where_the_page_is() {
   for (answer, is_there, expected) in [
     (Some(Err(WhyNot::NoPages)), true, NO_PAGES),

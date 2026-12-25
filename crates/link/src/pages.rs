@@ -1,5 +1,5 @@
 //! What a window says goes to a model. So it says only what a [`Does`] asks for, never what stands in a field for a password, and
-//! nothing at all for as long as the person has the page to themselves.
+//! for as long as the person has the page to themselves nothing at all but what [`Does::List`] names.
 
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -20,8 +20,8 @@ pub struct AllowedPage {
 pub enum Does {
   /// If it fails or is given up, no page stays open.
   Show(Url),
-  /// All pages of the chat that agents may be in, at once and the oldest first. Of the others it says nothing, not even that
-  /// they are there.
+  /// At once, the oldest first. A page that the person only has in hand for now (they type, have taken it over or are asked) is
+  /// there with its address and `let_in` alone. One that is theirs alone is left out, and nothing says that there is one.
   List,
   Look {
     of: Option<On>,
