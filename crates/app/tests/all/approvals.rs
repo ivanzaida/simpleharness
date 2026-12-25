@@ -799,6 +799,45 @@ fn approvals_lead_back_after_a_choice_in_another_pane_and_after_the_settings() {
 }
 
 #[test]
+fn approvals_lead_from_a_pane_into_the_change_that_takes_its_place() {
+  for (width, is_pinned) in [(1440, false), (900, false), (1440, true)] {
+    let stage = stage();
+    let mut screen = opened(&stage);
+    screen.resize(width, 900);
+    let side = screen.desk.side.clone();
+    side.open(CHANGES);
+    side.pin(&CHANGES, is_pinned);
+    screen.settle();
+    tabs_to(&mut screen, "enlarge-changes");
+    let stays_in = |screen: &Screen<'_>, change: &str| {
+      let pane = if is_pinned {
+        "enlarge-changes"
+      } else {
+        "enlarge-proposed"
+      };
+      assert_eq!(
+        screen.focus().as_deref(),
+        Some(pane),
+        "{change} at {width}, {is_pinned}"
+      );
+    };
+    let first = asked(&mut screen, edit([file("src/a.rs")]));
+    let next = asked(&mut screen, edit([file("src/b.rs")]));
+    assert!(shows_change(&screen, first));
+    stays_in(&screen, "the first");
+    withdrawn(&mut screen, first);
+    assert!(shows_change(&screen, next));
+    stays_in(&screen, "the next");
+    withdrawn(&mut screen, next);
+
+    screen.click("message-text");
+    let last = asked(&mut screen, edit([file("src/c.rs")]));
+    assert!(shows_change(&screen, last));
+    assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  }
+}
+
+#[test]
 fn approvals_open_a_change_only_when_it_is_its_turn() {
   let stage = stage();
   let mut screen = opened(&stage);
