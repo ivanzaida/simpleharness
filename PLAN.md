@@ -188,9 +188,6 @@ You plan one yourself, or an agent does with `schedule`. `docs/tools/later.md` s
   the next one is not sent.
 - While one window changes a planned message, it does not go, and no other window can change it.
 
-How you plan one in the window is drawn on the page `V2 - Waking and Later` and not built yet. Until then only agents plan messages, and
-the window asks you as for anything else.
-
 ### Your MCP servers
 
 The runner connects to the servers you add and passes their tools on to every agent through the same tool server, so they
@@ -357,7 +354,8 @@ What the screens share:
 - Sidebar: new chat, search, then projects with their chats, and Settings at the bottom. A mark shows which chat is
   working or has finished. An orange dot shows one that waits for you, until you have answered, and one that broke off, until you
   have looked at it. Of more than ten chats in a project the older ones are behind "Show more". A chat that began with a picture alone
-  is called "New chat" until you say something in it.
+  is called "New chat" until you say something in it. A small clock stands beside a chat in which messages are planned, and the tip over
+  it says when the next one goes. A message that was missed gives its chat the orange dot until you have looked at it.
   - A click on a project folds its chats away. Then it shows how many there are and one mark: that a chat needs you, else that one
     is working, else that one has finished. Under the pointer it has a button for a new chat and a menu: new chat, project
     settings, remove from the list.
@@ -434,6 +432,13 @@ What the screens share:
   open from the start. What waits for you is not in the chat yet, and what you deny stays there in grey, "denied".
   - Steps beside each other that only read are one line, "Explored 17 files, 3 searches". One of them that failed is seen when the
     line is opened, for the agent mostly goes on without it.
+- A background task that has woken its agent has a quiet line where a message would stand: its command, "has ended" with the tests, or
+  with the exit code if that was not 0, and the time; or the line that it has printed. A click opens its output. The agent goes on below
+  it under its name.
+  - What an agent was not told stands at the end of the chat: "Claude Code hasn't been told", with the reason in orange if it is not
+    that you have pressed Stop. "Tell it now" tells it, and so does your next message. If its account is at the limit, the button
+    names another one of the same agent that is free.
+  - After 20 turns that began by themselves the chat says so and waits. "Go on" lets the agent go on up to 20 more times.
 - Message box: attach, agent with model and effort, send; Stop while an agent works or waits for your answer, and beside
   Send once you type. Under it, the project, the account, the mode and the tools that are on. The last one opens a small
   menu with the server switches. Autopilot is orange for as long as it is on.
@@ -459,6 +464,14 @@ What the screens share:
     agent at work that waits behind one for another agent has the arrow too. What you put back while the runner is gone stands in its
     row as well, and the next runner gets it.
   - While the pointer is on the rows, one that goes leaves its place empty, so that you never press what has moved there.
+  - The clock beside the plus is there once something is in the box. It sends the message in an hour, tomorrow at 9:00, or on a day and
+    at a time that you choose, once or again and again. "9", "9.00" and "9 pm" are times as well. What is no time or is over says so in
+    orange, and is not sent.
+  - Planned messages stand in rows below those that wait, the next one first: "today at 18:30", "every weekday at 9:00, next tomorrow".
+    While no agent works, an arrow sends one now; of a series that is one more. The pencil puts it into the box, and sending it keeps
+    its time, unless you choose another one with the clock. The cross removes it, or stops the series.
+  - One that was missed says "was for today at 9:00, not sent" and waits for the arrow in a row of its own, and what repeats goes on in
+    its row below.
   - `@` lists files and folders of the project and of its trusted folders above the box, the best match first, each with its folder.
     Before a letter is typed it has what was changed in this chat and what lies at the top of the project. Enter, Tab or a click
     takes one, Esc closes the list until the next `@`. What the ignore files of the project leave out is not listed.
@@ -501,7 +514,9 @@ What the screens share:
   - When a helper asks, the row names it: "DeepSeek, for Claude Code".
   - The arrow beside Allow names what else you can allow in this chat: exactly this command, this file, this tool, or all
     of a server's tools. For a file outside the workspace it also offers "Trust this folder", for a web page its site, for a
-    search all web searches.
+    search all web searches. What is asked for each time anew has no arrow, such as a message that an agent wants to send itself later.
+  - Long words of such a message go below the buttons, over the whole width, and how often it goes and when for the last time stands
+    under them.
 - Question of an agent: a card in the place of an approval, with the answers to choose from and a line for your own words, which
   grows up to six lines. A circle is for one answer, a square for several, and nothing is chosen beforehand.
   - Several questions come one at a time, "2 of 3", and the arrows lead back and forth. Skip leaves one out; the cross closes them

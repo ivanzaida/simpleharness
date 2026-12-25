@@ -3,7 +3,8 @@
 Part of [the built-in tools](../tools.md).
 
 A message goes at a time that was chosen, once or again and again, and begins a turn in its chat although nobody may be there. You plan
-one yourself, or an agent does it with `schedule`.
+one yourself, with the clock beside the plus in the message box, or an agent does it with `schedule`. All that is planned stands in rows
+above the box, where you can send it now, change it or remove it, whoever has planned it.
 
 ## `schedule`
 
@@ -54,7 +55,7 @@ as it works at that moment.
   comes twice goes once, the first time.
 - **If the clock is set** right by some minutes, nothing goes a second time. If it was days ahead, a series goes on from the right time.
 - **More than ten minutes late** it is not sent by itself, for example because the computer slept or was off, but stands there as not
-  sent, and you can send it. Of a series only the last one that was missed stands there, and the series goes on.
+  sent, and you can send it. The chat has the orange dot in the sidebar until you have looked at it. Of a series only the last one that was missed stands there, and the series goes on.
 - **Every five minutes, while a turn takes ten:** as long as one of a series still waits, no second one joins it.
 - **If it cannot go**, because its account is gone or signed out, or the project's folder is not there, it stands there with the reason. The
   others that are due go all the same, and a series tries again at its next time.
