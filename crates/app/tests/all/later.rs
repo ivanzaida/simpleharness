@@ -515,6 +515,10 @@ fn is_hold(ask: &Ask) -> bool {
   matches!(ask, Ask::HoldPlanned { .. })
 }
 
+fn is_hold_of(number: u64) -> impl Fn(&Ask) -> bool {
+  move |ask| matches!(ask, Ask::HoldPlanned { planned, .. } if *planned == number)
+}
+
 #[test]
 fn later_message_is_in_the_box_once_however_often_its_pencil_is_pressed() {
   type Meanwhile = fn(&mut Screen<'_>);
@@ -582,6 +586,100 @@ fn later_message_that_comes_late_does_not_take_the_box_from_somebody_who_writes(
   screen.awaits_id(BANNER);
   screen.settle();
   assert_eq!(screen.value(TEXT), REVIEW);
+}
+
+#[test]
+fn later_message_whose_pencil_was_pressed_last_is_on_top_however_late_it_comes() {
+  for comes_in_order in [true, false] {
+    let mut chat = scene::csv(Far::Fixed);
+    let (series, evening) = (nightly(&mut chat), in_the_evening(&mut chat));
+    let stage = Stage::with(scene::world_with(chat));
+    let mut screen = opened(&stage);
+    let (first, last) = (stage.holds(is_hold_of(series)), stage.holds(is_hold_of(evening)));
+    for number in [series, evening] {
+      presses(&mut screen, &format!("{}-change", row(number)));
+    }
+    if comes_in_order {
+      first.go();
+      screen.until("the first one is in the box", |screen| screen.value(TEXT) == LOG);
+      last.go();
+      screen.until("the last one is on top", |screen| screen.value(TEXT) == REVIEW);
+      has_rows(&mut screen, &[]);
+    } else {
+      last.go();
+      screen.until("the last one is in the box", |screen| screen.value(TEXT) == REVIEW);
+      first.go();
+      screen.until("the first one is let go", |_| let_go(&stage) == 1);
+      has_rows(&mut screen, &[&format!("{LOG} every weekday at 9:00, next tomorrow")]);
+      assert_eq!(screen.value(TEXT), REVIEW);
+    }
+    screen.wait(DOUBLE);
+    screen.key("Escape");
+    screen.settle();
+    assert_eq!(screen.value(TEXT), if comes_in_order { LOG } else { "" });
+  }
+}
+
+#[test]
+fn later_message_whose_pencil_was_pressed_last_is_on_top_if_both_come_at_once() {
+  for _ in 0..10 {
+    let mut chat = scene::csv(Far::Fixed);
+    let (series, evening) = (nightly(&mut chat), in_the_evening(&mut chat));
+    let stage = Stage::with(scene::world_with(chat));
+    let mut screen = opened(&stage);
+    let both = stage.holds(is_hold);
+    for number in [series, evening] {
+      presses(&mut screen, &format!("{}-change", row(number)));
+    }
+    both.go();
+    screen.awaits_id(BANNER);
+    screen.settle();
+    assert_eq!(screen.value(TEXT), REVIEW);
+  }
+}
+
+#[test]
+fn later_message_comes_over_one_that_waited_and_was_wanted_before() {
+  let mut chat = scene::csv(Far::Delegated);
+  let evening = in_the_evening(&mut chat);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  shown(&screen).chosen.set(Some(with(&codex())));
+  screen.write(FILES);
+  screen.key("Enter");
+  screen.until("it waits", |screen| rows(screen).len() == 2);
+  let waiting = shown(&screen).waiting.get_untracked()[0].number;
+  let first = stage.holds(|ask| matches!(ask, Ask::TakeOut { .. }));
+  let last = stage.holds(is_hold);
+  for number in [waiting, evening] {
+    presses(&mut screen, &format!("{}-change", row(number)));
+  }
+  first.go();
+  screen.until("the first one is in the box", |screen| screen.value(TEXT) == FILES);
+  last.go();
+  screen.until("the last one is on top", |screen| screen.value(TEXT) == REVIEW);
+}
+
+#[test]
+fn later_message_comes_although_a_picture_of_the_box_was_still_read() {
+  let mut chat = scene::csv(Far::Fixed);
+  let evening = in_the_evening(&mut chat);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  let read = Read {
+    pictures: vec![scene::attached()],
+    ..Read::default()
+  };
+  let reads = reads_slowly(&screen, 1, read);
+  let hold = stage.holds(is_hold);
+  presses(&mut screen, &format!("{}-change", row(evening)));
+  drop(reads);
+  let draft = shown(&screen).draft.clone();
+  screen.until("the picture is there", |_| {
+    draft.pictures.with_untracked(|own| own.len() == 1)
+  });
+  hold.go();
+  screen.until("the message is in the box", |screen| screen.value(TEXT) == REVIEW);
 }
 
 #[test]
