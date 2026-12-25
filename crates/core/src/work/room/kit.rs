@@ -18,6 +18,7 @@ use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
 use super::refusal::{fault, of_settings, refused};
 use super::{Parts, system};
 use crate::agent::{Agent, Browser};
+use crate::commands::OfProject;
 use crate::conversation::{Chats, Reach};
 use crate::helpers::{Equipment, Staff};
 use crate::instructions::{self, About};
@@ -149,6 +150,10 @@ impl Kit {
 
   pub fn chats(&self) -> Arc<Chats> {
     self.parts.chats.clone()
+  }
+
+  pub fn commands(&self) -> OfProject {
+    commands(&self.parts, &self.project, self.desk.workspace().trusted())
   }
 
   pub fn shelves(&self, not_for_helpers: Option<Arc<dyn Shelf>>) -> Vec<Arc<dyn Shelf>> {
@@ -294,6 +299,15 @@ pub fn reach(parts: &Parts, project: &str) -> Option<Reach> {
     trusted: trusted(&settings, project),
     data: parts.data.clone(),
   })
+}
+
+pub fn commands(parts: &Parts, project: &str, trusted: Vec<PathBuf>) -> OfProject {
+  OfProject {
+    project: project.into(),
+    trusted,
+    data: parts.data.clone(),
+    home: parts.home.clone(),
+  }
 }
 
 pub fn is_there(project: &str) -> Result<(), Refusal> {

@@ -578,7 +578,7 @@ async fn later_messages_of_an_agent_go_twenty_times_without_a_word_of_the_person
     in_time(is_done()).await;
   }
   assert!(looks(&chat, &time(20)).await);
-  let (next, _) = chat.next_to_send().unwrap();
+  let (next, ..) = chat.next_to_send().unwrap();
   let refused = in_time(chat.send(next, by("Codex", &agent))).await.unwrap_err();
   assert!(matches!(refused, ChatError::Alone), "{refused}");
   chat.cannot_begin(signed_out());

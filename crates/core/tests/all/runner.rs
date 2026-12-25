@@ -15,6 +15,7 @@ mod programs;
 mod project;
 mod projects;
 mod screen;
+mod slash;
 #[path = "../../../link/tests/all/runner/stage.rs"]
 #[allow(dead_code)]
 mod stage;

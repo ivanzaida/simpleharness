@@ -39,6 +39,7 @@ pub mod notes;
 pub mod office;
 mod plans;
 mod servers;
+mod slash;
 mod waking;
 
 const PATCH: &str = "*** Begin Patch\n*** Add File: c.txt\n+three\n*** End Patch";

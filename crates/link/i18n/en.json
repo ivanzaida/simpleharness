@@ -136,6 +136,32 @@
     "picture_not_sent": "The picture cannot be sent: {{why}}. Nothing of the message was taken. Send it again without this picture, or with another copy of it.",
     "one_picture_not_sent": "Picture {{number}} of {{all}} cannot be sent: {{why}}. Nothing of the message was taken. Send it again without this picture, or with another copy of it."
   },
+  "command": {
+    "not_at_the_beginning": "This message has to begin with `/{{name}}`.",
+    "plan_without_words": "Write behind `/plan` what the plan is for.",
+    "gone": "`/{{name}}` is no longer there: `{{file}}`",
+    "unusable": "`/{{name}}` cannot be used: {{why}}"
+  },
+  "skill": {
+    "no_front_matter": "it does not begin with `---`",
+    "no_end": "its front matter does not end with `---`",
+    "no_field": "line {{line}} is no `name: value`",
+    "open_brackets": "the brackets that open in line {{line}} do not close",
+    "open_quotes": "the quotes of `{{name}}` do not close at its end",
+    "no_description": "it has no `description`",
+    "no_text": "there is no text in it",
+    "long_name": "its name is longer than {{most}} characters",
+    "no_utf_8": "it is not UTF-8 text",
+    "holds_keys": "it is called like a file with keys",
+    "leads_out": "it is a link that leads out of the project"
+  },
+  "compact": {
+    "nothing": "nothing has been said in this chat yet, so there is nothing to sum up",
+    "already": "{{agent}} has summed up this chat already, and nothing was said since",
+    "with_pictures": "A picture cannot say what a summary has to keep. Take it out, or send it with a message of its own.",
+    "not_instead": "A summary cannot take the place of a message. Send the message first.",
+    "no_summary": "{{agent}} was asked for a summary and has written none that can be used."
+  },
   "later": {
     "no_time": "`{{time}}` is no day and time of a calendar. Write it like `2026-12-10T09:00`.",
     "over": "This time is over already. Take a later one.",
@@ -208,6 +234,7 @@
     "plans": "{{agent}} has a plan",
     "waits_in_browser": "{{agent}} waits for you in the browser",
     "stopped": "{{agent}} stopped",
+    "not_summed_up": "{{agent}} could not sum up the chat",
     "chat": "{{title}} · {{project}}",
     "chat_without_title": "New chat · {{project}}",
     "at_limit": "{{account}} is at its limit, back at {{time}}.",

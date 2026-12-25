@@ -59,8 +59,8 @@ struct Open {
 impl Open {
   fn take(&mut self, number: u64, what: &What) {
     match what {
-      What::Begun(_) => self.turn = true,
-      What::Ended(_) => self.turn = false,
+      What::Begun(_) | What::Compacts { .. } => self.turn = true,
+      What::Ended(_) | What::Compacted(_) => self.turn = false,
       What::Asked { .. } => _ = self.questions.insert(number),
       What::Answered { question, .. } | What::Withdrawn { question } => _ = self.questions.remove(question),
       What::Helped(Helped { helper, what }) => match what {
@@ -188,6 +188,7 @@ impl Conversation {
       what,
       pictures,
       planned_by: None,
+      command: None,
     });
     number
   }
@@ -376,6 +377,7 @@ impl Conversation {
         is_missed: letter.was_for.is_some() && matches!(goes, Goes::NotSent(_)),
         goes,
         was_for: letter.was_for,
+        command: None,
       };
       if !letter.is_sent {
         all.push(waiting(Goes::NotSent(letter.why.clone())));
@@ -605,6 +607,7 @@ impl Conversation {
       images: images
         .filter_map(|picture| self.pictures.get(&picture.name).cloned())
         .collect(),
+      command: None,
     })
   }
 

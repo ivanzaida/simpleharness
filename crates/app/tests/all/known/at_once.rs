@@ -119,6 +119,7 @@ fn entry(chat: ChatId, look: u64, number: u64) -> News {
     what: What::Said(number.to_string()),
     pictures: Vec::new(),
     planned_by: None,
+    command: None,
   };
   let next = Next::Entries(vec![entry]);
   News::Next { chat, look, next }

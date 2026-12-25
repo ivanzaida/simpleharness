@@ -19,6 +19,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
 use crate::agent::Agent;
+use crate::commands::Commands;
 use crate::question::Questions;
 use crate::store::{Store, StoreError};
 use crate::times::Wrong;
@@ -33,6 +34,7 @@ use shared::{New, Running, Shared, State, WithFiles, since_1970};
 mod alone;
 mod back;
 mod changes;
+mod compacting;
 mod copy;
 mod database;
 mod history;
@@ -41,6 +43,7 @@ mod kind;
 mod later;
 mod list;
 mod pieces;
+mod plan_first;
 mod shared;
 mod turns;
 mod waiting;
@@ -103,6 +106,12 @@ pub enum ChatError {
   #[error("{}", self.told())]
   Alone,
   #[error("{}", self.told())]
+  NothingToCompact,
+  #[error("{}", self.told())]
+  CompactedAlready(String),
+  #[error("{0}")]
+  CannotBeUsed(Told),
+  #[error("{}", self.told())]
   NotSaved(Told),
   #[error(transparent)]
   Store(#[from] StoreError),
@@ -127,6 +136,9 @@ impl ChatError {
       Self::PlanHeld => told!("later.held"),
       Self::Later(wrong) => wrong.told(),
       Self::Alone => told!("chat.alone", count = alone::MOST),
+      Self::NothingToCompact => told!("compact.nothing"),
+      Self::CompactedAlready(agent) => told!("compact.already", agent),
+      Self::CannotBeUsed(why) => why.clone(),
       Self::NotSaved(why) => told!("chat.not_saved", why),
       Self::Store(error) => error.told(),
     }
@@ -144,6 +156,7 @@ pub struct Answerer {
   pub instructions: String,
   pub workspace: PathBuf,
   pub tools: Arc<dyn Toolbox>,
+  pub commands: Arc<dyn Commands>,
 }
 
 impl Answerer {
@@ -378,8 +391,7 @@ impl Chat {
   /// Comes back when the message is saved, and the turn goes on by itself. If only saving it fails, that is no error
   /// here: the turn then fails, and can be tried again.
   pub async fn say(&self, message: Message, by: Answerer) -> Result<(), ChatError> {
-    let said = New::with(What::Said(message.text), message.images);
-    self.begin(Some(said), by).await
+    self.begin(Some(New::said(message)), by).await
   }
 
   pub async fn try_again(&self, by: Answerer) -> Result<(), ChatError> {
@@ -412,12 +424,14 @@ impl Chat {
     let stop = CancellationToken::new();
     state.turn = Some(Running::new(begun, &by, stop.clone()));
     // The keeper is there as long as the chat is not gone.
-    let _ = self.orders.send(Order::Begin(Begin {
+    let begin = Begin {
       begun,
       by,
       reason,
       stop,
-    }));
+      compacts: None,
+    };
+    let _ = self.orders.send(Order::Begin(begin.into()));
     begun
   }
 
@@ -455,8 +469,12 @@ impl Chat {
   }
 
   /// As long as its turn neither begins nor cannot, the chat counts as working.
-  pub fn next_to_send(&self) -> Option<(u64, Begun)> {
+  pub fn next_to_send(&self) -> Option<(u64, Begun, Message)> {
     self.shared.next_to_send()
+  }
+
+  pub fn is_planned_by_an_agent(&self, waiting: u64) -> bool {
+    self.shared.state().queue.reason(waiting) == Reason::Plan
   }
 
   pub fn hold_back(&self) {
@@ -479,7 +497,7 @@ impl Chat {
   }
 
   pub fn cannot_begin(&self, why: Refusal) {
-    if let Some((waiting, _)) = self.next_to_send() {
+    if let Some((waiting, ..)) = self.next_to_send() {
       self.cannot_go(waiting, why);
     }
   }
@@ -555,7 +573,7 @@ impl Chat {
     reach: Option<Reach>,
     forget: impl FnOnce(&Forgotten) + Send + 'static,
   ) -> Result<(), ChatError> {
-    let said = New::with(What::Said(message.text), message.images);
+    let said = New::said(message);
     let with = WithFiles {
       files: HashSet::new(),
       reach,
@@ -614,6 +632,18 @@ impl Chat {
 
   pub fn answer(&self, question: u64, reply: Reply) -> Result<(), ChatError> {
     let tell_agent = self.shared.change(|state| state.answer(question, reply))?;
+    tell_agent();
+    Ok(())
+  }
+
+  pub fn answer_and_set(
+    &self,
+    question: u64,
+    reply: Reply,
+    before_the_agent_hears: impl FnOnce(),
+  ) -> Result<(), ChatError> {
+    let tell_agent = self.shared.change(|state| state.answer(question, reply))?;
+    before_the_agent_hears();
     tell_agent();
     Ok(())
   }

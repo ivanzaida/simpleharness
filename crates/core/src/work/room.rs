@@ -9,16 +9,19 @@ use futures_util::future::{BoxFuture, join_all};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Reply};
+use simpleharness_link::commands::Command;
 use simpleharness_link::messages::{Refusal, With};
 use simpleharness_link::question::PlanReply;
 use simpleharness_link::told;
 use tokio::sync::{Mutex, MutexGuard};
+use tokio::task::spawn_blocking;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::{self, Agent};
 use crate::browser::Browser;
 use crate::clock::Clock;
+use crate::commands::{Commands, OfProject, SoFar};
 use crate::conversation::{Answerer, Chat, ChatError, Chats, Forgotten};
 use crate::event::{Failure, FailureKind};
 use crate::helpers::{Helpers, Past};
@@ -188,21 +191,57 @@ impl Room {
   ) -> Result<(), Refusal> {
     let _one_at_a_time = self.beginning.lock().await;
     message.images = pictures::fit(message.images, given_up).await?;
+    can_be_used(self.kit.commands(), &message).await?;
     loop {
-      if self.chat.is_answering() {
-        // Without anything that the agent which works would notice.
-        let by = begun(&self.kit.settings(), with)?;
-        if self.chat.wait(message.clone(), by, place).await.map_err(of_chat)? {
-          return Ok(());
-        }
+      let begun = begun(&self.kit.settings(), with)?;
+      // Without anything that the agent which works would notice.
+      if self.chat.is_answering()
+        && self
+          .chat
+          .wait(message.clone(), begun.clone(), place)
+          .await
+          .map_err(of_chat)?
+      {
+        return Ok(());
       }
-      let by = self.answerer(with).await?;
-      match self.chat.say(message.clone(), by).await {
+      let said = match &message.command {
+        Some(Command::Compact) => self.compact(&message, &begun, with).await?,
+        command => {
+          let by = self.answerer(with).await?;
+          self.wants_plan(command);
+          self.chat.say(message.clone(), by).await
+        }
+      };
+      match said {
         // Something that waits has come back meanwhile and goes first.
         Err(ChatError::Working) => {}
         said => return said.map_err(of_chat),
       }
     }
+  }
+
+  async fn compact(&self, message: &Message, begun: &Begun, with: &With) -> Result<Result<(), ChatError>, Refusal> {
+    self.chat.can_compact(begun).await.map_err(of_chat)?;
+    let by = self.answerer(with).await?;
+    let keep = Command::Compact.words(&message.text).unwrap_or_default();
+    let forget = self.forget_what_was_read_by(&by.name);
+    Ok(self.chat.compact(keep.into(), by, forget).await)
+  }
+
+  fn forget_what_was_read_by(&self, agent: &str) -> impl FnOnce() + Send + Sync + 'static {
+    let (door, agent) = (self.door.clone(), agent.to_owned());
+    move || door.forget_what_was_read_by(&agent)
+  }
+
+  /// Has to be told before each turn, for it holds until the yes, and after the turn too.
+  fn wants_plan(&self, command: &Option<Command>) {
+    self.kit.desk.approval().set_wants_plan(*command == Some(Command::Plan));
+  }
+
+  async fn wants_plan_as_before(&self) -> Result<(), ChatError> {
+    let wants = self.chat.still_wants_plan().await?;
+    self.kit.desk.approval().set_wants_plan(wants);
+    Ok(())
   }
 
   /// It is refused only if its turn has to begin now and cannot.
@@ -222,11 +261,24 @@ impl Room {
   }
 
   async fn begin_next(&self, _: &MutexGuard<'_, ()>, given_up: &CancellationToken) -> Result<(), Refusal> {
-    while let Some((waiting, by)) = self.chat.next_to_send() {
+    while let Some((waiting, by, message)) = self.chat.next_to_send() {
+      let can_begin = match message.command {
+        Some(Command::Compact) => self.chat.can_compact(&by).await,
+        _ => Ok(()),
+      };
+      if let Err(ChatError::CompactedAlready(_)) = can_begin {
+        self.chat.drop_compact(waiting);
+        continue;
+      }
       let with = With {
         account: by.account,
         model: by.model,
         effort: by.effort,
+      };
+      let ready = async {
+        can_begin.map_err(of_chat)?;
+        can_be_used(self.kit.commands(), &message).await?;
+        self.ready(&with).await
       };
       let ready = tokio::select! {
         biased;
@@ -234,10 +286,10 @@ impl Room {
           self.chat.hold_back();
           return Err(refused(told!("chat.message_stopped")));
         }
-        ready = self.ready(&with) => ready,
+        ready = ready => ready,
       };
       let sent = match ready {
-        Ok(by) => match self.chat.send(waiting, by).await {
+        Ok(by) => match self.send(waiting, &message, by).await {
           // The end of that turn brings the next one that waits.
           Err(ChatError::Working) => return Ok(()),
           sent => sent.map_err(of_chat),
@@ -252,6 +304,18 @@ impl Room {
       }
     }
     self.wake_next(given_up).await
+  }
+
+  async fn send(&self, waiting: u64, message: &Message, by: Answerer) -> Result<bool, ChatError> {
+    if message.command == Some(Command::Compact) {
+      let forget = self.forget_what_was_read_by(&by.name);
+      return self.chat.send_compact(waiting, by, forget).await;
+    }
+    match self.chat.is_planned_by_an_agent(waiting) {
+      true => self.wants_plan_as_before().await?,
+      false => self.wants_plan(&message.command),
+    }
+    self.chat.send(waiting, by).await
   }
 
   /// Once it is in the chat it can only be tried again there. So it stays where it waits if its account is of no use.
@@ -272,6 +336,7 @@ impl Room {
   pub async fn try_again(&self, with: &With) -> Result<(), Refusal> {
     let _one_at_a_time = self.begin().await?;
     let by = self.answerer(with).await?;
+    self.wants_plan_as_before().await.map_err(of_chat)?;
     self.chat.try_again(by).await.map_err(of_chat)
   }
 
@@ -285,7 +350,9 @@ impl Room {
     let _one_at_a_time = self.begin().await?;
     self.settles().await?;
     message.images = pictures::fit(message.images, given_up).await?;
+    can_be_used(self.kit.commands(), &message).await?;
     let by = self.answerer(with).await?;
+    self.wants_plan(&message.command);
     let said = self.chat.say_instead(of, message, by, self.kit.reach(), self.forget());
     said.await.map_err(of_chat)
   }
@@ -345,6 +412,7 @@ impl Room {
       agent,
       name,
       tools: Arc::new(self.door.used_by(&account)),
+      commands: Arc::new(self.kit.commands()),
       account,
       model,
       effort,
@@ -378,20 +446,23 @@ impl Room {
 
   /// The yes to a plan can set the mode, and an agent that hears it goes on at once.
   pub async fn answer(&self, question: u64, reply: Reply) -> Result<(), Refusal> {
-    if !matches!(reply, Reply::Plan(PlanReply::Start { allow_edits: true })) {
+    let Reply::Plan(PlanReply::Start { allow_edits }) = reply else {
       return self.chat.answer(question, reply).map_err(of_chat);
-    }
+    };
     let (chat, desk, alone) = (self.chat.clone(), self.kit.desk.clone(), self.mode.clone());
     let answer = tokio::spawn(async move {
       let _alone = alone.lock().await;
       let approval = desk.approval();
       match approval.mode() {
-        Mode::Read => {
-          let set = || approval.set_mode(Mode::Write);
+        Mode::Read if allow_edits => {
+          let set = || {
+            approval.set_mode(Mode::Write);
+            approval.set_wants_plan(false);
+          };
           chat.answer_and_set_mode(question, reply, Mode::Write, set).await
         }
-        // Somebody has allowed as much already, or more, and that stays.
-        Mode::Write | Mode::Autopilot => chat.answer(question, reply),
+        // In the other modes somebody has allowed as much already, or more, and that stays.
+        _ => chat.answer_and_set(question, reply, || approval.set_wants_plan(false)),
       }
     });
     match answer.await {
@@ -444,6 +515,16 @@ pub(super) fn begun(settings: &Settings, with: &With) -> Result<Begun, Refusal> 
     model,
     effort,
   })
+}
+
+/// Before the message is in the chat, so that the person still has their words if a skill is gone.
+pub(super) async fn can_be_used(commands: OfProject, message: &Message) -> Result<(), Refusal> {
+  let Some(command @ Command::Skill { .. }) = message.command.clone() else {
+    return Ok(());
+  };
+  let message = message.text.clone();
+  let told = spawn_blocking(move || commands.told(&command, &message, &SoFar::default()).map(drop));
+  told.await.map_err(|_| fault())?.map_err(refused)
 }
 
 fn is_stricter(mode: Mode, than: Mode) -> bool {
