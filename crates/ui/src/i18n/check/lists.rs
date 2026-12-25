@@ -38,6 +38,13 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
     &["*** Delete File: ", "*** Update File: ", "*** Add File: "],
   ),
   ("app/src/web/rules.rs", &["yours"]),
+  (
+    "app/src/web/system/installed.rs",
+    &[
+      r"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+      r"Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+    ],
+  ),
   ("ui/src/code/lines.rs", &["folded {}", "note {number}"]),
   (
     "ui/src/i18n.rs",

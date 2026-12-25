@@ -19,7 +19,7 @@ pub const PAGE: Page = Page::of("command_menu", "Command menu", draw);
 const WIDTH: f32 = 560.0;
 const NARROW: f32 = 320.0;
 const FIRST_WITH_MESSAGE: usize = 5;
-const FIRST_RIGHT_AWAY: usize = 6;
+const FIRST_RIGHT_AWAY: usize = 7;
 const REQUEST: &str =
   "Write an AGENTS.md for this project. Look at the code first, and ask me what you can’t find there.";
 
@@ -97,6 +97,7 @@ fn right_away() -> Vec<Row> {
     acts("mode", "shield", "Choose what agents may do", Ends::Nothing),
     acts("usage", "gauge", "Show what is used and left", says("week 61%")),
     acts("changes", "file-diff", "Show what was changed", Ends::Nothing),
+    acts("browser", "globe", "Open the browser beside the chat", Ends::Nothing),
     acts("search", "search", "Find a chat", Ends::Keys("Ctrl+K")),
     acts("servers", "plug", "Open the settings of MCP servers", Ends::Nothing),
   ]

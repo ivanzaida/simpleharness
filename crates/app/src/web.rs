@@ -12,6 +12,9 @@ use crate::web::rules::Whose;
 
 /// All but `system` knows only this, so that a test starts no browser.
 pub trait Web: Send + Sync + 'static {
+  /// Asked while a menu is drawn, and each time anew, for a person can install it meanwhile.
+  fn is_installed(&self) -> bool;
+
   /// `None` where nothing can be started that shows it.
   fn open(&self, address: &Url, whose: &Whose, on_window: &OnWindow) -> Option<Arc<dyn Page>>;
 
