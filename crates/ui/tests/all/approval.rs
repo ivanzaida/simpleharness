@@ -890,6 +890,20 @@ fn approval_takes_nothing_for_half_a_second() {
 }
 
 #[test]
+fn approval_takes_nothing_for_half_a_second_after_the_clock_was_set_back() {
+  let allows = |screen: &mut Screen| screen.click("asks-allow");
+  let mut shown = row((760, 900), [code("Run", "ls")]);
+  shown.is_seen();
+  shown.comes(2, [code("Run", "rm -rf ~")]);
+  shown.screen.backstage.at("2026-03-12 13:20");
+  shown.takes(allows, &[]);
+  shown.screen.wait(HALF_A_SECOND - Duration::from_millis(1));
+  shown.takes(allows, &[]);
+  shown.screen.wait(Duration::from_millis(1));
+  shown.takes(allows, &[(2, Press::Allow)]);
+}
+
+#[test]
 fn approval_closes_the_menu_when_another_comes() {
   let mut shown = row((760, 900), [code("Run", "ls")]);
   shown.is_seen();

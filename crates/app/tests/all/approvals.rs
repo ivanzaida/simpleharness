@@ -720,7 +720,13 @@ fn approvals_show_a_change_again_before_it_can_be_allowed() {
 fn approvals_lead_into_the_change_that_they_show_and_back() {
   let stage = Stage::with(scene::world_with(scene::csv_edit_asked()));
   for (width, pinned) in [(1440, false), (900, false), (1440, true)] {
-    for opens in ["Enter", "a click", "a double click", "the link"] {
+    for opens in [
+      "Enter",
+      "a click",
+      "a double click",
+      "one with the clock set back",
+      "the link",
+    ] {
       let mut screen = Screen::on(&stage);
       screen.resize(width, 900);
       screen.open(CSV);
@@ -739,9 +745,12 @@ fn approvals_lead_into_the_change_that_they_show_and_back() {
           screen.key("Enter");
         }
         "a click" => screen.click("approval-show"),
-        "a double click" => {
+        "a double click" | "one with the clock set back" => {
           screen.click("approval-show");
           screen.settle();
+          if opens != "a double click" {
+            stage.at("2026-03-01 08:00");
+          }
           screen.click_at(show.0, show.1, MouseButton::Left, 2);
         }
         _ => screen.click("approval-link-0"),

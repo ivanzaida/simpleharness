@@ -94,7 +94,7 @@ impl Clock {
   }
 
   /// It never goes back, while a person or Windows can set the time of day back.
-  pub(crate) fn passed(&self) -> Duration {
+  pub fn passed(&self) -> Duration {
     match &self.0.time {
       Time::Real { since } => since.elapsed(),
       Time::Standing { moment, .. } => moment.borrow().passed,

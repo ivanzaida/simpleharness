@@ -19,7 +19,7 @@ pub struct Focus {
   handle: FocusHandle,
   over: [Over; 3],
   owed: Arc<Mutex<Option<Owed>>>,
-  led_at: Arc<Mutex<Option<u64>>>,
+  led_at: Arc<Mutex<Option<Duration>>>,
   entered: AtomicU64,
   _rules: [Effect; 3],
 }
@@ -182,9 +182,8 @@ impl Focus {
 
   /// The second press of a double click meets whatever has taken the place of what the first one was on, and takes the focus.
   pub fn leads_on_after_a_second_press(&self) {
-    let now = self.desk.clock.now();
-    let since = lock(&self.led_at).and_then(|led_at| now.checked_sub(led_at));
-    if since.is_some_and(|since| Duration::from_millis(since) < DOUBLE) {
+    let now = self.desk.clock.passed();
+    if lock(&self.led_at).is_some_and(|led_at| now.saturating_sub(led_at) < DOUBLE) {
       self.handle.focus(self.desk.side.way_in());
     }
   }
@@ -270,7 +269,7 @@ fn leads_into_panes(
   fit: &Signal<Fit>,
   handle: &FocusHandle,
   over: &[Over; 3],
-  led_at: &Arc<Mutex<Option<u64>>>,
+  led_at: &Arc<Mutex<Option<Duration>>>,
 ) -> Effect {
   let (desk, fit, handle, led_at) = (desk.clone(), fit.clone(), handle.clone(), led_at.clone());
   let opened_by = over[Part::Panes as usize].opened_by.clone();
@@ -280,7 +279,7 @@ fn leads_into_panes(
     match side.led().get() {
       Some(led) => {
         *lock(&opened_by) = Some(led.into());
-        *lock(&led_at) = Some(desk.clock.now());
+        *lock(&led_at) = Some(desk.clock.passed());
         handle.focus(side.way_in());
       }
       // With the last pane the focus goes back only once that has left the page.
