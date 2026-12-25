@@ -19,7 +19,8 @@ use simpleharness_core::keys::Keys;
 use simpleharness_core::mcp::{Client, Field, Server, ServerPlace, SignIn, SignInError, Value};
 use simpleharness_core::secret::Secret;
 use simpleharness_core::settings::{
-  AgentKind, Change, General, NewAccount, Project, ServerForm, Settings, SettingsError, SettingsStore, Theme, Typed,
+  AgentKind, Change, General, NewAccount, Notify as Notices, Project, ServerForm, Settings, SettingsError,
+  SettingsStore, Theme, Typed,
 };
 use simpleharness_core::store::Store;
 use simpleharness_core::tools::Image;
@@ -315,6 +316,7 @@ async fn settings_change_one_by_one_and_are_there_the_next_time() {
   desk.change(Change::Theme(Theme::Light)).await;
   desk.change(Change::Delegation(false)).await;
   desk.change(Change::SearchWith(Some(work.clone()))).await;
+  desk.change(Change::Notify(Notices::OnlyNeeds)).await;
   let model = Change::AccountModel {
     account: work.clone(),
     model: Some("opus".into()),
@@ -366,6 +368,7 @@ async fn settings_change_one_by_one_and_are_there_the_next_time() {
     theme: Theme::Light,
     delegation: false,
     search_with: Some(work.clone()),
+    notify: Notices::OnlyNeeds,
   };
   assert_eq!(settings.general, general);
   let account = settings.account(&work).unwrap();

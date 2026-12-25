@@ -5,6 +5,7 @@ mod schema;
 mod tool;
 mod values;
 mod web;
+mod words;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -22,6 +23,7 @@ pub(super) use self::connection::{Listed, all_pages, short};
 pub(super) use self::message::Missing;
 pub(super) use self::tool::{LONGEST_ANSWER, Said, cut};
 use self::values::Hidden;
+pub use self::words::ServerWords;
 use super::{Field, Lasts, Server, ServerPlace, ServerState, ServerStatus, ServerTool, SignIn, SignInError};
 use crate::agent::Browser;
 use crate::keys::Keys;
@@ -62,7 +64,7 @@ struct Shared {
   pace: Pace,
   links: Mutex<Vec<Arc<Link>>>,
   /// Both are made anew with every change, while `links` is locked, so that a late one never covers a newer one.
-  shelf: Mutex<Vec<Arc<dyn Tool>>>,
+  shelf: Mutex<Vec<Arc<tool::ServerTool>>>,
   states: watch::Sender<Vec<ServerStatus>>,
 }
 
@@ -247,6 +249,26 @@ impl Servers {
     Ok(())
   }
 
+  pub fn words(&self) -> Vec<ServerWords> {
+    let links = locked(&self.0.links);
+    let shelf = locked(&self.0.shelf);
+    let words = links.iter().filter_map(|link| {
+      let words = link.connection().ok()?.words()?;
+      let tools = shelf.iter().filter(|tool| tool.is_of(link));
+      let (on_demand, told): (Vec<_>, Vec<_>) = tools.partition(|tool| tool.on_demand());
+      Some(ServerWords {
+        server: link.server.name.clone(),
+        words,
+        names_begin_with: tool::names_begin_with(&link.server.name),
+        told: told.iter().map(|tool| tool.name().to_owned()).collect(),
+        has_more_on_demand: !on_demand.is_empty(),
+      })
+    });
+    let mut words: Vec<_> = words.collect();
+    words.sort_by_cached_key(|words| words.server.to_lowercase());
+    words
+  }
+
   pub(super) fn with_documents(&self) -> Vec<Arc<Link>> {
     let mut links = locked(&self.0.links).clone();
     links.retain(|link| link.connection().is_ok_and(|connection| connection.has_documents()));
@@ -278,7 +300,8 @@ impl Servers {
 
 impl Shelf for Servers {
   fn tools(&self) -> Vec<Arc<dyn Tool>> {
-    locked(&self.0.shelf).clone()
+    let shelf = locked(&self.0.shelf);
+    shelf.iter().map(|tool| tool.clone() as Arc<dyn Tool>).collect()
   }
 }
 
