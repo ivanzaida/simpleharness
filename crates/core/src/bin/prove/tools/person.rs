@@ -29,6 +29,7 @@ impl Person<'_> {
         Reply::Picked(vec![picked; choices.len()])
       }
       Question::Plan(_) => Reply::Plan(PlanReply::Start { allow_edits: false }),
+      Question::InPage(_) => Reply::InPage { done: false },
     }
   }
 

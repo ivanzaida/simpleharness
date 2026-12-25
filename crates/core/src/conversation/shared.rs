@@ -166,6 +166,7 @@ pub(super) enum Waiting {
   Approval(Request, oneshot::Sender<Decision>),
   Choices(Vec<Choice>, oneshot::Sender<Vec<Picked>>),
   Plan(oneshot::Sender<PlanReply>),
+  InPage(oneshot::Sender<bool>),
 }
 
 /// If it is dropped, the agent takes that for a no.
@@ -1084,7 +1085,7 @@ impl State {
       (Waiting::Plan(_), Reply::Plan(PlanReply::SendBack { different })) if different.trim().is_empty() => {
         return Err(ChatError::WrongAnswer);
       }
-      (Waiting::Plan(_), Reply::Plan(_)) => None,
+      (Waiting::Plan(_), Reply::Plan(_)) | (Waiting::InPage(_), Reply::InPage { .. }) => None,
       _ => return Err(ChatError::WrongAnswer),
     };
     let waiting = self.questions.remove(&question);
@@ -1101,6 +1102,7 @@ impl State {
       (Some(Waiting::Approval(_, answer)), Some(decision), _) => Box::new(|| drop(answer.send(decision))),
       (Some(Waiting::Choices(_, answer)), _, Reply::Picked(picked)) => Box::new(|| drop(answer.send(picked))),
       (Some(Waiting::Plan(answer)), _, Reply::Plan(reply)) => Box::new(|| drop(answer.send(reply))),
+      (Some(Waiting::InPage(answer)), _, Reply::InPage { done }) => Box::new(move || _ = answer.send(done)),
       _ => Box::new(|| {}),
     })
   }

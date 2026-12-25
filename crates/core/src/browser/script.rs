@@ -292,6 +292,10 @@ mod tests {
           let answer = match name.as_str() {
             "click" => Err("it broke".into()),
             "newPage" => Ok(json!({"value": 8})),
+            "show" => Ok(json!({"value": {"id": 9, "address": "http://localhost/", "title": "Mine"}})),
+            "shown" => Ok(
+              json!({"value": [{"id": 9, "address": "http://localhost/", "title": "Mine"}, {"id": 10, "address": "http://a/"}]}),
+            ),
             "waitForURL" => Ok(json!({"value": {"address": format!("http://localhost/{}", calls.len())}})),
             _ => Ok(json!({"value": name})),
           };
@@ -381,6 +385,52 @@ show(browser.pages().length)
 
   #[tokio::test]
   #[ignore = "needs a browser"]
+  async fn live_web_script_uses_pages_beside_the_chat() {
+    let (_place, browser) = browser();
+    let code = r##"const mine = await browser.show("http://localhost");
+show(await mine.look(), mine.problems());
+await mine.fill("text=Name", "Ada"); await mine.press(3, "Enter");
+await mine.mouse.wheel(0, 600);
+await mine.screenshot();
+await mine.waitForURL("**/9");
+show(await mine.ask("Please sign in."));
+show(await browser.shown(), browser.pages().length);
+await (await browser.shown())[1].close();"##;
+    let played = play(&browser, code).await;
+    assert_eq!(played.end, DONE);
+    assert_eq!(
+      played.shown(),
+      [
+        "look",
+        "problems",
+        "ask",
+        "[\n  {\n    \"address\": \"http://localhost/\",\n    \"title\": \"Mine\"\n  },\n  {\n    \"address\": \"http://a/\"\n  }\n]",
+        "1",
+      ]
+    );
+    assert_eq!(
+      played.calls,
+      [
+        r#"1: browser.show ["http://localhost"]"#,
+        "2: 9.look []",
+        "2: 9.problems []",
+        r#"3: 9.fill ["text=Name","Ada"]"#,
+        r#"3: 9.press [3,"Enter"]"#,
+        "4: 9.wheel [0,600]",
+        "5: 9.screenshot [3]",
+        r#"6: 9.waitForURL ["**/9",{},null]"#,
+        r#"6: 9.waitForURL ["**/9",{},{"address":"http://localhost/8"}]"#,
+        r#"6: 9.waitForURL ["**/9",{},{"address":"http://localhost/9","fits":true}]"#,
+        r#"7: 9.ask ["Please sign in."]"#,
+        "8: browser.shown []",
+        "9: browser.shown []",
+        "9: 10.close []",
+      ]
+    );
+  }
+
+  #[tokio::test]
+  #[ignore = "needs a browser"]
   async fn live_web_script_ends_at_what_fails() {
     let (_place, browser) = browser();
     let ours = |line| Said::Failed {
@@ -420,11 +470,31 @@ show(browser.pages().length)
         0,
       ),
       (
+        "const shown = await browser.show('http://localhost');\nawait shown.evaluate('1')",
+        failed(
+          2,
+          "TypeError: There is no `shown.evaluate` here. No script of yours runs in a page that the user sees. Open the same \
+           address with `page.goto`, and take `page.evaluate`. `shown` has `look`, `click`, `fill`, `press`, `selectOption`, \
+           `waitForSelector`, `problems`, `ask`, `close`, `waitForURL`, `screenshot`, `mouse`.",
+        ),
+        1,
+      ),
+      (
+        "const [shown] = await browser.shown();\nawait shown.getByText('Save')",
+        failed(
+          2,
+          "TypeError: There is no `shown.getByText` here. A number from its `look()` goes straight into the function, or \
+           `text=` with words that stand there, as in `shown.click(\"text=Save\")`. `shown` has `look`, `click`, `fill`, \
+           `press`, `selectOption`, `waitForSelector`, `problems`, `ask`, `close`, `waitForURL`, `screenshot`, `mouse`.",
+        ),
+        1,
+      ),
+      (
         "await browser.newContext()",
         failed(
           1,
           "TypeError: There is no `browser.newContext` here. Take `browser.newPage()`: each page has cookies of its own. \
-           `browser` has `newPage`, `pages`.",
+           `browser` has `newPage`, `pages`, `show`, `shown`.",
         ),
         0,
       ),

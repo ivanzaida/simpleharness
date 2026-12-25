@@ -7,14 +7,19 @@ use tokio::time::{Instant, sleep};
 use tokio_util::task::AbortOnDropHandle;
 
 use super::guard::FilesWithKeys;
+use super::shown::{Mine, Pane};
 use crate::browser::{Browser, Tab};
 
 pub const IDLE: Duration = Duration::from_secs(5 * 60);
+/// Of one script, without the time in which it waits for the person.
+pub const LIMIT: Duration = Duration::from_secs(60);
 /// Of all agents of a chat. Helpers that have long ended would else keep theirs for as long as the chat works.
 const MOST_OF_A_CHAT: usize = 10;
 
 pub struct Pages {
   pub browser: Arc<Browser>,
+  pub pane: Pane,
+  pub limit: Duration,
   idle: Duration,
   works: Box<dyn Fn() -> bool + Send + Sync>,
   by_helper: Mutex<ByHelper>,
@@ -27,6 +32,7 @@ type ByHelper = HashMap<Option<u32>, Arc<tokio::sync::Mutex<Kept>>>;
 
 pub struct Kept {
   pub tabs: Vec<Tab>,
+  pub shown: Vec<Mine>,
   pub why_gone: Option<&'static str>,
   pub given: FilesWithKeys,
   pub named: Hosts,
@@ -49,9 +55,17 @@ impl Kept {
 }
 
 impl Pages {
-  pub fn new(browser: Arc<Browser>, idle: Duration, works: impl Fn() -> bool + Send + Sync + 'static) -> Arc<Self> {
+  pub fn new(
+    browser: Arc<Browser>,
+    pane: Pane,
+    idle: Duration,
+    limit: Duration,
+    works: impl Fn() -> bool + Send + Sync + 'static,
+  ) -> Arc<Self> {
     Arc::new(Self {
       browser,
+      pane,
+      limit,
       idle,
       works: Box::new(works),
       by_helper: Mutex::default(),
@@ -67,6 +81,7 @@ impl Pages {
       let kept = all.entry(helper).or_insert_with(|| {
         Arc::new(tokio::sync::Mutex::new(Kept {
           tabs: Vec::new(),
+          shown: Vec::new(),
           why_gone: None,
           given: FilesWithKeys::default(),
           named: Hosts::default(),
@@ -92,6 +107,7 @@ impl Pages {
       (Some(helper), _) => !helpers.contains(helper),
       (None, Ok(mut kept)) => {
         kept.lose("the user has gone back in the conversation");
+        kept.shown.clear();
         true
       }
       (None, Err(_)) => false,

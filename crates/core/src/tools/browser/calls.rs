@@ -11,6 +11,7 @@ use url::Url;
 
 use super::guard::Guard;
 use super::pages::Kept;
+use super::shown::{Pane, Shown};
 use crate::browser::{Browser, Button, Choice, Click, Fault, Held, NewProblem, Picture, Pressed, Source, Tab, Target};
 use crate::tools::picture::{self, Album};
 use crate::tools::web_fetch::{PART, parts};
@@ -25,6 +26,8 @@ pub struct Hands<'a> {
   pub browser: Arc<Browser>,
   pub kept: &'a mut Kept,
   pub guard: &'a Guard,
+  pub pane: &'a Pane,
+  pub shown: Shown,
   pub album: Album,
   pub words_for_pictures: BTreeMap<u64, String>,
   closed_at: Vec<Url>,
@@ -34,13 +37,13 @@ pub struct Hands<'a> {
 }
 
 /// What the script left out at the end is `null`.
-struct Given {
-  name: &'static str,
+pub(super) struct Given {
+  pub name: &'static str,
   example: &'static str,
   values: std::vec::IntoIter<Value>,
 }
 
-const EXAMPLES: [(&str, &str); 17] = [
+const EXAMPLES: [(&str, &str); 21] = [
   ("goto", r#"page.goto("http://localhost:3000")"#),
   ("look", "page.look()`, `page.look(12)` or `page.look({ part: 2 })"),
   ("click", r#"page.click(12)` or `page.click("text=Save")"#),
@@ -67,6 +70,10 @@ const EXAMPLES: [(&str, &str); 17] = [
   ("wheel", "page.mouse.wheel(0, 600)"),
   ("close", "page.close()"),
   ("newPage", "browser.newPage()"),
+  ("show", r#"browser.show("http://localhost:3000")"#),
+  ("shown", "browser.shown()"),
+  ("problems", "problems()"),
+  ("ask", r#"ask("Please sign in. Then I can go on.")"#),
 ];
 
 #[derive(Default, Deserialize)]
@@ -86,30 +93,30 @@ struct Opening {
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Looking {
-  part: Option<usize>,
+pub(super) struct Looking {
+  pub part: Option<usize>,
 }
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct Clicking {
-  button: Option<Button>,
-  click_count: Option<u32>,
+pub(super) struct Clicking {
+  pub button: Option<Button>,
+  pub click_count: Option<u32>,
   #[serde(default)]
-  modifiers: Vec<String>,
-  timeout: Option<f64>,
+  pub modifiers: Vec<String>,
+  pub timeout: Option<f64>,
 }
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Waiting {
-  state: Option<State>,
-  timeout: Option<f64>,
+pub(super) struct Waiting {
+  pub state: Option<State>,
+  pub timeout: Option<f64>,
 }
 
 #[derive(Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum State {
+pub(super) enum State {
   Visible,
   Attached,
   Hidden,
@@ -129,6 +136,11 @@ struct Drawing {
   #[serde(default)]
   full_page: bool,
   path: Option<IgnoredAny>,
+}
+
+pub(super) struct Shooting {
+  pub target: Option<Target>,
+  pub is_whole: bool,
 }
 
 #[derive(Deserialize)]
@@ -155,12 +167,12 @@ enum Written {
 }
 
 #[derive(Deserialize)]
-struct LastSeenAt {
-  address: String,
+pub(super) struct LastSeenAt {
+  pub address: String,
   shown: u64,
-  until: f64,
+  pub until: f64,
   #[serde(default)]
-  fits: bool,
+  pub fits: bool,
 }
 
 impl Given {
@@ -181,24 +193,50 @@ impl Given {
     ))
   }
 
-  fn next(&mut self) -> Option<Value> {
+  pub fn next(&mut self) -> Option<Value> {
     self.values.next().filter(|value| !value.is_null())
   }
 
-  fn read<T: DeserializeOwned>(&self, value: Value) -> Result<T, Fault> {
+  pub fn read<T: DeserializeOwned>(&self, value: Value) -> Result<T, Fault> {
     T::deserialize(value).map_err(|error| self.wrong(&format!("a value that does not fit: {error}")))
   }
 
-  fn must<T: DeserializeOwned>(&mut self, what: &str) -> Result<T, Fault> {
+  pub fn must<T: DeserializeOwned>(&mut self, what: &str) -> Result<T, Fault> {
     let value = self.next().ok_or_else(|| self.wrong(&format!("no {what}")))?;
     T::deserialize(value).map_err(|_| self.wrong(&format!("something that is no {what}")))
   }
 
-  fn target(&mut self) -> Result<Target, Fault> {
+  pub fn target(&mut self) -> Result<Target, Fault> {
     self.must("number of a control and no selector")
   }
 
-  fn text(&mut self, what: &str) -> Result<String, Fault> {
+  pub fn maybe_target(&mut self) -> Result<Option<Target>, Fault> {
+    match self.values.as_slice().first() {
+      Some(Value::Number(_) | Value::String(_)) => self.target().map(Some),
+      _ => Ok(None),
+    }
+  }
+
+  /// A key alone is for the whole page.
+  pub fn has_two_texts(&self) -> bool {
+    matches!(self.values.as_slice(), [_, Value::String(_), ..])
+  }
+
+  pub fn shooting(mut self) -> Result<Shooting, Fault> {
+    let target = self.maybe_target()?;
+    let Drawing { full_page, path } = self.options()?;
+    if path.is_some() {
+      return Err(Fault::new(
+        "The picture goes into the answer, where you see it, and no file is written. Leave out `path`.",
+      ));
+    }
+    Ok(Shooting {
+      target,
+      is_whole: full_page,
+    })
+  }
+
+  pub fn text(&mut self, what: &str) -> Result<String, Fault> {
     match self.next() {
       Some(Value::String(text)) => Ok(text),
       // The number that belongs into a field is given as one.
@@ -208,7 +246,7 @@ impl Given {
     }
   }
 
-  fn options<T: DeserializeOwned + Default>(mut self) -> Result<T, Fault> {
+  pub fn options<T: DeserializeOwned + Default>(mut self) -> Result<T, Fault> {
     let options = match self.next() {
       Some(options) => self.read(options)?,
       None => T::default(),
@@ -225,7 +263,7 @@ impl Given {
   }
 }
 
-fn milliseconds(given: Option<f64>) -> Option<Duration> {
+pub(super) fn milliseconds(given: Option<f64>) -> Option<Duration> {
   let given = given?;
   // In Playwright 0 is no limit at all.
   let given = if given <= 0.0 {
@@ -241,12 +279,14 @@ fn nothing() -> Value {
 }
 
 impl<'a> Hands<'a> {
-  pub fn new(browser: Arc<Browser>, kept: &'a mut Kept, guard: &'a Guard) -> Self {
+  pub fn new(browser: Arc<Browser>, pane: &'a Pane, kept: &'a mut Kept, guard: &'a Guard) -> Self {
     let stop = CancellationToken::new();
     Self {
       browser,
       kept,
       guard,
+      pane,
+      shown: Shown::default(),
       album: Album::default(),
       words_for_pictures: BTreeMap::new(),
       closed_at: Vec::new(),
@@ -276,7 +316,8 @@ impl<'a> Hands<'a> {
   /// What was shown can also come from a page that is closed by now.
   pub fn sites(&self) -> Vec<Url> {
     let open = self.kept.tabs.iter().filter_map(Tab::site);
-    self.closed_at.iter().cloned().chain(open).collect()
+    let shown = self.shown.sites(&self.kept.shown, self.pane);
+    self.closed_at.iter().cloned().chain(open).chain(shown).collect()
   }
 
   pub async fn rest(&mut self) -> Result<(), Fault> {
@@ -288,6 +329,12 @@ impl<'a> Hands<'a> {
 
   pub async fn call(&mut self, page: Option<u64>, name: &str, values: Vec<Value>) -> Result<Value, Fault> {
     let given = Given::new(name, values)?;
+    match page {
+      None if given.name == "show" => return self.show(given).await,
+      None if given.name == "shown" => return self.shown(given).await,
+      Some(page) if self.is_beside_the_chat(page) => return self.beside_the_chat(page, given).await,
+      _ => {}
+    }
     let Some(page) = page else {
       given.options::<Limit>()?;
       if self.kept.tabs.len() >= MOST_PAGES {
@@ -301,7 +348,9 @@ impl<'a> Hands<'a> {
       return Ok(json!({"value": id}));
     };
     let at = self.kept.tabs.iter().position(|tab| tab.id == page);
-    let at = at.ok_or_else(|| Fault::new("That page is closed. `browser.pages()` has those that are open."))?;
+    let at = at.ok_or_else(|| {
+      Fault::new("That page is closed. `browser.pages()` and `browser.shown()` have those that are open.")
+    })?;
     if name == "close" {
       self.closed_at.extend(self.kept.tabs.remove(at).site());
       return Ok(nothing());
@@ -314,36 +363,37 @@ impl<'a> Hands<'a> {
 
   async fn screenshot(&mut self, at: usize, mut given: Given) -> Result<Value, Fault> {
     let place: u64 = given.must("place")?;
-    let target = match given.values.as_slice().first() {
-      Some(Value::Number(_) | Value::String(_)) => Some(given.target()?),
-      _ => None,
-    };
-    let Drawing { full_page, path } = given.options()?;
-    if path.is_some() {
-      return Err(Fault::new(
-        "The picture goes into the answer, where you see it, and no file is written. Leave out `path`.",
-      ));
-    }
+    let Shooting { target, is_whole } = given.shooting()?;
     let of = match &target {
       Some(target) => Picture::Of(target),
-      None if full_page => Picture::Page,
+      None if is_whole => Picture::Page,
       None => Picture::Window,
     };
     let taken = self.kept.tabs[at].picture(self.guard, of).await?;
+    self.puts_picture(place, taken.png, taken.is_cut).await?;
+    Ok(nothing())
+  }
+
+  pub async fn puts_picture(
+    &mut self,
+    place: u64,
+    bytes: impl AsRef<[u8]> + Send + 'static,
+    is_cut: bool,
+  ) -> Result<(), Fault> {
     let mut words = match self.album.leaves_out("A screenshot was") {
       Some(words) => words,
       None => {
         let stop = self.stop.clone();
-        let seen = spawn_blocking(move || picture::see(&taken.png, &stop)).await;
+        let seen = spawn_blocking(move || picture::see(bytes.as_ref(), &stop)).await;
         let seen = seen.map_err(|_| Fault::new("The screenshot could not be made ready."))?;
         self.album.take("The screenshot", seen)
       }
     };
-    if taken.is_cut {
+    if is_cut {
       words += "\n[The page is larger than what is in the picture.]";
     }
     self.words_for_pictures.insert(place, words);
-    Ok(nothing())
+    Ok(())
   }
 }
 
@@ -352,18 +402,15 @@ async fn use_page(tab: &mut Tab, guard: &Guard, mut given: Given) -> Result<Valu
     "goto" => {
       let address = given.text("address")?;
       let Opening { timeout, .. } = given.options()?;
-      let url = address_of(&address, tab.address().as_deref())?;
+      let url = address_of(&address, tab.address().as_deref(), "page.goto")?;
       guard.remember_if_named(&url);
       tab.goto(guard, url, milliseconds(timeout).unwrap_or(OPENING)).await?;
     }
     "look" => {
-      let target = match given.values.as_slice().first() {
-        Some(Value::Number(_) | Value::String(_)) => Some(given.target()?),
-        _ => None,
-      };
+      let target = given.maybe_target()?;
       let Looking { part } = given.options()?;
       let look = tab.look(guard, target.as_ref()).await?;
-      return Ok(json!({"value": one_part(&look.text, look.is_cut, part, target.as_ref())?}));
+      return Ok(json!({"value": one_part("page.look", &look.text, look.is_cut, part, target.as_ref())?}));
     }
     "click" => {
       let target = given.target()?;
@@ -391,9 +438,9 @@ async fn use_page(tab: &mut Tab, guard: &Guard, mut given: Given) -> Result<Valu
       tab.fill(guard, &target, &text, given.limit()?).await?;
     }
     "press" => {
-      let target = match given.values.as_slice() {
-        [_, Value::String(_), ..] => Some(given.target()?),
-        _ => None,
+      let target = match given.has_two_texts() {
+        true => Some(given.target()?),
+        false => None,
       };
       let keys = given.text("key")?;
       let keys = Pressed::read(&keys).map_err(Fault::new)?;
@@ -479,9 +526,9 @@ async fn wait_for_url(tab: &mut Tab, guard: &Guard, mut given: Given) -> Result<
   Ok(json!({"value": {"address": address, "shown": shown, "until": until.as_secs_f64()}}))
 }
 
-fn address_of(given: &str, now: Option<&str>) -> Result<Url, Fault> {
+pub(super) fn address_of(given: &str, now: Option<&str>, called: &str) -> Result<Url, Fault> {
   let given = given.trim();
-  let whole = "Give the whole address, as in `page.goto(\"http://localhost:3000/\")`.";
+  let whole = format!("Give the whole address, as in `{called}(\"http://localhost:3000/\")`.");
   let url = match Url::parse(given) {
     Ok(url) => url,
     Err(url::ParseError::RelativeUrlWithoutBase) => {
@@ -520,7 +567,13 @@ fn address_of(given: &str, now: Option<&str>) -> Result<Url, Fault> {
   Ok(url)
 }
 
-fn one_part(text: &str, is_cut: bool, part: Option<usize>, target: Option<&Target>) -> Result<String, Fault> {
+pub(super) fn one_part(
+  called: &str,
+  text: &str,
+  is_cut: bool,
+  part: Option<usize>,
+  target: Option<&Target>,
+) -> Result<String, Fault> {
   let of = match target {
     Some(Target::Number(number)) => format!("{number}, "),
     Some(Target::Selector(selector)) => format!("{}, ", json!(selector)),
@@ -540,7 +593,7 @@ fn one_part(text: &str, is_cut: bool, part: Option<usize>, target: Option<&Targe
   };
   if all > 1 {
     let next = match part < all {
-      true => format!(" `page.look({of}{{ part: {} }})` has the next one.", part + 1),
+      true => format!(" `{called}({of}{{ part: {} }})` has the next one.", part + 1),
       false => String::new(),
     };
     shown += &format!("\n[Part {part} of {all}, each of about {} KB.{next}]", PART / 1024);
@@ -560,7 +613,7 @@ mod tests {
 
   #[test]
   fn browser_opens_only_addresses_of_the_web() {
-    let address = |given: &str| address_of(given, Some("http://localhost:3000/a/b?c")).map(String::from);
+    let address = |given: &str| address_of(given, Some("http://localhost:3000/a/b?c"), "page.goto").map(String::from);
     assert_eq!(address(" http://localhost:3000 ").unwrap(), "http://localhost:3000/");
     assert_eq!(address("/d").unwrap(), "http://localhost:3000/d");
     assert_eq!(address("d#e").unwrap(), "http://localhost:3000/a/d#e");
@@ -577,7 +630,7 @@ mod tests {
       let fault = address(given).unwrap_err();
       assert!(fault.ours.contains(said), "{given}: {}", fault.ours);
     }
-    let part = address_of("/d", None).unwrap_err();
+    let part = address_of("/d", None, "page.goto").unwrap_err();
     assert!(
       part.ours.starts_with("That is only a part of an address."),
       "{}",
@@ -610,16 +663,16 @@ mod tests {
   #[test]
   fn browser_shows_a_long_page_in_parts() {
     let long = "A line of a page.\n".repeat(4_000);
-    let first = one_part(&long, true, None, None).unwrap();
+    let first = one_part("page.look", &long, true, None, None).unwrap();
     assert!(first.ends_with("[Part 1 of 2, each of about 36 KB. `page.look({ part: 2 })` has the next one.]"));
-    let last = one_part(&long, true, Some(2), Some(&Target::Selector("#a".into()))).unwrap();
+    let last = one_part("look", &long, true, Some(2), Some(&Target::Selector("#a".into()))).unwrap();
     assert!(last.ends_with("[Part 2 of 2, each of about 36 KB.]\n[The page has more than what is read of it.]"));
     for wrong in [0, 3] {
-      let fault = one_part(&long, false, Some(wrong), None).unwrap_err();
+      let fault = one_part("page.look", &long, false, Some(wrong), None).unwrap_err();
       assert!(fault.ours.contains("only 2 parts"), "{}", fault.ours);
     }
     assert_eq!(
-      one_part("", false, None, None).unwrap(),
+      one_part("page.look", "", false, None, None).unwrap(),
       "[Nothing to see and nothing to press.]"
     );
   }
