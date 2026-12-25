@@ -118,9 +118,9 @@ What you write behind the name goes where the text has a place for it:
 |---|---|
 | `$ARGUMENTS` | all of it, as you wrote it |
 | `$1` to `$9` | the first to the ninth word. Words in quotation marks are one |
-| `$0`, `$1` and so on, if there is a `$0` in the text | counted from `$0`, as Claude Code 2.1.358 does it |
+| `$0`, `$1` and so on, if there is a `$0` in the text that is not escaped | counted from `$0`, as Claude Code 2.1.358 does it |
 | `$ARGUMENTS[0]` | the first word |
-| `$$1`, `\$1` | `$1` |
+| `$$1`, `\$1` | `$1`, escaped and no place |
 
 A place for a word that you did not write stays as it is, and so does `$10`. If nothing has found a place, your words stand below the text.
 A command in `` !`...` ``, or in a block that begins with `` ```! ``, is not run. The agent is told so and can run it itself, which asks you

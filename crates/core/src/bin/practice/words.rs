@@ -127,7 +127,6 @@ pub async fn go_on(word: &str, scene: &mut Scene<'_>, by_app: &str) {
   }
 }
 
-/// With `/plan` as well the first word says what it does, and all that it does not know is something to plan.
 pub async fn plan_first(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(), AgentError> {
   if WORDS.iter().any(|(known, _)| *known == word) {
     return act(word, scene, goes_on).await;

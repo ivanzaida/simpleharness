@@ -12,7 +12,10 @@ const MOST_NAMED: usize = 200;
 const PLAN: &str = "The user wants to see a plan first. Until they have said yes to one that you show with `present_plan`, you can only \
                     read, whatever you were told about what runs without asking: a change to a file, a command, the browser and \
                     the tools of the user's servers are refused, and so they are for a helper. So look at all that the plan \
-                    depends on, show it, and wait for the answer. After the yes you carry it out.";
+                    depends on, show it, and wait for the answer. After the yes you carry it out. None of this counts any more for \
+                    what the user writes after this turn.";
+const APPROVED: &str = "The user wanted to see a plan first, and has said yes to the one that you find in <begun>. So carry it out from \
+                        where it stands, and do not show it again. What you were told about what runs without asking counts again.";
 
 const REVIEW: &str = "The user wants you to review what was changed in this chat, by whichever agent. Read each of these files as \
                       it is now, and what depends on it. Look for faults first: what does not work, what was forgotten, what \
@@ -22,9 +25,24 @@ const NOTHING_CHANGED: &str = "The user wants you to review what was changed in 
                                tools for that. A command can have changed some. If it is not clear from the chat what is meant, \
                                ask the user.";
 
+/// As the message is told, which can be long after it was sent: it can be tried again.
+#[derive(Debug, Default)]
+pub struct SoFar {
+  pub changed_files: Vec<Edited>,
+  pub plan: PlanFirst,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum PlanFirst {
+  Wanted,
+  Approved,
+  #[default]
+  NotWanted,
+}
+
 pub trait Commands: Send + Sync + 'static {
-  /// `changed` are the files of the chat. The error is for the person, and can stand within another sentence. It blocks.
-  fn told(&self, command: &Command, text: &str, changed: &[Edited]) -> Result<String, Told>;
+  /// The error can stand within another sentence. It blocks.
+  fn told(&self, command: &Command, message: &str, chat: &SoFar) -> Result<String, Told>;
 }
 
 pub struct OfProject {
@@ -46,24 +64,30 @@ impl OfProject {
 }
 
 impl Commands for OfProject {
-  fn told(&self, command: &Command, text: &str, changed: &[Edited]) -> Result<String, Told> {
-    let words = command.words(text).unwrap_or_default();
+  fn told(&self, command: &Command, message: &str, chat: &SoFar) -> Result<String, Told> {
+    let words = command.words(message).unwrap_or_default();
     match command {
-      Command::Plan => Ok(format!("{words}\n\n{PLAN}")),
-      Command::Review => Ok(review(text, changed)),
-      Command::Compact => Ok(text.into()),
+      Command::Plan => Ok(match chat.plan {
+        PlanFirst::Wanted => format!("{words}\n\n{PLAN}"),
+        PlanFirst::Approved => format!("{words}\n\n{APPROVED}"),
+        PlanFirst::NotWanted => words.into(),
+      }),
+      Command::Review => Ok(review(message, &chat.changed_files)),
+      Command::Compact => Ok(message.into()),
       // Only one that is offered now: a window could name any file.
       Command::Skill { name, file } => {
         let own = self.all().into_iter().find(|own| own.offered.file == *file);
-        own.ok_or_else(|| told!("command.gone", name, file))?.told(text, words)
+        own
+          .ok_or_else(|| told!("command.gone", name, file))?
+          .told(message, words)
       }
     }
   }
 }
 
-fn review(text: &str, changed: &[Edited]) -> String {
+fn review(message: &str, changed: &[Edited]) -> String {
   if changed.is_empty() {
-    return format!("{text}\n\n{NOTHING_CHANGED}");
+    return format!("{message}\n\n{NOTHING_CHANGED}");
   }
   let named = changed.iter().take(MOST_NAMED).map(|file| {
     let how = match (&file.from, file.how) {
@@ -82,5 +106,5 @@ fn review(text: &str, changed: &[Edited]) -> String {
     0 => String::new(),
     more => format!("\n- and {more} more"),
   };
-  format!("{text}\n\n{REVIEW}\n{named}{more}")
+  format!("{message}\n\n{REVIEW}\n{named}{more}")
 }

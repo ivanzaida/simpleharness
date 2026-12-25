@@ -19,11 +19,12 @@ const APP_ENDS: &str = "If nothing is left to do, say so in a few words.";
 const SUMMARY: (&str, &str) = ("<summary>\n", "\n</summary>");
 const WANTS_SUMMARY: &str = "[This comes from the app that you are in: the user wants this chat summed up for you.]";
 const KEEP: (&str, &str) = ("This is what the user has said about what to keep:\n\n", "\n\nUse ");
-const PICKED: [&str; 4] = [
+const PICKED: [&str; 5] = [
   "The skill `",
   "The command `",
   "The user wants to see a plan first.",
   "The user wants you to review",
+  "The user wanted to see a plan first, and has said yes",
 ];
 
 const MOST_REPEATED: usize = 4_000;
@@ -37,8 +38,7 @@ pub struct Told<'a> {
   pub message: Option<&'a str>,
   /// Also if it was another agent that began.
   pub is_begun: bool,
-  /// Its own, of all that was before the chat was summed up.
-  pub summary: Option<&'a str>,
+  pub own_summary: Option<&'a str>,
 }
 
 impl<'a> Told<'a> {
@@ -74,7 +74,7 @@ impl<'a> Told<'a> {
       by_app,
       message: is_message.then_some(message),
       is_begun: is_again || begun,
-      summary,
+      own_summary: summary,
     }
   }
 }
@@ -151,7 +151,7 @@ mod tests {
       by_app: None,
       message: Some("limit"),
       is_begun: true,
-      summary: None,
+      own_summary: None,
     };
     assert_eq!(Told::of(whole), expected);
     let cut_off = Told::of("Your last answer was cut off before it was finished. Go on where you stopped.");
@@ -218,7 +218,7 @@ mod tests {
       (format!("{summary}\n\nGo on where you stopped."), None, None, true),
     ] {
       let told = Told::of(&prompt);
-      assert_eq!(told.summary, Some("1. All is well."));
+      assert_eq!(told.own_summary, Some("1. All is well."));
       assert_eq!(
         (told.before, told.message, told.is_begun),
         (before, message, is_begun),
@@ -230,6 +230,8 @@ mod tests {
     assert!(picked(skill).unwrap().starts_with("The skill `release` is in"));
     assert!(!wants_plan(skill));
     assert!(wants_plan("edit\n\nThe user wants to see a plan first. Until then"));
+    let approved = "edit\n\nThe user wanted to see a plan first, and has said yes to the one that you find in <begun>.";
+    assert!(picked(approved).is_some() && !wants_plan(approved));
     assert_eq!(picked("The skill `release`"), None);
 
     let request = |keep: &str| format!("{WANTS_SUMMARY}\n\nWrite it.\n\n{keep}Use 3000 words at most.");

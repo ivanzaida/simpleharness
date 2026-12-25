@@ -6,12 +6,10 @@ use crate::told::Told;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Command {
-  /// In this turn the agent can only read until the person says yes to a plan, whatever the mode of the chat is. It is refused
-  /// without words behind it.
+  /// Refused without words behind it.
   Plan,
   Review,
-  /// Never comes to be a message in the chat, but [`What::Compacts`](crate::chat::What::Compacts). The words behind it say what
-  /// has to be kept.
+  /// Never comes to be a message in the chat, but [`What::Compacts`](crate::chat::What::Compacts).
   Compact,
   /// Both as in [`Offered`].
   Skill {
@@ -37,8 +35,7 @@ impl Command {
   }
 }
 
-/// Also of a file in `.claude/commands`. Name and description are often from somebody else: both are one line without anything
-/// that nobody could see.
+/// Name and description are often from somebody else: both are one line without anything that nobody could see.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Offered {
   /// Can have capital letters and spaces, and be that of a command of ours. Two can have the same one, if one of them has a
@@ -49,7 +46,7 @@ pub struct Offered {
   pub whose: Whose,
   /// Whole, and as on the disk: put it through [`written_out`](crate::visible::written_out) before it is shown.
   pub file: String,
-  /// It wants the output of commands in its text. They are not run, and the agent is told so.
+  /// They are not run, and the agent is told so.
   #[serde(default)]
   pub has_commands: bool,
   /// Then it cannot be picked. It can also stand within another sentence, for it begins small and has no full stop.

@@ -109,9 +109,8 @@ pub enum ChatError {
   NothingToCompact,
   #[error("{}", self.told())]
   CompactedAlready(String),
-  /// Why what stands at the beginning of a message cannot be used.
   #[error("{0}")]
-  Command(Told),
+  CannotBeUsed(Told),
   #[error("{}", self.told())]
   NotSaved(Told),
   #[error(transparent)]
@@ -139,7 +138,7 @@ impl ChatError {
       Self::Alone => told!("chat.alone", count = alone::MOST),
       Self::NothingToCompact => told!("compact.nothing"),
       Self::CompactedAlready(agent) => told!("compact.already", agent),
-      Self::Command(why) => why.clone(),
+      Self::CannotBeUsed(why) => why.clone(),
       Self::NotSaved(why) => told!("chat.not_saved", why),
       Self::Store(error) => error.told(),
     }
@@ -637,10 +636,14 @@ impl Chat {
     Ok(())
   }
 
-  /// `set` runs before the agent hears the answer.
-  pub fn answer_and_set(&self, question: u64, reply: Reply, set: impl FnOnce()) -> Result<(), ChatError> {
+  pub fn answer_and_set(
+    &self,
+    question: u64,
+    reply: Reply,
+    before_the_agent_hears: impl FnOnce(),
+  ) -> Result<(), ChatError> {
     let tell_agent = self.shared.change(|state| state.answer(question, reply))?;
-    set();
+    before_the_agent_hears();
     tell_agent();
     Ok(())
   }

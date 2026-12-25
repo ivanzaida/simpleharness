@@ -18,8 +18,9 @@ use super::compacting::{Compacts, NoneRuns, Summary};
 use super::database::{self, Session};
 use super::history::{self, History};
 use super::shared::{Instead, New, Shared, Waiting, WithFiles};
-use super::{Answerer, ChatError, Reason};
+use super::{Answerer, ChatError, Reason, plan_first};
 use crate::agent::{self, AgentError, EarlierPicturesInWords, Letters, Mail, Meanwhile, Part};
+use crate::commands::SoFar;
 use crate::event::{End, Ended, Event, Failure, FailureKind, Step};
 use crate::question::{Asked, Question};
 use crate::tools::change::News;
@@ -65,7 +66,7 @@ impl Begin {
     let keeps = self.by.agent.keeps_what_was_cut_off();
     let tries_again = self.reason == Reason::TryAgain;
     let request = self.compacts.as_ref().map(Compacts::request);
-    let (commands, changed) = (self.by.commands.clone(), shared.state().files.shown());
+    let (commands, changed_files) = (self.by.commands.clone(), shared.state().files.shown());
     let known = shared.store.read(move |look| {
       let (session, last, lost) = match database::session(look, chat, &agent, &account)? {
         _ if anew => (None, None, begun),
@@ -76,9 +77,14 @@ impl Begin {
       let mut history = History::of(&agent, &account, last, lost, keeps);
       database::between(look, chat, last.unwrap_or(0), begun, |entry| history.add(entry))?;
       if let Some(request) = request {
-        history.asks(request);
+        history.asks_for_summary(request);
       }
-      if let Err(why) = history.spell_out(|command, text| commands.told(command, text, &changed)) {
+      if !tries_again {
+        history.is_about_what_the_app_said();
+      }
+      let plan = plan_first::look_up(look, chat)?;
+      let so_far = SoFar { changed_files, plan };
+      if let Err(why) = history.spell_out(|command, message| commands.told(command, message, &so_far)) {
         return Ok(Err(why));
       }
       let load = |pictures: Vec<Picture>| {
@@ -88,7 +94,7 @@ impl Begin {
         images.filter_map(Result::transpose).collect::<Result<_, _>>()
       };
       let loaded = |history: History| {
-        let parts = history.told(tries_again).into_iter().map(|part| {
+        let parts = history.told().into_iter().map(|part| {
           Ok(Part {
             text: part.text,
             images: load(part.images)?,
@@ -108,7 +114,7 @@ impl Begin {
         }),
       }))
     });
-    known.await?.map_err(ChatError::Command)
+    known.await?.map_err(ChatError::CannotBeUsed)
   }
 }
 
@@ -132,7 +138,6 @@ struct Running {
   heard: bool,
   named: bool,
   remembered: Option<String>,
-  /// Only of a turn that is none.
   summary: Option<Summary>,
 }
 
@@ -342,7 +347,10 @@ impl Keeper {
   }
 
   async fn begin(&mut self, given: Begin, anew: bool) {
-    self.shared.begins(&given.by.name, &given.by.account);
+    // Not of a summing up: what the turn before has come to is still to be told.
+    if given.compacts.is_none() {
+      self.shared.begins(&given.by.name, &given.by.account);
+    }
     let Known {
       session,
       parts,
@@ -447,8 +455,8 @@ impl Keeper {
   }
 
   fn end_compacting(&mut self, given: Begin, compacted: Compacted) {
-    if let (Compacted::Done { .. }, Some(Compacts { forget, .. })) = (&compacted, given.compacts) {
-      forget();
+    if let (Compacted::Done { .. }, Some(compacts)) = (&compacted, given.compacts) {
+      (compacts.forget_what_was_read)();
     }
     let session = Session {
       agent: given.by.name,

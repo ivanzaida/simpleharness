@@ -8,7 +8,8 @@ use simpleharness_core::work::notices::{Notice, Notifier};
 use simpleharness_core::work::room::OfSettings;
 use simpleharness_core::work::{Means, Work};
 use simpleharness_link::approval::Mode;
-use simpleharness_link::chat::{ChatId, Now, Outcome};
+use simpleharness_link::chat::{ChatId, Compacted, Message, Now, Outcome, What};
+use simpleharness_link::commands::Command;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::{Change, Notify};
 use simpleharness_link::turn::Ended;
@@ -16,7 +17,7 @@ use tokio::runtime::Runtime;
 
 use super::means;
 use super::near::{Near, near_in, until};
-use super::screen::{Screen, say, soon};
+use super::screen::{Screen, say, soon, with as by};
 use crate::support::model::Say;
 
 #[derive(Default)]
@@ -84,6 +85,7 @@ fn writes(file: &str) -> Say {
 const DONE: &str = "Scripted is done";
 const NEEDS_YES: &str = "Scripted needs your yes";
 const STOPPED: &str = "Scripted stopped";
+const NOT_SUMMED_UP: &str = "Scripted could not sum up the chat";
 
 #[test]
 fn notice_comes_when_an_agent_is_done_or_needs_the_person_and_goes_once_it_is_seen() {
@@ -161,6 +163,51 @@ fn notice_of_a_question_goes_with_its_answer_a_stop_and_the_chat() {
     windows.shows(chat, DONE).await;
     one.done(Ask::Delete(chat)).await;
     windows.shows_nothing(chat).await;
+  });
+}
+
+#[test]
+fn notice_of_a_turn_comes_once_the_chat_is_summed_up() {
+  near(async |near, windows| {
+    let script = [
+      writes("a.txt"),
+      Say::text("Written."),
+      Say::text("1. All is well."),
+      writes("b.txt"),
+      Say::text("Again."),
+    ];
+    let (mut one, _model, account, project) = near.set_up(script).await;
+    let chat = one.begin(&project, Some(Mode::Read)).await;
+    one.open(chat).await;
+    for (turn, shown) in [(1, [DONE, "Written."]), (2, [NOT_SUMMED_UP, ""])] {
+      one.say(chat, &account, "go").await;
+      let question = one.until_asked(chat).await;
+      let compact = Message {
+        text: "/compact".into(),
+        images: Vec::new(),
+        command: Some(Command::Compact),
+      };
+      one
+        .done(Ask::Say {
+          chat,
+          message: compact,
+          with: by(&account),
+          place: None,
+        })
+        .await;
+      one.allow(chat, question).await;
+      let [_, _, words] = windows.shows(chat, shown[0]).await;
+      assert!(words.contains(shown[1]), "{words}");
+      one
+        .until(|one| {
+          let entries = one.open[&chat].entries.iter();
+          entries.filter(|entry| matches!(entry.what, What::Compacted(_))).count() == turn
+        })
+        .await;
+      assert_eq!(windows.count(), 2 * turn, "one for the question and one for the end");
+    }
+    let last = one.open[&chat].entries.last().map(|entry| &entry.what);
+    assert!(matches!(last, Some(What::Compacted(Compacted::Failed(_)))), "{last:?}");
   });
 }
 

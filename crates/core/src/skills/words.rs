@@ -1,39 +1,57 @@
 /// `None` if none of `words` has found a place in the text. They are not looked through for places themselves.
 pub fn put_in(text: &str, words: &str) -> Option<String> {
-  let each = apart(words);
+  let (each, pieces) = (apart(words), pieces(text));
   // `$1` is the first word, as in Codex and in Claude Code before it began to count from `$0`. Whoever writes for that has a `$0`.
-  let first = usize::from(!text.split('$').skip(1).any(|behind| is_from_zero(place(behind))));
-  let mut filled = String::new();
-  let (mut rest, mut is_put_in) = (text, false);
+  let is_from_zero = |piece: &Piece| matches!(piece, Piece::Place(Place::Word(0), _));
+  let first = usize::from(!pieces.iter().any(is_from_zero));
+  let mut is_put_in = false;
+  let filled = pieces.into_iter().flat_map(|piece| {
+    let (place, name) = match piece {
+      Piece::Text(text) => return ["", text],
+      Piece::Place(place, name) => (place, name),
+    };
+    let found = match place {
+      Place::All => Some(words),
+      Place::Nth(number) => each.get(number).copied(),
+      Place::Word(number) => each.get(number - first).copied(),
+    };
+    is_put_in |= found.is_some();
+    found.map_or(["$", name], |found| ["", found])
+  });
+  let filled = filled.collect();
+  is_put_in.then_some(filled)
+}
+
+enum Piece<'a> {
+  Text(&'a str),
+  Place(Place, &'a str),
+}
+
+fn pieces(text: &str) -> Vec<Piece<'_>> {
+  let mut pieces = Vec::new();
+  let mut rest = text;
   while let Some((before, behind)) = rest.split_once('$') {
     // `$$1` and `\$1` stand for `$1`.
     let doubled = behind.strip_prefix('$').filter(|name| place(name).is_some());
     let name = doubled.unwrap_or(behind);
     let Some((place, length)) = place(name) else {
-      filled.extend([before, "$"]);
+      pieces.extend([before, "$"].map(Piece::Text));
       rest = behind;
       continue;
     };
     let escaped = before.strip_suffix('\\');
-    let found = match place {
-      _ if doubled.is_some() || escaped.is_some() => None,
-      Place::All => Some(words),
-      Place::Nth(number) => each.get(number).copied(),
-      Place::Word(number) => each.get(number - first).copied(),
-    };
-    let (place, behind) = name.split_at(length);
-    match found {
-      Some(found) => filled.extend([before, found]),
-      None => filled.extend([escaped.unwrap_or(before), "$", place]),
+    let (name, behind) = name.split_at(length);
+    pieces.push(Piece::Text(escaped.unwrap_or(before)));
+    match doubled.is_some() || escaped.is_some() {
+      true => pieces.extend(["$", name].map(Piece::Text)),
+      false => pieces.push(Piece::Place(place, name)),
     }
-    is_put_in |= found.is_some();
     rest = behind;
   }
-  filled.push_str(rest);
-  is_put_in.then_some(filled)
+  pieces.push(Piece::Text(rest));
+  pieces
 }
 
-#[derive(Clone, Copy)]
 enum Place {
   All,
   /// `$ARGUMENTS[0]` is always the first one.
@@ -41,11 +59,7 @@ enum Place {
   Word(usize),
 }
 
-fn is_from_zero(place: Option<(Place, usize)>) -> bool {
-  matches!(place, Some((Place::Word(0), _)))
-}
-
-/// With its length. In `$10` and `$1st` there is none.
+/// In `$10` and `$1st` there is none.
 fn place(behind: &str) -> Option<(Place, usize)> {
   const ALL: &str = "ARGUMENTS";
   let ends = |rest: &str| !rest.starts_with(|letter: char| letter.is_alphanumeric() || letter == '_');
@@ -124,6 +138,10 @@ mod tests {
       ("$$1 \\$1 $$ $ $1", "a", is("$1 $1 $$ $ a")),
       ("$$ARGUMENTS $1", "a", is("$ARGUMENTS a")),
       ("$0 $1 $2", "a b", is("a b $2")),
+      ("Print \\$0, then open $1.", "a b", is("Print $0, then open a.")),
+      ("Print $$0, then open $1.", "a", is("Print $0, then open a.")),
+      ("\\$0 $$0 $0 $1", "a b", is("$0 $0 a b")),
+      ("\\$0 $$0", "a", None),
       ("$ARGUMENTS[0] $ARGUMENTS[1] $1", "a b", is("a b a")),
       ("$ARGUMENTS[7] $ARGUMENTS[x]", "a b", is("$ARGUMENTS[7] a b[x]")),
       ("That costs $5.", "a b", None),

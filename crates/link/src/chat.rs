@@ -133,7 +133,7 @@ pub struct Waiting {
   /// It could not go at that time by itself, for the computer slept or was off.
   #[serde(default)]
   pub is_missed: bool,
-  /// `words` begins with it. Such a one always begins a turn of its own.
+  /// Such a one always begins a turn of its own.
   #[serde(default)]
   pub command: Option<Command>,
 }
@@ -165,7 +165,7 @@ pub struct Entry {
   /// The name of the agent, if the words of [`What::Said`] or [`What::SaidMeanwhile`] are not from the person.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub planned_by: Option<String>,
-  /// Of [`What::Said`], whose text begins with it.
+  /// Only of [`What::Said`].
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub command: Option<Command>,
 }
@@ -229,8 +229,7 @@ pub enum What {
     question: u64,
   },
   Ended(Ended),
-  /// The person wants this agent to sum up the chat for itself, and `keep` is what they have said about it. It is no turn, but
-  /// nothing else begins before its [`What::Compacted`].
+  /// It is no turn, but nothing else begins before its [`What::Compacted`].
   Compacts {
     by: Begun,
     keep: String,
@@ -247,10 +246,7 @@ pub enum What {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Compacted {
-  /// All that the agent now knows of the chat before this.
-  Done {
-    summary: String,
-  },
+  Done { summary: String },
   Failed(Failure),
   Stopped,
   Interrupted,

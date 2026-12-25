@@ -1,9 +1,8 @@
 use std::future::pending;
 
-use simpleharness_core::commands::Commands;
+use simpleharness_core::commands::{Commands, SoFar};
 use simpleharness_core::conversation::ToPlan;
 use simpleharness_core::times::Rule;
-use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::Goes;
 use simpleharness_link::commands::Command;
 use simpleharness_link::messages::Until;
@@ -16,10 +15,10 @@ use super::*;
 struct Spelled;
 
 impl Commands for Spelled {
-  fn told(&self, command: &Command, text: &str, _: &[Edited]) -> Result<String, Told> {
+  fn told(&self, command: &Command, message: &str, _: &SoFar) -> Result<String, Told> {
     match command.name() {
       "gone" => Err(Told::said("it is gone")),
-      name => Ok(format!("{text} <{name}>")),
+      name => Ok(format!("{message} <{name}>")),
     }
   }
 }

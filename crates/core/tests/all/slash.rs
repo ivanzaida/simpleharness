@@ -3,7 +3,7 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use simpleharness_core::commands::{Commands, OfProject};
+use simpleharness_core::commands::{Commands, OfProject, SoFar};
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::commands::{Command, Offered, Whose};
 use simpleharness_link::question::Who;
@@ -77,7 +77,9 @@ impl Place {
     let offered = self.offered().into_iter().find(|offered| offered.name == name);
     let Offered { name, file, .. } = offered.unwrap_or_else(|| panic!("no {name}"));
     let text = format!("/{name} {words}");
-    let told = self.commands().told(&Command::Skill { name, file }, &text, &[]);
+    let told = self
+      .commands()
+      .told(&Command::Skill { name, file }, &text, &SoFar::default());
     told.map_err(|why| why.sentence)
   }
 }
@@ -403,7 +405,7 @@ fn slash_reads_a_skill_anew_when_it_goes() {
     file: place.shown(&skill("a")),
   };
   let told = || {
-    let told = place.commands().told(&command, "/a", &[]);
+    let told = place.commands().told(&command, "/a", &SoFar::default());
     told.map_err(|why| why.sentence)
   };
   assert!(told().unwrap().contains("\nFirst.\n"));
@@ -438,7 +440,11 @@ fn slash_reads_no_file_that_is_not_offered() {
       name: "a".into(),
       file: place.shown(file),
     };
-    let why = place.commands().told(&command, "/a", &[]).unwrap_err().sentence;
+    let why = place
+      .commands()
+      .told(&command, "/a", &SoFar::default())
+      .unwrap_err()
+      .sentence;
     assert!(why.contains("no longer there") && !why.contains("LIGHTHOUSE"), "{why}");
   }
 }
@@ -472,9 +478,13 @@ fn slash_review_names_what_the_chat_has_changed() {
     },
   };
   let told = |changed: &[Edited]| {
+    let chat = SoFar {
+      changed_files: changed.to_vec(),
+      ..SoFar::default()
+    };
     let told = place
       .commands()
-      .told(&Command::Review, "/review the tests first", changed);
+      .told(&Command::Review, "/review the tests first", &chat);
     told.unwrap()
   };
   let changed = [

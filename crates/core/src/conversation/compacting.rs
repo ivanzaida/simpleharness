@@ -29,8 +29,7 @@ pub(super) type Forget = Box<dyn FnOnce() + Send + Sync>;
 
 pub(super) struct Compacts {
   pub keep: String,
-  /// Once it is done, for the agent has read nothing in its new conversation.
-  pub forget: Forget,
+  pub forget_what_was_read: Forget,
 }
 
 impl Compacts {
@@ -146,17 +145,20 @@ impl Chat {
     }
   }
 
-  /// Comes back once it has begun and that is saved.
   pub async fn compact(
     &self,
     keep: String,
     by: Answerer,
-    forget: impl FnOnce() + Send + Sync + 'static,
+    forget_what_was_read: impl FnOnce() + Send + Sync + 'static,
   ) -> Result<(), ChatError> {
-    let forget = Box::new(forget);
+    let forget_what_was_read = Box::new(forget_what_was_read);
     let begun = self.shared.change(|state| {
       state.can_begin()?;
-      Ok::<_, ChatError>(self.begin_compacting(state, by, Compacts { keep, forget }))
+      let compacts = Compacts {
+        keep,
+        forget_what_was_read,
+      };
+      Ok::<_, ChatError>(self.begin_compacting(state, by, compacts))
     })?;
     let _ = self.shared.saved(begun).await;
     Ok(())
@@ -167,9 +169,9 @@ impl Chat {
     &self,
     waiting: u64,
     by: Answerer,
-    forget: impl FnOnce() + Send + Sync + 'static,
+    forget_what_was_read: impl FnOnce() + Send + Sync + 'static,
   ) -> Result<bool, ChatError> {
-    let forget = Box::new(forget);
+    let forget_what_was_read = Box::new(forget_what_was_read);
     let begun = self.shared.change(|state| {
       if state.turn.is_some() || state.goes_back {
         return Err(ChatError::Working);
@@ -178,7 +180,11 @@ impl Chat {
       let Some(keep) = state.take_compact(waiting) else {
         return Ok(None);
       };
-      let begun = self.begin_compacting(state, by, Compacts { keep, forget });
+      let compacts = Compacts {
+        keep,
+        forget_what_was_read,
+      };
+      let begun = self.begin_compacting(state, by, compacts);
       state.has_entered(waiting, begun);
       Ok(Some(begun))
     })?;

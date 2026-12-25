@@ -129,7 +129,7 @@ impl Actor {
     steps.send(Step::Session(session.clone())).await;
 
     let mut scene = Scene::new(self.name(), &self.place, steps, turn, &memory, window);
-    if let Some(summary) = told.summary {
+    if let Some(summary) = told.own_summary {
       let known = format!("Of what was before I have only my summary:\n\n{}", repeated(summary));
       scene.say(&known).await;
     }
