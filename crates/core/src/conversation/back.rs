@@ -94,6 +94,7 @@ pub(super) fn go_back(
       at: now,
       what: What::Helped(Helped { helper: *helper, what }),
       pictures: Vec::new(),
+      planned_by: None,
     };
     insert(change, chat, &ended)?;
     ends = Ends {

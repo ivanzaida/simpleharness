@@ -34,6 +34,7 @@ use super::near::{Accounts, Asked, Near, PAGE, SigningIn, asks, near, near_in, u
 use super::screen::{Opened, Screen, is_a_sentence, say, with};
 use super::{means, means_with, project, waits_for, writes};
 use crate::sign_in::World;
+use crate::support::clock::Played;
 use crate::support::keys::MemoryKeys;
 use crate::support::model::{Model, Say};
 
@@ -279,6 +280,7 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
     searchers,
     usage_not_twice_within,
     notifier: _,
+    clock: _,
   } = means(Arc::new(OfSettings));
   let settings = SettingsStore::open(store.clone(), keys.clone(), folder.path());
   let settings = Arc::new(settings.await.unwrap());
@@ -297,6 +299,7 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
     home,
     outputs: Outputs::with_room(150),
     lists: Default::default(),
+    clock: Played::anywhere(),
   });
   let prints = || Say::call("run_command", json!({"command": "'x' * 100"}));
   let model = Model::start([prints(), Say::text("One."), prints(), Say::text("Two.")]).await;

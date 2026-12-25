@@ -169,6 +169,8 @@ mod tests {
       mode: Mode::Write,
       now: Now::Idle,
       ended: None,
+      next_planned: None,
+      missed: None,
     }
   }
 

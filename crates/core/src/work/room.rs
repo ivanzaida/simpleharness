@@ -18,6 +18,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::agent::{self, Agent};
 use crate::browser::Browser;
+use crate::clock::Clock;
 use crate::conversation::{Answerer, Chat, ChatError, Chats, Forgotten};
 use crate::event::{Failure, FailureKind};
 use crate::helpers::{Helpers, Past};
@@ -81,6 +82,7 @@ pub struct Parts {
   pub home: Option<PathBuf>,
   pub outputs: Outputs,
   pub lists: Lists,
+  pub clock: Arc<dyn Clock>,
 }
 
 impl Parts {
@@ -128,7 +130,7 @@ impl Room {
     let kit = Kit::open(parts, listed, chat.questions(), chat.changes()).await?;
     kit.keep_folders();
     // A turn that the room before this one has left may still be writing down its end, and so may its helper.
-    chat.stop().await;
+    chat.stop_turn().await;
     chat.all_saved().await;
     // Somebody may have changed the mode in there at the last moment.
     let mode = kit.chats().mode(chat.id()).await.map_err(of_chat)?;

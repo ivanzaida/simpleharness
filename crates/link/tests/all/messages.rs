@@ -4,6 +4,7 @@ use simpleharness_link::agent::{AccountUsage, Amount, Credits, ExtraUsage, Money
 use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::{Lines, Returning, Returns, Stays};
 use simpleharness_link::chat::{Listed, Message, Now, What};
+use simpleharness_link::later::{Every, First, Times, When};
 use simpleharness_link::messages::{Ask, News, Reply, TakenOut, Until, With};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Failure, FailureKind, Image, Step, ToolAnswer};
@@ -98,6 +99,8 @@ fn message_of_going_back_and_its_answer_arrive_whole() {
     mode: Mode::Write,
     now: Now::Idle,
     ended: None,
+    next_planned: None,
+    missed: None,
   };
   let lines = Some(Lines { added: 1, removed: 2 });
   let files = [
@@ -174,8 +177,31 @@ fn message_of_going_back_is_not_taken_for_something_else_by_an_older_version() {
   assert!(read(serde_json::to_value(meanwhile).unwrap()).is_err());
 }
 
-fn of_waiting() -> [Ask; 3] {
+fn of_waiting() -> [Ask; 8] {
+  let when = |first, every| When { first, every };
   [
+    Ask::Plan {
+      chat: 3,
+      message: message(),
+      with: with(),
+      when: when(First::At("2026-12-10T09:00".into()), Some(Every::Weekday)),
+    },
+    Ask::ChangePlanned {
+      chat: 3,
+      planned: 8,
+      message: message(),
+      with: with(),
+      when: Some(when(First::InMinutes(60), Some(Every::Minutes(30)))),
+    },
+    Ask::ChangePlanned {
+      chat: 3,
+      planned: 8,
+      message: message(),
+      with: with(),
+      when: None,
+    },
+    Ask::HoldPlanned { chat: 3, planned: 8 },
+    Ask::LetGoPlanned { chat: 3, planned: 8 },
     Ask::TakeOut { chat: 3, waiting: 8 },
     Ask::PutBack {
       chat: 3,
@@ -197,8 +223,18 @@ fn message_that_waits_is_asked_for_and_comes_back_whole() {
   let taken_out = TakenOut {
     message: message(),
     with: with(),
+    times: None,
   };
-  for reply in [Reply::TookOut(Some(taken_out)), Reply::TookOut(None)] {
+  let planned = TakenOut {
+    times: Some(Times {
+      next: 1_797_000_000_000,
+      every: None,
+      clock: "18:30".into(),
+      end: None,
+    }),
+    ..taken_out.clone()
+  };
+  for reply in [Some(taken_out), Some(planned), None].map(Reply::TookOut) {
     let sent = serde_json::to_string(&reply).unwrap();
     assert_eq!(serde_json::from_str::<Reply>(&sent).unwrap(), reply, "{sent}");
   }

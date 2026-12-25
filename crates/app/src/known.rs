@@ -695,7 +695,7 @@ pub enum Edits {
   Waiting {
     row: Arc<Waiting>,
     /// Nobody else has it any more.
-    taken: TakenOut,
+    taken: Box<TakenOut>,
     chosen_before: Option<With>,
   },
 }
