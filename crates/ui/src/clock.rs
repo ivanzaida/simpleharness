@@ -5,6 +5,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use jiff::tz::TimeZone;
 use lurq::app::ctx::Ctx;
+use lurq::app::events::is_synthetic_input;
 use lurq::core::Signal;
 use tokio::sync::watch;
 
@@ -103,6 +104,8 @@ impl Clock {
 
   pub(crate) fn press_was_made(&self) -> Duration {
     let waited = match &self.0.time {
+      // It comes with no message of Windows, and the last of those can be from long before.
+      _ if is_synthetic_input() => 0,
       Time::Real { .. } => waited(),
       Time::Standing { waited, .. } => waited.load(Ordering::Relaxed),
     };
@@ -217,6 +220,7 @@ fn millis(time: Duration) -> u64 {
 mod tests {
   use std::thread;
 
+  use lurq::app::events::with_synthetic_input;
   use windows_sys::Win32::System::Threading::GetCurrentThreadId;
   use windows_sys::Win32::UI::WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW, PostThreadMessageW, WM_APP};
 
@@ -245,5 +249,8 @@ mod tests {
       (before.saturating_sub(STEPS)..=after + STEPS).contains(&made),
       "it was made from {before:?} to {after:?} and not at {made:?}"
     );
+    let before = clock.passed();
+    let made = with_synthetic_input(|| clock.press_was_made());
+    assert!(made >= before, "it comes with no message, and was made at {made:?}");
   }
 }

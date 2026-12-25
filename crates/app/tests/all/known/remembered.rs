@@ -159,7 +159,10 @@ fn known_counts_what_it_cannot_read_as_not_there() {
     assert_eq!(page(&desk), Place::NewChat { project: None }, "{value}");
     assert!(desk.side.sidebar().get_untracked());
   }
-  let stage = remembering(json!({"page": 5, "sidebar": false, "unsent": {"5": "Still here", "99": "Of nobody"}}));
+  let stage = remembering(
+    json!({"page": 5, "sidebar": false, "unsent": {"5": "Still here", "99": "Of nobody"},
+    "changing": {"5": [{"planned": "nonsense"}]}}),
+  );
   let desk = stage.desk();
   assert!(!desk.side.sidebar().get_untracked());
   assert_eq!(
@@ -226,6 +229,30 @@ fn known_leaves_out_the_longest_texts_if_there_is_no_room() {
     ),
     (None, Some(20_000), Some(30_000))
   );
+}
+
+#[test]
+fn known_keeps_what_was_being_changed_in_a_chat_that_nobody_opens() {
+  let with = With {
+    account: CLAUDE.to_owned(),
+    model: None,
+    effort: None,
+  };
+  let changing = |length: usize| {
+    let was = json!({"text_hash": "", "pictures": 0, "with": with, "times": {"next": 1, "clock": "09:00"}});
+    let was: Value = serde_json::from_value(was).unwrap();
+    json!([{"planned": 5, "was": was, "text": "ä".repeat(length / 2), "left_out": [0], "with": with}])
+  };
+  let all = json!({"changing": {"4": changing(50_000), "5": changing(20_000), "99": changing(10)}});
+  let stage = remembering(all);
+  let desk = stage.desk();
+  new_chat(&desk).draft.text.set("ä".repeat(15_000));
+  stage.block_on(desk.known.leave());
+  let last = stage.asked(saved).pop().unwrap();
+  let texts = |id: &str| last["changing"][id][0]["text"].as_str().map(str::len);
+  assert_eq!([texts("4"), texts("5"), texts("99")], [None, Some(20_000), None]);
+  assert_eq!(last["changing"]["5"][0]["left_out"], json!([0]));
+  assert_eq!(last["unsent_new"].as_str().map(str::len), Some(30_000));
 }
 
 #[test]
