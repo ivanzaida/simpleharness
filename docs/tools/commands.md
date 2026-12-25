@@ -90,7 +90,7 @@ when no window is open. The runner stays until then.
   moment, and asks for everything else as always.
 - **A helper** is told as long as it works. After that the agent of the chat is told, and which helper had started it.
 
-Nobody is told by itself, and the chat keeps it for you to pass on:
+Nobody is told by itself, and the chat keeps it for you to pass on, with a button beside the line of the task:
 
 - after you have pressed Stop or gone back in the chat, and after the runner was started again, until you say something. Your next
   message brings it along, and so does "Try again";
@@ -99,7 +99,8 @@ Nobody is told by itself, and the chat keeps it for you to pass on:
 - after 20 turns in a row that began by themselves, without a message or an answer from you. So an agent that starts one task after
   the other does not use up an account overnight.
 
-It stands in the chat like a message, where the agent got it. Going back to before it makes it untold again, and a command whose call
+It stands in the chat like a message, where the agent got it, as one line with the command and what became of it. A click on that opens
+the output of the task. Going back to before it makes it untold again, and a command whose call
 you have gone back behind wakes nobody any more. An agent that joins later reads there what has ended, without what it printed.
 
 ### What is kept
