@@ -16,6 +16,7 @@ mod drawn_chat;
 mod drawn_rest;
 mod editing;
 mod ends;
+mod focus;
 mod forks;
 mod frame;
 mod general;

@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use lurq::layout::quad::QuadContent;
 use serde_json::json;
 use simpleharness::chat::attached::Read;
 use simpleharness::known::OpenChat;
@@ -361,7 +362,7 @@ fn later_message_that_was_missed_says_so_and_waits_for_the_arrow() {
   let (arrow, own) = (screen.bounds(&format!("{missed}-send")), screen.bounds(&missed));
   screen.hover_at(arrow.x - 40.0, own.center().1);
   screen.wait(REST);
-  assert!(screen.shows("The computer was off or asleep"));
+  assert!(screen.shows("simpleharness was closed, or the computer was off or asleep"));
 
   presses(&mut screen, &format!("{missed}-remove"));
   presses(&mut screen, &format!("{}-send", row(friday)));
@@ -1189,4 +1190,123 @@ fn later_rows_are_of_their_own_chat() {
     screen.open(other);
     assert_eq!(rows(&mut screen).len(), 0);
   }
+}
+
+const LONG: &str = "Look whether the new files are there, and if one is missing, find out from the log of the nightly import \
+                    why. Change nothing, and write what you found into notes/import.md.";
+
+fn said_by_an_agent() -> (Conversation, [u64; 2]) {
+  let mut chat = scene::csv(Far::Fixed);
+  chat.wait(60);
+  let third = chat.has_planned_by_itself(What::Said(LONG.to_owned()), "Codex", Some((3, 6)));
+  chat.begins(&codex());
+  chat.text("All of them are there.");
+  let meanwhile = chat.has_planned_by_itself(What::SaidMeanwhile(FILES.to_owned()), "Claude Code", None);
+  chat.text("Still all of them.");
+  chat.ends(Ended::Done);
+  chat.ends_at(scene::now());
+  (chat, [third, meanwhile])
+}
+
+fn acts(screen: &Screen<'_>, number: u64) -> Vec<String> {
+  let under = format!("under-{number}-");
+  let own = screen.ids(&under).into_iter();
+  let acts = own.filter_map(|id| id.strip_prefix(&under).map(str::to_owned));
+  acts
+    .filter(|act| ["copy", "fork", "back", "edit"].contains(&act.as_str()))
+    .collect()
+}
+
+#[test]
+fn later_message_that_an_agent_has_planned_is_a_line_and_not_a_bubble() {
+  let (chat, [third, meanwhile]) = said_by_an_agent();
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  let line = |number| format!("own-message-{number}-line");
+  for (number, says) in [
+    (third, format!("{LONG} · planned by Codex, 3 of 6")),
+    (meanwhile, format!("{FILES} · planned by Claude Code")),
+  ] {
+    assert_eq!(screen.label(&line(number)), says);
+    assert!(
+      !screen.is_there(&format!("message-{number}")),
+      "it is no word of the person"
+    );
+  }
+  assert_eq!(acts(&screen, third), ["copy", "fork", "back"]);
+  assert_eq!(acts(&screen, meanwhile), ["copy"]);
+  let words = format!("own-message-{third}-words");
+  assert!(!screen.is_there(&words));
+  presses(&mut screen, &line(third));
+  screen.settle();
+  assert!(screen.text(&words).contains("notes/import.md"));
+  screen.leave();
+  screen.picture("own-message");
+
+  screen.open(ROUTES);
+  screen.open(CSV);
+  screen.settle();
+  assert!(screen.is_there(&words), "it is as it was left");
+  presses(&mut screen, &format!("under-{third}-copy"));
+  assert_eq!(screen.copied(), Some(format!("Planned by Codex: {LONG}")));
+  presses(&mut screen, &line(third));
+  screen.settle();
+  assert!(!screen.is_there(&words));
+}
+
+#[test]
+fn later_message_of_an_agent_brings_nothing_into_the_box() {
+  let draft = "Also the night bus";
+  let (chat, [third, _]) = said_by_an_agent();
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  writes(&mut screen, draft);
+  presses(&mut screen, &format!("under-{third}-back"));
+  screen.awaits_id("go-back");
+  screen.awaits("Codex has planned it, so nothing of it is put into the message box.");
+  presses(&mut screen, "go-back");
+  screen.until("it has gone back", |screen| !screen.is_there("go-back"));
+  screen.settle();
+  assert!(!screen.is_there(&format!("own-message-{third}-line")));
+  assert_eq!(screen.value(TEXT), draft);
+
+  let (chat, [third, _]) = said_by_an_agent();
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  presses(&mut screen, &format!("under-{third}-fork"));
+  screen.until("another chat is shown", |screen| {
+    shown(screen).number.get_untracked().is_some_and(|shown| shown != CSV)
+  });
+  screen.settle();
+  assert_eq!(screen.value(TEXT), "");
+}
+
+#[test]
+fn later_series_says_what_repeats_where_there_is_no_room_for_more() {
+  let mut chat = scene::csv(Far::Fixed);
+  let series = nightly(&mut chat);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  let whole = "every weekday at 9:00, next tomorrow";
+  has_rows(&mut screen, &[&format!("{LOG} {whole}")]);
+  screen.resize(480, 700);
+  screen.settle();
+  has_rows(&mut screen, &[&format!("{LOG} every weekday at 9:00")]);
+  let painted = |screen: &Screen<'_>, says: &str| {
+    screen.painted().into_iter().any(|quad| match quad.content {
+      QuadContent::Text { text, .. } => text == says,
+      _ => false,
+    })
+  };
+  assert!(painted(&screen, "every weekday at 9:00"), "it is not cut");
+  let (row, own) = (row(series), screen.bounds(&row(series)));
+  let arrow = screen.bounds(&format!("{row}-send"));
+  screen.hover_at(arrow.x - 20.0, own.center().1);
+  screen.wait(REST);
+  assert!(screen.shows(whole));
+  screen.leave();
+  screen.picture("planned-narrow");
+  screen.resize(1280, 800);
+  screen.settle();
+  has_rows(&mut screen, &[&format!("{LOG} {whole}")]);
 }
