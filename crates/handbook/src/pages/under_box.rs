@@ -39,6 +39,7 @@ fn draw(_: &mut Ctx) -> Element {
     account: ACCOUNTS[0],
     trouble: None,
     mode: Mode::Write,
+    plans_first: false,
   };
   let long = Begins {
     id: "row-long",
@@ -82,6 +83,15 @@ fn draw(_: &mut Ctx) -> Element {
       tried(Begins {
         id: "row-autopilot",
         mode: Mode::Autopilot,
+        ..begun
+      }),
+    )
+    .within(
+      COLUMN,
+      "While /plan is in the box",
+      tried(Begins {
+        id: "row-plans",
+        plans_first: true,
         ..begun
       }),
     )
@@ -220,6 +230,7 @@ pub struct Begins {
   pub account: &'static str,
   pub trouble: Option<&'static str>,
   pub mode: Mode,
+  pub plans_first: bool,
 }
 
 struct Tried {
@@ -257,6 +268,7 @@ impl Component for Tried {
       is_new,
       account,
       trouble,
+      plans_first,
       ..
     } = *ctx.props::<Begins>();
     let on = self.servers.get();
@@ -269,6 +281,7 @@ impl Component for Tried {
       account_trouble: trouble.filter(|_| self.account.get() == account).map(str::to_owned),
       account_menu: Some(self.account_menu.clone()),
       mode: self.mode.get(),
+      plans_first,
       mode_menu: Some(self.mode_menu.clone()),
       tools_on: BUILT_IN + servers.map(|(_, tools)| tools).sum::<usize>(),
       tools_menu: Some(self.tools_menu.clone()),

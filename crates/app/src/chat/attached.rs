@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use futures_util::FutureExt;
 use futures_util::future::join_all;
 use lurq::app::events::ClipboardImage;
 use lurq::core::Signal;
@@ -14,7 +15,7 @@ use simpleharness_ui::picture::{self as drawn, Got};
 use simpleharness_ui::signals::{set, until};
 use tokio::task::spawn_blocking;
 
-use self::queue::{Queue, change};
+use self::queue::{Queue, ToRead, change};
 use crate::chat::message_box::sent::{RefusedPicture, forget_refused, goes};
 use crate::chat::picture::bytes::{Bytes, look_up};
 use crate::desk::Desk;
@@ -64,8 +65,15 @@ impl Attaching {
   }
 
   pub fn reads(&self, pictures: usize, read: impl Future<Output = Read> + Send + 'static) {
-    let (own, queue) = (self.clone(), Queue::of(&self.chat));
-    let number = change(&queue, |queue| queue.joins(pictures, own.chat.in_box_untracked()));
+    self.goes_on_with(ToRead {
+      pictures,
+      read: read.boxed().shared(),
+    });
+  }
+
+  pub fn goes_on_with(&self, what: ToRead) {
+    let (own, queue, read) = (self.clone(), Queue::of(&self.chat), what.read.clone());
+    let number = change(&queue, |queue| queue.joins(what, own.chat.in_box_untracked()));
     let kept_open = self.chat.keep_open();
     self.desk.runtime().spawn(async move {
       let _kept_open = kept_open;
@@ -74,25 +82,21 @@ impl Attaching {
         () = until(&queue, move |queue| queue.draft_of(number).is_none()) => return,
       };
       until(&queue, move |queue| queue.is_next(number)).await;
-      let Some(draft) = queue.with_untracked(|queue| queue.draft_of(number)) else {
-        return;
-      };
       let Read {
         pictures,
         others,
         no_longer_kept,
       } = read;
-      if !pictures.is_empty() {
-        let own = &draft.pictures;
-        own.update(|before| *before = before.iter().cloned().chain(pictures).collect());
-      }
+      let Some(goes_now) = change(&queue, |queue| queue.arrives(number, pictures)) else {
+        return;
+      };
       if !others.is_empty() {
         set(&own.chat.own(Key::Entry(0)), LeftOut(others.into()));
       }
       if no_longer_kept > 0 {
         set(&own.chat.own(Key::Entry(0)), NoLongerKept(no_longer_kept));
       }
-      if change(&queue, |queue| queue.leaves(number)) {
+      if goes_now {
         goes(&own.desk, &own.chat);
       }
     });
@@ -126,7 +130,7 @@ impl Attaching {
   }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Read {
   pub pictures: Vec<Attached>,
   pub others: Vec<String>,

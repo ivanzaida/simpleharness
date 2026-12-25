@@ -277,7 +277,7 @@ fn message_box_leaves_no_empty_chat_behind_when_the_first_message_is_refused() {
   stage.refuses(is_say, GONE);
   let mut screen = new_chat(&stage);
   let chats = stage.world(|world| world.chats.len());
-  assert_eq!(hint(&mut screen), "Describe a task");
+  assert_eq!(hint(&mut screen), "Describe a task, / for commands, @ for files");
   screen.write("Read the winter timetable");
   screen.key("Enter");
   screen.awaits("is no longer there");

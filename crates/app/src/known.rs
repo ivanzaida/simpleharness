@@ -22,6 +22,7 @@ use simpleharness_link::agent::{AccountUsage, Limit, Model, Standing};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Now, Waiting};
+use simpleharness_link::commands::Command;
 use simpleharness_link::later::{Planned, Times, When};
 use simpleharness_link::messages::{Ask, Refusal, Reply, Shown, TakenOut, Until, With};
 use simpleharness_link::project::Surroundings;
@@ -492,6 +493,11 @@ impl Known {
   pub(crate) fn move_new(&self, project: &str) -> bool {
     chats::move_new(self, project)
   }
+
+  /// Another one from the moment its first message is taken.
+  pub(crate) fn new_chat(&self) -> OpenChat {
+    chats::new_chat(self)
+  }
 }
 
 /// An account by its id, a server by its name.
@@ -646,6 +652,7 @@ impl From<Refusal> for NotDone {
 pub struct Draft {
   pub text: Signal<String>,
   pub pictures: Signal<Arc<[Attached]>>,
+  pub picked: Signal<Option<Command>>,
 }
 
 impl PartialEq for Draft {
@@ -659,7 +666,31 @@ impl Draft {
     Self {
       text: Signal::new(text),
       pictures: Signal::new(pictures),
+      picked: Signal::new(None),
     }
+  }
+
+  pub fn of(message: Message) -> Self {
+    // The box tells its pictures apart by their bytes, and the same one can be in a message twice.
+    let pictures = message.images.into_iter().map(|Image { media_type, bytes }| {
+      let bytes = Arc::from(&*bytes);
+      Attached::from(Image { media_type, bytes })
+    });
+    let draft = Self::new(message.text, pictures.collect());
+    draft.picked.set(message.command);
+    draft
+  }
+
+  pub fn becomes(&self, other: &Self) {
+    set(&self.text, other.text.get_untracked());
+    set(&self.pictures, other.pictures.get_untracked());
+    set(&self.picked, other.picked.get_untracked());
+  }
+
+  pub fn is_emptied(&self) {
+    set(&self.text, String::new());
+    set(&self.pictures, Arc::default());
+    set(&self.picked, None);
   }
 
   pub fn is_empty(&self) -> bool {
@@ -673,6 +704,7 @@ impl Draft {
       rest.is_some_and(|rest| rest.trim().is_empty() || rest.starts_with("\n\n"))
     });
     if !text.trim().is_empty() && !is_there {
+      set(&self.picked, None);
       self.text.update(|behind| {
         *behind = match behind.trim().is_empty() {
           true => text.to_owned(),
@@ -691,6 +723,20 @@ impl Draft {
   pub fn begins_with_message(&self, message: Message) {
     let pictures: Vec<Attached> = message.images.into_iter().map(Attached::from).collect();
     self.begins_with(&message.text, &pictures);
+    self.begins_with_command(message.command);
+  }
+
+  pub fn begins_with_draft(&self, draft: &Self) {
+    self.begins_with(&draft.text.get_untracked(), &draft.pictures.get_untracked());
+    self.begins_with_command(draft.picked.get_untracked());
+  }
+
+  /// Once its text is there.
+  pub fn begins_with_command(&self, command: Option<Command>) {
+    let is_written = |command: &Command| self.text.with_untracked(|text| command.words(text).is_some());
+    if let Some(command) = command.filter(is_written) {
+      set(&self.picked, Some(command));
+    }
   }
 }
 
@@ -883,6 +929,13 @@ impl OpenChat {
     })
   }
 
+  /// Until the chat has been read, `goes_with` names the account that its project begins with, whoever has answered last.
+  pub fn is_known_who_answers(&self) -> bool {
+    let is_there = self.opening.get() == Opening::There;
+    let (is_chosen, has_answered) = (self.chosen.with(Option::is_some), self.answers.with(Option::is_some));
+    is_there || is_chosen || has_answered
+  }
+
   pub fn mode(&self) -> Mode {
     if let Some(listed) = self.listed.get() {
       return listed.chat.mode;
@@ -976,6 +1029,10 @@ impl OpenChat {
     chats::try_again(self);
   }
 
+  pub fn compact(&self, keep: &str, with: With) {
+    chats::compact(self, keep, with);
+  }
+
   pub fn fold(&self, line: Key) -> Signal<Fold> {
     self.own(line)
   }
@@ -1002,6 +1059,7 @@ pub struct Remembered {
   pub seen: Signal<Arc<Seen>>,
   pub folded: Signal<Arc<BTreeSet<String>>>,
   pub used: Signal<Arc<[With]>>,
+  pub files_of_skills_used: Signal<Arc<[String]>>,
   pub typed: Signal<Arc<BTreeMap<String, Vec<String>>>>,
 }
 
@@ -1014,6 +1072,7 @@ impl Default for Remembered {
       seen: Signal::new(Arc::default()),
       folded: Signal::new(Arc::default()),
       used: Signal::new(Arc::default()),
+      files_of_skills_used: Signal::new(Arc::default()),
       typed: Signal::new(Arc::default()),
     }
   }

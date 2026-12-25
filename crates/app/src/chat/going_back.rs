@@ -282,10 +282,16 @@ pub fn brings_back_the_words(desk: &Desk, chat: &OpenChat) -> impl Fn() + Send +
     }
     set(&may_be_gone, MayBeGone::default());
     // One that is there while another message is sent goes with that one, if at all.
-    if let Says::You { text, pictures, .. } = &line.says
+    if let Says::You {
+      text,
+      pictures,
+      command,
+      ..
+    } = &line.says
       && !is_there
     {
       chat.draft.begins_with(text, &[]);
+      chat.draft.begins_with_command(command.clone());
       attaching.kept_with_a_message(pictures);
     }
   }
