@@ -337,6 +337,26 @@ fn texts(schema: &Value, at: &str, found: &mut Vec<String>) {
   }
 }
 
+fn schema(described: &str) -> Value {
+  let (_, schema) = described.split_once("Arguments, as a JSON schema: ").unwrap();
+  serde_json::from_str(schema.lines().next().unwrap()).unwrap()
+}
+
+/// `None` if a long text may also be taken.
+fn refused_with(tool: &str, at: &str) -> Option<&'static str> {
+  if tool != "schedule" {
+    return None;
+  }
+  Some(match at {
+    "/action" => "The arguments are wrong: `action`",
+    "/message" => "`message` has",
+    "/at" => "Nothing was planned: `at` is no day",
+    "/every" => "`every` has to be",
+    "/until" => "`until` is no day",
+    other => panic!("nothing says how `schedule` refuses a long `{other}`"),
+  })
+}
+
 fn is_short(tool: &str, answer: &ToolAnswer) {
   let (length, begin) = (answer.text.len(), answer.text.chars().take(500).collect::<String>());
   assert!(!answer.failed || length <= 2048, "{length} bytes of `{tool}`: {begin}");
@@ -409,7 +429,10 @@ async fn door_refuses_without_repeating_a_long_name() {
       "delegate",
       json!({"agent": "Codex", "name": "x", "task": "Look.", "helper": 9}),
     ),
-    ("schedule", json!({"action": "list"})),
+    (
+      "schedule",
+      json!({"action": "plan", "message": "x", "at": "09:00", "every": "day", "until": "2026-12-16"}),
+    ),
     ("find_tools", json!({"query": "note"})),
     ("call_tool", json!({"name": "notes__note_1", "arguments": {}})),
   ];
@@ -424,23 +447,36 @@ async fn door_refuses_without_repeating_a_long_name() {
       is_short(tool, &answer);
       answer
     };
+    let right_of = |tool: &str| &calls.iter().find(|(name, _)| *name == tool).unwrap().1;
+    let offered = tools.definitions().into_iter().map(|tool| (tool.name, tool.parameters));
+    let described = succeeds(uses("find_tools", json!({"query": "schedule"})).await);
+    succeeds(uses("schedule", right_of("schedule").clone()).await);
     let mut refusals = 0;
-    for tool in tools.definitions() {
-      let (_, right) = calls.iter().find(|(name, _)| *name == tool.name).unwrap();
+    for (tool, parameters) in offered.chain([("schedule".to_owned(), schema(&described))]) {
+      let right = right_of(&tool);
       let mut found = Vec::new();
-      texts(&tool.parameters, "", &mut found);
+      texts(&parameters, "", &mut found);
       for at in found {
         for long in &long {
           let mut arguments = right.clone();
           let text = arguments.pointer_mut(&at);
-          // A plan may be longer than these, and would wait for an answer.
-          let times = if (&*tool.name, &*at) == ("present_plan", "/plan") {
-            4
-          } else {
-            1
+          // These two may be longer: the plan would wait for an answer, and the message would be planned.
+          let times = match (&*tool, &*at) {
+            ("present_plan", "/plan") | ("schedule", "/message") => 4,
+            _ => 1,
           };
-          *text.unwrap_or_else(|| panic!("`{at}` of `{}` is not in here", tool.name)) = json!(long.repeat(times));
-          refusals += usize::from(uses(&tool.name, arguments).await.failed);
+          *text.unwrap_or_else(|| panic!("`{at}` of `{tool}` is not in here")) = json!(long.repeat(times));
+          let answer = uses(&tool, arguments).await;
+          let is_no_tool = answer.text.starts_with("There is no tool");
+          assert_eq!(is_no_tool, (&*tool, &*at) == ("call_tool", "/name"), "{tool}");
+          if let Some(begins) = refused_with(&tool, &at) {
+            assert!(
+              answer.failed && answer.text.starts_with(begins),
+              "{at}: {}",
+              answer.text
+            );
+          }
+          refusals += usize::from(answer.failed);
         }
       }
     }
@@ -454,18 +490,6 @@ async fn door_refuses_without_repeating_a_long_name() {
         uses("run_command", json!({"command": "echo x", "wake": long})).await,
         "The pattern",
       );
-      // It is only found through `find_tools`, so it is not among those above.
-      for (argument, text) in [
-        ("action", long),
-        ("message", &long.repeat(4)),
-        ("at", long),
-        ("every", long),
-        ("until", long),
-      ] {
-        let mut plan = json!({"action": "plan", "message": "x", "at": "09:00", "every": "day"});
-        plan[argument] = json!(text);
-        assert!(uses("schedule", plan).await.failed, "{argument}");
-      }
       for patch in [
         format!("*** Add File: {long}\nx"),
         format!("*** Update File: {long}"),
