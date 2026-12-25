@@ -169,7 +169,7 @@ struct Offers {
   models: Arc<Models>,
   accounts: Handle,
   _after_choice: AfterChoice,
-  _asks: Effect,
+  _asks: [Effect; 2],
 }
 
 impl Component for Offers {
@@ -190,6 +190,18 @@ impl Component for Offers {
     };
     let models = Models::new(ctx, &desk, &handle, takes.clone());
     let (page, accounts) = (page(&chat), Handle::new(ctx));
+    let looks_for_new = desk.known.keeps_models_new({
+      let (known, handle, page) = (desk.known.clone(), handle.clone(), page.clone());
+      move || match page.get() {
+        _ if !handle.is_open() => Vec::new(),
+        Page::Account(id) => vec![id],
+        Page::All | Page::WithoutAccount(_) => {
+          let settings = known.settings().get();
+          let accounts = settings.accounts.iter();
+          accounts.map(|account| account.id.clone()).collect()
+        }
+      }
+    });
     let asks = desk.known.asks_for_usage({
       let (known, handle, accounts, page) = (desk.known.clone(), handle.clone(), accounts.clone(), page.clone());
       move || match page.get() {
@@ -212,7 +224,7 @@ impl Component for Offers {
       models: Arc::new(models),
       accounts,
       _after_choice: after_choice,
-      _asks: asks,
+      _asks: [asks, looks_for_new],
       desk,
       chat,
       handle,

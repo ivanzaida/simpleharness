@@ -9,6 +9,8 @@ use crate::process::ProcessError;
 
 pub(super) const DEFAULT: &str = "default";
 
+const DATE: usize = "20251001".len();
+
 const ASK: &str = r#"{"type":"control_request","request_id":"models","request":{"subtype":"initialize"}}"#;
 
 impl ClaudeCode {
@@ -54,8 +56,8 @@ fn read(models: Value) -> Option<Vec<Model>> {
     .into_iter()
     .filter(|model| !model.disabled)
     .map(|model| Model {
+      name: model.name(),
       id: model.value,
-      name: model.display_name,
       efforts: model.supported_effort_levels,
       // It says so only at the end of a turn.
       context_window: None,
@@ -96,4 +98,43 @@ struct Listed {
   supported_effort_levels: Vec<String>,
   #[serde(default)]
   disabled: bool,
+}
+
+impl Listed {
+  /// Claude Code itself writes only "Opus" and "Default (recommended)".
+  fn name(&self) -> String {
+    let said = &self.display_name;
+    let Some((family, version)) = self.resolved_model.as_deref().and_then(family_and_version) else {
+      return said.clone();
+    };
+    if self.value == DEFAULT {
+      let default = said.split(" (").next().unwrap_or(said);
+      return format!("{default} ({family} {version})");
+    }
+    match said.strip_prefix(&*family) {
+      // Such as "Opus (1M context)". Another name can mean several models, as "Opus Plan" does.
+      Some(rest) if rest.is_empty() || rest.starts_with(" (") => format!("{family} {version}{rest}"),
+      _ => said.clone(),
+    }
+  }
+}
+
+/// Of `claude-opus-5-6`, `claude-opus-5`, `claude-haiku-4-5-20251001` or `claude-opus-5-6[1m]`, and of nothing else.
+fn family_and_version(id: &str) -> Option<(String, String)> {
+  let id = id.split('[').next()?;
+  let mut parts = id.strip_prefix("claude-")?.split('-');
+  let family = parts
+    .next()
+    .filter(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_lowercase()))?;
+  let is_number = |part: &&str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+  let mut numbers: Vec<_> = parts.collect();
+  if !numbers.iter().all(is_number) {
+    return None;
+  }
+  numbers.pop_if(|last| last.len() == DATE);
+  if numbers.is_empty() || numbers.len() > 2 || numbers.iter().any(|number| number.len() > 2) {
+    return None;
+  }
+  let (first, rest) = family.split_at(1);
+  Some((first.to_ascii_uppercase() + rest, numbers.join(".")))
 }

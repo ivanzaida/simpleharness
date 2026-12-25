@@ -659,6 +659,144 @@ fn agent_menu_finds_every_model_of_every_account() {
 }
 
 #[test]
+fn agent_menu_finds_a_model_of_claude_code_by_its_version() {
+  let stage = Stage::drawn();
+  stage.change(|world| scene::takes_default(world, Some("Opus"), Vec::new()));
+  let mut screen = begun(&stage);
+  goes_on(&mut screen, with(CLAUDE, "opus", None));
+  press(&mut screen, "agent");
+  let of = |models: &[&str]| -> Vec<String> {
+    let accounts = [PERSONAL, CLAUDE].into_iter();
+    accounts
+      .flat_map(|account| models.iter().map(move |model| format!("found-{account}-{model}")))
+      .collect()
+  };
+  for (query, expected) in [
+    ("opus 5.6", of(&["default", "opus"])),
+    ("opus", of(&["default", "opus"])),
+    ("5.6 claude", of(&["default", "opus", "sonnet"])),
+    ("sonnet 5.6 work", vec![format!("found-{CLAUDE}-sonnet")]),
+  ] {
+    screen.key("Home");
+    screen.key("Shift+End");
+    write(&mut screen, query);
+    let mut found = ids(&mut screen, "found-");
+    // OpenRouter has names with a version, too.
+    found.retain(|id| !id.contains(OPENROUTER));
+    assert_eq!(found, expected, "{query}");
+  }
+  assert_eq!(says(&screen, &format!("found-{CLAUDE}-sonnet")), "Sonnet 5.6 Work");
+}
+
+const FEW_MINUTES: Duration = Duration::from_secs(5 * 60);
+
+fn has_a_newer_model(stage: &Stage) {
+  stage.change(|world| {
+    let own = world.models.get_mut(CODEX).unwrap().as_mut().unwrap();
+    let newer = Model {
+      id: "gpt-6.4-astra".to_owned(),
+      name: "GPT-6.4-Astra".to_owned(),
+      ..own[0].clone()
+    };
+    own.insert(0, newer);
+  });
+}
+
+#[test]
+fn agent_menu_gets_new_models_while_nothing_in_it_moves() {
+  let stage = Stage::drawn();
+  let mut screen = begun(&stage);
+  goes_on(&mut screen, with(CODEX, "gpt-6.2-sol", None));
+  screen.wait(FEW_MINUTES);
+  let held = stage.holds_replies(|ask| matches!(ask, Ask::Models(account) if account == CODEX));
+  has_a_newer_model(&stage);
+
+  press(&mut screen, "agent");
+  press(&mut screen, "agent-Codex");
+  let old = models(&mut screen);
+  assert_eq!((old.len(), old[0].as_str()), (5, "GPT-6.3-Astra default"));
+  assert!(says(&screen, "more-models").ends_with("4"));
+  while screen.focus().as_deref() != Some("model-gpt-6.2-astra") {
+    key(&mut screen, "Down");
+  }
+  let place = screen.bounds("model-gpt-6.2-astra");
+  held.go();
+  screen.until("the new one is there", |screen| {
+    says(screen, "more-models").ends_with("5")
+  });
+  screen.settle();
+  assert_eq!(models(&mut screen), old);
+  assert_eq!(screen.focus().as_deref(), Some("model-gpt-6.2-astra"));
+  assert_eq!(screen.bounds("model-gpt-6.2-astra"), place);
+  assert_eq!(checked(&mut screen, "model-"), ["model-gpt-6.2-sol"]);
+  press(&mut screen, "more-models");
+  assert_eq!(models(&mut screen).last().unwrap(), "GPT-6.4-Astra");
+
+  press(&mut screen, "model-gpt-6.2-astra");
+  assert_eq!(goes_with(&screen).unwrap().model.as_deref(), Some("gpt-6.2-astra"));
+  press(&mut screen, "agent");
+  press(&mut screen, "agent-Codex");
+  assert_eq!(models(&mut screen)[..2], ["GPT-6.4-Astra", "GPT-6.3-Astra"]);
+}
+
+#[test]
+fn agent_menu_keeps_a_chosen_model_that_a_newer_list_no_longer_has() {
+  let stage = Stage::drawn();
+  let mut screen = begun(&stage);
+  goes_on(&mut screen, with(CODEX, "gpt-6.2-sol", Some("high")));
+  screen.wait(FEW_MINUTES);
+  let held = stage.holds_replies(|ask| matches!(ask, Ask::Models(account) if account == CODEX));
+  stage.change(|world| {
+    let own = world.models.get_mut(CODEX).unwrap().as_mut().unwrap();
+    own.retain(|model| !model.id.starts_with("gpt-6.2"));
+  });
+  press(&mut screen, "agent");
+  press(&mut screen, "agent-Codex");
+  assert_eq!(models(&mut screen)[1..3], ["GPT-6.2-Astra", "GPT-6.2-Sol"]);
+  held.go();
+  screen.until("the shorter one is there", |screen| {
+    !screen.is_there("model-gpt-6.2-astra")
+  });
+  screen.settle();
+  assert_eq!(models(&mut screen)[1], "GPT-6.2-Sol");
+  assert_eq!(checked(&mut screen, "model-"), ["model-gpt-6.2-sol"]);
+  key(&mut screen, "Esc");
+
+  let chosen = Some(with(CODEX, "gpt-6.2-sol", Some("high")));
+  assert_eq!(goes_with(&screen), chosen);
+  press(&mut screen, "agent");
+  press(&mut screen, "agent-Codex");
+  assert_eq!(checked(&mut screen, "model-"), ["model-gpt-6.2-sol"]);
+  assert_eq!(
+    says(&screen, "model-gpt-6.2-sol"),
+    "gpt-6.2-sol",
+    "nobody says its name any more"
+  );
+  assert_eq!(goes_with(&screen), chosen);
+}
+
+#[test]
+fn agent_menu_says_that_an_account_is_signed_out_when_it_asks_for_new_models() {
+  let stage = Stage::drawn();
+  let mut screen = begun(&stage);
+  press(&mut screen, "agent");
+  key(&mut screen, "Esc");
+  screen.wait(FEW_MINUTES);
+  stage.answers(|ask| {
+    let is_asked = matches!(ask, Ask::Models(account) | Ask::Standing(account) if account == CODEX);
+    let refusal = || Refusal {
+      kind: FailureKind::SignedOut,
+      ..crate::support::world::refusal("Codex is signed out.")
+    };
+    is_asked.then(|| Err(refusal()))
+  });
+  press(&mut screen, "agent");
+  press(&mut screen, "agent-Codex");
+  screen.until("it says so", |screen| screen.shows("This account is signed out."));
+  assert!(screen.is_there("sign-in") && !screen.is_there("model-gpt-6.3-astra"));
+}
+
+#[test]
 fn agent_menu_finds_the_names_that_stand_in_no_list() {
   let stage = Stage::drawn();
   stage.change(gateway);
@@ -1169,9 +1307,12 @@ fn agent_menu_says_when_the_model_that_the_agent_takes_by_itself_is_back() {
     stage.change(|world| scene::takes_default(world, listed_as, vec![scene::opus_is_used_up(ran_as)]));
     let default = if is_used_up { back } else { "default" };
     let expected = [
-      format!("Default (recommended) {default}"),
-      format!("Opus {back}"),
-      "Sonnet".to_owned(),
+      match listed_as {
+        Some(kind) => format!("Default ({kind} 5.6) {default}"),
+        None => format!("Default (recommended) {default}"),
+      },
+      format!("Opus 5.6 {back}"),
+      "Sonnet 5.6".to_owned(),
     ];
     let mut screen = page(&stage, BEGUN);
     let chat = screen.desk.known.shown().get_untracked();
@@ -1594,6 +1735,65 @@ fn agent_menu_of_the_settings_finds_a_model_by_what_one_types() {
   assert_eq!(models(&mut screen).len(), 300);
   write(&mut screen, "s");
   assert!(models(&mut screen).is_empty() && screen.shows("No model found"));
+}
+
+#[test]
+fn agent_menu_of_the_settings_keeps_its_line_when_the_name_of_a_model_changes() {
+  let stage = Stage::drawn();
+  stage.change(|world| scene::takes_default(world, Some("Opus"), Vec::new()));
+  let number = |number| model(&format!("model-{number}"), &format!("Model {number}"), &[]);
+  stage.change(|world| {
+    let own = world.models.get_mut(CLAUDE).unwrap().as_mut().unwrap();
+    own.extend((1..=3).map(number));
+  });
+  let (mut screen, heard) = of_its_own(&stage, with(CLAUDE, "sonnet", None));
+  key(&mut screen, "Esc");
+  screen.wait(FEW_MINUTES);
+  let held = stage.holds_replies(|ask| matches!(ask, Ask::Models(_)));
+  stage.change(|world| {
+    let own = world.models.get_mut(CLAUDE).unwrap().as_mut().unwrap();
+    (own[0].name, own[1].name) = ("Default (Opus 5.7)".to_owned(), "Opus 5.7".to_owned());
+  });
+  press(&mut screen, "opens");
+  key(&mut screen, "Down");
+  assert_eq!(models(&mut screen)[1], "Opus 5.6");
+  held.go();
+  screen.until("the new one is there", |screen| models(screen)[1] == "Opus 5.7");
+  screen.settle();
+  assert_eq!(checked(&mut screen, "model-"), ["model-sonnet"]);
+  key(&mut screen, "Enter");
+  assert_eq!(*heard.lock().unwrap(), [with(CLAUDE, "opus", None)]);
+}
+
+#[test]
+fn agent_menu_of_the_settings_gets_no_search_while_it_is_open() {
+  let stage = Stage::drawn();
+  let number = |number| model(&format!("model-{number}"), &format!("Model {number}"), &[]);
+  let lists = |numbers: &'static [i32]| {
+    let models = numbers.iter().copied().map(number).collect();
+    stage.change(|world| world.models.insert(OPENROUTER.to_owned(), Ok(models)));
+  };
+  lists(&[1, 2, 3, 4, 5]);
+  let (mut screen, heard) = of_its_own(&stage, with(OPENROUTER, "model-1", None));
+  key(&mut screen, "Esc");
+  screen.wait(FEW_MINUTES);
+  let held = stage.holds_replies(|ask| matches!(ask, Ask::Models(_)));
+  lists(&[9, 1, 2, 3, 4, 5]);
+  press(&mut screen, "opens");
+  while screen.focus().as_deref() != Some("model-model-2") {
+    key(&mut screen, "Down");
+  }
+  held.go();
+  screen.awaits_id("more-models");
+  screen.settle();
+  assert!(!screen.is_there("search-models"));
+  assert_eq!(screen.focus().as_deref(), Some("model-model-2"));
+  assert_eq!(checked(&mut screen, "model-"), ["model-model-1"]);
+  key(&mut screen, "Enter");
+  assert_eq!(*heard.lock().unwrap(), [with(OPENROUTER, "model-2", None)]);
+  press(&mut screen, "opens");
+  assert_eq!(screen.focus().as_deref(), Some("search-models"));
+  assert_eq!(models(&mut screen)[0], "Model 9");
 }
 
 #[test]

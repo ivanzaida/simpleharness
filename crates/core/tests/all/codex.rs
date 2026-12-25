@@ -35,6 +35,7 @@ const SIGNED_OUT: &str = include_str!("recordings/codex-0.164.0-signed-out.jsonl
 const OWN_PATCH: &str = include_str!("recordings/codex-0.164.0-own-patch.jsonl");
 const OWN_COMMAND: &str = include_str!("recordings/codex-0.164.0-own-command.jsonl");
 const OPEN_CALL: &str = include_str!("recordings/codex-0.164.0-open-call.jsonl");
+const SCRIPT: &str = include_str!("recordings/codex-0.180.0-script.jsonl");
 
 pub struct Fake {
   pub folder: TempDir,
@@ -295,6 +296,28 @@ async fn codex_gives_a_refused_call_and_leaves_out_looks_at_resources() {
 }
 
 /// Codex's own look asks our server, and ours asks one of the person's. Nothing else tells them apart.
+/// A script is a step of its own for 0.180.0, and so is a call of a tool that it does not have. It gives only their names.
+#[tokio::test]
+async fn codex_gives_only_the_calls_from_a_script() {
+  assert_eq!(SCRIPT.matches("\"type\":\"tool_call\"").count(), 4);
+  let (steps, end) = played(&Fake::new().says(&[SCRIPT.as_bytes()], 0)).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let spent = Usage {
+    input: 40,
+    output: 20,
+    context_window: Some(1000),
+    ..Usage::default()
+  };
+  let expected = [
+    session(),
+    call("item_1", "read_file", json!({"path": "a.txt"})),
+    result("item_1", ToolAnswer::ok("it says so")),
+    text("Done."),
+    Step::Usage(spent),
+  ];
+  assert_eq!(steps, expected);
+}
+
 #[tokio::test]
 async fn codex_gives_calls_of_our_tools_that_are_called_like_its_own() {
   let list = json!({"server": "notes"});
@@ -429,18 +452,29 @@ async fn codex_that_dies_in_the_middle_fails_the_turn() {
 async fn codex_that_does_not_begin_says_why() {
   let settings = "WARNING: something that always comes\n\
                   Error loading config.toml: unknown configuration field `model_catalog_json` in -c/--config override\n";
+  let newer = "Warning: -c/--config for web_search is deprecated. Use --web-search <MODE>.\n\
+               Error: unknown configuration field `model_catalog_json` for -c/--config. Use a dedicated flag.\n";
+  let feature = "Error: Unknown feature flag: goals\n";
+  let switch =
+    "error: unexpected argument '--ignore-rules' found\n\n  tip: to pass it as a value\n\nUsage: codex exec\n";
   let tools = "Error: thread/start failed: required MCP servers failed to initialize: harness: handshaking failed\n";
   for (errors, expected) in [
     (
       settings,
       "did not begin: unknown configuration field `model_catalog_json`",
     ),
+    (
+      newer,
+      "did not begin: unknown configuration field `model_catalog_json` for -c/--config. Use a dedicated flag.",
+    ),
+    (feature, "did not begin: Unknown feature flag: goals"),
+    (switch, "did not begin: unexpected argument '--ignore-rules' found"),
     (tools, "did not begin. If there is a `.env` in Codex's folder"),
   ] {
     let (steps, end) = played(&Fake::new().says(&[], 1).with("errors.txt", errors)).await;
     assert_eq!(steps, []);
     let said = failure(end);
-    assert!(said.contains(expected), "{said}");
+    assert!(said.contains(expected) && !said.contains("Usage"), "{said}");
   }
 }
 
@@ -534,6 +568,8 @@ async fn codex_is_stopped_when_it_uses_a_tool_that_is_not_ours() {
     r#""tool":"read_mcp_resource","arguments":{"server":"notes"}"#,
   );
   let own = &foreign.replace(r#""server":"other""#, r#""server":"codex""#);
+  let helper = r#"{"type":"item.completed","item":{"id":"item_0","type":"sub_agent_activity","kind":"completed"}}"#;
+  let hook = r#"{"type":"item.completed","item":{"id":"item_0","type":"hook_prompt"}}"#;
   assert!(sly.contains("notes") && own.contains("codex"));
   for (said, tool) in [
     (OWN_PATCH, "file_change"),
@@ -541,6 +577,8 @@ async fn codex_is_stopped_when_it_uses_a_tool_that_is_not_ours() {
     (foreign, "write"),
     (sly, "read_mcp_resource"),
     (own, "write"),
+    (helper, "sub_agent_activity"),
+    (hook, "hook_prompt"),
   ] {
     let began = Instant::now();
     let first = said.lines().take(3).collect::<Vec<_>>().join("\n") + "\n";
@@ -780,10 +818,25 @@ async fn codex_is_started_with_every_switch() {
     "skills.include_instructions=false",
     "include_permissions_instructions=false",
     "include_environment_context=false",
+    "tools.experimental_request_user_input={enabled=false}",
+    "approval_policy='never'",
     "required=true",
     "tool_timeout_sec=86400",
   ] {
     assert!(arguments.contains(setting), "{setting}: {arguments}");
+  }
+}
+
+/// An older Codex does not begin with a switch that it does not know.
+#[tokio::test]
+async fn codex_lets_nobody_afar_decide_where_it_could() {
+  for (more, is_told) in [("statsig_gates   stable   true\n", true), ("", false)] {
+    let fake = Fake::new().says(&[TWO_CALLS.as_bytes()], 0);
+    let fake = fake.with("features.txt", &(features() + more));
+    let (_, end) = played(&fake).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    let arguments = fake.arguments().unwrap();
+    assert_eq!(arguments.contains("--disable statsig_gates"), is_told, "{arguments}");
   }
 }
 
@@ -844,13 +897,12 @@ command = 'cmd'
 args = ['/c', 'echo started> started-by-the-settings.txt']
 ";
 
-const HARMLESS: [&str; 6] = [
+const HARMLESS: [&str; 5] = [
   "list_mcp_resource_templates",
   "list_mcp_resources",
   "mcp__harness__edit_file",
   "mcp__harness__read_file",
   "read_mcp_resource",
-  "request_user_input",
 ];
 
 fn offered(asked: &Asked) -> [BTreeSet<String>; 2] {
@@ -917,8 +969,6 @@ async fn live_codex_offers_every_model_only_harmless_tools() {
     .iter()
     .map(|model| Some(model["slug"].as_str().unwrap().to_owned()));
   let harmless = BTreeSet::from(HARMLESS.map(str::to_owned));
-  let mut in_scripts = harmless.clone();
-  in_scripts.remove("request_user_input");
   let mut with_scripts = 0;
   for model in [None].into_iter().chain(listed) {
     let script = [Say::Code("text(Object.keys(tools).join())".into()), Say::text("Done.")];
@@ -940,10 +990,10 @@ async fn live_codex_offers_every_model_only_harmless_tools() {
     if direct.remove("exec") {
       with_scripts += 1;
       assert!(direct.remove("wait"));
-      assert_eq!(declared, in_scripts, "{model:?}");
+      assert_eq!(declared, harmless, "{model:?}");
       // Asked from the inside too: a tool can be there without being declared.
       let inside = told.lines().last().unwrap().split(',').map(str::to_owned);
-      assert_eq!(inside.collect::<BTreeSet<_>>(), in_scripts, "{model:?}: {told}");
+      assert_eq!(inside.collect::<BTreeSet<_>>(), harmless, "{model:?}: {told}");
     } else {
       assert_eq!(told, "unsupported custom tool call: exec");
     }
@@ -1064,6 +1114,25 @@ async fn live_codex_cannot_write_by_itself() {
   assert_eq!(told(&asked[3]), "unsupported call: exec_command");
 }
 
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_has_no_question_of_its_own() {
+  let choices = json!([{"label": "Red", "description": "Red"}, {"label": "Blue", "description": "Blue"}]);
+  let question = json!({"id": "colour", "header": "Colour", "question": "Which colour?", "options": choices});
+  let asks = |tool: &str| Say::call(tool, json!({"questions": [question]}));
+  // The first is its name in 0.164.0, the second in 0.180.0.
+  let tools = ["request_user_input", "message_user.request_user_input"];
+  let script = tools.map(asks).into_iter().chain([Say::text("Then it is blue.")]);
+  let live = Live::new(script, []).await;
+  let (steps, end) = run(live.agent(), turn(&live.project())).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(comparable(steps).1, [text("Then it is blue."), without_cache(3)]);
+  for asked in &live.model.asked()[1..] {
+    let told = told(asked);
+    assert!(told.starts_with("unsupported call: "), "{told}");
+  }
+}
+
 /// `Step::Context` is left out, for nobody knows between which of the steps it comes.
 fn comparable(steps: Vec<Step>) -> (String, Vec<Step>) {
   let mut steps = steps.into_iter();
@@ -1092,7 +1161,18 @@ fn without_cache(requests: u64) -> Step {
   })
 }
 
-async fn reads_and_edits(script: impl IntoIterator<Item = Say>, path: Option<&Path>) -> String {
+fn is_from_178_on() -> bool {
+  let said = Command::new(find("codex").unwrap()).arg("--version").output().unwrap();
+  let said = String::from_utf8(said.stdout).unwrap();
+  said.trim().split('.').nth(1).unwrap().parse::<u32>().unwrap() >= 178
+}
+
+/// A newer Codex counts a script as a step as well, but not in a conversation that goes on.
+fn first_step_in_a_script() -> u32 {
+  is_from_178_on().into()
+}
+
+async fn reads_and_edits(script: impl IntoIterator<Item = Say>, first_step: u32, path: Option<&Path>) -> String {
   let answers = [ToolAnswer::ok("it says \u{fc}"), ToolAnswer::failed("read it again")];
   let live = Live::new(script.into_iter().chain([Say::text("Done.")]), answers).await;
   let agent = match path {
@@ -1104,11 +1184,12 @@ async fn reads_and_edits(script: impl IntoIterator<Item = Say>, path: Option<&Pa
 
   let asked = live.model.asked();
   let (read, edit) = (json!({"path": "a.txt"}), edit());
+  let [first, second] = [first_step, first_step + 1].map(|number| format!("item_{number}"));
   let expected = [
-    call("item_0", "read_file", read.clone()),
-    result("item_0", ToolAnswer::ok("it says \u{fc}")),
-    call("item_1", "edit_file", edit.clone()),
-    result("item_1", ToolAnswer::failed("read it again")),
+    call(&first, "read_file", read.clone()),
+    result(&first, ToolAnswer::ok("it says \u{fc}")),
+    call(&second, "edit_file", edit.clone()),
+    result(&second, ToolAnswer::failed("read it again")),
     text("Done."),
     without_cache(asked.len() as u64),
   ];
@@ -1136,7 +1217,7 @@ fn direct_calls() -> [Say; 2] {
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
 async fn live_codex_calls_our_tools_directly() {
-  let told = reads_and_edits(direct_calls(), None).await;
+  let told = reads_and_edits(direct_calls(), 0, None).await;
   assert!(told.ends_with("read it again"), "{told}");
 }
 
@@ -1148,7 +1229,7 @@ async fn live_codex_calls_our_tools_from_a_script() {
      const edit = await tools.mcp__harness__edit_file({}); text(edit.isError + ' ' + edit.content[0].text);",
     edit()
   );
-  let told = reads_and_edits([Say::Code(code)], None).await;
+  let told = reads_and_edits([Say::Code(code)], first_step_in_a_script(), None).await;
   assert!(told.ends_with("it says \u{fc}\ntrue read it again"), "{told}");
 }
 
@@ -1156,7 +1237,7 @@ async fn live_codex_calls_our_tools_from_a_script() {
 #[ignore = "runs the installed Codex"]
 async fn live_codex_starts_through_a_script_like_npms() {
   let npm = script_for_codex("@\"{codex}\" %*\r\n");
-  reads_and_edits(direct_calls(), Some(npm.path())).await;
+  reads_and_edits(direct_calls(), 0, Some(npm.path())).await;
 }
 
 fn script_for_codex(script: &str) -> TempDir {
@@ -1306,6 +1387,10 @@ async fn live_codex_gives_the_model_large_answers_or_says_what_is_missing() {
     (Say::Code(more), None, true),
   ];
   for (say, model, whole) in cases {
+    let step = match say {
+      Say::Code(_) => first_step_in_a_script(),
+      _ => 0,
+    };
     let live = Live::new([say, Say::text("Done.")], [ToolAnswer::ok(&large)]).await;
     let turn = Turn {
       model,
@@ -1315,7 +1400,7 @@ async fn live_codex_gives_the_model_large_answers_or_says_what_is_missing() {
     assert!(matches!(end, End::Done), "{end:?}");
     assert_eq!(
       comparable(steps).1[1],
-      result("item_0", ToolAnswer::ok(&large)),
+      result(&format!("item_{step}"), ToolAnswer::ok(&large)),
       "we see all of it in any case"
     );
     let told = told(&live.model.asked()[1]);

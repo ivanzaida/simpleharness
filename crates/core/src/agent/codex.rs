@@ -77,6 +77,10 @@ const OTHERS: [&str; 10] = [
   "incremental_tools",
 ];
 
+/// With this on, OpenAI's servers can change what Codex does after [`Codex::prepare`] has looked. 0.164.0 does not know
+/// it, and does not begin with a switch that it does not know.
+const DECIDED_AFAR: &str = "statsig_gates";
+
 const RESOURCES: [&str; 3] = ["list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource"];
 
 const TOKEN: &str = "HARNESS_TOKEN";
@@ -172,9 +176,9 @@ impl Codex {
     if turn.session.as_deref().is_some_and(|id| !session::is_id(id)) {
       return Err(lost());
     }
-    let program = self.program()?;
-    let (catalogue, login) = self.prepare(&program).await?;
-    let entry = catalogue.choose(&mut turn, self.with_key(&login))?;
+    let ready = self.prepare(self.program()?).await?;
+    let Ready { catalogue, login, .. } = &ready;
+    let entry = catalogue.choose(&mut turn, self.with_key(login))?;
     let Some(own) = &entry.instructions else {
       let model = &entry.model.id;
       return Err(AgentError::Failed(told!("codex.no_instructions", model)));
@@ -219,7 +223,7 @@ impl Codex {
     turn.tools = calls.clone();
     // Declared before the program, so that it goes after the program has ended.
     let (access, _server) = served(&self.access, &turn, "Codex").await?;
-    let mut running = self.answer(&program, &files, &access, &entry.model.id, turn).start()?;
+    let mut running = self.answer(&ready, &files, &access, &entry.model.id, turn).start()?;
     // Kept back until the message of this turn is in the conversation. No line says when that is.
     let mut named = None;
     let mut pause = FIRST_LOOK;
@@ -290,12 +294,12 @@ impl Codex {
     self.endpoint.is_some() || matches!(login, Login::Key(_))
   }
 
-  async fn prepare(&self, program: &Path) -> Result<(Catalogue, Login), AgentError> {
+  async fn prepare(&self, program: PathBuf) -> Result<Ready, AgentError> {
     let (version, login, features, models) = tokio::join!(
-      self.ask(program, ["--version"]),
-      self.login(program),
-      self.ask(program, ["features", "list"].into_iter().chain(switches())),
-      self.list(program),
+      self.ask(&program, ["--version"]),
+      self.login(&program),
+      self.ask(&program, ["features", "list"].into_iter().chain(switches())),
+      self.list(&program),
     );
     is_new_enough(version?)?;
     // Without an account Codex would try for 15 seconds before it gives up.
@@ -314,7 +318,13 @@ impl Codex {
     if let Some(feature) = WRITING.into_iter().find(|feature| !is_off(&features, feature)) {
       return Err(not_kept_from_writing(told!("codex.stays_on", feature)));
     }
-    Ok((models?, login))
+    let is_listed = |line: &str| line.split_whitespace().next() == Some(DECIDED_AFAR);
+    Ok(Ready {
+      catalogue: models?,
+      login,
+      is_decided_afar: features.lines().any(is_listed),
+      program,
+    })
   }
 
   async fn login(&self, program: &Path) -> Result<Login, AgentError> {
@@ -413,7 +423,7 @@ impl Codex {
       .unwrap_or_else(|_| Err(AgentError::Failed(told!("codex.no_answer"))))
   }
 
-  fn answer(&self, program: &Path, files: &Files, access: &ToolAccess, model: &str, turn: Turn) -> Launch {
+  fn answer(&self, ready: &Ready, files: &Files, access: &ToolAccess, model: &str, turn: Turn) -> Launch {
     // Without `required` it would begin with no tools at all when it cannot reach our server.
     let server = format!(
       "mcp_servers.{}={{url={},bearer_token_env_var='{TOKEN}',required=true,default_tools_approval_mode='approve',\
@@ -425,7 +435,7 @@ impl Codex {
     let effort = effort.map(|effort| format!("model_reasoning_effort={}", quoted(effort)));
     let own = ["web_search='disabled'".to_owned(), server].into_iter().chain(effort);
     self
-      .exec(program, files, own.chain(self.provider("endpoint")))
+      .exec(ready, files, own.chain(self.provider("endpoint")))
       // `-i` takes everything up to the next option for a picture.
       .args(files.pictures().iter().flat_map(|picture| ["-i", picture]))
       // Always, because our instructions begin with those of this model.
@@ -437,7 +447,7 @@ impl Codex {
       .input(turn.prompt)
   }
 
-  fn exec(&self, program: &Path, files: &Files, own: impl Iterator<Item = String>) -> Launch {
+  fn exec(&self, ready: &Ready, files: &Files, own: impl Iterator<Item = String>) -> Launch {
     // A folder above ours can belong to a repository, and the `git status` that Codex runs starts the programs that its
     // `.git/config` names as filters. No setting turns it off, so `git` is told to look where nothing is.
     let no_repository = files.nowhere();
@@ -451,6 +461,10 @@ impl Codex {
       // real model did not edit because of it.
       "include_permissions_instructions=false".into(),
       "include_environment_context=false".into(),
+      // Here this tool only says that it is not available. The model asks with our `ask_user`.
+      "tools.experimental_request_user_input={enabled=false}".into(),
+      // 0.164.0 does so by itself. A newer one takes what was saved with the conversation, and can ask another model.
+      "approval_policy='never'".into(),
       format!("tool_output_token_limit={LONGEST_ANSWER}"),
       file("model_catalog_json", files.list()),
       // Also where it goes on: the conversation has its first instructions with it, and would keep them.
@@ -458,7 +472,7 @@ impl Codex {
     ];
     self
       // The names of the pictures are relative to this folder.
-      .launch(program, self.turns.path())
+      .launch(&ready.program, self.turns.path())
       .args(["exec", "--json", "--skip-git-repo-check"])
       // Otherwise it ignores a setting that it does not know, and without our list of models the patch tool is back.
       .arg("--strict-config")
@@ -469,6 +483,7 @@ impl Codex {
       .args(["-s", "read-only", "-C"])
       .arg(files.empty())
       .args(switches())
+      .args(ready.is_decided_afar.then_some(["--disable", DECIDED_AFAR]).into_iter().flatten())
       .args(settings(fixed.into_iter().chain(own)))
       .env("GIT_DIR", no_repository)
   }
@@ -561,6 +576,13 @@ impl Agent for Codex {
   fn search<'a>(&'a self, query: &'a Query) -> BoxFuture<'a, Result<Found, SearchError>> {
     Box::pin(self.search_the_web(query))
   }
+}
+
+struct Ready {
+  program: PathBuf,
+  catalogue: Catalogue,
+  login: Login,
+  is_decided_afar: bool,
 }
 
 struct Written {
@@ -665,7 +687,7 @@ fn broken_off(exit: &Exit, trouble: Option<&str>) -> AgentError {
   if exit.errors.contains("already has an active writer") {
     return AgentError::Failed(told!("codex.busy"));
   }
-  if let Some((_, why)) = exit.errors.split_once("Error loading config.toml: ") {
+  if let Some(why) = refused(&exit.errors) {
     return AgentError::Failed(told!("codex.settings_refused", why = shortened(why)));
   }
   AgentError::Failed(match why(exit, trouble) {
@@ -673,6 +695,20 @@ fn broken_off(exit: &Exit, trouble: Option<&str>) -> AgentError {
     Why::Code(code) => told!("codex.ended_code", code),
     Why::Unknown => told!("codex.ended"),
   })
+}
+
+/// Of a setting that it does not know 0.164.0 says the first of these, and 0.180.0 the second.
+fn refused(errors: &str) -> Option<&str> {
+  let beginnings = [
+    "Error loading config.toml: ",
+    "Error: unknown configuration field",
+    "Error: Unknown feature flag",
+    "error: unexpected argument",
+  ];
+  let said = beginnings.iter().find_map(|beginning| errors.find(beginning));
+  let (_, why) = errors[said?..].split_once(": ")?;
+  // After an empty line comes how Codex is to be used.
+  why.split("\n\n").next()
 }
 
 enum Why {
@@ -766,6 +802,8 @@ enum Item {
   CommandExecution,
   FileChange,
   CollabToolCall,
+  SubAgentActivity,
+  HookPrompt,
   #[serde(other)]
   Other,
 }
@@ -938,7 +976,9 @@ impl Reader {
 
 fn is_own(item: &Item) -> bool {
   match item {
-    Item::CommandExecution | Item::FileChange | Item::CollabToolCall => true,
+    Item::CommandExecution | Item::FileChange | Item::CollabToolCall | Item::SubAgentActivity | Item::HookPrompt => {
+      true
+    }
     Item::McpToolCall(call) => call.server != ToolAccess::SERVER && !call.is_look(),
     Item::AgentMessage { .. } | Item::Other => false,
   }
