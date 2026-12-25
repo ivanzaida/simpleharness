@@ -70,7 +70,6 @@ pub struct Rule {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Looked {
-  /// The latest of those that have come since the last look.
   pub due: Option<Time>,
   pub done: Option<Time>,
   pub next: Option<Time>,
@@ -158,7 +157,6 @@ impl Rule {
     self.every.is_some()
   }
 
-  /// As if nothing had been due until now.
   pub fn begun(&self, now: &ZonedDateTime) -> Option<(Option<Time>, Time)> {
     let Looked { done, next, .. } = self.look(None, now);
     Some((done, next?))
@@ -250,13 +248,13 @@ impl Rule {
     };
     let end = self.until.filter(|_| self.repeats()).map(|_| {
       let (mut last, steps) = self.latest(*next, Timestamp::MAX, zone);
-      let mut times = steps + 1;
+      let mut times_left = steps + 1;
       while let Some(time) = self.after(Some(&last), zone) {
-        (last, times) = (time, times + 1);
+        (last, times_left) = (time, times_left + 1);
       }
       End {
         last: last.millis(),
-        times,
+        times_left,
       }
     });
     Times {

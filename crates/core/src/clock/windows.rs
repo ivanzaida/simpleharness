@@ -26,14 +26,11 @@ const AT_ONCE: i64 = 1;
 
 const NAME: PCWSTR = w!("simpleharness clock");
 
-/// Since Windows 8 a timeout stands still while the computer sleeps, and so does every timer of the runtime. A waitable timer
-/// that was given a time of day does not: Windows signals it when the clock comes to that time, or as soon as the computer is
-/// awake if that was in its sleep, and moves it when the clock is set. That the clock or its zone was set, Windows tells only to
-/// windows, so there is one that is never shown.
+/// Since Windows 8 a timeout stands still while the computer sleeps. A waitable timer that was given a time of day does not, and
+/// it is moved when the clock is set. That it was set is told only to windows, so there is one that is never shown.
 #[derive(Default)]
 pub struct WindowsClock {
   tells: watch::Sender<()>,
-  /// Only once somebody waits for a time.
   watcher: OnceLock<Option<Watcher>>,
 }
 

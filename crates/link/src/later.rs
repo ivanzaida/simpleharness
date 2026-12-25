@@ -45,15 +45,13 @@ pub struct Times {
 pub struct End {
   /// In milliseconds since 1970.
   pub last: u64,
-  /// That are still to come.
-  pub times: u32,
+  pub times_left: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Planned {
   /// No entry and no message that waits has the same. One that goes only once keeps it when it has to wait.
   pub number: u64,
-  /// Its beginning, enough for a line.
   pub words: String,
   pub pictures: Vec<Picture>,
   pub by: Begun,

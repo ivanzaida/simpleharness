@@ -537,13 +537,12 @@ impl Shared {
         put,
       } = done?;
       state.has_only(&left);
-      if state.later.goes_back(before) {
-        state.save_queue();
-      }
+      state.forget_plans_since(before);
       if let (Some(begun), Some((by, stop))) = (begun, next) {
         (state.last, state.saved, state.newest) = (begun, begun, begun);
         state.this_turn = Turn::begun(begun);
         state.alone.hears_the_person();
+        state.follows = false;
         state.turn = Some(Running::new(begun, &by, stop));
       }
       state.files = Arc::new(put.files);

@@ -152,7 +152,7 @@ pub fn wants(
       }),
       Need::Later { message, times } => {
         let (now, zone) = (clock.by_the_minute(), clock.zone());
-        let when = words.planned(times, now, &zone);
+        let when = words.planned_from(times, now, &zone);
         let want = want(
           words,
           "approvals.later",

@@ -46,7 +46,6 @@ impl<'a> Told<'a> {
       }
       (None, None) => (None, prompt),
     };
-    // An agent that has planned the message is named there.
     let planned = rest.strip_prefix(PLANNED.0);
     let planned = planned.and_then(|planned| planned.split_once(PLANNED.1));
     let rest = planned.map_or(rest, |(_, message)| message);

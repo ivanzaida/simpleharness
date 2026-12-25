@@ -6,7 +6,6 @@ use simpleharness_core::clock::Clock;
 use simpleharness_core::times::clock;
 use tokio::sync::watch;
 
-/// It stands still until a test moves it, and tells what that of Windows would tell.
 pub struct Played {
   hands: Mutex<Hands>,
   tells: watch::Sender<()>,

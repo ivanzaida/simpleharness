@@ -11,24 +11,23 @@ use tokio::sync::watch;
 use super::ChatError;
 use super::database::{json, sql, title};
 use super::shared::{Shared, State, named};
-use super::waiting::{Letter, Queue, SHOWN, remove_pictures_without_a_name};
+use super::waiting::{Letter, Queue, SHOWN};
 use crate::times::{LATE, Looked, Rule, Time, Wrong};
 use crate::tools::Image;
 
 pub(crate) const TABLES: &str = "
-  -- The messages that go at a time that was chosen.
   CREATE TABLE chat_later (
     chat INTEGER NOT NULL REFERENCES chats ON DELETE CASCADE,
     number INTEGER NOT NULL,
     -- JSON: its words, the names of its pictures, for whom it is, who has planned it, when it goes and what of that is over.
     plan TEXT NOT NULL,
-    -- In milliseconds since 1970: when it goes next.
+    -- In milliseconds since 1970.
     next INTEGER NOT NULL,
     PRIMARY KEY (chat, number)
   ) STRICT;
 ";
 
-pub(super) const MOST: usize = 20;
+pub const MOST: usize = 20;
 /// Neither an entry nor a message that waits gets as far as this until the next runner begins.
 const FIRST: u64 = 3 << 30;
 
@@ -37,11 +36,19 @@ pub(super) struct Origin {
   pub plan: u64,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub agent: Option<String>,
+  #[serde(default)]
+  newest_entry: u64,
   /// `None` if somebody has sent it before its time.
   #[serde(default)]
   pub was_for: Option<u64>,
   #[serde(default)]
   pub is_missed: bool,
+}
+
+impl Origin {
+  pub fn is_of_an_agent_since(&self, before: u64) -> bool {
+    self.agent.is_some() && self.newest_entry >= before
+  }
 }
 
 /// An agent takes what comes as a message for the word of the person, and these words are its own.
@@ -76,6 +83,7 @@ impl Plan {
     let origin = Origin {
       plan: self.number,
       agent: self.agent.clone(),
+      newest_entry: self.newest_entry,
       was_for,
       is_missed,
     };
@@ -115,6 +123,12 @@ pub(super) struct ToSave {
   pub images: Vec<(Picture, Image)>,
   loose: BTreeSet<String>,
   comes_back: bool,
+}
+
+impl ToSave {
+  pub fn pictures_let_go(&self) -> impl Iterator<Item = String> {
+    self.loose.iter().cloned()
+  }
 }
 
 #[derive(Default)]
@@ -228,8 +242,7 @@ impl Later {
     self.last
   }
 
-  /// What an agent has planned in the part of the chat that is gone goes with it. The person has planned theirs beside the chat.
-  pub fn goes_back(&mut self, before: u64) -> bool {
+  fn goes_back(&mut self, before: u64) -> bool {
     let gone = |plan: &Plan| plan.agent.is_some() && plan.newest_entry >= before;
     let gone: Vec<_> = self.plans.iter().filter(|plan| gone(plan)).collect();
     let numbers: Vec<_> = gone.into_iter().map(|plan| plan.number).collect();
@@ -335,7 +348,7 @@ impl State {
       return false;
     }
     come.sort_by_key(|(due, plan)| (due.at, plan.number));
-    let mut goes = false;
+    let (mut goes, mut is_any_missed) = (false, false);
     for (due, plan) in come {
       let is_missed = now.timestamp().duration_since(due.at) > LATE;
       let number = match plan.rule.repeats() {
@@ -345,8 +358,9 @@ impl State {
       self.later.loose.extend(plan.pictures());
       let letter = plan.comes(Some(due.millis()), is_missed);
       goes |= self.queue.comes(number, letter, (!is_missed).then(|| plan.into()));
+      is_any_missed |= is_missed;
     }
-    self.change_later(|later| later.comes_back |= goes);
+    self.change_later(|later| later.comes_back |= goes || is_any_missed);
     let begins = goes && !self.is_answering();
     self.follows |= begins;
     begins
@@ -365,6 +379,15 @@ impl State {
     self.queue.waits_at_the_end(number, letter);
     self.save_queue();
     Some(number)
+  }
+
+  /// What an agent has planned in the part of the chat that is gone goes with it, also if it could not go at its time. The person
+  /// has planned theirs beside the chat.
+  pub fn forget_plans_since(&mut self, before: u64) {
+    let (waited, was_planned) = (self.queue.goes_back(before), self.later.goes_back(before));
+    if waited || was_planned {
+      self.save_queue();
+    }
   }
 
   pub fn is_planned(&self, number: u64) -> bool {
@@ -521,19 +544,29 @@ impl Shared {
   }
 
   pub async fn look_at_the_clock(&self, now: &ZonedDateTime) -> Result<bool, ChatError> {
-    // Whoever goes back in the chat can begin a turn at the same moment, and nothing may come between.
-    let free = |state: &mut State| (state.gone || !state.goes_back).then_some(());
-    self.until(free).await;
+    loop {
+      let free = |state: &mut State| (state.gone || !state.goes_back).then_some(());
+      self.until(free).await;
+      if let Some(begins) = self.look_unless_it_goes_back(now)? {
+        return Ok(begins);
+      }
+    }
+  }
+
+  /// Whoever goes back in the chat can begin a turn at the same moment, and may have begun with it since somebody has looked.
+  fn look_unless_it_goes_back(&self, now: &ZonedDateTime) -> Result<Option<bool>, ChatError> {
     self.change(|state| {
       state.can_be_saved()?;
+      if state.goes_back {
+        return Ok(None);
+      }
       let begins = state.look_at_the_clock(now);
       self.tell_timetable(state);
-      Ok(begins)
+      Ok(Some(begins))
     })
   }
 }
 
-/// For the tool of an agent, which must not keep the chat.
 #[derive(Clone)]
 pub struct Plans(Weak<Shared>);
 
@@ -548,7 +581,6 @@ impl Plans {
     Self(Arc::downgrade(chat))
   }
 
-  /// With the account, the model and the effort with which the agent works now.
   pub async fn plan(&self, text: String, rule: Rule, now: &ZonedDateTime) -> Result<Planned, ChatError> {
     let chat = self.0.upgrade().ok_or(ChatError::Gone)?;
     let by = chat.state().turn.as_ref().map(|turn| turn.by.clone());
@@ -600,7 +632,7 @@ pub(super) fn save(change: &Transaction, chat: ChatId, new: &ToSave) -> rusqlite
   if new.comes_back {
     change.execute("UPDATE chats SET put_away = 0 WHERE id = ?", [id])?;
   }
-  remove_pictures_without_a_name(change, chat, new.loose.clone())
+  Ok(())
 }
 
 pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Vec<Plan>> {
@@ -635,4 +667,53 @@ pub(super) fn timetable(look: &Connection) -> rusqlite::Result<BTreeMap<ChatId, 
     Ok((row.get::<_, i64>(0)?.unsigned_abs(), upcoming))
   })?;
   all.collect()
+}
+
+#[cfg(test)]
+mod tests {
+  use simpleharness_link::approval::Mode;
+  use simpleharness_link::later::First;
+
+  use super::super::Chats;
+  use super::*;
+  use crate::store::Store;
+  use crate::times::clock;
+
+  #[tokio::test]
+  async fn later_message_is_not_taken_up_once_somebody_goes_back() {
+    let folder = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open(&folder.path().join("a.db")).unwrap());
+    let chats = Chats::open(store).await.unwrap();
+    let chat = chats.begin("app", Mode::Read).await.unwrap();
+    let at = |said: &str| clock(said).unwrap().to_zoned_datetime(jiff::tz::TimeZone::UTC).unwrap();
+    let (now, nine) = (at("2026-12-09T14:20"), at("2026-12-10T09:00"));
+    let when = When {
+      first: First::At("2026-12-10T09:00".into()),
+      every: None,
+    };
+    let to_plan = ToPlan {
+      message: Message {
+        text: "Look.".into(),
+        images: Vec::new(),
+      },
+      by: Begun {
+        agent: "Codex".into(),
+        account: "main".into(),
+        model: None,
+        effort: None,
+      },
+      rule: Rule::of(&when, &now).unwrap(),
+      agent: None,
+    };
+    chat.plan(to_plan, &now).await.unwrap();
+    let goes_back = |goes_back| chat.shared.change(|state| state.goes_back = goes_back);
+
+    goes_back(true);
+    assert_eq!(chat.shared.look_unless_it_goes_back(&nine).unwrap(), None);
+    assert!(!chat.is_answering());
+    assert_eq!(chat.plans().all().len(), 1);
+    goes_back(false);
+    assert_eq!(chat.shared.look_unless_it_goes_back(&nine).unwrap(), Some(true));
+    assert!(chat.is_answering());
+  }
 }

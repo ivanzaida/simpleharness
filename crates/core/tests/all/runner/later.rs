@@ -125,7 +125,6 @@ fn later_message_goes_by_itself_when_its_time_has_come() {
       until_planned(screen, chat, &both[1..]).await;
       assert_eq!(said(screen, chat), ["In an hour"]);
     }
-    // The person can plan again while the computer sleeps through the night and the weekend.
     clock.sleeps_until("2026-12-10T09:04");
     desk.ends(1);
     one.until_ended(chat, 2).await;
@@ -227,7 +226,6 @@ fn later_message_whose_account_or_folder_is_gone_says_why() {
     one.change(Change::RemoveAccount(other_account.clone())).await;
     clock.sleeps_until("2026-12-10T09:01");
     desk.ends(1);
-    // One that cannot go does not hold the other one up.
     one.until_ended(chat, 1).await;
     let gone = one.refused(super::screen::say(chat, &other_account, "To whom?")).await;
     until_rows(&mut one, chat, &[("Gone", Goes::NotSent(Some(gone.clone())))]).await;
@@ -236,7 +234,6 @@ fn later_message_whose_account_or_folder_is_gone_says_why() {
       .await;
     assert_eq!(desk.prompts(), ["There"]);
 
-    // The next day has a row of its own time and not a second one.
     clock.sleeps_until("2026-12-11T09:01");
     let next_day = Some(millis("2026-12-11T09:00"));
     one
@@ -508,7 +505,6 @@ fn later_message_goes_with_the_next_runner() {
   });
   clock.sleeps_until("2026-12-10T09:06");
   desk.ends(2);
-  // No window has to be there for it.
   near_at(folder.path(), Arc::new(Seats(desk.clone())), &clock, async |near, _| {
     until(|| desk.prompts().len() == 2).await;
     until(|| !near.work.works()).await;
@@ -522,6 +518,30 @@ fn later_message_goes_with_the_next_runner() {
     }
   });
   assert_eq!(desk.prompts(), ["Look", "Look"]);
+}
+
+#[test]
+fn later_message_that_was_missed_brings_its_archived_chat_back() {
+  let desk = Desk::new();
+  near(Arc::new(Seats(desk.clone())), async |near, clock| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    one.done(plan(chat, &account, "Once", MORNING, None)).await;
+    one
+      .done(plan(chat, &account, "Look", "2026-12-11T09:00", Some(Every::Day)))
+      .await;
+    one.until(|one| one.now(chat).is_some()).await;
+    for day in ["2026-12-10", "2026-12-11", "2026-12-12"] {
+      one.done(Ask::PutAway { chat, away: true }).await;
+      one.until(|one| one.shown(chat).chat.put_away).await;
+      clock.sleeps_until(&format!("{day}T10:00"));
+      let was_for = Some(millis(&format!("{day}T09:00")));
+      one.until(|one| one.shown(chat).chat.missed == was_for).await;
+      assert!(!one.shown(chat).chat.put_away, "{day}");
+    }
+  });
+  assert!(desk.prompts().is_empty());
 }
 
 #[test]

@@ -38,7 +38,8 @@
     "friday": "on Friday at {{time}}",
     "saturday": "on Saturday at {{time}}",
     "sunday": "on Sunday at {{time}}",
-    "later": "on {{day}} {{month}} at {{time}}"
+    "later": "on {{day}} {{month}} at {{time}}",
+    "later_year": "on {{day}} {{month}} {{year}} at {{time}}"
   },
   "back": {
     "today": "back at {{time}}",
@@ -65,6 +66,11 @@
     "end": {
       "one": "once, {{last}}",
       "other": "{{count}} times, the last {{last}}"
+    },
+    "first": "{{often}}, first {{first}}",
+    "hours": {
+      "one": "every hour",
+      "other": "every {{count}} hours"
     },
     "minutes": {
       "one": "every minute",

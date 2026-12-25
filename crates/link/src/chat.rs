@@ -25,7 +25,7 @@ pub struct Listed {
   pub now: Now,
   /// While a turn runs, this is still about the one before it.
   pub ended: Option<Outcome>,
-  /// When the next planned message goes, in milliseconds since 1970 like the next one.
+  /// In milliseconds since 1970, like the next one.
   #[serde(default)]
   pub next_planned: Option<u64>,
   /// For when the last planned message was that could not go by itself, as long as it waits there to be sent.

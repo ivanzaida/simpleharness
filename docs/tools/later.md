@@ -24,7 +24,8 @@ does not. If your yes takes long, the times stay those that you have read: what 
 the agent is told to take a later time. What is hidden in the words is written out as its number, and goes like that.
 
 **What an agent repeats has an end:** after seven days, unless it names another one, a year ahead at the most. The question says how
-often it goes and when for the last time.
+often it goes and when for the last time, and also when for the first, unless that is the very next time of a series by the day. A day
+in another year stands there with its year.
 
 Planned, the agent reads its number and all of its times with the day, and what time it is now:
 
@@ -37,9 +38,10 @@ Wednesday, 16 December 2026, 09:00. It is Wednesday, 9 December 2026, 14:20 (Eur
 
 It refuses, without asking you anything,
 
-- a time that is over, a day that does not exist, such as 29 February in 2027, and one with a time zone;
-- what goes more often than every five minutes, and a series that ends before it begins;
-- a message that is empty, or longer than 32 KB.
+- a time that is over or more than a year away, a day that does not exist, such as 29 February in 2027, and one with a time zone;
+- what goes more often than every five minutes or only every few days, and a series that ends before it begins;
+- a message that is empty, or longer than 32 KB;
+- one more where 20 are planned already.
 
 ## When it goes
 
@@ -72,7 +74,9 @@ after the other does not use up an account overnight.
 ## What becomes of it
 
 - 20 can be planned in a chat. The next one is refused.
-- A chat that you have archived is back in the list when one goes there. With a chat that you delete goes what is planned in it.
-- If you go back to before the message in whose turn an agent has planned something, that is gone too. What you have planned stays.
+- A chat that you have archived is back in the list when one goes there, or was missed there. With a chat that you delete goes what is
+  planned in it.
+- If you go back to before the message in whose turn an agent has planned something, that is gone too, also if it stands there as not
+  sent. What you have planned stays.
 - A chat that begins from another one has nothing of it, or it would go twice.
 - In a project that you remove from the list nothing goes. If you add it again, it is all there.

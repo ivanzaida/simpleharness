@@ -76,6 +76,13 @@ pub(super) struct ToSave {
   gone: Vec<(u64, Arc<Letter>)>,
 }
 
+impl ToSave {
+  pub fn pictures_let_go(&self) -> impl Iterator<Item = String> {
+    let pictures = self.gone.iter().flat_map(|(_, letter)| &letter.pictures);
+    pictures.map(|picture| picture.name.clone())
+  }
+}
+
 struct Entered {
   waited_as: u64,
   entry: u64,
@@ -155,6 +162,20 @@ impl Queue {
       (slot.is_sent, slot.still_planned) = (is_sent, still_planned);
     }
     is_sent
+  }
+
+  /// What somebody is changing at that moment stays with them.
+  pub fn goes_back(&mut self, before: u64) -> bool {
+    let is_gone = |slot: &mut Slot| {
+      let origin = slot.letter.planned.as_ref();
+      !slot.is_taken_out && origin.is_some_and(|origin| origin.is_of_an_agent_since(before))
+    };
+    let gone: Vec<_> = self.slots.extract_if(.., is_gone).collect();
+    self.version += u64::from(!gone.is_empty());
+    self
+      .gone
+      .extend(gone.iter().map(|slot| (slot.number, slot.letter.clone())));
+    !gone.is_empty()
   }
 
   pub fn waits_at_the_end(&mut self, number: u64, letter: Letter) {
@@ -641,9 +662,7 @@ pub(super) fn save(change: &Transaction, chat: ChatId, new: &ToSave) -> rusqlite
       add.execute(params![id, sql(slot.number), place, letter, why, slot.is_given])?;
     }
   }
-  let pictures = new.gone.iter().flat_map(|(_, letter)| &letter.pictures);
-  let names = pictures.map(|picture| picture.name.clone()).collect();
-  remove_pictures_without_a_name(change, chat, names)
+  Ok(())
 }
 
 pub(super) fn remove_pictures_without_a_name(

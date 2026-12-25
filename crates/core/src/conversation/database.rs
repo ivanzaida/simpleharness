@@ -259,12 +259,17 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
     turns::save(change, batch.chat, turn)?;
   }
   remove_notes(change, batch.chat, &batch.over)?;
+  let mut pictures = BTreeSet::new();
   if let Some(waiting) = &batch.waiting {
     waiting::save(change, batch.chat, waiting)?;
+    pictures.extend(waiting.pictures_let_go());
   }
   if let Some(later) = &batch.later {
     later::save(change, batch.chat, later)?;
+    pictures.extend(later.pictures_let_go());
   }
+  // Each of the two tables can still name what the other one has let go.
+  waiting::remove_pictures_without_a_name(change, batch.chat, pictures)?;
   if let Some(session) = &batch.session {
     change.execute(
       "INSERT OR REPLACE INTO chat_sessions VALUES (?, ?, ?, ?, ?)",

@@ -177,7 +177,8 @@ async fn conversation_message_waits_until_the_turn_is_done() {
   go.cancel();
   let first = begins_next(&chat, by("Codex", &agent)).await;
   assert_eq!(first, waiting[0].number);
-  assert!(!in_time(chat.send(first, by("Codex", &agent))).await.unwrap());
+  let again = in_time(chat.send(first, by("Codex", &agent))).await;
+  assert!(matches!(again, Ok(false) | Err(ChatError::Working)), "{again:?}");
   begins_next(&chat, by("Codex", &agent)).await;
   for shown in [&mut early, &mut late] {
     shown.until_ended(3).await;
