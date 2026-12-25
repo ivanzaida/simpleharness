@@ -10,7 +10,7 @@ use simpleharness_ui::signals::set;
 
 use super::Unsent;
 use crate::known::changing::Changing;
-use crate::known::{Attached, Known, OpenChat};
+use crate::known::{Draft, Known, OpenChat};
 
 const KEPT: usize = 10;
 
@@ -37,7 +37,7 @@ pub struct List {
   open: HashMap<ChatId, OpenChat>,
   /// The one that was left longest ago comes first.
   left: VecDeque<ChatId>,
-  unsent: BTreeMap<ChatId, (String, Arc<[Attached]>)>,
+  unsent: BTreeMap<ChatId, Draft>,
   /// Of those that nobody has opened yet, and of all once the window closes.
   changing: BTreeMap<ChatId, Vec<Changing>>,
 }
@@ -123,9 +123,8 @@ impl List {
       chat.project.set(Some(listed.chat.project.clone()));
       chat.listed.set(Some(listed.clone()));
     }
-    if let Some((text, pictures)) = self.unsent.remove(&id) {
-      chat.draft.text.set(text);
-      chat.draft.pictures.set(pictures);
+    if let Some(unsent) = self.unsent.remove(&id) {
+      chat.draft.becomes(&unsent);
     }
     chat.goes_on_changing(self.changing.remove(&id).unwrap_or_default());
     self.open.insert(id, chat.clone());
@@ -146,11 +145,8 @@ impl List {
         return;
       };
       let gone = self.left.remove(at).and_then(|id| Some((id, self.open.remove(&id)?)));
-      if let Some((id, chat)) = gone {
-        let draft = (chat.draft.text.get_untracked(), chat.draft.pictures.get_untracked());
-        if !draft.0.is_empty() || !draft.1.is_empty() {
-          self.unsent.insert(id, draft);
-        }
+      if let Some((id, chat)) = gone.filter(|(_, chat)| !chat.draft.is_empty()) {
+        self.unsent.insert(id, chat.draft.clone());
       }
     }
   }
@@ -319,7 +315,7 @@ impl List {
   pub fn unsent(&self) -> Unsent {
     let open = self.open.iter();
     let open = open.map(|(id, chat)| (*id, chat.written()));
-    let kept = self.unsent.iter().map(|(id, (text, _))| (*id, text.clone()));
+    let kept = self.unsent.iter().map(|(id, draft)| (*id, draft.text.get_untracked()));
     let begun = open.chain(kept).filter(|(_, text)| !text.is_empty());
     let mut changing = self.changing.clone();
     for (id, chat) in &self.open {
@@ -339,7 +335,7 @@ impl List {
     let is_there = |id: &ChatId| self.all.contains_key(id);
     self.changing = changing.into_iter().filter(|(id, _)| is_there(id)).collect();
     let texts = texts.into_iter().filter(|(id, _)| is_there(id));
-    self.unsent = texts.map(|(id, text)| (id, (text, Arc::default()))).collect();
+    self.unsent = texts.map(|(id, text)| (id, Draft::new(text, Arc::default()))).collect();
     self.new.clone()
   }
 }

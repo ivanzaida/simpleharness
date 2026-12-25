@@ -152,7 +152,7 @@ fn has_gone_on(chat: &OpenChat, waiting: u64, before: &InBox) -> bool {
 
 fn comes(clock: &Clock, chat: &OpenChat, pressed: Duration, row: Arc<Waiting>, taken: TakenOut) {
   let TakenOut { message, with, .. } = taken.clone();
-  let draft = Draft::new(message.text, Attached::told_apart(message.images));
+  let draft = Draft::of(message);
   let what = Edits::Waiting {
     row,
     taken: taken.into(),

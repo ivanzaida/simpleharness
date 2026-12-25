@@ -24,7 +24,14 @@ pub fn begins_or_ends(desk: &Desk, chat: &OpenChat, message: u64) {
 
 fn begins(desk: &Desk, chat: &OpenChat, message: u64) {
   let line = chat.line(Key::Entry(message));
-  let Some(Says::You { text, pictures, .. }) = line.as_ref().map(|line| &line.says) else {
+  let says = line.as_ref().map(|line| &line.says);
+  let Some(Says::You {
+    text,
+    pictures,
+    command,
+    ..
+  }) = says
+  else {
     return;
   };
   leaves(chat);
@@ -32,9 +39,11 @@ fn begins(desk: &Desk, chat: &OpenChat, message: u64) {
   while chat.editing.with_untracked(Option::is_some) {
     leaves(chat);
   }
+  let draft = Draft::new(text.clone(), Arc::default());
+  draft.picked.set(command.clone());
   let editing = Editing {
     what: Edits::Earlier { entry: message },
-    draft: Draft::new(text.clone(), Arc::default()),
+    draft,
     stood_there_before: None,
   };
   chat.editing.set(Some(Arc::new(editing)));
@@ -114,7 +123,6 @@ pub fn goes_into_the_draft(chat: &OpenChat, editing: &Arc<Editing>) {
   if editing.stood_there_before.is_some() {
     chat.chooses_as_before(editing);
   }
-  let Draft { text, pictures } = &editing.draft;
-  chat.draft.begins_with(&text.get_untracked(), &pictures.get_untracked());
+  chat.draft.begins_with_draft(&editing.draft);
   change(&Queue::of(chat), |queue| queue.moves(&editing.draft, &chat.draft));
 }
