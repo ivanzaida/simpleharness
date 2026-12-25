@@ -1,4 +1,4 @@
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use lurq::components::{Column, Row, TextInput};
@@ -6,6 +6,7 @@ use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use simpleharness_link::later::{Every, First, Times, When};
 use simpleharness_link::settings::Theme;
+use simpleharness_ui::menu::Handle;
 use simpleharness_ui::screen::{time, zone};
 use simpleharness_ui::send_later::SendLater;
 use simpleharness_ui::theme::Shade;
@@ -42,12 +43,12 @@ impl Shown {
   fn screen(&self, size: (u32, u32), top: f32) -> Screen {
     let (own, above, sent) = (self.clone(), ElementRef::new(), self.sent.clone());
     let on_send: Arc<dyn Fn(When) + Send + Sync> = Arc::new(move |when| sent.lock().unwrap().push(when));
-    let (words, field) = (Signal::new("Look at the log.".to_owned()), ElementRef::new());
-    let mut screen = Screen::of(size, move |_| {
+    let (words, handle) = (Signal::new("Look at the log.".to_owned()), OnceLock::new());
+    let mut screen = Screen::of(size, move |ctx| {
       let later = SendLater {
         id: LATER.into(),
         above: above.clone(),
-        then: field.clone(),
+        handle: handle.get_or_init(|| Handle::new(ctx)).clone(),
         times: own.times.clone(),
         is_disabled: false,
         on_send: on_send.clone(),
@@ -61,12 +62,7 @@ impl Shown {
             .width(600.0)
             .height(76.0)
             .ref_element(above.clone())
-            .child(
-              TextInput::new(words.clone())
-                .tab_index(0)
-                .ref_element(field.clone())
-                .id("words"),
-            )
+            .child(TextInput::new(words.clone()).tab_index(0).id("words"))
             .child(Row::new().padding_left(36.0).with_children(later)),
         )
         .into()
@@ -427,7 +423,7 @@ fn send_later_begins_with_the_time_of_a_message_that_is_planned() {
 }
 
 #[test]
-fn send_later_goes_with_its_menu_and_leaves_the_focus_to_the_words() {
+fn send_later_goes_with_its_menu() {
   for is_at_another in [false, true] {
     let shown = Shown::new(None);
     let mut screen = if is_at_another {
@@ -438,7 +434,6 @@ fn send_later_goes_with_its_menu_and_leaves_the_focus_to_the_words() {
     shown.is_there.set(false);
     screen.settle();
     assert!(!screen.is_there(MENU) && !screen.is_there(LATER));
-    assert_eq!(screen.focus().as_deref(), Some("words"));
   }
 }
 
