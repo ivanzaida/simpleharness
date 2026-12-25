@@ -11,7 +11,7 @@ use simpleharness_link::visible::written_out;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
-use simpleharness_ui::under_message::{self, Act, HIGH, UnderMessage};
+use simpleharness_ui::under_message::{self, Act, HIGH, Shows, UnderMessage};
 
 use super::acts::Acts;
 use crate::story::{Key, Line, Says};
@@ -122,8 +122,11 @@ impl Component for UnderRow {
       under,
       at: of.at,
       acts,
-      // lurq shows at once what an element has in the frame it comes in, and one can come under the pointer.
-      is_shown: (self.is_pointed.get() || is_edited) && self.is_drawn.get(),
+      shows: match (self.is_drawn.get(), self.is_pointed.get() || is_edited) {
+        (false, _) => Shows::NotYet,
+        (true, false) => Shows::WithThePointer,
+        (true, true) => Shows::Always,
+      },
     }
   }
 

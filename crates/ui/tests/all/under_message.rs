@@ -10,7 +10,7 @@ use lurq::node::Element;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::screen::{now, time};
 use simpleharness_ui::theme::{NOT_NOW, Shade};
-use simpleharness_ui::under_message::{Act, LEFT_OF_WORDS, Runs, Under, UnderMessage};
+use simpleharness_ui::under_message::{Act, LEFT_OF_WORDS, Runs, Shows, Under, UnderMessage};
 
 use crate::drawn::{THEMES, ground, symbols};
 use crate::support::Screen;
@@ -37,7 +37,7 @@ fn under(id: &str, under: Under, at: u64, acts: Vec<Act>) -> UnderMessage {
     under,
     at,
     acts,
-    is_shown: true,
+    shows: Shows::Always,
   }
 }
 
@@ -211,7 +211,11 @@ fn waits(is_shown: &Signal<bool>) -> Screen {
   let is_shown = is_shown.clone();
   let mut screen = Screen::of((500, 200), move |_| {
     let row = UnderMessage {
-      is_shown: is_shown.get(),
+      shows: if is_shown.get() {
+        Shows::Always
+      } else {
+        Shows::WithThePointer
+      },
       ..under("row", Under::Reply, now(), vec![copies()])
     };
     let before = Button::new("Before").id("before").tab_index(0);
