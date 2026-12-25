@@ -20,6 +20,7 @@ use crate::frame::room::focus::way_in;
 use crate::frame::room::{Layout, Part};
 use crate::known::OpenChat;
 use crate::place::{OpenPane, Pane};
+use crate::side::browser::Browser;
 use crate::side::changes::{Changes, Proposed};
 use crate::side::file::File;
 
@@ -96,6 +97,7 @@ impl Component for Panes {
           }
           Pane::Helpers { .. } => ctx.mount_keyed::<Works>("helpers", props),
           Pane::Tasks { .. } => ctx.mount_keyed::<Works>("tasks", props),
+          Pane::Browser => ctx.mount_keyed::<Browser>("browser", props),
         };
         let is_led_into = led.as_ref().is_some_and(|led| led.into.is_like(&open.pane));
         Column::new()
@@ -157,6 +159,7 @@ fn named(pane: &Pane) -> &'static str {
     Pane::File { .. } => "file",
     Pane::Helpers { .. } => "helpers",
     Pane::Tasks { .. } => "tasks",
+    Pane::Browser => "browser",
   }
 }
 
@@ -178,6 +181,7 @@ impl Top {
     let on_press = move |press| {
       let side = &desk.side;
       match press {
+        Press::Add => desk.pages.add(&desk.known.shown().get_untracked()),
         Press::Pin => {
           let panes = side.panes().get_untracked();
           let is_pinned = panes.iter().any(|open| open.pinned && open.pane.is_like(&pane));
@@ -207,6 +211,7 @@ impl Top {
       title: title.to_owned(),
       note,
       lines: lines.filter(|lines| lines.added + lines.removed > 0),
+      adds: None,
       pin,
       is_large: props.is_large,
       on_press: self.on_press.clone(),

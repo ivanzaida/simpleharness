@@ -274,7 +274,9 @@ impl Component for Field {
     }
     if self.asked.get() != asks_for_focus {
       self.asked.set(asks_for_focus);
-      ctx.focus(&self.field.element_ref());
+      if asks_for_focus != 0 {
+        ctx.focus(&self.field.element_ref());
+      }
     }
     let words = Words::of(ctx);
     let look = ctx.theme();

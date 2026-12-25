@@ -50,6 +50,7 @@ fn page_with(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
         title: title.to_owned(),
         note: None,
         lines: None,
+        adds: None,
         pin: Pin::Off,
         is_large: false,
         on_press: Arc::new(|_| {}),

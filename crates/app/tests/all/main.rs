@@ -8,6 +8,7 @@ mod agent_menu;
 mod agents;
 mod apart;
 mod approvals;
+mod browser;
 mod busy;
 mod closing;
 mod command_line;

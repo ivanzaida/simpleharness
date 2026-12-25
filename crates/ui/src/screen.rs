@@ -35,7 +35,7 @@ use simpleharness_link::settings::Theme;
 
 use self::backstage::lock;
 pub use self::backstage::{Backstage, PATIENCE, now, time, zone};
-use self::camera::Camera;
+use self::camera::{Aside, Camera};
 pub use self::camera::png;
 use self::pen::Pen;
 pub use self::pointer::{Control, Pointed};
@@ -67,6 +67,7 @@ pub struct Screen {
   clipboard: Arc<Clipboard>,
   camera: Option<Camera>,
   pen: Option<Pen>,
+  aside: Option<Aside>,
   _browser: StandIn,
 }
 
@@ -97,6 +98,7 @@ impl Screen {
       clipboard,
       camera: None,
       pen: None,
+      aside: None,
       _browser: open_url::stand_in(backstage.browser()),
     }
   }
@@ -143,12 +145,7 @@ impl Screen {
   }
 
   fn pass(&mut self) {
-    match &self.pen {
-      Some(pen) => pen.draw(&mut self.tree, &mut self.app),
-      None => {
-        self.tree.pass_headless(&mut self.app);
-      }
-    }
+    self.draws();
     if !self.frames_take.is_zero() {
       self.backstage.wait(self.frames_take);
     }
@@ -156,6 +153,26 @@ impl Screen {
       true => self.backstage.clock.frame_is_handed_over(),
       false => self.backstage.clock.frame_is_on_the_screen(),
     }
+  }
+
+  fn draws(&mut self) {
+    match (&self.pen, &self.aside) {
+      (Some(pen), _) => pen.draw(&mut self.tree, &mut self.app),
+      (None, Some(aside)) => {
+        self.tree.pass(&mut self.app, aside);
+      }
+      (None, None) => {
+        self.tree.pass_headless(&mut self.app);
+      }
+    }
+  }
+
+  /// A page of the browser is drawn only in a window. This one stands past every screen.
+  pub fn has_a_window(&mut self) {
+    Pen::idles(&mut self.tree);
+    self.aside = Some(Aside::past_every_screen(self.size));
+    self.tree.request_redraw();
+    self.turn();
   }
 
   pub fn draws_on_another_thread(&mut self) {
@@ -405,7 +422,9 @@ impl Screen {
   }
 
   pub fn focus(&self) -> Option<String> {
-    self.tree.focused_element()?.id().map(str::to_owned)
+    let focused = self.tree.focused_element()?;
+    println!("FOCUSED {} {:?}", focused.type_name(), focused.bounding_rect());
+    focused.id().map(str::to_owned)
   }
 
   pub fn has_ring(&self) -> bool {
@@ -770,7 +789,7 @@ impl Screen {
     for _ in 0..3 {
       self.moving += Duration::from_secs(1);
       self.tree.set_animation_clock(Some(self.moving));
-      self.tree.pass_headless(&mut self.app);
+      self.draws();
       self.settle();
     }
     self.photograph(file);
@@ -779,7 +798,7 @@ impl Screen {
   fn photograph(&mut self, file: &Path) {
     let size = self.size;
     let camera = self.camera.get_or_insert_with(|| Camera::before(&mut self.tree, size));
-    camera.take(&mut self.tree, &mut self.app, file);
+    camera.take(&mut self.tree, &mut self.app, self.aside.as_ref(), file);
   }
 }
 

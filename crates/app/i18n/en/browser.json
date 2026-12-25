@@ -1,0 +1,19 @@
+{
+  "commands": {
+    "back": "Back",
+    "copy": "Copy",
+    "copy_link": "Copy address of the link",
+    "copy_picture": "Copy picture",
+    "copy_picture_address": "Copy address of the picture",
+    "cut": "Cut",
+    "forward": "Forward",
+    "open_link": "Open in a new page",
+    "paste": "Paste",
+    "paste_plain": "Paste without its look",
+    "redo": "Redo",
+    "reload": "Reload",
+    "save_picture": "Save picture",
+    "select_all": "Select all",
+    "undo": "Undo"
+  }
+}
