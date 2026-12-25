@@ -13,7 +13,7 @@ use simpleharness_ui::code::{File, Stands};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::output::in_place_of_output;
 use simpleharness_ui::picture::Whose;
-use simpleharness_ui::sent::sent;
+use simpleharness_ui::sent::{came_back, script, sent};
 use simpleharness_ui::step::{self as drawn, State, Word, step};
 use simpleharness_ui::theme::Space;
 
@@ -150,7 +150,12 @@ impl Component for StepLine {
       .opens(opens, self.on_press.clone())
       .link_in_pane(link_in_pane)
       .on_link(self.on_link.clone());
-    if is_open && let Some(below) = below(ctx, &chat, &line, said, (&id, &named)) {
+    let below = match &said.opens {
+      Opens::Used { .. } => used(&chat, said, &id, is_open),
+      _ if is_open => below(ctx, &chat, &line, said, (&id, &named)),
+      _ => None,
+    };
+    if let Some(below) = below {
       shown = shown.below(below);
     }
     let helper = match (&said.opens, said.state) {
@@ -181,9 +186,32 @@ fn name(about: &[Word]) -> String {
   about.iter().map(Word::in_one_line).collect::<Vec<_>>().join(" ")
 }
 
+fn used(chat: &OpenChat, step: &Step, id: &str, is_open: bool) -> Option<Element> {
+  let Opens::Used {
+    script: code,
+    back,
+    pictures,
+  } = &step.opens
+  else {
+    return None;
+  };
+  let pictures = (!pictures.is_empty()).then(|| small(chat, id, pictures, Whose::Tool));
+  let back = back.as_ref().filter(|_| is_open);
+  (is_open || pictures.is_some()).then(|| {
+    let used = Column::new()
+      .width(ALL)
+      .overflow_visible()
+      .spacing(Space::Sm)
+      .with_children(is_open.then(|| script(&format!("{id}-script"), code)))
+      .with_children(pictures)
+      .with_children(back.map(|back| came_back(&format!("{id}-back"), back)));
+    used.into()
+  })
+}
+
 fn below(ctx: &mut Ctx, chat: &OpenChat, line: &Line, step: &Step, (id, name): (&str, &str)) -> Option<Element> {
   match &step.opens {
-    Opens::Nothing | Opens::Pane(_) => None,
+    Opens::Nothing | Opens::Pane(_) | Opens::Used { .. } => None,
     Opens::Output { task, answer } => {
       let answered = AnsweredProps {
         id: format!("{id}-output").into(),

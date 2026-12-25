@@ -27,6 +27,7 @@ use crate::skills;
 use crate::tasks::Tasks;
 use crate::tools::apply_patch::ApplyPatch;
 use crate::tools::ask_user::AskUser;
+use crate::tools::browser::UseBrowser;
 use crate::tools::change::Changes;
 use crate::tools::commands::shell::Shells;
 use crate::tools::commands::{ListTasks, RunCommand, SendToTask, StopTask, TaskOutput};
@@ -45,7 +46,14 @@ const PATIENCE: Duration = Duration::from_secs(10);
 const PAUSE: Duration = Duration::from_millis(20);
 
 /// Without `delegate` and `present_plan`, for helpers have these too.
-fn tools(parts: &Parts, questions: Questions, tasks: &Tasks, shells: Shells, skill: &Arc<Skill>) -> Vec<Arc<dyn Tool>> {
+fn tools(
+  parts: &Parts,
+  questions: Questions,
+  tasks: &Tasks,
+  shells: Shells,
+  browser: &Arc<UseBrowser>,
+  skill: &Arc<Skill>,
+) -> Vec<Arc<dyn Tool>> {
   vec![
     Arc::new(ReadFile),
     Arc::new(ListFiles),
@@ -60,6 +68,7 @@ fn tools(parts: &Parts, questions: Questions, tasks: &Tasks, shells: Shells, ski
     Arc::new(StopTask(tasks.clone())),
     parts.search.clone(),
     Arc::new(WebFetch::new(parts.browser.clone())),
+    browser.clone(),
     Arc::new(AskUser::new(questions)),
     Arc::new(UpdatePlan),
     skill.clone(),
@@ -75,6 +84,7 @@ pub struct Kit {
   pub desk: Arc<Desk>,
   pub tasks: Tasks,
   shells: Vec<String>,
+  pub browser: Arc<UseBrowser>,
   skill: Arc<Skill>,
   tools: Arc<dyn Shelf>,
   /// Of the folders trusted in this chat, those that the settings have. Held while they are saved.
@@ -87,6 +97,7 @@ impl Kit {
     chat: Listed,
     questions: Questions,
     changes: Changes,
+    works: impl Fn() -> bool + Send + Sync + 'static,
   ) -> Result<Arc<Self>, Refusal> {
     blocking(move || {
       is_there(&chat.project)?;
@@ -105,12 +116,14 @@ impl Kit {
       let shells = Shells::find();
       let names = shells.names().into_iter().map(|(_, name)| name.to_owned()).collect();
       let skill = Arc::new(Skill::new(skills::Found::default()));
-      let tools = tools(&parts, questions, &tasks, shells, &skill);
+      let browser = Arc::new(UseBrowser::new(parts.browser.clone(), works));
+      let tools = tools(&parts, questions, &tasks, shells, &browser, &skill);
       Ok(Arc::new(Self {
         project: chat.project,
         desk,
         tasks,
         shells: names,
+        browser,
         skill,
         tools: Arc::new(tools),
         saved: Mutex::default(),

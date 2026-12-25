@@ -145,8 +145,9 @@ pub enum Word {
   Counts(Vec<(&'static str, usize)>),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
+  AtSite(String),
   Denied,
   Failed,
   Stopped,
@@ -170,6 +171,12 @@ pub enum Opens {
   NotKept,
   Pictures(Arc<[Picture]>),
   Sent(Sent),
+  Used {
+    script: Arc<str>,
+    /// `None` while it is awaited.
+    back: Option<Arc<ToolAnswer>>,
+    pictures: Arc<[Picture]>,
+  },
   Steps(Arc<[Arc<Line>]>),
   Pane(Pane),
   Written(Arc<str>),
