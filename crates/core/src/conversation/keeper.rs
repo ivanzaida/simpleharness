@@ -283,7 +283,8 @@ impl Keeper {
       (state.files.clone(), state.gone)
     };
     if !gone {
-      let told = changes::told(&self.shared, &COUNTING, &list, &what.who, what.files.clone()).await;
+      let mut told = changes::told(&self.shared, &COUNTING, &list, &what.who, what.files.clone()).await;
+      told.kept.add_new_folders(&what.new_folders);
       self.shared.append_changed(note, what.call.clone(), told);
     }
     // Whether it can be saved is for the turn to find out. The files are changed, and the agent has to know.
