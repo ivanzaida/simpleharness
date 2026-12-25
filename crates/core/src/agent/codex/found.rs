@@ -7,6 +7,15 @@ use crate::halves;
 
 const AGENT: &str = "Codex";
 
+const OTHERS: [&str; 6] = [
+  "command_execution",
+  "file_change",
+  "collab_tool_call",
+  "mcp_tool_call",
+  "sub_agent_activity",
+  "hook_prompt",
+];
+
 pub struct Reader<'a> {
   query: &'a Query,
   has_searched: bool,
@@ -30,7 +39,7 @@ impl<'a> Reader<'a> {
     }
   }
 
-  /// Codex writes `id` twice into the item of a search, and only a [`Value`] takes that.
+  /// Codex 0.164.0 writes `id` twice into the item of a search, and only a [`Value`] takes that.
   pub fn read(&mut self, line: &str) -> Result<Said, SearchError> {
     let Ok(line) = halves::read::<Value>(line) else {
       tracing::debug!(length = line.len(), "skipped a line of Codex that is not an event");
@@ -38,7 +47,7 @@ impl<'a> Reader<'a> {
     };
     let item = &line["item"];
     match (line["type"].as_str(), item["type"].as_str()) {
-      (_, Some(tool @ ("command_execution" | "file_change" | "collab_tool_call" | "mcp_tool_call"))) => {
+      (_, Some(tool)) if OTHERS.contains(&tool) => {
         return Err(AgentError::Failed(told!("codex.other_tool", tool)).into());
       }
       (Some("item.completed"), Some("web_search")) => return self.searched(item),
@@ -144,6 +153,8 @@ mod tests {
       "action":{"type":"search","query":"pipes"},"results":[{"url":"https://a.example/"}]}}"#;
     let hits = found("pipes", &twice.replace('\n', "")).hits;
     assert_eq!((hits.len(), hits[0].address.as_str()), (1, "https://a.example/"));
+    let newer = twice.replacen(r#""id":"exec-1""#, r#""call_id":"exec-1""#, 1);
+    assert_eq!(found("pipes", &newer.replace('\n', "")).hits, hits);
     assert_eq!(found("pipes", &searched(json!({"results": []}))), Found::default());
     let bare = searched(json!({"action": null, "query": null, "results": []}));
     assert_eq!(found("pipes", &bare), Found::default());
@@ -156,6 +167,7 @@ mod tests {
     let several = json!({"action": {"type": "search", "queries": ["pipes", "the files"]}, "results": []});
     let page = json!({"action": {"type": "open_page", "url": "https://a.example/"}, "results": []});
     let command = json!({"type": "item.started", "item": {"type": "command_execution"}});
+    let helper = json!({"type": "item.completed", "item": {"type": "sub_agent_activity", "kind": "interacted"}});
     for (lines, why) in [
       (
         format!("{}\n{done}", message("I know that.")),
@@ -166,6 +178,7 @@ mod tests {
       (searched(page), "something other than it was told"),
       (format!("{}\n{done}", searched(json!({}))), "did not say what it found"),
       (command.to_string(), "`command_execution`"),
+      (helper.to_string(), "`sub_agent_activity`"),
     ] {
       let error = read("pipes", &lines).err().unwrap().to_string();
       assert!(error.contains(why), "{error}");

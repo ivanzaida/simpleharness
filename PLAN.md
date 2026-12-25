@@ -197,12 +197,15 @@ Each agent takes a message and returns one common stream of events: text, tool c
   and that you need not hear of the other. It reports the size of its model's context, for the Context card. Continues with
   `--resume`. Its words come as they are written, by `--include-partial-messages`, and then once more as a whole text, which is
   what counts. When a request breaks off in the middle, it asks its model again and says everything anew. The words from before
-  are then taken back by a step of their own, in the window as in the kept chat.
+  are then taken back by a step of their own, in the window as in the kept chat. A newer one can refuse to go on with a conversation
+  that another account has begun in the same folder. Then it begins one of its own and is told of the chat, as when it has lost it.
 - **Codex**: `codex exec --json` with `--strict-config`, `--ignore-user-config` and `--ignore-rules`. Its shell, sub-agents and
   other tools are off by `--disable`, its patch tool by our copy of its model list (`model_catalog_json`). A read-only sandbox
   is the second barrier; Codex would tell its model that nothing can be written, so that note is off too. It works in an empty
   folder of ours, because it follows a file `.git` of the project to wherever that leads. Our server is under
-  `mcp_servers.harness` with a `tool_timeout_sec` of one day. Continues with `codex exec resume`.
+  `mcp_servers.harness` with a `tool_timeout_sec` of one day. Continues with `codex exec resume`. Its own question for you is off by a
+  setting: it asks with our `ask_user`. It is told that nobody approves anything, which it took for granted before. Since 0.180.0
+  OpenAI's servers can change what it does while it runs; that is off too, for we look which of its tools are off before a turn.
 - **Own loop**: OpenAI-compatible chat completions with streaming. DeepSeek first; OpenRouter, Ollama and similar are
   then a base URL, a model name and a key. A turn ends after 200 requests, so that a model that never comes to an end does not
   spend money all night. It says so, and goes on if you write that it should.
@@ -262,6 +265,22 @@ Each agent can have several accounts, such as personal and work.
 
 Models and effort levels differ per account. Claude Code, Codex and DeepSeek all list them, checked with real accounts on
 2026-12-22. An API that lists none, or without effort levels, gets what you type.
+
+- Claude Code lists the newest of each kind as "Opus" and says beside it which one that is. So it is called "Opus 5.6", and the first
+  one "Default (Opus 5.6)". If it says that in a way that we cannot read, the name stays as Claude Code writes it. What is sent stays
+  `opus`, so a chat goes on with the next version by itself, and an answer from before is then called by the new version too. A limit
+  that Claude Code tells of "Opus" counts for all of them.
+- A menu that opens asks again for the models that it shows, if it was told them five minutes ago or longer: Claude Code or Codex can
+  have been updated. It shows the old ones until the new ones have come, and keeps them if nothing comes. If Claude Code does not say
+  its models, those that it is documented to have are shown only where there are none yet.
+- While the menu is open no line comes, goes or moves for a newer list. Only names and efforts are renewed. A model that is gone stays
+  until the menu is closed, and the model that the agent takes by itself stays the same. New models are behind "Show more", if that
+  line is there, and are found with the next letter that one types. They stand in their place when the menu is opened again.
+- Together with the models it asks whether the account is still signed in, for Claude Code lists its models either way. If it is not,
+  the menu says so. In the settings the row of the account says it, and the menu goes with its button.
+- Codex's effort "ultra" is left out, for it works with sub-agents. "Persistent" is offered: Codex then tells the model to use a turn of
+  up to 24 hours, to look for what else is useful, and to sleep while it waits for something. The tool that sleeps is off, and in
+  `codex exec` a turn is over with its answer, so it only works longer. Beside our tools it has one of its own that tells the time.
 
 ### Switching agents in a conversation
 
@@ -432,8 +451,8 @@ What the screens share:
   - The menu of the account at the top says the same of each account as the one under the message box. No model is chosen there yet,
     so only the limits of the whole account count.
   - One model is ticked, and the effort is that of this model. A click on a model or an effort takes it and closes the menu. Another
-    account at the top only shows its models until then. The efforts we know are written Low, Medium, High, Extra high and Max, all
-    others as they are.
+    account at the top only shows its models until then. The efforts we know are written Low, Medium, High, Extra high, Max and
+    Persistent, all others as they are.
   - An API that lists no models has a field for the name in place of the search. Below it stand what you type, the model its chats
     start with, and those you typed before. What you type has the tick at once, so its effort can be given too before Enter or a
     click takes both. If the models of an API you added name no efforts, you type the effort as well, or leave it.

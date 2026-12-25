@@ -46,7 +46,7 @@ impl From<&AgentError> for Failure {
       },
       AgentError::OutOfMoney { .. } => FailureKind::AtLimit { until: None },
       AgentError::SessionLost { .. } => FailureKind::SessionLost,
-      AgentError::Process(_) | AgentError::Failed(_) => FailureKind::Other,
+      AgentError::Process(_) | AgentError::ModelsUnsaid { .. } | AgentError::Failed(_) => FailureKind::Other,
     };
     Self {
       kind,

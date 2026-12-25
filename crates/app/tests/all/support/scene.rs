@@ -488,6 +488,10 @@ fn models() -> BTreeMap<String, Result<Vec<Model>, Refusal>> {
 }
 
 pub fn takes_default(world: &mut World, limited_as: Option<&str>, limits: Vec<Limit>) {
+  let default = match limited_as {
+    Some(kind) => format!("Default ({kind} 5.6)"),
+    None => "Default (recommended)".to_owned(),
+  };
   let model = |(id, name, limited_as): (&str, &str, Option<&str>)| Model {
     id: id.to_owned(),
     name: name.to_owned(),
@@ -497,9 +501,9 @@ pub fn takes_default(world: &mut World, limited_as: Option<&str>, limits: Vec<Li
     sees_pictures: None,
   };
   let models = [
-    ("default", "Default (recommended)", limited_as),
-    ("opus", "Opus", Some("Opus")),
-    ("sonnet", "Sonnet", Some("Sonnet")),
+    ("default", &*default, limited_as),
+    ("opus", "Opus 5.6", Some("Opus")),
+    ("sonnet", "Sonnet 5.6", Some("Sonnet")),
   ];
   for account in [CLAUDE, PERSONAL] {
     world.models.insert(account.to_owned(), Ok(models.map(model).to_vec()));

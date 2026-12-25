@@ -169,6 +169,7 @@
     "model_at_limit": "{{agent}} ({{model}}) is at its limit",
     "out_of_money": "This account of {{agent}} has no money left. Add some, or go on with another one",
     "session_lost": "{{agent}} no longer has this conversation",
+    "models_unsaid": "{{agent}} did not say which models it has",
     "has_no_sign_in": "This account has a key and no sign-in.",
     "no_tools": "The tools could not be offered to {{agent}}: {{why}}.",
     "cannot_search": "This account can’t search the web",
