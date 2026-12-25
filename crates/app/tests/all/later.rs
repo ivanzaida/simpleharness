@@ -517,12 +517,18 @@ fn is_hold(ask: &Ask) -> bool {
 #[test]
 fn later_message_is_in_the_box_once_however_often_its_pencil_is_pressed() {
   type Meanwhile = fn(&mut Screen<'_>);
-  let all: [(&str, Meanwhile); 3] = [
+  let all: [(&str, Meanwhile); 4] = [
     ("", |_| {}),
     ("Also the night bus", |screen| writes(screen, "Also the night bus")),
     ("", |screen| {
       screen.open(ROUTES);
       screen.open(CSV);
+    }),
+    ("", |screen| {
+      screen.stage.crash();
+      screen.settle();
+      let known = screen.desk.known.clone();
+      screen.until("the next runner is there", |_| !known.is_away());
     }),
   ];
   for (left, meanwhile) in all {
