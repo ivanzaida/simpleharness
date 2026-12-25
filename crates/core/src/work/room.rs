@@ -39,6 +39,7 @@ pub(super) mod kit;
 pub(super) mod pictures;
 pub(super) mod refusal;
 mod system;
+mod waking;
 
 const LONGEST_LAST: Duration = Duration::from_secs(5);
 /// An agent that does not say so soon whether it can be used is asked with the message itself.
@@ -134,6 +135,8 @@ impl Room {
     let mode = kit.chats().mode(chat.id()).await.map_err(of_chat)?;
     kit.desk.approval().set_mode(mode);
     let past = chat.past_helpers(Past::hear).await.map_err(of_chat)?;
+    kit.tasks.tell(chat.bell());
+    chat.when_told(kit.tasks.when_told());
     let helpers = Arc::new(Helpers::new(kit.desk.clone(), kit.clone(), chat.helped(), past));
     let not_for_helpers = Arc::new(NotForHelpers {
       present_plan: Arc::new(PresentPlan::new(chat.questions(), kit.desk.clone())),
@@ -202,6 +205,7 @@ impl Room {
 
   /// For whoever has heard of [`Chat::follows`]. An error stands in the chat already, at the message.
   pub async fn go_on(&self, given_up: &CancellationToken) -> Result<(), Refusal> {
+    self.gathers(given_up).await;
     let one_at_a_time = self.beginning.lock().await;
     self.begin_next(&one_at_a_time, given_up).await
   }
@@ -232,7 +236,7 @@ impl Room {
         Ok(false) | Err(_) => {}
       }
     }
-    Ok(())
+    self.wake_next(given_up).await
   }
 
   /// Once it is in the chat it can only be tried again there. So it stays where it waits if its account is of no use.
@@ -393,7 +397,9 @@ impl Room {
 
   /// True also while something in the chat is not saved yet.
   pub fn works(&self) -> bool {
-    self.beginning.try_lock().is_err() || self.chat.works() || !self.running().is_empty()
+    // The tasks first: what they tell shows in the chat before they are done with it.
+    let tasks_work = !self.running().is_empty() || self.tasks().are_about_to_wake();
+    tasks_work || self.beginning.try_lock().is_err() || self.chat.works()
   }
 
   fn running(&self) -> Vec<u32> {

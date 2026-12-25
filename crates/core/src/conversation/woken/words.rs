@@ -12,6 +12,9 @@ const MOST_TOLD: usize = 64 * 1024;
 const LEAST_TOLD: usize = 512;
 const MOST_LINES_RETOLD: usize = 3;
 
+/// Between what the app says and the words of the person that come right behind it.
+pub const THEN_THE_USER: &str = "\n\nWhat the user has written to you meanwhile comes now.";
+
 /// `to_helper` if it is the one that has started them.
 pub fn told(all: &[&OfTask], to_helper: bool) -> String {
   let most = (MOST_TOLD / all.len().max(1)).max(LEAST_TOLD);

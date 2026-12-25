@@ -1,0 +1,110 @@
+use std::time::Duration;
+
+use simpleharness_link::chat::Begun;
+use simpleharness_link::messages::{Refusal, With};
+use simpleharness_link::told;
+use tokio::time::sleep;
+use tokio_util::sync::CancellationToken;
+
+use super::refusal::{of_chat, refused};
+use super::{Room, begun};
+use crate::agent::{AgentError, UsedUpModel};
+use crate::conversation::{Answerer, Reason};
+use crate::event::FailureKind;
+
+/// What ends within this begins one turn.
+const TOGETHER: Duration = Duration::from_secs(1);
+
+impl Room {
+  /// Before anything is locked, for the person can say something in the meantime, and then that goes first.
+  pub(super) async fn gathers(&self, given_up: &CancellationToken) {
+    if self.chat.next_to_send().is_none() {
+      let _ = given_up.run_until_cancelled(sleep(TOGETHER)).await;
+    }
+  }
+
+  /// Tells whoever has not been told of a command, one agent after the other, until one of them works. Why one cannot be told
+  /// stands in the chat.
+  pub(super) async fn wake_next(&self, given_up: &CancellationToken) -> Result<(), Refusal> {
+    while let Some(by) = self.chat.next_to_wake() {
+      let ready = async {
+        self.has_room_for(&by)?;
+        self.ready(&with(&by)).await
+      };
+      if self
+        .wake(&by, ready, Reason::Task, given_up)
+        .await
+        .is_ok_and(|works| works)
+      {
+        break;
+      }
+      if given_up.is_cancelled() {
+        break;
+      }
+    }
+    Ok(())
+  }
+
+  pub async fn tell_now(
+    &self,
+    untold: u64,
+    with_other: Option<&With>,
+    given_up: &CancellationToken,
+  ) -> Result<(), Refusal> {
+    let _one_at_a_time = self.beginning.lock().await;
+    let other = with_other.map(|with| begun(&self.kit.settings(), with)).transpose()?;
+    if let Some(by) = self.chat.wants_told(untold, other).map_err(of_chat)? {
+      let with = with(&by);
+      let ready = self.ready(&with);
+      self.wake(&by, ready, Reason::Person, given_up).await?;
+    }
+    Ok(())
+  }
+
+  async fn wake(
+    &self,
+    by: &Begun,
+    ready: impl Future<Output = Result<Answerer, Refusal>>,
+    reason: Reason,
+    given_up: &CancellationToken,
+  ) -> Result<bool, Refusal> {
+    let Some(ready) = given_up.run_until_cancelled(ready).await else {
+      self.chat.hold_back();
+      return Err(refused(told!("chat.message_stopped")));
+    };
+    let woken = match ready {
+      Ok(answerer) => self.chat.wake(by, answerer, reason).await.map_err(of_chat),
+      Err(why) => Err(why),
+    };
+    if let Err(why) = &woken {
+      self.chat.cannot_wake(by, why);
+    }
+    woken
+  }
+
+  /// Only for a turn that begins by itself: a person may know better than we that the limit is over.
+  fn has_room_for(&self, by: &Begun) -> Result<(), Refusal> {
+    let Some(limit) = self.kit.limit_of(by) else {
+      return Ok(());
+    };
+    let model = limit.model.map(|name| UsedUpModel { name, ran_as: None });
+    let agent = by.agent.clone();
+    let error = AgentError::AtLimit {
+      agent,
+      model,
+      until: None,
+    };
+    Err(Refusal {
+      kind: FailureKind::AtLimit { until: limit.until },
+      told: error.told().whole(),
+    })
+  }
+}
+
+fn with(by: &Begun) -> With {
+  With {
+    account: by.account.clone(),
+    model: by.model.clone(),
+    effort: by.effort.clone(),
+  }
+}

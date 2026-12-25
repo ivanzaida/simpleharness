@@ -48,13 +48,14 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     found.any(|(at, _)| !window[at + name.len()..].starts_with(|next: char| next.is_ascii_alphanumeric()))
   };
   for (file, name, count) in [
-    ("messages.rs", "Ask", 43),
+    ("messages.rs", "Ask", 44),
     ("messages.rs", "News", 12),
     ("settings.rs", "Change", 23),
   ] {
     let mut all = variants(file, name);
     assert_eq!(all.len(), count, "{all:?}");
-    all.retain(|variant| !is_used(&format!("{name}::{variant}")));
+    // The window follows once the user has said yes to its drawings, see task 93.
+    all.retain(|variant| variant != "TellNow" && !is_used(&format!("{name}::{variant}")));
     assert!(all.is_empty(), "nobody uses {all:?} of `{name}`");
   }
 }

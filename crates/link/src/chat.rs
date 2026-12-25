@@ -5,7 +5,7 @@ use crate::changes::Edited;
 use crate::messages::Refusal;
 use crate::question::{Choice, Picked, PlanReply, ProposedPlan, Who};
 use crate::turn::{Ended, Helped, Image, Step};
-use crate::woken::OfTask;
+use crate::woken::{OfTask, Untold};
 
 /// The one of a deleted chat is not given to another.
 pub type ChatId = u64;
@@ -113,6 +113,8 @@ pub enum Next {
   Waiting {
     entries: Vec<Entry>,
     waiting: Vec<Waiting>,
+    #[serde(default)]
+    untold: Vec<Untold>,
   },
 }
 

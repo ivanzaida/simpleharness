@@ -1,1 +1,556 @@
+use std::ops::Range;
+use std::sync::{Arc, Weak};
+
+use rusqlite::{Connection, Transaction, params};
+use serde::{Deserialize, Serialize};
+use simpleharness_link::chat::{Begun, ChatId, What};
+use simpleharness_link::messages::Refusal;
+use simpleharness_link::question::Who;
+use simpleharness_link::task::{Task, TaskState};
+use simpleharness_link::woken::{Held, OfTask, Untold};
+
+use super::alone::{self, Reason};
+use super::database::{json, sql};
+use super::shared::{Shared, State};
+use super::{Answerer, Chat, ChatError};
+use crate::agent::Meanwhile;
+use crate::tasks::wake::{Listener, MOST_LINES};
+
 pub(super) mod words;
+
+pub(crate) const TABLES: &str = "
+  -- What has happened to commands in the background, as long as no agent has been told.
+  CREATE TABLE chat_untold (
+    chat INTEGER NOT NULL REFERENCES chats ON DELETE CASCADE,
+    number INTEGER NOT NULL,
+    -- JSON: what has happened, and which agent it is for.
+    news TEXT NOT NULL,
+    -- JSON: why its turn could not begin.
+    why TEXT,
+    -- As in chat_waiting.
+    given INTEGER NOT NULL,
+    PRIMARY KEY (chat, number)
+  ) STRICT;
+";
+
+/// Behind those of the messages that wait.
+const FIRST: u64 = 3 << 30;
+/// Of all together. Nobody knows how many commands an agent starts.
+const MOST_PRINTED: usize = 256 * 1024;
+const LEAST_PRINTED: usize = 1024;
+
+pub(crate) type Reads = dyn Fn(&Who, &OfTask) + Send + Sync;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Note {
+  by: Begun,
+  of: OfTask,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Given {
+  /// `None` is the agent of the chat.
+  helper: Option<u32>,
+  /// The number of the first that it got at once.
+  with: u64,
+}
+
+#[derive(Clone)]
+pub(super) struct Slot {
+  number: u64,
+  note: Arc<Note>,
+  why: Option<Refusal>,
+  given: Option<Given>,
+  changed: u64,
+}
+
+#[derive(Clone, Default)]
+pub(super) struct ToSave {
+  version: u64,
+  slots: Vec<Slot>,
+  gone: Vec<u64>,
+}
+
+struct Entered {
+  untold_as: u64,
+  entry: u64,
+}
+
+#[derive(Default)]
+pub(super) struct News {
+  slots: Vec<Slot>,
+  last: u64,
+  version: u64,
+  saved: u64,
+  gone: Vec<u64>,
+  entered: Vec<Entered>,
+  /// When the calls were made that somebody has gone back behind. What they have started goes on, and wakes nobody.
+  undone: Vec<Range<u64>>,
+  is_quiet: bool,
+  reads: Option<Arc<Reads>>,
+}
+
+impl News {
+  pub fn new(base: u64, slots: Vec<Slot>) -> Self {
+    Self {
+      is_quiet: !slots.is_empty(),
+      slots,
+      last: base + FIRST,
+      ..Self::default()
+    }
+  }
+
+  pub fn clear(&mut self) {
+    *self = Self::default();
+  }
+
+  pub fn version(&self) -> u64 {
+    self.version
+  }
+
+  pub fn is_saved(&self) -> bool {
+    self.has_saved(self.version)
+  }
+
+  pub fn has_saved(&self, version: u64) -> bool {
+    self.saved >= version
+  }
+
+  pub fn to_save(&self) -> Option<ToSave> {
+    let new = self.slots.iter().filter(|slot| slot.changed > self.saved);
+    (!self.is_saved()).then(|| ToSave {
+      version: self.version,
+      slots: new.cloned().collect(),
+      gone: self.gone.clone(),
+    })
+  }
+
+  pub fn was_saved(&mut self, saved: &ToSave) {
+    self.saved = saved.version;
+    self.gone.drain(..saved.gone.len());
+  }
+
+  fn add(&mut self, by: Begun, mut of: OfTask) {
+    self.version += 1;
+    let is_same = |slot: &&mut Slot| slot.given.is_none() && is_of(&slot.note.of, of.task, of.begun);
+    if let Some(slot) = self.slots.iter_mut().find(is_same) {
+      let note = Arc::make_mut(&mut slot.note);
+      let mut lines = std::mem::take(&mut note.of.lines);
+      lines.append(&mut of.lines);
+      of.more_lines += note.of.more_lines + lines.len().saturating_sub(MOST_LINES) as u64;
+      lines.truncate(MOST_LINES);
+      note.of = OfTask { lines, ..of };
+      (slot.why, slot.changed) = (None, self.version);
+      return;
+    }
+    let printed = self.slots.iter().map(|slot| slot.note.of.printed.len()).sum::<usize>();
+    if printed + of.printed.len() > MOST_PRINTED {
+      of.printed = words::end_of(&of.printed, LEAST_PRINTED);
+    }
+    self.last += 1;
+    self.slots.push(Slot {
+      number: self.last,
+      note: Note { by, of }.into(),
+      why: None,
+      given: None,
+      changed: self.version,
+    });
+  }
+
+  fn change(&mut self, which: impl Fn(&Slot) -> bool, change: impl Fn(&mut Slot)) -> bool {
+    let version = self.version + 1;
+    for slot in self.slots.iter_mut().filter(|slot| which(slot)) {
+      change(slot);
+      (slot.changed, self.version) = (version, version);
+    }
+    self.version == version
+  }
+
+  fn take(&mut self, which: impl Fn(&Slot) -> bool) -> Vec<Slot> {
+    let taken: Vec<_> = self.slots.extract_if(.., |slot| which(slot)).collect();
+    self.gone.extend(taken.iter().map(|slot| slot.number));
+    self.version += u64::from(!taken.is_empty());
+    taken
+  }
+
+  fn nobody_has(&mut self, helper: Option<u32>) -> bool {
+    let had = |slot: &Slot| slot.given.is_some_and(|given| given.helper == helper);
+    self.change(had, |slot| slot.given = None)
+  }
+
+  fn has_read(&self, who: &Who, all: &[OfTask]) {
+    if let Some(reads) = &self.reads {
+      all.iter().for_each(|of| reads(who, of));
+    }
+  }
+
+  pub fn without_entered(&self, before: &[Untold], up_to: u64) -> Vec<Untold> {
+    let has_entered = |untold: &&Untold| {
+      let mut entered = self.entered.iter();
+      entered.any(|entered| entered.untold_as == untold.number && entered.entry <= up_to)
+    };
+    before.iter().filter(|untold| !has_entered(untold)).cloned().collect()
+  }
+}
+
+fn is_of(of: &OfTask, task: u32, begun: u64) -> bool {
+  (of.task, of.begun) == (task, begun)
+}
+
+pub(crate) fn main_agent(name: &str) -> Who {
+  Who {
+    agent: name.into(),
+    helper_of: None,
+    helper: None,
+  }
+}
+
+impl State {
+  /// By its name, for the person can have given it another account or model since then, and it is still the same to them.
+  fn is_for(&self, slot: &Slot, agent: &str) -> bool {
+    slot.given.is_none() && slot.note.by.agent == agent && !self.is_for_helper(slot)
+  }
+
+  fn is_for_helper(&self, slot: &Slot) -> bool {
+    let helper = slot.note.of.who.helper;
+    helper.is_some_and(|helper| self.has_helper(helper))
+  }
+
+  fn numbers(&self, which: impl Fn(&Slot) -> bool) -> Vec<u64> {
+    let wanted = self.news.slots.iter().filter(|slot| which(slot));
+    wanted.map(|slot| slot.number).collect()
+  }
+
+  fn next_untold(&self) -> Option<&Slot> {
+    if self.news.is_quiet || self.alone.is_enough() {
+      return None;
+    }
+    let goes = |slot: &&Slot| slot.given.is_none() && slot.why.is_none() && !self.is_for_helper(slot);
+    self.news.slots.iter().find(goes)
+  }
+
+  pub fn wakes_next(&self) -> bool {
+    self.next_untold().is_some()
+  }
+
+  fn changed_news(&mut self) {
+    self.save_queue();
+    self.follow();
+  }
+
+  pub fn hears_of(&mut self, by: Begun, of: OfTask) {
+    let is_undone = self.news.undone.iter().any(|undone| undone.contains(&of.begun));
+    if !self.gone && !is_undone {
+      self.news.add(by, of);
+      self.changed_news();
+    }
+  }
+
+  fn needs_no_word(&mut self, task: &Task, who: Option<&Who>) {
+    let knows = |slot: &Slot| {
+      let of = &slot.note.of;
+      let has_read = |who: &Who| {
+        let is_it = match who.helper {
+          Some(_) => of.who.helper == who.helper,
+          None => slot.note.by.agent == who.agent,
+        };
+        // It can end while somebody reads it, and they have not heard that yet.
+        is_it && (of.ended.is_none() || task.state != TaskState::Running)
+      };
+      slot.given.is_none() && is_of(of, task.id, task.begun) && who.is_none_or(has_read)
+    };
+    if !self.news.take(knows).is_empty() {
+      self.changed_news();
+    }
+  }
+
+  pub fn is_stopped(&mut self) {
+    self.news.is_quiet = true;
+    if self.news.change(|_| true, |_| {}) {
+      self.save_queue();
+    }
+    self.follow();
+  }
+
+  pub fn hears_the_person(&mut self) {
+    self.alone.hears_the_person();
+    self.news.is_quiet = false;
+    if self.news.change(|_| true, |slot| slot.why = None) {
+      self.changed_news();
+    }
+  }
+
+  pub fn begins(&mut self, reason: Reason) {
+    match reason {
+      Reason::Person | Reason::TryAgain => self.hears_the_person(),
+      Reason::Task => self.alone.goes_on(),
+    }
+    self.news.is_quiet = false;
+    self.follows = false;
+  }
+
+  /// Has to come right before what else the turn of this agent begins with. `false` if it knows everything.
+  pub fn tell_first(&mut self, agent: &str) -> bool {
+    let numbers = self.numbers(|slot| self.is_for(slot, agent));
+    self.enter_news(&numbers, agent, What::Woken)
+  }
+
+  fn enter_news(&mut self, numbers: &[u64], agent: &str, what: fn(Vec<OfTask>) -> What) -> bool {
+    let told = self.news.take(|slot| numbers.contains(&slot.number));
+    if told.is_empty() {
+      return false;
+    }
+    let all: Vec<_> = told.iter().map(|slot| slot.note.of.clone()).collect();
+    self.news.has_read(&main_agent(agent), &all);
+    let entry = self.append(what(all).into());
+    let entered = told.iter().map(|slot| Entered {
+      untold_as: slot.number,
+      entry,
+    });
+    self.news.entered.extend(entered);
+    true
+  }
+
+  pub fn enter_given_news(&mut self, with: u64) {
+    let numbers = self.numbers(|slot| slot.given == Some(Given { helper: None, with }));
+    if let Some(agent) = self.turn.as_ref().map(|turn| turn.by.agent.clone()) {
+      self.enter_news(&numbers, &agent, What::WokenMeanwhile);
+    }
+  }
+
+  pub fn has_news_for(&self, agent: &str) -> bool {
+    self.news.slots.iter().any(|slot| self.is_for(slot, agent))
+  }
+
+  pub fn nobody_has_news(&mut self) {
+    if self.news.nobody_has(None) {
+      self.save_queue();
+    }
+  }
+
+  pub fn helper_has_news(&mut self, helper: u32, all: &[OfTask]) {
+    let has = |slot: &Slot| {
+      let mut all = all.iter();
+      slot.given.is_some_and(|given| given.helper == Some(helper))
+        && all.any(|of| is_of(&slot.note.of, of.task, of.begun))
+    };
+    if let Some(first) = self.news.take(has).first() {
+      self.news.has_read(&first.note.of.who, all);
+      self.save_queue();
+    }
+  }
+
+  /// From now on it is for the agent that the helper has worked for.
+  pub fn helper_is_done(&mut self, helper: u32) {
+    self.news.nobody_has(Some(helper));
+    let is_of_it = |slot: &Slot| slot.note.of.who.helper == Some(helper);
+    if self.news.change(is_of_it, |_| {}) {
+      self.changed_news();
+    }
+  }
+
+  fn give_news(&mut self, numbers: &[u64], helper: Option<u32>) -> Option<Meanwhile> {
+    let with = *numbers.first()?;
+    let is_given = |slot: &Slot| numbers.contains(&slot.number);
+    let given = Given { helper, with };
+    self.news.change(is_given, |slot| slot.given = Some(given));
+    self.save_queue();
+    let given = self.news.slots.iter().filter(|slot| is_given(slot));
+    let all: Vec<_> = given.map(|slot| &slot.note.of).collect();
+    Some(Meanwhile {
+      number: with,
+      text: words::told(&all, helper.is_some()),
+      images: Vec::new(),
+      is_from_app: true,
+    })
+  }
+
+  /// What goes with it was done between `since` and `now`.
+  pub fn news_go_back(&mut self, undone: Range<u64>, untold: Vec<(Begun, OfTask)>) {
+    self.news.take(|slot| undone.contains(&slot.note.of.begun));
+    for (by, of) in untold {
+      if !undone.contains(&of.begun) {
+        self.news.add(by, of);
+      }
+    }
+    self.news.undone.push(undone);
+    self.is_stopped();
+  }
+
+  pub fn untold(&self) -> Vec<Untold> {
+    let untold = self.news.slots.iter().map(|slot| Untold {
+      number: slot.number,
+      of: slot.note.of.clone(),
+      by: slot.note.by.clone(),
+      held: self.held(slot),
+    });
+    untold.collect()
+  }
+
+  fn held(&self, slot: &Slot) -> Option<Held> {
+    let works = self.turn.as_ref().map(|turn| &*turn.by.agent);
+    match &slot.why {
+      _ if self.is_for_helper(slot) || works == Some(&*slot.note.by.agent) => None,
+      Some(why) => Some(Held::Refused(why.clone())),
+      None if self.news.is_quiet => Some(Held::UntilAWord),
+      None => (works.is_none() && self.alone.is_enough()).then_some(Held::Enough(alone::MOST)),
+    }
+  }
+}
+
+impl Shared {
+  pub async fn give_news(&self, begun: u64) -> Option<Meanwhile> {
+    let given = self.change(|state| {
+      let turn = state.turn.as_ref().filter(|turn| turn.begun == begun)?;
+      let agent = turn.by.agent.clone();
+      let numbers = state.numbers(|slot| state.is_for(slot, &agent));
+      state.give_news(&numbers, None)
+    })?;
+    self.queue_saved().await;
+    Some(given)
+  }
+}
+
+impl Chat {
+  /// Told each time that an agent gets to know what a command has printed, without having read it.
+  pub fn when_told(&self, reads: impl Fn(&Who, &OfTask) + Send + Sync + 'static) {
+    self.shared.state().news.reads = Some(Arc::new(reads));
+  }
+
+  pub fn bell(&self) -> Arc<dyn Listener> {
+    Arc::new(Bell(Arc::downgrade(&self.shared)))
+  }
+
+  /// Whose turn is to begin now, if no message goes first.
+  pub fn next_to_wake(&self) -> Option<Begun> {
+    let state = self.shared.state();
+    let next = state.next_untold().filter(|_| state.follows)?;
+    Some(next.note.by.clone())
+  }
+
+  /// `false` if the agent knows it all by now, or something works in the chat. `by` is what became of `to`: an account can
+  /// have got another name.
+  pub async fn wake(&self, to: &Begun, by: Answerer, reason: Reason) -> Result<bool, ChatError> {
+    let enters = |state: &mut State| state.tell_first(&to.agent);
+    match self.begin_by_itself(reason, by, enters).await {
+      Err(ChatError::Working | ChatError::Alone) => Ok(false),
+      begun => begun,
+    }
+  }
+
+  pub fn cannot_wake(&self, by: &Begun, why: &Refusal) {
+    self.shared.change(|state| {
+      let is_for_it = |slot: &Slot| {
+        let its = &slot.note.by;
+        slot.given.is_none() && (&its.agent, &its.account) == (&by.agent, &by.account)
+      };
+      state.news.change(is_for_it, |slot| slot.why = Some(why.clone()));
+      state.changed_news();
+    });
+  }
+
+  /// The person wants it. Gives whose turn has to begin now, and `None` if something works here or the agent knows it.
+  pub fn wants_told(&self, untold: u64, with: Option<Begun>) -> Result<Option<Begun>, ChatError> {
+    self.shared.change(|state| {
+      state.can_be_saved()?;
+      let slot = state.news.slots.iter().find(|slot| slot.number == untold);
+      let Some(before) = slot
+        .filter(|slot| slot.given.is_none())
+        .map(|slot| slot.note.by.clone())
+      else {
+        return Ok(None);
+      };
+      if state.goes_back {
+        return Err(ChatError::Working);
+      }
+      let by = with.unwrap_or_else(|| before.clone());
+      let has_moved = |slot: &Slot| slot.given.is_none() && slot.note.by == before;
+      state
+        .news
+        .change(has_moved, |slot| Arc::make_mut(&mut slot.note).by = by.clone());
+      state.hears_the_person();
+      Ok(state.turn.is_none().then_some(by))
+    })
+  }
+}
+
+struct Bell(Weak<Shared>);
+
+impl Listener for Bell {
+  fn whom(&self) -> Option<Begun> {
+    let chat = self.0.upgrade()?;
+    let state = chat.state();
+    state.turn.as_ref().map(|turn| turn.by.clone())
+  }
+
+  fn reader(&self, who: &Who, to: &Begun) -> Who {
+    let works = |helper| self.0.upgrade().is_some_and(|chat| chat.state().has_helper(helper));
+    match who.helper {
+      Some(helper) if works(helper) => who.clone(),
+      _ => main_agent(&to.agent),
+    }
+  }
+
+  fn tell(&self, to: &Begun, of: OfTask) {
+    if let Some(chat) = self.0.upgrade() {
+      chat.change(|state| state.hears_of(to.clone(), of));
+    }
+  }
+
+  fn needs_no_word(&self, task: &Task, who: Option<&Who>) {
+    if let Some(chat) = self.0.upgrade() {
+      chat.change(|state| state.needs_no_word(task, who));
+    }
+  }
+}
+
+pub(super) fn save(change: &Transaction, chat: ChatId, new: &ToSave) -> rusqlite::Result<()> {
+  let id = sql(chat);
+  for number in &new.gone {
+    let mut remove = change.prepare_cached("DELETE FROM chat_untold WHERE chat = ? AND number = ?")?;
+    remove.execute([id, sql(*number)])?;
+  }
+  for slot in &new.slots {
+    let mut put = change.prepare_cached("INSERT OR REPLACE INTO chat_untold VALUES (?, ?, ?, ?, ?)")?;
+    let why = slot.why.as_ref().map(json).transpose()?;
+    let is_given = slot.given.is_some_and(|given| given.helper.is_none());
+    put.execute(params![id, sql(slot.number), json(&*slot.note)?, why, is_given])?;
+  }
+  Ok(())
+}
+
+/// From here on only the chat has them.
+pub(super) fn take_given(change: &Transaction, chat: ChatId) -> rusqlite::Result<Option<What>> {
+  let given = notes(change, chat, true)?;
+  change.execute("DELETE FROM chat_untold WHERE chat = ? AND given", [sql(chat)])?;
+  let all: Vec<_> = given.into_iter().map(|(_, note, _)| note.of).collect();
+  Ok((!all.is_empty()).then_some(What::WokenMeanwhile(all)))
+}
+
+pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Vec<Slot>> {
+  let found = notes(look, chat, false)?.into_iter().map(|(number, note, why)| Slot {
+    number,
+    note: note.into(),
+    why,
+    given: None,
+    changed: 0,
+  });
+  Ok(found.collect())
+}
+
+fn notes(look: &Connection, chat: ChatId, only_given: bool) -> rusqlite::Result<Vec<(u64, Note, Option<Refusal>)>> {
+  let find = "SELECT number, news, why FROM chat_untold WHERE chat = ? AND given >= ? ORDER BY number";
+  let mut find = look.prepare_cached(find)?;
+  let mut rows = find.query([sql(chat), i64::from(only_given)])?;
+  let mut notes = Vec::new();
+  while let Some(row) = rows.next()? {
+    let number = row.get::<_, i64>(0)?.unsigned_abs();
+    let why = row.get_ref(2)?.as_str_or_null()?;
+    let why = why.and_then(|why| serde_json::from_str(why).ok());
+    match serde_json::from_str(row.get_ref(1)?.as_str()?) {
+      Ok(note) => notes.push((number, note, why)),
+      Err(error) => tracing::error!(%error, chat, number, "what has happened to a command cannot be read"),
+    }
+  }
+  Ok(notes)
+}

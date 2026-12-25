@@ -13,6 +13,7 @@ use super::changes::{Files, Texts};
 use super::pieces;
 use super::turns::{self, Turn};
 use super::waiting::{self, Slot, ToSave};
+use super::woken;
 use crate::tools::Image;
 use crate::tools::change::Meant;
 
@@ -128,6 +129,7 @@ pub(super) struct Batch {
   pub over: Vec<u64>,
   pub mode: Option<Mode>,
   pub waiting: Option<ToSave>,
+  pub untold: Option<woken::ToSave>,
 }
 
 pub(super) fn begin(change: &Transaction, project: &str, mode: Mode, now: u64) -> rusqlite::Result<ChatId> {
@@ -252,6 +254,9 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
   remove_notes(change, batch.chat, &batch.over)?;
   if let Some(waiting) = &batch.waiting {
     waiting::save(change, batch.chat, waiting)?;
+  }
+  if let Some(untold) = &batch.untold {
+    woken::save(change, batch.chat, untold)?;
   }
   if let Some(session) = &batch.session {
     change.execute(
@@ -510,6 +515,7 @@ pub(super) struct Found {
   pub outcome: Option<Outcome>,
   pub files: Files,
   pub waiting: Vec<Slot>,
+  pub untold: Vec<woken::Slot>,
 }
 
 pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<Found>> {
@@ -524,6 +530,7 @@ pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<F
     outcome,
     files: files(look, chat)?,
     waiting: waiting::find(look, chat)?,
+    untold: woken::find(look, chat)?,
   }))
 }
 
@@ -597,9 +604,9 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
       let texts = texts.clone();
       turns::save(change, chat, &Turn { begun, files, texts })?;
     }
-    let given = match turn {
-      Some(_) => waiting::take_given(change, chat)?,
-      None => Vec::new(),
+    let (woken, given) = match turn {
+      Some(_) => (woken::take_given(change, chat)?, waiting::take_given(change, chat)?),
+      None => (None, Vec::new()),
     };
     let calls = calls.into_iter().map(What::Changed);
     let questions = questions.into_iter().map(|question| What::Withdrawn { question });
@@ -612,7 +619,7 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
       .map(|letter| (heard, What::SaidMeanwhile(letter.text), letter.pictures));
     let alone = |(at, what)| (at, what, Vec::new());
     let with_time = |what| (heard, what, Vec::new());
-    let before_helpers = calls.chain(questions).map(with_time).chain(given);
+    let before_helpers = calls.chain(questions).chain(woken).map(with_time).chain(given);
     let ends = before_helpers.chain(helpers.map(alone)).chain(turn.map(with_time));
     for ((at, what, pictures), number) in ends.zip(first..) {
       let entry = Entry {

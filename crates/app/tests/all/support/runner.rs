@@ -160,6 +160,7 @@ impl Queue {
       .then(|| Next::Waiting {
         entries: entries.pop().unwrap_or_default(),
         waiting,
+        untold: Vec::new(),
       });
     let entries = entries.into_iter().map(Next::Entries);
     for next in back.into_iter().chain(entries).chain(waiting) {
