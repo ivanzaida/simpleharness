@@ -27,6 +27,8 @@ image = { version = "0.25.10", default-features = false, features = ["gif", "jpe
 imara-diff = { version = "0.2.0", default-features = false }
 jiff = "1.1.1"
 lurq = { version = "0.87.0", features = ["markdown", "tokio"] }
+# Always the version of lurq. For Windows alone.
+lurq_browser = "0.87.0"
 pdf-extract = "0.12.1"
 process-wrap = { version = "11.1", default-features = false, features = ["creation-flags", "job-object", "kill-on-drop", "tokio1"] }
 # As lurq has it, so that both read a reply alike and it is built once.
@@ -44,12 +46,56 @@ tokio = { version = "1.55", features = ["fs", "io-util", "macros", "net", "proce
 tokio-util = { version = "0.7.20", features = ["rt"] }
 tracing = "0.1"
 url = { version = "2.5.9", features = ["serde"] }
+# As lurq and wgpu have it. All that is COM or WinRT, which windows-sys has not.
 windows = { version = "0.62.2", features = [
+  "ApplicationModel_Core",
   "Data_Xml_Dom",
+  "Foundation_Collections",
+  "Foundation_Metadata",
+  "Graphics_Capture",
+  "Graphics_DirectX_Direct3D11",
+  "Management_Deployment",
+  "Security_Authorization_AppCapabilityAccess",
+  "Storage_Streams",
   "UI_Notifications",
+  "Win32_Foundation",
+  "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_Dwm",
+  "Win32_Graphics_Dxgi_Common",
+  "Win32_Graphics_Gdi",
+  "Win32_Security_Cryptography_Catalog",
+  "Win32_Security_Cryptography_Sip",
+  "Win32_Security_WinTrust",
+  "Win32_Storage_EnhancedStorage",
+  "Win32_Storage_FileSystem",
+  "Win32_Storage_Packaging_Appx",
+  "Win32_Storage_Xps",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Ole",
+  "Win32_System_ProcessStatus",
+  "Win32_System_Registry",
+  "Win32_System_RemoteDesktop",
+  "Win32_System_StationsAndDesktops",
+  "Win32_System_SystemInformation",
+  "Win32_System_SystemServices",
+  "Win32_System_Threading",
+  "Win32_System_Variant",
+  "Win32_System_WinRT_Direct3D11",
+  "Win32_System_WinRT_Graphics_Capture",
+  "Win32_UI_Accessibility",
+  "Win32_UI_Controls",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell_Common",
+  "Win32_UI_Shell_PropertiesSystem",
+  "Win32_UI_WindowsAndMessaging",
 ] }
 windows-sys = { version = "0.61.2", features = [
   "Win32_Foundation",
+  "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
   "Win32_Security",
   "Win32_Security_Authorization",
@@ -59,6 +105,8 @@ windows-sys = { version = "0.61.2", features = [
   "Win32_System_JobObjects",
   "Win32_System_Pipes",
   "Win32_System_Threading",
+  "Win32_UI_Accessibility",
+  "Win32_UI_HiDpi",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }

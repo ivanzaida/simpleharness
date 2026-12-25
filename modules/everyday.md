@@ -539,7 +539,7 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
 - **Files.** `app`: new `web/agent.rs`; `web/rules.rs`, `side/browser.rs`, `side/panes.rs`, `story/steps*`, the words of the message box, `closing.rs`; tests; `PLAN.md`. Begins after 98, 99 and 100.
 - **Given.** `Desk` of `lurq_browser` with `shows_agent(false)`; the pictures `browser-agent-at-work`, `browser-agent-asks-you`, `browser-narrow`, `browser-close-while-in-use`; "Keep working without the window?".
 - **Done when.**
-  - Row, frame, cursor, the symbol in the tab and the sign at the step are as drawn. The cursor arrives before the press: the crate does not say where it presses, so the point is found first.
+  - Row, frame, cursor, the symbol in the tab and the sign at the step are as drawn. An agent is shown with `Moves` before its first press and after a wait, or old rings would play again. The cursor arrives before the press: the crate does not say where it presses, so the point is found first.
   - **While you press, type or scroll in the page, after "Take over" and while you are asked, no tool reaches the page, neither acts nor reads.** The crate holds back acts only, so we hold back the reads (`AgentOptions::on_use`).
     Tests: a password typed in each of the three is in no answer and no picture. Before that it is tried and written down what `read` and `look` give for a password field, for one that the page makes readable and for one that is
     made readable by the browser's own eye.
@@ -568,7 +568,9 @@ No agent runs a test that needs the real screen, mouse or keyboard: whoever runs
 - **Goal.** `simpleharness.exe --on-screen`, which the runner starts for as long as an agent uses the PC, shows cursor, frame and sign as it is told, and sends Stop back. So they are there also when no window is open.
 - **Files.** `crates/link/src/on_screen.rs` (first commit: the messages, and how long a glide takes, as one function for both sides), `crates/app/src/on_screen.rs` and its folder, the branch in `main.rs`; tests; the features of
   `windows-sys` for it.
-- **Given.** The parts of 98. Orders come as lines of JSON on its input, and it ends when that closes. What it says is `Ready`, `Alive` and `Stop`, nothing else.
+- **Given.** The parts of 98: `marks::{Cursor, Frame, Sign}`. A cursor that is told a new point glides by itself; whoever moves its window gives it the same point each time and moves the window. Rings play when the number of a press
+  changes, and not for a press that the cursor is mounted with, so an agent is first shown with something else. `Cursor::glide` calls the function of `link` from now on. Orders come as lines of JSON on its input, and it ends when
+  that closes. What it says is `Ready`, `Alive` and `Stop`, nothing else.
 - **Done when.**
   - First, with windows of its own: what `WindowFromPoint` says of a window that lets the pointer through, the order in front of and behind another window, and a picture of the window below.
   - The frame is a window right above the agent's, never owned by it (else it would be in the agent's pictures as its menu), and never topmost unless that one is. It follows within 50 ms, lies under what covers it and inside the edge
@@ -576,6 +578,7 @@ No agent runs a test that needs the real screen, mouse or keyboard: whoever runs
   - Each monitor on which an agent works has a sign, at 100 and 150 percent in its place: small after five seconds, whole under the pointer; it can be dragged, moves aside for the Start menu and for a press under it, and beside the
     pill a click reaches what lies there. The signs of two agents stand above each other, and the pointer over one names its chat.
   - Each of its windows bears a mark that the hands can read (`SetPropW`). None takes the focus or stands in the taskbar or in Alt+Tab. They can be seen over Parsec and in recordings, for who watches from afar needs Stop most.
+  - `marks::Sign` has the two states that came later, under "More signs" in `item-computer-use-in-a-chat`: "is starting Paint", and "waits for the mouse, Claude Code has it" with the pause and without the key.
   - A click on the words opens the chat, also when no window is open, and that window outlives this program: it is not started from within the runner's job.
   - A line that it does not know, another version of the runner and a closed input each end well.
   - Where things go is tested as plain functions. With the real screen: `live_on_screen_...` for order, focus, two monitors and a click.
