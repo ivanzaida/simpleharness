@@ -74,8 +74,7 @@ impl From<SendLater> for Element {
 struct Chosen {
   clock: Clock,
   choice: Signal<Choice>,
-  /// What of it stands in no list has a row there until the menu closes.
-  began: Signal<Choice>,
+  began_with: Signal<Choice>,
   /// The clock of Windows can be set between two minutes, and then only a press finds out that the time is over.
   looks_again: Signal<u32>,
 }
@@ -87,14 +86,14 @@ impl Chosen {
     Self {
       clock,
       choice: ctx.signal(usual),
-      began: ctx.signal(usual),
+      began_with: ctx.signal(usual),
       looks_again: ctx.signal(0),
     }
   }
 
   fn begins_with(&self, times: Option<&Times>) {
     let choice = Choice::begins_with(times, &self.now());
-    self.began.set(choice);
+    self.began_with.set(choice);
     self.choice.set(choice);
   }
 
@@ -332,7 +331,7 @@ impl Later {
     if !self.days.is_open() {
       return list;
     }
-    let (today, choice, began) = (now.date(), self.chosen.choice.get(), self.chosen.began.get());
+    let (today, choice, began) = (now.date(), self.chosen.choice.get(), self.chosen.began_with.get());
     let listed = (0..DAYS).filter_map(|after| today.checked_add(jiff::Span::new().days(after)).ok());
     let mut days: Vec<Date> = listed.collect();
     let others = [Some(began.day).filter(|day| *day > today), Some(choice.day)];
@@ -368,10 +367,10 @@ impl Later {
   }
 
   fn times(&self, later: &SendLater, now: &ZonedDateTime) -> Menu {
-    let (choice, began) = (self.chosen.choice.get(), self.chosen.began.get());
+    let (choice, began) = (self.chosen.choice.get(), self.chosen.began_with.get());
     let times = time_list::Times {
       chosen: choice.time,
-      begins: choice.first_to_come(now),
+      first_to_come: choice.first_to_come(now),
       odd_minute: Some(began.time.minute()),
     };
     time_list(&self.times, &later.part("times"), times, &self.on_time)
@@ -382,7 +381,7 @@ impl Later {
     if !self.repeats.is_open() {
       return list;
     }
-    let (chosen, began) = (self.chosen.choice.get().every, self.chosen.began.get().every);
+    let (chosen, began) = (self.chosen.choice.get().every, self.chosen.began_with.get().every);
     let mut all = REPEATS.to_vec();
     if !all.contains(&began) {
       let is_longer = |every: &Option<Every>| !matches!((every, began), (Some(Every::Minutes(every)), Some(Every::Minutes(began))) if *every < began);

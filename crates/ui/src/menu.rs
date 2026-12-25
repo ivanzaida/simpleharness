@@ -266,7 +266,7 @@ impl Menu {
     self
   }
 
-  /// For a second menu, which otherwise opens wherever there is more room: with this much above its line it opens there.
+  /// Heeded only in a second menu, which otherwise opens wherever there is more room.
   pub fn enough_above(mut self, enough: f32) -> Self {
     self.enough_above = enough;
     self
@@ -308,25 +308,24 @@ impl Menu {
     self.part(Part::Opens(item, Box::new(second)))
   }
 
-  /// The only thing in its menu: it reaches to the edges, and is made with the height that there is for it.
+  /// It has to be the only part of its menu, for no other gets any room.
   pub(crate) fn fills(self, fills: impl Fn(f32) -> Element + Send + Sync + 'static) -> Self {
     self.part(Part::Fills(Arc::new(fills)))
   }
 
-  /// Is told of each key before the menu and before the one that this is opened from: the left arrow would close it.
+  /// lurq closes a second menu with the left arrow before what stands in it hears of that.
   pub(crate) fn hears_first(mut self, hears: impl Fn(&KeyboardEvent) + Send + Sync + 'static) -> Self {
     self.hears_first = Some(Arc::new(hears));
     self
   }
 
-  /// By itself Tab closes a menu. With these it goes from one to the next and round, also out of a second menu that is opened
-  /// from one of them.
+  /// By itself Tab closes a menu of lurq.
   pub fn tab_goes_round(mut self, stops: impl IntoIterator<Item = ElementRef>) -> Self {
     self.stops = stops.into_iter().collect();
     self
   }
 
-  /// For a [`Self::page`]: gets the focus in place of what comes first.
+  /// Heeded when another [`Self::page`] is shown, and not as the menu opens.
   pub fn begins_at(mut self, element: &ElementRef) -> Self {
     self.begins_at = Some(element.clone());
     self

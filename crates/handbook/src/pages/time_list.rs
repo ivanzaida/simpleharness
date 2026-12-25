@@ -21,13 +21,13 @@ const fn time(hour: i8, minute: i8) -> Time {
 
 const ANY: Times = Times {
   chosen: time(9, 0),
-  begins: Some(time(0, 0)),
+  first_to_come: Some(time(0, 0)),
   odd_minute: None,
 };
 
 const TODAY: Times = Times {
   chosen: time(14, 25),
-  begins: Some(time(14, 21)),
+  first_to_come: Some(time(14, 21)),
   odd_minute: None,
 };
 
@@ -39,7 +39,7 @@ const ODD: Times = Times {
 
 const OVER: Times = Times {
   chosen: time(23, 55),
-  begins: None,
+  first_to_come: None,
   odd_minute: None,
 };
 

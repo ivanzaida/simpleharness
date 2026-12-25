@@ -1,6 +1,6 @@
 use std::iter::once;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use jiff::civil::Time;
@@ -9,7 +9,7 @@ use lurq::app::ctx::{Ctx, FocusHandle};
 use lurq::app::events::{KeyboardEvent, MouseEvent, ScrollEvent};
 use lurq::app::theme::IconSize;
 use lurq::components::{Column, Row, ScrollVertical, Text};
-use lurq::core::{ElementRef, Ref, Signal};
+use lurq::core::{Effect, ElementRef, Ref, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{Justify, ScrollState};
 use lurq::layout::scrollbar::ScrollBarStyle;
@@ -38,9 +38,8 @@ const ONE_NUMBER: Duration = Duration::from_secs(1);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Times {
   pub chosen: Time,
-  /// What is before it can be seen and not chosen, and with `None` nothing can.
-  pub begins: Option<Time>,
-  /// It has a line even if it is none of those that are five apart.
+  /// With `None` nothing can be chosen.
+  pub first_to_come: Option<Time>,
   pub odd_minute: Option<i8>,
 }
 
@@ -90,8 +89,8 @@ impl Times {
 
   fn is_to_come(self, hour: i8, minute: i8) -> bool {
     self
-      .begins
-      .is_some_and(|begins| (begins.hour(), begins.minute()) <= (hour, minute))
+      .first_to_come
+      .is_some_and(|first| (first.hour(), first.minute()) <= (hour, minute))
   }
 
   fn minute_in(self, hour: i8) -> Option<i8> {
@@ -130,9 +129,11 @@ struct Inner {
   minutes: Side,
   given: Mutex<Option<Given>>,
   typed: Mutex<Option<Typed>>,
+  untaken: Mutex<Option<(Lane, i8)>>,
   /// Whichever number comes to lie under a pointer that nobody has moved is not meant.
   is_at_rest: AtomicBool,
   pointed_at: Mutex<Option<(Lane, i8)>>,
+  _closes: Effect,
 }
 
 struct Side {
@@ -166,8 +167,21 @@ impl TimeList {
       scroll: ScrollState::new(),
       at: Signal::new(None),
     };
-    Self(Arc::new(Inner {
-      handle: Handle::new(ctx),
+    let handle = Handle::new(ctx);
+    // Tab, a press beside it and another menu that opens each close it in a way of their own.
+    let closes = |own: &Weak<Inner>| {
+      let (handle, own) = (handle.clone(), own.clone());
+      Effect::new(move || {
+        if !handle.is_open()
+          && let Some(own) = own.upgrade()
+        {
+          Self(own).takes_what_was_typed(None);
+        }
+      })
+    };
+    Self(Arc::new_cyclic(|own| Inner {
+      _closes: closes(own),
+      handle: handle.clone(),
       focus: ctx.focus_handle(),
       clock: Clock::of(ctx),
       keys: Keys::of(ctx),
@@ -175,6 +189,7 @@ impl TimeList {
       minutes: side(),
       given: Mutex::default(),
       typed: Mutex::default(),
+      untaken: Mutex::default(),
       is_at_rest: AtomicBool::new(true),
       pointed_at: Mutex::default(),
     }))
@@ -210,12 +225,21 @@ impl TimeList {
   }
 
   fn hears(&self, event: &KeyboardEvent) {
-    let is_plain = !(event.shift || event.ctrl || event.alt || event.meta);
-    if !self.0.handle.is_open() || !is_plain || event.composing || event.default_prevented() {
+    if !self.0.handle.is_open() || event.composing || event.default_prevented() {
       return;
     }
-    let given = lock(&self.0.given).clone();
-    let (Some(lane), Some(Given { times, .. })) = (self.focused(), given) else {
+    if event.key == "Escape" {
+      *lock(&self.0.untaken) = None;
+      return;
+    }
+    let is_digit = matches!(event.key.as_bytes(), [key] if key.is_ascii_digit());
+    // On a French keyboard the digits above the letters are typed with Shift.
+    let is_plain = !(event.ctrl || event.alt || event.meta) && (is_digit || !event.shift);
+    let Some(lane) = self.focused().filter(|_| is_plain) else {
+      return;
+    };
+    self.takes_what_was_typed(Some(lane));
+    let Some(Given { times, .. }) = lock(&self.0.given).clone() else {
       return;
     };
     let lit = times.lit(lane, self.side(lane).at.get_untracked());
@@ -230,11 +254,11 @@ impl TimeList {
       "Home" => numbers.first(),
       "End" => numbers.last(),
       "ArrowLeft" => {
-        self.goes_to(Lane::Hours);
+        self.goes_on_in(Lane::Hours);
         None
       }
       "ArrowRight" => {
-        self.goes_to(Lane::Minutes);
+        self.goes_on_in(Lane::Minutes);
         None
       }
       "Enter" | " " => {
@@ -243,7 +267,7 @@ impl TimeList {
         }
         None
       }
-      digit if digit.len() == 1 && digit.as_bytes()[0].is_ascii_digit() => {
+      digit if is_digit => {
         let to = (!is_held).then(|| self.types(times, lane, digit)).flatten();
         numbers.iter().find(|number| Some(**number) == to)
       }
@@ -255,6 +279,10 @@ impl TimeList {
     if let Some(to) = to.copied() {
       set(&self.side(lane).at, Some(to));
       self.brings_into_view(times, lane, to, None);
+      let mut untaken = lock(&self.0.untaken);
+      if is_digit || untaken.is_some() {
+        *untaken = Some((lane, to));
+      }
     }
   }
 
@@ -275,36 +303,64 @@ impl TimeList {
   }
 
   fn goes_to(&self, lane: Lane) {
+    self.takes_what_was_typed(Some(lane));
     if self.focused() != Some(lane) {
       self.0.focus.focus(&self.side(lane).own);
     }
   }
 
-  fn takes(&self, lane: Lane, number: i8) {
-    let Some(Given { times, on_choose }) = lock(&self.0.given).clone() else {
+  fn goes_on_in(&self, lane: Lane) {
+    self.goes_to(lane);
+    let Some(Given { times, .. }) = lock(&self.0.given).clone() else {
       return;
     };
-    if !times.can_be(lane, number) {
+    if let Some(lit) = times.lit(lane, self.side(lane).at.get_untracked()) {
+      self.brings_into_view(times, lane, lit, None);
+    }
+  }
+
+  fn takes_what_was_typed(&self, but_in: Option<Lane>) {
+    let typed = lock(&self.0.untaken).take_if(|(lane, _)| Some(*lane) != but_in);
+    if let Some((lane, number)) = typed {
+      self.chooses(lane, number);
+    }
+  }
+
+  fn takes(&self, lane: Lane, number: i8) {
+    self.takes_what_was_typed(Some(lane));
+    *lock(&self.0.untaken) = None;
+    *lock(&self.0.typed) = None;
+    if !self.chooses(lane, number) {
       return;
     }
-    let time = |hour, minute| Time::constant(hour, minute, 0, 0);
     match lane {
       Lane::Hours => {
-        let Some(minute) = times.minute_in(number) else {
-          return;
-        };
-        set(&self.0.hours.at, None);
         set(&self.0.minutes.at, None);
-        *lock(&self.0.typed) = None;
-        on_choose(time(number, minute));
-        self.brings_into_view(times, Lane::Minutes, minute, None);
-        self.goes_to(Lane::Minutes);
+        self.goes_on_in(Lane::Minutes);
       }
-      Lane::Minutes => {
-        self.0.handle.close();
-        on_choose(time(times.chosen.hour(), number));
-      }
+      Lane::Minutes => self.0.handle.close(),
     }
+  }
+
+  fn chooses(&self, lane: Lane, number: i8) -> bool {
+    let given = lock(&self.0.given).as_mut().and_then(|given| {
+      let times = &mut given.times;
+      let (hour, minute) = match lane {
+        Lane::Hours => (number, times.minute_in(number)?),
+        Lane::Minutes => (times.chosen.hour(), number),
+      };
+      // One press can take an hour and a minute, before the list is drawn again.
+      times.chosen = times
+        .is_to_come(hour, minute)
+        .then(|| Time::constant(hour, minute, 0, 0))?;
+      Some(given.clone())
+    });
+    let Some(Given { times, on_choose }) = given else {
+      return false;
+    };
+    set(&self.side(lane).at, None);
+    on_choose(times.chosen);
+    true
   }
 
   fn is_pointed_at(&self, lane: Lane, number: i8) {
@@ -332,7 +388,7 @@ fn place_of(times: Times, lane: Lane, number: i8) -> f32 {
   AROUND + at as f32 * STEP
 }
 
-/// `on_choose` is told of each hour and of the minute, and with a minute the list closes. It is made once, in `create`.
+/// `on_choose` is made once, in `create`.
 pub fn time_list(list: &TimeList, id: &str, times: Times, on_choose: &Arc<dyn Fn(Time) + Send + Sync>) -> Menu {
   *lock(&list.0.given) = Some(Given {
     times,
@@ -477,7 +533,6 @@ impl Component for OneSide {
   }
 }
 
-/// As wide as what is free beside the numbers, and clear of the round corners.
 fn in_the_margin(bar: &ScrollBarStyle) -> ScrollBarStyle {
   ScrollBarStyle {
     width: bar.width - 2.0 * bar.thumb_inset,
