@@ -720,6 +720,12 @@ impl Screen {
     self.turn();
   }
 
+  /// The window keeps its pixels, and what is in it gets less room.
+  pub fn scale(&mut self, factor: f32) {
+    self.tree.set_scale_factor(factor);
+    self.turn();
+  }
+
   pub fn move_to(&mut self, x: i32, y: i32) {
     self.tree.set_window_position(x, y);
     self.turn();
@@ -750,6 +756,15 @@ impl Screen {
     self.turn();
   }
 
+  /// For what is only there for a moment: `after` says when. `drawn` tells nothing new from then on.
+  #[track_caller]
+  pub fn picture_of_a_moment(&mut self, name: &str) {
+    self.pen();
+    if let Some(folder) = folder_of_pictures(std::env::var_os("SIMPLEHARNESS_PICTURES")) {
+      self.photograph(&folder.join(format!("{name}.png")));
+    }
+  }
+
   fn take(&mut self, file: &Path) {
     // The first pass asks for what a later one shows, and what moves is at its end by then.
     for _ in 0..3 {
@@ -758,6 +773,10 @@ impl Screen {
       self.tree.pass_headless(&mut self.app);
       self.settle();
     }
+    self.photograph(file);
+  }
+
+  fn photograph(&mut self, file: &Path) {
     let size = self.size;
     let camera = self.camera.get_or_insert_with(|| Camera::before(&mut self.tree, size));
     camera.take(&mut self.tree, &mut self.app, file);
