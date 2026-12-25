@@ -2,7 +2,8 @@
 //! can be of different versions: a line that one of them does not know is passed over, and what comes to a message later needs
 //! a default. It ends when its input closes.
 //!
-//! What somebody has typed and the title of a window have no place here.
+//! Neither what somebody has typed nor the title of a window has a place here. The name of the chat is all that comes from the
+//! person, for the pointer over the sign shows it.
 
 use std::time::Duration;
 
@@ -109,7 +110,7 @@ pub enum Act {
     way: Vec<Point>,
     lasts: Duration,
   },
-  /// After typing, scrolling or dragging.
+  /// It types, scrolls and drags no more, or the program that it wanted to start has not come.
   Rests,
   HasTheMouse(bool),
   WaitsForThePerson(bool),
