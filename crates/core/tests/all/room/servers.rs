@@ -31,7 +31,7 @@ fn told(in_front: &str) -> String {
 async fn talks() -> Web {
   Web::with(Script {
     tools: vec![tool("take")],
-    says: Some(WORDS.into()),
+    instructions: Some(WORDS.into()),
     ..Script::default()
   })
   .await

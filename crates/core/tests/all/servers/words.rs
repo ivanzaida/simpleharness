@@ -22,7 +22,7 @@ async fn says(words: &str) -> Web {
 async fn has(tools: Vec<Value>, words: &str) -> Web {
   Web::with(Script {
     tools,
-    says: Some(words.into()),
+    instructions: Some(words.into()),
     ..Script::default()
   })
   .await
@@ -183,7 +183,7 @@ async fn servers_are_heard_as_long_as_they_are_connected() {
 
   chat.servers.set(vec![off(&server)]);
   assert_eq!(told(&chat), "");
-  web.script().says = Some("Second.".into());
+  web.script().instructions = Some("Second.".into());
   chat.servers.set(vec![server]);
   chat.ready("web").await;
   hears("Second.");
@@ -215,7 +215,7 @@ async fn servers_that_were_started_again_are_heard_anew() {
     {
       let mut script = web.script();
       (script.session, script.streams) = (session, streams);
-      script.says = says.map(str::to_owned);
+      script.instructions = says.map(str::to_owned);
     }
     succeeds(chat.call("web__a", json!({})).await);
     let told = told(&chat);
@@ -225,7 +225,7 @@ async fn servers_that_were_started_again_are_heard_anew() {
     }
   }
 
-  let says = open("SAYS", "Ask for `facts`.");
+  let says = open("INSTRUCTIONS", "Ask for `facts`.");
   chat.servers.set(vec![program("program", "works", vec![says])]);
   chat.ready("program").await;
   let told = told(&chat);

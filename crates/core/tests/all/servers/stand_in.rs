@@ -55,8 +55,7 @@ pub struct Script {
   pub takes: Option<Vec<String>>,
   pub pages: HashMap<String, Value>,
   pub streams: bool,
-  /// In its greeting.
-  pub says: Option<String>,
+  pub instructions: Option<String>,
   /// Says that its tools are others whenever it is asked for them.
   pub restless: bool,
   /// It forgets those who came before when this changes.
@@ -251,7 +250,7 @@ async fn answer(State(shared): State<Arc<Shared>>, method: Method, headers: Head
   let arguments = &message["params"];
   let mut result = match asks.as_str() {
     asks if script.answers.contains_key(asks) => script.answers[asks].clone(),
-    "initialize" => greeting(script.says.as_deref()),
+    "initialize" => greeting(script.instructions.as_deref()),
     "tools/list" => {
       if script.restless {
         let _ = shared
@@ -331,14 +330,14 @@ fn empty(status: StatusCode) -> Response {
   Response::builder().status(status).body(Body::empty()).unwrap()
 }
 
-fn greeting(says: Option<&str>) -> Value {
+fn greeting(instructions: Option<&str>) -> Value {
   let mut greeting = json!({
     "protocolVersion": "2025-11-25",
     "capabilities": {"tools": {"listChanged": true}, "resources": {}},
     "serverInfo": {"name": "stand-in", "version": "1"}
   });
-  if let Some(says) = says {
-    greeting["instructions"] = says.into();
+  if let Some(instructions) = instructions {
+    greeting["instructions"] = instructions.into();
   }
   greeting
 }
@@ -432,7 +431,7 @@ fn servers_program_that_stands_in() {
     }
     let arguments = &message["params"];
     let result = match (message["method"].as_str().unwrap(), arguments["name"].as_str()) {
-      ("initialize", _) => greeting(std::env::var("SAYS").ok().as_deref()),
+      ("initialize", _) => greeting(std::env::var("INSTRUCTIONS").ok().as_deref()),
       ("tools/list", _) => json!({"tools": tools}),
       (_, Some("facts")) => said(
         &json!({

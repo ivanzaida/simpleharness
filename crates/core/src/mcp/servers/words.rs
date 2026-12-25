@@ -19,8 +19,7 @@ pub struct ServerWords {
 #[derive(Clone)]
 pub struct Words {
   pub text: String,
-  /// In bytes.
-  pub missing: usize,
+  pub missing_bytes: usize,
 }
 
 impl Words {
@@ -32,7 +31,7 @@ impl Words {
     let text = hidden.text(seen(&spaces).collect());
     let whole = Self {
       text: text.trim().into(),
-      missing: 0,
+      missing_bytes: 0,
     };
     (!whole.text.is_empty()).then(|| whole.up_to(LONGEST))
   }
@@ -44,7 +43,7 @@ impl Words {
     let text = seen.trim_end();
     Self {
       text: text.into(),
-      missing: self.missing + self.text.len() - text.len(),
+      missing_bytes: self.missing_bytes + self.text.len() - text.len(),
     }
   }
 }
