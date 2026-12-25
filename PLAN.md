@@ -678,7 +678,7 @@ is drawn on the page `Side Pane`.
   sign-ins of your own pages. All others that you open are yours alone until you let agents in. Yours stay signed in, apart from your
   Edge and Chrome; those of servers on this PC are kept for the project; those of a page that an agent has opened end with it.
 - An agent in a page waits while you click, type or scroll there. "Take over" puts it out until you give the page back.
-- Closing the pane or a tab while an agent is using a page asks first, with Close and Cancel. After Close the agent is told and goes on
+- Closing the pane or a tab while an agent is using a page asks first, in the pane. If it is closed anyway, the agent is told and goes on
   without the page. Where no agent is using one, closing the pane only puts it away, and its pages stay on the card `Browser`.
 - For what is yours to do, such as signing in, it asks you and waits. No script of an agent runs in a page of the pane, for it could read
   a password while you type it.
