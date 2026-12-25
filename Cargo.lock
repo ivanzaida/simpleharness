@@ -4301,6 +4301,7 @@ dependencies = [
  "jiff",
  "pdf-extract",
  "process-wrap",
+ "pulldown-cmark",
  "reqwest",
  "rmcp",
  "rusqlite",

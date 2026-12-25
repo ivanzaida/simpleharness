@@ -74,3 +74,16 @@ class Ui(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError):
             dev.ui("two")
         self.assertEqual(self.window.begun, 1)
+
+
+class Open(unittest.TestCase):
+    def test_open_puts_the_symbol_of_the_notices_beside_the_program(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(dev, "TARGET", Path(folder)), mock.patch.object(dev, "cargo"):
+            (Path(folder) / "debug").mkdir()
+            for program in ("simpleharness", "simpleharness-runner", "simpleharness-pdf"):
+                (Path(folder) / f"debug/{program}.exe").touch()
+            with mock.patch.object(dev.subprocess, "Popen") as started, contextlib.redirect_stdout(io.StringIO()):
+                dev.open_app()
+            program = started.call_args.args[0][0]
+            symbol = program.with_name("simpleharness.png").read_bytes()
+        self.assertEqual(symbol, (dev.ROOT / "designs/icon/256.png").read_bytes())

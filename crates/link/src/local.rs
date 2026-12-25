@@ -1,6 +1,7 @@
 //! The runner's program claims the [`Pipe`] before it touches anything in the folder, and drops it last of all:
 //! from then on the next runner can start.
 
+pub mod door;
 mod person;
 mod pipe;
 mod start;
