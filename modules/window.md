@@ -380,6 +380,7 @@ how they are used in `examples/` and `tests/`.
 | 73 | 6 | The line around the window goes round its corners | round-corners | merged |
 | 74 | 6 | The row under a message shows only under the pointer, and fades | row-on-hover | merged |
 | 75 | 6 | Every control shows the hand, and the message box the text cursor only where one writes | right-cursor | merged |
+| 76 | 9 | The last small things | last-things | planned |
 | 77 | 7 | The runner knows how much of an account is used | usage-asked | merged |
 | 78 | 7 | The card, the rows and the menu lines of usage | usage-parts | merged |
 | 79 | 8 | Usage in the window | usage-shown | merged |
@@ -2215,6 +2216,31 @@ how they are used in `examples/` and `tests/`.
   - Other fields to write in, those of the settings and of the dialogs, have the text cursor over their text, and the hand or the arrow over what else stands in them.
   - A test of the handbook goes over every page and holds that whatever can be pressed shows the hand and whatever is disabled does not, so that a new component cannot forget it.
 - **Not here.** Cursors for dragging a pane wider or moving the window.
+
+### 76. The last small things
+
+- **Goal.** What the reviews of the other tasks have left is mended, so that nothing known is left in the window.
+- **Files.** Those that are named with each point. Of the other tasks only 91, 93 and 94 of `modules/everyday.md` are still being built, and they touch little of the window.
+- **Done when.**
+  - *Focus.* With a pane open in a window of 836 to 1363 pixels, the settings that were opened from the sidebar lying over the page keep the focus on their entry (`frame/room/focus.rs`, `is_way_there`: the sidebar asks for its button only where the sidebar of the settings has no place). A test at 1180 pixels.
+  - *Focus.* If a change to be allowed takes the place of a pane that has the focus, the focus goes into the new pane, never onto a button that allows (`chat/asking.rs`, `opens_what_is_proposed`).
+  - *Approval.* What an agent wants to type into a running command is shown as a command is: whole, in a card over the row, if it has several lines or does not fit into one.
+  - *Wheel.* With the wheel held down one scrolls in the body of a dialog (`ui/dialog/sheet.rs`) and in the card of the agent menu (`ui/agent_menu.rs`) as everywhere else.
+  - *Sidebar.* A jump to a chat far down shows no frame in which the other rows are missing. Five comments that say what something is give way to names: `ui/sidebar/near.rs` (`STEP`, `and`), `app/sidebar/chat.rs` (`Held`), `scrolls_away` in the app's tests, `HIGHER` in those of `ui`.
+  - *The row under a message.* A row that is made under a pointer at rest, exactly where the copy button or the time comes, is not drawn whole for one frame before it fades in (`chat/transcript/under.rs`, `ui/under_message.rs`: `within_style` lights it before `is_drawn`; lurq `runtime.rs` 3588 to 3617, `node.rs` 6180). The test holds the first frame that has the row, with the pointer on `under-2-copy`.
+  - *A long message.* Unfolding one that moves the view by more than 256 pixels at once keeps what was selected in it (`ui/controls/scrolled.rs`: the row that the list holds on to can be dropped then). Try it first: if nothing is lost, leave the code and write the test.
+  - *Handbook.* On the page `agent_menu`, in the menu `not-listed`, the account opens its own menu instead of closing the whole one (`handbook/pages/agent_menu.rs`: the menu `accounts` stands beside the other one and not in it, unlike in `menus.rs`).
+  - *Tests.* `whole_asks_nobody_any_more_when_the_runner_was_killed` waits until the runner has written the question before it ends it. A test holds that the details of a chat are scrolled as before after a visit to the settings.
+  - *Time.* `Guard` in `crates/ui/src/approval.rs` and `leads_on_after_a_second_press` in `crates/app/src/frame/room/focus.rs` measure by the time of day, so a clock that is set back lets Allow through too early. `Clock::passed()` of `ui` serves both, once it can be seen from the app.
+  - From 78: in the card of usage "Week, Sonnet" (85 px) loses its last letters when it is at 100 % and resets on a Monday or a Wednesday, for about 80 px are left; it is whole under the pointer. Look whether the column can have 6 px more there.
+  - From 72, found besides: points far in right below a plain line (`Files:\n    - a.rs\n    - b.rs`) are shown as words with a dash; models write that often, so it belongs into this task. Rarer and left: `1. a\n  - b`, then a block of code with two spaces, then `  - c`: the point `c` is not inside item 1; `999. a\n  1. b\n1000. c` shows 1000 as words; a closing fence left alone inside a paragraph is taken for an opening one.
+  - From 79, look once: the new handbook state "Extra usage, and a plan that is not known" as a picture, and the frames of usage beside their pictures in light.
+  - From 65: in a narrow window "Remove from list" in a project's menu by keyboard, then Esc, leaves the focus nowhere. 529d444c mended this for chats only.
+  - From 65, look: `crates/app/src/settings/lines.rs:55` reads `is_attached` as "is there now". Can a control there go while its line stays? If so, as `Dialogs::has_or_still_draws` does it.
+  - From 65, for `docs/lurq-faults.md`, once 92 is in and only if 0.87.0 still has it: what another thread writes can stay undrawn until something beside it changes (`Ctx::mark_dirty_targets` against `refresh_dirty_subtrees`). The example is `E:/projects/simpleharness/target/handover/tools/task-65/lurq-lost-update.rs`: it lost 27 of 185,493 writes.
+  - From 92: `whole_names_puts_away_and_deletes_a_chat` fails now and then under load (4 of 32 on lurq 0.85, 5 of 28 on 0.87). "Bring back" keeps its menu open until the answer comes, the test waits only for `chat-1`, and its next press on `title-bar-name` closes that menu. Probably `window.awaits_that_it_is_gone("chat-bring-back")` after `window.awaits_id("chat-1")` in `crates/app/tests/all/whole/work.rs`. This is the test that failed on 24 December at 20:31 as well.
+  - From 88: the table of commands in `AGENTS.md` names `dev.py notice <number> [away]`.
+- **Not here.** Anything new. What concerns the runner alone is task 95 of `modules/everyday.md`.
 
 ### 77. The runner knows how much of an account is used
 
