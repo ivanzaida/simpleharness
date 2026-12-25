@@ -109,7 +109,7 @@ fn plan(word: String) -> String {
     "prolite" => "Pro",
     "pro" => "Pro (More)",
     "promax" => "Pro (Max)",
-    "hc" | "ent26" => "Enterprise",
+    "hc" | "hc_consumption" | "ent26" | "law" | "finserv" => "Enterprise",
     "enterprise_cbp_automation" => "Enterprise (Automation)",
     "enterprise_cbp_usage_based" => "Enterprise CBP Usage Based",
     "self_serve_business_prolite" => "Self Serve Business ProLite",
