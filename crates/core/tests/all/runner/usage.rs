@@ -10,7 +10,7 @@ use simpleharness_core::settings::{SettingsError, SettingsStore};
 use simpleharness_core::tools::ToolCall;
 use simpleharness_core::work::Means;
 use simpleharness_core::work::room::Agents;
-use simpleharness_link::agent::{AccountUsage, Quota, Unsaid, UsedLimit};
+use simpleharness_link::agent::{AccountUsage, Amount, Money, Quota, Unsaid, UsedLimit};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::{Change, Typed};
 use simpleharness_link::told::Told;
@@ -411,6 +411,53 @@ fn runner_asks_after_a_turn_how_much_is_used() {
   });
 }
 
+fn dollars(left: i64) -> Said {
+  let money = Money {
+    currency: "USD".into(),
+    left: Amount(left * 1_000_000),
+    paid_in: None,
+    given: None,
+  };
+  Ok(Some(Quota {
+    money: vec![money],
+    ..Quota::default()
+  }))
+}
+
+#[test]
+fn runner_takes_a_limit_back_once_the_account_says_that_it_has_money() {
+  let makers = Makers::default();
+  near_that_asks_again_after(Duration::ZERO, &makers, async |near| {
+    let mut screen = Screen::following(near).await;
+    let api = screen.add_account("Main", "http://127.0.0.1:9").await;
+    makers.is(&api, Source::Server);
+    let fails = |error| makers.all().turns.push_back(Box::new(|_, _| Box::pin(async { Err(error) })));
+    let agent = || "Main".to_owned();
+    let limits = |screen: &Screen| screen.limits.as_ref().unwrap().len();
+
+    fails(AgentError::OutOfMoney { agent: agent() });
+    takes_a_turn(near, &mut screen, &api).await;
+    makers.answers(&api, dollars(0)).await;
+    let said = |screen: &Screen| Some(of(screen, &api)?.said.as_ref()?.quota.money[0].left);
+    screen.until(|screen| said(screen) == Some(Amount(0))).await;
+    assert_eq!(limits(&Screen::following(near).await), 1);
+
+    screen.done(usage(&api, true)).await;
+    makers.answers(&api, dollars(20)).await;
+    screen.until(|screen| limits(screen) == 0).await;
+
+    fails(AgentError::AtLimit {
+      agent: agent(),
+      model: None,
+      until: Some(SystemTime::now() + Duration::from_secs(60 * 60)),
+    });
+    takes_a_turn(near, &mut screen, &api).await;
+    makers.answers(&api, dollars(19)).await;
+    screen.until(|screen| said(screen) == Some(Amount(19_000_000))).await;
+    assert_eq!(limits(&Screen::following(near).await), 1, "it was not the money that was missing");
+  });
+}
+
 #[test]
 fn runner_asks_after_a_turn_only_if_a_window_wants_to_hear_it() {
   let makers = Makers::default();
@@ -425,9 +472,13 @@ fn runner_asks_after_a_turn_only_if_a_window_wants_to_hear_it() {
 }
 
 fn near_that_asks_again_after_a_moment(makers: &Makers, test: impl AsyncFnOnce(&Near)) {
+  near_that_asks_again_after(A_MOMENT, makers, test);
+}
+
+fn near_that_asks_again_after(usage_not_twice_within: Duration, makers: &Makers, test: impl AsyncFnOnce(&Near)) {
   let folder = tempfile::tempdir().unwrap();
   let means = Means {
-    usage_not_twice_within: A_MOMENT,
+    usage_not_twice_within,
     ..means(Arc::new(makers.clone()))
   };
   near_in(folder.path(), means, test);

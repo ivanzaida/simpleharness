@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
-use simpleharness_link::agent::{Limit, Quota};
+use simpleharness_link::agent::{Amount, Limit, Quota};
 use tokio::sync::{Mutex, watch};
 use tokio::time::sleep;
 use tokio_util::task::AbortOnDropHandle;
@@ -201,6 +201,12 @@ impl Watched {
     };
     self.list.reached(limit, begun);
   }
+
+  fn has_money(&self, begun: Instant) {
+    // Where a time was named, the balance was not what was missing.
+    let is_of_money = |noted: &Noted| noted.limit.model.is_none() && noted.limit.until.is_none();
+    self.list.went_well(&self.account, begun, is_of_money);
+  }
 }
 
 impl Agent for Watched {
@@ -223,10 +229,7 @@ impl Agent for Watched {
       let begun = Instant::now();
       let standing = self.agent.standing().await;
       match &standing {
-        // Where a time was named, the balance was not what was missing.
-        Ok(_) if self.agent.standing_knows_the_balance() => self.list.went_well(&self.account, begun, |noted| {
-          noted.limit.model.is_none() && noted.limit.until.is_none()
-        }),
+        Ok(_) if self.agent.standing_knows_the_balance() => self.has_money(begun),
         Ok(_) => {}
         Err(error) => self.failed(error, begun),
       }
@@ -243,7 +246,16 @@ impl Agent for Watched {
   }
 
   fn usage(&self) -> BoxFuture<'_, Result<Option<Quota>, AgentError>> {
-    self.agent.usage()
+    Box::pin(async {
+      let begun = Instant::now();
+      let usage = self.agent.usage().await;
+      if let Ok(Some(quota)) = &usage
+        && quota.money.iter().any(|money| money.left > Amount(0))
+      {
+        self.has_money(begun);
+      }
+      usage
+    })
   }
 
   fn takes_messages(&self) -> bool {

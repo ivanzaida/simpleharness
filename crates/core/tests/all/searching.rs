@@ -115,7 +115,7 @@ impl Office {
     let limits = Arc::new(Limits::open(store.clone(), settings.clone()).await.unwrap());
     let cast = Cast::default();
     let agents = Arc::new(cast.clone());
-    let usage = Usage::open(store, settings.clone(), agents.clone(), NOT_TWICE_WITHIN);
+    let usage = Usage::open(store, settings.clone(), agents.clone(), limits.clone(), NOT_TWICE_WITHIN);
     let usage = Arc::new(usage.await.unwrap());
     Self {
       searching: Searching::new(settings.clone(), agents, limits.clone(), usage.clone()),
