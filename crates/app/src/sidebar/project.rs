@@ -17,8 +17,8 @@ use simpleharness_ui::theme::Space;
 
 use super::chat::{ListedChat, WithFocusOrName};
 use super::filed::{Files, most_urgent};
-use super::here::{Here, Row};
-use super::onward::Onward;
+use super::here::{Asked, Here, Row};
+use super::onward::{Lists, Onward};
 use crate::desk::Desk;
 use crate::frame::room::{Layout, Part};
 use crate::place::{Dialog, Page, Place};
@@ -58,10 +58,7 @@ impl Component for ListedProject {
     let ProjectProps { folder, is_archive, .. } = ctx.props::<ProjectProps>().clone();
     let files = ctx.use_context::<Files>().expect("the sidebar provides them");
     let here = ctx.use_context::<Here>().expect("the sidebar provides it");
-    let folds = match is_archive {
-      true => here.folded_in_archive.clone(),
-      false => desk.known.remembered().folded.clone(),
-    };
+    let folds = folds(&desk, &here, is_archive);
     let folded = {
       let (known, folder, folds) = (desk.known.clone(), folder.clone(), folds.clone());
       ctx.memo(move || {
@@ -183,12 +180,20 @@ impl ListedProject {
   }
 }
 
+fn folds(desk: &Desk, here: &Here, is_archive: bool) -> Signal<Arc<BTreeSet<String>>> {
+  match is_archive {
+    true => here.folded_in_archive.clone(),
+    false => desk.known.remembered().folded.clone(),
+  }
+}
+
 struct ChatsOfProject {
   chats: Memo<Arc<[ChatId]>>,
   least_with_shown: Memo<usize>,
   most: Signal<usize>,
   near: Near,
   has_shrunk: Ref<bool>,
+  first_of_shrunk: Asked,
   onward: Onward,
   whole: ProjectWithChats,
   more: ElementRef,
@@ -201,7 +206,10 @@ impl Component for ChatsOfProject {
     let ProjectProps { folder, is_archive, .. } = ctx.props::<ProjectProps>().clone();
     let files = ctx.use_context::<Files>().expect("the sidebar provides them");
     let here = ctx.use_context::<Here>().expect("the sidebar provides it");
-    let chats = ctx.memo(move || files.with(|files| files.in_project(&folder, is_archive)));
+    let chats = {
+      let (files, folder) = (files.clone(), folder.clone());
+      ctx.memo(move || files.with(|files| files.in_project(&folder, is_archive)))
+    };
     let least_with_shown = {
       let (chats, here) = (chats.clone(), here.clone());
       ctx.memo(move || {
@@ -213,11 +221,20 @@ impl Component for ChatsOfProject {
     let onward = ctx.use_context::<Onward>().expect("the sidebar provides it");
     let with_focus_or_name = WithFocusOrName(Signal::new(BTreeSet::new()));
     ctx.provide(with_focus_or_name.clone());
+    let most = Signal::new(FIRST);
+    let first_of_shrunk = here.first_of_shrunk().clone();
     let scrolls_to = {
-      let (chats, asked) = (chats.clone(), here.asked().clone());
+      let asked = [here.asked(), onward.asked(), &first_of_shrunk].map(Asked::clone);
+      let (folds, most) = (folds(&Desk::of(ctx), &here, is_archive), most.clone());
       move || {
-        let asked = asked.waits_for();
-        chats.with(|chats| chats.iter().position(|chat| Some(*chat) == asked))
+        let asked = asked.each_ref().map(Asked::waits_for);
+        let (folded, most) = (folds.get(), most.get());
+        files.with(|files| {
+          let own = files.projects.iter().position(|own| own.folder == folder)?;
+          let lists = Lists::of(&files.projects, is_archive, &folded);
+          let mut asked = asked.into_iter().flatten();
+          asked.find_map(|chat| lists.rows_to(chat, own, most))
+        })
       }
     };
     let are_kept = {
@@ -230,7 +247,6 @@ impl Component for ChatsOfProject {
       }
     };
     let near = Near::keeping_out_of_view(ctx, are_kept, scrolls_to);
-    let most = Signal::new(FIRST);
     ctx.on_effect({
       let (least_with_shown, most) = (least_with_shown.clone(), most.clone());
       move || {
@@ -246,6 +262,7 @@ impl Component for ChatsOfProject {
       most,
       near,
       has_shrunk: Ref::new(false),
+      first_of_shrunk,
       onward,
       whole: ctx.use_context::<ProjectWithChats>().expect("the project provides it"),
       more: ElementRef::new(),
@@ -257,7 +274,6 @@ impl Component for ChatsOfProject {
     let folder = ctx.props::<ProjectProps>().folder.clone();
     let (chats, least_with_shown, most) = (self.chats.get(), self.least_with_shown.get(), self.most.get());
     if self.has_shrunk.get() {
-      self.has_shrunk.set(false);
       ctx.scroll_into_view(&self.whole.0);
       ctx.focus(&self.more);
     }
@@ -276,11 +292,13 @@ impl Component for ChatsOfProject {
     });
     let less = (chats.len().min(most) > least_with_shown).then(|| {
       let (most, has_shrunk) = (self.most.clone(), self.has_shrunk.clone());
+      let (first_of_shrunk, first) = (self.first_of_shrunk.clone(), chats[0]);
       sidebar_link("chevron-up", &words.t("common.show_less"))
         .id(format!("project-{folder}-show-less"))
         .key("less")
         .on_click(move |_| {
           has_shrunk.set(true);
+          first_of_shrunk.asks_for(first);
           most.set(least_with_shown);
         })
     });
@@ -293,5 +311,12 @@ impl Component for ChatsOfProject {
       .child(list)
       .with_children(more)
       .with_children(less)
+  }
+
+  fn after_layout(&self) {
+    if self.has_shrunk.get() {
+      self.has_shrunk.set(false);
+      self.first_of_shrunk.answers_all();
+    }
   }
 }

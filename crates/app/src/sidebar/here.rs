@@ -25,6 +25,7 @@ pub struct Here {
   pub row: Memo<Option<Arc<Row>>>,
   pub folded_in_archive: Signal<Arc<BTreeSet<String>>>,
   asked: Asked,
+  first_of_shrunk: Asked,
   on_page: Option<Memo<bool>>,
 }
 
@@ -60,6 +61,7 @@ impl Here {
       row,
       folded_in_archive: Signal::new(Arc::default()),
       asked: Asked::default(),
+      first_of_shrunk: Asked::default(),
       on_page: ctx.use_context::<OnPage>().map(|OnPage(is_on_page)| is_on_page),
     };
     here.asks_as_it_opens(ctx, desk);
@@ -123,6 +125,10 @@ impl Here {
     &self.asked
   }
 
+  pub fn first_of_shrunk(&self) -> &Asked {
+    &self.first_of_shrunk
+  }
+
   pub fn is_news(&self, asked: u64) -> bool {
     let is_on_page = || self.on_page.as_ref().is_none_or(Memo::get);
     self.asked.is_news(asked) && is_on_page()
@@ -165,5 +171,9 @@ impl Asked {
     if self.is_news(asked) {
       self.answered.set(asked);
     }
+  }
+
+  pub fn answers_all(&self) {
+    self.answers(self.last.get_untracked().map_or(0, |(_, number)| number));
   }
 }
