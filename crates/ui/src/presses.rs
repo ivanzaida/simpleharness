@@ -110,6 +110,16 @@ impl Presses {
     }
   }
 
+  pub(crate) fn are_a_double_click(&self) -> bool {
+    match &*self.lock() {
+      Last {
+        before: Some(before),
+        now: Some(now),
+      } => before.by.is_some() && before.is_near(now) && before.is_unseen_by(now, now.made),
+      _ => false,
+    }
+  }
+
   pub(crate) fn go_by(&self, clock: &Clock) {
     self.0.clock.get_or_init(|| clock.clone());
   }

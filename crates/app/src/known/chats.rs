@@ -6,6 +6,7 @@ mod waiting;
 pub use list::OfList;
 pub use sending::{send, stop, try_again, waits, waits_no_more};
 pub use stand::OfLook;
+use waiting::hold_again;
 pub use waiting::{hold_planned, let_go_planned, put_back, put_back_all, send_now, take_out, tell_now};
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,6 +20,7 @@ use simpleharness_link::messages::{Ask, Refusal, Reply, Until};
 use simpleharness_ui::signals::{Truth, set};
 use tokio_util::sync::CancellationToken;
 
+use crate::known::changing::Changing;
 use crate::known::connection::{self, asking};
 use crate::known::{Choosing, Known, OpenChat, accounts, lock, remembered};
 use crate::place::Place;
@@ -188,10 +190,7 @@ fn look(known: &Known, chat: &OpenChat, id: ChatId) {
     return;
   };
   let opened = asking(known, Ask::Open { chat: id, after, look });
-  // The runner before this one has held them back for this window, and this one does not know of it.
-  for planned in chat.planned_in_box() {
-    hold_planned(chat, planned, |_| {});
-  }
+  hold_again(chat);
   let (window, own) = (Arc::downgrade(&known.0), chat.clone());
   known.spawn(async move {
     let opened = opened.await;
@@ -326,6 +325,7 @@ pub struct Unsent {
   pub in_new: String,
   pub project_of_new: Option<String>,
   pub in_begun: BTreeMap<ChatId, String>,
+  pub changing: BTreeMap<ChatId, Vec<Changing>>,
 }
 
 pub fn unsent(known: &Known) -> Unsent {
@@ -333,7 +333,7 @@ pub fn unsent(known: &Known) -> Unsent {
 }
 
 pub fn write_unsent(known: &Known, unsent: Unsent) {
-  let chat = list(known).change(|list| list.put_unsent(unsent.in_begun));
+  let chat = list(known).change(|list| list.put_unsent(unsent.in_begun, unsent.changing));
   if chat.draft.text.with_untracked(String::is_empty) {
     set(&chat.draft.text, unsent.in_new);
     let settings = known.0.settings.get_untracked();

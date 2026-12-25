@@ -1,0 +1,237 @@
+use std::collections::BTreeSet;
+use std::iter::successors;
+use std::mem;
+use std::sync::Arc;
+
+use lurq::core::Signal;
+use serde::{Deserialize, Serialize};
+use simpleharness_link::later::{Every, Times};
+use simpleharness_link::messages::{Refusal, TakenOut, With};
+use simpleharness_ui::signals::set;
+
+use crate::known::{Attached, Draft, Editing, Edits, OpenChat};
+
+const MINUTE: u64 = 60_000;
+
+/// A planned message is the runner's, also while its words are changed here.
+#[derive(Clone, PartialEq)]
+pub struct Held {
+  pub was: AsPlanned,
+  pub is: Is,
+}
+
+#[derive(Clone, PartialEq)]
+pub enum Is {
+  There {
+    pictures: Arc<[Attached]>,
+  },
+  /// The window before this one has left it here, and the runner has yet to say whether it is still planned.
+  AskedFor {
+    left_out: BTreeSet<usize>,
+  },
+  /// Also if somebody else has changed it.
+  Gone {
+    has_own_words: bool,
+  },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AsPlanned {
+  pub text: String,
+  pub pictures: usize,
+  pub with: With,
+  pub times: Times,
+}
+
+/// It stays with the runner while there is no window.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Changing {
+  planned: u64,
+  was: AsPlanned,
+  text: String,
+  left_out: BTreeSet<usize>,
+  with: Option<With>,
+}
+
+impl Changing {
+  pub fn length(&self) -> usize {
+    self.text.len() + self.was.text.len()
+  }
+}
+
+impl AsPlanned {
+  fn of(taken: &TakenOut) -> Self {
+    let TakenOut { message, with, times } = taken;
+    Self {
+      text: message.text.clone(),
+      pictures: message.images.len(),
+      with: with.clone(),
+      times: times
+        .clone()
+        .unwrap_or_else(|| unreachable!("the runner says when a planned one goes")),
+    }
+  }
+
+  /// A series that has gone once meanwhile is still the same.
+  fn is_still(&self, now: &Self) -> bool {
+    let (own, other) = (&self.times, &now.times);
+    let goes_as_before = match own.every {
+      None => own.next == other.next,
+      Some(Every::Day | Every::Weekday) => own.clock == other.clock,
+      Some(Every::Minutes(every)) => own.next.abs_diff(other.next).is_multiple_of(u64::from(every) * MINUTE),
+    };
+    (&self.text, self.pictures, &self.with, own.every) == (&now.text, now.pictures, &now.with, other.every)
+      && goes_as_before
+  }
+}
+
+impl Held {
+  pub fn taken(taken: TakenOut) -> (Self, Draft) {
+    let was = AsPlanned::of(&taken);
+    let pictures = Attached::told_apart(taken.message.images);
+    let draft = Draft::new(taken.message.text, pictures.clone());
+    let is = Is::There { pictures };
+    (Self { was, is }, draft)
+  }
+
+  fn left_out(&self, draft: &Draft) -> BTreeSet<usize> {
+    match &self.is {
+      Is::There { pictures } => draft.pictures.with_untracked(|there| {
+        let is_there = |own: &Attached| {
+          there
+            .iter()
+            .any(|there| Arc::ptr_eq(&there.image.bytes, &own.image.bytes))
+        };
+        let left_out = pictures.iter().enumerate().filter(|(_, own)| !is_there(own));
+        left_out.map(|(at, _)| at).collect()
+      }),
+      Is::AskedFor { left_out } => left_out.clone(),
+      Is::Gone { .. } => BTreeSet::new(),
+    }
+  }
+
+  fn has_own_words(&self, draft: &Draft) -> bool {
+    let before: &[Attached] = match &self.is {
+      Is::There { pictures } => pictures,
+      Is::AskedFor { .. } | Is::Gone { .. } => &[],
+    };
+    draft.text.with_untracked(|text| *text != self.was.text) || draft.pictures.with_untracked(|own| **own != *before)
+  }
+}
+
+impl OpenChat {
+  /// The one on top comes last.
+  pub(super) fn changing(&self) -> Vec<Changing> {
+    let mut with = self.chosen.get_untracked();
+    let changing = successors(self.editing.get_untracked(), |editing| {
+      editing.stood_there_before.clone()
+    });
+    let changing = changing.filter_map(|editing| {
+      let with = match &editing.what {
+        Edits::Waiting { chosen_before, .. } | Edits::Planned { chosen_before, .. } => {
+          mem::replace(&mut with, chosen_before.clone())
+        }
+        Edits::Earlier { .. } => None,
+      };
+      let Edits::Planned { number, held, .. } = &editing.what else {
+        return None;
+      };
+      let held = held.get_untracked();
+      Some(Changing {
+        planned: *number,
+        text: editing.draft.text.get_untracked(),
+        left_out: held.left_out(&editing.draft),
+        was: held.was,
+        with,
+      })
+    });
+    let mut changing: Vec<_> = changing.collect();
+    changing.reverse();
+    changing
+  }
+
+  pub(super) fn goes_on_changing(&self, changing: Vec<Changing>) {
+    for Changing {
+      planned,
+      was,
+      text,
+      left_out,
+      with,
+    } in changing
+    {
+      let held = Held {
+        was,
+        is: Is::AskedFor { left_out },
+      };
+      let editing = Editing {
+        what: Edits::Planned {
+          number: planned,
+          held: Signal::new(held),
+          chosen_before: self.chosen.get_untracked(),
+        },
+        draft: Draft::new(text, Arc::default()),
+        stood_there_before: self.editing.get_untracked(),
+      };
+      self.chosen.set(with);
+      self.editing.set(Some(Arc::new(editing)));
+    }
+  }
+
+  /// To a window that has held it before, the runner also says `None` as long as it has not noticed that the line to that one was
+  /// cut. So it stays in the box then, and whoever sends it hears whether it is gone.
+  pub(super) fn is_held_again(&self, planned: u64, answer: Result<Option<TakenOut>, Refusal>) {
+    let mut all = successors(self.editing.get_untracked(), |editing| {
+      editing.stood_there_before.clone()
+    });
+    let Some(editing) = all.find(|editing| editing.planned() == Some(planned)) else {
+      if matches!(answer, Ok(Some(_))) {
+        self.let_go_planned(planned);
+      }
+      return;
+    };
+    let (Edits::Planned { held, .. }, draft) = (&editing.what, &editing.draft) else {
+      unreachable!("only a planned one has this number");
+    };
+    let before = held.get_untracked();
+    let gone = || Held {
+      was: before.was.clone(),
+      is: Is::Gone {
+        has_own_words: before.has_own_words(draft),
+      },
+    };
+    let is_asked_for = matches!(before.is, Is::AskedFor { .. });
+    match answer {
+      Ok(Some(_)) if matches!(before.is, Is::Gone { .. }) => self.let_go_planned(planned),
+      Ok(Some(taken)) => {
+        let was = AsPlanned::of(&taken);
+        // The runner can have taken what was sent from here, and have gone before it said so.
+        let is_own_change = draft.text.with_untracked(|text| *text == was.text);
+        if !before.was.is_still(&was) && !is_own_change {
+          self.let_go_planned(planned);
+          held.set(gone());
+          return;
+        }
+        let is = match &before.is {
+          Is::AskedFor { left_out } => {
+            let pictures = Attached::told_apart(taken.message.images);
+            let stays = |(at, _): &(usize, &Attached)| was.pictures != before.was.pictures || !left_out.contains(at);
+            let stay = pictures.iter().enumerate().filter(stays);
+            let stay: Vec<_> = stay.map(|(_, picture)| picture.clone()).collect();
+            draft
+              .pictures
+              .update(|own| *own = stay.iter().chain(&**own).cloned().collect());
+            Is::There { pictures }
+          }
+          is => is.clone(),
+        };
+        set(held, Held { was, is });
+      }
+      Ok(None) if is_asked_for => held.set(gone()),
+      Err(refusal) if is_asked_for => {
+        held.set(gone());
+        self.refused.set(Some(refusal.into()));
+      }
+      Ok(None) | Err(_) => {}
+    }
+  }
+}
