@@ -56,7 +56,7 @@ The state of a task that is not merged stands in Multica; see "Tasks" in `AGENTS
 | 97 | 5 | Waking and later messages, the window | waking-and-later-shown | merged |
 | 98 | 5 | The marks of an agent | marks | merged |
 | 99 | 6 | A browser in the side pane, for you | browser-pane | planned |
-| 100 | 6 | Pages of a window for the tool `browser` | pages-of-a-window | planned |
+| 100 | 6 | Pages of a window for the tool `browser` | pages-of-a-window | merged |
 | 101 | 7 | An agent in a page of the pane | agent-in-the-pane | planned |
 | 102 | 6 | The app draws on the screen | on-the-screen | merged |
 | 103 | 7 | The hands say what they do | hands-tell | planned |
@@ -826,9 +826,11 @@ several agents: some build, each in a worktree, others review, and one leads. Th
 
 - **Issue.** LURQ-50 in Multica.
 - **Goal.** One chooses a worktree for a chat, sees at any time who works where, and loses nothing when it is over.
-- **Files.** To be named once it is drawn. Begins from the first commits of 113 and 114 and after the user's yes to the drawings.
-- **To draw.** The choice under the box of a new chat; where one sees that a chat is in a worktree, with its branch; what is left in one when the chat is archived or deleted; the pane and the card with six helpers, each with its worktree and its changes; the step of a helper in the background, and the line when it is
-  done; a question while others wait; "Stop" with helpers in the background.
+- **Drawings.** The page `Worktrees and Helpers`: `New Chat in a Worktree`, `Chat in a Worktree`, `Helpers Side by Side`, `Item Worktrees and Helpers`; also `New Chat` and `Choosing a Project`, which have the new choice. The user said yes to them on 25 December 2026.
+- **Files.** `ui`: `Branch Setting` in the row of settings, `Asking More` in the approval, the rows and the menu of a branch, the questions before deleting; `app`: `chat/settings_row*`, `details/`, the pane of helpers, `story/lines/`, `sidebar/`, the texts.
+- **Given.** The first commits of 113 and 114.
+- **Done when.** Each state of the drawings can be reached with the agents that practise, by mouse and by keyboard, and looks as drawn; long names give way and numbers never; what is new in the plan under "Window" holds.
+- **Not here.** Choosing the branch that a worktree begins from: always the commit that the project is at.
 
 ### 116. simpleharness builds itself
 
