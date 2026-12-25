@@ -94,7 +94,7 @@ fn symbols_that_are_unknown_leave_their_place_empty_for_a_person() {
 fn symbols_that_come_as_data_are_all_known() {
   let agents = ["Claude Code", "Codex", "DeepSeek", "OpenRouter", ""].map(words::agent_symbol);
   let modes = [Mode::Read, Mode::Write, Mode::Autopilot].map(words::mode_symbol);
-  let files = ["logo.svg", "README.md", "csv.rs", "Makefile", ""].map(words::file_symbol);
+  let files = ["logo.svg", "README.md", "harbours.csv", "csv.rs", "Makefile", ""].map(words::file_symbol);
   for name in agents.into_iter().chain(modes).chain(files).chain(theme::symbols()) {
     let _ = icon(name);
   }

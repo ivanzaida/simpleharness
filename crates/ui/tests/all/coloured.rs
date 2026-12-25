@@ -480,7 +480,7 @@ fn coloured_long_block_keeps_its_colours_when_it_has_400_lines() {
   );
 }
 
-fn painted_in(screen: &Screen, shade: Shade) -> usize {
+pub fn painted_in(screen: &Screen, shade: Shade) -> usize {
   let is_it = |color: [f32; 4]| {
     let [red, green, blue, _] = color.map(as_written);
     shade.value(Theme::Dark) == Color::new(red, green, blue, u8::MAX)

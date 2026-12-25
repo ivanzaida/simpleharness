@@ -27,6 +27,7 @@ mod known;
 mod look;
 mod looks;
 mod message_box;
+mod naming;
 mod new_chat;
 mod outside;
 mod panes;

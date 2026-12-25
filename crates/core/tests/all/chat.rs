@@ -308,6 +308,19 @@ async fn chat_runs_the_tools_until_the_model_calls_none() {
 }
 
 #[tokio::test]
+async fn chat_gives_the_model_the_name_of_a_file_as_it_stands() {
+  let desk = Desk::with([]);
+  let model = Model::start([answer(ANSWER)]).await;
+  let named = "Fix @src/a.rs and @\"two words.csv\", @anna.";
+  let agent = agent(&model.url, &desk);
+  let (_, end) = finish(agent.chat, turn(named, agent.tools, None)).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let messages = json!([{"role": "user", "content": named}]);
+  assert_eq!(model.asked()[0].body["messages"], messages);
+  assert_eq!(desk.calls(), []);
+}
+
+#[tokio::test]
 async fn chat_reads_bytes_that_are_cut_anywhere() {
   let bytes = |text: &str| answer_in(text.bytes().map(|byte| vec![byte]).collect());
   let desk = Desk::with([]);
