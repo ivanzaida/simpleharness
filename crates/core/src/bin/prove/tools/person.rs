@@ -83,6 +83,7 @@ impl Person<'_> {
         server == SERVER && uri.as_ref().is_none_or(|uri| *uri == words.document()),
         format!("I allow only the list of documents of the server `{SERVER}`, and the one document in it."),
       ),
+      Need::Later { .. } => (false, "I allow nothing that goes on later. Do it all now.".into()),
       // What the task needs of files is allowed without a question.
       Need::Read { .. } | Need::Change { .. } => (
         false,

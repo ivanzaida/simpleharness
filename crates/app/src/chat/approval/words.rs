@@ -7,6 +7,7 @@ use simpleharness_link::question::Who;
 use simpleharness_link::task::Task;
 use simpleharness_link::visible::{name_read_back, name_written_out};
 use simpleharness_ui::approval::{About, Listed, Offer, Want};
+use simpleharness_ui::clock::Clock;
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::{Part as Piece, Words};
 use simpleharness_ui::words::split_path;
@@ -58,6 +59,7 @@ pub fn wants(
   said: &Said<'_>,
   project: Option<&str>,
   shown: Option<&Proposal>,
+  clock: &Clock,
 ) -> Vec<Want> {
   let files = Files::of(approval);
   let mut wants = Vec::new();
@@ -128,6 +130,17 @@ pub fn wants(
           want(words, "approvals.list_resources", About::Words(all.to_string()), [])
         }
       }),
+      Need::Later { message, times } => {
+        let (now, zone) = (clock.by_the_minute(), clock.zone());
+        let when = words.planned(times, now, &zone);
+        let want = want(
+          words,
+          "approvals.later",
+          About::Words(message.clone()),
+          [("when", &*when)],
+        );
+        wants.push(want.beside(words.planned_end(times, now, &zone)));
+      }
     }
   }
   wants

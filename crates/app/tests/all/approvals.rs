@@ -6,11 +6,13 @@ use simpleharness::place::{Dialog, Pane, Place, Proposal};
 use simpleharness_link::approval::{Approval, Decision, FileChange, Need, Offer, Part, Special};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{Question, Reply, What};
+use simpleharness_link::later::{End, Every, Times};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::question::{Choice, Who};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::turn::{Ended, ToolCall};
 use simpleharness_ui::i18n::{self, Texts};
+use simpleharness_ui::screen::time;
 
 use crate::support::conversation::{Conversation, helper, who};
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far, PARSER};
@@ -300,6 +302,41 @@ fn approvals_have_words_for_everything_that_is_needed() {
     let asks = asks(tool, [need]);
     let shown = format!("{asks:?}");
     assert_eq!(says(&mut screen, asks), expected, "{shown}");
+  }
+}
+
+#[test]
+fn approvals_say_when_an_agent_wants_to_go_on_how_often_and_until_when() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let words = "Look at the log.\nMend nothing.";
+  let later = |every, end: Option<(&str, u32)>| Need::Later {
+    message: words.to_owned(),
+    times: Times {
+      next: time("2026-03-13 09:00"),
+      every,
+      clock: "09:00".to_owned(),
+      end: end.map(|(last, times)| End {
+        last: time(last),
+        times,
+      }),
+    },
+  };
+  for (need, when, end) in [
+    (later(None, None), "tomorrow at 09:00", ""),
+    (
+      later(Some(Every::Weekday), Some(("2026-03-19 09:00", 5))),
+      "every weekday at 09:00",
+      " 5 times, the last on 19 March at 09:00",
+    ),
+    (
+      later(Some(Every::Minutes(30)), Some(("2026-03-13 11:30", 6))),
+      "every 30 minutes",
+      " 6 times, the last tomorrow at 11:30",
+    ),
+  ] {
+    let expected = format!("Go on {when} with {words}{end}");
+    assert_eq!(says(&mut screen, asks("schedule", [need])), expected);
   }
 }
 

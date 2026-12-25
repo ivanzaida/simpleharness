@@ -408,6 +408,7 @@ async fn door_refuses_without_repeating_a_long_name() {
       "delegate",
       json!({"agent": "Codex", "name": "x", "task": "Look.", "helper": 9}),
     ),
+    ("schedule", json!({"action": "list"})),
     ("find_tools", json!({"query": "note"})),
     ("call_tool", json!({"name": "notes__note_1", "arguments": {}})),
   ];

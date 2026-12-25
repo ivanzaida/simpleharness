@@ -6,6 +6,7 @@ use serde::Serialize;
 use serde_json::Value;
 use simpleharness_link::approval as shown;
 pub use simpleharness_link::approval::Mode;
+use simpleharness_link::later::Times;
 use simpleharness_link::server::ServerPlace;
 use simpleharness_link::visible::{name_written_out, written_out};
 use simpleharness_link::wire::LONGEST;
@@ -51,6 +52,10 @@ pub enum Need {
     server: SetUp,
     uri: Option<String>,
   },
+  Later {
+    message: String,
+    times: Times,
+  },
 }
 
 /// Compared whole: by the name alone, what is allowed for one would hold for whatever is called so later.
@@ -76,7 +81,8 @@ impl Need {
     }
   }
 
-  /// Typing into a command is never granted: whoever could type anything would no longer be asked about anything.
+  /// Typing into a command is never granted: whoever could type anything would no longer be asked about anything. Neither is a
+  /// message for later: each has other words.
   fn grants(&self, tool: &str) -> Vec<Grant> {
     let tool = || Grant::Tool(tool.into());
     match self.clone() {
@@ -86,7 +92,7 @@ impl Need {
       Self::Command {
         command, shell, folder, ..
       } => vec![Grant::Command { command, shell, folder }],
-      Self::Input { .. } => Vec::new(),
+      Self::Input { .. } | Self::Later { .. } => Vec::new(),
       Self::Search { .. } => vec![tool()],
       Self::Page { url } => site(&url).map(Grant::Site).into_iter().collect(),
       Self::ServerTool { server, tool, .. } => vec![
@@ -159,6 +165,10 @@ impl Need {
       Self::ServerResource { server, uri } => shown::Need::ServerResource {
         server: visible(&server.name),
         uri: uri.as_deref().map(visible),
+      },
+      Self::Later { message, times } => shown::Need::Later {
+        message: visible(message),
+        times: times.clone(),
       },
     }
   }

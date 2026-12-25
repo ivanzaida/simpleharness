@@ -6,6 +6,7 @@ use lurq::app::App;
 use serde_json::Value as Json;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{Listed, Now};
+use simpleharness_link::later::{End, Every, Times};
 use simpleharness_link::question::Who;
 use simpleharness_link::told;
 use simpleharness_link::told::{Told, Value};
@@ -171,6 +172,42 @@ fn words_when_a_limit_is_over() {
     let until = time(until);
     assert_eq!(&*says.back(until, now, &zone), back);
     assert_eq!(&*says.until(until, now, &zone), in_a_sentence);
+  }
+}
+
+#[test]
+fn words_when_a_planned_message_goes() {
+  // A Thursday.
+  let (now, zone, says) = (screen::now(), screen::zone(), english());
+  let times = |next: &str, every, end: Option<(&str, u32)>| Times {
+    next: time(next),
+    every,
+    clock: "09:00".to_owned(),
+    end: end.map(|(last, times)| End {
+      last: time(last),
+      times,
+    }),
+  };
+  for (next, every, said) in [
+    ("2026-03-12 18:30", None, "today at 18:30"),
+    ("2026-03-13 09:00", None, "tomorrow at 09:00"),
+    ("2026-03-14 09:00", None, "on Saturday at 09:00"),
+    ("2026-03-19 09:00", None, "on 19 March at 09:00"),
+    ("2026-03-13 09:00", Some(Every::Day), "every day at 09:00"),
+    // On the night in which summer time begins `next` is another time.
+    ("2026-03-13 10:00", Some(Every::Weekday), "every weekday at 09:00"),
+    ("2026-03-12 14:50", Some(Every::Minutes(30)), "every 30 minutes"),
+  ] {
+    let times = times(next, every, None);
+    assert_eq!(&*says.planned(&times, now, &zone), said);
+    assert_eq!(says.planned_end(&times, now, &zone), None);
+  }
+  for (many, last, said) in [
+    (5, "2026-03-18 09:00", "5 times, the last on Wednesday at 09:00"),
+    (1, "2026-03-12 17:20", "once, today at 17:20"),
+  ] {
+    let times = times(last, Some(Every::Weekday), Some((last, many)));
+    assert_eq!(says.planned_end(&times, now, &zone).as_deref(), Some(said));
   }
 }
 
