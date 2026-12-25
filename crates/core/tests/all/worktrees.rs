@@ -73,9 +73,15 @@ async fn worktree_is_a_copy_beside_the_project_with_a_branch_of_its_own() {
   desk.make("Another").await;
   assert_eq!(exclude(), before);
   // Nor does an agent that looks for a file in the project.
-  let tools = door(&desk.project, &desk.folder.path().join("log.jsonl"), vec![Arc::new(ListFiles)]);
-  let found = tools.call("tester", call("list_files", json!({"pattern": "a.txt"}))).await;
-  assert_eq!(succeeds(found), "a.txt");
+  let tools = door(
+    &desk.project,
+    &desk.folder.path().join("log.jsonl"),
+    vec![Arc::new(ListFiles)],
+  );
+  let found = tools
+    .call("tester", call("list_files", json!({"pattern": "a.txt"})))
+    .await;
+  assert_eq!(succeeds(found).trim_end(), "a.txt");
   // Whoever makes it a second time gets the same.
   assert_eq!(desk.makes(id, "Another name", chat).await.unwrap(), row);
 }
