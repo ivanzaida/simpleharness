@@ -412,7 +412,7 @@ impl Known {
     })
   }
 
-  /// Asks the runner only the first time, and so does `models`: after that it takes `ask_again`.
+  /// Asks the runner only the first time, and so does `models`: after that it takes `ask_again` or `keeps_models_new`.
   pub fn standing(&self, account: &str) -> Signal<Said<Standing>> {
     accounts::standing(self, account)
   }

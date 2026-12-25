@@ -1826,9 +1826,8 @@ async fn live_claude_code_tells_the_model_neither_its_memory_nor_what_git_says()
 #[tokio::test]
 #[ignore = "runs the installed Claude Code"]
 async fn live_claude_code_does_not_look_where_the_project_leads() {
-  // It looks half a second after its start, or a few seconds after it on a busy computer. So the model takes longer than
-  // that, as a real one does.
-  const LONG: Duration = Duration::from_secs(8);
+  // It looks at about the time at which it asks the model. So the model takes its time, as a real one does.
+  const LONG: Duration = Duration::from_secs(4);
   for lead in LEADS {
     let (file, _) = lead;
     let mut share = Share::open().await;
@@ -1840,17 +1839,20 @@ async fn live_claude_code_does_not_look_where_the_project_leads() {
 
     let program = real(&format!("cd /d \"{}\"\nset GIT_DIR=", project.display()), "%*");
     let before = live.agent(live.server.access.clone()).with_path(program.path());
+    let began = Instant::now();
     let looks = async {
-      let is_looked_at = share.is_looked_at_within(LONG).await;
+      if file.starts_with(".git/") {
+        let is_looked_at = share.is_looked_at_within(PATIENCE / 2).await;
+        assert!(is_looked_at, "{file}: nobody looks there without our switches either");
+      } else {
+        until(|| !live.model.asked().is_empty()).await;
+        share.is_looked_at_within(LONG).await;
+      }
       seen.cancel();
-      is_looked_at
+      began.elapsed()
     };
-    let ((steps, end), is_looked_at) = tokio::join!(run(before, turn(&live.project)), looks);
+    let ((steps, end), took) = tokio::join!(run(before, turn(&live.project)), looks);
     assert!(matches!(end, End::Done), "{file}: {end:?}");
-    assert!(
-      is_looked_at || !file.starts_with(".git/"),
-      "{file}: nobody looks there without our switches either, so this shows nothing"
-    );
     share.came();
 
     let goes_on = Turn {
@@ -1859,7 +1861,8 @@ async fn live_claude_code_does_not_look_where_the_project_leads() {
     };
     let turn = |turn| run(live.agent(live.server.access.clone()), turn);
     let waits = async {
-      sleep(LONG).await;
+      until(|| live.model.asked().len() == 3).await;
+      sleep(LONG.max(took)).await;
       later.cancel();
     };
     let ((_, new), (_, old), ()) = tokio::join!(turn(self::turn(&live.project)), turn(goes_on), waits);
