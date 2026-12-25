@@ -142,9 +142,12 @@ impl Component for Line {
         wide_of_line(ctx, &woken.command, &happened.whole) + Space::Lg.px() + wide_of_note(ctx, &says, &button.0);
       needs <= self.width.get()
     };
-    let note = Row::new()
-      .max_width(ALL)
-      .wrap()
+    let is_beside = has_room && matches!(untold.why, Why::NotTold { .. });
+    let row = match is_beside {
+      true => Row::new(),
+      false => Row::new().width(ALL).wrap(),
+    };
+    let note = row
       .spacing(Space::Sm)
       .align_items(Alignment::Center)
       .describe("a11y_role", "status")
@@ -152,7 +155,7 @@ impl Component for Line {
       .with_children(why.map(|why| note(&why, Shade::Attention)))
       .child(button.1);
     match untold.why {
-      Why::NotTold { .. } if has_room => whole.child(
+      _ if is_beside => whole.child(
         Row::new()
           .overflow_visible()
           .spacing(Space::Lg)
@@ -307,8 +310,7 @@ fn note(says: &str, shade: Shade) -> Text {
   Text::new(says)
     .variant(Type::Label.wrapped())
     .color(shade)
-    .min_width(0.0)
-    .flex_shrink(1.0)
+    .max_width(ALL)
 }
 
 fn wide_of_line(ctx: &Ctx, command: &str, happened: &str) -> f32 {

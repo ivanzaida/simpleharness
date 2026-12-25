@@ -83,6 +83,7 @@ impl Shown {
         on_press: on_press.clone(),
       };
       Column::new()
+        .id("all")
         .width(Dimension::Pct(100.0))
         .child(Element::from(woken))
         .into()
@@ -229,6 +230,9 @@ fn woken_agent_at_a_limit_is_told_with_another_account_below_the_line() {
 
 #[test]
 fn woken_agent_is_not_told_twice_or_without_a_runner() {
+  let shown = Shown::of(TESTS, failed(), Some(Why::WentOnAlone { times: 20 }));
+  let mut narrow = shown.screen(300);
+  assert_eq!(narrow.sticks_out_of("all"), Vec::<String>::new());
   for tells in [Tells::Already, Tells::NotNow] {
     let shown = Shown {
       tells,
