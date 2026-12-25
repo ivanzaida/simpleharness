@@ -16,15 +16,15 @@ use simpleharness_link::visible::written_out;
 use crate::controls::{icon_button, plain, spinner, tip};
 use crate::i18n::Words;
 use crate::menu::{Handle, Menu, WIDTH, item, menu};
-use crate::rows::{LEAST_OF_A_NAME, cut};
+use crate::rows::{LEAST_OF_A_NAME, cut, middle_dot};
 use crate::signals::{Watching, set};
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
 use crate::words;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
-/// Two of it are what the narrowest row has for its names.
-const LEAST_OF_A_LONG_NAME: f32 = 116.0;
+/// With its symbol and its arrow, so that a few letters of it are left.
+const LEAST_OF_A_LONG_NAME: f32 = 80.0;
 
 pub const MODES: f32 = 372.0;
 const SERVERS: f32 = 284.0;
@@ -95,14 +95,11 @@ impl Component for Line {
       text.width * ctx.theme().text_scale() + Space::Xs.px()
     });
     let least_of_account = LEAST_OF_A_LONG_NAME + trouble.unwrap_or_default();
-    let project = gives_way(0, LEAST_OF_A_LONG_NAME, project);
-    let (project, account) = match is_short {
-      true => (
-        cut_further(project),
-        account.map(|account| cut_further(gives_way(1, least_of_account, account))),
-      ),
-      false => (project, account.map(stays)),
-    };
+    let mut project = gives_way(0, LEAST_OF_A_LONG_NAME, project);
+    let mut account = account.map(|account| gives_way(1, least_of_account, account));
+    if is_short {
+      (project, account) = (cut_further(project), account.map(cut_further));
+    }
     let begins = Row::new()
       .ref_element(self.begins.clone())
       .flex_shrink(1.0)
@@ -135,7 +132,7 @@ impl Line {
       .watches_only([&self.room, &self.begins, &self.last], move || {
         let has = room.width();
         let needs = needs.unwrap_or_else(|| {
-          // Only with the project as short as it can be does the last one reach out of its part of the row. Of two that move,
+          // Only with both names as short as they can be does the last one reach out of its part of the row. Of two that move,
           // one has moved before the other, so where they stand in the window says nothing.
           let last = last.bounds();
           has + last.relative_x + last.width - begins.width()
@@ -209,7 +206,7 @@ impl Settings<'_> {
       },
       menu: self.row.mode_menu.as_ref(),
     };
-    match self.is_short {
+    match self.is_short && mode != Mode::Autopilot {
       true => self.symbol_alone(ctx, words::mode_symbol(mode), &setting),
       false => self.with_words(ctx, &setting),
     }
@@ -373,7 +370,9 @@ pub fn project(name: &str, folder: &str) -> MenuItem {
   if folder.is_empty() {
     return project;
   }
-  let folder = cut(&format!("· {}", written_out(folder)), Type::Label).color(Shade::Soft);
+  let folder = cut(&written_out(folder), Type::Label)
+    .color(Shade::Soft)
+    .keeps_its_end();
   // It gives way before the name, which a line of a menu cuts in the order 0.
   let folder = Row::new()
     .min_width(0.0)
@@ -381,6 +380,9 @@ pub fn project(name: &str, folder: &str) -> MenuItem {
     .shrink_order(-1)
     .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_NAME))
     .shrink_then(1, ShrinkLimit::MinSize)
+    .spacing(Space::Xs)
+    .align_items(Alignment::Center)
+    .child(middle_dot())
     .child(folder);
   project.content(folder)
 }

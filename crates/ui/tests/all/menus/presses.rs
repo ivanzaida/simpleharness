@@ -43,7 +43,10 @@ impl Component for Chat {
       .id(format!("menu-of-{name}"))
       .width(200.0)
       .item(item("Rename").id(format!("rename-{name}")));
-    let more = self.handle.on(button("ellipsis", "More")).id(format!("more-{name}"));
+    let more = self
+      .handle
+      .on(button(ctx, "ellipsis", "More"))
+      .id(format!("more-{name}"));
     let chat = ChatRow {
       id: name.into(),
       name: name.to_owned(),

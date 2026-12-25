@@ -5,7 +5,7 @@ use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::ui::MenuItem;
 use simpleharness_link::approval::Mode;
-use simpleharness_ui::controls::{menu_button, tip};
+use simpleharness_ui::controls::{menu_button, tipped};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, Line, Menu, WIDTH, choice, item, menu};
 use simpleharness_ui::rows::{badge, row};
@@ -150,15 +150,17 @@ fn modes(ctx: &mut Ctx, handle: &Handle) -> Menu {
   mode_menu(handle, Opens::Below).items(lines)
 }
 
-fn servers(ctx: &mut Ctx, handle: &Handle) -> Menu {
+fn servers(_: &mut Ctx, handle: &Handle) -> Menu {
   let server = |name: &str| item(name).leading(badge(name)).switch(true);
-  let waits = tip("Waiting for your browser").mount(ctx, under_box::ring());
+  let waits = tipped("Waiting for your browser", under_box::ring());
   servers_menu(handle, Opens::Below)
     .child(row("Built-in tools").symbol("wrench").detail("21").note("always on"))
     .lines([
       server("GitHub").beside("· 12"),
       server("Postgres").leading(under_box::ring()),
-      server("Playwright").trouble("Can’t connect"),
+      server("Playwright")
+        .helps("Reconnect", || {})
+        .why("The server ended before it had answered."),
       server("Figma").helps("Sign in", || {}),
       server("Linear").leading(waits).helps("Cancel", || {}).quiet(),
       item("Sentry").leading(badge("Sentry")).switch(false),
