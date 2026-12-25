@@ -6,18 +6,15 @@ pub const SIGN: char = '/';
 /// No name has so many letters, and with 2 MB behind the sign nobody has to look at all of them.
 const LONGEST: usize = 512;
 
-/// Where the sign stands, if nothing but blanks is before it: only there a command can begin.
-pub fn begins(text: &str) -> Option<usize> {
+pub fn begins_at(text: &str) -> Option<usize> {
   let at = text.len() - text.trim_start().len();
   text[at..].starts_with(SIGN).then_some(at)
 }
 
-/// Its letters end at the caret. `behind` is how much of the text stood there already when the sign was written before it:
-/// that is no part of the name.
-pub fn name_at(text: &str, caret: usize, behind: Option<usize>) -> Option<Word> {
-  let at = begins(text)?;
+pub fn name_at(text: &str, caret: usize, stood_behind_the_sign: Option<usize>) -> Option<Word> {
+  let at = begins_at(text)?;
   let begun = at + SIGN.len_utf8();
-  let end = match behind {
+  let end = match stood_behind_the_sign {
     Some(behind) => text.len().checked_sub(behind)?,
     None => {
       let end = text[begun..].find(char::is_whitespace);
@@ -32,9 +29,8 @@ pub fn name_at(text: &str, caret: usize, behind: Option<usize>) -> Option<Word> 
   })
 }
 
-/// Where the text has this name with its sign at its beginning. Capitals do not matter.
 pub fn written(text: &str, name: &str) -> Option<Range<usize>> {
-  let at = begins(text)?;
+  let at = begins_at(text)?;
   let begun = at + SIGN.len_utf8();
   let mut typed = text[begun..].char_indices();
   let is_same = |letter: char| {
@@ -47,6 +43,16 @@ pub fn written(text: &str, name: &str) -> Option<Range<usize>> {
   let end = begun + typed.offset();
   let is_whole = text[end..].chars().next().is_none_or(char::is_whitespace);
   is_whole.then_some(at..end)
+}
+
+/// The same name can have been written anew in its place, and then the texts alone do not tell it.
+pub fn is_left_alone(name: &str, before: &str, in_place_of: &Range<usize>, after: &str) -> bool {
+  let (Some(was), Some(is)) = (written(before, name), written(after, name)) else {
+    return false;
+  };
+  let is_behind = in_place_of.start >= was.end;
+  let is_ahead = in_place_of.end <= was.start && before.len() - was.start == after.len() - is.start;
+  is_behind || is_ahead
 }
 
 #[cfg(test)]
@@ -63,7 +69,7 @@ mod tests {
       ("", None),
       ("\u{ff0f}plan", None),
     ] {
-      assert_eq!(begins(text), begun, "{text:?}");
+      assert_eq!(begins_at(text), begun, "{text:?}");
     }
   }
 
@@ -108,6 +114,28 @@ mod tests {
       ("/ÜBER it", "über", Some(0..6)),
     ] {
       assert_eq!(written(text, name), found, "{text:?}");
+    }
+  }
+
+  #[test]
+  fn slash_name_is_left_alone_only_by_what_does_not_touch_it() {
+    for (before, in_place_of, after, is_left_alone) in [
+      ("/plan ", 6..6, "/plan it", true),
+      ("/plan it", 5..8, "/plan", true),
+      ("/plan", 5..5, "/plan\nit", true),
+      ("/plan", 0..0, "\n /plan", true),
+      ("  /plan", 0..2, "/plan", true),
+      ("/plan ", 0..6, "/", false),
+      ("/plan ", 0..6, "/plan a bridge", false),
+      ("/plan ", 1..5, "/plan ", false),
+      ("/plan", 4..5, "/pla", false),
+      ("/plan", 5..5, "/planet", false),
+      ("/plan a", 0..0, "/plan b /plan a", false),
+      ("/plan", 0..0, "a/plan", false),
+      ("/pla", 4..4, "/plan", false),
+    ] {
+      let is = super::is_left_alone("plan", before, &in_place_of, after);
+      assert_eq!(is, is_left_alone, "{before:?} at {in_place_of:?} to {after:?}");
     }
   }
 }

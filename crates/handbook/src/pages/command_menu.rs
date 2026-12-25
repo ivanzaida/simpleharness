@@ -8,7 +8,7 @@ use lurq::ui::MenuKeys;
 use simpleharness_ui::command_menu::{Command, Ends, Group, Heading, Offers, Shown, Takes, Unfolded, command_menu};
 use simpleharness_ui::controls::menu_button;
 use simpleharness_ui::menu::Handle;
-use simpleharness_ui::message_box::{Commands, Counts};
+use simpleharness_ui::message_box::{Commands, Counts, Edit};
 use simpleharness_ui::words::slash;
 
 use crate::pages::Page;
@@ -195,7 +195,7 @@ impl Commands for Practice {
     let all = commands(with_message()).into_iter().chain(commands(right_away()));
     all.into_iter().find_map(|command| {
       Some(Counts {
-        until: slash::written(text, &command.name)?.end,
+        until_byte: slash::written(text, &command.name)?.end,
         needs_words: *command.name == *"plan",
         is_possible: command.can_be_taken(),
         takes: command.takes,
@@ -209,6 +209,8 @@ impl Commands for Practice {
   }
 
   fn is_taken(&self, _: &str) {}
+
+  fn hears_edit(&self, _: &Edit<'_>) {}
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -245,7 +247,7 @@ impl Component for Opens {
       letters: letters.into(),
       offers: found(letters),
       unfolded: self.unfolded.clone(),
-      room,
+      room_of_the_box: room,
     };
     let menu = command_menu(
       ctx,

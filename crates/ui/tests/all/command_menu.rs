@@ -1,6 +1,6 @@
-use std::ops::{Deref, DerefMut};
+use std::ops::{Deref, DerefMut, Range};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -12,7 +12,7 @@ use lurq::node::dimension::Dimension;
 use simpleharness_link::project::Named;
 use simpleharness_ui::command_menu::{Command, Ends, Group, Heading, Offers, Takes};
 use simpleharness_ui::file_menu::Names;
-use simpleharness_ui::message_box::{Commands, Counts, Edits, MessageBox, Press, Slash, State};
+use simpleharness_ui::message_box::{Commands, Counts, Edit, Edits, How, MessageBox, Press, Slash, State};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Shade;
 use simpleharness_ui::words::slash;
@@ -28,7 +28,6 @@ const REQUEST: &str = "Write an AGENTS.md for this project.";
 #[derive(Clone)]
 struct Writes {
   text: Signal<String>,
-  /// While a message is changed, another draft lies over it.
   lies_over: Signal<Option<Signal<String>>>,
   with_message: Signal<Vec<Command>>,
   right_away: Signal<Vec<Command>>,
@@ -41,6 +40,7 @@ struct Writes {
   looked: Arc<Mutex<usize>>,
   taken: Arc<Mutex<Vec<String>>>,
   pressed: Arc<Mutex<Vec<Press>>>,
+  edited: Arc<Mutex<Vec<(String, How)>>>,
 }
 
 fn command(name: &str, says: &str, ends: Ends, takes: Takes) -> Command {
@@ -184,7 +184,7 @@ impl Commands for Writes {
     let picked = all.iter().copied().filter(is_picked);
     picked.chain(all.iter().copied()).find_map(|command| {
       Some(Counts {
-        until: slash::written(text, &command.name)?.end,
+        until_byte: slash::written(text, &command.name)?.end,
         id: command.id.clone(),
         takes: command.takes,
         needs_words: *command.name == *"plan",
@@ -204,6 +204,22 @@ impl Commands for Writes {
       .unwrap()
       .push(format!("{id}: {}", self.text.get_untracked()));
     set(&self.picked, Some(id.into()));
+  }
+
+  fn hears_edit(&self, edit: &Edit<'_>) {
+    assert_eq!(
+      edit.before,
+      self
+        .lies_over
+        .get_untracked()
+        .unwrap_or_else(|| self.text.clone())
+        .get_untracked()
+    );
+    self
+      .edited
+      .lock()
+      .unwrap()
+      .push((edit.after.to_owned(), edit.how.clone()));
   }
 }
 
@@ -273,6 +289,7 @@ impl Writes {
       looked: Arc::default(),
       taken: Arc::default(),
       pressed: Arc::default(),
+      edited: Arc::default(),
     }
   }
 
@@ -326,6 +343,12 @@ impl Writes {
 
   fn taken(&self) -> Vec<String> {
     std::mem::take(&mut *self.taken.lock().unwrap())
+  }
+
+  fn edited(&self) -> (String, How) {
+    let mut edited = std::mem::take(&mut *self.edited.lock().unwrap());
+    assert_eq!(edited.len(), 1, "{edited:?}");
+    edited.remove(0)
   }
 
   fn looked(&self) -> usize {
@@ -451,7 +474,11 @@ fn command_menu_gives_the_marked_one_to_enter_tab_and_a_press() {
     }
     assert_eq!(writes.written(), format!("/{name} "), "{keys:?}");
     assert!(!is_open(&screen) && !writes.has_sent(), "{keys:?}");
-    assert_eq!(writes.taken(), [format!("{name}: /re")]);
+    assert_eq!(
+      writes.taken(),
+      [format!("{name}: /{name} ")],
+      "it counts once it stands there"
+    );
     assert_eq!(screen.focus().as_deref(), Some("message-text"));
     screen.write("only a patch");
     assert!(!is_open(&screen));
@@ -479,6 +506,65 @@ fn command_menu_takes_back_a_choice_at_once() {
   assert_eq!(writes.written(), "/release ");
   screen.hold_still();
   assert_eq!(painted_in(&screen, Shade::Link), 8);
+}
+
+#[test]
+fn command_menu_tells_what_each_edit_has_touched() {
+  let writes = Writes::new("");
+  let mut screen = writes.screen();
+  let edits = |does: &mut dyn FnMut(&mut Settled), screen: &mut Settled| {
+    does(screen);
+    writes.edited()
+  };
+  let mut is = |does: &mut dyn FnMut(&mut Settled), after: &str, in_place_of: Range<usize>, goes_on_typing: bool| {
+    let how = How::Writes {
+      in_place_of,
+      goes_on_typing,
+    };
+    assert_eq!(edits(does, &mut screen), (after.to_owned(), how));
+  };
+  is(&mut |own| own.write("/r"), "/r", 0..0, false);
+  is(&mut |own| own.write("el"), "/rel", 2..2, true);
+  is(&mut |own| own.key("Enter"), "/release ", 0..4, false);
+  is(&mut |own| own.write("it"), "/release it", 9..9, false);
+  is(&mut |own| own.key("Shift+Enter"), "/release it\n", 11..11, true);
+  is(&mut |own| own.key("Backspace"), "/release it", 11..12, false);
+  is(&mut |own| own.write("s"), "/release its", 11..11, false);
+  let mut goes_away = |own: &mut Settled| {
+    own.key("Left");
+    own.key("Right");
+    own.write("!");
+  };
+  is(&mut goes_away, "/release its!", 12..12, false);
+  let mut waits = |own: &mut Settled| {
+    std::thread::sleep(Duration::from_millis(1100));
+    own.write("!");
+  };
+  is(&mut waits, "/release its!!", 13..13, false);
+  let mut deletes = |own: &mut Settled| {
+    own.key("Ctrl+Home");
+    own.key("Delete");
+  };
+  is(&mut deletes, "release its!!", 0..1, false);
+  let mut pastes = |own: &mut Settled| {
+    own.paste(ClipboardContent::text("/"));
+    own.settle();
+  };
+  is(&mut pastes, "/release its!!", 0..0, false);
+  let mut writes_over = |own: &mut Settled| {
+    own.key("Ctrl+A");
+    own.write("/release");
+  };
+  is(&mut writes_over, "/release", 0..14, false);
+  is(&mut |own| own.write(" x"), "/release x", 8..8, true);
+  for (key, after) in [("Ctrl+Z", "/release its!!"), ("Ctrl+Y", "/release x")] {
+    let edit = edits(&mut |own| own.key(key), &mut screen);
+    assert_eq!(
+      edit,
+      (after.to_owned(), How::BringsBack),
+      "all that was typed at once is one step"
+    );
+  }
 }
 
 #[test]

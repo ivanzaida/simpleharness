@@ -40,7 +40,6 @@ pub struct SettingsRow {
   pub account_trouble: Option<String>,
   pub account_menu: Option<Handle>,
   pub mode: Mode,
-  /// Until the yes to a plan an agent can only read, and then `mode` counts.
   pub plans_first: bool,
   pub mode_menu: Option<Handle>,
   pub tools_on: usize,

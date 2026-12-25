@@ -25,7 +25,6 @@ pub struct Offers {
   pub groups: Vec<Group>,
   /// More can come. While nothing is there, nothing is said of that.
   pub is_reading: bool,
-  /// What is typed is the name of something that others have, and nothing here does the same.
   pub is_only_elsewhere: bool,
 }
 
@@ -44,10 +43,8 @@ pub enum Heading {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Command {
-  /// No other one has it, unlike the name.
   pub id: Arc<str>,
   pub symbol: &'static str,
-  /// Without the sign. It and `says` can be from somebody else.
   pub name: Arc<str>,
   pub says: Arc<str>,
   pub ends: Ends,
@@ -62,17 +59,13 @@ pub enum Ends {
   Says(Arc<str>),
   Named(Arc<str>),
   Keys(&'static str),
-  /// The command is grey and cannot be taken.
   WhyNot(Arc<str>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Takes {
-  /// It stands there in blue, and goes with the message.
   Stands,
-  /// It goes from the box, and all other words stay.
   Acts,
-  /// Words take its place that one can still change.
   Becomes,
 }
 
@@ -195,8 +188,7 @@ pub struct Shown {
   pub letters: Arc<str>,
   pub offers: Offers,
   pub unfolded: Unfolded,
-  /// That of the box, which it does not reach out of.
-  pub room: f32,
+  pub room_of_the_box: f32,
 }
 
 pub fn command_menu(
@@ -211,10 +203,10 @@ pub fn command_menu(
     letters,
     offers,
     unfolded,
-    room,
+    room_of_the_box,
   } = shown;
   let words = Words::of(ctx);
-  let menu = over_a_field(id, handle, keys, WIDEST.min(*room));
+  let menu = over_a_field(id, handle, keys, WIDEST.min(*room_of_the_box));
   if offers.is_only_elsewhere {
     let name = in_one_line(letters);
     return menu.child(note(&words.t_args("command_menu.not_here", [("name", name)])));

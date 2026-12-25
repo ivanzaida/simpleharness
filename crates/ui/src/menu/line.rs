@@ -48,7 +48,6 @@ pub trait Line {
   /// As [`Self::beside`], for what is long: it is cut before the name is.
   fn says(self, words: &str) -> Self;
   fn trouble(self, detail: &str) -> Self;
-  /// As `.unavailable(..)`, but it can still be read as well as the others.
   fn not_now(self, why: &str) -> Self;
   /// For what can be chosen but will not do now, such as an account at its limit.
   fn quiet(self) -> Self;

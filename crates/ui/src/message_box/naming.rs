@@ -1,10 +1,10 @@
 use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Timeout};
-use lurq::app::events::{KeyboardEvent, TextInputEvent};
+use lurq::app::events::{EditCommand, KeyboardEvent, TextInputEvent};
 use lurq::components::{CaretInfo, InputToken, InputTokenStyle, InputTokens, TextInputController};
 use lurq::core::{ElementRef, Memo, RectObserver, Signal};
 use lurq::node::Element;
@@ -12,7 +12,7 @@ use lurq::node::color::Color;
 use lurq::ui::MenuKeys;
 use simpleharness_link::project::Named;
 
-use super::slash::{Counted, Slash};
+use super::slash::{Counted, Edit, How, Slash};
 use super::{MessageBox, Press};
 use crate::command_menu::{self, Command, Offers, Row, Shown, Takes, Unfolded, command_menu};
 use crate::file_menu::{Names, file_menu};
@@ -23,7 +23,10 @@ use crate::theme::Shade;
 use crate::words::named::{Word, names_in, word_at, written};
 use crate::words::slash;
 
-/// What is typed behind `@` and behind `/`: one menu, one field and one caret, so never both at a time.
+/// lurq ends a step of Ctrl+Z after such a pause.
+const PAUSE: Duration = Duration::from_secs(1);
+
+/// There is one field and one caret, so a file and a command are never looked for at the same time.
 #[derive(Clone)]
 pub(super) struct Naming {
   pub field: TextInputController,
@@ -31,7 +34,6 @@ pub(super) struct Naming {
   id_of_commands: Arc<str>,
   names: Signal<Option<Names>>,
   slash: Option<Slash>,
-  /// `None` while no command is looked for.
   letters_of_command: Signal<Option<Arc<str>>>,
   unfolded: Unfolded,
   on_press: Arc<dyn Fn(Press) + Send + Sync>,
@@ -46,11 +48,16 @@ struct Looks {
   text: Option<Signal<String>>,
   dismissed: Option<Sign>,
   /// As in the last [`GoesOn`]: a press on a line closes the menu, and with that all has ended, before it says so.
-  behind: Option<usize>,
-  /// As they were drawn last, with their letters.
-  offered: Option<(Arc<str>, Offers)>,
+  stood_behind_the_sign: Option<usize>,
+  drawn_last: Option<(Arc<str>, Offers)>,
   counted: Option<(SignalId, Memo<Option<Counted>>)>,
   enters: Option<Arc<dyn Fn() + Send + Sync>>,
+  typed_last: Option<Typed>,
+}
+
+struct Typed {
+  until: usize,
+  at: Instant,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,8 +69,7 @@ enum Sign {
 struct GoesOn {
   sign: Sign,
   word: Word,
-  /// How much stood behind the sign of a command when it was written.
-  behind: Option<usize>,
+  stood_behind_the_sign: Option<usize>,
   is_shown: bool,
   enter_waits: bool,
 }
@@ -161,8 +167,7 @@ impl Naming {
     counted.is_none_or(|counted| counted.can_go)
   }
 
-  /// What an Enter does that has waited for the list of the commands, once nothing is found there.
-  pub fn enters_with(&self, enters: Arc<dyn Fn() + Send + Sync>) {
+  pub fn enters_if_nothing_is_found(&self, enters: Arc<dyn Fn() + Send + Sync>) {
     self.looks().enters = Some(enters);
   }
 
@@ -177,17 +182,14 @@ impl Naming {
 
   /// lurq tells of an edit before it is made, and of the caret only once all is laid out.
   pub fn hears_edit(&self, event: &TextInputEvent) {
-    let Ok(selection) = self.field.selection() else { return };
+    let selection = self.field.selection();
+    self.tells_of_edit(event, selection.as_ref().ok().map(|selection| selection.range()));
+    let Ok(selection) = selection else { return };
     let selected = selection.range();
-    let (before, after) = (event.value.with_untracked(String::len), &*event.new_value);
-    let caret = match &*event.keyboard.key {
-      "Delete" => selected.start,
-      _ => (after.len() + selected.end).saturating_sub(before),
-    };
+    let after = &*event.new_value;
+    let caret = caret_after(event, &selected);
     let new = after.get(selected.start..caret).unwrap_or_default();
-    let is_command = event.keyboard.ctrl || event.keyboard.meta;
-    let is_by_hand = !is_command && !matches!(&*event.keyboard.code, "Paste" | "InsertText");
-    let is_begun_now = slash::begins(after).is_some_and(|at| (selected.start..caret).contains(&at));
+    let is_begun_now = slash::begins_at(after).is_some_and(|at| (selected.start..caret).contains(&at));
     let behind = match is_begun_now {
       true => Some(after.len() - caret),
       false => self.behind(),
@@ -206,14 +208,50 @@ impl Naming {
       looks.text = Some(event.value.clone());
       let sign = found.as_ref().map(|(sign, _)| *sign);
       let goes_on = |last: char| goes_on_a_name(last) || sign == Some(Sign::Command) && matches!(last, ':' | '.');
-      is_by_hand && looks.dismissed != sign && new.ends_with(goes_on)
+      is_by_hand(&event.keyboard) && looks.dismissed != sign && new.ends_with(goes_on)
     };
     self.looks_for(found, behind, begins);
   }
 
+  fn tells_of_edit(&self, event: &TextInputEvent, selected: Option<Range<usize>>) {
+    let Some(Slash(commands)) = &self.slash else { return };
+    let (before, after) = (event.value.get_untracked(), &*event.new_value);
+    let (now, keyboard) = (Instant::now(), &event.keyboard);
+    let deletes = !keyboard.composing && matches!(&*keyboard.key, "Backspace" | "Delete");
+    let is_typed = is_by_hand(keyboard) && !deletes;
+    let typed = selected.clone().filter(|_| is_typed).map(|selected| Typed {
+      until: caret_after(event, &selected),
+      at: now,
+    });
+    let typed_before = std::mem::replace(&mut self.looks().typed_last, typed);
+    let how = match (keyboard.edit_command(), selected) {
+      (Some(EditCommand::Undo | EditCommand::Redo), _) => How::BringsBack,
+      (_, None) => How::Writes {
+        in_place_of: 0..before.len(),
+        goes_on_typing: false,
+      },
+      (_, Some(selected)) => {
+        let caret = caret_after(event, &selected);
+        let end = (before.len() + caret).saturating_sub(after.len());
+        let goes_on = |typed: Typed| typed.until == selected.start && now.duration_since(typed.at) < PAUSE;
+        How::Writes {
+          goes_on_typing: is_typed && selected.is_empty() && typed_before.is_some_and(goes_on),
+          in_place_of: selected.start.min(caret)..end,
+        }
+      }
+    };
+    commands.hears_edit(&Edit {
+      before: &before,
+      after,
+      how,
+    });
+  }
+
   pub fn hears_caret(&self, caret: &CaretInfo) {
     let text = {
-      let looks = self.looks();
+      let mut looks = self.looks();
+      let stands_behind = |typed: &mut Typed| caret.selected().is_none() && caret.selection.caret == typed.until;
+      looks.typed_last.take_if(|typed| !stands_behind(typed));
       looks.goes_on.as_ref().and(looks.text.clone())
     };
     let Some(text) = text else { return };
@@ -226,7 +264,8 @@ impl Naming {
   }
 
   fn behind(&self) -> Option<usize> {
-    self.looks().goes_on.as_ref().and_then(|goes_on| goes_on.behind)
+    let looks = self.looks();
+    looks.goes_on.as_ref().and_then(|goes_on| goes_on.stood_behind_the_sign)
   }
 
   fn looks_for(&self, found: Option<(Sign, Word)>, behind: Option<usize>, begins: bool) {
@@ -253,11 +292,11 @@ impl Naming {
       looks.goes_on = Some(GoesOn {
         is_shown: before.is_some_and(|before| before.is_shown),
         enter_waits: is_asked && before.is_some_and(|before| before.enter_waits),
-        behind,
+        stood_behind_the_sign: behind,
         sign,
         word,
       });
-      looks.behind = behind;
+      looks.stood_behind_the_sign = behind;
       is_asked
     };
     match sign {
@@ -282,7 +321,7 @@ impl Naming {
         first: names.files.first().cloned().map(Chosen::File),
         letters: names.letters,
       }),
-      Sign::Command => self.looks().offered.as_ref().map(|(letters, offers)| Answer {
+      Sign::Command => self.looks().drawn_last.as_ref().map(|(letters, offers)| Answer {
         letters: letters.clone(),
         is_shown: offers.has_something(),
         is_reading: offers.is_reading,
@@ -384,7 +423,7 @@ impl Naming {
         }
       }
       Sign::Command => {
-        let Some((letters, offers)) = self.looks().offered.clone() else {
+        let Some((letters, offers)) = self.looks().drawn_last.clone() else {
           return;
         };
         let rows = command_menu::rows(&offers, &letters, &self.unfolded);
@@ -425,7 +464,7 @@ impl Naming {
   fn takes_command(&self, command: &Command) {
     let (text, behind) = {
       let looks = self.looks();
-      (looks.text.clone(), looks.behind)
+      (looks.text.clone(), looks.stood_behind_the_sign)
     };
     self.ends();
     let (Some(text), Ok(selection)) = (text, self.field.selection()) else {
@@ -440,15 +479,14 @@ impl Naming {
     }
   }
 
-  /// `false` if the text begins with none that does something itself.
-  pub fn acts(&self, text: &Signal<String>) -> bool {
+  pub fn has_acted(&self, text: &Signal<String>) -> bool {
     let counted = self.counted(text).and_then(|counted| counted.get());
     let Some(Counted { counts, can_go: true }) = counted.filter(Counted::acts) else {
       return false;
     };
     let text = text.get_untracked();
-    if let Some(at) = slash::begins(&text) {
-      let end = with_space(&text, counts.until).unwrap_or(counts.until);
+    if let Some(at) = slash::begins_at(&text) {
+      let end = with_space(&text, counts.until_byte).unwrap_or(counts.until_byte);
       self.ends();
       self.puts(&text, at..end, counts.takes, &counts.id, "");
     }
@@ -464,8 +502,8 @@ impl Naming {
     }
     match takes {
       Takes::Stands => {
-        commands.is_taken(id);
         let _ = self.field.replace_selection(&format!("{}{name} ", slash::SIGN));
+        commands.is_taken(id);
       }
       Takes::Acts => {
         let _ = self.field.replace_selection("");
@@ -481,7 +519,7 @@ impl Naming {
   pub fn ends(&self) {
     let was_looking = {
       let mut looks = self.looks();
-      looks.offered = None;
+      looks.drawn_last = None;
       looks.goes_on.take().map(|goes_on| goes_on.sign)
     };
     self.handle.close();
@@ -503,7 +541,7 @@ impl Naming {
     let slash = self.slash.clone();
     move |text| {
       let counts = slash.as_ref().and_then(|Slash(commands)| commands.counts(text));
-      let command = counts.and_then(|counts| Some(slash::begins(text)?..counts.until));
+      let command = counts.and_then(|counts| Some(slash::begins_at(text)?..counts.until_byte));
       let behind = command.as_ref().map_or(0, |command| command.end);
       let names = names_in(text).into_iter().map(|name| name.with_sign);
       let names = names.filter(|name| name.start >= behind);
@@ -512,6 +550,20 @@ impl Naming {
       let all = all.map(|name| InputToken::new(name, blue.clone())).collect();
       InputTokens::new(text, all).expect("names follow one another, each within its line")
     }
+  }
+}
+
+fn is_by_hand(keyboard: &KeyboardEvent) -> bool {
+  let is_command = keyboard.ctrl || keyboard.meta || keyboard.edit_command().is_some();
+  !is_command && !matches!(&*keyboard.code, "Paste" | "InsertText")
+}
+
+fn caret_after(event: &TextInputEvent, selected: &Range<usize>) -> usize {
+  let before = event.value.with_untracked(String::len);
+  match &*event.keyboard.key {
+    // Of what an input method writes the key is the text.
+    "Delete" if !event.keyboard.composing => selected.start,
+    _ => (event.new_value.len() + selected.end).saturating_sub(before),
   }
 }
 
@@ -583,7 +635,7 @@ impl Component for Found {
       looks
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .offered
+        .drawn_last
         .clone_from(&offered);
     }
     if !handle.is_open() {
@@ -598,7 +650,7 @@ impl Component for Found {
           letters,
           offers,
           unfolded: unfolded.clone(),
-          room: handle.button().width(),
+          room_of_the_box: handle.button().width(),
         };
         command_menu(ctx, id_of_commands, handle, keys, &shown, &self.on_command)
       }
