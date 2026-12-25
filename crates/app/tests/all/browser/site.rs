@@ -31,7 +31,10 @@ const MEDIA: &str = "<title>Media</title><body style='margin:0'><video src=/clip
   <p style='position:absolute;left:0;top:280px'>Some words\
   <script>n=0;for(const kind of ['contextmenu','mouseup','keydown'])addEventListener(kind,e=>document.title=`Media ${++n} ${e.key??e.type}`)</script>";
 const STAYS: &str = "<title>Not yet</title><form method=post action=/stays><input name=who value=kim>\
-  <button style='position:absolute;left:0;top:0;width:200px;height:100px'>Sign in</button></form>";
+  <button style='position:absolute;left:0;top:0;width:200px;height:100px'>Sign in</button></form>\
+  <script>document.forms[0].action+=location.search.replace('?','#')</script>";
+const WELCOME: &str = "<title>Welcome, Kim</title><body>\
+  <a href=#there style='position:absolute;left:0;top:120px;width:200px;height:50px'>There</a>";
 const HANGS: &str = "<title>Hangs</title><body style='margin:0'><div style='width:300px;height:300px'>Press</div>\
   <script>onclick=()=>{while(true);}</script>";
 /// The query says where the window goes, and whether it comes back to where this page can write in it.
@@ -133,7 +136,7 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
     }
     "/stays" if method == "POST" => (
       "200 OK\r\nSet-Cookie: who=kim; Max-Age=86400; HttpOnly; Path=/",
-      html("Welcome, Kim"),
+      WELCOME.to_owned(),
     ),
     "/stays" if is_signed_in => ("200 OK", html("Still Kim")),
     "/stays" => ("200 OK", STAYS.to_owned()),

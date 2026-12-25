@@ -20,7 +20,7 @@ use tokio::runtime::Handle;
 use url::Url;
 
 use self::asks::Asks;
-use self::heard::Heard;
+use self::heard::{Heard, without_place};
 use crate::known::lock;
 use crate::web::rules::{Whose, may_go_to, may_open};
 use crate::web::{OnWindow, Page, Stands, Web};
@@ -87,10 +87,23 @@ impl Inner {
   /// It goes nowhere yet, so that nothing is missed of how it gets there.
   fn page(self: &Arc<Self>, address: &str, whose: &Whose, on_window: &OnWindow) -> Option<Arc<Shown>> {
     let engine = self.engine()?;
+    Some(Arc::new_cyclic(|own| {
+      self.shown(&engine, own, address, whose, on_window)
+    }))
+  }
+
+  fn shown(
+    self: &Arc<Self>,
+    engine: &Engine,
+    own: &Weak<Shown>,
+    address: &str,
+    whose: &Whose,
+    on_window: &OnWindow,
+  ) -> Shown {
     let (heard, asks) = (Arc::new(Heard::going_to(address)), Arc::default());
     let options = PageOptions {
       profile: Profile::kept(whose.profile()),
-      on_request: self.answers(&heard, &asks, whose, on_window),
+      on_request: self.answers(own, &heard, &asks, whose, on_window),
       journal: JournalOptions {
         network: true,
         keeps: 1,
@@ -113,7 +126,7 @@ impl Inner {
       follows_loading(&page, &heard),
       follows_life(&page, &heard),
     ];
-    Some(Arc::new(Shown {
+    Shown {
       led: Led { page, heard },
       asks,
       runtime: self.runtime.clone(),
@@ -121,7 +134,7 @@ impl Inner {
       _listening: listening,
       _follows: follows,
       _counted: Counted(Arc::downgrade(self)),
-    }))
+    }
   }
 
   fn engine(self: &Arc<Self>) -> Option<Engine> {
@@ -149,8 +162,15 @@ impl Inner {
   }
 
   /// On the browser's thread, which must not wait. It may hold neither the browser nor a page: neither would ever end.
-  fn answers(self: &Arc<Self>, heard: &Arc<Heard>, asks: &Arc<Asks>, whose: &Whose, on_window: &OnWindow) -> OnRequest {
-    let (inner, heard, asks) = (Arc::downgrade(self), heard.clone(), asks.clone());
+  fn answers(
+    self: &Arc<Self>,
+    page: &Weak<Shown>,
+    heard: &Arc<Heard>,
+    asks: &Arc<Asks>,
+    whose: &Whose,
+    on_window: &OnWindow,
+  ) -> OnRequest {
+    let (inner, page, heard, asks) = (Arc::downgrade(self), page.clone(), heard.clone(), asks.clone());
     let (whose, on_window, rules) = (whose.clone(), on_window.clone(), self.rules(whose));
     let own = asks.clone();
     let answer = move |request| match request {
@@ -194,6 +214,12 @@ impl Inner {
         .map(Request::Question),
       Request::Menu { of, items, reply } => {
         let items = commands::ours(&inner.upgrade()?.words, items);
+        let page = page.clone();
+        let reply = commands::with_our_reload(&items, reply, move || {
+          if let Some(page) = page.upgrade() {
+            page.load_again();
+          }
+        });
         // lurq_browser makes a question without words of a menu or a list in which nothing is.
         (!items.is_empty()).then(|| Request::Menu { of, items, reply })
       }
@@ -276,14 +302,17 @@ impl Led {
     let led = self.clone();
     let history = self.page.cdp("Page.getNavigationHistory", json!({}));
     history.then(move |said| {
-      let said = said.unwrap_or_default();
-      let now = &said["entries"][said["currentIndex"].as_u64().unwrap_or_default() as usize];
       // WebView2 would send the form that has led here once more, and does not ask as a browser does.
-      match (&now["transitionType"], now["url"].as_str()) {
-        (Value::String(way), Some(address)) if way == "form_submit" => led.goes_to(address),
-        _ => led.goes(None, WebPage::reload),
+      match where_a_form_led(&said.unwrap_or_default()) {
+        Some(address) => led.loads_anew(address),
+        None => led.goes(None, WebPage::reload),
       }
     });
+  }
+
+  /// To a place in what is there already the browser only moves, and loads nothing.
+  fn loads_anew(&self, address: &str) {
+    self.goes_to(without_place(address));
   }
 
   fn goes(&self, to: Option<&str>, goes: impl FnOnce(&WebPage)) {
@@ -297,6 +326,26 @@ impl Led {
       }
     });
   }
+}
+
+/// Each place in a page that somebody has gone to is an entry of its own, which does not say that a form has led to the page.
+fn where_a_form_led(history: &Value) -> Option<&str> {
+  let now = history["currentIndex"].as_u64()? as usize;
+  let entries = history["entries"].as_array()?.get(..=now)?;
+  let address = entries.last()?["url"].as_str()?;
+  for entry in entries.iter().rev() {
+    let own = entry["url"].as_str()?;
+    if without_place(own) != without_place(address) {
+      return None;
+    }
+    if entry["transitionType"] == "form_submit" {
+      return Some(address);
+    }
+    if !own.contains('#') {
+      return None;
+    }
+  }
+  None
 }
 
 struct Shown {
@@ -347,7 +396,17 @@ impl Page for Shown {
   }
 
   fn go(&self, address: &Url) {
-    self.led.goes_to(address.as_str());
+    let Led { page, heard } = &self.led;
+    let is_at = page.address().with_untracked(|own| Url::parse(own));
+    let is_there = heard.missing_address().is_none() && is_at.is_ok_and(|own| own == *address);
+    // Without a place in the address the browser loads again by itself what is there already.
+    match is_there && address.fragment().is_some() {
+      true => {
+        heard.is_sent(Some(address.as_str()));
+        self.led.loads_again();
+      }
+      false => self.led.goes_to(address.as_str()),
+    }
   }
 
   // Where it can go nowhere, the engine does nothing and tells nobody, and what is covered would stay so.
@@ -393,10 +452,8 @@ impl Page for Shown {
   }
 
   fn sign_out(&self) {
-    let Ok(mut address) = Url::parse(&self.led.heard.address.get_untracked()) else {
-      return;
-    };
-    let Ok(site) = Site::of(address.as_str()) else { return };
+    let address = self.led.heard.address.get_untracked();
+    let Ok(site) = Site::of(&address) else { return };
     let here = Sites::Site(site.clone());
     for rule in self.rules.list().iter().filter(|rule| rule.sites == here) {
       self.rules.forget(&rule.sites, &rule.right);
@@ -412,9 +469,8 @@ impl Page for Shown {
           .change_storage(Area::Page, items.into_keys().map(|name| (name, None)))
           .await;
       }
-      // Loaded again, a page that a form has led to would sign in once more. With a place in it, nothing would be loaded.
-      address.set_fragment(None);
-      led.goes_to(address.as_str());
+      // Loaded again, a page that a form has led to would sign in once more.
+      led.loads_anew(&address);
     });
   }
 

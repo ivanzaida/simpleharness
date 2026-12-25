@@ -1,5 +1,7 @@
-use lurq_browser::{MenuItem, MenuKind};
+use lurq_browser::{MenuItem, MenuKind, Reply};
 use simpleharness_ui::i18n::Words;
+
+const RELOAD: &str = "reload";
 
 /// The browser's own menu also opens windows, asks other services and prints.
 pub fn ours(words: &Words, items: Vec<MenuItem>) -> Vec<MenuItem> {
@@ -15,7 +17,7 @@ pub fn ours(words: &Words, items: Vec<MenuItem>) -> Vec<MenuItem> {
     let label = match &*item.name {
       "back" => words.t("browser.commands.back"),
       "forward" => words.t("browser.commands.forward"),
-      "reload" => words.t("browser.commands.reload"),
+      RELOAD => words.t("browser.commands.reload"),
       "undo" => words.t("browser.commands.undo"),
       "redo" => words.t("browser.commands.redo"),
       "cut" => words.t("browser.commands.cut"),
@@ -39,4 +41,21 @@ pub fn ours(words: &Words, items: Vec<MenuItem>) -> Vec<MenuItem> {
     ours.pop();
   }
   ours
+}
+
+/// The browser's own does nothing on a page that a form has led to: it waits for somebody to be asked, and WebView2 asks nobody.
+pub fn with_our_reload(
+  items: &[MenuItem],
+  reply: Reply<i32>,
+  loads_again: impl FnOnce() + Send + 'static,
+) -> Reply<i32> {
+  let reload = items.iter().find(|item| item.name == RELOAD).map(|item| item.id);
+  Reply::new(move |chosen: Option<i32>| match chosen {
+    Some(chosen) if reload == Some(chosen) => {
+      reply.refuse();
+      loads_again();
+    }
+    Some(chosen) => reply.give(chosen),
+    None => reply.refuse(),
+  })
 }
