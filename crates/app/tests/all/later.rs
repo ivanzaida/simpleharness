@@ -510,6 +510,75 @@ fn later_message_that_goes_while_somebody_wants_it_leaves_its_row() {
   assert_eq!(screen.value(TEXT), "Also the night bus");
 }
 
+fn is_hold(ask: &Ask) -> bool {
+  matches!(ask, Ask::HoldPlanned { .. })
+}
+
+#[test]
+fn later_message_is_in_the_box_once_however_often_its_pencil_is_pressed() {
+  type Meanwhile = fn(&mut Screen<'_>);
+  let all: [(&str, Meanwhile); 3] = [
+    ("", |_| {}),
+    ("Also the night bus", |screen| writes(screen, "Also the night bus")),
+    ("", |screen| {
+      screen.open(ROUTES);
+      screen.open(CSV);
+    }),
+  ];
+  for (left, meanwhile) in all {
+    let mut chat = scene::csv(Far::Fixed);
+    let evening = in_the_evening(&mut chat);
+    let stage = Stage::with(scene::world_with(chat));
+    let mut screen = opened(&stage);
+    let reply = stage.holds(is_hold);
+    let pencil = format!("{}-change", row(evening));
+    presses(&mut screen, &pencil);
+    meanwhile(&mut screen);
+    presses(&mut screen, &pencil);
+    reply.go();
+    screen.awaits_id(BANNER);
+    screen.settle();
+    assert_eq!(screen.value(TEXT), REVIEW);
+    assert_eq!(screen.focus().as_deref(), Some(TEXT));
+    screen.key("End");
+    screen.write(" And mend them.");
+    screen.wait(DOUBLE);
+    screen.key("Enter");
+    let whole = format!("{REVIEW} And mend them.");
+    has_rows(&mut screen, &[&format!("{whole} today at 18:30")]);
+    assert!(!screen.is_there(BANNER));
+    assert_eq!(screen.value(TEXT), left);
+    assert_eq!(changed(&stage), [(evening, whole, with(&codex()), None)]);
+  }
+}
+
+#[test]
+fn later_message_comes_with_the_next_press_after_an_answer_that_did_not_bring_it() {
+  let mut chat = scene::csv(Far::Fixed);
+  let evening = in_the_evening(&mut chat);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  let pencil = format!("{}-change", row(evening));
+  let hold = stage.holds(is_hold);
+  presses(&mut screen, &pencil);
+  screen.open(ROUTES);
+  hold.go();
+  screen.until("it is let go", |_| let_go(&stage) == 1);
+  screen.open(CSV);
+  has_rows(&mut screen, &[&format!("{REVIEW} today at 18:30")]);
+  assert!(!screen.is_there(BANNER));
+
+  stage.refuses(is_hold, "The disk is full.");
+  presses(&mut screen, &pencil);
+  screen.awaits("The disk is full.");
+  stage.obeys();
+  presses(&mut screen, &pencil);
+  screen.awaits_id(BANNER);
+  screen.settle();
+  assert_eq!(screen.value(TEXT), REVIEW);
+  has_rows(&mut screen, &[]);
+}
+
 #[test]
 fn later_message_that_is_changed_in_one_window_is_in_no_other() {
   let mut chat = scene::csv(Far::Fixed);
@@ -541,11 +610,7 @@ fn later_message_is_held_by_the_next_runner_too_while_it_is_changed() {
   let mut screen = opened(&stage);
   presses(&mut screen, &format!("{}-change", row(evening)));
   screen.awaits_id(BANNER);
-  let held = |stage: &Stage| {
-    stage
-      .asked(|ask| matches!(ask, Ask::HoldPlanned { .. }).then_some(()))
-      .len()
-  };
+  let held = |stage: &Stage| stage.asked(|ask| is_hold(ask).then_some(())).len();
   assert_eq!(held(&stage), 1);
   stage.chat(CSV, |chat| chat.lets_go_planned(evening));
   stage.crash();
