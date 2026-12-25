@@ -604,6 +604,72 @@ assert_eq!(states.each_ref().map(|state| state.scroll_y()), [0.0, 40.0]); // tod
 
 Mend: keep the old state only where the new node has one that lurq made itself.
 
+### Two elements that are scrolled to in one frame are both missed
+
+Each request is worked out from the layout before the first of them was carried out, so the ways add up. The same happens
+to an element that takes the focus while another one is scrolled to.
+
+Where: `Tree::resolve_pending_scroll_into_view` in `src/app/runtime/scroll_into_view.rs:84` gives every target the same
+`layout`, while `scroll_part_into_view` has moved the `ScrollState` already.
+
+```rust
+let (asks, state) = (Signal::new(false), ScrollState::new());
+let (asked, scrolls, refs) = (asks.clone(), state.clone(), [ElementRef::new(), ElementRef::new()]);
+let mut window = Window::of(100, 100, move |ctx| {
+  let mut rows = Column::new().width(100.0);
+  for place in 0..50 {
+    let row = Row::new().size(100.0, 20.0);
+    rows = rows.child(match refs.get((place as usize).wrapping_sub(10)) {
+      Some(wanted) => row.ref_element(wanted.clone()),
+      None => row,
+    });
+  }
+  if asked.get() {
+    refs.iter().for_each(|row| ctx.scroll_into_view(row));
+  }
+  ScrollVertical::new(rows).with_scroll_state(scrolls.clone()).size(100.0, 100.0).into()
+});
+asks.set(true);
+window.turn();
+assert_eq!(state.scroll_y(), 140.0); // today 260, and neither of the two is in view
+```
+
+Mend: take off from each target what its containers have moved since the layout.
+
+### What is looked at before paint is a frame late after a scroll into view
+
+`observe_rect_before_paint` promises that what the observer changes is shown in the same frame. An element that has moved
+because something was scrolled into view is told so, but what it writes is rendered only in the next frame. A list that
+builds only the rows in view shows empty room for one frame.
+
+Where: `src/app/runtime.rs:3645-3657`. The layouts that follow what is observed come first, and after
+`resolve_pending_scroll_into_view` there is a single `update_layout`.
+
+```rust
+let (asks, below, y) = (Signal::new(false), ElementRef::new(), Signal::new(0.0));
+let (asked, wanted, seen, drawn) = (asks.clone(), below.clone(), y.clone(), Arc::new(AtomicU64::new(0)));
+below.observe_rect_before_paint(move |rect| {
+  if y.get_untracked() != rect.y {
+    y.set(rect.y);
+  }
+});
+let draws = drawn.clone();
+let mut window = Window::of(100, 100, move |ctx| {
+  draws.store(seen.get() as u64, Ordering::Relaxed);
+  if asked.get() {
+    ctx.scroll_into_view(&wanted);
+  }
+  let rows = Column::new().child(Row::new().size(100.0, 1000.0));
+  let rows = rows.child(Row::new().size(100.0, 20.0).ref_element(wanted.clone()));
+  ScrollVertical::new(rows).size(100.0, 100.0).into()
+});
+asks.set(true);
+window.tree.pass_headless(&mut window.app);
+assert_eq!((below.y(), drawn.load(Ordering::Relaxed)), (80.0, 80)); // today (80.0, 1000)
+```
+
+Mend: go through the layouts for what is observed once more after a scroll.
+
 ### A slow pull with the wheel held down does not leave the end of a list that sticks to it
 
 Where the content sticks to its end (`set_sticks_to_end`), `middle_button_autoscroll` moves nothing as long as a step is
