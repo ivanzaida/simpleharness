@@ -7,10 +7,11 @@ use super::scene::Scene;
 mod commands;
 mod faults;
 mod files;
+mod later;
 mod together;
 mod web;
 
-pub const WORDS: [(&str, &str); 23] = [
+pub const WORDS: [(&str, &str); 24] = [
   (
     "read",
     "looks through the project and reads some files, a picture too if there is one",
@@ -32,6 +33,10 @@ pub const WORDS: [(&str, &str); 23] = [
     "shows you a plan, changes it as you say, and carries it out after your yes",
   ),
   ("delegate", "gives a task to another agent, which runs a command"),
+  (
+    "later",
+    "plans a message to itself in a minute, and one that comes again every five minutes",
+  ),
   ("page", "reads a page of the web"),
   (
     "browser",
@@ -72,6 +77,7 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
     "plan" => together::plan(scene).await,
     "propose" => together::propose(scene).await,
     "delegate" => together::delegate(scene).await,
+    "later" => later::later(scene).await,
     "page" => web::page(scene).await,
     "browser" => web::browser(scene).await,
     "link" => web::link(scene).await,

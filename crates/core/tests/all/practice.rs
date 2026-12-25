@@ -12,6 +12,7 @@ use serde_json::Value;
 use simpleharness_link::agent::{AccountUsage, Amount, Credits, Unsaid};
 use simpleharness_link::approval::{Decision, Mode, Need, Offer, Part};
 use simpleharness_link::chat::{ChatId, Goes, Message, Now, Question, Reply as Answer, What};
+use simpleharness_link::later::Every;
 use simpleharness_link::local::Local;
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, Until};
 use simpleharness_link::project::FolderKind;
@@ -39,7 +40,7 @@ use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const WORDS: [&str; 23] = [
+const WORDS: [&str; 24] = [
   "read",
   "edit",
   "command",
@@ -52,6 +53,7 @@ const WORDS: [&str; 23] = [
   "plan",
   "propose",
   "delegate",
+  "later",
   "page",
   "browser",
   "link",
@@ -935,6 +937,39 @@ async fn practice_shows_a_plan_until_it_is_approved_and_carries_it_out() {
   let tools = chatting.tools();
   assert!(tools.ends_with(&["edit_file".into(), "write_file".into()]), "{tools:?}");
   assert_ne!(chatting.read("src/import/csv.rs"), before);
+}
+
+#[tokio::test]
+async fn practice_plans_messages_to_itself_and_does_what_they_say() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Write)).await;
+  let needs = chatting.say_and_allow("later").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  assert_eq!(chatting.tools(), ["find_tools", "schedule", "schedule", "schedule"]);
+  let [Need::Later { message, times: once }, Need::Later { times: again, .. }] = &needs[..] else {
+    panic!("{needs:?}")
+  };
+  assert!(message.starts_with("read "), "{message}");
+  assert_eq!((once.every, again.every), (None, Some(Every::Minutes(5))));
+  assert_eq!(again.end.as_ref().unwrap().times, 3);
+  assert!(chatting.text().contains("every 5 minutes"), "{}", chatting.text());
+
+  let chat = chatting.chat;
+  let screen = &mut chatting.screen;
+  screen.until(|screen| screen.open[&chat].planned.len() == 2).await;
+  let planned = screen.open[&chat].planned.clone();
+  assert_eq!(planned[0].planned_by.as_deref(), Some("Claude Code"));
+  // Its minute is not waited for.
+  let waiting = planned[0].number;
+  screen.done(Ask::SendNow { chat, waiting }).await;
+  chatting.turns += 1;
+  assert_eq!(chatting.end().await, Ended::Done);
+  assert!(
+    chatting.tools().contains(&"read_file".to_owned()),
+    "{:?}",
+    chatting.tools()
+  );
+  assert_eq!(chatting.open().planned.len(), 1);
 }
 
 #[tokio::test]
