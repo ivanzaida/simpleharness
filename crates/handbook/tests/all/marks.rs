@@ -6,8 +6,7 @@ use simpleharness_handbook::start::{LEAST, SIZE};
 use crate::pages::as_high_as_its_page;
 use crate::support::{handbook, make_light, turn_to};
 
-/// With the way of the cursor to where was pressed.
-const RINGS_ARE_WIDE: Duration = Duration::from_millis(400);
+const GLIDE_AND_RINGS: Duration = Duration::from_millis(400);
 
 #[test]
 fn handbook_shows_the_marks_at_every_scale_while_the_agent_presses() {
@@ -35,7 +34,7 @@ fn handbook_shows_the_marks_at_every_scale_while_the_agent_presses() {
         let (x, y) = screen.bounds(ground).center();
         screen.click_at(x * factor, y * factor, MouseButton::Left, 1);
       }
-      screen.after(RINGS_ARE_WIDE);
+      screen.after(GLIDE_AND_RINGS);
       let out = screen.sticks_out_of("page");
       assert!(out.is_empty(), "{percent} percent: {out:#?}");
       let theme = if is_light { "-light" } else { "" };

@@ -40,21 +40,29 @@ fn cursor(does: Does, at: (f32, f32)) -> Cursor {
 
 struct Shown {
   screen: Screen,
-  cursor: Signal<Cursor>,
+  cursor: Signal<Option<Cursor>>,
 }
 
 impl Shown {
   fn at(at: (f32, f32)) -> Self {
-    let cursor = Signal::new(cursor(Does::Moves, at));
+    let cursor = Signal::new(Some(cursor(Does::Moves, at)));
     let shows = cursor.clone();
-    let mut screen = Screen::of(SIZE, move |_| Stack::new().size(ALL, ALL).child(shows.get()).into());
+    let mut screen = Screen::of(SIZE, move |_| {
+      Stack::new().size(ALL, ALL).with_children(shows.get()).into()
+    });
     screen.hold_still();
     Self { screen, cursor }
   }
 
   fn tell(&mut self, cursor: Cursor) {
-    self.cursor.set(cursor);
+    self.cursor.set(Some(cursor));
     self.screen.after(Duration::ZERO);
+  }
+
+  fn tell_anew(&mut self, cursor: Cursor) {
+    self.cursor.set(None);
+    self.screen.after(Duration::ZERO);
+    self.tell(cursor);
   }
 
   #[track_caller]
@@ -221,6 +229,76 @@ fn marks_play_the_rings_once_for_each_press() {
 }
 
 #[test]
+fn marks_play_no_press_a_second_time_after_something_else() {
+  let of = |agent: &str, does| Cursor {
+    agent: agent.into(),
+    ..cursor(does, HERE)
+  };
+  let mut shown = Shown::at(HERE);
+  for (agent, press) in [(CLAUDE, 1), (CODEX, 1), (CODEX, 2), (CLAUDE, 2)] {
+    shown.tell(of(agent, Does::Presses(press)));
+    assert!(shown.inner_ring().is_some(), "press {press} of {agent}");
+    shown.screen.rest();
+    for does in [Does::Waits, Does::Types, Does::Moves] {
+      shown.tell(of(agent, does));
+      shown.tell(of(agent, Does::Presses(press)));
+      assert_eq!(shown.inner_ring(), None, "{does:?}, and nobody has pressed again");
+    }
+  }
+  shown.tell(of(CODEX, Does::Presses(2)));
+  assert_eq!(shown.inner_ring(), None, "it was told of it before Claude Code pressed");
+}
+
+#[test]
+fn marks_play_no_press_that_they_come_with() {
+  let mut shown = Shown::at(HERE);
+  shown.tell(cursor(Does::Presses(5), HERE));
+  assert!(shown.inner_ring().is_some());
+  for time in [MOMENT, RINGS_LAST] {
+    shown.screen.after(time);
+    shown.tell_anew(cursor(Does::Presses(5), HERE));
+    assert_eq!(shown.inner_ring(), None, "nobody has pressed since the pane was left");
+    assert_eq!(shown.screen.draws_in(RINGS_LAST), 0);
+  }
+  shown.tell(cursor(Does::Presses(6), HERE));
+  assert!(shown.inner_ring().is_some());
+}
+
+#[test]
+fn marks_are_at_each_step_of_a_drag() {
+  const FRAME: Duration = Duration::from_millis(16);
+  let mut shown = Shown::at(HERE);
+  shown.tell(cursor(Does::Holds, THERE));
+  shown.is_at(HERE);
+  shown.screen.after(Cursor::glide(HERE, THERE));
+  shown.is_at(THERE);
+  let mut at = THERE;
+  for step in 0..30 {
+    at = (at.0 - 9.0, at.1 - if step < 15 { 13.0 } else { -13.0 });
+    shown.tell(cursor(Does::Holds, at));
+    shown.is_at(at);
+    shown.screen.after(FRAME);
+    shown.is_at(at);
+  }
+  assert_eq!(shown.screen.draws_in(RINGS_LAST), 0);
+
+  shown.tell(cursor(Does::Moves, HERE));
+  shown.is_at(at);
+  shown.screen.after(Cursor::glide(at, HERE));
+  shown.is_at(HERE);
+}
+
+#[test]
+fn marks_catch_up_with_a_drag_that_begins_before_they_are_there() {
+  let mut shown = Shown::at(HERE);
+  shown.tell(cursor(Does::Holds, THERE));
+  shown.screen.after(MOMENT);
+  let at = (THERE.0 + 16.0, THERE.1);
+  shown.tell(cursor(Does::Holds, at));
+  shown.is_at(at);
+}
+
+#[test]
 fn marks_leave_the_rings_where_was_pressed() {
   let mut shown = Shown::at(HERE);
   shown.tell(cursor(Does::Presses(1), HERE));
@@ -240,7 +318,7 @@ fn marks_leave_the_rings_where_was_pressed() {
 
 #[test]
 fn marks_reach_as_far_as_they_say() {
-  let reach = Cursor::REACH;
+  let reach = Cursor::REACH_AROUND_TIP;
   for factor in [1.0, 1.25, 1.5, 2.0] {
     for side in [reach.left, reach.top, reach.width(), reach.height()] {
       assert_eq!((side * factor).fract(), 0.0, "{side} at {factor}");
@@ -300,7 +378,7 @@ fn borders(screen: &Screen) -> Vec<Quad> {
 #[test]
 fn marks_frame_fills_its_place_and_leaves_the_middle_free() {
   for (line, width) in [(Line::Thin, 4.0), (Line::Thick, 6.0)] {
-    assert_eq!(line.width(), width);
+    assert_eq!(line.width_with_contrast(), width);
     for (corners, round) in [
       (Corners::Square, [0.0; 4]),
       (Corners::Window, [12.0; 4]),
@@ -380,7 +458,7 @@ fn marks_that_change_render_nothing_beside_them() {
   let mut shown = Shown::at(HERE);
   let told = shown.cursor.clone();
   let renders = shown.screen.renders(|screen| {
-    told.set(cursor(Does::Presses(1), THERE));
+    told.set(Some(cursor(Does::Presses(1), THERE)));
     screen.rest();
   });
   let renders: Vec<_> = renders.into_iter().collect();
@@ -428,8 +506,8 @@ fn shows(sign: &Sign) -> Screen {
   screen
 }
 
-/// Without the symbols, which are letters of a font of their own.
-fn read(screen: &Screen) -> String {
+fn text_without_symbols(screen: &Screen) -> String {
+  // They are letters of a font of their own.
   let is_symbol = |letter: char| ('\u{E000}'..='\u{F8FF}').contains(&letter);
   let text = screen.text("sign").replace(is_symbol, "");
   text.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -452,7 +530,7 @@ fn marks_sign_says_what_is_going_on() {
   for (state, (whole, small)) in every_state().into_iter().zip(says) {
     for (is_small, expected) in [(false, whole), (true, small)] {
       let mut screen = shows(&sign(state.clone(), is_small));
-      assert_eq!(read(&screen), expected);
+      assert_eq!(text_without_symbols(&screen), expected);
       let named = screen.said("sign-words", "a11y_name").unwrap();
       assert!(whole.starts_with(&named), "{named}");
     }
@@ -487,7 +565,7 @@ fn marks_sign_has_the_size_that_it_says_before_it_is_drawn() {
   for says in every_state().into_iter().chain(named) {
     for is_small in [false, true] {
       let sign = sign(says.clone(), is_small);
-      let (width, height) = sign.size(&app);
+      let (width, height) = sign.size_without_shadow(&app);
       let mut screen = shows(&sign);
       let bounds = screen.bounds("sign");
       assert_eq!((bounds.width, bounds.height), (width, height), "{says:?}");
@@ -522,7 +600,7 @@ fn marks_sign_cuts_the_name_of_a_program_and_nothing_else() {
       ..sign(Says::Uses(name.into()), false)
     };
     let mut screen = shows(&sign);
-    let text = read(&screen);
+    let text = text_without_symbols(&screen);
     let words = text.strip_prefix(&format!("{agent} is using ")).unwrap();
     let words = words.strip_suffix(" Stop").unwrap();
     assert!(shown.is_empty() || words == shown, "{words}");

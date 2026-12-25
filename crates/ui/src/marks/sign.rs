@@ -31,7 +31,7 @@ pub struct Sign {
   pub id: Arc<str>,
   pub agent: Arc<str>,
   pub says: Says,
-  /// Without its words. The one that has no button keeps them, for nothing would be left.
+  /// The one that has no button keeps its words, for nothing would be left.
   pub is_small: bool,
   /// Made once, in `create`: a new one in each `render` would render the sign each time.
   pub on_press: Arc<dyn Fn(Press) + Send + Sync>,
@@ -71,8 +71,7 @@ impl Sign {
     bottom: 32.0,
   };
 
-  /// Without its shadow.
-  pub fn size(&self, app: &App) -> (f32, f32) {
+  pub fn size_without_shadow(&self, app: &App) -> (f32, f32) {
     let words = Words::of_app(app);
     let wide = |text: &str, of: Type| app.measure_text(text, &of.style()).width;
     let lead = self.lead();
@@ -262,7 +261,7 @@ impl Component for DrawnSign {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let sign = ctx.props::<Sign>().clone();
-    let (width, height) = sign.size(ctx.app_ref());
+    let (width, height) = sign.size_without_shadow(ctx.app_ref());
     let words = Words::of(ctx);
     let says = |press: Press| {
       let on_press = sign.on_press.clone();
