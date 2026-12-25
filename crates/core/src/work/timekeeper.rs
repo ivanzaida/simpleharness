@@ -65,9 +65,10 @@ async fn keep_time(parts: Arc<Parts>, rooms: Arc<Rooms>, still: Arc<Standstill>)
     settings.mark_unchanged();
     clock.mark_unchanged();
     standstill.mark_unchanged();
-    let goes_since = still.goes_since();
     still.save().await;
-    let (now, planned) = (parts.clock.now(), there(&parts, &timetable.borrow_and_update()));
+    // One right after the other: what is due by `now` is missed only if everything still stands still then.
+    let (now, goes_since) = (parts.clock.now(), still.goes_since());
+    let planned = there(&parts, &timetable.borrow_and_update());
     let looks = planned.iter().map(|(chat, _)| look(&parts, *chat, &now, goes_since));
     let mut is_well = true;
     for (looked, (chat, _)) in join_all(looks).await.into_iter().zip(&planned) {

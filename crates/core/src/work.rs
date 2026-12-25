@@ -212,8 +212,10 @@ impl Work {
   async fn stop_everything(&self, window: &Window<Messages>) {
     self.still.begins(self.windows.number(window));
     let stand_still = || {
-      let working = self.parts.chats.working();
-      working.iter().for_each(|chat| chat.stands_still());
+      self.still.while_it_lasts(|| {
+        let working = self.parts.chats.working();
+        working.iter().for_each(|chat| chat.stands_still());
+      })
     };
     stand_still();
     tokio::join!(self.rooms.stop_all(), self.still.save());

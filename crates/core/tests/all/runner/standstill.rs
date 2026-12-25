@@ -2,11 +2,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use simpleharness_core::work::Means;
+use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Goes, Waiting};
 use simpleharness_link::later::Every;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::serve::Service;
 
+use super::ends::{begun, hold_log};
 use super::later::{MORNING, millis, plan, until_planned};
 use super::means;
 use super::near::{Near, near_in, until};
@@ -123,6 +125,60 @@ fn later_message_whose_time_has_just_come_does_not_go_once_everything_is_stopped
     assert_eq!(one.open[&chat].ends(), []);
     one.until_ended(busy, 1).await;
   });
+}
+
+#[test]
+fn runner_leaves_alone_what_another_window_goes_on_with_while_everything_still_stops() {
+  for says_something in [false, true] {
+    let desk = Desk::new();
+    near(&desk, async |near, clock| {
+      let Set {
+        one,
+        chat,
+        account,
+        project,
+        ..
+      } = set(near).await;
+      let slow = one.begin(&project, None).await;
+      one.done(plan(chat, &account, "Look", NINE, None)).await;
+      let mut other = Screen::following(near).await;
+      other.open(chat).await;
+      let log = hold_log(near, slow);
+      let said = begun(&one, say(slow, &account, "Work")).await;
+      let stopped = begun(&one, Ask::StopAll).await;
+      assert!(near.work.ends_with_its_windows());
+
+      let goes = match says_something {
+        true => {
+          other.done(say(chat, &account, "Go on")).await;
+          Goes::AfterTurn("Scripted".into())
+        }
+        false => {
+          other.done(Ask::KeepWorking).await;
+          desk.is.send_replace(Is::Silent);
+          Goes::Now
+        }
+      };
+      clock.sleeps_until(NINE);
+      until_rows(&mut other, chat, &[("Look", goes.clone())]).await;
+      assert!(stopped.waits(), "its turn is still about to begin");
+      drop(log);
+      stopped.reply().await.unwrap();
+      drop(said);
+
+      other
+        .done(Ask::Mode {
+          chat,
+          mode: Mode::Write,
+        })
+        .await;
+      until_rows(&mut other, chat, &[("Look", goes)]).await;
+      desk.is.send_replace(Is::Good);
+      desk.ends(2);
+      other.until_ended(chat, 1 + usize::from(says_something)).await;
+      assert!(desk.prompts().last().unwrap().ends_with("Look"), "{:?}", desk.prompts());
+    });
+  }
 }
 
 #[test]
