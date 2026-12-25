@@ -187,9 +187,7 @@ mod tests {
   fn woken_agent_reads_the_lines_that_it_waits_for() {
     let mut serves = serves(&["Listening on 8080"]);
     let text = told(&[&serves], false);
-    assert!(
-      text.contains("Background task 4, `cargo test` ..., has printed what was waited for.")
-    );
+    assert!(text.contains("Background task 4, `cargo test` ..., has printed what was waited for."));
     assert!(text.contains("begins -----\nListening on 8080\n-----"), "{text}");
     serves.more_lines = 980;
     let text = told(&[&serves], false);

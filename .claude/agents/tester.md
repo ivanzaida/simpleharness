@@ -75,6 +75,9 @@ The first word of a message says what the agent does, in every chat and with eve
 | `full` | tells of a context that is nearly full, and sums up the older part of the chat for itself for four seconds |
 | `much` | makes a chat of more than three thousand entries in about ten seconds |
 
+- What was planned for later goes at once with a clock that is ahead: write the minutes, such as `61`, into
+  `target/practice/data/practice/clock`. Do that between `stop` and the next `run`, with some hours, and it was missed. The window itself
+  goes on by the real time.
 - Anything else is answered with this list. Whatever asks can be denied, and the agent says so.
 - What the app tells an agent of its commands, that one repeats first: "The app has told me this". After Stop it is not told until
   you write again.
