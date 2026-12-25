@@ -391,23 +391,41 @@ fn under_messages_a_row_fades_and_stays_while_the_pointer_goes_to_its_buttons() 
 
 #[test]
 fn under_messages_a_row_that_comes_under_the_pointer_fades_in() {
-  let on_the_words = |words: ElementRect| words.center();
-  let where_the_row_comes = |words: ElementRect| (words.x + 200.0, words.y + words.height + GAP + ROW / 2.0);
-  for (rests, name) in [
-    (on_the_words as fn(ElementRect) -> (f32, f32), "on the words"),
-    (where_the_row_comes, "where the row comes"),
-  ] {
-    let mut chat = asked();
-    chat.text("All is well.");
+  let mut chat = asked();
+  chat.text("All is well.");
+  let stands = |name: &str| {
+    let mut chat = chat.clone();
+    chat.ends(Ended::Done);
     let stage = with(chat);
     let mut screen = opened(&stage);
-    let words = screen.ids("reply-").remove(0);
-    let (x, y) = rests(screen.bounds(&words));
+    let id = match name {
+      "the words" => screen.ids("reply-").remove(0),
+      name => name.to_owned(),
+    };
+    screen.bounds(&id)
+  };
+  for (name, rests) in [
+    ("the words", ElementRect::center as fn(&ElementRect) -> (f32, f32)),
+    ("under-2", |row| (row.x + row.width - 1.0, row.y + 1.0)),
+    ("under-2-copy", ElementRect::center),
+    ("under-2-when", ElementRect::center),
+  ] {
+    let (x, y) = rests(&stands(name));
+    let stage = with(chat.clone());
+    let mut screen = opened(&stage);
     screen.hover_at(x, y);
     screen.rest();
 
     stage.chat(CSV, |chat| chat.ends(Ended::Done));
-    screen.awaits_id("under-2");
+    let mut in_first_frame = None;
+    screen.until("the row is there", |screen| {
+      let is_there = screen.is_there("under-2");
+      if is_there {
+        in_first_frame.get_or_insert_with(|| screen.seen("under-2"));
+      }
+      is_there
+    });
+    assert_eq!(in_first_frame, Some(0.0), "{name}");
     screen.settle();
     assert_eq!(screen.seen("under-2"), 0.0, "{name}");
     let whole = screen.lasts(MotionDuration::Base);

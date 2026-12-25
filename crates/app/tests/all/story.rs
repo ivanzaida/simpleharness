@@ -1443,6 +1443,17 @@ fn plan(steps: &[(&str, &str)]) -> Value {
 }
 
 #[test]
+fn story_keeps_the_lines_of_what_an_agent_types_into_a_command() {
+  let mut chat = begun();
+  let text = "import csv\nfor row in rows:\n\n  print(row)\u{202e}\n";
+  chat.calls("a", "send_to_task", json!({"task": 7, "text": text}));
+  assert_eq!(
+    step_says(&last_step(&chat)),
+    "running: Sending `import csv\nfor row in rows:\n\n  print(row)\\u{202E}` to task 7"
+  );
+}
+
+#[test]
 fn story_the_plan_is_the_last_line_while_its_turn_goes_on() {
   let mut chat = begun();
   let first = plan(&[("Look", "in_progress"), ("Fix", "pending"), ("Test", "pending")]);

@@ -37,15 +37,6 @@ impl Interrupted {
   }
 }
 
-fn goes_to(screen: &mut Screen, id: &str) {
-  let mut stops = Vec::new();
-  while screen.focus().as_deref() != Some(id) {
-    screen.key("Tab");
-    stops.extend(screen.focus());
-    assert!(stops.len() < 300, "no {id} in {stops:?}");
-  }
-}
-
 fn does(screen: &mut Screen, id: ChatId, item: &str) {
   goes_to(screen, &format!("{}-more", chat(id)));
   screen.key("Enter");
@@ -293,6 +284,37 @@ fn sidebar_over_the_page_leads_nowhere_after_a_question_has_closed_it() {
     assert!(!screen.is_there(&chat(1002)));
     assert_eq!(screen.focus().as_deref(), Some(first));
     assert!(screen.in_view(&chat(OPEN)), "{first}");
+  }
+}
+
+#[test]
+fn sidebar_over_the_page_gives_the_focus_back_after_the_menu_of_a_project() {
+  let folder = project(PHOTO_SORTER);
+  let stage = Stage::with(of_one_project(3));
+  for item in ["settings", "remove"] {
+    let mut screen = Screen::on(&stage);
+    screen.resize(720, 480);
+    screen.open(1001);
+    screen.settle();
+    goes_to(&mut screen, "title-bar-sidebar");
+    screen.key("Enter");
+    screen.settle();
+    goes_to(&mut screen, &format!("{folder}-more"));
+    screen.key("Enter");
+    screen.settle();
+    let line = format!("{folder}-{item}");
+    while screen.focus().as_ref() != Some(&line) {
+      screen.key("Down");
+    }
+    screen.key("Enter");
+    screen.settle();
+    assert_eq!(screen.is_there("remove-project"), item == "remove");
+    if item == "remove" {
+      screen.key("Esc");
+      screen.settle();
+    }
+    assert!(!screen.is_there("sidebar"), "{item}");
+    assert_eq!(screen.focus().as_deref(), Some("title-bar-sidebar"), "{item}");
   }
 }
 

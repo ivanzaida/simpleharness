@@ -27,16 +27,15 @@ const MINUTE: u64 = 60_000;
 
 type Stands = (Arc<Shown>, Option<Mark>, Ago);
 
-/// Chats whose rows would lose the focus or a half-written name if they were not built out of view.
 #[derive(Clone)]
-pub struct Held(pub Signal<BTreeSet<ChatId>>);
+pub struct WithFocusOrName(pub Signal<BTreeSet<ChatId>>);
 
-impl Held {
-  fn hold(&self, chat: ChatId, is_held: bool) {
-    if self.0.with_untracked(|held| held.contains(&chat)) != is_held {
-      self.0.update(|held| match is_held {
-        true => held.extend([chat]),
-        false => held.retain(|held| *held != chat),
+impl WithFocusOrName {
+  fn has(&self, chat: ChatId, has: bool) {
+    if self.0.with_untracked(|chats| chats.contains(&chat)) != has {
+      self.0.update(|chats| match has {
+        true => chats.extend([chat]),
+        false => chats.retain(|other| *other != chat),
       });
     }
   }
@@ -52,6 +51,7 @@ pub struct ListedChat {
   scrolls_for: Ref<u64>,
   onward: Onward,
   leads: Memo<u64>,
+  leads_for: Ref<u64>,
   row: ElementRef,
   menu: Handle,
   was_menu_open: Ref<bool>,
@@ -89,10 +89,10 @@ impl Component for ListedChat {
     let (menu, row) = (Handle::new(ctx), ElementRef::new());
     onward.watches(ctx, chat, &row, &menu);
     let at_point = menu.clone();
-    let held = ctx.use_context::<Held>().expect("the project provides it");
+    let with_focus_or_name = ctx.use_context::<WithFocusOrName>().expect("the project provides it");
     ctx.on_effect({
       let (is_renamed, row) = (is_renamed.clone(), row.clone());
-      move || held.hold(chat, is_renamed.get() || row.focus_visible_within())
+      move || with_focus_or_name.has(chat, is_renamed.get() || row.focus_visible_within())
     });
     Self {
       chat,
@@ -103,6 +103,7 @@ impl Component for ListedChat {
       scrolls_for: ctx.create_ref(0),
       here,
       leads: onward.asked().last_for(ctx, chat),
+      leads_for: ctx.create_ref(0),
       onward,
       row,
       menu,
@@ -126,7 +127,7 @@ impl Component for ListedChat {
     let leads = self.leads.get();
     if self.onward.asked().is_news(leads) {
       ctx.focus(&self.row);
-      self.onward.asked().answers(leads);
+      self.leads_for.set(leads);
     }
     let (id, is_menu_open) = (format!("chat-{chat}"), self.menu.is_open());
     let words = Words::of(ctx);
@@ -158,6 +159,7 @@ impl Component for ListedChat {
   /// nowhere and scrolls to nothing.
   fn after_layout(&self) {
     self.here.asked().answers(self.scrolls_for.get());
+    self.onward.asked().answers(self.leads_for.get());
     self.onward.after_layout_of_row(self.chat, &self.row, &self.menu);
   }
 

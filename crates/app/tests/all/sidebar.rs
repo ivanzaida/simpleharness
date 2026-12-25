@@ -101,6 +101,15 @@ fn chat(id: ChatId) -> String {
   format!("chat-{id}")
 }
 
+fn goes_to(screen: &mut Screen, id: &str) {
+  let mut stops = Vec::new();
+  while screen.focus().as_deref() != Some(id) {
+    screen.key("Tab");
+    stops.extend(screen.focus());
+    assert!(stops.len() < 300, "no {id} in {stops:?}");
+  }
+}
+
 fn rows(screen: &Screen) -> Vec<String> {
   let is_control = |id: &str| {
     ["-more", "-less", "-new-chat", "-icon"]

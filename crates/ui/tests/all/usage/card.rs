@@ -257,18 +257,22 @@ fn usage_card_cuts_only_the_name_of_a_model() {
 }
 
 #[test]
-fn usage_card_tells_the_limits_of_two_models_apart_whenever_they_reset() {
+fn usage_card_tells_the_limits_of_models_apart_whenever_they_reset() {
   for days in 0..9 {
     let week = Limit {
       resets_at: Some(time("2026-03-13 00:00") + days * DAY),
       ..limit(WEEK, 100)
     };
-    let all = vec![of_model("Fable", week.clone()), of_model("Opus", week)];
-    let mut screen = shown(card(0, all, true));
-    for (id, name) in [("usage", "Fable"), ("usage-0", "Fable"), ("usage-1", "Opus")] {
-      is_whole_in(&mut screen, id, &format!("Week, {name}"));
+    let models = ["Fable", "Opus", "Sonnet"];
+    let all = models.map(|model| of_model(model, week.clone()));
+    for (heading, of_heading) in models.into_iter().enumerate() {
+      let mut screen = shown(card(heading, all.to_vec(), true));
+      is_whole_in(&mut screen, "usage", &format!("Week, {of_heading}"));
+      for (at, name) in models.into_iter().enumerate() {
+        is_whole_in(&mut screen, &format!("usage-{at}"), &format!("Week, {name}"));
+      }
+      assert_eq!(screen.sticks_out_of("usage-2"), [""; 0], "{days}");
     }
-    assert_eq!(screen.sticks_out_of("usage-0"), [""; 0], "{days}");
   }
 }
 
