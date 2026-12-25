@@ -20,6 +20,7 @@ pub enum News {
   Said {
     text: String,
     pictures: Arc<[Picture]>,
+    is_meanwhile: bool,
   },
   Begun(Begun),
   Handed {
@@ -79,10 +80,8 @@ impl From<Entry> for Event {
       pictures,
     } = entry;
     let (helper, news) = match what {
-      What::Said(text) => {
-        let pictures = pictures.into();
-        (None, News::Said { text, pictures })
-      }
+      What::Said(text) => (None, said(text, pictures, false)),
+      What::SaidMeanwhile(text) => (None, said(text, pictures, true)),
       What::Begun(by) => (None, News::Begun(by)),
       What::Step(step) => (None, of_step(step, pictures)),
       What::Helped(Helped { helper, what }) => {
@@ -120,6 +119,14 @@ impl From<Entry> for Event {
       helper,
       news,
     }
+  }
+}
+
+fn said(text: String, pictures: Vec<Picture>, is_meanwhile: bool) -> News {
+  News::Said {
+    text,
+    pictures: pictures.into(),
+    is_meanwhile,
   }
 }
 

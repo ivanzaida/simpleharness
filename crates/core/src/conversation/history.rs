@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::mem;
 
 use serde_json::Value;
 use simpleharness_link::approval::Decision;
@@ -29,6 +30,8 @@ const AGAIN: &str = "Your last turn ended before you had said or done anything, 
 const CUT_OFF: &str = "Your last answer was cut off before it was finished.";
 const LAST_OF_IT: &str = "Here is the last that you had said and done in it, in case it is missing in your own \
                           conversation.";
+const LAST_OF_BOTH: &str = "Here is the last of it, with what the user has written to you meanwhile, in case it is \
+                            missing in your own conversation.";
 const NOTHING_YET: &str = "Your last turn ended before you had said or done anything about the user's last message.";
 const LEFT_OUT: &str = "(What came before this is left out, because it is too long.)\n\n";
 const NEW_MESSAGE: &str = "This is the user's new message to you:";
@@ -44,8 +47,8 @@ pub(super) struct History {
   /// These are still the entries of a turn of its own. Its helpers can go on for a moment after the end of it.
   own: bool,
   silent: bool,
-  /// `None` if its own conversation has it.
-  cut_off: Option<CutOff>,
+  keeps_what_was_cut_off: bool,
+  cut_off: CutOff,
   before: Vec<Item>,
   /// `None` if the agent has it already.
   message: Option<Item>,
@@ -84,6 +87,13 @@ impl Item {
     }
   }
 
+  fn of_person(text: String, pictures: Vec<Picture>) -> Self {
+    Self {
+      pictures,
+      ..Self::new(PERSON.into(), text, Kind::Words)
+    }
+  }
+
   fn is_shortened(&self) -> bool {
     self.refused >= MOST_REFUSED
   }
@@ -109,7 +119,8 @@ impl History {
       others: false,
       own: last.is_some(),
       silent: last.is_some(),
-      cut_off: (!keeps_what_was_cut_off).then(CutOff::default),
+      keeps_what_was_cut_off,
+      cut_off: CutOff::default(),
       before: Vec::new(),
       message: None,
       since: Vec::new(),
@@ -132,14 +143,22 @@ impl History {
         What::Step(step) => !shows_that_it_was_told(step),
         // These can come before the step of their call, and after a stop that does not come any more.
         What::Asked { .. } | What::Changed(_) => false,
+        // It is taken after a call.
+        What::SaidMeanwhile(_) => false,
         // Only that it begins. The rest can come late, from a helper of the turn before.
         What::Helped(helped) => !matches!(helped.what, HelperNews::Begun { .. }),
         _ => true,
       };
-      match (entry.what, &mut self.cut_off) {
-        (What::Helped(helped), _) => _ = self.helpers.insert(helped.helper, None),
-        (What::Step(step), Some(cut_off)) => cut_off.hear(&self.name, &step),
-        (What::Ended(Ended::Done), Some(cut_off)) => *cut_off = CutOff::default(),
+      let keeps = self.keeps_what_was_cut_off;
+      match entry.what {
+        What::Helped(helped) => _ = self.helpers.insert(helped.helper, None),
+        What::Step(step) => match (keeps, shows_that_it_was_told(&step)) {
+          (false, _) => self.cut_off.hear(&self.name, &step),
+          (true, true) => self.cut_off = CutOff::default(),
+          (true, false) => {}
+        },
+        What::SaidMeanwhile(text) => self.cut_off.0.push(Item::of_person(text, entry.pictures)),
+        What::Ended(Ended::Done) => self.cut_off = CutOff::default(),
         _ => {}
       }
       return;
@@ -153,11 +172,9 @@ impl History {
       What::Said(text) => {
         self.before.extend(self.message.take());
         self.before.append(&mut self.since);
-        self.message = Some(Item {
-          pictures: entry.pictures,
-          ..Item::new(PERSON.into(), text, Kind::Words)
-        });
+        self.message = Some(Item::of_person(text, entry.pictures));
       }
+      What::SaidMeanwhile(text) => self.since.push(Item::of_person(text, entry.pictures)),
       What::Begun(begun) => {
         self.is_own_turn = begun.agent == self.name && begun.account == self.account;
         self.others |= !self.is_own_turn;
@@ -211,9 +228,8 @@ impl History {
 
   fn count(&mut self, ended: &Ended) {
     let anew = self.anew;
-    let cut_off = self.cut_off.iter_mut().flat_map(|cut_off| &mut cut_off.0);
     let all = self.before.iter_mut().chain(&mut self.message).chain(&mut self.since);
-    let all = all.chain(cut_off);
+    let all = all.chain(&mut self.cut_off.0);
     match ended {
       _ if self.heard || has_arrived(self.named, ended) => all.for_each(|item| item.arrived = true),
       // Other failures have a reason of their own.
@@ -229,32 +245,9 @@ impl History {
     self.since.push(Item::new(who, text, kind));
   }
 
-  fn number_earlier_pictures(&mut self) -> usize {
-    let mut room = self.most_pictures;
-    for item in self.before.iter_mut().rev() {
-      let count = item.pictures.len();
-      if item.is_shortened() || room == 0 {
-        item.pictures.clear();
-        item.text.push_str(&match count {
-          0 => String::new(),
-          1 => "\n(with a picture that is not here)".into(),
-          _ => format!("\n(with {count} pictures that are not here)"),
-        });
-      }
-      room = room.saturating_sub(item.pictures.len());
-    }
-    let mut numbers = 0;
-    for item in self.before.iter_mut().filter(|item| !item.pictures.is_empty()) {
-      let note = numbered(numbers, item.pictures.len());
-      item.text.push_str(&format!("\n{note}"));
-      numbers += item.pictures.len();
-    }
-    numbers
-  }
-
   pub fn without_earlier_pictures(&self) -> Option<Self> {
-    let has_some = self.before.iter().any(|item| !item.pictures.is_empty());
-    has_some.then(|| Self {
+    let mut all = self.before.iter().chain(&self.cut_off.0).chain(&self.since);
+    all.any(|item| !item.pictures.is_empty()).then(|| Self {
       most_pictures: 0,
       ..self.clone()
     })
@@ -265,7 +258,7 @@ impl History {
       full: MOST_TOLD,
       shortened: MOST_TOLD_SHORTENED,
     };
-    let mut cut_off = self.cut_off.take().unwrap_or_default().0;
+    let mut cut_off = self.cut_off.0;
     for items in [&mut self.since, &mut cut_off, &mut self.before] {
       if items.iter().all(|item| item.kind == Kind::End) {
         items.clear();
@@ -275,10 +268,25 @@ impl History {
     }
     // What belongs to the message first, for it is worth more when there is no room for all.
     let cut = [&mut self.since, &mut cut_off, &mut self.before].map(|items| fit(items, &mut room));
-    let earlier_pictures = self.number_earlier_pictures();
+    let all = cut_off.iter_mut().chain(&mut self.before).chain(&mut self.since);
+    let are_numbered = leave_pictures_out(all.rev(), self.most_pictures);
+    if are_numbered {
+      let all = cut_off.iter_mut().chain(&mut self.before);
+      let mut count = 0;
+      for item in all.chain(&mut self.message).chain(&mut self.since) {
+        number(item, &mut count);
+      }
+    }
+    let mut order = if are_numbered { NUMBERED } else { "" };
+    let mut order_with = |items: &[Item]| match items {
+      [] => "",
+      _ => mem::take(&mut order),
+    };
+    let order = [&self.before, &cut_off, &self.since].map(|items| order_with(items));
     let begun = written(&self.since, cut[0]);
-    let cut_off = last_of_it(&cut_off, cut[1]);
-    let Some(message) = self.message else {
+    let [pictures_before, pictures_since] = [&cut_off, &self.since].map(|items| pictures(items));
+    let cut_off = last_of_it(&cut_off, cut[1], order[1]);
+    let Some(mut message) = self.message else {
       let ended = match (self.silent, cut_off.is_empty()) {
         (true, _) => format!("{NOTHING_YET} "),
         (false, true) => format!("{CUT_OFF} "),
@@ -288,11 +296,12 @@ impl History {
         (true, false) => format!("{ended}Go on where you stopped."),
         (true, true) => format!("{ended}Answer it. If that was begun in an earlier turn, go on from there."),
         (false, _) => format!(
-          "{ended}Others then went on with it:\n\n<begun>\n{begun}</begun>\n\n{LOOK_AGAIN} See what is still to be done \
-           for the user's last message, and finish it."
+          "{ended}Others then went on with it:{numbered}\n\n<begun>\n{begun}</begun>\n\n{LOOK_AGAIN} See what is still \
+           to be done for the user's last message, and finish it.",
+          numbered = order[2],
         ),
       };
-      return vec![new(prompt, Vec::new())];
+      return vec![new(prompt, [pictures_before, pictures_since].concat())];
     };
     let mut parts = blocks(&self.before);
     if let [first, ..] = &mut parts[..] {
@@ -302,30 +311,39 @@ impl History {
         (true, false) => AGAIN.into(),
       };
       let gap = if cut_off.is_empty() { "" } else { "\n\n" };
-      let order = if earlier_pictures == 0 { "" } else { NUMBERED };
+      let numbered = order[0];
       let left_out = if cut[2] { LEFT_OUT } else { "" };
-      first.text = format!("{cut_off}{gap}{intro}{order}\n\n{CHAT_BEGINS}{left_out}{}", first.text);
+      first.text = format!(
+        "{cut_off}{gap}{intro}{numbered}\n\n{CHAT_BEGINS}{left_out}{}",
+        first.text
+      );
+      first.images.splice(..0, pictures_before);
     } else if !cut_off.is_empty() {
-      parts.push(earlier(cut_off));
+      parts.push(Part {
+        images: pictures_before,
+        ..earlier(cut_off)
+      });
     }
     if let [.., last] = &mut parts[..] {
       let ends = if self.before.is_empty() { "" } else { "\n</chat>" };
       last.text.push_str(&format!("{ends}\n\n{NEW_MESSAGE}"));
     }
     let mut prompt = message.text;
-    if earlier_pictures > 0 && !message.pictures.is_empty() {
-      let note = numbered(earlier_pictures, message.pictures.len());
-      prompt.push_str(&format!("\n{note}"));
-    }
     if !begun.is_empty() {
       prompt.push_str(&format!(
         "\n\n<begun>\n{begun}</begun>\n\nWhat stands in <begun> was already done for this message, and then cut off. \
-         {LOOK_AGAIN} Finish it."
+         {LOOK_AGAIN}{numbered} Finish it.",
+        numbered = order[2],
       ));
     }
+    message.pictures.extend(pictures_since);
     parts.push(new(prompt, message.pictures));
     parts
   }
+}
+
+fn pictures(items: &[Item]) -> Vec<Picture> {
+  items.iter().flat_map(|item| item.pictures.clone()).collect()
 }
 
 fn earlier(text: String) -> Part<Picture> {
@@ -362,18 +380,25 @@ impl CutOff {
       shortened: 0,
     };
     let cut = fit(&mut self.0, &mut room);
-    match last_of_it(&self.0, cut) {
+    match last_of_it(&self.0, cut, "") {
       nothing if nothing.is_empty() => task,
       cut_off => format!("{cut_off}\n\nThis is your new task:\n\n{task}"),
     }
   }
 }
 
-fn last_of_it(items: &[Item], cut: bool) -> String {
-  match items {
-    [] => String::new(),
-    items => format!("{CUT_OFF} {LAST_OF_IT}\n\n<cut-off>\n{}</cut-off>", written(items, cut)),
+fn last_of_it(items: &[Item], cut: bool, order: &str) -> String {
+  if items.is_empty() {
+    return String::new();
   }
+  let last = match items.iter().any(|item| item.who == PERSON) {
+    true => LAST_OF_BOTH,
+    false => LAST_OF_IT,
+  };
+  format!(
+    "{CUT_OFF} {last}{order}\n\n<cut-off>\n{}</cut-off>",
+    written(items, cut)
+  )
 }
 
 fn say(items: &mut Vec<Item>, who: &str, step: &Step) {
@@ -412,13 +437,34 @@ fn use_tools(items: &mut Vec<Item>, who: &str, step: &Step) {
   }
 }
 
-fn numbered(after: usize, count: usize) -> String {
-  let (first, last) = (after + 1, after + count);
-  match count {
-    1 => format!("(with picture {first})"),
-    2 => format!("(with pictures {first} and {last})"),
-    _ => format!("(with pictures {first} to {last})"),
+/// `false` if no picture is left.
+fn leave_pictures_out<'a>(newest_first: impl Iterator<Item = &'a mut Item>, mut room: usize) -> bool {
+  let mut is_one_left = false;
+  for item in newest_first {
+    let count = item.pictures.len();
+    if item.is_shortened() || room == 0 {
+      item.pictures.clear();
+      item.text.push_str(&match count {
+        0 => String::new(),
+        1 => "\n(with a picture that is not here)".into(),
+        _ => format!("\n(with {count} pictures that are not here)"),
+      });
+    }
+    is_one_left |= !item.pictures.is_empty();
+    room = room.saturating_sub(item.pictures.len());
   }
+  is_one_left
+}
+
+fn number(item: &mut Item, count: &mut usize) {
+  let (first, last) = (*count + 1, *count + item.pictures.len());
+  item.text.push_str(&match item.pictures.len() {
+    0 => return,
+    1 => format!("\n(with picture {first})"),
+    2 => format!("\n(with pictures {first} and {last})"),
+    _ => format!("\n(with pictures {first} to {last})"),
+  });
+  *count = last;
 }
 
 pub(super) fn shows_that_it_was_told(step: &Step) -> bool {
@@ -476,7 +522,7 @@ fn fit(items: &mut Vec<Item>, room: &mut Room) -> bool {
     && let Some(last) = items.last_mut()
   {
     // Not even the last one fits, and its end is worth more than nothing.
-    let room = std::mem::take(room.of(last));
+    let room = mem::take(room.of(last));
     let end = last.text.ceil_char_boundary(last.text.len().saturating_sub(room));
     last.text = format!("... {}", &last.text[end..]);
     from -= 1;
@@ -499,7 +545,7 @@ fn blocks(items: &[Item]) -> Vec<Part<Picture>> {
     let texts = items.iter().map(|item| item.text.trim_matches('\n').to_owned());
     let lines: Vec<_> = who.into_iter().chain(texts).collect();
     Part {
-      images: items.iter().flat_map(|item| item.pictures.clone()).collect(),
+      images: pictures(items),
       ..earlier(lines.join("\n"))
     }
   });

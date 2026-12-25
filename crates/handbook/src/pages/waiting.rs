@@ -1,0 +1,179 @@
+use std::sync::Arc;
+
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::components::Column;
+use lurq::core::Signal;
+use lurq::layout::Alignment;
+use lurq::node::Element;
+use lurq::node::dimension::Dimension;
+use simpleharness_ui::controls::quiet;
+use simpleharness_ui::theme::Space;
+use simpleharness_ui::waiting::{Goes, Message, OnPress, Waiting};
+
+use crate::pages::Page;
+use crate::show::{all, component};
+
+pub const PAGE: Page = Page::of("waiting", "Messages that wait", draw);
+
+const ALL: Dimension = Dimension::Pct(100.0);
+const COLUMN: f32 = 656.0;
+const NARROWEST: f32 = 320.0;
+
+const CLAUDE: &str = "Claude Code";
+const CODEX: &str = "Codex";
+const LONG: &str = "If clippy only complains about older code, leave that for another day.\n\nIf it complains about what is \
+  new, change that first, run it once more, and only then write the message for the commit.";
+
+fn draw(_: &mut Ctx) -> Element {
+  let step = || Goes::AfterStep;
+  let turn = |agent: &str| Goes::AfterTurn {
+    agent: agent.to_owned(),
+  };
+  let not_sent = |why: Option<&str>| Goes::NotSent {
+    why: why.map(Arc::from),
+  };
+  let limit = Some("The limit of this account is used up until 18:00.");
+  let crlf = |goes| message(CLAUDE, "Keep the old test for CRLF files as well.", goes);
+  let review = |goes| message(CODEX, "Review the change and run all tests.", goes);
+  let states = [
+    ("One, for the agent at work", "one", vec![crlf(step())]),
+    (
+      "Another one for another agent",
+      "two",
+      vec![crlf(step()), review(turn(CLAUDE))],
+    ),
+    (
+      "More than three scroll, and the newest is in view",
+      "many",
+      vec![
+        review(step()),
+        message(CODEX, LONG, step()),
+        message(CLAUDE, "Write the message for the commit.", turn(CODEX)),
+        message(CLAUDE, "Then push it.", turn(CODEX)),
+        message(CODEX, "And tell me what is left.", turn(CLAUDE)),
+      ],
+    ),
+    (
+      "After Stop, or a limit",
+      "not-sent",
+      vec![crlf(not_sent(None)), review(not_sent(limit))],
+    ),
+    (
+      "The second one for the agent at work can go before the first one",
+      "behind",
+      vec![review(turn(CLAUDE)), sent_at_will(crlf(turn(CODEX)))],
+    ),
+    (
+      "To be changed or removed while the agent may be getting it",
+      "asked",
+      vec![
+        crlf(Goes::Asked {
+          agent: CLAUDE.to_owned(),
+        }),
+        review(turn(CLAUDE)),
+      ],
+    ),
+    (
+      "With pictures, or only pictures, and while it goes",
+      "pictures",
+      vec![
+        with_pictures(crlf(Goes::Now), 1),
+        with_pictures(message(CLAUDE, "", step()), 3),
+        with_pictures(message(CLAUDE, LONG, step()), 12),
+      ],
+    ),
+  ];
+  let narrow = vec![
+    crlf(step()),
+    with_pictures(review(turn("Ollama on the workstation in the studio")), 2),
+    review(not_sent(None)),
+  ];
+  let begins = |id, messages| Begins { id, messages };
+  let shown = states
+    .into_iter()
+    .fold(component("waiting::Waiting"), |shown, (word, id, messages)| {
+      shown.within(COLUMN, word, tried(begins(id, messages)))
+    });
+  all([shown.within(NARROWEST, "With the least room", tried(begins("narrow", narrow)))])
+}
+
+fn message(agent: &str, words: &str, goes: Goes) -> Message {
+  Message {
+    number: 0,
+    agent: agent.to_owned(),
+    words: words.to_owned(),
+    pictures: 0,
+    can_go_now: matches!(goes, Goes::NotSent { .. }),
+    goes,
+  }
+}
+
+fn with_pictures(message: Message, pictures: usize) -> Message {
+  Message { pictures, ..message }
+}
+
+fn sent_at_will(message: Message) -> Message {
+  Message {
+    can_go_now: true,
+    ..message
+  }
+}
+
+fn tried(begins: Begins) -> Element {
+  Element::component_keyed::<Tried>(begins.id, begins)
+}
+
+#[derive(Clone, PartialEq)]
+struct Begins {
+  id: &'static str,
+  messages: Vec<Message>,
+}
+
+struct Tried {
+  messages: Signal<Vec<Message>>,
+  on_press: OnPress,
+}
+
+impl Component for Tried {
+  type Props = Begins;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let begins = ctx.props::<Begins>().clone();
+    let numbered = (1..).zip(begins.messages);
+    let messages = ctx.signal(
+      numbered
+        .map(|(number, message)| Message { number, ..message })
+        .collect(),
+    );
+    let on_press = {
+      let messages: Signal<Vec<Message>> = messages.clone();
+      // Sent, changed in the box or removed, it leaves its row.
+      Arc::new(move |number, _| messages.update(|messages| messages.retain(|message| message.number != number)))
+    };
+    Self { messages, on_press }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let (id, messages) = (ctx.props::<Begins>().id, self.messages.get());
+    let next = messages.iter().map(|message| message.number).max().unwrap_or_default() + 1;
+    let waiting = (!messages.is_empty()).then(|| Waiting {
+      id: format!("waiting-{id}").into(),
+      messages: messages.into(),
+      on_press: self.on_press.clone(),
+    });
+    let more = {
+      let messages = self.messages.clone();
+      move |_| {
+        let more = message(CLAUDE, "One more.", Goes::AfterStep);
+        messages.update(|messages| messages.push(Message { number: next, ..more }));
+      }
+    };
+    Column::new()
+      .width(ALL)
+      .spacing(Space::Sm)
+      .align_items(Alignment::Start)
+      .with_children(waiting)
+      .child(quiet("One more").id(format!("more-{id}")).on_click(more))
+  }
+}

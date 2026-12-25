@@ -17,7 +17,7 @@ use simpleharness_ui::chat::byline;
 use simpleharness_ui::dialogs::{Dialogs, Own};
 use simpleharness_ui::file_menu::Names;
 use simpleharness_ui::menu::{Handle, item, menu};
-use simpleharness_ui::message_box::{MessageBox, Press, State, add_account, agent_picker};
+use simpleharness_ui::message_box::{Edits, MessageBox, Press, State, add_account, agent_picker};
 use simpleharness_ui::notice::{refused, stopped};
 use simpleharness_ui::picture::{Attached, Got, Picture, Whose};
 use simpleharness_ui::signals::set;
@@ -80,9 +80,10 @@ fn boxes() -> Shown {
     pictures: 0,
     is_last_refused: false,
     is_last_awaited: false,
-    is_editing: false,
+    edits: None,
     agent: 0,
     state: State::Ready,
+    works: false,
     has_row: true,
   };
   let of = |id, text, pictures| Begins {
@@ -95,6 +96,7 @@ fn boxes() -> Shown {
   let lost = "The page still ends at 17:20, but the printed timetable has a ferry at 19:05. Where does it get lost?";
   let names = "Skip such a line as well, and test it in @tests/csv_rows.rs with @\"docs/two words.md\"";
   let earlier = "Run all tests, not only the new ones, and review the change.";
+  let waits = "Review the change and run all tests, also those of the nightly import.";
   let which = "These are all pages of the winter timetable. Which ones miss the last ferry?";
   component("message_box::MessageBox")
     .within(COLUMN, "With the row under it, to try as in a chat", tried(first))
@@ -125,15 +127,33 @@ fn boxes() -> Shown {
       "While an agent works",
       tried(Begins {
         agent: 1,
-        state: State::AgentWorks,
+        works: true,
         ..of("message-works", "", 0)
+      }),
+    )
+    .within(
+      COLUMN,
+      "While an agent works, with something to send",
+      tried(Begins {
+        agent: 1,
+        works: true,
+        ..of("message-meanwhile", "Keep the old test for CRLF files as well.", 0)
+      }),
+    )
+    .within(
+      COLUMN,
+      "A message that waits being changed",
+      tried(Begins {
+        edits: Some(Edits::Waiting),
+        works: true,
+        ..of("message-changed", waits, 0)
       }),
     )
     .within(
       COLUMN,
       "An earlier message being edited",
       tried(Begins {
-        is_editing: true,
+        edits: Some(Edits::Earlier),
         ..of("message-edited", earlier, 0)
       }),
     )
@@ -141,7 +161,7 @@ fn boxes() -> Shown {
       COLUMN,
       "One with pictures being edited",
       tried(Begins {
-        is_editing: true,
+        edits: Some(Edits::Earlier),
         ..of("message-edited-pictures", lost, 2)
       }),
     )
@@ -209,7 +229,7 @@ fn boxes() -> Shown {
       NARROWEST,
       "Being edited with the least room",
       tried(Begins {
-        is_editing: true,
+        edits: Some(Edits::Earlier),
         ..of("message-edited-narrow", earlier, 0)
       }),
     )
@@ -263,9 +283,10 @@ struct Begins {
   pictures: usize,
   is_last_refused: bool,
   is_last_awaited: bool,
-  is_editing: bool,
+  edits: Option<Edits>,
   agent: usize,
   state: State,
+  works: bool,
   has_row: bool,
 }
 
@@ -287,11 +308,12 @@ enum Said {
 struct Chat {
   id: &'static str,
   text: Signal<String>,
-  is_editing: Signal<bool>,
+  edits: Signal<Option<Edits>>,
   held: Signal<Vec<Held>>,
   said: Signal<Vec<Said>>,
   left_out: Signal<Option<String>>,
   state: Signal<State>,
+  works: Signal<bool>,
   chosen: Signal<usize>,
   at_work: Signal<usize>,
   names: Signal<Option<Names>>,
@@ -317,11 +339,12 @@ impl Component for Tried {
     let chat = Chat {
       id: begins.id,
       text: Signal::new(begins.text.to_owned()),
-      is_editing: Signal::new(begins.is_editing),
+      edits: Signal::new(begins.edits),
       held: Signal::new(Vec::new()),
       said: Signal::new(Vec::new()),
       left_out: Signal::new(None),
       state: Signal::new(begins.state),
+      works: Signal::new(begins.works),
       chosen: Signal::new(begins.agent),
       at_work: Signal::new(begins.agent),
       names: Signal::new(None),
@@ -375,20 +398,21 @@ impl Component for Tried {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let begins = *ctx.props::<Begins>();
-    let (state, said) = (self.chat.state.get(), self.chat.said.get());
+    let (works, said) = (self.chat.works.get(), self.chat.said.get());
     let at_work = AGENTS[self.chat.at_work.get()].0;
     let message = MessageBox {
       id: begins.id.into(),
       text: self.chat.text.clone(),
-      hint: match state {
-        State::AgentWorks => format!("{at_work} is working"),
+      hint: match works {
+        true => format!("{at_work} is working"),
         _ if said.is_empty() => "Describe a task".to_owned(),
         _ => "Ask for a follow-up".to_owned(),
       },
-      is_editing: self.chat.is_editing.get(),
+      edits: self.chat.edits.get(),
       pictures: labelled(&self.chat.held.get()),
       sees_no_pictures: self.chat.chosen.get() == BLIND,
-      state,
+      state: self.chat.state.get(),
+      agent_works: works,
       focus: self.focus.clone(),
       names_files: true,
       names: self.chat.names.clone(),
@@ -534,6 +558,7 @@ impl Chat {
         self.focus.focus(&self.add);
       }
       Press::StopsEditing => self.is_emptied(),
+      Press::ChangesLast => {}
       Press::LooksFor(letters) => set(&self.names, letters.map(|letters| file_menu::found(&letters))),
     }
   }
@@ -555,20 +580,21 @@ impl Chat {
     self.said.update(|said| said.push(yours));
     self.is_emptied();
     set(&self.at_work, self.chosen.get_untracked());
-    set(&self.state, State::AgentWorks);
+    set(&self.state, State::Ready);
+    set(&self.works, true);
     works.restart();
   }
 
   fn is_emptied(&self) {
     self.held.set(Vec::new());
     self.text.set(String::new());
-    set(&self.is_editing, false);
+    set(&self.edits, None);
   }
 
   fn ends(&self, how: impl Fn(usize) -> Said) {
     let agent = self.at_work.get_untracked();
     self.said.update(|said| said.push(how(agent)));
-    set(&self.state, State::Ready);
+    set(&self.works, false);
   }
 
   fn attach_own(&self) {

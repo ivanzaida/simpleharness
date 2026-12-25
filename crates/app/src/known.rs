@@ -11,6 +11,7 @@ pub use usage::{Room, allowances};
 
 use std::any::{Any, TypeId};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::iter::successors;
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, Weak};
 
@@ -20,8 +21,8 @@ use serde::{Deserialize, Serialize};
 use simpleharness_link::agent::{AccountUsage, Limit, Model, Standing};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{Begun, ChatId, Listed, Message};
-use simpleharness_link::messages::{Ask, Refusal, Reply, Shown, Until, With};
+use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Now, Waiting};
+use simpleharness_link::messages::{Ask, Refusal, Reply, Shown, TakenOut, Until, With};
 use simpleharness_link::project::Surroundings;
 use simpleharness_link::runner::Runner;
 use simpleharness_link::server::ServerStatus;
@@ -31,6 +32,7 @@ use simpleharness_link::told::Told;
 use simpleharness_link::turn::{FailureKind, Image};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::signals::set;
 use tokio::runtime::Handle;
 use tokio_util::task::{AbortOnDropHandle, TaskTracker};
 
@@ -191,8 +193,13 @@ impl Known {
   }
 
   pub async fn leave(&self) {
+    chats::put_back_all(self);
     remembered::save(self).await;
     self.0.doing.close();
+    self.0.doing.wait().await;
+    // What was still on its way, into the box or out of it, is there only now.
+    chats::put_back_all(self);
+    remembered::save(self).await;
     self.0.doing.wait().await;
   }
 
@@ -575,6 +582,9 @@ pub struct OpenParts {
   pub files: Signal<Arc<[Arc<Edited>]>>,
   pub context: Signal<Arc<[Context]>>,
   pub answers: Signal<Option<Arc<Begun>>>,
+  pub waiting: Signal<Arc<[Arc<Waiting>]>>,
+  /// Whether an agent has one of these can stay unsure until its turn ends.
+  pub asked_back: Signal<Arc<BTreeSet<u64>>>,
   /// `None` as long as the runner has not said it.
   pub surroundings: Signal<Option<Arc<Surroundings>>>,
 
@@ -678,8 +688,30 @@ impl Draft {
 }
 
 pub struct Editing {
-  pub message: u64,
+  pub what: Edits,
   pub draft: Draft,
+  pub stood_there_before: Option<Arc<Editing>>,
+}
+
+pub enum Edits {
+  Earlier {
+    entry: u64,
+  },
+  Waiting {
+    row: Arc<Waiting>,
+    /// Nobody else has it any more.
+    taken: TakenOut,
+    chosen_before: Option<With>,
+  },
+}
+
+impl Editing {
+  pub fn earlier(&self) -> Option<u64> {
+    match self.what {
+      Edits::Earlier { entry } => Some(entry),
+      Edits::Waiting { .. } => None,
+    }
+  }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -736,6 +768,8 @@ impl OpenChat {
       files: Signal::new(Arc::default()),
       context: Signal::new(Arc::default()),
       answers: Signal::new(None),
+      waiting: Signal::new(Arc::default()),
+      asked_back: Signal::new(Arc::default()),
       surroundings: Signal::new(None),
       chosen: Signal::new(None),
       chosen_mode: Signal::new(None),
@@ -762,6 +796,44 @@ impl OpenChat {
 
   fn draft_with(&self, editing: Option<&Editing>) -> Draft {
     editing.map_or(&self.draft, |editing| &editing.draft).clone()
+  }
+
+  pub fn is_shown(&self) -> bool {
+    let known = self.known.upgrade();
+    known.is_some_and(|known| known.shown.with_untracked(|shown| shown == self))
+  }
+
+  pub fn is_at_work(&self) -> bool {
+    let works = |listed: &Arc<Shown>| listed.chat.now != Now::Idle;
+    self.listed.with_untracked(|listed| listed.as_ref().is_some_and(works))
+  }
+
+  /// Nobody else has what was taken out of its row if this window breaks off.
+  fn written(&self) -> String {
+    let all = Draft::new(self.draft.text.get_untracked(), Arc::default());
+    let editing = successors(self.editing.get_untracked(), |editing| {
+      editing.stood_there_before.clone()
+    });
+    for editing in editing.filter(|editing| editing.earlier().is_none()) {
+      all.begins_with(&editing.draft.text.get_untracked(), &[]);
+    }
+    all.text.get_untracked()
+  }
+
+  pub fn changes_what_waits(&self) -> bool {
+    let waits = |editing: &Arc<Editing>| editing.earlier().is_none();
+    self
+      .editing
+      .with_untracked(|editing| editing.as_ref().is_some_and(waits))
+  }
+
+  pub fn stops_editing(&self) -> Option<Arc<Editing>> {
+    let editing = self.editing.get_untracked()?;
+    if let Edits::Waiting { chosen_before, .. } = &editing.what {
+      set(&self.chosen, chosen_before.clone());
+    }
+    self.editing.set(editing.stood_there_before.clone());
+    Some(editing)
   }
 
   pub fn line(&self, key: Key) -> Option<Arc<Line>> {
@@ -831,6 +903,18 @@ impl OpenChat {
 
   pub fn stop(&self) {
     chats::stop(self);
+  }
+
+  pub fn take_out(&self, waiting: u64, then: impl FnOnce(Result<Option<TakenOut>, Refusal>) + Send + 'static) {
+    chats::take_out(self, waiting, then);
+  }
+
+  pub fn put_back(&self, row: Arc<Waiting>, taken: TakenOut) {
+    chats::put_back(self, row, taken);
+  }
+
+  pub fn send_now(&self, waiting: u64) {
+    chats::send_now(self, waiting);
   }
 
   #[must_use]

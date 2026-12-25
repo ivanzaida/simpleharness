@@ -4,7 +4,7 @@ use std::time::Duration;
 use simpleharness_link::agent::{AccountUsage, Limit};
 use simpleharness_link::approval::{Decision, Mode};
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{ChatId, Entry, Message, Next, Now, Question, Reply as Answer, What};
+use simpleharness_link::chat::{ChatId, Entry, Message, Next, Now, Question, Reply as Answer, Waiting, What};
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Shown, With};
 use simpleharness_link::runner::{Runner, RunnerError};
 use simpleharness_link::server::ServerStatus;
@@ -43,6 +43,7 @@ pub struct Opened {
   /// `None` until it was told of them.
   pub tasks: Option<Vec<Task>>,
   pub files: Option<Vec<Edited>>,
+  pub waiting: Option<Vec<Waiting>>,
   pub lost: Option<String>,
   /// Where the runner took entries back.
   pub back: Vec<u64>,
@@ -51,6 +52,13 @@ pub struct Opened {
 impl Opened {
   pub fn last(&self) -> u64 {
     self.entries.last().map_or(0, |entry| entry.number)
+  }
+
+  fn add(&mut self, entries: Vec<Entry>) {
+    for entry in entries {
+      assert!(entry.number > self.last(), "{entry:?} came after {}", self.last());
+      self.entries.push(entry);
+    }
   }
 
   pub fn told(&self) -> Vec<(u64, What)> {
@@ -134,6 +142,7 @@ impl Screen {
     for (chat, mut opened) in open {
       opened.tasks = None;
       opened.files = None;
+      opened.waiting = None;
       screen.look_at(chat, opened).await;
     }
     screen
@@ -281,10 +290,11 @@ impl Screen {
         match next {
           Next::Entries(entries) => {
             assert!(!entries.is_empty());
-            for entry in entries {
-              assert!(entry.number > open.last(), "{entry:?} came after {}", open.last());
-              open.entries.push(entry);
-            }
+            open.add(entries);
+          }
+          Next::Waiting { entries, waiting } => {
+            open.add(entries);
+            open.waiting = Some(waiting);
           }
           Next::Back(to) => {
             open.entries.retain(|entry| entry.number <= to);
@@ -342,6 +352,7 @@ pub fn say(chat: ChatId, account: &str, text: &str) -> Ask {
       images: Vec::new(),
     },
     with: with(account),
+    place: None,
   }
 }
 

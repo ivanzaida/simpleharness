@@ -1,0 +1,97 @@
+use std::sync::Arc;
+
+use simpleharness_link::chat::Waiting;
+use simpleharness_link::messages::TakenOut;
+use simpleharness_link::turn::Image;
+use simpleharness_ui::clock::Clock;
+
+use super::just_put::{is_just_put, is_put};
+use crate::chat::refused::forget_all_refused;
+use crate::desk::Desk;
+use crate::known::{Attached, Draft, Editing, Edits, OpenChat};
+
+pub fn changes(desk: &Desk, chat: &OpenChat, waiting: u64) {
+  let is_asked_back = chat.asked_back.with_untracked(|asked| asked.contains(&waiting));
+  if chat.sending.get_untracked() || is_just_put(desk, chat) || is_asked_back {
+    return;
+  }
+  let rows = chat.waiting.get_untracked();
+  let Some(row) = rows.iter().find(|row| row.number == waiting).cloned() else {
+    return;
+  };
+  let (clock, own, before) = (desk.clock.clone(), chat.clone(), in_box(chat));
+  chat.take_out(waiting, move |taken| match taken {
+    Ok(Some(taken)) if has_gone_on(&own, waiting, &before) => own.put_back(row, taken),
+    Ok(Some(taken)) => comes(&clock, &own, row, taken),
+    Ok(None) => {}
+    Err(refusal) => own.refused.set(Some(refusal.into())),
+  });
+  // lurq keeps the focus there when the box gets another text.
+  goes_to_the_box(desk, chat);
+}
+
+pub fn changes_the_last(desk: &Desk, chat: &OpenChat) {
+  let last = chat
+    .waiting
+    .with_untracked(|waiting| waiting.last().map(|last| last.number));
+  if let Some(last) = last {
+    changes(desk, chat, last);
+  }
+}
+
+type InBox = (Draft, String, Arc<[Attached]>);
+
+fn in_box(chat: &OpenChat) -> InBox {
+  let draft = chat.in_box_untracked();
+  let (text, pictures) = (draft.text.get_untracked(), draft.pictures.get_untracked());
+  (draft, text, pictures)
+}
+
+/// If it takes long, the person does something else, and the rest of a sentence would go on in the message that comes.
+fn has_gone_on(chat: &OpenChat, waiting: u64, before: &InBox) -> bool {
+  let is_late = chat.asked_back.with_untracked(|asked| asked.contains(&waiting));
+  chat.sending.get_untracked() || is_late && (!chat.is_shown() || in_box(chat) != *before)
+}
+
+fn comes(clock: &Clock, chat: &OpenChat, row: Arc<Waiting>, taken: TakenOut) {
+  forget_all_refused(chat);
+  let TakenOut { message, with } = taken.clone();
+  // The box tells its pictures apart by their bytes, and the same one can be in a message twice.
+  let pictures = message.images.into_iter().map(|Image { media_type, bytes }| {
+    let bytes = Arc::from(&*bytes);
+    Attached::from(Image { media_type, bytes })
+  });
+  let editing = Editing {
+    draft: Draft::new(message.text, pictures.collect()),
+    what: Edits::Waiting {
+      row,
+      taken,
+      chosen_before: chat.chosen.get_untracked(),
+    },
+    stood_there_before: chat.editing.get_untracked(),
+  };
+  chat.chosen.set(Some(with));
+  chat.editing.set(Some(Arc::new(editing)));
+  is_put(clock, chat);
+}
+
+pub fn removes(desk: &Desk, chat: &OpenChat, waiting: u64) {
+  let own = chat.clone();
+  chat.take_out(waiting, move |taken| {
+    if let Err(refusal) = taken {
+      own.refused.set(Some(refusal.into()));
+    }
+  });
+  goes_to_the_box(desk, chat);
+}
+
+pub fn sends_now(desk: &Desk, chat: &OpenChat, waiting: u64) {
+  chat.send_now(waiting);
+  goes_to_the_box(desk, chat);
+}
+
+/// A second Enter that was meant for the row sends nothing there, and a second Up brings no other message.
+fn goes_to_the_box(desk: &Desk, chat: &OpenChat) {
+  is_put(&desk.clock, chat);
+  desk.places.to_message_box();
+}

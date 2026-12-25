@@ -4,6 +4,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use simpleharness_core::process::{Launch, ProcessError, Running, find, find_in, leave_no_crash_report};
+use tokio::sync::oneshot;
 use tokio::time::{Instant, sleep, timeout};
 
 const SHORT: Duration = Duration::from_millis(500);
@@ -131,6 +132,63 @@ async fn process_takes_more_input_and_gives_more_errors_than_a_pipe_holds() {
 }
 
 #[tokio::test]
+async fn process_hears_what_is_written_later_until_its_input_is_closed() {
+  let write = |running: &Running, text: &str| {
+    let (written, is_written) = oneshot::channel();
+    running.write(text.into(), written);
+    is_written
+  };
+  let script = "while ($null -ne ($line = [Console]::In.ReadLine())) { [Console]::Out.WriteLine(\"heard $line\") }";
+  let launch = powershell(script).keep_input_open().input("one\n");
+  let mut running = launch.start().unwrap();
+  let next = async |running: &mut Running| {
+    let line = timeout(Duration::from_secs(30), running.next_line()).await;
+    line.expect("a line in time").unwrap()
+  };
+  assert_eq!(next(&mut running).await.as_deref(), Some("heard one"));
+  write(&running, "two\n").await.unwrap();
+  assert_eq!(next(&mut running).await.as_deref(), Some("heard two"));
+  running.close_input();
+  assert_eq!(next(&mut running).await, None);
+  assert_eq!(running.finish().await.code, Some(0));
+
+  let mut over = powershell("exit").keep_input_open().start().unwrap();
+  assert_eq!(next(&mut over).await, None);
+  let refused = async {
+    // Its output ends a moment before it.
+    while write(&over, "two\n").await.is_ok() {
+      tokio::task::yield_now().await;
+    }
+  };
+  timeout(Duration::from_secs(30), refused)
+    .await
+    .expect("it is over in time");
+}
+
+#[tokio::test]
+async fn process_that_is_cut_off_is_gone_when_that_is_over_and_leaves_what_it_wrote() {
+  let folder = tempfile::tempdir().unwrap();
+  let [file, written] = ["held.txt", "written.txt"].map(|name| folder.path().join(name));
+  let script = format!(
+    "$held = [IO.File]::Open('{}', 'Create', 'Write', 'None'); 'held', 'one', 'two' | % {{ [Console]::Out.WriteLine($_) }}; \
+     [Console]::Out.Write('thr'); [IO.File]::WriteAllText('{}', ''); Start-Sleep 600",
+    file.display(),
+    written.display()
+  );
+  let mut running = powershell(&script).start().unwrap();
+  let line = timeout(Duration::from_secs(30), running.next_line()).await;
+  assert_eq!(line.expect("a line in time").unwrap().as_deref(), Some("held"));
+  let deadline = Instant::now() + Duration::from_secs(30);
+  while !written.exists() {
+    assert!(Instant::now() < deadline, "it does not write");
+    sleep(Duration::from_millis(5)).await;
+  }
+  assert!(std::fs::read(&file).is_err());
+  assert_eq!(running.cut_off().await, ["one", "two", "thr"]);
+  std::fs::read(&file).unwrap();
+}
+
+#[tokio::test]
 async fn process_keeps_a_half_read_line() {
   let script = "[Console]::Out.Write('first '); Start-Sleep -Milliseconds 700; [Console]::Out.WriteLine('second')";
   let mut running = powershell(script).start().unwrap();
@@ -199,7 +257,7 @@ async fn process_keeps_what_was_written_for_a_slow_reader() {
 
 #[tokio::test]
 async fn process_that_does_not_end_is_ended() {
-  let running = powershell("Start-Sleep 60").start().unwrap();
+  let mut running = powershell("Start-Sleep 60").start().unwrap();
   let exit = timeout(Duration::from_secs(20), running.finish())
     .await
     .expect("it is ended");

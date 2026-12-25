@@ -8,6 +8,7 @@ use crate::process::ProcessError;
 #[derive(Debug)]
 pub enum Event {
   Step(Step),
+  Took(u64),
   End(End),
 }
 

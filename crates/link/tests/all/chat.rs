@@ -1,9 +1,13 @@
 use serde_json::{Value, json};
 use simpleharness_link::approval::{Approval, Decision, Mode, Need, Offer};
 use simpleharness_link::changes::{Edited, How, Lines};
-use simpleharness_link::chat::{Begun, Changed, Entry, Listed, Next, Now, Outcome, Picture, Question, Reply, What};
+use simpleharness_link::chat::{
+  Begun, Changed, Entry, Goes, Listed, Next, Now, Outcome, Picture, Question, Reply, Waiting, What,
+};
+use simpleharness_link::messages::Refusal;
 use simpleharness_link::question::{Choice, Picked, Who};
-use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, SumsUp, ToolCall, take_back};
+use simpleharness_link::told::Told;
+use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, SumsUp, ToolCall, take_back};
 
 fn entry(what: What) -> Entry {
   Entry {
@@ -82,6 +86,7 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
   let question = 3;
   let kinds = [
     What::Said("Fix it.".into()),
+    What::SaidMeanwhile("And test it.".into()),
     What::Begun(begun.clone()),
     What::Step(Step::Text("I look at it.".into())),
     What::Step(Step::TakenBack(13)),
@@ -182,7 +187,38 @@ fn chat_text_that_is_taken_back_goes_over_several_pieces() {
 
 #[test]
 fn chat_news_arrive_as_they_were_sent() {
-  for next in [Next::Entries(vec![entry(What::Said("Look.".into()))]), Next::Back(7)] {
+  let refusal = Refusal {
+    kind: FailureKind::SignedOut,
+    told: Told::said("Codex is signed out."),
+  };
+  let goes = [
+    Goes::Now,
+    Goes::AfterStep,
+    Goes::AfterTurn("Claude Code".into()),
+    Goes::NotSent(None),
+    Goes::NotSent(Some(refusal)),
+  ];
+  let waiting = goes.into_iter().zip(8..).map(|(goes, number)| Waiting {
+    number,
+    words: "And test it.".into(),
+    pictures: vec![Picture {
+      name: "ab12".into(),
+      media_type: "image/png".into(),
+    }],
+    by: Begun {
+      agent: "Codex".into(),
+      account: "work".into(),
+      model: Some("gpt-6".into()),
+      effort: None,
+    },
+    goes,
+  });
+  let entries = || vec![entry(What::SaidMeanwhile("Look.".into()))];
+  let with_list = Next::Waiting {
+    entries: entries(),
+    waiting: waiting.collect(),
+  };
+  for next in [Next::Entries(entries()), Next::Back(7), with_list] {
     let sent = serde_json::to_string(&next).unwrap();
     assert_eq!(serde_json::from_str::<Next>(&sent).unwrap(), next, "{sent}");
   }

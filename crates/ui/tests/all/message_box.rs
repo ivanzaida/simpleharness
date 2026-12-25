@@ -13,7 +13,7 @@ use lurq::node::{CursorIcon, Element};
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::Image;
 use simpleharness_ui::file_menu::Names;
-use simpleharness_ui::message_box::{Drops, MessageBox, Press, State, add_account, agent_picker};
+use simpleharness_ui::message_box::{Drops, Edits, MessageBox, Press, State, add_account, agent_picker};
 use simpleharness_ui::picture::Attached;
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::theme::{Shade, Space};
@@ -37,7 +37,8 @@ struct Draft {
   pictures: Signal<Vec<Attached>>,
   sees_none: Signal<bool>,
   state: Signal<State>,
-  is_editing: Signal<bool>,
+  works: Signal<bool>,
+  edits: Signal<Option<Edits>>,
   focus: Signal<u64>,
   names: Signal<Option<Names>>,
   agent: (String, String),
@@ -51,7 +52,8 @@ impl Draft {
       pictures: Signal::new(Vec::new()),
       sees_none: Signal::new(false),
       state: Signal::new(State::Ready),
-      is_editing: Signal::new(false),
+      works: Signal::new(false),
+      edits: Signal::new(None),
       focus: Signal::new(0),
       names: Signal::new(None),
       agent: ("Codex".to_owned(), "GPT-6.3-Astra Medium".to_owned()),
@@ -112,10 +114,11 @@ impl Draft {
       id: "message".into(),
       text,
       hint: "Ask for a follow-up".to_owned(),
-      is_editing: self.is_editing.get(),
+      edits: self.edits.get(),
       pictures: self.pictures.get().into(),
       sees_no_pictures: self.sees_none.get(),
       state: self.state.get(),
+      agent_works: self.works.get(),
       focus: self.focus.clone(),
       names_files: true,
       names: self.names.clone(),
@@ -184,7 +187,7 @@ fn message_box_that_edits_a_message_says_so_as_drawn() {
     let draft = Draft::new("Run all tests.", pictures);
     let mut screen = draft.shown((760, 700));
     let before = screen.bounds("message").height;
-    draft.is_editing.set(true);
+    draft.edits.set(Some(Edits::Earlier));
     screen.settle();
     about(before + 28.0, height, "a box that has a line more");
     about(screen.bounds("message").height, height, "the box");
@@ -203,7 +206,7 @@ fn message_box_that_edits_a_message_says_so_as_drawn() {
     about(below, 12.0 + 16.0 + 12.0, "what stands below the line");
   }
   let draft = Draft::new("Run all tests.", 0);
-  draft.is_editing.set(true);
+  draft.edits.set(Some(Edits::Earlier));
   let mut screen = draft.shown((320, 700));
   assert!(screen.sticks_out_of("message").is_empty());
   assert!(screen.bounds("message").height > 120.0, "the line wraps");
@@ -216,7 +219,7 @@ fn message_box_ends_editing_with_esc_and_the_cross() {
   screen.click("message-text");
   screen.key("Escape");
   assert_eq!(draft.taken(), [], "there is nothing to end");
-  draft.is_editing.set(true);
+  draft.edits.set(Some(Edits::Earlier));
   screen.settle();
   screen.click("message-text");
   screen.key("Escape");
@@ -367,7 +370,7 @@ fn message_box_takes_the_focus_when_it_is_asked_for() {
   assert!(renders.keys().all(|name| *name == "Asked"), "{renders:?}");
 
   screen.click("agent");
-  draft.state.set(State::AgentWorks);
+  draft.works.set(true);
   screen.settle();
   assert_eq!(screen.focus().as_deref(), Some("agent"), "nobody has asked again");
 
@@ -567,36 +570,98 @@ fn message_box_says_that_an_account_is_needed_instead_of_sending() {
 }
 
 #[test]
-fn message_box_stops_the_agent_at_work() {
-  let draft = Draft::new("Then the ", 0);
-  draft.state.set(State::AgentWorks);
+fn message_box_has_stop_alone_until_something_is_in_it() {
+  let _alone = alone();
+  let draft = Draft::new("", 0);
+  draft.works.set(true);
   let mut screen = draft.screen();
+  let place = screen.bounds("message-stop");
+  assert_eq!((place.width, place.height), (28.0, 28.0));
+  assert_eq!(place.x + place.width, WIDTH as f32 - 8.0);
   assert!(!screen.is_there("message-send"));
   screen.click("message-text");
-  screen.key("End");
-  screen.write("tests");
   screen.key("Enter");
-  assert_eq!((draft.taken(), draft.written()), (vec![], "Then the tests".to_owned()));
   screen.click("message-stop");
   assert_eq!(draft.taken(), [Press::Stop]);
   assert_eq!(screen.focus().as_deref(), Some("message-text"));
+
+  screen.write("Then the tests");
+  let (send, stop) = (screen.bounds("message-send"), screen.bounds("message-stop"));
+  assert_eq!((send.x, send.y), (place.x, place.y));
+  assert_eq!((stop.x + stop.width, stop.y), (send.x - 8.0, send.y));
+  let agent = screen.bounds("agent");
+  about(agent.x + agent.width, stop.x - 8.0, "the end of the agent");
+  screen.key("Enter");
+  screen.click("message-stop");
+  assert_eq!(draft.taken(), [Press::Send, Press::Stop]);
+  assert_eq!(draft.written(), "Then the tests");
+  screen.wait(Duration::from_secs(1));
+  screen.click("message-send");
+  assert_eq!(draft.taken(), [Press::Send]);
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+
+  draft.text.set(" ".to_owned());
+  screen.settle();
+  assert!(!screen.is_there("message-send"), "blanks are nothing to send");
+  draft.attach(1);
+  screen.settle();
+  assert!(screen.is_there("message-send") && screen.is_there("message-stop"));
 }
 
 #[test]
+fn message_box_can_send_with_the_first_letter_while_the_agent_works() {
+  let draft = Draft::new("", 0);
+  draft.works.set(true);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  screen.write("T");
+  screen.click("message-send");
+  assert_eq!(draft.taken(), [Press::Send]);
+}
+
+#[test]
+fn message_box_can_stop_the_agent_while_it_cannot_send() {
+  for state in [State::CannotSend, State::NotYet, State::OnItsWay] {
+    let draft = Draft::new("Then the tests", 0);
+    draft.works.set(true);
+    draft.state.set(state);
+    let mut screen = draft.screen();
+    screen.click("message-send");
+    screen.click("message-text");
+    screen.key("Enter");
+    assert_eq!(draft.taken(), [], "{state:?}");
+    assert!(!screen.is_there("message-take-back"));
+    screen.click("message-stop");
+    assert_eq!(draft.taken(), [Press::Stop], "{state:?}");
+  }
+}
+
+type Turns = fn(&Draft, bool);
+
+fn works_with_an_empty_box(draft: &Draft, is: bool) {
+  draft.works.set(is);
+  draft.text.set(if is { "" } else { "Then the tests" }.to_owned());
+}
+
+fn is_on_its_way(draft: &Draft, is: bool) {
+  draft.state.set(if is { State::OnItsWay } else { State::Ready });
+}
+
+const SQUARES: [(Turns, &str, Press); 2] = [
+  (works_with_an_empty_box, "message-stop", Press::Stop),
+  (is_on_its_way, "message-take-back", Press::TakeBack),
+];
+
+#[test]
 fn message_box_sends_nothing_with_a_second_press_on_stop() {
-  for (state, square, press) in [
-    (State::AgentWorks, "message-stop", Press::Stop),
-    (State::OnItsWay, "message-take-back", Press::TakeBack),
-  ] {
+  for (turns, square, press) in SQUARES {
     let draft = Draft::new("Then the tests", 0);
     let mut screen = draft.screen();
-    let turns = |screen: &mut Screen, state: State| {
-      draft.state.set(state);
-      screen.settle();
-    };
-    turns(&mut screen, state);
+    turns(&draft, true);
+    screen.settle();
     screen.click(square);
-    turns(&mut screen, State::Ready);
+    turns(&draft, false);
+    screen.settle();
     screen.click("message-send");
     screen.wait(Duration::from_millis(900));
     screen.click("message-send");
@@ -617,14 +682,14 @@ fn message_box_hears_a_press_on_send_as_soon_as_it_looks_so() {
     let draft = Draft::new("Then the tests", 0);
     let mut screen = draft.screen();
     screen.hold_still();
-    for state in [State::AgentWorks, State::Ready] {
-      draft.state.set(state);
-      screen.settle();
-      if state == State::AgentWorks && is_stopped {
-        screen.click("message-stop");
-        assert_eq!(draft.taken(), [Press::Stop]);
-      }
+    works_with_an_empty_box(&draft, true);
+    screen.settle();
+    if is_stopped {
+      screen.click("message-stop");
+      assert_eq!(draft.taken(), [Press::Stop]);
     }
+    works_with_an_empty_box(&draft, false);
+    screen.settle();
     screen.wait(rests - JUST_BEFORE);
     assert!(is_dimmed(&screen), "{rests:?}");
     screen.click("message-send");
@@ -640,27 +705,45 @@ fn message_box_hears_a_press_on_send_as_soon_as_it_looks_so() {
 #[test]
 fn message_box_keeps_the_focus_when_the_agent_ends_on_whose_stop_it_is() {
   let draft = Draft::new("Then the tests", 0);
-  draft.state.set(State::AgentWorks);
+  draft.works.set(true);
   let mut screen = draft.screen();
-  screen.click("message-text");
-  while screen.focus().as_deref() != Some("message-stop") {
-    screen.key("Tab");
+  let to_stop = |screen: &mut Screen| {
+    screen.click("message-text");
+    while screen.focus().as_deref() != Some("message-stop") {
+      screen.key("Tab");
+    }
+  };
+  to_stop(&mut screen);
+  draft.works.set(false);
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+
+  draft.works.set(true);
+  screen.settle();
+  to_stop(&mut screen);
+  for text in ["", "Then the tests", ""] {
+    draft.text.set(text.to_owned());
+    screen.settle();
+    assert_eq!(
+      screen.focus().as_deref(),
+      Some("message-stop"),
+      "it stands elsewhere now"
+    );
   }
-  draft.state.set(State::Ready);
+  screen.key("Enter");
+  assert_eq!(draft.taken(), [Press::Stop]);
+  draft.works.set(false);
   screen.settle();
   assert_eq!(screen.focus().as_deref(), Some("message-text"));
 }
 
 #[test]
 fn message_box_stops_nothing_with_a_second_press_on_send() {
-  for (state, square, press) in [
-    (State::AgentWorks, "message-stop", Press::Stop),
-    (State::OnItsWay, "message-take-back", Press::TakeBack),
-  ] {
+  for (turns, square, press) in SQUARES {
     let draft = Draft::new("Then the tests", 0);
     let mut screen = draft.screen();
     screen.click("message-send");
-    draft.state.set(state);
+    turns(&draft, true);
     screen.settle();
     screen.click(square);
     assert_eq!(draft.taken(), [Press::Send]);
@@ -668,6 +751,59 @@ fn message_box_stops_nothing_with_a_second_press_on_send() {
     screen.click(square);
     assert_eq!(draft.taken(), [press]);
   }
+}
+
+#[test]
+fn message_box_changes_the_last_message_with_up_only_while_it_is_empty() {
+  let _alone = alone();
+  let draft = Draft::new("", 0);
+  let mut screen = draft.screen();
+  screen.key("Up");
+  screen.click("agent");
+  screen.key("Up");
+  assert_eq!(draft.taken(), [], "the caret is not in it");
+  screen.click("message-text");
+  for other in ["Shift+Up", "Ctrl+Up", "Alt+Up", "Down"] {
+    screen.key(other);
+    assert_eq!(draft.taken(), [], "{other}");
+  }
+  for works in [false, true] {
+    draft.works.set(works);
+    screen.settle();
+    screen.hold("Up", 5);
+    assert_eq!(draft.taken(), [Press::ChangesLast], "a held one does it once");
+  }
+  screen.write(" ");
+  screen.key("Up");
+  assert_eq!(draft.taken(), [], "there is something in it");
+  draft.text.set(String::new());
+  draft.edits.set(Some(Edits::Waiting));
+  screen.settle();
+  screen.key("Up");
+  assert_eq!(draft.taken(), [], "one is being changed already");
+  draft.edits.set(None);
+  draft.attach(1);
+  screen.settle();
+  screen.key("Up");
+  assert_eq!(draft.taken(), [], "a picture is something as well");
+}
+
+#[test]
+fn message_box_that_changes_a_waiting_message_says_that_it_is_not_sent_yet() {
+  let draft = Draft::new("Run all tests.", 0);
+  draft.edits.set(Some(Edits::Waiting));
+  draft.works.set(true);
+  let mut screen = draft.screen();
+  assert_eq!(
+    says(&screen, "message-editing"),
+    "Changing a message that waits. It isn’t sent until you are done."
+  );
+  assert_eq!(screen.label("message-stop-editing"), "Put it back as it was");
+  screen.click("message-stop-editing");
+  screen.click("message-text");
+  screen.key("Escape");
+  screen.key("Enter");
+  assert_eq!(draft.taken(), [Press::StopsEditing, Press::StopsEditing, Press::Send]);
 }
 
 #[test]
@@ -941,8 +1077,14 @@ fn message_box_goes_on_while_pictures_come() {
 #[test]
 fn message_box_keeps_the_focus_and_the_draft_after_esc() {
   let _alone = alone();
-  for state in [State::Ready, State::AgentWorks, State::OnItsWay] {
+  for (state, works) in [
+    (State::Ready, false),
+    (State::Ready, true),
+    (State::OnItsWay, false),
+    (State::OnItsWay, true),
+  ] {
     let draft = Draft::new("", 1);
+    draft.works.set(works);
     let mut screen = draft.screen();
     screen.click("message-text");
     screen.write("Look here");
@@ -1002,13 +1144,9 @@ fn message_box_renders_nothing_else_while_one_writes() {
   );
   let next = screen.renders(|screen| screen.write("ix it and add a test"));
   assert!(next.is_empty(), "{next:?}");
-  draft.state.set(State::AgentWorks);
+  draft.works.set(true);
   screen.settle();
-  let more = screen.renders(|screen| {
-    screen.key("Ctrl+A");
-    screen.key("Backspace");
-    screen.write("Then");
-  });
+  let more = screen.renders(|screen| screen.write(", and then the next"));
   assert!(more.is_empty(), "{more:?}");
 }
 

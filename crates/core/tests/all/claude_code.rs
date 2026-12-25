@@ -29,6 +29,8 @@ use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
+mod meanwhile;
+pub mod played;
 mod search;
 mod usage;
 
@@ -102,6 +104,7 @@ async fn run(agent: ClaudeCode, turn: Turn) -> (Vec<Step>, End) {
   loop {
     match next(&mut events).await.expect("an end") {
       Event::Step(step) => steps.push(step),
+      Event::Took(message) => panic!("{message} was given to nobody"),
       Event::End(end) => {
         assert!(next(&mut events).await.is_none(), "something came after the end");
         return (steps, end);
@@ -1366,7 +1369,8 @@ async fn claude_code_gets_every_flag_and_the_token_where_nobody_else_sees_it() {
   // The ninth argument is the file that names our server.
   let commands = "echo %*>\"%~dp0arguments\"\necho %~dp9>\"%~dp0where\"\ncopy \"%~dp9*\" \"%~dp0\" >nul\n\
                   echo %HARNESS_TOKEN% %NO_PROXY% %CLAUDE_CONFIG_DIR%>\"%~dp0environment\"\n\
-                  more>\"%~dp0input\"\ntype \"%~dp0output\"";
+                  powershell -NoProfile -NonInteractive -Command \"[Console]::In.ReadLine()\">\"%~dp0input\"\n\
+                  type \"%~dp0output\"";
   let program = fake(commands);
   std::fs::write(program.path().join("output"), TWO_TOOLS).unwrap();
   let account = program.path().join("account");
@@ -1407,7 +1411,7 @@ async fn claude_code_gets_every_flag_and_the_token_where_nobody_else_sees_it() {
     format!(
       "-p --output-format stream-json --verbose --tools \"\" --strict-mcp-config --mcp-config <folder>\\mcp.json \
        --setting-sources \"\" --allowedTools mcp__harness --disable-slash-commands --input-format stream-json \
-       --include-partial-messages --system-prompt-snapshot off --model a-model --effort high --append-system-prompt-file \
+       --replay-user-messages --include-partial-messages --system-prompt-snapshot off --model a-model --effort high --append-system-prompt-file \
        <folder>\\instructions.md --resume {SESSION}"
     )
   );
@@ -2342,7 +2346,8 @@ async fn live_claude_code_knows_the_words_in_which_it_was_stopped() {
   let up_to = async |after: u64, is_it: &dyn Fn(&[Step], bool) -> bool| {
     let (mut watch, mut steps, mut ended, mut last) = (chat.watch(after), Vec::new(), false, after);
     while !is_it(&joined(&steps), ended) {
-      let Next::Entries(entries) = timeout(PATIENCE, watch.next()).await.unwrap().unwrap() else {
+      let next = timeout(PATIENCE, watch.next()).await.unwrap().unwrap();
+      let (Next::Entries(entries) | Next::Waiting { entries, .. }) = next else {
         panic!("something was lost")
       };
       for entry in entries {

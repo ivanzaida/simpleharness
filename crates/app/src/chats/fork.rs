@@ -43,7 +43,7 @@ pub fn forks(desk: &Desk, chat: &OpenChat, until: Until) {
     }
     let id = new.number.get_untracked().expect("it has begun");
     if own.places.now().get_untracked() == Place::Chat(from) {
-      is_put(&own, &new);
+      is_put(&own.clock, &new);
       own.places.go(Place::Chat(id));
     }
   });
