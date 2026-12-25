@@ -1,6 +1,5 @@
-//! `/compact`. Claude Code 2.1.358 does it only if it is started with all of its own commands, and Codex 0.180.0 only through
-//! `app-server`, and takes no words on what to keep. So every agent is asked for a summary in the same way, beside its
-//! conversation, and begins a new one with that.
+//! We ask each agent in the same way: Claude Code 2.1.358 has a `/compact` only if it is started with all of its own commands, and
+//! Codex 0.180.0 only in its `app-server`, where it takes no words on what to keep.
 
 use std::sync::Arc;
 

@@ -1,5 +1,3 @@
-//! After `/plan` a turn can only read until the person has said yes to a plan, whatever the mode of the chat allows.
-
 use super::ToolCall;
 use super::approval::Need;
 

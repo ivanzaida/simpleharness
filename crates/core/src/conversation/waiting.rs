@@ -490,7 +490,7 @@ impl State {
     self.queue.entered.push(Entered { waited_as, entry });
   }
 
-  /// What it says about what to keep. `None` if it is not the next one any more.
+  /// `None` if it is not the next one any more.
   pub fn take_compact(&mut self, number: u64) -> Option<String> {
     if !self.follows || self.queue.next() != Some(number) || !self.queue.is_compact(number) {
       return None;

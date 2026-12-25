@@ -31,7 +31,6 @@ impl Place {
     place
   }
 
-  /// With skills of the project by their folder.
   fn with_skills(skills: &[(&str, &str)]) -> Self {
     let place = Self::new(&[]);
     for (name, text) in skills {
