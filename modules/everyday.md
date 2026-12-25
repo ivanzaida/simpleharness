@@ -51,6 +51,7 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 94 | 4 | Messages sent later | later | planned |
 | 95 | 4 | The last small things of the runner | last-of-the-runner | merged |
 | 96 | 4 | What the trial with the real agents has found | tried-for-real | merged |
+| 97 | 5 | Waking and later messages, the window | waking-and-later-shown | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
@@ -445,5 +446,19 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
   - *Going back.* `demo/index.html` was deleted as announced, and the folder `demo`, which our tool had made for it, stayed, empty. A folder that our tools have made and that is empty afterwards goes too; one that was there
     before, or has anything else in it, stays. The question need not name it.
 - **Not here.** Anything new.
+
+### 97. Waking and later messages, the window
+
+- **Goal.** What tasks 93 and 94 do in the runner can be seen and used in the window, and all three go into `master` together.
+- **Files.** `crates/ui`: new parts with their pages in the handbook, `message_box.rs`, `waiting.rs`, `sidebar.rs`; `crates/app`: `chat/`, `story/`, `sidebar/`, `side/`; their texts; `PLAN.md`.
+- **Given.** The runner's parts are approved and on `worktree-wf_619a162a-28c-3` (93) and `worktree-wf_30e096b8-b30-3` (94). They are not in the module's branch, for without this task an agent would go on by itself with no word
+  of why. `link/src/woken.rs` and `docs/tools/later.md` say what the runner tells and takes. The nine frames of the page `V2 - Waking and Later`, as pictures in `target/frames`. It begins once the user has said yes to them.
+- **Done when.**
+  - All that the frames show, in each state of `item-later`, dark and light, in a narrow window and by keyboard; what sections 93 and 94 say about the window.
+  - The quiet line stands for `Woken` and `WokenMeanwhile`, also after a restart, in a chat that was retold and in one that was forked. "Tell it now", "Tell it with ..." and "Go on" do what they say.
+  - From 93: a task that has ended is never called "still running" to an agent (`conversation/woken/words.rs`, `tasks/wake.rs`: lines that were waited for, printed right before the end).
+  - From 94: the question of an agent has no word twice ("Go on on 28 December 2027 at 09:00 with ...").
+  - One whole test with the agents that practise for each: a task that ends after the turn, and a message planned, changed, missed and sent.
+- **Not here.** The tool `goal`. Planning for other chats.
 
 ## Left out
