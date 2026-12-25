@@ -1094,6 +1094,31 @@ fn panes_hold_long_and_strange_names() {
 }
 
 #[test]
+fn panes_take_the_focus_with_the_place_of_another_one() {
+  let stage = stage_with(many(8));
+  let mut screen = page_of(&stage, &[changes(None)]);
+  for _ in 0..2 {
+    screen.key("Tab");
+  }
+  assert_eq!(screen.focus().as_deref(), Some("enlarge-changes"));
+  screen.desk.side.open(changes(Some("src/file2.rs")));
+  screen.settle();
+  assert_eq!(
+    screen.focus().as_deref(),
+    Some("enlarge-changes"),
+    "it is still the same"
+  );
+  screen.desk.side.open(file(CSV_RS));
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("pin-file"));
+  screen.key("Enter");
+  screen.settle();
+  screen.desk.side.open(changes(None));
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("pin-file"), "it is pinned, and stays");
+}
+
+#[test]
 fn panes_can_be_used_with_the_keyboard_alone() {
   let stage = stage_with(many(8));
   let mut screen = page_of(&stage, &[changes(None)]);

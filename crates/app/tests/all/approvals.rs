@@ -818,31 +818,49 @@ fn approvals_lead_from_a_pane_into_the_change_that_takes_its_place() {
     side.pin(&CHANGES, is_pinned);
     screen.settle();
     tabs_to(&mut screen, "enlarge-changes");
-    let stays_in = |screen: &Screen<'_>, change: &str| {
-      let pane = if is_pinned {
-        "enlarge-changes"
-      } else {
-        "enlarge-proposed"
-      };
+    let is_in = |screen: &Screen<'_>, unpinned: &str, change: &str| {
+      let expected = if is_pinned { "enlarge-changes" } else { unpinned };
       assert_eq!(
         screen.focus().as_deref(),
-        Some(pane),
+        Some(expected),
         "{change} at {width}, {is_pinned}"
       );
     };
     let first = asked(&mut screen, edit([file("src/a.rs")]));
     let next = asked(&mut screen, edit([file("src/b.rs")]));
     assert!(shows_change(&screen, first));
-    stays_in(&screen, "the first");
+    is_in(&screen, "enlarge-proposed", "the first");
     withdrawn(&mut screen, first);
     assert!(shows_change(&screen, next));
-    stays_in(&screen, "the next");
+    is_in(&screen, "enlarge-proposed", "the next");
     withdrawn(&mut screen, next);
+    is_in(&screen, "pin-changes", "none any more");
 
     screen.click("message-text");
     let last = asked(&mut screen, edit([file("src/c.rs")]));
     assert!(shows_change(&screen, last));
     assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  }
+}
+
+#[test]
+fn approvals_lead_to_the_message_box_from_a_change_that_is_closed_over_a_pane() {
+  for (width, stop, key) in [
+    (1440, "close-proposed", "Enter"),
+    (900, "close-proposed", "Enter"),
+    (900, "enlarge-proposed", "Esc"),
+  ] {
+    let stage = stage();
+    let mut screen = opened(&stage);
+    screen.resize(width, 900);
+    screen.desk.side.open(CHANGES);
+    let question = asked(&mut screen, edit([file("src/a.rs")]));
+    assert!(shows_change(&screen, question));
+    tabs_to(&mut screen, stop);
+    screen.key(key);
+    screen.settle();
+    assert!(screen.is_there("close-changes"), "{key} at {width}");
+    assert_eq!(screen.focus().as_deref(), Some("message-text"), "{key} at {width}");
   }
 }
 
