@@ -32,6 +32,8 @@ pub enum Press {
   Reload,
   StopLoading,
   Go(String),
+  /// What was refused stands in the field no longer.
+  GiveUp,
   /// With the agents of the chat, or no longer.
   Shares(bool),
   OpenOutside,
@@ -297,11 +299,21 @@ impl Component for Field {
         let _ = field.select(0, whole.len());
       }
     };
+    let gives_up = {
+      let on_press = on_press.clone();
+      move || {
+        if is_refused {
+          on_press(Press::GiveUp);
+        }
+      }
+    };
     let leaves = {
       let (text, now, is_in) = (self.text.clone(), self.now.clone(), self.is_in.clone());
+      let gives_up = gives_up.clone();
       move || {
         is_in.store(false, Ordering::Relaxed);
         set(&text, at_rest(&now.get()));
+        gives_up();
       }
     };
     // The press that leads into it is for all of it, as in any browser, while lurq puts the caret there, and a selection.
@@ -343,6 +355,7 @@ impl Component for Field {
             let whole = now.get();
             set(&text, whole.to_string());
             let _ = field.select(0, whole.len());
+            gives_up();
           }
           _ => return,
         }

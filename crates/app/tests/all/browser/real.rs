@@ -14,6 +14,7 @@ use simpleharness::web::pages::OfChat;
 use simpleharness::web::system::Browser;
 use simpleharness_ui::screen::until_within;
 use tempfile::TempDir;
+use url::Url;
 
 use super::site::Site;
 use crate::support::scene::CSV;
@@ -140,8 +141,10 @@ impl<'s> Window<'s> {
   }
 
   fn has_picture(&mut self, name: &str) {
-    self.rests();
-    self.screen.picture(name);
+    if env::var_os("SIMPLEHARNESS_PICTURES").is_some() {
+      self.rests();
+      self.screen.picture(name);
+    }
   }
 
   /// The browser draws and opens what it likes when it likes, and tells nobody.
@@ -383,7 +386,12 @@ fn browser_real_window_is_opened_by_a_person_alone() {
   let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
   let browser = folder.browser(&stage);
   let mut window = Window::on(&stage, &browser);
-  window.goes_to(&format!("{}/windows", site.address()), "Windows");
+  // Not typed: with the focus lurq_browser asks a page for its caret, and to the engine that is as good as a press.
+  window
+    .screen
+    .desk
+    .show_beside(&Url::parse(&site.page("/windows")).unwrap());
+  window.is_called("Windows");
   window.rests();
   assert_eq!(window.tabs(), 1, "nobody has pressed anything");
   window.presses_until((50.0, 50.0), "a window is opened", |screen| title(screen) == "Opened");
@@ -435,8 +443,7 @@ fn browser_real_page_asks_in_our_words() {
       continue;
     }
     window.screen.key("Esc");
-    window.rests();
-    assert!(!window.screen.outline().contains(says), "{name}");
+    window.until(&format!("{name} is closed"), |screen| !screen.outline().contains(says));
   }
 
   let where_am_i = (100.0, 446.0);

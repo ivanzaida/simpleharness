@@ -255,7 +255,8 @@ fn panes_have_a_pin_a_size_and_a_cross() {
 #[test]
 fn panes_that_a_double_click_opens_unfold_nothing() {
   let mut chat = csv(Far::Passed);
-  edits(&mut chat, vec![edited("src/import/mod.rs", 1, 1)]);
+  let files = ["src/import/mod.rs", "src/import/row.rs"];
+  edits(&mut chat, files.map(|path| edited(path, 1, 1)).into());
   let stage = stage_with(chat);
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
