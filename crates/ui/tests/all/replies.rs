@@ -1388,7 +1388,7 @@ fn replies_always_name_the_server_of_an_address() {
   assert_eq!(Hint::of_link(&short).plain(), short, "all of it has room");
 }
 
-/// One of several lines is covered: lurq 0.85 anchors the hint to the first.
+/// One of several lines is covered: lurq anchors the hint to the first.
 #[test]
 fn replies_do_not_cover_a_link_of_one_line_with_where_it_leads() {
   let address = format!("https://a.example/{}", "a/".repeat(2000));
