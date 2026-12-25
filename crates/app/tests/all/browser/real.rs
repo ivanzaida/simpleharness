@@ -305,6 +305,16 @@ fn browser_real_page_comes_once_its_server_runs() {
     format!("{address}/fares"),
     "the page is where it was, and that is said"
   );
+  for path in ["never", "never?again", "file"] {
+    window.screen.click("browser-address");
+    window.screen.write(&format!("{address}/{path}"));
+    window.screen.key("Enter");
+  }
+  window.until("it is a file", |screen| screen.shows("timetable-2027.pdf"));
+  window.screen.key("Esc");
+  window.until("it is said where the page is", |screen| {
+    screen.value("browser-address") == format!("{address}/fares")
+  });
   window.screen.click("browser-address");
   window.screen.write("nowhere.example/a");
   window.screen.key("Enter");

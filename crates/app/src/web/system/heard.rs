@@ -40,6 +40,7 @@ impl Heard {
   }
 
   pub fn goes_to(&self, address: &str) {
+    self.has_not_begun.store(false, Ordering::Relaxed);
     address.clone_into(&mut lock(&self.going));
   }
 
@@ -120,7 +121,6 @@ impl Heard {
 
   pub fn loads_now(&self, loads: bool) {
     if loads {
-      self.has_not_begun.store(false, Ordering::Relaxed);
       // Where nobody has sent it, the browser or we look by ourselves whether it comes.
       set(&self.loads, !self.is_missing());
       return;
