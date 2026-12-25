@@ -165,7 +165,7 @@ impl Says<'_> {
     let read_as = [("name", name), ("says", &used), ("more", &resets)];
     let read_as = words.t_args("usage.read.with_more", read_as);
     let says = words.t_args("details.usage.until_reset", [("says", says), ("resets", resets)]);
-    let row = row(name).read_as(read_as);
+    let row = row(name).read_as(read_as).with_one_gap_before_its_note();
     if is_short {
       row.trouble(&*says)
     } else {
