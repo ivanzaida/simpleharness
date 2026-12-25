@@ -1,5 +1,4 @@
-//! A picture of one window with how much each of its pixels covers, and from such pictures one of the whole monitor, on which
-//! nobody has seen anything.
+//! Only this way of Windows says how much each pixel covers. The one with `PrintWindow` does not.
 
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -97,7 +96,6 @@ pub fn monitor(whole: Area, ground: [u8; 3], windows: &[(i64, Option<[u8; 3]>)])
   all
 }
 
-/// For `dev.py picture`.
 pub fn keep(shot: &Shot, name: &str) {
   let Some(folder) = env::var_os("SIMPLEHARNESS_PICTURES").map(PathBuf::from) else {
     return;

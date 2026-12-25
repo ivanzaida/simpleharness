@@ -60,8 +60,7 @@ impl Desktop {
     }
   }
 
-  /// Where nobody sees a window.
-  pub fn beside(&self) -> Point {
+  pub fn out_of_sight(&self) -> Point {
     let made_up = self.monitors.iter().flatten().copied();
     let all: Vec<Area> = monitors()
       .into_iter()
@@ -289,8 +288,7 @@ fn start_menu() -> Option<isize> {
   }
 }
 
-/// With the animations of Windows off.
-pub fn is_still() -> bool {
+pub fn has_no_animations() -> bool {
   let mut moves: BOOL = 1;
   // SAFETY: Windows writes one number.
   let asked = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut moves).cast(), 0) };
