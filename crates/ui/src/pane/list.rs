@@ -9,14 +9,13 @@ use lurq::components::Column;
 use lurq::core::{Ref, Signal};
 use lurq::layout::layout_kind::{Justify, ScrollState};
 use lurq::node::Element;
-use lurq::node::dimension::Dimension;
 use lurq::node::padding::Padding;
 
 pub(crate) use self::listed::Listed;
 pub(crate) use self::places::Places;
 use super::ALL;
 use super::item::{Item, Room};
-use crate::controls::scroll;
+use crate::controls::{Beside, scroll};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::rows::show_more;
@@ -97,6 +96,7 @@ struct Choice<K> {
 }
 
 struct ListView<T: Item> {
+  beside: Beside,
   left: Signal<Option<Left>>,
   is_open: Ref<bool>,
   scroll: ScrollState,
@@ -162,6 +162,7 @@ impl<T: Item> Component for ListView<T> {
       })
     };
     Self {
+      beside: Beside::provide(ctx),
       left,
       is_open,
       scroll: ScrollState::new(),
@@ -237,8 +238,14 @@ impl<T: Item> Component for ListView<T> {
       .describe("a11y_name", list.label)
       .with_children(rows)
       .with_children(more);
-    scroll(self.places.watches(rows))
-      .max_height(Dimension::Pct(100.0))
+    let rows = scroll(self.places.watches(rows))
+      .max_height(ALL)
       .scroll_state(self.scroll.clone())
+      .bar_in(ctx, Space::Sm);
+    Column::new()
+      .width(ALL)
+      .max_height(ALL)
+      .ref_element(self.beside.frame())
+      .child(rows)
   }
 }

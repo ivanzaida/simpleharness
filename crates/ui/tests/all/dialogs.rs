@@ -339,6 +339,18 @@ fn dialogs_close_one_at_a_time() {
 }
 
 #[test]
+fn dialogs_are_still_drawn_until_the_frame_after_they_were_closed() {
+  let mut screen = opened();
+  let dialogs = screen.dialogs.clone();
+  screen.before_the_next_frame(|_| {
+    dialogs.close_all();
+    assert!(!dialogs.has(&QUESTION) && dialogs.has_or_still_draws(&QUESTION));
+    assert!(!dialogs.has_or_still_draws(&ON_TOP));
+  });
+  assert!(!dialogs.has_or_still_draws(&QUESTION));
+}
+
+#[test]
 fn dialogs_keep_a_held_key_from_the_page() {
   for key in ["Esc", "Enter"] {
     let mut screen = opened();
