@@ -47,8 +47,8 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 89 | 3 | `@` names a file | at-files | merged |
 | 91 | 3 | The new Codex and Claude Code, and models with their versions | model-names | merged |
 | 92 | 3 | lurq 0.87.0 | lurq-0-87 | merged |
-| 93 | 4 | An agent is woken when a task ends | waking | planned |
-| 94 | 4 | Messages sent later | later | planned |
+| 93 | 4 | An agent is woken when a task ends | waking | merged |
+| 94 | 4 | Messages sent later | later | merged |
 | 95 | 4 | The last small things of the runner | last-of-the-runner | merged |
 | 96 | 4 | What the trial with the real agents has found | tried-for-real | merged |
 | 97 | 5 | Waking and later messages, the window | waking-and-later-shown | merged |
