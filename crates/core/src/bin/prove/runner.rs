@@ -11,6 +11,7 @@ use simpleharness_core::agent::{Agent, AgentError, Browser, ClaudeCode, Codex, E
 use simpleharness_core::browser::Options;
 use simpleharness_core::secret::Secret;
 use simpleharness_core::settings::{AgentKind, SettingsError, SettingsStore};
+use simpleharness_core::work::notices::Nobody;
 use simpleharness_core::work::room::{Agents, OfSettings};
 use simpleharness_core::work::usage::NOT_TWICE_WITHIN;
 use simpleharness_core::work::{Means, program};
@@ -112,6 +113,7 @@ fn means(data: &Path, instead: StandIns) -> io::Result<Means> {
       .search
       .map(|words| Arc::new(MadeUp { words }) as Arc<dyn Searchers>),
     usage_not_twice_within: NOT_TWICE_WITHIN,
+    notifier: Arc::new(Nobody),
   })
 }
 

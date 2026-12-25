@@ -199,7 +199,7 @@ pub fn begin(known: &Known, kept: Kept) {
   *lock(&saver.saving) = Some(AbortOnDropHandle::new(saving));
 }
 
-fn is_there(known: &Known, page: &Place) -> bool {
+pub fn is_there(known: &Known, page: &Place) -> bool {
   let settings = known.0.settings.get_untracked();
   let has_project = |folder: &str| settings.project(folder).is_some();
   match page {

@@ -14,12 +14,15 @@ use simpleharness_ui::{signals, texts, theme};
 use tokio::runtime::Builder;
 use tokio::sync::Notify;
 use tokio::time::timeout;
+use tokio_util::task::AbortOnDropHandle;
 
+use crate::address::{Started, listens, started};
 use crate::closing;
 use crate::desk::Desk;
 use crate::frame::{Frame, size};
 use crate::icon;
 use crate::outside::{Outside, System};
+use crate::registered;
 
 const SIZE: (u32, u32) = (1536, 900);
 const LEAST: (u32, u32) = (720, 480);
@@ -41,6 +44,14 @@ pub fn window() -> ExitCode {
     .enable_all()
     .build()
     .expect("a program can have threads");
+  let data = data(is_driven);
+  let started = runtime.block_on(started(&data, env::args_os().nth(1)));
+  let Started::AsWindow { door, chat } = started else {
+    return ExitCode::SUCCESS;
+  };
+  if !is_driven {
+    runtime.spawn_blocking(registered::keep);
+  }
 
   let mut app = App::new();
   app.set_tokio_handle(runtime.handle().clone());
@@ -51,7 +62,6 @@ pub fn window() -> ExitCode {
   let mut tree = Tree::new();
   tree.set_render_engine_factory(|| Box::new(WgpuRenderEngine::new()));
 
-  let data = data(is_driven);
   let desk = Desk::new(
     Arc::new(Local::new(runner(is_driven), &data)),
     Clock::real(),
@@ -61,6 +71,10 @@ pub fn window() -> ExitCode {
   );
   tree.mount_root::<Frame>(&mut app, desk.clone());
   closing::watch(&desk);
+  if let Some(chat) = chat {
+    desk.opens(chat);
+  }
+  let listening = door.map(|door| AbortOnDropHandle::new(runtime.spawn(listens(door, desk.clone()))));
   #[cfg(feature = "driven")]
   let _driven = is_driven.then(|| driven::by_mcp(&mut tree, &desk));
 
@@ -78,6 +92,8 @@ pub fn window() -> ExitCode {
     .on_position_changed(move |_, _| is_made.notify_one())
     .on_paint(move |_, _, _| clock.frame_is_handed_over())
     .run();
+  // Whoever comes now finds another window, or becomes one.
+  drop(listening);
   let _ = runtime.block_on(async { timeout(FAREWELL, desk.known.leave()).await });
   drop(desk);
   runtime.shutdown_background();
@@ -204,5 +220,12 @@ mod driven {
     fn rounds(&self, window: &WindowHandle) -> bool {
       System.rounds(window)
     }
+
+    /// Whoever drives it looks at it, wherever it is.
+    fn is_in_front(&self, _: &WindowHandle) -> bool {
+      true
+    }
+
+    fn to_front(&self, _: &WindowHandle) {}
   }
 }
