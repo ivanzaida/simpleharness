@@ -1,17 +1,17 @@
 use std::future::pending;
 use std::pin::pin;
 
-use jiff::ZonedDateTime;
 use jiff::tz::TimeZone;
+use jiff::{Timestamp, ZonedDateTime};
 use simpleharness_core::conversation::{TakenBack, ToPlan};
-use simpleharness_core::times::{Rule, Wrong, clock};
+use simpleharness_core::times::{Last, Rule, Wrong, clock};
 use simpleharness_link::chat::Goes;
-use simpleharness_link::later::{Every, First, Planned, When};
+use simpleharness_link::later::{Every, First, OneOf, Planned, PlannedBy, When};
 use simpleharness_link::messages::{Refusal, Until};
 use simpleharness_link::turn::FailureKind as Kind;
 use tokio_util::sync::CancellationToken;
 
-use super::back::{answers, go_back, pictures};
+use super::back::{all, answers, go_back, pictures};
 use super::meanwhile::{Played, read};
 use super::waiting::{Shown, after, begins_next, begun_by, waits};
 use super::*;
@@ -56,7 +56,9 @@ async fn daily(chat: &Chat, words: &str) -> u64 {
 }
 
 pub(super) async fn looks(chat: &Chat, now: &ZonedDateTime) -> bool {
-  in_time(chat.look_at_the_clock(now)).await.unwrap()
+  in_time(chat.look_at_the_clock(now, Some(Timestamp::MIN)))
+    .await
+    .unwrap()
 }
 
 fn planned(shown: &Shown) -> Vec<(&str, u64)> {
@@ -344,8 +346,8 @@ async fn later_message_that_an_agent_was_given_when_the_runner_was_killed_is_sai
       .entries
       .iter()
       .filter(|entry| entry.what == What::SaidMeanwhile("Look.".into()));
-    let by: Vec<_> = said.map(|entry| entry.planned_by.as_deref()).collect();
-    assert_eq!(by, [Some("Codex")], "{has_it}");
+    let by: Vec<_> = said.map(|entry| entry.planned_by.clone()).collect();
+    assert_eq!(by, [planned_by_codex(None)], "{has_it}");
     assert_eq!(planned(&shown), [("Look.", millis("2026-12-11T09:00"))]);
   }
 }
@@ -530,7 +532,7 @@ async fn later_message_of_an_agent_does_not_pass_for_one_of_the_person() {
   shown.until_ended(2).await;
   let said = shown.entries.iter().rfind(|entry| matches!(entry.what, What::Said(_)));
   let said = said.unwrap();
-  assert_eq!(said.planned_by.as_deref(), Some("Codex"));
+  assert_eq!(said.planned_by, planned_by_codex(None));
   assert_eq!(said.what, What::Said("Look at the log.".into()));
   let note = "[`Codex` has planned this message";
   let prompt = agent.prompts()[1].clone();
@@ -548,6 +550,135 @@ async fn later_message_of_an_agent_does_not_pass_for_one_of_the_person() {
   let prompt = agent.prompts()[2].clone();
   assert!(prompt.contains(note), "{prompt}");
   assert!(prompt.contains("This is the user's new message to you:"), "{prompt}");
+}
+
+fn planned_by_codex(one_of: Option<(u32, u32)>) -> Option<PlannedBy> {
+  Some(PlannedBy {
+    agent: "Codex".into(),
+    one_of: one_of.map(|(number, all)| OneOf { number, all }),
+  })
+}
+
+fn plans_three_days(chat: &Arc<Chat>) -> Part {
+  let plans = chat.plans();
+  part(async move |_: Steps| {
+    let now = now();
+    let daily = Rule::of(&when("2026-12-10T09:00", Some(Every::Day)), &now).unwrap();
+    let three = daily.ending(Last::After { times: 3 }, now.time_zone()).unwrap();
+    plans.plan("Look at the log.".into(), three, &now).await.unwrap();
+    Ok(())
+  })
+}
+
+fn said_by(entries: &[Entry]) -> Vec<Option<PlannedBy>> {
+  let said = entries.iter().filter(|entry| matches!(entry.what, What::Said(_)));
+  said.map(|entry| entry.planned_by.clone()).collect()
+}
+
+#[tokio::test]
+async fn later_message_of_an_agent_says_which_one_of_its_series_it_is() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::new(
+    [plans_three_days(&chat)]
+      .into_iter()
+      .chain((0..4).map(|_| answers("I see."))),
+  );
+  chat.say(message("Look at it."), by("Codex", &agent)).await.unwrap();
+  shown.until_ended(1).await;
+  shown.until(|shown| shown.planned.len() == 1).await;
+  let series = shown.planned[0].number;
+  let goes = async |chat: &Arc<Chat>| {
+    begins_next(chat, by("Codex", &agent)).await;
+    while chat.is_answering() {
+      tokio::task::yield_now().await;
+    }
+  };
+  // The first one was missed, and somebody sends it.
+  assert!(!looks(&chat, &morning(20)).await);
+  shown.until_waiting(&[("Look at the log.", NOT_SENT)]).await;
+  let missed = shown.waiting.as_ref().unwrap()[0].number;
+  drop(shown);
+  assert!(chat.send_now(missed).unwrap());
+  in_time(goes(&chat)).await;
+  assert!(looks(&chat, &at("2026-12-11T09:00")).await);
+  in_time(goes(&chat)).await;
+
+  let id = chat.id();
+  drop(chat);
+  let runner = runner.restart().await;
+  let chat = runner.chats.chat(id).await.unwrap();
+  assert!(chat.send_now(series).unwrap());
+  in_time(goes(&chat)).await;
+  let listed = runner.chats.listed(id).await.unwrap();
+  assert!(listed.next_planned.is_some() && listed.agent_has_planned);
+  assert!(looks(&chat, &at("2026-12-12T09:00")).await);
+  in_time(goes(&chat)).await;
+  let of_three = |number| planned_by_codex(Some((number, 3)));
+  let by = [None, of_three(1), of_three(2), planned_by_codex(None), of_three(3)];
+  assert_eq!(said_by(&all(&chat).await), by);
+  let listed = runner.chats.listed(id).await.unwrap();
+  assert_eq!((listed.next_planned, listed.agent_has_planned), (None, false));
+}
+
+#[tokio::test]
+async fn later_message_of_an_agent_brings_the_person_no_words_that_are_not_theirs() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::new([plans_three_days(&chat), answers("I see."), answers("Mended.")]);
+  let picture = Message {
+    images: vec![image(b"red")],
+    ..message("")
+  };
+  chat.say(picture, by("Codex", &agent)).await.unwrap();
+  shown.until_ended(1).await;
+  assert!(looks(&chat, &morning(0)).await);
+  begins_next(&chat, by("Codex", &agent)).await;
+  shown.until_ended(2).await;
+  let title = async || runner.chats.listed(chat.id()).await.unwrap().title;
+  assert_eq!(title().await, "", "it would be found by words that nobody has written");
+  chat.say(message("Mend it."), by("Codex", &agent)).await.unwrap();
+  shown.until_ended(3).await;
+  assert_eq!(title().await, "Mend it.");
+
+  let is_of_the_agent = |entry: &&Entry| entry.planned_by.is_some();
+  let before = shown.entries.iter().find(is_of_the_agent).unwrap().number;
+  let through = shown.entries.iter().rfind(|entry| matches!(entry.what, What::Begun(_)));
+  let whole = runner
+    .chats
+    .begin_from(chat.id(), Until::ThroughReply(through.unwrap().number));
+  let whole = runner.chats.chat(whole.await.unwrap().chat.id).await.unwrap();
+  assert_eq!(said_by(&all(&whole).await), said_by(&shown.entries));
+  let forked = runner.chats.begin_from(chat.id(), Until::BeforeMessage(before));
+  assert_eq!(forked.await.unwrap().left_out, Some(Message::default()));
+  assert_eq!(go_back(&chat, before).await.unwrap(), Message::default());
+}
+
+#[tokio::test]
+async fn later_message_that_the_person_has_changed_is_theirs() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::new([plans_three_days(&chat), answers("I see.")]);
+  chat.say(message("Look at it."), by("Codex", &agent)).await.unwrap();
+  shown.until_ended(1).await;
+  shown.until(|shown| shown.planned.len() == 1).await;
+  let number = shown.planned[0].number;
+  let has_planned = async || runner.chats.listed(chat.id()).await.unwrap().agent_has_planned;
+  assert!(has_planned().await);
+  chat.hold_planned(number, 1).await.unwrap().unwrap();
+  assert!(has_planned().await, "nothing is changed yet");
+  let now = now();
+  let change = chat.change_planned(number, 1, message("Look well."), begun_by("Codex"), None, &now);
+  in_time(change).await.unwrap();
+  assert!(!has_planned().await);
+  assert!(looks(&chat, &morning(0)).await);
+  begins_next(&chat, by("Codex", &agent)).await;
+  shown.until_ended(2).await;
+  assert_eq!(said_by(&shown.entries), [None, None]);
+  assert_eq!(last_words(&agent)[1], "Look well.");
 }
 
 #[tokio::test]
@@ -707,7 +838,7 @@ async fn later_message_that_is_due_while_somebody_goes_back_waits_behind_the_new
       tokio::task::yield_now().await;
     }
     let nine = morning(0);
-    let mut look = pin!(chat.look_at_the_clock(&nine));
+    let mut look = pin!(chat.look_at_the_clock(&nine, Some(Timestamp::MIN)));
     assert!(
       futures_util::poll!(&mut look).is_pending(),
       "nobody knows yet what stays"
@@ -807,7 +938,7 @@ async fn later_messages_of_a_chat_are_twenty_at_most_and_go_with_it() {
   daily(&other, "Look.").await;
   for chat in [chat, other] {
     runner.chats.delete(chat.id()).await.unwrap();
-    assert!(chat.look_at_the_clock(&morning(5)).await.is_err());
+    assert!(chat.look_at_the_clock(&morning(5), Some(Timestamp::MIN)).await.is_err());
   }
   assert!(runner.chats.timetable().borrow().is_empty());
   assert_eq!((rows(&runner, "chat_later"), rows(&runner, "chat_waiting")), (0, 0));

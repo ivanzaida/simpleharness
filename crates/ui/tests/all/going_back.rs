@@ -51,6 +51,7 @@ fn asked(text: &str, pictures: usize, files: Option<Vec<Returning>>) -> GoingBac
     text: text.into(),
     pictures,
     at_in_ms: now() - 14 * MINUTE,
+    planned_by: None,
     files: files.map(Arc::from),
     puts_back: Signal::new(true),
     is_under_way: false,
@@ -75,6 +76,18 @@ fn painted(screen: &mut Screen, id: &str, says: &str) -> (Quad, Color) {
     _ => None,
   });
   found.unwrap_or_else(|| panic!("{id} does not say “{says}”"))
+}
+
+#[test]
+fn going_back_to_before_the_message_of_an_agent_brings_nothing_back() {
+  let own = GoingBack {
+    planned_by: Some("Claude Code".into()),
+    ..asked("Look whether the new files are there.", 0, Some(Vec::new()))
+  };
+  let texts = shown(Theme::Dark, WIDTH_IN_THE_QUESTION, own).texts();
+  assert!(texts.contains("Look whether the new files are there."), "{texts}");
+  let says = "are gone for good. Claude Code has planned it, so nothing of it is put into the message box.";
+  assert!(texts.contains(says), "{texts}");
 }
 
 #[test]

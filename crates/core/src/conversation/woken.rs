@@ -450,7 +450,9 @@ impl Chat {
 
   /// `by` is what became of `to`: an account can have got another name.
   pub async fn wake(&self, to: &Begun, by: Answerer, reason: Reason) -> Result<bool, ChatError> {
-    let enters = |state: &mut State| state.tell_first(&to.agent);
+    // Somebody can have stopped the chat since the agent was made ready.
+    let is_stopped = |state: &State| reason == Reason::Task && !state.follows;
+    let enters = |state: &mut State| !is_stopped(state) && state.tell_first(&to.agent);
     match self.begin_by_itself(reason, by, enters).await {
       Err(ChatError::Working | ChatError::Alone) => Ok(false),
       begun => begun,

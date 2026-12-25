@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use jiff::ZonedDateTime;
+use jiff::{Timestamp, ZonedDateTime};
 use rusqlite::Transaction;
 use simpleharness_link::approval::{FileChange, Mode};
 use simpleharness_link::changes::{Edited, Returning};
@@ -56,7 +56,7 @@ pub(crate) use database::TABLES;
 pub(crate) use database::beginning;
 pub(crate) use history::CutOff;
 pub(crate) use later::TABLES as LATER;
-pub use later::{MOST as MOST_PLANNED, Plans, TakenBack, ToPlan, Upcoming};
+pub use later::{MOST as MOST_PLANNED, Plans, TakenBack, ToPlan, Upcoming, stopped};
 pub use list::{Happened, ListNews, ListWatch, Listener};
 pub(crate) use turns::TABLES as TURNS;
 pub(crate) use waiting::TABLES as WAITING;
@@ -466,6 +466,11 @@ impl Chat {
     });
   }
 
+  /// Nothing that waits begins a turn. It does not end the one that goes on.
+  pub fn stands_still(&self) {
+    self.shared.change(State::stands_still);
+  }
+
   /// `false` if it is not the next one any more.
   pub async fn send(&self, waiting: u64, by: Answerer) -> Result<bool, ChatError> {
     let reason = self.shared.state().queue.reason(waiting);
@@ -525,9 +530,10 @@ impl Chat {
     self.shared.take_planned_out(planned).await
   }
 
-  /// `true` if somebody has to begin a turn now, as after [`Self::follows`].
-  pub async fn look_at_the_clock(&self, now: &ZonedDateTime) -> Result<bool, ChatError> {
-    self.shared.look_at_the_clock(now).await
+  /// `true` if somebody has to begin a turn now, as after [`Self::follows`]. Nothing goes that was for a time before `goes_since`,
+  /// and nothing at all without one.
+  pub async fn look_at_the_clock(&self, now: &ZonedDateTime, goes_since: Option<Timestamp>) -> Result<bool, ChatError> {
+    self.shared.look_at_the_clock(now, goes_since).await
   }
 
   pub async fn files_of_going_back(&self, before: u64, reach: Option<Reach>) -> Result<Vec<Returning>, ChatError> {

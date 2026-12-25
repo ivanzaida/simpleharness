@@ -6,25 +6,33 @@ use lurq::components::Column;
 use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
+use simpleharness_link::later::OneOf;
+use simpleharness_ui::clock::Clock;
+use simpleharness_ui::own_message::OwnMessage;
 use simpleharness_ui::step::Opens;
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::woken::{Happened, Press, Tells, Untold, Why, Woken};
 
 use crate::pages::Page;
-use crate::show::{all, component};
+use crate::show::{Shown, all, component};
 
-pub const PAGE: Page = Page::of("woken", "Tasks that end", draw);
+pub const PAGE: Page = Page::of("woken", "What wakes an agent", draw);
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const COLUMN: f32 = 720.0;
 const NARROWEST: f32 = 320.0;
 
 const CLAUDE: &str = "Claude Code";
+const CODEX: &str = "Codex";
 const TESTS: &str = "cargo test --workspace";
 const LONG: &str = "cargo fmt --check && cargo clippy --all-targets --all-features -- -D warnings && cargo test --workspace \
                     --no-fail-fast && cargo run --release -- week 44";
 
-fn draw(_: &mut Ctx) -> Element {
+const FILES: &str = "Look whether the new files are there.";
+const LONG_FILES: &str = "Look whether the new files are there, and if one is missing, find out from the log of the nightly \
+                          import why. Change nothing, and write what you found into notes/import.md.";
+
+fn draw(ctx: &mut Ctx) -> Element {
   let (failed, passed) = (
     || ended(Some("1 failed"), true, 252),
     || ended(Some("62 passed"), false, 362),
@@ -113,7 +121,95 @@ fn draw(_: &mut Ctx) -> Element {
     |shown, (word, id, command, happened, why)| shown.within(COLUMN, word, tried(begins(id, command, happened, why))),
   );
   let narrow = tried(begins("narrow", TESTS, failed(), Some(limit(None))));
-  all([shown.within(NARROWEST, "With the least room", narrow)])
+  all([
+    shown.within(NARROWEST, "With the least room", narrow),
+    own_messages(ctx),
+  ])
+}
+
+fn own_messages(ctx: &mut Ctx) -> Shown {
+  let went_at = Clock::of(ctx).now();
+  let of_six = |number| Some(OneOf { number, all: 6 });
+  let studio = "Ollama on the workstation in the studio";
+  let mut long = LONG_FILES.to_owned();
+  for file in 1..=30 {
+    long += &format!("\nThen the file {file}.");
+  }
+  let own = |id, agent, words: &str, one_of, is_open| {
+    let own = Own {
+      id,
+      agent,
+      words: words.into(),
+      one_of,
+      went_at,
+      is_open,
+    };
+    Element::component_keyed::<Opened>(id, own)
+  };
+  let closed = component("own_message::OwnMessage")
+    .within(COLUMN, "It goes once", own("own-once", CLAUDE, FILES, None, false))
+    .within(
+      COLUMN,
+      "One of several",
+      own("own-third", CODEX, LONG_FILES, of_six(3), false),
+    )
+    .within(COLUMN, "Opened", own("own-open", CODEX, LONG_FILES, of_six(4), true))
+    .within(
+      COLUMN,
+      "Opened, and longer than there is room",
+      own("own-long", CODEX, &long, of_six(5), true),
+    );
+  closed.within(
+    NARROWEST,
+    "With the least room",
+    own("own-narrow", studio, LONG_FILES, of_six(6), true),
+  )
+}
+
+#[derive(Clone, PartialEq)]
+struct Own {
+  id: &'static str,
+  agent: &'static str,
+  words: Arc<str>,
+  one_of: Option<OneOf>,
+  went_at: u64,
+  is_open: bool,
+}
+
+struct Opened {
+  is_open: Signal<bool>,
+  on_press: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Component for Opened {
+  type Props = Own;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let begins_open = ctx.props::<Own>().is_open;
+    let is_open = ctx.signal(begins_open);
+    let turns = is_open.clone();
+    Self {
+      is_open,
+      on_press: Arc::new(move || turns.update(|is_open| *is_open = !*is_open)),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let own = ctx.props::<Own>().clone();
+    let own = OwnMessage {
+      id: own.id.into(),
+      agent: own.agent.into(),
+      words: own.words,
+      one_of: own.one_of,
+      went_at: own.went_at,
+      is_open: self.is_open.get(),
+      on_press: self.on_press.clone(),
+    };
+    Column::new()
+      .width(ALL)
+      .padding_vertical(Space::Xs)
+      .child(Element::from(own))
+  }
 }
 
 fn ended(result: Option<&str>, has_failed: bool, seconds: u64) -> Happened {

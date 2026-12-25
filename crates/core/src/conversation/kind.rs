@@ -73,6 +73,7 @@ fn name_and_rest(json: &str) -> (&str, &str) {
 mod tests {
   use serde_json::json;
   use simpleharness_link::chat::{Begun, Changed, Entry, Picture, What};
+  use simpleharness_link::later::{OneOf, PlannedBy};
   use simpleharness_link::turn::{self, Ended, HelperNews, Step, ToolCall};
 
   use super::*;
@@ -144,7 +145,10 @@ mod tests {
           name: "a".into(),
           media_type: "image/png".into(),
         }],
-        planned_by: Some("Codex".into()),
+        planned_by: Some(PlannedBy {
+          agent: "Codex".into(),
+          one_of: Some(OneOf { number: 3, all: 6 }),
+        }),
       };
       let entry = serde_json::to_string(&entry).unwrap();
       assert_eq!(Kind::of(&entry), kind, "{entry}");
