@@ -50,6 +50,8 @@ pub fn last_said(older: &[Message], newest: &[Message], most: usize) -> Option<S
   let said = older.iter().rev().find_map(|message| match message {
     Message::Person { text, .. } => Some(Some(text)),
     Message::Summary { last_said, .. } => Some(last_said.as_ref()),
+    // It can have newer words of the person among those of others.
+    Message::Told { .. } => Some(None),
     _ => None,
   });
   let said = said.flatten().filter(|said| !said.trim().is_empty());
@@ -270,6 +272,12 @@ mod tests {
     );
     let asked = question(&older, 100_000, ROOM, "c0de").unwrap();
     assert!(asked.contains("[c0de The app]\n[User]\nThree?"), "{asked}");
+    let told = Message::Told {
+      text: "[User]\nAnd this?".into(),
+      images: Vec::new(),
+    };
+    let older = [older, vec![told, from_app("Four?")]].concat();
+    assert_eq!(last_said(&older, &newest, 100), None, "somebody else has heard more");
 
     let long = [person(&format!("Begin. {} End.", "ü".repeat(9_000)))];
     let said = last_said(&long, &newest, usize::MAX).unwrap();

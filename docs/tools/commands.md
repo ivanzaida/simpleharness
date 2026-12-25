@@ -80,7 +80,8 @@ when no window is open. The runner stays until then.
 - **What it reads.** The number of the task, its command, the exit code, how long it took and what it has printed since the agent
   last read it, with the limits of `run_command`; of several tasks at once no more than 64 KB together. An agent that has read it to
   its end with `task_output` is not told a second time.
-- **With `wake`** it is told of lines as well, while the command goes on: a pattern as [`search`](finding.md) takes it, such as
+- **With `wake`** it is told of lines as well, while the command goes on, and of those that something prints which a command has left
+  running: a pattern as [`search`](finding.md) takes it, such as
   `Listening on|^error`. A line counts once it is over, without its colours; of a progress bar only its last state, and of a very long
   line the first 4 KB. Lines that come within a second are told together, then at most every 30 seconds, 20 of them and how many more
   there were. `never` tells nothing, not even the end.

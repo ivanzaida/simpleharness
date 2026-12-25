@@ -63,9 +63,7 @@ pub(super) struct Left {
   pub back_to: u64,
   pub ends: Ends,
   pub outcome: Option<Outcome>,
-  /// The time that nothing in the chat is left of.
-  pub undone: Range<u64>,
-  /// What an agent was told in there of a command that has begun before it.
+  pub undone_time: Range<u64>,
   pub untold: Vec<(Begun, OfTask)>,
 }
 
@@ -114,14 +112,14 @@ pub(super) fn go_back(
       newest: number,
     };
   }
-  let (undone, untold) = (gone.at..now + 1, gone.told);
+  let (undone_time, untold) = (gone.at..now + 1, gone.told);
   let (still_there, gone) = gone.helpers.iter().partition(|helper| staying.contains_key(helper));
   Ok(Left {
     helpers: Forgotten { gone, still_there },
     back_to,
     ends,
     outcome,
-    undone,
+    undone_time,
     untold,
   })
 }

@@ -52,12 +52,10 @@ pub(super) struct History {
   keeps_what_was_cut_off: bool,
   cut_off: CutOff,
   before: Vec<Item>,
-  /// What the app has said right before the message, or in its place.
-  told: Option<Item>,
+  app_said: Option<Item>,
   /// `None` if the agent has it already.
   message: Option<Item>,
-  /// What the app has said last, as long as nothing came behind it.
-  last_told: Option<Item>,
+  app_said_last: Option<Item>,
   since: Vec<Item>,
   agent: String,
   is_own_turn: bool,
@@ -79,7 +77,6 @@ struct Item {
   pictures: Vec<Picture>,
   arrived: bool,
   refused: u32,
-  /// Shorter, for whoever it was not said to just now.
   retold: Option<String>,
 }
 
@@ -141,9 +138,9 @@ impl History {
       keeps_what_was_cut_off,
       cut_off: CutOff::default(),
       before: Vec::new(),
-      told: None,
+      app_said: None,
       message: None,
-      last_told: None,
+      app_said_last: None,
       since: Vec::new(),
       agent: String::new(),
       is_own_turn: false,
@@ -193,20 +190,20 @@ impl History {
     match entry.what {
       What::Said(text) => {
         self.is_all_over();
-        self.told = self.last_told.take();
+        self.app_said = self.app_said_last.take();
         self.message = Some(Item::of_person(text, entry.pictures));
       }
       What::Woken(all) => {
         // Of a chat that begins from another, the message behind it can be missing.
-        self.since.extend(self.last_told.take());
-        self.last_told = Some(Item::of_app(&all));
+        self.since.extend(self.app_said_last.take());
+        self.app_said_last = Some(Item::of_app(&all));
       }
       What::SaidMeanwhile(text) => self.since.push(Item::of_person(text, entry.pictures)),
       What::WokenMeanwhile(all) => self.since.push(Item::of_app(&all)),
       What::Begun(begun) => {
-        if let Some(told) = self.last_told.take() {
+        if let Some(app_said) = self.app_said_last.take() {
           self.is_all_over();
-          self.told = Some(told);
+          self.app_said = Some(app_said);
         }
         self.is_own_turn = begun.agent == self.name && begun.account == self.account;
         self.others |= !self.is_own_turn;
@@ -259,14 +256,18 @@ impl History {
   }
 
   fn is_all_over(&mut self) {
-    self.before.extend(self.told.take());
+    self.before.extend(self.app_said.take());
     self.before.extend(self.message.take());
     self.before.append(&mut self.since);
   }
 
   fn count(&mut self, ended: &Ended) {
     let anew = self.anew;
-    let all = self.before.iter_mut().chain(&mut self.told).chain(&mut self.message);
+    let all = self
+      .before
+      .iter_mut()
+      .chain(&mut self.app_said)
+      .chain(&mut self.message);
     let all = all.chain(&mut self.since);
     let all = all.chain(&mut self.cut_off.0);
     match ended {
@@ -292,12 +293,11 @@ impl History {
     })
   }
 
-  /// `again` if the person wants the last turn once more.
-  pub fn told(mut self, again: bool) -> Vec<Part<Picture>> {
-    let mut also = self.last_told.take();
-    if also.is_some() && !again {
+  pub fn told(mut self, tries_again: bool) -> Vec<Part<Picture>> {
+    let mut also = self.app_said_last.take();
+    if also.is_some() && !tries_again {
       self.is_all_over();
-      self.told = also.take();
+      self.app_said = also.take();
     }
     for item in self.before.iter_mut().chain(&mut self.since) {
       if let Some(retold) = item.retold.take() {
@@ -337,7 +337,7 @@ impl History {
     let [pictures_before, pictures_since] = [&cut_off, &self.since].map(|items| pictures(items));
     let cut_off = last_of_it(&cut_off, cut[1], order[1]);
     let also = also.map(|item| from_app(item.text));
-    if self.message.is_none() && self.told.is_none() {
+    if self.message.is_none() && self.app_said.is_none() {
       let ended = match (self.silent, cut_off.is_empty()) {
         (true, _) => format!("{NOTHING_YET} "),
         (false, true) => format!("{CUT_OFF} "),
@@ -379,26 +379,40 @@ impl History {
     if let [.., last] = &mut parts[..] {
       let ends = if self.before.is_empty() { "" } else { "\n</chat>" };
       last.text.push_str(ends);
-      if self.told.is_none() {
+      if self.app_said.is_none() {
         last.text.push_str(&format!("\n\n{NEW_MESSAGE}"));
       }
     }
-    let mut told = self.told.map(|item| from_app(item.text));
+    let mut app_said = self.app_said.map(|item| from_app(item.text));
     let mut message = self.message.map(|item| new(item.text, item.pictures));
-    if let (Some(told), Some(_)) = (&mut told, &message) {
-      told.text.push_str(&format!("\n\n{NEW_MESSAGE}"));
+    if let (Some(app_said), Some(_)) = (&mut app_said, &message) {
+      app_said.text.push_str(&format!("\n\n{NEW_MESSAGE}"));
     }
-    if let Some(last) = message.as_mut().or(told.as_mut()) {
-      last.images.extend(pictures_since);
-      if !begun.is_empty() {
-        last.text.push_str(&format!(
-          "\n\n<begun>\n{begun}</begun>\n\nWhat stands in <begun> was already done for this message, and then cut off. \
-           {LOOK_AGAIN}{numbered} Finish it.",
-          numbered = order[2],
-        ));
+    let begun = (!begun.is_empty()).then(|| {
+      let was_done = match message {
+        Some(_) => "done for this message",
+        None => "said and done about this",
+      };
+      let text = format!(
+        "<begun>\n{begun}</begun>\n\nWhat stands in <begun> was already {was_done}, and then cut off. {LOOK_AGAIN}\
+         {numbered} Finish it.",
+        numbered = order[2],
+      );
+      Part {
+        images: pictures_since,
+        ..earlier(text)
       }
-    }
-    parts.extend(told.into_iter().chain(message).chain(also));
+    });
+    let begun = match (&mut message, begun) {
+      (Some(message), Some(begun)) => {
+        message.text.push_str(&format!("\n\n{}", begun.text));
+        message.images.extend(begun.images);
+        None
+      }
+      (_, begun) => begun,
+    };
+    let new = app_said.into_iter().chain(message).chain(begun).chain(also);
+    parts.extend(new);
     parts
   }
 }
@@ -834,7 +848,7 @@ mod tests {
         told: Told::said("It broke."),
       }))
     };
-    let told = |name: &str, last: Option<u64>, keeps: bool, again: bool, entries: Vec<What>| {
+    let told = |name: &str, last: Option<u64>, keeps: bool, tries_again: bool, entries: Vec<What>| {
       let mut history = History::of(name, "a", last, 0, keeps);
       for (number, what) in (2..).zip(entries) {
         history.add(Entry {
@@ -844,7 +858,7 @@ mod tests {
           pictures: Vec::new(),
         });
       }
-      let parts = history.told(again);
+      let parts = history.told(tries_again);
       let from_app = parts.iter().filter(|part| part.is_from_app).count();
       (in_one(&parts), from_app)
     };
@@ -853,8 +867,7 @@ mod tests {
       format!("[App]\n(the app said: background task {task}, `test {task}`, has ended with exit code 1 after 2.0 s)")
     };
 
-    // Somebody else tries a turn again that the app had begun, and hears of one more.
-    let entries = vec![
+    let begun_by_the_app_and_failed = vec![
       said("Test it."),
       begun("Codex"),
       What::Ended(Ended::Done),
@@ -864,7 +877,7 @@ mod tests {
       failed(),
       What::Woken(vec![of(2)]),
     ];
-    let (text, from_app) = told("Claude Code", None, true, true, entries.clone());
+    let (text, from_app) = told("Claude Code", None, true, true, begun_by_the_app_and_failed.clone());
     assert_eq!(from_app, 2);
     let (chat, rest) = text.split_once("\n</chat>\n\n").unwrap();
     assert!(chat.ends_with("[User]\nTest it."), "{text}");
@@ -877,23 +890,21 @@ mod tests {
     assert!(places.is_sorted(), "{text}");
     assert!(!text.contains(NEW_MESSAGE), "{text}");
 
-    // The same, but the app begins the turn.
-    let (text, from_app) = told("Claude Code", None, true, false, entries);
+    let (text, from_app) = told("Claude Code", None, true, false, begun_by_the_app_and_failed);
     assert_eq!(from_app, 1);
     assert!(
       text.contains(&retold(1)) && !text.contains("prints 1") && text.contains("prints 2"),
       "{text}"
     );
 
-    // One that keeps nothing of what was cut off gets it whole.
-    let own = vec![
+    let own_that_was_cut_off = vec![
       hello(),
       What::WokenMeanwhile(vec![of(1)]),
       What::Ended(Ended::Stopped),
       What::Woken(vec![of(2)]),
       said("Go on."),
     ];
-    let (text, from_app) = told("Codex", Some(1), false, false, own);
+    let (text, from_app) = told("Codex", Some(1), false, false, own_that_was_cut_off);
     assert_eq!(from_app, 1);
     let (cut_off, rest) = text.split_once("</cut-off>\n\n").unwrap();
     assert!(cut_off.contains("[App]\n") && cut_off.contains("prints 1"), "{text}");

@@ -132,10 +132,10 @@ pub enum What {
   /// Said by the person while the agent worked, and given to it here, in the middle of its turn. So nobody can go back to
   /// before it.
   SaidMeanwhile(String),
-  /// What the app says to an agent, of commands in the background. A turn begins with it, or with what the person says right
-  /// behind it. Whoever goes back to before it gets an empty message, and it is untold again.
+  /// A turn begins with it, or with what the person says right behind it. Whoever goes back to before it gets an empty message,
+  /// and it is untold again.
   Woken(Vec<OfTask>),
-  /// The same in the middle of a turn, like [`What::SaidMeanwhile`].
+  /// Nobody can go back to before it, as with [`What::SaidMeanwhile`].
   WokenMeanwhile(Vec<OfTask>),
   /// Without a message before it, it tries the last one again. Between the two can stand a [`What::Woken`].
   Begun(Begun),

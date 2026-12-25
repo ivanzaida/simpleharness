@@ -135,9 +135,8 @@ pub enum Ask {
     chat: ChatId,
     waiting: u64,
   },
-  /// Tells its agent now of an [`Untold`](crate::woken::Untold), together with all else that this one has not been told, and
-  /// counts as a word from the person. `with` is for another account of the same agent. Refused like [`Ask::Say`]. Nothing
-  /// happens if the agent has been told.
+  /// The agent hears of all else as well that it has not been told, and it counts as a word from the person. `with` has to be
+  /// another account of the same agent. Refused like [`Ask::Say`]. Nothing happens if the agent has been told.
   TellNow {
     chat: ChatId,
     untold: u64,

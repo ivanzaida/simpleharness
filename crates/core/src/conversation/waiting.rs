@@ -327,7 +327,6 @@ impl Queue {
 }
 
 impl State {
-  /// Something may follow only once the turn is over and as long as nobody goes back.
   pub fn follow(&mut self) {
     if self.turn.is_none() && !self.goes_back {
       self.follows = self.queue.next().is_some() || self.wakes_next();

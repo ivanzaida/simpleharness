@@ -201,7 +201,6 @@ impl Tasks {
     }
   }
 
-  /// `false` if nobody will be told.
   pub(crate) fn wakes(&self, id: u32, wake: Wake) -> bool {
     let pattern = match wake {
       Wake::Never => return false,
@@ -211,7 +210,7 @@ impl Tasks {
     let (Some(listener), Some(task)) = (self.0.listener.get(), self.get(id)) else {
       return false;
     };
-    let Some(to) = listener.whom() else { return false };
+    let Some(to) = listener.who_works() else { return false };
     let mut known = self.known();
     let Some(entry) = known.entries.get_mut(&id) else {
       return false;

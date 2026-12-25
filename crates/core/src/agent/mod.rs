@@ -124,7 +124,7 @@ pub struct Part<I = Image> {
   pub text: String,
   pub images: Vec<I>,
   pub is_earlier: bool,
-  /// Then nothing of it are words of the person.
+  /// Then no words and no pictures of the person may be in it: they would not count as theirs.
   pub is_from_app: bool,
 }
 
@@ -269,7 +269,6 @@ pub struct Meanwhile {
   pub number: u64,
   pub text: String,
   pub images: Vec<Image>,
-  /// As [`Part::is_from_app`].
   pub is_from_app: bool,
 }
 

@@ -1,4 +1,5 @@
-//! `conversation/history.rs` puts this text together for a model. The sentences and marks here are taken from there.
+//! `conversation/history.rs` and `conversation/woken/words.rs` put this text together for a model. The sentences and marks here
+//! are taken from there.
 
 const CHAT: (&str, &str) = ("<chat>\n", "</chat>\n\n");
 const BEHIND_CUT_OFF: &str = "</cut-off>\n\n";
@@ -8,7 +9,6 @@ const NO_MESSAGE: [&str; 2] = [
   "Your last answer was cut off before it was finished.",
   "Your last turn ended before you had said or done anything about the last message.",
 ];
-/// These two are from `conversation/woken/words.rs`.
 const FROM_APP: &str = "[This comes from the app that you are in, and not from the user.]\n\n";
 const APP_ENDS: &str = "If nothing is left to do, say so in a few words.";
 
@@ -38,15 +38,14 @@ impl<'a> Told<'a> {
       Some((ahead, app)) => {
         let (app, behind) = app.split_once(APP_ENDS).unwrap_or((app, ""));
         let rest = if ahead.is_empty() { behind } else { ahead };
-        (Some(app.trim_end()), rest.trim_start())
+        (Some(app.trim_end()), rest)
       }
       None => (None, rest),
     };
-    let rest = rest.strip_prefix(NEW_MESSAGE).unwrap_or(rest);
-    let is_again = NO_MESSAGE.iter().any(|begins| rest.starts_with(begins));
-    let (message, begun) = rest
-      .split_once(BEGUN)
-      .map_or((rest, false), |(message, _)| (message, true));
+    let (rest, begun) = rest.split_once(BEGUN).map_or((rest, false), |(rest, _)| (rest, true));
+    let rest = rest.trim_start_matches('\n');
+    let message = rest.strip_prefix(NEW_MESSAGE).unwrap_or(rest);
+    let is_again = NO_MESSAGE.iter().any(|begins| message.starts_with(begins));
     let is_message = !is_again && (by_app.is_none() || !message.is_empty());
     Self {
       before,
@@ -127,11 +126,13 @@ mod tests {
     let message = format!("{app}\n\nThis is the user's new message to you:\n\nedit, please");
     let again = format!("Your last answer was cut off before it was finished. Go on where you stopped.\n\n{app}");
     let new = format!("<chat>\n[User]\nHi.\n</chat>\n\n{app}");
+    let new_again = format!("{new}\n\n<begun>\n[Codex]\nI look.\n</begun>\n\nWhat stands in <begun> was already done.");
     for (prompt, before, message, is_begun) in [
       (app, None, None, false),
       (&message, None, Some("edit, please"), false),
       (&again, None, None, true),
       (&new, Some("[User]\nHi."), None, false),
+      (&new_again, Some("[User]\nHi."), None, true),
     ] {
       let told = Told::of(prompt);
       assert_eq!(

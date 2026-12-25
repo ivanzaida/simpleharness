@@ -20,8 +20,7 @@ use crate::question::Who;
 pub(crate) const MOST_LINES: usize = 20;
 const PAUSE: Duration = Duration::from_millis(200);
 const PIECE: usize = 64 * 1024;
-/// In bytes. What comes behind it in the same line is not looked at.
-const LOOKED_AT: usize = 4 * 1024;
+const MOST_BYTES_OF_A_LINE: usize = 4 * 1024;
 const LONGEST_TOLD: usize = 500;
 
 pub enum Wake {
@@ -31,30 +30,27 @@ pub enum Wake {
 }
 
 pub trait Listener: Send + Sync + 'static {
-  /// Who works now, for a command that is started belongs to them. `None` if nobody does.
-  fn whom(&self) -> Option<Begun>;
+  fn who_works(&self) -> Option<Begun>;
 
-  /// Who would be told now: a helper only as long as it works.
+  /// A helper only as long as it works.
   fn reader(&self, who: &Who, to: &Begun) -> Who;
 
   fn tell(&self, to: &Begun, of: OfTask);
 
-  /// `who` has read all that it has printed, and knows its `state`. `None` if nobody is to be told any more.
+  /// Without `who` nobody is to be told any more.
   fn needs_no_word(&self, task: &Task, who: Option<&Who>);
 }
 
 pub(super) struct Pace {
-  /// Lines that come within this after the first are told together with it.
-  gathers: Duration,
+  gathers_for: Duration,
   at_most_every: Duration,
-  /// Once the command has ended, for what it printed faster than it could be looked through.
   last_look: Duration,
 }
 
 impl Default for Pace {
   fn default() -> Self {
     Self {
-      gathers: Duration::from_secs(1),
+      gathers_for: Duration::from_secs(1),
       at_most_every: Duration::from_secs(30),
       last_look: Duration::from_secs(5),
     }
@@ -76,27 +72,28 @@ impl Waker {
     let mut looking = pattern.map(|pattern| Looking::begin(self.output.clone(), pattern, from));
     let mut found = Found::default();
     let mut last_told: Option<Instant> = None;
-    let mut has_told_end = false;
+    let mut knows_end = self.heard().end;
     loop {
       let due = found.first.map(|first| {
-        let gathered = first + self.pace.gathers;
+        let gathered = first + self.pace.gathers_for;
         last_told.map_or(gathered, |last| gathered.max(last + self.pace.at_most_every))
       });
       tokio::select! {
         biased;
-        () = self.settled(has_told_end) => {
-          let Some(state) = self.state_at_rest(has_told_end).await else { return };
+        () = self.settled(knows_end) => {
+          let Some(state) = self.state_at_rest(knows_end).await else { return };
           if let Some(looking) = &mut looking {
+            // It can have printed faster than it was looked through.
             let _ = timeout(self.pace.last_look, looking.reaches(self.output.printed(), &mut found)).await;
           }
-          match has_told_end {
+          match knows_end {
             true => self.tell_lines(&mut found),
             false => self.tell_end(&state, &mut found).await,
           }
           if state.is_over() || looking.is_none() {
             return;
           }
-          has_told_end = true;
+          knows_end = true;
         }
         () = until(due) => {
           self.tell_lines(&mut found);
@@ -107,9 +104,9 @@ impl Waker {
     }
   }
 
-  async fn settled(&mut self, has_told_end: bool) {
+  async fn settled(&mut self, knows_end: bool) {
     let id = self.task.id;
-    let settled = |state: &TaskState| match has_told_end {
+    let settled = |state: &TaskState| match knows_end {
       true => state.is_over(),
       false => *state != TaskState::Running,
     };
@@ -120,9 +117,9 @@ impl Waker {
       .await;
   }
 
-  /// `None` if nobody is to be told. What only seems to be left running is mostly over a moment later.
-  async fn state_at_rest(&mut self, has_told_end: bool) -> Option<TaskState> {
-    if !has_told_end {
+  /// What only seems to be left running is mostly over a moment later.
+  async fn state_at_rest(&mut self, knows_end: bool) -> Option<TaskState> {
+    if !knows_end {
       let _ = timeout(MOMENT, self.settled(true)).await;
     }
     let state = find(&self.list.borrow(), self.task.id).map(|task| task.state.clone());
@@ -142,10 +139,14 @@ impl Waker {
     };
     let heard = self.heard();
     if heard.end {
+      // Then only what came behind it can be new.
+      if state.is_over() {
+        self.tell_lines(found);
+      }
       return;
     }
     let output = self.output.clone();
-    let printed = spawn_blocking(move || output.told(heard.own)).await;
+    let printed = spawn_blocking(move || output.told(heard.by_reader)).await;
     let printed = printed.map_err(io::Error::other).and_then(|printed| printed);
     let (printed, _) = printed.unwrap_or_else(|error| (format!("[It cannot be read: {error}.]"), 0));
     let ended = TaskEnd {
@@ -156,7 +157,7 @@ impl Waker {
     let of = OfTask {
       ended: Some(ended),
       printed,
-      ..self.of_task(found, heard.most)
+      ..self.of_task(found, heard.by_anyone)
     };
     self.listener.tell(&self.to, of);
     // Whoever has read it in the meantime could not know of this yet.
@@ -166,20 +167,20 @@ impl Waker {
   }
 
   fn tell_lines(&self, found: &mut Found) {
-    let last = found.lines.last().map_or(0, |(at, _)| *at);
-    let of = self.of_task(found, self.heard().most);
+    let last = found.lines.last().map_or(0, |line| line.end);
+    let of = self.of_task(found, self.heard().by_anyone);
     if of.lines.is_empty() {
       return;
     }
     self.listener.tell(&self.to, of);
-    if self.heard().most >= last {
+    if self.heard().by_anyone >= last {
       self.listener.needs_no_word(&self.task, None);
     }
   }
 
   fn of_task(&self, found: &mut Found, read: u64) -> OfTask {
     let Found { lines, more, .. } = std::mem::take(found);
-    let new = lines.into_iter().filter(|(at, _)| *at > read);
+    let new = lines.into_iter().filter(|line| line.end > read);
     OfTask {
       task: self.task.id,
       who: self.task.who.clone(),
@@ -187,35 +188,34 @@ impl Waker {
       command: self.task.command.clone(),
       begun: self.task.begun,
       ended: None,
-      lines: new.map(|(_, line)| line).collect(),
+      lines: new.map(|line| line.text).collect(),
       more_lines: more,
       printed: String::new(),
     }
   }
 
-  fn heard(&self) -> Read {
+  fn heard(&self) -> ReadUpTo {
     let own = self.listener.reader(&self.task.who, &self.to);
-    let mut read = Read::default();
+    let mut heard = ReadUpTo::default();
     if let Some(chat) = self.chat.upgrade()
       && let Some(entry) = chat.known().entries.get(&self.task.id)
     {
       let of = |who: &Who| entry.heard.get(&reader(who)).copied().unwrap_or_default();
       let (own, starter) = (of(&own), of(&self.task.who));
-      read = Read {
-        own: own.next,
-        most: own.next.max(starter.next),
+      heard = ReadUpTo {
+        by_reader: own.next,
+        by_anyone: own.next.max(starter.next),
         end: own.end || starter.end,
       };
     }
-    read
+    heard
   }
 }
 
-/// How far they have read who would be told, and who has started the command.
 #[derive(Default)]
-struct Read {
-  own: u64,
-  most: u64,
+struct ReadUpTo {
+  by_reader: u64,
+  by_anyone: u64,
   end: bool,
 }
 
@@ -233,10 +233,15 @@ async fn next(looking: &mut Option<Looking>, found: &mut Found) {
   }
 }
 
+#[derive(Debug, PartialEq)]
+struct Line {
+  end: u64,
+  text: String,
+}
+
 #[derive(Default)]
 struct Found {
-  /// With where each of them ends.
-  lines: Vec<(u64, String)>,
+  lines: Vec<Line>,
   more: u64,
   first: Option<Instant>,
 }
@@ -249,7 +254,7 @@ struct Looking {
 
 #[derive(Default)]
 struct Look {
-  lines: Vec<(u64, String)>,
+  lines: Vec<Line>,
   more: u64,
   at: u64,
   has_more: bool,
@@ -376,11 +381,11 @@ impl Lines {
       self.goes_back = false;
     }
     self.goes_back |= !back.is_empty();
-    let room = LOOKED_AT - self.line.len();
+    let room = MOST_BYTES_OF_A_LINE - self.line.len();
     self.line.extend(&text[..text.len().min(room)]);
   }
 
-  fn judge(&mut self, at: u64, look: &mut Look) {
+  fn judge(&mut self, end: u64, look: &mut Look) {
     self.goes_back = false;
     let line = clean(&String::from_utf8_lossy(&std::mem::take(&mut self.line)));
     let line = line.trim_end();
@@ -388,7 +393,10 @@ impl Lines {
       return;
     }
     match look.lines.len() < MOST_LINES {
-      true => look.lines.push((at, shortened(line.trim_start()))),
+      true => look.lines.push(Line {
+        end,
+        text: shortened(line.trim_start()),
+      }),
       false => look.more += 1,
     }
   }
@@ -419,7 +427,7 @@ mod tests {
   }
 
   fn texts(look: &Look) -> Vec<&str> {
-    look.lines.iter().map(|(_, line)| &**line).collect()
+    look.lines.iter().map(|line| &*line.text).collect()
   }
 
   #[test]
@@ -470,7 +478,7 @@ mod tests {
     let mut looks = 0;
     loop {
       let look = lines.look().unwrap();
-      assert!(lines.line.len() <= LOOKED_AT);
+      assert!(lines.line.len() <= MOST_BYTES_OF_A_LINE);
       found.extend(look.lines);
       looks += 1;
       if !look.has_more {
@@ -480,7 +488,8 @@ mod tests {
     assert_eq!(looks, 17);
     let long = format!("{}…", "a".repeat(LONGEST_TOLD));
     let end = megabyte.len() as u64 + 2;
-    assert_eq!(found, [(end, long), (end + 2, "z".into())]);
+    let line = |end, text: &str| Line { end, text: text.into() };
+    assert_eq!(found, [line(end, &long), line(end + 2, "z")]);
 
     output.add("z\n".repeat(1000).as_bytes());
     let look = lines.look().unwrap();
@@ -491,12 +500,11 @@ mod tests {
   struct Hears {
     told: Mutex<Vec<(Instant, OfTask)>>,
     not_needed: Mutex<usize>,
-    /// Whether it has read all just when it is told.
-    reads: Option<Tasks>,
+    reads_at_once: Option<Tasks>,
   }
 
   impl Listener for Hears {
-    fn whom(&self) -> Option<Begun> {
+    fn who_works(&self) -> Option<Begun> {
       None
     }
 
@@ -505,7 +513,7 @@ mod tests {
     }
 
     fn tell(&self, _: &Begun, of: OfTask) {
-      if let Some(tasks) = &self.reads {
+      if let Some(tasks) = &self.reads_at_once {
         let heard = Heard { next: 1000, end: true };
         tasks
           .known()
@@ -568,7 +576,7 @@ mod tests {
       tasks.known().entries.insert(1, entry);
       tasks.0.list.send_modify(|list| list.push(task.clone()));
       let hears = Arc::new(Hears {
-        reads: reads_at_once.then(|| tasks.clone()),
+        reads_at_once: reads_at_once.then(|| tasks.clone()),
         ..Hears::default()
       });
       let waker = Waker {
@@ -584,7 +592,7 @@ mod tests {
         chat: Arc::downgrade(&tasks.0),
         listener: hears.clone(),
         pace: Pace {
-          gathers: Duration::from_millis(300),
+          gathers_for: Duration::from_millis(300),
           at_most_every: Duration::from_secs(2),
           last_look: Duration::from_millis(500),
         },
@@ -667,7 +675,7 @@ mod tests {
   async fn waking_does_not_wait_until_a_slow_pattern_has_seen_everything() {
     // It takes about half a millisecond for each line.
     let played = Played::begin(Some("(?:[ab]?[ab]?){400}[ab]{400}$"), false);
-    let (line, count) = (format!("{}\n", "ab".repeat(LOOKED_AT / 2 - 1)), 10_000);
+    let (line, count) = (format!("{}\n", "ab".repeat(MOST_BYTES_OF_A_LINE / 2 - 1)), 10_000);
     played.output.add(line.repeat(count).as_bytes());
     played.ends(TaskState::Ended { code: 0, at: 5000 });
     let told = played.over().await;
@@ -693,8 +701,8 @@ mod tests {
     played.ends(ended.clone());
     assert!(played.over().await.is_empty());
 
-    // It reads it in the same moment.
-    let played = Played::begin(None, true);
+    let reads_at_once = true;
+    let played = Played::begin(None, reads_at_once);
     played.output.add(b"one\n");
     played.ends(ended);
     let hears = played.hears.clone();
@@ -725,5 +733,28 @@ mod tests {
     assert_eq!(played.told(2).await[1].1.lines, ["error 1"]);
     played.ends(TaskState::Ended { code: 0, at: 9000 });
     assert_eq!(played.over().await.len(), 2);
+  }
+
+  #[tokio::test]
+  async fn waking_lines_are_told_though_the_end_was_read() {
+    for reads_before_it_looks in [true, false] {
+      let played = Played::begin(Some("error"), false);
+      played.output.add(b"error 0\n");
+      played.ends(TaskState::LeftRunning { code: 0, at: 2000 });
+      if !reads_before_it_looks {
+        sleep(Duration::from_millis(100)).await;
+      }
+      played.reads(8, true);
+      if reads_before_it_looks {
+        played.output.add(b"error 1\n");
+        assert_eq!(played.told(1).await[0].1.lines, ["error 1"]);
+      }
+      played.output.add(b"error 2\n");
+      played.ends(TaskState::Ended { code: 0, at: 3000 });
+      let told = played.over().await;
+      let last = told.last().unwrap();
+      assert_eq!((last.ended, &last.lines[..]), (None, &["error 2".to_owned()][..]));
+      assert_eq!(told.len(), if reads_before_it_looks { 2 } else { 1 });
+    }
   }
 }
