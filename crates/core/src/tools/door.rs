@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::approval::{Approval, Grant, Mode, Need, Request, Verdict};
 use super::change::{Changes, FileChange, Ready};
-use super::changing::Changing;
+use super::changing::{Changing, door_of};
 use super::log::{About, Decided, NotDone, Record, ToolLog};
 use super::path::{Place, Workspace, holds_keys, shortened};
 use super::tool::{Act, Answer, Call, Plan, Shelf, Tool, Work};
@@ -35,6 +35,8 @@ pub struct Desk {
   workspace: Workspace,
   approval: Approval,
   changing: Arc<tokio::sync::Mutex<()>>,
+  /// The same for all chats that work in this folder.
+  changing_folder: Arc<tokio::sync::Mutex<()>>,
   worktree: OnceLock<PathBuf>,
   log: Mutex<ToolLog>,
   changes: Changes,
@@ -42,8 +44,10 @@ pub struct Desk {
 
 impl Desk {
   pub fn open(setup: Setup) -> io::Result<Arc<Self>> {
+    let workspace = Workspace::open(&setup.workspace, &setup.trusted, setup.data.as_deref())?;
     Ok(Arc::new(Self {
-      workspace: Workspace::open(&setup.workspace, &setup.trusted, setup.data.as_deref())?,
+      changing_folder: door_of(workspace.root()),
+      workspace,
       approval: Approval::new(setup.mode, setup.questions),
       changing: Arc::default(),
       worktree: OnceLock::new(),
@@ -218,6 +222,8 @@ type Said = (Request, Result<(), String>);
 enum Next {
   Answered(ToolAnswer),
   Ask(Request),
+  /// It would change something, or say what is on the disk, while somebody else changes files there.
+  Wait,
   /// Dropped in this order: the work first, then what logs its end.
   Run(Work, Open),
 }
@@ -233,7 +239,7 @@ impl Visit {
     };
     let desk = &self.door.desk;
     let mut changing = match &tool {
-      Ok(tool) if tool.changes_files() => Some(Changing::begin(desk.changing.clone(), desk.workspace.root()).await),
+      Ok(tool) if tool.changes_files() => Some(Changing::begin(&desk.changing, &desk.changing_folder).await),
       _ => None,
     };
     let mut said = None;
@@ -243,11 +249,17 @@ impl Visit {
       match next {
         Next::Answered(answer) => break answer,
         Next::Run(work, open) => break open.finish(work).await,
+        Next::Wait => {
+          if let Some(changing) = &mut changing {
+            changing.waits(&desk.changing_folder).await;
+          }
+          said = None;
+        }
         Next::Ask(request) => {
           changing.iter_mut().for_each(Changing::lets_others);
           let answer = desk.ask(&self.who, &request).await;
           if let Some(changing) = &mut changing {
-            changing.goes_on(desk.workspace.root()).await;
+            changing.waits(&desk.changing_folder).await;
           }
           said = Some((request, answer));
         }
@@ -266,14 +278,21 @@ impl Visit {
     changing: Option<Changing>,
   ) -> (Next, Option<Changing>) {
     // Here it also goes on to its end when this future is dropped, so that a change and its record stay together.
-    let work = tokio::task::spawn_blocking(move || (self.step(&call, tool, said), changing));
+    let can_change = changing.as_ref().is_none_or(Changing::can_change);
+    let work = tokio::task::spawn_blocking(move || (self.step(&call, tool, said, can_change), changing));
     work.await.unwrap_or_else(|error| {
       tracing::error!(%error, "a tool broke");
       (Next::Answered(broken()), None)
     })
   }
 
-  fn step(self: &Arc<Self>, call: &Arc<ToolCall>, tool: Result<Arc<dyn Tool>, String>, said: Option<Said>) -> Next {
+  fn step(
+    self: &Arc<Self>,
+    call: &Arc<ToolCall>,
+    tool: Result<Arc<dyn Tool>, String>,
+    said: Option<Said>,
+    can_change: bool,
+  ) -> Next {
     if self.given_up.is_cancelled() {
       return Next::Answered(given_up());
     }
@@ -309,6 +328,7 @@ impl Visit {
     });
     let Plan { mut needs, act } = match plan {
       Ok(plan) => plan,
+      Err(_) if !can_change => return Next::Wait,
       Err(refusal) => {
         about.keys.extend(self.mentioned_with_keys(&call.arguments));
         return Next::Answered(self.refuse(&about, refusal));
@@ -333,6 +353,7 @@ impl Visit {
         return Next::Answered(self.refuse(&about, refusal.into()));
       }
       None => match self.door.desk.approval.verdict(&self.door.desk.workspace, call, &needs) {
+        Verdict::Runs(_) if !can_change => return Next::Wait,
         Verdict::Runs(decided) => Some(decided),
         Verdict::Asks(offers) => {
           return Next::Ask(Request::new(ToolCall::clone(call), needs, changes, offers));

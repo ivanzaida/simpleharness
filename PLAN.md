@@ -323,8 +323,8 @@ once that is over. So with your next message it is told the last that it had sai
 ### Delegation
 
 `delegate` runs another agent as a child of the current turn and returns its final answer. A delegated agent cannot
-delegate again, and only one runs at a time. An agent and its helper never change files at the same moment. Two chats in one project
-can, but no agent changes a file that somebody has changed since it read it.
+delegate again, and only one runs at a time. Of all agents only one at a time changes files or
+runs a command in a folder, also if they belong to different chats. And no agent changes a file that somebody has changed since it read it.
 
 ### Window
 
@@ -786,7 +786,7 @@ they can do is one API for all scripts of the app, also for workflows and extens
 **Worktrees, and helpers that work side by side**, so that simpleharness can be built in simpleharness.
 
 - A chat works in the project's folder or in a worktree of its own, with a branch of its own. Then its workspace is the worktree, and
-  what it would change in the project's folder asks.
+  what it would change in the project's folder asks. What holds for one stands in `docs/worktrees.md`.
 - An agent gives work to up to six helpers at once, each in a worktree if it changes files, and is told when one is done. A helper can
   take a role from `.claude/agents`, and one for a review can change nothing.
 - Stop ends them all. A worktree with work that is committed or merged nowhere is not removed without a word.

@@ -41,6 +41,8 @@ pub enum WorktreeError {
   #[error("{}", self.told())]
   Gone,
   #[error("{}", self.told())]
+  NotThere { folder: String },
+  #[error("{}", self.told())]
   NoCommit,
   #[error("{}", self.told())]
   NoSuchCommit { from: String },
@@ -64,6 +66,7 @@ impl WorktreeError {
   pub fn told(&self) -> Told {
     match self {
       Self::Gone => told!("worktree.gone"),
+      Self::NotThere { folder } => told!("worktree.folder_gone", folder),
       Self::NoCommit => told!("worktree.no_commit"),
       Self::NoSuchCommit { from } => told!("worktree.no_such_commit", commit = from),
       Self::BranchGone { branch } => told!("worktree.branch_gone", branch),
@@ -209,8 +212,12 @@ impl Worktrees {
     let branch = match from {
       None => at,
       Some(from) => {
-        let is_branch = self.tip(&repository, from).await?.is_some();
-        is_branch.then(|| from.to_owned())
+        // `main~1` is a commit, and no branch is called so.
+        let branch = format!("refs/heads/{from}");
+        let is_branch = git
+          .found(&repository, &["show-ref", "--verify", "--quiet", &branch])
+          .await;
+        is_branch.is_ok_and(|found| found.is_some()).then(|| from.to_owned())
       }
     };
     if !below.is_empty() {
@@ -473,7 +480,7 @@ impl Worktrees {
     Ok(match stand {
       Found::Here(repository) => match look::contents(&self.git, &repository, row).await {
         Ok(contents) => {
-          self.remember(row, &contents).await?;
+          self.remember(&repository, row, &contents).await?;
           Stand::There(contents)
         }
         Err(error) => Stand::Unknown(error.into()),
@@ -485,20 +492,52 @@ impl Worktrees {
     })
   }
 
-  /// If the branch is deleted later, its work can still be found by this.
-  async fn remember(&self, row: &Row, contents: &Contents) -> Result<(), WorktreeError> {
-    let is_on_its_own = contents.branch.as_ref() == Some(&row.branch);
-    if !is_on_its_own || contents.commit == row.last {
+  /// If the branch is deleted later, its work can still be found by this. An agent can also have given it another name.
+  async fn remember(&self, repository: &Repository, row: &Row, contents: &Contents) -> Result<(), WorktreeError> {
+    let Some(branch) = contents.branch.clone() else {
+      return Ok(());
+    };
+    let is_renamed = branch != row.branch;
+    if is_renamed && self.tip(repository, &row.branch).await?.is_some() || !is_renamed && contents.commit == row.last {
       return Ok(());
     }
     let (id, last) = (row.id, contents.commit.clone());
-    let remember = move |change: &Transaction| table::remember(change, id, &last);
-    Ok(self.store.write(remember).await?)
+    let remember = move |change: &Transaction| table::remember(change, id, &branch, &last);
+    self.store.write(remember).await?;
+    match is_renamed {
+      true => self.tells(id).await,
+      false => Ok(()),
+    }
+  }
+
+  /// For whoever is about to work in it. Git is not asked, for this comes before each turn.
+  pub async fn is_there(&self, id: WorktreeId) -> Result<(), WorktreeError> {
+    let row = self.row(id).await?;
+    let is_made = row.stage == Stage::Made;
+    match self.other_than_ours(&row).await {
+      Ok(None) if is_made => Ok(()),
+      Err(error) if is_made => Err(error.into()),
+      _ => Err(WorktreeError::NotThere {
+        folder: row.shown().folder,
+      }),
+    }
   }
 
   async fn found(&self, row: &Row) -> Result<Found, WorktreeError> {
+    match self.other_than_ours(row).await {
+      Ok(None) => {}
+      Ok(Some(found)) => return Ok(found),
+      Err(error) => return Ok(Found::Unknown(error)),
+    }
+    Ok(match Repository::at(&self.git, row.top.as_ref()).await {
+      Ok(repository) => Found::Here(repository),
+      Err(error) => Found::Unknown(error),
+    })
+  }
+
+  async fn other_than_ours(&self, row: &Row) -> Result<Option<Found>, GitError> {
     let (top, mark) = (PathBuf::from(&row.top), row.mark.clone());
-    let found = blocking(move || {
+    let look = move || {
       if top.symlink_metadata().is_err() {
         return Ok(Some(Found::Gone));
       }
@@ -510,16 +549,8 @@ impl Worktrees {
       };
       let is_ours = fs::read_to_string(own.join(MARK)).is_ok_and(|there| there == mark);
       Ok((!is_ours).then_some(Found::Replaced))
-    });
-    match found.await {
-      Ok(None) => {}
-      Ok(Some(found)) => return Ok(found),
-      Err(error) => return Ok(Found::Unknown(error)),
-    }
-    Ok(match Repository::at(&self.git, row.top.as_ref()).await {
-      Ok(repository) => Found::Here(repository),
-      Err(error) => Found::Unknown(error),
-    })
+    };
+    blocking(look).await
   }
 
   /// Nobody may work in it any more. `seen` is what the person was told of it. Gives the branches on which something is that is
@@ -540,9 +571,7 @@ impl Worktrees {
         let branches = match Repository::around(&self.git, row.project.as_ref()).await {
           Ok(repository) => {
             let _door = self.door(&repository).await;
-            self.forget_own(&repository, &row).await?;
-            let gone = self.remove_branch(&repository, &row.branch).await?;
-            (!gone).then(|| row.branch.clone()).into_iter().collect()
+            self.forget_own(&repository, &row).await?
           }
           Err(_) => Vec::new(),
         };
@@ -568,10 +597,6 @@ impl Worktrees {
       return Err(WorktreeError::ChangedSince);
     }
     self.holds_no_other(repository).await?;
-    let mut branches = Vec::new();
-    if contents.branch.is_none() && !contents.commit.is_empty() {
-      branches.extend(self.keep_commits(repository, &row.branch, &contents.commit).await?);
-    }
     let top = PathBuf::from(&row.top);
     let aside = top.with_file_name(format!(".gone-{}", row.mark));
     (row.stage, row.aside) = (Stage::Removing, aside.to_string_lossy().into_owned());
@@ -591,7 +616,11 @@ impl Worktrees {
     }
     // From here on it is the repository of the project that is asked: the folder of this one is gone.
     let project = Repository::around(&self.git, row.project.as_ref()).await?;
-    branches.extend(self.finish_removing(&project, &row).await?);
+    let mut branches = self.finish_removing(&project, &row).await?;
+    let elsewhere = contents
+      .branch
+      .filter(|now| *now != row.branch && contents.unmerged > 0);
+    branches.extend(elsewhere);
     Ok(branches)
   }
 
@@ -643,9 +672,8 @@ impl Worktrees {
   }
 
   /// The folder is aside already.
-  async fn finish_removing(&self, repository: &Repository, row: &Row) -> Result<Option<String>, WorktreeError> {
-    self.forget_own(repository, row).await?;
-    let is_gone = self.remove_branch(repository, &row.branch).await?;
+  async fn finish_removing(&self, repository: &Repository, row: &Row) -> Result<Vec<String>, WorktreeError> {
+    let branches = self.forget_own(repository, row).await?;
     let removed = Row {
       stage: Stage::Removed,
       aside: String::new(),
@@ -663,24 +691,45 @@ impl Worktrees {
     self.tells(row.id).await?;
     // A large one takes its time, and the person need not wait for that.
     tokio::spawn(clear_left(self.store.clone(), left, row.aside.clone()));
-    Ok((!is_gone).then(|| row.branch.clone()))
+    Ok(branches)
   }
 
   /// Its part of `.git`, which nobody but us removes: `git worktree prune` would also take those of a disk that is not there today.
-  async fn forget_own(&self, repository: &Repository, row: &Row) -> Result<(), WorktreeError> {
+  /// Its branch goes with it if another one has all of it. Gives those that stay.
+  async fn forget_own(&self, repository: &Repository, row: &Row) -> Result<Vec<String>, WorktreeError> {
+    let mut branches = Vec::new();
+    if let Some((own, commit)) = self.own_part(repository, row).await? {
+      if let Some(commit) = commit {
+        branches.extend(self.keep_commits(repository, &row.branch, &commit).await?);
+      }
+      blocking(move || Ok(folder::clear(&own)?)).await?;
+    }
+    if !self.remove_branch(repository, &row.branch).await? {
+      branches.push(row.branch.clone());
+    }
+    Ok(branches)
+  }
+
+  /// With the commit that it is at if it is at no branch.
+  async fn own_part(
+    &self,
+    repository: &Repository,
+    row: &Row,
+  ) -> Result<Option<(PathBuf, Option<String>)>, WorktreeError> {
     let (common, mark, top) = (repository.common.clone(), row.mark.clone(), PathBuf::from(&row.top));
-    let forget = blocking(move || {
+    let find = blocking(move || {
       let is_ours = |own: &Path| fs::read_to_string(own.join(MARK)).is_ok_and(|there| there == mark);
       let ours = tops(&common).into_iter().find(|(own, _)| is_ours(own));
       // Somebody can have moved it, and works on there.
-      if let Some((own, there)) = ours
-        && (is_same(&there, &top) || !there.exists())
-      {
-        folder::clear(&own)?;
-      }
-      Ok(())
+      let ours = ours.filter(|(_, there)| is_same(there, &top) || !there.exists());
+      Ok(ours.map(|(own, _)| {
+        let head = fs::read_to_string(own.join("HEAD")).unwrap_or_default();
+        let commit = head.trim_end().to_owned();
+        let is_one = commit.len() >= 40 && commit.bytes().all(|letter| letter.is_ascii_hexdigit());
+        (own, is_one.then_some(commit))
+      }))
     });
-    Ok(forget.await?)
+    Ok(find.await?)
   }
 
   /// Makes it again. Nothing happens if it is there.
@@ -700,9 +749,12 @@ impl Worktrees {
       },
     }
     let repository = Repository::around(&self.git, row.project.as_ref()).await?;
-    {
+    if let Some((own, commit)) = self.own_part(&repository, &row).await? {
       let _door = self.door(&repository).await;
-      self.forget_own(&repository, &row).await?;
+      if let Some(commit) = commit {
+        self.keep_commits(&repository, &row.branch, &commit).await?;
+      }
+      blocking(move || Ok(folder::clear(&own)?)).await?;
     }
     let branch = format!("branch refs/heads/{}", row.branch);
     let worktrees = self
@@ -751,10 +803,14 @@ impl Worktrees {
     let top = PathBuf::from(&row.top);
     let beside = top.with_file_name(format!(".new-{}", row.mark));
     let new = beside.to_string_lossy().into_owned();
-    let (folder, common) = (beside.clone(), repository.common.clone());
+    // What an earlier try has left. Its own part is gone, or belongs to another folder.
+    let (there, folder, common) = (top.clone(), beside.clone(), repository.common.clone());
     let clear = blocking(move || {
       folder::clear(&folder)?;
-      own_that_names(&common, &folder).map_or(Ok(()), |own| Ok(folder::clear(&own)?))
+      let left = [&folder, &there]
+        .into_iter()
+        .filter_map(|top| own_that_names(&common, top));
+      left.into_iter().try_for_each(|own| Ok(folder::clear(&own)?))
     });
     clear.await?;
     let git = &self.git;

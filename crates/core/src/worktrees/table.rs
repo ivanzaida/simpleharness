@@ -230,8 +230,9 @@ pub fn save(change: &Transaction, new: &Row) -> rusqlite::Result<()> {
   Ok(())
 }
 
-pub fn remember(change: &Transaction, id: WorktreeId, last: &str) -> rusqlite::Result<()> {
-  change.execute("UPDATE worktrees SET last = ? WHERE id = ?", params![last, sql(id)])?;
+pub fn remember(change: &Transaction, id: WorktreeId, branch: &str, last: &str) -> rusqlite::Result<()> {
+  let remember = "UPDATE worktrees SET branch = ?, last = ? WHERE id = ?";
+  change.execute(remember, params![branch, last, sql(id)])?;
   Ok(())
 }
 

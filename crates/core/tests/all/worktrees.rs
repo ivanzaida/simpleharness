@@ -121,6 +121,12 @@ async fn worktree_says_what_is_in_it_and_nowhere_else() {
     (elsewhere.branch.as_deref(), elsewhere.unmerged),
     (Some("elsewhere"), 2)
   );
+
+  git(folder, &["switch", "--quiet", "--orphan", "empty"]);
+  write(folder, &[("only-here.txt", "1\n")]);
+  let empty = desk.contents(row.id).await;
+  assert_eq!((empty.branch.as_deref(), &*empty.commit), (Some("empty"), ""));
+  assert!(empty.uncommitted.first.contains(&"only-here.txt".to_owned()));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -206,7 +212,12 @@ async fn worktree_can_begin_from_another_commit() {
   git(&desk.project, &["branch", "older"]);
   git(&desk.project, &["tag", "v1"]);
   commit(&desk.project, &[("a.txt", "two\n")]);
-  for (from, branch) in [("older", Some("older")), ("v1", None), (&*first, None)] {
+  for (from, branch) in [
+    ("older~0", None),
+    ("older", Some("older")),
+    ("v1", None),
+    (&*first, None),
+  ] {
     let (id, chat) = desk.wanted_from(desk.named(), Some(from)).await.unwrap();
     // The branch goes on, but the person has chosen this commit.
     if from == "older" {
