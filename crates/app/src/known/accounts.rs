@@ -3,11 +3,12 @@ use std::mem;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use lurq::core::Signal;
+use lurq::core::{Effect, Signal};
 use simpleharness_link::agent::{Model, Standing};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::server::{Server, ServerStatus};
 use simpleharness_link::settings::{Account, Change, NewAccount, Settings};
+use simpleharness_link::turn::FailureKind;
 use simpleharness_ui::signals::{Truth, set, until};
 use tokio::sync::oneshot;
 
@@ -16,6 +17,9 @@ use crate::known::{Known, Said, SignInTo, SigningIn, Trying, lock, remembered};
 
 /// An answer can overtake the news that were told before it.
 const UNTIL_TOLD: Duration = Duration::from_secs(1);
+
+/// Each time that it is asked can start a program.
+const NEW_FOR_MS: u64 = 5 * 60 * 1000;
 
 #[derive(Default)]
 pub struct Asked {
@@ -78,6 +82,10 @@ trait Question: 'static {
   fn answers(asked: &Asked) -> &Answers<Self::Is>;
   fn ask(account: String) -> Ask;
   fn is(reply: Reply) -> Option<Self::Is>;
+
+  fn is_only_better_than_none(_: &Reply) -> bool {
+    false
+  }
 }
 
 struct ItsStanding;
@@ -116,8 +124,17 @@ impl Question for ItsModels {
 
   fn is(reply: Reply) -> Option<Arc<[Model]>> {
     match reply {
-      Reply::Models(models) => Some(models.into()),
+      Reply::Models(models) | Reply::DocumentedModels(models) => Some(models.into()),
       _ => None,
+    }
+  }
+
+  /// An API that cannot say its models now answers with an empty list.
+  fn is_only_better_than_none(reply: &Reply) -> bool {
+    match reply {
+      Reply::Models(models) => models.is_empty(),
+      Reply::DocumentedModels(_) => true,
+      _ => false,
     }
   }
 }
@@ -145,37 +162,72 @@ fn want<Q: Question>(known: &Known, account: &str) -> Signal<Said<Q::Is>> {
     }
     answer.clone()
   };
-  ask_for::<Q>(known, account, &answer);
+  ask_for::<Q>(known, account, &answer, Before::IsGone);
   answer.says
 }
 
-fn ask_for<Q: Question>(known: &Known, account: &str, answer: &Answer<Q::Is>) {
+#[derive(Clone, Copy, PartialEq)]
+enum Before {
+  IsGone,
+  StaysUntilRenewed,
+  /// A refusal too: a menu would show for a moment what it has just taken away.
+  StaysUntilAnswered,
+}
+
+fn ask_for<Q: Question>(known: &Known, account: &str, answer: &Answer<Q::Is>, before: Before) {
   let now = known.0.clock.now();
   let number = answer.stand.change(|stand| {
     stand.number += 1;
-    stand.said = Said::Asking;
+    let stays = match before {
+      Before::IsGone => false,
+      Before::StaysUntilRenewed => matches!(stand.said, Said::Is(_)),
+      Before::StaysUntilAnswered => true,
+    };
+    if !stays {
+      stand.said = Said::Asking;
+    }
     stand.at = now;
     stand.is_lost = false;
     stand.number
   });
   let (asked, stand) = (asking(known, Q::ask(account.to_owned())), answer.stand.clone());
+  let (window, account) = (Arc::downgrade(&known.0), account.to_owned());
   known.spawn(async move {
     let said = asked.await;
-    stand.change(|stand| {
+    let has_no_account = stand.change(|stand| {
       if stand.number != number {
-        return;
+        return false;
       }
       stand.is_lost = matches!(said, Err(No::Lost(_)));
-      match said.map(Q::is) {
-        Ok(Some(is)) => stand.said = Said::Is(is),
-        Ok(None) => {}
-        Err(no) => stand.said = Said::Refused(no.refusal()),
+      let has_some = matches!(stand.said, Said::Is(_));
+      match said {
+        Ok(reply) if has_some && Q::is_only_better_than_none(&reply) => {}
+        Ok(reply) => {
+          if let Some(is) = Q::is(reply) {
+            stand.said = Said::Is(is);
+          }
+        }
+        Err(No::Lost(_)) if before == Before::StaysUntilAnswered => {}
+        Err(no) => {
+          let refusal = no.refusal();
+          if has_some && before == Before::StaysUntilRenewed {
+            return matches!(refusal.kind, FailureKind::SignedOut | FailureKind::KeyRefused);
+          }
+          stand.said = Said::Refused(refusal);
+        }
       }
+      false
     });
+    // The old list does not say so, and whoever chose from it would only hear it from the next turn.
+    if has_no_account && let Some(known) = window.upgrade().map(Known) {
+      ask_where::<ItsStanding>(&known, Before::StaysUntilAnswered, |own, stand| {
+        own == account && stand.at < now
+      });
+    }
   });
 }
 
-fn ask_where<Q: Question>(known: &Known, which: impl Fn(&str, &Stand<Q::Is>) -> bool) {
+fn ask_where<Q: Question>(known: &Known, before: Before, which: impl Fn(&str, &Stand<Q::Is>) -> bool) {
   let answers: Vec<_> = {
     let answers = lock(Q::answers(&known.0.asked));
     let answers = answers.iter().filter(|(_, answer)| answer.is_wanted);
@@ -185,25 +237,45 @@ fn ask_where<Q: Question>(known: &Known, which: impl Fn(&str, &Stand<Q::Is>) -> 
   };
   for (account, answer) in answers {
     if answer.stand.change(|stand| which(&account, stand)) {
-      ask_for::<Q>(known, &account, &answer);
+      ask_for::<Q>(known, &account, &answer, before);
     }
   }
 }
 
+#[must_use]
+pub fn keeps_new(known: &Known, shown: impl Fn() -> Vec<String> + Send + Sync + 'static) -> Effect {
+  let window = Arc::downgrade(&known.0);
+  Effect::new(move || {
+    let (shown, known) = (shown(), window.upgrade().map(Known));
+    let Some(known) = known.filter(|_| !shown.is_empty()) else {
+      return;
+    };
+    let now = known.0.clock.now();
+    let is_old = |own: &str, at: u64| at.saturating_add(NEW_FOR_MS) <= now && shown.iter().any(|id| id == own);
+    ask_where::<ItsModels>(&known, Before::StaysUntilRenewed, |own, stand| {
+      matches!(stand.said, Said::Is(_)) && is_old(own, stand.at)
+    });
+    // Claude Code lists its models whether or not somebody is still signed in.
+    ask_where::<ItsStanding>(&known, Before::StaysUntilAnswered, |own, stand| {
+      stand.said != Said::Asking && is_old(own, stand.at)
+    });
+  })
+}
+
 pub fn ask_again(known: &Known, account: &str) {
-  ask_where::<ItsStanding>(known, |own, _| own == account);
-  ask_where::<ItsModels>(known, |own, _| own == account);
+  ask_where::<ItsStanding>(known, Before::IsGone, |own, _| own == account);
+  ask_where::<ItsModels>(known, Before::IsGone, |own, _| own == account);
 }
 
 /// Unless it was asked for after that already: the whole of a chat is read once more when it is opened.
 pub fn broke_off(known: &Known, account: &str, at: u64) {
-  ask_where::<ItsStanding>(known, |own, stand| own == account && stand.at <= at);
-  ask_where::<ItsModels>(known, |own, stand| own == account && stand.at <= at);
+  ask_where::<ItsStanding>(known, Before::IsGone, |own, stand| own == account && stand.at <= at);
+  ask_where::<ItsModels>(known, Before::IsGone, |own, stand| own == account && stand.at <= at);
 }
 
 pub fn ask_what_was_lost(known: &Known) {
-  ask_where::<ItsStanding>(known, |_, stand| stand.is_lost);
-  ask_where::<ItsModels>(known, |_, stand| stand.is_lost);
+  ask_where::<ItsStanding>(known, Before::IsGone, |_, stand| stand.is_lost);
+  ask_where::<ItsModels>(known, Before::StaysUntilRenewed, |_, stand| stand.is_lost);
 }
 
 #[derive(Default)]
