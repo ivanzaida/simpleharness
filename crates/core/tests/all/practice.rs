@@ -951,7 +951,7 @@ async fn practice_plans_messages_to_itself_and_does_what_they_say() {
   };
   assert!(message.starts_with("read "), "{message}");
   assert_eq!((once.every, again.every), (None, Some(Every::Minutes(5))));
-  assert_eq!(again.end.as_ref().unwrap().times, 3);
+  assert_eq!(again.end.as_ref().unwrap().times_left, 3);
   assert!(chatting.text().contains("every 5 minutes"), "{}", chatting.text());
 
   let chat = chatting.chat;
@@ -959,7 +959,6 @@ async fn practice_plans_messages_to_itself_and_does_what_they_say() {
   screen.until(|screen| screen.open[&chat].planned.len() == 2).await;
   let planned = screen.open[&chat].planned.clone();
   assert_eq!(planned[0].planned_by.as_deref(), Some("Claude Code"));
-  // Its minute is not waited for.
   let waiting = planned[0].number;
   screen.done(Ask::SendNow { chat, waiting }).await;
   chatting.turns += 1;

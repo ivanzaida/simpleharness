@@ -284,7 +284,7 @@ fn planned() -> Planned {
       clock: "09:00".into(),
       end: Some(End {
         last: 1_797_600_000_000,
-        times: 5,
+        times_left: 5,
       }),
     },
     planned_by: Some("Codex".into()),

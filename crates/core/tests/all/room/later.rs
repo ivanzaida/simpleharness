@@ -29,7 +29,6 @@ fn wants(approval: &Approval) -> (&str, &Times) {
   }
 }
 
-/// The clock of the office stands at 14:20 on Wednesday, 9 December 2026, in Berlin.
 fn millis(said: &str) -> u64 {
   let clock = simpleharness_core::times::clock(said).unwrap();
   let zone = jiff::tz::TimeZone::get("Europe/Berlin").unwrap();
@@ -66,7 +65,7 @@ async fn later_schedule_asks_with_the_words_the_times_and_the_end() {
       clock: "09:00".into(),
       end: Some(End {
         last: millis("2026-12-16T09:00"),
-        times: 5,
+        times_left: 5,
       }),
     };
     assert_eq!(wants(&approval), (LOOK, &times));
@@ -116,7 +115,7 @@ async fn later_schedule_plans_what_was_shown_however_long_the_yes_takes() {
   let (_, times) = wants(&approval);
   let end = times.end.as_ref().unwrap();
   assert_eq!(
-    (times.next, end.times, end.last),
+    (times.next, end.times_left, end.last),
     (millis("2026-12-09T14:50"), 6, millis("2026-12-09T17:20"))
   );
   office.clock.passes(40);
@@ -185,7 +184,18 @@ async fn later_schedule_refuses_what_is_no_time_and_asks_nobody() {
         json!({"at": "2026-12-09 14:00"}),
         "Wednesday, 9 December 2026, 14:00 is over. It is Wednesday, 9 December 2026, 14:20",
       ),
+      (
+        json!({"at": "2027-12-28T09:00"}),
+        "Tuesday, 28 December 2027, 09:00 is more than a year away. It is Wednesday, 9 December 2026",
+      ),
+      (json!({"at": "in 367 days"}), "too far away"),
       (json!({"every": "day"}), "Say in `at` at which time"),
+      (json!({"every": "1 day"}), "Say in `at` at which time"),
+      (
+        json!({"every": "7 days", "at": "09:00"}),
+        "`every` has to be `day`, `weekday`, or minutes or hours such as `30 minutes`, not `7 days`.",
+      ),
+      (json!({"every": "48 hours", "at": "09:00"}), "not `48 hours`"),
       (json!({"every": "2 minutes"}), "every 5 minutes, and not more often"),
       (
         json!({"every": "week", "at": "09:00"}),
@@ -239,6 +249,70 @@ async fn later_schedule_refuses_what_is_no_time_and_asks_nobody() {
   let seen = screen.done().await;
   assert!(!seen.iter().any(|what| matches!(what, What::Asked { .. })), "{seen:#?}");
   assert!(room.chat().plans().all().is_empty());
+}
+
+#[tokio::test]
+async fn later_schedule_takes_a_day_for_a_day_however_it_is_written() {
+  let office = Office::new(&[]).await;
+  let room = office.room(Mode::Autopilot).await;
+  let play = async |stage: Stage| {
+    for every in ["day", "1 day", "24 hours", "1440 minutes"] {
+      let said = succeeds(
+        stage
+          .uses("schedule", plan(json!({"at": "09:00", "every": every})))
+          .await,
+      );
+      assert!(said.contains("it goes every day at 09:00, next on Thursday"), "{said}");
+    }
+    let in_a_year = plan(json!({"at": "2027-12-09T14:20"}));
+    succeeds(stage.uses("schedule", in_a_year).await);
+  };
+  begins(&office, &room, scene(play)).await.done().await;
+  let all = room.chat().plans().all();
+  let every: Vec<_> = all.iter().map(|planned| planned.times.every).collect();
+  assert_eq!(
+    every,
+    [
+      Some(Every::Day),
+      Some(Every::Day),
+      Some(Every::Day),
+      Some(Every::Day),
+      None
+    ]
+  );
+}
+
+#[tokio::test]
+async fn later_schedule_asks_nobody_when_no_more_can_be_planned() {
+  let office = Office::new(&[]).await;
+  let room = office.room(Mode::Autopilot).await;
+  let play = async |stage: Stage| {
+    for _ in 0..20 {
+      succeeds(stage.uses("schedule", plan(json!({"at": "09:00"}))).await);
+    }
+  };
+  begins(&office, &room, scene(play)).await.done().await;
+  room.set_mode(Mode::Write).await.unwrap();
+  let own = room.chat().plans().all()[0].number;
+  let play = scene(async move |stage: Stage| {
+    let one_more = || plan(json!({"at": "09:00"}));
+    refused(
+      stage.uses("schedule", one_more()).await,
+      "Nothing was planned: 20 messages are planned in this chat already, and that is the most. `list` says which there are, \
+       and `take_back` ends one",
+    );
+    let take_back = json!({"action": "take_back", "number": own});
+    succeeds(stage.uses("schedule", take_back).await);
+    refused(stage.uses("schedule", one_more()).await, "The user said no");
+  });
+  let mut screen = begins(&office, &room, play).await;
+  let (number, _) = screen.approval().await;
+  assert_eq!(room.chat().plans().all().len(), 19);
+  let no = Reply::Decision(Decision::Deny { why: None });
+  room.answer(number, no).await.unwrap();
+  let asked = screen.done().await;
+  let asked = asked.iter().filter(|what| matches!(what, What::Asked { .. }));
+  assert_eq!(asked.count(), 0, "only the one above");
 }
 
 #[tokio::test]

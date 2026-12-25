@@ -148,7 +148,6 @@ fn later_nine_o_clock_stays_nine_o_clock_when_summer_time_begins_and_ends() {
     let first = format!("{}T09:00", now.date().tomorrow().unwrap());
     let mut series = Series::new(planned(&first, Some(Every::Day), &now).unwrap());
     assert_eq!(series.goes(&now, 2), days);
-    // An hour is an hour all the same.
     let now = at(&begins.replace("10:00", "23:30").replace("-27", "-28"), BERLIN);
     let in_an_hour = in_minutes(60, None, &now).look(None, &now).next.unwrap();
     assert_eq!(in_an_hour.at.duration_since(now.timestamp()).as_mins(), 60);
@@ -298,7 +297,7 @@ fn later_series_ends_with_the_time_that_was_named() {
   let next = rule.look(None, &now).next.unwrap();
   let end = End {
     last: last.timestamp().as_millisecond() as u64,
-    times: 5,
+    times_left: 5,
   };
   assert_eq!(rule.times(&next, zone).end, Some(end));
   let goes = Series::new(rule.clone()).goes(&now, 9);
@@ -319,7 +318,7 @@ fn later_series_ends_with_the_time_that_was_named() {
   let next = six.look(None, &now).next.unwrap();
   let end = six.times(&next, zone).end.unwrap();
   let last = at("2026-12-09T17:20", BERLIN).timestamp().as_millisecond() as u64;
-  assert_eq!((end.times, end.last), (6, last));
+  assert_eq!((end.times_left, end.last), (6, last));
   let looked = six.look(None, &at("2026-12-09T20:00", BERLIN));
   assert_eq!(looked.due.map(|due| due.millis()), Some(last));
   assert_eq!(looked.next, None);

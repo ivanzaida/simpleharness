@@ -321,9 +321,9 @@ fn approvals_say_when_an_agent_wants_to_go_on_how_often_and_until_when() {
       next: time("2026-03-13 09:00"),
       every,
       clock: "09:00".to_owned(),
-      end: end.map(|(last, times)| End {
+      end: end.map(|(last, times_left)| End {
         last: time(last),
-        times,
+        times_left,
       }),
     },
   };
@@ -336,16 +336,29 @@ fn approvals_say_when_an_agent_wants_to_go_on_how_often_and_until_when() {
     ),
     (
       later(Some(Every::Minutes(30)), Some(("2026-03-13 11:30", 6))),
-      "every 30 minutes",
+      "every 30 minutes, first tomorrow at 09:00",
       " 6 times, the last tomorrow at 11:30",
+    ),
+    (
+      later(Some(Every::Day), Some(("2027-03-12 09:00", 365))),
+      "every day at 09:00",
+      " 365 times, the last on 12 March 2027 at 09:00",
     ),
   ] {
     let expected = format!("Go on {when} with {words}{end}");
     assert_eq!(says(&mut screen, asks("schedule", [need])), expected);
   }
-  let need = later(Some(Every::Weekday), Some(("2026-03-19 09:00", 5)));
-  asked(&mut screen, asks("schedule", [need]));
-  screen.picture("approval-later");
+  let every = |every, end| later(Some(every), Some(end));
+  for (need, picture) in [
+    (every(Every::Weekday, ("2026-03-19 09:00", 5)), "approval-later"),
+    (
+      every(Every::Minutes(30), ("2027-01-05 05:30", 6)),
+      "approval-later-first",
+    ),
+  ] {
+    asked(&mut screen, asks("schedule", [need]));
+    screen.picture(picture);
+  }
 }
 
 #[test]

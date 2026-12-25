@@ -13,13 +13,14 @@ use super::path::shortened;
 use super::text::arguments;
 use super::tool::{Act, Answer, Call, Plan, Tool};
 use crate::clock::Clock;
-use crate::conversation::{ChatError, Plans, TakenBack};
+use crate::conversation::{ChatError, MOST_PLANNED, Plans, TakenBack};
 use crate::times::{At, LEAST_MINUTES, Last, Rule, Wrong, clock};
 
 pub(crate) const NAME: &str = "schedule";
 
 const DAYS_WITHOUT_AN_END: i64 = 7;
 const MOST_DAYS: i64 = 366;
+const MINUTES_OF_A_DAY: u32 = 24 * 60;
 const MOST_TIMES: u32 = 10_000;
 const MOST_BYTES: usize = 32 * 1024;
 const LISTED: usize = 200;
@@ -80,7 +81,8 @@ impl Tool for Schedule {
           "at": {
             "type": "string",
             "description": "For `plan`: when it goes, or goes first. `2026-12-10T09:00`, `09:00` for the next time that the \
-                            clock says so, or `in 30 minutes`. It is the clock of this computer, without a time zone.",
+                            clock says so, or `in 30 minutes`, a year ahead at the most. It is the clock of this computer, without \
+                            a time zone.",
           },
           "every": {
             "type": "string",
@@ -129,10 +131,14 @@ impl Tool for Schedule {
       Action::Plan => {
         // The question and what is planned after the yes have to mean the same times.
         let now = call.asked_at.get_or_init(|| clock.now());
+        if plans.all().len() >= MOST_PLANNED {
+          return Err(format!(
+            "Nothing was planned: {MOST_PLANNED} messages are planned in this chat already, and that is the most. `list` says which \
+             there are, and `take_back` ends one that an agent has planned."
+          ));
+        }
         let message = message(given.message.as_deref())?;
-        let rule = rule(&given, now)?;
-        let (_, next) = rule.begun(now).ok_or_else(|| said(&Wrong::Never, now))?;
-        let times = rule.times(&next, now.time_zone());
+        let (rule, times) = rule(&given, now)?;
         Ok(Plan {
           needs: vec![Need::Later {
             message: message.clone(),
@@ -189,7 +195,7 @@ fn message(given: Option<&str>) -> Result<String, String> {
   }
 }
 
-fn rule(given: &Arguments, now: &ZonedDateTime) -> Result<Rule, String> {
+fn rule(given: &Arguments, now: &ZonedDateTime) -> Result<(Rule, Times), String> {
   let every = given.every.as_deref().map(every).transpose()?;
   let first = match (given.at.as_deref(), every) {
     (Some(at), _) => first(at, now)?,
@@ -199,31 +205,40 @@ fn rule(given: &Arguments, now: &ZonedDateTime) -> Result<Rule, String> {
     }
     (None, None) => return Err("Say in `at` when it goes, or in `every` how often.".into()),
   };
-  let said = |wrong| said(&wrong, now);
+  let (said, zone) = (|wrong| said(&wrong, now), now.time_zone());
   let rule = Rule::of(&When { first, every }, now).map_err(said)?;
   let last = match (given.until.as_deref(), given.times) {
-    (None, None) if every.is_none() => return Ok(rule),
+    (None, None) if every.is_none() => None,
     _ if every.is_none() => {
       return Err("`until` and `times` are for what repeats. Say in `every` how often it goes.".into());
     }
     (Some(_), Some(_)) => return Err("Give either `until` or `times`.".into()),
-    (Some(until), None) => Last::At(At::Clock(self::until(until)?)),
+    (Some(until), None) => Some(Last::At(At::Clock(self::until(until)?))),
     (None, Some(times)) if times > MOST_TIMES => return Err(format!("`times` can be {MOST_TIMES} at the most.")),
-    (None, Some(times)) => Last::After { times },
+    (None, Some(times)) => Some(Last::After { times }),
     (None, None) => {
       let week = now
         .timestamp()
         .checked_add(SignedDuration::from_hours(24 * DAYS_WITHOUT_AN_END));
-      Last::At(At::Moment(week.map_err(|_| said(Wrong::TooFar))?))
+      Some(Last::At(At::Moment(week.map_err(|_| said(Wrong::TooFar))?)))
     }
   };
-  let rule = rule.ending(last, now.time_zone()).map_err(said)?;
-  let next = rule.begun(now).map(|(_, next)| next);
-  let end = next.and_then(|next| rule.times(&next, now.time_zone()).end);
+  let rule = match last {
+    Some(last) => rule.ending(last, zone).map_err(said)?,
+    None => rule,
+  };
+  let (_, next) = rule.begun(now).ok_or_else(|| said(Wrong::Never))?;
+  let times = rule.times(&next, zone);
+  let last = times.end.as_ref().map_or(times.next, |end| end.last);
   let most = now.timestamp().as_millisecond() + MOST_DAYS * 24 * 60 * 60 * 1000;
-  match end {
-    Some(end) if i64::try_from(end.last).is_ok_and(|last| last <= most) => Ok(rule),
-    _ => Err("What repeats ends after a year at the latest. Take an earlier end.".into()),
+  match i64::try_from(last).is_ok_and(|last| last <= most) {
+    true => Ok((rule, times)),
+    false if rule.repeats() => Err("What repeats ends after a year at the latest. Take an earlier end.".into()),
+    false => Err(format!(
+      "Nothing was planned: {} is more than a year away. {}",
+      next.clock.strftime(DAY),
+      it_is(now)
+    )),
   }
 }
 
@@ -248,17 +263,23 @@ fn first(at: &str, now: &ZonedDateTime) -> Result<First, String> {
 }
 
 fn every(said: &str) -> Result<Every, String> {
-  match said.trim() {
-    "day" => Ok(Every::Day),
-    "weekday" => Ok(Every::Weekday),
-    "hour" => Ok(Every::Minutes(60)),
-    other => minutes(other).map(Every::Minutes).ok_or_else(|| {
-      format!(
-        "`every` has to be `day`, `weekday`, or minutes or hours such as `30 minutes`, not `{}`.",
-        shortened(other)
-      )
+  let every = match said.trim() {
+    "day" => Some(Every::Day),
+    "weekday" => Some(Every::Weekday),
+    "hour" => Some(Every::Minutes(60)),
+    other => minutes(other).and_then(|minutes| match minutes {
+      MINUTES_OF_A_DAY => Some(Every::Day),
+      // Counted in minutes, it would go an hour later once summer time has begun.
+      MINUTES_OF_A_DAY.. if minutes.is_multiple_of(MINUTES_OF_A_DAY) => None,
+      minutes => Some(Every::Minutes(minutes)),
     }),
-  }
+  };
+  every.ok_or_else(|| {
+    format!(
+      "`every` has to be `day`, `weekday`, or minutes or hours such as `30 minutes`, not `{}`.",
+      shortened(said.trim())
+    )
+  })
 }
 
 fn minutes(said: &str) -> Option<u32> {
@@ -268,7 +289,7 @@ fn minutes(said: &str) -> Option<u32> {
   let of_one = match unit.trim() {
     "m" | "min" | "minute" | "minutes" => 1,
     "h" | "hour" | "hours" => 60,
-    "day" | "days" => 24 * 60,
+    "day" | "days" => MINUTES_OF_A_DAY,
     _ => return None,
   };
   many.parse::<u32>().ok()?.checked_mul(of_one)
@@ -327,10 +348,10 @@ fn goes(times: &Times, now: &ZonedDateTime) -> String {
   };
   match &times.end {
     None => format!("{every}, next on {next}, until the user takes it out"),
-    Some(end) if end.times == 1 => format!("{every}, once more, on {next}"),
+    Some(end) if end.times_left == 1 => format!("{every}, once more, on {next}"),
     Some(end) => format!(
       "{every}, next on {next}, {} times, the last on {}",
-      end.times,
+      end.times_left,
       on(end.last)
     ),
   }

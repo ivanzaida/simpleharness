@@ -1,4 +1,5 @@
 use std::future::pending;
+use std::pin::pin;
 
 use jiff::ZonedDateTime;
 use jiff::tz::TimeZone;
@@ -153,7 +154,6 @@ async fn later_message_begins_a_turn_at_its_time() {
   assert!(!looks(&chat, &at("2026-12-10T07:59")).await);
   assert!(looks(&chat, &at("2026-12-10T08:00")).await);
   assert!(chat.works());
-  // A second look, before the turn has begun, brings nothing twice.
   assert!(!looks(&chat, &at("2026-12-10T08:01")).await);
   assert_eq!(begins_next(&chat, by("Codex", &agent)).await, number);
   shown.until_ended(1).await;
@@ -224,7 +224,6 @@ async fn later_message_that_was_missed_is_not_sent_and_its_series_goes_on() {
   let missed = async || runner.chats.listed(chat.id()).await.unwrap().missed;
   assert_eq!(missed().await, Some(millis("2026-12-10T09:00")));
 
-  // Of a series only the last one stands there.
   assert!(!looks(&chat, &at("2026-12-12T12:00")).await);
   let was_for = |shown: &Shown| {
     let waiting = shown.waiting.iter().flatten();
@@ -424,7 +423,6 @@ async fn later_message_does_not_go_while_a_window_changes_it() {
   assert!(matches!(refused, Err(ChatError::Later(Wrong::Over(_)))));
   assert!(shown.planned.is_empty(), "the window has it still");
 
-  // Two minutes late it goes at once, with the new words.
   changes(1, "Look well.", None, &morning(2)).await.unwrap();
   assert!(looks(&chat, &morning(2)).await);
   begins_next(&chat, by("Codex", &agent)).await;
@@ -542,7 +540,6 @@ async fn later_message_of_an_agent_does_not_pass_for_one_of_the_person() {
   );
   assert!(!prompt.contains("the user's new message"), "{prompt}");
 
-  // Whoever joins later is told so as well.
   chat
     .say(message("Who has said that?"), by("Claude Code", &agent))
     .await
@@ -628,6 +625,113 @@ async fn later_message_of_an_agent_goes_with_the_part_in_which_it_was_planned() 
   assert_eq!(shown.planned[0].words, "Mine.");
   runner.is_quiet().await;
   assert_eq!(rows(&runner, "chat_later"), 1);
+}
+
+#[tokio::test]
+async fn later_message_of_an_agent_that_was_missed_goes_with_its_part_too() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::new([plans_by_itself(&chat), plans_by_itself(&chat)]);
+  let mut before = Vec::new();
+  for (words, turn) in [("One", 1), ("Two", 2)] {
+    chat.say(message(words), by("Codex", &agent)).await.unwrap();
+    shown.until_ended(turn).await;
+    let said = shown.entries.iter().rfind(|entry| matches!(entry.what, What::Said(_)));
+    before.push(said.unwrap().number);
+  }
+  once(&chat, "Mine.", "2026-12-10T09:00").await;
+  assert!(!looks(&chat, &morning(30)).await);
+  let (log, mine) = (("Look at the log.", NOT_SENT), ("Mine.", NOT_SENT));
+  shown.until_waiting(&[log.clone(), log.clone(), mine.clone()]).await;
+  let id = chat.id();
+  drop((chat, shown, agent));
+
+  let runner = runner.restart().await;
+  let chat = runner.chats.chat(id).await.unwrap();
+  let mut shown = Shown::of(&chat);
+  for (before, left) in [(before[1], vec![log, mine.clone()]), (before[0], vec![mine])] {
+    go_back(&chat, before).await.unwrap();
+    shown.until_waiting(&left).await;
+    runner.is_quiet().await;
+    assert_eq!(rows(&runner, "chat_waiting"), left.len() as i64);
+  }
+  let missed = runner.chats.listed(id).await.unwrap().missed;
+  assert_eq!(missed, Some(millis("2026-12-10T09:00")));
+}
+
+#[tokio::test]
+async fn later_message_that_is_due_while_somebody_goes_back_waits_behind_the_new_turn() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let go = CancellationToken::new();
+  let agent = Script::new([answers("One."), until(&go), answers("Look.")]);
+  chat.say(message("One?"), by("Codex", &agent)).await.unwrap();
+  shown.until_ended(1).await;
+  let said = shown.entries[0].number;
+  let number = once(&chat, "Look.", "2026-12-10T09:00").await;
+  runner.is_quiet().await;
+
+  let nobody_else_writes = runner.look();
+  nobody_else_writes.execute_batch("BEGIN IMMEDIATE").unwrap();
+  let goes_back = async {
+    let instead = chat.say_instead(said, message("1?"), by("Codex", &agent), None, |_| ());
+    in_time(instead).await.unwrap();
+  };
+  let is_due = async {
+    while !chat.works() {
+      tokio::task::yield_now().await;
+    }
+    let nine = morning(0);
+    let mut look = pin!(chat.look_at_the_clock(&nine));
+    assert!(
+      futures_util::poll!(&mut look).is_pending(),
+      "nobody knows yet what stays"
+    );
+    nobody_else_writes.execute_batch("COMMIT").unwrap();
+    in_time(look).await.unwrap()
+  };
+  let ((), begins) = tokio::join!(goes_back, is_due);
+  assert!(!begins);
+  assert_eq!(chat.next_to_send(), None);
+  assert!(chat.follows().now_or_never().is_none());
+  shown.until_waiting(&[("Look.", after("Codex"))]).await;
+  go.cancel();
+  assert_eq!(begins_next(&chat, by("Codex", &agent)).await, number);
+  shown.until_ended(2).await;
+  assert_eq!(last_words(&agent), ["One?", "1?", "Look."]);
+}
+
+#[tokio::test]
+async fn later_picture_of_a_message_goes_with_the_last_that_has_it() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let go = CancellationToken::new();
+  let agent = Script::new([until(&go)]);
+  chat.say(message("One"), by("Codex", &agent)).await.unwrap();
+  let picture = Message {
+    images: vec![image(b"red")],
+    ..message("Look.")
+  };
+  for every in [None, Some(Every::Day)] {
+    let number = plans(&chat, picture.clone(), "Codex", &when("2026-12-10T09:00", every)).await;
+    assert!(!looks(&chat, &morning(0)).await);
+    shown.until_waiting(&[("Look.", after("Codex"))]).await;
+    in_time(chat.all_saved()).await;
+    assert_eq!((rows(&runner, "chat_later"), rows(&runner, "chat_waiting")), (1, 0));
+    let waiting = shown.number("Look.");
+    let taken = in_time(chat.take_out(waiting, pending())).await.unwrap();
+    assert_eq!(taken.unwrap().0, picture);
+    if every.is_some() {
+      assert_eq!(pictures(&runner), [b"red"], "the next one of the series has it");
+      in_time(chat.take_planned_out(number.number)).await.unwrap().unwrap();
+    }
+    assert_eq!(pictures(&runner), Vec::<Vec<u8>>::new());
+    shown.until_waiting(&[]).await;
+  }
+  go.cancel();
 }
 
 #[tokio::test]

@@ -55,7 +55,7 @@ pub(crate) use database::TABLES;
 pub(crate) use database::beginning;
 pub(crate) use history::CutOff;
 pub(crate) use later::TABLES as LATER;
-pub use later::{Plans, TakenBack, ToPlan, Upcoming};
+pub use later::{MOST as MOST_PLANNED, Plans, TakenBack, ToPlan, Upcoming};
 pub use list::{Happened, ListNews, ListWatch, Listener};
 pub(crate) use turns::TABLES as TURNS;
 pub(crate) use waiting::TABLES as WAITING;
@@ -456,10 +456,7 @@ impl Chat {
   pub async fn send(&self, waiting: u64, by: Answerer) -> Result<bool, ChatError> {
     let reason = self.shared.state().queue.reason(waiting);
     let enters = |state: &mut State| state.enter_as_next(waiting);
-    match self.begin_by_itself(reason, by, enters).await {
-      Err(ChatError::Working) => Ok(false),
-      begun => begun,
-    }
+    self.begin_by_itself(reason, by, enters).await
   }
 
   /// `false` if it is not the next one any more.
@@ -514,8 +511,7 @@ impl Chat {
     self.shared.take_planned_out(planned).await
   }
 
-  /// What is due waits from then on, or begins the next turn. `true` if somebody has to begin that now, as after
-  /// [`Self::follows`].
+  /// `true` if somebody has to begin a turn now, as after [`Self::follows`].
   pub async fn look_at_the_clock(&self, now: &ZonedDateTime) -> Result<bool, ChatError> {
     self.shared.look_at_the_clock(now).await
   }

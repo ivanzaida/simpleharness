@@ -230,7 +230,11 @@ impl Room {
         ready = self.ready(&with) => ready,
       };
       let sent = match ready {
-        Ok(by) => self.chat.send(waiting, by).await.map_err(of_chat),
+        Ok(by) => match self.chat.send(waiting, by).await {
+          // The end of that turn brings the next one that waits.
+          Err(ChatError::Working) => return Ok(()),
+          sent => sent.map_err(of_chat),
+        },
         Err(refusal) => Err(refusal),
       };
       match sent {

@@ -74,7 +74,6 @@ pub enum Need {
     server: String,
     uri: Option<String>,
   },
-  /// The agent writes to itself, and goes on with that although nobody may be there.
   Later {
     message: String,
     times: Times,
