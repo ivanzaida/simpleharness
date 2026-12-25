@@ -114,10 +114,13 @@ impl Component for MessageBox {
       Some(match &editing.what {
         known::Edits::Earlier { .. } => Edits::Earlier,
         known::Edits::Waiting { .. } => Edits::Waiting,
-        known::Edits::Planned { times, .. } => Edits::Planned(times.clone()),
+        known::Edits::Planned { held, .. } => Edits::Planned(held.with(|held| held.was.times.clone())),
       })
     });
-    let state = self.state(works && edits == Some(Edits::Earlier));
+    let awaits_the_runner = chat
+      .editing
+      .with(|editing| editing.as_ref().is_some_and(|editing| editing.awaits_the_runner()));
+    let state = self.state(awaits_the_runner || works && edits == Some(Edits::Earlier));
     let draft = chat.in_box();
     let pictures = self.pictures.drawn(&words, &draft);
     let message = drawn::MessageBox {
@@ -157,7 +160,8 @@ impl MessageBox {
       || Queue::of(chat).with(Queue::message) == Message::Taken
   }
 
-  /// An earlier message cannot take the place of what an agent answers just now.
+  /// An earlier message cannot take the place of what an agent answers just now, nor a planned one that of which nobody knows
+  /// whether it is there.
   fn state(&self, has_to_wait: bool) -> State {
     let chat = &self.chat;
     if chat.sending.get() || Queue::of(chat).with(Queue::message) == Message::OnItsWay {

@@ -129,7 +129,7 @@ struct Inner {
   minutes: Side,
   given: Mutex<Option<Given>>,
   typed: Mutex<Option<Typed>>,
-  untaken: Mutex<Option<(Lane, i8)>>,
+  untaken: Mutex<Option<Untaken>>,
   /// Whichever number comes to lie under a pointer that nobody has moved is not meant.
   is_at_rest: AtomicBool,
   pointed_at: Mutex<Option<(Lane, i8)>>,
@@ -146,6 +146,14 @@ struct Side {
 struct Given {
   times: Times,
   on_choose: Arc<dyn Fn(Time) + Send + Sync>,
+}
+
+/// Digits that were typed are meant however one goes on, and what the arrows have gone to only if that is with Tab.
+#[derive(Clone, Copy)]
+struct Untaken {
+  lane: Lane,
+  number: i8,
+  is_meant: bool,
 }
 
 struct Typed {
@@ -175,7 +183,7 @@ impl TimeList {
         if !handle.is_open()
           && let Some(own) = own.upgrade()
         {
-          Self(own).takes_what_was_typed(None);
+          Self(own).takes_what_is_meant(None);
         }
       })
     };
@@ -232,13 +240,20 @@ impl TimeList {
       *lock(&self.0.untaken) = None;
       return;
     }
+    let has_command = event.ctrl || event.alt || event.meta;
+    if event.key == "Tab" && !has_command {
+      if let Some(untaken) = lock(&self.0.untaken).as_mut() {
+        untaken.is_meant = true;
+      }
+      return;
+    }
     let is_digit = matches!(event.key.as_bytes(), [key] if key.is_ascii_digit());
     // On a French keyboard the digits above the letters are typed with Shift.
-    let is_plain = !(event.ctrl || event.alt || event.meta) && (is_digit || !event.shift);
+    let is_plain = !has_command && (is_digit || !event.shift);
     let Some(lane) = self.focused().filter(|_| is_plain) else {
       return;
     };
-    self.takes_what_was_typed(Some(lane));
+    self.takes_what_is_meant(Some(lane));
     let Some(Given { times, .. }) = lock(&self.0.given).clone() else {
       return;
     };
@@ -280,9 +295,11 @@ impl TimeList {
       set(&self.side(lane).at, Some(to));
       self.brings_into_view(times, lane, to, None);
       let mut untaken = lock(&self.0.untaken);
-      if is_digit || untaken.is_some() {
-        *untaken = Some((lane, to));
-      }
+      *untaken = Some(Untaken {
+        lane,
+        number: to,
+        is_meant: is_digit || untaken.is_some_and(|before| before.is_meant),
+      });
     }
   }
 
@@ -303,7 +320,7 @@ impl TimeList {
   }
 
   fn goes_to(&self, lane: Lane) {
-    self.takes_what_was_typed(Some(lane));
+    self.takes_what_is_meant(Some(lane));
     if self.focused() != Some(lane) {
       self.0.focus.focus(&self.side(lane).own);
     }
@@ -319,15 +336,15 @@ impl TimeList {
     }
   }
 
-  fn takes_what_was_typed(&self, but_in: Option<Lane>) {
-    let typed = lock(&self.0.untaken).take_if(|(lane, _)| Some(*lane) != but_in);
-    if let Some((lane, number)) = typed {
+  fn takes_what_is_meant(&self, but_in: Option<Lane>) {
+    let untaken = lock(&self.0.untaken).take_if(|untaken| Some(untaken.lane) != but_in);
+    if let Some(Untaken { lane, number, .. }) = untaken.filter(|untaken| untaken.is_meant) {
       self.chooses(lane, number);
     }
   }
 
   fn takes(&self, lane: Lane, number: i8) {
-    self.takes_what_was_typed(Some(lane));
+    self.takes_what_is_meant(Some(lane));
     *lock(&self.0.untaken) = None;
     *lock(&self.0.typed) = None;
     if !self.chooses(lane, number) {
@@ -365,6 +382,7 @@ impl TimeList {
 
   fn is_pointed_at(&self, lane: Lane, number: i8) {
     if lock(&self.0.pointed_at).replace((lane, number)) != Some((lane, number)) {
+      lock(&self.0.untaken).take_if(|untaken| !untaken.is_meant);
       set(&self.side(lane).at, Some(number));
       self.goes_to(lane);
     }
