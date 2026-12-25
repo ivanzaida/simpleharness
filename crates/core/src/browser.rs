@@ -28,7 +28,7 @@ mod tab;
 pub use clock::Clock;
 use devtools::{CallError, Devtools};
 use gate::Gate;
-pub use gate::Net;
+pub use gate::{Net, says_it_is_here};
 pub use page::{Arrived, File as WebFile, Page, PageError, Snapshot};
 pub use script::{NewProblem, Said, Script, Wrong};
 pub use tab::{Button, Choice, Click, Fault, Held, Host, Picture, Pressed, Source, Tab, Target};
@@ -94,6 +94,11 @@ impl Default for Options {
       net: None,
     }
   }
+}
+
+/// As far as one yes goes: also from `http` to `https`.
+pub fn is_same_site(one: &Url, other: &Url) -> bool {
+  page::Site { asked: one.clone() }.holds(other)
 }
 
 pub struct Browser {

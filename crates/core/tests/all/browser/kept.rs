@@ -149,7 +149,7 @@ async fn live_browser_has_a_few_pages_at_a_time() {
     .await;
   assert_eq!(
     closed,
-    "1\n\nThat page is closed. `browser.pages()` has those that are open.\n\n0"
+    "1\n\nThat page is closed. `browser.pages()` and `browser.shown()` have those that are open.\n\n0"
   );
   let anew = chat.shows(&(goto(&site, "/") + LOOK)).await;
   assert!(anew.starts_with("Here is nobody"), "{anew}");

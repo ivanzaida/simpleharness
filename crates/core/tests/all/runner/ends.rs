@@ -300,6 +300,7 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
     agents,
     servers: Arc::new(Servers::new(keys)),
     browser: Browser::with(browser),
+    pages: Arc::default(),
     search: Arc::new(WebSearch::new(searchers.unwrap())),
     data: folder.path().join("data"),
     logs: folder.path().join("calls"),
