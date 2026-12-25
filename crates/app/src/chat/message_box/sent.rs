@@ -5,7 +5,7 @@ use simpleharness_link::chat::Now;
 use simpleharness_link::turn::FailureKind;
 use simpleharness_ui::signals::until;
 
-use super::just_put::is_put;
+use super::just_put::comes_back;
 use crate::chat::attached::queue::{Message, Queue, change};
 use crate::chat::refused::forget_all_refused;
 use crate::desk::Desk;
@@ -81,7 +81,7 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
     }
     let is_taken = is_taken(&chat, &draft);
     if is_taken && lies_over_another {
-      is_put(&clock, &chat);
+      comes_back(&clock, &chat);
     }
     change(&queue, |queue| match is_taken {
       true => {
