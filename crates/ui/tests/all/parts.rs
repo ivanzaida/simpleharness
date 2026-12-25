@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::MouseButton;
+use lurq::app::events::{ClipboardContent, MouseButton};
 use lurq::app::{App, Tree};
 use lurq::components::{Column, Row, Text};
 use lurq::core::Signal;
@@ -418,6 +418,27 @@ fn parts_your_message_that_names_files_is_folded_as_well() {
   assert_eq!(screen.bounds("message").height, open);
   screen.click("message-more");
   assert_eq!(screen.bounds("message").height, folded);
+}
+
+#[test]
+fn parts_your_message_keeps_what_is_selected_as_it_is_folded() {
+  for line in ["Look at them please.", "Look at @src/a.rs please."] {
+    let mut screen = naming(&vec![line; 21].join("\n"), &Pressed::default());
+    let message = screen.bounds("message");
+    let first_line = message.y + 12.0;
+    screen.drag(
+      (message.x + 12.0, first_line),
+      (message.x + message.width - 2.0, first_line),
+    );
+    screen.key("Tab");
+    for now in ["Show more", "Show less", "Show more"] {
+      assert_eq!(screen.text("message-more").trim(), now);
+      screen.paste(ClipboardContent::text("something else"));
+      screen.key("Ctrl+C");
+      assert_eq!(screen.copied().as_deref(), Some(line), "at {now}");
+      screen.key("Enter");
+    }
+  }
 }
 
 fn folding(pressed: &Pressed, is_open: &Signal<bool>) -> Screen {
