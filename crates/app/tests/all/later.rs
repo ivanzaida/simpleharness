@@ -7,8 +7,10 @@ use simpleharness_link::messages::{Ask, Refusal, TakenOut, With};
 use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, FailureKind};
 use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::rows::Mark;
 
 use crate::message_box::both;
+use crate::sidebar::mark;
 use crate::support::conversation::Conversation;
 use crate::support::later::with;
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far, PARSER, ROUTES, claude, codex, time};
@@ -647,6 +649,64 @@ fn later_message_can_be_planned_while_an_agent_works_and_stop_is_only_for_the_ag
   has_rows(&mut screen, &[&format!("{REVIEW} tomorrow at 9:00")]);
   assert!(screen.is_there(STOP), "the agent still works");
   assert_eq!(stage.asked(|ask| matches!(ask, Ask::Stop(_)).then_some(())).len(), 0);
+}
+
+#[test]
+fn later_chat_has_a_clock_in_the_sidebar_as_long_as_something_is_planned() {
+  let mut chat = scene::csv(Far::Fixed);
+  nightly(&mut chat);
+  let evening = in_the_evening(&mut chat);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  let clock = format!("chat-{CSV}-next");
+  assert_eq!(screen.label(&clock), "Next message today at 18:30");
+  assert!(!screen.is_there(&format!("chat-{ROUTES}-next")));
+  screen.leave();
+  screen.picture("sidebar-planned");
+  presses(&mut screen, &format!("{}-remove", row(evening)));
+  screen.until("the next one is told", |screen| {
+    screen.label(&clock) == "Next message tomorrow at 9:00"
+  });
+  let series = screen
+    .ids("waiting-")
+    .into_iter()
+    .find(|id| id.ends_with("-remove"))
+    .unwrap();
+  presses(&mut screen, &series);
+  screen.until("none is left", |screen| !screen.is_there(&clock));
+}
+
+#[test]
+fn later_message_that_was_missed_marks_its_chat_until_somebody_has_looked() {
+  let mut chat = scene::csv(Far::Fixed);
+  let today = plan(&mut chat, REVIEW, &codex(), times("2026-03-12 14:30", None));
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  screen.open(ROUTES);
+  screen.settle();
+  let row = format!("chat-{CSV}");
+  assert_eq!(mark(&mut screen, &row), None);
+  screen.wait(Duration::from_secs(600));
+  stage.chat(CSV, |chat| chat.is_missed(today));
+  screen.until("it is told", |screen| mark(screen, &row) == Some(Mark::Needs));
+  assert!(!screen.is_there(&format!("{row}-next")));
+  screen.desk.places.in_front().set(false);
+  screen.open(CSV);
+  screen.settle();
+  assert_eq!(mark(&mut screen, &row), Some(Mark::Needs), "nobody sees the window");
+  screen.desk.places.in_front().set(true);
+  screen.settle();
+  assert_eq!(mark(&mut screen, &row), None);
+  screen.open(ROUTES);
+  screen.settle();
+  assert_eq!(mark(&mut screen, &row), None);
+  stage.block_on(screen.desk.known.leave());
+  drop(screen);
+
+  stage.change(|world| world.seen = None);
+  let mut screen = Screen::on(&stage);
+  screen.settle();
+  assert_eq!(mark(&mut screen, &row), None, "also after the next start");
 }
 
 #[test]

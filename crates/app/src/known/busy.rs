@@ -17,12 +17,14 @@ impl Known {
     let chat = &shown.chat;
     // Both are read even where one of them decides nothing: a memo follows only what its first run has read.
     let is_away = self.is_away();
-    let is_seen = self.0.remembered.seen.with(|seen| seen.knows(chat));
+    let seen = &self.0.remembered.seen;
+    let (is_seen, is_missed) = seen.with(|seen| (seen.knows(chat), !seen.knows_what_was_missed(chat)));
     match (chat.now, chat.ended) {
       // The turn went with the runner, and `ended` is still about the one before it.
       (Now::Waiting | Now::Working, _) if is_away => None,
       (Now::Waiting, _) => Some(Mark::Needs),
       (Now::Working, _) => Some(Mark::Works),
+      (Now::Idle, _) if is_missed => Some(Mark::Needs),
       (Now::Idle, _) if is_seen => None,
       (Now::Idle, Some(Outcome::Failed | Outcome::Interrupted)) => Some(Mark::Needs),
       (Now::Idle, Some(Outcome::Done)) => Some(Mark::New),

@@ -1027,12 +1027,18 @@ pub struct WindowPlace {
 pub struct Seen {
   pub all_before: u64,
   pub chats: BTreeMap<ChatId, u64>,
+  /// For when the last planned message was of which somebody has seen that it did not go.
+  pub missed: BTreeMap<ChatId, u64>,
 }
 
 impl Seen {
   pub fn knows(&self, chat: &Listed) -> bool {
     let seen = self.chats.get(&chat.id).copied().unwrap_or_default();
     chat.changed <= seen.max(self.all_before)
+  }
+
+  pub fn knows_what_was_missed(&self, chat: &Listed) -> bool {
+    chat.missed.is_none() || self.missed.get(&chat.id).copied() >= chat.missed
   }
 }
 

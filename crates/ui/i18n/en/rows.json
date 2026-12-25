@@ -1,5 +1,6 @@
 {
   "needs_you": "Needs you",
   "new": "New",
+  "next_message": "Next message {{when}}",
   "works": "Works"
 }

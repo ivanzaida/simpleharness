@@ -93,6 +93,7 @@ impl Kept {
     let mut seen = Seen::clone(&remembered.seen.get_untracked());
     let all_before = seen.all_before;
     seen.chats.retain(|id, seen| *seen > all_before && there.contains(id));
+    seen.missed.retain(|id, _| there.contains(id));
     Self {
       page: Some(inner.places.now().get_untracked()),
       sidebar: Some(inner.side.sidebar().get_untracked()),
@@ -164,7 +165,7 @@ pub fn begin(known: &Known, kept: Kept) {
   };
   let seen = kept.seen.unwrap_or_else(|| Seen {
     all_before: last_changed().unwrap_or_default(),
-    chats: BTreeMap::new(),
+    ..Seen::default()
   });
   set(&remembered.seen, Arc::new(seen));
   set(&remembered.folded, Arc::new(kept.folded));
@@ -302,6 +303,11 @@ pub fn sees(known: &Known, chat: &Listed) {
       let own = Arc::make_mut(seen).chats.entry(chat.id).or_default();
       *own = so_far.max(*own);
     });
+  }
+  if let Some(missed) = chat.missed
+    && seen.with_untracked(|seen| !seen.knows_what_was_missed(chat))
+  {
+    seen.update(|seen| _ = Arc::make_mut(seen).missed.insert(chat.id, missed));
   }
 }
 
