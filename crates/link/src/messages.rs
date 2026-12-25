@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
@@ -15,6 +17,7 @@ use crate::settings::{Change, Settings};
 use crate::task::{Printed, Task};
 use crate::told::Told;
 use crate::turn::{FailureKind, Image};
+use crate::worktree::{Look, WorktreeId, Worktrees};
 
 pub struct Messages;
 
@@ -25,7 +28,8 @@ impl Talk for Messages {
   type News = News;
 }
 
-/// A text on its own names an account by its id, a server by its name and a project by its folder.
+/// A text on its own names an account by its id, a server by its name and a project by its folder. Where a question is about files
+/// or commands, the folder of a [`Worktree`](crate::worktree::Worktree) will do as well.
 /// What a window asks begins in the order in which it asks, but the replies come in any order.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -94,7 +98,34 @@ pub enum Ask {
     chat: ChatId,
     away: bool,
   },
+  /// Refused if a worktree would go with it: that is for the next one.
   Delete(ChatId),
+  /// For each worktree in which only this chat works the [`Contents::seen`](crate::worktree::Contents::seen) that the person was
+  /// shown, or an empty text if there was nothing to be shown.
+  DeleteWithWorktrees {
+    chat: ChatId,
+    seen: BTreeMap<WorktreeId, String>,
+  },
+
+  /// Whether a new chat of this project can have one, and what would not be in it. In a large project it takes seconds.
+  Worktrees(String),
+  /// [`Ask::Begin`] begins one in the folder of the project. What was chosen last is in
+  /// [`Project::in_worktree`](crate::settings::Project::in_worktree).
+  BeginInWorktree {
+    project: String,
+    mode: Option<Mode>,
+    /// A commit, a branch or a tag. Without it, it is where the project is at when the first message makes the worktree.
+    from: Option<String>,
+  },
+  LookAtWorktree(WorktreeId),
+  /// Its folder goes. Its branch goes too if all of it is on another one.
+  RemoveWorktree {
+    worktree: WorktreeId,
+    /// [`Contents::seen`](crate::worktree::Contents::seen).
+    seen: String,
+  },
+  /// Makes it again from its branch, or from a new one if that is in use somewhere else. Nothing happens if it is there.
+  RestoreWorktree(WorktreeId),
 
   /// From the entry behind `after` on, so 0 is from the beginning. A second one for the same chat begins there again.
   Open {
@@ -302,6 +333,10 @@ pub enum Reply {
   Found(Found),
   Commands(Vec<Offered>),
   Remembered(Option<Value>),
+  Worktrees(Worktrees),
+  Worktree(Box<Look>),
+  /// The branch, if something is left on it that is nowhere else.
+  WorktreeRemoved(Option<String>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

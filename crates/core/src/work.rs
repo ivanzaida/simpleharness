@@ -496,6 +496,13 @@ impl Work {
       Ask::LooksAt(chat) => self.windows.looks_at(window, chat),
 
       Ask::StopAll => self.rooms.stop_all().await,
+
+      Ask::DeleteWithWorktrees { .. }
+      | Ask::Worktrees(_)
+      | Ask::BeginInWorktree { .. }
+      | Ask::LookAtWorktree(_)
+      | Ask::RemoveWorktree { .. }
+      | Ask::RestoreWorktree(_) => return Err(refused(told!("runner.kept_from_it"))),
     }
     Ok(Reply::Done)
   }

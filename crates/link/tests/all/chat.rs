@@ -313,6 +313,7 @@ fn chat_in_the_list_arrives_as_it_was_sent() {
       ended,
       next_planned: Some(3),
       missed: ended.map(|_| 4),
+      worktree: None,
     };
     let sent = serde_json::to_value(&listed).unwrap();
     assert_eq!(sent["mode"], json!("autopilot"));

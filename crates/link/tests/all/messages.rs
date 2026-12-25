@@ -112,6 +112,7 @@ fn message_of_going_back_and_its_answer_arrive_whole() {
     ended: None,
     next_planned: None,
     missed: None,
+    worktree: None,
   };
   let lines = Some(Lines { added: 1, removed: 2 });
   let files = [

@@ -179,6 +179,7 @@ mod tests {
       ended: None,
       next_planned: None,
       missed: None,
+      worktree: None,
     }
   }
 
