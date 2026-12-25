@@ -1157,19 +1157,17 @@ impl State {
   /// The number of its entry. What the last turn has come to stays as it is.
   pub fn end_compacting(&mut self, compacted: Compacted) -> u64 {
     let turn = self.turn.take();
-    let (is_done, was_stopped) = (
-      matches!(compacted, Compacted::Done { .. }),
-      compacted == Compacted::Stopped,
-    );
+    let was_stopped = turn.as_ref().is_some_and(|turn| turn.stop.is_cancelled());
+    let goes_on = matches!(compacted, Compacted::Done { .. }) && !was_stopped;
     let compacted = match turn.and_then(|turn| turn.trouble) {
-      Some(trouble) if was_stopped => Compacted::Failed(Failure {
+      Some(trouble) if compacted == Compacted::Stopped => Compacted::Failed(Failure {
         kind: FailureKind::Other,
         told: told!("chat.stopped_unsaved", why = trouble),
       }),
       _ => compacted,
     };
     self.ended = self.append(What::Compacted(compacted).into());
-    self.goes_on_after(is_done, was_stopped);
+    self.goes_on_after(goes_on, was_stopped);
     self.ended
   }
 

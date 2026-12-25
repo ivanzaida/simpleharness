@@ -16,7 +16,7 @@ pub(super) fn begun_by(agent: &str) -> Begun {
   }
 }
 
-fn until(go: &CancellationToken, all: Vec<Step>) -> Part {
+pub(super) fn until(go: &CancellationToken, all: Vec<Step>) -> Part {
   let go = go.clone();
   part(async move |steps: Steps| {
     for step in all {

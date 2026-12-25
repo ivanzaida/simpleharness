@@ -237,8 +237,8 @@ impl Room {
   }
 
   /// For a turn that begins without a new word of the person.
-  async fn still_wants_plan(&self) -> Result<(), Refusal> {
-    let wants = self.chat.still_wants_plan().await.map_err(of_chat)?;
+  async fn still_wants_plan(&self) -> Result<(), ChatError> {
+    let wants = self.chat.still_wants_plan().await?;
     self.kit.desk.approval().set_wants_plan(wants);
     Ok(())
   }
@@ -310,7 +310,10 @@ impl Room {
       let forget = self.forget_what_was_read_by(&by.name);
       return self.chat.send_compact(waiting, by, forget).await;
     }
-    self.wants_plan(&message.command);
+    match self.chat.is_planned_by_an_agent(waiting) {
+      true => self.still_wants_plan().await?,
+      false => self.wants_plan(&message.command),
+    }
     self.chat.send(waiting, by).await
   }
 
@@ -332,7 +335,7 @@ impl Room {
   pub async fn try_again(&self, with: &With) -> Result<(), Refusal> {
     let _one_at_a_time = self.begin().await?;
     let by = self.answerer(with).await?;
-    self.still_wants_plan().await?;
+    self.still_wants_plan().await.map_err(of_chat)?;
     self.chat.try_again(by).await.map_err(of_chat)
   }
 

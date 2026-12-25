@@ -1,8 +1,11 @@
+use futures_util::FutureExt;
 use simpleharness_core::conversation::ChatError;
 use simpleharness_core::tools::{ToolDefinition, Toolbox};
-use simpleharness_link::chat::Compacted;
+use simpleharness_link::chat::{Compacted, Goes};
 use simpleharness_link::messages::Until;
+use tokio_util::sync::CancellationToken;
 
+use super::waiting::{Shown, until, waits};
 use super::*;
 
 const SUMMARY: &str = "1. The user wants the login fixed.\n2. Nothing was decided.";
@@ -243,6 +246,24 @@ async fn compact_can_be_stopped_and_nothing_else_begins_meanwhile() {
   assert_eq!(runner.chats.listed(chat.id()).await.unwrap().now, Now::Idle);
   window.ask("And now?", by("Codex", &agent)).await;
   assert_eq!(agent.prompts()[2], "And now?");
+}
+
+#[tokio::test]
+async fn compact_that_is_done_just_when_it_is_stopped_holds_back_what_waits() {
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let go = CancellationToken::new();
+  let agent = Script::new([answers("s1", "Fixed."), until(&go, vec![text(SUMMARY)])]);
+  window.ask("Fix the login.", by("Codex", &agent)).await;
+  let chat = window.chat.clone();
+  let is_stopped = chat.clone();
+  let stops = move || assert_eq!(is_stopped.stop().now_or_never(), None, "it waits for the end");
+  chat.compact(String::new(), by("Codex", &agent), stops).await.unwrap();
+  waits(&chat, "Then this.", "Codex").await;
+  go.cancel();
+  assert_eq!(window.compacted().await, done());
+  let mut shown = Shown::of(&chat);
+  shown.until_waiting(&[("Then this.", Goes::NotSent(None))]).await;
 }
 
 #[tokio::test]

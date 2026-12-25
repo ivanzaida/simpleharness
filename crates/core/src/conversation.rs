@@ -474,6 +474,10 @@ impl Chat {
     self.shared.next_to_send()
   }
 
+  pub fn is_planned_by_an_agent(&self, waiting: u64) -> bool {
+    self.shared.state().queue.reason(waiting) == Reason::Plan
+  }
+
   pub fn hold_back(&self) {
     self.shared.change(|state| {
       state.hold_back();

@@ -1,4 +1,5 @@
 use simpleharness_core::agent::AgentError;
+use simpleharness_core::clock::Clock;
 use simpleharness_link::chat::{Compacted, Goes, Message};
 use simpleharness_link::commands::Command;
 use simpleharness_link::messages::Refusal;
@@ -269,6 +270,29 @@ async fn slash_plan_still_holds_for_a_turn_that_a_task_begins() {
   fs::write(&go, "").unwrap();
   screen.until(|what| matches!(what, What::Woken(_))).await;
   screen.done().await;
+}
+
+#[tokio::test]
+async fn slash_plan_still_holds_for_a_message_that_the_agent_had_planned_before() {
+  let office = Office::new(&[("app/a.txt", "one\n")]).await;
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  let _goes_on = goes_on_as_in_rooms(&room);
+  let play = async |stage: Stage| {
+    let later = json!({"action": "plan", "message": "Look again.", "at": "in 10 minutes"});
+    succeeds(stage.uses("schedule", later).await);
+  };
+  office.cast.plays(CLAUDE, scene(play));
+  screen.say(&room, "Look at it.", CLAUDE).await;
+  sends_plan(&office, &room, says("c", "Which lines are blank?")).await;
+  screen.done().await;
+  office.cast.plays(CLAUDE, tries_to_write(Some(NOT_NOW)));
+  office.clock.passes(11);
+  let now = Clock::now(&*office.clock);
+  assert!(room.chat().look_at_the_clock(&now).await.unwrap());
+  screen.done().await;
+  office.cast.plays(CLAUDE, tries_to_write(None));
+  screen.say(&room, "Now write it.", CLAUDE).await;
 }
 
 #[tokio::test]
