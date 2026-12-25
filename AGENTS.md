@@ -34,6 +34,7 @@ Everything goes through one script, in a checkout or a worktree alike:
 | `python scripts/dev.py picture <filter>` | the same as `test`, and writes what these tests show of the window into `target/pictures` |
 | `python scripts/dev.py run`, `ui`, `stop` | opens the app's window with agents that only practise and a small project, drives it, closes it; `run fresh` begins without all that was kept, with the project on the disk but not in the list; `run again` opens a window onto the runner that still works after the last one was closed; `run handbook` opens the handbook instead |
 | `python scripts/dev.py open` | opens the app as a person uses it, with their own agents and chats |
+| `python scripts/dev.py notice <number> [away]` | has Windows show a notice about the chat with this number, or take it away; for that `open` has to have been there once, and both from a terminal of the person |
 | `python scripts/dev.py handbook` | opens the handbook: every shared component, to look at and to try |
 
 Dependencies are built once. A worktree that is new, or needs others after a merge, takes them in a few seconds from a
