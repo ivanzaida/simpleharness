@@ -183,7 +183,10 @@ mod tests {
       (from, Kind::GoesOnFrom),
       (sent_by, Kind::SentBy),
       (runs, Kind::Runs),
-      (of_script(ScriptNews::Shows(r#"{"ended":1}"#.into())), Kind::OfScript(12, false)),
+      (
+        of_script(ScriptNews::Shows(r#"{"ended":1}"#.into())),
+        Kind::OfScript(12, false),
+      ),
       (
         of_script(ScriptNews::Step(call_that_looks_like_all_others())),
         Kind::OfScript(12, false),
