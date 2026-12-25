@@ -8,6 +8,7 @@ use simpleharness_link::chat::{
   What,
 };
 use simpleharness_link::commands::Command;
+use simpleharness_link::later::{OneOf, PlannedBy};
 use simpleharness_link::messages::{Refusal, Shown, TakenOut};
 use simpleharness_link::question::{Choice, Picked, Who};
 use simpleharness_link::task::{Task, TaskState};
@@ -100,6 +101,7 @@ impl Conversation {
         now: Now::Idle,
         ended: None,
         next_planned: None,
+        agent_has_planned: false,
         missed: None,
       },
       entries: Vec::new(),
@@ -234,6 +236,16 @@ impl Conversation {
       true => self.next_begins(),
       false => self.holds_back(),
     }
+  }
+
+  pub fn has_planned_by_itself(&mut self, what: What, agent: &str, one_of: Option<(u32, u32)>) -> u64 {
+    let number = self.add(what);
+    let entry = self.entries.last_mut().expect("it was just added");
+    entry.planned_by = Some(PlannedBy {
+      agent: agent.to_owned(),
+      one_of: one_of.map(|(number, all)| OneOf { number, all }),
+    });
+    number
   }
 
   pub fn keep(&mut self, image: &Image) -> Picture {
@@ -641,6 +653,9 @@ impl Conversation {
     let What::Said(text) = &entry.what else {
       return None;
     };
+    if entry.planned_by.is_some() {
+      return Some(Message::default());
+    }
     let images = entry.pictures.iter();
     Some(Message {
       text: text.clone(),
@@ -748,7 +763,9 @@ pub(super) fn fits(question: &Question, reply: &Reply) -> bool {
     (Question::Approval(asked), Reply::Decision(Decision::Allow { offer: Some(offer) })) => {
       asked.offers.get(*offer).is_some()
     }
-    (Question::Approval(_), Reply::Decision(_)) | (Question::Plan(_), Reply::Plan(_)) => true,
+    (Question::Approval(_), Reply::Decision(_))
+    | (Question::Plan(_), Reply::Plan(_))
+    | (Question::InPage(_), Reply::InPage { .. }) => true,
     (Question::Choices(choices), Reply::Picked(picked)) => {
       picked.len() == choices.len()
         && choices

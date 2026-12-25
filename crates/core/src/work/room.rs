@@ -35,6 +35,7 @@ use crate::tools::tool::{Shelf, Tool};
 use crate::tools::web_search::WebSearch;
 use crate::tools::{Door, Toolbox};
 use crate::work::limits::Limits;
+use crate::work::pages::Pages;
 use crate::work::project::Lists;
 use crate::work::usage::Usage;
 use kit::Kit;
@@ -80,6 +81,7 @@ pub struct Parts {
   pub usage: Arc<Usage>,
   pub servers: Arc<Servers>,
   pub browser: Arc<Browser>,
+  pub pages: Arc<Pages>,
   /// One for all rooms, for its searches wait for each other.
   pub search: Arc<WebSearch>,
   pub data: PathBuf,

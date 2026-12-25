@@ -122,7 +122,7 @@ fn items(lines: &[Arc<Line>]) -> Vec<Item> {
   let mut reply: Option<Reply> = None;
   let mut woken_before = false;
   for (at, line) in lines.iter().enumerate() {
-    let begins = matches!(line.says, Says::You { .. } | Says::Agent { .. });
+    let begins = matches!(line.says, Says::You { .. } | Says::OwnMessage(_) | Says::Agent { .. });
     let is_woken = matches!(line.says, Says::Woken(_));
     let is_block = begins || is_woken || matches!(line.says, Says::GoesOnFrom { .. } | Says::Compacts(_));
     if is_block {
@@ -155,6 +155,13 @@ fn items(lines: &[Arc<Line>]) -> Vec<Item> {
       above,
       head,
     });
+    if let Says::OwnMessage(own) = &line.says {
+      items.push(Item::Under(Under {
+        head: line.clone(),
+        words: Some(line.clone()),
+        at: own.at_in_ms,
+      }));
+    }
     woken_before = is_woken;
   }
   items.extend(reply.and_then(|reply| reply.under()));

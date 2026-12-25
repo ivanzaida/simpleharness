@@ -31,6 +31,7 @@ use crate::controls::{edge, icon_button, plain, spinner, symbol, tip};
 use crate::file_menu::Names;
 use crate::i18n::Words;
 use crate::keys::Keys;
+use crate::menu::Handle;
 use crate::picture::Attached;
 use crate::presses::DOUBLE;
 use crate::send_later::SendLater;
@@ -182,6 +183,8 @@ struct Whole {
   scrolled: ScrollState,
   has_focus_above: Arc<AtomicBool>,
   many: AtomicUsize,
+  draft: AtomicUsize,
+  clock: Handle,
   on_later: Arc<dyn Fn(When) + Send + Sync>,
   drops: Drops,
   has_drops_around: bool,
@@ -206,6 +209,8 @@ impl Component for Whole {
       scrolled: ScrollState::new(),
       has_focus_above: Arc::default(),
       many: AtomicUsize::new(ctx.props::<MessageBox>().pictures.len()),
+      draft: AtomicUsize::new(ctx.props::<MessageBox>().text.id()),
+      clock: Handle::new(ctx),
     }
   }
 
@@ -219,6 +224,10 @@ impl Component for Whole {
     }
     if many < before {
       self.goes_on_writing(ctx);
+    }
+    let draft = message.text.id();
+    if self.draft.swap(draft, Ordering::Relaxed) != draft || !message.can_be_planned() {
+      goes_on_without_the_clock(ctx, &self.clock, &self.field);
     }
     let asks = Asks {
       number: message.focus.clone(),
@@ -487,6 +496,7 @@ impl Whole {
         message: message.clone(),
         naming: self.naming.clone(),
         field: self.field.clone(),
+        clock: self.clock.clone(),
         on_send: self.on_later.clone(),
       };
       Element::component_keyed::<SendsLater>(format!("later-{}", message.text.id()), later)
@@ -666,6 +676,7 @@ struct SendsLaterProps {
   message: MessageBox,
   naming: Naming,
   field: ElementRef,
+  clock: Handle,
   on_send: Arc<dyn Fn(When) + Send + Sync>,
 }
 
@@ -695,20 +706,26 @@ impl Component for SendsLater {
       message,
       naming,
       field,
+      clock,
       on_send,
     } = ctx.props::<SendsLaterProps>().clone();
     let has_something = !message.pictures.is_empty() || self.has_words.get();
     let counted = naming.counted_in_render(&message.text);
     let can_wait = counted.is_none_or(|counted| counted.can_go && !counted.acts());
+    let is_disabled = message.state != State::Ready || !can_wait;
+    // lurq takes the focus from what is dimmed, but not from its menu.
+    if !has_something || is_disabled && !clock.is_open() {
+      goes_on_without_the_clock(ctx, &clock, &field);
+    }
     let later = has_something.then(|| SendLater {
       id: message.part("later").into(),
       above: naming.anchor().clone(),
-      then: field,
+      handle: clock,
       times: match &message.edits {
         Some(Edits::Planned(times)) => Some(times.clone()),
         _ => None,
       },
-      is_disabled: message.state != State::Ready || !can_wait,
+      is_disabled,
       on_send,
     });
     Row::new().with_children(later.map(Element::from))
@@ -873,6 +890,13 @@ impl Go {
       false if agent_works => {}
       false => self.after_its_end.start(),
     }
+  }
+}
+
+/// Not asked by the clock as it goes: with the whole page, that would take the focus from where the next one has just put it.
+fn goes_on_without_the_clock(ctx: &Ctx, clock: &Handle, field: &ElementRef) {
+  if has_focus(clock.button()) || clock.is_open_or_still_drawn() {
+    ctx.focus(field);
   }
 }
 

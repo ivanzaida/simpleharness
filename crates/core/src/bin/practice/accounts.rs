@@ -114,7 +114,7 @@ impl Actor {
       None => (unique(), Memory::default()),
     };
     if let Some(keep) = keep(&turn.prompt).filter(|_| turn.leaves_no_trace) {
-      let mut scene = Scene::new(self.name(), &self.place, steps, turn, &before, 0);
+      let mut scene = Scene::new(self.name(), &self.place, &self.site, steps, turn, &before, 0);
       return words::sum_up(&mut scene, keep, &before.word).await;
     }
     let told = Told::of(&turn.prompt);
@@ -128,7 +128,7 @@ impl Actor {
     self.remember(&session, &memory)?;
     steps.send(Step::Session(session.clone())).await;
 
-    let mut scene = Scene::new(self.name(), &self.place, steps, turn, &memory, window);
+    let mut scene = Scene::new(self.name(), &self.place, &self.site, steps, turn, &memory, window);
     if let Some(summary) = told.own_summary {
       let known = format!("Of what was before I have only my summary:\n\n{}", repeated(summary));
       scene.say(&known).await;

@@ -554,6 +554,10 @@ impl Keeper {
         let shown = shown::Question::Plan(asked.what.clone());
         self.wait(asked, shown, Waiting::Plan);
       }
+      Question::InPage(asked) => {
+        let shown = shown::Question::InPage(asked.what.clone());
+        self.wait(asked, shown, Waiting::InPage);
+      }
     }
   }
 

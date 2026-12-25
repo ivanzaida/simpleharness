@@ -101,7 +101,7 @@ enum To {
 }
 
 enum Item {
-  News(To, News),
+  News(To, Box<News>),
   Answer(oneshot::Sender<()>),
 }
 
@@ -118,7 +118,7 @@ impl Queue {
   }
 
   fn put(&mut self, to: To, news: News) {
-    self.add(Item::News(to, news));
+    self.add(Item::News(to, news.into()));
   }
 
   fn put_answer(&mut self) -> oneshot::Receiver<()> {

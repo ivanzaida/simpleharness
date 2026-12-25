@@ -7,6 +7,7 @@
   "looks": "Looking at the files",
   "moved": "moved, goes back",
   "new": "new, is deleted",
+  "nothing_comes_back": "This message and all that came after it are gone for good. {{agent}} has planned it, so nothing of it is put into the message box.",
   "pictures": {
     "one": "{{count}} picture",
     "other": "{{count}} pictures"

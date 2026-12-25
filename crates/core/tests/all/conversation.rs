@@ -33,6 +33,7 @@ mod by_itself;
 mod compacting;
 mod copy;
 mod each;
+mod in_page;
 mod instead;
 mod later;
 mod long;
@@ -1159,11 +1160,15 @@ async fn conversation_question_is_answered_once_by_whoever_comes() {
   let chat = runner.chat().await;
   let approve = async |questions: Questions| format!("{:?}", questions.approve(&who(), request()).await);
   let choose = async |questions: Questions| format!("{:?}", questions.choose(&who(), vec![choice(); 2]).await);
+  let in_page = async |questions: Questions| format!("{:?}", questions.ask_in_page(&who(), in_page::sign_in()).await);
   let agent = Script::new([
     asks(chat.questions(), approve),
     asks(chat.questions(), choose),
     asks(chat.questions(), choose),
     asks(chat.questions(), approve),
+    asks(chat.questions(), in_page),
+    asks(chat.questions(), in_page),
+    asks(chat.questions(), in_page),
   ]);
 
   let (mut answers, mut before) = (Vec::new(), 0);
@@ -1185,6 +1190,13 @@ async fn conversation_question_is_answered_once_by_whoever_comes() {
       format!("{:?}", Some(vec![picked.clone(); 2])),
     ),
     (Vec::new(), Reply::Dropped, "None".into()),
+    (Vec::new(), Reply::Dropped, "None".into()),
+    (
+      vec![allow(None), Reply::Picked(Vec::new())],
+      Reply::InPage { done: true },
+      "Some(true)".into(),
+    ),
+    (Vec::new(), Reply::InPage { done: false }, "Some(false)".into()),
     (Vec::new(), Reply::Dropped, "None".into()),
   ];
   for (wrong, right, heard) in turns {

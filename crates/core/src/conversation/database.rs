@@ -189,9 +189,10 @@ fn as_listed(row: &Row) -> rusqlite::Result<Listed> {
       // Also for anything that we did not write there: it must not allow more than it says.
       _ => Mode::Read,
     },
-    // The database does not know these two, so `List` adds them.
+    // The database does not know these three, so `List` adds them.
     now: Now::Idle,
     next_planned: None,
+    agent_has_planned: false,
     ended: outcome(row, 7)?,
     missed: row.get::<_, Option<i64>>(8)?.map(i64::unsigned_abs),
   })
@@ -247,7 +248,10 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
   }
   for entry in &batch.entries {
     insert(change, batch.chat, entry)?;
-    if let What::Said(text) = &entry.what {
+    // The person finds a chat by their own words.
+    if let What::Said(text) = &entry.what
+      && entry.planned_by.is_none()
+    {
       let name = "UPDATE chats SET title = ? WHERE id = ? AND title = ''";
       change.execute(name, params![title(text, entry.command.as_ref()), chat])?;
     }
@@ -646,7 +650,7 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
       (heard, What::Helped(Helped { helper, what }))
     });
     let given = given.into_iter().map(|letter| {
-      let planned_by = letter.planned_by().map(str::to_owned);
+      let planned_by = letter.planned_by();
       let what = What::SaidMeanwhile(letter.text);
       (heard, what, letter.pictures, planned_by)
     });

@@ -3,9 +3,9 @@ use serde::{Deserialize, Serialize};
 use crate::approval::{Approval, Decision, Mode};
 use crate::changes::Edited;
 use crate::commands::Command;
-use crate::later::Planned;
+use crate::later::{Planned, PlannedBy};
 use crate::messages::Refusal;
-use crate::question::{Choice, Picked, PlanReply, ProposedPlan, Who};
+use crate::question::{AskedInPage, Choice, Picked, PlanReply, ProposedPlan, Who};
 use crate::turn::{Ended, Failure, Helped, Image, Step};
 use crate::woken::{OfTask, Untold};
 
@@ -30,6 +30,9 @@ pub struct Listed {
   /// In milliseconds since 1970, like the next one.
   #[serde(default)]
   pub next_planned: Option<u64>,
+  /// What the person has changed since then no longer counts as the agent's.
+  #[serde(default)]
+  pub agent_has_planned: bool,
   /// For when the last planned message was that could not go by itself, as long as it waits there to be sent.
   #[serde(default)]
   pub missed: Option<u64>,
@@ -162,9 +165,9 @@ pub struct Entry {
   /// Those of a message or of a tool's answer, whose own `images` are empty here.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub pictures: Vec<Picture>,
-  /// The name of the agent, if the words of [`What::Said`] or [`What::SaidMeanwhile`] are not from the person.
+  /// Then the words of [`What::Said`] or [`What::SaidMeanwhile`] are those of an agent and not of the person.
   #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub planned_by: Option<String>,
+  pub planned_by: Option<PlannedBy>,
   /// Only of [`What::Said`].
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub command: Option<Command>,
@@ -274,6 +277,8 @@ pub enum Question {
   Approval(Approval),
   Choices(Vec<Choice>),
   Plan(ProposedPlan),
+  /// Withdrawn when that page or its window goes.
+  InPage(AskedInPage),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -283,6 +288,9 @@ pub enum Reply {
   /// One for each choice, in their order.
   Picked(Vec<Picked>),
   Plan(PlanReply),
+  InPage {
+    done: bool,
+  },
   /// Closed without an answer. It means no.
   Dropped,
 }

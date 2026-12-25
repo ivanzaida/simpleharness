@@ -37,6 +37,7 @@ use crate::tools::web_search::WebSearch;
 use limits::Limits;
 use notices::windows::WindowsNotices;
 use notices::{Notices, Notifier};
+use pages::Pages;
 use project::Lists;
 use refusal::refused;
 use room::kit;
@@ -44,6 +45,7 @@ use room::{Agents, OfSettings, Parts, Room, begun, can_be_used, pictures};
 use rooms::Rooms;
 use searching::Searching;
 use sign_ins::{SignIns, To, Way};
+use standstill::Standstill;
 use timekeeper::Timekeeper;
 use usage::Usage;
 use windows::Windows;
@@ -51,6 +53,7 @@ use windows::Windows;
 pub mod limits;
 mod log;
 pub mod notices;
+pub mod pages;
 pub mod program;
 mod project;
 mod refusal;
@@ -60,6 +63,7 @@ pub mod room;
 mod rooms;
 pub mod searching;
 mod sign_ins;
+mod standstill;
 mod timekeeper;
 pub mod usage;
 mod windows;
@@ -101,6 +105,7 @@ pub struct Work {
   parts: Arc<Parts>,
   store: Arc<Store>,
   rooms: Arc<Rooms>,
+  still: Arc<Standstill>,
   timekeeper: Timekeeper,
   windows: Arc<Windows>,
   notices: Arc<Notices>,
@@ -148,6 +153,8 @@ impl Work {
     let usage = Arc::new(usage.await.map_err(|error| error.told().whole())?);
     let accounts = || Searching::new(settings.clone(), agents.clone(), limits.clone(), usage.clone());
     let search = WebSearch::new(searchers.unwrap_or_else(|| Arc::new(accounts())));
+    let still = Standstill::open(store.clone(), clock.now().timestamp()).await;
+    let still = Arc::new(still.map_err(|error| error.told().whole())?);
     let chats = Chats::open(store.clone()).await;
     let chats = chats.map_err(|error| error.told().whole())?;
     let all = chats.all().await.map_err(|error| error.told().whole())?;
@@ -161,6 +168,7 @@ impl Work {
       usage,
       servers: Arc::new(Servers::new(keys)),
       browser: Browser::with(browser),
+      pages: Arc::new(Pages::default()),
       search: Arc::new(search),
       data: folder.to_owned(),
       logs,
@@ -172,11 +180,12 @@ impl Work {
     let broken_off = all.iter().filter(|chat| chat.ended == Some(Outcome::Interrupted));
     let broken_off = broken_off.map(|chat| chat.id).collect();
     let notices = Notices::begin(parts.clone(), notifier, broken_off);
-    let rooms = Arc::new(Rooms::new(parts.clone()));
+    let rooms = Arc::new(Rooms::new(parts.clone(), still.clone()));
     let work = Self {
       windows: Windows::new(parts.clone(), rooms.commands(), notices.clone()),
       notices,
-      timekeeper: Timekeeper::begin(parts.clone(), rooms.clone()),
+      timekeeper: Timekeeper::begin(parts.clone(), rooms.clone(), still.clone()),
+      still,
       rooms,
       parts,
       store,
@@ -201,9 +210,28 @@ impl Work {
     self.parts.browser.close().await;
     self.parts.limits.save().await;
     self.parts.usage.save().await;
+    self.still.save().await;
+  }
+
+  async fn stop_everything(&self, window: &Window<Messages>) {
+    self.still.begins(self.windows.number(window));
+    let stand_still = || {
+      self.still.while_it_lasts(|| {
+        let working = self.parts.chats.working();
+        working.iter().for_each(|chat| chat.stands_still());
+      })
+    };
+    stand_still();
+    tokio::join!(self.rooms.stop_all(), self.still.save());
+    // Who had looked at the clock before this can have let one go in the meantime.
+    stand_still();
   }
 
   async fn reply(&self, window: &Window<Messages>, ask: Ask) -> Result<Reply, Refusal> {
+    if self.still.lasts() && is_of_somebody_there(&ask) {
+      let window = self.windows.number(window);
+      self.still.ends_for(window, self.parts.clock.now().timestamp());
+    }
     let Parts {
       chats,
       settings,
@@ -495,7 +523,11 @@ impl Work {
 
       Ask::LooksAt(chat) => self.windows.looks_at(window, chat),
 
-      Ask::StopAll => self.rooms.stop_all().await,
+      Ask::PageSays { call, answer } => self.parts.pages.says(window, call, answer),
+      Ask::PageWaits { call, for_person } => self.parts.pages.waits(window, call, for_person),
+
+      Ask::StopAll => self.stop_everything(window).await,
+      Ask::KeepWorking => self.still.ends(self.parts.clock.now().timestamp()),
     }
     Ok(Reply::Done)
   }
@@ -629,6 +661,25 @@ impl Service for Work {
   fn stays_for(&self) -> Option<String> {
     timekeeper::waits_for(&self.parts)
   }
+
+  fn ends_with_its_windows(&self) -> bool {
+    self.still.lasts()
+  }
+}
+
+/// Not what a window does by itself when it closes.
+fn is_of_somebody_there(ask: &Ask) -> bool {
+  matches!(
+    ask,
+    Ask::Follow
+      | Ask::Say { .. }
+      | Ask::SayInstead { .. }
+      | Ask::SendNow { .. }
+      | Ask::TellNow { .. }
+      | Ask::TryAgain { .. }
+      | Ask::Plan { .. }
+      | Ask::ChangePlanned { .. }
+  )
 }
 
 /// For what nobody but this window wants to know. Otherwise the runner would stay for it.

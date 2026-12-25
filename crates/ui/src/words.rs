@@ -360,6 +360,17 @@ pub fn split_path(path: &str) -> (&str, &str) {
   }
 }
 
+/// lurq keeps the room of a letter that it cuts, and what stands behind it would be too far away.
+pub(crate) fn beginning_that_fits(text: &str, fits: impl Fn(&str) -> bool) -> String {
+  if fits(text) {
+    return text.to_owned();
+  }
+  let cut = |end: usize| format!("{}…", text[..end].trim_end());
+  let ends: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
+  let many = ends.partition_point(|end| fits(&cut(*end)));
+  cut(ends.get(many.saturating_sub(1)).copied().unwrap_or_default())
+}
+
 pub fn short_path(path: &str, most: usize) -> String {
   path_that_fits(path, |short| short.chars().count() <= most)
 }
