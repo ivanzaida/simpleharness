@@ -181,8 +181,8 @@ impl Known {
   }
 
   /// Also if the runner is only being started again: what is planned would go once it is there, without a window.
-  pub(crate) async fn stop_all(&self) -> Result<(), Refusal> {
-    connection::stop_all(self).await
+  pub(crate) async fn stop_all(&self, is_wanted: impl Fn() -> bool) -> Result<bool, Refusal> {
+    connection::stop_all(self, is_wanted).await
   }
 
   pub(crate) fn spawn(&self, what: impl Future<Output = ()> + Send + 'static) {

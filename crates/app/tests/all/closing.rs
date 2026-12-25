@@ -384,6 +384,55 @@ fn closing_leaves_the_window_open_with_esc_and_the_cross() {
   }
 }
 
+#[test]
+fn closing_stops_nothing_in_the_next_runner_once_the_window_is_to_stay() {
+  for way in ["Esc", "dialog-close"] {
+    let (stage, window) = (busy(), Window::new());
+    let mut screen = asks(&stage, &window);
+    goes(&stage, &mut screen, Reach::Waits);
+    screen.click("closing-stop");
+    screen.settle();
+    match way {
+      "Esc" => screen.key("Esc"),
+      cross => screen.click(cross),
+    }
+    screen.settle();
+    stage.reach(Reach::Works);
+    screen.until("the next runner is there", |screen| screen.desk.known.is_there());
+    screen.settle();
+    assert_eq!((window.asked(), is_open(&screen.desk)), (0, false), "{way}");
+    assert_eq!((stops(&stage), goes_on(&stage)), (0, 0), "{way}");
+  }
+}
+
+#[test]
+fn closing_goes_by_the_last_press_if_everything_was_to_stop_twice() {
+  for stays in [false, true] {
+    let (stage, window) = (busy(), Window::new());
+    let mut screen = asks(&stage, &window);
+    let held = stage.holds_replies(|ask| matches!(ask, Ask::StopAll));
+    let _news = stage.holds_news();
+    screen.click("closing-stop");
+    screen.settle();
+    screen.key("Esc");
+    screen.settle();
+    closing::ask(&screen.desk);
+    screen.settle();
+    window.asked();
+    screen.wait(DOUBLE);
+    screen.click("closing-stop");
+    screen.settle();
+    if stays {
+      screen.key("Esc");
+      screen.settle();
+    }
+    held.go();
+    screen.settle();
+    let expected = if stays { (0, 2, 1) } else { (1, 2, 0) };
+    assert_eq!((window.asked(), stops(&stage), goes_on(&stage)), expected);
+  }
+}
+
 fn goes(stage: &Stage, screen: &mut Screen, how: Reach) {
   stage.reach(how);
   stage.crash();
