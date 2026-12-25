@@ -929,27 +929,38 @@ enum Moment {
   Named,
   Asked,
   Working,
+  Waiting,
 }
 
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
 async fn live_codex_goes_on_after_a_stop() {
-  let code =
-    "await tools.mcp__harness__read_file({path: 'a.txt'}); await new Promise(done => setTimeout(done, 60000));";
-  for (moment, is_first) in [Moment::Named, Moment::Asked, Moment::Working]
+  let read = "await tools.mcp__harness__read_file({path: 'b.txt'});";
+  let pause = |time: u32| format!("await new Promise(done => setTimeout(done, {time}));");
+  let denied = |which| ToolAnswer::failed(format!("The user said no to this call: not the {which}"));
+  for (moment, is_first) in [Moment::Named, Moment::Asked, Moment::Working, Moment::Waiting]
     .into_iter()
     .flat_map(|moment| [(moment, true), (moment, false)])
   {
     let never = CancellationToken::new();
     let late = match moment {
-      Moment::Working => Say::Code(code.into()),
-      Moment::Named | Moment::Asked => Say::after(&never, Say::text("Here I am.")),
+      Moment::Named | Moment::Asked => vec![Say::after(&never, Say::text("Here I am."))],
+      Moment::Working => vec![Say::AtOnce(vec![
+        Say::call("mcp__harness__read_file", json!({"path": "a.txt"})),
+        Say::Code(format!("{read}{}", pause(60_000))),
+      ])],
+      Moment::Waiting => vec![
+        Say::Code(format!(
+          "// @exec: {{\"yield_time_ms\": 100}}\n{read}{}{read}{}",
+          pause(1000),
+          pause(60_000)
+        )),
+        Say::call("wait", json!({"cell_id": "1"})),
+      ],
     };
-    let mut script = vec![late, Say::text("Here I am.")];
-    if !is_first {
-      script.insert(0, Say::text("Hello."));
-    }
-    let live = Live::new(script, [ToolAnswer::ok("read")]).await;
+    let before = (!is_first).then(|| Say::text("Hello."));
+    let script = before.into_iter().chain(late).chain([Say::text("Here I am.")]);
+    let live = Live::new(script, ["first", "second"].map(denied)).await;
     let mut stopped = turn(&live.project());
     if !is_first {
       let mut before = turn(&live.project());
@@ -966,7 +977,11 @@ async fn live_codex_goes_on_after_a_stop() {
     match moment {
       Moment::Named => {}
       Moment::Asked => until(|| live.model.asked().len() > asked_before).await,
-      Moment::Working => while !matches!(next(&mut events).await, Event::Step(Step::ToolResult { .. })) {},
+      Moment::Working | Moment::Waiting => {
+        for _ in 0..2 {
+          while !matches!(next(&mut events).await, Event::Step(Step::ToolResult { .. })) {}
+        }
+      }
     }
     stop.cancel();
     while let Some(event) = events.recv().await {
@@ -987,14 +1002,20 @@ async fn live_codex_goes_on_after_a_stop() {
     let count = |words: &str| conversation.matches(words).count();
     let counts = [count("Fix the numbers."), count("Go on.")];
     assert_eq!(counts, [1; 2], "{moment:?}, the first turn: {is_first}: {conversation}");
-    let is_working = matches!(moment, Moment::Working);
-    assert_eq!(count("read_file") > 0, is_working, "{conversation}");
-    // The instructions say what this word means.
-    assert_eq!(
-      count(r#""output":"aborted""#),
-      usize::from(is_working),
-      "{conversation}"
-    );
+    // The instructions say what the model has to make of this. Of what was denied within a script it hears nothing.
+    let heard = [
+      r#""output":"aborted""#,
+      "Script running with cell ID 1",
+      "not the first",
+      "not the second",
+    ];
+    let expected = match moment {
+      Moment::Named | Moment::Asked => [0; 4],
+      Moment::Working => [1, 0, 1, 0],
+      Moment::Waiting => [1, 1, 0, 0],
+    };
+    assert_eq!(heard.map(count), expected, "{moment:?}: {conversation}");
+    assert_eq!(count("read_file") > 0, expected[0] > 0, "{conversation}");
   }
 }
 

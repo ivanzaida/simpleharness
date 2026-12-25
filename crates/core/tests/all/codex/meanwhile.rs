@@ -118,15 +118,30 @@ async fn codex_is_told_in_every_turn_that_a_call_which_was_cut_off_has_not_faile
   assert!(told.iter().all(|other| *other == told[0]), "{told:?}");
   let told = told.remove(0);
   let ours = told.find("Our rules: be kind.").unwrap();
-  let cut_off = told.find("answer of a call or a script is `aborted`").expect(&told);
+  let cut_off = told.find("answer of a call is `aborted`").expect(&told);
   assert!(ours < cut_off, "{told}");
   for said in [
     "not a failure and not a refusal",
     "call it again before you answer",
     "look first whether that is done already",
-    "A call that the user refused says so in its answer.",
+    "If the user said no to a call, its answer says so.",
   ] {
     assert!(told[cut_off..].contains(said), "{told}");
+  }
+  let script = told
+    .find("- A script that you gave to `exec` is different.")
+    .expect(&told);
+  let said_no = told.find("its answer says so").unwrap();
+  assert!(cut_off < said_no && said_no < script, "{told}");
+  for said in [
+    "You do not hear what the calls in it have brought.",
+    "the user may have said no to one",
+    "If it only read what you can read without asking the user, run it again before you answer.",
+    "If it did more, do not run it again as it was",
+    "ask the user before you repeat a call that they may have said no to",
+    "still running when the last message came",
+  ] {
+    assert!(told[script..].contains(said), "{told}");
   }
 }
 

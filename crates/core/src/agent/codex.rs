@@ -106,14 +106,21 @@ const ACCOUNT_IN_THE_FILE: &str = "cli_auth_credentials_store='file'";
 const NEWEST_COUNTS: &str = "Only the version of these instructions at the very beginning of the conversation counts. \
                              Another one further down, inside `<model_switch>`, is out of date.";
 
-/// All that Codex says of a call whose program was ended is `aborted`, and no setting changes that: of one that was held
-/// back for a message and never ran, as of one that was at work when somebody pressed Stop.
-const CUT_OFF_CALLS: &str = "# Calls that were cut off\n\nIf the only answer of a call or a script is `aborted`, it was \
-                             cut off, because a new message came for you or because your turn was stopped. It did not \
-                             run, or not to its end. That is not a failure and not a refusal, so do not report it as \
-                             one. If you still need it, call it again before you answer. If it was to change something, \
-                             look first whether that is done already. A call that the user refused says so in its \
-                             answer. Do not repeat that one.";
+/// Of a call whose program was ended Codex says only `aborted`, whether it was held back for a message or at work at a
+/// Stop. What the calls within a script have brought is lost with it, a denial too. No setting changes that.
+const CUT_OFF_CALLS: &str = "# Calls that were cut off\n\nIf the only answer of a call is `aborted`, it was cut off, \
+                             because a new message came for you or because your turn was stopped. That is not a failure \
+                             and not a refusal, so do not report it as one.\n\n\
+                             - A call of a tool did not run, or not to its end. If you still need it, call it again before \
+                             you answer. If it was to change something, look first whether that is done already. If the \
+                             user said no to a call, its answer says so. Do not repeat that one.\n\
+                             - A script that you gave to `exec` is different. You do not hear what the calls in it have \
+                             brought. Some may be done, and the user may have said no to one. If it only read what you \
+                             can read without asking the user, run it again before you answer. If it did more, do not run \
+                             it again as it was: look what is done already, and ask the user before you repeat a call that \
+                             they may have said no to.\n\
+                             - The same holds for a script that was still running when the last message came, even if its \
+                             answer is `Script running`. It is gone, so do not wait for it.";
 
 /// Codex does not begin without a word.
 const ONLY_PICTURES: &str = "See the attached.";
