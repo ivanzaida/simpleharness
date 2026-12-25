@@ -24,6 +24,14 @@ pub struct About<'a> {
   /// The runner's own folder, from which no rules come.
   pub data: Option<&'a Path>,
   pub helper: bool,
+  /// If `folder` is in one.
+  pub worktree: Option<Worktree<'a>>,
+}
+
+pub struct Worktree<'a> {
+  pub project: &'a str,
+  pub branch: &'a str,
+  pub from: &'a str,
 }
 
 const AGENT: &str = "You work with the user on a project on their computer. The app you are in shows them what you \
@@ -107,6 +115,14 @@ fn surroundings(about: &About) -> String {
     "- Workspace: `{}`, the folder of the project. A relative path begins there.",
     plain(about.folder)
   )];
+  if let Some(Worktree { project, branch, from }) = &about.worktree {
+    lines.push(format!(
+      "- That is a worktree of git, a copy with the branch `{branch}` of its own, begun from {from}. What was not committed in the \
+       project's own folder, `{project}`, is not in it, and neither is what git ignores, such as `.env` or what was built. A \
+       file that git keeps with LFS is only a pointer until `git lfs pull`. Others work in the project's own folder: a change \
+       there asks the user."
+    ));
+  }
   if !about.trusted.is_empty() {
     let trusted: Vec<_> = about.trusted.iter().map(|folder| plain(folder)).collect();
     lines.push(format!("- Also part of the workspace: {}.", named(&trusted)));

@@ -181,6 +181,7 @@ mod tests {
       next_planned: None,
       agent_has_planned: false,
       missed: None,
+      worktree: None,
     }
   }
 

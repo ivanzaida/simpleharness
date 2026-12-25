@@ -182,6 +182,10 @@ impl Workspace {
     !place.outside && !from_the_start.any(|folder| place.full.starts_with(folder))
   }
 
+  pub(super) fn root(&self) -> &Path {
+    &self.root
+  }
+
   /// The project first.
   fn folders(&self) -> Vec<PathBuf> {
     let trusted = self.trusted.read().unwrap_or_else(PoisonError::into_inner);
@@ -523,14 +527,14 @@ fn is_volume_in_a_folder(folder: &Path) -> bool {
 /// It is the same by whichever way one comes to the folder: `\\localhost\C$\Users` is another name for `C:\Users`, and
 /// nothing in the two says so.
 #[derive(PartialEq, Eq)]
-struct Identity {
+pub(super) struct Identity {
   disk: u32,
   folder: u64,
 }
 
 impl Identity {
   /// `None` if it is not there, or on a disk that numbers nothing.
-  fn of(folder: &Path) -> Option<Self> {
+  pub(super) fn of(folder: &Path) -> Option<Self> {
     let mut open = File::options();
     // Without a right to read anything in it. The first flag is what opens a folder. With the other one nobody is led
     // to a server by what has become a link just now.

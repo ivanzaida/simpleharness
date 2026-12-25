@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fmt::{self, Write};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -16,9 +17,11 @@ use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::FailureKind;
 use simpleharness_link::visible::seen;
+use simpleharness_link::worktree::WorktreeId;
 
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::AbortOnDropHandle;
 
 use crate::agent::search::Searchers;
 use crate::agent::{self, Agent, AgentError, Turns};
@@ -34,6 +37,7 @@ use crate::store::Store;
 use crate::tasks::Outputs;
 use crate::times::Rule;
 use crate::tools::web_search::WebSearch;
+use crate::worktrees::Worktrees;
 use limits::Limits;
 use notices::windows::WindowsNotices;
 use notices::{Notices, Notifier};
@@ -49,6 +53,7 @@ use standstill::Standstill;
 use timekeeper::Timekeeper;
 use usage::Usage;
 use windows::Windows;
+use worktrees::is_to_be_made;
 
 pub mod limits;
 mod log;
@@ -67,6 +72,7 @@ mod standstill;
 mod timekeeper;
 pub mod usage;
 mod windows;
+mod worktrees;
 
 const OF_THE_WINDOW: &str = "window";
 const MOST_OF_THE_WINDOW: usize = 64 * 1024;
@@ -83,6 +89,8 @@ pub struct Means {
   pub usage_not_twice_within: Duration,
   pub notifier: Arc<dyn Notifier>,
   pub clock: Arc<dyn Clock>,
+  /// `None` for the one in the PATH.
+  pub git: Option<PathBuf>,
 }
 
 impl Means {
@@ -96,6 +104,7 @@ impl Means {
       usage_not_twice_within: usage::NOT_TWICE_WITHIN,
       notifier: Arc::new(WindowsNotices),
       clock: Arc::new(WindowsClock::default()),
+      git: None,
     }
   }
 }
@@ -111,6 +120,8 @@ pub struct Work {
   notices: Arc<Notices>,
   sign_ins: SignIns,
   telling: Mutex<()>,
+  /// What the runner before this one has left half done.
+  _finishes: AbortOnDropHandle<()>,
 }
 
 impl Work {
@@ -125,6 +136,7 @@ impl Work {
       usage_not_twice_within,
       notifier,
       clock,
+      git,
     } = means;
     let logs = folder.join("calls");
     let (file, needed) = (folder.join("simpleharness.db"), logs.clone());
@@ -160,8 +172,16 @@ impl Work {
     let all = chats.all().await.map_err(|error| error.told().whole())?;
     removal::sweep(logs.clone(), all.iter().map(|chat| chat.id).collect()).await;
 
+    let chats = Arc::new(chats);
+    let worktrees = Arc::new(Worktrees::new(store.clone(), folder.to_owned(), git));
+    let listed = chats.clone();
+    worktrees.tell(Box::new(move |chat| listed.mark(chat)));
+    let finishes = worktrees.clone();
+    let finishes = tokio::spawn(async move { finishes.finish().await });
+
     let parts = Arc::new(Parts {
-      chats: Arc::new(chats),
+      chats,
+      worktrees,
       settings,
       agents,
       limits,
@@ -191,6 +211,7 @@ impl Work {
       store,
       sign_ins: SignIns::default(),
       telling: Mutex::default(),
+      _finishes: AbortOnDropHandle::new(finishes),
     };
     work.tell_servers();
     Ok(work)
@@ -281,16 +302,36 @@ impl Work {
       }
 
       Ask::Begin { project, mode } => {
-        let settings = settings.now();
-        if settings.project(&project).is_none() {
-          return Err(refused(told!("project.not_in_settings", folder = project)));
-        }
-        let mode = mode.unwrap_or_else(|| settings.beginning(&project).mode);
-        return Ok(Reply::Begun(chats.begin(&project, mode).await?.id()));
+        let mode = self.mode_of_new(&project, mode)?;
+        let chat = chats.begin(&project, mode).await?.id();
+        self.remember_choice(&project, false).await;
+        return Ok(Reply::Begun(chat));
       }
       Ask::Rename { chat, title } => chats.rename(chat, &title).await?,
       Ask::PutAway { chat, away } => chats.put_away(chat, away).await?,
-      Ask::Delete(chat) => self.delete(chat).await?,
+      Ask::Delete(chat) => self.delete(chat, BTreeMap::new()).await?,
+      Ask::DeleteWithWorktrees { chat, seen } => self.delete(chat, seen).await?,
+
+      Ask::Worktrees(project) => {
+        if settings.now().project(&project).is_none() {
+          return Err(refused(told!("project.not_in_settings", folder = project)));
+        }
+        let possible = while_there(window, async { Ok(self.parts.worktrees.possible(&project).await) });
+        return possible.await.map(Reply::Worktrees);
+      }
+      Ask::BeginInWorktree { project, mode, from } => {
+        let chat = self.begin_in_worktree(&project, mode, from.as_deref()).await?;
+        return Ok(Reply::Begun(chat));
+      }
+      Ask::LookAtWorktree(worktree) => {
+        let look = while_there(window, self.look_at_worktree(worktree));
+        return look.await.map(|look| Reply::Worktree(Box::new(look)));
+      }
+      Ask::RemoveWorktree { worktree, seen } => {
+        let branches = self.remove_worktree(worktree, &seen).await?;
+        return Ok(Reply::WorktreeRemoved(branches));
+      }
+      Ask::RestoreWorktree(worktree) => self.restore_worktree(worktree).await?,
 
       Ask::Open { chat, after, look } => {
         let last = self.windows.open(window, chat, after, look).await?;
@@ -304,8 +345,14 @@ impl Work {
         place,
       } => {
         says_something(&message)?;
-        let say = async |room: &Room, given_up: &CancellationToken| room.say(message, &with, place, given_up).await;
-        self.rooms.begin(chat, say).await?;
+        let door = self.rooms.at_door(chat).await;
+        let listed = chats.listed(chat).await?;
+        if is_to_be_made(&listed) {
+          self.say_first(door, &listed, message, &with, place).await?;
+        } else {
+          let say = async |room: &Room, given_up: &CancellationToken| room.say(message, &with, place, given_up).await;
+          self.rooms.begin_at(door, say).await?;
+        }
       }
       Ask::TakeOut { chat, waiting } => {
         let chat = chats.chat(chat).await?;
@@ -332,8 +379,17 @@ impl Work {
         chat.put_back(waiting, message, by).await?;
       }
       Ask::SendNow { chat, waiting } => {
-        let send = async |room: &Room, given_up: &CancellationToken| room.send_now(waiting, given_up).await;
-        self.rooms.begin(chat, send).await?;
+        let door = self.rooms.at_door(chat).await;
+        if is_to_be_made(&chats.listed(chat).await?) {
+          self.has_project(chat).await?;
+          let chat = chats.chat(chat).await?;
+          if chat.send_now(waiting)? {
+            Rooms::begin_beside(door, chat);
+          }
+        } else {
+          let send = async |room: &Room, given_up: &CancellationToken| room.send_now(waiting, given_up).await;
+          self.rooms.begin_at(door, send).await?;
+        }
       }
       Ask::TellNow { chat, untold, with } => {
         let tell =
@@ -440,7 +496,15 @@ impl Work {
       // Always through the room: one that is made at this moment could still have the old mode.
       Ask::Mode { chat, mode } => {
         let set_mode = async |room: &Room, _: &CancellationToken| room.set_mode(mode).await;
-        self.rooms.enter(chat, set_mode).await?;
+        if is_to_be_made(&chats.listed(chat).await?) {
+          chats.set_mode(chat, mode).await?;
+          // Its room may be coming, with the old one.
+          if chats.chat(chat).await?.is_answering() {
+            let _ = self.rooms.enter(chat, set_mode).await;
+          }
+        } else {
+          self.rooms.enter(chat, set_mode).await?;
+        }
       }
       Ask::Answer { chat, question, reply } => match self.rooms.there(chat) {
         Some(room) => room.answer(question, reply).await?,
@@ -541,9 +605,9 @@ impl Work {
   }
 
   async fn can_be_used(&self, chat: ChatId, message: &Message) -> Result<(), Refusal> {
-    let project = self.parts.chats.listed(chat).await?.project;
-    let trusted = kit::trusted(&self.parts.settings.now(), &project);
-    can_be_used(kit::commands(&self.parts, &project, trusted), message).await
+    let listed = self.parts.chats.listed(chat).await?;
+    let trusted = kit::trusted(&self.parts.settings.now(), &listed.project);
+    can_be_used(kit::commands(&self.parts, kit::folder_of(&listed), trusted), message).await
   }
 
   async fn agent(&self, account: &str, browser: agent::Browser) -> Result<Arc<dyn Agent>, Refusal> {
@@ -564,8 +628,8 @@ impl Work {
   }
 
   async fn reach(&self, chat: ChatId) -> Result<Option<Reach>, Refusal> {
-    let project = self.parts.chats.listed(chat).await?.project;
-    Ok(kit::reach(&self.parts, &project))
+    let listed = self.parts.chats.listed(chat).await?;
+    Ok(kit::reach(&self.parts, &listed.project, kit::folder_of(&listed)))
   }
 
   async fn change(&self, change: Change) -> Result<Option<String>, Refusal> {
@@ -615,15 +679,25 @@ impl Work {
     self.parts.servers.set(settings.servers.clone());
   }
 
-  async fn delete(&self, chat: ChatId) -> Result<(), Refusal> {
-    let Parts { chats, logs, .. } = &*self.parts;
+  async fn delete(&self, chat: ChatId, seen: BTreeMap<WorktreeId, String>) -> Result<(), Refusal> {
+    let Parts {
+      chats, logs, worktrees, ..
+    } = &*self.parts;
+    // Before the agent in it is stopped for nothing.
+    self.goes_with(chat, &seen).await?;
     let delete = async || {
       chats.chat(chat).await?.stop().await;
+      if let Some((worktree, seen)) = self.goes_with(chat, &seen).await? {
+        worktrees.remove(worktree, seen).await?;
+      }
       // First, for once the chat is gone nobody knows any more which ones were its.
       removal::forget_sessions(&self.store, chat).await?;
       Ok(chats.delete(chat).await?)
     };
     self.rooms.close(chat, delete).await?;
+    if let Err(error) = worktrees.forget_unused().await {
+      tracing::warn!(%error, chat, "the worktree of a deleted chat is still known");
+    }
     removal::remove_log(logs, chat).await;
     if let Err(error) = self.store.clear_log().await {
       tracing::warn!(%error, chat, "some of a deleted chat stays until the runner ends");

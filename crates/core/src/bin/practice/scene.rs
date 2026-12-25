@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -20,6 +21,7 @@ pub struct Scene<'a> {
   pub name: &'a str,
   pub place: &'a Place,
   pub site: &'a Site,
+  pub workspace: PathBuf,
   steps: &'a Steps,
   tools: Arc<dyn Toolbox>,
   calls: usize,
@@ -43,6 +45,7 @@ impl<'a> Scene<'a> {
       name,
       place,
       site,
+      workspace: turn.workspace.clone(),
       steps,
       tools: turn.tools.clone(),
       calls: 0,

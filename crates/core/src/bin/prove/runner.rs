@@ -116,6 +116,7 @@ fn means(data: &Path, instead: StandIns) -> io::Result<Means> {
     usage_not_twice_within: NOT_TWICE_WITHIN,
     notifier: Arc::new(Nobody),
     clock: Arc::new(WindowsClock::default()),
+    git: None,
   })
 }
 

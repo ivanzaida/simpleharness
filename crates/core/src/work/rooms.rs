@@ -9,14 +9,17 @@ use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::task::Task;
 use simpleharness_link::told;
-use tokio::sync::{OnceCell, RwLock, RwLockWriteGuard, watch};
+use simpleharness_link::worktree::{Stage, Worktree};
+use tokio::sync::{OnceCell, OwnedRwLockReadGuard, RwLock, RwLockWriteGuard, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
 use super::refusal::refused;
 use super::room::{Parts, Room};
 use super::standstill::Standstill;
-use crate::conversation::{Chat, stopped};
+use crate::conversation::{Chat, stopped, title};
+use crate::worktrees::WorktreeError;
+use crate::worktrees::git::GitError;
 
 #[derive(Default)]
 pub struct Commands(HashMap<ChatId, Arc<Vec<Task>>>);
@@ -50,7 +53,7 @@ struct Place {
   /// Of two who want it at the same time, one makes it and the other waits: only one can write its log.
   room: OnceCell<Arc<Room>>,
   /// Shared by those who begin something in the chat, until it has begun. Whoever ends everything has it alone.
-  door: RwLock<()>,
+  door: Arc<RwLock<()>>,
   /// Cancelled for all who are at the door when everything is to end. Whoever comes after that gets another one.
   given_up: Mutex<CancellationToken>,
   /// Known before anything can work here, so that it can be stopped without the database.
@@ -79,6 +82,21 @@ impl Place {
   }
 }
 
+/// Of somebody who is about to begin something in a chat. Whoever stops the chat from now on waits for that, and stops it too.
+pub struct AtDoor {
+  rooms: Arc<Rooms>,
+  chat: ChatId,
+  place: Arc<Place>,
+  given_up: CancellationToken,
+  _begins: OwnedRwLockReadGuard<()>,
+}
+
+impl Drop for AtDoor {
+  fn drop(&mut self) {
+    self.rooms.clear(self.chat, &self.place);
+  }
+}
+
 #[derive(Clone, Copy)]
 enum What {
   /// Its helper ends with it. Commands in the background go on.
@@ -102,49 +120,70 @@ impl Rooms {
 
   /// Whoever waits for something before this has no place at its door yet, and a stop that is asked after it would find
   /// nothing. What takes long can hear that it was given up, for whoever stops the chat waits for it.
+  /// It makes no worktree: that is only for something that is said.
   pub async fn enter(
-    &self,
+    self: &Arc<Self>,
     chat: ChatId,
     work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
   ) -> Result<(), Refusal> {
-    self.enter_if(chat, async |_| Ok(()), work).await
+    let can = async |_: &Place| Ok(());
+    self.enter_at(&self.at_door(chat).await, false, can, work).await
   }
 
   /// For what lets an agent work. It is refused where nobody would see what the agent does.
   pub async fn begin(
-    &self,
+    self: &Arc<Self>,
     chat: ChatId,
     work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
   ) -> Result<(), Refusal> {
-    let can = async |place: &Place| match self.still.lasts() {
-      true => Err(stopped()),
-      false => self.has_project(chat, place).await,
-    };
-    self.enter_if(chat, can, work).await
+    self.begin_at(self.at_door(chat).await, work).await
+  }
+
+  /// Has to be the first that is waited for, so that whoever stops everything after this knows of it.
+  pub async fn at_door(self: &Arc<Self>, chat: ChatId) -> AtDoor {
+    let place = self.place(chat);
+    let given_up = place.given_up().clone();
+    AtDoor {
+      given_up,
+      _begins: place.door.clone().read_owned().await,
+      rooms: self.clone(),
+      chat,
+      place,
+    }
+  }
+
+  pub async fn begin_at(
+    &self,
+    door: AtDoor,
+    work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
+  ) -> Result<(), Refusal> {
+    let can = async |place: &Place| self.can_begin(door.chat, place).await;
+    self.enter_at(&door, true, can, work).await
   }
 
   /// `can` is asked at the door. So whoever stops the chat after that stops what comes of it, too.
-  async fn enter_if(
+  async fn enter_at(
     &self,
-    chat: ChatId,
+    door: &AtDoor,
+    makes_worktree: bool,
     can: impl AsyncFnOnce(&Place) -> Result<(), Refusal>,
     work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
   ) -> Result<(), Refusal> {
-    // Before anything is waited for, so that whoever stops everything after this knows of it.
-    let place = self.place(chat);
-    let given_up = place.given_up().clone();
-    let done = async {
-      let _begins = place.door.read().await;
-      can(&place).await?;
-      let room = place.room.get_or_try_init(|| self.make(chat)).await?;
-      let going_on = || go_on(room.chat().clone(), Arc::downgrade(&place), self.still.clone());
-      let going_on = || AbortOnDropHandle::new(tokio::spawn(going_on()));
-      place.going_on.get_or_init(going_on);
-      work(room, &given_up).await
+    let AtDoor {
+      chat, place, given_up, ..
+    } = door;
+    can(place).await?;
+    let make = async || {
+      if makes_worktree {
+        self.make_worktree(*chat, given_up).await?;
+      }
+      self.make(*chat).await
     };
-    let done = done.await;
-    self.clear(chat, &place);
-    done
+    let room = place.room.get_or_try_init(make).await?;
+    let going_on = || go_on(room.chat().clone(), Arc::downgrade(place), self.still.clone());
+    let going_on = || AbortOnDropHandle::new(tokio::spawn(going_on()));
+    place.going_on.get_or_init(going_on);
+    work(room, given_up).await
   }
 
   /// Without a room nothing works in the chat, and none is made: that takes long in a long chat, and fails once the
@@ -172,11 +211,86 @@ impl Rooms {
     Ok(())
   }
 
+  /// For a chat whose room takes long, because its worktree has to be made: the message waits in the chat meanwhile.
+  pub fn begin_beside(door: AtDoor, chat: Arc<Chat>) {
+    tokio::spawn(async move {
+      let go_on = async |room: &Room, given_up: &CancellationToken| {
+        // Why it cannot go stands there already.
+        let _ = room.go_on(given_up).await;
+        Ok(())
+      };
+      let rooms = door.rooms.clone();
+      if let Err(why) = rooms.begin_at(door, go_on).await {
+        chat.cannot_begin(why);
+      }
+    });
+  }
+
+  async fn can_begin(&self, chat: ChatId, place: &Place) -> Result<(), Refusal> {
+    match self.still.lasts() {
+      true => Err(stopped()),
+      false => self.has_project(chat, place).await,
+    }
+  }
+
   async fn make(&self, chat: ChatId) -> Result<Arc<Room>, Refusal> {
     let room = Room::open(self.parts.clone(), chat).await?;
     // It ends with the room.
     tokio::spawn(hand_on(chat, room.tasks().watch(), self.commands.clone()));
     Ok(room)
+  }
+
+  async fn make_worktree(&self, id: ChatId, given_up: &CancellationToken) -> Result<(), Refusal> {
+    let Parts { chats, worktrees, .. } = &*self.parts;
+    let listed = chats.listed(id).await?;
+    let wanted = |worktree: &&Worktree| matches!(worktree.stage, Stage::Wanted | Stage::Making);
+    let Some(worktree) = listed.worktree.as_deref().filter(wanted) else {
+      return Ok(());
+    };
+    let chat = chats.chat(id).await?;
+    let first = chat.next_to_send().map(|(_, _, message)| title(&message));
+    let name = Some(listed.title).filter(|title| !title.is_empty()).or(first);
+    let made = worktrees
+      .make(worktree.id, &name.unwrap_or_default(), id, given_up)
+      .await;
+    match made {
+      Ok(_) => Ok(()),
+      Err(WorktreeError::Git(GitError::Stopped)) => {
+        chat.hold_back();
+        Err(refused(told!("chat.message_stopped")))
+      }
+      Err(error) => Err(error.into()),
+    }
+  }
+
+  /// Has the folder that these chats work in for `work` alone. Refused if something goes on in one of them. If it is done, each
+  /// gets a new room, for the folder can be another one then.
+  pub async fn without<T>(
+    &self,
+    chats: &[ChatId],
+    work: impl AsyncFnOnce(&CancellationToken) -> Result<T, Refusal>,
+  ) -> Result<T, Refusal> {
+    let places: Vec<_> = chats.iter().map(|chat| (*chat, self.place(*chat))).collect();
+    let given_up = CancellationToken::new();
+    let done = async {
+      let mut nobody = Vec::new();
+      for (_, place) in &places {
+        let door = place.door.try_write().map_err(|_| busy())?;
+        if place.room.get().is_some_and(|room| room.works()) {
+          return Err(busy());
+        }
+        *place.given_up() = given_up.clone();
+        nobody.push(door);
+      }
+      let done = work(&given_up).await?;
+      for (chat, _) in &places {
+        self.all().remove(chat);
+      }
+      Ok(done)
+    };
+    let done = done.await;
+    places.iter().for_each(|(chat, place)| self.clear(*chat, place));
+    done
   }
 
   /// `end` is done before anything can begin there again.
@@ -214,6 +328,10 @@ impl Rooms {
     let place = self.place(chat);
     drop(place.stop(What::Agent).await);
     self.clear(chat, &place);
+  }
+
+  pub fn running(&self, chat: ChatId) -> u32 {
+    self.commands.borrow().0.get(&chat).map_or(0, |tasks| running(tasks))
   }
 
   pub fn there(&self, chat: ChatId) -> Option<Arc<Room>> {
@@ -259,6 +377,10 @@ impl Rooms {
   fn all(&self) -> MutexGuard<'_, HashMap<ChatId, Arc<Place>>> {
     locked(&self.all)
   }
+}
+
+fn busy() -> Refusal {
+  refused(told!("worktree.busy"))
 }
 
 fn locked<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {

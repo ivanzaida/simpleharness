@@ -6,6 +6,7 @@ pub mod approval;
 pub mod ask_user;
 pub mod browser;
 pub mod change;
+mod changing;
 pub mod commands;
 pub mod delegate;
 mod door;

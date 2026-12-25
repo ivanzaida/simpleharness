@@ -173,6 +173,8 @@ pub struct Project {
   pub trusted: Vec<String>,
   pub start_with: Option<String>,
   pub mode: Option<Mode>,
+  /// Where its last new chat was begun.
+  pub in_worktree: bool,
 }
 
 impl Project {
@@ -252,6 +254,11 @@ pub enum Change {
   ProjectMode {
     project: String,
     mode: Option<Mode>,
+  },
+  /// The runner does this by itself with each new chat.
+  ProjectInWorktree {
+    project: String,
+    on: bool,
   },
 }
 
