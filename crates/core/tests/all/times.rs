@@ -21,7 +21,6 @@ fn in_minutes(minutes: u32, every: Option<Every>, now: &ZonedDateTime) -> Rule {
   Rule::of(&When { first, every }, now).unwrap()
 }
 
-/// What a runner does that looks whenever something is due.
 struct Series {
   rule: Rule,
   done: Option<Time>,

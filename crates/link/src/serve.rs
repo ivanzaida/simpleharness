@@ -44,8 +44,8 @@ pub trait Service: Send + Sync + 'static {
   /// What an ask has begun has to show here before the ask is answered.
   fn works(&self) -> bool;
 
-  /// Why the runner stays without a window although nothing works, in words for the log. A runner of another version takes its
-  /// place all the same, so that must find all that it needs.
+  /// Why the runner stays without a window although nothing works. It goes into the log as it is, so there is nothing in it but
+  /// our own words. A runner of another version takes its place all the same, so that must find all that it needs.
   fn stays_for(&self) -> Option<String> {
     None
   }

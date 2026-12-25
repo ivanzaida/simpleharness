@@ -245,7 +245,6 @@ async fn later_message_that_was_missed_is_not_sent_and_its_series_goes_on() {
   assert_eq!(last_words(&agent), ["Review it."]);
 }
 
-/// The runner is killed at each moment between the time and the turn.
 #[tokio::test]
 async fn later_message_goes_neither_twice_nor_never_when_the_runner_is_killed() {
   let agent = Script::new([hangs(vec![]), hangs(vec![])]);

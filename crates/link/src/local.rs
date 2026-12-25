@@ -145,8 +145,8 @@ pub async fn serve<S: Service>(pipe: &mut Pipe, service: Arc<S>) {
           idle_since = None;
         } else if idle_since.get_or_insert_with(Instant::now).elapsed() >= pipe.linger {
           match host.stays_for() {
-            Some(why) if !has_said_why => {
-              tracing::info!(why, "the runner stays without a window");
+            Some(stays_for) if !has_said_why => {
+              tracing::info!(stays_for, "the runner stays without a window");
               has_said_why = true;
             }
             Some(_) => {}

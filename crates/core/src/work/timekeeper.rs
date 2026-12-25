@@ -25,7 +25,6 @@ impl Timekeeper {
     Self(Mutex::new(Some(AbortOnDropHandle::new(task))))
   }
 
-  /// Nothing begins by itself any more after that.
   pub async fn close(&self) {
     if let Some(task) = self.0.lock().await.take() {
       task.abort();
@@ -93,7 +92,6 @@ async fn keep_time(parts: Arc<Parts>, rooms: Arc<Rooms>) {
   }
 }
 
-/// Gives the chat if somebody has to begin a turn there.
 async fn look(parts: &Parts, chat: ChatId, now: &ZonedDateTime) -> Result<Option<Arc<Chat>>, ChatError> {
   let chat = parts.chats.chat(chat).await?;
   let begins = chat.look_at_the_clock(now).await?;

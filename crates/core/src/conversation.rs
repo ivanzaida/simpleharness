@@ -274,7 +274,6 @@ impl Chats {
     to_its_end(delete).await
   }
 
-  /// The chats in which something is planned.
   pub fn timetable(&self) -> latest::Receiver<BTreeMap<ChatId, Upcoming>> {
     self.list.timetable.follow()
   }
@@ -468,14 +467,12 @@ impl Chat {
     self.shared.cannot_go(waiting, why)
   }
 
-  /// For whoever has heard that somebody has to begin a turn, and could not.
   pub fn cannot_begin(&self, why: Refusal) {
     if let Some((waiting, _)) = self.next_to_send() {
       self.cannot_go(waiting, why);
     }
   }
 
-  /// Comes back when it is saved.
   pub async fn plan(&self, to_plan: ToPlan, now: &ZonedDateTime) -> Result<Planned, ChatError> {
     self.shared.plan(to_plan, now).await
   }
