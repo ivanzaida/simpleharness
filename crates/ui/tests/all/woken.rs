@@ -10,13 +10,14 @@ use lurq::node::dimension::Dimension;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::step::Opens;
-use simpleharness_ui::theme::Shade;
+use simpleharness_ui::theme::{Shade, Type};
 use simpleharness_ui::woken::{Happened, Press, Tells, Untold, Why, Woken};
 
 use crate::support::Screen;
 
 const CLAUDE: &str = "Claude Code";
 const TESTS: &str = "cargo test --workspace";
+const ORDINARY: &str = "cargo fmt --check && cargo clippy --all-targets --all-features -- -D warnings";
 const NOT_TOLD: &str = "Claude Code hasn’t been told.";
 const LIMIT: &str = "The account Work is at its limit until 16:00.";
 const WIDTH: u32 = 720;
@@ -97,23 +98,51 @@ impl Shown {
   }
 }
 
-fn says(quad: &Quad) -> String {
-  match &quad.content {
-    QuadContent::Text { text, .. } => text.clone(),
-    QuadContent::RichText { spans, .. } => spans.iter().map(|span| &*span.text).collect(),
-    _ => String::new(),
-  }
-}
-
 fn colour_of(screen: &Screen, says: &str) -> Option<Color> {
   screen.painted().into_iter().find_map(|quad| match quad.content {
     QuadContent::Text { text, style, .. } if text.contains(says) => Some(style.color),
-    QuadContent::RichText { spans, .. } => {
-      let own = spans.iter().find(|span| span.text.contains(says));
-      own.map(|span| span.style.color)
-    }
     _ => None,
   })
+}
+
+struct Drawn {
+  command: String,
+  note: String,
+  left: f32,
+  wide: f32,
+  needs: f32,
+}
+
+fn drawn(screen: &mut Screen) -> Drawn {
+  let line = screen.bounds("woken-line");
+  let is_in_line = |quad: &Quad| {
+    let middle = quad.y + quad.height / 2.0;
+    (line.y..line.y + line.height).contains(&middle) && quad.x < line.x + line.width
+  };
+  let quads = screen.painted().into_iter().filter(is_in_line);
+  let is_symbol = |text: &str| text.starts_with(|char| ('\u{e000}'..='\u{f8ff}').contains(&char));
+  let texts = quads.filter_map(|quad| match quad.content {
+    QuadContent::Text { text, .. } if !is_symbol(&text) => Some((quad.x, quad.width, text)),
+    _ => None,
+  });
+  let mut texts: Vec<_> = texts.collect();
+  texts.sort_by(|(one, ..), (other, ..)| one.total_cmp(other));
+  let (_, _, command) = texts.remove(0);
+  let note: String = texts.iter().map(|(_, _, text)| text.as_str()).collect();
+  let ends = texts.iter().map(|(x, wide, _)| x + wide).fold(0.0, f32::max);
+  let label = Type::Label.style();
+  let measured = texts
+    .iter()
+    .map(|(_, _, text)| screen.app().measure_text(text, &label).width);
+  let needs = measured.sum();
+  let left = texts[0].0;
+  Drawn {
+    command,
+    left,
+    wide: ends - left,
+    note,
+    needs,
+  }
 }
 
 #[test]
@@ -143,7 +172,8 @@ fn woken_line_says_how_a_command_has_ended_or_what_it_has_printed() {
   ] {
     let mut screen = Shown::of(TESTS, happened, None).screen(WIDTH);
     assert_eq!(screen.label("woken-line"), format!("{TESTS} {says}"));
-    assert!(screen.shows(TESTS) && screen.shows(says), "{says}");
+    let drawn = drawn(&mut screen);
+    assert_eq!((&*drawn.command, &*drawn.note), (TESTS, says));
   }
   let mut screen = Shown::of(TESTS, failed(), None).screen(WIDTH);
   let line = screen.bounds("woken-line");
@@ -155,24 +185,81 @@ fn woken_line_says_how_a_command_has_ended_or_what_it_has_printed() {
 }
 
 #[test]
-fn woken_line_with_a_very_long_command_keeps_what_has_happened() {
+fn woken_line_cuts_the_command_and_not_what_has_become_of_it() {
   let long: &'static str = Box::leak(format!("cargo run -- {}", "week ".repeat(400)).into_boxed_str());
-  for width in [WIDTH, 320] {
-    let shown = Shown::of(long, failed(), Some(stopped()));
-    let mut screen = shown.screen(width);
+  for (command, width) in [
+    (ORDINARY, WIDTH),
+    (ORDINARY, 448),
+    (TESTS, 320),
+    (long, WIDTH),
+    (long, 320),
+  ] {
+    let mut screen = Shown::of(command, failed(), Some(stopped())).screen(width);
     let line = screen.bounds("woken-line");
-    let note = screen
-      .painted()
-      .into_iter()
-      .find(|quad| says(quad).contains("has ended"))
-      .unwrap();
     assert!(line.width <= width as f32, "{line:?}");
-    assert!(note.x + note.width <= line.x + line.width, "{} in {line:?}", note.x);
-    assert_eq!(says(&note), "has ended · 1 failed · 4 min 12 s", "nothing of it is cut");
+    let drawn = drawn(&mut screen);
+    let begin = drawn.command.trim_end_matches('…');
+    assert!(
+      begin != drawn.command && command.starts_with(begin),
+      "{}",
+      drawn.command
+    );
+    assert_eq!(drawn.note, "has ended · 1 failed · 4 min 12 s");
+    assert!(
+      (drawn.wide - drawn.needs).abs() < 1.0,
+      "{} of {}",
+      drawn.wide,
+      drawn.needs
+    );
+    assert_eq!(screen.sticks_out_of("woken-line"), Vec::<String>::new());
     let tell = screen.bounds("woken-tell");
     assert!(tell.y >= line.y + line.height, "there is no room beside it");
-    assert_eq!(screen.sticks_out_of("woken-line"), Vec::<String>::new());
   }
+}
+
+#[test]
+fn woken_line_cuts_what_was_printed_and_not_the_words_around_it() {
+  let printed = |more| Happened::Printed {
+    line: "error[E0308]: mismatched types: expected `&mut Ctx`, found `&Ctx` in crates/ui/src/step.rs".to_owned(),
+    more,
+  };
+  let (one, many) = ((0, "…”"), (1200, "…” and 1,200 more lines"));
+  for (command, (more, end), width) in [
+    ("cargo run -- serve", many, WIDTH),
+    ("cargo run -- serve", one, 448),
+    (ORDINARY, many, WIDTH),
+    (ORDINARY, many, 448),
+  ] {
+    let mut screen = Shown::of(command, printed(more), None).screen(width);
+    let drawn = drawn(&mut screen);
+    assert_eq!(drawn.command.contains('…'), command == ORDINARY, "{}", drawn.command);
+    assert!(
+      (drawn.wide - drawn.needs).abs() < 1.0,
+      "{} of {}",
+      drawn.wide,
+      drawn.needs
+    );
+    assert!(drawn.note.starts_with("has printed “error"), "{}", drawn.note);
+    assert!(drawn.note.ends_with(end), "{}", drawn.note);
+    assert_eq!(screen.sticks_out_of("woken-line"), Vec::<String>::new());
+    let line = screen.bounds("woken-line");
+    screen.hover_at(drawn.left + 2.0, line.center().1);
+    screen.wait(REST);
+    let end = end.trim_start_matches('…');
+    assert!(screen.shows(&format!("in crates/ui/src/step.rs{end}")));
+  }
+}
+
+#[test]
+fn woken_line_without_any_room_ends_in_dots() {
+  let mut screen = Shown::of(ORDINARY, failed(), None).screen(260);
+  let drawn = drawn(&mut screen);
+  assert!(
+    drawn.note.starts_with("has ended · 1 failed") && drawn.note.ends_with('…'),
+    "{}",
+    drawn.note
+  );
+  assert_eq!(screen.sticks_out_of("woken-line"), Vec::<String>::new());
 }
 
 #[test]

@@ -7,6 +7,7 @@ use lurq::app::ctx::{Ctx, StreamEmitter};
 use lurq::app::events::MouseEvent;
 use lurq::app::theme::IconSize;
 use lurq::components::{self, Column, Row, Text, TextOverflow};
+use lurq::core::ElementRef;
 use lurq::layout::Alignment;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
@@ -413,14 +414,14 @@ fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word) -> Element {
   })
 }
 
-/// lurq shows a card on something that can hold it, which a text cannot. From the focus on it Tab goes into the card.
-pub(crate) fn held(id: &str, says: &str, text: Text, is_stop: bool) -> Element {
+fn held(id: &str, says: &str, text: Text, is_stop: bool) -> Element {
   let (least, order) = gives_way(says);
-  let mut held = Row::new()
-    .flex_shrink(1.0)
-    .min_width(least)
-    .shrink_order(order)
-    .child(text);
+  let held = Row::new().flex_shrink(1.0).min_width(least).shrink_order(order);
+  can_hold_a_card(id, says, held.child(text), is_stop)
+}
+
+/// lurq shows a card on something that can hold it, which a text cannot. From the focus on it Tab goes into the card.
+pub(crate) fn can_hold_a_card(id: &str, says: &str, mut held: Row, is_stop: bool) -> Element {
   if is_stop {
     held = held
       .id(id)
@@ -441,13 +442,24 @@ pub(crate) fn whole_under_the_pointer(
   text: Text,
   holds: impl FnOnce(Text, bool) -> Element,
 ) -> Element {
-  let (label, scrolls) = (ctx.element_ref(), explained::scrolls(says));
-  let shown = holds(text.ref_element(label.clone()), scrolls);
-  if !scrolls {
+  let label = ctx.element_ref();
+  let shown = holds(text.ref_element(label.clone()), explained::scrolls(says));
+  whole_if_one_is_cut(ctx, id, says, is_code, &[label], shown)
+}
+
+pub(crate) fn whole_if_one_is_cut(
+  ctx: &mut Ctx,
+  id: &str,
+  says: &str,
+  is_code: bool,
+  labels: &[ElementRef],
+  shown: Element,
+) -> Element {
+  if !explained::scrolls(says) {
     let tip = tip(says).mono(is_code).max_width(explained::WIDEST);
     return match says.contains('\n') {
       true => tip,
-      false => tip.when_cut(&label),
+      false => labels.iter().fold(tip, |tip, label| tip.when_cut(label)),
     }
     .mount(ctx, shown);
   }

@@ -1,35 +1,38 @@
 use std::sync::Arc;
 
+use lurq::app::App;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::theme::IconSize;
 use lurq::components::{Column, Row, Text};
 use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
-use lurq::layout::quad::RichTextSpan;
-use lurq::layout::text_style::TextStyle;
+use lurq::layout::layout_kind::ShrinkLimit;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::ui::{Button, ButtonSize, ButtonVariant};
 use simpleharness_link::visible::written_out;
 
 use crate::controls::tip;
+use crate::explained::scrolls;
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
 use crate::pane::joined;
 use crate::signals::set;
-use crate::step::{Frame, Opens, cut, held, marks, whole_under_the_pointer};
+use crate::step::{Frame, Opens, can_hold_a_card, cut, marks, whole_if_one_is_cut, whole_under_the_pointer};
 use crate::theme::{Shade, Space, Type, icon};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const SYMBOL: f32 = 14.0;
 const CHEVRON: f32 = 12.0;
 const BEFORE_WORDS: f32 = SYMBOL + Space::Sm.px();
+const AROUND_TEXTS: f32 = BEFORE_WORDS + 2.0 * Space::Sm.px() + CHEVRON + Space::Xs.px();
+const READABLE: f32 = 176.0;
+const LEAST: f32 = 64.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Happened {
   Ended {
-    /// Such as "62 passed", or nothing where all that is known is that it went well.
     result: Option<String>,
     has_failed: bool,
     /// In milliseconds.
@@ -125,7 +128,13 @@ impl Component for Line {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let woken = ctx.props::<Woken>().clone();
     let words = Words::of(ctx);
-    let happened = Said::of(&words, &woken.happened);
+    let mut happened = Said::of(&words, &woken.happened);
+    let (room, command) = (self.width.get(), written_out(&joined(&woken.command)).into_owned());
+    let (app, command) = (ctx.app_ref(), wide(ctx.app_ref(), &command, Type::Code));
+    let needs = AROUND_TEXTS + command + happened.wide(app);
+    if room > 0.0 && needs > room {
+      happened.cut_what_was_printed(app, room - AROUND_TEXTS - command.min(READABLE));
+    }
     let line = line(ctx, &woken, &happened);
     let whole = Column::new()
       .width(ALL)
@@ -137,11 +146,7 @@ impl Component for Line {
     };
     let (says, why) = said_of(&words, untold);
     let button = button(ctx, &words, &woken, untold);
-    let has_room = why.is_none() && {
-      let needs =
-        wide_of_line(ctx, &woken.command, &happened.whole) + Space::Lg.px() + wide_of_note(ctx, &says, &button.0);
-      needs <= self.width.get()
-    };
+    let has_room = why.is_none() && needs + Space::Lg.px() + wide_of_note(ctx, &says, &button.0) <= room;
     let is_beside = has_room && matches!(untold.why, Why::NotTold { .. });
     let row = match is_beside {
       true => Row::new(),
@@ -172,8 +177,15 @@ impl Component for Line {
 }
 
 struct Said {
-  pieces: Vec<(String, Shade)>,
+  pieces: Vec<Piece>,
   whole: String,
+  is_cut: bool,
+}
+
+struct Piece {
+  text: String,
+  shade: Shade,
+  is_printed: bool,
 }
 
 impl Said {
@@ -202,25 +214,77 @@ impl Said {
         (parts, Shade::Soft, places)
       }
     };
-    let mut pieces: Vec<(String, Shade)> = Vec::new();
+    let mut pieces: Vec<Piece> = Vec::new();
     for part in parts {
-      let (text, shade) = match part {
-        Part::Text(text) => (text, Shade::Soft),
+      let (text, shade, is_printed) = match part {
+        Part::Text(text) => (text, Shade::Soft, false),
         Part::Place(name) => match places.iter().find(|(place, _)| *place == name) {
-          Some((_, text)) => (text.clone(), if name == "result" { shade } else { Shade::Soft }),
+          Some((_, text)) => {
+            let shade = if name == "result" { shade } else { Shade::Soft };
+            (text.clone(), shade, name == "line")
+          }
           None => continue,
         },
       };
       match pieces.last_mut() {
-        Some((before, of)) if *of == shade => before.push_str(&text),
-        _ => pieces.push((text, shade)),
+        Some(before) if before.shade == shade && !before.is_printed && !is_printed => before.text.push_str(&text),
+        _ => pieces.push(Piece {
+          text,
+          shade,
+          is_printed,
+        }),
       }
     }
-    if let Some((first, _)) = pieces.first_mut() {
-      *first = first.trim_start().to_owned();
+    if let Some(first) = pieces.first_mut() {
+      first.text = first.text.trim_start().to_owned();
     }
-    let whole = pieces.iter().map(|(text, _)| text.as_str()).collect();
-    Self { pieces, whole }
+    let whole = pieces.iter().map(|piece| piece.text.as_str()).collect();
+    Self {
+      pieces,
+      whole,
+      is_cut: false,
+    }
+  }
+
+  fn wide(&self, app: &App) -> f32 {
+    let pieces = self.pieces.iter();
+    pieces.map(|piece| wide(app, &piece.text, Type::Label)).sum()
+  }
+
+  /// lurq would keep the room of the letter that does not fit any more, and the closing quote would stand too far away.
+  fn cut_what_was_printed(&mut self, app: &App, room: f32) {
+    let all = self.wide(app);
+    let Some(line) = self.pieces.iter_mut().find(|piece| piece.is_printed) else {
+      return;
+    };
+    let wide = |text: &str| wide(app, text, Type::Label);
+    let room = (room - all + wide(&line.text)).max(LEAST);
+    if wide(&line.text) <= room {
+      return;
+    }
+    let cut = |end: usize| format!("{}…", line.text[..end].trim_end());
+    let ends: Vec<usize> = line.text.char_indices().map(|(at, _)| at).collect();
+    let many = ends.partition_point(|end| wide(&cut(*end)) <= room);
+    line.text = cut(ends[many.saturating_sub(1)]);
+    self.is_cut = true;
+  }
+
+  fn drawn(&self, ctx: &mut Ctx, id: &str) -> Element {
+    let labels: Vec<ElementRef> = self.pieces.iter().map(|_| ctx.element_ref()).collect();
+    // lurq takes the room first from what has the lowest order, and that is the end.
+    let orders = (0_i32..).map(|at| -at);
+    let texts = self.pieces.iter().zip(&labels).zip(orders);
+    let texts = texts.map(|((piece, label), order)| {
+      let text = Text::new(&piece.text).variant(Type::Label).color(piece.shade).nowrap();
+      cut(text).shrink_order(order).ref_element(label.clone())
+    });
+    let note = Row::new()
+      .flex_shrink(1.0)
+      .shrink_order(1)
+      .with_children(texts.collect::<Vec<Text>>());
+    let note = can_hold_a_card(id, &self.whole, note, scrolls(&self.whole));
+    let labels = if self.is_cut { &[] } else { &*labels };
+    whole_if_one_is_cut(ctx, id, &self.whole, false, labels, note)
   }
 }
 
@@ -235,21 +299,13 @@ fn line(ctx: &mut Ctx, woken: &Woken, happened: &Said) -> Element {
   let command_id = format!("{}-command", woken.id);
   let command = cut(Text::new(&shown).variant(Type::Code).nowrap());
   let command = whole_under_the_pointer(ctx, &command_id, &woken.command, true, command, |text, scrolls| {
-    held(&command_id, &shown, text, scrolls)
+    let command = Row::new()
+      .flex_shrink(1.0)
+      .shrink_limit(ShrinkLimit::ContentOr(LEAST))
+      .child(text);
+    can_hold_a_card(&command_id, &shown, command, scrolls)
   });
-  let note_id = format!("{}-note", woken.id);
-  let look = ctx.theme().clone();
-  let spans = happened.pieces.iter().map(|(text, shade)| {
-    let style = TextStyle {
-      color: look.palette_color(*shade),
-      ..look.typography_style(Type::Label)
-    };
-    RichTextSpan::new(text, style)
-  });
-  let note = cut(Text::rich(spans).nowrap());
-  let note = whole_under_the_pointer(ctx, &note_id, &happened.whole, false, note, |text, scrolls| {
-    held(&note_id, &happened.whole, text, scrolls)
-  });
+  let note = happened.drawn(ctx, &format!("{}-note", woken.id));
   let inside = [symbol.into(), command, note]
     .into_iter()
     .chain(marks(woken.opens, false, is_open));
@@ -312,13 +368,11 @@ fn note(says: &str, shade: Shade) -> Text {
     .max_width(ALL)
 }
 
-fn wide_of_line(ctx: &Ctx, command: &str, happened: &str) -> f32 {
-  let wide = |text: &str, of: Type| ctx.app_ref().measure_text(text, &of.style()).width;
-  let texts = wide(&written_out(&joined(command)), Type::Code) + wide(happened, Type::Label);
-  BEFORE_WORDS + texts + 2.0 * Space::Sm.px() + CHEVRON + Space::Xs.px()
+fn wide(app: &App, text: &str, of: Type) -> f32 {
+  app.measure_text(text, &of.style()).width
 }
 
 fn wide_of_note(ctx: &Ctx, says: &str, label: &str) -> f32 {
-  let wide = |text: &str, of: Type| ctx.app_ref().measure_text(text, &of.style()).width;
+  let wide = |text: &str, of: Type| wide(ctx.app_ref(), text, of);
   wide(says, Type::Label) + Space::Sm.px() + wide(label, Type::Name) + 2.0 * Space::Sm.px()
 }
