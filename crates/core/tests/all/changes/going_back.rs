@@ -47,12 +47,35 @@ impl Runner {
     }
   }
 
+  fn folders(&self) -> Vec<String> {
+    let mut folders = Vec::new();
+    let mut open = vec![self.path("")];
+    while let Some(folder) = open.pop() {
+      let entries = fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path());
+      for path in entries.filter(|path| path.is_dir()) {
+        let shown = path.strip_prefix(self.path("")).unwrap().to_string_lossy();
+        folders.push(shown.replace('\\', "/"));
+        open.push(path);
+      }
+    }
+    folders.sort();
+    folders
+  }
+
   fn turn_texts(&self) -> Vec<String> {
     let look = self.look();
     let mut find = look.prepare("SELECT text FROM chat_turn_texts ORDER BY text").unwrap();
     let texts = find.query_map([], |row| row.get(0)).unwrap();
     texts.map(Result::unwrap).collect()
   }
+}
+
+fn junction(link: &Path, target: &Path) {
+  let made = std::process::Command::new("cmd")
+    .args(["/c", "mklink", "/J"])
+    .args([link, target])
+    .output();
+  assert!(made.unwrap().status.success());
 }
 
 struct WentBack {
@@ -365,11 +388,7 @@ async fn going_back_reaches_only_the_project_and_its_trusted_folders() {
   }
   let (linked, elsewhere) = (runner.path("linked"), runner.folder.path().join("elsewhere"));
   fs::rename(&linked, &elsewhere).unwrap();
-  let link = std::process::Command::new("cmd")
-    .args(["/c", "mklink", "/J"])
-    .args([&linked, &elsewhere])
-    .output();
-  assert!(link.unwrap().status.success());
+  junction(&linked, &elsewhere);
 
   let stays = |path: &str| format!("{path} stays: OutOfReach");
   let nothing = [stays(path), stays("linked/b.rs")];
@@ -383,6 +402,91 @@ async fn going_back_reaches_only_the_project_and_its_trusted_folders() {
   assert_eq!(went_back.stay_after_all, nothing);
   assert_eq!(fs::read_to_string(&file).unwrap(), "2");
   assert_eq!(fs::read_to_string(elsewhere.join("b.rs")).unwrap(), "2");
+}
+
+#[tokio::test]
+async fn going_back_removes_a_new_folder_only_if_nothing_is_left_in_it() {
+  let runner = Runner::new().await;
+  fs::create_dir(runner.path("there")).unwrap();
+  let room = runner.chat().await;
+  let one = room.message().await;
+  for path in [
+    "there/a.rs",
+    "new/deep/a.rs",
+    "new/deep/b.rs",
+    "shared/a.rs",
+    "emptied/a.rs",
+  ] {
+    room.writes(path, "1\n").await;
+  }
+  room.patches("*** Delete File: emptied/a.rs").await;
+  runner.has(&[("shared/by_a_person.txt", "mine")]);
+  let two = room.message().await;
+  room.writes("new/deep/c.rs", "1\n").await;
+  room.writes("new/deeper/still/a.rs", "1\n").await;
+
+  let expected = ["new/deep/c.rs goes", "new/deeper/still/a.rs goes"];
+  assert_eq!(room.goes_back(&runner, two).await, expected);
+  assert_eq!(runner.folders(), ["emptied", "new", "new/deep", "shared", "there"]);
+  let expected = ["new/deep/a.rs", "new/deep/b.rs", "shared/a.rs", "there/a.rs"].map(|path| format!("{path} goes"));
+  assert_eq!(room.goes_back(&runner, one).await, expected);
+  assert_eq!(runner.folders(), ["shared", "there"]);
+  assert_eq!(runner.disk(), disk([("shared/by_a_person.txt", "mine")]));
+}
+
+#[tokio::test]
+async fn going_back_keeps_new_folders_with_the_files_and_still_knows_them_later() {
+  let runner = Runner::new().await;
+  let room = runner.chat().await;
+  let zero = room.message().await;
+  let one = room.message().await;
+  room.writes("new/a.rs", "1\n").await;
+  room.writes("emptied/a.rs", "1\n").await;
+  room.patches("*** Delete File: emptied/a.rs").await;
+  let files = room.would(one, runner.reach()).await;
+  runner.is_saved().await;
+  runner.refuse("chat_files", "files", "");
+  let refused = room.goes_back_with(one, &files, runner.reach()).await;
+  assert!(matches!(refused, Err(ChatError::Store(_))));
+  runner.take_all_again();
+  assert_eq!(runner.folders(), ["emptied", "new"]);
+  room.goes_back_with(one, &[], runner.reach()).await.unwrap();
+  assert_eq!(runner.folders(), ["emptied", "new"]);
+
+  let chat = room.chat.id();
+  drop(room);
+  let runner = runner.crash().await;
+  let room = runner.room(runner.chats.chat(chat).await.unwrap());
+  assert_eq!(room.goes_back(&runner, zero).await, ["new/a.rs goes"]);
+  assert_eq!(runner.folders(), [""; 0]);
+  assert_eq!(runner.count("chat_turns"), 0);
+}
+
+#[tokio::test]
+async fn going_back_knows_the_new_folder_of_a_call_that_a_crash_has_cut_off() {
+  let runner = Runner::new().await;
+  let room = runner.chat().await;
+  let one = room.message().await;
+  runner.is_saved().await;
+  runner.loses_changes();
+  room.writes("new/a.rs", "1\n").await;
+  let (runner, room) = runner.next(room).await;
+  assert_eq!(room.goes_back(&runner, one).await, ["new/a.rs goes"]);
+  assert_eq!(runner.folders(), [""; 0]);
+}
+
+#[tokio::test]
+async fn going_back_removes_no_link_that_has_come_where_a_new_folder_was() {
+  let runner = Runner::new().await;
+  let room = runner.chat().await;
+  let one = room.message().await;
+  room.writes("new/a.rs", "1\n").await;
+  fs::remove_dir_all(runner.path("new")).unwrap();
+  let elsewhere = runner.folder.path().join("elsewhere");
+  fs::create_dir(&elsewhere).unwrap();
+  junction(&runner.path("new"), &elsewhere);
+  room.goes_back(&runner, one).await;
+  assert_eq!(runner.folders(), ["new"]);
 }
 
 #[tokio::test]
