@@ -16,7 +16,8 @@ With each turn every agent gets the same instructions, whichever one it is. Firs
 - what asks you first in the mode of the chat;
 - for a helper, that the other agent gets only its last message.
 
-Then follow the rules of the project.
+Then follows [what your MCP servers say about their tools](servers.md#what-a-server-says-about-them), if they say something, and
+then the rules of the project.
 
 ### The rules of the project
 
