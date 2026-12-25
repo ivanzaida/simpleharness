@@ -198,7 +198,15 @@ fn story_keeps_a_number_with_what_it_counts_in_every_language() {
 }
 
 fn begun() -> Conversation {
-  let mut chat = Conversation::new(1, "E:/code/ferry", "Ferry", 1_000_000);
+  begun_in(1_000_000)
+}
+
+fn begun_at(time: &str) -> Conversation {
+  begun_in(scene::time(time))
+}
+
+fn begun_in(at: u64) -> Conversation {
+  let mut chat = Conversation::new(1, "E:/code/ferry", "Ferry", at);
   chat.said("Go");
   chat.begins(&codex());
   chat.wait(1);
@@ -672,24 +680,59 @@ fn story_says_for_when_an_agent_has_planned_a_message() {
       "every day at 9:00",
     ),
     (
-      "every weekday at 18:30, once more, on Friday, 13 March 2026, 18:30",
+      "every day at 09:00, next on Thursday, 2 April 2026, 09:00, 7 times, the last on Wednesday, 8 April 2026, 09:00",
+      "every day at 9:00, first on 2 April at 9:00",
+    ),
+    (
+      "every weekday at 18:30, once more, on Thursday, 12 March 2026, 18:30",
       "every weekday at 18:30",
     ),
     (
       "every 30 minutes, next on Thursday, 12 March 2026, 14:50, until the user takes it out",
-      "every 30 minutes",
+      "every 30 minutes, first today at 14:50",
     ),
   ] {
     let answer = format!(
       "Planned with the number 3221225473: it goes {goes}. It is Thursday, 12 March 2026, 14:20 (Europe/Berlin) now."
     );
-    let mut chat = begun();
+    let mut chat = begun_at("2026-03-12 14:20");
     chat.uses("a", "schedule", arguments.clone(), &answer);
     assert_eq!(after_the_byline(&chat), [format!("Planned a message to go {when}")]);
     let Opens::Sent(Sent { sent, back }) = last_step(&chat).opens else {
       panic!("{:?}", last_step(&chat).opens);
     };
     assert_eq!((&*sent, back.unwrap().text.as_str()), (&arguments, &*answer));
+  }
+}
+
+#[test]
+fn story_says_of_a_series_when_it_began_by_the_time_of_the_call() {
+  let arguments = json!({"action": "plan", "message": "Look at the log.", "every": "day"});
+  let answer = "Planned with the number 7: it goes every day at 09:00, next on Friday, 13 March 2026, 09:00, 7 times.";
+  for (called, when) in [
+    ("2026-02-20 14:20", "every day at 9:00, first tomorrow at 9:00"),
+    ("2026-03-12 14:20", "every day at 9:00"),
+  ] {
+    let mut chat = begun_at(called);
+    chat.uses("a", "schedule", arguments.clone(), answer);
+    assert_eq!(after_the_byline(&chat), [format!("Planned a message to go {when}")]);
+  }
+}
+
+#[test]
+fn story_reads_no_time_out_of_an_answer_that_was_cut() {
+  let arguments = json!({"action": "plan", "message": "Look at the log.", "at": "18:30"});
+  for cut in [
+    "on Thursday, 12 March 2026, 18:3",
+    "on Thursday, 12 March 2026, 18:30",
+    "on Thursday, 12 Mar",
+    "every day at 18:3",
+    "every day at 18:30, next on Thursday, 12 March 2026, 18:3",
+  ] {
+    let mut chat = begun_at("2026-03-12 14:20");
+    let answer = format!("Planned with the number 7: it goes {cut}");
+    chat.uses("a", "schedule", arguments.clone(), &answer);
+    assert_eq!(after_the_byline(&chat), ["Planned a message"], "{cut}");
   }
 }
 
