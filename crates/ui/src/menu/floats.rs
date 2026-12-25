@@ -150,6 +150,7 @@ impl Component for Floats {
       .child(lines)
       // Without a key it would be another one whenever the page mounts more or less than the one before.
       .child(Element::component_keyed::<GoesBackWhenClosed>("goes-back", Back(self.back.clone())))
+      .child(closes_when_gone(&handle))
       .child(self.closes(&handle))
       .with_children(hides_the_ring);
     popup(&handle, placement, offset, leaves_focus, content)
@@ -344,6 +345,7 @@ impl Menu {
 
   fn over(self, room: f32, free: Free) -> ui::Menu {
     let (handle, button) = (self.handle.clone(), &self.handle.button);
+    let closes = closes_when_gone(&handle);
     let room = match button.is_attached() {
       true => free.beside(button, GAP).min(room),
       false => room,
@@ -361,7 +363,8 @@ impl Menu {
         Row::new()
           .absolute_position(0.0, 0.0)
           .size(ALL, ALL)
-          .on_mouse_down(move |event: MouseEvent| handle.keys.pressed(&event, &handle.and_around())),
+          .on_mouse_down(move |event: MouseEvent| handle.keys.pressed(&event, &handle.and_around()))
+          .child(closes),
       )
   }
 }
@@ -517,6 +520,31 @@ impl Component for GoesBackWhenClosed {
     if let Some(back) = back {
       back();
     }
+  }
+
+  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
+    Column::new()
+  }
+}
+
+/// lurq leaves a menu open that is no longer drawn. Nobody would see it, and it would keep every key to itself.
+struct ClosesWhenGone(Handle);
+
+fn closes_when_gone(handle: &Handle) -> Element {
+  let key = format!("closes-{:?}", handle.open.id());
+  Element::component_keyed::<ClosesWhenGone>(key, handle.clone())
+}
+
+impl Component for ClosesWhenGone {
+  type Props = Handle;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self(ctx.props::<Handle>().clone())
+  }
+
+  fn on_unmounted(&self) {
+    self.0.is_drawn.store(false, Ordering::Relaxed);
+    self.0.close();
   }
 
   fn render(&self, _: &mut Ctx) -> impl Into<Element> {

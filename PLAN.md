@@ -277,7 +277,7 @@ Models and effort levels differ per account. Claude Code, Codex and DeepSeek all
   until the menu is closed, and the model that the agent takes by itself stays the same. New models are behind "Show more", if that
   line is there, and are found with the next letter that one types. They stand in their place when the menu is opened again.
 - Together with the models it asks whether the account is still signed in, for Claude Code lists its models either way. If it is not,
-  the menu says so.
+  the menu says so. In the settings the row of the account says it, and the menu goes with its button.
 - Codex's effort "ultra" is left out, for it works with sub-agents. "Persistent" is offered: Codex then tells the model to use a turn of
   up to 24 hours, to look for what else is useful, and to sleep while it waits for something. The tool that sleeps is off, and in
   `codex exec` a turn is over with its answer, so it only works longer. Beside our tools it has one of its own that tells the time.

@@ -1,6 +1,4 @@
 use simpleharness_ui::presses::DOUBLE;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use lurq::app::ctx::Ctx;
@@ -26,6 +24,7 @@ use crate::support::stage::{Reach, SIGN_IN_PAGE, Stage};
 use crate::support::world::{World, refusal};
 
 const REST: Duration = Duration::from_secs(1);
+const FEW_MINUTES: Duration = Duration::from_secs(5 * 60);
 const HOUR: u64 = 60 * 60 * 1000;
 const NOT_REACHED: &str = "Ollama in the studio cannot be reached at 192.168.1.20:11434. Is it running, and does it listen for \
                            other computers too? Until then nobody can work with its models.";
@@ -1188,29 +1187,52 @@ fn agents_can_do_nothing_on_the_first_page_without_a_runner() {
 fn agents_have_no_open_menu_without_a_runner() {
   let stage = Stage::drawn();
   let mut screen = on(&stage);
-  // The menu of the models has nothing in it until task 16 is there, but a key does not reach the page while it is open.
-  let heard = Arc::new(AtomicUsize::new(0));
-  let _listening = {
-    let heard = heard.clone();
-    screen.desk.keys.listen("F9", move || {
-      heard.fetch_add(1, Ordering::Relaxed);
-      true
-    })
-  };
-  let reaches_the_page = |screen: &mut Screen| {
-    let before = heard.load(Ordering::Relaxed);
-    screen.key("F9");
-    heard.load(Ordering::Relaxed) > before
-  };
   for button in [format!("model-{CLAUDE}"), format!("options-{CLAUDE}")] {
-    assert!(reaches_the_page(&mut screen));
+    assert!(screen.hears_a_key_on_the_page());
     screen.click(&button);
     screen.settle();
-    assert!(!reaches_the_page(&mut screen), "{button}");
+    assert!(!screen.hears_a_key_on_the_page(), "{button}");
     loses_the_runner(&mut screen);
-    assert!(reaches_the_page(&mut screen), "{button}");
+    assert!(screen.hears_a_key_on_the_page(), "{button}");
     assert!(!screen.is_there(&format!("rename-{CLAUDE}")));
     has_the_runner_again(&mut screen);
+  }
+}
+
+#[test]
+fn agents_have_no_open_menu_of_an_account_that_is_found_signed_out() {
+  for (account, kind, helps) in [
+    (CLAUDE, FailureKind::SignedOut, "sign-in"),
+    (CODEX, FailureKind::SignedOut, "sign-in"),
+    (DEEPSEEK, FailureKind::KeyRefused, "replace-key"),
+  ] {
+    let stage = as_drawn();
+    let mut screen = on(&stage);
+    let (button, helps) = (format!("model-{account}"), format!("{helps}-{account}"));
+    screen.wait(FEW_MINUTES);
+    let stood = stage.change(|world| {
+      let refused = Err(fails(kind, "It does not work any more."));
+      world.standings.insert(account.to_owned(), refused).unwrap()
+    });
+    let held = stage.holds_replies(|ask| matches!(ask, Ask::Standing(_)));
+    screen.click(&button);
+    screen.settle();
+    assert!(screen.is_there("model-menu") && !screen.hears_a_key_on_the_page());
+    held.go();
+    screen.awaits_id(&helps);
+    screen.settle();
+    assert!(!screen.is_there(&button) && !screen.is_there("model-menu"));
+    assert!(screen.hears_a_key_on_the_page(), "{account}");
+
+    stage.change(|world| stands(world, account, stood));
+    screen.desk.known.ask_again(account);
+    screen.awaits_id(&button);
+    screen.settle();
+    assert!(!screen.is_there("model-menu"), "{account}: nobody has opened it");
+    screen.wait(DOUBLE);
+    screen.click(&button);
+    screen.settle();
+    assert!(screen.is_there("model-menu"));
   }
 }
 
