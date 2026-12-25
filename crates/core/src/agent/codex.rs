@@ -213,16 +213,19 @@ impl Codex {
     }
     let begins_with = Arc::new((catalogue.list.to_string(), instructions));
     let mut files = self.files(&begins_with, turn.images.clone()).await?;
-    let (home, session, message) = (self.home(), turn.session.clone(), turn.prompt.clone());
+    // Of one that leaves no trace there is no file.
+    let home = || self.home().filter(|_| !turn.leaves_no_trace);
+    let (own_home, session, message) = (home(), turn.session.clone(), turn.prompt.clone());
     let record = blocking(move || {
-      let mut record = Record::open(&home?, &session?, None)?;
+      let mut record = Record::open(&own_home?, &session?, None)?;
       record.awaits(&message);
       Some(record)
     })
     .await;
 
     let mut reader = Reader {
-      asked_for: turn.session.clone(),
+      // The copy that it goes on with gets a name of its own.
+      asked_for: turn.session.clone().filter(|_| !turn.leaves_no_trace),
       before: match &record {
         Some(record) => Some(record.spent),
         None => turn.session.is_none().then(Tokens::default),
@@ -231,7 +234,7 @@ impl Codex {
       ..Reader::default()
     };
     let written = Written {
-      home: self.home(),
+      home: home(),
       session: None,
       message: turn.prompt.clone(),
       told: record.as_ref().and_then(|record| record.context),
@@ -328,7 +331,7 @@ impl Codex {
     if written.record.is_none() {
       tracing::debug!("the conversation of Codex is not where it is looked for, so nobody knows how full it is");
     }
-    let (model, goes_on) = (&entry.model.id, reader.asked_for.is_some());
+    let (model, goes_on) = (&entry.model.id, turn.session.is_some());
     match reader.end {
       Some(Ok(())) => Ok(Ran {
         model: Some(model.clone()),
@@ -506,7 +509,9 @@ impl Codex {
       .args(files.pictures().iter().flat_map(|picture| ["-i", picture]))
       // Always, because our instructions begin with those of this model.
       .args(["-m", model])
-      .args(turn.session.iter().flat_map(|id| ["resume", id]))
+      .args(turn.leaves_no_trace.then_some("--ephemeral"))
+      // An ephemeral `resume` of 0.180.0 writes into the conversation all the same.
+      .args(turn.session.iter().flat_map(|id| [if turn.leaves_no_trace { "fork" } else { "resume" }, id]))
       .arg("-")
       .env(TOKEN, access.token.reveal())
       .reach_us_directly()
@@ -846,7 +851,9 @@ fn broken_off(exit: &Exit, trouble: Option<&str>) -> AgentError {
     "is archived",
     "failed to read session metadata",
   ];
-  if exit.errors.contains("thread/resume failed") && gone.iter().any(|why| exit.errors.contains(why)) {
+  let is_gone = exit.errors.contains("thread/resume failed") && gone.iter().any(|why| exit.errors.contains(why));
+  // What 0.180.0 says if it is to go on with a copy of it.
+  if is_gone || exit.errors.contains("thread/read failed: thread not loaded") {
     return lost();
   }
   if exit.errors.contains("already has an active writer") {

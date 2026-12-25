@@ -36,6 +36,8 @@ asks in "Workspace write".
   `exe.txt`, and nothing hides in a command. Accents, Japanese spaces and emoji in the name of a file stay as they are, and so do
   letters that only look like others, such as a Cyrillic `а`. The texts of a file before and after are as they are, and the window
   has to show such characters in them.
+- After [`/plan`](questions.md#a-plan-that-holds-plan) everything but reading is refused until you say yes to a plan, whatever this table
+  says.
 - You can change the mode while an agent works. It counts from the next call on; a question that is already there stays.
 - While a change to files waits for your answer, other changes of this chat wait behind it. Reading goes on.
 - When you press Stop, the question goes away and its call never runs.

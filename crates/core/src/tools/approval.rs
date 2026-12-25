@@ -1,5 +1,6 @@
 use std::io;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::Serialize;
@@ -16,6 +17,7 @@ use super::ToolCall;
 use super::change::FileChange;
 use super::log::Decided;
 use super::path::{Place, Together, Workspace, is_no_more_than_a_folder, plain};
+use super::plan_first;
 use crate::question::{Questions, Who};
 
 const MOST_SHOWN: usize = LONGEST / 4;
@@ -462,6 +464,7 @@ fn offers(workspace: &Workspace, tool: &str, asking: &[&Looked]) -> Vec<Grant> {
 
 pub struct Approval {
   mode: Mutex<Mode>,
+  wants_plan: AtomicBool,
   /// A folder is not in here but in the [`Workspace`].
   grants: Mutex<Vec<Grant>>,
   questions: Questions,
@@ -471,12 +474,15 @@ pub struct Approval {
 pub enum Verdict {
   Runs(Decided),
   Asks(Vec<Grant>),
+  /// Whatever the person would say to it.
+  Refuses(&'static str),
 }
 
 impl Approval {
   pub fn new(mode: Mode, questions: Questions) -> Self {
     Self {
       mode: Mutex::new(mode),
+      wants_plan: AtomicBool::new(false),
       grants: Mutex::default(),
       questions,
     }
@@ -491,8 +497,16 @@ impl Approval {
     *self.mode.lock().unwrap_or_else(PoisonError::into_inner) = mode;
   }
 
+  /// Until then the agents of the chat can only read. The mode stays as it is, and counts again after that.
+  pub fn set_wants_plan(&self, wants: bool) {
+    self.wants_plan.store(wants, Ordering::SeqCst);
+  }
+
   /// It looks at the disk, so it may block.
   pub fn verdict(&self, workspace: &Workspace, call: &ToolCall, needs: &[Need]) -> Verdict {
+    if self.wants_plan.load(Ordering::SeqCst) && !plan_first::only_reads(call, needs) {
+      return Verdict::Refuses(plan_first::REFUSED);
+    }
     let mode = self.mode();
     if mode == Mode::Autopilot {
       return Verdict::Runs(Decided::Mode(mode));

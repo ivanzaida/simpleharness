@@ -127,6 +127,10 @@ impl Door {
   pub(crate) fn forget_what_was_read(&self) {
     self.inner.known().clear();
   }
+
+  pub(crate) fn forget_what_was_read_by(&self, agent: &str) {
+    self.inner.known().remove(agent);
+  }
 }
 
 impl Toolbox for Door {
@@ -308,6 +312,7 @@ impl Visit {
         Verdict::Asks(offers) => {
           return Next::Ask(Request::new(ToolCall::clone(call), needs, changes, offers));
         }
+        Verdict::Refuses(why) => return Next::Answered(self.refuse(&about, why.into())),
       },
     };
     match act {
@@ -496,6 +501,7 @@ impl Asks {
           Arc::default(),
           offers,
         ))),
+        Verdict::Refuses(why) => Err(why.into()),
       }
     });
     let Some(request) = looked.await.unwrap_or_else(|error| Err(broke(&error)))? else {

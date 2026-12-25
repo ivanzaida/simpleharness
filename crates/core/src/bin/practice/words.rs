@@ -1,9 +1,12 @@
 //! `.claude/agents/tester.md` says the same to whoever tries the window.
 
+use std::time::Duration;
+
+use serde_json::json;
 use simpleharness_core::agent::AgentError;
 
 use super::scene::Scene;
-use super::told::in_short;
+use super::told::{first_word, in_short};
 
 mod commands;
 mod faults;
@@ -124,10 +127,46 @@ pub async fn go_on(word: &str, scene: &mut Scene<'_>, by_app: &str) {
   }
 }
 
+/// With `/plan` as well the first word says what it does, and all that it does not know is something to plan.
+pub async fn plan_first(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(), AgentError> {
+  if WORDS.iter().any(|(known, _)| *known == word) {
+    return act(word, scene, goes_on).await;
+  }
+  together::propose(scene).await;
+  Ok(())
+}
+
+pub async fn sum_up(scene: &mut Scene<'_>, keep: &str, last_word: &str) -> Result<(), AgentError> {
+  match first_word(keep).as_str() {
+    "limit" => return faults::is_at_limit(scene),
+    "broken" => return faults::gives_up(scene),
+    "nothing" => return Ok(()),
+    "tools" => {
+      for _ in 0..20 {
+        scene.call("list_files", json!({})).await;
+      }
+      return Ok(());
+    }
+    "slow" => scene.think(Duration::from_secs(30)).await,
+    _ => scene.think(Duration::from_secs(4)).await,
+  }
+  let kept = match keep {
+    "" => "Nothing was said about what to keep.".to_owned(),
+    keep => format!("To be kept: {keep}"),
+  };
+  let summary = format!(
+    "1. The user practises with me. The last word that I acted on was `{last_word}`.\n2. Nothing was decided.\n3. What I \
+     have changed stands in the list of changes.\n\n{kept}"
+  );
+  scene.say(&summary).await;
+  Ok(())
+}
+
 fn list() -> String {
   let words = WORDS.map(|(word, does)| format!("- `{word}` {does}\n")).concat();
   format!(
     "I only practise: nobody is asked, and nothing leaves this computer. The first word of your message says what I \
-     do.\n\n{words}\nAnything else brings this list."
+     do.\n\n{words}\nWhat you pick with `/` I repeat, and with `/plan` the word behind it says what I do. Anything else brings \
+     this list."
   )
 }
