@@ -206,7 +206,13 @@ impl<'a> Ground<'a> {
       model: model.map(Into::into),
       effort: None,
     };
-    self.screen.done(Ask::Say { chat, message, with }).await;
+    let say = Ask::Say {
+      chat,
+      message,
+      with,
+      place: None,
+    };
+    self.screen.done(say).await;
     chat
   }
 

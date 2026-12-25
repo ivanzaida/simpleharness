@@ -330,7 +330,7 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
       images: Vec::new(),
     };
     room
-      .say(message, &with(&account), &CancellationToken::new())
+      .say(message, &with(&account), None, &CancellationToken::new())
       .await
       .unwrap();
     until(|| !room.works()).await;
@@ -476,6 +476,7 @@ fn runner_takes_a_picture_and_gives_it_back() {
         images,
       },
       with: with(&account),
+      place: None,
     };
     for nothing in ["", " \n\t "] {
       is_a_sentence(&screen.refused(sent(nothing, Vec::new())).await);

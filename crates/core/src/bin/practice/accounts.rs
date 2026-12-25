@@ -174,6 +174,10 @@ impl Agent for Actor {
     })
   }
 
+  fn takes_messages(&self) -> bool {
+    true
+  }
+
   fn source_of_usage(&self) -> Source {
     match &self.account.agent {
       agent if !usage::is_told(agent) => Source::Nobody,

@@ -129,6 +129,7 @@ impl Puppet {
             return steps;
           }
         }
+        Event::Took(message) => panic!("{message} was given to nobody"),
         Event::End(end) => panic!("{end:?} after {steps:?}"),
       }
     }
@@ -408,7 +409,7 @@ async fn live_codex_question_command_and_helper_name_their_step() {
   let room = office.room(Mode::Write).await;
   let mut screen = Screen::of(&room);
   room
-    .say(message("Do it."), &with(CODEX), &CancellationToken::new())
+    .say(message("Do it."), &with(CODEX), None, &CancellationToken::new())
     .await
     .unwrap();
 

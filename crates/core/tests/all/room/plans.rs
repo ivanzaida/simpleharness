@@ -28,7 +28,7 @@ async fn begins(office: &Office, room: &Arc<Room>, account: &str, play: Scene) -
   office.cast.plays(account, play);
   let screen = Screen::of(room);
   room
-    .say(message("Fix it."), &with(account), &CancellationToken::new())
+    .say(message("Fix it."), &with(account), None, &CancellationToken::new())
     .await
     .unwrap();
   screen
@@ -214,7 +214,7 @@ async fn present_plan_goes_with_a_turn_that_is_stopped() {
   for _ in 0..2 {
     office.cast.plays(CLAUDE, scene(shows));
     room
-      .say(message("Fix it."), &with(CLAUDE), &CancellationToken::new())
+      .say(message("Fix it."), &with(CLAUDE), None, &CancellationToken::new())
       .await
       .unwrap();
     let (number, _) = shown(&mut screen).await;
@@ -344,7 +344,7 @@ async fn present_plan_allows_nothing_that_cannot_be_saved() {
     scene(async |stage: Stage| drop(stage.uses("write_file", writes()).await)),
   );
   room
-    .say(message("Write it."), &with(CLAUDE), &CancellationToken::new())
+    .say(message("Write it."), &with(CLAUDE), None, &CancellationToken::new())
     .await
     .unwrap();
   screen.allow(|_| false).await;

@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::future::pending;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
@@ -18,7 +18,7 @@ use super::database::{self, Session};
 use super::history::{self, History};
 use super::shared::{Instead, New, Shared, Waiting, WithFiles};
 use super::{Answerer, ChatError};
-use crate::agent::{self, AgentError, EarlierPicturesInWords, Part};
+use crate::agent::{self, AgentError, EarlierPicturesInWords, Letters, Mail, Meanwhile, Part};
 use crate::event::{End, Ended, Event, Failure, FailureKind, Step};
 use crate::question::{Asked, Question};
 use crate::tools::change::News;
@@ -128,6 +128,28 @@ impl Running {
     }
     self.remembered = self.session.clone();
     Some(self.given.session(Some(self.session.clone()?)))
+  }
+}
+
+/// It holds nothing, for an agent can keep it for as long as it likes.
+struct OfTurn {
+  chat: Weak<Shared>,
+  begun: u64,
+}
+
+impl Letters for OfTurn {
+  fn is_empty(&self) -> bool {
+    let chat = self.chat.upgrade();
+    chat.is_none_or(|chat| !chat.state().has_for(self.begun))
+  }
+
+  fn give(&self) -> BoxFuture<'_, Vec<Meanwhile>> {
+    Box::pin(async {
+      match self.chat.upgrade() {
+        Some(chat) => chat.give(self.begun).await,
+        None => Vec::new(),
+      }
+    })
   }
 }
 
@@ -274,9 +296,12 @@ impl Keeper {
     let stop = CancellationToken::new();
     let (instead, by) = match back.instead {
       Some((said, by)) => {
-        let begun = by.begun();
-        let stop = stop.clone();
-        (Some(Instead { said, begun, stop }), Some(by))
+        let instead = Instead {
+          said,
+          by: by.clone(),
+          stop: stop.clone(),
+        };
+        (Some(instead), Some(by))
       }
       None => (None, None),
     };
@@ -321,8 +346,12 @@ impl Keeper {
       in_words,
       parts,
     };
+    let mail = Mail::new(OfTurn {
+      chat: Arc::downgrade(&self.shared),
+      begun: given.begun,
+    });
     self.turn = Some(Running {
-      events: agent::start(by.agent, turn, given.stop.clone()),
+      events: agent::start_with_mail(by.agent, turn, mail, given.stop.clone()),
       given,
       goes_on: session.is_some(),
       session,
@@ -363,10 +392,14 @@ impl Keeper {
           state.append(new);
         });
       }
+      Some(Event::Took(waiting)) => self.shared.change(|state| state.enter_meanwhile(waiting)),
       Some(Event::End(End::Failed(AgentError::SessionLost { .. }))) if turn.goes_on && !turn.heard => {
         if let Some(turn) = self.turn.take() {
           let lost = turn.given.session(None);
-          self.shared.change(|state| state.remember(lost));
+          self.shared.change(|state| {
+            state.remember(lost);
+            state.nobody_has();
+          });
           self.begin(turn.given, true).await;
         }
       }
