@@ -5,17 +5,21 @@ use std::time::Duration;
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, FocusHandle, Timeout};
 use lurq::app::theme::IconSize;
-use lurq::components::{self, Column};
+use lurq::components::{self, Column, Text};
 use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{ScrollState, ShrinkLimit};
+use lurq::layout::quad::RichTextSpan;
+use lurq::layout::text_style::TextStyle;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::ui::ButtonSize;
+use simpleharness_link::later::Times;
 use simpleharness_link::visible::written_out;
 
+use crate::clock::Clock;
 use crate::controls::{icon_button, scroll, tip};
-use crate::i18n::Words;
+use crate::i18n::{Part, Words};
 use crate::keys::Keys;
 use crate::pane::{begin, in_one_line, joined};
 use crate::rows::{cut, noted};
@@ -53,6 +57,30 @@ pub enum Goes {
   Asked {
     agent: String,
   },
+  Planned {
+    times: Times,
+  },
+  /// It was for a time that is over, in milliseconds since 1970, and somebody has to send it now.
+  Missed {
+    was_for: u64,
+    why: Option<Missed>,
+  },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Missed {
+  ComputerWasOff,
+  Said(Arc<str>),
+}
+
+impl Goes {
+  fn is_waiting(&self) -> bool {
+    !matches!(self, Self::Planned { .. })
+  }
+
+  fn repeats(&self) -> bool {
+    matches!(self, Self::Planned { times } if times.every.is_some())
+  }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,6 +138,10 @@ struct Kept {
 impl Places {
   fn kept(&self) -> MutexGuard<'_, Kept> {
     self.kept.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
+  fn is_empty(&self) -> bool {
+    self.kept().places.is_empty()
   }
 
   fn is_new(&self, number: u64) -> bool {
@@ -180,13 +212,18 @@ impl Component for Rows {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Waiting { id, messages, on_press } = ctx.props::<Waiting>().clone();
-    let last = messages.last().map(|message| message.number);
-    if last.is_some_and(|last| self.places.is_new(last)) {
-      self.scrolled.set_scroll_pending(0.0, f32::MAX);
-    }
+    let new = messages.iter().rposition(|message| self.places.is_new(message.number));
+    let is_first = self.places.is_empty();
     let places = self
       .places
       .take(messages.iter().map(|message| message.number).collect());
+    if let Some(new) = new {
+      // Those that are planned stand below, and what was sent just now is among the others.
+      let waiting = messages.iter().filter(|message| message.goes.is_waiting()).count();
+      let shown = if is_first { waiting.saturating_sub(1) } else { new };
+      let place = places.iter().position(|place| *place == messages[shown].number);
+      self.brings_into_view(place.unwrap_or_default());
+    }
     match self.places.has_empty() {
       true => self.rested.restart(),
       false => self.rested.cancel(),
@@ -244,6 +281,19 @@ impl Component for Rows {
         leaves();
       })
       .child(scroll(rows).max_height(MOST).scroll_state(self.scrolled.clone()))
+  }
+}
+
+impl Rows {
+  fn brings_into_view(&self, place: usize) {
+    let top = Space::Xs.px() + place as f32 * height::FIELD;
+    let bottom = top + height::FIELD + Space::Xs.px();
+    let seen = self.scrolled.scroll_y();
+    if top < seen + Space::Xs.px() {
+      self.scrolled.set_scroll_pending(0.0, top - Space::Xs.px());
+    } else if bottom > seen + MOST {
+      self.scrolled.set_scroll_pending(0.0, bottom - MOST);
+    }
   }
 }
 
@@ -351,13 +401,22 @@ impl Row {
         .id(id)
         .mount(ctx)
     };
-    let changes = button(
-      Press::Change,
-      "pencil",
-      "waiting.change_message",
-      words.t("waiting.change"),
-    );
-    let removes = button(Press::Remove, "x", "waiting.remove_message", words.t("common.remove"));
+    let (change, remove, removes) = match &message.goes {
+      goes if goes.repeats() => (
+        "waiting.change_planned",
+        "waiting.stop_series",
+        "waiting.stop_repeating",
+      ),
+      Goes::Planned { .. } => ("waiting.change_planned", "waiting.remove_planned", "common.remove"),
+      Goes::Missed { .. } => (
+        "waiting.change_planned",
+        "waiting.remove_planned",
+        "waiting.remove_this_one",
+      ),
+      _ => ("waiting.change_message", "waiting.remove_message", "common.remove"),
+    };
+    let changes = button(Press::Change, "pencil", change, words.t("waiting.change"));
+    let removes = button(Press::Remove, "x", remove, words.t(removes));
     let sends = message.can_go_now.then(|| {
       button(
         Press::SendNow,
@@ -375,6 +434,7 @@ impl Row {
 
 fn goes(ctx: &mut Ctx, words: &Words, goes: &Goes) -> Element {
   let says = match goes {
+    Goes::Planned { .. } | Goes::Missed { .. } => return ctx.mount_keyed::<AtItsTime>("time", goes.clone()),
     Goes::Now => words.t("waiting.now"),
     Goes::AfterStep => words.t("waiting.after_step"),
     Goes::AfterTurn { agent } => words.t_args("waiting.after_turn", [("agent", written_out(agent))]),
@@ -384,5 +444,59 @@ fn goes(ctx: &mut Ctx, words: &Words, goes: &Goes) -> Element {
   match goes {
     Goes::NotSent { why: Some(why) } => tip(why).mount(ctx, noted(&says, Type::Label, Shade::Soft)),
     _ => cut(&says, Type::Label).detail().into(),
+  }
+}
+
+/// By itself, because "tomorrow" is "today" at midnight.
+struct AtItsTime {
+  clock: Clock,
+}
+
+impl Component for AtItsTime {
+  type Props = Goes;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self { clock: Clock::of(ctx) }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let (goes, words) = (ctx.props::<Goes>().clone(), Words::of(ctx));
+    let (now, zone) = (self.clock.by_the_minute(), self.clock.zone());
+    match goes {
+      Goes::Planned { times } => {
+        let says = words.planned_with_the_next(&times, now, &zone);
+        match words.planned_end(&times, now, &zone) {
+          Some(end) => tip(&end).mount(ctx, noted(&says, Type::Label, Shade::Soft)),
+          None => cut(&says, Type::Label).detail().into(),
+        }
+      }
+      Goes::Missed { was_for, why } => {
+        let when = words.for_time(was_for, now, &zone);
+        let parts = words.t_parts("waiting.was_for").into_iter().map(|part| match part {
+          Part::Text(text) => (text, Shade::Soft),
+          Part::Place(name) if name == "when" => (when.to_string(), Shade::Soft),
+          Part::Place(_) => (words.t("waiting.not_sent").to_string(), Shade::Attention),
+        });
+        let look = ctx.theme();
+        let spans = parts.map(|(text, shade)| {
+          let style = TextStyle {
+            color: look.palette_color(shade),
+            ..look.typography_style(Type::Label)
+          };
+          RichTextSpan::new(text, style)
+        });
+        let spans: Vec<RichTextSpan> = spans.collect();
+        let says = Text::rich(spans).nowrap().flex_shrink(0.0);
+        let why = why.map(|why| match why {
+          Missed::ComputerWasOff => words.t("waiting.computer_was_off"),
+          Missed::Said(why) => why,
+        });
+        match why {
+          Some(why) => tip(&why).mount(ctx, components::Row::new().child(says)),
+          None => says.into(),
+        }
+      }
+      _ => Column::new().into(),
+    }
   }
 }

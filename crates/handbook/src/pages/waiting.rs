@@ -7,9 +7,11 @@ use lurq::core::Signal;
 use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
+use simpleharness_link::later::{End, Every, Times};
+use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::theme::Space;
-use simpleharness_ui::waiting::{Goes, Message, OnPress, Waiting};
+use simpleharness_ui::waiting::{Goes, Message, Missed, OnPress, Waiting};
 
 use crate::pages::Page;
 use crate::show::{all, component};
@@ -25,7 +27,10 @@ const CODEX: &str = "Codex";
 const LONG: &str = "If clippy only complains about older code, leave that for another day.\n\nIf it complains about what is \
   new, change that first, run it once more, and only then write the message for the commit.";
 
-fn draw(_: &mut Ctx) -> Element {
+const MINUTE: u64 = 60_000;
+const DAY: u64 = 24 * 60 * MINUTE;
+
+fn draw(ctx: &mut Ctx) -> Element {
   let step = || Goes::AfterStep;
   let turn = |agent: &str| Goes::AfterTurn {
     agent: agent.to_owned(),
@@ -84,14 +89,76 @@ fn draw(_: &mut Ctx) -> Element {
       ],
     ),
   ];
+  let now = Clock::of(ctx).now();
+  let at = |minutes: u64| now + minutes * MINUTE;
+  let nine = at(18 * 60 + 40);
+  let planned = |message: Message, next, every, times_left: Option<u32>| Message {
+    goes: Goes::Planned {
+      times: Times {
+        next,
+        every,
+        clock: "09:00".to_owned(),
+        end: times_left.map(|times_left| End {
+          last: next + 6 * DAY,
+          times_left,
+        }),
+      },
+    },
+    ..message
+  };
+  let import = || {
+    message(
+      CLAUDE,
+      "Look at the log of the nightly import and mend what broke.",
+      step(),
+    )
+  };
+  let files = || message(CLAUDE, "Look whether the new files are there.", step());
+  let every_weekday = || planned(import(), nine, Some(Every::Weekday), None);
+  let missed = |message: Message, was_for, why| Message {
+    goes: Goes::Missed { was_for, why },
+    can_go_now: true,
+    ..message
+  };
+  let of_planned = [
+    (
+      "Planned ones stand below, the next one first",
+      "planned",
+      vec![
+        crlf(step()),
+        planned(files(), at(30), Some(Every::Minutes(30)), Some(6)),
+        every_weekday(),
+      ],
+    ),
+    (
+      "While none works the arrow sends one now. What was missed has a row of its own",
+      "missed",
+      vec![
+        missed(
+          review(step()),
+          at(0) - 6 * DAY + 250 * MINUTE,
+          Some(Missed::ComputerWasOff),
+        ),
+        missed(
+          import(),
+          at(0) - 320 * MINUTE,
+          Some(Missed::Said("Claude Code is signed out.".into())),
+        ),
+        sent_at_will(every_weekday()),
+      ],
+    ),
+  ];
   let narrow = vec![
     crlf(step()),
     with_pictures(review(turn("Ollama on the workstation in the studio")), 2),
     review(not_sent(None)),
+    missed(import(), at(0) - 320 * MINUTE, None),
+    every_weekday(),
   ];
   let begins = |id, messages| Begins { id, messages };
   let shown = states
     .into_iter()
+    .chain(of_planned)
     .fold(component("waiting::Waiting"), |shown, (word, id, messages)| {
       shown.within(COLUMN, word, tried(begins(id, messages)))
     });
