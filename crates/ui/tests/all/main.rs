@@ -9,6 +9,7 @@ mod browser;
 mod clock;
 mod code;
 mod coloured;
+mod command_menu;
 mod controls;
 mod details;
 mod dialogs;
