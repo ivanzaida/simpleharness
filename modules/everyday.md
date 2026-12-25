@@ -382,7 +382,7 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
 - **Files.** `crates/core/src/tools/commands.rs` and `commands/`; `conversation/waiting.rs` of task 85 and what goes with it; `work/room.rs`; `instructions.rs`; `link/src/chat.rs`; the agents that practise; `crates/ui`
   and `crates/app` for the line in the chat, `side/` for the pane of the tasks; `docs/tools/commands.md`, `PLAN.md`.
 - **Given.** Task 85: how something reaches an agent within its turn, and how it begins the next one. It has to be merged first. The frames `woken-by-a-task`,
-  `woken-not-told`, `woken-enough` and `item-later`, on the page `V2 - Waking and Later`; the user has not said yes to them yet, and the runner's part does not wait for that.
+  `woken-not-told`, `woken-enough` and `item-later`, on the page `Waking and Later`; the user has said yes to them.
 - **Done when.**
   - A command that goes to the background, asked for or because it took long, tells its agent when it ends. `run_command` has `wake` for something else: `never`, or a pattern as `search` takes it, which tells
     of each line that fits as well; lines that come close together are told at once, at most every 30 seconds.
@@ -405,7 +405,7 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
 - **Files.** A new `crates/core/src/tools/schedule.rs`, a new `conversation/later.rs` with a table of its own, `work/room.rs`, `work/program.rs` where the runner ends by itself, `work/room/kit.rs`; `link`; the message
   box, the rows above it and the approval in `crates/ui` and `crates/app`; `docs/tools.md`, a page of its own there, `PLAN.md`.
 - **Given.** Tasks 85 and 86: the rows of what waits, the pencil and the cross. The frames `send-later-menu`, `send-later-a-time`, `messages-planned`, `message-missed`, `schedule-to-allow` and `item-later`, on the page
-  `V2 - Waking and Later`; the user has not said yes to them yet.
+  `Waking and Later`; the user has said yes to them.
 - **Done when.**
   - Once something is in the box a small clock stands right of the "+", "Send later": in an hour, tomorrow at 9:00, or at another time, with a day, a time and whether again: every day, every weekday, every so many
     minutes, five at least. Send stays where it is and as it is. A time that is over or no time at all says so there. What is planned stands in the rows above the box with its time, a pencil and a cross, and, while
@@ -461,7 +461,7 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
 - **Goal.** What tasks 93 and 94 do in the runner can be seen and used in the window, and all three go into `master` together.
 - **Files.** `crates/ui`: new parts with their pages in the handbook, `message_box.rs`, `waiting.rs`, `sidebar.rs`; `crates/app`: `chat/`, `story/`, `sidebar/`, `side/`; their texts; `PLAN.md`.
 - **Given.** The runner's parts are approved and on `worktree-wf_619a162a-28c-3` (93) and `worktree-wf_30e096b8-b30-3` (94). They are not in the module's branch, for without this task an agent would go on by itself with no word
-  of why. `link/src/woken.rs` and `docs/tools/later.md` say what the runner tells and takes. The nine frames of the page `V2 - Waking and Later`, as pictures in `target/frames`. It begins once the user has said yes to them.
+  of why. `link/src/woken.rs` and `docs/tools/later.md` say what the runner tells and takes. The nine frames of the page `Waking and Later`, as pictures in `target/frames`. It begins once the user has said yes to them.
 - **Done when.**
   - All that the frames show, in each state of `item-later`, dark and light, in a narrow window and by keyboard; what sections 93 and 94 say about the window.
   - The quiet line stands for `Woken` and `WokenMeanwhile`, also after a restart, in a chat that was retold and in one that was forked. "Tell it now", "Tell it with ..." and "Go on" do what they say.
