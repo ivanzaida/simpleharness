@@ -215,7 +215,6 @@ pub enum AgentError {
   OutOfMoney { agent: String },
   #[error("{}", self.told())]
   SessionLost { agent: String },
-  /// The documented ones serve whoever knows none, and nobody who knows some.
   #[error("{}", self.told())]
   ModelsUnsaid {
     agent: &'static str,

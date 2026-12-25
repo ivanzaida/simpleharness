@@ -20,7 +20,6 @@ pub struct InPlace {
 
 #[derive(Clone)]
 pub struct List {
-  /// Those that are gone stay, and those that are new come last.
   pub models: Arc<[Model]>,
   begun_with: usize,
   newest: Arc<[Model]>,
@@ -29,8 +28,8 @@ pub struct List {
 #[derive(Default)]
 struct Hits {
   query: String,
-  /// By account and model. An account that is missing had not told its models yet.
-  places: HashMap<String, HashMap<String, usize>>,
+  /// An account that is missing had not told its models yet.
+  place_by_account_and_model: HashMap<String, HashMap<String, usize>>,
 }
 
 pub struct Found {
@@ -134,7 +133,6 @@ impl InPlace {
     self.filled(own.unwrap_or_else(begins))
   }
 
-  /// What was found stays until another `query` comes. Only an account that tells its models for the first time adds to it.
   pub fn search(
     &self,
     groups: impl IntoIterator<Item = Vec<Account>>,
@@ -143,10 +141,11 @@ impl InPlace {
     of: impl Fn(&Account) -> String,
   ) -> Search {
     let mut hits = mem::take(&mut *lock(&self.hits));
-    if hits.query != query || hits.places.values().all(HashMap::is_empty) {
+    let has_found_none = hits.place_by_account_and_model.values().all(HashMap::is_empty);
+    if hits.query != query || has_found_none {
       hits = Hits {
         query: query.to_owned(),
-        places: HashMap::new(),
+        place_by_account_and_model: HashMap::new(),
       };
     }
     let (mut found, mut told, mut is_asking) = (Vec::new(), Vec::new(), false);
@@ -157,7 +156,7 @@ impl InPlace {
         let Some(list) = self.list(&account.id) else {
           continue;
         };
-        let (of, before) = (of(&account), hits.places.get(&account.id));
+        let (of, before) = (of(&account), hits.place_by_account_and_model.get(&account.id));
         let ticked = self.ticked(chosen, &account).model;
         let mut beside = names_not_listed(&self.known, &account, list.begun(), ticked.as_deref());
         beside.retain(|name| list.models.iter().all(|model| model.id != *name));
@@ -178,12 +177,13 @@ impl InPlace {
       of_group.sort_by_key(|own| own.limit.is_some());
       found.extend(of_group);
     }
-    let place = |own: &Found| hits.places.get(&own.account.id)?.get(&own.model).copied();
+    let places = &mut hits.place_by_account_and_model;
+    let place = |own: &Found| places.get(&own.account.id)?.get(&own.model).copied();
     found.sort_by_key(|own| place(own).unwrap_or(usize::MAX));
 
-    hits.places = told.into_iter().map(|account| (account, HashMap::new())).collect();
+    *places = told.into_iter().map(|account| (account, HashMap::new())).collect();
     for (place, own) in found.iter().enumerate() {
-      let of_account = hits.places.entry(own.account.id.clone()).or_default();
+      let of_account = places.entry(own.account.id.clone()).or_default();
       of_account.insert(own.model.clone(), place);
     }
     *lock(&self.hits) = hits;
