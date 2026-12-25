@@ -14,7 +14,7 @@ use simpleharness_link::settings::Theme;
 use simpleharness_link::told;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::i18n;
-use simpleharness_ui::marks::{Colours, Corners, Cursor, Does, Frame, Line, Press, Says, Sign};
+use simpleharness_ui::marks::{ChatName, Colours, Corners, Cursor, Does, Frame, Line, Press, Says, Sign};
 use simpleharness_ui::theme::{self, Shade};
 
 use crate::drawn::THEMES;
@@ -471,11 +471,13 @@ fn marks_that_change_render_nothing_beside_them() {
 
 fn every_state() -> Vec<Says> {
   vec![
+    Says::Starts("Paint".into()),
     Says::Uses("Parcel List".into()),
     Says::UsesMonitors(1),
     Says::UsesMonitors(2),
     Says::HasYourMouse,
     Says::WaitsForYou,
+    Says::WaitsForTheMouse("Codex".into()),
     Says::NeedsYourYes,
     Says::Asks,
     Says::Plans,
@@ -516,11 +518,13 @@ fn text_without_symbols(screen: &Screen) -> String {
 #[test]
 fn marks_sign_says_what_is_going_on() {
   let says = [
+    ("Claude Code is starting Paint Stop", "Stop"),
     ("Claude Code is using Parcel List Stop", "Stop"),
     ("Claude Code is using 1 monitor Stop", "Stop"),
     ("Claude Code is using 2 monitors Stop", "Stop"),
     ("Claude Code has your mouse and keyboard Stop Esc", "Stop Esc"),
     ("Claude Code waits while you use the PC Stop Esc", "Stop Esc"),
+    ("Claude Code waits for the mouse, Codex has it Stop", "Stop"),
     ("Claude Code needs your yes Open chat", "Open chat"),
     ("Claude Code has a question Open chat", "Open chat"),
     ("Claude Code has a plan Open chat", "Open chat"),
@@ -703,4 +707,51 @@ fn marks_shadow_reaches_as_far_as_the_sign_says() {
     (shadow.blur - shadow.offset_y, shadow.blur + shadow.offset_y)
   );
   assert_eq!(shadow.offset_x, 0.0);
+}
+
+#[test]
+fn marks_shadow_alone_lies_where_the_sign_casts_it() {
+  let sign = sign(Says::Uses("Parcel List".into()), false);
+  let casts = |screen: &Screen| {
+    let shadows = screen.painted().into_iter().filter_map(|quad| match quad.content {
+      QuadContent::BoxShadow(shadow) => Some((quad.x, quad.y, quad.width, quad.height, shadow.blur, shadow.offset_y)),
+      _ => None,
+    });
+    shadows.collect::<Vec<_>>()
+  };
+  let around = Sign::SHADOW;
+  let whole = sign.clone();
+  let with_the_sign = Screen::of(SIZE, move |_| {
+    let place = Row::new().overflow_visible().absolute_position(around.left, around.top);
+    Stack::new().size(ALL, ALL).child(place.child(whole.clone())).into()
+  });
+  let alone = Screen::of(SIZE, move |ctx| sign.shadow(ctx.app_ref()).into());
+  assert_eq!(casts(&alone).len(), 1);
+  assert_eq!(casts(&alone), casts(&with_the_sign));
+  let empty = Screen::of(SIZE, |_| Row::new().into());
+  assert_eq!(alone.painted().len(), empty.painted().len() + 1);
+}
+
+#[test]
+fn marks_name_of_a_chat_has_the_size_that_it_says_and_a_long_one_is_cut() {
+  let mut app = App::new();
+  theme::install(&mut app);
+  i18n::install(&app, &[]);
+  let long = "The first boat of the winter and the train in Dagebüll, once more from the beginning";
+  for (name, is_cut) in [
+    ("Last CSV row missing", false),
+    (long, true),
+    ("One\nTwo", false),
+    ("", false),
+  ] {
+    let name = ChatName(name.into());
+    let (width, height) = name.size(&app);
+    let shown = name.clone();
+    let mut screen = Screen::of((800, 200), move |_| Row::new().id("name").child(shown.clone()).into());
+    let bounds = screen.bounds("name");
+    assert_eq!((bounds.width, bounds.height), (width, height), "{name:?}");
+    assert_eq!((width.fract(), height), (0.0, 23.0));
+    assert!(width <= 320.0 && screen.sticks_out_of("name").is_empty());
+    assert_eq!(screen.text("name").ends_with('…'), is_cut);
+  }
 }

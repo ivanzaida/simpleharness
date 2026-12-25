@@ -4,11 +4,13 @@
   "needs_your_yes": "{{agent}} needs your yes",
   "open_chat": "Open chat",
   "plans": "{{agent}} has a plan",
+  "starts": "{{agent}} is starting {{app}}",
   "uses": "{{agent}} is using {{app}}",
   "uses_monitors": {
     "one": "{{agent}} is using {{count}} monitor",
     "other": "{{agent}} is using {{count}} monitors"
   },
+  "waits_for_the_mouse": "{{agent}} waits for the mouse, {{other}} has it",
   "waits_for_you": "{{agent}} waits while you use the PC",
   "was_stopped": "{{agent}} was stopped"
 }
