@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::Router;
 use axum::extract::Request;
@@ -18,7 +19,7 @@ use rmcp::{ErrorData, ServerHandler};
 use serde_json::json;
 use simpleharness_core::mcp::{Server, ServerPlace};
 use tokio::sync::{Notify, watch};
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 use tokio_util::task::AbortOnDropHandle;
 
 use super::words::told;
@@ -35,6 +36,8 @@ struct Modern {
   is_quiet: bool,
   hangs_up: Arc<Notify>,
   breaks_off: Arc<AtomicBool>,
+  begun: Arc<Notify>,
+  goes_on: Arc<Notify>,
 }
 
 impl Modern {
@@ -109,6 +112,10 @@ impl ServerHandler for Modern {
     request: CallToolRequestParams,
     _: RequestContext<RoleServer>,
   ) -> Result<rmcp::model::CallToolResponse, ErrorData> {
+    if request.name == "long" {
+      self.begun.notify_one();
+      self.goes_on.notified().await;
+    }
     Ok(CallToolResult::success(vec![ContentBlock::text(request.name.to_string())]).into())
   }
 
@@ -170,4 +177,35 @@ async fn servers_without_a_session_are_heard_anew_once_they_were_gone() {
     let words = told(&chat);
     assert!(words.ends_with("\n\n> Take `two` first."), "{words}");
   }
+}
+
+#[tokio::test]
+async fn servers_that_a_long_call_kept_from_being_heard_anew_are_heard_after_it() {
+  let modern = Modern::default();
+  modern.has(&["long"], "Take `long` first.");
+  let (server, _served) = modern.serve().await;
+  let chat = Chat::new();
+  chat.servers.set(vec![server]);
+  assert_eq!(chat.ready("new").await, ["long"]);
+  let mut listed = modern.listed.subscribe();
+  let all_asked = timeout(SOON, listed.wait_for(|times| *times == 2)).await;
+  all_asked.expect("the last look at its tools").unwrap();
+
+  let started_again_meanwhile = async {
+    modern.begun.notified().await;
+    modern.has(&["two"], "Take `two` first.");
+    modern.hangs_up.notify_one();
+    chat.tools_are("new", &["two"]).await;
+    let words = told(&chat);
+    assert!(words.ends_with("\n\n> Take `long` first."), "{words}");
+    modern.goes_on.notify_one();
+  };
+  let (answer, ()) = tokio::join!(chat.call("new__long", json!({})), started_again_meanwhile);
+  succeeds(answer);
+  let is_heard = async {
+    while !told(&chat).ends_with("\n\n> Take `two` first.") {
+      sleep(Duration::from_millis(20)).await;
+    }
+  };
+  timeout(SOON, is_heard).await.expect("the new words");
 }

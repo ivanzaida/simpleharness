@@ -73,6 +73,8 @@ pub struct Quota {
   /// `None` also if it is off.
   pub extra: Option<ExtraUsage>,
   pub money: Vec<Money>,
+  /// Never by the word of a key that only knows what it may spend itself: its account can have nothing.
+  pub account_can_pay: bool,
   /// `None` also if the account has none to use up.
   pub credits: Option<Credits>,
 }

@@ -152,6 +152,8 @@ impl View {
       view.call("Network.enable", json!({})),
       view.call("Runtime.enable", json!({})),
       view.call("Log.enable", json!({})),
+      // A page that answers nothing could not be told to begin with it.
+      view.call("Performance.enable", json!({})),
       // Told of it, the agent gives the file in another way. Without this the browser says nothing.
       view.call("Page.setInterceptFileChooserDialog", json!({"enabled": true})),
       // Otherwise a page that is behind another one believes that nobody looks at it.
