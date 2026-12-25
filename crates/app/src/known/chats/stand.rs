@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{Entry, Next, What};
+use simpleharness_link::chat::{Entry, Goes, Next, Waiting, What};
 use simpleharness_link::messages::Reply;
 use simpleharness_link::project::Surroundings;
 use simpleharness_link::task::{Task, TaskState};
@@ -25,6 +25,9 @@ pub struct Stand {
   story: Story,
   tasks: Arc<[Arc<Task>]>,
   files: Arc<[Arc<Edited>]>,
+  waiting: Arc<[Arc<Waiting>]>,
+  /// The window alone has these, until there is a runner again.
+  go_back_later: Vec<Arc<Waiting>>,
   look: Option<Look>,
   works: Works,
   told_end: u64,
@@ -83,6 +86,7 @@ pub struct View {
   told: Told,
   tasks: Arc<[Arc<Task>]>,
   files: Arc<[Arc<Edited>]>,
+  waiting: Arc<[Arc<Waiting>]>,
   around: Option<Arc<Surroundings>>,
 }
 
@@ -93,6 +97,7 @@ impl View {
       told: Told::default(),
       tasks: Arc::default(),
       files: Arc::default(),
+      waiting: Arc::default(),
       around: None,
     }
   }
@@ -104,6 +109,8 @@ impl View {
     set(&chat.helpers, told.helpers);
     set(&chat.context, told.context);
     set(&chat.answers, told.answers);
+    // Right after the lines, for one that an agent has got goes over to those.
+    set(&chat.waiting, self.waiting);
     set(&chat.tasks, self.tasks);
     set(&chat.files, self.files);
     set(&chat.surroundings, self.around);
@@ -128,6 +135,8 @@ impl Stand {
       story: Story::default(),
       tasks: Arc::default(),
       files: Arc::default(),
+      waiting: Arc::default(),
+      go_back_later: Vec::new(),
       look: None,
       works: Works::default(),
       told_end: 0,
@@ -172,6 +181,23 @@ impl Stand {
       }),
     });
     self.view.tasks = tasks.collect();
+    self.waiting = self.waiting.iter().map(not_sent).collect();
+    self.view.waiting = with(&self.waiting, &self.go_back_later);
+  }
+
+  pub fn goes_back_later(&mut self, row: &Arc<Waiting>) {
+    self.go_back_later.push(not_sent(row));
+    self.view.waiting = with(&self.view.waiting, &self.go_back_later);
+  }
+
+  pub fn went_back(&mut self, number: u64, is_taken: bool) {
+    let is_it = |row: &mut Arc<Waiting>| row.number == number;
+    let own: Vec<_> = self.go_back_later.extract_if(.., is_it).collect();
+    match is_taken {
+      // The runner can tell of it later than it answers.
+      true => self.waiting = with(&self.waiting, &own),
+      false => self.view.waiting = without(&self.view.waiting, &own),
+    }
   }
 
   pub fn leave(&mut self) -> Option<u64> {
@@ -209,6 +235,11 @@ impl Stand {
             Next::Back(to) => self.works.last_end = self.works.last_end.min(*to),
           }
           self.look.as_mut()?.hears(&next);
+          if let Next::Waiting { waiting, .. } = &next {
+            self.waiting = as_before(&self.waiting, waiting.clone());
+            let is_told = |row: &Arc<Waiting>| waiting.iter().any(|told| told.number == row.number);
+            self.go_back_later.retain(|row| !is_told(row));
+          }
           self.story.take(next);
         }
         OfLook::Tasks(tasks) => {
@@ -239,6 +270,7 @@ impl Stand {
     self.view.told = self.story.told();
     self.view.tasks = self.tasks.clone();
     self.view.files = self.files.clone();
+    self.view.waiting = with(&self.waiting, &self.go_back_later);
     let has_ended = self.works.last_end > until.max(self.told_end);
     self.told_end = self.told_end.max(self.works.last_end);
     has_ended
@@ -309,6 +341,33 @@ impl Works {
       });
     }
   }
+}
+
+fn not_sent(row: &Arc<Waiting>) -> Arc<Waiting> {
+  match row.goes {
+    Goes::NotSent(_) => row.clone(),
+    Goes::Now | Goes::AfterStep | Goes::AfterTurn(_) => Arc::new(Waiting {
+      goes: Goes::NotSent(None),
+      ..Waiting::clone(row)
+    }),
+  }
+}
+
+/// A runner that begins anew puts them where their numbers say as well.
+fn with(rows: &[Arc<Waiting>], others: &[Arc<Waiting>]) -> Arc<[Arc<Waiting>]> {
+  let mut all = rows.to_vec();
+  for other in others {
+    if all.iter().all(|row| row.number != other.number) {
+      let behind = all.iter().position(|row| row.number > other.number);
+      all.insert(behind.unwrap_or(all.len()), other.clone());
+    }
+  }
+  all.into()
+}
+
+fn without(rows: &[Arc<Waiting>], others: &[Arc<Waiting>]) -> Arc<[Arc<Waiting>]> {
+  let stays = |row: &&Arc<Waiting>| others.iter().all(|other| other.number != row.number);
+  rows.iter().filter(stays).cloned().collect()
 }
 
 fn as_before<T: PartialEq>(before: &Arc<[Arc<T>]>, now: Vec<T>) -> Arc<[Arc<T>]> {

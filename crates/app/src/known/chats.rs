@@ -1,10 +1,12 @@
 mod list;
 mod sending;
 mod stand;
+mod waiting;
 
 pub use list::OfList;
 pub use sending::{send, stop, try_again, waits, waits_no_more};
 pub use stand::OfLook;
+pub use waiting::{put_back, put_back_all, send_now, take_out};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

@@ -4,9 +4,9 @@ use serde_json::Value;
 use simpleharness_link::approval::{Decision, FileChange, Mode};
 use simpleharness_link::changes::{Edited, Lines, Returning};
 use simpleharness_link::chat::{
-  Begun, Changed, ChatId, Entry, Listed, Message, Now, Outcome, Picture, Question, Reply, What,
+  Begun, Changed, ChatId, Entry, Goes, Listed, Message, Now, Outcome, Picture, Question, Reply, Waiting, What,
 };
-use simpleharness_link::messages::Shown;
+use simpleharness_link::messages::{Refusal, Shown, TakenOut};
 use simpleharness_link::question::{Choice, Picked, Who};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Image, Step, ToolAnswer, ToolCall};
@@ -26,7 +26,21 @@ pub struct Conversation {
   helper: Option<u32>,
   open: Open,
   base: u64,
+  letters: Vec<Letter>,
+  last_letter: u64,
 }
+
+#[derive(Clone)]
+struct Letter {
+  number: u64,
+  taken: TakenOut,
+  by: Begun,
+  is_sent: bool,
+  is_taken_out: bool,
+  why: Option<Refusal>,
+}
+
+pub(super) const MOST_WAIT: usize = 50;
 
 #[derive(Clone, Default)]
 struct Open {
@@ -87,6 +101,8 @@ impl Conversation {
       helper: None,
       open: Open::default(),
       base: 0,
+      letters: Vec::new(),
+      last_letter: 0,
     }
   }
 
@@ -306,11 +322,163 @@ impl Conversation {
   pub fn ends(&mut self, how: Ended) {
     self.withdraw(|_| true);
     self.listed.ended = Some(Outcome::from(&how));
+    let is_done = how == Ended::Done;
     self.add(What::Ended(how));
     for helper in self.open.helpers.clone() {
       self.helps(helper, HelperNews::Ended(Ended::Stopped));
     }
     self.stop_tasks(|task| !task.background);
+    match is_done {
+      true => self.next_begins(),
+      false => self.holds_back(),
+    }
+  }
+
+  fn works(&self) -> Option<&Begun> {
+    let begun = self.entries.iter().rev().filter(|_| self.open.turn);
+    let mut begun = begun.filter_map(|entry| match &entry.what {
+      What::Begun(by) => Some(by),
+      _ => None,
+    });
+    begun.next()
+  }
+
+  pub fn waiting(&self) -> Vec<Waiting> {
+    let after = |by: &Begun| Goes::AfterTurn(by.agent.clone());
+    let mut ahead = self.works();
+    let mut goes = ahead.map_or(Goes::Now, |_| Goes::AfterStep);
+    let mut all = Vec::new();
+    for letter in self.letters.iter().filter(|letter| !letter.is_taken_out) {
+      let message = &letter.taken.message;
+      let picture = |(at, image): (usize, &Image)| Picture {
+        name: format!("waiting-{}-{at}", letter.number),
+        media_type: image.media_type.clone(),
+      };
+      let waiting = |goes| Waiting {
+        number: letter.number,
+        words: message.text.chars().take(1000).collect(),
+        pictures: message.images.iter().enumerate().map(picture).collect(),
+        by: letter.by.clone(),
+        goes,
+      };
+      if !letter.is_sent {
+        all.push(waiting(Goes::NotSent(letter.why.clone())));
+        continue;
+      }
+      if let Some(ahead) = ahead.filter(|ahead| **ahead != letter.by) {
+        goes = after(ahead);
+      }
+      ahead = Some(&letter.by);
+      all.push(waiting(goes.clone()));
+    }
+    all
+  }
+
+  pub(super) fn is_full(&self) -> bool {
+    self.letters.iter().filter(|letter| !letter.is_taken_out).count() >= MOST_WAIT
+  }
+
+  pub fn waits(&mut self, taken: TakenOut, by: Begun, place: Option<u64>) {
+    let is_its_place = |letter: &Letter| letter.is_taken_out && Some(letter.number) == place;
+    let at = self.letters.iter().position(is_its_place);
+    if let Some(at) = at {
+      self.letters.remove(at);
+    }
+    self.last_letter += 1;
+    let letter = Letter {
+      number: self.last_letter,
+      taken,
+      by,
+      is_sent: true,
+      is_taken_out: false,
+      why: None,
+    };
+    self.letters.insert(at.unwrap_or(self.letters.len()), letter);
+  }
+
+  pub fn take_out(&mut self, number: u64) -> Option<TakenOut> {
+    let mut letters = self.letters.iter_mut();
+    let letter = letters.find(|letter| letter.number == number && !letter.is_taken_out)?;
+    letter.is_taken_out = true;
+    Some(letter.taken.clone())
+  }
+
+  pub(super) fn was_for(&self, number: u64) -> Option<Begun> {
+    let mut letters = self.letters.iter();
+    Some(letters.find(|letter| letter.number == number)?.by.clone())
+  }
+
+  pub(super) fn put_back(&mut self, number: u64, taken: TakenOut, by: Begun) {
+    match self.letters.iter_mut().find(|letter| letter.number == number) {
+      Some(letter) if !letter.is_taken_out => {}
+      Some(letter) => (letter.taken, letter.by, letter.is_taken_out) = (taken, by, false),
+      None => {
+        let behind = self.letters.iter().position(|letter| letter.number > number);
+        let letter = Letter {
+          number,
+          taken,
+          by,
+          is_sent: false,
+          is_taken_out: false,
+          why: None,
+        };
+        self.letters.insert(behind.unwrap_or(self.letters.len()), letter);
+      }
+    }
+    if !self.is_working() {
+      self.next_begins();
+    }
+  }
+
+  pub(super) fn send_now(&mut self, number: u64) {
+    let is_it = |letter: &Letter| letter.number == number && !letter.is_taken_out;
+    let Some(at) = self.letters.iter().position(is_it) else {
+      return;
+    };
+    let mut letter = self.letters.remove(at);
+    (letter.is_sent, letter.why) = (true, None);
+    let is_ahead = |other: &Letter| self.works().is_some_and(|by| other.is_sent && other.by == *by);
+    let ahead = self.letters.iter().take_while(|other| is_ahead(other)).count();
+    let at = if self.works() == Some(&letter.by) { 0 } else { ahead };
+    self.letters.insert(at, letter);
+    if !self.is_working() {
+      self.next_begins();
+    }
+  }
+
+  fn next_letter(&self) -> Option<usize> {
+    self
+      .letters
+      .iter()
+      .position(|letter| letter.is_sent && !letter.is_taken_out)
+  }
+
+  fn next_begins(&mut self) {
+    if let Some(at) = self.next_letter() {
+      let Letter { taken, by, .. } = self.letters.remove(at);
+      self.said_with(&taken.message.text, &taken.message.images);
+      self.begins(&by);
+    }
+  }
+
+  pub fn takes_what_is_for_it(&mut self) {
+    while let Some(at) = self.next_letter()
+      && self.works() == Some(&self.letters[at].by)
+    {
+      let message = self.letters.remove(at).taken.message;
+      let pictures = message.images.iter().map(|image| self.keep(image)).collect();
+      self.add_with(What::SaidMeanwhile(message.text), pictures);
+    }
+  }
+
+  fn holds_back(&mut self) {
+    self.letters.iter_mut().for_each(|letter| letter.is_sent = false);
+  }
+
+  pub fn could_not_go(&mut self, number: u64, why: Refusal) {
+    self.holds_back();
+    let letter = self.letters.iter_mut().find(|letter| letter.number == number);
+    letter.expect("it waits").why = Some(why);
   }
 
   fn withdraw(&mut self, whose: impl Fn(&Who) -> bool) {
@@ -450,6 +618,8 @@ impl Conversation {
       self.listed.ended = Some(Outcome::Interrupted);
     }
     self.listed.now = Now::Idle;
+    self.holds_back();
+    self.letters.retain(|letter| !letter.is_taken_out);
     // Nobody has done anything in it, so it keeps its place in the list.
     self.listed.changed = changed;
     self.tasks.clear();

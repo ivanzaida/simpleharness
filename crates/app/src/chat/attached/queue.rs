@@ -108,6 +108,13 @@ impl Queue {
     self.message = message;
   }
 
+  /// The next one can be on its way by then.
+  pub fn is_settled(&mut self) {
+    if self.message == Message::Taken {
+      self.message = Message::Written;
+    }
+  }
+
   /// Without those of the next message.
   pub fn awaited(&self, draft: &Draft) -> usize {
     let own = self.read.iter().filter(|reading| reading.draft == *draft);
