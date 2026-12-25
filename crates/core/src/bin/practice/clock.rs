@@ -12,7 +12,6 @@ use tokio::sync::watch;
 
 const LOOKS: Duration = Duration::from_millis(200);
 
-/// Goes ahead of the one of Windows by the minutes in a file, for else whoever tries a message for tomorrow waits until then.
 pub struct AheadClock {
   own: Arc<WindowsClock>,
   minutes: Arc<AtomicI64>,

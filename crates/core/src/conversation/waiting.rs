@@ -622,7 +622,6 @@ impl Shared {
       let number = state.goes_now(number).unwrap_or(number);
       state.hears_the_person();
       let works = state.turn.as_ref().map(|turn| turn.by.clone());
-      state.alone.hears_the_person();
       state.change_queue(|queue| queue.send_now(number, works.as_ref()));
       Ok(!is_answering)
     })
