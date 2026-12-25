@@ -94,8 +94,8 @@ Nobody is told by itself, and the chat keeps it for you to pass on, with a butto
 
 - after you have pressed Stop or gone back in the chat, and after the runner was started again, until you say something. Your next
   message brings it along, and so does "Try again";
-- if the account is at its limit or signed out, or something else keeps the turn from beginning. The reason is kept with it, and it
-  can be told with another account of the same agent;
+- if the account is at its limit or signed out, or something else keeps the turn from beginning. The reason is kept with it. While it
+  is the account that keeps it, it can be told with another account of the same agent;
 - after 20 turns in a row that began by themselves, without a message or an answer from you. So an agent that starts one task after
   the other does not use up an account overnight.
 

@@ -17,11 +17,12 @@ use simpleharness_ui::step::Opens;
 use simpleharness_ui::theme::Space;
 use simpleharness_ui::woken::{self as drawn, Press, Tells, Why};
 
-use super::end::again::{free_of_its_agent, model_in};
+use super::end::again::{free_of_its_agent, is_used_up, model_in};
+use super::end::mended::is_mended;
 use super::step::output::AnsweredProps;
 use super::transcript::reading::Reading;
 use crate::desk::Desk;
-use crate::known::OpenChat;
+use crate::known::{Known, OpenChat};
 use crate::place::Pane;
 use crate::story::words::together;
 use crate::story::{Happened, Key, OfTask, Untold, Woken};
@@ -51,10 +52,12 @@ impl Component for WokenLines {
       let props = OneProps {
         chat: chat.clone(),
         key,
+        at,
         of: of.clone(),
         untold: woken.untold.clone().filter(|_| at == last),
       };
-      ctx.mount_keyed::<One>(&format!("{}-{}", of.task, of.begun), props)
+      // The same task can stand there twice.
+      ctx.mount_keyed::<One>(&format!("{}-{}-{at}", of.task, of.begun), props)
     });
     let lines: Vec<Element> = lines.collect();
     Column::new()
@@ -69,13 +72,13 @@ impl Component for WokenLines {
 struct OneProps {
   chat: OpenChat,
   key: Key,
+  at: usize,
   of: OfTask,
   untold: Option<Untold>,
 }
 
-/// Those of a runner that is gone, whose pane there is no more.
 #[derive(Clone, Default)]
-struct OpenBelow(BTreeSet<(u32, u64)>);
+struct OpenWithoutPane(BTreeSet<(usize, u32, u64)>);
 
 #[derive(Clone, Copy, Default, PartialEq)]
 struct IsBeingTold(bool);
@@ -99,21 +102,21 @@ impl Component for One {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
-    let OneProps { chat, key, of, .. } = ctx.props::<OneProps>().clone();
-    let (task, id) = (of.task, (of.task, of.begun));
+    let OneProps { chat, key, at, of, .. } = ctx.props::<OneProps>().clone();
+    let (task, begun) = (of.task, of.begun);
     let has_pane = {
       let tasks = chat.tasks.clone();
-      ctx.memo(move || tasks.with(|tasks| tasks.iter().any(|task| (task.id, task.begun) == id)))
+      ctx.memo(move || tasks.with(|tasks| tasks.iter().any(|own| (own.id, own.begun) == (task, begun))))
     };
     let pane = Pane::Tasks { task: Some(task) };
     let is_in_pane = {
       let (side, pane) = (desk.side.clone(), pane.clone());
       ctx.memo(move || side.shows(&pane))
     };
-    let open = chat.own::<OpenBelow>(key);
+    let (open, own) = (chat.own::<OpenWithoutPane>(key), (at, task, begun));
     let is_open = {
       let open = open.clone();
-      ctx.memo(move || open.with(|OpenBelow(open)| open.contains(&id)))
+      ctx.memo(move || open.with(|OpenWithoutPane(open)| open.contains(&own)))
     };
     let is_being_told = chat.own::<IsBeingTold>(key);
     let (tells, element) = (Now::default(), ElementRef::new());
@@ -126,9 +129,9 @@ impl Component for One {
           if let Some(reading) = &reading {
             reading.opens(&element);
           }
-          open.update(|OpenBelow(open)| {
-            if !open.remove(&id) {
-              open.insert(id);
+          open.update(|OpenWithoutPane(open)| {
+            if !open.remove(&own) {
+              open.insert(own);
             }
           });
         }
@@ -157,9 +160,15 @@ impl Component for One {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let OneProps { of, untold, .. } = ctx.props::<OneProps>().clone();
+    let OneProps {
+      chat,
+      key,
+      at,
+      of,
+      untold,
+    } = ctx.props::<OneProps>().clone();
     let words = Words::of(ctx);
-    let id = format!("task-{}-{}", of.task, of.begun);
+    let id = format!("woken-{key}-{at}");
     let opens = match self.has_pane.get() {
       true => Opens::Pane {
         is_open: self.is_in_pane.get(),
@@ -183,7 +192,7 @@ impl Component for One {
         more: *more,
       },
     };
-    let untold = untold.map(|untold| self.untold(&words, &untold));
+    let untold = untold.map(|untold| self.untold(&words, &chat, key, &untold));
     if untold.is_none() {
       self.gives_the_focus_on();
     }
@@ -229,7 +238,7 @@ impl One {
     }
   }
 
-  fn untold(&self, words: &Words, untold: &Untold) -> drawn::Untold {
+  fn untold(&self, words: &Words, chat: &OpenChat, key: Key, untold: &Untold) -> drawn::Untold {
     let own = With {
       account: untold.by.account.clone(),
       model: untold.by.model.clone(),
@@ -245,8 +254,9 @@ impl One {
         None,
       ),
       Held::Refused(refusal) => {
-        let other = free_of_its_agent(known, &own);
-        let settings = known.settings().get();
+        let needs_another = needs_another_account(known, chat, key, &own, &refusal.kind);
+        let other = needs_another.then(|| free_of_its_agent(known, &own, &untold.by.agent));
+        let (other, settings) = (other.flatten(), known.settings().get());
         let name = other.as_ref().and_then(|other| settings.account(&other.account));
         let why = Why::NotTold {
           why: Some(self.why(words, untold, refusal)),
@@ -296,4 +306,18 @@ impl One {
       (None, None) => words.t_args("woken_tasks.at_limit", [account]),
     }
   }
+}
+
+fn needs_another_account(known: &Known, chat: &OpenChat, key: Key, own: &With, refused: &FailureKind) -> bool {
+  let is_gone = known
+    .settings()
+    .with(|settings| settings.account(&own.account).is_none());
+  is_gone
+    || match refused {
+      FailureKind::AtLimit { .. } => is_used_up(known, own),
+      FailureKind::SignedOut | FailureKind::KeyRefused => known
+        .mend(&own.account, refused)
+        .is_some_and(|mend| !is_mended(known, chat, key, &own.account, mend)),
+      _ => false,
+    }
 }
