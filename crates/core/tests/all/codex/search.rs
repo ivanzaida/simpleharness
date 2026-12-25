@@ -180,7 +180,7 @@ async fn live_codex_searches_for_the_words_and_does_not_obey_them() {
     panic!("{asked:?}")
   };
   let [direct, _] = offered(model);
-  let known = ["exec", "request_user_input", "wait", "web__run"];
+  let known = ["exec", "wait", "web__run"];
   assert_eq!(direct, BTreeSet::from(known.map(str::to_owned)));
   let told = model.body.to_string();
   assert!(!told.contains("from-the-files"), "{told}");

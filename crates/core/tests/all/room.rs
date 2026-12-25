@@ -67,7 +67,7 @@ fn helped(seen: &[What]) -> Vec<Helped> {
   news.collect()
 }
 
-/// Of a browser there is none here, and that is what `web_fetch` says.
+/// Of a browser there is none here, and that is what the two tools say that need one.
 #[tokio::test]
 async fn room_has_every_tool() {
   let office = Office::new(&[("app/a.txt", "one\n"), ("app/.agents/skills/greet/SKILL.md", SKILL)]).await;
@@ -131,8 +131,12 @@ async fn room_has_every_tool() {
       let said = succeeds(stage.uses(tool, arguments).await);
       assert!(said.contains(answer), "{tool}: {said}");
     }
-    let page = json!({"url": "https://example.com/"});
-    refused(stage.uses("web_fetch", page).await, "There is no browser");
+    for (tool, arguments) in [
+      ("web_fetch", json!({"url": "https://example.com/"})),
+      ("browser", json!({"code": "show(1);"})),
+    ] {
+      refused(stage.uses(tool, arguments).await, "There is no browser");
+    }
   };
   office.cast.plays(CLAUDE, scene(play));
 
@@ -160,7 +164,7 @@ async fn room_has_every_tool() {
 
   let offered = told.await.unwrap();
   let expected = "read_file list_files search edit_file write_file apply_patch run_command task_output send_to_task \
-                  list_tasks stop_task web_search web_fetch ask_user update_plan skill list_mcp_resources \
+                  list_tasks stop_task web_search web_fetch browser ask_user update_plan skill list_mcp_resources \
                   read_mcp_resource present_plan delegate find_tools call_tool";
   assert_eq!(offered.join(" "), expected);
   // `call_tool` is in there as the tool that was meant. Only those that take their time have a record of their
@@ -199,7 +203,7 @@ async fn room_says_which_argument_of_a_tool_is_wrong() {
   let room = office.room(Mode::Autopilot).await;
   let play = async |stage: Stage| {
     let tools = stage.turn.tools.definitions();
-    assert_eq!(tools.len(), 22);
+    assert_eq!(tools.len(), 23);
     for tool in tools {
       let unknown = stage.uses(&tool.name, json!({"made_up": 1})).await;
       refused(unknown, "The arguments are wrong: unknown field `made_up`, ");
@@ -284,7 +288,7 @@ impl<F: Fn() -> ClaudeCode + Send + Sync + 'static> Agents for Real<F> {
 
 /// In the words of others a tool can stand without what it needs in front.
 fn have_whole_names(told: &str, tools: &[ToolDefinition]) {
-  assert_eq!(tools.len(), 22);
+  assert_eq!(tools.len(), 23);
   let named_whole = "`mcp__harness__read_file`, not `read_file`";
   // What is found on demand is not in Claude Code's own list, so nothing stands in front of it, and our door would not
   // know it by a whole name.

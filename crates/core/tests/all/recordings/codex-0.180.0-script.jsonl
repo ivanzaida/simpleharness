@@ -1,0 +1,10 @@
+{"type":"thread.started","thread_id":"00000000-0000-0000-0000-000000000000"}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_0","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_1","type":"mcp_tool_call","server":"harness","tool":"read_file","arguments":{"path":"a.txt"},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"mcp_tool_call","server":"harness","tool":"read_file","arguments":{"path":"a.txt"},"result":{"content":[{"type":"text","text":"it says so"}],"structured_content":null},"error":null,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_0","type":"tool_call","tool":"exec"}}
+{"type":"item.completed","item":{"id":"item_2","type":"tool_call","tool":"apply_patch"}}
+{"type":"item.completed","item":{"id":"item_3","type":"tool_call","tool":"message_userrequest_user_input"}}
+{"type":"item.completed","item":{"id":"item_4","type":"agent_message","text":"Done."}}
+{"type":"turn.completed","usage":{"input_tokens":40,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":20,"reasoning_output_tokens":0}}

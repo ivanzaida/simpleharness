@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use serde::Deserialize;
 use serde_json::json;
+use simpleharness_link::visible::written_out;
 
 use super::ToolDefinition;
 use super::text::arguments;
@@ -92,11 +93,12 @@ fn check(plan: &[Step]) -> Result<(), String> {
   let mut in_progress = None;
   let mut seen = HashMap::new();
   for (number, Step { step, status }) in (1..).zip(plan) {
+    // Before it is trimmed: a space that is not the one of the keyboard is written out in the window, also at an end.
+    let length = written_out(step).trim().chars().count();
     let step = step.trim();
     if step.is_empty() {
       return Err(format!("step {number} is empty. Say what is done in it."));
     }
-    let length = step.chars().count();
     if length > LONGEST_STEP {
       return Err(format!(
         "step {number} has {length} characters, and {LONGEST_STEP} is the most. Say it in one short sentence."

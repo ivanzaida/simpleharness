@@ -240,6 +240,7 @@ pub enum Reply {
   Changed(Option<String>),
   Standing(Standing),
   Models(Vec<Model>),
+  DocumentedModels(Vec<Model>),
   Begun(ChatId),
   WentBack(Message),
   /// `None` if it does not wait any more: an agent has got it, or another window has taken it out.
