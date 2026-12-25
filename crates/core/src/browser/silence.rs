@@ -31,7 +31,7 @@ pub enum Silence {
   Waits(Duration),
 }
 
-/// Ends once nobody has to wait any longer for a page that owes an answer. `Performance` has to be enabled in it.
+/// `Performance` has to be enabled in the page.
 pub async fn is_too_long(devtools: Arc<Devtools>, session: String, patience: Patience) -> Silence {
   let works = async {
     let mut before = None::<Duration>;
