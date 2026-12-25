@@ -785,6 +785,7 @@ several agents: some build, each in a worktree, others review, and one leads. Th
 
 ### 113. Worktrees: the runner
 
+- **Issue.** LURQ-48 in Multica.
 - **Goal.** A chat, and later a helper, can work in a worktree of the project, so that two never write over each other.
 - **Files.** `core`: a new `worktrees.rs` with its folder; `work/room.rs`, `chats`, `tools/path*`, `tools/approval.rs`, the lock for changes, `instructions.rs`, `conversation/changes*`; `link`: `chat.rs`, `messages.rs`; the agents that practise;
   `docs/tools.md`, `docs/tools/approval.md`, a page of its own in `docs/`.
@@ -804,6 +805,7 @@ several agents: some build, each in a worktree, others review, and one leads. Th
 
 ### 114. Helpers side by side: the runner
 
+- **Issue.** LURQ-49 in Multica.
 - **Goal.** An agent gives work to several helpers at once, goes on or ends its turn, and is told when each is done.
 - **Files.** `core`: `tools/delegate.rs`, `work/helpers*`, `work/room/kit.rs`, `conversation/woken.rs` and `shared.rs`, `question.rs`, `approval`; `link`: `chat.rs`; the agents that practise; `docs/tools/helpers.md`, `docs/tools.md`, `docs/tools/skills.md`.
 - **Given.** 113. Tasks 93 and 97: an agent is told when a task ends, and a turn begins by itself.
@@ -822,6 +824,7 @@ several agents: some build, each in a worktree, others review, and one leads. Th
 
 ### 115. Worktrees and helpers side by side: the window
 
+- **Issue.** LURQ-50 in Multica.
 - **Goal.** One chooses a worktree for a chat, sees at any time who works where, and loses nothing when it is over.
 - **Files.** To be named once it is drawn. Begins from the first commits of 113 and 114 and after the user's yes to the drawings.
 - **To draw.** The choice under the box of a new chat; where one sees that a chat is in a worktree, with its branch; what is left in one when the chat is archived or deleted; the pane and the card with six helpers, each with its worktree and its changes; the step of a helper in the background, and the line when it is
@@ -829,6 +832,7 @@ several agents: some build, each in a worktree, others review, and one leads. Th
 
 ### 116. simpleharness builds itself
 
+- **Issue.** LURQ-51 in Multica.
 - **Goal.** A task of simpleharness goes from its issue to a merge in simpleharness.
 - **Files.** `.claude/skills/task`, `module`; `.claude/agents/*`, only as the user agrees; `docs/`; what the trial finds.
 - **Given.** 108, 114 and 115, and Multica as an MCP server in the app.
