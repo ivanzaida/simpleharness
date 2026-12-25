@@ -77,8 +77,10 @@ async fn keep_time(parts: Arc<Parts>, rooms: Arc<Rooms>) {
       }
     }
     let there = there(&parts, &timetable.borrow_and_update());
-    let wakes = there.iter().filter_map(|(_, upcoming)| upcoming.wakes).min();
-    if let Some(wakes) = wakes.filter(|_| is_well) {
+    let wakes = there.iter().filter_map(|(_, upcoming)| upcoming.wakes);
+    // What cannot be looked at now would wake us at once, again and again.
+    let wakes = wakes.filter(|wakes| is_well || *wakes > now.timestamp());
+    if let Some(wakes) = wakes.min() {
       parts.clock.wakes_at(wakes);
     }
     tokio::select! {

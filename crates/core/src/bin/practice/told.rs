@@ -1,7 +1,13 @@
 //! `conversation/history.rs` puts this text together for a model. The sentences and marks here are taken from there.
 
-const CHAT: (&str, &str) = ("<chat>\n", "</chat>\n\nThis is the user's new message to you:\n\n");
-const BEHIND_CUT_OFF: &str = "</cut-off>\n\nThis is the user's new message to you:\n\n";
+const CHAT: &str = "<chat>\n";
+const BEHIND_CHAT: &str = "</chat>\n\n";
+const BEHIND_CUT_OFF: &str = "</cut-off>\n\n";
+const NEW: [&str; 2] = [
+  "This is the user's new message to you:\n\n",
+  "This is the new message to you:\n\n",
+];
+const PLANNED: (&str, &str) = ("[`", " not be here.]\n\n");
 const BEGUN: &str = "\n\n<begun>\n";
 const NO_MESSAGE: [&str; 2] = [
   "Your last answer was cut off before it was finished.",
@@ -22,9 +28,13 @@ pub struct Told<'a> {
 
 impl<'a> Told<'a> {
   pub fn of(prompt: &'a str) -> Self {
-    let chat = prompt.split_once(CHAT.0);
-    let chat = chat.and_then(|(_, chat)| chat.split_once(CHAT.1));
-    let (before, rest) = match (chat, prompt.split_once(BEHIND_CUT_OFF)) {
+    let new_behind = |text: &'a str, mark: &str| {
+      let mut ways = NEW.iter();
+      ways.find_map(|new| text.split_once(&format!("{mark}{new}")))
+    };
+    let chat = prompt.split_once(CHAT);
+    let chat = chat.and_then(|(_, chat)| new_behind(chat, BEHIND_CHAT));
+    let (before, rest) = match (chat, new_behind(prompt, BEHIND_CUT_OFF)) {
       (Some((before, rest)), _) => (Some(before.trim_end()), rest),
       (None, Some((_, rest))) => (None, rest),
       (None, None) if NO_MESSAGE.iter().any(|begins| prompt.starts_with(begins)) => {
@@ -36,6 +46,10 @@ impl<'a> Told<'a> {
       }
       (None, None) => (None, prompt),
     };
+    // An agent that has planned the message is named there.
+    let planned = rest.strip_prefix(PLANNED.0);
+    let planned = planned.and_then(|planned| planned.split_once(PLANNED.1));
+    let rest = planned.map_or(rest, |(_, message)| message);
     let begun = rest.split_once(BEGUN);
     Self {
       before,
@@ -97,6 +111,13 @@ mod tests {
                b.\n</cut-off>\n\nThis is the user's new message to you:\n\nread";
     let new = Told::of(new);
     assert_eq!((new.before, new.message, new.is_begun), (None, Some("read"), false));
+    let note = "[`Codex` has planned this message with the tool `schedule`, to come now. The user has not written it, and may \
+                not be here.]\n\nread";
+    let behind = format!("<chat>\n[User]\nedit\n</chat>\n\nThis is the new message to you:\n\n{note}");
+    for (told, before) in [(note, None), (&behind, Some("[User]\nedit"))] {
+      let planned = Told::of(told);
+      assert_eq!((planned.before, planned.message), (before, Some("read")));
+    }
   }
 
   #[test]
