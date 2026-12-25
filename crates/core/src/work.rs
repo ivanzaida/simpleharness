@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use simpleharness_link::changes::Returning;
-use simpleharness_link::chat::{ChatId, Message};
+use simpleharness_link::chat::{ChatId, Message, Outcome};
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply};
 use simpleharness_link::serve::{Service, Window};
 use simpleharness_link::settings::Change;
@@ -30,6 +30,8 @@ use crate::store::Store;
 use crate::tasks::Outputs;
 use crate::tools::web_search::WebSearch;
 use limits::Limits;
+use notices::windows::WindowsNotices;
+use notices::{Notices, Notifier};
 use project::Lists;
 use refusal::refused;
 use room::kit;
@@ -42,6 +44,7 @@ use windows::Windows;
 
 pub mod limits;
 mod log;
+pub mod notices;
 pub mod program;
 mod project;
 mod refusal;
@@ -67,6 +70,7 @@ pub struct Means {
   /// `None` for the accounts in the settings.
   pub searchers: Option<Arc<dyn Searchers>>,
   pub usage_not_twice_within: Duration,
+  pub notifier: Arc<dyn Notifier>,
 }
 
 impl Means {
@@ -78,6 +82,7 @@ impl Means {
       browser: browser::Options::default(),
       searchers: None,
       usage_not_twice_within: usage::NOT_TWICE_WITHIN,
+      notifier: Arc::new(WindowsNotices),
     }
   }
 }
@@ -88,6 +93,7 @@ pub struct Work {
   store: Arc<Store>,
   rooms: Rooms,
   windows: Arc<Windows>,
+  notices: Arc<Notices>,
   sign_ins: SignIns,
   telling: Mutex<()>,
 }
@@ -102,6 +108,7 @@ impl Work {
       browser,
       searchers,
       usage_not_twice_within,
+      notifier,
     } = means;
     let logs = folder.join("calls");
     let (file, needed) = (folder.join("simpleharness.db"), logs.clone());
@@ -144,9 +151,13 @@ impl Work {
       outputs: Outputs::default(),
       lists: Lists::default(),
     });
+    let broken_off = all.iter().filter(|chat| chat.ended == Some(Outcome::Interrupted));
+    let broken_off = broken_off.map(|chat| chat.id).collect();
+    let notices = Notices::begin(parts.clone(), notifier, broken_off);
     let rooms = Rooms::new(parts.clone());
     let work = Self {
-      windows: Windows::new(parts.clone(), rooms.commands()),
+      windows: Windows::new(parts.clone(), rooms.commands(), notices.clone()),
+      notices,
       rooms,
       parts,
       store,
@@ -166,6 +177,7 @@ impl Work {
     // First, so that none of the turns that end now is followed by an ask.
     self.parts.usage.close().await;
     self.rooms.stop_all().await;
+    self.notices.close_once_all_is_told().await;
     self.parts.browser.close().await;
     self.parts.limits.save().await;
     self.parts.usage.save().await;
@@ -362,6 +374,8 @@ impl Work {
         return Ok(Reply::Remembered(value));
       }
 
+      Ask::LooksAt(chat) => self.windows.looks_at(window, chat),
+
       Ask::StopAll => self.rooms.stop_all().await,
     }
     Ok(Reply::Done)
@@ -553,6 +567,7 @@ mod tests {
     let means = Means {
       keys: Arc::new(NoKeys),
       home: None,
+      notifier: Arc::new(notices::Nobody),
       ..Means::of_this_computer()
     };
     let work = Work::open(folder.path(), means).await.unwrap();

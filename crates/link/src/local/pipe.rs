@@ -53,17 +53,41 @@ impl Pipe {
     loop {
       // As the first one: if somebody else has put the name there, then with their rights and not with ours.
       match instance(&address, true) {
-        Ok(open) => {
-          return Ok(Self {
-            address,
-            open,
-            linger: LINGER,
-          });
-        }
+        Ok(open) => return Ok(Self::at(address, open)),
         Err(error) if !is(&error, ERROR_ACCESS_DENIED) => return Err(failed(error)),
         Err(_) if Instant::now() > deadline => return Err(PipeError::Taken { folder: folder.into() }),
         Err(_) => sleep(PAUSE).await,
       }
+    }
+  }
+
+  /// `None` if the name is taken.
+  pub(super) fn first(address: &str) -> io::Result<Option<Self>> {
+    match instance(address, true) {
+      Ok(open) => Ok(Some(Self::at(address.to_owned(), open))),
+      Err(error) if is(&error, ERROR_ACCESS_DENIED) => Ok(None),
+      Err(error) => Err(error),
+    }
+  }
+
+  /// Several programs can have the name together, and each of them lets in some of those who come.
+  pub(super) fn beside_others(address: String) -> io::Result<Self> {
+    if let Some(first) = Self::first(&address)? {
+      return Ok(first);
+    }
+    let open = instance(&address, false)?;
+    // The rights are those that the first one has given it.
+    match owns(open.as_handle())? == me()? {
+      true => Ok(Self::at(address, open)),
+      false => Err(io::Error::other(told!("runner.foreign"))),
+    }
+  }
+
+  fn at(address: String, open: NamedPipeServer) -> Self {
+    Self {
+      address,
+      open,
+      linger: LINGER,
     }
   }
 
