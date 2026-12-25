@@ -1,0 +1,169 @@
+//! What a window says goes to a model. So it says only what a [`Does`] asks for, never what stands in a field for a password, and
+//! nothing at all for as long as the person has the page to themselves.
+
+use serde::{Deserialize, Serialize};
+use url::Url;
+
+use crate::turn::Image;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AllowedPage {
+  pub number: u64,
+  /// As in `https://example.com`. Nothing is done or read at another one ([`WhyNot::Elsewhere`]), but [`Does::Close`] at any. The
+  /// person need not have allowed it for that, nor for [`Does::Ask`].
+  pub site: String,
+}
+
+/// Each is done whole or not at all, and is answered once the page has come to rest.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Does {
+  /// If it fails or is given up, no page stays open.
+  Show(Url),
+  /// All pages of the chat that agents may be in, at once and the oldest first. Of the others it says nothing, not even that
+  /// they are there.
+  List,
+  Look {
+    of: Option<On>,
+  },
+  Click {
+    on: On,
+    twice: bool,
+  },
+  Fill {
+    on: On,
+    text: String,
+  },
+  /// As Playwright writes them: `Enter`, `Control+a`.
+  Press {
+    on: Option<On>,
+    keys: String,
+  },
+  /// By the words of the choice, or by its value.
+  Choose {
+    on: On,
+    choice: String,
+  },
+  /// In pixels of CSS.
+  Scroll {
+    right: f64,
+    down: f64,
+  },
+  /// Times are in milliseconds, and what does not come within them is [`WhyNot::TooLate`].
+  WaitForText {
+    text: String,
+    is_there: bool,
+    within: u64,
+  },
+  /// Without `other_than` it is answered at once.
+  WaitForAddress {
+    other_than: Option<Url>,
+    within: u64,
+  },
+  Picture(Shot),
+  /// Only for [`PageNow::problems`], which comes with every other answer as well.
+  Problems,
+  /// The chat asks once [`PageWaits`](crate::messages::Ask::PageWaits) says that the words are to be seen. The page is then the
+  /// person's until [`LeavePage`](crate::messages::News::LeavePage), at any site, and the window answers only with why not.
+  Ask(String),
+  Close,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum On {
+  /// From the last [`Said::Text`] of this page.
+  Number(u64),
+  /// In quotation marks it is all that stands there, else a part of it.
+  Text(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Shot {
+  InSight,
+  Whole,
+  Only(On),
+}
+
+pub type PageAnswer = Result<Said, WhyNot>;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Said {
+  Pages(Vec<PageNow>),
+  Done(PageNow),
+  Text {
+    page: PageNow,
+    text: String,
+  },
+  Picture {
+    page: PageNow,
+    picture: Image,
+    is_cut: bool,
+  },
+  Closed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageNow {
+  /// The window never gives it to another page.
+  pub number: u64,
+  /// If this is not at the allowed site, the agent may not see that page yet, and all of the following is empty.
+  pub address: Url,
+  #[serde(default)]
+  pub title: String,
+  /// The person has let agents into a page of theirs, for the site where it is now. Nobody is asked about that site again.
+  #[serde(default)]
+  pub let_in: bool,
+  /// Only what came up while the page was at the allowed site and was not the person's. The rest is not told later either.
+  /// All of that which the window still knows, for each agent hears of it by itself. The newest 50 will do.
+  #[serde(default)]
+  pub problems: Vec<Problem>,
+  /// Only while this was done. The same is left out as in [`problems`](Self::problems).
+  #[serde(default)]
+  pub happened: Vec<Happened>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Problem {
+  /// Higher than that of each one before it in this page.
+  pub number: u64,
+  /// As in [`AllowedPage::site`]: where the page was then, or was to go if it did not get there.
+  pub site: String,
+  pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Happened {
+  /// As in [`Problem::site`].
+  pub site: String,
+  pub what: Refused,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Refused {
+  /// It was answered with "Cancel".
+  Dialog(String),
+  File,
+  Window(Url),
+  Download(Url),
+  Program(Url),
+}
+
+/// Then nothing was done. Only of [`WhyNot::Closed`] nobody knows that, for it can come in the middle of it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WhyNot {
+  NoPages,
+  /// Also if it was closed before this was asked.
+  Closed,
+  OnlyTheirs,
+  OnlyTheyClose,
+  Elsewhere(Url),
+  TooLate,
+  /// In words for the agent. Those of the page can be among them, so all of it is told as such. Of a page at another site than
+  /// the allowed one nothing is in there, not even its address.
+  Failed(String),
+}

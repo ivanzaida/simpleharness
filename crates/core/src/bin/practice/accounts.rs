@@ -124,7 +124,7 @@ impl Actor {
     self.remember(&session, &memory)?;
     steps.send(Step::Session(session.clone())).await;
 
-    let mut scene = Scene::new(self.name(), &self.place, steps, turn, &memory, window);
+    let mut scene = Scene::new(self.name(), &self.place, &self.site, steps, turn, &memory, window);
     if let Some(said) = told.before {
       let known = format!("I know what was said here while I was away:\n\n{}", repeated(said));
       scene.say(&known).await;
