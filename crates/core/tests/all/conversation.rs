@@ -37,6 +37,7 @@ mod meanwhile;
 mod shortened;
 mod told;
 mod waiting;
+mod woken;
 
 const PROJECT: &str = r"C:\code\app";
 

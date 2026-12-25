@@ -10,6 +10,8 @@ use super::approval::Need;
 use super::path::{Place, plain, shortened};
 use super::text::arguments;
 use super::tool::{Act, Call, Plan, Tool};
+use crate::question::Who;
+use crate::tasks::wake::Wake;
 use crate::tasks::{Order, Task, TaskError, TaskState, Tasks, now};
 
 pub mod shell;
@@ -35,6 +37,8 @@ call the `.cmd` of the same name, such as `npm.cmd`.
 command leaves running.
 - Start servers, watchers and other things that do not end with `run_in_background`. `task_output` reads what they \
 print.
+- When a background task ends you are told, with what it has printed, also when your turn is over by then. So if nothing \
+else is left to do, say what you wait for and end your turn: you go on when it has ended.
 - Nobody can answer a question of the command, so give it all it needs, such as `git commit -m`. Only a command \
 started with `run_in_background` can be typed into, with `send_to_task`.
 - The input of such a background command stays open. One that reads it to its end, like `sort`, or `rg` without a path, \
@@ -42,8 +46,8 @@ waits until `send_to_task` closes it.
 - To read, search and change files take the tools for that.";
 const TASK_OUTPUT: &str = "\
 Reads what a background task has printed since you last read it, and says whether it still runs. Of much output you \
-get the beginning and the end. It answers at once unless you say what to wait for. Wait with it instead of asking \
-again and again. If you do not have what was read before, read `from_start`.";
+get the beginning and the end. It answers at once unless you say what to wait for. When the task ends you are told \
+anyway, so wait for that only if you need it within this turn, and never ask again and again. If you do not have what was read before, read `from_start`.";
 const SEND_TO_TASK: &str = "\
 Types into a background task that was started with `run_in_background`, as if at its keyboard. Read what it answers \
 with `task_output`. For a command that reads its input to the end, `close_input` is that end. Keys such as Ctrl+C \
@@ -176,17 +180,22 @@ impl Tool for RunCommand {
           .map_err(|error| format!("The command could not be started: {error}."))?;
         if background {
           let id = front.task.id;
+          let woken = woken(&tasks, &front.task);
           return Ok(
             format!(
-              "It runs in the background, as task {id}. `task_output` reads what it prints, `send_to_task` types into \
-               it, and `stop_task` ends it."
+              "It runs in the background, as task {id}.{woken} `task_output` reads what it prints, `send_to_task` types \
+               into it, and `stop_task` ends it."
             )
             .into(),
           );
         }
         let task = front.wait(wait).await;
         let printed = tasks.read(&task, &task.who, false).await;
-        let said = with_output(came_back(&task), printed, "It printed nothing.");
+        let woken = match task.state {
+          TaskState::Running => woken(&tasks, &task),
+          _ => "",
+        };
+        let said = with_output(came_back(&task) + woken, printed, "It printed nothing.");
         match task.state {
           TaskState::Running | TaskState::LeftRunning { code: 0, .. } | TaskState::Ended { code: 0, .. } => {
             Ok(said.into())
@@ -195,6 +204,15 @@ impl Tool for RunCommand {
         }
       }),
     })
+  }
+}
+
+/// Says only what holds: where nobody listens, nobody is told.
+fn woken(tasks: &Tasks, task: &Task) -> &'static str {
+  match (tasks.wakes(task.id, Wake::AtItsEnd), &task.who) {
+    (false, _) => "",
+    (true, Who { helper: None, .. }) => " You are told when it ends.",
+    (true, _) => " The one who gave you the task is told when it ends.",
   }
 }
 

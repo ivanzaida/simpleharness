@@ -357,7 +357,7 @@ impl World {
       | Ask::SignOutOfServer(_) => unreachable!("the runner does this itself"),
 
       Ask::Usage { account, again } => self.asks_for_usage(account, *again, now),
-      Ask::LooksAt(_) => {}
+      Ask::LooksAt(_) | Ask::TellNow { .. } => {}
     }
     Ok(Reply::Done)
   }

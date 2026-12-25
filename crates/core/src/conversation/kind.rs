@@ -42,6 +42,11 @@ pub(super) fn names_pictures(entry: &str) -> bool {
   entry.contains(r#""pictures":["#)
 }
 
+/// Can say yes to another one that has the same words in it.
+pub(super) fn is_of_tasks(entry: &str) -> bool {
+  entry.contains(r#""woken":["#) || entry.contains(r#""woken_meanwhile":["#)
+}
+
 fn of_helper(helped: &str) -> Option<Kind> {
   let ("helper", rest) = name_and_rest(helped) else {
     return None;

@@ -8,7 +8,7 @@ use simpleharness_link::messages::Refusal;
 use simpleharness_link::question::{Choice, Picked, Who};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, SumsUp, ToolCall, take_back};
-use simpleharness_link::woken::{OfTask, TaskEnd};
+use simpleharness_link::woken::{Held, OfTask, TaskEnd, Untold};
 
 fn of_task(ended: Option<TaskEnd>) -> OfTask {
   OfTask {
@@ -242,10 +242,31 @@ fn chat_news_arrive_as_they_were_sent() {
     },
     goes,
   });
+  let held = [
+    None,
+    Some(Held::UntilAWord),
+    Some(Held::Refused(Refusal {
+      kind: FailureKind::AtLimit { until: Some(7) },
+      told: Told::said("Codex is at its limit."),
+    })),
+    Some(Held::Enough(20)),
+  ];
+  let untold = held.into_iter().zip(20..).map(|(held, number)| Untold {
+    number,
+    of: of_task(None),
+    by: Begun {
+      agent: "Codex".into(),
+      account: "work".into(),
+      model: None,
+      effort: None,
+    },
+    held,
+  });
   let entries = || vec![entry(What::SaidMeanwhile("Look.".into()))];
   let with_list = Next::Waiting {
     entries: entries(),
     waiting: waiting.collect(),
+    untold: untold.collect(),
   };
   for next in [Next::Entries(entries()), Next::Back(7), with_list] {
     let sent = serde_json::to_string(&next).unwrap();

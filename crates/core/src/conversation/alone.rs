@@ -18,11 +18,8 @@ pub(super) struct Alone {
 }
 
 impl Alone {
-  pub fn begins(&mut self, reason: Reason) {
-    match reason {
-      Reason::Person | Reason::TryAgain => self.hears_the_person(),
-      Reason::Task => self.turns += 1,
-    }
+  pub fn goes_on(&mut self) {
+    self.turns += 1;
   }
 
   pub fn hears_the_person(&mut self) {

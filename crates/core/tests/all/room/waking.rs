@@ -1,0 +1,276 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::SystemTime;
+
+use simpleharness_core::agent::Meanwhile;
+use simpleharness_link::woken::{Held, OfTask};
+use tokio_util::task::AbortOnDropHandle;
+
+use super::*;
+
+const FROM_APP: &str = "[This comes from the app that you are in, and not from the user.]";
+
+/// What `Rooms` does for a chat.
+fn goes_on(room: &Arc<Room>) -> AbortOnDropHandle<()> {
+  let room = Arc::downgrade(room);
+  let chat = room.upgrade().unwrap().chat().clone();
+  AbortOnDropHandle::new(tokio::spawn(async move {
+    while chat.follows().await
+      && let Some(room) = room.upgrade()
+    {
+      let _ = room.go_on(&CancellationToken::new()).await;
+    }
+  }))
+}
+
+fn starts(command: &str) -> Value {
+  json!({"command": command, "run_in_background": true})
+}
+
+fn starts_and_ends(command: &'static str) -> Scene {
+  scene(async move |stage: Stage| {
+    let said = succeeds(stage.uses("run_command", starts(command)).await);
+    assert!(said.contains(" You are told when it ends. "), "{said}");
+  })
+}
+
+fn of_tasks(seen: &[What]) -> Vec<&OfTask> {
+  let all = seen.iter().filter_map(|what| match what {
+    What::Woken(all) | What::WokenMeanwhile(all) => Some(all),
+    _ => None,
+  });
+  all.flatten().collect()
+}
+
+async fn say(room: &Room, text: &str) {
+  room
+    .say(message(text), &with(CLAUDE), None, &CancellationToken::new())
+    .await
+    .unwrap();
+}
+
+async fn allowed(office: &Office) -> (Arc<Room>, Screen, AbortOnDropHandle<()>) {
+  let room = office.room(Mode::Autopilot).await;
+  let screen = Screen::of(&room);
+  let goes_on = goes_on(&room);
+  (room, screen, goes_on)
+}
+
+async fn is_quiet(room: &Room) {
+  until(|| !room.works()).await;
+}
+
+#[tokio::test]
+async fn waking_begins_a_turn_as_the_one_that_started_the_task_was() {
+  let office = Office::new(&[]).await;
+  let account = |model: &str| Change::AccountModel {
+    account: CLAUDE.into(),
+    model: Some(model.into()),
+    effort: Some("high".into()),
+  };
+  office.change(account("large")).await;
+  let (room, mut screen, _goes_on) = allowed(&office).await;
+  let command = "'one'; Start-Sleep 1; 'two'; exit 3";
+  office.cast.plays(CLAUDE, starts_and_ends(command));
+  office.cast.plays(CLAUDE, says("a", "It has failed."));
+  say(&room, "Start it.").await;
+  screen.done().await;
+  office.change(account("small")).await;
+  room.set_mode(Mode::Read).await.unwrap();
+
+  let seen = screen.done().await;
+  let [of] = of_tasks(&seen)[..] else { panic!("{seen:?}") };
+  assert_eq!((of.task, &*of.command, &*of.who.agent), (1, command, "Claude Code"));
+  assert_eq!(of.ended.unwrap().code, 3);
+  assert_eq!(of.printed.replace("\r\n", "\n"), "one\ntwo\n");
+  assert!(matches!(seen[..2], [What::Woken(_), What::Begun(_)]), "{seen:?}");
+  let given = office.cast.last();
+  assert_eq!(
+    (given.model.as_deref(), given.effort.as_deref()),
+    (Some("large"), Some("high"))
+  );
+  assert!(
+    given.prompt.contains(FROM_APP) && given.prompt.contains("one"),
+    "{}",
+    given.prompt
+  );
+  assert!(
+    given.instructions.contains("Before you change a file"),
+    "it has the mode of now: {}",
+    given.instructions
+  );
+  is_quiet(&room).await;
+  assert_eq!(office.cast.given().len(), 2);
+}
+
+#[tokio::test]
+async fn waking_tells_of_ten_tasks_that_end_together_in_one_turn() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = allowed(&office).await;
+  let go = office.path("go");
+  let command = format!(
+    "while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 20 }}",
+    go.display()
+  );
+  office.cast.plays(
+    CLAUDE,
+    scene(async move |stage: Stage| {
+      for _ in 0..10 {
+        succeeds(stage.uses("run_command", starts(&command)).await);
+      }
+    }),
+  );
+  let told = Arc::new(AtomicUsize::new(0));
+  let looks = |told: Arc<AtomicUsize>| {
+    scene(async move |stage: Stage| {
+      told.fetch_add(stage.turn.prompt.matches("Background task").count(), Ordering::SeqCst);
+    })
+  };
+  for _ in 0..2 {
+    office.cast.plays(CLAUDE, looks(told.clone()));
+  }
+  say(&room, "Start them.").await;
+  screen.done().await;
+  fs::write(&go, "").unwrap();
+  until(|| told.load(Ordering::SeqCst) == 10).await;
+  is_quiet(&room).await;
+  // On a computer that is very busy the last of them can come a second later.
+  assert!(office.cast.given().len() <= 3);
+}
+
+#[tokio::test]
+async fn waking_is_not_needed_by_who_has_read_it() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = allowed(&office).await;
+  let plays = async |stage: Stage| {
+    succeeds(stage.uses("run_command", starts("'read'")).await);
+    let read = json!({"task": 1, "wait_for": "end"});
+    let said = succeeds(stage.uses("task_output", read).await);
+    assert!(said.contains("read"), "{said}");
+    let stopped = json!({"command": "Start-Sleep 600", "run_in_background": true});
+    succeeds(stage.uses("run_command", stopped).await);
+    succeeds(stage.uses("stop_task", json!({"task": 2})).await);
+  };
+  office.cast.plays(CLAUDE, scene(plays));
+  say(&room, "Start them.").await;
+  let seen = screen.done().await;
+  assert!(of_tasks(&seen).is_empty());
+  is_quiet(&room).await;
+  assert_eq!(office.cast.given().len(), 1);
+}
+
+#[tokio::test]
+async fn waking_tells_of_a_command_that_took_too_long_and_of_what_was_not_read() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = allowed(&office).await;
+  let go = office.path("go");
+  let command = format!(
+    "'early'; while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 20 }}; 'late'",
+    go.display()
+  );
+  let plays = async move |stage: Stage| {
+    let run = json!({"command": command, "timeout": 3000});
+    let said = succeeds(stage.uses("run_command", run).await);
+    assert!(said.contains(" You are told when it ends."), "{said}");
+    let read = json!({"task": 1, "wait_for": "output"});
+    if !said.contains("early") {
+      assert!(succeeds(stage.uses("task_output", read).await).contains("early"));
+    }
+  };
+  office.cast.plays(CLAUDE, scene(plays));
+  let hears = async |stage: Stage| {
+    let again = json!({"task": 1});
+    let said = succeeds(stage.uses("task_output", again).await);
+    assert!(said.contains("It has printed nothing new."), "{said}");
+  };
+  office.cast.plays(CLAUDE, scene(hears));
+  say(&room, "Start it.").await;
+  screen.done().await;
+  fs::write(&go, "").unwrap();
+  let seen = screen.done().await;
+  let [of] = of_tasks(&seen)[..] else { panic!("{seen:?}") };
+  assert_eq!(of.printed.trim(), "late");
+}
+
+#[tokio::test]
+async fn waking_waits_for_the_step_and_for_the_answer_of_the_person() {
+  let office = Office::new(&[]).await;
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  let (tell, told) = oneshot::channel();
+  let plays = async move |stage: Stage| {
+    succeeds(stage.uses("run_command", starts("'done'")).await);
+    let asks = json!({"questions": [{"question": "Which one?"}]});
+    succeeds(stage.uses("ask_user", asks).await);
+    let all: Vec<Meanwhile> = stage.hears().await;
+    let _ = tell.send(all);
+  };
+  office.cast.plays(CLAUDE, scene(plays));
+  say(&room, "Start it.").await;
+  let (question, _) = screen.asked().await;
+  until(|| !room.tasks().are_about_to_wake()).await;
+  let untold = screen.untold(|_| true).await;
+  assert_eq!((untold.len(), untold[0].held.as_ref()), (1, None));
+  let picked = Picked {
+    labels: Vec::new(),
+    words: Some("The second.".into()),
+  };
+  room.answer(question, Reply::Picked(vec![picked])).await.unwrap();
+  let all = in_time(told).await.unwrap();
+  assert!(all.len() == 1 && all[0].is_from_app, "{all:?}");
+  let seen = screen.done().await;
+  let place = |wanted: fn(&What) -> bool| seen.iter().position(wanted).unwrap();
+  let answered = place(|what| matches!(what, What::Answered { .. }));
+  assert!(place(|what| matches!(what, What::WokenMeanwhile(_))) > answered);
+}
+
+#[tokio::test]
+async fn waking_does_not_begin_at_a_limit_and_says_so() {
+  for (model, is_held, says) in [
+    (None, true, "Claude Code is at its limit."),
+    (Some("Opus"), true, "Claude Code (Opus) is at its limit."),
+    (Some("Haiku"), false, ""),
+  ] {
+    is_held_at_a_limit_of(model, is_held, says).await;
+  }
+}
+
+async fn is_held_at_a_limit_of(model: Option<&'static str>, is_held: bool, sentence: &str) {
+  let office = Office::new(&[]).await;
+  let takes = Change::AccountModel {
+    account: CLAUDE.into(),
+    model: Some("claude-opus-5".into()),
+    effort: None,
+  };
+  office.change(takes).await;
+  let (room, mut screen, _goes_on) = allowed(&office).await;
+  let go = office.path("go");
+  let command = format!(
+    "while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 20 }}",
+    go.display()
+  );
+  office.cast.plays(
+    CLAUDE,
+    scene(async move |stage: Stage| {
+      succeeds(stage.uses("run_command", starts(&command)).await);
+    }),
+  );
+  say(&room, "Start it.").await;
+  screen.done().await;
+  // Somebody else has used it up in the meantime.
+  let until_later = SystemTime::now() + Duration::from_secs(600);
+  office.reaches_limit(CLAUDE, model, until_later).await;
+  office.cast.plays(CLAUDE, says("a", "It is done."));
+  fs::write(&go, "").unwrap();
+  if !is_held {
+    screen.done().await;
+    return;
+  }
+  let untold = screen.untold(|untold| untold.held.is_some()).await;
+  let Some(Held::Refused(why)) = &untold[0].held else {
+    panic!("{untold:?}")
+  };
+  assert!(matches!(why.kind, FailureKind::AtLimit { until: Some(_) }), "{why:?}");
+  assert_eq!(why.told.sentence, sentence);
+  is_quiet(&room).await;
+  assert_eq!(office.cast.given().len(), 1);
+}

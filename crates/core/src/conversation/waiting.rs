@@ -12,6 +12,7 @@ use super::ChatError;
 use super::database::{json, raw, sql};
 use super::kind::names_pictures;
 use super::shared::{New, Running, Shared, State, named};
+use super::woken::words;
 use crate::agent::Meanwhile;
 use crate::tools::Image;
 
@@ -326,31 +327,41 @@ impl Queue {
 }
 
 impl State {
+  /// Something may follow only once the turn is over and as long as nobody goes back.
+  pub fn follow(&mut self) {
+    if self.turn.is_none() && !self.goes_back {
+      self.follows = self.queue.next().is_some() || self.wakes_next();
+    }
+  }
+
   pub fn hold_back(&mut self) {
-    self.follows = false;
     if self.queue.hold_back() {
       self.save_queue();
     }
+    self.follow();
   }
 
   pub fn nobody_has(&mut self) {
     if self.queue.nobody_has() {
       self.save_queue();
     }
+    self.nobody_has_news();
   }
 
   pub fn has_for(&self, begun: u64) -> bool {
     let turn = self.turn.as_ref().filter(|turn| turn.begun == begun);
-    turn.is_some_and(|turn| self.queue.has_for(&turn.by))
+    turn.is_some_and(|turn| self.queue.has_for(&turn.by) || self.has_news_for(&turn.by.agent))
   }
 
   pub fn enter_meanwhile(&mut self, number: u64) {
-    self.enter(number, What::SaidMeanwhile);
+    if !self.enter(number, What::SaidMeanwhile) {
+      self.enter_given_news(number);
+    }
   }
 
   fn change_queue<T>(&mut self, change: impl FnOnce(&mut Queue) -> T) -> T {
     let changed = change(&mut self.queue);
-    self.follows &= self.queue.next().is_some();
+    self.follow();
     self.save_queue();
     changed
   }
@@ -368,7 +379,12 @@ impl State {
   }
 
   pub fn enter_as_next(&mut self, number: u64) -> bool {
-    self.follows && self.queue.next() == Some(number) && self.enter(number, What::Said)
+    let is_next = self.follows && self.queue.next() == Some(number);
+    if let Some(slot) = self.queue.find(number).filter(|_| is_next) {
+      let agent = slot.letter.by.agent.clone();
+      self.tell_first(&agent);
+    }
+    is_next && self.enter(number, What::Said)
   }
 }
 
@@ -382,7 +398,7 @@ impl Shared {
       if state.queue.is_full() {
         return Err(ChatError::TooManyWait);
       }
-      state.alone.hears_the_person();
+      state.hears_the_person();
       state.change_queue(|queue| queue.add(message, by, place));
       Ok(true)
     })?;
@@ -394,6 +410,7 @@ impl Shared {
 
   /// Whoever gets them has to know that this is saved. A runner that begins after a crash would else send them again.
   pub async fn give(&self, begun: u64) -> Vec<Meanwhile> {
+    let mut all: Vec<_> = self.give_news(begun).await.into_iter().collect();
     let given = self.change(|state| {
       let by = state.turn.as_ref().filter(|turn| turn.begun == begun)?.by.clone();
       let given = state.queue.give(&by);
@@ -404,10 +421,12 @@ impl Shared {
     });
     let given = given.unwrap_or_default();
     if given.is_empty() {
-      return Vec::new();
+      return all;
     }
     self.queue_saved().await;
-    let mut all = Vec::new();
+    if let Some(from_app) = all.first_mut() {
+      from_app.text += words::THEN_THE_USER;
+    }
     for (number, letter) in given {
       match self.images(&letter).await {
         Ok(images) => all.push(Meanwhile {
@@ -483,12 +502,9 @@ impl Shared {
         return Ok(());
       }
       state.change_queue(|queue| queue.put_back(number, message, by));
-      if !state.is_answering() {
-        // Whoever goes back in the chat meanwhile can begin a turn at the same moment.
-        match state.goes_back {
-          true => state.hold_back(),
-          false => state.follows = state.queue.next().is_some(),
-        }
+      // Whoever goes back in the chat meanwhile can begin a turn at the same moment.
+      if state.goes_back {
+        state.hold_back();
       }
       Ok(())
     };
@@ -506,9 +522,9 @@ impl Shared {
       if !is_answering {
         state.can_begin()?;
       }
+      state.hears_the_person();
       let works = state.turn.as_ref().map(|turn| turn.by.clone());
       state.change_queue(|queue| queue.send_now(number, works.as_ref()));
-      state.follows |= !is_answering;
       Ok(!is_answering)
     })
   }
@@ -541,10 +557,14 @@ impl Shared {
     })
   }
 
-  async fn queue_saved(&self) {
-    let version = self.state().queue.version;
+  pub async fn queue_saved(&self) {
+    let (version, news) = {
+      let state = self.state();
+      (state.queue.version, state.news.version())
+    };
     let kept = |state: &mut State| {
-      let is_over = state.gone || state.queue.saved >= version || state.trouble.is_some();
+      let is_saved = state.queue.saved >= version && state.news.has_saved(news);
+      let is_over = state.gone || is_saved || state.trouble.is_some();
       is_over.then_some(())
     };
     self.until(kept).await;

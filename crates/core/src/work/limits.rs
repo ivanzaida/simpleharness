@@ -50,6 +50,20 @@ impl Limits {
     self.list.told.subscribe()
   }
 
+  pub fn met_by(&self, account: &str, model: Option<&str>) -> Option<Limit> {
+    let is_met = |limit: &&Limit| {
+      let is_over = limit.until.is_some_and(|until| until <= now());
+      let Some(name) = &limit.model else {
+        return limit.account == account && !is_over;
+      };
+      let has_it = |model: &str| {
+        limit.ran_as.iter().any(|ran| ran == model) || model.to_lowercase().contains(&name.to_lowercase())
+      };
+      limit.account == account && !is_over && model.is_some_and(has_it)
+    };
+    self.list.told.borrow().iter().find(is_met).cloned()
+  }
+
   pub fn watched(&self, account: &str, agent: Arc<dyn Agent>) -> Arc<dyn Agent> {
     Arc::new(Watched {
       agent,

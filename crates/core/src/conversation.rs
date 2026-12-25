@@ -55,6 +55,7 @@ pub use list::{Happened, ListNews, ListWatch, Listener};
 pub(crate) use turns::TABLES as TURNS;
 pub(crate) use waiting::TABLES as WAITING;
 pub use watch::Watch;
+pub(crate) use woken::TABLES as UNTOLD;
 
 /// Longer than the lines of a change may be counted, for the chat hears of no helper meanwhile. Shorter than the runner
 /// is given to close, or it would be cut off here.
@@ -359,15 +360,16 @@ impl Chat {
   async fn begin(&self, said: Option<New>, by: Answerer) -> Result<(), ChatError> {
     let begun = self.shared.change(|state| {
       state.can_begin()?;
-      let reason = match (said, state.outcome) {
-        (Some(said), _) => {
-          state.append(said);
-          Reason::Person
-        }
+      let reason = match (&said, state.outcome) {
+        (Some(_), _) => Reason::Person,
         (None, None) => return Err(ChatError::NothingSaid),
         (None, Some(Outcome::Done)) => return Err(ChatError::NothingToTry),
         (None, Some(_)) => Reason::TryAgain,
       };
+      state.tell_first(&by.name);
+      if let Some(said) = said {
+        state.append(said);
+      }
       Ok(self.begin_turn(state, by, reason))
     })?;
     // Whatever becomes of it now, the chat has it and shows it.
@@ -376,8 +378,7 @@ impl Chat {
   }
 
   fn begin_turn(&self, state: &mut State, by: Answerer, reason: Reason) -> u64 {
-    state.alone.begins(reason);
-    state.follows = false;
+    state.begins(reason);
     let begun = state.append(What::Begun(by.begun()).into());
     let stop = CancellationToken::new();
     state.turn = Some(Running::new(begun, &by, stop.clone()));
@@ -430,7 +431,10 @@ impl Chat {
   }
 
   pub fn hold_back(&self) {
-    self.shared.change(State::hold_back);
+    self.shared.change(|state| {
+      state.hold_back();
+      state.is_stopped();
+    });
   }
 
   /// `false` if it is not the next one any more.

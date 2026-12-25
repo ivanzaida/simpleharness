@@ -73,6 +73,10 @@ const ADVICE: [(&[&str], &str); 7] = [
   ),
 ];
 
+const IS_WOKEN: &str = "What takes long, run in the background. When it ends the app tells you, and you go on, also when your turn \
+                        is long over. So if nothing else is left to do, say what you wait for and end your turn. What the \
+                        app tells you begins with a line that says so, and is not from the user.";
+
 /// It blocks: the rules of the project are read anew each time.
 pub fn write(about: &About) -> String {
   let role = if about.helper { HELPER } else { AGENT };
@@ -126,6 +130,9 @@ fn tools(about: &About) -> String {
   let advice = ADVICE.iter().filter(|(tools, _)| tools.iter().all(has));
   let mut lines = vec!["- Make calls that do not depend on each other at the same time.".to_owned()];
   lines.extend(advice.map(|(_, said)| format!("- {said}")));
+  if has(&"run_command") && !about.helper {
+    lines.push(format!("- {IS_WOKEN}"));
+  }
   if has(&present_plan::NAME) {
     lines.push(format!("- {}", present_plan::told::advice(about.mode)));
   }

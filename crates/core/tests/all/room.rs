@@ -38,6 +38,7 @@ pub mod notes;
 pub mod office;
 mod plans;
 mod servers;
+mod waking;
 
 const PATCH: &str = "*** Begin Patch\n*** Add File: c.txt\n+three\n*** End Patch";
 const SKILL: &str = "---\nname: greet\ndescription: How to greet.\n---\nSay hello.";
