@@ -207,7 +207,7 @@ impl History {
           (true, false) => {}
         },
         What::SaidMeanwhile(text) => {
-          let text = later::told(entry.planned_by.as_deref(), text);
+          let text = later::told(entry.planned_by.as_ref(), text);
           self.cut_off.0.push(Item::of_person(text, entry.pictures));
         }
         What::WokenMeanwhile(all) => self.cut_off.0.push(Item::of_app(&all)),
@@ -226,7 +226,7 @@ impl History {
         self.is_all_over();
         self.app_said = self.app_said_last.take();
         self.is_planned = entry.planned_by.is_some();
-        let text = later::told(entry.planned_by.as_deref(), text);
+        let text = later::told(entry.planned_by.as_ref(), text);
         self.message = Some(Item::of_person(text, entry.pictures).with(entry.command));
       }
       What::Woken(all) => {
@@ -235,7 +235,7 @@ impl History {
         self.app_said_last = Some(Item::of_app(&all));
       }
       What::SaidMeanwhile(text) => {
-        let text = later::told(entry.planned_by.as_deref(), text);
+        let text = later::told(entry.planned_by.as_ref(), text);
         self.since.push(Item::of_person(text, entry.pictures));
       }
       What::WokenMeanwhile(all) => self.since.push(Item::of_app(&all)),

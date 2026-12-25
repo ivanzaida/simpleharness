@@ -19,6 +19,7 @@ mod slash;
 #[path = "../../../link/tests/all/runner/stage.rs"]
 #[allow(dead_code)]
 mod stage;
+mod standstill;
 mod usage;
 mod waiting;
 mod waking;

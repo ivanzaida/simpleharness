@@ -27,6 +27,7 @@ pub(super) struct Said {
 }
 
 impl Said {
+  /// Empty if none of it is from the person, for it comes into the box where they write.
   pub fn find(look: &Connection, chat: ChatId, number: u64) -> rusqlite::Result<Result<Self, ChatError>> {
     let find = "SELECT entry FROM chat_entries WHERE chat = ? AND number = ?";
     let found = look.query_row(find, [sql(chat), sql(number)], |row| {
@@ -36,6 +37,7 @@ impl Said {
       Some(Entry {
         what: What::Said(text),
         pictures,
+        planned_by: None,
         command,
         ..
       }) => Ok(Self {
@@ -44,7 +46,8 @@ impl Said {
         command,
       }),
       Some(Entry {
-        what: What::Woken(_), ..
+        what: What::Said(_) | What::Woken(_),
+        ..
       }) => Ok(Self::default()),
       Some(Entry {
         what: What::SaidMeanwhile(_) | What::WokenMeanwhile(_),

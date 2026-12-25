@@ -28,6 +28,7 @@ pub struct GoingBack {
   pub text: Arc<str>,
   pub pictures: usize,
   pub at_in_ms: u64,
+  pub planned_by: Option<Arc<str>>,
   /// Those that stay come first. `None` until somebody has looked at them.
   pub files: Option<Arc<[Returning]>>,
   pub puts_back: Signal<bool>,
@@ -37,7 +38,9 @@ pub struct GoingBack {
 impl PartialEq for GoingBack {
   fn eq(&self, other: &Self) -> bool {
     let of = |own: &Self| (own.pictures, own.at_in_ms, own.puts_back.id(), own.is_under_way);
-    of(self) == of(other) && (&self.id, &self.text, &self.files) == (&other.id, &other.text, &other.files)
+    of(self) == of(other)
+      && (&self.id, &self.text, &self.files) == (&other.id, &other.text, &other.files)
+      && self.planned_by == other.planned_by
   }
 }
 
@@ -68,10 +71,11 @@ impl Component for Drawn {
       true => words.t_count("going_back.pictures", pictures).to_string(),
       false => in_one_line(&text.chars().take(MOST_OF_A_MESSAGE).collect::<String>()),
     };
-    let comes_back = match (text.is_empty(), pictures) {
-      (false, 0) => "going_back.text_comes_back",
-      (false, _) => "going_back.all_comes_back",
-      (true, _) => "going_back.pictures_come_back",
+    let comes_back = match (&going_back.planned_by, text.is_empty(), pictures) {
+      (Some(agent), ..) => words.t_args("going_back.nothing_comes_back", [("agent", written_out(agent))]),
+      (None, false, 0) => words.t("going_back.text_comes_back"),
+      (None, false, _) => words.t("going_back.all_comes_back"),
+      (None, true, _) => words.t("going_back.pictures_come_back"),
     };
     let message = row(&begins).note(&*since(&words, &clock, going_back.at_in_ms));
     let files = match &going_back.files {
@@ -86,7 +90,7 @@ impl Component for Drawn {
       .width(Dimension::Pct(100.0))
       .spacing(Space::Lg)
       .child(card().child(message))
-      .child(says(&words.t(comes_back)))
+      .child(says(&comes_back))
       .with_children(files)
       .child(says(&words.t("going_back.commands")))
   }

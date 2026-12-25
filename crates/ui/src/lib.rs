@@ -23,6 +23,7 @@ pub mod message_box;
 pub mod name_value;
 pub mod notice;
 pub mod output;
+pub mod own_message;
 pub mod page;
 pub mod pane;
 pub mod picture;

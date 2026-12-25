@@ -168,7 +168,7 @@ fn runner_stops_the_turn_that_a_task_is_just_about_to_begin() {
     let mut one = Screen::following(near).await;
     let account = one.add_account("Main", "http://127.0.0.1:1").await;
     let project = one.add_project(&project(&near.folder)).await;
-    for how in ["stop", "delete"] {
+    for how in ["stop", "stop everything", "delete"] {
       let chat = one.begin(&project, Some(Mode::Autopilot)).await;
       one.open(chat).await;
       desk.is.send_replace(Is::Silent);
@@ -177,13 +177,15 @@ fn runner_stops_the_turn_that_a_task_is_just_about_to_begin() {
       one.say(chat, &account, "Start it.").await;
       until(|| desk.asked.load(Ordering::SeqCst) > asked).await;
       match how {
-        "stop" => {
-          one.done(Ask::Stop(chat)).await;
+        "stop" | "stop everything" => {
+          let stop = if how == "stop" { Ask::Stop(chat) } else { Ask::StopAll };
+          one.done(stop).await;
           let (untold, held) = until_held(&mut one, chat).await;
           assert_eq!((held, woken(&one, chat)), (Held::UntilAWord, 0));
           desk.is.send_replace(Is::Good);
           until(|| !near.work.works()).await;
           assert_eq!(desk.accounts().len(), turns);
+          one.done(Ask::KeepWorking).await;
           // Two presses at once are one.
           for _ in 0..2 {
             one.done(tell_now(chat, untold, None)).await;

@@ -270,20 +270,25 @@ fn waiting_messages_that_are_planned_or_missed_say_when_and_fit_into_little_room
     of(4, planned("2026-03-13 09:00", Some(Every::Weekday), None)),
     of(5, planned("2026-03-12 18:30", None, None)),
   ]);
-  for width in [WIDTH, 320] {
+  let with_the_next = [
+    "every 30 minutes, next at 14:50",
+    "every weekday at 9:00, next tomorrow",
+  ];
+  let without = ["every 30 minutes", "every weekday at 9:00"];
+  for (width, [often, weekdays]) in [(WIDTH, with_the_next), (320, without)] {
     let mut screen = list.screen(width);
     let expected = [
       "was for Friday at 18:30, not sent",
       "was for Friday at 18:30, not sent",
-      "every 30 minutes, next at 14:50",
-      "every weekday at 9:00, next tomorrow",
+      often,
+      weekdays,
       "today at 18:30",
     ];
     let right = screen.bounds("waiting-1-remove").x;
     for (number, says_when) in (1..).zip(expected) {
       let row = format!("waiting-{number}");
       let said = says(&screen, &row);
-      assert!(said.contains(says_when), "{said}");
+      assert!(said.ends_with(says_when), "{said}");
       assert!(screen.sticks_out_of(&row).is_empty(), "{number} at {width}");
       assert_eq!(screen.bounds(&format!("{row}-remove")).x, right, "{number} at {width}");
     }

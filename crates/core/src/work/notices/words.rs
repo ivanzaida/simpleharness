@@ -179,6 +179,7 @@ mod tests {
       now: Now::Idle,
       ended: None,
       next_planned: None,
+      agent_has_planned: false,
       missed: None,
     }
   }

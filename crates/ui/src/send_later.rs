@@ -5,7 +5,7 @@ use std::sync::Arc;
 use jiff::ZonedDateTime;
 use jiff::civil::{Date, Time};
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, FocusHandle, Placement};
+use lurq::app::ctx::{Ctx, Placement};
 use lurq::components::{Column, Row};
 use lurq::core::{ElementRef, Signal};
 use lurq::layout::layout_kind::Justify;
@@ -48,8 +48,8 @@ pub struct SendLater {
   pub id: Arc<str>,
   /// The menu stands above it, for what is sent is to be seen meanwhile.
   pub above: ElementRef,
-  /// Gets the focus if this goes while the focus is in it.
-  pub then: ElementRef,
+  /// Made by whoever stays when the clock goes, and then has to lead the focus on.
+  pub handle: Handle,
   /// Of the planned message that is changed. For another one it needs another key.
   pub times: Option<Times>,
   pub is_disabled: bool,
@@ -59,7 +59,8 @@ pub struct SendLater {
 
 impl PartialEq for SendLater {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, &self.times, self.is_disabled) == (&other.id, &other.times, other.is_disabled)
+    (&self.id, &self.handle, &self.times, self.is_disabled)
+      == (&other.id, &other.handle, &other.times, other.is_disabled)
       && Arc::ptr_eq(&self.on_send, &other.on_send)
   }
 }
@@ -127,8 +128,6 @@ impl Chosen {
 }
 
 struct Later {
-  focus: FocusHandle,
-  then: ElementRef,
   handle: Handle,
   days: Handle,
   times: TimeList,
@@ -149,9 +148,7 @@ impl Component for Later {
       Arc::new(move |time| chosen.takes(|choice| choice.time = time))
     };
     Self {
-      focus: ctx.focus_handle(),
-      then: ctx.props::<SendLater>().then.clone(),
-      handle: Handle::new(ctx),
+      handle: ctx.props::<SendLater>().handle.clone(),
       days: Handle::new(ctx),
       times: TimeList::new(ctx),
       repeats: Handle::new(ctx),
@@ -187,13 +184,6 @@ impl Component for Later {
       };
     }
     Column::new().child(button).child(menu)
-  }
-
-  fn on_unmounted(&self) {
-    let has_focus = self.handle.button().focus_signal().get_untracked();
-    if has_focus || self.handle.is_open_or_still_drawn() {
-      self.focus.focus(&self.then);
-    }
   }
 }
 

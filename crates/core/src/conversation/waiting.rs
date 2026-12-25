@@ -7,6 +7,7 @@ use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
 use simpleharness_link::chat::{Begun, ChatId, Entry, Goes, Message, Picture, Waiting, What};
 use simpleharness_link::commands::Command;
+use simpleharness_link::later::PlannedBy;
 use simpleharness_link::messages::Refusal;
 
 use super::ChatError;
@@ -60,8 +61,8 @@ impl Letter {
     self.by == *by && self.command.is_none()
   }
 
-  pub fn planned_by(&self) -> Option<&str> {
-    self.planned.as_ref()?.agent.as_deref()
+  pub fn planned_by(&self) -> Option<PlannedBy> {
+    self.planned.as_ref()?.planned_by()
   }
 }
 
@@ -76,6 +77,11 @@ pub(super) struct Slot {
   why: Option<Refusal>,
   /// Until an agent is about to get it, or it is held back, the disk still has it like this and not as one that waits.
   still_planned: Option<Arc<Plan>>,
+}
+
+pub(super) enum Comes {
+  Goes(Arc<Plan>),
+  IsMissed { why: Option<Refusal> },
 }
 
 #[derive(Clone)]
@@ -153,7 +159,7 @@ impl Queue {
 
   /// `false` if it does not go. If the last one of the same series still waits, that goes for both, and one that was missed gives
   /// its place to this one.
-  pub fn comes(&mut self, number: u64, letter: Letter, still_planned: Option<Arc<Plan>>) -> bool {
+  pub fn comes(&mut self, number: u64, letter: Letter, how: Comes) -> bool {
     let plan = letter.planned.as_ref().map(|origin| origin.plan);
     let is_before = |slot: &Slot| {
       let origin = slot.letter.planned.as_ref();
@@ -166,10 +172,13 @@ impl Queue {
       let before = self.slots.remove(at);
       self.gone.push((before.number, before.letter));
     }
-    let is_sent = still_planned.is_some();
+    let (is_sent, still_planned, why) = match how {
+      Comes::Goes(plan) => (true, Some(plan), None),
+      Comes::IsMissed { why } => (false, None, why),
+    };
     self.waits_at_the_end(number, letter);
     if let Some(slot) = self.slots.last_mut() {
-      (slot.is_sent, slot.still_planned) = (is_sent, still_planned);
+      (slot.is_sent, slot.still_planned, slot.why) = (is_sent, still_planned, why);
     }
     is_sent
   }
@@ -377,6 +386,14 @@ impl Queue {
     some_go
   }
 
+  /// Only before [`Self::hold_back`], after which nobody knows any more which of them were to go.
+  fn misses_its_time(&mut self, why: &Refusal) {
+    let was_for = |slot: &Slot| slot.letter.planned.as_ref().and_then(|origin| origin.was_for);
+    let goes = self.slots.iter_mut().filter(|slot| slot.is_sent);
+    let at_a_time = goes.filter(|slot| was_for(slot).is_some());
+    at_a_time.for_each(|slot| slot.why = Some(why.clone()));
+  }
+
   pub fn shown(&self, works: Option<&Running>) -> Vec<Waiting> {
     let after = |by: &Begun| Goes::AfterTurn(by.agent.clone());
     let mut ahead = works.map(|turn| &turn.by);
@@ -446,6 +463,12 @@ impl State {
       self.save_queue();
     }
     self.follow();
+  }
+
+  pub fn stands_still(&mut self) {
+    self.queue.misses_its_time(&later::stopped());
+    self.hold_back();
+    self.is_stopped();
   }
 
   pub fn nobody_has(&mut self) {
@@ -561,7 +584,7 @@ impl Shared {
       match self.images(&letter).await {
         Ok(images) => all.push(Meanwhile {
           number,
-          text: later::told(letter.planned_by(), letter.text.clone()),
+          text: later::told(letter.planned_by().as_ref(), letter.text.clone()),
           images,
           is_from_app: false,
         }),
