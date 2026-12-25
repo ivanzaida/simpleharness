@@ -29,6 +29,7 @@ impl Edit {
       Change::Mode(mode) => settings.general.mode = mode,
       Change::Theme(theme) => settings.general.theme = theme,
       Change::Delegation(on) => settings.general.delegation = on,
+      Change::Notify(notify) => settings.general.notify = notify,
       Change::SearchWith(account) => {
         if let Some(account) = &account
           && let agent = &self.account(account)?.agent

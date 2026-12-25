@@ -176,6 +176,35 @@
     "not_searched": "{{agent}} answered without searching.",
     "only_answered": "{{agent}} answered without searching. It wrote: {{words}}"
   },
+  "notice": {
+    "done": "{{agent}} is done",
+    "asks": "{{agent}} has a question",
+    "needs_yes": "{{agent}} needs your yes",
+    "plans": "{{agent}} has a plan",
+    "stopped": "{{agent}} stopped",
+    "chat": "{{title}} · {{project}}",
+    "chat_without_title": "New chat · {{project}}",
+    "at_limit": "{{account}} is at its limit, back at {{time}}.",
+    "at_limit_until_tomorrow": "{{account}} is at its limit, back tomorrow at {{time}}.",
+    "at_limit_for_days": {
+      "one": "{{account}} is at its limit, back in {{count}} day.",
+      "other": "{{account}} is at its limit, back in {{count}} days."
+    },
+    "change": "Wants to change {{file}}",
+    "change_files": {
+      "one": "Wants to change {{count}} file",
+      "other": "Wants to change {{count}} files"
+    },
+    "close_input": "Wants to close the input of {{command}}",
+    "list_resources": "Wants to list the resources of {{server}}",
+    "read": "Wants to read {{file}}",
+    "read_from": "Wants to read {{resource}} from {{server}}",
+    "run": "Wants to run {{command}}",
+    "search_web": "Wants to search the web for {{query}}",
+    "start": "Wants to start {{command}} in the background",
+    "type": "Wants to type into {{command}}",
+    "use": "Wants to use {{tool}}"
+  },
   "usage": {
     "not_known": "{{agent}} didn’t say how much of this account is used",
     "no_answer": "{{agent}} didn’t answer"

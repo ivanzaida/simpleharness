@@ -12,7 +12,7 @@ use simpleharness::place::{Dialog, Page, Place};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::messages::{Ask, Refusal};
 use simpleharness_link::project::{Folder, FolderKind};
-use simpleharness_link::settings::{Account, AgentKind, Change, Project, Theme};
+use simpleharness_link::settings::{Account, AgentKind, Change, Notify, Project, Theme};
 use simpleharness_link::told;
 use simpleharness_link::turn::FailureKind;
 use simpleharness_ui::presses::DOUBLE;
@@ -345,6 +345,42 @@ fn general_choice_is_still_there_when_the_page_is_opened_again() {
 }
 
 #[test]
+fn general_says_when_windows_tells_something() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, Page::General);
+  let texts = screen.texts();
+  let places = [
+    "Mode for new chats",
+    "Notifications",
+    "Notify me",
+    "Not about the chat",
+    "Web search",
+    "Look",
+  ];
+  let places = places.map(|text| texts.find(text).unwrap_or_else(|| panic!("no {text}: {texts}")));
+  assert!(places.is_sorted(), "{texts}");
+  assert_eq!(says(&screen, "notify"), "When an agent is done or needs me");
+  for (line, says_now, notify) in [
+    ("notify-only-needs", "Only when an agent needs me", Notify::OnlyNeeds),
+    ("notify-never", "Never", Notify::Never),
+    (
+      "notify-done-or-needs",
+      "When an agent is done or needs me",
+      Notify::DoneOrNeeds,
+    ),
+  ] {
+    picks(&mut screen, "notify", line);
+    assert_eq!(says(&screen, "notify"), says_now);
+    assert_eq!(stage.world(|world| world.settings.general.notify), notify);
+    screen.click("notify");
+    screen.settle();
+    assert!(is_marked(&mut screen, line));
+    screen.key("Esc");
+    screen.settle();
+  }
+}
+
+#[test]
 fn general_takes_back_what_is_refused_and_says_why() {
   let stage = Stage::drawn();
   stage.refuses(|ask| matches!(ask, Ask::Change(_)), REFUSED);
@@ -354,10 +390,11 @@ fn general_takes_back_what_is_refused_and_says_why() {
   ];
   let of_general = [
     ("start-with", "start-with-codex-work", "Claude Code, Work"),
+    ("notify", "notify-never", "When an agent is done or needs me"),
     ("theme", "theme-light", "Dark"),
   ];
-  for (settings, menus) in [(Page::General, of_general), (of(FERRY_TIMES), of_project)] {
-    for (menu, line, before) in menus {
+  for (settings, menus) in [(Page::General, &of_general[..]), (of(FERRY_TIMES), &of_project[..])] {
+    for &(menu, line, before) in menus {
       let mut screen = page(&stage, settings.clone());
       picks(&mut screen, menu, line);
       assert!(screen.shows(REFUSED), "{menu}: {}", screen.texts());
@@ -503,7 +540,7 @@ fn general_mode_is_chosen_by_a_press_and_not_by_an_arrow_key() {
   assert_eq!(screen.focus().as_deref(), Some("mode-autopilot"));
   assert!(asked(&stage).is_empty() && is_marked(&mut screen, "mode-write"));
   screen.key("Tab");
-  assert_eq!(screen.focus().as_deref(), Some("search-with"));
+  assert_eq!(screen.focus().as_deref(), Some("notify"));
   screen.key("Shift+Tab");
   assert_eq!(screen.focus().as_deref(), Some("mode-write"));
   for (arrow, press, mode) in [
@@ -1235,6 +1272,7 @@ fn general_looks_right_with_a_menu_and_with_a_refusal() {
   let stage = Stage::drawn();
   for (settings, menu, name) in [
     (Page::General, "theme", "settings-general-theme"),
+    (Page::General, "notify", "settings-notifications-menu"),
     (of(FERRY_TIMES), "start-with", "settings-project-start-with"),
     (of(FERRY_TIMES), "mode", "settings-project-mode"),
   ] {
