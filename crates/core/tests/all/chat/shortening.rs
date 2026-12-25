@@ -435,7 +435,7 @@ async fn chat_says_when_the_tools_alone_are_too_much() {
   };
   let chat = agent(&small.url, &Desk::with([])).chat.with_sight(true);
   let why = failure(finish(chat, shown).await.1);
-  assert!(why.contains("The conversation has become too long"), "{why}");
+  assert!(why.contains("The picture in your message is too large"), "{why}");
 }
 
 #[tokio::test]
@@ -948,7 +948,10 @@ async fn chat_knows_all_of_it_after_a_picture_of_the_person_that_is_too_large_fo
   let id = session(&steps);
   let before = rows(&kept);
   let (steps, end) = finish(api(), shown("And this?", Some(&id))).await;
-  assert!(failure(end).contains("has become too long"));
+  assert_eq!(
+    failure(end),
+    "The picture in your message is too large for DeepSeek. Send a smaller one, or the message without it."
+  );
   assert_eq!(steps, []);
   assert_eq!(rows(&kept), before);
 
@@ -963,6 +966,20 @@ async fn chat_knows_all_of_it_after_a_picture_of_the_person_that_is_too_large_fo
   let last = asked[3].messages();
   assert_eq!(last[1]["content"], long("First answer.", 160_000).as_str());
   assert_eq!(last[2..], [user("Go on.")]);
+}
+
+#[tokio::test]
+async fn chat_says_of_a_first_message_too_that_its_pictures_are_too_large_for_the_server() {
+  let kept = Kept::new();
+  let small = Small::start(large(), [too_large()]).await;
+  let two = Turn {
+    images: vec![picture(), picture()],
+    ..turn(WISH, Desk::with([]), None)
+  };
+  let (_, end) = finish(kept.api(&small.url).with_sight(true), two).await;
+  let why = failure(end);
+  assert!(why.contains("The 2 pictures in your message are too large"), "{why}");
+  assert_eq!(small.asked().len(), 1);
 }
 
 #[tokio::test]
