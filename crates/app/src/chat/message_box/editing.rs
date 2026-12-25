@@ -89,11 +89,17 @@ pub fn outlives_its_message(chat: &OpenChat) -> impl Fn() + Send + Sync + use<> 
 pub fn goes_into_the_draft(chat: &OpenChat, editing: &Arc<Editing>) {
   let mut is_mine = false;
   chat.editing.update(|now| {
-    let own = now.take_if(|now| Arc::ptr_eq(now, editing));
-    is_mine = own.is_some();
+    is_mine = now.as_ref().is_some_and(|now| Arc::ptr_eq(now, editing));
+    if is_mine {
+      now.clone_from(&editing.stood_there_before);
+    }
   });
   if !is_mine {
     return;
+  }
+  // Without one the words are in the box as before, and stay for the agent that is named there.
+  if editing.stood_there_before.is_some() {
+    chat.chooses_as_before(editing);
   }
   let Draft { text, pictures } = &editing.draft;
   chat.draft.begins_with(&text.get_untracked(), &pictures.get_untracked());

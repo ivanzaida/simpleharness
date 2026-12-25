@@ -550,7 +550,6 @@ async fn later_message_of_an_agent_does_not_pass_for_one_of_the_person() {
   assert!(prompt.contains("This is the user's new message to you:"), "{prompt}");
 }
 
-/// Otherwise an agent that plans the next one in each turn would use up an account overnight.
 #[tokio::test]
 async fn later_messages_of_an_agent_go_twenty_times_without_a_word_of_the_person() {
   let runner = Runner::new().await;
@@ -625,6 +624,30 @@ async fn later_message_of_an_agent_goes_with_the_part_in_which_it_was_planned() 
   assert_eq!(shown.planned[0].words, "Mine.");
   runner.is_quiet().await;
   assert_eq!(rows(&runner, "chat_later"), 1);
+}
+
+#[tokio::test]
+async fn later_message_that_a_window_holds_goes_with_its_part_and_the_window_can_ask() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::new([plans_by_itself(&chat)]);
+  chat.say(message("One"), by("Codex", &agent)).await.unwrap();
+  shown.until_ended(1).await;
+  shown.until(|shown| shown.planned.len() == 1).await;
+  let number = shown.planned[0].number;
+  let held = chat.hold_planned(number, 1).await.unwrap();
+  assert!(held.is_some());
+  assert_eq!(chat.hold_planned(number, 1).await.unwrap(), held, "it is still there");
+  assert_eq!(chat.hold_planned(number, 2).await.unwrap(), None);
+
+  let said = shown.entries.iter().find(|entry| matches!(entry.what, What::Said(_)));
+  go_back(&chat, said.unwrap().number).await.unwrap();
+  assert_eq!(chat.hold_planned(number, 1).await.unwrap(), None);
+  let now = now();
+  let change = chat.change_planned(number, 1, message("Mine."), begun_by("Codex"), None, &now);
+  assert!(matches!(in_time(change).await, Err(ChatError::NotPlanned)));
+  assert!(chat.plans().all().is_empty());
 }
 
 #[tokio::test]

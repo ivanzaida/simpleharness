@@ -17,7 +17,8 @@ const MOST: usize = 20;
 pub(super) struct Plan {
   shown: Planned,
   taken: TakenOut,
-  is_held: bool,
+  newest_entry: u64,
+  held_by_window: Option<usize>,
 }
 
 fn refused<T>(told: told::Told) -> Result<T, Refusal> {
@@ -91,7 +92,7 @@ fn after(times: &Times) -> Option<Times> {
 
 impl Conversation {
   pub(super) fn planned(&self) -> Vec<Planned> {
-    let free = self.plans.iter().filter(|plan| !plan.is_held);
+    let free = self.plans.iter().filter(|plan| plan.held_by_window.is_none());
     let mut planned: Vec<_> = free.map(|plan| plan.shown.clone()).collect();
     planned.sort_by_key(|planned| (planned.times.next, planned.number));
     planned
@@ -108,7 +109,7 @@ impl Conversation {
 
   pub fn is_planned(&mut self, taken: TakenOut, by: Begun, times: Times, planned_by: Option<&str>) -> u64 {
     self.last_plan += 1;
-    let number = PLANS + self.last_plan;
+    let (number, newest_entry) = (PLANS + self.last_plan, self.last());
     self.plans.push(Plan {
       shown: Planned {
         number,
@@ -119,7 +120,8 @@ impl Conversation {
         planned_by: planned_by.map(str::to_owned),
       },
       taken,
-      is_held: false,
+      newest_entry,
+      held_by_window: None,
     });
     self.counts_the_planned();
     number
@@ -131,19 +133,26 @@ impl Conversation {
 
   fn plan(&mut self, number: u64) -> Option<&mut Plan> {
     let mut plans = self.plans.iter_mut();
-    plans.find(|plan| plan.shown.number == number && !plan.is_held)
+    plans.find(|plan| plan.shown.number == number && plan.held_by_window.is_none())
   }
 
-  pub(super) fn holds_planned(&mut self, number: u64) -> Option<TakenOut> {
-    let plan = self.plan(number)?;
-    plan.is_held = true;
+  pub(super) fn holds_planned(&mut self, number: u64, window: usize) -> Option<TakenOut> {
+    let mut plans = self.plans.iter_mut();
+    let plan = plans.find(|plan| plan.shown.number == number && plan.held_by_window.is_none_or(|by| by == window))?;
+    plan.held_by_window = Some(window);
     Some(taken_out(plan))
+  }
+
+  pub(super) fn forgets_plans_since(&mut self, before: u64) {
+    let stays = |plan: &Plan| plan.shown.planned_by.is_none() || plan.newest_entry < before;
+    self.plans.retain(stays);
+    self.counts_the_planned();
   }
 
   pub fn lets_go_planned(&mut self, number: u64) {
     let mut plans = self.plans.iter_mut();
     if let Some(plan) = plans.find(|plan| plan.shown.number == number) {
-      plan.is_held = false;
+      plan.held_by_window = None;
     }
   }
 
@@ -172,7 +181,7 @@ impl Conversation {
     plan.shown.words = taken.message.text.chars().take(1000).collect();
     plan.shown.pictures = pictures(number, &taken);
     (plan.shown.by, plan.shown.planned_by) = (by, None);
-    (plan.taken, plan.is_held) = (taken, false);
+    (plan.taken, plan.held_by_window) = (taken, None);
     self.counts_the_planned();
     Ok(())
   }

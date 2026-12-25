@@ -361,7 +361,8 @@ impl World {
       | Ask::CancelSignIn(_)
       | Ask::SignInToServer(_)
       | Ask::CancelSignInToServer(_)
-      | Ask::SignOutOfServer(_) => unreachable!("the runner does this itself"),
+      | Ask::SignOutOfServer(_)
+      | Ask::HoldPlanned { .. } => unreachable!("the runner does this itself"),
 
       Ask::Usage { account, again } => self.asks_for_usage(account, *again, now),
       Ask::LooksAt(_) => {}
@@ -386,9 +387,6 @@ impl World {
           times: None,
         };
         self.chat_mut(*chat)?.plans(taken, by, when, now)?;
-      }
-      Ask::HoldPlanned { chat, planned } => {
-        return Ok(Reply::TookOut(self.chat_mut(*chat)?.holds_planned(*planned)));
       }
       Ask::LetGoPlanned { chat, planned } => self.chat_mut(*chat)?.lets_go_planned(*planned),
       Ask::ChangePlanned {

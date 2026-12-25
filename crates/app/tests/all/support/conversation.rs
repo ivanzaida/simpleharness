@@ -641,6 +641,7 @@ impl Conversation {
 
   pub fn goes_back(&mut self, before: u64) {
     self.base = self.base.max(self.last());
+    self.forgets_plans_since(before);
     self.forget_after(before - 1);
   }
 

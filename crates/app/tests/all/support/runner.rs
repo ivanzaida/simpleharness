@@ -63,6 +63,7 @@ pub(super) struct Inside {
   pub world: World,
   life: u64,
   serving: Vec<AbortHandle>,
+  holders: Vec<Window<Messages>>,
   follow: Vec<Window<Messages>>,
   looks: Vec<Look>,
   closed: Vec<Look>,
@@ -379,6 +380,15 @@ impl Inside {
     }
   }
 
+  fn holds_planned(&mut self, window: &Window<Messages>, chat: ChatId, planned: u64) -> Answer {
+    let known = self.holders.iter().position(|other| other.is(window));
+    let number = known.unwrap_or_else(|| {
+      self.holders.push(window.clone());
+      self.holders.len() - 1
+    });
+    self.change(|world| Ok(Reply::TookOut(world.chat_mut(chat)?.holds_planned(planned, number))))
+  }
+
   fn tell(&mut self, to: &To, news: &News) {
     let window = match to {
       To::Window(window) => window,
@@ -440,6 +450,7 @@ impl Here {
         world,
         life: 0,
         serving: Vec::new(),
+        holders: Vec::new(),
         follow: Vec::new(),
         looks: Vec::new(),
         closed: Vec::new(),
@@ -655,6 +666,9 @@ impl Here {
       Ask::Follow => self.does(life, |inside| inside.follows(window))?,
       Ask::Open { chat, after, look } => return self.does(life, |inside| inside.opens(window, chat, after, look))?,
       Ask::Close { chat, look } => self.does(life, |inside| inside.closes(window, chat, look))?,
+      Ask::HoldPlanned { chat, planned } => {
+        return self.does(life, |inside| inside.holds_planned(window, chat, planned))?;
+      }
       Ask::Output { chat, task, from } => {
         let printed = self.finds(life, |inside| inside.world.printed(chat, task, from));
         return tokio::select! {

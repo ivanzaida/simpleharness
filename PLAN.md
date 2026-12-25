@@ -436,8 +436,8 @@ What the screens share:
   with the exit code if that was not 0, and the time; or the line that it has printed. A click opens its output. The agent goes on below
   it under its name.
   - What an agent was not told stands at the end of the chat: "Claude Code hasn't been told", with the reason in orange if it is not
-    that you have pressed Stop. "Tell it now" tells it, and so does your next message. If its account is at the limit, the button
-    names another one of the same agent that is free.
+    that you have pressed Stop. "Tell it now" tells it, and so does your next message. As long as its account is at the limit, signed
+    out or gone, the button names another one of the same agent that is free.
   - After 20 turns that began by themselves the chat says so and waits. "Go on" lets the agent go on up to 20 more times.
 - Message box: attach, agent with model and effort, send; Stop while an agent works or waits for your answer, and beside
   Send once you type. Under it, the project, the account, the mode and the tools that are on. The last one opens a small
@@ -469,7 +469,8 @@ What the screens share:
     orange, and is not sent.
   - Planned messages stand in rows below those that wait, the next one first: "today at 18:30", "every weekday at 9:00, next tomorrow".
     While no agent works, an arrow sends one now; of a series that is one more. The pencil puts it into the box, and sending it keeps
-    its time, unless you choose another one with the clock. The cross removes it, or stops the series.
+    its time, unless you choose another one with the clock. If it has been sent by then, or is gone with a part of the chat, your words
+    stay in the box as a new message. The cross removes it, or stops the series.
   - One that was missed says "was for today at 9:00, not sent" and waits for the arrow in a row of its own, and what repeats goes on in
     its row below.
   - `@` lists files and folders of the project and of its trusted folders above the box, the best match first, each with its folder.

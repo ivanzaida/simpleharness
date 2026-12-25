@@ -154,7 +154,8 @@ pub enum Ask {
     when: When,
   },
   /// For a window that lets the person change it. Until then it does not go, no list has it and no other window gets it.
-  /// It is back as it was once this window lets it go or is gone. The reply is [`Reply::TookOut`].
+  /// It is back as it was once this window lets it go or is gone. The reply is [`Reply::TookOut`]: to the window that holds it
+  /// already the same as before, and `None` if it is no longer planned.
   HoldPlanned {
     chat: ChatId,
     planned: u64,

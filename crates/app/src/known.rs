@@ -845,11 +845,15 @@ impl OpenChat {
 
   pub fn stops_editing(&self) -> Option<Arc<Editing>> {
     let editing = self.editing.get_untracked()?;
+    self.chooses_as_before(&editing);
+    self.editing.set(editing.stood_there_before.clone());
+    Some(editing)
+  }
+
+  pub fn chooses_as_before(&self, editing: &Editing) {
     if let Edits::Waiting { chosen_before, .. } | Edits::Planned { chosen_before, .. } = &editing.what {
       set(&self.chosen, chosen_before.clone());
     }
-    self.editing.set(editing.stood_there_before.clone());
-    Some(editing)
   }
 
   pub fn line(&self, key: Key) -> Option<Arc<Line>> {
@@ -1025,7 +1029,6 @@ pub struct WindowPlace {
 pub struct Seen {
   pub all_before: u64,
   pub chats: BTreeMap<ChatId, u64>,
-  /// For when the last planned message was of which somebody has seen that it did not go.
   pub missed: BTreeMap<ChatId, u64>,
 }
 

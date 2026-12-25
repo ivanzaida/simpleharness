@@ -405,7 +405,9 @@ fn later_message_is_changed_by_one_window_at_a_time() {
     let _ = one.ask(Ask::LetGoPlanned { chat, planned }).await;
     until_planned(&mut one, chat, &[look]).await;
 
-    assert!(matches!(one.ask(hold()).await, Ok(Reply::TookOut(Some(_)))));
+    for _ in 0..2 {
+      assert!(matches!(one.ask(hold()).await, Ok(Reply::TookOut(Some(_)))));
+    }
     until_planned(&mut other, chat, &[]).await;
     let change = |words: &str, when: Option<When>| Ask::ChangePlanned {
       chat,
