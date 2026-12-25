@@ -466,8 +466,8 @@ What the screens share:
     row as well, and the next runner gets it.
   - While the pointer is on the rows, one that goes leaves its place empty, so that you never press what has moved there.
   - The clock beside the plus is there once something is in the box. It sends the message in an hour, tomorrow at 9:00, or on a day and
-    at a time that you choose, once or again and again. "9", "9.00" and "9 pm" are times as well. What is no time or is over says so in
-    orange, and is not sent.
+    at a time that you choose from lists, once or again and again: every day, every weekday, every 2 hours, every hour, every 30 or every
+    10 minutes. What is over is grey. If the time goes by while you choose, that is said in orange, and nothing is sent.
   - Planned messages stand in rows below those that wait, the next one first: "today at 18:30", "every weekday at 9:00, next tomorrow".
     While no agent works, an arrow sends one now; of a series that is one more. The pencil puts it into the box, and sending it keeps
     its time, unless you choose another one with the clock. If you have written something else before it is there, it stays in its row.

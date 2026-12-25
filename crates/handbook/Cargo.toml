@@ -11,6 +11,7 @@ default = ["driven"]
 driven = ["lurq/mcp"]
 
 [dependencies]
+jiff.workspace = true
 lurq.workspace = true
 simpleharness-link.workspace = true
 simpleharness-ui.workspace = true
