@@ -296,6 +296,19 @@ fn browser_goes_nowhere_with_what_is_no_address() {
   assert_eq!(addresses(&stage), ["http://localhost:3000/"]);
   types(&mut screen, "localhost:3000/a");
   assert!(!screen.shows("Only web pages open here."));
+
+  for leaves in ["Esc", "a press elsewhere"] {
+    types(&mut screen, "ferries of the north");
+    assert!(screen.shows("Only web pages open here."));
+    match leaves {
+      "Esc" => screen.key(leaves),
+      _ => screen.click("message-text"),
+    }
+    screen.settle();
+    assert!(!screen.shows("Only web pages open here."), "{leaves}");
+    let address = screen.value("browser-address");
+    assert!(address.ends_with("localhost:3000/a"), "{leaves}: {address}");
+  }
 }
 
 #[test]

@@ -272,6 +272,7 @@ impl Component for RowToTry {
         Press::Reload => row.loads = true,
         Press::StopLoading => row.loads = false,
         Press::Go(address) => row.address = address.into(),
+        Press::GiveUp => row.is_refused = false,
         Press::Shares(shares) => row.is_shared = Some(shares),
         Press::ZoomIn => row.zoom_percent = row.zoom_percent.map(|percent| (percent + 10).min(300)),
         Press::ZoomOut => row.zoom_percent = row.zoom_percent.map(|percent| (percent - 10).max(30)),

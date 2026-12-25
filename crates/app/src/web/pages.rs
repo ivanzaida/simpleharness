@@ -320,11 +320,7 @@ impl Pages {
         whose: before,
         ..
       }) if before == whose => {
-        own.open.change(|open| {
-          for tab in open.tabs.iter_mut().filter(|tab| tab.number == number) {
-            tab.is_refused = false;
-          }
-        });
+        self.gives_up_what_was_refused(chat, number);
         page.go(&address);
       }
       _ => self.go_anew(chat, &own, number, &address),
@@ -332,16 +328,27 @@ impl Pages {
     true
   }
 
+  pub fn gives_up_what_was_refused(&self, chat: &OpenChat, number: u64) {
+    self.of(chat).open.change(|open| {
+      for tab in open.tabs.iter_mut().filter(|tab| tab.number == number) {
+        tab.is_refused = false;
+      }
+    });
+  }
+
   fn go_anew(&self, chat: &OpenChat, own: &Arc<OfChat>, number: u64, address: &Url) {
     let whose = Whose::of(address, own.project.get_untracked());
     let on_window = self.takes_windows(own, &whose);
     let page = self.0.web.open(address, &whose, &on_window);
+    let empty = Tab::new(number);
     let tab = Tab {
       not_started: page.is_none().then(|| address.clone()),
-      _closes: page.as_ref().map(|page| self.closes_by_itself(own, number, &**page)),
+      _closes: page
+        .as_ref()
+        .map(|page| self.closes_by_itself(own, empty.page_number, &**page)),
       page,
       whose,
-      ..Tab::new(number)
+      ..empty
     };
     lock(&own.keeps_chat).get_or_insert_with(|| chat.keep_open());
     let before = own.open.change(|open| {
@@ -362,12 +369,13 @@ impl Pages {
       if own.tabs.with_untracked(|tabs| tabs.is_empty()) {
         return false;
       }
-      let number = next_number();
+      let empty = Tab::new(next_number());
+      let number = empty.number;
       let tab = Tab {
-        _closes: Some(pages.closes_by_itself(&own, number, &*page)),
+        _closes: Some(pages.closes_by_itself(&own, empty.page_number, &*page)),
         page: Some(page),
         whose: whose.clone(),
-        ..Tab::new(number)
+        ..empty
       };
       own.open.change(|open| {
         let front = open.tabs.iter().position(|tab| tab.number == open.front);
@@ -378,7 +386,7 @@ impl Pages {
     })
   }
 
-  fn closes_by_itself(&self, own: &Arc<OfChat>, number: u64, page: &dyn Page) -> Arc<Effect> {
+  fn closes_by_itself(&self, own: &Arc<OfChat>, page_number: u64, page: &dyn Page) -> Arc<Effect> {
     let (pages, own) = (Arc::downgrade(&self.0), Arc::downgrade(own));
     let wants = page.wants_to_close().clone();
     Arc::new(Effect::new(move || {
@@ -386,7 +394,8 @@ impl Pages {
         && let Some(pages) = pages.upgrade()
       {
         // Not here, for the page takes this effect with it.
-        pages.runtime.spawn(closes(Arc::downgrade(&pages), own.clone(), number));
+        let closes = closes(Arc::downgrade(&pages), own.clone(), page_number);
+        pages.runtime.spawn(closes);
       }
     }))
   }
@@ -418,8 +427,13 @@ impl Pages {
   }
 }
 
-async fn closes(pages: Weak<Inner>, own: Weak<OfChat>, number: u64) {
-  if let (Some(pages), Some(own)) = (pages.upgrade(), own.upgrade()) {
-    Pages(pages).close_one(&own, number);
+async fn closes(pages: Weak<Inner>, own: Weak<OfChat>, page_number: u64) {
+  let (Some(pages), Some(own)) = (pages.upgrade(), own.upgrade()) else {
+    return;
+  };
+  let tabs = own.tabs.get_untracked();
+  // Somebody can have sent the tab elsewhere meanwhile.
+  if let Some(tab) = tabs.iter().find(|tab| tab.page_number == page_number) {
+    Pages(pages).close_one(&own, tab.number);
   }
 }

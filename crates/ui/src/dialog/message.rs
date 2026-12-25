@@ -53,7 +53,9 @@ pub(crate) fn draw_message(view: &MessageBoxView) -> Element {
     .width(ALL)
     .spacing(Space::Lg)
     .on_key_down(move |event: KeyboardEvent| {
-      if let ("Escape", Some(closes)) = (&*event.key, &closes) {
+      if event.key == "Escape"
+        && let Some(closes) = &closes
+      {
         event.stop_propagation();
         event.prevent_default();
         closes();

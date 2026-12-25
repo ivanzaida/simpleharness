@@ -210,6 +210,7 @@ impl Component for Address {
             focus.focus(of_chat.of.way_in());
           }
         }
+        (Press::GiveUp, _) => desk.pages.gives_up_what_was_refused(&of_chat.chat, number),
         (Press::Close, _) => {
           desk.pages.close(&of_chat.chat, number);
           let is_pinned = desk.side.pinned().iter().any(|open| open.pane == Pane::Browser);

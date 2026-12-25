@@ -162,6 +162,29 @@ fn browser_shows_the_whole_address_to_whoever_is_in_it() {
 }
 
 #[test]
+fn browser_tells_when_what_was_refused_is_given_up() {
+  let (heard, on_press) = hears();
+  let refused = AddressRow {
+    is_refused: true,
+    ..row(OFFICE, &on_press)
+  };
+  let mut screen = shows(PANE, &Signal::new(refused));
+  for leaves in ["Esc", "a press elsewhere"] {
+    screen.click("browser-address");
+    screen.write("ferries of the north");
+    screen.key("Enter");
+    assert_eq!(take(&heard), [Press::Go("ferries of the north".to_owned())]);
+    match leaves {
+      "Esc" => screen.key(leaves),
+      _ => screen.click("elsewhere"),
+    }
+    assert_eq!(take(&heard), [Press::GiveUp], "{leaves}");
+    screen.click("elsewhere");
+    take(&heard);
+  }
+}
+
+#[test]
 fn browser_asks_for_an_address_once_each_time() {
   let (_, on_press) = hears();
   let asks = |number| AddressRow {
