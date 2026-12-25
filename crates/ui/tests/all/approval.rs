@@ -847,9 +847,58 @@ fn approval_offers_only_once_without_more() {
   let mut shown = row((760, 900), [code("Run", "ls")]);
   shown.change(|asks| asks.offers = Arc::new([]));
   shown.is_seen();
-  shown.screen.click("asks-offers");
-  assert_eq!(shown.screen.ids("asks-offer-"), [""; 0]);
-  shown.takes(|screen| screen.click("asks-once"), &[(1, Press::Allow)]);
+  assert!(!shown.screen.is_there("asks-offers"));
+  shown.takes(|screen| screen.click("asks-allow"), &[(1, Press::Allow)]);
+}
+
+fn goes_on(verb: &str, message: &str, end: Option<&str>) -> Want {
+  let words = message.to_owned();
+  let end = end.map(str::to_owned);
+  want(verb, About::Message { words, end })
+}
+
+#[test]
+fn approval_of_a_message_for_later_has_the_whole_width_for_long_words() {
+  let long = "Read import.log of last night. If a line was skipped or the import didn’t run, find out why, and say which ferries \
+              are missing because of it. Change nothing before I have seen it.";
+  let short = "Look whether the new files are there.";
+  let end = Some("6 times, the last today at 17:20.");
+  let series = "Go on every 30 minutes with";
+  for (message, width, high, is_beside) in [
+    (goes_on("Go on tomorrow at 9:00 with", short, None), 760, 44.0, true),
+    (goes_on(series, short, end), 760, 68.0, true),
+    (goes_on(series, long, end), 760, 116.0, false),
+    (goes_on(series, "Look.\nTell me.", None), 760, 92.0, false),
+    (goes_on(series, short, end), 400, 96.0, false),
+  ] {
+    let mut shown = row((width, 900), [message.clone()]);
+    shown.change(|asks| asks.offers = Arc::new([]));
+    shown.screen.settle();
+    assert_eq!(shown.screen.bounds("asks").height, high, "{message:?} at {width}");
+    let (body, deny) = (shown.screen.bounds("asks-body"), shown.screen.bounds("asks-deny"));
+    assert_eq!(body.x + body.width <= deny.x, is_beside, "{message:?} at {width}");
+    let About::Message { words, end } = &message.about else {
+      unreachable!()
+    };
+    let said = shown.screen.text("asks").replace('\n', " ");
+    let begins = if is_beside { "" } else { "Deny Allow " };
+    let mut says = format!("{} {begins}{}", message.verb, words.replace('\n', " "));
+    if let Some(end) = end {
+      says = format!("{says} {end}");
+    }
+    assert!(said.contains(&says), "{said}");
+    assert_eq!(shown.screen.sticks_out_of("asks"), Vec::<String>::new());
+  }
+
+  let mut shown = row((720, 480), [goes_on(series, &numbered(60), end)]);
+  shown.change(|asks| asks.offers = Arc::new([]));
+  shown.screen.settle();
+  assert_eq!(shown.screen.bounds("asks").height, 240.0);
+  assert_eq!(shown.rest().as_deref(), Some("52 more lines"));
+  shown.screen.picture("approval-message-long");
+  shown.screen.scroll("asks-body", 100_000.0);
+  shown.screen.settle();
+  assert_eq!(shown.rest().as_deref(), Some("52 lines above"));
 }
 
 #[test]

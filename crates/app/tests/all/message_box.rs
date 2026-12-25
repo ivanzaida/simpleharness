@@ -147,7 +147,7 @@ fn attaching(screen: &Screen<'_>) -> Attaching {
 
 /// It goes on once what this gives is dropped.
 #[must_use]
-fn reads_slowly(screen: &Screen<'_>, pictures: usize, read: Read) -> oneshot::Sender<()> {
+pub fn reads_slowly(screen: &Screen<'_>, pictures: usize, read: Read) -> oneshot::Sender<()> {
   let (reads, wait) = oneshot::channel();
   attaching(screen).reads(pictures, async {
     let _ = wait.await;

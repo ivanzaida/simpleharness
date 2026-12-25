@@ -1,0 +1,58 @@
+use serde::{Deserialize, Serialize};
+
+use crate::chat::Begun;
+use crate::messages::Refusal;
+use crate::question::Who;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OfTask {
+  /// Each runner counts from 1. So it is the [`Task`](crate::task::Task) with this number only if that has the same `begun`.
+  pub task: u32,
+  pub who: Who,
+  pub call: String,
+  pub command: String,
+  pub begun: u64,
+  /// `None` if it has only printed what its agent waits for.
+  pub ended: Option<TaskEnd>,
+  /// Only the first of those that its agent waits for, without colours, and a long one is cut. They can have come after the end
+  /// if something is left running.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub lines: Vec<String>,
+  #[serde(default)]
+  pub more_lines: u64,
+  /// Only once it has ended: what its agent had not read, cut as for `task_output`.
+  #[serde(default)]
+  pub printed: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskEnd {
+  pub code: i32,
+  /// In milliseconds since 1970, like `begun`.
+  pub at: u64,
+  /// As in [`TaskState::LeftRunning`](crate::task::TaskState::LeftRunning).
+  #[serde(default)]
+  pub left_running: bool,
+}
+
+/// It stands behind the last entry of the chat, and becomes an entry when its agent gets it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Untold {
+  /// Never given twice in a chat, and neither a message that waits nor an entry has it.
+  pub number: u64,
+  pub of: OfTask,
+  /// The agent of the chat when the command began.
+  pub by: Begun,
+  /// `None` as long as it goes by itself: after the step of the agent that works, or with the next turn.
+  pub held: Option<Held>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Held {
+  /// Somebody has stopped the chat or gone back in it, or the runner has begun anew. Until the person says something.
+  UntilAWord,
+  Refused(Refusal),
+  /// So many turns began by themselves since the person has said something.
+  Enough(u64),
+}

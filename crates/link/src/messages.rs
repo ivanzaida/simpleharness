@@ -6,6 +6,7 @@ use crate::agent::{AccountUsage, Limit, Model, Standing};
 use crate::approval::{FileChange, Mode};
 use crate::changes::{Edited, Returning};
 use crate::chat::{ChatId, Listed, Message, Next, Reply as Answer};
+use crate::later::{Times, When};
 use crate::project::{Folder, Found, Page, Surroundings};
 use crate::runner::Talk;
 use crate::server::ServerStatus;
@@ -117,6 +118,7 @@ pub enum Ask {
     place: Option<u64>,
   },
   /// Of a message that waits. Then nobody else gets it. If an agent is just getting it, the answer comes once that is sure.
+  /// One that is planned goes at none of its times any more.
   TakeOut {
     chat: ChatId,
     waiting: u64,
@@ -131,9 +133,45 @@ pub enum Ask {
   },
   /// If an agent works, one for it comes to the front, and one for another is the next after this turn. Otherwise its turn
   /// begins at once, and this is refused like [`Ask::Say`]. Nothing happens if it does not wait any more.
+  /// One that is planned goes now and not at its time. If it repeats, it goes now as well.
   SendNow {
     chat: ChatId,
     waiting: u64,
+  },
+  /// The agent hears of all else as well that it has not been told, and it counts as a word from the person. `with` has to be
+  /// another account of the same agent. Refused like [`Ask::Say`]. Nothing happens if the agent has been told.
+  TellNow {
+    chat: ChatId,
+    untold: u64,
+    #[serde(default)]
+    with: Option<With>,
+  },
+  /// Answered when it is saved. Then it is told as [`Planned`](crate::later::Planned). At its time it goes as if it were said then.
+  Plan {
+    chat: ChatId,
+    message: Message,
+    with: With,
+    when: When,
+  },
+  /// For a window that lets the person change it. Until then it does not go, no list has it and no other window gets it.
+  /// It is back as it was once this window lets it go or is gone. The reply is [`Reply::TookOut`]: to the window that holds it
+  /// already the same as before, and `None` if it is no longer planned.
+  HoldPlanned {
+    chat: ChatId,
+    planned: u64,
+  },
+  LetGoPlanned {
+    chat: ChatId,
+    planned: u64,
+  },
+  /// Refused if it is no longer planned, or if another window holds it.
+  ChangePlanned {
+    chat: ChatId,
+    planned: u64,
+    message: Message,
+    with: With,
+    /// Without it, its times stay.
+    when: Option<When>,
   },
   /// Not a field of [`Ask::Say`]: a runner that does not know it would pass over it and only add the message.
   SayInstead {
@@ -264,6 +302,9 @@ pub enum Reply {
 pub struct TakenOut {
   pub message: Message,
   pub with: With,
+  /// If it was planned.
+  #[serde(default)]
+  pub times: Option<Times>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

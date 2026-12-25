@@ -71,6 +71,7 @@ const UKRAINIAN: Texts = Texts {
       }"#,
     ),
     ("copy", r#"{ "copy": "Копіювати" }"#),
+    ("send_later", r#"{ "send_later": "Надіслати пізніше" }"#),
     (
       "diff",
       r#"{

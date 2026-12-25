@@ -10,9 +10,11 @@ use simpleharness_link::visible::seen;
 
 use super::changes::notes::{Left, Note, Settled};
 use super::changes::{Files, Texts};
+use super::later::{self, Plan};
 use super::pieces;
 use super::turns::{self, Turn};
 use super::waiting::{self, Slot, ToSave};
+use super::woken;
 use crate::tools::Image;
 use crate::tools::change::Meant;
 
@@ -128,6 +130,8 @@ pub(super) struct Batch {
   pub over: Vec<u64>,
   pub mode: Option<Mode>,
   pub waiting: Option<ToSave>,
+  pub untold: Option<woken::ToSave>,
+  pub later: Option<later::ToSave>,
 }
 
 pub(super) fn begin(change: &Transaction, project: &str, mode: Mode, now: u64) -> rusqlite::Result<ChatId> {
@@ -163,7 +167,11 @@ fn outcome(row: &Row, column: usize) -> rusqlite::Result<Option<Outcome>> {
   }))
 }
 
-const LISTED: &str = "SELECT id, project, title, begun, changed, put_away, mode, ended FROM chats";
+/// Of the messages that wait, one that was planned and does not go counts as missed, but not one that somebody has stopped.
+const LISTED: &str = "SELECT id, project, title, begun, changed, put_away, mode, ended, (
+    SELECT max(message ->> '$.planned.was_for') FROM chat_waiting
+    WHERE chat = id AND (message ->> '$.planned.is_missed' OR why IS NOT NULL)
+  ) FROM chats";
 
 fn as_listed(row: &Row) -> rusqlite::Result<Listed> {
   Ok(Listed {
@@ -179,9 +187,11 @@ fn as_listed(row: &Row) -> rusqlite::Result<Listed> {
       // Also for anything that we did not write there: it must not allow more than it says.
       _ => Mode::Read,
     },
-    // The database does not know this, so `List` adds it.
+    // The database does not know these two, so `List` adds them.
     now: Now::Idle,
+    next_planned: None,
     ended: outcome(row, 7)?,
+    missed: row.get::<_, Option<i64>>(8)?.map(i64::unsigned_abs),
   })
 }
 
@@ -228,7 +238,8 @@ pub(super) fn delete(change: &Transaction, chat: ChatId) -> rusqlite::Result<Opt
 pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> {
   let chat = sql(batch.chat);
   let of_waiting = batch.waiting.iter().flat_map(|waiting| &waiting.images);
-  for (picture, image) in batch.pictures.iter().chain(of_waiting) {
+  let of_later = batch.later.iter().flat_map(|later| &later.images);
+  for (picture, image) in batch.pictures.iter().chain(of_waiting).chain(of_later) {
     let mut add = change.prepare_cached("INSERT OR IGNORE INTO chat_pictures VALUES (?, ?, ?, ?)")?;
     add.execute(params![chat, picture.name, picture.media_type, &*image.bytes])?;
   }
@@ -250,9 +261,20 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
     turns::save(change, batch.chat, turn)?;
   }
   remove_notes(change, batch.chat, &batch.over)?;
+  let mut pictures = BTreeSet::new();
   if let Some(waiting) = &batch.waiting {
     waiting::save(change, batch.chat, waiting)?;
+    pictures.extend(waiting.pictures_let_go());
   }
+  if let Some(untold) = &batch.untold {
+    woken::save(change, batch.chat, untold)?;
+  }
+  if let Some(later) = &batch.later {
+    later::save(change, batch.chat, later)?;
+    pictures.extend(later.pictures_let_go());
+  }
+  // Each of the two tables can still name what the other one has let go.
+  waiting::remove_pictures_without_a_name(change, batch.chat, pictures)?;
   if let Some(session) = &batch.session {
     change.execute(
       "INSERT OR REPLACE INTO chat_sessions VALUES (?, ?, ?, ?, ?)",
@@ -360,7 +382,7 @@ fn one_line(text: &str) -> String {
   seen(line.trim_end()).collect()
 }
 
-fn title(message: &str) -> String {
+pub(super) fn title(message: &str) -> String {
   beginning(message, LONGEST_OF_A_MESSAGE).unwrap_or_default()
 }
 
@@ -506,24 +528,29 @@ pub(super) struct Ends {
 
 #[derive(Default)]
 pub(super) struct Found {
+  pub project: String,
   pub ends: Ends,
   pub outcome: Option<Outcome>,
   pub files: Files,
   pub waiting: Vec<Slot>,
+  pub untold: Vec<woken::Slot>,
+  pub later: Vec<Plan>,
 }
 
 pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<Found>> {
-  let ended = look.query_row("SELECT ended FROM chats WHERE id = ?", [sql(chat)], |row| {
-    outcome(row, 0)
-  });
-  let Some(outcome) = ended.optional()? else {
+  let chats = "SELECT project, ended FROM chats WHERE id = ?";
+  let known = look.query_row(chats, [sql(chat)], |row| Ok((row.get(0)?, outcome(row, 1)?)));
+  let Some((project, outcome)) = known.optional()? else {
     return Ok(None);
   };
   Ok(Some(Found {
+    project,
     ends: ends(look, chat)?,
     outcome,
     files: files(look, chat)?,
     waiting: waiting::find(look, chat)?,
+    untold: woken::find(look, chat)?,
+    later: later::find(look, chat)?,
   }))
 }
 
@@ -579,7 +606,7 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
           HelperNews::Ended(_) => {
             helpers.remove(&helper);
           }
-          HelperNews::Step(_) => {
+          HelperNews::Step(_) | HelperNews::Woken(_) => {
             helpers.entry(helper).and_modify(|heard| *heard = entry.at);
           }
         },
@@ -597,9 +624,9 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
       let texts = texts.clone();
       turns::save(change, chat, &Turn { begun, files, texts })?;
     }
-    let given = match turn {
-      Some(_) => waiting::take_given(change, chat)?,
-      None => Vec::new(),
+    let (woken, given) = match turn {
+      Some(_) => (woken::take_given(change, chat)?, waiting::take_given(change, chat)?),
+      None => (None, Vec::new()),
     };
     let calls = calls.into_iter().map(What::Changed);
     let questions = questions.into_iter().map(|question| What::Withdrawn { question });
@@ -607,19 +634,22 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
       let what = HelperNews::Ended(Ended::Interrupted);
       (heard, What::Helped(Helped { helper, what }))
     });
-    let given = given
-      .into_iter()
-      .map(|letter| (heard, What::SaidMeanwhile(letter.text), letter.pictures));
-    let alone = |(at, what)| (at, what, Vec::new());
-    let with_time = |what| (heard, what, Vec::new());
-    let before_helpers = calls.chain(questions).map(with_time).chain(given);
+    let given = given.into_iter().map(|letter| {
+      let planned_by = letter.planned_by().map(str::to_owned);
+      let what = What::SaidMeanwhile(letter.text);
+      (heard, what, letter.pictures, planned_by)
+    });
+    let alone = |(at, what)| (at, what, Vec::new(), None);
+    let with_time = |what| (heard, what, Vec::new(), None);
+    let before_helpers = calls.chain(questions).chain(woken).map(with_time).chain(given);
     let ends = before_helpers.chain(helpers.map(alone)).chain(turn.map(with_time));
-    for ((at, what, pictures), number) in ends.zip(first..) {
+    for ((at, what, pictures, planned_by), number) in ends.zip(first..) {
       let entry = Entry {
         number,
         at,
         what,
         pictures,
+        planned_by,
       };
       insert(change, chat, &entry)?;
     }

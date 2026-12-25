@@ -1,0 +1,836 @@
+use std::future::pending;
+use std::pin::pin;
+
+use jiff::ZonedDateTime;
+use jiff::tz::TimeZone;
+use simpleharness_core::conversation::{TakenBack, ToPlan};
+use simpleharness_core::times::{Rule, Wrong, clock};
+use simpleharness_link::chat::Goes;
+use simpleharness_link::later::{Every, First, Planned, When};
+use simpleharness_link::messages::{Refusal, Until};
+use simpleharness_link::turn::FailureKind as Kind;
+use tokio_util::sync::CancellationToken;
+
+use super::back::{answers, go_back, pictures};
+use super::meanwhile::{Played, read};
+use super::waiting::{Shown, after, begins_next, begun_by, waits};
+use super::*;
+
+const NOT_SENT: Goes = Goes::NotSent(None);
+
+pub(super) fn at(said: &str) -> ZonedDateTime {
+  let zone = TimeZone::get("Europe/Berlin").unwrap();
+  clock(said).unwrap().to_zoned_datetime(zone).unwrap()
+}
+
+pub(super) fn morning(minute: u8) -> ZonedDateTime {
+  at(&format!("2026-12-10T09:{minute:02}"))
+}
+
+pub(super) fn when(first: &str, every: Option<Every>) -> When {
+  let first = First::At(first.into());
+  When { first, every }
+}
+
+pub(super) fn now() -> ZonedDateTime {
+  at("2026-12-09T14:20")
+}
+
+async fn plans(chat: &Chat, message: Message, agent: &str, when: &When) -> Planned {
+  let to_plan = ToPlan {
+    message,
+    by: begun_by(agent),
+    rule: Rule::of(when, &now()).unwrap(),
+    agent: None,
+  };
+  in_time(chat.plan(to_plan, &now())).await.unwrap()
+}
+
+pub(super) async fn once(chat: &Chat, words: &str, first: &str) -> u64 {
+  plans(chat, message(words), "Codex", &when(first, None)).await.number
+}
+
+async fn daily(chat: &Chat, words: &str) -> u64 {
+  let daily = when("2026-12-10T09:00", Some(Every::Day));
+  plans(chat, message(words), "Codex", &daily).await.number
+}
+
+pub(super) async fn looks(chat: &Chat, now: &ZonedDateTime) -> bool {
+  in_time(chat.look_at_the_clock(now)).await.unwrap()
+}
+
+fn planned(shown: &Shown) -> Vec<(&str, u64)> {
+  let planned = shown.planned.iter();
+  planned.map(|planned| (&*planned.words, planned.times.next)).collect()
+}
+
+fn millis(said: &str) -> u64 {
+  at(said).timestamp().as_millisecond() as u64
+}
+
+fn until(go: &CancellationToken) -> Part {
+  let go = go.clone();
+  part(async move |_: Steps| {
+    go.cancelled().await;
+    Ok(())
+  })
+}
+
+fn signed_out() -> Refusal {
+  Refusal {
+    kind: Kind::SignedOut,
+    told: Told::said("Codex is signed out."),
+  }
+}
+
+/// Before them stands what was said until then, for these agents have no conversation of their own.
+fn last_words(agent: &Script) -> Vec<String> {
+  let prompts = agent.prompts().into_iter();
+  prompts
+    .map(|prompt| prompt.rsplit("\n\n").next().unwrap().to_owned())
+    .collect()
+}
+
+fn rows(runner: &Runner, table: &str) -> i64 {
+  let count = format!("SELECT count(*) FROM {table}");
+  runner.look().query_row(&count, [], |row| row.get(0)).unwrap()
+}
+
+#[tokio::test]
+async fn later_message_is_planned_and_there_for_the_next_runner() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let picture = Message {
+    images: vec![image(b"red")],
+    ..message("Look at the log.\nMend it.")
+  };
+  let weekdays = when("2026-12-10T09:00", Some(Every::Weekday));
+  let series = plans(&chat, picture.clone(), "Codex", &weekdays).await;
+  once(&chat, "Review it.", "2026-12-09T18:30").await;
+  let both = [
+    ("Review it.", millis("2026-12-09T18:30")),
+    ("Look at the log.\nMend it.", millis("2026-12-10T09:00")),
+  ];
+  shown.until(|shown| planned(shown) == both).await;
+  assert_eq!(shown.words(), Vec::<String>::new());
+  assert_eq!(shown.planned[1], series);
+  assert_eq!(shown.planned[1].pictures.len(), 1);
+  assert_eq!(shown.planned[1].times.every, Some(Every::Weekday));
+  let listed = runner.chats.listed(chat.id()).await.unwrap();
+  assert_eq!((listed.next_planned, listed.missed), (Some(both[0].1), None));
+  assert_eq!(listed.title, "Look at the log.");
+  assert!(chat.newest() == 0 && !chat.works());
+
+  let (id, before) = (chat.id(), shown.planned.clone());
+  drop((chat, shown));
+  let runner = runner.restart().await;
+  let listed = runner.chats.listed(id).await.unwrap();
+  assert_eq!(listed.next_planned, Some(both[0].1), "before anybody has opened it");
+  let chat = runner.chats.chat(id).await.unwrap();
+  let mut shown = Shown::of(&chat);
+  shown.until(|shown| shown.planned == before).await;
+  let next = once(&chat, "And this.", "2026-12-09T20:00").await;
+  assert!(before.iter().all(|planned| planned.number != next));
+  let (message, by, times) = in_time(chat.take_planned_out(series.number)).await.unwrap().unwrap();
+  assert_eq!((message, by, times), (picture, begun_by("Codex"), series.times));
+  assert_eq!(in_time(chat.take_planned_out(series.number)).await.unwrap(), None);
+  shown
+    .until(|shown| planned(shown) == [both[0], ("And this.", millis("2026-12-09T20:00"))])
+    .await;
+  runner.is_quiet().await;
+  assert_eq!(pictures(&runner), Vec::<Vec<u8>>::new());
+}
+
+#[tokio::test]
+async fn later_message_begins_a_turn_at_its_time() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::new([answers("I see."), answers("Again.")]);
+  let number = once(&chat, "Review it.", "2026-12-10T08:00").await;
+  daily(&chat, "Look at the log.").await;
+  runner.chats.put_away(chat.id(), true).await.unwrap();
+  assert!(!looks(&chat, &at("2026-12-10T07:59")).await);
+  assert!(looks(&chat, &at("2026-12-10T08:00")).await);
+  assert!(chat.works());
+  assert!(!looks(&chat, &at("2026-12-10T08:01")).await);
+  assert_eq!(begins_next(&chat, by("Codex", &agent)).await, number);
+  shown.until_ended(1).await;
+  assert!(!looks(&chat, &at("2026-12-10T08:01")).await);
+  assert_eq!(shown.planned.len(), 1);
+  assert!(
+    !runner.chats.listed(chat.id()).await.unwrap().put_away,
+    "it is seen again"
+  );
+  assert_eq!(last_words(&agent), ["Review it."]);
+
+  assert!(looks(&chat, &morning(3)).await);
+  begins_next(&chat, by("Codex", &agent)).await;
+  shown.until_ended(2).await;
+  shown
+    .until(|shown| planned(shown) == [("Look at the log.", millis("2026-12-11T09:00"))])
+    .await;
+  let said = shown.entries.iter().filter(|entry| matches!(entry.what, What::Said(_)));
+  assert!(said.clone().all(|entry| entry.planned_by.is_none()));
+  assert_eq!(said.count(), 2);
+  assert_eq!(last_words(&agent)[1], "Look at the log.");
+}
+
+#[tokio::test]
+async fn later_message_waits_like_any_other_while_an_agent_works() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let go = CancellationToken::new();
+  let agent = Script::new([until(&go), answers("Two."), answers("Three.")]);
+  chat.say(message("One"), by("Codex", &agent)).await.unwrap();
+  waits(&chat, "Two", "Codex").await;
+  let every = when("2026-12-10T09:00", Some(Every::Minutes(5)));
+  plans(&chat, message("Look."), "Codex", &every).await;
+  for minute in [0, 5, 10] {
+    assert!(!looks(&chat, &morning(minute)).await);
+    let next = millis("2026-12-10T09:05") + u64::from(minute) * 60_000;
+    shown.until(|shown| planned(shown) == [("Look.", next)]).await;
+    // One waits already, and that goes for all of them.
+    shown
+      .until_waiting(&[("Two", after("Codex")), ("Look.", after("Codex"))])
+      .await;
+  }
+  let was_for = shown.waiting.as_ref().unwrap()[1].was_for;
+  assert_eq!(was_for, Some(millis("2026-12-10T09:00")));
+  go.cancel();
+  begins_next(&chat, by("Codex", &agent)).await;
+  begins_next(&chat, by("Codex", &agent)).await;
+  shown.until_ended(3).await;
+  assert_eq!(last_words(&agent), ["One", "Two", "Look."]);
+}
+
+#[tokio::test]
+async fn later_message_that_was_missed_is_not_sent_and_its_series_goes_on() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::new([answers("Now.")]);
+  let once = once(&chat, "Review it.", "2026-12-10T08:00").await;
+  daily(&chat, "Look.").await;
+  assert!(!looks(&chat, &morning(11)).await);
+  shown
+    .until_waiting(&[("Review it.", NOT_SENT), ("Look.", NOT_SENT)])
+    .await;
+  assert_eq!(planned(&shown), [("Look.", millis("2026-12-11T09:00"))]);
+  assert!(!chat.works() || !chat.is_answering());
+  runner.is_quiet().await;
+  let missed = async || runner.chats.listed(chat.id()).await.unwrap().missed;
+  assert_eq!(missed().await, Some(millis("2026-12-10T09:00")));
+
+  assert!(!looks(&chat, &at("2026-12-12T12:00")).await);
+  let was_for = |shown: &Shown| {
+    let waiting = shown.waiting.iter().flatten();
+    waiting.map(|waiting| waiting.was_for).collect::<Vec<_>>()
+  };
+  let both = [millis("2026-12-10T08:00"), millis("2026-12-12T09:00")].map(Some);
+  shown.until(|shown| was_for(shown) == both).await;
+  runner.is_quiet().await;
+  assert_eq!(missed().await, Some(millis("2026-12-12T09:00")));
+
+  assert!(chat.send_now(once).unwrap());
+  begins_next(&chat, by("Codex", &agent)).await;
+  shown.until_ended(1).await;
+  let missed_one = shown.number("Look.");
+  assert!(chat.take_out(missed_one, pending()).await.unwrap().is_some());
+  runner.is_quiet().await;
+  assert_eq!(missed().await, None);
+  assert_eq!(planned(&shown), [("Look.", millis("2026-12-13T09:00"))]);
+  assert_eq!(last_words(&agent), ["Review it."]);
+}
+
+#[tokio::test]
+async fn later_message_goes_neither_twice_nor_never_when_the_runner_is_killed() {
+  let agent = Script::new([hangs(vec![]), hangs(vec![])]);
+  for is_series in [false, true] {
+    let runner = Runner::new().await;
+    let chat = runner.chat().await;
+    match is_series {
+      true => daily(&chat, "Look.").await,
+      false => once(&chat, "Look.", "2026-12-10T09:00").await,
+    };
+    let id = chat.id();
+    assert!(looks(&chat, &morning(0)).await);
+    in_time(chat.all_saved()).await;
+    drop(chat);
+
+    let runner = runner.crash().await;
+    assert!(runner.chats.timetable().borrow().contains_key(&id));
+    let chat = runner.chats.chat(id).await.unwrap();
+    let mut shown = Shown::of(&chat);
+    shown.until_waiting(&[]).await;
+    assert_eq!(planned(&shown), [("Look.", millis("2026-12-10T09:00"))]);
+    assert!(looks(&chat, &morning(5)).await);
+    begins_next(&chat, by("Codex", &agent)).await;
+    in_time(chat.all_saved()).await;
+    drop((chat, shown));
+
+    let runner = runner.crash().await;
+    let chat = runner.chats.chat(id).await.unwrap();
+    let mut shown = Shown::of(&chat);
+    shown.until_ended(1).await;
+    shown.until_waiting(&[]).await;
+    assert!(!looks(&chat, &morning(9)).await);
+    let next = is_series.then(|| ("Look.", millis("2026-12-11T09:00")));
+    assert_eq!(planned(&shown), Vec::from_iter(next));
+    let said = shown.entries.iter().filter(|entry| matches!(entry.what, What::Said(_)));
+    assert_eq!(said.count(), 1);
+  }
+}
+
+#[tokio::test]
+async fn later_message_that_waited_when_the_runner_was_killed_comes_with_the_next() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let agent = Script::new([hangs(vec![])]);
+  chat.say(message("One"), by("Codex", &agent)).await.unwrap();
+  let number = once(&chat, "Look.", "2026-12-10T09:00").await;
+  assert!(!looks(&chat, &morning(0)).await);
+  in_time(chat.all_saved()).await;
+  let id = chat.id();
+  drop(chat);
+  let runner = runner.crash().await;
+  let chat = runner.chats.chat(id).await.unwrap();
+  let mut shown = Shown::of(&chat);
+  shown.until(|shown| planned(shown).len() == 1).await;
+  assert!(!looks(&chat, &morning(30)).await);
+  shown.until_waiting(&[("Look.", NOT_SENT)]).await;
+  assert_eq!((shown.number("Look."), shown.planned.len()), (number, 0));
+}
+
+#[tokio::test]
+async fn later_message_that_an_agent_was_given_when_the_runner_was_killed_is_said_once() {
+  for has_it in [false, true] {
+    let runner = Runner::new().await;
+    let chat = runner.chat().await;
+    let (first, mut plays) = Played::new();
+    let agent = Script::taking([first]);
+    chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+    let to_plan = ToPlan {
+      message: message("Look."),
+      by: begun_by("Codex"),
+      rule: Rule::of(&when("2026-12-10T09:00", Some(Every::Day)), &now()).unwrap(),
+      agent: Some("Codex".into()),
+    };
+    chat.plan(to_plan, &now()).await.unwrap();
+    assert!(!looks(&chat, &morning(0)).await);
+    plays.sends(read("a")).await;
+    let given = plays.looks().await;
+    let told = &given[0].text;
+    assert!(
+      told.starts_with("[`Codex` has planned") && told.ends_with("\n\nLook."),
+      "{told}"
+    );
+    if has_it {
+      plays.has(&given[0]).await;
+      runner.has_saved("said_meanwhile").await;
+    } else {
+      runner.has_saved("tool_result").await;
+    }
+    let id = chat.id();
+    drop(chat);
+    let runner = runner.crash().await;
+    let chat = runner.chats.chat(id).await.unwrap();
+    let mut shown = Shown::of(&chat);
+    shown.until_waiting(&[]).await;
+    assert!(!looks(&chat, &morning(5)).await);
+    let said = shown
+      .entries
+      .iter()
+      .filter(|entry| entry.what == What::SaidMeanwhile("Look.".into()));
+    let by: Vec<_> = said.map(|entry| entry.planned_by.as_deref()).collect();
+    assert_eq!(by, [Some("Codex")], "{has_it}");
+    assert_eq!(planned(&shown), [("Look.", millis("2026-12-11T09:00"))]);
+  }
+}
+
+#[tokio::test]
+async fn later_message_that_somebody_has_stopped_is_not_missed() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  once(&chat, "Look.", "2026-12-10T09:00").await;
+  assert!(looks(&chat, &morning(0)).await);
+  in_time(chat.stop()).await;
+  shown.until_waiting(&[("Look.", NOT_SENT)]).await;
+  runner.is_quiet().await;
+  assert_eq!(runner.chats.listed(chat.id()).await.unwrap().missed, None);
+  assert_eq!((rows(&runner, "chat_later"), rows(&runner, "chat_waiting")), (0, 1));
+  assert!(!looks(&chat, &morning(1)).await, "it does not come back by itself");
+}
+
+#[tokio::test]
+async fn later_message_that_cannot_go_holds_no_other_one_up() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::new([answers("Two."), answers("Three.")]);
+  for words in ["One", "Two", "Three"] {
+    once(&chat, words, "2026-12-10T09:00").await;
+  }
+  assert!(looks(&chat, &morning(1)).await);
+  chat.cannot_begin(signed_out());
+  shown
+    .until_waiting(&[
+      ("One", Goes::NotSent(Some(signed_out()))),
+      ("Two", Goes::Now),
+      ("Three", after("Codex")),
+    ])
+    .await;
+  begins_next(&chat, by("Codex", &agent)).await;
+  begins_next(&chat, by("Codex", &agent)).await;
+  shown.until_ended(2).await;
+  assert_eq!(last_words(&agent), ["Two", "Three"]);
+  runner.is_quiet().await;
+  let missed = runner.chats.listed(chat.id()).await.unwrap().missed;
+  assert_eq!(missed, Some(millis("2026-12-10T09:00")));
+}
+
+#[tokio::test]
+async fn later_message_does_not_go_while_a_window_changes_it() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::new([answers("I see.")]);
+  let number = once(&chat, "Look.", "2026-12-10T09:00").await;
+  let (held, _, times) = chat.hold_planned(number, 1).await.unwrap().unwrap();
+  assert_eq!((held.text.as_str(), times.next), ("Look.", millis("2026-12-10T09:00")));
+  shown.until(|shown| shown.planned.is_empty()).await;
+  let upcoming = runner.chats.timetable().borrow()[&chat.id()].clone();
+  assert_eq!(upcoming.wakes, None);
+  assert_eq!(chat.hold_planned(number, 2).await.unwrap(), None);
+  assert_eq!(chat.take_planned_out(number).await.unwrap(), None);
+  assert!(!chat.send_now(number).unwrap());
+  let changes = async |holder, words: &str, when: Option<&When>, now: &ZonedDateTime| {
+    let change = chat.change_planned(number, holder, message(words), begun_by("Codex"), when, now);
+    in_time(change).await
+  };
+  let refused = changes(2, "Mine.", None, &now()).await;
+  assert!(matches!(refused, Err(ChatError::PlanHeld)));
+  chat.let_go_planned(number, 2);
+  assert!(!looks(&chat, &morning(2)).await, "it is still held");
+
+  let over = when("2026-12-10T09:01", None);
+  let refused = changes(1, "Look well.", Some(&over), &morning(2)).await;
+  assert!(matches!(refused, Err(ChatError::Later(Wrong::Over(_)))));
+  let refused = changes(1, "Look well.", None, &morning(11)).await;
+  assert!(matches!(refused, Err(ChatError::Later(Wrong::Over(_)))));
+  assert!(shown.planned.is_empty(), "the window has it still");
+
+  changes(1, "Look well.", None, &morning(2)).await.unwrap();
+  assert!(looks(&chat, &morning(2)).await);
+  begins_next(&chat, by("Codex", &agent)).await;
+  shown.until_ended(1).await;
+  assert_eq!(last_words(&agent), ["Look well."]);
+  let refused = changes(1, "Look well.", None, &morning(3)).await;
+  assert!(matches!(refused, Err(ChatError::NotPlanned)));
+}
+
+#[tokio::test]
+async fn later_message_is_back_as_it_was_when_its_window_is_gone() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let number = daily(&chat, "Look.").await;
+  shown.until(|shown| shown.planned.len() == 1).await;
+  let before = shown.planned.clone();
+  chat.hold_planned(number, 1).await.unwrap().unwrap();
+  shown.until(|shown| shown.planned.is_empty()).await;
+  chat.let_go_planned(number, 1);
+  in_time(chat.is_let_go(number, 1)).await;
+  shown.until(|shown| shown.planned == before).await;
+
+  chat.hold_planned(number, 1).await.unwrap().unwrap();
+  assert!(!looks(&chat, &morning(20)).await);
+  chat.let_go_planned(number, 1);
+  assert!(!looks(&chat, &morning(20)).await);
+  shown.until_waiting(&[("Look.", NOT_SENT)]).await;
+  assert_eq!(planned(&shown), [("Look.", millis("2026-12-11T09:00"))]);
+
+  chat.hold_planned(number, 1).await.unwrap().unwrap();
+  let id = chat.id();
+  in_time(chat.all_saved()).await;
+  drop((chat, shown));
+  let runner = runner.crash().await;
+  let chat = runner.chats.chat(id).await.unwrap();
+  let mut shown = Shown::of(&chat);
+  shown.until(|shown| planned(shown).len() == 1).await;
+  // The window that held it has come back, and still has the text.
+  let (evening, now) = (when("2026-12-11T18:30", None), now());
+  let change = chat.change_planned(
+    number,
+    7,
+    message("Look well."),
+    begun_by("Codex"),
+    Some(&evening),
+    &now,
+  );
+  in_time(change).await.unwrap();
+  shown
+    .until(|shown| planned(shown) == [("Look well.", millis("2026-12-11T18:30"))])
+    .await;
+  assert_eq!(shown.planned[0].number, number);
+}
+
+#[tokio::test]
+async fn later_message_can_be_sent_before_its_time() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::new([answers("One."), answers("Two."), answers("Three.")]);
+  let once = once(&chat, "Once.", "2026-12-10T09:00").await;
+  let series = daily(&chat, "Look.").await;
+  assert!(chat.send_now(once).unwrap());
+  assert_eq!(begins_next(&chat, by("Codex", &agent)).await, once);
+  shown.until_ended(1).await;
+  assert_eq!(planned(&shown), [("Look.", millis("2026-12-10T09:00"))]);
+  assert!(!chat.send_now(once).unwrap(), "it has gone");
+  assert!(chat.send_now(series).unwrap());
+  assert_ne!(begins_next(&chat, by("Codex", &agent)).await, series);
+  shown.until_ended(2).await;
+  assert_eq!(planned(&shown), [("Look.", millis("2026-12-10T09:00"))]);
+  assert!(looks(&chat, &morning(0)).await);
+  begins_next(&chat, by("Codex", &agent)).await;
+  shown.until_ended(3).await;
+  assert_eq!(last_words(&agent), ["Once.", "Look.", "Look."]);
+}
+
+pub(super) fn plans_by_itself(chat: &Arc<Chat>) -> Part {
+  let plans = chat.plans();
+  part(async move |_: Steps| {
+    let rule = Rule::of(&when("2026-12-10T09:00", None), &now()).unwrap();
+    plans.plan("Look at the log.".into(), rule, &now()).await.unwrap();
+    Ok(())
+  })
+}
+
+#[tokio::test]
+async fn later_message_of_an_agent_does_not_pass_for_one_of_the_person() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::new([
+    plans_by_itself(&chat),
+    answers("I see."),
+    answers("You have planned it."),
+  ]);
+  chat.say(message("Look tomorrow."), by("Codex", &agent)).await.unwrap();
+  shown.until_ended(1).await;
+  shown.until(|shown| shown.planned.len() == 1).await;
+  assert_eq!(shown.planned[0].planned_by.as_deref(), Some("Codex"));
+  assert_eq!(shown.planned[0].by, begun_by("Codex"));
+  assert!(looks(&chat, &morning(0)).await);
+  begins_next(&chat, by("Codex", &agent)).await;
+  shown.until_ended(2).await;
+  let said = shown.entries.iter().rfind(|entry| matches!(entry.what, What::Said(_)));
+  let said = said.unwrap();
+  assert_eq!(said.planned_by.as_deref(), Some("Codex"));
+  assert_eq!(said.what, What::Said("Look at the log.".into()));
+  let note = "[`Codex` has planned this message";
+  let prompt = agent.prompts()[1].clone();
+  assert!(
+    prompt.contains(note) && prompt.ends_with("\n\nLook at the log."),
+    "{prompt}"
+  );
+  assert!(!prompt.contains("the user's new message"), "{prompt}");
+
+  chat
+    .say(message("Who has said that?"), by("Claude Code", &agent))
+    .await
+    .unwrap();
+  shown.until_ended(3).await;
+  let prompt = agent.prompts()[2].clone();
+  assert!(prompt.contains(note), "{prompt}");
+  assert!(prompt.contains("This is the user's new message to you:"), "{prompt}");
+}
+
+#[tokio::test]
+async fn later_messages_of_an_agent_go_twenty_times_without_a_word_of_the_person() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let is_done = async || {
+    while chat.is_answering() {
+      tokio::task::yield_now().await;
+    }
+  };
+  let plans = chat.plans();
+  let plans_a_series = part(async move |_: Steps| {
+    let rule = Rule::of(&when("2026-12-10T09:00", Some(Every::Minutes(5))), &now()).unwrap();
+    plans.plan("Look.".into(), rule, &now()).await.unwrap();
+    Ok(())
+  });
+  let agent = Script::new([plans_a_series].into_iter().chain((0..24).map(|_| answers("I see."))));
+  chat.say(message("Look at it."), by("Codex", &agent)).await.unwrap();
+  in_time(is_done()).await;
+  let time = |nth: i64| {
+    let since = jiff::SignedDuration::from_mins(5 * nth);
+    morning(0).checked_add(since).unwrap()
+  };
+  for nth in 0..20 {
+    assert!(looks(&chat, &time(nth)).await);
+    begins_next(&chat, by("Codex", &agent)).await;
+    in_time(is_done()).await;
+  }
+  assert!(looks(&chat, &time(20)).await);
+  let (next, _) = chat.next_to_send().unwrap();
+  let refused = in_time(chat.send(next, by("Codex", &agent))).await.unwrap_err();
+  assert!(matches!(refused, ChatError::Alone), "{refused}");
+  chat.cannot_begin(signed_out());
+
+  let mine = once(&chat, "Mine.", "2026-12-10T11:00").await;
+  assert!(looks(&chat, &at("2026-12-10T11:00")).await);
+  let next = chat.next_to_send().unwrap().0;
+  chat.cannot_go(next, signed_out());
+  assert_eq!(begins_next(&chat, by("Codex", &agent)).await, mine);
+  in_time(is_done()).await;
+  assert!(looks(&chat, &at("2026-12-10T11:05")).await);
+  begins_next(&chat, by("Codex", &agent)).await;
+  in_time(is_done()).await;
+  assert_eq!(agent.prompts().len(), 23);
+}
+
+#[tokio::test]
+async fn later_message_of_an_agent_goes_with_the_part_in_which_it_was_planned() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::new([plans_by_itself(&chat), plans_by_itself(&chat)]);
+  let mut before = Vec::new();
+  for (words, turn) in [("One", 1), ("Two", 2)] {
+    chat.say(message(words), by("Codex", &agent)).await.unwrap();
+    shown.until_ended(turn).await;
+    let said = shown.entries.iter().rfind(|entry| matches!(entry.what, What::Said(_)));
+    before.push(said.unwrap().number);
+  }
+  once(&chat, "Mine.", "2026-12-10T10:00").await;
+  shown.until(|shown| shown.planned.len() == 3).await;
+
+  let copy = runner.chats.begin_from(chat.id(), Until::ThroughReply(before[1] + 1));
+  let copy = copy.await.unwrap().chat;
+  assert_eq!(copy.next_planned, None);
+  let copy = runner.chats.chat(copy.id).await.unwrap();
+  assert!(copy.plans().all().is_empty(), "or it would go twice");
+
+  for (before, planned) in [(before[1], 2), (before[0], 1)] {
+    go_back(&chat, before).await.unwrap();
+    shown.until(|shown| shown.planned.len() == planned).await;
+  }
+  assert_eq!(shown.planned[0].words, "Mine.");
+  runner.is_quiet().await;
+  assert_eq!(rows(&runner, "chat_later"), 1);
+}
+
+#[tokio::test]
+async fn later_message_that_a_window_holds_goes_with_its_part_and_the_window_can_ask() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::new([plans_by_itself(&chat)]);
+  chat.say(message("One"), by("Codex", &agent)).await.unwrap();
+  shown.until_ended(1).await;
+  shown.until(|shown| shown.planned.len() == 1).await;
+  let number = shown.planned[0].number;
+  let held = chat.hold_planned(number, 1).await.unwrap();
+  assert!(held.is_some());
+  assert_eq!(chat.hold_planned(number, 1).await.unwrap(), held, "it is still there");
+  assert_eq!(chat.hold_planned(number, 2).await.unwrap(), None);
+
+  let said = shown.entries.iter().find(|entry| matches!(entry.what, What::Said(_)));
+  go_back(&chat, said.unwrap().number).await.unwrap();
+  assert_eq!(chat.hold_planned(number, 1).await.unwrap(), None);
+  let now = now();
+  let change = chat.change_planned(number, 1, message("Mine."), begun_by("Codex"), None, &now);
+  assert!(matches!(in_time(change).await, Err(ChatError::NotPlanned)));
+  assert!(chat.plans().all().is_empty());
+}
+
+#[tokio::test]
+async fn later_message_of_an_agent_that_was_missed_goes_with_its_part_too() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::new([plans_by_itself(&chat), plans_by_itself(&chat)]);
+  let mut before = Vec::new();
+  for (words, turn) in [("One", 1), ("Two", 2)] {
+    chat.say(message(words), by("Codex", &agent)).await.unwrap();
+    shown.until_ended(turn).await;
+    let said = shown.entries.iter().rfind(|entry| matches!(entry.what, What::Said(_)));
+    before.push(said.unwrap().number);
+  }
+  once(&chat, "Mine.", "2026-12-10T09:00").await;
+  assert!(!looks(&chat, &morning(30)).await);
+  let (log, mine) = (("Look at the log.", NOT_SENT), ("Mine.", NOT_SENT));
+  shown.until_waiting(&[log.clone(), log.clone(), mine.clone()]).await;
+  let id = chat.id();
+  drop((chat, shown, agent));
+
+  let runner = runner.restart().await;
+  let chat = runner.chats.chat(id).await.unwrap();
+  let mut shown = Shown::of(&chat);
+  for (before, left) in [(before[1], vec![log, mine.clone()]), (before[0], vec![mine])] {
+    go_back(&chat, before).await.unwrap();
+    shown.until_waiting(&left).await;
+    runner.is_quiet().await;
+    assert_eq!(rows(&runner, "chat_waiting"), left.len() as i64);
+  }
+  let missed = runner.chats.listed(id).await.unwrap().missed;
+  assert_eq!(missed, Some(millis("2026-12-10T09:00")));
+}
+
+#[tokio::test]
+async fn later_message_that_is_due_while_somebody_goes_back_waits_behind_the_new_turn() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let go = CancellationToken::new();
+  let agent = Script::new([answers("One."), until(&go), answers("Look.")]);
+  chat.say(message("One?"), by("Codex", &agent)).await.unwrap();
+  shown.until_ended(1).await;
+  let said = shown.entries[0].number;
+  let number = once(&chat, "Look.", "2026-12-10T09:00").await;
+  runner.is_quiet().await;
+
+  let nobody_else_writes = runner.look();
+  nobody_else_writes.execute_batch("BEGIN IMMEDIATE").unwrap();
+  let goes_back = async {
+    let instead = chat.say_instead(said, message("1?"), by("Codex", &agent), None, |_| ());
+    in_time(instead).await.unwrap();
+  };
+  let is_due = async {
+    while !chat.works() {
+      tokio::task::yield_now().await;
+    }
+    let nine = morning(0);
+    let mut look = pin!(chat.look_at_the_clock(&nine));
+    assert!(
+      futures_util::poll!(&mut look).is_pending(),
+      "nobody knows yet what stays"
+    );
+    nobody_else_writes.execute_batch("COMMIT").unwrap();
+    in_time(look).await.unwrap()
+  };
+  let ((), begins) = tokio::join!(goes_back, is_due);
+  assert!(!begins);
+  assert_eq!(chat.next_to_send(), None);
+  assert!(chat.follows().now_or_never().is_none());
+  shown.until_waiting(&[("Look.", after("Codex"))]).await;
+  go.cancel();
+  assert_eq!(begins_next(&chat, by("Codex", &agent)).await, number);
+  shown.until_ended(2).await;
+  assert_eq!(last_words(&agent), ["One?", "1?", "Look."]);
+}
+
+#[tokio::test]
+async fn later_picture_of_a_message_goes_with_the_last_that_has_it() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let go = CancellationToken::new();
+  let agent = Script::new([until(&go)]);
+  chat.say(message("One"), by("Codex", &agent)).await.unwrap();
+  let picture = Message {
+    images: vec![image(b"red")],
+    ..message("Look.")
+  };
+  for every in [None, Some(Every::Day)] {
+    let number = plans(&chat, picture.clone(), "Codex", &when("2026-12-10T09:00", every)).await;
+    assert!(!looks(&chat, &morning(0)).await);
+    shown.until_waiting(&[("Look.", after("Codex"))]).await;
+    in_time(chat.all_saved()).await;
+    assert_eq!((rows(&runner, "chat_later"), rows(&runner, "chat_waiting")), (1, 0));
+    let waiting = shown.number("Look.");
+    let taken = in_time(chat.take_out(waiting, pending())).await.unwrap();
+    assert_eq!(taken.unwrap().0, picture);
+    if every.is_some() {
+      assert_eq!(pictures(&runner), [b"red"], "the next one of the series has it");
+      in_time(chat.take_planned_out(number.number)).await.unwrap().unwrap();
+    }
+    assert_eq!(pictures(&runner), Vec::<Vec<u8>>::new());
+    shown.until_waiting(&[]).await;
+  }
+  go.cancel();
+}
+
+#[tokio::test]
+async fn later_an_agent_takes_back_only_what_an_agent_has_planned() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mine = once(&chat, "Mine.", "2026-12-10T10:00").await;
+  let agent = Script::new([plans_by_itself(&chat)]);
+  chat.say(message("Plan it."), by("Codex", &agent)).await.unwrap();
+  runner.is_quiet().await;
+  let plans = chat.plans();
+  let own = plans.all()[0].number;
+  assert!(matches!(plans.take_back(mine).await.unwrap(), TakenBack::OfThePerson));
+  let taken = plans.take_back(own).await.unwrap();
+  assert!(matches!(taken, TakenBack::Planned(planned) if planned.number == own));
+  assert!(matches!(plans.take_back(own).await.unwrap(), TakenBack::NotThere));
+  let left: Vec<_> = plans.all().into_iter().map(|planned| planned.number).collect();
+  assert_eq!(left, [mine]);
+  let rule = Rule::of(&when("2026-12-10T09:00", None), &now()).unwrap();
+  let after_its_turn = plans.plan("Once more.".into(), rule, &now()).await;
+  assert!(matches!(after_its_turn, Err(ChatError::Gone)));
+}
+
+#[tokio::test]
+async fn later_messages_of_a_chat_are_twenty_at_most_and_go_with_it() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  for _ in 0..20 {
+    once(&chat, "Look.", "2026-12-10T09:00").await;
+  }
+  let one_more = ToPlan {
+    message: message("Look."),
+    by: begun_by("Codex"),
+    rule: Rule::of(&when("2026-12-10T09:00", None), &now()).unwrap(),
+    agent: None,
+  };
+  let refused = chat.plan(one_more, &now()).await.unwrap_err();
+  assert!(
+    refused.told().sentence.starts_with("20 messages are planned"),
+    "{refused}"
+  );
+
+  assert!(looks(&chat, &morning(5)).await);
+  shown
+    .until(|shown| shown.words().len() == 20 && shown.planned.is_empty())
+    .await;
+  assert!(!looks(&chat, &morning(5)).await);
+  let other = runner.chat().await;
+  daily(&other, "Look.").await;
+  for chat in [chat, other] {
+    runner.chats.delete(chat.id()).await.unwrap();
+    assert!(chat.look_at_the_clock(&morning(5)).await.is_err());
+  }
+  assert!(runner.chats.timetable().borrow().is_empty());
+  assert_eq!((rows(&runner, "chat_later"), rows(&runner, "chat_waiting")), (0, 0));
+}
+
+#[tokio::test]
+async fn later_message_that_cannot_be_saved_is_refused() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let full = "CREATE TRIGGER full BEFORE INSERT ON chat_later BEGIN SELECT RAISE(ABORT, 'the disk is full'); END";
+  runner.look().execute_batch(full).unwrap();
+  let to_plan = || ToPlan {
+    message: message("Look."),
+    by: begun_by("Codex"),
+    rule: Rule::of(&when("2026-12-10T09:00", None), &now()).unwrap(),
+    agent: None,
+  };
+  let refused = in_time(chat.plan(to_plan(), &now())).await.unwrap_err();
+  assert!(matches!(refused, ChatError::NotSaved(_)));
+  assert!(chat.plans().all().is_empty());
+  runner.take_all_again();
+  runner.is_quiet().await;
+  assert_eq!(rows(&runner, "chat_later"), 0);
+  in_time(chat.plan(to_plan(), &now())).await.unwrap();
+  assert_eq!(rows(&runner, "chat_later"), 1);
+}

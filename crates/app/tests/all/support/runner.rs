@@ -9,6 +9,7 @@ use simpleharness::known::SignInTo;
 use simpleharness_link::agent::{AccountUsage, Limit};
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{ChatId, Entry, Next, Waiting};
+use simpleharness_link::later::Planned;
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Shown};
 use simpleharness_link::runner::{Runner, RunnerError, Way};
 use simpleharness_link::serve::{Service, Window, serve_one};
@@ -16,6 +17,7 @@ use simpleharness_link::server::{ServerState, ServerStatus};
 use simpleharness_link::settings::{Change, Settings};
 use simpleharness_link::task::Task;
 use simpleharness_link::told::Told;
+use simpleharness_link::woken::Untold;
 use simpleharness_ui::clock::Clock;
 use tokio::sync::{Notify, OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock, oneshot, watch};
 use tokio::task::{AbortHandle, yield_now};
@@ -61,6 +63,7 @@ pub(super) struct Inside {
   pub world: World,
   life: u64,
   serving: Vec<AbortHandle>,
+  holders: Vec<Window<Messages>>,
   follow: Vec<Window<Messages>>,
   looks: Vec<Look>,
   closed: Vec<Look>,
@@ -153,13 +156,15 @@ impl Queue {
     let point = chat.point(after);
     let back = (point != after).then_some(Next::Back(point));
     let mut entries = pieces(chat.since(point));
-    let waiting = chat.waiting();
+    let (waiting, planned) = (chat.waiting(), chat.planned());
     // The real runner tells it in one piece with the messages that an agent has got.
     let waiting = known
-      .is_none_or(|known| known.waiting != waiting)
+      .is_none_or(|known| (&known.waiting, &known.untold, &known.planned) != (&waiting, &chat.untold, &planned))
       .then(|| Next::Waiting {
         entries: entries.pop().unwrap_or_default(),
         waiting,
+        untold: chat.untold.clone(),
+        planned,
       });
     let entries = entries.into_iter().map(Next::Entries);
     for next in back.into_iter().chain(entries).chain(waiting) {
@@ -201,6 +206,8 @@ struct Known {
   tasks: Vec<Task>,
   files: Vec<Edited>,
   waiting: Vec<Waiting>,
+  untold: Vec<Untold>,
+  planned: Vec<Planned>,
 }
 
 impl Before {
@@ -211,6 +218,8 @@ impl Before {
       tasks: chat.tasks.clone(),
       files: chat.files.clone(),
       waiting: chat.waiting(),
+      untold: chat.untold.clone(),
+      planned: chat.planned(),
     };
     Self {
       settings: world.settings.clone(),
@@ -371,6 +380,15 @@ impl Inside {
     }
   }
 
+  fn holds_planned(&mut self, window: &Window<Messages>, chat: ChatId, planned: u64) -> Answer {
+    let known = self.holders.iter().position(|other| other.is(window));
+    let number = known.unwrap_or_else(|| {
+      self.holders.push(window.clone());
+      self.holders.len() - 1
+    });
+    self.change(|world| Ok(Reply::TookOut(world.chat_mut(chat)?.holds_planned(planned, number))))
+  }
+
   fn tell(&mut self, to: &To, news: &News) {
     let window = match to {
       To::Window(window) => window,
@@ -432,6 +450,7 @@ impl Here {
         world,
         life: 0,
         serving: Vec::new(),
+        holders: Vec::new(),
         follow: Vec::new(),
         looks: Vec::new(),
         closed: Vec::new(),
@@ -647,6 +666,9 @@ impl Here {
       Ask::Follow => self.does(life, |inside| inside.follows(window))?,
       Ask::Open { chat, after, look } => return self.does(life, |inside| inside.opens(window, chat, after, look))?,
       Ask::Close { chat, look } => self.does(life, |inside| inside.closes(window, chat, look))?,
+      Ask::HoldPlanned { chat, planned } => {
+        return self.does(life, |inside| inside.holds_planned(window, chat, planned))?;
+      }
       Ask::Output { chat, task, from } => {
         let printed = self.finds(life, |inside| inside.world.printed(chat, task, from));
         return tokio::select! {
