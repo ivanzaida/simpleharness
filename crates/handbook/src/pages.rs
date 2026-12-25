@@ -7,6 +7,7 @@ pub mod colours;
 pub mod controls;
 pub mod details;
 pub mod dialogs;
+pub mod file_menu;
 pub mod helper_task;
 pub mod menus;
 pub mod message_box;
@@ -59,6 +60,7 @@ pub static PAGES: [(&str, &[Page]); 8] = [
       proposed_plan::PAGE,
       pictures::PAGE,
       message_box::PAGE,
+      file_menu::PAGE,
       under_box::PAGE,
       approval::PAGE,
     ],
