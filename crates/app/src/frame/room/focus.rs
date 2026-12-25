@@ -193,6 +193,12 @@ impl Focus {
     place.focus_visible_within_signal().get_untracked()
   }
 
+  /// The box takes the focus only as it is drawn, and until then it is still in the part.
+  pub fn is_leaving_for_the_message_box(&self, part: Part) -> bool {
+    let before = lock(&self.of(part).as_the_focus_came).message_box;
+    before != Asked::now(&self.desk).message_box
+  }
+
   pub fn keeps_whether_it_is_in(&self, part: Part) -> bool {
     let is_in = self.is_in(part);
     self.of(part).had_the_focus.store(is_in, Ordering::Relaxed);
