@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
 use simpleharness_link::agent::{AccountUsage, Limit};
@@ -36,6 +36,7 @@ pub struct Screen {
   looks: u64,
   pub passed_over: usize,
   pub pages: Vec<Url>,
+  pub in_page: VecDeque<News>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -126,6 +127,7 @@ impl Screen {
       looks: 0,
       passed_over: 0,
       pages: Vec::new(),
+      in_page: VecDeque::new(),
     }
   }
 
@@ -325,6 +327,7 @@ impl Screen {
         }
       }
       News::Show(page) => self.pages.push(page),
+      in_page @ (News::InPage { .. } | News::LeavePage(_)) => self.in_page.push_back(in_page),
     }
     Ok(())
   }

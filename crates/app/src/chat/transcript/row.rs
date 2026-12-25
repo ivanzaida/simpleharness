@@ -27,6 +27,7 @@ use super::{ALL, TranscriptProps};
 use crate::chat::answers::{AnswersLine, AnswersLineProps};
 use crate::chat::compacts::{CompactsLine, CompactsLineProps};
 use crate::chat::end::{EndLine, EndLineProps};
+use crate::chat::own_message::{OwnMessageLine, OwnMessageLineProps};
 use crate::chat::picture::small;
 use crate::chat::plan::{PlanLine, PlanLineProps};
 use crate::chat::planned::{PlannedLine, PlannedLineProps};
@@ -97,6 +98,7 @@ pub fn about(says: &Says) -> f32 {
     Says::Text(text) => rows(text),
     Says::ProposedPlan(plan) if plan.begins_open() => ROW + rows(&plan.plan) + 2.0 * Space::Sm.px(),
     Says::Agent { .. }
+    | Says::OwnMessage(_)
     | Says::Step(_)
     | Says::Plan(_)
     | Says::Answers(_)
@@ -286,6 +288,10 @@ impl LineRow {
           .with_children(pictures)
           .with_children(message)
           .into()
+      }
+      Says::OwnMessage(own) => {
+        let own = own.clone();
+        ctx.mount_keyed::<OwnMessageLine>("own-message", OwnMessageLineProps { chat, key, own })
       }
       Says::Agent { by, .. } => ctx.mount_keyed::<Byline>("agent", BylineProps { by: by.clone() }),
       Says::Task(text) => {

@@ -11,7 +11,6 @@ use crate::tools::door::Asks;
 use crate::tools::tool::Answer;
 use crate::tools::web_fetch::from_outside;
 
-const LIMIT: Duration = Duration::from_secs(60);
 /// Codex cuts what its scripts return at about 40,000 characters.
 const LONGEST: usize = 39_500;
 const MOST_SHOWN: usize = 37_000;
@@ -28,6 +27,7 @@ enum End {
 
 struct Talk<'a> {
   script: Script,
+  limit: Duration,
   guard: &'a Guard,
   shown: BTreeMap<u64, String>,
   letters: usize,
@@ -41,7 +41,7 @@ impl Talk<'_> {
   async fn along<T>(&mut self, work: impl Future<Output = T>) -> Result<T, End> {
     let mut work = pin!(work);
     let guard = self.guard;
-    let mut over = pin!(guard.clock().reaches(LIMIT));
+    let mut over = pin!(guard.clock().reaches(self.limit));
     loop {
       tokio::select! {
         done = &mut work => return Ok(done),
@@ -53,7 +53,7 @@ impl Talk<'_> {
 
   async fn next(&mut self) -> Result<Said, End> {
     let guard = self.guard;
-    let mut over = pin!(guard.clock().reaches(LIMIT));
+    let mut over = pin!(guard.clock().reaches(self.limit));
     loop {
       tokio::select! {
         said = self.script.next() => if let Some(call) = self.hear(said)? {
@@ -135,6 +135,7 @@ impl Pages {
     let guard = Guard::new(asks, code.clone(), kept.given.clone(), kept.named.clone());
     let mut talk = Talk {
       script,
+      limit: self.limit,
       guard: &guard,
       shown: BTreeMap::new(),
       letters: 0,
@@ -143,7 +144,7 @@ impl Pages {
       line: None,
     };
     let attended = Attended::begin(&mut kept);
-    let mut hands = Hands::new(self.browser.clone(), attended.0, &guard);
+    let mut hands = Hands::new(self.browser.clone(), &self.pane, attended.0, &guard);
     let end = work(&mut talk, &mut hands).await;
     answer(&code, why_gone, end, talk, hands).await
   }
@@ -156,7 +157,7 @@ async fn work(talk: &mut Talk<'_>, hands: &mut Hands<'_>) -> End {
     Ok(never) => match never {},
   }
   // A page can still be on its way when the script is over.
-  let limit = talk.guard.clock().reaches(LIMIT);
+  let limit = talk.guard.clock().reaches(talk.limit);
   tokio::select! {
     rested = hands.rest() => match rested {
       Ok(()) => End::Done,
@@ -221,14 +222,14 @@ async fn answer(
   why_gone: Option<&str>,
   end: End,
   talk: Talk<'_>,
-  hands: Hands<'_>,
+  mut hands: Hands<'_>,
 ) -> Result<Answer, String> {
   for (page, upto) in talk.took {
     hands.heard(page, upto);
   }
   let (from, last_line) = from_where(&hands);
   let mut shown = talk.shown;
-  shown.extend(hands.words_for_pictures);
+  shown.append(&mut hands.words_for_pictures);
   let shown = shown.into_values().collect::<Vec<_>>().join("\n\n");
   let mut shown = match shown.len() > MOST_SHOWN {
     true => format!("{}\n\nShow less at a time.", cut(&shown, MOST_SHOWN)),
@@ -254,12 +255,15 @@ async fn answer(
       ));
       theirs = cut(&fault.theirs, LONGEST_FAULT);
     }
-    End::TooLong { line } => ours.push(format!(
-      "The script was stopped{}: it has {} seconds, and they were over. The page is as it is now; go on from there in \
-       another call.",
-      at(line),
-      LIMIT.as_secs()
-    )),
+    End::TooLong { line } => {
+      ours.push(format!(
+        "The script was stopped{}: it has {} seconds, and they were over. The page is as it is now; go on from there in \
+         another call.",
+        at(line),
+        talk.limit.as_secs()
+      ));
+      ours.extend(hands.shown.unanswered());
+    }
   }
   if failed && !theirs.is_empty() {
     if !shown.is_empty() {
@@ -285,6 +289,13 @@ async fn answer(
       }
       shown += &about;
     }
+  }
+  let beside = hands.about_shown(left);
+  if !beside.is_empty() {
+    if !shown.is_empty() {
+      shown += "\n\n";
+    }
+    shown += &beside;
   }
   let mut text = match shown.is_empty() {
     true => String::new(),

@@ -1,3 +1,4 @@
+use jiff::Timestamp;
 use simpleharness_core::agent::AgentError;
 use simpleharness_core::clock::Clock;
 use simpleharness_link::chat::{Compacted, Goes, Message};
@@ -389,7 +390,7 @@ async fn slash_plan_still_holds_for_a_message_that_the_agent_had_planned_before(
   office.cast.plays(CLAUDE, tries_to_write(Some(NOT_NOW)));
   office.clock.passes(11);
   let now = Clock::now(&*office.clock);
-  assert!(room.chat().look_at_the_clock(&now).await.unwrap());
+  assert!(room.chat().look_at_the_clock(&now, Some(Timestamp::MIN)).await.unwrap());
   screen.done().await;
   office.cast.plays(CLAUDE, tries_to_write(None));
   screen.say(&room, "Now write it.", CLAUDE).await;

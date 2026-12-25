@@ -8,6 +8,7 @@ use simpleharness_core::tools::{ToolAnswer, ToolCall, Toolbox};
 use tokio::time::sleep;
 
 use super::place::{Memory, Place};
+use super::site::Site;
 use super::told::in_short;
 
 const PIECE: usize = 24;
@@ -18,6 +19,7 @@ const TOKENS_OF_A_CALL: u64 = 300;
 pub struct Scene<'a> {
   pub name: &'a str,
   pub place: &'a Place,
+  pub site: &'a Site,
   steps: &'a Steps,
   tools: Arc<dyn Toolbox>,
   calls: usize,
@@ -28,10 +30,19 @@ pub struct Scene<'a> {
 }
 
 impl<'a> Scene<'a> {
-  pub fn new(name: &'a str, place: &'a Place, steps: &'a Steps, turn: &Turn, before: &Memory, window: u64) -> Self {
+  pub fn new(
+    name: &'a str,
+    place: &'a Place,
+    site: &'a Site,
+    steps: &'a Steps,
+    turn: &Turn,
+    before: &Memory,
+    window: u64,
+  ) -> Self {
     Self {
       name,
       place,
+      site,
       steps,
       tools: turn.tools.clone(),
       calls: 0,

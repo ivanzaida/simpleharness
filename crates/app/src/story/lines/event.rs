@@ -4,6 +4,7 @@ use serde_json::Value;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Compacted, Entry, Picture, Reply, What};
 use simpleharness_link::commands::Command;
+use simpleharness_link::later::PlannedBy;
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, SumsUp, ToolAnswer};
 use simpleharness_link::woken::OfTask;
 
@@ -22,6 +23,7 @@ pub enum News {
   Said {
     text: String,
     pictures: Arc<[Picture]>,
+    planned_by: Option<PlannedBy>,
     is_meanwhile: bool,
     command: Option<Command>,
   },
@@ -90,12 +92,20 @@ impl From<Entry> for Event {
       at,
       what,
       pictures,
+      planned_by,
       command,
       ..
     } = entry;
+    let said = |text, is_meanwhile| News::Said {
+      text,
+      pictures: pictures.clone().into(),
+      planned_by: planned_by.clone(),
+      is_meanwhile,
+      command: command.clone(),
+    };
     let (helper, news) = match what {
-      What::Said(text) => (None, said(text, pictures, false, command)),
-      What::SaidMeanwhile(text) => (None, said(text, pictures, true, None)),
+      What::Said(text) => (None, said(text, false)),
+      What::SaidMeanwhile(text) => (None, said(text, true)),
       What::Woken(all) => (None, of_tasks(&all, false)),
       What::WokenMeanwhile(all) => (None, of_tasks(&all, true)),
       What::Begun(by) => (None, News::Begun(by)),
@@ -138,15 +148,6 @@ impl From<Entry> for Event {
       helper,
       news,
     }
-  }
-}
-
-fn said(text: String, pictures: Vec<Picture>, is_meanwhile: bool, command: Option<Command>) -> News {
-  News::Said {
-    text,
-    pictures: pictures.into(),
-    is_meanwhile,
-    command,
   }
 }
 

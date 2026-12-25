@@ -74,6 +74,7 @@ impl Component for UnderRow {
     let text = of.words.as_ref().and_then(|line| match &line.says {
       // As its bubble shows it.
       Says::You { text, .. } => Some(written_out(text)),
+      Says::OwnMessage(own) => Some(written_out(&own.text)),
       Says::Text(text) => Some(Cow::Borrowed(&**text)),
       _ => None,
     });
@@ -92,6 +93,28 @@ impl Component for UnderRow {
         let forks = has_words.then(|| words.t_args("transcript.new_chat_after_reply", label()));
         let copies = copies(words.t_args("transcript.copy_reply", label()));
         let row = copies.into_iter().chain([self.acts.fork(&words, forks)]);
+        (under_message::Under::Reply, row.collect(), false)
+      }
+      Says::OwnMessage(own) => {
+        let agent = written_out(&own.by.agent);
+        let label = || [("agent", &*agent), ("begins", &begins)];
+        // Whoever reads it elsewhere would take it for the word of the person.
+        let copies = Act::Copies {
+          label_read_out: words.t_args("transcript.copy_own_message", label()),
+          text: words.t_args(
+            "transcript.own_message_copied",
+            [("agent", &*agent), ("words", &*written_out(&own.text))],
+          ),
+        };
+        let begins_a_turn = (!own.is_meanwhile).then(|| {
+          let forks = words.t_args("transcript.new_chat_before_own_message", label());
+          let goes_back = words.t_args("transcript.go_back_before_own_message", label());
+          [
+            self.acts.fork(&words, Some(forks)),
+            self.acts.go_back(&words, Some(goes_back)),
+          ]
+        });
+        let row = [copies].into_iter().chain(begins_a_turn.into_iter().flatten());
         (under_message::Under::Reply, row.collect(), false)
       }
       Says::You { is_meanwhile: true, .. } => {

@@ -6,6 +6,9 @@ A message goes at a time that was chosen, once or again and again, and begins a 
 one yourself, with the clock beside the plus in the message box, or an agent does it with `schedule`. All that is planned stands in rows
 above the box, where you can send it now, change it or remove it, whoever has planned it.
 
+You choose the day, the time and how often from lists, in which nothing that is over can be chosen. What an agent has planned for 9:07 or
+every 45 minutes, which is in none of them, has a row there too, and stays as it is until you choose something else.
+
 ## `schedule`
 
 | Argument | | |
@@ -61,6 +64,11 @@ as it works at that moment.
   others that are due go all the same, and a series tries again at its next time.
 - **It keeps the runner**, also without a window, but not the computer: that may sleep. After the computer was off, it goes on once you open
   the app.
+- **"Stop everything and close" stops this too.** Nothing begins from then on, and the runner ends with its last window. All that is planned
+  is kept: what comes later goes if the app is open by then, and the rest stands there as not sent. In a second window that is still open
+  nothing goes either, until you send or plan something there.
+- **Closing the window asks** if an agent has planned something, as it does while one works. If only you have, it closes, and your messages
+  go without it.
 - If the runner is killed at the very moment, the next one sends the message, and never a second time.
 
 ## Whose word it is
@@ -68,6 +76,10 @@ as it works at that moment.
 What you have planned is your word. What an agent has planned is not, also after your yes: the agent that gets it is told who has planned
 it, that you have not written it, and that you may not be there. It allows nothing by itself: what asks you in the mode of the chat asks
 then as well, and waits for you.
+
+In the chat such a message is a line of its own: its words, "planned by Codex" and, of a series, which one it is, "3 of 6", those that
+were missed counted too. A click shows all of its words. If you go back to before it, nothing of it comes into the message box, and
+copied it says who has planned it. What you change of a planned message makes it yours.
 
 After 20 turns that began in this way without a word from you, the next one is not sent and says so. So an agent that plans one message
 after the other does not use up an account overnight.

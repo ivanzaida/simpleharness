@@ -1,7 +1,7 @@
 use jiff::ZonedDateTime;
 use jiff::tz::TimeZone;
 use simpleharness_core::times::{At, Last, Looked, Rule, Time, Wrong, clock};
-use simpleharness_link::later::{End, Every, First, When};
+use simpleharness_link::later::{End, Every, First, OneOf, When};
 
 const BERLIN: &str = "Europe/Berlin";
 const NEW_YORK: &str = "America/New_York";
@@ -326,6 +326,37 @@ fn later_series_ends_with_the_time_that_was_named() {
   let before = At::Clock(clock("2026-12-10T08:00").unwrap());
   assert_eq!(weekdays.clone().ending(Last::At(before), zone), Err(Wrong::Never));
   assert_eq!(weekdays.ending(Last::After { times: 0 }, zone), Err(Wrong::Never));
+}
+
+#[test]
+fn later_time_is_one_of_all_that_were_planned() {
+  let now = at("2026-12-09T14:20", BERLIN);
+  let zone = now.time_zone();
+  let one_of = |rule: &Rule, said: &str| {
+    let due = rule.look(None, &at(said, BERLIN)).due.unwrap();
+    rule.one_of(&due, zone)
+  };
+  let of = |number, all| Some(OneOf { number, all });
+  let weekdays = planned("2026-12-10T09:00", Some(Every::Weekday), &now).unwrap();
+  assert_eq!(one_of(&weekdays, "2026-12-14T09:00"), None, "it has no end");
+  let ending = |rule: &Rule, times| rule.clone().ending(Last::After { times }, zone).unwrap();
+  let five = ending(&weekdays, 5);
+  for (said, number) in [
+    ("2026-12-10T09:00", 1),
+    ("2026-12-14T09:03", 3),
+    // Those before it were missed.
+    ("2027-01-10T09:00", 5),
+  ] {
+    assert_eq!(one_of(&five, said), of(number, 5), "{said}");
+  }
+  let often = in_minutes(5, Some(Every::Minutes(5)), &now);
+  assert_eq!(one_of(&ending(&often, 2016), "2026-12-09T15:20"), of(12, 2016));
+  assert_eq!(
+    one_of(&ending(&often, 1), "2026-12-09T15:20"),
+    None,
+    "it does not repeat"
+  );
+  assert_eq!(one_of(&in_minutes(60, None, &now), "2026-12-09T15:20"), None);
 }
 
 #[test]

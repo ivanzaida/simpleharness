@@ -42,6 +42,7 @@ pub fn notice(chat: &Listed, about: &Subject, settings: &Settings, now: &ZonedDa
           (told!("notice.asks", agent), first.unwrap_or_default())
         }
         Question::Plan(plan) => (told!("notice.plans", agent), plan.title.clone()),
+        Question::InPage(asked) => (told!("notice.waits_in_browser", agent), asked.words.clone()),
       }
     }
   };
@@ -159,7 +160,7 @@ mod tests {
   use simpleharness_link::approval::Mode;
   use simpleharness_link::chat::Now;
   use simpleharness_link::later::Times;
-  use simpleharness_link::question::{Choice, ProposedPlan, Who};
+  use simpleharness_link::question::{AskedInPage, Choice, ProposedPlan, Who};
   use simpleharness_link::settings::{Account, AgentKind};
   use simpleharness_link::turn::ToolCall;
   use url::Url;
@@ -178,6 +179,7 @@ mod tests {
       now: Now::Idle,
       ended: None,
       next_planned: None,
+      agent_has_planned: false,
       missed: None,
     }
   }
@@ -277,6 +279,19 @@ mod tests {
         "Codex has a plan",
         "Last CSV row missing \u{b7} ferry-times",
         "Skip blank lines in the nightly import",
+      ]
+    );
+    let in_page = AskedInPage {
+      call: 1,
+      site: "https://harbour-office.example".into(),
+      words: "Please sign in to the harbour office. Then I can look up your berths.".into(),
+    };
+    assert_eq!(
+      asks("Codex", Question::InPage(in_page)),
+      [
+        "Codex waits for you in the browser",
+        "Last CSV row missing \u{b7} ferry-times",
+        "Please sign in to the harbour office. Then I can look up your berths.",
       ]
     );
     let until = at(16).timestamp().as_millisecond().unsigned_abs();

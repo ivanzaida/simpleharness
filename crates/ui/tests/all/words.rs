@@ -455,6 +455,7 @@ fn words_what_is_called_by_a_name() {
       now: Now::Idle,
       ended: None,
       next_planned: None,
+      agent_has_planned: false,
       missed: None,
     };
     assert_eq!(&*says.chat_name(&chat), said);
