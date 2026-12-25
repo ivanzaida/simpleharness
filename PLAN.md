@@ -665,6 +665,8 @@ Decided on 2026-12-25. Both are drawn before they are built.
 
 **Computer use:** an agent works in programs on your screen that you have allowed. It is drawn on the page `Computer Use`.
 
+- It asks before it first uses a program, and your yes holds for the whole chat. A switch in the settings turns all of it on; at first it
+  is off, for in Autopilot nothing asks.
 - You see what it does: a cursor of its own with the agent's symbol, also where it presses a control without the real mouse; a frame
   around each window that it uses, only where that window can be seen; a sign at the bottom left that names the agent and the program,
   with Stop. Nothing of this is in the pictures that the agent takes, and none of it takes the focus or a click from the agent.
@@ -674,6 +676,8 @@ Decided on 2026-12-25. Both are drawn before they are built.
 **A browser in the side pane**, for you and an agent together, with the crate `lurq_browser` and the engine of Edge that Windows has. It
 is drawn on the page `Side Pane`.
 
+- An address in a chat that is a server on this PC opens in the pane, any other in your own browser, for there you are signed in; a small
+  button beside it opens it in the pane.
 - Pages belong to a chat. Servers on this PC and pages that an agent opens are for you and the agents of that chat, without the
   sign-ins of your own pages. All others that you open are yours alone until you let agents in. Yours stay signed in, apart from your
   Edge and Chrome; those of servers on this PC are kept for the project; those of a page that an agent has opened end with it.
