@@ -286,8 +286,8 @@ impl Codex {
             held.forget_all();
             written.look().await;
             send(written.news(), &steps).await;
+            reader = reader.of_the_next_program(written.session.clone(), written.not_in_spent());
             written.awaits(&prompt);
-            reader = reader.of_the_next_program(written.session.clone());
             (turn.prompt, turn.session, files) = (prompt, written.session.clone(), more);
             let launch = self.answer(&program, &files, &access, &entry.model.id, &turn);
             *running = launch.start()?;
@@ -723,6 +723,14 @@ impl Written {
     self.record.as_ref().is_some_and(Record::has_message)
   }
 
+  fn not_in_spent(&self) -> Tokens {
+    self
+      .record
+      .as_ref()
+      .map(|record| record.not_in_spent)
+      .unwrap_or_default()
+  }
+
   fn awaits(&mut self, message: &str) {
     self.answers_at_last_call = None;
     if let Some(record) = &mut self.record {
@@ -959,6 +967,24 @@ struct Tokens {
   output_tokens: u64,
 }
 
+impl Tokens {
+  fn and(self, more: Self) -> Self {
+    Self {
+      input_tokens: self.input_tokens.saturating_add(more.input_tokens),
+      cached_input_tokens: self.cached_input_tokens.saturating_add(more.cached_input_tokens),
+      output_tokens: self.output_tokens.saturating_add(more.output_tokens),
+    }
+  }
+
+  fn without(self, before: Self) -> Self {
+    Self {
+      input_tokens: self.input_tokens.saturating_sub(before.input_tokens),
+      cached_input_tokens: self.cached_input_tokens.saturating_sub(before.cached_input_tokens),
+      output_tokens: self.output_tokens.saturating_sub(before.output_tokens),
+    }
+  }
+}
+
 const LEFT_OPEN: &str =
   "The turn ended before this call had an answer. What it was to do may have been done all the same.";
 
@@ -966,6 +992,8 @@ const LEFT_OPEN: &str =
 struct Reader {
   asked_for: Option<String>,
   before: Option<Tokens>,
+  /// By programs that were cut off. The one after them does not count it.
+  spent_besides: Tokens,
   context_window: Option<u64>,
   named: Option<String>,
   /// Each program counts its items from 0.
@@ -978,10 +1006,11 @@ struct Reader {
 }
 
 impl Reader {
-  fn of_the_next_program(self, conversation: Option<String>) -> Self {
+  fn of_the_next_program(self, conversation: Option<String>, spent_besides: Tokens) -> Self {
     Self {
       asked_for: conversation,
       before: self.before,
+      spent_besides: self.spent_besides.and(spent_besides),
       context_window: self.context_window,
       programs_before: self.programs_before + 1,
       ..Self::default()
@@ -1056,10 +1085,11 @@ impl Reader {
         }));
         // No number is better than one that counts the turns before again.
         steps.extend(usage.zip(self.before).map(|(now, before)| {
+          let spent = now.without(before).and(self.spent_besides);
           Step::Usage(Usage {
-            input: now.input_tokens.saturating_sub(before.input_tokens),
-            cached_input: now.cached_input_tokens.saturating_sub(before.cached_input_tokens),
-            output: now.output_tokens.saturating_sub(before.output_tokens),
+            input: spent.input_tokens,
+            cached_input: spent.cached_input_tokens,
+            output: spent.output_tokens,
             context_window: self.context_window,
           })
         }));
