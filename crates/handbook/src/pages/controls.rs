@@ -6,10 +6,10 @@ use lurq::app::events::KeyboardEvent;
 use lurq::components::{self, Column, Text};
 use lurq::core::{ElementRef, Ref, Signal};
 use lurq::node::{CursorIcon, Element};
-use lurq::ui::ButtonSize;
+use lurq::ui::{ButtonShape, ButtonSize};
 use simpleharness_ui::controls::{
-  CODE, ON, Rename, chooser, field, focus, growing, icon_button, icon_button_in_list, input, main, menu_button, plain,
-  quiet, scroll, secret, segments, spinner, split_button, switch, symbol, tip, tipped, working,
+  CODE, ON, Rename, chooser, field, focus, growing, icon_button, icon_button_in_list, input, keyed, main, menu_button,
+  plain, quiet, scroll, secret, segments, spinner, split_button, switch, symbol, tip, tipped, working,
 };
 use simpleharness_ui::menu::{self, Handle, item, menu};
 use simpleharness_ui::signals::set;
@@ -37,6 +37,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     mains(),
     splits(),
     plains(),
+    with_keys(),
     workings(),
     menu_buttons(),
     choosers(),
@@ -166,6 +167,16 @@ fn plains() -> Shown {
     .state("Small", plain("Deny").size(ButtonSize::Sm))
     .state("Busy", plain("Deny").loading(true))
     .state("Not possible now", plain("Deny").disabled(true))
+}
+
+fn with_keys() -> Shown {
+  let stop = || keyed(quiet("Stop").size(ButtonSize::Sm), "Esc");
+  component("controls::keyed")
+    .state("Quiet", stop())
+    .state("Round", stop().shape(ButtonShape::Pill))
+    .state("Main", keyed(main("Start"), "Enter"))
+    .state("Busy", stop().loading(true))
+    .state("Not possible now", stop().disabled(true))
 }
 
 fn workings() -> Shown {
