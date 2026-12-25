@@ -18,6 +18,7 @@ mod helper_task;
 mod i18n;
 mod keys;
 mod look;
+mod marks;
 mod menus;
 mod message_box;
 mod name_value;

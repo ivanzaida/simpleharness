@@ -2,5 +2,6 @@
   "ctrl_enter": "Ctrl+Enter",
   "ctrl_k": "Ctrl K",
   "ctrl_n": "Ctrl N",
-  "enter": "Enter"
+  "enter": "Enter",
+  "esc": "Esc"
 }
