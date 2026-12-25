@@ -171768,187 +171768,6 @@
               "justifyContent": "end",
               "children": [
                 {
-                  "id": "UEAy7",
-                  "type": "ref",
-                  "ref": "Kgdsy",
-                  "name": "Days Box",
-                  "width": "fill_container",
-                  "height": 230,
-                  "clip": true,
-                  "descendants": {
-                    "b1Dblz": {
-                      "type": "frame",
-                      "id": "SR4ll",
-                      "name": "Menu Rows",
-                      "width": "fill_container",
-                      "layout": "vertical",
-                      "gap": "$space-2xs",
-                      "children": [
-                        {
-                          "id": "xWT6U",
-                          "type": "ref",
-                          "ref": "MFwrd",
-                          "name": "Today Choice",
-                          "width": "fill_container",
-                          "descendants": {
-                            "K3TEhL": {
-                              "enabled": false
-                            },
-                            "Z0TLrJ": {
-                              "content": "Today"
-                            },
-                            "bp4ui": {
-                              "content": "9 December",
-                              "enabled": true
-                            }
-                          }
-                        },
-                        {
-                          "id": "EkFks",
-                          "type": "ref",
-                          "ref": "MFwrd",
-                          "name": "Tomorrow Choice",
-                          "width": "fill_container",
-                          "descendants": {
-                            "K3TEhL": {
-                              "enabled": false
-                            },
-                            "Z0TLrJ": {
-                              "content": "Tomorrow"
-                            },
-                            "bp4ui": {
-                              "content": "10 December",
-                              "enabled": true
-                            },
-                            "TmPjI": {
-                              "icon": "check",
-                              "enabled": true,
-                              "width": 14,
-                              "height": 14,
-                              "fill": "$text"
-                            }
-                          }
-                        },
-                        {
-                          "id": "Z9IiMt",
-                          "type": "ref",
-                          "ref": "MFwrd",
-                          "name": "Friday Choice",
-                          "width": "fill_container",
-                          "fill": "$raised-2",
-                          "descendants": {
-                            "K3TEhL": {
-                              "enabled": false
-                            },
-                            "Z0TLrJ": {
-                              "content": "Friday"
-                            },
-                            "bp4ui": {
-                              "content": "11 December",
-                              "enabled": true
-                            }
-                          }
-                        },
-                        {
-                          "id": "cDq6o",
-                          "type": "ref",
-                          "ref": "MFwrd",
-                          "name": "Saturday Choice",
-                          "width": "fill_container",
-                          "descendants": {
-                            "K3TEhL": {
-                              "enabled": false
-                            },
-                            "Z0TLrJ": {
-                              "content": "Saturday"
-                            },
-                            "bp4ui": {
-                              "content": "12 December",
-                              "enabled": true
-                            }
-                          }
-                        },
-                        {
-                          "id": "x6M0K",
-                          "type": "ref",
-                          "ref": "MFwrd",
-                          "name": "Sunday Choice",
-                          "width": "fill_container",
-                          "descendants": {
-                            "K3TEhL": {
-                              "enabled": false
-                            },
-                            "Z0TLrJ": {
-                              "content": "Sunday"
-                            },
-                            "bp4ui": {
-                              "content": "13 December",
-                              "enabled": true
-                            }
-                          }
-                        },
-                        {
-                          "id": "HkjgA",
-                          "type": "ref",
-                          "ref": "MFwrd",
-                          "name": "Monday Choice",
-                          "width": "fill_container",
-                          "descendants": {
-                            "K3TEhL": {
-                              "enabled": false
-                            },
-                            "Z0TLrJ": {
-                              "content": "Monday"
-                            },
-                            "bp4ui": {
-                              "content": "14 December",
-                              "enabled": true
-                            }
-                          }
-                        },
-                        {
-                          "id": "oWd9A",
-                          "type": "ref",
-                          "ref": "MFwrd",
-                          "name": "Tuesday Choice",
-                          "width": "fill_container",
-                          "descendants": {
-                            "K3TEhL": {
-                              "enabled": false
-                            },
-                            "Z0TLrJ": {
-                              "content": "Tuesday"
-                            },
-                            "bp4ui": {
-                              "content": "15 December",
-                              "enabled": true
-                            }
-                          }
-                        },
-                        {
-                          "id": "Z4MfxE",
-                          "type": "ref",
-                          "ref": "MFwrd",
-                          "name": "Wednesday Choice",
-                          "width": "fill_container",
-                          "descendants": {
-                            "K3TEhL": {
-                              "enabled": false
-                            },
-                            "Z0TLrJ": {
-                              "content": "Wednesday"
-                            },
-                            "bp4ui": {
-                              "content": "16 December",
-                              "enabled": true
-                            }
-                          }
-                        }
-                      ]
-                    }
-                  }
-                },
-                {
                   "id": "q7T75o",
                   "type": "ref",
                   "ref": "Kgdsy",
@@ -172013,23 +171832,25 @@
                         {
                           "id": "KI5sn",
                           "type": "ref",
-                          "ref": "g5bEG",
-                          "name": "Time Row",
-                          "variant": {
-                            "state": "typing"
-                          },
+                          "ref": "MFwrd",
+                          "name": "Time Choice",
                           "width": "fill_container",
                           "descendants": {
-                            "cfSza": {
-                              "content": "Time"
+                            "K3TEhL": {
+                              "enabled": false
                             },
-                            "T7PQF4": {
-                              "width": 64,
-                              "justifyContent": "end",
-                              "stroke": "$edge"
+                            "Z0TLrJ": {
+                              "content": "Time",
+                              "fill": "$soft"
                             },
-                            "T7PQF4/Gu8T9": {
-                              "content": "9:00"
+                            "bp4ui": {
+                              "content": "9:00",
+                              "enabled": true,
+                              "fill": "$text"
+                            },
+                            "TmPjI": {
+                              "icon": "chevron-down",
+                              "enabled": true
                             }
                           }
                         },
@@ -172101,6 +171922,25 @@
                       ]
                     }
                   }
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "z6uVE",
+              "x": 504,
+              "y": 0,
+              "name": "Time List Layer",
+              "width": 160,
+              "height": 634,
+              "layout": "vertical",
+              "justifyContent": "end",
+              "children": [
+                {
+                  "id": "x2xNK",
+                  "type": "ref",
+                  "ref": "XN6d5",
+                  "name": "Time List open"
                 }
               ]
             }
@@ -173832,6 +173672,85 @@
             },
             {
               "type": "frame",
+              "id": "vcVaB",
+              "name": "Own message Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "dBvYk",
+                  "name": "Own message Caption",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "A message that an agent has planned for itself, when it goes. It is not in your bubble, for you did not write it. A click shows all of its words; what you have planned stands in your bubble as always",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "id": "bZzqp",
+                  "type": "ref",
+                  "ref": "klOcj",
+                  "name": "Own message",
+                  "variant": {
+                    "kind": "told"
+                  },
+                  "descendants": {
+                    "x5TROM": {
+                      "icon": "clock-4"
+                    },
+                    "b0vRhJ": {
+                      "content": "Look whether the new files are there.",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$size-label"
+                    },
+                    "C65On": {
+                      "content": "· planned by Claude Code"
+                    },
+                    "nIMnC": {
+                      "enabled": false
+                    },
+                    "G2UrWP": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "id": "pPokF",
+                  "type": "ref",
+                  "ref": "klOcj",
+                  "name": "Own message that repeats",
+                  "variant": {
+                    "kind": "told"
+                  },
+                  "descendants": {
+                    "x5TROM": {
+                      "icon": "clock-4"
+                    },
+                    "b0vRhJ": {
+                      "content": "Look whether the new files are there, and if one is missing, find out from…",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$size-label"
+                    },
+                    "C65On": {
+                      "content": "· planned by Codex, 3 of 6"
+                    },
+                    "nIMnC": {
+                      "enabled": false
+                    },
+                    "G2UrWP": {
+                      "enabled": false
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "frame",
               "id": "VxonI",
               "name": "Planned messages Item",
               "width": "fill_container",
@@ -174157,13 +174076,15 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "Its menu, and the page for another time. Too few minutes, a time that is over and one that is none: an orange edge and the reason",
+                  "content": "Its menu, and the page for another time, on which nothing is typed. Below the menu one that stood open until its time was over",
                   "textGrowth": "fixed-width"
                 },
                 {
                   "type": "frame",
                   "id": "p3UiIj",
                   "name": "Time Menus",
+                  "width": "fill_container",
+                  "layout": "vertical",
                   "gap": "$space-lg",
                   "padding": [
                     0,
@@ -174174,95 +174095,260 @@
                   "children": [
                     {
                       "type": "frame",
-                      "id": "C4ulo",
-                      "name": "Menu, Page and Repeat",
-                      "width": 260,
-                      "layout": "vertical",
+                      "id": "h4GZI",
+                      "name": "Menu and Page",
                       "gap": "$space-lg",
                       "children": [
                         {
-                          "id": "qtQEm",
-                          "type": "ref",
-                          "ref": "Kgdsy",
-                          "name": "Send Later Menu",
-                          "width": "fill_container",
-                          "descendants": {
-                            "b1Dblz": {
-                              "type": "frame",
-                              "id": "F1leYq",
-                              "name": "Menu Rows",
+                          "type": "frame",
+                          "id": "ke7xs",
+                          "name": "Menu and Page that is over",
+                          "width": 260,
+                          "layout": "vertical",
+                          "gap": "$space-lg",
+                          "children": [
+                            {
+                              "id": "qtQEm",
+                              "type": "ref",
+                              "ref": "Kgdsy",
+                              "name": "Send Later Menu",
                               "width": "fill_container",
-                              "layout": "vertical",
-                              "gap": "$space-2xs",
-                              "children": [
-                                {
-                                  "id": "HIr84",
-                                  "type": "ref",
-                                  "ref": "MFwrd",
-                                  "name": "Send in an hour Choice",
+                              "descendants": {
+                                "b1Dblz": {
+                                  "type": "frame",
+                                  "id": "F1leYq",
+                                  "name": "Menu Rows",
                                   "width": "fill_container",
-                                  "fill": "$raised-2",
-                                  "descendants": {
-                                    "K3TEhL": {
-                                      "enabled": false
+                                  "layout": "vertical",
+                                  "gap": "$space-2xs",
+                                  "children": [
+                                    {
+                                      "id": "HIr84",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "Send in an hour Choice",
+                                      "width": "fill_container",
+                                      "fill": "$raised-2",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "enabled": false
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "Send in an hour"
+                                        },
+                                        "bp4ui": {
+                                          "content": "15:20",
+                                          "enabled": true
+                                        }
+                                      }
                                     },
-                                    "Z0TLrJ": {
-                                      "content": "Send in an hour"
+                                    {
+                                      "id": "yjWcH",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "Send tomorrow at 9:00 Choice",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "enabled": false
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "Send tomorrow at 9:00"
+                                        },
+                                        "bp4ui": {
+                                          "content": "Thursday",
+                                          "enabled": true
+                                        }
+                                      }
                                     },
-                                    "bp4ui": {
-                                      "content": "15:20",
-                                      "enabled": true
+                                    {
+                                      "id": "hsTUU",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "Send at another time Choice",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "enabled": false
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "Send at another time"
+                                        },
+                                        "TmPjI": {
+                                          "icon": "chevron-right",
+                                          "enabled": true
+                                        }
+                                      }
                                     }
-                                  }
-                                },
-                                {
-                                  "id": "yjWcH",
-                                  "type": "ref",
-                                  "ref": "MFwrd",
-                                  "name": "Send tomorrow at 9:00 Choice",
-                                  "width": "fill_container",
-                                  "descendants": {
-                                    "K3TEhL": {
-                                      "enabled": false
-                                    },
-                                    "Z0TLrJ": {
-                                      "content": "Send tomorrow at 9:00"
-                                    },
-                                    "bp4ui": {
-                                      "content": "Thursday",
-                                      "enabled": true
-                                    }
-                                  }
-                                },
-                                {
-                                  "id": "hsTUU",
-                                  "type": "ref",
-                                  "ref": "MFwrd",
-                                  "name": "Send at another time Choice",
-                                  "width": "fill_container",
-                                  "descendants": {
-                                    "K3TEhL": {
-                                      "enabled": false
-                                    },
-                                    "Z0TLrJ": {
-                                      "content": "Send at another time"
-                                    },
-                                    "TmPjI": {
-                                      "icon": "chevron-right",
-                                      "enabled": true
-                                    }
-                                  }
+                                  ]
                                 }
-                              ]
+                              }
+                            },
+                            {
+                              "id": "RuhZL",
+                              "type": "ref",
+                              "ref": "Kgdsy",
+                              "name": "Another Time that is over",
+                              "width": "fill_container",
+                              "descendants": {
+                                "b1Dblz": {
+                                  "type": "frame",
+                                  "id": "whv4m",
+                                  "name": "Menu Rows",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "gap": "$space-2xs",
+                                  "children": [
+                                    {
+                                      "id": "rs0Uw",
+                                      "type": "ref",
+                                      "ref": "rhZFC",
+                                      "name": "Another Time Heading",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "Z75wl": {
+                                          "content": "Another time"
+                                        },
+                                        "r37b8c": {
+                                          "enabled": false
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "zWNlJ",
+                                      "type": "ref",
+                                      "ref": "SeviN",
+                                      "name": "Menu Divider",
+                                      "width": "fill_container"
+                                    },
+                                    {
+                                      "id": "uuxVG",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "Day Choice",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "enabled": false
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "Day",
+                                          "fill": "$soft"
+                                        },
+                                        "bp4ui": {
+                                          "content": "Today",
+                                          "enabled": true,
+                                          "fill": "$text"
+                                        },
+                                        "TmPjI": {
+                                          "icon": "chevron-down",
+                                          "enabled": true
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "QKaG4",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "Time Choice",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "enabled": false
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "Time",
+                                          "fill": "$soft"
+                                        },
+                                        "bp4ui": {
+                                          "content": "14:25",
+                                          "enabled": true,
+                                          "fill": "$text"
+                                        },
+                                        "TmPjI": {
+                                          "icon": "chevron-down",
+                                          "enabled": true
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "z5Wtvx",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "Repeat Choice",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "enabled": false
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "Repeat",
+                                          "fill": "$soft"
+                                        },
+                                        "bp4ui": {
+                                          "content": "Never",
+                                          "enabled": true,
+                                          "fill": "$text"
+                                        },
+                                        "TmPjI": {
+                                          "icon": "chevron-down",
+                                          "enabled": true
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "lRX3m",
+                                      "type": "ref",
+                                      "ref": "Ys5cx",
+                                      "name": "Why Not",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "kind": "attention"
+                                      },
+                                      "descendants": {
+                                        "KlKsk": {
+                                          "content": "Today at 14:25 is over."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "v9rhQH",
+                                      "name": "Another Time Buttons",
+                                      "width": "fill_container",
+                                      "padding": "$space-xs",
+                                      "justifyContent": "end",
+                                      "children": [
+                                        {
+                                          "id": "o8F7uP",
+                                          "type": "ref",
+                                          "ref": "CBoVA",
+                                          "name": "Send Later Confirm",
+                                          "variant": {
+                                            "kind": "main",
+                                            "size": "sm"
+                                          },
+                                          "opacity": 0.45,
+                                          "descendants": {
+                                            "ZjhCg": {
+                                              "content": "Send later"
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              }
                             }
-                          }
+                          ]
                         },
                         {
                           "id": "M3VE8F",
                           "type": "ref",
                           "ref": "Kgdsy",
                           "name": "Another Time",
-                          "width": "fill_container",
+                          "width": 260,
                           "descendants": {
                             "b1Dblz": {
                               "type": "frame",
@@ -174322,22 +174408,25 @@
                                 {
                                   "id": "tPTkd",
                                   "type": "ref",
-                                  "ref": "g5bEG",
-                                  "name": "Time Row",
-                                  "variant": {
-                                    "state": "typing"
-                                  },
+                                  "ref": "MFwrd",
+                                  "name": "Time Choice",
                                   "width": "fill_container",
                                   "descendants": {
-                                    "cfSza": {
-                                      "content": "Time"
+                                    "K3TEhL": {
+                                      "enabled": false
                                     },
-                                    "T7PQF4": {
-                                      "width": 64,
-                                      "justifyContent": "end"
+                                    "Z0TLrJ": {
+                                      "content": "Time",
+                                      "fill": "$soft"
                                     },
-                                    "T7PQF4/Gu8T9": {
-                                      "content": "9:00"
+                                    "bp4ui": {
+                                      "content": "9:00",
+                                      "enabled": true,
+                                      "fill": "$text"
+                                    },
+                                    "TmPjI": {
+                                      "icon": "chevron-down",
+                                      "enabled": true
                                     }
                                   }
                                 },
@@ -174409,24 +174498,678 @@
                               ]
                             }
                           }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "Z50KK1",
+                      "name": "Time Lists Caption",
+                      "width": "fill_container",
+                      "fill": "$soft",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$size-caption",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": "$leading",
+                      "content": "A list opens right above its row and lies over the page, as high as there is room; it scrolls. A click or Enter on an hour goes on to the minutes, and on the minutes it closes the list. Up and down move, left and right change the column, digits go to a number, Esc closes and keeps what was taken",
+                      "textGrowth": "fixed-width"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "mJ4Wf",
+                      "name": "Time Lists",
+                      "gap": "$space-lg",
+                      "children": [
+                        {
+                          "id": "pUiwM",
+                          "type": "ref",
+                          "ref": "XN6d5",
+                          "name": "Time List tomorrow"
                         },
                         {
-                          "id": "OywV9",
+                          "id": "RHDfC",
+                          "type": "ref",
+                          "ref": "XN6d5",
+                          "name": "Time List today",
+                          "descendants": {
+                            "SUtZG": {
+                              "type": "frame",
+                              "id": "l2ZS6r",
+                              "name": "Hours",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-2xs",
+                              "justifyContent": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "id": "OOqp8",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "11 o’clock Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "11",
+                                      "opacity": 0.45
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "QMOua",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "12 o’clock Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "12",
+                                      "opacity": 0.45
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "RSUyx",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "13 o’clock Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "13",
+                                      "opacity": 0.45
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "UxLIU",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "14 o’clock Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "14"
+                                    },
+                                    "TmPjI": {
+                                      "icon": "check",
+                                      "enabled": true,
+                                      "width": 14,
+                                      "height": 14,
+                                      "fill": "$text"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "wSI0n",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "15 o’clock Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "15"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "iUFAi",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "16 o’clock Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "16"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "K98H5",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "17 o’clock Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "17"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "R27LCu",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "18 o’clock Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "18"
+                                    }
+                                  }
+                                }
+                              ]
+                            },
+                            "x8JJU": {
+                              "type": "frame",
+                              "id": "lJmkb",
+                              "name": "Minutes",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-2xs",
+                              "justifyContent": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "id": "A2CGpa",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "10 minutes Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "10",
+                                      "opacity": 0.45
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "I14lp",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "15 minutes Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "15",
+                                      "opacity": 0.45
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "aTr5T",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "20 minutes Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "20",
+                                      "opacity": 0.45
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "hhWdJ",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "25 minutes Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "25"
+                                    },
+                                    "TmPjI": {
+                                      "icon": "check",
+                                      "enabled": true,
+                                      "width": 14,
+                                      "height": 14,
+                                      "fill": "$text"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "yL8Wu",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "30 minutes Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "30"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "Y223a0",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "35 minutes Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "35"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "Y6igar",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "40 minutes Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "40"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "iXkgw",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "45 minutes Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "45"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "id": "ZPU3L",
+                          "type": "ref",
+                          "ref": "XN6d5",
+                          "name": "Time List of an agent",
+                          "descendants": {
+                            "x8JJU": {
+                              "type": "frame",
+                              "id": "puE4y",
+                              "name": "Minutes",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-2xs",
+                              "padding": [
+                                "$space-xs",
+                                0
+                              ],
+                              "clip": true,
+                              "children": [
+                                {
+                                  "id": "Ke3mb",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "00 minutes Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "00"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "idePH",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "05 minutes Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "05"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "hhxZZ",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "07 minutes Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "07"
+                                    },
+                                    "TmPjI": {
+                                      "icon": "check",
+                                      "enabled": true,
+                                      "width": 14,
+                                      "height": 14,
+                                      "fill": "$text"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "f1F41d",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "10 minutes Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "10"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "i5yLx5",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "15 minutes Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "15"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "YbKx3",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "20 minutes Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "20"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "inS9O",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "25 minutes Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "25"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "ci1kr",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "30 minutes Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "30"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "kCV6k",
+                      "name": "Time Rules Caption",
+                      "width": "fill_container",
+                      "fill": "$soft",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$size-caption",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": "$leading",
+                      "content": "Tomorrow; today at 14:20, where grey is over; and 9:07, which an agent has planned: such a time, repeat or day has a row until the menu closes. A choice that would be over, such as another day or hour, moves to the next five minutes. From 23:55 today is grey",
+                      "textGrowth": "fixed-width"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "M6PuLR",
+                      "name": "Day and Repeat",
+                      "gap": "$space-lg",
+                      "children": [
+                        {
+                          "id": "Ea5bx",
                           "type": "ref",
                           "ref": "Kgdsy",
-                          "name": "Repeat with too few minutes",
-                          "width": "fill_container",
+                          "name": "Day List",
+                          "width": 260,
+                          "height": 204,
+                          "clip": true,
                           "descendants": {
                             "b1Dblz": {
                               "type": "frame",
-                              "id": "ajOXE",
+                              "id": "NPyBE",
                               "name": "Menu Rows",
                               "width": "fill_container",
                               "layout": "vertical",
                               "gap": "$space-2xs",
                               "children": [
                                 {
-                                  "id": "aVN2A",
+                                  "id": "as0aM",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "Today Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "Today"
+                                    },
+                                    "bp4ui": {
+                                      "content": "9 December",
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "eGguZ",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "Tomorrow Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "Tomorrow"
+                                    },
+                                    "bp4ui": {
+                                      "content": "10 December",
+                                      "enabled": true
+                                    },
+                                    "TmPjI": {
+                                      "icon": "check",
+                                      "enabled": true,
+                                      "width": 14,
+                                      "height": 14,
+                                      "fill": "$text"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "v4TmS",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "Friday Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "Friday"
+                                    },
+                                    "bp4ui": {
+                                      "content": "11 December",
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "Qhb6A",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "Saturday Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "Saturday"
+                                    },
+                                    "bp4ui": {
+                                      "content": "12 December",
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "Uv3pO",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "Sunday Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "Sunday"
+                                    },
+                                    "bp4ui": {
+                                      "content": "13 December",
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "Bg0Ck",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "Monday Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "Monday"
+                                    },
+                                    "bp4ui": {
+                                      "content": "14 December",
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "SjVwx",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "Tuesday Choice",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "Tuesday"
+                                    },
+                                    "bp4ui": {
+                                      "content": "15 December",
+                                      "enabled": true
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "id": "r61z2m",
+                          "type": "ref",
+                          "ref": "Kgdsy",
+                          "name": "Repeat List",
+                          "width": 260,
+                          "descendants": {
+                            "b1Dblz": {
+                              "type": "frame",
+                              "id": "TgraH",
+                              "name": "Menu Rows",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-2xs",
+                              "children": [
+                                {
+                                  "id": "YLWLf",
                                   "type": "ref",
                                   "ref": "MFwrd",
                                   "name": "Never Choice",
@@ -174441,7 +175184,7 @@
                                   }
                                 },
                                 {
-                                  "id": "lzsRu",
+                                  "id": "FjW0K",
                                   "type": "ref",
                                   "ref": "MFwrd",
                                   "name": "Every day Choice",
@@ -174456,7 +175199,7 @@
                                   }
                                 },
                                 {
-                                  "id": "Qnb8v",
+                                  "id": "ECg5X",
                                   "type": "ref",
                                   "ref": "MFwrd",
                                   "name": "Every weekday Choice",
@@ -174471,398 +175214,87 @@
                                   }
                                 },
                                 {
-                                  "id": "BhsDN",
+                                  "id": "Uaarw",
                                   "type": "ref",
                                   "ref": "MFwrd",
-                                  "name": "Every so many minutes Choice",
-                                  "width": "fill_container",
-                                  "descendants": {
-                                    "K3TEhL": {
-                                      "enabled": false
-                                    },
-                                    "v4hoFM": {
-                                      "type": "frame",
-                                      "id": "AeEVT",
-                                      "name": "Minutes Text",
-                                      "gap": "$space-sm",
-                                      "alignItems": "center",
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "R0IM56",
-                                          "name": "Every",
-                                          "fill": "$text",
-                                          "fontFamily": "$font-ui",
-                                          "fontSize": "$size-label",
-                                          "fontWeight": "$weight-regular",
-                                          "content": "Every"
-                                        },
-                                        {
-                                          "id": "ZUFBQ",
-                                          "type": "ref",
-                                          "ref": "LA1EO",
-                                          "name": "Minutes Input",
-                                          "width": 40,
-                                          "stroke": "$attention",
-                                          "justifyContent": "end",
-                                          "descendants": {
-                                            "XBcNd": {
-                                              "fill": "$frame"
-                                            },
-                                            "Gu8T9": {
-                                              "content": "2",
-                                              "fontSize": "$size-label"
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "type": "text",
-                                          "id": "D1BlJ",
-                                          "name": "Minutes",
-                                          "fill": "$text",
-                                          "fontFamily": "$font-ui",
-                                          "fontSize": "$size-label",
-                                          "fontWeight": "$weight-regular",
-                                          "content": "minutes"
-                                        }
-                                      ]
-                                    }
-                                  }
-                                },
-                                {
-                                  "id": "AXqWo",
-                                  "type": "ref",
-                                  "ref": "Ys5cx",
-                                  "name": "Why Not",
-                                  "width": "fill_container",
-                                  "variant": {
-                                    "kind": "attention"
-                                  },
-                                  "descendants": {
-                                    "KlKsk": {
-                                      "content": "Five minutes at least."
-                                    }
-                                  }
-                                }
-                              ]
-                            }
-                          }
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "ki6cf",
-                      "name": "Times that cannot be",
-                      "width": 260,
-                      "layout": "vertical",
-                      "gap": "$space-lg",
-                      "children": [
-                        {
-                          "id": "tL9WF",
-                          "type": "ref",
-                          "ref": "Kgdsy",
-                          "name": "Another Time that is over",
-                          "width": "fill_container",
-                          "descendants": {
-                            "b1Dblz": {
-                              "type": "frame",
-                              "id": "G27HI",
-                              "name": "Menu Rows",
-                              "width": "fill_container",
-                              "layout": "vertical",
-                              "gap": "$space-2xs",
-                              "children": [
-                                {
-                                  "id": "q3zUU",
-                                  "type": "ref",
-                                  "ref": "rhZFC",
-                                  "name": "Another Time Heading",
-                                  "width": "fill_container",
-                                  "descendants": {
-                                    "Z75wl": {
-                                      "content": "Another time"
-                                    },
-                                    "r37b8c": {
-                                      "enabled": false
-                                    }
-                                  }
-                                },
-                                {
-                                  "id": "AGFD3",
-                                  "type": "ref",
-                                  "ref": "SeviN",
-                                  "name": "Menu Divider",
-                                  "width": "fill_container"
-                                },
-                                {
-                                  "id": "a4dseA",
-                                  "type": "ref",
-                                  "ref": "MFwrd",
-                                  "name": "Day Choice",
+                                  "name": "Every 2 hours Choice",
                                   "width": "fill_container",
                                   "descendants": {
                                     "K3TEhL": {
                                       "enabled": false
                                     },
                                     "Z0TLrJ": {
-                                      "content": "Day",
-                                      "fill": "$soft"
-                                    },
-                                    "bp4ui": {
-                                      "content": "Today",
-                                      "enabled": true,
-                                      "fill": "$text"
-                                    },
-                                    "TmPjI": {
-                                      "icon": "chevron-down",
-                                      "enabled": true
+                                      "content": "Every 2 hours"
                                     }
                                   }
                                 },
                                 {
-                                  "id": "sWxT8",
-                                  "type": "ref",
-                                  "ref": "g5bEG",
-                                  "name": "Time Row",
-                                  "variant": {
-                                    "state": "typing"
-                                  },
-                                  "width": "fill_container",
-                                  "descendants": {
-                                    "cfSza": {
-                                      "content": "Time"
-                                    },
-                                    "T7PQF4": {
-                                      "width": 64,
-                                      "justifyContent": "end",
-                                      "stroke": "$attention"
-                                    },
-                                    "T7PQF4/Gu8T9": {
-                                      "content": "9:00"
-                                    }
-                                  }
-                                },
-                                {
-                                  "id": "hBJcM",
+                                  "id": "GXEwP",
                                   "type": "ref",
                                   "ref": "MFwrd",
-                                  "name": "Repeat Choice",
+                                  "name": "Every hour Choice",
+                                  "width": "fill_container",
+                                  "fill": "$raised-2",
+                                  "descendants": {
+                                    "K3TEhL": {
+                                      "enabled": false
+                                    },
+                                    "Z0TLrJ": {
+                                      "content": "Every hour"
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "ALJZ7",
+                                  "type": "ref",
+                                  "ref": "MFwrd",
+                                  "name": "Every 45 minutes Choice",
                                   "width": "fill_container",
                                   "descendants": {
                                     "K3TEhL": {
                                       "enabled": false
                                     },
                                     "Z0TLrJ": {
-                                      "content": "Repeat",
-                                      "fill": "$soft"
-                                    },
-                                    "bp4ui": {
-                                      "content": "Never",
-                                      "enabled": true,
-                                      "fill": "$text"
+                                      "content": "Every 45 minutes"
                                     },
                                     "TmPjI": {
-                                      "icon": "chevron-down",
-                                      "enabled": true
+                                      "icon": "check",
+                                      "enabled": true,
+                                      "width": 14,
+                                      "height": 14,
+                                      "fill": "$text"
                                     }
                                   }
                                 },
                                 {
-                                  "id": "qn7SJ",
-                                  "type": "ref",
-                                  "ref": "Ys5cx",
-                                  "name": "Why Not",
-                                  "width": "fill_container",
-                                  "variant": {
-                                    "kind": "attention"
-                                  },
-                                  "descendants": {
-                                    "KlKsk": {
-                                      "content": "Today at 9:00 is over. It is 14:20."
-                                    }
-                                  }
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "Y46EsL",
-                                  "name": "Another Time Buttons",
-                                  "width": "fill_container",
-                                  "padding": "$space-xs",
-                                  "justifyContent": "end",
-                                  "children": [
-                                    {
-                                      "id": "t6U8BL",
-                                      "type": "ref",
-                                      "ref": "CBoVA",
-                                      "name": "Send Later Confirm",
-                                      "variant": {
-                                        "kind": "main",
-                                        "size": "sm"
-                                      },
-                                      "opacity": 0.45,
-                                      "descendants": {
-                                        "ZjhCg": {
-                                          "content": "Send later"
-                                        }
-                                      }
-                                    }
-                                  ]
-                                }
-                              ]
-                            }
-                          }
-                        },
-                        {
-                          "id": "NLjtZ",
-                          "type": "ref",
-                          "ref": "Kgdsy",
-                          "name": "Another Time that is none",
-                          "width": "fill_container",
-                          "descendants": {
-                            "b1Dblz": {
-                              "type": "frame",
-                              "id": "oUxVq",
-                              "name": "Menu Rows",
-                              "width": "fill_container",
-                              "layout": "vertical",
-                              "gap": "$space-2xs",
-                              "children": [
-                                {
-                                  "id": "kveej",
-                                  "type": "ref",
-                                  "ref": "rhZFC",
-                                  "name": "Another Time Heading",
-                                  "width": "fill_container",
-                                  "descendants": {
-                                    "Z75wl": {
-                                      "content": "Another time"
-                                    },
-                                    "r37b8c": {
-                                      "enabled": false
-                                    }
-                                  }
-                                },
-                                {
-                                  "id": "Jxa24",
-                                  "type": "ref",
-                                  "ref": "SeviN",
-                                  "name": "Menu Divider",
-                                  "width": "fill_container"
-                                },
-                                {
-                                  "id": "q4Xhgk",
+                                  "id": "i4Udg",
                                   "type": "ref",
                                   "ref": "MFwrd",
-                                  "name": "Day Choice",
+                                  "name": "Every 30 minutes Choice",
                                   "width": "fill_container",
                                   "descendants": {
                                     "K3TEhL": {
                                       "enabled": false
                                     },
                                     "Z0TLrJ": {
-                                      "content": "Day",
-                                      "fill": "$soft"
-                                    },
-                                    "bp4ui": {
-                                      "content": "Tomorrow",
-                                      "enabled": true,
-                                      "fill": "$text"
-                                    },
-                                    "TmPjI": {
-                                      "icon": "chevron-down",
-                                      "enabled": true
+                                      "content": "Every 30 minutes"
                                     }
                                   }
                                 },
                                 {
-                                  "id": "gl9Oh",
-                                  "type": "ref",
-                                  "ref": "g5bEG",
-                                  "name": "Time Row",
-                                  "variant": {
-                                    "state": "typing"
-                                  },
-                                  "width": "fill_container",
-                                  "descendants": {
-                                    "cfSza": {
-                                      "content": "Time"
-                                    },
-                                    "T7PQF4": {
-                                      "width": 64,
-                                      "justifyContent": "end",
-                                      "stroke": "$attention"
-                                    },
-                                    "T7PQF4/Gu8T9": {
-                                      "content": "25:00"
-                                    }
-                                  }
-                                },
-                                {
-                                  "id": "wI2SS",
+                                  "id": "w6Mb44",
                                   "type": "ref",
                                   "ref": "MFwrd",
-                                  "name": "Repeat Choice",
+                                  "name": "Every 10 minutes Choice",
                                   "width": "fill_container",
                                   "descendants": {
                                     "K3TEhL": {
                                       "enabled": false
                                     },
                                     "Z0TLrJ": {
-                                      "content": "Repeat",
-                                      "fill": "$soft"
-                                    },
-                                    "bp4ui": {
-                                      "content": "Never",
-                                      "enabled": true,
-                                      "fill": "$text"
-                                    },
-                                    "TmPjI": {
-                                      "icon": "chevron-down",
-                                      "enabled": true
+                                      "content": "Every 10 minutes"
                                     }
                                   }
-                                },
-                                {
-                                  "id": "mgiHa",
-                                  "type": "ref",
-                                  "ref": "Ys5cx",
-                                  "name": "Why Not",
-                                  "width": "fill_container",
-                                  "variant": {
-                                    "kind": "attention"
-                                  },
-                                  "descendants": {
-                                    "KlKsk": {
-                                      "content": "This is no time. Write it like 9:00 or 18:30."
-                                    }
-                                  }
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "LMZXE",
-                                  "name": "Another Time Buttons",
-                                  "width": "fill_container",
-                                  "padding": "$space-xs",
-                                  "justifyContent": "end",
-                                  "children": [
-                                    {
-                                      "id": "LBTKd",
-                                      "type": "ref",
-                                      "ref": "CBoVA",
-                                      "name": "Send Later Confirm",
-                                      "variant": {
-                                        "kind": "main",
-                                        "size": "sm"
-                                      },
-                                      "opacity": 0.45,
-                                      "descendants": {
-                                        "ZjhCg": {
-                                          "content": "Send later"
-                                        }
-                                      }
-                                    }
-                                  ]
                                 }
                               ]
                             }
@@ -175256,6 +175688,507 @@
                   "lineHeight": "$leading",
                   "content": "Tip over the clock: Next message today at 18:30",
                   "textGrowth": "fixed-width"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "k2HNaI",
+              "name": "Closing Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "V3w1SN",
+                  "name": "Closing Caption",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "Closing the window. Chats with planned messages stand below those that work. After “Stop everything and close” nothing is sent until you open simpleharness again, and what was missed says so. If only messages that you planned are left, nothing is asked and they go; one that an agent has planned is asked about like its work",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "id": "UIdC0",
+                  "type": "ref",
+                  "ref": "v6iq2",
+                  "name": "Closing with planned messages",
+                  "width": 480,
+                  "descendants": {
+                    "u7Pytl/U9PJy": {
+                      "content": "Keep working without the window?"
+                    },
+                    "l82tcp": {
+                      "type": "frame",
+                      "id": "sGz5b",
+                      "name": "Dialog Fields",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-lg",
+                      "padding": [
+                        0,
+                        "$space-xl"
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "evkaZ",
+                          "name": "Working Card",
+                          "width": "fill_container",
+                          "fill": "$raised",
+                          "cornerRadius": "$radius-xl",
+                          "layout": "vertical",
+                          "padding": "$space-xs",
+                          "children": [
+                            {
+                              "id": "L4P5B",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "Winter timetable parser Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "enabled": false
+                                },
+                                "kKS14": {
+                                  "enabled": true
+                                },
+                                "Z0TLrJ": {
+                                  "content": "Winter timetable parser"
+                                },
+                                "Qx5cF": {
+                                  "content": "· ferry-times",
+                                  "enabled": true
+                                },
+                                "bp4ui": {
+                                  "content": "waits for you",
+                                  "enabled": true,
+                                  "fill": "$attention"
+                                }
+                              }
+                            },
+                            {
+                              "id": "hVTZj",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "Last CSV row missing Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "icon": "loader-circle"
+                                },
+                                "Z0TLrJ": {
+                                  "content": "Last CSV row missing"
+                                },
+                                "Qx5cF": {
+                                  "content": "· ferry-times",
+                                  "enabled": true
+                                },
+                                "bp4ui": {
+                                  "content": "working",
+                                  "enabled": true
+                                }
+                              }
+                            },
+                            {
+                              "id": "ep26j",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "Speed up route search Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "icon": "clock-4"
+                                },
+                                "Z0TLrJ": {
+                                  "content": "Speed up route search"
+                                },
+                                "Qx5cF": {
+                                  "content": "· ferry-times",
+                                  "enabled": true
+                                },
+                                "bp4ui": {
+                                  "content": "next at 14:50",
+                                  "enabled": true
+                                }
+                              }
+                            },
+                            {
+                              "id": "zxqIX",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "Read HEIC photo dates Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "icon": "clock-4"
+                                },
+                                "Z0TLrJ": {
+                                  "content": "Read HEIC photo dates"
+                                },
+                                "Qx5cF": {
+                                  "content": "· photo-sorter",
+                                  "enabled": true
+                                },
+                                "bp4ui": {
+                                  "content": "next tomorrow at 9:00",
+                                  "enabled": true
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "DU7ki",
+                          "name": "Closing Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "A question waits until you open simpleharness again. Planned messages are sent only if you keep working.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    },
+                    "sniXz/eCKuh": {
+                      "content": "Stop everything and close"
+                    },
+                    "dqA5l/jSGPN": {
+                      "content": "Close and keep working"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "XN6d5",
+          "x": 2560,
+          "y": 2420,
+          "name": "Time List",
+          "width": 160,
+          "height": 204,
+          "effect": {
+            "type": "shadow",
+            "shadowType": "outer",
+            "color": "$shadow",
+            "offset": {
+              "x": 0,
+              "y": 8
+            },
+            "blur": 24
+          },
+          "stroke": "$line",
+          "strokeWidth": 1,
+          "strokeAlignment": "inner",
+          "fill": "$raised",
+          "cornerRadius": "$radius-xl",
+          "reusable": true,
+          "gap": "$space-xs",
+          "padding": [
+            0,
+            "$space-xs"
+          ],
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "SUtZG",
+              "name": "Hours",
+              "width": "fill_container",
+              "height": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-2xs",
+              "justifyContent": "center",
+              "clip": true,
+              "children": [
+                {
+                  "id": "VHH8X",
+                  "type": "ref",
+                  "ref": "MFwrd",
+                  "name": "6 o’clock Choice",
+                  "width": "fill_container",
+                  "descendants": {
+                    "K3TEhL": {
+                      "enabled": false
+                    },
+                    "Z0TLrJ": {
+                      "content": "6"
+                    }
+                  }
+                },
+                {
+                  "id": "C7dqFW",
+                  "type": "ref",
+                  "ref": "MFwrd",
+                  "name": "7 o’clock Choice",
+                  "width": "fill_container",
+                  "descendants": {
+                    "K3TEhL": {
+                      "enabled": false
+                    },
+                    "Z0TLrJ": {
+                      "content": "7"
+                    }
+                  }
+                },
+                {
+                  "id": "y4vCmH",
+                  "type": "ref",
+                  "ref": "MFwrd",
+                  "name": "8 o’clock Choice",
+                  "width": "fill_container",
+                  "descendants": {
+                    "K3TEhL": {
+                      "enabled": false
+                    },
+                    "Z0TLrJ": {
+                      "content": "8"
+                    }
+                  }
+                },
+                {
+                  "id": "CzIEq",
+                  "type": "ref",
+                  "ref": "MFwrd",
+                  "name": "9 o’clock Choice",
+                  "width": "fill_container",
+                  "descendants": {
+                    "K3TEhL": {
+                      "enabled": false
+                    },
+                    "Z0TLrJ": {
+                      "content": "9"
+                    },
+                    "TmPjI": {
+                      "icon": "check",
+                      "enabled": true,
+                      "width": 14,
+                      "height": 14,
+                      "fill": "$text"
+                    }
+                  }
+                },
+                {
+                  "id": "aBMPc",
+                  "type": "ref",
+                  "ref": "MFwrd",
+                  "name": "10 o’clock Choice",
+                  "width": "fill_container",
+                  "descendants": {
+                    "K3TEhL": {
+                      "enabled": false
+                    },
+                    "Z0TLrJ": {
+                      "content": "10"
+                    }
+                  }
+                },
+                {
+                  "id": "ENAOA",
+                  "type": "ref",
+                  "ref": "MFwrd",
+                  "name": "11 o’clock Choice",
+                  "width": "fill_container",
+                  "descendants": {
+                    "K3TEhL": {
+                      "enabled": false
+                    },
+                    "Z0TLrJ": {
+                      "content": "11"
+                    }
+                  }
+                },
+                {
+                  "id": "sF8cG",
+                  "type": "ref",
+                  "ref": "MFwrd",
+                  "name": "12 o’clock Choice",
+                  "width": "fill_container",
+                  "descendants": {
+                    "K3TEhL": {
+                      "enabled": false
+                    },
+                    "Z0TLrJ": {
+                      "content": "12"
+                    }
+                  }
+                },
+                {
+                  "id": "xHLzy",
+                  "type": "ref",
+                  "ref": "MFwrd",
+                  "name": "13 o’clock Choice",
+                  "width": "fill_container",
+                  "descendants": {
+                    "K3TEhL": {
+                      "enabled": false
+                    },
+                    "Z0TLrJ": {
+                      "content": "13"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "rectangle",
+              "id": "HXRYF",
+              "name": "Between",
+              "width": 1,
+              "height": "fill_container",
+              "fill": "$raised-2"
+            },
+            {
+              "type": "frame",
+              "id": "x8JJU",
+              "name": "Minutes",
+              "width": "fill_container",
+              "height": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-2xs",
+              "padding": [
+                "$space-xs",
+                0
+              ],
+              "clip": true,
+              "children": [
+                {
+                  "id": "gJFNo",
+                  "type": "ref",
+                  "ref": "MFwrd",
+                  "name": "00 minutes Choice",
+                  "width": "fill_container",
+                  "descendants": {
+                    "K3TEhL": {
+                      "enabled": false
+                    },
+                    "Z0TLrJ": {
+                      "content": "00"
+                    },
+                    "TmPjI": {
+                      "icon": "check",
+                      "enabled": true,
+                      "width": 14,
+                      "height": 14,
+                      "fill": "$text"
+                    }
+                  }
+                },
+                {
+                  "id": "oKz5G",
+                  "type": "ref",
+                  "ref": "MFwrd",
+                  "name": "05 minutes Choice",
+                  "width": "fill_container",
+                  "descendants": {
+                    "K3TEhL": {
+                      "enabled": false
+                    },
+                    "Z0TLrJ": {
+                      "content": "05"
+                    }
+                  }
+                },
+                {
+                  "id": "x1lNUD",
+                  "type": "ref",
+                  "ref": "MFwrd",
+                  "name": "10 minutes Choice",
+                  "width": "fill_container",
+                  "descendants": {
+                    "K3TEhL": {
+                      "enabled": false
+                    },
+                    "Z0TLrJ": {
+                      "content": "10"
+                    }
+                  }
+                },
+                {
+                  "id": "YXUn2",
+                  "type": "ref",
+                  "ref": "MFwrd",
+                  "name": "15 minutes Choice",
+                  "width": "fill_container",
+                  "fill": "$raised-2",
+                  "descendants": {
+                    "K3TEhL": {
+                      "enabled": false
+                    },
+                    "Z0TLrJ": {
+                      "content": "15"
+                    }
+                  }
+                },
+                {
+                  "id": "FSf2C",
+                  "type": "ref",
+                  "ref": "MFwrd",
+                  "name": "20 minutes Choice",
+                  "width": "fill_container",
+                  "descendants": {
+                    "K3TEhL": {
+                      "enabled": false
+                    },
+                    "Z0TLrJ": {
+                      "content": "20"
+                    }
+                  }
+                },
+                {
+                  "id": "p7WvT7",
+                  "type": "ref",
+                  "ref": "MFwrd",
+                  "name": "25 minutes Choice",
+                  "width": "fill_container",
+                  "descendants": {
+                    "K3TEhL": {
+                      "enabled": false
+                    },
+                    "Z0TLrJ": {
+                      "content": "25"
+                    }
+                  }
+                },
+                {
+                  "id": "f9WMep",
+                  "type": "ref",
+                  "ref": "MFwrd",
+                  "name": "30 minutes Choice",
+                  "width": "fill_container",
+                  "descendants": {
+                    "K3TEhL": {
+                      "enabled": false
+                    },
+                    "Z0TLrJ": {
+                      "content": "30"
+                    }
+                  }
+                },
+                {
+                  "id": "xEuaS",
+                  "type": "ref",
+                  "ref": "MFwrd",
+                  "name": "35 minutes Choice",
+                  "width": "fill_container",
+                  "descendants": {
+                    "K3TEhL": {
+                      "enabled": false
+                    },
+                    "Z0TLrJ": {
+                      "content": "35"
+                    }
+                  }
                 }
               ]
             }
