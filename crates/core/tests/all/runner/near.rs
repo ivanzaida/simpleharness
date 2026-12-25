@@ -883,6 +883,7 @@ fn runner_says_what_does_not_work_and_goes_on() {
         look: 1,
       },
       Ask::StopAll,
+      Ask::KeepWorking,
     ] {
       screen.done(ask).await;
     }

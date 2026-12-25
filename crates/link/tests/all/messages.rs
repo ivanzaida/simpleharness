@@ -116,6 +116,7 @@ fn message_of_going_back_and_its_answer_arrive_whole() {
     now: Now::Idle,
     ended: None,
     next_planned: None,
+    agent_has_planned: false,
     missed: None,
   };
   let lines = Some(Lines { added: 1, removed: 2 });

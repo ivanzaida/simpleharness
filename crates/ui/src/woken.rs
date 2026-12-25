@@ -21,12 +21,13 @@ use crate::pane::joined;
 use crate::signals::set;
 use crate::step::{Frame, Opens, can_hold_a_card, cut, marks, whole_if_one_is_cut, whole_under_the_pointer};
 use crate::theme::{Shade, Space, Type, icon};
+use crate::words::beginning_that_fits;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const SYMBOL: f32 = 14.0;
 const CHEVRON: f32 = 12.0;
-const BEFORE_WORDS: f32 = SYMBOL + Space::Sm.px();
-const AROUND_TEXTS: f32 = BEFORE_WORDS + 2.0 * Space::Sm.px() + CHEVRON + Space::Xs.px();
+pub(crate) const BEFORE_WORDS: f32 = SYMBOL + Space::Sm.px();
+pub(crate) const AROUND_TEXTS: f32 = BEFORE_WORDS + 2.0 * Space::Sm.px() + CHEVRON + Space::Xs.px();
 const READABLE: f32 = 176.0;
 const LEAST: f32 = 64.0;
 
@@ -251,7 +252,6 @@ impl Said {
     pieces.map(|piece| wide(app, &piece.text, Type::Label)).sum()
   }
 
-  /// lurq would keep the room of the letter that does not fit any more, and the closing quote would stand too far away.
   fn cut_what_was_printed(&mut self, app: &App, room: f32) {
     let all = self.wide(app);
     let Some(line) = self.pieces.iter_mut().find(|piece| piece.is_printed) else {
@@ -259,14 +259,9 @@ impl Said {
     };
     let wide = |text: &str| wide(app, text, Type::Label);
     let room = (room - all + wide(&line.text)).max(LEAST);
-    if wide(&line.text) <= room {
-      return;
-    }
-    let cut = |end: usize| format!("{}…", line.text[..end].trim_end());
-    let ends: Vec<usize> = line.text.char_indices().map(|(at, _)| at).collect();
-    let many = ends.partition_point(|end| wide(&cut(*end)) <= room);
-    line.text = cut(ends[many.saturating_sub(1)]);
-    self.is_cut = true;
+    let shown = beginning_that_fits(&line.text, |text| wide(text) <= room);
+    self.is_cut = shown != line.text;
+    line.text = shown;
   }
 
   fn drawn(&self, ctx: &mut Ctx, id: &str) -> Element {
@@ -368,7 +363,7 @@ fn note(says: &str, shade: Shade) -> Text {
     .max_width(ALL)
 }
 
-fn wide(app: &App, text: &str, of: Type) -> f32 {
+pub(crate) fn wide(app: &App, text: &str, of: Type) -> f32 {
   app.measure_text(text, &of.style()).width
 }
 

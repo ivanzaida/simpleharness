@@ -95,6 +95,18 @@ impl Window {
     self.counted.asked();
     answers(&mut self);
     self.until("the window is closed", |own| own.counted.asked() > 0);
+    self.leaves();
+  }
+
+  #[track_caller]
+  pub fn closes_without_a_question(self) {
+    closing::ask(&self.desk);
+    assert!(self.desk.dialogs.all().with_untracked(|open| open.is_empty()));
+    assert!(self.counted.asked() > 0);
+    self.leaves();
+  }
+
+  fn leaves(self) {
     let leaves = self.desk.known.leave();
     self.backstage.block_on(leaves);
   }

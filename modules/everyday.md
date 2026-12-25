@@ -67,7 +67,7 @@ The state of a task that is not merged stands in Multica; see "Tasks" in `AGENTS
 | 108 | 7 | Commands and skills by `/`: the window | slash-window | planned |
 | 109 | 8 | Commands of your own in JavaScript: the runner | js-runner | planned |
 | 110 | 9 | Commands of your own in JavaScript: the window | js-window | planned |
-| 111 | 6 | What the trial of later messages has found | later-tried | planned |
+| 111 | 6 | What the trial of later messages has found | later-tried | merged |
 | 112 | 6 | Choosing the time from lists | time-lists | merged |
 | 113 | 8 | Worktrees: the runner | worktrees | planned |
 | 114 | 9 | Helpers side by side: the runner | helpers-together | planned |
