@@ -12,16 +12,24 @@ pub const HAS_WORDS: u32 = WM_APP;
 pub enum Word {
   Order(Order),
   Closed,
-  /// The number is that of a pane.
   Made,
-  Pressed(u64, Press),
-  Pointed(u64, bool),
-  /// Where the left upper corner is to be.
-  Dragged(u64, Point),
-  Dropped(u64),
+  Pressed {
+    pane: u64,
+    press: Press,
+    /// `None` for one without the pointer.
+    at: Option<Point>,
+  },
+  Pointed {
+    pane: u64,
+    is_over_it: bool,
+  },
+  Dragged {
+    pane: u64,
+    left_upper_corner: Point,
+  },
+  Dropped,
 }
 
-/// From any thread to the one that has the windows, and to that from itself where it is in the middle of something.
 #[derive(Clone)]
 pub struct Inbox {
   words: Arc<Mutex<VecDeque<Word>>>,

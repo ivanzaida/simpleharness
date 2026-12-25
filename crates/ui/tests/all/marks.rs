@@ -477,7 +477,7 @@ fn every_state() -> Vec<Says> {
     Says::UsesMonitors(2),
     Says::HasYourMouse,
     Says::WaitsForYou,
-    Says::WaitsForTheMouse("Codex".into()),
+    Says::WaitsForTheMouseOf("Codex".into()),
     Says::NeedsYourYes,
     Says::Asks,
     Says::Plans,
@@ -585,6 +585,16 @@ fn marks_sign_has_the_size_that_it_says_before_it_is_drawn() {
           assert_eq!((button.y - bounds.y, button.height), (4.0, 28.0));
         }
       }
+      let from_stop = screen
+        .is_there("sign-stop")
+        .then(|| bounds.x + bounds.width - screen.bounds("sign-stop").x);
+      let said = sign.width_from_stop(&app);
+      assert_eq!(said.is_some(), from_stop.is_some(), "{says:?}");
+      assert!(
+        said
+          .zip(from_stop)
+          .is_none_or(|(said, drawn)| (said - drawn).abs() < 0.01)
+      );
     }
   }
 }

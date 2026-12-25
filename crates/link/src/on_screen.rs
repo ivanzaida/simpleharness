@@ -1,9 +1,5 @@
-//! What the runner tells `simpleharness.exe --on-screen` on its input and hears from its output, a line of JSON each. The two
-//! can be of different versions: a line that one of them does not know is passed over, and what comes to a message later needs
-//! a default. It ends when its input closes.
-//!
-//! Neither what somebody has typed nor the title of a window has a place here. The name of the chat is all that comes from the
-//! person, for the pointer over the sign shows it.
+//! The two sides can be of different versions: a line that one does not know is passed over, and a new field needs a default.
+//! No line may hold what somebody has typed or the title of a window.
 
 use std::time::Duration;
 
@@ -14,8 +10,7 @@ use crate::chat::ChatId;
 use crate::settings::Theme;
 
 pub const ARGUMENT: &str = "--on-screen";
-/// The property that each of its windows has, for whoever must not take one for a window of the person.
-pub const MARK: &str = "simpleharness.on-screen";
+pub const WINDOW_PROPERTY: &str = "simpleharness.on-screen";
 /// Whoever has not said it for three times as long hangs.
 pub const ALIVE_EVERY: Duration = Duration::from_secs(1);
 
@@ -23,7 +18,6 @@ const SHORTEST_GLIDE: f32 = 100.0;
 pub const LONGEST_GLIDE: Duration = Duration::from_millis(250);
 const MILLIS_PER_PIXEL: f32 = 0.2;
 
-/// The runner gives one to each agent that uses the screen, also to a helper, and gets it back with [`Said::Stop`].
 pub type Who = u64;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -46,7 +40,7 @@ pub enum Order {
     who: Who,
     what: Option<Asks>,
   },
-  /// The sign says so for a moment, and the rest goes at once.
+  /// `Ends` after it would take the sign away before anybody has read there that it was stopped.
   Stopped {
     who: Who,
   },
@@ -116,7 +110,7 @@ pub enum Act {
   WaitsForThePerson(bool),
 }
 
-/// In the pixels that the monitors really have. Left of the first one and above it they are below zero.
+/// In the pixels that the monitors really have.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Point {
   pub x: i32,
@@ -170,7 +164,7 @@ fn line(said: &impl Serialize) -> String {
   format!("{json}\n")
 }
 
-/// How long the agent's cursor is on its way. On the screen both sides ask in real pixels, whatever the scale is, and so agree.
+/// On the screen both sides ask in real pixels, whatever the scale is, or they would not agree.
 pub fn glide(from: (f32, f32), to: (f32, f32)) -> Duration {
   let far = (to.0 - from.0).hypot(to.1 - from.1);
   if far == 0.0 {

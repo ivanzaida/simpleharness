@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use simpleharness::on_screen::desktop::Desktop;
 use simpleharness::on_screen::place::Area;
-use simpleharness_link::on_screen::{ARGUMENT, Act, AtWork, MARK, Order, Said};
+use simpleharness_link::on_screen::{ARGUMENT, Act, AtWork, Order, Said, WINDOW_PROPERTY};
 use simpleharness_link::settings::Theme;
 use tempfile::TempDir;
 use windows_sys::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, WS_EX_TRANSPARENT};
@@ -39,7 +39,6 @@ pub struct Program {
 }
 
 impl Program {
-  /// Without any it is on those that the person has.
   pub fn on(monitors: &[(Area, Area)]) -> Self {
     let data = tempfile::tempdir().unwrap();
     let side = |area: Area| [area.left, area.top, area.right, area.bottom];
@@ -81,12 +80,15 @@ impl Program {
 
   pub fn ready(monitors: &[(Area, Area)]) -> Self {
     let program = Self::on(monitors);
-    assert_eq!(program.hears(), Said::Ready);
+    assert_eq!(program.hears_more_than_alive(), Said::Ready);
     program
   }
 
-  /// The next word but for those that only say that it is alive.
-  pub fn hears(&self) -> Said {
+  pub fn ready_on_the_real_screen() -> Self {
+    Self::ready(&[])
+  }
+
+  pub fn hears_more_than_alive(&self) -> Said {
     let ends = Instant::now() + PATIENCE;
     loop {
       let word = self.next(ends - Instant::now());
@@ -130,8 +132,7 @@ impl Program {
     self.tell(&Order::Theme(Theme::Light));
   }
 
-  /// All that it has on the monitors, the front one first.
-  pub fn marks(&self) -> Vec<i64> {
+  pub fn marks_front_first(&self) -> Vec<i64> {
     let ours = self.child.id();
     let real = Desktop::default().look(&[], false).monitors;
     let monitors: Vec<Area> = match self.monitors.is_empty() {
@@ -143,7 +144,7 @@ impl Program {
       place.is_some_and(|place| monitors.iter().any(|whole| whole.common(place).is_some()))
     };
     let mut windows = front_first();
-    windows.retain(|window| process(*window) == ours && has_property(*window, MARK) && is_shown(window));
+    windows.retain(|window| process(*window) == ours && has_property(*window, WINDOW_PROPERTY) && is_shown(window));
     windows
   }
 
@@ -155,13 +156,16 @@ impl Program {
   }
 
   pub fn signs(&self) -> Vec<i64> {
-    let mut windows = self.marks();
+    let mut windows = self.marks_front_first();
     windows.retain(|window| !lets_through(*window));
     windows
   }
 
   pub fn mark_at(&self, wanted: Area) -> Option<i64> {
-    self.marks().into_iter().find(|window| place(*window) == Some(wanted))
+    self
+      .marks_front_first()
+      .into_iter()
+      .find(|window| place(*window) == Some(wanted))
   }
 
   pub fn awaits(&self, wanted: Area) -> i64 {
@@ -172,11 +176,11 @@ impl Program {
   }
 
   pub fn places(&self) -> Vec<Area> {
-    self.marks().into_iter().filter_map(place).collect()
+    self.marks_front_first().into_iter().filter_map(place).collect()
   }
 
   pub fn is_over(&self) -> bool {
-    self.marks().is_empty()
+    self.marks_front_first().is_empty()
   }
 
   pub fn close_input(&mut self) {

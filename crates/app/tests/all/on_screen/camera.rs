@@ -43,8 +43,7 @@ impl Shot {
     taken(window).expect("Windows gives a picture of the window")
   }
 
-  /// As an agent gets one of an app that draws in the old way. Windows has nothing of a window that stands far beside every
-  /// monitor.
+  /// Windows has nothing of a window that stands far beside every monitor.
   pub fn printed(window: i64) -> Self {
     printed(window)
   }
@@ -62,16 +61,15 @@ impl Shot {
   }
 }
 
-/// From the front one on. A window of the test has nothing but its colour.
-pub fn monitor(whole: Area, ground: [u8; 3], windows: &[(i64, Option<[u8; 3]>)]) -> Shot {
+pub fn monitor(whole: Area, ground: [u8; 3], front_first: &[(i64, Option<[u8; 3]>)]) -> Shot {
   let size = whole.size();
   let mut all = Shot {
     size,
     pixels: vec![[ground[2], ground[1], ground[0], 255]; (size.0 * size.1) as usize],
   };
-  for (window, colour) in windows.iter().rev() {
+  for (window, only_colour) in front_first.iter().rev() {
     let stands = place(*window).unwrap();
-    let shot = match colour {
+    let shot = match only_colour {
       None => Shot::of(*window),
       Some([red, green, blue]) => Shot {
         size: stands.size(),

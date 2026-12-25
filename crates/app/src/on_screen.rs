@@ -1,5 +1,3 @@
-//! The runner starts this as a program of its own, for an agent also uses the PC while no window of ours is open.
-
 pub mod crew;
 pub mod desktop;
 mod ears;
@@ -12,6 +10,7 @@ mod pane;
 pub mod place;
 pub mod scene;
 mod stage;
+pub mod stop;
 
 use std::process::ExitCode;
 
@@ -97,7 +96,7 @@ fn opens(chat: ChatId) {
 fn desktop() -> Desktop {
   #[cfg(feature = "driven")]
   if start::is_driven() {
-    return Desktop::on(driven::monitors());
+    return Desktop::on_made_up(driven::monitors());
   }
   Desktop::default()
 }
@@ -117,7 +116,6 @@ mod driven {
     work: [i32; 4],
   }
 
-  /// A test names some that lie past the real ones, so that nothing is shown to the person.
   pub fn monitors() -> Option<Vec<Monitor>> {
     let said = env::var("SIMPLEHARNESS_MONITORS").ok()?;
     let made_up: Vec<MadeUp> = serde_json::from_str(&said).expect("the test writes them as JSON");

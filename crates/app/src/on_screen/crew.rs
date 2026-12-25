@@ -10,7 +10,6 @@ use super::hand::{Hand, Moment};
 const SAID_TO_BE_STOPPED: Duration = Duration::from_secs(3);
 const WHOLE: Duration = Duration::from_secs(5);
 
-/// In the order in which they came.
 #[derive(Default)]
 pub struct Crew {
   pub all: Vec<Worker>,
@@ -21,19 +20,17 @@ pub struct Worker {
   pub agent: Arc<str>,
   pub chat: ChatId,
   pub chat_name: Arc<str>,
-  /// The one that it has used last is the last.
-  used: Vec<Used>,
+  least_recently_used_first: Vec<Used>,
   /// Also once its window is closed, for it is at work until it ends, and that has to be seen.
   last_app: Option<Arc<str>>,
   hand: Option<Hand>,
   starts: Option<Arc<str>>,
   has_the_mouse: bool,
   waits_for_the_person: bool,
-  /// Another agent, by its name.
-  has_the_mouse_instead: Option<Arc<str>>,
+  agent_with_the_mouse: Option<Arc<str>>,
   asks: Option<Asks>,
   stopped: Option<Instant>,
-  /// Those on which it works. If it has no window in sight, it is the one where the last was.
+  /// With no window in sight it is the one where the last was.
   monitors: Vec<isize>,
   says: Option<(Says, Instant)>,
 }
@@ -50,7 +47,7 @@ impl Crew {
       Order::Ends { who } => self.all.retain(|worker| worker.who != who),
       Order::Does { who, act } => self.with(who, |worker| worker.does(act, moment)),
       Order::WaitsForTheMouse { who, has } => {
-        self.with(who, |worker| worker.has_the_mouse_instead = Some(has.into()));
+        self.with(who, |worker| worker.agent_with_the_mouse = Some(has.into()));
       }
       Order::Asks { who, what } => self.with(who, |worker| worker.asks = what),
       Order::Stopped { who } => self.with(who, |worker| worker.is_stopped(moment.now)),
@@ -81,7 +78,7 @@ impl Crew {
 
   pub fn windows(&self) -> Vec<i64> {
     let hands = self.all.iter().filter_map(|worker| worker.hand.as_ref());
-    let used = self.all.iter().flat_map(|worker| &worker.used);
+    let used = self.all.iter().flat_map(|worker| &worker.least_recently_used_first);
     let mut windows: Vec<i64> = used.map(|used| used.window).chain(hands.map(Hand::window)).collect();
     windows.sort_unstable();
     windows.dedup();
@@ -115,13 +112,13 @@ impl Worker {
       agent: worker.agent.into(),
       chat: worker.chat,
       chat_name: worker.chat_name.into(),
-      used: Vec::new(),
+      least_recently_used_first: Vec::new(),
       last_app: None,
       hand: None,
       starts: None,
       has_the_mouse: false,
       waits_for_the_person: false,
-      has_the_mouse_instead: None,
+      agent_with_the_mouse: None,
       asks: None,
       stopped: None,
       monitors: Vec::new(),
@@ -130,14 +127,14 @@ impl Worker {
   }
 
   fn does(&mut self, act: Act, moment: &Moment) {
-    self.has_the_mouse_instead = None;
+    self.agent_with_the_mouse = None;
     match act {
       Act::Starts { app } => self.starts = Some(app.into()),
       Act::Uses { window, app } => {
         self.starts = None;
         self.last_app = Some(app.into());
-        self.used.retain(|used| used.window != window);
-        self.used.push(Used {
+        self.least_recently_used_first.retain(|used| used.window != window);
+        self.least_recently_used_first.push(Used {
           window,
           process: moment.view.windows.get(&window).map(|seen| seen.process),
         });
@@ -193,7 +190,7 @@ impl Worker {
 
   fn is_stopped(&mut self, now: Instant) {
     self.stopped = Some(now);
-    self.used.clear();
+    self.least_recently_used_first.clear();
     self.hand = None;
   }
 
@@ -204,27 +201,37 @@ impl Worker {
       let seen = view.windows.get(&window);
       seen.is_some_and(|seen| process.is_none_or(|process| process == seen.process))
     };
-    self.used.retain(|used| is_there(used.window, used.process));
+    self
+      .least_recently_used_first
+      .retain(|used| is_there(used.window, used.process));
     // A menu goes with the press on it, and what it stood over is still used.
-    let is_used = |window: i64| self.used.iter().any(|used| used.window == window);
+    let is_used = |window: i64| self.least_recently_used_first.iter().any(|used| used.window == window);
     self.hand.take_if(|hand| {
       if view.in_sight(hand.window()).is_some() || is_used(hand.window()) {
         return false;
       }
-      let last = hand.needs(view).pop();
-      let below = self.used.iter().rev().map(|used| used.window).find(|window| {
-        let seen = view.in_sight(*window);
-        seen.is_some_and(|seen| last.is_some_and(|last| seen.place.has(last)))
-      });
+      let last = hand.must_stay_free(view).pop();
+      let below = self
+        .least_recently_used_first
+        .iter()
+        .rev()
+        .map(|used| used.window)
+        .find(|window| {
+          let seen = view.in_sight(*window);
+          seen.is_some_and(|seen| last.is_some_and(|last| seen.place.has(last)))
+        });
       if let Some(window) = below {
         hand.goes_over_to(view, window);
       }
       below.is_none()
     });
 
-    let in_sight = self.used.iter().filter_map(|used| view.in_sight(used.window));
+    let in_sight = self
+      .least_recently_used_first
+      .iter()
+      .filter_map(|used| view.in_sight(used.window));
     let on: Vec<isize> = in_sight
-      .filter_map(|seen| Some(view.monitor_of(seen.place)?.id))
+      .filter_map(|seen| Some(view.monitor_with_most_of(seen.place)?.id))
       .collect();
     if on.is_empty() {
       self.monitors.truncate(1);
@@ -256,8 +263,8 @@ impl Worker {
     if self.waits_for_the_person {
       return Some(Says::WaitsForYou);
     }
-    if let Some(other) = &self.has_the_mouse_instead {
-      return Some(Says::WaitsForTheMouse(other.clone()));
+    if let Some(other) = &self.agent_with_the_mouse {
+      return Some(Says::WaitsForTheMouseOf(other.clone()));
     }
     if self.has_the_mouse {
       return Some(Says::HasYourMouse);
@@ -279,7 +286,7 @@ impl Worker {
     self.says.as_ref().is_some_and(|(says, since)| {
       let can_be_small = matches!(
         says,
-        Says::Starts(_) | Says::Uses(_) | Says::UsesMonitors(_) | Says::WaitsForTheMouse(_)
+        Says::Starts(_) | Says::Uses(_) | Says::UsesMonitors(_) | Says::WaitsForTheMouseOf(_)
       );
       can_be_small && now.saturating_duration_since(*since) >= WHOLE
     })
@@ -290,11 +297,11 @@ impl Worker {
   }
 
   pub fn is_waiting(&self) -> bool {
-    self.asks.is_some() || self.waits_for_the_person || self.has_the_mouse_instead.is_some()
+    self.asks.is_some() || self.waits_for_the_person || self.agent_with_the_mouse.is_some()
   }
 
   pub fn used(&self) -> impl DoubleEndedIterator<Item = i64> {
-    self.used.iter().map(|used| used.window)
+    self.least_recently_used_first.iter().map(|used| used.window)
   }
 
   pub fn hand(&self) -> Option<&Hand> {
