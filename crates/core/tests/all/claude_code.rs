@@ -8,8 +8,8 @@ use crate::server::{Client, read};
 use crate::support::limits::listed;
 use crate::support::mcp::StandIn;
 use crate::support::model::{Asked, Model, Say};
-use crate::support::passes_with;
 use crate::support::share::{LEADS, Share, git_init};
+use crate::support::{NoCommands, passes_with};
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use simpleharness_core::agent::{
@@ -1612,6 +1612,61 @@ async fn claude_code_works_in_one_empty_folder_and_not_in_the_project() {
 }
 
 #[tokio::test]
+async fn claude_code_leaves_no_trace_only_if_it_is_told_so() {
+  let program = fake("echo %*>\"%~dp0arguments\"\ntype \"%~dp0output\"");
+  std::fs::write(program.path().join("output"), TWO_TOOLS).unwrap();
+  for (leaves_no_trace, session) in [(false, Some(SESSION)), (true, Some(SESSION)), (true, None)] {
+    let project = tempfile::tempdir().unwrap();
+    let turn = Turn {
+      leaves_no_trace,
+      session: session.map(Into::into),
+      ..turn(&project)
+    };
+    let (_, end) = run(agent(&program), turn).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    let arguments = std::fs::read_to_string(program.path().join("arguments")).unwrap();
+    assert_eq!(
+      arguments.contains("--no-session-persistence"),
+      leaves_no_trace,
+      "{arguments}"
+    );
+    assert_eq!(arguments.contains("--resume"), session.is_some(), "{arguments}");
+  }
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Claude Code"]
+async fn live_claude_code_leaves_no_trace_of_a_question_beside_its_conversation() {
+  let live = Live::new([Say::text("I will."), Say::text("The plum."), Say::text("Yes.")], []).await;
+  let agent = || live.agent(live.server.access.clone());
+  let first = Turn {
+    prompt: "Remember the plum.".into(),
+    ..turn(&live.project)
+  };
+  let (steps, _) = run(agent(), first.clone()).await;
+  let session = Some(session_of(&steps));
+  for (prompt, leaves_no_trace) in [("Sum up.", true), ("And now?", false)] {
+    let turn = Turn {
+      prompt: prompt.into(),
+      session: session.clone(),
+      leaves_no_trace,
+      ..first.clone()
+    };
+    let (_, end) = run(agent(), turn).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+  }
+  let asked = live.model.asked();
+  let said = |at: usize| asked[at].body["messages"].to_string();
+  assert!(said(1).contains("Remember the plum.") && said(1).contains("Sum up."));
+  assert!(said(2).contains("Remember the plum.") && said(2).contains("I will."));
+  assert!(
+    !said(2).contains("Sum up.") && !said(2).contains("The plum."),
+    "{}",
+    said(2)
+  );
+}
+
+#[tokio::test]
 async fn claude_code_works_in_the_folder_that_the_person_has_set() {
   passes_with(
     "claude_code::claude_code_works_in_its_own_folder",
@@ -2336,6 +2391,7 @@ async fn live_claude_code_knows_the_words_in_which_it_was_stopped() {
       instructions: turn.instructions,
       workspace: turn.workspace,
       tools: turn.tools,
+      commands: Arc::new(NoCommands),
     }
   };
   let claude = || by("Claude Code", Arc::new(live.agent(live.server.access.clone())));

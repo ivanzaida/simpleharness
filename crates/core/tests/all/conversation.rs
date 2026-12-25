@@ -26,10 +26,11 @@ use tempfile::TempDir;
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 
-use crate::support::NoTools;
+use crate::support::{NoCommands, NoTools};
 
 mod back;
 mod by_itself;
+mod compacting;
 mod copy;
 mod each;
 mod instead;
@@ -169,6 +170,7 @@ fn by(name: &str, agent: &Arc<Script>) -> Answerer {
     instructions: String::new(),
     workspace: PathBuf::new(),
     tools: Arc::new(NoTools),
+    commands: Arc::new(NoCommands),
   }
 }
 

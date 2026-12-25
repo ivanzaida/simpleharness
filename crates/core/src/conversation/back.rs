@@ -3,6 +3,7 @@ use std::ops::Range;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use simpleharness_link::chat::{Begun, ChatId, Entry, Message, Outcome, Picture, What};
+use simpleharness_link::commands::Command;
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step};
 use simpleharness_link::woken::OfTask;
 
@@ -18,9 +19,11 @@ pub struct Forgotten {
   pub still_there: Vec<u32>,
 }
 
+#[derive(Default)]
 pub(super) struct Said {
   text: String,
   pictures: Vec<Picture>,
+  command: Option<Command>,
 }
 
 impl Said {
@@ -33,14 +36,16 @@ impl Said {
       Some(Entry {
         what: What::Said(text),
         pictures,
+        command,
         ..
-      }) => Ok(Self { text, pictures }),
+      }) => Ok(Self {
+        text,
+        pictures,
+        command,
+      }),
       Some(Entry {
         what: What::Woken(_), ..
-      }) => Ok(Self {
-        text: String::new(),
-        pictures: Vec::new(),
-      }),
+      }) => Ok(Self::default()),
       Some(Entry {
         what: What::SaidMeanwhile(_) | What::WokenMeanwhile(_),
         ..
@@ -54,7 +59,7 @@ impl Said {
     Ok(Message {
       text: self.text,
       images: images.filter_map(Result::transpose).collect::<Result<_, _>>()?,
-      command: None,
+      command: self.command,
     })
   }
 }

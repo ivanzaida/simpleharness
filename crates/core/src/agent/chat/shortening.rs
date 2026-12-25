@@ -9,7 +9,7 @@ use super::{Cause, ChatApi, Talk, add_up};
 use crate::agent::{Agent, AgentError};
 use crate::event::{Step, SumsUp};
 use crate::keys::unique;
-pub use older::cut;
+pub use older::{HEADINGS, cut};
 use older::{begin_of_newest, last_said, question, weight};
 pub use room::Weight;
 use room::{Room, TokensPerByte};

@@ -7,6 +7,7 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Outcome};
+use simpleharness_link::commands::Command;
 use simpleharness_link::later::Times;
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, TakenOut, With};
 use simpleharness_link::serve::{Service, Window};
@@ -39,7 +40,7 @@ use notices::{Notices, Notifier};
 use project::Lists;
 use refusal::refused;
 use room::kit;
-use room::{Agents, OfSettings, Parts, Room, begun, pictures};
+use room::{Agents, OfSettings, Parts, Room, begun, can_be_used, pictures};
 use rooms::Rooms;
 use searching::Searching;
 use sign_ins::{SignIns, To, Way};
@@ -319,6 +320,7 @@ impl Work {
       } => {
         says_something(&message)?;
         self.has_project(chat).await?;
+        self.can_be_used(chat, &message).await?;
         message.images = pictures::fit(message.images, &CancellationToken::new()).await?;
         let now = self.parts.clock.now();
         let to_plan = ToPlan {
@@ -358,6 +360,7 @@ impl Work {
         when,
       } => {
         says_something(&message)?;
+        self.can_be_used(chat, &message).await?;
         message.images = pictures::fit(message.images, &CancellationToken::new()).await?;
         let (holder, now) = (self.windows.number(window), self.parts.clock.now());
         let by = begun(&settings.now(), &with)?;
@@ -373,6 +376,9 @@ impl Work {
         with,
       } => {
         says_something(&message)?;
+        if message.command == Some(Command::Compact) {
+          return Err(refused(told!("compact.not_instead")));
+        }
         let say_instead =
           async |room: &Room, given_up: &CancellationToken| room.say_instead(of, message, &with, given_up).await;
         self.rooms.begin(chat, say_instead).await?;
@@ -470,7 +476,10 @@ impl Work {
         );
         return found.await.map(Reply::Found);
       }
-      Ask::Commands(_) => return Ok(Reply::Commands(Vec::new())),
+      Ask::Commands(project) => {
+        let commands = while_there(window, project::commands(&self.parts, project));
+        return commands.await.map(Reply::Commands);
+      }
 
       Ask::Remember(value) => {
         let json = value.to_string();
@@ -497,6 +506,12 @@ impl Work {
       Some(_) => Ok(()),
       None => Err(refused(told!("project.removed", folder = project))),
     }
+  }
+
+  async fn can_be_used(&self, chat: ChatId, message: &Message) -> Result<(), Refusal> {
+    let project = self.parts.chats.listed(chat).await?.project;
+    let trusted = kit::trusted(&self.parts.settings.now(), &project);
+    can_be_used(kit::commands(&self.parts, &project, trusted), message).await
   }
 
   async fn agent(&self, account: &str, browser: agent::Browser) -> Result<Arc<dyn Agent>, Refusal> {
@@ -640,10 +655,19 @@ fn taken_out(message: Message, by: Begun, times: Option<Times>) -> TakenOut {
 }
 
 fn says_something(message: &Message) -> Result<(), Refusal> {
-  match seen(&message.text).all(char::is_whitespace) && message.images.is_empty() {
-    true => Err(refused(told!("chat.empty_message"))),
-    false => Ok(()),
+  if seen(&message.text).all(char::is_whitespace) && message.images.is_empty() {
+    return Err(refused(told!("chat.empty_message")));
   }
+  let Some(command) = &message.command else {
+    return Ok(());
+  };
+  let is_empty = |words: &str| seen(words).all(char::is_whitespace);
+  Err(refused(match (command, command.words(&message.text)) {
+    (_, None) => told!("command.not_at_the_beginning", name = command.name()),
+    (Command::Plan, Some(words)) if is_empty(words) => told!("command.plan_without_words"),
+    (Command::Compact, _) if !message.images.is_empty() => told!("compact.with_pictures"),
+    _ => return Ok(()),
+  }))
 }
 
 fn no_browser() -> agent::Browser {

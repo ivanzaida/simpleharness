@@ -69,12 +69,16 @@ mod tests {
 
   use futures_util::future::BoxFuture;
   use simpleharness_link::approval::Mode;
+  use simpleharness_link::changes::Edited;
   use simpleharness_link::chat::{Message, What};
+  use simpleharness_link::commands::Command;
+  use simpleharness_link::told::Told;
   use tokio::time::timeout;
 
   use super::super::Chats;
   use super::*;
   use crate::agent::{Agent, AgentError, Ran, Steps, Turn};
+  use crate::commands::Commands;
   use crate::store::Store;
   use crate::tools::{ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 
@@ -96,6 +100,12 @@ mod tests {
     }
   }
 
+  impl Commands for Nothing {
+    fn told(&self, _: &Command, text: &str, _: &[Edited]) -> Result<String, Told> {
+      Ok(text.into())
+    }
+  }
+
   fn by() -> Answerer {
     Answerer {
       agent: Arc::new(Nothing),
@@ -106,6 +116,7 @@ mod tests {
       instructions: String::new(),
       workspace: PathBuf::new(),
       tools: Arc::new(Nothing),
+      commands: Arc::new(Nothing),
     }
   }
 
