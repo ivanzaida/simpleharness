@@ -4,7 +4,7 @@ use crate::approval::{Approval, Decision, Mode};
 use crate::changes::Edited;
 use crate::later::Planned;
 use crate::messages::Refusal;
-use crate::question::{Choice, Picked, PlanReply, ProposedPlan, Who};
+use crate::question::{AskedInPage, Choice, Picked, PlanReply, ProposedPlan, Who};
 use crate::turn::{Ended, Helped, Image, Step};
 use crate::woken::{OfTask, Untold};
 
@@ -205,6 +205,8 @@ pub enum Question {
   Approval(Approval),
   Choices(Vec<Choice>),
   Plan(ProposedPlan),
+  /// Withdrawn when that page or its window goes.
+  InPage(AskedInPage),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -214,6 +216,9 @@ pub enum Reply {
   /// One for each choice, in their order.
   Picked(Vec<Picked>),
   Plan(PlanReply),
+  InPage {
+    done: bool,
+  },
   /// Closed without an answer. It means no.
   Dropped,
 }

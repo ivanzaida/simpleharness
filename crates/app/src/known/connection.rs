@@ -9,6 +9,7 @@ use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply};
+use simpleharness_link::pages::WhyNot;
 use simpleharness_link::runner::{Runner, RunnerError};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
@@ -468,6 +469,11 @@ fn hear(known: &Known, all: Vec<News>) {
       News::Changes { chat, look, files } => of_look(chat, look, OfLook::Files(files)),
       News::Lost { chat, look, why } => of_look(chat, look, OfLook::Lost(why)),
       News::Show(url) => desk::show(&*inner.outside, &url),
+      News::InPage { call, .. } => {
+        let answer = Err(WhyNot::NoPages);
+        inner.runtime.spawn(asking(known, Ask::PageSays { call, answer }));
+      }
+      News::LeavePage(_) => {}
     }
   }
   if let Some(settings) = settings {

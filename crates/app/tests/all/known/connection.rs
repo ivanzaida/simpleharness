@@ -4,6 +4,7 @@ use std::time::Duration;
 use simpleharness::known::{Connection, OpenChat, SignInTo};
 use simpleharness::story::{Line, Says};
 use simpleharness_link::messages::{Ask, News, Reply};
+use simpleharness_link::pages::{Does, WhyNot};
 use simpleharness_link::settings::Theme;
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_ui::step::State;
@@ -399,6 +400,28 @@ fn known_opens_web_pages_and_nothing_else() {
   }
   stage.settle();
   assert_eq!(stage.shown(), ["https://example.com/sign-in", "http://127.0.0.1:8080/"]);
+}
+
+#[test]
+fn known_says_at_once_that_it_shows_no_pages_to_agents() {
+  let stage = Stage::drawn();
+  let _desk = stage.desk();
+  stage.tells(&News::InPage {
+    call: 7,
+    chat: CSV,
+    who: who("Codex"),
+    page: None,
+    does: Does::List,
+  });
+  stage.tells(&News::LeavePage(7));
+  let answers = || {
+    stage.asked(|ask| match ask {
+      Ask::PageSays { call, answer } => Some((*call, answer.clone())),
+      _ => None,
+    })
+  };
+  stage.until("it has said so", || !answers().is_empty());
+  assert_eq!(answers(), [(7, Err(WhyNot::NoPages))]);
 }
 
 #[test]
