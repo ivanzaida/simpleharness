@@ -28,6 +28,8 @@ pub enum Say {
   },
   /// Codex only: JavaScript for its `exec`.
   Code(String),
+  /// Codex only.
+  AtOnce(Vec<Say>),
   Raw {
     status: u16,
     headers: Vec<(&'static str, String)>,
@@ -252,8 +254,28 @@ impl Api {
 }
 
 fn responses(number: usize, say: Say) -> Vec<Value> {
-  let (id, call) = (format!("item_{number}"), format!("call_{number}"));
-  let item = match say {
+  let items = match say {
+    Say::AtOnce(all) => {
+      let all = all.into_iter().enumerate();
+      all
+        .map(|(place, say)| response_item(&format!("{number}_{place}"), say))
+        .collect()
+    }
+    say => vec![response_item(&number.to_string(), say)],
+  };
+  let response = format!("response_{number}");
+  let usage = json!({"input_tokens": 10, "output_tokens": 5, "total_tokens": 15});
+  let items = items.into_iter().enumerate();
+  let items =
+    items.map(|(place, item)| json!({"type": "response.output_item.done", "output_index": place, "item": item}));
+  let begins = json!({"type": "response.created", "response": {"id": response}});
+  let ends = json!({"type": "response.completed", "response": {"id": response, "usage": usage}});
+  [begins].into_iter().chain(items).chain([ends]).collect()
+}
+
+fn response_item(name: &str, say: Say) -> Value {
+  let (id, call) = (format!("item_{name}"), format!("call_{name}"));
+  match say {
     Say::Text(text) | Say::Pieces(text) => json!({
       "type": "message", "id": id, "role": "assistant", "status": "completed",
       "content": [{"type": "output_text", "text": text, "annotations": []}],
@@ -275,15 +297,9 @@ fn responses(number: usize, say: Say) -> Vec<Value> {
         "arguments": arguments.to_string(), "status": "completed",
       })
     }
+    Say::AtOnce(_) => panic!("one inside another"),
     Say::Half { .. } | Say::Raw { .. } | Say::After(..) => unreachable!("sent as it is"),
-  };
-  let response = format!("response_{number}");
-  let usage = json!({"input_tokens": 10, "output_tokens": 5, "total_tokens": 15});
-  vec![
-    json!({"type": "response.created", "response": {"id": response}}),
-    json!({"type": "response.output_item.done", "output_index": 0, "item": item}),
-    json!({"type": "response.completed", "response": {"id": response, "usage": usage}}),
-  ]
+  }
 }
 
 fn messages(number: usize, model: &Value, say: Say) -> Vec<Value> {
@@ -297,7 +313,7 @@ fn messages(number: usize, model: &Value, say: Say) -> Vec<Value> {
       vec![json!({"type": "input_json_delta", "partial_json": arguments.to_string()})],
       "tool_use",
     ),
-    Say::Code(_) => panic!("only Codex runs code"),
+    Say::Code(_) | Say::AtOnce(_) => panic!("only for Codex"),
     Say::Half { .. } | Say::Raw { .. } | Say::After(..) => unreachable!("sent as it is"),
   };
   let message = json!({
@@ -333,7 +349,7 @@ fn chat(number: usize, model: &Value, say: Say) -> Vec<Value> {
         "tool_calls",
       )
     }
-    Say::Code(_) => panic!("only Codex runs code"),
+    Say::Code(_) | Say::AtOnce(_) => panic!("only for Codex"),
     Say::Half { .. } | Say::Raw { .. } | Say::After(..) => unreachable!("sent as it is"),
   };
   let chunk = |delta: Value, reason: Value, usage: Value| {
