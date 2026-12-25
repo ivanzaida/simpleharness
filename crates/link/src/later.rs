@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::chat::{Begun, Picture};
+use crate::commands::Command;
 
 /// A day and a time of day are what the clock of the runner's computer says, whichever zone it is in by then.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,4 +60,7 @@ pub struct Planned {
   /// The name of the agent, if none of it is from the person.
   #[serde(default)]
   pub planned_by: Option<String>,
+  /// `words` begins with it.
+  #[serde(default)]
+  pub command: Option<Command>,
 }

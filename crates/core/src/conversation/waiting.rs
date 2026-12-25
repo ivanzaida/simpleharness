@@ -384,6 +384,7 @@ impl Queue {
       goes,
       was_for: slot.letter.planned.as_ref().and_then(|origin| origin.was_for),
       is_missed: slot.letter.planned.as_ref().is_some_and(|origin| origin.is_missed),
+      command: None,
     };
     let mut all = Vec::new();
     for slot in self.here() {
@@ -576,6 +577,7 @@ impl Shared {
       let message = Message {
         text: letter.text.clone(),
         images,
+        command: None,
       };
       let by = letter.by.clone();
       if gone.as_mut().now_or_never().is_none() {

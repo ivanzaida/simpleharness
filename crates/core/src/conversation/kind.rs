@@ -145,6 +145,7 @@ mod tests {
           media_type: "image/png".into(),
         }],
         planned_by: Some("Codex".into()),
+        command: None,
       };
       let entry = serde_json::to_string(&entry).unwrap();
       assert_eq!(Kind::of(&entry), kind, "{entry}");

@@ -6,6 +6,7 @@ pub mod agent;
 pub mod approval;
 pub mod changes;
 pub mod chat;
+pub mod commands;
 pub mod diff;
 pub mod later;
 mod load;

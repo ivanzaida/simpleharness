@@ -1494,6 +1494,7 @@ async fn practice_goes_back_and_begins_a_chat_from_another() {
   let message = |text: &str| Message {
     text: text.into(),
     images: Vec::new(),
+    command: None,
   };
   let back = Ask::GoBack {
     chat,

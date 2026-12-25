@@ -328,6 +328,7 @@ fn tidy_up() -> Message {
   Message {
     text: "Tidy up.".into(),
     images: Vec::new(),
+    command: None,
   }
 }
 
