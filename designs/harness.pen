@@ -169059,7 +169059,8 @@
             "kind": [
               "told",
               "untold",
-              "reason"
+              "reason",
+              "message"
             ]
           },
           "children": [
@@ -169405,6 +169406,59 @@
                       }
                     }
                   ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "v6y5E8",
+              "name": "Task Line message",
+              "height": 20,
+              "reusable": {
+                "kind": "message"
+              },
+              "gap": "$space-sm",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "icon",
+                  "id": "Y26Om",
+                  "name": "Clock",
+                  "width": 14,
+                  "height": 14,
+                  "library": "lucide",
+                  "icon": "clock-4",
+                  "fill": "$soft"
+                },
+                {
+                  "type": "text",
+                  "id": "z2WVT2",
+                  "name": "Message Words",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "content": "Look whether the new files are there."
+                },
+                {
+                  "type": "text",
+                  "id": "xJRen",
+                  "name": "Planned By",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "content": "· planned by Claude Code"
+                },
+                {
+                  "type": "icon",
+                  "id": "pjPp1",
+                  "name": "Message Mark",
+                  "width": 12,
+                  "height": 12,
+                  "library": "lucide",
+                  "icon": "chevron-right",
+                  "fill": "$soft"
                 }
               ]
             }
@@ -173680,7 +173734,7 @@
               "children": [
                 {
                   "type": "text",
-                  "id": "dBvYk",
+                  "id": "YvRp2",
                   "name": "Own message Caption",
                   "width": "fill_container",
                   "fill": "$soft",
@@ -173688,64 +173742,90 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "A message that an agent has planned for itself, when it goes. It is not in your bubble, for you did not write it. A click shows all of its words; what you have planned stands in your bubble as always",
+                  "content": "A message that an agent has planned for itself, when it goes. It is not in your bubble, for you did not write it; what you have planned stands there as always. A click shows all of its words, as high as what a command has printed, and then it scrolls. Tip: when it went, with the day",
                   "textGrowth": "fixed-width"
                 },
                 {
-                  "id": "bZzqp",
+                  "id": "pDGQF",
                   "type": "ref",
                   "ref": "klOcj",
                   "name": "Own message",
                   "variant": {
-                    "kind": "told"
+                    "kind": "message"
                   },
                   "descendants": {
-                    "x5TROM": {
-                      "icon": "clock-4"
+                    "z2WVT2": {
+                      "content": "Look whether the new files are there."
                     },
-                    "b0vRhJ": {
-                      "content": "Look whether the new files are there.",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$size-label"
-                    },
-                    "C65On": {
+                    "xJRen": {
                       "content": "· planned by Claude Code"
-                    },
-                    "nIMnC": {
-                      "enabled": false
-                    },
-                    "G2UrWP": {
-                      "enabled": false
                     }
                   }
                 },
                 {
-                  "id": "pPokF",
+                  "id": "qVc5d",
                   "type": "ref",
                   "ref": "klOcj",
                   "name": "Own message that repeats",
                   "variant": {
-                    "kind": "told"
+                    "kind": "message"
                   },
                   "descendants": {
-                    "x5TROM": {
-                      "icon": "clock-4"
+                    "z2WVT2": {
+                      "content": "Look whether the new files are there, and if one is missing, find out from…"
                     },
-                    "b0vRhJ": {
-                      "content": "Look whether the new files are there, and if one is missing, find out from…",
-                      "fontFamily": "$font-ui",
-                      "fontSize": "$size-label"
-                    },
-                    "C65On": {
+                    "xJRen": {
                       "content": "· planned by Codex, 3 of 6"
-                    },
-                    "nIMnC": {
-                      "enabled": false
-                    },
-                    "G2UrWP": {
-                      "enabled": false
                     }
                   }
+                },
+                {
+                  "id": "b4NVA",
+                  "type": "ref",
+                  "ref": "klOcj",
+                  "name": "Own message opened",
+                  "variant": {
+                    "kind": "message"
+                  },
+                  "descendants": {
+                    "z2WVT2": {
+                      "content": "Look whether the new files are there, and if one is missing, find out from…",
+                      "fill": "$text"
+                    },
+                    "xJRen": {
+                      "content": "· planned by Codex, 4 of 6"
+                    },
+                    "pjPp1": {
+                      "icon": "chevron-down"
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "fT4W2",
+                  "name": "Own message Words",
+                  "width": "fill_container",
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    22
+                  ],
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "iVJZl",
+                      "name": "All Words",
+                      "width": "fill_container",
+                      "fill": "$soft",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$size-label",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": "$leading",
+                      "content": "Look whether the new files are there, and if one is missing, find out from the log of the nightly import why. Change nothing, and write what you found into notes/import.md.",
+                      "textGrowth": "fixed-width"
+                    }
+                  ]
                 }
               ]
             },
@@ -173914,7 +173994,7 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "Tips: Send now · Change · Remove; on the cross of a missed row: Remove this one; on that of a series: Stop repeating; over a missed time: The computer was off or asleep; over the time of one that an agent has planned: 5 times, the last on 16 December",
+                  "content": "Tips: Send now · Change · Remove; on the cross of a missed row: Remove this one; on that of a series: Stop repeating; over a missed time: simpleharness was closed, or the computer was off or asleep; over the time of one that an agent has planned: 5 times, the last on 16 December",
                   "textGrowth": "fixed-width"
                 }
               ]
@@ -175701,7 +175781,7 @@
               "children": [
                 {
                   "type": "text",
-                  "id": "V3w1SN",
+                  "id": "Wo3nW",
                   "name": "Closing Caption",
                   "width": "fill_container",
                   "fill": "$soft",
@@ -175709,11 +175789,11 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "Closing the window. Chats with planned messages stand below those that work. After “Stop everything and close” nothing is sent until you open simpleharness again, and what was missed says so. If only messages that you planned are left, nothing is asked and they go; one that an agent has planned is asked about like its work",
+                  "content": "Closing the window. Chats with planned messages stand below those that work, and the sentence names their number, for they may be hidden. A chat that works stands there once, as working, and counts there too. What was missed after “Stop everything and close” says so in its row",
                   "textGrowth": "fixed-width"
                 },
                 {
-                  "id": "UIdC0",
+                  "id": "leUd8",
                   "type": "ref",
                   "ref": "v6iq2",
                   "name": "Closing with planned messages",
@@ -175724,7 +175804,7 @@
                     },
                     "l82tcp": {
                       "type": "frame",
-                      "id": "sGz5b",
+                      "id": "tNf6Q",
                       "name": "Dialog Fields",
                       "width": "fill_container",
                       "layout": "vertical",
@@ -175736,7 +175816,7 @@
                       "children": [
                         {
                           "type": "frame",
-                          "id": "evkaZ",
+                          "id": "h1VOL",
                           "name": "Working Card",
                           "width": "fill_container",
                           "fill": "$raised",
@@ -175745,7 +175825,7 @@
                           "padding": "$space-xs",
                           "children": [
                             {
-                              "id": "L4P5B",
+                              "id": "iarx2",
                               "type": "ref",
                               "ref": "MFwrd",
                               "name": "Winter timetable parser Row",
@@ -175772,7 +175852,7 @@
                               }
                             },
                             {
-                              "id": "hVTZj",
+                              "id": "q8S3Du",
                               "type": "ref",
                               "ref": "MFwrd",
                               "name": "Last CSV row missing Row",
@@ -175795,7 +175875,7 @@
                               }
                             },
                             {
-                              "id": "ep26j",
+                              "id": "bPJwv",
                               "type": "ref",
                               "ref": "MFwrd",
                               "name": "Speed up route search Row",
@@ -175812,13 +175892,121 @@
                                   "enabled": true
                                 },
                                 "bp4ui": {
-                                  "content": "next at 14:50",
+                                  "content": "today at 14:50",
                                   "enabled": true
                                 }
                               }
                             },
                             {
-                              "id": "zxqIX",
+                              "id": "xmQXw",
+                              "type": "ref",
+                              "ref": "mXujx",
+                              "name": "More Work",
+                              "width": "fill_container",
+                              "variant": {
+                                "state": "more"
+                              },
+                              "descendants": {
+                                "N7qzm": {
+                                  "content": "· 1"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "W0IhV",
+                          "name": "Closing Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "A question waits until you open simpleharness again. Messages are planned in 2 chats. If you stop everything, they are not sent until you open simpleharness again.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    },
+                    "sniXz/eCKuh": {
+                      "content": "Stop everything and close"
+                    },
+                    "dqA5l/jSGPN": {
+                      "content": "Close and keep working"
+                    }
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "O1tjQj",
+                  "name": "Only Planned Caption",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "Nothing works, but an agent has planned something. If only you have planned something, nothing is asked and it is sent",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "id": "JgNEs",
+                  "type": "ref",
+                  "ref": "v6iq2",
+                  "name": "Closing with only planned messages",
+                  "width": 480,
+                  "descendants": {
+                    "u7Pytl/U9PJy": {
+                      "content": "Keep working without the window?"
+                    },
+                    "l82tcp": {
+                      "type": "frame",
+                      "id": "CbPkK",
+                      "name": "Dialog Fields",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-lg",
+                      "padding": [
+                        0,
+                        "$space-xl"
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "qT0hr",
+                          "name": "Working Card",
+                          "width": "fill_container",
+                          "fill": "$raised",
+                          "cornerRadius": "$radius-xl",
+                          "layout": "vertical",
+                          "padding": "$space-xs",
+                          "children": [
+                            {
+                              "id": "eQu0v",
+                              "type": "ref",
+                              "ref": "MFwrd",
+                              "name": "Speed up route search Row",
+                              "width": "fill_container",
+                              "descendants": {
+                                "K3TEhL": {
+                                  "icon": "clock-4"
+                                },
+                                "Z0TLrJ": {
+                                  "content": "Speed up route search"
+                                },
+                                "Qx5cF": {
+                                  "content": "· ferry-times",
+                                  "enabled": true
+                                },
+                                "bp4ui": {
+                                  "content": "today at 14:50",
+                                  "enabled": true
+                                }
+                              }
+                            },
+                            {
+                              "id": "eFoKu",
                               "type": "ref",
                               "ref": "MFwrd",
                               "name": "Read HEIC photo dates Row",
@@ -175835,7 +176023,7 @@
                                   "enabled": true
                                 },
                                 "bp4ui": {
-                                  "content": "next tomorrow at 9:00",
+                                  "content": "tomorrow at 9:00",
                                   "enabled": true
                                 }
                               }
@@ -175844,7 +176032,7 @@
                         },
                         {
                           "type": "text",
-                          "id": "DU7ki",
+                          "id": "R7PZaZ",
                           "name": "Closing Note",
                           "width": "fill_container",
                           "fill": "$soft",
@@ -175852,7 +176040,7 @@
                           "fontSize": "$size-label",
                           "fontWeight": "$weight-regular",
                           "lineHeight": "$leading",
-                          "content": "A question waits until you open simpleharness again. Planned messages are sent only if you keep working.",
+                          "content": "Messages are planned in 2 chats. If you stop everything, they are not sent until you open simpleharness again.",
                           "textGrowth": "fixed-width"
                         }
                       ]
@@ -175876,7 +176064,7 @@
           "y": 2420,
           "name": "Time List",
           "width": 160,
-          "height": 204,
+          "height": 210,
           "effect": {
             "type": "shadow",
             "shadowType": "outer",
