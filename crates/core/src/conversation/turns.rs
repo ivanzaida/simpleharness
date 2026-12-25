@@ -263,7 +263,7 @@ mod tests {
     let folder = tempfile::tempdir().unwrap();
     let store = Store::open(&folder.path().join("a.db")).unwrap();
     let kept = store.write(|change| {
-      let begin = || database::begin(change, "app", Mode::Read, 1);
+      let begin = || database::begin(change, "app", Mode::Read, None, 1);
       let (chat, other) = (begin()?, begin()?);
       save_within(change, other, &turn(1, &["other"]), 10)?;
       let texts =

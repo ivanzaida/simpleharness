@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use simpleharness_link::changes::{Edited, How};
 use simpleharness_link::commands::{Command, Offered};
@@ -50,9 +50,21 @@ pub struct OfProject {
   pub trusted: Vec<PathBuf>,
   pub data: PathBuf,
   pub home: Option<PathBuf>,
+  /// The repository of the project and the worktree of the chat. The message with which a chat begins names a file of the
+  /// first, for the second is not there yet.
+  pub worktree: Option<(PathBuf, PathBuf)>,
 }
 
 impl OfProject {
+  fn here(&self, file: &str) -> PathBuf {
+    let moved = self.worktree.as_ref().and_then(|(from, to)| {
+      let file = Path::new(file);
+      let below = file.strip_prefix(from).ok().filter(|_| !file.starts_with(to))?;
+      Some(to.join(below))
+    });
+    moved.unwrap_or_else(|| file.into())
+  }
+
   /// It blocks.
   pub fn offered(&self) -> Vec<Offered> {
     self.all().into_iter().map(|own| own.offered).collect()
@@ -76,7 +88,8 @@ impl Commands for OfProject {
       Command::Compact => Ok(message.into()),
       // Only one that is offered now: a window could name any file.
       Command::Skill { name, file } => {
-        let own = self.all().into_iter().find(|own| own.offered.file == *file);
+        let here = self.here(file);
+        let own = self.all().into_iter().find(|own| Path::new(&own.offered.file) == here);
         own
           .ok_or_else(|| told!("command.gone", name, file))?
           .told(message, words)

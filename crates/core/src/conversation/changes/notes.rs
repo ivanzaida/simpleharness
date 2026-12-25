@@ -275,7 +275,7 @@ mod tests {
     async fn open<const N: usize>(&self, calls: [Vec<FileChange>; N]) -> Shared {
       let begin = self
         .store
-        .write(|change| database::begin(change, "app", Mode::Write, 0));
+        .write(|change| database::begin(change, "app", Mode::Write, None, 0));
       let chat = begin.await.unwrap();
       let list = Arc::new(List::new(self.store.clone()));
       let shared = Shared::new(chat, list, 0, Found::default());

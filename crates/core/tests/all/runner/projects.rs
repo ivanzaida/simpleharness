@@ -90,9 +90,11 @@ fn is_of_a_removed_project(refusal: &Refusal, project: &str) {
 fn runner_stops_all_that_runs_in_a_removed_project() {
   near(Arc::new(OfSettings), async |near| {
     let script = [
-      // The first chat, with a command behind the back of its agent and one that the agent waits for.
+      // The first chat, with a command behind the back of its agent and one that the agent waits for. That one leaves the folder
+      // to the others.
       waits_for("never", true),
-      waits_for("never", false),
+      waits_for("never", true),
+      Say::call("task_output", json!({"task": 2, "wait_for": "end", "timeout": 600_000})),
       // The second one, with a helper.
       Say::call("delegate", json!({"agent": "Scripted", "task": "look"})),
       waits_for("never", false),

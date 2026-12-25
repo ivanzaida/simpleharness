@@ -1,8 +1,8 @@
-//! Nothing that somebody types gets into a command, and none of them does more than print and wait.
+//! Nothing that somebody types gets into a command, and but for the one that commits none of them does more than print and wait.
 
 use serde_json::json;
 
-use super::files::glance;
+use super::files::{glance, take_notes};
 use crate::scene::Scene;
 
 const PASSING: &str = "'   Compiling ferry-times v0.4.0'; Start-Sleep 1; '    Finished `test` profile in 1.02s'; \
@@ -10,6 +10,10 @@ const PASSING: &str = "'   Compiling ferry-times v0.4.0'; Start-Sleep 1; '    Fi
                        'test keeps_header_only_file_empty ... ok'; 'test keeps_last_row_with_newline ... ok'; \
                        'test keeps_last_row_without_newline ... ok'; ''; \
                        'test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.01s'";
+
+/// The person may sign what they commit, and nobody has to for this.
+const COMMIT: &str = "git add --all; git -c user.name=Practice -c user.email=practice@example.com -c commit.gpgSign=false \
+                      commit --quiet --message 'A step of practice'; git log -1 --oneline";
 
 /// It ends like `cargo test` does, whose exit code is 101 then.
 const FAILING: &str = "'running 3 tests'; Start-Sleep 1; 'test keeps_header_only_file_empty ... ok'; \
@@ -63,6 +67,14 @@ pub async fn passing(scene: &mut Scene<'_>) {
   let run = json!({"command": PASSING, "description": "Run the tests for CSV files"});
   if scene.try_to("run_command", run).await.is_some() {
     scene.say(ALL_PASS).await;
+  }
+}
+
+pub async fn commit(scene: &mut Scene<'_>) {
+  take_notes(scene, super::files::NOTES).await;
+  let run = json!({"command": COMMIT, "description": "Commit all that is changed"});
+  if scene.try_to("run_command", run).await.is_some() {
+    scene.say("It is committed.").await;
   }
 }
 

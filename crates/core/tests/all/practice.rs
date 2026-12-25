@@ -26,6 +26,7 @@ use simpleharness_link::task::TaskState;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, HelperNews, Image, Step, SumsUp, ToolAnswer, ToolCall};
 use simpleharness_link::window::Link;
 use simpleharness_link::woken::{Held, OfTask};
+use simpleharness_link::worktree::Stand;
 use tempfile::TempDir;
 use tokio::task::spawn_blocking;
 use tokio::time::sleep;
@@ -33,6 +34,7 @@ use tokio_util::task::AbortOnDropHandle;
 use url::Url;
 
 use crate::sign_in::browse;
+use crate::support::repository::{commit, git};
 
 // It belongs to the tests of the runner, which keep it for themselves.
 #[path = "runner/screen.rs"]
@@ -43,9 +45,11 @@ use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const WORDS: [&str; 28] = [
+const WORDS: [&str; 30] = [
   "read",
   "edit",
+  "commit",
+  "project",
   "command",
   "long",
   "failing",
@@ -1664,6 +1668,50 @@ async fn practice_changes_nothing_after_slash_plan_until_the_yes() {
     "{}",
     chatting.text()
   );
+}
+
+#[tokio::test]
+async fn practice_commits_in_a_worktree_and_asks_for_the_project() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  git(&chatting.project, &["init", "--quiet", "--initial-branch=main"]);
+  commit(&chatting.project, &[]);
+  let begin = Ask::BeginInWorktree {
+    project: chatting.project.to_str().unwrap().into(),
+    mode: Some(Mode::Write),
+    from: None,
+  };
+  let Ok(Reply::Begun(chat)) = chatting.screen.ask(begin).await else {
+    panic!("it is a repository")
+  };
+  chatting.chat = chat;
+  chatting.screen.open(chat).await;
+  let needs = chatting.say_and_allow("commit").await;
+  assert!(matches!(&needs[..], [Need::Command { .. }]), "{needs:?}");
+  let worktree = chatting.screen.shown(chat).chat.worktree.clone().unwrap();
+  assert_eq!(worktree.branch, "commit");
+  let Ok(Reply::Worktree(look)) = chatting.screen.ask(Ask::LookAtWorktree(worktree.id)).await else {
+    panic!("it is there")
+  };
+  let Stand::There(contents) = look.stand else {
+    panic!("{look:?}")
+  };
+  assert_eq!(
+    (contents.commits, contents.unmerged, contents.uncommitted.count),
+    (1, 1, 0)
+  );
+
+  let project = chatting.project.join("practice.md");
+  assert!(!project.exists());
+  let needs = chatting.say_and_allow("project").await;
+  let is_outside = |need: &Need| {
+    matches!(
+      need,
+      Need::Read { outside: true, .. } | Need::Change { outside: true, .. }
+    )
+  };
+  assert!(!needs.is_empty() && needs.iter().all(is_outside), "{needs:?}");
+  assert!(project.exists());
 }
 
 #[tokio::test]

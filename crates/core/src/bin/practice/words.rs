@@ -17,12 +17,17 @@ mod web;
 
 const FIRST_WEEK: u32 = 24;
 
-pub const WORDS: [(&str, &str); 28] = [
+pub const WORDS: [(&str, &str); 30] = [
   (
     "read",
     "looks through the project and reads some files, a picture too if there is one",
   ),
   ("edit", "changes a file and writes another one"),
+  ("commit", "writes into a file and commits all that is changed, with git"),
+  (
+    "project",
+    "writes into a file of the project's own folder, which asks you if the chat works in a worktree",
+  ),
   ("command", "runs a command whose tests pass"),
   ("long", "runs a command of thirty lines"),
   ("failing", "runs a command in which a test fails"),
@@ -89,6 +94,8 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
   match word {
     "read" => files::read(scene).await,
     "edit" => files::edit(scene).await,
+    "commit" => commands::commit(scene).await,
+    "project" => files::of_project(scene).await,
     "command" => commands::passing(scene).await,
     "long" => commands::long(scene).await,
     "failing" => commands::failing(scene).await,
