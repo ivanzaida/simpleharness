@@ -1,17 +1,21 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Weak};
 
+use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
 use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
 use simpleharness_link::chat::{Begun, ChatId, Message, Picture};
-use simpleharness_link::later::{Planned, Times, When};
+use simpleharness_link::later::{OneOf, Planned, PlannedBy, Times, When};
+use simpleharness_link::messages::Refusal;
+use simpleharness_link::told;
+use simpleharness_link::turn::FailureKind;
 use tokio::sync::watch;
 
 use super::ChatError;
 use super::database::{json, sql, title};
 use super::shared::{Shared, State, named};
-use super::waiting::{Letter, Queue, SHOWN};
+use super::waiting::{Comes, Letter, Queue, SHOWN};
 use crate::times::{LATE, Looked, Rule, Time, Wrong};
 use crate::tools::Image;
 
@@ -36,6 +40,8 @@ pub(super) struct Origin {
   pub plan: u64,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub agent: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  one_of: Option<OneOf>,
   #[serde(default)]
   newest_entry: u64,
   /// `None` if somebody has sent it before its time.
@@ -46,15 +52,29 @@ pub(super) struct Origin {
 }
 
 impl Origin {
+  pub fn planned_by(&self) -> Option<PlannedBy> {
+    Some(PlannedBy {
+      agent: self.agent.clone()?,
+      one_of: self.one_of,
+    })
+  }
+
   pub fn is_of_an_agent_since(&self, before: u64) -> bool {
     self.agent.is_some() && self.newest_entry >= before
   }
 }
 
+pub fn stopped() -> Refusal {
+  Refusal {
+    kind: FailureKind::Other,
+    told: told!("later.stopped").whole(),
+  }
+}
+
 /// An agent takes what comes as a message for the word of the person, and these words are its own.
-pub(super) fn told(agent: Option<&str>, text: String) -> String {
-  match agent {
-    Some(agent) => format!(
+pub(super) fn told(planned_by: Option<&PlannedBy>, text: String) -> String {
+  match planned_by {
+    Some(PlannedBy { agent, .. }) => format!(
       "[`{agent}` has planned this message with the tool `schedule`, to come now. The user has not written it, and may not \
        be here.]\n\n{text}"
     ),
@@ -79,12 +99,14 @@ pub(super) struct Plan {
 }
 
 impl Plan {
-  fn comes(&self, was_for: Option<u64>, is_missed: bool) -> Letter {
+  /// Without a time somebody sends it now.
+  fn comes(&self, at: Option<(&Time, &TimeZone)>, is_missed: bool) -> Letter {
     let origin = Origin {
       plan: self.number,
       agent: self.agent.clone(),
+      one_of: at.and_then(|(time, zone)| self.rule.one_of(time, zone)),
       newest_entry: self.newest_entry,
-      was_for,
+      was_for: at.map(|(time, _)| time.millis()),
       is_missed,
     };
     Letter {
@@ -211,6 +233,7 @@ impl Later {
       project: project.into(),
       next,
       wakes: free.map(|plan| plan.next.at).min(),
+      agent_has_planned: self.plans.iter().any(|plan| plan.agent.is_some()),
     })
   }
 
@@ -259,6 +282,7 @@ pub struct Upcoming {
   pub next: Timestamp,
   /// `None` while windows hold all of them.
   pub wakes: Option<Timestamp>,
+  pub agent_has_planned: bool,
 }
 
 #[derive(Default)]
@@ -273,8 +297,8 @@ impl Timetable {
     self.0.subscribe()
   }
 
-  pub fn next(&self, chat: ChatId) -> Option<Timestamp> {
-    Some(self.0.borrow().get(&chat)?.next)
+  pub fn of(&self, chat: ChatId) -> Option<Upcoming> {
+    self.0.borrow().get(&chat).cloned()
   }
 
   fn set(&self, chat: ChatId, upcoming: Option<Upcoming>) {
@@ -331,7 +355,7 @@ impl State {
   }
 
   /// `true` if somebody has to begin a turn now, as after `follows`.
-  fn look_at_the_clock(&mut self, now: &ZonedDateTime) -> bool {
+  fn look_at_the_clock(&mut self, now: &ZonedDateTime, goes_since: Option<Timestamp>) -> bool {
     let (mut come, mut is_new) = (Vec::new(), false);
     self.later.plans.retain_mut(|plan| {
       if plan.held_by.is_some() {
@@ -350,16 +374,27 @@ impl State {
       return false;
     }
     come.sort_by_key(|(due, plan)| (due.at, plan.number));
+    let was_not_to_go = |due: &Time| match goes_since {
+      // If the clock was set back since then, it says nothing about this time.
+      Some(since) => due.at <= since && since <= now.timestamp(),
+      None => true,
+    };
     let (mut goes, mut is_any_missed) = (false, false);
     for (due, plan) in come {
-      let is_missed = now.timestamp().duration_since(due.at) > LATE;
+      let is_missed = was_not_to_go(&due) || now.timestamp().duration_since(due.at) > LATE;
       let number = match plan.rule.repeats() {
         true => self.later.next_number(),
         false => plan.number,
       };
       self.later.loose.extend(plan.pictures());
-      let letter = plan.comes(Some(due.millis()), is_missed);
-      goes |= self.queue.comes(number, letter, (!is_missed).then(|| plan.into()));
+      let letter = plan.comes(Some((&due, now.time_zone())), is_missed);
+      let how = match is_missed {
+        true => Comes::IsMissed {
+          why: goes_since.is_none().then(stopped),
+        },
+        false => Comes::Goes(plan.into()),
+      };
+      goes |= self.queue.comes(number, letter, how);
       is_any_missed |= is_missed;
     }
     self.change_later(|later| later.comes_back |= goes || is_any_missed);
@@ -554,24 +589,28 @@ impl Shared {
     Ok(Some((Message { text, images, command }, by, times)))
   }
 
-  pub async fn look_at_the_clock(&self, now: &ZonedDateTime) -> Result<bool, ChatError> {
+  pub async fn look_at_the_clock(&self, now: &ZonedDateTime, goes_since: Option<Timestamp>) -> Result<bool, ChatError> {
     loop {
       let free = |state: &mut State| (state.gone || !state.goes_back).then_some(());
       self.until(free).await;
-      if let Some(begins) = self.look_unless_it_goes_back(now)? {
+      if let Some(begins) = self.look_unless_it_goes_back(now, goes_since)? {
         return Ok(begins);
       }
     }
   }
 
   /// Whoever goes back in the chat can begin a turn at the same moment, and may have begun with it since somebody has looked.
-  fn look_unless_it_goes_back(&self, now: &ZonedDateTime) -> Result<Option<bool>, ChatError> {
+  fn look_unless_it_goes_back(
+    &self,
+    now: &ZonedDateTime,
+    goes_since: Option<Timestamp>,
+  ) -> Result<Option<bool>, ChatError> {
     self.change(|state| {
       state.can_be_saved()?;
       if state.goes_back {
         return Ok(None);
       }
-      let begins = state.look_at_the_clock(now);
+      let begins = state.look_at_the_clock(now, goes_since);
       self.tell_timetable(state);
       Ok(Some(begins))
     })
@@ -670,7 +709,8 @@ pub(super) fn pictures(look: &Connection, chat: ChatId) -> rusqlite::Result<Vec<
 }
 
 pub(super) fn timetable(look: &Connection) -> rusqlite::Result<BTreeMap<ChatId, Upcoming>> {
-  let all = "SELECT chats.id, chats.project, min(next) FROM chat_later JOIN chats ON chats.id = chat GROUP BY chats.id";
+  let all = "SELECT chats.id, chats.project, min(next), max(plan ->> '$.agent' IS NOT NULL)
+             FROM chat_later JOIN chats ON chats.id = chat GROUP BY chats.id";
   let mut find = look.prepare(all)?;
   let all = find.query_map([], |row| {
     let next = Timestamp::from_millisecond(row.get(2)?).unwrap_or(Timestamp::MAX);
@@ -678,6 +718,7 @@ pub(super) fn timetable(look: &Connection) -> rusqlite::Result<BTreeMap<ChatId, 
       project: row.get(1)?,
       next,
       wakes: Some(next),
+      agent_has_planned: row.get(3)?,
     };
     Ok((row.get::<_, i64>(0)?.unsigned_abs(), upcoming))
   })?;
@@ -724,12 +765,18 @@ mod tests {
     chat.plan(to_plan, &now).await.unwrap();
     let goes_back = |goes_back| chat.shared.change(|state| state.goes_back = goes_back);
 
+    let looks = || {
+      chat
+        .shared
+        .look_unless_it_goes_back(&nine, Some(Timestamp::MIN))
+        .unwrap()
+    };
     goes_back(true);
-    assert_eq!(chat.shared.look_unless_it_goes_back(&nine).unwrap(), None);
+    assert_eq!(looks(), None);
     assert!(!chat.is_answering());
     assert_eq!(chat.plans().all().len(), 1);
     goes_back(false);
-    assert_eq!(chat.shared.look_unless_it_goes_back(&nine).unwrap(), Some(true));
+    assert_eq!(looks(), Some(true));
     assert!(chat.is_answering());
   }
 }

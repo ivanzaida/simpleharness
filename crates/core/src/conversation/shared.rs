@@ -9,7 +9,7 @@ use simpleharness_link::chat::{
   Begun, Changed, ChatId, Compacted, Entry, Message, Now, Outcome, Picture, Reply, Waiting as Waits, What,
 };
 use simpleharness_link::commands::Command;
-use simpleharness_link::later::Planned;
+use simpleharness_link::later::{Planned, PlannedBy};
 use simpleharness_link::messages::Until;
 use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step};
@@ -174,6 +174,7 @@ pub(super) enum Waiting {
   Approval(Request, oneshot::Sender<Decision>),
   Choices(Vec<Choice>, oneshot::Sender<Vec<Picked>>),
   Plan(oneshot::Sender<PlanReply>),
+  InPage(oneshot::Sender<bool>),
 }
 
 /// If it is dropped, the agent takes that for a no.
@@ -184,7 +185,7 @@ pub(super) struct New {
   pictures: Vec<Picture>,
   /// Empty if they are saved already.
   images: Vec<Image>,
-  planned_by: Option<String>,
+  planned_by: Option<PlannedBy>,
   command: Option<Command>,
 }
 
@@ -223,7 +224,7 @@ impl New {
       what: what(letter.text.clone()),
       pictures: letter.pictures.clone(),
       images: Vec::new(),
-      planned_by: letter.planned_by().map(str::to_owned),
+      planned_by: letter.planned_by(),
       command: letter.command.clone(),
     }
   }
@@ -1109,7 +1110,7 @@ impl State {
       (Waiting::Plan(_), Reply::Plan(PlanReply::SendBack { different })) if different.trim().is_empty() => {
         return Err(ChatError::WrongAnswer);
       }
-      (Waiting::Plan(_), Reply::Plan(_)) => None,
+      (Waiting::Plan(_), Reply::Plan(_)) | (Waiting::InPage(_), Reply::InPage { .. }) => None,
       _ => return Err(ChatError::WrongAnswer),
     };
     let waiting = self.questions.remove(&question);
@@ -1126,6 +1127,7 @@ impl State {
       (Some(Waiting::Approval(_, answer)), Some(decision), _) => Box::new(|| drop(answer.send(decision))),
       (Some(Waiting::Choices(_, answer)), _, Reply::Picked(picked)) => Box::new(|| drop(answer.send(picked))),
       (Some(Waiting::Plan(answer)), _, Reply::Plan(reply)) => Box::new(|| drop(answer.send(reply))),
+      (Some(Waiting::InPage(answer)), _, Reply::InPage { done }) => Box::new(move || _ = answer.send(done)),
       _ => Box::new(|| {}),
     })
   }

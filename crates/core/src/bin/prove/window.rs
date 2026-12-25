@@ -7,6 +7,7 @@ use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Entry, Message, Next, Question, Reply as Answer, What};
 use simpleharness_link::local::Local;
 use simpleharness_link::messages::{Ask, Messages, News, Reply, With};
+use simpleharness_link::pages::WhyNot;
 use simpleharness_link::question::Who as Asker;
 use simpleharness_link::server::ServerStatus;
 use simpleharness_link::settings::{AgentKind, Change, NewAccount, Settings, Typed, deepseek};
@@ -244,6 +245,11 @@ impl Window {
       // It comes behind the settings and the servers.
       News::Chats(_) => self.knows = true,
       News::Chat(_) | News::Gone(_) | News::Limits(_) | News::Usage(_) | News::Changes { .. } => {}
+      News::InPage { call, .. } => {
+        let answer = Err(WhyNot::NoPages);
+        self.ask(Ask::PageSays { call, answer }).await?;
+      }
+      News::LeavePage(_) => {}
       News::Show(page) => return Err(format!("Somebody was to sign in at {page}, and nobody is here.").into()),
       News::Next { chat, look, next } if self.shows(chat, look) => self.take(next)?,
       News::Tasks { chat, look, tasks } if self.shows(chat, look) => self.view.tasks = tasks,

@@ -8,10 +8,11 @@ use serde_json::json;
 use simpleharness_core::browser::{Browser, Net, Options};
 use simpleharness_core::question::{Question, Questions};
 use simpleharness_core::tools::approval::Mode;
-use simpleharness_core::tools::browser::UseBrowser;
+use simpleharness_core::tools::browser::{Pane, UseBrowser};
 use simpleharness_core::tools::log::{Record, ToolLog};
 use simpleharness_core::tools::tool::{Shelf, Tool};
 use simpleharness_core::tools::{Desk, Door, Setup, ToolAnswer, Toolbox};
+use simpleharness_core::work::pages::Pages;
 use simpleharness_link::approval::{Approval, Decision};
 use tempfile::TempDir;
 use tokio::sync::mpsc;
@@ -22,10 +23,14 @@ use crate::support::project::{call, succeeds};
 use crate::web::{Answered, Site, answered, inner};
 
 mod asked;
+mod beside;
 mod controls;
 mod ends;
 mod kept;
 mod looked;
+#[path = "../../src/work/pages/played.rs"]
+#[allow(dead_code)]
+mod played;
 mod seen;
 
 const LONG: Duration = Duration::from_secs(180);
@@ -39,6 +44,7 @@ struct Chat {
   folder: TempDir,
   works: Arc<AtomicBool>,
   profiles: TempDir,
+  windows: Arc<Pages>,
 }
 
 struct Far(u16);
@@ -69,6 +75,10 @@ impl Chat {
   }
 
   fn with(mode: Mode, idle: Duration, change: impl FnOnce(&mut Options)) -> Self {
+    Self::with_limit(mode, idle, Duration::from_secs(60), change)
+  }
+
+  fn with_limit(mode: Mode, idle: Duration, limit: Duration, change: impl FnOnce(&mut Options)) -> Self {
     let profiles = tempfile::tempdir().unwrap();
     let mut options = Options {
       profiles: profiles.path().into(),
@@ -84,12 +94,15 @@ impl Chat {
       data: None,
       mode,
       log: ToolLog::open(&folder.path().join("log.jsonl")).unwrap(),
-      questions: asks,
+      questions: asks.clone(),
       changes: no_chat(),
     });
     let (desk, works) = (desk.unwrap(), Arc::new(AtomicBool::new(false)));
     let answering = works.clone();
-    let tool = UseBrowser::with(Browser::with(options), idle, move || answering.load(Ordering::Relaxed));
+    let windows = Arc::new(Pages::default());
+    let pane = Pane::new(windows.clone(), 1, asks);
+    let works_still = move || answering.load(Ordering::Relaxed);
+    let tool = UseBrowser::with(Browser::with(options), pane, idle, limit, works_still);
     let tools: Vec<Arc<dyn Tool>> = vec![Arc::new(tool)];
     let shelves: Vec<Arc<dyn Shelf>> = vec![Arc::new(tools)];
     Self {
@@ -99,6 +112,7 @@ impl Chat {
       folder,
       works,
       profiles,
+      windows,
     }
   }
 

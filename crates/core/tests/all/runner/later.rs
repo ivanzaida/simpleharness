@@ -32,7 +32,7 @@ fn near_at(folder: &Path, agents: Arc<dyn Agents>, clock: &Arc<Played>, test: im
   near_in(folder, means, async |near| test(near, clock).await);
 }
 
-fn plan(chat: ChatId, account: &str, words: &str, first: &str, every: Option<Every>) -> Ask {
+pub fn plan(chat: ChatId, account: &str, words: &str, first: &str, every: Option<Every>) -> Ask {
   Ask::Plan {
     chat,
     message: message(words),
@@ -54,7 +54,7 @@ fn message(words: &str) -> Message {
   }
 }
 
-fn millis(said: &str) -> u64 {
+pub fn millis(said: &str) -> u64 {
   millis_in(said, "Europe/Berlin")
 }
 
@@ -71,14 +71,14 @@ fn planned(screen: &Screen, chat: ChatId) -> Vec<(String, u64)> {
     .collect()
 }
 
-async fn until_planned(screen: &mut Screen, chat: ChatId, all: &[(&str, u64)]) {
+pub async fn until_planned(screen: &mut Screen, chat: ChatId, all: &[(&str, u64)]) {
   let all: Vec<_> = all.iter().map(|(words, next)| ((*words).to_owned(), *next)).collect();
   screen
     .until(|screen| screen.open[&chat].waiting.is_some() && planned(screen, chat) == all)
     .await;
 }
 
-const MORNING: &str = "2026-12-10T09:00";
+pub const MORNING: &str = "2026-12-10T09:00";
 
 #[test]
 fn later_message_goes_by_itself_when_its_time_has_come() {
@@ -469,6 +469,7 @@ fn later_message_is_taken_out_for_good_and_sent_before_its_time() {
     desk.ends(2);
     one.until_ended(chat, 2).await;
     one.done(Ask::StopAll).await;
+    one.done(Ask::KeepWorking).await;
     clock.sleeps_until(MORNING);
     desk.ends(1);
     one.until_ended(chat, 3).await;
@@ -582,7 +583,8 @@ fn later_message_goes_in_the_mode_that_the_chat_has_then() {
       .entries
       .iter()
       .rfind(|entry| matches!(entry.what, What::Said(_)));
-    assert_eq!(planned_by.unwrap().planned_by.as_deref(), Some("Scripted"));
+    let planned_by = planned_by.unwrap().planned_by.as_ref();
+    assert_eq!(planned_by.map(|by| &*by.agent), Some("Scripted"));
     let told = model.asked()[2].body.to_string();
     assert!(told.contains("The user has not written it"), "{told}");
     let calls = one.open[&chat]

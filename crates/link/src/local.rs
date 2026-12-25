@@ -139,10 +139,17 @@ pub async fn serve<S: Service>(pipe: &mut Pipe, service: Arc<S>) {
         (idle_since, has_said_why) = (None, false);
         windows.spawn(converse(host.clone(), window, over.clone()));
       }
-      Some(done) = windows.join_next() => asking.extend(done.unwrap_or_else(fault)),
+      Some(done) = windows.join_next() => {
+        asking.extend(done.unwrap_or_else(fault));
+        looks.reset_immediately();
+      }
       _ = looks.tick() => {
         if !windows.is_empty() || !host.is_idle() {
           idle_since = None;
+        } else if host.ends_with_its_windows() {
+          if host.end_if_idle() {
+            break;
+          }
         } else if idle_since.get_or_insert_with(Instant::now).elapsed() >= pipe.linger {
           match host.stays_for() {
             Some(stays_for) if !has_said_why => {

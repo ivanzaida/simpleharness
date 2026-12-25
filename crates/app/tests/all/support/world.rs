@@ -355,6 +355,7 @@ impl World {
         return Ok(Reply::FileChange(change));
       }
       Ask::StopAll => self.chats.iter_mut().for_each(|chat| chat.stops_all(now)),
+      Ask::KeepWorking => {}
 
       Ask::Follow
       | Ask::Change(_)
@@ -376,7 +377,7 @@ impl World {
       | Ask::DeleteWithWorktrees { .. } => unreachable!("no window asks for a worktree"),
 
       Ask::Usage { account, again } => self.asks_for_usage(account, *again, now),
-      Ask::LooksAt(_) => {}
+      Ask::LooksAt(_) | Ask::PageSays { .. } | Ask::PageWaits { .. } => {}
       Ask::TellNow { chat, untold, with } => {
         self.has_its_project(*chat)?;
         let with = with.as_ref().map(|with| self.begun(with)).transpose()?;

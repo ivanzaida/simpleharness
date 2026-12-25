@@ -570,6 +570,45 @@ fn message_box_says_that_an_account_is_needed_instead_of_sending() {
 }
 
 #[test]
+fn message_box_goes_on_in_the_text_when_the_clock_goes() {
+  for how in ["it is empty", "another draft", "an earlier message", "dimmed"] {
+    for is_open in [false, true].into_iter().filter(|is_open| how != "dimmed" || !is_open) {
+      let draft = Draft::new("Look at the log.", 0);
+      let texts = [draft.text.clone(), Signal::new("Of the other".to_owned())];
+      let (shown, is_there) = (Signal::new(0), Signal::new(true));
+      let mut screen = {
+        let (own, shown, is_there) = (draft.clone(), shown.clone(), is_there.clone());
+        let (agent, on_press) = (own.agent(), own.on_press());
+        Screen::of((WIDTH, 700), move |_| {
+          let message = own.message(texts[shown.get()].clone(), &agent, &on_press);
+          Column::new()
+            .with_children(is_there.get().then(|| Element::from(message)))
+            .into()
+        })
+      };
+      screen.settle();
+      screen.click("message-text");
+      while screen.focus().as_deref() != Some("message-later") {
+        screen.key("Tab");
+      }
+      if is_open {
+        screen.key("Enter");
+        screen.awaits_id("message-later-menu");
+      }
+      match how {
+        "it is empty" => draft.text.set(String::new()),
+        "another draft" => shown.set(1),
+        "an earlier message" => draft.edits.set(Some(Edits::Earlier)),
+        _ => draft.state.set(State::OnItsWay),
+      }
+      screen.settle();
+      assert!(!screen.is_there("message-later-menu"), "{how}, {is_open}");
+      assert_eq!(screen.focus().as_deref(), Some("message-text"), "{how}, {is_open}");
+    }
+  }
+}
+
+#[test]
 fn message_box_has_stop_alone_until_something_is_in_it() {
   let _alone = alone();
   let draft = Draft::new("", 0);

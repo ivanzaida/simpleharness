@@ -7,6 +7,7 @@ use url::Url;
 
 use super::pages::Hosts;
 use crate::browser::{Clock, Host};
+use crate::question::Who;
 use crate::tools::approval::Need;
 use crate::tools::door::Asks;
 use crate::tools::path::Place;
@@ -37,6 +38,10 @@ impl Guard {
       given,
       named,
     }
+  }
+
+  pub fn who(&self) -> &Who {
+    self.asks.who()
   }
 
   /// A script can also open an address that it has read in a page, so what counts is that the host stands in its code. The

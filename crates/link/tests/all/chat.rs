@@ -4,7 +4,7 @@ use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{
   Begun, Changed, Compacted, Entry, Goes, Listed, Next, Now, Outcome, Picture, Question, Reply, Waiting, What,
 };
-use simpleharness_link::later::{End, Every, Planned, Times};
+use simpleharness_link::later::{End, Every, OneOf, Planned, PlannedBy, Times};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::question::{Choice, Picked, Who};
 use simpleharness_link::told::Told;
@@ -312,6 +312,7 @@ fn chat_in_the_list_arrives_as_it_was_sent() {
       now,
       ended,
       next_planned: Some(3),
+      agent_has_planned: true,
       missed: ended.map(|_| 4),
       worktree: None,
     };
@@ -328,10 +329,23 @@ fn chat_entry_that_an_agent_has_planned_says_whose_words_it_has() {
   let sent = serde_json::to_value(&said).unwrap();
   assert_eq!(sent.get("planned_by"), None);
   assert_eq!(serde_json::from_value::<Entry>(sent).unwrap(), said);
-  said.planned_by = Some("Claude Code".into());
-  let sent = serde_json::to_value(&said).unwrap();
-  assert_eq!(sent["planned_by"], json!("Claude Code"));
-  assert_eq!(serde_json::from_value::<Entry>(sent).unwrap(), said);
+  let by = |one_of| PlannedBy {
+    agent: "Claude Code".into(),
+    one_of,
+  };
+  let third = Some(OneOf { number: 3, all: 6 });
+  let of_a_series = json!({"agent": "Claude Code", "one_of": {"number": 3, "all": 6}});
+  for (one_of, written) in [(None, json!({"agent": "Claude Code"})), (third, of_a_series)] {
+    said.planned_by = Some(by(one_of));
+    let sent = serde_json::to_value(&said).unwrap();
+    assert_eq!(sent["planned_by"], written);
+    assert_eq!(serde_json::from_value::<Entry>(sent).unwrap(), said);
+  }
+
+  let mut as_it_was_at_first = serde_json::to_value(&said).unwrap();
+  as_it_was_at_first["planned_by"] = json!("Claude Code");
+  said.planned_by = Some(by(None));
+  assert_eq!(serde_json::from_value::<Entry>(as_it_was_at_first).unwrap(), said);
 }
 
 fn planned() -> Planned {
