@@ -101,6 +101,7 @@ impl Plan {
       by: self.letter.by.clone(),
       times: self.times.clone(),
       planned_by: self.agent.clone(),
+      command: self.letter.command.clone(),
     }
   }
 
@@ -226,6 +227,7 @@ impl Later {
       pictures,
       by,
       planned: None,
+      command: message.command,
     }
   }
 
@@ -451,8 +453,8 @@ impl Shared {
     };
     match self.images(&letter).await {
       Ok(images) => {
-        let Letter { text, by, .. } = letter;
-        Ok(Some((Message { text, images }, by, times)))
+        let Letter { text, by, command, .. } = letter;
+        Ok(Some((Message { text, images, command }, by, times)))
       }
       Err(error) => {
         if is_new {
@@ -544,12 +546,12 @@ impl Shared {
       state.change_later(|later| later.remove(number));
       Some((letter, times, state.later.version))
     });
-    let Some((Letter { text, by, .. }, times, version)) = taken else {
+    let Some((Letter { text, by, command, .. }, times, version)) = taken else {
       return Ok(None);
     };
     // Nobody has it any more, whether that can be saved now or not.
     let _ = self.later_saved(version).await;
-    Ok(Some((Message { text, images }, by, times)))
+    Ok(Some((Message { text, images, command }, by, times)))
   }
 
   pub async fn look_at_the_clock(&self, now: &ZonedDateTime) -> Result<bool, ChatError> {
@@ -597,6 +599,7 @@ impl Plans {
     let message = Message {
       text,
       images: Vec::new(),
+      command: None,
     };
     let agent = Some(by.agent.clone());
     let to_plan = ToPlan {
@@ -635,7 +638,10 @@ pub(super) fn save(change: &Transaction, chat: ChatId, new: &ToSave) -> rusqlite
     add.execute(params![id, sql(plan.number), json(plan)?, sql(plan.next.millis())])?;
     if plan.agent.is_none() {
       let name = "UPDATE chats SET title = ? WHERE id = ? AND title = ''";
-      change.execute(name, params![title(&plan.letter.text), id])?;
+      change.execute(
+        name,
+        params![title(&plan.letter.text, plan.letter.command.as_ref()), id],
+      )?;
     }
   }
   if new.comes_back {
@@ -704,6 +710,7 @@ mod tests {
       message: Message {
         text: "Look.".into(),
         images: Vec::new(),
+        command: None,
       },
       by: Begun {
         agent: "Codex".into(),

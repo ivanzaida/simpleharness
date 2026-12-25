@@ -558,6 +558,8 @@ What the screens share:
   - You have a chat before you while its window shows it and is in front. Nothing comes for a turn that you stopped, for a helper that
     is done, for a command in the background, though for the turn that begins when it ends, and while a message that waits begins the next turn at once. A question of a helper
     comes, for the work stands still until you answer it. An agent that stopped by itself is one that needs you.
+  - If the chat is summed up right after a turn, the notice of that turn comes once this is over. An agent that could not sum up the chat is
+    one that needs you.
   - A chat has one notice at most, and a newer one takes its place. It goes as well when the question is answered in any window, when
     the next turn begins and when the chat is deleted. What is done stays there when the runner ends.
   - The runner sends them, so they come with the window closed too. A click has Windows start the app with an address,
@@ -739,6 +741,15 @@ is drawn on the page `Side Pane`.
 
 - What goes with your message stands first: `/plan`, `/review`, the skills of the project and your own, and the files in
   `.claude/commands`. The agent gets a skill itself. With `/plan` it can only read until you say yes, whatever the mode is.
+  See [skills](docs/tools/skills.md#picked-with-) and [plans](docs/tools/questions.md#a-plan-that-holds-plan).
+- Such a message always begins a turn of its own. While an agent works it waits until that one is done, and is not given to it in the
+  middle: a skill that commits is for when the work is done, and after `/plan` a turn cannot do what it could before.
+- `/compact`, with words on what to keep if you like, has the chosen agent sum up the chat for itself. It writes a summary beside its
+  conversation, which stays as it was, with no tool. Then it begins a new conversation that knows this summary and what was said since,
+  and nothing else. You keep the whole chat, and a line says that it works, that it is done, or why it failed; after that everything is as
+  before. Other agents of the chat keep what they know. Going back to before it undoes it, and a chat begun from this one takes it along.
+- All agents do this in our way. Claude Code has a `/compact` of its own, but only if it is started with all of its commands, and Codex has
+  one only in its `app-server`, where it takes no words on what to keep.
 - What acts right away: a new chat, summing up, the menus of model, mode and usage, the changes, the browser. Names that people know from
   Claude Code and Codex find the same thing here, `/clear` the new chat.
 

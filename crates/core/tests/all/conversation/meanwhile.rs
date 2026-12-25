@@ -5,6 +5,7 @@ use std::task::Poll;
 use futures_util::poll;
 use simpleharness_core::agent::Meanwhile;
 use simpleharness_link::chat::Goes;
+use simpleharness_link::commands::Command;
 use simpleharness_link::messages::Until;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -74,11 +75,58 @@ fn with_picture(words: &str, bytes: &[u8]) -> Message {
   Message {
     text: words.into(),
     images: vec![image(bytes)],
+    command: None,
   }
 }
 
 fn meanwhile(words: &str) -> What {
   What::SaidMeanwhile(words.into())
+}
+
+#[tokio::test]
+async fn conversation_message_with_a_command_never_comes_into_the_middle_of_a_turn() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let (codex, mut plays) = Played::new();
+  let agent = Script::taking([codex]);
+  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  let review = || Message {
+    command: Some(Command::Review),
+    ..message("/review")
+  };
+  waits(&chat, "1", "Codex").await;
+  assert!(chat.wait(review(), begun_by("Codex"), None).await.unwrap());
+  waits(&chat, "2", "Codex").await;
+  let rows = [
+    ("1", Goes::AfterStep),
+    ("/review", after("Codex")),
+    ("2", after("Codex")),
+  ];
+  shown.until_waiting(&rows).await;
+  plays.sends(read("a")).await;
+  assert_eq!(
+    words(&plays.takes().await),
+    ["1"],
+    "what stands behind it does not overtake it"
+  );
+  shown.until_waiting(&rows[1..]).await;
+
+  // Sent now, it is still for the next turn, and one without a command goes into this one again.
+  waits(&chat, "3", "Codex").await;
+  shown.until(|shown| shown.words() == ["/review", "2", "3"]).await;
+  chat.send_now(shown.number("3")).unwrap();
+  shown
+    .until_waiting(&[("3", Goes::AfterStep), rows[1].clone(), rows[2].clone()])
+    .await;
+  let (message, by) = in_time(chat.take_out(shown.number("/review"), pending()))
+    .await
+    .unwrap()
+    .unwrap();
+  assert_eq!(message, review());
+  chat.put_back(shown.number("3") - 2, message, by).await.unwrap();
+  drop(plays);
+  in_time(chat.stop()).await;
 }
 
 #[tokio::test]
