@@ -74,6 +74,7 @@ The state of a task that is not merged stands in Multica; see "Tasks" in `AGENTS
 | 115 | 10 | Worktrees and helpers side by side: the window | together-window | planned |
 | 116 | 11 | simpleharness builds itself | builds-itself | planned |
 | 117 | 8 | Small faults around messages for later | later-small | planned |
+| 118 | 8 | What the trial of the menu of `/` has found | slash-tried | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
@@ -860,5 +861,21 @@ several agents: some build, each in a worktree, others review, and one leads. Th
   - Esc leaves the focus where one can type also if the clock was greyed out while its menu was open.
   - A press through `dev.py ui` on a row that has just moved counts like one of a person: `waited()` in `crates/ui/src/clock.rs` asks for the time of a message of Windows, which such a press does not have. What protects a person from a press on a row that jumped under the pointer stays.
 - **Not here.** Anything new in how it looks.
+
+### 118. What the trial of the menu of `/` has found
+
+- **Issue.** LURQ-53 in Multica.
+- **Goal.** What the trial by hand and the last review of 108 found is gone, but for the row under a resting pointer: that is a fault of lurq, see `docs/lurq-faults.md`.
+- **Files.** `app`: `chat/slash*`, `story/` for a summary that failed; `ui`: `command_menu.rs`, `menu/`, `message_box*`; the texts.
+- **Done when.**
+  - "Try again" behind a summary that failed is whole, also when the reason takes two lines and in a window of 480 px, as it is after an ordinary turn that failed.
+  - A command that is written and not possible says why where one looks: the tip of the grey Send has the reason that the menu had, and Enter opens the menu again on that grey line in place of doing nothing.
+  - In a new chat the menu stays on the side of the box on which it opened, however many lines it has, as long as it is open.
+  - A description that is cut is read whole in its tip.
+  - `/compact` picked from the menu while a message is being changed is refused with the same sentence as when it is written.
+  - `/usage` says what it does: it opens the menu of the accounts, each with what is used or left.
+  - A skill that was picked in one project and is called like one of ours is never sent with the file of the old project: `is_unsure` counts the text as open whenever a skill is picked, its name is written and `may_be_of_another_project` holds.
+  - A list of skills that could not be had is not an empty one: nothing picked is forgotten, and it is asked for again. The project changed while the runner is away, the runner back, Enter: the skill goes with the message.
+- **Not here.** `/browser`, commands in JS.
 
 ## Left out
