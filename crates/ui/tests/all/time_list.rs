@@ -155,21 +155,21 @@ fn from_top(screen: &mut Screen, id: &str) -> f32 {
 #[test]
 fn time_list_opens_with_what_is_chosen_in_sight() {
   for (chosen, hour_at, minute_at) in [
-    (time(9, 0), 73.0, 4.0),
-    (time(14, 25), 73.0, 73.0),
+    (time(9, 0), 76.0, 4.0),
+    (time(14, 25), 76.0, 76.0),
     (time(0, 10), 4.0, 64.0),
     // Both ends are in sight.
-    (time(23, 55), 4.0 + 196.0 - 28.0, 4.0 + 196.0 - 28.0),
+    (time(23, 55), 210.0 - 4.0 - 28.0, 210.0 - 4.0 - 28.0),
   ] {
     let mut screen = Shown::new(any(chosen)).opened();
     let list = screen.bounds("list");
-    assert_eq!((list.width, list.height), (160.0, 204.0));
+    assert_eq!((list.width, list.height), (160.0, 210.0));
     let ids = [hour(chosen.hour()), minute(chosen.minute())];
     let at = ids.each_ref().map(|id| from_top(&mut screen, id));
     assert_eq!(at, [hour_at, minute_at], "{chosen}");
     let [one, other] = ids.each_ref().map(|id| screen.bounds(id));
-    assert_eq!((one.x, one.width, one.height), (list.x + 4.0, 72.0, 28.0));
-    assert_eq!((other.x, other.width), (list.x + 85.0, 71.0));
+    assert_eq!((one.x, one.width, one.height), (list.x + 4.0, 71.5, 28.0));
+    assert_eq!((other.x, other.width), (list.x + 84.5, 71.5));
     assert_eq!(screen.sticks_out_of("list-hour-9"), [""; 0]);
   }
 }
@@ -290,6 +290,19 @@ fn time_list_goes_to_the_number_that_is_typed() {
   goes("0 5", MINUTES, "05");
   goes("4 1", MINUTES, "10");
   goes("7", MINUTES, "10");
+}
+
+#[test]
+fn time_list_takes_a_key_that_is_held_only_once() {
+  for key in ["Enter", "Space"] {
+    let shown = Shown::new(any(time(9, 0)));
+    let mut screen = shown.opened();
+    screen.hold("1", 3);
+    is_lit(&mut screen, HOURS, "1");
+    screen.hold(key, 5);
+    is_lit(&mut screen, MINUTES, "00");
+    assert_eq!(shown.heard(), [time(1, 0)], "{key}");
+  }
 }
 
 #[test]
@@ -456,18 +469,20 @@ fn time_list_is_read_as_two_lists() {
 fn time_list_is_as_high_as_there_is_room() {
   let shown = Shown::new(any(time(18, 45)));
   let mut screen = shown.screen((400, 300));
-  for (top, height) in [(20.0, 204.0), (130.0, 130.0 - 4.0 - 8.0), (200.0, 200.0 - 4.0 - 8.0)] {
+  for (top, is_below) in [(20.0, true), (130.0, true), (200.0, false)] {
     shown.top.set(top);
     screen.settle();
     screen.click("opens");
     screen.settle();
     let (list, button) = (screen.bounds("list"), screen.bounds("opens"));
+    let height = match is_below {
+      true => 300.0 - 8.0 - button.y - button.height - 4.0,
+      false => button.y - 4.0 - 8.0,
+    };
     assert!(list.y >= 8.0 && list.y + list.height <= 292.0, "{list:?}");
-    assert!(
-      list.y + list.height <= button.y || list.y >= button.y + button.height,
-      "{list:?}"
-    );
-    assert!((list.height - height).abs() <= 1.0, "{list:?} at {top}");
+    assert_eq!(list.y >= button.y + button.height, is_below, "{list:?} at {top}");
+    assert!(is_below || list.y + list.height <= button.y, "{list:?} at {top}");
+    assert_eq!(list.height, height.min(210.0), "at {top}");
     for id in [hour(18), minute(45)] {
       assert!(screen.in_view(&id), "{id} at {top}");
     }
@@ -518,7 +533,7 @@ fn time_list_in_a_menu_keeps_the_left_arrow_for_itself() {
   screen.click("opens");
   is_lit(&mut screen, HOURS, "9");
   let list = screen.bounds("list");
-  screen.click_at(list.x + 80.5, list.y + 100.0, lurq::app::events::MouseButton::Left, 1);
+  screen.click_at(list.x + 80.0, list.y + 100.0, lurq::app::events::MouseButton::Left, 1);
   screen.key("Down");
   is_lit(&mut screen, HOURS, "10");
 }
@@ -539,13 +554,12 @@ fn time_list_is_there_and_gone_at_once_without_animations() {
 }
 
 #[test]
-fn time_list_draws_only_the_two_lines_that_change() {
+fn time_list_draws_only_what_changes() {
   let _alone = alone();
-  let mut screen = Shown::new(any(time(9, 0))).opened();
+  let shown = Shown::new(any(time(9, 0)));
+  let mut screen = shown.opened();
   let moved = screen.renders(|screen| screen.key("Down"));
-  assert_eq!(
-    moved.into_iter().collect::<Vec<_>>(),
-    [("Number", 2), ("OneSide", 1)],
-    "from 9 to 10"
-  );
+  assert_eq!(moved.into_iter().collect::<Vec<_>>(), [("Number", 1), ("OneSide", 1)]);
+  let chosen = screen.renders(|_| shown.times.set(any(time(9, 20))));
+  assert_eq!(chosen["Number"], 2, "the check goes from one to the other: {chosen:?}");
 }
