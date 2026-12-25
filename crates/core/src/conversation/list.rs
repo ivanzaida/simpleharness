@@ -126,7 +126,9 @@ impl List {
         chat.now = mark.now;
         chat.ended = mark.ended.or(chat.ended);
       }
-      chat.next_planned = self.timetable.next(chat.id).map(millis);
+      let upcoming = self.timetable.of(chat.id);
+      chat.next_planned = upcoming.as_ref().map(|upcoming| millis(upcoming.next));
+      chat.agent_has_planned = upcoming.is_some_and(|upcoming| upcoming.agent_has_planned);
     }
   }
 

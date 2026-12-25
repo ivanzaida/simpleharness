@@ -16,7 +16,7 @@ use crate::story::context::Contexts;
 use crate::story::helpers::{Helping, Order};
 use crate::story::lines::event::{Event, News};
 use crate::story::lines::lane::Lane;
-use crate::story::{Asked, Key, Line, Says, Told, Word, woken};
+use crate::story::{Asked, Key, Line, OwnMessage, Says, Told, Word, woken};
 
 #[derive(Default)]
 pub struct SoFar {
@@ -183,13 +183,22 @@ impl Chat {
       News::Said {
         text,
         pictures,
+        planned_by,
         is_meanwhile,
       } => {
-        let says = Says::You {
-          text: text.clone(),
-          pictures: pictures.clone(),
-          at,
-          is_meanwhile: *is_meanwhile,
+        let says = match planned_by.clone() {
+          None => Says::You {
+            text: text.clone(),
+            pictures: pictures.clone(),
+            at,
+            is_meanwhile: *is_meanwhile,
+          },
+          Some(by) => Says::OwnMessage(OwnMessage {
+            text: text.as_str().into(),
+            by,
+            at,
+            is_meanwhile: *is_meanwhile,
+          }),
         };
         match is_meanwhile {
           true => lane.said_meanwhile(number, says),

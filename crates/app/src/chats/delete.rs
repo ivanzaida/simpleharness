@@ -76,6 +76,11 @@ impl Component for DeleteChat {
         words.t_count("search.delete.command_stops", commands)
       }
     };
+    let has_planned = shown.as_deref().is_some_and(|shown| shown.chat.next_planned.is_some());
+    let what_goes = match has_planned {
+      true => words.t_args("search.delete.with_the_planned", [("what_goes", what_goes)]),
+      false => what_goes,
+    };
     let chat_row = shown
       .as_deref()
       .map(|shown| card().child(self.row(&words, shown, busy)));

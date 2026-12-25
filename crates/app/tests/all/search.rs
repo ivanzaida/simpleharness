@@ -17,8 +17,9 @@ use simpleharness::chats::rename::{NameField, NameFieldProps};
 use simpleharness::desk::Desk;
 use simpleharness::known::{OpenChat, Seen};
 use simpleharness::place::{Dialog, NamedAt, Page as Settings, Pane, Place, Renaming};
-use simpleharness_link::chat::{ChatId, Now, Outcome};
-use simpleharness_link::messages::{Ask, Shown};
+use simpleharness_link::chat::{ChatId, Message, Now, Outcome};
+use simpleharness_link::later::{Every, Times};
+use simpleharness_link::messages::{Ask, Shown, TakenOut};
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::i18n::Words;
@@ -32,8 +33,10 @@ use simpleharness_ui::title_bar::{Title, TitleBar};
 use simpleharness_ui::words::{Ago, split_path};
 
 use crate::support::conversation::Conversation;
+use crate::support::later::with;
 use crate::support::scene::{
-  self, CSV, DUPLICATES, FERRY_TIMES, Far, HEIC, LINKS, NOTES_SITE, PARSER, PHOTO_SORTER, ROUTES, SEARCH, now, stands,
+  self, CSV, DUPLICATES, FERRY_TIMES, Far, HEIC, LINKS, NOTES_SITE, PARSER, PHOTO_SORTER, ROUTES, SEARCH, claude, now,
+  stands, time,
 };
 use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::{Reach, Stage};
@@ -1164,4 +1167,29 @@ fn search_looks_as_drawn() {
   screen.settle();
   screen.write("photo");
   screen.picture("search-chats-without-a-runner");
+}
+
+#[test]
+fn search_says_that_planned_messages_go_with_a_chat() {
+  let stage = Stage::drawn();
+  stage.chat(ROUTES, |chat| {
+    let times = Times {
+      next: time("2026-03-13 09:00"),
+      every: Some(Every::Weekday),
+      clock: "09:00".to_owned(),
+      end: None,
+    };
+    let taken = TakenOut {
+      message: Message::default(),
+      with: with(&claude()),
+      times: None,
+    };
+    chat.is_planned(taken, claude(), times, None)
+  });
+  let mut screen = asks_to_delete(&stage, ROUTES);
+  let says =
+    "All that was said in it is gone for good. The files it changed stay as they are. Its planned messages go with it.";
+  assert!(words(&screen, "delete-chat").contains(says));
+  screen.leave();
+  screen.picture("delete-chat-with-planned");
 }

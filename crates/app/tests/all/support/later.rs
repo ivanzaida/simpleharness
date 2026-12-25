@@ -129,6 +129,7 @@ impl Conversation {
 
   fn counts_the_planned(&mut self) {
     self.listed.next_planned = self.plans.iter().map(|plan| plan.shown.times.next).min();
+    self.listed.agent_has_planned = self.plans.iter().any(|plan| plan.shown.planned_by.is_some());
   }
 
   fn plan(&mut self, number: u64) -> Option<&mut Plan> {

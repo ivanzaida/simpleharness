@@ -6,6 +6,7 @@ use futures_util::FutureExt;
 use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
 use simpleharness_link::chat::{Begun, ChatId, Entry, Goes, Message, Picture, Waiting, What};
+use simpleharness_link::later::PlannedBy;
 use simpleharness_link::messages::Refusal;
 
 use super::ChatError;
@@ -51,8 +52,8 @@ pub(super) struct Letter {
 }
 
 impl Letter {
-  pub fn planned_by(&self) -> Option<&str> {
-    self.planned.as_ref()?.agent.as_deref()
+  pub fn planned_by(&self) -> Option<PlannedBy> {
+    self.planned.as_ref()?.planned_by()
   }
 }
 
@@ -550,7 +551,7 @@ impl Shared {
       match self.images(&letter).await {
         Ok(images) => all.push(Meanwhile {
           number,
-          text: later::told(letter.planned_by(), letter.text.clone()),
+          text: later::told(letter.planned_by().as_ref(), letter.text.clone()),
           images,
           is_from_app: false,
         }),
