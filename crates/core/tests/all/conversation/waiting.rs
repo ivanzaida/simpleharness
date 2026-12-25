@@ -1,7 +1,9 @@
 use std::future::pending;
 
 use simpleharness_link::chat::{Goes, Picture, Waiting};
+use simpleharness_link::later::Planned;
 use simpleharness_link::messages::{Refusal, Until};
+use simpleharness_link::woken::Untold;
 use tokio_util::sync::CancellationToken;
 
 use super::back::{all, answers, go_back, pictures, said};
@@ -14,7 +16,7 @@ pub(super) fn begun_by(agent: &str) -> Begun {
   }
 }
 
-fn until(go: &CancellationToken, all: Vec<Step>) -> Part {
+pub(super) fn until(go: &CancellationToken, all: Vec<Step>) -> Part {
   let go = go.clone();
   part(async move |steps: Steps| {
     for step in all {
@@ -30,6 +32,8 @@ pub(super) struct Shown {
   pub entries: Vec<Entry>,
   /// `None` until it was told of it.
   pub waiting: Option<Vec<Waiting>>,
+  pub untold: Vec<Untold>,
+  pub planned: Vec<Planned>,
 }
 
 impl Shown {
@@ -38,6 +42,8 @@ impl Shown {
       watch: chat.watch(0),
       entries: Vec::new(),
       waiting: None,
+      untold: Vec::new(),
+      planned: Vec::new(),
     }
   }
 
@@ -46,10 +52,16 @@ impl Shown {
       match timeout(Duration::from_secs(30), self.watch.next()).await {
         Ok(next) => match next.unwrap() {
           Next::Entries(entries) => self.entries.extend(entries),
-          Next::Waiting { entries, waiting } => {
+          Next::Waiting {
+            entries,
+            waiting,
+            untold,
+            planned,
+          } => {
             self.entries.extend(entries);
-            assert_ne!(self.waiting, Some(waiting.clone()), "it is no news");
-            self.waiting = Some(waiting);
+            let is_same = self.waiting.as_ref() == Some(&waiting) && self.untold == untold && self.planned == planned;
+            assert!(!is_same, "it is no news");
+            (self.waiting, self.untold, self.planned) = (Some(waiting), untold, planned);
           }
           Next::Back(to) => self.entries.retain(|entry| entry.number <= to),
         },
@@ -118,7 +130,7 @@ const NOT_SENT: Goes = Goes::NotSent(None);
 
 pub(super) async fn begins_next(chat: &Chat, by: Answerer) -> u64 {
   assert!(in_time(chat.follows()).await);
-  let (next, _) = chat.next_to_send().unwrap();
+  let (next, ..) = chat.next_to_send().unwrap();
   assert!(in_time(chat.send(next, by)).await.unwrap());
   next
 }
@@ -142,6 +154,7 @@ async fn conversation_message_waits_until_the_turn_is_done() {
   let shows = Message {
     text: "What is this?".into(),
     images: vec![image(b"red")],
+    command: None,
   };
   assert!(in_time(chat.wait(shows, begun_by("Codex"), None)).await.unwrap());
   let long = "ü".repeat(5000);
@@ -169,7 +182,8 @@ async fn conversation_message_waits_until_the_turn_is_done() {
   go.cancel();
   let first = begins_next(&chat, by("Codex", &agent)).await;
   assert_eq!(first, waiting[0].number);
-  assert!(!in_time(chat.send(first, by("Codex", &agent))).await.unwrap());
+  let again = in_time(chat.send(first, by("Codex", &agent))).await;
+  assert!(matches!(again, Ok(false) | Err(ChatError::Working)), "{again:?}");
   begins_next(&chat, by("Codex", &agent)).await;
   for shown in [&mut early, &mut late] {
     shown.until_ended(3).await;
@@ -241,6 +255,7 @@ async fn conversation_message_is_taken_out_once_and_comes_back_to_its_place() {
   let shows = Message {
     text: "2".into(),
     images: vec![image(b"red"), image(b"blue")],
+    command: None,
   };
   waits(&chat, "1", "Codex").await;
   assert!(chat.wait(shows.clone(), begun_by("Codex"), None).await.unwrap());
@@ -377,7 +392,7 @@ async fn conversation_message_that_cannot_go_says_why_and_nothing_behind_it_goes
   waits(&chat, "2", "Codex").await;
   go.cancel();
   assert!(in_time(chat.follows()).await);
-  let (next, _) = chat.next_to_send().unwrap();
+  let (next, ..) = chat.next_to_send().unwrap();
   let why = Refusal {
     kind: FailureKind::SignedOut,
     told: Told::said("Claude Code is signed out."),
@@ -490,6 +505,7 @@ async fn conversation_goes_back_and_is_copied_beside_what_waits() {
   let with = |words: &str, picture: &[u8]| Message {
     text: words.into(),
     images: vec![image(picture)],
+    command: None,
   };
   chat.say(message("One?"), by("Codex", &agent)).await.unwrap();
   shown.until_ended(1).await;

@@ -12,7 +12,7 @@ use simpleharness_link::told::Told;
 use tokio::time::sleep;
 use url::Url;
 
-use super::{Agent, AgentError, Meanwhile, Model, Ran, Source, Standing, Steps, Turn};
+use super::{Agent, AgentError, Model, Ran, Source, Standing, Steps, Turn};
 use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
 use crate::here::past_proxy;
@@ -34,6 +34,7 @@ mod stream;
 mod usage;
 
 pub(crate) use session::TABLES;
+pub(crate) use shortening::HEADINGS;
 
 const MOST_REQUESTS: usize = 200;
 const MOST_REPEATS: u32 = 3;
@@ -181,7 +182,8 @@ impl ChatApi {
         images: turn.images,
       });
     }
-    let session = Session::begin(self.sessions.as_ref(), &self.base_url, turn.session.as_deref(), said).await;
+    let (id, no_trace) = (turn.session.as_deref(), turn.leaves_no_trace);
+    let session = Session::begin(self.sessions.as_ref(), &self.base_url, id, said, no_trace).await;
     let session = session.map_err(|error| match error {
       SessionError::Gone => AgentError::SessionLost {
         agent: self.name.clone(),
@@ -218,9 +220,9 @@ impl ChatApi {
       // Nobody would read the answers to the last calls, so they are not run.
       if request < MOST_REQUESTS {
         self.run_calls(&mut talk.session, &*turn.tools, steps).await?;
-        for Meanwhile { number, text, images } in steps.mail().waiting().await {
-          talk.session.messages.push(Message::Person { text, images });
-          talk.session.untaken_mail.push(number);
+        for message in steps.mail().waiting().await {
+          talk.session.untaken_mail.push(message.number);
+          talk.session.messages.push(message.into());
         }
       }
     }
@@ -823,6 +825,7 @@ mod tests {
         model: model.map(Into::into),
         effort: effort.map(Into::into),
         session: None,
+        leaves_no_trace: false,
         in_words: None,
         parts: Vec::new(),
       };

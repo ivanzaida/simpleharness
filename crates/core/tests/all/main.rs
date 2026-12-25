@@ -32,6 +32,8 @@ mod server;
 mod servers;
 mod settings;
 mod sign_in;
+mod slash;
+mod times;
 mod together;
 mod turn;
 mod web;

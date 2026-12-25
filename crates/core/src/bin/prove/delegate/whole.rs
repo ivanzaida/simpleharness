@@ -187,6 +187,7 @@ fn doing(what: &What) -> Option<(Option<u32>, Doing<'_>)> {
         HelperNews::Begun { by, .. } => Doing::Begins(&by.agent),
         HelperNews::Step(step) => Doing::Step(step),
         HelperNews::Ended(ended) => Doing::Ends(ended),
+        HelperNews::Woken(_) => return None,
       };
       (Some(*helper), what)
     }

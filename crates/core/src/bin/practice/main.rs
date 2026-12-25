@@ -18,6 +18,7 @@ use tokio::runtime::Runtime;
 
 mod accounts;
 mod alone;
+mod clock;
 #[path = "../../../tests/all/support/keys.rs"]
 #[allow(clippy::unwrap_used, dead_code)]
 mod keys;
@@ -26,12 +27,14 @@ mod place;
 mod project;
 mod scene;
 mod site;
+mod skills;
 mod start;
 mod told;
 mod usage;
 mod words;
 
 use accounts::Practising;
+use clock::AheadClock;
 use keys::MemoryKeys;
 use place::{Opened, Place};
 use site::{OnlyHere, Site};
@@ -88,6 +91,7 @@ fn means(place: &Place, site: &Site, keys: &Arc<MemoryKeys>) -> Means {
     searchers: None,
     usage_not_twice_within: NOT_TWICE_WITHIN,
     notifier: Arc::new(Nobody),
+    clock: Arc::new(AheadClock::begin(place.clock())),
   }
 }
 

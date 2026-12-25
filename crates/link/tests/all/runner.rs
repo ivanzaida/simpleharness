@@ -639,6 +639,49 @@ async fn runner_without_a_window_ends_when_its_work_is_done() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn runner_stays_without_a_window_for_what_is_planned() {
+  let stage = Stage::new();
+  let (link, heard) = open::<0>(&stage.local(0)).await.unwrap();
+  let runner = process(&link).await;
+  soon(link.ask(Ask::Stay(true))).await.unwrap();
+  drop((link, heard));
+  tokio::time::sleep(5 * LINGER).await;
+  let (link, heard) = open::<0>(&stage.local(0)).await.unwrap();
+  assert_eq!(process(&link).await, runner);
+  soon(link.ask(Ask::Stay(false))).await.unwrap();
+  drop((link, heard));
+  stage.ended(runner).await;
+
+  // A newer one finds it on the disk and need not wait until nothing is planned.
+  let (old, _heard) = open::<0>(&stage.local(0)).await.unwrap();
+  let first = process(&old).await;
+  soon(old.ask(Ask::Stay(true))).await.unwrap();
+  let (new, _heard) = open::<1>(&stage.local(1)).await.unwrap();
+  stage.ended(first).await;
+  assert_ne!(process(&new).await, first);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn runner_ends_with_its_last_window_if_it_is_to_but_not_before_its_work_is_done() {
+  let stage = Stage::new();
+  let ((one, heard), (other, others)) = (
+    open::<0>(&stage.local(0)).await.unwrap(),
+    open::<0>(&stage.local(0)).await.unwrap(),
+  );
+  let runner = process(&one).await;
+  soon(one.ask(Ask::Stay(true))).await.unwrap();
+  soon(one.ask(Ask::EndWithWindows)).await.unwrap();
+  drop((one, heard));
+  tokio::time::sleep(2 * LINGER).await;
+  assert_eq!(process(&other).await, runner);
+  soon(other.ask(Ask::Count { to: 500 })).await.unwrap();
+  drop((other, others));
+  stage.ended(runner).await;
+  let counted = std::fs::read_to_string(stage.folder().join("counted")).unwrap();
+  assert_eq!(counted, "500");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn runner_that_is_killed_is_lost_and_another_one_starts() {
   let stage = Stage::new();
   let (link, mut heard) = open::<0>(&stage.local(0)).await.unwrap();

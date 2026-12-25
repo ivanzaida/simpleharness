@@ -40,6 +40,8 @@ fn put_entries(runner: &Runner, chat: ChatId) {
       at: 1_700_000_000_000 + place,
       what: what(place),
       pictures: Vec::new(),
+      planned_by: None,
+      command: None,
     };
     let entry = serde_json::to_string(&entry).unwrap();
     let mut insert = change

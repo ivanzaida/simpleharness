@@ -2,9 +2,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::approval::{Approval, Decision, Mode};
 use crate::changes::Edited;
+use crate::commands::Command;
+use crate::later::{Planned, PlannedBy};
 use crate::messages::Refusal;
-use crate::question::{Choice, Picked, PlanReply, ProposedPlan, Who};
-use crate::turn::{Ended, Helped, Image, Step};
+use crate::question::{AskedInPage, Choice, Picked, PlanReply, ProposedPlan, Who};
+use crate::turn::{Ended, Failure, Helped, Image, Step};
+use crate::woken::{OfTask, Untold};
 
 /// The one of a deleted chat is not given to another.
 pub type ChatId = u64;
@@ -24,6 +27,15 @@ pub struct Listed {
   pub now: Now,
   /// While a turn runs, this is still about the one before it.
   pub ended: Option<Outcome>,
+  /// In milliseconds since 1970, like the next one.
+  #[serde(default)]
+  pub next_planned: Option<u64>,
+  /// What the person has changed since then no longer counts as the agent's.
+  #[serde(default)]
+  pub agent_has_planned: bool,
+  /// For when the last planned message was that could not go by itself, as long as it waits there to be sent.
+  #[serde(default)]
+  pub missed: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,10 +68,56 @@ pub enum Now {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Sent", into = "Sent")]
 pub struct Message {
   pub text: String,
-  #[serde(default)]
   pub images: Vec<Image>,
+  /// Refused if `text` does not begin with it.
+  pub command: Option<Command>,
+}
+
+/// An older runner would pass over the command and send `/plan` as a word, to an agent that may change everything. Without
+/// `text` it understands nothing of the message.
+#[derive(Serialize, Deserialize)]
+struct Sent {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  text: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  with_command: Option<(Command, String)>,
+  #[serde(default)]
+  images: Vec<Image>,
+}
+
+impl From<Message> for Sent {
+  fn from(message: Message) -> Self {
+    let Message { text, images, command } = message;
+    let (text, with_command) = match command {
+      Some(command) => (None, Some((command, text))),
+      None => (Some(text), None),
+    };
+    Self {
+      text,
+      with_command,
+      images,
+    }
+  }
+}
+
+impl TryFrom<Sent> for Message {
+  type Error = &'static str;
+
+  fn try_from(sent: Sent) -> Result<Self, Self::Error> {
+    let (text, command) = match (sent.text, sent.with_command) {
+      (Some(text), None) => (text, None),
+      (None, Some((command, text))) => (text, Some(command)),
+      _ => return Err("a message has either `text` or `with_command`"),
+    };
+    Ok(Self {
+      text,
+      images: sent.images,
+      command,
+    })
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +130,15 @@ pub struct Waiting {
   /// The same as the [`What::Begun`] of the turn that goes on: then it is for the agent that works.
   pub by: Begun,
   pub goes: Goes,
+  /// If its time was planned, in milliseconds since 1970.
+  #[serde(default)]
+  pub was_for: Option<u64>,
+  /// It could not go at that time by itself, for the computer slept or was off.
+  #[serde(default)]
+  pub is_missed: bool,
+  /// Such a one always begins a turn of its own.
+  #[serde(default)]
+  pub command: Option<Command>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,6 +165,12 @@ pub struct Entry {
   /// Those of a message or of a tool's answer, whose own `images` are empty here.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub pictures: Vec<Picture>,
+  /// Then the words of [`What::Said`] or [`What::SaidMeanwhile`] are those of an agent and not of the person.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub planned_by: Option<PlannedBy>,
+  /// Only of [`What::Said`].
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub command: Option<Command>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -109,9 +182,14 @@ pub enum Next {
   Back(u64),
   /// All that waits from now on, in the order in which it goes, and the entries that came until then. Both at once: what an
   /// agent has just got is an entry here and no longer waits. Each opening is told it once, and then with every change.
+  /// With it come all that are planned, the next one first, but for one that a window holds.
   Waiting {
     entries: Vec<Entry>,
     waiting: Vec<Waiting>,
+    #[serde(default)]
+    untold: Vec<Untold>,
+    #[serde(default)]
+    planned: Vec<Planned>,
   },
 }
 
@@ -129,7 +207,12 @@ pub enum What {
   /// Said by the person while the agent worked, and given to it here, in the middle of its turn. So nobody can go back to
   /// before it.
   SaidMeanwhile(String),
-  /// Without a message before it, it tries the last one again.
+  /// A turn begins with it, or with what the person says right behind it. Whoever goes back to before it gets an empty message,
+  /// and it is untold again.
+  Woken(Vec<OfTask>),
+  /// Nobody can go back to before it, as with [`What::SaidMeanwhile`].
+  WokenMeanwhile(Vec<OfTask>),
+  /// Without a message before it, it tries the last one again. Between the two can stand a [`What::Woken`].
   Begun(Begun),
   Step(Step),
   /// Can still come after the end of the turn, if that was stopped.
@@ -149,11 +232,27 @@ pub enum What {
     question: u64,
   },
   Ended(Ended),
+  /// It is no turn, but nothing else begins before its [`What::Compacted`].
+  Compacts {
+    by: Begun,
+    keep: String,
+  },
+  Compacted(Compacted),
   /// All before it is a copy from another chat, which can have another title since then, or be gone.
   GoesOnFrom {
     chat: ChatId,
     title: String,
   },
+}
+
+/// After all but the first one everything is as it was before, also for the agent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Compacted {
+  Done { summary: String },
+  Failed(Failure),
+  Stopped,
+  Interrupted,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -178,6 +277,8 @@ pub enum Question {
   Approval(Approval),
   Choices(Vec<Choice>),
   Plan(ProposedPlan),
+  /// Withdrawn when that page or its window goes.
+  InPage(AskedInPage),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -187,6 +288,9 @@ pub enum Reply {
   /// One for each choice, in their order.
   Picked(Vec<Picked>),
   Plan(PlanReply),
+  InPage {
+    done: bool,
+  },
   /// Closed without an answer. It means no.
   Dropped,
 }

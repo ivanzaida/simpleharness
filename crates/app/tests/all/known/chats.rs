@@ -19,6 +19,8 @@ fn entry(number: u64, text: &str) -> Next {
     at: scene::now(),
     what: What::Said(text.to_owned()),
     pictures: Vec::new(),
+    planned_by: None,
+    command: None,
   }])
 }
 

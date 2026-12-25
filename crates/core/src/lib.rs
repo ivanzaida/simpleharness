@@ -1,6 +1,8 @@
 pub mod accounts;
 pub mod agent;
 pub mod browser;
+pub mod clock;
+pub mod commands;
 pub mod conversation;
 pub mod event;
 mod halves;
@@ -18,5 +20,6 @@ pub mod settings;
 pub mod skills;
 pub mod store;
 pub mod tasks;
+pub mod times;
 pub mod tools;
 pub mod work;

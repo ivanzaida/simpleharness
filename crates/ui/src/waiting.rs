@@ -1,9 +1,11 @@
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use lurq::app::App;
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, FocusHandle, Timeout};
+use lurq::app::ctx::{Ctx, Timeout};
 use lurq::app::theme::IconSize;
 use lurq::components::{self, Column};
 use lurq::core::{ElementRef, Signal};
@@ -12,20 +14,26 @@ use lurq::layout::layout_kind::{ScrollState, ShrinkLimit};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::ui::ButtonSize;
+use simpleharness_link::later::Times;
 use simpleharness_link::visible::written_out;
 
+use crate::clock::Clock;
 use crate::controls::{icon_button, scroll, tip};
-use crate::i18n::Words;
+use crate::i18n::{Part, Words};
 use crate::keys::Keys;
 use crate::pane::{begin, in_one_line, joined};
-use crate::rows::{cut, noted};
+use crate::rows::{LEAST_OF_A_NAME, Tip, cut, noted};
+use crate::signals::set;
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
+use crate::woken::wide;
 use crate::words;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 /// With more than three a part of one more is seen, by which one knows that there are others.
 const MOST: f32 = 3.5 * height::FIELD;
 const READ_OUT: usize = 60;
+const SYMBOL: f32 = 14.0;
+const BUTTON: f32 = 28.0;
 const RESTS: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,6 +61,30 @@ pub enum Goes {
   Asked {
     agent: String,
   },
+  Planned {
+    times: Times,
+  },
+  /// It was for a time that is over, in milliseconds since 1970, and somebody has to send it now.
+  Missed {
+    was_for: u64,
+    why: Option<Missed>,
+  },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Missed {
+  ComputerWasOff,
+  Said(Arc<str>),
+}
+
+impl Goes {
+  fn is_waiting(&self) -> bool {
+    !matches!(self, Self::Planned { .. })
+  }
+
+  fn repeats(&self) -> bool {
+    matches!(self, Self::Planned { times } if times.every.is_some())
+  }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,6 +144,10 @@ impl Places {
     self.kept.lock().unwrap_or_else(PoisonError::into_inner)
   }
 
+  fn is_empty(&self) -> bool {
+    self.kept().places.is_empty()
+  }
+
   fn is_new(&self, number: u64) -> bool {
     !self.kept().places.contains(&number)
   }
@@ -159,6 +195,7 @@ struct Rows {
   scrolled: ScrollState,
   /// Has the focus once the row that had it goes: an Enter that was meant for it must press nothing else.
   rest: ElementRef,
+  buttons: Mutex<BTreeMap<u64, Buttons>>,
   closed: Signal<()>,
   rested: Timeout,
 }
@@ -173,6 +210,7 @@ impl Component for Rows {
       places,
       scrolled: ScrollState::new(),
       rest: ElementRef::new(),
+      buttons: Mutex::default(),
       closed,
       rested,
     }
@@ -180,16 +218,24 @@ impl Component for Rows {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Waiting { id, messages, on_press } = ctx.props::<Waiting>().clone();
-    let last = messages.last().map(|message| message.number);
-    if last.is_some_and(|last| self.places.is_new(last)) {
-      self.scrolled.set_scroll_pending(0.0, f32::MAX);
-    }
+    let new = messages.iter().rposition(|message| self.places.is_new(message.number));
+    let is_first = self.places.is_empty();
     let places = self
       .places
       .take(messages.iter().map(|message| message.number).collect());
+    if let Some(new) = new {
+      // Those that are planned stand below, and what was sent just now is among the others.
+      let waiting = messages.iter().filter(|message| message.goes.is_waiting()).count();
+      let shown = if is_first { waiting.saturating_sub(1) } else { new };
+      let place = places.iter().position(|place| *place == messages[shown].number);
+      self.brings_into_view(place.unwrap_or_default());
+    }
     match self.places.has_empty() {
       true => self.rested.restart(),
       false => self.rested.cancel(),
+    }
+    if self.loses_the_row_with_the_focus(&messages) {
+      ctx.focus(&self.rest);
     }
     let rest = components::Row::new()
       .absolute_position(0.0, 0.0)
@@ -209,7 +255,7 @@ impl Component for Rows {
           let row = RowProps {
             id: id.as_str().into(),
             message: message.clone(),
-            rest: self.rest.clone(),
+            buttons: self.buttons_of(number),
             on_press: on_press.clone(),
           };
           Element::component_keyed::<Row>(id, row)
@@ -247,6 +293,36 @@ impl Component for Rows {
   }
 }
 
+impl Rows {
+  fn buttons(&self) -> MutexGuard<'_, BTreeMap<u64, Buttons>> {
+    self.buttons.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
+  fn buttons_of(&self, number: u64) -> Buttons {
+    self.buttons().entry(number).or_default().clone()
+  }
+
+  /// Not asked by the row as it goes: with all of them, as another chat is opened, that would take the focus from where the page
+  /// has just put it.
+  fn loses_the_row_with_the_focus(&self, there: &[Message]) -> bool {
+    let is_gone = |number: &u64| !there.iter().any(|message| message.number == *number);
+    let gone: Vec<_> = self.buttons().extract_if(.., |number, _| is_gone(number)).collect();
+    let mut buttons = gone.iter().flat_map(|(_, buttons)| buttons);
+    buttons.any(|button| button.focus_signal().get_untracked())
+  }
+
+  fn brings_into_view(&self, place: usize) {
+    let top = Space::Xs.px() + place as f32 * height::FIELD;
+    let bottom = top + height::FIELD + Space::Xs.px();
+    let seen = self.scrolled.scroll_y();
+    if top < seen + Space::Xs.px() {
+      self.scrolled.set_scroll_pending(0.0, top - Space::Xs.px());
+    } else if bottom > seen + MOST {
+      self.scrolled.set_scroll_pending(0.0, bottom - MOST);
+    }
+  }
+}
+
 fn closes(places: &Arc<Places>, closed: &Signal<()>) -> impl Fn() + Send + Sync + use<> {
   let (places, closed) = (places.clone(), closed.clone());
   move || {
@@ -256,11 +332,13 @@ fn closes(places: &Arc<Places>, closed: &Signal<()>) -> impl Fn() + Send + Sync 
   }
 }
 
+type Buttons = [ElementRef; 3];
+
 #[derive(Clone)]
 struct RowProps {
   id: Arc<str>,
   message: Message,
-  rest: ElementRef,
+  buttons: Buttons,
   on_press: OnPress,
 }
 
@@ -271,20 +349,20 @@ impl PartialEq for RowProps {
 }
 
 struct Row {
-  focus: FocusHandle,
-  buttons: [ElementRef; 3],
-  rest: ElementRef,
+  row: ElementRef,
+  width: Signal<f32>,
 }
 
 impl Component for Row {
   type Props = RowProps;
 
-  fn create(ctx: &mut Ctx) -> Self {
-    Self {
-      focus: ctx.focus_handle(),
-      buttons: Default::default(),
-      rest: ctx.props::<RowProps>().rest.clone(),
-    }
+  fn create(_: &mut Ctx) -> Self {
+    let (row, width) = (ElementRef::new(), Signal::new(0.0));
+    row.observe_rect_before_paint({
+      let width = width.clone();
+      move |row| set(&width, row.width)
+    });
+    Self { row, width }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -304,12 +382,13 @@ impl Component for Row {
       .spacing(Space::Sm)
       .align_items(Alignment::Center)
       .with_children(says)
-      .with_children(pictures.map(|many| noted(&many, Type::Label, Shade::Soft)));
+      .with_children(pictures.as_deref().map(|many| noted(many, Type::Label, Shade::Soft)));
     // The arrow comes and goes, so all that is always there is mounted before it.
     let controls = self.controls(ctx, &words);
-    let goes = goes(ctx, &words, &message.goes);
+    let goes = self.goes(ctx, &words, &message, &line, pictures.as_deref());
     components::Row::new()
       .id(id)
+      .ref_element(self.row.clone())
       .width(ALL)
       .height(height::FIELD)
       .padding_left(Space::Sm)
@@ -321,18 +400,37 @@ impl Component for Row {
       .child(goes)
       .child(controls)
   }
-
-  fn on_unmounted(&self) {
-    if self.buttons.iter().any(|button| button.focus_signal().get_untracked()) {
-      self.focus.focus(&self.rest);
-    }
-  }
 }
 
 impl Row {
+  fn goes(&self, ctx: &mut Ctx, words: &Words, message: &Message, line: &str, pictures: Option<&str>) -> Element {
+    let says = match &message.goes {
+      goes @ (Goes::Planned { .. } | Goes::Missed { .. }) => {
+        let time = AtItsTimeProps {
+          goes: goes.clone(),
+          width_of_row: self.width.clone(),
+          beside: least_beside_the_time(ctx.app_ref(), message, line, pictures),
+        };
+        return ctx.mount_keyed::<AtItsTime>("time", time);
+      }
+      Goes::Now => words.t("waiting.now"),
+      Goes::AfterStep => words.t("waiting.after_step"),
+      Goes::AfterTurn { agent } => words.t_args("waiting.after_turn", [("agent", written_out(agent))]),
+      Goes::NotSent { .. } => words.t("waiting.not_sent"),
+      Goes::Asked { agent } => words.t_args("waiting.asked", [("agent", written_out(agent))]),
+    };
+    match &message.goes {
+      Goes::NotSent { why: Some(why) } => tip(why).mount(ctx, noted(&says, Type::Label, Shade::Soft)),
+      _ => cut(&says, Type::Label).detail().into(),
+    }
+  }
+
   fn controls(&self, ctx: &mut Ctx, words: &Words) -> components::Row {
     let RowProps {
-      id, message, on_press, ..
+      id,
+      message,
+      buttons,
+      on_press,
     } = ctx.props::<RowProps>().clone();
     let begins = match message.words.trim().is_empty() {
       true => words.t_count("waiting.pictures", message.pictures),
@@ -346,18 +444,27 @@ impl Row {
         .size(ButtonSize::Xs)
         .disabled(is_asked)
         .tooltip(tip(&says))
-        .ref_element(self.buttons[press as usize].clone())
+        .ref_element(buttons[press as usize].clone())
         .on_click(presses.once(&id, move || on_press(number, press)))
         .id(id)
         .mount(ctx)
     };
-    let changes = button(
-      Press::Change,
-      "pencil",
-      "waiting.change_message",
-      words.t("waiting.change"),
-    );
-    let removes = button(Press::Remove, "x", "waiting.remove_message", words.t("common.remove"));
+    let (change, remove, removes) = match &message.goes {
+      goes if goes.repeats() => (
+        "waiting.change_planned",
+        "waiting.stop_series",
+        "waiting.stop_repeating",
+      ),
+      Goes::Planned { .. } => ("waiting.change_planned", "waiting.remove_planned", "common.remove"),
+      Goes::Missed { .. } => (
+        "waiting.change_planned",
+        "waiting.remove_planned",
+        "waiting.remove_this_one",
+      ),
+      _ => ("waiting.change_message", "waiting.remove_message", "common.remove"),
+    };
+    let changes = button(Press::Change, "pencil", change, words.t("waiting.change"));
+    let removes = button(Press::Remove, "x", remove, words.t(removes));
     let sends = message.can_go_now.then(|| {
       button(
         Press::SendNow,
@@ -373,16 +480,107 @@ impl Row {
   }
 }
 
-fn goes(ctx: &mut Ctx, words: &Words, goes: &Goes) -> Element {
-  let says = match goes {
-    Goes::Now => words.t("waiting.now"),
-    Goes::AfterStep => words.t("waiting.after_step"),
-    Goes::AfterTurn { agent } => words.t_args("waiting.after_turn", [("agent", written_out(agent))]),
-    Goes::NotSent { .. } => words.t("waiting.not_sent"),
-    Goes::Asked { agent } => words.t_args("waiting.asked", [("agent", written_out(agent))]),
-  };
-  match goes {
-    Goes::NotSent { why: Some(why) } => tip(why).mount(ctx, noted(&says, Type::Label, Shade::Soft)),
-    _ => cut(&says, Type::Label).detail().into(),
+fn least_beside_the_time(app: &App, message: &Message, line: &str, pictures: Option<&str>) -> f32 {
+  let gap = Space::Sm.px();
+  let words = wide(app, line, Type::Label).min(LEAST_OF_A_NAME);
+  let pictures = pictures.map_or(0.0, |many| gap + wide(app, many, Type::Label));
+  let buttons = if message.can_go_now { 3.0 } else { 2.0 };
+  4.0 * gap + SYMBOL + words + pictures + buttons * BUTTON
+}
+
+#[derive(Clone)]
+struct AtItsTimeProps {
+  goes: Goes,
+  width_of_row: Signal<f32>,
+  beside: f32,
+}
+
+impl PartialEq for AtItsTimeProps {
+  fn eq(&self, other: &Self) -> bool {
+    (&self.goes, self.beside) == (&other.goes, other.beside) && self.width_of_row.id() == other.width_of_row.id()
   }
+}
+
+/// By itself, because "tomorrow" is "today" at midnight.
+struct AtItsTime {
+  clock: Clock,
+}
+
+impl Component for AtItsTime {
+  type Props = AtItsTimeProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self { clock: Clock::of(ctx) }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let AtItsTimeProps {
+      goes,
+      width_of_row,
+      beside,
+    } = ctx.props::<AtItsTimeProps>().clone();
+    let words = Words::of(ctx);
+    let (now, zone) = (self.clock.by_the_minute(), self.clock.zone());
+    let (parts, more) = match goes {
+      Goes::Planned { times } => {
+        let whole = words.planned_with_the_next(&times, now, &zone);
+        let (width, end) = (width_of_row.get(), words.planned_end(&times, now, &zone));
+        let has_room = width == 0.0 || beside + wide(ctx.app_ref(), &whole, Type::Label) <= width;
+        let (says, more) = match has_room || times.every.is_none() {
+          true => (whole, end),
+          false => {
+            let lines: Vec<_> = [Some(whole), end].into_iter().flatten().collect();
+            (words.planned(&times, now, &zone), Some(lines.join("\n").into()))
+          }
+        };
+        (vec![(says.to_string(), Shade::Soft)], more)
+      }
+      Goes::Missed { was_for, why } => {
+        let why = why.map(|why| match why {
+          Missed::ComputerWasOff => words.t("waiting.computer_was_off"),
+          Missed::Said(why) => why,
+        });
+        (was_for_then(&words, &words.for_time(was_for, now, &zone)), why)
+      }
+      _ => return Element::from(Column::new()),
+    };
+    let has = if more.is_some() { Tip::Never } else { Tip::WhenCut };
+    let parts = parts.into_iter().map(|(says, shade)| match shade {
+      Shade::Attention => noted(&says, Type::Label, shade).into(),
+      _ => Element::from(cut(&says, Type::Label).color(shade).tip(has)),
+    });
+    let line = components::Row::new()
+      .min_width(0.0)
+      .flex_shrink(1.0)
+      // After the last of the words, which give way with the order 2.
+      .shrink_order(3)
+      .spacing(Space::Xs)
+      .align_items(Alignment::Center)
+      .with_children(parts.collect::<Vec<_>>());
+    match more {
+      Some(more) => tip(&more).mount(ctx, line),
+      None => line.into(),
+    }
+  }
+}
+
+/// "not sent" is a part of its own, for it is never cut.
+fn was_for_then(words: &Words, when: &str) -> Vec<(String, Shade)> {
+  let mut parts: Vec<(String, Shade)> = Vec::new();
+  for part in words.t_parts("waiting.was_for") {
+    let (says, shade) = match part {
+      Part::Text(text) => (text, Shade::Soft),
+      Part::Place(name) if name == "when" => (when.to_owned(), Shade::Soft),
+      Part::Place(_) => (words.t("waiting.not_sent").to_string(), Shade::Attention),
+    };
+    match parts.last_mut() {
+      Some((before, same)) if *same == shade => before.push_str(&says),
+      _ => parts.push((says, shade)),
+    }
+  }
+  for (says, _) in &mut parts {
+    *says = says.trim().to_owned();
+  }
+  parts.retain(|(says, _)| !says.is_empty());
+  parts
 }

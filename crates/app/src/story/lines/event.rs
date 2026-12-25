@@ -3,9 +3,11 @@ use std::sync::Arc;
 use serde_json::Value;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Entry, Picture, Reply, What};
+use simpleharness_link::later::PlannedBy;
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, SumsUp, ToolAnswer};
+use simpleharness_link::woken::OfTask;
 
-use crate::story::{Asked, Unanswered};
+use crate::story::{Asked, Unanswered, Woken, woken};
 
 #[derive(Clone)]
 pub struct Event {
@@ -20,6 +22,11 @@ pub enum News {
   Said {
     text: String,
     pictures: Arc<[Picture]>,
+    planned_by: Option<PlannedBy>,
+    is_meanwhile: bool,
+  },
+  Woken {
+    woken: Woken,
     is_meanwhile: bool,
   },
   Begun(Begun),
@@ -78,16 +85,21 @@ impl From<Entry> for Event {
       at,
       what,
       pictures,
+      planned_by,
+      ..
     } = entry;
     let (helper, news) = match what {
-      What::Said(text) => (None, said(text, pictures, false)),
-      What::SaidMeanwhile(text) => (None, said(text, pictures, true)),
+      What::Said(text) => (None, said(text, pictures, planned_by, false)),
+      What::SaidMeanwhile(text) => (None, said(text, pictures, planned_by, true)),
+      What::Woken(all) => (None, of_tasks(&all, false)),
+      What::WokenMeanwhile(all) => (None, of_tasks(&all, true)),
       What::Begun(by) => (None, News::Begun(by)),
       What::Step(step) => (None, of_step(step, pictures)),
       What::Helped(Helped { helper, what }) => {
         let news = match what {
           HelperNews::Begun { by, name, task, call } => News::Handed { by, name, task, call },
           HelperNews::Step(step) => of_step(step, pictures),
+          HelperNews::Woken(all) => of_tasks(&all, true),
           HelperNews::Ended(how) => News::Ended(how),
         };
         (Some(helper), news)
@@ -111,6 +123,7 @@ impl From<Entry> for Event {
       }
       What::Withdrawn { question } => (None, News::Withdrawn(question)),
       What::Ended(how) => (None, News::Ended(how)),
+      What::Compacts { .. } | What::Compacted(_) => (None, News::Quiet),
       What::GoesOnFrom { chat, title } => (None, News::GoesOnFrom { chat, title }),
     };
     Self {
@@ -122,10 +135,18 @@ impl From<Entry> for Event {
   }
 }
 
-fn said(text: String, pictures: Vec<Picture>, is_meanwhile: bool) -> News {
+fn said(text: String, pictures: Vec<Picture>, planned_by: Option<PlannedBy>, is_meanwhile: bool) -> News {
   News::Said {
     text,
     pictures: pictures.into(),
+    planned_by,
+    is_meanwhile,
+  }
+}
+
+fn of_tasks(all: &[OfTask], is_meanwhile: bool) -> News {
+  News::Woken {
+    woken: woken::told(all),
     is_meanwhile,
   }
 }

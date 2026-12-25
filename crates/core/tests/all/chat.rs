@@ -1308,6 +1308,38 @@ async fn chat_goes_on_with_everything_that_was_said() {
 }
 
 #[tokio::test]
+async fn chat_leaves_no_trace_if_it_is_told_so() {
+  let kept = Kept::new();
+  let model = Model::start(["I will.", "The plum.", "Yes.", "Nothing yet."].map(Say::text)).await;
+  let desk = Desk::with([]);
+  let ask = async |prompt: &str, id: Option<&str>, leaves_no_trace: bool| {
+    let turn = Turn {
+      leaves_no_trace,
+      ..turn(prompt, desk.clone(), id)
+    };
+    let (steps, end) = finish(kept.api(&model.url), turn).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    steps
+  };
+  let id = session(&ask("Remember the plum.", None, false).await);
+  let aside = ask("Sum up.", Some(&id), true).await;
+  assert!(!aside.iter().any(|step| matches!(step, Step::Session(_))), "{aside:?}");
+  ask("And now?", Some(&id), false).await;
+  let asked: Vec<_> = model
+    .asked()
+    .into_iter()
+    .map(|asked| asked.body["messages"].clone())
+    .collect();
+  let said = |text: &str| json!({"role": "assistant", "content": text});
+  let before = [user("Remember the plum."), said("I will.")];
+  assert_eq!(asked[1], json!([before[0], before[1], user("Sum up.")]));
+  assert_eq!(asked[2], json!([before[0], before[1], user("And now?")]));
+
+  let new = ask("Sum up.", None, true).await;
+  assert!(!new.iter().any(|step| matches!(step, Step::Session(_))), "{new:?}");
+}
+
+#[tokio::test]
 async fn chat_says_when_a_conversation_is_gone() {
   let kept = Kept::new();
   let model = Model::start([Say::text("Hello."), Say::text("Hello again."), Say::text("Hello.")]).await;
@@ -1859,6 +1891,7 @@ fn told(text: &str, images: Vec<Image>) -> Part {
     text: text.into(),
     images,
     is_earlier: true,
+    is_from_app: false,
   }
 }
 

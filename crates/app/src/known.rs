@@ -22,6 +22,7 @@ use simpleharness_link::agent::{AccountUsage, Limit, Model, Standing};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Now, Waiting};
+use simpleharness_link::later::{Planned, Times, When};
 use simpleharness_link::messages::{Ask, Refusal, Reply, Shown, TakenOut, Until, With};
 use simpleharness_link::project::Surroundings;
 use simpleharness_link::runner::Runner;
@@ -177,6 +178,11 @@ impl Known {
 
   pub async fn ask(&self, ask: Ask) -> Result<Reply, Refusal> {
     connection::ask(self, ask).await
+  }
+
+  /// Also if the runner is only being started again: what is planned would go once it is there, without a window.
+  pub(crate) async fn stop_all(&self, is_wanted: impl Fn() -> bool) -> Result<bool, Refusal> {
+    connection::stop_all(self, is_wanted).await
   }
 
   pub(crate) fn spawn(&self, what: impl Future<Output = ()> + Send + 'static) {
@@ -583,6 +589,7 @@ pub struct OpenParts {
   pub context: Signal<Arc<[Context]>>,
   pub answers: Signal<Option<Arc<Begun>>>,
   pub waiting: Signal<Arc<[Arc<Waiting>]>>,
+  pub planned: Signal<Arc<[Arc<Planned>]>>,
   /// Whether an agent has one of these can stay unsure until its turn ends.
   pub asked_back: Signal<Arc<BTreeSet<u64>>>,
   /// `None` as long as the runner has not said it.
@@ -700,7 +707,13 @@ pub enum Edits {
   Waiting {
     row: Arc<Waiting>,
     /// Nobody else has it any more.
-    taken: TakenOut,
+    taken: Box<TakenOut>,
+    chosen_before: Option<With>,
+  },
+  /// The runner keeps it as it was, and holds it back meanwhile.
+  Planned {
+    number: u64,
+    times: Times,
     chosen_before: Option<With>,
   },
 }
@@ -709,7 +722,14 @@ impl Editing {
   pub fn earlier(&self) -> Option<u64> {
     match self.what {
       Edits::Earlier { entry } => Some(entry),
-      Edits::Waiting { .. } => None,
+      Edits::Waiting { .. } | Edits::Planned { .. } => None,
+    }
+  }
+
+  pub fn planned(&self) -> Option<u64> {
+    match self.what {
+      Edits::Planned { number, .. } => Some(number),
+      Edits::Earlier { .. } | Edits::Waiting { .. } => None,
     }
   }
 }
@@ -769,6 +789,7 @@ impl OpenChat {
       context: Signal::new(Arc::default()),
       answers: Signal::new(None),
       waiting: Signal::new(Arc::default()),
+      planned: Signal::new(Arc::default()),
       asked_back: Signal::new(Arc::default()),
       surroundings: Signal::new(None),
       chosen: Signal::new(None),
@@ -814,7 +835,7 @@ impl OpenChat {
     let editing = successors(self.editing.get_untracked(), |editing| {
       editing.stood_there_before.clone()
     });
-    for editing in editing.filter(|editing| editing.earlier().is_none()) {
+    for editing in editing.filter(|editing| matches!(editing.what, Edits::Waiting { .. })) {
       all.begins_with(&editing.draft.text.get_untracked(), &[]);
     }
     all.text.get_untracked()
@@ -829,11 +850,15 @@ impl OpenChat {
 
   pub fn stops_editing(&self) -> Option<Arc<Editing>> {
     let editing = self.editing.get_untracked()?;
-    if let Edits::Waiting { chosen_before, .. } = &editing.what {
-      set(&self.chosen, chosen_before.clone());
-    }
+    self.chooses_as_before(&editing);
     self.editing.set(editing.stood_there_before.clone());
     Some(editing)
+  }
+
+  pub fn chooses_as_before(&self, editing: &Editing) {
+    if let Edits::Waiting { chosen_before, .. } | Edits::Planned { chosen_before, .. } = &editing.what {
+      set(&self.chosen, chosen_before.clone());
+    }
   }
 
   pub fn line(&self, key: Key) -> Option<Arc<Line>> {
@@ -893,8 +918,20 @@ impl OpenChat {
 
   /// Before `send`, if the message cannot go at once: what counts is the page on which it was sent, and not where the person
   /// is by the time it goes.
-  pub fn waits(&self) {
-    chats::waits(self);
+  pub fn waits(&self, when: Option<When>) {
+    chats::waits(self, when);
+  }
+
+  pub fn goes_later(&self) -> bool {
+    let is_planned = |editing: &Arc<Editing>| editing.planned().is_some();
+    let changes_a_planned = |editing: &Option<Arc<Editing>>| editing.as_ref().is_some_and(is_planned);
+    lock(&self.keeping).goes_at.is_some() || self.editing.with_untracked(changes_a_planned)
+  }
+
+  pub fn planned_in_box(&self) -> Vec<u64> {
+    let editing = successors(self.editing.get(), |editing| editing.stood_there_before.clone());
+    let planned = editing.filter_map(|editing| editing.planned());
+    planned.collect()
   }
 
   pub fn waits_no_more(&self) {
@@ -909,12 +946,25 @@ impl OpenChat {
     chats::take_out(self, waiting, then);
   }
 
+  pub fn hold_planned(&self, planned: u64, then: impl FnOnce(Result<Option<TakenOut>, Refusal>) + Send + 'static) {
+    chats::hold_planned(self, planned, then);
+  }
+
+  pub fn let_go_planned(&self, planned: u64) {
+    chats::let_go_planned(self, planned);
+  }
+
   pub fn put_back(&self, row: Arc<Waiting>, taken: TakenOut) {
     chats::put_back(self, row, taken);
   }
 
   pub fn send_now(&self, waiting: u64) {
     chats::send_now(self, waiting);
+  }
+
+  /// `then` may hold nothing of the window, which can close before the answer comes.
+  pub fn tell_now(&self, untold: u64, with: Option<With>, then: impl FnOnce() + Send + 'static) {
+    chats::tell_now(self, untold, with, then);
   }
 
   #[must_use]
@@ -984,12 +1034,17 @@ pub struct WindowPlace {
 pub struct Seen {
   pub all_before: u64,
   pub chats: BTreeMap<ChatId, u64>,
+  pub missed: BTreeMap<ChatId, u64>,
 }
 
 impl Seen {
   pub fn knows(&self, chat: &Listed) -> bool {
     let seen = self.chats.get(&chat.id).copied().unwrap_or_default();
     chat.changed <= seen.max(self.all_before)
+  }
+
+  pub fn knows_what_was_missed(&self, chat: &Listed) -> bool {
+    chat.missed.is_none() || self.missed.get(&chat.id).copied() >= chat.missed
   }
 }
 

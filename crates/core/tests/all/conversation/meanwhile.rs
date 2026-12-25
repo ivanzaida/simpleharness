@@ -5,6 +5,7 @@ use std::task::Poll;
 use futures_util::poll;
 use simpleharness_core::agent::Meanwhile;
 use simpleharness_link::chat::Goes;
+use simpleharness_link::commands::Command;
 use simpleharness_link::messages::Until;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -16,13 +17,13 @@ use super::*;
 const NOT_SENT: Goes = Goes::NotSent(None);
 
 /// When it is dropped, the turn is done.
-struct Played {
+pub(super) struct Played {
   steps: mpsc::Receiver<Steps>,
   now: Option<Steps>,
 }
 
 impl Played {
-  fn new() -> (Part, Self) {
+  pub fn new() -> (Part, Self) {
     let (played, steps) = mpsc::channel(1);
     let over = part(async move |steps: Steps| {
       played.send(steps).await.ok().unwrap();
@@ -32,7 +33,7 @@ impl Played {
     (over, Self { steps, now: None })
   }
 
-  async fn sends(&mut self, all: Vec<Step>) {
+  pub async fn sends(&mut self, all: Vec<Step>) {
     for step in all {
       self.steps().await.send(step).await;
     }
@@ -45,15 +46,15 @@ impl Played {
     self.now.as_ref().unwrap()
   }
 
-  async fn looks(&mut self) -> Vec<Meanwhile> {
+  pub async fn looks(&mut self) -> Vec<Meanwhile> {
     in_time(self.steps().await.mail().waiting()).await
   }
 
-  async fn has(&mut self, message: &Meanwhile) {
+  pub async fn has(&mut self, message: &Meanwhile) {
     self.steps().await.took(message.number).await;
   }
 
-  async fn takes(&mut self) -> Vec<Meanwhile> {
+  pub async fn takes(&mut self) -> Vec<Meanwhile> {
     let all = self.looks().await;
     for message in &all {
       self.has(message).await;
@@ -66,7 +67,7 @@ fn words(all: &[Meanwhile]) -> Vec<&str> {
   all.iter().map(|message| &*message.text).collect()
 }
 
-fn read(id: &str) -> Vec<Step> {
+pub(super) fn read(id: &str) -> Vec<Step> {
   vec![call(id, "read_file", "a.rs"), result(id, ToolAnswer::ok("a"))]
 }
 
@@ -74,11 +75,58 @@ fn with_picture(words: &str, bytes: &[u8]) -> Message {
   Message {
     text: words.into(),
     images: vec![image(bytes)],
+    command: None,
   }
 }
 
 fn meanwhile(words: &str) -> What {
   What::SaidMeanwhile(words.into())
+}
+
+#[tokio::test]
+async fn conversation_message_with_a_command_never_comes_into_the_middle_of_a_turn() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let (codex, mut plays) = Played::new();
+  let agent = Script::taking([codex]);
+  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  let review = || Message {
+    command: Some(Command::Review),
+    ..message("/review")
+  };
+  waits(&chat, "1", "Codex").await;
+  assert!(chat.wait(review(), begun_by("Codex"), None).await.unwrap());
+  waits(&chat, "2", "Codex").await;
+  let rows = [
+    ("1", Goes::AfterStep),
+    ("/review", after("Codex")),
+    ("2", after("Codex")),
+  ];
+  shown.until_waiting(&rows).await;
+  plays.sends(read("a")).await;
+  assert_eq!(
+    words(&plays.takes().await),
+    ["1"],
+    "what stands behind it does not overtake it"
+  );
+  shown.until_waiting(&rows[1..]).await;
+
+  // Sent now, it is still for the next turn, and one without a command goes into this one again.
+  waits(&chat, "3", "Codex").await;
+  shown.until(|shown| shown.words() == ["/review", "2", "3"]).await;
+  chat.send_now(shown.number("3")).unwrap();
+  shown
+    .until_waiting(&[("3", Goes::AfterStep), rows[1].clone(), rows[2].clone()])
+    .await;
+  let (message, by) = in_time(chat.take_out(shown.number("/review"), pending()))
+    .await
+    .unwrap()
+    .unwrap();
+  assert_eq!(message, review());
+  chat.put_back(shown.number("3") - 2, message, by).await.unwrap();
+  drop(plays);
+  in_time(chat.stop()).await;
 }
 
 #[tokio::test]

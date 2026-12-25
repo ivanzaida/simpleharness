@@ -1,7 +1,8 @@
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use futures_util::future::BoxFuture;
+use jiff::ZonedDateTime;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
@@ -41,6 +42,8 @@ pub struct Call<'a> {
   pub(super) known: &'a dyn Fn(&Place) -> Option<String>,
   /// A plan that takes its time ends with it.
   pub given_up: &'a CancellationToken,
+  /// For a plan that depends on the time: the one that is made after the yes finds what the first one has put here.
+  pub asked_at: &'a OnceLock<ZonedDateTime>,
 }
 
 impl Call<'_> {

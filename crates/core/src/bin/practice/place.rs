@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use super::alone;
+use super::{alone, skills};
 
 /// By this folder we know that the data are ours, so it is made before anything else.
 const OURS: &str = "practice";
@@ -63,6 +63,7 @@ impl Place {
       fs::create_dir_all(folder).map_err(failed)?;
     }
     place.make_outside().map_err(failed)?;
+    skills::write(&place.home()).map_err(failed)?;
     Ok(Opened::Ours(place))
   }
 
@@ -84,6 +85,10 @@ impl Place {
 
   pub fn browser(&self) -> PathBuf {
     self.own("browser")
+  }
+
+  pub fn clock(&self) -> PathBuf {
+    self.own("clock")
   }
 
   fn signed_in(&self) -> PathBuf {

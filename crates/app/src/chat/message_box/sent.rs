@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use simpleharness_link::chat::Now;
+use simpleharness_link::later::When;
 use simpleharness_link::turn::FailureKind;
 use simpleharness_ui::signals::until;
 
@@ -39,7 +40,7 @@ pub fn forget_refused(chat: &OpenChat, picture: &Arc<[u8]>) {
   }
 }
 
-pub fn send(desk: &Desk, chat: &OpenChat) {
+pub fn send(desk: &Desk, chat: &OpenChat, when: Option<When>) {
   let queue = Queue::of(chat);
   if !matches!(queue.with_untracked(Queue::message), Message::Written | Message::Taken) {
     return;
@@ -49,7 +50,7 @@ pub fn send(desk: &Desk, chat: &OpenChat) {
   forget_all_refused(chat);
   // Also while it only waits, for the project of a new chat may not change any more. It comes first: after `sends` the thread that
   // reads the last picture can let the message go.
-  chat.waits();
+  chat.waits(when);
   let draft = chat.in_box_untracked();
   if change(&queue, |queue| queue.sends(draft)) {
     goes(desk, chat);
@@ -68,6 +69,7 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
     return;
   }
   let lies_over_another = chat.editing.with_untracked(Option::is_some);
+  let begins_no_turn = chat.goes_later();
   chat.send();
   let (chat, clock) = (chat.clone(), desk.clock.clone());
   desk.runtime().spawn(async move {
@@ -90,7 +92,9 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
       }
       false => queue.becomes(Message::Written),
     });
-    if is_taken {
+    if is_taken && begins_no_turn {
+      change(&queue, Queue::is_settled);
+    } else if is_taken {
       let works = until(&chat.listed, |listed| {
         listed.as_ref().is_some_and(|listed| listed.chat.now != Now::Idle)
       });
@@ -104,7 +108,9 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
 }
 
 pub fn stop(chat: &OpenChat) {
-  if !takes_back(chat) || chat.is_at_work() {
+  let works = chat.is_at_work();
+  let is_for_the_agent_alone = works && chat.goes_later();
+  if is_for_the_agent_alone || !takes_back(chat) || works {
     chat.stop();
   }
 }

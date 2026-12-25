@@ -1,10 +1,16 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
   Said,
+  Woken,
+  WokenMeanwhile,
   Begun,
   Session,
   Changed,
   Ended,
+  Asked,
+  Answered,
+  Compacts,
+  Compacted,
   GoesOnFrom,
   Helped(u32, Helped),
   Other,
@@ -14,6 +20,7 @@ pub(super) enum Kind {
 pub(super) enum Helped {
   Begun,
   Session,
+  Woken,
   Ended,
   Other,
 }
@@ -25,9 +32,15 @@ impl Kind {
     let (_, what) = entry.split_once(r#""what":"#).unwrap_or_default();
     match name_and_rest(what) {
       ("said", _) => Self::Said,
+      ("woken", _) => Self::Woken,
+      ("woken_meanwhile", _) => Self::WokenMeanwhile,
       ("begun", _) => Self::Begun,
       ("changed", _) => Self::Changed,
       ("ended", _) => Self::Ended,
+      ("asked", _) => Self::Asked,
+      ("answered", _) => Self::Answered,
+      ("compacts", _) => Self::Compacts,
+      ("compacted", _) => Self::Compacted,
       ("goes_on_from", _) => Self::GoesOnFrom,
       ("step", step) if is_session(step) => Self::Session,
       ("helped", helped) => of_helper(helped).unwrap_or(Self::Other),
@@ -47,6 +60,7 @@ fn of_helper(helped: &str) -> Option<Kind> {
   let (number, what) = rest.split_once(r#","what":"#)?;
   let what = match name_and_rest(what) {
     ("begun", _) => Helped::Begun,
+    ("woken", _) => Helped::Woken,
     ("ended", _) => Helped::Ended,
     ("step", step) if is_session(step) => Helped::Session,
     _ => Helped::Other,
@@ -66,7 +80,8 @@ fn name_and_rest(json: &str) -> (&str, &str) {
 #[cfg(test)]
 mod tests {
   use serde_json::json;
-  use simpleharness_link::chat::{Begun, Changed, Entry, Picture, What};
+  use simpleharness_link::chat::{Begun, Changed, Compacted, Entry, Picture, Reply, What};
+  use simpleharness_link::later::{OneOf, PlannedBy};
   use simpleharness_link::turn::{self, Ended, HelperNews, Step, ToolCall};
 
   use super::*;
@@ -108,16 +123,34 @@ mod tests {
     };
     for (what, kind) in [
       (What::Said(r#"{"what":{"begun":1}}"#.into()), Kind::Said),
+      (What::Woken(Vec::new()), Kind::Woken),
+      (What::WokenMeanwhile(Vec::new()), Kind::WokenMeanwhile),
       (What::Begun(by()), Kind::Begun),
       (What::Step(session()), Kind::Session),
       (What::Step(call_that_looks_like_all_others()), Kind::Other),
       (What::Step(Step::Text(r#""session":"#.into())), Kind::Other),
       (What::Changed(changed), Kind::Changed),
       (What::Withdrawn { question: 3 }, Kind::Other),
+      (
+        What::Answered {
+          question: 3,
+          reply: Reply::Dropped,
+        },
+        Kind::Answered,
+      ),
       (What::Ended(Ended::Done), Kind::Ended),
+      (
+        What::Compacts {
+          by: by(),
+          keep: "a".into(),
+        },
+        Kind::Compacts,
+      ),
+      (What::Compacted(Compacted::Stopped), Kind::Compacted),
       (from, Kind::GoesOnFrom),
       (helped(begun), Kind::Helped(12, Helped::Begun)),
       (helped(HelperNews::Step(session())), Kind::Helped(12, Helped::Session)),
+      (helped(HelperNews::Woken(Vec::new())), Kind::Helped(12, Helped::Woken)),
       (
         helped(HelperNews::Step(call_that_looks_like_all_others())),
         Kind::Helped(12, Helped::Other),
@@ -135,6 +168,11 @@ mod tests {
           name: "a".into(),
           media_type: "image/png".into(),
         }],
+        planned_by: Some(PlannedBy {
+          agent: "Codex".into(),
+          one_of: Some(OneOf { number: 3, all: 6 }),
+        }),
+        command: None,
       };
       let entry = serde_json::to_string(&entry).unwrap();
       assert_eq!(Kind::of(&entry), kind, "{entry}");

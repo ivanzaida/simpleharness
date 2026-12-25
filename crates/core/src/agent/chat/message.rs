@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::shortening::{Weight, cut};
 use super::stream::Call;
-use crate::agent::Part;
+use crate::agent::{Meanwhile, Part};
 use crate::tools::Image;
 
 pub const UNANSWERED: &str = "The turn ended before this call was answered. It may have been done, in part or not at \
@@ -43,6 +43,8 @@ pub enum Message {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     images: Vec<Image>,
   },
+  /// Has what programs have printed in it, so it must never be taken for something that the person has said.
+  App { text: String },
   /// Only ever the first message.
   Summary {
     text: String,
@@ -105,7 +107,9 @@ impl LeaveOut {
       for message in &mut messages {
         match message {
           Message::Tool { text, .. } => *text = cut(text, most, CUT).into_owned(),
-          Message::Told { text, .. } => *text = cut(text, most, CUT_OF_THE_CHAT).into_owned(),
+          Message::Told { text, .. } | Message::App { text } => {
+            *text = cut(text, most, CUT_OF_THE_CHAT).into_owned();
+          }
           _ => {}
         }
       }
@@ -120,7 +124,7 @@ impl LeaveOut {
     }
     for message in new {
       match message {
-        Message::Person { .. } | Message::Told { .. } | Message::Summary { .. } => {}
+        Message::Person { .. } | Message::Told { .. } | Message::App { .. } | Message::Summary { .. } => {}
         // vLLM 0.10 reads the arguments, and cannot take the request if they are no JSON.
         Message::Model { calls, .. } => {
           let is_json = |call: &&mut Call| serde_json::from_str::<Value>(&call.arguments).is_ok();
@@ -148,6 +152,7 @@ impl Message {
   pub fn weight(&self, sees: bool) -> Weight {
     let (texts, images) = match self {
       Self::Person { text, images } | Self::Told { text, images } => (vec![text.as_str()], &images[..]),
+      Self::App { text } => (vec![text.as_str()], &[][..]),
       Self::Model {
         text, reasoning, calls, ..
       } => {
@@ -180,7 +185,7 @@ impl Message {
         images,
         "Make a smaller copy and look at that, or go on without it.",
       ),
-      Self::Model { .. } | Self::Summary { .. } => return,
+      Self::Model { .. } | Self::App { .. } | Self::Summary { .. } => return,
     };
     for image in images.drain(..) {
       if !text.is_empty() {
@@ -194,16 +199,33 @@ impl Message {
   }
 }
 
+impl From<Meanwhile> for Message {
+  fn from(message: Meanwhile) -> Self {
+    let Meanwhile {
+      text,
+      images,
+      is_from_app,
+      ..
+    } = message;
+    match is_from_app {
+      true => Self::App { text },
+      false => Self::Person { text, images },
+    }
+  }
+}
+
 impl From<Part> for Message {
   fn from(part: Part) -> Self {
     let Part {
       text,
       images,
       is_earlier,
+      is_from_app,
     } = part;
-    match is_earlier {
-      true => Self::Told { text, images },
-      false => Self::Person { text, images },
+    match (is_from_app, is_earlier) {
+      (true, _) => Self::App { text },
+      (false, true) => Self::Told { text, images },
+      (false, false) => Self::Person { text, images },
     }
   }
 }
@@ -227,6 +249,7 @@ pub fn written(instructions: &str, messages: &[Message], sees: bool) -> Vec<Valu
           false => text_part(&unseen(image)),
         }));
       }
+      Message::App { text } => parts.push(text_part(text)),
       Message::Summary { text, last_said } => {
         let said = last_said
           .iter()

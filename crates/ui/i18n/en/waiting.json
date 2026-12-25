@@ -4,6 +4,8 @@
   "asked": "asking if {{agent}} has it",
   "change": "Change",
   "change_message": "Change the message that waits: {{begins}}",
+  "change_planned": "Change the planned message: {{begins}}",
+  "computer_was_off": "simpleharness was closed, or the computer was off or asleep",
   "messages": "Messages that wait",
   "not_sent": "not sent",
   "now": "now",
@@ -12,6 +14,11 @@
     "other": "{{count}} pictures"
   },
   "remove_message": "Remove the message that waits: {{begins}}",
+  "remove_planned": "Remove the planned message: {{begins}}",
+  "remove_this_one": "Remove this one",
   "send_message_now": "Send the message now: {{begins}}",
-  "send_now": "Send now"
+  "send_now": "Send now",
+  "stop_repeating": "Stop repeating",
+  "stop_series": "Stop repeating the message: {{begins}}",
+  "was_for": "was for {{when}}, {{not_sent}}"
 }

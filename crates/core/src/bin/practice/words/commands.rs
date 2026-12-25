@@ -2,6 +2,7 @@
 
 use serde_json::json;
 
+use super::files::glance;
 use crate::scene::Scene;
 
 const PASSING: &str = "'   Compiling ferry-times v0.4.0'; Start-Sleep 1; '    Finished `test` profile in 1.02s'; \
@@ -20,6 +21,8 @@ const FAILING: &str = "'running 3 tests'; Start-Sleep 1; 'test keeps_header_only
 
 const SERVING: &str = "'Listening on http://localhost:8080'; foreach ($second in 1..300) { Start-Sleep 1; \
                        \"GET  /routes  200  $($second % 9 + 3) ms\" }";
+
+const SERVING_LATER: &str = "'Compiling'; Start-Sleep 3; 'Listening on http://localhost:8080'; Start-Sleep 60";
 
 const LONG: &str = r#"# Counts the departures of a winter week, route by route.
 $routes = @(
@@ -82,6 +85,61 @@ pub async fn failing(scene: &mut Scene<'_>) {
   scene
     .say("One test fails: `keeps_last_row_without_newline` finds no row where there is one.")
     .await;
+}
+
+pub async fn tests(scene: &mut Scene<'_>) {
+  scene.say("I run all tests in the background.").await;
+  let run = json!({
+    "command": format!("Start-Sleep 3; {FAILING}"),
+    "description": "Run all tests",
+    "run_in_background": true,
+  });
+  if scene.try_to("run_command", run).await.is_some() {
+    scene.say("They take a moment. I go on as soon as they are over.").await;
+  }
+}
+
+pub async fn tests_are_over(scene: &mut Scene<'_>, by_app: &str) {
+  if !by_app.contains("test result: FAILED") {
+    return scene.say("I do not see in it how the tests went.").await;
+  }
+  glance(scene, 0).await;
+  scene
+    .say("One of three tests fails: `keeps_last_row_without_newline`. The loop only keeps a row with a line end behind it.")
+    .await;
+}
+
+pub async fn serve(scene: &mut Scene<'_>) {
+  scene.say("I start the server.").await;
+  let run = json!({
+    "command": SERVING_LATER,
+    "description": "Start the server",
+    "run_in_background": true,
+    "wake": "^Listening on",
+  });
+  if scene.try_to("run_command", run).await.is_some() {
+    scene.say("I go on as soon as it listens.").await;
+  }
+}
+
+pub async fn week(scene: &mut Scene<'_>, week: u32) {
+  let run = json!({
+    "command": format!("Start-Sleep 1; 'Nothing changes in week {week}.'"),
+    "description": format!("Compare week {week}"),
+    "run_in_background": true,
+  });
+  if scene.try_to("run_command", run).await.is_some() {
+    scene.say(&format!("Week {week} is under way.")).await;
+  }
+}
+
+pub async fn next_week(scene: &mut Scene<'_>, by_app: &str) {
+  let printed = by_app.rsplit("Nothing changes in week ").next().unwrap_or_default();
+  let digits: String = printed.chars().take_while(char::is_ascii_digit).collect();
+  match digits.parse::<u32>() {
+    Ok(last) => week(scene, last.saturating_add(1)).await,
+    Err(_) => scene.say("I do not see in it which week that was.").await,
+  }
 }
 
 pub async fn background(scene: &mut Scene<'_>) {

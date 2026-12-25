@@ -3,7 +3,8 @@
 Part of [the built-in tools](../tools.md).
 
 `web_search` is done by Claude Code or Codex, with an account that is signed in there. `web_fetch` and `browser` open pages in
-[a browser](#the-browser-itself) without a window: the one reads a page once, the other uses it as a person does.
+[a browser](#the-browser-itself) without a window: the one reads a page once, the other uses it as a person does. `browser` can also
+use [pages beside the chat](#pages-beside-the-chat), which you see.
 
 All ask you first, except in Autopilot, and `browser` has [its own rules](#what-it-asks) for this computer. What comes back stands
 between two lines with a random code and is named as coming from outside, so that an agent does not take what a page says for your
@@ -118,6 +119,7 @@ await page.screenshot();
 | `page.evaluate(function)` | runs in the page itself, and gives back what can be written as JSON, at most 1 MB |
 | `page.problems()` | what the page has written to its console as an error, what it could not load and what broke in it, since the last time |
 | `browser.newPage()`, `browser.pages()`, `page.close()` | further pages, each with cookies of its own; five at most for one agent |
+| `browser.show(address)`, `browser.shown()` | [pages beside the chat](#pages-beside-the-chat): opens one, and gives those that are open there |
 | `show(value)` | puts something into the answer |
 
 A target is a number from the last look, a CSS selector, or `text=` with words that stand on the page. If a selector fits several things that
@@ -174,6 +176,53 @@ and for both tools.
   its host in it has opened it, also if a page leads there later.
 - `page.setInputFiles` gives a file away, so it follows the rules of [`read_file`](reading.md): a file outside the workspace and one that
   is likely to hold keys ask.
+
+### Pages beside the chat
+
+`page` and those of `browser.newPage()` are hidden: an agent takes them for its own checks, and nobody sees what it does there. What
+you should see, or have to do yourself, belongs into a page beside the chat.
+
+```js
+const shown = await browser.show("http://localhost:8080");
+show(await shown.look());
+await shown.click("text=Import");
+if (await shown.ask("Please choose the file. Then I look at what it says.")) show(await shown.look());
+```
+
+The script runs where every other one does. Only single acts go to the window, each once, and no script of an agent ever runs in a
+page that you see, for it could read a password while you type it. The window sends back only what was asked for: the text or the
+picture, where the page is, its title and its problems. It says itself whether an agent may be in a page, and its no is a no. What a
+page complains of at a site that is not allowed, or while you have it to yourself, no agent hears, also not once the page is back.
+
+| | |
+|---|---|
+| `browser.show(address)` | opens a page there; agents of one chat have five at most |
+| `browser.shown()` | the pages that are open there and that agents of this chat may use, also some that you have opened. Those that are yours alone are not named |
+| `look`, `click`, `fill`, `press`, `selectOption`, `mouse.wheel`, `waitForSelector`, `waitForURL`, `screenshot`, `close` | as above, with a number from the last look at this page or `text=`. No other selectors, one choice at a time, and the left button only |
+| `await shown.problems()` | as above, but asked of the window |
+| `await shown.ask("Please sign in.")` | shows you the words over the page and waits for as long as you take: `true` for "Done", `false` for "Not now". The chat waits for you meanwhile, with the dot and the notice of Windows |
+
+Everything else is only for hidden pages, and the error says what to do instead: `evaluate`, files, `hover` and sizes.
+
+What it asks is [the same](#what-it-asks), with these differences. A page can go to another site between two acts, for you use it as
+well. Then nothing is done or read there before you have allowed that site, and until then the agent is told only the site, such as
+`https://login.example`, for the rest of an address can hold the key to a sign-in. You are asked only if the page is still there: if
+it has gone back to the site that was allowed, the agent goes on there. `waitForURL` compares the whole address, so it asks too.
+Closing a page asks nothing at any site, and neither does `ask`, which only shows you the agent's words. A page of your own that you
+have let agents into does not ask again for the site where it is.
+
+The page is in the window and ends with it. An agent is told each of these, and its turn goes on:
+
+| | |
+|---|---|
+| no window is open | there is no page that you could see. It uses hidden ones, and says in its answer what only you can do |
+| the window goes while an act runs | nobody knows whether that was still done, so the agent does not simply repeat it. The page is gone, with what was typed and signed in to. It is never done in a hidden page instead |
+| you close the page, or keep it for yourself | it goes on without it |
+| you use the page, have taken it over or are asked something there | the call waits for you, and its 60 seconds stand still. The agent is told that the page may be at another place by then. Only `browser.shown()` does not wait: it says that the page is there, and where |
+| the window does not answer | after these 60 seconds the script ends |
+
+A page stays open after the turn, and when a turn is stopped. The next call finds it with `browser.shown()`, also that of a helper.
+With several windows, further pages open where the chat has some already, or else where you look at the chat.
 
 ### What script and page may do
 

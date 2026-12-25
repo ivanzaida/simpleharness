@@ -1,12 +1,17 @@
 use std::collections::HashMap;
-use std::mem;
+use std::{iter, mem};
 
 use serde_json::Value;
 use simpleharness_link::approval::Decision;
-use simpleharness_link::chat::{Entry, Picture, Question, Reply, What};
+use simpleharness_link::chat::{Compacted, Entry, Picture, Question, Reply, What};
+use simpleharness_link::commands::Command;
 use simpleharness_link::question::{Choice, Picked};
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, ToolCall, take_back};
+use simpleharness_link::woken::OfTask;
 
+use super::later;
+use super::woken::words;
 use crate::agent::{CHAT_BEGINS, Part};
 use crate::tools::present_plan::{self, told::retold};
 
@@ -25,6 +30,10 @@ const NEW_HERE: &str = "This chat went on before you came to it. Here is what wa
                         tools were used on what.";
 const BACK_AGAIN: &str = "Since you were last asked, others have worked in this chat. Here is what you missed, the \
                           oldest first, and which tools were used on what.";
+const SUMMED_UP: &str = "You have worked in this chat before. Your conversation has begun anew, because the user wanted the chat \
+                         summed up for you. This is the summary that you wrote of all that was before:";
+const SINCE_THEN: &str =
+  "Here is what was said in this chat since then, the oldest first, and which tools were used on what.";
 const AGAIN: &str = "Your last turn ended before you had said or done anything, and nobody has worked in this chat since. \
                      Here is what the user had written, in case it did not arrive.";
 const CUT_OFF: &str = "Your last answer was cut off before it was finished.";
@@ -32,9 +41,10 @@ const LAST_OF_IT: &str = "Here is the last that you had said and done in it, in 
                           conversation.";
 const LAST_OF_BOTH: &str = "Here is the last of it, with what the user has written to you meanwhile, in case it is \
                             missing in your own conversation.";
-const NOTHING_YET: &str = "Your last turn ended before you had said or done anything about the user's last message.";
+const NOTHING_YET: &str = "Your last turn ended before you had said or done anything about the last message.";
 const LEFT_OUT: &str = "(What came before this is left out, because it is too long.)\n\n";
 const NEW_MESSAGE: &str = "This is the user's new message to you:";
+const NEW_PLANNED: &str = "This is the new message to you:";
 const NUMBERED: &str = " The pictures are numbered in the order in which you get them with this.";
 const LOOK_AGAIN: &str = "Files may have changed by it, so read them before you rely on them.";
 
@@ -47,11 +57,16 @@ pub(super) struct History {
   /// These are still the entries of a turn of its own. Its helpers can go on for a moment after the end of it.
   own: bool,
   silent: bool,
+  own_summary: Option<String>,
+  is_summing_up: bool,
   keeps_what_was_cut_off: bool,
   cut_off: CutOff,
   before: Vec<Item>,
+  app_said: Option<Item>,
   /// `None` if the agent has it already.
   message: Option<Item>,
+  app_said_last: Option<Item>,
+  is_planned: bool,
   since: Vec<Item>,
   agent: String,
   is_own_turn: bool,
@@ -73,6 +88,8 @@ struct Item {
   pictures: Vec<Picture>,
   arrived: bool,
   refused: u32,
+  retold: Option<String>,
+  command: Option<Command>,
 }
 
 impl Item {
@@ -84,6 +101,17 @@ impl Item {
       pictures: Vec::new(),
       arrived: false,
       refused: 0,
+      retold: None,
+      command: None,
+    }
+  }
+
+  fn of_app(all: &[OfTask]) -> Self {
+    let refs: Vec<_> = all.iter().collect();
+    let retold: Vec<_> = all.iter().map(words::retold).collect();
+    Self {
+      retold: Some(retold.join("\n")),
+      ..Self::new(APP.into(), words::told(&refs, false), Kind::Words)
     }
   }
 
@@ -91,6 +119,21 @@ impl Item {
     Self {
       pictures,
       ..Self::new(PERSON.into(), text, Kind::Words)
+    }
+  }
+
+  fn with(self, command: Option<Command>) -> Self {
+    let retold = match &command {
+      Some(Command::Skill { name, file }) => Some(format!(
+        "{}\n(with the skill `{name}`, which is in `{file}`)",
+        self.text
+      )),
+      _ => None,
+    };
+    Self {
+      retold,
+      command,
+      ..self
     }
   }
 
@@ -107,6 +150,7 @@ enum Kind {
 }
 
 const PERSON: &str = "User";
+const APP: &str = "App";
 
 impl History {
   /// `last` is the last turn of its own conversation, and only entries after its beginning are to be added. `lost` is
@@ -119,10 +163,15 @@ impl History {
       others: false,
       own: last.is_some(),
       silent: last.is_some(),
+      own_summary: None,
+      is_summing_up: false,
       keeps_what_was_cut_off,
       cut_off: CutOff::default(),
       before: Vec::new(),
+      app_said: None,
       message: None,
+      app_said_last: None,
+      is_planned: false,
       since: Vec::new(),
       agent: String::new(),
       is_own_turn: false,
@@ -137,14 +186,14 @@ impl History {
   }
 
   pub fn add(&mut self, entry: Entry) {
-    self.own &= !matches!(entry.what, What::Said(_) | What::Begun(_));
+    self.own &= !matches!(entry.what, What::Said(_) | What::Woken(_) | What::Begun(_));
     if self.own {
       self.silent &= match &entry.what {
         What::Step(step) => !shows_that_it_was_told(step),
         // These can come before the step of their call, and after a stop that does not come any more.
         What::Asked { .. } | What::Changed(_) => false,
         // It is taken after a call.
-        What::SaidMeanwhile(_) => false,
+        What::SaidMeanwhile(_) | What::WokenMeanwhile(_) => false,
         // Only that it begins. The rest can come late, from a helper of the turn before.
         What::Helped(helped) => !matches!(helped.what, HelperNews::Begun { .. }),
         _ => true,
@@ -157,7 +206,11 @@ impl History {
           (true, true) => self.cut_off = CutOff::default(),
           (true, false) => {}
         },
-        What::SaidMeanwhile(text) => self.cut_off.0.push(Item::of_person(text, entry.pictures)),
+        What::SaidMeanwhile(text) => {
+          let text = later::told(entry.planned_by.as_ref(), text);
+          self.cut_off.0.push(Item::of_person(text, entry.pictures));
+        }
+        What::WokenMeanwhile(all) => self.cut_off.0.push(Item::of_app(&all)),
         What::Ended(Ended::Done) => self.cut_off = CutOff::default(),
         _ => {}
       }
@@ -170,12 +223,24 @@ impl History {
     }
     match entry.what {
       What::Said(text) => {
-        self.before.extend(self.message.take());
-        self.before.append(&mut self.since);
-        self.message = Some(Item::of_person(text, entry.pictures));
+        self.is_all_over();
+        self.app_said = self.app_said_last.take();
+        self.is_planned = entry.planned_by.is_some();
+        let text = later::told(entry.planned_by.as_ref(), text);
+        self.message = Some(Item::of_person(text, entry.pictures).with(entry.command));
       }
-      What::SaidMeanwhile(text) => self.since.push(Item::of_person(text, entry.pictures)),
+      What::Woken(all) => {
+        // Of a chat that begins from another, the message behind it can be missing.
+        self.since.extend(self.app_said_last.take());
+        self.app_said_last = Some(Item::of_app(&all));
+      }
+      What::SaidMeanwhile(text) => {
+        let text = later::told(entry.planned_by.as_ref(), text);
+        self.since.push(Item::of_person(text, entry.pictures));
+      }
+      What::WokenMeanwhile(all) => self.since.push(Item::of_app(&all)),
       What::Begun(begun) => {
+        self.is_about_what_the_app_said();
         self.is_own_turn = begun.agent == self.name && begun.account == self.account;
         self.others |= !self.is_own_turn;
         (self.heard, self.named) = (false, false);
@@ -195,7 +260,7 @@ impl History {
             use_tools(&mut self.since, &who, &step);
           }
         }
-        HelperNews::Ended(_) => {}
+        HelperNews::Woken(_) | HelperNews::Ended(_) => {}
       },
       What::Asked { question, .. } => {
         self.questions.insert(entry.number, question);
@@ -205,12 +270,21 @@ impl History {
           (Some(Question::Choices(choices)), Reply::Picked(picked)) => picks(&choices, &picked),
           (Some(Question::Plan(plan)), Reply::Plan(reply)) => retold(&plan, Some(&reply)),
           (Some(Question::Plan(plan)), Reply::Dropped) => retold(&plan, None),
+          (Some(Question::InPage(asked)), reply) => {
+            let answer = match reply {
+              Reply::InPage { done: true } => "done",
+              _ => "not now",
+            };
+            format!("(was asked in a page at {}: \"{}\": {answer})", asked.site, asked.words)
+          }
           (_, Reply::Decision(Decision::Deny { why: Some(why) })) => format!("(said no to a call: {why})"),
           _ => return,
         };
         self.push(PERSON.into(), words, Kind::Words);
       }
-      What::Changed(_) | What::Withdrawn { .. } | What::GoesOnFrom { .. } => {}
+      What::Compacts { by, .. } => self.is_summing_up = by.agent == self.name && by.account == self.account,
+      What::Compacted(Compacted::Done { summary }) if self.is_summing_up => self.begins_with(summary),
+      What::Compacted(_) | What::Changed(_) | What::Withdrawn { .. } | What::GoesOnFrom { .. } => {}
       What::Ended(ended) => {
         if self.is_own_turn {
           self.count(&ended);
@@ -226,9 +300,52 @@ impl History {
     }
   }
 
+  fn begins_with(&mut self, summary: String) {
+    let anew = Self::of(&self.name, &self.account, None, self.lost, self.keeps_what_was_cut_off);
+    *self = Self {
+      own_summary: Some(summary),
+      helpers: mem::take(&mut self.helpers),
+      ..anew
+    };
+  }
+
+  pub fn asks_for_summary(&mut self, request: String) {
+    self.since.extend(self.app_said_last.take());
+    self.is_all_over();
+    self.app_said = Some(Item::new(APP.into(), request, Kind::Words));
+  }
+
+  pub fn is_about_what_the_app_said(&mut self) {
+    if let Some(app_said) = self.app_said_last.take() {
+      self.is_all_over();
+      self.app_said = Some(app_said);
+    }
+  }
+
+  /// Not of a message that is a part of the chat: that was for somebody else, and what it named can be gone by now.
+  pub fn spell_out(&mut self, told: impl FnOnce(&Command, &str) -> Result<String, Told>) -> Result<(), Told> {
+    if let Some(message) = &mut self.message
+      && let Some(command) = &message.command
+    {
+      message.text = told(command, &message.text)?;
+    }
+    Ok(())
+  }
+
+  fn is_all_over(&mut self) {
+    self.before.extend(self.app_said.take());
+    self.before.extend(self.message.take());
+    self.before.append(&mut self.since);
+  }
+
   fn count(&mut self, ended: &Ended) {
     let anew = self.anew;
-    let all = self.before.iter_mut().chain(&mut self.message).chain(&mut self.since);
+    let all = self
+      .before
+      .iter_mut()
+      .chain(&mut self.app_said)
+      .chain(&mut self.message);
+    let all = all.chain(&mut self.since);
     let all = all.chain(&mut self.cut_off.0);
     match ended {
       _ if self.heard || has_arrived(self.named, ended) => all.for_each(|item| item.arrived = true),
@@ -254,6 +371,12 @@ impl History {
   }
 
   pub fn told(mut self) -> Vec<Part<Picture>> {
+    let also = self.app_said_last.take();
+    for item in self.before.iter_mut().chain(&mut self.since) {
+      if let Some(retold) = item.retold.take() {
+        item.text = retold;
+      }
+    }
     let mut room = Room {
       full: MOST_TOLD,
       shortened: MOST_TOLD_SHORTENED,
@@ -285,8 +408,12 @@ impl History {
     let order = [&self.before, &cut_off, &self.since].map(|items| order_with(items));
     let begun = written(&self.since, cut[0]);
     let [pictures_before, pictures_since] = [&cut_off, &self.since].map(|items| pictures(items));
-    let cut_off = last_of_it(&cut_off, cut[1], order[1]);
-    let Some(mut message) = self.message else {
+    let cut_off = match &self.own_summary {
+      Some(summary) => format!("{SUMMED_UP}\n\n<summary>\n{summary}\n</summary>"),
+      None => last_of_it(&cut_off, cut[1], order[1]),
+    };
+    let also = also.map(|item| from_app(item.text));
+    if self.message.is_none() && self.app_said.is_none() {
       let ended = match (self.silent, cut_off.is_empty()) {
         (true, _) => format!("{NOTHING_YET} "),
         (false, true) => format!("{CUT_OFF} "),
@@ -301,11 +428,13 @@ impl History {
           numbered = order[2],
         ),
       };
-      return vec![new(prompt, [pictures_before, pictures_since].concat())];
-    };
+      let again = new(prompt, [pictures_before, pictures_since].concat());
+      return iter::once(again).chain(also).collect();
+    }
     let mut parts = blocks(&self.before);
     if let [first, ..] = &mut parts[..] {
       let intro = match (self.is_back, self.others) {
+        _ if self.own_summary.is_some() => format!("{SINCE_THEN} {LOOK_AGAIN}"),
         (false, _) => format!("{NEW_HERE} {LOOK_AGAIN}"),
         (true, true) => format!("{BACK_AGAIN} {LOOK_AGAIN}"),
         (true, false) => AGAIN.into(),
@@ -324,20 +453,44 @@ impl History {
         ..earlier(cut_off)
       });
     }
+    let new_message = if self.is_planned { NEW_PLANNED } else { NEW_MESSAGE };
     if let [.., last] = &mut parts[..] {
       let ends = if self.before.is_empty() { "" } else { "\n</chat>" };
-      last.text.push_str(&format!("{ends}\n\n{NEW_MESSAGE}"));
+      last.text.push_str(ends);
+      if self.app_said.is_none() {
+        last.text.push_str(&format!("\n\n{new_message}"));
+      }
     }
-    let mut prompt = message.text;
-    if !begun.is_empty() {
-      prompt.push_str(&format!(
-        "\n\n<begun>\n{begun}</begun>\n\nWhat stands in <begun> was already done for this message, and then cut off. \
-         {LOOK_AGAIN}{numbered} Finish it.",
+    let mut app_said = self.app_said.map(|item| from_app(item.text));
+    let mut message = self.message.map(|item| new(item.text, item.pictures));
+    if let (Some(app_said), Some(_)) = (&mut app_said, &message) {
+      app_said.text.push_str(&format!("\n\n{new_message}"));
+    }
+    let begun = (!begun.is_empty()).then(|| {
+      let was_done = match message {
+        Some(_) => "done for this message",
+        None => "said and done about this",
+      };
+      let text = format!(
+        "<begun>\n{begun}</begun>\n\nWhat stands in <begun> was already {was_done}, and then cut off. {LOOK_AGAIN}\
+         {numbered} Finish it.",
         numbered = order[2],
-      ));
-    }
-    message.pictures.extend(pictures_since);
-    parts.push(new(prompt, message.pictures));
+      );
+      Part {
+        images: pictures_since,
+        ..earlier(text)
+      }
+    });
+    let begun = match (&mut message, begun) {
+      (Some(message), Some(begun)) => {
+        message.text.push_str(&format!("\n\n{}", begun.text));
+        message.images.extend(begun.images);
+        None
+      }
+      (_, begun) => begun,
+    };
+    let new = app_said.into_iter().chain(message).chain(begun).chain(also);
+    parts.extend(new);
     parts
   }
 }
@@ -351,6 +504,16 @@ fn earlier(text: String) -> Part<Picture> {
     text,
     images: Vec::new(),
     is_earlier: true,
+    is_from_app: false,
+  }
+}
+
+fn from_app(text: String) -> Part<Picture> {
+  Part {
+    text,
+    images: Vec::new(),
+    is_earlier: false,
+    is_from_app: true,
   }
 }
 
@@ -359,6 +522,7 @@ fn new(text: String, images: Vec<Picture>) -> Part<Picture> {
     text,
     images,
     is_earlier: false,
+    is_from_app: false,
   }
 }
 
@@ -607,6 +771,9 @@ mod tests {
   use serde_json::json;
   use simpleharness_link::chat::{Begun, Changed};
   use simpleharness_link::question::Who;
+  use simpleharness_link::told::Told;
+  use simpleharness_link::turn::Failure;
+  use simpleharness_link::woken::TaskEnd;
 
   use super::*;
 
@@ -657,6 +824,8 @@ mod tests {
         at: 0,
         what,
         pictures: Vec::new(),
+        planned_by: None,
+        command: None,
       });
     }
     in_one(&history.told())
@@ -688,6 +857,8 @@ mod tests {
           at: 0,
           what,
           pictures: Vec::new(),
+          planned_by: None,
+          command: None,
         });
       }
       in_one(&history.told())
@@ -730,6 +901,105 @@ mod tests {
       let told = told_again(done);
       assert!(told.starts_with(CUT_OFF), "{told}");
     }
+  }
+
+  #[test]
+  fn conversation_history_has_the_app_beside_the_person_and_never_as_them() {
+    let of = |task| OfTask {
+      task,
+      who: Who {
+        agent: "Codex".into(),
+        helper_of: None,
+        helper: None,
+      },
+      call: "1".into(),
+      command: format!("test {task}"),
+      begun: 0,
+      ended: Some(TaskEnd {
+        code: 1,
+        at: 2000,
+        left_running: false,
+      }),
+      lines: Vec::new(),
+      more_lines: 0,
+      printed: format!("prints {task}"),
+    };
+    let failed = || {
+      What::Ended(Ended::Failed(Failure {
+        kind: FailureKind::Other,
+        told: Told::said("It broke."),
+      }))
+    };
+    let told = |name: &str, last: Option<u64>, keeps: bool, tries_again: bool, entries: Vec<What>| {
+      let mut history = History::of(name, "a", last, 0, keeps);
+      for (number, what) in (2..).zip(entries) {
+        history.add(Entry {
+          number,
+          at: 0,
+          what,
+          pictures: Vec::new(),
+          planned_by: None,
+          command: None,
+        });
+      }
+      if !tries_again {
+        history.is_about_what_the_app_said();
+      }
+      let parts = history.told();
+      let from_app = parts.iter().filter(|part| part.is_from_app).count();
+      (in_one(&parts), from_app)
+    };
+    let hello = || What::Step(Step::Text("Hello.".into()));
+    let retold = |task| {
+      format!("[App]\n(the app said: background task {task}, `test {task}`, has ended with exit code 1 after 2.0 s)")
+    };
+
+    let begun_by_the_app_and_failed = vec![
+      said("Test it."),
+      begun("Codex"),
+      What::Ended(Ended::Done),
+      What::Woken(vec![of(1)]),
+      begun("Codex"),
+      hello(),
+      failed(),
+      What::Woken(vec![of(2)]),
+    ];
+    let (text, from_app) = told("Claude Code", None, true, true, begun_by_the_app_and_failed.clone());
+    assert_eq!(from_app, 2);
+    let (chat, rest) = text.split_once("\n</chat>\n\n").unwrap();
+    assert!(chat.ends_with("[User]\nTest it."), "{text}");
+    let places = [
+      "prints 1",
+      "<begun>\n[Codex]\nHello.\n(could not go on: It broke.)",
+      "prints 2",
+    ];
+    let places = places.map(|what| rest.find(what).unwrap_or_else(|| panic!("no {what:?} in {text}")));
+    assert!(places.is_sorted(), "{text}");
+    assert!(!text.contains(NEW_MESSAGE), "{text}");
+
+    let (text, from_app) = told("Claude Code", None, true, false, begun_by_the_app_and_failed);
+    assert_eq!(from_app, 1);
+    assert!(
+      text.contains(&retold(1)) && !text.contains("prints 1") && text.contains("prints 2"),
+      "{text}"
+    );
+
+    let own_that_was_cut_off = vec![
+      hello(),
+      What::WokenMeanwhile(vec![of(1)]),
+      What::Ended(Ended::Stopped),
+      What::Woken(vec![of(2)]),
+      said("Go on."),
+    ];
+    let (text, from_app) = told("Codex", Some(1), false, false, own_that_was_cut_off);
+    assert_eq!(from_app, 1);
+    let (cut_off, rest) = text.split_once("</cut-off>\n\n").unwrap();
+    assert!(cut_off.contains("[App]\n") && cut_off.contains("prints 1"), "{text}");
+    assert!(cut_off.contains(LAST_OF_IT), "{text}");
+    assert!(
+      rest.contains("prints 2") && rest.ends_with(&format!("\n\n{NEW_MESSAGE}\n\nGo on.")),
+      "{text}"
+    );
   }
 
   #[test]

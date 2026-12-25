@@ -90,7 +90,11 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
   you build one. A component that stands on no page of it fails the tests.
 - `crates/app`: the desktop app, on `ui`. It fills the components with what a runner says and has no look of its own. It depends on
   `link` and never on `core`: it opens no file, starts no program and asks a runner for everything, for a runner may be on
-  another computer one day. Skill: `lurq-app-code`.
+  another computer one day. Two exceptions. The browser in the side pane, `src/web/` with `lurq_browser`, keeps a folder of its own
+  and starts the engine of Edge. `simpleharness.exe --on-screen`, `src/on_screen/`, is a program of its own that draws over the
+  programs of a person: it may ask Windows where their windows are and be told when one changes, never for a title or for what is
+  in one, and it has Explorer open a chat. In its tests, but for those named `live_...`, it stands on made-up monitors past the
+  real ones, which `SIMPLEHARNESS_MONITORS` names. Skill: `lurq-app-code`.
 - What a person reads or hears comes from `crates/ui/i18n/en/` or `crates/app/i18n/en/`, a file for each file of components or
   screen, and what many say from `common.json`: look there first. `Words::of(ctx)` gives it, in a render or a handler, never in a
   memo or an effect: `t("approval.deny")`, `t_args` with values, `t_count` with a number and the forms of a word for it, `t_parts`

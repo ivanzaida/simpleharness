@@ -11,17 +11,21 @@ use jiff::Timestamp;
 use serde_json::Value;
 use simpleharness_link::agent::{AccountUsage, Amount, Credits, Unsaid};
 use simpleharness_link::approval::{Decision, Mode, Need, Offer, Part};
-use simpleharness_link::chat::{ChatId, Goes, Message, Now, Question, Reply as Answer, What};
+use simpleharness_link::chat::{ChatId, Compacted, Entry, Goes, Message, Now, Question, Reply as Answer, What};
+use simpleharness_link::commands::{Command as Slash, Whose};
+use simpleharness_link::later::Every;
 use simpleharness_link::local::Local;
-use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, Until};
+use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Until};
+use simpleharness_link::pages::{Does, PageNow, Said, Shot};
 use simpleharness_link::project::FolderKind;
 use simpleharness_link::question::{Choice, Picked, PlanReply, ProposedPlan};
 use simpleharness_link::runner::RunnerError;
 use simpleharness_link::server::{Server, ServerPlace, ServerState};
 use simpleharness_link::settings::{AgentKind, Change, NewAccount, ServerForm, Settings, Typed, deepseek};
 use simpleharness_link::task::TaskState;
-use simpleharness_link::turn::{Ended, Failure, FailureKind, HelperNews, Step, SumsUp, ToolAnswer, ToolCall};
+use simpleharness_link::turn::{Ended, Failure, FailureKind, HelperNews, Image, Step, SumsUp, ToolAnswer, ToolCall};
 use simpleharness_link::window::Link;
+use simpleharness_link::woken::{Held, OfTask};
 use tempfile::TempDir;
 use tokio::task::spawn_blocking;
 use tokio::time::sleep;
@@ -39,22 +43,27 @@ use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const WORDS: [&str; 23] = [
+const WORDS: [&str; 28] = [
   "read",
   "edit",
   "command",
   "long",
   "failing",
   "background",
+  "tests",
+  "serve",
+  "weeks",
   "outside",
   "question",
   "questions",
   "plan",
   "propose",
   "delegate",
+  "later",
   "page",
   "browser",
   "link",
+  "pane",
   "search",
   "server",
   "broken",
@@ -188,6 +197,53 @@ impl Chatting {
   async fn say(&mut self, text: &str) {
     self.screen.say(self.chat, &self.account, text).await;
     self.turns += 1;
+  }
+
+  async fn pick(&self, command: Slash, text: &str) {
+    let say = Ask::Say {
+      chat: self.chat,
+      message: Message {
+        text: text.into(),
+        images: Vec::new(),
+        command: Some(command),
+      },
+      with: with(&self.account),
+      place: None,
+    };
+    self.screen.done(say).await;
+  }
+
+  async fn compact(&mut self, text: &str) -> Compacted {
+    let chat = self.chat;
+    let all = |screen: &Screen| -> Vec<Compacted> {
+      let entries = screen.open[&chat].entries.iter();
+      let compacted = entries.filter_map(|entry| match &entry.what {
+        What::Compacted(compacted) => Some(compacted.clone()),
+        _ => None,
+      });
+      compacted.collect()
+    };
+    let before = all(&self.screen).len();
+    self.pick(Slash::Compact, text).await;
+    self.screen.until(|screen| all(screen).len() > before).await;
+    all(&self.screen).pop().unwrap()
+  }
+
+  async fn plan_shown(&mut self) -> u64 {
+    let chat = self.chat;
+    let shown = |screen: &Screen| match screen.open[&chat].entries.last() {
+      Some(Entry {
+        number,
+        what: What::Asked {
+          question: Question::Plan(_),
+          ..
+        },
+        ..
+      }) => Some(*number),
+      _ => None,
+    };
+    self.screen.until(|screen| shown(screen).is_some()).await;
+    shown(&self.screen).unwrap()
   }
 
   async fn say_and_allow(&mut self, text: &str) -> Vec<Need> {
@@ -808,6 +864,89 @@ async fn practice_leaves_a_command_running() {
     .await;
 }
 
+fn news(what: &What) -> Option<&OfTask> {
+  match what {
+    What::Woken(all) | What::WokenMeanwhile(all) => all.first(),
+    _ => None,
+  }
+}
+
+#[tokio::test]
+async fn practice_goes_on_when_its_task_is_over_also_without_a_window() {
+  let mut practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Write)).await;
+  let needs = chatting.say_and_allow("tests").await;
+  assert!(
+    matches!(&needs[..], [Need::Command { background: true, .. }]),
+    "{needs:?}"
+  );
+  assert!(chatting.text().ends_with("I go on as soon as they are over."));
+  // Nobody looks, and nothing works in the runner but the command.
+  let chat = chatting.chat;
+  drop(chatting.screen);
+  sleep(Duration::from_secs(3)).await;
+  chatting.screen = practice.window().await;
+  chatting.screen.open(chat).await;
+  chatting.turns += 1;
+  assert_eq!(chatting.end().await, Ended::Done);
+  let entries = &chatting.open().entries;
+  let of = entries.iter().find_map(|entry| news(&entry.what)).unwrap().clone();
+  assert_eq!(of.ended.unwrap().code, 101);
+  assert!(of.printed.contains("2 passed; 1 failed"), "{of:?}");
+  let said = chatting.text();
+  assert!(
+    said.contains("> Background task 1, ") && said.contains("One of three tests fails"),
+    "{said}"
+  );
+
+  chatting.say_and_allow("serve").await;
+  chatting.turns += 1;
+  assert_eq!(chatting.end().await, Ended::Done);
+  let entries = &chatting.open().entries;
+  let of = entries.iter().rev().find_map(|entry| news(&entry.what)).unwrap();
+  assert_eq!((of.ended, &*of.lines[0]), (None, "Listening on http://localhost:8080"));
+  let stop = Ask::StopTask { chat, task: of.task };
+  chatting.screen.done(stop).await;
+  practice.kill();
+}
+
+#[tokio::test]
+async fn practice_begins_one_task_after_the_other_until_it_is_stopped() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Autopilot)).await;
+  chatting.say("weeks").await;
+  chatting.turns += 2;
+  chatting.end().await;
+  let (chat, commands) = (chatting.chat, |screen: &Screen| -> Vec<String> {
+    let entries = screen.open.values().flat_map(|open| &open.entries);
+    let news = entries.filter_map(|entry| news(&entry.what));
+    news.map(|of| of.printed.trim().to_owned()).collect()
+  });
+  let weeks = commands(&chatting.screen);
+  assert_eq!(
+    weeks[..2],
+    ["Nothing changes in week 24.", "Nothing changes in week 25."]
+  );
+  chatting.screen.done(Ask::Stop(chat)).await;
+  let is_held = |screen: &Screen| {
+    let untold = &screen.open[&chat].untold;
+    untold
+      .first()
+      .is_some_and(|untold| untold.held == Some(Held::UntilAWord))
+  };
+  chatting.screen.until(is_held).await;
+  let untold = chatting.open().untold[0].number;
+  let turns = chatting.open().ends().len();
+  let with = None;
+  chatting.screen.done(Ask::TellNow { chat, untold, with }).await;
+  chatting
+    .screen
+    .until(|screen| screen.open[&chat].ends().len() > turns)
+    .await;
+  assert!(commands(&chatting.screen).len() > weeks.len());
+  chatting.screen.done(Ask::StopAll).await;
+}
+
 #[tokio::test]
 async fn practice_reads_outside_of_the_project() {
   let practice = Practice::new().await;
@@ -935,6 +1074,38 @@ async fn practice_shows_a_plan_until_it_is_approved_and_carries_it_out() {
   let tools = chatting.tools();
   assert!(tools.ends_with(&["edit_file".into(), "write_file".into()]), "{tools:?}");
   assert_ne!(chatting.read("src/import/csv.rs"), before);
+}
+
+#[tokio::test]
+async fn practice_plans_messages_to_itself_and_does_what_they_say() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Write)).await;
+  let needs = chatting.say_and_allow("later").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  assert_eq!(chatting.tools(), ["find_tools", "schedule", "schedule", "schedule"]);
+  let [Need::Later { message, times: once }, Need::Later { times: again, .. }] = &needs[..] else {
+    panic!("{needs:?}")
+  };
+  assert!(message.starts_with("read "), "{message}");
+  assert_eq!((once.every, again.every), (None, Some(Every::Minutes(5))));
+  assert_eq!(again.end.as_ref().unwrap().times_left, 3);
+  assert!(chatting.text().contains("every 5 minutes"), "{}", chatting.text());
+
+  let chat = chatting.chat;
+  let screen = &mut chatting.screen;
+  screen.until(|screen| screen.open[&chat].planned.len() == 2).await;
+  let planned = screen.open[&chat].planned.clone();
+  assert_eq!(planned[0].planned_by.as_deref(), Some("Claude Code"));
+  let waiting = planned[0].number;
+  screen.done(Ask::SendNow { chat, waiting }).await;
+  chatting.turns += 1;
+  assert_eq!(chatting.end().await, Ended::Done);
+  assert!(
+    chatting.tools().contains(&"read_file".to_owned()),
+    "{:?}",
+    chatting.tools()
+  );
+  assert_eq!(chatting.open().planned.len(), 1);
 }
 
 #[tokio::test]
@@ -1122,6 +1293,90 @@ async fn practice_follows_a_link_to_another_site_and_comes_back() {
   }
 }
 
+async fn in_page_news(screen: &mut Screen) -> News {
+  screen.until(|screen| !screen.in_page.is_empty()).await;
+  screen.in_page.pop_front().unwrap()
+}
+
+async fn in_page(screen: &mut Screen) -> (u64, Does) {
+  match in_page_news(screen).await {
+    News::InPage { call, does, .. } => (call, does),
+    other => panic!("{other:?}"),
+  }
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn practice_shows_a_page_beside_the_chat_and_asks_for_something_there() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  for (done, end) in [(true, "You have a ticket."), (false, "Then I leave it at that.")] {
+    chatting.say("pane").await;
+    let (call, does) = in_page(&mut chatting.screen).await;
+    let Does::Show(url) = does else { panic!("{does:?}") };
+    assert_eq!((url.host_str(), url.path()), (Some("127.0.0.1"), "/tickets"));
+    let page = PageNow {
+      number: 3,
+      address: url,
+      title: "Tickets".into(),
+      let_in: false,
+      problems: Vec::new(),
+      happened: Vec::new(),
+    };
+    let says = async |chatting: &Chatting, call, said| {
+      let answer = Ok(said);
+      chatting.screen.done(Ask::PageSays { call, answer }).await;
+    };
+    let text = |text: &str| Said::Text {
+      page: page.clone(),
+      text: text.into(),
+    };
+    says(&chatting, call, Said::Done(page.clone())).await;
+    let (call, does) = in_page(&mut chatting.screen).await;
+    assert_eq!(does, Does::Look { of: None });
+    says(&chatting, call, text("[7] button \"Book\"")).await;
+    let (call, does) = in_page(&mut chatting.screen).await;
+    assert!(matches!(does, Does::Click { twice: false, .. }), "{does:?}");
+    says(&chatting, call, Said::Done(page.clone())).await;
+    let (call, does) = in_page(&mut chatting.screen).await;
+    assert_eq!(does, Does::List);
+    says(&chatting, call, Said::Pages(vec![page.clone()])).await;
+    let (call, does) = in_page(&mut chatting.screen).await;
+    assert!(matches!(does, Does::Ask(_)), "{does:?}");
+    let for_person = true;
+    chatting.screen.done(Ask::PageWaits { call, for_person }).await;
+    let chat = chatting.chat;
+    let asked = |screen: &Screen| {
+      let mut entries = screen.open[&chat].entries.iter();
+      let is_it =
+        |what: &What| matches!(what, What::Asked { question: Question::InPage(asked), .. } if asked.call == call);
+      entries.find(|entry| is_it(&entry.what)).map(|entry| entry.number)
+    };
+    chatting.screen.until(|screen| asked(screen).is_some()).await;
+    let question = asked(&chatting.screen).unwrap();
+    chatting.answer(question, Answer::InPage { done }).await;
+    assert_eq!(in_page_news(&mut chatting.screen).await, News::LeavePage(call));
+    if done {
+      let (call, _) = in_page(&mut chatting.screen).await;
+      says(&chatting, call, text("Booked: A1 for Ada")).await;
+      let (call, does) = in_page(&mut chatting.screen).await;
+      assert_eq!(does, Does::Picture(Shot::InSight));
+      let picture = Said::Picture {
+        page: page.clone(),
+        picture: Image {
+          media_type: "image/png".into(),
+          bytes: fs::read(chatting.project.join("harbour.png")).unwrap().into(),
+        },
+        is_cut: false,
+      };
+      says(&chatting, call, picture).await;
+    }
+    assert_eq!(chatting.end().await, Ended::Done);
+    assert_eq!(chatting.calls().len(), 3);
+    assert!(chatting.text().contains(end), "{}", chatting.text());
+  }
+}
+
 #[tokio::test]
 async fn practice_uses_the_tools_of_a_server() {
   let practice = Practice::new().await;
@@ -1305,6 +1560,152 @@ async fn practice_sums_up_what_is_too_much() {
 }
 
 #[tokio::test]
+async fn practice_has_skills_and_commands_to_pick() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  let project = chatting.project.display().to_string();
+  let Ok(Reply::Commands(offered)) = chatting.screen.ask(Ask::Commands(project)).await else {
+    panic!("no commands")
+  };
+  let shown: Vec<_> = offered
+    .iter()
+    .map(|one| {
+      (
+        &*one.name,
+        one.whose == Whose::Person,
+        one.has_commands,
+        one.why_not.is_some(),
+      )
+    })
+    .collect();
+  let expected = [
+    ("broken", false, false, true),
+    ("harbour-times", false, false, false),
+    ("release", false, false, false),
+    ("status", false, true, false),
+    ("deploy:site", false, false, false),
+    ("plan", true, false, false),
+    ("commit", true, false, false),
+    ("greet", true, false, false),
+  ];
+  assert_eq!(shown, expected);
+  let skill = |name: &str| {
+    let one = offered.iter().find(|one| one.name == name).unwrap();
+    Slash::Skill {
+      name: name.into(),
+      file: one.file.clone(),
+    }
+  };
+  chatting.turns += 1;
+  chatting.pick(skill("release"), "/release only a patch").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  let said = chatting.text();
+  assert!(
+    said.contains("This is what I was told with it") && said.contains("> The user wants this: only a patch"),
+    "{said}"
+  );
+  let (command, _) = chatting
+    .open()
+    .entries
+    .iter()
+    .find_map(|entry| Some((entry.command.clone()?, entry.number)))
+    .unwrap();
+  assert_eq!(command, skill("release"));
+  chatting.turns += 1;
+  chatting.pick(skill("status"), "/status").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  assert!(chatting.text().contains("None of them was run."), "{}", chatting.text());
+  assert_eq!(chatting.tools(), [""; 0]);
+
+  let refusal = chatting
+    .screen
+    .refused(Ask::Say {
+      chat: chatting.chat,
+      message: Message {
+        text: "/broken".into(),
+        images: Vec::new(),
+        command: Some(skill("broken")),
+      },
+      with: with(&chatting.account),
+      place: None,
+    })
+    .await;
+  assert!(refusal.told.sentence.contains("quotes of `description`"), "{refusal:?}");
+}
+
+#[tokio::test]
+async fn practice_changes_nothing_after_slash_plan_until_the_yes() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Autopilot)).await;
+  let before = chatting.read("src/import/csv.rs");
+  chatting.turns += 1;
+  chatting.pick(Slash::Plan, "/plan edit").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  assert!(
+    chatting.text().contains("the user wants to see a plan first"),
+    "{}",
+    chatting.text()
+  );
+  assert_eq!(chatting.read("src/import/csv.rs"), before);
+
+  chatting.turns += 1;
+  chatting.pick(Slash::Plan, "/plan Keep the last row").await;
+  let question = chatting.plan_shown().await;
+  assert_eq!(chatting.read("src/import/csv.rs"), before);
+  let yes = Answer::Plan(PlanReply::Start { allow_edits: false });
+  chatting.answer(question, yes).await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  assert_ne!(chatting.read("src/import/csv.rs"), before);
+  chatting.turns += 1;
+  chatting.pick(Slash::Review, "/review").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  assert!(
+    chatting.text().contains("> - `src/import/csv.rs`, changed"),
+    "{}",
+    chatting.text()
+  );
+}
+
+#[tokio::test]
+async fn practice_sums_up_a_chat_and_goes_on_with_that() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  chatting.say_and_allow("edit, and mind the HARBOUR-WORDS").await;
+  let failed = [
+    ("/compact limit", "is at its limit"),
+    ("/compact broken", "gave up"),
+    ("/compact nothing", "has written none"),
+    ("/compact tools", "has written none"),
+  ];
+  for (text, why) in failed {
+    match chatting.compact(text).await {
+      Compacted::Failed(failure) => assert!(failure.told.sentence.contains(why), "{failure:?}"),
+      other => panic!("{text}: {other:?}"),
+    }
+  }
+  chatting.say_and_allow("Hello?").await;
+  assert!(!chatting.text().contains("my summary"), "it still has all of it");
+
+  let Compacted::Done { summary } = chatting.compact("/compact the LANTERN-WORDS").await else {
+    panic!("not summed up")
+  };
+  assert!(summary.contains("To be kept: the LANTERN-WORDS"), "{summary}");
+  chatting.say_and_allow("Hello again?").await;
+  let said = chatting.text();
+  assert!(
+    said.contains("I have only my summary") && said.contains("LANTERN-WORDS"),
+    "{said}"
+  );
+  assert!(!said.contains("HARBOUR-WORDS"), "{said}");
+  let has_all = chatting
+    .open()
+    .entries
+    .iter()
+    .any(|entry| entry.what == What::Said("edit, and mind the HARBOUR-WORDS".into()));
+  assert!(has_all, "the chat keeps everything");
+}
+
+#[tokio::test]
 async fn practice_makes_a_long_chat() {
   let practice = Practice::new().await;
   let mut chatting = practice.chat(None).await;
@@ -1373,6 +1774,7 @@ async fn practice_goes_back_and_begins_a_chat_from_another() {
   let message = |text: &str| Message {
     text: text.into(),
     images: Vec::new(),
+    command: None,
   };
   let back = Ask::GoBack {
     chat,

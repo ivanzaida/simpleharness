@@ -12,6 +12,7 @@ pub mod mode_menu;
 pub mod models;
 mod naming;
 pub mod new;
+pub mod own_message;
 pub mod picture;
 pub mod plan;
 pub mod planned;
@@ -25,6 +26,7 @@ pub mod transcript;
 pub mod unanswered;
 pub mod under_box;
 pub mod waiting;
+pub mod woken;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;

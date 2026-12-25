@@ -4,25 +4,35 @@ use std::sync::{Arc, Weak};
 
 use futures_util::future::{BoxFuture, join};
 use simpleharness_link::chat::{ChatId, Message};
+use simpleharness_link::later::When;
 use simpleharness_link::messages::{Ask, Reply, With};
 use simpleharness_ui::signals::set;
 use tokio_util::sync::CancellationToken;
 
-use super::{delete, list, show_again, stand};
+use super::{OnItsWay, delete, list, show_again, stand};
+use crate::chat::message_box::editing::goes_into_the_draft;
+use crate::chat::message_box::just_put::is_put;
 use crate::known::chats::list::List;
 use crate::known::chats::stand::Stand;
 use crate::known::connection::{No, another, asking};
 use crate::known::{Editing, Edits, Inner, Known, OpenChat, lock, remembered};
 use crate::place::Place;
 
-pub fn waits(chat: &OpenChat) {
+pub fn waits(chat: &OpenChat, when: Option<When>) {
   let known = chat.known.upgrade().map(Known);
-  lock(&chat.keeping).waits_on = known.map(|known| known.0.places.now().get_untracked());
+  {
+    let mut keeping = lock(&chat.keeping);
+    keeping.waits_on = known.map(|known| known.0.places.now().get_untracked());
+    keeping.goes_at = when;
+  }
   chat.sending.set(true);
 }
 
 pub fn waits_no_more(chat: &OpenChat) {
-  lock(&chat.keeping).waits_on = None;
+  {
+    let mut keeping = lock(&chat.keeping);
+    (keeping.waits_on, keeping.goes_at) = (None, None);
+  }
   chat.sending.set(false);
   // Meanwhile a page of another project can have been opened, and it has left this chat in its own.
   if let Some(known) = chat.known.upgrade().map(Known) {
@@ -40,18 +50,23 @@ pub fn send(chat: &OpenChat) {
   let message = Message {
     text: draft.text.get_untracked(),
     images: pictures.iter().map(|picture| picture.image.clone()).collect(),
+    command: None,
   };
   if message.text.trim().is_empty() && message.images.is_empty() {
     return;
   }
   let stop = CancellationToken::new();
-  let waited_on = {
+  let begins_no_turn = chat.goes_later();
+  let (waited_on, when) = {
     let mut keeping = lock(&chat.keeping);
     if keeping.sending.is_some() {
       return;
     }
-    keeping.sending = Some(stop.clone());
-    keeping.waits_on.take()
+    keeping.sending = Some(OnItsWay {
+      stop: stop.clone(),
+      begins_no_turn,
+    });
+    (keeping.waits_on.take(), keeping.goes_at.take())
   };
   chat.sending.set(true);
   set(&chat.refused, None);
@@ -60,6 +75,8 @@ pub fn send(chat: &OpenChat) {
     known: Arc::downgrade(&known.0),
     chat: chat.clone(),
     editing,
+    when,
+    begins_no_turn,
     page_before: Some(page).filter(|page| matches!(page, Place::NewChat { .. })),
     stop,
     has_stopped: false,
@@ -72,6 +89,8 @@ struct Sending {
   known: Weak<Inner>,
   chat: OpenChat,
   editing: Option<Arc<Editing>>,
+  when: Option<When>,
+  begins_no_turn: bool,
   page_before: Option<Place>,
   stop: CancellationToken,
   has_stopped: bool,
@@ -80,6 +99,10 @@ struct Sending {
 
 /// `None` if the person took it back, or the window is gone.
 type NotTaken = Option<No>;
+
+fn is_no_longer_planned(no: Option<&No>) -> bool {
+  matches!(no, Some(No::Refused(refusal)) if refusal.told.key == "later.gone")
+}
 
 impl Sending {
   fn known(&self) -> Result<Known, NotTaken> {
@@ -110,6 +133,11 @@ impl Sending {
         if !was_refused || !self.takes_back(&known) {
           self.shows_it(&known);
         }
+        if let Some(editing) = self.editing.as_ref().filter(|_| is_no_longer_planned(no.as_ref())) {
+          goes_into_the_draft(&chat, editing);
+          // It went at a time, and the second press of a double click would send it now.
+          is_put(&known.0.clock, &chat);
+        }
         set(&chat.refused, no.map(|no| no.refusal().into()));
       }
     }
@@ -117,7 +145,7 @@ impl Sending {
     lock(&chat.keeping).sending = None;
     chat.sending.set(false);
     let is_answering = is_taken || chat.is_at_work();
-    if is_answering && self.stop.is_cancelled() && !self.has_stopped {
+    if is_answering && !self.begins_no_turn && self.stop.is_cancelled() && !self.has_stopped {
       super::stop(&chat);
     }
     show_again(&known);
@@ -139,20 +167,34 @@ impl Sending {
     if self.stop.is_cancelled() {
       return Err(None);
     }
-    let ask = match self.editing.as_ref().map(|editing| &editing.what) {
-      Some(Edits::Earlier { entry: of }) => Ask::SayInstead {
+    let edits = self.editing.as_ref().map(|editing| &editing.what);
+    let ask = match (edits, self.when.take()) {
+      (Some(Edits::Earlier { entry: of }), _) => Ask::SayInstead {
         chat: id,
         of: *of,
         message,
         with,
       },
-      Some(Edits::Waiting { row, .. }) => Ask::Say {
+      (Some(Edits::Planned { number, .. }), when) => Ask::ChangePlanned {
+        chat: id,
+        planned: *number,
+        message,
+        with,
+        when,
+      },
+      (Some(Edits::Waiting { .. }) | None, Some(when)) => Ask::Plan {
+        chat: id,
+        message,
+        with,
+        when,
+      },
+      (Some(Edits::Waiting { row, .. }), None) => Ask::Say {
         chat: id,
         message,
         with,
         place: Some(row.number),
       },
-      None => Ask::Say {
+      (None, None) => Ask::Say {
         chat: id,
         message,
         with,
@@ -163,7 +205,8 @@ impl Sending {
     let answer = tokio::select! {
       biased;
       answer = &mut said => answer,
-      () = self.stop.cancelled() => {
+      // An agent that works here has nothing to do with a message that goes later.
+      () = self.stop.cancelled(), if !self.begins_no_turn => {
         self.has_stopped = true;
         let stopped = asking(&self.known()?, Ask::Stop(id));
         join(said, stopped).await.0
@@ -277,8 +320,11 @@ pub(super) async fn bring_back(known: &Weak<Inner>, chat: &OpenChat, id: ChatId)
 }
 
 pub fn stop(chat: &OpenChat) {
-  if let Some(sending) = &lock(&chat.keeping).sending {
-    sending.cancel();
+  let works = chat.is_at_work();
+  if let Some(sending) = &lock(&chat.keeping).sending
+    && !(works && sending.begins_no_turn)
+  {
+    sending.stop.cancel();
     return;
   }
   let (Some(known), Some(id)) = (chat.known.upgrade().map(Known), chat.number.get_untracked()) else {

@@ -1,8 +1,9 @@
 use simpleharness_core::tools::log::Record;
 use simpleharness_link::approval::{Decision, Need, Special};
-use simpleharness_link::chat::{Entry, Question, Reply as Answer, What};
+use simpleharness_link::chat::{Compacted, Entry, Question, Reply as Answer, What};
 use simpleharness_link::question::PlanReply;
 use simpleharness_link::turn::{Ended, HelperNews, Step};
+use simpleharness_link::woken::OfTask;
 
 const HELPER: &str = "  | ";
 
@@ -19,6 +20,7 @@ impl Printer {
       return;
     }
     match &entry.what {
+      What::Woken(all) | What::WokenMeanwhile(all) => self.of_tasks("", all),
       What::Said(text) | What::SaidMeanwhile(text) => self.line("", &format!("\n> {}", short(text))),
       What::Begun(begun) => {
         let model = begun
@@ -36,6 +38,7 @@ impl Printer {
           self.line(HELPER, &format!("{who}: {}", short(task)));
         }
         HelperNews::Step(step) => self.step(HELPER, step, entry.at),
+        HelperNews::Woken(all) => self.of_tasks(HELPER, all),
         HelperNews::Ended(ended) => self.line(HELPER, &over(ended)),
       },
       What::Asked { who, question } => {
@@ -58,6 +61,20 @@ impl Printer {
         self.line("", &format!("{}{}", over(ended), holds.unwrap_or_default()));
       }
       What::GoesOnFrom { title, .. } => self.line("", &format!("(goes on from {title})")),
+      What::Compacts { by, .. } => self.line("", &format!("({} sums up the chat for itself)", by.agent)),
+      What::Compacted(Compacted::Done { summary }) => self.line("", &format!("(summed up: {})", short(summary))),
+      What::Compacted(_) => self.line("", "(not summed up)"),
+    }
+  }
+
+  fn of_tasks(&mut self, whose: &str, all: &[OfTask]) {
+    for of in all {
+      let what = if of.ended.is_some() {
+        "has ended"
+      } else {
+        "has printed what was waited for"
+      };
+      self.line(whose, &format!("> `{}` {what}", short(&of.command)));
     }
   }
 
@@ -132,6 +149,7 @@ fn asked(question: &Question) -> String {
       questions.join(" ")
     }
     Question::Plan(plan) => format!("shows a plan: {}", plan.title),
+    Question::InPage(asked) => format!("at {}: {}", asked.site, short(&asked.words)),
   }
 }
 
@@ -145,6 +163,7 @@ fn need(need: &Need) -> String {
     Need::Page { url } | Need::Open { url, .. } => format!("opens {url}"),
     Need::ServerTool { server, tool, .. } => format!("{tool} of {server}"),
     Need::ServerResource { server, uri } => format!("{} of {server}", uri.as_deref().unwrap_or("the list")),
+    Need::Later { message, .. } => format!("goes on later with {}", short(message)),
   }
 }
 
@@ -176,6 +195,8 @@ fn answered(reply: &Answer) -> String {
     }
     Answer::Plan(PlanReply::Start { .. }) => "approved".into(),
     Answer::Plan(PlanReply::SendBack { different }) => format!("sent back: {}", short(different)),
+    Answer::InPage { done: true } => "done".into(),
+    Answer::InPage { done: false } => "not now".into(),
     Answer::Dropped => "closed without an answer".into(),
   }
 }

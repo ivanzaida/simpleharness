@@ -826,6 +826,8 @@ fn waiting_message_that_came_into_a_chat_that_is_not_shown_is_remembered() {
   screen.wait(SECOND);
   screen.wait(SECOND);
   changing::changes(&screen.desk, &chat, number);
+  // If the clock went on before that, it would come too late, and go back into its row.
+  screen.until("it is in the box", |_| chat.editing.with_untracked(Option::is_some));
   screen.until("the message is remembered", |screen| {
     screen.wait(SECOND);
     kept("unsent")[CSV.to_string()] == *KEEP
@@ -1013,10 +1015,12 @@ fn waiting_messages_are_at_most_fifty_and_a_long_one_stays_one_row() {
     let message = Message {
       text: "One more.".to_owned(),
       images: Vec::new(),
+      command: None,
     };
     let taken = TakenOut {
       message,
       with: with_the_same(),
+      times: None,
     };
     stage.chat(CSV, |chat| chat.waits(taken, scene::claude(), None));
   }

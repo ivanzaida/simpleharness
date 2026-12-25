@@ -61,6 +61,8 @@ pub(super) fn begin_from(
       at: now,
       what,
       pictures: Vec::new(),
+      planned_by: None,
+      command: None,
     };
     insert(change, new, &entry)?;
     next += 1;
@@ -79,7 +81,7 @@ fn behind_reply_with(look: &Connection, chat: ChatId, number: u64) -> rusqlite::
   raw(look, chat, number.saturating_sub(1), |at, entry| {
     let kind = Kind::of(entry);
     let is_of_a_reply = match kind {
-      Kind::Said | Kind::GoesOnFrom => false,
+      Kind::Said | Kind::Woken | Kind::GoesOnFrom | Kind::Compacts | Kind::Compacted => false,
       Kind::Begun => !found,
       _ => true,
     };

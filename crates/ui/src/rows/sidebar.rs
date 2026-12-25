@@ -3,21 +3,27 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::{MouseButton, MouseEvent};
+use lurq::app::theme::IconSize;
 use lurq::components::{self, Row, Stack, Text};
 use lurq::core::ElementRef;
 use lurq::layout::Alignment;
 use lurq::layout::stack_alignment::StackAlignment;
+use lurq::layout::text_style::TextAlign;
 use lurq::node::{CursorIcon, Element, Style};
 use lurq::ui::{Button, ButtonPart};
 use simpleharness_link::visible::written_out;
 
 use super::cut::Tip;
 use super::{Entry, Mark, behind, cut, place, row};
+use crate::clock::Clock;
 use crate::controls::{focus, icon_button, symbol, tip_beside};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::theme::{Radius, Shade, Space, Type, height};
 use crate::words::split_path;
+
+/// So wide that the clocks of all chats stand below each other.
+const AGE: f32 = 27.0;
 
 pub fn sidebar_link(symbol_name: &'static str, label: &str) -> Entry {
   Entry {
@@ -55,6 +61,7 @@ impl ProjectRow {
       },
       chats: self.folded.map(|(chats, _)| chats),
       mark: self.folded.and_then(|(_, mark)| mark),
+      next_message: None,
       age: String::new(),
       is_selected: self.is_selected,
       has_open_menu: is_open,
@@ -75,6 +82,8 @@ pub struct ChatRow {
   pub id: Arc<str>,
   pub name: String,
   pub mark: Option<Mark>,
+  /// In milliseconds since 1970.
+  pub next_message: Option<u64>,
   pub age: String,
   pub is_selected: bool,
   pub menu: Option<Element>,
@@ -103,6 +112,7 @@ impl ChatRow {
       sign: Sign::Mark(self.mark),
       chats: None,
       mark: None,
+      next_message: self.next_message,
       age: self.age,
       is_selected: self.is_selected,
       has_open_menu: is_open,
@@ -128,6 +138,7 @@ struct Shown {
   sign: Sign,
   chats: Option<usize>,
   mark: Option<Mark>,
+  next_message: Option<u64>,
   age: String,
   is_selected: bool,
   has_open_menu: bool,
@@ -153,7 +164,7 @@ impl PartialEq for Shown {
       && Arc::ptr_eq(&self.on_click, &other.on_click)
       && (&self.id, &self.name) == (&other.id, &other.name)
       && (&self.differs_in, &self.folder) == (&other.differs_in, &other.folder)
-      && (self.sign, &self.age) == (other.sign, &other.age)
+      && (self.sign, self.next_message, &self.age) == (other.sign, other.next_message, &other.age)
       && (self.chats, self.mark) == (other.chats, other.mark)
       && (self.is_selected, self.has_open_menu) == (other.is_selected, other.has_open_menu)
   }
@@ -213,7 +224,13 @@ impl Component for SidebarRow {
         .variant(Type::Caption)
         .color(Shade::Soft)
         .nowrap()
+        .min_width(AGE)
+        .text_align(TextAlign::Right)
         .flex_shrink(0.0)
+    });
+    let next_message = shown.next_message.map(|at| {
+      let id = format!("{}-next", shown.id);
+      ctx.mount_keyed::<NextMessage>("next", Next { id, at })
     });
     let mut end = vec![
       Row::new()
@@ -285,6 +302,7 @@ impl Component for SidebarRow {
       .on_click(Keys::of(ctx).presses().once(&shown.id, move || on_click()))
       .child(sign)
       .child(name)
+      .with_children(next_message)
       .child(Stack::with(StackAlignment::CenterEnd, end))
       .id(shown.id);
     if let Some(ground) = ground {
@@ -303,6 +321,40 @@ impl Component for SidebarRow {
       row = row.on_mouse_click(MouseButton::Right, move |event: MouseEvent| on_menu((event.x, event.y)));
     }
     row
+  }
+}
+
+#[derive(PartialEq)]
+struct Next {
+  id: String,
+  at: u64,
+}
+
+/// By itself, because "tomorrow" is "today" at midnight.
+struct NextMessage {
+  clock: Clock,
+}
+
+impl Component for NextMessage {
+  type Props = Next;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self { clock: Clock::of(ctx) }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let words = Words::of(ctx);
+    let Next { id, at } = ctx.props::<Next>();
+    let (id, at) = (id.clone(), *at);
+    let when = words.at(at, self.clock.by_the_minute(), &self.clock.zone());
+    let says = words.t_args("rows.next_message", [("when", when)]);
+    let clock = Row::new()
+      .id(id)
+      .flex_shrink(0.0)
+      .describe("a11y_role", "img")
+      .describe("a11y_name", &*says)
+      .child(symbol("clock").size(IconSize::Sm));
+    tip_beside(ctx, &says).mount(ctx, clock)
   }
 }
 

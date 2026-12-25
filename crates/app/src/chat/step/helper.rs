@@ -6,6 +6,7 @@ use lurq::components::Column;
 use lurq::core::Memo;
 use lurq::node::Element;
 use simpleharness_link::visible::written_out;
+use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::step::{State, step};
 use simpleharness_ui::theme::Space;
@@ -24,6 +25,7 @@ pub struct HelperIsAtProps {
 }
 
 pub struct HelperIsAt {
+  clock: Clock,
   is_at: Memo<Option<(String, Did)>>,
 }
 
@@ -32,6 +34,7 @@ impl Component for HelperIsAt {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
+    let clock = desk.clock.clone();
     let HelperIsAtProps { chat, helper, .. } = ctx.props::<HelperIsAtProps>().clone();
     let is_at = ctx.memo(move || {
       let is_shown = desk.side.is_open(&Pane::Helpers { helper: None });
@@ -40,7 +43,7 @@ impl Component for HelperIsAt {
       let at = last_running(own)?;
       (!is_shown).then(|| (written_out(&own.by.agent).into_owned(), at.did.clone()))
     });
-    Self { is_at }
+    Self { clock, is_at }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -48,7 +51,7 @@ impl Component for HelperIsAt {
     let Some((helper, did)) = self.is_at.get() else {
       return Column::new();
     };
-    let says = did.says_of_helper(&helper, &Words::of(ctx));
+    let says = did.says_of_helper(&helper, &Words::of(ctx), &self.clock);
     Column::new()
       .width(ALL)
       .padding_top(Space::Sm)

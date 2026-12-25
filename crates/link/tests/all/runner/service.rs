@@ -26,6 +26,8 @@ pub enum Ask {
   Watch { from: u32 },
   Much { parts: u32 },
   Hold(bool),
+  Stay(bool),
+  EndWithWindows,
   About,
 }
 
@@ -61,6 +63,8 @@ pub struct Counter<const VERSION: usize> {
   number: Arc<watch::Sender<u32>>,
   counts: Arc<AtomicBool>,
   holds: AtomicBool,
+  stays: AtomicBool,
+  ends_with_windows: AtomicBool,
   turn: watch::Sender<u32>,
   together: watch::Sender<u32>,
   pub line: tokio::sync::Mutex<Vec<u32>>,
@@ -76,6 +80,8 @@ impl<const VERSION: usize> Counter<VERSION> {
       number: Arc::default(),
       counts: Arc::default(),
       holds: AtomicBool::new(false),
+      stays: AtomicBool::new(false),
+      ends_with_windows: AtomicBool::new(false),
       turn: watch::Sender::new(last),
       together: watch::Sender::default(),
       line: tokio::sync::Mutex::default(),
@@ -169,6 +175,8 @@ impl<const VERSION: usize> Service for Counter<VERSION> {
         Ask::Watch { from } => self.watch(window, from),
         Ask::Much { parts } => self.tell(window, parts),
         Ask::Hold(holds) => self.holds.store(holds, Ordering::SeqCst),
+        Ask::Stay(stays) => self.stays.store(stays, Ordering::SeqCst),
+        Ask::EndWithWindows => self.ends_with_windows.store(true, Ordering::SeqCst),
         Ask::About => {
           return Reply::About {
             process: std::process::id(),
@@ -186,5 +194,14 @@ impl<const VERSION: usize> Service for Counter<VERSION> {
 
   fn works(&self) -> bool {
     self.counts.load(Ordering::SeqCst) || self.holds.load(Ordering::SeqCst)
+  }
+
+  fn stays_for(&self) -> Option<String> {
+    let stays = self.stays.load(Ordering::SeqCst);
+    stays.then(|| "something is planned".into())
+  }
+
+  fn ends_with_its_windows(&self) -> bool {
+    self.ends_with_windows.load(Ordering::SeqCst)
   }
 }

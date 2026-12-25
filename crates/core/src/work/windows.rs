@@ -131,6 +131,7 @@ impl Windows {
       usage: self.parts.usage.follow(),
       told: HashMap::new(),
     };
+    self.parts.pages.comes(window);
     let (chats, list) = self.parts.chats.watch().await?;
     let seat = self.seat(window);
     let mut place = locked(&seat.overview);
@@ -160,9 +161,14 @@ impl Windows {
     }
   }
 
+  pub fn number(self: &Arc<Self>, window: &Window<Messages>) -> u64 {
+    self.seat(window).number
+  }
+
   pub fn looks_at(self: &Arc<Self>, window: &Window<Messages>, chat: Option<ChatId>) {
     let number = self.seat(window).number;
     self.notices.looks_at(number, chat);
+    self.parts.pages.looks_at(window, chat);
     // An ask can be heard after its window has gone, and then nobody would take this back.
     if window.gone().now_or_never().is_some() {
       self.notices.looks_at(number, None);

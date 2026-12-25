@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use simpleharness_core::agent::search::{Found, Hit, Query, SearchError, Searcher, Searchers};
 use simpleharness_core::agent::{Agent, AgentError, Browser, ClaudeCode, Codex, Endpoint};
 use simpleharness_core::browser::Options;
+use simpleharness_core::clock::windows::WindowsClock;
 use simpleharness_core::secret::Secret;
 use simpleharness_core::settings::{AgentKind, SettingsError, SettingsStore};
 use simpleharness_core::work::notices::Nobody;
@@ -114,6 +115,7 @@ fn means(data: &Path, instead: StandIns) -> io::Result<Means> {
       .map(|words| Arc::new(MadeUp { words }) as Arc<dyn Searchers>),
     usage_not_twice_within: NOT_TWICE_WITHIN,
     notifier: Arc::new(Nobody),
+    clock: Arc::new(WindowsClock::default()),
   })
 }
 

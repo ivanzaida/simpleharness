@@ -7,7 +7,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use futures_util::future::BoxFuture;
-use simpleharness_link::chat::{ChatId, Listed};
+use simpleharness_link::agent::Limit;
+use simpleharness_link::chat::{Begun, ChatId, Listed};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::told;
 use tokio::sync::Mutex;
@@ -17,6 +18,7 @@ use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
 use super::refusal::{fault, of_settings, refused};
 use super::{Parts, system};
 use crate::agent::{Agent, Browser};
+use crate::commands::OfProject;
 use crate::conversation::{Chats, Reach};
 use crate::helpers::{Equipment, Staff};
 use crate::instructions::{self, About};
@@ -27,7 +29,7 @@ use crate::skills;
 use crate::tasks::Tasks;
 use crate::tools::apply_patch::ApplyPatch;
 use crate::tools::ask_user::AskUser;
-use crate::tools::browser::UseBrowser;
+use crate::tools::browser::{Pane, UseBrowser};
 use crate::tools::change::Changes;
 use crate::tools::commands::shell::Shells;
 use crate::tools::commands::{ListTasks, RunCommand, SendToTask, StopTask, TaskOutput};
@@ -45,7 +47,7 @@ use crate::tools::{Desk, EditFile, ReadFile, Setup};
 const PATIENCE: Duration = Duration::from_secs(10);
 const PAUSE: Duration = Duration::from_millis(20);
 
-/// Without `delegate` and `present_plan`, for helpers have these too.
+/// Without `delegate`, `present_plan` and `schedule`, for helpers have these too.
 fn tools(
   parts: &Parts,
   questions: Questions,
@@ -116,7 +118,8 @@ impl Kit {
       let shells = Shells::find();
       let names = shells.names().into_iter().map(|(_, name)| name.to_owned()).collect();
       let skill = Arc::new(Skill::new(skills::Found::default()));
-      let browser = Arc::new(UseBrowser::new(parts.browser.clone(), works));
+      let pane = Pane::new(parts.pages.clone(), chat.id, questions.clone());
+      let browser = Arc::new(UseBrowser::new(parts.browser.clone(), pane, works));
       let tools = tools(&parts, questions, &tasks, shells, &browser, &skill);
       Ok(Arc::new(Self {
         project: chat.project,
@@ -137,12 +140,20 @@ impl Kit {
     self.parts.settings.now()
   }
 
+  pub fn limit_of(&self, by: &Begun) -> Option<Limit> {
+    self.parts.limits.met_by(&by.account, by.model.as_deref())
+  }
+
   pub fn reach(&self) -> Option<Reach> {
     reach(&self.parts, &self.project)
   }
 
   pub fn chats(&self) -> Arc<Chats> {
     self.parts.chats.clone()
+  }
+
+  pub fn commands(&self) -> OfProject {
+    commands(&self.parts, &self.project, self.desk.workspace().trusted())
   }
 
   pub fn shelves(&self, not_for_helpers: Option<Arc<dyn Shelf>>) -> Vec<Arc<dyn Shelf>> {
@@ -288,6 +299,15 @@ pub fn reach(parts: &Parts, project: &str) -> Option<Reach> {
     trusted: trusted(&settings, project),
     data: parts.data.clone(),
   })
+}
+
+pub fn commands(parts: &Parts, project: &str, trusted: Vec<PathBuf>) -> OfProject {
+  OfProject {
+    project: project.into(),
+    trusted,
+    data: parts.data.clone(),
+    home: parts.home.clone(),
+  }
 }
 
 pub fn is_there(project: &str) -> Result<(), Refusal> {

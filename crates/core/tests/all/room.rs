@@ -34,10 +34,13 @@ use notes::Notes;
 use office::{CLAUDE, CODEX, Cast, Office, Scene, Screen, Stage, in_time, message, says, scene, until, with};
 
 mod back;
+mod later;
 pub mod notes;
 pub mod office;
 mod plans;
 mod servers;
+mod slash;
+mod waking;
 
 const PATCH: &str = "*** Begin Patch\n*** Add File: c.txt\n+three\n*** End Patch";
 const SKILL: &str = "---\nname: greet\ndescription: How to greet.\n---\nSay hello.";
@@ -325,7 +328,7 @@ fn have_whole_names(told: &str, tools: &[ToolDefinition]) {
   says("call_tool", "that `mcp__harness__find_tools` has given you");
   // Such a tool is not offered. It is called by this name, through the other one.
   says("find_tools", "with `mcp__harness__call_tool`");
-  says("find_tools", "What there is: `notes__note_1`, ");
+  says("find_tools", "What there is: `schedule`, `notes__note_1`, ");
 }
 
 #[tokio::test]

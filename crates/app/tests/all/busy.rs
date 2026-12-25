@@ -26,6 +26,9 @@ fn shown(now: Now, ended: Option<Outcome>, commands: u32) -> Shown {
       mode: Mode::default(),
       now,
       ended,
+      next_planned: None,
+      agent_has_planned: false,
+      missed: None,
     },
     commands,
   }
@@ -35,6 +38,7 @@ fn looked_at(known: &Known, at: u64) {
   known.remembered().seen.set(Arc::new(Seen {
     all_before: 0,
     chats: BTreeMap::from([(7, at)]),
+    missed: BTreeMap::new(),
   }));
 }
 
@@ -72,6 +76,28 @@ fn busy_marks_of_what_goes_on_and_what_is_over() {
       assert_eq!(known.mark(&chat), seen, "{chat:?}, looked at");
     }
   }
+}
+
+#[test]
+fn busy_marks_of_a_message_that_was_missed_stay_until_somebody_has_seen_that() {
+  let stage = Stage::new();
+  let desk = stage.desk();
+  let known = &desk.known;
+  let missed = |now, missed| {
+    let mut shown = shown(now, Some(Outcome::Done), 0);
+    shown.chat.missed = Some(missed);
+    shown
+  };
+  looked_at(known, CHANGED);
+  assert_eq!(known.mark(&missed(Now::Idle, 500)), Some(Mark::Needs));
+  assert_eq!(known.mark(&missed(Now::Working, 500)), Some(Mark::Works));
+  known.remembered().seen.set(Arc::new(Seen {
+    chats: BTreeMap::from([(7, CHANGED)]),
+    missed: BTreeMap::from([(7, 500)]),
+    ..Seen::default()
+  }));
+  assert_eq!(known.mark(&missed(Now::Idle, 500)), None);
+  assert_eq!(known.mark(&missed(Now::Idle, 600)), Some(Mark::Needs), "another one");
 }
 
 #[test]

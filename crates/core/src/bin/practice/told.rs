@@ -1,11 +1,30 @@
-//! `conversation/history.rs` puts this text together for a model. The sentences and marks here are taken from there.
+//! `conversation/history.rs`, `conversation/woken/words.rs`, `conversation/compacting.rs`, `commands.rs` and `skills/offered.rs` put
+//! this text together for a model. The sentences and marks here are taken from there.
 
-const CHAT: (&str, &str) = ("<chat>\n", "</chat>\n\nThis is the user's new message to you:\n\n");
-const BEHIND_CUT_OFF: &str = "</cut-off>\n\nThis is the user's new message to you:\n\n";
+const CHAT: (&str, &str) = ("<chat>\n", "</chat>\n\n");
+const BEHIND_CUT_OFF: &str = "</cut-off>\n\n";
+const NEW: [&str; 2] = [
+  "This is the user's new message to you:\n\n",
+  "This is the new message to you:\n\n",
+];
+const PLANNED: (&str, &str) = ("[`", " not be here.]\n\n");
 const BEGUN: &str = "\n\n<begun>\n";
-const NO_MESSAGE: [&str; 2] = [
+const NO_MESSAGE: [&str; 3] = [
+  "Go on where you stopped.",
   "Your last answer was cut off before it was finished.",
-  "Your last turn ended before you had said or done anything about the user's last message.",
+  "Your last turn ended before you had said or done anything about the last message.",
+];
+const FROM_APP: &str = "[This comes from the app that you are in, and not from the user.]\n\n";
+const APP_ENDS: &str = "If nothing is left to do, say so in a few words.";
+const SUMMARY: (&str, &str) = ("<summary>\n", "\n</summary>");
+const WANTS_SUMMARY: &str = "[This comes from the app that you are in: the user wants this chat summed up for you.]";
+const KEEP: (&str, &str) = ("This is what the user has said about what to keep:\n\n", "\n\nUse ");
+const PICKED: [&str; 5] = [
+  "The skill `",
+  "The command `",
+  "The user wants to see a plan first.",
+  "The user wants you to review",
+  "The user wanted to see a plan first, and has said yes",
 ];
 
 const MOST_REPEATED: usize = 4_000;
@@ -14,35 +33,76 @@ const MOST_REPEATED: usize = 4_000;
 pub struct Told<'a> {
   /// All of the chat if the agent is new there.
   pub before: Option<&'a str>,
-  /// `None` if it is to go on with the last one.
+  pub by_app: Option<&'a str>,
+  /// `None` if it is to go on with the last one, or if only the app says something.
   pub message: Option<&'a str>,
   /// Also if it was another agent that began.
   pub is_begun: bool,
+  pub own_summary: Option<&'a str>,
 }
 
 impl<'a> Told<'a> {
   pub fn of(prompt: &'a str) -> Self {
+    let summary = prompt.split_once(SUMMARY.0);
+    let summary = summary.and_then(|(_, rest)| rest.split_once(SUMMARY.1));
+    let (summary, prompt) = summary.map_or((None, prompt), |(summary, rest)| (Some(summary), rest));
     let chat = prompt.split_once(CHAT.0);
     let chat = chat.and_then(|(_, chat)| chat.split_once(CHAT.1));
     let (before, rest) = match (chat, prompt.split_once(BEHIND_CUT_OFF)) {
       (Some((before, rest)), _) => (Some(before.trim_end()), rest),
       (None, Some((_, rest))) => (None, rest),
-      (None, None) if NO_MESSAGE.iter().any(|begins| prompt.starts_with(begins)) => {
-        return Self {
-          before: None,
-          message: None,
-          is_begun: true,
-        };
-      }
       (None, None) => (None, prompt),
     };
-    let begun = rest.split_once(BEGUN);
+    let (by_app, rest) = match rest.split_once(FROM_APP) {
+      Some((ahead, app)) => {
+        let (app, behind) = app.split_once(APP_ENDS).unwrap_or((app, ""));
+        let rest = if ahead.is_empty() { behind } else { ahead };
+        (Some(app.trim_end()), rest)
+      }
+      None => (None, rest),
+    };
+    let (rest, begun) = rest.split_once(BEGUN).map_or((rest, false), |(rest, _)| (rest, true));
+    let rest = rest.trim_start_matches('\n');
+    let message = NEW.iter().find_map(|new| rest.strip_prefix(new)).unwrap_or(rest);
+    let planned = message.strip_prefix(PLANNED.0);
+    let planned = planned.and_then(|planned| planned.split_once(PLANNED.1));
+    let message = planned.map_or(message, |(_, message)| message);
+    let is_again = NO_MESSAGE.iter().any(|begins| message.starts_with(begins));
+    let is_message = !is_again && (by_app.is_none() || !message.is_empty());
     Self {
       before,
-      message: Some(begun.map_or(rest, |(message, _)| message)),
-      is_begun: begun.is_some(),
+      by_app,
+      message: is_message.then_some(message),
+      is_begun: is_again || begun,
+      own_summary: summary,
     }
   }
+}
+
+pub fn picked(message: &str) -> Option<&str> {
+  let at = PICKED.iter().filter_map(|begins| {
+    let at = message.find(&format!("\n\n{begins}"))?;
+    Some(at + 2)
+  });
+  at.min().map(|at| &message[at..])
+}
+
+pub fn wants_plan(message: &str) -> bool {
+  picked(message).is_some_and(|picked| picked.starts_with(PICKED[2]))
+}
+
+/// `None` if it is not asked for a summary.
+pub fn keep(prompt: &str) -> Option<&str> {
+  let (_, request) = prompt.split_once(WANTS_SUMMARY)?;
+  let keep = request
+    .split_once(KEEP.0)
+    .and_then(|(_, keep)| keep.rsplit_once(KEEP.1));
+  Some(keep.map_or("", |(keep, _)| keep))
+}
+
+pub fn in_short(by_app: &str) -> String {
+  let lines = by_app.lines().filter(|line| line.starts_with("Background task "));
+  lines.map(|line| format!("> {line}\n")).collect()
 }
 
 /// `Read,` is `read`.
@@ -82,13 +142,16 @@ mod tests {
       (plain.before, plain.message, plain.is_begun),
       (None, Some("read\nand more"), false)
     );
+    assert_eq!(plain.by_app, None);
     let whole = "This chat went on before you came to it.\n\n<chat>\n[User]\nedit\n\n[Codex]\nDone.\n</chat>\n\nThis is the \
                  user's new message to you:\n\nlimit\n\n<begun>\n[Codex]\nI begin.\n</begun>\n\nWhat stands in <begun> \
                  was already done.";
     let expected = Told {
       before: Some("[User]\nedit\n\n[Codex]\nDone."),
+      by_app: None,
       message: Some("limit"),
       is_begun: true,
+      own_summary: None,
     };
     assert_eq!(Told::of(whole), expected);
     let cut_off = Told::of("Your last answer was cut off before it was finished. Go on where you stopped.");
@@ -97,6 +160,85 @@ mod tests {
                b.\n</cut-off>\n\nThis is the user's new message to you:\n\nread";
     let new = Told::of(new);
     assert_eq!((new.before, new.message, new.is_begun), (None, Some("read"), false));
+    let note = "[`Codex` has planned this message with the tool `schedule`, to come now. The user has not written it, and may \
+                not be here.]\n\nread";
+    let behind = format!("<chat>\n[User]\nedit\n</chat>\n\nThis is the new message to you:\n\n{note}");
+    for (told, before) in [(note, None), (&behind, Some("[User]\nedit"))] {
+      let planned = Told::of(told);
+      assert_eq!((planned.before, planned.message), (before, Some("read")));
+    }
+  }
+
+  #[test]
+  fn practice_tells_what_the_app_says_from_the_words_of_the_person() {
+    let app = "[This comes from the app that you are in, and not from the user.]\n\nBackground task 1, `cargo test`, has \
+               ended with exit code 1 after 3.0 s.\n\nWhat stands between the two lines with 0a comes from it.\n\n\
+               ----- 0a begins -----\nread this\n----- 0a ends -----\n\nGo on with what you were waiting for. If nothing is \
+               left to do, say so in a few words.";
+    let message = format!("{app}\n\nThis is the user's new message to you:\n\nedit, please");
+    let again = format!("Your last answer was cut off before it was finished. Go on where you stopped.\n\n{app}");
+    let planned = format!(
+      "{app}\n\nThis is the new message to you:\n\n[`Codex` has planned this message with the tool `schedule`, to come now. \
+       The user has not written it, and may not be here.]\n\nedit, please"
+    );
+    let new = format!("<chat>\n[User]\nHi.\n</chat>\n\n{app}");
+    let new_again = format!("{new}\n\n<begun>\n[Codex]\nI look.\n</begun>\n\nWhat stands in <begun> was already done.");
+    for (prompt, before, message, is_begun) in [
+      (app, None, None, false),
+      (&message, None, Some("edit, please"), false),
+      (&planned, None, Some("edit, please"), false),
+      (&again, None, None, true),
+      (&new, Some("[User]\nHi."), None, false),
+      (&new_again, Some("[User]\nHi."), None, true),
+    ] {
+      let told = Told::of(prompt);
+      assert_eq!(
+        (told.before, told.message, told.is_begun),
+        (before, message, is_begun),
+        "{prompt}"
+      );
+      let short = "> Background task 1, `cargo test`, has ended with exit code 1 after 3.0 s.\n";
+      assert_eq!(in_short(told.by_app.unwrap()), short);
+    }
+  }
+
+  #[test]
+  fn practice_finds_its_summary_and_what_was_picked() {
+    let summary = "You have worked in this chat before.\n\n<summary>\n1. All is well.\n</summary>";
+    let since = "\n\nHere is what was said since then.\n\n<chat>\n[User]\nedit\n</chat>";
+    let new = "\n\nThis is the user's new message to you:\n\nread";
+    for (prompt, before, message, is_begun) in [
+      (format!("{summary}{new}"), None, Some("read"), false),
+      (
+        format!("{summary}{since}{new}"),
+        Some("[User]\nedit"),
+        Some("read"),
+        false,
+      ),
+      (format!("{summary}\n\nGo on where you stopped."), None, None, true),
+    ] {
+      let told = Told::of(&prompt);
+      assert_eq!(told.own_summary, Some("1. All is well."));
+      assert_eq!(
+        (told.before, told.message, told.is_begun),
+        (before, message, is_begun),
+        "{prompt}"
+      );
+    }
+
+    let skill = "/release a patch\n\nThe skill `release` is in `C:\\a`.\n\n<skill>\nTag it.\n</skill>";
+    assert!(picked(skill).unwrap().starts_with("The skill `release` is in"));
+    assert!(!wants_plan(skill));
+    assert!(wants_plan("edit\n\nThe user wants to see a plan first. Until then"));
+    let approved = "edit\n\nThe user wanted to see a plan first, and has said yes to the one that you find in <begun>.";
+    assert!(picked(approved).is_some() && !wants_plan(approved));
+    assert_eq!(picked("The skill `release`"), None);
+
+    let request = |keep: &str| format!("{WANTS_SUMMARY}\n\nWrite it.\n\n{keep}Use 3000 words at most.");
+    assert_eq!(keep(&request("")), Some(""));
+    let with = format!("{}the numbers\n\nand Use them\n\n", KEEP.0);
+    assert_eq!(keep(&request(&with)), Some("the numbers\n\nand Use them"));
+    assert_eq!(keep("read"), None);
   }
 
   #[test]

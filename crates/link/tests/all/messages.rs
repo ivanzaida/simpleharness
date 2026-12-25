@@ -3,10 +3,16 @@ use serde_json::json;
 use simpleharness_link::agent::{AccountUsage, Amount, Credits, ExtraUsage, Money, Quota, Said, Unsaid, UsedLimit};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::{Lines, Returning, Returns, Stays};
-use simpleharness_link::chat::{Listed, Message, Now, What};
+use simpleharness_link::chat::{Listed, Message, Now, Question, Reply as Answer, What};
+use simpleharness_link::later::{Every, First, Times, When};
 use simpleharness_link::messages::{Ask, News, Reply, TakenOut, Until, With};
+use simpleharness_link::pages::{
+  AllowedPage, Does, Happened, On, PageNow, Problem, Refused, Said as PageSaid, Shot, WhyNot,
+};
+use simpleharness_link::question::{AskedInPage, Who};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Failure, FailureKind, Image, Step, ToolAnswer};
+use url::Url;
 
 #[test]
 fn message_with_an_image_is_text_and_arrives_whole() {
@@ -44,6 +50,7 @@ fn message() -> Message {
       media_type: "image/png".into(),
       bytes: [0, 159].as_slice().into(),
     }],
+    command: None,
   }
 }
 
@@ -55,8 +62,18 @@ fn with() -> With {
   }
 }
 
-fn of_going_back() -> [Ask; 6] {
+fn of_going_back() -> [Ask; 8] {
   [
+    Ask::TellNow {
+      chat: 3,
+      untold: 7,
+      with: Some(with()),
+    },
+    Ask::TellNow {
+      chat: 3,
+      untold: 7,
+      with: None,
+    },
     Ask::SayInstead {
       chat: 3,
       of: 7,
@@ -98,6 +115,9 @@ fn message_of_going_back_and_its_answer_arrive_whole() {
     mode: Mode::Write,
     now: Now::Idle,
     ended: None,
+    next_planned: None,
+    agent_has_planned: false,
+    missed: None,
   };
   let lines = Some(Lines { added: 1, removed: 2 });
   let files = [
@@ -174,8 +194,31 @@ fn message_of_going_back_is_not_taken_for_something_else_by_an_older_version() {
   assert!(read(serde_json::to_value(meanwhile).unwrap()).is_err());
 }
 
-fn of_waiting() -> [Ask; 3] {
+fn of_waiting() -> [Ask; 8] {
+  let when = |first, every| When { first, every };
   [
+    Ask::Plan {
+      chat: 3,
+      message: message(),
+      with: with(),
+      when: when(First::At("2026-12-10T09:00".into()), Some(Every::Weekday)),
+    },
+    Ask::ChangePlanned {
+      chat: 3,
+      planned: 8,
+      message: message(),
+      with: with(),
+      when: Some(when(First::InMinutes(60), Some(Every::Minutes(30)))),
+    },
+    Ask::ChangePlanned {
+      chat: 3,
+      planned: 8,
+      message: message(),
+      with: with(),
+      when: None,
+    },
+    Ask::HoldPlanned { chat: 3, planned: 8 },
+    Ask::LetGoPlanned { chat: 3, planned: 8 },
     Ask::TakeOut { chat: 3, waiting: 8 },
     Ask::PutBack {
       chat: 3,
@@ -197,8 +240,18 @@ fn message_that_waits_is_asked_for_and_comes_back_whole() {
   let taken_out = TakenOut {
     message: message(),
     with: with(),
+    times: None,
   };
-  for reply in [Reply::TookOut(Some(taken_out)), Reply::TookOut(None)] {
+  let planned = TakenOut {
+    times: Some(Times {
+      next: 1_797_000_000_000,
+      every: None,
+      clock: "18:30".into(),
+      end: None,
+    }),
+    ..taken_out.clone()
+  };
+  for reply in [Some(taken_out), Some(planned), None].map(Reply::TookOut) {
     let sent = serde_json::to_string(&reply).unwrap();
     assert_eq!(serde_json::from_str::<Reply>(&sent).unwrap(), reply, "{sent}");
   }
@@ -288,4 +341,165 @@ fn message_of_usage_takes_what_is_missing_for_not_known() {
   assert_eq!((quota.money[0].paid_in, quota.credits), (None, None));
   assert!(!quota.account_can_pay);
   assert_eq!((&all[1].said, all[1].is_asked, &all[1].unsaid), (&None, false, &None));
+}
+
+fn address(text: &str) -> Url {
+  Url::parse(text).unwrap()
+}
+
+fn all_that_is_done_in_a_page() -> Vec<Does> {
+  let (number, words) = (|| On::Number(12), || On::Text("Save".into()));
+  vec![
+    Does::Show(address("http://localhost:8080/import")),
+    Does::List,
+    Does::Look { of: None },
+    Does::Look { of: Some(number()) },
+    Does::Click {
+      on: words(),
+      twice: true,
+    },
+    Does::Fill {
+      on: number(),
+      text: "Ada \u{202e}\n".into(),
+    },
+    Does::Press {
+      on: None,
+      keys: "Control+a".into(),
+    },
+    Does::Press {
+      on: Some(number()),
+      keys: "Enter".into(),
+    },
+    Does::Choose {
+      on: number(),
+      choice: "Blue".into(),
+    },
+    Does::Scroll {
+      right: 0.0,
+      down: -600.5,
+    },
+    Does::WaitForText {
+      text: "Saved".into(),
+      is_there: false,
+      within: 10_000,
+    },
+    Does::WaitForAddress {
+      other_than: Some(address("http://localhost:8080/")),
+      within: 10_000,
+    },
+    Does::WaitForAddress {
+      other_than: None,
+      within: 0,
+    },
+    Does::Picture(Shot::InSight),
+    Does::Picture(Shot::Whole),
+    Does::Picture(Shot::Only(words())),
+    Does::Problems,
+    Does::Ask("Please sign in.".into()),
+    Does::Close,
+  ]
+}
+
+#[test]
+fn message_to_a_page_arrives_whole() {
+  let page = AllowedPage {
+    number: 3,
+    site: "http://localhost:8080".into(),
+  };
+  let who = Who {
+    agent: "Codex".into(),
+    helper_of: Some("Claude Code".into()),
+    helper: Some(1),
+  };
+  let mut all = vec![News::LeavePage(u64::MAX)];
+  for does in all_that_is_done_in_a_page() {
+    all.push(News::InPage {
+      call: u64::MAX,
+      chat: 7,
+      who: who.clone(),
+      page: (!matches!(does, Does::Show(_) | Does::List)).then(|| page.clone()),
+      does,
+    });
+  }
+  for news in all {
+    let sent = serde_json::to_string(&news).unwrap();
+    assert_eq!(serde_json::from_str::<News>(&sent).unwrap(), news, "{sent}");
+  }
+}
+
+#[test]
+fn message_from_a_page_arrives_whole() {
+  let there = address("https://harbour-office.example/berths?month=1");
+  let happened = |what| Happened {
+    site: "https://harbour-office.example".into(),
+    what,
+  };
+  let page = PageNow {
+    number: 3,
+    address: there.clone(),
+    title: "Harbour office".into(),
+    let_in: true,
+    problems: vec![Problem {
+      number: 9,
+      site: "https://harbour-office.example".into(),
+      text: "Uncaught: TypeError: a is null".into(),
+    }],
+    happened: vec![
+      happened(Refused::Dialog("Really?".into())),
+      happened(Refused::File),
+      happened(Refused::Window(there.clone())),
+      happened(Refused::Download(there.clone())),
+      happened(Refused::Program(address("mailto:a@b.example"))),
+    ],
+  };
+  let answers = [
+    Ok(PageSaid::Pages(vec![page.clone(), page.clone()])),
+    Ok(PageSaid::Done(page.clone())),
+    Ok(PageSaid::Text {
+      page: page.clone(),
+      text: "[4] button \"Go on\"".into(),
+    }),
+    Ok(PageSaid::Picture {
+      page,
+      picture: Image {
+        media_type: "image/jpeg".into(),
+        bytes: [255, 216, 0].as_slice().into(),
+      },
+      is_cut: true,
+    }),
+    Ok(PageSaid::Closed),
+    Err(WhyNot::NoPages),
+    Err(WhyNot::Closed),
+    Err(WhyNot::OnlyTheirs),
+    Err(WhyNot::OnlyTheyClose),
+    Err(WhyNot::Elsewhere(there)),
+    Err(WhyNot::TooLate),
+    Err(WhyNot::Failed("There is no \"Save\".".into())),
+  ];
+  let mut asks: Vec<_> = answers
+    .into_iter()
+    .map(|answer| Ask::PageSays { call: u64::MAX, answer })
+    .collect();
+  asks.extend([true, false].map(|for_person| Ask::PageWaits { call: 1, for_person }));
+  for ask in asks {
+    let sent = serde_json::to_string(&ask).unwrap();
+    let heard: Ask = serde_json::from_str(&sent).unwrap();
+    assert_eq!(format!("{heard:?}"), format!("{ask:?}"), "{sent}");
+  }
+}
+
+#[test]
+fn message_that_asks_the_person_in_a_page_and_its_answer_arrive_whole() {
+  let asked = Question::InPage(AskedInPage {
+    call: 5,
+    site: "https://harbour-office.example".into(),
+    words: "Please sign in.".into(),
+  });
+  let sent = serde_json::to_string(&asked).unwrap();
+  assert_eq!(serde_json::from_str::<Question>(&sent).unwrap(), asked, "{sent}");
+  for done in [true, false] {
+    let sent = serde_json::to_value(Answer::InPage { done }).unwrap();
+    assert_eq!(sent, json!({"in_page": {"done": done}}));
+    assert_eq!(serde_json::from_value::<Answer>(sent).unwrap(), Answer::InPage { done });
+  }
 }
