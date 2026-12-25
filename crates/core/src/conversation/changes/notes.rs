@@ -26,6 +26,8 @@ pub(in crate::conversation) struct Note {
   call: String,
   steps: Vec<Step>,
   beside: Vec<String>,
+  #[serde(default)]
+  new_folders: Vec<String>,
 }
 
 impl Note {
@@ -35,6 +37,7 @@ impl Note {
       call: what.call.clone(),
       steps: steps(files, &what.files),
       beside: what.beside().map(|path| path.to_string_lossy().into_owned()).collect(),
+      new_folders: what.new_folders.clone(),
     }
   }
 
@@ -159,7 +162,9 @@ pub(in crate::conversation) async fn settle(
       if !steps.is_empty() {
         let uncounted = Uncounted::new(&files, done(&note.who, &steps));
         files = uncounted.files.clone();
-        calls.push((left, &note.call, Kept::of(&note.who, &steps), uncounted));
+        let mut kept = Kept::of(&note.who, &steps);
+        kept.add_new_folders(&note.new_folders);
+        calls.push((left, &note.call, kept, uncounted));
       }
     }
   }

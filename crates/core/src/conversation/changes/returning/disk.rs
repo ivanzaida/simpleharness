@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+use std::fs;
 use std::io::{self, Read};
 use std::path::PathBuf;
 use std::thread;
@@ -7,7 +9,7 @@ use simpleharness_link::changes::Stays;
 use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
 
 use super::super::Version;
-use super::super::kept::{KeptFile, small};
+use super::super::kept::{KeptFile, place_of_folder, small};
 use crate::tools::log::hash;
 use crate::tools::path::{Place, Workspace, holds_keys, open};
 use crate::tools::replacement::open_to_replace;
@@ -50,7 +52,7 @@ impl Disk {
 
   pub fn stand(&self, at: &str, file: &KeptFile, is_kept: bool) -> Stand {
     let now = file.is.as_ref().or(file.was.as_ref());
-    let Some(place) = now.and_then(|now| self.reach(at, now)) else {
+    let Some(place) = now.and_then(|now| self.reach(at, &now.full)) else {
       return Stand::Stays(Stays::OutOfReach);
     };
     let found = self.patiently(|| look(&place, file));
@@ -67,9 +69,29 @@ impl Disk {
     })
   }
 
+  pub fn remove_empty(&self, folders: &BTreeSet<String>) -> RemovedFolders {
+    let mut removed = RemovedFolders::default();
+    // Backwards, so that what is below a folder goes before it.
+    for folder in folders.iter().rev() {
+      let Some(place) = self.reach(&small(folder), folder) else {
+        continue;
+      };
+      match self.patiently(|| fs::remove_dir(&place.full)) {
+        Ok(()) => removed.folders.push(place.full),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => {
+          tracing::debug!(%error, folder, "a folder that was made for a file stays");
+          continue;
+        }
+      }
+      removed.places.insert(place_of_folder(folder));
+    }
+    removed
+  }
+
   /// `None` also if a link has come in the way since.
-  fn reach(&self, at: &str, now: &Version) -> Option<Place> {
-    let place = self.workspace.as_ref()?.look_up(&now.full).ok()?;
+  fn reach(&self, at: &str, full: &str) -> Option<Place> {
+    let place = self.workspace.as_ref()?.look_up(full).ok()?;
     let is_there = !place.outside && small(&place.full.to_string_lossy()) == at;
     is_there.then_some(place)
   }
@@ -82,6 +104,13 @@ impl Disk {
       }
     }
   }
+}
+
+#[derive(Default)]
+pub(super) struct RemovedFolders {
+  /// Also of those that somebody else has removed.
+  pub places: BTreeSet<String>,
+  pub folders: Vec<PathBuf>,
 }
 
 fn is_held(error: &io::Error) -> bool {
