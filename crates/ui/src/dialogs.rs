@@ -119,6 +119,7 @@ type Open<D> = Arc<[Opened<D>]>;
 
 struct Inner<D> {
   all: Signal<Open<D>>,
+  drawn: Mutex<Open<D>>,
   open: Truth<Vec<Opened<D>>, Open<D>>,
   next: AtomicU64,
 }
@@ -132,6 +133,7 @@ impl<D: Dialog> Default for Dialogs<D> {
     };
     Self(Arc::new(Inner {
       all,
+      drawn: Mutex::default(),
       open: Truth::new(Vec::new(), |open: &Vec<Opened<D>>| open.as_slice().into(), show),
       next: AtomicU64::new(1),
     }))
@@ -196,12 +198,29 @@ impl<D: Dialog> Dialogs<D> {
     self.topmost().is_some()
   }
 
+  pub fn has(&self, dialog: &D) -> bool {
+    self.0.all.with_untracked(|open| is_in(open, dialog))
+  }
+
+  /// One that another thread closes can be drawn for some frames more, and the focus is in it until then.
+  pub fn has_or_still_draws(&self, dialog: &D) -> bool {
+    self.has(dialog) || is_in(&self.drawn(), dialog)
+  }
+
+  fn drawn(&self) -> MutexGuard<'_, Open<D>> {
+    self.0.drawn.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
   pub(crate) fn topmost(&self) -> Option<Entered> {
     self
       .0
       .all
       .with_untracked(|open| open.last().map(|opened| opened.entered.clone()))
   }
+}
+
+fn is_in<D: Dialog>(open: &[Opened<D>], dialog: &D) -> bool {
+  open.iter().any(|opened| opened.dialog == *dialog)
 }
 
 pub(crate) struct Host<D> {
@@ -219,6 +238,7 @@ impl<D: Dialog> Component for Host<D> {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let open = self.dialogs.all().get();
+    self.dialogs.drawn().clone_from(&open);
     Column::new().with_children(open.iter().map(|opened| D::draw(ctx, opened.clone())))
   }
 }

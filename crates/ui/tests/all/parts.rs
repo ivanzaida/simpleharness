@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::MouseButton;
+use lurq::app::events::{ClipboardContent, MouseButton};
 use lurq::app::{App, Tree};
 use lurq::components::{Column, Row, Text};
 use lurq::core::Signal;
@@ -31,6 +31,7 @@ use simpleharness_ui::screen::{PATIENCE, now};
 use simpleharness_ui::step::{Opens, State, Word, step, sums_up, unanswered};
 use simpleharness_ui::theme::{self, Shade, Space};
 
+use crate::coloured::painted_in;
 use crate::controls::{Paper, rgb};
 use crate::drawn::{THEMES, inside, symbols};
 use crate::support::Screen;
@@ -136,9 +137,12 @@ fn parts_are_as_large_as_drawn() {
       .child(named("no-answer", unanswered(&words, None, None)))
       .child(named("sums-up", sums_up(&words, now())))
       .child(named("summed-up", summed_up(&words, "DeepSeek")))
-      .child(named("failed", failed("DeepSeek does not accept the key.", again())))
+      .child(named(
+        "failed",
+        failed(ctx, "DeepSeek does not accept the key.", again()),
+      ))
       .child(named("working", working("Starting it again…")))
-      .child(named("stopped", stopped("You stopped Codex here.", again())))
+      .child(named("stopped", stopped(ctx, "You stopped Codex here.", again())))
       .child(refused(ctx, "close", "timetable.pdf was left out.", || {}).id("refused"))
       .into()
   });
@@ -268,7 +272,7 @@ fn long_message(text: &str) -> Screen {
     Arc::new(move || is_open.update(|is_open| *is_open = !*is_open))
   };
   Screen::of((800, 3000), move |_| {
-    let message = your_message("message", &text, is_open.get(), folds.clone());
+    let message = your_message("message", &text, is_open.get(), folds.clone(), Arc::new(|_| {}));
     let after = Text::new("What came after it.").selectable(true);
     Column::new().width(800.0).child(message).child(after).into()
   })
@@ -332,7 +336,112 @@ fn parts_your_message_counts_the_lines_that_one_sees() {
 }
 
 fn message(text: &str) -> Element {
-  your_message("message", text, false, Arc::new(|| {}))
+  your_message("message", text, false, Arc::new(|| {}), Arc::new(|_| {}))
+}
+
+fn naming(text: &str, opened: &Pressed) -> Screen {
+  let (text, opened, is_open) = (text.to_owned(), opened.clone(), Signal::new(false));
+  let folds: Arc<dyn Fn() + Send + Sync> = {
+    let is_open = is_open.clone();
+    Arc::new(move || is_open.update(|is_open| *is_open = !*is_open))
+  };
+  let on_file: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(move |path| opened.add(path));
+  Screen::of((800, 1200), move |_| {
+    let message = your_message("message", &text, is_open.get(), folds.clone(), on_file.clone());
+    Column::new()
+      .width(800.0)
+      .align_items(Alignment::Start)
+      .child(message)
+      .into()
+  })
+}
+
+#[test]
+fn parts_your_message_opens_the_files_that_it_names() {
+  let _alone = alone();
+  let opened = Pressed::default();
+  let text = "Does @src/import/csv.rs keep @tests/csv-samples/, @\"two words.csv\" and @./LICENSE for @anna?";
+  let mut screen = naming(text, &opened);
+  assert_eq!(screen.sticks_out_of("message"), [""; 0]);
+  let links = ["message-file-0", "message-file-1", "message-file-2"];
+  assert_eq!(screen.ids("message-file-"), links, "a folder is no link");
+  assert_eq!(screen.label(links[0]), "@src/import/csv.rs");
+  assert_eq!(screen.said(links[0], "a11y_role").as_deref(), Some("link"));
+  screen.click(links[0]);
+  screen.click(links[1]);
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some(links[2]));
+  screen.key("Enter");
+  assert_eq!(opened.take(), ["src/import/csv.rs", "two words.csv", "LICENSE"]);
+
+  let whole = screen.bounds("message");
+  screen.drag(
+    (whole.x + 12.0, whole.y + 12.0),
+    (whole.x + whole.width - 2.0, whole.y + whole.height - 2.0),
+  );
+  screen.key("Ctrl+C");
+  assert_eq!(screen.copied().as_deref(), Some(text));
+  screen.picture("parts-message-names");
+  screen.hold_still();
+  let blue = "@src/import/csv.rs@tests/csv-samples/@\"twowords.csv\"@./LICENSE";
+  assert_eq!(painted_in(&screen, Shade::Link), blue.len());
+}
+
+#[test]
+fn parts_your_message_keeps_a_long_name_within_it() {
+  let path = format!(r"E:\shared\{}\winter-2026.csv", r"harbour-office\timetables\".repeat(4));
+  let mut screen = naming(&format!("Compare it with @{path} please."), &Pressed::default());
+  assert_eq!(screen.sticks_out_of("message"), [""; 0]);
+  assert!(!screen.shows(&path) && screen.shows("winter-2026.csv"));
+  screen.hover("message-file-0");
+  screen.wait(REST);
+  assert!(screen.shows(&path), "it is whole under the pointer");
+}
+
+#[test]
+fn parts_your_message_that_names_files_is_folded_as_well() {
+  let lines = |many: usize| vec!["Look at @src/a.rs please."; many].join("\n");
+  let line = naming("one", &Pressed::default()).bounds("message").height - AROUND_A_MESSAGE;
+  let mut screen = naming(&lines(20), &Pressed::default());
+  assert_eq!(screen.bounds("message").height, 20.0 * line + AROUND_A_MESSAGE);
+  assert!(!screen.is_there("message-more"));
+
+  let mut screen = naming(&lines(21), &Pressed::default());
+  let folded = 12.0 * line + AROUND_A_MESSAGE + BELOW_A_LONG_ONE;
+  assert_eq!(screen.bounds("message").height, folded);
+  assert_eq!(screen.sticks_out_of("message"), [""; 0]);
+  screen.key("Tab");
+  assert_eq!(
+    screen.focus().as_deref(),
+    Some("message-more"),
+    "what is not seen gets no focus"
+  );
+  screen.click("message-more");
+  let open = 21.0 * line + AROUND_A_MESSAGE + BELOW_A_LONG_ONE;
+  assert_eq!(screen.bounds("message").height, open);
+  screen.click("message-more");
+  assert_eq!(screen.bounds("message").height, folded);
+}
+
+#[test]
+fn parts_your_message_keeps_what_is_selected_as_it_is_folded() {
+  for line in ["Look at them please.", "Look at @src/a.rs please."] {
+    let mut screen = naming(&vec![line; 21].join("\n"), &Pressed::default());
+    let message = screen.bounds("message");
+    let first_line = message.y + 12.0;
+    screen.drag(
+      (message.x + 12.0, first_line),
+      (message.x + message.width - 2.0, first_line),
+    );
+    screen.key("Tab");
+    for now in ["Show more", "Show less", "Show more"] {
+      assert_eq!(screen.text("message-more").trim(), now);
+      screen.paste(ClipboardContent::text("something else"));
+      screen.key("Ctrl+C");
+      assert_eq!(screen.copied().as_deref(), Some(line), "at {now}");
+      screen.key("Enter");
+    }
+  }
 }
 
 fn folding(pressed: &Pressed, is_open: &Signal<bool>) -> Screen {
@@ -792,11 +901,11 @@ fn parts_a_step_that_is_the_same_is_not_rendered_again() {
 fn parts_a_long_name_gives_way_before_the_reason_does() {
   let name = "Zeitplan-Übertragung ".repeat(10);
   let why = "The Claude Code account Personal is at its limit until 16:00.";
-  let mut screen = Screen::of((708, 400), move |_| {
-    let card = |id: &str, width: f32, helps: &[&str]| {
+  let mut screen = Screen::of((708, 400), move |ctx| {
+    let mut card = |id: &str, width: f32, helps: &[&str]| {
       let helps = helps.iter().enumerate();
       let helps = helps.map(|(at, help)| quiet(help).tooltip_when_cut(true).id(format!("{id}-{at}")));
-      let card = failed(why, helps);
+      let card = failed(ctx, why, helps);
       Column::new().id(id).width(width).child(card)
     };
     let long = format!("Try again with {name}");
@@ -843,10 +952,15 @@ fn parts_the_buttons_of_the_chat_can_be_pressed() {
       .child(to_the_end(&words).id("end").on_click(move |_| end()).mount(ctx))
       .child(fold(&words, "earlier", Fold::Earlier { hidden: 10 }, does("earlier")))
       .child(failed(
+        ctx,
         "Codex is signed out.",
         [help("Sign in", "sign-in"), help("Try again", "again")],
       ))
-      .child(stopped("You stopped Codex here.", [help("Try again", "again-stopped")]))
+      .child(stopped(
+        ctx,
+        "You stopped Codex here.",
+        [help("Try again", "again-stopped")],
+      ))
       .child(refused(ctx, "close", "Only pictures can be sent.", does("close")))
       .into()
   });

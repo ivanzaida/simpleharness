@@ -8,6 +8,7 @@ use std::time::Duration;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::core::{Memo, Signal};
+use lurq::layout::quad::Quad;
 use lurq::node::Element;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::dialogs::{Dialog, Dialogs, Own};
@@ -79,6 +80,20 @@ impl<D: Dialog> Screen<D> {
   #[track_caller]
   pub fn renders(&mut self, does: impl FnOnce(&mut Self)) -> BTreeMap<&'static str, usize> {
     screen::renders(self, does)
+  }
+
+  /// lurq draws it, and gives it presses, only once the pointer is over what scrolls.
+  #[track_caller]
+  pub fn bar_beside(&mut self, id: &str) -> Quad {
+    self.hover(id);
+    self.settle();
+    let of = self.bounds(id);
+    let is_bar = |quad: &Quad| {
+      quad.width == 4.0 && quad.height > 20.0 && quad.y <= of.y + of.height && quad.y + quad.height > of.y
+    };
+    let mut bars: Vec<_> = self.painted().into_iter().filter(is_bar).collect();
+    assert_eq!(bars.len(), 1, "bars beside {id}");
+    bars.remove(0)
   }
 }
 

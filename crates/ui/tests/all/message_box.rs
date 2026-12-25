@@ -12,12 +12,13 @@ use lurq::node::color::Color;
 use lurq::node::{CursorIcon, Element};
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::Image;
+use simpleharness_ui::file_menu::Names;
 use simpleharness_ui::message_box::{Drops, MessageBox, Press, State, add_account, agent_picker};
 use simpleharness_ui::picture::Attached;
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::theme::{Shade, Space};
 
-use crate::controls::Paper;
+use crate::controls::{Paper, rgb};
 use crate::drawn::symbols;
 use crate::parts::alone;
 use crate::support::Screen;
@@ -38,6 +39,7 @@ struct Draft {
   state: Signal<State>,
   is_editing: Signal<bool>,
   focus: Signal<u64>,
+  names: Signal<Option<Names>>,
   agent: (String, String),
   pressed: Arc<Mutex<Vec<Press>>>,
 }
@@ -51,6 +53,7 @@ impl Draft {
       state: Signal::new(State::Ready),
       is_editing: Signal::new(false),
       focus: Signal::new(0),
+      names: Signal::new(None),
       agent: ("Codex".to_owned(), "GPT-6.3-Astra Medium".to_owned()),
       pressed: Arc::default(),
     };
@@ -114,6 +117,8 @@ impl Draft {
       sees_no_pictures: self.sees_none.get(),
       state: self.state.get(),
       focus: self.focus.clone(),
+      names_files: true,
+      names: self.names.clone(),
       agent: agent.clone(),
       on_press: on_press.clone(),
     }
@@ -500,15 +505,47 @@ fn message_box_takes_pictures_before_it_is_known_who_answers() {
 #[test]
 fn message_box_offers_to_add_an_account() {
   let pressed: Arc<Mutex<usize>> = Arc::default();
-  let own = pressed.clone();
-  let mut screen = Screen::of((WIDTH, 100), move |ctx| {
-    let own = own.clone();
-    let add = add_account(ctx).id("add").on_click(move |_| *own.lock().unwrap() += 1);
-    add.mount(ctx)
-  });
-  assert_eq!(says(&screen, "add"), "Add an account");
-  screen.click("add");
-  assert_eq!(*pressed.lock().unwrap(), 1);
+  for theme in [Theme::Dark, Theme::Light] {
+    let own = pressed.clone();
+    let mut screen = Screen::in_theme(theme, (WIDTH, 100), move |ctx| {
+      let both = [("add", false), ("add-needed", true)].map(|(id, is_needed)| {
+        let own = own.clone();
+        let add = add_account(ctx, is_needed).id(id);
+        add.on_click(move |_| *own.lock().unwrap() += 1).mount(ctx)
+      });
+      Column::new().with_children(both).into()
+    });
+    screen.hold_still();
+    let mut paper = Paper(screen);
+    for (id, shade) in [("add", Shade::Soft), ("add-needed", Shade::Attention)] {
+      assert_eq!(says(&paper.0, id), "Add an account");
+      assert_eq!(paper.ink(id), rgb(shade, theme), "{id}");
+      paper.click(id);
+      assert_eq!(std::mem::take(&mut *pressed.lock().unwrap()), 1);
+    }
+  }
+}
+
+#[test]
+fn message_box_says_that_an_account_is_needed_instead_of_sending() {
+  let draft = Draft::new("", 0);
+  draft.state.set(State::NoAccount);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  screen.key("Enter");
+  assert_eq!(draft.taken(), [], "there is nothing to send");
+  screen.write("Fix it");
+  screen.hold("Enter", 5);
+  assert_eq!(
+    (draft.taken(), draft.written()),
+    (vec![Press::SendWithoutAccount], "Fix it".to_owned())
+  );
+  screen.click("message-send");
+  assert_eq!(draft.taken(), []);
+  screen.hover("message-send");
+  screen.wait(REST);
+  assert!(screen.shows("Add an account first") && !screen.shows("Send"));
+  assert_eq!(screen.label("message-send"), "Send");
 }
 
 #[test]
