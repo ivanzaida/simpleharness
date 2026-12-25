@@ -144,8 +144,9 @@ fn raw(handle: &OnceLock<WindowHandle>) -> Option<HWND> {
 fn dress(window: HWND) {
   let is_so = without_provenance_mut(1);
   let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED;
-  // SAFETY: the window is one of this thread, and the names end with a zero. Windows makes one that has a caption no smaller
-  // than about 130 pixels, and winit gives it one even where none is drawn.
+  // Windows makes one that has a caption no smaller than a title bar, and winit gives it one even where none is drawn. The name
+  // of a chat is lower than that.
+  // SAFETY: the window is one of this thread, and the names end with a zero.
   unsafe {
     for name in [MARK, IS_NOT_IN_FULL_SCREEN] {
       SetPropW(window, wide(name).as_ptr(), is_so);
