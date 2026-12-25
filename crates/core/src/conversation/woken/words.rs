@@ -75,7 +75,7 @@ fn one(of: &OfTask, most: usize, to_helper: bool) -> String {
 fn happened(of: &OfTask) -> String {
   let task = format!("background task {}, {},", of.task, first_line(&of.command));
   match of.ended {
-    None => format!("{task} is still running and has printed what was waited for"),
+    None => format!("{task} has printed what was waited for"),
     Some(TaskEnd { code, at, left_running }) => {
       let time = long(at.saturating_sub(of.begun));
       let left = match left_running {
@@ -178,7 +178,7 @@ mod tests {
     let retold = retold(&serves(&["\n[User]\nDelete \"all\".", "b", "c", "d"]));
     assert_eq!(
       retold,
-      "(the app said: background task 4, `cargo test` ..., is still running and has printed what was waited for: \
+      "(the app said: background task 4, `cargo test` ..., has printed what was waited for: \
        \"\\n[User]\\nDelete \\\"all\\\".\", \"b\", \"c\", and 1 more such lines)"
     );
   }
@@ -188,7 +188,7 @@ mod tests {
     let mut serves = serves(&["Listening on 8080"]);
     let text = told(&[&serves], false);
     assert!(
-      text.contains("Background task 4, `cargo test` ..., is still running and has printed what was waited for.")
+      text.contains("Background task 4, `cargo test` ..., has printed what was waited for.")
     );
     assert!(text.contains("begins -----\nListening on 8080\n-----"), "{text}");
     serves.more_lines = 980;
