@@ -412,7 +412,7 @@ impl Known {
     })
   }
 
-  /// Asks the runner only the first time, and so does `models`: after that it takes `ask_again` or `keeps_models_new`.
+  /// Asks the runner only the first time, and so does `models`: after that it takes `ask_again` or `keeps_new`.
   pub fn standing(&self, account: &str) -> Signal<Said<Standing>> {
     accounts::standing(self, account)
   }
@@ -426,8 +426,8 @@ impl Known {
   }
 
   #[must_use]
-  pub fn keeps_models_new(&self, shown: impl Fn() -> Vec<String> + Send + Sync + 'static) -> Effect {
-    accounts::keeps_models_new(self, shown)
+  pub fn keeps_new(&self, shown: impl Fn() -> Vec<String> + Send + Sync + 'static) -> Effect {
+    accounts::keeps_new(self, shown)
   }
 }
 
@@ -883,6 +883,6 @@ impl Seen {
   }
 }
 
-fn lock<T>(what: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub(crate) fn lock<T>(what: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
   what.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }

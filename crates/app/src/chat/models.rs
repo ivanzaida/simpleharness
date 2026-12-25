@@ -1,4 +1,5 @@
 pub mod choice;
+pub mod in_place;
 pub mod instead;
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -18,10 +19,9 @@ use simpleharness_ui::menu::{Handle, Line, Menu, item, more, note, search, troub
 use simpleharness_ui::signals::set;
 use simpleharness_ui::words::in_one_line;
 
-use crate::chat::models::choice::{
-  back, default_model, efforts, has_typed_efforts, is_meant, listed, names_not_listed, ticked, with_model,
-};
-use crate::chat::models::instead::models_or;
+use crate::chat::models::choice::{back, efforts, has_typed_efforts, names_not_listed, with_model};
+use crate::chat::models::in_place::{InPlace, List};
+use crate::chat::models::instead::instead_of_models;
 use crate::desk::Desk;
 use crate::known::{AtLimit, Known};
 
@@ -81,7 +81,7 @@ impl Component for ModelMenu {
         on_choose(with);
       })
     };
-    let looks_for_new = desk.known.keeps_models_new({
+    let looks_for_new = desk.known.keeps_new({
       let (handle, given) = (handle.clone(), given.clone());
       move || match handle.is_open() {
         true => vec![given.lock().unwrap_or_else(PoisonError::into_inner).account.clone()],
@@ -106,6 +106,7 @@ impl Component for ModelMenu {
       .clone_from(&chosen);
     let menu = agent_menu::models(&handle).id("model-menu");
     if !handle.is_open() {
+      self.models.in_place.forget();
       return menu;
     }
     let chosen = match self.picked.get() {
@@ -137,7 +138,7 @@ pub struct Models {
   menu: Handle,
   takes: Takes,
   has_search: bool,
-  begins: Mutex<Option<Begins>>,
+  in_place: InPlace,
   all_of: Signal<Option<AllOf>>,
   query: Signal<String>,
   name: Signal<String>,
@@ -150,21 +151,17 @@ pub struct Models {
   efforts: Handle,
 }
 
-/// What the menu has shown first since it was opened. A newer list can come while somebody is about to press a line.
-struct Begins {
-  account: String,
-  models: Arc<[Model]>,
-}
-
 #[derive(Clone, PartialEq)]
 struct AllOf {
   account: String,
   query: String,
+  /// Those that come later wait until it is pressed again.
+  models: usize,
 }
 
 struct Shown<'a> {
   account: &'a Account,
-  models: &'a [Model],
+  list: &'a List,
   ticked: With,
   default: Option<String>,
   used_up: Option<AtLimit>,
@@ -172,12 +169,13 @@ struct Shown<'a> {
 
 impl Models {
   pub fn new(ctx: &mut Ctx, desk: &Desk, menu: &Handle, takes: Takes) -> Self {
+    let efforts = Handle::new(ctx);
     Self {
       desk: desk.clone(),
       menu: menu.clone(),
       takes,
       has_search: false,
-      begins: Mutex::default(),
+      in_place: InPlace::new(&desk.known, &efforts),
       all_of: Signal::new(None),
       query: Signal::new(String::new()),
       name: Signal::new(String::new()),
@@ -187,13 +185,12 @@ impl Models {
       below_name: Typing::new("effort", menu),
       effort_of_name: Signal::new(None),
       visit: Arc::default(),
-      efforts: Handle::new(ctx),
+      efforts,
     }
   }
 
   pub fn forget(&self) {
     self.visit.fetch_add(1, Ordering::Relaxed);
-    *self.begins.lock().unwrap_or_else(PoisonError::into_inner) = None;
     set(&self.all_of, None);
     set(&self.effort_of_name, None);
   }
@@ -202,24 +199,26 @@ impl Models {
     &self.keys
   }
 
+  pub fn in_place(&self) -> &InPlace {
+    &self.in_place
+  }
+
   pub fn with_search(mut self) -> Self {
     self.has_search = true;
     self
   }
 
   fn can_be_searched(&self, account: &str) -> bool {
-    let models = listed(&self.desk.known, account);
-    self.has_search && models.is_some_and(|models| self.begins_with(account, &models).len() > FIRST)
+    let list = self.in_place.list(account);
+    self.has_search && list.is_some_and(|list| list.begun().len() > FIRST)
   }
 
-  fn begins_with(&self, account: &str, models: &Arc<[Model]>) -> Arc<[Model]> {
-    let mut begins = self.begins.lock().unwrap_or_else(PoisonError::into_inner);
-    let own = begins.take().filter(|own| own.account == account);
-    let own = begins.insert(own.unwrap_or_else(|| Begins {
-      account: account.to_owned(),
-      models: models.clone(),
-    }));
-    own.models.clone()
+  fn shown_of_all(&self, account: &str, query: &str) -> Option<usize> {
+    self.all_of.with(|all_of| {
+      let own = all_of.as_ref();
+      let own = own.filter(|own| (&*own.account, &*own.query) == (account, query));
+      own.map(|own| own.models)
+    })
   }
 
   pub fn put(
@@ -231,18 +230,18 @@ impl Models {
     account_menu: Option<&Handle>,
   ) -> Menu {
     let known = &self.desk.known;
-    let models = match models_or(ctx, &self.desk, &self.menu, account) {
-      Ok(models) => models,
-      Err(instead) => return menu.child(instead),
+    if let Some(instead) = instead_of_models(ctx, &self.desk, &self.menu, account) {
+      self.in_place.forget();
+      return menu.child(instead);
+    }
+    let Some(list) = self.in_place.list(&account.id) else {
+      return menu;
     };
-    let ticked = ticked(known, chosen, account);
-    let before = self.begins_with(&account.id, &models);
-    let models = in_their_places(before, models, ticked.model.as_deref());
     let shown = Shown {
       account,
-      models: &models,
-      ticked,
-      default: default_model(known, account),
+      list: &list,
+      ticked: self.in_place.ticked(chosen, account),
+      default: self.in_place.default_model(account),
       used_up: known.used_up(&account.id, None),
     };
     let menu = match &shown.used_up {
@@ -259,7 +258,7 @@ impl Models {
       }
       None => menu,
     };
-    match models.is_empty() {
+    match list.begun().is_empty() {
       true => self.typed(ctx, menu, &shown, account_menu),
       false => self.listed(ctx, menu, &shown),
     }
@@ -267,7 +266,7 @@ impl Models {
 
   fn listed(&self, ctx: &mut Ctx, menu: Menu, shown: &Shown) -> Menu {
     let words = Words::of(ctx);
-    let (models, account) = (shown.models, shown.account);
+    let (models, account) = (&shown.list.models, shown.account);
     let has_search = self.can_be_searched(&account.id);
     let (menu, typing) = match has_search {
       true => {
@@ -281,34 +280,43 @@ impl Models {
     if has_search && !query.is_empty() {
       return self.found(&words, menu, shown, query);
     }
-    let whole = AllOf {
-      account: account.id.clone(),
-      query,
-    };
-    let has_all = self.all_of.with(|all_of| all_of.as_ref() == Some(&whole));
-    let begins = if has_all { models.len() } else { FIRST.min(models.len()) };
+    self.in_place.forget_found();
+    let all = self.shown_of_all(&account.id, &query).map(|all| all.min(models.len()));
+    let (has_all, begins) = (all.is_some(), all.unwrap_or(FIRST.min(shown.list.begun().len())));
     let mut lines: Vec<MenuItem> = models[..begins]
       .iter()
       .map(|model| self.line(&words, shown, &model.id, &model.name).key(&*model.id))
       .collect();
-    let mut hidden = models.len() - begins;
-    if let Some(ticked) = shown.ticked.model.as_deref()
-      && !models[..begins].iter().any(|model| model.id == ticked)
-    {
+    let ticked = shown.ticked.model.as_deref();
+    let beside = ticked.filter(|ticked| models[..begins].iter().all(|model| model.id != *ticked));
+    if let Some(ticked) = beside {
       let own = models.iter().find(|model| model.id == ticked);
-      hidden -= usize::from(own.is_some());
       let line = self.line(&words, shown, ticked, own.map_or(ticked, |own| &own.name));
       lines.push(line.key(ticked));
     }
-    if hidden > 0 || (has_all && models.len() > FIRST) {
+    let hides = |models: &[Model]| {
+      let hidden = models.iter().skip(begins);
+      hidden.filter(|model| Some(&*model.id) != beside).count()
+    };
+    // Where all are shown, a line for more would move the others. So the new ones wait until the menu is opened again.
+    let hidden = match hides(shown.list.begun()) {
+      0 => 0,
+      _ => hides(models),
+    };
+    if hidden > 0 || begins > FIRST {
       let all_of = self.all_of.clone();
+      let whole = AllOf {
+        account: account.id.clone(),
+        query,
+        models: models.len(),
+      };
       let more = more(&words, (!has_all).then_some(hidden)).id("more-models");
       // By one key for both the keys would go down with it, past all that it has brought.
       let more = if has_search && has_all { more.key("less") } else { more };
       lines.push(more.on_select(move || set(&all_of, (!has_all).then(|| whole.clone()))));
     }
     let menu = menu.lines(lines);
-    let efforts = efforts(models, shown.ticked.model.as_deref());
+    let efforts = efforts(shown.list.begun(), ticked);
     if !efforts.is_empty() {
       return self.choice_of_efforts(&words, menu.separator(), &shown.ticked, &efforts);
     }
@@ -327,33 +335,30 @@ impl Models {
   }
 
   fn found(&self, words: &Words, menu: Menu, shown: &Shown, query: String) -> Menu {
-    let (models, account) = (shown.models, &shown.account.id);
-    let ticked = shown.ticked.model.as_deref();
-    let beside = names_not_listed(&self.desk.known, shown.account, models, ticked);
-    let own = models.iter().map(|model| (&model.id, &model.name));
-    let mut found: Vec<(&String, &String)> = own
-      .chain(beside.iter().map(|name| (name, name)))
-      .filter(|(id, name)| is_meant(&query, &format!("{name} {id}")))
-      .collect();
+    let own = vec![shown.account.clone()];
+    let search = self
+      .in_place
+      .search([own], Some(&shown.ticked), &query, |_| String::new());
+    let found = search.found;
     if found.is_empty() {
       return menu.child(note(&words.t("agent_menu.no_model")));
     }
-    found.sort_by_key(|(id, _)| self.desk.known.used_up(account, Some(id)).is_some());
-    let whole = AllOf {
-      account: account.clone(),
-      query,
-    };
-    let has_all = self.all_of.with(|all_of| all_of.as_ref() == Some(&whole));
-    let most = if has_all { found.len() } else { FOUND };
+    let most = self.shown_of_all(&shown.account.id, &query).unwrap_or(FOUND);
     let hidden = found.len().saturating_sub(most);
-    let query = &whole.query;
     // By a key without what is searched for the keys would stay on their line instead of going to the first that fits.
-    let lines = found.iter().take(most);
-    let lines = lines.map(|(id, name)| self.line(words, shown, id, name).key(format!("{id} {query}")));
+    let lines = found.iter().take(most).map(|own| {
+      let line = self.line(words, shown, &own.model, &own.name);
+      line.key(format!("{} {query}", own.model))
+    });
     let mut lines: Vec<MenuItem> = lines.collect();
     if hidden > 0 {
       let more = more(words, Some(hidden)).id("more-found").key(format!("more {query}"));
       let all_of = self.all_of.clone();
+      let whole = AllOf {
+        account: shown.account.id.clone(),
+        query,
+        models: found.len(),
+      };
       lines.push(more.on_select(move || set(&all_of, Some(whole.clone()))));
     }
     menu.lines(lines)
@@ -422,7 +427,7 @@ impl Models {
     let given = self.effort_of_name.get().filter(|_| typed.is_some());
     let effort = given.unwrap_or_else(|| shown.ticked.effort.clone());
     let ticked = shown.ticked.model.as_deref();
-    let mut names = names_not_listed(&self.desk.known, shown.account, shown.models, ticked);
+    let mut names = names_not_listed(&self.desk.known, shown.account, shown.list.begun(), ticked);
     names.retain(|name| Some(name) != typed.as_ref());
     // The keys begin at the first line, wherever the ticked one is.
     names.sort_by_key(|name| Some(name.as_str()) != ticked);
@@ -474,18 +479,6 @@ impl Models {
     let effort = typed_effort(ctx, &self.below_name, effort.as_deref(), after_enter, saves);
     menu.separator().item(effort)
   }
-}
-
-/// New ones come last until the menu is opened again. The ticked one stays also when it is no longer listed.
-fn in_their_places(before: Arc<[Model]>, now: Arc<[Model]>, ticked: Option<&str>) -> Arc<[Model]> {
-  if Arc::ptr_eq(&before, &now) {
-    return now;
-  }
-  let of = |models: &[Model], id: &str| models.iter().find(|own| own.id == id).cloned();
-  let stays = |own: &Model| of(&now, &own.id).or_else(|| (ticked == Some(&*own.id)).then(|| own.clone()));
-  let is_new = |own: &&Model| of(&before, &own.id).is_none();
-  let staying = before.iter().filter_map(stays);
-  staying.chain(now.iter().filter(is_new).cloned()).collect()
 }
 
 fn remember(known: &Known, with: &With) {
