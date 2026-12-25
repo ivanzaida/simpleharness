@@ -571,12 +571,12 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
 - **Done when.**
   - After "Stop everything and close" the runner ends, whatever is planned. What is planned is kept, and goes at its time only if the app is open again by then; else it is missed, with its row and its dot. No turn begins between the press and
     the end. The same with two windows, with a message that goes at that very moment, with one that is being changed, and with a task that ends just then.
-  - The question names the chats with planned messages, below those that work, with the time of the next one: "next at 14:50", "next tomorrow at 9:00". A chat that is there for something else already is not there twice. "Planned messages are sent
-    only if you keep working." stands below when there are some. If nothing else is going on, a message that an agent has planned is asked about like its work; one that only the person has planned is not, and goes without the window as before.
-  - A message that an agent has planned stands in the chat as a line and not in the bubble: the clock, its words on one line, "planned by Claude Code", and which of how many if it repeats; a click shows all of them. The person's own stays in the
+  - The question names the chats with planned messages, below those that work, with the time of the next one: "today at 14:50", "tomorrow at 9:00", "Thursday at 9:00". A long name gives way, the time never. A chat that is there for something
+    else already is not there twice. As they may be behind "Show more", a sentence names their number: "Messages are planned in 2 chats. If you stop everything, they are not sent until you open simpleharness again." If nothing else is going on, a message that an agent has planned is asked about like its work; one that only the person has planned is not, and goes without the window as before.
+  - A message that an agent has planned stands in the chat as a line and not in the bubble: the clock, its words on one line, "planned by Claude Code", and which of how many if it repeats; a click shows all of them below it, as high as what a command has printed, and then they scroll. The tip says when it went, with the day. The person's own stays in the
     bubble. After a restart, in a chat that is retold or forked, in the search and in what is copied it is told apart as well. Going back to it brings nothing into the box that the person has not written.
   - Ctrl+N, Ctrl+K and every other shortcut that opens something leave the focus where one can type, also when it was on a button of a planned or a waiting row, or on anything else that goes away by it.
-  - "Delete this chat?" says that its planned messages go with it, if there are some. The tip over a missed time is true also when only the app was closed. In a window 480 px wide the time of a series is not cut in the middle of a word: what
+  - "Delete this chat?" says that its planned messages go with it, if there are some. The tip over a missed time says "simpleharness was closed, or the computer was off or asleep". In a window 480 px wide the time of a series is not cut in the middle of a word: what
     repeats stands there, and when it is next goes first when there is no room.
 - **Not here.** The page "Another time", which is 112.
 
