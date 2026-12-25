@@ -341,9 +341,8 @@ fn browser_real_page_without_a_history_goes_nowhere() {
   let mut window = Window::on(&stage, &browser);
   window.screen.write("nowhere.example/a");
   window.screen.key("Enter");
-  let is_said = |screen: &mut Screen<'_>| {
-    screen.shows("nowhere.example does not exist") && screen.is_there("browser-reload")
-  };
+  let is_said =
+    |screen: &mut Screen<'_>| screen.shows("nowhere.example does not exist") && screen.is_there("browser-reload");
   window.until("there is no such site", is_said);
   // The browser looks by itself whether it comes, first after a second and then after five, and that would be said as well.
   window.rests();
