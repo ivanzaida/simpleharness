@@ -215,6 +215,12 @@ pub enum AgentError {
   OutOfMoney { agent: String },
   #[error("{}", self.told())]
   SessionLost { agent: String },
+  /// The documented ones serve whoever knows none, and nobody who knows some.
+  #[error("{}", self.told())]
+  ModelsUnsaid {
+    agent: &'static str,
+    documented: Vec<Model>,
+  },
   #[error("{0}")]
   Failed(Told),
 }
@@ -233,6 +239,7 @@ impl AgentError {
       } => told!("agent.model_at_limit", agent, model = &model.name),
       Self::OutOfMoney { agent } => told!("agent.out_of_money", agent),
       Self::SessionLost { agent } => told!("agent.session_lost", agent),
+      Self::ModelsUnsaid { agent, .. } => told!("agent.models_unsaid", agent = *agent),
       Self::Failed(told) => told.clone(),
     }
   }

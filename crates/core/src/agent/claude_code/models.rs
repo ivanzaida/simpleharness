@@ -19,10 +19,10 @@ impl ClaudeCode {
       Ok(models) => models?,
       Err(_) => None,
     };
-    Ok(models.unwrap_or_else(|| {
-      tracing::warn!("Claude Code did not say which models it has, so these are the documented ones");
-      documented()
-    }))
+    models.ok_or_else(|| AgentError::ModelsUnsaid {
+      agent: "Claude Code",
+      documented: documented(),
+    })
   }
 
   async fn ask_for_models(&self) -> Result<Option<Vec<Model>>, ProcessError> {
