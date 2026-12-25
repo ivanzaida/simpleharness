@@ -16,13 +16,13 @@ use super::*;
 const NOT_SENT: Goes = Goes::NotSent(None);
 
 /// When it is dropped, the turn is done.
-struct Played {
+pub(super) struct Played {
   steps: mpsc::Receiver<Steps>,
   now: Option<Steps>,
 }
 
 impl Played {
-  fn new() -> (Part, Self) {
+  pub fn new() -> (Part, Self) {
     let (played, steps) = mpsc::channel(1);
     let over = part(async move |steps: Steps| {
       played.send(steps).await.ok().unwrap();
@@ -32,7 +32,7 @@ impl Played {
     (over, Self { steps, now: None })
   }
 
-  async fn sends(&mut self, all: Vec<Step>) {
+  pub async fn sends(&mut self, all: Vec<Step>) {
     for step in all {
       self.steps().await.send(step).await;
     }
@@ -45,11 +45,11 @@ impl Played {
     self.now.as_ref().unwrap()
   }
 
-  async fn looks(&mut self) -> Vec<Meanwhile> {
+  pub async fn looks(&mut self) -> Vec<Meanwhile> {
     in_time(self.steps().await.mail().waiting()).await
   }
 
-  async fn has(&mut self, message: &Meanwhile) {
+  pub async fn has(&mut self, message: &Meanwhile) {
     self.steps().await.took(message.number).await;
   }
 
@@ -66,7 +66,7 @@ fn words(all: &[Meanwhile]) -> Vec<&str> {
   all.iter().map(|message| &*message.text).collect()
 }
 
-fn read(id: &str) -> Vec<Step> {
+pub(super) fn read(id: &str) -> Vec<Step> {
   vec![call(id, "read_file", "a.rs"), result(id, ToolAnswer::ok("a"))]
 }
 

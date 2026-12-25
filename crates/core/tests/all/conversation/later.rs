@@ -11,6 +11,7 @@ use simpleharness_link::turn::FailureKind as Kind;
 use tokio_util::sync::CancellationToken;
 
 use super::back::{answers, go_back, pictures};
+use super::meanwhile::{Played, read};
 use super::waiting::{Shown, after, begins_next, begun_by, waits};
 use super::*;
 
@@ -302,6 +303,52 @@ async fn later_message_that_waited_when_the_runner_was_killed_comes_with_the_nex
   assert!(!looks(&chat, &morning(30)).await);
   shown.until_waiting(&[("Look.", NOT_SENT)]).await;
   assert_eq!((shown.number("Look."), shown.planned.len()), (number, 0));
+}
+
+#[tokio::test]
+async fn later_message_that_an_agent_was_given_when_the_runner_was_killed_is_said_once() {
+  for has_it in [false, true] {
+    let runner = Runner::new().await;
+    let chat = runner.chat().await;
+    let (first, mut plays) = Played::new();
+    let agent = Script::taking([first]);
+    chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+    let to_plan = ToPlan {
+      message: message("Look."),
+      by: begun_by("Codex"),
+      rule: Rule::of(&when("2026-12-10T09:00", Some(Every::Day)), &now()).unwrap(),
+      agent: Some("Codex".into()),
+    };
+    chat.plan(to_plan, &now()).await.unwrap();
+    assert!(!looks(&chat, &morning(0)).await);
+    plays.sends(read("a")).await;
+    let given = plays.looks().await;
+    let told = &given[0].text;
+    assert!(
+      told.starts_with("[`Codex` has planned") && told.ends_with("\n\nLook."),
+      "{told}"
+    );
+    if has_it {
+      plays.has(&given[0]).await;
+      runner.has_saved("said_meanwhile").await;
+    } else {
+      runner.has_saved("tool_result").await;
+    }
+    let id = chat.id();
+    drop(chat);
+    let runner = runner.crash().await;
+    let chat = runner.chats.chat(id).await.unwrap();
+    let mut shown = Shown::of(&chat);
+    shown.until_waiting(&[]).await;
+    assert!(!looks(&chat, &morning(5)).await);
+    let said = shown
+      .entries
+      .iter()
+      .filter(|entry| entry.what == What::SaidMeanwhile("Look.".into()));
+    let by: Vec<_> = said.map(|entry| entry.planned_by.as_deref()).collect();
+    assert_eq!(by, [Some("Codex")], "{has_it}");
+    assert_eq!(planned(&shown), [("Look.", millis("2026-12-11T09:00"))]);
+  }
 }
 
 #[tokio::test]
