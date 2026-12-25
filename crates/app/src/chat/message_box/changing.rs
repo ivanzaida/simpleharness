@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use simpleharness_link::chat::{Message, Waiting};
 use simpleharness_link::messages::{TakenOut, With};
@@ -12,14 +13,53 @@ use crate::desk::Desk;
 use crate::known::{Attached, Draft, Editing, Edits, OpenChat};
 use crate::story::Key;
 
-/// With what was in the box at the latest press. The runner answers each time with the whole message, and may need longer than a
-/// double click.
+/// The runner answers each time with the whole message, and may need longer than a double click.
 #[derive(Default)]
-struct AskedFor(BTreeMap<u64, InBox>);
+struct AskedFor {
+  latest_presses: BTreeMap<u64, Press>,
+}
+
+struct Press {
+  at: Duration,
+  draft_in_box: Draft,
+  text_in_box: String,
+}
+
+impl Press {
+  fn now(clock: &Clock, chat: &OpenChat) -> Self {
+    let draft_in_box = chat.in_box_untracked();
+    Self {
+      at: clock.passed(),
+      text_in_box: draft_in_box.text.get_untracked(),
+      draft_in_box,
+    }
+  }
+
+  /// Its pictures do not count: one that was attached before the press can have been read only now.
+  fn is_box_as_before(&self, chat: &OpenChat) -> bool {
+    let draft = chat.in_box_untracked();
+    draft == self.draft_in_box && draft.text.with_untracked(|text| *text == self.text_in_box)
+  }
+
+  fn has_gone_on(&self, chat: &OpenChat) -> bool {
+    chat.sending.get_untracked() || !chat.is_shown() || !self.is_box_as_before(chat)
+  }
+}
 
 impl AskedFor {
-  fn has_gone_on(&self, chat: &OpenChat, planned: u64) -> bool {
-    chat.sending.get_untracked() || !chat.is_shown() || self.0.get(&planned) != Some(&in_box(chat))
+  /// Whoever has pressed for another one since then still gets that, on top of this one.
+  fn puts(&mut self, clock: &Clock, chat: &OpenChat, pressed: Duration, into_the_box: impl FnOnce()) {
+    let presses = self.latest_presses.values_mut();
+    let later: Vec<_> = presses
+      .filter(|press| press.at > pressed && press.is_box_as_before(chat))
+      .collect();
+    into_the_box();
+    for press in later {
+      *press = Press {
+        at: press.at,
+        ..Press::now(clock, chat)
+      };
+    }
   }
 }
 
@@ -39,9 +79,10 @@ pub fn changes(desk: &Desk, chat: &OpenChat, waiting: u64) {
     return;
   };
   let (clock, own, before) = (desk.clock.clone(), chat.clone(), in_box(chat));
+  let pressed = clock.passed();
   chat.take_out(waiting, move |taken| match taken {
     Ok(Some(taken)) if has_gone_on(&own, waiting, &before) => own.put_back(row, taken),
-    Ok(Some(taken)) => comes(&clock, &own, row, taken),
+    Ok(Some(taken)) => comes(&clock, &own, pressed, row, taken),
     Ok(None) => {}
     Err(refusal) => own.refused.set(Some(refusal.into())),
   });
@@ -52,26 +93,33 @@ pub fn changes(desk: &Desk, chat: &OpenChat, waiting: u64) {
 fn changes_a_planned(desk: &Desk, chat: &OpenChat, planned: u64) {
   let asked_for = chat.own::<AskedFor>(Key::Entry(0));
   let mut is_new = false;
-  asked_for.update(|AskedFor(all)| is_new = all.insert(planned, in_box(chat)).is_none());
+  asked_for.update(|asked| {
+    let press = Press::now(&desk.clock, chat);
+    is_new = asked.latest_presses.insert(planned, press).is_none();
+  });
   if is_new {
     let (clock, own) = (desk.clock.clone(), chat.clone());
     chat.hold_planned(planned, move |held| {
-      match held {
-        Ok(Some(_)) if asked_for.with_untracked(|asked| asked.has_gone_on(&own, planned)) => {
-          own.let_go_planned(planned)
+      // Two answers can come at once, and each looks at what the other one changes.
+      asked_for.update(|asked| {
+        let press = asked
+          .latest_presses
+          .remove(&planned)
+          .expect("only its answer takes it out");
+        match held {
+          Ok(Some(_)) if press.has_gone_on(&own) => own.let_go_planned(planned),
+          Ok(Some(TakenOut { message, with, times })) => {
+            let what = Edits::Planned {
+              number: planned,
+              times: times.unwrap_or_else(|| unreachable!("the runner says when a planned one goes")),
+              chosen_before: own.chosen.get_untracked(),
+            };
+            asked.puts(&clock, &own, press.at, || is_in_box(&clock, &own, message, with, what));
+          }
+          Ok(None) => {}
+          Err(refusal) => own.refused.set(Some(refusal.into())),
         }
-        Ok(Some(TakenOut { message, with, times })) => {
-          let what = Edits::Planned {
-            number: planned,
-            times: times.unwrap_or_else(|| unreachable!("the runner says when a planned one goes")),
-            chosen_before: own.chosen.get_untracked(),
-          };
-          is_in_box(&clock, &own, message, with, what);
-        }
-        Ok(None) => {}
-        Err(refusal) => own.refused.set(Some(refusal.into())),
-      }
-      asked_for.update(|AskedFor(all)| _ = all.remove(&planned));
+      });
     });
   }
   goes_to_the_box(desk, chat);
@@ -100,14 +148,15 @@ fn has_gone_on(chat: &OpenChat, waiting: u64, before: &InBox) -> bool {
   chat.sending.get_untracked() || is_late && (!chat.is_shown() || in_box(chat) != *before)
 }
 
-fn comes(clock: &Clock, chat: &OpenChat, row: Arc<Waiting>, taken: TakenOut) {
+fn comes(clock: &Clock, chat: &OpenChat, pressed: Duration, row: Arc<Waiting>, taken: TakenOut) {
   let TakenOut { message, with, .. } = taken.clone();
   let what = Edits::Waiting {
     row,
     taken: taken.into(),
     chosen_before: chat.chosen.get_untracked(),
   };
-  is_in_box(clock, chat, message, with, what);
+  let asked_for = chat.own::<AskedFor>(Key::Entry(0));
+  asked_for.update(|asked| asked.puts(clock, chat, pressed, || is_in_box(clock, chat, message, with, what)));
 }
 
 fn is_in_box(clock: &Clock, chat: &OpenChat, message: Message, with: With, what: Edits) {
