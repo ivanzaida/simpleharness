@@ -16,6 +16,7 @@ use tokio::sync::{Mutex, Notify, Semaphore, watch};
 use tokio::time::sleep;
 use tokio_util::task::AbortOnDropHandle;
 
+use super::limits::Limits;
 use super::room::Agents;
 use super::{no_browser, remembered};
 use crate::agent::search::{Found, Query, SearchError};
@@ -45,6 +46,7 @@ impl Usage {
     store: Arc<Store>,
     settings: Arc<SettingsStore>,
     agents: Arc<dyn Agents>,
+    limits: Arc<Limits>,
     not_twice_within: Duration,
   ) -> Result<Self, StoreError> {
     let kept: Vec<Kept> = remembered::find(&store, NAME).await?.unwrap_or_default();
@@ -63,6 +65,7 @@ impl Usage {
       settings,
       store,
       agents,
+      limits,
       not_twice_within,
       places: sync::Mutex::new(Places {
         of: places.collect(),
@@ -293,6 +296,7 @@ struct List {
   settings: Arc<SettingsStore>,
   store: Arc<Store>,
   agents: Arc<dyn Agents>,
+  limits: Arc<Limits>,
   not_twice_within: Duration,
   places: sync::Mutex<Places>,
   told: watch::Sender<Vec<AccountUsage>>,
@@ -353,7 +357,7 @@ impl List {
     let (agent, source) = loop {
       // With the key that the account has now.
       let agent = match self.agents.agent(&self.settings, &account, no_browser()).await {
-        Ok(agent) => agent,
+        Ok(agent) => self.limits.watched(&account, agent),
         Err(error) => {
           let Refusal { kind, told } = error.into();
           return self.note(&account, number, Err(Failure { kind, told }));

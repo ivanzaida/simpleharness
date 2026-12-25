@@ -1,6 +1,6 @@
 use simpleharness_core::agent::start_with_mail;
 
-use super::going_on::picture;
+use super::going_on::{picture, until};
 use super::played::Played;
 use super::*;
 use crate::server::read;
@@ -26,11 +26,22 @@ fn hold(id: &str) -> [Told; 2] {
 
 async fn does_a_step(codex: &mut Played, hold: &Hold, item: &str) {
   codex.tells_of(item).await;
+  runs(codex, hold).await;
+  codex.has_answer(item).await;
+}
+
+async fn does_one_in_a_script(codex: &mut Played, hold: &Hold, item: &str) {
+  codex.tells_of_one_in_a_script(item).await;
+  runs(codex, hold).await;
+  codex.writes_down_what_came_of(item);
+  codex.tells_what_came_of(item).await;
+}
+
+async fn runs(codex: &Played, hold: &Hold) {
   let answer = codex.makes().await;
   hold.has_come().await;
   hold.let_go();
   read(answer).await;
-  codex.has_answer(item).await;
 }
 
 async fn is_cut_off(codex: &mut Played, item: &str) {
@@ -141,6 +152,106 @@ async fn codex_is_not_cut_off_in_the_middle_of_a_step() {
   assert!(matches!(end, End::Done), "{end:?}");
   assert!(!told.contains(&Told::Took(7)));
   assert_eq!(tools.calls(), ["item_0", "item_1", "item_2"]);
+}
+
+#[tokio::test]
+async fn codex_is_not_cut_off_before_a_script_is_over_that_its_model_has_left_running() {
+  let status = |status: &str| format!("{status}\nWall time 30.0 seconds\nOutput:\n");
+  let runs_on = status("Script running with cell ID 1");
+  let over = json!([{"type": "input_text", "text": status("Script completed")}, {"type": "input_text", "text": "end"}]);
+  for how in ["waits", "waits again", "hears of it", "calls"] {
+    let mut codex = Played::new().await;
+    let (tools, letters) = (Hold::new(), Letterbox::default());
+    let mut events = begin(&codex, &tools, &letters, &CancellationToken::new());
+    codex.begins().await;
+    codex.takes("Fix the numbers.");
+    codex.begins_a_script();
+    does_one_in_a_script(&mut codex, &tools, "item_0").await;
+    codex.answers("script", runs_on.clone().into());
+    letters.put(7, "Also the tests.", Vec::new());
+    match how {
+      "waits again" => {
+        codex.waits_for_the_script("wait");
+        let half = json!([{"type": "input_text", "text": runs_on}, {"type": "input_text", "text": "half"}]);
+        codex.answers("wait", half);
+      }
+      // As when it calls `notify`.
+      "hears of it" => codex.answers("script", "half".into()),
+      "calls" => does_a_step(&mut codex, &tools, "item_1").await,
+      _ => {}
+    }
+    codex.waits_for_the_script("last wait");
+    does_one_in_a_script(&mut codex, &tools, "item_2").await;
+    codex.answers("last wait", over.clone());
+    is_cut_off(&mut codex, "item_3").await;
+
+    assert_eq!(codex.begins().await, "Also the tests.", "{how}");
+    codex.takes("Also the tests.");
+    codex.says_text("Both.").await;
+    codex.is_done().await;
+    let (told, end) = to_the_end(&mut events).await;
+    assert!(matches!(end, End::Done), "{how}: {end:?}");
+    let before = told.iter().take_while(|told| **told != Told::Took(7));
+    let results = before.filter(|told| matches!(told, Told::Step(Step::ToolResult { .. })));
+    assert_eq!(results.count(), tools.calls().len(), "{how}: {told:?}");
+    assert_eq!(tools.calls().last().unwrap(), "item_2", "{how}");
+  }
+}
+
+/// Codex writes down what the call said while the script is at work already.
+#[tokio::test]
+async fn codex_is_not_cut_off_in_a_script_that_came_together_with_a_call() {
+  let mut codex = Played::new().await;
+  let (tools, letters) = (Hold::new(), Letterbox::default());
+  let mut events = begin(&codex, &tools, &letters, &CancellationToken::new());
+  codex.begins().await;
+  codex.takes("Fix the numbers.");
+  codex.begins_a_script();
+  codex.tells_of("item_0").await;
+  runs(&codex, &tools).await;
+  codex.writes_down_what_came_of("item_0");
+  codex.tells_what_came_of("item_0").await;
+  does_one_in_a_script(&mut codex, &tools, "item_1").await;
+  codex.answers("item_0", "held".into());
+  letters.put(7, "Also the tests.", Vec::new());
+  does_one_in_a_script(&mut codex, &tools, "item_2").await;
+  codex.answers("script", "Script completed\nWall time 0.1 seconds\nOutput:\n".into());
+  is_cut_off(&mut codex, "item_3").await;
+  codex.begins().await;
+  codex.takes("Also the tests.");
+  codex.is_done().await;
+  let (told, end) = to_the_end(&mut events).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert!(told.contains(&Told::Took(7)), "{told:?}");
+  assert_eq!(tools.calls(), ["item_0", "item_1", "item_2"]);
+}
+
+#[tokio::test]
+async fn codex_is_not_cut_off_before_it_has_written_down_what_a_call_said() {
+  let mut codex = Played::new().await;
+  let (tools, letters) = (Hold::new(), Letterbox::default());
+  let mut events = begin(&codex, &tools, &letters, &CancellationToken::new());
+  codex.begins().await;
+  codex.takes("Fix the numbers.");
+  codex.tells_of("item_0").await;
+  runs(&codex, &tools).await;
+  codex.tells_what_came_of("item_0").await;
+  letters.put(7, "Also the tests.", Vec::new());
+  codex.tells_of("item_1").await;
+  runs(&codex, &tools).await;
+  for item in ["item_0", "item_1"] {
+    codex.writes_down_what_came_of(item);
+    codex.answers(item, "held".into());
+  }
+  codex.tells_what_came_of("item_1").await;
+  is_cut_off(&mut codex, "item_2").await;
+  codex.begins().await;
+  codex.takes("Also the tests.");
+  codex.is_done().await;
+  let (told, end) = to_the_end(&mut events).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert!(told.contains(&Told::Took(7)), "{told:?}");
+  assert_eq!(tools.calls(), ["item_0", "item_1"]);
 }
 
 #[tokio::test]
@@ -282,16 +393,20 @@ async fn live_codex_goes_on_with_a_message_in_the_same_conversation() {
   }
 }
 
-async fn goes_on_with_a_message(script: [Say; 4]) {
-  let live = Live::new(script, []).await;
+fn begin_live(live: &Live, hold: &Arc<Hold>, letters: &Letterbox) -> mpsc::Receiver<Event> {
   let agent = Codex::new(Some(live.home()), live.folder.path()).with_endpoint(Endpoint {
     url: live.model.url.clone(),
     key: Secret::new("made-up"),
   });
-  let (tools, letters) = (Hold::new(), Letterbox::default());
   let mut turn = turn(&live.project());
-  turn.tools = tools.clone();
-  let mut events = start_with_mail(Arc::new(agent), turn, letters.mail(), CancellationToken::new());
+  turn.tools = hold.clone();
+  start_with_mail(Arc::new(agent), turn, letters.mail(), CancellationToken::new())
+}
+
+async fn goes_on_with_a_message(script: [Say; 4]) {
+  let live = Live::new(script, []).await;
+  let (tools, letters) = (Hold::new(), Letterbox::default());
+  let mut events = begin_live(&live, &tools, &letters);
   tools.has_come().await;
   letters.put(7, "Also the tests.", Vec::new());
   tools.let_go();
@@ -322,5 +437,52 @@ async fn goes_on_with_a_message(script: [Say; 4]) {
   for (request, count) in asked.iter().zip([0, 0, 1, 1]) {
     let said = request.body["input"].to_string();
     assert_eq!(said.matches("Also the tests.").count(), count, "{said}");
+  }
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_goes_on_with_a_message_only_when_a_script_is_over() {
+  let call = Say::call("mcp__harness__hold", json!({}));
+  let twice = "await tools.mcp__harness__hold({}); await tools.mcp__harness__hold({});";
+  let left_running = vec![
+    Say::Code(format!("// @exec: {{\"yield_time_ms\": 100}}\n{twice}")),
+    Say::call("wait", json!({"cell_id": "1"})),
+  ];
+  let with_a_call = vec![Say::AtOnce(vec![call.clone(), Say::Code(twice.into())])];
+  for (says, calls_before, asked_before) in [(left_running, 0, 2), (with_a_call, 1, 1)] {
+    println!("{says:?}");
+    let script = says.into_iter().chain([call.clone(), Say::text("Both.")]);
+    let live = Live::new(script, []).await;
+    let (tools, letters) = (Hold::new(), Letterbox::default());
+    let mut events = begin_live(&live, &tools, &letters);
+    for _ in 0..calls_before {
+      tools.has_come().await;
+      tools.let_go();
+    }
+    tools.has_come().await;
+    until(|| live.model.asked().len() == asked_before).await;
+    letters.put(7, "Also the tests.", Vec::new());
+    tools.let_go();
+    tools.let_go();
+    let (told, end) = to_the_end(&mut events).await;
+    assert!(matches!(end, End::Done), "{end:?}");
+    let calls = tools.calls();
+    assert_eq!(calls.len(), calls_before + 2, "{told:?}");
+    let told = without_context(told);
+    let [Told::Step(Step::Session(_)), told @ .., Told::Step(Step::Usage(spent))] = &told[..] else {
+      panic!("{told:?}")
+    };
+    let behind = [Told::Took(7), Told::Step(text("Both."))];
+    let expected: Vec<_> = calls.iter().flat_map(|call| hold(call)).chain(behind).collect();
+    assert_eq!(told, expected);
+
+    let asked = live.model.asked();
+    let requests = asked.len() as u64;
+    assert_eq!((spent.input, spent.output), (10 * requests, 5 * requests));
+    let (last, before) = asked.split_last().unwrap();
+    let says = |asked: &Asked, words: &str| asked.body["input"].to_string().contains(words);
+    assert!(says(last, "Script completed") && says(last, "Also the tests."));
+    assert!(!before.iter().any(|asked| says(asked, "Also the tests.")));
   }
 }

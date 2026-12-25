@@ -1,4 +1,4 @@
-//! Codex says this only in a sentence for a person. These are from `protocol/src/error.rs` of 0.164.0.
+//! Codex says this only in a sentence for a person. These are from `protocol/src/error.rs` of 0.164.0 and 0.180.0.
 
 use std::time::SystemTime;
 
@@ -9,11 +9,14 @@ use crate::agent::{AgentError, UsedUpModel};
 
 const FOR_ONE_MODEL: &str = "You've hit your usage limit for ";
 
-const USED_UP: [&str; 4] = [
+const USED_UP: [&str; 7] = [
   "You've hit your usage limit",
   "Your workspace is out of credits",
   "You hit your spend cap",
   "Quota exceeded",
+  "Your API key has reached its spend limit",
+  "Your API project has reached its spend limit",
+  "Your API organization has reached its spend limit",
 ];
 
 pub fn reached(message: &str, asked: Option<&str>) -> Option<AgentError> {

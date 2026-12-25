@@ -253,6 +253,7 @@ fn message_of_usage_arrives_whole_and_counts_money_without_a_fraction() {
       paid_in: Some(Amount(0)),
       given: None,
     }],
+    account_can_pay: true,
     credits: Some(Credits::Left(Amount(587_041_235))),
   };
   let failure = Failure {
@@ -295,5 +296,6 @@ fn message_of_usage_takes_what_is_missing_for_not_known() {
   );
   assert_eq!(quota.extra.unwrap().of, None);
   assert_eq!((quota.money[0].paid_in, quota.credits), (None, None));
+  assert!(!quota.account_can_pay);
   assert_eq!((&all[1].said, all[1].is_asked, &all[1].unsaid), (&None, false, &None));
 }

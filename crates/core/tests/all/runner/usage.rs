@@ -10,7 +10,7 @@ use simpleharness_core::settings::{SettingsError, SettingsStore};
 use simpleharness_core::tools::ToolCall;
 use simpleharness_core::work::Means;
 use simpleharness_core::work::room::Agents;
-use simpleharness_link::agent::{AccountUsage, Quota, Unsaid, UsedLimit};
+use simpleharness_link::agent::{AccountUsage, Amount, Money, Quota, Unsaid, UsedLimit};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::{Change, Typed};
 use simpleharness_link::told::Told;
@@ -18,7 +18,7 @@ use simpleharness_link::turn::{Failure, FailureKind};
 use tokio::sync::{Notify, oneshot};
 
 use super::near::{Near, near, near_in, until};
-use super::screen::{Screen, is_a_sentence};
+use super::screen::{Screen, is_a_sentence, soon};
 use super::{means, project};
 
 const CLAUDE: &str = "claude-code";
@@ -411,6 +411,72 @@ fn runner_asks_after_a_turn_how_much_is_used() {
   });
 }
 
+fn key_may_spend(dollars: i64) -> Quota {
+  let money = Money {
+    currency: "USD".into(),
+    left: Amount(dollars * 1_000_000),
+    paid_in: None,
+    given: None,
+  };
+  Quota {
+    money: vec![money],
+    ..Quota::default()
+  }
+}
+
+fn account_has(dollars: i64) -> Quota {
+  Quota {
+    account_can_pay: dollars > 0,
+    ..key_may_spend(dollars)
+  }
+}
+
+#[test]
+fn runner_takes_a_limit_back_once_the_account_says_that_it_has_money() {
+  let makers = Makers::default();
+  near_that_asks_again_after(Duration::ZERO, &makers, async |near| {
+    let mut screen = Screen::following(near).await;
+    let api = screen.add_account("Main", "http://127.0.0.1:9").await;
+    makers.is(&api, Source::Server);
+    let fails = |error| {
+      makers
+        .all()
+        .turns
+        .push_back(Box::new(|_, _| Box::pin(async { Err(error) })))
+    };
+    let agent = || "Main".to_owned();
+    let limits = |screen: &Screen| screen.limits.as_ref().unwrap().len();
+
+    fails(AgentError::OutOfMoney { agent: agent() });
+    takes_a_turn(near, &mut screen, &api).await;
+    let said = |screen: &Screen| Some(of(screen, &api)?.said.as_ref()?.quota.clone());
+    for still_nothing in [key_may_spend(10), account_has(0)] {
+      makers.answers(&api, Ok(Some(still_nothing.clone()))).await;
+      screen
+        .until(|screen| said(screen).as_ref() == Some(&still_nothing))
+        .await;
+      assert_eq!(limits(&Screen::following(near).await), 1, "{still_nothing:?}");
+      screen.done(usage(&api, true)).await;
+    }
+    makers.answers(&api, Ok(Some(account_has(20)))).await;
+    screen.until(|screen| limits(screen) == 0).await;
+
+    fails(AgentError::AtLimit {
+      agent: agent(),
+      model: None,
+      until: Some(SystemTime::now() + Duration::from_secs(60 * 60)),
+    });
+    takes_a_turn(near, &mut screen, &api).await;
+    makers.answers(&api, Ok(Some(account_has(19)))).await;
+    screen.until(|screen| said(screen) == Some(account_has(19))).await;
+    assert_eq!(
+      limits(&Screen::following(near).await),
+      1,
+      "it was not the money that was missing"
+    );
+  });
+}
+
 #[test]
 fn runner_asks_after_a_turn_only_if_a_window_wants_to_hear_it() {
   let makers = Makers::default();
@@ -425,9 +491,13 @@ fn runner_asks_after_a_turn_only_if_a_window_wants_to_hear_it() {
 }
 
 fn near_that_asks_again_after_a_moment(makers: &Makers, test: impl AsyncFnOnce(&Near)) {
+  near_that_asks_again_after(A_MOMENT, makers, test);
+}
+
+fn near_that_asks_again_after(usage_not_twice_within: Duration, makers: &Makers, test: impl AsyncFnOnce(&Near)) {
   let folder = tempfile::tempdir().unwrap();
   let means = Means {
-    usage_not_twice_within: A_MOMENT,
+    usage_not_twice_within,
     ..means(Arc::new(makers.clone()))
   };
   near_in(folder.path(), means, test);
@@ -460,13 +530,17 @@ fn runner_hears_from_a_turn_how_much_of_one_limit_is_used() {
     screen.until(|screen| percent(screen, CLAUDE) == Some(58)).await;
     assert_eq!(said_at(&screen), before);
 
+    let (begins, begun) = oneshot::channel();
     let go_on = Arc::new(Notify::new());
     let waits = go_on.clone();
     makers.turn(async move |_, steps| {
+      begins.send(()).unwrap();
       waits.notified().await;
       steps.renew(week(99));
     });
     let old = begins_a_turn(near, &mut screen, CLAUDE).await;
+    // An agent that begins only after the sign-in works with the new account.
+    soon(begun).await.unwrap();
     let (signed_in, ()) = tokio::join!(screen.ask(Ask::SignIn(CLAUDE.into())), makers.signs_in(true));
     signed_in.unwrap();
     learns(&mut screen, &makers, CLAUDE, 5).await;

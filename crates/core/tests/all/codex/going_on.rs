@@ -209,7 +209,7 @@ async fn codex_says_how_full_the_conversation_is_while_it_works() {
   assert_eq!(said, expected);
 }
 
-async fn until(is_so: impl Fn() -> bool) {
+pub async fn until(is_so: impl Fn() -> bool) {
   let waits = async {
     while !is_so() {
       sleep(Duration::from_millis(20)).await;
@@ -846,7 +846,7 @@ async fn live_codex_is_as_harmless_when_it_goes_on() {
   let mut harmless = BTreeSet::from(HARMLESS.map(str::to_owned));
   harmless.extend(["exec".to_owned(), "wait".into()]);
   assert_eq!(offered(&asked[1])[0], harmless);
-  harmless.retain(|name| !["exec", "wait", "request_user_input"].contains(&name.as_str()));
+  harmless.retain(|name| !["exec", "wait"].contains(&name.as_str()));
   let inside = told(&asked[2]);
   let inside = inside.lines().last().unwrap().split(',').map(str::to_owned);
   assert_eq!(inside.collect::<BTreeSet<_>>(), harmless);
@@ -855,6 +855,55 @@ async fn live_codex_is_as_harmless_when_it_goes_on() {
     let said = asked.body.to_string();
     assert!(!said.contains("from-the-files"), "{said}");
   }
+}
+
+/// With this effort Codex tells the model to keep its turn open for hours and to sleep between two looks at something.
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_persistent_does_not_outlast_its_turn_or_wake_itself() {
+  let listed = listed_models();
+  let has_it = |model: &&Value| {
+    let mut efforts = model["supported_reasoning_levels"].as_array().unwrap().iter();
+    efforts.any(|level| level["effort"] == "persistent")
+  };
+  let Some(model) = listed.iter().find(has_it) else {
+    assert!(!is_from_178_on(), "no model has it any more, so this shows nothing");
+    return;
+  };
+  let script = ["The answer.", "Another one.", "One too many."].map(Say::text);
+  let live = Live::new(script, []).await;
+  let with = |effort: &str, session| Turn {
+    model: model["slug"].as_str().map(Into::into),
+    effort: Some(effort.into()),
+    session,
+    ..turn(&live.project())
+  };
+  let (steps, end) = run(live.agent(), with("persistent", None)).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let (session, steps) = comparable(steps);
+  assert_eq!(steps, [text("The answer."), without_cache(1)]);
+  let (steps, end) = run(live.agent(), with("low", Some(session))).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  assert_eq!(comparable(steps).1, [text("Another one."), without_cache(1)]);
+
+  let asked = live.model.asked();
+  let [persistent, after] = &asked[..] else {
+    panic!("asked {} times", asked.len())
+  };
+  let mut harmless = BTreeSet::from(HARMLESS.map(str::to_owned));
+  harmless.extend(["exec".to_owned(), "wait".into()]);
+  assert_eq!(offered(after)[0], harmless);
+  // It only reads the time. Beside it there would be one that sleeps.
+  harmless.insert("clock__curr_time".into());
+  assert_eq!(offered(persistent)[0], harmless);
+  assert!(persistent.body.to_string().contains("You are now in persistent mode"));
+  assert_eq!(after.body["reasoning"]["effort"], "low");
+  assert!(
+    after
+      .body
+      .to_string()
+      .contains("persistent-mode instructions no longer apply")
+  );
 }
 
 #[tokio::test]

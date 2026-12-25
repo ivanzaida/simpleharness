@@ -69,6 +69,7 @@ fn record(tool: &str, change: Option<(&str, Option<&str>, Option<&str>)>) -> Rec
     failed: false,
     helper_of: None,
     begun: false,
+    needed: None,
     decided: None,
     changes: change
       .into_iter()

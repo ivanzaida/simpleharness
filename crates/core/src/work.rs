@@ -19,7 +19,7 @@ use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::search::Searchers;
-use crate::agent::{self, Agent, Turns};
+use crate::agent::{self, Agent, AgentError, Turns};
 use crate::browser::{self, Browser};
 use crate::conversation::{BegunFrom, Chats, Reach};
 use crate::keys::Keys;
@@ -127,7 +127,13 @@ impl Work {
     let settings = Arc::new(settings.map_err(|error| error.told().whole())?);
     let limits = Limits::open(store.clone(), settings.clone()).await;
     let limits = Arc::new(limits.map_err(|error| error.told().whole())?);
-    let usage = Usage::open(store.clone(), settings.clone(), agents.clone(), usage_not_twice_within);
+    let usage = Usage::open(
+      store.clone(),
+      settings.clone(),
+      agents.clone(),
+      limits.clone(),
+      usage_not_twice_within,
+    );
     let usage = Arc::new(usage.await.map_err(|error| error.told().whole())?);
     let accounts = || Searching::new(settings.clone(), agents.clone(), limits.clone(), usage.clone());
     let search = WebSearch::new(searchers.unwrap_or_else(|| Arc::new(accounts())));
@@ -201,8 +207,13 @@ impl Work {
       }
       Ask::Models(account) => {
         let agent = self.agent(&account, no_browser()).await?;
-        let models = while_there(window, async { Ok(agent.models().await?) });
-        return models.await.map(Reply::Models);
+        let models = while_there(window, async {
+          match agent.models().await {
+            Err(AgentError::ModelsUnsaid { documented, .. }) => Ok(Reply::DocumentedModels(documented)),
+            models => Ok(Reply::Models(models?)),
+          }
+        });
+        return models.await;
       }
       Ask::Usage { account, again } => {
         if settings.now().account(&account).is_none() {

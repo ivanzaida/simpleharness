@@ -488,6 +488,10 @@ fn models() -> BTreeMap<String, Result<Vec<Model>, Refusal>> {
 }
 
 pub fn takes_default(world: &mut World, limited_as: Option<&str>, limits: Vec<Limit>) {
+  let default = match limited_as {
+    Some(kind) => format!("Default ({kind} 5.6)"),
+    None => "Default (recommended)".to_owned(),
+  };
   let model = |(id, name, limited_as): (&str, &str, Option<&str>)| Model {
     id: id.to_owned(),
     name: name.to_owned(),
@@ -497,9 +501,9 @@ pub fn takes_default(world: &mut World, limited_as: Option<&str>, limits: Vec<Li
     sees_pictures: None,
   };
   let models = [
-    ("default", "Default (recommended)", limited_as),
-    ("opus", "Opus", Some("Opus")),
-    ("sonnet", "Sonnet", Some("Sonnet")),
+    ("default", &*default, limited_as),
+    ("opus", "Opus 5.6", Some("Opus")),
+    ("sonnet", "Sonnet 5.6", Some("Sonnet")),
   ];
   for account in [CLAUDE, PERSONAL] {
     world.models.insert(account.to_owned(), Ok(models.map(model).to_vec()));
@@ -824,6 +828,19 @@ pub fn runs(call: ToolCall, command: &str, background: bool) -> Question {
     changes: Vec::new(),
     offers: vec![Offer::Command(command.to_owned())],
   })
+}
+
+pub fn opens_a_site(call: ToolCall) -> Approval {
+  let script = call.arguments["code"].as_str().unwrap().to_owned();
+  Approval {
+    needs: vec![Need::Open {
+      url: "https://ferries.example/timetable".parse().unwrap(),
+      script: Part::Whole(script),
+    }],
+    changes: Vec::new(),
+    offers: vec![Offer::Site("ferries.example".to_owned())],
+    call,
+  }
 }
 
 pub fn calls_a_server(call: ToolCall, server: &str, tool: &str) -> Question {
