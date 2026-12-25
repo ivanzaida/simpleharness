@@ -2,11 +2,13 @@ use std::path::{Path, PathBuf};
 
 use jiff::civil::Date;
 
+use crate::mcp::servers::ServerWords;
 use crate::tools::approval::Mode;
 use crate::tools::path::plain;
 use crate::tools::present_plan;
 
 pub(crate) mod project;
+mod servers;
 
 /// Nothing in here changes with every turn, as a clock would: a model's provider keeps what stays the same.
 pub struct About<'a> {
@@ -18,6 +20,7 @@ pub struct About<'a> {
   pub mode: Mode,
   pub tools: &'a [String],
   pub called: &'a dyn Fn(&str) -> String,
+  pub servers: &'a [ServerWords],
   /// The runner's own folder, from which no rules come.
   pub data: Option<&'a Path>,
   pub helper: bool,
@@ -80,7 +83,8 @@ pub fn write(about: &About) -> String {
     format!("# What asks the user\n\n{}", permission(about.mode)),
   ];
   let mut told = vec![with_names(&ours.join("\n\n"), about.tools, about.called)];
-  // Not through `with_names`: they stay as the person wrote them.
+  // Neither goes through `with_names`: the words of others stay as they are.
+  told.extend(servers::words(about));
   told.extend(project::rules(about.folder, about.trusted, about.data));
   told.join("\n\n")
 }
