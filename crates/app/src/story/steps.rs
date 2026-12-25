@@ -439,10 +439,17 @@ impl Call {
 
   /// Until the answer says it, it is only what the script begins with.
   fn sites(&self) -> Option<String> {
-    let answer = self.back.as_ref().map(|(_, back)| in_frame(&back.answer.text));
-    let sites = match answer.flatten() {
-      Some(Framed { from, .. }) if from.contains("://") => Some(from.to_owned()),
-      _ => self.permit.site.clone().or_else(|| {
+    let answer = self.back.as_ref().and_then(|(_, back)| in_frame(&back.answer.text));
+    // The runner puts a site that a page has chosen into no sentence of its own, but into the last line of the frame.
+    let said = answer.and_then(
+      |Framed { from, inside, .. }| match from.ends_with("a site that a page led to") {
+        true => inside.lines().next_back()?.strip_prefix("Sites: "),
+        false => Some(from).filter(|from| from.contains("://")),
+      },
+    );
+    let sites = match said {
+      Some(sites) => Some(sites.to_owned()),
+      None => self.permit.site.clone().or_else(|| {
         let (_, rest) = text(&self.arguments, "code")?.split_once("page.goto(")?;
         let quote = rest.chars().next().filter(|quote| "\"'`".contains(*quote))?;
         let address = rest[1..].split(quote).next()?;

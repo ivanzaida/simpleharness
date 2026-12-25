@@ -21,6 +21,7 @@ pub use servers::{FIGMA, GITHUB};
 pub const TIMETABLE: &str = "http://ferries.example/timetable";
 pub const TICKETS: &str = "http://ferries.example/tickets";
 pub const ABOUT_CSV: &str = "http://formats.example/csv";
+const MAP: &str = "http://island.example/map";
 
 #[derive(Clone)]
 pub struct Site {
@@ -41,6 +42,7 @@ impl Site {
       .route("/timetable", get(timetable))
       .route("/tickets", get(tickets))
       .route("/csv", get(about_csv))
+      .route("/map", get(map))
       .route("/github", any(servers::github))
       .merge(sign_in::routes(&address))
       .fallback(nothing);
@@ -129,10 +131,21 @@ async fn timetable() -> Response {
 }
 
 async fn tickets() -> Response {
-  let body = "<p>A single trip costs 4.50.</p><p><label>Name <input id=who></label> <label>Route <select id=route>\
-              <option>A1<option>A2<option>B1</select></label> <button id=book>Book</button></p><p id=said></p><script>\
-              book.onclick = () => { said.textContent = `Booked: ${route.value} for ${who.value}`; };</script>";
-  page("Tickets", body)
+  let body = format!(
+    "<p>A single trip costs 4.50.</p><p><label>Name <input id=who></label> <label>Route <select id=route>\
+     <option>A1<option>A2<option>B1</select></label> <button id=book>Book</button></p><p id=said></p>\
+     <p><a href='{MAP}'>Map of the island</a></p><script>\
+     book.onclick = () => {{ said.textContent = `Booked: ${{route.value}} for ${{who.value}}`; }};</script>"
+  );
+  page("Tickets", &body)
+}
+
+async fn map() -> Response {
+  let body = format!(
+    "<p>The lighthouse stands in the north, the harbour lies in the south.</p>\
+     <p><a href='{TICKETS}'>Back to the tickets</a></p>"
+  );
+  page("Map of the island", &body)
 }
 
 async fn about_csv() -> Response {

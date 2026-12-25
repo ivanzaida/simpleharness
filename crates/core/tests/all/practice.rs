@@ -39,7 +39,7 @@ use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const WORDS: [&str; 22] = [
+const WORDS: [&str; 23] = [
   "read",
   "edit",
   "command",
@@ -54,6 +54,7 @@ const WORDS: [&str; 22] = [
   "delegate",
   "page",
   "browser",
+  "link",
   "search",
   "server",
   "broken",
@@ -1034,6 +1035,26 @@ async fn practice_uses_a_page_that_stays_open() {
     said.contains("That did not go: ") && said.contains("The user said no to this call."),
     "{said}"
   );
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn practice_follows_a_link_to_another_site_and_comes_back() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  let needs = chatting.say_and_allow("link").await;
+  let opened = needs.iter().map(|need| match need {
+    Need::Open { url, .. } => url.as_str(),
+    other => panic!("{other:?}"),
+  });
+  let (tickets, map) = ("http://ferries.example/tickets", "http://island.example/map");
+  assert_eq!(opened.collect::<Vec<_>>(), [tickets, map, tickets]);
+  let calls = chatting.calls();
+  let titles = ["# Map of the island", "# Map of the island", "# Tickets"];
+  assert_eq!(calls.len(), titles.len());
+  for ((_, answer), title) in calls.iter().zip(titles) {
+    assert!(!answer.failed && answer.text.contains(title), "{answer:?}");
+  }
 }
 
 #[tokio::test]

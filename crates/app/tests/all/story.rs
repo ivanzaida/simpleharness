@@ -2129,6 +2129,22 @@ fn story_the_browser_says_its_site_and_opens_the_script_and_what_came_back() {
   );
   assert_eq!(step.opens, opens(Some(ToolAnswer::ok(shown)), &["1.png"]));
 
+  let led = "a site that a page led to";
+  let last = |sites: &str| format!("{shown}\nSites: http://a.example\n\nSites: {sites}");
+  for (from, inside, sites) in [
+    (led, last("https://ferries.example"), "ferries.example"),
+    (
+      &format!("http://localhost:8080 and {led}"),
+      last("https://ferries.example and http://localhost:8080"),
+      "ferries.example and localhost:8080",
+    ),
+    ("https://ferries.example", last("http://b.example"), "ferries.example"),
+  ] {
+    let mut chat = failed.clone();
+    chat.gives("a", &framed(from, &inside));
+    assert_eq!(step_says(&last_step(&chat)), format!("Used the browser ({sites}, 4 s)"));
+  }
+
   let ended = "The script ended at line 2, `show(await page.look());`. The page is gone.";
   failed.fails("a", &format!("{}\n\n{ended}", framed("http://localhost:8080", shown)));
   let step = last_step(&failed);

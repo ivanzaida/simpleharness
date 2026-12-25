@@ -34,7 +34,6 @@ pub struct Seen {
   pub attended: bool,
   /// `None` before the first address.
   pub site: Option<Site>,
-  pub chosen_by_page: bool,
   pub address: String,
   pub documents_shown: u64,
   document: String,

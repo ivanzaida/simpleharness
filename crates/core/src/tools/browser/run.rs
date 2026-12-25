@@ -132,7 +132,7 @@ impl Pages {
       }
     }
     let why_gone = kept.why_gone.take();
-    let guard = Guard::new(asks, code.clone(), kept.given.clone());
+    let guard = Guard::new(asks, code.clone(), kept.given.clone(), kept.named.clone());
     let mut talk = Talk {
       script,
       guard: &guard,
@@ -226,6 +226,7 @@ async fn answer(
   for (page, upto) in talk.took {
     hands.heard(page, upto);
   }
+  let (from, last_line) = from_where(&hands);
   let mut shown = talk.shown;
   shown.extend(hands.words_for_pictures);
   let shown = shown.into_values().collect::<Vec<_>>().join("\n\n");
@@ -267,9 +268,8 @@ async fn answer(
     shown += &format!("What was there instead:\n{theirs}");
   }
 
-  let mut sites = Vec::new();
-  let mut chosen_by_page = false;
-  let mut left = LONGEST.saturating_sub(shown.len() + ours.iter().map(String::len).sum::<usize>() + 1_000);
+  let around = from.len() + last_line.len() + ours.iter().map(String::len).sum::<usize>() + 1_000;
+  let mut left = LONGEST.saturating_sub(shown.len() + around);
   let many = hands.kept.tabs.len() > 1;
   for (turn, tab) in hands.kept.tabs.iter().enumerate() {
     let name = if many {
@@ -277,10 +277,6 @@ async fn answer(
     } else {
       "The page".into()
     };
-    chosen_by_page |= tab.is_chosen_by_page();
-    if let Some(site) = tab.site().filter(|site| !sites.contains(site)) {
-      sites.push(site);
-    }
     let about = cut(&about(tab, &name, left).await, left);
     left = left.saturating_sub(about.len() + 2);
     if !about.is_empty() {
@@ -292,15 +288,7 @@ async fn answer(
   }
   let mut text = match shown.is_empty() {
     true => String::new(),
-    false => {
-      // It stands outside of the two lines, so no page may have chosen it.
-      let from = if sites.is_empty() || chosen_by_page {
-        "the browser".into()
-      } else {
-        sites.join(" and ")
-      };
-      from_outside(&from, &shown)?
-    }
+    false => from_outside(&from, &(shown + &last_line))?,
   };
   for sentence in ours {
     if !text.is_empty() {
@@ -317,6 +305,31 @@ async fn answer(
     failed,
     ..Answer::default()
   })
+}
+
+/// The sentence before the two lines gets the first. The second is the last line between them, behind all that a page can
+/// say. The window finds the sites by these words.
+fn from_where(hands: &Hands<'_>) -> (String, String) {
+  let (mut all, mut named) = (Vec::new(), Vec::new());
+  for url in hands.sites() {
+    let site = url.origin().ascii_serialization();
+    if all.contains(&site) {
+      continue;
+    }
+    if hands.guard.has_named(&url) {
+      named.push(site.clone());
+    }
+    all.push(site);
+  }
+  if all.is_empty() {
+    return ("the browser".into(), String::new());
+  }
+  let mut last_line = String::new();
+  if named.len() < all.len() {
+    named.push("a site that a page led to".into());
+    last_line = format!("\n\nSites: {}", all.join(" and "));
+  }
+  (named.join(" and "), last_line)
 }
 
 /// What finds no room is told the next time.

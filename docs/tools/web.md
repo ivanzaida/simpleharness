@@ -169,7 +169,9 @@ and for both tools.
 - A page from the web that leads to this computer asks in "Workspace write" too, and it cannot send a form there.
 - A yes holds for the script, and after it for as long as the page stays at that site. After a no the script gets an error that says so, and
   the same site is not asked about again in it.
-- The name of a site that a page has chosen stands only between the two lines, for it could be a sentence.
+- The name of a site that a page has chosen stands only between the two lines, for it could be a sentence. The last line there then lists
+  all sites that the pages are at, and from it the step in the chat has them. A site counts as chosen by the agent once a script that has
+  its host in it has opened it, also if a page leads there later.
 - `page.setInputFiles` gives a file away, so it follows the rules of [`read_file`](reading.md): a file outside the workspace and one that
   is likely to hold keys ask.
 

@@ -41,6 +41,8 @@ const SETTING_OFF: Duration = Duration::from_millis(300);
 pub trait Host: Send + Sync {
   /// An error is the no, as a sentence.
   fn may_open<'a>(&'a self, url: &'a Url, within_this_computer: bool) -> BoxFuture<'a, Result<(), String>>;
+  /// A host that only a page has named can be a whole sentence, so it gets into no sentence of ours.
+  fn has_named(&self, url: &Url) -> bool;
   fn clock(&self) -> &Clock;
 }
 
@@ -223,27 +225,26 @@ impl Tab {
   }
 
   pub async fn goto(&mut self, host: &dyn Host, url: Url, limit: Duration) -> Result<(), Fault> {
-    let (is_there, chosen_by_page) = self.view.as_ref().map_or((false, false), |(_, view)| {
+    let is_there = self.view.as_ref().is_some_and(|(_, view)| {
       let seen = view.seen.borrow();
-      let is_same = seen.site.as_ref().is_some_and(|site| site.holds(&url));
-      (is_same && !seen.broke, is_same && seen.chosen_by_page)
+      !seen.broke && seen.site.as_ref().is_some_and(|site| site.holds(&url))
     });
     if !is_there {
       let is_here = url.host_str().is_some_and(gate::says_it_is_here);
       let asked = host.may_open(&url, is_here).await;
-      asked.map_err(|no| match chosen_by_page {
-        true => Fault::with(format!("The address was not opened. {no}"), short(&url)),
-        false => Fault::new(format!("`{}` was not opened. {no}", short(&url))),
+      asked.map_err(|no| match host.has_named(&url) {
+        true => Fault::new(format!("`{}` was not opened. {no}", url.origin().ascii_serialization())),
+        false => Fault::with(format!("The address was not opened. {no}"), short(&url)),
       })?;
     }
-    self.go(host, url, limit, chosen_by_page).await
+    self.go(host, url, limit).await
   }
 
-  /// Whoever calls it has asked whether it may. A host that a page has chosen can be a whole sentence.
-  async fn go(&mut self, host: &dyn Host, url: Url, limit: Duration, chosen_by_page: bool) -> Result<(), Fault> {
-    let not_opened = |why: String| match chosen_by_page {
-      true => could_not_be_opened(why),
-      false => Fault::new(why),
+  /// Whoever calls it has asked whether it may.
+  async fn go(&mut self, host: &dyn Host, url: Url, limit: Duration) -> Result<(), Fault> {
+    let not_opened = |why: String| match host.has_named(&url) {
+      true => Fault::new(why),
+      false => could_not_be_opened(why),
     };
     let way = page::way(&url, self.browser.options.net.as_deref()).await;
     let way = way.map_err(|error| not_opened(error.to_string()))?;
@@ -254,7 +255,6 @@ impl Tab {
     let before = view.seen.borrow().documents_shown;
     view.seen.send_modify(|seen| {
       seen.site = Some(Site { asked: url.clone() });
-      seen.chosen_by_page = chosen_by_page;
       (seen.status, seen.kind_of_file, seen.wants) = (None, None, None);
       seen.told_to_leave = true;
     });
@@ -435,7 +435,6 @@ impl Tab {
         self.homes[zone].gate.allow(way);
         view.seen.send_modify(|seen| {
           seen.site = Some(Site { asked: url.clone() });
-          seen.chosen_by_page = true;
           seen.sets_out(url);
         });
         request.go_on();
@@ -447,7 +446,7 @@ impl Tab {
       ))),
       request => {
         drop(request);
-        self.go(host, url.clone(), SETTLING, true).await.map_err(there)
+        self.go(host, url.clone(), SETTLING).await.map_err(there)
       }
     }
   }
@@ -686,17 +685,10 @@ impl Tab {
     })
   }
 
-  pub fn site(&self) -> Option<String> {
+  pub fn site(&self) -> Option<Url> {
     let (_, view) = self.view.as_ref()?;
     let seen = view.seen.borrow();
-    Some(seen.site.as_ref()?.asked.origin().ascii_serialization())
-  }
-
-  pub fn is_chosen_by_page(&self) -> bool {
-    self
-      .view
-      .as_ref()
-      .is_some_and(|(_, view)| view.seen.borrow().chosen_by_page)
+    Some(seen.site.as_ref()?.asked.clone())
   }
 
   async fn resize(&self) -> Result<(), Fault> {
