@@ -340,6 +340,7 @@ that fades happen at once. Dialogs always appear at once.
 | `Chat` | new chat, an agent at work, choosing agent, model and mode, seven kinds of approval, a running command, failed tests, a tool call, Autopilot; messages that wait for the agent; questions of an agent and their answers, its plan, and one that waits for your yes; a model that does not answer, a turn that failed, met a limit or was interrupted, a runner that is gone; closing while something works, a whole drive or your user folder as a project; searching, renaming, archiving and deleting chats, the menu of a project and removing it; choosing account and project, a model that is typed, an account that is signed out or at its limit; pictures; the first start, a request for an `AGENTS.md`, a chat scrolled up, code in a reply, what the runner refuses |
 | `Side Pane` | the details column and its states, the context of each agent, the panes for changes, files, background tasks and helpers, a pane in a narrow window, the servers menu |
 | `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
+| `Worktrees and Helpers` | a new chat in a worktree, a chat that works in one, several helpers side by side, and every case of them; built with the tasks 113 to 115 |
 
 The screens are built from references to `Components`, and those take every colour, size and distance from the variables
 shown on `Foundations`. In the code the variables become one lurq theme, and each component one lurq component of the same
@@ -383,6 +384,9 @@ What the screens share:
   - Deleting asks first. All that was said is gone for good, and what is planned goes with it; the files stay as they are. If an agent
     works in the chat or waits for you, or only a command still runs, the question says that it is stopped: "The agent in it is
     stopped", "The command in it is stopped".
+  - Where a chat or its helpers have worktrees, the question names each with its commits, and every file that is not committed and would
+    be lost, three of them and then "Show more". It says that what git ignores there goes too. Commits that are merged nowhere stay on
+    their branches. Archiving a chat keeps its worktrees.
   - If the open chat was archived or deleted, you are back where you were before it.
 - Where the window asks before it deletes, removes or closes something, the white button is one that does no harm, such as "Cancel".
   Removing a project in which nothing runs loses nothing, so there "Remove" is white. A chat in such a question has its state beside
@@ -474,8 +478,8 @@ What the screens share:
     row as well, and the next runner gets it.
   - While the pointer is on the rows, one that goes leaves its place empty, so that you never press what has moved there.
   - The clock beside the plus is there once something is in the box. It sends the message in an hour, tomorrow at 9:00, or on a day and
-    at a time that you choose, once or again and again. "9", "9.00" and "9 pm" are times as well. What is no time or is over says so in
-    orange, and is not sent.
+    at a time that you choose from lists, once or again and again: every day, every weekday, every 2 hours, every hour, every 30 or every
+    10 minutes. What is over is grey. If the time goes by while you choose, that is said in orange, and nothing is sent.
   - Planned messages stand in rows below those that wait, the next one first: "today at 18:30", "every weekday at 9:00, next tomorrow".
     While no agent works, an arrow sends one now; of a series that is one more. The pencil puts it into the box, and sending it keeps
     its time, unless you choose another one with the clock. If you have written something else before it is there, it stays in its row.
@@ -490,6 +494,10 @@ What the screens share:
     link. A path with a space in it stands in quotes. One typed by hand is blue as well, if it has a slash or an ending: `@anna` is
     no path, and a file `LICENSE` is written `@./LICENSE`. The agent gets the path and reads the file itself.
   - The project can be chosen in a new chat only, from your projects or as a new folder. After that it has no arrow.
+  - Beside it a new chat chooses where it works: in the project, or in a new worktree, which is a copy with a branch of its own from the
+    commit that the project is at. The menu says what is not in it: your uncommitted files, and what git ignores, such as `.env`. A
+    project without git has no such choice, one without a commit says that it needs one. What was chosen is chosen for the next new
+    chat of the project. After that the branch stands there without an arrow, and in the project's folder nothing.
   - The menu of the account lists those of the chosen agent, each with how much is used or left in grey, "71% used" or "$8.42 left".
     One at its limit says when it is back instead, or only "at its limit" if that is not known, and can still be chosen. If its
     money has run out, it says how much there is. One that cannot work says so in orange, "Signed out", "Key refused", "No key" or
@@ -522,7 +530,8 @@ What the screens share:
     tool, and an edit opens in the changes pane, its file marked "not applied yet". The row takes at most half the
     window; then its text scrolls, while Deny and Allow stay in view. Only of texts of more than 16 MB together the row
     says how much is left out, and they can be allowed all the same.
-  - When a helper asks, the row names it: "DeepSeek, for Claude Code".
+  - When a helper asks, the row names it as its list does: "routes · DeepSeek". Questions of several come one at a time, with how many
+    wait behind: "2 more wait".
   - The arrow beside Allow names what else you can allow in this chat: exactly this command, this file, this tool, or all
     of a server's tools. For a file outside the workspace it also offers "Trust this folder", for a web page its site, for a
     search all web searches. What is asked for each time anew has no arrow, such as a message that an agent wants to send itself later.
@@ -566,6 +575,8 @@ What the screens share:
   - You have a chat before you while its window shows it and is in front. Nothing comes for a turn that you stopped, for a helper that
     is done, for a command in the background, though for the turn that begins when it ends, and while a message that waits begins the next turn at once. A question of a helper
     comes, for the work stands still until you answer it. An agent that stopped by itself is one that needs you.
+  - If the chat is summed up right after a turn, the notice of that turn comes once this is over. An agent that could not sum up the chat is
+    one that needs you.
   - A chat has one notice at most, and a newer one takes its place. It goes as well when the question is answered in any window, when
     the next turn begins and when the chat is deleted. What is done stays there when the runner ends.
   - The runner sends them, so they come with the window closed too. A click has Windows start the app with an address,
@@ -581,6 +592,12 @@ What the screens share:
   you have written there, and not a second time while it still stands there. Nothing is sent until you do it.
 - Long cards: Helpers, Background tasks and MCP servers show three entries, then "Show more" with the number hidden, and
   "Show less" once opened. Entries that are running, failed or need you come first. The list on top of a pane shows six.
+- Helpers: who waits for you stands first, then who has met a limit, those at work, those that wait for one of the six places, and
+  what is over. One that waits for you gives its chat the orange dot. One that has stopped has "Go on" where the others have "Stop".
+  "Stop" in the message box ends all of them, also when their agent has ended its turn: the box then says "3 helpers are working".
+- A worktree: its branch stands in Environment with what is on it and nowhere else, and above the task of a helper in its pane. It opens a
+  menu with the folder, its path and "Remove worktree", which is grey while somebody works in it. If the folder is gone, the chat can
+  still be read, and "Restore" makes it again from its branch.
 - Code wraps instead of scrolling sideways. A diff shows three lines around each change and folds the rest.
 - Code has five quiet colours by its language, in replies, files and changes. What a command prints keeps its own.
 - Panes: only things that need the room open as a full pane, and the pane takes the place of the details. One at a time,
@@ -747,6 +764,15 @@ is drawn on the page `Side Pane`.
 
 - What goes with your message stands first: `/plan`, `/review`, the skills of the project and your own, and the files in
   `.claude/commands`. The agent gets a skill itself. With `/plan` it can only read until you say yes, whatever the mode is.
+  See [skills](docs/tools/skills.md#picked-with-) and [plans](docs/tools/questions.md#a-plan-that-holds-plan).
+- Such a message always begins a turn of its own. While an agent works it waits until that one is done, and is not given to it in the
+  middle: a skill that commits is for when the work is done, and after `/plan` a turn cannot do what it could before.
+- `/compact`, with words on what to keep if you like, has the chosen agent sum up the chat for itself. It writes a summary beside its
+  conversation, which stays as it was, with no tool. Then it begins a new conversation that knows this summary and what was said since,
+  and nothing else. You keep the whole chat, and a line says that it works, that it is done, or why it failed; after that everything is as
+  before. Other agents of the chat keep what they know. Going back to before it undoes it, and a chat begun from this one takes it along.
+- All agents do this in our way. Claude Code has a `/compact` of its own, but only if it is started with all of its commands, and Codex has
+  one only in its `app-server`, where it takes no words on what to keep.
 - What acts right away: a new chat, summing up, the menus of model, mode and usage, the changes, the browser. Names that people know from
   Claude Code and Codex find the same thing here, `/clear` the new chat.
 

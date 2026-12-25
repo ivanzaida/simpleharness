@@ -71,6 +71,10 @@ impl Room {
       self.chat.hold_back();
       return Err(refused(told!("chat.message_stopped")));
     };
+    let ready = match ready {
+      Ok(answerer) => self.wants_plan_as_before().await.map(|()| answerer).map_err(of_chat),
+      refused => refused,
+    };
     let woken = match ready {
       Ok(answerer) => self.chat.wake(by, answerer, reason).await.map_err(of_chat),
       Err(why) => Err(why),

@@ -418,6 +418,7 @@ fn runner_gives_a_message_that_waits_to_one_window_and_takes_it_back() {
       message: Message {
         text: " ".into(),
         images: Vec::new(),
+        command: None,
       },
       with: taken_out.with.clone(),
     };

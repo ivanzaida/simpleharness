@@ -6,7 +6,7 @@ use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
 use futures_util::stream::FuturesUnordered;
 use simpleharness_link::changes::Returning;
-use simpleharness_link::chat::{self as shown, Message, Picture, What};
+use simpleharness_link::chat::{self as shown, Compacted, Message, Picture, What};
 use simpleharness_link::told;
 use simpleharness_link::turn::{Helped, HelperNews};
 use tokio::sync::{mpsc, oneshot};
@@ -14,11 +14,13 @@ use tokio_util::sync::CancellationToken;
 
 use super::back::Forgotten;
 use super::changes::{self, COUNTING};
+use super::compacting::{Compacts, NoneRuns, Summary};
 use super::database::{self, Session};
 use super::history::{self, History};
 use super::shared::{Instead, New, Shared, Waiting, WithFiles};
-use super::{Answerer, ChatError, Reason};
+use super::{Answerer, ChatError, Reason, plan_first};
 use crate::agent::{self, AgentError, EarlierPicturesInWords, Letters, Mail, Meanwhile, Part};
+use crate::commands::SoFar;
 use crate::event::{End, Ended, Event, Failure, FailureKind, Step};
 use crate::question::{Asked, Question};
 use crate::tools::change::News;
@@ -29,10 +31,11 @@ pub(super) struct Begin {
   pub by: Answerer,
   pub reason: Reason,
   pub stop: CancellationToken,
+  pub compacts: Option<Compacts>,
 }
 
 pub(super) enum Order {
-  Begin(Begin),
+  Begin(Box<Begin>),
   GoBack(Box<GoBack>),
 }
 
@@ -62,6 +65,8 @@ impl Begin {
     let (agent, account) = (self.by.name.clone(), self.by.account.clone());
     let keeps = self.by.agent.keeps_what_was_cut_off();
     let tries_again = self.reason == Reason::TryAgain;
+    let request = self.compacts.as_ref().map(Compacts::request);
+    let (commands, changed_files) = (self.by.commands.clone(), shared.state().files.shown());
     let known = shared.store.read(move |look| {
       let (session, last, lost) = match database::session(look, chat, &agent, &account)? {
         _ if anew => (None, None, begun),
@@ -71,6 +76,17 @@ impl Begin {
       };
       let mut history = History::of(&agent, &account, last, lost, keeps);
       database::between(look, chat, last.unwrap_or(0), begun, |entry| history.add(entry))?;
+      if let Some(request) = request {
+        history.asks_for_summary(request);
+      }
+      if !tries_again {
+        history.is_about_what_the_app_said();
+      }
+      let plan = plan_first::look_up(look, chat)?;
+      let so_far = SoFar { changed_files, plan };
+      if let Err(why) = history.spell_out(|command, message| commands.told(command, message, &so_far)) {
+        return Ok(Err(why));
+      }
       let load = |pictures: Vec<Picture>| {
         let images = pictures
           .iter()
@@ -78,7 +94,7 @@ impl Begin {
         images.filter_map(Result::transpose).collect::<Result<_, _>>()
       };
       let loaded = |history: History| {
-        let parts = history.told(tries_again).into_iter().map(|part| {
+        let parts = history.told().into_iter().map(|part| {
           Ok(Part {
             text: part.text,
             images: load(part.images)?,
@@ -89,16 +105,16 @@ impl Begin {
         parts.collect::<rusqlite::Result<Vec<_>>>()
       };
       let in_words = history.without_earlier_pictures().map(loaded).transpose()?;
-      Ok(Known {
+      Ok(Ok(Known {
         session,
         parts: loaded(history)?,
         in_words: in_words.map(|parts| {
           let (prompt, images) = in_one(&parts);
           EarlierPicturesInWords { prompt, images }
         }),
-      })
+      }))
     });
-    Ok(known.await?)
+    known.await?.map_err(ChatError::CannotBeUsed)
   }
 }
 
@@ -122,6 +138,7 @@ struct Running {
   heard: bool,
   named: bool,
   remembered: Option<String>,
+  summary: Option<Summary>,
 }
 
 impl Running {
@@ -216,7 +233,7 @@ impl Keeper {
         }
         Some(()) = self.waiting.next(), if !self.waiting.is_empty() => {}
         Some(order) = self.orders.recv() => match order {
-          Order::Begin(turn) => self.begin(turn, false).await,
+          Order::Begin(turn) => self.begin(*turn, false).await,
           Order::GoBack(back) => self.go_back(*back).await,
         }
       }
@@ -321,6 +338,7 @@ impl Keeper {
             by,
             reason,
             stop,
+            compacts: None,
           };
           self.begin(given, false).await;
         }
@@ -329,7 +347,10 @@ impl Keeper {
   }
 
   async fn begin(&mut self, given: Begin, anew: bool) {
-    self.shared.begins(&given.by.name, &given.by.account);
+    // Not of a summing up: what the turn before has come to is still to be told.
+    if given.compacts.is_none() {
+      self.shared.begins(&given.by.name, &given.by.account);
+    }
     let Known {
       session,
       parts,
@@ -341,29 +362,42 @@ impl Keeper {
           kind: FailureKind::Other,
           told: told!("chat.not_begun", why = error.told()),
         };
-        return self.end(Ended::Failed(failure), None).await;
+        return match given.compacts {
+          Some(_) => self.end_compacting(given, Compacted::Failed(failure)),
+          None => self.end(Ended::Failed(failure), None).await,
+        };
       }
     };
     let by = given.by.clone();
+    let compacts = given.compacts.is_some();
     let (prompt, images) = in_one(&parts);
     let turn = agent::Turn {
       prompt,
       images,
       instructions: by.instructions,
       workspace: by.workspace,
-      tools: by.tools,
+      tools: if compacts {
+        Arc::new(NoneRuns(by.tools))
+      } else {
+        by.tools
+      },
       model: by.model,
       effort: by.effort,
       session: session.clone(),
+      leaves_no_trace: compacts,
       in_words,
       parts,
     };
-    let mail = Mail::new(OfTurn {
-      chat: Arc::downgrade(&self.shared),
-      begun: given.begun,
-    });
+    let mail = match compacts {
+      true => Mail::default(),
+      false => Mail::new(OfTurn {
+        chat: Arc::downgrade(&self.shared),
+        begun: given.begun,
+      }),
+    };
+    let stop = given.stop.child_token();
     self.turn = Some(Running {
-      events: agent::start_with_mail(by.agent, turn, mail, given.stop.clone()),
+      events: agent::start_with_mail(by.agent, turn, mail, stop.clone()),
       given,
       goes_on: session.is_some(),
       session,
@@ -371,10 +405,72 @@ impl Keeper {
       heard: false,
       named: false,
       remembered: None,
+      summary: compacts.then(|| Summary::new(stop)),
     });
   }
 
+  async fn hear_summary(&mut self, event: Option<Event>) {
+    let Some(Running {
+      goes_on,
+      heard,
+      summary: Some(summary),
+      ..
+    }) = &mut self.turn
+    else {
+      return;
+    };
+    let end = match event {
+      Some(Event::Step(step)) => {
+        *heard |= history::shows_that_it_was_told(&step);
+        summary.hear(&step);
+        return;
+      }
+      Some(Event::Took(_)) => return,
+      Some(Event::End(End::Failed(AgentError::SessionLost { .. }))) if *goes_on && !*heard => {
+        if let Some(turn) = self.turn.take() {
+          let lost = turn.given.session(None);
+          self.shared.change(|state| state.remember(lost));
+          self.begin(turn.given, true).await;
+        }
+        return;
+      }
+      Some(Event::End(end)) => Some(end),
+      None => None,
+    };
+    let Some(Running {
+      given,
+      summary: Some(summary),
+      ..
+    }) = self.turn.take()
+    else {
+      return;
+    };
+    let compacted = match end {
+      Some(End::Stopped) if given.stop.is_cancelled() => Compacted::Stopped,
+      Some(End::Failed(error)) => Compacted::Failed((&error).into()),
+      Some(End::Done | End::Stopped) => summary.done(&given.by.name),
+      None => Compacted::Interrupted,
+    };
+    self.end_compacting(given, compacted);
+  }
+
+  fn end_compacting(&mut self, given: Begin, compacted: Compacted) {
+    if let (Compacted::Done { .. }, Some(compacts)) = (&compacted, given.compacts) {
+      (compacts.forget_what_was_read)();
+    }
+    let session = Session {
+      agent: given.by.name,
+      account: given.by.account,
+      name: None,
+      turn: given.begun,
+    };
+    self.shared.end_compacting(compacted, session);
+  }
+
   async fn hear(&mut self, event: Option<Event>) {
+    if self.turn.as_ref().is_some_and(|turn| turn.summary.is_some()) {
+      return self.hear_summary(event).await;
+    }
     if let (Some(Event::Step(Step::ToolResult { id, .. })), Some(turn)) = (&event, &self.turn)
       && turn.handed_on.contains(id)
     {

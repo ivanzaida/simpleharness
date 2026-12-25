@@ -22,6 +22,7 @@ pub(super) fn message(text: &str) -> Message {
   Message {
     text: text.into(),
     images: Vec::new(),
+    command: None,
   }
 }
 

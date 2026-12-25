@@ -79,8 +79,8 @@ ask for it if you miss it. The log of the program says why as well, but not whic
 Two more lines have a meaning, as in Claude Code: `when_to_use` is added to the description, and with `disable-model-invocation: true`
 the skill is not in the list, so that an agent loads it only if you name it.
 
-`${CLAUDE_SKILL_DIR}` in the text becomes the folder of the skill. Nothing else in it is replaced: a command in `` !`...` `` does not
-run, and `$ARGUMENTS` stays as it is. `allowed-tools` allows nothing; every call goes through the usual check.
+`${CLAUDE_SKILL_DIR}` in the text becomes the folder of the skill. If an agent loads it, nothing else in it is replaced: a command in
+`` !`...` `` does not run, and `$ARGUMENTS` stays as it is. `allowed-tools` allows nothing; every call goes through the usual check.
 
 ### Limits
 
@@ -92,4 +92,40 @@ run, and `$ARGUMENTS` stays as it is. `allowed-tools` allows nothing; every call
 
 Loading a skill never asks. Reading another file in its folder does if that folder is outside the workspace, as with the skills in your
 own folder. "Trust this folder" then allows it. A skill in the project that is a link to somewhere outside is left out, unless that
-folder is trusted.
+folder is trusted, and so is one that is called like [a file with keys](approval.md#files-that-are-likely-to-hold-keys).
+
+## Picked with `/`
+
+You can pick a skill yourself, with `/` and its name at the beginning of a message. The agent then gets the whole of it with your message,
+as if it had loaded it: there is no step and no question, and nothing in it runs by being picked. What it asks the agent to do goes through
+the usual check.
+
+The list has the skills from the places above, and the files that end with `.md` in `.claude/commands` of the same folders: the project's,
+those above it up to the root of the repository, and your own. `deploy/site.md` in there is `/deploy:site`. The list says of each whose it
+is, for a project that you have cloned brings its own, and its file can be opened. It is looked for anew each time.
+
+- A skill needs no `description` here: the first line of its text stands there instead. It needs no front matter either.
+- One with `user-invocable: false` is not in the list, one with `disable-model-invocation: true` is.
+- What cannot be used stands there with the reason: broken front matter, a name of more than 64 characters, no text, no UTF-8, a link that
+  leads out of the project, a file that is called like one with keys. Such a file is not read.
+- Of several with the same name the first one that can be used counts.
+- Names and descriptions are shown on one line, without characters that nobody can see. A description is cut after 1,000 characters.
+- At most 1,000 folders and 2,000 files are looked through in each place.
+
+What you write behind the name goes where the text has a place for it:
+
+| In the text | Becomes |
+|---|---|
+| `$ARGUMENTS` | all of it, as you wrote it |
+| `$1` to `$9` | the first to the ninth word. Words in quotation marks are one |
+| `$0`, `$1` and so on, if there is a `$0` in the text that is not escaped | counted from `$0`, as Claude Code 2.1.358 does it |
+| `$ARGUMENTS[0]` | the first word |
+| `$$1`, `\$1` | `$1`, escaped and no place |
+
+A place for a word that you did not write stays as it is, and so does `$10`. If nothing has found a place, your words stand below the text.
+A command in `` !`...` ``, or in a block that begins with `` ```! ``, is not run. The agent is told so and can run it itself, which asks you
+as always.
+
+The file is read when the message goes. So if it was changed since you picked it, the new text counts. If it is gone or cannot be read, the
+message is refused and you still have it; one that has waited stays where it is, with the reason. The chat keeps which skill it was, also
+after a restart, in a fork and when you go back. Somebody who comes into the chat later is told its name and its file.

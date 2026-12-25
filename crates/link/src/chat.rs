@@ -2,10 +2,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::approval::{Approval, Decision, Mode};
 use crate::changes::Edited;
+use crate::commands::Command;
 use crate::later::{Planned, PlannedBy};
 use crate::messages::Refusal;
 use crate::question::{Choice, Picked, PlanReply, ProposedPlan, Who};
-use crate::turn::{Ended, Helped, Image, Step};
+use crate::turn::{Ended, Failure, Helped, Image, Step};
 use crate::woken::{OfTask, Untold};
 
 /// The one of a deleted chat is not given to another.
@@ -67,10 +68,56 @@ pub enum Now {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Sent", into = "Sent")]
 pub struct Message {
   pub text: String,
-  #[serde(default)]
   pub images: Vec<Image>,
+  /// Refused if `text` does not begin with it.
+  pub command: Option<Command>,
+}
+
+/// An older runner would pass over the command and send `/plan` as a word, to an agent that may change everything. Without
+/// `text` it understands nothing of the message.
+#[derive(Serialize, Deserialize)]
+struct Sent {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  text: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  with_command: Option<(Command, String)>,
+  #[serde(default)]
+  images: Vec<Image>,
+}
+
+impl From<Message> for Sent {
+  fn from(message: Message) -> Self {
+    let Message { text, images, command } = message;
+    let (text, with_command) = match command {
+      Some(command) => (None, Some((command, text))),
+      None => (Some(text), None),
+    };
+    Self {
+      text,
+      with_command,
+      images,
+    }
+  }
+}
+
+impl TryFrom<Sent> for Message {
+  type Error = &'static str;
+
+  fn try_from(sent: Sent) -> Result<Self, Self::Error> {
+    let (text, command) = match (sent.text, sent.with_command) {
+      (Some(text), None) => (text, None),
+      (None, Some((command, text))) => (text, Some(command)),
+      _ => return Err("a message has either `text` or `with_command`"),
+    };
+    Ok(Self {
+      text,
+      images: sent.images,
+      command,
+    })
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,6 +136,9 @@ pub struct Waiting {
   /// It could not go at that time by itself, for the computer slept or was off.
   #[serde(default)]
   pub is_missed: bool,
+  /// Such a one always begins a turn of its own.
+  #[serde(default)]
+  pub command: Option<Command>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,6 +168,9 @@ pub struct Entry {
   /// Then the words of [`What::Said`] or [`What::SaidMeanwhile`] are those of an agent and not of the person.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub planned_by: Option<PlannedBy>,
+  /// Only of [`What::Said`].
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub command: Option<Command>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -179,11 +232,27 @@ pub enum What {
     question: u64,
   },
   Ended(Ended),
+  /// It is no turn, but nothing else begins before its [`What::Compacted`].
+  Compacts {
+    by: Begun,
+    keep: String,
+  },
+  Compacted(Compacted),
   /// All before it is a copy from another chat, which can have another title since then, or be gone.
   GoesOnFrom {
     chat: ChatId,
     title: String,
   },
+}
+
+/// After all but the first one everything is as it was before, also for the agent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Compacted {
+  Done { summary: String },
+  Failed(Failure),
+  Stopped,
+  Interrupted,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

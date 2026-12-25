@@ -38,6 +38,7 @@ mod servers;
 mod settings_sidebar;
 mod sidebar;
 mod symbols;
+mod time_list;
 mod title_bar;
 mod under_box;
 mod under_message;

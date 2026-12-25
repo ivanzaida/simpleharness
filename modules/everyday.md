@@ -63,12 +63,12 @@ The state of a task that is not merged stands in Multica; see "Tasks" in `AGENTS
 | 104 | 8 | Computer use in the chats: the runner | computer-runner | planned |
 | 105 | 9 | Computer use in the chats: the window | computer-window | planned |
 | 106 | 9 | Computer use waits less | computer-faster | planned |
-| 107 | 6 | Commands and skills by `/`: the runner | slash-runner | planned |
+| 107 | 6 | Commands and skills by `/`: the runner | slash-runner | merged |
 | 108 | 7 | Commands and skills by `/`: the window | slash-window | planned |
 | 109 | 8 | Commands of your own in JavaScript: the runner | js-runner | planned |
 | 110 | 9 | Commands of your own in JavaScript: the window | js-window | planned |
 | 111 | 6 | What the trial of later messages has found | later-tried | planned |
-| 112 | 6 | Choosing the time from lists | time-lists | planned |
+| 112 | 6 | Choosing the time from lists | time-lists | merged |
 | 113 | 8 | Worktrees: the runner | worktrees | planned |
 | 114 | 9 | Helpers side by side: the runner | helpers-together | planned |
 | 115 | 10 | Worktrees and helpers side by side: the window | together-window | planned |
@@ -419,8 +419,8 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
 - **Given.** Tasks 85 and 86: the rows of what waits, the pencil and the cross. The frames `send-later-menu`, `send-later-a-time`, `messages-planned`, `message-missed`, `schedule-to-allow` and `item-later`, on the page
   `Waking and Later`; the user has said yes to them.
 - **Done when.**
-  - Once something is in the box a small clock stands right of the "+", "Send later": in an hour, tomorrow at 9:00, or at another time, with a day, a time and whether again: every day, every weekday, every so many
-    minutes, five at least. Send stays where it is and as it is. A time that is over or no time at all says so there. What is planned stands in the rows above the box with its time, a pencil and a cross, and, while
+  - Once something is in the box a small clock stands right of the "+", "Send later": in an hour, tomorrow at 9:00, or at another time, with a day, a time and whether again, all three chosen from lists: section 112 says how. Send stays where it is
+    and as it is. A time that is over says so there. What is planned stands in the rows above the box with its time, a pencil and a cross, and, while
     nothing works, an arrow that sends it now. The sidebar shows a small clock in a column of its own beside a chat that has some.
   - `schedule` takes the message, `at` or `every`, and `until` or `times`; it lists what is planned in this chat and takes one back. The time is that of this computer, and the answer says it whole, with the day.
     Planning asks the person, with the message, the time and how often, except in Autopilot. An agent finds the tool through `find_tools`. 20 for a chat at most; what an agent
@@ -785,6 +785,7 @@ several agents: some build, each in a worktree, others review, and one leads. Th
 
 ### 113. Worktrees: the runner
 
+- **Issue.** LURQ-48 in Multica.
 - **Goal.** A chat, and later a helper, can work in a worktree of the project, so that two never write over each other.
 - **Files.** `core`: a new `worktrees.rs` with its folder; `work/room.rs`, `chats`, `tools/path*`, `tools/approval.rs`, the lock for changes, `instructions.rs`, `conversation/changes*`; `link`: `chat.rs`, `messages.rs`; the agents that practise;
   `docs/tools.md`, `docs/tools/approval.md`, a page of its own in `docs/`.
@@ -804,6 +805,7 @@ several agents: some build, each in a worktree, others review, and one leads. Th
 
 ### 114. Helpers side by side: the runner
 
+- **Issue.** LURQ-49 in Multica.
 - **Goal.** An agent gives work to several helpers at once, goes on or ends its turn, and is told when each is done.
 - **Files.** `core`: `tools/delegate.rs`, `work/helpers*`, `work/room/kit.rs`, `conversation/woken.rs` and `shared.rs`, `question.rs`, `approval`; `link`: `chat.rs`; the agents that practise; `docs/tools/helpers.md`, `docs/tools.md`, `docs/tools/skills.md`.
 - **Given.** 113. Tasks 93 and 97: an agent is told when a task ends, and a turn begins by itself.
@@ -822,13 +824,17 @@ several agents: some build, each in a worktree, others review, and one leads. Th
 
 ### 115. Worktrees and helpers side by side: the window
 
+- **Issue.** LURQ-50 in Multica.
 - **Goal.** One chooses a worktree for a chat, sees at any time who works where, and loses nothing when it is over.
-- **Files.** To be named once it is drawn. Begins from the first commits of 113 and 114 and after the user's yes to the drawings.
-- **To draw.** The choice under the box of a new chat; where one sees that a chat is in a worktree, with its branch; what is left in one when the chat is archived or deleted; the pane and the card with six helpers, each with its worktree and its changes; the step of a helper in the background, and the line when it is
-  done; a question while others wait; "Stop" with helpers in the background.
+- **Drawings.** The page `Worktrees and Helpers`: `New Chat in a Worktree`, `Chat in a Worktree`, `Helpers Side by Side`, `Item Worktrees and Helpers`; also `New Chat` and `Choosing a Project`, which have the new choice. The user said yes to them on 25 December 2026.
+- **Files.** `ui`: `Branch Setting` in the row of settings, `Asking More` in the approval, the rows and the menu of a branch, the questions before deleting; `app`: `chat/settings_row*`, `details/`, the pane of helpers, `story/lines/`, `sidebar/`, the texts.
+- **Given.** The first commits of 113 and 114.
+- **Done when.** Each state of the drawings can be reached with the agents that practise, by mouse and by keyboard, and looks as drawn; long names give way and numbers never; what is new in the plan under "Window" holds.
+- **Not here.** Choosing the branch that a worktree begins from: always the commit that the project is at.
 
 ### 116. simpleharness builds itself
 
+- **Issue.** LURQ-51 in Multica.
 - **Goal.** A task of simpleharness goes from its issue to a merge in simpleharness.
 - **Files.** `.claude/skills/task`, `module`; `.claude/agents/*`, only as the user agrees; `docs/`; what the trial finds.
 - **Given.** 108, 114 and 115, and Multica as an MCP server in the app.

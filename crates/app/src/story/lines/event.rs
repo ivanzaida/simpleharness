@@ -86,6 +86,7 @@ impl From<Entry> for Event {
       what,
       pictures,
       planned_by,
+      ..
     } = entry;
     let (helper, news) = match what {
       What::Said(text) => (None, said(text, pictures, planned_by, false)),
@@ -122,6 +123,7 @@ impl From<Entry> for Event {
       }
       What::Withdrawn { question } => (None, News::Withdrawn(question)),
       What::Ended(how) => (None, News::Ended(how)),
+      What::Compacts { .. } | What::Compacted(_) => (None, News::Quiet),
       What::GoesOnFrom { chat, title } => (None, News::GoesOnFrom { chat, title }),
     };
     Self {
