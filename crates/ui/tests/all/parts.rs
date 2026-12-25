@@ -137,9 +137,12 @@ fn parts_are_as_large_as_drawn() {
       .child(named("no-answer", unanswered(&words, None, None)))
       .child(named("sums-up", sums_up(&words, now())))
       .child(named("summed-up", summed_up(&words, "DeepSeek")))
-      .child(named("failed", failed("DeepSeek does not accept the key.", again())))
+      .child(named(
+        "failed",
+        failed(ctx, "DeepSeek does not accept the key.", again()),
+      ))
       .child(named("working", working("Starting it again…")))
-      .child(named("stopped", stopped("You stopped Codex here.", again())))
+      .child(named("stopped", stopped(ctx, "You stopped Codex here.", again())))
       .child(refused(ctx, "close", "timetable.pdf was left out.", || {}).id("refused"))
       .into()
   });
@@ -898,11 +901,11 @@ fn parts_a_step_that_is_the_same_is_not_rendered_again() {
 fn parts_a_long_name_gives_way_before_the_reason_does() {
   let name = "Zeitplan-Übertragung ".repeat(10);
   let why = "The Claude Code account Personal is at its limit until 16:00.";
-  let mut screen = Screen::of((708, 400), move |_| {
-    let card = |id: &str, width: f32, helps: &[&str]| {
+  let mut screen = Screen::of((708, 400), move |ctx| {
+    let mut card = |id: &str, width: f32, helps: &[&str]| {
       let helps = helps.iter().enumerate();
       let helps = helps.map(|(at, help)| quiet(help).tooltip_when_cut(true).id(format!("{id}-{at}")));
-      let card = failed(why, helps);
+      let card = failed(ctx, why, helps);
       Column::new().id(id).width(width).child(card)
     };
     let long = format!("Try again with {name}");
@@ -949,10 +952,15 @@ fn parts_the_buttons_of_the_chat_can_be_pressed() {
       .child(to_the_end(&words).id("end").on_click(move |_| end()).mount(ctx))
       .child(fold(&words, "earlier", Fold::Earlier { hidden: 10 }, does("earlier")))
       .child(failed(
+        ctx,
         "Codex is signed out.",
         [help("Sign in", "sign-in"), help("Try again", "again")],
       ))
-      .child(stopped("You stopped Codex here.", [help("Try again", "again-stopped")]))
+      .child(stopped(
+        ctx,
+        "You stopped Codex here.",
+        [help("Try again", "again-stopped")],
+      ))
       .child(refused(ctx, "close", "Only pictures can be sent.", does("close")))
       .into()
   });

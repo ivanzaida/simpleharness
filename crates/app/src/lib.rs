@@ -1,3 +1,4 @@
+pub mod apart;
 pub mod chat;
 pub mod chats;
 pub mod closing;

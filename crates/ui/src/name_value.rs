@@ -11,7 +11,9 @@ use lurq::node::{CursorIcon, Element};
 use lurq::ui::{Button, ButtonPart, ButtonSize, Input, InputPart, PartStyle, Recipe, Styled};
 use simpleharness_link::visible::written_out;
 
-use crate::controls::{CODE, edge, field, focus, icon_button, input, plain, quiet, secret, symbol};
+use crate::controls::{
+  CODE, edge, field, focus, icon_button, icon_button_in_list, input, plain, quiet, secret, symbol,
+};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::presses::Presses;
@@ -319,7 +321,7 @@ impl Component for Cross {
       "" => label.clone(),
       name => words.t_args("common.of.remove", [("name", in_one_line(name))]),
     };
-    held(icon_button("x", &label).id(id), pair.is_busy)
+    held(icon_button_in_list("x", &label).id(id), pair.is_busy)
       .describe("a11y_name", whose)
       .ref_element(pair.removes.clone())
       .style(ButtonPart::Icon, |part| part.square(IconSize::Sm))

@@ -13,7 +13,7 @@ use lurq::node::dimension::Dimension;
 use lurq::ui::{Button, ButtonSize, Styled};
 use simpleharness_link::visible::written_out;
 
-use crate::controls::{ON, Rename, icon_button, menu_button, plain, quiet, spinner, symbol, tip};
+use crate::controls::{ON, Rename, icon_button_in_list, menu_button, plain, quiet, spinner, symbol, tip};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::menu::Handle;
@@ -440,7 +440,7 @@ impl Component for Account {
       });
       line = line.with_children(button).with_children(model);
     }
-    let options = icon_button("ellipsis", &words.t("accounts.more"))
+    let options = icon_button_in_list("ellipsis", &words.t("accounts.more"))
       .describe("a11y_name", words.t_args("common.of.more", [("name", &*of.name)]))
       .state(ON, account.options.is_open());
     let options = account

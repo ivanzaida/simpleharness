@@ -26,6 +26,7 @@ use simpleharness_ui::controls::scroll;
 use simpleharness_ui::settings_sidebar::{self, Project};
 use simpleharness_ui::theme::{NOT_NOW, Space};
 
+use crate::apart::Apart;
 use crate::desk::Desk;
 use crate::place::{Page, Place};
 use crate::settings::agents::AgentsPage;
@@ -53,7 +54,7 @@ impl Component for SettingsSidebar {
     let (opens, leaves) = (desk.clone(), desk.clone());
     Self {
       desk,
-      projects: ctx.memo(move || settings.with(|settings| settings.projects.iter().map(listed).collect())),
+      projects: ctx.memo(move || settings.with(|settings| listed(&settings.projects))),
       on_open: Arc::new(move |page| opens.places.go(Place::Settings(opened(page)))),
       on_back: Arc::new(move || back_to_chats(&leaves)),
     }
@@ -76,11 +77,16 @@ impl Component for SettingsSidebar {
   }
 }
 
-fn listed(project: &settings::Project) -> Project {
-  Project {
+fn listed(projects: &[settings::Project]) -> Arc<[Project]> {
+  let apart = Apart::of(projects);
+  let listed = projects.iter().map(|project| Project {
     folder: project.folder.as_str().into(),
     name: written_out(project.name()).into_owned(),
-  }
+    differs_in: apart
+      .differs_in(&project.folder)
+      .map(|folder| written_out(folder).into_owned()),
+  });
+  listed.collect()
 }
 
 fn opened(page: &settings_sidebar::Page) -> Page {
