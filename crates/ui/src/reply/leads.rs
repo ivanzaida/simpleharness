@@ -21,15 +21,14 @@ const LONGEST_SERVER: usize = "@".len() + 253 + ":65535".len();
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pressed {
   Page(Url),
-  /// The sign behind an address: into the side pane, and not where such an address opens otherwise.
-  Beside(Url),
+  PageBeside(Url),
   /// Nobody has looked yet whether the runner's computer has it, or where it lies.
   File(String),
 }
 
 pub(crate) fn leads_to(address: &str) -> Option<Pressed> {
   if let Some(address) = address.strip_prefix(BESIDE) {
-    return web_page(address).map(Pressed::Beside);
+    return web_page(address).map(Pressed::PageBeside);
   }
   match Url::parse(address) {
     Ok(page) if matches!(page.scheme(), "http" | "https") => web_page(address).map(Pressed::Page),
@@ -64,7 +63,7 @@ pub(crate) fn sign_behind(address: &str) -> Option<String> {
 pub(crate) fn shown(address: &str, app: &App) -> String {
   let leads = match leads_to(address) {
     // What is opened can be another one than the text seems to say, such as `xn--e1afmkfd.example`.
-    Some(Pressed::Page(page) | Pressed::Beside(page)) => page.to_string(),
+    Some(Pressed::Page(page) | Pressed::PageBeside(page)) => page.to_string(),
     // `&#10;` in an address would be a line of its own.
     _ => address.replace('\n', "\\u{A}").replace('\t', "\\u{9}"),
   };

@@ -22,8 +22,7 @@ impl Pen {
     Self(drawn)
   }
 
-  /// For a window in which nothing is to be drawn.
-  pub fn idles(tree: &mut Tree) {
+  pub fn draws_nothing(tree: &mut Tree) {
     tree.set_render_engine_factory(|| Box::new(Keeps(Drawn::default())));
   }
 

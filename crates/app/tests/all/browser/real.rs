@@ -1,9 +1,7 @@
-//! With the engine of Edge that this PC has, a folder of the test's own and pages of a server that the test runs. Its window
-//! stands past every screen.
-
 use std::env;
+use std::io::{BufRead, BufReader};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -108,6 +106,16 @@ impl<'s> Window<'s> {
   }
 
   #[track_caller]
+  fn is_called_while_it_is_looked_for(&mut self, title: &str) {
+    let began = Instant::now();
+    while self::title(&self.screen) != title {
+      assert!(began.elapsed() < PATIENCE, "{}", self.screen.texts());
+      self.screen.wait(super::TRIES_AGAIN);
+      thread::sleep(Duration::from_millis(200));
+    }
+  }
+
+  #[track_caller]
   fn is_called(&mut self, title: &str) {
     self.until(&format!("the page is called {title}"), |screen| {
       self::title(screen) == title
@@ -207,6 +215,12 @@ fn browser_real_pages_go_where_a_person_leads_them() {
   let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
   let browser = folder.browser(&stage);
   let mut window = Window::on(&stage, &browser);
+  let never = format!("{}/never", site.address());
+  window.screen.write(&never);
+  window.screen.key("Enter");
+  window.until("it is on its way", |_| site.asked().len() == 1);
+  window.rests();
+  assert_eq!(window.screen.value("browser-address"), never);
   window.goes_to(&site.address(), "Ferry times");
   assert_eq!(window.screen.value("browser-address"), site.address());
   window.screen.key("k");
@@ -248,12 +262,7 @@ fn browser_real_page_comes_once_its_server_runs() {
     thread::sleep(Duration::from_millis(500));
   }
   let site = Site::at(&address);
-  let began = Instant::now();
-  while title(&window.screen) != "Ferry times" {
-    assert!(began.elapsed() < PATIENCE, "{}", window.screen.texts());
-    window.screen.wait(super::TRIES_AGAIN);
-    thread::sleep(Duration::from_millis(200));
-  }
+  window.is_called_while_it_is_looked_for("Ferry times");
   window.until("the page is shown", |screen| !screen.is_there("browser-instead"));
   let page = front(&window.screen).unwrap();
   assert_eq!(page.address().get_untracked(), home);
@@ -325,6 +334,37 @@ fn browser_real_page_comes_once_its_server_runs() {
 }
 
 #[test]
+fn browser_real_page_without_a_history_goes_nowhere() {
+  let _one = one_at_a_time();
+  let (stage, folder) = (super::stage(), Folder::new());
+  let site = Site::new();
+  let address = format!("{}/#today", site.address());
+  drop(site);
+  let browser = folder.browser(&stage);
+  let mut window = Window::on(&stage, &browser);
+  window.screen.write(&address);
+  window.screen.key("Enter");
+  let is_said = |screen: &mut Screen<'_>| screen.shows("does not answer") && screen.is_there("browser-reload");
+  window.until("it is said that nobody answers", is_said);
+  let page = window.screen.bounds("browser-page");
+  window
+    .screen
+    .click_at(page.x + 40.0, page.y + 40.0, MouseButton::Back, 1);
+  window
+    .screen
+    .click_at(page.x + 40.0, page.y + 40.0, MouseButton::Forward, 1);
+  window.rests();
+  assert!(is_said(&mut window.screen), "{}", window.screen.texts());
+  let site = Site::at(&address.replace("/#today", ""));
+  window.is_called_while_it_is_looked_for("Ferry times");
+  assert_eq!(
+    front(&window.screen).unwrap().address().get_untracked(),
+    site.page("/#today")
+  );
+  window.ends();
+}
+
+#[test]
 fn browser_real_page_goes_on_until_its_tab_is_closed() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
@@ -391,6 +431,124 @@ fn browser_real_signs_in_and_out() {
 }
 
 #[test]
+fn browser_real_signs_out_without_sending_the_form_again() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
+  let browser = folder.browser(&stage);
+  let mut window = Window::on(&stage, &browser);
+  window.goes_to(&format!("{}/stays", site.address()), "Not yet");
+  window.presses_until((50.0, 50.0), "one is signed in", |screen| {
+    title(screen) == "Welcome, Kim"
+  });
+  window.screen.click("browser-reload");
+  window.is_called("Still Kim");
+  window.screen.click("browser-more");
+  window.screen.settle();
+  window.screen.click("browser-sign-out");
+  window.is_called("Not yet");
+  let sent = site.asked().iter().filter(|asked| asked.starts_with("POST")).count();
+  assert_eq!(sent, 1, "{:?}", site.asked());
+
+  window.goes_to(&format!("{}/#today", site.address()), "Ferry times");
+  let before = site.asked().len();
+  window.screen.click("browser-more");
+  window.screen.settle();
+  window.screen.click("browser-sign-out");
+  window.until("it is loaded anew", |_| site.asked().len() > before);
+  window.ends();
+}
+
+#[test]
+fn browser_real_window_says_no_address_where_another_page_can_write() {
+  let _one = one_at_a_time();
+  let (stage, site, other, folder) = (super::stage(), Site::new(), Site::new(), Folder::new());
+  for (query, comes_first) in [
+    (format!("{}/never", other.address()), false),
+    (format!("{}/fares,back", other.address()), true),
+  ] {
+    let browser = folder.browser(&stage);
+    let mut window = Window::on(&stage, &browser);
+    let opener = format!("{}/opener?{query}", site.address());
+    window.goes_to(&opener, "Opener");
+    window.presses_until((50.0, 50.0), "a window is opened", |screen| {
+      of_chat(screen).tabs().get_untracked().len() == 2
+    });
+    let mut has_said_the_other = false;
+    window.until("the page writes in it", |screen| {
+      let address = front(screen).unwrap().address().get_untracked();
+      let has_written = title(screen) == "Filled";
+      assert!(address.is_empty() || (comes_first && !has_written), "{address}");
+      has_said_the_other |= address == other.page("/fares");
+      has_written
+    });
+    window.rests();
+    assert_eq!(window.screen.value("browser-address"), "");
+    window.has_picture("browser-real-written");
+    assert_eq!(has_said_the_other, comes_first);
+    window.ends();
+  }
+}
+
+#[test]
+fn browser_real_offers_nothing_where_it_has_nothing() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
+  let browser = folder.browser(&stage);
+  let mut window = Window::on(&stage, &browser);
+  window.goes_to(&format!("{}/media", site.address()), "Media");
+  window.rests();
+  let page = window.screen.bounds("browser-page");
+  let presses = |window: &mut Window<'_>, y: f32, button| {
+    let before = title(&window.screen);
+    window.screen.click_at(page.x + 60.0, page.y + y, button, 1);
+    window.until("the page hears it", |screen| title(screen) != before);
+    window.rests();
+  };
+  for (y, button) in [(100.0, MouseButton::Right), (240.0, MouseButton::Left)] {
+    presses(&mut window, y, button);
+    assert!(
+      !window.screen.outline().contains("asks for something"),
+      "{}",
+      window.screen.outline()
+    );
+    assert!(!front(&window.screen).unwrap().asks());
+  }
+  presses(&mut window, 300.0, MouseButton::Right);
+  assert!(window.screen.shows("Forward"));
+  window.has_picture("browser-real-menu");
+  window.screen.click_text("Reload");
+  window.until("the menu is closed", |screen| !front(screen).unwrap().asks());
+  window.ends();
+}
+
+#[test]
+fn browser_real_page_that_hangs_leaves_no_key_to_the_window() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
+  let browser = folder.browser(&stage);
+  let mut window = Window::on(&stage, &browser);
+  window.goes_to(&format!("{}/hangs", site.address()), "Hangs");
+  window.rests();
+  let page = window.screen.bounds("browser-page");
+  window
+    .screen
+    .click_at(page.x + 50.0, page.y + 50.0, MouseButton::Left, 1);
+  window.until("it hangs", |screen| screen.shows("does not react"));
+  assert!(!window.screen.hears_a_key_on_the_page());
+  window.has_picture("browser-real-hangs");
+  window.screen.key("Esc");
+  window.until("it is waited for", |screen| !screen.shows("does not react"));
+  window.screen.click("message-text");
+  assert!(window.screen.hears_a_key_on_the_page());
+  // While its script goes on, lurq_browser leaves the browser to go on after its last page.
+  window.screen.click("browser-reload");
+  window.until("it is loaded again", |screen| {
+    !front(screen).unwrap().is_stuck() && screen.is_there("browser-reload")
+  });
+  window.ends();
+}
+
+#[test]
 fn browser_real_window_is_opened_by_a_person_alone() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
@@ -447,6 +605,7 @@ fn browser_real_page_asks_in_our_words() {
   ] {
     window.presses_until((x, y), name, |screen| screen.outline().contains(says));
     window.has_picture(&format!("browser-real-{name}"));
+    assert!(!window.screen.hears_a_key_on_the_page(), "{name}");
     if name == "time" {
       // In that of lurq nothing has the focus, and so the key is not for it.
       window.presses_until((x, y), "it is closed", |screen| !screen.shows(says));
@@ -455,6 +614,9 @@ fn browser_real_page_asks_in_our_words() {
     window.screen.key("Esc");
     window.until(&format!("{name} is closed"), |screen| !screen.outline().contains(says));
   }
+
+  window.screen.click("message-text");
+  assert!(window.screen.hears_a_key_on_the_page(), "nothing is open any more");
 
   let where_am_i = (100.0, 446.0);
   let asks = "To know where you are";
@@ -492,6 +654,101 @@ fn browser_real_page_asks_in_our_words() {
 }
 
 #[test]
+fn browser_real_page_is_given_the_file_that_was_chosen() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
+  let browser = folder.browser(&stage);
+  let mut window = Window::on(&stage, &browser);
+  window.goes_to(&format!("{}/asks", site.address()), "Import");
+  window.rests();
+  let page = window.screen.bounds("browser-page");
+  window
+    .screen
+    .click_at(page.x + 60.0, page.y + 596.0, MouseButton::Left, 1);
+  let mut asked = None;
+  window.until("a file is asked for", |screen| {
+    asked = screen.asked_for_a_file();
+    asked.is_some()
+  });
+  let asked = asked.unwrap();
+  window.has_picture("browser-real-file");
+  assert_eq!(asked["filters"][0][1], serde_json::json!(["csv", "txt"]), "{asked}");
+  assert!(!window.screen.hears_a_key_on_the_page());
+  let file = folder.path().join("times.csv");
+  std::fs::write(&file, "7:05").unwrap();
+  window.screen.chooses(&asked, &file);
+  window.is_called("times.csv");
+  assert!(!front(&window.screen).unwrap().asks());
+  window.ends();
+}
+
+struct Office {
+  serves: Child,
+  address: String,
+}
+
+impl Office {
+  fn new() -> Self {
+    let files = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/all/browser");
+    let mut serves = Command::new("python")
+      .args([files.join("tls.py"), files.join("certificate.pem")])
+      .stdin(Stdio::piped())
+      .stdout(Stdio::piped())
+      .spawn()
+      .unwrap();
+    let mut port = String::new();
+    BufReader::new(serves.stdout.take().unwrap())
+      .read_line(&mut port)
+      .unwrap();
+    Self {
+      serves,
+      address: format!("https://127.0.0.1:{}/", port.trim()),
+    }
+  }
+}
+
+impl Drop for Office {
+  /// It ends with its input.
+  fn drop(&mut self) {
+    drop(self.serves.stdin.take());
+    let _ = self.serves.wait();
+  }
+}
+
+#[test]
+fn browser_real_asks_about_a_certificate_that_nobody_trusts() {
+  let _one = one_at_a_time();
+  let (stage, office, folder) = (super::stage(), Office::new(), Folder::new());
+  let browser = folder.browser(&stage);
+  let mut window = Window::on(&stage, &browser);
+  window.screen.write(&office.address);
+  window.screen.key("Enter");
+  let asks = |screen: &mut Screen<'_>| screen.shows("127.0.0.1 cannot prove who it is");
+  window.until("it asks", asks);
+  window.rests();
+  assert!(!window.screen.is_there("browser-instead") && !window.screen.hears_a_key_on_the_page());
+  window.has_picture("browser-real-certificate");
+  window.screen.click_text("Details");
+  window.until("it says whose it is", |screen| screen.shows("127.0.0.1 (127.0.0.1)"));
+  window.has_picture("browser-real-certificate-details");
+  window.screen.click_text("Back");
+  window.until("the page is not opened", |screen| {
+    screen.shows("The page could not be loaded")
+  });
+  assert_eq!(
+    format!("https://{}/", window.screen.value("browser-address")),
+    office.address
+  );
+
+  window.screen.click("browser-load-again");
+  window.until("it asks again", asks);
+  window.screen.click_text("Open anyway");
+  window.is_called("Harbour office");
+  assert!(!window.screen.is_there("browser-instead"));
+  window.ends();
+}
+
+#[test]
 fn browser_real_says_when_it_cannot_start() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
@@ -501,8 +758,17 @@ fn browser_real_says_when_it_cannot_start() {
   let mut window = Window::on(&stage, &browser);
   window.screen.write(&site.address());
   window.screen.key("Enter");
-  window.until("it says so", |screen| screen.shows("The browser did not start."));
+  let says_so = |screen: &mut Screen<'_>| screen.shows("The browser did not start");
+  window.until("it says so", says_so);
   window.has_picture("browser-real-not-started");
+  assert_eq!(window.screen.value("browser-address"), site.address());
+  window.screen.click("browser-load-again");
+  window.until("it says so again", says_so);
+  std::fs::remove_file(&file).unwrap();
+  window.screen.wait(Duration::from_secs(1));
+  window.screen.click("browser-load-again");
+  window.is_called("Ferry times");
+  assert!(!window.screen.is_there("browser-instead"));
   window.ends();
 }
 

@@ -69,6 +69,6 @@ pub fn words(words: &Words) -> WebWords {
     agent_waits: words.t("browser.web.agent_is_out"),
     give_back: words.t("browser.agent.give_back"),
     agent_asks: words.t("browser.web.agent_asks"),
-    not_started: words.t("browser.web.not_started"),
+    not_started: words.t("browser.instead.not_started"),
   }
 }

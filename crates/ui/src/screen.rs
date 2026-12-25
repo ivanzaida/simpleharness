@@ -1,5 +1,6 @@
 mod backstage;
 mod camera;
+mod files;
 mod pen;
 mod pointer;
 
@@ -29,6 +30,7 @@ use lurq::core::{ElementRect, NodeId};
 use lurq::images::wait_for_decoded_images;
 use lurq::layout::quad::Quad;
 use lurq::layout::render_list::RenderList;
+use lurq::mcp::McpHandle;
 use lurq::node::dimension::Dimension;
 use lurq::node::{Element, ElementRef, WindowControl};
 use simpleharness_link::settings::Theme;
@@ -68,6 +70,7 @@ pub struct Screen {
   camera: Option<Camera>,
   pen: Option<Pen>,
   aside: Option<Aside>,
+  files: Option<McpHandle>,
   _browser: StandIn,
 }
 
@@ -99,6 +102,7 @@ impl Screen {
       camera: None,
       pen: None,
       aside: None,
+      files: None,
       _browser: open_url::stand_in(backstage.browser()),
     }
   }
@@ -169,8 +173,9 @@ impl Screen {
 
   /// A page of the browser is drawn only in a window. This one stands past every screen.
   pub fn has_a_window(&mut self) {
-    Pen::idles(&mut self.tree);
+    Pen::draws_nothing(&mut self.tree);
     self.aside = Some(Aside::past_every_screen(self.size));
+    self.files = Some(self.opens_no_dialog_of_the_system());
     self.tree.request_redraw();
     self.turn();
   }
@@ -521,6 +526,18 @@ impl Screen {
   #[track_caller]
   pub fn click(&mut self, id: &str) {
     self.press(id, MouseButton::Left, 1);
+  }
+
+  /// For what has no `id`, because lurq has made it.
+  #[track_caller]
+  pub fn click_text(&mut self, text: &str) {
+    self.turn();
+    let found = self.tree.find_element(|element| element.text_content() == Some(text));
+    let bounds = found.map(|element| element.bounds());
+    let Some((x, y)) = bounds.map(|bounds| bounds.center()) else {
+      panic!("nothing on the screen says “{text}”:\n{}", self.outline());
+    };
+    self.click_at(x, y, MouseButton::Left, 1);
   }
 
   #[track_caller]

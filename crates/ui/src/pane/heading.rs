@@ -36,7 +36,6 @@ pub struct Heading {
   pub title: String,
   pub note: Option<String>,
   pub lines: Option<Lines>,
-  /// What a plus before the other buttons adds, where the pane has one.
   pub adds: Option<Arc<str>>,
   pub pin: Pin,
   pub is_large: bool,

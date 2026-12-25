@@ -20,7 +20,7 @@ use crate::theme::{Space, Type};
 pub enum Download {
   Asks {
     file: Arc<str>,
-    /// As it is said, "2.1 MB". Not every site tells it.
+    /// Not every site tells it.
     size: Option<Arc<str>>,
     site: Arc<str>,
   },

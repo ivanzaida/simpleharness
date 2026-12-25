@@ -27,8 +27,7 @@ const SYMBOL: f32 = 14.0;
 const CROSS: f32 = 14.0;
 const AROUND_THE_NAME: f32 = 4.0 * Space::Sm.px() + SYMBOL + CROSS;
 const MORE: f32 = 52.0;
-/// Until the first frame has told how much room there is.
-const AT_FIRST: f32 = 520.0;
+const ROOM_BEFORE_THE_FIRST_FRAME: f32 = 520.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Who {
@@ -91,7 +90,7 @@ impl Component for Drawn {
   type Props = Tabs;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let (row, width) = (ElementRef::new(), ctx.signal(AT_FIRST));
+    let (row, width) = (ElementRef::new(), ctx.signal(ROOM_BEFORE_THE_FIRST_FRAME));
     row.observe_rect_before_paint({
       let width = width.clone();
       move |rect| set(&width, rect.width)

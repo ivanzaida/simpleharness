@@ -12,7 +12,6 @@ use crate::known::{Known, OpenChat, lock};
 use crate::web::rules::{Whose, is_same_page, reachable, typed};
 use crate::web::{OnWindow, Page, Stands, Web};
 
-/// Those of all chats, for they go on while nobody looks at them.
 #[derive(Clone)]
 pub struct Pages(Arc<Inner>);
 
@@ -31,7 +30,7 @@ pub struct OfChat {
   front: Signal<u64>,
   asks: Signal<u64>,
   asks_seen: AtomicU64,
-  way_in: ElementRef,
+  before_the_page: ElementRef,
   open: Truth<Open, (Vec<Tab>, u64)>,
   /// Until the runner has listed a new chat, one that it does not list is not gone.
   was_listed: AtomicBool,
@@ -60,12 +59,10 @@ fn next_number() -> u64 {
 #[derive(Clone)]
 pub struct Tab {
   pub number: u64,
-  /// `None` for one that goes nowhere yet.
   pub page: Option<Arc<dyn Page>>,
-  /// Of this very page. In a tab one can come in place of another.
+  /// In a tab one page can come in place of another.
   pub page_number: u64,
   pub is_refused: bool,
-  /// Where it was to go when nothing could be started that shows it.
   pub not_started: Option<Url>,
   whose: Whose,
   _closes: Option<Arc<Effect>>,
@@ -141,7 +138,7 @@ impl OfChat {
       front,
       asks: Signal::new(0),
       asks_seen: AtomicU64::new(0),
-      way_in: ElementRef::new(),
+      before_the_page: ElementRef::new(),
       open: Truth::new(open, |open| (open.tabs.clone(), open.front), show),
       was_listed: AtomicBool::new(false),
       keeps_chat: Mutex::default(),
@@ -157,7 +154,6 @@ impl OfChat {
     &self.front
   }
 
-  /// Another number each time that somebody is to type an address.
   pub fn asks_for_address(&self) -> &Signal<u64> {
     &self.asks
   }
@@ -168,9 +164,8 @@ impl OfChat {
     self.asks_seen.swap(asks, Ordering::Relaxed) != asks
   }
 
-  /// Before the page that is in front.
-  pub fn way_in(&self) -> &ElementRef {
-    &self.way_in
+  pub fn before_the_page(&self) -> &ElementRef {
+    &self.before_the_page
   }
 
   pub fn to_address(&self) {
@@ -228,7 +223,6 @@ impl Pages {
     own
   }
 
-  /// Another number each time that a page is drawn no longer.
   pub fn left_the_screen(&self) -> &Signal<u64> {
     &self.0.left_the_screen
   }
@@ -245,7 +239,6 @@ impl Pages {
     }
   }
 
-  /// To type an address, unless there is a page already.
   pub fn show(&self, chat: &OpenChat) {
     let own = self.of(chat);
     if !own.has_page() {
@@ -300,7 +293,7 @@ impl Pages {
     self.go_anew(chat, &own, number, &address);
   }
 
-  /// What is typed decides anew whose page it is. Says whether it goes anywhere.
+  /// Says whether it goes anywhere.
   pub fn go(&self, chat: &OpenChat, number: u64, text: &str) -> bool {
     let own = self.of(chat);
     let tab = own.tab(number);

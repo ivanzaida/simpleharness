@@ -5,11 +5,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lurq::app::events::MouseButton;
+use lurq_browser::{MenuItem, MenuKind};
 use serde_json::{Value, json};
 use simpleharness::chat::transcript::leads_there;
 use simpleharness::closing;
 use simpleharness::place::{OpenPane, Pane, Place};
 use simpleharness::web::rules::{Whose, is_same_page, may_go_to, may_open, reachable, typed};
+use simpleharness::web::system::commands;
 use simpleharness::web::{Missing, Page};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::turn::{Ended, ToolCall};
@@ -22,6 +24,7 @@ use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 use crate::support::web::PlayedPage;
 use crate::support::window::Window;
+use crate::support::words;
 
 const TIMES: &str = "http://localhost:8080/";
 const OFFICE: &str = "https://harbour-office.example/berths?month=1&key=secret";
@@ -138,7 +141,7 @@ fn browser_takes_the_addresses_of_this_pc_and_leaves_the_others_to_the_persons_o
     ["http://127.0.0.1:8080/"],
     "nobody can go to 0.0.0.0"
   );
-  press(Pressed::Beside(parsed(OFFICE)));
+  press(Pressed::PageBeside(parsed(OFFICE)));
   screen.settle();
   assert_eq!(addresses(&stage)[1..], [OFFICE]);
   assert_eq!(stage.web().last().whose, Whose::Yours);
@@ -440,6 +443,7 @@ fn browser_says_why_a_page_does_not_come_and_looks_for_a_server_of_this_pc() {
     (Missing::NoAnswer, "localhost:8080 does not answer", true),
     (Missing::NoInternet, "No internet", true),
     (Missing::NoSuchSite, "localhost:8080 does not exist", false),
+    (Missing::NoBrowser, "The browser did not start", false),
     (Missing::Other, "The page could not be loaded", false),
   ] {
     page.is_missing(missing);
@@ -478,11 +482,11 @@ fn browser_says_that_it_cannot_start_and_can_be_asked_again() {
   let mut screen = screen_on(&stage);
   stage.web().cannot_start(true);
   beside(&mut screen, OFFICE);
-  assert!(screen.shows("The page could not be loaded"));
+  assert!(screen.shows("The browser did not start"));
   screen.wait(Duration::from_secs(1));
   screen.click("browser-load-again");
   screen.settle();
-  assert!(screen.shows("The page could not be loaded"));
+  assert!(screen.shows("The browser did not start"));
   stage.web().cannot_start(false);
   screen.wait(Duration::from_secs(1));
   screen.click("browser-load-again");
@@ -495,12 +499,7 @@ fn answers(stage: &Stage) -> usize {
   stage.asked(|ask| matches!(ask, Ask::Answer { .. }).then_some(())).len()
 }
 
-#[test]
-fn browser_keeps_the_keys_of_a_page_from_the_window() {
-  let stage = stage();
-  let mut screen = screen_on(&stage);
-  beside(&mut screen, TIMES);
-  let page = stage.web().last();
+fn waits_for_approval(stage: &Stage, screen: &mut Screen<'_>) {
   let call = ToolCall {
     id: "x9".to_owned(),
     tool: "run_command".to_owned(),
@@ -511,6 +510,15 @@ fn browser_keeps_the_keys_of_a_page_from_the_window() {
   });
   screen.awaits_id("approval-allow");
   screen.wait(Duration::from_secs(1));
+}
+
+#[test]
+fn browser_keeps_the_keys_of_a_page_from_the_window() {
+  let stage = stage();
+  let mut screen = screen_on(&stage);
+  beside(&mut screen, TIMES);
+  let page = stage.web().last();
+  waits_for_approval(&stage, &mut screen);
 
   screen.click("played-page");
   assert_eq!(screen.focus().as_deref(), Some("played-page"));
@@ -540,6 +548,139 @@ fn browser_keeps_the_keys_of_a_page_from_the_window() {
   screen.key("Ctrl+Enter");
   screen.settle();
   assert_eq!(answers(&stage), 1, "out of the page it is allowed");
+}
+
+#[test]
+fn browser_keeps_the_keys_from_the_window_while_a_page_asks() {
+  let stage = stage();
+  let mut screen = screen_on(&stage);
+  beside(&mut screen, TIMES);
+  let page = stage.web().last();
+  waits_for_approval(&stage, &mut screen);
+  let nothing_hears = |screen: &mut Screen<'_>, when: &str| {
+    for key in ["Ctrl+Enter", "Ctrl+K", "Ctrl+,", "Alt+Left"] {
+      screen.key(key);
+      screen.settle();
+    }
+    assert_eq!(answers(&stage), 0, "{when}");
+    assert!(
+      !screen.is_there("search-chats") && screen.is_there("played-page"),
+      "{when}"
+    );
+    assert!(!screen.hears_a_key_on_the_page(), "{when}");
+  };
+
+  screen.click("played-page");
+  page.has_asked();
+  screen.settle();
+  screen.click("page-asks");
+  assert_eq!(screen.focus().as_deref(), Some("page-asks"));
+  screen.write("Winter");
+  nothing_hears(&mut screen, "the focus is in what it asks");
+  assert_eq!(screen.value("page-asks"), "Winter");
+  screen.key("Esc");
+  screen.settle();
+  assert!(!page.asks(), "the key is for what it asks");
+  assert!(screen.is_there("approval-allow"), "and for nothing else");
+
+  page.has_got_stuck();
+  screen.settle();
+  screen.click("page-asks");
+  nothing_hears(&mut screen, "lurq_browser asks whether to wait");
+  screen.key("Esc");
+  screen.settle();
+  screen.click("message-text");
+  assert!(
+    screen.hears_a_key_on_the_page(),
+    "it is waited for, and the page hangs on"
+  );
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  assert_eq!(answers(&stage), 1);
+
+  page.has_asked();
+  screen.desk.side.close(&Pane::Browser);
+  screen.settle();
+  assert!(screen.hears_a_key_on_the_page(), "nobody sees the page any more");
+}
+
+#[test]
+fn browser_goes_back_with_what_is_meant_for_the_page() {
+  let stage = stage();
+  let mut screen = screen_on(&stage);
+  screen.open(HEIC);
+  screen.open(CSV);
+  beside(&mut screen, TIMES);
+  let page = stage.web().last();
+  page.is_missing(Missing::Other);
+  screen.settle();
+  screen.click("browser-load-again");
+  page.asked();
+  assert_eq!(screen.focus().as_deref(), Some("browser-load-again"));
+  screen.key("Alt+Left");
+  screen.key("Alt+Right");
+  assert_eq!(page.asked(), ["back", "forward"]);
+  let at = screen.bounds("browser-page");
+  screen.click_at(at.x + 40.0, at.y + 40.0, MouseButton::Back, 1);
+  assert_eq!(page.asked(), ["back"]);
+
+  screen.click("message-text");
+  screen.key("Ctrl+K");
+  screen.settle();
+  assert!(screen.is_there("search-chats"));
+  screen.key("Alt+Left");
+  screen.settle();
+  assert!(page.asked().is_empty(), "the focus is in the search");
+  screen.key("Esc");
+  screen.settle();
+  screen.key("Alt+Left");
+  screen.settle();
+  assert!(page.asked().is_empty());
+  assert_eq!(
+    screen.desk.known.shown().get_untracked().number.get_untracked(),
+    Some(HEIC),
+    "the window goes back"
+  );
+}
+
+#[test]
+fn browser_offers_only_what_has_a_meaning_in_the_pane() {
+  let item = |name: &str, kind: MenuKind| MenuItem {
+    id: 1,
+    name: name.to_owned(),
+    label: name.to_owned(),
+    shortcut: String::new(),
+    enabled: true,
+    kind,
+  };
+  let command = |name: &str| item(name, MenuKind::Command);
+  let line = || item("", MenuKind::Separator);
+  let ours = |items: Vec<MenuItem>| {
+    let ours = commands::ours(words(), items);
+    ours.into_iter().map(|item| item.label).collect::<Vec<_>>()
+  };
+  assert_eq!(
+    ours(vec![
+      line(),
+      command("copy"),
+      line(),
+      command("print"),
+      line(),
+      command("reload"),
+      line()
+    ]),
+    ["Copy", "", "Reload"]
+  );
+  let of_a_video = ["loop", "showAllControls", "saveMediaAs", "copyMediaLocation"].map(command);
+  assert!(
+    ours(
+      of_a_video
+        .into_iter()
+        .chain([line(), command("inspectElement")])
+        .collect()
+    )
+    .is_empty()
+  );
 }
 
 #[test]

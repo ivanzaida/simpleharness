@@ -1,4 +1,5 @@
-mod commands;
+mod asks;
+pub mod commands;
 mod heard;
 
 use std::collections::HashMap;
@@ -9,15 +10,16 @@ use std::time::Duration;
 use lurq::core::{Effect, Signal};
 use lurq::node::Element;
 use lurq_browser::{
-  Area, Browser as Engine, Cookie, EngineOptions, JournalOptions, Listening, OnRequest, PageOptions, Profile,
-  ProfileData, Reply, Request, Right, Rules, SignIn, Site, Sites, WebPage, WebView,
+  Area, Browser as Engine, Cookie, EngineOptions, Error, JournalOptions, Life, Listening, OnRequest, PageOptions,
+  Profile, ProfileData, Reply, Request, Right, Rules, SignIn, Site, Sites, WebPage, WebView,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
 use tokio::runtime::Handle;
 use url::Url;
 
+use self::asks::Asks;
 use self::heard::Heard;
 use crate::known::lock;
 use crate::web::rules::{Whose, may_go_to, may_open};
@@ -27,7 +29,6 @@ const WITHOUT_PAGES: Duration = Duration::from_secs(5 * 60);
 /// Of the addresses that the browser tells while it loads, each is looked at as it comes, and none is kept.
 const LONGEST_ADDRESS: usize = 4096;
 
-/// It runs while there are pages, and a while longer.
 pub struct Browser(Arc<Inner>);
 
 struct Inner {
@@ -36,7 +37,7 @@ struct Inner {
   words: Words,
   runtime: Handle,
   running: Mutex<Running>,
-  /// What a person has said is to be remembered for a site, by the profile. It ends with the window.
+  /// By the profile. It ends with the window.
   allowed: Mutex<HashMap<String, Rules>>,
 }
 
@@ -68,7 +69,7 @@ impl Browser {
 impl Web for Browser {
   fn open(&self, address: &Url, whose: &Whose, on_window: &OnWindow) -> Option<Arc<dyn Page>> {
     let page = self.0.page(address.as_str(), whose, on_window)?;
-    page.page.go(address.as_str());
+    page.led.page.go(address.as_str());
     Some(page)
   }
 
@@ -86,10 +87,10 @@ impl Inner {
   /// It goes nowhere yet, so that nothing is missed of how it gets there.
   fn page(self: &Arc<Self>, address: &str, whose: &Whose, on_window: &OnWindow) -> Option<Arc<Shown>> {
     let engine = self.engine()?;
-    let heard = Arc::new(Heard::going_to(address));
+    let (heard, asks) = (Arc::new(Heard::going_to(address)), Arc::default());
     let options = PageOptions {
       profile: Profile::kept(whose.profile()),
-      on_request: self.answers(&heard, whose, on_window),
+      on_request: self.answers(&heard, &asks, whose, on_window),
       journal: JournalOptions {
         network: true,
         keeps: 1,
@@ -107,10 +108,14 @@ impl Inner {
       let heard = heard.clone();
       move |said| heard.arrives(&said)
     });
-    let follows = [follows_address(&page, &heard), follows_loading(&page, &heard)];
+    let follows = [
+      follows_address(&page, &heard),
+      follows_loading(&page, &heard),
+      follows_life(&page, &heard),
+    ];
     Some(Arc::new(Shown {
-      page,
-      heard,
+      led: Led { page, heard },
+      asks,
       runtime: self.runtime.clone(),
       rules: self.rules(whose),
       _listening: listening,
@@ -144,10 +149,11 @@ impl Inner {
   }
 
   /// On the browser's thread, which must not wait. It may hold neither the browser nor a page: neither would ever end.
-  fn answers(self: &Arc<Self>, heard: &Arc<Heard>, whose: &Whose, on_window: &OnWindow) -> OnRequest {
-    let (inner, heard) = (Arc::downgrade(self), heard.clone());
+  fn answers(self: &Arc<Self>, heard: &Arc<Heard>, asks: &Arc<Asks>, whose: &Whose, on_window: &OnWindow) -> OnRequest {
+    let (inner, heard, asks) = (Arc::downgrade(self), heard.clone(), asks.clone());
     let (whose, on_window, rules) = (whose.clone(), on_window.clone(), self.rules(whose));
-    Arc::new(move |request| match request {
+    let own = asks.clone();
+    let answer = move |request| match request {
       Request::Navigate { address, reply } => {
         if may_go_to(&address) {
           heard.goes_to(&address);
@@ -162,9 +168,10 @@ impl Inner {
         ..
       } => {
         let inner = inner.upgrade().filter(|_| by_person && may_open(&address))?;
-        let page = inner.page(&address, &whose, &on_window)?;
+        // Until it is there, the page that opens it can write in it, so nothing says where it goes.
+        let page = inner.page("", &whose, &on_window)?;
         if on_window(page.clone()) {
-          reply.give((&page.page).into());
+          reply.give((&page.led.page).into());
         }
         None
       }
@@ -183,14 +190,17 @@ impl Inner {
       }
       // A page can ask again as soon as it is refused. With these there is a box by which it is asked no more.
       Request::Permission { site, what, reply } => rules
-        .settle(&site, Right::Permission(what), reply)
+        .settle(&site, Right::Permission(what), own.until_answered(reply))
         .map(Request::Question),
       Request::Menu { of, items, reply } => {
         let items = commands::ours(&inner.upgrade()?.words, items);
-        Some(Request::Menu { of, items, reply })
+        // lurq_browser makes a question without words of a menu or a list in which nothing is.
+        (!items.is_empty()).then(|| Request::Menu { of, items, reply })
       }
+      Request::List { items, .. } if items.is_empty() => None,
       other => Some(other),
-    })
+    };
+    Arc::new(move |request| answer(request).map(|left| asks.count(left)))
   }
 
   fn rules(&self, whose: &Whose) -> Rules {
@@ -242,101 +252,158 @@ fn follows_loading(page: &WebPage, heard: &Arc<Heard>) -> Effect {
   Effect::new(move || heard.loads_now(loading.get()))
 }
 
-struct Shown {
+fn follows_life(page: &WebPage, heard: &Arc<Heard>) -> Effect {
+  let (life, heard) = (page.life().clone(), heard.clone());
+  Effect::new(move || {
+    if matches!(life.get(), Life::Failed(_)) {
+      heard.has_no_browser();
+    }
+  })
+}
+
+#[derive(Clone)]
+struct Led {
   page: WebPage,
   heard: Arc<Heard>,
+}
+
+impl Led {
+  fn goes_to(&self, address: &str) {
+    self.goes(Some(address), |page| page.go(address));
+  }
+
+  fn loads_again(&self) {
+    let led = self.clone();
+    let history = self.page.cdp("Page.getNavigationHistory", json!({}));
+    history.then(move |said| {
+      let said = said.unwrap_or_default();
+      let now = &said["entries"][said["currentIndex"].as_u64().unwrap_or_default() as usize];
+      // WebView2 would send the form that has led here once more, and does not ask as a browser does.
+      match (&now["transitionType"], now["url"].as_str()) {
+        (Value::String(way), Some(address)) if way == "form_submit" => led.goes_to(address),
+        _ => led.goes(None, WebPage::reload),
+      }
+    });
+  }
+
+  fn goes(&self, to: Option<&str>, goes: impl FnOnce(&WebPage)) {
+    self.heard.is_sent(to);
+    goes(&self.page);
+    // A browser that does not start for the same reason as before is still in the life that it was in.
+    let heard = self.heard.clone();
+    self.page.cdp("Page.getNavigationHistory", json!({})).then(move |said| {
+      if matches!(said, Err(Error::NoBrowser(_))) {
+        heard.has_no_browser();
+      }
+    });
+  }
+}
+
+struct Shown {
+  led: Led,
+  asks: Arc<Asks>,
   runtime: Handle,
   rules: Rules,
   _listening: Listening,
-  _follows: [Effect; 2],
+  _follows: [Effect; 3],
   _counted: Counted,
 }
 
 impl Page for Shown {
   fn address(&self) -> &Signal<String> {
-    &self.heard.address
+    &self.led.heard.address
   }
 
   fn title(&self) -> &Signal<String> {
-    self.page.title()
+    self.led.page.title()
   }
 
   fn loads(&self) -> &Signal<bool> {
-    &self.heard.loads
+    &self.led.heard.loads
   }
 
   fn can_go_back(&self) -> &Signal<bool> {
-    self.page.can_go_back()
+    self.led.page.can_go_back()
   }
 
   fn can_go_forward(&self) -> &Signal<bool> {
-    self.page.can_go_forward()
+    self.led.page.can_go_forward()
   }
 
   fn stands(&self) -> &Signal<Stands> {
-    &self.heard.stands
+    &self.led.heard.stands
   }
 
   fn wants_to_close(&self) -> &Signal<bool> {
-    self.page.close_wanted()
+    self.led.page.close_wanted()
+  }
+
+  fn asks(&self) -> bool {
+    self.asks.are_open()
+  }
+
+  fn is_stuck(&self) -> bool {
+    self.led.page.life().with_untracked(|life| *life == Life::Stuck)
   }
 
   fn go(&self, address: &Url) {
-    self.heard.is_sent(Some(address.as_str()));
-    self.page.go(address.as_str());
+    self.led.goes_to(address.as_str());
   }
 
+  // Where it can go nowhere, the engine does nothing and tells nobody, and what is covered would stay so.
   fn back(&self) {
-    self.heard.is_sent(None);
-    self.page.back();
+    if self.can_go_back().get_untracked() {
+      self.led.goes(None, WebPage::back);
+    }
   }
 
   fn forward(&self) {
-    self.heard.is_sent(None);
-    self.page.forward();
+    if self.can_go_forward().get_untracked() {
+      self.led.goes(None, WebPage::forward);
+    }
   }
 
   fn load_again(&self) {
-    match self.heard.missing_address() {
+    match self.led.heard.missing_address() {
       // Loaded again as it was, a form would be sent once more, and nobody knows whether it has come the first time.
-      Some(address) => {
-        self.heard.is_sent(Some(&address));
-        self.page.go(&address);
-      }
-      None => self.page.reload(),
+      Some(address) if !address.is_empty() => self.led.goes_to(&address),
+      _ => self.led.loads_again(),
     }
   }
 
   fn tries_again(&self) {
-    if let Some(address) = self.heard.missing_address()
-      && self.heard.is_sent_quietly()
+    let Led { page, heard } = &self.led;
+    if let Some(address) = heard.missing_address()
+      && heard.is_sent_quietly()
     {
-      self.page.go(&address);
+      page.go(&address);
     }
   }
 
   fn stop(&self) {
-    self.page.stop();
+    self.led.page.stop();
   }
 
   fn leaves_full_screen(&self) -> bool {
-    let is_full = self.page.full_screen().get_untracked();
+    let is_full = self.led.page.full_screen().get_untracked();
     if is_full {
-      drop(self.page.eval("document.exitFullscreen()"));
+      drop(self.led.page.eval("document.exitFullscreen()"));
     }
     is_full
   }
 
   fn sign_out(&self) {
-    let Ok(site) = Site::of(&self.heard.address.get_untracked()) else {
+    let Ok(mut address) = Url::parse(&self.led.heard.address.get_untracked()) else {
       return;
     };
+    let Ok(site) = Site::of(address.as_str()) else { return };
     let here = Sites::Site(site.clone());
     for rule in self.rules.list().iter().filter(|rule| rule.sites == here) {
       self.rules.forget(&rule.sites, &rule.right);
     }
-    let page = self.page.clone();
+    let led = self.led.clone();
     self.runtime.spawn(async move {
+      let page = &led.page;
       forget_cookies(page.data(), &site).await;
       let of_site = json!({ "origin": site.as_str(), "storageTypes": "all" });
       let _ = page.cdp("Storage.clearDataForOrigin", of_site).await;
@@ -345,12 +412,14 @@ impl Page for Shown {
           .change_storage(Area::Page, items.into_keys().map(|name| (name, None)))
           .await;
       }
-      page.reload();
+      // Loaded again, a page that a form has led to would sign in once more. With a place in it, nothing would be loaded.
+      address.set_fragment(None);
+      led.goes_to(address.as_str());
     });
   }
 
   fn view(&self) -> Element {
-    let view = WebView::new(&self.page).captures_keys(false).shows_agent(false);
+    let view = WebView::new(&self.led.page).captures_keys(false).shows_agent(false);
     lurq::components::Row::new().size(ALL, ALL).child(view).into()
   }
 }

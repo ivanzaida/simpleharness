@@ -9,16 +9,14 @@ use simpleharness_ui::signals::set;
 use crate::known::lock;
 use crate::web::{Missing, Stands};
 
-/// What a page is told to have done and has done. WebView2 says why one did not come, but `lurq_browser` only through its
-/// journal, which tells of the frames in a page in the same way.
+/// WebView2 says why a page did not come, but `lurq_browser` only through its journal, which tells of the frames in a page in the
+/// same way.
 pub struct Heard {
   pub address: Signal<String>,
   pub loads: Signal<bool>,
   pub stands: Signal<Stands>,
-  /// Where it was to go last, which can fail.
   going: Mutex<String>,
-  /// Where it has come to.
-  at: Mutex<String>,
+  has_come_to: Mutex<String>,
   is_quiet: AtomicBool,
   has_not_begun: AtomicBool,
   asks_who_it_is: AtomicBool,
@@ -26,13 +24,12 @@ pub struct Heard {
 
 impl Heard {
   pub fn going_to(address: &str) -> Self {
-    let address = if address == "about:blank" { "" } else { address };
     Self {
       address: Signal::new(address.to_owned()),
       loads: Signal::new(true),
       stands: Signal::new(Stands::Shown),
       going: Mutex::default(),
-      at: Mutex::default(),
+      has_come_to: Mutex::default(),
       is_quiet: AtomicBool::new(false),
       has_not_begun: AtomicBool::new(true),
       asks_who_it_is: AtomicBool::new(false),
@@ -87,12 +84,20 @@ impl Heard {
     }
   }
 
-  fn fails(&self, why: Missing) {
+  fn fails(&self, why: Missing, going: Option<&str>) {
+    let is_sent_elsewhere = self.has_not_begun.load(Ordering::Relaxed);
+    if let Some(going) = going.filter(|_| !is_sent_elsewhere) {
+      set(&self.address, going.to_owned());
+    }
     let stands = match self.asks_who_it_is.load(Ordering::Relaxed) {
       true => Stands::Covered(why),
       false => Stands::Missing(why),
     };
     set(&self.stands, stands);
+  }
+
+  pub fn has_no_browser(&self) {
+    set(&self.stands, Stands::Missing(Missing::NoBrowser));
   }
 
   pub fn missing_address(&self) -> Option<String> {
@@ -102,7 +107,7 @@ impl Heard {
 
   pub fn is_at(&self, address: &str) {
     if address.starts_with("http://") || address.starts_with("https://") {
-      address.clone_into(&mut lock(&self.at));
+      address.clone_into(&mut lock(&self.has_come_to));
       set(&self.address, address.to_owned());
     }
   }
@@ -110,11 +115,11 @@ impl Heard {
   /// It was stopped or refused, or it was a file, unless it has come.
   fn is_where_it_was(&self) {
     self.uncovers();
-    let at = lock(&self.at).clone();
+    let has_come_to = lock(&self.has_come_to).clone();
     let goes_somewhere = self.address.with_untracked(|address| !address.is_empty());
-    match at.is_empty() {
-      false => set(&self.address, at),
-      true if goes_somewhere => self.fails(Missing::Other),
+    match has_come_to.is_empty() {
+      false => set(&self.address, has_come_to),
+      true if goes_somewhere => self.fails(Missing::Other, None),
       true => {}
     }
   }
@@ -146,7 +151,7 @@ impl Heard {
     let going = lock(&self.going).clone();
     let is_the_page = kind == "Document" && without_place(address) == without_place(&going);
     if let Some(missing) = missing(why).filter(|_| is_the_page) {
-      self.fails(missing);
+      self.fails(missing, Some(&going));
     }
   }
 
@@ -155,11 +160,18 @@ impl Heard {
     if frame["parentId"].is_string() {
       return;
     }
-    match frame["unreachableUrl"].is_string() {
+    match frame["unreachableUrl"].as_str() {
       // Such as an answer without a page, which is no failure of the way there.
-      true if !self.is_missing() => self.fails(Missing::Other),
-      true => {}
-      false => set(&self.stands, Stands::Shown),
+      Some(going) if !self.is_missing() => self.fails(Missing::Other, Some(going)),
+      Some(_) => {}
+      None => {
+        // The page that has opened this one can write there, and no address of another may stand above that.
+        if frame["url"] == "about:blank" {
+          lock(&self.has_come_to).clear();
+          set(&self.address, String::new());
+        }
+        set(&self.stands, Stands::Shown);
+      }
     }
   }
 }

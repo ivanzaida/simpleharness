@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use lurq::core::{ElementRect, ElementRef as Element, NodeId};
 use lurq::mcp::rmcp::serve_server;
-use lurq::mcp::{McpConfig, McpService};
+use lurq::mcp::{McpConfig, McpHandle, McpService};
 use lurq::node::{CursorIcon, ElementRef};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, duplex, split};
@@ -41,21 +41,28 @@ impl Screen {
   pub fn controls(&mut self) -> Vec<Control> {
     self.turn();
     let tools = self.tree.enable_mcp(McpConfig::new().hosted());
-    let asked = self.backstage.runtime().spawn(inspect(tools.service()));
-    let began = Instant::now();
-    while !asked.is_finished() {
-      self.tree.drain_mcp_requests(&mut self.app);
-      self.backstage.is_patient(began, "lurq says what is on the screen");
-      thread::sleep(Duration::from_millis(1));
-    }
+    let all = json!({"max_depth": 1000, "max_nodes": 5000});
+    let told = self.asks_lurq(&tools, "lurq_inspect", all);
     self.tree.shutdown_mcp();
-    let told = self.backstage.block_on(asked).expect("lurq says what is on the screen");
     assert_eq!(told["truncated"], false, "there is more on the screen than lurq tells");
     let mut controls = Vec::new();
     if let Some(root) = self.tree.root() {
       gather(root, root.node_id(), &told["tree"], &mut controls);
     }
     controls
+  }
+
+  #[track_caller]
+  pub(super) fn asks_lurq(&mut self, tools: &McpHandle, tool: &'static str, arguments: Value) -> Value {
+    let call = json!({"name": tool, "arguments": arguments});
+    let asked = self.backstage.runtime().spawn(calls(tools.service(), call));
+    let began = Instant::now();
+    while !asked.is_finished() {
+      self.tree.drain_mcp_requests(&mut self.app);
+      self.backstage.is_patient(began, tool);
+      thread::sleep(Duration::from_millis(1));
+    }
+    self.backstage.block_on(asked).expect("lurq answers")
   }
 
   /// Without the places that belong to another control in it, are cut off or lie under something.
@@ -97,7 +104,7 @@ fn is_in(bounds: &ElementRect, x: f32, y: f32) -> bool {
   (bounds.x..bounds.x + bounds.width).contains(&x) && (bounds.y..bounds.y + bounds.height).contains(&y)
 }
 
-async fn inspect(tools: McpService) -> Value {
+async fn calls(tools: McpService, call: Value) -> Value {
   let (own, other) = duplex(1 << 16);
   tokio::spawn(async move {
     let serving = serve_server(tools, other).await.expect("the tools begin");
@@ -107,7 +114,6 @@ async fn inspect(tools: McpService) -> Value {
   let mut hears = BufReader::new(hears).lines();
   let client =
     json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "screen", "version": "0"}});
-  let call = json!({"name": "lurq_inspect", "arguments": {"max_depth": 1000, "max_nodes": 5000}});
   let mut told = Value::Null;
   for (id, method, params) in [
     (Some(1), "initialize", client),
