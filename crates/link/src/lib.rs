@@ -1,6 +1,7 @@
 //! A path is a text of the runner's computer, which may be another one: the window gives it back and never opens it.
 //! A secret goes from the window to the runner and never back.
 
+pub mod address;
 pub mod agent;
 pub mod approval;
 pub mod changes;
