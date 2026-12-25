@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use lurq::core::Signal;
 use serde::{Deserialize, Serialize};
+use simpleharness_link::commands::Command;
 use simpleharness_link::later::{Every, Times};
 use simpleharness_link::messages::{Refusal, TakenOut, With};
 use simpleharness_ui::signals::set;
@@ -38,6 +39,7 @@ pub enum Is {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AsPlanned {
   pub text: String,
+  pub command: Option<Command>,
   pub pictures: usize,
   pub with: With,
   pub times: Times,
@@ -49,6 +51,7 @@ pub struct Changing {
   planned: u64,
   was: AsPlanned,
   text: String,
+  picked: Option<Command>,
   left_out: BTreeSet<usize>,
   with: Option<With>,
 }
@@ -64,6 +67,7 @@ impl AsPlanned {
     let TakenOut { message, with, times } = taken;
     Self {
       text: message.text.clone(),
+      command: message.command.clone(),
       pictures: message.images.len(),
       with: with.clone(),
       times: times
@@ -80,16 +84,16 @@ impl AsPlanned {
       Some(Every::Day | Every::Weekday) => own.clock == other.clock,
       Some(Every::Minutes(every)) => own.next.abs_diff(other.next).is_multiple_of(u64::from(every) * MINUTE),
     };
-    (&self.text, self.pictures, &self.with, own.every) == (&now.text, now.pictures, &now.with, other.every)
+    (&self.text, &self.command, self.pictures) == (&now.text, &now.command, now.pictures)
+      && (&self.with, own.every) == (&now.with, other.every)
       && goes_as_before
   }
 }
 
 impl Held {
   pub fn taken(taken: TakenOut) -> (Self, Draft) {
-    let was = AsPlanned::of(&taken);
-    let pictures = Attached::told_apart(taken.message.images);
-    let draft = Draft::new(taken.message.text, pictures.clone());
+    let (was, draft) = (AsPlanned::of(&taken), Draft::of(taken.message));
+    let pictures = draft.pictures.get_untracked();
     let is = Is::There { pictures };
     (Self { was, is }, draft)
   }
@@ -115,7 +119,9 @@ impl Held {
       Is::There { pictures } => pictures,
       Is::AskedFor { .. } | Is::Gone { .. } => &[],
     };
-    draft.text.with_untracked(|text| *text != self.was.text) || draft.pictures.with_untracked(|own| **own != *before)
+    draft.text.with_untracked(|text| *text != self.was.text)
+      || draft.picked.with_untracked(|picked| *picked != self.was.command)
+      || draft.pictures.with_untracked(|own| **own != *before)
   }
 }
 
@@ -140,6 +146,7 @@ impl OpenChat {
       Some(Changing {
         planned: *number,
         text: editing.draft.text.get_untracked(),
+        picked: editing.draft.picked.get_untracked(),
         left_out: held.left_out(&editing.draft),
         was: held.was,
         with,
@@ -155,6 +162,7 @@ impl OpenChat {
       planned,
       was,
       text,
+      picked,
       left_out,
       with,
     } in changing
@@ -163,13 +171,15 @@ impl OpenChat {
         was,
         is: Is::AskedFor { left_out },
       };
+      let draft = Draft::new(text, Arc::default());
+      draft.picked.set(picked);
       let editing = Editing {
         what: Edits::Planned {
           number: planned,
           held: Signal::new(held),
           chosen_before: self.chosen.get_untracked(),
         },
-        draft: Draft::new(text, Arc::default()),
+        draft,
         stood_there_before: self.editing.get_untracked(),
       };
       self.chosen.set(with);
@@ -213,7 +223,7 @@ impl OpenChat {
         }
         let is = match &before.is {
           Is::AskedFor { left_out } => {
-            let pictures = Attached::told_apart(taken.message.images);
+            let pictures = Draft::of(taken.message).pictures.get_untracked();
             let stays = |(at, _): &(usize, &Attached)| was.pictures != before.was.pictures || !left_out.contains(at);
             let stay = pictures.iter().enumerate().filter(stays);
             let stay: Vec<_> = stay.map(|(_, picture)| picture.clone()).collect();

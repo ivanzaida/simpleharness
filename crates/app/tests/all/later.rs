@@ -6,6 +6,7 @@ use serde_json::json;
 use simpleharness::chat::attached::Read;
 use simpleharness::known::OpenChat;
 use simpleharness_link::chat::{Begun, Entry, Message, What};
+use simpleharness_link::commands::Command;
 use simpleharness_link::later::{End, Every, First, Times, When};
 use simpleharness_link::messages::{Ask, TakenOut, With};
 use simpleharness_link::turn::Ended;
@@ -1419,6 +1420,39 @@ fn later_message_of_the_window_before_goes_only_once_it_is_sure_to_be_planned() 
   assert!(!screen.is_there(BANNER));
   assert_eq!(screen.value(TEXT), format!("{whole}{MORE}"));
   has_rows(&mut screen, &[&format!("{whole} 2 pictures today at 18:30")]);
+}
+
+#[test]
+fn later_message_that_begins_with_a_skill_still_does_when_the_window_is_opened_again() {
+  // Two can be called the same, so the words alone do not say which one was picked.
+  let skill = Command::Skill {
+    name: "tidy".to_owned(),
+    file: "C:/skills/tidy/SKILL.md".to_owned(),
+  };
+  let mut chat = scene::csv(Far::Fixed);
+  let taken = TakenOut {
+    message: Message {
+      command: Some(skill.clone()),
+      ..message("/tidy the imports")
+    },
+    with: with(&codex()),
+    times: None,
+  };
+  let planned = chat.is_planned(taken, codex(), times("2026-03-12 18:30", None), None);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  is_changing(&mut screen, planned, MORE);
+  closes(screen);
+  let mut screen = opened(&stage);
+  assert!(screen.is_there(BANNER));
+  screen.wait(DOUBLE);
+  screen.key("Enter");
+  screen.until("it is changed", |screen| !screen.is_there(BANNER));
+  let commands = stage.asked(|ask| match ask {
+    Ask::ChangePlanned { message, .. } => Some(message.command.clone()),
+    _ => None,
+  });
+  assert_eq!(commands, [Some(skill)]);
 }
 
 #[test]

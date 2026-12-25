@@ -84,6 +84,10 @@ The first word of a message says what the agent does, in every chat and with eve
 - What is sent while an agent works, it gets after its next call and repeats it: with `plan` that takes a second, and with `command`
   until its question is answered. After `slow`, which calls nothing, it begins the next turn.
 - After `broken`, `limit`, `silent` or a stop, "Try again" brings an answer, with the same account or another one.
+- A skill that is picked with `/` is repeated as the agent is told it. The project has `release`, `harbour-times`, `status`, `deploy:site` and one
+  that is broken, and you have `commit`, `greet` and a `plan` of your own. Behind `/plan` a word of this list does what it does otherwise, but only
+  reading is allowed; anything else shows a plan. `/compact` takes four seconds, and with `limit`, `broken`, `nothing` or `slow` behind it it
+  fails or takes longer.
 - An agent that is chosen in the middle of a chat first repeats what was said before. So does one that has worked on what
   somebody has gone back behind, and the first one in a chat that begins from another.
 - `page`, `browser`, `link`, and the page that `search` reads at the end, need Edge or Chrome on this computer. It is started without a window

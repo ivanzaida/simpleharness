@@ -1,4 +1,5 @@
 {
+  "plan_first": "Plan first, then {{mode}}",
   "tools_on": {
     "one": "{{count}} tool on",
     "other": "{{count}} tools on"

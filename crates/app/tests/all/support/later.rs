@@ -118,7 +118,7 @@ impl Conversation {
         by,
         times,
         planned_by: planned_by.map(str::to_owned),
-        command: None,
+        command: taken.message.command.clone(),
       },
       taken,
       newest_entry,

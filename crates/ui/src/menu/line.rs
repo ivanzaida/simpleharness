@@ -32,6 +32,7 @@ pub(crate) const STILL: &str = "still";
 pub(crate) const TYPED: &str = "typed";
 pub(crate) const BEGINS: &str = "begins";
 pub(crate) const STARTS: &str = "starts";
+pub(crate) const NOT_DIMMED: &str = "not-dimmed";
 const OPENS: &str = "opens";
 const NAMED: &str = "named";
 const WHY: &str = "why";
@@ -47,7 +48,10 @@ pub trait Line {
   fn named(self, detail: &str) -> Self;
   /// Said right after the name.
   fn beside(self, detail: &str) -> Self;
+  /// As [`Self::beside`], for what is long: it is cut before the name is.
+  fn says(self, words: &str) -> Self;
   fn trouble(self, detail: &str) -> Self;
+  fn not_now(self, why: &str) -> Self;
   /// For what can be chosen but will not do now, such as an account at its limit.
   fn quiet(self) -> Self;
   /// The whole line turns it. It leaves the menu open.
@@ -76,8 +80,29 @@ impl Line for MenuItem {
     )
   }
 
+  fn says(self, words: &str) -> Self {
+    if words.is_empty() {
+      return self;
+    }
+    let says = Row::new()
+      .min_width(0.0)
+      .flex_shrink(1.0)
+      // Before the name, which is cut in the order 0.
+      .shrink_order(-1)
+      .shrink_limit(ShrinkLimit::MinSize)
+      .padding_right(Space::Xl)
+      .describe("a11y_role", "note")
+      .describe("a11y_name", words)
+      .child(cut(words, Type::Label).color(Shade::Soft).tip(Tip::Never));
+    self.content(says)
+  }
+
   fn trouble(self, detail: &str) -> Self {
     self.detail(detail).state(TROUBLE, true)
+  }
+
+  fn not_now(self, why: &str) -> Self {
+    self.unavailable(why).quiet().state(NOT_DIMMED, true)
   }
 
   fn quiet(self) -> Self {

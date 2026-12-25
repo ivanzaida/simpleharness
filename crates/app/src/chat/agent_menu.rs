@@ -73,6 +73,14 @@ fn the_menu(chat: &OpenChat) -> Signal<TheMenu> {
   chat.own(Key::Entry(0))
 }
 
+pub fn open(chat: &OpenChat) {
+  let menu = the_menu(chat).with_untracked(|menu| menu.0.clone());
+  if let Some(menu) = menu {
+    set(&page(chat), Page::All);
+    menu.open();
+  }
+}
+
 pub fn open_at(known: &Known, chat: &OpenChat, account: &str) {
   let menu = the_menu(chat).with_untracked(|menu| menu.0.clone());
   if let Some(menu) = menu {

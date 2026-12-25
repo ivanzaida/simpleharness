@@ -1,8 +1,11 @@
 use std::collections::VecDeque;
+use std::mem;
 
+use futures_util::future::{BoxFuture, Shared};
 use lurq::core::Signal;
 
-use crate::known::{Draft, OpenChat};
+use super::Read;
+use crate::known::{Attached, Draft, OpenChat};
 use crate::story::Key;
 
 /// All that is attached is read at the same time, but comes into its draft in the order in which it was attached.
@@ -16,8 +19,13 @@ pub struct Queue {
 
 struct Reading {
   number: u64,
-  pictures: usize,
   draft: Draft,
+  what: ToRead,
+}
+
+pub struct ToRead {
+  pub pictures: usize,
+  pub read: Shared<BoxFuture<'static, Read>>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -37,12 +45,12 @@ impl Queue {
     chat.own(Key::Entry(0))
   }
 
-  pub fn joins(&mut self, pictures: usize, draft: Draft) -> u64 {
+  pub fn joins(&mut self, what: ToRead, draft: Draft) -> u64 {
     self.next += 1;
     self.read.push_back(Reading {
       number: self.next,
-      pictures,
       draft,
+      what,
     });
     self.next
   }
@@ -61,10 +69,25 @@ impl Queue {
     self.message != Message::OnItsWay && first.is_some_and(|first| first.number == number)
   }
 
-  /// Tells whether the message goes now, and so does `sends`.
-  pub fn leaves(&mut self, number: u64) -> bool {
+  /// Tells whether the message goes now, and so does `sends`. `None` as with `draft_of`, and nobody can give the draft away between
+  /// that and the pictures.
+  pub fn arrives(&mut self, number: u64, pictures: Vec<Attached>) -> Option<bool> {
+    let draft = self.draft_of(number)?;
+    if !pictures.is_empty() {
+      draft
+        .pictures
+        .update(|before| *before = before.iter().cloned().chain(pictures).collect());
+    }
     self.read.retain(|reading| reading.number != number);
-    self.goes()
+    Some(self.goes())
+  }
+
+  pub fn gives_away(&mut self, draft: &Draft) -> Vec<ToRead> {
+    let (own, others) = mem::take(&mut self.read)
+      .into_iter()
+      .partition::<Vec<_>, _>(|reading| reading.draft == *draft);
+    self.read = others.into();
+    own.into_iter().map(|reading| reading.what).collect()
   }
 
   pub fn forgets(&mut self, draft: &Draft) {
@@ -120,7 +143,7 @@ impl Queue {
     let own = self.read.iter().filter(|reading| reading.draft == *draft);
     match self.message {
       Message::OnItsWay => 0,
-      _ => own.map(|reading| reading.pictures).sum(),
+      _ => own.map(|reading| reading.what.pictures).sum(),
     }
   }
 }
