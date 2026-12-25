@@ -15,6 +15,7 @@ use tokio::sync::{Notify, oneshot, watch};
 use tokio::time::{Instant, sleep_until};
 use tokio_util::sync::CancellationToken;
 
+use super::alone::Alone;
 use super::back::{self, Forgotten, Left, Said};
 use super::changes::notes::Note;
 use super::changes::returning::{self, Put, Reach};
@@ -78,6 +79,7 @@ pub(super) struct State {
   pub queue: Queue,
   /// Until the next one that waits has begun its turn, this counts as one.
   pub follows: bool,
+  pub alone: Alone,
 }
 
 pub(super) struct ToldOfQueue {
@@ -274,6 +276,7 @@ impl Shared {
         went_back: 0,
         queue: Queue::new(base, waiting),
         follows: false,
+        alone: Alone::default(),
       }),
       changed: watch::Sender::new(()),
       edited,
@@ -509,6 +512,7 @@ impl Shared {
       if let (Some(begun), Some((by, stop))) = (begun, next) {
         (state.last, state.saved, state.newest) = (begun, begun, begun);
         state.this_turn = Turn::begun(begun);
+        state.alone.hears_the_person();
         state.turn = Some(Running::new(begun, &by, stop));
       }
       state.files = Arc::new(put.files);
@@ -997,6 +1001,7 @@ impl State {
       _ => return Err(ChatError::WrongAnswer),
     };
     let waiting = self.questions.remove(&question);
+    self.alone.hears_the_person();
     self.append(
       What::Answered {
         question,
