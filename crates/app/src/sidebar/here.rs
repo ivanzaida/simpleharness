@@ -25,6 +25,7 @@ pub struct Here {
   pub row: Memo<Option<Arc<Row>>>,
   pub folded_in_archive: Signal<Arc<BTreeSet<String>>>,
   asked: Asked,
+  first_of_shrunk: Asked,
   on_page: Option<Memo<bool>>,
 }
 
@@ -60,6 +61,7 @@ impl Here {
       row,
       folded_in_archive: Signal::new(Arc::default()),
       asked: Asked::default(),
+      first_of_shrunk: Asked::default(),
       on_page: ctx.use_context::<OnPage>().map(|OnPage(is_on_page)| is_on_page),
     };
     here.asks_as_it_opens(ctx, desk);
@@ -108,13 +110,10 @@ impl Here {
     let Some(layout) = ctx.use_context::<Layout>() else {
       return;
     };
-    let (laid_over, now, asked) = (
-      layout.laid_over().clone(),
-      desk.places.now().clone(),
-      self.asked.clone(),
-    );
-    ctx.on_effect(move || {
-      if laid_over.get() == Some(Part::Sidebar)
+    let (now, asked) = (desk.places.now().clone(), self.asked.clone());
+    // Not as an effect: that would follow what the memos read that it makes run, and ask again with rows that are scrolled past.
+    ctx.watch(layout.laid_over(), move |laid_over| {
+      if *laid_over == Some(Part::Sidebar)
         && let Place::Chat(id) = now.get_untracked()
       {
         asked.asks_for(id);
@@ -124,6 +123,10 @@ impl Here {
 
   pub fn asked(&self) -> &Asked {
     &self.asked
+  }
+
+  pub fn first_of_shrunk(&self) -> &Asked {
+    &self.first_of_shrunk
   }
 
   pub fn is_news(&self, asked: u64) -> bool {
@@ -168,5 +171,9 @@ impl Asked {
     if self.is_news(asked) {
       self.answered.set(asked);
     }
+  }
+
+  pub fn answers_all(&self) {
+    self.answers(self.last.get_untracked().map_or(0, |(_, number)| number));
   }
 }

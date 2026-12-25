@@ -6,6 +6,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, FocusHandle};
 use lurq::components::Column;
+use lurq::core::{ElementRef, Ref};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::changes::Lines;
@@ -16,6 +17,7 @@ pub use self::following::{Following, Got};
 use self::works::Works;
 use crate::desk::Desk;
 use crate::frame::room::focus::way_in;
+use crate::frame::room::{Layout, Part};
 use crate::known::OpenChat;
 use crate::place::{OpenPane, Pane};
 use crate::side::changes::{Changes, Proposed};
@@ -30,7 +32,26 @@ pub struct PanesProps {
 
 pub struct Panes {
   desk: Desk,
+  layout: Option<Layout>,
   focus: FocusHandle,
+  stood: Ref<Vec<Standing>>,
+}
+
+#[derive(Clone)]
+struct Standing {
+  pane: Pane,
+  place: ElementRef,
+  way_in: ElementRef,
+}
+
+impl Standing {
+  /// Another file or another helper is chosen within the pane, while each change to be allowed has one of its own.
+  fn is_still(&self, pane: &Pane) -> bool {
+    match pane {
+      Pane::Proposed { .. } => self.pane == *pane,
+      _ => self.pane.is_like(pane),
+    }
+  }
 }
 
 impl Component for Panes {
@@ -39,7 +60,9 @@ impl Component for Panes {
   fn create(ctx: &mut Ctx) -> Self {
     Self {
       desk: Desk::of(ctx),
+      layout: ctx.use_context::<Layout>(),
       focus: ctx.focus_handle(),
+      stood: Ref::new(Vec::new()),
     }
   }
 
@@ -47,31 +70,45 @@ impl Component for Panes {
     let chat = ctx.props::<PanesProps>().chat.clone();
     let side = &self.desk.side;
     let (panes, is_large, led) = (side.panes().get(), side.large().get(), side.led().get());
-    let panes = panes.iter().map(|open| {
-      let props = OnePaneProps {
-        chat: chat.clone(),
-        open: open.clone(),
-        is_large,
-      };
-      let pane = match &open.pane {
-        Pane::Changes { .. } => ctx.mount_keyed::<Changes>("changes", props),
-        Pane::Proposed { question } => ctx.mount_keyed::<Proposed>(&format!("proposed-{question}"), props),
-        Pane::File { path } => {
-          let project = chat.project.get().unwrap_or_default();
-          ctx.mount_keyed::<File>(&format!("file-{path}-of-{project}"), props)
-        }
-        Pane::Helpers { .. } => ctx.mount_keyed::<Works>("helpers", props),
-        Pane::Tasks { .. } => ctx.mount_keyed::<Works>("tasks", props),
-      };
-      let is_led_into = led.as_ref().is_some_and(|led| led.into.is_like(&open.pane));
-      Column::new()
-        .key(named(&open.pane))
-        .width(ALL)
-        .flex(1.0)
-        .min_height(0.0)
-        .with_children(is_led_into.then(|| way_in(side.way_in(), &self.focus)))
-        .child(pane)
-    });
+    let stand = self.stand(&panes);
+    if let Some(next) = self.takes_a_place_with_the_focus(&stand) {
+      ctx.focus(&next.way_in);
+    }
+    self.stood.set(stand.clone());
+    let panes = panes.iter().zip(stand).map(
+      |(
+        open,
+        Standing {
+          place, way_in: into, ..
+        },
+      )| {
+        let props = OnePaneProps {
+          chat: chat.clone(),
+          open: open.clone(),
+          is_large,
+        };
+        let pane = match &open.pane {
+          Pane::Changes { .. } => ctx.mount_keyed::<Changes>("changes", props),
+          Pane::Proposed { question } => ctx.mount_keyed::<Proposed>(&format!("proposed-{question}"), props),
+          Pane::File { path } => {
+            let project = chat.project.get().unwrap_or_default();
+            ctx.mount_keyed::<File>(&format!("file-{path}-of-{project}"), props)
+          }
+          Pane::Helpers { .. } => ctx.mount_keyed::<Works>("helpers", props),
+          Pane::Tasks { .. } => ctx.mount_keyed::<Works>("tasks", props),
+        };
+        let is_led_into = led.as_ref().is_some_and(|led| led.into.is_like(&open.pane));
+        Column::new()
+          .key(named(&open.pane))
+          .ref_element(place)
+          .width(ALL)
+          .flex(1.0)
+          .min_height(0.0)
+          .with_children(is_led_into.then(|| way_in(side.way_in(), &self.focus)))
+          .child(way_in(&into, &self.focus))
+          .child(pane)
+      },
+    );
     // In a row it takes only its share, and leaves the rest to the chat.
     Column::new()
       .size(ALL, ALL)
@@ -79,6 +116,37 @@ impl Component for Panes {
       .min_width(0.0)
       .spacing(Space::Sm)
       .with_children(panes.collect::<Vec<_>>())
+  }
+}
+
+impl Panes {
+  fn stand(&self, panes: &[OpenPane]) -> Vec<Standing> {
+    let stood = self.stood.get();
+    let stand = panes.iter().map(|OpenPane { pane, .. }| {
+      let before = stood.iter().find(|before| before.is_still(pane));
+      let [place, way_in] = match before {
+        Some(before) => [&before.place, &before.way_in].map(ElementRef::clone),
+        None => std::array::from_fn(|_| ElementRef::new()),
+      };
+      Standing {
+        pane: pane.clone(),
+        place,
+        way_in,
+      }
+    });
+    stand.collect()
+  }
+
+  fn takes_a_place_with_the_focus<'s>(&self, stand: &'s [Standing]) -> Option<&'s Standing> {
+    let stood = self.stood.get();
+    let mut gone = stood
+      .iter()
+      .filter(|before| !stand.iter().any(|now| before.is_still(&now.pane)));
+    let had_focus = gone.any(|gone| gone.place.focus_visible_within_signal().get_untracked());
+    let is_new = |now: &&Standing| !stood.iter().any(|before| before.is_still(&now.pane));
+    let is_leaving = |layout: &Layout| layout.focus().is_leaving_for_the_message_box(Part::Panes);
+    let stays = !self.layout.as_ref().is_some_and(is_leaving);
+    stand.iter().find(is_new).filter(|_| had_focus && stays)
   }
 }
 

@@ -514,9 +514,7 @@ impl<'a> Reading<'a> {
       Around::Item(item) => Some(item),
       _ => None,
     });
-    let begins = is_number(words)
-      || is_point(words) && items.clone().any(|item| item.is_numbered)
-      || is_head_of_table(words, below, self.quotes());
+    let begins = is_number(words) || is_point(words) || is_head_of_table(words, below, self.quotes());
     if !begins {
       return;
     }

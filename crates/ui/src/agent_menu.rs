@@ -263,6 +263,7 @@ impl Component for Why {
     let scrolled = self.scrolled.clone();
     let room = ScrollVertical::new(says)
       .with_scroll_state(scrolled.clone())
+      .middle_button_autoscroll(true)
       .ref_element(self.room.clone())
       .width(ALL)
       .max_height(ctx.window().logical_height() * MOST_OF_THE_WINDOW);

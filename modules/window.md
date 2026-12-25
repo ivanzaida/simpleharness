@@ -380,7 +380,7 @@ how they are used in `examples/` and `tests/`.
 | 73 | 6 | The line around the window goes round its corners | round-corners | merged |
 | 74 | 6 | The row under a message shows only under the pointer, and fades | row-on-hover | merged |
 | 75 | 6 | Every control shows the hand, and the message box the text cursor only where one writes | right-cursor | merged |
-| 76 | 9 | The last small things | last-things | planned |
+| 76 | 9 | The last small things | last-things | merged |
 | 77 | 7 | The runner knows how much of an account is used | usage-asked | merged |
 | 78 | 7 | The card, the rows and the menu lines of usage | usage-parts | merged |
 | 79 | 8 | Usage in the window | usage-shown | merged |
@@ -2239,7 +2239,7 @@ how they are used in `examples/` and `tests/`.
   - From 65, look: `crates/app/src/settings/lines.rs:55` reads `is_attached` as "is there now". Can a control there go while its line stays? If so, as `Dialogs::has_or_still_draws` does it.
   - From 65, for `docs/lurq-faults.md`, once 92 is in and only if 0.87.0 still has it: what another thread writes can stay undrawn until something beside it changes (`Ctx::mark_dirty_targets` against `refresh_dirty_subtrees`). The example is `E:/projects/simpleharness/target/handover/tools/task-65/lurq-lost-update.rs`: it lost 27 of 185,493 writes.
   - From 92: `whole_names_puts_away_and_deletes_a_chat` fails now and then under load (4 of 32 on lurq 0.85, 5 of 28 on 0.87). "Bring back" keeps its menu open until the answer comes, the test waits only for `chat-1`, and its next press on `title-bar-name` closes that menu. Probably `window.awaits_that_it_is_gone("chat-bring-back")` after `window.awaits_id("chat-1")` in `crates/app/tests/all/whole/work.rs`. This is the test that failed on 24 December at 20:31 as well.
-  - From 88: the table of commands in `AGENTS.md` names `dev.py notice <number> [away]`.
+  - From 88: a row for `dev.py notice <number> [away]` in the table of commands in `AGENTS.md`. It is no part of the task any more: that file steers every agent, so the user decides.
 - **Not here.** Anything new. What concerns the runner alone is task 95 of `modules/everyday.md`.
 
 ### 77. The runner knows how much of an account is used

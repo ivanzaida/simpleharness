@@ -10,8 +10,7 @@ use super::ALL;
 use crate::signals::Watching;
 use crate::theme::height;
 
-/// The list renders only when so many rows have gone past.
-const STEP: f32 = 4.0;
+const ROWS_BETWEEN_RENDERS: f32 = 4.0;
 /// Tab goes on to the next one.
 const BESIDE: f32 = 1.0;
 
@@ -22,14 +21,18 @@ pub(super) struct View(pub ElementRef);
 pub struct Near {
   list: ElementRef,
   rows: Ref<usize>,
-  near: Signal<Range<usize>>,
+  near: Signal<Range<isize>>,
   kept: Memo<BTreeSet<usize>>,
   _watching: Watching,
 }
 
 impl Near {
-  /// The rows of these places are built out of view as well.
-  pub fn and(ctx: &mut Ctx, places: impl Fn() -> Vec<usize> + Send + Sync + 'static) -> Self {
+  /// `scrolls_to` can also be a place in another list, counted on from the rows of this one: below 0, or after its last.
+  pub fn keeping_out_of_view(
+    ctx: &mut Ctx,
+    places: impl Fn() -> Vec<usize> + Send + Sync + 'static,
+    scrolls_to: impl Fn() -> Option<isize> + Send + Sync + 'static,
+  ) -> Self {
     let View(view) = ctx.use_context::<View>().expect("such a list stands in a sidebar");
     // Where the list stands is known once it is laid out, which is still before anybody sees it.
     let (list, rows, near) = (ElementRef::new(), Ref::new(0), Signal::new(0..0));
@@ -39,7 +42,7 @@ impl Near {
       move || {
         let rows = rows.get();
         let now = in_view(&view, &list, rows);
-        let built = |near: &Range<usize>| near.start.min(rows)..near.end.min(rows);
+        let built = |near: &Range<isize>| [near.start, near.end].map(|place| place.clamp(0, rows as isize));
         if near.with_untracked(|before| built(before) != built(&now)) {
           near.set(now);
         }
@@ -48,9 +51,19 @@ impl Near {
     let kept = {
       let near = near.clone();
       ctx.memo(move || {
-        let (near, places) = (near.get(), places().into_iter());
+        let (near, places, scrolls_to) = (near.get(), places().into_iter(), scrolls_to());
         let with_beside = places.flat_map(|place| place.saturating_sub(1)..=place + 1);
-        with_beside.filter(|place| !near.contains(place)).collect()
+        // lurq scrolls only after the last look at what is in view, and then draws the frame.
+        let in_view = (view.height() / height::LINE + BESIDE).ceil() as isize;
+        let comes_into_view = scrolls_to
+          .filter(|place| !near.contains(place))
+          .map(|place| match place < near.start {
+            true => place..=place + in_view,
+            false => place - in_view..=place,
+          });
+        let comes_into_view = comes_into_view.into_iter().flatten();
+        let kept = with_beside.chain(comes_into_view.filter_map(|place| usize::try_from(place).ok()));
+        kept.filter(|place| !near.contains(&(*place as isize))).collect()
       })
     };
     Self {
@@ -67,7 +80,7 @@ impl Near {
     let (near, kept) = (self.near.get(), self.kept.get());
     // Tab comes in at the ends.
     let is_end = |place| place == 0 || place + 1 == rows;
-    let is_built = |place: &usize| near.contains(place) || kept.contains(place) || is_end(*place);
+    let is_built = |place: &usize| near.contains(&(*place as isize)) || kept.contains(place) || is_end(*place);
     let (mut list, mut next) = (Column::new().width(ALL).ref_element(self.list.clone()), 0);
     for place in (0..rows).filter(is_built) {
       list = list.with_children(room_of(place - next)).child(row(place));
@@ -77,14 +90,14 @@ impl Near {
   }
 }
 
-fn in_view(view: &ElementRef, list: &ElementRef, rows: usize) -> Range<usize> {
+fn in_view(view: &ElementRef, list: &ElementRef, rows: usize) -> Range<isize> {
   let top = view.y() - list.y();
   // A row in which a name is written says below what is wrong with it.
   let higher = list.height() - rows as f32 * height::LINE;
   let first = (top - higher) / height::LINE - BESIDE;
   let last = (top + view.height()) / height::LINE + BESIDE;
-  let place = |steps: f32| (steps.max(0.0) * STEP) as usize;
-  place((first / STEP).floor())..place((last / STEP).ceil())
+  let place = |steps: f32| (steps * ROWS_BETWEEN_RENDERS) as isize;
+  place((first / ROWS_BETWEEN_RENDERS).floor())..place((last / ROWS_BETWEEN_RENDERS).ceil())
 }
 
 fn room_of(rows: usize) -> Option<Column> {

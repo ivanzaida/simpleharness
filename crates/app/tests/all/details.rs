@@ -778,6 +778,26 @@ fn details_are_as_they_were_after_a_pane() {
 }
 
 #[test]
+fn details_are_scrolled_as_before_after_the_settings() {
+  let stage = Stage::with(scene::world_with(csv_server_runs()));
+  let mut screen = Screen::on(&stage);
+  screen.resize(1536, 480);
+  screen.open(CSV);
+  screen.settle();
+  let stood = screen.bounds("changes").y;
+  screen.scroll("place-of-details", 120.0);
+  screen.settle();
+  let read = screen.bounds("changes").y;
+  assert!(read < stood - 100.0, "{read} after {stood}");
+  screen.key("Ctrl+,");
+  screen.settle();
+  assert!(!screen.is_there("place-of-details"));
+  screen.key("Alt+Left");
+  screen.settle();
+  assert_eq!(screen.bounds("changes").y, read);
+}
+
+#[test]
 fn details_render_only_the_card_that_changed() {
   let stage = Stage::with(scene::world_with(csv_server_runs()));
   let mut screen = page(&stage);
