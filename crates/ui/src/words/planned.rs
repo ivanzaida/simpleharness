@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use jiff::ZonedDateTime;
-use jiff::civil::{Date, Weekday};
+use jiff::civil::{Date, DateTime, Weekday};
+use jiff::fmt::strtime::BrokenDownTime;
 use jiff::tz::TimeZone;
 use simpleharness_link::later::{Every, Times};
 
@@ -108,6 +109,24 @@ const WEEKDAYS: [&str; 7] = [
 
 pub type Values = Vec<(&'static str, String)>;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ByClock(DateTime);
+
+impl ByClock {
+  /// The form is that of `strptime`. What comes after it is given back.
+  pub fn read<'a>(form: &str, said: &'a str) -> Option<(Self, &'a str)> {
+    let (read, bytes) = BrokenDownTime::parse_prefix(form, said).ok()?;
+    Some((Self(read.to_datetime().ok()?), said.get(bytes..)?))
+  }
+
+  /// In milliseconds since 1970.
+  pub fn millis(&self, zone: &TimeZone) -> u64 {
+    let at = self.0.to_zoned_datetime(zone.clone());
+    let at = at.map(|at| at.timestamp().as_millisecond()).unwrap_or_default();
+    u64::try_from(at).unwrap_or_default()
+  }
+}
+
 impl Days {
   fn of(&self, words: &Words, day: Date, today: Date) -> (&'static str, Values) {
     let date = || {
@@ -172,6 +191,16 @@ impl Words {
       }
     };
     self.t_args("words.every.next", [("often", often), ("next", next)])
+  }
+
+  /// By now it can have begun long ago, so whether it begins as it sounds is up to the time when it was planned.
+  pub fn planned_with_the_first(&self, times: &Times, planned_at: u64, now: u64, zone: &TimeZone) -> Arc<str> {
+    let often = self.planned(times, now, zone);
+    if begins_as_it_sounds(times, planned_at, zone) {
+      return often;
+    }
+    let first = self.at(times.next, now, zone);
+    self.t_args("words.every.first", [("often", often), ("first", first)])
   }
 
   /// Nobody may allow a series that begins later than it sounds.

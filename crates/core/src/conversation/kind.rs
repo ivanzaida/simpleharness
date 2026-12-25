@@ -2,6 +2,7 @@
 pub(super) enum Kind {
   Said,
   Woken,
+  WokenMeanwhile,
   Begun,
   Session,
   Changed,
@@ -15,6 +16,7 @@ pub(super) enum Kind {
 pub(super) enum Helped {
   Begun,
   Session,
+  Woken,
   Ended,
   Other,
 }
@@ -27,6 +29,7 @@ impl Kind {
     match name_and_rest(what) {
       ("said", _) => Self::Said,
       ("woken", _) => Self::Woken,
+      ("woken_meanwhile", _) => Self::WokenMeanwhile,
       ("begun", _) => Self::Begun,
       ("changed", _) => Self::Changed,
       ("ended", _) => Self::Ended,
@@ -42,11 +45,6 @@ pub(super) fn names_pictures(entry: &str) -> bool {
   entry.contains(r#""pictures":["#)
 }
 
-/// Can say yes to another one that has the same words in it.
-pub(super) fn is_of_tasks(entry: &str) -> bool {
-  entry.contains(r#""woken":["#) || entry.contains(r#""woken_meanwhile":["#)
-}
-
 fn of_helper(helped: &str) -> Option<Kind> {
   let ("helper", rest) = name_and_rest(helped) else {
     return None;
@@ -54,6 +52,7 @@ fn of_helper(helped: &str) -> Option<Kind> {
   let (number, what) = rest.split_once(r#","what":"#)?;
   let what = match name_and_rest(what) {
     ("begun", _) => Helped::Begun,
+    ("woken", _) => Helped::Woken,
     ("ended", _) => Helped::Ended,
     ("step", step) if is_session(step) => Helped::Session,
     _ => Helped::Other,
@@ -116,7 +115,7 @@ mod tests {
     for (what, kind) in [
       (What::Said(r#"{"what":{"begun":1}}"#.into()), Kind::Said),
       (What::Woken(Vec::new()), Kind::Woken),
-      (What::WokenMeanwhile(Vec::new()), Kind::Other),
+      (What::WokenMeanwhile(Vec::new()), Kind::WokenMeanwhile),
       (What::Begun(by()), Kind::Begun),
       (What::Step(session()), Kind::Session),
       (What::Step(call_that_looks_like_all_others()), Kind::Other),
@@ -127,6 +126,7 @@ mod tests {
       (from, Kind::GoesOnFrom),
       (helped(begun), Kind::Helped(12, Helped::Begun)),
       (helped(HelperNews::Step(session())), Kind::Helped(12, Helped::Session)),
+      (helped(HelperNews::Woken(Vec::new())), Kind::Helped(12, Helped::Woken)),
       (
         helped(HelperNews::Step(call_that_looks_like_all_others())),
         Kind::Helped(12, Helped::Other),
