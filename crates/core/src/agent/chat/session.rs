@@ -65,6 +65,7 @@ impl Session {
     address: &str,
     id: Option<&str>,
     said: Vec<Message>,
+    leaves_no_trace: bool,
   ) -> Result<Self, SessionError> {
     let Some(store) = store else {
       return match id {
@@ -73,6 +74,9 @@ impl Session {
       };
     };
     let given: Option<i64> = id.map(str::parse).transpose().map_err(|_| SessionError::Gone)?;
+    if given.is_none() && leaves_no_trace {
+      return Ok(Self::with(Vec::new(), said, None));
+    }
     let address = address.to_owned();
     // This goes through the thread that writes, also when it only looks, so that the reading below comes after what a
     // stopped turn has handed in and nobody waited for.
@@ -109,7 +113,7 @@ impl Session {
       id,
       saved: Instant::now(),
     };
-    Ok(Self::with(messages, said, Some(kept)))
+    Ok(Self::with(messages, said, (!leaves_no_trace).then_some(kept)))
   }
 
   fn with(mut messages: Vec<Message>, said: Vec<Message>, kept: Option<Kept>) -> Self {

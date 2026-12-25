@@ -143,6 +143,7 @@ async fn later_message_keeps_the_runner_which_says_why() {
     message: Message {
       text: "FERRY-QUESTION".into(),
       images: Vec::new(),
+      command: None,
     },
     with: with(&set.account),
     when: When {

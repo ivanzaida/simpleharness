@@ -16,7 +16,7 @@ pub(super) fn begun_by(agent: &str) -> Begun {
   }
 }
 
-fn until(go: &CancellationToken, all: Vec<Step>) -> Part {
+pub(super) fn until(go: &CancellationToken, all: Vec<Step>) -> Part {
   let go = go.clone();
   part(async move |steps: Steps| {
     for step in all {
@@ -130,7 +130,7 @@ const NOT_SENT: Goes = Goes::NotSent(None);
 
 pub(super) async fn begins_next(chat: &Chat, by: Answerer) -> u64 {
   assert!(in_time(chat.follows()).await);
-  let (next, _) = chat.next_to_send().unwrap();
+  let (next, ..) = chat.next_to_send().unwrap();
   assert!(in_time(chat.send(next, by)).await.unwrap());
   next
 }
@@ -154,6 +154,7 @@ async fn conversation_message_waits_until_the_turn_is_done() {
   let shows = Message {
     text: "What is this?".into(),
     images: vec![image(b"red")],
+    command: None,
   };
   assert!(in_time(chat.wait(shows, begun_by("Codex"), None)).await.unwrap());
   let long = "ü".repeat(5000);
@@ -254,6 +255,7 @@ async fn conversation_message_is_taken_out_once_and_comes_back_to_its_place() {
   let shows = Message {
     text: "2".into(),
     images: vec![image(b"red"), image(b"blue")],
+    command: None,
   };
   waits(&chat, "1", "Codex").await;
   assert!(chat.wait(shows.clone(), begun_by("Codex"), None).await.unwrap());
@@ -390,7 +392,7 @@ async fn conversation_message_that_cannot_go_says_why_and_nothing_behind_it_goes
   waits(&chat, "2", "Codex").await;
   go.cancel();
   assert!(in_time(chat.follows()).await);
-  let (next, _) = chat.next_to_send().unwrap();
+  let (next, ..) = chat.next_to_send().unwrap();
   let why = Refusal {
     kind: FailureKind::SignedOut,
     told: Told::said("Claude Code is signed out."),
@@ -503,6 +505,7 @@ async fn conversation_goes_back_and_is_copied_beside_what_waits() {
   let with = |words: &str, picture: &[u8]| Message {
     text: words.into(),
     images: vec![image(picture)],
+    command: None,
   };
   chat.say(message("One?"), by("Codex", &agent)).await.unwrap();
   shown.until_ended(1).await;
