@@ -142,7 +142,7 @@ fn need(need: &Need) -> String {
     Need::Command { command, shell, .. } => format!("{shell}: {}", short(command)),
     Need::Input { command, .. } => format!("types into {}", short(command)),
     Need::Search { query, .. } => format!("searches the web for {}", short(query)),
-    Need::Page { url } => format!("opens {url}"),
+    Need::Page { url } | Need::Open { url, .. } => format!("opens {url}"),
     Need::ServerTool { server, tool, .. } => format!("{tool} of {server}"),
     Need::ServerResource { server, uri } => format!("{} of {server}", uri.as_deref().unwrap_or("the list")),
   }

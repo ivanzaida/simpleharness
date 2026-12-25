@@ -23,7 +23,7 @@ const HEAD_START: Duration = Duration::from_millis(250);
 const MOST_LOADED: u64 = 100 * 1024 * 1024;
 
 /// The order counts: what is nearer is less.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Zone {
   Here,
   Network,
@@ -76,20 +76,26 @@ impl Way {
     self.zone
   }
 
-  fn allows(&self, host: &str, ip: IpAddr) -> Result<(), Failure> {
-    let zone = zone(ip);
-    if plain(host) == self.host {
-      return if zone == self.zone {
-        Ok(())
-      } else {
-        Err(Failure::Moved(ip))
-      };
-    }
-    if zone < self.from {
-      Err(Failure::Near(ip))
-    } else {
-      Ok(())
-    }
+  pub fn from(&self) -> Zone {
+    self.from
+  }
+}
+
+pub fn says_it_is_here(host: &str) -> bool {
+  let host = plain(host);
+  match host.parse::<IpAddr>() {
+    Ok(ip) => zone(ip) == Zone::Here,
+    Err(_) => host == "localhost" || host.ends_with(".localhost"),
+  }
+}
+
+fn allowed(ways: &[Way], host: &str, ip: IpAddr) -> Result<(), Failure> {
+  let zone = zone(ip);
+  match ways.iter().find(|way| way.host == plain(host)) {
+    Some(way) if way.zone == zone => Ok(()),
+    Some(_) => Err(Failure::Moved(ip)),
+    None if ways.iter().any(|way| zone < way.from) => Err(Failure::Near(ip)),
+    None => Ok(()),
   }
 }
 
@@ -201,8 +207,8 @@ pub struct Gate {
 }
 
 struct Rules {
-  /// `None` lets nothing through.
-  way: Option<Way>,
+  /// Without one nothing gets through.
+  ways: Mutex<Vec<Way>>,
   net: Option<Arc<dyn Net>>,
   loaded: AtomicU64,
   failures: Mutex<HashMap<(String, u16), Failure>>,
@@ -213,7 +219,7 @@ impl Gate {
     let place = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let port = place.local_addr()?.port();
     let rules = Arc::new(Rules {
-      way,
+      ways: Mutex::new(way.into_iter().collect()),
       net,
       loaded: AtomicU64::new(0),
       failures: Mutex::default(),
@@ -229,31 +235,49 @@ impl Gate {
     self.port
   }
 
+  /// For a page that goes on to another host, which has to be as far away. Of those before it, one that was nearer than
+  /// all others may be is out of reach again.
+  pub fn allow(&self, way: Way) {
+    let mut ways = self.rules.ways();
+    ways.retain(|known| known.host != way.host && known.zone >= known.from);
+    ways.push(way);
+    self.rules.failures().clear();
+  }
+
+  pub fn begin_anew(&self) {
+    self.rules.loaded.store(0, Ordering::Relaxed);
+  }
+
   pub fn failure(&self, host: &str, port: u16) -> Option<Failure> {
     self.rules.failures().get(&(plain(host), port)).cloned()
   }
 }
 
 impl Rules {
+  fn ways(&self) -> std::sync::MutexGuard<'_, Vec<Way>> {
+    self.ways.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
   fn failures(&self) -> std::sync::MutexGuard<'_, HashMap<(String, u16), Failure>> {
     self.failures.lock().unwrap_or_else(PoisonError::into_inner)
   }
 
   async fn reach(&self, host: &str, port: u16) -> Result<TcpStream, Failure> {
     let net = self.net.as_deref();
+    let ways = self.ways().clone();
     if let Some(net) = net {
-      net.asked(host, port, self.way.is_some());
+      net.asked(host, port, !ways.is_empty());
     }
-    let Some(way) = &self.way else {
+    if ways.is_empty() {
       return Err(Failure::Other("the browser itself gets nowhere".into()));
-    };
-    if plain(host) == NOT_THE_PAGES && way.host != NOT_THE_PAGES {
+    }
+    if plain(host) == NOT_THE_PAGES && ways.iter().all(|way| way.host != NOT_THE_PAGES) {
       return Err(Failure::Other("the browser asks for that itself".into()));
     }
     let mut allowed = Vec::new();
     let mut refused = Failure::NotFound;
     for address in find(host, port, net).await? {
-      match way.allows(host, address.ip()) {
+      match self::allowed(&ways, host, address.ip()) {
         Ok(()) => allowed.push(net.map_or(address, |net| net.reach(address))),
         Err(failure) => refused = failure,
       }
@@ -542,6 +566,58 @@ mod tests {
       let gate = Gate::open(Some(way), Some(net.clone())).await.unwrap();
       assert_eq!(through(&gate, host, port).await.1, 0);
       assert_eq!(through(&gate, "127.0.0.1", port).await.1, others, "{host}");
+    }
+  }
+
+  #[tokio::test]
+  async fn web_gate_goes_along_with_a_page_and_leaves_what_was_nearer() {
+    let service = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = service.local_addr().unwrap().port();
+    let net = Staged::new(
+      port,
+      [
+        ("wiki.example", &["127.0.0.1"]),
+        ("a.example", &["203.0.113.7"]),
+        ("b.example", &["203.0.113.8", "127.0.0.1"]),
+      ],
+    );
+    let way = async |host: &str| self::way(host, port, Some(&*net)).await.unwrap().0;
+    let gate = Gate::open(Some(way("wiki.example").await), Some(net.clone()))
+      .await
+      .unwrap();
+    assert_eq!(through(&gate, "wiki.example", port).await.1, 0);
+    gate.allow(way("a.example").await);
+    assert_eq!(through(&gate, "a.example", port).await.1, 0);
+    assert_eq!(through(&gate, "wiki.example", port).await.1, 2);
+    assert!(gate.failure("wiki.example", port).is_some());
+    gate.allow(way("b.example").await);
+    assert!(gate.failure("wiki.example", port).is_none());
+    assert_eq!(through(&gate, "a.example", port).await.1, 0);
+    assert_eq!(through(&gate, "b.example", port).await.1, 2);
+    let moved = Failure::Moved("127.0.0.1".parse().unwrap());
+    assert_eq!(gate.failure("b.example", port), Some(moved));
+  }
+
+  #[test]
+  fn web_gate_knows_this_computer_by_its_address_alone() {
+    for here in [
+      "localhost",
+      "a.localhost",
+      "LOCALHOST.",
+      "127.0.0.1",
+      "[::1]",
+      "0.0.0.0",
+    ] {
+      assert!(says_it_is_here(here), "{here}");
+    }
+    for other in [
+      "localhost.example.com",
+      "app.test",
+      "nas",
+      "10.255.255.1",
+      "203.0.113.7",
+    ] {
+      assert!(!says_it_is_here(other), "{other}");
     }
   }
 
