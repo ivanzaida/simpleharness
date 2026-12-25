@@ -67659,6 +67659,67 @@
                             },
                             {
                               "type": "frame",
+                              "id": "RucGw",
+                              "name": "Programs Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "lqBhv",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Programs Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Programs on this PC"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "yRgp1",
+                                  "name": "Web Search Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "FsOnr",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Programs Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Let agents use programs"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "They ask before each program, once for each chat. In Autopilot they don’t ask."
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "Z9pS8": {
+                                          "enabled": true,
+                                          "variant": {
+                                            "state": "off"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
                               "id": "jpmz3",
                               "name": "Look Section",
                               "width": "fill_container",
@@ -101177,7 +101238,7 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "From the row Browser in the card Environment, which is always there, or by a click on an address in the chat or on a step of the browser. While pages are open they have a card of their own. They belong to this chat.",
+                  "content": "From the row Browser in the card Environment, which is always there, by a click on the address of a server on this PC, by the sign beside any other address, or on a step of the browser. While pages are open they have a card of their own. They belong to this chat.",
                   "textGrowth": "fixed-width"
                 },
                 {
@@ -182325,6 +182386,1774 @@
                               }
                             }
                           ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "L6zXuS",
+          "x": 0,
+          "y": 4480,
+          "name": "Approval App",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "sgCYD",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "b4QZGw",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container"
+                },
+                {
+                  "type": "frame",
+                  "id": "L1t8CN",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "icjFI",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "cP69y": {
+                          "variant": {
+                            "status": "needs"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "fWUmd",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "wFcgn",
+                          "name": "Chat Column",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-sm",
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "g3Wg7r",
+                              "name": "Chat Area",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "padding": [
+                                "$space-xl",
+                                0,
+                                0,
+                                0
+                              ],
+                              "alignItems": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "a7Xsxn",
+                                  "name": "Chat",
+                                  "width": 720,
+                                  "layout": "vertical",
+                                  "gap": 40,
+                                  "children": [
+                                    {
+                                      "id": "rmibI",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "short"
+                                      },
+                                      "descendants": {
+                                        "Z600g": {
+                                          "content": "Run the tests and review the change."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "Y6wNA",
+                                      "name": "Codex Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "Ii0nx",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "GPT-6.3-Astra"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "pQHKd",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Explored Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Explored"
+                                            },
+                                            "nhFzp": {
+                                              "content": "3 files",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "JNbDo",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "The fix looks right. I’ll run the new tests to be sure."
+                                        },
+                                        {
+                                          "id": "ab341",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Ran Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Ran"
+                                            },
+                                            "nhFzp": {
+                                              "content": "cargo test --test csv_rows"
+                                            },
+                                            "hwRjb": {
+                                              "content": "3 passed, 6 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "U2bzr",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "All three tests pass and the fix is right. One thing that was there before: a blank line inside a file goes to parse_row, which rejects it and stops the import. I haven’t changed that."
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "EtqCO",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "short"
+                                      },
+                                      "descendants": {
+                                        "Z600g": {
+                                          "content": "Mark parcel 4714 as paid in the parcel list."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "dydY9",
+                                      "name": "Codex Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "G7Kpu",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "GPT-6.3-Astra"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "yR65R",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "I’ll change it in the program itself."
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "gYdxX",
+                              "name": "Input Area",
+                              "width": 760,
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "YwKoQ",
+                                  "type": "ref",
+                                  "ref": "I3FemW",
+                                  "name": "Approval",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "r6FVh": {
+                                      "content": "Use"
+                                    },
+                                    "bP7df": {
+                                      "type": "frame",
+                                      "id": "YLOGB",
+                                      "name": "Command Area",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-2xs",
+                                      "padding": [
+                                        6,
+                                        0,
+                                        4,
+                                        0
+                                      ],
+                                      "children": [
+                                        {
+                                          "type": "frame",
+                                          "id": "t4Rck",
+                                          "name": "Program Line",
+                                          "gap": "$space-sm",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "eMwdI",
+                                              "name": "Program",
+                                              "fill": "$text",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular",
+                                              "content": "Parcel List"
+                                            },
+                                            {
+                                              "type": "text",
+                                              "id": "GrzoQ",
+                                              "name": "Maker",
+                                              "fill": "$soft",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular",
+                                              "content": "North Harbours Software"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "NqARS",
+                                          "name": "Note",
+                                          "width": "fill_container",
+                                          "fill": "$soft",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": "$size-label",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "It can then do anything in this program, and start others from it.",
+                                          "textGrowth": "fixed-width"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "h4kFv",
+                                          "name": "Script",
+                                          "width": "fill_container",
+                                          "fill": "$soft",
+                                          "fontFamily": "$font-code",
+                                          "fontSize": "$size-code",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "const win = computer.open(\"Parcel List\").window();\nshow(win.look());",
+                                          "textGrowth": "fixed-width"
+                                        }
+                                      ]
+                                    },
+                                    "Y4cczr": {
+                                      "content": "Allow in this chat"
+                                    },
+                                    "XnFXi": {
+                                      "enabled": false
+                                    },
+                                    "AWQCT": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "UuP9c",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "gQPt0": {
+                                      "content": "Codex waits for your answer"
+                                    },
+                                    "wfEqy": {
+                                      "enabled": false
+                                    },
+                                    "VhQN1": {
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "esYpd",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "edCrt": {
+                                      "content": "46 tools on"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Y51TFc",
+                          "name": "Details Area",
+                          "width": 300,
+                          "height": "fill_container",
+                          "children": [
+                            {
+                              "id": "U3PmNI",
+                              "type": "ref",
+                              "ref": "h8y5b",
+                              "name": "Details",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "descendants": {
+                                "jnrAW": {
+                                  "enabled": false
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "KOmKA",
+              "x": 862,
+              "y": 0,
+              "name": "Allow Menu Layer",
+              "width": 260,
+              "height": 654,
+              "layout": "vertical",
+              "justifyContent": "end"
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "QoHvo",
+          "x": 1616,
+          "y": 4480,
+          "name": "Item Computer Use in a Chat",
+          "width": 784,
+          "fill": "$panel",
+          "cornerRadius": "$radius-xl",
+          "layout": "vertical",
+          "gap": "$space-xl",
+          "padding": "$space-section",
+          "children": [
+            {
+              "type": "text",
+              "id": "sWyMc",
+              "name": "Sheet Title",
+              "fill": "$text",
+              "fontFamily": "$font-ui",
+              "fontSize": "$size-title",
+              "fontWeight": "$weight-semibold",
+              "content": "Computer use in a chat"
+            },
+            {
+              "type": "frame",
+              "id": "wANHb",
+              "name": "A program that reaches far Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "bvvbB",
+                  "name": "A program that reaches far Title",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-medium",
+                  "content": "A program that reaches far"
+                },
+                {
+                  "type": "text",
+                  "id": "FoDUE",
+                  "name": "A program that reaches far Words",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "Browsers, editors, Explorer and the settings of Windows say what a yes means there.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "id": "EA6Jk",
+                  "type": "ref",
+                  "ref": "I3FemW",
+                  "name": "Approval Explorer",
+                  "width": "fill_container",
+                  "descendants": {
+                    "r6FVh": {
+                      "content": "Use"
+                    },
+                    "bP7df": {
+                      "type": "frame",
+                      "id": "lfWWt",
+                      "name": "Command Area",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-2xs",
+                      "padding": [
+                        6,
+                        0,
+                        4,
+                        0
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "lLLoi",
+                          "name": "Program Line",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "s9agV",
+                              "name": "Program",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "content": "Explorer"
+                            },
+                            {
+                              "type": "text",
+                              "id": "vZsLO",
+                              "name": "Maker",
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "content": "Microsoft"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "O58s23",
+                          "name": "Warning",
+                          "width": "fill_container",
+                          "fill": "$attention",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "It can open, move and delete any of your files, and start other programs.",
+                          "textGrowth": "fixed-width"
+                        },
+                        {
+                          "type": "text",
+                          "id": "hZeXo",
+                          "name": "Script",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-code",
+                          "fontSize": "$size-code",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "const win = computer.open(\"Explorer\").window();\nshow(win.look());",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    },
+                    "Y4cczr": {
+                      "content": "Allow in this chat"
+                    },
+                    "XnFXi": {
+                      "enabled": false
+                    },
+                    "AWQCT": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "id": "GOVbo",
+                  "type": "ref",
+                  "ref": "I3FemW",
+                  "name": "Approval Edge",
+                  "width": "fill_container",
+                  "descendants": {
+                    "r6FVh": {
+                      "content": "Use"
+                    },
+                    "bP7df": {
+                      "type": "frame",
+                      "id": "d8eYBv",
+                      "name": "Command Area",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-2xs",
+                      "padding": [
+                        6,
+                        0,
+                        4,
+                        0
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "E9j56A",
+                          "name": "Program Line",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "zhpfT",
+                              "name": "Program",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "content": "Microsoft Edge"
+                            },
+                            {
+                              "type": "text",
+                              "id": "C6pMHZ",
+                              "name": "Maker",
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "content": "Microsoft"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "A9z68",
+                          "name": "Warning",
+                          "width": "fill_container",
+                          "fill": "$attention",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "It can do what you can do on sites where you are signed in: read, write and buy.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    },
+                    "Y4cczr": {
+                      "content": "Allow in this chat"
+                    },
+                    "XnFXi": {
+                      "enabled": false
+                    },
+                    "AWQCT": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "id": "D077RC",
+                  "type": "ref",
+                  "ref": "I3FemW",
+                  "name": "Approval Code",
+                  "width": "fill_container",
+                  "descendants": {
+                    "r6FVh": {
+                      "content": "Use"
+                    },
+                    "bP7df": {
+                      "type": "frame",
+                      "id": "L9oGvS",
+                      "name": "Command Area",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-2xs",
+                      "padding": [
+                        6,
+                        0,
+                        4,
+                        0
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "qieJm",
+                          "name": "Program Line",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "h1QhnV",
+                              "name": "Program",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "content": "Visual Studio Code"
+                            },
+                            {
+                              "type": "text",
+                              "id": "b5aH1B",
+                              "name": "Maker",
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "content": "Microsoft"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "D34Ehn",
+                          "name": "Warning",
+                          "width": "fill_container",
+                          "fill": "$attention",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "It can change any of your files and run commands.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    },
+                    "Y4cczr": {
+                      "content": "Allow in this chat"
+                    },
+                    "XnFXi": {
+                      "enabled": false
+                    },
+                    "AWQCT": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "id": "s8HkKo",
+                  "type": "ref",
+                  "ref": "I3FemW",
+                  "name": "Approval Settings",
+                  "width": "fill_container",
+                  "descendants": {
+                    "r6FVh": {
+                      "content": "Use"
+                    },
+                    "bP7df": {
+                      "type": "frame",
+                      "id": "zZnp5",
+                      "name": "Command Area",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-2xs",
+                      "padding": [
+                        6,
+                        0,
+                        4,
+                        0
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "DNHjw",
+                          "name": "Program Line",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "ehAZE",
+                              "name": "Program",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "content": "Settings"
+                            },
+                            {
+                              "type": "text",
+                              "id": "xNCq3",
+                              "name": "Maker",
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "content": "Windows"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "dG6LF",
+                          "name": "Warning",
+                          "width": "fill_container",
+                          "fill": "$attention",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "It can change how this PC works and what protects it.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    },
+                    "Y4cczr": {
+                      "content": "Allow in this chat"
+                    },
+                    "XnFXi": {
+                      "enabled": false
+                    },
+                    "AWQCT": {
+                      "enabled": false
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "V7x208",
+              "name": "A program of an unknown maker Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "XB8Eh",
+                  "name": "A program of an unknown maker Title",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-medium",
+                  "content": "A program of an unknown maker"
+                },
+                {
+                  "type": "text",
+                  "id": "cRBP0",
+                  "name": "A program of an unknown maker Words",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "It is not signed, so the place of its file stands there.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "id": "wHOB5",
+                  "type": "ref",
+                  "ref": "I3FemW",
+                  "name": "Approval Unknown",
+                  "width": "fill_container",
+                  "descendants": {
+                    "r6FVh": {
+                      "content": "Use"
+                    },
+                    "bP7df": {
+                      "type": "frame",
+                      "id": "Q8B4F",
+                      "name": "Command Area",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-2xs",
+                      "padding": [
+                        6,
+                        0,
+                        4,
+                        0
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "ZmeTk",
+                          "name": "Program Line",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "yGTnJ",
+                              "name": "Program",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "content": "Parcel Label Printer Professional"
+                            },
+                            {
+                              "type": "text",
+                              "id": "kXYoR",
+                              "name": "Maker",
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "content": "maker unknown"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "d0ao3B",
+                          "name": "Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "C:\\Tools\\labels\\label-printer.exe",
+                          "textGrowth": "fixed-width"
+                        },
+                        {
+                          "type": "text",
+                          "id": "atngl",
+                          "name": "Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "It can then do anything in this program, and start others from it.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    },
+                    "Y4cczr": {
+                      "content": "Allow in this chat"
+                    },
+                    "XnFXi": {
+                      "enabled": false
+                    },
+                    "AWQCT": {
+                      "enabled": false
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "cJjus",
+              "name": "Your mouse and keyboard Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "BO2Z9",
+                  "name": "Your mouse and keyboard Title",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-medium",
+                  "content": "Your mouse and keyboard"
+                },
+                {
+                  "type": "text",
+                  "id": "COWi8",
+                  "name": "Your mouse and keyboard Words",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "Asked once for each chat, when the agent needs them for the first time.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "id": "C15dE",
+                  "type": "ref",
+                  "ref": "I3FemW",
+                  "name": "Approval Mouse",
+                  "width": "fill_container",
+                  "descendants": {
+                    "r6FVh": {
+                      "content": "Use"
+                    },
+                    "bP7df": {
+                      "type": "frame",
+                      "id": "U2JrD",
+                      "name": "Command Area",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-2xs",
+                      "padding": [
+                        6,
+                        0,
+                        4,
+                        0
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "SROuo",
+                          "name": "Program Line",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "T3irC",
+                              "name": "Program",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "content": "your mouse and keyboard"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "HSLKG",
+                          "name": "Note",
+                          "width": "fill_container",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "lineHeight": "$leading",
+                          "content": "In every program that you allow in this chat. It waits when you use them. Esc stops it.",
+                          "textGrowth": "fixed-width"
+                        }
+                      ]
+                    },
+                    "Y4cczr": {
+                      "content": "Allow in this chat"
+                    },
+                    "XnFXi": {
+                      "enabled": false
+                    },
+                    "AWQCT": {
+                      "enabled": false
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "JGxek",
+              "name": "In the chat Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "Njpbp",
+                  "name": "In the chat Title",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-medium",
+                  "content": "In the chat"
+                },
+                {
+                  "type": "text",
+                  "id": "fa4IJ",
+                  "name": "In the chat Words",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "One step for each script, with its script and answers behind the arrow. One that brought a picture is open. What you denied is grey.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "frame",
+                  "id": "cnU9S",
+                  "name": "Steps",
+                  "layout": "vertical",
+                  "gap": "$space-sm",
+                  "children": [
+                    {
+                      "id": "rtEy8",
+                      "type": "ref",
+                      "ref": "egk6Z",
+                      "name": "Using Parcel List Step",
+                      "variant": {
+                        "state": "running"
+                      },
+                      "descendants": {
+                        "Ygmdx": {
+                          "content": "Using"
+                        },
+                        "PX022": {
+                          "content": "Parcel List",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular"
+                        },
+                        "r2zwMN": {
+                          "content": "12 s"
+                        },
+                        "Ql46I": {
+                          "enabled": false
+                        }
+                      }
+                    },
+                    {
+                      "id": "OcP2l",
+                      "type": "ref",
+                      "ref": "egk6Z",
+                      "name": "Used Parcel List, Paint Step",
+                      "variant": {
+                        "state": "done"
+                      },
+                      "descendants": {
+                        "mgxcD": {
+                          "content": "Used"
+                        },
+                        "nhFzp": {
+                          "content": "Parcel List, Paint",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular"
+                        },
+                        "hwRjb": {
+                          "content": "48 s"
+                        }
+                      }
+                    },
+                    {
+                      "id": "K3RAS",
+                      "type": "ref",
+                      "ref": "egk6Z",
+                      "name": "Used Parcel List Step",
+                      "variant": {
+                        "state": "open"
+                      },
+                      "descendants": {
+                        "nCu0J": {
+                          "content": "Used"
+                        },
+                        "F5HjS": {
+                          "content": "Parcel List",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular"
+                        },
+                        "rKpNA": {
+                          "content": "9 s"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "TXRbQ",
+                      "name": "Picture of the Program",
+                      "theme": {
+                        "mode": "light"
+                      },
+                      "width": 300,
+                      "stroke": "$edge",
+                      "strokeWidth": 1,
+                      "strokeAlignment": "inner",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-lg",
+                      "layout": "vertical",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "ZR4VS",
+                          "name": "Shot Row",
+                          "width": "fill_container",
+                          "height": 24,
+                          "fill": "$raised",
+                          "padding": [
+                            0,
+                            "$space-sm"
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "ixCPp",
+                              "name": "Shot Cell",
+                              "width": 56,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "Vaz9X",
+                                  "name": "Shot Text",
+                                  "fill": "$soft",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-badge",
+                                  "fontWeight": "$weight-regular",
+                                  "content": "Parcel"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "kMzLq",
+                              "name": "Shot Cell",
+                              "width": "fill_container",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "shKqq",
+                                  "name": "Shot Text",
+                                  "fill": "$soft",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-badge",
+                                  "fontWeight": "$weight-regular",
+                                  "content": "To"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "Srr69",
+                              "name": "Shot Cell",
+                              "width": 56,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "U9vyc",
+                                  "name": "Shot Text",
+                                  "fill": "$soft",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-badge",
+                                  "fontWeight": "$weight-regular",
+                                  "content": "Paid"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "AKJSA",
+                          "name": "Shot Row",
+                          "width": "fill_container",
+                          "height": 24,
+                          "fill": "$panel",
+                          "padding": [
+                            0,
+                            "$space-sm"
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "w3gi6O",
+                              "name": "Shot Cell",
+                              "width": 56,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "M9Sqap",
+                                  "name": "Shot Text",
+                                  "fill": "$text",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-badge",
+                                  "fontWeight": "$weight-regular",
+                                  "content": "4713"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "l71kTa",
+                              "name": "Shot Cell",
+                              "width": "fill_container",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "c6GilV",
+                                  "name": "Shot Text",
+                                  "fill": "$text",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-badge",
+                                  "fontWeight": "$weight-regular",
+                                  "content": "Boatyard Nielsen, List"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "SqOAp",
+                              "name": "Shot Cell",
+                              "width": 56,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "T9JeKF",
+                                  "name": "Shot Text",
+                                  "fill": "$text",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-badge",
+                                  "fontWeight": "$weight-regular",
+                                  "content": "paid"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "ZhnEE",
+                          "name": "Shot Row",
+                          "width": "fill_container",
+                          "height": 24,
+                          "fill": "$selection",
+                          "padding": [
+                            0,
+                            "$space-sm"
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "wSm49",
+                              "name": "Shot Cell",
+                              "width": 56,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "UKbHx",
+                                  "name": "Shot Text",
+                                  "fill": "$text",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-badge",
+                                  "fontWeight": "$weight-regular",
+                                  "content": "4714"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "d1E13",
+                              "name": "Shot Cell",
+                              "width": "fill_container",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "JoO0L",
+                                  "name": "Shot Text",
+                                  "fill": "$text",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-badge",
+                                  "fontWeight": "$weight-regular",
+                                  "content": "Mira Okafor, Amrum"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "aNBkv",
+                              "name": "Shot Cell",
+                              "width": 56,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "EHspT",
+                                  "name": "Shot Text",
+                                  "fill": "$text",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-badge",
+                                  "fontWeight": "$weight-regular",
+                                  "content": "paid"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "VZW5Y",
+                          "name": "Shot Row",
+                          "width": "fill_container",
+                          "height": 24,
+                          "fill": "$panel",
+                          "padding": [
+                            0,
+                            "$space-sm"
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "wnJp1",
+                              "name": "Shot Cell",
+                              "width": 56,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "WfBCp",
+                                  "name": "Shot Text",
+                                  "fill": "$text",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-badge",
+                                  "fontWeight": "$weight-regular",
+                                  "content": "4715"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "i6AUKT",
+                              "name": "Shot Cell",
+                              "width": "fill_container",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "ubQ27",
+                                  "name": "Shot Text",
+                                  "fill": "$text",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-badge",
+                                  "fontWeight": "$weight-regular",
+                                  "content": "Harbour Office, Dagebüll"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "p6f4dN",
+                              "name": "Shot Cell",
+                              "width": 56,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "cdqDR",
+                                  "name": "Shot Text",
+                                  "fill": "$text",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-badge",
+                                  "fontWeight": "$weight-regular",
+                                  "content": "paid"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "PeccZ",
+                      "type": "ref",
+                      "ref": "egk6Z",
+                      "name": "Used Parcel List Step",
+                      "variant": {
+                        "state": "done"
+                      },
+                      "descendants": {
+                        "mgxcD": {
+                          "content": "Used"
+                        },
+                        "nhFzp": {
+                          "content": "Parcel List",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular"
+                        },
+                        "hwRjb": {
+                          "content": "stopped, 12 s"
+                        }
+                      }
+                    },
+                    {
+                      "id": "LlUuc",
+                      "type": "ref",
+                      "ref": "egk6Z",
+                      "name": "Use Explorer Step",
+                      "variant": {
+                        "state": "done"
+                      },
+                      "descendants": {
+                        "mgxcD": {
+                          "content": "Use"
+                        },
+                        "nhFzp": {
+                          "content": "Explorer",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular"
+                        },
+                        "hwRjb": {
+                          "content": "denied"
+                        }
+                      }
+                    },
+                    {
+                      "id": "qeH3E",
+                      "type": "ref",
+                      "ref": "egk6Z",
+                      "name": "Use 1Password Step",
+                      "variant": {
+                        "state": "done"
+                      },
+                      "descendants": {
+                        "mgxcD": {
+                          "content": "Use"
+                        },
+                        "nhFzp": {
+                          "content": "1Password",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular"
+                        },
+                        "hwRjb": {
+                          "content": "not allowed for agents"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "N0eLXI",
+              "name": "More signs Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "RxPeO",
+                  "name": "More signs Title",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-medium",
+                  "content": "More signs"
+                },
+                {
+                  "type": "text",
+                  "id": "Fg1Fb",
+                  "name": "More signs Words",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "While a program starts; while another agent has the mouse, for only one can have it; and the name of the chat, with the pointer over the sign.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "frame",
+                  "id": "kecs1",
+                  "name": "Signs",
+                  "layout": "vertical",
+                  "gap": "$space-sm",
+                  "children": [
+                    {
+                      "id": "V6KhB2",
+                      "type": "ref",
+                      "ref": "G3zkH",
+                      "name": "Sign is starting Paint",
+                      "variant": {
+                        "state": "working"
+                      },
+                      "descendants": {
+                        "qdtDE": {
+                          "variant": {
+                            "agent": "codex"
+                          }
+                        },
+                        "yEQhR": {
+                          "content": "Codex"
+                        },
+                        "eWoG8": {
+                          "content": "is starting Paint"
+                        }
+                      }
+                    },
+                    {
+                      "id": "zBB3U",
+                      "type": "ref",
+                      "ref": "G3zkH",
+                      "name": "Sign waits for another",
+                      "variant": {
+                        "state": "paused"
+                      },
+                      "descendants": {
+                        "f0yCAz": {
+                          "content": "Codex"
+                        },
+                        "YckBt": {
+                          "content": "waits for the mouse, Claude Code has it"
+                        },
+                        "gl7pL/Q0UZT": {
+                          "enabled": false
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "omVoi",
+                      "name": "Sign with Tip",
+                      "layout": "vertical",
+                      "gap": "$space-xs",
+                      "children": [
+                        {
+                          "id": "nTBQp",
+                          "type": "ref",
+                          "ref": "oEV1I",
+                          "name": "Chat Tip",
+                          "descendants": {
+                            "GHqTG": {
+                              "content": "Last CSV row missing"
+                            }
+                          }
+                        },
+                        {
+                          "id": "RuJBN",
+                          "type": "ref",
+                          "ref": "G3zkH",
+                          "name": "Sign is using Parcel List",
+                          "variant": {
+                            "state": "working"
+                          },
+                          "descendants": {
+                            "qdtDE": {
+                              "variant": {
+                                "agent": "codex"
+                              }
+                            },
+                            "yEQhR": {
+                              "content": "Codex"
+                            },
+                            "eWoG8": {
+                              "content": "is using Parcel List"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "IysYa",
+              "name": "Addresses in the chat Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "O2dMUI",
+                  "name": "Addresses in the chat Title",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-medium",
+                  "content": "Addresses in the chat"
+                },
+                {
+                  "type": "text",
+                  "id": "R8Y0F",
+                  "name": "Addresses in the chat Words",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "Servers on this PC open in the pane, all others in your own browser. The sign beside those opens them in the pane.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "frame",
+                  "id": "yc8o0",
+                  "name": "Address Lines",
+                  "layout": "vertical",
+                  "gap": "$space-sm",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "L27bbM",
+                      "name": "Own Server",
+                      "gap": "$space-xs",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "LdAaR",
+                          "name": "Own Server Words",
+                          "fill": "$text",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-body",
+                          "fontWeight": "$weight-regular",
+                          "content": "The server is running at"
+                        },
+                        {
+                          "type": "text",
+                          "id": "u6NdU",
+                          "name": "Own Server Link",
+                          "fill": "$link",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-body",
+                          "fontWeight": "$weight-regular",
+                          "content": "http://localhost:8080"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "Mwq25",
+                      "name": "Other Site",
+                      "gap": "$space-xs",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "Q92y2n",
+                          "name": "Other Site Words",
+                          "fill": "$text",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-body",
+                          "fontWeight": "$weight-regular",
+                          "content": "The rules are on"
+                        },
+                        {
+                          "type": "text",
+                          "id": "uWJ3X",
+                          "name": "Other Site Link",
+                          "fill": "$link",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-body",
+                          "fontWeight": "$weight-regular",
+                          "content": "https://harbour-office.example/berths"
+                        },
+                        {
+                          "type": "icon",
+                          "id": "oNTyq",
+                          "name": "Open in Pane",
+                          "width": 14,
+                          "height": 14,
+                          "library": "lucide",
+                          "icon": "panel-right",
+                          "fill": "$soft"
                         }
                       ]
                     }
