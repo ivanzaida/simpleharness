@@ -682,8 +682,8 @@ is drawn on the page `Side Pane`.
   without the page. Where no agent is using one, closing the pane only puts it away, and its pages stay on the card `Browser`.
 - For what is yours to do, such as signing in, it asks you and waits. No script of an agent runs in a page of the pane, for it could read
   a password while you type it.
-- Still to be decided: what becomes of a page in which an agent works when the window is closed, for the page lives in the window and the
-  agent in the runner, whose own browser nobody sees.
+- An agent has two kinds of page and says which it wants: hidden ones of its own, as before, for its checks, and those in the pane for what
+  you should see or do. A page in the pane lives in the window and ends with it. The agent is told and goes on.
 
 ## Not in the first version
 
