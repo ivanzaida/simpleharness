@@ -1,0 +1,7 @@
+{
+  "at_limit": "The account {{account}} is at its limit.",
+  "at_limit_until": "The account {{account}} is at its limit {{until}}.",
+  "model_at_limit": "The account {{account}} is at its limit for {{model}}.",
+  "model_at_limit_until": "The account {{account}} is at its limit for {{model}} {{until}}.",
+  "was_at_limit": "The account {{account}} was at its limit."
+}

@@ -11,6 +11,9 @@ use simpleharness_link::question::{Choice, Picked, Who};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Image, Step, ToolAnswer, ToolCall};
 use simpleharness_link::visible::seen;
+use simpleharness_link::woken::Untold;
+
+use super::later::Plan;
 
 #[derive(Clone)]
 pub struct Conversation {
@@ -28,6 +31,9 @@ pub struct Conversation {
   base: u64,
   letters: Vec<Letter>,
   last_letter: u64,
+  pub untold: Vec<Untold>,
+  pub(super) plans: Vec<Plan>,
+  pub(super) last_plan: u64,
 }
 
 #[derive(Clone)]
@@ -38,6 +44,7 @@ struct Letter {
   is_sent: bool,
   is_taken_out: bool,
   why: Option<Refusal>,
+  was_for: Option<u64>,
 }
 
 pub(super) const MOST_WAIT: usize = 50;
@@ -106,6 +113,9 @@ impl Conversation {
       base: 0,
       letters: Vec::new(),
       last_letter: 0,
+      untold: Vec::new(),
+      plans: Vec::new(),
+      last_plan: 0,
     }
   }
 
@@ -364,7 +374,7 @@ impl Conversation {
         pictures: message.images.iter().enumerate().map(picture).collect(),
         by: letter.by.clone(),
         goes,
-        was_for: None,
+        was_for: letter.was_for,
       };
       if !letter.is_sent {
         all.push(waiting(Goes::NotSent(letter.why.clone())));
@@ -397,15 +407,39 @@ impl Conversation {
       is_sent: true,
       is_taken_out: false,
       why: None,
+      was_for: None,
     };
     self.letters.insert(at.unwrap_or(self.letters.len()), letter);
+  }
+
+  pub(super) fn comes(&mut self, number: u64, taken: TakenOut, by: Begun, was_for: Option<u64>, is_missed: bool) {
+    self.letters.push(Letter {
+      number,
+      taken,
+      by,
+      is_sent: !is_missed,
+      is_taken_out: false,
+      why: None,
+      was_for,
+    });
+    if !is_missed && !self.is_working() {
+      self.next_begins();
+    }
+    let missed = self.letters.iter().filter(|letter| !letter.is_sent);
+    self.listed.missed = missed.filter_map(|letter| letter.was_for).max();
   }
 
   pub fn take_out(&mut self, number: u64) -> Option<TakenOut> {
     let mut letters = self.letters.iter_mut();
     let letter = letters.find(|letter| letter.number == number && !letter.is_taken_out)?;
     letter.is_taken_out = true;
-    Some(letter.taken.clone())
+    let taken = letter.taken.clone();
+    let missed = self
+      .letters
+      .iter()
+      .filter(|letter| !letter.is_sent && !letter.is_taken_out);
+    self.listed.missed = missed.filter_map(|letter| letter.was_for).max();
+    Some(taken)
   }
 
   pub(super) fn was_for(&self, number: u64) -> Option<Begun> {
@@ -426,6 +460,7 @@ impl Conversation {
           is_sent: false,
           is_taken_out: false,
           why: None,
+          was_for: None,
         };
         self.letters.insert(behind.unwrap_or(self.letters.len()), letter);
       }
@@ -640,7 +675,7 @@ impl Conversation {
     }
   }
 
-  pub(super) fn since(&self, number: u64) -> Vec<Entry> {
+  pub fn since(&self, number: u64) -> Vec<Entry> {
     let new = self.entries.partition_point(|entry| entry.number <= number);
     let mut new = self.entries[new..].to_vec();
     if let Some(first) = new.first_mut() {

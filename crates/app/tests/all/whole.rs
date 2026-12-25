@@ -49,7 +49,7 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     found.any(|(at, _)| !window[at + name.len()..].starts_with(|next: char| next.is_ascii_alphanumeric()))
   };
   // The window is built after this.
-  let of_the_window = ["TellNow", "Plan", "HoldPlanned", "LetGoPlanned", "ChangePlanned"];
+  let of_the_window = ["Plan", "HoldPlanned", "LetGoPlanned", "ChangePlanned"];
   for (file, name, count, not_yet) in [
     ("messages.rs", "Ask", 48, &of_the_window[..]),
     ("messages.rs", "News", 12, &[]),
