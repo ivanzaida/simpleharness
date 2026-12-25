@@ -43,9 +43,9 @@ macro_rules! texts {
 
 pub const TEXTS: Texts = texts!(
   "en": "accounts", "agent_menu", "approval", "chat", "code", "common", "controls", "copy", "details", "dialog", "diff",
-  "file_menu", "going_back", "helper_task", "keys", "marks", "menu", "message_box", "name_value", "notice", "output", "page", "pane", "picture", "plan",
-  "proposed_plan", "question", "reply", "rows", "search", "sent", "servers", "settings_sidebar", "sidebar", "step",
-  "title_bar", "under_box", "under_message", "usage", "waiting", "window", "words",
+  "file_menu", "going_back", "helper_task", "keys", "marks", "menu", "message_box", "name_value", "notice", "output", "page", "pane",
+  "picture", "plan", "proposed_plan", "question", "reply", "rows", "search", "send_later", "sent", "servers", "settings_sidebar",
+  "sidebar", "step", "title_bar", "under_box", "under_message", "usage", "waiting", "window", "woken", "words",
 );
 
 const OF_THE_RUNNER: Texts = Texts {
@@ -167,8 +167,17 @@ impl Words {
 
   #[track_caller]
   pub fn t_parts(&self, key: &str) -> Vec<Part> {
+    self.in_parts(key, None)
+  }
+
+  /// `count` is one of its places.
+  pub fn t_count_parts(&self, key: &str, many: usize) -> Vec<Part> {
+    self.in_parts(key, Some(many))
+  }
+
+  fn in_parts(&self, key: &str, many: Option<usize>) -> Vec<Part> {
     for language in self.languages() {
-      if let Some(text) = self.find(&language, key, None) {
+      if let Some(text) = self.find(&language, key, many) {
         return parts(&text);
       }
     }

@@ -1,5 +1,5 @@
-mod again;
-mod mended;
+pub mod again;
+pub mod mended;
 
 use std::sync::Arc;
 use std::time::Duration;

@@ -112,8 +112,12 @@ impl Watch {
       self.queue = queue.or(self.queue.take());
       self.has_told |= !entries.is_empty();
       if let Some(queue) = self.queue.as_ref().filter(|_| is_news) {
-        let waiting = queue.waiting.clone();
-        return Ok(Next::Waiting { entries, waiting });
+        return Ok(Next::Waiting {
+          entries,
+          waiting: queue.waiting.clone(),
+          untold: queue.untold.clone(),
+          planned: queue.planned.clone(),
+        });
       }
       // All that was read may be of kinds that this version does not know.
       if !entries.is_empty() {

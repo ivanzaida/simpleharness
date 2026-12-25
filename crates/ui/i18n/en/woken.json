@@ -1,0 +1,21 @@
+{
+  "ended": "{{command}} has ended · {{time}}",
+  "ended_with": "{{command}} has ended · {{result}} · {{time}}",
+  "go_on": "Go on",
+  "go_on_says": {
+    "one": "Tell {{agent}}, and let it go on up to {{count}} more time",
+    "other": "Tell {{agent}}, and let it go on up to {{count}} more times"
+  },
+  "not_told": "{{agent}} hasn’t been told.",
+  "printed": "{{command}} has printed “{{line}}”",
+  "printed_more": {
+    "one": "{{command}} has printed “{{line}}” and {{count}} more line",
+    "other": "{{command}} has printed “{{line}}” and {{count}} more lines"
+  },
+  "tell_now": "Tell it now",
+  "tell_with": "Tell it with {{account}}",
+  "went_on_alone": {
+    "one": "{{agent}} went on {{count}} time without a word from you and stopped here.",
+    "other": "{{agent}} went on {{count}} times without a word from you and stopped here."
+  }
+}

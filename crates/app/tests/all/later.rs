@@ -1,0 +1,971 @@
+use std::time::Duration;
+
+use simpleharness::chat::attached::Read;
+use simpleharness::known::OpenChat;
+use simpleharness_link::chat::{Begun, Entry, Message, What};
+use simpleharness_link::later::{End, Every, First, Times, When};
+use simpleharness_link::messages::{Ask, TakenOut, With};
+use simpleharness_link::turn::Ended;
+use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::rows::Mark;
+
+use crate::message_box::{both, reads_slowly};
+use crate::sidebar::mark;
+use crate::support::conversation::Conversation;
+use crate::support::later::with;
+use crate::support::scene::{self, CSV, FERRY_TIMES, Far, PARSER, ROUTES, claude, codex, time};
+use crate::support::screen::Screen;
+use crate::support::stage::{Reach, Stage};
+
+const TEXT: &str = "message-text";
+const LATER: &str = "message-later";
+const MENU: &str = "message-later-menu";
+const TIME: &str = "message-later-time";
+const SEND_AT: &str = "message-later-send";
+const BANNER: &str = "message-editing";
+const STOP: &str = "message-stop";
+const LOG: &str = "Look at the log of the nightly import and mend what broke.";
+const REVIEW: &str = "Review the change and run all tests.";
+const FILES: &str = "Look whether the new files are there.";
+const NOT_SENT: &str = "not sent";
+/// `start.rs` lets a window be no smaller.
+const LEAST: (u32, u32) = (720, 480);
+const REST: Duration = Duration::from_millis(600);
+
+fn stage_of(until: Far) -> Stage {
+  Stage::with(scene::world_with(scene::csv(until)))
+}
+
+fn opened(stage: &Stage) -> Screen<'_> {
+  let mut screen = Screen::on(stage);
+  screen.open(CSV);
+  screen.settle();
+  screen
+}
+
+fn shown(screen: &Screen<'_>) -> OpenChat {
+  screen.desk.known.shown().get_untracked()
+}
+
+fn times(next: &str, every: Option<Every>) -> Times {
+  Times {
+    next: time(next),
+    every,
+    clock: next[11..].to_owned(),
+    end: None,
+  }
+}
+
+fn message(text: &str) -> Message {
+  Message {
+    text: text.to_owned(),
+    images: Vec::new(),
+  }
+}
+
+fn plan(chat: &mut Conversation, text: &str, by: &Begun, times: Times) -> u64 {
+  let taken = TakenOut {
+    message: message(text),
+    with: with(by),
+    times: None,
+  };
+  chat.is_planned(taken, by.clone(), times, None)
+}
+
+fn nightly(chat: &mut Conversation) -> u64 {
+  let weekdays = times("2026-03-13 09:00", Some(Every::Weekday));
+  plan(chat, LOG, &claude(), weekdays)
+}
+
+fn in_the_evening(chat: &mut Conversation) -> u64 {
+  plan(chat, REVIEW, &codex(), times("2026-03-12 18:30", None))
+}
+
+fn row(number: u64) -> String {
+  format!("waiting-{number}")
+}
+
+fn rows(screen: &mut Screen<'_>) -> Vec<String> {
+  screen.settle();
+  let numbers = screen.ids("waiting-").into_iter().filter(|id| {
+    let number = id.trim_start_matches("waiting-");
+    number.bytes().all(|byte| byte.is_ascii_digit())
+  });
+  let numbers: Vec<String> = numbers.collect();
+  let is_symbol = |char| ('\u{e000}'..='\u{f8ff}').contains(&char);
+  let says = numbers.iter().map(|id| screen.text(id).replace(is_symbol, ""));
+  says
+    .map(|says| says.split_whitespace().collect::<Vec<_>>().join(" "))
+    .collect()
+}
+
+#[track_caller]
+fn has_rows(screen: &mut Screen<'_>, expected: &[&str]) {
+  let mut now = Vec::new();
+  screen.until(&format!("{expected:?}"), |screen| {
+    now = rows(screen);
+    now == expected
+  });
+}
+
+fn presses(screen: &mut Screen<'_>, id: &str) {
+  screen.settle();
+  screen.wait(DOUBLE);
+  screen.click(id);
+}
+
+fn writes(screen: &mut Screen<'_>, text: &str) {
+  screen.click(TEXT);
+  screen.write(text);
+  screen.settle();
+}
+
+fn opens_the_menu(screen: &mut Screen<'_>) {
+  presses(screen, LATER);
+  screen.awaits_id(MENU);
+  screen.settle();
+}
+
+fn plans(stage: &Stage) -> Vec<(String, When)> {
+  stage.asked(|ask| match ask {
+    Ask::Plan { message, when, .. } => Some((message.text.clone(), when.clone())),
+    _ => None,
+  })
+}
+
+fn changed(stage: &Stage) -> Vec<(u64, String, With, Option<When>)> {
+  stage.asked(|ask| match ask {
+    Ask::ChangePlanned {
+      planned,
+      message,
+      with,
+      when,
+      ..
+    } => Some((*planned, message.text.clone(), with.clone(), when.clone())),
+    _ => None,
+  })
+}
+
+fn let_go(stage: &Stage) -> usize {
+  stage
+    .asked(|ask| matches!(ask, Ask::LetGoPlanned { .. }).then_some(()))
+    .len()
+}
+
+fn hovers(screen: &mut Screen<'_>, id: &str, over: &str) -> bool {
+  screen.leave();
+  screen.hover(id);
+  screen.wait(REST);
+  screen.shows(over)
+}
+
+#[test]
+fn later_message_is_planned_in_the_box_and_stands_above_it() {
+  let stage = stage_of(Far::Fixed);
+  let mut screen = opened(&stage);
+  assert!(!screen.is_there(LATER), "nothing is in the box");
+  writes(&mut screen, LOG);
+  let (plus, clock) = (screen.bounds("message-attach"), screen.bounds(LATER));
+  assert_eq!((clock.x - plus.x - plus.width, clock.y), (2.0, plus.y));
+  opens_the_menu(&mut screen);
+  screen.picture("send-later-menu");
+  screen.click("message-later-hour");
+  has_rows(&mut screen, &[&format!("{LOG} today at 15:20")]);
+  assert_eq!(screen.value(TEXT), "");
+  assert!(!screen.is_there(LATER) && !screen.is_there(STOP), "nobody works");
+  assert_eq!(screen.focus().as_deref(), Some(TEXT));
+  let in_an_hour = When {
+    first: First::InMinutes(60),
+    every: None,
+  };
+  assert_eq!(plans(&stage), [(LOG.to_owned(), in_an_hour)]);
+  let said = |stage: &Stage| stage.asked(|ask| matches!(ask, Ask::Say { .. }).then_some(())).len();
+  assert_eq!(said(&stage), 0);
+
+  let number = screen.ids("waiting-").remove(0);
+  presses(&mut screen, &format!("{number}-send"));
+  screen.until("it is sent", |screen| rows(screen).is_empty() && screen.is_there(STOP));
+}
+
+#[test]
+fn later_message_goes_at_a_day_and_a_time_that_are_chosen() {
+  let stage = stage_of(Far::Fixed);
+  let mut screen = opened(&stage);
+  shown(&screen).draft.pictures.set(both().into());
+  writes(&mut screen, LOG);
+  opens_the_menu(&mut screen);
+  screen.click("message-later-another");
+  screen.awaits_id(TIME);
+  screen.settle();
+  screen.click("message-later-repeat");
+  screen.awaits_id("message-later-every-weekday");
+  screen.settle();
+  screen.click("message-later-every-weekday");
+  screen.settle();
+  screen.click("message-later-day");
+  screen.awaits_id("message-later-day-2");
+  screen.settle();
+  screen.hover("message-later-day-2");
+  screen.settle();
+  screen.picture("send-later-a-time");
+  screen.click("message-later-day-2");
+  screen.settle();
+  presses(&mut screen, SEND_AT);
+  has_rows(
+    &mut screen,
+    &[&format!("{LOG} 2 pictures every weekday at 9:00, next on Monday")],
+  );
+  let when = When {
+    first: First::At("2026-03-14T09:00".to_owned()),
+    every: Some(Every::Weekday),
+  };
+  assert_eq!(plans(&stage), [(LOG.to_owned(), when)]);
+
+  let row = screen.ids("waiting-").remove(0);
+  presses(&mut screen, &format!("{row}-change"));
+  screen.awaits_id(BANNER);
+  let pictures = shown(&screen)
+    .in_box()
+    .pictures
+    .with_untracked(|pictures| pictures.len());
+  assert_eq!(pictures, 2);
+}
+
+#[test]
+fn later_menu_fits_into_the_least_window() {
+  let mut chat = scene::csv(Far::Fixed);
+  nightly(&mut chat);
+  in_the_evening(&mut chat);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  screen.resize(LEAST.0, LEAST.1);
+  screen.settle();
+  writes(&mut screen, LOG);
+  opens_the_menu(&mut screen);
+  screen.click("message-later-another");
+  screen.awaits_id(TIME);
+  screen.settle();
+  for (line, list, choice) in [
+    ("message-later-day", "message-later-days", "message-later-day-2"),
+    (
+      "message-later-repeat",
+      "message-later-repeats",
+      "message-later-every-day",
+    ),
+  ] {
+    screen.click(line);
+    screen.awaits_id(list);
+    screen.settle();
+    screen.picture(&format!(
+      "send-later-narrow{}",
+      line.trim_start_matches("message-later")
+    ));
+    let (list, page) = (screen.bounds(list), screen.bounds(MENU));
+    assert!(list.y >= 0.0 && list.height > 2.0 * 30.0, "{list:?} above {page:?}");
+    screen.click(choice);
+    screen.settle();
+  }
+  screen.click(SEND_AT);
+  has_rows(
+    &mut screen,
+    &[
+      &format!("{REVIEW} today at 18:30"),
+      &format!("{LOG} every weekday at 9:00, next tomorrow"),
+      &format!("{LOG} every day at 9:00, next on Saturday"),
+    ],
+  );
+  assert_eq!(screen.sticks_out_of("waiting"), Vec::<String>::new());
+}
+
+#[test]
+fn later_message_that_is_refused_stays_in_the_box() {
+  let stage = stage_of(Far::Fixed);
+  let mut screen = opened(&stage);
+  stage.refuses(
+    |ask| matches!(ask, Ask::Plan { .. }),
+    "20 messages are planned in this chat already.",
+  );
+  writes(&mut screen, LOG);
+  opens_the_menu(&mut screen);
+  screen.click("message-later-tomorrow");
+  screen.awaits("20 messages are planned in this chat already.");
+  assert_eq!(screen.value(TEXT), LOG);
+  has_rows(&mut screen, &[]);
+  stage.obeys();
+  opens_the_menu(&mut screen);
+  screen.click("message-later-tomorrow");
+  has_rows(&mut screen, &[&format!("{LOG} tomorrow at 9:00")]);
+  assert!(!screen.shows("20 messages"));
+}
+
+#[test]
+fn later_messages_stand_below_those_that_wait_and_have_no_arrow_while_an_agent_works() {
+  let mut chat = scene::csv(Far::Delegated);
+  let (series, evening) = (nightly(&mut chat), in_the_evening(&mut chat));
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  let keep = "Keep the old test for blank lines as well.";
+  shown(&screen).chosen.set(Some(with(&claude())));
+  screen.write(keep);
+  screen.key("Enter");
+  let evening_says = format!("{REVIEW} today at 18:30");
+  let series_says = format!("{LOG} every weekday at 9:00, next tomorrow");
+  has_rows(
+    &mut screen,
+    &[&format!("{keep} after this step"), &evening_says, &series_says],
+  );
+  for number in [series, evening] {
+    assert!(!screen.is_there(&format!("{}-send", row(number))));
+  }
+  screen.leave();
+  screen.picture("messages-planned");
+  stage.chat(CSV, |chat| chat.ends(Ended::Stopped));
+  screen.until("nobody works", |screen| {
+    screen.is_there(&format!("{}-send", row(series)))
+  });
+}
+
+#[test]
+fn later_message_that_was_missed_says_so_and_waits_for_the_arrow() {
+  let mut chat = scene::csv(Far::Passed);
+  let friday = plan(&mut chat, REVIEW, &codex(), times("2026-03-06 18:30", None));
+  let today = Some(Every::Weekday);
+  let series = plan(&mut chat, LOG, &claude(), times("2026-03-12 09:00", today));
+  chat.is_missed(friday);
+  chat.is_missed(series);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  has_rows(
+    &mut screen,
+    &[
+      &format!("{REVIEW} was for Friday at 18:30, {NOT_SENT}"),
+      &format!("{LOG} was for today at 9:00, {NOT_SENT}"),
+      &format!("{LOG} every weekday at 9:00, next tomorrow"),
+    ],
+  );
+  screen.leave();
+  screen.picture("message-missed");
+  let ids: Vec<String> = screen.ids("waiting-");
+  let missed = ids
+    .iter()
+    .find(|id| screen.text(id).contains("today at 9:00"))
+    .unwrap()
+    .clone();
+  assert!(hovers(&mut screen, &format!("{missed}-remove"), "Remove this one"));
+  assert!(hovers(
+    &mut screen,
+    &format!("{}-remove", row(series)),
+    "Stop repeating"
+  ));
+  let (arrow, own) = (screen.bounds(&format!("{missed}-send")), screen.bounds(&missed));
+  screen.hover_at(arrow.x - 40.0, own.center().1);
+  screen.wait(REST);
+  assert!(screen.shows("The computer was off or asleep"));
+
+  presses(&mut screen, &format!("{missed}-remove"));
+  presses(&mut screen, &format!("{}-send", row(friday)));
+  has_rows(&mut screen, &[&format!("{LOG} every weekday at 9:00, next tomorrow")]);
+  let said = stage.world(|world| {
+    let entries = world.chat(CSV).unwrap().entries.clone();
+    entries.into_iter().rev().find_map(|entry| match entry.what {
+      What::Said(text) => Some(text),
+      _ => None,
+    })
+  });
+  assert_eq!(said.as_deref(), Some(REVIEW));
+}
+
+#[test]
+fn later_message_that_an_agent_has_planned_says_when_it_ends() {
+  let mut chat = scene::csv(Far::Passed);
+  let taken = TakenOut {
+    message: message(FILES),
+    with: with(&claude()),
+    times: None,
+  };
+  let times = Times {
+    end: Some(End {
+      last: time("2026-03-12 17:20"),
+      times_left: 6,
+    }),
+    ..times("2026-03-12 14:50", Some(Every::Minutes(30)))
+  };
+  let number = chat.is_planned(taken, claude(), times, Some("Claude Code"));
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  has_rows(&mut screen, &[&format!("{FILES} every 30 minutes, next at 14:50")]);
+  let (arrow, own) = (
+    screen.bounds(&format!("{}-send", row(number))),
+    screen.bounds(&row(number)),
+  );
+  screen.hover_at(arrow.x - 40.0, own.center().1);
+  screen.wait(REST);
+  assert!(screen.shows("6 times, the last today at 17:20"));
+}
+
+#[test]
+fn later_message_is_changed_in_the_box_and_keeps_its_time() {
+  let mut chat = scene::csv(Far::Fixed);
+  let evening = in_the_evening(&mut chat);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  writes(&mut screen, "Also the night bus");
+  presses(&mut screen, &format!("{}-change", row(evening)));
+  screen.awaits_id(BANNER);
+  screen.settle();
+  assert!(screen.shows("Changing the message for today at 18:30. Sending it keeps that time."));
+  assert_eq!(screen.value(TEXT), REVIEW);
+  assert_eq!(screen.focus().as_deref(), Some(TEXT));
+  assert_eq!(shown(&screen).goes_with().unwrap().account, codex().account);
+  has_rows(&mut screen, &[]);
+  screen.key("End");
+  screen.write(" Also those of the nightly import.");
+  screen.leave();
+  screen.picture("message-planned-changing");
+  screen.wait(DOUBLE);
+  screen.key("Enter");
+  let whole = format!("{REVIEW} Also those of the nightly import.");
+  has_rows(&mut screen, &[&format!("{whole} today at 18:30")]);
+  assert!(!screen.is_there(BANNER) && !screen.is_there(STOP));
+  assert_eq!(screen.value(TEXT), "Also the night bus");
+  assert_eq!(changed(&stage), [(evening, whole.clone(), with(&codex()), None)]);
+
+  for how in ["Escape", "message-stop-editing"] {
+    let before = let_go(&stage);
+    presses(&mut screen, &format!("{}-change", row(evening)));
+    screen.awaits_id(BANNER);
+    screen.settle();
+    screen.wait(DOUBLE);
+    screen.write("Not this. ");
+    match how {
+      "Escape" => screen.key("Escape"),
+      cross => screen.click(cross),
+    }
+    has_rows(&mut screen, &[&format!("{whole} today at 18:30")]);
+    assert_eq!(
+      (let_go(&stage), screen.value(TEXT)),
+      (before + 1, "Also the night bus".to_owned())
+    );
+  }
+}
+
+#[test]
+fn later_message_gets_another_time_by_the_clock() {
+  let mut chat = scene::csv(Far::Fixed);
+  let series = nightly(&mut chat);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  presses(&mut screen, &format!("{}-change", row(series)));
+  screen.awaits("Changing the message that goes every weekday at 9:00. Sending it keeps that.");
+  opens_the_menu(&mut screen);
+  screen.click("message-later-another");
+  screen.awaits_id(TIME);
+  screen.settle();
+  assert!(
+    screen.text(MENU).contains("Every weekday"),
+    "it begins with what it has"
+  );
+  screen.write("7:30");
+  screen.key("Enter");
+  has_rows(&mut screen, &[&format!("{LOG} every weekday at 7:30, next tomorrow")]);
+  let when = When {
+    first: First::At("2026-03-13T07:30".to_owned()),
+    every: Some(Every::Weekday),
+  };
+  assert_eq!(changed(&stage), [(series, LOG.to_owned(), with(&claude()), Some(when))]);
+  assert!(!screen.is_there(BANNER));
+}
+
+#[test]
+fn later_missed_message_can_get_another_time() {
+  let mut chat = scene::csv(Far::Fixed);
+  let missed = plan(&mut chat, REVIEW, &codex(), times("2026-03-12 09:00", None));
+  chat.is_missed(missed);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  presses(&mut screen, &format!("{}-change", row(missed)));
+  screen.awaits_id(BANNER);
+  opens_the_menu(&mut screen);
+  screen.click("message-later-tomorrow");
+  has_rows(&mut screen, &[&format!("{REVIEW} tomorrow at 9:00")]);
+  assert!(!screen.is_there(BANNER));
+  assert_eq!(plans(&stage).len(), 1);
+}
+
+#[test]
+fn later_message_that_goes_while_somebody_wants_it_leaves_its_row() {
+  let mut chat = scene::csv(Far::Fixed);
+  let evening = in_the_evening(&mut chat);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  writes(&mut screen, "Also the night bus");
+  let news = stage.holds_news();
+  stage.chat(CSV, |chat| chat.is_due(evening));
+  presses(&mut screen, &format!("{}-change", row(evening)));
+  news.go();
+  screen.until("it has gone", |screen| rows(screen).is_empty());
+  stage.rests();
+  screen.settle();
+  assert!(!screen.is_there(BANNER));
+  assert_eq!(screen.value(TEXT), "Also the night bus");
+}
+
+#[test]
+fn later_message_that_is_changed_in_one_window_is_in_no_other() {
+  let mut chat = scene::csv(Far::Fixed);
+  let evening = in_the_evening(&mut chat);
+  let stage = Stage::with(scene::world_with(chat));
+  let (mut one, mut two) = (opened(&stage), opened(&stage));
+  let says = format!("{REVIEW} today at 18:30");
+  has_rows(&mut two, &[&says]);
+  presses(&mut one, &format!("{}-change", row(evening)));
+  one.awaits_id(BANNER);
+  has_rows(&mut two, &[]);
+  one.wait(DOUBLE);
+  one.key("Escape");
+  has_rows(&mut one, &[&says]);
+  has_rows(&mut two, &[&says]);
+  presses(&mut two, &format!("{}-remove", row(evening)));
+  has_rows(&mut one, &[]);
+
+  stage.chat(CSV, |chat| _ = nightly(chat));
+  one.until("both have it", |screen| rows(screen).len() == 1);
+  has_rows(&mut two, &[&format!("{LOG} every weekday at 9:00, next tomorrow")]);
+}
+
+#[test]
+fn later_message_is_held_by_the_next_runner_too_while_it_is_changed() {
+  let mut chat = scene::csv(Far::Fixed);
+  let evening = in_the_evening(&mut chat);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  presses(&mut screen, &format!("{}-change", row(evening)));
+  screen.awaits_id(BANNER);
+  let held = |stage: &Stage| {
+    stage
+      .asked(|ask| matches!(ask, Ask::HoldPlanned { .. }).then_some(()))
+      .len()
+  };
+  assert_eq!(held(&stage), 1);
+  stage.chat(CSV, |chat| chat.lets_go_planned(evening));
+  stage.crash();
+  screen.until("it is held again", |_| held(&stage) == 2);
+  screen.settle();
+  has_rows(&mut screen, &[]);
+  assert_eq!(screen.value(TEXT), REVIEW);
+  screen.write(" And then?");
+  screen.wait(DOUBLE);
+  screen.key("Enter");
+  screen.until("it is planned", |screen| rows(screen).len() == 1);
+  assert_eq!(changed(&stage).len(), 1);
+}
+
+const GONE: &str = "This message is no longer planned: it has been sent or taken out.";
+
+fn said(stage: &Stage) -> Vec<(String, usize, String)> {
+  stage.asked(|ask| match ask {
+    Ask::Say { message, with, .. } => Some((message.text.clone(), message.images.len(), with.account.clone())),
+    _ => None,
+  })
+}
+
+#[test]
+fn later_message_that_is_no_longer_planned_says_so_and_can_be_sent_as_a_new_one() {
+  for by_the_clock in [false, true] {
+    let mut chat = scene::csv(Far::Fixed);
+    let evening = in_the_evening(&mut chat);
+    let stage = Stage::with(scene::world_with(chat));
+    let mut screen = opened(&stage);
+    writes(&mut screen, "Also the night bus");
+    presses(&mut screen, &format!("{}-change", row(evening)));
+    screen.awaits_id(BANNER);
+    shown(&screen).in_box().pictures.set(both().into());
+    screen.settle();
+    screen.open(ROUTES);
+    stage.chat(CSV, |chat| {
+      chat.lets_go_planned(evening);
+      chat.is_due(evening);
+      chat.ends(Ended::Done);
+    });
+    stage.crash();
+    screen.open(CSV);
+    screen.settle();
+    assert_eq!(screen.value(TEXT), REVIEW);
+    screen.key("End");
+    screen.write(" And mend them.");
+    match by_the_clock {
+      false => {
+        screen.wait(DOUBLE);
+        screen.key("Enter");
+      }
+      true => {
+        opens_the_menu(&mut screen);
+        screen.click("message-later-tomorrow");
+      }
+    }
+    screen.awaits(GONE);
+    screen.settle();
+    assert_eq!(changed(&stage).len(), 1);
+    assert!(!screen.is_there(BANNER));
+    let whole = format!("{REVIEW} And mend them.\n\nAlso the night bus");
+    assert_eq!(screen.value(TEXT), whole);
+    assert_eq!(shown(&screen).in_box().pictures.with_untracked(|own| own.len()), 2);
+
+    screen.key("Enter");
+    screen.settle();
+    assert_eq!(said(&stage), [], "it was the second press of a double click");
+    screen.wait(DOUBLE);
+    match by_the_clock {
+      false => {
+        screen.key("Enter");
+        screen.until("it is sent", |screen| screen.value(TEXT).is_empty());
+        assert_eq!(said(&stage), [(whole, 2, codex().account)]);
+      }
+      true => {
+        opens_the_menu(&mut screen);
+        screen.click("message-later-tomorrow");
+        screen.until("it is planned", |screen| screen.value(TEXT).is_empty());
+        assert_eq!(plans(&stage).len(), 1);
+      }
+    }
+    assert!(!screen.shows(GONE));
+  }
+}
+
+fn goes_back_to_before_the_last(stage: &Stage, screen: &mut Screen<'_>) {
+  let said = |entry: &&Entry| matches!(entry.what, What::Said(_));
+  let last = stage.world(|world| world.chat(CSV).unwrap().entries.iter().rfind(said).unwrap().number);
+  presses(screen, &format!("under-{last}-back"));
+  screen.awaits_id("go-back");
+  presses(screen, "go-back");
+  screen.until("it has gone back", |screen| !screen.is_there("go-back"));
+  screen.settle();
+}
+
+#[test]
+fn later_message_that_goes_with_its_part_of_the_chat_leaves_its_words_in_the_box() {
+  let mut chat = scene::csv(Far::Passed);
+  let taken = TakenOut {
+    message: message(FILES),
+    with: with(&claude()),
+    times: None,
+  };
+  let of_an_agent = chat.is_planned(taken, claude(), times("2026-03-12 18:30", None), Some("Claude Code"));
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  presses(&mut screen, &format!("{}-change", row(of_an_agent)));
+  screen.awaits_id(BANNER);
+  screen.settle();
+  screen.key("End");
+  screen.write(" Every one.");
+  goes_back_to_before_the_last(&stage, &mut screen);
+  assert!(!screen.is_there(BANNER));
+  let whole = format!("Run the tests and review the change.\n\n{FILES} Every one.");
+  assert_eq!(screen.value(TEXT), whole);
+  screen.wait(DOUBLE);
+  screen.key("Enter");
+  screen.until("it is sent", |screen| screen.value(TEXT).is_empty());
+  assert_eq!(said(&stage).len(), 1);
+  assert!(changed(&stage).is_empty() && !screen.shows(GONE));
+}
+
+#[test]
+fn later_message_that_is_still_planned_stays_in_the_box_when_somebody_goes_back() {
+  let mut chat = scene::csv(Far::Passed);
+  nightly(&mut chat);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  let change = screen.ids("waiting-").into_iter().find(|id| id.ends_with("-change"));
+  presses(&mut screen, &change.unwrap());
+  screen.awaits_id(BANNER);
+  goes_back_to_before_the_last(&stage, &mut screen);
+  assert!(screen.is_there(BANNER));
+  assert_eq!(screen.value(TEXT), LOG);
+}
+
+#[test]
+fn later_message_that_is_gone_leaves_the_one_below_it_in_the_box() {
+  let mut chat = scene::csv(Far::Fixed);
+  let (series, evening) = (nightly(&mut chat), in_the_evening(&mut chat));
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  presses(&mut screen, &format!("{}-change", row(series)));
+  screen.until("the first one is in the box", |screen| screen.value(TEXT) == LOG);
+  presses(&mut screen, &format!("{}-change", row(evening)));
+  screen.until("the second one is in the box", |screen| screen.value(TEXT) == REVIEW);
+  stage.chat(CSV, |chat| {
+    chat.lets_go_planned(evening);
+    chat.is_due(evening);
+  });
+  screen.settle();
+  screen.wait(DOUBLE);
+  screen.key("Enter");
+  screen.awaits(GONE);
+  screen.settle();
+  assert!(screen.is_there(BANNER));
+  assert_eq!(screen.value(TEXT), LOG);
+  assert_eq!(shown(&screen).goes_with().unwrap().account, claude().account);
+  screen.wait(DOUBLE);
+  screen.key("Escape");
+  screen.settle();
+  assert_eq!(screen.value(TEXT), REVIEW);
+}
+
+#[test]
+fn later_message_begins_a_new_chat() {
+  let stage = stage_of(Far::Fixed);
+  let mut screen = Screen::on(&stage);
+  screen.settle();
+  screen.click(&format!("project-{FERRY_TIMES}-new-chat"));
+  screen.settle();
+  writes(&mut screen, LOG);
+  opens_the_menu(&mut screen);
+  screen.click("message-later-tomorrow");
+  has_rows(&mut screen, &[&format!("{LOG} tomorrow at 9:00")]);
+  assert_eq!(
+    stage.asked(|ask| matches!(ask, Ask::Begin { .. }).then_some(())).len(),
+    1
+  );
+  assert_eq!(plans(&stage).len(), 1);
+  assert!(!screen.is_there(STOP));
+}
+
+#[test]
+fn later_menu_goes_when_the_box_is_emptied() {
+  let stage = stage_of(Far::Fixed);
+  let mut screen = opened(&stage);
+  writes(&mut screen, LOG);
+  opens_the_menu(&mut screen);
+  shown(&screen).draft.text.set(String::new());
+  screen.settle();
+  assert!(!screen.is_there(MENU) && !screen.is_there(LATER));
+  assert_eq!(screen.focus().as_deref(), Some(TEXT));
+  screen.write("Again");
+  screen.settle();
+  assert!(screen.is_there(LATER) && !screen.is_there(MENU));
+}
+
+#[test]
+fn later_clock_is_not_there_while_an_earlier_message_is_edited_and_dimmed_without_a_runner() {
+  let stage = stage_of(Far::Passed);
+  let mut screen = opened(&stage);
+  let edit = screen
+    .ids("under-")
+    .into_iter()
+    .rfind(|id| id.ends_with("-edit"))
+    .unwrap();
+  presses(&mut screen, &edit);
+  screen.awaits_id(BANNER);
+  screen.settle();
+  assert!(!screen.value(TEXT).is_empty() && !screen.is_there(LATER));
+  screen.wait(DOUBLE);
+  screen.key("Escape");
+  writes(&mut screen, LOG);
+  stage.reach(Reach::Waits);
+  stage.cut();
+  screen.settle();
+  screen.wait(Duration::from_secs(2));
+  screen.settle();
+  presses(&mut screen, LATER);
+  screen.settle();
+  assert!(!screen.is_there(MENU));
+}
+
+#[test]
+fn later_twenty_messages_scroll_and_the_next_one_is_in_view() {
+  let mut chat = scene::csv(Far::Fixed);
+  let numbers: Vec<u64> = (0..20)
+    .map(|minute| {
+      let at = times(&format!("2026-03-12 15:{minute:02}"), None);
+      plan(&mut chat, &format!("Number {minute}."), &claude(), at)
+    })
+    .collect();
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  assert_eq!(rows(&mut screen).len(), 20);
+  assert_eq!(screen.bounds("waiting").height, 126.0);
+  let (card, first) = (screen.bounds("waiting"), screen.bounds(&row(numbers[0])));
+  assert_eq!(first.y, card.y + 4.0);
+  screen.scroll("waiting", 9000.0);
+  screen.settle();
+  let last = row(numbers[19]);
+  presses(&mut screen, &format!("{last}-remove"));
+  screen.until("it is taken out", |screen| !screen.is_there(&last));
+}
+
+#[test]
+fn later_rows_say_another_day_at_midnight() {
+  let mut chat = scene::csv(Far::Fixed);
+  nightly(&mut chat);
+  in_the_evening(&mut chat);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  screen.wait(Duration::from_secs(9 * 3600 + 40 * 60 + 30));
+  has_rows(
+    &mut screen,
+    &[
+      &format!("{REVIEW} on 12 March at 18:30"),
+      &format!("{LOG} every weekday at 9:00, next today"),
+    ],
+  );
+}
+
+#[test]
+fn later_message_can_be_planned_while_an_agent_works_and_stop_is_only_for_the_agent() {
+  let stage = stage_of(Far::Delegated);
+  let mut screen = opened(&stage);
+  shown(&screen).chosen.set(Some(with(&codex())));
+  screen.write(REVIEW);
+  screen.settle();
+  assert!(screen.is_there(STOP) && screen.is_there(LATER));
+  screen.leave();
+  screen.hover(LATER);
+  screen.wait(REST);
+  assert!(screen.shows("Send later"));
+  let reply = stage.holds_replies(|ask| matches!(ask, Ask::Plan { .. }));
+  opens_the_menu(&mut screen);
+  screen.click("message-later-tomorrow");
+  screen.settle();
+  if screen.is_there("message-take-back") {
+    presses(&mut screen, "message-take-back");
+  }
+  reply.go();
+  has_rows(&mut screen, &[&format!("{REVIEW} tomorrow at 9:00")]);
+  assert!(screen.is_there(STOP), "the agent still works");
+  assert_eq!(stage.asked(|ask| matches!(ask, Ask::Stop(_)).then_some(())).len(), 0);
+}
+
+#[test]
+fn later_message_on_its_way_does_not_keep_stop_from_the_agent() {
+  let mut chat = scene::csv(Far::Delegated);
+  let evening = in_the_evening(&mut chat);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  let stopped = |stage: &Stage| stage.asked(|ask| matches!(ask, Ask::Stop(_)).then_some(())).len();
+  shown(&screen).chosen.set(Some(with(&codex())));
+  shown(&screen).draft.pictures.set(both().into());
+  writes(&mut screen, LOG);
+  let reply = stage.holds_replies(|ask| matches!(ask, Ask::Plan { .. }));
+  opens_the_menu(&mut screen);
+  screen.click("message-later-tomorrow");
+  screen.until("the runner has it", |_| plans(&stage).len() == 1);
+  presses(&mut screen, STOP);
+  screen.until("the agent is stopped", |screen| !screen.is_there(STOP));
+  assert_eq!(stopped(&stage), 1);
+  reply.go();
+  let evening_says = format!("{REVIEW} today at 18:30");
+  let planned = format!("{LOG} 2 pictures tomorrow at 9:00");
+  has_rows(&mut screen, &[&evening_says, &planned]);
+  assert_eq!(screen.value(TEXT), "");
+
+  let mut chat = scene::csv(Far::Delegated);
+  in_the_evening(&mut chat);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  presses(&mut screen, &format!("{}-change", row(evening)));
+  screen.awaits_id(BANNER);
+  let reply = stage.holds_replies(|ask| matches!(ask, Ask::ChangePlanned { .. }));
+  screen.wait(DOUBLE);
+  screen.write("Look well. ");
+  screen.key("Enter");
+  screen.until("the runner has it", |_| changed(&stage).len() == 1);
+  presses(&mut screen, STOP);
+  screen.until("the agent is stopped", |_| stopped(&stage) == 1);
+  reply.go();
+  screen.until("it is planned", |screen| !screen.is_there(BANNER));
+  assert_eq!(rows(&mut screen).len(), 1);
+  assert_eq!(stopped(&stage), 1);
+}
+
+#[test]
+fn later_message_whose_picture_is_still_read_does_not_keep_stop_from_the_agent() {
+  let stage = stage_of(Far::Delegated);
+  let mut screen = opened(&stage);
+  let read = Read {
+    pictures: vec![scene::attached()],
+    ..Read::default()
+  };
+  let reads = reads_slowly(&screen, 1, read);
+  writes(&mut screen, LOG);
+  opens_the_menu(&mut screen);
+  screen.click("message-later-tomorrow");
+  screen.settle();
+  presses(&mut screen, STOP);
+  screen.until("the agent is stopped", |_| {
+    !stage.asked(|ask| matches!(ask, Ask::Stop(_)).then_some(())).is_empty()
+  });
+  assert!(plans(&stage).is_empty());
+  drop(reads);
+  has_rows(&mut screen, &[&format!("{LOG} 1 picture tomorrow at 9:00")]);
+}
+
+#[test]
+fn later_chat_has_a_clock_in_the_sidebar_as_long_as_something_is_planned() {
+  let mut chat = scene::csv(Far::Fixed);
+  nightly(&mut chat);
+  let evening = in_the_evening(&mut chat);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  let clock = format!("chat-{CSV}-next");
+  assert_eq!(screen.label(&clock), "Next message today at 18:30");
+  assert!(!screen.is_there(&format!("chat-{ROUTES}-next")));
+  screen.leave();
+  screen.picture("sidebar-planned");
+  presses(&mut screen, &format!("{}-remove", row(evening)));
+  screen.until("the next one is told", |screen| {
+    screen.label(&clock) == "Next message tomorrow at 9:00"
+  });
+  let series = screen
+    .ids("waiting-")
+    .into_iter()
+    .find(|id| id.ends_with("-remove"))
+    .unwrap();
+  presses(&mut screen, &series);
+  screen.until("none is left", |screen| !screen.is_there(&clock));
+}
+
+#[test]
+fn later_message_that_was_missed_marks_its_chat_until_somebody_has_looked() {
+  let mut chat = scene::csv(Far::Fixed);
+  let today = plan(&mut chat, REVIEW, &codex(), times("2026-03-12 14:30", None));
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  screen.open(ROUTES);
+  screen.settle();
+  let row = format!("chat-{CSV}");
+  assert_eq!(mark(&mut screen, &row), None);
+  screen.wait(Duration::from_secs(600));
+  stage.chat(CSV, |chat| chat.is_missed(today));
+  screen.until("it is told", |screen| mark(screen, &row) == Some(Mark::Needs));
+  assert!(!screen.is_there(&format!("{row}-next")));
+  screen.desk.places.in_front().set(false);
+  screen.open(CSV);
+  screen.settle();
+  assert_eq!(mark(&mut screen, &row), Some(Mark::Needs), "nobody sees the window");
+  screen.desk.places.in_front().set(true);
+  screen.settle();
+  assert_eq!(mark(&mut screen, &row), None);
+  screen.open(ROUTES);
+  screen.settle();
+  assert_eq!(mark(&mut screen, &row), None);
+  stage.block_on(screen.desk.known.leave());
+  drop(screen);
+
+  stage.change(|world| world.seen = None);
+  let mut screen = Screen::on(&stage);
+  screen.settle();
+  assert_eq!(mark(&mut screen, &row), None, "also after the next start");
+}
+
+#[test]
+fn later_rows_are_of_their_own_chat() {
+  let mut chat = scene::csv(Far::Fixed);
+  nightly(&mut chat);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  assert_eq!(rows(&mut screen).len(), 1);
+  for other in [ROUTES, PARSER] {
+    screen.open(other);
+    assert_eq!(rows(&mut screen).len(), 0);
+  }
+}

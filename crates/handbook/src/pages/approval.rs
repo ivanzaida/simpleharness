@@ -158,6 +158,8 @@ const ISSUE: [(&str, &str); 4] = [
      lost as well, and nobody is told.",
   ),
 ];
+const READ_THE_LOG: &str = "Read import.log of last night. If a line was skipped or the import didn’t run, find out why, and say \
+                            which ferries are missing because of it. Change nothing before I have seen it.";
 const STOPPED: &str = "The runner, which does the work, has stopped.";
 
 fn script(days: usize) -> String {
@@ -202,6 +204,14 @@ fn of_a_helper(id: &'static str) -> Asks {
     asks.agent = "DeepSeek";
     asks.asked_by = Some("DeepSeek, for Claude Code");
   })
+}
+
+fn goes_on(id: &'static str, verb: &str, words: &str) -> Asks {
+  let message = About::Message {
+    words: words.to_owned(),
+    end: Some("6 times, the last today at 17:20.".to_owned()),
+  };
+  asks(id, [want(verb, message)], [])
 }
 
 fn listed(name: &str, text: &str) -> Listed {
@@ -284,6 +294,18 @@ fn kinds() -> Vec<(&'static str, Asks)> {
         [beside(want("Type", About::Typed("yes\n".to_owned())), "into npm init")],
         [],
       ),
+    ),
+    (
+      "A message that the agent sends itself later, which offers nothing more",
+      goes_on(
+        "later",
+        "Go on every 30 minutes with",
+        "Look whether the new files are there.",
+      ),
+    ),
+    (
+      "Long words go below, over the whole width",
+      goes_on("later-long", "Go on every weekday at 9:00 with", READ_THE_LOG),
     ),
     ("The tool of a server", server_tool("server-tool")),
     (

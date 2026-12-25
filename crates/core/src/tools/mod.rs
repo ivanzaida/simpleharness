@@ -18,6 +18,7 @@ pub(crate) mod picture;
 pub mod present_plan;
 pub mod read_file;
 pub(crate) mod replacement;
+pub mod schedule;
 pub mod search;
 pub mod skill;
 pub mod text;

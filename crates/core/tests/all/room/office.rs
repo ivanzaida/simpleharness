@@ -3,13 +3,13 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use futures_util::future::BoxFuture;
 use rusqlite::Connection;
 use serde_json::Value;
 use simpleharness_core::agent::search::{Found, Hit, Query, SearchError};
-use simpleharness_core::agent::{self, Agent, AgentError, Ran, Steps, Turn};
+use simpleharness_core::agent::{self, Agent, AgentError, Meanwhile, Ran, Standing, Steps, Turn, UsedUpModel};
 use simpleharness_core::browser::{Browser, Options};
 use simpleharness_core::conversation::{Chat, Chats, Watch};
 use simpleharness_core::event::{Ended, Step};
@@ -28,10 +28,12 @@ use simpleharness_core::work::usage::{NOT_TWICE_WITHIN, Usage};
 use simpleharness_link::approval::{Approval, Decision, Offer};
 use simpleharness_link::chat::{ChatId, Message, Next, Question, Reply, Waiting, What};
 use simpleharness_link::messages::With;
+use simpleharness_link::woken::Untold;
 use tempfile::TempDir;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
+use crate::support::clock::Played;
 use crate::support::keys::MemoryKeys;
 
 pub const CLAUDE: &str = "claude-code";
@@ -98,6 +100,14 @@ impl Stage {
     };
     self.step(result).await;
     answer
+  }
+
+  pub async fn hears(&self) -> Vec<Meanwhile> {
+    let all = self.steps.mail().waiting().await;
+    for message in &all {
+      self.steps.took(message.number).await;
+    }
+    all
   }
 
   pub fn offered(&self) -> Vec<String> {
@@ -210,11 +220,32 @@ impl Agent for Player {
   }
 }
 
+struct AtLimit(SystemTime, Option<&'static str>);
+
+impl Agent for AtLimit {
+  fn run(&self, _: Turn, _: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
+    unreachable!("it is only asked how it stands")
+  }
+
+  fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
+    let error = AgentError::AtLimit {
+      agent: "Claude Code".into(),
+      model: self.1.map(|name| UsedUpModel {
+        name: name.into(),
+        ran_as: None,
+      }),
+      until: Some(self.0),
+    };
+    Box::pin(async { Err(error) })
+  }
+}
+
 pub struct Office {
   pub parts: Arc<Parts>,
   pub cast: Cast,
   pub keys: Arc<MemoryKeys>,
   pub project: String,
+  pub clock: Arc<Played>,
   folder: TempDir,
 }
 
@@ -233,6 +264,7 @@ impl Office {
       fs::write(path(file), text).unwrap();
     }
     let keys = Arc::<MemoryKeys>::default();
+    let clock = Played::anywhere();
     let store = Arc::new(Store::open(&path("a.db")).unwrap());
     let settings = SettingsStore::open(store.clone(), keys.clone(), folder.path());
     let settings = Arc::new(settings.await.unwrap());
@@ -266,12 +298,14 @@ impl Office {
       home: Some(path("home")),
       outputs: Outputs::default(),
       lists: Default::default(),
+      clock: clock.clone(),
     };
     Self {
       parts: Arc::new(parts),
       cast,
       keys,
       project,
+      clock,
       folder,
     }
   }
@@ -299,6 +333,11 @@ impl Office {
   pub async fn open(&self, chat: ChatId) -> Arc<Room> {
     let room = Room::open(self.parts.clone(), chat);
     in_time(room).await.unwrap()
+  }
+
+  pub async fn reaches_limit(&self, account: &str, model: Option<&'static str>, until: SystemTime) {
+    let agent = self.parts.limits.watched(account, Arc::new(AtLimit(until, model)));
+    agent.standing().await.unwrap_err();
   }
 
   pub async fn change(&self, change: Change) {
@@ -341,6 +380,7 @@ pub struct Screen {
   chat: Arc<Chat>,
   watch: Watch,
   next: VecDeque<(u64, What)>,
+  untold: Vec<Untold>,
 }
 
 impl Screen {
@@ -349,6 +389,7 @@ impl Screen {
       watch: room.chat().watch(0),
       chat: room.chat().clone(),
       next: VecDeque::new(),
+      untold: Vec::new(),
     }
   }
 
@@ -362,23 +403,40 @@ impl Screen {
           return seen;
         }
       }
-      match in_time(self.watch.next()).await.unwrap() {
-        Next::Entries(entries) | Next::Waiting { entries, .. } => self
-          .next
-          .extend(entries.into_iter().map(|entry| (entry.number, entry.what))),
-        Next::Back(_) => panic!("nothing was lost"),
-      }
+      self.hear_of_what_waits().await;
     }
+  }
+
+  async fn hear_of_what_waits(&mut self) -> Option<Vec<Waiting>> {
+    let (entries, waiting) = match in_time(self.watch.next()).await.unwrap() {
+      Next::Entries(entries) => (entries, None),
+      Next::Waiting {
+        entries,
+        waiting,
+        untold,
+        ..
+      } => {
+        self.untold = untold;
+        (entries, Some(waiting))
+      }
+      Next::Back(_) => panic!("nothing was lost"),
+    };
+    let entries = entries.into_iter().map(|entry| (entry.number, entry.what));
+    self.next.extend(entries);
+    waiting
+  }
+
+  pub async fn untold(&mut self, wanted: impl Fn(&Untold) -> bool) -> Vec<Untold> {
+    while !self.untold.iter().any(&wanted) {
+      self.hear_of_what_waits().await;
+    }
+    self.untold.clone()
   }
 
   pub async fn waiting(&mut self) -> Vec<Waiting> {
     loop {
-      if let Next::Waiting { entries, waiting } = in_time(self.watch.next()).await.unwrap() {
-        let entries = entries.into_iter().map(|entry| (entry.number, entry.what));
-        self.next.extend(entries);
-        if !waiting.is_empty() {
-          return waiting;
-        }
+      if let Some(waiting) = self.hear_of_what_waits().await.filter(|waiting| !waiting.is_empty()) {
+        return waiting;
       }
     }
   }

@@ -4,10 +4,30 @@ use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{
   Begun, Changed, Entry, Goes, Listed, Next, Now, Outcome, Picture, Question, Reply, Waiting, What,
 };
+use simpleharness_link::later::{End, Every, Planned, Times};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::question::{Choice, Picked, Who};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, SumsUp, ToolCall, take_back};
+use simpleharness_link::woken::{Held, OfTask, TaskEnd, Untold};
+
+fn of_task(ended: Option<TaskEnd>) -> OfTask {
+  OfTask {
+    task: 3,
+    who: Who {
+      agent: "Codex".into(),
+      helper_of: Some("Claude Code".into()),
+      helper: Some(1),
+    },
+    call: "call-7".into(),
+    command: "cargo run -- serve".into(),
+    begun: 1_797_000_000_000,
+    ended,
+    lines: vec!["Listening on http://localhost:8080".into()],
+    more_lines: 2,
+    printed: "test result: FAILED".into(),
+  }
+}
 
 fn entry(what: What) -> Entry {
   Entry {
@@ -15,6 +35,7 @@ fn entry(what: What) -> Entry {
     at: 1_797_000_000_000,
     what,
     pictures: Vec::new(),
+    planned_by: None,
   }
 }
 
@@ -83,8 +104,17 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
     lines: Some(Lines { added: 3, removed: 1 }),
     who: who.clone(),
   };
+  let ended = |left_running| {
+    Some(TaskEnd {
+      code: -1,
+      at: 1_797_000_252_000,
+      left_running,
+    })
+  };
   let question = 3;
   let kinds = [
+    What::Woken(vec![of_task(ended(false)), of_task(ended(true))]),
+    What::WokenMeanwhile(vec![of_task(None)]),
     What::Said("Fix it.".into()),
     What::SaidMeanwhile("And test it.".into()),
     What::Begun(begun.clone()),
@@ -108,6 +138,7 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
     }),
     helped(HelperNews::Step(Step::Session("a-b".into()))),
     helped(HelperNews::Step(Step::TakenBack(u64::MAX))),
+    helped(HelperNews::Woken(vec![of_task(None)])),
     helped(HelperNews::Ended(Ended::Done)),
     What::Changed(Changed {
       call: "1".into(),
@@ -212,11 +243,35 @@ fn chat_news_arrive_as_they_were_sent() {
       effort: None,
     },
     goes,
+    was_for: (number == 9).then_some(1_797_000_000_000),
+    is_missed: number == 9,
+  });
+  let held = [
+    None,
+    Some(Held::UntilAWord),
+    Some(Held::Refused(Refusal {
+      kind: FailureKind::AtLimit { until: Some(7) },
+      told: Told::said("Codex is at its limit."),
+    })),
+    Some(Held::Enough(20)),
+  ];
+  let untold = held.into_iter().zip(20..).map(|(held, number)| Untold {
+    number,
+    of: of_task(None),
+    by: Begun {
+      agent: "Codex".into(),
+      account: "work".into(),
+      model: None,
+      effort: None,
+    },
+    held,
   });
   let entries = || vec![entry(What::SaidMeanwhile("Look.".into()))];
   let with_list = Next::Waiting {
     entries: entries(),
     waiting: waiting.collect(),
+    untold: untold.collect(),
+    planned: vec![planned()],
   };
   for next in [Next::Entries(entries()), Next::Back(7), with_list] {
     let sent = serde_json::to_string(&next).unwrap();
@@ -241,11 +296,49 @@ fn chat_in_the_list_arrives_as_it_was_sent() {
       mode: Mode::Autopilot,
       now,
       ended,
+      next_planned: Some(3),
+      missed: ended.map(|_| 4),
     };
     let sent = serde_json::to_value(&listed).unwrap();
     assert_eq!(sent["mode"], json!("autopilot"));
     assert_eq!(json!([sent["now"], sent["ended"]]), names);
     assert_eq!(serde_json::from_value::<Listed>(sent).unwrap(), listed);
+  }
+}
+
+#[test]
+fn chat_entry_that_an_agent_has_planned_says_whose_words_it_has() {
+  let mut said = entry(What::Said("Look at the log.".into()));
+  let sent = serde_json::to_value(&said).unwrap();
+  assert_eq!(sent.get("planned_by"), None);
+  assert_eq!(serde_json::from_value::<Entry>(sent).unwrap(), said);
+  said.planned_by = Some("Claude Code".into());
+  let sent = serde_json::to_value(&said).unwrap();
+  assert_eq!(sent["planned_by"], json!("Claude Code"));
+  assert_eq!(serde_json::from_value::<Entry>(sent).unwrap(), said);
+}
+
+fn planned() -> Planned {
+  Planned {
+    number: 9,
+    words: "Look at the log.".into(),
+    pictures: Vec::new(),
+    by: Begun {
+      agent: "Codex".into(),
+      account: "work".into(),
+      model: None,
+      effort: None,
+    },
+    times: Times {
+      next: 1_797_000_000_000,
+      every: Some(Every::Weekday),
+      clock: "09:00".into(),
+      end: Some(End {
+        last: 1_797_600_000_000,
+        times_left: 5,
+      }),
+    },
+    planned_by: Some("Codex".into()),
   }
 }
 

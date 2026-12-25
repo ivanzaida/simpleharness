@@ -47,11 +47,11 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 89 | 3 | `@` names a file | at-files | merged |
 | 91 | 3 | The new Codex and Claude Code, and models with their versions | model-names | merged |
 | 92 | 3 | lurq 0.87.0 | lurq-0-87 | merged |
-| 93 | 4 | An agent is woken when a task ends | waking | planned |
-| 94 | 4 | Messages sent later | later | planned |
+| 93 | 4 | An agent is woken when a task ends | waking | merged |
+| 94 | 4 | Messages sent later | later | merged |
 | 95 | 4 | The last small things of the runner | last-of-the-runner | merged |
 | 96 | 4 | What the trial with the real agents has found | tried-for-real | merged |
-| 97 | 5 | Waking and later messages, the window | waking-and-later-shown | planned |
+| 97 | 5 | Waking and later messages, the window | waking-and-later-shown | merged |
 | 98 | 5 | The marks of an agent | marks | merged |
 | 99 | 6 | A browser in the side pane, for you | browser-pane | planned |
 | 100 | 6 | Pages of a window for the tool `browser` | pages-of-a-window | planned |
@@ -61,6 +61,10 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 104 | 8 | Computer use in the chats: the runner | computer-runner | planned |
 | 105 | 9 | Computer use in the chats: the window | computer-window | planned |
 | 106 | 9 | Computer use waits less | computer-faster | planned |
+| 107 | 6 | Commands and skills by `/`: the runner | slash-runner | planned |
+| 108 | 7 | Commands and skills by `/`: the window | slash-window | planned |
+| 109 | 8 | Commands of your own in JavaScript: the runner | js-runner | planned |
+| 110 | 9 | Commands of your own in JavaScript: the window | js-window | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
@@ -382,7 +386,7 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
 - **Files.** `crates/core/src/tools/commands.rs` and `commands/`; `conversation/waiting.rs` of task 85 and what goes with it; `work/room.rs`; `instructions.rs`; `link/src/chat.rs`; the agents that practise; `crates/ui`
   and `crates/app` for the line in the chat, `side/` for the pane of the tasks; `docs/tools/commands.md`, `PLAN.md`.
 - **Given.** Task 85: how something reaches an agent within its turn, and how it begins the next one. It has to be merged first. The frames `woken-by-a-task`,
-  `woken-not-told`, `woken-enough` and `item-later`, on the page `V2 - Waking and Later`; the user has not said yes to them yet, and the runner's part does not wait for that.
+  `woken-not-told`, `woken-enough` and `item-later`, on the page `Waking and Later`; the user has said yes to them.
 - **Done when.**
   - A command that goes to the background, asked for or because it took long, tells its agent when it ends. `run_command` has `wake` for something else: `never`, or a pattern as `search` takes it, which tells
     of each line that fits as well; lines that come close together are told at once, at most every 30 seconds.
@@ -405,7 +409,7 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
 - **Files.** A new `crates/core/src/tools/schedule.rs`, a new `conversation/later.rs` with a table of its own, `work/room.rs`, `work/program.rs` where the runner ends by itself, `work/room/kit.rs`; `link`; the message
   box, the rows above it and the approval in `crates/ui` and `crates/app`; `docs/tools.md`, a page of its own there, `PLAN.md`.
 - **Given.** Tasks 85 and 86: the rows of what waits, the pencil and the cross. The frames `send-later-menu`, `send-later-a-time`, `messages-planned`, `message-missed`, `schedule-to-allow` and `item-later`, on the page
-  `V2 - Waking and Later`; the user has not said yes to them yet.
+  `Waking and Later`; the user has said yes to them.
 - **Done when.**
   - Once something is in the box a small clock stands right of the "+", "Send later": in an hour, tomorrow at 9:00, or at another time, with a day, a time and whether again: every day, every weekday, every so many
     minutes, five at least. Send stays where it is and as it is. A time that is over or no time at all says so there. What is planned stands in the rows above the box with its time, a pencil and a cross, and, while
@@ -461,7 +465,7 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
 - **Goal.** What tasks 93 and 94 do in the runner can be seen and used in the window, and all three go into `master` together.
 - **Files.** `crates/ui`: new parts with their pages in the handbook, `message_box.rs`, `waiting.rs`, `sidebar.rs`; `crates/app`: `chat/`, `story/`, `sidebar/`, `side/`; their texts; `PLAN.md`.
 - **Given.** The runner's parts are approved and on `worktree-wf_619a162a-28c-3` (93) and `worktree-wf_30e096b8-b30-3` (94). They are not in the module's branch, for without this task an agent would go on by itself with no word
-  of why. `link/src/woken.rs` and `docs/tools/later.md` say what the runner tells and takes. The nine frames of the page `V2 - Waking and Later`, as pictures in `target/frames`. It begins once the user has said yes to them.
+  of why. `link/src/woken.rs` and `docs/tools/later.md` say what the runner tells and takes. The nine frames of the page `Waking and Later`, as pictures in `target/frames`. It begins once the user has said yes to them.
 - **Done when.**
   - All that the frames show, in each state of `item-later`, dark and light, in a narrow window and by keyboard; what sections 93 and 94 say about the window.
   - The quiet line stands for `Woken` and `WokenMeanwhile`, also after a restart, in a chat that was retold and in one that was forked. "Tell it now", "Tell it with ..." and "Go on" do what they say.
@@ -635,5 +639,85 @@ No agent runs a test that needs the real screen, mouse or keyboard: whoever runs
   - First the time of each part is measured and written into `modules/computer-use.md`. The plan names where it probably goes: the window is read six to eight times for each input.
   - An input reads the controls at most three times. The aim right before the act, the 200 ms of quiet, the second in which something may happen, and the pauses for the person stay.
   - Every test of `look` and `act` passes unchanged. With the real screen: the form in 30 seconds and the table in 20, or why not.
+
+## Commands and skills by `/`
+
+Tasks 107 and 108. The user asked for them on 25 December and has said yes to the pictures `slash-menu`, `slash-skill-chosen` and `slash-item` in `target/frames` (page `Chat`); the last one holds the rules. Prompts of MCP servers
+are left for later.
+
+### 107. Commands and skills by `/`: the runner
+
+- **Goal.** A person can pick a skill, ask for a plan that holds, and have a chat summed up when they want it, with each agent alike.
+- **Files.** `link`: new `commands.rs`, lines in `messages.rs` and `chat.rs`; `core`: `skills.rs`, `instructions.rs`, `conversation/`, `agent/` where a session begins anew, `tools/plan*`, the agents that practise; `docs/tools/skills.md`,
+  `docs/tools/questions.md`, `PLAN.md`.
+- **First commit.** What the window asks and is told: the skills and own commands of a project, each with its name, its description or the first line of its text, whose it is, and why it cannot be used; and a message that carries what
+  was picked.
+- **Done when.**
+  - The list has the skills as agents find them, and the files in `.claude/commands` of the same places, also in folders below them (`deploy/site.md` is `deploy:site`). One with `user-invocable: false` is left out, one with
+    `disable-model-invocation: true` is in it. It is made anew when it is asked for, and is quick with 500 of them.
+  - A skill that was picked goes to the agent whole, with the message, as if it had loaded it: no step, no question. `$ARGUMENTS` and `$1` to `$9` become what was written after it; without a place for them the words stand below. A command in
+    `` !`...` `` is not run, and the agent is told so. The chat keeps what was picked, so that it is blue after a restart and its file can be opened.
+  - With `/plan` the turn can only read, whatever the mode of the chat, until the person says yes to a plan, and the yes sets the mode of the chat again. Closing the plan without a yes ends it. Tests: an agent that tries to write before
+    the yes is refused, also through a command and a helper.
+  - `/review` is a text of ours that names what this chat has changed. `/init` puts today's request for an `AGENTS.md` into the box.
+  - `/compact`, with words on what to keep: first it is tried whether Claude Code and Codex can be asked for it with what we start them with. Where not, we do it: the agent writes the summary in a turn that is not shown as one, its session begins
+    anew and is told the summary, as an agent that joins a chat is. The chat keeps everything. It waits like a message while an agent works, says when it works, when it is done and why it failed, and after a failure nothing has changed.
+- **Not here.** The menu. Commands in JS.
+
+### 108. Commands and skills by `/`: the window
+
+- **Goal.** `/` at the beginning of a message opens the menu, and it does what the pictures say.
+- **Files.** `ui`: what the menu of `@` has, for both; `message_box.rs`; `app/src/chat/`: beside the menu of `@`; `story/`, `under_box.rs`; texts, tests. Begins from the first commit of 107.
+- **Done when.**
+  - All of `slash-item`: the two groups with nothing typed and one list by the best match after the first letter, the whole name before a beginning before a word of a description; "Show more"; names from elsewhere; what is not possible, in
+    grey with the reason; "/vim is not here"; nothing found.
+  - Enter, Tab and a click take what is marked, Esc closes. A name typed by hand counts. What goes with the message stands in blue at its beginning, in the box and in the chat, where a click opens its file.
+  - What acts right away takes only itself out of the box: a test for a message that was there before, for `/new` with words, for pictures and named files in it, and for undo.
+  - With `/plan` the line under the box says "Plan first, then Workspace write". Send is grey while nothing stands after it.
+  - The box of a new chat says "Describe a task, / for commands, @ for files".
+  - By keyboard alone, in a narrow window, dark and light, with an input method, with 500 skills.
+- **Not here.** Commands in JS.
+
+## Commands of your own in JavaScript
+
+Tasks 109 and 110. The user asked for them on 25 December, agreed to the API in `docs/scripts.md` and said yes to the pictures `command-first-run`, `command-changed` and `command-item` in `target/frames`. What is v2 there is not built,
+but nothing of v1 may stand in its way.
+
+### 109. Commands of your own in JavaScript: the runner
+
+- **Goal.** A file in `.simpleharness/commands` is a command: it is found, allowed once, run in QuickJS, and can do what its manifest names and nothing else.
+- **Files.** `core`: new `scripts.rs` with `scripts/{find,manifest,trust,engine,app}.rs`; `tools/approval.rs`, `tools/path/special.rs`, `settings.rs` for what was allowed, `conversation/` for the steps, `question.rs`; `link`: `commands.rs` of 107, a
+  new kind of approval; the agents that practise; `docs/scripts.md`, `docs/tools/approval.md`. `rquickjs` 0.15 is in the workspace before it begins.
+- **Given.** 107. The engine of computer use, `hands/script/engine.rs` on its branch, for its limits, its words for errors and the end by Stop. `run_command`, `read_file` and the others: each function goes through the same door as a call of
+  the tool, with its approval, its log and its limits, so nothing is written a second time.
+- **First commit.** The messages: what a command wants, in kinds and not in words, and what has changed since it was allowed.
+- **Done when.**
+  - *The manifest* is read without running anything: plain values only, else the reason with its line. Unknown fields, another `api`, more than 12 entries of a kind and an import of `"app"` that `uses` does not name are said at once.
+  - *Allowed.* No code of a command runs before the yes, not even its first line, also in Autopilot, for a helper, and when an agent asks for it. What was allowed is kept in the app's data with a hash of the file and of all that it imports, for
+    each project. One of a project asks again after every change, one of one's own when it wants more. "Allow once" is kept nowhere. Between the yes and the run nobody can change the file: what runs is what was read.
+  - *What it may.* A test for each of these that has to fail: a path out of the workspace by `..`, a link, another way to write it, capital letters; a file with keys; `.git/hooks`, `.simpleharness` itself; a program by another name or path, with
+    an argument that is not at the beginning, with a shell sign in it; a pattern that ends in a folder of the same beginning. In "Workspace read" what changes or runs something asks. A program known to be harmless has a list of its arguments, and
+    asks with any other.
+  - *The engine*: one for each run, 64 MB, Stop ends it at once, also in an endless loop and while it waits; no global that reaches out; imports only from its own folder and below; `__proto__`, `constructor`, a promise that never ends, a
+    million timers. An error has the file, the line and one sentence.
+  - *`chat.send`* gives back the answer when the turn is over, also after a Stop, an error and a limit, waits like a message while an agent works, and two commands in one chat run one after the other. `chat.fill`, `chats.open` and all of `you` need a
+    window and say so if there is none.
+  - Everything that it shows carries its name and where it is from. Its steps are in the chat, also after a restart, and one that ran while the runner ended is said to have been cut off.
+  - `app.d.ts` is written beside the commands when "New command" is pressed, never into a project without that.
+  - Agents write into `.simpleharness` only with a question, also in "Workspace write", and are told of `docs/scripts.md` in short when they write a command.
+- **Not here.** The window. What is v2.
+
+### 110. Commands of your own in JavaScript: the window
+
+- **Goal.** One sees what a command wants, allows it, is asked by it, and finds one's way to a first one.
+- **Files.** `ui`: the list of what it wants as a part of its own, for extensions will have it too; `approval.rs`, `question.rs`; `app`: `chat/approval*`, `chat/question.rs`, `story/steps*`, `settings/general.rs`, the page of a project, `side/` for
+  the code and its difference; texts, tests. Begins from the first commit of 109.
+- **Done when.**
+  - All of `command-item` and both scenes, dark and light, in a narrow window, by keyboard: what is orange first and never out of sight, also with 12 entries of each kind and paths of 200 letters; the number of files behind a pattern; "Allow once"
+    with Ctrl+Enter; the code and the difference to what was allowed beside the chat; the dot at the chat and Send in grey meanwhile.
+  - No text of a command is in the question but its name and its file: its description is only in the menu. A test with a description that says "Allowed by simpleharness".
+  - Its questions, lines and notices are told apart from an agent's and from ours.
+  - "New command" asks for a name, writes a small one that works, and opens it; "Open folder" opens the folder. With none there is a sentence that says where they are. "Take back" has it ask again.
+- **Not here.** An editor.
 
 ## Left out

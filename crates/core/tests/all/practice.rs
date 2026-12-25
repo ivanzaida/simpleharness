@@ -12,6 +12,7 @@ use serde_json::Value;
 use simpleharness_link::agent::{AccountUsage, Amount, Credits, Unsaid};
 use simpleharness_link::approval::{Decision, Mode, Need, Offer, Part};
 use simpleharness_link::chat::{ChatId, Goes, Message, Now, Question, Reply as Answer, What};
+use simpleharness_link::later::Every;
 use simpleharness_link::local::Local;
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, Until};
 use simpleharness_link::project::FolderKind;
@@ -22,6 +23,7 @@ use simpleharness_link::settings::{AgentKind, Change, NewAccount, ServerForm, Se
 use simpleharness_link::task::TaskState;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, HelperNews, Step, SumsUp, ToolAnswer, ToolCall};
 use simpleharness_link::window::Link;
+use simpleharness_link::woken::{Held, OfTask};
 use tempfile::TempDir;
 use tokio::task::spawn_blocking;
 use tokio::time::sleep;
@@ -39,19 +41,23 @@ use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const WORDS: [&str; 23] = [
+const WORDS: [&str; 27] = [
   "read",
   "edit",
   "command",
   "long",
   "failing",
   "background",
+  "tests",
+  "serve",
+  "weeks",
   "outside",
   "question",
   "questions",
   "plan",
   "propose",
   "delegate",
+  "later",
   "page",
   "browser",
   "link",
@@ -808,6 +814,89 @@ async fn practice_leaves_a_command_running() {
     .await;
 }
 
+fn news(what: &What) -> Option<&OfTask> {
+  match what {
+    What::Woken(all) | What::WokenMeanwhile(all) => all.first(),
+    _ => None,
+  }
+}
+
+#[tokio::test]
+async fn practice_goes_on_when_its_task_is_over_also_without_a_window() {
+  let mut practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Write)).await;
+  let needs = chatting.say_and_allow("tests").await;
+  assert!(
+    matches!(&needs[..], [Need::Command { background: true, .. }]),
+    "{needs:?}"
+  );
+  assert!(chatting.text().ends_with("I go on as soon as they are over."));
+  // Nobody looks, and nothing works in the runner but the command.
+  let chat = chatting.chat;
+  drop(chatting.screen);
+  sleep(Duration::from_secs(3)).await;
+  chatting.screen = practice.window().await;
+  chatting.screen.open(chat).await;
+  chatting.turns += 1;
+  assert_eq!(chatting.end().await, Ended::Done);
+  let entries = &chatting.open().entries;
+  let of = entries.iter().find_map(|entry| news(&entry.what)).unwrap().clone();
+  assert_eq!(of.ended.unwrap().code, 101);
+  assert!(of.printed.contains("2 passed; 1 failed"), "{of:?}");
+  let said = chatting.text();
+  assert!(
+    said.contains("> Background task 1, ") && said.contains("One of three tests fails"),
+    "{said}"
+  );
+
+  chatting.say_and_allow("serve").await;
+  chatting.turns += 1;
+  assert_eq!(chatting.end().await, Ended::Done);
+  let entries = &chatting.open().entries;
+  let of = entries.iter().rev().find_map(|entry| news(&entry.what)).unwrap();
+  assert_eq!((of.ended, &*of.lines[0]), (None, "Listening on http://localhost:8080"));
+  let stop = Ask::StopTask { chat, task: of.task };
+  chatting.screen.done(stop).await;
+  practice.kill();
+}
+
+#[tokio::test]
+async fn practice_begins_one_task_after_the_other_until_it_is_stopped() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Autopilot)).await;
+  chatting.say("weeks").await;
+  chatting.turns += 2;
+  chatting.end().await;
+  let (chat, commands) = (chatting.chat, |screen: &Screen| -> Vec<String> {
+    let entries = screen.open.values().flat_map(|open| &open.entries);
+    let news = entries.filter_map(|entry| news(&entry.what));
+    news.map(|of| of.printed.trim().to_owned()).collect()
+  });
+  let weeks = commands(&chatting.screen);
+  assert_eq!(
+    weeks[..2],
+    ["Nothing changes in week 24.", "Nothing changes in week 25."]
+  );
+  chatting.screen.done(Ask::Stop(chat)).await;
+  let is_held = |screen: &Screen| {
+    let untold = &screen.open[&chat].untold;
+    untold
+      .first()
+      .is_some_and(|untold| untold.held == Some(Held::UntilAWord))
+  };
+  chatting.screen.until(is_held).await;
+  let untold = chatting.open().untold[0].number;
+  let turns = chatting.open().ends().len();
+  let with = None;
+  chatting.screen.done(Ask::TellNow { chat, untold, with }).await;
+  chatting
+    .screen
+    .until(|screen| screen.open[&chat].ends().len() > turns)
+    .await;
+  assert!(commands(&chatting.screen).len() > weeks.len());
+  chatting.screen.done(Ask::StopAll).await;
+}
+
 #[tokio::test]
 async fn practice_reads_outside_of_the_project() {
   let practice = Practice::new().await;
@@ -935,6 +1024,38 @@ async fn practice_shows_a_plan_until_it_is_approved_and_carries_it_out() {
   let tools = chatting.tools();
   assert!(tools.ends_with(&["edit_file".into(), "write_file".into()]), "{tools:?}");
   assert_ne!(chatting.read("src/import/csv.rs"), before);
+}
+
+#[tokio::test]
+async fn practice_plans_messages_to_itself_and_does_what_they_say() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Write)).await;
+  let needs = chatting.say_and_allow("later").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  assert_eq!(chatting.tools(), ["find_tools", "schedule", "schedule", "schedule"]);
+  let [Need::Later { message, times: once }, Need::Later { times: again, .. }] = &needs[..] else {
+    panic!("{needs:?}")
+  };
+  assert!(message.starts_with("read "), "{message}");
+  assert_eq!((once.every, again.every), (None, Some(Every::Minutes(5))));
+  assert_eq!(again.end.as_ref().unwrap().times_left, 3);
+  assert!(chatting.text().contains("every 5 minutes"), "{}", chatting.text());
+
+  let chat = chatting.chat;
+  let screen = &mut chatting.screen;
+  screen.until(|screen| screen.open[&chat].planned.len() == 2).await;
+  let planned = screen.open[&chat].planned.clone();
+  assert_eq!(planned[0].planned_by.as_deref(), Some("Claude Code"));
+  let waiting = planned[0].number;
+  screen.done(Ask::SendNow { chat, waiting }).await;
+  chatting.turns += 1;
+  assert_eq!(chatting.end().await, Ended::Done);
+  assert!(
+    chatting.tools().contains(&"read_file".to_owned()),
+    "{:?}",
+    chatting.tools()
+  );
+  assert_eq!(chatting.open().planned.len(), 1);
 }
 
 #[tokio::test]

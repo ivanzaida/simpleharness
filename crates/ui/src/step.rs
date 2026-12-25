@@ -7,6 +7,7 @@ use lurq::app::ctx::{Ctx, StreamEmitter};
 use lurq::app::events::MouseEvent;
 use lurq::app::theme::IconSize;
 use lurq::components::{self, Column, Row, Text, TextOverflow};
+use lurq::core::ElementRef;
 use lurq::layout::Alignment;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
@@ -236,25 +237,68 @@ impl Line {
       })
     })
   }
+}
 
-  fn marks(&self) -> impl Iterator<Item = Element> {
-    let (chevron, in_pane) = match self.opens {
-      Opens::Nothing => (None, self.link_in_pane),
-      Opens::Pane { is_open: true } => (None, true),
-      Opens::Below { is_open: true } => (Some("chevron-down"), self.link_in_pane),
-      Opens::Below { is_open: false } | Opens::Pane { is_open: false } => (Some("chevron-right"), self.link_in_pane),
+pub(crate) fn marks(opens: Opens, link_in_pane: bool, is_bright: bool) -> impl Iterator<Item = Element> {
+  let (chevron, in_pane) = match opens {
+    Opens::Nothing => (None, link_in_pane),
+    Opens::Pane { is_open: true } => (None, true),
+    Opens::Below { is_open: true } => (Some("chevron-down"), link_in_pane),
+    Opens::Below { is_open: false } | Opens::Pane { is_open: false } => (Some("chevron-right"), link_in_pane),
+  };
+  let chevron = chevron.map(|chevron| {
+    let chevron = icon(chevron).size(IconSize::Xs);
+    // Without a colour of its own it gets brighter with its line, while the pointer is on it.
+    if is_bright { chevron.color(Shade::Soft) } else { chevron }
+  });
+  let pane = in_pane.then(|| icon("panel-right").size(IconSize::Sm).color(Shade::Text));
+  chevron.into_iter().chain(pane).map(Element::from)
+}
+
+pub(crate) struct Frame {
+  pub id: Arc<str>,
+  pub name: String,
+  pub opens: Opens,
+  pub shade: Shade,
+  pub on_press: Option<Arc<dyn Fn() + Send + Sync>>,
+}
+
+impl Frame {
+  pub fn around(self, ctx: &mut Ctx, inside: Vec<Element>) -> Element {
+    let Some(on_press) = self.on_press else {
+      return Element::from(
+        Row::new()
+          .height(HIGH)
+          .max_width(ALL)
+          .spacing(Space::Sm)
+          .align_items(Alignment::Center)
+          .foreground(self.shade)
+          .with_children(inside),
+      )
+      .id(self.id);
     };
-    let chevron = chevron.map(|chevron| {
-      let chevron = icon(chevron).size(IconSize::Xs);
-      // Without a colour of its own it gets brighter with its line, while the pointer is on it.
-      if self.is_bright() {
-        chevron.color(Shade::Soft)
-      } else {
-        chevron
-      }
-    });
-    let pane = in_pane.then(|| icon("panel-right").size(IconSize::Sm).color(Shade::Text));
-    chevron.into_iter().chain(pane).map(Element::from)
+    let mut row = components::Button::empty()
+      .height(HIGH)
+      .max_width(ALL)
+      .spacing(Space::Sm)
+      .align_items(Alignment::Center)
+      .padding_right(Space::Xs)
+      .rounded(Radius::Sm)
+      .foreground(self.shade)
+      .hovered(|style| style.foreground(Shade::Text))
+      // Within the line it would lie on the first letter. So what is around a step must not cut what stands over its edge.
+      .focus_visible(|style| style.outline(focus().offset(AROUND)))
+      .cursor(CursorIcon::Pointer)
+      .tab_index(0)
+      .stops_inside(true)
+      .describe("a11y_role", "button")
+      .describe("a11y_name", self.name)
+      .on_click(Keys::of(ctx).presses().once(&self.id, move || on_press()))
+      .with_children(inside);
+    if let Opens::Below { is_open } = self.opens {
+      row = row.describe("a11y_expanded", if is_open { "true" } else { "false" });
+    }
+    Element::from(row).id(self.id)
   }
 }
 
@@ -283,7 +327,7 @@ fn gives_way(says: &str) -> (f32, i32) {
   }
 }
 
-fn cut(text: Text) -> Text {
+pub(crate) fn cut(text: Text) -> Text {
   text
     .text_overflow(TextOverflow::Elipsis)
     .flex_shrink(1.0)
@@ -313,42 +357,15 @@ impl Component for StepLine {
     }
     inside.extend(line.lines.filter(|lines| lines.added + lines.removed > 0).map(changed));
     inside.extend(line.note(ctx));
-    inside.extend(line.marks());
-    let shade = if line.is_bright() { Shade::Text } else { Shade::Soft };
-    let Some(on_press) = line.on_press.clone() else {
-      return Element::from(
-        Row::new()
-          .height(HIGH)
-          .max_width(ALL)
-          .spacing(Space::Sm)
-          .align_items(Alignment::Center)
-          .foreground(shade)
-          .with_children(inside),
-      )
-      .id(line.id);
+    inside.extend(marks(line.opens, line.link_in_pane, line.is_bright()));
+    let frame = Frame {
+      name: line.name(),
+      opens: line.opens,
+      shade: if line.is_bright() { Shade::Text } else { Shade::Soft },
+      on_press: line.on_press,
+      id: line.id,
     };
-    let mut row = components::Button::empty()
-      .height(HIGH)
-      .max_width(ALL)
-      .spacing(Space::Sm)
-      .align_items(Alignment::Center)
-      .padding_right(Space::Xs)
-      .rounded(Radius::Sm)
-      .foreground(shade)
-      .hovered(|style| style.foreground(Shade::Text))
-      // Within the line it would lie on the first letter. So what is around a step must not cut what stands over its edge.
-      .focus_visible(|style| style.outline(focus().offset(AROUND)))
-      .cursor(CursorIcon::Pointer)
-      .tab_index(0)
-      .stops_inside(true)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", line.name())
-      .on_click(Keys::of(ctx).presses().once(&line.id, move || on_press()))
-      .with_children(inside);
-    if let Opens::Below { is_open } = line.opens {
-      row = row.describe("a11y_expanded", if is_open { "true" } else { "false" });
-    }
-    Element::from(row).id(line.id)
+    frame.around(ctx, inside)
   }
 }
 
@@ -397,14 +414,14 @@ fn told(ctx: &mut Ctx, line: &Line, at: usize, word: &Word) -> Element {
   })
 }
 
-/// lurq shows a card on something that can hold it, which a text cannot. From the focus on it Tab goes into the card.
 fn held(id: &str, says: &str, text: Text, is_stop: bool) -> Element {
   let (least, order) = gives_way(says);
-  let mut held = Row::new()
-    .flex_shrink(1.0)
-    .min_width(least)
-    .shrink_order(order)
-    .child(text);
+  let held = Row::new().flex_shrink(1.0).min_width(least).shrink_order(order);
+  can_hold_a_card(id, says, held.child(text), is_stop)
+}
+
+/// lurq shows a card on something that can hold it, which a text cannot. From the focus on it Tab goes into the card.
+pub(crate) fn can_hold_a_card(id: &str, says: &str, mut held: Row, is_stop: bool) -> Element {
   if is_stop {
     held = held
       .id(id)
@@ -417,7 +434,7 @@ fn held(id: &str, says: &str, text: Text, is_stop: bool) -> Element {
   held.into()
 }
 
-fn whole_under_the_pointer(
+pub(crate) fn whole_under_the_pointer(
   ctx: &mut Ctx,
   id: &str,
   says: &str,
@@ -425,13 +442,24 @@ fn whole_under_the_pointer(
   text: Text,
   holds: impl FnOnce(Text, bool) -> Element,
 ) -> Element {
-  let (label, scrolls) = (ctx.element_ref(), explained::scrolls(says));
-  let shown = holds(text.ref_element(label.clone()), scrolls);
-  if !scrolls {
+  let label = ctx.element_ref();
+  let shown = holds(text.ref_element(label.clone()), explained::scrolls(says));
+  whole_if_one_is_cut(ctx, id, says, is_code, &[label], shown)
+}
+
+pub(crate) fn whole_if_one_is_cut(
+  ctx: &mut Ctx,
+  id: &str,
+  says: &str,
+  is_code: bool,
+  labels: &[ElementRef],
+  shown: Element,
+) -> Element {
+  if !explained::scrolls(says) {
     let tip = tip(says).mono(is_code).max_width(explained::WIDEST);
     return match says.contains('\n') {
       true => tip,
-      false => tip.when_cut(&label),
+      false => labels.iter().fold(tip, |tip, label| tip.when_cut(label)),
     }
     .mount(ctx, shown);
   }
