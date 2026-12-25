@@ -435,7 +435,7 @@ async fn chat_says_when_the_tools_alone_are_too_much() {
   };
   let chat = agent(&small.url, &Desk::with([])).chat.with_sight(true);
   let why = failure(finish(chat, shown).await.1);
-  assert!(why.contains("The conversation has become too long"), "{why}");
+  assert!(why.contains("The picture in your message is too large"), "{why}");
 }
 
 #[tokio::test]
@@ -948,7 +948,10 @@ async fn chat_knows_all_of_it_after_a_picture_of_the_person_that_is_too_large_fo
   let id = session(&steps);
   let before = rows(&kept);
   let (steps, end) = finish(api(), shown("And this?", Some(&id))).await;
-  assert!(failure(end).contains("has become too long"));
+  assert_eq!(
+    failure(end),
+    "The picture in your message is too large for DeepSeek. Send a smaller one, or the message without it."
+  );
   assert_eq!(steps, []);
   assert_eq!(rows(&kept), before);
 
@@ -963,6 +966,20 @@ async fn chat_knows_all_of_it_after_a_picture_of_the_person_that_is_too_large_fo
   let last = asked[3].messages();
   assert_eq!(last[1]["content"], long("First answer.", 160_000).as_str());
   assert_eq!(last[2..], [user("Go on.")]);
+}
+
+#[tokio::test]
+async fn chat_says_of_a_first_message_too_that_its_pictures_are_too_large_for_the_server() {
+  let kept = Kept::new();
+  let small = Small::start(large(), [too_large()]).await;
+  let two = Turn {
+    images: vec![picture(), picture()],
+    ..turn(WISH, Desk::with([]), None)
+  };
+  let (_, end) = finish(kept.api(&small.url).with_sight(true), two).await;
+  let why = failure(end);
+  assert!(why.contains("The 2 pictures in your message are too large"), "{why}");
+  assert_eq!(small.asked().len(), 1);
 }
 
 #[tokio::test]
@@ -1024,12 +1041,33 @@ async fn chat_saves_a_summary_with_the_answer_if_the_new_message_was_too_much() 
   let answers = [
     said(&long("First answer.", 16_000)),
     said(SUMMARY),
+    Says::Holds(json!({"reasoning_content": "Well."})),
+    said(SUMMARY),
     said("Read."),
     said("Gone on."),
   ];
   let small = Small::start(LISTED, answers).await;
   let id = said_before(&kept, &small, &[WISH]).await;
+  let before = rows(&kept);
   let much = long("Read this.", 12_000);
+  let stop = CancellationToken::new();
+  let mut events = start(
+    Arc::new(kept.api(&small.url)),
+    turn(&much, Desk::with([]), Some(&id)),
+    stop.clone(),
+  );
+  for expected in [SumsUp::Begun, SumsUp::Done] {
+    let event = next(&mut events).await;
+    assert!(
+      matches!(event, Event::Step(Step::SumsUp(how)) if how == expected),
+      "{event:?}"
+    );
+  }
+  assert_eq!(rows(&kept), before, "the API can still refuse the message");
+  stop.cancel();
+  let end = next(&mut events).await;
+  assert!(matches!(end, Event::End(End::Stopped)), "{end:?}");
+
   let (steps, end) = finish(kept.api(&small.url), turn(&much, Desk::with([]), Some(&id))).await;
   assert!(matches!(end, End::Done), "{end:?}");
   assert_eq!(sums_up(&steps), [SumsUp::Begun, SumsUp::Done]);

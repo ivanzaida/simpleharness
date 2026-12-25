@@ -49,7 +49,7 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 | 92 | 3 | lurq 0.87.0 | lurq-0-87 | merged |
 | 93 | 4 | An agent is woken when a task ends | waking | planned |
 | 94 | 4 | Messages sent later | later | planned |
-| 95 | 4 | The last small things of the runner | last-of-the-runner | planned |
+| 95 | 4 | The last small things of the runner | last-of-the-runner | merged |
 | 96 | 4 | What the trial with the real agents has found | tried-for-real | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
