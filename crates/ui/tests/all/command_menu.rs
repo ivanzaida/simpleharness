@@ -28,6 +28,8 @@ const REQUEST: &str = "Write an AGENTS.md for this project.";
 #[derive(Clone)]
 struct Writes {
   text: Signal<String>,
+  /// While a message is changed, another draft lies over it.
+  lies_over: Signal<Option<Signal<String>>>,
   with_message: Signal<Vec<Command>>,
   right_away: Signal<Vec<Command>>,
   is_reading: Signal<bool>,
@@ -230,7 +232,7 @@ impl Component for Around {
     let agent = Arc::new(|_: &mut Ctx| Column::new().into());
     let message = MessageBox {
       id: "message".into(),
-      text: own.text.clone(),
+      text: own.lies_over.get().unwrap_or_else(|| own.text.clone()),
       hint: "Describe a task, / for commands, @ for files".to_owned(),
       edits: own.edits.get(),
       pictures: Arc::default(),
@@ -259,6 +261,7 @@ impl Writes {
     let (with_message, right_away) = drawn();
     Self {
       text: Signal::new(text.to_owned()),
+      lies_over: Signal::new(None),
       with_message: Signal::new(with_message),
       right_away: Signal::new(right_away),
       is_reading: Signal::new(false),
@@ -929,6 +932,27 @@ fn command_menu_goes_with_its_draft() {
   writes.state.set(State::Ready);
   screen.settle();
   assert!(!is_open(&screen));
+}
+
+#[test]
+fn command_menu_is_as_wide_over_another_draft() {
+  let writes = Writes::new("");
+  let mut screen = writes.screen();
+  screen.write("/re");
+  let other = Signal::new(String::new());
+  writes.lies_over.set(Some(other.clone()));
+  screen.settle();
+  assert!(!is_open(&screen), "that was looked for in the one before");
+  screen.click("message-text");
+  screen.write("/re");
+  assert_eq!(screen.bounds("message-commands").width, 560.0);
+  screen.key("Enter");
+  assert_eq!(
+    (writes.written(), other.get_untracked()),
+    ("/re".to_owned(), "/review ".to_owned())
+  );
+  screen.hold_still();
+  assert_eq!(painted_in(&screen, Shade::Link), 7);
 }
 
 #[test]
