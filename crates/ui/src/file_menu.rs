@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
-use lurq::app::ctx::{Ctx, Placement};
+use lurq::app::ctx::Ctx;
 use lurq::ui::{MenuItem, MenuKeys};
 use simpleharness_link::project::Named;
 
 use crate::i18n::Words;
-use crate::menu::{Handle, Line, Menu, item, menu, note};
+use crate::menu::{Handle, Line, Menu, item, note, over_a_field};
 use crate::theme::{Space, Type};
 use crate::words::{file_symbol, in_one_line, path_that_fits, split_path};
 
@@ -28,12 +28,7 @@ pub fn file_menu(
   names: &Names,
   on_choose: &Arc<dyn Fn(&Named) + Send + Sync>,
 ) -> Menu {
-  let menu = menu(handle)
-    .id(id)
-    .width(WIDTH)
-    .placement(Placement::TopStart)
-    .offset(0.0, Space::Sm.px())
-    .leaves_focus(keys);
+  let menu = over_a_field(id, handle, keys, WIDTH);
   if names.files.is_empty() {
     return menu.child(note(&Words::of(ctx).t("file_menu.nothing")));
   }

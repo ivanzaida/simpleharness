@@ -5,6 +5,7 @@ mod bar;
 pub mod chat;
 pub mod clock;
 pub mod code;
+pub mod command_menu;
 pub mod controls;
 pub mod copy;
 pub mod details;
