@@ -27,6 +27,7 @@ use crate::tools::{ToolDefinition, text};
 
 /// The model APIs take 64 characters, and the CLIs put something in front.
 const LONGEST_NAME: usize = 64 - ToolAccess::IN_FRONT.len();
+const LENGTH_OF_ENDING: usize = 9;
 const MOST_TOLD: usize = 40;
 const MOST_TOLD_BYTES: usize = 64 * 1024;
 const LONGEST_DESCRIPTION: usize = 4 * 1024;
@@ -76,7 +77,7 @@ fn written(schema: &Map<String, Value>) -> usize {
 }
 
 /// The tools of one server are told to the model together or not at all, so that it does not see half of them.
-pub fn shelf(servers: Vec<(Arc<Link>, Arc<Vec<Told>>)>) -> Vec<Arc<dyn Tool>> {
+pub fn shelf(servers: Vec<(Arc<Link>, Arc<Vec<Told>>)>) -> Vec<Arc<ServerTool>> {
   let entries: Vec<_> = servers
     .iter()
     .flat_map(|(link, tools)| tools.iter().map(|tool| (link.server.name.as_str(), &*tool.name)))
@@ -84,7 +85,7 @@ pub fn shelf(servers: Vec<(Arc<Link>, Arc<Vec<Told>>)>) -> Vec<Arc<dyn Tool>> {
   let mut names = names(&entries).into_iter();
 
   let (mut told, mut bytes) = (0, 0);
-  let mut shelf: Vec<Arc<dyn Tool>> = Vec::new();
+  let mut shelf = Vec::new();
   for (link, tools) in servers {
     let is_taken: Vec<_> = tools.iter().map(|tool| schema::is_taken(&tool.input_schema)).collect();
     let length = |tool: &Told| tool.description.as_ref().map_or(0, |said| said.len()) + written(&tool.input_schema);
@@ -132,6 +133,13 @@ fn names(tools: &[(&str, &str)]) -> Vec<Option<String>> {
   plain.iter().zip(tools).map(name).collect()
 }
 
+pub fn names_begin_with(server: &str) -> String {
+  let mut beginning = allowed(&format!("{server}__"));
+  // Of a name that was cut no more is left.
+  beginning.truncate(LONGEST_NAME - LENGTH_OF_ENDING);
+  beginning
+}
+
 /// One of the model APIs refuses a name that begins with a digit.
 fn allowed(name: &str) -> String {
   let letter = |c: char| {
@@ -152,7 +160,17 @@ fn with_ending(plain: &str, (server, tool): &(&str, &str)) -> String {
   let hash = Sha256::digest(format!("{server}\0{tool}"));
   let ending = format!("_{:02x}{:02x}{:02x}{:02x}", hash[0], hash[1], hash[2], hash[3]);
   // It holds only ASCII, so it can be cut anywhere.
-  format!("{}{ending}", &plain[..plain.len().min(LONGEST_NAME - ending.len())])
+  format!("{}{ending}", &plain[..plain.len().min(LONGEST_NAME - LENGTH_OF_ENDING)])
+}
+
+impl ServerTool {
+  pub fn name(&self) -> &str {
+    &self.name
+  }
+
+  pub fn is_of(&self, link: &Arc<Link>) -> bool {
+    Arc::ptr_eq(&self.link, link)
+  }
 }
 
 impl Tool for ServerTool {

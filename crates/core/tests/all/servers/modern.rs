@@ -14,6 +14,7 @@ use serde_json::json;
 use simpleharness_core::mcp::{Server, ServerPlace};
 use tokio::sync::Notify;
 
+use super::words::told;
 use super::{Chat, SOON};
 use crate::support::model::serve;
 use crate::support::project::succeeds;
@@ -31,7 +32,7 @@ impl ServerHandler for Modern {
 
   fn get_info(&self) -> ServerConfig {
     let capabilities = ServerCapabilities::builder().enable_tools().enable_tool_list_changed();
-    ServerConfig::new(capabilities.build())
+    ServerConfig::new(capabilities.build()).with_instructions("Take `one` first.")
   }
 
   fn accepted_subscription_filter(&self, requested: &SubscriptionFilter) -> Option<SubscriptionFilter> {
@@ -94,6 +95,8 @@ async fn servers_may_speak_only_the_newest_protocol() {
   }]);
   assert_eq!(chat.ready("new").await, ["one"]);
   assert_eq!(succeeds(chat.call("new__one", json!({})).await), "one");
+  let words = told(&chat);
+  assert!(words.ends_with("\n\n> Take `one` first."), "{words}");
 
   modern.tools.lock().unwrap().push("two");
   modern.news.notify_one();

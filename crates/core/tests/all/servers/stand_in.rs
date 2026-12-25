@@ -55,6 +55,8 @@ pub struct Script {
   pub takes: Option<Vec<String>>,
   pub pages: HashMap<String, Value>,
   pub streams: bool,
+  /// In its greeting.
+  pub says: Option<String>,
   /// Says that its tools are others whenever it is asked for them.
   pub restless: bool,
   /// It forgets those who came before when this changes.
@@ -249,7 +251,7 @@ async fn answer(State(shared): State<Arc<Shared>>, method: Method, headers: Head
   let arguments = &message["params"];
   let mut result = match asks.as_str() {
     asks if script.answers.contains_key(asks) => script.answers[asks].clone(),
-    "initialize" => greeting(),
+    "initialize" => greeting(script.says.as_deref()),
     "tools/list" => {
       if script.restless {
         let _ = shared
@@ -301,13 +303,15 @@ async fn answer(State(shared): State<Arc<Shared>>, method: Method, headers: Head
     result["ttlMs"] = 3_600_000.into();
   }
   let answer = reply(id, result);
-  if script.streams && asks != "initialize" {
-    return stream(Body::from_stream(once(async move { event(&answer) })));
-  }
-  let response = Response::builder()
-    .header("Content-Type", "application/json")
-    .header("Mcp-Session-Id", session);
-  response.body(sent(&answer).into()).unwrap()
+  let response = Response::builder().header("Mcp-Session-Id", session);
+  let (kind, body) = match script.streams {
+    true => (
+      "text/event-stream",
+      Body::from_stream(once(async move { event(&answer) })),
+    ),
+    false => ("application/json", sent(&answer).into()),
+  };
+  response.header("Content-Type", kind).body(body).unwrap()
 }
 
 fn event(message: &Value) -> Result<String, std::convert::Infallible> {
@@ -327,12 +331,16 @@ fn empty(status: StatusCode) -> Response {
   Response::builder().status(status).body(Body::empty()).unwrap()
 }
 
-fn greeting() -> Value {
-  json!({
+fn greeting(says: Option<&str>) -> Value {
+  let mut greeting = json!({
     "protocolVersion": "2025-11-25",
     "capabilities": {"tools": {"listChanged": true}, "resources": {}},
     "serverInfo": {"name": "stand-in", "version": "1"}
-  })
+  });
+  if let Some(says) = says {
+    greeting["instructions"] = says.into();
+  }
+  greeting
 }
 
 fn reply(id: &Value, result: Value) -> Value {
@@ -424,7 +432,7 @@ fn servers_program_that_stands_in() {
     }
     let arguments = &message["params"];
     let result = match (message["method"].as_str().unwrap(), arguments["name"].as_str()) {
-      ("initialize", _) => greeting(),
+      ("initialize", _) => greeting(std::env::var("SAYS").ok().as_deref()),
       ("tools/list", _) => json!({"tools": tools}),
       (_, Some("facts")) => said(
         &json!({
