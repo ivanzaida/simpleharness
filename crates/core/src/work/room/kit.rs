@@ -171,7 +171,7 @@ impl Kit {
   pub async fn instructions(&self, agent: Arc<dyn Agent>, tools: Vec<String>, helper: bool) -> Result<String, Refusal> {
     let (project, shells) = (self.project.clone(), self.shells.clone());
     let (trusted, mode) = (self.desk.workspace().trusted(), self.desk.approval().mode());
-    let data = self.parts.data.clone();
+    let (data, servers) = (self.parts.data.clone(), self.parts.servers.words());
     blocking(move || {
       Ok(instructions::write(&About {
         folder: project.as_ref(),
@@ -182,6 +182,7 @@ impl Kit {
         mode,
         tools: &tools,
         called: &|tool| agent.tool_name(tool),
+        servers: &servers,
         data: Some(&data),
         helper,
       }))
