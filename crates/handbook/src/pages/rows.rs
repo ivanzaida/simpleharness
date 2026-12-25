@@ -24,8 +24,7 @@ pub const PAGE: Page = Page::of("rows", "Rows", draw);
 /// With what the ground of a state takes at both sides.
 const SIDEBAR: f32 = 276.0;
 const CARD: f32 = 304.0;
-/// From the moment of the pictures, 14:20.
-const UNTIL_EVENING: u64 = 250 * 60_000;
+const FROM_14_20_TO_18_30: u64 = 250 * 60_000;
 const LONG: &str = "Skip duplicate imports from two cameras and say so in the log";
 const CSV: Lines = Lines { added: 23, removed: 1 };
 
@@ -349,7 +348,7 @@ impl Component for WithMenu {
 }
 
 fn chats(ctx: &mut Ctx) -> Shown {
-  let evening = Clock::of(ctx).now() + UNTIL_EVENING;
+  let evening = Clock::of(ctx).now() + FROM_14_20_TO_18_30;
   let mut chat = |id: &str, name: &str, age: &str, mark| {
     let more = button(ctx, "ellipsis", "More").mount(ctx);
     chat(id, name, age, mark, more)

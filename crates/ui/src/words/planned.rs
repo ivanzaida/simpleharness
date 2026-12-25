@@ -144,7 +144,6 @@ fn without_a_zero(clock: &str) -> &str {
 }
 
 impl Words {
-  /// "every weekday at 9:00", or "tomorrow at 9:00" for what goes only once.
   pub fn planned(&self, times: &Times, now: u64, zone: &TimeZone) -> Arc<str> {
     let clock = [("time", without_a_zero(&times.clock))];
     match times.every {
@@ -175,8 +174,7 @@ impl Words {
     self.t_args("words.every.next", [("often", often), ("next", next)])
   }
 
-  /// The key of a sentence with a place for the message, and what stands at its other places. For a question: nobody may allow
-  /// a series that begins later than it sounds.
+  /// Nobody may allow a series that begins later than it sounds.
   pub fn goes_on(&self, times: &Times, now: u64, zone: &TimeZone) -> (&'static str, Values) {
     if times.every.is_none() {
       let next = local(times.next, zone);
@@ -205,12 +203,11 @@ impl Words {
     Some(self.t_count_args("words.every.end", whole(end.times_left.into()), [("last", last)]))
   }
 
-  /// "today at 18:30". A day that is over is named by its date, or it would be taken for the next one.
+  /// A day that is over is named by its date, or it would be taken for the next one.
   pub fn at(&self, time: u64, now: u64, zone: &TimeZone) -> Arc<str> {
     self.day_and_time(&AT, time, now, zone)
   }
 
-  /// "Friday at 18:30", as it stands behind "for", also of one that is over.
   pub fn for_time(&self, time: u64, now: u64, zone: &TimeZone) -> Arc<str> {
     self.day_and_time(&FOR, time, now, zone)
   }

@@ -35,8 +35,7 @@ pub const PAGE: Page = Page::of("message_box", "Message box", draw);
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const COLUMN: f32 = 656.0;
-/// From the moment of the pictures, 14:20.
-const UNTIL_EVENING: u64 = 250 * 60_000;
+const FROM_14_20_TO_18_30: u64 = 250 * 60_000;
 const NARROWEST: f32 = 320.0;
 
 const PREPARES: Duration = Duration::from_secs(4);
@@ -353,7 +352,7 @@ struct Tried {
 
 fn in_the_evening(clock: &Clock) -> Edits {
   Edits::Planned(Times {
-    next: clock.now() + UNTIL_EVENING,
+    next: clock.now() + FROM_14_20_TO_18_30,
     every: None,
     clock: "18:30".to_owned(),
     end: None,

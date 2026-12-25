@@ -22,8 +22,7 @@ fn opens_the_menu(window: &mut Window, message: &str) {
   window.awaits_id("message-later-menu");
 }
 
-/// The clocks of both, for the window says for when something was.
-fn it_is_later(computer: &Computer, window: &mut Window, before: &mut u64, minutes: u64) {
+fn the_clocks_of_both_go_on(computer: &Computer, window: &mut Window, before: &mut u64, minutes: u64) {
   *before += minutes;
   computer.clock_is_ahead(*before);
   window.wait(Duration::from_secs(minutes * 60));
@@ -49,7 +48,7 @@ fn whole_message_is_planned_changed_sent_at_its_time_and_missed_without_a_runner
     let changed = row(&mut window, CHANGED);
     assert!(!window.is_there("message-stop") && !window.shows("The rest looks alike."));
 
-    it_is_later(&computer, &mut window, &mut ahead, HOUR + 1);
+    the_clocks_of_both_go_on(&computer, &mut window, &mut ahead, HOUR + 1);
     window.awaits_that_it_is_gone(&changed);
     window.awaits("The rest looks alike.");
     window.awaits_the_end();
@@ -69,7 +68,7 @@ fn whole_message_is_planned_changed_sent_at_its_time_and_missed_without_a_runner
 
     window.until("it is saved", |_| computer.has_written(SERIES));
     let is_gone = computer.kills_the_runner();
-    it_is_later(&computer, &mut window, &mut ahead, 2 * DAY);
+    the_clocks_of_both_go_on(&computer, &mut window, &mut ahead, 2 * DAY);
     drop(is_gone);
     let missed = row(&mut window, "not sent");
     assert_ne!(missed, series);
