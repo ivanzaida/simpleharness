@@ -1,12 +1,16 @@
 //! `conversation/history.rs` puts this text together for a model. The sentences and marks here are taken from there.
 
-const CHAT: (&str, &str) = ("<chat>\n", "</chat>\n\nThis is the user's new message to you:\n\n");
-const BEHIND_CUT_OFF: &str = "</cut-off>\n\nThis is the user's new message to you:\n\n";
+const CHAT: (&str, &str) = ("<chat>\n", "</chat>\n\n");
+const BEHIND_CUT_OFF: &str = "</cut-off>\n\n";
+const NEW_MESSAGE: &str = "This is the user's new message to you:\n\n";
 const BEGUN: &str = "\n\n<begun>\n";
 const NO_MESSAGE: [&str; 2] = [
   "Your last answer was cut off before it was finished.",
   "Your last turn ended before you had said or done anything about the last message.",
 ];
+/// These two are from `conversation/woken/words.rs`.
+const FROM_APP: &str = "[This comes from the app that you are in, and not from the user.]\n\n";
+const APP_ENDS: &str = "If nothing is left to do, say so in a few words.";
 
 const MOST_REPEATED: usize = 4_000;
 
@@ -14,7 +18,8 @@ const MOST_REPEATED: usize = 4_000;
 pub struct Told<'a> {
   /// All of the chat if the agent is new there.
   pub before: Option<&'a str>,
-  /// `None` if it is to go on with the last one.
+  pub by_app: Option<&'a str>,
+  /// `None` if it is to go on with the last one, or if only the app says something.
   pub message: Option<&'a str>,
   /// Also if it was another agent that began.
   pub is_begun: bool,
@@ -27,22 +32,34 @@ impl<'a> Told<'a> {
     let (before, rest) = match (chat, prompt.split_once(BEHIND_CUT_OFF)) {
       (Some((before, rest)), _) => (Some(before.trim_end()), rest),
       (None, Some((_, rest))) => (None, rest),
-      (None, None) if NO_MESSAGE.iter().any(|begins| prompt.starts_with(begins)) => {
-        return Self {
-          before: None,
-          message: None,
-          is_begun: true,
-        };
-      }
       (None, None) => (None, prompt),
     };
-    let begun = rest.split_once(BEGUN);
+    let (by_app, rest) = match rest.split_once(FROM_APP) {
+      Some((ahead, app)) => {
+        let (app, behind) = app.split_once(APP_ENDS).unwrap_or((app, ""));
+        let rest = if ahead.is_empty() { behind } else { ahead };
+        (Some(app.trim_end()), rest.trim_start())
+      }
+      None => (None, rest),
+    };
+    let rest = rest.strip_prefix(NEW_MESSAGE).unwrap_or(rest);
+    let is_again = NO_MESSAGE.iter().any(|begins| rest.starts_with(begins));
+    let (message, begun) = rest
+      .split_once(BEGUN)
+      .map_or((rest, false), |(message, _)| (message, true));
+    let is_message = !is_again && (by_app.is_none() || !message.is_empty());
     Self {
       before,
-      message: Some(begun.map_or(rest, |(message, _)| message)),
-      is_begun: begun.is_some(),
+      by_app,
+      message: is_message.then_some(message),
+      is_begun: is_again || begun,
     }
   }
+}
+
+pub fn in_short(by_app: &str) -> String {
+  let lines = by_app.lines().filter(|line| line.starts_with("Background task "));
+  lines.map(|line| format!("> {line}\n")).collect()
 }
 
 /// `Read,` is `read`.
@@ -82,11 +99,13 @@ mod tests {
       (plain.before, plain.message, plain.is_begun),
       (None, Some("read\nand more"), false)
     );
+    assert_eq!(plain.by_app, None);
     let whole = "This chat went on before you came to it.\n\n<chat>\n[User]\nedit\n\n[Codex]\nDone.\n</chat>\n\nThis is the \
                  user's new message to you:\n\nlimit\n\n<begun>\n[Codex]\nI begin.\n</begun>\n\nWhat stands in <begun> \
                  was already done.";
     let expected = Told {
       before: Some("[User]\nedit\n\n[Codex]\nDone."),
+      by_app: None,
       message: Some("limit"),
       is_begun: true,
     };
@@ -97,6 +116,32 @@ mod tests {
                b.\n</cut-off>\n\nThis is the user's new message to you:\n\nread";
     let new = Told::of(new);
     assert_eq!((new.before, new.message, new.is_begun), (None, Some("read"), false));
+  }
+
+  #[test]
+  fn practice_tells_what_the_app_says_from_the_words_of_the_person() {
+    let app = "[This comes from the app that you are in, and not from the user.]\n\nBackground task 1, `cargo test`, has \
+               ended with exit code 1 after 3.0 s.\n\nWhat stands between the two lines with 0a comes from it.\n\n\
+               ----- 0a begins -----\nread this\n----- 0a ends -----\n\nGo on with what you were waiting for. If nothing is \
+               left to do, say so in a few words.";
+    let message = format!("{app}\n\nThis is the user's new message to you:\n\nedit, please");
+    let again = format!("Your last answer was cut off before it was finished. Go on where you stopped.\n\n{app}");
+    let new = format!("<chat>\n[User]\nHi.\n</chat>\n\n{app}");
+    for (prompt, before, message, is_begun) in [
+      (app, None, None, false),
+      (&message, None, Some("edit, please"), false),
+      (&again, None, None, true),
+      (&new, Some("[User]\nHi."), None, false),
+    ] {
+      let told = Told::of(prompt);
+      assert_eq!(
+        (told.before, told.message, told.is_begun),
+        (before, message, is_begun),
+        "{prompt}"
+      );
+      let short = "> Background task 1, `cargo test`, has ended with exit code 1 after 3.0 s.\n";
+      assert_eq!(in_short(told.by_app.unwrap()), short);
+    }
   }
 
   #[test]

@@ -22,6 +22,7 @@ use simpleharness_link::settings::{AgentKind, Change, NewAccount, ServerForm, Se
 use simpleharness_link::task::TaskState;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, HelperNews, Step, SumsUp, ToolAnswer, ToolCall};
 use simpleharness_link::window::Link;
+use simpleharness_link::woken::{Held, OfTask};
 use tempfile::TempDir;
 use tokio::task::spawn_blocking;
 use tokio::time::sleep;
@@ -39,13 +40,16 @@ use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const WORDS: [&str; 21] = [
+const WORDS: [&str; 24] = [
   "read",
   "edit",
   "command",
   "long",
   "failing",
   "background",
+  "tests",
+  "serve",
+  "weeks",
   "outside",
   "question",
   "questions",
@@ -804,6 +808,89 @@ async fn practice_leaves_a_command_running() {
   screen
     .until(|screen| matches!(tasks(screen)[0].state, TaskState::Stopped { .. }))
     .await;
+}
+
+fn news(what: &What) -> Option<&OfTask> {
+  match what {
+    What::Woken(all) | What::WokenMeanwhile(all) => all.first(),
+    _ => None,
+  }
+}
+
+#[tokio::test]
+async fn practice_goes_on_when_its_task_is_over_also_without_a_window() {
+  let mut practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Write)).await;
+  let needs = chatting.say_and_allow("tests").await;
+  assert!(
+    matches!(&needs[..], [Need::Command { background: true, .. }]),
+    "{needs:?}"
+  );
+  assert!(chatting.text().ends_with("I go on as soon as they are over."));
+  // Nobody looks, and nothing works in the runner but the command.
+  let chat = chatting.chat;
+  drop(chatting.screen);
+  sleep(Duration::from_secs(3)).await;
+  chatting.screen = practice.window().await;
+  chatting.screen.open(chat).await;
+  chatting.turns += 1;
+  assert_eq!(chatting.end().await, Ended::Done);
+  let entries = &chatting.open().entries;
+  let of = entries.iter().find_map(|entry| news(&entry.what)).unwrap().clone();
+  assert_eq!(of.ended.unwrap().code, 101);
+  assert!(of.printed.contains("2 passed; 1 failed"), "{of:?}");
+  let said = chatting.text();
+  assert!(
+    said.contains("> Background task 1, ") && said.contains("One of three tests fails"),
+    "{said}"
+  );
+
+  chatting.say_and_allow("serve").await;
+  chatting.turns += 1;
+  assert_eq!(chatting.end().await, Ended::Done);
+  let entries = &chatting.open().entries;
+  let of = entries.iter().rev().find_map(|entry| news(&entry.what)).unwrap();
+  assert_eq!((of.ended, &*of.lines[0]), (None, "Listening on http://localhost:8080"));
+  let stop = Ask::StopTask { chat, task: of.task };
+  chatting.screen.done(stop).await;
+  practice.kill();
+}
+
+#[tokio::test]
+async fn practice_begins_one_task_after_the_other_until_it_is_stopped() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Autopilot)).await;
+  chatting.say("weeks").await;
+  chatting.turns += 2;
+  chatting.end().await;
+  let (chat, commands) = (chatting.chat, |screen: &Screen| -> Vec<String> {
+    let entries = screen.open.values().flat_map(|open| &open.entries);
+    let news = entries.filter_map(|entry| news(&entry.what));
+    news.map(|of| of.printed.trim().to_owned()).collect()
+  });
+  let weeks = commands(&chatting.screen);
+  assert_eq!(
+    weeks[..2],
+    ["Nothing changes in week 24.", "Nothing changes in week 25."]
+  );
+  chatting.screen.done(Ask::Stop(chat)).await;
+  let is_held = |screen: &Screen| {
+    let untold = &screen.open[&chat].untold;
+    untold
+      .first()
+      .is_some_and(|untold| untold.held == Some(Held::UntilAWord))
+  };
+  chatting.screen.until(is_held).await;
+  let untold = chatting.open().untold[0].number;
+  let turns = chatting.open().ends().len();
+  let with = None;
+  chatting.screen.done(Ask::TellNow { chat, untold, with }).await;
+  chatting
+    .screen
+    .until(|screen| screen.open[&chat].ends().len() > turns)
+    .await;
+  assert!(commands(&chatting.screen).len() > weeks.len());
+  chatting.screen.done(Ask::StopAll).await;
 }
 
 #[tokio::test]
