@@ -1,5 +1,3 @@
-//! Those of the person themselves, who has a folder of their own here.
-
 use std::path::Path;
 use std::{fs, io};
 

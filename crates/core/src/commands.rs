@@ -1,5 +1,3 @@
-//! What an agent is told in place of a message that begins with a command.
-
 use std::path::PathBuf;
 
 use simpleharness_link::changes::{Edited, How};

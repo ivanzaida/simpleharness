@@ -226,6 +226,7 @@ impl About {
       return Ok(None);
     }
     let own_name = if is_skill { front.get("name")? } else { None };
+    let own_name = own_name.filter(|name| !one_line(name, LONGEST_NAME).is_empty());
     let name = own_name.unwrap_or_else(|| by_place.to_owned());
     let mut lines = body
       .lines()

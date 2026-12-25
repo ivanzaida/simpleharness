@@ -1,5 +1,3 @@
-//! What a person can pick with `/`, and what an agent is told of it.
-
 use std::fs::{self, OpenOptions};
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::PathBuf;
@@ -182,6 +180,7 @@ fn slash_shows_every_name_on_one_line_and_none_that_hides_something() {
     ),
     ("plan", "plan"),
     ("''", "folder"),
+    ("\u{200b}\u{202e}", "folder"),
   ] {
     let place = Place::with_skills(&[("folder", &front(name))]);
     let one = place.one();

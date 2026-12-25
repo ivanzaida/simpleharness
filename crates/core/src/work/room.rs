@@ -261,8 +261,11 @@ impl Room {
 
   async fn begin_next(&self, _: &MutexGuard<'_, ()>, given_up: &CancellationToken) -> Result<(), Refusal> {
     while let Some((waiting, by, message)) = self.chat.next_to_send() {
-      let is_compact = message.command == Some(Command::Compact);
-      if is_compact && matches!(self.chat.can_compact(&by).await, Err(ChatError::CompactedAlready(_))) {
+      let can_begin = match message.command {
+        Some(Command::Compact) => self.chat.can_compact(&by).await,
+        _ => Ok(()),
+      };
+      if let Err(ChatError::CompactedAlready(_)) = can_begin {
         self.chat.drop_compact(waiting);
         continue;
       }
@@ -272,6 +275,7 @@ impl Room {
         effort: by.effort,
       };
       let ready = async {
+        can_begin.map_err(of_chat)?;
         can_be_used(self.kit.commands(), &message).await?;
         self.ready(&with).await
       };
