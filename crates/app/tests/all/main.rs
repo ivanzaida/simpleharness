@@ -31,6 +31,7 @@ mod looks;
 mod message_box;
 mod naming;
 mod new_chat;
+mod on_screen;
 mod outside;
 mod panes;
 mod place;

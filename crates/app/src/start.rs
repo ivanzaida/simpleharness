@@ -37,8 +37,12 @@ const PATIENCE: Duration = Duration::from_secs(1);
 const NEVER_MADE: Duration = Duration::from_secs(5);
 const FAREWELL: Duration = Duration::from_millis(500);
 
+pub(crate) fn is_driven() -> bool {
+  cfg!(feature = "driven") && env::var_os("SIMPLEHARNESS_DRIVEN").is_some_and(|value| value == "1")
+}
+
 pub fn window() -> ExitCode {
-  let is_driven = cfg!(feature = "driven") && env::var_os("SIMPLEHARNESS_DRIVEN").is_some_and(|value| value == "1");
+  let is_driven = is_driven();
   let runtime = Builder::new_multi_thread()
     .worker_threads(2)
     .enable_all()
@@ -115,7 +119,7 @@ fn told(is_driven: bool, name: &str) -> Option<PathBuf> {
   is_driven.then(|| env::var_os(name).map(PathBuf::from)).flatten()
 }
 
-fn data(is_driven: bool) -> PathBuf {
+pub(crate) fn data(is_driven: bool) -> PathBuf {
   told(is_driven, "SIMPLEHARNESS_DATA").unwrap_or_else(|| {
     env::var_os("LOCALAPPDATA")
       .map(PathBuf::from)
@@ -133,7 +137,7 @@ fn runner(is_driven: bool) -> PathBuf {
   })
 }
 
-fn outside(is_driven: bool, data: &std::path::Path) -> Arc<dyn Outside> {
+pub(crate) fn outside(is_driven: bool, data: &std::path::Path) -> Arc<dyn Outside> {
   #[cfg(feature = "driven")]
   if is_driven {
     return Arc::new(driven::Outside::new(data));
