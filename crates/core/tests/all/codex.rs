@@ -24,6 +24,8 @@ use tokio_util::sync::CancellationToken;
 mod account;
 mod calls;
 mod going_on;
+mod meanwhile;
+pub mod played;
 mod search;
 mod usage;
 
@@ -193,6 +195,7 @@ async fn run(agent: Codex, turn: Turn) -> (Vec<Step>, End) {
   loop {
     match next(&mut events).await {
       Event::Step(step) => steps.push(step),
+      Event::Took(message) => panic!("{message} was given to nobody"),
       Event::End(end) => return (steps, end),
     }
   }

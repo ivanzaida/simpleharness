@@ -727,7 +727,7 @@ fn short(note: &Note) -> String {
     News::Gone(chat) => format!("chat {chat} is gone"),
     News::Next { look, next, .. } => match next {
       Next::Back(number) => format!("{look}: back to {number}"),
-      Next::Entries(entries) => {
+      Next::Entries(entries) | Next::Waiting { entries, .. } => {
         let numbers = entries.iter().map(|entry| entry.number.to_string());
         format!("{look}: {}", numbers.collect::<Vec<_>>().join(" "))
       }
@@ -767,6 +767,7 @@ fn say(text: &str) -> Ask {
       images: Vec::new(),
     },
     with: with("codex"),
+    place: None,
   }
 }
 
@@ -1186,12 +1187,18 @@ fn stage_refuses_what_is_no_picture() {
       chat,
       mut message,
       with,
+      place,
     } = say("")
     else {
       unreachable!()
     };
     message.images = images;
-    line.answer(Ask::Say { chat, message, with })
+    line.answer(Ask::Say {
+      chat,
+      message,
+      with,
+      place,
+    })
   };
   let refusal = says(vec![scene::picture(), broken]).unwrap_err();
   assert_eq!(refusal.kind, FailureKind::Picture(1));

@@ -1,5 +1,6 @@
 //! The files are `sessions/2026/12/22/rollout-<time>-<id>.jsonl` in Codex's folder.
 
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -20,10 +21,18 @@ pub fn is_id(text: &str) -> bool {
 pub struct Record {
   file: BufReader<File>,
   line: Vec<u8>,
+  /// From here Codex counts on when it takes the conversation up again.
   pub spent: Tokens,
+  /// 0.164.0 and 0.180.0 write down at once what a request has cost, and add it to `spent` only before the next one.
+  pub not_in_spent: Tokens,
   pub context: Option<u64>,
   pub summaries: u64,
+  /// The calls of a script count as one.
+  pub answers: u64,
+  open: HashSet<String>,
+  last_call_is_counted: bool,
   awaited: Option<String>,
+  has_begun: bool,
 }
 
 impl Record {
@@ -33,9 +42,14 @@ impl Record {
       file: BufReader::new(File::open(file).ok()?),
       line: Vec::new(),
       spent: Tokens::default(),
+      not_in_spent: Tokens::default(),
       context: None,
       summaries: 0,
+      answers: 0,
+      open: HashSet::new(),
+      last_call_is_counted: false,
       awaited: awaited.map(Into::into),
+      has_begun: awaited.is_some(),
     };
     record.read_on().ok()?;
     Some(record)
@@ -44,6 +58,13 @@ impl Record {
   /// The same words from an earlier turn do not count, so what is there has to be read before.
   pub fn awaits(&mut self, message: &str) {
     self.awaited = Some(message.into());
+    self.has_begun = true;
+    self.open.clear();
+    self.not_in_spent = Tokens::default();
+  }
+
+  pub fn has_counted_the_call(&self) -> bool {
+    !self.open.is_empty() && self.last_call_is_counted
   }
 
   pub fn has_message(&self) -> bool {
@@ -65,10 +86,11 @@ impl Record {
   fn take_line(&mut self) {
     // Most lines are something else, and some of those are long.
     let is_wanted = |line: &str| {
-      ["\"token_count\"", "\"compacted\""]
+      ["\"token_count\"", "\"token_usage_record\"", "\"compacted\""]
         .iter()
         .any(|kind| line.contains(kind))
         || self.awaited.is_some() && line.contains("\"user\"")
+        || self.has_begun && line.contains("\"call_id\"")
     };
     let line = str::from_utf8(&self.line).ok().filter(|line| is_wanted(line));
     let Some(line) = line.and_then(|line| serde_json::from_str::<Value>(line).ok()) else {
@@ -86,11 +108,29 @@ impl Record {
         .awaited
         .take_if(|awaited| texts.any(|text| text.trim() == awaited.trim()));
     }
+    let kind = payload["type"].as_str().unwrap_or_default();
+    if let Some(call) = payload["call_id"].as_str().filter(|_| line["type"] == "response_item") {
+      if kind.ends_with("_output") {
+        self.answers += 1;
+        self.open.remove(call);
+      } else if kind.ends_with("_call") {
+        self.open.insert(call.into());
+        self.last_call_is_counted = false;
+      }
+    }
+    if line["type"] == "token_usage_record"
+      && let Ok(request) = Tokens::deserialize(&payload["usage"])
+    {
+      self.not_in_spent = self.not_in_spent.and(request);
+      self.last_call_is_counted = true;
+    }
     let counted = &payload["info"];
     if payload["type"] == "token_count"
       && let Ok(total) = Tokens::deserialize(&counted["total_token_usage"])
     {
       self.spent = total;
+      self.not_in_spent = Tokens::default();
+      self.last_call_is_counted = true;
       self.context = context(counted).or(self.context);
     }
   }

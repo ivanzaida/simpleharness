@@ -203,7 +203,9 @@ impl Stand {
       match news {
         OfLook::Next(next) => {
           match &next {
-            Next::Entries(entries) => entries.iter().for_each(|entry| self.works.hear(entry, &mut happened)),
+            Next::Entries(entries) | Next::Waiting { entries, .. } => {
+              entries.iter().for_each(|entry| self.works.hear(entry, &mut happened))
+            }
             Next::Back(to) => self.works.last_end = self.works.last_end.min(*to),
           }
           self.look.as_mut()?.hears(&next);

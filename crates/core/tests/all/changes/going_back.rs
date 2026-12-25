@@ -68,7 +68,7 @@ impl Room {
     let mut watch = self.chat.watch(newest);
     let mut said = None;
     loop {
-      let Next::Entries(entries) = in_time(watch.next()).await.unwrap() else {
+      let (Next::Entries(entries) | Next::Waiting { entries, .. }) = in_time(watch.next()).await.unwrap() else {
         panic!("something was lost");
       };
       for entry in entries {
