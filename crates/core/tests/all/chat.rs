@@ -30,6 +30,7 @@ use tokio_util::task::AbortOnDropHandle;
 use tracing::field::{Field, Visit};
 use tracing::{Metadata, Subscriber, span};
 
+mod meanwhile;
 pub mod shortening;
 
 /// Written by hand after the documentation, not recorded.
@@ -136,6 +137,7 @@ async fn run_to_end(agent: Api, model: Option<&str>) -> (Vec<Step>, End) {
   loop {
     match next(&mut events).await {
       Event::Step(step) => steps.push(step),
+      Event::Took(message) => panic!("{message} was given to nobody"),
       Event::End(end) => return (steps, end),
     }
   }
@@ -1217,6 +1219,7 @@ async fn finish(chat: ChatApi, turn: Turn) -> (Vec<Step>, End) {
   loop {
     match next(&mut events).await {
       Event::Step(step) => steps.push(step),
+      Event::Took(message) => panic!("{message} was given to nobody"),
       Event::End(end) => return (steps, end),
     }
   }
@@ -2320,6 +2323,7 @@ async fn live_deepseek() {
     loop {
       match timeout(Duration::from_secs(300), events.recv()).await.unwrap().unwrap() {
         Event::Step(step) => steps.push(step),
+        Event::Took(message) => panic!("{message} was given to nobody"),
         Event::End(End::Done) => return steps,
         Event::End(end) => panic!("{end:?}"),
       }

@@ -123,6 +123,20 @@ pub fn asking(known: &Known, ask: Ask) -> impl Future<Output = Result<Reply, No>
 
 /// If the runner goes meanwhile the next one is asked, so it must do no harm twice. `done` is not called if one refuses it.
 pub fn surely(known: &Known, ask: Ask, done: impl FnOnce(&Known) + Send + 'static) {
+  let when_lost = || {};
+  until_answered(known, ask, when_lost, |known, answer| {
+    if answer.is_ok() {
+      done(known);
+    }
+  });
+}
+
+pub fn until_answered(
+  known: &Known,
+  ask: Ask,
+  when_lost: impl FnOnce() + Send + 'static,
+  done: impl FnOnce(&Known, Result<Reply, No>) + Send + 'static,
+) {
   let window = Arc::downgrade(&known.0);
   let (another, asked) = (another(known), asking(known, ask.clone()));
   known.spawn(async move {
@@ -131,12 +145,12 @@ pub fn surely(known: &Known, ask: Ask, done: impl FnOnce(&Known) + Send + 'stati
       return;
     };
     match answer {
-      Ok(_) => done(&known),
       Err(No::Lost(_)) => {
+        when_lost();
         // A closing window does not wait for this: there may never be another runner.
         known.0.runtime.spawn(ask_another(window, another, ask, done));
       }
-      Err(No::Refused(_) | No::Unclear(_)) => {}
+      answer => done(&known, answer),
     }
   });
 }
@@ -145,9 +159,9 @@ async fn ask_another(
   window: Weak<Inner>,
   mut another: BoxFuture<'static, ()>,
   ask: Ask,
-  done: impl FnOnce(&Known) + Send,
+  done: impl FnOnce(&Known, Result<Reply, No>) + Send,
 ) {
-  loop {
+  let answer = loop {
     another.await;
     let Some(known) = window.upgrade().map(Known) else {
       return;
@@ -155,14 +169,13 @@ async fn ask_another(
     another = self::another(&known);
     let asked = asking(&known, ask.clone());
     drop(known);
-    match asked.await {
-      Ok(_) => break,
-      Err(No::Lost(_)) => {}
-      Err(No::Refused(_) | No::Unclear(_)) => return,
+    let answer = asked.await;
+    if !matches!(answer, Err(No::Lost(_))) {
+      break answer;
     }
-  }
+  };
   if let Some(known) = window.upgrade().map(Known) {
-    done(&known);
+    done(&known, answer);
   }
 }
 

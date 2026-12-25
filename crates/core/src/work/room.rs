@@ -8,7 +8,7 @@ use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, join_all};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::Returning;
-use simpleharness_link::chat::{ChatId, Message, Reply};
+use simpleharness_link::chat::{Begun, ChatId, Message, Reply};
 use simpleharness_link::messages::{Refusal, With};
 use simpleharness_link::question::PlanReply;
 use simpleharness_link::told;
@@ -19,9 +19,10 @@ use tokio_util::sync::CancellationToken;
 use crate::agent::{self, Agent};
 use crate::browser::Browser;
 use crate::conversation::{Answerer, Chat, ChatError, Chats, Forgotten};
+use crate::event::{Failure, FailureKind};
 use crate::helpers::{Helpers, Past};
 use crate::mcp::Servers;
-use crate::settings::{SettingsError, SettingsStore};
+use crate::settings::{Settings, SettingsError, SettingsStore};
 use crate::tasks::{Outputs, Tasks};
 use crate::tools::delegate::Delegate;
 use crate::tools::present_plan::PresentPlan;
@@ -35,11 +36,13 @@ use kit::Kit;
 use refusal::{fault, of_chat, of_settings, refused};
 
 pub(super) mod kit;
-mod pictures;
+pub(super) mod pictures;
 pub(super) mod refusal;
 mod system;
 
 const LONGEST_LAST: Duration = Duration::from_secs(5);
+/// An agent that does not say so soon whether it can be used is asked with the message itself.
+const LONGEST_STANDING: Duration = Duration::from_secs(10);
 
 pub trait Agents: Send + Sync + 'static {
   fn agent<'a>(
@@ -122,7 +125,9 @@ impl Room {
   pub async fn open(parts: Arc<Parts>, chat: ChatId) -> Result<Arc<Self>, Refusal> {
     let listed = parts.chats.listed(chat).await.map_err(of_chat)?;
     let chat = parts.chats.chat(chat).await.map_err(of_chat)?;
-    let kit = Kit::open(parts, listed, chat.questions(), chat.changes()).await?;
+    let answering = Arc::downgrade(&chat);
+    let works = move || answering.upgrade().is_some_and(|chat| chat.is_answering());
+    let kit = Kit::open(parts, listed, chat.questions(), chat.changes(), works).await?;
     kit.keep_folders();
     // A turn that the room before this one has left may still be writing down its end, and so may its helper.
     chat.stop().await;
@@ -162,11 +167,89 @@ impl Room {
   }
 
   /// An error means that the message was not taken. If only saving it fails, it is in the chat, and its turn fails.
-  pub async fn say(&self, mut message: Message, with: &With, given_up: &CancellationToken) -> Result<(), Refusal> {
-    let _one_at_a_time = self.begin().await?;
+  pub async fn say(
+    &self,
+    mut message: Message,
+    with: &With,
+    place: Option<u64>,
+    given_up: &CancellationToken,
+  ) -> Result<(), Refusal> {
+    let _one_at_a_time = self.beginning.lock().await;
     message.images = pictures::fit(message.images, given_up).await?;
+    loop {
+      if self.chat.is_answering() {
+        // Without anything that the agent which works would notice.
+        let by = begun(&self.kit.settings(), with)?;
+        if self.chat.wait(message.clone(), by, place).await.map_err(of_chat)? {
+          return Ok(());
+        }
+      }
+      let by = self.answerer(with).await?;
+      match self.chat.say(message.clone(), by).await {
+        // Something that waits has come back meanwhile and goes first.
+        Err(ChatError::Working) => {}
+        said => return said.map_err(of_chat),
+      }
+    }
+  }
+
+  /// It is refused only if its turn has to begin now and cannot.
+  pub async fn send_now(&self, waiting: u64, given_up: &CancellationToken) -> Result<(), Refusal> {
+    let one_at_a_time = self.beginning.lock().await;
+    match self.chat.send_now(waiting).map_err(of_chat)? {
+      true => self.begin_next(&one_at_a_time, given_up).await,
+      false => Ok(()),
+    }
+  }
+
+  /// For whoever has heard of [`Chat::follows`]. An error stands in the chat already, at the message.
+  pub async fn go_on(&self, given_up: &CancellationToken) -> Result<(), Refusal> {
+    let one_at_a_time = self.beginning.lock().await;
+    self.begin_next(&one_at_a_time, given_up).await
+  }
+
+  async fn begin_next(&self, _: &MutexGuard<'_, ()>, given_up: &CancellationToken) -> Result<(), Refusal> {
+    while let Some((waiting, by)) = self.chat.next_to_send() {
+      let with = With {
+        account: by.account,
+        model: by.model,
+        effort: by.effort,
+      };
+      let ready = tokio::select! {
+        biased;
+        () = given_up.cancelled() => {
+          self.chat.hold_back();
+          return Err(refused(told!("chat.message_stopped")));
+        }
+        ready = self.ready(&with) => ready,
+      };
+      let sent = match ready {
+        Ok(by) => self.chat.send(waiting, by).await.map_err(of_chat),
+        Err(refusal) => Err(refusal),
+      };
+      match sent {
+        Ok(true) => return Ok(()),
+        Err(refusal) if self.chat.cannot_go(waiting, refusal.clone()) => return Err(refusal),
+        // It was taken out in the meantime.
+        Ok(false) | Err(_) => {}
+      }
+    }
+    Ok(())
+  }
+
+  /// Once it is in the chat it can only be tried again there. So it stays where it waits if its account is of no use.
+  async fn ready(&self, with: &With) -> Result<Answerer, Refusal> {
     let by = self.answerer(with).await?;
-    self.chat.say(message, by).await.map_err(of_chat)
+    match timeout(LONGEST_STANDING, by.agent.standing()).await {
+      Ok(Err(error)) => {
+        let Failure { kind, told } = Failure::from(&error);
+        match kind {
+          FailureKind::SignedOut | FailureKind::KeyRefused | FailureKind::NotInstalled => Err(Refusal { kind, told }),
+          _ => Ok(by),
+        }
+      }
+      Ok(Ok(_)) | Err(_) => Ok(by),
+    }
   }
 
   pub async fn try_again(&self, with: &With) -> Result<(), Refusal> {
@@ -209,10 +292,11 @@ impl Room {
   }
 
   fn forget(&self) -> impl FnOnce(&Forgotten) + Send + 'static {
-    let (helpers, door) = (self.helpers.clone(), self.door.clone());
+    let (helpers, door, browser) = (self.helpers.clone(), self.door.clone(), self.kit.browser.clone());
     move |forgotten| {
       helpers.forget(forgotten);
       door.forget_what_was_read();
+      browser.forget(&[&*forgotten.gone, &forgotten.still_there].concat());
     }
   }
 
@@ -227,18 +311,13 @@ impl Room {
 
   async fn answerer(&self, with: &With) -> Result<Answerer, Refusal> {
     let settings = self.kit.settings();
-    let Some(account) = settings.account(&with.account) else {
-      return Err(refused(told!("account.gone_take_another")));
-    };
-    let agent = self.kit.agent(&account.id).await.map_err(of_settings)?;
-    let (model, effort) = match &with.model {
-      Some(model) => (Some(model.clone()), with.effort.clone()),
-      // The effort that is set for the account goes with the model that is.
-      None => (
-        account.model.clone(),
-        with.effort.clone().or_else(|| account.effort.clone()),
-      ),
-    };
+    let Begun {
+      agent: name,
+      account,
+      model,
+      effort,
+    } = begun(&settings, with)?;
+    let agent = self.kit.agent(&account).await.map_err(of_settings)?;
 
     self.kit.renew().await?;
     let delegates = &self.not_for_helpers.delegates;
@@ -247,13 +326,13 @@ impl Room {
     let instructions = self.kit.instructions(agent.clone(), offered, false).await?;
     Ok(Answerer {
       agent,
-      name: account.agent.name().into(),
-      account: account.id.clone(),
+      name,
+      tools: Arc::new(self.door.used_by(&account)),
+      account,
       model,
       effort,
       instructions,
       workspace: self.kit.project.clone().into(),
-      tools: Arc::new(self.door.used_by(&account.id)),
     })
   }
 
@@ -326,6 +405,26 @@ impl Room {
     let running = running.iter().filter(|task| !task.state.is_over());
     running.map(|task| task.id).collect()
   }
+}
+
+pub(super) fn begun(settings: &Settings, with: &With) -> Result<Begun, Refusal> {
+  let Some(account) = settings.account(&with.account) else {
+    return Err(refused(told!("account.gone_take_another")));
+  };
+  let (model, effort) = match &with.model {
+    Some(model) => (Some(model.clone()), with.effort.clone()),
+    // The effort that is set for the account goes with the model that is.
+    None => (
+      account.model.clone(),
+      with.effort.clone().or_else(|| account.effort.clone()),
+    ),
+  };
+  Ok(Begun {
+    agent: account.agent.name().into(),
+    account: account.id.clone(),
+    model,
+    effort,
+  })
 }
 
 fn is_stricter(mode: Mode, than: Mode) -> bool {

@@ -61,7 +61,9 @@ fn shown(screen: &Screen<'_>) -> OpenChat {
 
 fn said(stage: &Stage) -> Vec<(ChatId, Message, With)> {
   stage.asked(|ask| match ask {
-    Ask::Say { chat, message, with } => Some((*chat, message.clone(), with.clone())),
+    Ask::Say {
+      chat, message, with, ..
+    } => Some((*chat, message.clone(), with.clone())),
     _ => None,
   })
 }
@@ -358,15 +360,12 @@ fn message_box_says_who_is_at_work_and_stops_them() {
     screen.leave();
     screen.picture(name);
     screen.click(TEXT);
-    screen.write("Then");
-    screen.key("Enter");
-    screen.write(" the rest");
+    screen.write("Then the rest");
     screen.settle();
-    assert_eq!((screen.value(TEXT), said(&stage)), ("Then the rest".to_owned(), vec![]));
     screen.click(STOP);
-    screen.awaits_id(SEND);
+    screen.until("nobody works", |screen| !screen.is_there(STOP));
     assert_eq!(stops(&stage), [CSV]);
-    assert_eq!(screen.value(TEXT), "Then the rest");
+    assert_eq!((screen.value(TEXT), said(&stage)), ("Then the rest".to_owned(), vec![]));
   }
 }
 

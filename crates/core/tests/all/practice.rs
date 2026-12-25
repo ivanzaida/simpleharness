@@ -11,7 +11,7 @@ use jiff::Timestamp;
 use serde_json::Value;
 use simpleharness_link::agent::{AccountUsage, Amount, Credits, Unsaid};
 use simpleharness_link::approval::{Decision, Mode, Need, Offer, Part};
-use simpleharness_link::chat::{ChatId, Message, Now, Question, Reply as Answer, What};
+use simpleharness_link::chat::{ChatId, Goes, Message, Now, Question, Reply as Answer, What};
 use simpleharness_link::local::Local;
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, Until};
 use simpleharness_link::project::FolderKind;
@@ -39,7 +39,7 @@ use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const WORDS: [&str; 21] = [
+const WORDS: [&str; 23] = [
   "read",
   "edit",
   "command",
@@ -53,6 +53,8 @@ const WORDS: [&str; 21] = [
   "propose",
   "delegate",
   "page",
+  "browser",
+  "link",
   "search",
   "server",
   "broken",
@@ -630,6 +632,71 @@ async fn practice_says_what_it_can_do() {
 }
 
 #[tokio::test]
+async fn practice_takes_a_message_after_a_step() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  let (chat, account) = (chatting.chat, chatting.account.clone());
+  let goes = |screen: &Screen| -> Vec<Goes> {
+    let rows = screen.open[&chat].waiting.iter().flatten();
+    rows.map(|row| row.goes.clone()).collect()
+  };
+  chatting.say("slow").await;
+  chatting.screen.say(chat, &account, "And quickly.").await;
+  chatting.screen.until(|screen| goes(screen) == [Goes::AfterStep]).await;
+  // It writes for half a minute and calls nothing.
+  chatting.screen.done(Ask::Stop(chat)).await;
+  assert_eq!(chatting.end().await, Ended::Stopped);
+  chatting
+    .screen
+    .until(|screen| goes(screen) == [Goes::NotSent(None)])
+    .await;
+
+  chatting.say("plan").await;
+  chatting.screen.say(chat, &account, "Leave out the README.").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  let since = chatting.since();
+  let said = What::SaidMeanwhile("Leave out the README.".into());
+  let at = since.iter().position(|what| *what == said).unwrap();
+  assert!(
+    matches!(since[at - 2], What::Step(Step::ToolResult { .. })),
+    "{:?}",
+    since[at - 2]
+  );
+  let text = chatting.text();
+  assert!(text.contains("> Leave out the README.\n"), "{text}");
+  assert_eq!(goes(&chatting.screen), [Goes::NotSent(None)]);
+}
+
+#[tokio::test]
+async fn practice_takes_a_message_only_once_its_question_is_answered() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  let (chat, account) = (chatting.chat, chatting.account.clone());
+  chatting.screen.done(Ask::Mode { chat, mode: Mode::Read }).await;
+  chatting.say("edit").await;
+  let question = chatting.screen.until_asked(chat).await;
+  chatting.screen.say(chat, &account, "Leave out the README.").await;
+  let waits = |screen: &Screen| {
+    let rows = screen.open[&chat].waiting.iter().flatten();
+    rows.map(|row| row.goes.clone()).eq([Goes::AfterStep])
+  };
+  chatting.screen.until(waits).await;
+  assert_eq!(chatting.open().asked(), [question]);
+  chatting.deny(question).await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  let since = chatting.since();
+  let at = |is_it: fn(&What) -> bool| since.iter().position(is_it).unwrap();
+  let answered = at(|what| matches!(what, What::Answered { .. }));
+  let said = at(|what| matches!(what, What::SaidMeanwhile(_)));
+  assert!(answered < said, "{since:?}");
+  assert!(
+    since[answered..said]
+      .iter()
+      .any(|what| matches!(what, What::Step(Step::ToolResult { .. })))
+  );
+}
+
+#[tokio::test]
 async fn practice_reads_and_edits() {
   let practice = Practice::new().await;
   let mut chatting = practice.chat(None).await;
@@ -990,6 +1057,69 @@ async fn practice_reads_its_own_web() {
   );
   let page = chatting.answer_of("web_fetch");
   assert!(!page.failed && page.text.contains("The last line"), "{page:?}");
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn practice_uses_a_page_that_stays_open() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  let needs = chatting.say_and_allow("browser").await;
+  let [Need::Open { url, script }] = &needs[..] else {
+    panic!("{needs:?}")
+  };
+  assert_eq!(url.as_str(), "http://ferries.example/tickets");
+  assert!(
+    matches!(script, Part::Whole(script) if script.contains("page.look()")),
+    "{script:?}"
+  );
+  let calls = chatting.calls();
+  let [(_, looked), (_, booked)] = &calls[..] else {
+    panic!("{calls:?}")
+  };
+  assert!(looked.text.contains(" text field \"Name\" empty] "), "{looked:?}");
+  assert!(
+    !booked.failed && booked.text.contains("begins -----\nBooked: B1 for Ada\n\n[Image 1: "),
+    "{booked:?}"
+  );
+
+  assert_eq!(
+    chatting.say_and_allow("browser").await,
+    [],
+    "the page is at that site still"
+  );
+  assert!(!chatting.answer_of("browser").failed);
+
+  let mut other = practice.chat(None).await;
+  other.say("browser").await;
+  let question = other.screen.until_asked(other.chat).await;
+  other.deny(question).await;
+  assert_eq!(other.end().await, Ended::Done);
+  let said = other.text();
+  assert!(
+    said.contains("That did not go: ") && said.contains("The user said no to this call."),
+    "{said}"
+  );
+}
+
+#[tokio::test]
+#[ignore = "needs a browser"]
+async fn practice_follows_a_link_to_another_site_and_comes_back() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  let needs = chatting.say_and_allow("link").await;
+  let opened = needs.iter().map(|need| match need {
+    Need::Open { url, .. } => url.as_str(),
+    other => panic!("{other:?}"),
+  });
+  let (tickets, map) = ("http://ferries.example/tickets", "http://island.example/map");
+  assert_eq!(opened.collect::<Vec<_>>(), [tickets, map, tickets]);
+  let calls = chatting.calls();
+  let titles = ["# Map of the island", "# Map of the island", "# Tickets"];
+  assert_eq!(calls.len(), titles.len());
+  for ((_, answer), title) in calls.iter().zip(titles) {
+    assert!(!answer.failed && answer.text.contains(title), "{answer:?}");
+  }
 }
 
 #[tokio::test]

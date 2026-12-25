@@ -15,15 +15,22 @@ use url::Url;
 
 use crate::process::{Launch, Running};
 
+mod clock;
+mod context;
 mod devtools;
 mod gate;
 mod page;
 mod pipe;
+mod script;
+mod tab;
 
+pub use clock::Clock;
 use devtools::{CallError, Devtools};
 use gate::Gate;
 pub use gate::Net;
 pub use page::{Arrived, File as WebFile, Page, PageError, Snapshot};
+pub use script::{NewProblem, Said, Script, Wrong};
+pub use tab::{Button, Choice, Click, Fault, Held, Host, Picture, Pressed, Source, Tab, Target};
 
 const PAGES_AT_ONCE: usize = 4;
 const LOADING: Duration = Duration::from_secs(30);
@@ -32,6 +39,8 @@ const STARTING: Duration = Duration::from_secs(20);
 const PROFILE: &str = "simpleharness-browser-";
 const TEMP: &str = "temp";
 const LEFT_OVER: Duration = Duration::from_secs(10 * 60);
+/// For each page and for each part of the browser. A page that wants more breaks, and nothing else does.
+const MEMORY_OF_EACH: usize = 2 << 30;
 
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum BrowserError {
@@ -94,7 +103,7 @@ pub struct Browser {
 
 struct Live {
   devtools: Arc<Devtools>,
-  _nowhere: Gate,
+  nowhere: Gate,
   used: Mutex<Used>,
   changed: Notify,
 }
@@ -178,12 +187,7 @@ impl Browser {
       let gate = gate.map_err(|error| BrowserError::Gate(error.to_string()))?;
       let devtools = lease.devtools().clone();
       let page = Page::open(lease, place, gate, address, self.options.loading);
-      let page = timeout(self.options.starting, page).await.unwrap_or_else(|_| {
-        // It runs and does not answer. Every other call would wait for it too.
-        devtools.end();
-        Err(BrowserError::Gone.into())
-      });
-      match page {
+      match self.answers(&devtools, page).await {
         Err(PageError::Browser(BrowserError::Gone)) if !again => again = true,
         page => {
           let page = page?;
@@ -192,6 +196,18 @@ impl Browser {
         }
       }
     }
+  }
+
+  /// One that runs and does not answer is ended. Every other call would wait for it too.
+  async fn answers<T, E: From<BrowserError>>(
+    &self,
+    devtools: &Devtools,
+    call: impl Future<Output = Result<T, E>>,
+  ) -> Result<T, E> {
+    timeout(self.options.starting, call).await.unwrap_or_else(|_| {
+      devtools.end();
+      Err(BrowserError::Gone.into())
+    })
   }
 
   /// The start is a task of its own: whoever stops waiting for it leaves nothing half done behind.
@@ -269,7 +285,7 @@ async fn run(options: Options, over: CancellationToken, tell: watch::Sender<Opti
     Ok((running, devtools, nowhere)) => {
       let live = Arc::new(Live {
         devtools: Arc::new(devtools),
-        _nowhere: nowhere,
+        nowhere,
         used: Mutex::default(),
         changed: Notify::new(),
       });
@@ -297,10 +313,11 @@ async fn start(
     .env("TMP", &temp)
     // Windows sets it for some programs. Edge then starts itself a second time without it, and that one has no pipes.
     .hide_env("__COMPAT_LAYER")
+    .memory_of_each(MEMORY_OF_EACH)
     .args(theirs.arguments())
     .args(arguments(profile, nowhere.port()));
   let running = theirs.lend(|| launch.start()).map_err(|error| fault(&error))?;
-  let running = running.map_err(|error| fault(&error))?;
+  let mut running = running.map_err(|error| fault(&error))?;
   let devtools = Devtools::on(ours.to, ours.from);
 
   let ready = timeout(starting, devtools.call(None, "Browser.getVersion", json!({}))).await;
@@ -449,6 +466,9 @@ fn remove_left_over(place: &Path) {
 mod tests {
   use std::time::SystemTime;
 
+  use serde_json::Value;
+  use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
+
   use super::*;
 
   #[test]
@@ -526,6 +546,15 @@ mod tests {
     assert_eq!(fs::read_dir(place.path()).unwrap().count(), 1);
   }
 
+  async fn live_on(to: DuplexStream, from: DuplexStream) -> Arc<Live> {
+    Arc::new(Live {
+      devtools: Arc::new(Devtools::on(to, from)),
+      nowhere: Gate::open(None, None).await.unwrap(),
+      used: Mutex::default(),
+      changed: Notify::new(),
+    })
+  }
+
   #[tokio::test]
   async fn web_browser_that_falls_silent_is_ended_and_blocks_nobody() {
     let place = tempfile::tempdir().unwrap();
@@ -534,12 +563,7 @@ mod tests {
       ..with_nothing_to_start(place.path())
     });
     let ((to, _hears), (_says, from)) = (tokio::io::duplex(1024), tokio::io::duplex(1024));
-    let live = Arc::new(Live {
-      devtools: Arc::new(Devtools::on(to, from)),
-      _nowhere: Gate::open(None, None).await.unwrap(),
-      used: Mutex::default(),
-      changed: Notify::new(),
-    });
+    let live = live_on(to, from).await;
     let (_tell, started) = watch::channel(Some(Ok(live.clone())));
     *browser.started.lock().unwrap() = Some(started);
 
@@ -553,6 +577,37 @@ mod tests {
     assert!(live.devtools.is_gone());
     assert_eq!(live.used().pages, 0);
     assert_eq!(browser.places.available_permits(), PAGES_AT_ONCE);
+  }
+
+  #[tokio::test]
+  async fn web_browser_that_falls_silent_before_a_script_begins_is_ended() {
+    let place = tempfile::tempdir().unwrap();
+    let browser = Browser::with(Options {
+      starting: Duration::from_millis(500),
+      ..with_nothing_to_start(place.path())
+    });
+    let ((to, hears), (mut says, from)) = (tokio::io::duplex(1024), tokio::io::duplex(1024));
+    let live = live_on(to, from).await;
+    let (_tell, started) = watch::channel(Some(Ok(live.clone())));
+    *browser.started.lock().unwrap() = Some(started);
+    let answering = tokio::spawn(async move {
+      let mut hears = BufReader::new(hears);
+      let mut call = Vec::new();
+      while let Ok(1..) = hears.read_until(0, &mut call).await {
+        let said: Value = serde_json::from_slice(call.strip_suffix(&[0]).unwrap()).unwrap();
+        if said["method"] != "Runtime.callFunctionOn" {
+          let answer = json!({"id": said["id"], "result": {}}).to_string() + "\0";
+          says.write_all(answer.as_bytes()).await.unwrap();
+        }
+        call.clear();
+      }
+    });
+    let script = Script::open(&browser).await.unwrap();
+    let started = timeout(Duration::from_secs(20), script.start(&browser, "show(1);", &[1])).await;
+    let started = started.expect("nobody waits for ever");
+    assert_eq!(started, Err(Wrong::Browser(BrowserError::Gone.to_string())));
+    assert!(live.devtools.is_gone());
+    answering.await.unwrap();
   }
 
   fn browser_in(profiles: &Path) -> Arc<Browser> {
