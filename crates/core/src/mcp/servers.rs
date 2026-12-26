@@ -22,6 +22,7 @@ use self::connection::{Broken, Connection, Means, Trouble, connect, met, never_b
 pub(super) use self::connection::{Listed, all_pages, short};
 pub(super) use self::message::Missing;
 pub(super) use self::tool::{LONGEST_ANSWER, Said, cut};
+pub(crate) use self::tool::{behind, meant_in_role};
 use self::values::Hidden;
 pub use self::words::ServerWords;
 use super::{Field, Lasts, Server, ServerPlace, ServerState, ServerStatus, ServerTool, SignIn, SignInError};

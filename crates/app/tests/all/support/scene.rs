@@ -774,6 +774,7 @@ fn delegates(chat: &mut Conversation, until: Far) {
       name: "tests".to_owned(),
       task: TESTS_TASK.to_owned(),
       call: "c4".to_owned(),
+      terms: Default::default(),
     },
   );
   chat.as_helper(1, |chat| {

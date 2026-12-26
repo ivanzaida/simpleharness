@@ -77,12 +77,12 @@ fn in_places(reach: &Reach, base: &Path, whose: &Whose, all: &mut Vec<Own>) {
       hear(&name, Some(folder), folder, file)
     });
   }
-  look_for_commands(reach, &base.join(COMMANDS), &mut |name, path, file| {
+  look_for_files(reach, &base.join(COMMANDS), &mut |name, path, file| {
     hear(name, None, path, file);
   });
 }
 
-fn look_for_commands(reach: &Reach, place: &Path, hear: &mut dyn FnMut(&str, &Path, Reached)) {
+pub(super) fn look_for_files(reach: &Reach, place: &Path, hear: &mut dyn FnMut(&str, &Path, Reached)) {
   let mut waiting = VecDeque::from([(place.to_owned(), String::new(), 0)]);
   let (mut folders, mut files) = (MOST_FOLDERS, MOST_FILES);
   while let Some((path, name, depth)) = waiting.pop_front() {
@@ -120,7 +120,7 @@ fn look_for_commands(reach: &Reach, place: &Path, hear: &mut dyn FnMut(&str, &Pa
         false => &mut folders,
       };
       if *room == 0 {
-        tracing::warn!(folder = %place.display(), "not all files were searched for commands: there are too many");
+        tracing::warn!(folder = %place.display(), "not all files were searched: there are too many");
         return;
       }
       *room -= 1;

@@ -24,6 +24,7 @@ pub struct About<'a> {
   /// The runner's own folder, from which no rules come.
   pub data: Option<&'a Path>,
   pub helper: bool,
+  pub only_reads: bool,
   pub worktree: Option<Worktree<'a>>,
 }
 
@@ -80,6 +81,10 @@ const ADVICE: [(&[&str], &str); 7] = [
   ),
 ];
 
+const ONLY_READS: &str = "You can only read here, and nothing else is asked for: whatever would change a file or run a command is refused. \
+                          Reading a file that is likely to hold keys, such as `.env`, anything outside the workspace, and the web \
+                          can ask the user, which happens by itself. If something should be changed, say so in your last message.";
+
 const IS_WOKEN: &str = "What takes long, run in the background. When it ends the app tells you, and you go on, also when your turn \
                         is long over. So if nothing else is left to do, say what you wait for and end your turn. What the \
                         app tells you begins with a line that says so, and is not from the user.";
@@ -94,7 +99,7 @@ pub fn write(about: &About) -> String {
     format!("{role}\n\n{CONDUCT}"),
     surroundings(about),
     tools(about),
-    format!("# What asks the user\n\n{}", permission(about.mode)),
+    format!("# What asks the user\n\n{}", permission(about)),
   ];
   let mut told = vec![with_names(&ours.join("\n\n"), about.tools, about.called)];
   // Neither goes through `with_names`: the words of others stay as they are.
@@ -173,8 +178,11 @@ fn tools(about: &About) -> String {
   )
 }
 
-fn permission(mode: Mode) -> &'static str {
-  match mode {
+fn permission(about: &About) -> &'static str {
+  if about.only_reads {
+    return ONLY_READS;
+  }
+  match about.mode {
     Mode::Read => {
       "Reading in the workspace runs by itself, except for a file that is likely to hold keys, such as `.env`. Before you \
        change a file, run a command, use the web or one of the user's servers, or touch anything outside the workspace, \

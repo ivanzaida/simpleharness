@@ -402,12 +402,12 @@ pub async fn try_account(known: &Known, account: NewAccount) -> Result<Trying, R
         Err(no.refusal())
       }
       Err(no) => {
-        let (is_lost, clock) = (matches!(no, No::Lost(_)), known.0.clock.clone());
+        let told = match no {
+          No::Lost(_) => another,
+          _ => Box::pin(known.0.clock.after(UNTIL_TOLD)),
+        };
         known.0.runtime.spawn(async move {
-          match is_lost {
-            true => another.await,
-            false => clock.after(UNTIL_TOLD).await,
-          }
+          told.await;
           if let Some(known) = window.upgrade().map(Known) {
             give_up_what_was_added(&known, is_this);
           }

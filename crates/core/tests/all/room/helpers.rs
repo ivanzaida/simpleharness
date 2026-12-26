@@ -1,0 +1,1548 @@
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::pin::pin;
+use std::time::SystemTime;
+
+use futures_util::future::select;
+use simpleharness_core::agent::AgentError;
+use simpleharness_link::chat::Message;
+use simpleharness_link::commands::Command as Slash;
+use simpleharness_link::helper::{OfHelper, Stage as Stands, Stopper, Terms};
+use simpleharness_link::woken::{Became, Held};
+use tokio_util::task::AbortOnDropHandle;
+
+use super::office::Given;
+use super::waking::goes_on_as_in_rooms;
+use super::*;
+use crate::support::repository::{commit, commits, git};
+
+const REVIEWER: &str =
+  "---\nname: reviewer\ndescription: Reads a change.\ntools: Read, Grep\nmodel: opus\n---\nYou review.\n";
+const BUILDER: &str = "---\ndescription: Builds one task.\ndisallowedTools: Bash\ncolor: blue\n---\nYou build.";
+
+fn gives(agent: &str, name: &str, more: Value) -> Value {
+  let mut order = json!({"agent": agent, "name": name, "task": format!("Do {name}.")});
+  order.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+  order
+}
+
+fn in_background(name: &str) -> Value {
+  gives("Codex", name, json!({"background": true}))
+}
+
+fn hands_out(orders: Vec<Value>) -> Scene {
+  scene(async move |stage: Stage| {
+    for order in orders {
+      succeeds(stage.uses("delegate", order).await);
+    }
+  })
+}
+
+fn stands_still(session: &'static str) -> Scene {
+  scene(async move |stage: Stage| {
+    stage.step(Step::Session(session.into())).await;
+    stage.step(Step::Text("I begin.".into())).await;
+    pending::<()>().await;
+  })
+}
+
+fn waits_for(go: &CancellationToken, text: String) -> Scene {
+  let go = go.clone();
+  scene(async move |stage: Stage| {
+    go.cancelled().await;
+    stage.step(Step::Text(text)).await;
+  })
+}
+
+async fn say(room: &Room, text: &str, account: &str) {
+  let given_up = CancellationToken::new();
+  room.say(message(text), &with(account), None, &given_up).await.unwrap();
+}
+
+async fn begins(office: &Office, mode: Mode) -> (Arc<Room>, Screen, AbortOnDropHandle<()>) {
+  let room = office.room(mode).await;
+  let screen = Screen::of(&room);
+  let goes_on = goes_on_as_in_rooms(&room);
+  (room, screen, goes_on)
+}
+
+fn given_to(office: &Office, account: &str) -> Vec<Given> {
+  let given = office.cast.given().into_iter();
+  given.filter(|given| given.account == account).collect()
+}
+
+fn of_helpers(seen: &[What]) -> Vec<OfHelper> {
+  let told = seen.iter().filter_map(|what| match what {
+    What::Woken(all) | What::WokenMeanwhile(all) => Some(all),
+    _ => None,
+  });
+  told.flatten().filter_map(Became::helper).cloned().collect()
+}
+
+async fn ends(screen: &mut Screen, count: usize) -> Vec<(u32, Ended)> {
+  let mut ends = Vec::new();
+  while ends.len() < count {
+    let is_end = |what: &What| {
+      matches!(
+        what,
+        What::Helped(Helped {
+          what: HelperNews::Ended(_),
+          ..
+        })
+      )
+    };
+    let (_, what) = screen.until(is_end).await.pop().unwrap();
+    if let What::Helped(Helped {
+      helper,
+      what: HelperNews::Ended(ended),
+    }) = what
+    {
+      ends.push((helper, ended));
+    }
+  }
+  ends.sort_by_key(|(helper, _)| *helper);
+  ends
+}
+
+async fn is_quiet(room: &Room) {
+  until(|| !room.works()).await;
+}
+
+#[tokio::test]
+async fn helpers_in_the_background_are_told_of_in_one_turn() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  let go = CancellationToken::new();
+  for number in 1..=10 {
+    let waits = waits_for(&go, format!("said by {number}"));
+    office.cast.plays_for(CODEX, &format!("Do part {number}."), waits);
+  }
+  let orders = async |stage: Stage| {
+    for number in 1..=10 {
+      let said = succeeds(stage.uses("delegate", in_background(&format!("part {number}"))).await);
+      let begins = match number {
+        ..=6 => format!("Helper {number}, `part {number}`, works in the background."),
+        _ => {
+          format!("Helper {number}, `part {number}`, waits: 6 work already, and it begins when one of them is done.")
+        }
+      };
+      assert!(said.starts_with(&begins), "{said}");
+      assert!(said.contains("You are told when it is done"), "{said}");
+    }
+    let list = succeeds(stage.uses("helpers", json!({})).await);
+    assert!(list.contains("- Helper 6, `part 6`, `Codex`: works, for "), "{list}");
+    assert!(
+      list.contains("- Helper 7, `part 7`, `Codex`: waits until one of the 6 that work is done."),
+      "{list}"
+    );
+  };
+  office.cast.plays(CLAUDE, scene(orders));
+  for _ in 0..5 {
+    office.cast.plays(CLAUDE, says("c", "They are done."));
+  }
+  say(&room, "Hand it out.", CLAUDE).await;
+  screen.done().await;
+  assert!(room.works() && !room.chat().is_answering());
+  until(|| given_to(&office, CODEX).len() == 6).await;
+
+  go.cancel();
+  let told = || {
+    let given = given_to(&office, CLAUDE);
+    given
+      .iter()
+      .map(|given| given.prompt.matches("`Codex`), is done after ").count())
+      .sum::<usize>()
+  };
+  until(|| told() == 10).await;
+  is_quiet(&room).await;
+  // On a computer that is very busy they do not all come within a second.
+  let turns = given_to(&office, CLAUDE);
+  assert!(turns.len() <= 5, "{}", turns.len());
+  let told: String = turns.into_iter().map(|given| given.prompt).collect();
+  for number in 1..=10 {
+    assert!(
+      told.contains(&format!("begins -----\nsaid by {number}\n-----")),
+      "{told}"
+    );
+    assert!(
+      told.contains(&format!("comes from helper {number} and not from the user.")),
+      "{told}"
+    );
+  }
+}
+
+#[tokio::test]
+async fn helpers_answer_the_one_call_of_today_as_before() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(CODEX, says("h1", "It is a list."));
+  let asks = async |stage: Stage| {
+    let order = json!({"agent": "Codex", "name": "list", "task": "What is it?"});
+    let expected =
+      "Helper 1 (`Codex`) is done. To go on with it, call `delegate` with `helper` 1. It says:\n\nIt is a list.";
+    assert_eq!(succeeds(stage.uses("delegate", order).await), expected);
+    assert!(stage.hears().await.is_empty());
+  };
+  office.cast.plays(CLAUDE, scene(asks));
+  say(&room, "Ask.", CLAUDE).await;
+  let seen = screen.done().await;
+  let kinds: Vec<_> = helped(&seen).into_iter().map(|news| news.what).collect();
+  let [
+    HelperNews::Begun { terms, .. },
+    HelperNews::Step(_),
+    HelperNews::Step(_),
+    HelperNews::Ended(Ended::Done),
+  ] = &kinds[..]
+  else {
+    panic!("{kinds:?}")
+  };
+  let works_for = terms.works_for.clone().unwrap();
+  assert_eq!((&*works_for.agent, &*works_for.account), ("Claude Code", CLAUDE));
+  assert_eq!(
+    **terms,
+    Terms {
+      works_for: Some(works_for),
+      ..Terms::default()
+    }
+  );
+  is_quiet(&room).await;
+  assert!(of_helpers(&seen).is_empty());
+  assert_eq!(given_to(&office, CLAUDE).len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn helpers_ask_beside_each_other_and_what_one_is_allowed_holds_for_all() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Write).await;
+  let command = |command: &'static str, says: &'static str| {
+    scene(async move |stage: Stage| {
+      let answer = stage.uses("run_command", json!({"command": command})).await;
+      let said = if answer.failed { "refused" } else { says };
+      stage.step(Step::Text(said.into())).await;
+    })
+  };
+  for name in ["one", "two"] {
+    office
+      .cast
+      .plays_for(CODEX, &format!("Do {name}."), command("'same'", "ran"));
+  }
+  office.cast.plays_for(CODEX, "Do three.", command("'other'", "never"));
+  let asks = async |stage: Stage| {
+    for name in ["one", "two", "three"] {
+      succeeds(stage.uses("delegate", in_background(name)).await);
+    }
+    let question = json!({"questions": [{"question": "Which one?"}]});
+    succeeds(stage.uses("ask_user", question).await);
+  };
+  office.cast.plays(CLAUDE, scene(asks));
+  office.cast.plays(CLAUDE, says("c", "Good."));
+  say(&room, "Go.", CLAUDE).await;
+  let mut open = Vec::new();
+  while open.len() < 4 {
+    let (number, what) = screen
+      .until(|what| matches!(what, What::Asked { .. }))
+      .await
+      .pop()
+      .unwrap();
+    let What::Asked { who, question } = what else { panic!() };
+    open.push((who.helper, number, question));
+  }
+  let of = |helper: Option<u32>| open.iter().find(|(own, ..)| *own == helper).unwrap();
+  let (_, first, Question::Approval(approval)) = of(Some(1)) else {
+    panic!()
+  };
+  let offer = approval
+    .offers
+    .iter()
+    .position(|offer| matches!(offer, Offer::Command(_)));
+  let allow = Reply::Decision(Decision::Allow { offer });
+  room.answer(*first, allow).await.unwrap();
+  let second = of(Some(2)).1;
+  let seen = screen.until(|what| *what == What::Withdrawn { question: second }).await;
+  assert!(
+    !seen
+      .iter()
+      .any(|(_, what)| matches!(what, What::Withdrawn { question } if *question != second))
+  );
+
+  // The turn of the agent is over, and the third still asks.
+  let picked = Picked {
+    words: Some("The second.".into()),
+    ..Picked::default()
+  };
+  room.answer(of(None).1, Reply::Picked(vec![picked])).await.unwrap();
+  screen.done().await;
+  let third = of(Some(3)).1;
+  assert!(room.chat().is_asking(3));
+  in_time(room.stop_helper(3)).await;
+  let seen = screen.until(|what| *what == What::Withdrawn { question: third }).await;
+  assert!(!seen.iter().any(|(_, what)| matches!(what, What::Asked { .. })));
+  assert!(room.answer(third, Reply::Dropped).await.is_err());
+  is_quiet(&room).await;
+}
+
+#[tokio::test]
+async fn helper_that_only_reads_can_change_nothing_and_asks_about_nothing() {
+  let office = Office::new(&[("app/a.txt", "one\n")]).await;
+  let notes = Notes::start().await;
+  office.connects(notes.server()).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Write).await;
+  let reviews = async |stage: Stage| {
+    let expected = "read_file list_files search task_output list_tasks web_search web_fetch ask_user update_plan skill \
+                    list_mcp_resources read_mcp_resource";
+    let mut offered = stage.offered();
+    let mut expected: Vec<_> = expected.split_whitespace().collect();
+    offered.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(offered, expected);
+    succeeds(stage.uses("read_file", json!({"path": "a.txt"})).await);
+    for (tool, arguments) in [
+      ("run_command", json!({"command": "Set-Content a.txt two"})),
+      ("write_file", json!({"path": "a.txt", "content": "two"})),
+      ("call_tool", json!({"name": "notes__note_7", "arguments": {}})),
+      (
+        "call_tool",
+        json!({"name": "write_file", "arguments": {"path": "a.txt", "content": "two"}}),
+      ),
+      ("delegate", in_background("more")),
+      ("helpers", json!({})),
+    ] {
+      refused(stage.uses(tool, arguments).await, "There is no tool");
+    }
+    stage.step(Step::Text("It is fine.".into())).await;
+  };
+  office.cast.plays(CODEX, scene(reviews));
+  office.cast.plays(CODEX, says("h1", "Still fine."));
+  let gives_it = async |stage: Stage| {
+    let order = gives("Codex", "review", json!({"read_only": true}));
+    let said = succeeds(stage.uses("delegate", order).await);
+    assert!(said.ends_with("It is fine."), "{said}");
+    let again = json!({"agent": "Codex", "helper": 1, "task": "Change it.", "read_only": false});
+    refused(
+      stage.uses("delegate", again).await,
+      "Helper 1 keeps to what it could do at first, which is only to read.",
+    );
+    succeeds(
+      stage
+        .uses("delegate", json!({"agent": "Codex", "helper": 1, "task": "Again."}))
+        .await,
+    );
+  };
+  office.cast.plays(CLAUDE, scene(gives_it));
+  say(&room, "Review it.", CLAUDE).await;
+  let seen = screen.done().await;
+  assert!(!seen.iter().any(|what| matches!(what, What::Asked { .. })), "{seen:?}");
+  assert_eq!(fs::read_to_string(office.path("app/a.txt")).unwrap(), "one\n");
+  for given in given_to(&office, CODEX) {
+    assert!(
+      given.instructions.contains("You can only read here"),
+      "{}",
+      given.instructions
+    );
+    assert!(!given.instructions.contains("`run_command`"), "{}", given.instructions);
+  }
+}
+
+#[tokio::test]
+async fn helper_takes_a_role_that_only_takes_away() {
+  let own = "---\nname: mine\ndescription: Mine.\n---\nYou are mine.";
+  let office = Office::new(&[
+    ("app/a.txt", "one\n"),
+    ("app/.claude/agents/reviewer.md", REVIEWER),
+    ("app/.agents/agents/deep/builder.md", BUILDER),
+    ("app/.claude/agents/broken.md", "No front matter."),
+    ("home/.claude/agents/mine.md", own),
+    ("home/.claude/agents/reviewer.md", own),
+  ])
+  .await;
+  fs::write(
+    office.path("app/.claude/agents/bytes.md"),
+    [0x2d, 0x2d, 0x2d, 0xff, 0xfe],
+  )
+  .unwrap();
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  let reads = |text: &'static str| {
+    scene(async move |stage: Stage| {
+      assert_eq!(stage.offered(), ["read_file", "search"]);
+      refused(
+        stage.uses("run_command", json!({"command": "'x'"})).await,
+        "There is no tool",
+      );
+      stage.step(Step::Text(text.into())).await;
+    })
+  };
+  office.cast.plays(CODEX, reads("first"));
+  office.cast.plays(CODEX, reads("second"));
+  let builds = async |stage: Stage| {
+    let offered = stage.offered();
+    assert!(offered.contains(&"edit_file".to_owned()), "{offered:?}");
+    assert!(
+      !offered
+        .iter()
+        .any(|tool| tool == "run_command" || tool == "task_output"),
+      "{offered:?}"
+    );
+  };
+  office.cast.plays(CODEX, scene(builds));
+  office.cast.plays(CODEX, says("h", "changed"));
+  let file = office.path("app/.claude/agents/reviewer.md");
+  let gives_it = async move |stage: Stage| {
+    let definitions = stage.turn.tools.definitions();
+    let delegate = definitions.iter().find(|tool| tool.name == "delegate").unwrap();
+    let roles = &delegate.parameters["properties"]["role"];
+    assert_eq!(roles["enum"], json!(["reviewer", "builder", "mine"]));
+    assert!(
+      roles["description"]
+        .as_str()
+        .unwrap()
+        .contains("`reviewer`: Reads a change."),
+      "{roles}"
+    );
+    let order = |role: &str| gives("Codex", role, json!({"role": role}));
+    let said = succeeds(stage.uses("delegate", order("reviewer")).await);
+    let once = " In the file of its role this does not count here: `model: opus`.";
+    assert!(said.contains(once), "{said}");
+    let said = succeeds(stage.uses("delegate", order("Reviewer")).await);
+    assert!(!said.contains("does not count"), "{said}");
+    succeeds(stage.uses("delegate", order("builder")).await);
+
+    refused(
+      stage.uses("delegate", order("tester")).await,
+      "There is no role `tester`. There are `reviewer`, `builder`, `mine`.",
+    );
+    refused(
+      stage.uses("delegate", order("broken")).await,
+      "The file `broken.md` was left out: it does not begin with",
+    );
+    refused(
+      stage.uses("delegate", order("bytes")).await,
+      "The file `bytes.md` was left out: it is not UTF-8 text.",
+    );
+    fs::write(
+      &file,
+      REVIEWER.replace("You review.", "You look.").replace("opus", "haiku"),
+    )
+    .unwrap();
+    let said = succeeds(stage.uses("delegate", order("reviewer")).await);
+    assert!(said.contains("`model: haiku`"), "{said}");
+    fs::write(&file, REVIEWER.replace("Read, Grep", "Frobnicate")).unwrap();
+    refused(
+      stage.uses("delegate", order("reviewer")).await,
+      "it allows only tools that nobody has here.",
+    );
+    fs::remove_file(&file).unwrap();
+    refused(stage.uses("delegate", order("reviewer")).await, "its file is gone.");
+    let again = json!({"agent": "Codex", "helper": 1, "task": "Go on.", "role": "mine"});
+    refused(
+      stage.uses("delegate", again).await,
+      "Helper 1 keeps its role, `reviewer`.",
+    );
+  };
+  office.cast.plays(CLAUDE, scene(gives_it));
+  say(&room, "Use them.", CLAUDE).await;
+  let seen = screen.done().await;
+  let prompts: Vec<_> = given_to(&office, CODEX).into_iter().map(|given| given.prompt).collect();
+  assert_eq!(prompts[0], "You review.\n\nThis is your task:\n\nDo reviewer.");
+  assert!(
+    prompts[2].starts_with("You build.\n") && prompts[3].starts_with("You look.\n"),
+    "{prompts:?}"
+  );
+  let news = helped(&seen);
+  let HelperNews::Begun { terms, task, name, .. } = &news[0].what else {
+    panic!()
+  };
+  let role = terms.role.as_ref().unwrap();
+  assert_eq!(
+    (role.name.as_str(), task.as_str(), name.as_str()),
+    ("reviewer", "Do reviewer.", "reviewer")
+  );
+  assert_eq!(role.only.as_deref().unwrap(), ["read_file", "search"]);
+  assert_eq!(role.not_followed, ["model: opus"]);
+}
+
+#[tokio::test]
+async fn helper_keeps_to_its_role_also_with_tools_that_come_later() {
+  let role = |limits: &str| format!("---\ndescription: Looks.\n{limits}\n---\nYou look.");
+  let careful = role("disallowedTools: mcp__Notes__note_7, mcp__github__delete_repo");
+  let (reader, blind) = (
+    role("tools: Read, mcp__notes__note_8"),
+    role("disallowedTools: ToolSearch"),
+  );
+  let (closed, open) = (role("disallowedTools: mcp__*"), role("tools: Read, mcp__*"));
+  let office = Office::new(&[
+    ("app/.claude/agents/careful.md", &careful),
+    ("app/.claude/agents/reader.md", &reader),
+    ("app/.claude/agents/blind.md", &blind),
+    ("app/.claude/agents/closed.md", &closed),
+    ("app/.claude/agents/open.md", &open),
+  ])
+  .await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  let connected = CancellationToken::new();
+  let note = |number: u32| json!({"name": format!("notes__note_{number}"), "arguments": {}});
+  for (name, has) in [
+    ("careful", &[8][..]),
+    ("reader", &[8]),
+    ("closed", &[]),
+    ("open", &[7, 8]),
+  ] {
+    let is_there = connected.clone();
+    let looks = async move |stage: Stage| {
+      refused(stage.uses("call_tool", note(8)).await, "There is no tool");
+      is_there.cancelled().await;
+      for number in [7, 8] {
+        let answer = stage.uses("call_tool", note(number)).await;
+        match has.contains(&number) {
+          true => drop(succeeds(answer)),
+          false => refused(answer, &format!("There is no tool `notes__note_{number}`")),
+        }
+      }
+      let finds = stage.offered().contains(&"find_tools".to_owned());
+      assert_eq!(finds, !has.is_empty(), "nothing else has to be found");
+      stage.step(Step::Text(format!("{name} keeps to it."))).await;
+    };
+    office.cast.plays_for(CODEX, &format!("Do {name}."), scene(looks));
+  }
+  let is_there = connected.clone();
+  let finds_none = async move |stage: Stage| {
+    is_there.cancelled().await;
+    let offered = stage.offered();
+    assert!(offered.contains(&"read_file".to_owned()), "{offered:?}");
+    assert!(
+      !offered.iter().any(|tool| tool == "find_tools" || tool == "call_tool"),
+      "{offered:?}"
+    );
+    stage.step(Step::Text("blind keeps to it.".into())).await;
+  };
+  office.cast.plays_for(CODEX, "Do blind.", scene(finds_none));
+  let gives_it = async |stage: Stage| {
+    for (role, not_here) in [
+      (
+        "careful",
+        "`disallowedTools: mcp__Notes__note_7`, `disallowedTools: mcp__github__delete_repo`.",
+      ),
+      ("reader", "`tools: mcp__notes__note_8`."),
+      ("blind", ""),
+      ("closed", "`disallowedTools: mcp__*`."),
+      ("open", "`tools: mcp__*`."),
+    ] {
+      let order = gives("Codex", role, json!({"role": role, "background": true}));
+      let said = succeeds(stage.uses("delegate", order).await);
+      assert!(
+        said.contains(not_here) && !said.contains("does not count here"),
+        "{said}"
+      );
+      assert_eq!(
+        said.contains("they count once somebody has"),
+        !not_here.is_empty(),
+        "{said}"
+      );
+    }
+  };
+  office.cast.plays(CLAUDE, scene(gives_it));
+  for _ in 0..5 {
+    office.cast.plays(CLAUDE, says("c", "Good."));
+  }
+  say(&room, "Look.", CLAUDE).await;
+  screen.done().await;
+  until(|| given_to(&office, CODEX).len() == 5).await;
+  let notes = Notes::start().await;
+  office.connects(notes.server()).await;
+  connected.cancel();
+  is_quiet(&room).await;
+  let seen = all_turns(&room, given_to(&office, CLAUDE).len()).await;
+  let mut said: Vec<_> = of_helpers(&seen).into_iter().map(|of| of.said).collect();
+  said.sort_unstable();
+  assert_eq!(
+    said,
+    ["blind", "careful", "closed", "open", "reader"].map(|name| format!("{name} keeps to it."))
+  );
+}
+
+fn never_begins() -> Scene {
+  scene(async |_: Stage| pending::<()>().await)
+}
+
+#[tokio::test]
+async fn helper_keeps_the_text_of_its_role_whatever_becomes_of_the_file() {
+  let office = Office::new(&[("app/.claude/agents/reviewer.md", REVIEWER)]).await;
+  let (room, mut screen, goes_on) = begins(&office, Mode::Autopilot).await;
+  let file = office.path("app/.claude/agents/reviewer.md");
+  let order = json!({"role": "reviewer", "background": true});
+  office.cast.plays(CODEX, never_begins());
+  office
+    .cast
+    .plays(CLAUDE, hands_out(vec![gives("Codex", "review", order)]));
+  say(&room, "Review it.", CLAUDE).await;
+  screen.done().await;
+  let turns = || given_to(&office, CODEX);
+  until(|| turns().len() == 1).await;
+  in_time(room.stop_helper(1)).await;
+
+  let changed = REVIEWER.replace("You review.", "You look.").replace("Grep", "Bash");
+  fs::write(&file, changed).unwrap();
+  office.cast.plays(CODEX, never_begins());
+  room.go_on_helper(1, None).await.unwrap();
+  until(|| turns().len() == 2).await;
+  let works = room.go_on_helper(1, None).await.unwrap_err();
+  assert_eq!(works.told.sentence, "`review` still works.");
+  in_time(room.stop_helper(1)).await;
+
+  fs::remove_file(&file).unwrap();
+  office.cast.plays(CODEX, never_begins());
+  room.go_on_helper(1, None).await.unwrap();
+  until(|| turns().len() == 3).await;
+  in_time(room.stop_helper(1)).await;
+  is_quiet(&room).await;
+
+  // Nothing but the chat knows it now.
+  let chat = room.chat().id();
+  drop((room, screen, goes_on));
+  let room = office.open(chat).await;
+  let _goes_on = goes_on_as_in_rooms(&room);
+  let looks = async |stage: Stage| {
+    assert_eq!(stage.offered(), ["read_file", "search"]);
+    stage.step(Step::Text("It is fine.".into())).await;
+  };
+  office.cast.plays(CODEX, scene(looks));
+  let goes_on = async |stage: Stage| {
+    let on = json!({"agent": "Codex", "helper": 1, "task": "Go on.", "role": "reviewer"});
+    let said = succeeds(stage.uses("delegate", on).await);
+    assert!(
+      said.ends_with("It is fine.") && !said.contains("does not count"),
+      "{said}"
+    );
+  };
+  office.cast.plays(CLAUDE, scene(goes_on));
+  say(&room, "Go on.", CLAUDE).await;
+  is_quiet(&room).await;
+  let turns = turns();
+  assert_eq!(turns.len(), 4);
+  for turn in turns {
+    assert!(turn.prompt.starts_with("You review.\n"), "{}", turn.prompt);
+    assert!(!turn.prompt.contains("You look."), "{}", turn.prompt);
+  }
+}
+
+#[tokio::test]
+async fn helper_without_an_account_is_refused_in_words_for_the_person() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(CODEX, never_begins());
+  office.cast.plays(CLAUDE, hands_out(vec![in_background("docs")]));
+  say(&room, "Go.", CLAUDE).await;
+  screen.done().await;
+  until(|| given_to(&office, CODEX).len() == 1).await;
+  in_time(room.stop_helper(1)).await;
+  office.change(Change::RemoveAccount(CODEX.into())).await;
+  let refused = room.go_on_helper(1, None).await.unwrap_err();
+  assert_eq!(refused.told.key, "helper.no_account");
+  assert_eq!(
+    refused.told.sentence,
+    "There is no account for Codex any more. It needs one in the settings."
+  );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn helpers_are_all_stopped_and_each_can_go_on() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Write).await;
+  room.set_mode(Mode::Autopilot).await.unwrap();
+  let runs = async |stage: Stage| {
+    stage.step(Step::Session("h1".into())).await;
+    let server = json!({"command": "Start-Sleep 600", "run_in_background": true});
+    succeeds(stage.uses("run_command", server).await);
+    stage.uses("run_command", json!({"command": "Start-Sleep 600"})).await;
+  };
+  office.cast.plays_for(CODEX, "Do one.", scene(runs));
+  let asks = async |stage: Stage| {
+    stage.step(Step::Session("h2".into())).await;
+    stage
+      .uses("ask_user", json!({"questions": [{"question": "Which one?"}]}))
+      .await;
+  };
+  office.cast.plays_for(CODEX, "Do two.", scene(asks));
+  for (session, name) in [("h3", "three"), ("h4", "four"), ("h5", "five"), ("h6", "six")] {
+    office
+      .cast
+      .plays_for(CODEX, &format!("Do {name}."), stands_still(session));
+  }
+  let names = ["one", "two", "three", "four", "five", "six", "seven"];
+  office.cast.plays(CLAUDE, hands_out(names.map(in_background).into()));
+  say(&room, "Hand it out.", CLAUDE).await;
+  screen.done().await;
+  let running = |room: &Room| {
+    let tasks = room.tasks().watch();
+    let tasks = tasks.borrow();
+    tasks.iter().filter(|task| !task.state.is_over()).count()
+  };
+  until(|| running(&room) == 2 && room.chat().is_asking(2) && given_to(&office, CODEX).len() == 6).await;
+
+  in_time(room.stop()).await;
+  assert_eq!(running(&room), 0);
+  assert!(!room.chat().is_asking(2));
+  is_quiet(&room).await;
+  let ended = ends(&mut screen, 7).await;
+  assert_eq!(
+    ended,
+    (1..=7).map(|helper| (helper, Ended::Stopped)).collect::<Vec<_>>()
+  );
+  let untold = screen
+    .untold(|untold| untold.of.helper().is_some_and(|of| of.helper == 7))
+    .await;
+  assert_eq!(untold.len(), 7);
+  assert!(
+    untold.iter().all(|untold| untold.held == Some(Held::UntilAWord)),
+    "{untold:?}"
+  );
+  assert_eq!(given_to(&office, CLAUDE).len(), 1);
+
+  office.cast.plays(CODEX, says("h1", "I went on."));
+  office.cast.plays(CODEX, says("h7", "I began."));
+  let goes_on = async |stage: Stage| {
+    let on = |helper: u32| json!({"agent": "Codex", "helper": helper, "task": "Go on."});
+    assert!(succeeds(stage.uses("delegate", on(1)).await).ends_with("I went on."));
+    assert!(succeeds(stage.uses("delegate", on(7)).await).ends_with("I began."));
+  };
+  office.cast.plays(CLAUDE, scene(goes_on));
+  say(&room, "Let them go on.", CLAUDE).await;
+  let seen = screen.done().await;
+  let told = of_helpers(&seen);
+  let helpers: BTreeSet<_> = told.iter().map(|of| of.helper).collect();
+  assert!(told.len() == 7 && helpers == (1..=7).collect(), "{told:?}");
+  assert!(told.iter().all(|of| of.stopped_by.is_none()));
+  let prompt = &given_to(&office, CLAUDE)[1].prompt;
+  assert_eq!(prompt.matches("was stopped by the user after ").count(), 7, "{prompt}");
+  let given = given_to(&office, CODEX);
+  let [.., first, seventh] = &given[..] else { panic!() };
+  assert_eq!(
+    (first.session.as_deref(), first.prompt.as_str()),
+    (Some("h1"), "Go on.")
+  );
+  assert_eq!(seventh.session, None);
+  assert!(
+    seventh.prompt.contains("[Whoever gave you the task]\nDo seven."),
+    "{}",
+    seventh.prompt
+  );
+  assert!(
+    seventh.prompt.ends_with("This is the new message to you:\n\nGo on."),
+    "{}",
+    seventh.prompt
+  );
+}
+
+#[tokio::test]
+async fn helper_that_is_stopped_alone_begins_no_turn() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  let go = CancellationToken::new();
+  office.cast.plays_for(CODEX, "Do docs.", stands_still("h1"));
+  office
+    .cast
+    .plays_for(CODEX, "Do tests.", waits_for(&go, "Done.".into()));
+  office
+    .cast
+    .plays(CLAUDE, hands_out(vec![in_background("docs"), in_background("tests")]));
+  say(&room, "Hand it out.", CLAUDE).await;
+  screen.done().await;
+  until(|| given_to(&office, CODEX).len() == 2).await;
+  in_time(room.stop_helper(1)).await;
+  assert_eq!(ends(&mut screen, 1).await, [(1, Ended::Stopped)]);
+  let untold = screen.untold(|_| true).await;
+  assert_eq!((untold.len(), &untold[0].held), (1, &None));
+  assert!(!room.chat().is_answering());
+
+  // It is told with the next one.
+  office.cast.plays(CLAUDE, says("c", "One is missing."));
+  go.cancel();
+  let told = of_helpers(&screen.done().await);
+  assert_eq!(
+    told.iter().map(|of| (of.helper, of.ended.clone())).collect::<Vec<_>>(),
+    [(1, Ended::Stopped), (2, Ended::Done)]
+  );
+  is_quiet(&room).await;
+}
+
+#[tokio::test]
+async fn helper_is_stopped_by_its_agent_without_a_word_of_the_app() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(CODEX, stands_still("h1"));
+  let stops = async |stage: Stage| {
+    succeeds(stage.uses("delegate", in_background("docs")).await);
+    let busy = json!({"agent": "Codex", "helper": 1, "task": "More."});
+    refused(stage.uses("delegate", busy).await, "Helper 1 still works.");
+    refused(
+      stage.uses("helpers", json!({"stop": 2})).await,
+      "There is no helper 2 in this chat.",
+    );
+    let said = succeeds(stage.uses("helpers", json!({"stop": 1})).await);
+    assert!(
+      said.starts_with("Helper 1 is stopped, with the commands that it had started. It changed no files."),
+      "{said}"
+    );
+    refused(
+      stage.uses("helpers", json!({"stop": 1})).await,
+      "Helper 1 does not work",
+    );
+    let list = succeeds(stage.uses("helpers", json!({})).await);
+    assert_eq!(list, "- Helper 1, `docs`, `Codex`: was stopped.");
+    assert!(stage.hears().await.is_empty());
+  };
+  office.cast.plays(CLAUDE, scene(stops));
+  say(&room, "Go.", CLAUDE).await;
+  let news = helped(&screen.done().await);
+  let [.., by, end] = &news[..] else { panic!() };
+  assert_eq!(by.what, HelperNews::StoppedBy(Stopper::Agent));
+  assert_eq!(end.what, HelperNews::Ended(Ended::Stopped));
+  is_quiet(&room).await;
+}
+
+fn is_at_limit(until: Option<SystemTime>) -> Scene {
+  Box::new(move |stage: Stage| {
+    Box::pin(async move {
+      stage.step(Step::Session("h1".into())).await;
+      stage.step(Step::Text("I begin.".into())).await;
+      Err(AgentError::AtLimit {
+        agent: "Codex".into(),
+        model: None,
+        until,
+      })
+    })
+  })
+}
+
+#[tokio::test]
+async fn helper_at_its_limit_is_told_of_and_goes_on_with_another_account() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  let until_later = SystemTime::now() + Duration::from_secs(3600);
+  office.cast.plays(CODEX, is_at_limit(Some(until_later)));
+  office.cast.plays(CLAUDE, hands_out(vec![in_background("importer")]));
+  office.cast.plays(CLAUDE, says("c", "I wait."));
+  say(&room, "Go.", CLAUDE).await;
+  screen.done().await;
+  let told = of_helpers(&screen.done().await);
+  let [of] = &told[..] else { panic!("{told:?}") };
+  let Ended::Failed(failure) = &of.ended else {
+    panic!("{of:?}")
+  };
+  assert!(matches!(failure.kind, FailureKind::AtLimit { until: Some(_) }));
+  let prompt = given_to(&office, CLAUDE)[1].prompt.clone();
+  assert!(
+    prompt.contains("has failed after ") && prompt.contains(" It can be used again at "),
+    "{prompt}"
+  );
+  is_quiet(&room).await;
+
+  let other = NewAccount {
+    name: "Second".into(),
+    agent: AgentKind::Codex { own_folder: true },
+    key: None,
+    model: Some("small".into()),
+    effort: None,
+  };
+  let settings = office.parts.settings.change(Change::AddAccount(other)).await;
+  let other = settings.unwrap().unwrap();
+  let of_another = room.go_on_helper(1, Some(&with(CLAUDE))).await.unwrap_err();
+  assert!(
+    of_another.told.sentence.contains("take an account of its own agent"),
+    "{of_another:?}"
+  );
+  office.cast.plays(&other, says("h2", "It is imported."));
+  office.cast.plays(CLAUDE, says("c", "Good."));
+  room.go_on_helper(1, Some(&with(&other))).await.unwrap();
+  let told = of_helpers(&screen.done().await);
+  assert_eq!(
+    (told[0].ended.clone(), &*told[0].said, &*told[0].by.account),
+    (Ended::Done, "It is imported.", &*other)
+  );
+  let given = given_to(&office, &other).pop().unwrap();
+  assert_eq!((given.session, given.model.as_deref()), (None, Some("small")));
+  for part in [
+    "Do importer.",
+    "I begin.",
+    "was already done for this message, and then cut off.",
+  ] {
+    assert!(given.prompt.contains(part), "{part}\n\n{}", given.prompt);
+  }
+  is_quiet(&room).await;
+  let done = room.go_on_helper(1, None).await.unwrap_err();
+  assert!(done.told.sentence.contains("`importer` is done"), "{done:?}");
+  assert!(room.go_on_helper(9, None).await.is_err());
+}
+
+#[tokio::test]
+async fn helpers_go_on_while_their_agent_is_at_its_limit() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  let go = CancellationToken::new();
+  office.cast.plays(CODEX, waits_for(&go, "Done.".into()));
+  office.cast.plays(CLAUDE, hands_out(vec![in_background("docs")]));
+  say(&room, "Go.", CLAUDE).await;
+  screen.done().await;
+  let later = SystemTime::now() + Duration::from_secs(600);
+  office.reaches_limit(CLAUDE, None, later).await;
+  go.cancel();
+  let untold = screen.untold(|untold| untold.held.is_some()).await;
+  let Some(Held::Refused(why)) = &untold[0].held else {
+    panic!("{untold:?}")
+  };
+  assert!(matches!(why.kind, FailureKind::AtLimit { .. }), "{why:?}");
+  is_quiet(&room).await;
+  assert_eq!(given_to(&office, CLAUDE).len(), 1);
+}
+
+#[tokio::test]
+async fn helper_is_told_of_to_the_agent_that_gave_it_the_task() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  let go = CancellationToken::new();
+  let help = waits_for(&go, "Done.".into());
+  office.cast.plays(
+    CLAUDE,
+    hands_out(vec![gives("Claude Code", "docs", json!({"background": true}))]),
+  );
+  office.cast.plays(CLAUDE, help);
+  say(&room, "Go.", CLAUDE).await;
+  screen.done().await;
+  until(|| given_to(&office, CLAUDE).len() == 2).await;
+
+  // Somebody has turned to another agent meanwhile.
+  let lets_go = go.clone();
+  let other = async move |stage: Stage| {
+    lets_go.cancel();
+    until(|| !stage.offered().is_empty()).await;
+    for _ in 0..5 {
+      succeeds(stage.uses("list_tasks", json!({})).await);
+      assert!(stage.hears().await.is_empty());
+    }
+  };
+  office.cast.plays(CODEX, scene(other));
+  office.cast.plays(CLAUDE, says("c", "Good."));
+  say(&room, "Something else.", CODEX).await;
+  let seen = screen.done().await;
+  assert!(of_helpers(&seen).is_empty(), "{seen:?}");
+  let seen = screen.done().await;
+  assert_eq!(of_helpers(&seen).len(), 1);
+  assert!(
+    seen
+      .iter()
+      .any(|what| matches!(what, What::Begun(by) if by.agent == "Claude Code"))
+  );
+  is_quiet(&room).await;
+}
+
+fn in_the_background(command: &str) -> Value {
+  json!({"command": command, "run_in_background": true})
+}
+
+fn runs_two_commands(begin: &CancellationToken, end: PathBuf) -> Scene {
+  let begin = begin.clone();
+  scene(async move |stage: Stage| {
+    begin.cancelled().await;
+    let said = succeeds(stage.uses("run_command", in_the_background("'the first'")).await);
+    assert!(
+      said
+        .contains(" You are told when it ends, as long as you work; after that the one who gave you the task is told."),
+      "{said}"
+    );
+    let told = async {
+      loop {
+        if let Some(told) = stage.hears().await.pop() {
+          return told.text;
+        }
+        succeeds(stage.uses("list_tasks", json!({})).await);
+      }
+    };
+    let told = in_time(told).await;
+    assert!(told.contains("the first"), "{told}");
+    let last = format!(
+      "while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 20 }}; 'the last'",
+      end.display()
+    );
+    succeeds(stage.uses("run_command", in_the_background(&last)).await);
+  })
+}
+
+fn commands_told_to(agent: &str, seen: &[What]) -> Vec<String> {
+  let mut told = Vec::new();
+  let mut works = None;
+  let mut waits = Vec::new();
+  for what in seen {
+    match what {
+      What::Woken(all) => waits.extend(all.iter().filter_map(Became::task).cloned()),
+      What::WokenMeanwhile(all) if works == Some(agent) => {
+        told.extend(all.iter().filter_map(Became::task).cloned());
+      }
+      What::Begun(by) => {
+        works = Some(by.agent.as_str());
+        let waited = std::mem::take(&mut waits);
+        told.extend(waited.into_iter().filter(|_| by.agent == agent));
+      }
+      _ => {}
+    }
+  }
+  told.into_iter().map(|of| of.printed.trim().to_owned()).collect()
+}
+
+async fn all_turns(room: &Arc<Room>, count: usize) -> Vec<What> {
+  let mut screen = Screen::of(room);
+  let mut seen = Vec::new();
+  for _ in 0..count {
+    seen.extend(screen.done().await);
+  }
+  seen
+}
+
+#[tokio::test]
+async fn helper_is_told_of_its_commands_after_the_turn_and_then_the_one_it_works_for() {
+  for another_works in [false, true] {
+    let office = Office::new(&[]).await;
+    let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+    let (begin, other_ends) = (CancellationToken::new(), CancellationToken::new());
+    let end = office.path("end");
+    office
+      .cast
+      .plays_for(CODEX, "Do tests.", runs_two_commands(&begin, end.clone()));
+    office.cast.plays(CLAUDE, hands_out(vec![in_background("tests")]));
+    for _ in 0..2 {
+      office.cast.plays(CLAUDE, says("c", "Good."));
+    }
+    say(&room, "Go.", CLAUDE).await;
+    screen.done().await;
+    if another_works {
+      let ends = other_ends.clone();
+      let other = async move |stage: Stage| {
+        ends.cancelled().await;
+        assert!(stage.hears().await.is_empty());
+      };
+      office.cast.plays_for(CODEX, "Something else.", scene(other));
+      say(&room, "Something else.", CODEX).await;
+      until(|| given_to(&office, CODEX).len() == 2).await;
+    }
+    begin.cancel();
+    assert_eq!(ends(&mut screen, 1).await, [(1, Ended::Done)]);
+    fs::write(end, "").unwrap();
+    if another_works {
+      let untold = screen.untold(|untold| untold.of.task().is_some()).await;
+      assert!(
+        untold.iter().all(|untold| untold.by.agent == "Claude Code"),
+        "{untold:?}"
+      );
+    }
+    other_ends.cancel();
+    is_quiet(&room).await;
+
+    let turns = given_to(&office, CLAUDE).len() + usize::from(another_works);
+    let seen = all_turns(&room, turns).await;
+    let heard = helped(&seen).into_iter().filter_map(|news| match news.what {
+      HelperNews::Woken(all) => Some(all),
+      _ => None,
+    });
+    assert_eq!(heard.flatten().map(|of| of.task).collect::<Vec<_>>(), [1]);
+    assert_eq!(commands_told_to("Claude Code", &seen), ["the last"]);
+    assert!(commands_told_to("Codex", &seen).is_empty());
+  }
+}
+
+#[tokio::test]
+async fn helper_that_the_person_lets_go_on_is_told_of_its_commands_too() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(CODEX, stands_still("h1"));
+  office.cast.plays(CLAUDE, hands_out(vec![in_background("tests")]));
+  say(&room, "Go.", CLAUDE).await;
+  screen.done().await;
+  until(|| given_to(&office, CODEX).len() == 1).await;
+  in_time(room.stop_helper(1)).await;
+  is_quiet(&room).await;
+
+  let (begin, end) = (CancellationToken::new(), office.path("end"));
+  begin.cancel();
+  office.cast.plays(CODEX, runs_two_commands(&begin, end.clone()));
+  for _ in 0..2 {
+    office.cast.plays(CLAUDE, says("c", "Good."));
+  }
+  room.go_on_helper(1, None).await.unwrap();
+  assert_eq!(ends(&mut screen, 2).await, [(1, Ended::Stopped), (1, Ended::Done)]);
+  fs::write(end, "").unwrap();
+  is_quiet(&room).await;
+  let seen = all_turns(&room, given_to(&office, CLAUDE).len()).await;
+  assert_eq!(commands_told_to("Claude Code", &seen), ["the last"]);
+}
+
+#[tokio::test]
+async fn helper_that_is_done_as_the_person_writes_is_told_with_that() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  let go = CancellationToken::new();
+  office.cast.plays(CODEX, waits_for(&go, "Done.".into()));
+  office.cast.plays(CLAUDE, hands_out(vec![in_background("docs")]));
+  say(&room, "Go.", CLAUDE).await;
+  screen.done().await;
+  until(|| given_to(&office, CODEX).len() == 1).await;
+  go.cancel();
+  screen.untold(|_| true).await;
+  office.cast.plays(CLAUDE, says("c", "Good."));
+  office.cast.plays(CLAUDE, says("c", "Good."));
+  say(&room, "And now?", CLAUDE).await;
+  let seen = screen.done().await;
+  assert_eq!(of_helpers(&seen).len(), 1);
+  is_quiet(&room).await;
+  let all: Vec<_> = given_to(&office, CLAUDE)
+    .into_iter()
+    .map(|given| given.prompt)
+    .collect();
+  assert_eq!(all.concat().matches("`Codex`), is done after ").count(), 1, "{all:?}");
+}
+
+#[tokio::test]
+async fn helper_that_says_five_megabytes_is_told_in_short_and_shown_whole() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  let much = format!("the beginning {} the end", "\u{e4}".repeat(5 << 19));
+  let length = much.len();
+  let go = CancellationToken::new();
+  go.cancel();
+  office.cast.plays(CODEX, waits_for(&go, much));
+  office.cast.plays(CLAUDE, hands_out(vec![in_background("much")]));
+  office.cast.plays(CLAUDE, says("c", "That is much."));
+  say(&room, "Go.", CLAUDE).await;
+  let mut seen = screen.done().await;
+  seen.extend(screen.done().await);
+  let prompt = given_to(&office, CLAUDE).pop().unwrap().prompt;
+  assert!(prompt.len() < 40 * 1024, "{}", prompt.len());
+  assert!(prompt.contains("the beginning \u{e4}") && prompt.contains("\u{e4} the end\n-----"));
+  assert!(prompt.contains(" KB in the middle are left out here. Ask the helper for what you miss."));
+  let whole = helped(&seen).into_iter().filter_map(|news| match news.what {
+    HelperNews::Step(Step::Text(text)) => Some(text.len()),
+    _ => None,
+  });
+  assert_eq!(whole.sum::<usize>(), length);
+  is_quiet(&room).await;
+}
+
+#[tokio::test]
+async fn helper_ends_with_a_turn_that_has_failed_and_its_agent_is_told() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(CODEX, stands_still("h1"));
+  let cast = office.cast.clone();
+  let fails: Scene = Box::new(move |stage: Stage| {
+    Box::pin(async move {
+      let begun = until(|| cast.given().iter().any(|given| given.account == CODEX));
+      let gives_it = stage.uses("delegate", gives("Codex", "docs", json!({})));
+      let _ = select(pin!(gives_it), pin!(begun)).await;
+      Err(AgentError::AtLimit {
+        agent: "Claude Code".into(),
+        model: None,
+        until: None,
+      })
+    })
+  });
+  office.cast.plays(CLAUDE, fails);
+  say(&room, "Go.", CLAUDE).await;
+  let is_stopped = |what: &What| {
+    matches!(
+      what,
+      What::Helped(Helped {
+        what: HelperNews::StoppedBy(Stopper::EndOfTurn),
+        ..
+      })
+    )
+  };
+  screen.until(is_stopped).await;
+  is_quiet(&room).await;
+  office.cast.plays(CLAUDE, says("c", "I see."));
+  say(&room, "Go on.", CLAUDE).await;
+  let seen = screen.until(|what| matches!(what, What::Ended(Ended::Done))).await;
+  let seen: Vec<_> = seen.into_iter().map(|(_, what)| what).collect();
+  assert_eq!(of_helpers(&seen)[0].stopped_by, Some(Stopper::EndOfTurn));
+  let prompt = given_to(&office, CLAUDE).pop().unwrap().prompt;
+  assert!(prompt.contains("for nobody waited for it any more"), "{prompt}");
+}
+
+async fn with_repository(files: &[(&str, &str)]) -> Office {
+  let office = Office::new(files).await;
+  let project = office.path("app");
+  git(&project, &["init", "--quiet", "--initial-branch=main"]);
+  commit(&project, &[("a.txt", "one\n"), (".gitignore", ".env\n")]);
+  office
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn helpers_change_the_same_file_each_in_a_worktree_of_its_own() {
+  let office = with_repository(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  for text in ["first", "second"] {
+    let builds = async move |stage: Stage| {
+      assert!(
+        stage.turn.instructions.contains("a copy with the branch `winter"),
+        "{}",
+        stage.turn.instructions
+      );
+      succeeds(stage.uses("read_file", json!({"path": "a.txt"})).await);
+      succeeds(stage.uses("edit_file", edit("a.txt", "one", text)).await);
+      succeeds(stage.uses("run_command", commits(text)).await);
+      succeeds(
+        stage
+          .uses("write_file", json!({"path": "left.txt", "content": "x"}))
+          .await,
+      );
+      stage.step(Step::Text(format!("It is {text}."))).await;
+    };
+    office.cast.plays(CODEX, scene(builds));
+  }
+  let project = office.path("app");
+  let gives_it = async move |stage: Stage| {
+    let order = || gives("Codex", "winter", json!({"worktree": true}));
+    let both = join(stage.uses("delegate", order()), stage.uses("delegate", order())).await;
+    let mut both = [succeeds(both.0), succeeds(both.1)];
+    both.sort_by_key(|said| said.contains("`winter-2`"));
+    for (said, branch) in both.into_iter().zip(["winter", "winter-2"]) {
+      let left = format!(r"\.simpleharness\worktrees\{branch}`, on the branch `{branch}`, with 1 commit (`");
+      assert!(said.contains(&left), "{said}");
+      assert!(said.contains(" 1 file in it is not committed: `left.txt`."), "{said}");
+      git(&project, &["cat-file", "-e", branch]);
+    }
+    let merged = succeeds(
+      stage
+        .uses("run_command", json!({"command": "git merge --quiet winter"}))
+        .await,
+    );
+    assert!(merged.starts_with("Exit code 0"), "{merged}");
+  };
+  office.cast.plays(CLAUDE, scene(gives_it));
+  say(&room, "Build it twice.", CLAUDE).await;
+  let seen = screen.done().await;
+  let news = helped(&seen);
+  let begun = news.iter().filter_map(|news| match &news.what {
+    HelperNews::Begun { name, terms, .. } => Some((name.as_str(), terms.worktree.is_some())),
+    _ => None,
+  });
+  assert_eq!(begun.collect::<Vec<_>>(), [("winter", true), ("winter 2", true)]);
+  let stages = |helper: u32| {
+    let own = news.iter().filter(move |news| news.helper == helper);
+    let own = own.filter_map(|news| match news.what {
+      HelperNews::Stage(stage) => Some(stage),
+      _ => None,
+    });
+    own.collect::<Vec<_>>()
+  };
+  assert_eq!(
+    [stages(1), stages(2)],
+    [
+      [Stands::MakesWorktree, Stands::Works],
+      [Stands::MakesWorktree, Stands::Works]
+    ]
+  );
+
+  // The list of the chat has the files of both, and none is taken for that of the project.
+  let files = room.chat().changed_files().borrow().clone();
+  let mut paths: Vec<_> = files.iter().map(|file| file.path.clone()).collect();
+  paths.sort_unstable();
+  let place = office.shown("app/.simpleharness/worktrees");
+  let expected = [
+    r"winter-2\a.txt",
+    r"winter-2\left.txt",
+    r"winter\a.txt",
+    r"winter\left.txt",
+  ];
+  assert_eq!(paths, expected.map(|file| format!(r"{place}\{file}")));
+
+  // Going back takes nothing back in them, and they stay with the chat.
+  let first = screen_number_of_the_first_message(&room).await;
+  let (_, stay) = room.go_back(first, paths.iter().cloned().collect()).await.unwrap();
+  assert_eq!(stay.len(), 4, "{stay:?}");
+  let changed = ["winter", "winter-2"].map(|name| {
+    let file = office.path(&format!("app/.simpleharness/worktrees/{name}/a.txt"));
+    fs::read_to_string(file).unwrap().trim_end().to_owned()
+  });
+  assert_eq!(
+    BTreeSet::from(changed),
+    ["first", "second"].map(ToOwned::to_owned).into()
+  );
+  let left = office.parts.worktrees.of_helpers(room.chat().id()).await.unwrap();
+  assert_eq!(left.iter().map(|own| own.helper).collect::<Vec<_>>(), [None, None]);
+}
+
+async fn screen_number_of_the_first_message(room: &Arc<Room>) -> u64 {
+  let mut screen = Screen::of(room);
+  let seen = screen.until(|what| matches!(what, What::Said(_))).await;
+  seen.last().unwrap().0
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn helper_goes_on_in_its_worktree_and_reads_what_its_agent_may_not_change_there() {
+  let office = with_repository(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Write).await;
+  let project = office.shown("app");
+  let inside = async move |stage: Stage| {
+    stage.step(Step::Session("h1".into())).await;
+    succeeds(stage.uses("write_file", json!({"path": "b.txt", "content": "b"})).await);
+    // The folder of its agent is outside for it.
+    let answer = stage
+      .uses(
+        "write_file",
+        json!({"path": format!(r"{project}\c.txt"), "content": "c"}),
+      )
+      .await;
+    refused(answer, "The user said no");
+  };
+  office.cast.plays(CODEX, scene(inside));
+  let again = async |stage: Stage| {
+    // It has read this file before, so it may change it.
+    succeeds(stage.uses("edit_file", edit("b.txt", "b", "bb")).await);
+  };
+  office.cast.plays(CODEX, scene(again));
+  let gives_it = async |stage: Stage| {
+    succeeds(
+      stage
+        .uses("delegate", gives("Codex", "winter", json!({"worktree": true})))
+        .await,
+    );
+    let own = json!({"path": ".simpleharness/worktrees/winter/b.txt"});
+    assert!(succeeds(stage.uses("read_file", own).await).contains("\tb"));
+    let on = json!({"agent": "Codex", "helper": 1, "task": "Again.", "worktree": true});
+    succeeds(stage.uses("delegate", on).await);
+  };
+  office.cast.plays(CLAUDE, scene(gives_it));
+  say(&room, "Build it.", CLAUDE).await;
+  let (number, approval) = screen.approval().await;
+  let [
+    Need::Change {
+      outside: true, path, ..
+    },
+  ] = &approval.needs[..]
+  else {
+    panic!("{approval:?}")
+  };
+  assert!(path.ends_with(r"app\c.txt"), "{path}");
+  let deny = Reply::Decision(Decision::Deny { why: None });
+  room.answer(number, deny).await.unwrap();
+  screen.done().await;
+  assert_eq!(
+    fs::read_to_string(office.path("app/.simpleharness/worktrees/winter/b.txt")).unwrap(),
+    "bb"
+  );
+  assert!(!office.path("app/b.txt").exists() && !office.path("app/c.txt").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn helper_in_a_worktree_gets_no_yes_for_the_folder_of_its_agent() {
+  let write = json!({"path": "b.txt", "content": "b"});
+  let reset = json!({"command": "git reset --hard"});
+  let is_command: fn(&Offer) -> bool = |offer| matches!(offer, Offer::Command(_));
+  let is_tool: fn(&Offer) -> bool = |offer| matches!(offer, Offer::Tool(_));
+  for (mode, tool, arguments, for_the_chat) in [
+    (Mode::Write, "run_command", reset, is_command),
+    (Mode::Read, "write_file", write, is_tool),
+  ] {
+    let office = with_repository(&[]).await;
+    let (room, mut screen, _goes_on) = begins(&office, mode).await;
+    let uses = async move |stage: Stage| drop(succeeds(stage.uses(tool, arguments).await));
+    for _ in 0..2 {
+      office.cast.plays(CODEX, scene(uses.clone()));
+    }
+    let gives_it = async move |stage: Stage| {
+      for _ in 0..2 {
+        succeeds(
+          stage
+            .uses("delegate", gives("Codex", "winter", json!({"worktree": true})))
+            .await,
+        );
+      }
+      uses(stage).await;
+    };
+    office.cast.plays(CLAUDE, scene(gives_it));
+    say(&room, "Go.", CLAUDE).await;
+    let mut asked = Vec::new();
+    for _ in 0..2 {
+      let seen = screen.until(|what| matches!(what, What::Asked { .. })).await;
+      let Some((
+        number,
+        What::Asked {
+          who,
+          question: Question::Approval(approval),
+        },
+      )) = seen.into_iter().last()
+      else {
+        panic!("it asks for an approval")
+      };
+      asked.push(who.helper);
+      let offer = approval.offers.iter().position(for_the_chat);
+      assert!(offer.is_some(), "{approval:?}");
+      let allow = Reply::Decision(Decision::Allow { offer });
+      room.answer(number, allow).await.unwrap();
+    }
+    assert_eq!(asked, [Some(1), None], "{tool}");
+    let seen = screen.done().await;
+    assert!(!seen.iter().any(|what| matches!(what, What::Asked { .. })), "{seen:?}");
+  }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn helper_in_a_worktree_may_run_there_what_its_agent_may_in_the_folder_of_the_chat() {
+  let office = with_repository(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Write).await;
+  let runs = async |stage: Stage| drop(succeeds(stage.uses("run_command", json!({"command": "'same'"})).await));
+  office.cast.plays(CODEX, scene(runs));
+  let gives_it = async move |stage: Stage| {
+    succeeds(stage.uses("run_command", json!({"command": "'same'"})).await);
+    let order = gives("Codex", "winter", json!({"worktree": true}));
+    succeeds(stage.uses("delegate", order).await);
+  };
+  office.cast.plays(CLAUDE, scene(gives_it));
+  say(&room, "Go.", CLAUDE).await;
+  screen.allow(|offer| matches!(offer, Offer::Command(_))).await;
+  let seen = screen.done().await;
+  assert!(!seen.iter().any(|what| matches!(what, What::Asked { .. })), "{seen:?}");
+}
+
+#[tokio::test]
+async fn helper_gets_no_worktree_where_none_can_be_made() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  let gives_it = async |stage: Stage| {
+    let order = gives("Codex", "winter", json!({"worktree": true}));
+    let answer = stage.uses("delegate", order).await;
+    refused(
+      answer,
+      "No worktree can be made here: A worktree needs git, and this project has no repository.",
+    );
+  };
+  office.cast.plays(CLAUDE, scene(gives_it));
+  say(&room, "Build it.", CLAUDE).await;
+  assert!(helped(&screen.done().await).is_empty());
+
+  let office = with_repository(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  let gives_it = async |stage: Stage| {
+    let order = gives("Codex", "winter", json!({"worktree": true}));
+    refused(
+      stage.uses("delegate", order).await,
+      "the user wants to see a plan first",
+    );
+  };
+  office.cast.plays(CLAUDE, scene(gives_it));
+  let plan = Message {
+    command: Some(Slash::Plan),
+    ..message("/plan Build it.")
+  };
+  let given_up = CancellationToken::new();
+  room.say(plan, &with(CLAUDE), None, &given_up).await.unwrap();
+  screen.done().await;
+  assert!(!office.path("app/.simpleharness").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn helpers_in_one_folder_change_it_one_after_the_other_and_read_meanwhile() {
+  let office = Office::new(&[("app/a.txt", "one\n")]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  let begun = CancellationToken::new();
+  let begins_to_change = begun.clone();
+  let changes = async move |stage: Stage| {
+    let command =
+      "Set-Content begun x; while (!(Test-Path go)) { Start-Sleep -Milliseconds 20 }; Set-Content b.txt first";
+    succeeds(stage.uses("run_command", json!({"command": command})).await);
+    begins_to_change.cancelled().await;
+  };
+  let project = office.path("app");
+  let also_changes = async move |stage: Stage| {
+    until(|| project.join("begun").exists()).await;
+    begun.cancel();
+    refused(
+      stage
+        .uses("write_file", json!({"path": "b.txt", "content": "second"}))
+        .await,
+      "You have not read `b.txt`.",
+    );
+  };
+  let project = office.path("app");
+  let reads = async move |stage: Stage| {
+    until(|| project.join("begun").exists()).await;
+    succeeds(stage.uses("read_file", json!({"path": "a.txt"})).await);
+    fs::write(project.join("go"), "").unwrap();
+  };
+  office.cast.plays(CODEX, scene(changes));
+  office.cast.plays(CODEX, scene(also_changes));
+  office.cast.plays(CODEX, scene(reads));
+  let all = async |stage: Stage| {
+    let order = |name: &str| stage.uses("delegate", gives("Codex", name, json!({})));
+    let all = join_all([order("one"), order("two"), order("three")]).await;
+    all.into_iter().for_each(|answer| drop(succeeds(answer)));
+  };
+  office.cast.plays(CLAUDE, scene(all));
+  say(&room, "Go.", CLAUDE).await;
+  screen.done().await;
+  assert_eq!(fs::read_to_string(office.path("app/b.txt")).unwrap().trim(), "first");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn helper_that_is_done_as_the_turn_ends_is_told_of_once() {
+  for _ in 0..12 {
+    let office = Office::new(&[]).await;
+    let (room, _, _goes_on) = begins(&office, Mode::Autopilot).await;
+    let go = CancellationToken::new();
+    office.cast.plays(CODEX, waits_for(&go, "Done.".into()));
+    let ends = async move |stage: Stage| {
+      succeeds(stage.uses("delegate", in_background("docs")).await);
+      go.cancel();
+      stage.hears().await;
+    };
+    office.cast.plays(CLAUDE, scene(ends));
+    office.cast.plays(CLAUDE, says("c", "Good."));
+    say(&room, "Go.", CLAUDE).await;
+    is_quiet(&room).await;
+    let mut screen = Screen::of(&room);
+    let mut told = Vec::new();
+    for _ in given_to(&office, CLAUDE) {
+      told.extend(of_helpers(&screen.done().await));
+    }
+    assert_eq!(told.len(), 1, "{told:?}");
+  }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn helper_that_is_done_as_all_is_stopped_begins_no_turn_after_that() {
+  for _ in 0..12 {
+    let office = Office::new(&[]).await;
+    let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+    let go = CancellationToken::new();
+    office.cast.plays(CODEX, waits_for(&go, "Done.".into()));
+    office.cast.plays(CLAUDE, hands_out(vec![in_background("docs")]));
+    office.cast.plays(CLAUDE, stands_still("c"));
+    say(&room, "Go.", CLAUDE).await;
+    screen.done().await;
+    until(|| given_to(&office, CODEX).len() == 1).await;
+    join(async { go.cancel() }, in_time(room.stop())).await;
+    let turns = given_to(&office, CLAUDE).len();
+    is_quiet(&room).await;
+    assert_eq!(given_to(&office, CLAUDE).len(), turns);
+  }
+}
+
+#[tokio::test]
+async fn helper_whose_account_is_signed_out_is_left_to_the_person() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  let signed_out: Scene = Box::new(|_| {
+    Box::pin(async {
+      Err(AgentError::SignedOut {
+        agent: "Codex",
+        command: "codex login",
+      })
+    })
+  });
+  office.cast.plays(CODEX, signed_out);
+  office.cast.plays(CLAUDE, hands_out(vec![in_background("docs")]));
+  office.cast.plays(CLAUDE, says("c", "Sign in first."));
+  say(&room, "Go.", CLAUDE).await;
+  screen.done().await;
+  let told = of_helpers(&screen.done().await);
+  assert!(matches!(&told[0].ended, Ended::Failed(failure) if failure.kind == FailureKind::SignedOut));
+  let prompt = given_to(&office, CLAUDE).pop().unwrap().prompt;
+  assert!(prompt.contains("Only the user can put that right."), "{prompt}");
+}

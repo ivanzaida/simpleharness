@@ -64,8 +64,8 @@ impl Stage {
   pub fn with(world: World) -> Self {
     let clock = Clock::standing(scene::now(), scene::zone());
     let here = Arc::new(Here::new(world, clock.clone()));
-    let (moving, asked) = (here.clone(), here.clone());
-    let backstage = Backstage::with(clock, move || moving.moves(), move || last_asked(&asked));
+    let asked = here.clone();
+    let backstage = Backstage::with(clock, move || last_asked(&asked));
     backstage.runtime().spawn(here.clone().tells());
     Self {
       here,

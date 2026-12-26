@@ -166,6 +166,16 @@
     "changed_since": "something was added to this worktree that you have not been told of. Nothing was removed: look at it again",
     "holds_another": "another worktree lies in this one, `{{folder}}`, and would go with it. Remove that one first"
   },
+  "helper": {
+    "gone": "This helper is no longer there.",
+    "works": "`{{name}}` still works.",
+    "done": "`{{name}}` is done. Tell its agent what else it should do.",
+    "worktree_in_hand": "The worktree of `{{name}}` is just being removed or restored. Try again in a moment.",
+    "no_account": "There is no account for {{agent}} any more. It needs one in the settings.",
+    "of_older_version": "`{{name}}` is from an older version of simpleharness and cannot go on. Ask its agent to give the task away again.",
+    "of_another_agent": "This helper cannot go on with {{agent}}: take an account of its own agent.",
+    "worktree_gone": "The worktree of this helper is no longer there: `{{folder}}`. Restore it, or have the task given to a new helper."
+  },
   "command": {
     "not_at_the_beginning": "This message has to begin with `/{{name}}`.",
     "plan_without_words": "Write behind `/plan` what the plan is for.",

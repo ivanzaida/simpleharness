@@ -17,6 +17,10 @@ use crate::scripts::uses::Uses;
 pub trait Tool: Send + Sync + 'static {
   fn definition(&self) -> ToolDefinition;
 
+  fn names_in_roles(&self) -> Vec<String> {
+    vec![self.definition().name]
+  }
+
   /// Not told to the model with every request, but found through `find_tools`.
   fn on_demand(&self) -> bool {
     false

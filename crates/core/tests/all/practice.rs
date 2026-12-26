@@ -13,6 +13,7 @@ use simpleharness_link::agent::{AccountUsage, Amount, Credits, Unsaid};
 use simpleharness_link::approval::{Decision, Mode, Need, Offer, Part};
 use simpleharness_link::chat::{ChatId, Compacted, Entry, Goes, Message, Now, Question, Reply as Answer, What};
 use simpleharness_link::commands::{Command as Slash, Whose};
+use simpleharness_link::helper::OfHelper;
 use simpleharness_link::later::Every;
 use simpleharness_link::local::Local;
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Until};
@@ -24,7 +25,9 @@ use simpleharness_link::scripts::{Allows, FaultKind, NotNamed, ScriptEnded, Scri
 use simpleharness_link::server::{Server, ServerPlace, ServerState};
 use simpleharness_link::settings::{AgentKind, Change, NewAccount, ServerForm, Settings, Typed, deepseek};
 use simpleharness_link::task::TaskState;
-use simpleharness_link::turn::{Ended, Failure, FailureKind, HelperNews, Image, Step, SumsUp, ToolAnswer, ToolCall};
+use simpleharness_link::turn::{
+  Ended, Failure, FailureKind, Helped, HelperNews, Image, Step, SumsUp, ToolAnswer, ToolCall,
+};
 use simpleharness_link::window::Link;
 use simpleharness_link::woken::{Held, OfTask};
 use simpleharness_link::worktree::Stand;
@@ -46,7 +49,7 @@ use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const WORDS: [&str; 30] = [
+const WORDS: [&str; 34] = [
   "read",
   "edit",
   "commit",
@@ -64,6 +67,10 @@ const WORDS: [&str; 30] = [
   "plan",
   "propose",
   "delegate",
+  "pair",
+  "helpers",
+  "crowd",
+  "review",
   "later",
   "page",
   "browser",
@@ -871,7 +878,7 @@ async fn practice_leaves_a_command_running() {
 
 fn news(what: &What) -> Option<&OfTask> {
   match what {
-    What::Woken(all) | What::WokenMeanwhile(all) => all.first(),
+    What::Woken(all) | What::WokenMeanwhile(all) => all.first()?.task(),
     _ => None,
   }
 }
@@ -1153,6 +1160,172 @@ async fn practice_gives_work_to_another_agent() {
   chatting.screen.change(Change::Delegation(false)).await;
   assert_eq!(chatting.say_and_allow("delegate").await, []);
   assert_eq!(chatting.tools(), [""; 0]);
+}
+
+fn helped(open: &Opened) -> Vec<Helped> {
+  let news = open.entries.iter().filter_map(|entry| match &entry.what {
+    What::Helped(helped) => Some(helped.clone()),
+    _ => None,
+  });
+  news.collect()
+}
+
+fn end_of(open: &Opened, helper: u32) -> Option<Ended> {
+  let news = helped(open).into_iter().rev();
+  let mut own = news.filter(|news| news.helper == helper);
+  own.find_map(|news| match news.what {
+    HelperNews::Ended(ended) => Some(ended),
+    _ => None,
+  })
+}
+
+fn told_of(open: &Opened) -> Vec<OfHelper> {
+  let told = open.entries.iter().filter_map(|entry| match &entry.what {
+    What::Woken(all) | What::WokenMeanwhile(all) => Some(all),
+    _ => None,
+  });
+  told.flatten().filter_map(|of| of.helper().cloned()).collect()
+}
+
+#[tokio::test]
+async fn practice_gives_two_tasks_away_at_once() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  assert_eq!(chatting.say_and_allow("pair").await, []);
+  let steps: Vec<_> = chatting
+    .since()
+    .into_iter()
+    .filter_map(|what| match what {
+      What::Step(Step::ToolCall(call)) => Some((call.id, true)),
+      What::Step(Step::ToolResult { id, .. }) => Some((id, false)),
+      _ => None,
+    })
+    .collect();
+  let [(one, true), (two, true), (_, false), (_, false)] = &steps[..] else {
+    panic!("{steps:?}")
+  };
+  assert_ne!(one, two);
+  assert!(
+    chatting.text().ends_with("2 of 2 are done with it."),
+    "{}",
+    chatting.text()
+  );
+}
+
+#[tokio::test]
+async fn practice_has_its_work_reviewed_by_one_that_only_reads() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Write)).await;
+  let before = chatting.read("src/import/csv.rs");
+  assert_eq!(chatting.say_and_allow("review").await, []);
+  assert_eq!(chatting.read("src/import/csv.rs"), before);
+  let said = chatting.text();
+  assert!(said.contains("> That did not go: There is no tool"), "{said}");
+  let not_followed = "In the file of its role this does not count here: ";
+  assert!(chatting.answer_of("delegate").text.contains(not_followed));
+  let news = helped(chatting.open());
+  let HelperNews::Begun { terms, .. } = &news[0].what else {
+    panic!("{news:?}")
+  };
+  assert!(terms.read_only && terms.role.as_ref().is_some_and(|role| role.name == "reviewer"));
+}
+
+#[tokio::test]
+async fn practice_has_a_crowd_of_helpers_that_ends_with_one_stop() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  let chat = chatting.chat;
+  chatting.say("crowd").await;
+  let is_there = |screen: &Screen| {
+    let open = &screen.open[&chat];
+    let asks = |entry: &Entry| matches!(&entry.what, What::Asked { who, .. } if who.helper == Some(4));
+    open.entries.iter().any(asks) && end_of(open, 2).is_some() && end_of(open, 3).is_some()
+  };
+  chatting.screen.until(is_there).await;
+  let Some(Ended::Failed(limit)) = end_of(chatting.open(), 2) else {
+    panic!("it meets its limit")
+  };
+  assert!(matches!(limit.kind, FailureKind::AtLimit { until: Some(_) }));
+  chatting.screen.done(Ask::Stop(chat)).await;
+  let all_have_ended = |screen: &Screen| (1..=10).all(|helper| end_of(&screen.open[&chat], helper).is_some());
+  chatting.screen.until(all_have_ended).await;
+  assert_eq!(end_of(chatting.open(), 4), Some(Ended::Stopped));
+  chatting
+    .screen
+    .until(|screen| screen.now(chat) == Some(Now::Idle))
+    .await;
+
+  let go_on = Ask::GoOnHelper {
+    chat,
+    helper: 2,
+    with: None,
+  };
+  chatting.screen.done(go_on).await;
+  chatting
+    .screen
+    .until(|screen| end_of(&screen.open[&chat], 2) == Some(Ended::Done))
+    .await;
+  let of = |open: &Opened| {
+    told_of(open)
+      .into_iter()
+      .rev()
+      .find(|of| of.helper == 2 && of.ended == Ended::Done)
+  };
+  chatting.screen.until(|screen| of(&screen.open[&chat]).is_some()).await;
+  let said = of(chatting.open()).unwrap().said;
+  assert!(said.contains("This time it went well"), "{said}");
+  chatting.screen.done(Ask::StopAll).await;
+}
+
+#[tokio::test]
+async fn practice_builds_in_worktrees_and_is_told_of_what_was_cut_off() {
+  let mut practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Autopilot)).await;
+  let chat = chatting.chat;
+  git(&chatting.project, &["init", "--quiet", "--initial-branch=main"]);
+  commit(&chatting.project, &[]);
+  chatting.say("helpers").await;
+  let both_are_told = |screen: &Screen| {
+    let open = &screen.open[&chat];
+    let begun = open.entries.iter().filter(|entry| matches!(entry.what, What::Begun(_)));
+    let told: BTreeSet<_> = told_of(open).into_iter().map(|of| of.helper).collect();
+    told == BTreeSet::from([1, 2]) && begun.count() == open.ends().len()
+  };
+  chatting.screen.until(both_are_told).await;
+  assert_eq!(end_of(chatting.open(), 3), None, "it writes for half a minute");
+  practice.kill();
+  practice.start().await;
+
+  chatting.screen = chatting.screen.back(&practice.local()).await;
+  chatting
+    .screen
+    .until(|screen| end_of(&screen.open[&chat], 3) == Some(Ended::Interrupted))
+    .await;
+  let turns = chatting.open().ends().len();
+  chatting.turns = turns;
+  chatting.say_and_allow("read").await;
+  let told = told_of(chatting.open()).pop().unwrap();
+  let left = told.left.clone().unwrap();
+  assert_eq!((told.helper, &told.ended), (3, &Ended::Interrupted));
+  assert_eq!((left.branch.as_deref(), left.commits.count), (Some("docs"), 0));
+  let said = chatting.text();
+  assert!(
+    said.contains("> Helper 3, `docs` (`DeepSeek`), was cut off after "),
+    "{said}"
+  );
+  assert!(said.contains("on the branch `docs`, with no commits."), "{said}");
+
+  let Ok(Reply::WorktreesOfChat(all)) = chatting.screen.ask(Ask::WorktreesOfChat(chat)).await else {
+    panic!("they are there")
+  };
+  let commits = all.iter().map(|of| match &of.look.stand {
+    Stand::There(contents) => (&*of.look.worktree.branch, contents.commits),
+    other => panic!("{other:?}"),
+  });
+  assert_eq!(
+    commits.collect::<Vec<_>>(),
+    [("importer", 1), ("routes", 1), ("docs", 0)]
+  );
 }
 
 #[tokio::test]

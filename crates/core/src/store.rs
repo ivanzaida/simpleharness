@@ -24,6 +24,7 @@ const VERSIONS: &[&[&str]] = &[
   &[conversation::LATER],
   &[trust::TABLES],
   &[worktrees::table::TABLES],
+  &[worktrees::of_helpers::TABLES],
   &[trust::EACH_VERSION],
 ];
 /// Another program may look into the file, and that can hold it for a moment.

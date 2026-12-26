@@ -5,11 +5,13 @@ use simpleharness_link::woken::{self as link, Held, TaskEnd};
 use crate::story::steps::tested::tested;
 use crate::story::{Happened, Key, Line, OfTask, Outcome, Says, Untold, Woken};
 
-pub fn told(all: &[link::OfTask]) -> Woken {
-  Woken {
-    tasks: all.iter().map(of_task).collect(),
-    untold: None,
-  }
+pub fn told<'a>(all: impl IntoIterator<Item = &'a link::OfTask>) -> Option<Woken> {
+  let tasks: Vec<_> = all.into_iter().map(of_task).collect();
+  let untold = None;
+  (!tasks.is_empty()).then(|| Woken {
+    tasks: tasks.into(),
+    untold,
+  })
 }
 
 fn of_task(of: &link::OfTask) -> OfTask {
@@ -57,10 +59,17 @@ pub fn lines(untold: &[link::Untold]) -> Vec<Line> {
   let groups = untold.chunk_by(is_together);
   let line = |group: &[link::Untold]| {
     let last = group.last()?;
+    let tasks: Vec<_> = group
+      .iter()
+      .filter_map(|untold| Some(of_task(untold.of.task()?)))
+      .collect();
+    if tasks.is_empty() {
+      return None;
+    }
     Some(Line {
       key: Key::Untold(group.first()?.number),
       says: Says::Woken(Woken {
-        tasks: group.iter().map(|untold| of_task(&untold.of)).collect(),
+        tasks: tasks.into(),
         untold: last.held.clone().map(|held| Untold {
           number: last.number,
           by: last.by.clone(),

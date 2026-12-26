@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -14,6 +14,7 @@ use crate::tools::log::hash;
 use crate::tools::path::{Place, Workspace, holds_keys, open};
 use crate::tools::replacement::open_to_replace;
 use crate::tools::text::Text;
+use crate::worktrees::is_place;
 
 /// For all files together, so that many which another program holds for long do not add up.
 const PATIENCE: Duration = Duration::from_millis(500);
@@ -91,9 +92,10 @@ impl Disk {
 
   /// `None` also if a link has come in the way since.
   fn reach(&self, at: &str, full: &str) -> Option<Place> {
-    let place = self.workspace.as_ref()?.look_up(full).ok()?;
+    let workspace = self.workspace.as_ref()?;
+    let place = workspace.look_up(full).ok()?;
     let is_there = !place.outside && small(&place.full.to_string_lossy()) == at;
-    is_there.then_some(place)
+    (is_there && !is_in_a_worktree_of(workspace.root(), &place.full)).then_some(place)
   }
 
   fn patiently<T>(&self, mut act: impl FnMut() -> io::Result<T>) -> io::Result<T> {
@@ -104,6 +106,12 @@ impl Disk {
       }
     }
   }
+}
+
+/// What a helper has done in a worktree of its own is on its branch, and does not go back with the chat.
+fn is_in_a_worktree_of(folder: &Path, full: &Path) -> bool {
+  let between = full.ancestors().take_while(|above| *above != folder);
+  between.skip(1).any(is_place)
 }
 
 #[derive(Default)]

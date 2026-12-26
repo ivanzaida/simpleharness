@@ -719,7 +719,9 @@ async fn slash_compact_leaves_a_task_running_and_the_agent_hears_of_its_end_afte
     .await
     .unwrap();
   fs::write(&go, "").unwrap();
-  screen.untold(|untold| untold.of.ended.is_some()).await;
+  screen
+    .untold(|untold| untold.of.task().is_some_and(|of| of.ended.is_some()))
+    .await;
   assert_eq!(
     office.cast.given().len(),
     2,

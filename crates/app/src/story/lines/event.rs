@@ -6,7 +6,7 @@ use simpleharness_link::chat::{Begun, ChatId, Compacted, Entry, Picture, Reply, 
 use simpleharness_link::commands::Command;
 use simpleharness_link::later::PlannedBy;
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, SumsUp, ToolAnswer};
-use simpleharness_link::woken::OfTask;
+use simpleharness_link::woken::{Became, OfTask};
 
 use crate::story::{Asked, Unanswered, Woken, woken};
 
@@ -106,16 +106,19 @@ impl From<Entry> for Event {
     let (helper, news) = match what {
       What::Said(text) => (None, said(text, false)),
       What::SaidMeanwhile(text) => (None, said(text, true)),
-      What::Woken(all) => (None, of_tasks(&all, false)),
-      What::WokenMeanwhile(all) => (None, of_tasks(&all, true)),
+      What::Woken(all) => (None, of_tasks(all.iter().filter_map(Became::task), false)),
+      What::WokenMeanwhile(all) => (None, of_tasks(all.iter().filter_map(Became::task), true)),
       What::Begun(by) => (None, News::Begun(by)),
       What::Step(step) => (None, of_step(step, pictures)),
       What::Helped(Helped { helper, what }) => {
         let news = match what {
-          HelperNews::Begun { by, name, task, call } => News::Handed { by, name, task, call },
+          HelperNews::Begun {
+            by, name, task, call, ..
+          } => News::Handed { by, name, task, call },
           HelperNews::Step(step) => of_step(step, pictures),
           HelperNews::Woken(all) => of_tasks(&all, true),
           HelperNews::Ended(how) => News::Ended(how),
+          HelperNews::Stage(_) | HelperNews::StoppedBy(_) => News::Quiet,
         };
         (Some(helper), news)
       }
@@ -152,10 +155,10 @@ impl From<Entry> for Event {
   }
 }
 
-fn of_tasks(all: &[OfTask], is_meanwhile: bool) -> News {
-  News::Woken {
-    woken: woken::told(all),
-    is_meanwhile,
+fn of_tasks<'a>(all: impl IntoIterator<Item = &'a OfTask>, is_meanwhile: bool) -> News {
+  match woken::told(all) {
+    Some(woken) => News::Woken { woken, is_meanwhile },
+    None => News::Quiet,
   }
 }
 
