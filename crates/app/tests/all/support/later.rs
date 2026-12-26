@@ -158,6 +158,33 @@ impl Conversation {
     }
   }
 
+  pub fn numbers_of_the_planned(&self) -> Vec<u64> {
+    self.plans.iter().map(|plan| plan.shown.number).collect()
+  }
+
+  pub fn is_planned_as(&self, number: u64) -> Option<String> {
+    let mut plans = self.plans.iter();
+    let plan = plans.find(|plan| plan.shown.number == number && plan.held_by_window.is_none())?;
+    Some(plan.taken.message.text.clone())
+  }
+
+  pub fn loses_planned(&mut self, number: u64) {
+    self
+      .takes_planned_out(number)
+      .expect("it is planned, and nobody holds it");
+  }
+
+  pub fn has_other_words(&mut self, number: u64, words: &str) {
+    let plan = self.plan(number).expect("it is planned, and nobody holds it");
+    words.clone_into(&mut plan.shown.words);
+    words.clone_into(&mut plan.taken.message.text);
+  }
+
+  pub fn is_put_off(&mut self, number: u64, next: u64) {
+    let plan = self.plan(number).expect("it is planned, and nobody holds it");
+    plan.shown.times.next = next;
+  }
+
   pub(super) fn takes_planned_out(&mut self, number: u64) -> Option<TakenOut> {
     let taken = self.plan(number).map(|plan| taken_out(plan))?;
     self.plans.retain(|plan| plan.shown.number != number);
