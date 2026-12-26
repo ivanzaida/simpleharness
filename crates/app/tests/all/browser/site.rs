@@ -42,10 +42,10 @@ const LEAKY: &str = "<title>Leaky</title><body style='margin:0'><form action=/le
   <input aria-label=Name style='position:absolute;left:0;top:80px;width:200px;height:40px'>";
 const FIELDS: &str = "<title>Fields</title><style>body{margin:0}body>*{position:absolute;left:0;width:200px;height:40px}\
   iframe{border:0}</style><input style='top:0'><textarea style='top:50px'></textarea><div contenteditable style='top:100px'>\
-  </div><x-field id=closed style='top:150px'></x-field><iframe style='top:200px' srcdoc='<input>'></iframe>\
+  </div><x-field id=box style='top:150px'></x-field><iframe style='top:200px' srcdoc='<input>'></iframe>\
   <iframe id=other style='top:250px'></iframe><input type=checkbox style='top:300px'><button style='top:350px'>Button</button>\
   <input readonly style='top:400px' value=Harbour><p style='top:450px;margin:0'>Words</p><script>\
-  closed.attachShadow({mode:'closed'}).innerHTML='<input style=\"width:190px;height:30px\">';\
+  box.attachShadow({mode:'closed'}).innerHTML='<input style=\"width:190px;height:30px\">';\
   other.src=`http://${location.search.slice(1)}/leaky`</script>";
 const CLOSED: &str = "<title>Closed</title><body style='margin:0'><div id=box style='width:200px;height:60px'></div><script>\
   box.attachShadow({mode: 'closed'}).innerHTML = '<input type=password style=\"width:200px;height:60px\">'</script>";

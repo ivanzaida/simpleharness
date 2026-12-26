@@ -608,6 +608,18 @@ fn browser_agent_keeps_a_page_in_use_with_a_helper_that_goes_on_after_the_turn()
   });
   let call = window.asks(&deepseek, Some((number, IMPORT)), click(3));
   window.answers(call).unwrap();
+  let question = stage.chat(CSV, |chat| {
+    let asked = AskedInPage {
+      call,
+      site: "http://localhost:8080".into(),
+      words: GOES_ON.into(),
+    };
+    chat.asks(deepseek.clone(), Question::InPage(asked))
+  });
+  window.screen.settle();
+  let texts = window.screen.texts();
+  assert!(texts.contains("fares waits for you in the browser"), "{texts}");
+  stage.chat(CSV, |chat| _ = chat.add(What::Withdrawn { question }));
   let user = || page.hands().shown().agent.get_untracked();
   let uses = |window: &Beside<'_>| window.screen.desk.pages.used().get_untracked().len();
   assert_eq!(uses(&window), 2);

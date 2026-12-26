@@ -22,7 +22,7 @@ use simpleharness_ui::signals::set;
 
 use self::changes::{ChangesLine, ChangesLineProps};
 use crate::chat::agent_menu::{AgentMenu, AgentMenuProps};
-use crate::chat::asking::{first, name_of};
+use crate::chat::asking::{first, first_in_a_page, name_of};
 use crate::chat::attached::queue::{Message, Queue};
 use crate::chat::attached::{Attaching, Pictures};
 use crate::chat::going_back::brings_back_the_words;
@@ -206,7 +206,7 @@ impl MessageBox {
         "message_box.describe"
       });
     }
-    let asked = first(&chat.asked.get());
+    let asked = chat.asked.with(|asked| first(asked).or_else(|| first_in_a_page(asked)));
     let waits = match &asked {
       Some(asked) => {
         let waits = match asked.question {
