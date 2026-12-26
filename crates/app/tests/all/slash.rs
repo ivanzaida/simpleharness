@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use lurq::app::events::ClipboardContent;
+use lurq::app::events::{ClipboardContent, MouseButton};
 use serde_json::json;
 use simpleharness::chat::attached::Read;
 use simpleharness::known::{OpenChat, Opening};
@@ -1021,6 +1021,14 @@ fn slash_browser_opens_over_a_new_chat_that_has_no_room_beside_it() {
   assert!(screen.in_view("browser-new"), "{}", screen.outline());
   assert!(screen.in_view("browser-address"), "{}", screen.outline());
   assert_eq!(screen.focus().as_deref(), Some("browser-address"));
+  let field = screen.bounds("message-text");
+  assert!(field.x < pane.x, "{field:?} is under the pane");
+  screen.click_at(field.x + 8.0, field.center().1, MouseButton::Left, 1);
+  screen.settle();
+  assert!(
+    screen.is_there("place-of-panes") && screen.is_there("browser-new"),
+    "the pane stays"
+  );
 }
 
 #[test]
