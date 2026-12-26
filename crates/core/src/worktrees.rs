@@ -273,6 +273,17 @@ impl Worktrees {
     chat: ChatId,
     given_up: &CancellationToken,
   ) -> Result<Row, WorktreeError> {
+    self.make_and_say(id, title, chat, given_up, &|_| {}).await
+  }
+
+  pub async fn make_and_say(
+    &self,
+    id: WorktreeId,
+    title: &str,
+    chat: ChatId,
+    given_up: &CancellationToken,
+    on_making: &(dyn Fn(&Row) + Send + Sync),
+  ) -> Result<Row, WorktreeError> {
     let (mut row, _alone) = self.alone(id).await?;
     if row.stage == Stage::Made {
       return Ok(row);
@@ -301,7 +312,9 @@ impl Worktrees {
       },
       ..row.clone()
     };
-    self.build(&start.repository, new, row, wanted, given_up).await
+    self
+      .build(&start.repository, new, row, wanted, given_up, on_making)
+      .await
   }
 
   async fn build(
@@ -311,10 +324,11 @@ impl Worktrees {
     before: Row,
     wanted: Wanted,
     given_up: &CancellationToken,
+    on_making: &(dyn Fn(&Row) + Send + Sync),
   ) -> Result<Row, WorktreeError> {
     let mut row = new;
     let git = self.git.until(given_up);
-    let Err(error) = self.steps(&git, repository, &mut row, wanted).await else {
+    let Err(error) = self.steps(&git, repository, &mut row, wanted, on_making).await else {
       return Ok(row);
     };
     if let Err(error) = self.undo(Some(repository), &row).await {
@@ -331,6 +345,7 @@ impl Worktrees {
     repository: &Repository,
     row: &mut Row,
     wanted: Wanted,
+    on_making: &(dyn Fn(&Row) + Send + Sync),
   ) -> Result<(), WorktreeError> {
     let door = self.door(repository).await;
     let project = PathBuf::from(&row.project);
@@ -357,16 +372,16 @@ impl Worktrees {
         None => (row.branch, row.branch_mark) = (name, row.mark.clone()),
       }
       self.save(row).await?;
-      let made = async || {
-        self
+      if wanted.existing_branch.is_none()
+        && !self
           .make_branch_if_free(git, repository, &row.branch, &wanted.commit, &row.mark)
-          .await
-      };
-      if wanted.existing_branch.is_none() && !made().await? {
+          .await?
+      {
         // Somebody else has just made it, through another folder of the repository or without us.
         blocking(move || Ok(fs::remove_dir(&top)?)).await?;
         continue;
       }
+      on_making(row);
       break;
     }
     let add = ["worktree", "add", "--quiet", "--no-checkout", &row.top, &row.branch];
@@ -933,11 +948,14 @@ impl Worktrees {
       existing_branch: is_free.then(|| row.branch.clone()),
     };
     let before = Row {
-      stage: Stage::Removed,
+      stage: match row.stage {
+        Stage::Made => Stage::Made,
+        _ => Stage::Removed,
+      },
       ..row.clone()
     };
     row.last = commit;
-    self.build(&repository, row, before, wanted, given_up).await
+    self.build(&repository, row, before, wanted, given_up, &|_| {}).await
   }
 
   /// Git has forgotten the folder, but what is not committed is still in it. So it gets a new part of `.git`, and only that.

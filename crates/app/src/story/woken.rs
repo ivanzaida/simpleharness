@@ -26,7 +26,7 @@ fn of_helper(of: &helper::OfHelper) -> OfHelper {
   let whole = |number: u64| usize::try_from(number).unwrap_or(usize::MAX);
   let how = match (&of.ended, of.stopped_by) {
     (Ended::Done, _) => HelperEnded::Done {
-      after: of.at.saturating_sub(of.begun),
+      after: of.worked.unwrap_or_else(|| of.at.saturating_sub(of.begun)),
     },
     (Ended::Failed(failure), _) => HelperEnded::Failed(failure.clone()),
     (Ended::Stopped, None) => HelperEnded::StoppedByYou,

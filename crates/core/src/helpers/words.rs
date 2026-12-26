@@ -61,7 +61,7 @@ pub fn retold(of: &OfHelper) -> String {
 
 fn became(of: &OfHelper) -> String {
   let who = format!("helper {}, `{}` (`{}`),", of.helper, of.name, of.by.agent);
-  let time = long(of.at.saturating_sub(of.begun));
+  let time = long(of.worked.unwrap_or_else(|| of.at.saturating_sub(of.begun)));
   match &of.ended {
     Ended::Done => format!("{who} is done after {time}"),
     Ended::Stopped if of.stopped_by.is_some() => {
@@ -225,6 +225,7 @@ mod tests {
       call: "a".into(),
       begun: 1000,
       at: 253_000,
+      worked: None,
       ended,
       stopped_by: None,
       left: None,
@@ -250,6 +251,15 @@ mod tests {
   #[test]
   fn helper_that_is_done_is_told_of_in_a_few_words() {
     let done = of(Ended::Done);
+    let worked = OfHelper {
+      worked: Some(29_000),
+      ..done.clone()
+    };
+    assert!(
+      told(&worked).starts_with("Helper 3, `winter` (`Codex`), is done after 29.0 s."),
+      "{}",
+      told(&worked)
+    );
     let intro = "Helper 3, `winter` (`Codex`), is done after 4 min 12 s.";
     let go_on = "To go on with it, call `delegate` with `helper` 3.";
     assert_eq!(told(&done), format!("{intro} {go_on}"));
