@@ -1,5 +1,5 @@
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::{iter, mem};
 
 use lurq::app::component::Component;
@@ -28,6 +28,12 @@ const BESIDE_THE_BAR: Space = Space::Lg;
 
 type Page = Option<Arc<str>>;
 
+#[derive(Clone, Copy)]
+enum Side {
+  Above,
+  Below,
+}
+
 #[derive(Clone)]
 struct InMenus(Vec<SignalId>);
 
@@ -41,6 +47,7 @@ pub(super) struct Floats {
   moved: Signal<f32>,
   watched: Mutex<Option<RectObserver>>,
   shown_before: Mutex<Option<Page>>,
+  opened_on: Mutex<Arc<OnceLock<Side>>>,
   back: Arc<Mutex<Option<Does>>>,
   has_focus: Ref<bool>,
 }
@@ -63,6 +70,7 @@ impl Component for Floats {
       moved: Signal::new(0.0),
       watched: Mutex::default(),
       shown_before: Mutex::default(),
+      opened_on: Mutex::default(),
       back: Arc::default(),
       has_focus: Ref::new(false),
       handle,
@@ -77,7 +85,12 @@ impl Component for Floats {
     let menu = ctx.props::<Menu>().clone();
     let handle = menu.handle.clone();
     let heights = handle.heights.get_or_init(Heights::new);
-    let placement = menu.placement.unwrap_or(Placement::BottomStart);
+    let side = lock(&self.opened_on).get().copied();
+    let placement = match side {
+      Some(Side::Above) => Placement::TopStart,
+      Some(Side::Below) => Placement::BottomStart,
+      None => menu.placement.unwrap_or(Placement::BottomStart),
+    };
     let leaves_focus = menu.leaves_focus;
     let offset = menu.offset.unwrap_or(Offset {
       // One over another menu is flush with its edge, which is beside the button by what the menu has around its lines.
@@ -90,6 +103,7 @@ impl Component for Floats {
       // lurq forgets which line the keys were on when it draws the menu closed, and only then.
       let _ = Element::from(menu.within(0.0, Free::NOTHING, heights, false));
       *lock(&self.shown_before) = None;
+      *lock(&self.opened_on) = Arc::default();
       *lock(&self.watched) = None;
       // Opened from elsewhere, it leads back there, which lurq does.
       if handle.was_closed_with_esc() && handle.is_pressed.swap(false, Ordering::Relaxed) {
@@ -99,6 +113,9 @@ impl Component for Floats {
     }
     let before = lock(&self.shown_before).replace(menu.page.clone());
     let begins = before.is_none();
+    if begins && menu.stays_on_its_side {
+      *lock(&self.content) = self.content_that_tells_its_side();
+    }
     if before.is_some_and(|before| before != menu.page) {
       // Asked with the old one, lurq gives the focus to what is still there of the page before.
       let content = ElementRef::new();
@@ -147,7 +164,7 @@ impl Component for Floats {
         }
       });
     let free = Free::of(ctx);
-    let room = self.room(free, &handle, offset.away).min(menu.highest);
+    let room = self.room(free, &handle, offset.away, side).min(menu.highest);
     // The reference of `content` is another one with each page.
     let lines = Column::new()
       .align_items(Alignment::Stretch)
@@ -274,7 +291,20 @@ impl Floats {
       .on_focus(move || focus.focus(&content))
   }
 
-  fn room(&self, free: Free, handle: &Handle, away: f32) -> f32 {
+  /// With the reference of the last time lurq would say nothing of a menu that opens again where it was.
+  fn content_that_tells_its_side(&self) -> ElementRef {
+    let content = ElementRef::new();
+    let (button, opened_on) = (self.handle.button.clone(), lock(&self.opened_on).clone());
+    content.observe_rect(move |content| {
+      opened_on.get_or_init(|| match content.y < button.y() {
+        true => Side::Above,
+        false => Side::Below,
+      });
+    });
+    content
+  }
+
+  fn room(&self, free: Free, handle: &Handle, away: f32, side: Option<Side>) -> f32 {
     if handle.at.get().is_some() {
       return free.whole();
     }
@@ -286,7 +316,11 @@ impl Floats {
         .button
         .add_rect_observer_before_paint(move |button| set(&moved, button.y))
     });
-    free.beside(&handle.button, away)
+    match side {
+      Some(Side::Above) => free.above(&handle.button, away),
+      Some(Side::Below) => free.below(&handle.button, away),
+      None => free.beside(&handle.button, away),
+    }
   }
 }
 
@@ -314,14 +348,17 @@ impl Free {
   }
 
   fn beside(self, button: &ElementRef, away: f32) -> f32 {
-    let above = self.above(button, away);
-    let button = button.bounds();
-    let below = self.bottom - button.y - button.height - away;
+    let (above, below) = (self.above(button, away), self.below(button, away));
     above.max(below).min(self.whole())
   }
 
   fn above(self, button: &ElementRef, away: f32) -> f32 {
     button.bounds().y - away - self.top
+  }
+
+  fn below(self, button: &ElementRef, away: f32) -> f32 {
+    let button = button.bounds();
+    self.bottom - button.y - button.height - away
   }
 }
 

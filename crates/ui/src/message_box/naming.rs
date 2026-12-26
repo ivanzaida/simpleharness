@@ -12,7 +12,7 @@ use lurq::node::color::Color;
 use lurq::ui::MenuKeys;
 use simpleharness_link::project::Named;
 
-use super::slash::{Counted, Edit, How, Slash};
+use super::slash::{Counted, Counts, Edit, How, Slash};
 use super::{MessageBox, Press};
 use crate::command_menu::{self, Command, Offers, Row, Shown, Takes, Unfolded, command_menu};
 use crate::file_menu::{Names, file_menu};
@@ -72,6 +72,8 @@ struct GoesOn {
   stood_behind_the_sign: Option<usize>,
   is_shown: bool,
   enter_waits: bool,
+  /// Then the caret can be anywhere, and none of its lines can be taken.
+  only_says_why_not: bool,
 }
 
 impl GoesOn {
@@ -165,6 +167,34 @@ impl Naming {
   pub fn can_go(&self, text: &Signal<String>) -> bool {
     let counted = self.counted(text).and_then(|counted| counted.get());
     counted.is_none_or(|counted| counted.can_go)
+  }
+
+  pub fn why_not(&self, ctx: &mut Ctx, counts: &Counts) -> Option<Arc<str>> {
+    let Slash(commands) = self.slash.as_ref().filter(|_| !counts.is_possible)?;
+    commands.why_not(ctx, &counts.id)
+  }
+
+  fn that_is_not_possible(&self, text: &Signal<String>) -> Option<Word> {
+    let counts = self.counted(text)?.get()?.counts;
+    text.with_untracked(|text| {
+      let at = slash::begins_at(text).filter(|_| !counts.is_possible)?;
+      let letters = &text[at + slash::SIGN.len_utf8()..counts.until_byte];
+      Some(Word {
+        with_sign: at..counts.until_byte,
+        letters: letters.to_owned(),
+      })
+    })
+  }
+
+  pub fn says_why_not(&self, text: &Signal<String>) {
+    let Some(word) = self.that_is_not_possible(text) else {
+      return;
+    };
+    self.looks().text = Some(text.clone());
+    self.looks_for(Some((Sign::Command, word)), None, true);
+    if let Some(goes_on) = &mut self.looks().goes_on {
+      goes_on.only_says_why_not = true;
+    }
   }
 
   pub fn enters_if_nothing_is_found(&self, enters: Arc<dyn Fn() + Send + Sync>) {
@@ -293,6 +323,7 @@ impl Naming {
         is_shown: before.is_some_and(|before| before.is_shown),
         enter_waits: is_asked && before.is_some_and(|before| before.enter_waits),
         stood_behind_the_sign: behind,
+        only_says_why_not: false,
         sign,
         word,
       });
@@ -341,9 +372,11 @@ impl Naming {
     let was_shown = std::mem::replace(&mut goes_on.is_shown, is_shown);
     let is_it = |answer: &Answer| !answer.is_reading && *answer.letters == *goes_on.word.letters;
     let is_waited_for = goes_on.enter_waits && answer.as_ref().is_some_and(is_it);
+    let only_says_why_not = goes_on.only_says_why_not;
     let enters = looks.enters.clone();
     drop(looks);
     match answer.and_then(|answer| answer.first) {
+      Some(_) if only_says_why_not => self.ends(),
       Some(first) if is_waited_for => self.takes(&first),
       None if is_waited_for && !is_shown && sign == Sign::Command => {
         self.ends();
@@ -379,6 +412,7 @@ impl Naming {
         is_for_the_box = false;
       }
       _ if !is_shown => {}
+      "Enter" if sign == Sign::Command && self.has_only_what_is_not_possible() => {}
       "Enter" | "Tab" => self.takes_the_marked(sign),
       _ if self.keys.key_down(event) => {}
       _ => return,
@@ -389,6 +423,11 @@ impl Naming {
     }
     event.stop_propagation();
     event.prevent_default();
+  }
+
+  fn has_only_what_is_not_possible(&self) -> bool {
+    let text = self.looks().text.clone();
+    self.keys.active().is_none() && text.is_some_and(|text| self.that_is_not_possible(&text).is_some())
   }
 
   fn awaits_the_list(&self) -> bool {

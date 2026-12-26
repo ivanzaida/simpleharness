@@ -28,6 +28,7 @@ const TEXT: &str = "message-text";
 const MENU: &str = "message-commands";
 const FIRST: &str = "message-commands-0";
 const HOUR: u64 = 60 * 60_000;
+const REST: Duration = Duration::from_secs(1);
 
 fn opened(stage: &Stage) -> Screen<'_> {
   let mut screen = Screen::on(stage);
@@ -194,7 +195,7 @@ fn slash_menu_has_ours_and_the_skills_as_drawn() {
     "/compact Sum up for the agent. You keep the whole chat context 34%",
     "/model Choose agent, model and effort",
     "/mode Choose what agents may do",
-    "/usage Show what is used and left week 61%",
+    "/usage Open the accounts, each with what is used or left week 61%",
     "/changes Show what was changed",
     "/browser Open the browser beside the chat",
   ];
@@ -561,6 +562,107 @@ fn slash_skill_of_the_project_before_counts_as_if_written_by_hand() {
   assert_eq!(said(&stage), [own], "nor does Ctrl+Z bring it back");
 }
 
+fn own_plan(folder: &str) -> Offered {
+  Offered {
+    file: format!(r"{folder}\.claude\skills\plan\SKILL.md"),
+    ..skill("plan", "Plans a crossing with the ferry", Whose::Project)
+  }
+}
+
+fn as_command(skill: &Offered) -> Command {
+  Command::Skill {
+    name: skill.name.clone(),
+    file: skill.file.clone(),
+  }
+}
+
+#[test]
+fn slash_skill_called_like_one_of_ours_never_goes_with_the_file_of_the_project_before() {
+  let of_photos = own_plan(PHOTO_SORTER);
+  for (there, sent) in [
+    (vec![of_photos.clone()], Some(Command::Plan)),
+    (Vec::new(), Some(Command::Plan)),
+    (vec![own_plan(FERRY_TIMES)], Some(as_command(&own_plan(FERRY_TIMES)))),
+  ] {
+    let stage = Stage::drawn();
+    let mut screen = new_chat(&stage);
+    stage.change(|world| world.offered = vec![own_plan(FERRY_TIMES)]);
+    writes(&mut screen, "/plan");
+    screen.key("Down");
+    screen.key("Enter");
+    screen.settle();
+    writes(&mut screen, "a bridge");
+    assert!(!screen.shows("Plan first"));
+    stage.change(|world| world.offered = there);
+    let held = stage.holds_replies(is_commands);
+    goes_into(&mut screen, PHOTO_SORTER);
+    screen.key("Enter");
+    screen.settle();
+    assert!(said(&stage).is_empty(), "nobody knows yet whether it is there as well");
+    drop(held);
+    screen.settle();
+    assert_eq!(said(&stage), [message("/plan a bridge", sent)]);
+  }
+}
+
+#[test]
+fn slash_skill_is_still_picked_after_a_list_that_could_not_be_had() {
+  let of_the_person = skill("commit", "Writes a message for the change", Whose::Person);
+  let commit = message("/commit v2", Some(as_command(&of_the_person)));
+
+  let stage = Stage::drawn();
+  let mut screen = new_chat(&stage);
+  picks(&mut screen, "commit");
+  writes(&mut screen, "v2");
+  stage.change(|world| world.offered = vec![of_the_person.clone()]);
+  stage.reach(Reach::Waits);
+  stage.crash();
+  screen.until("the runner has gone", |screen| !screen.desk.known.is_there());
+  goes_into(&mut screen, PHOTO_SORTER);
+  stage.reach(Reach::Works);
+  screen.until("the next one is there", |screen| screen.desk.known.is_there());
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(said(&stage), std::slice::from_ref(&commit));
+
+  let stage = Stage::drawn();
+  let mut screen = new_chat(&stage);
+  picks(&mut screen, "commit");
+  writes(&mut screen, "v2");
+  stage.change(|world| world.offered = vec![of_the_person]);
+  stage.refuses(is_commands, "The folder is gone.");
+  goes_into(&mut screen, PHOTO_SORTER);
+  for _ in 0..2 {
+    screen.key("Enter");
+    screen.settle();
+    assert!(said(&stage).is_empty(), "nobody knows whether it is there as well");
+    assert!(screen.shows("The folder is gone."));
+    assert_eq!(screen.value(TEXT), "/commit v2");
+  }
+  stage.obeys();
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(said(&stage), [commit]);
+  assert!(!screen.shows("The folder is gone."));
+}
+
+#[test]
+fn slash_name_written_by_hand_counts_once_the_runner_is_back() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage);
+  stage.reach(Reach::Waits);
+  stage.crash();
+  screen.until("the runner has gone", |screen| !screen.desk.known.is_there());
+  writes(&mut screen, "/release v2");
+  stage.reach(Reach::Works);
+  screen.until("the next one is there", |screen| screen.desk.known.is_there());
+  screen.settle();
+  assert!(!asked_for_commands(&stage).is_empty(), "it is looked for by itself");
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(said(&stage), [message("/release v2", Some(release()))]);
+}
+
 #[test]
 fn slash_name_written_by_hand_counts_whatever_its_capitals() {
   for (text, sent, command) in [
@@ -785,6 +887,10 @@ fn slash_new_stays_in_a_chat_whose_message_is_being_changed() {
     screen.settle();
     assert!(shown(&screen) == chat && screen.is_there("message-editing"));
     assert_eq!(screen.value(TEXT), format!("/new {words}"));
+    assert_eq!(rows(&screen), ["/new Start a new chat a message is being changed"]);
+    screen.key("Escape");
+    screen.settle();
+    assert!(!screen.is_there(MENU) && screen.is_there("message-editing"));
     screen.key("Escape");
     screen.settle();
     assert!(!screen.is_there("message-editing"));
@@ -955,6 +1061,120 @@ fn slash_that_is_not_possible_is_grey_with_the_reason() {
     ["/browser Open the browser beside the chat"],
     "no runner is needed for it"
   );
+}
+
+#[test]
+fn slash_that_is_not_possible_says_why_where_one_sends() {
+  let stage = Stage::drawn();
+  let mut screen = new_chat(&stage);
+  for (text, line, why) in [
+    (
+      "/compact keep the names",
+      "/compact Sum up for the agent. You keep the whole chat nothing said yet",
+      "nothing said yet",
+    ),
+    (
+      "/Diff of today",
+      "/changes Show what was changed nothing changed yet",
+      "nothing changed yet",
+    ),
+  ] {
+    types(&mut screen, text);
+    assert!(!screen.is_there(MENU) && !screen.shows(why), "{text}");
+    screen.hover("message-send");
+    screen.wait(REST);
+    assert!(screen.shows(why) && !screen.shows("Send"), "{text}");
+    screen.leave();
+    screen.wait(REST);
+    screen.key("Enter");
+    screen.settle();
+    assert_eq!(rows(&screen), [line], "{text}");
+    screen.key("Escape");
+    screen.settle();
+    assert!(!screen.is_there(MENU));
+    assert_eq!(screen.value(TEXT), text);
+  }
+  assert!(said(&stage).is_empty());
+
+  let stage = Stage::drawn();
+  let held = stage.holds_replies(is_open);
+  let mut screen = Screen::on(&stage);
+  screen.desk.places.go(Place::Chat(CSV));
+  screen.settle();
+  screen.click(TEXT);
+  writes(&mut screen, "/compact the numbers");
+  screen.key("Enter");
+  screen.settle();
+  assert!(rows(&screen)[0].ends_with("nobody knows yet who answers"));
+  drop(held);
+  screen.settle();
+  assert!(!screen.is_there(MENU), "it is possible now");
+  screen.wait(DOUBLE);
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(said(&stage), [message("/compact the numbers", Some(Command::Compact))]);
+}
+
+#[test]
+fn slash_init_that_is_not_possible_says_in_its_tip_what_it_does() {
+  let stage = Stage::drawn();
+  let mut screen = new_chat(&stage);
+  screen.resize(1536, 900);
+  types(&mut screen, "/init");
+  assert!(rows(&screen)[0].ends_with("AGENTS.md is there"));
+  let words = "Asks for an AGENTS.md, which tells agents about the project";
+  assert_eq!(screen.texts().matches(words).count(), 1);
+  screen.hover(FIRST);
+  screen.wait(REST);
+  assert_eq!(screen.texts().matches(words).count(), 2, "it is cut in the menu");
+  screen.picture("slash-init-tip");
+}
+
+#[test]
+fn slash_menu_stays_on_its_side_of_the_box_of_a_new_chat() {
+  for (width, height) in [(1536, 900), (850, 640), (1100, 1300)] {
+    let stage = Stage::drawn();
+    let mut screen = new_chat(&stage);
+    screen.resize(width, height);
+    screen.settle();
+    screen.click(TEXT);
+    let is_below = |screen: &mut Screen<'_>| {
+      let (menu, whole) = (screen.bounds(MENU), screen.bounds("message"));
+      assert!(menu.y >= 0.0 && menu.y + menu.height <= height as f32, "{menu:?}");
+      let is_below = menu.y > whole.y;
+      let away = match is_below {
+        true => menu.y - whole.y - whole.height,
+        false => whole.y - menu.y - menu.height,
+      };
+      assert!((away - 8.0).abs() < 0.5, "{away}");
+      is_below
+    };
+    writes(&mut screen, "/");
+    screen.awaits_id(FIRST);
+    let opened_below = is_below(&mut screen);
+    screen.picture(&format!("slash-new-chat-{width}-all"));
+    for time in ["first", "second", "third"] {
+      for letter in ["r", "e", "l"] {
+        writes(&mut screen, letter);
+        assert_eq!(is_below(&mut screen), opened_below, "{letter} at {width}, {time}");
+      }
+      screen.picture(&format!("slash-new-chat-{width}-few"));
+      for _ in 0..3 {
+        screen.key("Backspace");
+        screen.settle();
+        assert_eq!(is_below(&mut screen), opened_below, "at {width}, {time}");
+      }
+      if time == "second" {
+        screen.key("Escape");
+      }
+      screen.key("Backspace");
+      screen.settle();
+      assert!(!screen.is_there(MENU));
+      writes(&mut screen, "/");
+      screen.awaits_id(FIRST);
+      assert_eq!(is_below(&mut screen), opened_below, "at {width}, after the {time}");
+    }
+  }
 }
 
 #[test]
@@ -1279,6 +1499,73 @@ fn slash_compact_that_failed_is_tried_again_as_a_new_one() {
 }
 
 #[test]
+fn slash_try_again_is_whole_whatever_the_reason() {
+  let failed = |sentence: &str| {
+    Compacted::Failed(Failure {
+      kind: FailureKind::Other,
+      told: Told::said(sentence),
+    })
+  };
+  let ends = [
+    failed("It broke."),
+    failed("Codex was asked for a summary and has written none that can be used."),
+    failed(&"API Error: Repeated 529 Overloaded errors. ".repeat(6)),
+    Compacted::Stopped,
+    Compacted::Interrupted,
+  ];
+  let mut whole = None;
+  for (at, became) in ends.into_iter().enumerate() {
+    let mut chat = csv(Far::Passed);
+    chat.sums_up(&codex(), "");
+    chat.has_summed_up(became);
+    let stage = Stage::with(world_with(chat));
+    let mut screen = opened(&stage);
+    for size in [(1536, 900), (480, 480)] {
+      screen.resize(size.0, size.1);
+      screen.settle();
+      let line = screen.ids("compacts-").remove(0);
+      let again = screen.ids("sum-up-again-").remove(0);
+      let own = screen.bounds(&again).width;
+      assert_eq!(own, *whole.get_or_insert(own), "{at} at {size:?}");
+      assert_eq!(screen.sticks_out_of(&line), [""; 0], "{at} at {size:?}");
+      screen.leave();
+      screen.picture(&format!("slash-try-again-{at}-{}", size.0));
+    }
+  }
+}
+
+#[test]
+fn slash_compact_is_refused_alike_while_a_message_is_edited() {
+  const REFUSED: &str = "A summary cannot take the place of a message. Send the message first.";
+  for picks_it in [true, false] {
+    let stage = Stage::drawn();
+    let mut screen = opened(&stage);
+    let mut pencils = screen.ids("under-").into_iter();
+    screen.click(&pencils.rfind(|id| id.ends_with("edit")).unwrap());
+    screen.awaits_id("message-editing");
+    screen.wait(DOUBLE);
+    let (words, said_before) = (screen.value(TEXT), said(&stage).len());
+    screen.click(TEXT);
+    screen.key("Ctrl+Home");
+    writes(&mut screen, "/compact");
+    if !picks_it {
+      writes(&mut screen, " ");
+    }
+    screen.key("Enter");
+    screen.awaits(REFUSED);
+    screen.settle();
+    assert!(screen.is_there("message-editing") && screen.ids("compacts-").is_empty());
+    let left = match picks_it {
+      true => words,
+      false => format!("/compact {words}"),
+    };
+    assert_eq!(screen.value(TEXT), left);
+    let said = said(&stage).split_off(said_before);
+    assert!(said.iter().all(|said| said.text == left), "{said:?}");
+  }
+}
+
+#[test]
 fn slash_compact_breaks_off_with_the_runner() {
   let mut chat = csv(Far::Passed);
   chat.sums_up(&codex(), "");
@@ -1440,7 +1727,7 @@ fn slash_goes_on_with_an_account_that_is_signed_out() {
   types(&mut screen, "/usage");
   assert_eq!(
     rows(&screen),
-    ["/usage Show what is used and left"],
+    ["/usage Open the accounts, each with what is used or left"],
     "of this one nothing is known"
   );
   screen.key("Enter");
