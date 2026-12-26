@@ -760,14 +760,17 @@ is drawn on the page `Side Pane`.
   F6 leads from the message box to the page, to its address and back, and Ctrl+Enter in the pane allows nothing in the chat.
 - An address that you type stays in its tab as long as it is the same kind of page. From a server on this PC to the web or back it gets a
   tab of its own beside it. A page of a new chat goes with it into another project, with the sign-ins of that one.
-- An agent in a page waits while you click, type or scroll there, and for two seconds after it. "Take over" puts it out until you give
-  the page back. Meanwhile it neither does nor reads anything there.
+- An agent in a page waits while you click, type or scroll there, and for two seconds after it, and as long as the page asks you
+  something or has a menu or a list of yours open. "Take over" puts it out until you give the page back. Meanwhile it neither does nor
+  reads anything there.
+- No agent takes the keyboard from you. While it does something in a page, what the page asks is refused and told to it. A list, a file
+  dialog or a window that a page opens later, after a press of an agent, is not opened either.
 - What you type into a field for a password or a code gets to no agent, however readable the page makes it. While something stands in
   such a field, an agent gets no picture of it.
 - A page of yours is open to agents only for the site where you have let them in. They cannot take it elsewhere, and once it goes there
   they are out.
-- A page that an agent opens comes to the front beside the chat. It never takes the focus, leaves you in the page that you are just using,
-  and does not lay itself over the chat in a narrow window: there the step leads to it.
+- A page that an agent opens comes to the front beside the chat. It never takes the focus, stays behind the page or the address in which
+  you have the keyboard, and does not lay itself over the chat in a narrow window: there the step leads to it.
 - Closing the pane or a tab with its cross while an agent is using a page asks first, in the pane: "Close anyway" or "Keep open". If it is
   closed anyway, the agent is told and goes on without the page. Where no agent is using one, closing the pane only puts it away, and its
   pages stay on the card `Browser`. So does Esc in a narrow window.

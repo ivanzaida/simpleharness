@@ -91,7 +91,8 @@ impl Component for Over {
       Some(asked) => Some(OverThePage::Asks(asked.number)),
       None => left_behind.is_some().then_some(OverThePage::LeftBehind),
     };
-    let is_led = keyboard.is_led_to_the_page();
+    // The question about closing the page lies over all this, and one is led into that one then.
+    let is_led = of.closing().with(Option::is_none) && keyboard.is_led_to_the_page();
     let mut led = self.led.get();
     let loses_its_box = keyboard.is_in(Part::Asks) && led.shown != shown;
     // It can be left behind once more.
@@ -286,6 +287,7 @@ impl Component for Downloads {
     let page = ctx.props::<OnePage>().page.clone();
     let on_press = move |number, saves| {
       if let Some(page) = &page {
+        page.hands().is_touched();
         page.allows_to_save(number, saves == Saves::Save);
       }
     };

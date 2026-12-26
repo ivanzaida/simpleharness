@@ -476,6 +476,7 @@ fn browser_keeps_a_page_in_use_open_unless_somebody_says_so() {
   let mut screen = Screen::of(PANE, move |_| {
     let in_use = shown.get().then(|| InUse {
       uses: Uses::Agent("Codex".into()),
+      asks_for_focus: 0,
       on_press: on_press.clone(),
     });
     let page = quiet("Import").id("page");

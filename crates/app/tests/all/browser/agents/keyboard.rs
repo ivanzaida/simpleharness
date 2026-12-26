@@ -3,8 +3,8 @@ use simpleharness_link::turn::HelperNews;
 use simpleharness_ui::browser::{Opens, Question as Asks};
 
 use super::*;
-use crate::browser::keyboard::{TEXT, all_that_is_asked, all_that_is_opened, goes_into, with_a_new_chat};
 use crate::browser::beside;
+use crate::browser::keyboard::{TEXT, all_that_is_asked, all_that_is_opened, goes_into, with_a_new_chat};
 use crate::support::scene::PHOTO_SORTER;
 
 const OTHER: &str = "http://localhost:3000/";
@@ -70,7 +70,10 @@ fn browser_agent_waits_until_you_have_closed_what_a_page_has_open() {
     page.has_opened(opens);
     window.screen.settle();
     waits_until(&mut window, &page, number, |window| {
-      assert!(page.has_something_open() && window.screen.outline().contains(says), "{says}");
+      assert!(
+        page.has_something_open() && window.screen.outline().contains(says),
+        "{says}"
+      );
       window.screen.click(TEXT);
       window.screen.settle();
     });
@@ -216,6 +219,35 @@ fn browser_agent_that_closes_the_page_with_the_keyboard_gives_it_to_the_message(
   window.screen.key("b");
   assert_eq!(window.screen.value(TEXT), "b");
   assert!(!yours.is_with_the_keyboard() && yours.asked().is_empty());
+}
+
+#[test]
+fn browser_agent_box_lies_over_that_of_the_page() {
+  let stage = codex_works_with(IMPORT);
+  let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
+  page.has_asked(Asks::Confirm { text: "Again?".into() });
+  let call = window.asks(&who("Codex"), Some((number, IMPORT)), look());
+  window.waits_for_the_person(call);
+  window.screen.click("close-browser");
+  window.screen.settle();
+  assert_eq!(window.screen.focus().as_deref(), Some("browser-keep-open"));
+  window.screen.click(TEXT);
+  window.screen.key("F6");
+  window.screen.settle();
+  assert_eq!(window.screen.focus().as_deref(), Some("browser-keep-open"));
+  window.screen.key("Enter");
+  window.screen.settle();
+  assert!(!window.screen.is_there("browser-in-use") && page.is_asking());
+  window.screen.key("F6");
+  window.screen.settle();
+  assert_eq!(window.screen.focus().as_deref(), Some("browser-asks-main"));
+  window.has_no_answer(call);
+
+  window.screen.click("close-browser");
+  window.screen.click("browser-close-anyway");
+  assert_eq!(window.answers(call), Err(WhyNot::Closed));
+  window.screen.settle();
+  assert!(!window.screen.is_there("browser-page") && page.asked().is_empty());
 }
 
 #[test]

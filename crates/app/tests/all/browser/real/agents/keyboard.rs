@@ -162,7 +162,10 @@ fn browser_real_agent_does_not_leave_a_page_that_asks_first() {
   let now = real.is_done(press("F5"));
   assert_eq!(now.address.path(), "/leaves");
   assert!(
-    now.problems.iter().any(|said| said.text.contains("whether it may be left")),
+    now
+      .problems
+      .iter()
+      .any(|said| said.text.contains("whether it may be left")),
     "{now:?}"
   );
   assert!(real.look().contains("Harbour"), "it is still there");

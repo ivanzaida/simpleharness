@@ -690,6 +690,7 @@ impl Component for InUseToTry {
       .on_click(move |_| comes.set(true));
     let box_over = self.is_there.get().then(|| InUse {
       uses,
+      asks_for_focus: 0,
       on_press: self.on_press.clone(),
     });
     Stack::new()

@@ -228,7 +228,7 @@ The page is in the window and ends with it. An agent is told each of these, and 
 | the window goes while an act runs | nobody knows whether that was still done, so the agent does not simply repeat it. The page is gone, with what was typed and signed in to. It is never done in a hidden page instead |
 | you close the page, or keep it for yourself | it goes on without it |
 | you come into the page in the middle of a press | nobody knows whether that was still done, so the agent looks before it goes on |
-| you use the page, have taken it over or are asked something there | the call waits for you, and its 60 seconds stand still. The agent is told that the page may be at another place by then. Only `browser.shown()` does not wait: it says that the page is there, and where |
+| you use the page, have taken it over or are asked something there, by an agent or by the page itself | the call waits for you, and its 60 seconds stand still. The agent is told that the page may be at another place by then. Only `browser.shown()` does not wait: it says that the page is there, and where |
 | the window does not answer | after these 60 seconds the script ends |
 
 A page stays open after the turn, and when a turn is stopped. The next call finds it with `browser.shown()`, also that of a helper.

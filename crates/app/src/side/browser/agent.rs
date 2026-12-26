@@ -6,7 +6,7 @@ use std::time::Duration;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Stack};
-use lurq::core::ElementRef;
+use lurq::core::{ElementRef, Ref};
 use lurq::node::Element;
 use simpleharness_link::chat::{Question, Reply as Answered};
 use simpleharness_link::messages::Ask;
@@ -209,6 +209,7 @@ impl Component for Points {
 
 pub(super) struct AsksToClose {
   has_focus: Arc<AtomicBool>,
+  led: Ref<u64>,
   on_press: Arc<dyn Fn(Answer) + Send + Sync>,
 }
 
@@ -239,12 +240,17 @@ impl Component for AsksToClose {
     };
     Self {
       has_focus,
+      led: ctx.create_ref(0),
       on_press: Arc::new(on_press),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let used = ctx.props::<OfChatProps>().of.are_to_be_closed();
+    let of = ctx.props::<OfChatProps>().of.clone();
+    if of.keyboard().is_led_to_the_page() {
+      self.led.set(self.led.get() + 1);
+    }
+    let used = of.are_to_be_closed();
     let uses = match &*used {
       [] => return Element::from(Column::new().absolute_position(0.0, 0.0)),
       [one] => {
@@ -255,6 +261,7 @@ impl Component for AsksToClose {
     };
     let asks = InUse {
       uses,
+      asks_for_focus: self.led.get(),
       on_press: self.on_press.clone(),
     };
     let has_focus = |has| {
