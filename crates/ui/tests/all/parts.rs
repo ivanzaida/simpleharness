@@ -474,7 +474,7 @@ fn folding(pressed: &Pressed, is_open: &Signal<bool>) -> Screen {
 #[test]
 fn parts_a_step_that_waits_for_the_person_counts_no_time() {
   let runs = State::Running { since: now() - 4000 };
-  let mut screen = Screen::of((600, 100), move |_| {
+  let screen = Screen::of((600, 100), move |_| {
     let waits = |id: &str| step(id, runs, "Waiting").result(Some("harbour-office.example".to_owned()));
     Column::new()
       .child(waits("counts"))

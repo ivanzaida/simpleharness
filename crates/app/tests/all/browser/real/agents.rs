@@ -5,6 +5,7 @@ use lurq::app::events::{ImeEvent, MouseButton};
 use simpleharness::place::Pane;
 use simpleharness::web::Page;
 use simpleharness::web::agent::hands::REST;
+use simpleharness_link::messages::News;
 use simpleharness_link::pages::{Does, Happened, On, PageAnswer, PageNow, Refused, Said, Shot, WhyNot};
 use url::Url;
 
@@ -337,7 +338,8 @@ fn browser_real_agent_never_gets_what_you_type_for_nobody_else() {
   real.rests();
   let allowed = real.site.clone();
   let composes = |screen: &mut Screen<'_>, event| screen.compose(event);
-  let touches: [(&str, &dyn Fn(&mut Screen<'_>)); 3] = [
+  type Touch<'t> = (&'t str, &'t dyn Fn(&mut Screen<'_>));
+  let touches: [Touch<'_>; 3] = [
     ("the letters are chosen", &|screen| {
       composes(
         screen,
@@ -395,6 +397,42 @@ fn browser_real_agent_never_gets_what_you_type_for_nobody_else() {
   assert!(!all.contains("993311") && !all.contains("Picture {"), "a code: {all}");
   drop(other);
   has_ended(folder.path());
+}
+
+#[test]
+fn browser_real_agent_gets_no_password_that_was_typed_while_it_was_out_or_had_asked() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let mut real = Real::shows(&stage, &folder, &site.page("/import"));
+  let own = real.site.clone();
+  let codex = who("Codex");
+  let types_and_reads = |real: &mut Real<'_>, given_back: &dyn Fn(&mut Real<'_>)| {
+    real.presses(60.0, 86.0);
+    real.own.screen.key("Ctrl+A");
+    real.types(SECRET);
+    let page = Some((real.number, &*own));
+    let calls = [Does::Look { of: None }, Does::Picture(Shot::Whole)].map(|does| real.own.asks(&codex, page, does));
+    real.own.waits_for_the_person(calls[1]);
+    real.own.screen.wait(REST * 10);
+    real.rests();
+    assert_eq!(calls.map(|call| real.own.answer(call)), [None, None]);
+    given_back(real);
+    let answers = format!("{:?}", calls.map(|call| real.own.answers(call)));
+    let all = format!("{answers} {}", real.all());
+    assert!(!all.contains("7731") && !all.contains("Picture {"), "{all}");
+    assert!(answers.contains("filled"), "{answers}");
+  };
+
+  real.is_done(Does::Scroll { right: 0.0, down: 0.0 });
+  real.own.screen.click("browser-take-over");
+  types_and_reads(&mut real, &|real| real.own.screen.click("browser-take-over"));
+
+  let ask = real
+    .own
+    .asks(&codex, Some((real.number, &own)), Does::Ask("Sign in, please.".into()));
+  real.own.waits_for_the_person(ask);
+  real.rests();
+  types_and_reads(&mut real, &|_| stage.tells(&News::LeavePage(ask)));
 }
 
 #[test]

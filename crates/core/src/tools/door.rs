@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io;
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
@@ -8,6 +8,7 @@ use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use jiff::ZonedDateTime;
 use serde_json::Value;
+use simpleharness_link::scripts::{NotNamed, Script};
 use tokio::sync::OwnedMutexGuard;
 use tokio_util::sync::CancellationToken;
 
@@ -18,6 +19,8 @@ use super::path::{Place, Workspace, holds_keys, shortened};
 use super::tool::{Act, Answer, Call, Plan, Shelf, Tool, Work};
 use super::{ToolAnswer, ToolCall, ToolDefinition, Toolbox, find_tools};
 use crate::question::{Questions, Who};
+use crate::scripts::uses::Uses;
+use crate::scripts::{named, written};
 
 pub struct Setup {
   pub workspace: PathBuf,
@@ -87,8 +90,10 @@ struct Inner {
   desk: Arc<Desk>,
   shelves: Vec<Arc<dyn Shelf>>,
   helper: Option<Helper>,
+  script: Option<(Script, Arc<Uses>)>,
   /// By agent and [`Place::full`], the hash of the file as the agent last saw it.
   known: Mutex<HashMap<String, HashMap<PathBuf, String>>>,
+  know_how_commands_are_made: Mutex<HashSet<String>>,
 }
 
 struct Helper {
@@ -98,20 +103,32 @@ struct Helper {
 
 impl Door {
   pub fn new(desk: Arc<Desk>, shelves: Vec<Arc<dyn Shelf>>) -> Self {
-    Self::with(desk, shelves, None)
+    Self::with(desk, shelves, None, None)
   }
 
   pub fn for_helper(desk: Arc<Desk>, shelves: Vec<Arc<dyn Shelf>>, number: u32, of: &str) -> Self {
-    Self::with(desk, shelves, Some(Helper { number, of: of.into() }))
+    Self::with(desk, shelves, Some(Helper { number, of: of.into() }), None)
   }
 
-  fn with(desk: Arc<Desk>, shelves: Vec<Arc<dyn Shelf>>, helper: Option<Helper>) -> Self {
+  /// Only what `uses` names goes through this one, whatever the tools could do.
+  pub fn for_script(desk: Arc<Desk>, shelves: Vec<Arc<dyn Shelf>>, script: Script, uses: Arc<Uses>) -> Self {
+    Self::with(desk, shelves, None, Some((script, uses)))
+  }
+
+  fn with(
+    desk: Arc<Desk>,
+    shelves: Vec<Arc<dyn Shelf>>,
+    helper: Option<Helper>,
+    script: Option<(Script, Arc<Uses>)>,
+  ) -> Self {
     Self {
       inner: Arc::new(Inner {
         desk,
         shelves,
         helper,
+        script,
         known: Mutex::default(),
+        know_how_commands_are_made: Mutex::default(),
       }),
       account: None,
     }
@@ -126,10 +143,12 @@ impl Door {
 
   pub(crate) fn forget_what_was_read(&self) {
     self.inner.known().clear();
+    self.inner.know_how_commands_are_made().clear();
   }
 
   pub(crate) fn forget_what_was_read_by(&self, agent: &str) {
     self.inner.known().remove(agent);
+    self.inner.know_how_commands_are_made().remove(agent);
   }
 }
 
@@ -141,6 +160,43 @@ impl Toolbox for Door {
   }
 
   fn call<'a>(&'a self, agent: &'a str, call: ToolCall) -> BoxFuture<'a, ToolAnswer> {
+    Box::pin(self.visit(agent, call, Arc::default()))
+  }
+}
+
+#[derive(Debug, Default)]
+pub struct Aside {
+  pub value: Option<Value>,
+  pub why_not: Option<WhyNot>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WhyNot {
+  NotNamed(NotNamed),
+  /// By the person, or because they wait for a plan.
+  Denied(String),
+}
+
+impl Door {
+  /// Of one that is [for a script](Self::for_script).
+  pub async fn call_with_aside(&self, call: ToolCall) -> (ToolAnswer, Aside) {
+    let name = self
+      .inner
+      .script
+      .as_ref()
+      .map(|(script, _)| format!("/{}", script.name));
+    let aside = Arc::<Mutex<Aside>>::default();
+    let answer = self.visit(&name.unwrap_or_default(), call, aside.clone()).await;
+    let aside = std::mem::take(&mut *aside.lock().unwrap_or_else(PoisonError::into_inner));
+    (answer, aside)
+  }
+
+  fn visit(
+    &self,
+    agent: &str,
+    call: ToolCall,
+    aside: Arc<Mutex<Aside>>,
+  ) -> impl Future<Output = ToolAnswer> + Send + 'static {
     let given_up = CancellationToken::new();
     let helper = self.inner.helper.as_ref();
     let visit = Arc::new(Visit {
@@ -150,15 +206,17 @@ impl Toolbox for Door {
         agent: agent.into(),
         helper_of: helper.map(|helper| helper.of.clone()),
         helper: helper.map(|helper| helper.number),
+        script: self.inner.script.as_ref().map(|(script, _)| script.clone()),
       },
+      aside,
       called: call.tool.clone(),
       given_up: given_up.clone(),
       asked_at: OnceLock::new(),
     });
-    Box::pin(async move {
+    async move {
       let _guard = given_up.drop_guard();
       visit.run(call).await
-    })
+    }
   }
 }
 
@@ -184,6 +242,13 @@ impl Inner {
   fn known(&self) -> MutexGuard<'_, HashMap<String, HashMap<PathBuf, String>>> {
     self.known.lock().unwrap_or_else(PoisonError::into_inner)
   }
+
+  fn know_how_commands_are_made(&self) -> MutexGuard<'_, HashSet<String>> {
+    self
+      .know_how_commands_are_made
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+  }
 }
 
 struct Visit {
@@ -193,6 +258,7 @@ struct Visit {
   called: String,
   given_up: CancellationToken,
   asked_at: OnceLock<ZonedDateTime>,
+  aside: Arc<Mutex<Aside>>,
 }
 
 type Changing = Option<OwnedMutexGuard<()>>;
@@ -227,6 +293,9 @@ impl Visit {
         Next::Run(work, open) => break open.finish(work).await,
         Next::Ask(request) => {
           let answer = self.door.desk.ask(&self.who, &request).await;
+          if answer.is_err() {
+            self.aside().why_not = Some(WhyNot::Denied("You have said no to this step.".into()));
+          }
           said = Some((request, answer));
         }
       }
@@ -269,6 +338,12 @@ impl Visit {
       Some((asked, Ok(()))) => Some(asked),
       None => None,
     };
+    let uses = self.door.script.as_ref().map(|(_, uses)| uses);
+    if let Some(uses) = uses
+      && let Err(not_named) = named::before(uses, &self.door.desk.workspace, call)
+    {
+      return Next::Answered(self.refuse_not_named(&about, not_named));
+    }
     let known = |place: &Place| self.door.known().get(&self.who.agent)?.get(&place.full).cloned();
     let plan = tool.and_then(|tool| {
       tool.plan(&Call {
@@ -280,6 +355,7 @@ impl Visit {
         known: &known,
         given_up: &self.given_up,
         asked_at: &self.asked_at,
+        script: uses,
       })
     });
     let Plan { mut needs, act } = match plan {
@@ -295,6 +371,11 @@ impl Visit {
     };
     needs.extend(changes.iter().map(|change| Need::Change(change.place.clone())));
     about.keys.extend(with_keys(&needs));
+    if let Some(uses) = uses
+      && let Err(not_named) = named::with(uses, call, &needs)
+    {
+      return Next::Answered(self.refuse_not_named(&about, not_named));
+    }
     let changes = Arc::new(changes);
     let is_all_allowed = |shown: &[Need]| {
       let mut each = needs.iter().zip(shown);
@@ -307,12 +388,15 @@ impl Visit {
                        tool again.";
         return Next::Answered(self.refuse(&about, refusal.into()));
       }
-      None => match self.door.desk.approval.verdict(&self.door.desk.workspace, call, &needs) {
+      None => match self.verdict(call, &needs) {
         Verdict::Runs(decided) => Some(decided),
         Verdict::Asks(offers) => {
           return Next::Ask(Request::new(ToolCall::clone(call), needs, changes, offers));
         }
-        Verdict::Refuses(why) => return Next::Answered(self.refuse(&about, why.into())),
+        Verdict::Refuses(why) => {
+          self.aside().why_not = Some(WhyNot::Denied(why.into()));
+          return Next::Answered(self.refuse(&about, why.into()));
+        }
       },
     };
     match act {
@@ -350,6 +434,38 @@ impl Visit {
     }
   }
 
+  fn of_commands(&self, changes: &[FileChange]) -> String {
+    if self.door.script.is_some() {
+      return String::new();
+    }
+    let files = changes.iter().filter(|change| change.after.is_some());
+    let files: Vec<_> = files.map(|change| change.place.full.as_path()).collect();
+    let told = written::told(&files, || {
+      self.door.know_how_commands_are_made().insert(self.who.agent.clone())
+    });
+    told.map(|told| format!("\n\n{told}")).unwrap_or_default()
+  }
+
+  fn verdict(&self, call: &ToolCall, needs: &[Need]) -> Verdict {
+    let Desk {
+      workspace, approval, ..
+    } = &*self.door.desk;
+    match &self.door.script {
+      Some((_, uses)) => approval.verdict_of_script(call, needs, uses),
+      None => approval.verdict(workspace, call, needs),
+    }
+  }
+
+  fn refuse_not_named(&self, about: &About, not_named: NotNamed) -> ToolAnswer {
+    let refusal = named::in_words(&not_named);
+    self.aside().why_not = Some(WhyNot::NotNamed(not_named));
+    self.refuse(about, refusal)
+  }
+
+  fn aside(&self) -> MutexGuard<'_, Aside> {
+    self.aside.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
   fn change(&self, about: &About, changes: &Arc<Vec<FileChange>>, answer: Answer) -> ToolAnswer {
     if changes.is_empty() {
       return self.answer(about, answer);
@@ -380,6 +496,7 @@ impl Visit {
         noted.made();
         ToolAnswer {
           images: answer.images,
+          text: told.text + &self.of_commands(changes),
           ..told
         }
       }
@@ -403,6 +520,7 @@ impl Visit {
     if !told.failed {
       self.has_seen(&answer);
     }
+    self.aside().value = answer.value;
     told
   }
 
@@ -492,8 +610,7 @@ impl Asks {
     let looked = tokio::task::spawn_blocking(move || {
       asks.files_with_keys().extend(with_keys(std::slice::from_ref(&need)));
       let needs = vec![need];
-      let approval = &asks.visit.door.desk.approval;
-      match approval.verdict(asks.workspace(), &asks.call, &needs) {
+      match asks.visit.verdict(&asks.call, &needs) {
         Verdict::Runs(decided) => asks.decided(&needs[0], decided).map(|()| None),
         Verdict::Asks(offers) => Ok(Some(Request::new(
           ToolCall::clone(&asks.call),
@@ -556,6 +673,7 @@ impl Open {
     let answer = match done {
       Ok(Ok(answer)) => {
         self.visit.has_seen(&answer);
+        self.visit.aside().value = answer.value;
         ToolAnswer {
           text: answer.text,
           images: answer.images,

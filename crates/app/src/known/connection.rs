@@ -519,14 +519,15 @@ fn hear(known: &Known, all: Vec<News>) {
         who,
         page,
         does,
-      } => in_pages.push(Wanted::Does(InPage {
+      } => in_pages.push(Wanted::Does(Box::new(InPage {
         call,
         chat,
         who,
         page,
         does,
-      })),
+      }))),
       News::LeavePage(call) => in_pages.push(Wanted::Leaves(call)),
+      News::FromScript { .. } => {}
     }
   }
   if let Some(settings) = settings {
@@ -551,8 +552,8 @@ fn hear(known: &Known, all: Vec<News>) {
   for wanted in in_pages {
     match (inner.in_pages.get(), wanted) {
       (Some(hears), wanted) => hears(wanted),
-      (None, Wanted::Does(InPage { call, .. })) => known.tells(Ask::PageSays {
-        call,
+      (None, Wanted::Does(wanted)) => known.tells(Ask::PageSays {
+        call: wanted.call,
         answer: Err(WhyNot::NoPages),
       }),
       (None, _) => {}

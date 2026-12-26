@@ -129,6 +129,9 @@ impl Text {
   }
 
   pub fn open_known(call: &Call, place: &Place) -> Result<Self, String> {
+    if call.script.is_some() {
+      return Self::open(place);
+    }
     let shown = &shortened(&place.shown);
     let known = call.known(place);
     let not_read = || format!("You have not read `{shown}`. Read it, then edit it.");
@@ -368,6 +371,7 @@ mod tests {
           agent: "tester".into(),
           helper_of: None,
           helper: None,
+          script: None,
         },
         arguments: &Value::Null,
         workspace: &workspace,
@@ -375,6 +379,7 @@ mod tests {
         account: None,
         given_up: &tokio_util::sync::CancellationToken::new(),
         asked_at: &std::sync::OnceLock::new(),
+        script: None,
       };
       Text::open_if_there(&call, place)
     };

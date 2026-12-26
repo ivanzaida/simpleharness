@@ -422,6 +422,7 @@ impl Lane {
         }
         self.notes_question(asked.number, own);
       }
+      Question::ToRun(_) | Question::OfScript(_) => {}
     }
   }
 

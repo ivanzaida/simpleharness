@@ -27,7 +27,7 @@ const AGAIN: Duration = Duration::from_millis(100);
 const EMPTY: &str = "about:blank";
 
 pub enum Wanted {
-  Does(InPage),
+  Does(Box<InPage>),
   /// Nobody waits for this call any more.
   Leaves(u64),
   LeavesAll,
@@ -49,7 +49,7 @@ impl Pages {
         // It takes itself out at its end, which it cannot before it is in there.
         let mut calls = lock(calls);
         let call = wanted.call;
-        let answering = self.0.runtime.spawn(answers(Arc::downgrade(&self.0), wanted));
+        let answering = self.0.runtime.spawn(answers(Arc::downgrade(&self.0), *wanted));
         calls.insert(call, AbortOnDropHandle::new(answering));
       }
       Wanted::Leaves(call) => {

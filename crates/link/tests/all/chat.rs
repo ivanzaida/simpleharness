@@ -18,6 +18,7 @@ fn of_task(ended: Option<TaskEnd>) -> OfTask {
       agent: "Codex".into(),
       helper_of: Some("Claude Code".into()),
       helper: Some(1),
+      script: None,
     },
     call: "call-7".into(),
     command: "cargo run -- serve".into(),
@@ -90,6 +91,7 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
     agent: "Codex".into(),
     helper_of: Some("Claude Code".into()),
     helper: Some(1),
+    script: None,
   };
   let begun = Begun {
     agent: "Claude Code".into(),
@@ -260,6 +262,7 @@ fn chat_news_arrive_as_they_were_sent() {
     was_for: (number == 9).then_some(1_797_000_000_000),
     is_missed: number == 9,
     command: None,
+    script: None,
   });
   let held = [
     None,

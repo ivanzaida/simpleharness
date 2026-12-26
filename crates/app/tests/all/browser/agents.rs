@@ -168,7 +168,7 @@ impl<'s> Beside<'s> {
   }
 
   #[track_caller]
-  fn waits_for_the_person(&mut self, call: u64) {
+  pub fn waits_for_the_person(&mut self, call: u64) {
     self.screen.until("it waits for the person", |screen| {
       let waits = screen.stage.asked(|ask| match ask {
         Ask::PageWaits { call: own, for_person } if *own == call => Some(*for_person),

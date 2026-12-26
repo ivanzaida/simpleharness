@@ -25,7 +25,7 @@ use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::place::Pane;
 use crate::side::panes::{OnePaneProps, Top};
-use crate::web::pages::{SignInLasts, OfChat, Tab};
+use crate::web::pages::{OfChat, SignInLasts, Tab};
 use crate::web::{Missing, Page, Stands};
 
 const ALL: Dimension = Dimension::Pct(100.0);

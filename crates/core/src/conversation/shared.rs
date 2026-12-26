@@ -11,6 +11,7 @@ use simpleharness_link::chat::{
 use simpleharness_link::commands::Command;
 use simpleharness_link::later::{Planned, PlannedBy};
 use simpleharness_link::messages::Until;
+use simpleharness_link::scripts::{Allows, Script, ScriptAnswer, ScriptAsks, ScriptNews};
 use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step};
 use simpleharness_link::woken::Untold;
@@ -27,11 +28,12 @@ use super::database::{self, Batch, Ends, Found, Session};
 use super::kind::Kind;
 use super::later::{Later, Timetable};
 use super::list::{Happened, List};
+use super::scripts::Runs;
 use super::turns::Turn;
 use super::waiting::{Letter, Queue};
 use super::woken::News;
 use super::{Answerer, ChatError, pieces};
-use crate::question::{Choice, Picked, PlanReply, fits};
+use crate::question::{Choice, Picked, PlanReply, answers, fits};
 use crate::store::Store;
 use crate::tools::Image;
 use crate::tools::approval::{Decision, Request};
@@ -73,9 +75,10 @@ pub(super) struct State {
   given_up: bool,
   pub turn: Option<Running>,
   helpers: BTreeMap<u32, u64>,
-  ended: u64,
+  pub ended: u64,
   pub outcome: Option<Outcome>,
-  questions: BTreeMap<u64, Waiting>,
+  questions: BTreeMap<u64, Open>,
+  pub runs: Runs,
   pub files: Arc<Files>,
   /// Since the last turn began, for a helper goes on after its end.
   this_turn: Turn,
@@ -170,11 +173,19 @@ impl Running {
   }
 }
 
+struct Open {
+  /// If a command asks. Otherwise the question goes with the turn.
+  run: Option<u64>,
+  waiting: Waiting,
+}
+
 pub(super) enum Waiting {
   Approval(Request, oneshot::Sender<Decision>),
   Choices(Vec<Choice>, oneshot::Sender<Vec<Picked>>),
   Plan(oneshot::Sender<PlanReply>),
   InPage(oneshot::Sender<bool>),
+  ToRun(oneshot::Sender<Allows>),
+  OfScript(ScriptAsks, oneshot::Sender<ScriptAnswer>),
 }
 
 /// If it is dropped, the agent takes that for a no.
@@ -219,9 +230,21 @@ impl New {
     }
   }
 
-  pub fn of(letter: &Letter, what: fn(String) -> What) -> Self {
+  pub fn sent_by(script: Script, message: Message) -> Self {
+    let text = message.text;
     Self {
-      what: what(letter.text.clone()),
+      command: message.command,
+      ..Self::with(What::SentBy { script, text }, message.images)
+    }
+  }
+
+  pub fn of(letter: &Letter, what: fn(String) -> What) -> Self {
+    let text = letter.text.clone();
+    Self {
+      what: match letter.script.clone() {
+        Some(script) => What::SentBy { script, text },
+        None => what(text),
+      },
       pictures: letter.pictures.clone(),
       images: Vec::new(),
       planned_by: letter.planned_by(),
@@ -318,6 +341,7 @@ impl Shared {
         ended: saved,
         outcome,
         questions: BTreeMap::new(),
+        runs: Runs::new(),
         files: Arc::new(files),
         this_turn: Turn::begun(saved),
         goes_back: false,
@@ -649,6 +673,7 @@ impl Shared {
       state.save_at = None;
       state.questions.clear();
       state.helpers.clear();
+      state.runs.clear();
       state.files = Arc::default();
       state.queue.clear();
       state.news.clear();
@@ -736,6 +761,7 @@ impl Shared {
     }
     let is_told = batch.entries.iter().any(|entry| match &entry.what {
       What::Said(_) | What::Begun(_) | What::Ended(_) | What::Compacts { .. } | What::Compacted(_) => true,
+      What::Runs { .. } | What::SentBy { .. } => true,
       What::Helped(helped) => matches!(helped.what, HelperNews::Ended(_)),
       _ => false,
     });
@@ -901,6 +927,14 @@ impl State {
         HelperNews::Step(_) => {}
       }
     }
+    match &what {
+      What::Runs { .. } => _ = self.runs.insert(self.last),
+      What::OfScript {
+        run,
+        what: ScriptNews::Ended(_),
+      } => _ = self.runs.remove(run),
+      _ => {}
+    }
     let entry = Arc::new(Entry {
       number: self.last,
       at: since_1970(),
@@ -974,7 +1008,8 @@ impl State {
 
   fn open(&self) -> Option<u64> {
     let turn = self.turn.as_ref().map(|turn| turn.begun);
-    self.helpers.values().copied().chain(turn).min()
+    let helpers = self.helpers.values().copied();
+    helpers.chain(self.runs.iter().copied()).chain(turn).min()
   }
 
   pub fn has_helper(&self, helper: u32) -> bool {
@@ -1003,7 +1038,8 @@ impl State {
   fn can_go_back(&self) -> Result<(), ChatError> {
     self.can_begin()?;
     match self.helpers.is_empty() {
-      true => Ok(()),
+      true if self.runs.is_empty() => Ok(()),
+      true => Err(ChatError::Runs),
       false => Err(ChatError::Working),
     }
   }
@@ -1087,10 +1123,16 @@ impl State {
     self.session = Some(session);
   }
 
-  pub fn ask(&mut self, new: New, waiting: Waiting) -> u64 {
+  pub fn ask(&mut self, new: New, waiting: Waiting, run: Option<u64>) -> u64 {
     let question = self.append(new);
-    self.questions.insert(question, waiting);
+    self.questions.insert(question, Open { run, waiting });
     question
+  }
+
+  pub fn withdraw_all_of(&mut self, run: Option<u64>) {
+    let all = self.questions.iter().filter(|(_, open)| open.run == run);
+    let all: Vec<_> = all.map(|(question, _)| *question).collect();
+    all.into_iter().for_each(|question| self.withdraw(question));
   }
 
   pub fn withdraw(&mut self, question: u64) {
@@ -1100,7 +1142,7 @@ impl State {
   }
 
   pub fn answer(&mut self, question: u64, reply: Reply) -> Result<TellAgent, ChatError> {
-    let waiting = self.questions.get(&question).ok_or(ChatError::Answered)?;
+    let waiting = &self.questions.get(&question).ok_or(ChatError::Answered)?.waiting;
     let decision = match (waiting, &reply) {
       (_, Reply::Dropped) => None,
       (Waiting::Approval(request, _), Reply::Decision(decision)) => {
@@ -1111,9 +1153,11 @@ impl State {
         return Err(ChatError::WrongAnswer);
       }
       (Waiting::Plan(_), Reply::Plan(_)) | (Waiting::InPage(_), Reply::InPage { .. }) => None,
+      (Waiting::ToRun(_), Reply::ToRun(_)) => None,
+      (Waiting::OfScript(asks, _), Reply::OfScript(answer)) if answers(asks, answer) => None,
       _ => return Err(ChatError::WrongAnswer),
     };
-    let waiting = self.questions.remove(&question);
+    let waiting = self.questions.remove(&question).map(|open| open.waiting);
     self.hears_the_person();
     self.append(
       What::Answered {
@@ -1128,6 +1172,8 @@ impl State {
       (Some(Waiting::Choices(_, answer)), _, Reply::Picked(picked)) => Box::new(|| drop(answer.send(picked))),
       (Some(Waiting::Plan(answer)), _, Reply::Plan(reply)) => Box::new(|| drop(answer.send(reply))),
       (Some(Waiting::InPage(answer)), _, Reply::InPage { done }) => Box::new(move || _ = answer.send(done)),
+      (Some(Waiting::ToRun(answer)), _, Reply::ToRun(allows)) => Box::new(move || _ = answer.send(allows)),
+      (Some(Waiting::OfScript(_, answer)), _, Reply::OfScript(said)) => Box::new(|| drop(answer.send(said))),
       _ => Box::new(|| {}),
     })
   }
@@ -1147,10 +1193,7 @@ impl State {
       }),
       _ => ended,
     };
-    let open: Vec<_> = self.questions.keys().copied().collect();
-    for question in open {
-      self.withdraw(question);
-    }
+    self.withdraw_all_of(None);
     self.outcome = Some((&ended).into());
     self.ended = self.append(What::Ended(ended).into());
     self.goes_on_after(goes_on, was_stopped);
