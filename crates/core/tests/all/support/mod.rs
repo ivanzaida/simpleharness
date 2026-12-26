@@ -12,6 +12,7 @@ pub mod project;
 pub mod repository;
 pub mod searchers;
 pub mod share;
+pub mod windows;
 
 use std::env;
 use std::path::Path;

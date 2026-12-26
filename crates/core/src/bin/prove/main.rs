@@ -8,6 +8,7 @@ use tokio::runtime::Builder;
 use tokio::time::sleep;
 
 mod arguments;
+mod computer;
 mod delegate;
 mod fake;
 #[path = "../../../tests/all/support/keys.rs"]
@@ -56,23 +57,22 @@ fn main() -> ExitCode {
       return ExitCode::from(2);
     }
   };
-  let proof = match Builder::new_multi_thread().enable_all().build() {
-    Ok(runtime) => runtime.block_on(prove(&wanted, key)),
-    Err(error) => Err(error.into()),
-  };
-  if !wanted.fake {
-    for (who, folder) in wanted
-      .what
-      .actors()
-      .iter()
-      .filter_map(|actor| Some((actor.who, kept(actor.who)?)))
-    {
-      println!(
-        "\n{} keeps its conversations in `{folder}`. Whatever it kept of this run stays there.",
-        who.name()
-      );
-    }
+  let source = source(&wanted, key);
+  let runtime = Builder::new_multi_thread().enable_all().build().map_err(Trouble::from);
+  if let What::Computer(trials) = &wanted.what {
+    let done = runtime.and_then(|runtime| runtime.block_on(computer::prove(trials, &source?)));
+    tell_what_is_kept(&wanted);
+    return match done {
+      Ok(true) => ExitCode::SUCCESS,
+      Ok(false) => ExitCode::FAILURE,
+      Err(problem) => {
+        eprintln!("{problem}");
+        ExitCode::FAILURE
+      }
+    };
   }
+  let proof = runtime.and_then(|runtime| runtime.block_on(prove(&wanted, &source?)));
+  tell_what_is_kept(&wanted);
   println!("\n--- verdict");
   let is_over = proof.is_ok();
   let search = || match wanted.what {
@@ -103,6 +103,20 @@ fn main() -> ExitCode {
   ExitCode::FAILURE
 }
 
+fn tell_what_is_kept(wanted: &Arguments) {
+  if wanted.fake {
+    return;
+  }
+  for actor in wanted.what.actors() {
+    if let Some(folder) = kept(actor.who) {
+      println!(
+        "\n{} keeps its conversations in `{folder}`. Whatever it kept of this run stays there.",
+        actor.who.name()
+      );
+    }
+  }
+}
+
 fn kept(who: Who) -> Option<String> {
   let (set, usual, inside) = match who {
     Who::Claude => ("CLAUDE_CONFIG_DIR", "~/.claude", "projects"),
@@ -113,21 +127,25 @@ fn kept(who: Who) -> Option<String> {
   Some(format!("{}/{inside}", folder.as_deref().unwrap_or(usual)))
 }
 
-async fn prove(wanted: &Arguments, key: Option<String>) -> Result<Proof, Trouble> {
+fn source(wanted: &Arguments, key: Option<String>) -> Result<Source, Trouble> {
   let key = key.filter(|key| !key.trim().is_empty()).map(Typed::new);
   if !wanted.fake && key.is_none() && wanted.what.actors().iter().any(|actor| actor.who == Who::DeepSeek) {
     return Err(format!("{DEEPSEEK_KEY} is not set, so there is no key for DeepSeek.").into());
   }
-  let source = match wanted.fake {
+  Ok(match wanted.fake {
     true => Source::Scripted,
     false => Source::Real { key },
-  };
+  })
+}
+
+async fn prove(wanted: &Arguments, source: &Source) -> Result<Proof, Trouble> {
   let trial = Trial::begin()?;
   let work = async {
     match &wanted.what {
-      What::Tools { agent, searches } => tools::prove(&trial, agent, *searches, &source).await,
-      What::Delegate { agent, helper, late } => delegate::prove(&trial, agent, helper, *late, &source).await,
-      What::Switch { first, second } => switch::prove(&trial, first, second, &source).await,
+      What::Tools { agent, searches } => tools::prove(&trial, agent, *searches, source).await,
+      What::Delegate { agent, helper, late } => delegate::prove(&trial, agent, helper, *late, source).await,
+      What::Switch { first, second } => switch::prove(&trial, first, second, source).await,
+      What::Computer(_) => unreachable!("it has a table and no verdict, so `main` goes another way"),
     }
   };
   let proof = tokio::select! {

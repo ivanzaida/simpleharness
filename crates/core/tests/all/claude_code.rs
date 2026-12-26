@@ -33,6 +33,7 @@ use tokio_util::sync::CancellationToken;
 mod meanwhile;
 pub mod played;
 mod search;
+mod unmarked;
 mod usage;
 
 const SUMMED_UP: &str = include_str!("recordings/claude-2.1.312-summed-up.jsonl");

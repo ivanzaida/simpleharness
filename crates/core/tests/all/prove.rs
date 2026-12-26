@@ -22,6 +22,7 @@ mod sample;
 #[allow(dead_code)]
 mod verdict;
 
+mod computer;
 mod delegate;
 mod switch;
 mod tools;
@@ -71,6 +72,7 @@ fn record(tool: &str, change: Option<(&str, Option<&str>, Option<&str>)>) -> Rec
     begun: false,
     needed: None,
     decided: None,
+    actions: Vec::new(),
     changes: change
       .into_iter()
       .map(|(path, before, after)| Change {

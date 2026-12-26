@@ -1,0 +1,305 @@
+use std::cell::RefCell;
+use std::mem;
+use std::rc::Rc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use simpleharness_core::hands::act::{Came, Desk, Event, Focus, Hit, Touches};
+use simpleharness_core::hands::{Handle, Point, Trouble};
+use windows::Win32::Foundation::POINT;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT};
+use windows::Win32::UI::WindowsAndMessaging::WindowFromPoint;
+
+const LONG: Duration = Duration::from_secs(60 * 60);
+
+/// Nothing that is sent here reaches a window, the mouse or the keyboard.
+#[derive(Clone, Default)]
+pub struct MadeUpDesk(Rc<RefCell<State>>);
+
+type Happens = Rc<dyn Fn(&MadeUpDesk, usize)>;
+type Meanwhile = Box<dyn FnOnce()>;
+
+#[derive(Default)]
+struct State {
+  later: Duration,
+  front: Option<Handle>,
+  fronts: Vec<Came>,
+  focus: Option<Focus>,
+  at: Option<Handle>,
+  pointer: Point,
+  touched: Option<Instant>,
+  touches: Touches,
+  holds_ctrl_for: Option<Duration>,
+  holds_ctrl_until: Option<Instant>,
+  meanwhile: Option<Meanwhile>,
+  sent: Vec<Vec<Event>>,
+  brought: Vec<Handle>,
+  stays: bool,
+  screen_begins: Option<Point>,
+  refuses: Option<Trouble>,
+  when_sent: Option<Happens>,
+  when_brought: Option<Happens>,
+}
+
+impl State {
+  fn now(&self) -> Instant {
+    Instant::now() + self.later
+  }
+
+  fn comes_to_the_front(&mut self, window: Handle) {
+    if self.front.replace(window) != Some(window) {
+      let came = Came::now(window, self.now(), self.touches);
+      self.fronts.push(came);
+    }
+  }
+}
+
+impl MadeUpDesk {
+  pub fn new(front_of_the_person: Handle) -> Self {
+    let desk = Self::default();
+    desk.0.borrow_mut().front = Some(front_of_the_person);
+    desk
+  }
+
+  /// As the real one does, which is made for one call: nothing is known of what came before.
+  pub fn begins_anew(&self) {
+    self.0.borrow_mut().fronts.clear();
+  }
+
+  pub fn later_events_come_after(&self, how_long: Duration) {
+    self.0.borrow_mut().later += how_long;
+  }
+
+  pub fn comes_to_the_front(&self, window: Handle) {
+    self.0.borrow_mut().comes_to_the_front(window);
+  }
+
+  /// The hands hear of it only when they look the next time.
+  pub fn has_come_to_the_front_at(&self, when: Instant, window: Handle) {
+    let mut state = self.0.borrow_mut();
+    let came = Came::now(window, when, state.touches);
+    state.front = Some(window);
+    state.fronts.push(came);
+  }
+
+  pub fn focuses(&self, window: Handle, is_password: bool) {
+    self.0.borrow_mut().focus = Some(Focus {
+      window,
+      control: None,
+      is_password,
+    });
+  }
+
+  /// Without it, whatever really stands there.
+  pub fn covers(&self, window: Handle) {
+    self.0.borrow_mut().at = Some(window);
+  }
+
+  pub fn person_touches(&self) {
+    let mut state = self.0.borrow_mut();
+    state.touched = Some(state.now());
+  }
+
+  pub fn person_types(&self) {
+    self.person_touches();
+    let mut state = self.0.borrow_mut();
+    state.touches.key = state.touched;
+  }
+
+  pub fn person_presses_ctrl_n(&self) {
+    self.person_types();
+    let mut state = self.0.borrow_mut();
+    let hits = |window| Hit::on(window, state.now());
+    state.touches.command = state.front.map(hits);
+  }
+
+  pub fn person_types_without_a_pause(&self) {
+    let mut state = self.0.borrow_mut();
+    state.touched = Some(Instant::now() + LONG);
+    state.touches.key = state.touched;
+  }
+
+  pub fn person_holds_ctrl(&self, how_long: Duration, meanwhile: impl FnOnce() + 'static) {
+    let mut state = self.0.borrow_mut();
+    state.holds_ctrl_for = Some(how_long);
+    state.meanwhile = Some(Box::new(meanwhile));
+  }
+
+  pub fn person_moves_to(&self, point: Point) {
+    self.person_touches();
+    let mut state = self.0.borrow_mut();
+    state.pointer = point;
+    state.touches.mouse = state.touched;
+  }
+
+  pub fn person_clicks(&self, window: Handle) {
+    let clicked = self.person_clicks_and_nothing_comes(window);
+    self.comes_to_the_front(clicked);
+  }
+
+  pub fn person_clicks_and_nothing_comes(&self, window: Handle) -> Handle {
+    self.person_moves_to(self.is_at());
+    let mut state = self.0.borrow_mut();
+    let click = Hit::on(window, state.now());
+    state.touches.click = Some(click);
+    click.window
+  }
+
+  pub fn person_switches_to(&self, window: Handle) {
+    self.person_touches();
+    let mut state = self.0.borrow_mut();
+    state.touches.window_switch = state.touched;
+    state.comes_to_the_front(window);
+  }
+
+  pub fn lets_nobody_to_the_front(&self) {
+    self.0.borrow_mut().stays = true;
+  }
+
+  pub fn has_a_screen_that_begins_at(&self, point: Point) {
+    self.0.borrow_mut().screen_begins = Some(point);
+  }
+
+  pub fn refuses(&self, why: Trouble) {
+    self.0.borrow_mut().refuses = Some(why);
+  }
+
+  pub fn when_sent(&self, happens: impl Fn(&Self, usize) + 'static) {
+    self.0.borrow_mut().when_sent = Some(Rc::new(happens));
+  }
+
+  pub fn when_brought(&self, happens: impl Fn(&Self, usize) + 'static) {
+    self.0.borrow_mut().when_brought = Some(Rc::new(happens));
+  }
+
+  pub fn sent(&self) -> Vec<Vec<Event>> {
+    self.0.borrow().sent.clone()
+  }
+
+  pub fn brought(&self) -> Vec<Handle> {
+    self.0.borrow().brought.clone()
+  }
+
+  pub fn is_at(&self) -> Point {
+    self.0.borrow().pointer
+  }
+
+  pub fn is_in_front(&self) -> Option<Handle> {
+    self.0.borrow().front
+  }
+
+  pub fn typed(&self) -> String {
+    let sent = self.sent().into_iter().flatten();
+    let signs = sent.filter_map(|event| match event {
+      Event::Sign(sign) => Some(sign),
+      _ => None,
+    });
+    signs.collect()
+  }
+}
+
+impl Desk for MadeUpDesk {
+  fn is_free(&mut self) -> Result<(), Trouble> {
+    self.0.borrow().refuses.clone().map_or(Ok(()), Err)
+  }
+
+  fn front(&self) -> Option<Handle> {
+    self.is_in_front()
+  }
+
+  fn fronts(&mut self) -> Vec<Came> {
+    let mut state = self.0.borrow_mut();
+    let now = state.front.map(|front| Came::now(front, state.now(), state.touches));
+    mem::take(&mut state.fronts).into_iter().chain(now).collect()
+  }
+
+  fn bring(&mut self, window: Handle) {
+    let (happens, count) = {
+      let mut state = self.0.borrow_mut();
+      state.brought.push(window);
+      if !state.stays {
+        state.comes_to_the_front(window);
+      }
+      (state.when_brought.clone(), state.brought.len())
+    };
+    if let Some(happens) = happens {
+      happens(self, count);
+    }
+  }
+
+  fn focus(&mut self) -> Option<Focus> {
+    let state = self.0.borrow();
+    let front = state.front.map(|window| Focus {
+      window,
+      control: None,
+      is_password: false,
+    });
+    state.focus.or(front)
+  }
+
+  fn window_at(&self, point: Point) -> Option<Handle> {
+    // SAFETY: it only asks which window is there.
+    let real = unsafe { WindowFromPoint(POINT { x: point.x, y: point.y }) };
+    self.0.borrow().at.or((!real.is_invalid()).then(|| real.into()))
+  }
+
+  fn pointer(&self) -> Option<Point> {
+    Some(self.is_at())
+  }
+
+  fn idle(&mut self) -> Result<Duration, Trouble> {
+    let state = self.0.borrow();
+    let idle = |touched| state.now().saturating_duration_since(touched);
+    Ok(state.touched.map_or(LONG, idle))
+  }
+
+  fn touches(&mut self) -> Touches {
+    self.0.borrow().touches
+  }
+
+  fn is_modifier_held(&self) -> bool {
+    // What somebody really holds just now the windows of the test see too, so it waits until they do not.
+    let ends = Instant::now() + Duration::from_secs(30);
+    // SAFETY: it only asks for the state of a key.
+    let is_down = |key: VIRTUAL_KEY| unsafe { GetAsyncKeyState(key.0.into()) } < 0;
+    while [VK_CONTROL, VK_SHIFT, VK_MENU].into_iter().any(is_down) && Instant::now() < ends {
+      thread::sleep(Duration::from_millis(5));
+    }
+    let mut state = self.0.borrow_mut();
+    // Counted from the first question, for on a busy computer that can come later than they would let go.
+    if let Some(how_long) = state.holds_ctrl_for.take() {
+      state.holds_ctrl_until = Some(Instant::now() + how_long);
+    }
+    let is_held = state.holds_ctrl_until.is_some_and(|until| Instant::now() < until);
+    let meanwhile = state.meanwhile.take_if(|_| is_held);
+    drop(state);
+    if let Some(meanwhile) = meanwhile {
+      meanwhile();
+    }
+    is_held
+  }
+
+  fn send(&mut self, events: &[Event]) -> Result<(), Trouble> {
+    let (happens, count) = {
+      let mut state = self.0.borrow_mut();
+      for event in events {
+        if let Event::Move(to) = event {
+          let begins = state.screen_begins.unwrap_or(Point {
+            x: i32::MIN,
+            y: i32::MIN,
+          });
+          state.pointer = Point {
+            x: to.x.max(begins.x),
+            y: to.y.max(begins.y),
+          };
+        }
+      }
+      state.sent.push(events.to_vec());
+      (state.when_sent.clone(), state.sent.len())
+    };
+    if let Some(happens) = happens {
+      happens(self, count);
+    }
+    Ok(())
+  }
+}

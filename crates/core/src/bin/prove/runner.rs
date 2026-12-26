@@ -10,15 +10,19 @@ use simpleharness_core::agent::search::{Found, Hit, Query, SearchError, Searcher
 use simpleharness_core::agent::{Agent, AgentError, Browser, ClaudeCode, Codex, Endpoint};
 use simpleharness_core::browser::Options;
 use simpleharness_core::clock::windows::WindowsClock;
+use simpleharness_core::hands::Wish;
+use simpleharness_core::question::Who as Asker;
 use simpleharness_core::secret::Secret;
 use simpleharness_core::settings::{AgentKind, SettingsError, SettingsStore};
+use simpleharness_core::tools::computer::{Allow, Computer, Form, Named, Setup};
 use simpleharness_core::work::notices::Nobody;
-use simpleharness_core::work::room::{Agents, OfSettings};
+use simpleharness_core::work::room::{Agents, NewTool, OfSettings};
 use simpleharness_core::work::usage::NOT_TWICE_WITHIN;
 use simpleharness_core::work::{Means, program};
 use simpleharness_link::local::Local;
 
 use super::arguments::Who;
+use super::computer::Terms;
 use super::keys::MemoryKeys;
 use super::model::Model;
 
@@ -26,6 +30,7 @@ pub const RUNNER: &str = "runner";
 const CLAUDE: &str = "--claude";
 const CODEX: &str = "--codex";
 const SEARCH: &str = "--search";
+const COMPUTER: &str = "--computer";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StandIns {
@@ -33,6 +38,7 @@ pub struct StandIns {
   codex: Option<String>,
   /// Only a search for this finds something then, and nothing leaves this computer.
   pub search: Option<String>,
+  pub computer: Option<Terms>,
 }
 
 impl StandIns {
@@ -45,18 +51,33 @@ impl StandIns {
     };
     *place = Some(model.url.clone());
   }
+
+  fn arguments(&self) -> io::Result<Vec<(&'static str, String)>> {
+    let computer = self.computer.as_ref().map(serde_json::to_string).transpose()?;
+    let named = [
+      (CLAUDE, self.claude.clone()),
+      (CODEX, self.codex.clone()),
+      (SEARCH, self.search.clone()),
+      (COMPUTER, computer),
+    ];
+    Ok(
+      named
+        .into_iter()
+        .filter_map(|(name, value)| Some((name, value?)))
+        .collect(),
+    )
+  }
 }
 
 /// A runner that is there already keeps the stand-ins that it was started with.
 pub fn local(data: &Path, instead: &StandIns) -> io::Result<Local> {
   let runner = Local::new(std::env::current_exe()?, data).arg(RUNNER);
-  let named = [
-    (CLAUDE, instead.claude.clone()),
-    (CODEX, instead.codex.clone()),
-    (SEARCH, instead.search.clone()),
-  ];
-  let given = named.into_iter().filter_map(|(name, address)| Some((name, address?)));
-  Ok(given.fold(runner, |runner, (name, address)| runner.arg(name).arg(address)))
+  let given = instead.arguments()?;
+  Ok(
+    given
+      .into_iter()
+      .fold(runner, |runner, (name, value)| runner.arg(name).arg(value)),
+  )
 }
 
 pub fn run(arguments: Vec<OsString>) -> ExitCode {
@@ -83,6 +104,7 @@ fn read(mut arguments: Vec<OsString>) -> Option<(PathBuf, StandIns)> {
       CLAUDE => instead.claude = Some(address),
       CODEX => instead.codex = Some(address),
       SEARCH => instead.search = Some(address),
+      COMPUTER => instead.computer = Some(serde_json::from_str(&address).ok()?),
       _ => return None,
     }
   }
@@ -113,11 +135,43 @@ fn means(data: &Path, instead: StandIns) -> io::Result<Means> {
     searchers: instead
       .search
       .map(|words| Arc::new(MadeUp { words }) as Arc<dyn Searchers>),
+    more_tools: instead.computer.map(computer).transpose()?.into_iter().collect(),
     usage_not_twice_within: NOT_TWICE_WITHIN,
     notifier: Arc::new(Nobody),
     clock: Arc::new(WindowsClock::default()),
     git: None,
   })
+}
+
+fn computer(terms: Terms) -> io::Result<NewTool> {
+  let program = std::env::current_exe()?.with_file_name("simpleharness-hands.exe");
+  Ok(Box::new(move || {
+    let named = Named(terms.apps.clone());
+    Arc::new(Computer::new(Setup {
+      program: program.clone(),
+      arguments: Vec::new(),
+      allow: if terms.without_input {
+        Arc::new(WithoutInput(named))
+      } else {
+        Arc::new(named)
+      },
+      form: if terms.list { Form::List } else { Form::Script },
+      sees: terms.sees,
+    }))
+  }))
+}
+
+struct WithoutInput(Named);
+
+impl Allow for WithoutInput {
+  fn may<'a>(&'a self, who: &'a Asker, wish: &'a Wish) -> BoxFuture<'a, Result<(), String>> {
+    match wish {
+      Wish::App(_) => self.0.may(who, wish),
+      Wish::MouseAndKeyboard(_) => {
+        Box::pin(async { Err("In this proof nobody gets the mouse and the keyboard.".into()) })
+      }
+    }
+  }
 }
 
 fn at(url: String) -> Endpoint {
@@ -188,5 +242,66 @@ impl Agents for Scripted {
       _ => return OfSettings.agent(settings, account, browser),
     };
     Box::pin(async { Ok(agent) })
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use simpleharness_core::hands::{App, Largest, Program};
+
+  use super::*;
+
+  fn tools(computer: Option<Terms>) -> Vec<String> {
+    let folder = tempfile::tempdir().unwrap();
+    let instead = StandIns {
+      computer,
+      ..StandIns::default()
+    };
+    let given = instead
+      .arguments()
+      .unwrap()
+      .into_iter()
+      .flat_map(|(name, value)| [name.into(), value.into()]);
+    let given = given.chain([folder.path().into()]).collect();
+    let (data, read) = read(given).unwrap();
+    assert_eq!((&*data, &read), (folder.path(), &instead));
+    let new = means(&data, read).unwrap().more_tools;
+    new.iter().map(|new| new().definition().name).collect()
+  }
+
+  #[test]
+  fn prove_gives_its_runner_the_tool_for_apps_only_on_its_terms() {
+    assert!(tools(None).is_empty());
+    let terms = Terms {
+      apps: vec![
+        Program::File(r"C:\Windows\a form.exe".into()),
+        Program::AppId("Contoso.Notes_8wekyb3d8bbwe!App".into()),
+      ],
+      list: true,
+      sees: Some(Largest {
+        side: 1300,
+        pixels: 1300 * 1300,
+      }),
+      without_input: false,
+    };
+    assert_eq!(tools(Some(terms)), ["computer"]);
+  }
+
+  #[tokio::test]
+  async fn prove_gives_nobody_the_mouse_when_it_works_without_input() {
+    let app = App {
+      name: "A form".into(),
+      program: Program::File(r"C:\Windows\a form.exe".into()),
+      signer: None,
+    };
+    let who = Asker {
+      agent: "tester".into(),
+      helper_of: None,
+      helper: None,
+      script: None,
+    };
+    let allow = WithoutInput(Named(vec![app.program.clone()]));
+    let answer = allow.may(&who, &Wish::MouseAndKeyboard(app)).await;
+    assert!(answer.unwrap_err().contains("nobody gets the mouse"));
   }
 }
