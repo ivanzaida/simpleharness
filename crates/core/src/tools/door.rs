@@ -492,7 +492,10 @@ impl Visit {
       call: call.clone(),
       through_call_tool: self.called != call.tool,
       decided: None,
-      keys: said.iter().flat_map(|(asked, _)| with_keys(&asked.needs)).collect(),
+      keys: said
+        .iter()
+        .flat_map(|(asked, _)| with_keys(&asked.needs).chain(asked.keys.iter().cloned()))
+        .collect(),
     };
     let allowed = match said {
       Some((_, Err(no))) => {
@@ -594,13 +597,9 @@ impl Visit {
         Verdict::Runs(_) if !can_change => return Next::Wait,
         Verdict::Runs(decided) => Some(decided),
         Verdict::Asks(offers) => {
-          return Next::Ask(Request::new(
-            ToolCall::clone(call),
-            needs,
-            changes,
-            offers,
-            workspace.root(),
-          ));
+          return Next::Ask(
+            Request::new(ToolCall::clone(call), needs, changes, offers, workspace.root()).with_keys(about.keys.clone()),
+          );
         }
         Verdict::Refuses(why) => {
           self.aside().why_not = Some(WhyNot::Denied(why.into()));
