@@ -61,6 +61,37 @@ assert!(window.tree.focused_element().is_some()); // today None
 
 Mend: only for Enter alone.
 
+### A tooltip that is turned off by the press takes the press from its field
+
+Where the tooltip of a field is `disabled` as soon as the field has the focus, the press that brings the focus is lost: the caret
+goes to the end, and a drag selects nothing. Only the release puts the caret where the pointer is. With a tooltip that stays the
+same example passes.
+
+Where: `TooltipHost::render` gives a disabled tooltip's element back as it is (`src/ui/tooltip.rs:1103`) and puts a row around it
+else (`holds_children`, `:1318`), for a field holds no children. Under another parent the field is another node with a state of its
+own, and `current_input_state` (`src/app/runtime.rs:11227`) no longer finds the one that the drag began in.
+
+```rust
+let (text, is_in) = (Signal::new("harbour".to_owned()), Signal::new(false));
+let (shown, seen) = (text.clone(), is_in.clone());
+let mut window = Window::of(200, 30, move |ctx| {
+  let comes = seen.clone();
+  let field = TextInput::new(shown.clone()).id("field").width(200.0).height(30.0);
+  let field = field.on_focus(move || comes.set(true));
+  ui::Tooltip::new("Where to").disabled(seen.get()).mount(ctx, field)
+});
+window.tree.mouse_move(1.0, 15.0);
+window.tree.mouse_down(1.0, 15.0, MouseButton::Left);
+window.turn();
+window.tree.keyboard_insert("!");
+assert_eq!(text.get_untracked(), "!harbour"); // today "harbour!"
+```
+
+Mend: put the row around it in both cases.
+
+In simpleharness the tip of the address goes while somebody is in it. So a drag that leads into the address selects nothing, and all
+of it stays selected.
+
 ## What is missing
 
 ### A program cannot hear a press on its title bar and leave the window to be dragged
