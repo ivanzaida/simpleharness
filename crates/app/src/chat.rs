@@ -52,6 +52,7 @@ use crate::chat::transcript::{Transcript, TranscriptProps};
 use crate::chat::under_box::{UnderBox, UnderBoxProps};
 use crate::chat::waiting::{WaitingRows, WaitingRowsProps};
 use crate::desk::Desk;
+use crate::frame::room::Layout;
 use crate::known::OpenChat;
 use crate::runner_gone::{RunnerLine, RunnerLineProps};
 
@@ -164,6 +165,12 @@ impl Component for Chat {
       .min_height(0.0)
       .ref_element(self.desk.side.lines().clone())
       .child(ctx.mount_keyed::<Transcript>("lines", lines));
+    let lines = Column::new()
+      .width(ALL)
+      .flex(1.0)
+      .min_height(0.0)
+      .ref_element(Layout::of(ctx).over_anchor().clone())
+      .child(lines);
     let waiting = ctx.mount_keyed::<WaitingRows>("waiting", WaitingRowsProps { chat: chat.clone() });
     let asking = ctx.mount_keyed::<Asking>("asking", AskingProps { chat: chat.clone() });
     let runner = ctx.mount_keyed::<RunnerLine>("runner", RunnerLineProps { chat: chat.clone() });
