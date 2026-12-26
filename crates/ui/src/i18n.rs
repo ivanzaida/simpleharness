@@ -2,6 +2,7 @@
 
 #[cfg(feature = "driven")]
 pub mod check;
+mod web;
 
 use std::collections::BTreeSet;
 use std::iter::once;
@@ -42,8 +43,8 @@ macro_rules! texts {
 }
 
 pub const TEXTS: Texts = texts!(
-  "en": "accounts", "agent_menu", "approval", "chat", "code", "command_menu", "common", "controls", "copy", "details", "dialog", "diff",
-  "file_menu", "going_back", "helper_task", "keys", "marks", "menu", "message_box", "name_value", "notice", "output",
+  "en": "accounts", "agent_menu", "approval", "browser", "chat", "code", "command_menu", "common", "controls", "copy", "details",
+  "dialog", "diff", "file_menu", "going_back", "helper_task", "keys", "marks", "menu", "message_box", "name_value", "notice", "output",
   "own_message", "page", "pane", "picture", "plan", "proposed_plan", "question", "reply", "rows", "search", "send_later", "sent",
   "servers", "settings_sidebar", "sidebar", "step", "time_list", "title_bar", "under_box", "under_message", "usage", "waiting",
   "window", "woken", "words",
@@ -78,8 +79,12 @@ pub fn add(app: &App, texts: &Texts) {
 }
 
 pub fn speak(app: &App, language: &str) {
-  app.set_locale(Locale::for_tag(language));
   app.i18n().set_locale(language);
+  let mut locale = Locale::for_tag(language);
+  if web::is_in(app, language) {
+    locale.web = web::words(&Words::of_app(app));
+  }
+  app.set_locale(locale);
 }
 
 static LOG: OnceLock<fn(&str)> = OnceLock::new();

@@ -1,3 +1,4 @@
+mod browser;
 mod context;
 mod environment;
 mod heading;
@@ -15,6 +16,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::node::padding::Padding;
 
+pub use self::browser::{Browser, Page};
 pub use self::context::{Context, Held};
 pub use self::environment::Environment;
 pub use self::servers::{Server, ServerState, Servers};
@@ -33,6 +35,8 @@ pub enum Press {
   Project,
   Instructions,
   AddInstructions,
+  Browser,
+  Page(u64),
   Changes,
   Usage,
   Helpers,

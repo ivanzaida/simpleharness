@@ -27,12 +27,31 @@ pub(crate) fn asks() -> String {
 }
 
 pub(crate) fn draw_dialog(mut view: DialogView) -> Element {
+  let text = view.text();
+  if text.is_none() && !view.close_button {
+    let sheet = Sheet {
+      is_question: false,
+      has_lines: view.scrollable,
+    };
+    // Else the end of what scrolls would cut off the ring of a button there.
+    let ring = Space::Xs.px();
+    let body = Column::new()
+      .width(ALL)
+      .part(&view.part(DialogPart::Body))
+      .padding_bottom(ring)
+      .with_children(mem::take(&mut view.body));
+    let around = |height: f32| Element::from(Column::new().height(height));
+    let nothing = || Element::from(Column::new());
+    let (above, below) = (around(Space::Xl.px()), around(Space::Xl.px() - ring));
+    let parts = vec![above, nothing(), body.into(), nothing(), below];
+    return in_panel(view, sheet, parts);
+  }
   let heading = Row::new()
     .width(ALL)
     .align_items(Alignment::Start)
     .justify(Justify::End)
     .part(&view.part(DialogPart::Header))
-    .with_children(view.text())
+    .with_children(text)
     .with_children(view.close_button.then(|| {
       Element::component::<Cross>(Closes {
         label: view.close_label.clone(),
@@ -55,6 +74,10 @@ pub(crate) fn draw_dialog(mut view: DialogView) -> Element {
     view.separator().into(),
   ];
   let parts = parts.into_iter().chain(view.footer().map(Element::from)).collect();
+  in_panel(view, sheet, parts)
+}
+
+fn in_panel(view: DialogView, sheet: Sheet, parts: Vec<Element>) -> Element {
   // What lurq gives its panel for the most it is high goes over what the part says.
   let highest = match view.part(DialogPart::Panel).rest().max_height {
     Some(Length::Px(highest)) => Dimension::Px(highest),

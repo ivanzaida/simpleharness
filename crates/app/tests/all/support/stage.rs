@@ -11,6 +11,7 @@ use lurq::files::DroppedFile;
 use simpleharness::desk::Desk;
 use simpleharness::known::{SignInTo, WindowPlace};
 use simpleharness::outside::Outside;
+use simpleharness::web::Web;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Messages, News};
 use simpleharness_link::window::{Heard, Link};
@@ -23,6 +24,7 @@ use url::Url;
 use super::conversation::Conversation;
 use super::runner::{Breaks, Door, Here, Rule};
 use super::scene;
+use super::web::Played;
 use super::world::{Answer, World, refusal};
 
 pub const SIGN_IN_PAGE: &str = "https://example.com/sign-in";
@@ -30,6 +32,7 @@ pub const SIGN_IN_PAGE: &str = "https://example.com/sign-in";
 pub struct Stage {
   here: Arc<Here>,
   outside: Arc<System>,
+  web: Arc<Played>,
   pub(super) backstage: Arc<Backstage>,
 }
 
@@ -67,6 +70,7 @@ impl Stage {
     Self {
       here,
       outside: Arc::new(System::new(&backstage)),
+      web: Arc::default(),
       backstage: Arc::new(backstage),
     }
   }
@@ -217,8 +221,23 @@ impl Stage {
   }
 
   pub fn desk_of(&self, window: WindowHandle) -> Desk {
+    self.desk_with(window, self.web.clone())
+  }
+
+  pub fn desk_with(&self, window: WindowHandle, web: Arc<dyn Web>) -> Desk {
     let door = Arc::new(Door(self.here.clone()));
-    Desk::new(door, self.clock.clone(), self.outside.clone(), window, self.runtime())
+    Desk::new(
+      door,
+      self.clock.clone(),
+      self.outside.clone(),
+      web,
+      window,
+      self.runtime(),
+    )
+  }
+
+  pub fn web(&self) -> &Played {
+    &self.web
   }
 }
 
@@ -321,6 +340,6 @@ impl Outside for System {
   }
 }
 
-pub(super) fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+pub fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
   what.lock().unwrap_or_else(PoisonError::into_inner)
 }

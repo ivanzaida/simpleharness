@@ -1,5 +1,6 @@
 {
   "above": "in {{folder}}",
+  "browser": "Open the browser beside the chat",
   "changes": "Show what was changed",
   "commands_not_run": "commands in it are not run",
   "compact": "Sum up for the agent. You keep the whole chat",
@@ -13,6 +14,7 @@
     "has_instructions": "{{file}} is there",
     "no_account": "no account yet",
     "no_runner": "the runner isn’t there",
+    "no_webview2": "needs WebView2 from Microsoft",
     "nobody_known": "nobody knows yet who answers",
     "nothing_changed": "nothing changed yet",
     "nothing_said": "nothing said yet"

@@ -16,6 +16,7 @@ use simpleharness_ui::reply::{Pressed, Reply};
 use simpleharness_ui::step::sums_up;
 use simpleharness_ui::theme::{Space, height};
 use simpleharness_ui::under_message::LEFT_OF_WORDS;
+use simpleharness_ui::words::is_on_this_pc;
 
 use super::acts::Standing;
 use super::goes_on::{GoesOn, GoesOnProps};
@@ -51,7 +52,9 @@ pub type OnPress = Arc<dyn Fn(Pressed) + Send + Sync>;
 
 pub fn leads_there(desk: Desk) -> OnPress {
   Arc::new(move |pressed| match pressed {
+    Pressed::Page(url) if is_on_this_pc(&url) => desk.show_beside(&url),
     Pressed::Page(url) => desk.show(&url),
+    Pressed::PageBeside(url) => desk.show_beside(&url),
     Pressed::File(path) => desk.side.open(Pane::File { path }),
   })
 }

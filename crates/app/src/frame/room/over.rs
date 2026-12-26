@@ -11,6 +11,7 @@ use simpleharness_ui::keys::{self, Listening};
 use simpleharness_ui::sidebar;
 use simpleharness_ui::theme::{Radius, Shade, Space};
 
+use crate::desk::Desk;
 use crate::frame::room::{AroundLines, DETAILS, GAP, Layout, NARROW_PANES, Part, Stands};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -19,6 +20,7 @@ const BEFORE_CARDS: f32 = Space::Md.px();
 /// One and the same beside the chat and over it, so that what stands in a pane stays as it is while the window gets narrow.
 pub struct PlaceOfPanes {
   layout: Layout,
+  desk: Desk,
 }
 
 impl Component for PlaceOfPanes {
@@ -27,10 +29,13 @@ impl Component for PlaceOfPanes {
   fn create(ctx: &mut Ctx) -> Self {
     Self {
       layout: Layout::of(ctx),
+      desk: Desk::of(ctx),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    // lurq keeps the children as they were when this was last rendered, and in them a page that is closed would go on.
+    self.desk.pages.left_the_screen().get();
     let stands = *ctx.props::<Stands>();
     let panes = Column::new().size(ALL, ALL).with_children(ctx.children().to_vec());
     let place = watched(&self.layout, Part::Panes).id("place-of-panes").height(ALL);
