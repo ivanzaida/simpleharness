@@ -13,6 +13,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
       "Alt+Right",
       "BrowserBack",
       "BrowserForward",
+      "F6",
     ],
   ),
   ("app/src/on_screen/order.rs", &["ComboLBox"]),
@@ -32,12 +33,17 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
       "URL Protocol",
     ],
   ),
+  (
+    "app/src/side/browser.rs",
+    &["Ctrl+V", "Ctrl+Shift+V", "Shift+Insert", "Ctrl+X"],
+  ),
   ("app/src/story/steps/scheduled.rs", &["%A, %d %B %Y, %H:%M"]),
   (
     "app/src/story/steps/words.rs",
     &["*** Delete File: ", "*** Update File: ", "*** Add File: "],
   ),
   ("app/src/web/rules.rs", &["yours"]),
+  ("app/src/web/system.rs", &["Tab"]),
   (
     "app/src/web/system/installed.rs",
     &[
@@ -45,6 +51,8 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
       r"Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
     ],
   ),
+  ("ui/src/browser/asks.rs", &["No", "Yes", "Text", "SignIn"]),
+  ("ui/src/browser/opened/picker.rs", &["{day}T{}", "{year:04}-W{week:02}"]),
   ("ui/src/code/lines.rs", &["folded {}", "note {number}"]),
   (
     "ui/src/i18n.rs",

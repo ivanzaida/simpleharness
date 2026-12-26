@@ -5,7 +5,7 @@ pub mod title_bar;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::{MouseButton, MouseEvent};
+use lurq::app::events::{KeyboardEvent, MouseButton, MouseEvent};
 use lurq::components::{Column, Row, Stack};
 use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
@@ -21,6 +21,7 @@ use simpleharness_ui::window::{Around, Edge, chrome, title_bar};
 use crate::chat::{Chat, ChatProps};
 use crate::desk::Desk;
 use crate::first_start::FirstStart;
+use crate::frame::room::focus::way_in;
 use crate::frame::room::over::{LaidOver, PlaceOfPanes, PlaceOver};
 use crate::frame::room::{DETAILS, GAP, Layout, Measure, Part, Stands, View};
 use crate::frame::shortcuts::Shortcuts;
@@ -70,7 +71,13 @@ impl Component for Frame {
         ctx.mount::<Corners>(()),
       );
       let middle = ctx.mount::<Middle>(());
-      let page = Column::new().size(ALL, ALL).child(measure).child(keep).child(corners);
+      let beginning = way_in(self.desk.places.beginning(), &ctx.focus_handle());
+      let page = Column::new()
+        .size(ALL, ALL)
+        .child(beginning)
+        .child(measure)
+        .child(keep)
+        .child(corners);
       page.child(middle).into()
     };
     let window = self
@@ -146,8 +153,17 @@ impl Component for Middle {
         .flex_shrink(0.0)
         .child(details)
     });
+    let hears = {
+      let (pages, chat) = (desk.pages.clone(), chat.clone());
+      move |event: KeyboardEvent| {
+        if event.focus_within {
+          pages.keyboard_goes_on_in(&chat);
+        }
+      }
+    };
     let panel = Row::new()
       .id("page")
+      .on_key_down(hears)
       .flex(1.0)
       .min_width(0.0)
       .height(ALL)
@@ -198,7 +214,7 @@ impl Component for Middle {
       .padding_bottom(GAP)
       .with_children(sidebar)
       .child(panel);
-    let (pressed, clicked) = (layout.clone(), layout.clone());
+    let (pressed, clicked, desk) = (layout.clone(), layout.clone(), desk.clone());
     // In a row lurq would give a press on what lies over the page to that below it as well.
     Stack::new()
       .width(ALL)
@@ -208,6 +224,14 @@ impl Component for Middle {
       .on_mouse_down(move |event: MouseEvent| {
         if event.button != MouseButton::Middle {
           pressed.is_pressed((event.x, event.y));
+        }
+        let chat = desk.known.shown().get_untracked();
+        let at = (event.x, event.y);
+        let was_in_the_page = desk.pages.lose_the_keyboard_to_a_press(&chat, &desk.keys, at);
+        // lurq moves the focus for the left button alone, and what is typed next would go on into the page.
+        let is_led = event.button == MouseButton::Left || event.default_prevented();
+        if was_in_the_page && !is_led {
+          desk.places.to_message_box();
         }
       })
       .on_click(move |event: MouseEvent| {

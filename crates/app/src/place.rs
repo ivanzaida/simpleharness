@@ -54,6 +54,7 @@ struct PlacesInner {
   asks: Signal<u64>,
   message_box: Signal<u64>,
   entry: ElementRef,
+  beginning: ElementRef,
   to_entry: Signal<u64>,
   renaming: Signal<Option<Renaming>>,
   in_front: Signal<bool>,
@@ -95,6 +96,7 @@ impl Places {
       asks: Signal::new(0),
       message_box: Signal::new(1),
       entry: ElementRef::new(),
+      beginning: ElementRef::new(),
       to_entry: Signal::new(0),
       renaming: Signal::new(None),
       in_front: Signal::new(true),
@@ -125,6 +127,10 @@ impl Places {
 
   pub fn entry_of_settings(&self) -> &ElementRef {
     &self.0.entry
+  }
+
+  pub fn beginning(&self) -> &ElementRef {
+    &self.0.beginning
   }
 
   pub fn asks_for_entry(&self) -> &Signal<u64> {

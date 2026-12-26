@@ -120,9 +120,10 @@ fn code(folder: &Path, name: &str) -> Files {
       if is_for_tests(&name) {
         continue;
       }
-      match name.ends_with(".rs") {
-        true => drop(code.insert(name.clone(), content(&folder.join(&name)))),
-        false => folders.push(name),
+      match entry.rsplit_once('.') {
+        Some((_, "rs")) => drop(code.insert(name.clone(), content(&folder.join(&name)))),
+        Some(_) => {}
+        None => folders.push(name),
       }
     }
   }

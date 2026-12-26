@@ -177,6 +177,7 @@ pub fn menu(handle: &Handle) -> Menu {
     parts: Vec::new(),
     keys: None,
     leaves_focus: false,
+    lets_presses_by: false,
     width: WIDTH,
     grows: false,
     placement: None,
@@ -216,6 +217,7 @@ pub struct Menu {
   parts: Vec<Part>,
   keys: Option<MenuKeys>,
   leaves_focus: bool,
+  lets_presses_by: bool,
   width: f32,
   grows: bool,
   placement: Option<Placement>,
@@ -406,6 +408,12 @@ impl Menu {
   pub fn leaves_focus(mut self, keys: &MenuKeys) -> Self {
     self.leaves_focus = true;
     self.keeps_focus(keys)
+  }
+
+  /// Else the first press beside it only closes it.
+  pub(crate) fn lets_presses_by(mut self) -> Self {
+    self.lets_presses_by = true;
+    self
   }
 
   /// The focus goes to what comes first whenever another page is shown.

@@ -121,7 +121,9 @@ fn cursor(pressed: Option<&str>, control: &Control) -> CursorIcon {
     is("img") && id == "picture-over-#-pixels" || id.is_empty() && of_an_open_picture.contains(&name);
   // lurq says of no line of a menu that it cannot be chosen.
   let cannot_be_chosen = pressed == Some("working-menu") && name == "Archive";
-  let leads_nowhere = is("link") && name == "settings";
+  // The button in the field of a clock whose hours stand below it.
+  let has_opened_already = pressed == Some("opened-time") && name == "Choose time";
+  let leads_nowhere = is("link") && name == "settings" || has_opened_already;
   if control.is_field {
     CursorIcon::Text
   } else if is_larger_than_shown {

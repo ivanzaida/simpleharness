@@ -161,10 +161,17 @@ question, in every mode. What it names is then asked about like this:
 | programs | asks | runs | runs |
 | `git log`, `describe`, `tag`, `status` or `branch` with an argument that is not known to be harmless, unless the manifest names it | asks | asks | asks |
 | reading or changing a file that is likely to hold keys, and changing what other programs run by themselves | asks | asks | asks |
+| anything in a folder that only the agents of this chat were let into, if the manifest names every file, `**` | asks | asks | asks |
 
-Programs run in "Workspace write", other than for an agent, because you have said yes to them by name. The last two rows ask in
+Programs run in "Workspace write", other than for an agent, because you have said yes to them by name. The last three rows ask in
 Autopilot too, for the question before the first run did not speak of them. There are no offers beside "Allow", and nothing that you have
 allowed an agent in the chat counts for a command.
+
+The last row is a folder that you trusted from a question of an agent and that is not in the project's settings, such as the project's
+own folder for a chat in a [worktree](../worktrees.md). For a command it is outside, and the question says so. Even an answer about a
+call that changes nothing would tell what is there, so it asks to read the file first: for an edit that finds nothing, a write of just
+what is in the file, a search with a wrong pattern. Such a write to a file that is likely to hold keys asks too, wherever it is. All
+else outside of the workspace fails without a question, for no manifest can name it.
 
 An agent that writes a file in `.simpleharness/commands` is told whether it can be used as a command, and the first time how one is made.
 
@@ -189,7 +196,8 @@ question shows that place too, not what the agent wrote.
 - A trusted folder that is not there when you send a message is left out until the next one. Its files then ask.
 - **A chat in a [worktree](../worktrees.md)** has the worktree in place of the project folder. The project's own folder is outside then, by
   whatever path one comes to it. If you trust it, or a folder in it or around it, from a question there, that holds for the rest of this
-  chat and is not kept: every worktree of the project would else lead into it.
+  chat and is not kept: every worktree of the project would else lead into it. It holds for the agents of the chat, and
+  [not for a command in JavaScript](#a-command-in-javascript).
 - **A helper in a worktree of its own** has that in place of the folder of its agent, in the same way.
 - **A helper that can only read** is never asked about for a change or a command: those are refused. Reading outside the workspace or a file
   with keys, and the web, ask as always.
