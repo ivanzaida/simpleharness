@@ -389,6 +389,14 @@ impl Room {
   }
 
   fn change(&mut self, change: &FileChange) -> shown::FileChange {
+    let unread = (change.before.is_none() && change.place.outside)
+      .then(|| {
+        std::fs::metadata(&change.place.full)
+          .ok()
+          .filter(|found| !found.is_dir())
+      })
+      .flatten()
+      .map(|found| found.len());
     let sides = [&change.before, &change.after].map(|side| side.as_ref().map(|text| &*text.whole));
     let fits = self.takes(&sides);
     let [before, after] = sides.map(|side| {
@@ -399,6 +407,10 @@ impl Room {
         },
       })
     });
+    let before = match (before, unread) {
+      (None, Some(bytes)) => Some(shown::Part::LeftOut { bytes }),
+      (before, _) => before,
+    };
     shown::FileChange {
       path: name_written_out(&change.place.shown),
       before,

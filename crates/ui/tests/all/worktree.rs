@@ -299,6 +299,33 @@ fn worktree_menu_is_walked_with_the_arrows() {
 }
 
 #[test]
+fn worktree_menu_puts_its_branch_tip_away() {
+  let kept: Mutex<Option<Handle>> = Mutex::default();
+  let words = english();
+  let mut screen = Screen::of((600, 400), move |ctx| {
+    let handle = kept.lock().unwrap().get_or_insert_with(|| Handle::new(ctx)).clone();
+    let own = Branch {
+      menu: Some(handle.clone()),
+      ..branch("winter", Stands::Commits(2), Room::Pane)
+    };
+    let picks = handle.is_open().then(|| Picks {
+      has_changes: Some(true),
+      ..Picks::default()
+    });
+    let menu = branch_menu(&words, &handle, "branch", picks.as_ref(), |_| {});
+    Column::new().width(480.0).child(own).child(menu).into()
+  });
+  screen.wait(TO_SEE_IT);
+  screen.hover("branch");
+  screen.wait(REST);
+  assert!(screen.shows("from main at 326f4f7"));
+  screen.click("branch");
+  screen.settle();
+  assert!(screen.is_there("branch-menu"));
+  assert!(!screen.shows("from main at 326f4f7"), "the tip stays under the menu");
+}
+
+#[test]
 fn worktree_names_the_files_that_are_lost() {
   let shown = |files: usize, count: usize| {
     let files = (1..=files).map(|number| format!("src/file-{number}.rs")).collect();
