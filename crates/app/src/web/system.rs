@@ -200,7 +200,7 @@ impl Inner {
     let page = engine.blank(options);
     let inside = Inside::new(&page, &hands, self.runtime.clone());
     let listening = page.journal().listen({
-      let (heard, asks, own) = (heard.clone(), asks.clone(), own.clone());
+      let (heard, asks) = (heard.clone(), asks.clone());
       move |entry| {
         let Happens::Crashed(crash) = &entry.what else {
           heard.has_failed(&entry.what);
@@ -210,36 +210,34 @@ impl Inner {
         if crash.of != Part::Frame {
           asks.is_over();
         }
-        if crash.of == Part::Browser
-          && let Some(own) = own.upgrade()
-        {
-          own.inside.watches_from_the_start();
-          if own.hands().is_shared() {
-            complaints::begins(&own.led.page);
-          }
-        }
       }
     });
     for event in ["Page.frameNavigated", "Page.frameAttached"] {
       let (heard, asks, own) = (heard.clone(), asks.clone(), own.clone());
       page.on_cdp(event, move |said| {
-        if said["frame"].is_object() {
-          if heard.arrives(&said) {
-            asks.is_another_page();
-            // The browser can have fallen, and then the page is made anew and knows none of it.
-            if let Some(page) = own.upgrade() {
-              page.is_typed_in.store(false, Ordering::Relaxed);
-              set(page.led.page.close_wanted(), false);
-              tell_the_theme(&page.led.page, page.theme.get_untracked());
-              page.tells_of_the_keyboard();
-            }
-          } else if heard.has_moved_there(&said) {
-            asks.has_come_or_stays();
+        let has_moved = said["frame"].is_object();
+        let is_another_page = has_moved && heard.arrives(&said);
+        if is_another_page {
+          asks.is_another_page();
+          // The browser can have fallen, and then the page is made anew and knows none of it.
+          if let Some(page) = own.upgrade() {
+            page.is_typed_in.store(false, Ordering::Relaxed);
+            set(page.led.page.close_wanted(), false);
+            tell_the_theme(&page.led.page, page.theme.get_untracked());
+            page.tells_of_the_keyboard();
           }
+        } else if has_moved && heard.has_moved_there(&said) {
+          asks.has_come_or_stays();
         }
         let frame = said["frame"]["id"].as_str().or(said["frameId"].as_str());
-        if let (Some(frame), Some(own)) = (frame, own.upgrade()) {
-          hears_what_is_typed(&own.led.page, frame);
+        if let (Some(frame), Some(page)) = (frame, own.upgrade()) {
+          let own = own.clone();
+          hears_what_is_typed(&page.led.page, frame, move || {
+            // In a frame that is still empty nothing has run yet.
+            if let Some(page) = own.upgrade().filter(|_| is_another_page) {
+              page.is_made_anew();
+            }
+          });
         }
       });
     }
@@ -686,6 +684,15 @@ struct Shown {
 }
 
 impl Shown {
+  /// Not only after a fall of the whole browser: a page that does not come back in the view that it had gets another one, and
+  /// lurq_browser tells nobody.
+  fn is_made_anew(&self) {
+    self.inside.watches_from_the_start();
+    if self.hands().is_shared() {
+      complaints::begins(&self.led.page);
+    }
+  }
+
   fn tells_of_the_keyboard(&self) {
     let has = self.led.asks.keyboard();
     tell_of_the_keyboard(&self.led.page, has);

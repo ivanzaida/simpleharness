@@ -8,11 +8,14 @@ use simpleharness::place::Pane;
 use simpleharness::web::agent::hands::REST;
 use simpleharness::web::{Act, Aim, NotDone, Page, Reading, What};
 use simpleharness_link::messages::News;
-use simpleharness_link::pages::{Does, Happened, On, PageAnswer, PageNow, PersonHas, Refused, Said, Shot, WhyNot};
+use simpleharness_link::pages::{
+  Does, Happened, On, PageAnswer, PageNow, PersonHas, Problem, Refused, Said, Shot, WhyNot,
+};
 use tokio::runtime::{Builder, Runtime};
 use url::Url;
 
-use super::{Folder, PATIENCE, front, has_ended, one_at_a_time};
+use super::still::Still;
+use super::{Folder, PATIENCE, falls, front, has_ended, one_at_a_time};
 use crate::browser::agents::Beside;
 use crate::browser::keyboard::TEXT;
 use crate::browser::site::Site;
@@ -74,6 +77,16 @@ impl<'s> Real<'s> {
   fn rests(&mut self) {
     let began = Instant::now();
     while began.elapsed() < Duration::from_millis(700) {
+      self.own.screen.turn();
+      thread::sleep(Duration::from_millis(20));
+    }
+  }
+
+  #[track_caller]
+  fn until(&mut self, what: &str, holds: impl Fn(&mut Self) -> bool) {
+    let began = Instant::now();
+    while !holds(self) {
+      assert!(began.elapsed() < PATIENCE, "{what}: {}", self.own.screen.texts());
       self.own.screen.turn();
       thread::sleep(Duration::from_millis(20));
     }
@@ -516,6 +529,55 @@ fn browser_real_agent_gets_no_password_that_was_typed_while_it_was_out_or_had_as
   real.own.waits_for_the_person(ask);
   real.rests();
   types_and_reads(&mut real, &|_| stage.tells(&News::LeavePage(ask)));
+}
+
+#[test]
+fn browser_real_agent_gets_no_password_from_a_page_that_the_browser_has_made_anew() {
+  let _one = one_at_a_time();
+  let (site, runtime) = (Site::new(), runtime());
+  for what in ["the browser has fallen", "the page did not come back where it was"] {
+    let (stage, folder) = (super::super::stage(), Folder::new());
+    let way = format!("/way?{}/import", site.address());
+    let mut real = Real::shows(&stage, &folder, &site.page(&way));
+    real.is_done(click("Go"));
+    let page = real.page();
+    assert!(page.can_go_back().get_untracked());
+    if what == "the browser has fallen" {
+      falls(folder.path(), |_, command| !command.contains("--type="));
+    } else {
+      let still = Still::next_of(folder.path());
+      let has_come = || {
+        let answers = async { tokio::time::timeout(Duration::from_secs(2), page.is_used_by_keys()).await };
+        runtime.block_on(answers).is_ok()
+      };
+      let mut tries = 0;
+      while has_come() {
+        tries += 1;
+        assert!(tries < 8, "it came back each time");
+        falls(folder.path(), |number, command| {
+          command.contains("--type=renderer") && !still.is(number)
+        });
+      }
+    }
+    // What was before is known only to the view that is gone.
+    real.until(what, |real| !real.page().can_go_back().get_untracked());
+    real.rests();
+    real.look();
+    let now = real.is_done(Does::Fill {
+      on: On::Number(2),
+      text: "test".into(),
+    });
+    let is_told = |problem: &Problem| problem.text == "typed test";
+    assert!(now.problems.iter().any(is_told), "{what}: {now:?}");
+    real.presses(60.0, 86.0);
+    real.own.screen.key("Ctrl+A");
+    real.types(SECRET);
+    let all = real.asks_for_all();
+    assert!(all.contains("You typed ***"), "{what}: {all}");
+    assert!(!all.contains("7731") && !all.contains("Picture {"), "{what}: {all}");
+    drop((page, real));
+    has_ended(folder.path());
+  }
 }
 
 #[test]

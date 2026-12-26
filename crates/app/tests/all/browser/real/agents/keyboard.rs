@@ -31,16 +31,6 @@ impl Real<'_> {
       thread::sleep(Duration::from_millis(20));
     }
   }
-
-  #[track_caller]
-  fn until(&mut self, what: &str, holds: impl Fn(&mut Self) -> bool) {
-    let began = Instant::now();
-    while !holds(self) {
-      assert!(began.elapsed() < PATIENCE, "{what}: {}", self.own.screen.texts());
-      self.own.screen.turn();
-      thread::sleep(Duration::from_millis(20));
-    }
-  }
 }
 
 #[test]

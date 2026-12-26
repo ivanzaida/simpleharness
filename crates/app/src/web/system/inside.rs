@@ -15,6 +15,7 @@ use tokio::time::timeout;
 use crate::known::lock;
 use crate::web::agent::hands::Hands;
 use crate::web::agent::words;
+use crate::web::system::is_so;
 use crate::web::{Act, Aim, NotDone, Read, Reading, Spot, What};
 
 const SECRETS: &str = include_str!("secrets.js");
@@ -101,7 +102,6 @@ impl Inside {
     own
   }
 
-  /// Again when the browser had to be started anew, for that knows nothing of it.
   pub fn watches_from_the_start(&self) {
     let script = json!({"source": SECRETS, "worldName": WORLD, "runImmediately": true});
     drop(self.0.page.cdp("Page.addScriptToEvaluateOnNewDocument", script));
@@ -486,7 +486,7 @@ fn listens(page: &WebPage, hands: &Arc<Hands>) {
   });
 }
 
-pub fn hears_what_is_typed(page: &WebPage, frame: &str) {
+pub fn hears_what_is_typed(page: &WebPage, frame: &str, nothing_watches: impl FnOnce() + Send + 'static) {
   let (of, world) = (page.clone(), json!({"frameId": frame, "worldName": WORLD}));
   page.cdp("Page.createIsolatedWorld", world).then(move |made| {
     let Ok(mut made) = made else { return };
@@ -495,8 +495,16 @@ pub fn hears_what_is_typed(page: &WebPage, frame: &str) {
       "Runtime.addBinding",
       json!({"name": HEARS, "executionContextId": context}),
     ));
-    let again = json!({"expression": "globalThis.secrets?.tellsAgain()", "contextId": context});
-    drop(of.cdp("Runtime.evaluate", again));
+    let again = json!({
+      "expression": "globalThis.secrets?.tellsAgain(), !globalThis.secrets",
+      "contextId": context,
+      "returnByValue": true,
+    });
+    of.cdp("Runtime.evaluate", again).then(move |said| {
+      if is_so(&said) == Some(true) {
+        nothing_watches();
+      }
+    });
   });
 }
 

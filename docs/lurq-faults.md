@@ -386,6 +386,22 @@ assert!(!page.close_wanted().get_untracked()); // still true, and the `close()` 
 
 Mend: set it back once another document has come. Until then the app writes `false` into the signal.
 
+### A page that comes back in another view says so to nobody
+
+If a page's process ends and the browser does not bring the page back within ten seconds, the engine makes it anew in another view
+(`does_not_come` in `lurq_browser_engine`, `src/win/coming.rs`). That one runs the `start_scripts` again, but knows nothing of what the
+app has asked with `page.cdp`: scripts for each document in a world of their own, `Runtime.enable`. The journal has told only of the
+fall of `Part::Page`, after which all of this stays as a rule. Tried with 0.89.0.
+
+```rust
+page.cdp("Page.addScriptToEvaluateOnNewDocument", json!({"source": "globalThis.isHere = true"})).await?;
+// The page's process ends, and the next one that the browser starts stands still.
+assert_eq!(page.eval("globalThis.isHere").await?, json!(true)); // it is `null`
+```
+
+Mend: say that the view is another one, or let a start script name its world. Until then the app looks in each document whether its
+script is there.
+
 ### A temporary profile leaves an empty page behind
 
 For each profile the engine keeps a page of its own, so that its data can be reached, until the browser ends. An app that gives each page

@@ -1,6 +1,7 @@
 mod agents;
 mod keyboard;
 mod moves;
+mod still;
 
 use std::env;
 use std::io::{BufRead, BufReader};
@@ -244,6 +245,16 @@ fn all_processes_in(folder: &Path) -> Vec<String> {
   let said = String::from_utf8_lossy(&said.stdout);
   let own = said.lines().filter(|line| line.contains(&folder));
   own.map(str::to_owned).collect()
+}
+
+fn falls(folder: &Path, which: impl Fn(u32, &str) -> bool) {
+  for process in all_processes_in(folder) {
+    let (number, command) = process.split_once(' ').unwrap();
+    if which(number.parse().unwrap(), command) {
+      let ends = Command::new("taskkill").args(["/F", "/PID", number]).output();
+      assert!(ends.is_ok());
+    }
+  }
 }
 
 fn processes_in(folder: &Path) -> usize {
