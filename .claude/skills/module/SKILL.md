@@ -49,7 +49,8 @@ the loop:
 1. It reads the file, and stops if a task cannot start.
 2. Each task gets an implementer in a worktree of its own, and a fresh reviewer as soon as it is built. What that one finds
    goes to another implementer together with the branch, and the fix to another reviewer. Three reviews at most.
-3. What is approved is merged into the module's branch, in the order of the table. Then `check` and all tests.
+3. What is approved is merged into the module's branch, in the order of the table. Then `check` and the tests that cover
+   what the merged tasks changed or created, not the whole suite.
 4. Once every task is in, a tester tries the "done when", one reviewer reads the whole for what falls between the tasks, and
    one for its safety. What they find is repaired in the same way, three times at most.
 
@@ -65,9 +66,10 @@ would be better, what was `decided` where a brief said nothing, what was `notTri
   read by every agent of the run.
 - **When the tasks depend on each other in waves**, use `merge: false`: such a run only builds and reviews, and gives back
   what is `approved`. Several of them run side by side, each with tasks of its own. Merge each approved branch at once,
-  `git merge --no-ff <branch>`, and run `check` and `test` here in batches; whoever still builds merges the module's branch
-  before they report. `tasks` are taken in the order you name them, `atOnce` of them at a time, and with a `plan` nobody
-  reads the module file first. The agents of a run take no messages: what they learn later comes from the module's branch.
+  `git merge --no-ff <branch>`, and run `check` and the targeted tests here in batches; whoever still builds merges the
+  module's branch before they report. `tasks` are taken in the order you name them, `atOnce` of them at a time, and with a
+  `plan` nobody reads the module file first. The agents of a run take no messages: what they learn later comes from the
+  module's branch.
 - **If it was stopped in the middle**, go on with `resumeFromRunId` in the same session. In another one start it anew.
 - What was decided or left out goes into the module file, if somebody has to know it later.
 - Where workflows are turned off, do by hand with the `Agent` tool what the script does. Findings can then go back to the
