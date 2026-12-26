@@ -47,25 +47,27 @@ A path that gets longer than git allows takes back what was made; `core.longpath
 Nothing goes by itself, also not when a chat is archived. "Remove worktree", and deleting the chat, first say what is lost.
 
 - **Named is** each file that is not committed. So are files that git was told to look away from, with `--assume-unchanged` or
-  `--skip-worktree`, and a submodule that was fetched there: its commits may be nowhere else, and nobody looks into it.
+  `--skip-worktree`, and the folder of a submodule as soon as something is in it: its commits may be nowhere else, and nobody looks into
+  it. A file whose name is not UTF-8, or is none on Windows, is always named, for nobody can say how it stands.
 - **What git ignores** goes too, and is told apart, for git does not count it as a change.
 - The yes holds for what was named, what git ignores included. If something has been added since, nothing is removed and the question
   comes again.
 - The branch goes only if another one has all of it, and only the one that was made for the worktree, whatever it is called by then. One
-  that was there before, or that an agent has made, stays. If the agent was at no branch, as in the middle of a rebase, commits that no branch
-  has get one, `<name>-2`.
+  that was there before, or that an agent has made, stays. So does one whose log git has cleared, as it does after 90 days, for nobody can
+  say any more who has made it. If the agent was at no branch, as in the middle of a rebase, commits that no branch has get one,
+  `<name>-2`.
 - It is not removed while an agent or a command works in it, while another program has something open there, and while another worktree
   lies in it. Then nothing of it is removed, not a half.
 - What a link or a junction in it leads to stays.
 - If another chat works in it as well, deleting one of them leaves it there.
 
 If the folder has gone some other way, the chat can still be read, and "Restore" makes it again from its branch, with the commits but
-without what was not committed. If the branch is in use somewhere else by then, because somebody has moved the worktree, the new one
-gets a branch of its own from the same commit. The same if its branch is gone and somebody else has made one of that name: then it goes
-on from its last commit. If something else lies in its place, that stays and the new one lies beside it. If only git has forgotten the
-folder, as after a `git worktree prune` in Linux on the same disk, it is connected again with all that is in it. Until then it is not
-removed, for nobody can say what in it is not committed. If it cannot be connected either, because the repository of the project was
-deleted or made anew, it goes unseen once you say so.
+without what was not committed. If the branch is in use somewhere else by then, because somebody has moved the worktree, the new one gets a
+branch of its own from the same commit. The same if its branch is gone and somebody else has made one of that name: then it goes on from
+its last commit. Where git has cleared the log of the branch, it goes on with that if its last commit is in it. If something else lies in
+its place, that stays and the new one lies beside it. If only git has forgotten the folder, as after a `git worktree prune` in Linux on the
+same disk, it is connected again with all that is in it. Until then it is not removed, for nobody can say what in it is not committed. If
+it cannot be connected either, because the repository of the project was deleted or made anew, it goes unseen once you say so.
 
 After a crash the next start takes back what was only half made, and finishes what was being removed.
 
@@ -77,8 +79,11 @@ A repository can come from a stranger, and git runs much of what is written in o
   editor and no helper for passwords. That goes for those in your own settings as well;
 - fetches nothing: if the repository was cloned without a part of its files, the app says so;
 - goes to no network share outside the project, for Windows would send your sign-in there. So before each question the runner looks through
-  `.git` itself: links, `commondir`, `alternates`, the other worktrees, and what the settings include or name. Submodules that were
-  fetched are kept from git, for it asks each what it is at;
+  `.git` itself: links, `commondir`, `alternates`, the other worktrees, and what the settings include or name. What it cannot read counts
+  as leading away. Git also asks each folder with a `.git` in it what it is at, so the runner goes through the folders of the project
+  first. Submodules, files that have become such a folder, and any other one that leads away are kept from git and named as not committed.
+  An ignored one git would look into all the same: if that leads away, the app names it and asks git nothing, and so it does for a link in
+  the place of a folder that is committed;
 - does not change what git trusts.
 
 What agents run is another matter: that goes through the [approval](tools/approval.md).
