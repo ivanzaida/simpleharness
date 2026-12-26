@@ -393,9 +393,8 @@ impl Layout {
     }
   }
 
-  /// Without the pane the sidebar can have a place again. Closed by the press alone, it would stand under the pointer when the
-  /// button comes up, and lurq gives the click to what is there then. What was pressed has heard of the click before, and the
-  /// pane that it has opened stays.
+  /// Without the pane the sidebar can have a place again. Closed by the press alone, what was pressed would lie elsewhere when
+  /// the button comes up, and hear of no click. It has heard of it before this, and the pane that it has opened stays.
   pub fn is_clicked(&self) {
     let asks_at_press = lock(&self.0.asks_at_press).take();
     if asks_at_press == Some(self.0.desk.side.asks().get_untracked()) {

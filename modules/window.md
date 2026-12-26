@@ -3,7 +3,7 @@
 State: building
 Branch: worktree-module-window
 
-Step 3 of `PLAN.md`: the window, on lurq 0.87. First the ground, which whoever runs the module builds alone. Then the tasks, in waves. The tasks of a wave are built side by side, and what they built
+Step 3 of `PLAN.md`: the window, on lurq 0.89. First the ground, which whoever runs the module builds alone. Then the tasks, in waves. The tasks of a wave are built side by side, and what they built
 is merged before the next wave begins; only waves 2 and 3 are one run.
 
 | Wave | Tasks | Begins when |
@@ -75,11 +75,11 @@ the window around it, it takes from the context in `create`: `Clock::of(ctx)`, `
 - `keys.rs`, finished: `keys::on_page(ctx, "Ctrl+Enter", ..)` in `create` listens to a key wherever the focus is, for as long as what it gives back is kept. It hears nothing while a dialog, the
   search, a picture or a menu is open over the page, and nothing that somebody has taken already. Who came last is asked first and says whether the key was for them. The tests press Ctrl+Enter, Ctrl+N
   and Esc in each of these while an approval and a pane are open behind it, and again once it is closed, when they must act. **A key that is held acts once**, for what comes up meanwhile has not been
-  read: `on_page` hears it once, and lurq's buttons, menus, dialogs and fields of one line do nothing with the rest. Only a handler of one's own is told of each repeat, and asks `keys.is_held()`. A
-  key that was down before the window came to the front counts as held and does nothing. `keys.listen(..)` is the same as `on_page` without a component, for tests.
+  read: `on_page` hears it once, and lurq's buttons, menus, dialogs and fields of one line do nothing with the rest. Only a handler of one's own is told of each repeat, and asks `keys.is_held()`. Of a
+  key that was down before the window came to the front lurq tells nobody. `keys.listen(..)` is the same as `on_page` without a component, for tests.
 - `signals.rs`, finished: `set` writes a signal only if that changes it, `until` waits for a value. News of the runner come on another thread than what the person does. What both change is a `Truth`:
   it is changed under a lock, and the signals that show it are written afterwards and end with what was changed last, also after a reader has panicked. An effect of lurq runs on the thread that has
-  written the signal, so it never touches what the window draws with; only `Look` in `window.rs` changes the look.
+  written the signal. One in `Around::provide` changes the look that way, on whichever thread writes the theme.
 - `window.rs` and `dialogs.rs`, finished: what the app and the handbook have in common. `Around` provides the clock, the keys and the dialogs and puts the page, the open dialogs and the title bar
   together; `Dialogs` is the stack of what is open, whatever an app calls its dialogs.
 - `words.rs`, finished: times ("now", "4m", "2h", "1w", "4mo" and "48 s", "1 min 14 s", "3 min", "back at 16:00", "back tomorrow at 09:00", "back on Monday at 09:00"), counts ("1 file", "14 files",
@@ -284,7 +284,7 @@ that a wave is not taken for the whole module.
 - A fault in lurq is not worked around: report it with the smallest example that shows it, and do the rest.
 - Ask nobody. Decide as a careful person would, and name it in your report.
 
-What is good to know of lurq 0.87, whose source is in `E:/Tools/rust/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/lurq-0.87.0/`: the controls in `src/ui/`, the elements in `src/components/`,
+What is good to know of lurq 0.89, whose source is in `E:/Tools/rust/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/lurq-0.89.0/`: the controls in `src/ui/`, the elements in `src/components/`,
 how they are used in `examples/` and `tests/`.
 
 - Handlers of keys and presses are set on a `Row`, a `Column` or a `Button`, before it becomes an `Element`; an `Element` takes `.id`, `.key` and `.class` only. An icon button gets its tooltip by
@@ -296,8 +296,7 @@ how they are used in `examples/` and `tests/`.
 - A text is cut with `TextOverflow::{Elipsis, ElipsisStart, ElipsisMiddle}`, spelled so. `ui::rows::cut` does it, with the whole text while the pointer rests on it.
 - A signal tells its readers of every write, also of one that changes nothing. News of the runner come from another thread, so a picture can be drawn between two writes: what must never be seen apart
   is one signal.
-- A field that a task empties or fills is locked meanwhile, so that nobody can write in it. lurq works out a range of the text and then cuts it out of whatever is there by then, and the program ends
-  if that is shorter.
+- A field that a task empties or fills is locked meanwhile, so that nobody can write in it: what they wrote would go with what was there.
 - `Desk::of(ctx)` belongs into `create`. So does everything that `ctx` makes: a `Handle`, an `Errand`, an effect, a timer.
 - `expect` is allowed where something cannot be otherwise and says why; `unwrap`, `todo!` and `dbg!` do not pass `check`, except `unwrap` in tests.
 

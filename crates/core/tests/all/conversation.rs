@@ -1079,7 +1079,8 @@ fn request() -> Request {
     query: "rust".into(),
     with: "Codex, Work".into(),
   }];
-  Request::new(call, needs, Arc::default(), vec![Grant::Tool("web_search".into())])
+  let offers = vec![Grant::Tool("web_search".into())];
+  Request::new(call, needs, Arc::default(), offers, Path::new("."))
 }
 
 fn asks<F>(questions: Questions, question: impl FnOnce(Questions) -> F + Send + 'static) -> Part
@@ -2112,6 +2113,30 @@ async fn conversation_ends_a_helper_that_was_cut_off_after_the_turn() {
     drop(chat);
     runner = runner.crash().await;
   }
+}
+
+#[tokio::test]
+async fn conversation_has_broken_off_if_its_helpers_were_cut_off_after_its_turn() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let news = chat.helped();
+  let agent = Script::new([part(async move |_| {
+    let what = begins("Codex", "Test it.");
+    news.send(Helped { helper: 3, what }).await.unwrap();
+    Ok(())
+  })]);
+  let mut window = Window::new(chat, 0);
+  window.ask("Go.", by("Claude Code", &agent)).await;
+  runner.has_saved(r#"{"ended":"done"}"#).await;
+  let id = window.chat.id();
+  drop(window);
+  let runner = runner.crash().await;
+  assert_eq!(runner.chats.listed(id).await.unwrap().ended, Some(Outcome::Interrupted));
+  let agent = Script::new([does(vec![text("Done.")])]);
+  let mut window = Window::new(runner.chats.chat(id).await.unwrap(), 0);
+  window.ask("Go on.", by("Claude Code", &agent)).await;
+  runner.is_quiet().await;
+  assert_eq!(runner.chats.listed(id).await.unwrap().ended, Some(Outcome::Done));
 }
 
 #[tokio::test]

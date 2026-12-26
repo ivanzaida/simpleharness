@@ -55,6 +55,7 @@ fn just_come(size: (u32, u32), plan: &str) -> Shown {
     agent: "Codex".to_owned(),
     title: TITLE.to_owned(),
     plan: plan.into(),
+    waiting_behind: 0,
     can_allow_edits: true,
     different: different.clone(),
     can_be_answered: true,
@@ -339,6 +340,29 @@ fn proposed_plan_says_that_the_focus_was_in_it() {
     screen.key("Ctrl+Enter");
   };
   assert_eq!(goes(from_elsewhere), 0);
+  let from_the_button_and_goes_on = |screen: &mut Screen| {
+    screen.click("plan-answer");
+    screen.click("other");
+  };
+  assert_eq!(goes(from_the_button_and_goes_on), 0);
+  let from_the_menu_and_goes_on = |screen: &mut Screen| {
+    screen.click("plan-ways");
+    screen.click("plan-ask");
+    screen.settle();
+    screen.key("Tab");
+  };
+  assert_eq!(goes(from_the_menu_and_goes_on), 0);
+}
+
+#[test]
+fn proposed_plan_shows_the_tooltip_of_its_arrow_to_the_keyboard() {
+  let mut shown = shown((760, 900), PLAN);
+  assert!(!shown.screen.shows("Other ways to start"));
+  while shown.screen.focus().as_deref() != Some("plan-ways") {
+    shown.screen.key("Tab");
+  }
+  shown.screen.wait(Duration::from_secs(1));
+  assert!(shown.screen.shows("Other ways to start"));
 }
 
 fn very_long() -> String {

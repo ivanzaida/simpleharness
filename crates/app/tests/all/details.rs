@@ -1,4 +1,4 @@
-use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -239,6 +239,7 @@ fn details_open_what_stands_in_them() {
     ("tasks", Pane::Tasks { task: None }),
     ("task-2", Pane::Tasks { task: Some(2) }),
   ] {
+    screen.wait(TO_SEE_IT);
     screen.click(id);
     let panes = screen.desk.side.panes().get_untracked();
     assert!(panes.len() == 1 && panes[0].pane == pane, "{id}");
@@ -344,11 +345,11 @@ fn details_say_that_nothing_goes_on_without_a_runner() {
   });
   screen.settle();
   for (row, name) in [
-    ("helper-1", "review · DeepSeek"),
-    ("task-2", "cargo run -- serve"),
-    ("task-3", "npm run dev &"),
+    ("helper-1", "review · DeepSeek broke off"),
+    ("task-2", "cargo run -- serve Stopped"),
+    ("task-3", "npm run dev & Stopped"),
   ] {
-    assert_eq!(says(&screen, row), format!("{name} Stopped"));
+    assert_eq!(says(&screen, row), name);
   }
 }
 

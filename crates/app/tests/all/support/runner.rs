@@ -706,12 +706,14 @@ impl Here {
           .does(life, |inside| inside.change(|world| world.set(change)))?
           .map(Reply::Changed);
       }
-      Ask::Delete(id) => {
+      Ask::Delete(id) | Ask::DeleteWithWorktrees { chat: id, .. } => {
         let _nobody = self.lets_nobody_begin(life, |chat| chat.listed.id == id).await?;
         return self.does(life, |inside| {
+          let can_go = inside.world.clone().answer(&ask, now);
+          can_go?;
           // The real runner tells the end of what runs there first, so these are two changes.
           inside.change(|world| world.chat_mut(id).map(|chat| chat.stops_all(now)))?;
-          inside.change(|world| world.answer(&Ask::Delete(id), now))
+          inside.change(|world| world.answer(&ask, now))
         })?;
       }
 

@@ -50,6 +50,7 @@ fn runs(command: &str) -> Need {
     command: command.to_owned(),
     shell: "PowerShell".to_owned(),
     folder: FERRY_TIMES.to_owned(),
+    is_own_folder: true,
     background: false,
   }
 }
@@ -243,6 +244,7 @@ fn approvals_have_words_for_everything_that_is_needed() {
     command: "ls".to_owned(),
     shell: shell.to_owned(),
     folder: folder.to_owned(),
+    is_own_folder: folder == FERRY_TIMES,
     background,
   };
   let resource = |uri: Option<&str>| Need::ServerResource {
@@ -263,7 +265,7 @@ fn approvals_have_words_for_everything_that_is_needed() {
   let usual = "PowerShell";
   for (tool, need, expected) in [
     ("run_command", runs("cargo test"), "Run cargo test"),
-    ("run_command", runs_in(usual, r"e:\code\Ferry-Times\", false), "Run ls"),
+    ("run_command", runs_in(usual, FERRY_TIMES, false), "Run ls"),
     (
       "run_command",
       runs_in(usual, FERRY_TIMES, true),
@@ -1108,7 +1110,7 @@ fn approvals_name_the_helper_that_asks() {
   let stage = stage();
   let mut screen = opened(&stage);
   let of_a_helper = asked_by(&mut screen, helper("DeepSeek", "Claude Code", 1), command("cargo test"));
-  assert_eq!(screen.text("approval-body"), "DeepSeek, for Claude Code Run cargo test");
+  assert_eq!(screen.text("approval-body"), "tests · DeepSeek Run cargo test");
   withdrawn(&mut screen, of_a_helper);
   asked(&mut screen, command("cargo test"));
   assert_eq!(screen.text("approval-body"), "Run cargo test");
@@ -1452,7 +1454,10 @@ fn approvals_render_only_when_their_own_question_changes() {
     asked(screen, command("cargo test"));
   }));
   // The place of the questions is called `Asking`, and so is what is in the row.
-  assert!(own[0] == 0 && own[1] == 0 && own[2] <= 1, "{all:?}");
+  assert!(
+    own[0] == 0 && own[1] <= 1 && own[2] <= 2,
+    "only to say that one more waits: {all:?}"
+  );
   let (own, all) = of(screen.renders(|screen| {
     screen.stage.chat(CSV, |chat| chat.text("Meanwhile."));
     screen.settle();

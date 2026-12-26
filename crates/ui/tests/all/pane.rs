@@ -6,11 +6,11 @@ use lurq::app::events::MouseButton;
 use lurq::components::{Column, Row};
 use lurq::core::Signal;
 use simpleharness_link::changes::{How, Lines};
-use simpleharness_ui::code::{self, Stands};
+use simpleharness_ui::code;
 use simpleharness_ui::pane::{
-  File, Heading, Helper, Item, List, Pane, Picked, Pin, Press, Task, halves, nothing, pane,
+  File, GoesOn, Heading, Helper, Item, List, Pane, Picked, Pin, Press, Stands, Task, halves, nothing, pane,
 };
-use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
 use simpleharness_ui::screen::now;
 use simpleharness_ui::step::State;
 
@@ -20,6 +20,7 @@ const REST: Duration = Duration::from_millis(600);
 const WIDE: u32 = 520;
 
 type Taken<T> = Arc<Mutex<Vec<T>>>;
+type Way = fn(&mut Screen);
 
 fn keeps<T: Send + 'static>() -> (Taken<T>, Arc<dyn Fn(T) + Send + Sync>) {
   let all: Taken<T> = Arc::default();
@@ -51,6 +52,7 @@ fn file(path: &str) -> File {
     how: How::Changed,
     lines: Some(Lines { added: 3, removed: 2 }),
     applied_by: Some("Claude Code".into()),
+    instead_of_folder: None,
   }
 }
 
@@ -58,14 +60,15 @@ fn files(many: usize) -> Arc<[File]> {
   (1..=many).map(|number| file(&format!("src/file{number}.rs"))).collect()
 }
 
-fn helper(number: u32, state: State) -> Helper {
+fn helper(number: u32, stands: Stands) -> Helper {
   Helper {
     number,
     name: format!("tests {number}").into(),
     agent: "DeepSeek".into(),
-    works_for: "Claude Code".into(),
-    state,
-    is_stopping: false,
+    lines: None,
+    stands,
+    goes_on: GoesOn::No,
+    awaits_answer: false,
   }
 }
 
@@ -93,13 +96,16 @@ fn rendered(renders: &BTreeMap<&'static str, usize>, expected: &[(&str, usize)])
   assert_eq!(renders, expected);
 }
 
+/// So that a press counts from the start.
 fn in_a_pane<T: Item>(height: u32, draws: impl Fn() -> List<T> + Send + Sync + 'static) -> Screen {
-  Screen::of((WIDE, height), move |_| {
+  let mut screen = Screen::of((WIDE, height), move |_| {
     pane(heading(Arc::new(|_| {})))
       .list(draws())
       .below(Row::new().id("below").height(4000.0))
       .into()
-  })
+  });
+  screen.wait(TO_SEE_IT);
+  screen
 }
 
 #[test]
@@ -207,20 +213,20 @@ fn pane_heading_cuts_its_names_and_no_button() {
 fn pane_list_says_what_was_pressed() {
   let (taken, on_press) = keeps::<Picked<u32>>();
   let states = [
-    State::Running { since: now() - 48_000 },
-    State::Failed { after: Some(1000) },
-    State::Stopped { after: Some(1000) },
-    State::Done { after: Some(125_000) },
+    Stands::Works { since: now() - 48_000 },
+    Stands::Failed,
+    Stands::StoppedByYou,
+    Stands::Done { after: Some(125_000) },
   ];
   let helpers: Vec<_> = (1..).zip(states).map(|(number, state)| helper(number, state)).collect();
   let mut screen = in_a_pane(600, move || List {
     on_press: on_press.clone(),
     ..list(helpers.clone(), Some(1))
   });
-  assert_eq!(says(&screen, "row-1"), "tests 1 · DeepSeek, for Claude Code 48 s Stop");
-  assert_eq!(says(&screen, "row-2"), "tests 2 · DeepSeek, for Claude Code Failed");
-  assert_eq!(says(&screen, "row-3"), "tests 3 · DeepSeek, for Claude Code Stopped");
-  assert_eq!(says(&screen, "row-4"), "tests 4 · DeepSeek, for Claude Code 2 min 5 s");
+  assert_eq!(says(&screen, "row-1"), "tests 1 · DeepSeek 48 s Stop");
+  assert_eq!(says(&screen, "row-2"), "tests 2 · DeepSeek failed");
+  assert_eq!(says(&screen, "row-3"), "tests 3 · DeepSeek stopped by you");
+  assert_eq!(says(&screen, "row-4"), "tests 4 · DeepSeek done");
   assert_eq!(screen.said("row-1", "a11y_selected").as_deref(), Some("true"));
   assert_eq!(screen.said("row-2", "a11y_selected"), None);
   screen.click("row-2");
@@ -239,16 +245,149 @@ fn pane_list_says_what_was_pressed() {
 }
 
 #[test]
+fn pane_list_says_how_each_helper_stands_and_what_can_be_done() {
+  let (taken, on_press) = keeps::<Picked<u32>>();
+  let begun = now();
+  let states = [
+    (Stands::WaitsForYou, GoesOn::No, "+38 −12 waits for you Stop"),
+    (
+      Stands::AtLimit {
+        until: Some("until 16:00".into()),
+      },
+      GoesOn::AsBefore,
+      "+38 −12 at its limit until 16:00 Go on",
+    ),
+    (
+      Stands::AtLimit { until: None },
+      GoesOn::WithAccount("Work\u{202e}".into()),
+      "+38 −12 at its limit Go on with Work\\u{202E}",
+    ),
+    (Stands::WasAtLimit, GoesOn::AsBefore, "+38 −12 was at its limit Go on"),
+    (Stands::MakesWorktree, GoesOn::No, "+38 −12 making its worktree Stop"),
+    (
+      Stands::WaitsForPlace,
+      GoesOn::No,
+      "+38 −12 starts when another is done Stop",
+    ),
+    (Stands::BrokeOff, GoesOn::AsBefore, "+38 −12 broke off Go on"),
+    (
+      Stands::StoppedBy("Claude Code".into()),
+      GoesOn::AsBefore,
+      "+38 −12 stopped by Claude Code Go on",
+    ),
+    (Stands::StoppedWithTheTurn, GoesOn::No, "+38 −12 stopped with the turn"),
+    (
+      Stands::Works {
+        since: begun - 6 * 60_000 - 5000,
+      },
+      GoesOn::No,
+      "+38 −12 6 min Stop",
+    ),
+  ];
+  for (stands, goes_on, expected) in states {
+    let shown = Helper {
+      lines: Some(Lines { added: 38, removed: 12 }),
+      goes_on,
+      ..helper(1, stands)
+    };
+    let on_press = on_press.clone();
+    let mut screen = in_a_pane(600, move || List {
+      on_press: on_press.clone(),
+      ..list([shown.clone()], None)
+    });
+    assert_eq!(says(&screen, "row-1"), format!("tests 1 · DeepSeek {expected}"));
+    let expected_press = match expected {
+      _ if expected.contains("Go on") => Some(("go-on-row-1", Picked::GoOn(1))),
+      _ if expected.ends_with("Stop") => Some(("stop-row-1", Picked::Stop(1))),
+      _ => None,
+    };
+    if let Some((button, picked)) = expected_press {
+      screen.click(button);
+      assert_eq!(take(&taken), [picked]);
+    }
+  }
+}
+
+#[test]
+fn pane_list_cuts_a_long_name_and_never_a_number() {
+  for width in [480, WIDE] {
+    let shown = Helper {
+      name: "a review of every departure between the islands ".repeat(4).into(),
+      lines: Some(Lines {
+        added: 12_345,
+        removed: 6_789,
+      }),
+      goes_on: GoesOn::WithAccount("Northwind client with a very long name".into()),
+      ..helper(
+        1,
+        Stands::AtLimit {
+          until: Some("until 16:00".into()),
+        },
+      )
+    };
+    let mut screen = Screen::of((width, 300), move |_| {
+      pane(heading(Arc::new(|_| {}))).list(list([shown.clone()], None)).into()
+    });
+    screen.settle();
+    assert!(says(&screen, "row-1").contains("+12,345 −6,789 at its limit until 16:00"));
+    assert_eq!(screen.sticks_out_of("row-1"), [""; 0], "at {width}");
+    screen.picture(&format!("pane-long-helper-{width}"));
+  }
+}
+
+#[test]
+fn pane_list_hears_no_press_for_an_account_that_nobody_has_read() {
+  let (taken, on_press) = keeps::<Picked<u32>>();
+  let goes_on = Signal::new(GoesOn::AsBefore);
+  let mut screen = {
+    let goes_on = goes_on.clone();
+    in_a_pane(600, move || {
+      let shown = Helper {
+        goes_on: goes_on.get(),
+        ..helper(1, Stands::AtLimit { until: None })
+      };
+      List {
+        on_press: on_press.clone(),
+        ..list([shown], None)
+      }
+    })
+  };
+  screen.wait(DOUBLE * 2);
+  goes_on.set(GoesOn::WithAccount("Personal".into()));
+  screen.turn();
+  assert!(says(&screen, "row-1").ends_with("Go on with Personal"));
+  screen.pressed_before(DOUBLE, |screen| screen.click("go-on-row-1"));
+  assert_eq!(take(&taken), []);
+  screen.wait(TO_SEE_IT);
+  screen.click("go-on-row-1");
+  assert_eq!(take(&taken), [Picked::GoOn(1)]);
+}
+
+#[test]
+fn pane_list_can_be_walked_with_the_arrows() {
+  let helpers: Vec<_> = (1..=3)
+    .map(|number| helper(number, Stands::Works { since: now() }))
+    .collect();
+  let mut screen = in_a_pane(600, move || list(helpers.clone(), Some(1)));
+  while screen.focus().as_deref() != Some("row-1") {
+    screen.key("Tab");
+  }
+  for (key, id) in [("Down", "row-2"), ("Down", "row-3"), ("Up", "row-2")] {
+    screen.key(key);
+    assert_eq!(screen.focus().as_deref(), Some(id));
+  }
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("stop-row-2"));
+}
+
+#[test]
 fn pane_list_begins_at_the_left_behind_an_agent_from_right_to_left() {
   let ada = Helper {
     agent: "המודל של עדה".into(),
-    ..helper(1, State::Done { after: None })
+    ..helper(1, Stands::Done { after: None })
   };
   let screen = in_a_pane(600, move || list([ada.clone()], None));
-  assert_eq!(
-    says(&screen, "row-1"),
-    "tests 1 · \u{200e}המודל של עדה, for Claude Code"
-  );
+  assert_eq!(says(&screen, "row-1"), "tests 1 · \u{200e}המודל של עדה done");
 }
 
 #[test]
@@ -290,68 +429,70 @@ fn pane_list_is_busy_while_one_is_stopped() {
 #[test]
 fn pane_list_keeps_the_focus_when_stop_goes() {
   let (taken, on_press) = keeps::<Picked<u32>>();
-  let runs = State::Running { since: now() };
-  let shown = Signal::new((runs, true));
+  let works = Stands::Works { since: now() };
+  let shown = Signal::new((works.clone(), true));
   let mut screen = {
     let shown = shown.clone();
     Screen::of((WIDE, 200), move |_| {
-      let (state, can_be_stopped) = shown.get();
+      let (stands, can_be_stopped) = shown.get();
       let helpers = List {
         on_press: on_press.clone(),
-        ..list([helper(1, state)], None)
+        ..list([helper(1, stands)], None)
       };
       helpers.stops(can_be_stopped, Arc::default())
     })
   };
-  let comes = |screen: &mut Screen, now: (State, bool)| {
-    shown.set((runs, true));
+  screen.wait(TO_SEE_IT);
+  let comes = |screen: &mut Screen, now: (Stands, bool)| {
+    shown.set((works.clone(), true));
     screen.settle();
     while screen.focus().as_deref() != Some("stop-row-1") {
       screen.key("Tab");
     }
-    shown.set(now);
+    shown.set(now.clone());
     screen.settle();
     assert_eq!(screen.focus().as_deref(), Some("row-1"), "{now:?}");
     screen.key("Enter");
     assert_eq!(take(&taken), [Picked::Chosen(1)], "{now:?}");
   };
-  comes(&mut screen, (runs, false));
+  comes(&mut screen, (works.clone(), false));
   screen.key("Tab");
   assert_ne!(screen.focus().as_deref(), Some("stop-row-1"));
   screen.picture("pane-cannot-stop-now");
   screen.click("stop-row-1");
   assert_eq!(take(&taken), [], "neither the button nor its row");
-  comes(&mut screen, (State::Stopped { after: None }, true));
+  comes(&mut screen, (Stands::StoppedByYou, true));
   assert!(!screen.is_there("stop-row-1"));
 }
 
 #[test]
 fn pane_list_moves_no_row_while_somebody_is_in_it() {
   let (taken, on_press) = keeps::<Picked<u32>>();
-  let runs = State::Running { since: now() };
-  let over = State::Stopped { after: None };
+  let works = || Stands::Works { since: now() };
+  let over = || Stands::StoppedByYou;
   let shown = Signal::new(Vec::new());
   let mut screen = {
     let shown = shown.clone();
     in_a_pane(600, move || {
-      let helpers = shown.get().into_iter().map(|(number, state)| helper(number, state));
+      let helpers = shown.get().into_iter().map(|(number, stands)| helper(number, stands));
       List {
         on_press: on_press.clone(),
         ..list(helpers.collect::<Vec<_>>(), None)
       }
     })
   };
-  let shows = |screen: &mut Screen, now: &[(u32, State)]| {
+  let shows = |screen: &mut Screen, now: &[(u32, Stands)]| {
     shown.set(now.to_vec());
     screen.settle();
   };
   let stop = |screen: &mut Screen| screen.bounds("stop-row-1").center();
   let presses = |screen: &mut Screen, (x, y)| screen.click_at(x, y, MouseButton::Left, 1);
 
-  shows(&mut screen, &[(1, runs), (2, runs)]);
+  shows(&mut screen, &[(1, works()), (2, works())]);
+  screen.wait(TO_SEE_IT);
   let at = stop(&mut screen);
   presses(&mut screen, at);
-  shows(&mut screen, &[(2, runs), (3, runs), (1, over)]);
+  shows(&mut screen, &[(2, works()), (3, works()), (1, over())]);
   assert_eq!(
     screen.ids("row-"),
     ["row-1", "row-2", "row-3"],
@@ -364,7 +505,7 @@ fn pane_list_moves_no_row_while_somebody_is_in_it() {
     [Picked::Stop(1), Picked::Chosen(1)],
     "and not the other one"
   );
-  shows(&mut screen, &[(3, runs), (1, over)]);
+  shows(&mut screen, &[(3, works()), (1, over())]);
   assert_eq!(screen.ids("row-"), ["row-1", "row-3"]);
   screen.hover("close-changes");
   assert_eq!(screen.ids("row-"), ["row-3", "row-1"]);
@@ -372,26 +513,171 @@ fn pane_list_moves_no_row_while_somebody_is_in_it() {
   assert_eq!(screen.ids("row-"), ["row-3", "row-1"]);
 }
 
+/// Three helpers, of whom the first one ends, so that the next one stands in its place.
+struct Moves {
+  screen: Screen,
+  helpers: Signal<Vec<Helper>>,
+  taken: Taken<Picked<u32>>,
+}
+
+impl Moves {
+  fn new(first: Helper) -> Self {
+    let (taken, on_press) = keeps::<Picked<u32>>();
+    let helpers = Signal::new(vec![first, works(2), works(3)]);
+    let screen = {
+      let helpers = helpers.clone();
+      in_a_pane(600, move || List {
+        on_press: on_press.clone(),
+        ..list(helpers.get(), None)
+      })
+    };
+    let mut own = Self { screen, helpers, taken };
+    own.screen.settle();
+    own
+  }
+
+  fn shows(&mut self, helpers: Vec<Helper>) {
+    self.helpers.set(helpers);
+    self.screen.settle();
+  }
+
+  fn first_ends(&mut self) {
+    self.shows(vec![works(2), works(3), helper(1, Stands::Done { after: None })]);
+    assert_eq!(self.screen.ids("row-"), ["row-2", "row-3", "row-1"]);
+  }
+
+  fn takes(&mut self, way: impl FnOnce(&mut Screen), expected: &[Picked<u32>]) {
+    way(&mut self.screen);
+    self.screen.settle();
+    assert_eq!(take(&self.taken), expected);
+    self.screen.leave();
+  }
+}
+
+fn works(number: u32) -> Helper {
+  helper(number, Stands::Works { since: now() })
+}
+
+#[test]
+fn pane_list_takes_no_press_for_a_row_that_has_just_come_to_its_place() {
+  let ways: [(Way, Picked<u32>); 6] = [
+    (|screen| screen.click("stop-row-2"), Picked::Stop(2)),
+    (|screen| screen.press_without_a_pointer("stop-row-2"), Picked::Stop(2)),
+    (|screen| screen.tap_with_finger("stop-row-2"), Picked::Stop(2)),
+    (
+      |screen| {
+        screen.key("Tab");
+        while screen.focus().as_deref() != Some("stop-row-2") {
+          screen.key("Tab");
+        }
+        screen.key("Enter");
+      },
+      Picked::Stop(2),
+    ),
+    (|screen| screen.click("row-2"), Picked::Chosen(2)),
+    (|screen| screen.press_without_a_pointer("row-2"), Picked::Chosen(2)),
+  ];
+  for (way, picked) in ways {
+    let mut moves = Moves::new(works(1));
+    moves.first_ends();
+    moves.takes(way, &[]);
+    moves.screen.wait(TO_SEE_IT - Duration::from_millis(1));
+    moves.takes(way, &[]);
+    assert_eq!(moves.screen.said("stop-row-2", "a11y_busy"), None);
+    moves.screen.wait(Duration::from_millis(1));
+    moves.takes(way, &[picked]);
+  }
+}
+
+#[test]
+fn pane_list_takes_no_press_that_began_before_its_row_came() {
+  for (is_on, at) in [("stop-row-1", "stop-row-2"), ("row-1", "row-2")] {
+    let mut moves = Moves::new(works(1));
+    let (x, y) = moves.screen.bounds(is_on).center();
+    moves.screen.hold_down(is_on);
+    moves.screen.leave();
+    moves.first_ends();
+    moves.screen.wait(TO_SEE_IT);
+    assert_eq!(moves.screen.bounds(at).center().1, y, "{at}");
+    moves.screen.let_go_at(x, y);
+    moves.screen.settle();
+    assert_eq!(take(&moves.taken), [], "{at}");
+  }
+}
+
+#[test]
+fn pane_list_takes_no_press_for_a_button_that_has_just_become_another_one() {
+  let mut moves = Moves::new(works(1));
+  let stopped = Helper {
+    goes_on: GoesOn::AsBefore,
+    ..helper(1, Stands::StoppedByYou)
+  };
+  moves.shows(vec![stopped, works(2), works(3)]);
+  let goes_on = |screen: &mut Screen| screen.click("go-on-row-1");
+  moves.screen.wait(TO_SEE_IT - Duration::from_millis(1));
+  moves.takes(goes_on, &[]);
+  moves.takes(|screen| screen.click("row-1"), &[Picked::Chosen(1)]);
+  moves.screen.wait(DOUBLE);
+  moves.takes(goes_on, &[Picked::GoOn(1)]);
+}
+
+#[test]
+fn pane_list_takes_no_press_for_a_row_below_one_that_has_grown() {
+  let (taken, on_press) = keeps::<Picked<u32>>();
+  let refused = Signal::new(Arc::<[(u32, Arc<str>)]>::default());
+  let mut screen = {
+    let refused = refused.clone();
+    Screen::of((WIDE, 300), move |_| {
+      let helpers = List {
+        on_press: on_press.clone(),
+        ..list([works(1), works(2)], None)
+      };
+      helpers.stops(true, refused.get())
+    })
+  };
+  screen.wait(TO_SEE_IT);
+  refused.set([(1, "It has just ended.".into())].into());
+  screen.settle();
+  screen.click("stop-row-2");
+  assert_eq!(take(&taken), []);
+  screen.click("stop-row-1");
+  assert_eq!(take(&taken), [Picked::Stop(1)], "this one stands where it stood");
+}
+
+#[test]
+fn pane_list_that_somebody_scrolls_is_pressed_at_once() {
+  let (taken, on_press) = keeps::<Picked<u32>>();
+  let mut screen = in_a_pane(400, move || List {
+    on_press: on_press.clone(),
+    is_whole: true,
+    ..list((1..=20).map(works).collect::<Vec<_>>(), None)
+  });
+  screen.wait(TO_SEE_IT);
+  screen.scroll("row-2", 200.0);
+  screen.settle();
+  screen.click("stop-row-8");
+  assert_eq!(take(&taken), [Picked::Stop(8)]);
+}
+
 #[test]
 fn pane_list_keeps_the_row_with_the_focus() {
   let begun = now();
-  let runs = State::Running { since: begun };
-  for over in [State::Stopped { after: None }, State::Done { after: None }] {
-    let state = Signal::new(runs);
+  for over in [Stands::StoppedByYou, Stands::Done { after: None }] {
+    let stands = Signal::new(Stands::Works { since: begun });
     let mut screen = {
-      let state = state.clone();
+      let stands = stands.clone();
       in_a_pane(600, move || {
-        let state = state.get();
-        let done = (1..=6).map(|number| helper(number, State::Done { after: None }));
-        let mut helpers: Vec<_> = done.chain([helper(7, state)]).collect();
-        helpers.sort_by_key(|helper| helper.state != runs);
+        let stands = stands.get();
+        let done = (1..=6).map(|number| helper(number, Stands::Done { after: None }));
+        let mut helpers: Vec<_> = done.chain([helper(7, stands)]).collect();
+        helpers.sort_by_key(|helper| helper.stands.is_over());
         list(helpers, Some(2))
       })
     };
     while screen.focus().as_deref() != Some("stop-row-7") {
       screen.key("Tab");
     }
-    state.set(over);
+    stands.set(over.clone());
     screen.settle();
     assert_eq!(screen.focus().as_deref(), Some("row-7"), "{over:?}");
     assert_eq!(screen.ids("row-")[0], "row-7");
@@ -411,8 +697,8 @@ fn pane_list_keeps_the_row_with_the_focus() {
 fn pane_list_says_below_a_row_why_it_was_not_stopped() {
   let why = "The background program is gone, and \u{202e}nothing\u{202c} could be sent to it before it began again";
   let mut screen = Screen::of((280, 400), move |_| {
-    let runs = State::Running { since: now() };
-    let helpers = list([helper(1, runs), helper(2, runs)], None);
+    let works = || Stands::Works { since: now() };
+    let helpers = list([helper(1, works()), helper(2, works())], None);
     let shown = helpers.stops(true, [(1, why.into())].into());
     Column::new().id("list").child(shown).into()
   });
@@ -455,7 +741,7 @@ fn pane_list_shows_six_and_then_all() {
 fn pane_list_hears_a_press_on_the_whole_of_each_row_beside_its_bar() {
   let (taken, on_press) = keeps::<Picked<u32>>();
   let helpers: Vec<_> = (1..=40)
-    .map(|number| helper(number, State::Running { since: now() }))
+    .map(|number| helper(number, Stands::Works { since: now() }))
     .collect();
   let mut screen = in_a_pane(600, move || List {
     on_press: on_press.clone(),
@@ -587,7 +873,7 @@ fn pane_gives_what_is_below_all_the_rest() {
     label: "csv.rs".into(),
     text: "let row = 1;\n".repeat(200).into(),
     missing: 0,
-    stands: Stands::InPane,
+    stands: code::Stands::InPane,
   };
   let mut screen = Screen::of((WIDE, 600), move |_| {
     let shows = Column::new().size(520.0, 600.0);
@@ -606,6 +892,7 @@ fn pane_list_says_what_was_done_to_a_file() {
     how,
     lines: None,
     applied_by: by.map(Arc::from),
+    instead_of_folder: None,
   };
   let codex = Some("Codex");
   let rows = [
@@ -648,6 +935,18 @@ fn pane_list_says_what_was_done_to_a_file() {
         "src/i.rs",
       ),
       "i.rs · src, was in …ats/before-2026, by Codex",
+    ),
+    (
+      File {
+        instead_of_folder: Some("src/import".into()),
+        ..by(
+          Some("winter · Codex"),
+          How::Changed,
+          None,
+          r"E:\app\.simpleharness\worktrees\winter\src\import\w.rs",
+        )
+      },
+      "w.rs · src/import, by winter · Codex",
     ),
   ];
   let items: Vec<_> = rows.iter().map(|(file, _)| file.clone()).collect();
@@ -1029,8 +1328,8 @@ fn pane_list_renders_only_what_changed() {
   let begun = now();
   let mut screen = {
     let chosen = chosen.clone();
-    let runs = |number| helper(number, State::Running { since: begun });
-    let done = |number| helper(number, State::Done { after: Some(1000) });
+    let runs = |number| helper(number, Stands::Works { since: begun });
+    let done = |number| helper(number, Stands::Done { after: Some(1000) });
     let items: Arc<[Helper]> = [runs(1)].into_iter().chain((2..=100).map(done)).collect();
     let on_press: Arc<dyn Fn(Picked<u32>) + Send + Sync> = Arc::new(|_| {});
     let heading = heading(Arc::new(|_| {}));

@@ -27,12 +27,7 @@ pub struct Near {
 }
 
 impl Near {
-  /// `scrolls_to` can also be a place in another list, counted on from the rows of this one: below 0, or after its last.
-  pub fn keeping_out_of_view(
-    ctx: &mut Ctx,
-    places: impl Fn() -> Vec<usize> + Send + Sync + 'static,
-    scrolls_to: impl Fn() -> Option<isize> + Send + Sync + 'static,
-  ) -> Self {
+  pub fn keeping_out_of_view(ctx: &mut Ctx, places: impl Fn() -> Vec<usize> + Send + Sync + 'static) -> Self {
     let View(view) = ctx.use_context::<View>().expect("such a list stands in a sidebar");
     // Where the list stands is known once it is laid out, which is still before anybody sees it.
     let (list, rows, near) = (ElementRef::new(), Ref::new(0), Signal::new(0..0));
@@ -51,19 +46,9 @@ impl Near {
     let kept = {
       let near = near.clone();
       ctx.memo(move || {
-        let (near, places, scrolls_to) = (near.get(), places().into_iter(), scrolls_to());
+        let (near, places) = (near.get(), places().into_iter());
         let with_beside = places.flat_map(|place| place.saturating_sub(1)..=place + 1);
-        // lurq scrolls only after the last look at what is in view, and then draws the frame.
-        let in_view = (view.height() / height::LINE + BESIDE).ceil() as isize;
-        let comes_into_view = scrolls_to
-          .filter(|place| !near.contains(place))
-          .map(|place| match place < near.start {
-            true => place..=place + in_view,
-            false => place - in_view..=place,
-          });
-        let comes_into_view = comes_into_view.into_iter().flatten();
-        let kept = with_beside.chain(comes_into_view.filter_map(|place| usize::try_from(place).ok()));
-        kept.filter(|place| !near.contains(&(*place as isize))).collect()
+        with_beside.filter(|place| !near.contains(&(*place as isize))).collect()
       })
     };
     Self {

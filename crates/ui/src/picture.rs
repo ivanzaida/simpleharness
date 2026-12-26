@@ -246,18 +246,13 @@ fn stands(picture: &Picture, pixels: ImageData, presses: &Presses) -> components
     .on_click(presses.once(&picture.id, move || on_open()))
 }
 
-/// lurq draws the edge of a node below its own picture.
 fn framed(pixels: ImageData, fit: BackgroundSize, begins: (f32, f32)) -> components::Button {
-  let picture = Row::new()
-    .size(ALL, ALL)
-    .rounded(Radius::Lg)
-    .background_image(pixels)
-    .background_size(fit)
-    .image_anchor(begins.0, begins.1);
   components::Button::empty()
     .rounded(Radius::Lg)
     .border_inside(1.0, Shade::Edge)
-    .child(picture)
+    .background_image(pixels)
+    .background_size(fit)
+    .image_anchor(begins.0, begins.1)
 }
 
 fn empty(width: f32, height: f32) -> Row {

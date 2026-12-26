@@ -47,7 +47,7 @@ pub const TEXTS: Texts = texts!(
   "dialog", "diff", "file_menu", "going_back", "helper_task", "keys", "marks", "menu", "message_box", "name_value", "notice", "output",
   "own_message", "page", "pane", "picture", "plan", "proposed_plan", "question", "reply", "rows", "search", "send_later", "sent",
   "servers", "settings_sidebar", "sidebar", "step", "time_list", "title_bar", "under_box", "under_message", "usage", "waiting",
-  "window", "woken", "words",
+  "window", "woken", "words", "worktree",
 );
 
 const OF_THE_RUNNER: Texts = Texts {
@@ -115,8 +115,6 @@ fn gather(key: String, value: &Value, texts: &mut Vec<(String, String)>) {
   }
 }
 
-/// For renders and handlers. A memo or an effect must not read a text: when the language changes, lurq wakes it while it
-/// still holds the lock that is needed for reading, and it waits for ever.
 #[derive(Clone)]
 pub struct Words {
   i18n: I18n,

@@ -12,7 +12,7 @@ use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{Justify, ShrinkLimit};
 use lurq::node::border::Border;
-use lurq::node::{BackgroundColor, CursorIcon, Element, EventHandler, IntoMouseEventHandler, Style};
+use lurq::node::{BackgroundColor, CursorIcon, Element, EventHandler, FocusGroup, IntoMouseEventHandler, Style};
 use lurq::ui::{Button, ButtonSize};
 use simpleharness_link::changes::Lines;
 
@@ -23,10 +23,13 @@ pub use self::sidebar::{ChatRow, ProjectRow, button, sidebar_link};
 use crate::controls::{focus, plain, spinner, symbol};
 use crate::i18n::Words;
 use crate::keys::Keys;
+use crate::sight::InPlace;
 use crate::theme::{Radius, Shade, Space, Type, height, icon, pointed_in_pane};
 
 const CROSS: f32 = 14.0;
 const WIDTH_OF_DOT_AND_ELLIPSIS: f32 = 24.0;
+const LEAST_CONTROL: f32 = 72.0;
+const LEAST_BESIDE_A_CONTROL: f32 = 96.0;
 
 /// The order counts: the more urgent come first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -124,6 +127,7 @@ pub struct Entry {
   note: Option<Note>,
   mark: Option<Mark>,
   controls: Vec<Element>,
+  has_a_control_to_cut: bool,
   reaches_into_padding: f32,
   opens: bool,
   is_selected: bool,
@@ -139,6 +143,8 @@ pub struct Entry {
   on_click: Option<EventHandler<MouseEvent>>,
   on_menu: Option<EventHandler<MouseEvent>>,
   element: Option<ElementRef>,
+  in_place: Option<InPlace>,
+  controls_in_place: Option<InPlace>,
 }
 
 impl Entry {
@@ -206,6 +212,16 @@ impl Entry {
     self
   }
 
+  /// One with a name in it, which gives way once little is left of the name of the row.
+  pub(crate) fn control_to_cut(mut self, control: impl Into<Element>) -> Self {
+    self.has_a_control_to_cut = true;
+    let control = components::Row::new()
+      .min_width(LEAST_CONTROL)
+      .flex_shrink(1.0)
+      .child(control.into());
+    self.control(control)
+  }
+
   pub fn cross(mut self, ctx: &mut Ctx, cross: Button) -> Self {
     self.reaches_into_padding = (height::ROW - CROSS) / 2.0;
     self.control(cross.size(ButtonSize::Xs).mount(ctx))
@@ -261,6 +277,17 @@ impl Entry {
     self
   }
 
+  /// It has to be asked in `on_click` as well.
+  pub(crate) fn in_place(mut self, place: &InPlace) -> Self {
+    self.in_place = Some(place.clone());
+    self
+  }
+
+  pub(crate) fn controls_in_place(mut self, place: &InPlace) -> Self {
+    self.controls_in_place = Some(place.clone());
+    self
+  }
+
   pub(crate) fn quiet(mut self) -> Self {
     self.is_quiet = true;
     self
@@ -291,7 +318,13 @@ impl From<Entry> for Element {
       (_, true) => Type::Body,
       _ => Type::Label,
     };
-    let named = named(&entry, name);
+    let has_a_control_to_cut = entry.has_a_control_to_cut;
+    let named = match has_a_control_to_cut {
+      true => named(&entry, name)
+        .shrink_limit(ShrinkLimit::ContentOr(LEAST_BESIDE_A_CONTROL))
+        .shrink_then(2, ShrinkLimit::MinSize),
+      false => named(&entry, name),
+    };
     let whole = entry.whole.map(|says| Whole {
       id: entry.id.clone().unwrap_or_default(),
       says,
@@ -326,14 +359,24 @@ impl From<Entry> for Element {
     values.extend(entry.mark.map(Element::from));
     let has_controls = !entry.controls.is_empty();
     if has_controls {
-      // lurq tells the row of a press on what is in it.
-      let controls = components::Row::new()
+      // lurq tells the row of a press on what is in it. The arrows go from row to row.
+      let mut controls = components::Row::new()
+        .focus_group(FocusGroup::none())
         .spacing(Space::Xs)
         .align_items(Alignment::Center)
         .cursor(CursorIcon::Default)
         .on_click(|event: MouseEvent| event.stop_propagation())
         .with_children(entry.controls);
-      values.push(controls.into());
+      if let Some(place) = entry.controls_in_place {
+        let own = place.clone();
+        controls = controls
+          .on_mouse_down(move |_: MouseEvent| own.goes_down())
+          .on_mouse_up(move |_: MouseEvent| place.comes_up());
+      }
+      values.push(match has_a_control_to_cut {
+        true => controls.min_width(LEAST_CONTROL).flex_shrink(1.0).into(),
+        false => controls.into(),
+      });
     }
     if entry.opens && !entry.is_heading {
       values.push(arrow("chevron-right"));
@@ -342,9 +385,15 @@ impl From<Entry> for Element {
       let values = components::Row::new()
         .spacing(Space::Sm)
         .align_items(Alignment::Center)
-        .flex_shrink(0.0)
         .with_children(values);
-      inside.push(values.into());
+      inside.push(match has_a_control_to_cut {
+        true => values
+          .flex_shrink(1.0)
+          .shrink_order(1)
+          .shrink_limit(ShrinkLimit::Content)
+          .into(),
+        false => values.flex_shrink(0.0).into(),
+      });
     }
     let high = match (entry.is_in_sidebar, entry.is_tall) {
       (true, _) => height::LINE,
@@ -386,6 +435,12 @@ impl From<Entry> for Element {
           .on_click(on_click);
         if let Some(element) = entry.element {
           row = row.ref_element(element);
+        }
+        if let Some(place) = entry.in_place {
+          let own = place.clone();
+          row = row
+            .on_mouse_down(move |_: MouseEvent| own.goes_down())
+            .on_mouse_up(move |_: MouseEvent| place.comes_up());
         }
         if let Some(on_menu) = entry.on_menu {
           row = row.on_mouse_click(MouseButton::Right, on_menu);
@@ -467,7 +522,8 @@ fn behind(detail: &str, tip: Tip) -> components::Row {
     .min_width(0.0)
     .flex_shrink(1.0)
     .shrink_order(1)
-    .child(middle_dot())
+    // Where there is no room for the detail, there is none for its dot.
+    .child(middle_dot().min_width(0.0).flex_shrink(1.0).shrink_order(3))
     .child(cut(detail, Type::Label).detail().tip(tip))
 }
 
@@ -524,8 +580,19 @@ pub fn help(label: &str) -> Button {
   plain(label).size(ButtonSize::Sm).state("help", true)
 }
 
-pub fn folding(ctx: &mut Ctx, id: &str, open: &Signal<bool>, first: usize, mut rows: Vec<Element>) -> Column {
+pub fn folding(ctx: &mut Ctx, id: &str, open: &Signal<bool>, first: usize, rows: Vec<Element>) -> Column {
   let hidden = rows.len().saturating_sub(first);
+  folding_away(ctx, id, open, (first, hidden), rows)
+}
+
+/// The last row can stand for many, so what is `hidden` can be more than there are rows.
+pub(crate) fn folding_away(
+  ctx: &mut Ctx,
+  id: &str,
+  open: &Signal<bool>,
+  (first, hidden): (usize, usize),
+  mut rows: Vec<Element>,
+) -> Column {
   let is_open = open.get();
   if !is_open {
     rows.truncate(first);

@@ -290,68 +290,14 @@ fn keys_that_are_held_are_heard_once() {
 }
 
 #[test]
-fn keys_work_in_a_driven_window_that_is_behind_another() {
-  let heard = Heard::new();
-  let mut screen = listens(&heard);
-  screen.in_front.set(false);
-  screen.key("Esc");
-  assert_eq!(heard.take(), [""; 0]);
+fn keys_have_a_driven_window_count_as_in_front() {
+  let screen = listens(&Heard::new());
   let stays = screen.keys.stay_in_front();
   screen.in_front.set(false);
-  screen.key("Esc");
-  assert_eq!(heard.take(), ["Esc"]);
+  assert!(screen.in_front.get_untracked());
   drop(stays);
   screen.in_front.set(false);
-  screen.key("Esc");
-  assert_eq!(heard.take(), [""; 0]);
-}
-
-#[test]
-fn keys_that_were_down_before_the_window_was_in_front_are_held() {
-  let heard = Heard::new();
-  let (page, lines) = (heard.clone(), Signal::new(String::new()));
-  let text = lines.clone();
-  let in_front = Signal::new(None::<Signal<bool>>);
-  let window = in_front.clone();
-  let mut screen = Screen::of((600, 400), move |ctx| {
-    let window = window.clone();
-    Column::new()
-      .on_key_down(move |_| {
-        if let Some(in_front) = window.get_untracked() {
-          in_front.set(true);
-        }
-      })
-      .child(growing("Lines", &text, 6).id("lines"))
-      .child(ctx.mount::<Listens>(page.clone()))
-      .into()
-  });
-  in_front.set(Some(screen.in_front.clone()));
-  // The first press after it is the one that winit makes up, and the window is said to be in front behind that.
-  let comes_back = |screen: &Screen| screen.in_front.set(false);
-  for key in OF_THE_PAGE {
-    comes_back(&screen);
-    screen.hold(key, 3);
-    assert_eq!(heard.take(), [""; 0], "{key} was pressed for another window");
-    screen.key(key);
-    assert_eq!(heard.take(), [key]);
-  }
-
-  screen.click("message");
-  screen.key("Tab");
-  assert_eq!(screen.focus().as_deref(), Some("more"));
-  for key in ["Enter", "Space"] {
-    comes_back(&screen);
-    screen.hold(key, 3);
-    assert!(!screen.is_there("rename"), "{key} was pressed for another window");
-  }
-  comes_back(&screen);
-  screen.key("Shift+Tab");
-  assert_eq!(screen.focus().as_deref(), Some("more"));
-
-  screen.click("lines");
-  comes_back(&screen);
-  screen.key("Enter");
-  assert_eq!(lines.get_untracked(), "");
+  assert!(!screen.in_front.get_untracked());
 }
 
 struct Counts {

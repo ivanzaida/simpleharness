@@ -162,10 +162,24 @@ impl Chat {
     let (number, at, helper) = (event.number, event.at, event.helper);
     match &event.news {
       News::Begun(by) => self.begins(number, at, by),
-      News::Handed { by, name, task, call } => {
-        let order = Order { by, name, task, call };
+      News::Handed {
+        by,
+        name,
+        task,
+        call,
+        terms,
+      } => {
+        let order = Order {
+          by,
+          name,
+          task,
+          call,
+          terms,
+        };
         self.hands(helper, number, at, &order);
       }
+      News::Stage(stage) => self.helps(helper, |helping| helping.is_at(*stage, at)),
+      News::StoppedBy(stopper) => self.helps(helper, |helping| helping.stopped_by(*stopper)),
       News::Asked(asked) => {
         self.asked.insert(number, asked.clone());
         if let Some(lane) = self.lane(helper) {
@@ -279,7 +293,15 @@ impl Chat {
         let (chat, title) = (*chat, title.clone());
         lane.says(number, Key::Entry(number), Says::GoesOnFrom { chat, title });
       }
-      News::Begun(_) | News::Handed { .. } | News::Asked(_) | News::Answered { .. } | News::Withdrawn(_) => {}
+      News::Begun(_) | News::Handed { .. } | News::Stage(_) | News::StoppedBy(_) => {}
+      News::Asked(_) | News::Answered { .. } | News::Withdrawn(_) => {}
+    }
+  }
+
+  fn helps(&mut self, helper: Option<u32>, does: impl FnOnce(&mut Helping)) {
+    if let Some(helping) = helper.and_then(|helper| self.helpers.get_mut(&helper)) {
+      does(helping);
+      self.lane.hands(helping.now());
     }
   }
 
@@ -291,7 +313,8 @@ impl Chat {
 
   fn hands(&mut self, helper: Option<u32>, number: u64, at: u64, order: &Order<'_>) {
     if let Some(helper) = helper {
-      let works_for = self.lane.by().map(|by| by.agent.clone()).unwrap_or_default();
+      let works_for = order.terms.works_for.as_ref().or(self.lane.by());
+      let works_for = works_for.map(|by| by.agent.clone()).unwrap_or_default();
       let helping = self
         .helpers
         .entry(helper)

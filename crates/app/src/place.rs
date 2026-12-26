@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{ChatId, Picture};
 use simpleharness_link::project::Folder;
+use simpleharness_link::worktree::WorktreeId;
 use simpleharness_ui::dialogs;
 use simpleharness_ui::signals::{Truth, set};
 
@@ -681,6 +682,10 @@ pub enum Dialog {
   },
   Search,
   DeleteChat {
+    chat: ChatId,
+  },
+  RemoveWorktree {
+    worktree: WorktreeId,
     chat: ChatId,
   },
   GoBack {

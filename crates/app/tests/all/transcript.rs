@@ -1508,7 +1508,6 @@ fn transcript_leads_from_a_reply_to_a_page_and_to_a_file() {
 
 #[test]
 fn transcript_folds_a_long_message_and_keeps_what_is_pressed_in_its_place() {
-  // So many that the message, far below the view, is let go of, although it was pressed.
   let mut chat = long(80);
   chat.said(&numbered(60));
   chat.begins(&scene::codex());
@@ -1524,7 +1523,14 @@ fn transcript_folds_a_long_message_and_keeps_what_is_pressed_in_its_place() {
   screen.settle();
   screen.picture("transcript-long-message");
   assert!(screen.bounds(&message).height < 320.0);
-  screen.click(&more);
+  // With the keys, for lurq keeps the row in which something was pressed last.
+  screen.click("message-text");
+  let presses_until = (0..60).position(|_| {
+    screen.key("Shift+Tab");
+    screen.focus().as_ref() == Some(&more)
+  });
+  assert!(presses_until.is_some(), "Tab leads to it");
+  screen.key("Enter");
   screen.settle();
   let view = screen.bounds("lines");
   let open = screen.bounds(&message);

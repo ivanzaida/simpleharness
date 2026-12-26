@@ -15,17 +15,19 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::Handle;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::NOT_NOW;
-use simpleharness_ui::under_box::{Opens, SettingsRow};
+use simpleharness_ui::under_box::{Opens, SettingsRow, Works};
 
 use crate::apart::Apart;
 use crate::chat::account_menu::{AccountMenu, AccountMenuProps};
 use crate::chat::mode_menu::{ModeMenu, ModeMenuProps};
 use crate::chat::models::instead::{how_much, trouble_of};
+use crate::chat::places_menu::{PlacesMenu, PlacesMenuProps};
 use crate::chat::project_menu::{ProjectMenu, ProjectMenuProps};
 use crate::chat::servers_menu::{ServersMenu, ServersMenuProps};
 use crate::chat::slash;
 use crate::desk::Desk;
-use crate::known::{Known, OpenChat, Opening, Room};
+use crate::known::{Choice, Known, OpenChat, Opening, Room};
+use crate::side::worktree::name;
 use crate::story::{Became, Key, Line, Says};
 
 #[derive(Clone, PartialEq)]
@@ -73,10 +75,12 @@ struct OfChat {
   desk: Desk,
   chat: OpenChat,
   project_menu: Handle,
+  places_menu: Handle,
   account_menu: Handle,
   mode_menu: Handle,
   servers_menu: Handle,
   project: Memo<Option<String>>,
+  works: Signal<Option<Works>>,
   account: Memo<Option<Account>>,
   mode: Memo<Mode>,
   tools_on: Memo<usize>,
@@ -92,7 +96,7 @@ impl Component for OfChat {
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
     let chat = ctx.props::<UnderBoxProps>().chat.clone();
-    let menus = [(); 4].map(|()| Handle::new(ctx));
+    let menus = [(); 5].map(|()| Handle::new(ctx));
     let closes = {
       let (known, menus) = (desk.known.clone(), menus.clone());
       Effect::new(move || {
@@ -128,6 +132,12 @@ impl Component for OfChat {
         project.map(|folder| Apart::of(&settings.projects).name(&folder))
       })
     };
+    // No memo as well: until the runner has said more, a branch is reason enough for the choice.
+    let works = ctx.signal(None);
+    ctx.on_effect({
+      let (known, chat, works) = (desk.known.clone(), chat.clone(), works.clone());
+      move || set(&works, works_in(&known, &chat))
+    });
     let account = {
       let (known, chat) = (desk.known.clone(), chat.clone());
       ctx.memo(move || {
@@ -149,7 +159,7 @@ impl Component for OfChat {
       let known = desk.known.clone();
       ctx.memo(move || tools_on(&known))
     };
-    let [project_menu, account_menu, mode_menu, servers_menu] = menus;
+    let [project_menu, places_menu, account_menu, mode_menu, servers_menu] = menus;
     self::menus(&chat).set(Menus {
       accounts: Some(account_menu.clone()),
       modes: Some(mode_menu.clone()),
@@ -158,10 +168,12 @@ impl Component for OfChat {
       desk,
       chat,
       project_menu,
+      places_menu,
       account_menu,
       mode_menu,
       servers_menu,
       project,
+      works,
       account,
       mode,
       tools_on,
@@ -196,6 +208,8 @@ impl Component for OfChat {
       id: "under-box".into(),
       project,
       project_menu: can_be_elsewhere.then(|| self.project_menu.clone()),
+      works: self.works.get(),
+      places_menu: can_be_elsewhere.then(|| self.places_menu.clone()),
       account_menu: account.is_some().then(|| self.account_menu.clone()),
       account_trouble: account.as_ref().and_then(|account| {
         let words = Words::of(ctx);
@@ -224,6 +238,13 @@ impl Component for OfChat {
       handle: self.servers_menu.clone(),
       opens,
     };
+    let places_menu = can_be_elsewhere.then(|| {
+      let props = PlacesMenuProps {
+        chat: chat.clone(),
+        handle: self.places_menu.clone(),
+      };
+      ctx.mount_keyed::<PlacesMenu>("places-menu", props)
+    });
     let project_menu = can_be_elsewhere.then(|| {
       let handle = self.project_menu.clone();
       ctx.mount_keyed::<ProjectMenu>("project-menu", ProjectMenuProps { chat, handle })
@@ -233,9 +254,29 @@ impl Component for OfChat {
       .opacity(if is_away { NOT_NOW } else { 1.0 })
       .child(row)
       .with_children(project_menu)
+      .with_children(places_menu)
       .child(ctx.mount_keyed::<AccountMenu>("account-menu", account_menu))
       .child(ctx.mount_keyed::<ModeMenu>("mode-menu", mode_menu))
       .child(ctx.mount_keyed::<ServersMenu>("servers-menu", servers_menu))
+  }
+}
+
+fn works_in(known: &Known, chat: &OpenChat) -> Option<Works> {
+  if chat.number.get().is_some() {
+    let worktree = chat.worktree()?;
+    return Some(match worktree.branch.is_empty() {
+      true => Works::InNewWorktree,
+      false => {
+        let look = known.worktree(worktree.id).get();
+        let branch = name(&worktree, look.as_deref());
+        Works::InWorktree { branch }
+      }
+    });
+  }
+  match (chat.choice_of_place(known), chat.begins_in_worktree(known)) {
+    (Choice::None, _) => None,
+    (_, true) => Some(Works::InNewWorktree),
+    (_, false) => Some(Works::InProject),
   }
 }
 

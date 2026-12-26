@@ -54,13 +54,6 @@ impl Says {
 }
 
 impl Item {
-  pub(super) fn page(&self) -> Option<usize> {
-    match self {
-      Self::Page(page) => Some(page.number),
-      _ => None,
-    }
-  }
-
   pub(super) fn key(&self) -> String {
     let known_by = match self {
       Self::Page(page) => return page.number.to_string(),

@@ -793,7 +793,7 @@ impl Component for Long {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
-    Self(Near::keeping_out_of_view(ctx, || vec![KEPT], || None))
+    Self(Near::keeping_out_of_view(ctx, || vec![KEPT]))
   }
 
   fn render(&self, _: &mut Ctx) -> impl Into<Element> {
