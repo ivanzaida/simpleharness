@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 pub mod conversation;
+pub mod helping;
 pub mod later;
 pub mod runner;
 pub mod scene;
@@ -10,6 +11,7 @@ pub mod stage;
 pub mod usage;
 pub mod web;
 pub mod window;
+pub mod worktrees;
 pub mod world;
 
 use std::sync::LazyLock;

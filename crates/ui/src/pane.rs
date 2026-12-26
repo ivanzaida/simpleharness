@@ -10,7 +10,7 @@ use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
 
 pub use self::heading::{Heading, Pin, Press};
-pub use self::item::{File, Helper, Item, Room, Says, Task};
+pub use self::item::{File, GoesOn, Helper, Item, Room, Says, Stands, Task};
 pub(crate) use self::item::{begin, from_the_left, in_one_line, joined};
 pub use self::list::{List, Picked, WhyNotStopped};
 pub(crate) use self::list::{Listed, Places};

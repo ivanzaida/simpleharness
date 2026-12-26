@@ -16,6 +16,7 @@ use lurq::node::dimension::Dimension;
 use simpleharness_link::question::PlanReply;
 use simpleharness_link::visible::written_out;
 
+use crate::approval::more_wait;
 use crate::clock::Clock;
 use crate::controls::{dimmed_if, focus, growing, icon_button, split_button};
 use crate::i18n::Words;
@@ -46,6 +47,7 @@ pub struct ProposedPlan {
   pub agent: String,
   pub title: String,
   pub plan: Arc<str>,
+  pub waiting_behind: usize,
   pub can_allow_edits: bool,
   pub different: Signal<String>,
   pub can_be_answered: bool,
@@ -60,7 +62,7 @@ pub struct ProposedPlan {
 
 impl PartialEq for ProposedPlan {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, &self.refused) == (&other.id, &other.refused)
+    (&self.id, &self.refused, self.waiting_behind) == (&other.id, &other.refused, other.waiting_behind)
       && self.asks_the_same(other)
       && (self.can_be_answered, &self.answering) == (other.can_be_answered, &other.answering)
       && self.different.id() == other.different.id()
@@ -302,6 +304,7 @@ impl Card {
       .child(mark)
       .child(in_line().child(kind))
       .child(title)
+      .with_children((plan.waiting_behind > 0).then(|| in_line().child(more_wait(&words, plan.waiting_behind))))
       .child(dimmed_if(!plan.can_be_pressed(), close))
   }
 
