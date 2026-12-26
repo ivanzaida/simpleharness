@@ -58,16 +58,17 @@ pub struct Engine {
 
 impl Engine {
   /// `is_over` is asked every few thousand steps, and within some functions of the language not at all.
-  pub fn new(is_over: impl Fn() -> bool + Send + 'static) -> rquickjs::Result<Self> {
+  pub fn new(is_over: impl Fn() -> bool + Clone + Send + 'static) -> rquickjs::Result<Self> {
     let runtime = Runtime::new()?;
     runtime.set_memory_limit(MOST_MEMORY);
     runtime.set_max_stack_size(MOST_STACK);
-    runtime.set_interrupt_handler(Some(Box::new(is_over)));
+    runtime.set_interrupt_handler(Some(Box::new(is_over.clone())));
     let context = Context::builder().with::<Language>().build(&runtime)?;
     context.with(|ctx| {
+      let is_over = Function::new(ctx.clone(), is_over)?;
       let is_list = Function::new(ctx.clone(), |value: Value| value.is_array())?;
       let narrow: Function = ctx.eval(LANGUAGE)?;
-      narrow.call::<_, ()>((is_list, MOST_PLACES as f64))
+      narrow.call::<_, ()>((is_over, is_list, MOST_PLACES as f64))
     })?;
     Ok(Self { context, runtime })
   }

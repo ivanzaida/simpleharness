@@ -677,6 +677,85 @@ async fn script_only_reads_after_a_restart_too_while_the_person_waits_for_a_plan
 }
 
 #[tokio::test]
+async fn script_lets_an_agent_write_no_sooner_after_a_plan_that_was_closed_without_a_yes() {
+  let office = Office::new(&[]).await;
+  write(&office, "tidy", &script(TIDY, WRITES));
+  write(
+    &office,
+    "hello",
+    "import { show } from 'app';\nexport default () => show('hello');",
+  );
+  for mode in [Mode::Write, Mode::Autopilot] {
+    let room = office.room(mode).await;
+    let mut screen = Screen::of(&room);
+    let (go, goes) = oneshot::channel::<()>();
+    let play = async move |stage: Stage| {
+      let plan = json!({"title": "Skip blank lines", "plan": "1. Skip them."});
+      refused(stage.uses("present_plan", plan).await, "That is no yes");
+      goes.await.unwrap();
+      let answer = stage.uses("write_file", writes_to("c.txt")).await;
+      refused(answer, "the user wants to see a plan first");
+    };
+    office.cast.plays(CODEX, scene(play));
+    let plan = Message {
+      command: Some(Command::Plan),
+      ..message("/plan Skip blank lines")
+    };
+    room
+      .say(plan, &with(CODEX), None, &CancellationToken::new())
+      .await
+      .unwrap();
+    let (number, _) = screen.asked().await;
+    room.answer(number, Reply::Dropped).await.unwrap();
+    for (text, shown) in [("/hello", "hello"), ("/tidy a", "denied")] {
+      starts(&office, &room, text).await.unwrap();
+      allows(&room, &mut screen, Allows::Once).await;
+      assert_eq!(shows(&mut screen).await, [shown], "{mode:?}");
+    }
+    go.send(()).unwrap();
+    screen.done().await;
+    assert!(!office.path("app/c.txt").exists() && !office.path("app/out.txt").exists());
+
+    let play = async |stage: Stage| drop(succeeds(stage.uses("write_file", writes_to("c.txt")).await));
+    office.cast.plays(CODEX, scene(play));
+    screen.say(&room, "Then write it.", CODEX).await;
+    fs::remove_file(office.path("app/c.txt")).unwrap();
+  }
+}
+
+/// That turn begins without a word about plans, and a room that was just opened knows of none.
+#[tokio::test]
+async fn script_only_reads_while_the_chat_is_summed_up_and_the_person_waits_for_a_plan() {
+  let office = Office::new(&[]).await;
+  write(&office, "tidy", &script(TIDY, WRITES));
+  let room = office.room(Mode::Autopilot).await;
+  let chat = room.chat().id();
+  wants_plan(&office, &room, &mut Screen::of(&room)).await;
+  drop(room);
+  let room = office.open(chat).await;
+  let mut screen = Screen::of(&room);
+  let (go, goes) = oneshot::channel::<()>();
+  let sums_up = async move |stage: Stage| {
+    goes.await.unwrap();
+    stage.step(Step::Text("They want a plan.".into())).await;
+  };
+  office.cast.plays(CODEX, scene(sums_up));
+  let compact = Message {
+    command: Some(Command::Compact),
+    ..message("/compact")
+  };
+  room
+    .say(compact, &with(CODEX), None, &CancellationToken::new())
+    .await
+    .unwrap();
+  starts(&office, &room, "/tidy a").await.unwrap();
+  allows(&room, &mut screen, Allows::Once).await;
+  assert_eq!(shows(&mut screen).await, ["denied"]);
+  go.send(()).unwrap();
+  screen.until(|what| matches!(what, What::Compacted(_))).await;
+}
+
+#[tokio::test]
 async fn script_may_do_everything_again_once_the_chat_is_back_before_the_plan() {
   let office = Office::new(&[]).await;
   write(&office, "tidy", &script(TIDY, WRITES));

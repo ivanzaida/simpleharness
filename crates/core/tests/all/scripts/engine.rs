@@ -273,10 +273,43 @@ async fn script_has_no_list_so_long_that_the_engine_never_comes_back() {
     "[].values.call({ length: 2 ** 53 - 1 }).drop(2 ** 53 - 1).next()",
     "new Set().union({ size: 1, has: () => false, keys: () => [].keys.call({ length: 2 ** 53 - 1 }) })",
     "Array.from({ length: 2 ** 53 - 1 })",
+    // Its own functions, without what is put before them here.
+    "(() => {
+      let own;
+      Error.prepareStackTrace = (_, sites) => {
+        own ??= sites.map((site) => site.getFunction()).find((one) => one?.name === 'reverse');
+      };
+      [].reverse.call({ length: 2, get 0() { new Error(); } });
+      return own.call({ length: 2 ** 53 - 1 });
+    })()",
+    // Many lists in one step, or one many times.
+    "[].concat(...new Array(2000).fill(new Array(4194304)))",
+    "[].concat(...new Array(1000).fill(grows), { [Symbol.isConcatSpreadable]: true, get length() { grows.length = 2 ** 32 - 1; } })",
+    "(() => { for (;;) new Array(4194304).reverse(); })()",
+    "Object.assign({}, ...new Array(1e4).fill({ ...new Array(2e5).fill(0) }))",
+    "JSON.stringify(new Array(1e5).fill({ ...new Array(2e5).fill() }))",
+    "JSON.stringify({}, names())",
+    "(() => {
+      Object.defineProperty(Array.prototype, 0, { set() { this.length = 2 ** 32 - 1; }, get: () => 'a' });
+      return JSON.stringify(new Array(1e6).fill({}), ['a']);
+    })()",
+    "(() => {
+      const [all, { push }] = [names(), []];
+      const set = function (value) {
+        Object.defineProperty(this, 0, { value, writable: true });
+        for (let at = 0; at < 4e5; at += 5e4) push.apply(this, all.slice(at, at + 5e4));
+      };
+      Object.defineProperty(Array.prototype, 0, { set });
+      return Reflect.ownKeys(new Proxy({}, { ownKeys: () => ['a'] }));
+    })()",
+    "Reflect.ownKeys(new Proxy({}, { ownKeys: names }))",
+    "Reflect.ownKeys(Proxy.revocable({}, { ownKeys: names }).proxy)",
+    "Iterator.concat(...new Array(1000).fill(Object('a'.repeat(1e7)))).includes(1)",
   ] {
     let bends = "Array.prototype.map = Array.prototype[Symbol.iterator] = Object.prototype.has = () => [{ length: 2 ** 53 - 1 }];";
     let before = format!(
       "{sly}\nconst own = (function () {{ return arguments[Symbol.iterator]; }})();
+       const names = () => Object.keys(new Uint8Array(4e5)); const grows = [];
        const all = new Array(2 ** 32 - 1); all.constructor = {{ [Symbol.species]: function () {{ return {{}}; }} }};"
     );
     for bends in ["", bends] {
@@ -300,7 +333,24 @@ async fn script_has_lists_that_do_what_they_do_everywhere() {
       show([first, others, [...new Map([[1, 2]])], Array.from([1, 2].entries()), JSON.stringify({ a: 1, b: 2 }, ['b'])]);
       class Own extends Array {}
       show([Own.from([1]).concat([2]) instanceof Own, Object.keys(Array.prototype), [].flat.name, [].sort.name]);
-      for (const wrong of [() => [].sort(1), () => [].reverse.call(null), () => [1].flatMap(1), () => [].fill.call(undefined)]) {
+      const holes = [, 1].concat([, 2, ,], Object.assign([3], { [Symbol.isConcatSpreadable]: false }));
+      show([holes, holes.length, 0 in holes, 4 in holes, [3, 1].toSorted(), [1, 2].toReversed(), [1, 2].with(0, 3)]);
+      const same = { a: 1, d: new Date(0), e: new Error('Lost'), n: new Number(3) }; same.same = same;
+      show([
+        JSON.stringify([{ a: 1, b: { a: 2, c: 3 } }, 'c', undefined], ['b', 'a', 'a', {}, null]), JSON.stringify(same, ['message', 'e', 'd', 'n', 'x']),
+        JSON.stringify({ a: 1, 2: 3 }, [2]), JSON.stringify({ a: 1 }, (name, value) => value && name ? 2 : value),
+      ]);
+      show([JSON.stringify(undefined) === undefined, JSON.stringify({ a: [1] }, null, 1), Object.assign({ a: 1 }, null, { b: 2 }, 'c')]);
+      const seen = new Proxy({ a: 1 }, { count: 0, has() { this.count += 1; return this.count > 1; }, ownKeys: () => ['a'] });
+      const { proxy, revoke } = Proxy.revocable([1], {});
+      show(['a' in seen, 'a' in seen, Object.keys(seen), seen.a, Array.isArray(proxy), proxy.concat(2)]);
+      revoke();
+      show([...'ab', ...new Map([[1, 2]]).keys(), ...new Set([3]).entries()]);
+      const wrongs = [
+        () => [].sort(1), () => [].reverse.call(null), () => [1].flatMap(1), () => [].fill.call(undefined),
+        () => [].concat.call(null), () => Object.assign(null), () => proxy.a, () => Proxy({}, {}), () => new Proxy({}, 1),
+      ];
+      for (const wrong of wrongs) {
         try { wrong(); show('done'); } catch (error) { show(error.name); }
       }
     }";
@@ -317,7 +367,23 @@ async fn script_has_lists_that_do_what_they_do_everywhere() {
   assert_eq!(read(5), json!([[2], list, 1, 4, list, "a\\n1b"]));
   assert_eq!(read(6), json!([5, [6, 7], [[1, 2]], [[0, 1], [1, 2]], "{\"b\":2}"]));
   assert_eq!(read(7), json!([true, [], "flat", "sort"]));
-  assert_eq!(shown[8..], ["TypeError"; 4]);
+  let holes = json!([null, 1, null, 2, null, [3]]);
+  let expected = json!([holes, 6, false, false, [1, 3], [2, 1], [3, 2]]);
+  assert_eq!(read(8), expected);
+  let written = [
+    r#"[{"b":{"a":2},"a":1},"c",null]"#,
+    r#"{"e":{"message":"Lost"},"d":"1970-01-01T00:00:00.000Z","n":3}"#,
+    r#"{"2":3}"#,
+    r#"{"a":2}"#,
+  ];
+  assert_eq!(read(9), json!(written));
+  assert_eq!(
+    read(10),
+    json!([true, "{\n \"a\": [\n  1\n ]\n}", {"0": "c", "a": 1, "b": 2}])
+  );
+  assert_eq!(read(11), json!([false, true, ["a"], 1, true, [1, 2]]));
+  assert_eq!(read(12), json!(["a", "b", 1, [3, 3]]));
+  assert_eq!(shown[13..], ["TypeError"; 9]);
 }
 
 #[tokio::test]
